@@ -97,6 +97,14 @@ pub struct Campaign {
     /// replayed on top of the freshly parsed table; keeping the log here is what makes that
     /// possible. Contract §4. The setter that fills it belongs to task C1 and the replay to C4.
     alignment_overrides: Vec<(String, String, Relation)>,
+    /// ⭐ Рантайм-контейнеры `EnemyDetector` (синглтон `dword_710E5C`, писатель `sub_575330`):
+    /// «убил члена фракции → вся фракция враг». У оригинала это СОСТОЯНИЕ ВТОРОГО синглтона
+    /// рядом с менеджером фракций — переживает уровень и пишется в сейв отдельным куском
+    /// `logic_enemy_detector`; порт держит его здесь по той же причине, что и overrides:
+    /// тот же синглтон, то же время жизни, тот же кусок сейва.
+    /// Читатели — [`crate::level::scene::GameScene::is_hostile_to_player`] и
+    /// [`crate::level::scene::GameScene::hostile_between`].
+    enemy_detector: crate::logic::alignment::RuntimeEnemies,
 }
 
 impl Campaign {
@@ -333,6 +341,18 @@ impl Campaign {
         &self.alignment_overrides
     }
 
+    /// Рантайм-контейнеры `EnemyDetector` — на чтение (читатели враждебности сцены).
+    #[must_use]
+    pub fn enemy_detector(&self) -> &crate::logic::alignment::RuntimeEnemies {
+        &self.enemy_detector
+    }
+
+    /// Рантайм-контейнеры `EnemyDetector` — на запись (обработчик смерти
+    /// `sub_575330`-эквивалент в сцене).
+    pub fn enemy_detector_mut(&mut self) -> &mut crate::logic::alignment::RuntimeEnemies {
+        &mut self.enemy_detector
+    }
+
     // -- сейв (KDR-147 P9 волна 1) -------------------------------------------
 
     /// Снять кампанию в сериализуемый снимок [`crate::logic::saves::SaveCampaign`] —
@@ -358,6 +378,10 @@ impl Campaign {
                     },
                 )
                 .collect(),
+            enemy_detector: crate::logic::saves::SaveEnemyDetector {
+                name_to_subteams: self.enemy_detector.name_pairs(),
+                subteam_to_names: self.enemy_detector.subteam_pairs(),
+            },
         }
     }
 
@@ -382,6 +406,10 @@ impl Campaign {
                 ))
             })
             .collect();
+        self.enemy_detector = crate::logic::alignment::RuntimeEnemies::from_pairs(
+            &saved.enemy_detector.name_to_subteams,
+            &saved.enemy_detector.subteam_to_names,
+        );
     }
 }
 
@@ -585,5 +613,28 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         assert_eq!(peek(Campaign::phase), Some(2), "init() второй раз всё стёр");
         reset();
         assert_eq!(peek(Campaign::phase), None);
+    }
+
+    /// Рантайм-контейнеры `EnemyDetector` едут через сейв-снимок кампании (кусок
+    /// `logic_enemy_detector`) — «отношения от убийств переживают уровень».
+    #[test]
+    fn the_enemy_detector_containers_ride_the_campaign_snapshot() {
+        use crate::logic::alignment::KillSide;
+        let mut campaign = Campaign::new();
+        campaign.enemy_detector_mut().note_kill(
+            &KillSide::Subteam("syndicate".to_owned()),
+            &KillSide::Player,
+        );
+        let saved = campaign.saved();
+        let mut restored = Campaign::new();
+        restored.apply_saved(&saved);
+        assert!(
+            restored
+                .enemy_detector()
+                .is_enemy_name_to_subteam("player", "syndicate"),
+            "контейнер пережил снятие/перезапись"
+        );
+        // Новая кампания — пустые контейнеры (новая игра).
+        assert!(Campaign::new().enemy_detector().is_empty());
     }
 }

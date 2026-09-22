@@ -202,6 +202,14 @@ impl ObserverId {
     /// одноимённых (`sub_5274C0`) и, если сторона убийцы равна 4, раздаёт опыт `sub_526770`.
     /// Обработчик порта — `GameScene::experience_hears_a_death`.
     pub const SHARED_EXPERIENCE: Self = Self(4);
+
+    /// ⭐ Фракции-движок: `EnemyDetector` (синглтон `dword_710E5C`) — четвёртый приёмник
+    /// оповещения `3`: ctor `sub_573B50` подписывается ключом `3`, обработчик — слот 1
+    /// `sub_575330` («убил члена фракции → вся фракция враг»; таблица из
+    /// `scripts/logic/alignment.txt`). Обработчик порта —
+    /// `GameScene::enemy_detector_hears_a_death`, состояние —
+    /// [`crate::logic::alignment::RuntimeEnemies`].
+    pub const ENEMY_DETECTOR: Self = Self(5);
 }
 
 /// Код события на шине СУЩНОСТИ (`сущность+0x1C`), отправитель — сама сущность.

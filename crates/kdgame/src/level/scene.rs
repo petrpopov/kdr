@@ -4578,7 +4578,19 @@ fn hostile_between_in(
     let (Some(subject_key), Some(other_key)) = (key(subject), key(other)) else {
         return false;
     };
-    alignment.is_enemy(&subject_key, &other_key)
+    if alignment.is_enemy(&subject_key, &other_key) {
+        return true;
+    }
+    // ⭐ Фракции-движок: вторая половина парного запроса `sub_5767A0` — рантайм-контейнеры
+    // `EnemyDetector` (`sub_575330`, `this+68`/`this+80`): «убитый член фракции → вся
+    // фракция враг». Кампания — thread-local, сцене для ответа не нужна, поэтому свободная
+    // функция читает её напрямую; без кампании (юнит-стенд) ответа нет — ровно прежний ответ.
+    crate::logic::campaign::peek(|campaign| {
+        campaign
+            .enemy_detector()
+            .is_enemy_pair(&subject_key, &other_key)
+    })
+    .unwrap_or(false)
 }
 
 /// ⭐ KDR-28 ≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый
@@ -21569,8 +21581,18 @@ impl GameScene {
         if placement.is_gone() {
             return false;
         }
-        self.alignment
-            .is_enemy(alignment::PLAYER_FACTION, &placement.subteam)
+        // ⭐ Фракции-движок: вторая половина вопроса `sub_576130` — рантайм-контейнер
+        // `this+68` (`sub_575330`): «убитый член его фракции → вся фракция враг». Статическая
+        // таблица при этом НЕ тронута (пару пишет только скриптовый акт), поэтому читатель
+        // спрашивает ОБА места.
+        let subteam = placement.subteam.as_str();
+        self.alignment.is_enemy(alignment::PLAYER_FACTION, subteam)
+            || crate::logic::campaign::peek(|campaign| {
+                campaign
+                    .enemy_detector()
+                    .is_enemy_name_to_subteam(alignment::PLAYER_FACTION, subteam)
+            })
+            .unwrap_or(false)
     }
 
     /// ⭐ **`R7`: `sub_5767A0` — враждебны ли ДВОЕ**, а не «враждебен ли игроку»
@@ -29557,6 +29579,9 @@ impl GameScene {
         if observer == ObserverId::SHARED_EXPERIENCE && code == ManagerEvent::SOMEBODY_DIED {
             self.experience_hears_a_death(arg);
         }
+        if observer == ObserverId::ENEMY_DETECTOR && code == ManagerEvent::SOMEBODY_DIED {
+            self.enemy_detector_hears_a_death(arg);
+        }
     }
 
     /// ⭐ **KDR-44: `RespawnerDeadList` слышит оповещение `3` шины менеджера** — тот же момент,
@@ -29922,6 +29947,116 @@ impl GameScene {
         crate::logic::pol::runtime::with(&self.assets, |campaign| {
             campaign.body_died(&sys_name, killed_by_player_side, died_at);
         });
+    }
+
+    /// ⭐ **Фракции-движок: `EnemyDetector` слышит оповещение `3` шины менеджера** — слот 1
+    /// `sub_575330`, тот же момент, что и у трёх приёмников выше: `[ДИЗ 0x518BF9: push 3]`
+    /// стоит ДО стратегии гибели (`[ДИЗ 0x518C14]`). Контракт снят с бинаря целиком:
+    /// синглтон `dword_710E5C`, ctor `sub_573B50` подписан ключом `3`, груз
+    /// `{жертва, убийца, 0}`; таблица отношений — `scripts/logic/alignment.txt`.
+    ///
+    /// Резолв сторон — [`Self::engine_kill_side`] (типы `sub_516670` + имена), случаи:
+    ///
+    /// * **жертва — игрок → выход** (первая проверка обработчика);
+    /// * **B1** (оба именованные: герой/герой, герой/игрок) — враждебность ПАРЫ тем же
+    ///   писателем, каким пишет скриптовый акт ([`Self::set_alignment`] ≙ `sub_577D30` ×2):
+    ///   та же строка ленты («X — Y — враги», слушатель `sub_510CB0`), тот же хвост
+    ///   (`0x23` + событие `9`), и тот же гейт писателя — имя вне `alignment.txt` молча
+    ///   отказывает, как `id == 0` у оригинала (поэтому выстрел в Лора пары не пишет);
+    /// * **B2 (главный)** — игрок убил рядового подкоманды `S`: рантайм-пара
+    ///   `"player"`→`S` ([`crate::logic::alignment::RuntimeEnemies`], `this+68`/`+80`),
+    ///   затем строка ленты тем же слушателем («Синдикат — Игрок — враги» — приёмка
+    ///   владельца дословно), `0x23` подкоманде жертвы (`sub_577A20`) и событие `9`;
+    /// * **B3** — именованного убил рядовой подкоманды `S`: пара `имя_жертвы`→`S`, без
+    ///   уведомлений (контракт случая).
+    ///
+    /// Все три пишут только на ФАКТИЧЕСКОЙ смене — гейт стоит в
+    /// [`crate::logic::alignment::RuntimeEnemies::note_kill`] (ретелями B1 — в самом
+    /// [`Alignment::writer_relation`]), повторное убийство уже враждебной фракции молчит.
+    fn enemy_detector_hears_a_death(&mut self, arg: EventArg) {
+        let EventArg::Death { victim, killer } = arg else {
+            return;
+        };
+        let Some(killer_side) = killer.and_then(|killer| self.engine_kill_side(killer)) else {
+            return;
+        };
+        let Some(victim_side) = self.engine_kill_side(victim) else {
+            return;
+        };
+        // Жертва player → выход; прочее — спросить контейнеры (B2/B3 пишут здесь же).
+        let outcome = crate::logic::campaign::with(|campaign| {
+            campaign
+                .enemy_detector_mut()
+                .note_kill(&victim_side, &killer_side)
+        });
+        match outcome {
+            Some(alignment::KillOutcome::PlayerVsSubteam { subteam }) => {
+                // Строка ленты — тем же слушателем, каким её пишет скриптовый акт:
+                // «{display S} - {display player} - враги». Гейт «на фактической смене»
+                // сработал в note_kill.
+                self.print_relation_change(
+                    &subteam,
+                    alignment::PLAYER_FACTION,
+                    alignment::Relation::Enemy,
+                );
+                // ⭐ Хвост `sub_577A20`: `0x23` всей подкоманде жертвы, затем событие `9`
+                // шины менеджера («отношение сил изменилось» — его ждут скрипты/квестсервер;
+                // подписчиков у порта пока нет, точка входа живая).
+                self.notify_player_relation_changed(&subteam);
+                self.dispatch_manager_event(ManagerEvent::FORCE_RELATION_CHANGED, EventArg::None);
+            }
+            Some(alignment::KillOutcome::NamedPair { victim, killer }) => {
+                // B1: только когда ОБА имени писатель резолвит — гейт `id != 0`
+                // ([ДИЗ 0x577D5B/0x577D63]); иначе никакой записи, строки и события.
+                if self.alignment.get(&victim).is_some() && self.alignment.get(&killer).is_some() {
+                    crate::logic::pol::world::ScriptWorld::set_alignment(
+                        self,
+                        &victim,
+                        &killer,
+                        alignment::Relation::Enemy,
+                    );
+                }
+            }
+            // B3 — только контейнеры; молчание остальных случаев — контракт.
+            Some(alignment::KillOutcome::SubteamVsNamed { .. }) => {}
+            None => {}
+        }
+    }
+
+    /// Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`] — типы `sub_516670`
+    /// (`*(e+8)`) плюс имя, как их снимает `sub_575330`:
+    ///
+    /// * сторона `4` ([`registry::TEAM_PLAYER_SQUAD`]) — литерал [`alignment::PLAYER_FACTION`];
+    /// * стороны `2`/`8` — именованный герой, если строка `people.txt` тела типа
+    ///   `hero`/`antihero` (её `sys_name` и есть имя: `lor`, `samlee`), иначе — ПОДКОМАНДА
+    ///   ([`PopulationPlacement::subteam`], снимок расстановки `ai.txt`: `s_a` → `syndicate`);
+    /// * техника и торговцы ([`Section`] вне `People`) и всё без стороны/без ключа — `None`:
+    ///   у оригинала у них нет ни человеческой структуры, ни ключа враждебности.
+    fn engine_kill_side(&self, index: usize) -> Option<alignment::KillSide> {
+        let placement = self.try_body(index)?;
+        if placement.section != Section::People {
+            return None;
+        }
+        let side = self.entities.entry(index)?.word().team();
+        match side {
+            registry::TEAM_PLAYER_SQUAD => Some(alignment::KillSide::Player),
+            registry::TEAM_ENEMY | registry::TEAM_CIVILIAN => {
+                if matches!(
+                    placement.role,
+                    Some(
+                        crate::logic::people::PersonRole::Hero
+                            | crate::logic::people::PersonRole::Antihero
+                    )
+                ) {
+                    Some(alignment::KillSide::Named(placement.sys_name.clone()))
+                } else if !placement.subteam.is_empty() {
+                    Some(alignment::KillSide::Subteam(placement.subteam.clone()))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
     }
 
     /// ⭐ `N1f` test seam: сколько стратегий гибели уже отработало, когда кампании сказали о смерти.
@@ -30505,10 +30640,25 @@ impl GameScene {
     /// ([`Self::replay_alignment_overrides`]). Самого вопроса оригинала «враждебны ли» этот шов
     /// не переносит — боевая стойка и враждебность читают таблицу через
     /// [`Self::is_hostile_to_player`] и [`Self::hostile_between`], там же их разбор.
+    ///
+    /// ⭐ Фракции-движок: читатель РАНТАЙМ-контейнеров (`EnemyDetector`, `sub_575330`) —
+    /// вражда «убил члена фракции» в статической таблице НЕ живёт, и вопрос должен её
+    /// находить: пара отвечает [`alignment::Relation::Enemy`], когда контейнеры её держат.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_relation(&self, a: &str, b: &str) -> alignment::Relation {
-        self.alignment.relation(a, b)
+        let static_relation = self.alignment.relation(a, b);
+        if static_relation != alignment::Relation::Neutral {
+            return static_relation;
+        }
+        let runtime_enemy =
+            crate::logic::campaign::peek(|campaign| campaign.enemy_detector().is_enemy_pair(a, b))
+                .unwrap_or(false);
+        if runtime_enemy {
+            alignment::Relation::Enemy
+        } else {
+            static_relation
+        }
     }
 
     /// ⭐ Шов headless-прогона: заморозить ИИ — тот же пин небоевого режима, что ставит
@@ -48204,18 +48354,28 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ Разбор скриншота владельца (оригинал, 22.09) закрыт БАЙТАМИ, не догадкой:
-    /// лексер оригинала (`sub_5FBDA0`, vtable `ActScriptLexer 0x699514`) ДЕЙСТВИТЕЛЬНО
-    /// поддерживает `/* … */` — и 35 файлов КДР, обёрнутых в блочный комментарий целиком
-    /// (`lower.act`, `betrayers.act`, …), мертвы и в оригинале: мод отключил кампанию ВЗ
-    /// вручную (сток `PowerOfLawMissions/Scripts/acts` — 20 файлов без обёрток).
-    /// `syndicate_under_attack` (`lower.act:86`) не существует ни для одного движка;
-    /// «Синдикат — Игрок — враги» до смерти Лора приходит из ЖИВЫХ путей: `kill_deny`,
-    /// провалы `syndicate_6/8/9a`, квест Тома, `trade_doshi_1a` (разговор с toshi).
-    /// Поэтому убийство бойца охраны Лора НЕ меняет отношений ВООБЩЕ — ни syndicate,
-    /// ни bar_guard: у порт-догадки «фракция охраны злится» нет источника в данных.
+    /// ⭐ **Финальная приёмка фракций-движка (байты `sub_575330`, 2026-09).** Выстрел игрока
+    /// в бойца охраны Лора (рядовой подкоманды `syndicate`: label `s_a` → `ai.txt` →
+    /// `subteam syndicate`) объявляет врагом ВСЮ фракцию — без единого `alignment()` в
+    /// скриптах. Разбор скриншота владельца (оригинал, 22.09) закрыт байтами: лексер
+    /// оригинала (`sub_5FBDA0`) действительно держит `/* … */`, 35 обёрнутых файлов КДР
+    /// мертвы и в оригинале, `syndicate_under_attack` (`lower.act:86`) не существует ни для
+    /// одного движка — строку «Синдикат — Игрок — враги» на скриншоте писал НЕ скрипт, а
+    /// движковый писатель `sub_575330`, и его контракт переносится здесь.
+    ///
+    /// Четыре наблюдаемых, по приёмке:
+    ///
+    /// 1. **рантайм-пара** `"player"`→`syndicate` — скриптовый журнал оверрайдов при этом
+    ///    ПУСТ: движковая вражда живёт в своём контейнере (`logic_enemy_detector`), а не в
+    ///    статической таблице;
+    /// 2. **рантайм-читатель**: пара `player`↔`syndicate` отвечает Enemy — таблица её не
+    ///    держит, ответ приносит только `RuntimeEnemies`;
+    /// 3. **ЛЕНТА** содержит «Синдикат — Игрок — враги» (golden из шипнутых таблиц) — строка
+    ///    от движкового писателя, как у оригинала;
+    /// 4. **вся подкоманда**: любой другой солдат той же подкоманды теперь враг player-стороне
+    ///    ([`Self::is_hostile_to_player`] ≙ `sub_576130`), bar_guard'ы при своём.
     #[test]
-    fn a_player_side_kill_of_lors_guards_changes_no_relations() {
+    fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
         };
@@ -48224,24 +48384,74 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .find(|(_, body)| body.sys_name == "soldier_b")
             .map(|(number, _)| number)
             .expect("freezone places `soldier_b` among Lor's guards");
+        let another_guard = scene
+            .bodies()
+            .find(|(number, body)| body.sys_name == "soldier_b" && *number != guard)
+            .map(|(number, _)| number)
+            .expect("freezone places several `soldier_b` (quantity 5)");
         let killer = kdr112_body(&scene, "player");
         let before = scene.debug_messages().len();
+        // Стенд: до выстрела синдикат нейтрален в ТАБЛИЦЕ, солдат не враг.
+        assert_eq!(
+            scene.debug_relation("player", "syndicate"),
+            alignment::Relation::Neutral,
+            "СТЕНД: в alignment.txt syndicate не в enemies строки player"
+        );
+        assert!(!scene.debug_hostile_between(killer, another_guard));
 
         scene.debug_kill_body(guard, Some(killer));
         kdr112_run_frames(&mut scene, 12);
 
+        // 1) Рантайм-пара есть, скриптовый журнал оверрайдов ПУСТ — движковая вражда
+        //    живёт в своём контейнере, а не в статической таблице.
         assert!(
             kdr112_overrides().is_empty(),
-            "убийство охраны Лора не трогает отношений: syndicate_under_attack мёртв \
-             (в /* … */ с 35 файлами старой кампании), живых writers на soldier_b нет; {:?}",
+            "движковая вражда не пишет скриптовых оверрайдов: {:?}",
             kdr112_overrides()
+        );
+        // 2) Рантайм-читатель: таблица нейтральна, ответ Enemy приносит контейнеры.
+        assert_eq!(
+            scene.debug_relation("player", "syndicate"),
+            alignment::Relation::Enemy,
+            "пара player↔syndicate отвечает через рантайм-читателя `sub_576130`"
+        );
+        assert_eq!(
+            scene.debug_relation("syndicate", "player"),
+            alignment::Relation::Enemy,
+            "обратное направление (+80): подкоманда спрашивает про игрока"
+        );
+        // 3) ЛЕНТА: строка от движкового писателя — приёмка владельца дословно.
+        let expected = crate::logic::str_res::format2(
+            &kdr112_golden_word("lgc_enemies"),
+            &kdr112_golden_name("syndicate"),
+            &kdr112_golden_name("player"),
         );
         let feed = &scene.debug_messages()[before..];
         assert!(
-            !feed
-                .iter()
-                .any(|line| line.contains("враги") || line.contains("союзники")),
-            "лента отношений молчит; лента: {feed:?}"
+            feed.iter().any(|line| *line == expected),
+            "в ленте нет строки движкового писателя «{expected}»; лента: {feed:?}"
+        );
+        // 4) Вся подкоманда: другой солдат syndicate теперь враг, bar_guard при своём.
+        assert!(
+            scene.debug_hostile_between(killer, another_guard),
+            "второй солдат той же подкоманды — враг player-стороне (`sub_576130`)"
+        );
+        assert_eq!(
+            scene.debug_relation("player", "bar_guard"),
+            alignment::Relation::Neutral,
+            "bar_guard выстрелом в солдата не тронут"
+        );
+        // Повторное убийство той же фракции — гейт фактической смены: строки не добавляет.
+        scene.debug_kill_body(another_guard, Some(killer));
+        kdr112_run_frames(&mut scene, 12);
+        let lines: Vec<&String> = kdr112_relation_lines(&scene.debug_messages()[before..])
+            .into_iter()
+            .filter(|line| **line == expected)
+            .collect();
+        assert_eq!(
+            lines.len(),
+            1,
+            "повторное убийство уже враждебной фракции не пишет строку заново"
         );
     }
 

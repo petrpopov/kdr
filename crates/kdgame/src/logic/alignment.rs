@@ -52,9 +52,10 @@
 //! `sub_576A80` at `0x576AF7`, both `this + 10` dwords = byte `0x28`). So `1` really is enemy.
 //!
 //! What changes a relation at runtime is no longer unresolved either: the act `alignment(a,b,rel)`
-//! does, through [`Alignment::set_relation`].
+//! does, through [`Alignment::set_relation`]. And killing does, through [`RuntimeEnemies`] --
+//! the second writer, read below.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::table::{Table, TableError};
 
@@ -274,6 +275,221 @@ pub fn split_list(cell: &str) -> Vec<String> {
     cell.split_whitespace().map(|s| s.to_owned()).collect()
 }
 
+// ---------------------------------------------------------------------------
+// ⭐ Движковый писатель «убил члена фракции → вся фракция враг» (`sub_575330`)
+// ---------------------------------------------------------------------------
+
+/// ⭐ **Кто убил и кого убили** — резолв типа сущности и имени, как его делает слот 1
+/// `EnemyDetector` `sub_575330` (синглтон `dword_710E5C`, подписан кодом `3` шины менеджера
+/// ctor'ом `sub_573B50`). Тип — байт стороны `sub_516670` (`*(e+8)`), имя снимается с
+/// сущности (`sub_52B5B0`-эквивалент): тип `4` — литерал [`PLAYER_FACTION`], тип `2`/герой —
+/// имя героя, тип `8` без героя — ПОДКОМАНДА `*(e+4)`.
+///
+/// В порту резолв делает [`crate::level::scene::GameScene::engine_kill_side`]: сторона — из
+/// СЛОВА записи (тот же второй хозяин, что у [`crate::logic::registry`]), «именованный» —
+/// строка `people.txt` с типом `hero`/`antihero` (её `sys_name` и есть имя героя: `lor`,
+/// `samlee`, …), рядовой — колонка `subteam` расстановки (`s_a` → `syndicate`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KillSide {
+    /// Сторона игрока (байт `4`).
+    Player,
+    /// Именованный герой — его собственное имя, а не подкоманда.
+    Named(String),
+    /// Рядовой NPC — имя его подкоманды.
+    Subteam(String),
+}
+
+/// Что решил [`RuntimeEnemies::note_kill`] — какой случай контракта сработал. Сцене нужен
+/// исход, потому что УВЕДОМЛЕНИЯ (строка ленты, `0x23`, событие `9`) у неё свои.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KillOutcome {
+    /// **СЛУЧАЙ B1**: оба именованные (герой/герой, герой/игрок) — враждебность ПАРЫ в обе
+    /// стороны. Пишется тем же писателем, каким пишет скриптовый акт
+    /// ([`Alignment::set_relation`] ≙ `sub_577D30` ×2): те же контейнеры, тот же слушатель
+    /// строк (`PrintForceRelationChange`, `sub_510CB0`), тот же хвост (`0x23` + событие `9`).
+    /// Имя вне `alignment.txt` писатель молча отказывает — ровно как `id == 0` у оригинала.
+    NamedPair {
+        /// Имя жертвы.
+        victim: String,
+        /// Имя убийцы (`"player"` для стороны игрока).
+        killer: String,
+    },
+    /// **СЛУЧАЙ B2 (главный)**: игрок убил рядового подкоманды `subteam` — рантайм-пара
+    /// `"player"` → `subteam` в контейнерах [`RuntimeEnemies`]; вся подкоманда — враг.
+    PlayerVsSubteam {
+        /// Подкоманда жертвы.
+        subteam: String,
+    },
+    /// **СЛУЧАЙ B3**: именованного убил рядовой подкоманды `subteam` — пара
+    /// `victim_name` → `subteam`.
+    SubteamVsNamed {
+        /// Имя жертвы.
+        name: String,
+        /// Подкоманда убийцы.
+        subteam: String,
+    },
+}
+
+/// ⭐ **Рантайм-контейнеры `EnemyDetector`, которые растут от УБИЙСТВ** (`sub_575330`), —
+/// вторые руки менеджера фракций рядом со статической таблицей [`Alignment`].
+///
+/// Ключевой факт владельца, подтверждённый байтами (диз `sub_575330`, 2026-09): смерть члена
+/// фракции от руки игрока объявляет врагом ВСЮ его фракцию — без единого `alignment()`
+/// в скриптах. У оригинала это ДВЕ пары контейнеров менеджера, и запрос `sub_5767A0`
+/// выбирает между ними по типам сторон: имя↔имя → `+40`, имя↔подкоманда → `+68`,
+/// подкоманда↔имя → `+80`, подкоманда↔подкоманда → `+92`. Здесь живут ДВА, которых
+/// достаточно обоим читателям порта (`sub_576130` «враг ли увиденный player-стороне» и
+/// парный запрос `sub_5767A0` — читатели сцены ниже); пары имя↔имя отдельным контейнером
+/// НЕ заведено: случай B1 у порта пишется статическим писателем ([`Alignment::set_relation`],
+/// ≙ тот же `sub_577D30` оригинала), подкоманда↔подкоманда контрактю `sub_575330` не
+/// производится вовсе.
+///
+/// **Откуда состояние и куда уходит.** У оригинала это поле глобального синглтона
+/// `dword_710E5C` — живёт поверх уровней и пишется в сейв секцией `logic_enemy_detector`
+/// (`sub_5744A0`; `sub_50EC10`, кусок 235). Здесь то же время жизни даёт поле
+/// [`crate::logic::campaign::Campaign::enemy_detector`]: кампания переживает уровень, её
+/// [`crate::logic::campaign::Campaign::saved`] — кусок сейва.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RuntimeEnemies {
+    /// `this+68`: имя → подкоманды, объявленные врагами этому имени (`"player"` → `syndicate`).
+    name_to_subteams: BTreeMap<String, BTreeSet<String>>,
+    /// `this+80`: подкоманда → имена, объявленные врагами этой подкоманде — обратное
+    /// направление того же факта (подкоманда должна уметь СПРОСИТЬ про игрока: цели ИИ
+    /// `sub_573620` идут через парный запрос в обе стороны). Пишется всегда ВМЕСТЕ с
+    /// `name_to_subteams`, одним вызовом `note_kill`.
+    subteam_to_names: BTreeMap<String, BTreeSet<String>>,
+}
+
+/// Insert one pair; answers whether the value is NEW for the key — the "actually changed" gate
+/// ([ДИЗ `0x577DFD`] оригинала: no-op не уведомляет никого).
+fn insert_pair(map: &mut BTreeMap<String, BTreeSet<String>>, key: &str, value: &str) -> bool {
+    map.entry(key.to_owned())
+        .or_default()
+        .insert(value.to_owned())
+}
+
+impl RuntimeEnemies {
+    /// ≙ **`sub_575330`, случай B1/B2/B3.** Записывает рантайм-контейнеры и отвечает, ЧТО
+    /// случилось — `None` значит «движок молчит»: жертва — игрок (первая же проверка
+    /// обработчика), пара без игрока и без героя, или повтор уже стоящей пары (гейт
+    /// «фактической смены»: повторное убийство бойца уже враждебной фракции не пишет ни
+    /// строки, ни события).
+    ///
+    /// Случай B1 контейнеры НЕ трогает — его запись уходит статическому писателю, сцене
+    /// остаётся только вызвать [`Alignment::set_relation`]-путь; исход возвращён для неё.
+    pub fn note_kill(&mut self, victim: &KillSide, killer: &KillSide) -> Option<KillOutcome> {
+        // Жертва player → выход (контракт `sub_575330`).
+        if *victim == KillSide::Player {
+            return None;
+        }
+        match (victim, killer) {
+            // B2 (главный): игрок убил рядового подкоманды S — "player"→S в обе стороны.
+            (KillSide::Subteam(subteam), KillSide::Player) => {
+                let fresh = insert_pair(&mut self.name_to_subteams, PLAYER_FACTION, subteam);
+                insert_pair(&mut self.subteam_to_names, subteam, PLAYER_FACTION);
+                fresh.then(|| KillOutcome::PlayerVsSubteam {
+                    subteam: subteam.clone(),
+                })
+            }
+            // B3: именованного убил рядовой подкоманды S — имя жертвы→S.
+            (KillSide::Named(name), KillSide::Subteam(subteam)) => {
+                let fresh = insert_pair(&mut self.name_to_subteams, name, subteam);
+                insert_pair(&mut self.subteam_to_names, subteam, name);
+                fresh.then(|| KillOutcome::SubteamVsNamed {
+                    name: name.clone(),
+                    subteam: subteam.clone(),
+                })
+            }
+            // B1: оба именованные (герой/игрок, герой/герой) — исход уходит писателю пар.
+            (KillSide::Named(victim), KillSide::Player) => Some(KillOutcome::NamedPair {
+                victim: victim.clone(),
+                killer: PLAYER_FACTION.to_owned(),
+            }),
+            (KillSide::Named(victim), KillSide::Named(killer)) => Some(KillOutcome::NamedPair {
+                victim: victim.clone(),
+                killer: killer.clone(),
+            }),
+            // Прочие сочетания контрактом `sub_575330` не производятся: жертва-рядовой от
+            // руки чужого рядового никого ни к кому не записывает.
+            _ => None,
+        }
+    }
+
+    /// ≙ читатель `sub_576130` для рядового (тип `8`): «враг ли увиденный player-стороне» —
+    /// подкоманда увиденного сидит в контейнере `+68` имени. Пустая подкоманда — не враг
+    /// никогда (как и у статической таблицы).
+    #[must_use]
+    pub fn is_enemy_name_to_subteam(&self, name: &str, subteam: &str) -> bool {
+        !subteam.is_empty()
+            && self
+                .name_to_subteams
+                .get(name)
+                .is_some_and(|set| set.contains(subteam))
+    }
+
+    /// Обратное направление того же вопроса (`+80`): подкоманда спрашивает про имя — то,
+    /// чем цели ИИ `sub_573620` сводят подкоманду с игроком/героем.
+    #[must_use]
+    pub fn is_enemy_subteam_to_name(&self, subteam: &str, name: &str) -> bool {
+        !name.is_empty()
+            && self
+                .subteam_to_names
+                .get(subteam)
+                .is_some_and(|set| set.contains(name))
+    }
+
+    /// Парный запрос без знания, КТО из двух имя, а кто подкоманда: контейнеры сами
+    /// подсказывают устройство пары. Направление одностороннее (`a` спрашивает про `b`),
+    /// как у [`Alignment::is_enemy`].
+    #[must_use]
+    pub fn is_enemy_pair(&self, a: &str, b: &str) -> bool {
+        self.is_enemy_name_to_subteam(a, b) || self.is_enemy_subteam_to_name(a, b)
+    }
+
+    /// Пары `+68` (имя, подкоманда) в порядке ключей — раскладка для куска сейва
+    /// `logic_enemy_detector`.
+    #[must_use]
+    pub fn name_pairs(&self) -> Vec<(String, String)> {
+        flatten_pairs(&self.name_to_subteams)
+    }
+
+    /// Пары `+80` (подкоманда, имя) — вторая раскладка того же куска.
+    #[must_use]
+    pub fn subteam_pairs(&self) -> Vec<(String, String)> {
+        flatten_pairs(&self.subteam_to_names)
+    }
+
+    /// Восстановить контейнеры из раскладок сейва (тихая запись, как у всех кусков лоада).
+    #[must_use]
+    pub fn from_pairs(name_pairs: &[(String, String)], subteam_pairs: &[(String, String)]) -> Self {
+        let mut runtime = Self::default();
+        for (name, subteam) in name_pairs {
+            insert_pair(&mut runtime.name_to_subteams, name, subteam);
+        }
+        for (subteam, name) in subteam_pairs {
+            insert_pair(&mut runtime.subteam_to_names, subteam, name);
+        }
+        runtime
+    }
+
+    /// Пусты ли оба контейнера — тестовый шов и гейт сейв-раскладок.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.name_to_subteams.is_empty() && self.subteam_to_names.is_empty()
+    }
+}
+
+/// Раскладка одной карты в отсортированный список пар — порядок записи куска сейва.
+fn flatten_pairs(map: &BTreeMap<String, BTreeSet<String>>) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    for (key, values) in map {
+        for value in values {
+            pairs.push((key.clone(), value.clone()));
+        }
+    }
+    pairs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -479,5 +695,146 @@ mod tests {
         let a = Alignment::parse(raw).expect("parse");
         assert_eq!(a.relation("x", "y"), Relation::Enemy);
         assert_ne!(a.relation("x", "y"), Relation::Friend);
+    }
+
+    // ---- ⭐ RuntimeEnemies: движковый писатель sub_575330 -------------------------------
+
+    use KillSide::{Named, Player, Subteam};
+
+    /// **СЛУЧАЙ B2 (главный)**: игрок убил рядового подкоманды S — рантайм-пара
+    /// «player»→S в ОБОИХ контейнерах, и читатель `sub_576130` отвечает «враг».
+    #[test]
+    fn a_player_kill_of_a_subteam_member_turns_the_subteam_hostile() {
+        let mut runtime = RuntimeEnemies::default();
+        // Статика молчит (syndicate НЕ в enemies строки player) — вся враждебность из контейнера.
+        let outcome = runtime.note_kill(&Subteam("syndicate".to_owned()), &Player);
+        assert_eq!(
+            outcome,
+            Some(KillOutcome::PlayerVsSubteam {
+                subteam: "syndicate".to_owned()
+            })
+        );
+        assert!(
+            runtime.is_enemy_name_to_subteam("player", "syndicate"),
+            "sub_576130: увиденный рядовой syndicate — враг player-стороне"
+        );
+        assert!(
+            runtime.is_enemy_subteam_to_name("syndicate", "player"),
+            "обратное направление (+80): подкоманда спрашивает про игрока"
+        );
+        assert!(runtime.is_enemy_pair("player", "syndicate"));
+        assert!(runtime.is_enemy_pair("syndicate", "player"));
+        // Соседние подкоманды и пустые имена не при делах.
+        assert!(!runtime.is_enemy_name_to_subteam("player", "police"));
+        assert!(!runtime.is_enemy_name_to_subteam("player", ""));
+        assert!(!runtime.is_enemy_pair("police", "player"));
+    }
+
+    /// Гейт «фактической смены» ([ДИЗ 0x577DFD]): повторное убийство той же фракции —
+    /// `None`, контейнеры не меняются.
+    #[test]
+    fn a_second_kill_of_the_same_subteam_reports_no_change() {
+        let mut runtime = RuntimeEnemies::default();
+        runtime.note_kill(&Subteam("syndicate".to_owned()), &Player);
+        let before = runtime.name_pairs();
+        assert_eq!(
+            runtime.note_kill(&Subteam("syndicate".to_owned()), &Player),
+            None,
+            "пара уже стоит — исхода нет, уведомлять некого"
+        );
+        assert_eq!(runtime.name_pairs(), before);
+    }
+
+    /// **СЛУЧАЙ B3**: именованного убил рядовой подкоманды S — пара имя_жертвы→S.
+    #[test]
+    fn a_subteam_kill_of_a_named_hero_marks_the_subteam_for_the_name() {
+        let mut runtime = RuntimeEnemies::default();
+        let outcome =
+            runtime.note_kill(&Named("lor".to_owned()), &Subteam("mercenaries".to_owned()));
+        assert_eq!(
+            outcome,
+            Some(KillOutcome::SubteamVsNamed {
+                name: "lor".to_owned(),
+                subteam: "mercenaries".to_owned()
+            })
+        );
+        assert!(runtime.is_enemy_name_to_subteam("lor", "mercenaries"));
+        assert!(runtime.is_enemy_subteam_to_name("mercenaries", "lor"));
+        // Чужое имя контейнера не читает.
+        assert!(!runtime.is_enemy_name_to_subteam("samlee", "mercenaries"));
+    }
+
+    /// **СЛУЧАЙ B1**: оба именованные — исход NamedPair, рантайм-контейнеры НЕ тронуты
+    /// (запись пары уходит статическому писателю `set_relation`).
+    #[test]
+    fn a_named_pair_kill_returns_the_pair_and_touches_no_container() {
+        let mut runtime = RuntimeEnemies::default();
+        assert_eq!(
+            runtime.note_kill(&Named("lor".to_owned()), &Player),
+            Some(KillOutcome::NamedPair {
+                victim: "lor".to_owned(),
+                killer: "player".to_owned()
+            })
+        );
+        assert_eq!(
+            runtime.note_kill(&Named("lor".to_owned()), &Named("samlee".to_owned())),
+            Some(KillOutcome::NamedPair {
+                victim: "lor".to_owned(),
+                killer: "samlee".to_owned()
+            })
+        );
+        assert!(
+            runtime.is_empty(),
+            "B1 пишет статический писатель, а не эти контейнеры"
+        );
+    }
+
+    /// Молчание обработчика: жертва-игрок, жертва-рядовой от руки рядового, смерть без
+    /// сторон — контейнеров не касается никто.
+    #[test]
+    fn the_cases_the_contract_does_not_write_stay_silent() {
+        let mut runtime = RuntimeEnemies::default();
+        // Жертва player → выход (первая проверка sub_575330).
+        assert_eq!(
+            runtime.note_kill(&Player, &Subteam("syndicate".to_owned())),
+            None
+        );
+        assert_eq!(runtime.note_kill(&Player, &Player), None);
+        // Рядовой убил рядового — контрактом не производится.
+        assert_eq!(
+            runtime.note_kill(
+                &Subteam("syndicate".to_owned()),
+                &Subteam("police".to_owned())
+            ),
+            None
+        );
+        assert!(runtime.is_empty());
+    }
+
+    /// Раскладка/восстановление (кусок сейва `logic_enemy_detector`): пары выписываются
+    /// в порядке ключей и собираются обратно в равные контейнеры.
+    #[test]
+    fn the_pairs_round_trip_through_the_save_layout() {
+        let mut runtime = RuntimeEnemies::default();
+        runtime.note_kill(&Subteam("syndicate".to_owned()), &Player);
+        runtime.note_kill(&Named("lor".to_owned()), &Subteam("mercenaries".to_owned()));
+        let saved = (runtime.name_pairs(), runtime.subteam_pairs());
+        assert_eq!(
+            saved.0,
+            vec![
+                ("lor".to_owned(), "mercenaries".to_owned()),
+                ("player".to_owned(), "syndicate".to_owned()),
+            ],
+            "ключи по алфавиту: раскладка детерминирована"
+        );
+        assert_eq!(
+            saved.1,
+            vec![
+                ("mercenaries".to_owned(), "lor".to_owned()),
+                ("syndicate".to_owned(), "player".to_owned()),
+            ]
+        );
+        let restored = RuntimeEnemies::from_pairs(&saved.0, &saved.1);
+        assert_eq!(restored, runtime);
     }
 }

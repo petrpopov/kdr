@@ -34,10 +34,11 @@ use std::path::{Path, PathBuf};
 /// Сигнатура формата: `b"KDRSAVE"`. Несовпадение — [`SaveError::BadMagic`] (чужой файл).
 pub const SAVE_MAGIC: [u8; 7] = *b"KDRSAVE";
 
-/// Версия порт-формата. 1 — волна 1 (скелет + кампания); 2 — волна 2 (тела/мир/двери/RNG).
+/// Версия порт-формата. 1 — волна 1 (скелет + кампания); 2 — волна 2 (тела/мир/двери/RNG);
+/// 3 — рантайм-контейнеры `EnemyDetector` в куске кампании (фракции-движок, `sub_575330`).
 /// Любое изменение состава [`SaveData`] обязано поднять её: bincode не пропускает
 /// неизвестные поля, старый файл читается ошибкой версии, а не мусором.
-pub const SAVE_FORMAT_VERSION: u32 = 2;
+pub const SAVE_FORMAT_VERSION: u32 = 3;
 
 /// Шапка сейва. Проект §3.3.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,7 +74,8 @@ pub struct SaveAlignment {
 /// Кусок `logic_spawner` (23 в списке §1.1) + `logic_enemy_detector` (11) — кампания.
 /// Порядок полей = порядку записи куска `sub_54AE70` (слот 1 спавнера): episode,
 /// phase, current level, восемь выходов, затем список запрещённых уровней;
-/// `pending_entry` ≙ `unk_70FD8C`, overrides ≙ состояние менеджера фракций.
+/// `pending_entry` ≙ `unk_70FD8C`, overrides ≙ состояние менеджера фракций,
+/// `enemy_detector` ≙ его рантайм-контейнеры (`logic_enemy_detector`, `sub_5744A0`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveCampaign {
     /// `dword_70FD6C`.
@@ -91,6 +93,21 @@ pub struct SaveCampaign {
     /// Отношения, выставленные скриптом, в порядке выставления (реплеятся поверх
     /// свежеразобранного `alignment.txt` при входе на уровень).
     pub alignment_overrides: Vec<SaveAlignment>,
+    /// Рантайм-контейнеры `EnemyDetector` (`this+68`/`this+80`, писатель `sub_575330`):
+    /// «убил член фракции → вся фракция враг», поверх уровней —
+    /// [`crate::logic::alignment::RuntimeEnemies`].
+    pub enemy_detector: SaveEnemyDetector,
+}
+
+/// Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): раскладки обоих рантайм-контейнеров
+/// [`crate::logic::alignment::RuntimeEnemies`] — пары (имя, подкоманда) `this+68` и пары
+/// (подкоманда, имя) `this+80`, каждая в порядке ключей.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveEnemyDetector {
+    /// `this+68`: (имя, подкоманда).
+    pub name_to_subteams: Vec<(String, String)>,
+    /// `this+80`: (подкоманда, имя).
+    pub subteam_to_names: Vec<(String, String)>,
 }
 
 /// Кусок `logic_money` (5) — кошелёк. ≙ `sub_52BAD0`: оба поля (`dword_703F60`,
