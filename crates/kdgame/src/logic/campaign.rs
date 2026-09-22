@@ -137,8 +137,14 @@ impl Campaign {
     /// to under kind 13 to re-check itself; in the port the condition graph is re-evaluated by
     /// [`crate::logic::pol::runtime::PolRuntime`] on the next fact, so there is no bus to raise it
     /// on yet. C4 owns that re-check.
+    ///
+    /// ⭐ **Обиды забываются на этом событии.** Рассылка события 2 доходит до слота 1
+    /// `EnemyDetectionObserver`, чьё тело уведомления `sub_5752B0` стирает все контейнеры
+    /// обид (`sub_575CD0`, ≙ [`RuntimeEnemies::clear`]): «убил члена фракции → фракция
+    /// враг» держится до смены фазы/захода, а дальше опять правит статическая таблица.
     pub fn set_phase(&mut self, n: i32) {
         self.phase = n;
+        self.enemy_detector.clear();
     }
 
     /// Slot 4, `GetEpisode()` `0x549F20` — `return dword_70FD6C`. Read by `EpisodeCondition`
@@ -320,6 +326,15 @@ impl Campaign {
             row.and_then(|entry| entry.exits[slot].clone())
                 .unwrap_or_else(|| NO_EXIT.to_owned())
         });
+        // ⭐ **Обиды забываются на построении уровня.** Слот 11 (`sub_54DD60`) рассылает
+        // событие 4 (`[ДИЗ 0x54E25B]`, стоит ДО события 1 `UsualLevelEnter` `0x54E274`),
+        // и его тело уведомления `sub_5752B0` стирает все контейнеры обид (`sub_575CD0`,
+        // ≙ [`RuntimeEnemies::clear`]): «следующее построение уровня прощает» — обида,
+        // нажитая убийством, живёт до выхода с карты. Хвост ЛОАДА СЕЙВА возвращает кусок
+        // `logic_enemy_detector` поверх этой стёрки ([`Self::apply_saved_enemy_detector`],
+        // зовёт его `GameScene::load_saved_debug_with_progress`) — у оригинала `sub_5744A0`
+        // (Load) идёт ПОСЛЕ построения и побеждает его.
+        self.enemy_detector.clear();
     }
 
     // -- faction relations that outlive the level ----------------------------
@@ -409,6 +424,23 @@ impl Campaign {
         self.enemy_detector = crate::logic::alignment::RuntimeEnemies::from_pairs(
             &saved.enemy_detector.name_to_subteams,
             &saved.enemy_detector.subteam_to_names,
+        );
+    }
+
+    /// Перезаписать ТОЛЬКО рантайм-контейнеры обид из сейва — хвост тракта лоада.
+    ///
+    /// У оригинала порядок такой: экран загрузки строит уровень ОБЫЧНЫМ входом — событие 4
+    /// спавнера стёрло обиды ([`Self::enter_level`]) — и только ПОТОМ куски перезаписывают
+    /// состояние: `sub_5744A0` (Load) возвращает `logic_enemy_detector` из файла, и обиды
+    /// из сейва переживают загрузку. Порт применяет куски ДО построения (§2.3 проекта
+    /// сейвов: свежая расстановка обязана пройти вето восстановленных списков убитых),
+    /// поэтому именно ЭТА половина куска возвращается на место после построения. Кампания
+    /// целиком здесь не перезаписывается: построение уже пересчитало эпизод/фазу/выходы
+    /// из `levels.txt`, и перезапись откатила бы их к моменту сохранения.
+    pub fn apply_saved_enemy_detector(&mut self, saved: &crate::logic::saves::SaveEnemyDetector) {
+        self.enemy_detector = crate::logic::alignment::RuntimeEnemies::from_pairs(
+            &saved.name_to_subteams,
+            &saved.subteam_to_names,
         );
     }
 }
@@ -636,5 +668,116 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         );
         // Новая кампания — пустые контейнеры (новая игра).
         assert!(Campaign::new().enemy_detector().is_empty());
+    }
+
+    /// ⭐ Обиды забываются на спавнер-событиях: построение уровня (слот 11 `sub_54DD60`
+    /// → событие 4) и `SetPhase` (слот 3 `sub_54BFD0` → событие 2) доходят до тела
+    /// уведомления `sub_5752B0` и стирают контейнеры (`sub_575CD0`). Смысл: «убил члена
+    /// фракции → фракция враг ДО КОНЦА ЗАХОДА НА КАРТУ/ФАЗУ».
+    #[test]
+    fn a_level_build_and_a_phase_change_forget_the_kill_grudges() {
+        use crate::logic::alignment::KillSide;
+        let mut campaign = Campaign::new();
+        campaign.enemy_detector_mut().note_kill(
+            &KillSide::Subteam("mercenaries".to_owned()),
+            &KillSide::Player,
+        );
+        assert!(
+            campaign
+                .enemy_detector()
+                .is_enemy_pair("player", "mercenaries"),
+            "СТЕНД: обида стоит"
+        );
+
+        campaign.enter_level("china_town", &two_episodes());
+        assert!(
+            !campaign
+                .enemy_detector()
+                .is_enemy_pair("player", "mercenaries"),
+            "построение уровня — событие 4 спавнера: обиды стёрты"
+        );
+
+        campaign.enemy_detector_mut().note_kill(
+            &KillSide::Subteam("mercenaries".to_owned()),
+            &KillSide::Player,
+        );
+        campaign.set_phase(3);
+        assert!(
+            !campaign
+                .enemy_detector()
+                .is_enemy_pair("player", "mercenaries"),
+            "SetPhase — событие 2 спавнера: обиды стёрты"
+        );
+    }
+
+    /// Акт `alignment(...)` — статический писатель `sub_577D30` — рантайм-обиды НЕ
+    /// стирает: чистильщик `sub_575CD0` живёт только на спавнер-событиях. «samlee___3
+    /// мирит с наёмниками» работает лишь в пределах захода — на построении следующего
+    /// уровня стёрка всё равно придёт.
+    #[test]
+    fn an_alignment_act_does_not_forgive_the_runtime_grudges() {
+        use crate::logic::alignment::{KillSide, Relation};
+        let mut campaign = Campaign::new();
+        campaign.enemy_detector_mut().note_kill(
+            &KillSide::Subteam("mercenaries".to_owned()),
+            &KillSide::Player,
+        );
+
+        campaign.push_alignment("mercenaries", "player", Relation::Neutral);
+        assert!(
+            campaign
+                .enemy_detector()
+                .is_enemy_pair("player", "mercenaries"),
+            "в пределах уровня нейтрал-акт враждебность от убийств не отменяет"
+        );
+        // А стёрка на построении всё же приходит.
+        campaign.enter_level("china_town", &two_episodes());
+        assert!(!campaign
+            .enemy_detector()
+            .is_enemy_pair("player", "mercenaries"));
+    }
+
+    /// Сейв: хвост лоада возвращает кусок `logic_enemy_detector` ПОВЕРХ стёрки
+    /// построения — порядок оригинала («сначала строят — событие 4 стирает, потом
+    /// `sub_5744A0` перезаписывает»). Обиды из сейва переживают загрузку.
+    #[test]
+    fn a_save_chunk_returns_the_grudges_after_the_build_erase() {
+        use crate::logic::alignment::KillSide;
+        let mut campaign = Campaign::new();
+        campaign.enemy_detector_mut().note_kill(
+            &KillSide::Subteam("syndicate".to_owned()),
+            &KillSide::Player,
+        );
+        let saved = campaign.saved();
+
+        // «Загрузка»: куски применяются до построения, построение стирает…
+        let mut restored = Campaign::new();
+        restored.apply_saved(&saved);
+        restored.enter_level("h_house", &two_episodes());
+        assert!(
+            restored.enemy_detector().is_empty(),
+            "построение уровня стёрло восстановленное — поэтому нужен хвост лоада"
+        );
+        // …хвост возвращает только кусок обид (кампанию целиком не трогает).
+        restored.apply_saved_enemy_detector(&saved.enemy_detector);
+        assert!(
+            restored
+                .enemy_detector()
+                .is_enemy_pair("player", "syndicate"),
+            "хвост лоада вернул logic_enemy_detector поверх стёрки события 4"
+        );
+        assert_eq!(
+            restored.phase(),
+            campaign_phase_after_enter(&two_episodes(), "h_house"),
+            "перезапись куска обид фазу построения не откатывает"
+        );
+    }
+
+    /// Фаза, которую `enter_level` ставит для уровня таблицы (стенд: 0 — строка есть,
+    /// эпизод не менялся).
+    fn campaign_phase_after_enter(levels: &LevelTable, name: &str) -> i32 {
+        let mut campaign = Campaign::new();
+        campaign.enter_level(name, levels);
+        campaign.phase()
     }
 }

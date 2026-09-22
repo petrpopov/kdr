@@ -472,6 +472,31 @@ impl RuntimeEnemies {
         runtime
     }
 
+    /// ≙ **чистильщик `sub_575CD0`** — стереть все обиды разом. У оригинала это тело
+    /// уведомления `sub_5752B0` слота 1 (vtable `EnemyDetectionObserver` `0x6942AC`),
+    /// подписанного ctor'ом `sub_573B50` (`sub_549830`) на СУБЪЕКТ СПАВНЕРА
+    /// (`dword_70FD78`/`70FD7C`): любое спавнер-событие — построение уровня
+    /// (`sub_54DD60`, событие 4), `SetPhase` (`sub_54BFD0`, событие 2), `sub_54BF60`
+    /// (событие 3), смена уровня (`sub_549ED0`, событие 0), скриптовый спавн-акт
+    /// (`sub_54B1B0`, произвольный код; зовут `sub_4794E0`/`sub_5287F0`/`sub_630350`) —
+    /// доходит до этого тела и обнуляет контейнеры. Смысл: «убил члена фракции → фракция
+    /// враг ДО КОНЦА ЗАХОДА НА КАРТУ/ФАЗУ»; именованная таблица (`alignment.txt` + акты)
+    /// живёт всегда и прощения не требует.
+    ///
+    /// Контейнер `+92` (подкоманда↔подкоманда) у порта не заведён — стирать нечего (см.
+    /// доку структуры). Вызовы живут в точках спавнер-событий порта:
+    /// [`crate::logic::campaign::Campaign::enter_level`] (построение),
+    /// [`crate::logic::campaign::Campaign::set_phase`] (фаза) и акт `spawnz`
+    /// (`logic::pol::act_entity`); события 3 и 0 у порта шва не имеют (смена уровня
+    /// подменяется следующим построением, где стирается то же самое). Хвост ЛОАДА СЕЙВА
+    /// возвращает кусок `logic_enemy_detector` поверх этой стёрки —
+    /// [`crate::logic::campaign::Campaign::apply_saved_enemy_detector`]: у оригинала
+    /// `sub_5744A0` (Load) идёт ПОСЛЕ построения и побеждает его.
+    pub fn clear(&mut self) {
+        self.name_to_subteams.clear();
+        self.subteam_to_names.clear();
+    }
+
     /// Пусты ли оба контейнера — тестовый шов и гейт сейв-раскладок.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -836,5 +861,33 @@ mod tests {
         );
         let restored = RuntimeEnemies::from_pairs(&saved.0, &saved.1);
         assert_eq!(restored, runtime);
+    }
+
+    /// ≙ **чистильщик `sub_575CD0`**: `clear` опустошает ОБА контейнера (`+68` и `+80`)
+    /// разом — то, что делает тело уведомления `sub_5752B0` на любом спавнер-событии.
+    #[test]
+    fn clear_erases_both_containers_at_once() {
+        let mut runtime = RuntimeEnemies::default();
+        runtime.note_kill(&Subteam("syndicate".to_owned()), &Player);
+        runtime.note_kill(&Named("lor".to_owned()), &Subteam("mercenaries".to_owned()));
+        assert!(!runtime.is_empty());
+
+        runtime.clear();
+
+        assert!(runtime.is_empty(), "sub_575CD0: ни одной пары не осталось");
+        assert!(!runtime.is_enemy_pair("player", "syndicate"));
+        assert!(!runtime.is_enemy_pair("syndicate", "player"));
+        assert!(!runtime.is_enemy_pair("lor", "mercenaries"));
+        assert!(
+            runtime.name_pairs().is_empty() && runtime.subteam_pairs().is_empty(),
+            "сейв-раскладки пустых контейнеров пусты"
+        );
+        // И писать после стёрки можно как ни в чём не бывало.
+        assert_eq!(
+            runtime.note_kill(&Subteam("police".to_owned()), &Player),
+            Some(KillOutcome::PlayerVsSubteam {
+                subteam: "police".to_owned()
+            })
+        );
     }
 }

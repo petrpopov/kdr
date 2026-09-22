@@ -15,7 +15,9 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use kdgame::level::scene::GameScene;
+use kdgame::core::config::SystemConfig;
+use kdgame::level::scene::{DebugOptions, GameScene, ProgressTick};
+use kdgame::logic::alignment::KillSide;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign;
 use kdgame::logic::saves;
@@ -173,5 +175,122 @@ fn a_subteam_kill_of_a_named_hero_marks_the_subteam_for_his_name() {
             .all(|line| !line.ends_with("враги") && !line.ends_with("союзники")),
         "B3 не пишет строк-отношений: {:?}",
         scene.debug_messages()
+    );
+}
+
+/// ⭐ **Сценарий владельца** (2026-09-22): обида на наёмников + нейтрал-акт
+/// (`samlee___3` ≙ `alignment(mercenaries,player,neutral)`) + переход на `sewer`.
+///
+/// 1. Обида `player`→`mercenaries` стоит в контейнере (засеивается писателем
+///    `note_kill` — на стендах нет карты, где тело стороны игрока и наёмники
+///    стоят разом; сами случаи убийства покрыты тестами выше и `logic::alignment`).
+/// 2. Нейтрал-акт в ПРЕДЕЛАХ уровня обиду НЕ стирает — враг остаётся врагом:
+///    чистильщик `sub_575CD0` живёт только на спавнер-событиях, писатель
+///    `sub_577D30` его не зовёт.
+/// 3. Построение `sewer` — событие 4 спавнера (`sub_54DD60` → `sub_575CD0`) —
+///    обиды стёрло, и охрана Мотти (label `m_a`/`m_f` → подкоманда `mercenaries`,
+///    `ai.txt`) больше не враг игроку: статика снята переигранным оверрайдом акта,
+///    рантайм-контейнер пуст. Без стёрки `talk(motty)` неиграбелен — Мотти стоит
+///    среди 13 наёмников.
+#[test]
+fn the_sewer_build_forgives_the_grudge_and_mottis_mercenary_guard_is_no_enemy() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    reset_party();
+    let assets = Rc::new(Assets::new(base));
+    let Some(mut scene) = GameScene::load(Rc::clone(&assets), "freezone").ok() else {
+        return;
+    };
+    campaign::with(|live| {
+        live.enemy_detector_mut().note_kill(
+            &KillSide::Subteam("mercenaries".to_owned()),
+            &KillSide::Player,
+        );
+    });
+    // Нейтрал-акт ≙ samlee___3: живая таблица уровня + журнал оверрайдов кампании.
+    scene.debug_set_relation("mercenaries", "player", Relation::Neutral);
+    assert_eq!(
+        scene.debug_relation("player", "mercenaries"),
+        Relation::Enemy,
+        "в пределах уровня нейтрал-акт обиду не стирает: наёмник остаётся врагом"
+    );
+
+    // Переход: построение sewer — событие 4 спавнера стирает обиды; оверрайд акта
+    // переигрывается на свежую таблицу ([GameScene::replay_alignment_overrides]).
+    let Some(sewer) = GameScene::load(Rc::clone(&assets), "sewer").ok() else {
+        return;
+    };
+    let after = runtime_pairs();
+    assert!(
+        after.is_empty(),
+        "построение уровня — событие 4 спавнера: обиды стёрты, а там {after:?}"
+    );
+    assert!(
+        sewer.bodies().any(|(_, placement)| {
+            placement.sys_name == "mercenaries"
+                && kdgame::logic::turn::side_of_team(&placement.team)
+                    == Some(kdgame::logic::turn::Side::Enemy)
+        }),
+        "СТЕНД: на sewer стоит охрана Мотти (наёмники)"
+    );
+    assert_eq!(
+        sewer.debug_relation("player", "mercenaries"),
+        Relation::Neutral,
+        "охрана Мотти не враг: и статика (оверрайд акта), и обиды (событие 4) молчат"
+    );
+}
+
+/// ⭐ Сейв ↔ построение: лоад уровня из файла НЕ теряет обиды. Порядок порта — куски ДО
+/// построения ([`saves::apply`]), а построение уровня — событие 4 спавнера, стирающее
+/// контейнеры; хвост лоада ([`GameScene::load_saved_debug_with_progress`] →
+/// [`campaign::Campaign::apply_saved_enemy_detector`]) возвращает кусок
+/// `logic_enemy_detector` поверх стёрки — как `sub_5744A0` (Load) у оригинала, который
+/// идёт ПОСЛЕ построения и побеждает его.
+#[test]
+fn a_full_level_load_from_a_save_keeps_the_grudges() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    reset_party();
+    let assets = Rc::new(Assets::new(base));
+    let Some(mut scene) = GameScene::load(Rc::clone(&assets), "h_sandbox").ok() else {
+        return;
+    };
+    let killer = body_by_sys_name(&scene, "player");
+    let victim = body_by_sys_name(&scene, "controller");
+    scene.debug_kill_body(victim, Some(killer));
+    assert_eq!(
+        runtime_pairs(),
+        vec![("player".to_owned(), "police".to_owned())]
+    );
+
+    // Полный файл и ЛОАД СЦЕНЫ (не только синглтонов): apply → построение (стёрка
+    // события 4) → хвост возвращает кусок.
+    let data = saves::capture().expect("партия с картой снимается");
+    let path = std::env::temp_dir().join(format!("kdr_alignment_load_{}.kdr", std::process::id()));
+    saves::save_to_file(&path, &data).expect("сейв записался");
+    let loaded = saves::load_from_file(&path).expect("свой файл читается");
+    let _ = std::fs::remove_file(&path);
+
+    let restored = GameScene::load_saved_debug_with_progress(
+        Rc::clone(&assets),
+        &loaded,
+        &DebugOptions::default(),
+        &SystemConfig::default(),
+        &mut |_tick: ProgressTick| {},
+    )
+    .expect("лоад своей партии в сцену");
+    assert_eq!(
+        runtime_pairs(),
+        vec![("player".to_owned(), "police".to_owned())],
+        "обиды из сейва пережили загрузку уровня: хвост лоада вернул кусок поверх стёрки"
+    );
+    assert_eq!(
+        restored.debug_relation("player", "police"),
+        Relation::Enemy,
+        "полицейский на загруженном уровне всё ещё враг"
     );
 }

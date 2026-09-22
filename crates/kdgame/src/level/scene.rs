@@ -8385,6 +8385,18 @@ impl GameScene {
             system_config,
             progress,
         )?;
+        // ⭐ Обиды фракций: построение уровня выше — событие 4 спавнера (`[ДИЗ 0x54E25B]`),
+        // оно стёрло рантайм-контейнеры (`sub_575CD0`). У оригинала хвост лоада
+        // (`sub_5744A0`) перезаписывает кусок `logic_enemy_detector` ПОВЕРХ этого, и обиды
+        // из файла переживают загрузку. Порт применяет куски ДО построения (§2.3 проекта
+        // сейвов — вето убитых), поэтому только ЭТУ половину возвращает на место здесь,
+        // сразу за построением: кампанию целиком не трогаем, она уже пересчитала
+        // эпизод/фазу/выходы из `levels.txt`.
+        if let Some(saved) = &save.campaign {
+            crate::logic::campaign::with(|live| {
+                live.apply_saved_enemy_detector(&saved.enemy_detector);
+            });
+        }
         scene.apply_loaded(save);
         scene.apply_debug_options(&level_name, options);
         Ok(scene)

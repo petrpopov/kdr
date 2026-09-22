@@ -85,6 +85,14 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         ActVerbKind::SpawnZ => {
             let placed = ctx.world().spawn_by_sys_id(name);
             eprintln!("kdr pol: spawnz({name}) -> {placed} body(ies)");
+            // ⭐ Обиды забываются на скриптовом спавн-акте: акт (`sub_630350` в цепочке
+            // эмиттеров; его `execute` — 0x630730) зовёт эмиттер произвольного кода
+            // спавнера `sub_54B1B0`, и уведомление `sub_5752B0` стирает контейнеры обид
+            // (`sub_575CD0`) — как построение уровня и SetPhase. Спавн-актов в живой
+            // кампании мало, но контракт единый: любое событие спавнера прощает.
+            crate::logic::campaign::with(|campaign| {
+                campaign.enemy_detector_mut().clear();
+            });
         }
         // `PoL::DisappearAct::execute` `0x633460`: `while (e = sub_5C6A50(X)) sub_5C6960(e);` --
         // a LOOP, so every body carrying this `sys_id` goes, not just the first. On `h_house`
