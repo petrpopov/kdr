@@ -802,7 +802,10 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     assert_eq!(text_of(&hud.monitors[0], "maxhealth"), "20");
     hud.sync(&armed);
     assert_eq!(text_of(&hud.monitors[0], "movepoints"), "59", "и обратно");
-    assert_eq!(text_of(&hud.message_text, "message_box"), "дверь: нужен ключ");
+    assert_eq!(
+        text_of(&hud.message_text, "message_box"),
+        "дверь: нужен ключ"
+    );
 
     // A price the body cannot pay turns red -- `sub_55E4B0`'s two literals.
     let poor = HudState {
@@ -865,11 +868,12 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     );
     // The textbox never rides the sheet — the original re-regions it (`sub_467620`); the
     // sheet's own `message_box` is hidden and the bottom-pinned overlay carries the text.
-    assert!(!hud
-        .message_window
-        .widget("message_box")
-        .expect("message_box")
-        .visible);
+    assert!(
+        !hud.message_window
+            .widget("message_box")
+            .expect("message_box")
+            .visible
+    );
 }
 
 /// ⭐ Экран героя на ШИПНУТОМ `InventoryScreen.txt` ≙ блок виджета `move` в `sub_46D580`.

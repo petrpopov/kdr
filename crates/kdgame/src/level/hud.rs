@@ -512,8 +512,7 @@ impl Hud {
             if let Body::TextBox(text_box) = &mut overlay.body {
                 // `sub_464590` pins the textbox's scroll to its end on every post — the
                 // bottom-anchored layout is what that looks like for fewer lines than fit.
-                text_box.style.align =
-                    crate::logic::interface::Align::parse("left|bottom");
+                text_box.style.align = crate::logic::interface::Align::parse("left|bottom");
             }
             message_text.widgets.push(overlay);
             widget.visible = false;
@@ -858,8 +857,7 @@ impl Hud {
         }
         // ⭐ TD-L04: the pane is up while it has lines AND is drawn out at all — the original's
         // sunk pane is off screen (its sheet rides below the window edge, `sub_467620`).
-        self.message_visible =
-            !state.messages.is_empty() && state.message_extent_px > 0;
+        self.message_visible = !state.messages.is_empty() && state.message_extent_px > 0;
         self.message_extent_px = state.message_extent_px;
         self.set_messages(&state.messages);
 
@@ -1029,7 +1027,10 @@ impl Hud {
                 self.set_message_state("message_scroll", 1);
                 Some(HudAction::ScrollMessagesDown)
             }
-            ("message_scroll_up" | "message_scroll_down", WidgetEvent::Click | WidgetEvent::Leave) => {
+            (
+                "message_scroll_up" | "message_scroll_down",
+                WidgetEvent::Click | WidgetEvent::Leave,
+            ) => {
                 self.set_message_state("message_scroll", 0);
                 None
             }
@@ -1399,11 +1400,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\t\t\t\t\t\t\tsmallest\t167
     }
 
     fn message_state_of(index: &Hud, name: &str) -> usize {
-        match index
-            .message_window
-            .widget(name)
-            .map(|widget| &widget.body)
-        {
+        match index.message_window.widget(name).map(|widget| &widget.body) {
             Some(Body::Static(art)) => art.state,
             _ => usize::MAX,
         }
@@ -1623,12 +1620,18 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\t\t\t\t\t\t\tsmallest\t167
         // original (`sub_467620`) — and the overlay that replaces it pins the lines to the
         // box's bottom (the textbox's own scroll-to-end). The slide itself (the arrows riding
         // with the sheet) is proven against the SHIPPED sheets in `interface_corpus`.
-        assert!(!hud
-            .message_window
+        assert!(
+            !hud.message_window
+                .widget("message_box")
+                .expect("message_box")
+                .visible
+        );
+        match &hud
+            .message_text
             .widget("message_box")
-            .expect("message_box")
-            .visible);
-        match &hud.message_text.widget("message_box").expect("overlay").body {
+            .expect("overlay")
+            .body
+        {
             Body::TextBox(text_box) => {
                 assert_eq!(
                     text_box.style.align.vertical(),

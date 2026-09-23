@@ -203,7 +203,10 @@ fn a_player_kill_of_lor_enemies_the_syndicate_not_just_bar_guard() {
     };
     let killer = player_side_body(&mut scene, "tomas");
     let lor = body_by_sys_name(&scene, "lor");
-    assert_eq!(scene.debug_relation("syndicate", "player"), Relation::Neutral);
+    assert_eq!(
+        scene.debug_relation("syndicate", "player"),
+        Relation::Neutral
+    );
 
     scene.debug_kill_body(lor, Some(killer));
 
@@ -420,10 +423,8 @@ fn a_full_level_load_from_a_save_keeps_the_grudges() {
     };
     drop(scene);
     campaign::with(|live| {
-        live.enemy_detector_mut().note_kill(
-            &KillSide::Subteam("police".to_owned()),
-            &KillSide::Player,
-        );
+        live.enemy_detector_mut()
+            .note_kill(&KillSide::Subteam("police".to_owned()), &KillSide::Player);
     });
     assert_eq!(
         runtime_pairs(),
