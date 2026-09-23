@@ -188,16 +188,19 @@ fn an_oversized_pack_on_a_foreign_magazine_refuses_with_a_reason_not_a_false_loa
     let (gun_x, gun_y) = item_center(&mut scene, "S_HANDS");
     scene.debug_click_inventory_slot(gun_x, gun_y);
 
+    // ⭐ 2026-09-23: портовские строки-подсказки («оружие заряжено», «не тот патрон; сначала
+    // разряди») ушли из игровой ленты в stderr (`tech_note`) — у оригинала этих текстов нет.
+    // Наблюдаемая часть отказа — поведение: журнал не тронут, пачка осталась на курсоре.
     let messages: Vec<String> = scene.debug_messages().to_vec();
     assert!(
         !messages.iter().any(|line| line.contains("оружие заряжено")),
         "отказная ветка НЕ пишет «оружие заряжено»; лента: {messages:?}"
     );
     assert!(
-        messages
+        !messages
             .iter()
-            .any(|line| line.contains("не тот патрон") && line.contains("разряди")),
-        "в ленте причина с подсказкой «сначала разряди»; лента: {messages:?}"
+            .any(|line| line.contains("не тот патрон") || line.contains("разряди")),
+        "и портовской подсказки в ленте нет — только stderr: {messages:?}"
     );
     assert_eq!(
         scene.debug_rounds(player),

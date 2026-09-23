@@ -741,6 +741,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
         roofs_hidden: false,
         visibility_shown: false,
         messages: vec!["дверь: нужен ключ".to_owned()],
+        message_extent_px: 265,
     };
     hud.sync(&armed);
 
@@ -801,10 +802,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     assert_eq!(text_of(&hud.monitors[0], "maxhealth"), "20");
     hud.sync(&armed);
     assert_eq!(text_of(&hud.monitors[0], "movepoints"), "59", "и обратно");
-    assert_eq!(
-        text_of(&hud.message_window, "message_box"),
-        "дверь: нужен ключ"
-    );
+    assert_eq!(text_of(&hud.message_text, "message_box"), "дверь: нужен ключ");
 
     // A price the body cannot pay turns red -- `sub_55E4B0`'s two literals.
     let poor = HudState {
@@ -838,6 +836,40 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     assert_eq!(hud.hit_test(1000, 600), Some(HudHit::MessageWindow));
     // ...and the first person monitor is at the top-left, `left_top` throughout.
     assert_eq!(hud.hit_test(30, 25), Some(HudHit::Monitor(0)));
+
+    // ⭐ TD-L04: the pane's sheet SLIDES — half-drawn shifts it down by `265 − 132 = 133`
+    // (`sub_467620`), and its own left-hand arrows ride with it. On the shipped sheet,
+    // `message_scroll_down` is `246..261 × 293..315`: shifted that is screen `886..901 ×
+    // 666..688` at this window size, and nothing of `GameScreen`'s own covers the spot.
+    hud.sync(&HudState {
+        messages: vec!["строка".to_owned()],
+        message_extent_px: 132,
+        ..HudState::default()
+    });
+    assert_eq!(
+        hud.hit_test(890, 676),
+        Some(HudHit::Widget("message_scroll_down".to_owned())),
+        "пол-ленты: стрелка едет с листом"
+    );
+    assert_eq!(hud.hit_test(890, 544), None, "на несдвинутом месте её нет");
+    // Fully drawn, the arrow is home — and still ahead of the frame's own rows.
+    hud.sync(&HudState {
+        messages: vec!["строка".to_owned()],
+        message_extent_px: 265,
+        ..HudState::default()
+    });
+    assert_eq!(
+        hud.hit_test(890, 544),
+        Some(HudHit::Widget("message_scroll_down".to_owned())),
+        "развёрнутая: стрелка дома"
+    );
+    // The textbox never rides the sheet — the original re-regions it (`sub_467620`); the
+    // sheet's own `message_box` is hidden and the bottom-pinned overlay carries the text.
+    assert!(!hud
+        .message_window
+        .widget("message_box")
+        .expect("message_box")
+        .visible);
 }
 
 /// ⭐ Экран героя на ШИПНУТОМ `InventoryScreen.txt` ≙ блок виджета `move` в `sub_46D580`.

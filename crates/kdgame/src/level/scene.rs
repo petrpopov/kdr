@@ -1659,6 +1659,34 @@ pub struct GameScene {
     /// entries out on a timer this port has not read; a made-up timeout would have been a
     /// made-up NUMBER, so the port never carried one.)
     messages: Vec<String>,
+    /// ⭐ TD-L04 (2026-09-23): сколько строк лента прокручена ВВЕРХ от низа (`0` — прижата к
+    /// свежим). ≙ скролл собственного `textbox` ленты: стрелки `message_scroll_up`/
+    /// `message_scroll_down` (левый столбик `MessageWindow.txt`) крутят его ПОСТРОЧНО —
+    /// `sub_465BD0` жмёт `textbox`-слот 55 (`+220`) с шагом `1` — а `sub_464590` (пост строки)
+    /// тем же слотом с кодом `3` ПРИЖИМАЕТ показ к концу: новое сообщение возвращает читателя
+    /// к свежим строкам, откуда бы он ни листал.
+    message_scroll: usize,
+    /// ⭐ TD-L04 (2026-09-23): насколько лента ВЫДВИНУТА — три ступени `GameScreen::MessageWindow`
+    /// (`this+96`, цель `f24`, диапазон `this+84..this+88`). Каждое нажатие правого столбика
+    /// (`message_up`/`message_down`, зоны `GameScreen.txt`) или `Num +`/`Num −` двигает цель на
+    /// ПОЛОВИНУ высоты окна (`sub_464BA0`/`sub_4647A0`: `pos ± (max−min)·0.5`, клампы), анимация
+    /// `sub_467620` везёт туда текущую позицию (`this+92`) со скоростью `144.96 px/s` (`this+100`)
+    /// и по пути СЖИМАЕТ регион текстбокса. Конструктор `sub_463200` оставляет окно утопленным
+    /// (`f24 = f22`), и `sub_56E350` перед каждым постом поднимает утопленную ленту ровно на один
+    /// шаг — потому «по умолчанию лента в уменьшенном размере»: её подняло первое же сообщение
+    /// уровня.
+    message_extent: MessageExtent,
+    /// ⭐ TD-L04 (2026-09-23): текущая ВИДИМАЯ высота ленты в пикселях — летит к
+    /// `message_extent.pixels()` со скоростью `sub_467620` (`144.96 px/s`). Пока летит, лист
+    /// рисунка сдвинут вниз на разницу (низ окна прижат к низу экрана), а окно строк уже
+    /// финальное: текстбокс оригинала прижат к концу, верхние строки просто обрезаются клипом.
+    message_extent_anim: f32,
+    /// ⭐ TD-L04 (2026-09-23): левый столбик ленты ПОД курсором и сколько повтора накопилось —
+    /// hover-скролл `message_scroll_up`/`message_scroll_down` (`sub_465BD0` крутит и на Press,
+    /// и на событие `4`). Код `4` у остальных виджетов — это приход курсора, и стреляет он
+    /// однократно; повтор «с определённой скоростью» — [ДИЗ] допущение порта: пока курсор стоит
+    /// на стрелке, скролл повторяется каждые [`MESSAGE_ARROW_REPEAT`] мс.
+    message_arrow_hover: Option<(MessageArrow, f32)>,
     /// ⭐ **KDR-81** ≙ `dword_710F20`: this form's SNAPSHOT of the diary change counter
     /// ([`crate::logic::pol::runtime::PolRuntime::journal_stamp`], ≙ `dword_710F24`). Taken the
     /// moment [`Self::poll_journal`] decides the pane must be told — the same split the original
@@ -3967,14 +3995,99 @@ const CHEAT_HP: i32 = 999;
 /// «на ход» — до ближайшего начала хода стороны.
 const CHEAT_MP: i32 = 999;
 
-/// M8.3, ⭐ TD-L04 (KDR-147, волна 5): how many message lines the pane SHOWS — the VISIBLE
-/// window [`Self::hud_state`] feeds the HUD textbox. NOT the model's limit: `GameScene::messages`
-/// keeps the whole accumulated history (the original's textbox stores every line and scrolls;
-/// `sub_56E350` appends and nothing drains). **This port's own number** -- the original's pane
-/// is a widget with its own height and its own fade, both of which live in
-/// `Scripts/interface/*.txt` and have not been read. Eight lines is what fits inside
-/// `MessageWindow.txt`'s own `message_box` (`270,240,595,470`) at `smallest`'s line height.
-const MESSAGE_WINDOW_LINES: usize = 8;
+/// M8.3, ⭐ TD-L04 (KDR-147, волна 5): how many message lines the pane SHOWS fully drawn — the
+/// VISIBLE window [`Self::hud_state`] feeds the HUD textbox. NOT the model's limit:
+/// `GameScene::messages` keeps the whole accumulated history (the original's textbox stores every
+/// line and scrolls; `sub_56E350` appends and nothing drains).
+///
+/// ⭐ 2026-09-23: measured, not guessed. `MessageWindow.txt`'s own `message_box` is
+/// `270,240,595,470` — 230 px tall — and the shipped `smallest.mlf` puts its line height at 14 px
+/// (`u32 @ block+4`, see `crate::model::font`'s parser): `230 / 14 = 16` lines. The old `8` was
+/// half of that, counted before the font had been read.
+const MESSAGE_WINDOW_LINES: usize = 16;
+
+/// ⭐ TD-L04 (2026-09-23): the pane's half-open height, in LINES the reader actually sees. The
+/// original's half-step is half the PANE region's pixels (`(480−215)/2 = 132.5`); with the text
+/// starting at `y = 240` that leaves `132.5 − 25 ≈ 107` px of visible text = `⌊107/14⌋ = 7`
+/// lines — one shy of the arithmetic half, because the pane's own frame eats the first 25 px.
+const MESSAGE_WINDOW_HALF_LINES: usize = 7;
+
+/// ⭐ TD-L04 (2026-09-23): the pane's visible height in PIXELS, per [`MessageExtent`] — the clip
+/// `Hud::draw` cuts the `MessageWindow` sheet with. `265 = 480 − 215` is the full region; the
+/// half is the original's own `(max − min) · 0.5`, truncated like C does.
+const MESSAGE_WINDOW_FULL_PX: i32 = 265;
+const MESSAGE_WINDOW_HALF_PX: i32 = 132;
+
+/// ⭐ [ДИЗ] TD-L04 (2026-09-23): how often a cursor RESTING on a `message_scroll_*` arrow repeats
+/// its one-line scroll, in milliseconds. The original's own repeat cadence lives in the event
+/// pump nobody has disassembled; this is the port's number.
+const MESSAGE_ARROW_REPEAT: f32 = 0.15;
+
+/// ⭐ TD-L04 (2026-09-23): the drawer's flight speed — `GameScreen::MessageWindow`'s own
+/// `this+100`, `0x4310F5C3` = `144.96f32` pixels per second, read straight out of
+/// `sub_467620`'s `dt * speed` step.
+const MESSAGE_DRAWER_SPEED: f32 = 144.96;
+
+/// ⭐ TD-L04 (2026-09-23): how far the message pane is drawn out — the three rest points of
+/// `GameScreen::MessageWindow`'s own `f24` target (`sub_463200` leaves it sunk, `sub_56E350`
+/// raises a sunk pane one half-step, the arrows/`Num ±` walk it half a window at a time with
+/// clamps at both ends). The original's animation (`sub_467620`) is continuous; the port snaps
+/// between the rest points, as it does everywhere else a state picture changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum MessageExtent {
+    /// `f24 == f22`: the pane is sunk below the screen edge. The constructor's own start.
+    #[default]
+    Hidden,
+    /// One half-step up: the pane's default working size, raised by the first posted line.
+    Half,
+    /// `f24 == f21`: the whole `230..630 × 215..480` sheet is on screen.
+    Open,
+}
+
+impl MessageExtent {
+    /// The lines the pane shows at this extent.
+    fn lines(self) -> usize {
+        match self {
+            Self::Hidden => 0,
+            Self::Half => MESSAGE_WINDOW_HALF_LINES,
+            Self::Open => MESSAGE_WINDOW_LINES,
+        }
+    }
+
+    /// The pane's visible height in pixels — the clip the sheet is drawn under.
+    fn pixels(self) -> i32 {
+        match self {
+            Self::Hidden => 0,
+            Self::Half => MESSAGE_WINDOW_HALF_PX,
+            Self::Open => MESSAGE_WINDOW_FULL_PX,
+        }
+    }
+
+    /// One press of the upper arrow / `Num +`: a half-step towards `Open`
+    /// (`sub_464BA0`, `pos − (max−min)·0.5`, clamped to `f21`).
+    fn expand(self) -> Self {
+        match self {
+            Self::Hidden => Self::Half,
+            Self::Half | Self::Open => Self::Open,
+        }
+    }
+
+    /// One press of the lower arrow / `Num −`: a half-step towards `Hidden`
+    /// (`sub_4647A0`, `pos + (max−min)·0.5`, clamped to `f22`).
+    fn collapse(self) -> Self {
+        match self {
+            Self::Open => Self::Half,
+            Self::Half | Self::Hidden => Self::Hidden,
+        }
+    }
+}
+
+/// ⭐ TD-L04 (2026-09-23): which of the pane's own left-hand arrows the cursor is resting on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MessageArrow {
+    Up,
+    Down,
+}
 
 /// ⭐ **KDR-81**: how often the level form polls the diary for changes, in seconds. ≙
 /// `GameFormImp+85`, written by the form's own constructor as `1051931443` = `0x3EB33333` =
@@ -6067,6 +6180,12 @@ impl GameScene {
             random_phrases,
             say_screen_before: crate::logic::screens::GameScreenState::None,
             messages: Vec::new(),
+            message_scroll: 0,
+            // ⭐ TD-L04: конструктор `sub_463200` оставляет ленту утопленной (`f24 = f22`) —
+            // поднятие на пол-окна делает первый же пост уровня (`sub_56E350`).
+            message_extent: MessageExtent::Hidden,
+            message_extent_anim: 0.0,
+            message_arrow_hover: None,
             journal_stamp: 0,
             journal_poll_due: 0.0,
             handbook: incoming
@@ -10512,6 +10631,14 @@ impl GameScene {
     pub fn post_message(&mut self, line: impl Into<String>) {
         let line = line.into();
         eprintln!("kdr level {}: {line}", self.level_name);
+        // ≙ `sub_56E350` + `sub_464590`: перед добавлением строки утопленная лента поднимается
+        // на один полушаг (отсюда «уменьшенный размер по умолчанию» — его поднял первый пост
+        // уровня), а показ текстбокса тем же вызовом (`+220`, код `3`) ПРИЖИМАЕТСЯ к концу —
+        // новое сообщение возвращает читателя к свежим строкам, откуда бы он ни листал.
+        if self.message_extent == MessageExtent::Hidden {
+            self.message_extent = MessageExtent::Half;
+        }
+        self.message_scroll = 0;
         self.messages.push(line);
     }
 
@@ -13257,18 +13384,19 @@ impl GameScene {
         });
 
         // ⭐ TD-L04 (KDR-147, волна 5): the model ([`Self::messages`]) keeps the WHOLE history;
-        // the visible window is the last [`MESSAGE_WINDOW_LINES`] of it. The port draws the
-        // textbox in one piece and its scroll is a stub ([`HudAction::ScrollMessagesUp`]'s arm),
-        // so feeding it everything would push the newest lines below the visible box rather than
-        // bring early ones back.
-        let window_start = self.messages.len().saturating_sub(MESSAGE_WINDOW_LINES);
+        // [`Self::message_window`] shows the last `message_extent.lines()` of it, shifted up by
+        // [`Self::message_scroll`] — the ONE-LINE scroll the pane's own left-hand
+        // `message_scroll_up`/`message_scroll_down` arrows drive (`sub_465BD0`), while
+        // `message_extent_px` carries the half-step extent the right-hand `message_up`/
+        // `message_down` column and `Num ±` walk (`sub_464BA0`/`sub_4647A0`).
         HudState {
             selected,
             monitors,
             in_combat: self.combat_mode,
             roofs_hidden: self.floor_visibility == FloorVisibility::GroundOnly,
             visibility_shown: self.visibility_zones_sticky,
-            messages: self.messages[window_start..].to_vec(),
+            messages: self.message_window().to_vec(),
+            message_extent_px: self.message_extent_anim.round() as i32,
         }
     }
 
@@ -14909,25 +15037,37 @@ impl GameScene {
                 self.cycle_fast_access(true);
             }
             HudAction::ScrollMessagesUp | HudAction::ScrollMessagesDown => {
-                // `sub_464BA0`/`sub_4647A0` scroll a `textbox` this port draws in one piece; there
-                // is nothing off-screen to scroll to yet.
-                //
-                // ⭐ F5 review: these two addresses had TWO meanings in this repository, and this
-                // is the one that survives. `docs/audit/m8/recon-screens.md` §4.5 places both
-                // inside `GameScreen::MessageWindow` (`this+84`): they move the scroll position
-                // (`dword` #24) by `(max − min) * 0.5` with a clamp, and the arithmetic "точно
-                // совпадает" with the `message_up`/`message_down` branch of `sub_4657B0`. Its §5.3
-                // then binds `Num +`/`Num −` to them as "окно сообщений — на страницу вверх/вниз".
-                // `docs/audit/recon-keyboard-bindings.md` §2.2 instead glosses the same two as
-                // "уровень/этаж вниз/вверх", tagged [ДИЗ]+[ВЫВ] — and the gloss is the [ВЫВ] half.
-                // The screens pass wins: it names the object, the three fields and the step
-                // formula, while the keyboard pass names only a direction. **There is no floor key
-                // in the original**, and this port's key table says so.
-                //
-                // Their neighbours settle it too: `sub_4647E0` and `sub_464830` are `GameScreen`'s
-                // own `setRepeatEnabled`/`setButtonEnabled`
-                // ([`crate::level::hud::Hud::set_repeat_enabled`]), so `0x4647A0`/`0x464BA0` are
-                // `GameScreen` methods, and a floor switch is not one.
+                // ≙ `sub_465BD0` (ветки `message_scroll_up`/`message_scroll_down`): скролл
+                // ТЕКСТА ленты построчный — textbox-слот `+220` со шагом `1`. Стрелки живут на
+                // самом листе `MessageWindow.txt` (левый столбик), повторяются под курсором.
+                let cap = self.message_extent.lines();
+                let ceiling = self.messages.len().saturating_sub(cap);
+                match action {
+                    HudAction::ScrollMessagesUp => {
+                        self.message_scroll = (self.message_scroll + 1).min(ceiling);
+                    }
+                    HudAction::ScrollMessagesDown => {
+                        self.message_scroll = self.message_scroll.saturating_sub(1);
+                    }
+                    _ => unreachable!("arm matched above"),
+                }
+            }
+            HudAction::ExpandMessages => {
+                // ≙ `sub_464BA0`: цель выдвижения (`this+96`) на полшага к `f21` (развёрнуто).
+                // Нажатия: верхняя зона правого столбика `message_up` (`sub_4657B0`) и `Num +`
+                // (`sub_56A420`, DIK `0x4E`).
+                self.message_extent = self.message_extent.expand();
+                let cap = self.message_extent.lines();
+                let ceiling = self.messages.len().saturating_sub(cap);
+                self.message_scroll = self.message_scroll.min(ceiling);
+            }
+            HudAction::CollapseMessages => {
+                // ≙ `sub_4647A0`: цель выдвижения на полшага к `f22` (утоплено). Нажатия:
+                // нижняя зона `message_down` и `Num −` (DIK `0x4A`).
+                self.message_extent = self.message_extent.collapse();
+                let cap = self.message_extent.lines();
+                let ceiling = self.messages.len().saturating_sub(cap);
+                self.message_scroll = self.message_scroll.min(ceiling);
             }
             HudAction::SelectSquadMember(body) => {
                 // `sub_56E140(idx, 1)` -- the monitor's own "select this soldier".
@@ -16591,7 +16731,7 @@ impl GameScene {
                 };
                 match buyer.inventory.insert(Group::Backpack, purchased) {
                     Ok(_slot) => {
-                        self.post_message(format!("куплено за {price}"));
+                        self.tech_note(format!("куплено за {price}"));
                     }
                     Err(_full) => {
                         // The backpack cannot refuse ([`Group::insert_target`]'s own doc) -- this
@@ -16637,7 +16777,7 @@ impl GameScene {
             .collect();
         let total =
             crate::logic::trade::sell_all(&mut self.purse, &trader, &items, &self.item_tables);
-        self.post_message(format!("продано на {total}"));
+        self.tech_note(format!("продано на {total}"));
         // ≙ `sub_517210`: экземпляры уходят с прилавка в хранилище торговца ЦЕЛИКОМ, каждый
         // со своим состоянием.
         let sold: Vec<carried::Carried> = std::mem::take(&mut self.trade_counter)
@@ -16765,7 +16905,7 @@ impl GameScene {
                     TakeOutcome::Money(amount) => {
                         // `sub_52C360`: деньги на курсор не уходят, они зачисляются в кошелёк.
                         self.purse.set(self.purse.amount() + amount);
-                        self.post_message(format!("подобрано {amount} монет"));
+                        self.tech_note(format!("подобрано {amount} монет"));
                     }
                     TakeOutcome::Nothing => {}
                 }
@@ -16825,7 +16965,7 @@ impl GameScene {
                         if implant_group {
                             self.apply_implant_writer(index, &held.item);
                         }
-                        self.post_message(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
+                        self.tech_note(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
                     }
                     DropOutcome::Merged {
                         into_slot,
@@ -16838,7 +16978,7 @@ impl GameScene {
                         // Приёмник никуда не переехал -- запись лишь подтверждает его ячейку.
                         self.inventory_cells.remember(group, into_slot, cell);
                         if merge.consumed {
-                            self.post_message("стопка слилась целиком");
+                            self.tech_note("стопка слилась целиком");
                         } else {
                             // `Merge::changed` без `consumed`: оба предмета уже изменены оригиналом
                             // (`sub_5B2F50`'s own trap, `slots`' module doc), остаток остаётся на
@@ -16848,7 +16988,7 @@ impl GameScene {
                                 *count = Some(merge.source);
                             }
                             self.held_item = Some(remainder);
-                            self.post_message("стопка приняла только часть -- остаток на курсоре");
+                            self.tech_note("стопка приняла только часть -- остаток на курсоре");
                         }
                     }
                     DropOutcome::Swapped {
@@ -16877,14 +17017,14 @@ impl GameScene {
                         if implant_group {
                             self.apply_implant_writer(index, &held.item);
                         }
-                        self.post_message(format!("своп: на курсоре теперь {icon}"));
+                        self.tech_note(format!("своп: на курсоре теперь {icon}"));
                     }
                     DropOutcome::Refused(refusal) => {
                         // `sub_5B1530` вернул 0 -- предмет остаётся на курсоре как есть, оригинал
                         // никуда его не убирает и не возвращает на старое место.
                         let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
                         self.held_item = Some(held);
-                        self.post_message(format!("не влезает: {key}"));
+                        self.tech_note(format!("не влезает: {key}"));
                     }
                     DropOutcome::Missed => {
                         self.held_item = Some(held);
@@ -16911,12 +17051,12 @@ impl GameScene {
                         match &self.held_item {
                             Some(held_back) => {
                                 let icon = held_back.icon.clone();
-                                self.post_message(format!(
+                                self.tech_note(format!(
                                     "оружие заряжено (-{mp_spent} ОЗ), на курсоре: {icon}"
                                 ));
                             }
                             None => {
-                                self.post_message(format!("оружие заряжено (-{mp_spent} ОЗ)"));
+                                self.tech_note(format!("оружие заряжено (-{mp_spent} ОЗ)"));
                             }
                         }
                     }
@@ -16941,14 +17081,14 @@ impl GameScene {
                                 "журнал без счётчика — загрузка невозможна".to_owned()
                             }
                         };
-                        self.post_message(why);
+                        self.tech_note(why);
                     }
                     DropOutcome::NoStorage { group } => {
                         let kind = layout.groups.get(group).map(|view| view.strategy.kind);
                         if kind == Some(StrategyKind::Ground) {
                             let icon = held.icon.clone();
                             self.world_drops.add(held.item.clone(), position);
-                            self.post_message(format!("предмет брошен на землю: {icon}"));
+                            self.tech_note(format!("предмет брошен на землю: {icon}"));
                         } else {
                             // `S_TRADE` не привязан в `INVENTORY_SLOT_BINDINGS` и с этого экрана
                             // недостижим; если это всё же когда-нибудь изменится, предмет остаётся
@@ -17055,7 +17195,7 @@ impl GameScene {
                     }
                     TakeOutcome::Money(amount) => {
                         self.purse.set(self.purse.amount() + amount);
-                        self.post_message(format!("подобрано {amount} монет"));
+                        self.tech_note(format!("подобрано {amount} монет"));
                     }
                     TakeOutcome::Nothing => {}
                 }
@@ -17101,7 +17241,7 @@ impl GameScene {
                     } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
                         self.trade_cells.remember(group, slot, cell);
-                        self.post_message(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
+                        self.tech_note(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
                     }
                     DropOutcome::Merged {
                         into_slot,
@@ -17113,14 +17253,14 @@ impl GameScene {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
                         self.trade_cells.remember(group, into_slot, cell);
                         if merge.consumed {
-                            self.post_message("стопка слилась целиком");
+                            self.tech_note("стопка слилась целиком");
                         } else {
                             let mut remainder = held.clone();
                             if let carried::Carried::Ammo { count, .. } = &mut remainder.item {
                                 *count = Some(merge.source);
                             }
                             self.held_item = Some(remainder);
-                            self.post_message("стопка приняла только часть -- остаток на курсоре");
+                            self.tech_note("стопка приняла только часть -- остаток на курсоре");
                         }
                     }
                     DropOutcome::Swapped {
@@ -17136,12 +17276,12 @@ impl GameScene {
                             .forget(evicted.from_group, evicted.from_slot);
                         self.trade_cells.remember(group, slot, cell);
                         self.held_item = Some(evicted);
-                        self.post_message(format!("своп: на курсоре теперь {icon}"));
+                        self.tech_note(format!("своп: на курсоре теперь {icon}"));
                     }
                     DropOutcome::Refused(refusal) => {
                         let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
                         self.held_item = Some(held);
-                        self.post_message(format!("не влезает: {key}"));
+                        self.tech_note(format!("не влезает: {key}"));
                     }
                     DropOutcome::Missed => {
                         self.held_item = Some(held);
@@ -17159,7 +17299,7 @@ impl GameScene {
                             Some(StrategyKind::Ground) => {
                                 let icon = held.icon.clone();
                                 self.world_drops.add(held.item.clone(), position);
-                                self.post_message(format!("предмет брошен на землю: {icon}"));
+                                self.tech_note(format!("предмет брошен на землю: {icon}"));
                             }
                             Some(StrategyKind::Market) => {
                                 // `S_TRADE`: `MarketSlotDecorator` slots 5/7 -- drop into the
@@ -17175,7 +17315,7 @@ impl GameScene {
                                     owner: index,
                                     item: held.item.clone(),
                                 });
-                                self.post_message(format!("на прилавок: {icon}"));
+                                self.tech_note(format!("на прилавок: {icon}"));
                             }
                             _ => {
                                 self.held_item = Some(held);
@@ -17220,7 +17360,7 @@ impl GameScene {
         };
         let icon = held.icon.clone();
         self.held_item = Some(held);
-        self.post_message(format!("снято с прилавка: {icon}"));
+        self.tech_note(format!("снято с прилавка: {icon}"));
     }
 
     /// M8/B3-2: земля — особый случай `Take`. У `S_GROUND` нет собственного
@@ -17264,7 +17404,7 @@ impl GameScene {
                 state.items.remove(ground_index);
                 let before = self.purse.amount();
                 self.purse.set(before.saturating_add(amount));
-                self.post_message(format!("подобрано {amount} монет"));
+                self.tech_note(format!("подобрано {amount} монет"));
             } else {
                 let taken = state.items.remove(ground_index);
                 let held = crate::logic::slot_drag::Held {
@@ -17277,7 +17417,7 @@ impl GameScene {
                 };
                 let icon = held.icon.clone();
                 self.held_item = Some(held);
-                self.post_message(format!("взято из ящика: {icon}"));
+                self.tech_note(format!("взято из ящика: {icon}"));
             }
             return;
         }
@@ -17297,7 +17437,7 @@ impl GameScene {
             self.world_drops.take(entry);
             let before = self.purse.amount();
             self.purse.set(before.saturating_add(amount));
-            self.post_message(format!("подобрано {amount} монет"));
+            self.tech_note(format!("подобрано {amount} монет"));
             return;
         }
         let held = crate::logic::slot_drag::Held {
@@ -17311,7 +17451,7 @@ impl GameScene {
         self.world_drops.take(entry);
         let icon = held.icon.clone();
         self.held_item = Some(held);
-        self.post_message(format!("поднято с земли: {icon}"));
+        self.tech_note(format!("поднято с земли: {icon}"));
     }
 
     /// ⭐ KDR-117: хвост взятия с полки трупа — общий для клика по слоту `S_GROUND`
@@ -17324,7 +17464,7 @@ impl GameScene {
             self.world_drops.take(entry);
             let before = self.purse.amount();
             self.purse.set(before.saturating_add(amount));
-            self.post_message(format!("подобрано {amount} монет"));
+            self.tech_note(format!("подобрано {amount} монет"));
             return;
         }
         let item_tables = self.item_tables.clone();
@@ -17340,7 +17480,7 @@ impl GameScene {
         self.world_drops.take(entry);
         let icon = held.icon.clone();
         self.held_item = Some(held);
-        self.post_message(format!("поднято с земли: {icon}"));
+        self.tech_note(format!("поднято с земли: {icon}"));
     }
 
     /// ⭐ KDR-117 test/capture seam: «забрать» с полки трупа предмет, чьё описание
@@ -17406,7 +17546,7 @@ impl GameScene {
                 self.level_name,
                 self.purse.amount()
             );
-            self.post_message(format!("подобрано {amount} монет"));
+            self.tech_note(format!("подобрано {amount} монет"));
             return true;
         }
         let Some(placement) = self.try_body(index) else {
@@ -28588,6 +28728,126 @@ impl GameScene {
         &self.messages
     }
 
+    /// ⭐ Тестовый шов: пустая утопленная лента с прижатым скроллом — стартовое состояние для
+    /// проверок окна/размера/скролла, каким его видит только что построенный уровень (загрузочные
+    /// события сюжета могли уже что-то напечатать и поднять ленту).
+    #[doc(hidden)]
+    pub fn debug_clear_messages(&mut self) {
+        self.messages.clear();
+        self.message_scroll = 0;
+        self.message_extent = MessageExtent::Hidden;
+        self.message_extent_anim = 0.0;
+    }
+
+    /// ⭐ Тестовый шов: окно ленты, какое рисует HUD — те же строки, что
+    /// [`Self::hud_state`].messages, без сборки полного состояния.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_message_window(&self) -> &[String] {
+        self.message_window()
+    }
+
+    /// ⭐ Тестовый шов: текущая ступень выдвижения ленты (`sub_463200`/`sub_56E350`).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_message_extent(&self) -> &'static str {
+        match self.message_extent {
+            MessageExtent::Hidden => "hidden",
+            MessageExtent::Half => "half",
+            MessageExtent::Open => "open",
+        }
+    }
+
+    /// ⭐ Тестовый шов: текущая ВИДИМАЯ высота ленты в пикселях — кадр полёта `sub_467620`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_message_extent_px(&self) -> i32 {
+        self.message_extent_anim.round() as i32
+    }
+
+    /// Видимое окно ленты: последние `message_extent.lines()` строк, поднятые на
+    /// [`Self::message_scroll`] (≡ построчный скролл текстбокса, `sub_465BD0`). Утопленная
+    /// лента не показывает ничего.
+    fn message_window(&self) -> &[String] {
+        let cap = self.message_extent.lines();
+        let end = self.messages.len() - self.message_scroll.min(self.messages.len());
+        let start = end.saturating_sub(cap);
+        &self.messages[start..end]
+    }
+
+    /// ⭐ TD-L04 (2026-09-23): полёт выдвижения ≙ `sub_467620` — `f23` летит к `f24` со
+    /// скоростью `this+100 = 144.96 px/s` (шаг `dt · speed`, кламп до остатка). Рисунок берёт
+    /// эту величину как видимую высоту окна, окно строк — уже финальную ступень.
+    fn message_drawer_tick(&mut self, dt: f32) {
+        let target = self.message_extent.pixels() as f32;
+        let remainder = target - self.message_extent_anim;
+        let step = MESSAGE_DRAWER_SPEED * dt;
+        if remainder.abs() <= step {
+            self.message_extent_anim = target;
+        } else {
+            self.message_extent_anim += remainder.signum() * step;
+        }
+    }
+
+    /// ⭐ TD-L04 (2026-09-23): hover-скролл левых стрелок ленты. `sub_465BD0` крутит текст и на
+    /// Press (`2`), и на событии `4`; у остальных виджетов код `4` — приход курсора. Повтор «с
+    /// определённой скоростью» — [ДИЗ] допущение порта: пока курсор стоит на стрелке, скролл
+    /// повторяется каждые [`MESSAGE_ARROW_REPEAT`] (первая прокрутка — сразу на входе).
+    fn message_arrow_tick(&mut self, dt: f32) {
+        use crate::level::hud::HudHit;
+
+        let gated = self.screens.current_name().is_some()
+            || self.options.is_some()
+            || self.movie.is_some()
+            || self.question.is_some()
+            || self.exit_question.is_some()
+            || self.recruit_question.is_some()
+            || self.bring_question.is_some();
+        let cursor = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let over_arrow = if gated {
+            None
+        } else if let Some((x, y)) = cursor {
+            let (width, height) = self.ui_canvas_i32();
+            if let Some(hud) = self.hud.as_mut() {
+                hud.layout(width.max(1), height.max(1));
+            }
+            match self.hud.as_ref().and_then(|hud| hud.hit_test(x, y)) {
+                Some(HudHit::Widget(name)) if name == "message_scroll_up" => {
+                    Some(MessageArrow::Up)
+                }
+                Some(HudHit::Widget(name)) if name == "message_scroll_down" => {
+                    Some(MessageArrow::Down)
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        match over_arrow {
+            Some(arrow) => {
+                let entry = self.message_arrow_hover.get_or_insert((arrow, 0.0));
+                if entry.0 != arrow {
+                    // Приход курсора на стрелку — событие `4` — скроллит немедленно.
+                    *entry = (arrow, MESSAGE_ARROW_REPEAT);
+                }
+                entry.1 += dt;
+                let mut steps = 0;
+                while entry.1 >= MESSAGE_ARROW_REPEAT {
+                    entry.1 -= MESSAGE_ARROW_REPEAT;
+                    steps += 1;
+                }
+                for _ in 0..steps {
+                    let action = match arrow {
+                        MessageArrow::Up => crate::level::hud::HudAction::ScrollMessagesUp,
+                        MessageArrow::Down => crate::level::hud::HudAction::ScrollMessagesDown,
+                    };
+                    self.run_hud_action(action);
+                }
+            }
+            None => self.message_arrow_hover = None,
+        }
+    }
+
     /// ≙ the `FontMgr` singleton (`dword_70E848`, `sub_4B9130`): every `.mlf` face the interface
     /// asked for, loaded at most once.
     ///
@@ -30695,24 +30955,27 @@ impl GameScene {
     /// синглтон `dword_710E5C`, ctor `sub_573B50` подписан ключом `3`, груз
     /// `{жертва, убийца, 0}`; таблица отношений — `scripts/logic/alignment.txt`.
     ///
-    /// Резолв сторон — [`Self::engine_kill_side`] (типы `sub_516670` + имена), случаи:
+    /// Резолв сторон — [`Self::engine_kill_side`] (типы `sub_516670` + ИМЕНА ФРАКЦИЙ со слота 3
+    /// контекста подкоманды), случаи:
     ///
     /// * **жертва — игрок → выход** (первая проверка обработчика);
-    /// * **B1** (оба именованные: герой/герой, герой/игрок) — враждебность ПАРЫ тем же
-    ///   писателем, каким пишет скриптовый акт ([`Self::set_alignment`] ≙ `sub_577D30` ×2):
-    ///   та же строка ленты («X — Y — враги», слушатель `sub_510CB0`), тот же хвост
-    ///   (`0x23` + событие `9`), и тот же гейт писателя — имя вне `alignment.txt` молча
-    ///   отказывает, как `id == 0` у оригинала (поэтому выстрел в Лора пары не пишет);
-    /// * **B2 (главный)** — игрок убил рядового подкоманды `S`: рантайм-пара
-    ///   `"player"`→`S` ([`crate::logic::alignment::RuntimeEnemies`], `this+68`/`+80`),
-    ///   затем строка ленты тем же слушателем («Синдикат — Игрок — враги» — приёмка
-    ///   владельца дословно), `0x23` подкоманде жертвы (`sub_577A20`) и событие `9`;
-    /// * **B3** — именованного убил рядовой подкоманды `S`: пара `имя_жертвы`→`S`, без
-    ///   уведомлений (контракт случая).
+    /// * **B1 (главный)** — обе стороны резолвятся в имена фракций (герой, рядовой и торговец
+    ///   несут одно и то же имя: «syndicate» у Лора и у боевика, «trade_coalition» у Тору):
+    ///   враждебность ПАРЫ тем же писателем, каким пишет скриптовый акт
+    ///   ([`Self::set_alignment`] ≙ `sub_577D30` ×2): та же строка ленты («X — Y — враги»,
+    ///   слушатель `sub_510CB0`), тот же хвост (`0x23` + событие 9), та же таблица —
+    ///   ПОСТОЯННАЯ запись, переживающая уровни и сейвы (`campaign::push_alignment`) и
+    ///   снимаемая только актом `neutral` (выкуп у Сам Ли, Бейкер-полиция, …). Имя вне
+    ///   `alignment.txt` писатель молча отказывает — гейт `id != 0` оригинала;
+    /// * **B2/B3** (сторона без контекста фракции — рантайм-пары `+68`/`+80` со стиркой
+    ///   `sub_575CD0`) — после переснятия контракта НЕДОСТИЖИМЫ для шипнутых данных
+    ///   (`civ → none` резолвится в `None`); ветки оставлены как носители контракта и
+    ///   сейв-кусочка `logic_enemy_detector`, который оригинал пишет и читает.
     ///
-    /// Все три пишут только на ФАКТИЧЕСКОЙ смене — гейт стоит в
-    /// [`crate::logic::alignment::RuntimeEnemies::note_kill`] (ретелями B1 — в самом
-    /// [`Alignment::writer_relation`]), повторное убийство уже враждебной фракции молчит.
+    /// Все случаи пишут только на ФАКТИЧЕСКОЙ смене — гейт стоит в
+    /// [`crate::logic::alignment::RuntimeEnemies::note_kill`] (ретели B1 — в самом
+    /// [`Alignment::writer_relation`]), повторное убийство уже враждебной фракции молчит
+    /// (полицию убивал — строки нет: она и так враг с `alignment.txt`).
     fn enemy_detector_hears_a_death(&mut self, arg: EventArg) {
         let EventArg::Death { victim, killer } = arg else {
             return;
@@ -30731,17 +30994,12 @@ impl GameScene {
         });
         match outcome {
             Some(alignment::KillOutcome::PlayerVsSubteam { subteam }) => {
-                // Строка ленты — тем же слушателем, каким её пишет скриптовый акт:
-                // «{display S} - {display player} - враги». Гейт «на фактической смене»
-                // сработал в note_kill.
-                self.print_relation_change(
-                    &subteam,
-                    alignment::PLAYER_FACTION,
-                    alignment::Relation::Enemy,
-                );
-                // ⭐ Хвост `sub_577A20`: `0x23` всей подкоманде жертвы, затем событие `9`
-                // шины менеджера («отношение сил изменилось» — его ждут скрипты/квестсервер;
-                // подписчиков у порта пока нет, точка входа живая).
+                // Подкомандная ветка `sub_575330`: рантайм-пара уже стоит (`note_kill`),
+                // хвост — `0x23` + событие 9, БЕЗ строки ленты — печать сидит только на
+                // рассылке писателя (`sub_577840`), которую эта ветка не зовёт
+                // (обход `sub_577800` — другие слушатели). После переснятия контракта
+                // (2026-09-23) ветка недостижима на шипнутых данных — фракционные тела
+                // резолвятся в имена и идут B1.
                 self.notify_player_relation_changed(&subteam);
                 self.dispatch_manager_event(ManagerEvent::FORCE_RELATION_CHANGED, EventArg::None);
             }
@@ -30764,33 +31022,29 @@ impl GameScene {
     }
 
     /// Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`] — типы `sub_516670`
-    /// (`*(e+8)`) плюс имя, как их снимает `sub_575330`:
+    /// (`*(e+8)`), имя — ИМЯ ФРАКЦИИ, каким его отдаёт слот 3 контекста подкоманды:
     ///
     /// * сторона `4` ([`registry::TEAM_PLAYER_SQUAD`]) — литерал [`alignment::PLAYER_FACTION`];
-    /// * стороны `2`/`8` — именованный герой, если строка `people.txt` тела типа
-    ///   `hero`/`antihero` (её `sys_name` и есть имя: `lor`, `samlee`), иначе — ПОДКОМАНДА
-    ///   ([`PopulationPlacement::subteam`], снимок расстановки `ai.txt`: `s_a` → `syndicate`);
-    /// * техника и торговцы ([`Section`] вне `People`) и всё без стороны/без ключа — `None`:
-    ///   у оригинала у них нет ни человеческой структуры, ни ключа враждебности.
+    /// * стороны `2`/`8` — контекст фракции есть (`label → ai.txt → subteam ≠ none`) →
+    ///   `Named(subteam)`; фракции нет (`civ → none`, гражданские и без-контекстные) → `None`.
+    ///
+    /// ⭐ 2026-09-23 (дока `docs/audit/recon-faction-relations-model.md`): переснято с бинаря —
+    /// слот 3 возвращает ИМЯ ФРАКЦИИ, а не имя героя ([ПСК] к `sub_5767A0`: «2 → имя фракции у
+    /// самой сущности»; мапа `this+28` наполняется только именами из `alignment.txt` — «lor»
+    /// там нет, иначе механизм мёртв). Прежний резолв — `Named(sys_name)` для hero/antihero и
+    /// отсечение всех секций кроме `People` — молчал для героев («lor» вне таблицы) и для
+    /// торговцев вовсе (Тору — `Section::Traders`, хотя его сторона `8` и контекст
+    /// `trade_coalition` у оригинала полноценны: `[ДИЗ 0x54DAE1: push 8]`). Роль
+    /// hero/antihero и секция в резолве не участвуют: контекст фракции создают расстановки
+    /// «без ворот» (KDR-72) — рядовой боевик и герой несут одно и то же имя фракции.
     fn engine_kill_side(&self, index: usize) -> Option<alignment::KillSide> {
         let placement = self.try_body(index)?;
-        if placement.section != Section::People {
-            return None;
-        }
         let side = self.entities.entry(index)?.word().team();
         match side {
             registry::TEAM_PLAYER_SQUAD => Some(alignment::KillSide::Player),
             registry::TEAM_ENEMY | registry::TEAM_CIVILIAN => {
-                if matches!(
-                    placement.role,
-                    Some(
-                        crate::logic::people::PersonRole::Hero
-                            | crate::logic::people::PersonRole::Antihero
-                    )
-                ) {
-                    Some(alignment::KillSide::Named(placement.sys_name.clone()))
-                } else if !placement.subteam.is_empty() {
-                    Some(alignment::KillSide::Subteam(placement.subteam.clone()))
+                if !placement.subteam.is_empty() {
+                    Some(alignment::KillSide::Named(placement.subteam.clone()))
                 } else {
                     None
                 }
@@ -31398,8 +31652,10 @@ impl GameScene {
     /// [`Self::is_hostile_to_player`] и [`Self::hostile_between`], там же их разбор.
     ///
     /// ⭐ Фракции-движок: читатель РАНТАЙМ-контейнеров (`EnemyDetector`, `sub_575330`) —
-    /// вражда «убил члена фракции» в статической таблице НЕ живёт, и вопрос должен её
-    /// находить: пара отвечает [`alignment::Relation::Enemy`], когда контейнеры её держат.
+    /// с 2026-09-23 вражда «убил члена фракции» живёт в СТАТИЧЕСКОЙ таблице (имя↔имя,
+    /// `docs/audit/recon-faction-relations-model.md`), а контейнеры остаются для
+    /// без-контекстных сущностей и сейв-кусочка `logic_enemy_detector`: нейтральная
+    /// статика всё равно должна спросить их, как парный запрос `sub_5767A0` оригинала.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_relation(&self, a: &str, b: &str) -> alignment::Relation {
@@ -44362,6 +44618,11 @@ impl GpuScene for GameScene {
         }
         let pose_before = self.camera.pose();
         self.drive_camera_input(dt.as_secs_f32());
+        // ⭐ TD-L04: полёт выдвижения ленты (`sub_467620`, 144.96 px/s) и hover-скролл левых
+        // стрелок (код `4` в `sub_465BD0`). Стоят сразу за вводом камеры: курсор этого кадра
+        // уже известен.
+        self.message_drawer_tick(dt.as_secs_f32());
+        self.message_arrow_tick(dt.as_secs_f32());
         // ⭐ M8 (camera block, A2): one frame of the focus flight -- `Cameraman::MoveTo`'s own
         // 0.2 s, the live-run complaint «слишком быстро -- в ориге это плавно». Runs AFTER
         // `Camera::update` because a player touching `WASDQE` this frame has already cancelled the
@@ -44557,17 +44818,16 @@ impl GpuScene for GameScene {
     /// `recon-keyboard-bindings.md` §2.2's gloss and it is the [ВЫВ] half of that row's tag; the
     /// earlier and far more specific `docs/audit/m8/recon-screens.md` §4.5 + §5.3 places both
     /// functions inside `GameScreen::MessageWindow`. See [`Self::run_hud_action`]'s
-    /// `ScrollMessages*` arm for the full argument. **The original has no floor key at all.**
+    /// `ExpandMessages`/`CollapseMessages` arms for the full argument. **The original has no
+    /// floor key at all.**
     ///
     /// # What this port deliberately does NOT have
     ///
     /// * `F5` / `F9` — there is no save system to quick-save into.
-    /// * Numpad `−`/`+` — the port DOES have the pane they scroll ([`Self::messages`]), but draws
-    ///   it in one piece with nothing off-screen to scroll to; the same reason
-    ///   [`crate::level::hud::HudAction::ScrollMessagesUp`] is a no-op when the `message_up`
-    ///   widget is clicked. Nothing here is about floors: [`FloorVisibility`] is binary
-    ///   (`All` / `GroundOnly`, see [`Self::toggle_roofs`]) and the original never stepped floors
-    ///   from the keyboard.
+    /// * Numpad `−`/`+` — ⭐ 2026-09-23: NOW BOUND (they walk the pane's extent, exactly the
+    ///   `sub_464BA0`/`sub_4647A0` pair of `sub_56A420`). The old note — "the port draws the
+    ///   pane in one piece with nothing off-screen to scroll to" — described the pane before it
+    ///   grew its drawer steps this revision.
     /// * Ctrl+digit / Alt+digit — `sub_56B830` and `sub_56B990` are not worked out, and a key
     ///   bound to a guess is worse than an unbound one.
     /// * `Tab` — WHICH of the two overlays `sub_547CC0(0/1)` selects is not proved, and this
@@ -45004,6 +45264,18 @@ impl GpuScene for GameScene {
                     // `Home` (0xC7): roofs -- `sub_570080`, the very code the `roof` widget runs.
                     KeyCode::Home if !repeat => {
                         self.run_hud_action(crate::level::hud::HudAction::ToggleRoof);
+                    }
+                    // ⭐ TD-L04: `Num +` (0x4E, `0x70DBD6`) / `Num −` (0x4A, `0x70DBD2`) — пара
+                    // `sub_56A420`, и это размер ЛЕНТЫ, а не этаж и не страничный скролл текста:
+                    // обе ветки зовут `sub_464BA0`/`sub_4647A0` — полушаг цели выдвижения окна
+                    // сообщений к развёрнутому/утопленному концу. Повтор клавиатуры НЕ гасится
+                    // (`sub_56A420` читает флаг кадра, автоповтор DI даёт удержание) — удержание
+                    // `%`/`−` ведёт ленту ступень за ступенью.
+                    KeyCode::NumpadAdd => {
+                        self.run_hud_action(crate::level::hud::HudAction::ExpandMessages);
+                    }
+                    KeyCode::NumpadSubtract => {
+                        self.run_hud_action(crate::level::hud::HudAction::CollapseMessages);
                     }
                     // `N` (0x31): the next soldier -- `GameFormHeroScroller` -> `sub_56B0E0`.
                     KeyCode::KeyN if !repeat => {
@@ -47998,12 +48270,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.purse.set(1_000_000);
     }
 
-    fn a_purchase_note(scene: &GameScene) -> Option<String> {
-        scene
-            .debug_messages()
-            .iter()
-            .find(|message| message.contains("куплено") || message.contains("no_rank"))
-            .map(|message| message.to_string())
+    /// Отказ гейта ранга — единственная строка покупки, которую оригинал несёт в ЛЕНТУ
+    /// (`no_rank` из str_res). Позитивная строка «куплено за …» была портовской отсебятиной
+    /// и ушла в stderr (`tech_note`), так что успех здесь проверяют кошельком.
+    fn a_rank_refusal(scene: &GameScene) -> bool {
+        let no_rank = scene.strings.get("no_rank").to_owned();
+        scene.debug_messages().iter().any(|message| *message == no_rank)
     }
 
     /// ⭐ **`R9` (`sub_5882C0`): гейт ранга покупки читает ранг тела `player` ИЗ ОТРЯДА, а не у
@@ -48035,10 +48307,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.trade_buy();
 
         assert!(
-            a_purchase_note(&scene).is_some_and(|note| note.contains("куплено")),
+            !a_rank_refusal(&scene),
             "покупка прошла: ранг прочитан у тела `player` отряда, а не у выделенного; \
              сообщения: {:#?}",
             scene.debug_messages()
+        );
+        assert!(
+            scene.purse.amount() < 1_000_000,
+            "и кошелёк реально уменьшился"
         );
     }
 
@@ -48064,9 +48340,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.trade_buy();
 
         assert!(
-            a_purchase_note(&scene).is_some_and(|note| note.contains("куплено")),
+            !a_rank_refusal(&scene),
             "без тела `player` в отряде ранг не отказывает: {:#?}",
             scene.debug_messages()
+        );
+        assert!(
+            scene.purse.amount() < 1_000_000,
+            "покупка реально прошла: кошелёк уменьшился (строку «куплено» порт больше в ленту              не пишет)"
         );
     }
 
@@ -49370,15 +49650,21 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// Любое тело ЧУЖОЙ стороны — стрелять в Лора будет солдат синдиката.
+    /// Убийца-чужой БЕЗ фракции (дрон: `ai.txt` не даёт машинам подкоманды) — движку
+    /// `sub_575330` с такой стороной писать нечего, и тест изолирует именно СКРИПТОВЫЙ гейт
+    /// `on_kill` (сторона 4). Чужой С фракцией (рядовой убил героя → постоянная вражда пары
+    /// фракций) покрыт в `tests/logic_alignment_runtime.rs`
+    /// (`a_subteam_kill_of_a_named_hero_enemies_the_two_factions`).
     fn kdr112_an_enemy(scene: &GameScene) -> usize {
         scene
             .bodies()
             .find(|(_, placement)| {
                 crate::logic::turn::side_of_team(&placement.team)
                     == Some(crate::logic::turn::Side::Enemy)
+                    && placement.subteam.is_empty()
             })
             .map(|(number, _)| number)
-            .expect("СТЕНД НЕ СОБРАЛСЯ: на freezone стоят солдаты стороны enemy")
+            .expect("СТЕНД НЕ СОБРАЛСЯ: на freezone стоят дроны стороны enemy без подкоманды")
     }
 
     /// Что кампания НАПИСАЛА в таблицу отношений за всю партию — типизированный журнал
@@ -49421,7 +49707,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///   `combat_mode_at_load.tsv: freezone … 1`), и после смерти Лора он такой же —
     ///   [`Self::resync_combat_mode_silently`] его пересчитывает.
     #[test]
-    fn a_player_side_kill_of_lor_turns_exactly_the_bar_guards_hostile() {
+    fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
         };
@@ -49435,33 +49721,36 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_kill_body(lor, Some(killer));
         kdr112_run_frames(&mut scene, 12);
 
+        // ⭐ 2026-09-23 (переснятый контракт, docs/audit/recon-faction-relations-model.md):
+        // движок sub_575330 пишет syndicate↔player САМ (имя жертвы — «syndicate», слот 3
+        // контекста), скрипт kill_lor добавляет bar_guard↔player. Обе пары — ПОСТОЯННЫЕ.
+        let overrides = kdr112_overrides();
+        for faction in ["syndicate", "bar_guard"] {
+            assert!(
+                overrides
+                    .contains(&(faction.to_owned(), "player".to_owned(), alignment::Relation::Enemy)),
+                "движок (syndicate) + акт kill_lor (bar_guard) — ровно эти две пары: {overrides:?}"
+            );
+        }
+        assert_eq!(overrides.len(), 2, "никаких третьих: {overrides:?}");
         assert_eq!(
-            kdr112_overrides(),
-            vec![(
-                "bar_guard".to_owned(),
-                "player".to_owned(),
-                alignment::Relation::Enemy
-            )],
-            "kill_lor ставит ровно одну пару: bar_guard ↔ player, враг"
+            scene.debug_relation("player", "syndicate"),
+            alignment::Relation::Enemy,
+            "живая таблица: Синдикат теперь враг — так у оригинала (снимок владельца 22.09)"
+        );
+        assert_eq!(
+            scene.debug_relation("syndicate", "player"),
+            alignment::Relation::Enemy
         );
         assert_eq!(
             scene.debug_relation("player", "bar_guard"),
             alignment::Relation::Enemy,
-            "живая таблица отвечает тем же: bar_guard теперь враг"
+            "акт kill_lor добавил и охрану бара"
         );
         assert_eq!(
             scene.debug_relation("bar_guard", "player"),
             alignment::Relation::Enemy,
-            "акт зовёт писателя дважды, так что и обратная строка переехала"
-        );
-        assert_eq!(
-            scene.debug_relation("player", "syndicate"),
-            alignment::Relation::Neutral,
-            "синдикат смертью Лора НЕ тронут: так у оригинала"
-        );
-        assert_eq!(
-            scene.debug_relation("syndicate", "player"),
-            alignment::Relation::Neutral
+            "обратная строка переехала: писателя зовут дважды"
         );
         scene.resync_combat_mode_silently();
         assert!(
@@ -49479,13 +49768,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// одного движка — строку «Синдикат — Игрок — враги» на скриншоте писал НЕ скрипт, а
     /// движковый писатель `sub_575330`, и его контракт переносится здесь.
     ///
-    /// Четыре наблюдаемых, по приёмке:
+    /// Четыре наблюдаемых (после переснятия контракта 2026-09-23,
+    /// `docs/audit/recon-faction-relations-model.md`):
     ///
-    /// 1. **рантайм-пара** `"player"`→`syndicate` — скриптовый журнал оверрайдов при этом
-    ///    ПУСТ: движковая вражда живёт в своём контейнере (`logic_enemy_detector`), а не в
-    ///    статической таблице;
-    /// 2. **рантайм-читатель**: пара `player`↔`syndicate` отвечает Enemy — таблица её не
-    ///    держит, ответ приносит только `RuntimeEnemies`;
+    /// 1. **постоянная запись**: пара `syndicate`↔`player` стоит в ЖИВОЙ таблице и в журнале
+    ///    оверрайдов кампании (переживёт уровни/сейвы) — имя↔имя ветка `sub_575330` пишет тем
+    ///    же писателем, что акт `alignment()`; рантайм-контейнер `logic_enemy_detector` ПУСТ;
+    /// 2. **читатель**: оба направления отвечают Enemy — статикой, без контейнеров;
     /// 3. **ЛЕНТА** содержит «Синдикат — Игрок — враги» (golden из шипнутых таблиц) — строка
     ///    от движкового писателя, как у оригинала;
     /// 4. **вся подкоманда**: любой другой солдат той же подкоманды теперь враг player-стороне
@@ -49518,23 +49807,33 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_kill_body(guard, Some(killer));
         kdr112_run_frames(&mut scene, 12);
 
-        // 1) Рантайм-пара есть, скриптовый журнал оверрайдов ПУСТ — движковая вражда
-        //    живёт в своём контейнере, а не в статической таблице.
+        // 1) ПОСТОЯННАЯ запись: оверрайд кампании + живая таблица; рантайм-контейнер ПУСТ —
+        //    вражда имя↔имя живёт в статике, как у акта alignment().
         assert!(
-            kdr112_overrides().is_empty(),
-            "движковая вражда не пишет скриптовых оверрайдов: {:?}",
+            kdr112_overrides()
+                .contains(&(
+                    "syndicate".to_owned(),
+                    "player".to_owned(),
+                    alignment::Relation::Enemy
+                )),
+            "движковая вражда пишет постоянную таблицу: {:?}",
             kdr112_overrides()
         );
-        // 2) Рантайм-читатель: таблица нейтральна, ответ Enemy приносит контейнеры.
+        assert!(
+            crate::logic::campaign::peek(|live| live.enemy_detector().is_empty())
+                .unwrap_or(true),
+            "рантайм-контейнер logic_enemy_detector пуст: имя↔имя туда не пишет"
+        );
+        // 2) Читатель: оба направления — статикой.
         assert_eq!(
             scene.debug_relation("player", "syndicate"),
             alignment::Relation::Enemy,
-            "пара player↔syndicate отвечает через рантайм-читателя `sub_576130`"
+            "пара player↔syndicate — враг, навсегда"
         );
         assert_eq!(
             scene.debug_relation("syndicate", "player"),
             alignment::Relation::Enemy,
-            "обратное направление (+80): подкоманда спрашивает про игрока"
+            "писателя звали дважды: обратное направление тоже"
         );
         // 3) ЛЕНТА: строка от движкового писателя — приёмка владельца дословно.
         let expected = crate::logic::str_res::format2(
@@ -49612,18 +49911,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// Точное наблюдение владельца, закреплённое как ВЕРНОЕ — с его же хронологией: в его
-    /// прогоне фазу 2 ставил `dead_stream` (`__sys.act:166`, `phase(2) & alignment(bar_guard,
-    /// player,enemy)`), и повторный вход на свободную зону был МИРНЫМ, а Лор стоял живой.
-    ///
-    /// Разбор по оригиналу: на фазе 2 не спавнится строка наёмников (фаза `0`) — и боевой
-    /// режим гаснет; строка Лора (`0.1.2.3`) спавнится заново, потому что счётчик респавна
-    /// сверяет поколение записи с текущей фазой (`[ДИЗ 0x57910F]`, KDR-44) — смена фазы
-    /// обесценила счётчик убийства. А враждебность bar_guard'ов партию пережила: у оригинала
+    /// Точное наблюдение владельца, ПЕРЕОСМЫСЛЕННОЕ после переснятия контракта (2026-09-23):
+    /// «повторный вход мирным» был артефактом старого резолва — syndicate↔player оставался
+    /// neutral. Теперь убийство Лора делает Синдикат врагом НАВСЕГДА, и повторный вход на
+    /// свободную зону фазы 2 — В БОЮ: строка `soldier` (`0.1.2.3`) спавится и на фазе 2, а её
+    /// подкоманда `syndicate` теперь враждебна. Лор стоит живой: счётчик респавна сверяет
+    /// поколение записи с текущей фазой (`[ДИЗ 0x57910F]`, KDR-44) — смена фазы обесценила
+    /// счётчик убийства. Враждебность bar_guard'ов и синдиката партию пережила: у оригинала
     /// менеджер `sub_576080()` просто держит состояние, здесь — журнал
     /// [`crate::logic::campaign::Campaign::alignment_overrides`] + replay на входе.
     #[test]
-    fn a_phase_two_reentry_is_peaceful_with_lor_back_and_bar_guards_still_hostile() {
+    fn a_phase_two_reentry_brings_lor_back_with_syndicate_now_hostile() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
         };
@@ -49650,13 +49948,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert_eq!(
             freezone.debug_relation("player", "syndicate"),
-            alignment::Relation::Neutral,
-            "и синдикат по-прежнему не враг"
+            alignment::Relation::Enemy,
+            "и синдикат тоже враг: вражда убийства пережила уровень и смену фазы"
         );
         assert!(
-            !freezone.combat_mode(),
-            "повторный вход в свободную зону на фазе 2 — вне боя: наёмники (фаза 0) не \
-             спавнятся, синдикат не враг — ровно то, что видел владелец"
+            freezone.combat_mode(),
+            "повторный вход в свободную зону на фазе 2 — В БОЮ: солдаты syndicate (строка \
+             `0.1.2.3`) спавятся и враждебны"
         );
         assert_eq!(
             kdr112_count(&freezone, "lor"),
@@ -49730,11 +50028,122 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .collect()
     }
 
-    /// Сам дефект владельца, половина «лента»: выстрел игрока в Лора пишет РОВНО ОДНУ
-    /// строку — «Охрана бара - Игрок - враги» (золотая из шипнутых таблиц), симметричный
-    /// вызов `(player, bar_guard)` молчит, и строк про синдикат нет.
+    /// ⭐ TD-L04 (2026-09-23): выдвижная лента. Три ступени `GameScreen::MessageWindow`:
+    /// конструктор `sub_463200` оставляет окно утопленным (`f24 = f22`), первый же пост
+    /// `sub_56E350` поднимает его на пол-окна (7 строк), правый столбик и `Num ±` ходят
+    /// полушагами с клампами (`sub_464BA0`/`sub_4647A0`), а стрелки самого листа крутят текст
+    /// ПОСТРОЧНО (`sub_465BD0`: `+220`, шаг 1). Новая строка прижимает читателя к свежим
+    /// (`sub_464590`: `+220` с кодом 3) — сценарий владельца: после катсцены строка
+    /// «Синдикат - Игрок - враги» вытеснялась из окна, стрелки листают её обратно.
     #[test]
-    fn a_player_side_kill_of_lor_posts_one_relation_line_for_the_bar_guards() {
+    fn the_message_pane_draws_out_walks_two_steps_and_scrolls_by_line() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        scene.debug_clear_messages();
+        use crate::level::hud::HudAction;
+        let window =
+            |scene: &GameScene| -> Vec<String> { scene.debug_message_window().to_vec() };
+
+        // Утопленная лента показывает ничего — и первый же пост поднимает её на пол-окна.
+        assert_eq!(scene.debug_message_extent(), "hidden");
+        assert!(window(&scene).is_empty());
+        for i in 0..20 {
+            scene.post_message(format!("строка {i}"));
+        }
+        assert_eq!(scene.debug_message_extent(), "half");
+        // Полёт `sub_467620`: 132 px / 144.96 px/s ≈ 0.91 c. Кадр прогона — 50 мс
+        // (7.248 px/кадр): первый кадр — начало пути (лист ещё почти утоплен), после 19
+        // кадров — полная пол-лента.
+        assert_eq!(scene.debug_message_extent_px(), 0, "лёт ещё не начался");
+        kdr112_run_frames(&mut scene, 1);
+        assert!(
+            (1..132).contains(&scene.debug_message_extent_px()),
+            "первый шаг полёта, а не мгновенная ступень"
+        );
+        kdr112_run_frames(&mut scene, 18);
+        assert_eq!(scene.debug_message_extent_px(), 132, "пол-окна доплыло");
+        assert_eq!(
+            window(&scene),
+            (13..20).map(|i| format!("строка {i}")).collect::<Vec<_>>(),
+            "пол-окна = 7 строк, прижато к свежим"
+        );
+
+        // Верхняя зона правого столбика / `Num +`: полшага к развёрнутому — все 16 строк.
+        scene.run_hud_action(HudAction::ExpandMessages);
+        assert_eq!(scene.debug_message_extent(), "open");
+        assert_eq!(
+            window(&scene),
+            (4..20).map(|i| format!("строка {i}")).collect::<Vec<_>>()
+        );
+        scene.run_hud_action(HudAction::ExpandMessages);
+        assert_eq!(
+            scene.debug_message_extent(),
+            "open",
+            "кламп f21: выше развёрнутого ступени нет"
+        );
+
+        // Нижняя зона / `Num −`: полшага вниз — снова пол-окна, ещё полшага — утоплена.
+        scene.run_hud_action(HudAction::CollapseMessages);
+        assert_eq!(scene.debug_message_extent(), "half");
+        assert_eq!(
+            window(&scene),
+            (13..20).map(|i| format!("строка {i}")).collect::<Vec<_>>()
+        );
+        scene.run_hud_action(HudAction::CollapseMessages);
+        assert_eq!(scene.debug_message_extent(), "hidden");
+        assert!(window(&scene).is_empty(), "утопленная лента пуста");
+        scene.run_hud_action(HudAction::CollapseMessages);
+        assert_eq!(
+            scene.debug_message_extent(),
+            "hidden",
+            "кламп f22: ниже утопленного ступени нет"
+        );
+
+        // Обратно вверх из утопленной — снова рабочая пол-лента.
+        scene.run_hud_action(HudAction::ExpandMessages);
+        assert_eq!(scene.debug_message_extent(), "half");
+
+        // Построчный скролл: 20 − 7 = 13 строк до самых старых, кламп за потолком.
+        for _ in 0..13 {
+            scene.run_hud_action(HudAction::ScrollMessagesUp);
+        }
+        assert_eq!(
+            window(&scene),
+            (0..7).map(|i| format!("строка {i}")).collect::<Vec<_>>()
+        );
+        scene.run_hud_action(HudAction::ScrollMessagesUp);
+        assert_eq!(
+            window(&scene).first().map(String::as_str),
+            Some("строка 0"),
+            "кламп: за самые старые не уйти"
+        );
+
+        // Новая строка ПРИЖИМАЕТ читателя к свежим (`sub_464590`), откуда бы он ни листал.
+        scene.post_message("строка 20");
+        assert_eq!(
+            window(&scene).last().map(String::as_str),
+            Some("строка 20"),
+            "scroll сброшен — окно на самых свежих"
+        );
+        // Вниз — снова по строке, до упора в свежие.
+        for _ in 0..10 {
+            scene.run_hud_action(HudAction::ScrollMessagesDown);
+        }
+        assert_eq!(
+            window(&scene),
+            (14..21).map(|i| format!("строка {i}")).collect::<Vec<_>>(),
+            "кламп: ниже свежих не уйти"
+        );
+    }
+
+    /// Лента смерти Лора (после переснятия 2026-09-23): РОВНО ДВЕ строки-отношения —
+    /// «Синдикат - Игрок - враги» (движок `sub_575330`, первой — смерть рассылается раньше
+    /// очереди актов) и «Охрана бара - Игрок - враги» (акт `kill_lor`). Обе — золотые из
+    /// шипнутых таблиц; симметричные вызовы `(player, X)` молчат (слушатель гасит первое
+    /// имя «player»).
+    #[test]
+    fn a_player_side_kill_of_lor_posts_two_relation_lines_syndicate_first() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
         };
@@ -49745,7 +50154,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_kill_body(lor, Some(killer));
         kdr112_run_frames(&mut scene, 12);
 
-        let expected = crate::logic::str_res::format2(
+        let syndicate_line = crate::logic::str_res::format2(
+            &kdr112_golden_word("lgc_enemies"),
+            &kdr112_golden_name("syndicate"),
+            &kdr112_golden_name("player"),
+        );
+        let bar_guard_line = crate::logic::str_res::format2(
             &kdr112_golden_word("lgc_enemies"),
             &kdr112_golden_name("bar_guard"),
             &kdr112_golden_name("player"),
@@ -49753,18 +50167,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let lines = kdr112_relation_lines(&scene.debug_messages()[before..]);
         assert_eq!(
             lines.len(),
-            1,
-            "ровно одна строка пары, не задвоение от двух симметричных вызовов: {lines:?}"
+            2,
+            "две строки — движок (Синдикат) + акт kill_lor (Охрана бара), без задвоений: \
+             {lines:?}"
         );
-        assert_eq!(*lines[0], expected, "строка — golden из шипнутых таблиц");
-        // Синдикат смертью Лора не тронут (см. KDR-112 выше) — и в ленте про него ничего.
-        let syndicate = kdr112_golden_name("syndicate");
-        assert!(
-            scene.debug_messages()[before..]
-                .iter()
-                .all(|line| !line.contains(&syndicate)),
-            "строки про синдикат быть не должно: {:?}",
-            &scene.debug_messages()[before..]
+        assert_eq!(
+            (lines[0].as_str(), lines[1].as_str()),
+            (syndicate_line.as_str(), bar_guard_line.as_str()),
+            "движок пишет раньше очереди актов: сначала Синдикат, потом Охрана бара; \
+             строки — golden из шипнутых таблиц"
         );
     }
 

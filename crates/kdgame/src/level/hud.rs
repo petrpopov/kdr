@@ -251,9 +251,18 @@ pub enum HudAction {
     NextItem,
     /// `weapon_icon`, `sub_56E1A0` — the description screen for the item in hand.
     DescribeWeapon,
-    /// `message_up`, then `message_control->SetState(2)`.
+    /// `message_up` (the UPPER zone of the right-hand column), then `message_control->SetState(2)`
+    /// — `sub_4657B0` inline-`sub_464BA0`: the pane's extent target walks one half-step towards
+    /// FULLY DRAWN. The same call serves `Num +` (`sub_56A420`, DIK `0x4E`).
+    ExpandMessages,
+    /// `message_down` (the LOWER zone), then `message_control->SetState(1)` — inline
+    /// `sub_4647A0`: one half-step towards SUNK. The same call serves `Num −` (DIK `0x4A`).
+    CollapseMessages,
+    /// `message_scroll_up` on the pane's own left-hand column, then
+    /// `message_scroll->SetState(2)` — `sub_465BD0` scrolls the textbox ONE line up (slot `+220`,
+    /// step `1`; code `4` repeats it under a resting cursor).
     ScrollMessagesUp,
-    /// `message_down`, then `message_control->SetState(1)`.
+    /// `message_scroll_down`, then `message_scroll->SetState(1)` — one line down, the same way.
     ScrollMessagesDown,
     /// A person monitor was clicked: `sub_56E140(idx, mode)` with mode `1`.
     SelectSquadMember(usize),
@@ -278,6 +287,12 @@ pub struct HudState {
     pub visibility_shown: bool,
     /// The lines the message window shows, oldest first.
     pub messages: Vec<String>,
+    /// ⭐ TD-L04 (2026-09-23): how far the pane is drawn out, in PIXELS of visible height —
+    /// the three rest points of `GameScreen::MessageWindow`'s extent target (`0` sunk, `132`
+    /// the half-step `sub_56E350` raises a sunk pane to, `265` the whole sheet). The pane's
+    /// sheet is drawn clipped to this height and UNDER `GameScreen`'s own rows, so the
+    /// right-hand `message_control` column and `metal2` stay on top of its edge.
+    pub message_extent_px: i32,
 }
 
 /// The selected body, as the three refreshers read it.
@@ -410,15 +425,35 @@ pub struct Hud {
     /// Six copies of `PersonMonitor.txt`, stacked down the left edge.
     pub monitors: Vec<Screen>,
     /// `MessageWindow.txt`. Visible only while it has something to say — the original's own
-    /// `message_control` arrow appears with it.
+    /// `message_control` arrow appears with it. The sheet SLIDES: the drawer's current height
+    /// ([`Self::message_extent_px`]) shifts the sheet DOWN, so its top part stays glued to the
+    /// BOTTOM of the screen and grows upwards — the original's own `sub_467620` behaviour.
     pub message_window: Screen,
+    /// The pane's `message_box`, drawn WITHOUT the slide and pinned to the box's bottom.
+    ///
+    /// ⭐ TD-L04 (2026-09-23, live-run fix): the original re-regions the textbox every
+    /// animation frame (`sub_467620`'s `vtable+204` call) instead of sliding it with the sheet —
+    /// its lines stay at the bottom of the visible pane while the background rides down. A
+    /// second one-widget sheet is this port's shape for that: the pane's own `message_box` is
+    /// hidden on its sheet and this clone, its vertical align flipped to `bottom` (the
+    /// textbox's own scroll-to-end, `sub_464590` code `3`), is drawn unshifted under the same
+    /// clip.
+    pub message_text: Screen,
     /// How many of [`Self::monitors`] carry a body this frame.
     live_monitors: usize,
     /// Whether the message window is up.
     message_visible: bool,
+    /// ⭐ TD-L04 (2026-09-23): how far the pane is drawn out — `HudState::message_extent_px`,
+    /// the visible height of the pane's sheet.
+    message_extent_px: i32,
     /// The device size [`Self::layout`] last saw, which is what places the panels.
     size: (i32, i32),
 }
+
+/// The pane's whole sheet is `230,215,630,480` — `265` px tall in the shipped 640×480 logic.
+/// Hidden under half of that is the drawer's clamp (`f21` fully drawn / `f22` sunk) and its
+/// half-step; this port restates them as pixels for the slide and the clip.
+pub const MESSAGE_SHEET_HEIGHT: i32 = 265;
 
 /// Build the logical asset path for a person-monitor portrait.
 ///
@@ -463,13 +498,34 @@ impl Hud {
     /// two icon managers; none of them is a `.txt` row and none is reached by anything this port
     /// runs yet, so they are absent rather than stubbed.
     #[must_use]
-    pub fn new(screen: Screen, monitor: &Screen, message_window: Screen) -> Hud {
+    pub fn new(screen: Screen, monitor: &Screen, mut message_window: Screen) -> Hud {
+        // The pane's own `message_box` never draws with the sheet — the textbox is re-regioned
+        // every frame in the original, so it stays put while the background slides. Hide it on
+        // the sheet and build the one-widget overlay it is drawn through instead.
+        let mut message_text = message_window.clone();
+        message_text.widgets.clear();
+        // The overlay draws TEXT ONLY — the backdrop stays with the sliding sheet, and a
+        // second copy of it here would paint over the slide.
+        message_text.image = None;
+        if let Some(widget) = message_window.widget_mut("message_box") {
+            let mut overlay = widget.clone();
+            if let Body::TextBox(text_box) = &mut overlay.body {
+                // `sub_464590` pins the textbox's scroll to its end on every post — the
+                // bottom-anchored layout is what that looks like for fewer lines than fit.
+                text_box.style.align =
+                    crate::logic::interface::Align::parse("left|bottom");
+            }
+            message_text.widgets.push(overlay);
+            widget.visible = false;
+        }
         Hud {
             screen,
             monitors: (0..MONITORS).map(|_| monitor.clone()).collect(),
             message_window,
+            message_text,
             live_monitors: 0,
             message_visible: false,
+            message_extent_px: 0,
             size: (
                 crate::logic::interface::BASE_WIDTH,
                 crate::logic::interface::BASE_HEIGHT,
@@ -581,6 +637,16 @@ impl Hud {
     /// original's setters takes (`sub_48A730(this, "head")` then `sub_4BC060(state)`).
     fn set_state(&mut self, name: &str, state: usize) {
         if let Some(widget) = self.screen.widget_mut(name) {
+            set_static_state(widget, state);
+        }
+    }
+
+    /// The same `SetState`, on a widget of the message pane's own `MessageWindow` sheet —
+    /// `sub_465BD0` lights the pane's own left-hand `message_scroll` column through
+    /// `sub_48A730(this, "message_scroll")` + `sub_4BC060(state)` on the pane, not on
+    /// `GameScreen`.
+    fn set_message_state(&mut self, name: &str, state: usize) {
+        if let Some(widget) = self.message_window.widget_mut(name) {
             set_static_state(widget, state);
         }
     }
@@ -790,7 +856,11 @@ impl Hud {
         for index in 0..MONITORS {
             self.set_monitor(index, state.monitors.get(index), state.in_combat);
         }
-        self.message_visible = !state.messages.is_empty();
+        // ⭐ TD-L04: the pane is up while it has lines AND is drawn out at all — the original's
+        // sunk pane is off screen (its sheet rides below the window edge, `sub_467620`).
+        self.message_visible =
+            !state.messages.is_empty() && state.message_extent_px > 0;
+        self.message_extent_px = state.message_extent_px;
         self.set_messages(&state.messages);
 
         // `sub_570080`/`sub_56B670` keep their own flags and are refreshed whatever is selected.
@@ -869,15 +939,16 @@ impl Hud {
     }
 
     /// The message window's `message_box`, newest lines last — ≙ what `sub_56E350` accumulates in
-    /// the original's own `textbox`.
+    /// the original's own `textbox`. Written into the UNSLID overlay sheet ([`Self::message_text`]),
+    /// which pins the lines to the box's bottom.
     fn set_messages(&mut self, lines: &[String]) {
-        if let Some(widget) = self.message_window.widget_mut("message_box") {
+        if let Some(widget) = self.message_text.widget_mut("message_box") {
             if let Body::TextBox(text_box) = &mut widget.body {
                 text_box.style.text = lines.join("\n");
             }
         }
-        // `message_control` is the scroll arrow beside the pane; it belongs to `GameScreen`, not to
-        // the window, and `sub_4657B0` is the only thing that lights it.
+        // `message_control` is the extent column beside the pane; it belongs to `GameScreen`,
+        // not to the window, and `sub_4657B0` is the only thing that lights it.
         if lines.is_empty() {
             self.set_state("message_control", 0);
         }
@@ -932,16 +1003,34 @@ impl Hud {
             return None;
         }
         match (name, event) {
+            // The RIGHT-hand column (`GameScreen.txt`): the extent. `sub_4657B0` inlines
+            // `sub_464BA0` (upper zone: one half-step towards fully drawn) / `sub_4647A0`
+            // (lower zone: one half-step towards sunk) and lights the column's own picture.
             ("message_up", WidgetEvent::Press) => {
                 self.set_state("message_control", 2);
-                Some(HudAction::ScrollMessagesUp)
+                Some(HudAction::ExpandMessages)
             }
             ("message_down", WidgetEvent::Press) => {
                 self.set_state("message_control", 1);
-                Some(HudAction::ScrollMessagesDown)
+                Some(HudAction::CollapseMessages)
             }
             ("message_up" | "message_down", WidgetEvent::Click | WidgetEvent::Leave) => {
                 self.set_state("message_control", 0);
+                None
+            }
+            // The pane's OWN left-hand column (`MessageWindow.txt`): one-line text scroll,
+            // `sub_465BD0` — textbox slot `+220` with step `1`, the pane's `message_scroll`
+            // column lit through `sub_4BC060(2)`/`(1)`.
+            ("message_scroll_up", WidgetEvent::Press | WidgetEvent::Enter) => {
+                self.set_message_state("message_scroll", 2);
+                Some(HudAction::ScrollMessagesUp)
+            }
+            ("message_scroll_down", WidgetEvent::Press | WidgetEvent::Enter) => {
+                self.set_message_state("message_scroll", 1);
+                Some(HudAction::ScrollMessagesDown)
+            }
+            ("message_scroll_up" | "message_scroll_down", WidgetEvent::Click | WidgetEvent::Leave) => {
+                self.set_message_state("message_scroll", 0);
                 None
             }
             ("weapon_icon", WidgetEvent::Press | WidgetEvent::AltPress) => {
@@ -960,14 +1049,43 @@ impl Hud {
     #[must_use]
     pub fn hit_test(&self, x: i32, y: i32) -> Option<HudHit> {
         let (width, height) = self.size;
-        let (mx, my) = Hud::panel_offset(Hud::panel_link(&self.message_window), width, height);
-        if self.message_visible
-            && self
-                .message_window
-                .hit_test(x - mx, y - my)
-                .is_some_and(|widget| widget.enabled)
-        {
-            return Some(HudHit::MessageWindow);
+        // ⭐ TD-L04: `GameScreen`'s own rows are asked FIRST. The pane's sheet is `230..630`
+        // wide and the right-hand `message_control` column starts at `x=614`, so the column
+        // OVERLAPS the pane's right edge — and in the original it is the column that wins: the
+        // pane is a nested `Dialog` drawn under its parent's rows, and the mouse focus walks the
+        // same order (the note on [`Self::draw`] has the picture). metal2 and `journal` sit on
+        // that edge for the same reason.
+        // ⚠️ `Widget::HitTest` (slot 8, `sub_4BAA50`) tests VISIBLE only — `enabled` is
+        // `sub_4BB100`'s business, one level up, where it decides who may take the mouse FOCUS.
+        // The two questions are genuinely different: this one has to answer yes for the opaque
+        // `metal` frame (a `widget` row, born disabled — a click on the panel must not walk the
+        // body behind it), while [`Self::act`] refuses that same widget.
+        if let Some(widget) = self.screen.hit_test(x, y) {
+            return Some(HudHit::Widget(widget.name.clone()));
+        }
+        if self.message_visible {
+            let (mx, my) = Hud::panel_offset(Hud::panel_link(&self.message_window), width, height);
+            // The sheet is drawn SHIFTED (the drawer's current height, see [`Self::draw`]) —
+            // the arrows ride with it, so the hit test asks at the shifted place. The sheet
+            // itself answers even where no visible widget does (its `message_box` never
+            // draws): a panel swallows the click either way.
+            let shift = MESSAGE_SHEET_HEIGHT - self.message_extent_px;
+            let (local_x, local_y) = (x - mx, y - my - shift);
+            if self.message_window.sheet.contains(local_x, local_y) {
+                if let Some(widget) = self
+                    .message_window
+                    .hit_test(local_x, local_y)
+                    .filter(|widget| widget.enabled)
+                {
+                    if matches!(
+                        widget.name.as_str(),
+                        "message_scroll_up" | "message_scroll_down"
+                    ) {
+                        return Some(HudHit::Widget(widget.name.clone()));
+                    }
+                }
+                return Some(HudHit::MessageWindow);
+            }
         }
         for index in 0..self.live_monitors {
             let Some(monitor) = self.monitors.get(index) else {
@@ -979,22 +1097,43 @@ impl Hud {
                 return Some(HudHit::Monitor(index));
             }
         }
-        // ⚠️ `Widget::HitTest` (slot 8, `sub_4BAA50`) tests VISIBLE only — `enabled` is
-        // `sub_4BB100`'s business, one level up, where it decides who may take the mouse FOCUS.
-        // The two questions are genuinely different here and both are needed: "did the click land
-        // on the interface" (this) has to answer yes for the opaque `metal` frame, which is a
-        // `widget` row and therefore born disabled, or a click on the panel would walk the body
-        // standing behind it; "may this widget act" ([`Self::act`]) has to answer no for the same
-        // widget.
-        self.screen
-            .hit_test(x, y)
-            .map(|widget| HudHit::Widget(widget.name.clone()))
+        None
     }
 
-    /// Everything the HUD draws this frame, in the original's order: `GameScreen`'s own rows, then
-    /// the panels it owns.
+    /// Everything the HUD draws this frame, in the original's order.
+    ///
+    /// ⭐ TD-L04 (2026-09-23): the pane's own sheet goes FIRST — under `GameScreen`'s rows. The
+    /// shipped sheets overlap on purpose: the pane is `230..630` wide while `metal2` starts at
+    /// `592` and the `message_control` column at `614`, and the ORIGINAL shows the column and the
+    /// metal on top of the pane's edge (the live-run screenshot of 2026-09-23 has both plainly
+    /// visible). This port drew the pane last, which is what put its sheet over the buttons.
+    ///
+    /// ⭐ Live-run fix (same day): the pane is glued to the BOTTOM of the screen and grows
+    /// UPWARDS — the sheet is drawn shifted DOWN by `height − extent`, so its top edge (the
+    /// terminal's header) rides at `215 + shift` and everything below the visible strip is the
+    /// sheet's own upper part, never a hole above the screen's bottom edge. The textbox does
+    /// NOT slide: the original re-regions it every frame (`sub_467620`), which here is the
+    /// unshifted [`Self::message_text`] overlay under the same clip, its lines pinned to the
+    /// box's bottom (the textbox's own scroll-to-end). The extent itself animates at
+    /// `144.96 px/s` in the scene (`sub_467620`'s own `this+100`); this draw is one frame of
+    /// that flight.
     pub fn draw(&self, builder: &mut UiBuilder<'_>, clip: Rect) {
         let (width, height) = self.size;
+        if self.message_visible {
+            let (mx, my) = Hud::panel_offset(Hud::panel_link(&self.message_window), width, height);
+            let (_, sheet_top, _, sheet_bottom) = self.message_window.sheet.bounds();
+            // The drawer's current shift: fully drawn leaves the sheet at home, every lesser
+            // extent rides it down so the visible strip still ends at the screen's bottom.
+            let shift = MESSAGE_SHEET_HEIGHT - self.message_extent_px;
+            let strip = [
+                clip[0],
+                (sheet_top + my + shift).max(clip[1]),
+                clip[2],
+                (sheet_bottom + my).min(clip[3]),
+            ];
+            builder.screen_at(&self.message_window, mx, my + shift, strip);
+            builder.screen_at(&self.message_text, mx, my, strip);
+        }
         builder.screen(&self.screen, clip);
         // `weapon_icon` is a `static` with NO state pictures at all (`static_states` is blank on
         // the shipped row): `sub_466B30` gives it its picture through `SetImage`, slot 19, and
@@ -1014,10 +1153,6 @@ impl Hud {
             let (px, py) = Hud::panel_offset(Hud::panel_link(monitor), width, height);
             let (sx, sy) = self.monitor_offset(index);
             builder.screen_at(monitor, px + sx, py + sy, clip);
-        }
-        if self.message_visible {
-            let (mx, my) = Hud::panel_offset(Hud::panel_link(&self.message_window), width, height);
-            builder.screen_at(&self.message_window, mx, my, clip);
         }
     }
 
@@ -1240,10 +1375,14 @@ maxhealth\ttext\t83,30,107,42\tleft_top\t\t\t\t\toskar\t16746632\t100\tleft|vcen
 movepoints\ttext\t50,12,78,24\tleft_top\t\t\t\t\toskar\t65280\t0\tright|vcenter\r\n\
 maxmovepoints\ttext\t83,12,107,24\tleft_top\t\t\t\t\toskar\t65280\t0\tleft|vcenter\r\n";
 
-    const MESSAGE: &str = "name\ttype\tregion\tlink\timage\ttextbox_font\ttextbox_color\t\
+    const MESSAGE: &str = "name\ttype\tregion\tlink\timage\tstatic_states\tstatic_image0\t\
+static_image1\tstatic_image2\tstatic_image3\tstatic_sound_click\ttextbox_font\ttextbox_color\t\
 textbox_text\ttextbox_align\r\n\
-\t\t230,215,630,480\t\tmessage.tga\t\t\t\t\r\n\
-message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tleft|top\r\n";
+\t\t230,215,630,480\t\tmessage.tga\t\t\t\t\t\t\t\t\t\t\r\n\
+message_scroll\tstatic\t246,270,261,315\tright_bottom\t\t3\t\t\tmsd.tga\tmsu.tga\t\t\t\t\t\r\n\
+message_scroll_down\tstatic\t246,293,261,315\tright_bottom\t\t0\t\t\t\t\t\t\t\t\t\r\n\
+message_scroll_up\tstatic\t246,270,261,292\tright_bottom\t\t0\t\t\t\t\t\t\t\t\t\r\n\
+message_box\ttextbox\t270,240,595,470\tright_bottom\t\t\t\t\t\t\t\tsmallest\t16746632\t\tleft|top\r\n";
 
     fn hud() -> Hud {
         let screen = Screen::parse("GameScreen.txt", GAME_SCREEN.as_bytes()).expect("hud");
@@ -1254,6 +1393,17 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
 
     fn state_of(index: &Hud, name: &str) -> usize {
         match index.screen.widget(name).map(|widget| &widget.body) {
+            Some(Body::Static(art)) => art.state,
+            _ => usize::MAX,
+        }
+    }
+
+    fn message_state_of(index: &Hud, name: &str) -> usize {
+        match index
+            .message_window
+            .widget(name)
+            .map(|widget| &widget.body)
+        {
             Some(Body::Static(art)) => art.state,
             _ => usize::MAX,
         }
@@ -1405,20 +1555,89 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
     }
 
     #[test]
-    fn the_message_arrows_light_the_control_and_scroll() {
+    fn the_right_column_walks_the_extent_and_the_pane_arrows_scroll_a_line() {
         let mut hud = hud();
+        // `sub_4657B0`: the upper zone of the right-hand column inlines `sub_464BA0` — one
+        // half-step towards FULLY DRAWN — and lights the column's own picture (state 2 →
+        // `message_up.tga`).
         assert_eq!(
             hud.on_static_event("message_up", WidgetEvent::Press),
-            Some(HudAction::ScrollMessagesUp)
+            Some(HudAction::ExpandMessages)
         );
         assert_eq!(state_of(&hud, "message_control"), 2);
         assert_eq!(hud.on_static_event("message_up", WidgetEvent::Leave), None);
         assert_eq!(state_of(&hud, "message_control"), 0);
+        // The lower zone inlines `sub_4647A0` — one half-step towards SUNK.
         assert_eq!(
             hud.on_static_event("message_down", WidgetEvent::Press),
-            Some(HudAction::ScrollMessagesDown)
+            Some(HudAction::CollapseMessages)
         );
         assert_eq!(state_of(&hud, "message_control"), 1);
+        assert_eq!(
+            hud.on_static_event("message_down", WidgetEvent::Click),
+            None,
+            "the release only drops the light"
+        );
+        assert_eq!(state_of(&hud, "message_control"), 0);
+    }
+
+    #[test]
+    fn the_panes_own_arrows_scroll_one_line_and_light_their_column() {
+        let mut hud = hud();
+        // `sub_465BD0`: Press on the pane's own left-hand arrows scrolls the textbox ONE line
+        // (`+220`, step 1) and lights `message_scroll` — state 2 for the up arrow
+        // (`message_scroll_up.tga`), state 1 for the down one.
+        assert_eq!(
+            hud.on_static_event("message_scroll_up", WidgetEvent::Press),
+            Some(HudAction::ScrollMessagesUp)
+        );
+        assert_eq!(message_state_of(&hud, "message_scroll"), 2);
+        assert_eq!(
+            hud.on_static_event("message_scroll_up", WidgetEvent::Leave),
+            None
+        );
+        assert_eq!(message_state_of(&hud, "message_scroll"), 0);
+        assert_eq!(
+            hud.on_static_event("message_scroll_down", WidgetEvent::Press),
+            Some(HudAction::ScrollMessagesDown)
+        );
+        assert_eq!(message_state_of(&hud, "message_scroll"), 1);
+        assert_eq!(
+            hud.on_static_event("message_scroll_down", WidgetEvent::Click),
+            None
+        );
+        assert_eq!(message_state_of(&hud, "message_scroll"), 0);
+    }
+
+    #[test]
+    fn the_textbox_does_not_ride_the_sheet() {
+        let mut hud = hud();
+        // Half-drawn keeps the pane up with something to say.
+        hud.sync(&HudState {
+            messages: vec!["строка".to_owned()],
+            message_extent_px: 132,
+            ..HudState::default()
+        });
+        assert!(hud.message_visible);
+        // The sheet's own `message_box` never draws — the textbox is re-regioned in the
+        // original (`sub_467620`) — and the overlay that replaces it pins the lines to the
+        // box's bottom (the textbox's own scroll-to-end). The slide itself (the arrows riding
+        // with the sheet) is proven against the SHIPPED sheets in `interface_corpus`.
+        assert!(!hud
+            .message_window
+            .widget("message_box")
+            .expect("message_box")
+            .visible);
+        match &hud.message_text.widget("message_box").expect("overlay").body {
+            Body::TextBox(text_box) => {
+                assert_eq!(
+                    text_box.style.align.vertical(),
+                    crate::model::text::VAlign::Bottom
+                );
+                assert_eq!(text_box.style.text, "строка");
+            }
+            other => panic!("overlay is not a textbox: {other:?}"),
+        }
     }
 
     #[test]
@@ -1485,6 +1704,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             roofs_hidden: true,
             visibility_shown: false,
             messages: vec!["дверь заперта".to_owned()],
+            message_extent_px: 265,
         };
         hud.sync(&state);
         assert_eq!(state_of(&hud, "run"), 1, "running");
@@ -1506,7 +1726,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
         assert_eq!(text_of(&hud.screen, "ammo_desc"), "9x19");
         assert_eq!(text_of(&hud.monitors[0], "movepoints"), "17");
         assert_eq!(text_of(&hud.monitors[0], "maxhealth"), "60");
-        assert_eq!(text_of(&hud.message_window, "message_box"), "дверь заперта");
+        assert_eq!(text_of(&hud.message_text, "message_box"), "дверь заперта");
         assert_eq!(hud.live_monitors, 1);
     }
 
