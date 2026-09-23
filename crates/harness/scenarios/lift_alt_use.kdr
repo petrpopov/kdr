@@ -1,0 +1,61 @@
+# Живой баг владельца (2026-09-23, вторая редакция): «хакер зашёл в лифт — и лифт
+# тут же уехал вверх сам, сквозь хакера, без клика; курсор при Alt не менялся».
+#
+# Причины, найденные и закрытые в этой правке:
+#  1) клик по платформе шёл веткой Use (Named{walkable:false}) — приказ «зайти в
+#     лифт» доезжал подходом ЮЗА и переключал лифт сам. Теперь платформа лифта
+#     walkable: клик без модификатора = приказ идти, юз = Alt+ЛКМ (родной
+#     модификатор оригинала, DIK_LMENU/RMENU sub_56DCE0; Cmd — портовая добавка
+#     для macOS/Wine);
+#  2) тела на платформе не ехали с ней. Теперь пассажиры едут: Z следует за фазей
+#     платформы всё окно движения (LiftRide/carry_lift_riders);
+#  3) подход юза лифта ведёт НА платформу (клетки проходимы, как у трупа), а не к
+#     соседней клетке — иначе боец уезжал бы без бойца.
+#
+# Проверяется ЖИВОЙ пик лучом (hover/click world через проекцию гекса).
+# -notriggers снимает вступительную сцену h_house (держит гейт ввода, уводит отряд
+# на china_town — см. kdr108).
+launch -level h_house -rngseed 7 -nointro -nofilms -notriggers
+wait screen game timeout 1800
+sandbox teleport player 289
+sandbox camera_to 290
+wait 30 ticks
+# 1. Клик по платформе БЕЗ модификатора — ходьба на платформу, лифт НЕ трогается.
+click world 290
+wait until trace has walk_start timeout 300
+expect trace has lift no
+wait until trace has walk_end timeout 600
+# 2. Игрок НА платформе; Alt+клик по соседней клетке платформы (289 — под курсором
+#    сам игрок не стоит) — юз: платформа везёт его наверх.
+press Alt down
+click world 289
+press Alt up
+expect trace has lift timeout 300
+wait 500 ticks
+# 2b. Наверху приказ ходьбы по верхнему этажу (750) — путь обязан открыться
+#     (перестановка клеток sub_437A10: высоты клеток платформы меняются вместе с лифтом).
+click world 750
+wait until trace has walk_start timeout 300
+wait until trace has walk_end timeout 900
+# 3. Игрок уехал с платформы наверх; Alt+клик по краю площадки (Hex-пик, AABB юза
+#    остаётся внизу) — юз обязан найтись по КЛЕТКАМ платформы и спустить лифт.
+press Alt down
+click world 289
+press Alt up
+expect trace has lift timeout 300
+wait 500 ticks
+# 4. Платформа внизу; подъём повторно и Alt+клик по КРАЕВОЙ клетке (215) сверху —
+#    спуск по гексовой руке юза (живой баг «по периметру не юзается»).
+press Alt down
+click world 289
+press Alt up
+expect trace has lift timeout 300
+wait 500 ticks
+sandbox camera_to 215
+wait 30 ticks
+press Alt down
+click world 215
+press Alt up
+expect trace has lift timeout 300
+wait 500 ticks
+dump bodies

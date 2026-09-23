@@ -1246,6 +1246,14 @@ pub struct GameScene {
     /// правило ВЫСОТ ([`crate::logic::doors::write_lift_edges`]), а не дверной флаг. Читает
     /// [`Self::use_lift`], визуальную половину двигает [`Self::door_part_pushes`].
     lifts: BTreeMap<String, doors::Door>,
+    /// ⭐ 2026-09-23, живой баг «платформа проехала сквозь хакера»: пассажиры едущего
+    /// лифта — тела, стоявшие на клетках платформы в момент юза. Каждый кадр
+    /// ([`Self::carry_lift_riders`]) их Z следует за фазой платформы, тем же ходом,
+    /// каким матрицу платформы двигает [`Self::door_part_pushes`]. У оригинала
+    /// переносит сама высота клетки (перестановка `sub_437A10` меняет высоту клеток
+    /// платформы, а Z тела следует клетке); порт хранит мировую позицию тела, поэтому
+    /// дельту высоты ведёт отдельная запись на время окна движения.
+    lift_riders: Vec<LiftRide>,
     /// ⭐ KDR-97: детали уровня с непустой дорожкой ключей — визуальная половина дверей.
     /// Логическая половина живёт в [`Self::doors`] (фаза, [`crate::logic::doors::Door`]),
     /// дорожки ключей — здесь ([`super::keyanim::KeyTracks`]); каждый кадр
@@ -2061,6 +2069,19 @@ struct PendingObjectUse {
     /// (незарегистрированный объект). Подход считается состоявшимся, только если боец
     /// дошёл именно до неё.
     goal_hex: usize,
+}
+
+/// ⭐ 2026-09-23: пассажиры одного едущего лифта — тела на клетках платформы в момент
+/// юза. Живёт ровно окно движения ([`GameScene::carry_lift_riders`]).
+struct LiftRide {
+    /// Имя лифта — ключ [`GameScene::lifts`], у него читается фаза.
+    lift: String,
+    /// Полный ход платформы (верх − низ, из дорожек ключей): им же переписываются рёбра.
+    offset: f32,
+    /// Фаза в момент юза: `Δz = (фаза − phase_from) × offset`.
+    phase_from: f32,
+    /// Пассажиры: номер тела и его Z в момент старта.
+    riders: Vec<(usize, f32)>,
 }
 
 /// ⭐ KDR-117: отложённая «полка трупа» — близнец [`PendingObjectUse`]: use-клик по
@@ -5979,6 +6000,7 @@ impl GameScene {
             frame_size: (0, 0),
             ui_scale: 1,
             cursor_screen: None,
+            lift_riders: Vec::new(),
             cursor_pick: None,
             cursor_pick_dirty: true,
             grid_world_extent: None,
@@ -10403,8 +10425,18 @@ impl GameScene {
             // port answers is not that predicate but «this cell carries a closed object that
             // answers to `use`», which is spec B2 of `recon-doors-open.md` — and that spec names
             // «UI-подсветка/курсор» as its consumer. Recorded in `KNOWN_DIVERGENCES.md`.
+            // ⭐ 2026-09-23, живой баг «лифт уезжает сам»: платформа лифта — ПРОХОДИМЫЙ
+            // объект (её клетки ходимы, `LiftCells::platform`), поэтому `walkable` для
+            // ЛИФТА отвечает `true` — клик без модификатора заходит на платформу
+            // (`Move`), а юз остаётся за Alt+ЛКМ (или кнопкой HUD), как в оригинале
+            // (`sub_5239C0` не разведён; для двери/контейнера ответ прежний — `false`:
+            // закрытый объект не пускает, его клик и есть юз). До этой правки ЛЮБОЙ
+            // клик по платформе шёл веткой `Use`: приказ «зайти в лифт» доезжал
+            // подходом юза и переключал лифт сам, без ведома игрока.
             Some(Pick::Hex { hex, .. }) => match self.usable_object_on_hex(hex) {
-                Some(_) => CursorTarget::Named { walkable: false },
+                Some(name) => CursorTarget::Named {
+                    walkable: self.lifts.contains_key(&name.to_ascii_lowercase()),
+                },
                 None => CursorTarget::Hex,
             },
             // ⭐ Волна 4: kind 4 по-настоящему — луч попал в AABB `use`-размещения
@@ -10413,12 +10445,16 @@ impl GameScene {
             // перестаёт предлагаться курсору и клик по её AABB читается ходьбой на гекс
             // размещения), у незарегистрированного (BMachine) — сам `use`, который
             // кандидат уже проверил. Провал гейта — гекс размещения как plain ground.
+            // ⭐ 2026-09-23: лифт и тут `walkable: true` — той же правкой «платформа
+            // проходима», что и гексовая рука выше.
             Some(Pick::Named { id, .. }) => {
                 match self
                     .object_name_by_index(id as usize)
                     .and_then(|name| self.usable_named_object(&name))
                 {
-                    Some(_) => CursorTarget::Named { walkable: false },
+                    Some(name) => CursorTarget::Named {
+                        walkable: self.lifts.contains_key(&name.to_ascii_lowercase()),
+                    },
                     None => CursorTarget::Hex,
                 }
             }
@@ -10467,6 +10503,23 @@ impl GameScene {
     fn usable_object_on_hex(&self, hex: usize) -> Option<String> {
         let grid = self.sealed_grid.as_ref()?;
         let (x, y) = grid.coords(hex)?;
+        // ⭐ 2026-09-23, живой баг «Alt+клик по краю площадки не юзает лифт»: клетка
+        // ПЛАТФОРМЫ лифта отвечает его именем — как и гекс размещения. AABB юза у
+        // порта статичен (остаётся на нижней высоте), луч над краем площадки попадает
+        // в пол верхнего этажа раньше AABB — Named-пик молчит, и Alt+клик по периметру
+        // платформы отказывал «carries no usable object». У оригинала пик идёт по МЕШУ
+        // платформы и едет вместе с ней; гексовая рука по клеткам платформы — тот же
+        // ответ «под курсором лифт», каким оригинал отвечает своим пиком.
+        for name in self.lift_cells.names() {
+            if self
+                .lift_cells
+                .group(name)
+                .is_some_and(|group| group.platform.contains(&(x, y)))
+                && self.lifts.contains_key(name)
+            {
+                return Some(name.to_owned());
+            }
+        }
         // ⭐ KDR-79: тот же источник, что у клика ([`Self::use_object_at_cursor`]): реестр
         // проходимости первым, а когда гекс ВООБЩЕ не зарегистрирован — размещение по гексу
         // ([`LevelObjects::usable_on_hex`]). Без добора курсор над незарегистрированным
@@ -18198,7 +18251,22 @@ impl GameScene {
             );
             return;
         };
-        let Some(target_hex) = self.cursor_target_hex() else {
+        let Some(target_hex) = self.cursor_target_hex().or_else(|| {
+            // ⭐ 2026-09-23, «зайти на платформу лифта»: клик по Named-объекту с
+            // `walkable = true` (платформа лифта) приходит БЕЗ гекса — у [`Pick::Named`]
+            // его нет по устройству пика. Гекс берётся от ТОЧКИ попадания луча: это та
+            // клетка, на которую игрок кликнул глазами (та же проекция, что у
+            // [`Self::object_hex`] для размещения). Без добора заход на платформу
+            // отказывался бы «cursor pick is not a hex».
+            let point = self
+                .cursor_pick
+                .as_ref()
+                .map(crate::logic::pick::Pick::point)?;
+            let (gx, gy) = crate::logic::hex::world_to_hex_coords(point[0], point[1]);
+            self.grid
+                .as_ref()?
+                .index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
+        }) else {
             // ⭐ Главный подозреваемый бага lift: пик под курсором не даёт гекс — например,
             // конвейер курсора после перехода уровня отдаёт Pick::Body или вовсе ничего.
             eprintln!(
@@ -27965,16 +28033,34 @@ impl GameScene {
         let registered = doors.object_on_cell(x, y).is_some();
         let name = match named {
             Some(name) => name,
-            None => match doors.object_on_cell(x, y) {
-                Some(name) => name.to_owned(),
-                None => {
-                    let Some(name) = level_objects.usable_on_hex(x as i32, y as i32) else {
-                        eprintln!("kdr level {level_name}: hex {hex} carries no usable object");
-                        return false;
-                    };
-                    name
+            None => {
+                // ⭐ 2026-09-23: клетка ПЛАТФОРМЫ лифта называет лифт и для КЛИКА — той же
+                // рукой, что для курсора ([`Self::usable_object_on_hex`]): AABB юза
+                // статичен и остаётся внизу, Hex-пик над краем площадки иначе отказывал
+                // «carries no usable object» (живой баг «лифт не спустить»).
+                let mut lift_on_hex = None;
+                for lift_name in self.lift_cells.names() {
+                    if self
+                        .lift_cells
+                        .group(lift_name)
+                        .is_some_and(|group| group.platform.contains(&(x, y)))
+                        && self.lifts.contains_key(lift_name)
+                    {
+                        lift_on_hex = Some(lift_name.to_owned());
+                        break;
+                    }
                 }
-            },
+                match lift_on_hex.or_else(|| doors.object_on_cell(x, y).map(str::to_owned)) {
+                    Some(name) => name,
+                    None => {
+                        let Some(name) = level_objects.usable_on_hex(x as i32, y as i32) else {
+                            eprintln!("kdr level {level_name}: hex {hex} carries no usable object");
+                            return false;
+                        };
+                        name
+                    }
+                }
+            }
         };
         // `sub_436BC0`'s `+32 & 4`: the `use` string in the `.mllev` is what makes an object
         // clickable at all, and its value is the caption key (`uo_wooddoor` → «Деревянная дверь»).
@@ -28211,19 +28297,33 @@ impl GameScene {
     #[must_use]
     fn object_use_goal(&self, actor_hex: usize, name: &str) -> Option<usize> {
         let sealed = self.sealed_grid.as_ref()?;
-        let registered_cells = self.doors.cells().cells(name);
-        let mut cells: Vec<(usize, usize)> = registered_cells.to_vec();
-        if cells.is_empty() {
-            // Клетка размещения -- та же, на которую шов [`Self::object_hex`] ставит курсор.
-            let hex = self.object_hex(name)?;
-            cells = sealed.coords(hex).into_iter().collect();
-        }
         let mut candidates: Vec<usize> = Vec::new();
-        for &(x, y) in &cells {
-            for direction in 0..6 {
-                if let Some((nx, ny)) = hex::neighbour(x, y, direction) {
-                    if let Some(candidate) = sealed.index(nx, ny) {
-                        candidates.push(candidate);
+        // ⭐ 2026-09-23, «управление лифтами»: клетки платформы лифта ПРОХОДИМЫ, поэтому
+        // подход юза ведёт НА НИХ — как на клетку трупа ([`Self::use_corpse_at_cursor`]),
+        // а не на соседнюю, как у запечатанной двери. Иначе боец, юзнувший лифт, стоял бы
+        // РЯДОМ с платформой и уезжала она без него — наверх не попасть. Боец, уже
+        // стоящий на платформе, получает пустой маршрут и юзает на месте.
+        if let Some(group) = self.lift_cells.group(&name.to_ascii_lowercase()) {
+            for &(x, y) in &group.platform {
+                if let Some(candidate) = sealed.index(x, y) {
+                    candidates.push(candidate);
+                }
+            }
+        } else {
+            let registered_cells = self.doors.cells().cells(name);
+            let mut cells: Vec<(usize, usize)> = registered_cells.to_vec();
+            if cells.is_empty() {
+                // Клетка размещения -- та же, на которую шов [`Self::object_hex`] ставит
+                // курсор.
+                let hex = self.object_hex(name)?;
+                cells = sealed.coords(hex).into_iter().collect();
+            }
+            for &(x, y) in &cells {
+                for direction in 0..6 {
+                    if let Some((nx, ny)) = hex::neighbour(x, y, direction) {
+                        if let Some(candidate) = sealed.index(nx, ny) {
+                            candidates.push(candidate);
+                        }
                     }
                 }
             }
@@ -28310,10 +28410,12 @@ impl GameScene {
             );
             return (true, false);
         }
-        let (ride, platform) = match self.lifts.get_mut(&key) {
+        let (ride, platform, phase_from) = match self.lifts.get_mut(&key) {
             Some(lift) => {
                 // ≙ sub_437920: флип флага, затем фаза к цели (1 − round(фаза)).
                 lift.open = !lift.open;
+                // Фаза ДО старта: от неё считается подъём пассажиров (см. `LiftRide`).
+                let phase_from = lift.phase_at(now);
                 let target = 1.0 - lift.phase_at(now).round();
                 let ride = lift.start_move(target, now);
                 let platform = self
@@ -28321,29 +28423,81 @@ impl GameScene {
                     .group(&key)
                     .map(|group| group.platform.clone())
                     .unwrap_or_default();
-                (ride, platform)
+                (ride, platform, phase_from)
             }
             None => return (false, false),
         };
         // Высоты этажей — из дорожек размещения; нет дорожек — лифт без второго этажа,
         // перестановка вырождается в «остался внизу» (надбавка 0).
-        let offset = self
-            .anim_parts
-            .iter()
-            .find(|part| part.name == key)
-            .map_or(0.0, |part| {
-                let low = part.tracks.sample_translation(0.0)[2];
-                let high = part.tracks.sample_translation(part.tracks.duration())[2];
-                high - low
-            });
+        let full_offset =
+            self.anim_parts
+                .iter()
+                .find(|part| part.name == key)
+                .map_or(0.0, |part| {
+                    let low = part.tracks.sample_translation(0.0)[2];
+                    let high = part.tracks.sample_translation(part.tracks.duration())[2];
+                    high - low
+                });
         let moving_up = self
             .lifts
             .get(&key)
             .is_some_and(|lift| lift.phase_at(now + ride) > 0.5);
-        let offset = if moving_up { offset } else { 0.0 };
+        // ⭐ 2026-09-23: перестановка клеток НА целевой этаж (`sub_437A10`) — высота
+        // клетки платформы меняется СРАЗУ и в ОБЕИХ сетках: sealed (рёбра/волны пути)
+        // и сырой (пики курсора, гекс размещения). Прежде код сдвигал только «пол»
+        // при сравнении рёбер, клетки оставались на нижнем этаже — замкнутая платформа
+        // рассыпалась на изолированные клетки, путь наверх закрывался, и пик сверху
+        // не находил лифт (живые баги «хакера не передвинуть» и «лифт не спустить»).
+        let delta = if moving_up { full_offset } else { -full_offset };
+        if delta.abs() > f32::EPSILON {
+            if let Some(sealed) = self.sealed_grid.as_mut() {
+                doors::move_lift_cells(sealed.door_edges_mut(), &platform, delta);
+            }
+            if let Some(grid) = self.grid.as_mut() {
+                doors::move_lift_cells(grid, &platform, delta);
+            }
+        }
         if let Some(sealed) = self.sealed_grid.as_mut() {
-            doors::write_lift_edges(sealed.door_edges_mut(), &platform, offset);
+            doors::write_lift_edges(sealed.door_edges_mut(), &platform);
             self.grid_overlay_dirty = true;
+        }
+        // ⭐ 2026-09-23, живой баг «гексы по центру площадки появились только потом»:
+        // якорный кеш оверлея ([`Self::anchored_overlay`]) держит волну и слой гексов
+        // от СТАРОЙ геометрии — после перестановки клеток платформы на другой этаж он
+        // обязан умереть немедленно, а не при следующей смене якоря (позиции курсора
+        // или выделенного). До сброса игрок видел поверх платформы пустоту и кликал в
+        // клетки за её краем.
+        self.anchored_overlay = None;
+        // ⭐ 2026-09-23, «платформа проехала сквозь хакера»: тела, стоящие на клетках
+        // платформы, ЕДУТ С НЕЙ — их Z ведёт фаза тем же ходом, что и матрицу
+        // платформы ([`Self::carry_lift_riders`], каждый кадр окна движения). Ушедшие
+        // с платформы за время поездки и исчезнувшие тела вычёркиваются по факту.
+        if full_offset.abs() > f32::EPSILON && !platform.is_empty() {
+            let platform_set: std::collections::HashSet<(usize, usize)> =
+                platform.iter().copied().collect();
+            let riders: Vec<(usize, f32)> = self
+                .bodies()
+                .filter(|(_, placement)| {
+                    self.sealed_grid
+                        .as_ref()
+                        .and_then(|grid| grid.coords(placement.hex))
+                        .is_some_and(|(x, y)| platform_set.contains(&(x, y)))
+                })
+                .map(|(number, placement)| (number, placement.position[2]))
+                .collect();
+            if !riders.is_empty() {
+                eprintln!(
+                    "kdr level {}: lift {key:?} carries {} rider(s) (z follows the platform)",
+                    self.level_name,
+                    riders.len()
+                );
+                self.lift_riders.push(LiftRide {
+                    lift: key.clone(),
+                    offset: full_offset,
+                    phase_from,
+                    riders,
+                });
+            }
         }
         let actor = Self::body_of(&self.entities, actor_number)
             .map(|body| body.sys_name.clone())
@@ -28369,6 +28523,47 @@ impl GameScene {
             ),
         );
         (true, false)
+    }
+
+    /// ⭐ 2026-09-23: один кадр жизни пассажиров едущих лифтов ([`LiftRide`]). Z каждого
+    /// тела следует за фазой платформы: `z = z_старта + (фаза − phase_from) × ход`.
+    /// Запись живёт до конца окна движения; ушедшие с карты тела вычёркиваются, а тело,
+    /// СОШЕДШЕЕ с платформы по ходу поездки, довозит свой последний Z до конца — так же
+    /// повела бы себя привязанная к клетке высота оригинала: пока клетка едет, едет и
+    /// стоящий на ней.
+    fn carry_lift_riders(&mut self) {
+        let now = self.clock_seconds;
+        let mut keep = Vec::with_capacity(self.lift_riders.len());
+        for ride in std::mem::take(&mut self.lift_riders) {
+            let Some(lift) = self.lifts.get(&ride.lift) else {
+                continue;
+            };
+            let phase = lift.phase_at(now);
+            let done = now >= lift.moving_until;
+            let dz = (phase - ride.phase_from) * ride.offset;
+            let mut riders = ride.riders;
+            riders.retain(|&(number, z)| {
+                self.try_body_mut(number).map_or(false, |body| {
+                    body.position[2] = z + dz;
+                    true
+                })
+            });
+            // ⭐ Визуальная половина: фигурка обязана ехать вместе с телом. Тот же
+            // разовый пуш трансформа, каким поворот на месте доезжает до рендера
+            // ([`Self::facing_pushes`] → [`Self::take_facing_changes`] →
+            // `GpuLevel::set_character_transform_override`): до этой строки Z тела
+            // писался только в расстановку, и фигурка оставалась внизу, пока «светящиеся
+            // точки» (которые читают позицию расстановки) уезжали наверх.
+            if !done {
+                for &(number, _) in &riders {
+                    self.facing_pushes.insert(number);
+                }
+            }
+            if !done && !riders.is_empty() {
+                keep.push(LiftRide { riders, ..ride });
+            }
+        }
+        self.lift_riders = keep;
     }
 
     fn apply_object_use(&mut self, name: &str, actor_number: usize, hex: usize) -> (bool, bool) {
@@ -28812,9 +29007,7 @@ impl GameScene {
                 hud.layout(width.max(1), height.max(1));
             }
             match self.hud.as_ref().and_then(|hud| hud.hit_test(x, y)) {
-                Some(HudHit::Widget(name)) if name == "message_scroll_up" => {
-                    Some(MessageArrow::Up)
-                }
+                Some(HudHit::Widget(name)) if name == "message_scroll_up" => Some(MessageArrow::Up),
                 Some(HudHit::Widget(name)) if name == "message_scroll_down" => {
                     Some(MessageArrow::Down)
                 }
@@ -44669,6 +44862,9 @@ impl GpuScene for GameScene {
             return SceneCmd::Redraw;
         }
         self.clock_seconds += dt.as_secs_f32();
+        // ⭐ 2026-09-23: лифты везут пассажиров — сразу за часами, на той же оси
+        // времени, на которой едет фаза платформы (`doors::Door::phase_at`).
+        self.carry_lift_riders();
         // ⭐ Блок D ≙ `EffectManager::tick` (`0x4A2490`), которого зовёт кадровый апдейт
         // `sub_403810` — соседняя строка там `sub_4A8440("level.tick")`. Два прохода: слот 1
         // каждому живому эффекту, затем удаление тех, чей слот 4 сказал «закончил».
@@ -44897,6 +45093,10 @@ impl GpuScene for GameScene {
             // `repeat` is deliberately ignored: "is the key down" has no notion of auto-repeat.
             match code {
                 KeyCode::AltLeft | KeyCode::AltRight => self.held_keys.alt = pressed,
+                // ⭐ Cmd — второй физический источник use_ (см. `HeldKeys::logo`): на macOS
+                // владелец привык к Cmd+клику из Wine-запусков оригинала, где mac-драйвер
+                // доставляет Cmd как VK_MENU. Alt остаётся родным модификатором (sub_56DCE0).
+                KeyCode::SuperLeft | KeyCode::SuperRight => self.held_keys.logo = pressed,
                 KeyCode::ControlLeft | KeyCode::ControlRight => self.held_keys.ctrl = pressed,
                 KeyCode::ShiftLeft | KeyCode::ShiftRight => self.held_keys.shift = pressed,
                 KeyCode::KeyH => self.held_keys.hack = pressed,
@@ -44920,12 +45120,19 @@ impl GpuScene for GameScene {
         // рёбра выше остаются (буквы `H`/`G` таким событием не приходят), но три модификатора
         // сверху перезаписываются состоянием платформы.
         if let UiEvent::Modifiers {
-            shift, ctrl, alt, ..
+            shift,
+            ctrl,
+            alt,
+            logo,
+            ..
         } = &event
         {
             self.held_keys.shift = *shift;
             self.held_keys.ctrl = *ctrl;
             self.held_keys.alt = *alt;
+            // Тот же второй источник use_, что и у рёбер выше: полный стейт платформы —
+            // единственный источник, который не протухает при возврате фокуса.
+            self.held_keys.logo = *logo;
             // `Self::pressed` держит ту же защёлку `Shift` для камеры (`PressedKeys::shift`), и
             // расходиться им нельзя: стрелки и колесо спрашивают именно её.
             self.pressed.shift = *shift;
@@ -48275,7 +48482,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// и ушла в stderr (`tech_note`), так что успех здесь проверяют кошельком.
     fn a_rank_refusal(scene: &GameScene) -> bool {
         let no_rank = scene.strings.get("no_rank").to_owned();
-        scene.debug_messages().iter().any(|message| *message == no_rank)
+        scene
+            .debug_messages()
+            .iter()
+            .any(|message| *message == no_rank)
     }
 
     /// ⭐ **`R9` (`sub_5882C0`): гейт ранга покупки читает ранг тела `player` ИЗ ОТРЯДА, а не у
@@ -49464,6 +49674,180 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ 2026-09-23, живой баг «платформа проехала сквозь хакера»: тело на клетке
+    /// платформы ЕДЕТ с лифтом — Z следует за фазой всё окно движения и приходит на
+    /// верхний этаж; обратный юз возвращает. До правки рёбра переключались, матрица
+    /// платформы ехала, а тело оставалось на нижней высоте.
+    #[test]
+    fn the_lift_carries_its_riders_up_and_back() {
+        kdr44_reset();
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let player = scene
+            .bodies()
+            .find_map(|(number, placement)| (placement.team == "player").then_some(number))
+            .expect("у живой h_house обязан быть игрок");
+        assert!(scene.debug_select(player));
+        // Игрок — НА клетке платформы (не рядом): только так проверяется перенос.
+        let platform_hex = scene
+            .debug_lift_platform_cells("lift1")
+            .first()
+            .and_then(|&(x, y)| scene.sealed_grid.as_ref()?.index(x, y))
+            .expect("у платформы lift1 есть клетки");
+        assert!(scene.debug_teleport_body(player, platform_hex));
+        let z0 = scene.try_body(player).expect("игрок на карте").position[2];
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        assert!(
+            scene.debug_use_object("lift1"),
+            "юз с платформы обязан пройти"
+        );
+        // Полкадра: Z уже поехала, но меньше полного хода.
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.tick(Duration::from_millis(16), &mut ctx);
+        let z_mid = scene.try_body(player).expect("игрок на карте").position[2];
+        // Доигрываем окно движения с запасом (клип 3.33 с + хвост 0.2 с).
+        for _ in 0..260 {
+            scene.tick(Duration::from_millis(16), &mut ctx);
+        }
+        let z_top = scene.try_body(player).expect("игрок на карте").position[2];
+        let (_, moving) = scene.debug_lift_state("lift1").expect("lift1 в реестре");
+        assert!(!moving, "окно движения истекло");
+        assert!(
+            z_top > z0 + 1.0,
+            "пассажир приехал наверх (z {z0:.2} -> {z_top:.2}), а не остался внизу"
+        );
+        assert!(
+            z_mid > z0 && z_mid < z_top,
+            "посреди окна Z между этажами (z {z0:.2} < {z_mid:.2} < {z_top:.2}) — едет, не прыгает"
+        );
+
+        // Обратный юз возвращает пассажира вниз.
+        assert!(scene.debug_use_object("lift1"), "обратный юз обязан пройти");
+        for _ in 0..260 {
+            scene.tick(Duration::from_millis(16), &mut ctx);
+        }
+        let z_back = scene.try_body(player).expect("игрок на карте").position[2];
+        assert!(
+            (z_back - z0).abs() < 0.05,
+            "после обратной поездки Z вернулась к стартовой ({z_back:.2} ≈ {z0:.2})"
+        );
+    }
+
+    /// ⭐ 2026-09-23, живые баги «хакера не передвинуть после подъёма» и «лифт не
+    /// спустить»: перестановка `sub_437A10` обязана менять ВЫСОТЫ клеток платформы, а
+    /// не только рёбра — иначе замкнутая платформа рассыпается на изолированные клетки
+    /// и волна пути не выходит ни на верхний этаж, ни обратно. До правки все шесть рёбер
+    /// клетки платформы стояли в `SHUT_COST`, верхний этаж был достижим 0/152 клеток.
+    #[test]
+    fn the_lift_ride_moves_the_cells_and_opens_the_upper_floor() {
+        kdr44_reset();
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let player = scene
+            .bodies()
+            .find_map(|(n, p)| (p.team == "player").then_some(n))
+            .unwrap();
+        assert!(scene.debug_select(player));
+        assert!(scene.debug_teleport_body(player, 290));
+        assert!(scene.debug_use_object("lift1"));
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        for _ in 0..260 {
+            scene.tick(Duration::from_millis(16), &mut ctx);
+        }
+        let sealed = scene.sealed_grid.as_ref().unwrap();
+        let field = crate::logic::path::PassField::compute(sealed, 290, |_| None);
+        // Путь наверх открыт: дальняя клетка верхнего этажа достижима с платформы.
+        assert!(
+            field.distance(750).is_some(),
+            "после подъёма верхний этаж обязан быть достижим с клетки платформы"
+        );
+        // Соседи платформы теперь на её этаже — рёбра открыты, а не SHUT.
+        let (x, y) = sealed.coords(290).expect("платформенная клетка в сетке");
+        let mut open_edges = 0;
+        for dir in 0..6 {
+            if let Some(cost) = sealed.hexes[290].costs.get(dir) {
+                if *cost == 0 {
+                    open_edges += 1;
+                }
+            }
+        }
+        let _ = (x, y);
+        assert!(
+            open_edges >= 4,
+            "платформа поднята ЦЕЛИКОМ: её клетки соединены между собой и с верхним              этажом (открыто рёбер: {open_edges} из 6), а не рассыпана на изоляты"
+        );
+
+        // Обратный юз опускает клетки: нижний этаж снова достижим с платформы.
+        assert!(scene.debug_use_object("lift1"), "обратный юз обязан пройти");
+        for _ in 0..260 {
+            scene.tick(Duration::from_millis(16), &mut ctx);
+        }
+        let sealed = scene.sealed_grid.as_ref().unwrap();
+        let field = crate::logic::path::PassField::compute(sealed, 290, |_| None);
+        // 569 — дальняя клетка нижнего этажа (та, с которой юнит-тесты ходят к лифту).
+        assert!(
+            field.distance(569).is_some(),
+            "после спуска нижний этаж обязан быть достижим с платформы"
+        );
+    }
+
+    /// ⭐ 2026-09-23, живой баг «лифт уезжает сам»: клик по платформе БЕЗ модификатора —
+    /// приказ идти (`Move`), юза нет. До правки пик платформы давал
+    /// `Named { walkable: false }` → менеджер `Use` → подход юза → лифт переключался сам
+    /// от приказа «зайти в лифт».
+    #[test]
+    fn a_plain_click_on_the_platform_orders_a_move_and_does_not_use_the_lift() {
+        kdr44_reset();
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let player = scene
+            .bodies()
+            .find_map(|(number, placement)| (placement.team == "player").then_some(number))
+            .expect("у живой h_house обязан быть игрок");
+        assert!(scene.debug_select(player));
+        let placement_hex = scene
+            .debug_lift_placement_hex("lift1")
+            .expect("lift1 размещён");
+        let neighbours = scene.debug_sealed_neighbours(placement_hex);
+        assert!(
+            neighbours
+                .iter()
+                .any(|&hex| scene.debug_teleport_body(player, hex)),
+            "у клетки лифта обязан быть достижимый телепортом сосед"
+        );
+        // Курсор над платформой БЕЗ Alt: Named, но walkable — менеджер Move, не Use.
+        scene.debug_set_cursor_hex(Some(placement_hex));
+        let (manager, _) = scene.debug_cursor_over_pick(800, 600);
+        assert_eq!(
+            manager,
+            CursorManager::Move,
+            "платформа лифта проходима: без модификатора это приказ идти"
+        );
+        // Клик: ходьба началась, лифт не тронут.
+        scene.debug_tactical_click();
+        let (up, moving) = scene.debug_lift_state("lift1").expect("lift1 в реестре");
+        assert!(
+            !up && !moving,
+            "лифт не юзается сам от приказа зайти на платформу"
+        );
+        // Тот же гекс с Alt — Use: юз по-прежнему доступен модификатором.
+        scene.held_keys.alt = true;
+        let (manager, kind) = scene.debug_cursor_over_pick(800, 600);
+        assert_eq!(manager, CursorManager::Use, "Alt над платформой — Use");
+        assert_eq!(kind, Some(crate::logic::cursors::CursorKind::CanUse));
+        scene.held_keys.alt = false;
+    }
+
     /// ⭐ `R8`, шаг 4 перед сносами: боец, сидящий в машине, слезает ДО того, как машина умрёт.
     ///
     /// Порядок несущий, и не эстетикой: слот 5 (`sub_5814D0`) отцепляет только при живой
@@ -49727,8 +50111,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let overrides = kdr112_overrides();
         for faction in ["syndicate", "bar_guard"] {
             assert!(
-                overrides
-                    .contains(&(faction.to_owned(), "player".to_owned(), alignment::Relation::Enemy)),
+                overrides.contains(&(
+                    faction.to_owned(),
+                    "player".to_owned(),
+                    alignment::Relation::Enemy
+                )),
                 "движок (syndicate) + акт kill_lor (bar_guard) — ровно эти две пары: {overrides:?}"
             );
         }
@@ -49810,18 +50197,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // 1) ПОСТОЯННАЯ запись: оверрайд кампании + живая таблица; рантайм-контейнер ПУСТ —
         //    вражда имя↔имя живёт в статике, как у акта alignment().
         assert!(
-            kdr112_overrides()
-                .contains(&(
-                    "syndicate".to_owned(),
-                    "player".to_owned(),
-                    alignment::Relation::Enemy
-                )),
+            kdr112_overrides().contains(&(
+                "syndicate".to_owned(),
+                "player".to_owned(),
+                alignment::Relation::Enemy
+            )),
             "движковая вражда пишет постоянную таблицу: {:?}",
             kdr112_overrides()
         );
         assert!(
-            crate::logic::campaign::peek(|live| live.enemy_detector().is_empty())
-                .unwrap_or(true),
+            crate::logic::campaign::peek(|live| live.enemy_detector().is_empty()).unwrap_or(true),
             "рантайм-контейнер logic_enemy_detector пуст: имя↔имя туда не пишет"
         );
         // 2) Читатель: оба направления — статикой.
@@ -50042,8 +50427,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         scene.debug_clear_messages();
         use crate::level::hud::HudAction;
-        let window =
-            |scene: &GameScene| -> Vec<String> { scene.debug_message_window().to_vec() };
+        let window = |scene: &GameScene| -> Vec<String> { scene.debug_message_window().to_vec() };
 
         // Утопленная лента показывает ничего — и первый же пост поднимает её на пол-окна.
         assert_eq!(scene.debug_message_extent(), "hidden");
@@ -55278,6 +55662,68 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             crate::logic::cursor_manager::HeldKeys::default(),
             "снимаются ВСЕ пять, а не только те, что перечислены выше"
         );
+    }
+
+    /// ⭐ Портовая добавка: `Cmd` (Super) — второй физический источник `use_`
+    /// (`HeldKeys::logo`). Оба входа обязаны работать: и ребро клавиши
+    /// (`KeyCode::SuperLeft`/`SuperRight`), и полный стейт платформы
+    /// (`UiEvent::Modifiers { logo }`), который один не протухает при возврате фокуса.
+    /// Владелец привык к `Cmd`+клику из Wine-запусков оригинала (мак-драйвер Wine
+    /// доставляет `Cmd` как `VK_MENU`); родной модификатор оригинала — Alt (`sub_56DCE0`).
+    #[test]
+    fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        // Ребро клавиши: Cmd нажат — менеджер Use над тем же гексом, где без него был Move.
+        scene.debug_set_cursor_hex(scene.debug_lift_placement_hex("lift1"));
+        let (manager, _) = scene.debug_cursor_over_pick(800, 600);
+        assert_eq!(
+            manager,
+            CursorManager::Use,
+            "над use-объектом и без Alt — Use"
+        );
+        scene.held_keys.logo = true;
+        let (manager, kind) = scene.debug_cursor_over_pick(800, 600);
+        assert_eq!(manager, CursorManager::Use, "Cmd держит Use, как Alt");
+        assert_eq!(kind, Some(crate::logic::cursors::CursorKind::CanUse));
+        scene.held_keys.logo = false;
+
+        // Живое ребро из события: SuperLeft защёлкивается и снимается.
+        scene.on_event(key_event(KeyCode::SuperLeft, true), &mut ctx);
+        assert!(scene.held_keys.logo, "`SuperLeft` down latches");
+        scene.on_event(key_event(KeyCode::SuperLeft, false), &mut ctx);
+        assert!(!scene.held_keys.logo);
+
+        // Полный стейт платформы перебивает защёлку — тот же контракт, что у Alt.
+        scene.on_event(
+            UiEvent::Modifiers {
+                shift: false,
+                ctrl: false,
+                alt: false,
+                logo: true,
+            },
+            &mut ctx,
+        );
+        assert!(
+            scene.held_keys.logo,
+            "полный стейт платформы тоже пишет logo"
+        );
+        scene.on_event(
+            UiEvent::Modifiers {
+                shift: false,
+                ctrl: false,
+                alt: false,
+                logo: false,
+            },
+            &mut ctx,
+        );
+        assert!(!scene.held_keys.logo);
     }
 
     /// ⭐⭐ **L3б, вторая попытка** (живой прогон 2026-08-19: «после перехода на `china_town`

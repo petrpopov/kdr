@@ -3,8 +3,8 @@
 //! Отчёты: `report.json` (шаги pass/fail, время, итог), `report.html` (то же по-человечески,
 //! с контекстом провала) и `trace.jsonl` (вся трасса игры) — всегда; PNG только по команде
 //! `screenshot`. Итог печатается в stdout по-русски.
-use crate::dsl::{Verdict, evaluate};
-use crate::host::{Host, SURFACE, SceneId, TICK};
+use crate::dsl::{evaluate, Verdict};
+use crate::host::{Host, SceneId, SURFACE, TICK};
 use crate::html;
 use crate::json;
 use crate::scenario::{Cmd, Cond, HeldWant, ParseError, SandboxCmd, Scenario, Step};
@@ -1414,9 +1414,17 @@ fn cond_text(cond: &Cond) -> String {
                 )
             } else {
                 let state = if let Some(want) = open {
-                    if *want { "open" } else { "shut" }
+                    if *want {
+                        "open"
+                    } else {
+                        "shut"
+                    }
                 } else if let Some(want) = moving {
-                    if *want { "moving" } else { "moving no" }
+                    if *want {
+                        "moving"
+                    } else {
+                        "moving no"
+                    }
                 } else {
                     unreachable!("условие door обязано нести open/shut, moving или phase");
                 };
@@ -1478,7 +1486,11 @@ fn cond_text(cond: &Cond) -> String {
 }
 
 fn on_off(value: bool) -> &'static str {
-    if value { "on" } else { "off" }
+    if value {
+        "on"
+    } else {
+        "off"
+    }
 }
 
 /// Таблица тел для `dump bodies` — то, чем сценарист выбирает имена и гексы.

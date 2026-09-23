@@ -292,12 +292,18 @@ pub struct Modifiers {
     pub swap: bool,
 }
 
-/// Which of the five modifier keys are physically HELD this frame — the `byte_70DC88[DIK]` half of
+/// Which of the modifier keys are physically HELD this frame — the `byte_70DC88[DIK]` half of
 /// each adviser predicate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HeldKeys {
     /// `DIK_LMENU 0x38` / `DIK_RMENU 0xB8`.
     pub alt: bool,
+    /// Cmd on macOS, the Windows key elsewhere. **No counterpart in the original**: the engine
+    /// reads Alt and only Alt (`sub_56DCE0`). The port adds it as a second physical source of
+    /// `use_` for the macOS build, where the owner's own Wine runs of the original translate
+    /// Cmd into `VK_MENU` — so the muscle memory «Cmd+клик = использовать», learned on the
+    /// original under Wine, keeps working in the native port (lifts, doors, containers).
+    pub logo: bool,
     /// `DIK_LCONTROL 0x1D` / `DIK_RCONTROL 0x9D`.
     pub ctrl: bool,
     /// `DIK_LSHIFT 0x2A` / `DIK_RSHIFT 0x36`.
@@ -346,7 +352,9 @@ pub const STICKY_ATTACK: u8 = 8;
 pub fn adviser(held: HeldKeys, sticky: StickyModes) -> Modifiers {
     let sticky_bit = |bit: u8| sticky.selected_can_act && sticky.bits & bit != 0;
     Modifiers {
-        use_: held.alt || sticky_bit(STICKY_USE),
+        // `held.logo` is the port's macOS addition — Cmd+клик behaves like the owner's Wine runs
+        // of the original, whose mac driver delivers Cmd as VK_MENU. See `HeldKeys::logo`.
+        use_: held.alt || held.logo || sticky_bit(STICKY_USE),
         hack: held.hack || sticky_bit(STICKY_HACK),
         attack: held.ctrl || sticky_bit(STICKY_ATTACK),
         // No `GameForm` read at all in `sub_56DCB0`/`sub_56DCD0`: these two are the key or nothing.
@@ -998,6 +1006,25 @@ mod tests {
         );
     }
 
+    /// ⭐ Портовая добавка (НЕ оригинал): Cmd/Win — второй физический источник `use_`.
+    /// Оригинал читает только Alt (`sub_56DCE0`); Wine на macOS доставляет владельцу Cmd
+    /// как `VK_MENU`, поэтому «Cmd+клик = использовать» обязан работать и в нативном порту.
+    #[test]
+    fn cmd_is_a_second_physical_source_of_use_and_of_nothing_else() {
+        let held = HeldKeys {
+            logo: true,
+            ..HeldKeys::default()
+        };
+        let modifiers = adviser(held, StickyModes::default());
+        assert!(modifiers.use_, "Cmd держит use_, как Alt");
+        assert!(!modifiers.hack && !modifiers.attack && !modifiers.rotate && !modifiers.swap);
+        // И в цепочке выбора это тот же Use: над ЛЮБЫМ гексом, не только над объектом.
+        assert_eq!(
+            select_manager(false, Some(HUMAN), modifiers, CursorTarget::Hex),
+            CursorManager::Use
+        );
+    }
+
     #[test]
     fn the_adviser_ors_the_held_key_with_the_hud_mode_button() {
         let nothing = StickyModes::default();
@@ -1005,6 +1032,7 @@ mod tests {
 
         let held = HeldKeys {
             alt: true,
+            logo: false,
             ctrl: true,
             shift: true,
             hack: true,

@@ -55,7 +55,20 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             within,
             actor,
             distinct,
-        } => evaluate_trace(host, kind, *within, actor.as_deref(), *distinct),
+            present,
+        } => {
+            let verdict = evaluate_trace(host, kind, *within, actor.as_deref(), *distinct);
+            if *present {
+                verdict
+            } else {
+                match verdict {
+                    Verdict::Pass => Verdict::Fail(format!(
+                        "событие `{kind}` ПРИШЛО, а сценарий ждёт его отсутствия"
+                    )),
+                    Verdict::Fail(_) => Verdict::Pass,
+                }
+            }
+        }
         Cond::Hp { who, cmp, value } => evaluate_hp(host, who, *cmp, *value),
         Cond::CameraAt(hex) => match host.game().map(|game| game.debug_snapshot()) {
             Some(snapshot) => match snapshot.camera_hex {

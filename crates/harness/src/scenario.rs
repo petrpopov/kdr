@@ -210,11 +210,14 @@ pub enum Cond {
         preds: Vec<BodyPred>,
     },
     /// `trace has <вид> [within <n> ticks] [actor~<подстрока>] [distinct>=<n>]`.
+    /// ⭐ 2026-09-23: `trace has <вид> no` — события НЕТ (отрицательная форма, как у
+    /// `screen … no`): проверка «лифт не юзается сам от приказа зайти».
     TraceHas {
         kind: String,
         within: Option<u32>,
         actor: Option<String>,
         distinct: Option<(Cmp, i32)>,
+        present: bool,
     },
     /// `hp <имя|side> <cmp> <n>` — ОЗ тела или минимум по стороне.
     Hp { who: String, cmp: Cmp, value: i32 },
@@ -850,6 +853,12 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let mut within = None;
             let mut actor = None;
             let mut distinct = None;
+            // ⭐ 2026-09-23: `no` сразу за видом — отрицательная форма («события нет»).
+            let mut present = true;
+            if tokens.get(used).map(String::as_str) == Some("no") {
+                present = false;
+                used += 1;
+            }
             while used < tokens.len() {
                 if tokens[used] == "timeout" {
                     break;
@@ -886,6 +895,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                     within,
                     actor,
                     distinct,
+                    present,
                 },
                 used,
             ))
@@ -1543,6 +1553,7 @@ mod tests {
                     within,
                     actor,
                     distinct,
+                    ..
                 },
             timeout,
         } = cmd
