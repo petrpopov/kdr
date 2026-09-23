@@ -734,7 +734,11 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     assert_eq!(doors.cells().cells("griddoor").len(), 2);
     assert!(doors.cells().cells("depot01a").is_empty());
     // Нефлагированные следы штабеля вошли расширенным допуском.
-    assert_eq!(doors.cells().cells("woodbox_07").len(), 6, "блок 229 несёт регион tomas — вне расширения");
+    assert_eq!(
+        doors.cells().cells("woodbox_07").len(),
+        6,
+        "блок 229 несёт регион tomas — вне расширения"
+    );
     assert!(doors.cells().cells("techbox_04").len() >= 12);
     assert!(doors.cells().cells("woodbox_04").len() >= 19);
 

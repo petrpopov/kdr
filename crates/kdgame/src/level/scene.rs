@@ -34903,16 +34903,19 @@ impl GameScene {
                 // `on_leave_level(pd_5floor,plaza) | on_leave_level(pd_5floor,…)`, and nothing else
                 // that pair could mean fits the file.
                 //
-                // ⭐ Волна 4 (дверь_08): сразу за сигналом ухода доигрывают мгновенные акты
-                // (`flush_instant`) — `clear_nturns_a`'s `reset(nturns)` обязан лечь в
-                // счётчик ДО того, как новый уровень объявит свой context, иначе
+                // ⭐ Волна 4 (дверь_08): сразу за сигналом ухода доигрываются мгновенные акты
+                // СИГНАЛА (`leave_level_flushing_signal`) — `clear_nturns_a`'s `reset(nturns)`
+                // обязан лечь в счётчик ДО того, как новый уровень объявит свой context, иначе
                 // `context(china_town) & nturns = 1 & …` перевзводится устаревшей единицей и
-                // дверь открывается актом дважды за визит. Актам уходит ЭТА сцена — она ещё
-                // жива (реестр сдаётся ниже).
+                // дверь открывается актом дважды за визит. ⚠️ Волна 4-хвост: только сигнальный
+                // хвост — чужие акты (хвост стартовой сцены, отложенный `inc(nturns)`
+                // закончившегося хода) переживают шов нетронутыми и доигрывают по кадру на
+                // новой карте; флеш всего мгновенного префикса схлопывал транзиент счётчика
+                // в один кадр (регресс c0cb1009, `ending_a_turn`). Актам уходит ЭТА сцена —
+                // она ещё жива (реестр сдаётся ниже).
                 let assets = std::rc::Rc::clone(&self.assets);
                 crate::logic::pol::runtime::with(&assets, |campaign| {
-                    campaign.leave_level(&from, Some(&destination));
-                    campaign.flush_instant(self);
+                    campaign.leave_level_flushing_signal(&from, Some(&destination), self);
                 });
                 // M4 (party transfer): the squad this level ended up with -- carried in unchanged,
                 // or formed fresh from `from`'s own spawn table -- rides along into `destination`,
@@ -35062,12 +35065,12 @@ impl GameScene {
         // `arrive_through_exit` raises it -- the whole point of a trigger written against it is to
         // run while the campaign still thinks it is here.
         // ⭐ Волна 4 (дверь_08): и здесь мгновенные акты сигнала ухода доигрываются сразу
-        // ([`crate::logic::pol::runtime::PolRuntime::flush_instant`]) — до объявления
-        // context уровнем назначения; разбор — у брата выше.
+        // ([`crate::logic::pol::runtime::PolRuntime::leave_level_flushing_signal`]) — до
+        // объявления context уровнем назначения; ⚠️ волна 4-хвост: только сигнальный хвост,
+        // чужие акты доигрывают по кадру (разбор — у брата выше).
         let assets = std::rc::Rc::clone(&self.assets);
         crate::logic::pol::runtime::with(&assets, |campaign| {
-            campaign.leave_level(&from, Some(destination));
-            campaign.flush_instant(self);
+            campaign.leave_level_flushing_signal(&from, Some(destination), self);
         });
         let crossing = LevelTable::load(&self.assets)
             .ok()

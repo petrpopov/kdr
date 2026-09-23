@@ -203,6 +203,22 @@ impl ActQueue {
         self.queue.front().is_some_and(|head| head.is_game_ending())
     }
 
+    /// ⭐ Волна 4-хвост: снять префикс `[0..mark)` с головы, ни разу не запустив его. Это
+    /// «чужие» акты — вставшие в очередь ДО сигнала ухода (хвост стартовой сцены, отложенный
+    /// `inc(nturns)` закончившегося хода): флеш сигнала не имеет права их двигать, они
+    /// доигрывают по кадру, как и без всякого флеша. Пара с [`Self::prepend`].
+    pub(crate) fn split_off_prefix(&mut self, mark: usize) -> VecDeque<Box<dyn Act>> {
+        self.queue.drain(..mark.min(self.queue.len())).collect()
+    }
+
+    /// ⭐ Волна 4-хвост: вернуть снятый [`Self::split_off_prefix`] префикс в голову в исходном
+    /// порядке — чужие акты встают ровно туда, где стояли.
+    pub(crate) fn prepend(&mut self, prefix: VecDeque<Box<dyn Act>>) {
+        for act in prefix.into_iter().rev() {
+            self.queue.push_front(act);
+        }
+    }
+
     /// The scheduler clock in seconds — the port's stand-in for `dword_70D960`.
     #[must_use]
     pub fn time(&self) -> f32 {

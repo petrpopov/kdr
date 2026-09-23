@@ -1241,3 +1241,50 @@ fn the_leave_flush_lands_the_reset_before_the_next_context_edge() {
         "составное условие стреляет один раз за визит, а не два"
     );
 }
+
+/// ⭐ Волна 4-хвост (регресс c0cb1009): флеш сигнала ухода играет ТОЛЬКО акты самого
+/// сигнала. Чужой акт, вставший в очередь ДО `leave_level` (отложенный `inc(nturns)`
+/// закончившегося хода позади хвоста стартовой сцены), переживает шов нетронутым и
+/// доигрывает по кадру уже после него — у оригинала `sub_5C27D0` гоняет только ГОЛОВУ
+/// очереди, поэтому транзиент счётчика обязан быть виден между кадрами; флеш всего
+/// мгновенного префикса схлопывал `1 -> 2 -> 0` в один синхронный вызов, и
+/// `ending_a_turn_moves_the_shipped_nturns_counter` свою двойку никогда не видел.
+#[test]
+fn the_leave_flush_does_not_touch_acts_queued_before_the_signal() {
+    let mut campaign = campaign(
+        "counter nturns;\n\
+         trigger inc_nturns = on_start_turn : inc(nturns);\n\
+         strigger clear_nturns = on_leave_level(china_town) : reset(nturns);\n",
+    );
+    // Визит 1: вход, ход 1 — `inc(nturns)` доигрывает, счётчик = 1.
+    campaign.enter_level("china_town", 0, &[]);
+    campaign.start_turn();
+    for _ in 0..3 {
+        campaign.tick(0.05, &mut NoWorld);
+    }
+    assert_eq!(campaign.counter("nturns"), Some(1));
+    // Новый ход: сигнал встал в ОЧЕРЕДЬ (акт хода ещё не играл — счётчик держит единицу).
+    // Это «чужой» акт для будущего ухода: он старше всего, что поставит сигнал.
+    campaign.start_turn();
+    assert_eq!(
+        campaign.counter("nturns"),
+        Some(1),
+        "firing a trigger does not run its act: `inc` хода ещё стоит в очереди"
+    );
+    // Уход одним вызовом сцены: сигнал ставит `reset`, флеш доигрывает ТОЛЬКО его.
+    campaign.leave_level_flushing_signal("china_town", Some("sewer"), &mut NoWorld);
+    assert_eq!(
+        campaign.counter("nturns"),
+        Some(0),
+        "сигнальный reset лёг в счётчик ещё до входа на новую карту"
+    );
+    // ... а чужой `inc` шов ПЕРЕЖИЛ: доигрывает следующим тиком очереди, по кадру.
+    for _ in 0..3 {
+        campaign.tick(0.05, &mut NoWorld);
+    }
+    assert_eq!(
+        campaign.counter("nturns"),
+        Some(1),
+        "чужой акт не проглочен флешом: инкремент закончившегося хода лёг ПОСЛЕ шва"
+    );
+}
