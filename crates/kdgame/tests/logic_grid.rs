@@ -648,9 +648,13 @@ fn the_widened_registry_adopts_the_placed_furniture_footprints() {
     );
     assert_eq!(
         (doors_total, cells_total),
-        (2060, 11693),
-        "волна 4: расширенный реестр = оригинальные 1797/7251 плюс нефлагированные \
-         следы мебели без фильтра расстановок (замер 2026-09-22)"
+        (2060, 8497),
+        "волна 4-хвост: расширенный реестр = оригинальные 1797/7251 плюс следы \
+         ТОЛЬКО чистых имён (двойные имена — с флагированной частью на той же карте — \
+         своим нефлагированным следом рвали живые проходы: weaponcase_07/09 china_town \
+         под спавном kdr83, garbcontainersmall04 h_house у площади Бартоломиу; замер \
+         2026-09-22). Имена не сдвинулись (2060): двойное имя остаётся в реестре \
+         флагированными клетками"
     );
 }
 
@@ -672,10 +676,14 @@ fn h_house_garbage_sack_and_carton_footprints_are_sealed() {
     };
     let grid = Grid::parse("h_house", &bytes).expect("h_house.grid parses");
     let mut doors = Doors::from_grid_admitting(&grid);
-    // В расширенном реестре оба имени на месте; в оригинальном (from_grid) бак отсутствует
-    // вовсе — это и была дыра.
+    // В расширенном реестре бак на месте (чистое имя — расширение его берёт); в
+    // оригинальном (from_grid) бак отсутствует вовсе — это и была дыра.
     assert!(doors.cells().cells("garbagesack01").len() == 1);
-    assert!(doors.cells().cells("cartonbox_08").len() >= 6);
+    // CartonBox_08 — ДВОЙНОЕ имя (флагированный блок 4 гекса + нефлагированный след
+    // (34,21)/(34,22)): след выбыл по правилу двойных имён волны 4-хвост (след двойного
+    // имени запечатывал живой проход, см. corpus-числа выше), в реестре остаётся
+    // флагированное тело — оно в реестре и до волны, запечатано им же.
+    assert!(doors.cells().cells("cartonbox_08").len() >= 4);
     let plain = Doors::from_grid(&grid);
     assert!(
         plain.cells().cells("garbagesack01").is_empty(),
@@ -730,17 +738,23 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     let grid = Grid::parse("Freezone", &bytes).expect("Freezone.grid parses");
     let mut doors = Doors::from_grid_admitting(&grid);
     // Решётка — ФЛАГИРОВАННАЯ клетка `griddoor` (реестр и до волны); её ключ — griddoor,
-    // а не depot01a: lookup по имени размещения пуст.
-    assert_eq!(doors.cells().cells("griddoor").len(), 2);
+    // а не depot01a: lookup по имени размещения пуст. Вторая половина решётки (3,26) —
+    // нефлагированный след ТОГО ЖЕ двойного имени: по правилу волны 4-хвост она выбыла
+    // из реестра (проходима, как у оригинала); замок пути Томаса это не отпирает —
+    // его держит флагированная половина (4,26) вместе с лабиринтом (ассерты ниже).
+    assert_eq!(doors.cells().cells("griddoor").len(), 1);
     assert!(doors.cells().cells("depot01a").is_empty());
-    // Нефлагированные следы штабеля вошли расширенным допуском.
+    // Нефлагированные следы штабеля вошли расширенным допуском. woodbox_07 — чистое
+    // имя (6 гексов); techbox_04/woodbox_04 — двойные: в реестре их флагированные
+    // тела (4 и 10), нефлагированные юбки (8 и 9 гексов) выбыли по правилу двойных
+    // имён волны 4-хвост — проходы живы, штабель держат флагированные тела.
     assert_eq!(
         doors.cells().cells("woodbox_07").len(),
         6,
         "блок 229 несёт регион tomas — вне расширения"
     );
-    assert!(doors.cells().cells("techbox_04").len() >= 12);
-    assert!(doors.cells().cells("woodbox_04").len() >= 19);
+    assert!(doors.cells().cells("techbox_04").len() >= 4);
+    assert!(doors.cells().cells("woodbox_04").len() >= 10);
 
     let mut sealed = SealedGrid::seal(grid.clone());
     doors.seal_all(sealed.door_edges_mut());

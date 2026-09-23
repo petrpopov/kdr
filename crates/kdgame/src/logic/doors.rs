@@ -210,7 +210,7 @@ impl DoorCells {
     }
 
     /// Волна 4: расширенный допуск — НЕфлагированный блок с непустым `ManObjName`
-    /// присоединяется к реестру своего имени при ДВУХ условиях:
+    /// присоединяется к реестру своего имени при ЧЕТЫРЁХ условиях:
     ///
     /// 1. **блок не лифтовый** (`DynHeight:0` и пустой `HeightObjName`) — лифты остаются
     ///    в реестре C загрузчика;
@@ -224,6 +224,23 @@ impl DoorCells {
     ///    ровно как у оригинала: запечатка мебели в зоне спавна двигает рассадку тел
     ///    (h_house: контейнер у зоны `player` — тело №1 переезжало в чужую зону), а
     ///    расстановка — золотые числа оригинала.
+    ///
+    /// 4. ⭐ **4-хвост (2026-09-22): имя не «двойное»** — на этой карте у него НЕТ
+    ///    флагированных блоков (первая рука этого конструктора, правило `sub_532750`).
+    ///    Замер по живым прогонам: расширенный след ДВОЙНОГО имени запечатывал живые
+    ///    проходы и затыкал игру. china_town: герой kdr83 спавнится на нефлагированном
+    ///    гексе `weaponcase_07` (53,9), а маршрут подхода 4938→4936 идёт ПО следам
+    ///    `weaponcase_07`/`weaponcase_09` — запечатка давила поле до 1 гекса
+    ///    («подход не строится», enemy_spotted не приходит за 900 тиков). h_house:
+    ///    `garbcontainersmall04` (след 14 гексов, гекс (21,13) — второй вход на площадь
+    ///    Бартоломиу; первый, гекс (29,14) `garbagesack01`, ЗАПЕЧАТАН приёмкой волны 4
+    ///    намеренно) — вместе с баком площадь запиралась наглухо, и волна с занятостью
+    ///    (`sub_52CBC0`) отказывала в подходе → 11 тестов `logic_pol_bring` красные.
+    ///    Смысл правила: у двойного имени флагированные клетки — его динамический проём
+    ///    (уже в реестре, открываются use/взрывом), а нефлагированный след — тот же
+    ///    размещённый предмет, чью проходимость файл оставляет как у оригинала; расширение
+    ///    же придумано ради «чистой» мебели без флага вовсе (`GarbageSack01` h_house,
+    ///    `TechBox_04`/`WoodBox_07` Freezone — у Freezone двойных имён нет ни одного).
     ///
     /// ⚠️ Изначально между (1) и (2) стоял ещё фильтр «имя стоит в расстановках карты»
     /// (буквальное прочтение брифа) — СНЯТ по замеру: приёмочные объекты самой волны
@@ -242,9 +259,10 @@ impl DoorCells {
     #[must_use]
     pub fn from_grid_admitting(grid: &Grid) -> Self {
         let mut cells: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
-        // Счётчик «следа имени»: только нефлагированные блоки (флагированные и так в
-        // реестре, их след считается исходным допуском, а не этим).
+        // Счётчики «следа имени»: только нефлагированные блоки (флагированные и так в
+        // реестре) и флагированные клетки по именам — для условия (4) «не двойное».
         let mut unflagged_per_name: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut flagged_per_name: BTreeMap<&str, usize> = BTreeMap::new();
         for y in 0..grid.height {
             for x in 0..grid.width {
                 let Some(property) = grid.hex(x, y).and_then(|hex| grid.property_of(hex)) else {
@@ -258,7 +276,13 @@ impl DoorCells {
                 {
                     continue;
                 }
-                if property.height_dynamic_maneuverability == 0 {
+                if property.height_dynamic_maneuverability != 0
+                    && property.maneuver_dynamic_maneuverability == 0
+                {
+                    *flagged_per_name.entry(name).or_default() += 1;
+                } else if property.height_dynamic_maneuverability == 0
+                    && property.maneuver_dynamic_maneuverability == 0
+                {
                     *unflagged_per_name.entry(name).or_default() += 1;
                 }
             }
@@ -276,7 +300,8 @@ impl DoorCells {
                     .filter(|name| !name.is_empty())
                     .or_else(|| {
                         // Расширенная рука: см. doc комментария. Флагированная рука выше
-                        // повторяет [`Self::from_grid`] дословно.
+                        // повторяет [`Self::from_grid`] дословно. Условие (4): имя без
+                        // флагированных клеток на этой карте — не «двойное».
                         grid.hex(x, y)
                             .and_then(|hex| grid.property_of(hex))
                             .filter(|property| {
@@ -289,6 +314,7 @@ impl DoorCells {
                             .map(|property| property.maneuver_object_name.as_str())
                             .filter(|name| {
                                 !name.is_empty()
+                                    && !flagged_per_name.contains_key(*name)
                                     && unflagged_per_name
                                         .get(*name)
                                         .is_some_and(|&count| count <= WIDENED_MAX_CELLS)
