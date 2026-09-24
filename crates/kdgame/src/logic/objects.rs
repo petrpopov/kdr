@@ -29,6 +29,31 @@ use vis::algebra::Matrix3;
 /// Sound slots a `sounds=` property carries.
 pub const SOUND_SLOTS: usize = 5;
 
+/// ⭐ Баг владельца #7 (2026-09-24): дверные `use`-типы корпуса — значения `str_res.txt`,
+/// которые редактор ставит на ПРОХОД (двери и ворота), а не на мебель. Замер по
+/// расстановкам всех карт: 15 видов, 351 размещение. Вторая, «бессловесная» рука
+/// предиката (меш/имя содержит `door`) покрывает декоративные двери вовсе без `use`
+/// (`command` `door01`/`doorlast` — меш `comdoor1`; `suburbia` `Door_08` — меш
+/// `sh1door_2`), так что ни одно из пяти исключённых расширением имён не держится
+/// на этом списке одно.
+pub const DOOR_USE_LABELS: &[&str] = &[
+    "uo_autodoor",
+    "uo_autogate",
+    "uo_backdoor",
+    "uo_centralgate",
+    "uo_closegate",
+    "uo_door",
+    "uo_energydoor",
+    "uo_enter",
+    "uo_lockdoor",
+    "uo_maindoor",
+    "uo_metaldoor",
+    "uo_olddoor",
+    "uo_secretdoor",
+    "uo_warehousedoor",
+    "uo_wooddoor",
+];
+
 /// `0x42BDD0`: `mov dword ptr [ebx + 0xb0], 0x96` — the `usewisdom` both `ReadVars` twins force
 /// onto an object that names a `usekey` but no threshold of its own. Deliberately out of reach of
 /// every `people.txt` `wisdom`, which is what makes such an object key-only.
@@ -197,6 +222,31 @@ impl LevelObject {
     #[must_use]
     pub fn is_usable(&self) -> bool {
         self.use_label.is_some()
+    }
+
+    /// ⭐ Баг владельца #7 (2026-09-24): размещение — ДВЕРЬ (или ворота), а не мебель.
+    ///
+    /// Критерий двух рук, обе измерены по расстановкам корпуса:
+    /// * `use` — дверной тип из [`DOOR_USE_LABELS`] (`h_house` `edoor`: `uo_maindoor`);
+    /// * меш (`name Mesh_…`) или само имя размещения содержит «door» — декоративные
+    ///   двери без `use` (`command` `door01`/`doorlast`; `suburbia` `Door_08`).
+    ///
+    /// Потребитель — расширенный допуск реестра проходимости
+    /// ([`crate::logic::doors::DoorCells::from_grid_admitting_excluding`]):
+    /// нефлагированный след ДВЕРИ — открытый проём, который оригинал никогда не
+    /// запечатывает (его реестр `sub_532750` берёт только флаг), а запечатка портом
+    /// наглухо ломала живые проходы: вход жилого дома `edoor` h_house (run.log
+    /// 2026-09-24: гексы 2026/1949/1952 недостижимы из 1954 — «нельзя зайти в дом»),
+    /// левый коридор штаб-квартиры синдиката `door01` command (гексы 347/348 из 139).
+    /// Мебель (баки, мешки, коробки) дверью не отвечает и запечатывается расширением
+    /// как раньше.
+    #[must_use]
+    pub fn is_door(&self) -> bool {
+        self.use_label
+            .as_deref()
+            .is_some_and(|label| DOOR_USE_LABELS.contains(&label))
+            || self.name.contains("door")
+            || self.mesh_name.to_ascii_lowercase().contains("door")
     }
 
     /// Whether it holds items.
@@ -503,6 +553,54 @@ mod tests {
         assert_eq!(object.sounds[4], "none");
         assert!(object.is_usable() && object.is_destructible());
         assert_eq!(object.box_size, Some([0.064_186_3, 1.299_47, 2.049_88]));
+    }
+
+    /// ⭐ Баг владельца #7 (2026-09-24): размещение — ДВЕРЬ, а не мебель. Все четыре
+    /// записи — дословно из корпуса: `edoor` h_house (обе руки), `door01` command
+    /// (меш, без use), `Door_08` suburbia (меш, без use); бак и шкаф дверью не
+    /// отвечают — их расширение запечатывает как раньше.
+    #[test]
+    fn is_door_answers_for_the_corpuss_own_doors_and_furniture() {
+        let edoor = LevelObject::from_placement(&placement(&[
+            ("Name", "edoor"),
+            ("use", "uo_maindoor"),
+            ("name", "Mesh_DynamicObj43_hhb1door_1shad_1"),
+        ]));
+        assert!(edoor.is_door(), "use uo_maindoor + дверной меш");
+        let door01 = LevelObject::from_placement(&placement(&[
+            ("Name", "door01"),
+            ("name", "Mesh_DynamicObj9_comdoor1shad_2"),
+        ]));
+        assert!(
+            door01.is_door(),
+            "декоративная дверь без use — меш comdoor1"
+        );
+        let door_08 = LevelObject::from_placement(&placement(&[
+            ("Name", "Door_08"),
+            ("name", "Mesh_DynamicObj39_sh1door_2shad_1"),
+        ]));
+        assert!(
+            door_08.is_door(),
+            "имя в нижнем регистре и меш регистронезависимо"
+        );
+        let bin = LevelObject::from_placement(&placement(&[
+            ("Name", "garbcontainersmall04"),
+            ("use", "uo_trash"),
+            ("name", "Mesh_DynamicObj26_garbage_container_1shad_1"),
+        ]));
+        assert!(!bin.is_door(), "мусорный бак — мебель, запечатывается");
+        let wardrobe = LevelObject::from_placement(&placement(&[
+            ("Name", "htcase08"),
+            ("use", "uo_wardrobe"),
+            ("name", "Mesh_DynamicObj51_locker_1shad_2"),
+        ]));
+        assert!(!wardrobe.is_door(), "шкаф — мебель");
+        let gate = LevelObject::from_placement(&placement(&[
+            ("Name", "grille_02"),
+            ("use", "uo_autogate"),
+            ("name", "Mesh_DynamicObj70_grille_1shad_1"),
+        ]));
+        assert!(gate.is_door(), "ворота — тоже проход");
     }
 
     #[test]

@@ -5392,11 +5392,34 @@ impl GameScene {
         // проходимыми («сквозь помойные баки», «Лорис сквозь коробки», коробочный штабель
         // каморки) — дыра данных, не движка; расхождение записано в
         // `oracle/KNOWN_DIVERGENCES.md`.
+        //
+        // ⭐ Баг владельца #7 (2026-09-24): РАЗМЕЩЕНИЯ-ДВЕРИ расширением не запечатываются.
+        // Нефлагированный след двери — открытый ПРОЁМ, который оригинал никогда не
+        // запечатывает (реестр `sub_532750` берёт только флаг), а расширение брало и его:
+        // `edoor` h_house (вход жилого дома — «нельзя зайти в дом», run.log 2026-09-24:
+        // 2026/1949/1952 недостижимы из 1954), `door01` command (левый коридор штаб-
+        // квартиры синдиката: 347/348 из 139), `doorlast` command, `Door_08` suburbia.
+        // Дверной предикат — [`objects::LevelObject::is_door`] (дверной `use`-тип или
+        // «door» в мешe/имени); флагированные двери идут рукой оригинала и не трогаются.
+        let door_placements: std::collections::BTreeSet<String> = document
+            .object_placements
+            .iter()
+            .map(objects::LevelObject::from_placement)
+            .filter(|object| object.is_door() && !object.name.is_empty())
+            .map(|object| object.name)
+            .collect();
+        if !door_placements.is_empty() {
+            eprintln!(
+                "kdr: {} door placement name(s) stay unsealed by the widened admission \
+                 (баг 7: двери-проёмы не мебель)",
+                door_placements.len()
+            );
+        }
         // Built off the SEALED grid, since that is the table a door's edge writes land in.
         let mut level_doors = sealed_grid
             .as_ref()
             .map_or_else(doors::Doors::default, |sealed| {
-                doors::Doors::from_grid_admitting(sealed)
+                doors::Doors::from_grid_admitting_excluding(sealed, &door_placements)
             });
         // ⭐ Баг владельца #6b (2026-09-24): проход алиасинга — каждое `use`-размещение
         // получает в реестре ПСЕВДОНИМ своего имени на уже существующие клетки (след AABB,

@@ -76,8 +76,9 @@
 //! `ManObjName` (`GarbageSack01`, `CartonBox_08`-след, `TechBox_04`/`WoodBox_07` Freezone)
 //! оригинал НЕ admittит никуда — и файл оставляет их проходимыми: «сквозь помойные баки»,
 //! «Лорис сквозь коробки», коробочный штабель у каморки. Это дыра ДАННЫХ, а не движка,
-//! поэтому сцена строит реестр РАСШИРЕННЫМ допуском [`DoorCells::from_grid_admitting`]
-//! (имя в расстановках + не лифт + след ≤ [`WIDENED_MAX_CELLS`]), а [`Self::from_grid`]
+//! поэтому сцена строит реестр РАСШИРЕННЫМ допуском
+//! [`DoorCells::from_grid_admitting_excluding`] (имя в расстановках + не лифт + след
+//! ≤ [`WIDENED_MAX_CELLS`] + имя не дверное — баг владельца #7), а [`Self::from_grid`]
 //! остаётся точной копией правила оригинала для корпусных гейтов. Расхождение —
 //! `oracle/KNOWN_DIVERGENCES.md`, раздел волны 4.
 
@@ -185,7 +186,7 @@ impl DoorCells {
     /// `height_dynamic_maneuverability != 0 && maneuver_dynamic_maneuverability == 0`
     /// ([`sub_532750`], вердикт волны 4 см. в doc-комментарии типа). Оригинал admittит
     /// ровно эти блоки; расширенное правило, которым живёт сцена —
-    /// [`Self::from_grid_admitting`].
+    /// [`Self::from_grid_admitting_excluding`].
     #[must_use]
     pub fn from_grid(grid: &Grid) -> Self {
         let mut cells: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
@@ -209,8 +210,16 @@ impl DoorCells {
         DoorCells { cells }
     }
 
+    /// Волна 4 без исключений — [`Self::from_grid_admitting_excluding`] с пустым
+    /// множеством дверей (корпусные замеры «до» и тесты волны 4). Живая сцена зовёт
+    /// ИСКЛЮЧАЮЩИЙ конструктор.
+    #[must_use]
+    pub fn from_grid_admitting(grid: &Grid) -> Self {
+        Self::from_grid_admitting_excluding(grid, &BTreeSet::new())
+    }
+
     /// Волна 4: расширенный допуск — НЕфлагированный блок с непустым `ManObjName`
-    /// присоединяется к реестру своего имени при ЧЕТЫРЁХ условиях:
+    /// присоединяется к реестру своего имени при ПЯТИ условиях:
     ///
     /// 1. **блок не лифтовый** (`DynHeight:0` и пустой `HeightObjName`) — лифты остаются
     ///    в реестре C загрузчика;
@@ -242,6 +251,23 @@ impl DoorCells {
     ///    же придумано ради «чистой» мебели без флага вовсе (`GarbageSack01` h_house,
     ///    `TechBox_04`/`WoodBox_07` Freezone — у Freezone двойных имён нет ни одного).
     ///
+    /// 5. ⭐ **5-хвост (2026-09-24, баг владельца #7): имя не ДВЕРНОЕ** — среди
+    ///    РАЗМЕЩЕНИЙ этой карты нет двери с таким именем (дверной `use`-тип или
+    ///    «door» в мешe/имени — [`crate::logic::objects::LevelObject::is_door`]).
+    ///    Обоснование от оригинала: реестр `sub_532750` admittит только флаг
+    ///    ([ДИЗ], вердикт волны 4 выше), [ДАН] клетки этих дверей файл оставляет
+    ///    ОТКРЫТЫМИ (`edoor` h_house (25,28)/(26,28): рёбра 0; `door01` command
+    ///    (13,22): рёбра 0), а живой прогон 2026-09-24 показал, что запечатка
+    ///    проёма без ключа в данных ломает проход: `edoor` h_house (3 клетки входа
+    ///    жилого дома, use=uo_maindoor — «нельзя зайти в дом», run.log: гексы
+    ///    2026/1949/1952 недостижимы из 1954), `door01`/`doorlast` command (левый
+    ///    коридор штаб-квартиры синдиката: 347/348 из 139 недостижимы),
+    ///    `Door_08` suburbia, `Door_Device03` sewer. Дверь — не мебель: запечатка
+    ///    проёма не чинит «дыру данных», а ломает проход. Итого исключение снимает
+    ///    5 имён / 16 клеток корпуса (+edoor песочницы h_sandbox вне корпусного
+    ///    счёта). ФЛАГИРОВАННЫЕ двери (door4, doorlux, door04/door14, griddoor …)
+    ///    идут первой рукой и этим условием не трогаются.
+    ///
     /// ⚠️ Изначально между (1) и (2) стоял ещё фильтр «имя стоит в расстановках карты»
     /// (буквальное прочтение брифа) — СНЯТ по замеру: приёмочные объекты самой волны
     /// `GarbageSack01` (h_house) и `WoodBox_07` (Freezone) в `.mllev` НЕ размещены вовсе
@@ -257,7 +283,7 @@ impl DoorCells {
     /// использование/разрушение (тот же [`Doors::force_open`]/[`Doors::toggle`]).
     /// Расхождение с оригиналом записано в `oracle/KNOWN_DIVERGENCES.md`.
     #[must_use]
-    pub fn from_grid_admitting(grid: &Grid) -> Self {
+    pub fn from_grid_admitting_excluding(grid: &Grid, door_placements: &BTreeSet<String>) -> Self {
         let mut cells: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
         // Счётчики «следа имени»: только нефлагированные блоки (флагированные и так в
         // реестре) и флагированные клетки по именам — для условия (4) «не двойное».
@@ -301,7 +327,8 @@ impl DoorCells {
                     .or_else(|| {
                         // Расширенная рука: см. doc комментария. Флагированная рука выше
                         // повторяет [`Self::from_grid`] дословно. Условие (4): имя без
-                        // флагированных клеток на этой карте — не «двойное».
+                        // флагированных клеток на этой карте — не «двойное»; условие (5):
+                        // имя не дверное (баг владельца #7).
                         grid.hex(x, y)
                             .and_then(|hex| grid.property_of(hex))
                             .filter(|property| {
@@ -315,6 +342,7 @@ impl DoorCells {
                             .filter(|name| {
                                 !name.is_empty()
                                     && !flagged_per_name.contains_key(*name)
+                                    && !door_placements.contains(*name)
                                     && unflagged_per_name
                                         .get(*name)
                                         .is_some_and(|&count| count <= WIDENED_MAX_CELLS)
@@ -677,13 +705,22 @@ impl Doors {
         Doors::with_cells(cells)
     }
 
-    /// Волна 4: сцена строит двери РАСШИРЕННЫМ допуском
-    /// ([`DoorCells::from_grid_admitting`]) — нефлагированные следы мебели входят в
-    /// реестр, запечатываются [`Self::seal_all`] и освобождаются
-    /// использованием/разрушением.
+    /// Волна 4 без исключений — [`Self::from_grid_admitting_excluding`] с пустым
+    /// множеством дверей. Живая сцена зовёт исключающий конструктор (баг владельца #7).
     #[must_use]
     pub fn from_grid_admitting(grid: &Grid) -> Self {
         let cells = DoorCells::from_grid_admitting(grid);
+        Doors::with_cells(cells)
+    }
+
+    /// Волна 4 с исключением дверей (баг владельца #7, 2026-09-24):
+    /// `door_placements` — имена РАЗМЕЩЕНИЙ-дверей этой карты (в нижнем регистре,
+    /// как их собирает сцена из [`crate::logic::objects::LevelObject::is_door`]);
+    /// расширенная рука таких имён не берёт. Флагированная рука (правило оригинала)
+    /// не фильтруется вовсе.
+    #[must_use]
+    pub fn from_grid_admitting_excluding(grid: &Grid, door_placements: &BTreeSet<String>) -> Self {
+        let cells = DoorCells::from_grid_admitting_excluding(grid, door_placements);
         Doors::with_cells(cells)
     }
 
@@ -1225,6 +1262,93 @@ mod tests {
                 },
             ],
         }
+    }
+
+    /// ⭐ Баг владельца #7: сетка с тремя именами — ФЛАГИРОВАННАЯ дверь `door4`,
+    /// НЕфлагированный дверной проём `edoor` (2 клетки, как вход жилого дома h_house)
+    /// и НЕфлагированный бак `garbagesack01`. Всё открыто, как их оставил редактор.
+    fn grid_with_doorway_and_furniture() -> Grid {
+        let mut hexes = Vec::new();
+        for x in 0..7usize {
+            for y in 0..3usize {
+                hexes.push(Hex {
+                    center: [x as f32, y as f32, 0.0],
+                    costs: [OPEN_COST; EDGES],
+                    property: match (x, y) {
+                        (1, 1) => Some(0),          // door4, с флагом
+                        (2, 1) | (3, 1) => Some(1), // edoor, без флага
+                        (5, 1) => Some(2),          // бак, без флага
+                        _ => None,
+                    },
+                });
+            }
+        }
+        Grid {
+            level: "test".to_owned(),
+            width: 7,
+            height: 3,
+            hex_size: 1.0,
+            hexes,
+            properties: vec![
+                HexProperty {
+                    maneuver_object_name: "door4".to_owned(),
+                    height_dynamic_maneuverability: 1,
+                    ..HexProperty::default()
+                },
+                HexProperty {
+                    maneuver_object_name: "edoor".to_owned(),
+                    ..HexProperty::default()
+                },
+                HexProperty {
+                    maneuver_object_name: "garbagesack01".to_owned(),
+                    ..HexProperty::default()
+                },
+            ],
+        }
+    }
+
+    /// ⭐ Баг владельца #7 (2026-09-24): расширенный допуск НЕ запечатывает дверные
+    /// проёмы. `edoor` — нефлагированный след (открытый проём, как вход жилого дома
+    /// h_house): без исключения расширение берёт его и `seal_all` делает проём стеной
+    /// («нельзя зайти в дом», run.log 2026-09-24); с исключением в реестре его нет, а
+    /// мебель (`garbagesack01`) запечатывается как раньше. ФЛАГИРОВАННАЯ дверь
+    /// исключением не трогается — даже если её имя попало в множество: флаг — рука
+    /// оригинала, её снимает только use/взрыв.
+    #[test]
+    fn the_widened_admission_leaves_door_placements_out() {
+        let mut excluded: BTreeSet<String> = BTreeSet::new();
+        excluded.insert("edoor".to_owned());
+        // Флагированное имя в множестве — нарочно: исключение НЕ должно его снять.
+        excluded.insert("door4".to_owned());
+
+        // Без исключения (корпусной замер «до»): расширение берёт и проём, и бак.
+        let plain = DoorCells::from_grid_admitting(&grid_with_doorway_and_furniture());
+        assert_eq!(plain.cells("edoor").len(), 2);
+        assert_eq!(plain.cells("garbagesack01").len(), 1);
+
+        let admitting =
+            DoorCells::from_grid_admitting_excluding(&grid_with_doorway_and_furniture(), &excluded);
+        assert!(admitting.cells("edoor").is_empty(), "проём — не мебель");
+        assert_eq!(admitting.cells("garbagesack01").len(), 1, "мебель на месте");
+        assert_eq!(admitting.cells("door4").len(), 1, "флаг — рука оригинала");
+
+        // И запечатка: после seal_all бак — стена, проём — проход.
+        let mut grid = grid_with_doorway_and_furniture();
+        let mut doors = Doors::from_grid_admitting_excluding(&grid, &excluded);
+        doors.seal_all(&mut grid);
+        let solid = |x: usize, y: usize| {
+            grid.hex(x, y)
+                .expect("гекс на карте")
+                .costs
+                .iter()
+                .all(|&cost| cost >= hex::MOVE_BLOCK_THRESHOLD)
+        };
+        assert!(
+            !solid(2, 1) && !solid(3, 1),
+            "edoor открыт, как оставил оригинал"
+        );
+        assert!(solid(5, 1), "бак запечатан расширением");
+        assert!(solid(1, 1), "door4 запечатан флагом");
     }
 
     #[test]
