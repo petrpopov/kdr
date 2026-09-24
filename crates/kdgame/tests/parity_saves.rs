@@ -709,12 +709,7 @@ mod world {
             for _ in 0..4000 {
                 scene.debug_advance_movement(std::time::Duration::from_millis(50));
                 scene.debug_pump_campaign(std::time::Duration::from_millis(50));
-                if door_memory::level_snapshot("h_house")
-                    .doors
-                    .get("door05")
-                    .copied()
-                    == Some(true)
-                {
+                if door_memory::was_used("door05") {
                     opened = true;
                     break;
                 }
@@ -728,12 +723,8 @@ mod world {
         }
         assert!(opened, "подход до двери не дошёл за отведённые кадры");
         assert!(
-            door_memory::level_snapshot("h_house")
-                .doors
-                .get("door05")
-                .copied()
-                .unwrap_or(false),
-            "клик-открытие дошло до памяти дверей"
+            door_memory::was_used("door05"),
+            "клик-открытие дошло до памяти употреблений"
         );
         // очки хода бойцу — живой баланс, а не формулы; хватает и на подбор.
         scene.debug_set_current_mp(soldier, 10);
@@ -952,8 +943,8 @@ mod world {
             kills.dead_traders.record_death("samlee");
             kills.dead_heroes.record_death("job");
         });
-        door_memory::record_open("h_house", "door05", true);
-        door_memory::record_used("h_house", "atm01");
+        door_memory::record_used("door05");
+        door_memory::record_used("atm01");
         use kdgame::logic::rng::Lehmer;
         let mut rng = Lehmer::with_states(12345, 6789);
         let _ = rng.next_below(100);
@@ -975,14 +966,10 @@ mod world {
         assert!(kills_loaded.dead_traders.contains("samlee"));
         assert!(kills_loaded.dead_heroes.contains("job"));
         let doors_loaded = loaded.doors.expect("doors chunk");
-        assert_eq!(
-            doors_loaded
-                .levels
-                .get("h_house")
-                .and_then(|level| level.doors.get("door05"))
-                .copied(),
-            Some(true),
-            "память дверей пережила файл"
+        assert!(
+            doors_loaded.used.contains("door05") && doors_loaded.used.contains("atm01"),
+            "память употреблений пережила файл: {:?}",
+            doors_loaded.used
         );
         let rng_loaded = loaded.rng.expect("rng chunk");
         let mut restored = Lehmer::with_states(rng_loaded.integer_state, rng_loaded.real_state);

@@ -48,7 +48,10 @@ use std::path::{Path, PathBuf};
 pub const LEVELS_DAT_MAGIC: [u8; 8] = *b"KRLEVELS";
 
 /// Версия формата. Состав меняется — поднимай, старый файл читается отказом и выбрасывается.
-pub const LEVELS_DAT_FORMAT_VERSION: u32 = 1;
+/// ⭐ 2 (2026-09-24, спека map-state-parity): счётчики убитых потеряли имя уровня в ключе
+/// (список глобальный на процесс **[ВЕЩ]**), а память дверей сжалась до множества
+/// «уже употреблено» без деления по картам.
+pub const LEVELS_DAT_FORMAT_VERSION: u32 = 2;
 
 /// Тело файла: оба куска состояния карт одним снимком.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,9 +59,10 @@ pub struct LevelsDat {
     pub magic: [u8; 8],
     pub format_version: u32,
     /// `level_all_dead_list`/`level_traders_dead_list`/`level_heroes_dead_list` — синглтон
-    /// [`Kills`] целиком (имя уровня в ключе счётчиков — добавка порта вместо секций файла).
+    /// [`Kills`] целиком (ключ счётчиков — `(kind, people, label, zone)`, без имени карты).
     pub kills: Kills,
-    /// `level_objects_data` — память дверей всех карт ([`crate::logic::door_memory`]).
+    /// `level_objects_data` — глобальное множество употреблённых имён
+    /// ([`crate::logic::door_memory`]).
     pub doors: DoorMemory,
 }
 
@@ -158,14 +162,14 @@ pub fn restore_if_fresh() {
         return;
     }
     let records = data.kills.counters.debug_len();
-    let levels = data.doors.levels.len();
+    let used = data.doors.used.len();
     let kills = data.kills;
     let doors = data.doors;
     crate::logic::kills::with(|live| *live = kills);
     crate::logic::door_memory::with(|live| *live = doors);
     eprintln!(
         "kdr levels.dat: restored on level entry -- {records} kill counter record(s), \
-         {levels} mapped level(s) of door memory"
+         {used} used object(s)"
     );
 }
 
@@ -206,12 +210,10 @@ mod tests {
 
         // Наполняем память и пишем «уход с карты».
         crate::logic::kills::with(|kills| {
-            kills
-                .counters
-                .count("freezone", 256, "lor", "s_a", "lor", 0);
-            kills.counters.on_death("freezone", "lor", "s_a", "lor", 0);
+            kills.counters.count(256, "lor", "s_a", "lor");
+            kills.counters.on_death("lor", "s_a", "lor");
         });
-        crate::logic::door_memory::record_open("h_house", "Door05", true);
+        crate::logic::door_memory::record_used("door05");
         write_on_leave();
         assert!(levels_dat_path(&saves_dir).is_file());
 
@@ -219,22 +221,22 @@ mod tests {
         crate::logic::kills::reset_for_tests();
         crate::logic::door_memory::reset_for_tests();
         restore_if_fresh();
-        let killed = crate::logic::kills::with(|kills| {
-            kills
-                .counters
-                .count("freezone", 256, "lor", "s_a", "lor", 0)
-        });
+        let killed =
+            crate::logic::kills::with(|kills| kills.counters.count(256, "lor", "s_a", "lor"));
         assert_eq!(killed, 1, "счётчик Лора пережил перезапуск");
-        let open = crate::logic::door_memory::level_snapshot("h_house");
-        assert_eq!(open.doors.get("door05"), Some(&true), "дверь помнит уход");
-
-        // Тронутые синглтоны файл НЕ перезаписывают.
-        crate::logic::door_memory::record_open("china_town", "door_1", true);
-        restore_if_fresh();
-        let doors = crate::logic::door_memory::level_snapshot("china_town");
         assert!(
-            !doors.doors.is_empty(),
-            "живая память свежее файла и не перезаписывается"
+            crate::logic::door_memory::was_used("door05"),
+            "мемо употребления пережило перезапуск"
+        );
+
+        // Тронутые синглтоны файл НЕ перезаписывают: живое множество (уже с door_1)
+        // остаётся при себе — чтение «свежего процесса» не выполняется вовсе.
+        crate::logic::door_memory::record_used("door_1");
+        restore_if_fresh();
+        assert!(
+            crate::logic::door_memory::was_used("door05")
+                && crate::logic::door_memory::was_used("door_1"),
+            "живая память не перезаписывается файлом: обе записи целы"
         );
 
         // Стирание: файла нет, повторное стирание молчит.

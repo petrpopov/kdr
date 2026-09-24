@@ -336,6 +336,21 @@ impl DoorCells {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// ⭐ Баг владельца #6b (2026-09-24): добавить имя-ПСЕВДОНИМ, указывающий на уже
+    /// существующие клетки реестра — см. [`Doors::alias_cells`]. Пустое множество или уже
+    /// занятое имя — холостой вызов (возвращает `false`).
+    pub(crate) fn insert_alias(&mut self, name: &str, cells: Vec<(usize, usize)>) -> bool {
+        if cells.is_empty() {
+            return false;
+        }
+        let key = name.to_ascii_lowercase();
+        if self.cells.contains_key(&key) {
+            return false;
+        }
+        self.cells.insert(key, cells);
+        true
+    }
+
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.cells.keys().map(String::as_str)
     }
@@ -697,6 +712,43 @@ impl Doors {
             doors,
             used: BTreeSet::new(),
         }
+    }
+
+    /// ⭐ **Баг владельца #6b (2026-09-24): псевдоним имени размещения.** Реестр оригинала
+    /// ключеван ИМЕНЕМ РАЗМЕЩЕНИЯ (`sub_532750` сортирует блок свойств по `ManObjName`, а
+    /// употребление ищет сущность по имени размещения, `sub_42D340`) — у `depot01a`
+    /// (`use=uo_backdoor, usekey=picklock`) клетки находятся ВСЕГДА, и решётка каморки
+    /// вскрывается отмычкой в любой заход. Реестр ПОРТА собран из `.grid`-имён: клетка
+    /// решётки несёт `ManObjName:griddoor`, имени `depot01a` в реестре нет — и клик отказывал
+    /// «no use property» (run.log:4983). Фикс: сцена трассирует след каждого `use`-размещения
+    /// (та же AABB-машина, что у destruct) и регистрирует НАЙДЕННОЕ МНОЖЕСТВО — пересечённое с
+    /// клетками, уже состоящими в реестре, — ДОПОЛНИТЕЛЬНО под именем размещения.
+    ///
+    /// Это ПСЕВДОНИМ существующих клеток, не новый допуск: клетки уже запечатаны
+    /// [`Self::seal_all`] под своим grid-именем, корпусной состав реестра не растёт.
+    /// Имя размещения == grid-имя (`door_02`↔`door_02`) — холостой вызов (`false`):
+    /// пересечение и так лежит под этим именем. Состояние алиаса рождается закрытым
+    /// (`sub_436100`), клип ему даст `max_clip_seconds` размещения.
+    pub fn alias_cells(&mut self, name: &str, cells: &[(usize, usize)]) -> bool {
+        if !self.cells.insert_alias(name, cells.to_vec()) {
+            return false;
+        }
+        let key = name.to_ascii_lowercase();
+        self.doors.insert(
+            key.clone(),
+            Door {
+                name: key,
+                open: false,
+                forced: false,
+                clip_seconds: 0.0,
+                moving_until: 0.0,
+                phase_from: 0.0,
+                target: 0.0,
+                move_started: 0.0,
+                move_seconds: 0.0,
+            },
+        );
+        true
     }
 
     /// Shuts every door's own cells right after the level is built — the tail of the entity

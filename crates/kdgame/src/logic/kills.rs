@@ -1,6 +1,7 @@
-//! «Кто уже убит на этой карте» — [`RespawnerDeadList`] (`dword_710E74`) и два поимённых списка
-//! рядом с ним. Это состояние уровня, которое переживает уход с карты: без него убитый уличный
-//! торговец воскресает при повторном заходе (дефект KDR-44).
+//! «Кто уже убит в этой партии» — [`RespawnerDeadList`] (`dword_710E74`) и два поимённых списка
+//! рядом с ним. Это состояние ПРОЦЕССА, которое переживает и уход с карты, и смену фазы, и смену
+//! эпизода: без него убитый уличный торговец воскресает при повторном заходе (дефект KDR-44),
+//! а убитый именной — после смены фазы (баг владельца #6a, 2026-09-23).
 //!
 //! # RespawnerDeadList — счётчики рядовых (`sub_578FA0` / `sub_57A1A0`)
 //!
@@ -12,7 +13,7 @@
 //!   Count** (`sub_578FA0`);
 //! * база 2 (`0x694330`): слот 1 = `sub_579DF0` — обёртка OnDeath с гейтом suppress;
 //! * база 3 (`0x69433c`): слот 1 = `sub_579DA0` — обработчик события 4 шины сущности
-//!   («уничтожить весь список и перечитать поколение», ниже).
+//!   («уничтожить весь список и перечитать поколение») — **спит**, см. «Поколение» ниже.
 //!
 //! Список — вектор записей по 48 байт (`[ДИЗ 0x579119: add dword ptr [ebp+8], 0x30]`), начало и
 //! конец — `+0x0c`/`+0x10` синглтона. Раскладка записи (индексы сняты с разбора `sub_578FA0`):
@@ -24,7 +25,14 @@
 //! | `+0x10` | `zone` |
 //! | `+0x1c` | `label` |
 //! | `+0x28` | счётчик убитых |
-//! | `+0x2c` | поколение — фаза кампании на момент создания записи |
+//! | `+0x2c` | поколение записи |
+//!
+//! **Ключ записи — `(kind, people, label, zone)` БЕЗ имени карты.** Список один на весь процесс:
+//! в выгрузке `levels.dat` живого теста владельца 2026-09-24 записи `h_house`/`freezone`/
+//! `china_town` лежат вперемешку в ОДНОЙ секции — **[ВЕЩ]**, разбор
+//! `docs/audit/2026-09-24-map-state-doors-and-phase-reseed.md` §1–2. Прежняя добавка порта
+//! («имя уровня в ключе вместо секций `levels.dat`») убрана: она смешивала записи карт, которые
+//! оригинал держит вместе.
 //!
 //! **Count** (`sub_578FA0`, слот 4) — find-or-create: линейный поиск записи с полным совпадением
 //! `(kind, people, label, zone)` И поколением — `[ДИЗ 0x579100: cmp eax, [edx+ecx]]` (kind),
@@ -51,18 +59,17 @@
 //! Единственный рассыльщик оповещения 3 в корпусе (`sub_518BC0`, `[ДИЗ 0x518BF9: push 0]`) шлёт
 //! ноль, поэтому порт гейт не переносит: у него любая смерть — «suppress == 0».
 //!
-//! **Поколение.** Оба поиска сверяют поколение записи с текущей фазой кампании — поэтому смена
-//! фазы обесценивает записи без их удаления, а возврат фазы снова включает их счётчики. Текущее
-//! поколение пишет `sub_579DA0` (база 3, событие 4): `[ДИЗ 0x579DCF: mov dword ptr [edi+8], esi]`
-//! (конец вектора = начало — список очищен) и `[ДИЗ 0x579DDD: call dword ptr [eax+8]]` — слот 2
-//! спавнера `dword_70FD74`, то есть `sub_549F30 = return dword_70FD68` — фаза кампании —
-//! `[ДИЗ 0x579DE0: mov dword ptr [edi+0x10], eax]`. Разведка привязывала это событие к «входу в
-//! уровень»; все семь рассыльщиков кода 4 шины сущности в корпусе — места УДАЛЕНИЯ сущностей
-//! (`0x51429E`, `0x514F5E`, `0x515751`, `0x5158BF`, `0x516CFB`, `0x51F7CC`, `0x5C698D`), а
-//! подписку установить не удалось. Чистка при каждом удалении сделала бы механизм
-//! неработоспособным — а он работает (сам предмет KDR-44), — поэтому порт ставит эту чистку на
-//! смену эпизода («новая игра/смена эпизода — пересоздание пустым», разведка), где она согласована
-//! со всеми тремя фактами сразу. **[ВЫВ]**, назван вслух.
+//! **Поколение — константа: событие 4 СПИТ [ВЕЩ].** Текущее поколение (`+0x18` синглтона,
+//! `0x710E8C`) умеет писать ТОЛЬКО `sub_579DA0` (событие 4 шины сущности): он же чистит вектор.
+//! Вещдок живого теста владельца (сброшенный движком `levels.dat`, 2026-09-24 03:08) доказывает,
+//! что за целый прогон обработчик НЕ сработал ни разу: записи ТРЁХ карт лежат вперемешку, у всех
+//! `generation = 0`, и `lor` со счётчиком 1 жив ПОСЛЕ `phase(1)`. Почему подписка (выглядит
+//! живой: `sub_50E4C0` → `sub_5794A0` → `sub_549830(наблюдатель, 4)`) не отрабатывает —
+//! единственный открытый вопрос, наблюдениям он не нужен. Порт переносит раскладку честно:
+//! поле [`KillCounters::generation`] сериализуется, НИКЕМ не пишется, сравнение `[0x57910F]`
+//! остаётся в коде — и наблюдаемо всегда совпадает (записи рождаются с тем же нулём).
+//! Сделать событие 4 живым может только новая улика. Смена эпизода у оригинала чистит только
+//! ФАЙЛ `levels.dat` (`sub_5106E0`), не память.
 //!
 //! # Два поимённых списка — `DeadListImp1`
 //!
@@ -84,16 +91,16 @@
 //! множества при пустом списке аргумента (`[ДИЗ 0x579D59: cmp eax, [edx+8]]` — entryBegin ==
 //! entryEnd). Смена эпизода их НЕ чистит.
 //!
-//! # Файловая часть — вне объёма
+//! # Файловая часть
 //!
-//! У оригинала всё это состояние пишется в `saves\levels.dat` (per-level секции
-//! `level_all_dead_list` / `level_traders_dead_list`); порт файла состояния ещё не имеет, поэтому
-//! в ключ счётчика добавлено ИМЯ УРОВНЯ — оно держит записи разных карт от смешивания ровно так,
-//! как секции `levels.dat` у оригинала. **Решение порта**, названо вслух; когда появится файл
-//! состояния, добавка уйдёт вместе с ним.
+//! Дисковая половина — [`crate::logic::levels_dat`] (снимок синглтонов при уходе с карты).
+//! Скользящая модель оригинала (одна секция на последнюю покинутую карту, чтение только при
+//! совпадении имени) — осознанное упрощение порта, см. LIMITS спеки
+//! `docs/superpowers/specs/2026-09-24-map-state-parity.md`.
 //!
 //! Разведка: `docs/audit/recon-respawn-difficulty.md`, `docs/backlog.md` §R4c; сверка байтов —
-//! сессия KDR-44 (2026-09-02, `tools/pe_disasm.py` по `~/.cache/kdr-recon/kdgame/bin/kdgame.exe`).
+//! сессия KDR-44 (2026-09-02, `tools/pe_disasm.py` по `~/.cache/kdr-recon/kdgame/bin/kdgame.exe`);
+//! вещдок поколений — `docs/audit/2026-09-24-map-state-doors-and-phase-reseed.md`.
 
 use serde::{Deserialize, Serialize};
 
@@ -123,46 +130,48 @@ pub fn spawn_kind_of(section: crate::logic::spawn::Section) -> i32 {
     }
 }
 
-/// Одна запись списка — 48 байт оригинала (см. раскладку в доке модуля) плюс имя уровня, добавка
-/// порта вместо per-level секций `saves\levels.dat`.
+/// Одна запись списка — 48 байт оригинала (см. раскладку в доке модуля). Имени карты в ключе
+/// НЕТ — список глобальный на процесс **[ВЕЩ]** (записи трёх карт вперемешку в одной секции
+/// `levels.dat` живого теста владельца).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct CounterRecord {
     kind: i32,
     people: String,
     label: String,
     zone: String,
-    level: String,
     counter: u32,
     generation: i32,
 }
 
-/// Вектор записей счётчиков ≙ `+0x0c..+0x10` синглтона `dword_710E74`. Линейный поиск — как у
-/// оригинала: записей по числу строк таблицы текущего поколения, а не по всему корпусу.
+/// Вектор записей счётчиков ≙ `+0x0c..+0x10` синглтона `dword_710E74`, а [`Self::generation`] —
+/// его же поле `+0x18` (`0x710E8C`). Линейный поиск — как у оригинала: записей по числу строк
+/// таблицы, а не по всему корпусу.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KillCounters {
     records: Vec<CounterRecord>,
+    /// Поколение синглтона — КОНСТАНТА: пишет его только событие 4 (`sub_579DA0`), а оно СПИТ
+    /// **[ВЕЩ]** (вещдок 2026-09-24: у всех записей прогона `generation = 0`, `lor` со счётчиком
+    /// жив после `phase(1)`). Сериализуется — документирует раскладку оригинала; никем не
+    /// пишется; сравнение с ним в `count`/`on_death` наблюдаемо всегда совпадает. Сделать его
+    /// живым может только новая улика — см. доку модуля.
+    generation: i32,
 }
 
 impl KillCounters {
     /// ≙ `sub_578FA0`, слот 4 Count: find-or-create. Возвращает счётчик записи, совпавшей по
-    /// `(kind, people, label, zone)` И поколению; при промахе дописывает запись со счётчиком 0 —
-    /// `[ДИЗ 0x579199]`. Зовёт формула сложности на КАЖДОЙ строке уровневой загрузки.
-    pub fn count(
-        &mut self,
-        level: &str,
-        kind: i32,
-        people: &str,
-        label: &str,
-        zone: &str,
-        generation: i32,
-    ) -> u32 {
+    /// `(kind, people, label, zone)` И поколению — перенос `[ДИЗ 0x57910F]`: запись `+0x2c`
+    /// против поля синглтона. При промахе дописывает запись со счётчиком 0 (`[ДИЗ 0x579199]`) и
+    /// поколением синглтона (`[ДИЗ 0x5791A6]`). Зовёт формула сложности на КАЖДОЙ строке
+    /// уровневой загрузки.
+    pub fn count(&mut self, kind: i32, people: &str, label: &str, zone: &str) -> u32 {
         let found = self.records.iter_mut().find(|record| {
             record.kind == kind
                 && record.people == people
                 && record.label == label
                 && record.zone == zone
-                && record.level == level
-                && record.generation == generation
+                // [0x57910F]: поколение записи против поля синглтона (вечно 0 — событие 4
+                // спит [ВЕЩ], см. [`Self::generation`]).
+                && record.generation == self.generation
         });
         if let Some(record) = found {
             return record.counter;
@@ -172,33 +181,25 @@ impl KillCounters {
             people: people.to_owned(),
             label: label.to_owned(),
             zone: zone.to_owned(),
-            level: level.to_owned(),
             counter: 0,
-            generation,
+            generation: self.generation,
         });
         0
     }
 
-    /// ≙ `sub_57A1A0`, слот 2 OnDeath: инкремент при совпадении `(people, label, zone)`,
-    /// уровня и поколения. Kind НЕ сравнивается (`[ДИЗ 0x57A223..0x57A327]` — все три строки),
-    /// поэтому две строки с одинаковым ключом делят один счётчик. Записи при отсутствии НЕ
-    /// создаёт — у оригинала цикл просто исчерпывается. Возвращает, нашлась ли запись: `false`
-    /// значит «смерть не посчитана» — у живого прогона это первый признак разорванного звена
-    /// (запись рождается только запросом расстановки, см. [`Self::count`]).
-    pub fn on_death(
-        &mut self,
-        level: &str,
-        people: &str,
-        label: &str,
-        zone: &str,
-        generation: i32,
-    ) -> bool {
+    /// ≙ `sub_57A1A0`, слот 2 OnDeath: инкремент при совпадении `(people, label, zone)` и
+    /// поколения (`[ДИЗ 0x57A324]`, тот же перенос `[0x57910F]`). Kind НЕ сравнивается
+    /// (`[ДИЗ 0x57A223..0x57A327]` — все три строки), поэтому две строки с одинаковым ключом
+    /// делят один счётчик. Записи при отсутствии НЕ создаёт — у оригинала цикл просто
+    /// исчерпывается. Возвращает, нашлась ли запись: `false` значит «смерть не посчитана» — у
+    /// живого прогона это первый признак разорванного звена (запись рождается только запросом
+    /// расстановки, см. [`Self::count`]).
+    pub fn on_death(&mut self, people: &str, label: &str, zone: &str) -> bool {
         let found = self.records.iter_mut().find(|record| {
             record.people == people
                 && record.label == label
                 && record.zone == zone
-                && record.level == level
-                && record.generation == generation
+                && record.generation == self.generation
         });
         match found {
             Some(record) => {
@@ -284,13 +285,13 @@ impl Kills {
         Kills::default()
     }
 
-    /// ≙ `sub_579DA0` (событие 4): перечитать поколение из фазы кампании; при смене эпизода —
-    /// «пересоздание пустым» (разведка; см. док модуля о триггере). Поимённые списки эта чистка
-    /// НЕ трогает — `sub_579D50` отвечает только за новую игру.
-    pub fn begin_level(&mut self, _phase: i32, episode_changed: bool) {
-        if episode_changed {
-            self.counters = KillCounters::default();
-        }
+    /// Вход в уровень — для счётчиков НЕ ДЕЛАЕТ НИЧЕГО. Единственный писатель поколений/чисток —
+    /// событие 4 (`sub_579DA0`) — СПИТ **[ВЕЩ]**, а смена эпизода у оригинала пересоздаёт пустым
+    /// только ФАЙЛ `levels.dat` (`sub_5106E0`), не память: в вещдоке записи трёх карт одной
+    /// партии лежат вперемешку. Сигнатура хранит аргументы места, где событие стояло бы, —
+    /// документирует шину, код в них не нуждается.
+    pub fn begin_level(&mut self, _phase: i32, _episode_changed: bool) {
+        // Намеренно пусто: счётчики вечны в пределах партии.
     }
 
     /// ≙ `sub_579D50` на новой игре: счётчики и ОБА поимённых списка пусты
@@ -336,20 +337,18 @@ pub fn reset_for_tests() {
 mod tests {
     use super::*;
 
-    const LEVEL: &str = "china_town";
-
     /// Count при промахе ДОПИСЫВАЕТ запись со счётчиком 0: `[ДИЗ 0x579199]`.
     #[test]
     fn count_creates_a_zero_entry_on_a_miss() {
         let mut counters = KillCounters::default();
         assert_eq!(
-            counters.count(LEVEL, PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader", 0),
+            counters.count(PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader"),
             0
         );
         assert_eq!(counters.debug_len(), 1, "the miss appended a record");
         // Повторный запрос находит ту же запись, а не плодит новую.
         assert_eq!(
-            counters.count(LEVEL, PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader", 0),
+            counters.count(PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader"),
             0
         );
         assert_eq!(counters.debug_len(), 1);
@@ -359,11 +358,11 @@ mod tests {
     #[test]
     fn on_death_creates_nothing_on_a_miss() {
         let mut counters = KillCounters::default();
-        counters.on_death(LEVEL, "soldier", "c4", "citytrader", 0);
+        counters.on_death("soldier", "c4", "citytrader");
         assert_eq!(counters.debug_len(), 0, "OnDeath must not create records");
         // ...а созданная позже Count-ом запись начинается с нуля, не с инкремента.
         assert_eq!(
-            counters.count(LEVEL, PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader", 0),
+            counters.count(PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader"),
             0
         );
     }
@@ -373,26 +372,12 @@ mod tests {
     fn a_death_is_counted_against_the_record() {
         let mut counters = KillCounters::default();
         assert_eq!(
-            counters.count(
-                LEVEL,
-                PEOPLE_SPAWN_KIND,
-                "street_trader",
-                "c4",
-                "citytrader",
-                0
-            ),
+            counters.count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
             0
         );
-        counters.on_death(LEVEL, "street_trader", "c4", "citytrader", 0);
+        counters.on_death("street_trader", "c4", "citytrader");
         assert_eq!(
-            counters.count(
-                LEVEL,
-                PEOPLE_SPAWN_KIND,
-                "street_trader",
-                "c4",
-                "citytrader",
-                0
-            ),
+            counters.count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
             1
         );
     }
@@ -402,16 +387,16 @@ mod tests {
     #[test]
     fn two_rows_with_one_key_share_one_counter() {
         let mut counters = KillCounters::default();
-        // soldier живёт в двух строках (разные фазы — здесь обе с фазой 0).
+        // soldier живёт в двух строках таблицы.
         assert_eq!(
-            counters.count(LEVEL, PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader", 0),
+            counters.count(PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader"),
             0
         );
-        counters.on_death(LEVEL, "soldier", "c4", "citytrader", 0);
+        counters.on_death("soldier", "c4", "citytrader");
         // Записи одна (первый count её создал), счётчик общий и виден обоим запросам.
         assert_eq!(counters.debug_len(), 1);
         assert_eq!(
-            counters.count(LEVEL, PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader", 0),
+            counters.count(PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader"),
             1
         );
     }
@@ -420,128 +405,108 @@ mod tests {
     #[test]
     fn another_key_keeps_its_own_counter() {
         let mut counters = KillCounters::default();
-        counters.count(
-            LEVEL,
-            PEOPLE_SPAWN_KIND,
-            "street_trader",
-            "c4",
-            "citytrader",
-            0,
-        );
-        counters.on_death(LEVEL, "prostitute", "c4", "postitute", 0);
+        counters.count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader");
+        counters.on_death("prostitute", "c4", "postitute");
         assert_eq!(
-            counters.count(
-                LEVEL,
-                PEOPLE_SPAWN_KIND,
-                "street_trader",
-                "c4",
-                "citytrader",
-                0
-            ),
+            counters.count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
             0
         );
     }
 
-    /// Смена фазы обесценивает записи СРАВНЕНИЕМ поколений, без удаления; возврат фазы снова
-    /// включает счётчик — «вернуть фазу назад — счётчики снова считаются».
+    /// ⭐ Баг владельца #6a, единица: **счётчик ПЕРЕЖИВАЕТ смену фазы.** Поколения обесценивали
+    /// записи СРАВНЕНИЕМ (`sub_57A1A0`/`sub_578FA0` сверяют `+0x2c` с полем синглтона) — но
+    /// писать это поле умеет только событие 4, а оно СПИТ **[ВЕЩ]** (вещдок 2026-09-24: `lor` со
+    /// счётчиком 1 жив после `phase(1)`). Поле — константа, сравнение `[0x57910F]` всегда
+    /// совпадает, «нового поколения» не наступает никогда.
     #[test]
-    fn a_phase_change_devalues_records_and_a_return_restores_them() {
-        let mut counters = KillCounters::default();
-        counters.count(
-            LEVEL,
-            PEOPLE_SPAWN_KIND,
-            "street_trader",
-            "c4",
-            "citytrader",
-            0,
-        );
-        counters.on_death(LEVEL, "street_trader", "c4", "citytrader", 0);
-        // Фаза ушла вперёд: запись с поколением 0 больше не совпадает — счётчик 0, и запись
-        // ДОПИСЫВАЕТСЯ новая (поколение 1), как в find-or-create.
-        assert_eq!(
-            counters.count(
-                LEVEL,
-                PEOPLE_SPAWN_KIND,
-                "street_trader",
-                "c4",
-                "citytrader",
-                1
-            ),
-            0
-        );
-        assert_eq!(
-            counters.debug_len(),
-            2,
-            "the new generation got its own record"
-        );
-        // Фаза вернулась: старая запись снова совпадает.
-        assert_eq!(
-            counters.count(
-                LEVEL,
-                PEOPLE_SPAWN_KIND,
-                "street_trader",
-                "c4",
-                "citytrader",
-                0
-            ),
-            1
-        );
-    }
-
-    /// Смена эпизода — «пересоздание пустым» ([`Kills::begin_level`]).
-    #[test]
-    fn an_episode_change_empties_the_counters() {
+    fn a_phase_change_keeps_the_records_valued() {
         let mut kills = Kills::new();
-        kills.counters.count(
-            LEVEL,
-            PEOPLE_SPAWN_KIND,
-            "street_trader",
-            "c4",
-            "citytrader",
-            0,
+        assert_eq!(
+            kills
+                .counters
+                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
+            0
         );
-        kills
-            .counters
-            .on_death(LEVEL, "street_trader", "c4", "citytrader", 0);
+        kills.counters.on_death("street_trader", "c4", "citytrader");
+        // «Фаза ушла вперёд» — тем же входом, которым событие 4 стояло бы в живом оригинале.
+        kills.begin_level(1, false);
+        assert_eq!(kills.counters.generation, 0, "поле поколения не пишется");
+        assert_eq!(
+            kills
+                .counters
+                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
+            1,
+            "счётчик не обесценен: поколение синглтона не сменилось, запись совпадает"
+        );
+        assert_eq!(
+            kills.counters.debug_len(),
+            1,
+            "никакой второй записи find-or-create не дописал"
+        );
+    }
+
+    /// ⭐ Баг владельца #6a, хвост: **смена эпизода счётчики НЕ чистит** — оригинал
+    /// пересоздаёт пустым только ФАЙЛ `levels.dat` (`sub_5106E0`), не память (вещдок:
+    /// записи трёх карт вперемешку). Чистит память только новая игра (`sub_579D10`).
+    #[test]
+    fn an_episode_change_keeps_the_counters() {
+        let mut kills = Kills::new();
+        assert_eq!(
+            kills
+                .counters
+                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
+            0
+        );
+        kills.counters.on_death("street_trader", "c4", "citytrader");
         kills.begin_level(0, true);
         assert_eq!(
-            kills.counters.count(
-                LEVEL,
-                PEOPLE_SPAWN_KIND,
-                "street_trader",
-                "c4",
-                "citytrader",
-                0
-            ),
+            kills
+                .counters
+                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
+            1,
+            "смена эпизода не опустошает вектор: доигрывать партию — со своими убитыми"
+        );
+    }
+
+    /// ⭐ Ключ БЕЗ имени карты: запись, рождённая запросом расстановки на одном уровне, видна
+    /// смерти и запросу на ЛЮБОМ другом — список глобальный на процесс, как вектор
+    /// `0x710E80..0x710E84` оригинала. **[ВЕЩ]** записи `h_house`/`freezone`/`china_town` лежат
+    /// вперемешку в одной секции `levels.dat` живого прогона.
+    #[test]
+    fn kill_counters_are_global_across_levels() {
+        let mut counters = KillCounters::default();
+        // Расстановка на china_town рождает запись ...
+        assert_eq!(
+            counters.count(PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader"),
             0
         );
+        // ... смерть того же кортежа на freezone её находит и инкрементирует ...
+        assert!(counters.on_death("soldier", "c4", "citytrader"));
+        // ... и запрос расстановки на h_house читает уже единицу.
+        assert_eq!(
+            counters.count(PEOPLE_SPAWN_KIND, "soldier", "c4", "citytrader"),
+            1,
+            "у ключа нет имени карты -- запись видна с любого уровня"
+        );
+        assert_eq!(counters.debug_len(), 1, "один кортеж -- одна запись");
     }
 
     /// Вход в уровень без смены эпизода счётчики НЕ трогает.
     #[test]
     fn a_level_entry_inside_one_episode_keeps_the_counters() {
         let mut kills = Kills::new();
-        kills.counters.count(
-            LEVEL,
-            PEOPLE_SPAWN_KIND,
-            "street_trader",
-            "c4",
-            "citytrader",
-            0,
+        assert_eq!(
+            kills
+                .counters
+                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
+            0
         );
-        kills
-            .counters
-            .on_death(LEVEL, "street_trader", "c4", "citytrader", 0);
+        kills.counters.on_death("street_trader", "c4", "citytrader");
         kills.begin_level(0, false);
         assert_eq!(
-            kills.counters.count(
-                LEVEL,
-                PEOPLE_SPAWN_KIND,
-                "street_trader",
-                "c4",
-                "citytrader",
-                0
-            ),
+            kills
+                .counters
+                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
             1
         );
     }
@@ -585,21 +550,17 @@ mod tests {
         assert!(kills.dead_heroes.contains("job"));
     }
 
-    /// Новая игра чистит ВСЁ ([`Kills::reset_for_new_game`], `sub_579D50`).
+    /// Новая игра чистит ВСЁ ([`Kills::reset_for_new_game`], `sub_579D10`/`sub_579D50`).
     #[test]
     fn a_new_game_empties_everything() {
         let mut kills = Kills::new();
-        kills.counters.count(
-            LEVEL,
-            PEOPLE_SPAWN_KIND,
-            "street_trader",
-            "c4",
-            "citytrader",
-            0,
+        assert_eq!(
+            kills
+                .counters
+                .count(PEOPLE_SPAWN_KIND, "street_trader", "c4", "citytrader"),
+            0
         );
-        kills
-            .counters
-            .on_death(LEVEL, "street_trader", "c4", "citytrader", 0);
+        kills.counters.on_death("street_trader", "c4", "citytrader");
         kills.dead_traders.record_death("samlee");
         kills.dead_heroes.record_death("job");
 

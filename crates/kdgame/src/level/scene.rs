@@ -5398,6 +5398,14 @@ impl GameScene {
             .map_or_else(doors::Doors::default, |sealed| {
                 doors::Doors::from_grid_admitting(sealed)
             });
+        // ⭐ Баг владельца #6b (2026-09-24): проход алиасинга — каждое `use`-размещение
+        // получает в реестре ПСЕВДОНИМ своего имени на уже существующие клетки (след AABB,
+        // пересечённый с реестром; `depot01a` → клетка решётки `griddoor`). Корпус и
+        // запечатка не меняются — это алиас существующих клеток, а не новый допуск; клип
+        // алиасу даст проход `max_clip_seconds` ниже (детали размещения с тем же `Name`).
+        if let Some(sealed) = sealed_grid.as_ref() {
+            alias_placement_names(&mut level_doors, sealed, &document.object_placements);
+        }
         // `sub_436100`'s tail: every cell-blocking object seals its own cells the moment the
         // level's entities are built, over BOTH the `.grid`'s authored costs and the loader's
         // seal. Wired here, before the first `PassField::compute`, because the shipped grids do
@@ -5471,31 +5479,24 @@ impl GameScene {
                 level_doors.max_clip_seconds(name, placement.anim_seconds());
             }
         }
-        // ⭐ KDR-115: память дверей этой карты — ≙ чтение `levels.dat` `level_objects_data`
-        // при входе (sub_50FD80(0), событие 1): байт каждой двери дерева 1 → `sub_524280`
-        // → `Entity::SetOpen` — булево, анимация и РЁБРА одним вызовом ([ДИЗ, idalib
-        // 2026-09-07]). `set_open` здесь тот же путь: состояние, фаза к цели, рёбра
-        // запечатанной сетки; имени нет в реестре — пропуск (оригинал выбрасывает байт,
-        // когда entity по имени не нашлась). `mark_used` — то же дерево: «already used»
-        // гейта употребления переживает выход. Восстановление стоит ПОСЛЕ `seal_all`
-        // (оно его отменяет для помнятых открытых дверей) и ПОСЛЕ `max_clip_seconds`
-        // (длительность нужна окну движения). Записи память здесь НЕ делает — только
-        // мутации живой сцены, поэтому цикл замкнут.
-        let remembered_doors = crate::logic::door_memory::level_snapshot(level_name);
-        if !remembered_doors.is_empty() {
-            for (name, open) in &remembered_doors.doors {
-                if let Some(sealed) = sealed_grid.as_mut() {
-                    level_doors.set_open(name, sealed.door_edges_mut(), *open, 0.0);
-                }
-            }
-            for name in &remembered_doors.used {
+        // ⭐ KDR-115 + баг владельца #4 (2026-09-24): при входе восстанавливается ТОЛЬКО мемо
+        // «уже употреблено» дерева 1 `level_objects_data` (`sub_57A760`, клик-путь
+        // `sub_56FE80`) — на нём коротит гейт употребления (`sub_57A7F0`). ВОТ ОТКРЫТОСТЬ НЕ
+        // ВОССТАНАВЛИВАЕТСЯ: байт фазы каждой двери читал бы `sub_524280` → `Entity::SetOpen`,
+        // но чтение скользящей секции `levels.dat` на нормальных перезаходах МИМО — и обычная
+        // клик-открытая дверь запирается каждый заход **[ВЕЩ]** (дверь к Сам-Ли, наблюдение
+        // владельца #4; разбор 2026-09-24 §3). «Навсегда открытой» дверь делают только
+        // триггеры `_doors.act`. Стоит ПОСЛЕ `seal_all` (запечатка загрузки остаётся) и ПОСЛЕ
+        // `max_clip_seconds`. Записи память здесь НЕ делает — только метки живого реестра.
+        let remembered_used = crate::logic::door_memory::used_names();
+        if !remembered_used.is_empty() {
+            for name in &remembered_used {
                 level_doors.mark_used(name);
             }
             eprintln!(
-                "kdr level {level_name}: door memory restored -- {} door(s), {} used object(s) \
-                 (levels.dat level_objects_data, sub_57A810)",
-                remembered_doors.doors.len(),
-                remembered_doors.used.len()
+                "kdr level {level_name}: door memo restored -- {} used object(s) \
+                 (levels.dat level_objects_data, sub_57A760)",
+                remembered_used.len()
             );
         }
         // The squad this scene ends up with: the SAME one it was handed, if any (never re-formed --
@@ -5581,12 +5582,11 @@ impl GameScene {
         // `enter_level` has had its say (otherwise a flagged phase would be wiped by an episode
         // change). `GameScene::campaign_phase` still stores the FLAG, not the effective value:
         // `debug_flags.rs` measures exactly that.
-        // ⭐ KDR-44: сменился ли ЭПИЗОД — единственный вопрос, который счётчикам убитых нужен
-        // отдельно от фазы. `campaign::enter_level` ниже сбрасывает фазу в 0 при переходе в другой
-        // эпизод (`[ПСК] recon-script-09 §3.2`), и одного сравнения поколений было бы мало:
-        // записи, рождённые в эпизоде с фазой 0, совпали бы с «новым» эпизодом снова. У оригинала
-        // это делает `sub_579DA0` (событие 4): список очищен, поколение := GetPhase() — порт
-        // ставит ту же чистку на смену эпизода, см. доку [`crate::logic::kills`].
+        // ⭐ KDR-44 + баг владельца #6a: смена ЭПИЗОДА нужна стирке `levels.dat`
+        // (`sub_5106E0` пересоздаёт ФАЙЛ пустым), но НЕ памяти счётчиков: чистил бы их только
+        // `sub_579DA0` (событие 4), а он СПИТ **[ВЕЩ]** — в вещдоке 2026-09-24 записи трёх карт
+        // одной партии лежат вперемешку, `lor` жив после `phase(1)`. Счётчики вечны в пределах
+        // партии; см. доку [`crate::logic::kills`].
         let episode_before =
             crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0);
         let effective_phase = {
@@ -5659,8 +5659,10 @@ impl GameScene {
         )
         .unwrap_or(i32::MAX);
         crate::logic::kills::with(|kills| {
-            // `sub_579DA0` (событие 4): поколение := текущая фаза; смена эпизода — «пересоздание
-            // пустым». Эта дверь идёт ДО стёрки и расстановки — ключи Count этого захода.
+            // Место события 4 (`sub_579DA0`): у живого оригинала здесь чистился бы список и
+            // перечитывалось поколение — но обработчик СПИТ [ВЕЩ] (разбор 2026-09-24), и
+            // `begin_level` у порта no-op: счётчики вечны в пределах партии. Дверь стоит до
+            // стёрки и расстановки — шина оригинала шла именно здесь.
             kills.begin_level(effective_phase, episode_changed);
             level_enter_sweep(&mut entities, incoming.is_some() && grid.is_some(), kills);
         });
@@ -5674,8 +5676,10 @@ impl GameScene {
         if !incoming.is_some() || episode_changed {
             crate::logic::levels_dat::erase();
         }
-        // ⭐ KDR-115: смена эпизода пересоздаёт `levels.dat` пустым (`sub_5106E0`) — память
-        // дверей всех карт стирается вместе с ним. Обычный вход память не трогает.
+        // ⭐ KDR-115 + баг #4: вход в уровень НЕ трогает множество «уже употреблено» (дерево 1
+        // чистит только новая игра, `sub_579D50`); смена эпизода пересоздаёт пустым лишь ФАЙЛ
+        // `levels.dat` (`sub_5106E0` — стёрт выше), не память. `begin_level` — no-op, шов
+        // документирует место шины.
         crate::logic::door_memory::begin_level(episode_changed);
         if let Some(grid) = grid.as_ref() {
             let population = crate::logic::kills::with(|kills| {
@@ -28816,7 +28820,7 @@ impl GameScene {
         // ⭐ KDR-115: употребление пишется в память дверей — ≙ `sub_57A960`, whose ONLY
         // caller is the click path `sub_56FE80` (tree 1 of `levels.dat`'s
         // `level_objects_data`), so a used object stays "already used" after a revisit.
-        crate::logic::door_memory::record_used(level_name.as_str(), name);
+        crate::logic::door_memory::record_used(name);
         let was_open = doors.get(name).is_some_and(|door| door.open);
         // ⭐ KDR-76: у объекта БЕЗ регистрации в реестре проходимости (BMachine в
         // china_town.grid отсутствует) флипать нечего -- это не отказ: вскрытие уже случилось
@@ -28842,12 +28846,13 @@ impl GameScene {
             .get(&name.to_ascii_lowercase())
             .map_or(0.0, |door| door.clip_seconds)
             + doors::MOVE_TAIL_SECONDS;
-        // ⭐ KDR-115: новое состояние двери — в память кампании (оригинал пишет байт фазы
-        // `sub_522C10` при уходе с карты; порт пишет в момент мутации — итог тот же).
-        // Взрыв ([`Self::blow_doors_open`]) память НЕ пишет: `sub_56FE80` — единственный
-        // писатель дерева 1, и взрыв-`ForceOpen` мимо него, так что взрывом открытая
-        // дверь при возврате на карту снова заперта. Это оригинал, не упрощение.
-        crate::logic::door_memory::record_open(level_name.as_str(), name, open);
+        // ⭐ Баг владельца #4 (2026-09-24): открытость между заходами НЕ запоминается.
+        // Байт фазы писала бы файловая часть `levels.dat` (`sub_522C10` при уходе), но
+        // чтение скользящей секции на перезаходах МИМО [ВЕЩ] — и восстановление фаз
+        // (`sub_524280`) не исполняется; порт ранее тащил открытость через сессионную память
+        // и ломал этим запирание. Память клика — только мемо «уже употреблено»
+        // (`record_used` выше). Взрыв ([`Self::blow_doors_open`]) памяти не пишет вовсе:
+        // `sub_56FE80` — единственный писатель дерева 1, и взрыв-`ForceOpen` мимо него.
         let centre = grid.hex(x, y).map(|hex| hex.center);
         *grid_overlay_dirty = true;
         eprintln!(
@@ -30671,11 +30676,12 @@ impl GameScene {
     /// `[ДИЗ 0x579DF6: cmp dword ptr [edx+8], 0]`; груз `{victim, killer, suppress}`, единственный
     /// рассыльщик шлёт suppress = 0 — `[ДИЗ 0x518BF9: push 0]`):
     ///
-    /// * **счётчик рядовых** — `sub_57A1A0` (слот 2): поиск записи по `(people, label, zone)`,
-    ///   уровню (добавка порта; у оригинала — секция `levels.dat`) и поколению, при совпадении
-    ///   `++` (`[ДИЗ 0x57A35C]`), при промахе — НИЧЕГО. Свои (отряд) отсечены отсутствием записи:
-    ///   у приехавшего отряда строки таблицы нет ([`crate::logic::squad::land`], `record == 0`);
-    ///   гейт по стороне игрока стоит рядом как вторая половина того же отсечения (задача KDR-44).
+    /// * **счётчик рядовых** — `sub_57A1A0` (слот 2): поиск записи по `(people, label, zone)` и
+    ///   поколению (константа — событие 4 спит **[ВЕЩ]**, разбор 2026-09-24; имени карты в ключе
+    ///   нет — список глобальный на процесс), при совпадении `++` (`[ДИЗ 0x57A35C]`), при промахе
+    ///   — НИЧЕГО. Свои (отряд) отсечены отсутствием записи: у приехавшего отряда строки таблицы
+    ///   нет ([`crate::logic::squad::land`], `record == 0`); гейт по стороне игрока стоит рядом
+    ///   как вторая половина того же отсечения (задача KDR-44).
     /// * **поимённый торговец** — `sub_579670`: фильтр «слот 6 сущности ≠ 0» (торговые данные;
     ///   у порта — секция `Traders`) → имя в множество.
     /// * **поимённый герой** — `sub_5795E0`: фильтр «слот 5 ≠ 0» (человеческая структура; у порта
@@ -30698,7 +30704,6 @@ impl GameScene {
         let zone = placement.spawn_zone.clone();
         let hero_side = crate::logic::kills::DeadHeroes::is_hero_side(section, &placement.team);
         let level = self.level_name.clone();
-        let generation = self.campaign_phase_effective();
         // ⭐ Диагностика живого дефекта «Лор снова жив» (2026-09): ключ, по которому смерть
         // ищет запись счётчика, и результат поиска. Разрыв звена видно в run.log сверкой с
         // `kdr level …: kill counter` расстановки — тем же кортежем.
@@ -30706,14 +30711,12 @@ impl GameScene {
             // 1) счётчик рядовых. Рождение записи — ЗАПРОС РАССТАНОВКИ, не смерть: если записи
             // нет, OnDeath не делает ничего.
             let counted = if from_a_table_row && !player_side {
-                let found = kills
-                    .counters
-                    .on_death(&level, &people, &label, &zone, generation);
+                let found = kills.counters.on_death(&people, &label, &zone);
                 if !found {
                     eprintln!(
-                        "kdr level {level}: kill counter MISS -- {}.{}/{} gen {} \
-                         (записи нет: строка не ставилась в этом поколении)",
-                        people, label, zone, generation
+                        "kdr level {level}: kill counter MISS -- {}.{}/{} \
+                         (записи нет: строка не ставилась в этой партии)",
+                        people, label, zone
                     );
                 }
                 found
@@ -30732,16 +30735,10 @@ impl GameScene {
         });
         if counted {
             eprintln!(
-                "kdr level {level}: kill counter on_death -- {}.{}/{} gen {} учтён",
-                people, label, zone, generation
+                "kdr level {level}: kill counter on_death -- {}.{}/{} учтён",
+                people, label, zone
             );
         }
-    }
-
-    /// Поколение, с которым счётчики ищутся при смерти, — эффективная фаза кампании (тот же
-    /// ключ, что Count берёт вторым аргументом `phase` расстановки).
-    fn campaign_phase_effective(&self) -> i32 {
-        crate::logic::campaign::peek(|campaign| campaign.phase()).unwrap_or(0)
     }
 
     /// ⭐ **KDR-9: опыт за убийство и штраф морали при смерти** — третий приёмник оповещения
@@ -36616,42 +36613,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let mut traced_cells: Vec<(usize, usize)> = Vec::new();
         let mut placement_traced = 0usize;
         if let Some(grid) = self.sealed_grid.as_ref() {
-            // Без `box_size` — центр размещения плюс кольцо: решётка/калитка тонкие, след
-            // не шире клетки, а центр может попасть в СОСЕДНЮЮ клетку (между центром
-            // `depot01a` (3.66, 22.23) и клеткой решётки (4,26) — почти целый гекс).
-            let low_high = object.box_aabb().or_else(|| {
-                let centre = [object.world.0[12], object.world.0[13]];
-                let (cx, cy) = crate::logic::hex::world_to_hex_coords(centre[0], centre[1]);
-                let (Ok(cx), Ok(cy)) = (usize::try_from(cx), usize::try_from(cy)) else {
-                    return None;
-                };
-                grid.hex(cx, cy)?;
-                // Фиктивный AABB «центр ± 1.5» покрывает центр и его кольцо целиком
-                // (гекс дистанции 1 отстоит центром не дальше ~1.5).
-                Some((
-                    [centre[0] - 1.5, centre[1] - 1.5, f32::MIN],
-                    [centre[0] + 1.5, centre[1] + 1.5, f32::MAX],
-                ))
-            });
-            if let Some((low, high)) = low_high {
-                // Тонкий след (решётка depot01a: полутолщина по y = 0.031) не накрывает
-                // ни одного центра гекса — расширяем AABB на полшага сетки по горизонтали.
-                const TRACE_SLACK: f32 = 0.5;
-                for x in 0..grid.width {
-                    for y in 0..grid.height {
-                        let Some([cx, cy, _]) = grid.hex(x, y).map(|hex| hex.center) else {
-                            continue;
-                        };
-                        if cx >= low[0] - TRACE_SLACK
-                            && cx <= high[0] + TRACE_SLACK
-                            && cy >= low[1] - TRACE_SLACK
-                            && cy <= high[1] + TRACE_SLACK
-                        {
-                            traced_cells.push((x, y));
-                        }
-                    }
-                }
-            }
+            traced_cells = placement_trace_cells(grid, object);
         }
         if let Some(grid) = self.sealed_grid.as_mut() {
             let opened_by_name = !self.doors.cells().cells(name).is_empty() && {
@@ -36717,10 +36679,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// клеток уровня — у порта их две, и живая из них запечатанная. Успех поднимает
     /// [`Self::grid_overlay_dirty`] (перерисовать слой проходимости, как делает взрыв)
     /// и перерисовку слоя проходимости ([`Self::grid_overlay_dirty`]). Память кампании
-    /// ([`crate::logic::door_memory::record_open`]) скриптовая дверь НЕ наполняет: дерево 1
-    /// `levels.dat` пишет только `sub_57A960`, чей единственный вызывающий — клик-употребление
-    /// `sub_56FE80`; иначе катсценная дверь ожила бы уже ОТКРЫТОЙ при повторном входе, до
-    /// положенного триггера (KDR-132, аудит 2026-09-10-behavior-parity §9 — дверь бара).
+    /// ([`crate::logic::door_memory`], мемо «уже употреблено») скриптовая дверь НЕ наполняет:
+    /// дерево 1 `levels.dat` пишет только `sub_57A960`, чей единственный вызывающий —
+    /// клик-употребление `sub_56FE80`; иначе катсценная дверь ожила бы уже ОТКРЫТОЙ при
+    /// повторном входе, до положенного триггера (KDR-132, аудит 2026-09-10-behavior-parity
+    /// §9 — дверь бара).
     fn door(&mut self, name: &str, open: bool) -> f32 {
         let key = name.to_ascii_lowercase();
         let Some(grid) = self
@@ -40682,6 +40645,116 @@ fn level_enter_sweep(
         "kdr level enter: arrival sweep -- dismounted {dismounted}, robots {robots}, \
          strangers {strangers}, non-people {non_people}"
     );
+}
+
+/// ⭐ **Общая машина «след размещения»** — клетки сетки, которые накрывает габарит записи
+/// `.mllev`: AABB из `box_size` (или центр + кольцо, когда `box_size` нет), с допуском
+/// полшага по горизонтали. Её ведут двое: script-destruct (снятие запечатки, когда реестр
+/// по имени молчит) и проход алиасинга имён размещения (баг #6b,
+/// [`alias_placement_names`]). Одна копия — чтобы следы не разъехались.
+///
+/// Без `box_size` — центр размещения плюс кольцо: решётка/калитка тонкие, след не шире
+/// клетки, а центр может попасть в СОСЕДНЮЮ клетку (между центром `depot01a` (3.66, 22.23)
+/// и клеткой решётки (4,26) — почти целый гекс). Тонкий след (решётка depot01a:
+/// полутолщина по y = 0.031) не накрывает ни одного центра гекса — потому допуск
+/// [`TRACE_SLACK`].
+fn placement_trace_cells(grid: &SealedGrid, object: &objects::LevelObject) -> Vec<(usize, usize)> {
+    /// Допуск трассировки по горизонтали: полшага сетки в каждую сторону.
+    const TRACE_SLACK: f32 = 0.5;
+    let low_high = object.box_aabb().or_else(|| {
+        let centre = [object.world.0[12], object.world.0[13]];
+        let (cx, cy) = crate::logic::hex::world_to_hex_coords(centre[0], centre[1]);
+        let (Ok(cx), Ok(cy)) = (usize::try_from(cx), usize::try_from(cy)) else {
+            return None;
+        };
+        grid.hex(cx, cy)?;
+        // Фиктивный AABB «центр ± 1.5» покрывает центр и его кольцо целиком
+        // (гекс дистанции 1 отстоит центром не дальше ~1.5).
+        Some((
+            [centre[0] - 1.5, centre[1] - 1.5, f32::MIN],
+            [centre[0] + 1.5, centre[1] + 1.5, f32::MAX],
+        ))
+    });
+    let Some((low, high)) = low_high else {
+        return Vec::new();
+    };
+    let mut traced = Vec::new();
+    for x in 0..grid.width {
+        for y in 0..grid.height {
+            let Some([cx, cy, _]) = grid.hex(x, y).map(|hex| hex.center) else {
+                continue;
+            };
+            if cx >= low[0] - TRACE_SLACK
+                && cx <= high[0] + TRACE_SLACK
+                && cy >= low[1] - TRACE_SLACK
+                && cy <= high[1] + TRACE_SLACK
+            {
+                traced.push((x, y));
+            }
+        }
+    }
+    traced
+}
+
+/// ⭐ **Баг владельца #6b (2026-09-24): проход алиасинга имён размещения по реестру дверей.**
+/// У оригинала реестр проходимости ключеван ИМЕНЕМ РАЗМЕЩЕНИЯ (`sub_532750` сортирует блок
+/// по `ManObjName`, употребление ищет сущность по имени размещения — `sub_42D340`), поэтому
+/// у `depot01a` (`use=uo_backdoor, usekey=picklock`, клетки решётки несут
+/// `ManObjName:griddoor`) дверь вскрыта отмычкой ВСЕГДА. Реестр порта собран из grid-имён —
+/// клика по имени размещения не находил клеток, и решётка «не вскрывалась» (run.log:4983).
+///
+/// Для каждого размещения с полем `use` трассируется его след
+/// ([`placement_trace_cells`], та же машина, что у destruct), и найденное множество —
+/// ПЕРЕСЕЧЁННОЕ с клетками, уже состоящими в реестре, — регистрируется ДОПОЛНИТЕЛЬНО под
+/// именем размещения ([`doors::Doors::alias_cells`]):
+///
+/// * **пересечение, а не весь след** — алиас только СУЩЕСТВУЮЩИХ клеток: корпус реестра
+///   (2060 имён / 8497 клеток волны 4) и запечатка не меняются, новых допусков нет
+///   (нефлагированные юбки двойных имён — например (3,26) той же решётки — остаются
+///   проходимыми, как их оставило правило волны 4-хвост);
+/// * **mllev-имя == grid-имя** (двери `door_02`/`door_08`, ящики) — холостой no-op:
+///   пересечение и так лежит под этим именем;
+/// * размещение без следа в реестре (банкомат `BMachine`) — тоже no-op: его клеток в
+///   реестре нет, алиасить нечего (KDR-76 ветка «флипать нечего» не меняется).
+fn alias_placement_names(
+    level_doors: &mut doors::Doors,
+    grid: &SealedGrid,
+    placements: &[super::document::ObjectPlacement],
+) {
+    let registered: std::collections::BTreeSet<(usize, usize)> = level_doors
+        .cells()
+        .names()
+        .flat_map(|name| level_doors.cells().cells(name).to_vec())
+        .collect();
+    // Все `use`-размещения уровня, сгруппированные по имени (детали одного имени делят
+    // габарит — union следов).
+    let mut uses: std::collections::BTreeMap<String, Vec<objects::LevelObject>> =
+        std::collections::BTreeMap::new();
+    for placement in placements {
+        let object = objects::LevelObject::from_placement(placement);
+        if object.use_label.is_some() && !object.name.is_empty() {
+            uses.entry(object.name.clone()).or_default().push(object);
+        }
+    }
+    let mut aliased = 0usize;
+    for (name, objects) in &uses {
+        let mut traced: Vec<(usize, usize)> = objects
+            .iter()
+            .flat_map(|object| placement_trace_cells(grid, object))
+            .collect();
+        traced.retain(|cell| registered.contains(cell));
+        traced.sort_unstable();
+        traced.dedup();
+        if level_doors.alias_cells(name, &traced) {
+            aliased += 1;
+        }
+    }
+    if aliased > 0 {
+        eprintln!(
+            "kdr: {aliased} placement name(s) aliased onto registry cells \
+             (sub_532750/42D340, баг 6b)"
+        );
+    }
 }
 
 /// ⭐ **Шаг 4 захода: высадить отряд из техники** — обход `(0x100, 4, 0x3B0000)`, каждой записи с
@@ -49506,12 +49579,21 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ Золотое поведение смены фазы: убитые возвращаются, когда фаза ушла вперёд. Счётчик
-    /// ищется СРАВНЕНИЕМ поколений ([`crate::logic::kills::KillCounters::on_death`]) — запись
-    /// фазы 0 перестаёт совпадать на фазе 2, и строка ставит тела снова. Прямая проверка того,
-    /// ради чего поколение вообще стоит в ключе (`sub_57A1A0`/`sub_578FA0` сверяют `+0x2c`).
+    /// ⭐ **Баг владельца #6a (2026-09-23, вещдок levels.dat): убитый именной НЕ воскресает
+    /// после смены фазы.** У оригинала поле поколения синглтона (`0x710E8C`) пишет только
+    /// событие 4 спавнера (`sub_579DA0`) — и оно СПИТ: в файле-вещдоке `lor` со счётчиком 1
+    /// и поколением 0 жив ПОСЛЕ `phase(1)` (смерть Мотти), значит сравнение `[0x57910F]`
+    /// всегда совпадает и счётчики вечны (`docs/audit/2026-09-24-map-state-doors-and-
+    /// phase-reseed.md` §1). Прежняя проверка (`a_phase_change_resurrects_the_dead_lor`)
+    /// утверждала обратное — чтение спящего кода как живого, опровергнуто артефактом.
+    ///
+    /// Стенд повторяет путь владельца: freezone фазы 0, строка `lor` (`quantity = 1`,
+    /// `phase 0.1.2.3` — ставит и на фазе 1) → убить → фаза кампании становится 1 (тот же
+    /// акт `phase(N)`, что `-phase`-оверрайд применяет ПОСЛЕ `enter_level`) → обычные
+    /// ПЕРЕХОДЫ (arrive, не новая игра — стёрка новой игры счётчики чистит отдельно) → в
+    /// ростере `lor` НЕТ: `killed = 1` вычтен формулой без всяких поколений.
     #[test]
-    fn a_phase_change_resurrects_the_dead_lor() {
+    fn a_killed_named_enemy_stays_dead_across_a_phase_change() {
         kdr44_reset();
         let mut freezone = real_level("freezone").expect("freezone must load");
         let lor = freezone
@@ -49519,34 +49601,21 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .find_map(|(number, placement)| (placement.sys_name == "lor").then_some(number))
             .expect("Лор обязан стоять на первом заходе");
         freezone.debug_kill_body(lor, None);
-        // Фаза 0 -> 2: DebugOptions::phase — тот же оверрайд, что `-phase` в живой игре; он
-        // применяется ПОСЛЕ campaign::enter_level, то есть это именно «фаза кампании стала 2».
-        let options = DebugOptions {
-            phase: Some(2),
-            ..DebugOptions::default()
-        };
-        let mut china = crate::shell::loading_screen::with_loading_screen(
-            &freezone.assets,
-            "china_town",
-            None,
-            |progress| {
-                GameScene::load_debug_with_progress(
-                    freezone.assets.clone(),
-                    "china_town",
-                    &options,
-                    &freezone.system_config,
-                    progress,
-                )
-            },
-        )
-        .expect("china_town must load");
-        let freezone_phase2 = china
+        assert_eq!(kdr44_count(&freezone, "lor"), 0, "убранное тело ушло");
+        // Фаза 0 -> 1 тем же входом, каким её двигает акт `phase(N)` живой кампании
+        // (`sub_54BFD0`): прямая запись в синглтон, БЕЗ новой игры.
+        crate::logic::campaign::with(|campaign| campaign.set_phase(1));
+        let mut china = freezone
+            .arrive_at_named_level("china_town", None)
+            .expect("china_town must load as a named-level destination");
+        let freezone_phase1 = china
             .arrive_at_named_level("freezone", None)
             .expect("freezone must load as a named-level destination");
         assert_eq!(
-            kdr44_count(&freezone_phase2, "lor"),
-            1,
-            "смена фазы = новое поколение: убитые в фазе 0 на фазе 2 спавнятся снова"
+            kdr44_count(&freezone_phase1, "lor"),
+            0,
+            "поколение — константа спящего события 4 [ВЕЩ]: счётчик Лора пережил phase(1), \
+             строка вычтена дочиста (killed = 1, quantity = 1)"
         );
     }
 
@@ -58020,16 +58089,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
     }
 
-    /// ⭐ KDR-115/KDR-132: возврат на карту с отрядом (`load_arriving`, не новая игра) помнит
-    /// КЛИК-открытые двери обеими половинами — состоянием `Doors` (визуал едет к фазе 1,
-    /// [`Self::door_part_pushes`] читает фазу каждый кадр) и рёбрами `sealed_grid`
-    /// (проходимость). Скриптовые `open()` память НЕ наполняют: дерево 1 `levels.dat`
-    /// пишет только `sub_57A960`, чей единственный вызывающий — клик-употребление
-    /// `sub_56FE80`; катсценные двери переигрываются триггерами заново (аудит
-    /// 2026-09-10-behavior-parity §9 → KDR-132: дверь бара не открыта при повторном входе).
-    /// ≙ `levels.dat`: байт фазы каждой двери дерева 1 → `sub_524280` → `Entity::SetOpen`
-    /// при входе ([ДИЗ sub_57A810/sub_524280], idalib 2026-09-07). До KDR-115 обе половины
-    /// терялись: `Doors` пересобирался закрытым, `seal_all` запечатывал гексы заново.
+    /// ⭐ KDR-115/KDR-132 + баг владельца #4 (2026-09-23): возврат на карту с отрядом
+    /// (`load_arriving`, не новая игра) помнит «уже вскрывали», но НЕ «открыта».
+    /// **[ВЕЩ]** уровни-вещдока: восстановление фаз (`sub_524280` → `SetOpen`) исполняется
+    /// только при попадании чтения скользящей секции `levels.dat` — на нормальных
+    /// перезаходах его НЕТ, и клик-открытая дверь запирается каждый заход (дверь к Сам-Ли,
+    /// run.log 2026-09-22). «Навсегда открытой» дверь делают только триггеры `_doors.act`.
+    /// Что помнит дерево 1 (`sub_57A760`, клик-путь `sub_56FE80`) — мемо «already used»,
+    /// и только его порт восстанавливает при входе (`mark_used`).
+    ///
+    /// Скриптовые `open()` память не наполняют (KDR-132): катсценные двери переигрываются
+    /// триггерами заново.
     #[test]
     fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
         let base = game_dir();
@@ -58044,10 +58114,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // `door05` КЛИКОМ (употребление -- дерево 1 `levels.dat`) и `door4` СКРИПТОМ.
         let mut first =
             GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load stand-alone");
-        assert!(
-            crate::logic::door_memory::level_snapshot("h_house").is_empty(),
-            "новая игра -- памяти дверей нет (levels.dat пересоздаётся пустым)"
-        );
         first.set_possess_any(true);
         let door05 = "door05";
         let cells05 = first.doors.cells().cells(door05).to_vec();
@@ -58073,21 +58139,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         first.door(door4, true);
         assert_eq!(first.doors.get(door4).map(|door| door.open), Some(true));
 
-        // Память клик-мутаций + употребления — и ни одной скриптовой (KDR-132).
-        let remembered = crate::logic::door_memory::level_snapshot("h_house");
-        assert_eq!(remembered.doors.get(door05), Some(&true));
-        assert_eq!(
-            remembered.doors.get(door4),
-            None,
-            "скриптовое door(name, true) дерево 1 НЕ наполняет (sub_57A960 — единственный \
-             писатель, он же клик-употребление): памяти для door4 нет"
-        );
-        assert!(remembered.used.contains(door05), "клик = употребление");
         let squad = first.squad().clone();
         assert!(!squad.is_empty(), "h_house даёт отряд для возврата");
         drop(first);
 
-        // Заход №2 -- возврат С ОТРЯДОМ: не новая игра, память читается.
+        // Заход №2 -- возврат С ОТРЯДОМ: не новая игра, мемо читается.
         let again = GameScene::load_arriving(
             assets,
             "h_house",
@@ -58105,26 +58161,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         )
         .expect("h_house must load with an incoming squad");
 
+        // ⭐ Баг #4: открытость НЕ восстанавливается -- обычная дверь запирается каждый
+        // заход (вещдок: восстановление `sub_524280` не исполняется на нормальных
+        // перезаходах). Дверь стоит ЗАКРЫТОЙ и запечатанной, окна движения нет.
         assert_eq!(
             again.doors.get(door05).map(|door| door.open),
-            Some(true),
-            "клик-открытая дверь restored: визуал поедет к фазе 1"
-        );
-        assert_eq!(
-            again.doors.get(door4).map(|door| door.open),
             Some(false),
-            "скрипто-открытая дверь при возврате ЗАПЕРТА: дерево 1 наполняет только клик \
-             (sub_57A960 ← sub_56FE80), скриптовые open() переигрываются триггерами заново \
-             (KDR-132, аудит 2026-09-10 §9)"
-        );
-        assert!(
-            again.doors.was_used(door05),
-            "употребление помнится -- гейт «already used» пускает повторный клик без ключа"
+            "клик-открытая дверь при возврате ЗАПЕРТА: дерево 1 хранит только «уже \
+             употреблено», открытость между заходами не переносится [ВЕЩ]"
         );
         let (open, moving) = again.debug_door_state(door05).expect("door05 is a door");
         assert!(
-            open && moving,
-            "дверь едет к открытой фазе -- SetOpen при входе"
+            !open && !moving,
+            "никакого SetOpen при входе -- дверь стоит в загрузочном состоянии"
         );
         let cells = again.doors.cells().cells(door05).to_vec();
         assert!(
@@ -58142,7 +58191,370 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     .is_some_and(|hex| hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD))
             })
             .count();
-        assert_eq!(blocked, 0, "проходимость восстановлена вместе с визуалом");
+        assert_eq!(
+            blocked,
+            cells.len(),
+            "гексы двери запечатаны заново (seal_all): проходимость НЕ восстановлена"
+        );
+
+        // А вот мемо «уже вскрывали» -- пережило: повторный клик пускает без ключа.
+        assert!(
+            again.doors.was_used(door05),
+            "употребление помнится -- гейт «already used» пускает повторный клик без ключа"
+        );
+        assert_eq!(
+            again.doors.get(door4).map(|door| door.open),
+            Some(false),
+            "скрипто-открытая дверь при возврате ЗАПЕРТА: дерево 1 наполняет только клик \
+             (sub_57A960 ← sub_56FE80), скриптовые open() переигрываются триггерами заново \
+             (KDR-132, аудит 2026-09-10 §9)"
+        );
+    }
+
+    /// ⭐ Баг владельца #4 вживую: **клик-открытая ОБЫЧНАЯ дверь перезахода не переживает.**
+    /// `china_town door_02` (дверь к Сам-Ли, `use uo_maindoor`, без ключа, порог 0) —
+    /// наблюдение владельца 2026-09-22: «ушёл на другую карту, вернулся — дверь ОТКРЫТА»,
+    /// а в оригинале она закрыта и открывается кликом снова
+    /// (`docs/audit/2026-09-24-map-state-doors-and-phase-reseed.md` §3).
+    ///
+    /// Отряд приезжает с `h_house` (`load_arriving`): память не новая игра, мемо читается —
+    /// и всё равно дверь обязана стоять запертой с запечатанными гексами, `was_used` = true.
+    #[test]
+    fn a_click_opened_plain_door_relocks_on_reentry() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        crate::logic::door_memory::reset_for_tests();
+        let assets = Rc::new(Assets::new(base));
+        let source =
+            GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load stand-alone");
+        let squad = source.squad().clone();
+        assert!(!squad.is_empty(), "h_house даёт отряд для перехода");
+        drop(source);
+
+        // Заход №1: клик-открыть door_02 (обычная дверь -- порог 0, без ключа).
+        let mut china = GameScene::load_arriving(
+            Rc::clone(&assets),
+            "china_town",
+            Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            },
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("china_town must load with an incoming squad");
+        let door = "door_02";
+        let cells = china.doors.cells().cells(door).to_vec();
+        assert_eq!(
+            cells,
+            vec![(44, 78)],
+            "china_town names `{door}` on one cell"
+        );
+        let actor = select_a_body_with_wisdom(&mut china);
+        assert!(actor > 0, "нужен боец, способный открыть незапертую дверь");
+        let actor_number = china.selected.expect("помощник выделил бойца");
+        assert!(china.debug_teleport_body(actor_number, a_hex_beside(&china, &cells)));
+        let door_hex = china
+            .sealed_grid
+            .as_ref()
+            .and_then(|grid| grid.index(cells[0].0, cells[0].1))
+            .expect("the door hex exists");
+        china.debug_set_cursor_hex(Some(door_hex));
+        assert!(china.debug_use_at_cursor(), "клик открывает door_02");
+        assert_eq!(china.doors.get(door).map(|state| state.open), Some(true));
+        let squad = china.squad().clone();
+        drop(china);
+
+        // Заход №2: дверь ЗАПЕРТА, гексы запечатаны, мемо «уже вскрывали» на месте.
+        let again = GameScene::load_arriving(
+            assets,
+            "china_town",
+            Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            },
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("china_town must load with an incoming squad");
+        assert_eq!(
+            again.doors.get(door).map(|state| state.open),
+            Some(false),
+            "дверь к Сам-Ли заперта каждым заходом -- наблюдение владельца #4 [ВЕЩ]"
+        );
+        let sealed_solid = again
+            .sealed_grid
+            .as_ref()
+            .expect("china_town has a grid")
+            .hex(cells[0].0, cells[0].1)
+            .expect("the door hex exists")
+            .costs
+            .iter()
+            .filter(|&&cost| cost >= hex::MOVE_BLOCK_THRESHOLD)
+            .count();
+        assert_eq!(
+            sealed_solid,
+            crate::logic::grid::EDGES,
+            "все шесть рёбер двери запечатаны -- путь через проём закрыт"
+        );
+        assert!(
+            again.doors.was_used(door),
+            "мемо «уже вскрывали» пережило перезаход (дерево 1, sub_57A760)"
+        );
+    }
+
+    /// ⭐ Хвост бага #4: вскрытая С КЛЮЧОМ дверь (`china_town door_08` в канализацию,
+    /// `usekey=old_key`) на перезаходе открывается кликом БЕЗ ключа — гейт `sub_566F50`
+    /// коротит по «already used» (`sub_57A7F0`) раньше, чем ищет ключ: «дверь в канализацию
+    /// после первого вскрытия — открыта с первого хода каждого входа» (владелец, там же).
+    /// Ключ при первом вскрытии СПИСАН (`0x567226` — уничтожение предмета).
+    #[test]
+    fn a_used_door_opens_again_without_its_key() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        crate::logic::door_memory::reset_for_tests();
+        let assets = Rc::new(Assets::new(base));
+        let source =
+            GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load stand-alone");
+        let squad = source.squad().clone();
+        drop(source);
+
+        // Заход №1: вскрыть door_08 ключом old_key -- ключ обязан списаться.
+        let mut china = GameScene::load_arriving(
+            Rc::clone(&assets),
+            "china_town",
+            Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            },
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("china_town must load with an incoming squad");
+        let door = "door_08";
+        let cells = china.doors.cells().cells(door).to_vec();
+        assert_eq!(
+            cells,
+            vec![(36, 49), (37, 49)],
+            "china_town names `{door}` on two cells"
+        );
+        let actor = select_a_body_with_wisdom(&mut china);
+        assert!(actor > 0, "нужен боец, способный нести ключ");
+        let actor_number = china.selected.expect("помощник выделил бойца");
+        let key_slot = china
+            .body_mut(actor_number)
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                carried::Carried::Key("old_key".to_owned()),
+            )
+            .expect("the backpack has room");
+        assert!(china.debug_teleport_body(actor_number, a_hex_beside(&china, &cells)));
+        let door_hex = china
+            .sealed_grid
+            .as_ref()
+            .and_then(|grid| grid.index(cells[0].0, cells[0].1))
+            .expect("the door hex exists");
+        china.debug_set_cursor_hex(Some(door_hex));
+        assert!(china.debug_use_at_cursor(), "ключ вскрыл door_08");
+        assert_eq!(china.doors.get(door).map(|state| state.open), Some(true));
+        assert!(
+            china.body(actor_number).inventory.slot(key_slot).is_none(),
+            "ключ списан при вскрытии -- sub_566F50 уничтожает его"
+        );
+        let squad = china.squad().clone();
+        drop(china);
+
+        // Заход №2: ключа нет ни у кого -- дверь заперта, но мемо пускает клик БЕЗ ключа.
+        let mut again = GameScene::load_arriving(
+            assets,
+            "china_town",
+            Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            },
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("china_town must load with an incoming squad");
+        assert_eq!(
+            again.doors.get(door).map(|state| state.open),
+            Some(false),
+            "перезаход запер дверь (баг #4: открытость не переносится)"
+        );
+        let actor_number = again.selected.unwrap_or_else(|| {
+            select_a_body_with_wisdom(&mut again);
+            again.selected.expect("боец отряда выделен")
+        });
+        assert!(again.debug_teleport_body(actor_number, a_hex_beside(&again, &cells)));
+        let door_hex = again
+            .sealed_grid
+            .as_ref()
+            .and_then(|grid| grid.index(cells[0].0, cells[0].1))
+            .expect("the door hex exists");
+        again.debug_set_cursor_hex(Some(door_hex));
+        assert!(
+            again.debug_use_at_cursor(),
+            "уже вскрытая дверь открывается БЕЗ ключа: гейт коротит по was_used (sub_57A7F0)"
+        );
+        assert_eq!(again.doors.get(door).map(|state| state.open), Some(true));
+    }
+
+    // ==================== ⭐ Баг владельца #6b: решётка depot01a не вскрывается ====================
+    //
+    // Клетки решётки каморки Катрин на freezone несёт `ManObjName:griddoor`, а РАЗМЕЩЕНИЕ
+    // зовётся `depot01a` (`use=uo_backdoor, usekey=picklock`) — у оригинала реестр
+    // проходимости ключеван ИМЕНЕМ РАЗМЕЩЕНИЯ, и дверь всегда вскрывается отмычкой
+    // (`docs/audit/2026-09-24-map-state-doors-and-phase-reseed.md` §3). Порт собирал
+    // реестр только из `.grid`-имён — клик отказывал «no use property» (run.log:4983).
+
+    /// ⭐ Кейс-оракул фикса: клетки размещения дополнительно зарегистрированы под именем
+    /// размещения — `cells("depot01a")` это те же клетки, что `cells("griddoor")`
+    /// (флагированная половина решётки, единственная в реестре; вторая (3,26) —
+    /// нефлагированный след двойного имени, вне реестра по правилу волны 4-хвост).
+    #[test]
+    fn aliased_cells_equal_grid_cells() {
+        let Some(scene) = real_level("freezone") else {
+            return;
+        };
+        let alias = scene.doors.cells().cells("depot01a").to_vec();
+        let grid_name = scene.doors.cells().cells("griddoor").to_vec();
+        assert_eq!(
+            grid_name,
+            vec![(4, 26)],
+            "СТЕНД НЕ СОБРАЛСЯ: флагированная клетка решётки обязана быть в реестре"
+        );
+        assert_eq!(
+            alias, grid_name,
+            "имя размещения depot01a — псевдоним тех же клеток реестра, что и grid-имя \
+             griddoor: новых допусков нет, алиас указывает на существующие клетки"
+        );
+    }
+
+    /// ⭐ **Сам дефект: клик по depot01a с отмычкой вскрывает решётку.** До фикса — красный
+    /// (отказ «no use property», run.log:4983). Стенд: настоящий freezone, отряд с `h_house`,
+    /// в рюкзак бойца — `picklock` (ключ `usekey` размещения). Клик → подход → вскрытие →
+    /// рёбра клетки решётки открыты, отмычка списана (ключ уничтожается, `0x567226`).
+    #[test]
+    fn depot01a_is_clickable_and_pickable() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        install_triggerless_campaign();
+        crate::logic::door_memory::reset_for_tests();
+        let assets = Rc::new(Assets::new(base));
+        let source =
+            GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load stand-alone");
+        let squad = source.squad().clone();
+        assert!(!squad.is_empty(), "h_house даёт отряд для перехода");
+        drop(source);
+
+        let mut scene = GameScene::load_arriving(
+            assets,
+            "freezone",
+            Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            },
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("freezone must load with an incoming squad");
+        // Оракул спеки: клетки алиаса непусты и дверь «используема» со своей подписью.
+        let cells = scene.doors.cells().cells("depot01a").to_vec();
+        assert!(
+            !cells.is_empty(),
+            "клетки depot01a зарегистрированы алиасом"
+        );
+        assert!(
+            scene.doors.is_usable("depot01a", Some("uo_backdoor")),
+            "is_usable(depot01a, uo_backdoor) = true -- клик больше не отказывает"
+        );
+
+        // Актёр — боец ОТРЯДА (record = 0, сторона игрока) с мудростью не выше порога 150:
+        // у `depot01a` `usekey=picklock usewisdom=150`, и путь вскрытия — именно ключ
+        // (мудрость выше порога открыла бы дверь хакером, `Hacked`, без списания отмычки).
+        let actor_number = scene
+            .bodies()
+            .find(|(_, placement)| {
+                placement.record == 0
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && placement.wisdom > 0
+                    && placement.wisdom <= 150
+            })
+            .map(|(number, _)| number)
+            .expect("СТЕНД НЕ СОБРАЛСЯ: в отряде обязан быть боец обычной мудрости");
+        scene.selected = Some(actor_number);
+        let key_slot = scene
+            .body_mut(actor_number)
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                carried::Carried::Key("picklock".to_owned()),
+            )
+            .expect("the backpack has room");
+        assert!(scene.debug_teleport_body(actor_number, a_hex_beside(&scene, &cells)));
+        assert!(
+            scene.debug_use_object("depot01a"),
+            "клик по depot01a съеден (подход/вскрытие), а не отказ «no use property»"
+        );
+        assert_eq!(
+            scene.doors.get("depot01a").map(|state| state.open),
+            Some(true),
+            "решётка вскрыта отмычкой"
+        );
+        assert!(
+            scene.body(actor_number).inventory.slot(key_slot).is_none(),
+            "отмычка списана при вскрытии -- ключ уничтожается (sub_566F50)"
+        );
+        let open_edges = scene
+            .sealed_grid
+            .as_ref()
+            .expect("freezone has a grid")
+            .hex(cells[0].0, cells[0].1)
+            .expect("the grille cell exists")
+            .costs
+            .iter()
+            .filter(|&&cost| cost < hex::MOVE_BLOCK_THRESHOLD)
+            .count();
+        assert_eq!(
+            open_edges,
+            crate::logic::grid::EDGES,
+            "все рёбра клетки решётки открыты -- проход к каморке Катрин свободен"
+        );
     }
 
     /// ⭐ B0.2 end to end on shipped data: `h_house`'s `door2` is `usekey=picklock usewisdom=60`,

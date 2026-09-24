@@ -831,13 +831,13 @@ impl SpawnRules<'_> {
     /// который формула сложности читает слотом 4 Count (`[ДИЗ 0x50DA6E: call [eax+0x10]]`) и
     /// ДОПОЛНЯЕТ при промахе (find-or-create, `[ДИЗ 0x579199]`). Уровневая загрузка проходит с
     /// живым счётчиком сцены; `spawnz` — с пустой заглушкой, до ветки формулы дело не доходит
-    /// (пятого правила в его списке нет). `level`/`phase` — ключи Count: имя карты (добавка
-    /// порта вместо секций `saves\levels.dat`) и поколение — фаза кампании.
+    /// (пятого правила в его списке нет). Ключ Count — `(kind, people, label, zone)` без имени
+    /// карты и без поколений: список глобальный на процесс, поле поколения — константа спящего
+    /// события 4 **[ВЕЩ]** (баг владельца #6a, разбор 2026-09-24).
     fn quantity_for(
         self,
         entry: &SpawnEntry,
         level: &str,
-        phase: i32,
         counters: &mut crate::logic::kills::KillCounters,
     ) -> Option<u32> {
         match self {
@@ -873,12 +873,10 @@ impl SpawnRules<'_> {
                 // Четвёртое (`DoNotSpawnKilledVehicles`, kind 512) списком не переносилось:
                 // убитая техника поимённо не запоминается, killed техники всегда 0.
                 let killed = counters.count(
-                    level,
                     crate::logic::kills::spawn_kind_of(entry.section),
                     &entry.people,
                     &entry.label,
                     &entry.zone,
-                    phase,
                 );
                 // ⭐ Диагностика живого дефекта «Лор снова жив» (2026-09): вычитание из
                 // расстановки. Печатается ТОЛЬКО когда счётчик ненулевой — обычные загрузки
@@ -886,8 +884,7 @@ impl SpawnRules<'_> {
                 // кортежем, каким его писала смерть (`kill counter on_death`).
                 if killed > 0 {
                     eprintln!(
-                        "kdr level {level}: kill counter -- {}.{}/{} gen {phase} killed \
-                         {killed}: {} -> {}",
+                        "kdr level {level}: kill counter -- {}.{}/{} killed {killed}: {} -> {}",
                         entry.people,
                         entry.label,
                         entry.zone,
@@ -1194,7 +1191,7 @@ fn populate_with_rules(
             // seated: a record a veto rule claims places nothing and never reaches the zone
             // lookup below. Порядок правил — оригинальный: teammates, heroes, traders,
             // vehicles (не переносилось), формула сложности — всё внутри [`SpawnRules::quantity_for`].
-            let Some(wanted) = rules.quantity_for(entry, &table.level, phase, counters) else {
+            let Some(wanted) = rules.quantity_for(entry, &table.level, counters) else {
                 continue;
             };
             if !person_is_known(people, entry.section, &entry.people) {
@@ -2587,8 +2584,9 @@ mod tests {
 
     /// A death between two loads must shrink the placed count: OnDeath bumped the record the
     /// first load created (Count is find-or-create, `[ДИЗ 0x579199]`), and the second load's
-    /// Count reads 1 back. The keys -- `people`/`label`/`zone`/level/generation -- are exactly
-    /// the entry's columns, which is the point of [`PlacedCharacter::zone`] and
+    /// Count reads 1 back. The keys -- `people`/`label`/`zone` (без имени карты и поколений:
+    /// список глобальный на процесс, поколение — константа спящего события 4 [ВЕЩ]) -- are
+    /// exactly the entry's columns, which is the point of [`PlacedCharacter::zone`] and
     /// `PopulationPlacement`'s `label`/`spawn_zone` snapshots.
     #[test]
     fn a_death_between_loads_is_subtracted_by_the_formula() {
@@ -2615,9 +2613,7 @@ mod tests {
         assert_eq!(first.placed.len(), 2, "total = ceil(2 * 0.8)");
 
         // One body dies on this map.
-        kills
-            .counters
-            .on_death("test", "loris", "ss_p", "loris1", 0);
+        kills.counters.on_death("loris", "ss_p", "loris1");
 
         let mut rng = Lehmer::new(11);
         let mut occupied = Occupancy::new(grid.hexes.len());
@@ -2693,19 +2689,13 @@ mod tests {
         // The counter path: both bodies died, and the tail returns ONE.
         let mut counter_only = crate::logic::kills::Kills::new();
         counter_only.counters.count(
-            "test",
             crate::logic::kills::TRADERS_SPAWN_KIND,
             "doshi",
             "ss_p",
             "loris1",
-            0,
         );
-        counter_only
-            .counters
-            .on_death("test", "doshi", "ss_p", "loris1", 0);
-        counter_only
-            .counters
-            .on_death("test", "doshi", "ss_p", "loris1", 0);
+        counter_only.counters.on_death("doshi", "ss_p", "loris1");
+        counter_only.counters.on_death("doshi", "ss_p", "loris1");
         let mut rng = Lehmer::new(11);
         let mut occupied = Occupancy::new(grid.hexes.len());
         let tailed = populate_into_with_difficulty(

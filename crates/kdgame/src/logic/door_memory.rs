@@ -1,85 +1,63 @@
-//! «Какие двери этой карты уже открыты» — сессионная память кампании, KDR-115.
+//! «Что уже употребляли в этой партии» — глобальное дерево имён `level_objects_data`, KDR-115.
 //!
-//! # Оригинал — `saves\levels.dat`, кусок `level_objects_data`
+//! # Оригинал — дерево 1 `dword_710EE8` (`sub_57A760`)
 //!
-//! Состояние карты между заходами оригинал держит в файле
-//! `<профиль>\saves\levels.dat`, секция на имя карты, четыре именованных куска
-//! (`sub_50FD80`, [ДИЗ] — `docs/audit/recon-revisit-phase-and-one-shot-triggers.md` §2.1–2.3):
-//! пишется при уходе с карты (событие 0 спавнера), читается при входе (событие 1),
-//! пересоздаётся пустым на новой игре и при смене эпизода (`sub_5106E0`).
+//! Процессный синглтон с RB-деревом ИМЁН — **одно на весь процесс, без деления по картам**.
+//! Наполняет только клик-путь (`sub_57A960`, чей единственный вызывающий — `sub_56FE80`,
+//! завершение употребления объекта кликом). Скриптовые `open()` (`PoL::DoorAct`) и
+//! взрыв-`ForceOpen` дерево НЕ наполняют (KDR-132): катсценные двери переигрываются
+//! триггерами `_doors.act`, взрывом открытые снова запираются.
 //!
-//! Двери живут в куске `level_objects_data` — процессном синглтоне `dword_710EE8`
-//! (`sub_57A760`) с двумя RB-деревьями. Сериализация — `sub_57A810` [ДИЗ, idalib 2026-09-07]:
-//!
-//! * **запись**: по каждому имени дерева 1 — один байт `sub_522C10(имя)` =
-//!   «фаза `DynObject+2200` найденной по имени сущности > 0.5», то есть «открыта»;
-//! * **чтение**: по каждому имени дерева 1 — байт из потока → `sub_524280(имя, байт)`:
-//!   найти сущность по имени и позвать `sub_4367F0` (`Entity::SetOpen`, слот 4) —
-//!   булево `+8`, анимация и РЁБРА СЕТКИ восстанавливаются одним вызовом;
-//!   сущности нет — байт выбрасывается (у порта: имени нет в реестре дверей —
-//!   [`crate::logic::doors::Doors::set_open`] отвечает `None` и пропускается);
-//! * **наполнение дерева 1** — `sub_57A960`, и у него ЕДИНСТВЕННЫЙ вызывающий во всём
-//!   `.text`, `sub_56FE80` — завершение употребления объекта кликом. Скриптовые
-//!   `open()` (`PoL::DoorAct`) и взрыв-`ForceOpen` дерево НЕ наполняют: клик-открытые
-//!   двери между заходами помнит файл, скриптовые переоткрываются повтором триггеров
-//!   (`Scripts/acts/_doors.act`: `nturns = N : open(X)`, ключевые — по счётчикам
-//!   `on_use : inc`), взрывом открытые снова запираются.
+//! **Открытость между заходами НЕ переносится.** Файловая часть `levels.dat` пишется при
+//! уходе с карты и читается при входе ТОЛЬКО при совпадении имени со скользящей секцией —
+//! на нормальных перезаходах чтение мимо, восстановление фаз (`sub_524280` → `Entity::SetOpen`)
+//! не исполняется, и обычная клик-открытая дверь запирается каждый заход — **[ВЕЩ]**, живой
+//! тест владельца 2026-09-24 + наблюдение #4 (дверь к Сам-Ли),
+//! `docs/audit/2026-09-24-map-state-doors-and-phase-reseed.md` §3. «Навсегда открытой» дверь
+//! делают только счётчики `_doors.act` (`nturns = 1 & C > 0 : open`). Поэтому порт хранит
+//! и восстанавливает при входе ровно одну половину — мемо «уже употреблено», на котором
+//! коротит гейт употребления (`sub_566F50`/`sub_57A7F0`: вскрытая с ключом дверь открывается
+//! снова без ключа, ящик отвечает «пусто» без повторного лута).
 //!
 //! `+400` (форсированное открытие) файлом не переносится — пишут его только
 //! конструктор `sub_436100` (0) и `sub_4368E0` (1).
 //!
 //! # Порт
 //!
-//! Сейв-системы нет (KDR-61), поэтому память — thread-local на время запуска, по образцу
-//! [`crate::logic::kills`] (`KILLS`): ключ `(имя карты, имя двери)`, значение — «открыта»,
-//! плюс имена употреблённых объектов (≈ дерево 1 и семантика `sub_566F50` «already used»).
-//!
-//! ⭐ **KDR-132 (аудит 2026-09-10-behavior-parity §9):** наполнение сужено до оригинального
-//! набора событий — память пишут ТОЛЬКО клик-мутации (состояние `record_open` из
-//! `apply_object_use` и `record_used`); скриптовые `open()` (`GameScene::door`) раньше
-//! писались тоже — названное расхождение убрано: катсценная дверь на повторном входе стоит
-//! запертой до положенного триггера (дверь бара). Взрыв (`force_open`) память не наполняет
-//! — как у оригинала.
+//! Множество — thread-local на время запуска, по образцу [`crate::logic::kills`]
+//! (`KILLS`): ключ — имя объекта в нижнем регистре. Чистит только новая игра
+//! (`sub_579D50`); смена эпизода и обычные входы память не трогают (файловая
+//! `levels.dat`-половина при смене эпизода стирается отдельно —
+//! [`crate::logic::levels_dat::erase`]).
 
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-/// Память одной карты: какие двери открыты и какие объекты уже употреблялись.
-///
-/// **`doors` не «список дверей карты», а список ТРОНУТЫХ**: имя попадает сюда в момент
-/// первой мутации и переживает закрытие (`open = false` тоже запись) — так `levels.dat`
-/// отличает «закрыта, потому что никто не трогал» от «закрыта, потому что закрыли».
+/// Вся память процесса — одно глобальное множество употреблённых имён ≙ дерево 1
+/// `dword_710EE8` (`sub_57A760`). ⭐ KDR-147 P9 волна 2: serde — синглтон целиком ЕСТЬ кусок
+/// сейва `logic_objects_mgr` (проект `2026-09-20-saves-design.md` §1.1/§2.2, отступление
+/// R-2: вместо пары `<слот>`+`levels.dat` память едет в самом сейве).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LevelMemory {
-    /// Имя двери (нижний регистр, как ключ [`crate::logic::doors::Doors`]) → открыта?
-    pub doors: BTreeMap<String, bool>,
-    /// Имена употреблённых объектов ≙ дерево 1 `dword_710EE8` — то, на что отвечает
-    /// «already used» гейта употребления ([`crate::logic::doors::use_permission`]).
+pub struct Memory {
+    /// Имена употреблённых объектов (нижний регистр) — то, на что отвечает «already used»
+    /// гейт употребления ([`crate::logic::doors::use_permission`] по
+    /// [`crate::logic::doors::Doors::was_used`]).
     pub used: BTreeSet<String>,
 }
 
-impl LevelMemory {
-    /// Пустая память новой карты.
+impl Memory {
+    /// Пустая память новой партии.
     #[must_use]
-    pub fn new() -> LevelMemory {
-        LevelMemory::default()
+    pub fn new() -> Memory {
+        Memory::default()
     }
 
-    /// Ни одной тронутой двери и ни одного употреблённого объекта.
+    /// Ни одного употреблённого объекта.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.doors.is_empty() && self.used.is_empty()
+        self.used.is_empty()
     }
-}
-
-/// Вся память процесса — синглтон `dword_710EE8` целиком: карта → её [`LevelMemory`].
-/// ⭐ KDR-147 P9 волна 2: serde — синглтон целиком ЕСТЬ кусок сейва `logic_objects_mgr`
-/// (проект `2026-09-20-saves-design.md` §1.1/§2.2, отступление R-2: вместо пары
-/// `<слот>`+`levels.dat` память карт едет в самом сейве).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Memory {
-    pub levels: BTreeMap<String, LevelMemory>,
 }
 
 thread_local! {
@@ -105,59 +83,39 @@ pub fn is_started() -> bool {
     DOOR_MEMORY.with(|cell| cell.borrow().is_some())
 }
 
-/// Записать состояние двери карты — upsert по `(карта, имя)`. Ровно один писатель на
-/// каждую мутацию двери сцены — КЛИК-употребление ([`crate::logic::doors::Doors::toggle`]
-/// из `GameScene::apply_object_use`): дерево 1 `levels.dat` наполняет только `sub_57A960`,
-/// чей единственный вызывающий — `sub_56FE80`. Скриптовые `open()` (`GameScene::door`)
-/// и взрыв (`force_open`) память НЕ пишут (KDR-132): катсценные двери переигрываются
-/// триггерами, взрывом открытая снова запирается. Восстановление при входе через память
-/// НЕ пишет (вызывает [`crate::logic::doors::Doors::set_open`] напрямую, мимо сцены).
-pub fn record_open(level: &str, door: &str, open: bool) {
+/// Отметить объект употреблённым ≙ `sub_57A960` (insert-if-absent) в дереве 1 — ЕДИНСТВЕННЫЙ
+/// писатель клик-употребление ([`crate::logic::doors::Doors::toggle`] из
+/// `GameScene::apply_object_use`). Скриптовые `open()` (`GameScene::door`) и взрыв
+/// (`force_open`) память НЕ пишут (KDR-132). Имя — глобальное, без карты: «used door_02»
+/// с china_town действует на любом уровне с тем же именем объекта, как дерево оригинала.
+pub fn record_used(name: &str) {
     with(|memory| {
-        memory
-            .levels
-            .entry(level.to_owned())
-            .or_default()
-            .doors
-            .insert(door.to_ascii_lowercase(), open);
+        memory.used.insert(name.to_ascii_lowercase());
     });
 }
 
-/// Отметить объект употреблённым ≙ `sub_57A960` (insert-if-absent) в дереве 1.
-pub fn record_used(level: &str, door: &str) {
-    with(|memory| {
-        memory
-            .levels
-            .entry(level.to_owned())
-            .or_default()
-            .used
-            .insert(door.to_ascii_lowercase());
-    });
-}
-
-/// Снимок памяти одной карты — то, что читает вход на карту (`sub_50FD80(0)`).
+/// Употреблён ли объект с этим именем в этой партии ≙ `sub_57A7F0(sub_57A760(), name)`.
 #[must_use]
-pub fn level_snapshot(level: &str) -> LevelMemory {
-    with(|memory| {
-        memory
-            .levels
-            .get(level)
-            .cloned()
-            .unwrap_or_else(LevelMemory::new)
-    })
+pub fn was_used(name: &str) -> bool {
+    with(|memory| memory.used.contains(&name.to_ascii_lowercase()))
 }
 
-/// ≙ `Kills::begin_level`: смена эпизода пересоздаёт `levels.dat` пустым
-/// (`sub_5106E0`, событие 1) — вся память дверей стирается.
-pub fn begin_level(episode_changed: bool) {
-    if episode_changed {
-        DOOR_MEMORY.with(|cell| {
-            *cell.borrow_mut() = None;
-        });
-    }
+/// Снимок множества употреблённых имён — то, что читает вход на карту (восстановление
+/// «already used» у реестра дверьей сцены, `sub_50FD80(0)`).
+#[must_use]
+pub fn used_names() -> BTreeSet<String> {
+    with(|memory| memory.used.clone())
 }
 
-/// ≙ `sub_579D50` на новой игре / `Kills::reset_for_new_game`: вся память пуста.
+/// Вход в уровень (в том числе со сменой эпизода) память НЕ трогает: дерево 1 чистит только
+/// новая игра (`sub_579D50`). Смена эпизода у оригинала пересоздаёт пустым лишь ФАЙЛ
+/// `levels.dat` (`sub_5106E0`) — этим занимается [`crate::logic::levels_dat::erase`].
+/// Сигнатура хранит аргумент места — документирует шину, код в нём не нуждается.
+pub fn begin_level(_episode_changed: bool) {
+    // Намеренно пусто: множество употреблений живёт всю партию.
+}
+
+/// ≙ `sub_579D50` на новой игре / `Kills::reset_for_new_game`: память пуста.
 pub fn reset_for_new_game() {
     DOOR_MEMORY.with(|cell| {
         *cell.borrow_mut() = None;
@@ -175,88 +133,61 @@ pub fn reset_for_tests() {
 mod tests {
     use super::*;
 
-    /// Запись и чтение по `(карта, дверь)`; чужая карта и чужая дверь не протекают.
+    /// Множество имён глобально: ключ — само имя, в нижнем регистре; повтор — не копит.
     #[test]
-    fn memory_is_keyed_by_level_and_door() {
+    fn used_names_accumulate_as_one_global_set() {
         reset_for_tests();
         assert!(
-            level_snapshot("h_house").is_empty(),
-            "свежий синглтон пуст -- levels.dat новой игры"
+            with(|memory| memory.is_empty()),
+            "свежий синглтон пуст -- дерево 1 новой игры"
         );
-
-        record_open("h_house", "Door05", true);
-        record_open("h_house", "door2", false);
-        record_open("prison", "door_entr_01", true);
-
-        let h_house = level_snapshot("h_house");
-        assert_eq!(
-            h_house.doors.get("door05"),
-            Some(&true),
-            "ключ в нижнем регистре"
-        );
-        assert_eq!(
-            h_house.doors.get("door2"),
-            Some(&false),
-            "закрытие тоже запись"
-        );
-        assert_eq!(h_house.doors.len(), 2);
-        assert_eq!(
-            level_snapshot("prison").doors.get("door_entr_01"),
-            Some(&true)
-        );
-        assert!(
-            level_snapshot("china_town").is_empty(),
-            "карта без записей -- пустая память, не чужая"
-        );
-
-        // Повторная мутация той же двери перезаписывает, а не копит.
-        record_open("h_house", "door05", false);
-        assert_eq!(level_snapshot("h_house").doors.get("door05"), Some(&false));
+        record_used("door_02");
+        record_used("Door_02");
+        record_used("bmachine");
+        with(|memory| {
+            assert_eq!(
+                memory.used.len(),
+                2,
+                "одно имя в двух регистрах -- одна запись"
+            );
+            assert!(memory.used.contains("door_02") && memory.used.contains("bmachine"));
+        });
+        assert!(was_used("DOOR_02"), "проверка тоже в нижнем регистре");
+        assert!(!was_used("poster_05"), "чужого имени нет");
     }
 
-    /// Употреблённые объекты копятся как множество (insert-if-absent, `sub_57A960`)
-    /// и не мешают состоянию дверей.
+    /// ⭐ «used door_02» с china_town действует на любом уровне с тем же именем объекта —
+    /// у дерева 1 нет деления по картам (`sub_57A760`), единственный ключ — имя.
     #[test]
-    fn used_names_accumulate_as_a_set() {
+    fn used_memo_is_global_by_name() {
         reset_for_tests();
-        record_used("h_house", "door2");
-        record_used("h_house", "Door2");
-        record_used("h_house", "door05");
-        let h_house = level_snapshot("h_house");
+        // Употребление «на china_town»...
+        record_used("door_02");
+        // ...видно «на sewer» и «на h_house» — имя то же, партия та же.
+        assert!(was_used("door_02"));
         assert_eq!(
-            h_house.used.len(),
-            2,
-            "одно имя в двух регистрах -- одна запись"
+            used_names(),
+            ["door_02"].into_iter().map(str::to_owned).collect(),
+            "снимок несёт ровно глобальное множество"
         );
-        assert!(h_house.used.contains("door2") && h_house.used.contains("door05"));
-        assert!(h_house.doors.is_empty(), "used не пишет состояние двери");
     }
 
-    /// Смена эпизода и новая игра стирают всё (`levels.dat` пересоздаётся пустым);
-    /// обычный вход на карту память не трогает.
+    /// Смена эпизода и обычный вход память НЕ стирают — только новая игра
+    /// (`sub_579D50`); файловая половина (`levels.dat`) при смене эпизода стирается
+    /// отдельно и к этому множеству отношения не имеет.
     #[test]
-    fn episode_change_and_new_game_wipe_but_a_normal_entry_does_not() {
+    fn episode_change_and_a_normal_entry_do_not_wipe_but_a_new_game_does() {
         reset_for_tests();
-        record_open("h_house", "door05", true);
-        record_used("h_house", "door2");
+        record_used("door_02");
 
         begin_level(false);
-        assert!(
-            !level_snapshot("h_house").is_empty(),
-            "обычный вход ничего не стирает"
-        );
-
         begin_level(true);
         assert!(
-            level_snapshot("h_house").is_empty(),
-            "смена эпизода -- levels.dat пересоздаётся пустым"
+            was_used("door_02"),
+            "входы и смена эпизода множество держат"
         );
 
-        record_open("h_house", "door05", true);
         reset_for_new_game();
-        assert!(
-            level_snapshot("h_house").is_empty(),
-            "новая игра чистит всё"
-        );
+        assert!(with(|memory| memory.is_empty()), "новая игра чистит всё");
     }
 }
