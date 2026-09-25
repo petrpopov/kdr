@@ -3825,6 +3825,116 @@ impl LightningSystem {
     }
 }
 
+/// ⭐ W3.11: `PlasmaBeamEffect` (id 36) -- «плазменный луч» (система
+/// `trace_plasma_beam`). Разведка (ctor `sub_4DCEE0` снят дизассемблером idalib;
+/// vtable `0x68B44C`; фабрика SHOT `sub_49F010` case 0x24 -- БЕЗ ветки полёта:
+/// выстрельный ответ нулевой, «мгновенный прилёт»):
+///
+/// * **парсер `sub_4CAFC0` case 36**: колонки `WidthSource WidthTarget
+///   LifeTime`; пак: +1C WidthSource, +20 WidthTarget, +24 LifeTime.
+/// * **ctor `sub_4DCEE0`**: from→+70, to→+7C, LifeTime→+88, WidthTarget→+90,
+///   WidthSource→+94.
+/// * **слот 10 `sub_4DEC70`** (старт): старт-часы +108; dir =
+///   `normalize(to − from)`→+152..+160; вершины ленты инициализируются UV
+///   (`+140·0.5` -- половинная ширина в UV-координатах).
+/// * **слот 1 `sub_4DE750`** (тик): `elapsed ≥ LifeTime` -- байт +176.
+/// * **драу `sub_4DE270`** (слот 2 через `sub_4DE270(this)`): ОДНА лента
+///   from→to; поперечина = `cross(dir, ось камеры)·WidthSource` -- КАМЕРА-фейсинг
+///   (базис из камеры, как билборды).
+/// * **слот 4 `sub_4DDD90`**: `return байт +176`.
+///
+/// ⚠️ [ВЫВ] Камера-фейсинг поперечины портом не воспроизводится: лента рисуется
+/// `SpriteOrientation::Segment` с мировым up (`particle_pass`, как `LineEffect`) --
+/// полуширины концов `WidthSource`/`WidthTarget` и длина дистанции верны.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlasmaBeamSystem {
+    /// `WidthSource` -- полуширина у стрелка (ctor +94).
+    width_source: f32,
+    /// `WidthTarget` -- полуширина у цели (ctor +90).
+    width_target: f32,
+    /// `LifeTime` (ctor +88).
+    life_time: f32,
+    from: [f32; 3],
+    to: [f32; 3],
+    /// `normalize(to − from)` (слот 10 → +152).
+    dir: [f32; 3],
+    /// Старт-часы (слот 10, первым тиком). `None` -- ленты ещё нет.
+    started_at: Option<f32>,
+}
+
+impl PlasmaBeamSystem {
+    #[must_use]
+    pub fn new(
+        width_source: f32,
+        width_target: f32,
+        life_time: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Self {
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let norm = (dx * dx + dy * dy + dz * dz).sqrt().max(f32::EPSILON);
+        Self {
+            width_source,
+            width_target,
+            life_time,
+            from,
+            to,
+            dir: [dx / norm, dy / norm, dz / norm],
+            started_at: None,
+        }
+    }
+
+    /// Слот 4 (`sub_4DDD90`, байт +176): взводится тиком при `t ≥ LifeTime`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.life_time)
+    }
+
+    pub fn update(&mut self, now: f32) {
+        if self.started_at.is_none() {
+            self.started_at = Some(now);
+        }
+    }
+
+    /// ОДНА лента from→to (драу `sub_4DE270`): полуширины `WidthSource` у
+    /// стрелка и `WidthTarget` у цели, длина -- дистанция выстрела.
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let Some(start) = self.started_at else {
+            return Vec::new();
+        };
+        if now - start >= self.life_time {
+            return Vec::new();
+        }
+        let dx = self.to[0] - self.from[0];
+        let dy = self.to[1] - self.from[1];
+        let dz = self.to[2] - self.from[2];
+        let length = (dx * dx + dy * dy + dz * dz).sqrt();
+        vec![ParticleSprite {
+            position: [
+                (self.from[0] + self.to[0]) * 0.5,
+                (self.from[1] + self.to[1]) * 0.5,
+                (self.from[2] + self.to[2]) * 0.5,
+            ],
+            size: length,
+            color: [1.0; 4],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            orientation: SpriteOrientation::Segment {
+                axis: self.dir,
+                length,
+                width_first: self.width_source,
+                width_second: self.width_target,
+            },
+        }]
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.started_at.map_or(0, |_| 1)
+    }
+}
+
 /// ⭐ W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
 /// модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут
 /// НЕ текстуру: `item.skel` -- скелет, соседняя колонка -- скин `what_is.skin`).
@@ -4122,6 +4232,8 @@ pub enum ParticleSystem {
     FlyCylinder(FlyCylinderSystem),
     /// ⭐ W3.11: id 37 -- «молния» электровинтовки (ветви-ломаные).
     Lightning(LightningSystem),
+    /// ⭐ W3.11: id 36 -- «плазменный луч» (лента from→to).
+    PlasmaBeam(PlasmaBeamSystem),
     /// ⭐ W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
@@ -4182,6 +4294,8 @@ impl ParticleSystem {
                 | "FlyCylinderEffect"
                 // ⭐ W3.11: молния электровинтовки.
                 | "LightningEffect"
+                // ⭐ W3.11: плазменный луч.
+                | "PlasmaBeamEffect"
                 // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
                 // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
@@ -4580,6 +4694,15 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
+            // ⭐ W3.11 id 36: плазменный луч -- ctor `sub_4DCEE0`; колонки
+            // `WidthSource WidthTarget LifeTime`.
+            "PlasmaBeamEffect" => Some(Self::PlasmaBeam(PlasmaBeamSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                origin,
+                to,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -4635,6 +4758,7 @@ impl ParticleSystem {
             Self::LineBall(system) => system.update(now),
             Self::FlyCylinder(system) => system.update(now),
             Self::Lightning(system) => system.update(now),
+            Self::PlasmaBeam(system) => system.update(now),
             Self::ModelTracer(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
@@ -4667,6 +4791,7 @@ impl ParticleSystem {
             Self::LineBall(system) => system.sprites(now),
             Self::FlyCylinder(system) => system.sprites(now),
             Self::Lightning(system) => system.sprites(now),
+            Self::PlasmaBeam(system) => system.sprites(now),
             Self::ModelTracer(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
@@ -4710,6 +4835,7 @@ impl ParticleSystem {
             Self::LineBall(system) => system.particle_count(),
             Self::FlyCylinder(system) => system.particle_count(),
             Self::Lightning(system) => system.particle_count(),
+            Self::PlasmaBeam(system) => system.particle_count(),
             Self::ModelTracer(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
@@ -4760,6 +4886,8 @@ impl ParticleSystem {
             Self::FlyCylinder(_) => None,
             // ⭐ W3.11: молния живёт LifeTime (слот 4 -- тот же порог).
             Self::Lightning(system) => Some(system.life_time),
+            // ⭐ W3.11: луч горит LifeTime (слот 4 -- тот же порог).
+            Self::PlasmaBeam(system) => Some(system.life_time),
             // ⭐ W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
             // жизни нет.
             Self::ModelTracer(_) => None,
@@ -4788,6 +4916,7 @@ impl ParticleSystem {
             Self::Shield(system) => system.is_exhausted(now),
             Self::LineBall(system) => system.is_exhausted(now),
             Self::Lightning(system) => system.is_exhausted(now),
+            Self::PlasmaBeam(system) => system.is_exhausted(now),
             Self::ModelTracer(system) => system.is_exhausted(now),
             _ => false,
         }
@@ -4841,6 +4970,7 @@ impl ParticleSystem {
             | Self::LineBall(_)
             | Self::FlyCylinder(_)
             | Self::Lightning(_)
+            | Self::PlasmaBeam(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -4875,6 +5005,7 @@ impl ParticleSystem {
             | Self::LineBall(_)
             | Self::FlyCylinder(_)
             | Self::Lightning(_)
+            | Self::PlasmaBeam(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -5172,6 +5303,8 @@ mod tests {
             "FlyCylinderEffect",
             // ⭐ W3.11: молния электровинтовки.
             "LightningEffect",
+            // ⭐ W3.11: плазменный луч.
+            "PlasmaBeamEffect",
             // ⭐ W3.7: круговой хвост.
             "TailCircleEffect",
             // ⭐ W3.6: хвост гранаты по дуге.
@@ -6765,5 +6898,93 @@ mod tests {
         system.update(1.0);
         assert!(system.is_exhausted(1.0));
         assert!(system.sprites(1.0).is_empty());
+    }
+    /// ⭐ W3.11: шипнутая строка `trace_plasma_beam`, слой `PlasmaBeamEffect` (verbatim).
+    fn plasma_beam_row() -> EffectDef {
+        def(
+            "PlasmaBeamEffect",
+            "tracer_plasma_beam",
+            &["0.2", "0.2", "2.0"],
+        )
+    }
+
+    /// ⭐ W3.11: «плазменный луч» парсит СВОИ колонки `WidthSource WidthTarget
+    /// LifeTime` (парсер case 36; пак +1C..+24). id 36 -- только SHOT, фабрика
+    /// (`sub_49F010` case 0x24) отвечает НУЛЁМ («мгновенный прилёт» -- штатно).
+    #[test]
+    fn a_plasma_beam_row_parses_its_columns() {
+        assert!(ParticleSystem::implements_class("PlasmaBeamEffect"));
+        assert!(OverloadIds::SHOT.contains(&36), "id 36 в SHOT");
+        for (name, set) in [
+            ("GROUND", OverloadIds::GROUND.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(!set.contains(&36), "id 36 не входит в {name}");
+        }
+        let system =
+            ParticleSystem::from_def(&plasma_beam_row(), [0.0; 3], [10.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped plasma-beam row parses");
+        let ParticleSystem::PlasmaBeam(beam) = &system else {
+            panic!("луч строится как PlasmaBeam: {system:?}");
+        };
+        assert_eq!(system.life_time(), Some(2.0));
+        assert!(system.sprites(0.0).is_empty(), "до старта пусто");
+        assert_eq!(beam.particle_count(), 0);
+    }
+
+    /// ⭐ W3.11: ОДНА лента from→to (драу `sub_4DE270`: поперечина =
+    /// cross(dir, ось камеры)·ширина -- камера-фейсинг; слот 1 `sub_4DE750`:
+    /// байт +176 при `t ≥ LifeTime`). Полуширины концов -- колонки
+    /// `WidthSource`/`WidthTarget` (трапеция, как `LineEffect`).
+    #[test]
+    fn a_plasma_beam_stretches_one_ribbon_from_source_to_target() {
+        let mut system =
+            ParticleSystem::from_def(&plasma_beam_row(), [0.0; 3], [10.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped plasma-beam row parses");
+        system.update(0.0);
+        let sprites = system.sprites(0.0);
+        assert_eq!(sprites.len(), 1, "одна лента");
+        assert_eq!(system.particle_count(), 1);
+        let sprite = sprites[0];
+        let SpriteOrientation::Segment {
+            axis,
+            length,
+            width_first,
+            width_second,
+        } = sprite.orientation
+        else {
+            panic!("луч -- лента: {:?}", sprite.orientation);
+        };
+        assert!((axis[0] - 1.0).abs() < 1e-5, "ось вдоль выстрела: {axis:?}");
+        assert!((length - 10.0).abs() < 1e-4, "длина = дистанция");
+        assert!((width_first - 0.2).abs() < 1e-6, "WidthSource у головы");
+        assert!((width_second - 0.2).abs() < 1e-6, "WidthTarget у цели");
+        assert_eq!(sprite.color, [1.0; 4], "белый, полный UV");
+        assert_eq!(sprite.uv, [0.0, 0.0, 1.0, 1.0]);
+        // Конец: t ≥ LifeTime = 2.0 -- слот 4 (байт +176).
+        system.update(2.0);
+        assert!(system.is_exhausted(2.0));
+        assert!(system.sprites(2.0).is_empty());
+        // Трапеция: разные полуширины концов читаются каждая в свою колонку.
+        let tapered = def(
+            "PlasmaBeamEffect",
+            "tracer_plasma_beam",
+            &["0.1", "0.3", "1.0"],
+        );
+        let mut system =
+            ParticleSystem::from_def(&tapered, [0.0; 3], [10.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("tapered beam parses");
+        system.update(0.0);
+        let SpriteOrientation::Segment {
+            width_first,
+            width_second,
+            ..
+        } = system.sprites(0.0).first().map(|s| s.orientation).unwrap()
+        else {
+            panic!("лента");
+        };
+        assert_eq!((width_first, width_second), (0.1, 0.3));
     }
 }

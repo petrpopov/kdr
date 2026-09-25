@@ -1793,6 +1793,60 @@ fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
 }
 
 /// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
+/// шипнутая система с `PlasmaBeamEffect`-слоем (id 36, «плазменный луч») обязана:
+/// (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
+/// (колонки `WidthSource WidthTarget LifeTime`). Sabotage: убрать
+/// `"PlasmaBeamEffect"` из `ParticleSystem::implements_class` — недорисовка растёт,
+/// тест красный.
+#[test]
+fn every_shipped_plasma_beam_system_gets_its_ribbon_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const PLASMA_BEAM_SYSTEMS: [&str; 1] = ["trace_plasma_beam"];
+    let mut undrawn = 0usize;
+    let mut ribbons = 0usize;
+    for system in PLASMA_BEAM_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let layers: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "PlasmaBeamEffect")
+            .collect();
+        if layers.is_empty() {
+            undrawn += 1;
+            eprintln!(
+                "{system}: слои PlasmaBeamEffect не проходят implements_class -- недорисовка"
+            );
+            continue;
+        }
+        for def in &layers {
+            ribbons += 1;
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [10.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка PlasmaBeamEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(undrawn, 0, "недорисованных систем с лучом: {undrawn} из 1");
+    assert_eq!(ribbons, 1, "шипнут ровно 1 слой-луч: {ribbons}");
+}
+
+/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
 /// шипнутая система с `LightningEffect`-слоем (id 37, «молния» электровинтовки)
 /// обязана: (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
 /// (колонки `BranchNum SegmentLength Width LifeTime`). Sabotage: убрать
