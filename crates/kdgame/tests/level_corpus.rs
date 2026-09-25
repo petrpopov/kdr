@@ -1311,6 +1311,72 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     }
 }
 
+/// ⭐ W3.1 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 16 шипнутых систем
+/// с `TailEffect`-слоем (id 9, «хвост пули»; перечень снят с поставки awk'ом по колонке
+/// Effect names) обязаны: (а) проходить `implements_class` — иначе строка выпадает из
+/// `particle_effects` и система остаётся немой; (б) собираться `from_def` по обеим точкам
+/// выстрела. Sabotage: убрать `"TailEffect"` из `ParticleSystem::implements_class` —
+/// счётчик недорисованных слоёв здесь растёт, тест красный.
+#[test]
+fn every_shipped_tail_tracer_system_gets_its_tail_layer_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const TAIL_SYSTEMS: [&str; 16] = [
+        "trace_large_line_white",
+        "trace_large_line_fiery",
+        "trace_large_explosive",
+        "coldplasmatic_blue",
+        "xenoplasmatic_blue",
+        "trace_small_tail_gray",
+        "trace_small_tail_black",
+        "trace_small_tail_cyan",
+        "trace_large_tail_gray",
+        "trace_large_tail_black",
+        "trace_tail_particles_gray",
+        "trace_tail_particles_cyan",
+        "trace_small_energy_new",
+        "trace_medium_energy_new",
+        "trace_big_energy_new",
+        "trace_termo_energy_new",
+    ];
+    let mut undrawn = 0usize;
+    for system in TAIL_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let tails: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "TailEffect")
+            .collect();
+        if tails.is_empty() {
+            undrawn += 1;
+            eprintln!("{system}: слой TailEffect не проходит implements_class -- недорисовка");
+            continue;
+        }
+        for def in &tails {
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [30.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(built.is_some(), "{system}: строка TailEffect не собирается");
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных хвостовых систем: {undrawn} из 16"
+    );
+}
+
 /// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 ///
 /// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.
