@@ -2141,6 +2141,157 @@ impl ShineSpotSystem {
     }
 }
 
+/// ⭐ W3.3: `LineDLightEffect` (id 25) -- «динамический свет выстрела»: ОДНА движущаяся
+/// точка света (не серия). Разведка (vtable `0x68B90C`, объект 0xB8 байт; фабрика --
+/// `sub_49F010` case 0x19):
+///
+/// * **парсер `sub_4CAFC0` case 25**: колонки `Radius R G B VelFactor` пакуются в
+///   карту {Radius, `R<<16|G<<8|B` (0x00RRGGBB, каждый канал `> 0xFF → 255`), VelFactor}.
+/// * **ctor `sub_4EA3F0`** (на базе `DLightEffect` `sub_4E9FC0`): байт старт-флага +76=1,
+///   dword конца +132=0; from→+136, to→+148; Radius→+112, цвет→+116; голова=from→+100;
+///   полёт `dist/VelFactor`→+96; скорость `(to−from)/полёт`→+172; единичная нормаль→+160.
+/// * **слот 10 `sub_4EB390`** (start, первый тик): старт-часы→+92; СОЗДАЁТ Mark-узел
+///   (new 0x50, `BaseMark` ctor `sub_414980`: позиция=голова, размер=`Radius`,
+///   материал -- ЗАШИТАЯ строка `"dynlight"`, колонка материала слоя ИГНОРИРУЕТСЯ),
+///   `mark+8 = this+116` (цвет), видимость=1, регистрация в списке рендера
+///   (`sub_403F60` → vt+32 → `sub_410760`).
+/// * **слот 1 `sub_4EB0B0`** (tick): `elapsed = t − старт`; пока `elapsed < полёт`:
+///   голова = `from + скорость·elapsed`; иначе -- байт конца +132 = 1.
+/// * **слот 2 `sub_4EB4F0`** (draw): звук в (голова, …); Mark ПЕРЕСТАВЛЯЕТСЯ в голову
+///   (поля +16..+24 = позиция, байт +5 = 1) КАЖДЫМ кадром.
+/// * **слот 4 `sub_4E0B20`**: `return байт +132`; слот 0 (dtor `sub_4EA840`) снимает
+///   Mark -- свет живёт ровно столько, сколько эффект.
+/// * **Материал `dynlight`** ([ДАН] `shaders.sys/effects.shader:619`): `zbias -1`,
+///   `blendfunc one one` (аддитив), `clampmap blackmark.tga`, `rgbgen vertex` -- цвет
+///   несёт вершина (наш упакованный 0x00RRGGBB; альфа в dword НУЛЕВАЯ и материалом не
+///   читается). Затухания НЕТ: параметры только радиус/цвет/скорость.
+///
+/// ⚠️ [ВЫВ] Оригинал рисует пятно ПРОЕКЦИЕЙ на геометрию (семейство Mark/Splash/DMark,
+/// `zbias −1`); внутренности проекции не читались. Порт рисует билборд-спрайт материала
+/// `dynlight` в партикль-проходе -- положение/радиус/цвет/время верны, проекция приближена
+/// (`oracle/KNOWN_DIVERGENCES.md`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineDLightSystem {
+    /// `Radius` (ctor +112) -- размер Mark-пятна.
+    radius: f32,
+    /// Упакованный парсером цвет `R<<16|G<<8|B` в нормализованных долях; альфа не
+    /// переносится (аддитивный материал её не читает).
+    color: [f32; 4],
+    from: [f32; 3],
+    /// `(to − from) / полёт` (ctor +172..+180).
+    velocity: [f32; 3],
+    /// `|to − from| / VelFactor` (ctor +96).
+    flight_time: f32,
+    /// Старт-часы (слот 10, первым тиком). `None` -- Mark ещё не создан.
+    started_at: Option<f32>,
+    /// Голова света (тик, +100).
+    head: [f32; 3],
+}
+
+impl LineDLightSystem {
+    #[must_use]
+    pub fn new(
+        radius: f32,
+        r: f32,
+        g: f32,
+        b: f32,
+        vel_factor: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Self {
+        // Парсер case 25: каждый канал `if (v > 0xFF) v = 255` -- только ВЕРХНИЙ кламп.
+        let channel = |value: f32| (if value > 255.0 { 255.0 } else { value }) / 255.0;
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let flight_time = if vel_factor > 0.0 {
+            distance / vel_factor
+        } else {
+            0.0
+        };
+        let velocity = if flight_time > 0.0 {
+            [dx / flight_time, dy / flight_time, dz / flight_time]
+        } else {
+            [0.0; 3]
+        };
+        Self {
+            radius,
+            color: [channel(r), channel(g), channel(b), 1.0],
+            from,
+            velocity,
+            flight_time,
+            started_at: None,
+            head: from,
+        }
+    }
+
+    /// Полёт `dist/VelFactor` (ctor +96) -- тестовый шов; прилёт УРОНА из той же колонки
+    /// (`sub_49F010` case 0x19: `dist/VelFactor + eps`).
+    #[must_use]
+    pub fn flight_time(&self) -> f32 {
+        self.flight_time
+    }
+
+    /// Цвет пятна нормализованными долями -- тестовый шов упаковки `R<<16|G<<8|B`.
+    #[must_use]
+    pub fn color(&self) -> [f32; 4] {
+        self.color
+    }
+
+    /// Слот 4 (`sub_4E0B20`, байт +132): взводится тиком при `elapsed ≥ полёт`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.flight_time)
+    }
+
+    pub fn update(&mut self, now: f32) {
+        // Слот 10 первым тиком: старт-часы, Mark в позиции from.
+        let start = match self.started_at {
+            Some(start) => start,
+            None => {
+                self.started_at = Some(now);
+                self.head = self.from;
+                now
+            }
+        };
+        let elapsed = now - start;
+        // Гейт `elapsed < полёт` (тик): после прилёта голова замирает, свет вот-вот снят.
+        if elapsed < self.flight_time {
+            self.head = [
+                self.from[0] + self.velocity[0] * elapsed,
+                self.from[1] + self.velocity[1] * elapsed,
+                self.from[2] + self.velocity[2] * elapsed,
+            ];
+        }
+    }
+
+    /// ОДНО пятно света в голове пули: радиус `Radius`, цвет -- упакованный парсером,
+    /// материей порта служит зашитый оригиналом `dynlight` (кладёт [`super::effects`],
+    /// не колонка слоя).
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        if !self
+            .started_at
+            .is_some_and(|start| now - start < self.flight_time)
+        {
+            return Vec::new();
+        }
+        vec![ParticleSprite {
+            position: self.head,
+            size: self.radius,
+            color: self.color,
+            uv: [0.0, 0.0, 1.0, 1.0],
+            orientation: SpriteOrientation::Billboard,
+        }]
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        // Mark существует со старта до снятия эффекта (dtor `sub_4EA840`).
+        self.started_at.map_or(0, |_| 1)
+    }
+}
+
 /// Подвид декали `MarkEffect` (id 31) -- дискриминатор, первая СТРОКА-параметр слоя
 /// ([ДИЗ] `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2294,6 +2445,9 @@ pub enum ParticleSystem {
     Tail(TailSystem),
     /// ⭐ W3.2: id 7 -- «свет-пятно» трассера: билборд-квад, летящий с головой пули.
     ShineSpot(ShineSpotSystem),
+    /// ⭐ W3.3: id 25 -- «динамический свет выстрела»: одна движущаяся точка света
+    /// (материал `dynlight`, радиус/цвет из колонок).
+    LineDLight(LineDLightSystem),
     /// id 31: декаль.
     Mark(MarkSystem),
 }
@@ -2333,8 +2487,9 @@ impl ParticleSystem {
                 | "LineEffect"
                 // ⭐ W3.1: хвост пули.
                 | "TailEffect"
-                // ⭐ W3.2: свет-пятно трассера.
+                // ⭐ W3.2/W3.3: свет-пятно и динамический свет трассера.
                 | "ShineSpotEffect"
+                | "LineDLightEffect"
                 | "MarkEffect"
         )
     }
@@ -2553,6 +2708,17 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
+            // ⭐ W3.3 id 25: динамический свет -- двухточечный ctor `sub_4EA3F0`; парсер
+            // case 25 пакует колонки `Radius R G B VelFactor` (цвет с верхним клампом 255).
+            "LineDLightEffect" => Some(Self::LineDLight(LineDLightSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                def.param(4)?,
+                origin,
+                to,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -2599,6 +2765,7 @@ impl ParticleSystem {
             Self::Line(system) => system.update(now),
             Self::Tail(system) => system.update(now),
             Self::ShineSpot(system) => system.update(now),
+            Self::LineDLight(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
     }
@@ -2621,6 +2788,7 @@ impl ParticleSystem {
             Self::Line(system) => system.sprites(now),
             Self::Tail(system) => system.sprites(now),
             Self::ShineSpot(system) => system.sprites(now),
+            Self::LineDLight(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
     }
@@ -2654,6 +2822,7 @@ impl ParticleSystem {
             Self::Line(system) => system.particle_count(),
             Self::Tail(system) => system.particle_count(),
             Self::ShineSpot(system) => system.particle_count(),
+            Self::LineDLight(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
     }
@@ -2681,9 +2850,9 @@ impl ParticleSystem {
             // ОТДЕЛЬНОЙ затяжки; эффект кончается слотом 4 («затяжки кончились И полёт
             // окончен», `is_exhausted`), а не по таймеру менеджера.
             Self::Tail(_) => None,
-            // ⭐ W3.2: у пятна НЕТ колонки жизни -- оно кончается слотом 4
-            // («elapsed ≥ полёт», байт +148), а не таймером менеджера.
-            Self::ShineSpot(_) => None,
+            // ⭐ W3.2/W3.3: у пятна и света тоже НЕТ колонки жизни -- оба кончаются слотом 4
+            // («elapsed ≥ полёт», байты +148/+132), а не таймером менеджера.
+            Self::ShineSpot(_) | Self::LineDLight(_) => None,
             // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
             // (`hit_small_sparks`' `dmark` вечен).
             Self::Mark(system) => system.life_time,
@@ -2698,9 +2867,10 @@ impl ParticleSystem {
             Self::Meat(system) => system.is_exhausted(now),
             // ⭐ W3.1: слот 4 хвоста -- «список затяжек пуст И полёт окончен» (`sub_4A1FD0`).
             Self::Tail(system) => system.is_exhausted(now),
-            // ⭐ W3.2: слот 4 пятна -- байт «elapsed ≥ полёт» (`sub_4A1FC0`):
-            // пуля прилетела -- эффект снят.
+            // ⭐ W3.2/W3.3: слот 4 пятна/света -- байт «elapsed ≥ полёт» (`sub_4A1FC0`/
+            // `sub_4E0B20`): пуля прилетела -- эффект снят.
             Self::ShineSpot(system) => system.is_exhausted(now),
+            Self::LineDLight(system) => system.is_exhausted(now),
             _ => false,
         }
     }
@@ -2744,6 +2914,7 @@ impl ParticleSystem {
             | Self::Line(_)
             | Self::Tail(_)
             | Self::ShineSpot(_)
+            | Self::LineDLight(_)
             | Self::Mark(_) => None,
         }
     }
@@ -2768,6 +2939,7 @@ impl ParticleSystem {
             | Self::Line(_)
             | Self::Tail(_)
             | Self::ShineSpot(_)
+            | Self::LineDLight(_)
             | Self::Mark(_) => None,
         }
     }
@@ -3044,8 +3216,9 @@ mod tests {
             "LineEffect",
             // ⭐ W3.1: хвост пули.
             "TailEffect",
-            // ⭐ W3.2: свет-пятно трассера.
+            // ⭐ W3.2/W3.3: свет-пятно и динамический свет трассера.
             "ShineSpotEffect",
+            "LineDLightEffect",
             "MarkEffect",
         ] {
             assert!(ParticleSystem::implements_class(combat), "{combat}");
@@ -3571,6 +3744,82 @@ mod tests {
         assert!(system.is_exhausted(1.5), "elapsed ≥ полёт -- слот 4");
         assert_eq!(system.life_time(), None, "конец -- слот 4, не колонка");
         assert!(system.sprites(1.5).is_empty());
+    }
+
+    /// ⭐ W3.3: шипнутая строка `trace_large_line_fiery`, слой `LineDLightEffect`
+    /// (verbatim, колонка материала ПУСТА -- свет её игнорирует).
+    fn line_dlight_row() -> EffectDef {
+        def(
+            "LineDLightEffect",
+            "",
+            &["1.0", "200", "130", "130", "80.0"],
+        )
+    }
+
+    /// ⭐ W3.3: динамический свет парсит СВОИ пять колонок `Radius R G B VelFactor`
+    /// (парсер case 25: цвет пакуется `R<<16|G<<8|B`, каждый канал `> 0xFF → 255`),
+    /// полёт `dist/VelFactor` (ctor `sub_4EA3F0` +96), движется головой
+    /// `from + скорость·elapsed` (тик `sub_4EB0B0`), кончается байтом +132.
+    #[test]
+    fn a_line_dlight_packs_its_color_and_rides_the_shot_line() {
+        assert!(ParticleSystem::implements_class("LineDLightEffect"));
+        let mut system =
+            ParticleSystem::from_def(&line_dlight_row(), [0.0; 3], [80.0, 0.0, 0.0], 1.0, 7, 0.0)
+                .expect("shipped dlight row parses");
+        let ParticleSystem::LineDLight(light) = &system else {
+            panic!("свет строится как LineDLight: {system:?}");
+        };
+        assert!((light.flight_time() - 1.0).abs() < 1e-5, "dist/VelFactor");
+        // Цвет -- нормализованный упакованный `R<<16|G<<8|B` (200,130,130).
+        assert_eq!(
+            light.color(),
+            [200.0 / 255.0, 130.0 / 255.0, 130.0 / 255.0, 1.0]
+        );
+        // До старта Mark не создан (слот 10 -- первым тиком).
+        assert_eq!(light.particle_count(), 0);
+        // Первый тик: свет рождается в from и едет с головой.
+        system.update(0.0);
+        let sprites = system.sprites(0.0);
+        assert_eq!(sprites.len(), 1);
+        assert_eq!(sprites[0].position, [0.0; 3]);
+        system.update(0.5);
+        let sprites = system.sprites(0.5);
+        assert_eq!(sprites.len(), 1);
+        let sprite = sprites[0];
+        assert!((sprite.position[0] - 40.0).abs() < 1e-4, "{sprite:?}");
+        assert!((sprite.size - 1.0).abs() < 1e-6, "радиус = колонка Radius");
+        assert_eq!(sprite.orientation, SpriteOrientation::Billboard);
+        assert!((sprite.color[0] - 200.0 / 255.0).abs() < 1e-6);
+        // Прилёт: байт конца +132, света больше нет; колонки жизни нет.
+        system.update(1.5);
+        assert!(system.is_exhausted(1.5), "elapsed ≥ полёт -- слот 4");
+        assert_eq!(system.life_time(), None, "конец -- слот 4, не колонка");
+        assert!(system.sprites(1.5).is_empty());
+    }
+
+    /// ⭐ W3.3: кламп парсера case 25 -- только ВЕРХНИЙ (`if (v > 0xFF) v = 255`):
+    /// канал 300 насыщается до 255, канал 130 не трогается.
+    #[test]
+    fn a_line_dlight_clamps_its_color_channels_at_255() {
+        let row = def("LineDLightEffect", "", &["8.0", "300", "130", "0", "10.0"]);
+        let system = ParticleSystem::from_def(&row, [0.0; 3], [10.0, 0.0, 0.0], 1.0, 1, 0.0)
+            .expect("row parses");
+        let ParticleSystem::LineDLight(light) = &system else {
+            panic!("LineDLight: {system:?}");
+        };
+        assert_eq!(light.color(), [1.0, 130.0 / 255.0, 0.0, 1.0]);
+        // Шипнутая строка xenoplasmatic_blue: R=0 -- красный канал честно гаснет.
+        let xeno = def(
+            "LineDLightEffect",
+            "dynlight",
+            &["8.0", "0", "200", "0", "10.0"],
+        );
+        let system = ParticleSystem::from_def(&xeno, [0.0; 3], [10.0, 0.0, 0.0], 1.0, 2, 0.0)
+            .expect("row parses");
+        let ParticleSystem::LineDLight(light) = &system else {
+            panic!("LineDLight: {system:?}");
+        };
+        assert_eq!(light.color()[0], 0.0);
     }
 
     /// Декаль (`MarkEffect`): kind из строки-параметра, плоский квад, много-кадровый материал

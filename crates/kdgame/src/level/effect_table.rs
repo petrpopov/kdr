@@ -255,6 +255,11 @@ impl EffectTable {
             // пайплайна и не нарисовался бы вовсе.
             let frames: Vec<&str> = if def.class == "MarkEffect" {
                 super::particles::MarkSystem::frames(&def.material)
+            } else if def.class == "LineDLightEffect" {
+                // ⭐ W3.3: материал динамического света -- ЗАШИТАЯ строка `"dynlight"` слота 10
+                // оригинала (`sub_4EB390`), НЕ колонка слоя (у 27 из 28 шипнутых строк она
+                // пуста): разрешается по классу, а не по данным ячейки.
+                vec!["dynlight"]
             } else {
                 vec![def.material.as_str()]
             };

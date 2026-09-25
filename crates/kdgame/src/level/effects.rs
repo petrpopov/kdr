@@ -259,6 +259,9 @@ fn shot_flight_time(
             // ⭐ W3.2 `ShineSpotEffect`: скорость -- колонка 1 (case 7: `sqrt(dist²)/
             // дескриптор+32`, т.е. params[1] = `VelFactor`; тот же eps-глобал).
             7 => def.param(1),
+            // ⭐ W3.3 `LineDLightEffect`: скорость -- колонка 4 (case 0x19: `sqrt(dist²)/
+            // карта[25][2]`, т.е. params[4] = `VelFactor` за колонками Radius/R/G/B).
+            25 => def.param(4),
             _ => None,
         };
         answer = match velocity.filter(|velocity| *velocity > 0.0) {
@@ -1133,6 +1136,11 @@ impl EffectManager {
                     });
                     MarkSystem::frame_material(&def.material, roll).to_owned()
                 }
+                // ⭐ W3.3: материал динамического света -- ЗАШИТАЯ строка `"dynlight"` слота 10
+                // оригинала (`sub_4EB390`), колонка материала слоя игнорируется (у 27 из 28
+                // шипнутых строк она пуста); заранее разрешается в
+                // [`EffectTable::particle_materials`].
+                ParticleSystem::LineDLight(_) => "dynlight".to_owned(),
                 _ => def.material.clone(),
             };
             self.push(LiveEffect {
@@ -1398,7 +1406,8 @@ trace_small_line_orange\tdesc\t1\n\
 trace_small_tail_gray\tdesc\t1\n\
 \t\t\tTailEffect\ttracer_gray_rocket_smoke\t\t0\tSizeBegin=0.14\tSizeEnd=0.2\tVelFactor=30.0\tLifeTime=6.2\tFrequency=650\n\
 trace_large_line_fiery\tdesc\t2\n\
-\t\t\tShineSpotEffect\ttracer_rocket_spot\t\t0\tSize=0.04\tVelFactor=80.0\n";
+\t\t\tShineSpotEffect\ttracer_rocket_spot\t\t0\tSize=0.04\tVelFactor=80.0\n\
+\t\t\tLineDLightEffect\t\t\t0\tRadius=1.0\tR=200\tG=130\tB=130\tVelFactor=80.0\n";
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
@@ -1512,8 +1521,12 @@ trace_lightning\tdesc\t1\n\
             (arrival - (2.0 + 80.0 / 80.0)).abs() < 1e-4,
             "now + dist/VelFactor: {arrival}"
         );
-        // Слой системы (пятно) жив под своим ключом.
-        assert_eq!(manager.live_systems(), vec!["trace_large_line_fiery"]);
+        // Оба слоя системы живы — по записи на слой (пятно + свет), как у оригинала:
+        // каждый слой = свой объект-эффект в живом списке (`sub_49BF30`).
+        assert_eq!(
+            manager.live_systems(),
+            vec!["trace_large_line_fiery", "trace_large_line_fiery"]
+        );
         // Пятно РИСУЕТСЯ материалом слоя (tracer_rocket_spot).
         manager.tick(2.0);
         manager.tick(2.5);
@@ -1524,7 +1537,7 @@ trace_lightning\tdesc\t1\n\
                 .any(|(material, group)| material == "tracer_rocket_spot" && !group.is_empty()),
             "пятно летит: {sprites:?}"
         );
-        // После прилёта (t ≥ 3.0) слой снят слотом 4.
+        // После прилёта (t ≥ 3.0) оба слоя сняты слотом 4.
         manager.tick(3.5);
         assert!(manager.is_empty(), "пуля прилетела -- эффект снят");
 
@@ -1534,6 +1547,54 @@ trace_lightning\tdesc\t1\n\
             .play_ground(&table(), "trace_large_line_fiery", from, to, 0.0, 0.0)
             .is_none());
         assert!(ground.is_empty());
+    }
+
+    /// ⭐ W3.3: `LineDLightEffect` (id 25) -- тоже выстрельный (SHOT), полёт `dist/VelFactor`
+    /// из колонки 4 (case 0x19: `sqrt(dist²)/карта[25][2] + eps` — за колонками Radius/R/G/B),
+    /// а материал слоя -- ЗАШИТАЯ строка `"dynlight"` слота 10 (`sub_4EB390`): пустая колонка
+    /// материала 27 из 28 шипнутых строк не мешает свету рисоваться.
+    #[test]
+    fn a_line_dlight_tracer_draws_through_the_hardcoded_dynlight_material() {
+        for (name, set) in [
+            ("GROUND", OverloadIds::GROUND.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(!set.contains(&25), "id 25 не входит в {name}");
+        }
+        assert!(OverloadIds::SHOT.contains(&25), "id 25 входит в SHOT");
+
+        let mut manager = EffectManager::new(1.0);
+        let from = [0.0, 0.0, 1.0];
+        let to = [80.0, 0.0, 1.0];
+        // Оба слоя системы с VelFactor=80: прилёт одинаковый; ПОСЛЕДНИЙ полётный слой
+        // (LineDLight) выигрывает перезапись ответа.
+        let arrival = manager.play_shot(&table(), "trace_large_line_fiery", from, to, 2.0);
+        assert!(
+            (arrival - 3.0).abs() < 1e-4,
+            "now + dist/VelFactor: {arrival}"
+        );
+        manager.tick(2.0);
+        manager.tick(2.5);
+        let sprites = manager.sprites_by_material(2.5);
+        // Свет рисуется материалом «dynlight», НЕ пустой колонкой слоя.
+        let light = sprites
+            .iter()
+            .find(|(material, _)| material == "dynlight")
+            .unwrap_or_else(|| panic!("нет группы dynlight: {sprites:?}"));
+        assert_eq!(light.1.len(), 1, "одна движущаяся точка света, не серия");
+        let sprite = light.1[0];
+        assert!((sprite.position[0] - 40.0).abs() < 1e-4, "{sprite:?}");
+        assert_eq!(
+            sprite.color,
+            [200.0 / 255.0, 130.0 / 255.0, 130.0 / 255.0, 1.0]
+        );
+        // Группы с ПУСТЫМ именем материала нет и быть не должно.
+        assert!(
+            sprites.iter().all(|(material, _)| !material.is_empty()),
+            "пустой материал не рисуется: {sprites:?}"
+        );
     }
 
     /// ⭐ P7 (KDR-147), контракт §6.1: переменная ответа ПЕРЕЗАПИСЫВАЕТСЯ при проходе слоёв —

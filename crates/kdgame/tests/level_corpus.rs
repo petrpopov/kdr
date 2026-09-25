@@ -1460,6 +1460,91 @@ fn every_shipped_shine_spot_tracer_system_gets_its_spot_layer_drawn() {
     );
 }
 
+/// ⭐ W3.3 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 28 шипнутых систем
+/// с `LineDLightEffect`-слоем (id 25, «динамический свет выстрела»; перечень снят с поставки
+/// разбором колонки Effect names) обязаны: (а) проходить `implements_class` — иначе строка
+/// выпадает из `particle_effects`; (б) собираться `from_def` по обеим точкам выстрела
+/// (колонки `Radius R G B VelFactor`; колонка материала слоя у 27 из 28 строк ПУСТА и
+/// свет её игнорирует — материал зашит оригиналом как `dynlight`). Sabotage: убрать
+/// `"LineDLightEffect"` из `ParticleSystem::implements_class` — счётчик недорисованных
+/// слоёв здесь растёт, тест красный.
+#[test]
+fn every_shipped_line_dlight_tracer_system_gets_its_light_layer_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const LINE_DLIGHT_SYSTEMS: [&str; 28] = [
+        "coldplasmatic_blue",
+        "trace_big_energy_new",
+        "trace_bursting",
+        "trace_cannon_blue",
+        "trace_cannon_explosive",
+        "trace_cannon_fiery",
+        "trace_cannon_orange",
+        "trace_cannon_red",
+        "trace_energy_blust",
+        "trace_fat_explosive",
+        "trace_fat_fiery",
+        "trace_fat_shock",
+        "trace_fiery",
+        "trace_large_explosive",
+        "trace_large_line_fiery",
+        "trace_large_plasma_ball",
+        "trace_large_tail_black",
+        "trace_large_tail_gray",
+        "trace_long_explosive",
+        "trace_medium_energy_new",
+        "trace_shock",
+        "trace_small_energy_new",
+        "trace_small_tail_black",
+        "trace_small_tail_cyan",
+        "trace_small_tail_gray",
+        "trace_termo_energy_new",
+        "traceplasmatic_blue",
+        "xenoplasmatic_blue",
+    ];
+    let mut undrawn = 0usize;
+    for system in LINE_DLIGHT_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let lights: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "LineDLightEffect")
+            .collect();
+        if lights.is_empty() {
+            undrawn += 1;
+            eprintln!(
+                "{system}: слой LineDLightEffect не проходит implements_class -- недорисовка"
+            );
+            continue;
+        }
+        for def in &lights {
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [30.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка LineDLightEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем с динамическим светом: {undrawn} из 28"
+    );
+}
+
 /// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 ///
 /// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.
