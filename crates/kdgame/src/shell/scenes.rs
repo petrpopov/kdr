@@ -2407,6 +2407,10 @@ mod tests {
     /// [`MenuScene::hotspot_sounds`].
     #[test]
     fn clicking_new_on_the_shipped_sheet_plays_all_three_blocks() {
+        // ⛔ Замок не для чтения, а для ЗАПИСИ: `MouseUp` по «Новой» проходит через
+        // `mark_watched("episode1.bik")` и взводит бит 3 процессного реестра — без замка он
+        // приезжает соседям, сверяющим `game.movies` точным значением (грабли теста выше).
+        let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
             return;
