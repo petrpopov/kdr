@@ -15,7 +15,7 @@ use skin_ui::raster::Canvas;
 use skin_ui::scene::{
     FrameSource, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent, VideoWidget,
 };
-use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
+use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, HotspotState, Rect};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -256,6 +256,13 @@ pub struct MenuScene {
     /// клик «по кнопке с таким-то именем» вычисляется из этой пары. Пополняется ТОЛЬКО там же,
     /// где [`Self::hotspots`] — в [`Self::load_active`].
     hotspot_names: Vec<String>,
+    /// ⭐ W2: звуки состояний кнопок, по одному на каждый [`Self::hotspots`] (параллельный
+    /// список, как [`Self::hotspot_names`]) ≙ три слота `WidgetSoundMgr` у кнопки. Пополняется
+    /// и чистится ТОЛЬКО рядом с [`Self::hotspots`].
+    hotspot_sounds: Vec<WidgetSounds>,
+    /// ⭐ W2 ≙ `WidgetSoundMgr::Player`: играть/стоп блоки `interface.seng` для кнопок этой
+    /// формы. Журнал имён — диагностический шов тестов.
+    widget_sounds: WidgetSoundPlayer,
     /// ⭐ `OptionsScreen` is not a form: `sub_4757D0` builds it as a CHILD dialog of `OptionsMenu`
     /// (`operator new(0xA8)` -> `sub_47CCC0`, nested with `sub_45CDC0(this, child, 5)`), which is
     /// why `OptionsMenu.txt` holds nothing but a backdrop and five decorative rows. So it lives
@@ -414,6 +421,8 @@ impl MenuScene {
             videos: Vec::new(),
             hotspots: Vec::new(),
             hotspot_names: Vec::new(),
+            hotspot_sounds: Vec::new(),
+            widget_sounds: WidgetSoundPlayer::default(),
             options: None,
             parked_options: None,
             video: None,
@@ -496,13 +505,18 @@ impl MenuScene {
         self.videos.clear();
         self.hotspots.clear();
         self.hotspot_names.clear();
+        self.hotspot_sounds.clear();
         for widget in &screen.widgets {
             match &widget.kind {
-                WidgetKind::Button { images, .. } => {
+                WidgetKind::Button { images, sounds } => {
                     if let Some(action) = action_for(&name, &widget.name) {
                         self.hotspots
                             .push(make_hotspot(&self.assets, widget, images, action));
                         self.hotspot_names.push(widget.name.clone());
+                        // ⭐ W2: реальные `button_sound_*` виджета вместо умолчания —
+                        // параллельный список звуков состояний (см. [`WidgetSounds`]).
+                        self.hotspot_sounds
+                            .push(WidgetSounds::from_columns(sounds));
                     } else if let Some(image) = load_tga(&self.assets.asset(&images[0])) {
                         self.static_images
                             .push((image, widget.region.x0, widget.region.y0));
@@ -1299,8 +1313,22 @@ impl Scene for MenuScene {
                 // ⛔ `self.mouse_down`, never a literal `false`: see the field's own doc. A move
                 // that lies about the button un-presses whatever the player is holding, and the
                 // release then fires nothing at all.
-                for hotspot in &mut self.hotspots {
+                for (index, hotspot) in self.hotspots.iter_mut().enumerate() {
+                    let previous = hotspot.state;
                     let effects = hotspot.on_mouse(x, y, self.mouse_down);
+                    // ⭐ W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0`: звук перехода.
+                    // `get`, не `zip`: параллельный список короче — кнопка без колонок молчит,
+                    // но НАСОС от этого не умирает.
+                    let silent = WidgetSounds::default();
+                    let sounds = self.hotspot_sounds.get(index).unwrap_or(&silent);
+                    for name in widget_mouse_sounds(
+                        sounds,
+                        previous,
+                        hotspot.rect.contains(x, y),
+                        self.mouse_down,
+                    ) {
+                        self.widget_sounds.play(name);
+                    }
                     if effects.play_over {
                         if let Some(path) = &hotspot.sounds.mouse_over {
                             ctx.sound.play_hover(path);
@@ -1310,16 +1338,31 @@ impl Scene for MenuScene {
                 SceneCmd::Redraw
             }
             UiEvent::MouseDown => {
-                for hotspot in &mut self.hotspots {
-                    hotspot.on_mouse(self.mouse.0, self.mouse.1, true);
+                let (x, y) = self.mouse;
+                for (index, hotspot) in self.hotspots.iter_mut().enumerate() {
+                    let previous = hotspot.state;
+                    hotspot.on_mouse(x, y, true);
+                    let silent = WidgetSounds::default();
+                    let sounds = self.hotspot_sounds.get(index).unwrap_or(&silent);
+                    for name in
+                        widget_mouse_sounds(sounds, previous, hotspot.rect.contains(x, y), true)
+                    {
+                        self.widget_sounds.play(name);
+                    }
                 }
                 SceneCmd::Redraw
             }
             UiEvent::MouseUp => {
                 let mut fired = None;
-                for hotspot in &mut self.hotspots {
+                for (index, hotspot) in self.hotspots.iter_mut().enumerate() {
                     let effects = hotspot.on_release(self.mouse.0, self.mouse.1);
                     if effects.play_click {
+                        // ⭐ W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal.
+                        let silent = WidgetSounds::default();
+                        let sounds = self.hotspot_sounds.get(index).unwrap_or(&silent);
+                        if let Some(name) = widget_release_sound(sounds, true) {
+                            self.widget_sounds.play(name);
+                        }
                         if let Some(path) = &hotspot.sounds.mouse_click {
                             ctx.sound.play_oneshot(path);
                         }
@@ -1440,8 +1483,9 @@ impl Scene for MenuScene {
 ///
 /// A `None` here makes the widget a static picture, so every button the original keeps LIVE must
 /// map -- including `multiplayer`/`training`, which lead nowhere yet still highlight and, in the
-/// original, click. The port highlights them but plays nothing: [`make_hotspot`] passes
-/// `HotspotSounds::default()`, so no menu button has sound at all (a standing M1 debt).
+/// original, click. Since W2 they also SOUND: the per-widget `button_sound_*` columns ride the
+/// parallel [`MenuScene::hotspot_sounds`] list (the `HotspotSounds::default()` inside
+/// [`make_hotspot`] belongs to skin_ui's wav-path contract, which the menu shell does not use).
 /// See [`next_menu`] and `docs/audit/recon-menu-graph.md`.
 fn action_for(screen: &str, name: &str) -> Option<MenuAction> {
     match screen {
@@ -1489,6 +1533,146 @@ fn rect_tuple(widget: &Widget) -> (i32, i32, i32, i32) {
 /// ключевые.
 fn load_tga(path: &std::path::Path) -> Option<Canvas> {
     skin_ui::tga::decode_picture(&std::fs::read(path).ok()?).ok()
+}
+
+// -- Звуки кнопок меню ≙ WidgetSoundMgr --------------------------------------------------------
+//
+// Разведка R2a (спека script-coverage W2, копия /tmp/kdr_w2.exe, idalib):
+//
+// * Конструктор кнопки `sub_48AF60` кладёт три звука в слоты через `sub_4BD680`:
+//   слот 0 = `button_sound_normal`, слот 2 = `button_sound_selected`, слот 1 =
+//   `button_sound_pushed` [ДИЗ 0x48AF60]; тот же порядок, что у картинок `sub_4BD660`.
+//   `static` (`sub_48BA10`) несёт один `static_sound_click` тем же менеджером.
+// * Менеджер — синглтон `dword_70D8D8` с ОДНИМ общим `Player` [ДИЗ 0x48C830];
+//   `Player` vt[1] = `sub_48CE90` (играть блок .seng по имени через Muffle
+//   `createEmitter`, слот +12), vt[2] = `sub_48D110` (стоп без фейда).
+// * Маппинг событий → слотов, мышиный обработчик кнопки [ДИЗ 0x4BD3E0, все три ветки
+//   прочитаны целиком]:
+//   * ветка A: указатель над кнопкой, состояние было `Normal` → звук слота
+//     **selected**, БЕЗ проверки кнопки мыши (вход с зажатой кнопкой звучит и
+//     selected, и pushed — обе ветки подряд);
+//   * ветка B: кнопка мыши зажата и состояние ещё не `Pushed` → звук слота **pushed**;
+//   * ветка C: событие клика при состоянии `Pushed` → звук слота **normal**, переход в
+//     `Selected` и ЗАПУСК действия (через слот 7 → слот 12 ребёнка).
+// * Уход курсора `sub_4BD5F0` [ДИЗ]: был `Pushed` → звук слота **normal**, затем
+//   `Normal`; был `Selected` → молча в `Normal`.
+// * `Disabled` молчит всегда: `sub_4BD3E0` выходит по `this[93] != 0` до всех веток.
+// * Пустая колонка → слот хранит NULL и не звучит (проверка нуля в самом плеере).
+
+/// Три звуковых слота кнопки ≙ `Button+0x50/+0x54/+0x58`. Индексация по [`ButtonState`]
+/// (normal=0/pushed=1/selected=2), НЕ по порядку колонок листа.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WidgetSounds {
+    pub normal: String,
+    pub pushed: String,
+    pub selected: String,
+}
+
+impl WidgetSounds {
+    /// Из колонок проекции (`WidgetKind::Button::sounds`, порядок normal/selected/pushed).
+    pub(crate) fn from_columns(columns: &[String; 3]) -> Self {
+        Self {
+            normal: columns[0].clone(),
+            selected: columns[1].clone(),
+            pushed: columns[2].clone(),
+        }
+    }
+}
+
+/// Какие звуки играет одно событие мыши над кнопкой ≙ веткам A/B `sub_4BD3E0` и уходу
+/// `sub_4BD5F0` (см. таблицу выше). Возвращает имена блоков .seng в порядке веток:
+/// вход с зажатой кнопкой звучит как `selected`, затем `pushed`.
+pub(crate) fn widget_mouse_sounds(
+    sounds: &WidgetSounds,
+    previous: HotspotState,
+    inside: bool,
+    down: bool,
+) -> Vec<&str> {
+    let mut names = Vec::new();
+    if previous == HotspotState::Disabled {
+        return names;
+    }
+    if !inside {
+        // Уход курсора [ДИЗ 0x4BD5F0]: из `Pushed` — normal, из `Selected` — молча.
+        if previous == HotspotState::Pressed && !sounds.normal.is_empty() {
+            names.push(sounds.normal.as_str());
+        }
+        return names;
+    }
+    // Ветка A [ДИЗ 0x4BD3E0]: без проверки кнопки мыши.
+    if previous == HotspotState::Normal && !sounds.selected.is_empty() {
+        names.push(sounds.selected.as_str());
+    }
+    // Ветка B: только на входе в `Pushed`.
+    if down && previous != HotspotState::Pressed && !sounds.pushed.is_empty() {
+        names.push(sounds.pushed.as_str());
+    }
+    names
+}
+
+/// Звук клика ≙ ветке C `sub_4BD3E0`: клик после нажатия играет слот **normal** —
+/// «нормальное» состояние и есть звучок отпускания. Отпускание мимо кнопки молчит:
+/// событие клика доставляется только той кнопке, которую жали.
+pub(crate) fn widget_release_sound(sounds: &WidgetSounds, clicked: bool) -> Option<&str> {
+    (clicked && !sounds.normal.is_empty()).then(|| sounds.normal.as_str())
+}
+
+/// Длина диагностического хвоста [`WidgetSoundPlayer::played_log`] — тот же лимит, что у
+/// `SoundBridge::ui_log` W1.
+const WIDGET_SOUND_LOG_LIMIT: usize = 32;
+
+/// ≙ `WidgetSoundMgr::Player` (общий игрок синглтона `dword_70D8D8` [ДИЗ 0x48C830]):
+/// играть/стоп блок `.seng` по имени. Голоса 2D — блоки interface.seng несут `no3D`,
+/// позиция не задаётся. Эмиттер паркуется до конца голоса (у оригинала ссылку бросают
+/// сразу после `play()`, у muffle эмиттер владеет голосом — приём `SoundBridge::
+/// play_ui_oneshot` W1). Отсутствующий wav — лог-мисс внутри muffle (`file not found`)
+/// и `None`: не падение, `console.wav` в поставке нет. Журнал имён ведётся и без
+/// звуковой системы — безголовые тесты меряют его, а не звук.
+pub(crate) struct WidgetSoundPlayer {
+    parked: Vec<muffle::Emitter>,
+    played: Vec<String>,
+}
+
+impl Default for WidgetSoundPlayer {
+    fn default() -> Self {
+        Self {
+            parked: Vec::new(),
+            played: Vec::new(),
+        }
+    }
+}
+
+impl WidgetSoundPlayer {
+    /// vt[1] `sub_48CE90`: играть блок по имени. Пустое имя — пустая колонка, молчим.
+    pub(crate) fn play(&mut self, name: &str) {
+        if name.is_empty() {
+            return;
+        }
+        self.parked.retain(muffle::Emitter::is_playing);
+        if let Some(mut emitter) =
+            muffle::Sound::with(|sound| sound.create_emitter(name)).flatten()
+        {
+            emitter.play();
+            self.parked.push(emitter);
+        }
+        if self.played.len() == WIDGET_SOUND_LOG_LIMIT {
+            self.played.remove(0);
+        }
+        self.played.push(name.to_owned());
+    }
+
+    /// vt[2] `sub_48D110`: снять голоса без фейда.
+    pub(crate) fn stop(&mut self) {
+        for emitter in &mut self.parked {
+            emitter.stop();
+        }
+        self.parked.clear();
+    }
+
+    /// Последние сыгранные имена блоков в порядке запуска — диагностический шов.
+    pub(crate) fn played_log(&self) -> &[String] {
+        &self.played
+    }
 }
 
 fn make_hotspot(
@@ -1903,6 +2087,156 @@ mod tests {
 
     // -- Кнопка «Новая» доводит игрока до экрана загрузки ---------------------------------------
 
+    // -- W2: звуки кнопок ≙ WidgetSoundMgr -------------------------------------------------------
+
+    /// Маппинг переходов → слотов, снятый R2a [ДИЗ 0x4BD3E0/0x4BD5F0], на чистой функции.
+    #[test]
+    fn widget_sound_mapping_follows_the_original_branches() {
+        use HotspotState::{Disabled, Hover, Normal, Pressed};
+        let sounds = WidgetSounds {
+            normal: "b_normal".into(),
+            pushed: "b_pushed".into(),
+            selected: "b_selected".into(),
+        };
+        // Ветка A: вход курсора из Normal — selected, кнопка мыши не при чём.
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Normal, true, false),
+            vec!["b_selected"]
+        );
+        // Вход с ЗАЖАТОЙ кнопкой — обе ветки подряд: selected, затем pushed.
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Normal, true, true),
+            vec!["b_selected", "b_pushed"]
+        );
+        // Ветка B: нажатие из Hover — pushed.
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Hover, true, true),
+            vec!["b_pushed"]
+        );
+        // Дрожь между press и release (Pressed → Pressed) — молчит.
+        assert_eq!(widget_mouse_sounds(&sounds, Pressed, true, true), Vec::<&str>::new());
+        // Задержался на кнопке без нажатия — молчит.
+        assert_eq!(widget_mouse_sounds(&sounds, Hover, true, false), Vec::<&str>::new());
+        // Уход из Selected — молча; уход из Pushed — normal [ДИЗ 0x4BD5F0].
+        assert_eq!(widget_mouse_sounds(&sounds, Hover, false, false), Vec::<&str>::new());
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Pressed, false, true),
+            vec!["b_normal"]
+        );
+        // Disabled молчит до всех веток (`this[93] != 0`).
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Disabled, true, true),
+            Vec::<&str>::new()
+        );
+        // Ветка C: клик — normal; отпускание мимо — молчит.
+        assert_eq!(widget_release_sound(&sounds, true), Some("b_normal"));
+        assert_eq!(widget_release_sound(&sounds, false), None);
+        // Пустая колонка — слот NULL у оригинала, тишина у порта.
+        let silent = WidgetSounds {
+            pushed: "b_pushed".into(),
+            ..WidgetSounds::default()
+        };
+        assert_eq!(widget_mouse_sounds(&silent, Normal, true, false), Vec::<&str>::new());
+        assert_eq!(widget_release_sound(&silent, true), None);
+    }
+
+    /// Кнопка с колонками OptionsScreen (только pushed): наведение молчит, нажатие звучит.
+    #[test]
+    fn a_pushed_only_button_sounds_on_press_and_stays_silent_on_hover() {
+        let sounds = WidgetSounds {
+            pushed: "options_button_ok".into(),
+            ..WidgetSounds::default()
+        };
+        use HotspotState::{Hover, Normal, Pressed};
+        assert_eq!(widget_mouse_sounds(&sounds, Normal, true, false), Vec::<&str>::new());
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Hover, true, true),
+            vec!["options_button_ok"]
+        );
+        assert_eq!(widget_release_sound(&sounds, true), None);
+        let _ = Pressed;
+    }
+
+    /// Меню с одной озвученной кнопкой: полный клик играет selected → pushed → normal ровно в
+    /// порядке оригинала, и журнал виден БЕЗ звуковой системы (шов, как `ui_log` W1).
+    #[test]
+    fn a_full_click_plays_selected_pushed_normal_in_order() {
+        let mut menu = menu_with_one_options_button();
+        menu.hotspot_sounds.push(WidgetSounds {
+            normal: "mainmenu_button_normal".into(),
+            pushed: "mainmenu_button_pushed".into(),
+            selected: "mainmenu_button_selected".into(),
+        });
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        // Дрожь руки между нажатием и отпусканием — обязательна (урок раунда 3).
+        menu.on_event(UiEvent::MouseMove { x: 151, y: 120 }, &mut ctx);
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+
+        assert_eq!(
+            menu.widget_sounds.played_log(),
+            [
+                "mainmenu_button_selected",
+                "mainmenu_button_pushed",
+                "mainmenu_button_normal"
+            ],
+            "hover → selected, press → pushed, release → normal [ДИЗ 0x4BD3E0 A/B/C]"
+        );
+    }
+
+    /// Кнопка без звуковых колонок (`HotspotSounds::default()` прежнего долга M1) молчит: пустые
+    /// слоты — это данные, а не умолчание кода.
+    #[test]
+    fn a_default_hotspot_stays_silent() {
+        let mut menu = menu_with_one_options_button();
+        menu.hotspot_sounds.push(WidgetSounds::default());
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(UiEvent::MouseMove { x: 151, y: 120 }, &mut ctx);
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert!(menu.widget_sounds.played_log().is_empty());
+    }
+
+    /// Уход с нажатой кнопки играет normal [ДИЗ 0x4BD5F0], и возврат с ещё зажатой кнопкой —
+    /// снова selected и pushed (ветка A не проверяет кнопку мыши).
+    #[test]
+    fn leaving_pressed_plays_normal_and_dragging_back_in_replays_both() {
+        let mut menu = menu_with_one_options_button();
+        menu.hotspot_sounds.push(WidgetSounds {
+            normal: "n".into(),
+            pushed: "p".into(),
+            selected: "s".into(),
+        });
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx); // s
+        menu.on_event(UiEvent::MouseDown, &mut ctx); // p
+        menu.on_event(UiEvent::MouseMove { x: 600, y: 500 }, &mut ctx); // уход из Pushed → n
+        assert_eq!(menu.widget_sounds.played_log(), ["s", "p", "n"]);
+        menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx); // вход с кнопкой → s, p
+        assert_eq!(menu.widget_sounds.played_log(), ["s", "p", "n", "s", "p"]);
+        // Отпускание после возврата срабатывает (re-arm) и играет normal.
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert_eq!(menu.widget_sounds.played_log(), ["s", "p", "n", "s", "p", "n"]);
+    }
+
+    /// Плеер без звуковой системы (безголовый прогон): play не падает, имя попадает в журнал,
+    /// stop() существует (vt[2] `sub_48D110`) и не падает тоже. Отсутствующий wav внутри muffle —
+    /// лог-мисс и `None`, паники нет по построению.
+    #[test]
+    fn widget_sound_player_survives_headless_play_and_stop() {
+        let mut player = WidgetSoundPlayer::default();
+        player.play("mainmenu_button_normal");
+        player.play("");
+        player.stop();
+        assert_eq!(player.played_log(), ["mainmenu_button_normal"]);
+    }
+
     /// Приёмник ручного Present'а: считает кадры и берёт с каждого дешёвый отпечаток.
     ///
     /// Отпечаток, а не сам холст: 800×600×4 байта на кадр × десять кадров — 19 МБ ради ответа
@@ -2055,6 +2389,48 @@ mod tests {
             recorder.frames.len(),
             distinct.len() + 2,
             "никаких повторных презентаций между эмиссиями быть не должно"
+        );
+    }
+
+    /// ⭐ W2, ПУТЬ ЦЕЛИКОМ на ШИПНУТОМ листе: клик «Новая» в `GameMenu` играет ровно три блока
+    /// `interface.seng` — selected, pushed, normal — в порядке веток A/B/C `sub_4BD3E0`.
+    /// Колонки читает всё тот же загрузчик листов; звуки едут параллельным списком
+    /// [`MenuScene::hotspot_sounds`].
+    #[test]
+    fn clicking_new_on_the_shipped_sheet_plays_all_three_blocks() {
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let mut menu = MenuScene::open(assets, "GameMenu", SystemConfig::default());
+        assert_eq!(
+            menu.hotspot_sounds.len(),
+            menu.hotspots.len(),
+            "параллельный список звуков строится в ногу с хотспотами"
+        );
+        let new = menu
+            .hotspots
+            .iter()
+            .find(|hotspot| hotspot.action == MenuAction::NewGame)
+            .expect("GameMenu.txt объявляет кнопку `new`")
+            .rect;
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        let (x, y) = ((new.l + new.r) / 2, (new.t + new.b) / 2);
+
+        menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(UiEvent::MouseMove { x: x + 1, y }, &mut ctx);
+        let _ = menu.on_event(UiEvent::MouseUp, &mut ctx);
+
+        assert_eq!(
+            menu.widget_sounds.played_log(),
+            [
+                "mainmenu_button_selected",
+                "mainmenu_button_pushed",
+                "mainmenu_button_normal"
+            ]
         );
     }
 

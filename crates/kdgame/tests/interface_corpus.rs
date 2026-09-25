@@ -524,6 +524,89 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
     }
 }
 
+/// ⭐ W2 спеки script-coverage: звуковые колонки виджетов — корпус-гейт проводки
+/// `button_sound_*`/`static_sound_click` в хотспоты меню.
+///
+/// Все числа — измерения по 43 листам `kdr_scripts/Scripts/interface` (половина `datavz`
+/// звуковых колонок не несёт). Каждое непустое имя обязано быть `effect`-блоком шипнутого
+/// `interface.seng` — так кнопка зовёт звук по имени блока (`sub_48AF60` → `sub_4BD680`),
+/// и опечатка в листе осталась бы навсегда неслышной, если бы этот тест её не ловил.
+#[test]
+fn widget_sound_columns_come_out_at_their_shipped_counts() {
+    let Some(survey) = survey() else {
+        return;
+    };
+    // Только 43 листа KDR: `survey()` смешивает оба оверлея, а звуками несёт лишь kdr-половина.
+    let mut buttons_with_a_sound = 0usize;
+    let mut buttons_with_all_three = 0usize;
+    let mut statics_with_click = 0usize;
+    let mut names = BTreeSet::new();
+    for screen in &survey.screens {
+        let in_kdr_half = directories()[0]
+            .join(format!("{}.txt", screen.name))
+            .is_file();
+        if !in_kdr_half {
+            continue;
+        }
+        for widget in &screen.widgets {
+            match &widget.body {
+                Body::Button(button) => {
+                    let filled = button
+                        .sounds
+                        .iter()
+                        .filter(|sound| !sound.is_empty())
+                        .count();
+                    if filled > 0 {
+                        buttons_with_a_sound += 1;
+                    }
+                    if filled == 3 {
+                        buttons_with_all_three += 1;
+                    }
+                    names.extend(
+                        button
+                            .sounds
+                            .iter()
+                            .filter(|sound| !sound.is_empty())
+                            .cloned(),
+                    );
+                }
+                Body::Static(art) => {
+                    if art.sound.is_some() {
+                        statics_with_click += 1;
+                        names.extend(art.sound.iter().cloned());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(
+        buttons_with_a_sound, 31,
+        "кнопок хотя бы с одним button_sound_*"
+    );
+    assert_eq!(buttons_with_all_three, 12, "кнопок со всеми тремя слотами");
+    assert_eq!(statics_with_click, 36, "статиков с static_sound_click");
+
+    // Все 17 имён — блоки interface.seng (данные, не предположение).
+    let seng_path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Sound/interface.seng");
+    let Ok(seng) = std::fs::read_to_string(&seng_path) else {
+        eprintln!("skipping: interface.seng is not mounted");
+        return;
+    };
+    let blocks: BTreeSet<&str> = seng
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("effect "))
+        .map(|rest| rest.trim_end())
+        .collect();
+    for name in &names {
+        assert!(
+            blocks.contains(name.as_str()),
+            "{name} назван листом, но такого effect-блока в interface.seng нет"
+        );
+    }
+    assert_eq!(names.len(), 17, "различных звуковых имён в корпусе");
+}
+
 /// ⭐ M8.4: the shipped HUD really becomes a draw list, at a resolution it was not authored for.
 ///
 /// This is the corpus gate for the DRAWING half. Everything it asserts is a measurement over
