@@ -2928,6 +2928,138 @@ impl LensFlareSystem {
     }
 }
 
+/// ⭐ W3.11: `RotateSpotEffect2` (id 33) -- «вращающееся пятно» ТОЧЕЧНОГО декора
+/// (медикит/сканер/камера; системы `hit_medikit`/`hit_scanner`/`spc_camera2`).
+/// Разведка (ctor `sub_4DEEA0` снят дизассемблером, объект 0xB4; vtable `0x68B584`):
+///
+/// * **парсер `sub_4CAFC0` case 33**: колонки `Size Number Radiuses AngVel Velocity
+///   LifeTime` (радиусы -- ПАРА одной ячейки, скорость -- вектор одной ячейкой);
+///   пак: Size→+1C, Number→+20, r_start→+24, r_end→+28, AngVel→+2C, Velocity→+30..38,
+///   LifeTime→+3C.
+/// * **ctor `sub_4DEEA0`**: точка -- в ДВУХ копиях (+58 «текущая», +64 «origin»),
+///   Velocity -- ПОСТОЯННАЯ скорость дрейфа (+A8), Number -- счёт квадов (+80),
+///   радиусы +74/+78, AngVel +88, Size +70 (у bbox -- полувысота Z), LifeTime +84.
+///   Полёта НЕТ: это не трассер. Фабрики: LONG_LIVED `sub_49EA10` case 0x21 (сырая
+///   точка) и GROUND `sub_49CE60` case 0x21 (z+1.7).
+/// * **слот 10 `sub_4E2760`**: старт-часы +84... (в объекте +54), UV/цвет квадов --
+///   ноль/единицы (белый, полный UV).
+/// * **слот 1 `sub_4E18A0`** (тик): точка = `origin + Velocity·elapsed`; кольцо j из
+///   `Number`: угол = `2πj/Number + AngVel·elapsed (mod 2π)` -- вращение вокруг
+///   МИРОВОЙ вертикали (кватернион с осью (0,0,1)); радиус =
+///   `lerp(Radiuses_start, end, elapsed/LifeTime)`; ЧЕТЫРЕ вершины каждой квартики --
+///   повороты на `π/4 + π/2·k` (константы 2.356/3.927/5.498) -- квад лежит
+///   ГОРИЗОНТАЛЬНО (полудиагональ = Size). bbox = точка ± (r_end, r_end, Size).
+/// * **слот 4 `sub_4E0AF0`**: `return байт +140` -- взводится тиком при
+///   `elapsed ≥ LifeTime`.
+///
+/// ⚠️ [ВЫВ] Поворот квартик на π/4 (диагональная ориентация относительно осей)
+/// портом не воспроизводится: `GroundFlat` строит осевой квад; разница -- поворот
+/// на 45° текстуры на кольце.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RotateSpot2System {
+    /// `Size` -- полудиагональ квартики (ctor +70).
+    size: f32,
+    /// `Number` -- счёт квартик в кольце (ctor +80).
+    ring: usize,
+    /// `Radiuses` -- пара `start, end` из ОДНОЙ ячейки (ctor +74/+78).
+    radius_start: f32,
+    radius_end: f32,
+    /// `AngVel`, рад/с (ctor +88).
+    ang_vel: f32,
+    /// `Velocity` -- ПОСТОЯННАЯ скорость дрейфа точки (ctor +A8).
+    velocity: [f32; 3],
+    /// `LifeTime` (ctor +84).
+    life_time: f32,
+    origin: [f32; 3],
+    /// Старт-часы (слот 10, первым тиком). `None` -- квады ещё не построены.
+    started_at: Option<f32>,
+}
+
+impl RotateSpot2System {
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        size: f32,
+        ring: usize,
+        radius_start: f32,
+        radius_end: f32,
+        ang_vel: f32,
+        velocity: [f32; 3],
+        life_time: f32,
+        origin: [f32; 3],
+    ) -> Self {
+        Self {
+            size,
+            ring: ring.max(1),
+            radius_start,
+            radius_end,
+            ang_vel,
+            velocity,
+            life_time,
+            origin,
+            started_at: None,
+        }
+    }
+
+    /// Слот 4 (`sub_4E0AF0`, байт +140): взводится тиком при `elapsed ≥ LifeTime`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.life_time)
+    }
+
+    pub fn update(&mut self, now: f32) {
+        if self.started_at.is_none() {
+            self.started_at = Some(now);
+        }
+    }
+
+    /// Кольцо из `Number` ПЛОСКИХ квартк вокруг вертикали: угол
+    /// `2πj/N + AngVel·t`, радиус `lerp(start, end, t/LifeTime)`, центр --
+    /// дрейфующая точка (слот 1 `sub_4E18A0`).
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let Some(start) = self.started_at else {
+            return Vec::new();
+        };
+        let elapsed = now - start;
+        if elapsed >= self.life_time {
+            return Vec::new();
+        }
+        let point = [
+            self.origin[0] + self.velocity[0] * elapsed,
+            self.origin[1] + self.velocity[1] * elapsed,
+            self.origin[2] + self.velocity[2] * elapsed,
+        ];
+        let radius =
+            self.radius_start + (self.radius_end - self.radius_start) * (elapsed / self.life_time);
+        (0..self.ring)
+            .map(|j| {
+                let angle = (std::f32::consts::TAU * j as f32 / self.ring as f32
+                    + self.ang_vel * elapsed)
+                    .rem_euclid(std::f32::consts::TAU);
+                ParticleSprite {
+                    position: [
+                        point[0] + angle.cos() * radius,
+                        point[1] + angle.sin() * radius,
+                        point[2],
+                    ],
+                    size: self.size,
+                    color: [1.0; 4],
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::GroundFlat,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        // Квады строятся первым тиком и живут до снятия слотом 4.
+        self.started_at.map_or(0, |_| self.ring)
+    }
+}
+
 /// ⭐ W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
 /// модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут
 /// НЕ текстуру: `item.skel` -- скелет, соседняя колонка -- скин `what_is.skin`).
@@ -3215,6 +3347,8 @@ pub enum ParticleSystem {
     Spangle(SpangleSystem),
     /// ⭐ W3.10: id 17 -- «блик» трассера (экранный ghost).
     LensFlare(LensFlareSystem),
+    /// ⭐ W3.11: id 33 -- «вращающееся пятно» точечного декора (медикит/камера).
+    RotateSpot2(RotateSpot2System),
     /// ⭐ W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
@@ -3265,6 +3399,8 @@ impl ParticleSystem {
                 | "SpangleEffect"
                 // ⭐ W3.10: блик трассера.
                 | "LensFlareEffect"
+                // ⭐ W3.11: вращающееся пятно точечного декора.
+                | "RotateSpotEffect2"
                 // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
                 // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
@@ -3591,6 +3727,26 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
+            // ⭐ W3.11 id 33: пятно декора -- ctor `sub_4DEEA0`; колонки `Size Number
+            // Radiuses AngVel Velocity LifeTime` (радиусы -- пара одной ячейки,
+            // Velocity -- вектор одной ячейки; полёта нет, точка дрейфует колонкой).
+            "RotateSpotEffect2" => {
+                let radius_cell = def.params.get(2)?;
+                let mut values = radius_cell.split(',').map(|p| p.trim().parse::<f32>());
+                let radius_start = values.next()?.ok()?;
+                let radius_end = values.next()?.ok()?;
+                (radius_start.is_finite() && radius_end.is_finite()).then_some(())?;
+                Some(Self::RotateSpot2(RotateSpot2System::new(
+                    def.param(0)?,
+                    def.param(1).unwrap_or(1.0).max(1.0) as usize,
+                    radius_start,
+                    radius_end,
+                    def.param(3)?,
+                    vector_param(def, 4)?,
+                    def.param(5)?,
+                    origin,
+                )))
+            }
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -3641,6 +3797,7 @@ impl ParticleSystem {
             Self::RotateSpot(system) => system.update(now),
             Self::Spangle(system) => system.update(now),
             Self::LensFlare(system) => system.update(now),
+            Self::RotateSpot2(system) => system.update(now),
             Self::ModelTracer(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
@@ -3668,6 +3825,7 @@ impl ParticleSystem {
             Self::RotateSpot(system) => system.sprites(now),
             Self::Spangle(system) => system.sprites(now),
             Self::LensFlare(system) => system.sprites(now),
+            Self::RotateSpot2(system) => system.sprites(now),
             Self::ModelTracer(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
@@ -3706,6 +3864,7 @@ impl ParticleSystem {
             Self::RotateSpot(system) => system.particle_count(),
             Self::Spangle(system) => system.particle_count(),
             Self::LensFlare(system) => system.particle_count(),
+            Self::RotateSpot2(system) => system.particle_count(),
             Self::ModelTracer(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
@@ -3745,6 +3904,8 @@ impl ParticleSystem {
             Self::Spangle(_) => None,
             // ⭐ W3.10: блик кончается слотом 4 («elapsed ≥ полёт»), колонки жизни нет.
             Self::LensFlare(_) => None,
+            // ⭐ W3.11: пятно декора живёт LifeTime -- слот 4 взводится тем же порогом.
+            Self::RotateSpot2(system) => Some(system.life_time),
             // ⭐ W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
             // жизни нет.
             Self::ModelTracer(_) => None,
@@ -3769,6 +3930,7 @@ impl ParticleSystem {
             Self::RotateSpot(system) => system.is_exhausted(now),
             Self::Spangle(system) => system.is_exhausted(now),
             Self::LensFlare(system) => system.is_exhausted(now),
+            Self::RotateSpot2(system) => system.is_exhausted(now),
             Self::ModelTracer(system) => system.is_exhausted(now),
             _ => false,
         }
@@ -3817,6 +3979,7 @@ impl ParticleSystem {
             | Self::RotateSpot(_)
             | Self::Spangle(_)
             | Self::LensFlare(_)
+            | Self::RotateSpot2(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -3846,6 +4009,7 @@ impl ParticleSystem {
             | Self::RotateSpot(_)
             | Self::Spangle(_)
             | Self::LensFlare(_)
+            | Self::RotateSpot2(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -3855,6 +4019,7 @@ impl ParticleSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::effects::OverloadIds;
 
     fn def(class: &str, material: &str, params: &[&str]) -> EffectDef {
         EffectDef {
@@ -4132,6 +4297,8 @@ mod tests {
             "SpangleEffect",
             // ⭐ W3.10: блик трассера.
             "LensFlareEffect",
+            // ⭐ W3.11: вращающееся пятно точечного декора.
+            "RotateSpotEffect2",
             // ⭐ W3.7: круговой хвост.
             "TailCircleEffect",
             // ⭐ W3.6: хвост гранаты по дуге.
@@ -5277,5 +5444,89 @@ mod tests {
             MarkSystem::frames("bullet1, bullet2"),
             vec!["bullet1", "bullet2"]
         );
+    }
+
+    // ═══════════════════════ ⭐ W3.11: семь точечных классов ═══════════════════════
+
+    /// ⭐ W3.11: шипнутая строка `hit_medikit`, слой `RotateSpotEffect2` (verbatim;
+    /// радиусы -- ОДНА ячейка `0.3, 0.7`, скорость -- вектор одной ячейкой).
+    fn rotate_spot2_row() -> EffectDef {
+        def(
+            "RotateSpotEffect2",
+            "hit_energy_sparks",
+            &["0.3", "20", "0.3, 0.7", "12.0", "0.0, 0.0, -1.0", "2.0"],
+        )
+    }
+
+    /// ⭐ W3.11: второе «вращающееся пятно» (декор: медикит/сканер/камера) парсит СВОИ
+    /// колонки `Size Number Radiuses AngVel Velocity LifeTime` (парсер case 33) и не
+    /// имеет полёта: точка дрейфует ПОСТОЯННОЙ скоростью колонки. id 33 -- LONG_LIVED
+    /// и GROUND (z+1.7), НЕ выстрельный.
+    #[test]
+    fn a_rotate_spot2_row_parses_its_columns_and_drifts_with_its_velocity() {
+        assert!(ParticleSystem::implements_class("RotateSpotEffect2"));
+        assert!(OverloadIds::LONG_LIVED.contains(&33), "id 33 в LONG_LIVED");
+        assert!(OverloadIds::GROUND.contains(&33), "id 33 в GROUND");
+        for (name, set) in [
+            ("SHOT", OverloadIds::SHOT.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(!set.contains(&33), "id 33 не входит в {name}");
+        }
+        let system = ParticleSystem::from_def(
+            &rotate_spot2_row(),
+            [0.0, 0.0, 1.7],
+            [0.0, 0.0, 1.7],
+            1.0,
+            3,
+            0.0,
+        )
+        .expect("shipped rotate-spot2 row parses");
+        let ParticleSystem::RotateSpot2(spot) = &system else {
+            panic!("пятно строится как RotateSpot2: {system:?}");
+        };
+        // До старта (слот 10 первым тиком) квадов нет.
+        assert_eq!(spot.particle_count(), 0);
+        assert!(system.sprites(0.0).is_empty());
+    }
+
+    /// ⭐ W3.11: кольцо `Number` ПЛОСКИХ квартк вокруг вертикали (слот 1 `sub_4E18A0`:
+    /// угол = 2πj/N + AngVel·t, радиус = lerp(Radiuses_start, end, t/LifeTime), точка =
+    /// origin + Velocity·t; вершины -- повороты на π/4+π/2·k, т.е. квад лежит
+    /// ГОРИЗОНТАЛЬНО). Конец -- слот 4 при `t ≥ LifeTime` (байт +140).
+    #[test]
+    fn a_rotate_spot2_spins_its_flat_ring_around_the_drifting_point() {
+        let mut system =
+            ParticleSystem::from_def(&rotate_spot2_row(), [0.0; 3], [0.0; 3], 1.0, 3, 0.0)
+                .expect("shipped rotate-spot2 row parses");
+        system.update(0.0);
+        system.update(1.0);
+        let sprites = system.sprites(1.0);
+        assert_eq!(sprites.len(), 20, "N = Number квадов");
+        // Точка дрейфа: origin + Velocity·1c = (0, 0, -1).
+        // Радиус: lerp(0.3, 0.7, 1.0/2.0) = 0.5 -- все спрайты на кольце XZ радиуса 0.5.
+        for (j, sprite) in sprites.iter().enumerate() {
+            let expected_angle =
+                (std::f32::consts::TAU * j as f32 / 20.0 + 12.0).rem_euclid(std::f32::consts::TAU);
+            let expected = [expected_angle.cos() * 0.5, expected_angle.sin() * 0.5, -1.0];
+            for axis in 0..3 {
+                assert!(
+                    (sprite.position[axis] - expected[axis]).abs() < 1e-4,
+                    "спрайт {j}: {:?} ≠ {expected:?}",
+                    sprite.position
+                );
+            }
+            assert_eq!(sprite.orientation, SpriteOrientation::GroundFlat);
+            assert!((sprite.size - 0.3).abs() < 1e-6, "размер = колонка Size");
+            assert_eq!(sprite.color, [1.0; 4], "белый, полный UV");
+            assert_eq!(sprite.uv, [0.0, 0.0, 1.0, 1.0]);
+        }
+        assert_eq!(system.particle_count(), 20);
+        // Конец: t ≥ LifeTime = 2.0 -- слот 4 (байт +140), жизнь -- слотом, но колонка
+        // жизни эффекта у менеджера та же.
+        system.update(2.0);
+        assert!(system.is_exhausted(2.0));
+        assert!(system.sprites(2.0).is_empty());
     }
 }

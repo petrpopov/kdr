@@ -1734,6 +1734,64 @@ fn every_shipped_lens_flare_tracer_system_gets_its_flare_layers_drawn() {
     assert_eq!(flares, 60, "шипнуто ровно 60 слоёв-бликов: {flares}");
 }
 
+/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 3 шипнутые
+/// системы с `RotateSpotEffect2`-слоем (id 33, «вращающееся пятно» точечного декора:
+/// медикит, сканер, камера) обязаны: (а) проходить `implements_class`; (б) КАЖДАЯ
+/// строка слоя собирается `from_def` (колонки `Size Number Radiuses AngVel Velocity
+/// LifeTime`; радиусы и скорость -- парные ячейки). Sabotage: убрать
+/// `"RotateSpotEffect2"` из `ParticleSystem::implements_class` — недорисовка растёт,
+/// тест красный.
+#[test]
+fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const ROTATE_SPOT2_SYSTEMS: [&str; 3] = ["hit_medikit", "hit_scanner", "spc_camera2"];
+    let mut undrawn = 0usize;
+    let mut rings = 0usize;
+    for system in ROTATE_SPOT2_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let layers: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "RotateSpotEffect2")
+            .collect();
+        if layers.is_empty() {
+            undrawn += 1;
+            eprintln!(
+                "{system}: слои RotateSpotEffect2 не проходят implements_class -- недорисовка"
+            );
+            continue;
+        }
+        for def in &layers {
+            rings += 1;
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0, 0.0, 1.7],
+                [0.0, 0.0, 1.7],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка RotateSpotEffect2 не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем с кольцом декора: {undrawn} из 3"
+    );
+    assert_eq!(rings, 3, "шипнуто ровно 3 слоя-кольца: {rings}");
+}
+
 /// ⭐ W3.7 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 12 шипнутых систем
 /// с `TailCircleEffect`-слоем (id 28, круговой хвост/вспышки; перечень снят с поставки)
 /// обязаны: (а) проходить `implements_class`; (б) собираться `from_def` (те же пять
