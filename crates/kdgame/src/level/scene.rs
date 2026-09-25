@@ -1130,6 +1130,16 @@ pub struct GameScene {
     /// gap keeps the old slot, while the original's remove-then-append moved the icon to
     /// the end.
     enemy_icon_roster: Vec<usize>,
+    /// ⭐ W5c ≙ список `GameScreen::HackVehicleMgr` (`GameScreen+152`): взломанные роботы,
+    /// добавленные СОБЫТИЕМ смены команды, а не пересбором перебора. Эмиттер —
+    /// [`Self::recruit_into_player_squad`] (порт `sub_5287F0(тело, 4)`: событие 3 рождается
+    /// ровно там [ДИЗ 0x528AC9]), гейты — `sub_570D30`: `AsVehicle() != NULL` (слот 7),
+    /// `vehicle_size == robot` (`sub_517300`), маска команды РОВНО `player` (`cmp eax,4`).
+    /// Удаление — события сущности 1/6 (`sub_570CE0` → `sub_56E8A0` → `sub_4662C0`), у порта
+    /// — честные гашения `is_gone` в [`Self::observe_squad_sight`] (смерть/уход; точная
+    /// семантика 1/6 в оригинале не снималась — [ВЫВ], отчёт `recon-vehicle-monitor.md`).
+    /// Сериализация — [`Self::snapshot`] (≙ `sub_56D630`: список — СОСТОЯНИЕ, едет в сейв).
+    hack_vehicle_roster: Vec<usize>,
     /// M7.1: `sub_557150`'s own seven-slot ring of side players, ticked EVERY FRAME from
     /// [`GpuScene::tick`] -- `crate::logic::turn_ring`'s module doc carries the driver's listing.
     /// Replaces M5.6's discrete `crate::logic::turn::TurnManager::advance_turn`: a side no longer
@@ -4135,6 +4145,13 @@ const HUD_SCREEN: &str = "GameScreen";
 /// M8 block 4: the person monitor `sub_461C70` news six of (`this+88 .. this+135`).
 const MONITOR_SCREEN: &str = "PersonMonitor";
 
+/// ⭐ W5c: `Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66,
+/// `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`,
+/// раскладка — литерал `off_6F20FC` [ДИЗ 0x461E06..0x461E4F]). До W5c порт этот лист не
+/// читал вовсе; ширина панели уже была известна раскладке иконок как константа
+/// [`crate::level::enemy_icons::VEHICLE_MONITOR_WIDTH`].
+const VEHICLE_MONITOR_SCREEN: &str = "VehicleMonitor";
+
 /// M8 block 4 ≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): the real message pane, a
 /// nested `Dialog` of its own with a `textbox` and two scroll arrows.
 ///
@@ -6125,6 +6142,11 @@ impl GameScene {
             // чистит событие спавнера 4 (`sub_5705C0` → `sub_4646D0`), а восстанавливает
             // ctor формы из ключей матрицы (`sub_55DD70`), которые там же сброшены.
             enemy_icon_roster: Vec::new(),
+            // ⭐ W5c: список взломанной техники пуст на каждую загрузку уровня — у
+            // оригинала его чистит то же событие спавнера 4 (`sub_570D30` → `sub_4646D0`),
+            // а восстанавливает ТОЛЬКО сейв (`sub_56D630`); при новом уровне роботов
+            // «игрока» нет (событие 3 шлёт только смена команды).
+            hack_vehicle_roster: Vec::new(),
             turn_ring: Self::seat_registered_sides(),
             item_tables,
             item_sets,
@@ -8214,6 +8236,22 @@ impl GameScene {
         // `[ДИЗ 0x528979] sub_51F9E0(e, 0)` — контекст подкоманды стёрт.
         placement.subteam = String::new();
         self.entities.set_team(number, registry::TEAM_PLAYER_SQUAD);
+        // ⭐ W5c ≙ `RobotIcons::onSpawnerEvent` (`sub_570D30`, событие 3 из `sub_5287F0`
+        // @ `[ДИЗ 0x528AC9]`): смена команды на маску `player` — ЕДИНСТВЕННЫЙ эмиттер
+        // списка `HackVehicleMgr`. Три гейта обработчика: `AsVehicle() != NULL` (слот 7 —
+        // у людей NULL, `sub_4ED350`), `vehicle_size == robot` (`sub_517300`: слот 7 →
+        // `sub_5B23E0` → `cmp [ecx+0x34],1`) и маска команды РОВНО 4. Люди и `tech`
+        // отсеиваются первыми двумя — как в оригинале, без отдельной ветки. Проверка
+        // «ещё нет в списке» — страховка порта от повторного события (у оригинала
+        // повтор невозможен: гейт 3 взлома отвечает «уже наш»).
+        if let Some(placement) = self.try_body(number) {
+            if placement.is_vehicle
+                && placement.is_robot
+                && !self.hack_vehicle_roster.contains(&number)
+            {
+                self.hack_vehicle_roster.push(number);
+            }
+        }
         true
     }
 
@@ -13551,6 +13589,25 @@ impl GameScene {
             visibility_shown: self.visibility_zones_sticky,
             messages: self.message_window().to_vec(),
             message_extent_px: self.message_extent_anim.round() as i32,
+            // ⭐ W5c: строки `VehicleMonitor` — из СПИСКА-СОСТОЯНИЯ (`HackVehicleMgr`),
+            // порядок = порядок взлома; значения — живые, как у `monitors`. Пул панелей
+            // берёт первые [`crate::level::hud::VEHICLE_MONITORS`] строк.
+            vehicles: self
+                .hack_vehicle_roster
+                .iter()
+                .copied()
+                .filter(|index| !self.is_gone(*index))
+                .filter_map(|index| {
+                    let placement = self.body(index);
+                    Some(crate::level::hud::VehicleRow {
+                        body: index,
+                        health: placement.health.map_or(0, |health| health.current),
+                        movepoints: placement.current_mp.unwrap_or(0),
+                        selected: self.selected == Some(index),
+                    })
+                })
+                .take(crate::level::hud::VEHICLE_MONITORS)
+                .collect(),
         }
     }
 
@@ -13707,6 +13764,19 @@ impl GameScene {
             .collect();
         self.enemy_icon_roster
             .retain(|index| !dimmed.contains(index));
+        // ⭐ W5c ≙ события сущности 1/6 → `sub_56E8A0` → `sub_4662C0` (снять панель):
+        // честные гашения списка взлома — только смерть/уход (`is_gone`). Смена команды
+        // НАЗАД у списка оригинала гасителем НЕ служит (обработчик слушает 1/6/11 и не
+        // подписан на 3), поэтому и порт её здесь не спрашивает; «перевербовать» робота
+        // в оригинале невозможно (`sub_5287F0` в сторону 4 необратим, см. hack.rs).
+        let hacked_gone: Vec<usize> = self
+            .hack_vehicle_roster
+            .iter()
+            .copied()
+            .filter(|index| self.is_gone(*index))
+            .collect();
+        self.hack_vehicle_roster
+            .retain(|index| !hacked_gone.contains(index));
         // ⭐ KDR-46: тот же проход кормит и музыку. Сумма `danger_points` по ВИДИМЫМ
         // врагам — вход `sub_50E110` (в оригинале changer сам ходит по ключам видимости
         // spectator'а и суммирует веса записей; у порта набор уже собран здесь, тем же
@@ -13797,23 +13867,26 @@ impl GameScene {
                 })
                 .collect()
         };
+        // ⭐ W5c ≙ `HackVehicleMgr` (`GameScreen+152`): список-СОСТОЯНИЕ
+        // ([`Self::hack_vehicle_roster`]), пополняемый ТОЛЬКО событием смены команды
+        // (`sub_570D30` — три гейта проверены в момент добавления), — не предикат кадра.
+        // Фильтр `is_gone` — страховка кадра (как у колонки врагов): в оригинале строку
+        // снимает событие сущности 1/6, у порта — тот же честный проход
+        // [`Self::observe_squad_sight`].
         let vehicles: Vec<icons::HackEntry> = self
-            .bodies()
-            .filter(|(index, placement)| {
-                placement.is_vehicle
-                    && placement.is_robot
-                    // ⭐ [ДИЗ] `0x570D86` -> `sub_516670`, `cmp eax, 4` / `jne` @ `0x570D8B`:
-                    // РОВНО `player` (2 = enemy, 8 = civilian). Без этого условия панели
-                    // показывали каждого живого робота карты, включая чужих.
-                    && placement.team == squad::PLAYER_TEAM
-                    && !self.is_gone(*index)
-            })
-            .map(|(index, placement)| icons::HackEntry {
-                body: index,
-                is_selected_body: self.selected == Some(index),
-                name: placement.sys_name.clone(),
-                health: placement.health.map_or(0, |health| health.current),
-                max_health: placement.health.map_or(0, |health| health.max),
+            .hack_vehicle_roster
+            .iter()
+            .copied()
+            .filter(|index| !self.is_gone(*index))
+            .filter_map(|index| {
+                let placement = self.body(index);
+                Some(icons::HackEntry {
+                    body: index,
+                    is_selected_body: self.selected == Some(index),
+                    name: placement.sys_name.clone(),
+                    health: placement.health.map_or(0, |health| health.current),
+                    max_health: placement.health.map_or(0, |health| health.max),
+                })
             })
             .collect();
         icons::IconFrame {
@@ -15065,8 +15138,14 @@ impl GameScene {
 
         // The anchors have to be current before a point can be tested against them; `render` does
         // this every frame, but a click can arrive before the first one ever ran.
+        // ⭐ W5c: тем же «клик раньше кадра» оправдан и SYNC — занятость панелей
+        // `VehicleMonitor` (как и видимость строк мониторов) живёт в `sync`, и клик между
+        // кадрами обязан видеть уже взломанного робота. Все записи под ним —
+        // compare-and-store, повторный sync кадром ничего не меняет.
+        let hud_click_state = self.hud_state();
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width.max(1), height.max(1));
+            hud.sync(&hud_click_state);
         }
         // ⭐ Блок G: иконки врагов и техники — дети `GameScreen`, созданные ПОСЛЕ строк таблицы,
         // значит лежат поверх них и спрашиваются первыми: тот же порядок, в каком они рисуются.
@@ -15091,6 +15170,20 @@ impl GameScene {
                 .monitors
                 .get(index)
                 .map(|row| HudAction::SelectSquadMember(row.body)),
+            // ⭐ W5c ≙ слот 12 `HackVehicleMgr::IconAsWidget` (`sub_465730`): клик по
+            // строке панели идёт тем же словарём, что клик по 22×15 значку (код 2 →
+            // выделить `sub_56B0E0`, код 8 → камера 0.2f). Индекс панели = индекс строки
+            // списка (`hack_vehicle_roster`), чем и resolves тело.
+            HudHit::VehicleMonitor(index) => {
+                if let Some(&body) = self.hack_vehicle_roster.get(index) {
+                    self.click_icon(
+                        body,
+                        crate::level::enemy_icons::IconKind::Vehicle,
+                        was_double,
+                    );
+                }
+                return true;
+            }
             HudHit::Widget(name) => {
                 // The original raises a PRESS and then a CLICK; the fourteen pairs act on the
                 // press (`case 2`), the three repeatables on the release (`case 3`). Both are
@@ -29765,6 +29858,19 @@ impl GameScene {
         self.screen_click(x, y, width, height, false)
     }
 
+    /// ⭐ W5c test seam: ДВОЙНОЙ клик по абсолютной точке — та же кнопка `screen_click`, с
+    /// флагом пары, который на живом вводе ставит [`Self::double_click`] (`0x70DA78`).
+    /// Нужен проверке «двойной клик по строке `VehicleMonitor` ведёт камеру».
+    pub fn debug_interface_double_click(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> bool {
+        self.screen_click(x, y, width, height, true)
+    }
+
     /// Test/capture seam: uses the object under the cursor exactly the way the `U` key does.
     pub fn debug_use_at_cursor(&mut self) -> bool {
         self.use_object_at_cursor()
@@ -30190,6 +30296,19 @@ impl GameScene {
     /// does, without a camera or a picking ray.
     pub fn debug_hack(&mut self, target: usize) -> bool {
         self.hack_body(Some(target))
+    }
+
+    /// ⭐ W5c test seam: содержимое списка `HackVehicleMgr` ([`Self::hack_vehicle_roster`]) —
+    /// порядок взлома. Безголовые проверки панели `VehicleMonitor` читают его, а не
+    /// пересебирают кадровый предикат (который с W5c списком больше не является).
+    pub fn debug_hack_vehicle_roster(&self) -> &[usize] {
+        &self.hack_vehicle_roster
+    }
+
+    /// ⭐ W5c test seam: строки панелей `VehicleMonitor` этого кадра — ровно то, что
+    /// [`Self::hud_state`] отдаёт HUD (членство — списком, значения — живые).
+    pub fn debug_hud_vehicle_rows(&self) -> Vec<crate::level::hud::VehicleRow> {
+        self.hud_state().vehicles
     }
 
     /// ⭐ KDR-72 шов headless-прогона: поставить `actor` ВПЛОТНУЮ к `target` — то же, что делает
@@ -38801,14 +38920,21 @@ fn load_interface(
     // ≙ `sub_461C70`: the HUD is FOUR sheets, not one -- `GameScreen.txt` plus the three nested
     // `Dialog`s its constructor news (`MessageWindow`, six `PersonIconMgr::Monitor`, and the
     // vehicle monitor this port has no seated body to fill).
+    // ⭐ W5c: лист `VehicleMonitor.txt` читается тем же `sheet(...)`; его отсутствие — не
+    // отказ HUD (панели просто не строятся), как отсутствие любой другой вложенной панели
+    // не отказывало бы экран.
+    let vehicle_monitor_sheet = sheet(VEHICLE_MONITOR_SCREEN);
     let hud = match (
         sheet(HUD_SCREEN),
         sheet(MONITOR_SCREEN),
         sheet(MESSAGE_SCREEN),
     ) {
-        (Some(screen), Some(monitor), Some(message)) => {
-            Some(crate::level::hud::Hud::new(screen, &monitor, message))
-        }
+        (Some(screen), Some(monitor), Some(message)) => Some(crate::level::hud::Hud::new(
+            screen,
+            &monitor,
+            message,
+            vehicle_monitor_sheet.as_ref(),
+        )),
         (screen, monitor, message) => {
             eprintln!(
                 "kdr interface: no HUD (GameScreen={} PersonMonitor={} MessageWindow={})",

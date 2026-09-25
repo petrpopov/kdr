@@ -287,6 +287,10 @@ pub struct HudState {
     pub visibility_shown: bool,
     /// The lines the message window shows, oldest first.
     pub messages: Vec<String>,
+    /// ⭐ W5c: строки панелей `VehicleMonitor` — ЧЛЕНСТВО списком-состоянием
+    /// `HackVehicleMgr` (событийный ростер сцены), а значения — живые, как у
+    /// [`Self::monitors`]. Порядок = порядок добавления (порядок взлома).
+    pub vehicles: Vec<VehicleRow>,
     /// ⭐ TD-L04 (2026-09-23): how far the pane is drawn out, in PIXELS of visible height —
     /// the three rest points of `GameScreen::MessageWindow`'s extent target (`0` sunk, `132`
     /// the half-step `sub_56E350` raises a sunk pane to, `265` the whole sheet). The pane's
@@ -382,6 +386,45 @@ pub struct MonitorRow {
 /// `sub_461C70` builds exactly six (`"vm0".."vm5"`, `this+88 .. this+135`, stride 8).
 pub const MONITORS: usize = 6;
 
+/// ⭐ W5c: одна строка `VehicleMonitor` — содержимое, которое порт кладёт в панель пула
+/// `vm0..vm5` для робота из списка взлома. Виджеты листа (`health`, `movepoints`, `icon`)
+/// названы в `Scripts/interface/VehicleMonitor.txt`; писатель их текстов в оригинале не
+/// снят ([ВЫВ], см. [`VEHICLE_MONITORS`]), порт заполняет живыми значениями тела — тем же
+/// способом, каким `PersonMonitor::update` (`sub_4682A0`) кормит левые панели.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VehicleRow {
+    /// Номер тела (`GameScene::entities`), оно же — ключ клика по строке.
+    pub body: usize,
+    /// Текст `health`: текущий пул живого тела (`sub_4666F0` пишет `itoa` живого пула).
+    pub health: i32,
+    /// Текст `movepoints`: живой баланс ОД (`sub_466820`); вне боя маскируется, как у
+    /// монитора бойца ([`MP_MASKED`]) — [ВЫВ]: тексты vm-панели оригинал маскирует или
+    /// нет, не снято; выбрана ветка монитора как родственная.
+    pub movepoints: i32,
+    /// Состояние `icon`-статика: два состояния, 1 = `car_push.tga`. ⚠️ Это «выделено
+    /// сейчас» (как кадр 22×15 значка — `IconExtended::SetState` `sub_466690`: флаг →
+    /// `sub_4BC060(1)`), НЕ «взломано»: не-взломанных в списке нет по построению.
+    pub selected: bool,
+}
+
+/// ⭐ W5c: сколько панелей `VehicleMonitor` строит `sub_461C70` — тот же ctor строит их
+/// циклом `sprintf("vm%d", i)` из ШЕСТИ (`lea esi, [edi+58h]`, `new(0x6C)` на итерацию,
+/// ctor `sub_4637F0`, раскладка — литерал `off_6F20FC` → `"VehicleMonitor"`,
+/// [ДИЗ 0x461E06..0x461E4F]). Каждая несёт 6 мест `place0..5` (2×3 внутри панели,
+/// `sub_4637F0`), тексты `health`/`movepoints` и `icon`-статик с ДВУМЯ состояниями
+/// (`static_states 2`; картинка состояния 1 — `car_push.tga`, состояния 0 — пустая:
+/// фон панели `car.tga` виден сам по себе).
+///
+/// ⚠️ Утверждение отчёта `recon-vehicle-monitor.md` «экземпляр панели создаётся на каждого
+/// робота» (там оно [ВЫВ]) опровергнуто: xref `sub_4637F0` — ЕДИНСТВЕННЫЙ и принадлежит
+/// ctor'у `GameScreen`. Пул строится всегда, панели рождаются скрытыми (`byte+12 = 0` в
+/// `sub_4637F0`), а список взломанных роботов ведёт `HackVehicleMgr` (`GameScreen+152`)
+/// своими 22×15 значками (`sub_56C750` → `sub_463120` → `sub_462E50`). Кто занимает панели
+/// пула и пишет их тексты — по всему образу НЕ НАЙДЕНО (строчные xrefs `health`/
+/// `movepoints` других писателей в тракте `GameScreen` не имеют). Порт занимает панель №n
+/// роботом №n списка взлома — [ВЫВ], и это же даёт кликабельную строку панели.
+pub const VEHICLE_MONITORS: usize = 6;
+
 /// Which of the three portrait variants a person monitor shows.
 ///
 /// The codes are the values of field `a2[1]` of the monitor record in `sub_4682A0`.  The suffixes
@@ -410,6 +453,10 @@ pub enum HudHit {
     Widget(String),
     /// The i-th person monitor.
     Monitor(usize),
+    /// ⭐ W5c: i-я панель `VehicleMonitor` — строка взломанного робота №i списка
+    /// (`hack_vehicle_roster`); клик/двойной клик идут по словарю значка техники
+    /// (`sub_465730`: код 2 → выделить, код 8 → камера).
+    VehicleMonitor(usize),
     /// Anywhere on the message window.
     MessageWindow,
 }
@@ -424,6 +471,11 @@ pub struct Hud {
     pub screen: Screen,
     /// Six copies of `PersonMonitor.txt`, stacked down the left edge.
     pub monitors: Vec<Screen>,
+    /// ⭐ W5c: шесть копий `VehicleMonitor.txt` — пул `vm0..vm5` [ДИЗ 0x461E06..0x461E4F],
+    /// занятые первыми [`VEHICLE_MONITORS`] роботами событийного списка взлома
+    /// (`HackVehicleMgr`, см. [`HudState::vehicles`]). Пустой вектор — лист не читается,
+    /// панелей нет (и клика по ним тоже).
+    pub vehicle_monitors: Vec<Screen>,
     /// `MessageWindow.txt`. Visible only while it has something to say — the original's own
     /// `message_control` arrow appears with it. The sheet SLIDES: the drawer's current height
     /// ([`Self::message_extent_px`]) shifts the sheet DOWN, so its top part stays glued to the
@@ -441,6 +493,8 @@ pub struct Hud {
     pub message_text: Screen,
     /// How many of [`Self::monitors`] carry a body this frame.
     live_monitors: usize,
+    /// ⭐ W5c: сколько панелей [`Self::vehicle_monitors`] заняты строками взлома.
+    live_vehicle_monitors: usize,
     /// Whether the message window is up.
     message_visible: bool,
     /// ⭐ TD-L04 (2026-09-23): how far the pane is drawn out — `HudState::message_extent_px`,
@@ -498,7 +552,12 @@ impl Hud {
     /// two icon managers; none of them is a `.txt` row and none is reached by anything this port
     /// runs yet, so they are absent rather than stubbed.
     #[must_use]
-    pub fn new(screen: Screen, monitor: &Screen, mut message_window: Screen) -> Hud {
+    pub fn new(
+        screen: Screen,
+        monitor: &Screen,
+        mut message_window: Screen,
+        vehicle_monitor: Option<&Screen>,
+    ) -> Hud {
         // The pane's own `message_box` never draws with the sheet — the textbox is re-regioned
         // every frame in the original, so it stays put while the background slides. Hide it on
         // the sheet and build the one-widget overlay it is drawn through instead.
@@ -520,9 +579,15 @@ impl Hud {
         Hud {
             screen,
             monitors: (0..MONITORS).map(|_| monitor.clone()).collect(),
+            // ⭐ W5c: пул `vm0..vm5` — шесть копий `VehicleMonitor.txt`. Лист — right_top
+            // (`485,0,639,66`), панели рисуются столбиком вниз от правого верхнего угла.
+            vehicle_monitors: vehicle_monitor
+                .map(|sheet| (0..VEHICLE_MONITORS).map(|_| sheet.clone()).collect())
+                .unwrap_or_default(),
             message_window,
             message_text,
             live_monitors: 0,
+            live_vehicle_monitors: 0,
             message_visible: false,
             message_extent_px: 0,
             size: (
@@ -845,6 +910,55 @@ impl Hud {
         }
     }
 
+    /// ⭐ W5c: одна панель пула `vm0..vm5` против одной строки списка взлома. Видна ТЕ,
+    /// у которой есть строка ([`HudState::vehicles`]); занятость панелей — как у
+    /// [`Self::monitors`]: «занято» = `live_vehicle_monitors`.
+    ///
+    /// Тексты — живые значения тела; MP вне боя маскируется веткой монитора ([`MP_MASKED`]).
+    /// `icon` — `SetState(selected)`: состояние 1 зажигает `car_push.tga` — тот же признак
+    /// «выделено сейчас», что кадр 22×15 значка (`IconExtended::SetState` `sub_466690`).
+    pub fn set_vehicle_monitor(&mut self, index: usize, row: Option<&VehicleRow>, in_combat: bool) {
+        let Some(panel) = self.vehicle_monitors.get_mut(index) else {
+            return;
+        };
+        let Some(row) = row else {
+            for widget in &mut panel.widgets {
+                set_visible(widget, false);
+            }
+            return;
+        };
+        for widget in &mut panel.widgets {
+            set_visible(widget, true);
+        }
+        for (name, value) in [("health", row.health), ("movepoints", row.movepoints)] {
+            if let Some(widget) = panel.widget_mut(name) {
+                if let Body::Text(style) = &mut widget.body {
+                    style.text = if name == "movepoints" && !in_combat {
+                        MP_MASKED.to_owned()
+                    } else {
+                        value.to_string()
+                    };
+                }
+            }
+        }
+        if let Some(widget) = panel.widget_mut("icon") {
+            set_static_state(widget, usize::from(row.selected));
+        }
+    }
+
+    /// Где верхний левый угол n-й панели `VehicleMonitor` относительно её листа:
+    /// столбик вниз от правого верхнего угла с тем же зазором `+2`, каким `sub_463640`
+    /// складывает стопку `pm0..pm5` (`i * (region.h + 2)`). Раскладка НЕскольких vm-панелей
+    /// в оригинале не снята ([ВЫВ]: все шесть создаются на одном якоре `right_top` и
+    /// чем рассованы — не найдено); выбран родственный узор той же ctor-эпохи.
+    fn vehicle_monitor_offset(&self, index: usize) -> (i32, i32) {
+        let height = self
+            .vehicle_monitors
+            .first()
+            .map_or(0, |panel| panel.sheet.height());
+        (0, index as i32 * (height + MONITOR_GAP))
+    }
+
     /// ⭐ The whole HUD against one frame of game state — `sub_571B50` + `sub_571D00` +
     /// `sub_466B30` + `sub_4668F0` on the selected path, `sub_56BEC0` + `sub_567990` on the empty
     /// one.
@@ -854,6 +968,11 @@ impl Hud {
         self.live_monitors = state.monitors.len().min(MONITORS);
         for index in 0..MONITORS {
             self.set_monitor(index, state.monitors.get(index), state.in_combat);
+        }
+        // ⭐ W5c: панели `vm0..vm5` — первыми строками списка взлома.
+        self.live_vehicle_monitors = state.vehicles.len().min(VEHICLE_MONITORS);
+        for index in 0..VEHICLE_MONITORS {
+            self.set_vehicle_monitor(index, state.vehicles.get(index), state.in_combat);
         }
         // ⭐ TD-L04: the pane is up while it has lines AND is drawn out at all — the original's
         // sunk pane is off screen (its sheet rides below the window edge, `sub_467620`).
@@ -1098,6 +1217,18 @@ impl Hud {
                 return Some(HudHit::Monitor(index));
             }
         }
+        // ⭐ W5c: строки `VehicleMonitor` — поверх всего остального (панели пула — дети,
+        // созданные ПОСЛЕ мониторов: тот же z-порядок, что у левой стопки).
+        for index in 0..self.live_vehicle_monitors {
+            let Some(panel) = self.vehicle_monitors.get(index) else {
+                continue;
+            };
+            let (px, py) = Hud::panel_offset(Hud::panel_link(panel), width, height);
+            let (sx, sy) = self.vehicle_monitor_offset(index);
+            if panel.hit_test(x - px - sx, y - py - sy).is_some() {
+                return Some(HudHit::VehicleMonitor(index));
+            }
+        }
         None
     }
 
@@ -1155,13 +1286,26 @@ impl Hud {
             let (sx, sy) = self.monitor_offset(index);
             builder.screen_at(monitor, px + sx, py + sy, clip);
         }
+        // ⭐ W5c: панели `vm0..vm5` — последними, поверх строк `GameScreen` (вложенные
+        // диалоги рисуются после листа-хозяина; левая стопка выше — тот же порядок).
+        for index in 0..self.live_vehicle_monitors {
+            let Some(panel) = self.vehicle_monitors.get(index) else {
+                continue;
+            };
+            let (px, py) = Hud::panel_offset(Hud::panel_link(panel), width, height);
+            let (sx, sy) = self.vehicle_monitor_offset(index);
+            builder.screen_at(panel, px + sx, py + sy, clip);
+        }
     }
 
     /// Every picture and face the HUD and its panels name, for the loader.
     #[must_use]
     pub fn assets(&self) -> super::ui::ScreenAssets {
         let mut assets = super::ui::screen_assets(&self.screen);
-        for screen in std::iter::once(&self.message_window).chain(self.monitors.first()) {
+        let panels = std::iter::once(&self.message_window)
+            .chain(self.monitors.first())
+            .chain(self.vehicle_monitors.first());
+        for screen in panels {
             let more = super::ui::screen_assets(screen);
             assets.pictures.extend(more.pictures);
             assets.fonts.extend(more.fonts);
@@ -1385,11 +1529,31 @@ message_scroll_down\tstatic\t246,293,261,315\tright_bottom\t\t0\t\t\t\t\t\t\t\t\
 message_scroll_up\tstatic\t246,270,261,292\tright_bottom\t\t0\t\t\t\t\t\t\t\t\t\r\n\
 message_box\ttextbox\t270,240,595,470\tright_bottom\t\t\t\t\t\t\t\tsmallest\t16746632\t\tleft|top\r\n";
 
+    /// ⭐ W5c: шипнутая раскладка `VehicleMonitor.txt` — фон `car.tga` 154×66 `right_top`,
+    /// тексты `health`/`movepoints` шрифтом `msg_s`, `icon`-статик с двумя состояниями
+    /// (картинка состояния 1 — `car_push.tga`).
+    const VEHICLE_MONITOR: &str = "name\ttype\tregion\tlink\timage\tstatic_states\tstatic_image0\t\
+static_image1\ttext_font\ttext_color\ttext_text\ttext_align\r\n\
+\t\t485,0,639,66\tright_top\tcar.tga\t\t\t\t\t\t\t\r\n\
+health\ttext\t611,18,637,30\tright_top\t\t\t\t\tmsg_s\t16666600\t100\thcenter|vcenter\r\n\
+movepoints\ttext\t611,37,637,49\tright_top\t\t\t\t\tmsg_s\t16666600\t0\thcenter|vcenter\r\n\
+icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
+
     fn hud() -> Hud {
         let screen = Screen::parse("GameScreen.txt", GAME_SCREEN.as_bytes()).expect("hud");
         let monitor = Screen::parse("PersonMonitor.txt", MONITOR.as_bytes()).expect("monitor");
         let message = Screen::parse("MessageWindow.txt", MESSAGE.as_bytes()).expect("message");
-        Hud::new(screen, &monitor, message)
+        Hud::new(screen, &monitor, message, None)
+    }
+
+    /// HUD с панелью техники: лист [`Self::VEHICLE_MONITOR`] подан, как его подаёт сцена.
+    fn hud_with_vehicles() -> Hud {
+        let screen = Screen::parse("GameScreen.txt", GAME_SCREEN.as_bytes()).expect("hud");
+        let monitor = Screen::parse("PersonMonitor.txt", MONITOR.as_bytes()).expect("monitor");
+        let message = Screen::parse("MessageWindow.txt", MESSAGE.as_bytes()).expect("message");
+        let vehicle =
+            Screen::parse("VehicleMonitor.txt", VEHICLE_MONITOR.as_bytes()).expect("vehicle");
+        Hud::new(screen, &monitor, message, Some(&vehicle))
     }
 
     fn state_of(index: &Hud, name: &str) -> usize {
@@ -1708,6 +1872,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\t\t\t\t\t\t\tsmallest\t167
             visibility_shown: false,
             messages: vec!["дверь заперта".to_owned()],
             message_extent_px: 265,
+            vehicles: Vec::new(),
         };
         hud.sync(&state);
         assert_eq!(state_of(&hud, "run"), 1, "running");

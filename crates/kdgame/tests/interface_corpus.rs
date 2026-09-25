@@ -776,7 +776,8 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
         eprintln!("skipping: no game data");
         return;
     };
-    let mut hud = Hud::new(screen, &monitor, message);
+    let vehicle = sheet("VehicleMonitor");
+    let mut hud = Hud::new(screen, &monitor, message, vehicle.as_ref());
 
     let state_of = |hud: &Hud, name: &str| match hud.screen.widget(name).map(|widget| &widget.body)
     {
@@ -825,6 +826,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
         visibility_shown: false,
         messages: vec!["дверь: нужен ключ".to_owned()],
         message_extent_px: 265,
+        vehicles: Vec::new(),
     };
     hud.sync(&armed);
 
