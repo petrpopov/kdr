@@ -554,6 +554,36 @@ fn a_heroes_death_drops_the_hero_condition() {
     );
 }
 
+/// ⭐ W6-2 спеки script-coverage: убийство стороной игрока поднимает ОБА сигнала, и `on_kill`
+/// приходит РАНЬШЕ `on_dead`.
+///
+/// Оригинал: одна эмиссия смерти `sub_5D0020` кладёт kind 0 до kind 1 — `[ДИЗ]`
+/// `0x5D01B1 call 0x5CFA60 (kind 0)` стоит перед `0x5D01BB call 0x5CFA60 (kind 1)`; ключ
+/// обеих — sys_id жертвы. Убийца, попавший в запись события вызывающим `sub_518BC0`
+/// (источник урона несёт владельца: `sub_584D60`/`sub_585070`/`sub_585100` поле `this+44`,
+/// PassDrv `sub_5BF570` — двигавшееся тело, акт `sub_631170` — первый аргумент), проверяется
+/// трёхчастным предикатом `0x5D0172`/`0x5D0191`/`0x5D019C` — и решает лишь, БУДЕТ ли kind 0.
+/// Порядок здесь закреплён потому, что очередь актов внутри одного события наследует его:
+/// перестановка эмиссий меняет порядок сработавших триггеров кампании.
+#[test]
+fn a_kill_by_the_squad_raises_on_kill_before_on_dead() {
+    let mut campaign = campaign(&death_watch("loris"));
+    campaign.enter_level("h_house", 0, &[]);
+    campaign.body_died("loris", true, [0.0, 0.0, 0.0]);
+
+    let order: Vec<&str> = campaign
+        .fired()
+        .iter()
+        .map(String::as_str)
+        .filter(|name| matches!(*name, "k" | "d"))
+        .collect();
+    assert_eq!(
+        order,
+        ["k", "d"],
+        "the kill edge (kind 0, 0x5D01B1) precedes the dead edge (kind 1, 0x5D01BB)"
+    );
+}
+
 /// A real `h_house`, a body on `side` to do the killing and a DIFFERENT body to be killed, whose
 /// `sys_name` the `.act` grammar will accept as an identifier. `None` when there is no corpus.
 fn h_house_with_a_killer(side: turn::Side) -> Option<(GameScene, usize, usize)> {

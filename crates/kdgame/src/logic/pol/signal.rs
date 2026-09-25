@@ -62,10 +62,19 @@ pub enum SignalKind {
     Kill,
     /// `on_dead(<who>)` → `ONDEAD_SIGNAL` (119).
     ///
-    /// A different token and a different hidden task type from [`Self::Kill`] (`KILL_TASK` 61 vs
-    /// `DEAD_TASK` 62). What the mechanical difference is — who counts as the killer, whether death
-    /// by scenery counts — is recon UNRESOLVED-4 and is NOT decided here: the port keeps them
-    /// separate so that the answer can be applied to one of them without touching the other.
+    /// ⭐ W6-2 (разведка закрыла UNRESOLVED-4): оба сигнала живут в ОДНОМ эмиттере смерти
+    /// `sub_5D0020` — kind 0 (`on_kill`) УСЛОВНО, kind 1 (`on_dead`) ВСЕГДА, порядок
+    /// `[ДИЗ]` `0x5D01B1` (kill) перед `0x5D01BB` (dead); ключ ОБЕИХ эмиссий — sys_id
+    /// ЖЕРТВЫ (`edi = запись+0x20`), убийца в ключ не попадает никогда. Условие kind 0 —
+    /// трёхчастный предикат убийцы: sys_id непуст (`0x5D0172`), сущность ещё есть в таблице
+    /// уровня (`0x5D0191`), байт её стороны `sub_516670 == 4` (`0x5D019C`) — «убита стороной
+    /// ИГРОКА», любым бойцом отряда, не только `player`. Убийцу в запись кладёт вызывающий
+    /// `sub_518BC0(жертва, убийца)`: источник урона (пуля/взрыв — семейство `sub_584D60`/
+    /// `sub_585070`/`sub_585100`, убийца = поле владельца урона `this+44`), транспорт PassDrv
+    /// (`sub_5BF570`, убийца = двигавшееся тело), акт `kill(A,B)`/`die(X)` (`sub_631170`:
+    /// убийца = первый аргумент; у `die` слот пуст ⇒ 0 ⇒ только `on_dead`), смерть без
+    /// источника (`sub_530710` — убийца 0). Порт держит то же разделение в
+    /// [`crate::logic::pol::runtime::PolRuntime::body_died`].
     Dead,
     /// `on_use(<what>[, <who>])` → `ONUSE_SIGNAL` (120), the bus's `kind = 2`.
     Use,
