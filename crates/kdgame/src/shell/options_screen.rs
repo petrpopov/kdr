@@ -63,6 +63,9 @@ use crate::logic::interface::Body;
 use crate::logic::options::{self, Control, OptionsWrapper, Tab, SETTINGS};
 use crate::logic::saves::{SaveSlot, SlotRow, SAVE_SLOTS};
 use crate::shell::assets::Assets;
+use crate::shell::scenes::{
+    widget_mouse_sounds, widget_release_sound, WidgetSoundPlayer, WidgetSounds,
+};
 use skin_ui::raster::Canvas;
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, HotspotState, Rect};
 
@@ -343,6 +346,9 @@ struct ButtonView {
     hotspot: Hotspot<()>,
     /// The three pictures by logical path, in COLUMN order (normal, selected, pushed).
     logicals: [String; 3],
+    /// ⭐ W2: слоты звука этой кнопки ≙ `WidgetSoundMgr` у кнопки-виджета (лист несёт только
+    /// `button_sound_pushed` — hover/release у шипнутых опций молчат, и это данные).
+    sounds: WidgetSounds,
 }
 
 /// The settings dialog: state, art and hit testing. Self-contained — it never touches a window, and
@@ -384,6 +390,9 @@ pub struct OptionsScreenView {
     /// Гарнитура и цвет подписей строк — `edit_font`/`edit_color` из `SaveLoad.txt`.
     save_load_face: String,
     save_load_color: [f32; 4],
+    /// ⭐ W2 ≙ `WidgetSoundMgr::Player`: звуки кнопок этого диалога (лист называет по одному
+    /// блоку на кнопку — `options_button_ok` и т.п.).
+    widget_sounds: WidgetSoundPlayer,
 }
 
 impl OptionsScreenView {
@@ -416,7 +425,7 @@ impl OptionsScreenView {
             let Some(widget) = screen.widget(name) else {
                 continue;
             };
-            let WidgetKind::Button { images, .. } = &widget.kind else {
+            let WidgetKind::Button { images, sounds } = &widget.kind else {
                 continue;
             };
             let rect = Rect::new(
@@ -435,12 +444,14 @@ impl OptionsScreenView {
                         pressed: load_tga(assets, &images[2]),
                         disabled: None,
                     },
-                    // No menu button in this port has sound yet (a standing M1 debt shared with
-                    // `shell::scenes::make_hotspot`), even though the table names one per button.
+                    // skin_ui's wav-path contract stays unused here: the menu's widget sounds
+                    // are .seng BLOCK NAMES played through muffle (W2, `WidgetSoundPlayer`),
+                    // which is what the table actually names.
                     HotspotSounds::default(),
                     (),
                 ),
                 logicals: images.clone(),
+                sounds: WidgetSounds::from_columns(sounds),
             });
         }
 
@@ -641,6 +652,7 @@ impl OptionsScreenView {
             save_load_resources,
             save_load_face,
             save_load_color: text_color(save_load_color),
+            widget_sounds: WidgetSoundPlayer::default(),
         };
         view.resync(config);
         Some(view)
@@ -1103,7 +1115,13 @@ impl OptionsScreenView {
             if !button_visible(self.mode, self.active, self.buttons[index].name) {
                 continue;
             }
+            let previous = self.buttons[index].hotspot.state;
+            let inside = self.buttons[index].hotspot.rect.contains(x, y);
             redraw |= self.buttons[index].hotspot.on_mouse(x, y, down).redraw;
+            // ⭐ W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (маппинг — у `scenes`).
+            for name in widget_mouse_sounds(&self.buttons[index].sounds, previous, inside, down) {
+                self.widget_sounds.play(name);
+            }
         }
         if redraw {
             OptionsOutcome::Redraw
@@ -1122,6 +1140,13 @@ impl OptionsScreenView {
     pub fn on_focus_lost(&mut self, x: i32, y: i32, config: &SystemConfig) -> OptionsOutcome {
         self.dragging = None;
         self.on_mouse_move(x, y, false, config)
+    }
+
+    /// ⭐ W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками
+    /// диалога, в порядке запуска — тот же договор, что у `GameScene::debug_ui_log` (W1).
+    #[must_use]
+    pub fn debug_widget_sounds_log(&self) -> &[String] {
+        self.widget_sounds.played_log()
     }
 
     /// Press the mouse: a control under the cursor wins over a button (they never overlap in the
@@ -1161,7 +1186,13 @@ impl OptionsScreenView {
             if !button_visible(self.mode, self.active, self.buttons[index].name) {
                 continue;
             }
-            redraw |= self.buttons[index].hotspot.on_mouse(x, y, true).redraw;
+            let previous = self.buttons[index].hotspot.state;
+            let inside = self.buttons[index].hotspot.rect.contains(x, y);
+            let effects = self.buttons[index].hotspot.on_mouse(x, y, true);
+            redraw |= effects.redraw;
+            for name in widget_mouse_sounds(&self.buttons[index].sounds, previous, inside, true) {
+                self.widget_sounds.play(name);
+            }
         }
         if redraw {
             OptionsOutcome::Redraw
@@ -1191,6 +1222,13 @@ impl OptionsScreenView {
             let before = self.buttons[index].hotspot.state;
             let effects = self.buttons[index].hotspot.on_release(x, y);
             redraw |= self.buttons[index].hotspot.state != before;
+            if effects.play_click {
+                // ⭐ W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у шипнутых опций
+                // колонка пуста — тишина, это данные).
+                if let Some(name) = widget_release_sound(&self.buttons[index].sounds, true) {
+                    self.widget_sounds.play(name);
+                }
+            }
             if effects.fire {
                 fired = Some(self.buttons[index].name);
             }
@@ -1571,6 +1609,45 @@ mod tests {
     }
 
     // -- 2. Geometry, in exact numbers ------------------------------------------------------------
+
+    /// ⭐ W2: звуки кнопок диалога опций. Шипнутый `OptionsScreen.txt` несёт ТОЛЬКО колонку
+    /// `button_sound_pushed` — наведение и отпускание молчат (слоты selected/normal пусты, у
+    /// оригинала это NULL-слоты), нажатие играет именованный блок. Это данные, а не умолчание
+    /// кода: маппинг веток A/B/C — в `shell::scenes` (разведка R2a).
+    #[test]
+    fn widget_sounds_of_the_dialog_follow_the_pushed_column() {
+        let config = SystemConfig::default();
+        let Some(view) = open_mode(OptionsMode::Options, &config) else {
+            return;
+        };
+        let mut view = view;
+        let mut config = config;
+
+        // `cancel`: hover — тишина, нажатие — блок, отпускание — тишина.
+        let (x, y) = centre(button(&view, "cancel"));
+        view.on_mouse_move(x, y, false, &config);
+        assert!(
+            view.widget_sounds.played_log().is_empty(),
+            "hover без колонки selected — тишина"
+        );
+        view.on_mouse_down(x, y, &mut config);
+        assert_eq!(view.widget_sounds.played_log(), ["options_button_cancel"]);
+        view.on_mouse_up(x, y, &mut config);
+        assert_eq!(
+            view.widget_sounds.played_log(),
+            ["options_button_cancel"],
+            "release без колонки normal — тишина"
+        );
+
+        // Вкладка `audio` — свой блок `options_top_button` на нажатии.
+        let (x, y) = centre(button(&view, "audio"));
+        view.on_mouse_move(x, y, false, &config);
+        view.on_mouse_down(x, y, &mut config);
+        assert_eq!(
+            view.widget_sounds.played_log(),
+            ["options_button_cancel", "options_top_button"]
+        );
+    }
 
     #[test]
     fn the_dialog_is_centred_and_its_ok_button_lands_where_the_table_plus_the_offset_says() {

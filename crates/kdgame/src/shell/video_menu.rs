@@ -108,6 +108,9 @@ use crate::model::font::Font;
 use crate::model::text::{layout_paragraph, HAlign, Paragraph, VAlign};
 use crate::shell::assets::Assets;
 use crate::shell::loading_screen::{draw_paragraph, load_font};
+use crate::shell::scenes::{
+    widget_mouse_sounds, widget_release_sound, WidgetSoundPlayer, WidgetSounds,
+};
 use skin_ui::raster::Canvas;
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
 
@@ -143,6 +146,9 @@ pub enum VideoOutcome {
 struct ButtonView {
     name: &'static str,
     hotspot: Hotspot<()>,
+    /// ⭐ W2: слоты звука кнопки ≙ `WidgetSoundMgr` (шипнутый лист несёт только
+    /// `button_sound_pushed`: `options_button_ok`/`options_button_cancel`).
+    sounds: WidgetSounds,
 }
 
 /// Имена кнопок `VideoMenuImp.txt` в порядке таблицы.
@@ -173,6 +179,8 @@ pub struct VideoMenuImpView {
     font: Option<Font>,
     /// Разложенные подписи — по одной на ЗАПОЛНЕННУЮ строку.
     paragraphs: Vec<Paragraph>,
+    /// ⭐ W2 ≙ `WidgetSoundMgr::Player`: звуки кнопок этого диалога.
+    widget_sounds: WidgetSoundPlayer,
 }
 
 impl VideoMenuImpView {
@@ -247,7 +255,7 @@ impl VideoMenuImpView {
             let Some(widget) = screen.widgets.iter().find(|w| w.name == name) else {
                 continue;
             };
-            let WidgetKind::Button { images, .. } = &widget.kind else {
+            let WidgetKind::Button { images, sounds } = &widget.kind else {
                 continue;
             };
             buttons.push(ButtonView {
@@ -265,11 +273,12 @@ impl VideoMenuImpView {
                         pressed: load_tga(assets, &images[2]),
                         disabled: None,
                     },
-                    // Звука у кнопок меню в этом порте пока нет вовсе — тот же долг M1, что у
-                    // `options_screen` и `scenes::make_hotspot`, хотя таблица звук называет.
+                    // skin_ui's wav-path contract stays unused (W2): звуки кнопок — имена
+                    // блоков .seng, их играет `WidgetSoundPlayer` через muffle.
                     HotspotSounds::default(),
                     (),
                 ),
+                sounds: WidgetSounds::from_columns(sounds),
             });
         }
 
@@ -293,6 +302,7 @@ impl VideoMenuImpView {
             buttons,
             font: load_font(assets, ROW_FONT),
             paragraphs: Vec::new(),
+            widget_sounds: WidgetSoundPlayer::default(),
         };
         view.lay_out();
         Some(view)
@@ -400,7 +410,13 @@ impl VideoMenuImpView {
     pub fn on_mouse_move(&mut self, x: i32, y: i32, down: bool) -> VideoOutcome {
         let mut redraw = false;
         for button in &mut self.buttons {
+            let previous = button.hotspot.state;
+            let inside = button.hotspot.rect.contains(x, y);
             redraw |= button.hotspot.on_mouse(x, y, down).redraw;
+            // ⭐ W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (маппинг — у `scenes`).
+            for name in widget_mouse_sounds(&button.sounds, previous, inside, down) {
+                self.widget_sounds.play(name);
+            }
         }
         if redraw {
             VideoOutcome::Redraw
@@ -449,7 +465,13 @@ impl VideoMenuImpView {
             redraw = true;
         } else {
             for button in &mut self.buttons {
-                redraw |= button.hotspot.on_mouse(x, y, true).redraw;
+                let previous = button.hotspot.state;
+                let inside = button.hotspot.rect.contains(x, y);
+                let effects = button.hotspot.on_mouse(x, y, true);
+                redraw |= effects.redraw;
+                for name in widget_mouse_sounds(&button.sounds, previous, inside, true) {
+                    self.widget_sounds.play(name);
+                }
             }
         }
         // ≙ второй `if`: он идёт ПОСЛЕ выбора, поэтому двойной клик по строке играет ту строку,
@@ -474,6 +496,13 @@ impl VideoMenuImpView {
             let before = button.hotspot.state;
             let effects = button.hotspot.on_release(x, y);
             redraw |= button.hotspot.state != before;
+            if effects.play_click {
+                // ⭐ W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у шипнутого листа
+                // колонка пуста — тишина, это данные).
+                if let Some(name) = widget_release_sound(&button.sounds, true) {
+                    self.widget_sounds.play(name);
+                }
+            }
             if effects.fire {
                 fired = Some(button.name);
             }
@@ -489,6 +518,13 @@ impl VideoMenuImpView {
     /// Окно потеряло фокус с зажатой кнопкой: дать кнопкам выйти из нажатой картинки.
     pub fn on_focus_lost(&mut self, x: i32, y: i32) -> VideoOutcome {
         self.on_mouse_move(x, y, false)
+    }
+
+    /// ⭐ W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками
+    /// диалога, в порядке запуска — тот же договор, что у `GameScene::debug_ui_log` (W1).
+    #[must_use]
+    pub fn debug_widget_sounds_log(&self) -> &[String] {
+        self.widget_sounds.played_log()
     }
 
     /// ≙ `sub_476E90` (слот 34) — пять клавиш и ни одной больше. Таблица адресов — в доке модуля.
@@ -704,6 +740,56 @@ mod tests {
             view.on_key(KeyCode::Enter),
             VideoOutcome::Play("episode1.bik".to_owned()),
             "играется имя из таблицы кода, а не e1_1.bik из str_res.txt"
+        );
+    }
+
+    /// ⭐ W2: кнопки `ok`/`cancel` списка роликов звучат на нажатии — шипнутый
+    /// `VideoMenuImp.txt` несёт только `button_sound_pushed`; hover и release молчат
+    /// (маппинг веток A/B/C — в `shell::scenes`, разведка R2a).
+    #[test]
+    fn pressing_ok_plays_its_pushed_block_and_hover_stays_silent() {
+        let Some(mut view) = open(0b101) else {
+            eprintln!("skip: шипнутое дерево не смонтировано");
+            return;
+        };
+        let ok = view
+            .buttons
+            .iter()
+            .find(|button| button.name == "ok")
+            .expect("кнопка ok")
+            .hotspot
+            .rect;
+        let (x, y) = ((ok.l + ok.r) / 2, (ok.t + ok.b) / 2);
+
+        view.on_mouse_move(x, y, false);
+        assert!(
+            view.widget_sounds.played_log().is_empty(),
+            "hover без колонки selected — тишина"
+        );
+        view.on_mouse_down(x, y, false);
+        assert_eq!(view.widget_sounds.played_log(), ["options_button_ok"]);
+        view.on_mouse_up(x, y);
+        assert_eq!(
+            view.widget_sounds.played_log(),
+            ["options_button_ok"],
+            "release без колонки normal — тишина"
+        );
+
+        // `cancel` — свой блок.
+        let cancel = view
+            .buttons
+            .iter()
+            .find(|button| button.name == "cancel")
+            .expect("кнопка cancel")
+            .hotspot
+            .rect;
+        let (x, y) = ((cancel.l + cancel.r) / 2, (cancel.t + cancel.b) / 2);
+        view.on_mouse_move(x, y, false);
+        view.on_mouse_down(x, y, false);
+        view.on_mouse_up(x, y);
+        assert_eq!(
+            view.widget_sounds.played_log(),
+            ["options_button_ok", "options_button_cancel"]
         );
     }
 

@@ -456,6 +456,14 @@ impl MenuScene {
         scene
     }
 
+    /// ⭐ W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками этой
+    /// формы, в порядке запуска — тот же договор, что у `GameScene::debug_ui_log` (W1): на
+    /// машине без звука журнал — единственное наблюдаемое.
+    #[must_use]
+    pub fn debug_widget_sounds_log(&self) -> &[String] {
+        self.widget_sounds.played_log()
+    }
+
     fn load_active(&mut self) {
         // ⭐ KDR-126: `previous_active` ещё держит форму ДО переключения — «откуда уходим»
         // для стопа темы титров (см. нижнюю пару `play_theme`/`stop_theme`).
@@ -515,8 +523,7 @@ impl MenuScene {
                         self.hotspot_names.push(widget.name.clone());
                         // ⭐ W2: реальные `button_sound_*` виджета вместо умолчания —
                         // параллельный список звуков состояний (см. [`WidgetSounds`]).
-                        self.hotspot_sounds
-                            .push(WidgetSounds::from_columns(sounds));
+                        self.hotspot_sounds.push(WidgetSounds::from_columns(sounds));
                     } else if let Some(image) = load_tga(&self.assets.asset(&images[0])) {
                         self.static_images
                             .push((image, widget.region.x0, widget.region.y0));
@@ -1614,7 +1621,7 @@ pub(crate) fn widget_mouse_sounds(
 /// «нормальное» состояние и есть звучок отпускания. Отпускание мимо кнопки молчит:
 /// событие клика доставляется только той кнопке, которую жали.
 pub(crate) fn widget_release_sound(sounds: &WidgetSounds, clicked: bool) -> Option<&str> {
-    (clicked && !sounds.normal.is_empty()).then(|| sounds.normal.as_str())
+    (clicked && !sounds.normal.is_empty()).then_some(sounds.normal.as_str())
 }
 
 /// Длина диагностического хвоста [`WidgetSoundPlayer::played_log`] — тот же лимит, что у
@@ -1622,24 +1629,18 @@ pub(crate) fn widget_release_sound(sounds: &WidgetSounds, clicked: bool) -> Opti
 const WIDGET_SOUND_LOG_LIMIT: usize = 32;
 
 /// ≙ `WidgetSoundMgr::Player` (общий игрок синглтона `dword_70D8D8` [ДИЗ 0x48C830]):
-/// играть/стоп блок `.seng` по имени. Голоса 2D — блоки interface.seng несут `no3D`,
-/// позиция не задаётся. Эмиттер паркуется до конца голоса (у оригинала ссылку бросают
-/// сразу после `play()`, у muffle эмиттер владеет голосом — приём `SoundBridge::
-/// play_ui_oneshot` W1). Отсутствующий wav — лог-мисс внутри muffle (`file not found`)
-/// и `None`: не падение, `console.wav` в поставке нет. Журнал имён ведётся и без
-/// звуковой системы — безголовые тесты меряют его, а не звук.
+/// играть блок `.seng` по имени — vt[1] `sub_48CE90` (Muffle `createEmitter`, слот +12).
+/// (vt[2] `sub_48D110` — стоп без фейда — вызова в порте не имеет: у оригинала общий
+/// игрок не останавливается при смене форм, и стопа на этих краях тоже нет.) Голоса 2D —
+/// блоки interface.seng несут `no3D`, позиция не задаётся. Эмиттер паркуется до конца
+/// голоса (у оригинала ссылку бросают сразу после `play()`, у muffle эмиттер владеет
+/// голосом — приём `SoundBridge::play_ui_oneshot` W1). Отсутствующий wav — лог-мисс
+/// внутри muffle (`file not found`) и `None`: не падение, `console.wav` в поставке нет.
+/// Журнал имён ведётся и без звуковой системы — безголовые тесты меряют его, а не звук.
+#[derive(Default)]
 pub(crate) struct WidgetSoundPlayer {
     parked: Vec<muffle::Emitter>,
     played: Vec<String>,
-}
-
-impl Default for WidgetSoundPlayer {
-    fn default() -> Self {
-        Self {
-            parked: Vec::new(),
-            played: Vec::new(),
-        }
-    }
 }
 
 impl WidgetSoundPlayer {
@@ -1649,8 +1650,7 @@ impl WidgetSoundPlayer {
             return;
         }
         self.parked.retain(muffle::Emitter::is_playing);
-        if let Some(mut emitter) =
-            muffle::Sound::with(|sound| sound.create_emitter(name)).flatten()
+        if let Some(mut emitter) = muffle::Sound::with(|sound| sound.create_emitter(name)).flatten()
         {
             emitter.play();
             self.parked.push(emitter);
@@ -1659,14 +1659,6 @@ impl WidgetSoundPlayer {
             self.played.remove(0);
         }
         self.played.push(name.to_owned());
-    }
-
-    /// vt[2] `sub_48D110`: снять голоса без фейда.
-    pub(crate) fn stop(&mut self) {
-        for emitter in &mut self.parked {
-            emitter.stop();
-        }
-        self.parked.clear();
     }
 
     /// Последние сыгранные имена блоков в порядке запуска — диагностический шов.
@@ -2114,11 +2106,20 @@ mod tests {
             vec!["b_pushed"]
         );
         // Дрожь между press и release (Pressed → Pressed) — молчит.
-        assert_eq!(widget_mouse_sounds(&sounds, Pressed, true, true), Vec::<&str>::new());
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Pressed, true, true),
+            Vec::<&str>::new()
+        );
         // Задержался на кнопке без нажатия — молчит.
-        assert_eq!(widget_mouse_sounds(&sounds, Hover, true, false), Vec::<&str>::new());
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Hover, true, false),
+            Vec::<&str>::new()
+        );
         // Уход из Selected — молча; уход из Pushed — normal [ДИЗ 0x4BD5F0].
-        assert_eq!(widget_mouse_sounds(&sounds, Hover, false, false), Vec::<&str>::new());
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Hover, false, false),
+            Vec::<&str>::new()
+        );
         assert_eq!(
             widget_mouse_sounds(&sounds, Pressed, false, true),
             vec!["b_normal"]
@@ -2136,7 +2137,10 @@ mod tests {
             pushed: "b_pushed".into(),
             ..WidgetSounds::default()
         };
-        assert_eq!(widget_mouse_sounds(&silent, Normal, true, false), Vec::<&str>::new());
+        assert_eq!(
+            widget_mouse_sounds(&silent, Normal, true, false),
+            Vec::<&str>::new()
+        );
         assert_eq!(widget_release_sound(&silent, true), None);
     }
 
@@ -2148,7 +2152,10 @@ mod tests {
             ..WidgetSounds::default()
         };
         use HotspotState::{Hover, Normal, Pressed};
-        assert_eq!(widget_mouse_sounds(&sounds, Normal, true, false), Vec::<&str>::new());
+        assert_eq!(
+            widget_mouse_sounds(&sounds, Normal, true, false),
+            Vec::<&str>::new()
+        );
         assert_eq!(
             widget_mouse_sounds(&sounds, Hover, true, true),
             vec!["options_button_ok"]
@@ -2222,18 +2229,20 @@ mod tests {
         assert_eq!(menu.widget_sounds.played_log(), ["s", "p", "n", "s", "p"]);
         // Отпускание после возврата срабатывает (re-arm) и играет normal.
         menu.on_event(UiEvent::MouseUp, &mut ctx);
-        assert_eq!(menu.widget_sounds.played_log(), ["s", "p", "n", "s", "p", "n"]);
+        assert_eq!(
+            menu.widget_sounds.played_log(),
+            ["s", "p", "n", "s", "p", "n"]
+        );
     }
 
     /// Плеер без звуковой системы (безголовый прогон): play не падает, имя попадает в журнал,
-    /// stop() существует (vt[2] `sub_48D110`) и не падает тоже. Отсутствующий wav внутри muffle —
-    /// лог-мисс и `None`, паники нет по построению.
+    /// пустое имя игнорируется. Отсутствующий wav внутри muffle — лог-мисс и `None`, паники
+    /// нет по построению.
     #[test]
-    fn widget_sound_player_survives_headless_play_and_stop() {
+    fn widget_sound_player_survives_headless_play() {
         let mut player = WidgetSoundPlayer::default();
         player.play("mainmenu_button_normal");
         player.play("");
-        player.stop();
         assert_eq!(player.played_log(), ["mainmenu_button_normal"]);
     }
 
