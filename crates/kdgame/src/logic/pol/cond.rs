@@ -129,10 +129,26 @@ pub enum CondKind {
     Episode { number: i32 },
     /// `hero(X)` / `nohero(X)` — ≙ `PoL::HeroCondition`, one class with an inversion flag.
     ///
-    /// ⚠️ "X is in the player's squad" is recon UNRESOLVED-5: it is a reading of the class name and
-    /// of how the argument is used in shipped data, not of the class body. The port makes the
-    /// meaning explicit at the seam ([`Registry::set_hero`]) so that a wrong reading is one place
-    /// to fix.
+    /// ⭐ W6-1 (разведка закрыла UNRESOLVED-5): оба ключевых слова строят один класс — правило
+    /// `sub_5E31A0` (токен 85) → фабрика `sub_620BE0` и правило `sub_5E5BF0` (токен 86) → фабрика
+    /// `sub_620F60` зовут ctor `sub_62D110(имя, флаг)` с флагом `+32`: 1 = `hero`, 0 = `nohero`;
+    /// начальное значение задаёт ctor базы `sub_62F650` как `флаг == 0` — `hero` рождается
+    /// false, `nohero` true. Класс подписан на шину TaskDatabase ТРИЖДЫ с ключом X
+    /// (`sub_5CED20(bus, …, имя, kind)` в `sub_62D110`):
+    ///
+    /// * **kind 9 и kind 8** — «состав отряда изменился» (эмиттер `sub_556470`, наблюдатель
+    ///   `SSceneMgrImp`, case 3: байт payload+4 выбирает kind 8 «покинул» / kind 9 «вступил»;
+    ///   ключ эмиссии — sys_name бойца, dword-запись — его entity-id). Обработчик
+    ///   `sub_62D510` НЕ доверяет событию: резолвит сущность X по entity-id из записи
+    ///   (`sub_5C6A30` = таблица сущностей уровня) и перечитывает её сторону —
+    ///   `sub_516670(e) == 4`. То есть истина условия — «тело X сейчас на стороне игрока
+    ///   (код 4)», живое состояние, а не список имён.
+    /// * **kind 1 = `on_dead(X)`** — обработчик `sub_62D4E0` кладёт `result = (флаг == 0)`
+    ///   БЕЗ перечитывания мира: смерть X роняет `hero(X)` и поднимает `nohero(X)` всегда,
+    ///   кем бы X ни был убит. Порт делает то же в [`Registry::set_alive`].
+    ///
+    /// Зеркало `heroes` порта кормят вступление/уход (`enter_level` из состава отряда, акты
+    /// `add_hero`/`remove_hero`/`force_add_hero`) — события, которыми у оригинала ходят kind 8/9.
     Hero { name: String, negated: bool },
     /// `alive(X)` / `dead(X)` — ≙ `PoL::AliveCondition`, type 7, one class with an inversion flag.
     ///
@@ -418,11 +434,25 @@ impl Registry {
     ///
     /// Everyone is alive until told otherwise: nothing in a script can name an entity that never
     /// existed, and `dead(stream)` has to be false at the start of the game.
+    ///
+    /// ⭐ W6-1: смерть ОДНОВРЕМЕННО роняет `hero(X)`. У оригинала `PoL::HeroCondition` подписан
+    /// на ту же эмиссию kind 1, что и зеркало живости, — третьей подпиской своего ctor'а
+    /// `sub_62D110` (ключ = имя X), а его обработчик `sub_62D4E0` кладёт `hero := false` /
+    /// `nohero := true` без перечитывания мира. Поэтому рон героя живёт здесь, в той же записи
+    /// зеркала, куда пишет живость. Живой потребитель — `_rejoining.act`:
+    /// `trigger team_X_out = nohero(X) & X_in_team > 0 : inc(X_angry)` обязан сработать и на
+    /// гибель X, а не только на акт `remove_hero`. Возвращение к жизни героя НЕ поднимает:
+    /// у оригинала `hero` поднимается только событием состава (kind 9) с перечитыванием
+    /// стороны — в порту это `enter_level`/`apply_hero_verb`.
     pub fn set_alive(&mut self, name: &str, alive: bool) {
         self.store_alive(name, alive);
         let nodes = self.alive_leaves().to_vec();
         for id in nodes {
             self.cond_recompute(id);
+        }
+        if !alive {
+            // ≙ подписка `sub_62D110` на kind 1 и обработчик `sub_62D4E0`.
+            self.set_hero(name, false);
         }
     }
 }

@@ -495,6 +495,65 @@ fn a_death_with_no_killer_raises_only_on_dead_in_the_game() {
     assert_eq!(counter("deaded"), Some(1));
 }
 
+/// ⭐ W6-1 спеки script-coverage: смерть бойца роняет `hero(X)` и поднимает `nohero(X)`.
+///
+/// Оригинал (`/tmp/kdr_w456.exe`): `PoL::HeroCondition` — ОДИН класс для `hero`/`nohero`
+/// (правила `sub_5E31A0`/`sub_5E5BF0` → фабрики `sub_620BE0`/`sub_620F60` → ctor `sub_62D110`
+/// с флагом +32: 1 = `hero`, 0 = `nohero`; начальное значение ctor'а базы `sub_62F650` —
+/// `флаг == 0`, т.е. `hero` рождается false, `nohero` true). Класс подписан на шину TaskDatabase
+/// ТРИЖДЫ с ключом X: kind 9 и kind 8 («состав отряда изменился», обработчик `sub_62D510` —
+/// НЕ доверяет событию, а перечитывает мир: сущность X из записи события, сторона
+/// `sub_516670(e) == 4`) и kind 1 = `on_dead(X)` с обработчиком `sub_62D4E0`, который кладёт
+/// `result = (флаг == 0)` — `hero := false`, `nohero := true` — БЕЗ перечитывания мира.
+/// Живой потребитель — `_rejoining.act`: `trigger team_X_out = nohero(X) & X_in_team > 0 :
+/// inc(X_angry)` обязан сработать и когда X погиб, а не только когда его увели актом
+/// `remove_hero`. Сценарий ниже — ровно эта пара триггеров на `husky`.
+#[test]
+fn a_heroes_death_drops_the_hero_condition() {
+    let mut rejoined = campaign(
+        "counter husky_in_team;\n\
+         counter husky_angry;\n\
+         strigger team_husky_in = hero(husky) & husky_angry = 0 : inc(husky_in_team);\n\
+         trigger team_husky_out = nohero(husky) & husky_in_team > 0 : inc(husky_angry);\n",
+    );
+    rejoined.enter_level("h_house", 0, &["husky".to_owned()]);
+    run_frames(&mut rejoined, 6);
+    assert_eq!(
+        rejoined.counter("husky_in_team"),
+        Some(1),
+        "the squad announcement reached `hero(husky)`"
+    );
+
+    // Хаски погибает (от чужой пули — стороной убийца тут не при чём): подписка
+    // HeroCondition на kind 1 обязана уронить hero и поднять nohero, а с ним —
+    // сработать `team_husky_out`.
+    rejoined.body_died("husky", false, [0.0, 0.0, 0.0]);
+    run_frames(&mut rejoined, 6);
+    assert_eq!(
+        rejoined.counter("husky_angry"),
+        Some(1),
+        "a dead squad member is `nohero`: the death must move the hero mirror"
+    );
+
+    // Тот же рон — и на смерти от руки отряда: фильтр стороны у эмиттера `on_kill`
+    // не трогает подписку HeroCondition на kind 1 (`sub_62D4E0` вызывается всегда).
+    let mut by_the_squad = campaign(
+        "counter katrin_in_team;\n\
+         counter katrin_angry;\n\
+         strigger team_katrin_in = hero(katrin) & katrin_angry = 0 : inc(katrin_in_team);\n\
+         trigger team_katrin_out = nohero(katrin) & katrin_in_team > 0 : inc(katrin_angry);\n",
+    );
+    by_the_squad.enter_level("h_house", 0, &["katrin".to_owned()]);
+    run_frames(&mut by_the_squad, 6);
+    by_the_squad.body_died("katrin", true, [0.0, 0.0, 0.0]);
+    run_frames(&mut by_the_squad, 6);
+    assert_eq!(
+        by_the_squad.counter("katrin_angry"),
+        Some(1),
+        "`on_kill`'s side filter and the hero mirror are two different subscriptions"
+    );
+}
+
 /// A real `h_house`, a body on `side` to do the killing and a DIFFERENT body to be killed, whose
 /// `sys_name` the `.act` grammar will accept as an identifier. `None` when there is no corpus.
 fn h_house_with_a_killer(side: turn::Side) -> Option<(GameScene, usize, usize)> {
