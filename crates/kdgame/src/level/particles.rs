@@ -101,6 +101,12 @@ pub enum SpriteOrientation {
         width_first: f32,
         width_second: f32,
     },
+    /// ⭐ W3.7: плоский диск ⟂ `axis` (`TailCircleEffect`, слот 11 `sub_4E58D0`):
+    /// базис -- `cross(axis, X)` (фолбэк `cross(axis, мировой up)`) и его ортогональ,
+    /// размер -- СЫРОЙ размер пыха, БЕЗ камерного `SPRITE_SCALE`. [ВЫВ]: оригинал
+    /// строит шесть вершин поворотами `side` -- гексаграмму из двух треугольников;
+    /// порт приближает плоским квадом ⟂ траектории (текстуры `flash_circle` круглые).
+    Disc { axis: [f32; 3] },
 }
 
 /// One particle ready to draw: a camera-facing sprite. `color` is straight RGBA in `0..=1`; the
@@ -1830,6 +1836,10 @@ pub struct TailSystem {
     emitted_until: f32,
     puffs: Vec<TailPuff>,
     rng: Rng,
+    /// ⭐ W3.7: `TailCircleEffect` (id 28) -- тот же жизненный цикл затяжек (тик
+    /// `sub_4E5EC0` и ctor `sub_4E4A10` ОБЩИЕ), но драу -- плоские диски ⟂ траектории
+    /// (слот 2 `sub_4E6930` + слот 11 `sub_4E58D0`), не билборды.
+    circle: bool,
 }
 
 /// Одна затяжка хвоста ≙ `TailParticle` (vtable `0x68B6F4`, узел 68 байт).
@@ -1891,7 +1901,30 @@ impl TailSystem {
             emitted_until: 0.0,
             puffs: Vec::new(),
             rng: Rng::new(seed),
+            circle: false,
         }
+    }
+
+    /// ⭐ W3.7: `TailCircleEffect` (id 28) -- «круговой» хвост: колонки и жизненный цикл
+    /// затяжек ТЕ ЖЕ (парсер case 28 ≙ case 9; ctor `sub_4E4A10` общий, фабрики пишут
+    /// `TailCircleEffect::vftable` `0x689BD0` поверх), отлична только отрисовка --
+    /// плоские диски ⟂ линии полёта.
+    #[must_use]
+    pub fn new_circle(
+        size_begin: f32,
+        size_end: f32,
+        vel_factor: f32,
+        life_time: f32,
+        frequency: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+        seed: u32,
+    ) -> Self {
+        let mut system = Self::new(
+            size_begin, size_end, vel_factor, life_time, frequency, from, to, seed,
+        );
+        system.circle = true;
+        system
     }
 
     /// Полёт пули `dist/VelFactor` (ctor +164) -- тестовый шов; прилёт УРОНА порт считает
@@ -1976,7 +2009,21 @@ impl TailSystem {
                     size,
                     color: [brightness; 4],
                     uv: puff.uv,
-                    orientation: SpriteOrientation::Billboard,
+                    orientation: if self.circle {
+                        // ⭐ W3.7: круг -- плоский диск ⟂ траектории (слот 11
+                        // `sub_4E58D0`).
+                        let (dx, dy, dz) = (
+                            self.to[0] - self.from[0],
+                            self.to[1] - self.from[1],
+                            self.to[2] - self.from[2],
+                        );
+                        let length = (dx * dx + dy * dy + dz * dz).sqrt().max(f32::EPSILON);
+                        SpriteOrientation::Disc {
+                            axis: [dx / length, dy / length, dz / length],
+                        }
+                    } else {
+                        SpriteOrientation::Billboard
+                    },
                 }
             })
             .collect()
@@ -3049,6 +3096,8 @@ impl ParticleSystem {
                 | "SpangleEffect"
                 // ⭐ W3.10: блик трассера.
                 | "LensFlareEffect"
+                // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
+                | "TailCircleEffect"
                 | "MarkEffect"
         )
     }
@@ -3313,6 +3362,18 @@ impl ParticleSystem {
                 origin,
                 to,
                 density,
+                seed,
+            ))),
+            // ⭐ W3.7 id 28: круговой хвост -- колонки ТЕ ЖЕ пять (парсер case 28 ≙ case 9),
+            // ctor `sub_4E4A10` общий; фабрики пишут vtable `0x689BD0` -- драу дисками.
+            "TailCircleEffect" => Some(Self::Tail(TailSystem::new_circle(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                def.param(4)?,
+                origin,
+                to,
                 seed,
             ))),
             // ⭐ W3.10 id 17: блик -- ctor `sub_4E7180`; колонки `Size Distance VelFactor`
@@ -3855,6 +3916,8 @@ mod tests {
             "SpangleEffect",
             // ⭐ W3.10: блик трассера.
             "LensFlareEffect",
+            // ⭐ W3.7: круговой хвост.
+            "TailCircleEffect",
             "MarkEffect",
         ] {
             assert!(ParticleSystem::implements_class(combat), "{combat}");
@@ -4698,6 +4761,53 @@ mod tests {
         // Рефорн: жизнь 0.36..0.9 < 1.0 -- к концу полёта каждая искра успела
         // рефорнуться хотя бы раз, но счёт неизменен.
         assert_eq!(system.particle_count(), 35);
+    }
+
+    /// ⭐ W3.7: шипнутая строка `flash_small_snow`, слой `TailCircleEffect` (verbatim;
+    /// колонки те же пять, что у `TailEffect`).
+    fn tail_circle_row() -> EffectDef {
+        def(
+            "TailCircleEffect",
+            "flash_circle",
+            &["0.3", "0.15", "4.0", "0.2", "60"],
+        )
+    }
+
+    /// ⭐ W3.7: круговой хвост парсит ТЕ ЖЕ пять колонок (парсер case 28 ≙ case 9: материал,
+    /// звук, флаг, SizeBegin SizeEnd VelFactor LifeTime Frequency) и разделяет жизненный
+    /// цикл затяжек с `TailEffect` (общие ctor `sub_4E4A10` и тик `sub_4E5EC0`); отлична
+    /// отрисовка -- плоские диски ⟂ траектории (слот 2 `sub_4E6930` + слот 11
+    /// `sub_4E58D0`), не билборды.
+    #[test]
+    fn a_tail_circle_shares_the_tail_lifecycle_but_draws_flat_discs() {
+        assert!(ParticleSystem::implements_class("TailCircleEffect"));
+        let mut system =
+            ParticleSystem::from_def(&tail_circle_row(), [0.0; 3], [40.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped tail-circle row parses");
+        // 40 юнитов при VelFactor=4 -> полёт 10 секунд.
+        system.update(0.0);
+        system.update(1.0);
+        let sprites = system.sprites(1.0);
+        assert!(!sprites.is_empty(), "затяжки рождаются вдоль пути");
+        // Полёт головы: 4·1 = 4; затяжки не дальше головы.
+        assert!(sprites.iter().all(|s| s.position[0] <= 4.0 + 1e-4));
+        // Ориентация -- ДИСК ⟂ линии выстрела (dir = +X).
+        for sprite in &sprites {
+            let SpriteOrientation::Disc { axis } = sprite.orientation else {
+                panic!("круг -- диск, не билборд: {sprite:?}");
+            };
+            assert!((axis[0] - 1.0).abs() < 1e-5, "ось = линия: {axis:?}");
+        }
+        // Размеры -- половины колонок (общий ctor: ·0.5), интерполяция по возрасту.
+        let size = sprites[0].size;
+        assert!(
+            size > 0.15 / 2.0 - 1e-6 && size <= 0.3 / 2.0 + 1e-6,
+            "lerp половин SizeBegin/SizeEnd: {size}"
+        );
+        // Конец -- слот 4 `sub_4A1FD0` (общий с Tail): список пуст И полёт окончен.
+        system.update(20.0);
+        assert!(system.is_exhausted(20.0));
+        assert_eq!(system.life_time(), None, "жизнь -- у затяжек, не у эффекта");
     }
 
     /// ⭐ W3.10: шипнутая строка `trace_small_tail_gray`, слой `LensFlareEffect` (verbatim;

@@ -1734,6 +1734,72 @@ fn every_shipped_lens_flare_tracer_system_gets_its_flare_layers_drawn() {
     assert_eq!(flares, 60, "шипнуто ровно 60 слоёв-бликов: {flares}");
 }
 
+/// ⭐ W3.7 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 12 шипнутых систем
+/// с `TailCircleEffect`-слоем (id 28, круговой хвост/вспышки; перечень снят с поставки)
+/// обязаны: (а) проходить `implements_class`; (б) собираться `from_def` (те же пять
+/// колонок, что у `TailEffect`). Sabotage: убрать `"TailCircleEffect"` из
+/// `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+#[test]
+fn every_shipped_tail_circle_system_gets_its_disc_layer_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const TAIL_CIRCLE_SYSTEMS: [&str; 12] = [
+        "flash_large_snow",
+        "flash_medium_snow",
+        "flash_small_snow",
+        "hit_discharge",
+        "hit_small_discharge",
+        "trace_cannon_blue",
+        "trace_cannon_explosive",
+        "trace_cannon_fiery",
+        "trace_cannon_orange",
+        "trace_cannon_red",
+        "trace_large_plasma_ball",
+        "trace_termo_energy",
+    ];
+    let mut undrawn = 0usize;
+    for system in TAIL_CIRCLE_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let discs: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "TailCircleEffect")
+            .collect();
+        if discs.is_empty() {
+            undrawn += 1;
+            eprintln!(
+                "{system}: слой TailCircleEffect не проходит implements_class -- недорисовка"
+            );
+            continue;
+        }
+        for def in &discs {
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [30.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка TailCircleEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем с круговым хвостом: {undrawn} из 12"
+    );
+}
+
 /// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 ///
 /// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.

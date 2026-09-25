@@ -142,6 +142,20 @@ pub fn sprite_vertices(
             let extent = sprite.size * SPRITE_SCALE;
             (scaled(right, extent), scaled(up, extent))
         }
+        // ⭐ W3.7: плоский диск ⟂ траектории (`TailCircleEffect`, слот 11 `sub_4E58D0`):
+        // базис мировой `cross(axis, X)` (фолбэк `cross(axis, мировой up)` при вырождении)
+        // и его ортогональ; размер -- СЫРОЙ размер пыха, БЕЗ камерного множителя (как у
+        // декалей): оригинал множит `side` только на размер затяжки.
+        SpriteOrientation::Disc { axis } => {
+            let axis = normalized(axis);
+            let mut side = cross(axis, [1.0, 0.0, 0.0]);
+            if side[0] * side[0] + side[1] * side[1] + side[2] * side[2] <= 1e-6 {
+                side = cross(axis, WORLD_UP);
+            }
+            let side = normalized(side);
+            let other = normalized(cross(axis, side));
+            (scaled(side, sprite.size), scaled(other, sprite.size))
+        }
     };
     let corner = |sr: f32, su: f32| {
         [
