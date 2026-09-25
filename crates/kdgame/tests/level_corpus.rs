@@ -1793,6 +1793,62 @@ fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
 }
 
 /// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
+/// шипнутая система с `DirectExplosion`-слоем (id 35, «направленный взрыв»)
+/// обязана: (а) проходить `implements_class`; (б) строка слоя собирается
+/// `from_def` (семь колонок `PartNum Size SizeRnd VelDisp VelFactor Accel
+/// LifeTime`; VelDisp/Accel -- векторы одной ячейкой). Sabotage: убрать
+/// `"DirectExplosion"` из `ParticleSystem::implements_class` — недорисовка растёт,
+/// тест красный.
+#[test]
+fn every_shipped_direct_explosion_system_gets_its_smoke_burst_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const DIRECT_EXPLOSION_SYSTEMS: [&str; 1] = ["hit_small_direct_explosion"];
+    let mut undrawn = 0usize;
+    let mut bursts = 0usize;
+    for system in DIRECT_EXPLOSION_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let layers: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "DirectExplosion")
+            .collect();
+        if layers.is_empty() {
+            undrawn += 1;
+            eprintln!("{system}: слои DirectExplosion не проходят implements_class -- недорисовка");
+            continue;
+        }
+        for def in &layers {
+            bursts += 1;
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [10.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка DirectExplosion не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем со взрывом: {undrawn} из 1"
+    );
+    assert_eq!(bursts, 1, "шипнут ровно 1 слой-взрыв: {bursts}");
+}
+
+/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
 /// шипнутая система с `PlasmaBeamEffect`-слоем (id 36, «плазменный луч») обязана:
 /// (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
 /// (колонки `WidthSource WidthTarget LifeTime`). Sabotage: убрать

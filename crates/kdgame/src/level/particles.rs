@@ -3935,6 +3935,125 @@ impl PlasmaBeamSystem {
     }
 }
 
+/// ⭐ W3.11: `DirectExplosion` (id 35) -- «направленный взрыв» (система
+/// `hit_small_direct_explosion`; материал `smoke`, звук `explodes/ex06`).
+/// Разведка (ctor `sub_4DB510` декомпилирован -- это БАЗОВЫЙ ctor БЕЗ параметров:
+/// данные расходятся по слотам; vtable `0x68B3EC`; фабрики GROUND `sub_49CE60`
+/// case 0x23 и DESTRUCT `sub_4A0790` case 0x23):
+///
+/// * **парсер `sub_4CAFC0` case 35**: колонки `PartNum Size SizeRnd VelDisp
+///   VelFactor Accel LifeTime` (VelDisp/Accel -- векторы одной ячейкой).
+/// * **фабрика GROUND**: `dir = normalize(цель − точка)`, дистанция `+0.1`,
+///   `sub_4993C0(0, точка, dir, dist+0.1, 22)` -- обёртка «трассера».
+/// * **слот 13 `sub_4DE5C0`** (полётная голова): `голова = from + скорость·t`,
+///   клампы по дистанции (поля +132..+164), байт конца +176.
+/// * **слот 4 `sub_4EDDD0`**: `return байт +164`.
+///
+/// ⚠️ [ВЫВ] Слоты 0/12 (создание частиц из дескриптора и драу-преп,
+/// `sub_4DBA90`/`sub_4DDB00`) НЕ декомпилируются: разлёт портом смоделирован по
+/// СТРУКТУРЕ КОЛОНОК -- `dir·(VelFactor·(0.4+0.6·rand01)) + VelDisp·знаковый
+/// рандом`, ускорение Accel, баллистика `pos + vel·t + accel·t²/2` (общая с
+/// искровым семейством `SparkleSystem`); жизнь частиц -- вся LifeTime без
+/// разброса, затухание линейное.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DirectExplosionSystem {
+    particles: Vec<ExplosionPuff>,
+    /// `Accel` -- вектор одной ячейки.
+    acceleration: [f32; 3],
+    /// `LifeTime`.
+    life_time: f32,
+    origin: [f32; 3],
+}
+
+/// Один клуб `DirectExplosion`: баллистика общего искрового закона.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ExplosionPuff {
+    birth: f32,
+    life: f32,
+    velocity: [f32; 3],
+    size: f32,
+}
+
+impl DirectExplosionSystem {
+    #[must_use]
+    pub fn new(
+        part_num: usize,
+        size: f32,
+        size_rnd: f32,
+        vel_disp: [f32; 3],
+        vel_factor: f32,
+        acceleration: [f32; 3],
+        life_time: f32,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        seed: u32,
+    ) -> Self {
+        let mut rng = Rng::new(seed);
+        let particles = (0..part_num)
+            .map(|_| {
+                let thrust = vel_factor * (0.4 + rng.unit() * 0.6);
+                ExplosionPuff {
+                    birth: 0.0,
+                    life: life_time,
+                    velocity: [
+                        direction[0] * thrust + rng.signed_unit() * vel_disp[0],
+                        direction[1] * thrust + rng.signed_unit() * vel_disp[1],
+                        direction[2] * thrust + rng.signed_unit() * vel_disp[2],
+                    ],
+                    size: size_rnd.mul_add(rng.unit(), size),
+                }
+            })
+            .collect();
+        Self {
+            particles,
+            acceleration,
+            life_time,
+            origin,
+        }
+    }
+
+    /// Одноразовый эффект: частицы не перерождаются (как у искрового семейства).
+    pub fn update(&mut self, _now: f32) {}
+
+    /// Клубы дыма: баллистика `origin + vel·age + accel·age²/2`, линейное
+    /// затухание к концу жизни, билборды.
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        self.particles
+            .iter()
+            .filter(|puff| now - puff.birth <= puff.life)
+            .map(|puff| {
+                let age = (now - puff.birth).max(0.0);
+                let half_square = 0.5 * age * age;
+                let fade = if puff.life > 0.0 {
+                    ((puff.life - age) / puff.life).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                ParticleSprite {
+                    position: [
+                        puff.velocity[0].mul_add(age, self.origin[0])
+                            + self.acceleration[0] * half_square,
+                        puff.velocity[1].mul_add(age, self.origin[1])
+                            + self.acceleration[1] * half_square,
+                        puff.velocity[2].mul_add(age, self.origin[2])
+                            + self.acceleration[2] * half_square,
+                    ],
+                    size: puff.size,
+                    color: [fade; 4],
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Billboard,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.particles.len()
+    }
+}
+
 /// ⭐ W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
 /// модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут
 /// НЕ текстуру: `item.skel` -- скелет, соседняя колонка -- скин `what_is.skin`).
@@ -4234,6 +4353,8 @@ pub enum ParticleSystem {
     Lightning(LightningSystem),
     /// ⭐ W3.11: id 36 -- «плазменный луч» (лента from→to).
     PlasmaBeam(PlasmaBeamSystem),
+    /// ⭐ W3.11: id 35 -- «направленный взрыв» (клуб дыма по направлению).
+    DirectExplosion(DirectExplosionSystem),
     /// ⭐ W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
@@ -4296,6 +4417,8 @@ impl ParticleSystem {
                 | "LightningEffect"
                 // ⭐ W3.11: плазменный луч.
                 | "PlasmaBeamEffect"
+                // ⭐ W3.11: направленный взрыв.
+                | "DirectExplosion"
                 // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
                 // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
@@ -4703,6 +4826,21 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
+            // ⭐ W3.11 id 35: направленный взрыв -- фабрика GROUND case 0x23 передаёт
+            // dir = normalize(цель − точка); колонки `PartNum Size SizeRnd VelDisp
+            // VelFactor Accel LifeTime` (векторы -- ячейками).
+            "DirectExplosion" => Some(Self::DirectExplosion(DirectExplosionSystem::new(
+                def.param(0).unwrap_or(1.0).max(0.0) as usize,
+                def.param(1)?,
+                def.param(2)?,
+                vector_param(def, 3)?,
+                def.param(4)?,
+                vector_param(def, 5)?,
+                def.param(6)?,
+                origin,
+                direction,
+                seed,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -4759,6 +4897,7 @@ impl ParticleSystem {
             Self::FlyCylinder(system) => system.update(now),
             Self::Lightning(system) => system.update(now),
             Self::PlasmaBeam(system) => system.update(now),
+            Self::DirectExplosion(system) => system.update(now),
             Self::ModelTracer(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
@@ -4792,6 +4931,7 @@ impl ParticleSystem {
             Self::FlyCylinder(system) => system.sprites(now),
             Self::Lightning(system) => system.sprites(now),
             Self::PlasmaBeam(system) => system.sprites(now),
+            Self::DirectExplosion(system) => system.sprites(now),
             Self::ModelTracer(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
@@ -4836,6 +4976,7 @@ impl ParticleSystem {
             Self::FlyCylinder(system) => system.particle_count(),
             Self::Lightning(system) => system.particle_count(),
             Self::PlasmaBeam(system) => system.particle_count(),
+            Self::DirectExplosion(system) => system.particle_count(),
             Self::ModelTracer(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
@@ -4888,6 +5029,8 @@ impl ParticleSystem {
             Self::Lightning(system) => Some(system.life_time),
             // ⭐ W3.11: луч горит LifeTime (слот 4 -- тот же порог).
             Self::PlasmaBeam(system) => Some(system.life_time),
+            // ⭐ W3.11: взрыв гаснет за LifeTime (слот 4 -- тот же порог).
+            Self::DirectExplosion(system) => Some(system.life_time),
             // ⭐ W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
             // жизни нет.
             Self::ModelTracer(_) => None,
@@ -4971,6 +5114,7 @@ impl ParticleSystem {
             | Self::FlyCylinder(_)
             | Self::Lightning(_)
             | Self::PlasmaBeam(_)
+            | Self::DirectExplosion(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -5006,6 +5150,7 @@ impl ParticleSystem {
             | Self::FlyCylinder(_)
             | Self::Lightning(_)
             | Self::PlasmaBeam(_)
+            | Self::DirectExplosion(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -5305,6 +5450,8 @@ mod tests {
             "LightningEffect",
             // ⭐ W3.11: плазменный луч.
             "PlasmaBeamEffect",
+            // ⭐ W3.11: направленный взрыв.
+            "DirectExplosion",
             // ⭐ W3.7: круговой хвост.
             "TailCircleEffect",
             // ⭐ W3.6: хвост гранаты по дуге.
@@ -6986,5 +7133,95 @@ mod tests {
             panic!("лента");
         };
         assert_eq!((width_first, width_second), (0.1, 0.3));
+    }
+    /// ⭐ W3.11: шипнутая строка `hit_small_direct_explosion`, слой `DirectExplosion`
+    /// (verbatim; VelDisp/Accel -- ВЕКТОРЫ одной ячейкой, материал -- smoke, звук
+    /// explodes/ex06).
+    fn direct_explosion_row() -> EffectDef {
+        def(
+            "DirectExplosion",
+            "smoke",
+            &[
+                "10",
+                "0.4",
+                "0.4",
+                "0.5, 0.5, 3.0",
+                "0.5",
+                "0.0, 0.0, 3.0",
+                "1.0",
+            ],
+        )
+    }
+
+    /// ⭐ W3.11: «направленный взрыв» парсит СВОИ колонки `PartNum Size SizeRnd
+    /// VelDisp VelFactor Accel LifeTime` (векторы -- ячейками; парсер case 35).
+    /// id 35 -- GROUND и DESTRUCT, НЕ выстрельный.
+    #[test]
+    fn a_direct_explosion_row_parses_its_columns() {
+        assert!(ParticleSystem::implements_class("DirectExplosion"));
+        assert!(OverloadIds::GROUND.contains(&35), "id 35 в GROUND");
+        assert!(OverloadIds::DESTRUCT.contains(&35), "id 35 в DESTRUCT");
+        for (name, set) in [
+            ("SHOT", OverloadIds::SHOT.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+        ] {
+            assert!(!set.contains(&35), "id 35 не входит в {name}");
+        }
+        let system = ParticleSystem::from_def(
+            &direct_explosion_row(),
+            [0.0; 3],
+            [10.0, 0.0, 0.0],
+            1.0,
+            3,
+            0.0,
+        )
+        .expect("shipped direct-explosion row parses");
+        let ParticleSystem::DirectExplosion(explosion) = &system else {
+            panic!("взрыв строится как DirectExplosion: {system:?}");
+        };
+        assert_eq!(explosion.particle_count(), 10, "PartNum -- точный счёт");
+        assert_eq!(system.life_time(), Some(1.0));
+    }
+
+    /// ⭐ W3.11: клуб дыма по направлению (GROUND-фабрика case 0x23: dir =
+    /// normalize(цель − точка); слот 13 `sub_4DE5C0` ведёт «голову» полёта с
+    /// клампами по дистанции). Разлёт частиц -- `dir·VelFactor·жребий +
+    /// VelDisp·знаковый рандом`, ускорение -- колонка Accel, баллистика общая с
+    /// искровым семейством. Конец -- слот 4 (байт +164) при `t ≥ LifeTime`.
+    #[test]
+    fn a_direct_explosion_bursts_along_the_direction_with_ballistics() {
+        // VelDisp/Accel нулевые: частицы летят строго вдоль +X со скоростью
+        // VelFactor·жребий ∈ [0.2, 0.5) -- геометрия просчитывается руками.
+        let row = def(
+            "DirectExplosion",
+            "smoke",
+            &[
+                "10",
+                "0.4",
+                "0.0",
+                "0.0, 0.0, 0.0",
+                "0.5",
+                "0.0, 0.0, 0.0",
+                "1.0",
+            ],
+        );
+        let system = ParticleSystem::from_def(&row, [0.0; 3], [10.0, 0.0, 0.0], 1.0, 3, 0.0)
+            .expect("flat direct-explosion row parses");
+        let sprites = system.sprites(1.0);
+        assert_eq!(sprites.len(), 10);
+        for sprite in &sprites {
+            assert!(
+                sprite.position[0] > 0.0 && sprite.position[0] <= 0.5 + 1e-4,
+                "частица вдоль направления: {:?}",
+                sprite.position
+            );
+            assert!(sprite.position[1].abs() < 1e-5 && sprite.position[2].abs() < 1e-5);
+            assert_eq!(sprite.orientation, SpriteOrientation::Billboard);
+            assert!((sprite.size - 0.4).abs() < 1e-6, "Size без SizeRnd");
+        }
+        // Конец: t ≥ LifeTime -- слот 4 (байт +164), дым гаснет.
+        let gone = system.sprites(1.5);
+        assert!(gone.is_empty(), "жизнь вышла: {gone:?}");
     }
 }
