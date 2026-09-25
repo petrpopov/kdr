@@ -23,11 +23,13 @@
 //! `far_clip / sqrt(3) * 0.99` (the `0.99` is the literal at `0x682F1C`, the `3.0` under `sqrtpd`
 //! at `0x682F20`), with `far_clip` read by `sub_4B12D0` from `Scripts/camera.txt`'s
 //! `far-clip-plane` — 600.0 in KDR, 420.0 by engine default. That makes it a finite cube inscribed
-//! in the frustum rather than an infinite backdrop; the port derives the same quantity from its
-//! own camera's far plane instead, which is what keeps the cube inside a frustum this port sizes
-//! from the level bounds, and is visually immaterial precisely because the cube is camera-centered.
-//! Still **not** recovered, and recorded as such in `oracle/KNOWN_DIVERGENCES.md`: where in the
-//! frame the six faces are drawn and what depth state they use — the original treats them as
+//! in the frustum rather than an infinite backdrop; since W5b (spec `2026-09-24-script-coverage`,
+//! 5b) the port reads the SAME file through `crate::level::camera::ClipPlanes` and sizes the cube
+//! with [`half_extent`] — the earlier "derive it from this port's own bounds-sized far plane"
+//! workaround (kept visible in `oracle/KNOWN_DIVERGENCES.md`'s history) is gone, and the cube
+//! tracks the original's far on every map, large or small.
+//! Still **not** recovered, and recorded as such in `oracle/KNOWN_DIVERGENCES.md`: where in
+//! the frame the six faces are drawn and what depth state they use — the original treats them as
 //! ordinary world geometry with an ordinary depth test, while this port forces depth-write off.
 //! See [`Face`] for the face orientations, which were recovered in the same pass.
 //!
@@ -249,6 +251,19 @@ fn is_nolightmap_directive(directive: &Directive) -> bool {
             .any(|argument| argument.eq_ignore_ascii_case("nolightmap"))
 }
 
+/// ⭐ W5b (спека script-coverage, 5b): полуребро skybox-куба ≙ `sub_413E40` (`LongShot::update`):
+/// `s = far_clip / sqrt(3) * 0.99` — литерал `0.99f` по `0x682F1C`, `double 3.0` под `sqrtpd` по
+/// `0x682F20`. `far_clip` — `far-clip-plane` из `Scripts/camera.txt` (аксессор `sub_4B1770`;
+/// шипнутый КДР — 600 ⇒ s ≈ 342.946, кодовый дефолт `sub_4B12D0` — 420 ⇒ s ≈ 240.594).
+///
+/// Диагональ куба `s*sqrt(3) = far*0.99` — куб вписан во фрустум с запасом 1%. Раньше порт
+/// выводил то же число из СВОЕЙ far по габаритам уровня (`(bounds*4).max(600)`); с W5b оба
+/// конца — оригинальные: файл даёт far, эта функция даёт ребро.
+#[must_use]
+pub fn half_extent(far_clip: f32) -> f32 {
+    far_clip / 3.0_f32.sqrt() * 0.99
+}
+
 /// Builds the six cube-face pieces of a skybox centered at `center` with half-extent
 /// `half_extent`, one [`RenderPiece`] per face, material-named `env/<suffix>` to match the shipped
 /// `.shader` convention. The caller is expected to place these at [`super::gpu::Floor::Sky`]
@@ -349,6 +364,19 @@ mod tests {
             environment_shader_name(LEVELS_TXT_FIXTURE, "H_HOUSE"),
             Some("shaders.sys/environment_new/down_city".to_owned())
         );
+    }
+
+    /// ⭐ W5b ≙ `sub_413E40`: полуребро = `far/√3·0.99`, оба конца — оригинальные числа
+    /// (шипнутый far 600 ⇒ 342.946…, дефолт `sub_4B12D0` 420 ⇒ 240.594…).
+    #[test]
+    fn the_half_extent_is_far_over_sqrt3_times_0_99() {
+        assert!((half_extent(600.0) - 342.946_42).abs() < 1.0e-3);
+        assert!((half_extent(420.0) - 240.062_24).abs() < 1.0e-3);
+        // Диагональ куба = far·0.99 — «вписан во фрустум с запасом 1%».
+        assert!((half_extent(600.0) * 3.0_f32.sqrt() - 594.0).abs() < 1.0e-2);
+        // Прежняя схема порта (far из габаритов уровня) дала бы ДРУГОЕ число на большой карте —
+        // теперь far может прийти только из файла.
+        assert!((half_extent(1200.0) - 2.0 * half_extent(600.0)).abs() < 1.0e-3);
     }
 
     #[test]

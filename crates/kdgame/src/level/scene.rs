@@ -5899,6 +5899,12 @@ impl GameScene {
         // read to a tick nobody can observe the difference from, so it applies it at load: same one
         // value, same "read once per process/level" shape.
         camera.set_camera_speed(system_config.float("game.camera_speed"));
+        // ⭐ W5b ≙ ленивое чтение `sub_4B12D0` (флаг `0x70E790`, аксессоры `sub_4B1770`/
+        // `sub_4B17D0`/`sub_4B1830`): клип-плоскости — из `Scripts/camera.txt` (шипнутый файл:
+        // near-person 0.1 / near-free 1.0 / far 600; кодовые дефолты 0.1/1.0/420). У оригинала
+        // файл читается при первом обращении к плоскостям; порт применяет его при загрузке сцены —
+        // тот же паттерн «прочитано один раз», что у `game.camera_speed` выше.
+        camera.set_clip_planes(crate::level::camera::ClipPlanes::load(&assets));
         // Built from the SAME `assembly.prepared` about to move into `Self::prepared` below --
         // borrowed here, before the move, purely CPU work (`gameplay_trace_geometry`'s own doc:
         // no GPU device involved).
@@ -9037,6 +9043,10 @@ impl GameScene {
         // camera object, so replacing the camera must not silently put the setting back to the
         // static initializer -- carry it across.
         let camera_speed = self.camera.camera_speed();
+        // ⭐ W5b: клип-плоскости — та же история: у оригинала это глобальная структура
+        // `0x70E784` (`sub_4B12D0`), а не поле объекта камеры — пересоздание камеры не должно
+        // возвращать кодовые дефолты.
+        let clip_planes = self.camera.clip_planes();
         self.camera = Camera::from_pose(
             &self.prepared.bounds,
             CameraPose {
@@ -9046,6 +9056,7 @@ impl GameScene {
             },
         );
         self.camera.set_camera_speed(camera_speed);
+        self.camera.set_clip_planes(clip_planes);
     }
 
     /// Aims the camera at crossing-point slot `point` (1..=8) for `-entry N`
@@ -9082,8 +9093,11 @@ impl GameScene {
             .collect();
         // A3: same reasoning as `Self::set_camera_pose` -- the setting outlives the camera object.
         let camera_speed = self.camera.camera_speed();
+        // ⭐ W5b: и клип-плоскости тоже (глобальная структура `0x70E784` оригинала).
+        let clip_planes = self.camera.clip_planes();
         self.camera = Camera::from_bounds(&obb_from_points(&centers));
         self.camera.set_camera_speed(camera_speed);
+        self.camera.set_clip_planes(clip_planes);
         Ok(())
     }
 
@@ -39594,22 +39608,21 @@ fn load_skybox(
     // Built once around the ORIGIN, not `bounds.center`: `Floor::Sky` (`gpu.rs`) re-centers this
     // cube on the camera's current position every frame, so its local geometry only needs to be
     // "big enough to read as distant, small enough to stay inside the far plane" -- it is never
-    // baked to a fixed world position. `Camera::from_bounds(&bounds).far_plane()` depends only on
-    // `bounds` (`camera.rs`'s `bounds_radius`), not on any particular pose, so this stays valid for
-    // every camera pose later used to view this same level.
+    // baked to a fixed world position.
     //
     // The far-plane bound is on a cube CORNER, not its face center: a camera exactly at the cube's
     // center sees its farthest point (a corner) at distance `half_extent * sqrt(3)`, not
     // `half_extent` -- using `half_extent` alone (this module's first version of this fix) let
-    // every corner/edge region of the cube exceed `far_plane()` and clip, showing the clear color
+    // every corner/edge region of the cube exceed the far plane and clip, showing the clear color
     // through a visible gap between faces exactly where the play-test's "horizontal band" was.
-    // `0.99` is the original's own margin (the literal at `0x682F1C`; `sub_413E40` builds the cube
-    // as `far_clip / sqrt(3) * 0.99`). What differs is where `far_clip` comes from: the original
-    // reads `Scripts/camera.txt`'s `far-clip-plane` (600.0 in KDR), while this port uses its own
-    // camera's far plane, which it sizes from the level bounds -- tying the cube to the frustum it
-    // actually has is what keeps it from clipping. Visually immaterial, because the cube is
-    // camera-centered either way (`level/skybox.rs`'s module doc).
-    let half_extent = (Camera::from_bounds(&bounds).far_plane() * 0.99 / 3.0_f32.sqrt()).max(1.0);
+    //
+    // ⭐ W5b: `far_clip` теперь — ИЗ ФАЙЛА, как у оригинала (`sub_413E40` читает
+    // `far-clip-plane` аксессором `sub_4B1770`; шипнутый КДР — 600). Прежний источник порта
+    // («своя» far по габаритам уровня, `(bounds*4).max(600)`) удалён вместе с формулой в
+    // `Camera::far_plane` — оба конца цепочки теперь оригинальные: файл даёт far,
+    // `skybox::half_extent` (≙ `sub_413E40`, литералы `0.99f`/`√3`) даёт ребро; диагональ куба
+    // `s·√3 = far·0.99` вписана во фрустум с тем же запасом 1%, что у оригинала.
+    let half_extent = skybox::half_extent(crate::level::camera::ClipPlanes::load(assets).far);
     let pieces = skybox::skybox_pieces([0.0, 0.0, 0.0], half_extent)
         .into_iter()
         .map(|piece| (piece, Floor::Sky, None));

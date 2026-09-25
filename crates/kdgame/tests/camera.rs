@@ -135,15 +135,6 @@ fn a_frame_narrower_than_four_three_keeps_the_originals_horizontal_field() {
 }
 
 #[test]
-fn far_plane_is_maximum_of_600_and_four_times_bounds_radius() {
-    let small = Camera::from_bounds(&Obb3::aabb([0.0; 3], [1.0; 3]));
-    let large = Camera::from_bounds(&Obb3::aabb([0.0; 3], [200.0; 3]));
-
-    assert_eq!(small.far_plane(), 600.0);
-    assert!((large.far_plane() - large.bounds_radius() * 4.0).abs() < EPSILON);
-}
-
-#[test]
 fn wasd_and_qe_movement_scale_with_delta_time_and_speed() {
     let mut camera = Camera::from_bounds(&Obb3::aabb([0.0; 3], [1.0; 3]));
     camera.set_speed(8.0);
@@ -1314,4 +1305,144 @@ fn corpus_maps() -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| corpus_game_dir().join("Data_unpacked/kdr_maps/Maps"));
     maps.is_dir().then_some(maps)
+}
+
+// ---------------------------------------------------------------------------------------------
+// ⭐ W5b (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5b):
+// `Scripts/camera.txt` ≙ `sub_4B12D0` — три ключа клип-плоскостей в структуре `0x70E784`.
+// ---------------------------------------------------------------------------------------------
+
+use kdgame::level::camera::ClipPlanes;
+
+/// Текст шипнутого `Scripts/camera.txt` (данные игры, 2026-09-25; разделитель — таб).
+const SHIPPED_CAMERA_TXT: &str =
+    "near-clip-plane-person\t0.1\nnear-clip-plane-free\t1.0\nfar-clip-plane\t600.0\n";
+
+/// Дефолты — зашитые в `sub_4B12D0` слова: 0.1 / 1.0 / 420 (КДР-файл перекрывает far до 600).
+#[test]
+fn the_sub_4b12d0_defaults_are_0_1_1_0_and_420() {
+    assert_eq!(ClipPlanes::DEFAULTS.near_person.to_bits(), 0x3DCCCCCD); // 0.1
+    assert_eq!(ClipPlanes::DEFAULTS.near_free.to_bits(), 0x3F800000); // 1.0
+    assert_eq!(ClipPlanes::DEFAULTS.far.to_bits(), 0x43D20000); // 420.0
+}
+
+/// Шипнутый файл парсится по КЛЮЧАМ (не по порядку!): 0.1 / 1.0 / 600.
+#[test]
+fn the_shipped_camera_txt_parses_to_0_1_1_0_600() {
+    let parsed = ClipPlanes::parse(SHIPPED_CAMERA_TXT);
+    assert_eq!(parsed.near_person, 0.1);
+    assert_eq!(parsed.near_free, 1.0);
+    assert_eq!(parsed.far, 600.0);
+    // far ≠ дефолт: файл перекрывает 420 → 600 (у skybox-куба это 342.9 против 240.6).
+    assert_eq!(ClipPlanes::DEFAULTS.far, 420.0);
+}
+
+/// Чужие ключи игнорируются, отсутствующие остаются дефолтами (`sub_4B12D0` матчит ровно три
+/// имени; непрочитанное поле дефолт и остаётся).
+#[test]
+fn unknown_keys_are_ignored_and_missing_keys_keep_their_defaults() {
+    let parsed = ClipPlanes::parse("some-other-key\t5.0\nfar-clip-plane\t300.0\n");
+    assert_eq!(parsed.near_person, 0.1);
+    assert_eq!(parsed.near_free, 1.0);
+    assert_eq!(parsed.far, 300.0);
+}
+
+/// Повтор ключа: у `sub_4B12D0` цикл по парам перезаписывает поле — побеждает ПОСЛЕДНЕЕ.
+#[test]
+fn a_duplicate_key_takes_the_last_value() {
+    let parsed = ClipPlanes::parse("far-clip-plane\t300.0\nfar-clip-plane\t500.0\n");
+    assert_eq!(parsed.far, 500.0);
+}
+
+/// `far_plane()` — ИЗ ФАЙЛА (аксессор `sub_4B1770`), не из габаритов уровня: формула порта
+/// `(bounds*4).max(600)` удалена. Дефолтная камера без файла даёт КОДОВЫЙ дефолт 420, и
+/// габариты на него больше НЕ влияют.
+#[test]
+fn far_plane_comes_from_the_file_and_bounds_no_longer_grow_it() {
+    let small = Camera::from_bounds(&Obb3::aabb([0.0; 3], [1.0; 3]));
+    assert_eq!(
+        small.far_plane(),
+        420.0,
+        "нет файла — кодовый дефолт sub_4B12D0"
+    );
+
+    let large = Camera::from_bounds(&Obb3::aabb([0.0; 3], [200.0; 3]));
+    assert_eq!(
+        large.far_plane(),
+        420.0,
+        "габариты уровня больше не растягивают far — у оригинала его растягивать нечему"
+    );
+
+    let mut shipped = Camera::from_bounds(&large_bounds());
+    shipped.set_clip_planes(ClipPlanes::parse(SHIPPED_CAMERA_TXT));
+    assert_eq!(shipped.far_plane(), 600.0);
+    let mut doctored = Camera::from_bounds(&large_bounds());
+    doctored.set_clip_planes(ClipPlanes::parse("far-clip-plane\t240.0\n"));
+    assert_eq!(doctored.far_plane(), 240.0);
+}
+
+fn large_bounds() -> Obb3 {
+    Obb3::aabb([0.0; 3], [200.0; 3])
+}
+
+/// Ветка near person/free ≙ стратегии оригинала: `[ДИЗ 0x4C54A0]` — конструктор
+/// `FreeCameraStrategy` (его ставит конструктор камеры `sub_493670`, т.е. это ЖИВОЙ режим игры)
+/// кладёт near-clip-plane-free; база `sub_4B1630 → sub_4B0FD0` и пайплайн `sub_497000` держат
+/// near-clip-plane-person — режим «глаз» (`attached_body`) его и не меняет.
+#[test]
+fn near_plane_follows_the_strategy_person_vs_free() {
+    let free = Camera::from_bounds(&bounds());
+    assert_eq!(
+        free.near_plane(),
+        1.0,
+        "free-стратегия — near-clip-plane-free"
+    );
+
+    let mut person = Camera::from_bounds(&bounds());
+    person.attach_to_person(0);
+    assert_eq!(
+        person.near_plane(),
+        0.1,
+        "режим «глаз» — near-clip-plane-person"
+    );
+
+    // Файл правит ОБА значения, ветка остаётся за режимом.
+    let mut doctored_free = Camera::from_bounds(&bounds());
+    doctored_free.set_clip_planes(ClipPlanes::parse(
+        "near-clip-plane-person\t0.2\nnear-clip-plane-free\t0.5\n",
+    ));
+    assert_eq!(doctored_free.near_plane(), 0.5);
+    doctored_free.attach_to_person(1);
+    assert_eq!(doctored_free.near_plane(), 0.2);
+}
+
+/// Парити-число спеки 5b: куб skybox `s = far/√3·0.99` (`sub_413E40`). Файл с far=300 сжимает
+/// куб вдвое против шипнутых 600: 342.946… → 171.473…
+#[test]
+fn the_skybox_half_extent_is_far_over_sqrt3_times_0_99() {
+    let shipped = kdgame::level::skybox::half_extent(600.0);
+    assert!((shipped - 600.0 / 3.0_f32.sqrt() * 0.99).abs() < EPSILON);
+    assert!((shipped - 342.946_42).abs() < 1.0e-3, "{shipped}");
+
+    let shrunk = kdgame::level::skybox::half_extent(300.0);
+    assert!((shrunk - 171.473_21).abs() < 1.0e-3, "{shrunk}");
+    assert!(
+        (shrunk - shipped * 0.5).abs() < EPSILON,
+        "far=300 сжимает куб ровно вдвое"
+    );
+}
+
+/// Корпус-гейт 5b: шипнутый `Scripts/camera.txt` несёт 0.1 / 1.0 / 600.
+#[test]
+fn the_shipped_camera_txt_carries_0_1_1_0_600() {
+    let path = corpus_game_dir().join("Data_unpacked/kdr_scripts/Scripts/camera.txt");
+    let Ok(bytes) = std::fs::read(&path) else {
+        eprintln!("skip: KDR game corpus unavailable at {}", path.display());
+        return;
+    };
+    let loaded = ClipPlanes::load(&kdgame::shell::Assets::new(corpus_game_dir()));
+    assert_eq!(loaded.near_person, 0.1);
+    assert_eq!(loaded.near_free, 1.0);
+    assert_eq!(loaded.far, 600.0);
+    let _ = bytes;
 }

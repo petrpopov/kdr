@@ -3,6 +3,7 @@
 //! The original engine stores affine transforms as row-major matrices applied to row vectors.
 //! The port uses glam's column-vector matrices, so conversion is an explicit numerical transpose.
 
+use crate::shell::Assets;
 use glam::{Mat4, Vec3, Vec4};
 use vis::algebra::Matrix3;
 use vis_mesh::geometry::Obb3;
@@ -16,6 +17,99 @@ pub struct CameraInput {
     pub right: bool,
     pub up: bool,
     pub down: bool,
+}
+
+/// ⭐ W5b (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5b): три
+/// клип-плоскости из `Scripts/camera.txt` ≙ структура `0x70E784..0x70E78C`, которую заполняет
+/// `sub_4B12D0` ([ДИЗ] декомпиляция 2026-09-25: зашивает дефолты `0.1 / 1.0 / 420.0`, затем, если
+/// файл открыт и непуст, читает его `istream`'ом в карту пар «ключ→значение» (`sub_406E40`) и
+/// матчит РОВНО ТРИ имени — `near-clip-plane-person` → `[0]`, `near-clip-plane-free` → `[1]`,
+/// `far-clip-plane` → `[2]`; значение — `boost::lexical_cast<float>` (`sub_41B580`); непрочитанный
+/// ключ остаётся дефолтом, повтор ключа перезаписывается — побеждает последний).
+///
+/// Читатели полей оригинала (все — ленивые аксессоры по одному флагу `0x70E790`, каждый дёргает
+/// `sub_4B12D0` один раз):
+///
+/// | аксессор    | поле              | потребители                                                        |
+/// |-------------|-------------------|--------------------------------------------------------------------|
+/// | `sub_4B1770`| far `[2]`         | skybox `sub_413E40` (куб `far/√3·0.99`), пайплайн `sub_497000`     |
+/// | `sub_4B17D0`| near-free `[1]`   | `[ДИЗ 0x4C54A0]` — ТОЛЬКО конструктор `FreeCameraStrategy`         |
+/// | `sub_4B1830`| near-person `[0]` | пайплайн `sub_497000` (проекция `sub_494B30`)                     |
+///
+/// Ветка person/free снята разведкой R5b: база `CameraStrategy` (`sub_4B1630`) зовёт `sub_4B0FD0`,
+/// который ставит near = person-значение и far — НО конструктор камеры `sub_493670` тут же ставит
+/// стратегию `FreeCameraStrategy` (живой режим игры, не мёртвый класс), а её конструктор
+/// `[ДИЗ 0x4C54A0]` ПЕРЕСТРАИВАЕТ проекцию (`sub_4B1690`) с near = near-clip-plane-free. Режим
+/// «глаз» (`PersonBoneCameraStrategy`) near не переопределяет — остаётся person. У порта это
+/// [`Camera::near_plane`]: `attached_body.is_some()` → person, иначе free.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipPlanes {
+    /// `0x70E784`, ключ `near-clip-plane-person` (дефолт 0.1) — near режима «глаз».
+    pub near_person: f32,
+    /// `0x70E788`, ключ `near-clip-plane-free` (дефолт 1.0) — near свободной камеры.
+    pub near_free: f32,
+    /// `0x70E78C`, ключ `far-clip-plane` (дефолт 420.0) — общая far; в шипнутом КДР-файле 600.0.
+    pub far: f32,
+}
+
+impl ClipPlanes {
+    /// Дефолты `sub_4B12D0` — то, что стоит в структуре, когда файла нет, он пуст или ключа в
+    /// нём нет. В шипнутом КДР файл перекрывает только far: `420 → 600`.
+    pub const DEFAULTS: Self = Self {
+        near_person: 0.1,
+        near_free: 1.0,
+        far: 420.0,
+    };
+
+    /// Логический путь ≙ литералу `"scripts/camera.txt"` в `sub_4B12D0` — тот же оверлейный
+    /// разбор, что у `crate::logic::unit_inv::UNIT_INV_LOGICAL_PATH`.
+    pub const CAMERA_TXT_LOGICAL_PATH: &str = "Scripts/camera.txt";
+
+    /// ≙ `sub_4B12D0`, разбор тела файла: пары whitespace-токенов «ключ значение», матчинг по
+    /// ИМЕНИ ключа (не по порядку — в отличие от `crate::logic::grenade::parse_physics`), чужие
+    /// ключи игнорируются, повтор перезаписывает.
+    ///
+    /// Расхождение с оригиналом задокументировано: нечисловое значение оригинал бросает
+    /// исключением (`boost::lexical_cast` → `bad_lexical_cast`, `sub_41B580`), порт ключ
+    /// игнорирует — падение игры на опечатке в мод-файле того не стоит, шипнутый файл всегда
+    /// числовой. Нечисло определяется как «не парсится в конечное `f32`».
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        let mut planes = Self::DEFAULTS;
+        let mut tokens = text.split_whitespace();
+        while let (Some(key), Some(value)) = (tokens.next(), tokens.next()) {
+            let Ok(value) = value.parse::<f32>() else {
+                continue;
+            };
+            if !value.is_finite() {
+                continue;
+            }
+            match key {
+                "near-clip-plane-person" => planes.near_person = value,
+                "near-clip-plane-free" => planes.near_free = value,
+                "far-clip-plane" => planes.far = value,
+                _ => {}
+            }
+        }
+        planes
+    }
+
+    /// ≙ `sub_4B12D0` целиком: гейт «файл существует И размер != 0» (иначе дефолты без
+    /// парсинга) + [`Self::parse`]. Через оверлеи [`Assets`]. Ленивость вызова — дело
+    /// вызывающего: у оригинала чтение висит на флаге `0x70E790` (первое обращение к
+    /// плоскостям, аксессоры `sub_4B1770`/`sub_4B17D0`/`sub_4B1830`); сцена порта применяет
+    /// файл при загрузке — та же схема «прочитано один раз», что у `game.camera_speed`.
+    #[must_use]
+    pub fn load(assets: &Assets) -> Self {
+        let path = assets.asset(Self::CAMERA_TXT_LOGICAL_PATH);
+        let Ok(bytes) = std::fs::read(&path) else {
+            return Self::DEFAULTS;
+        };
+        if bytes.is_empty() {
+            return Self::DEFAULTS;
+        }
+        Self::parse(&String::from_utf8_lossy(&bytes))
+    }
 }
 
 /// A restorable camera pose. Angles are radians; yaw zero faces engine `+Y`.
@@ -74,6 +168,10 @@ pub struct Camera {
     /// `game.camera_speed` — the multiplier on EVERY line of `sub_402CF0`. See
     /// [`Self::camera_speed`].
     camera_speed: f32,
+    /// ⭐ W5b: клип-плоскости ≙ структура `0x70E784` (`sub_4B12D0`, [`ClipPlanes`]). Дефолт до
+    /// применения файла — кодовые дефолты оригинала; сценa применяет файл при загрузке
+    /// ([`Self::set_clip_planes`]).
+    clip_planes: ClipPlanes,
 }
 
 /// A camera in transit between two poses — the original's `Cameraman` keyframe track
@@ -89,6 +187,9 @@ struct CameraFlight {
 impl Camera {
     pub const WORLD_UP: Vec3 = Vec3::Z;
     pub const VERTICAL_FOV_RADIANS: f32 = core::f32::consts::FRAC_PI_3;
+    /// Значение `near-clip-plane-person` из `Scripts/camera.txt` (см. [`ClipPlanes`]). Боевой
+    /// near — [`Self::near_plane`] с веткой person/free; эта константа остаётся как нижняя
+    /// рамка стартового обзора [`Self::from_bounds`] (`* 4.0`).
     pub const NEAR_PLANE: f32 = 0.1;
     pub const MIN_SPEED: f32 = 0.25;
     pub const MAX_SPEED: f32 = 4_096.0;
@@ -316,6 +417,7 @@ impl Camera {
             person_pitch: 0.0,
             person_yaw: 0.0,
             camera_speed: Self::CAMERA_SPEED_DEFAULT,
+            clip_planes: ClipPlanes::DEFAULTS,
         }
     }
 
@@ -361,14 +463,47 @@ impl Camera {
         Self::VERTICAL_FOV_RADIANS
     }
 
+    /// Near plane — ветка СТРАТЕГИИ оригинала (разведка R5b, спека 5b): свободная камера бежит
+    /// на `near-clip-plane-free` (`[ДИЗ 0x4C54A0]`: конструктор `FreeCameraStrategy` перестраивает
+    /// проекцию `sub_4B1690` с ним; стратегию ставит сам конструктор камеры `sub_493670`), режим
+    /// «глаз» (`attached_body`, `PersonBoneCameraStrategy`) near не переопределяет — остаётся
+    /// `near-clip-plane-person` (база `sub_4B1630 → sub_4B0FD0`, пайплайн `sub_497000`).
+    ///
+    /// По шипнутому файлу это 1.0 у свободной камеры и 0.1 у «глаза»; прежнее поведение порта —
+    /// всегда 0.1 — было значением person, применённым к обеим веткам.
     #[must_use]
-    pub const fn near_plane(&self) -> f32 {
-        Self::NEAR_PLANE
+    pub fn near_plane(&self) -> f32 {
+        if self.attached_body.is_some() {
+            self.clip_planes.near_person
+        } else {
+            self.clip_planes.near_free
+        }
     }
 
+    /// Far plane — из `Scripts/camera.txt` (аксессор `sub_4B1770`, лениво по флагу `0x70E790`):
+    /// шипнутый КДР-файл даёт 600, кодовый дефолт `sub_4B12D0` — 420, отсутствующий файл — тоже.
+    ///
+    /// ⛔ Формула порта `(bounds_radius * 4).max(600)` УДАЛЕНА (W5b): у оригинала far ничем, кроме
+    /// файла, не задаётся, и большой уровень обрезался ровно так же. Потребители: проекция,
+    /// потолок выбора курсора (`scene`'s `update_cursor_pick`), куб skybox `sub_413E40`
+    /// (`level/skybox.rs`'s `half_extent`).
     #[must_use]
     pub fn far_plane(&self) -> f32 {
-        (self.bounds_radius * 4.0).max(600.0)
+        self.clip_planes.far
+    }
+
+    /// Применяет клип-плоскости из файла (`ClipPlanes::load`) — точка порта, где срабатывает
+    /// «ленивое» чтение оригинала (флаг `0x70E790`): сцена кладёт файл при загрузке, тот же
+    /// паттерн «один раз за сцену», что у `set_camera_speed`.
+    pub fn set_clip_planes(&mut self, planes: ClipPlanes) {
+        self.clip_planes = planes;
+    }
+
+    /// Текущие клип-плоскости — переносятся при пересоздании камеры (как `camera_speed`:
+    /// настройка переживает объект камеры, `scene`'s `set_camera_pose`/`aim_camera_at_entry`).
+    #[must_use]
+    pub const fn clip_planes(&self) -> ClipPlanes {
+        self.clip_planes
     }
 
     #[must_use]
@@ -1128,7 +1263,7 @@ impl Camera {
         Mat4::perspective_rh(
             Self::vertical_fov_for_aspect(aspect_ratio),
             aspect_ratio,
-            Self::NEAR_PLANE,
+            self.near_plane(),
             self.far_plane(),
         )
     }
