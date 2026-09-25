@@ -593,6 +593,50 @@ fn using_an_object_signals_the_object() {
     );
 }
 
+/// ⭐ W6-4 спеки script-coverage: второй аргумент `on_use(<what>, <who>)` сужает ПОЛЬЗОВАТЕЛЕМ.
+///
+/// Оригинал (разведка, `/tmp/kdr_w456.exe`): правило парсера `sub_5E83D0` передаёт строителю
+/// `sub_621B80` аргументы в порядке (who, what); ПУСТОЙ `who` строит `PoL::OnTaskDbSignal`
+/// (`sub_62E470`) с ключом шины `(2, <what>)` — фильтрует только карта; НЕПУСТОЙ `who` строит
+/// `PoL::OnSmbUseSignal` (`sub_62E060`), подписанный ТЕМ ЖЕ ключом `(2, <what>)`
+/// (`push edi (=this+0x20); push 2` на `0x62E0CF`), а его обработчик `sub_62E2A0` ДОПОЛНИТЕЛЬНО
+/// сравнивает свою строку `who` c `сервер+112` — именем ТЕЛА, которое использовало объект
+/// (`sub_556210` case 7/22 кладёт имя пользователя в строку #2, имя объекта — в ключ карты;
+/// `QuestServer::onUse` = `sub_5D05E0`). Итого: первый аргумент всегда фильтрует объектом,
+/// второй — пользователем; оба листа ниже держат ОДИНАКОВЫЙ первый ключ и РАЗНЫЕ вторые.
+/// Шипные данные этим не пользуются: в КДР все 29 `on_use` одноаргументные, в стоке ВЗ:ПИ
+/// их нет вовсе — тест пинирует движковую семантику, а не сценарий.
+#[test]
+fn on_use_second_argument_narrows_by_the_user() {
+    let mut campaign = campaign(
+        "counter by_thomas;\n\
+         counter by_boss;\n\
+         counter by_anyone;\n\
+         trigger thomas_used = on_use(door_1, thomas) : inc(by_thomas);\n\
+         trigger boss_used = on_use(door_1, boss) : inc(by_boss);\n\
+         trigger anyone_used = on_use(door_1) : inc(by_anyone);\n",
+    );
+
+    // Томас использует дверь: просыпается ТОЛЬКО его лист; лист «босса» с тем же первым
+    // ключом молчит — если бы who не фильтровал, by_boss тоже вырос бы.
+    campaign.object_used("door_1", Some("thomas"));
+    run_frames(&mut campaign, 6);
+    assert_eq!(campaign.counter("by_thomas"), Some(1));
+    assert_eq!(campaign.counter("by_boss"), Some(0), "who must filter");
+    assert_eq!(
+        campaign.counter("by_anyone"),
+        Some(1),
+        "a single-argument leaf hears any user — the map key is the same (2, door_1)"
+    );
+
+    // Босс использует ту же дверь: листы меняются местами.
+    campaign.object_used("door_1", Some("boss"));
+    run_frames(&mut campaign, 6);
+    assert_eq!(campaign.counter("by_thomas"), Some(1));
+    assert_eq!(campaign.counter("by_boss"), Some(1));
+    assert_eq!(campaign.counter("by_anyone"), Some(2));
+}
+
 // ---------------------------------------------------------------------------
 // 5. the scheduler is driven by frames, and a `strigger` fires once
 // ---------------------------------------------------------------------------

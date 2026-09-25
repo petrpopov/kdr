@@ -79,13 +79,18 @@ pub struct SignalSpec {
     /// string matches any emission — which is the original's rule for `on_leave_level` and the only
     /// possible rule for an argument-less signal.
     pub key: String,
-    /// The second argument of `on_use(<what>, <who>)` and `on_leave_level(<level>, <who>)`,
-    /// lower-cased.
+    /// The second argument of `on_use(<what>, <who>)`, lower-cased.
     ///
-    /// ⚠️ Unverified: the read handler (`0x62E2A0`) compares only the FIRST key, so what the second
-    /// argument narrows is not established. The port matches on it when the emitter supplies a
-    /// subject and ignores it when the emitter supplies none, which cannot make a node fire that
-    /// the original would not.
+    /// ⭐ W6-4 (разведка закрыла вопрос): парсер `sub_5E83D0` передаёт строителю `sub_621B80`
+    /// аргументы в порядке (who, what). Пустой `who` строит `PoL::OnTaskDbSignal` (`sub_62E470`)
+    /// с ключом шины `(kind 2, what)` — фильтрует только карта. Непустой `who` строит
+    /// `PoL::OnSmbUseSignal` (`sub_62E060`), подписанный ТЕМ ЖЕ ключом `(2, what)`
+    /// (`[ДИЗ] 0x62E0CF: push edi (=this+0x20); push 2`), а его обработчик `sub_62E2A0`
+    /// ДОПОЛНИТЕЛЬНО сравнивает `who` с `сервер+112` — именем ТЕЛА, использовавшего объект
+    /// (`sub_556210` case 7/22 кладёт имя пользователя в строку #2 события, имя объекта —
+    /// в ключ карты; `QuestServer::onUse` = `sub_5D05E0` разносит их по серверу). То есть
+    /// первый аргумент фильтрует объектом всегда, второй — пользователем, и [`Self::matches`]
+    /// воспроизводит это один в один. `on_leave_level` второй аргумент не использует.
     pub who: Option<String>,
 }
 
