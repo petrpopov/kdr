@@ -68,6 +68,7 @@ pub mod levelup;
 pub mod loadout;
 pub mod locale;
 pub mod locale2;
+pub mod logic_sounds;
 pub mod movement;
 pub mod movepoints;
 pub mod movies;

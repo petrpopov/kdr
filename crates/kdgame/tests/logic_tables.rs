@@ -239,3 +239,78 @@ fn every_exit_names_a_level_the_table_knows() {
     }
     assert!(unknown.is_empty(), "exits into unknown levels: {unknown:?}");
 }
+
+/// ⭐ W1 (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`): cue-плеер
+/// UI-звуков ≙ `SndPlayerImp` `sub_558100` → `sub_558BF0(N)`. Нумерация cue — СТРОКИ ДАННЫХ
+/// `logic_sounds.txt` 0-based, заголовки секций (`Drag & Drop`, `TradeMenu`, `In Game Sounds`)
+/// НЕ считаются. Доказано парами фабрики `sub_5B0980` (head `(0,1)` … backpack `(16,17)`,
+/// `docs/archive/audit/m8/recon-slots-engine.md` §2.6) и четырьмя прямыми cue: 22 =
+/// `sell_to_trader` (`sub_588B00`), 25 = `levelup` (`sub_514190`, `[0x5141EA]`), 26 =
+/// `logic_denied` (`sub_5888C0`), 27 = `journal_was_updated` (`sub_569F30`). Все 28 имён и
+/// wav-путей приколоты здесь построчно — сдвиг строки в файле сломал бы звуки перетаскивания
+/// незаметно для компилятора.
+#[test]
+fn logic_sounds_cue_numbering_skips_section_rows_and_pins_every_name() {
+    use kdgame::logic::logic_sounds::LogicSounds;
+
+    let Some(assets) = assets() else { return };
+    let table = load_logic_table(&assets, "logic_sounds").expect("logic_sounds.txt must parse");
+    let sounds = LogicSounds::parse(&table);
+
+    // (cue, sys_name, вариант) — вся шипнутая таблица, 0-based без секций.
+    let expected: [(i32, &str, &str); 28] = [
+        (0, "drag_from_head", "sounds/interface/pickup.wav"),
+        (1, "drop_to_head", "sounds/interface/head.wav"),
+        (2, "drag_from_body", "sounds/interface/pickup.wav"),
+        (3, "drop_to_body", "sounds/interface/body.wav"),
+        (4, "drag_from_hands", "sounds/interface/pickup.wav"),
+        (5, "drop_to_hands", "sounds/interface/hand.wav"),
+        (6, "drag_from_knees", "sounds/interface/pickup.wav"),
+        (7, "drop_to_knees", "sounds/interface/hand.wav"),
+        (8, "drag_from_box", "sounds/interface/pickup.wav"),
+        (9, "drop_to_box", "sounds/interface/pickup.wav"),
+        (10, "drag_from_ground", "sounds/interface/pickup.wav"),
+        (11, "drop_to_ground", "sounds/interface/ground.wav"),
+        (12, "drag_from_market", "sounds/interface/pickup.wav"),
+        (13, "drop_to_market", "sounds/interface/market.wav"),
+        (14, "drag_from_implants", "sounds/interface/pickup.wav"),
+        (15, "drop_to_implants", "sounds/interface/pickup.wav"),
+        (16, "drag_from_backpack", "sounds/interface/pickup.wav"),
+        (17, "drop_to_backpack", "sounds/interface/backpack.wav"),
+        (18, "unsuitable_parameter", "sounds/interface/not.wav"),
+        (
+            19,
+            "incompatible_suit_and_weapon",
+            "sounds/interface/buy_failed.wav",
+        ),
+        (
+            20,
+            "buy_from_trader_succeed",
+            // Опечатка «sucseed» — в файле И в самом wav; чинить её нельзя, файл не найдётся.
+            "sounds/interface/buy_sucseed.wav",
+        ),
+        (21, "buy_from_trader_failed", "sounds/interface/not.wav"),
+        (22, "sell_to_trader", "sounds/interface/sell.wav"),
+        (23, "no_any_quest", "sounds/interface/no_quest.wav"),
+        (24, "new_quest", "sounds/interface/j_update.wav"),
+        (25, "levelup", "sounds/interface/levelup.wav"),
+        (26, "logic_denied", "sounds/interface/j_update.wav"),
+        (27, "journal_was_updated", "sounds/interface/j_update.wav"),
+    ];
+    assert_eq!(sounds.len(), expected.len(), "28 строк данных, 31 с секциями");
+    for (cue, name, variant) in expected {
+        let entry = sounds.cue(cue).unwrap_or_else(|| panic!("cue {cue} потерялся"));
+        assert_eq!(entry.sys_name, name, "cue {cue}");
+        assert_eq!(entry.variant, variant, "cue {cue}");
+        // Обратное направление — порт адресуется по sys_name, а не по номеру.
+        assert_eq!(sounds.variant(name), Some(variant), "имя {name}");
+    }
+
+    // Каждый вариант — реальный wav шипнутой поставки (каталог `Sounds/interface/`).
+    for (_, _, variant) in expected {
+        let on_disk = game_dir()
+            .join("Data_unpacked/kdr_sounds")
+            .join(variant.replace("sounds/", "Sounds/"));
+        assert!(on_disk.is_file(), "{} missing", on_disk.display());
+    }
+}
