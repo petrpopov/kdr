@@ -1674,6 +1674,66 @@ fn every_shipped_spangle_tracer_system_gets_its_spark_layer_drawn() {
     );
 }
 
+/// ⭐ W3.10 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 5 шипнутых систем
+/// с `LensFlareEffect`-слоями (id 17, «блик» трассера; до 12 слоёв-бликов на систему, всего
+/// 60 строк) обязаны: (а) проходить `implements_class`; (б) КАЖДАЯ строка слоя собирается
+/// `from_def` (колонки `Size Distance VelFactor`). Sabotage: убрать `"LensFlareEffect"` из
+/// `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+#[test]
+fn every_shipped_lens_flare_tracer_system_gets_its_flare_layers_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const LENS_FLARE_SYSTEMS: [&str; 5] = [
+        "trace_large_tail_black",
+        "trace_large_tail_gray",
+        "trace_small_tail_black",
+        "trace_small_tail_cyan",
+        "trace_small_tail_gray",
+    ];
+    let mut undrawn = 0usize;
+    let mut flares = 0usize;
+    for system in LENS_FLARE_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let layers: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "LensFlareEffect")
+            .collect();
+        if layers.is_empty() {
+            undrawn += 1;
+            eprintln!("{system}: слои LensFlareEffect не проходят implements_class -- недорисовка");
+            continue;
+        }
+        for def in &layers {
+            flares += 1;
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [30.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка LensFlareEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем с бликами: {undrawn} из 5"
+    );
+    assert_eq!(flares, 60, "шипнуто ровно 60 слоёв-бликов: {flares}");
+}
+
 /// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 ///
 /// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.

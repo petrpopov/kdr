@@ -269,6 +269,9 @@ fn shot_flight_time(
             // ⭐ W3.8 `SpangleEffect`: скорость -- колонка 1 (case 8: `sqrt(dist²)/пак[32]`,
             // т.е. params[1] = `VelFactor`; тот же eps-глобал).
             8 => def.param(1),
+            // ⭐ W3.10 `LensFlareEffect`: скорость -- колонка 2 (case 0x11: `sqrt(dist²)/пак[36]`,
+            // т.е. params[2] = `VelFactor` за колонками Size/Distance; тот же eps-глобал).
+            17 => def.param(2),
             _ => None,
         };
         answer = match velocity.filter(|velocity| *velocity > 0.0) {
@@ -1418,7 +1421,9 @@ trace_large_line_fiery\tdesc\t2\n\
 trace_shot_white\tdesc\t1\n\
 \t\t\tRotateSpotEffect\ttracer_white_spot\t\t1\tSizeFirst=0.015\tSizeLast=0.006\tSequenceNumber=12\tRadiuses_start&end=0.1, 6.0\tVelFactor=40.0\tAngVel=0.0\tSequenceSize=30\tDelta=0.0010\tDisp=1\n\
 trace_large_explosive\tdesc\t3\n\
-\t\t\tSpangleEffect\ttracer_explosive_spangle\t\t\tSize=0.01\tVelFactor=80.0\tLifeTime=0.9\n";
+\t\t\tSpangleEffect\ttracer_explosive_spangle\t\t\tSize=0.01\tVelFactor=80.0\tLifeTime=0.9\n\
+trace_small_tail_gray2\tdesc\t2\n\
+\t\t\tLensFlareEffect\ttracer_rocket_flare3\t\t\tSize=5.0\tDistance=-1.1\tVelFactor=30.0\n";
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
@@ -1686,6 +1691,41 @@ trace_lightning\tdesc\t1\n\
         // После прилёта эффект снят слотом 4.
         manager.tick(3.5);
         assert!(manager.is_empty());
+    }
+
+    /// ⭐ W3.10: `LensFlareEffect` (id 17) -- только выстрельный (SHOT), полёт
+    /// `dist/VelFactor` из колонки 2 (за Size/Distance), блик рисуется материалом слоя.
+    #[test]
+    fn a_lens_flare_tracer_answers_its_flight_and_flares() {
+        assert!(OverloadIds::SHOT.contains(&17), "id 17 входит в SHOT");
+        for (name, set) in [
+            ("GROUND", OverloadIds::GROUND.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(!set.contains(&17), "id 17 не входит в {name}");
+        }
+
+        let mut manager = EffectManager::new(1.0);
+        let from = [0.0, 0.0, 1.0];
+        let to = [60.0, 0.0, 1.0];
+        let arrival = manager.play_shot(&table(), "trace_small_tail_gray2", from, to, 2.0);
+        assert!(
+            (arrival - (2.0 + 60.0 / 30.0)).abs() < 1e-4,
+            "now + dist/VelFactor: {arrival}"
+        );
+        manager.tick(2.0);
+        manager.tick(2.5);
+        let sprites = manager.sprites_by_material(2.5);
+        assert!(
+            sprites
+                .iter()
+                .any(|(material, group)| material == "tracer_rocket_flare3" && !group.is_empty()),
+            "блик летит: {sprites:?}"
+        );
+        manager.tick(5.0);
+        assert!(manager.is_empty(), "прилёт -- эффект снят");
     }
 
     /// ⭐ P7 (KDR-147), контракт §6.1: переменная ответа ПЕРЕЗАПИСЫВАЕТСЯ при проходе слоёв —

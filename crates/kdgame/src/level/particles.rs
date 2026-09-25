@@ -2718,6 +2718,126 @@ impl SpangleSystem {
     }
 }
 
+/// ⭐ W3.10: `LensFlareEffect` (id 17) -- «блик» трассера: ОДИН квад, зеркальный голове
+/// пули через ЦЕНТР ЭКРАНА (классический lens-flare ghost: позиция =
+/// `центр + (центр − экранная_голова)·Distance`; у шипнутых строк Distance = −1.1 --
+/// блик на ПРОТИВОПОЛОЖНОЙ от пули стороне). Разведка (vtable `0x68B6FC`-семейство,
+/// объект 0x9C; фабрика -- `sub_49F010` case 0x11):
+///
+/// * **парсер `sub_4CAFC0` case 17**: колонки `Size Distance VelFactor`.
+/// * **ctor `sub_4E7180`** (базовый `LensEffect`): from→+88, to→+100; `Size`→+112,
+///   `Distance`→+116; полёт `|to−from|/VelFactor`→+136, скорость→+140; байт конца
+///   +152 = 0.
+/// * **слот 10 `sub_4E7900`** (старт): старт-часы→+84, один квад: белый, полный UV.
+/// * **слот 1 `sub_4E7860`** (тик): голова = `from + скорость·elapsed`; иначе байт
+///   конца +152.
+/// * **слот 2 `sub_4E7A60`** (драу): звук в (голова, скорость); `sub_4E75E0` строит
+///   квад в ЭКРАННОМ пространстве: `центр + (центр − голова_камеры)·Distance`, размер
+///   `Size·dword_70ED9C` (спрайт-скейл семейства 70ED80), базис -- камера.
+/// * **слот 4 `sub_4E75D0`**: `return байт +152`.
+///
+/// ⚠️ [ВЫВ] Экранное зеркалирование портом не воспроизводится (нужен camera-space
+/// проход; мировая позиция блика зависит от камеры). Порт рисует билборд материала
+/// слоя НА ГОЛОВЕ пули: размер/цвет/время/полёт верны, положение приближено
+/// (`oracle/KNOWN_DIVERGENCES.md`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LensFlareSystem {
+    /// `Size` (ctor +112).
+    size: f32,
+    from: [f32; 3],
+    /// `(to − from) / полёт` (ctor +140).
+    velocity: [f32; 3],
+    /// `|to − from| / VelFactor` (ctor +136).
+    flight_time: f32,
+    /// Старт-часы (слот 10, первым тиком). `None` -- квад ещё не построен.
+    started_at: Option<f32>,
+    /// Голова (тик, +124).
+    head: [f32; 3],
+}
+
+impl LensFlareSystem {
+    #[must_use]
+    pub fn new(size: f32, vel_factor: f32, from: [f32; 3], to: [f32; 3]) -> Self {
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let flight_time = if vel_factor > 0.0 {
+            distance / vel_factor
+        } else {
+            0.0
+        };
+        let velocity = if flight_time > 0.0 {
+            [dx / flight_time, dy / flight_time, dz / flight_time]
+        } else {
+            [0.0; 3]
+        };
+        Self {
+            size,
+            from,
+            velocity,
+            flight_time,
+            started_at: None,
+            head: from,
+        }
+    }
+
+    /// Полёт `dist/VelFactor` (ctor +136) -- тестовый шов; прилёт УРОНА из той же
+    /// колонки (`sub_49F010` case 0x11: `dist/VelFactor + eps`).
+    #[must_use]
+    pub fn flight_time(&self) -> f32 {
+        self.flight_time
+    }
+
+    /// Слот 4 (`sub_4E75D0`, байт +152): взводится тиком при `elapsed ≥ полёт`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.flight_time)
+    }
+
+    pub fn update(&mut self, now: f32) {
+        let start = match self.started_at {
+            Some(start) => start,
+            None => {
+                self.started_at = Some(now);
+                self.head = self.from;
+                now
+            }
+        };
+        let elapsed = now - start;
+        if elapsed < self.flight_time {
+            self.head = [
+                self.from[0] + self.velocity[0] * elapsed,
+                self.from[1] + self.velocity[1] * elapsed,
+                self.from[2] + self.velocity[2] * elapsed,
+            ];
+        }
+    }
+
+    /// ОДИН билборд-блик на голове пули ([ВЫВ]: оригинал зеркалит через центр экрана).
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        if !self
+            .started_at
+            .is_some_and(|start| now - start < self.flight_time)
+        {
+            return Vec::new();
+        }
+        vec![ParticleSprite {
+            position: self.head,
+            size: self.size,
+            color: [1.0; 4],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            orientation: SpriteOrientation::Billboard,
+        }]
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        // Квад строится стартом и живёт до снятия эффекта слотом 4.
+        self.started_at.map_or(0, |_| 1)
+    }
+}
+
 /// Подвид декали `MarkEffect` (id 31) -- дискриминатор, первая СТРОКА-параметр слоя
 /// ([ДИЗ] `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2879,6 +2999,8 @@ pub enum ParticleSystem {
     RotateSpot(RotateSpotSystem),
     /// ⭐ W3.8: id 8 -- «искры» взрывных трассеров, рефорн за головой пули.
     Spangle(SpangleSystem),
+    /// ⭐ W3.10: id 17 -- «блик» трассера (экранный ghost).
+    LensFlare(LensFlareSystem),
     /// id 31: декаль.
     Mark(MarkSystem),
 }
@@ -2925,6 +3047,8 @@ impl ParticleSystem {
                 | "RotateSpotEffect"
                 // ⭐ W3.8: искры взрывных трассеров.
                 | "SpangleEffect"
+                // ⭐ W3.10: блик трассера.
+                | "LensFlareEffect"
                 | "MarkEffect"
         )
     }
@@ -3191,6 +3315,14 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
+            // ⭐ W3.10 id 17: блик -- ctor `sub_4E7180`; колонки `Size Distance VelFactor`
+            // (Distance экранного зеркала в мировую модель не входит -- [ВЫВ]).
+            "LensFlareEffect" => Some(Self::LensFlare(LensFlareSystem::new(
+                def.param(0)?,
+                def.param(2)?,
+                origin,
+                to,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -3240,6 +3372,7 @@ impl ParticleSystem {
             Self::LineDLight(system) => system.update(now),
             Self::RotateSpot(system) => system.update(now),
             Self::Spangle(system) => system.update(now),
+            Self::LensFlare(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
     }
@@ -3265,6 +3398,7 @@ impl ParticleSystem {
             Self::LineDLight(system) => system.sprites(now),
             Self::RotateSpot(system) => system.sprites(now),
             Self::Spangle(system) => system.sprites(now),
+            Self::LensFlare(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
     }
@@ -3301,6 +3435,7 @@ impl ParticleSystem {
             Self::LineDLight(system) => system.particle_count(),
             Self::RotateSpot(system) => system.particle_count(),
             Self::Spangle(system) => system.particle_count(),
+            Self::LensFlare(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
     }
@@ -3337,6 +3472,8 @@ impl ParticleSystem {
             // ⭐ W3.8: искры кончаются слотом 4 («elapsed ≥ полёт»), колонки жизни
             // эффекта нет.
             Self::Spangle(_) => None,
+            // ⭐ W3.10: блик кончается слотом 4 («elapsed ≥ полёт»), колонки жизни нет.
+            Self::LensFlare(_) => None,
             // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
             // (`hit_small_sparks`' `dmark` вечен).
             Self::Mark(system) => system.life_time,
@@ -3357,6 +3494,7 @@ impl ParticleSystem {
             Self::LineDLight(system) => system.is_exhausted(now),
             Self::RotateSpot(system) => system.is_exhausted(now),
             Self::Spangle(system) => system.is_exhausted(now),
+            Self::LensFlare(system) => system.is_exhausted(now),
             _ => false,
         }
     }
@@ -3403,6 +3541,7 @@ impl ParticleSystem {
             | Self::LineDLight(_)
             | Self::RotateSpot(_)
             | Self::Spangle(_)
+            | Self::LensFlare(_)
             | Self::Mark(_) => None,
         }
     }
@@ -3430,6 +3569,7 @@ impl ParticleSystem {
             | Self::LineDLight(_)
             | Self::RotateSpot(_)
             | Self::Spangle(_)
+            | Self::LensFlare(_)
             | Self::Mark(_) => None,
         }
     }
@@ -3713,6 +3853,8 @@ mod tests {
             "RotateSpotEffect",
             // ⭐ W3.8: искры взрывных трассеров.
             "SpangleEffect",
+            // ⭐ W3.10: блик трассера.
+            "LensFlareEffect",
             "MarkEffect",
         ] {
             assert!(ParticleSystem::implements_class(combat), "{combat}");
@@ -4556,6 +4698,63 @@ mod tests {
         // Рефорн: жизнь 0.36..0.9 < 1.0 -- к концу полёта каждая искра успела
         // рефорнуться хотя бы раз, но счёт неизменен.
         assert_eq!(system.particle_count(), 35);
+    }
+
+    /// ⭐ W3.10: шипнутая строка `trace_small_tail_gray`, слой `LensFlareEffect` (verbatim;
+    /// в одной системе до 12 слоёв-бликов с разными материалами).
+    fn lens_flare_row() -> EffectDef {
+        def(
+            "LensFlareEffect",
+            "tracer_rocket_flare3",
+            &["5.0", "-1.1", "30.0"],
+        )
+    }
+
+    /// ⭐ W3.10: блик парсит СВОИ три колонки `Size Distance VelFactor` (парсер case 17)
+    /// и считает полёт `dist/VelFactor` (ctor `sub_4E7180`: +136 = sqrt(dist²)/пак[36]).
+    #[test]
+    fn a_lens_flare_row_parses_its_columns_and_computes_its_flight() {
+        assert!(ParticleSystem::implements_class("LensFlareEffect"));
+        let system =
+            ParticleSystem::from_def(&lens_flare_row(), [0.0; 3], [60.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped lens-flare row parses");
+        let ParticleSystem::LensFlare(flare) = &system else {
+            panic!("блик строится как LensFlare: {system:?}");
+        };
+        // 60 юнитов при VelFactor=30 -> полёт 2 секунды.
+        assert!((flare.flight_time() - 2.0).abs() < 1e-5);
+        assert_eq!(flare.particle_count(), 0);
+        assert!(
+            system.sprites(0.0).is_empty(),
+            "не стартовал -- не рисуется"
+        );
+    }
+
+    /// ⭐ W3.10: блик летит с головой пули и умирает прилётом (тик `sub_4E7860`: голова =
+    /// from + скорость·elapsed; слот 4 `sub_4E75D0`: байт +152 при elapsed ≥ полёт).
+    /// Порт рисует билборд НА ГОЛОВЕ -- [ВЫВ]: экранное зеркалирование через центр
+    /// (слот 2 `sub_4E7A60` + `sub_4E75E0`: `центр + (центр − голова_камеры)·Distance`)
+    /// не воспроизводится, положение приближено.
+    #[test]
+    fn a_lens_flare_rides_the_bullet_head_and_finishes_at_arrival() {
+        let mut system =
+            ParticleSystem::from_def(&lens_flare_row(), [0.0; 3], [60.0, 0.0, 0.0], 1.0, 5, 0.0)
+                .expect("shipped lens-flare row parses");
+        system.update(0.0);
+        let sprites = system.sprites(0.0);
+        assert_eq!(sprites.len(), 1, "один блик");
+        assert_eq!(sprites[0].position, [0.0; 3]);
+        assert!((sprites[0].size - 5.0).abs() < 1e-6, "сырая колонка Size");
+        assert_eq!(sprites[0].color, [1.0; 4]);
+        assert_eq!(sprites[0].uv, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(sprites[0].orientation, SpriteOrientation::Billboard);
+        system.update(1.0);
+        assert!((system.sprites(1.0)[0].position[0] - 30.0).abs() < 1e-4);
+        // Прилёт: байт +152, блика нет; колонки жизни нет.
+        system.update(2.5);
+        assert!(system.is_exhausted(2.5));
+        assert_eq!(system.life_time(), None);
+        assert!(system.sprites(2.5).is_empty());
     }
 
     /// Декаль (`MarkEffect`): kind из строки-параметра, плоский квад, много-кадровый материал
