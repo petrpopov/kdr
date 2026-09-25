@@ -1792,6 +1792,58 @@ fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
     assert_eq!(rings, 3, "шипнуто ровно 3 слоя-кольца: {rings}");
 }
 
+/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
+/// шипнутая система с `ShieldEffect`-слоем (id 40, «щит-вспышка» попадания по щиту)
+/// обязана: (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
+/// (колонки `PointsNum CirclesNum DX ParabolaFactor LifeTime`). Sabotage: убрать
+/// `"ShieldEffect"` из `ParticleSystem::implements_class` — недорисовка растёт,
+/// тест красный.
+#[test]
+fn every_shipped_shield_system_gets_its_dome_flash_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const SHIELD_SYSTEMS: [&str; 1] = ["hit_shield"];
+    let mut undrawn = 0usize;
+    let mut domes = 0usize;
+    for system in SHIELD_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let layers: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "ShieldEffect")
+            .collect();
+        if layers.is_empty() {
+            undrawn += 1;
+            eprintln!("{system}: слои ShieldEffect не проходят implements_class -- недорисовка");
+            continue;
+        }
+        for def in &layers {
+            domes += 1;
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [3.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(built.is_some(), "{system}: строка ShieldEffect не собирается");
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем со щитом: {undrawn} из 1"
+    );
+    assert_eq!(domes, 1, "шипнут ровно 1 слой-щит: {domes}");
+}
+
 /// ⭐ W3.7 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 12 шипнутых систем
 /// с `TailCircleEffect`-слоем (id 28, круговой хвост/вспышки; перечень снят с поставки)
 /// обязаны: (а) проходить `implements_class`; (б) собираться `from_def` (те же пять

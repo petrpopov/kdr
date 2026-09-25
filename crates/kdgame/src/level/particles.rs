@@ -3060,6 +3060,179 @@ impl RotateSpot2System {
     }
 }
 
+/// ⭐ W3.11: `ShieldEffect` (id 40) -- «щит-вспышка» попадания по щиту (система
+/// `hit_shield`). Разведка (ctor `sub_4ED8A0` снят дизассемблером, объект 0xB4;
+/// vtable `0x68BA58`; фабрики GROUND `sub_49CE60` case 0x28 и DESTRUCT
+/// `sub_4A0790` case 0x28):
+///
+/// * **парсер `sub_4CAFC0` case 40**: колонки `PointsNum CirclesNum DX
+///   ParabolaFactor LifeTime`; пак: +1C/+20/+24/+28/+2C.
+/// * **ctor `sub_4ED8A0`**: origin→+74; ОСЬ = normalize(вторая_точка − origin)→+80
+///   (фабрика передаёт пару точек); счёт = PointsNum·CirclesNum, три буфера по
+///   12 байт на вершину; таблица направлений -- `sub_4EE6B0`: ЕДИНИЧНЫЙ КРУГ
+///   (cos φ_i, sin φ_i, z = 1.0), φ_i = 2π·i/PointsNum.
+/// * **слот 10 `sub_4EE260`** (старт): старт-часы +112; вершина(i, k) =
+///   `origin + базис·(r·cos φ, r·sin φ, PF·r²)`, где r = DX·(k+1) (радиальный шаг
+///   DX, кольца k = 0..CirclesNum−1), базис -- ортонормировка из оси
+///   (v1 = cross(ось, Z), v2 = доортогонализация). ПАРАБОЛОИД вдоль оси выстрела.
+/// * **слот 1 `sub_4EE070`** (тик): серый кольца k = `255 − 240·k/CirclesNum`
+///   во все четыре канала; вспышка: первые 20% жизни `·(5t/L)`, затем спад
+///   `·(1.25·(L−t)/L)` (на стыке 0.2L множитель 1.0 -- непрерывно).
+/// * **слот 4 `sub_4EDDD0`**: `return байт +164` -- взводится тиком при
+///   `elapsed ≥ LifeTime`.
+///
+/// ⚠️ [ВЫВ] Оригинал рисует СЕТКУ (шесть вершин на ячейку кольца, 44-байтовые
+/// вершины с UV); порт приближает билбордом в каждой вершине сетки -- положение/
+/// цвет/время верны, сплошная поверхность купола не воспроизводится.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShieldSystem {
+    /// `PointsNum` -- точек на кольце (ctor +54).
+    points: usize,
+    /// `CirclesNum` -- колец (ctor +58).
+    circles: usize,
+    /// `DX` -- радиальный шаг кольца (ctor +5C).
+    dx: f32,
+    /// `ParabolaFactor` -- кривизна купола, высота = PF·r² (ctor +60).
+    parabola: f32,
+    /// `LifeTime` (ctor +64).
+    life_time: f32,
+    origin: [f32; 3],
+    /// Ось купола = normalize(to − origin) (ctor +80).
+    axis: [f32; 3],
+    /// Базис кольца: `u = cross(ось, Z)` (вырождение при оси ‖ Z -- фолбэк +X).
+    u: [f32; 3],
+    /// `w = cross(ось, u)`.
+    w: [f32; 3],
+    /// Старт-часы (слот 10, первым тиком). `None` -- сетки ещё нет.
+    started_at: Option<f32>,
+}
+
+impl ShieldSystem {
+    #[must_use]
+    pub fn new(
+        points: usize,
+        circles: usize,
+        dx: f32,
+        parabola: f32,
+        life_time: f32,
+        origin: [f32; 3],
+        axis_from: [f32; 3],
+    ) -> Self {
+        let d = [
+            axis_from[0] - origin[0],
+            axis_from[1] - origin[1],
+            axis_from[2] - origin[2],
+        ];
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        // Оригинал делит вслепую (NaN при совпавших точках); порт -- вертикаль.
+        let axis = if len > f32::EPSILON {
+            [d[0] / len, d[1] / len, d[2] / len]
+        } else {
+            [0.0, 0.0, 1.0]
+        };
+        // Слот 10: v1 = normalize(cross(ось, Z)); вырожденная ось (‖ Z) -- фолббек +X.
+        let cross = [axis[1], -axis[0], 0.0];
+        let cross_len = (cross[0] * cross[0] + cross[1] * cross[1]).sqrt();
+        let u = if cross_len > f32::EPSILON {
+            [cross[0] / cross_len, cross[1] / cross_len, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let w = [
+            axis[1] * u[2] - axis[2] * u[1],
+            axis[2] * u[0] - axis[0] * u[2],
+            axis[0] * u[1] - axis[1] * u[0],
+        ];
+        Self {
+            points: points.max(1),
+            circles: circles.max(1),
+            dx,
+            parabola,
+            life_time,
+            origin,
+            axis,
+            u,
+            w,
+            started_at: None,
+        }
+    }
+
+    /// Слот 4 (`sub_4EDDD0`, байт +164): взводится тиком при `elapsed ≥ LifeTime`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.life_time)
+    }
+
+    pub fn update(&mut self, now: f32) {
+        if self.started_at.is_none() {
+            self.started_at = Some(now);
+        }
+    }
+
+    /// Множитель вспышки (слот 1): подъём `5t/L` до 20% жизни, затем спад
+    /// `1.25·(L−t)/L` (непрерывен на стыке: 0.8L·1.25/L = 1.0).
+    fn flash_factor(&self, elapsed: f32) -> f32 {
+        let fifth = self.life_time * 0.2;
+        if elapsed <= fifth {
+            elapsed * 5.0 / self.life_time
+        } else {
+            (self.life_time - elapsed) * 1.25 / self.life_time
+        }
+    }
+
+    /// Сетка `PointsNum×CirclesNum` билбордов параболоида вдоль оси выстрела
+    /// (слот 10 `sub_4EE260`), серые с вспышкой слота 1 `sub_4EE070`.
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let Some(start) = self.started_at else {
+            return Vec::new();
+        };
+        let elapsed = now - start;
+        if elapsed >= self.life_time {
+            return Vec::new();
+        }
+        let flash = self.flash_factor(elapsed).clamp(0.0, 1.0);
+        let mut sprites = Vec::with_capacity(self.points * self.circles);
+        for k in 0..self.circles {
+            let radius = self.dx * (k + 1) as f32;
+            let gray = (255.0 - 240.0 * k as f32 / self.circles as f32) / 255.0;
+            let color = [gray * flash; 4];
+            for i in 0..self.points {
+                let phi = std::f32::consts::TAU * i as f32 / self.points as f32;
+                let (sin, cos) = phi.sin_cos();
+                let lift = self.parabola * radius * radius;
+                sprites.push(ParticleSprite {
+                    position: [
+                        self.origin[0]
+                            + self.u[0] * (cos * radius)
+                            + self.w[0] * (sin * radius)
+                            + self.axis[0] * lift,
+                        self.origin[1]
+                            + self.u[1] * (cos * radius)
+                            + self.w[1] * (sin * radius)
+                            + self.axis[1] * lift,
+                        self.origin[2]
+                            + self.u[2] * (cos * radius)
+                            + self.w[2] * (sin * radius)
+                            + self.axis[2] * lift,
+                    ],
+                    size: 1.0,
+                    color,
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Billboard,
+                });
+            }
+        }
+        sprites
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.started_at.map_or(0, |_| self.points * self.circles)
+    }
+}
+
 /// ⭐ W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
 /// модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут
 /// НЕ текстуру: `item.skel` -- скелет, соседняя колонка -- скин `what_is.skin`).
@@ -3349,6 +3522,8 @@ pub enum ParticleSystem {
     LensFlare(LensFlareSystem),
     /// ⭐ W3.11: id 33 -- «вращающееся пятно» точечного декора (медикит/камера).
     RotateSpot2(RotateSpot2System),
+    /// ⭐ W3.11: id 40 -- «щит-вспышка» попадания по щиту (параболоид).
+    Shield(ShieldSystem),
     /// ⭐ W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
@@ -3401,6 +3576,8 @@ impl ParticleSystem {
                 | "LensFlareEffect"
                 // ⭐ W3.11: вращающееся пятно точечного декора.
                 | "RotateSpotEffect2"
+                // ⭐ W3.11: щит-вспышка попадания по щиту.
+                | "ShieldEffect"
                 // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
                 // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
@@ -3747,6 +3924,18 @@ impl ParticleSystem {
                     origin,
                 )))
             }
+            // ⭐ W3.11 id 40: щит-вспышка -- ctor `sub_4ED8A0`; колонки `PointsNum
+            // CirclesNum DX ParabolaFactor LifeTime`; ось купола -- вторая точка
+            // фабрики (GROUND/DESTRUCT передают пару).
+            "ShieldEffect" => Some(Self::Shield(ShieldSystem::new(
+                def.param(0).unwrap_or(1.0).max(1.0) as usize,
+                def.param(1).unwrap_or(1.0).max(1.0) as usize,
+                def.param(2)?,
+                def.param(3)?,
+                def.param(4)?,
+                origin,
+                to,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -3798,6 +3987,7 @@ impl ParticleSystem {
             Self::Spangle(system) => system.update(now),
             Self::LensFlare(system) => system.update(now),
             Self::RotateSpot2(system) => system.update(now),
+            Self::Shield(system) => system.update(now),
             Self::ModelTracer(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
@@ -3826,6 +4016,7 @@ impl ParticleSystem {
             Self::Spangle(system) => system.sprites(now),
             Self::LensFlare(system) => system.sprites(now),
             Self::RotateSpot2(system) => system.sprites(now),
+            Self::Shield(system) => system.sprites(now),
             Self::ModelTracer(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
@@ -3865,6 +4056,7 @@ impl ParticleSystem {
             Self::Spangle(system) => system.particle_count(),
             Self::LensFlare(system) => system.particle_count(),
             Self::RotateSpot2(system) => system.particle_count(),
+            Self::Shield(system) => system.particle_count(),
             Self::ModelTracer(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
@@ -3906,6 +4098,8 @@ impl ParticleSystem {
             Self::LensFlare(_) => None,
             // ⭐ W3.11: пятно декора живёт LifeTime -- слот 4 взводится тем же порогом.
             Self::RotateSpot2(system) => Some(system.life_time),
+            // ⭐ W3.11: щит-вспышка гаснет за LifeTime (слот 4 -- тот же порог).
+            Self::Shield(system) => Some(system.life_time),
             // ⭐ W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
             // жизни нет.
             Self::ModelTracer(_) => None,
@@ -3931,6 +4125,7 @@ impl ParticleSystem {
             Self::Spangle(system) => system.is_exhausted(now),
             Self::LensFlare(system) => system.is_exhausted(now),
             Self::RotateSpot2(system) => system.is_exhausted(now),
+            Self::Shield(system) => system.is_exhausted(now),
             Self::ModelTracer(system) => system.is_exhausted(now),
             _ => false,
         }
@@ -3980,6 +4175,7 @@ impl ParticleSystem {
             | Self::Spangle(_)
             | Self::LensFlare(_)
             | Self::RotateSpot2(_)
+            | Self::Shield(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -4010,6 +4206,7 @@ impl ParticleSystem {
             | Self::Spangle(_)
             | Self::LensFlare(_)
             | Self::RotateSpot2(_)
+            | Self::Shield(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -4299,6 +4496,8 @@ mod tests {
             "LensFlareEffect",
             // ⭐ W3.11: вращающееся пятно точечного декора.
             "RotateSpotEffect2",
+            // ⭐ W3.11: щит-вспышка попадания по щиту.
+            "ShieldEffect",
             // ⭐ W3.7: круговой хвост.
             "TailCircleEffect",
             // ⭐ W3.6: хвост гранаты по дуге.
@@ -5528,5 +5727,89 @@ mod tests {
         system.update(2.0);
         assert!(system.is_exhausted(2.0));
         assert!(system.sprites(2.0).is_empty());
+    }
+
+    /// ⭐ W3.11: шипнутая строка `hit_shield`, слой `ShieldEffect` (verbatim;
+    /// звук-колонка пуста).
+    fn shield_row() -> EffectDef {
+        def(
+            "ShieldEffect",
+            "hit_flash",
+            &["20", "12", "0.01", "6.4", "0.6"],
+        )
+    }
+
+    /// ⭐ W3.11: «щит-вспышка» парсит СВОИ колонки `PointsNum CirclesNum DX
+    /// ParabolaFactor LifeTime` (парсер case 40). id 40 -- GROUND и DESTRUCT,
+    /// НЕ выстрельный.
+    #[test]
+    fn a_shield_row_parses_its_columns() {
+        assert!(ParticleSystem::implements_class("ShieldEffect"));
+        assert!(OverloadIds::GROUND.contains(&40), "id 40 в GROUND");
+        assert!(OverloadIds::DESTRUCT.contains(&40), "id 40 в DESTRUCT");
+        for (name, set) in [
+            ("SHOT", OverloadIds::SHOT.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+        ] {
+            assert!(!set.contains(&40), "id 40 не входит в {name}");
+        }
+        let system =
+            ParticleSystem::from_def(&shield_row(), [0.0; 3], [3.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped shield row parses");
+        let ParticleSystem::Shield(shield) = &system else {
+            panic!("щит строится как Shield: {system:?}");
+        };
+        // До старта (слот 10 первым тиком) вершин нет; сетка = PointsNum·CirclesNum.
+        assert_eq!(shield.particle_count(), 0);
+        assert_eq!(system.life_time(), Some(0.6));
+    }
+
+    /// ⭐ W3.11: параболоид вдоль оси выстрела (слот 10 `sub_4EE260`: таблица
+    /// направлений -- единичный круг с z=1, кольцо k радиуса DX·k, высота
+    /// PF·r²·tz; слот 1 `sub_4EE070`: серый 255−240·k/CirclesNum, вспышка вверх
+    /// первые 20% жизни ·(5t/L), затем спад ·(1.25(L−t)/L)). Конец -- слот 4 при
+    /// `t ≥ LifeTime` (байт +164).
+    #[test]
+    fn a_shield_flashes_its_paraboloid_dome_along_the_axis() {
+        // Крупные числа для ручного просчёта: 4 точки, 2 кольца, DX=1, PF=2, L=1.
+        let row = def(
+            "ShieldEffect",
+            "hit_flash",
+            &["4", "2", "1.0", "2.0", "1.0"],
+        );
+        let mut system = ParticleSystem::from_def(&row, [0.0; 3], [3.0, 0.0, 0.0], 1.0, 3, 0.0)
+            .expect("wide shield row parses");
+        system.update(0.0);
+        system.update(0.3);
+        let sprites = system.sprites(0.3);
+        assert_eq!(sprites.len(), 4 * 2, "PointsNum·CirclesNum вершин-спрайтов");
+        assert_eq!(system.particle_count(), 8);
+        // Кольцо 1, точка 0: r = DX·1 = 1, локально (cos0·r, sin0·r, PF·r²) = (1, 0, 2);
+        // ось = +X: u = cross(X, Z) = (0,-1,0), w = cross(axis, u) = (0,0,-1) -->
+        // мировая позиция = origin + u·1 + w·0 + axis·2 = (2, -1, 0).
+        let first = sprites[0];
+        for axis in 0..3 {
+            let expected = [2.0, -1.0, 0.0][axis];
+            assert!(
+                (first.position[axis] - expected).abs() < 1e-4,
+                "вершина 0: {:?}",
+                first.position
+            );
+        }
+        assert_eq!(first.orientation, SpriteOrientation::Billboard);
+        // Спад: t = 0.3 > 0.2·L: множитель 1.25·(1−0.3)/1 = 0.875; кольцо 1 (k=1):
+        // серый 255 (без убывания), кольцо 2: 255−240·1/2 = 135.
+        assert!((first.color[0] - 255.0 / 255.0 * 0.875).abs() < 1e-4);
+        let second_ring = sprites[4];
+        assert!((second_ring.color[0] - 135.0 / 255.0 * 0.875).abs() < 1e-4);
+        // Вспышка вверх: t = 0.1 ≤ 0.2·L: множитель 5·0.1/1 = 0.5.
+        system.update(0.1);
+        let rising = system.sprites(0.1);
+        assert!((rising[0].color[0] - 0.5).abs() < 1e-4, "{rising:?}");
+        // Конец: t ≥ LifeTime -- слот 4 (байт +164).
+        system.update(1.0);
+        assert!(system.is_exhausted(1.0));
+        assert!(system.sprites(1.0).is_empty());
     }
 }
