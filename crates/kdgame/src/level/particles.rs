@@ -1948,6 +1948,7 @@ impl TailSystem {
     /// `TailCircleEffect::vftable` `0x689BD0` поверх), отлична только отрисовка --
     /// плоские диски ⟂ линии полёта.
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn new_circle(
         size_begin: f32,
         size_end: f32,
@@ -1990,13 +1991,6 @@ impl TailSystem {
             }
         };
         let elapsed = now - start;
-        // Голова = from + скорость·(t − старт) (тик, поля +152..+160); ⭐ W3.6 у дуги
-        // z ещё с членом ½·g·t² (тик `sub_4E6320`: v4[40] = ½·v4[49]·t² + v4[50]·t + z0).
-        let head = [
-            self.from[0] + self.velocity[0] * elapsed,
-            self.from[1] + self.velocity[1] * elapsed,
-            self.from[2] + self.velocity[2] * elapsed + self.gravity * elapsed * elapsed * 0.5,
-        ];
         // Гейт эмиссии: `полёт > (t − старт)` -- пуля ещё летит. После прилёта счётчик
         // эмиссии НЕ двигается: на дискретных тиках последний отрезок пути остаётся
         // некуреным -- так у оригинала.
