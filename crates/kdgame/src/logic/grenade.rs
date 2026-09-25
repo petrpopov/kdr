@@ -126,6 +126,7 @@
 //! column, and [`super::explosion::Blast::from_grenade`] carries the proof.
 
 use super::unit_inv::UnitInv;
+use crate::shell::Assets;
 
 /// ⭐ KDR-49, шаг 1: физика полёта брошенной гранаты — `sub_40DA40` (TracerParabolaModel).
 ///
@@ -139,12 +140,13 @@ use super::unit_inv::UnitInv;
 ///
 /// Поля живут по адресам `dword_70BE04..0x70BE14` и заполняются ЛЕНИВЫМ инициализатором при
 /// первом полёте (`sub_40DA40`: `if ((dword_70BE18 & 1) == 0) { dword_70BE18 |= 1;
-/// sub_40D840(&dword_70BE04); }`). `sub_40D840` сначала зашивает дефолты (`0.25 / 0.6 / 2.1 /
-/// 0.125 / 0.01` — слова `0x3E800000 / 0x3F19999A / 0x4003D70A / 0x3E000000 / 0x3C23D70A`), а
-/// затем ПЕРЕЗАПИСЫВАЕТ все пять значениями из
-/// **`scripts/grenade.txt`** (istream `>>` по порядку; файл в данных игры:
-/// `Data_unpacked/kdr_scripts/Scripts/grenade.txt`). В образе сами адреса — BSS (raw `.data`
-/// кончается на RVA `0x30BE00`), поэтому «прочитать из образа» нельзя — источник именно файл.
+/// sub_40D840(&dword_70BE04); }`). `sub_40D840` сначала зашивает дефолты ([`DEFAULTS`] — слова
+/// `0x3E800000 / 0x3F19999A / 0x40066666 / 0x3E000000 / 0x3C23D70A`, то есть `0.25 / 0.6 / 2.1 /
+/// 0.125 / 0.01`), а затем ПЕРЕЗАПИСЫВАЕТ все пять значениями из
+/// **`scripts/grenade.txt`** (пять пар «токен-ключ `>>` float» по порядку — [`parse_physics`];
+/// файл в данных игры: `Data_unpacked/kdr_scripts/Scripts/grenade.txt`). В образе сами адреса —
+/// BSS (raw `.data` кончается на RVA `0x30BE00`), поэтому «прочитать из образа» нельзя — источник
+/// именно файл. Боевой читатель — [`load_physics`].
 ///
 /// ```text
 /// segment-length 0.25     ; dword_70BE04 -- длина шага интегрирования (== «скорость»)
@@ -171,7 +173,9 @@ pub struct GrenadePhysics {
     pub reflect_distance: f32,
 }
 
-/// Значения shipped `scripts/grenade.txt` (см. [`GrenadePhysics`]).
+/// Значения shipped `scripts/grenade.txt` (см. [`GrenadePhysics`]). Боевой путь читает файл
+/// ([`load_physics`]); константа остаётся как зафиксированные шипнутые значения для юнит-тестов
+/// [`flight`], которым не нужен диск.
 pub const SHIPPED: GrenadePhysics = GrenadePhysics {
     segment_length: 0.25,
     damping_factor: 0.6,
@@ -179,6 +183,88 @@ pub const SHIPPED: GrenadePhysics = GrenadePhysics {
     flytime_factor: 0.125,
     reflect_distance: 0.01,
 };
+
+/// ⭐ W5a: дефолты `sub_40D840` — то, что остаётся в `dword_70BE04..0x70BE14`, если файл не
+/// открыт, пуст или исчерпался раньше пятой пары. Зашитые слова (декомпиляция `sub_40D840`:
+/// `*this = 1048576000; *(this+1) = 1058642330; *(this+2) = 1074161254; *(this+3) =
+/// 1040187392; *(this+4) = 1008981770`), то есть `0.25 / 0.6 / 2.1 / 0.125 / 0.01`.
+///
+/// Слово `minimal-velocity` — `0x40066666` = **2.1**: шипнутый файл грузит `2.0` и перекрывает
+/// его, и это единственное место, где код и файл расходятся (ранний комментарий здесь называл
+/// слово `0x4003D70A` — оно не 2.1; правильное слово снято повторной декомпиляцией 2026-09-25).
+pub const DEFAULTS: GrenadePhysics = GrenadePhysics {
+    segment_length: 0.25,
+    damping_factor: 0.6,
+    minimal_velocity: 2.1,
+    flytime_factor: 0.125,
+    reflect_distance: 0.01,
+};
+
+/// Логический путь файла ≙ литералу `"scripts/grenade.txt"` в `sub_40D840` — тот же оверлейный
+/// разбор, что у [`super::unit_inv::UNIT_INV_LOGICAL_PATH`].
+pub const GRENADE_TXT_LOGICAL_PATH: &str = "Scripts/grenade.txt";
+
+/// ≙ `sub_40D840`, хвост после дефолтов: перечитать пять полей из текста файла.
+///
+/// Семантика снята с декомпиляции (2026-09-25), не угадана: оригинал строит `istringstream` из
+/// ВСЕГО файла и пять раз делает пару `sub_40D6D0(stream, str)` + `istream::operator>>(float&)`,
+/// где `sub_40D6D0` — это `>> std::string`, чтение ОДНОГО whitespace-токена (ключа) с
+/// выбрасыванием. Следствия, которые порт обязан воспроизводить:
+///
+/// * имена ключей для парсера — комментарии: важно ПОРЯДКОВОЕ чередование токен/число, а не
+///   совпадение имён (файл из голых чисел читается со сдвигом — первый токен уходит в «ключ»);
+/// * нечисло там, где ждётся `float`, ставит failbit: STLport (до C++11) НЕ пишет в value при
+///   неудаче, и все ПОСЛЕДУЮЩИЕ чтения тоже падают — сколько пар прочитано, столько перекрыто,
+///   остаток живёт дефолтами;
+/// * токены `inf`/`nan` Rust бы распарсил, а `num_get` C++03 — нет: конечность — часть контракта.
+#[must_use]
+pub fn parse_physics(text: &str) -> GrenadePhysics {
+    let mut physics = DEFAULTS;
+    let mut tokens = text.split_whitespace();
+    let mut slots: [&mut f32; 5] = [
+        &mut physics.segment_length,
+        &mut physics.damping_factor,
+        &mut physics.minimal_velocity,
+        &mut physics.flytime_factor,
+        &mut physics.reflect_distance,
+    ];
+    for slot in &mut slots {
+        // `>> string` (sub_40D6D0): токен-ключ читается и выбрасывается; EOF — failbit.
+        if tokens.next().is_none() {
+            break;
+        }
+        // `>> float`: нечисло/неконечность — failbit, значение не трогается, дальнейшие чтения
+        // падают тоже.
+        let Some(value) = tokens
+            .next()
+            .and_then(|word| word.parse::<f32>().ok())
+            .filter(|value| value.is_finite())
+        else {
+            break;
+        };
+        **slot = value;
+    }
+    physics
+}
+
+/// ≙ `sub_40D840` целиком: гейт «файл существует И размер != 0» (`if (v29 != 0 && *(v29 + 28)
+/// != 0)` — иначе дефолты вообще без парсинга) + [`parse_physics`]. Читает через оверлеи
+/// [`crate::shell::Assets`], как [`super::unit_inv::load`].
+///
+/// Ленивость вызова — дело вызывающего: у оригинала файл читается при ПЕРВОМ полёте (флаг
+/// `dword_70BE18` в `sub_40DA40`), не при старте; в сцене порта то же делает
+/// `GameScene::grenade_physics`.
+#[must_use]
+pub fn load_physics(assets: &Assets) -> GrenadePhysics {
+    let path = assets.asset(GRENADE_TXT_LOGICAL_PATH);
+    let Ok(bytes) = std::fs::read(&path) else {
+        return DEFAULTS;
+    };
+    if bytes.is_empty() {
+        return DEFAULTS;
+    }
+    parse_physics(&String::from_utf8_lossy(&bytes))
+}
 
 /// Гравитация параболы: константа `-9.8100004` прямо в коде `sub_40DA40` (в обоих местах —
 /// и в начальной скорости, и в шаге). Вертикаль движка — третий компонент (Z вверх).
@@ -1032,5 +1118,111 @@ mod tests {
         assert_eq!(SHIPPED.flytime_factor.to_bits(), 0x3E00_0000); // 0.125
         assert_eq!(SHIPPED.reflect_distance.to_bits(), 0x3C23_D70A); // 0.01
         assert_eq!(MAX_FLIGHT_TIME, 10.0);
+    }
+
+    // ⭐ W5a (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5a): чтение
+    // `scripts/grenade.txt` ≙ `sub_40D840`. Текст шипнутого файла снят с данных игры
+    // (`Data_unpacked/kdr_scripts/Scripts/grenade.txt`, 2026-09-25).
+
+    /// Текст шипнутого файла — корень тестов загрузчика: парсер обязан дать ровно [`SHIPPED`].
+    const SHIPPED_FILE_TEXT: &str = "segment-length 0.25\ndamping-factor 0.6\nminimal-velocity 2.0\nflytime-factor 0.125\nreflect-distance 0.01\n";
+
+    /// Дефолты — ЗАШИТЫЕ В КОДЕ слова `sub_40D840` (декомпиляция: `1048576000 / 1058642330 /
+    /// 1074161254 / 1040187392 / 1008981770`). Слово `minimal-velocity` — `0x40066666` = **2.1**:
+    /// единственное расхождение кода с файлом, файл перекрывает.
+    #[test]
+    fn the_sub_40d840_defaults_are_the_code_words() {
+        assert_eq!(DEFAULTS.segment_length.to_bits(), 0x3E80_0000); // 0.25
+        assert_eq!(DEFAULTS.damping_factor.to_bits(), 0x3F19_999A); // 0.6
+        assert_eq!(DEFAULTS.minimal_velocity.to_bits(), 0x4006_6666); // 2.1, НЕ файловые 2.0
+        assert_eq!(DEFAULTS.flytime_factor.to_bits(), 0x3E00_0000); // 0.125
+        assert_eq!(DEFAULTS.reflect_distance.to_bits(), 0x3C23_D70A); // 0.01
+    }
+
+    /// Шипнутый файл парсится в [`SHIPPED`] — включая перекрытие `2.1 → 2.0`.
+    #[test]
+    fn the_shipped_file_parses_to_the_shipped_physics() {
+        assert_eq!(parse_physics(SHIPPED_FILE_TEXT), SHIPPED);
+        assert_eq!(DEFAULTS.minimal_velocity, 2.1);
+        assert_eq!(parse_physics(SHIPPED_FILE_TEXT).minimal_velocity, 2.0);
+    }
+
+    /// Короткий файл: сколько пар прочитано — столько перекрыто, остаток — дефолты `sub_40D840`
+    /// (istream: чтения после исчерпания падают, значения не трогают).
+    #[test]
+    fn a_short_file_overrides_only_what_it_read() {
+        let parsed = parse_physics("segment-length 0.5\ndamping-factor 0.9\n");
+        assert_eq!(parsed.segment_length, 0.5);
+        assert_eq!(parsed.damping_factor, 0.9);
+        assert_eq!(parsed.minimal_velocity, DEFAULTS.minimal_velocity); // 2.1
+        assert_eq!(parsed.flytime_factor, DEFAULTS.flytime_factor);
+        assert_eq!(parsed.reflect_distance, DEFAULTS.reflect_distance);
+    }
+
+    /// Нечисло там, где `>> float` ждёт значение, ставит failbit: само поле И ВСЕ ПОСЛЕДУЮЩИЕ
+    /// остаются дефолтными (STLport до C++11 не пишет в value при неудаче).
+    #[test]
+    fn a_nonnumeric_value_fails_the_stream_and_stops_the_override() {
+        let parsed =
+            parse_physics("segment-length 0.25\ndamping-factor abc\nminimal-velocity 9.0\n");
+        assert_eq!(parsed.segment_length, 0.25); // прочитано ДО сбоя
+        assert_eq!(parsed.damping_factor, DEFAULTS.damping_factor);
+        assert_eq!(parsed.minimal_velocity, DEFAULTS.minimal_velocity);
+        assert_eq!(parsed.flytime_factor, DEFAULTS.flytime_factor);
+    }
+
+    /// `sub_40D6D0` — это `>> std::string`: ключ читается токеном и ВЫБРАСЫВАЕТСЯ. Файл из голых
+    /// чисел читается со сдвигом на один токен — совпадение имён ключей парсер не проверяет:
+    /// пары (0.4→ключ, 0.8→segment), (1.9→ключ, 0.3→damping), (0.02→ключ, 9.9→minimal)…
+    #[test]
+    fn the_key_token_is_skipped_so_bare_numbers_read_shifted() {
+        let parsed = parse_physics("0.4 0.8 1.9 0.3 0.02 9.9 7.7 8.8 6.6 5.5");
+        assert_eq!(parsed.segment_length, 0.8);
+        assert_eq!(parsed.damping_factor, 0.3);
+        assert_eq!(parsed.minimal_velocity, 9.9);
+        assert_eq!(parsed.flytime_factor, 8.8);
+        assert_eq!(parsed.reflect_distance, 5.5);
+    }
+
+    /// `inf`/`nan` Rust распарсил бы, а `num_get` C++03 — нет: конечность — часть контракта.
+    #[test]
+    fn nonfinite_words_fail_like_a_failed_extraction() {
+        let parsed = parse_physics("segment-length inf\ndamping-factor 0.9\n");
+        assert_eq!(parsed, DEFAULTS);
+    }
+
+    /// RED-тест спеки 5a: нестандартный файл обязан менять ТРАЕКТОРИЮ. Четыре пары кладут
+    /// `flytime-factor` = 0.5 (вчетверо больше шипнутого 0.125) — начальная скорость вчетверо
+    /// ниже, полёт дольше в воздухе.
+    #[test]
+    fn a_doctored_file_changes_the_trajectory() {
+        let mut shipped_trace = floor_trace();
+        let shipped_flight = flight(
+            [0.0, 0.0, 1.5],
+            [8.0, 0.0, 0.0],
+            1,
+            &parse_physics(SHIPPED_FILE_TEXT),
+            &mut shipped_trace,
+        );
+        let mut slow_trace = floor_trace();
+        let slow_flight = flight(
+            [0.0, 0.0, 1.5],
+            [8.0, 0.0, 0.0],
+            1,
+            &parse_physics("a 0.25\nb 0.6\nc 2.0\nd 0.5\n"),
+            &mut slow_trace,
+        );
+        // Файл без имён ложится в те же поля ПО ПОРЯДКУ пар — сначала убедимся в этом.
+        let doctored = parse_physics("a 0.25\nb 0.6\nc 2.0\nd 0.5\n");
+        assert_eq!(doctored.flytime_factor, 0.5);
+        // Длительность растёт (вчетверо меньшая начальная скорость — дольше до порога
+        // `minimal-velocity`), но не вчетверо: полёт рвёт порог скорости, не время подлёта.
+        assert!(
+            slow_flight.duration > shipped_flight.duration * 1.1,
+            "shipped {:?} vs doctored {:?}",
+            shipped_flight.duration,
+            slow_flight.duration
+        );
+        assert_ne!(slow_flight.landing, shipped_flight.landing);
     }
 }

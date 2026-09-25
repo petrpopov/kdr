@@ -1003,6 +1003,10 @@ pub struct GameScene {
     /// в [`Self::advance_active_throw`]. Вектор, а не один слот: активности живут на телах, и
     /// бросок одного тела не обязан ждать чужой детонации.
     active_throws: Vec<ActiveThrow>,
+    /// ⭐ W5a ≙ флаг `dword_70BE18` + `sub_40D840`: константы физики гранаты читаются из
+    /// `Scripts/grenade.txt` при ПЕРВОМ полёте (как у оригинала — не при загрузке сцены),
+    /// [`None`] = «ещё не читали». Аксессор — [`Self::grenade_physics`].
+    grenade_physics: Option<crate::logic::grenade::GrenadePhysics>,
     /// ⭐ KDR-49: разовый заказ клипа броска ([`Self::pending_shot_action`]'s twin) —
     /// [`Self::take_throw_action`], тот же шов `GraphEntity` slot 6. Тройка с выбранным
     /// вариантом — та же причина, что у выстрела выше (P7, KDR-147).
@@ -6080,6 +6084,7 @@ impl GameScene {
             active_shot: None,
             pending_shot_action: None,
             active_throws: Vec::new(),
+            grenade_physics: None,
             pending_throw_action: None,
             pending_hit_action: None,
             debug_last_blast: None,
@@ -26741,14 +26746,24 @@ impl GameScene {
         self.active_throws = remaining;
     }
 
+    /// ⭐ W5a ≙ флаг `dword_70BE18` (`sub_40DA40`): физика гранаты инициализируется при ПЕРВОМ
+    /// использовании, не при загрузке сцены. Читатель — [`crate::logic::grenade::load_physics`]
+    /// (≙ `sub_40D840`: дефолты кода + перечитание `Scripts/grenade.txt`).
+    fn grenade_physics(&mut self) -> crate::logic::grenade::GrenadePhysics {
+        if self.grenade_physics.is_none() {
+            self.grenade_physics = Some(crate::logic::grenade::load_physics(&self.assets));
+        }
+        self.grenade_physics.unwrap()
+    }
+
     /// ⭐ KDR-49: кадр раскрытия руки — `sub_5BE6C0`, manager vtbl[2].
     ///
     /// Resolve разброса (оба draw — тот же вызов, что был в [`Self::throw_between`]), ПОЛЁТ по
     /// параболе ([`grenade::flight`], шаг-рейкаст по [`Self::world_trace`], константы
-    /// `scripts/grenade.txt` через [`grenade::SHIPPED`]) и снятие предмета с хранения
-    /// (`sub_516A10` + `sub_51F670` — первое действие оригинального слота). Эффект полёта —
-    /// спрайт-маркер по полилинии ([`Self::grenade_flight_sprites`]), его длительность и есть
-    /// порог детонации.
+    /// `scripts/grenade.txt` через [`Self::grenade_physics`] ≙ ленивый `sub_40D840`) и снятие
+    /// предмета с хранения (`sub_516A10` + `sub_51F670` — первое действие оригинального слота).
+    /// Эффект полёта — спрайт-маркер по полилинии ([`Self::grenade_flight_sprites`]), его
+    /// длительность и есть порог детонации.
     fn release_grenade(
         &mut self,
         thrower: usize,
@@ -26809,6 +26824,7 @@ impl GameScene {
             aim[2] = aim[2].max(hit.point[2]);
         }
         let started = self.clock_seconds;
+        let physics = self.grenade_physics();
         let computed = {
             let trace = &self.world_trace;
             let mut step = |origin: [f32; 3], direction: [f32; 3], max_distance: f32| {
@@ -26816,13 +26832,7 @@ impl GameScene {
                     .cast(origin, direction, max_distance)
                     .map(|hit| (hit.point, hit.normal, hit.distance))
             };
-            crate::logic::grenade::flight(
-                from,
-                aim,
-                inv.grenade_max_bounce,
-                &crate::logic::grenade::SHIPPED,
-                &mut step,
-            )
+            crate::logic::grenade::flight(from, aim, inv.grenade_max_bounce, &physics, &mut step)
         };
         eprintln!(
             "kdr level {}: grenade {thrower} released: scatter r {:.2}, landed {:?}, \
