@@ -1377,6 +1377,89 @@ fn every_shipped_tail_tracer_system_gets_its_tail_layer_drawn() {
     );
 }
 
+/// ⭐ W3.2 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 29 шипнутых систем
+/// с `ShineSpotEffect`-слоем (id 7, «свет-пятно» билбордом вдоль трассера; перечень снят
+/// с поставки разбором колонки Effect names) обязаны: (а) проходить `implements_class` —
+/// иначе строка выпадает из `particle_effects` и система остаётся немой; (б) собираться
+/// `from_def` по обеим точкам выстрела (колонки `Size VelFactor`). Sabotage: убрать
+/// `"ShineSpotEffect"` из `ParticleSystem::implements_class` — счётчик недорисованных
+/// слоёв здесь растёт, тест красный.
+#[test]
+fn every_shipped_shine_spot_tracer_system_gets_its_spot_layer_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const SHINE_SPOT_SYSTEMS: [&str; 29] = [
+        "coldplasmatic_blue",
+        "trace_big_energy_new",
+        "trace_cannon_orange",
+        "trace_fat_explosive",
+        "trace_fat_fiery",
+        "trace_fat_orange",
+        "trace_fat_red",
+        "trace_fat_shock",
+        "trace_fat_white",
+        "trace_large_explosive",
+        "trace_large_line_blue",
+        "trace_large_line_fiery",
+        "trace_large_line_orange",
+        "trace_large_line_red",
+        "trace_large_line_white",
+        "trace_large_tail_black",
+        "trace_large_tail_gray",
+        "trace_long_explosive",
+        "trace_long_line_orange",
+        "trace_long_line_red",
+        "trace_long_line_white",
+        "trace_medium_energy_new",
+        "trace_small_energy_new",
+        "trace_small_tail_black",
+        "trace_small_tail_cyan",
+        "trace_small_tail_gray",
+        "trace_termo_energy_new",
+        "traceplasmatic_blue",
+        "xenoplasmatic_blue",
+    ];
+    let mut undrawn = 0usize;
+    for system in SHINE_SPOT_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let spots: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "ShineSpotEffect")
+            .collect();
+        if spots.is_empty() {
+            undrawn += 1;
+            eprintln!("{system}: слой ShineSpotEffect не проходит implements_class -- недорисовка");
+            continue;
+        }
+        for def in &spots {
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [30.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка ShineSpotEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем со свет-пятном: {undrawn} из 29"
+    );
+}
+
 /// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 ///
 /// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.

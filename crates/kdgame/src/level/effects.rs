@@ -256,6 +256,9 @@ fn shot_flight_time(
             // ⭐ W3.1 `TailEffect`: скорость -- колонка 2 (case 9: `sqrt(dist²)/v130 + eps`,
             // eps-глобал `dword_70D960` не переносится -- как и у case 1).
             9 => def.param(2),
+            // ⭐ W3.2 `ShineSpotEffect`: скорость -- колонка 1 (case 7: `sqrt(dist²)/
+            // дескриптор+32`, т.е. params[1] = `VelFactor`; тот же eps-глобал).
+            7 => def.param(1),
             _ => None,
         };
         answer = match velocity.filter(|velocity| *velocity > 0.0) {
@@ -1393,7 +1396,9 @@ fresh_meat\tdesc\t1\n\
 trace_small_line_orange\tdesc\t1\n\
 \t\t\tLineEffect\ttracer_orange_line\t\t1\tLength=1.0\tWidthFirst=0.05\tWidthSecond=0.08\tVelFactor=50.0\n\
 trace_small_tail_gray\tdesc\t1\n\
-\t\t\tTailEffect\ttracer_gray_rocket_smoke\t\t0\tSizeBegin=0.14\tSizeEnd=0.2\tVelFactor=30.0\tLifeTime=6.2\tFrequency=650\n";
+\t\t\tTailEffect\ttracer_gray_rocket_smoke\t\t0\tSizeBegin=0.14\tSizeEnd=0.2\tVelFactor=30.0\tLifeTime=6.2\tFrequency=650\n\
+trace_large_line_fiery\tdesc\t2\n\
+\t\t\tShineSpotEffect\ttracer_rocket_spot\t\t0\tSize=0.04\tVelFactor=80.0\n";
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
@@ -1479,6 +1484,54 @@ trace_lightning\tdesc\t1\n\
         let mut ground = EffectManager::new(1.0);
         assert!(ground
             .play_ground(&table(), "trace_small_tail_gray", from, to, 0.0, 0.0)
+            .is_none());
+        assert!(ground.is_empty());
+    }
+
+    /// ⭐ W3.2: `ShineSpotEffect` (id 7) входит ТОЛЬКО в выстрельную перегрузку `sub_49F010`
+    /// ([`OverloadIds::SHOT`]) и отвечает полёт `dist/VelFactor` из колонки 1 (case 7
+    /// фабрики: `sqrt(dist²)/дескриптор+32 + eps`).
+    #[test]
+    fn a_shine_spot_tracer_spawns_only_through_the_shot_route_and_reports_its_flight() {
+        for (name, set) in [
+            ("GROUND", OverloadIds::GROUND.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(!set.contains(&7), "id 7 не входит в {name}");
+        }
+        assert!(OverloadIds::SHOT.contains(&7), "id 7 входит в SHOT");
+
+        let mut manager = EffectManager::new(1.0);
+        let from = [0.0, 0.0, 1.0];
+        let to = [80.0, 0.0, 1.0];
+        // Прилёт = now + dist/80 (eps `dword_70D960` не переносится, как и у case 1).
+        let arrival = manager.play_shot(&table(), "trace_large_line_fiery", from, to, 2.0);
+        assert!(
+            (arrival - (2.0 + 80.0 / 80.0)).abs() < 1e-4,
+            "now + dist/VelFactor: {arrival}"
+        );
+        // Слой системы (пятно) жив под своим ключом.
+        assert_eq!(manager.live_systems(), vec!["trace_large_line_fiery"]);
+        // Пятно РИСУЕТСЯ материалом слоя (tracer_rocket_spot).
+        manager.tick(2.0);
+        manager.tick(2.5);
+        let sprites = manager.sprites_by_material(2.5);
+        assert!(
+            sprites
+                .iter()
+                .any(|(material, group)| material == "tracer_rocket_spot" && !group.is_empty()),
+            "пятно летит: {sprites:?}"
+        );
+        // После прилёта (t ≥ 3.0) слой снят слотом 4.
+        manager.tick(3.5);
+        assert!(manager.is_empty(), "пуля прилетела -- эффект снят");
+
+        // GROUND-маршрут id 7 не порождает.
+        let mut ground = EffectManager::new(1.0);
+        assert!(ground
+            .play_ground(&table(), "trace_large_line_fiery", from, to, 0.0, 0.0)
             .is_none());
         assert!(ground.is_empty());
     }

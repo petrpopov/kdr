@@ -1988,6 +1988,159 @@ impl TailSystem {
     }
 }
 
+/// ⭐ W3.2: четыре UV-окна «свет-пятна», цикл счётчика `counter & 3` тика `sub_4E21D0`
+/// (константы 1056964608 = 0.25f, 1065353216 = 1.0f; порядок кейсов switch снят [ДИЗ]).
+const SHINE_SPOT_WINDOWS: [[f32; 4]; 4] = [
+    // case 0: u ∈ [0, 0.25], v ∈ [0, 0.25].
+    [0.0, 0.0, 0.25, 0.25],
+    // case 1: u ∈ [0.25, 1], v ∈ [0, 0.25].
+    [0.25, 0.0, 1.0, 0.25],
+    // case 2: u ∈ [0, 0.25], v ∈ [0.25, 1].
+    [0.0, 0.25, 0.25, 1.0],
+    // case 3: u ∈ [0.25, 1], v ∈ [0.25, 1].
+    [0.25, 0.25, 1.0, 1.0],
+];
+
+/// ⭐ W3.2: `ShineSpotEffect` (id 7) -- «свет-пятно вдоль трассера». Вопреки имени это НЕ
+/// свет сцены: draw-слот НЕ сабмитит динамический свет, а строит ОДИН билборд-квад,
+/// летящий с головой пули. Разведка (vtable `0x689B38`, объект 0x9C байт; фабрика --
+/// `sub_49F010` case 7):
+///
+/// * **ctor `sub_4DF5B0`** (базовый `SpotEffect`, vftable перезаписывается фабрикой на
+///   `ShineSpotEffect`): from→+88, to→+100; `Size` (колонка 0, БЕЗ деления пополам --
+///   не как у TailEffect)→+112; полёт `|to−from|/VelFactor` (колонка 1)→+132; скорость
+///   `(to−from)/полёт`→+136; байт конца +148=0; бактва старт-флаг +76=1. Колонки
+///   (позиционно): `Size VelFactor`. Плотность/ГСЧ не входят: класс без частиц и без
+///   случайности -- кадр пятна детерминирован счётчиком.
+/// * **слот 10 `sub_4E2B30`** (start, первый тик): старт-часы→+84, голова=from,
+///   цвет всех вершин `this+116 = −1` (0xFFFFFFFF -- белый, весь цвет от материала),
+///   UV на всё окно [0..1]² (сразу же перетирается телом того же тика -- наблюдаемым
+///   не бывает).
+/// * **слот 1 `sub_4E21D0`** (tick): `elapsed = t − старт`; пока `elapsed < полёт`:
+///   голова = `from + скорость·elapsed`→+120, окно UV = кейс `counter & 3` из
+///   [`SHINE_SPOT_WINDOWS`], `counter++` (+152, обнулён фабрикой); иначе -- байт
+///   конца +148 = 1.
+/// * **слот 2 `sub_4E2FB0`** (draw): звук в (голова, скорость); `sub_497AD0(1, …)` --
+///   это memcpy позиции головы в буфер центра квада (+40), НЕ сабмит света; затем
+///   `sub_4E1080`: 6 вершин-билборд (два треугольника вентиля: `center ± Size·U/W·
+///   dword_70ED80`), цвет всех вершин = `this+116` (белый). Глобал `dword_70ED80`
+///   инициализирован той же формулой, что и [`SPRITE_SCALE`] (`0x67B1C8` ≙ `0x67B2E8`
+///   -- `1600/(tan(π/3)·420)`), т.е. размер квада порта -- сырая колонка `Size`.
+/// * **слот 4 `sub_4A1FC0`**: `return байт +148`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShineSpotSystem {
+    /// `Size` (ctor +112), без половинания.
+    size: f32,
+    from: [f32; 3],
+    /// `(to − from) / полёт` (ctor +136..+148).
+    velocity: [f32; 3],
+    /// `|to − from| / VelFactor` (ctor +132).
+    flight_time: f32,
+    /// Старт-часы (слот 10, первым тиком). `None` -- ещё не тикал.
+    started_at: Option<f32>,
+    /// Голова пятна (тик, +120).
+    head: [f32; 3],
+    /// Окно UV, записанное ПОСЛЕДНИМ тиком (тик пишет кейс `counter & 3`, потом `counter++`).
+    uv: [f32; 4],
+    /// Счётчик кадров `+152` (обнулён фабрикой case 7).
+    frame: u32,
+}
+
+impl ShineSpotSystem {
+    #[must_use]
+    pub fn new(size: f32, vel_factor: f32, from: [f32; 3], to: [f32; 3]) -> Self {
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        // Оригинал делит вслепую; защита порта от вырожденной строки (VelFactor ≤ 0 не
+        // шипнуто) -- как у W3.1: полёт 0 = «не летит», первый же тик кончает эффект.
+        let flight_time = if vel_factor > 0.0 {
+            distance / vel_factor
+        } else {
+            0.0
+        };
+        let velocity = if flight_time > 0.0 {
+            [dx / flight_time, dy / flight_time, dz / flight_time]
+        } else {
+            [0.0; 3]
+        };
+        Self {
+            size,
+            from,
+            velocity,
+            flight_time,
+            started_at: None,
+            head: from,
+            uv: SHINE_SPOT_WINDOWS[0],
+            frame: 0,
+        }
+    }
+
+    /// Полёт `dist/VelFactor` (ctor +132) -- тестовый шов; прилёт УРОНА порт считает из
+    /// той же колонки в [`super::effects`] (`sub_49F010` case 7: `dist/VelFactor + eps`).
+    #[must_use]
+    pub fn flight_time(&self) -> f32 {
+        self.flight_time
+    }
+
+    /// Слот 4 (`sub_4A1FC0`, байт +148): взводится тиком при `elapsed ≥ полёт`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.flight_time)
+    }
+
+    pub fn update(&mut self, now: f32) {
+        // Слот 10 стартует первым тиком: старт-часы и голова = from.
+        let start = match self.started_at {
+            Some(start) => start,
+            None => {
+                self.started_at = Some(now);
+                self.head = self.from;
+                now
+            }
+        };
+        let elapsed = now - start;
+        // Гейт `elapsed < полёт` (тик): после прилёта пятно замирает и NOT обновляется.
+        if elapsed < self.flight_time {
+            self.head = [
+                self.from[0] + self.velocity[0] * elapsed,
+                self.from[1] + self.velocity[1] * elapsed,
+                self.from[2] + self.velocity[2] * elapsed,
+            ];
+            // Кадр пятна = кейс `counter & 3`, счётчик растёт КАЖДЫЙ тик полёта
+            // (`sub_4E21D0`); стартовое «всё окно» слота 10 тем же тиком перетерто.
+            self.uv = SHINE_SPOT_WINDOWS[(self.frame & 3) as usize];
+            self.frame += 1;
+        }
+    }
+
+    /// ОДИН квад-спрайт в голове пули (`sub_4E2FB0` + `sub_4E1080`): билборд размера
+    /// `Size`, белый цвет (материал несёт свою окраску), UV-окно последнего тика.
+    /// Пятно летит, пока летит пуля; с прилётом эффект снят слотом 4.
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        if !self
+            .started_at
+            .is_some_and(|start| now - start < self.flight_time)
+        {
+            return Vec::new();
+        }
+        vec![ParticleSprite {
+            position: self.head,
+            size: self.size,
+            color: [1.0; 4],
+            uv: self.uv,
+            orientation: SpriteOrientation::Billboard,
+        }]
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        // Квад строится стартом и живёт в буферах до снятия эффекта (слот 4).
+        self.started_at.map_or(0, |_| 1)
+    }
+}
+
 /// Подвид декали `MarkEffect` (id 31) -- дискриминатор, первая СТРОКА-параметр слоя
 /// ([ДИЗ] `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2139,6 +2292,8 @@ pub enum ParticleSystem {
     Line(LineSystem),
     /// ⭐ W3.1: id 9 -- «хвост пули» (двухточечный, выстрельный маршрут).
     Tail(TailSystem),
+    /// ⭐ W3.2: id 7 -- «свет-пятно» трассера: билборд-квад, летящий с головой пули.
+    ShineSpot(ShineSpotSystem),
     /// id 31: декаль.
     Mark(MarkSystem),
 }
@@ -2178,6 +2333,8 @@ impl ParticleSystem {
                 | "LineEffect"
                 // ⭐ W3.1: хвост пули.
                 | "TailEffect"
+                // ⭐ W3.2: свет-пятно трассера.
+                | "ShineSpotEffect"
                 | "MarkEffect"
         )
     }
@@ -2386,6 +2543,16 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
+            // ⭐ W3.2 id 7: свет-пятно -- двухточечный ctor `sub_4DF5B0` (базовый SpotEffect,
+            // vftable перезаписывает фабрика case 7). Колонки: `Size VelFactor`; `now`,
+            // `density` и `seed` не читаются -- класс без частиц и без случайности, кадр
+            // пятна детерминирован счётчиком тиков.
+            "ShineSpotEffect" => Some(Self::ShineSpot(ShineSpotSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                origin,
+                to,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -2431,6 +2598,7 @@ impl ParticleSystem {
             Self::Meat(system) => system.update(now),
             Self::Line(system) => system.update(now),
             Self::Tail(system) => system.update(now),
+            Self::ShineSpot(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
     }
@@ -2452,6 +2620,7 @@ impl ParticleSystem {
             Self::Meat(system) => system.sprites(now),
             Self::Line(system) => system.sprites(now),
             Self::Tail(system) => system.sprites(now),
+            Self::ShineSpot(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
     }
@@ -2484,6 +2653,7 @@ impl ParticleSystem {
             Self::Meat(system) => system.particle_count(),
             Self::Line(system) => system.particle_count(),
             Self::Tail(system) => system.particle_count(),
+            Self::ShineSpot(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
     }
@@ -2511,6 +2681,9 @@ impl ParticleSystem {
             // ОТДЕЛЬНОЙ затяжки; эффект кончается слотом 4 («затяжки кончились И полёт
             // окончен», `is_exhausted`), а не по таймеру менеджера.
             Self::Tail(_) => None,
+            // ⭐ W3.2: у пятна НЕТ колонки жизни -- оно кончается слотом 4
+            // («elapsed ≥ полёт», байт +148), а не таймером менеджера.
+            Self::ShineSpot(_) => None,
             // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
             // (`hit_small_sparks`' `dmark` вечен).
             Self::Mark(system) => system.life_time,
@@ -2525,6 +2698,9 @@ impl ParticleSystem {
             Self::Meat(system) => system.is_exhausted(now),
             // ⭐ W3.1: слот 4 хвоста -- «список затяжек пуст И полёт окончен» (`sub_4A1FD0`).
             Self::Tail(system) => system.is_exhausted(now),
+            // ⭐ W3.2: слот 4 пятна -- байт «elapsed ≥ полёт» (`sub_4A1FC0`):
+            // пуля прилетела -- эффект снят.
+            Self::ShineSpot(system) => system.is_exhausted(now),
             _ => false,
         }
     }
@@ -2567,6 +2743,7 @@ impl ParticleSystem {
             | Self::Meat(_)
             | Self::Line(_)
             | Self::Tail(_)
+            | Self::ShineSpot(_)
             | Self::Mark(_) => None,
         }
     }
@@ -2590,6 +2767,7 @@ impl ParticleSystem {
             | Self::Meat(_)
             | Self::Line(_)
             | Self::Tail(_)
+            | Self::ShineSpot(_)
             | Self::Mark(_) => None,
         }
     }
@@ -2866,6 +3044,8 @@ mod tests {
             "LineEffect",
             // ⭐ W3.1: хвост пули.
             "TailEffect",
+            // ⭐ W3.2: свет-пятно трассера.
+            "ShineSpotEffect",
             "MarkEffect",
         ] {
             assert!(ParticleSystem::implements_class(combat), "{combat}");
@@ -3328,6 +3508,69 @@ mod tests {
         system.update(6.81);
         assert!(system.is_exhausted(6.81), "список пуст и полёт окончен");
         assert!(system.sprites(6.81).is_empty());
+    }
+
+    /// ⭐ W3.2: шипнутая строка `trace_large_line_fiery`, слой `ShineSpotEffect` (verbatim).
+    fn shine_spot_row() -> EffectDef {
+        def("ShineSpotEffect", "tracer_rocket_spot", &["0.04", "80.0"])
+    }
+
+    /// ⭐ W3.2: свет-пятно парсит СВОИ две колонки -- `Size VelFactor` (парсер case 7:
+    /// дескриптор {material, sound, sndmov, p0=Size, p1=VelFactor}) и считает полёт
+    /// `dist/VelFactor` (ctor `sub_4DF5B0`: Size→+112 БЕЗ половинания, полёт→+132).
+    #[test]
+    fn a_shine_spot_row_parses_its_two_columns_and_computes_its_flight() {
+        assert!(ParticleSystem::implements_class("ShineSpotEffect"));
+        let system =
+            ParticleSystem::from_def(&shine_spot_row(), [0.0; 3], [80.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped shine-spot row parses");
+        let ParticleSystem::ShineSpot(spot) = &system else {
+            panic!("пятно строится как ShineSpot: {system:?}");
+        };
+        // 80 юнитов при VelFactor=80 -> полёт ровно 1 секунду.
+        assert!((spot.flight_time() - 1.0).abs() < 1e-5);
+        // До первого тика пятно не создано: старт -- слот 10 первым тиком.
+        assert_eq!(spot.particle_count(), 0);
+        assert!(
+            system.sprites(0.0).is_empty(),
+            "не стартовал -- не рисуется"
+        );
+    }
+
+    /// ⭐ W3.2: пятно летит с головой пули (`from + скорость·elapsed`, тик `sub_4E21D0`),
+    /// кадр UV циклом `counter & 3` из четырёх окон, размер -- сырая колонка `Size`
+    /// (draw `sub_4E1080` множит на `dword_70ED80` = SPRITE_SCALE), цвет белый
+    /// (слот 10: `this+116 = -1`), конец -- байт +148 при `elapsed ≥ полёт`.
+    #[test]
+    fn a_shine_spot_rides_the_bullet_head_and_cycles_its_frame() {
+        let mut system =
+            ParticleSystem::from_def(&shine_spot_row(), [0.0; 3], [80.0, 0.0, 0.0], 1.0, 5, 0.0)
+                .expect("shipped shine-spot row parses");
+        // Первый тик -- старт: голова в from, окно = кейс 0 счётчика.
+        system.update(0.0);
+        let sprites = system.sprites(0.0);
+        assert_eq!(sprites.len(), 1, "квад построен стартом");
+        assert_eq!(sprites[0].position, [0.0; 3]);
+        assert_eq!(sprites[0].uv, [0.0, 0.0, 0.25, 0.25], "кейс counter&3 = 0");
+        // 0.5 c: голова на полпути, окно -- кейс 1.
+        system.update(0.5);
+        let sprites = system.sprites(0.5);
+        assert_eq!(sprites.len(), 1);
+        let sprite = sprites[0];
+        assert!((sprite.position[0] - 40.0).abs() < 1e-4, "{sprite:?}");
+        assert_eq!(sprite.uv, [0.25, 0.0, 1.0, 0.25], "кейс counter&3 = 1");
+        assert_eq!(sprite.orientation, SpriteOrientation::Billboard);
+        assert_eq!(sprite.color, [1.0; 4], "0xFFFFFFFF: цвет от материала");
+        // Размер -- СЫРАЯ колонка Size (у TailEffect -- половины, здесь нет).
+        assert!((sprite.size - 0.04).abs() < 1e-6, "{sprite:?}");
+        // 0.75 c: окно -- кейс 2; цикл детерминирован счётчиком, без ГСЧ.
+        system.update(0.75);
+        assert_eq!(system.sprites(0.75)[0].uv, [0.0, 0.25, 0.25, 1.0]);
+        // Прилёт: байт конца взведён, пятно больше не рисуется; жизни-колонки нет.
+        system.update(1.5);
+        assert!(system.is_exhausted(1.5), "elapsed ≥ полёт -- слот 4");
+        assert_eq!(system.life_time(), None, "конец -- слот 4, не колонка");
+        assert!(system.sprites(1.5).is_empty());
     }
 
     /// Декаль (`MarkEffect`): kind из строки-параметра, плоский квад, много-кадровый материал
