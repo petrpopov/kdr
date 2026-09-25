@@ -282,6 +282,10 @@ fn shot_flight_time(
             // колонка 0 (case 0x26/0x27: первый параметр за парой skel/skin --
             // `VelFactor`; тот же eps-глобал).
             38 | 39 => def.param(0),
+            // ⭐ W3.11 `LineBallEffect`: скорость -- колонка 3 (case 0x1B:
+            // `sqrt(dist²)/VelFactor + eps` -- тот же ctor-делитель пак+28 за
+            // колонками Length/Width/PartLifeTime; eps-глобал не переносится).
+            27 => def.param(3),
             _ => None,
         };
         answer = match velocity.filter(|velocity| *velocity > 0.0) {
@@ -1439,7 +1443,9 @@ flash_small_snow\tdesc\t1\n\
 trace_parabola_gray\tdesc\t2\n\
 \t\t\tTailParabolaEffect\ttracer_gray_rocket_smoke\t\t\tSizeBegin=0.2\tSizeEnd=1.4\tVelFactor=20.0\tGravitation=-9.8\tLifeTime=8.2\tFrequency=80\n\
 trace_large_tail_gray2\tdesc\t1\n\
-\t\t\tTracerLineModel\titem.skel\twhat_is.skin\t0\tVelFactor=20.0\n";
+\t\t\tTracerLineModel\titem.skel\twhat_is.skin\t0\tVelFactor=20.0\n\
+trace_electric_ball2\tdesc\t1\n\
+\t\t\tLineBallEffect\ttracer_electric_line_ball\t\t\tLength=1.6\tWidth=1.8\tPartLifeTime=0.1\tVelFactor=40.0\n";
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
@@ -1846,6 +1852,34 @@ trace_lightning\tdesc\t1\n\
         );
         manager.tick(4.5);
         assert!(manager.is_empty(), "прилёт -- эффект снят слотом 4");
+    }
+
+    /// ⭐ W3.11: `LineBallEffect` (id 27) -- выстрельный слой «шаров электрической
+    /// линии»: прилёт `now + dist/VelFactor` из колонки 3 (за Length/Width/PartLifeTime),
+    /// шары рефорнятся в сегменте за головой и снимаются прилётом.
+    #[test]
+    fn a_line_ball_tracer_answers_its_flight_and_arrives() {
+        assert!(OverloadIds::SHOT.contains(&27), "id 27 входит в SHOT");
+        let mut manager = EffectManager::new(1.0);
+        let from = [0.0, 0.0, 1.0];
+        let to = [40.0, 0.0, 1.0];
+        let arrival = manager.play_shot(&table(), "trace_electric_ball2", from, to, 2.0);
+        assert!(
+            (arrival - (2.0 + 40.0 / 40.0)).abs() < 1e-4,
+            "now + dist/VelFactor: {arrival}"
+        );
+        manager.tick(2.0);
+        manager.tick(2.5);
+        let sprites = manager.sprites_by_material(2.5);
+        assert!(
+            sprites
+                .iter()
+                .any(|(material, group)| material == "tracer_electric_line_ball"
+                    && !group.is_empty()),
+            "шары летят: {sprites:?}"
+        );
+        manager.tick(3.0);
+        assert!(manager.is_empty(), "прилёт -- эффект снят");
     }
 
     /// ⭐ P7 (KDR-147), контракт §6.1: переменная ответа ПЕРЕЗАПИСЫВАЕТСЯ при проходе слоёв —

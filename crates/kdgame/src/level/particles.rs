@@ -3233,6 +3233,216 @@ impl ShieldSystem {
     }
 }
 
+/// ⭐ W3.11: `LineBallEffect` (id 27) -- «шары электрической линии» (системы
+/// `trace_electric`/`trace_small_electric`). Разведка (ctor `sub_4E3060` и слоты
+/// сняты: ctor -- дизассемблером idalib; vtable `0x68B6A8`; фабрики SHOT
+/// `sub_49F010` case 0x1B, GROUND `sub_49CE60` case 0x21-семейства):
+///
+/// * **парсер `sub_4CAFC0` case 27**: колонки `Length Width PartLifeTime
+///   VelFactor`; пак: +1C Length, +20 Width, +24 PartLifeTime, +28 VelFactor.
+/// * **ctor `sub_4E3060`**: счёт частиц = `(int)(density·40 + 4)` (умножение на
+///   dword_68A790=40, база dword_68B1FC=4), буферы по 56 байт; полёт
+///   `|to−from|/VelFactor`→+A8, скорость→+B0, dir→+78..+80.
+/// * **слот 10 `sub_4E41D0`** (старт): старт-часы +92; каждая частица: позиция =
+///   from, жизнь `(0.4 + 0.6·rand01)·PartLifeTime`, скорость `0.8·скорость_полёта +
+///   W`, где `W = (dir.z·r2 − dir.y·r3, dir.x·r3 − dir.z·r1, dir.y·r1 − dir.x·r2)·Width`,
+///   `r_i = 1 − 2·rand01 ∈ (−1, 1]` -- разброс ПЕРПЕНДИКУЛЯРНО выстрелу (крест как у
+///   `SpangleEffect`, но множитель -- колонка Width). Квады: белый, полный UV.
+/// * **слот 1 `sub_4E3CE0`** (тик): голова = `from + скорость·elapsed`; сегмент-старт
+///   = (голова удалена от from на ≥ Length) ? `голова − dir·Length` : from; голова
+///   клампится к `to`, когда сегмент-старт ближе Length к цели. Частица: возраст ≥
+///   жизнь -- РЕФОРН в `seg_start + dir·(rand01·Length)` (случайная точка сегмента).
+/// * **слот 4 `sub_4E3A20`**: `return байт +188` -- взводится тиком при
+///   `elapsed ≥ полёт`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineBallSystem {
+    /// Счёт `(int)(density·40 + 4)` (ctor +58).
+    balls: Vec<LineBall>,
+    from: [f32; 3],
+    to: [f32; 3],
+    /// `(to − from) / полёт` (ctor +B0).
+    velocity: [f32; 3],
+    /// `normalize(to − from)` (ctor +78).
+    dir: [f32; 3],
+    /// `Length` -- длина сегмента за головой (ctor +54).
+    length: f32,
+    /// `|to − from| / VelFactor` (ctor +A8).
+    flight_time: f32,
+    /// Старт-часы (слот 10, первым тиком). `None` -- частицы ещё не созданы.
+    started_at: Option<f32>,
+    rng: Rng,
+}
+
+/// Один «шар» `LineBallEffect`: рождён в `birth_pos` в момент `birth`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LineBall {
+    birth_pos: [f32; 3],
+    birth: f32,
+    /// `(0.4 + 0.6·rand01)·PartLifeTime` (слот 10).
+    life: f32,
+    /// `0.8·скорость_полёта + W` (слот 10).
+    velocity: [f32; 3],
+}
+
+impl LineBallSystem {
+    #[must_use]
+    pub fn new(
+        length: f32,
+        width: f32,
+        part_life_time: f32,
+        vel_factor: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+        density: f32,
+        seed: u32,
+    ) -> Self {
+        let count = (40.0 * density + 4.0) as i64 as usize;
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let flight_time = if vel_factor > 0.0 {
+            distance / vel_factor
+        } else {
+            0.0
+        };
+        let velocity = if flight_time > 0.0 {
+            [dx / flight_time, dy / flight_time, dz / flight_time]
+        } else {
+            [0.0; 3]
+        };
+        let norm = distance.max(f32::EPSILON);
+        let dir = [dx / norm, dy / norm, dz / norm];
+        let mut rng = Rng::new(seed);
+        // Слот 10: жребий жизни, затем три жребия креста (в порядке r1, r2, r3).
+        let balls = (0..count)
+            .map(|_| {
+                let life = (0.4 + rng.unit() * 0.6) * part_life_time;
+                let (r1, r2, r3) = (
+                    rng.signed_unit() * width,
+                    rng.signed_unit() * width,
+                    rng.signed_unit() * width,
+                );
+                LineBall {
+                    birth_pos: from,
+                    birth: 0.0,
+                    life,
+                    velocity: [
+                        0.8 * velocity[0] + dir[2] * r2 - dir[1] * r3,
+                        0.8 * velocity[1] + dir[0] * r3 - dir[2] * r1,
+                        0.8 * velocity[2] + dir[1] * r1 - dir[0] * r2,
+                    ],
+                }
+            })
+            .collect();
+        Self {
+            balls,
+            from,
+            to,
+            velocity,
+            dir,
+            length,
+            flight_time,
+            started_at: None,
+            rng,
+        }
+    }
+
+    /// Полёт `dist/VelFactor` (ctor +A8) -- тестовый шов; прилёт УРОНА из той же
+    /// колонки (`sub_49F010` case 0x1B: `dist/VelFactor + eps`).
+    #[must_use]
+    pub fn flight_time(&self) -> f32 {
+        self.flight_time
+    }
+
+    /// Слот 4 (`sub_4E3A20`, байт +188): взводится тиком при `elapsed ≥ полёт`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.flight_time)
+    }
+
+    /// Тик `sub_4E3CE0`: голова, сегмент-старт и рефорн состарившихся частиц.
+    pub fn update(&mut self, now: f32) {
+        let start = match self.started_at {
+            Some(start) => start,
+            None => {
+                self.started_at = Some(now);
+                now
+            }
+        };
+        let elapsed = now - start;
+        let head = [
+            self.from[0] + self.velocity[0] * elapsed,
+            self.from[1] + self.velocity[1] * elapsed,
+            self.from[2] + self.velocity[2] * elapsed,
+        ];
+        // Сегмент-старт: (голова дальше Length от from) ? голова − dir·Length : from
+        // (тик `sub_4E3CE0`: кламп по дистанции от ИСХОДА, не по знаку разности).
+        let travelled = if self.flight_time > 0.0 {
+            head[0] * self.dir[0] + head[1] * self.dir[1] + head[2] * self.dir[2]
+                - (self.from[0] * self.dir[0]
+                    + self.from[1] * self.dir[1]
+                    + self.from[2] * self.dir[2])
+        } else {
+            0.0
+        };
+        let segment_start = if travelled >= self.length {
+            [
+                head[0] - self.dir[0] * self.length,
+                head[1] - self.dir[1] * self.length,
+                head[2] - self.dir[2] * self.length,
+            ]
+        } else {
+            self.from
+        };
+        for ball in &mut self.balls {
+            if now - ball.birth >= ball.life {
+                // Рефорн: случайная точка сегмента [seg_start, seg_start + dir·Length].
+                let roll = self.rng.unit() * self.length;
+                ball.birth_pos = [
+                    segment_start[0] + self.dir[0] * roll,
+                    segment_start[1] + self.dir[1] * roll,
+                    segment_start[2] + self.dir[2] * roll,
+                ];
+                ball.birth = now;
+            }
+        }
+    }
+
+    /// Билборды-шары: дрейф `birth_pos + скорость·возраст` (слот 1), рефорн вечен --
+    /// эффект кончается только полётом.
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let Some(start) = self.started_at else {
+            return Vec::new();
+        };
+        if now - start >= self.flight_time {
+            return Vec::new();
+        }
+        self.balls
+            .iter()
+            .map(|ball| {
+                let age = (now - ball.birth).max(0.0);
+                ParticleSprite {
+                    position: [
+                        ball.birth_pos[0] + ball.velocity[0] * age,
+                        ball.birth_pos[1] + ball.velocity[1] * age,
+                        ball.birth_pos[2] + ball.velocity[2] * age,
+                    ],
+                    size: 1.0,
+                    color: [1.0; 4],
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Billboard,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.started_at.map_or(0, |_| self.balls.len())
+    }
+}
+
 /// ⭐ W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
 /// модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут
 /// НЕ текстуру: `item.skel` -- скелет, соседняя колонка -- скин `what_is.skin`).
@@ -3524,6 +3734,8 @@ pub enum ParticleSystem {
     RotateSpot2(RotateSpot2System),
     /// ⭐ W3.11: id 40 -- «щит-вспышка» попадания по щиту (параболоид).
     Shield(ShieldSystem),
+    /// ⭐ W3.11: id 27 -- «шары электрической линии» (сегмент за головой пули).
+    LineBall(LineBallSystem),
     /// ⭐ W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
@@ -3578,6 +3790,8 @@ impl ParticleSystem {
                 | "RotateSpotEffect2"
                 // ⭐ W3.11: щит-вспышка попадания по щиту.
                 | "ShieldEffect"
+                // ⭐ W3.11: шары электрической линии.
+                | "LineBallEffect"
                 // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
                 // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
@@ -3936,6 +4150,18 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
+            // ⭐ W3.11 id 27: шары линии -- ctor `sub_4E3060`; колонки `Length Width
+            // PartLifeTime VelFactor`; счёт `(int)(density·40 + 4)`.
+            "LineBallEffect" => Some(Self::LineBall(LineBallSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                origin,
+                to,
+                density,
+                seed,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -3988,6 +4214,7 @@ impl ParticleSystem {
             Self::LensFlare(system) => system.update(now),
             Self::RotateSpot2(system) => system.update(now),
             Self::Shield(system) => system.update(now),
+            Self::LineBall(system) => system.update(now),
             Self::ModelTracer(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
@@ -4017,6 +4244,7 @@ impl ParticleSystem {
             Self::LensFlare(system) => system.sprites(now),
             Self::RotateSpot2(system) => system.sprites(now),
             Self::Shield(system) => system.sprites(now),
+            Self::LineBall(system) => system.sprites(now),
             Self::ModelTracer(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
@@ -4057,6 +4285,7 @@ impl ParticleSystem {
             Self::LensFlare(system) => system.particle_count(),
             Self::RotateSpot2(system) => system.particle_count(),
             Self::Shield(system) => system.particle_count(),
+            Self::LineBall(system) => system.particle_count(),
             Self::ModelTracer(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
@@ -4100,6 +4329,9 @@ impl ParticleSystem {
             Self::RotateSpot2(system) => Some(system.life_time),
             // ⭐ W3.11: щит-вспышка гаснет за LifeTime (слот 4 -- тот же порог).
             Self::Shield(system) => Some(system.life_time),
+            // ⭐ W3.11: у линии НЕТ колонки жизни эффекта (`PartLifeTime` -- жизнь
+            // ОТДЕЛЬНОГО шара), эффект кончается слотом 4 по полёту.
+            Self::LineBall(_) => None,
             // ⭐ W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
             // жизни нет.
             Self::ModelTracer(_) => None,
@@ -4126,6 +4358,7 @@ impl ParticleSystem {
             Self::LensFlare(system) => system.is_exhausted(now),
             Self::RotateSpot2(system) => system.is_exhausted(now),
             Self::Shield(system) => system.is_exhausted(now),
+            Self::LineBall(system) => system.is_exhausted(now),
             Self::ModelTracer(system) => system.is_exhausted(now),
             _ => false,
         }
@@ -4176,6 +4409,7 @@ impl ParticleSystem {
             | Self::LensFlare(_)
             | Self::RotateSpot2(_)
             | Self::Shield(_)
+            | Self::LineBall(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -4207,6 +4441,7 @@ impl ParticleSystem {
             | Self::LensFlare(_)
             | Self::RotateSpot2(_)
             | Self::Shield(_)
+            | Self::LineBall(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -4498,6 +4733,8 @@ mod tests {
             "RotateSpotEffect2",
             // ⭐ W3.11: щит-вспышка попадания по щиту.
             "ShieldEffect",
+            // ⭐ W3.11: шары электрической линии.
+            "LineBallEffect",
             // ⭐ W3.7: круговой хвост.
             "TailCircleEffect",
             // ⭐ W3.6: хвост гранаты по дуге.
@@ -5808,6 +6045,88 @@ mod tests {
         let rising = system.sprites(0.1);
         assert!((rising[0].color[0] - 0.5).abs() < 1e-4, "{rising:?}");
         // Конец: t ≥ LifeTime -- слот 4 (байт +164).
+        system.update(1.0);
+        assert!(system.is_exhausted(1.0));
+        assert!(system.sprites(1.0).is_empty());
+    }
+    /// ⭐ W3.11: шипнутая строка `trace_small_electric`, слой `LineBallEffect` (verbatim).
+    fn line_ball_row() -> EffectDef {
+        def(
+            "LineBallEffect",
+            "tracer_electric_line_ball",
+            &["1.6", "1.8", "0.1", "40.0"],
+        )
+    }
+
+    /// ⭐ W3.11: «шары электрической линии» парсит СВОИ колонки `Length Width
+    /// PartLifeTime VelFactor` (парсер case 27, пак +1C..+28) и считает счёт
+    /// `(int)(density·40 + 4)` (ctor `sub_4E3060` снят дизассемблером: умножение
+    /// на dword_68A790=40, прибавление dword_68B1FC=4). id 27 -- SHOT и GROUND,
+    /// НЕ в DESTRUCT/TWO_POINT.
+    #[test]
+    fn a_line_ball_row_parses_its_columns_and_computes_its_flight() {
+        assert!(ParticleSystem::implements_class("LineBallEffect"));
+        assert!(OverloadIds::SHOT.contains(&27), "id 27 в SHOT");
+        assert!(OverloadIds::GROUND.contains(&27), "id 27 в GROUND");
+        for (name, set) in [
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(!set.contains(&27), "id 27 не входит в {name}");
+        }
+        let system =
+            ParticleSystem::from_def(&line_ball_row(), [0.0; 3], [40.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped line-ball row parses");
+        let ParticleSystem::LineBall(balls) = &system else {
+            panic!("линия строится как LineBall: {system:?}");
+        };
+        // 40 юнитов при VelFactor=40 -> полёт 1 секунда.
+        assert!((balls.flight_time() - 1.0).abs() < 1e-5);
+        // Счёт частиц: (int)(1.0·40 + 4) = 44; до старта их нет.
+        assert_eq!(balls.particle_count(), 0);
+        assert!(system.life_time().is_none(), "колонки жизни эффекта нет");
+    }
+
+    /// ⭐ W3.11: сегмент `Length` за головой (тик `sub_4E3CE0`), частицы рефорнятся
+    /// в случайной точке сегмента (слот 10 `sub_4E41D0`: жизнь
+    /// `(0.4+0.6·rand01)·PartLifeTime`, скорость `0.8·скорость_полёта +
+    /// cross(dir, roll)·Width`; тик: рефорн в `seg_start + dir·(rand01·Length)`,
+    /// дрейф `birth_pos + скорость·возраст`). Конец -- слот 4 при
+    /// `elapsed ≥ полёт` (байт +188).
+    #[test]
+    fn a_line_ball_rides_the_segment_behind_the_head_and_reborns_there() {
+        // Width=0: разброс W нулевой, все частицы дрейфуют строго вдоль выстрела
+        // со скоростью 0.8·(40,0,0) = (32,0,0) -- геометрия просчитывается руками.
+        // PartLifeTime=0.05: к t=0.5 каждая частица уже рефорнулась, последний
+        // рефорн был в t_reb ∈ [0.45, 0.5] -- уже в «взрослом» сегменте у головы.
+        let row = def(
+            "LineBallEffect",
+            "tracer_electric_line_ball",
+            &["1.6", "0.0", "0.05", "40.0"],
+        );
+        let mut system = ParticleSystem::from_def(&row, [0.0; 3], [40.0, 0.0, 0.0], 1.0, 3, 0.0)
+            .expect("flat line-ball row parses");
+        system.update(0.0);
+        system.update(0.5);
+        let sprites = system.sprites(0.5);
+        assert_eq!(sprites.len(), 44, "счёт (int)(1·40+4)");
+        assert_eq!(system.particle_count(), 44);
+        // Голова при t=0.5: (20,0,0); сегмент-старт: голова − dir·Length = (18.4,0,0).
+        // Рефорн в t_reb ∈ [0.45, 0.5] положил шар в [18.4, 20]; дрейф с тех пор
+        // 32·(0.5−t_reb) ∈ [0, 1.6] -- позиция ∈ [18.4, 21.6], y=z=0.
+        for (j, sprite) in sprites.iter().enumerate() {
+            assert!(
+                sprite.position[0] >= 18.4 - 1e-3 && sprite.position[0] <= 21.6 + 1e-3,
+                "частица {j} у сегмента: {:?}",
+                sprite.position
+            );
+            assert!(sprite.position[1].abs() < 1e-5 && sprite.position[2].abs() < 1e-5);
+            assert_eq!(sprite.orientation, SpriteOrientation::Billboard);
+            assert_eq!(sprite.color, [1.0; 4], "белый, полный UV");
+            assert_eq!(sprite.uv, [0.0, 0.0, 1.0, 1.0]);
+        }
+        // Прилёт: слот 4 (байт +188) при elapsed ≥ полёт = 1.0.
         system.update(1.0);
         assert!(system.is_exhausted(1.0));
         assert!(system.sprites(1.0).is_empty());

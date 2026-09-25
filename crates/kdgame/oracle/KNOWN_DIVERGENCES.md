@@ -840,11 +840,12 @@
   ⭐ W3.2/W3.3 — `ShineSpotEffect` id 7 (колонка 1) и `LineDLightEffect` id 25
   (колонка 4, за колонками Radius/R/G/B), — ⭐ W3.4 — `RotateSpotEffect` id 11
   (колонка 4, за парой радиусов одной ячейки);
-  id 8/10/17/27/28/38/39 — «мгновенный прилёт» (⭐ W3.4 снял 11, ⭐ W3.8 снял 8:
+  id 8/10/17/28/38/39 — «мгновенный прилёт» (⭐ W3.4 снял 11, ⭐ W3.8 снял 8:
   теперь `SpangleEffect` id 8 отвечает колонкой 1, ⭐ W3.10 снял 17: `LensFlareEffect`
   id 17 -- колонкой 2, ⭐ W3.7 снял 28: `TailCircleEffect` -- колонкой 2, ⭐ W3.6 снял
   10: `TailParabolaEffect` -- колонкой 2, ⭐ W3.5/W3.6 сняли 38/39: `TracerLineModel`/
-  `TracerParabolaModel` -- колонкой 0 за парой skel/skin); на корпусе
+  `TracerParabolaModel` -- колонкой 0 за парой skel/skin, ⭐ W3.11 снял 27:
+  `LineBallEffect` -- колонкой 3 за Length/Width/PartLifeTime); на корпусе
   не наблюдаемо — однослойные `LineEffect`, `trace_lightning` = 0 у обеих сторон).
   Перезапись «последний полётный слой выигрывает» — воспроизведена. Прилёт хвостовых
   систем (`trace_*_tail_*` и др., VelFactor 10–1150) теперь `now + dist/VelFactor`

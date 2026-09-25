@@ -1792,6 +1792,58 @@ fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
     assert_eq!(rings, 3, "шипнуто ровно 3 слоя-кольца: {rings}");
 }
 
+/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Обе шипнутые
+/// системы с `LineBallEffect`-слоем (id 27, «шары электрической линии»; выстрельный и
+/// наземный маршруты) обязаны: (а) проходить `implements_class`; (б) строка слоя
+/// собирается `from_def` (колонки `Length Width PartLifeTime VelFactor`).
+/// Sabotage: убрать `"LineBallEffect"` из `ParticleSystem::implements_class` --
+/// недорисовка растёт, тест красный.
+#[test]
+fn every_shipped_line_ball_system_gets_its_electric_balls_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const LINE_BALL_SYSTEMS: [&str; 2] = ["trace_electric", "trace_small_electric"];
+    let mut undrawn = 0usize;
+    let mut balls = 0usize;
+    for system in LINE_BALL_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let layers: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "LineBallEffect")
+            .collect();
+        if layers.is_empty() {
+            undrawn += 1;
+            eprintln!("{system}: слои LineBallEffect не проходят implements_class -- недорисовка");
+            continue;
+        }
+        for def in &layers {
+            balls += 1;
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [40.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка LineBallEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(undrawn, 0, "недорисованных систем с шарами: {undrawn} из 2");
+    assert_eq!(balls, 2, "шипнуто ровно 2 слоя-линии: {balls}");
+}
+
 /// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
 /// шипнутая система с `ShieldEffect`-слоем (id 40, «щит-вспышка» попадания по щиту)
 /// обязана: (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
@@ -1834,13 +1886,13 @@ fn every_shipped_shield_system_gets_its_dome_flash_drawn() {
                 1,
                 0.0,
             );
-            assert!(built.is_some(), "{system}: строка ShieldEffect не собирается");
+            assert!(
+                built.is_some(),
+                "{system}: строка ShieldEffect не собирается"
+            );
         }
     }
-    assert_eq!(
-        undrawn, 0,
-        "недорисованных систем со щитом: {undrawn} из 1"
-    );
+    assert_eq!(undrawn, 0, "недорисованных систем со щитом: {undrawn} из 1");
     assert_eq!(domes, 1, "шипнут ровно 1 слой-щит: {domes}");
 }
 
