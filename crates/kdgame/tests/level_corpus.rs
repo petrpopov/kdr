@@ -1800,6 +1800,68 @@ fn every_shipped_tail_circle_system_gets_its_disc_layer_drawn() {
     );
 }
 
+/// ⭐ W3.6 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 6 шипнутых систем
+/// с `TailParabolaEffect`-слоем (id 10, «хвост гранаты» по баллистической дуге; седьмая
+/// система семейства -- `model_parabola` -- несёт только модельный слой
+/// `TracerParabolaModel`, это W3.5) обязаны: (а) проходить `implements_class`;
+/// (б) собираться `from_def` (шесть колонок `SizeBegin SizeEnd VelFactor Gravitation
+/// LifeTime Frequency`). Sabotage: убрать `"TailParabolaEffect"` из `implements_class` —
+/// недорисовка растёт, тест красный.
+#[test]
+fn every_shipped_tail_parabola_system_gets_its_arc_layer_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const TAIL_PARABOLA_SYSTEMS: [&str; 6] = [
+        "trace_parabola_black",
+        "trace_parabola_cyan",
+        "trace_parabola_gray",
+        "trace_parabola_white",
+        "trace_parabola_xeno",
+        "trace_parabola_xeno_1",
+    ];
+    let mut undrawn = 0usize;
+    for system in TAIL_PARABOLA_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let arcs: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "TailParabolaEffect")
+            .collect();
+        if arcs.is_empty() {
+            undrawn += 1;
+            eprintln!(
+                "{system}: слой TailParabolaEffect не проходит implements_class -- недорисовка"
+            );
+            continue;
+        }
+        for def in &arcs {
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [30.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка TailParabolaEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем с дуговым хвостом: {undrawn} из 6"
+    );
+}
+
 /// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 ///
 /// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.

@@ -1840,6 +1840,11 @@ pub struct TailSystem {
     /// `sub_4E5EC0` и ctor `sub_4E4A10` ОБЩИЕ), но драу -- плоские диски ⟂ траектории
     /// (слот 2 `sub_4E6930` + слот 11 `sub_4E58D0`), не билборды.
     circle: bool,
+    /// ⭐ W3.6: `TailParabolaEffect` (id 10) -- баллистическая дуга вместо прямой
+    /// (тик `sub_4E6320`: z = z0 + vz·t + ½·Gravitation·t², vz подобран так, что дуга
+    /// приходит в `to.z` к концу полёта: `vz = Δz/T − g·T/2`, ctor `sub_4E4DE0`).
+    /// 0.0 -- прямая (`TailEffect`).
+    gravity: f32,
 }
 
 /// Одна затяжка хвоста ≙ `TailParticle` (vtable `0x68B6F4`, узел 68 байт).
@@ -1902,7 +1907,40 @@ impl TailSystem {
             puffs: Vec::new(),
             rng: Rng::new(seed),
             circle: false,
+            gravity: 0.0,
         }
+    }
+
+    /// ⭐ W3.7: `TailCircleEffect` (id 28) -- «круговой» хвост: колонки и жизненный цикл
+    /// затяжек ТЕ ЖЕ (парсер case 28 ≙ case 9; ctor `sub_4E4A10` общий, фабрики пишут
+    /// `TailCircleEffect::vftable` `0x689BD0` поверх), отлична только отрисовка --
+    /// плоские диски ⟂ линии полёта.
+    /// ⭐ W3.6: `TailParabolaEffect` (id 10) -- «хвост гранаты»: колонки `SizeBegin
+    /// SizeEnd VelFactor Gravitation LifeTime Frequency` (парсер case 10 ≙ case 9 плюс
+    /// `Gravitation`), ctor `sub_4E4DE0` = общий `sub_4E4A10` + vtable `0x68B730` и
+    /// баллистическая поправка z-скорости; тик `sub_4E6320` рождает затяжки ВДОЛЬ ДУГИ,
+    /// отрисовка -- билборды ТИПА Tail (драу `sub_4E6A20` общий).
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_parabola(
+        size_begin: f32,
+        size_end: f32,
+        vel_factor: f32,
+        gravitation: f32,
+        life_time: f32,
+        frequency: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+        seed: u32,
+    ) -> Self {
+        let mut system = Self::new(
+            size_begin, size_end, vel_factor, life_time, frequency, from, to, seed,
+        );
+        // Ctор: vz = Δz/T − g·T/2 -- дуга приходит в to.z к прилёту.
+        system.velocity[2] =
+            (to[2] - from[2]) / system.flight_time - gravitation * system.flight_time * 0.5;
+        system.gravity = gravitation;
+        system
     }
 
     /// ⭐ W3.7: `TailCircleEffect` (id 28) -- «круговой» хвост: колонки и жизненный цикл
@@ -1952,11 +1990,12 @@ impl TailSystem {
             }
         };
         let elapsed = now - start;
-        // Голова = from + скорость·(t − старт) (тик, поля +152..+160).
+        // Голова = from + скорость·(t − старт) (тик, поля +152..+160); ⭐ W3.6 у дуги
+        // z ещё с членом ½·g·t² (тик `sub_4E6320`: v4[40] = ½·v4[49]·t² + v4[50]·t + z0).
         let head = [
             self.from[0] + self.velocity[0] * elapsed,
             self.from[1] + self.velocity[1] * elapsed,
-            self.from[2] + self.velocity[2] * elapsed,
+            self.from[2] + self.velocity[2] * elapsed + self.gravity * elapsed * elapsed * 0.5,
         ];
         // Гейт эмиссии: `полёт > (t − старт)` -- пуля ещё летит. После прилёта счётчик
         // эмиссии НЕ двигается: на дискретных тиках последний отрезок пути остаётся
@@ -1970,13 +2009,17 @@ impl TailSystem {
                     // Позиция затяжки = где голова была в момент её рождения:
                     // голова_сейчас − скорость·(n−i)·шаг (тик, `sub_4E5EC0`).
                     let back = (due - i as f32) * step;
+                    let tau = elapsed - back;
                     self.puffs.push(TailPuff {
                         birth: self.emitted_until + i as f32 * step,
                         life: self.life_time,
+                        // Позиция затяжки = где голова была в момент её рождения
+                        // (тик): прямая -- голова_сейчас − скорость·back, дуга --
+                        // та же формула с квадратичным членом (τ = возраст полёта).
                         position: [
-                            head[0] - self.velocity[0] * back,
-                            head[1] - self.velocity[1] * back,
-                            head[2] - self.velocity[2] * back,
+                            self.from[0] + self.velocity[0] * tau,
+                            self.from[1] + self.velocity[1] * tau,
+                            self.from[2] + self.velocity[2] * tau + self.gravity * tau * tau * 0.5,
                         ],
                         uv: atlas_quadrant(&mut self.rng),
                     });
@@ -3098,6 +3141,8 @@ impl ParticleSystem {
                 | "LensFlareEffect"
                 // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
+                // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
+                | "TailParabolaEffect"
                 | "MarkEffect"
         )
     }
@@ -3362,6 +3407,20 @@ impl ParticleSystem {
                 origin,
                 to,
                 density,
+                seed,
+            ))),
+            // ⭐ W3.6 id 10: хвост гранаты -- колонки `SizeBegin SizeEnd VelFactor
+            // Gravitation LifeTime Frequency` (парсер case 10: case 9 + Gravitation);
+            // баллистическая дуга приходит в to.z к прилёту.
+            "TailParabolaEffect" => Some(Self::Tail(TailSystem::new_parabola(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                def.param(4)?,
+                def.param(5)?,
+                origin,
+                to,
                 seed,
             ))),
             // ⭐ W3.7 id 28: круговой хвост -- колонки ТЕ ЖЕ пять (парсер case 28 ≙ case 9),
@@ -3918,6 +3977,8 @@ mod tests {
             "LensFlareEffect",
             // ⭐ W3.7: круговой хвост.
             "TailCircleEffect",
+            // ⭐ W3.6: хвост гранаты по дуге.
+            "TailParabolaEffect",
             "MarkEffect",
         ] {
             assert!(ParticleSystem::implements_class(combat), "{combat}");
@@ -4761,6 +4822,59 @@ mod tests {
         // Рефорн: жизнь 0.36..0.9 < 1.0 -- к концу полёта каждая искра успела
         // рефорнуться хотя бы раз, но счёт неизменен.
         assert_eq!(system.particle_count(), 35);
+    }
+
+    /// ⭐ W3.6: шипнутая строка `trace_parabola_gray`, слой `TailParabolaEffect` (verbatim;
+    /// шестая колонка -- Gravitation).
+    fn tail_parabola_row() -> EffectDef {
+        def(
+            "TailParabolaEffect",
+            "tracer_gray_rocket_smoke",
+            &["0.2", "1.4", "20.0", "-9.8", "8.2", "80"],
+        )
+    }
+
+    /// ⭐ W3.6: хвост гранаты парсит ШЕСТЬ колонок `SizeBegin SizeEnd VelFactor Gravitation
+    /// LifeTime Frequency` (парсер case 10: case 9 + Gravitation), полёт `dist/VelFactor`
+    /// (общий ctor `sub_4E4A10`), отрисовка -- билборды ТИПА Tail (драу `sub_4E6A20`
+    /// общий), но головы и затяжки идут по БАЛЛИСТИЧЕСКОЙ ДУГЕ (тик `sub_4E6320`:
+    /// z = z0 + vz·t + ½·g·t²; vz подобран ctor'ом `sub_4E4DE0` так, что дуга приходит
+    /// в `to.z` к прилёту: vz = Δz/T − g·T/2).
+    #[test]
+    fn a_tail_parabola_smokes_along_the_ballistic_arc() {
+        assert!(ParticleSystem::implements_class("TailParabolaEffect"));
+        let mut system = ParticleSystem::from_def(
+            &tail_parabola_row(),
+            [0.0; 3],
+            [20.0, 0.0, 0.0],
+            1.0,
+            3,
+            0.0,
+        )
+        .expect("shipped tail-parabola row parses");
+        // 20 юнитов при VelFactor=20 -> полёт 1 секунда; вершина дуги в середине:
+        // vz = 0 − (−9.8·1)/2 = 4.9; z(0.5) = 4.9·0.5 − 4.9·0.25 = 1.225.
+        system.update(0.0);
+        system.update(0.5);
+        let sprites = system.sprites(0.5);
+        assert!(!sprites.is_empty(), "затяжки рождаются вдоль дуги");
+        assert!(
+            sprites.iter().all(|s| s.position[2] <= 1.225 + 1e-3),
+            "дуга не выше вершины: {:?}",
+            sprites.iter().map(|s| s.position[2]).collect::<Vec<_>>()
+        );
+        assert!(
+            sprites.iter().any(|s| s.position[2] > 0.5),
+            "затяжки ПОДНЯТЫ дугой над прямой z=0: {:?}",
+            sprites.iter().map(|s| s.position[2]).collect::<Vec<_>>()
+        );
+        assert_eq!(sprites[0].orientation, SpriteOrientation::Billboard);
+        // Прилёт: дуга возвращается в z=0 у to (проверка формулы vz), эффект жив, пока
+        // не выдохнут затяжки (жизнь 8.2 c).
+        system.update(1.0);
+        assert!(!system.is_exhausted(1.0), "затяжки ещё дымят (жизнь 8.2)");
+        system.update(9.5);
+        assert!(system.is_exhausted(9.5), "список пуст И полёт окончен");
     }
 
     /// ⭐ W3.7: шипнутая строка `flash_small_snow`, слой `TailCircleEffect` (verbatim;

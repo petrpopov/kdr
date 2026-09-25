@@ -275,6 +275,9 @@ fn shot_flight_time(
             // ⭐ W3.7 `TailCircleEffect`: скорость -- колонка 2 (case 0x1C: общий с case 9
             // ctor `sub_4E4A10`, `sqrt(dist²)/VelFactor + eps`).
             28 => def.param(2),
+            // ⭐ W3.6 `TailParabolaEffect`: скорость -- колонка 2 (case 0xA: общий с
+            // case 9/28 ctor `sub_4E4A10`, `sqrt(dist²)/VelFactor + eps`).
+            10 => def.param(2),
             _ => None,
         };
         answer = match velocity.filter(|velocity| *velocity > 0.0) {
@@ -1428,7 +1431,9 @@ trace_large_explosive\tdesc\t3\n\
 trace_small_tail_gray2\tdesc\t2\n\
 \t\t\tLensFlareEffect\ttracer_rocket_flare3\t\t\tSize=5.0\tDistance=-1.1\tVelFactor=30.0\n\
 flash_small_snow\tdesc\t1\n\
-\t\t\tTailCircleEffect\tflash_circle\t\t\tSizeBegin=0.3\tSizeEnd=0.15\tVelFactor=4.0\tLifeTime=0.2\tFrequency=60\n";
+\t\t\tTailCircleEffect\tflash_circle\t\t\tSizeBegin=0.3\tSizeEnd=0.15\tVelFactor=4.0\tLifeTime=0.2\tFrequency=60\n\
+trace_parabola_gray\tdesc\t2\n\
+\t\t\tTailParabolaEffect\ttracer_gray_rocket_smoke\t\t\tSizeBegin=0.2\tSizeEnd=1.4\tVelFactor=20.0\tGravitation=-9.8\tLifeTime=8.2\tFrequency=80\n";
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
@@ -1764,6 +1769,39 @@ trace_lightning\tdesc\t1\n\
                 .iter()
                 .any(|(material, group)| material == "flash_circle" && !group.is_empty()),
             "диски летят: {sprites:?}"
+        );
+    }
+
+    /// ⭐ W3.6: `TailParabolaEffect` (id 10) -- выстрельный (SHOT), полёт `dist/VelFactor`
+    /// из колонки 2; затяжки дымят по баллистической дуге.
+    #[test]
+    fn a_tail_parabola_tracer_answers_its_flight() {
+        assert!(OverloadIds::SHOT.contains(&10), "id 10 входит в SHOT");
+        for (name, set) in [
+            ("GROUND", OverloadIds::GROUND.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(!set.contains(&10), "id 10 не входит в {name}");
+        }
+
+        let mut manager = EffectManager::new(1.0);
+        let from = [0.0, 0.0, 1.0];
+        let to = [20.0, 0.0, 1.0];
+        let arrival = manager.play_shot(&table(), "trace_parabola_gray", from, to, 2.0);
+        assert!(
+            (arrival - (2.0 + 20.0 / 20.0)).abs() < 1e-4,
+            "now + dist/VelFactor: {arrival}"
+        );
+        manager.tick(2.0);
+        manager.tick(2.5);
+        let sprites = manager.sprites_by_material(2.5);
+        assert!(
+            sprites.iter().any(
+                |(material, group)| material == "tracer_gray_rocket_smoke" && !group.is_empty()
+            ),
+            "дым по дуге: {sprites:?}"
         );
     }
 
