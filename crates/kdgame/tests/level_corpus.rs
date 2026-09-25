@@ -1611,6 +1611,69 @@ fn every_shipped_rotate_spot_tracer_system_gets_its_ring_layer_drawn() {
     );
 }
 
+/// ⭐ W3.8 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 10 шипнутых систем
+/// с `SpangleEffect`-слоем (id 8, «искры» взрывных трассеров; перечень снят с поставки
+/// разбором колонки Effect names) обязаны: (а) проходить `implements_class`; (б) собираться
+/// `from_def` по обеим точкам выстрела (колонки `Size VelFactor LifeTime`). Sabotage: убрать
+/// `"SpangleEffect"` из `ParticleSystem::implements_class` — счётчик недорисованных слоёв
+/// здесь растёт, тест красный.
+#[test]
+fn every_shipped_spangle_tracer_system_gets_its_spark_layer_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const SPANGLE_SYSTEMS: [&str; 10] = [
+        "trace_bursting",
+        "trace_cannon_explosive",
+        "trace_cannon_fiery",
+        "trace_fat_explosive",
+        "trace_fat_fiery",
+        "trace_fat_shock",
+        "trace_fiery",
+        "trace_large_explosive",
+        "trace_long_explosive",
+        "trace_shock",
+    ];
+    let mut undrawn = 0usize;
+    for system in SPANGLE_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let sparks: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "SpangleEffect")
+            .collect();
+        if sparks.is_empty() {
+            undrawn += 1;
+            eprintln!("{system}: слой SpangleEffect не проходит implements_class -- недорисовка");
+            continue;
+        }
+        for def in &sparks {
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [30.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка SpangleEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем с искрами: {undrawn} из 10"
+    );
+}
+
 /// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 ///
 /// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.

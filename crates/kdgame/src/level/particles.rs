@@ -2523,6 +2523,201 @@ impl RotateSpotSystem {
     }
 }
 
+/// ⭐ W3.8: `SpangleEffect` (id 8) -- «искры» взрывных трассеров (`trace_*_explosive`/
+/// `trace_fiery`/`trace_shock`). Разведка (vtable `0x68B674`, объект 0xB0; фабрика --
+/// `sub_49F010` case 8):
+///
+/// * **парсер `sub_4CAFC0` case 8**: колонки `Size VelFactor LifeTime`.
+/// * **ctor `sub_4E33D0`**: счёт искр -- НЕ колонка: `(int)(30·density + 5)` (тот же
+///   «MaxPartNum·density + база», что у огня/дыма); полёт `|to−from|/VelFactor`→+152,
+///   скорость→+160, нормаль→+120; байт конца +172 = 0.
+/// * **слот 10 `sub_4E4460`** (старт): старт-часы→+92; каждая искра: позиция = from,
+///   размер `(0.4 + 0.6·rand01)·Size`, жизнь `(0.4 + 0.6·rand01)·LifeTime`, скорость
+///   `0.8·dir + W`, где `W = (to.z·r2 − to.y·r1, to.x·r1 − to.z·r3, to.y·r3 − to.x·r2)`,
+///   `r ∈ [−2,2]` -- «крест» из АБСОЛЮТНЫХ компонент `to` (разброс растёт с дальностью
+///   цели -- так у оригинала). Квады: белый цвет, полный UV.
+/// * **слот 1 `sub_4E3FC0`** (тик): голова = `from + скорость·elapsed`, пока
+///   `elapsed < полёт`; искра: позиция = `birth_pos + скорость_искры·возраст`; возраст
+///   ≥ жизнь -- РЕФОРН: `birth_pos = head − rand01·(head − birth_pos_старое)`
+///   (случайная точка сегмента (birth_pos, head]), счётчик времени в ноль. Иначе --
+///   байт конца +172 = 1.
+/// * **слот 2 `sub_4E4850`** (драу): звук в (голова, скорость); позиции искр в буфер,
+///   слот 11 `sub_4E3A40` разворачивает билборды (размер -- жребий старта).
+/// * **слот 4 `sub_4E3A30`**: `return байт +172`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpangleSystem {
+    /// Счёт искр `(int)(30·density + 5)` (ctor +88).
+    sparks: Vec<Spangle>,
+    from: [f32; 3],
+    /// `(to − from) / полёт`.
+    velocity: [f32; 3],
+    /// `|to − from| / VelFactor` (ctor +152).
+    flight_time: f32,
+    /// Старт-часы (слот 10, первым тиком). `None` -- искры ещё не созданы.
+    started_at: Option<f32>,
+    rng: Rng,
+}
+
+/// Одна искра `SpangleEffect`: позиция рождена в `birth_pos` в момент `birth`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Spangle {
+    birth_pos: [f32; 3],
+    birth: f32,
+    /// `(0.4 + 0.6·rand01)·LifeTime` (слот 10).
+    life: f32,
+    /// `(0.4 + 0.6·rand01)·Size`.
+    size: f32,
+    /// `0.8·dir + W` (слот 10).
+    velocity: [f32; 3],
+}
+
+impl SpangleSystem {
+    #[must_use]
+    pub fn new(
+        size: f32,
+        vel_factor: f32,
+        life_time: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+        density: f32,
+        seed: u32,
+    ) -> Self {
+        let count = (30.0 * density + 5.0) as i64 as usize;
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let flight_time = if vel_factor > 0.0 {
+            distance / vel_factor
+        } else {
+            0.0
+        };
+        let velocity = if flight_time > 0.0 {
+            [dx / flight_time, dy / flight_time, dz / flight_time]
+        } else {
+            [0.0; 3]
+        };
+        let length = distance.max(f32::EPSILON);
+        let dir = [dx / length, dy / length, dz / length];
+        let mut rng = Rng::new(seed);
+        let sparks = (0..count)
+            .map(|_| {
+                // Слот 10: три жребия [−2, 2] и жребии размера/жизни [0.4, 1.0).
+                let (r1, r2, r3) = (
+                    rng.signed_unit() * 2.0,
+                    rng.signed_unit() * 2.0,
+                    rng.signed_unit() * 2.0,
+                );
+                let scale = 0.4 + rng.unit() * 0.6;
+                let size_roll = scale * size;
+                let life_roll = (0.4 + rng.unit() * 0.6) * life_time;
+                Spangle {
+                    birth_pos: from,
+                    birth: 0.0,
+                    life: life_roll,
+                    size: size_roll,
+                    velocity: [
+                        0.8 * dir[0] + to[2] * r2 - to[1] * r1,
+                        0.8 * dir[1] + to[0] * r1 - to[2] * r3,
+                        0.8 * dir[2] + to[1] * r3 - to[0] * r2,
+                    ],
+                }
+            })
+            .collect();
+        Self {
+            sparks,
+            from,
+            velocity,
+            flight_time,
+            started_at: None,
+            rng,
+        }
+    }
+
+    /// Полёт `dist/VelFactor` (ctor +152) -- тестовый шов; прилёт УРОНА из той же
+    /// колонки (`sub_49F010` case 8: `dist/VelFactor + eps`).
+    #[must_use]
+    pub fn flight_time(&self) -> f32 {
+        self.flight_time
+    }
+
+    /// Слот 4 (`sub_4E3A30`, байт +172): взводится тиком при `elapsed ≥ полёт`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.flight_time)
+    }
+
+    pub fn update(&mut self, now: f32) {
+        let start = match self.started_at {
+            Some(start) => start,
+            None => {
+                self.started_at = Some(now);
+                for spark in &mut self.sparks {
+                    spark.birth = now;
+                }
+                now
+            }
+        };
+        let elapsed = now - start;
+        if elapsed >= self.flight_time {
+            return;
+        }
+        let head = [
+            self.from[0] + self.velocity[0] * elapsed,
+            self.from[1] + self.velocity[1] * elapsed,
+            self.from[2] + self.velocity[2] * elapsed,
+        ];
+        let SpangleSystem { sparks, rng, .. } = self;
+        for spark in sparks {
+            if now - spark.birth >= spark.life {
+                // Рефорн: случайная точка сегмента (birth_pos, head].
+                let roll = rng.unit();
+                spark.birth_pos = [
+                    head[0] - roll * (head[0] - spark.birth_pos[0]),
+                    head[1] - roll * (head[1] - spark.birth_pos[1]),
+                    head[2] - roll * (head[2] - spark.birth_pos[2]),
+                ];
+                spark.birth = now;
+            }
+        }
+    }
+
+    /// Билборды искр: позиция `birth_pos + скорость·возраст`, размер -- жребий старта,
+    /// белый, полный UV (`sub_4E4850` + слот 11).
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        if !self
+            .started_at
+            .is_some_and(|start| now - start < self.flight_time)
+        {
+            return Vec::new();
+        }
+        self.sparks
+            .iter()
+            .map(|spark| {
+                let age = (now - spark.birth).max(0.0);
+                ParticleSprite {
+                    position: [
+                        spark.birth_pos[0] + spark.velocity[0] * age,
+                        spark.birth_pos[1] + spark.velocity[1] * age,
+                        spark.birth_pos[2] + spark.velocity[2] * age,
+                    ],
+                    size: spark.size,
+                    color: [1.0; 4],
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Billboard,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        // Счёт -- свойство КОНСТРУКТОРА (массив искр выделен в `sub_4E33D0`), не старта:
+        // у оригинала поле +88 заполнено до первого тика.
+        self.sparks.len()
+    }
+}
+
 /// Подвид декали `MarkEffect` (id 31) -- дискриминатор, первая СТРОКА-параметр слоя
 /// ([ДИЗ] `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2682,6 +2877,8 @@ pub enum ParticleSystem {
     /// ⭐ W3.4: id 11 -- «вращающееся пятно» обычного выстрела: кольца спрайтов вдоль
     /// линии полёта.
     RotateSpot(RotateSpotSystem),
+    /// ⭐ W3.8: id 8 -- «искры» взрывных трассеров, рефорн за головой пули.
+    Spangle(SpangleSystem),
     /// id 31: декаль.
     Mark(MarkSystem),
 }
@@ -2726,6 +2923,8 @@ impl ParticleSystem {
                 | "LineDLightEffect"
                 // ⭐ W3.4: вращающееся пятно обычных выстрелов.
                 | "RotateSpotEffect"
+                // ⭐ W3.8: искры взрывных трассеров.
+                | "SpangleEffect"
                 | "MarkEffect"
         )
     }
@@ -2981,6 +3180,17 @@ impl ParticleSystem {
                     seed,
                 )))
             }
+            // ⭐ W3.8 id 8: искры -- ctor `sub_4E33D0`; колонки `Size VelFactor LifeTime`;
+            // счёт `(int)(30·density + 5)`.
+            "SpangleEffect" => Some(Self::Spangle(SpangleSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                origin,
+                to,
+                density,
+                seed,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -3029,6 +3239,7 @@ impl ParticleSystem {
             Self::ShineSpot(system) => system.update(now),
             Self::LineDLight(system) => system.update(now),
             Self::RotateSpot(system) => system.update(now),
+            Self::Spangle(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
     }
@@ -3053,6 +3264,7 @@ impl ParticleSystem {
             Self::ShineSpot(system) => system.sprites(now),
             Self::LineDLight(system) => system.sprites(now),
             Self::RotateSpot(system) => system.sprites(now),
+            Self::Spangle(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
     }
@@ -3088,6 +3300,7 @@ impl ParticleSystem {
             Self::ShineSpot(system) => system.particle_count(),
             Self::LineDLight(system) => system.particle_count(),
             Self::RotateSpot(system) => system.particle_count(),
+            Self::Spangle(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
     }
@@ -3121,6 +3334,9 @@ impl ParticleSystem {
             // ⭐ W3.4: пятно выстрела кончается слотом 4 («последняя точка прилетела»),
             // колонки жизни нет.
             Self::RotateSpot(_) => None,
+            // ⭐ W3.8: искры кончаются слотом 4 («elapsed ≥ полёт»), колонки жизни
+            // эффекта нет.
+            Self::Spangle(_) => None,
             // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
             // (`hit_small_sparks`' `dmark` вечен).
             Self::Mark(system) => system.life_time,
@@ -3140,6 +3356,7 @@ impl ParticleSystem {
             Self::ShineSpot(system) => system.is_exhausted(now),
             Self::LineDLight(system) => system.is_exhausted(now),
             Self::RotateSpot(system) => system.is_exhausted(now),
+            Self::Spangle(system) => system.is_exhausted(now),
             _ => false,
         }
     }
@@ -3185,6 +3402,7 @@ impl ParticleSystem {
             | Self::ShineSpot(_)
             | Self::LineDLight(_)
             | Self::RotateSpot(_)
+            | Self::Spangle(_)
             | Self::Mark(_) => None,
         }
     }
@@ -3211,6 +3429,7 @@ impl ParticleSystem {
             | Self::ShineSpot(_)
             | Self::LineDLight(_)
             | Self::RotateSpot(_)
+            | Self::Spangle(_)
             | Self::Mark(_) => None,
         }
     }
@@ -3492,6 +3711,8 @@ mod tests {
             "LineDLightEffect",
             // ⭐ W3.4: вращающееся пятно выстрела.
             "RotateSpotEffect",
+            // ⭐ W3.8: искры взрывных трассеров.
+            "SpangleEffect",
             "MarkEffect",
         ] {
             assert!(ParticleSystem::implements_class(combat), "{combat}");
@@ -4251,6 +4472,90 @@ mod tests {
         b.update(0.0);
         b.update(0.1);
         assert_eq!(a.sprites(0.1), b.sprites(0.1), "детерминизм семени");
+    }
+
+    /// ⭐ W3.8: шипнутая строка `trace_large_explosive`, слой `SpangleEffect` (verbatim).
+    fn spangle_row() -> EffectDef {
+        def(
+            "SpangleEffect",
+            "tracer_explosive_spangle",
+            &["0.01", "80.0", "0.9"],
+        )
+    }
+
+    /// ⭐ W3.8: «искры» трассера парсят СВОИ три колонки `Size VelFactor LifeTime`
+    /// (парсер case 8) и считают полёт `dist/VelFactor` (ctor `sub_4E33D0`: +152 =
+    /// sqrt(dist²)/пак[32]). Счёт искр -- НЕ колонка: `(int)(30·density + 5)` (тот же
+    /// «MaxPartNum·density + база», что у огня/дыма).
+    #[test]
+    fn a_spangle_row_parses_its_columns_and_computes_its_flight() {
+        assert!(ParticleSystem::implements_class("SpangleEffect"));
+        let system =
+            ParticleSystem::from_def(&spangle_row(), [0.0; 3], [80.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped spangle row parses");
+        let ParticleSystem::Spangle(spangle) = &system else {
+            panic!("искры строятся как Spangle: {system:?}");
+        };
+        // 80 юнитов при VelFactor=80 -> полёт 1 секунду.
+        assert!((spangle.flight_time() - 1.0).abs() < 1e-5);
+        // density=1 -> 30·1+5 = 35 искр.
+        assert_eq!(spangle.particle_count(), 35);
+        assert!(
+            system.sprites(0.0).is_empty(),
+            "не стартовал -- не рисуется"
+        );
+    }
+
+    /// ⭐ W3.8: искры летят за головой и РЕФОРНЯТСЯ (слот 10 `sub_4E4460`: каждая --
+    /// размер `(0.4 + 0.6·rand01)·Size`, жизнь `(0.4 + 0.6·rand01)·LifeTime`, скорость
+    /// `0.8·dir + «крест» из АБСОЛЮТНЫХ компонент to × [−2,2]` -- так у оригинала,
+    /// разброс растёт с дальностью цели; тик `sub_4E3FC0`: позиция = birth_pos +
+    /// скорость·возраст; возраст ≥ жизнь -- рефорн `head − rand01·(head − birth_pos)`,
+    /// счётчик времени в ноль). Билборды белые, полный UV (слот 11 `sub_4E3A40`,
+    /// размер -- жребий старта). Конец -- байт +172 при `elapsed ≥ полёт`.
+    #[test]
+    fn a_spangle_rides_rebirths_and_finishes_at_arrival() {
+        let mut system =
+            ParticleSystem::from_def(&spangle_row(), [0.0; 3], [80.0, 0.0, 0.0], 1.0, 11, 0.0)
+                .expect("shipped spangle row parses");
+        system.update(0.0);
+        let sprites = system.sprites(0.0);
+        assert_eq!(sprites.len(), 35);
+        // Все родились в from: позиции = from + скорость·0.
+        assert!(sprites.iter().all(|s| s.position == [0.0; 3]));
+        // Размеры -- жребии [0.4, 1.0)·Size.
+        assert!(sprites
+            .iter()
+            .all(|s| s.size >= 0.4 * 0.01 - 1e-6 && s.size < 0.01 + 1e-6));
+        assert_eq!(sprites[0].color, [1.0; 4], "белые (слот 10: -1)");
+        assert_eq!(sprites[0].uv, [0.0, 0.0, 1.0, 1.0], "полный UV");
+        assert_eq!(sprites[0].orientation, SpriteOrientation::Billboard);
+        // Полёт: to=(80,0,0) -- «крест» разброса из компонент to нулевой, скорость
+        // ровно 0.8·dir; искры между from и головой (рефорн -- случайная точка
+        // сегмента (birth_pos, head]).
+        system.update(0.5);
+        let sprites = system.sprites(0.5);
+        assert!(
+            sprites
+                .iter()
+                .all(|s| s.position[0] >= -1e-6 && s.position[0] <= 40.0 + 1e-3),
+            "{sprites:?}"
+        );
+        assert!(
+            sprites
+                .iter()
+                .any(|s| s.position[0] > 0.39 && s.position[0] < 0.41),
+            "нерефорнутая искра: from + 0.8·dir·0.5 = 0.4: {sprites:?}"
+        );
+        // Прилёт: байт +172, искр больше нет; колонки жизни НЕТ (эффект кончается
+        // прилётом, а не таймером).
+        system.update(1.5);
+        assert!(system.is_exhausted(1.5));
+        assert_eq!(system.life_time(), None);
+        assert!(system.sprites(1.5).is_empty());
+        // Рефорн: жизнь 0.36..0.9 < 1.0 -- к концу полёта каждая искра успела
+        // рефорнуться хотя бы раз, но счёт неизменен.
+        assert_eq!(system.particle_count(), 35);
     }
 
     /// Декаль (`MarkEffect`): kind из строки-параметра, плоский квад, много-кадровый материал
