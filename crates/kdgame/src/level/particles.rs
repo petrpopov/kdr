@@ -3443,6 +3443,208 @@ impl LineBallSystem {
     }
 }
 
+/// ⭐ W3.11: `FlyCylinderEffect` (id 44) -- «летающий цилиндр» энергетического щита
+/// (системы `spc_shield`/`spc_advanced_shield`; LONG_LIVED -- эффект с handle живёт,
+/// пока владелец его не снимет). Разведка (ctor `sub_4D2A50` и тик `sub_4D4190`
+/// сняты дизассемблером idalib, старт `sub_4D5090` тоже; vtable `0x68B1B0`;
+/// фабрика LONG_LIVED `sub_49EA10` case 0x2C):
+///
+/// * **парсер `sub_4CAFC0` case 44**: колонки `Radius Height MaxPartNum TailPartNum
+///   PartSize VelH VelAlpha PartDeltat Color` (Color -- вектор одной ячейкой);
+///   пак: +1C Radius, +20 Height, +24 MaxPartNum, +28 TailPartNum, +2C PartSize,
+///   +30 VelH, +34 VelAlpha, +38 PartDeltat, +3C..+44 Color.
+/// * **ctor `sub_4D2A50`**: счёт эмиттеров = `(int)(density·MaxPartNum + 5)`
+///   (умножение пак+24 на density, база dword_68B200=5); буферы
+///   `(TailPartNum+1)·счёт` по 12 байт; Height→+6C, PartDeltat→+74, Radius→+7C,
+///   TailPartNum→+80, VelH→+84, VelAlpha→+88, Color→+C0..+C8.
+/// * **слот 10 `sub_4D5090`** (старт): старт-часы; эмиттер: угол = `rand01·2π`,
+///   высота = `rand01·Height`, вертикальная скорость `±(VelH·(1+rand01·0.2))`
+///   (знак -- монета `rand01 > 0.5`), угловая `±(VelAlpha·(1+rand01·0.3))`.
+/// * **слот 1 `sub_4D4190`** (тик): позиция = `origin + (cos·Radius, sin·Radius,
+///   height)`; отскок от `[0, Height]` ЗЕРКАЛОМ с разворотом скорости
+///   (`height > Height && vel > 0` → `vel = −vel`, `height = 2·Height − height`;
+///   симметрично у нуля; высота дополнительно `fmod(height, 2·Height)`); хвост --
+///   точки каждые `PartDeltat`, до `TailPartNum` на эмиттер.
+/// * **слот 4** = `sub_43D2D0` -- `return 0`: долгоживущий, НЕ кончается сам.
+///
+/// ⚠️ [ВЫВ] Точный закон хвоста (28-байтовые треки + сабмит `BaseParticle` со
+/// скоростью/цветом в список рендера сцены) портом упрощён: хранится история
+/// позиций эмиттера с шагом `PartDeltat`; отскоки и положение верны, затухание
+/// отдельных частиц хвоста не воспроизводится.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlyCylinderSystem {
+    /// `Radius` (ctor +7C).
+    radius: f32,
+    /// `Height` (ctor +6C).
+    height: f32,
+    /// `TailPartNum` -- точек хвоста на эмиттер (ctor +80).
+    tail: usize,
+    /// `PartSize` (ctor +78).
+    part_size: f32,
+    /// `PartDeltat` -- шаг записи хвоста (ctor +74).
+    part_deltat: f32,
+    /// `Color` (ctor +C0..+C8), альфа -- 1.
+    color: [f32; 4],
+    origin: [f32; 3],
+    emitters: Vec<FlyEmitter>,
+    /// Живая точка каждого хвоста (кольцевой буфер последних позиций).
+    trails: Vec<Vec<[f32; 3]>>,
+    /// Старт -- слот 10 ПЕРВЫМ тиком: до него ни эмиттеров, ни хвостов не видно.
+    started: bool,
+    rng: Rng,
+}
+
+/// Один эмиттер «летающего цилиндра»: летает по стенке, отражаясь от дна и крышки.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FlyEmitter {
+    angle: f32,
+    height: f32,
+    /// `±(VelH·(1+rand01·0.2))` (слот 10).
+    vertical: f32,
+    /// `±(VelAlpha·(1+rand01·0.3))`, рад/с.
+    angular: f32,
+    /// Часы последней записи хвоста.
+    last_sample: f32,
+    position: [f32; 3],
+}
+
+impl FlyCylinderSystem {
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        radius: f32,
+        height: f32,
+        max_part_num: f32,
+        tail_part_num: usize,
+        part_size: f32,
+        vel_h: f32,
+        vel_alpha: f32,
+        part_deltat: f32,
+        color: [f32; 3],
+        origin: [f32; 3],
+        density: f32,
+        seed: u32,
+    ) -> Self {
+        let count = (max_part_num * density + 5.0) as i64 as usize;
+        let mut rng = Rng::new(seed);
+        let emitters = (0..count)
+            .map(|_| {
+                let angle = rng.angle();
+                let start_height = rng.unit() * height;
+                let vertical =
+                    vel_h * (1.0 + rng.unit() * 0.2) * if rng.unit() > 0.5 { 1.0 } else { -1.0 };
+                let angular = vel_alpha
+                    * (1.0 + rng.unit() * 0.3)
+                    * if rng.unit() > 0.5 { 1.0 } else { -1.0 };
+                FlyEmitter {
+                    angle,
+                    height: start_height,
+                    vertical,
+                    angular,
+                    last_sample: f32::NAN,
+                    position: [
+                        origin[0] + angle.cos() * radius,
+                        origin[1] + angle.sin() * radius,
+                        origin[2] + start_height,
+                    ],
+                }
+            })
+            .collect();
+        Self {
+            radius,
+            height,
+            tail: tail_part_num,
+            part_size,
+            part_deltat,
+            color: [color[0], color[1], color[2], 1.0],
+            origin,
+            emitters,
+            trails: vec![Vec::new(); count],
+            started: false,
+            rng,
+        }
+    }
+
+    /// Счёт эмиттеров `(int)(density·MaxPartNum + 5)` -- тестовый шов.
+    #[must_use]
+    pub fn emitter_count(&self) -> usize {
+        self.emitters.len()
+    }
+
+    /// Тик `sub_4D4190`: полёт по стенке цилиндра с зеркальными отскоками от
+    /// `[0, Height]` и запись хвоста каждые `PartDeltat`.
+    pub fn update(&mut self, now: f32) {
+        self.started = true;
+        for (emitter, trail) in &mut self.emitters.iter_mut().zip(&mut self.trails) {
+            if emitter.last_sample.is_nan() {
+                emitter.last_sample = now;
+                trail.clear();
+                trail.push(emitter.position);
+                continue;
+            }
+            let dt = now - emitter.last_sample;
+            emitter.height += emitter.vertical * dt;
+            emitter.angle =
+                (emitter.angle + emitter.angular * dt).rem_euclid(std::f32::consts::TAU);
+            // Отскоки: зеркало у крышки/дна с разворотом скорости (тик).
+            if emitter.height > self.height && emitter.vertical > 0.0 {
+                emitter.vertical = -emitter.vertical;
+                emitter.height = 2.0 * self.height - emitter.height;
+            } else if emitter.height < 0.0 && emitter.vertical < 0.0 {
+                emitter.vertical = -emitter.vertical;
+                emitter.height = -emitter.height;
+            }
+            emitter.height = emitter.height.clamp(0.0, self.height);
+            emitter.position = [
+                self.origin[0] + emitter.angle.cos() * self.radius,
+                self.origin[1] + emitter.angle.sin() * self.radius,
+                self.origin[2] + emitter.height,
+            ];
+            // Хвост: точка каждые PartDeltat, не длиннее TailPartNum.
+            let mut since = now - emitter.last_sample;
+            while since >= self.part_deltat {
+                since -= self.part_deltat;
+                emitter.last_sample += self.part_deltat;
+                trail.push(emitter.position);
+                if trail.len() > self.tail {
+                    trail.remove(0);
+                }
+            }
+            let _ = &mut self.rng;
+        }
+    }
+
+    /// Хвост и голова каждого эмиттера: билборды `PartSize` цвета `Color`
+    /// (альфа 1), плюс живая голова.
+    #[must_use]
+    pub fn sprites(&self, _now: f32) -> Vec<ParticleSprite> {
+        if !self.started {
+            return Vec::new();
+        }
+        let mut sprites = Vec::new();
+        for (emitter, trail) in self.emitters.iter().zip(&self.trails) {
+            for position in trail.iter().chain(std::iter::once(&emitter.position)) {
+                sprites.push(ParticleSprite {
+                    position: *position,
+                    size: self.part_size,
+                    color: self.color,
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Billboard,
+                });
+            }
+        }
+        sprites
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        if !self.started {
+            return 0;
+        }
+        self.trails.iter().map(|trail| trail.len() + 1).sum()
+    }
+}
+
 /// ⭐ W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
 /// модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут
 /// НЕ текстуру: `item.skel` -- скелет, соседняя колонка -- скин `what_is.skin`).
@@ -3736,6 +3938,8 @@ pub enum ParticleSystem {
     Shield(ShieldSystem),
     /// ⭐ W3.11: id 27 -- «шары электрической линии» (сегмент за головой пули).
     LineBall(LineBallSystem),
+    /// ⭐ W3.11: id 44 -- «летающий цилиндр» щита (LONG_LIVED).
+    FlyCylinder(FlyCylinderSystem),
     /// ⭐ W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
@@ -3792,6 +3996,8 @@ impl ParticleSystem {
                 | "ShieldEffect"
                 // ⭐ W3.11: шары электрической линии.
                 | "LineBallEffect"
+                // ⭐ W3.11: летающий цилиндр щита.
+                | "FlyCylinderEffect"
                 // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
                 // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
@@ -4162,6 +4368,23 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
+            // ⭐ W3.11 id 44: летающий цилиндр -- ctor `sub_4D2A50`; колонки
+            // `Radius Height MaxPartNum TailPartNum PartSize VelH VelAlpha
+            // PartDeltat Color`; счёт `(int)(density·MaxPartNum + 5)`.
+            "FlyCylinderEffect" => Some(Self::FlyCylinder(FlyCylinderSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3).unwrap_or(0.0).max(0.0) as usize,
+                def.param(4)?,
+                def.param(5)?,
+                def.param(6)?,
+                def.param(7)?,
+                vector_param(def, 8)?,
+                origin,
+                density,
+                seed,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -4215,6 +4438,7 @@ impl ParticleSystem {
             Self::RotateSpot2(system) => system.update(now),
             Self::Shield(system) => system.update(now),
             Self::LineBall(system) => system.update(now),
+            Self::FlyCylinder(system) => system.update(now),
             Self::ModelTracer(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
@@ -4245,6 +4469,7 @@ impl ParticleSystem {
             Self::RotateSpot2(system) => system.sprites(now),
             Self::Shield(system) => system.sprites(now),
             Self::LineBall(system) => system.sprites(now),
+            Self::FlyCylinder(system) => system.sprites(now),
             Self::ModelTracer(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
@@ -4286,6 +4511,7 @@ impl ParticleSystem {
             Self::RotateSpot2(system) => system.particle_count(),
             Self::Shield(system) => system.particle_count(),
             Self::LineBall(system) => system.particle_count(),
+            Self::FlyCylinder(system) => system.particle_count(),
             Self::ModelTracer(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
@@ -4332,6 +4558,8 @@ impl ParticleSystem {
             // ⭐ W3.11: у линии НЕТ колонки жизни эффекта (`PartLifeTime` -- жизнь
             // ОТДЕЛЬНОГО шара), эффект кончается слотом 4 по полёту.
             Self::LineBall(_) => None,
+            // ⭐ W3.11: летающий цилиндр -- LONG_LIVED, конца нет (слот 4 -- ноль).
+            Self::FlyCylinder(_) => None,
             // ⭐ W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
             // жизни нет.
             Self::ModelTracer(_) => None,
@@ -4410,6 +4638,7 @@ impl ParticleSystem {
             | Self::RotateSpot2(_)
             | Self::Shield(_)
             | Self::LineBall(_)
+            | Self::FlyCylinder(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -4442,6 +4671,7 @@ impl ParticleSystem {
             | Self::RotateSpot2(_)
             | Self::Shield(_)
             | Self::LineBall(_)
+            | Self::FlyCylinder(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -4735,6 +4965,8 @@ mod tests {
             "ShieldEffect",
             // ⭐ W3.11: шары электрической линии.
             "LineBallEffect",
+            // ⭐ W3.11: летающий цилиндр щита.
+            "FlyCylinderEffect",
             // ⭐ W3.7: круговой хвост.
             "TailCircleEffect",
             // ⭐ W3.6: хвост гранаты по дуге.
@@ -6130,5 +6362,118 @@ mod tests {
         system.update(1.0);
         assert!(system.is_exhausted(1.0));
         assert!(system.sprites(1.0).is_empty());
+    }
+    /// ⭐ W3.11: шипнутая строка `spc_shield`, слой `FlyCylinderEffect` (verbatim;
+    /// Color -- ВЕКТОР одной ячейкой).
+    fn fly_cylinder_row() -> EffectDef {
+        def(
+            "FlyCylinderEffect",
+            "hit_energy_sparks",
+            &[
+                "0.5",
+                "1.7",
+                "2",
+                "280",
+                "0.015",
+                "0.6",
+                "6.1",
+                "0.0075",
+                "0.4, 0.6, 1.0",
+            ],
+        )
+    }
+
+    /// ⭐ W3.11: «летающий цилиндр» щита парсит СВОИ девять колонок `Radius Height
+    /// MaxPartNum TailPartNum PartSize VelH VelAlpha PartDeltat Color` (парсер
+    /// case 44) и считает счёт эмиттеров `(int)(density·MaxPartNum + 5)` (ctor
+    /// `sub_4D2A50` снят дизассемблером). id 44 -- ТОЛЬКО LONG_LIVED, конца нет
+    /// (слот 4 `sub_43D2D0` -- `return 0`).
+    #[test]
+    fn a_fly_cylinder_row_parses_its_columns_and_never_finishes() {
+        assert!(ParticleSystem::implements_class("FlyCylinderEffect"));
+        assert!(OverloadIds::LONG_LIVED.contains(&44), "id 44 в LONG_LIVED");
+        for (name, set) in [
+            ("SHOT", OverloadIds::SHOT.as_slice()),
+            ("GROUND", OverloadIds::GROUND.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(!set.contains(&44), "id 44 не входит в {name}");
+        }
+        let system = ParticleSystem::from_def(
+            &fly_cylinder_row(),
+            [1.0, 2.0, 0.0],
+            [1.0, 2.0, 0.0],
+            1.0,
+            3,
+            0.0,
+        )
+        .expect("shipped fly-cylinder row parses");
+        let ParticleSystem::FlyCylinder(cylinder) = &system else {
+            panic!("щит строится как FlyCylinder: {system:?}");
+        };
+        // Счёт эмиттеров: (int)(1.0·2 + 5) = 7.
+        assert_eq!(cylinder.emitter_count(), 7);
+        assert_eq!(system.life_time(), None, "долгоживущий -- конца нет");
+        assert!(!system.is_exhausted(1000.0), "слот 4 -- всегда ноль");
+        // До старта хвостов нет.
+        assert_eq!(system.particle_count(), 0);
+    }
+
+    /// ⭐ W3.11: искры летают ВНУТРИ цилиндра (слот 10 `sub_4D5090`: угол
+    /// rand01·2π, высота rand01·Height, вертикальная скорость
+    /// ±(VelH·(1+rand01·0.2)) -- монета, угловая ±(VelAlpha·(1+rand01·0.3));
+    /// тик `sub_4D4190`: позиция = origin + (cos·Radius, sin·Radius, height),
+    /// отскок от [0, Height] зеркалом с разворотом скорости). Хвост -- точки
+    /// каждые PartDeltat до TailPartNum.
+    #[test]
+    fn a_fly_cylinder_sparks_bounce_inside_the_cylinder() {
+        // Короткий хвост для ручного просчёта: 1 эмиттер в колонке -> 6 штук,
+        // хвост 3 точки каждые 0.1 с.
+        let row = def(
+            "FlyCylinderEffect",
+            "hit_energy_sparks",
+            &[
+                "1.0",
+                "2.0",
+                "1",
+                "3",
+                "0.05",
+                "1.0",
+                "3.0",
+                "0.1",
+                "0.4, 0.6, 1.0",
+            ],
+        );
+        let mut system =
+            ParticleSystem::from_def(&row, [5.0, 0.0, 10.0], [5.0, 0.0, 10.0], 1.0, 3, 0.0)
+                .expect("short fly-cylinder row parses");
+        system.update(0.0);
+        // Долгий тик: высоты отскакивают, но остаются в [0, Height].
+        system.update(50.0);
+        let sprites = system.sprites(50.0);
+        assert!(!sprites.is_empty());
+        assert_eq!(system.particle_count(), sprites.len());
+        for sprite in &sprites {
+            let dx = sprite.position[0] - 5.0;
+            let dy = sprite.position[1];
+            assert!(
+                (dx * dx + dy * dy - 1.0).abs() < 1e-3,
+                "искра на стенке цилиндра: {:?}",
+                sprite.position
+            );
+            assert!(
+                sprite.position[2] >= 10.0 - 1e-3 && sprite.position[2] <= 12.0 + 1e-3,
+                "высота в [0, Height]: {:?}",
+                sprite.position
+            );
+            assert_eq!(sprite.orientation, SpriteOrientation::Billboard);
+            assert!((sprite.size - 0.05).abs() < 1e-6, "PartSize");
+            assert_eq!(sprite.color, [0.4, 0.6, 1.0, 1.0], "Color, альфа 1");
+        }
+        // И через час -- жив (LONG_LIVED).
+        system.update(3600.0);
+        assert!(!system.is_exhausted(3600.0));
+        assert!(!system.sprites(3600.0).is_empty());
     }
 }

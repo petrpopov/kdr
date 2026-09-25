@@ -1793,6 +1793,64 @@ fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
 }
 
 /// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Обе шипнутые
+/// системы с `FlyCylinderEffect`-слоем (id 44, «летающий цилиндр» щита; LONG_LIVED)
+/// обязаны: (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
+/// (девять колонок `Radius Height MaxPartNum TailPartNum PartSize VelH VelAlpha
+/// PartDeltat Color`, Color -- вектор одной ячейкой). Sabotage: убрать
+/// `"FlyCylinderEffect"` из `ParticleSystem::implements_class` — недорисовка растёт,
+/// тест красный.
+#[test]
+fn every_shipped_fly_cylinder_system_gets_its_shield_sparks_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr-scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const FLY_CYLINDER_SYSTEMS: [&str; 2] = ["spc_shield", "spc_advanced_shield"];
+    let mut undrawn = 0usize;
+    let mut sparks = 0usize;
+    for system in FLY_CYLINDER_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let layers: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "FlyCylinderEffect")
+            .collect();
+        if layers.is_empty() {
+            undrawn += 1;
+            eprintln!(
+                "{system}: слои FlyCylinderEffect не проходят implements_class -- недорисовка"
+            );
+            continue;
+        }
+        for def in &layers {
+            sparks += 1;
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка FlyCylinderEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем с искрами щита: {undrawn} из 2"
+    );
+    assert_eq!(sparks, 2, "шипнуто ровно 2 слоя-цилиндра: {sparks}");
+}
+
+/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Обе шипнутые
 /// системы с `LineBallEffect`-слоем (id 27, «шары электрической линии»; выстрельный и
 /// наземный маршруты) обязаны: (а) проходить `implements_class`; (б) строка слоя
 /// собирается `from_def` (колонки `Length Width PartLifeTime VelFactor`).
