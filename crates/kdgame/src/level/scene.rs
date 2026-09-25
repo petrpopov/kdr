@@ -30569,7 +30569,7 @@ impl GameScene {
         };
         let priority = self.sound_schemes.priority(event);
         self.sound
-            .play_body_cue(&scheme, &cue, priority, position, false);
+            .play_body_cue(&scheme, &cue, priority, position, false, false);
     }
 
     /// ⭐ Одна из четырёх реплик о составе отряда — событие строки `teammate`
@@ -30672,7 +30672,7 @@ impl GameScene {
             // строка плоская (`+0x45 = 1`), приоритет — колонка `Priority` (у всех четырёх — 30).
             let priority = self.sound_schemes.priority(event);
             self.sound
-                .play_body_cue(&scheme, &cue, priority, [0.0; 3], true);
+                .play_body_cue(&scheme, &cue, priority, [0.0; 3], true, false);
         }
     }
 
@@ -31291,7 +31291,7 @@ impl GameScene {
         };
         let priority = self.sound_schemes.priority(line.row);
         self.sound
-            .play_body_cue(&scheme, &cue, priority, position, line.flat);
+            .play_body_cue(&scheme, &cue, priority, position, line.flat, false);
     }
 
     /// ⭐ Наблюдатель `ObserverId::CAMPAIGN_DEATHS` — кампании сообщают о смерти ПО ШИНЕ, и в тот
@@ -45229,6 +45229,11 @@ impl GpuScene for GameScene {
         // ⭐ ≙ насос `sub_44A6A0`: очередь реплик отряда — единственная, где следующая ждёт, пока
         // доиграет предыдущая. Рядом с `reap`, потому что это тот же кадровый шаг звука.
         self.sound.pump_voice_queue();
+        // ⭐ W4a ≙ тикер пула болтовни `sub_44A570` — соседняя строка оригинала: тоже кадровый
+        // шаг звука, но ПЕРИОДИЧЕСКИЙ (дедлайн `*(this+17)`), а не последовательный. Пул
+        // заводится швом `SoundBridge::set_cycled_chatter`; пока живой наполнятор не снят
+        // (UNRESOLVED-3), тик без пула — тихий no-op.
+        self.sound.pump_cycled_chatter(now);
         // ⭐ ≙ `sub_583630`: ствол нужного калибра оказался в активной руке — тело говорит об этом
         // один раз. Рядом с очередью по той же причине: это кадровый шаг звука.
         self.check_weapon_voices();

@@ -347,6 +347,18 @@
   (`step sounds`+`sounds/units/…`), `equipment.txt:use_sound`, `tech.txt`
   `move_sound`/`lazy_sound`/`engine_sound`, таблица `logic_sounds.txt` (drag&drop, trade,
   quest, level-up), строка `hurt`.
+- **W4a: банки `charactercycled`/`charactercycled2d` и пул болтовни перенесены, живой
+  наполнятор пула — UNRESOLVED-3.** Развилка банков — вся: `sub_448930`/`sub_448890`
+  выбирают имя парой флагов записи пула (байт `+4` = 2D, `+5` = CYCLED) и уходят в общий
+  `sub_4489D0`; порт — `character_bank(flat, cycled)` 2×2. Тикер `sub_44A570`: дедлайн
+  `*(this+17)`, жребий `rand() % размер` с перебросом пока не сменится прошлая запись (пул
+  из одного имени не перебрасывают), следующий дедлайн с джиттером `(0.9+0.2·r)·период`;
+  порт — `SoundBridge::set_cycled_chatter`/`pump_cycled_chatter` (сеяный LCG вместо общего
+  `rand()` — детерминизм, честного совпадения потока не заявляем), тик стоит в кадровом шаге
+  рядом с очередью отряда. Пул = строка `random sound` схемы (`Scripts/species/sounds.txt`,
+  интервал после `=` — ПЕРИОД: 600 у `player`, 300 у прочих), но КТО заводит/тикает его в
+  оригинале — не найдено (UNRESOLVED-3, `recon-recruit-phrases.md`); шов в порту есть,
+  проводки НЕТ — до снятия UNRESOLVED пул молчит (запрет выдумывать).
 - **`gamelevel.seng:loambient`/`loambient2d` — блоки без потребителя (W4d, разведка
   закрыла пункт).** Конструктор объектного плеера `sub_40FC70` кэширует ТРИ рукоятки
   групп (`+80` `lodinamic`, `+84` `lodinamiccycled`, `+88` `loambient`), но

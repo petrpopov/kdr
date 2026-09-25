@@ -62,6 +62,33 @@ pub const GROUP_CHARACTER: &str = "character";
 /// `Scripts/species/sounds.txt`.
 pub const GROUP_CHARACTER_2D: &str = "character2d";
 
+/// The REPEATING (`repeat;`) twin of [`GROUP_CHARACTER`] — `sub_448930` (`0x448930`) picks it
+/// when its `cycled` argument is non-zero. `Scripts/Sound/character.seng`:
+/// `speech charactercycled { distance 20.0 100.0; repeat; use3D; }`.
+pub const GROUP_CHARACTER_CYCLED: &str = "charactercycled";
+
+/// The repeating non-positional bank — `sub_448890` (`0x448890`) with a non-zero `cycled`
+/// argument: `speech charactercycled2d { distance 20.0 49.0; repeat; no3D; }`.
+pub const GROUP_CHARACTER_CYCLED_2D: &str = "charactercycled2d";
+
+/// ⭐ **W4a: банк реплики персонажа по паре флагов (2D, CYCLED)** — вся развилка
+/// `sub_448930`/`sub_448890` (`0x448930`/`0x448890`): обе функции строят имя банка из
+/// ДВУХ своих битов и уходят в общий запуск `sub_4489D0` (разрешение группы слотом `+32`
+/// `Muffle::ISound`, эмиттер слотом `+8`, игра слотом `+16` с часами `sub_403A90`).
+///
+/// Источник флагов у тикеров пула (`sub_445AD0`/`sub_44A570`): байт `+4` записи пула — 2D,
+/// байт `+5` — CYCLED; `sub_448930(v4, v5)`/`sub_448890(v4, v5)` получают второй как свой
+/// аргумент `a2`.
+#[must_use]
+pub fn character_bank(flat: bool, cycled: bool) -> &'static str {
+    match (flat, cycled) {
+        (false, false) => GROUP_CHARACTER,
+        (false, true) => GROUP_CHARACTER_CYCLED,
+        (true, false) => GROUP_CHARACTER_2D,
+        (true, true) => GROUP_CHARACTER_CYCLED_2D,
+    }
+}
+
 /// Third group the object player caches (`+88`, `sub_40FC70`). No branch of `sub_410060` selects
 /// it, so nothing in the port emits with it either; named here because the constructor proves the
 /// handle is taken.
@@ -750,6 +777,62 @@ pub struct SoundBridge {
     /// (`sub_449F70`) и очищается насосом, когда голос доиграл. Без звуковой системы реплика
     /// считается «доигравшей мгновенно» — тот же договор, что у очереди отряда ниже.
     currents: std::collections::BTreeMap<String, CurrentVoice>,
+    /// ⭐ **W4a ≙ пул случайной болтовни `sub_44A570`** (запись `random sound` схемы
+    /// `Scripts/species/sounds.txt`, интервал после `=` — ПЕРИОД, не процент). Очередь отряда
+    /// выше — ПОСЛЕДОВАТЕЛЬНАЯ (`sub_44A6A0` доигрывает), а этот пул — ПЕРИОДИЧЕСКИЙ: тик
+    /// по дедлайну бросает `rand() % размер`, перебрасывает пока не сменится прошлая запись
+    /// (кроме пула из одного имени) и играет её в банке [`character_bank`] с флагом
+    /// `cycled = true`. Заводится швом [`SoundBridge::set_cycled_chatter`]; кто его
+    /// наполняет в живой игре — UNRESOLVED-3 (`recon-recruit-phrases.md`), проводки выдумано
+    /// не было.
+    cycled_chatter: Option<CycledChatter>,
+}
+
+/// ⭐ **W4a ≙ состояние тикера `sub_44A570`:** период `*(this+3)`, прошлый индекс
+/// `*(this+4)` (`-1` = ещё не играли), байты `+4`/`+5` — флаги 2D/CYCLED, дедлайн
+/// `*(this+17)` («когда снова можно»), записи `*(this+5)..*(this+6)` по 12 байт — имена cue.
+///
+/// Жребий — СВОЙ сеяный LCG (тот же MSVC-генератор, что у частиц `level::particles`):
+/// оригинал крутит общий `rand()`, последовательность которого зависит от всей игры до того,
+/// поэтому честное совпадение потока невозможно и не заявляется — заявляется детерминизм
+/// порта для тестов и захвата.
+struct CycledChatter {
+    /// Имена cue в порядке файла; `sounds/units/<имя>.wav` строит [`unit_variant_path`].
+    names: Vec<String>,
+    /// Период в секундах («=600» клетки `random sound` у `player`).
+    interval: f32,
+    /// Байт `+4` пула: плоская ветка — `sub_448890`, позиционная — `sub_448930`.
+    flat: bool,
+    /// Позиция тела для позиционного банка; у плоского не читается.
+    position: [f32; 3],
+    /// `*(this+4)`: индекс прошлой записи, `None` = `-1`.
+    last: Option<usize>,
+    /// `*(this+17)`: время следующего жребия.
+    next_at: f32,
+    /// Сеяный генератор жребия и джиттера.
+    rng: CycledRng,
+}
+
+/// MSVC `rand()` — тот же 32-битный LCG с выходом из бит 16..30, что и `level::particles::Rng`
+/// (скопирован, а не переиспользован, чтобы не тянуть level-слой в logic).
+#[derive(Clone, Debug)]
+struct CycledRng(u32);
+
+impl CycledRng {
+    const fn new(seed: u32) -> Self {
+        Self(seed)
+    }
+
+    /// `rand()`: 0..=32767.
+    fn next_u15(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(214_013).wrapping_add(2_531_011);
+        (self.0 >> 16) & 0x7FFF
+    }
+
+    /// `rand()/32768` — в [0,1); джиттер дедлайна.
+    fn unit(&mut self) -> f32 {
+        self.next_u15() as f32 * 0.000_030_517_578
+    }
 }
 
 /// Слот «что звучит сейчас» одного банка — запись оригинала `+0x20` байтами наружу.
@@ -792,6 +875,7 @@ impl Default for SoundBridge {
             voice_log: Vec::new(),
             ui_log: Vec::new(),
             currents: std::collections::BTreeMap::new(),
+            cycled_chatter: None,
         }
     }
 }
@@ -874,8 +958,9 @@ impl SoundBridge {
     /// группа не резолвится) — это `sub_445BA0 == 0`: текущая реплика продолжает звучать и
     /// остаётся в слоте, новая не запоминается.
     ///
-    /// `flat` выбирает группу байтом `+0x45` записи: плоская — [`GROUP_CHARACTER_2D`]
-    /// (`sub_448890`), позиционная — [`GROUP_CHARACTER`] с позицией тела (`sub_448930`).
+    /// `flat` и `cycled` выбирают группу байтами записи: плоская — ветку `sub_448890`,
+    /// позиционная — `sub_448930`, а внутри них флаг `cycled` — повторяющийся банк
+    /// `charactercycled[2d]` против обычного `character[2d]` ([`character_bank`], W4a).
     /// Возвращает, заиграла ли реплика.
     pub fn play_body_cue(
         &mut self,
@@ -884,6 +969,7 @@ impl SoundBridge {
         priority: i32,
         position: [f32; 3],
         flat: bool,
+        cycled: bool,
     ) -> bool {
         let bank = scheme.to_ascii_lowercase();
         // (1) гейт приоритета — до всякого жребия, сравнение строгое, как у оригинала.
@@ -897,11 +983,7 @@ impl SoundBridge {
             return false;
         };
         // (3) запуск.
-        let group = if flat {
-            GROUP_CHARACTER_2D
-        } else {
-            GROUP_CHARACTER
-        };
+        let group = character_bank(flat, cycled);
         let mut voice = None;
         let started = match muffle::Sound::with(|sound| {
             sound.create_emitter_variant(group, &variant)
@@ -1008,6 +1090,88 @@ impl SoundBridge {
             self.current.as_ref().map(|voice| voice.variant.as_str()),
             self.queue.len(),
         )
+    }
+
+    /// ⭐ **W4a ≙ завод пула болтовни:** имена cue из клетки `random sound` схемы, период
+    /// после `=`, флаг `2d:`/`3d:` клетки и позиция тела. Дедлайн первого жребия — сейчас
+    /// (`*(this+17)` стартует нулём), прошлый индекс — «не играли» (`-1`).
+    ///
+    /// Живой наполнятор этого шва — UNRESOLVED-3 (кто тикает пул `sub_44A570` в оригинале,
+    /// не найден); до его решения пул заводят тесты и диагностика.
+    pub fn set_cycled_chatter(
+        &mut self,
+        names: &[&str],
+        interval: f32,
+        flat: bool,
+        position: [f32; 3],
+        seed: u32,
+    ) {
+        self.cycled_chatter = Some(CycledChatter {
+            names: names.iter().map(|name| (*name).to_owned()).collect(),
+            interval,
+            flat,
+            position,
+            last: None,
+            next_at: 0.0,
+            rng: CycledRng::new(seed),
+        });
+    }
+
+    /// ⭐ **W4a ≙ тик `sub_44A570`:** дедлайн `*(this+17)` истёк — бросить `rand() % размер`,
+    /// перебрасывать пока выпал прошлая запись (пул из одного имени не перебрасывают:
+    /// `if (v4 == 1) break`), сыграть выбор в банке [`character_bank`] с флагом пула и
+    /// назначить следующий дедлайн с джиттером `(0.9 + 0.2·rand01)·период` (форма
+    /// `(часы·0.2 + 0.9)·период + дедлайн` оригинала; его «часы» — не копируем точно,
+    /// это джиттер, а не расписание).
+    ///
+    /// Игра идёт МИМО приоритетного арбитража [`Self::play_body_cue`]: у тикера нет ни кубика
+    /// процента, ни приоритета — запись пула уже «выиграла» тем, что наступил её срок. Запуск
+    /// — тот же `sub_4489D0`: погасить прежний голос этого игрока (`sub_449F70`), зажечь новый.
+    pub fn pump_cycled_chatter(&mut self, now: f32) {
+        let Some(pool) = self.cycled_chatter.as_mut() else {
+            return;
+        };
+        if pool.names.is_empty() || now < pool.next_at {
+            return;
+        }
+        let len = pool.names.len();
+        let mut index = pool.rng.next_u15() as usize % len;
+        if let Some(last) = pool.last {
+            // `while (*(this+4) != -1) { if (v4 == 1) break; if (i != last) break; i = rand()%v4; }`
+            let mut guard = 0;
+            while len > 1 && index == last && guard < 64 {
+                index = pool.rng.next_u15() as usize % len;
+                guard += 1;
+            }
+        }
+        let variant = unit_variant_path(&pool.names[index]);
+        let flat = pool.flat;
+        let position = pool.position;
+        pool.last = Some(index);
+        let jitter = (0.9 + 0.2 * pool.rng.unit()) * pool.interval;
+        pool.next_at += jitter.max(0.0);
+
+        // sub_4489D0: прежний голос этого банка гасится, новый занимает его место. Голос
+        // паркуется как у любой реплики порта: эмиттер muffle обязан пережить звук.
+        let group = character_bank(flat, true);
+        let voice = match muffle::Sound::with(|sound| sound.create_emitter_variant(group, &variant))
+        {
+            Some(Some(mut emitter)) => {
+                if !flat {
+                    emitter.set_position(muffle::Vec3::new(position[0], position[1], position[2]));
+                }
+                emitter.play();
+                Some(emitter)
+            }
+            _ => None,
+        };
+        if let Some(voice) = voice {
+            self.active.push(voice);
+        }
+        if self.voice_log.len() == VOICE_LOG_LIMIT {
+            self.voice_log.remove(0);
+        }
+        self.voice_log.push(variant);
     }
 
     /// Тестовый и диагностический шов: последние реплики очереди в порядке запуска.
@@ -1647,5 +1811,101 @@ mod tests {
         assert_eq!(bridge.parked(), 1);
 
         muffle::Sound::shutdown();
+    }
+
+    // -----------------------------------------------------------------------
+    // W4a: charactercycled / charactercycled2d — банк 2×2 и пул болтовни
+    // -----------------------------------------------------------------------
+
+    /// ⭐ W4a: `sub_448930`/`sub_448890` выбирают банк парой флагов (2D, CYCLED) — все четыре
+    /// угла таблицы, именами шипнутого `character.seng` (у всех четырёх блоков есть `repeat`
+    /// только у cycled-пар).
+    #[test]
+    fn character_bank_flags_pick_the_four_shipped_banks() {
+        assert_eq!(character_bank(false, false), GROUP_CHARACTER);
+        assert_eq!(character_bank(false, true), GROUP_CHARACTER_CYCLED);
+        assert_eq!(character_bank(true, false), GROUP_CHARACTER_2D);
+        assert_eq!(character_bank(true, true), GROUP_CHARACTER_CYCLED_2D);
+        // Плоская ветка — ДРУГОЙ банк, и cycled — тоже: все четыре различны.
+        let all = [
+            character_bank(false, false),
+            character_bank(false, true),
+            character_bank(true, false),
+            character_bank(true, true),
+        ];
+        for i in 0..all.len() {
+            for j in (i + 1)..all.len() {
+                assert_ne!(all[i], all[j]);
+            }
+        }
+    }
+
+    /// ⭐ W4a: жребий `sub_44A570` — из пула в ДВА имени за несколько тиков звучат ОБА, и одно
+    /// и то же имя не звучит дважды подряд (переброс `while (i != last)` оригинала при
+    /// размере пула 2 вырождается в строгое чередование).
+    #[test]
+    fn cycled_chatter_covers_the_whole_pool_and_never_repeats() {
+        let mut bridge = SoundBridge::default();
+        bridge.set_cycled_chatter(
+            &["hacker/rs_01", "hacker/rs_02"],
+            1.0,
+            false,
+            [3.0, 0.0, 5.0],
+            7,
+        );
+        // Тот же поток тиков, что и живая сцена: каждый кадр зовут насос с текущим временем.
+        for step in 0..12 {
+            bridge.pump_cycled_chatter(step as f32 * 2.0);
+        }
+        let log: Vec<&str> = bridge.voice_log().iter().map(String::as_str).collect();
+        assert!(log.contains(&"sounds/units/hacker/rs_01.wav"));
+        assert!(log.contains(&"sounds/units/hacker/rs_02.wav"));
+        // Строгое чередование пула из двух: никакая реплика не идёт за самой собой.
+        for pair in log.windows(2) {
+            assert_ne!(pair[0], pair[1], "the pool must re-roll a repeat");
+        }
+    }
+
+    /// ⭐ W4a: детерминизм — один и тот же сеянный генератор даёт одинаковую последовательность
+    /// (жребий оригинала — общий `rand()`; порт держит СВОЙ LCG на пул, как частицы на систему).
+    #[test]
+    fn cycled_chatter_is_seed_deterministic() {
+        let run = |seed: u32| -> Vec<String> {
+            let mut bridge = SoundBridge::default();
+            bridge.set_cycled_chatter(&["a/x_01", "b/y_02", "c/z_03"], 1.0, true, [0.0; 3], seed);
+            for step in 0..8 {
+                bridge.pump_cycled_chatter(step as f32 * 2.0);
+            }
+            bridge.voice_log().to_vec()
+        };
+        assert_eq!(run(1234), run(1234));
+        assert_ne!(run(1234), run(4321));
+    }
+
+    /// Пул без имён и не заведённый пул молчат; интервал отодвигает следующий жребий (пул не
+    /// строчит очередью, а ждёт своего срока, как `sub_44A570` с его `*(this+17)` дедлайном).
+    #[test]
+    fn cycled_chatter_waits_for_its_deadline() {
+        let mut bridge = SoundBridge::default();
+        // Не заведён — тишина.
+        bridge.pump_cycled_chatter(100.0);
+        assert!(bridge.voice_log().is_empty());
+
+        bridge.set_cycled_chatter(&["a/x_01"], 60.0, false, [0.0; 3], 1);
+        bridge.pump_cycled_chatter(0.0);
+        assert_eq!(bridge.voice_log().len(), 1, "the first deadline is now");
+        // Интервал 60 секунд: до его истечения — ни одного нового запуска.
+        for t in [1.0_f32, 10.0, 30.0, 59.0] {
+            bridge.pump_cycled_chatter(t);
+        }
+        assert_eq!(
+            bridge.voice_log().len(),
+            1,
+            "a 60-second pool stays silent before its deadline"
+        );
+        // Пул из ОДНОГО имени перебрасывать нечего: играется то же имя (ветка `if (v4 == 1) break`).
+        bridge.pump_cycled_chatter(61.0);
+        assert_eq!(bridge.voice_log().len(), 2);
+        assert_eq!(bridge.voice_log()[0], bridge.voice_log()[1]);
     }
 }
