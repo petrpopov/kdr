@@ -3645,6 +3645,186 @@ impl FlyCylinderSystem {
     }
 }
 
+/// ⭐ W3.11: `LightningEffect` (id 37) -- «молния» электровинтовки (система
+/// `trace_lightning`). Разведка (ctor `sub_4DC780` снят дизассемблером idalib;
+/// vtable `0x68B47C`; фабрика SHOT `sub_49F010` case 0x25 -- БЕЗ ветки полёта:
+/// выстрельный ответ нулевой, «мгновенный прилёт»):
+///
+/// * **парсер `sub_4CAFC0` case 37**: колонки `BranchNum SegmentLength Width
+///   LifeTime`; пак: +1C BranchNum, +20 SegmentLength, +24 Width, +28 LifeTime.
+/// * **ctor `sub_4DC780`**: from→+78, to→+80, dist→+94, BranchNum→+9C,
+///   счёт сегментов `(int)(dist/SegmentLength)`→+A0, точек `BranchNum·счёт`→+18,
+///   Width→+98, LifeTime→+90; буферы по 12 байт на точку.
+/// * **слот 10 `sub_4DE830`** (старт): старт-часы +116; ВСЕ ветви стартуют
+///   ОДИНАКОВОЙ ПРЯМОЙ: точка(i, j) = `from + dir·dist·(j+1)/счёт` (j = 0..счёт−1,
+///   соседние точки на расстоянии SegmentLength).
+/// * **слот 1 `sub_4DE3F0`** (тик): КАЖДАЯ точка ежетиково джиттерится
+///   `(1−2·rand01)·0.3` по каждой оси (три жребия); последние 35% жизни -- серый
+///   фейд `(L−t)/(0.35·L)·255` во все каналы (цвет один на всю молнию).
+/// * **слот 4 `sub_4A1FD0`**: байт +192 при `t ≥ LifeTime`.
+///
+/// ⚠️ [ВЫВ] Слот 12 (драу-преп, `sub_4DDC10`) не декомпилируется: порт рисует
+/// ветви сегментами `SpriteOrientation::Segment` (полуширина = колонка Width --
+/// по аналогии с `LineEffect`), точная полоса/UV оригинала не сняты.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LightningSystem {
+    /// `BranchNum` (ctor +9C).
+    branches: usize,
+    /// Счёт сегментов `(int)(dist/SegmentLength)` (ctor +A0).
+    segments: usize,
+    /// `Width` -- полуширина сегмента (ctor +98).
+    width: f32,
+    /// `LifeTime` (ctor +90).
+    life_time: f32,
+    from: [f32; 3],
+    /// `dir = normalize(to − from)` (слот 10 → +A8).
+    dir: [f32; 3],
+    /// `SegmentLength` -- шаг точек вдоль прямой (слот 10).
+    step: f32,
+    /// Текущие точки ветвей (джиттер тика поверх прямой базы слота 10).
+    points: Vec<[f32; 3]>,
+    /// Старт-часы (слот 10, первым тиком). `None` -- ветви не построены.
+    started_at: Option<f32>,
+    rng: Rng,
+}
+
+impl LightningSystem {
+    #[must_use]
+    pub fn new(
+        branches: usize,
+        segment_length: f32,
+        width: f32,
+        life_time: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+        seed: u32,
+    ) -> Self {
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let norm = distance.max(f32::EPSILON);
+        let dir = [dx / norm, dy / norm, dz / norm];
+        let segments = if segment_length > 0.0 {
+            (distance / segment_length) as usize
+        } else {
+            0
+        };
+        Self {
+            branches: branches.max(1),
+            segments,
+            width,
+            life_time,
+            from,
+            dir,
+            step: segment_length,
+            points: Vec::new(),
+            started_at: None,
+            rng: Rng::new(seed),
+        }
+    }
+
+    /// Всего точек ветвей `BranchNum·счёт` (ctor +18) -- тестовый шов.
+    #[must_use]
+    pub fn point_count(&self) -> usize {
+        self.branches * self.segments
+    }
+
+    /// Слот 4 (`sub_4A1FD0`, байт +192): взводится тиком при `t ≥ LifeTime`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.life_time)
+    }
+
+    /// Тик `sub_4DE3F0`: прямая база при старте, затем ежетиковый джиттер ±0.3.
+    pub fn update(&mut self, now: f32) {
+        let start = match self.started_at {
+            Some(start) => start,
+            None => {
+                self.started_at = Some(now);
+                now
+            }
+        };
+        if now - start >= self.life_time {
+            return;
+        }
+        if self.points.is_empty() {
+            // Слот 10: точка(i, j) = from + dir·dist·(j+1)/счёт -- прямая база;
+            // соседние точки на расстоянии SegmentLength (счёт = dist/SegmentLength).
+            self.points.reserve(self.branches * self.segments);
+            for _ in 0..self.branches {
+                for j in 0..self.segments {
+                    let along = (j + 1) as f32 * self.step;
+                    self.points.push([
+                        self.from[0] + self.dir[0] * along,
+                        self.from[1] + self.dir[1] * along,
+                        self.from[2] + self.dir[2] * along,
+                    ]);
+                }
+            }
+            return;
+        }
+        // Тик: три жребия (1−2·rand01)·0.3 на каждую точку.
+        for point in &mut self.points {
+            point[0] += self.rng.signed_unit() * 0.3;
+            point[1] += self.rng.signed_unit() * 0.3;
+            point[2] += self.rng.signed_unit() * 0.3;
+        }
+    }
+
+    /// Ветви-ломаные: сегменты `from→p0→p1→…` каждой ветви (полуширина Width);
+    /// цвет -- серый фейд последних 35% жизни.
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let Some(start) = self.started_at else {
+            return Vec::new();
+        };
+        let elapsed = now - start;
+        if elapsed >= self.life_time || self.points.is_empty() {
+            return Vec::new();
+        }
+        let gray = if elapsed > self.life_time * 0.65 {
+            ((self.life_time - elapsed) / (self.life_time * 0.35)).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let color = [gray; 4];
+        let mut sprites = Vec::with_capacity(self.branches * self.segments);
+        let stride = self.segments;
+        for branch in 0..self.branches {
+            let mut previous = self.from;
+            for point in &self.points[branch * stride..(branch + 1) * stride] {
+                let mid = [
+                    (previous[0] + point[0]) * 0.5,
+                    (previous[1] + point[1]) * 0.5,
+                    (previous[2] + point[2]) * 0.5,
+                ];
+                let dx = point[0] - previous[0];
+                let dy = point[1] - previous[1];
+                let dz = point[2] - previous[2];
+                sprites.push(ParticleSprite {
+                    position: mid,
+                    size: (dx * dx + dy * dy + dz * dz).sqrt(),
+                    color,
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Segment {
+                        axis: self.dir,
+                        length: (dx * dx + dy * dy + dz * dz).sqrt(),
+                        width_first: self.width,
+                        width_second: self.width,
+                    },
+                });
+                previous = *point;
+            }
+        }
+        sprites
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.started_at.map_or(0, |_| self.branches * self.segments)
+    }
+}
+
 /// ⭐ W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
 /// модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут
 /// НЕ текстуру: `item.skel` -- скелет, соседняя колонка -- скин `what_is.skin`).
@@ -3940,6 +4120,8 @@ pub enum ParticleSystem {
     LineBall(LineBallSystem),
     /// ⭐ W3.11: id 44 -- «летающий цилиндр» щита (LONG_LIVED).
     FlyCylinder(FlyCylinderSystem),
+    /// ⭐ W3.11: id 37 -- «молния» электровинтовки (ветви-ломаные).
+    Lightning(LightningSystem),
     /// ⭐ W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
@@ -3998,6 +4180,8 @@ impl ParticleSystem {
                 | "LineBallEffect"
                 // ⭐ W3.11: летающий цилиндр щита.
                 | "FlyCylinderEffect"
+                // ⭐ W3.11: молния электровинтовки.
+                | "LightningEffect"
                 // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
                 // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
@@ -4385,6 +4569,17 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
+            // ⭐ W3.11 id 37: молния -- ctor `sub_4DC780`; колонки `BranchNum
+            // SegmentLength Width LifeTime`; счёт сегментов (int)(dist/SegmentLength).
+            "LightningEffect" => Some(Self::Lightning(LightningSystem::new(
+                def.param(0).unwrap_or(1.0).max(1.0) as usize,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                origin,
+                to,
+                seed,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -4439,6 +4634,7 @@ impl ParticleSystem {
             Self::Shield(system) => system.update(now),
             Self::LineBall(system) => system.update(now),
             Self::FlyCylinder(system) => system.update(now),
+            Self::Lightning(system) => system.update(now),
             Self::ModelTracer(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
@@ -4470,6 +4666,7 @@ impl ParticleSystem {
             Self::Shield(system) => system.sprites(now),
             Self::LineBall(system) => system.sprites(now),
             Self::FlyCylinder(system) => system.sprites(now),
+            Self::Lightning(system) => system.sprites(now),
             Self::ModelTracer(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
@@ -4512,6 +4709,7 @@ impl ParticleSystem {
             Self::Shield(system) => system.particle_count(),
             Self::LineBall(system) => system.particle_count(),
             Self::FlyCylinder(system) => system.particle_count(),
+            Self::Lightning(system) => system.particle_count(),
             Self::ModelTracer(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
@@ -4560,6 +4758,8 @@ impl ParticleSystem {
             Self::LineBall(_) => None,
             // ⭐ W3.11: летающий цилиндр -- LONG_LIVED, конца нет (слот 4 -- ноль).
             Self::FlyCylinder(_) => None,
+            // ⭐ W3.11: молния живёт LifeTime (слот 4 -- тот же порог).
+            Self::Lightning(system) => Some(system.life_time),
             // ⭐ W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
             // жизни нет.
             Self::ModelTracer(_) => None,
@@ -4587,6 +4787,7 @@ impl ParticleSystem {
             Self::RotateSpot2(system) => system.is_exhausted(now),
             Self::Shield(system) => system.is_exhausted(now),
             Self::LineBall(system) => system.is_exhausted(now),
+            Self::Lightning(system) => system.is_exhausted(now),
             Self::ModelTracer(system) => system.is_exhausted(now),
             _ => false,
         }
@@ -4639,6 +4840,7 @@ impl ParticleSystem {
             | Self::Shield(_)
             | Self::LineBall(_)
             | Self::FlyCylinder(_)
+            | Self::Lightning(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -4672,6 +4874,7 @@ impl ParticleSystem {
             | Self::Shield(_)
             | Self::LineBall(_)
             | Self::FlyCylinder(_)
+            | Self::Lightning(_)
             | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
@@ -4967,6 +5170,8 @@ mod tests {
             "LineBallEffect",
             // ⭐ W3.11: летающий цилиндр щита.
             "FlyCylinderEffect",
+            // ⭐ W3.11: молния электровинтовки.
+            "LightningEffect",
             // ⭐ W3.7: круговой хвост.
             "TailCircleEffect",
             // ⭐ W3.6: хвост гранаты по дуге.
@@ -6475,5 +6680,90 @@ mod tests {
         system.update(3600.0);
         assert!(!system.is_exhausted(3600.0));
         assert!(!system.sprites(3600.0).is_empty());
+    }
+    /// ⭐ W3.11: шипнутая строка `trace_lightning`, слой `LightningEffect` (verbatim).
+    fn lightning_row() -> EffectDef {
+        def(
+            "LightningEffect",
+            "tracer_lightning",
+            &["3", "2.0", "0.3", "1.0"],
+        )
+    }
+
+    /// ⭐ W3.11: «молния» парсит СВОИ колонки `BranchNum SegmentLength Width
+    /// LifeTime` (парсер case 36... 37; пак +1C..+28) и режет дистанцию на сегменты
+    /// `SegmentLength` (ctor `sub_4DC780`: счёт точек = BranchNum·(int)(dist/
+    /// SegmentLength)). id 37 -- только SHOT, и фабрика отвечает НУЛЁМ
+    /// («мгновенный прилёт», `sub_49F010` case 0x25 ветки полёта не имеет).
+    #[test]
+    fn a_lightning_row_parses_its_columns_and_slices_the_distance() {
+        assert!(ParticleSystem::implements_class("LightningEffect"));
+        assert!(OverloadIds::SHOT.contains(&37), "id 37 в SHOT");
+        for (name, set) in [
+            ("GROUND", OverloadIds::GROUND.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(!set.contains(&37), "id 37 не входит в {name}");
+        }
+        let system =
+            ParticleSystem::from_def(&lightning_row(), [0.0; 3], [10.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped lightning row parses");
+        let ParticleSystem::Lightning(bolt) = &system else {
+            panic!("молния строится как Lightning: {system:?}");
+        };
+        // 10 юнитов при SegmentLength=2 -> 5 сегментов, ветвей 3: точек 15.
+        assert_eq!(bolt.point_count(), 3 * 5);
+        assert_eq!(system.life_time(), Some(1.0));
+        assert!(system.sprites(0.0).is_empty(), "до старта пусто");
+    }
+
+    /// ⭐ W3.11: ветви-ломаные (слот 10 `sub_4DE830`: ВСЕ ветви стартуют ПРЯМОЙ
+    /// from + dir·dist·(j+1)/count; тик `sub_4DE3F0`: каждая точка ежетиково
+    /// джиттерится `±0.3` по осям); последний 35% жизни -- серый фейд
+    /// `(L−t)/(0.35·L)`; конец -- слот 4 `sub_4A1FD0` при `t ≥ LifeTime`.
+    #[test]
+    fn a_lightning_jitters_its_branches_and_fades_at_the_tail_of_its_life() {
+        let mut system =
+            ParticleSystem::from_def(&lightning_row(), [0.0; 3], [10.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped lightning row parses");
+        system.update(0.0);
+        system.update(0.5);
+        let sprites = system.sprites(0.5);
+        // 3 ветви × 5 сегментов (from → p1 → ... → p5).
+        assert_eq!(sprites.len(), 3 * 5, "сегментов BranchNum·count");
+        for sprite in &sprites {
+            let SpriteOrientation::Segment {
+                axis,
+                length,
+                width_first,
+                width_second,
+            } = sprite.orientation
+            else {
+                panic!("молния -- сегменты: {:?}", sprite.orientation);
+            };
+            assert!((axis[0] - 1.0).abs() < 1e-5, "ось вдоль выстрела: {axis:?}");
+            // База сегмента 2.0, но ежетиковый джиттер ±0.3 по трём осям с обеих
+            // точек расшатывает длину до ~±1.04.
+            assert!(
+                (length - 2.0).abs() <= 0.6 * 3.0f32.sqrt() + 1e-3,
+                "длина сегмента = SegmentLength ± двойной джиттер: {length}"
+            );
+            assert!((width_first - 0.3).abs() < 1e-6);
+            assert!((width_second - 0.3).abs() < 1e-6);
+            // Джиттер ±0.3 по осям: точки у прямой (перпендикуляр ≤ 0.3+eps).
+            assert!(sprite.position[1].abs() <= 0.3 + 1e-4);
+            assert!(sprite.position[2].abs() <= 0.3 + 1e-4);
+            assert!((sprite.color[0] - 1.0).abs() < 1e-6, "до фейда -- белый");
+        }
+        // Фейд: t=0.9, L=1.0: серый = (1−0.9)/0.35 ≈ 0.2857.
+        system.update(0.9);
+        let fading = system.sprites(0.9);
+        assert!((fading[0].color[0] - (1.0 - 0.9) / 0.35).abs() < 1e-4);
+        // Конец: t ≥ LifeTime -- слот 4 (байт +192).
+        system.update(1.0);
+        assert!(system.is_exhausted(1.0));
+        assert!(system.sprites(1.0).is_empty());
     }
 }
