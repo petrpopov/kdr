@@ -1774,6 +1774,220 @@ impl LineSystem {
     }
 }
 
+/// ⭐ W3.1: `TailEffect` (id 9) -- «хвост пули»: ДВУХТОЧЕЧНЫЙ класс выстрельного маршрута
+/// (`sub_49F010` case 9), курящий шлейф вдоль пути from→to, пока пуля летит.
+///
+/// Разведка (vtable `0x68B6FC`, объект 0xC4 байта):
+/// * **ctor `sub_4E4A10`**: from→+104, to→+116; `SizeBegin`·0.5→+144 и `SizeEnd`·0.5→+148
+///   (ПОЛОВИНЫ колонок, как у `MeatEffect`); полёт `|to−from|/VelFactor`→+164;
+///   `LifeTime`→+168, `Frequency`→+172; скорость `(to−from)/полёт`→+180; буферы на
+///   `ceil(Frequency · полёт)` затяжек. Колонки (позиционно): `SizeBegin SizeEnd VelFactor
+///   LifeTime Frequency`. Density НЕ входит: у ctor нет аргумента качества -- счёт затяжек
+///   это `Frequency·полёт`, а не `MaxPartNum·density`.
+/// * **слот 10 `sub_4E68D0`** (start, первый тик): старт-часы→+96, голова=from, последняя
+///   эмиссия→+176 (= старт).
+/// * **слот 1 `sub_4E5EC0`** (tick): голова = `from + скорость·(t − старт)`; пока
+///   `полёт > (t − старт)`: `n = floor(Frequency·(t − последняя эмиссия))`, рождения в
+///   моменты `последняя + i·шаг` В ТОЧКЕ, где голова была в момент рождения
+///   (позиция = голова_сейчас − скорость·(n−i)·шаг); каждой затяжке -- случайный кадр
+///   2×2 атласа (`(int)(rand01·4)`, draw-кейсы 0..3 = TL/TR/BL/BR). Обновление живых:
+///   размер = lerp(SizeBegin/2, SizeEnd/2, age/life); цвет = серый
+///   `(1 − age/life)·255` на ВСЕХ четырёх каналах (как `MeatEffect`); смерть по
+///   `age ≥ life`.
+/// * **слот 2 `sub_4E6A20`** (draw): звук в позицию головы; позиции/размеры/цвет/UV затяжек
+///   в буферы; затем слот 11.
+/// * **слот 11 `sub_4E5C20`**: билборд-билдер -- на каждую затяжку два треугольника,
+///   углы `pos ± размер·k·U ± размер·k·W` (U/W -- экранный базис из объекта `[this+8]`,
+///   k -- глобал спрайт-скейлов `dword_70ED88`, сосед `dword_70EDA0` = [`SPRITE_SCALE`]).
+///   У порта это [`SpriteOrientation::Billboard`].
+/// * **слот 4 `sub_4A1FD0`**: `return байт +192` -- «список затяжек пуст И полёт окончен».
+///
+/// ⚠️ [ВЫВ] Дрейф затяжек: тик сносит позицию шумовым полем
+/// (`pos += SizeEnd/2 · noise(pos) · dt · 3/LifeTime`, сэмплер `sub_4E6D10` -- трилинейная
+/// интерполяция решётки шумов контекста рендера, таблица в рантайме) -- таблица шума в
+/// бинаре отсутствует, дрейф не переносится: затяжки висят, где родились
+/// (`oracle/KNOWN_DIVERGENCES.md`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TailSystem {
+    /// `SizeBegin`·0.5 (ctor +144).
+    size_begin: f32,
+    /// `SizeEnd`·0.5 (ctor +148).
+    size_end: f32,
+    vel_factor: f32,
+    /// Жизнь ОТДЕЛЬНОЙ затяжки (не эффекта; ctor +168).
+    life_time: f32,
+    /// Рождений в секунду пути (ctor +172).
+    frequency: f32,
+    from: [f32; 3],
+    to: [f32; 3],
+    /// `(to − from) / полёт` (ctor +180): положение головы в момент t -- `from + vel·t`.
+    velocity: [f32; 3],
+    /// `|to − from| / VelFactor` (ctor +164) -- время полёта пули.
+    flight_time: f32,
+    /// Старт-часы (слот 10): первый тик стартует эффект, `None` -- ещё не тикал.
+    started_at: Option<f32>,
+    /// `this[44]` (+176): до какого момента рождения уже выданы.
+    emitted_until: f32,
+    puffs: Vec<TailPuff>,
+    rng: Rng,
+}
+
+/// Одна затяжка хвоста ≙ `TailParticle` (vtable `0x68B6F4`, узел 68 байт).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TailPuff {
+    birth: f32,
+    life: f32,
+    /// Где голова пули была в момент рождения; [ВЫВ] дрейф не переносится.
+    position: [f32; 3],
+    /// Кадр 2×2 атласа, жребий при рождении (`(int)(rand01·4)` в тике).
+    uv: [f32; 4],
+}
+
+impl TailSystem {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        size_begin: f32,
+        size_end: f32,
+        vel_factor: f32,
+        life_time: f32,
+        frequency: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+        seed: u32,
+    ) -> Self {
+        let mut velocity = [0.0f32; 3];
+        let distance = {
+            let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+            (dx * dx + dy * dy + dz * dz).sqrt()
+        };
+        // Оригинал делит вслепую; у порта защита от вырожденных строк (VelFactor ≤ 0 не
+        // шипнуто): полёт 0 = «не летит» -- ни одного рождения, эффект сразу исчерпан.
+        let flight_time = if vel_factor > 0.0 {
+            distance / vel_factor
+        } else {
+            0.0
+        };
+        if flight_time > 0.0 {
+            for (axis, delta) in
+                velocity
+                    .iter_mut()
+                    .zip([to[0] - from[0], to[1] - from[1], to[2] - from[2]])
+            {
+                *axis = delta / flight_time;
+            }
+        }
+        Self {
+            // ctor берёт ПОЛОВИНЫ обеих колонок размера (`this+36 = a8[7] * 0.5`).
+            size_begin: size_begin * 0.5,
+            size_end: size_end * 0.5,
+            vel_factor,
+            life_time,
+            frequency,
+            from,
+            to,
+            velocity,
+            flight_time,
+            started_at: None,
+            emitted_until: 0.0,
+            puffs: Vec::new(),
+            rng: Rng::new(seed),
+        }
+    }
+
+    /// Полёт пули `dist/VelFactor` (ctor +164) -- тестовый шов; прилёт УРОНА порт считает
+    /// из той же колонки в [`super::effects`] (`sub_49F010` case 9: `dist/VelFactor + eps`).
+    #[must_use]
+    pub fn flight_time(&self) -> f32 {
+        self.flight_time
+    }
+
+    /// Слот 4 (`sub_4A1FD0`, байт +192): список затяжек пуст И полёт окончен.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start > self.flight_time && self.puffs.is_empty())
+    }
+
+    pub fn update(&mut self, now: f32) {
+        // Слот 10 стартует первым тиком: старт-часы и последняя эмиссия -- «сейчас».
+        let start = match self.started_at {
+            Some(start) => start,
+            None => {
+                self.started_at = Some(now);
+                self.emitted_until = now;
+                now
+            }
+        };
+        let elapsed = now - start;
+        // Голова = from + скорость·(t − старт) (тик, поля +152..+160).
+        let head = [
+            self.from[0] + self.velocity[0] * elapsed,
+            self.from[1] + self.velocity[1] * elapsed,
+            self.from[2] + self.velocity[2] * elapsed,
+        ];
+        // Гейт эмиссии: `полёт > (t − старт)` -- пуля ещё летит. После прилёта счётчик
+        // эмиссии НЕ двигается: на дискретных тиках последний отрезок пути остаётся
+        // некуреным -- так у оригинала.
+        if self.flight_time > elapsed {
+            let since = now - self.emitted_until;
+            let due = (self.frequency * since).floor();
+            if due > 0.0 {
+                let step = since / due;
+                for i in 1..=due as usize {
+                    // Позиция затяжки = где голова была в момент её рождения:
+                    // голова_сейчас − скорость·(n−i)·шаг (тик, `sub_4E5EC0`).
+                    let back = (due - i as f32) * step;
+                    self.puffs.push(TailPuff {
+                        birth: self.emitted_until + i as f32 * step,
+                        life: self.life_time,
+                        position: [
+                            head[0] - self.velocity[0] * back,
+                            head[1] - self.velocity[1] * back,
+                            head[2] - self.velocity[2] * back,
+                        ],
+                        uv: atlas_quadrant(&mut self.rng),
+                    });
+                }
+                self.emitted_until = now;
+            }
+        }
+        // Смерть по age ≥ life; затяжки НЕ дрейфуют ([ВЫВ]: шумовое поле sub_4E6D10).
+        self.puffs.retain(|puff| now - puff.birth < puff.life);
+    }
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        self.puffs
+            .iter()
+            .filter(|puff| now - puff.birth <= puff.life)
+            .map(|puff| {
+                let age = (now - puff.birth).max(0.0);
+                let progress = if puff.life > 0.0 {
+                    (age / puff.life).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                // Размер линейно между ПОЛОВИНАМИ SizeBegin и SizeEnd (тик: `i[7]`).
+                let size = self.size_begin + (self.size_end - self.size_begin) * progress;
+                // Серое затухание на всех четырёх каналах: `(1 − age/life)·255` ARGB.
+                let brightness = 1.0 - progress;
+                ParticleSprite {
+                    position: puff.position,
+                    size,
+                    color: [brightness; 4],
+                    uv: puff.uv,
+                    orientation: SpriteOrientation::Billboard,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.puffs.len()
+    }
+}
+
 /// Подвид декали `MarkEffect` (id 31) -- дискриминатор, первая СТРОКА-параметр слоя
 /// ([ДИЗ] `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1923,6 +2137,8 @@ pub enum ParticleSystem {
     Meat(MeatSystem),
     /// id 1: трассер-линия между двумя точками.
     Line(LineSystem),
+    /// ⭐ W3.1: id 9 -- «хвост пули» (двухточечный, выстрельный маршрут).
+    Tail(TailSystem),
     /// id 31: декаль.
     Mark(MarkSystem),
 }
@@ -1960,6 +2176,8 @@ impl ParticleSystem {
                 | "ShootSmokeEffect"
                 | "MeatEffect"
                 | "LineEffect"
+                // ⭐ W3.1: хвост пули.
+                | "TailEffect"
                 | "MarkEffect"
         )
     }
@@ -2155,6 +2373,19 @@ impl ParticleSystem {
                 to,
                 now,
             ))),
+            // ⭐ W3.1 id 9: хвост пули -- двухточечный ctor `sub_4E4A10`. `now` и `density`
+            // не читаются: старт -- первый тик (слот 10), счёт затяжек -- `Frequency·полёт`
+            // без множителя качества.
+            "TailEffect" => Some(Self::Tail(TailSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                def.param(4)?,
+                origin,
+                to,
+                seed,
+            ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -2199,6 +2430,7 @@ impl ParticleSystem {
             Self::ShootSmoke(system) => system.update(now),
             Self::Meat(system) => system.update(now),
             Self::Line(system) => system.update(now),
+            Self::Tail(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
     }
@@ -2219,6 +2451,7 @@ impl ParticleSystem {
             Self::ShootSmoke(system) => system.sprites(now),
             Self::Meat(system) => system.sprites(now),
             Self::Line(system) => system.sprites(now),
+            Self::Tail(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
     }
@@ -2250,6 +2483,7 @@ impl ParticleSystem {
             Self::ShootSmoke(system) => system.particle_count(),
             Self::Meat(system) => system.particle_count(),
             Self::Line(system) => system.particle_count(),
+            Self::Tail(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
     }
@@ -2273,6 +2507,10 @@ impl ParticleSystem {
             Self::Meat(system) => Some(system.life_time),
             // Жизнь ВИЗУАЛА трассера: (dist + Length)/VelFactor (`sub_4DE5C0`, поле +136).
             Self::Line(system) => Some(system.visual_life()),
+            // ⭐ W3.1: у хвоста НЕТ своей колонки жизни эффекта -- его `LifeTime` это жизнь
+            // ОТДЕЛЬНОЙ затяжки; эффект кончается слотом 4 («затяжки кончились И полёт
+            // окончен», `is_exhausted`), а не по таймеру менеджера.
+            Self::Tail(_) => None,
             // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
             // (`hit_small_sparks`' `dmark` вечен).
             Self::Mark(system) => system.life_time,
@@ -2285,6 +2523,8 @@ impl ParticleSystem {
     pub fn is_exhausted(&self, now: f32) -> bool {
         match self {
             Self::Meat(system) => system.is_exhausted(now),
+            // ⭐ W3.1: слот 4 хвоста -- «список затяжек пуст И полёт окончен» (`sub_4A1FD0`).
+            Self::Tail(system) => system.is_exhausted(now),
             _ => false,
         }
     }
@@ -2326,6 +2566,7 @@ impl ParticleSystem {
             | Self::ShootSmoke(_)
             | Self::Meat(_)
             | Self::Line(_)
+            | Self::Tail(_)
             | Self::Mark(_) => None,
         }
     }
@@ -2348,6 +2589,7 @@ impl ParticleSystem {
             | Self::ShootSmoke(_)
             | Self::Meat(_)
             | Self::Line(_)
+            | Self::Tail(_)
             | Self::Mark(_) => None,
         }
     }
@@ -2622,6 +2864,8 @@ mod tests {
             "ShootSmokeEffect",
             "MeatEffect",
             "LineEffect",
+            // ⭐ W3.1: хвост пули.
+            "TailEffect",
             "MarkEffect",
         ] {
             assert!(ParticleSystem::implements_class(combat), "{combat}");
@@ -2966,6 +3210,124 @@ mod tests {
         assert!(system.sprites(0.12).is_empty(), "elapsed >= life — мёртв");
         assert!(system.sprites(1.0).is_empty());
         assert_eq!(system.life_time(), Some(0.12));
+    }
+
+    /// ⭐ W3.1: шипнутая строка `trace_small_tail_gray`, слой `TailEffect` (verbatim).
+    fn tail_row() -> EffectDef {
+        def(
+            "TailEffect",
+            "tracer_gray_rocket_smoke",
+            &["0.14", "0.2", "30.0", "6.2", "650"],
+        )
+    }
+
+    /// ⭐ W3.1: хвост пули парсит СВОИ пять колонок -- `SizeBegin SizeEnd VelFactor LifeTime
+    /// Frequency` -- и считает полёт `dist/VelFactor` (ctor `sub_4E4A10`: +144/+148 -- ПОЛОВИНЫ
+    /// обеих колонок размера, +164 -- полёт, +168/+172 -- жизнь/частота).
+    #[test]
+    fn a_tail_row_parses_its_five_columns_and_computes_its_flight() {
+        assert!(ParticleSystem::implements_class("TailEffect"));
+        let system = ParticleSystem::from_def(&tail_row(), [0.0; 3], [30.0, 0.0, 0.0], 1.0, 7, 0.0)
+            .expect("shipped tail row parses");
+        let ParticleSystem::Tail(tail) = &system else {
+            panic!("хвост строится как Tail: {system:?}");
+        };
+        // 30 юнитов при VelFactor=30 -> полёт ровно 1 секунду.
+        assert!((tail.flight_time() - 1.0).abs() < 1e-5);
+        // До первого тика хвост пуст: рождения начинаются ПОСЛЕ старта (слот 10).
+        assert_eq!(tail.particle_count(), 0);
+    }
+
+    /// ⭐ W3.1: рождения идут ВДОЛЬ пути пули с частотой `Frequency`, пока пуля летит:
+    /// `n = floor(Frequency * (t - последняя эмиссия))`, каждая затяжка рождается в точке,
+    /// где ГОЛОВА (`from + vel * (t - старт)`) была в момент её рождения.
+    #[test]
+    fn a_tail_spawns_puffs_along_the_flight_path_and_fades_them() {
+        let mut system =
+            ParticleSystem::from_def(&tail_row(), [0.0; 3], [30.0, 0.0, 0.0], 1.0, 11, 0.0)
+                .expect("shipped tail row parses");
+        // Первый тик -- старт: голова в from, счётчик эмиссии взведён, рождений ноль.
+        system.update(0.0);
+        assert_eq!(system.particle_count(), 0, "первый тик только стартует");
+        // 0.4 c: полёт ещё идёт, floor(650 * 0.4) = 260 затяжек от x=0 до x=12.
+        system.update(0.4);
+        let ParticleSystem::Tail(tail) = &system else {
+            panic!("Tail: {system:?}");
+        };
+        assert_eq!(tail.particle_count(), 260, "floor(Frequency * dt)");
+        let sprites = system.sprites(0.4);
+        assert_eq!(sprites.len(), 260);
+        let xs: Vec<f32> = sprites.iter().map(|sprite| sprite.position[0]).collect();
+        assert!(
+            xs.iter().cloned().fold(f32::MAX, f32::min) >= -1e-4,
+            "затяжки не раньше старта"
+        );
+        assert!(
+            xs.iter().cloned().fold(f32::MIN, f32::max) <= 12.0 + 1e-4,
+            "и не дальше головы (12 юнитов при t=0.4)"
+        );
+        for sprite in &sprites {
+            assert_eq!(sprite.orientation, SpriteOrientation::Billboard);
+            // Кадр -- один из четырёх квадрантов 2x2 атласа (draw `sub_4E6A20`, кейсы 0..3).
+            let [u0, v0, u1, v1] = sprite.uv;
+            assert!(
+                (u1 - u0) - 0.5 < 1e-4 && (v1 - v0) - 0.5 < 1e-4,
+                "{sprite:?}"
+            );
+            // Размер линейно между ПОЛОВИНАМИ SizeBegin/SizeEnd: 0.07..0.1.
+            assert!(
+                (0.07..=0.1).contains(&(sprite.size - 0.0).max(0.069_999)),
+                "размер в [SizeBegin/2, SizeEnd/2]: {:?}",
+                sprite.size
+            );
+        }
+        // Цвет -- серое затухание (1 - age/life) на всех четырёх каналах: свежая затяжка ярче
+        // старой, канал RBG равны между собой.
+        let brightness: Vec<f32> = sprites.iter().map(|sprite| sprite.color[0]).collect();
+        let brightest = brightness.iter().cloned().fold(f32::MIN, f32::max);
+        let dimmest = brightness.iter().cloned().fold(f32::MAX, f32::min);
+        assert!(
+            brightest > dimmest,
+            "затухание есть: {brightest} > {dimmest}"
+        );
+        assert!(
+            (brightest - 1.0).abs() < 1e-3,
+            "свежайшая почти 1: {brightest}"
+        );
+    }
+
+    /// ⭐ W3.1: конец хвоста -- слот 4 (`sub_4A1FD0`, байт +192): список затяжек ПУСТ и полёт
+    /// окончен. Рождения прекращаются с прилётом пули (гейт `flight > elapsed` у `sub_4E5EC0`),
+    /// затяжки доживают свой `LifeTime`; сама система НЕ кончается по колонке `LifeTime`
+    /// (это жизнь отдельной затяжки, не эффекта).
+    #[test]
+    fn a_tail_stops_spawning_after_the_flight_and_finishes_when_the_last_puff_dies() {
+        let mut system =
+            ParticleSystem::from_def(&tail_row(), [0.0; 3], [30.0, 0.0, 0.0], 1.0, 13, 0.0)
+                .expect("shipped tail row parses");
+        assert!(!system.is_exhausted(0.0), "ещё не тикал -- не закончился");
+        system.update(0.0);
+        system.update(0.6);
+        assert_eq!(system.particle_count(), 390, "floor(650 * 0.6)");
+        // Полёт (1 c) окончен: новых рождений нет, даже несмотря на «долг» по частоте.
+        system.update(2.0);
+        assert_eq!(
+            system.particle_count(),
+            390,
+            "после прилёта рождения прекращаются"
+        );
+        assert!(!system.is_exhausted(2.0), "затяжки ещё живы (жизнь 6.2 c)");
+        // Последняя затяжка родилась в 0.6 и умирает в 6.8 -- хвост гаснет ПОСЛЕ прилёта.
+        assert_eq!(
+            system.life_time(),
+            None,
+            "жизнь -- правило слота 4, не колонка"
+        );
+        system.update(6.7);
+        assert!(!system.is_exhausted(6.7), "граница: age < life ещё жива");
+        system.update(6.81);
+        assert!(system.is_exhausted(6.81), "список пуст и полёт окончен");
+        assert!(system.sprites(6.81).is_empty());
     }
 
     /// Декаль (`MarkEffect`): kind из строки-параметра, плоский квад, много-кадровый материал

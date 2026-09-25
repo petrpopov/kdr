@@ -250,7 +250,14 @@ fn shot_flight_time(
             // Нет кейса в switch перегрузки: слой ответа не касается вовсе.
             continue;
         }
-        let velocity = if id == 1 { def.param(3) } else { None };
+        let velocity = match id {
+            // `LineEffect`: скорость -- колонка 3 (`sub_49F010` case 1, `[v131+1]`).
+            1 => def.param(3),
+            // ⭐ W3.1 `TailEffect`: скорость -- колонка 2 (case 9: `sqrt(dist²)/v130 + eps`,
+            // eps-глобал `dword_70D960` не переносится -- как и у case 1).
+            9 => def.param(2),
+            _ => None,
+        };
         answer = match velocity.filter(|velocity| *velocity > 0.0) {
             Some(velocity) => now + distance / velocity,
             None => 0.0,
@@ -473,10 +480,14 @@ impl EventEffect for ParticleEffect {
                 self.finished = true;
             }
         }
+        // ⭐ W3.1: порядок слота 1 оригинала -- СНАЧАЛА тело тика (эмиссия и смертный
+        // проход по списку), ПОТОМ флаг конца: `MeatEffect`/`TailEffect` оценивают
+        // `is_exhausted` по СПИСКУ ПОСЛЕ чистки (`sub_4F0930`/`sub_4E5EC0`: байт +184/+192
+        // ставится в конце тела), а не по состоянию с прошлого кадра.
+        self.system.update(now);
         if self.system.is_exhausted(now) {
             self.finished = true;
         }
-        self.system.update(now);
     }
 
     fn is_finished(&self) -> bool {
@@ -1380,7 +1391,9 @@ hit_blood_spot\tdesc\t1\n\
 fresh_meat\tdesc\t1\n\
 \t\t\tMeatEffect\tfresh_meat\t\t0\tSizeBegin=0.05\tSizeEnd=0.2\tLifeTime=0.8\tFrequency=5\n\
 trace_small_line_orange\tdesc\t1\n\
-\t\t\tLineEffect\ttracer_orange_line\t\t1\tLength=1.0\tWidthFirst=0.05\tWidthSecond=0.08\tVelFactor=50.0\n";
+\t\t\tLineEffect\ttracer_orange_line\t\t1\tLength=1.0\tWidthFirst=0.05\tWidthSecond=0.08\tVelFactor=50.0\n\
+trace_small_tail_gray\tdesc\t1\n\
+\t\t\tTailEffect\ttracer_gray_rocket_smoke\t\t0\tSizeBegin=0.14\tSizeEnd=0.2\tVelFactor=30.0\tLifeTime=6.2\tFrequency=650\n";
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
@@ -1417,6 +1430,57 @@ trace_lightning\tdesc\t1\n\
         assert_eq!(manager.live_systems(), vec!["trace_small_line_orange"]);
         // И его концы читаются швом: from → to ровно те, что подали.
         assert_eq!(manager.debug_line_ends(), vec![(from, to)]);
+    }
+
+    /// ⭐ W3.1: `TailEffect` (id 9) входит ТОЛЬКО в набор выстрельной перегрузки `sub_49F010`
+    /// ([`OverloadIds::SHOT`]; в GROUND/TWO_POINT/LONG_LIVED/DESTRUCT его нет) и отвечает свой
+    /// полёт `dist/VelFactor` из колонки 2 (case 9 фабрики: `sqrt(dist²)/v130 + eps`).
+    #[test]
+    fn a_tail_tracer_spawns_only_through_the_shot_route_and_reports_its_flight() {
+        let routes: [(&str, &[u32]); 4] = [
+            ("GROUND", &OverloadIds::GROUND),
+            ("TWO_POINT", &OverloadIds::TWO_POINT),
+            ("LONG_LIVED", &OverloadIds::LONG_LIVED),
+            ("DESTRUCT", &OverloadIds::DESTRUCT),
+        ];
+        for (name, set) in routes {
+            assert!(!set.contains(&9), "id 9 не входит в {name}");
+        }
+        assert!(OverloadIds::SHOT.contains(&9), "id 9 входит в SHOT");
+
+        let mut manager = EffectManager::new(1.0);
+        let from = [0.0, 0.0, 1.0];
+        let to = [30.0, 0.0, 1.0];
+        // Выстрел: слой порождён, прилёт = now + dist/30 (eps `dword_70D960` не переносится,
+        // как и у LineEffect).
+        let arrival = manager.play_shot(&table(), "trace_small_tail_gray", from, to, 2.0);
+        assert!(
+            (arrival - (2.0 + 30.0 / 30.0)).abs() < 1e-4,
+            "now + dist/VelFactor: {arrival}"
+        );
+        assert_eq!(manager.live_systems(), vec!["trace_small_tail_gray"]);
+        // Хвост РИСУЕТСЯ: после пары тиков у системы есть спрайты материала слоя.
+        manager.tick(2.0);
+        manager.tick(2.5);
+        let sprites = manager.sprites_by_material(2.5);
+        assert!(
+            sprites.iter().any(
+                |(material, group)| material == "tracer_gray_rocket_smoke" && !group.is_empty()
+            ),
+            "хвост дымит: {sprites:?}"
+        );
+        manager.tick(10.0);
+        assert!(
+            manager.is_empty(),
+            "после полёта и жизни затяжек эффект снят слотом 4"
+        );
+
+        // «Посадка на землю» (GROUND) и двухточечный (TWO_POINT) маршруты id 9 не порождают:
+        let mut ground = EffectManager::new(1.0);
+        assert!(ground
+            .play_ground(&table(), "trace_small_tail_gray", from, to, 0.0, 0.0)
+            .is_none());
+        assert!(ground.is_empty());
     }
 
     /// ⭐ P7 (KDR-147), контракт §6.1: переменная ответа ПЕРЕЗАПИСЫВАЕТСЯ при проходе слоёв —
