@@ -506,6 +506,82 @@ fn parse_vector3(value: &str) -> Option<[f32; 3]> {
     parts.next().is_none().then_some(vector)
 }
 
+/// Logical path, spelled the way the image spells it (`sub_55E0E0`: `"scripts/pol/sscene_obj.txt"`).
+pub const SSCENE_OBJ_PATH: &str = "scripts/pol/sscene_obj.txt";
+
+/// ⭐ **W5d ≙ `scripts/pol/sscene_obj.txt` — whitelist «скриптовый use-объект уровня»**,
+/// читатель конструктора `GameFormDetail::ObjectUseManager` (`sub_55E0E0`, ленивый
+/// синглтон `0x710C80` через `sub_569380`).
+///
+/// Роль (разведка, `/tmp/w456recon`): ctor открывает файл, парсит общим читателем
+/// таблицов (`sub_406E40`) и по именам колонок `level`/`object` раскладывает ячейки в
+/// пары `+76..+91`. Читатель `sub_56CD00` (его зовёт слот исполнения use
+/// `sub_567E20`) перебирает записи и отвечает «да» ТОГДА И ТОЛЬКО ТОГДА, когда
+/// колонка `object` равна имени используемого объекта, а колонка `level` — имени
+/// ТЕКУЩЕГО уровня (точное сравнение строк STL). Членство переключает КОД действия
+/// use: `sub_5AE860(актёр, объект, 0xC083)` против дверного/ключевого пути
+/// `0x28083`/`0x8083` — «терминальный» use вместо дверного.
+///
+/// Все 13 шипных пар — объекты, чьи `on_use`-триггеры кампании запускают катсцены
+/// (`sscene`): консоли `pc01`–`pc03` и супер-двери на `aqua`, `console_02` на
+/// `m_ship`, `du` на `battlemasters_factory` и т.д. Use-тракт порта (KDR-85) сам по
+/// себе этот файл НЕ читает: сигнал `on_use` в оригинале шёл своей шиной, а код
+/// действия `0xC083` — слой анимации актёра, которого у порта нет; читатель здесь —
+/// чтобы данные были прочитаны и закреплены корпусом, а не выдумана проводка.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScriptUseObjects {
+    pairs: Vec<(String, String)>,
+}
+
+impl ScriptUseObjects {
+    /// Parse the two-column file. The first record is the header (`level`/`object`);
+    /// every record after it is one (level, object) pair. Empty cells drop the pair —
+    /// the original's cell views stay default-constructed and never match.
+    ///
+    /// # Errors
+    /// Whatever [`super::table::split_records`] rejects.
+    pub fn parse(name: &str, bytes: &[u8]) -> Result<ScriptUseObjects, super::table::TableError> {
+        let pairs = super::table::split_records(name, bytes)?
+            .into_iter()
+            .skip(1)
+            .filter_map(|mut fields| {
+                if fields.len() < 2 {
+                    return None;
+                }
+                let object = fields.swap_remove(1);
+                let level = fields.swap_remove(0);
+                (!level.is_empty() && !object.is_empty()).then_some((level, object))
+            })
+            .collect();
+        Ok(ScriptUseObjects { pairs })
+    }
+
+    /// `sub_56CD00`: does THIS level's use of THIS object go by the scripted path?
+    /// Both comparisons are exact — the original compares `std::string` equality.
+    #[must_use]
+    pub fn is_scripted_use(&self, level: &str, object: &str) -> bool {
+        self.pairs
+            .iter()
+            .any(|(row_level, row_object)| row_level == level && row_object == object)
+    }
+
+    /// The shipped pairs, in file order — diagnostic and corpus seam.
+    #[must_use]
+    pub fn pairs(&self) -> &[(String, String)] {
+        &self.pairs
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.pairs.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.pairs.is_empty()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -866,5 +942,67 @@ mod tests {
         object.box_size = None;
         assert_eq!(object.box_aabb(), None);
         assert_eq!(object.box_centre(), None);
+    }
+
+    // -----------------------------------------------------------------------
+    // W5d: sscene_obj.txt — whitelist «скриптовый use-объект уровня»
+    // -----------------------------------------------------------------------
+
+    /// ⭐ W5d: строки читаются парами (level, object), заголовок пропускается,
+    /// совпадение — ТОЧНОЕ по обеим колонкам, как сравнение строк `sub_56CD00`.
+    #[test]
+    fn sscene_obj_pairs_match_exactly_on_both_columns() {
+        let bytes = crate::logic::table::encode_cp1251(
+            "level\tobject\r\naqua\tpc01\r\nm_ship\tconsole_02\r\n",
+        );
+        let objects = ScriptUseObjects::parse("sscene_obj.txt", &bytes).expect("parse");
+        assert_eq!(objects.len(), 2);
+        assert!(objects.is_scripted_use("aqua", "pc01"));
+        assert!(objects.is_scripted_use("m_ship", "console_02"));
+        // Чужой уровень при том же объекте -- НЕТ.
+        assert!(!objects.is_scripted_use("m_ship", "pc01"));
+        // Чужой объект при том же уровне -- НЕТ.
+        assert!(!objects.is_scripted_use("aqua", "console_02"));
+        // Заголовок -- не пара.
+        assert!(!objects.is_scripted_use("level", "object"));
+    }
+
+    /// ⭐ W5d: корпус-гейт на шипнутый файл -- 13 пар, и среди них ровно те связки,
+    /// чьи `on_use`-триггеры кампании запускают катсцены (`aqua` pc01--pc03 и
+    /// супер-двери, `m_ship` console_02, `battlemasters_factory` du).
+    #[test]
+    fn the_shipped_sscene_obj_carries_the_cutscene_use_pairs() {
+        let Ok(game_dir) = std::env::var("KDR_GAME_DIR") else {
+            eprintln!("KDR_GAME_DIR не задан -- корпус-гейт sscene_obj пропущен");
+            return;
+        };
+        let path = std::path::Path::new(&game_dir)
+            .join("Data_unpacked/kdr_scripts/Scripts/pol/sscene_obj.txt");
+        let Ok(bytes) = std::fs::read(&path) else {
+            eprintln!("нет {path:?} -- корпус-гейт sscene_obj пропущен");
+            return;
+        };
+        let objects = ScriptUseObjects::parse("sscene_obj.txt", &bytes).expect("шипнутый файл");
+        assert_eq!(objects.len(), 13, "13 пар уровень→объект, как в спеке");
+        for (level, object) in [
+            ("aqua", "pc01"),
+            ("aqua", "pc02"),
+            ("aqua", "pc03"),
+            ("aqua", "super_door_d"),
+            ("aqua", "super_door_e"),
+            ("aqua", "main_console"),
+            ("m_ship", "console_02"),
+            ("battlemasters_factory", "du"),
+            ("pd_5floor", "video_console"),
+            ("delichi_2", "central_terminal"),
+            ("delichi_l1", "console_04"),
+            ("suburb_1", "inner_door_17"),
+        ] {
+            assert!(
+                objects.is_scripted_use(level, object),
+                "шип несёт пару {level}->{object}"
+            );
+        }
+        assert!(!objects.is_scripted_use("aqua", "du"));
     }
 }
