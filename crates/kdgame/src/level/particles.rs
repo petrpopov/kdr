@@ -2292,6 +2292,237 @@ impl LineDLightSystem {
     }
 }
 
+/// Поворот вектора вокруг ОСИ выстрела (формула Родрига; у оригинала -- пара
+/// `sub_4B0950` (матрица поворота вокруг оси) + `sub_4B07C0` (умножение), тик и драу
+/// `RotateSpotEffect`).
+fn rotate_about_axis(vector: [f32; 3], axis: [f32; 3], angle: f32) -> [f32; 3] {
+    let (sin, cos) = angle.sin_cos();
+    let cross = [
+        axis[1] * vector[2] - axis[2] * vector[1],
+        axis[2] * vector[0] - axis[0] * vector[2],
+        axis[0] * vector[1] - axis[1] * vector[0],
+    ];
+    let dot = axis[0] * vector[0] + axis[1] * vector[1] + axis[2] * vector[2];
+    [
+        vector[0] * cos + cross[0] * sin + axis[0] * dot * (1.0 - cos),
+        vector[1] * cos + cross[1] * sin + axis[1] * dot * (1.0 - cos),
+        vector[2] * cos + cross[2] * sin + axis[2] * dot * (1.0 - cos),
+    ]
+}
+
+/// ⭐ W3.4: `RotateSpotEffect` (id 11) -- «вращающееся пятно» ОБЫЧНОГО выстрела
+/// (`trace_shot_*`, пушки `trace_cannon_*`). Разведка (vtable `0x68B554`, объект 0xD0
+/// байт; фабрики: SHOT `sub_49F010` case 0xB и GROUND `sub_49CE60` case 0xB с z+1.7):
+///
+/// * **парсер `sub_4CAFC0` case 11**: колонки `SizeFirst SizeLast SequenceNumber
+///   Radiuses_start&end VelFactor AngVel SequenceSize Delta Disp` (радиусы -- ПАРА из
+///   одной ячейки, как цвет MarkEffect; Disp -- байт).
+/// * **ctor `sub_4DF240`**: from→+88, to→+100; полёт `|to−from|/VelFactor`→+172,
+///   скорость→+176; счёт квадов `SequenceNumber·SequenceSize`→+24, буферы позиций
+///   12·счёт→+36/+40, 12·SequenceSize→+136/+140, множители 4·SequenceNumber→+144;
+///   байт конца +204 = 0, старт-флаг +76 = 1.
+/// * **слот 10 `sub_4E28A0`** (старт): старт-часы→+84; UV полного окна и белый цвет
+///   всем квадам; базис: `dir = normalize(to−from)`→+160,
+///   `side = normalize(cross(dir, X))·Radiuses_start`→+148; множители кольца j:
+///   `Disp ? rand()·(1/32768) : 1.0`. Вырожденный выстрел вдоль X даёт нулевой
+///   cross -- оригинал получает NaN, порт кладёт нулевой офсет (кольцо схлопывается).
+/// * **слот 1 `sub_4E1FD0`** (тик): точка i (из SequenceSize) рождена в `i·Delta`;
+///   возраст вне `[0, полёт)` -- точка «паркуется» позицией (8965, 8965, 8965)
+///   (0x461C4200 ×3, за экраном); активная: позиция `from + скорость·возраст`,
+///   офсет `rotate(side, dir, AngVel·возраст mod 2π)·radius(возраст)`, где
+///   `radius(t) = lerp(Radiuses_start, Radiuses_end, t/полёт)` -- умножается ПОВЕРХ
+///   уже вшитого в side `Radiuses_start` (так у оригинала: слот 10 печёт
+///   `side·r_start`, тик домножает на интерполяцию). Конец эффекта: байт +204 при
+///   `elapsed − SequenceSize·Delta ≥ полёт`.
+/// * **слот 2 `sub_4E2DE0`** (драу): звук в первой точке со скоростью; кольцо j
+///   (SequenceNumber штук): `позиция + rotate(офсет, dir, 2πj/N)·множожитель[j]`
+///   (j=0 -- центр без множителя); затем сабмит `sub_4E0CD0` разворачивает квады
+///   билбордом: размер `lerp(SizeFirst, SizeLast, i/SequenceSize)` (обновляется на
+///   j, кратном N), цвет -- серый фейд `255 − 200·серийный/всего` во все четыре
+///   канала, `SPRITE_SCALE` как у всех спрайтовых проходов.
+/// * **слот 4 `sub_4E0B00`**: `return байт +204`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RotateSpotSystem {
+    size_first: f32,
+    size_last: f32,
+    /// `SequenceNumber` -- число спрайтов в кольце (N).
+    ring: usize,
+    radius_start: f32,
+    radius_end: f32,
+    from: [f32; 3],
+    /// `(to − from) / полёт`.
+    velocity: [f32; 3],
+    /// `|to − from| / VelFactor` (ctor +172).
+    flight_time: f32,
+    /// `AngVel` (рад/с).
+    ang_vel: f32,
+    /// `SequenceSize` -- число точек вдоль линии (M).
+    spots: usize,
+    /// `Delta` -- интервал рождения точек.
+    delta: f32,
+    /// Множители кольца j (слот 10): `Disp ? rand01 : 1.0`.
+    multipliers: Vec<f32>,
+    /// `side = normalize(cross(dir, X))·Radiuses_start` (слот 10, +148).
+    side: [f32; 3],
+    /// `dir = normalize(to − from)` (+160).
+    dir: [f32; 3],
+    /// Старт-часы (слот 10, первым тиком). `None` -- квадов ещё нет.
+    started_at: Option<f32>,
+}
+
+impl RotateSpotSystem {
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        size_first: f32,
+        size_last: f32,
+        ring: usize,
+        radius_start: f32,
+        radius_end: f32,
+        vel_factor: f32,
+        ang_vel: f32,
+        spots: usize,
+        delta: f32,
+        disp: bool,
+        from: [f32; 3],
+        to: [f32; 3],
+        seed: u32,
+    ) -> Self {
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        // Оригинал делит вслепую; защита порта от вырожденной строки -- как у W3.2/W3.3.
+        let flight_time = if vel_factor > 0.0 {
+            distance / vel_factor
+        } else {
+            0.0
+        };
+        let velocity = if flight_time > 0.0 {
+            [dx / flight_time, dy / flight_time, dz / flight_time]
+        } else {
+            [0.0; 3]
+        };
+        let length = distance.max(f32::EPSILON);
+        let dir = [dx / length, dy / length, dz / length];
+        // Слот 10: side = normalize(cross(dir, X))·r_start. Вырождение (выстрел вдоль X)
+        // оригинала даёт NaN; порт -- нулевой офсет.
+        let cross = [0.0, dir[2], -dir[1]];
+        let cross_len = (cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+        let side = if cross_len > f32::EPSILON {
+            [
+                0.0,
+                cross[1] / cross_len * radius_start,
+                cross[2] / cross_len * radius_start,
+            ]
+        } else {
+            [0.0; 3]
+        };
+        let mut rng = Rng::new(seed);
+        let multipliers = (0..ring)
+            .map(|_| if disp { rng.unit() } else { 1.0 })
+            .collect();
+        Self {
+            size_first,
+            size_last,
+            ring: ring.max(1),
+            radius_start,
+            radius_end,
+            from,
+            velocity,
+            flight_time,
+            ang_vel,
+            spots,
+            delta,
+            multipliers,
+            side,
+            dir,
+            started_at: None,
+        }
+    }
+
+    /// Полёт `dist/VelFactor` (ctor +172) -- тестовый шов; прилёт УРОНА из той же
+    /// колонки (`sub_49F010` case 0xB: `dist/VelFactor + eps`).
+    #[must_use]
+    pub fn flight_time(&self) -> f32 {
+        self.flight_time
+    }
+
+    /// Слот 4 (`sub_4E0B00`, байт +204): взводится тиком при
+    /// `elapsed − SequenceSize·Delta ≥ полёт`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start - self.spots as f32 * self.delta >= self.flight_time)
+    }
+
+    pub fn update(&mut self, now: f32) {
+        if self.started_at.is_none() {
+            self.started_at = Some(now);
+        }
+    }
+
+    /// N·M билбордов: вокруг каждой живой точки линии -- кольцо из N спрайтов
+    /// (`sub_4E2DE0` + `sub_4E0CD0`). Точка вне `[0, полёт)` паркуется за экраном и
+    /// портом не рисуется.
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let Some(start) = self.started_at else {
+            return Vec::new();
+        };
+        let elapsed = now - start;
+        let mut sprites = Vec::with_capacity(self.ring * self.spots);
+        for i in 0..self.spots {
+            let age = elapsed - i as f32 * self.delta;
+            if age <= 0.0 || age >= self.flight_time {
+                continue;
+            }
+            let center = [
+                self.from[0] + self.velocity[0] * age,
+                self.from[1] + self.velocity[1] * age,
+                self.from[2] + self.velocity[2] * age,
+            ];
+            // Тик: офсет = rotate(side, dir, AngVel·возраст mod 2π) · radius(возраст).
+            let radius = self.radius_start
+                + (self.radius_end - self.radius_start) * (age / self.flight_time);
+            let angle = (self.ang_vel * age).rem_euclid(std::f32::consts::TAU);
+            let offset = rotate_about_axis(self.side, self.dir, angle);
+            let offset = [offset[0] * radius, offset[1] * radius, offset[2] * radius];
+            // Сабмит: размер и цвет -- по номеру ТОЧКИ (обновляются на j, кратном N).
+            let size = self.size_first
+                - (self.size_first - self.size_last) * (i as f32 / self.spots.max(1) as f32);
+            let gray = (255.0
+                - 200.0 * (i as f32 * self.ring as f32) / (self.spots.max(1) * self.ring) as f32)
+                / 255.0;
+            let color = [gray, gray, gray, gray];
+            for j in 0..self.ring {
+                // Драу: кольцо j = rotate(офсет, dir, 2πj/N)·множитель[j]; j=0 -- центр
+                // без множителя.
+                let ring_angle = std::f32::consts::TAU * j as f32 / self.ring as f32;
+                let rotated = rotate_about_axis(offset, self.dir, ring_angle);
+                let mult = if j == 0 { 1.0 } else { self.multipliers[j] };
+                sprites.push(ParticleSprite {
+                    position: [
+                        center[0] + rotated[0] * mult,
+                        center[1] + rotated[1] * mult,
+                        center[2] + rotated[2] * mult,
+                    ],
+                    size,
+                    color,
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Billboard,
+                });
+            }
+        }
+        sprites
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        // Квады строятся стартом (слот 10 заполняет весь буфер) и живут до снятия
+        // эффекта слотом 4; мёртвые точки лишь паркуются за экран.
+        self.started_at.map_or(0, |_| self.ring * self.spots)
+    }
+}
+
 /// Подвид декали `MarkEffect` (id 31) -- дискриминатор, первая СТРОКА-параметр слоя
 /// ([ДИЗ] `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2448,6 +2679,9 @@ pub enum ParticleSystem {
     /// ⭐ W3.3: id 25 -- «динамический свет выстрела»: одна движущаяся точка света
     /// (материал `dynlight`, радиус/цвет из колонок).
     LineDLight(LineDLightSystem),
+    /// ⭐ W3.4: id 11 -- «вращающееся пятно» обычного выстрела: кольца спрайтов вдоль
+    /// линии полёта.
+    RotateSpot(RotateSpotSystem),
     /// id 31: декаль.
     Mark(MarkSystem),
 }
@@ -2490,6 +2724,8 @@ impl ParticleSystem {
                 // ⭐ W3.2/W3.3: свет-пятно и динамический свет трассера.
                 | "ShineSpotEffect"
                 | "LineDLightEffect"
+                // ⭐ W3.4: вращающееся пятно обычных выстрелов.
+                | "RotateSpotEffect"
                 | "MarkEffect"
         )
     }
@@ -2719,6 +2955,32 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
+            // ⭐ W3.4 id 11: вращающееся пятно -- ctor `sub_4DF240`; парсер case 11:
+            // `SizeFirst SizeLast SequenceNumber Radiuses_start&end VelFactor AngVel
+            // SequenceSize Delta Disp` (радиусы -- пара из одной ячейки, Disp -- байт;
+            // слот 10 жеребит множители кольца семенем системы).
+            "RotateSpotEffect" => {
+                let radius_cell = def.params.get(3)?;
+                let mut values = radius_cell.split(',').map(|p| p.trim().parse::<f32>());
+                let radius_start = values.next()?.ok()?;
+                let radius_end = values.next()?.ok()?;
+                (radius_start.is_finite() && radius_end.is_finite()).then_some(())?;
+                Some(Self::RotateSpot(RotateSpotSystem::new(
+                    def.param(0)?,
+                    def.param(1)?,
+                    def.param(2)? as usize,
+                    radius_start,
+                    radius_end,
+                    def.param(4)?,
+                    def.param(5)?,
+                    def.param(6)? as usize,
+                    def.param(7)?,
+                    def.param(8).map(|v| v != 0.0).unwrap_or(false),
+                    origin,
+                    to,
+                    seed,
+                )))
+            }
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
             "MarkEffect" => {
@@ -2766,6 +3028,7 @@ impl ParticleSystem {
             Self::Tail(system) => system.update(now),
             Self::ShineSpot(system) => system.update(now),
             Self::LineDLight(system) => system.update(now),
+            Self::RotateSpot(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
     }
@@ -2789,6 +3052,7 @@ impl ParticleSystem {
             Self::Tail(system) => system.sprites(now),
             Self::ShineSpot(system) => system.sprites(now),
             Self::LineDLight(system) => system.sprites(now),
+            Self::RotateSpot(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
     }
@@ -2823,6 +3087,7 @@ impl ParticleSystem {
             Self::Tail(system) => system.particle_count(),
             Self::ShineSpot(system) => system.particle_count(),
             Self::LineDLight(system) => system.particle_count(),
+            Self::RotateSpot(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
     }
@@ -2853,6 +3118,9 @@ impl ParticleSystem {
             // ⭐ W3.2/W3.3: у пятна и света тоже НЕТ колонки жизни -- оба кончаются слотом 4
             // («elapsed ≥ полёт», байты +148/+132), а не таймером менеджера.
             Self::ShineSpot(_) | Self::LineDLight(_) => None,
+            // ⭐ W3.4: пятно выстрела кончается слотом 4 («последняя точка прилетела»),
+            // колонки жизни нет.
+            Self::RotateSpot(_) => None,
             // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
             // (`hit_small_sparks`' `dmark` вечен).
             Self::Mark(system) => system.life_time,
@@ -2871,6 +3139,7 @@ impl ParticleSystem {
             // `sub_4E0B20`): пуля прилетела -- эффект снят.
             Self::ShineSpot(system) => system.is_exhausted(now),
             Self::LineDLight(system) => system.is_exhausted(now),
+            Self::RotateSpot(system) => system.is_exhausted(now),
             _ => false,
         }
     }
@@ -2915,6 +3184,7 @@ impl ParticleSystem {
             | Self::Tail(_)
             | Self::ShineSpot(_)
             | Self::LineDLight(_)
+            | Self::RotateSpot(_)
             | Self::Mark(_) => None,
         }
     }
@@ -2940,6 +3210,7 @@ impl ParticleSystem {
             | Self::Tail(_)
             | Self::ShineSpot(_)
             | Self::LineDLight(_)
+            | Self::RotateSpot(_)
             | Self::Mark(_) => None,
         }
     }
@@ -3219,6 +3490,8 @@ mod tests {
             // ⭐ W3.2/W3.3: свет-пятно и динамический свет трассера.
             "ShineSpotEffect",
             "LineDLightEffect",
+            // ⭐ W3.4: вращающееся пятно выстрела.
+            "RotateSpotEffect",
             "MarkEffect",
         ] {
             assert!(ParticleSystem::implements_class(combat), "{combat}");
@@ -3820,6 +4093,164 @@ mod tests {
             panic!("LineDLight: {system:?}");
         };
         assert_eq!(light.color()[0], 0.0);
+    }
+
+    /// ⭐ W3.4: шипнутая строка `trace_shot_white`, слой `RotateSpotEffect` (verbatim;
+    /// радиусы -- ОДНА ячейка `0.1, 6.0`, как цвета MarkEffect).
+    fn rotate_spot_row() -> EffectDef {
+        def(
+            "RotateSpotEffect",
+            "tracer_white_spot",
+            &[
+                "0.015", "0.006", "12", "0.1, 6.0", "40.0", "0.0", "30", "0.0010", "1",
+            ],
+        )
+    }
+
+    /// ⭐ W3.4: «вращающееся пятно» парсит СВОИ колонки `SizeFirst SizeLast
+    /// SequenceNumber Radiuses_start&end VelFactor AngVel SequenceSize Delta Disp`
+    /// (парсер case 11: 12 колонок; радиусы -- пара из одной ячейки) и считает полёт
+    /// `dist/VelFactor` (ctor `sub_4DF240`: +43 = sqrt(dist²)/пак[12], параметры с +28).
+    #[test]
+    fn a_rotate_spot_row_parses_its_columns_and_computes_its_flight() {
+        assert!(ParticleSystem::implements_class("RotateSpotEffect"));
+        let system =
+            ParticleSystem::from_def(&rotate_spot_row(), [0.0; 3], [80.0, 0.0, 0.0], 1.0, 3, 0.0)
+                .expect("shipped rotate-spot row parses");
+        let ParticleSystem::RotateSpot(spot) = &system else {
+            panic!("пятно строится как RotateSpot: {system:?}");
+        };
+        // 80 юнитов при VelFactor=40 -> полёт 2 секунды.
+        assert!((spot.flight_time() - 2.0).abs() < 1e-5);
+        // До первого тика квады не построены: старт -- слот 10 первым тиком.
+        assert_eq!(spot.particle_count(), 0);
+        assert!(
+            system.sprites(0.0).is_empty(),
+            "не стартовал -- не рисуется"
+        );
+    }
+
+    /// ⭐ W3.4: та же строка с `Disp=0` -- ровное кольцо (все множители 1) для проверок
+    /// геометрии руками.
+    fn rotate_spot_flat_row() -> EffectDef {
+        def(
+            "RotateSpotEffect",
+            "tracer_white_spot",
+            &[
+                "0.015", "0.006", "12", "0.1, 6.0", "40.0", "0.0", "30", "0.0010", "0",
+            ],
+        )
+    }
+
+    /// ⭐ W3.4: кольцо из SequenceNumber спрайтов вокруг КАЖДОЙ из SequenceSize точек
+    /// линии (слот 10 `sub_4E28A0`: базис dir/side, случайные множители при Disp;
+    /// тик `sub_4E1FD0`: точка i рождена в `i·Delta`, радиус растёт Radiuses_start→end
+    /// по возрасту; сабмит `sub_4E0CD0`: размер lerp(SizeFirst→SizeLast) по номеру
+    /// точки, серый фейд 255→55, полный UV). Все 30·12 квадов живы, пока
+    /// `elapsed − M·Delta < полёт` (тик); точка моложе нуля или старше полёта не рисуется.
+    #[test]
+    fn a_rotate_spot_spins_its_ring_of_sprites_along_the_shot() {
+        // Вертикальный выстрел: dir=+Y, side = cross(dir, X) = (0,0,-1)·r_start --
+        // кольцо в плоскости XZ, геометрия просчитывается руками без вырождения.
+        let mut system = ParticleSystem::from_def(
+            &rotate_spot_flat_row(),
+            [0.0; 3],
+            [0.0, 80.0, 0.0],
+            1.0,
+            5,
+            0.0,
+        )
+        .expect("shipped rotate-spot row parses");
+        system.update(0.0);
+        // 0.1 c: все 30 точек уже рождены (M·Delta = 0.03), ни одна не прилетела.
+        system.update(0.1);
+        let sprites = system.sprites(0.1);
+        assert_eq!(sprites.len(), 30 * 12, "N·M квадов: {:?}", sprites.len());
+        // Кольцо нулевой точки: центр j=0 = позиция линии + офсет без множителя.
+        let first_twelve: Vec<[f32; 3]> = sprites[0..12].iter().map(|s| s.position).collect();
+        // Позиция линии в 0.1 c: from + скорость·0.1 = (0, 4, 0); скорость = 40 вверх.
+        // Офсет нулевой точки: side·(r_start·r(0.1)); r(0.1) = 0.1 + 5.9·0.05 = 0.395.
+        let center = first_twelve[0];
+        assert!((center[1] - 4.0).abs() < 1e-3, "y = скорость·t: {center:?}");
+        // j=0 вдоль side = (0,0,-1)·r_start·r(t): z = -0.1·0.395 (радиус интерполяцией
+        // домножается ПОВЕРХ вшитого в side r_start -- так у оригинала).
+        assert!(
+            (center[2] + 0.1 * (0.1 + 5.9 * 0.05)).abs() < 1e-3,
+            "j=0 вдоль side: {center:?}"
+        );
+        // j=0 и j=N/2 -- противоположные стороны кольца (AngVel=0, ровные множители).
+        let opposite = first_twelve[6];
+        let mid = [
+            (center[0] + opposite[0]) / 2.0,
+            (center[1] + opposite[1]) / 2.0,
+            (center[2] + opposite[2]) / 2.0,
+        ];
+        assert!(
+            (mid[0] - 0.0).abs() < 1e-3 && (mid[2] - 0.0).abs() < 1e-3,
+            "кольцо симметрично относительно линии: {mid:?}"
+        );
+        // Размер и цвет нулевой точки: SizeFirst и белый; последней -- SizeLast-склон и
+        // фейд 255-200·29/30 (сабмит обновляет их на j, кратном SequenceNumber).
+        let (first, last) = (sprites[0], sprites[359]);
+        assert!((first.size - 0.015).abs() < 1e-6, "{first:?}");
+        assert_eq!(first.color, [1.0; 4]);
+        assert!((last.size - 0.015 + (0.015 - 0.006) * 29.0 / 30.0).abs() < 1e-5);
+        let faded = (255.0 - 200.0 * 29.0 / 30.0) / 255.0;
+        assert!((last.color[0] - faded).abs() < 1e-3, "{last:?}");
+        assert_eq!(first.uv, [0.0, 0.0, 1.0, 1.0], "полный UV, не атлас");
+        assert_eq!(first.orientation, SpriteOrientation::Billboard);
+        // Конец: elapsed − M·Delta ≥ полёт -> слот 4 (байт +204); колонки жизни нет.
+        system.update(2.5);
+        assert!(system.is_exhausted(2.5), "2.5 ≥ 0.03 + 2.0");
+        assert_eq!(system.life_time(), None);
+        // Полёт окончен и раньше конца эффекта: после t ≥ 2.0 точки одна за другой
+        // прилетают (возраст ≥ полёт) и НЕ рисуются, хотя эффект ещё жив (конец
+        // эффекта -- 0.03 + 2.0 = 2.03).
+        system.update(2.025);
+        assert!(!system.is_exhausted(2.025), "2.025 − 0.03 < 2.0");
+        assert!(
+            system.sprites(2.025).len() < 30 * 12,
+            "старшие точки уже прилетели"
+        );
+    }
+
+    /// ⭐ W3.4: `Disp` -- множители кольца: 1 -> rand()/32768 в [0,1) (слот 10), 0/пусто --
+    /// все единицы. Жребий детерминирован семенем системы, как у остальных классов порта.
+    #[test]
+    fn a_rotate_spot_dispersion_rolls_its_ring_multipliers_from_the_seed() {
+        let flat = def(
+            "RotateSpotEffect",
+            "tracer_white_spot",
+            &[
+                "0.015", "0.006", "12", "0.1, 6.0", "40.0", "0.0", "30", "0.0010", "0",
+            ],
+        );
+        let mut system = ParticleSystem::from_def(&flat, [0.0; 3], [0.0, 80.0, 0.0], 1.0, 5, 0.0)
+            .expect("row parses");
+        system.update(0.0);
+        system.update(0.1);
+        // Без Disp кольцо ровное: радиусы всех j одинаковы (множители = 1).
+        let ring: Vec<f32> = system.sprites(0.1)[0..12]
+            .iter()
+            .map(|s| (s.position[0] * s.position[0] + s.position[2] * s.position[2]).sqrt())
+            .collect();
+        let (min, max) = (
+            ring.iter().cloned().fold(f32::INFINITY, f32::min),
+            ring.iter().cloned().fold(f32::NEG_INFINITY, f32::max),
+        );
+        assert!((max - min) < 1e-4, "без Disp кольцо ровное: {ring:?}");
+        // С Disp=1 тот же сид даёт разброс -- и тот же результат при повторной сборке.
+        let mut a =
+            ParticleSystem::from_def(&rotate_spot_row(), [0.0; 3], [0.0, 80.0, 0.0], 1.0, 7, 0.0)
+                .expect("row parses");
+        a.update(0.0);
+        a.update(0.1);
+        let mut b =
+            ParticleSystem::from_def(&rotate_spot_row(), [0.0; 3], [0.0, 80.0, 0.0], 1.0, 7, 0.0)
+                .expect("row parses");
+        b.update(0.0);
+        b.update(0.1);
+        assert_eq!(a.sprites(0.1), b.sprites(0.1), "детерминизм семени");
     }
 
     /// Декаль (`MarkEffect`): kind из строки-параметра, плоский квад, много-кадровый материал

@@ -262,6 +262,10 @@ fn shot_flight_time(
             // ⭐ W3.3 `LineDLightEffect`: скорость -- колонка 4 (case 0x19: `sqrt(dist²)/
             // карта[25][2]`, т.е. params[4] = `VelFactor` за колонками Radius/R/G/B).
             25 => def.param(4),
+            // ⭐ W3.4 `RotateSpotEffect`: скорость -- колонка 4 (case 0xB: `sqrt(dist²)/
+            // пак[12]`, параметры с +28: params[4] = `VelFactor` за парой радиусов из
+            // одной ячейки params[3]; тот же eps-глобал).
+            11 => def.param(4),
             _ => None,
         };
         answer = match velocity.filter(|velocity| *velocity > 0.0) {
@@ -1407,7 +1411,9 @@ trace_small_tail_gray\tdesc\t1\n\
 \t\t\tTailEffect\ttracer_gray_rocket_smoke\t\t0\tSizeBegin=0.14\tSizeEnd=0.2\tVelFactor=30.0\tLifeTime=6.2\tFrequency=650\n\
 trace_large_line_fiery\tdesc\t2\n\
 \t\t\tShineSpotEffect\ttracer_rocket_spot\t\t0\tSize=0.04\tVelFactor=80.0\n\
-\t\t\tLineDLightEffect\t\t\t0\tRadius=1.0\tR=200\tG=130\tB=130\tVelFactor=80.0\n";
+\t\t\tLineDLightEffect\t\t\t0\tRadius=1.0\tR=200\tG=130\tB=130\tVelFactor=80.0\n\
+trace_shot_white\tdesc\t1\n\
+\t\t\tRotateSpotEffect\ttracer_white_spot\t\t1\tSizeFirst=0.015\tSizeLast=0.006\tSequenceNumber=12\tRadiuses_start&end=0.1, 6.0\tVelFactor=40.0\tAngVel=0.0\tSequenceSize=30\tDelta=0.0010\tDisp=1\n";
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
@@ -1595,6 +1601,49 @@ trace_lightning\tdesc\t1\n\
             sprites.iter().all(|(material, _)| !material.is_empty()),
             "пустой материал не рисуется: {sprites:?}"
         );
+    }
+
+    /// ⭐ W3.4: `RotateSpotEffect` (id 11) -- выстрельный И наземный (SHOT + GROUND с
+    /// z+1.7), полёт `dist/VelFactor` из колонки 4 (case 0xB фабрики: за парой радиусов),
+    /// рисуется материалом слоя кольцами билбордов.
+    #[test]
+    fn a_rotate_spot_tracer_answers_its_flight_and_draws_both_routes() {
+        assert!(OverloadIds::SHOT.contains(&11), "id 11 входит в SHOT");
+        assert!(OverloadIds::GROUND.contains(&11), "id 11 входит в GROUND");
+
+        let mut manager = EffectManager::new(1.0);
+        let from = [0.0, 0.0, 1.0];
+        let to = [80.0, 0.0, 1.0];
+        // Прилёт = now + dist/40 (eps `dword_70D960` не переносится, как и у case 1).
+        let arrival = manager.play_shot(&table(), "trace_shot_white", from, to, 2.0);
+        assert!(
+            (arrival - (2.0 + 80.0 / 40.0)).abs() < 1e-4,
+            "now + dist/VelFactor: {arrival}"
+        );
+        assert_eq!(manager.live_systems(), vec!["trace_shot_white"]);
+        // Кольца рисуются материалом слоя (tracer_white_spot).
+        manager.tick(2.0);
+        manager.tick(2.5);
+        let sprites = manager.sprites_by_material(2.5);
+        assert!(
+            sprites
+                .iter()
+                .any(|(material, group)| material == "tracer_white_spot" && !group.is_empty()),
+            "кольца летят: {sprites:?}"
+        );
+        // После прилёта последней точки (t ≥ 2.0 + 0.03 + 2.0) эффект снят слотом 4.
+        manager.tick(4.5);
+        assert!(
+            manager.is_empty(),
+            "последняя точка прилетела -- эффект снят"
+        );
+
+        // GROUND-маршрут тоже порождает пятно (посадка с z+1.7 -- spawn_with_key).
+        let mut ground = EffectManager::new(1.0);
+        assert!(ground
+            .play_ground(&table(), "trace_shot_white", from, to, 0.0, 0.0)
+            .is_some());
+        assert!(!ground.is_empty());
     }
 
     /// ⭐ P7 (KDR-147), контракт §6.1: переменная ответа ПЕРЕЗАПИСЫВАЕТСЯ при проходе слоёв —

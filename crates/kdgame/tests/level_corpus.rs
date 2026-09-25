@@ -1545,6 +1545,72 @@ fn every_shipped_line_dlight_tracer_system_gets_its_light_layer_drawn() {
     );
 }
 
+/// ⭐ W3.4 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 9 шипнутых систем
+/// с `RotateSpotEffect`-слоем (id 11, «вращающееся пятно» обычных выстрелов; перечень снят
+/// с поставки разбором колонки Effect names) обязаны: (а) проходить `implements_class` —
+/// иначе строка выпадает из `particle_effects` и выстрел остаётся немым; (б) собираться
+/// `from_def` по обеим точкам выстрела (колонки `SizeFirst SizeLast SequenceNumber
+/// Radiuses_start&end VelFactor AngVel SequenceSize Delta Disp`). Sabotage: убрать
+/// `"RotateSpotEffect"` из `ParticleSystem::implements_class` — счётчик недорисованных
+/// слоёв здесь растёт, тест красный.
+#[test]
+fn every_shipped_rotate_spot_tracer_system_gets_its_ring_layer_drawn() {
+    let base = game_dir();
+    let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+    let Ok(bytes) = fs::read(&scripts) else {
+        eprintln!(
+            "skip: canonical KDR effect table unavailable ({})",
+            scripts.display()
+        );
+        return;
+    };
+    let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+    const ROTATE_SPOT_SYSTEMS: [&str; 9] = [
+        "trace_cannon_blue",
+        "trace_cannon_explosive",
+        "trace_cannon_fiery",
+        "trace_cannon_orange",
+        "trace_cannon_red",
+        "trace_energy_blust",
+        "trace_shot_gray",
+        "trace_shot_red",
+        "trace_shot_white",
+    ];
+    let mut undrawn = 0usize;
+    for system in ROTATE_SPOT_SYSTEMS {
+        let rows = table.particle_effects(system);
+        let rings: Vec<_> = rows
+            .iter()
+            .filter(|def| def.class == "RotateSpotEffect")
+            .collect();
+        if rings.is_empty() {
+            undrawn += 1;
+            eprintln!(
+                "{system}: слой RotateSpotEffect не проходит implements_class -- недорисовка"
+            );
+            continue;
+        }
+        for def in &rings {
+            let built = kdgame::level::particles::ParticleSystem::from_def(
+                def,
+                [0.0; 3],
+                [30.0, 0.0, 0.0],
+                1.0,
+                1,
+                0.0,
+            );
+            assert!(
+                built.is_some(),
+                "{system}: строка RotateSpotEffect не собирается"
+            );
+        }
+    }
+    assert_eq!(
+        undrawn, 0,
+        "недорисованных систем с вращающимся пятном: {undrawn} из 9"
+    );
+}
+
 /// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 ///
 /// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.
