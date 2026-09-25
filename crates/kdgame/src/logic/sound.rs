@@ -737,6 +737,9 @@ pub struct SoundBridge {
     /// а слушать её обязан владелец, и просить его считать «сколько из пяти отозвалось» — не
     /// проверка. Список ограничен по длине, поэтому в живой игре не растёт.
     voice_log: Vec<String>,
+    /// ⭐ W1: хвост последних UI-cue (`logic_sounds.txt`) в порядке эмитирования — шов
+    /// [`SoundBridge::play_ui_oneshot`]; см. его доку.
+    ui_log: Vec<String>,
     /// ⭐ **KDR-147 (TD-A02) ≙ поле `+0x1C` банка (`*(this+7)` декомпиляции): что у этой схемы
     /// звучит ПРЯМО СЕЙЧАС.** Ключ — имя схемы в нижнем регистре: у оригинала банк один на схему
     /// (глобальный массив банков по номеру схемы, `sub_547660` берёт его по `*(this+1)`
@@ -787,6 +790,7 @@ impl Default for SoundBridge {
             queue: std::collections::VecDeque::new(),
             current: None,
             voice_log: Vec::new(),
+            ui_log: Vec::new(),
             currents: std::collections::BTreeMap::new(),
         }
     }
@@ -1012,6 +1016,41 @@ impl SoundBridge {
         &self.voice_log
     }
 
+    /// ⭐ **W1** ≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в
+    /// НЕПОЗИЦИОННОЙ группе (`logic_2d` резолвится и кэшируется его же `sub_558740`),
+    /// позиция не задаётся — звук интерфейса, а не мира. Эмиттер паркуется в
+    /// [`Self::active`] до конца голоса и убирается [`Self::reap`] — у оригинала ссылку
+    /// бросают сразу после `play()` (как `sub_558870`), у muffle эмиттер владеет голосом и
+    /// обязан пережить его.
+    ///
+    /// Запись в [`Self::ui_log`] делается ВСЕГДА — и без звуковой системы: это журнал
+    /// «какой cue эмитирован», а не «что физически слышно» (тот же договор, что у
+    /// [`Self::speech_held`]). На безголовой машине это единственный способ увидеть cue.
+    pub fn play_ui_oneshot(&mut self, group: &str, variant: &str) -> bool {
+        let started =
+            match muffle::Sound::with(|sound| sound.create_emitter_variant(group, variant)) {
+                Some(Some(mut emitter)) => {
+                    emitter.play();
+                    self.active.push(emitter);
+                    true
+                }
+                _ => false,
+            };
+        if self.ui_log.len() == VOICE_LOG_LIMIT {
+            self.ui_log.remove(0);
+        }
+        self.ui_log.push(variant.to_owned());
+        started
+    }
+
+    /// Последние эмитированные UI-cue в порядке запуска — диагностический шов W1
+    /// (перетаскивание/торговля/levelup/журнал). Тот же лимит хвоста, что у
+    /// [`Self::voice_log`].
+    #[must_use]
+    pub fn ui_log(&self) -> &[String] {
+        &self.ui_log
+    }
+
     /// ⭐ **L2б** ≙ `sub_45EBF0`'s last line plus `WidgetSoundMgr::Player::vt[1]`
     /// (`sub_48CE90`): начать озвучку реплики и СОХРАНИТЬ дескриптор.
     ///
@@ -1168,6 +1207,23 @@ mod tests {
         assert_eq!(slots[object_motion_slot(1.0)], "doors\\wood_door_03");
         assert_eq!(slots[object_settled_slot(1.0)], "none");
         assert_eq!(slots[object_settled_slot(0.0)], "none");
+    }
+
+    /// ⭐ W1: UI-cue эмитируется — и ЖУРНАЛИРУЕТСЯ — независимо от наличия аудио-устройства.
+    /// Проверяется журнал, а не `bool`: звуковая система может быть поднята другим тестом.
+    #[test]
+    fn ui_oneshot_records_the_cue_even_without_audio() {
+        let mut bridge = SoundBridge::default();
+        let _ = bridge.play_ui_oneshot(GROUP_LOGIC_2D, "sounds/interface/pickup.wav");
+        let _ = bridge.play_ui_oneshot(GROUP_LOGIC_2D, "sounds/interface/levelup.wav");
+        assert_eq!(
+            bridge.ui_log(),
+            [
+                "sounds/interface/pickup.wav",
+                "sounds/interface/levelup.wav"
+            ],
+            "порядок запуска — порядок журнала"
+        );
     }
 
     #[test]

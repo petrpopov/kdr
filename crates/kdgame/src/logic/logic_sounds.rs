@@ -16,20 +16,24 @@
 //!
 //! `Scripts/Logic/logic_sounds.txt` (3 колонки `event`/`sound`/`description`, CP1251, 31 строка
 //! с секциями) делится строками-заголовками `Drag & Drop` / `TradeMenu` / `In Game Sounds`, у
-//! которых колонка `sound` ПУСТА. Доказано независимо дважды:
+//! которых колонка `sound` ПУСТА. Доказано независимо трижды:
 //!
 //! * пары фабрики `sub_5B0980` (`docs/archive/audit/m8/recon-slots-engine.md` §2.6): head
 //!   `(0,1)`, body `(2,3)`, hands `(4,5)`, knees `(6,7)`, ground `(10,11)`, market `(12,13)`,
 //!   implants `(14,15)`, backpack `(16,17)` — это в точности индексы пар
 //!   `drag_from_X`/`drop_to_X` БЕЗ трёх секционных строк;
 //! * четыре прямых cue: 22 = `sell_to_trader`, 25 = `levelup`, 26 = `logic_denied`,
-//!   27 = `journal_was_updated`.
+//!   27 = `journal_was_updated`;
+//! * статическая таблица имён `sub_67C780` — все 28 имён с индексами 0..27 в том же порядке
+//!   (см. ниже).
 //!
-//! Статическая таблица имён `sub_67C780` (18 записей по 20 байт от `0x705DB8`) короче файла —
-//! файл несёт ещё `drag_from_box`/`drop_to_box` (8,9) и строки 18+; порт читает ФАЙЛ
-//! (`Scripts/Logic/logic_sounds.txt`), как и всё в `Scripts/Logic/` ([ВЫВ]: текстовый читатель
-//! оригинала — кандидаты `sub_557790`/`sub_558150` — не разобран, но пары фабрики совпадают с
-//! файлом построчно, отдельная бинарная копия порту не нужна).
+//! Статическая таблица имён — `sub_67C780` (`[ПСК, идентифик]`, снято 2026-09-25): регистрирует
+//! ВСЕ 28 имён с индексами 0..27 РОВНО в порядке строк данных файла (`drag_from_head`=0 …
+//! `journal_was_updated`=27; записи по 20 байт от `0x705DB8` до `0x705FE8`). Читатель —
+//! `sub_557790` (зывается лениво из `sub_558BF0` по флагу `dword_70FEE8`): открывает таблицу с
+//! колонками `{"event", "sound"}`, каждую строку ищет В СТАТИЧЕСКОЙ ТАБЛИЦЕ ПО ИМЕНИ
+//! (`char_traits::compare`) — то есть и оригинал адресуется ПО ИМЕНИ, а не по номеру строки, и
+//! wav-путь берёт ИЗ ФАЙЛА (колонка `sound`). Порт читает тот же файл тем же правилом.
 //!
 //! # Адресация по имени, не по номеру
 //!
@@ -40,13 +44,27 @@
 //!
 //! # Декоратор
 //!
-//! [`take_cue`]/[`drop_cue`] — пара `UsualSoundDecorator` (`0x6979A4`: звук `+8` при взятии,
-//! `+12` при укладке): СНАЧАЛА внутреннее действие (`slot5` = [`super::slot_drag::take`] /
-//! слот 7 = [`super::slot_drag::drop_into`]), `== 0` → звук ПЕРЕПРЫГНУТЬ
-//! (`[ДИЗ 0x5B10C5..0x5B10CB]`). Звук берётся у стратегии ГРУППЫ КЛИКА: источника при взятии,
-//! приёмника при укладке. Земля (`GroundSound`, vtable `0x6979C8`) несёт один звук — в
-//! [`super::slots::StrategyDef`] это `sounds.1 == None`: укладка на землю у парыDecorator'а
-//! второго звука не имеет.
+//! [`take_cue`]/[`drop_cue`] — пара `UsualSoundDecorator` (`0x6979A4`): слот 5 `sub_5B10B0`
+//! играет пару `+8` (взять), слот 7 `sub_5B1840` — `+12` (положить); тела симметричны: СНАЧАЛА
+//! внутреннее действие, `== 0` → звук ПЕРЕПРЫГНУТЬ (`[ДИЗ 0x5B10C5..0x5B10CB]` для Take, Put
+//! снят тем же проходом). Плюс отказная ветка `sub_5B27D0`: отвергнутый сброс играет cue 18
+//! (`unsuitable_parameter`), а коды 7/8 (пушка↔скафандр) — cue 19
+//! (`incompatible_suit_and_weapon`): `v6 = 18; if (a2 == 8 || a2 == 7) v6 = 19; sub_558BF0(v6)`
+//! ДО показа сообщения.
+//!
+//! ⚠️ **Земля играет НЕ этой таблицей.** `GroundSoundDecorator` (`0x6979C8`, слоты 5/7 =
+//! `sub_5B0F80`/`sub_5B12C0`) после успешного внутреннего действия зовёт не `sub_558BF0`, а
+//! слот `+16` ЧУЖОГО объекта из своего поля `+8` (аргумент 0 = взять / 1 = положить) — свой
+//! механизм, не cue. Пара `(10, 11)` при этом зарегистрирована фабрикой
+//! (`recon-slots-engine.md` §2.6), имена есть в статической таблице — их потребители,
+//! кандидаты `sub_56E200`/`sub_56E240` (единственные непрочитанные xref'ы `sub_558BF0`), НЕ
+//! разобраны. Порт играет пару земли в сценовых обработчиках земли — [ВЫВ] по §2.6 и шипнутым
+//! `pickup.wav`/`ground.wav`.
+//!
+//! ⚠️ **Группа плеера не снята.** `sub_558BF0` → `sub_558150` (тело не декомпилируется),
+//! вызов идёт слотом `+20` `SndPlayerImp`. Порт играет в [`super::sound::GROUP_LOGIC_2D`]
+//! (`logic.seng: no3D`, кэш `sub_558740`) — [ВЫВ]: интерфейсный звук непозиционен, а вторая
+//! кэшированная группа `onetime` — 3D-эффектовая (`distance 20/100`).
 
 use super::slot_drag::{DropOutcome, TakeOutcome};
 use super::slot_view::SlotLayout;
@@ -62,6 +80,12 @@ pub const CUE_LOGIC_DENIED: &str = "logic_denied";
 pub const CUE_LEVELUP: &str = "levelup";
 /// «В журнал добавлена запись» — прямой cue `GameFormImp::Do` `sub_569F30` → `sub_558BF0(27)`.
 pub const CUE_JOURNAL_WAS_UPDATED: &str = "journal_was_updated";
+/// «Предмет не подходит» — отказная ветка `sub_5B27D0` → `sub_558BF0(18)` для всех кодов,
+/// кроме 7/8.
+pub const CUE_UNSUITABLE_PARAMETER: &str = "unsuitable_parameter";
+/// «Пушка↔скафандр несовместимы» — отказная ветка `sub_5B27D0` → `sub_558BF0(19)` для кодов
+/// 7 (`CannonSpacesuit`) и 8 (`SpacesuitCannon`).
+pub const CUE_INCOMPATIBLE_SUIT_AND_WEAPON: &str = "incompatible_suit_and_weapon";
 
 /// Одна строка ДАННЫХ `logic_sounds.txt` (заголовки секций в неё не попадают).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,8 +186,8 @@ impl LogicSounds {
         self.cue(def.sounds.0).map(|entry| entry.variant.as_str())
     }
 
-    /// Звук «положить» стратегии фабрики: `StrategyDef::sounds.1` → cue → вариант. `None`
-    /// у земли — её декоратор `GroundSound` несёт один звук, пары «положить» у него нет.
+    /// Звук «положить» стратегии фабрики: `StrategyDef::sounds.1` → cue → вариант (прилавок —
+    /// `drop_to_market` → `interface/market`).
     #[must_use]
     pub fn put_variant(&self, def: &StrategyDef) -> Option<&str> {
         def.sounds
@@ -207,10 +231,16 @@ pub fn take_cue<'s>(
     }
 }
 
-/// ⭐ Декоратор укладки — «положить»-ветка `UsualSoundDecorator` (`+12`; её вызов из
-/// `SEController::slot3` `sub_5B26F0`). Внутренний `Drop` (порт —
-/// [`super::slot_drag::drop_into`]) отказал/промахнулся — молчим; успех — звук пары
+/// ⭐ Декоратор укладки ≙ `UsualSoundDecorator` слот 7 = `sub_5B1840` (`0x6979A4`):
+/// симметрично [`take_cue`] — сначала внутренний `Drop` (порт —
+/// [`super::slot_drag::drop_into`]), `== 0` → звук ПЕРЕПРЫГНУТЬ; успех — звук пары `+12`
 /// СТРАТЕГИИ ПРИЁМНИКА.
+///
+/// ОТКАЗ — не молчание: `sub_5B27D0` (показ сообщения отказа) играет cue ДО текста — 18
+/// `unsuitable_parameter` (`interface/not`), а для кодов 7/8 (пушка↔скафандр) — 19
+/// `incompatible_suit_and_weapon` (`interface/buy_failed`). Загрузочный отказ
+/// (`WeaponLoadRefused`) остаётся немым: `sub_5B1300` отбрасывает нулевой ответ
+/// `sub_5B1890`, никакого сообщения и звука нет.
 ///
 /// `WeaponLoad` (патроны в журнал ствола из слота рук) — успех внутреннего `Drop` рук
 /// (`sub_5B1300` до общего сброса доходит только при несложившейся паре) → звук «положить»
@@ -224,6 +254,17 @@ pub fn drop_cue<'s>(
     layout: &SlotLayout,
     outcome: &DropOutcome,
 ) -> Option<&'s str> {
+    if let DropOutcome::Refused(refusal) = outcome {
+        // sub_5B27D0: v6 = 18; if (a2 == 8 || a2 == 7) v6 = 19.
+        return if matches!(
+            refusal,
+            super::slots::Refusal::CannonSpacesuit | super::slots::Refusal::SpacesuitCannon
+        ) {
+            sounds.variant(CUE_INCOMPATIBLE_SUIT_AND_WEAPON)
+        } else {
+            sounds.variant(CUE_UNSUITABLE_PARAMETER)
+        };
+    }
     let def = match outcome {
         DropOutcome::Placed { group, .. }
         | DropOutcome::Merged { group, .. }
@@ -239,6 +280,16 @@ pub fn drop_cue<'s>(
         | DropOutcome::NoStorage { .. } => None,
     }?;
     sounds.put_variant(&def)
+}
+
+/// ⭐ Сыграть cue по имени через мост — единая точка «таблица + мост + группа `logic_2d`».
+/// Нужна как свободная функция: половина сценовых мест вызова держит `self`, разобранный
+/// деструктурой на поля (`let Self { entities, sound, .. } = self`), и метод сцены там
+/// недоступен — а поля `sound`/`logic_sounds` доступны.
+pub fn play(bridge: &mut super::sound::SoundBridge, table: &LogicSounds, cue: &str) -> bool {
+    table
+        .variant(cue)
+        .is_some_and(|variant| bridge.play_ui_oneshot(super::sound::GROUP_LOGIC_2D, variant))
 }
 
 #[cfg(test)]
@@ -342,23 +393,63 @@ journal_was_updated\tinterface/j_update\t-\r\n";
         let sounds = fixture();
         // Пары фабрики sub_5B0980 (recon-slots-engine.md §2.6) против файла.
         for (id, take, put) in [
-            (1u8, "sounds/interface/pickup.wav", Some("sounds/interface/head.wav")),
-            (2, "sounds/interface/pickup.wav", Some("sounds/interface/body.wav")),
-            (3, "sounds/interface/pickup.wav", Some("sounds/interface/hand.wav")),
-            (4, "sounds/interface/pickup.wav", Some("sounds/interface/hand.wav")),
-            (5, "sounds/interface/pickup.wav", Some("sounds/interface/hand.wav")),
-            (7, "sounds/interface/pickup.wav", Some("sounds/interface/market.wav")),
-            (8, "sounds/interface/pickup.wav", Some("sounds/interface/pickup.wav")),
-            (9, "sounds/interface/pickup.wav", Some("sounds/interface/backpack.wav")),
+            (
+                1u8,
+                "sounds/interface/pickup.wav",
+                Some("sounds/interface/head.wav"),
+            ),
+            (
+                2,
+                "sounds/interface/pickup.wav",
+                Some("sounds/interface/body.wav"),
+            ),
+            (
+                3,
+                "sounds/interface/pickup.wav",
+                Some("sounds/interface/hand.wav"),
+            ),
+            (
+                4,
+                "sounds/interface/pickup.wav",
+                Some("sounds/interface/hand.wav"),
+            ),
+            (
+                5,
+                "sounds/interface/pickup.wav",
+                Some("sounds/interface/hand.wav"),
+            ),
+            (
+                7,
+                "sounds/interface/pickup.wav",
+                Some("sounds/interface/market.wav"),
+            ),
+            (
+                8,
+                "sounds/interface/pickup.wav",
+                Some("sounds/interface/pickup.wav"),
+            ),
+            (
+                9,
+                "sounds/interface/pickup.wav",
+                Some("sounds/interface/backpack.wav"),
+            ),
         ] {
             let def = strategy_for_id(id).expect("factory id");
             assert_eq!(sounds.take_variant(&def), Some(take), "id {id} take");
             assert_eq!(sounds.put_variant(&def), put, "id {id} put");
         }
-        // Земля: один звук GroundSound — take есть (pickup), put нет.
+        // Земля: пара фабрики (10,11) по §2.6 — drag_from_ground/drop_to_ground. Декоратор
+        // GroundSound играет не cue-таблицей (механизм с чужим объектом, см. доку модуля),
+        // пару потребляет сценовый обработчик земли.
         let ground = strategy_for_id(6).expect("ground");
-        assert_eq!(sounds.take_variant(&ground), Some("sounds/interface/pickup.wav"));
-        assert_eq!(sounds.put_variant(&ground), None, "GroundSound несёт один звук");
+        assert_eq!(
+            sounds.take_variant(&ground),
+            Some("sounds/interface/pickup.wav")
+        );
+        assert_eq!(
+            sounds.put_variant(&ground),
+            Some("sounds/interface/ground.wav")
+        );
         // Сценовые хранилища: прилавок id=7 — drop_to_market.
         assert_eq!(
             sounds.put_variant_for_id(7),
@@ -368,6 +459,11 @@ journal_was_updated\tinterface/j_update\t-\r\n";
             sounds.take_variant_for_id(6),
             Some("sounds/interface/pickup.wav"),
             "drag_from_ground — тоже pickup"
+        );
+        assert_eq!(
+            sounds.put_variant_for_id(6),
+            Some("sounds/interface/ground.wav"),
+            "drop_to_ground — ground.wav"
         );
     }
 
@@ -417,10 +513,7 @@ S_HANDS\t100\t0\t2\t2\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n",
         .expect("fixture table");
         let layout = SlotLayout::build(
             &table,
-            &[
-                ("S_HEAD", 1u8, None),
-                ("S_HANDS", 3u8, None),
-            ],
+            &[("S_HEAD", 1u8, None), ("S_HANDS", 3u8, None)],
             &Inventory::new(),
             &[],
             &super::super::items::ItemTables::default(),
@@ -459,14 +552,24 @@ S_HANDS\t100\t0\t2\t2\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n",
             drop_cue(&sounds, &layout, &load),
             Some("sounds/interface/hand.wav")
         );
-        // Отказы и промах — молчание.
+        // Отказ сброса — НЕ молчание: sub_5B27D0 играет cue ДО сообщения.
         assert_eq!(
             drop_cue(
                 &sounds,
                 &layout,
                 &DropOutcome::Refused(super::super::slots::Refusal::PackIsFull)
             ),
-            None
+            Some("sounds/interface/not.wav"),
+            "обычный отказ — unsuitable_parameter"
+        );
+        assert_eq!(
+            drop_cue(
+                &sounds,
+                &layout,
+                &DropOutcome::Refused(super::super::slots::Refusal::CannonSpacesuit)
+            ),
+            Some("sounds/interface/buy_failed.wav"),
+            "коды 7/8 — incompatible_suit_and_weapon"
         );
         assert_eq!(drop_cue(&sounds, &layout, &DropOutcome::Missed), None);
         assert_eq!(

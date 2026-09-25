@@ -1219,6 +1219,11 @@ pub struct GameScene {
     /// `Scripts/species/sounds.txt` -- the per-character sound schemes (`sub_448F40`). Empty when
     /// the file would not load, and an empty table simply plays no voice.
     sound_schemes: sound::SoundSchemes,
+    /// ⭐ **W1** (спека script-coverage): `Scripts/Logic/logic_sounds.txt` ≙ cue-таблица
+    /// `SndPlayerImp` (`sub_558100` → `sub_558BF0`; ленивая инициализация — флаг
+    /// `dword_70FEE8` + читатель `sub_557790`, первый вызов). Пустая таблица — все пять
+    /// точек W1 (перетаскивание, отказ покупки, продажа, levelup, журнал) молчат.
+    logic_sounds: crate::logic::logic_sounds::LogicSounds,
     /// `Scripts/Effects/3DEffects.txt`, kept for the whole level so a hit or an explosion can ask
     /// which sound its named effect system carries ([`EffectTable::system_sound`]).
     effect_table: EffectTable,
@@ -5584,6 +5589,16 @@ impl GameScene {
                 sound::SoundSchemes::default()
             }
         };
+        // ⭐ W1: cue-таблица UI-звуков ≙ ленивая инициализация `SndPlayerImp` (флаг
+        // `dword_70FEE8` + читатель `sub_557790` при первом `sub_558BF0`). Нечитаемый файл —
+        // та же деградация, что у схем выше: тишина всех пяти точек W1, а не падение уровня.
+        let logic_sounds = match crate::logic::logic_sounds::LogicSounds::load(&assets) {
+            Ok(sounds) => sounds,
+            Err(error) => {
+                diagnostics.insert(format!("logic sounds: {error}"));
+                crate::logic::logic_sounds::LogicSounds::default()
+            }
+        };
         // `load_effects` parses the same file, but only when the map places a static effect, and
         // it drops the table when it is done. Impact and explosion sounds are named by systems no
         // placement mentions (`hit_small_sparks`, `model_destruct`, ...), so the table has to
@@ -6124,6 +6139,7 @@ impl GameScene {
             squad_seen_hostiles: Vec::new(),
             squad_seen_danger_override: None,
             sound_schemes,
+            logic_sounds,
             // ⭐ Блок D: менеджер видит тот же глобальный множитель качества эффектов, что и
             // статические партикли уровня (`sub_49B820`, поле `+24`) -- взрыв на «низком качестве»
             // должен редеть ровно так же, как костёр на карте.
@@ -7431,6 +7447,44 @@ impl GameScene {
     #[must_use]
     pub fn debug_voice_log(&self) -> &[String] {
         self.sound.voice_log()
+    }
+
+    /// ⭐ **W1** тестовый шов: UI-cue (`logic_sounds.txt`) в порядке эмитирования
+    /// ([`crate::logic::sound::SoundBridge::ui_log`]) — перетаскивание, отказ покупки, продажа,
+    /// levelup, журнал. Тот же договор, что у [`Self::debug_voice_log`].
+    #[must_use]
+    pub fn debug_ui_cue_log(&self) -> &[String] {
+        self.sound.ui_log()
+    }
+
+    /// ⭐ **W1** ≙ `sub_558BF0(sys_name)` от лица сцены: адресация по ИМЕНИ (как читатель
+    /// `sub_557790` ищет строку в статической таблице), игра — 2D-oneshot в `logic_2d`.
+    fn play_logic_cue(&mut self, cue: &str) {
+        crate::logic::logic_sounds::play(&mut self.sound, &self.logic_sounds, cue);
+    }
+
+    /// ⭐ **W1** ≙ `sub_514190`, `[ДИЗ 0x5141EA]`: cue 25 (`levelup`) звучит ВНУТРИ узла
+    /// начисления опыта в момент фиксации нового уровня. У порта сам узел чист
+    /// ([`crate::logic::experience::Experience::give`]), поэтому КАЖДЫЙ вызов `give`,
+    /// ответивший `Some`, обязан сыграть звук — все шесть сценовых мест зовут этот хелпер.
+    fn play_levelup_if_raised(&mut self, raised: Option<(i32, i32)>) {
+        if raised.is_some() {
+            self.play_logic_cue(crate::logic::logic_sounds::CUE_LEVELUP);
+        }
+    }
+
+    /// ⭐ **W1** ≙ `UsualSoundDecorator::Take` `sub_5B10B0`: звук пары источника, только если
+    /// внутренний `Take` удался.
+    fn play_take_cue(
+        &mut self,
+        def: crate::logic::slots::StrategyDef,
+        outcome: &crate::logic::slot_drag::TakeOutcome,
+    ) {
+        let variant = crate::logic::logic_sounds::take_cue(&self.logic_sounds, &def, outcome)
+            .map(str::to_owned);
+        if let Some(variant) = variant {
+            self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+        }
     }
 
     /// ⭐ **KDR-147 (TD-A02)** test seam: что у схемы звучит ПРЯМО СЕЙЧАС по слоту арбитража
@@ -11482,7 +11536,8 @@ impl GameScene {
         let Some(experience) = placement.experience.as_mut() else {
             panic!("у тела {number} нет опыта (не человек)");
         };
-        experience.give(&thresholds, delta, rise);
+        let raised = experience.give(&thresholds, delta, rise);
+        self.play_levelup_if_raised(raised);
     }
 
     /// The name a message calls one carried item by: the item card's own `name`
@@ -16841,9 +16896,13 @@ impl GameScene {
                 }
             }
             Err(crate::logic::trade::BuyRefusal::Rank) => {
+                // ⭐ W1 ≙ `sub_5888C0`: отказу сопутствует cue 26 (`logic_denied`) — у
+                // оригинала оба гейта (ранг/деньги) играют его ПЕРЕД сообщением.
+                self.play_logic_cue(crate::logic::logic_sounds::CUE_LOGIC_DENIED);
                 self.post_message(self.strings.get("no_rank").to_owned());
             }
             Err(crate::logic::trade::BuyRefusal::Money) => {
+                self.play_logic_cue(crate::logic::logic_sounds::CUE_LOGIC_DENIED);
                 self.post_message(self.strings.get("no_money").to_owned());
             }
         }
@@ -16876,6 +16935,10 @@ impl GameScene {
             .collect();
         let total =
             crate::logic::trade::sell_all(&mut self.purse, &trader, &items, &self.item_tables);
+        // ⭐ W1 ≙ `sub_588B00`: продажа непустого прилавка играет cue 22
+        // (`sell_to_trader` → `interface/sell`). Пустой прилавок вернулся выше — тишина,
+        // как у оригинала («if the area was not empty»).
+        self.play_logic_cue(crate::logic::logic_sounds::CUE_SELL_TO_TRADER);
         self.tech_note(format!("продано на {total}"));
         // ≙ `sub_517210`: экземпляры уходят с прилавка в хранилище торговца ЦЕЛИКОМ, каждый
         // со своим состоянием.
@@ -16988,6 +17051,13 @@ impl GameScene {
                     return;
                 };
                 let outcome = slot_drag::take(&layout, hit, &mut placement.inventory, (x, y));
+                // ⭐ W1 ≙ `UsualSoundDecorator::Take` `sub_5B10B0` (вызов из `SEController::slot2`
+                // `sub_5B26D0`, `0x48584C`): звук пары «взять» СТРАТЕГИИ ИСТОЧНИКА, только при
+                // успехе внутреннего `Take` (`slot5 == 0` → перепрыгнуть,
+                // `[ДИЗ 0x5B10C5..0x5B10CB]`).
+                if let Some(def) = layout.groups.get(group).map(|view| view.strategy) {
+                    self.play_take_cue(def, &outcome);
+                }
                 if !matches!(outcome, TakeOutcome::Nothing) {
                     if let Some(slot) = source_slot {
                         self.inventory_cells.forget(group, slot);
@@ -17041,6 +17111,16 @@ impl GameScene {
                     &taker,
                     combat_mode,
                 );
+                // ⭐ W1 ≙ `UsualSoundDecorator` слот 7 `sub_5B1840` (вызов из
+                // `SEController::slot3` `sub_5B26F0`): звук пары «положить» ПРИЁМНИКА при
+                // успехе; отказ — `sub_5B27D0` (cue 18, коды 7/8 — 19); промах — молчание.
+                // (Полевой доступ, не метод: `entities` из деструктуры держит `self`.)
+                if let Some(variant) =
+                    crate::logic::logic_sounds::drop_cue(&self.logic_sounds, &layout, &outcome)
+                        .map(str::to_owned)
+                {
+                    self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                }
                 match outcome {
                     // ⭐ Блок A: ячейка приходит ОТ `drop_into` (`0x484E00`: клик её и посчитал),
                     // а не считается здесь второй раз -- иначе два вычисления одной величины
@@ -17187,6 +17267,14 @@ impl GameScene {
                         if kind == Some(StrategyKind::Ground) {
                             let icon = held.icon.clone();
                             self.world_drops.add(held.item.clone(), position);
+                            // ⭐ W1: укладка на землю — пара (11, `drop_to_ground` →
+                            // `interface/ground`); [ВЫВ] — потребитель пары в образе не
+                            // прочитан (см. `logic::logic_sounds`).
+                            if let Some(variant) =
+                                self.logic_sounds.put_variant_for_id(6).map(str::to_owned)
+                            {
+                                self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                            }
                             self.tech_note(format!("предмет брошен на землю: {icon}"));
                         } else {
                             // `S_TRADE` не привязан в `INVENTORY_SLOT_BINDINGS` и с этого экрана
@@ -17279,6 +17367,10 @@ impl GameScene {
                     return;
                 };
                 let outcome = slot_drag::take(&layout, hit, &mut placement.inventory, (x, y));
+                // ⭐ W1: тот же декоратор Take, что у инвентарного брата выше.
+                if let Some(def) = layout.groups.get(group).map(|view| view.strategy) {
+                    self.play_take_cue(def, &outcome);
+                }
                 if !matches!(outcome, TakeOutcome::Nothing) {
                     if let Some(slot) = source_slot {
                         self.trade_cells.forget(group, slot);
@@ -17328,6 +17420,15 @@ impl GameScene {
                     &taker,
                     combat_mode,
                 );
+                // ⭐ W1: декоратор Put `sub_5B1840` — как у брата выше (у этого экрана своя
+                // раскладка с прилавком, звук берётся у группы-приёмника); полевой доступ —
+                // из-за деструктуры `entities`.
+                if let Some(variant) =
+                    crate::logic::logic_sounds::drop_cue(&self.logic_sounds, &layout, &outcome)
+                        .map(str::to_owned)
+                {
+                    self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                }
                 match outcome {
                     // ⭐ Блок A: ячейка -- из `drop_into`, в СКЛЕЕННОЙ нумерации групп
                     // (`Self::trade_layout` перенумеровала карманы, и `drop_into` уже отвечает в
@@ -17398,6 +17499,12 @@ impl GameScene {
                             Some(StrategyKind::Ground) => {
                                 let icon = held.icon.clone();
                                 self.world_drops.add(held.item.clone(), position);
+                                // ⭐ W1: как у инвентарного брата — `drop_to_ground`.
+                                if let Some(variant) =
+                                    self.logic_sounds.put_variant_for_id(6).map(str::to_owned)
+                                {
+                                    self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                                }
                                 self.tech_note(format!("предмет брошен на землю: {icon}"));
                             }
                             Some(StrategyKind::Market) => {
@@ -17414,6 +17521,13 @@ impl GameScene {
                                     owner: index,
                                     item: held.item.clone(),
                                 });
+                                // ⭐ W1: укладка на прилавок удалась — «положить» пары
+                                // прилавка (13, `drop_to_market` → `interface/market`).
+                                if let Some(variant) =
+                                    self.logic_sounds.put_variant_for_id(7).map(str::to_owned)
+                                {
+                                    self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                                }
                                 self.tech_note(format!("на прилавок: {icon}"));
                             }
                             _ => {
@@ -17459,6 +17573,12 @@ impl GameScene {
         };
         let icon = held.icon.clone();
         self.held_item = Some(held);
+        // ⭐ W1: приём у прилавка удался — звук пары «взять» стратегии прилавка (12,
+        // `drag_from_market` → `interface/pickup`). Точка `Take` прилавка живёт в сцене, а не
+        // в `slot_drag`, — и звук играет здесь, как у оригнала играл бы декоратор прилавка.
+        if let Some(variant) = self.logic_sounds.take_variant_for_id(7).map(str::to_owned) {
+            self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+        }
         self.tech_note(format!("снято с прилавка: {icon}"));
     }
 
@@ -17492,6 +17612,15 @@ impl GameScene {
         let Some((entry, ground_item)) = entries.get(ground_index).cloned() else {
             return;
         };
+        // ⭐ W1: взятие с земли (пол/ящик/полка трупа) прошло — все ветки ниже безусловны и
+        // успешны, звук пары земли `drag_from_ground` (10, `interface/pickup`) играется
+        // один раз здесь. ⚠️ Сам `GroundSoundDecorator` cue-таблицей не играет (его слоты
+        // 5/7 зовут чужой объект, `sub_5B0F80`/`sub_5B12C0`); пара зарегистрирована фабрикой
+        // §2.6, её потребитель в образе не прочитан (кандидаты `sub_56E200`/`sub_56E240`) —
+        // [ВЫВ], подробнее в доке `logic::logic_sounds`.
+        if let Some(variant) = self.logic_sounds.take_variant_for_id(6).map(str::to_owned) {
+            self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+        }
         // ⭐ KDR-86: активна полка ЯЩИКА -- предмет уходит из [`Self::storebox`], а не из
         // реестра пола. Деньги и тут не ходят на курсоре: они зачисляются в кошелёк отряда
         // (`sub_52C360`, тот же исход `TakeOutcome::Money`, что у денег со слотов).
@@ -23355,8 +23484,8 @@ impl GameScene {
     ///   (`sub_510260`), and which of the two runs first in a frame is unestablished. The port
     ///   ticks first, polls second; a divergence can only move the line by one poll (≤ 0.35 s),
     ///   never lose it.
-    /// * The UI chime (`SndPlayerImp` cue 27) is NOT reproduced: the cue-id → file table
-    ///   (`dword_705DC8`) has not been reconstructed; see the recon report §5.
+    /// * ⭐ W1: звук той же головы `sub_569F30` — cue 27 (`journal_was_updated`), играется
+    ///   вместе с постом сообщения (`logic_sounds::CUE_JOURNAL_WAS_UPDATED`).
     fn poll_journal(&mut self, campaign: &crate::logic::pol::runtime::PolRuntime) {
         if self.clock_seconds < self.journal_poll_due {
             return;
@@ -23373,6 +23502,9 @@ impl GameScene {
         // ≙ `sub_57CC60`: take the snapshot, then tell the player.
         self.journal_stamp = campaign.journal_stamp();
         self.handbook_seen = self.handbook_stamp;
+        // ⭐ W1 ≙ cue 27 из той же головы `sub_569F30` (звук до/после сообщения не различим:
+        // оба в одном кадре).
+        self.play_logic_cue(crate::logic::logic_sounds::CUE_JOURNAL_WAS_UPDATED);
         self.post_message(self.strings.get("gf_journal_updated").to_owned());
     }
 
@@ -28792,7 +28924,16 @@ impl GameScene {
                     let thresholds = level_thresholds.clone();
                     let rise = placement.levelup_rise;
                     if let Some(experience) = placement.experience.as_mut() {
-                        experience.give(&thresholds, container_experience, rise);
+                        // ⭐ W1 ≙ [0x5141EA]: уровень поднялся — cue 25. (Свободная функция:
+                        // деструктура выше держит перечисленные поля `self`.)
+                        let raised = experience.give(&thresholds, container_experience, rise);
+                        if raised.is_some() {
+                            crate::logic::logic_sounds::play(
+                                sound,
+                                &self.logic_sounds,
+                                crate::logic::logic_sounds::CUE_LEVELUP,
+                            );
+                        }
                     }
                 }
             }
@@ -28858,7 +28999,15 @@ impl GameScene {
                     let thresholds = level_thresholds.clone();
                     let rise = placement.levelup_rise;
                     if let Some(experience) = placement.experience.as_mut() {
-                        experience.give(&thresholds, database_experience, rise);
+                        // ⭐ W1 ≙ [0x5141EA]: тот же узел, что у контейнера выше.
+                        let raised = experience.give(&thresholds, database_experience, rise);
+                        if raised.is_some() {
+                            crate::logic::logic_sounds::play(
+                                sound,
+                                &self.logic_sounds,
+                                crate::logic::logic_sounds::CUE_LEVELUP,
+                            );
+                        }
                     }
                 }
             }
@@ -29901,7 +30050,9 @@ impl GameScene {
             if let Some(actor) = self.try_body_mut(actor_index) {
                 let rise = actor.levelup_rise;
                 if let Some(experience) = actor.experience.as_mut() {
-                    experience.give(&thresholds, outcome.experience, rise);
+                    // ⭐ W1 ≙ [0x5141EA]: взлом поднял уровень — cue 25.
+                    let raised = experience.give(&thresholds, outcome.experience, rise);
+                    self.play_levelup_if_raised(raised);
                 }
             }
         }
@@ -30928,6 +31079,8 @@ impl GameScene {
                 .and_then(|placement| placement.experience.as_mut())
                 .and_then(|experience| experience.give(&thresholds, share.delta, rise));
             if let Some((old_level, new_level)) = level {
+                // ⭐ W1 ≙ [0x5141EA]: раздача за убийство подняла уровень — cue 25.
+                self.play_levelup_if_raised(level);
                 self.note_trace(
                     "levelup",
                     Some(share.body),
@@ -36798,7 +36951,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             let Some(pool) = placement.experience.as_mut() else {
                 continue;
             };
-            pool.give(&thresholds, share, rise);
+            // ⭐ W1 ≙ [0x5141EA]: раздача за убийство (главный вход) — cue 25 на подъёме.
+            let raised = pool.give(&thresholds, share, rise);
+            self.play_levelup_if_raised(raised);
         }
         eprintln!(
             "kdr level {}: exp -- {:?} handed to {} fighter(s)",
@@ -48939,6 +49094,114 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             seen, 1,
             "строка «{want}» должна появиться один раз, а не на каждый опрос"
+        );
+
+        // ⭐ W1 ≙ cue 27 (`journal_was_updated` → `interface/j_update`) из той же головы
+        // `sub_569F30`: один раз НА СМЕНУ ШТАМПА, вместе со строкой ленты, и не чаще.
+        let cues = scene
+            .debug_ui_cue_log()
+            .iter()
+            .filter(|cue| **cue == "sounds/interface/j_update.wav")
+            .count();
+        assert_eq!(
+            cues,
+            1,
+            "журнальный cue звучит один раз на смену штампа; журнал cue: {:?}",
+            scene.debug_ui_cue_log()
+        );
+    }
+
+    /// ⭐ W1 ≙ `sub_5888C0`: отказ покупки по деньгам играет cue 26 (`logic_denied` →
+    /// `interface/j_update`) вместе с сообщением `no_money`.
+    #[test]
+    fn a_money_refusal_sounds_logic_denied() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        let buyer = scene
+            .bodies()
+            .find(|(_, placement)| placement.section == Section::People)
+            .map(|(number, _)| number)
+            .expect("на china_town стоят люди");
+        a_doshi_counter(&mut scene, buyer);
+        scene.purse.set(0); //_money: кошелёк пуст, цена положительна -- отказ
+        let before = scene.debug_ui_cue_log().len();
+        scene.trade_buy();
+        let refusal = scene.strings.get("no_money").to_owned();
+        assert!(
+            scene.messages.contains(&refusal),
+            "отказ по деньгам постит no_money; лента: {:?}",
+            scene.debug_messages()
+        );
+        let cues = &scene.debug_ui_cue_log()[before..];
+        assert_eq!(
+            cues,
+            ["sounds/interface/j_update.wav".to_owned()],
+            "logic_denied = interface/j_update (не not.wav!) -- колонка файла"
+        );
+    }
+
+    /// ⭐ W1 ≙ `sub_588B00`: продажа НЕПУСТОГО прилавка играет cue 22 (`sell_to_trader` →
+    /// `interface/sell`); пустой прилавок — тишина (его `trade_sell` отработал ранним
+    /// выходом, как «if the area was not empty» оригинала).
+    #[test]
+    fn a_sale_sounds_sell_to_trader_and_an_empty_counter_stays_silent() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        let buyer = scene
+            .bodies()
+            .find(|(_, placement)| placement.section == Section::People)
+            .map(|(number, _)| number)
+            .expect("на china_town стоят люди");
+        a_doshi_counter(&mut scene, buyer);
+        let before = scene.debug_ui_cue_log().len();
+        scene.trade_sell();
+        assert!(
+            scene.debug_ui_cue_log()[before..].is_empty(),
+            "пустой прилавок молчит"
+        );
+        scene.trade_counter.push(CounterLot {
+            owner: buyer,
+            item: carried::Carried::Medikit {
+                equipment: "standart_medikit".to_owned(),
+                charge: Some(5),
+            },
+        });
+        scene.trade_sell();
+        assert_eq!(
+            scene.debug_ui_cue_log()[before..],
+            ["sounds/interface/sell.wav".to_owned()],
+            "продажа звучит sell_to_trader"
+        );
+    }
+
+    /// ⭐ W1 ≙ `sub_514190` `[0x5141EA]`: подъём уровня опытом играет cue 25 (`levelup` →
+    /// `interface/levelup`); опыт БЕЗ смены уровня — молчание (give ответил `None`).
+    #[test]
+    fn a_levelup_sounds_levelup_and_a_flat_give_stays_silent() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let player = scene
+            .bodies()
+            .find(|(_, placement)| placement.experience.is_some())
+            .map(|(number, _)| number)
+            .expect("на h_house есть человек с опытом");
+        // Первый порог шипнутых levelups.txt = 500: 600 опыта поднимают уровень.
+        let before = scene.debug_ui_cue_log().len();
+        scene.debug_give_experience(player, 600);
+        assert_eq!(
+            scene.debug_ui_cue_log()[before..],
+            ["sounds/interface/levelup.wav".to_owned()],
+            "новый уровень звучит"
+        );
+        // Тот же уровень — звука нет.
+        scene.debug_give_experience(player, 10);
+        assert_eq!(
+            scene.debug_ui_cue_log().len(),
+            before + 1,
+            "без подъёма уровня cue нет"
         );
     }
 

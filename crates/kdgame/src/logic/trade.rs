@@ -892,7 +892,9 @@ impl Default for Purse {
 }
 
 /// Why `sub_5888C0` (`0x5888C0`) refused a purchase, in its own gate order — each variant carries
-/// the string key that function posts and the sound it plays.
+/// the string key that function posts and the sound it plays
+/// (`sub_558BF0(26)` = `logic_denied`; звук играет вызывающий —
+/// `GameScene::trade_buy` → [`crate::logic::logic_sounds::CUE_LOGIC_DENIED`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuyRefusal {
     /// Gate 1: [`rank_allows`] said no. Shows `no_rank`, plays `sub_558BF0(26)`.
@@ -944,7 +946,9 @@ pub fn buy(
 ///
 /// The total is `Σ sell_price(item)` — each item is floored at [`MINIMUM_PRICE`] on its own and the
 /// SUM is not floored again, so selling ten worthless things is worth ten, not one. `sub_588B00`
-/// then plays `sub_558BF0(22)` if the area was not empty and hands the items to the trader.
+/// then plays `sub_558BF0(22)` (`sell_to_trader`) if the area was not empty and hands the items to
+/// the trader (звук играет вызывающий — `GameScene::trade_sell` →
+/// [`crate::logic::logic_sounds::CUE_SELL_TO_TRADER`]).
 #[must_use]
 pub fn sell_all(
     purse: &mut Purse,

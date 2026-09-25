@@ -297,9 +297,15 @@ fn logic_sounds_cue_numbering_skips_section_rows_and_pins_every_name() {
         (26, "logic_denied", "sounds/interface/j_update.wav"),
         (27, "journal_was_updated", "sounds/interface/j_update.wav"),
     ];
-    assert_eq!(sounds.len(), expected.len(), "28 строк данных, 31 с секциями");
+    assert_eq!(
+        sounds.len(),
+        expected.len(),
+        "28 строк данных, 31 с секциями"
+    );
     for (cue, name, variant) in expected {
-        let entry = sounds.cue(cue).unwrap_or_else(|| panic!("cue {cue} потерялся"));
+        let entry = sounds
+            .cue(cue)
+            .unwrap_or_else(|| panic!("cue {cue} потерялся"));
         assert_eq!(entry.sys_name, name, "cue {cue}");
         assert_eq!(entry.variant, variant, "cue {cue}");
         // Обратное направление — порт адресуется по sys_name, а не по номеру.

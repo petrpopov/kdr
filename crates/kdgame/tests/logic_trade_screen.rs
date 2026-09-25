@@ -1021,3 +1021,91 @@ fn a_purchase_keeps_the_row_until_the_last_instance_is_gone() {
         "кончившийся товар строку отпустил"
     );
 }
+
+/// ⭐ W1 (спека script-coverage): перетаскивание рюкзак → прилавок ОЗВУЧЕНО парой
+/// декоратора `UsualSoundDecorator` — взятие из рюкзака играет «взять» пары (16,
+/// `drag_from_backpack` → `interface/pickup`), укладка на прилавок — «положить» (13,
+/// `drop_to_market` → `interface/market`). Путь — настоящие клики по раскладке
+/// (`debug_click_trade_slot`, цепочка `SEController::slot2/slot3` ≙ `sub_5B26D0/sub_5B26F0`),
+/// звук наблюдается через `debug_ui_cue_log` (на безголовой машине cue — единственная
+/// наблюдаемая половина).
+#[test]
+fn dragging_backpack_to_counter_sounds_pickup_then_market() {
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    let (_partner, hero) = open_samlee_counter(&mut scene);
+    assert!(scene.debug_put_in_backpack(
+        hero,
+        Carried::Medikit {
+            equipment: "standart_medikit".to_owned(),
+            charge: Some(3),
+        }
+    ));
+    let slot = medikit_slot(&scene, hero, 3).expect("аптечка легла в рюкзак");
+
+    let before = scene.debug_ui_cue_log().len();
+    drag_backpack_item_to_counter(&mut scene, "S_BACKPACK", slot);
+    let cues: Vec<String> = scene.debug_ui_cue_log()[before..].to_vec();
+    assert_eq!(
+        cues,
+        [
+            "sounds/interface/pickup.wav".to_owned(),
+            "sounds/interface/market.wav".to_owned(),
+        ],
+        "взять из рюкзака -> pickup, положить на прилавок -> market"
+    );
+}
+
+/// ⭐ W1: продажа (`sell`) звучит `sell_to_trader` → `interface/sell`, отказ покупки по
+/// деньгам — `logic_denied` → `interface/j_update` (те же cue 22/26, что у оригинала:
+/// `sub_588B00`/`sub_5888C0`). Кошелёк опустошается настоящими покупками — не сеттером, —
+/// чтобы отказ прошёл живым путём `trade_buy`.
+#[test]
+fn selling_and_a_money_refusal_sound_their_cues() {
+    let Some(assets) = assets() else {
+        return;
+    };
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    let traders = TraderTable::load(&assets).expect("traders.txt must load");
+    let tables = ItemTables::load(&assets).expect("item tables must load");
+    let samlee = traders.get("samlee").expect("samlee's column").clone();
+    let medikit = Carried::Medikit {
+        equipment: "standart_medikit".to_owned(),
+        charge: None,
+    };
+    let price = trade::buy_price(&samlee, &medikit, &tables);
+    assert!(price > 0);
+
+    let (_partner, hero) = open_samlee_counter(&mut scene);
+    // Кошелёк МЕНЬШЕ цены: покупка обязана отказаться по деньгам (`no_money`), а не по рангу.
+    scene.debug_set_money(price - 1);
+    let before = scene.debug_ui_cue_log().len();
+    press_screen_button(&mut scene, "buy");
+    assert_eq!(scene.debug_money(), price - 1, "отказ не трогает кошелёк");
+    assert_eq!(
+        scene.debug_ui_cue_log()[before..],
+        ["sounds/interface/j_update.wav".to_owned()],
+        "logic_denied = j_update (как в файле), не not.wav"
+    );
+
+    // Продажа одного предмета: рюкзак -> прилавок (драгом, без авто-продажи) -> sell.
+    assert!(scene.debug_put_in_backpack(
+        hero,
+        Carried::Medikit {
+            equipment: "standart_medikit".to_owned(),
+            charge: Some(4),
+        }
+    ));
+    let slot = medikit_slot(&scene, hero, 4).expect("аптечка легла в рюкзак");
+    drag_backpack_item_to_counter(&mut scene, "S_BACKPACK", slot);
+    let before = scene.debug_ui_cue_log().len();
+    press_screen_button(&mut scene, "sell");
+    assert_eq!(
+        scene.debug_ui_cue_log()[before..],
+        ["sounds/interface/sell.wav".to_owned()],
+        "продажа звучит sell_to_trader"
+    );
+}
