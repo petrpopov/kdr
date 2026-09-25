@@ -661,6 +661,70 @@ fn ending_the_players_turn_signals_on_end_turn() {
     );
 }
 
+/// ⭐ W6-3 спеки script-coverage: `on_start_turn` — это ход ИГРОКА и только его; чужой ход
+/// сигнала не порождает вовсе.
+///
+/// Оригинал (разведка R8 §2.5, `/tmp/kdr_w456.exe`): наблюдатель скриптового слоя
+/// `sub_556210` на сообщении 2 `{сторона, фаза}` открывается гейтом `[ДИЗ 0x5563CA
+/// cmp dword ptr [eax], 4` — до скриптов доходит ТОЛЬКО сторона 4 (игрок); фаза 0 →
+/// `sub_5C25D0` → эмиттер `sub_5D0400` → безключевой kind 6 = `on_start_turn`. Ходы
+/// сторон 2 (враг) и 8 (нейтралы) отбрасываются ДО возникновения сигнала — не «фильтруются
+/// подписчиком», а никогда не доходят до шины TaskDatabase. Порт: единственный эмитент —
+/// ветка `TurnEvent::Started` при `started == Player` в `pump_turn_ring` (scene.rs), тот же
+/// гейт; `PolRuntime::start_turn` шлёт безусловно, и правильно — фильтр живёт на эмитенте.
+///
+/// Здесь: `h_house` с триггером на каждый `on_start_turn`; вход в уровень даёт ход игрока
+/// №1; затем кольцо переводится в БОЕВОЙ режим (чтобы конец хода не вернул его игроку
+/// немедленно — ветка `[ДИЗ] 0x557224`) и `debug_end_turn` СИНХРОННО проводит `Ended{4}`
+/// и `Started{2}` через `pump_turn_ring`. Если бы гейт отсутствовал, импульс чужого хода
+/// разбудил бы триггер в том же вызове — `fired` растёт синхронно с импульсом.
+#[test]
+fn an_enemy_turn_does_not_signal_on_start_turn() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    runtime::install(campaign(
+        "counter every;\ntrigger t = on_start_turn : inc(every);\n",
+    ));
+    // Уровень вошёл ДО установки кампании, и первый ход игрока уже прошёл мимо неё;
+    // вне боя конец хода немедленно возвращает ход игроку (ветка `[ДИЗ] 0x557224`) —
+    // это и даёт триггеру его первый подлинный `on_start_turn`.
+    scene.debug_pin_combat_mode(Some(false));
+    scene.debug_end_turn();
+    run_level_frames(&mut scene, 12);
+    let fired_before = runtime::peek(|c| c.fired().to_vec()).unwrap_or_default();
+    assert!(
+        fired_before.iter().any(|name| name == "t"),
+        "the player's own turn began, so the trigger has fired"
+    );
+
+    // Боевой режим: конец хода игрока УВОДИТ ход к врагу, а не возвращает его игроку
+    // (out-of-combat ветка 0x557224 — её проверяет ending_a_turn_moves_the_shipped_nturns_counter).
+    scene.debug_pin_combat_mode(Some(true));
+    scene.debug_end_turn();
+
+    assert_eq!(
+        scene.current_turn_side(),
+        Some(turn::Side::Enemy),
+        "the ring really did hand the turn to the enemy side"
+    );
+    let fired_after = runtime::peek(|c| c.fired().to_vec()).unwrap_or_default();
+    let enemy_starts = fired_after.iter().filter(|name| **name == "t").count();
+    assert_eq!(
+        enemy_starts,
+        fired_before.iter().filter(|name| **name == "t").count(),
+        "the enemy's TurnEvent::Started must not raise on_start_turn -- the observer's gate \
+         `[0x5563CA] cmp dword ptr [eax], 4` drops every side but the player's before a signal \
+         exists"
+    );
+}
+
 /// `on_use` carries the object and the body that used it.
 #[test]
 fn using_an_object_signals_the_object() {

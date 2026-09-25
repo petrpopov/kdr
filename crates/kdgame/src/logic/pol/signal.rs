@@ -46,8 +46,15 @@ use super::task::TaskNodeId;
 pub enum SignalKind {
     /// `on_start_turn` → `ONSTURN_SIGNAL` (122). No argument.
     ///
-    /// ⚠️ WHOSE turn is recon UNRESOLVED-3 — the class was not identified. The port emits it from
-    /// one place (A5) and that place decides.
+    /// ⭐ W6-3 (разведка R8 §2.5 закрыла UNRESOLVED-3): это ход ИГРОКА и только его.
+    /// Наблюдатель скриптового слоя `sub_556210` на сообщении 2 `{сторона, фаза}`
+    /// открывается гейтом `[ДИЗ]` `0x5563CA cmp dword ptr [eax], 4` — стороны 2 (враг) и
+    /// 8 (нейтралы) отбрасываются ДО возникновения сигнала; фаза 0 → `sub_5C25D0` →
+    /// эмиттер `sub_5D0400` → безключевой kind 6. Вне боя сигнал приходит парой
+    /// `{4,1}`/`{4,0}` для той же стороны 4 (кольцо не вращается, `[ДИЗ] 0x557224`), так
+    /// что `nturns` считает ходы игрока и на мирных картах. Фильтр живёт на эмитенте
+    /// (сцена), а не здесь — [`crate::logic::pol::runtime::PolRuntime::start_turn`] шлёт
+    /// безусловно, и это правильно.
     StartTurn,
     /// `on_end_turn` → `ONETURN_SIGNAL` (123). No argument, no shipped occurrence.
     EndTurn,
