@@ -2928,6 +2928,130 @@ impl LensFlareSystem {
     }
 }
 
+/// ⭐ W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
+/// модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут
+/// НЕ текстуру: `item.skel` -- скелет, соседняя колонка -- скин `what_is.skin`).
+/// Разведка (фабрика SHOT `sub_49F010` case 0x26/0x27, после ctor -- `sub_4D2690`
+/// (загрузка модели); ctor `sub_4DD260`/`sub_4E4F60`):
+///
+/// * **колонки**: `VelFactor` (38) / `VelFactor Gravitation` (39) -- позиционные
+///   параметры ПОСЛЕ пары skel/skin; полёт `|to−from|/VelFactor`.
+/// * **слот 1**: 38 -- `sub_4DE790`: голова = `from + скорость·t`, байт конца +176
+///   при `elapsed ≥ полёт`; 39 -- `sub_4E66D0`: то же с баллистическим z =
+///   `z0 + vz·t + ½·g·t²` (vz подобран как у `TailParabolaEffect`).
+/// * **слот 2**: `sub_4DEE10`/`sub_4E6C60`: звук; трансформация (0x40 байт, this+212)
+///   копируется в ОБЪЕКТ модели (this+196 → +28/+120), `sub_4567C0` обновляет,
+///   `sub_4969D0` сабмитит в список рендера сцены.
+///
+/// ⚠️ [ВЫВ] Меш модели в СПРАЙТОВОМ проходе частиц не рисуется: у порта модельный
+/// конвейер (`skin_pass`) не принимает динамические инстансы из менеджера эффектов --
+/// архитектурное решение за владельцем (инстанс в particle-pass против объекта
+/// уровня). Порт несёт ПОЛНУЮ семантику (скелет/скин, полёт, дуга, конец) и
+/// тестовый шов `model()`/`head_at()` для будущей врезки; `sprites()` пуст --
+/// положение/время наблюдаемы тестами, меш -- долг `oracle/KNOWN_DIVERGENCES.md`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelTracerSystem {
+    /// Колонка материала слоя: СКЕЛЕТ модели (`item.skel`).
+    skeleton: String,
+    /// Соседняя колонка: СКИН модели (`what_is.skin`).
+    skin: String,
+    from: [f32; 3],
+    /// `(to − from) / полёт` (слот 1, x/y; z у дуги -- с поправкой ½·g·t²).
+    velocity: [f32; 3],
+    /// `|to − from| / VelFactor`.
+    flight_time: f32,
+    /// `Gravitation` (только id 39; 0 у линейного 38).
+    gravity: f32,
+    /// Старт-часы (слот 10 `sub_4E6910` -- только записывает время).
+    started_at: Option<f32>,
+}
+
+impl ModelTracerSystem {
+    #[must_use]
+    pub fn new(
+        skeleton: &str,
+        skin: &str,
+        vel_factor: f32,
+        gravity: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Self {
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let flight_time = if vel_factor > 0.0 {
+            distance / vel_factor
+        } else {
+            0.0
+        };
+        let mut velocity = if flight_time > 0.0 {
+            [dx / flight_time, dy / flight_time, dz / flight_time]
+        } else {
+            [0.0; 3]
+        };
+        if gravity != 0.0 && flight_time > 0.0 {
+            // Баллистическая поправка 39: дуга приходит в to.z к прилёту.
+            velocity[2] = (to[2] - from[2]) / flight_time - gravity * flight_time * 0.5;
+        }
+        Self {
+            skeleton: skeleton.to_owned(),
+            skin: skin.to_owned(),
+            from,
+            velocity,
+            flight_time,
+            gravity,
+            started_at: None,
+        }
+    }
+
+    /// Пара (скелет, скин) -- тестовый шов для будущей врезки меша.
+    #[must_use]
+    pub fn model(&self) -> (&str, &str) {
+        (&self.skeleton, &self.skin)
+    }
+
+    /// Полёт `dist/VelFactor` -- тестовый шов; прилёт УРОНА из той же колонки
+    /// (`sub_49F010` case 0x26/0x27: `dist/VelFactor + eps`).
+    #[must_use]
+    pub fn flight_time(&self) -> f32 {
+        self.flight_time
+    }
+
+    /// Позиция модели в момент t (слоты 1): линейно (38) или по дуге (39).
+    #[must_use]
+    pub fn head_at(&self, now: f32) -> [f32; 3] {
+        let elapsed = self.started_at.map_or(0.0, |start| now - start);
+        [
+            self.from[0] + self.velocity[0] * elapsed,
+            self.from[1] + self.velocity[1] * elapsed,
+            self.from[2] + self.velocity[2] * elapsed + self.gravity * elapsed * elapsed * 0.5,
+        ]
+    }
+
+    /// Слот 4 (`sub_4DDD90`/`sub_4E58C0`): байт конца при `elapsed ≥ полёт`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start >= self.flight_time)
+    }
+
+    pub fn update(&mut self, now: f32) {
+        self.started_at.get_or_insert(now);
+    }
+
+    /// [ВЫВ]: меш не в спрайтовом проходе -- спрайтов нет, семантика наблюдаема
+    /// тестами (`model()`, `head_at()`).
+    #[must_use]
+    pub fn sprites(&self, _now: f32) -> Vec<ParticleSprite> {
+        Vec::new()
+    }
+
+    /// Одна модель -- шов для будущей врезки меша.
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.started_at.map_or(0, |_| 1)
+    }
+}
+
 /// Подвид декали `MarkEffect` (id 31) -- дискриминатор, первая СТРОКА-параметр слоя
 /// ([ДИЗ] `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3091,6 +3215,8 @@ pub enum ParticleSystem {
     Spangle(SpangleSystem),
     /// ⭐ W3.10: id 17 -- «блик» трассера (экранный ghost).
     LensFlare(LensFlareSystem),
+    /// ⭐ W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
+    ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
     Mark(MarkSystem),
 }
@@ -3143,6 +3269,9 @@ impl ParticleSystem {
                 | "TailCircleEffect"
                 // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
                 | "TailParabolaEffect"
+                // ⭐ W3.5/W3.6: модельные трассеры (линейный и баллистический).
+                | "TracerLineModel"
+                | "TracerParabolaModel"
                 | "MarkEffect"
         )
     }
@@ -3409,6 +3538,25 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
+            // ⭐ W3.5/W3.6 id 38/39: модель-трассер -- колонки материала несут skel/skin
+            // (`item.skel` / `what_is.skin`), параметры -- `VelFactor` (+ `Gravitation`
+            // у параболы). Меш -- [ВЫВ] (см. доку класса), семантика полная.
+            "TracerLineModel" => Some(Self::ModelTracer(ModelTracerSystem::new(
+                &def.material,
+                &def.sound,
+                def.param(0)?,
+                0.0,
+                origin,
+                to,
+            ))),
+            "TracerParabolaModel" => Some(Self::ModelTracer(ModelTracerSystem::new(
+                &def.material,
+                &def.sound,
+                def.param(0)?,
+                def.param(1).unwrap_or(0.0),
+                origin,
+                to,
+            ))),
             // ⭐ W3.6 id 10: хвост гранаты -- колонки `SizeBegin SizeEnd VelFactor
             // Gravitation LifeTime Frequency` (парсер case 10: case 9 + Gravitation);
             // баллистическая дуга приходит в to.z к прилёту.
@@ -3493,6 +3641,7 @@ impl ParticleSystem {
             Self::RotateSpot(system) => system.update(now),
             Self::Spangle(system) => system.update(now),
             Self::LensFlare(system) => system.update(now),
+            Self::ModelTracer(system) => system.update(now),
             Self::Mark(system) => system.update(now),
         }
     }
@@ -3519,6 +3668,7 @@ impl ParticleSystem {
             Self::RotateSpot(system) => system.sprites(now),
             Self::Spangle(system) => system.sprites(now),
             Self::LensFlare(system) => system.sprites(now),
+            Self::ModelTracer(system) => system.sprites(now),
             Self::Mark(system) => system.sprites(now),
         }
     }
@@ -3556,6 +3706,7 @@ impl ParticleSystem {
             Self::RotateSpot(system) => system.particle_count(),
             Self::Spangle(system) => system.particle_count(),
             Self::LensFlare(system) => system.particle_count(),
+            Self::ModelTracer(system) => system.particle_count(),
             Self::Mark(system) => system.particle_count(),
         }
     }
@@ -3594,6 +3745,9 @@ impl ParticleSystem {
             Self::Spangle(_) => None,
             // ⭐ W3.10: блик кончается слотом 4 («elapsed ≥ полёт»), колонки жизни нет.
             Self::LensFlare(_) => None,
+            // ⭐ W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
+            // жизни нет.
+            Self::ModelTracer(_) => None,
             // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
             // (`hit_small_sparks`' `dmark` вечен).
             Self::Mark(system) => system.life_time,
@@ -3615,6 +3769,7 @@ impl ParticleSystem {
             Self::RotateSpot(system) => system.is_exhausted(now),
             Self::Spangle(system) => system.is_exhausted(now),
             Self::LensFlare(system) => system.is_exhausted(now),
+            Self::ModelTracer(system) => system.is_exhausted(now),
             _ => false,
         }
     }
@@ -3662,6 +3817,7 @@ impl ParticleSystem {
             | Self::RotateSpot(_)
             | Self::Spangle(_)
             | Self::LensFlare(_)
+            | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
     }
@@ -3690,6 +3846,7 @@ impl ParticleSystem {
             | Self::RotateSpot(_)
             | Self::Spangle(_)
             | Self::LensFlare(_)
+            | Self::ModelTracer(_)
             | Self::Mark(_) => None,
         }
     }
@@ -3979,6 +4136,9 @@ mod tests {
             "TailCircleEffect",
             // ⭐ W3.6: хвост гранаты по дуге.
             "TailParabolaEffect",
+            // ⭐ W3.5/W3.6: модельные трассеры.
+            "TracerLineModel",
+            "TracerParabolaModel",
             "MarkEffect",
         ] {
             assert!(ParticleSystem::implements_class(combat), "{combat}");
@@ -4822,6 +4982,80 @@ mod tests {
         // Рефорн: жизнь 0.36..0.9 < 1.0 -- к концу полёта каждая искра успела
         // рефорнуться хотя бы раз, но счёт неизменен.
         assert_eq!(system.particle_count(), 35);
+    }
+
+    /// ⭐ W3.5: шипнутая строка `trace_large_tail_gray`, слой `TracerLineModel` (verbatim;
+    /// колонки материала -- ПАРА skel/skin).
+    fn tracer_line_model_row() -> EffectDef {
+        let mut row = def("TracerLineModel", "item.skel", &["20.0"]);
+        row.sound = "what_is.skin".to_owned();
+        row
+    }
+
+    /// ⭐ W3.5: модель-трассер несёт ПАРУ skel/skin из колонок материала (это НЕ текстура)
+    /// и летит `from + скорость·t`; меш -- [ВЫВ] (спрайтового прохода нет), семантика
+    /// наблюдаема швами `model()`/`head_at()`. Конец -- слот 4 при `elapsed ≥ полёт`.
+    #[test]
+    fn a_tracer_line_model_carries_its_skeleton_and_skin_and_flies_the_line() {
+        assert!(ParticleSystem::implements_class("TracerLineModel"));
+        let mut system = ParticleSystem::from_def(
+            &tracer_line_model_row(),
+            [0.0; 3],
+            [40.0, 0.0, 0.0],
+            1.0,
+            3,
+            0.0,
+        )
+        .expect("shipped tracer-line-model row parses");
+        {
+            let ParticleSystem::ModelTracer(model) = &system else {
+                panic!("модель строится как ModelTracer: {system:?}");
+            };
+            assert_eq!(model.model(), ("item.skel", "what_is.skin"));
+            assert!((model.flight_time() - 2.0).abs() < 1e-5, "dist/VelFactor");
+        }
+        system.update(0.0);
+        system.update(1.0);
+        {
+            let ParticleSystem::ModelTracer(model) = &system else {
+                panic!("ModelTracer: {system:?}");
+            };
+            assert_eq!(model.head_at(1.0), [20.0, 0.0, 0.0], "from + v·t");
+        }
+        assert!(system.sprites(1.0).is_empty(), "[ВЫВ]: меш не в спрайтах");
+        assert_eq!(system.particle_count(), 1);
+        system.update(2.5);
+        assert!(system.is_exhausted(2.5));
+        assert_eq!(system.life_time(), None);
+    }
+
+    /// ⭐ W3.6: шипнутая строка `trace_parabola_white`, слой `TracerParabolaModel`
+    /// (verbatim): пара skel/skin + `VelFactor Gravitation`; модель летит по
+    /// баллистической дуге (тик `sub_4E66D0`: z = z0 + vz·t + ½·g·t²).
+    #[test]
+    fn a_tracer_parabola_model_flies_the_ballistic_arc() {
+        assert!(ParticleSystem::implements_class("TracerParabolaModel"));
+        let mut row = def("TracerParabolaModel", "item.skel", &["15.0", "-9.8"]);
+        row.sound = "what_is.skin".to_owned();
+        let mut system = ParticleSystem::from_def(&row, [0.0; 3], [15.0, 0.0, 0.0], 1.0, 3, 0.0)
+            .expect("row parses");
+        {
+            let ParticleSystem::ModelTracer(model) = &system else {
+                panic!("ModelTracer: {system:?}");
+            };
+            // Полёт 1 с; vz = 0 − (−9.8)/2 = 4.9; вершина в t=0.5: z = 1.225.
+            assert!((model.flight_time() - 1.0).abs() < 1e-5);
+        }
+        system.update(0.0);
+        let ParticleSystem::ModelTracer(model) = &system else {
+            panic!("ModelTracer: {system:?}");
+        };
+        let apex = model.head_at(0.5)[2];
+        assert!((apex - 1.225).abs() < 1e-3, "вершина дуги: {apex}");
+        assert!(
+            (model.head_at(1.0)[2] - 0.0).abs() < 1e-3,
+            "дуга приходит в to.z"
+        );
     }
 
     /// ⭐ W3.6: шипнутая строка `trace_parabola_gray`, слой `TailParabolaEffect` (verbatim;

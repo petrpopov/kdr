@@ -278,6 +278,10 @@ fn shot_flight_time(
             // ⭐ W3.6 `TailParabolaEffect`: скорость -- колонка 2 (case 0xA: общий с
             // case 9/28 ctor `sub_4E4A10`, `sqrt(dist²)/VelFactor + eps`).
             10 => def.param(2),
+            // ⭐ W3.5 `TracerLineModel` и ⭐ W3.6 `TracerParabolaModel`: скорость --
+            // колонка 0 (case 0x26/0x27: первый параметр за парой skel/skin --
+            // `VelFactor`; тот же eps-глобал).
+            38 | 39 => def.param(0),
             _ => None,
         };
         answer = match velocity.filter(|velocity| *velocity > 0.0) {
@@ -1433,7 +1437,9 @@ trace_small_tail_gray2\tdesc\t2\n\
 flash_small_snow\tdesc\t1\n\
 \t\t\tTailCircleEffect\tflash_circle\t\t\tSizeBegin=0.3\tSizeEnd=0.15\tVelFactor=4.0\tLifeTime=0.2\tFrequency=60\n\
 trace_parabola_gray\tdesc\t2\n\
-\t\t\tTailParabolaEffect\ttracer_gray_rocket_smoke\t\t\tSizeBegin=0.2\tSizeEnd=1.4\tVelFactor=20.0\tGravitation=-9.8\tLifeTime=8.2\tFrequency=80\n";
+\t\t\tTailParabolaEffect\ttracer_gray_rocket_smoke\t\t\tSizeBegin=0.2\tSizeEnd=1.4\tVelFactor=20.0\tGravitation=-9.8\tLifeTime=8.2\tFrequency=80\n\
+trace_large_tail_gray2\tdesc\t1\n\
+\t\t\tTracerLineModel\titem.skel\twhat_is.skin\t0\tVelFactor=20.0\n";
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
@@ -1803,6 +1809,43 @@ trace_lightning\tdesc\t1\n\
             ),
             "дым по дуге: {sprites:?}"
         );
+    }
+
+    /// ⭐ W3.5/W3.6: модельные трассеры (id 38/39) -- выстрельные (SHOT), полёт
+    /// `dist/VelFactor` из колонки 0 за парой skel/skin. Меш -- [ВЫВ] (не в спрайтовом
+    /// проходе), полёт/конец наблюдаемы менеджером.
+    #[test]
+    fn a_model_tracer_answers_its_flight_and_finishes() {
+        assert!(OverloadIds::SHOT.contains(&38) && OverloadIds::SHOT.contains(&39));
+        for (name, set) in [
+            ("GROUND", OverloadIds::GROUND.as_slice()),
+            ("TWO_POINT", OverloadIds::TWO_POINT.as_slice()),
+            ("LONG_LIVED", OverloadIds::LONG_LIVED.as_slice()),
+            ("DESTRUCT", OverloadIds::DESTRUCT.as_slice()),
+        ] {
+            assert!(
+                !set.contains(&38) && !set.contains(&39),
+                "38/39 не входят в {name}"
+            );
+        }
+
+        let mut manager = EffectManager::new(1.0);
+        let from = [0.0, 0.0, 1.0];
+        let to = [40.0, 0.0, 1.0];
+        let arrival = manager.play_shot(&table(), "trace_large_tail_gray2", from, to, 2.0);
+        assert!(
+            (arrival - (2.0 + 40.0 / 20.0)).abs() < 1e-4,
+            "now + dist/VelFactor: {arrival}"
+        );
+        assert_eq!(manager.live_systems(), vec!["trace_large_tail_gray2"]);
+        manager.tick(2.0);
+        manager.tick(2.5);
+        assert!(
+            manager.sprites_by_material(2.5).is_empty(),
+            "[ВЫВ]: меш не в спрайтах"
+        );
+        manager.tick(4.5);
+        assert!(manager.is_empty(), "прилёт -- эффект снят слотом 4");
     }
 
     /// ⭐ P7 (KDR-147), контракт §6.1: переменная ответа ПЕРЕЗАПИСЫВАЕТСЯ при проходе слоёв —
