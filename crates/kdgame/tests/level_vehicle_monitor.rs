@@ -259,9 +259,64 @@ fn clicking_the_monitor_row_selects_and_double_click_flies_the_camera() {
     );
 }
 
-/// Список — СОСТОЯНИЕ: сейв/лоад несёт его (≙ `sub_56D630` пишет eid каждого узла).
-/// Проверяется в отдельном коммите сериализации; здесь — корпус-гейт листа.
-///
+/// Список — СОСТОЯНИЕ и едет в сейв (≙ `sub_56D630`: eid каждого узла, чтение — чистка и
+/// восстановление поиском по eid через ту же дверь добавления). Круг: взлом → snapshot →
+/// «новый процесс» → лоад из сейва → список и панель на месте.
+#[test]
+fn the_hacked_roster_survives_save_load() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    // Кампания-проба (как у parity_saves): пустой акт — гейт «мир осел» проходит,
+    // кусок кампании в сейве не пуст.
+    kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
+        vec![("probe.act".to_owned(), b"counter nturns;".to_vec())],
+    ));
+
+    let mut scene = real_h_house();
+    let (hacker, robot) = hacker_and_robot(&scene);
+    hack_the_robot(&mut scene, hacker, robot);
+    assert_eq!(scene.debug_hack_vehicle_roster(), &[robot]);
+
+    let data = scene
+        .snapshot()
+        .expect("покоящийся мир снимается (гейт §4 пройден)");
+    // ≙ запись sub_56D630: eid списка, по порядку добавления.
+    assert_eq!(data.hacked_vehicles.as_deref(), Some(&[robot][..]));
+
+    // «Новый процесс»: синглтоны снесены, та же кампания-проба поднята снова (приём
+    // parity_saves: пересборка реестра лоадом идёт из УСТАНОВЛЕННОГО рантайма, и
+    // поиндексные куски обязаны сойтись), затем лоад из сейва — тот же тракт
+    // `GameScene::load_saved_debug_with_progress`, что у parity_saves.
+    kdgame::logic::pol::runtime::reset();
+    kdgame::logic::campaign::reset();
+    kdgame::logic::kills::reset_for_tests();
+    kdgame::logic::door_memory::reset_for_tests();
+    kdgame::level::entities::reset_for_tests();
+    kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
+        vec![("probe.act".to_owned(), b"counter nturns;".to_vec())],
+    ));
+    let restored = GameScene::load_saved_debug_with_progress(
+        Rc::clone(&assets),
+        &data,
+        &DebugOptions::default(),
+        &SystemConfig::default(),
+        &mut |_tick| {},
+    )
+    .expect("лоад из сейва — обычный вход + перезапись");
+
+    assert_eq!(
+        restored.debug_hack_vehicle_roster(),
+        &[robot],
+        "список восстановлен из сейва (sub_56D630, чтение)"
+    );
+    let rows = restored.debug_hud_vehicle_rows();
+    assert_eq!(rows.len(), 1, "и панель снова занята");
+    assert_eq!(rows[0].body, robot);
+}
+
 /// Корпус-гейт: шипнутый `VehicleMonitor.txt` — 4 виджета + фон `car.tga`, регион
 /// 154×66 (`485,0,639,66`), якорь `right_top`, `icon` — 2 состояния с `car_push.tga`.
 #[test]

@@ -37,10 +37,12 @@ pub const SAVE_MAGIC: [u8; 7] = *b"KDRSAVE";
 /// Версия порт-формата. 1 — волна 1 (скелет + кампания); 2 — волна 2 (тела/мир/двери/RNG);
 /// 3 — рантайм-контейнеры `EnemyDetector` в куске кампании (фракции-движок, `sub_575330`);
 /// 4 — спека map-state-parity (2026-09-24): [`Kills`] без имени уровня в ключе счётчиков и
-/// с полем поколения-константы, [`DoorMemory`] сжата до множества «уже употреблено».
+/// с полем поколения-константы, [`DoorMemory`] сжата до множества «уже употреблено»;
+/// 5 — спека script-coverage W5c (2026-09-25): кусок `hacked_vehicles` — список
+/// `GameScreen::HackVehicleMgr` (≙ сериализация `sub_56D630`).
 /// Любое изменение состава [`SaveData`] обязано поднять её: bincode не пропускает
 /// неизвестные поля, старый файл читается ошибкой версии, а не мусором.
-pub const SAVE_FORMAT_VERSION: u32 = 4;
+pub const SAVE_FORMAT_VERSION: u32 = 5;
 
 /// Шапка сейва. Проект §3.3.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -328,6 +330,15 @@ pub struct SaveData {
     /// `logic_entities`, у порта — [`WorldDrops`]; едет с дырками, чтобы индексы дропов
     /// не поехали. KDR-117 (полка трупа) читает ровно это.
     pub ground: Option<WorldDrops<Carried>>,
+    /// ⭐ W5c ≙ сериализация `sub_56D630`: список взломанных роботов
+    /// `GameScreen::HackVehicleMgr` — номера сущностей в порядке добавления (порядок
+    /// взлома). Это СОСТОЯНИЕ, не производная: в оригинале при записи обходится список и
+    /// пишется eid каждого узла (+ терминатор), при чтении список чистится и
+    /// восстанавливается поиском сущности по eid через ту же функцию добавления. У порта
+    /// eid = номер слота реестра (`SaveBody::number` той же нумерации). `None` — файл
+    /// версии ≤ 4 (список начинался пустым, лоад честно даст пустой).
+    #[serde(default)]
+    pub hacked_vehicles: Option<Vec<usize>>,
 }
 
 /// Чем не удалось прочитать сейв. [`SaveError::WrongVersion`] ≙ гейт оригинала
@@ -526,6 +537,8 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         squad: None,
         rng: None,
         ground: None,
+        // ⭐ W5c: кусок сце́нский (снимает `GameScene::snapshot`), сюда не попадает.
+        hacked_vehicles: None,
     })
 }
 

@@ -9023,6 +9023,10 @@ impl GameScene {
                 real_state,
             }),
             ground: Some(self.world_drops.clone()),
+            // ⭐ W5c ≙ `sub_56D630` (запись): обход списка `HackVehicleMgr` и eid каждого
+            // узла (+ терминатор-ноль, который у порта несёт длина вектора). Порядок =
+            // порядок взлома — он же порядок панелей и номеров значков.
+            hacked_vehicles: Some(self.hack_vehicle_roster.clone()),
         })
     }
 
@@ -9104,6 +9108,18 @@ impl GameScene {
         }
         if let Some(ground) = &save.ground {
             self.world_drops = ground.clone();
+        }
+        // ⭐ W5c ≙ `sub_56D630` (чтение): список чистится и восстанавливается поиском
+        // сущности по eid (у порта eid = номер слота реестра, уже восстановленный куском
+        // `entities` выше) через ту же дверь, что добавляла. Номер без тела пропускается:
+        // у оригинала `sub_516550`/`sub_515C40` отвечали бы пустым указателем. `None`
+        // (файл ≤ v4) остаётся пустым списком — списковое членство не выдумывается.
+        if let Some(hacked) = &save.hacked_vehicles {
+            self.hack_vehicle_roster = hacked
+                .iter()
+                .copied()
+                .filter(|number| self.try_body(*number).is_some())
+                .collect();
         }
         if let Some(camera) = &save.camera {
             self.camera.place_at(live_camera_pose(camera.pose));
@@ -53832,6 +53848,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             squad: None,
             rng: None,
             ground: None,
+            hacked_vehicles: None,
         };
         let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("saves")).expect("saves dir");
