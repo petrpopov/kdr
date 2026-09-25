@@ -19,11 +19,13 @@
 //! `.mllev` object's `sounds=`) and this module only reproduces the two rules that turn it into a
 //! call: which group, and what the variant string looks like.
 //!
-//! What is deliberately NOT here: the numeric activity/observer event codes
-//! (`HumanSoundStrategy::sub_583800`, `ShootSndPlayer::sub_583AE0` → `sub_547660` → the
-//! red-black tree of registered bindings). That chain hands out an `int`, and the table that
-//! turns that `int` into a base sound name was not found — see
-//! `docs/audit/recon-sound-danger-respawn.md`.
+//! Not here, but SOLVED (W4c): the numeric activity/observer event codes
+//! (`HumanSoundStrategy::sub_583800`, `ShootSndPlayer::sub_583AE0` → `sub_547660`). The `int`
+//! goes through `sub_546540` — a shuffle table onto the KEYS of the static event table
+//! `0x683E68`, i.e. rows of `Scripts/species/sounds.txt`, played from the OBSERVER'S OWN SCHEME
+//! by `sub_445B40`; that mapping is [`event_voice`] below. The six `sound.seng` blocks
+//! (`bullet`/`fierytrace`/`electrictrace`/`explosion`/`finallevel`/`orbitalstation`) are NOT
+//! this chain and have no consumer at all — their names appear in no shipped binary.
 
 use std::collections::BTreeMap;
 
