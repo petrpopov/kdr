@@ -949,7 +949,8 @@ pub struct ExplosionSmokeRingSystem {
     origin: [f32; 3],
     /// Литерал `4` из `sub_4D7FE0`.
     count: usize,
-    /// Один квадрант атласа на систему: у оригинала кадр выбирается в `start()`.
+    /// Квадранты атласа 2×2 (кадры анимации расширения кольца); у оригинала кадр
+    /// выбирается в `start()`.
     uv: [f32; 4],
 }
 
@@ -994,12 +995,24 @@ impl ExplosionSmokeRingSystem {
         };
         let size = (self.size_begin + self.size_range * progress) / SPRITE_SCALE;
         let brightness = 1.0 - progress;
+        // ⭐ Глазная доводка 26.09: замороженный ПЕРВЫЙ квадрант читался как сплошной
+        // прямоугольник; кадр теперь идёт по прогрессу жизни -- атлас 2×2 это кадры
+        // расширения кольца, кольцо «разъезжается» как у оригинала ([ВЫВ]: точный
+        // закон смены кадров оригинала не снят -- `start()` жребит кадр один раз).
+        let frame = (progress * 4.0) as usize % 4;
+        let (fu, fv) = match frame {
+            0 => (0.0, 0.0),
+            1 => (0.5, 0.0),
+            2 => (0.0, 0.5),
+            _ => (0.5, 0.5),
+        };
+        let uv = [fu, fv, fu + 0.5, fv + 0.5];
         (0..self.count)
             .map(|_| ParticleSprite {
                 position: self.origin,
                 size,
                 color: [brightness; 4],
-                uv: self.uv,
+                uv,
                 orientation: SpriteOrientation::Billboard,
             })
             .collect()
@@ -1060,13 +1073,23 @@ impl WaveSpotSystem {
             1.0
         };
         let size = self.size_vel.mul_add(progress, self.start_size) / SPRITE_SCALE;
+        // ⭐ Глазная доводка 26.09: кадр атласа 2×2 -- по прогрессу жизни (замороженный
+        // первый квадрант читался сплошным прямоугольником).
+        let frame = (progress * 4.0) as usize % 4;
+        let (fu, fv) = match frame {
+            0 => (0.0, 0.0),
+            1 => (0.5, 0.0),
+            2 => (0.0, 0.5),
+            _ => (0.5, 0.5),
+        };
+        let uv = [fu, fv, fu + 0.5, fv + 0.5];
         let brightness = 1.0 - progress;
         (0..self.count)
             .map(|_| ParticleSprite {
                 position: self.origin,
                 size,
                 color: [brightness; 4],
-                uv: self.uv,
+                uv,
                 orientation: SpriteOrientation::Billboard,
             })
             .collect()
@@ -1207,26 +1230,43 @@ impl FlashSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        let size = if now < self.switch_time {
+        // ⭐ Глазная доводка 26.09: (1) размер компенсирует камерный множитель пасса --
+        // «сырая» колонка SizeBegin=1.0 рисовала 4.4-метровые квады; (2) кадр атласа
+        // 2×2 идёт по прогрессу жизни (замороженный первый квадрант читался сплошным
+        // прямоугольником); мультитекс -- полная текстура, как прежде.
+        let size = (if now < self.switch_time {
             self.size_begin
         } else {
             self.size_end
-        };
+        }) / SPRITE_SCALE;
         let fade = if self.life_time > 0.0 {
             ((self.life_time - now) / self.life_time).clamp(0.0, 1.0)
         } else {
             0.0
+        };
+        let progress = if self.life_time > 0.0 {
+            (now / self.life_time).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let uv = if self.multi_tex {
+            [0.0, 0.0, 1.0, 1.0]
+        } else {
+            let frame = (progress * 4.0) as usize % 4;
+            let (fu, fv) = match frame {
+                0 => (0.0, 0.0),
+                1 => (0.5, 0.0),
+                2 => (0.0, 0.5),
+                _ => (0.5, 0.5),
+            };
+            [fu, fv, fu + 0.5, fv + 0.5]
         };
         (0..self.count)
             .map(|_| ParticleSprite {
                 position: self.origin,
                 size,
                 color: [fade; 4],
-                uv: if self.multi_tex {
-                    [0.0, 0.0, 1.0, 1.0]
-                } else {
-                    [0.0, 0.0, 0.5, 0.5]
-                },
+                uv,
                 orientation: SpriteOrientation::Billboard,
             })
             .collect()
@@ -2365,7 +2405,14 @@ impl LineDLightSystem {
             size: self.radius,
             color: self.color,
             uv: [0.0, 0.0, 1.0, 1.0],
-            orientation: SpriteOrientation::Billboard,
+            // ⭐ Глазная доводка 26.09: БИЛБОРД радиуса умножался на камерный
+            // SPRITE_SCALE -- пятно 2.2 давало 4.8-метровую кляксу в лицо камере.
+            // Оригинал ПРОЕЦИРУЕТ свет на геометрию (Mark-узел, zbias −1) --
+            // ближайший наблюдаемый эквивалент: горизонтальный диск (Disc), рендер
+            // НЕ умножает его на камерный множитель, радиус = сырая колонка.
+            orientation: SpriteOrientation::Disc {
+                axis: [0.0, 0.0, 1.0],
+            },
         }]
     }
 
@@ -3422,7 +3469,11 @@ impl LineBallSystem {
                         ball.birth_pos[1] + ball.velocity[1] * age,
                         ball.birth_pos[2] + ball.velocity[2] * age,
                     ],
-                    size: 1.0,
+                    // Размер шара в оригинале живёт в ТОЧЕЧНОМ конвейере рендера
+                    // (драу пишет только позиции), константа не снята; 1.0 давал
+                    // четырёхметровые шары. [ВЫВ]: 0.1 ≈ двойная полуширина
+                    // соседнего слоя LineEffect (WidthFirst 0.03-0.05).
+                    size: 0.1,
                     color: [1.0; 4],
                     uv: [0.0, 0.0, 1.0, 1.0],
                     orientation: SpriteOrientation::Billboard,
@@ -5590,11 +5641,15 @@ mod tests {
             .expect("shipped FlashEffect row parses");
         assert_eq!(system.particle_count(), 6, "литерал 6 из sub_4EA0B0");
         let early = system.sprites(0.05);
-        assert!(early.iter().all(|s| (s.size - 2.0).abs() < 1e-6));
+        // Глазная доводка 26.09: размер компенсирует камерный множитель пасса.
+        assert!(early
+            .iter()
+            .all(|s| (s.size - 2.0 / SPRITE_SCALE).abs() < 1e-6));
         assert!(early.iter().all(|s| s.color[3] > 0.9), "только родилась");
         let late = system.sprites(0.5);
         assert!(
-            late.iter().all(|s| (s.size - 0.1).abs() < 1e-6),
+            late.iter()
+                .all(|s| (s.size - 0.1 / SPRITE_SCALE).abs() < 1e-6),
             "после SwitchTime=0.1"
         );
         assert!(late.iter().all(|s| (s.color[3] - 0.2 / 0.7).abs() < 1e-3));
@@ -6022,7 +6077,14 @@ mod tests {
         let sprite = sprites[0];
         assert!((sprite.position[0] - 40.0).abs() < 1e-4, "{sprite:?}");
         assert!((sprite.size - 1.0).abs() < 1e-6, "радиус = колонка Radius");
-        assert_eq!(sprite.orientation, SpriteOrientation::Billboard);
+        // Глазная доводка 26.09: свет -- горизонтальное пятно (Disc), не билборд
+        // (билборд радиуса × камерный множитель = 4.8-метровая клякса).
+        assert_eq!(
+            sprite.orientation,
+            SpriteOrientation::Disc {
+                axis: [0.0, 0.0, 1.0]
+            }
+        );
         assert!((sprite.color[0] - 200.0 / 255.0).abs() < 1e-6);
         // Прилёт: байт конца +132, света больше нет; колонки жизни нет.
         system.update(1.5);
