@@ -26244,10 +26244,27 @@ impl GameScene {
                 // декали 31 в нём ЖИВУТ), а не выстрельным `sub_49F010`, где 26/31 нет. `from` —
                 // точка прилёта пули, `to` — позиция жертвы; обе сырыми, посадку на землю эта
                 // перегрузка не делает.
-                let system =
-                    effects::ShotEffects::name_for(effects::OUTCOME_HIT_ENTITY, effect).to_owned();
+                //
+                // ⭐ Разведка 26.09 (глазная «кровь у дронов»): у попадания ДВА потребителя
+                // имени -- ветвь A живой цели берёт `hit_effect` ПАТРОНА (dword_711244
+                // выстрела), ветвь B техники (`sub_537B60`-менеджер) -- `hit_effect`
+                // СТРОКИ техники (`sub_537840` = запись+168; [ДАН] у 47/59 строк tech.txt
+                // он ПУСТ -- дрон при попадании визуально молчит). Пустое имя не играет
+                // ни эффекта, ни звука (`sub_5BA080` выходит).
+                let system = if self
+                    .try_body(target_index)
+                    .is_some_and(|placement| placement.is_tech || placement.is_robot)
+                {
+                    self.try_body(target_index)
+                        .map_or_else(String::new, |placement| placement.tech_hit_effect.clone())
+                } else {
+                    effects::ShotEffects::name_for(effects::OUTCOME_HIT_ENTITY, effect).to_owned()
+                };
                 let victim = hit.point;
-                self.play_body_hit_effect(&system, victim, impact);
+                if !system.is_empty() {
+                    self.play_effect_sound(&system, impact);
+                    self.play_body_hit_effect(&system, victim, impact);
+                }
                 // ⭐ Блок D ≙ `sub_584C60` (`UsualHumanDriver` слот 0) -- кровавый след у раненого
                 // тела, `sub_49E780` с ЗАШИТЫМ ключом `"fresh_meat"`. Связь «урон -> визуал» в
                 // оригинале идёт не из формулы урона, а из соседнего объекта-политики того же
@@ -26270,24 +26287,32 @@ impl GameScene {
                 // `sub_49CE60`) в точке `2*to − from` — зеркальной к точке попадания сквозь
                 // жертву, — с аргументом `to = to` (направление «на вылет», контракт разведки
                 // `sub_49E780`).
+                // ⭐ Разведка 26.09: кровь и мясо -- слот 0 `UsualHumanDriver` (`sub_584C60`)
+                // -- драйвер ЖИВОЙ цели; у техники кровавого драйвера НЕТ (её смерть --
+                // взрыв `death_effect` в `VehicleDeathStrategy`), на технику блок молчит.
                 let meat_to = [impact[0], impact[1], self.ground_z_at(impact) + 1.0];
                 let clock = self.clock_seconds;
-                self.effects
-                    .play_fresh_meat(&self.effect_table, victim, meat_to, clock);
-                let fountain_at = [
-                    2.0 * meat_to[0] - victim[0],
-                    2.0 * meat_to[1] - victim[1],
-                    2.0 * meat_to[2] - victim[2],
-                ];
-                let fountain_ground = self.ground_z_at(fountain_at);
-                self.effects.play_ground(
-                    &self.effect_table,
-                    effects::HIT_LARGE_BLOOD,
-                    fountain_at,
-                    meat_to,
-                    fountain_ground,
-                    clock,
-                );
+                let target_is_tech = self
+                    .try_body(target_index)
+                    .is_some_and(|placement| placement.is_tech || placement.is_robot);
+                if !target_is_tech {
+                    self.effects
+                        .play_fresh_meat(&self.effect_table, victim, meat_to, clock);
+                    let fountain_at = [
+                        2.0 * meat_to[0] - victim[0],
+                        2.0 * meat_to[1] - victim[1],
+                        2.0 * meat_to[2] - victim[2],
+                    ];
+                    let fountain_ground = self.ground_z_at(fountain_at);
+                    self.effects.play_ground(
+                        &self.effect_table,
+                        effects::HIT_LARGE_BLOOD,
+                        fountain_at,
+                        meat_to,
+                        fountain_ground,
+                        clock,
+                    );
+                }
                 // M11: "в меня стреляли" -- `sub_5A44A0`, which fires on a DAMAGE event and so
                 // needs the bullet to have landed. A killing shot still alerts the neighbours.
                 self.note_shot_landed(shooter, impact, Some(target_index));
@@ -68189,6 +68214,73 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             quiet.debug_effect_systems().is_empty(),
             "промах визуала не даёт"
+        );
+    }
+
+    /// ⭐ Разведка 26.09 (глазная проверка владельца «кровь у дронов»): попадание в
+    /// ТЕХНИКУ играет hit_effect СТРОКИ техники, а НЕ патрона — [ДИЗ] `sub_5BA440` ветвь B
+    /// читает имя из записи техники (`sub_537840` = tech+168; [ДАН] у 47/59 строк tech.txt
+    /// колонка ПУСТА — дрон при попадании визуально молчит, у 12 — свои искры/дым). Кровь
+    /// и мясо — слот 0 `UsualHumanDriver` (`sub_584C60`) — ЖИВОЙ цели; смерть техники --
+    /// взрыв `death_effect` (`VehicleDeathStrategy`, уже в порте). Звуковой столбец
+    /// техники (`damage_sound`, напр. `tech/patrol_drone_d`) портом не проводится -- долг.
+    #[test]
+    fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
+        let Some(mut scene) = real_level("h_house") else {
+            return;
+        };
+        let drone = scene
+            .body_numbers()
+            .find(|&number| {
+                scene.entities.payload(number).is_some_and(|body| {
+                    body.death_strategy == crate::logic::death::DeathStrategy::Vehicle
+                })
+            })
+            .expect("h_house ships patrol_drone/cyber_spider");
+        let shooter = scene
+            .body_numbers()
+            .find(|&number| number != drone)
+            .expect("на карте не одно тело");
+        assert!(scene.debug_effect_systems().is_empty());
+
+        let arrival = |target: usize| shoot_activity::PendingHit {
+            arrive_at: 0.0,
+            target: Some(target),
+            point: [0.0; 3],
+            outcome: attack::BulletResolved {
+                roll: None,
+                accuracy_percent: 100,
+                distance: 0.0,
+                hit: true,
+                zone: None,
+                damage: None,
+                reaction: None,
+            },
+        };
+        // patrol_drone/cyber_spider: tech_hit_effect ПУСТ -- даже кровавый патрон не даёт
+        // НИ эффекта попадания, НИ мяса, НИ фонтана.
+        assert!(scene.body(drone).tech_hit_effect.is_empty());
+        scene.apply_bullet_arrival(shooter, arrival(drone), "hit_small_blood");
+        assert!(
+            scene.debug_effect_systems().is_empty(),
+            "техника с пустой колонкой молчит: {:?}",
+            scene.debug_effect_systems()
+        );
+
+        // Строка со СВОИМ эффектом (guard_drone: hit_small_smoke; в тесте -- подмена):
+        // играет ОН, а не эффект патрона; кровь по-прежнему нет.
+        scene.body_mut(drone).tech_hit_effect = "hit_large_sparks".to_owned();
+        scene.apply_bullet_arrival(shooter, arrival(drone), "hit_small_blood");
+        let live = scene.debug_effect_systems();
+        assert!(
+            live.contains(&"hit_large_sparks"),
+            "эффект строки техники: {live:?}"
+        );
+        assert!(
+            !live.contains(&"hit_small_blood")
+                && !live.contains(&effects::FRESH_MEAT)
+                && !live.contains(&effects::HIT_LARGE_BLOOD),
+            "патронный эффект и кровь на технику не идут: {live:?}"
         );
     }
 
