@@ -933,13 +933,17 @@ impl SparkleSystem {
     }
 }
 
-/// `ExplosionSmokeRing` (id 13) -- расширяющееся кольцо дыма взрыва. Колонки (`sub_4D7FE0`:
-/// `this+28 = a5[7]`, `this+29 = a5[8]`, `this+31 = a5[9]`): `SizeBegin SizeRange LifeTime`.
+/// `ExplosionSmokeRing` (id 13) -- расширяющееся кольцо взрыва. Колонки (`sub_4D7FE0`):
+/// `SizeBegin SizeRange LifeTime`.
 ///
-/// ⚠️ [ВЫВ] Число частиц -- литерал `4` ctor'а (`this+33`); форма кольца (четыре сегмента? крест?)
-/// по байтам не прочитана, порт рисует четыре квада в центре, растущие от `SizeBegin` на
-/// `SizeRange * прогресс` -- пятном, а не геометрически честным кольцом. z фабрика поднимает на
-/// +0.2 (ctor: `this+24 = a4 + 0.2`).
+/// ⭐ Глазная доводка 26.09, раунд 2 (тик `sub_4D90A0` прочитан): ЧЕТЫРЕ частицы стоят
+/// в ЧЕТЫРЁХ СТОРОНАХ СВЕТА от центра -- (+R,0), (0,+R), (−R,0), (0,−R) -- и разлетаются
+/// наружу с радиусом `R(t) = SizeBegin + SizeRange·√t` ([ДИЗ] `fsqrt(v4)·this[29] +
+/// this[28]`, позиция буфера +0/+44/+88/+132); цвет -- серый фейд `0.7·(1 − t/LifeTime)`
+/// во все четыре канала. Текстура `grenade_ring.tga` -- ОДНОКАДРОВОЕ кольцо на весь кадр
+/// ([ДАН] bbox 20..114 из 128), четвертование атласа было ошибкой 10.09 и читалось
+/// «квадратами». Точка у оригинала -- точечный конвейер; размер квада порта -- [ВЫВ]:
+/// половина радиуса (соседние сегменты 1.41·R -- перекрываются в толстое кольцо).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExplosionSmokeRingSystem {
     size_begin: f32,
@@ -947,72 +951,47 @@ pub struct ExplosionSmokeRingSystem {
     /// Колонка `LifeTime` -- длительность эффекта.
     life_time: f32,
     origin: [f32; 3],
-    /// Литерал `4` из `sub_4D7FE0`.
+    /// Литерал `4` из `sub_4D7FE0` (кардинальные сегменты).
     count: usize,
-    /// Квадранты атласа 2×2 (кадры анимации расширения кольца); у оригинала кадр
-    /// выбирается в `start()`.
-    uv: [f32; 4],
 }
 
 impl ExplosionSmokeRingSystem {
     #[must_use]
-    pub fn new(
-        size_begin: f32,
-        size_range: f32,
-        life_time: f32,
-        origin: [f32; 3],
-        uv: [f32; 4],
-    ) -> Self {
+    pub fn new(size_begin: f32, size_range: f32, life_time: f32, origin: [f32; 3]) -> Self {
         Self {
             size_begin,
             size_range,
             life_time,
             origin,
             count: 4,
-            uv,
         }
     }
 
-    /// Рост кольца ограничен его жизнью: после `LifeTime` менеджер снимает эффект.
+    /// Радиус кольца `SizeBegin + SizeRange·√t` -- тестовый шов.
     #[must_use]
-    pub fn growth(&self, now: f32) -> f32 {
-        now.min(self.life_time)
+    pub fn radius_at(&self, elapsed: f32) -> f32 {
+        let t = elapsed.min(self.life_time).max(0.0);
+        self.size_begin + self.size_range * t.sqrt()
     }
 
     pub fn update(&mut self, _now: f32) {}
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        // ⭐ Глазная доводка 10.09: рост по ПРОГРЕССУ жизни (не по секундам -- SizeRange=10
-        // при LifeTime=6 давал полразмер 60 юнитов, квад закрывал сцену), яркость гаснет
-        // `1 - progress` (как у огня/дыма), кадр -- ОДИН квадрант атласа (полная текстура
-        // показывала все четыре тайла разом). Данные кольца -- мировые единицы, поэтому
-        // компенсируем камерный множитель пасса.
-        let progress = if self.life_time > 0.0 {
-            (self.growth(now) / self.life_time).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        let size = (self.size_begin + self.size_range * progress) / SPRITE_SCALE;
-        let brightness = 1.0 - progress;
-        // ⭐ Глазная доводка 26.09: замороженный ПЕРВЫЙ квадрант читался как сплошной
-        // прямоугольник; кадр теперь идёт по прогрессу жизни -- атлас 2×2 это кадры
-        // расширения кольца, кольцо «разъезжается» как у оригинала ([ВЫВ]: точный
-        // закон смены кадров оригинала не снят -- `start()` жребит кадр один раз).
-        let frame = (progress * 4.0) as usize % 4;
-        let (fu, fv) = match frame {
-            0 => (0.0, 0.0),
-            1 => (0.5, 0.0),
-            2 => (0.0, 0.5),
-            _ => (0.5, 0.5),
-        };
-        let uv = [fu, fv, fu + 0.5, fv + 0.5];
-        (0..self.count)
-            .map(|_| ParticleSprite {
-                position: self.origin,
+        let t = now.min(self.life_time).max(0.0);
+        let radius = self.radius_at(now);
+        let gray = 0.7 * (1.0 - t / self.life_time.max(f32::EPSILON));
+        // Полный радиус -- МИРОВЫЕ единицы (позиции), квад -- половина радиуса с
+        // компенсацией камерного множителя пасса.
+        let size = radius * 0.5 / SPRITE_SCALE;
+        [1.0, -1.0]
+            .iter()
+            .flat_map(|&s| [(s * radius, 0.0), (0.0, s * radius)])
+            .map(|(dx, dy)| ParticleSprite {
+                position: [self.origin[0] + dx, self.origin[1] + dy, self.origin[2]],
                 size,
-                color: [brightness; 4],
-                uv,
+                color: [gray; 4],
+                uv: [0.0, 0.0, 1.0, 1.0],
                 orientation: SpriteOrientation::Billboard,
             })
             .collect()
@@ -1038,26 +1017,17 @@ pub struct WaveSpotSystem {
     life_time: f32,
     origin: [f32; 3],
     count: usize,
-    /// Один квадрант атласа (выбор кадра `start()`).
-    uv: [f32; 4],
 }
 
 impl WaveSpotSystem {
     #[must_use]
-    pub fn new(
-        start_size: f32,
-        size_vel: f32,
-        life_time: f32,
-        origin: [f32; 3],
-        uv: [f32; 4],
-    ) -> Self {
+    pub fn new(start_size: f32, size_vel: f32, life_time: f32, origin: [f32; 3]) -> Self {
         Self {
             start_size,
             size_vel,
             life_time,
             origin,
             count: 4,
-            uv,
         }
     }
 
@@ -1065,37 +1035,33 @@ impl WaveSpotSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        // ⭐ Глазная доводка 10.09: та же тройка правил, что у кольца взрыва -- прогресс
-        // вместо секунд, затухание к концу жизни, один квадрант атласа.
-        let progress = if self.life_time > 0.0 {
-            (now.min(self.life_time) / self.life_time).clamp(0.0, 1.0)
-        } else {
+        // ⭐ Глазная доводка 26.09, раунд 2 (тик `sub_4E2680` + bbox-слот `sub_4E09E0`
+        // прочитаны): ЧЕТЫРЕ частицы стоят по СТОРОНАМ СВЕТА (±R,0)/(0,±R) и разлетаются
+        // наружу, радиус `R = StartSize + SizeVel·t` (ЛИНЕЙНО, не по прогрессу);
+        // цвет -- БЕЛЫЙ первые 40% жизни, затем серый фейд `(1 − t/life)·1.667·255/255`
+        // до нуля к концу. Текстура однокадровая на весь кадр ([ДАН] четвертование было
+        // ошибкой). Размер квада -- [ВЫВ]: половина радиуса.
+        let t = now.min(self.life_time).max(0.0);
+        let radius = self.size_vel.mul_add(t, self.start_size);
+        let gray = if t < self.life_time * 0.4 {
             1.0
+        } else {
+            ((self.life_time - t) * 1.666_667 / self.life_time.max(f32::EPSILON)).clamp(0.0, 1.0)
         };
-        let size = self.size_vel.mul_add(progress, self.start_size) / SPRITE_SCALE;
-        // ⭐ Глазная доводка 26.09: кадр атласа 2×2 -- по прогрессу жизни (замороженный
-        // первый квадрант читался сплошным прямоугольником).
-        let frame = (progress * 4.0) as usize % 4;
-        let (fu, fv) = match frame {
-            0 => (0.0, 0.0),
-            1 => (0.5, 0.0),
-            2 => (0.0, 0.5),
-            _ => (0.5, 0.5),
-        };
-        let uv = [fu, fv, fu + 0.5, fv + 0.5];
-        let brightness = 1.0 - progress;
-        (0..self.count)
-            .map(|_| ParticleSprite {
-                position: self.origin,
+        let size = radius * 0.5 / SPRITE_SCALE;
+        [1.0, -1.0]
+            .iter()
+            .flat_map(|&s| [(s * radius, 0.0), (0.0, s * radius)])
+            .map(|(dx, dy)| ParticleSprite {
+                position: [self.origin[0] + dx, self.origin[1] + dy, self.origin[2]],
                 size,
-                color: [brightness; 4],
-                uv,
+                color: [gray; 4],
+                uv: [0.0, 0.0, 1.0, 1.0],
                 orientation: SpriteOrientation::Billboard,
             })
             .collect()
     }
 
-    #[must_use]
     pub fn particle_count(&self) -> usize {
         self.count
     }
@@ -1119,7 +1085,7 @@ pub struct UpsizingSpotSystem {
     life_time: f32,
     origin: [f32; 3],
     count: usize,
-    /// Один квадрант атласа (выбор кадра `start()`).
+    /// Квадрант атласа (жребий `start()`).
     uv: [f32; 4],
 }
 
@@ -1230,37 +1196,25 @@ impl FlashSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        // ⭐ Глазная доводка 26.09: (1) размер компенсирует камерный множитель пасса --
-        // «сырая» колонка SizeBegin=1.0 рисовала 4.4-метровые квады; (2) кадр атласа
-        // 2×2 идёт по прогрессу жизни (замороженный первый квадрант читался сплошным
-        // прямоугольником); мультитекс -- полная текстура, как прежде.
-        let size = (if now < self.switch_time {
-            self.size_begin
+        // ⭐ Глазная доводка 26.09, раунд 2 (тик `sub_4EAFC0` прочитан): (1) размер
+        // ЛИНЕЙНО сжимается `SizeBegin → SizeEnd` за `SwitchTime` и остаётся SizeEnd
+        // (`(SizeEnd−SizeBegin)·t/SwitchTime + SizeBegin`), с компенсацией камерного
+        // множителя пасса; (2) цвет БЕЛЫЙ до `SwitchTime`, затем фейд
+        // `1 − (t−switch)/(life−switch)`; (3) текстура ОДНОКАДРОВАЯ на весь кадр
+        // ([ДАН] `flash.tga` bbox 41..86 -- центральная вспышка; четвертование и
+        // цикл кадров были ошибкой), мультитекс -- тоже полный кадр.
+        let size = (if self.switch_time > 0.0 && now < self.switch_time {
+            self.size_begin + (self.size_end - self.size_begin) * (now / self.switch_time)
         } else {
             self.size_end
         }) / SPRITE_SCALE;
-        let fade = if self.life_time > 0.0 {
-            ((self.life_time - now) / self.life_time).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let progress = if self.life_time > 0.0 {
-            (now / self.life_time).clamp(0.0, 1.0)
-        } else {
+        let fade = if now < self.switch_time || self.life_time <= self.switch_time {
             1.0
-        };
-        let uv = if self.multi_tex {
-            [0.0, 0.0, 1.0, 1.0]
         } else {
-            let frame = (progress * 4.0) as usize % 4;
-            let (fu, fv) = match frame {
-                0 => (0.0, 0.0),
-                1 => (0.5, 0.0),
-                2 => (0.0, 0.5),
-                _ => (0.5, 0.5),
-            };
-            [fu, fv, fu + 0.5, fv + 0.5]
+            1.0 - (now - self.switch_time) / (self.life_time - self.switch_time)
         };
+        let fade = fade.clamp(0.0, 1.0);
+        let uv = [0.0, 0.0, 1.0, 1.0];
         (0..self.count)
             .map(|_| ParticleSprite {
                 position: self.origin,
@@ -4571,29 +4525,19 @@ impl ParticleSystem {
                 now,
             ))),
             // id 13: `SizeBegin SizeRange LifeTime`, 4 частицы.
-            "ExplosionSmokeRing" => {
-                let mut frame_rng = Rng::new(seed ^ 0x5EED_0001);
-                let uv = atlas_quadrant(&mut frame_rng);
-                Some(Self::SmokeRing(ExplosionSmokeRingSystem::new(
-                    def.param(0)?,
-                    def.param(1)?,
-                    def.param(2)?,
-                    origin,
-                    uv,
-                )))
-            }
+            "ExplosionSmokeRing" => Some(Self::SmokeRing(ExplosionSmokeRingSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                origin,
+            ))),
             // id 6 и 42: `StartSize SizeVel LifeTime`, один ctor у `WaveSpot2`.
-            "WaveSpot" | "WaveSpot2" => {
-                let mut frame_rng = Rng::new(seed ^ 0x5EED_0002);
-                let uv = atlas_quadrant(&mut frame_rng);
-                Some(Self::WaveSpot(WaveSpotSystem::new(
-                    def.param(0)?,
-                    def.param(1)?,
-                    def.param(2)?,
-                    origin,
-                    uv,
-                )))
-            }
+            "WaveSpot" | "WaveSpot2" => Some(Self::WaveSpot(WaveSpotSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                origin,
+            ))),
             // id 18 и 19: один ctor `sub_4DF850` на оба пресета.
             "OneUpsizingSpot" | "TwoUpsizingSpot" => {
                 let mut frame_rng = Rng::new(seed ^ 0x5EED_0003);
@@ -5634,6 +5578,66 @@ mod tests {
         assert_eq!(full.life_time(), Some(0.9));
     }
 
+    /// ⭐ Глазная доводка 26.09, раунд 2: кольцо взрыва. Шипнутая строка
+    /// `hit_grenade_ring` (verbatim).
+    fn grenade_ring_row() -> EffectDef {
+        def(
+            "ExplosionSmokeRing",
+            "hit_grenade_ring",
+            &["1.5", "10.0", "1.2"],
+        )
+    }
+
+    /// Кольцо: ЧЕТЫРЕ сегмента по СТОРОНАМ СВЕТА на радиусе
+    /// `SizeBegin + SizeRange·√t` (тик `sub_4D90A0`, буфер +0/+44/+88/+132),
+    /// серый фейд `0.7·(1 − t/life)`, текстура однокадровая на весь кадр.
+    #[test]
+    fn a_grenade_ring_has_four_cardinal_segments_on_a_sqrt_growing_radius() {
+        let system = ParticleSystem::from_def(&grenade_ring_row(), [0.0; 3], [0.0; 3], 1.0, 1, 0.0)
+            .expect("shipped ring row parses");
+        assert_eq!(system.particle_count(), 4);
+        let sprites = system.sprites(0.3);
+        assert_eq!(sprites.len(), 4);
+        // R(0.3) = 1.5 + 10·√0.3 ≈ 6.98; сегменты на осях.
+        let r = 1.5 + 10.0 * 0.3_f32.sqrt();
+        let positions: Vec<[f32; 3]> = sprites.iter().map(|s| s.position).collect();
+        for (dx, dy) in [(r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)] {
+            assert!(
+                positions.iter().any(|p| {
+                    (p[0] - dx).abs() < 1e-3 && (p[1] - dy).abs() < 1e-3 && p[2].abs() < 1e-3
+                }),
+                "нет сегмента ({dx}, {dy}): {positions:?}"
+            );
+        }
+        // Серый фейд 0.7·(1 − 0.3/1.2) ≈ 0.525 во всех каналах; полный UV.
+        let gray = 0.7 * (1.0 - 0.3 / 1.2);
+        assert!((sprites[0].color[0] - gray).abs() < 1e-3);
+        assert_eq!(sprites[0].color, [sprites[0].color[0]; 4]);
+        assert_eq!(sprites[0].uv, [0.0, 0.0, 1.0, 1.0], "однокадровая текстура");
+    }
+
+    /// Волна (WaveSpot): та же крестовая раскладка, радиус ЛИНЕЙНЫЙ
+    /// (тик `sub_4E2680`), белая первые 40% жизни.
+    #[test]
+    fn a_wave_spot_spreads_four_segments_linearly_and_stays_white_first() {
+        let row = def("WaveSpot", "flash_wave", &["0.1", "10.0", "0.3"]);
+        let system =
+            ParticleSystem::from_def(&row, [0.0; 3], [0.0; 3], 1.0, 1, 0.0).expect("row parses");
+        let early = system.sprites(0.05); // < 40% жизни (0.12)
+        assert_eq!(early.len(), 4);
+        assert!(
+            early.iter().all(|s| s.color[0] >= 0.999),
+            "белая до 40% жизни"
+        );
+        let r = 0.1 + 10.0 * 0.05;
+        assert!(early
+            .iter()
+            .any(|s| (s.position[0] - r).abs() < 1e-3 && s.position[1].abs() < 1e-3));
+        let late = system.sprites(0.25); // > 40%
+        let gray: f32 = ((0.3_f32 - 0.25) * 1.666_667 / 0.3).clamp(0.0, 1.0);
+        assert!((late[0].color[0] - gray).abs() < 1e-3, "фейд после 40%");
+    }
+
     /// Вспышка: `SizeBegin` до `SwitchTime`, затем `SizeEnd`; яркость гаснет за `LifeTime`.
     #[test]
     fn a_flash_switches_its_size_at_switch_time_and_fades_over_life_time() {
@@ -5641,18 +5645,25 @@ mod tests {
             .expect("shipped FlashEffect row parses");
         assert_eq!(system.particle_count(), 6, "литерал 6 из sub_4EA0B0");
         let early = system.sprites(0.05);
-        // Глазная доводка 26.09: размер компенсирует камерный множитель пасса.
+        // Глазная доводка 26.09, раунд 2 (тик sub_4EAFC0): размер ЛИНЕЙНО сжимается
+        // begin→end за SwitchTime (t=0.05 из 0.1: половина пути 2.0→0.1 = 1.05),
+        // цвет белый до SwitchTime.
         assert!(early
             .iter()
-            .all(|s| (s.size - 2.0 / SPRITE_SCALE).abs() < 1e-6));
-        assert!(early.iter().all(|s| s.color[3] > 0.9), "только родилась");
+            .all(|s| (s.size - 1.05 / SPRITE_SCALE).abs() < 1e-6));
+        assert!(
+            early.iter().all(|s| s.color[3] > 0.999),
+            "белая до SwitchTime"
+        );
         let late = system.sprites(0.5);
         assert!(
             late.iter()
                 .all(|s| (s.size - 0.1 / SPRITE_SCALE).abs() < 1e-6),
-            "после SwitchTime=0.1"
+            "после SwitchTime=0.1 размер = SizeEnd"
         );
-        assert!(late.iter().all(|s| (s.color[3] - 0.2 / 0.7).abs() < 1e-3));
+        // Фейд: 1 − (0.5−0.1)/(0.7−0.1) = 1/3.
+        assert!((late[0].color[3] - 1.0 / 3.0).abs() < 1e-3);
+        assert_eq!(late[0].uv, [0.0, 0.0, 1.0, 1.0], "текстура однокадровая");
         assert_eq!(system.life_time(), Some(0.7));
     }
 
