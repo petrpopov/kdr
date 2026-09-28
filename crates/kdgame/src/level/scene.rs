@@ -5730,6 +5730,9 @@ impl GameScene {
         // `levels.dat` (`sub_5106E0` — стёрт выше), не память. `begin_level` — no-op, шов
         // документирует место шины.
         crate::logic::door_memory::begin_level(episode_changed);
+        // ⭐⭐ §A6: память разрушений входом не трогается (чистит только новая игра) —
+        // та же шина, что у памяти дверей.
+        crate::logic::destroyed_memory::begin_level(episode_changed);
         if let Some(grid) = grid.as_ref() {
             let population = crate::logic::kills::with(|kills| {
                 load_population(
@@ -6354,6 +6357,11 @@ impl GameScene {
         // by index and nothing says who that index IS or where it started -- which made "what
         // happened on the map" unanswerable after the fact.
         scene.log_population_roster();
+        // ⭐⭐ §A6(п.19): разрушенное в прошлый заход восстанавливается ДО первого хода —
+        // флаги/меши/рёбра/мемо, чтобы ни расстановка, ни первая команда PassField не видели
+        // воскресшую мебель (класс `sub_436BF0` оригинала применяет секции `levels.dat`
+        // при входе).
+        scene.restore_destroyed_objects();
         // ⭐ C4 (contract §4): `alignment.txt` has just been parsed from scratch by
         // `load_population`; whatever `alignment(a,b,rel)` the campaign ran on any earlier map goes
         // back on top of it, in the order it was written. Above every consumer of the table -- the
@@ -27667,6 +27675,87 @@ impl GameScene {
     /// [ДАН] все destructible-записи корпуса `box_size` несут (h_house 89/89,
     /// china_town 85/85), fallback по гексам [`doors::DoorCells`] не нужен.
     ///
+    /// ⭐⭐ §A6(п.19) аудита 2026-09-28: применить разрушения ПРОШЛЫХ заходов к свежей
+    /// сборке — восстановление класса `sub_436BF0` (оригинал читает секции `levels.dat`
+    /// своей карты при входе). Читается память карт
+    /// ([`crate::logic::destroyed_memory`] — в процессе она живёт переходами, с диска её
+    /// ставит [`crate::logic::levels_dat::restore_if_fresh`]).
+    ///
+    /// На каждое имя — четыре шага живого разрушения, БЕЗ его effect-хвоста: у входа
+    /// никто не видел взрыва, эффекты/звук не переигрываются (как не переигрывает их
+    /// оригинал, читающий с диска готовый флаг `+400`):
+    ///
+    /// 1. флаг `+400` + индекс записи — [`objects::LevelObjects::smash_unconditionally`]
+    ///    (сборка свежая, флаг не стоит; запись ищется ЛЮБАЯ — script-ветка destruct
+    ///    ломает и записи без прочности, `depot01a` в их числе);
+    /// 2. меш НЕ ставить — дроу записи опустошаются в слепке, как у живого разрушения;
+    /// 3. клетки ОТКРЫТЬ — реестровым именем ([`doors::Doors::force_open`], алиас бага
+    ///    #6b: `depot01a` → клетка `griddoor`), а когда реестр молчит — ПО СЛЕДУ
+    ///    размещения ([`placement_trace_cells`] → [`doors::write_edges`] с open), как
+    ///    скриптовая ветка [`Self::destruct`];
+    /// 4. мемо «уже употреблено» ([`crate::logic::door_memory`]) — гейт юза не спросит
+    ///    ключ у уже несуществующей двери.
+    fn restore_destroyed_objects(&mut self) {
+        let names = crate::logic::destroyed_memory::names_for(&self.level_name);
+        if names.is_empty() {
+            return;
+        }
+        let level_name = self.level_name.clone();
+        let mut restored = 0usize;
+        for name in names {
+            // (1) флаг + индекс; имени на этой карте нет (память чужой карты) — молча мимо.
+            let Some(placement) = self.level_objects.smash_unconditionally(&name) else {
+                continue;
+            };
+            // (2) скрыть дроу записи — та же пара «индексы дроу → опустошить геометрию»,
+            // что у живого разрушения.
+            let draw_indices: Vec<usize> = self
+                .object_draws
+                .get(&placement)
+                .into_iter()
+                .flatten()
+                .copied()
+                .collect();
+            if !draw_indices.is_empty() {
+                let draws = std::sync::Arc::make_mut(&mut self.prepared.draws);
+                for draw_index in &draw_indices {
+                    draws[*draw_index].indices.clear();
+                }
+            }
+            // (3) открыть клетки: сначала реестр (алиас имени размещения стоит в реестре
+            // с загрузки), затем — след размещения.
+            let object = self.level_objects.get(placement).cloned();
+            let registered = !self.doors.cells().cells(&name).is_empty();
+            if registered {
+                if let Some(grid) = self.sealed_grid.as_mut() {
+                    self.doors.force_open(&name, grid.door_edges_mut());
+                }
+            } else if let Some(object) = object {
+                let cells = self
+                    .sealed_grid
+                    .as_ref()
+                    .map(|grid| placement_trace_cells(grid, &object))
+                    .unwrap_or_default();
+                if !cells.is_empty() {
+                    if let Some(grid) = self.sealed_grid.as_mut() {
+                        doors::write_edges(grid.door_edges_mut(), &cells, true);
+                    }
+                }
+            }
+            // (4) мемо употребления.
+            self.doors.mark_used(&name);
+            crate::logic::door_memory::record_used(&name);
+            restored += 1;
+            eprintln!(
+                "kdr level {level_name}: restored destroyed object {name:?} from map memory \
+                 (flag+mesh+edges+used, sub_436BF0-class)"
+            );
+        }
+        if restored > 0 {
+            self.grid_overlay_dirty = true;
+        }
+    }
+
     /// `hitpoint` — точка удара, откуда дует разлёт (`dir = normalize(центр − hitpoint)`):
     /// взрыв даёт [`explosion::Blast::point`], пуля — точку прилёта/пересечения с мешем,
     /// скрипт — `None` (тогда разлёт вертикальный, dir = `0,0,1`).
@@ -27680,6 +27769,9 @@ impl GameScene {
         // нужен ниже: `sub_4368E0` прячет ви-узел именно НАЙДЕННОЙ сущности, а не всех
         // одноимённых — дубликат имени (edoor×2 на h_house) остаётся стоять.
         let placement = self.level_objects.smash(name)?;
+        // ⭐⭐ §A6(п.19): разрушение пишется в память карт — переживает уход/возврат
+        // (в процессе) и levels.dat (на диске), как секция `level_objects_data` оригинала.
+        crate::logic::destroyed_memory::record_destroyed(&self.level_name, name);
         let object = self.level_objects.get(placement)?;
         let crush = object.crush_type;
         let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
@@ -37049,6 +37141,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return;
         };
+        // ⭐⭐ §A6(п.19): та же память карт, что у взрыва.
+        crate::logic::destroyed_memory::record_destroyed(&self.level_name, name);
         let object = self
             .level_objects
             .get(placement)
@@ -41111,6 +41205,9 @@ fn level_enter_sweep(
         // ⭐ KDR-115: и память дверей — `levels.dat` пересоздаётся пустым на новой игре
         // (`sub_5106E0`, событие 1), так что ни одна «открытая» дверь новой игры не переживает.
         crate::logic::door_memory::reset_for_new_game();
+        // ⭐⭐ §A6(п.19): и память разрушений — той же стёркой: новая игра строит карты
+        // целиком, ни одно разрушение прошлой партии не переживает.
+        crate::logic::destroyed_memory::reset_for_new_game();
         eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");
         return;
     }

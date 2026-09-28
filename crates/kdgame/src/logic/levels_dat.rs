@@ -18,15 +18,21 @@
 //!
 //! * **запись** — [`write_on_leave`] при уходе с карты: оба события ухода порта
 //!   ([`GameScene::arrive_through_exit`] — выход через зону, [`GameScene::arrive_at_named_level`]
-//!   — скриптовый `level(X)`) снимают оба синглтона целиком и пишут один файл;
+//!   — скриптовый `level(X)`) снимают синглтоны целиком и пишут один файл;
 //! * **чтение** — [`restore_if_fresh`] при входе на уровень, до расстановки: файл применяется
 //!   только к НЕТРОНУТЫМ синглтонам свежего процесса ([`crate::logic::kills::is_started`] /
-//!   [`crate::logic::door_memory::is_started`]); живое состояние не перезаписывается никогда.
+//!   [`crate::logic::door_memory::is_started`] / [`crate::logic::destroyed_memory::is_started`]);
+//!   живое состояние не перезаписывается никогда.
 //!   Поэтому для игрока чтение сегодня почти всегда холостое (первый уровень новой игры всё
 //!   равно стирает стёркой новой игры, а лоад из сейва приносит свои куски мимо файла) — это
 //!   честно названо: полная реализация `levels.dat` не ставилась, поставлен минимум;
 //! * **стирание** — [`erase`] на новой игре и смене эпизода (`sub_5106E0`), вызывается из
 //!   загрузки уровня рядом с [`crate::logic::door_memory::begin_level`].
+//!
+//! ⭐⭐ §A6 аудита 2026-09-28 (формат v3): третий кусок — `destroyed`, разрушенные объекты
+//! ПО КАРТАМ ([`crate::logic::destroyed_memory`]): квестовый `destruct(depot01a)` больше не
+//! «залечивается» возвратом на карту — ни внутри процесса (память), ни после перезапуска
+//! (файл); применяет вход на карту [`GameScene::restore_destroyed_objects`].
 //!
 //! # Включение
 //!
@@ -51,9 +57,11 @@ pub const LEVELS_DAT_MAGIC: [u8; 8] = *b"KRLEVELS";
 /// ⭐ 2 (2026-09-24, спека map-state-parity): счётчики убитых потеряли имя уровня в ключе
 /// (список глобальный на процесс **[ВЕЩ]**), а память дверей сжалась до множества
 /// «уже употреблено» без деления по картам.
-pub const LEVELS_DAT_FORMAT_VERSION: u32 = 2;
+/// ⭐ 3 (2026-09-28, §A6 аудита): третий кусок — `destroyed`, разрушенные объекты по
+/// картам (≙ секция на имя карты оригинала, восстановление — класс `sub_436BF0`).
+pub const LEVELS_DAT_FORMAT_VERSION: u32 = 3;
 
-/// Тело файла: оба куска состояния карт одним снимком.
+/// Тело файла: все куски состояния карт одним снимком.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LevelsDat {
     pub magic: [u8; 8],
@@ -64,6 +72,10 @@ pub struct LevelsDat {
     /// `level_objects_data` — глобальное множество употреблённых имён
     /// ([`crate::logic::door_memory`]).
     pub doors: DoorMemory,
+    /// ⭐⭐ §A6 (формат v3): разрушенные объекты ПО КАРТАМ
+    /// ([`crate::logic::destroyed_memory`]) — квестовый `destruct(depot01a)` переживает
+    /// уход с карты и перезапуск, как секции `levels.dat` оригинала.
+    pub destroyed: crate::logic::destroyed_memory::Memory,
 }
 
 thread_local! {
@@ -104,6 +116,7 @@ pub fn write_on_leave() {
         format_version: LEVELS_DAT_FORMAT_VERSION,
         kills: crate::logic::kills::with(|kills| kills.clone()),
         doors: crate::logic::door_memory::with(|memory| memory.clone()),
+        destroyed: crate::logic::destroyed_memory::with(|memory| memory.clone()),
     };
     let bytes = match bincode::serialize(&data) {
         Ok(bytes) => bytes,
@@ -139,7 +152,10 @@ pub fn restore_if_fresh() {
     let Some(saves_dir) = saves_dir() else {
         return;
     };
-    if crate::logic::kills::is_started() || crate::logic::door_memory::is_started() {
+    if crate::logic::kills::is_started()
+        || crate::logic::door_memory::is_started()
+        || crate::logic::destroyed_memory::is_started()
+    {
         return;
     }
     let bytes = match std::fs::read(levels_dat_path(&saves_dir)) {
@@ -163,13 +179,21 @@ pub fn restore_if_fresh() {
     }
     let records = data.kills.counters.debug_len();
     let used = data.doors.used.len();
+    let smashed: usize = data
+        .destroyed
+        .destroyed
+        .values()
+        .map(std::collections::BTreeSet::len)
+        .sum();
     let kills = data.kills;
     let doors = data.doors;
+    let destroyed = data.destroyed;
     crate::logic::kills::with(|live| *live = kills);
     crate::logic::door_memory::with(|live| *live = doors);
+    crate::logic::destroyed_memory::with(|live| *live = destroyed);
     eprintln!(
         "kdr levels.dat: restored on level entry -- {records} kill counter record(s), \
-         {used} used object(s)"
+         {used} used object(s), {smashed} destroyed object(s)"
     );
 }
 
@@ -204,6 +228,7 @@ mod tests {
     fn write_restore_erase_round_trip() {
         crate::logic::kills::reset_for_tests();
         crate::logic::door_memory::reset_for_tests();
+        crate::logic::destroyed_memory::reset_for_tests();
         disable();
         let saves_dir = scratch_dir("round-trip");
         enable(saves_dir.clone());
@@ -214,12 +239,15 @@ mod tests {
             kills.counters.on_death("lor", "s_a", "lor");
         });
         crate::logic::door_memory::record_used("door05");
+        crate::logic::destroyed_memory::record_destroyed("freezone", "depot01a");
+        crate::logic::destroyed_memory::record_destroyed("h_house", "cartonbox_02");
         write_on_leave();
         assert!(levels_dat_path(&saves_dir).is_file());
 
-        // Свежий процесс: синглтоны нетронуты — файл восстанавливает оба куска.
+        // Свежий процесс: синглтоны нетронуты — файл восстанавливает все куски.
         crate::logic::kills::reset_for_tests();
         crate::logic::door_memory::reset_for_tests();
+        crate::logic::destroyed_memory::reset_for_tests();
         restore_if_fresh();
         let killed =
             crate::logic::kills::with(|kills| kills.counters.count(256, "lor", "s_a", "lor"));
@@ -227,6 +255,15 @@ mod tests {
         assert!(
             crate::logic::door_memory::was_used("door05"),
             "мемо употребления пережило перезапуск"
+        );
+        assert!(
+            crate::logic::destroyed_memory::was_destroyed("freezone", "depot01a")
+                && crate::logic::destroyed_memory::was_destroyed("h_house", "cartonbox_02"),
+            "разрушения пережили перезапуск, ПО КАРТАМ (§A6)"
+        );
+        assert!(
+            !crate::logic::destroyed_memory::was_destroyed("china_town", "cartonbox_02"),
+            "чужая карта не задета: имя повторяется, карты раздельны"
         );
 
         // Тронутые синглтоны файл НЕ перезаписывают: живое множество (уже с door_1)
@@ -248,6 +285,7 @@ mod tests {
         disable();
         crate::logic::kills::reset_for_tests();
         crate::logic::door_memory::reset_for_tests();
+        crate::logic::destroyed_memory::reset_for_tests();
     }
 
     /// Чужой файл (мусор вместо структуры) читается отказом и выбрасывается, синглтоны
