@@ -153,18 +153,71 @@ pub fn default_aliases() -> HashMap<String, String> {
 }
 
 /// The action callback used by the event loop. `base` = the Launcher folder (profile.lsf
-/// home); exes resolve from the GAME ROOT — see [`launch::game_root`].
-pub fn on_action(base: PathBuf) -> impl FnMut(HotspotAction) -> Flow {
+/// home); exes resolve from the GAME ROOT — see [`launch::game_root`]. `failed` is set when a
+/// launch errors so the host can exit non-zero (see the comment in the closure).
+pub fn on_action(
+    base: PathBuf,
+    failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> impl FnMut(HotspotAction) -> Flow {
     let aliases = default_aliases();
     move |a: HotspotAction| {
         if let Some(exec) = &a.exec {
             let r = launch::resolve(exec, &launch::game_root(&base), &aliases);
-            let _ = launch::perform(&r);
+            if let launch::Resolved::Spawn { program, .. } = &r {
+                if let Err(e) = launch::perform(&r) {
+                    // Original: ShellExecuteA <= 32 ⇒ MessageBoxA("Error", MB_ICONERROR)
+                    // [ДИЗ StartUp.json 0x1A670]. Port decision (cross-platform): no Win32
+                    // message box — the failure goes to stderr and marks the session failed
+                    // (process exits non-zero after the window closes).
+                    eprintln!("Error: cannot start {}: {e}", program.display());
+                    failed.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
         }
         if a.close {
             Flow::Close
         } else {
             Flow::Continue
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lsf::model::Exec;
+    use skin_ui::app::Flow;
+
+    #[test]
+    fn failed_launch_marks_session_failed() {
+        let failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut cb = on_action(
+            PathBuf::from("/definitely/not/a/game/Launcher"),
+            failed.clone(),
+        );
+        let flow = cb(HotspotAction {
+            exec: Some(Exec {
+                path: "no_such_thing.exe".into(),
+                ..Default::default()
+            }),
+            close: false,
+        });
+        assert!(
+            failed.load(std::sync::atomic::Ordering::SeqCst),
+            "nonexistent exe must reach the error handling, not be swallowed"
+        );
+        assert_eq!(flow, Flow::Continue);
+    }
+
+    #[test]
+    fn empty_exec_does_not_mark_failure() {
+        let failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut cb = on_action(PathBuf::from("/game/Launcher"), failed.clone());
+        let flow = cb(HotspotAction {
+            exec: Some(Exec::default()),
+            close: true,
+        });
+        assert!(!failed.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(flow, Flow::Close);
     }
 }

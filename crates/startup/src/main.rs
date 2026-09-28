@@ -74,10 +74,16 @@ fn main() {
         }
     };
     let sound = skin_ui::audio::CpalSoundPlayer::new();
-    let cb = startup::app::on_action(base.clone());
+    // A failed hotspot launch must not end in exit code 0: the original reports it with a
+    // MessageBox (see `app::on_action`); the port's stderr line + this flag exit non-zero.
+    let launch_failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let cb = startup::app::on_action(base.clone(), launch_failed.clone());
     match sound {
         Some(s) => skin_ui::window::run(win, text, s, cb),
         None => skin_ui::window::run(win, text, skin_ui::audio::SilentPlayer, cb),
+    }
+    if launch_failed.load(std::sync::atomic::Ordering::SeqCst) {
+        std::process::exit(3);
     }
 }
 
