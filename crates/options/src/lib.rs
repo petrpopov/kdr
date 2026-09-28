@@ -1,7 +1,7 @@
 //! `options` — Rust reimplementation of `Options.exe`'s platform-free settings core.
 //!
-//! `Options.exe` is the small GUI utility from Paradise Cracked Remaster (video / game /
-//! control / mods tabs) that reads and writes `system.cfg` and launches the game. This crate
+//! `Options.exe` is the small GUI utility from Paradise Cracked Remaster (video / control /
+//! game / modifications tabs) that reads and writes `system.cfg` and launches the game. This crate
 //! is a 1:1 port of the *core* logic already reconstructed in C++ at
 //! `Options/faithful/src/core/` (`config.{hpp,cpp}`, `mod_scan.{hpp,cpp}`,
 //! `video_modes.{hpp,cpp}`) — step 1 of "no more C++ in the project" (owner directive,

@@ -21,8 +21,11 @@
 namespace options::win32 {
 
 // ---- data tables (public: shared with main_dialog for the tab layout) ----
-const int kPages[] = {IDD_VIDEO, IDD_GAME, IDD_INPUT, IDD_MOD};
-const wchar_t* kTabs[] = {L"Видео", L"Игра", L"Управление", L"Моды"};
+// [ДИЗ 0x40595f..0x4059ab] the original inserts tabs in the order «Видео» (0x40d4c0),
+// «Управление» (0x40d4c8), «Игра» (0x40d4d4), «Модификации» (0x40d4dc) — TCM_INSERTITEM
+// (0x1307) indexes 0..3; a «Моды» string does not exist in the binary.
+const int kPages[] = {IDD_VIDEO, IDD_INPUT, IDD_GAME, IDD_MOD};
+const wchar_t* kTabs[] = {L"Видео", L"Управление", L"Игра", L"Модификации"};
 // kNPages is defined inline constexpr in pages.hpp (single source of truth).
 
 // ---- simple controls: data-driven checkbox / trackbar bindings (file-local) ----

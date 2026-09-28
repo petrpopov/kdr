@@ -18,7 +18,7 @@ int currentDriver(const AppContext& app, HWND page);
 /// @brief Update the mod author/description statics for the selected mod.
 void showModInfo(AppContext& app, HWND page, int index);
 
-extern const int kPages[];        ///< IDD_VIDEO/GAME/INPUT/MOD in tab order
+extern const int kPages[];        ///< IDD_VIDEO/INPUT/GAME/MOD in tab order («Видео/Управление/Игра/Модификации»)
 extern const wchar_t* kTabs[];    ///< tab captions
 inline constexpr int kNPages = 4; ///< tab-page count (single source of truth)
 
