@@ -31,11 +31,32 @@ pub struct SoundsDef {
     pub mouse_over: Option<String>,
 }
 
+/// `hotspot { disable = … }` — when the hotspot is drawn Disabled and does not react.
+/// Original StartUp.exe [ДИЗ]: hotspot parse `sub_411170` accepts the `disable` key beside
+/// `action`; the value parser `sub_40B950` takes ONLY `always`/`if_installed`/`if_not_installed`
+/// (any other token → ANTLR NoViableAlt = parse error) and stores an int mode into the hotspot
+/// record — `sub_407F00` always→3, `sub_407F80` if_installed→1, `sub_408000` if_not_installed→2.
+/// `error` is NOT a disable value: token 25 is a KEY of the exec block
+/// (`action = execute { path… error = strres{…} workdir… }`, `sub_40DC90` case 25).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DisableMode {
+    /// No `disable` key (mode 0): the hotspot behaves normally.
+    #[default]
+    None,
+    /// `disable = if_installed` (mode 1): disabled when the install probe says installed.
+    IfInstalled,
+    /// `disable = if_not_installed` (mode 2): disabled when NOT installed.
+    IfNotInstalled,
+    /// `disable = always` (mode 3): disabled unconditionally.
+    Always,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct HotspotDef {
     pub rect: (i32, i32, i32, i32),
     pub action: ActionFlags,
     pub exec: Option<Exec>,
+    pub disable: DisableMode,
     pub images: ImagesDef,
     pub sounds: SoundsDef,
 }

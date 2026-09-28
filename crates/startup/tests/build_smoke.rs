@@ -18,8 +18,11 @@ fn build_wires_shipped_launcher() {
     let raw = std::fs::read(dir.join("profile.lsf")).unwrap();
     let profile = parse(&decode_cp1251(&raw)).expect("parse shipped profile.lsf");
 
-    // Real wiring + real TGA decode; no event loop, no launch, no sound.
-    let (win, _text) = startup::app::build(&profile, &dir).expect("build() returns Ok");
+    // Real wiring + real TGA decode; no event loop, no launch, no sound. Install probe:
+    // we ARE the install (default) — the shipped profile has no live `disable`, so all
+    // hotspots stay Normal.
+    let probe = startup::gate::AssumeInstalled { marker: None };
+    let (win, _text) = startup::app::build(&profile, &dir, &probe).expect("build() returns Ok");
 
     assert_eq!(win.hotspots.len(), 6, "6 profile hotspots wired");
     assert_eq!(

@@ -287,6 +287,7 @@ impl P {
         let mut rect = None;
         let mut action = ActionFlags::default();
         let mut exec = None;
+        let mut disable = DisableMode::None;
         let mut images = ImagesDef::default();
         let mut sounds = SoundsDef::default();
         loop {
@@ -312,6 +313,14 @@ impl P {
                             exec = e;
                         }
                     }
+                    // Original [ДИЗ sub_411170]: `disable` is accepted beside `action` in the
+                    // hotspot block; the value grammar [ДИЗ sub_40B950] is exactly
+                    // always|if_installed|if_not_installed — anything else is a parse error
+                    // (ANTLR NoViableAlt), so a bad value must fail the whole profile here too.
+                    "disable" => {
+                        self.eat(&Token::Eq)?;
+                        disable = self.disable_value()?;
+                    }
                     "images" => images = self.images_block()?,
                     "sounds" => sounds = self.sounds_block()?,
                     other => return Err(format!("unknown hotspot key '{other}'")),
@@ -323,9 +332,22 @@ impl P {
             rect: rect.ok_or("hotspot: missing rectangle")?,
             action,
             exec,
+            disable,
             images,
             sounds,
         })
+    }
+
+    /// `always | if_installed | if_not_installed` [ДИЗ sub_40B950]; any other value is an error.
+    fn disable_value(&mut self) -> Result<DisableMode, String> {
+        match self.next() {
+            Some(Token::Ident(s)) if s == "always" => Ok(DisableMode::Always),
+            Some(Token::Ident(s)) if s == "if_installed" => Ok(DisableMode::IfInstalled),
+            Some(Token::Ident(s)) if s == "if_not_installed" => Ok(DisableMode::IfNotInstalled),
+            other => Err(format!(
+                "bad disable value {other:?}: expected always|if_installed|if_not_installed"
+            )),
+        }
     }
 
     /// `action = <flags> [ { exec } ]` where flags are `execute`/`close` joined by `|`.
@@ -573,5 +595,50 @@ mod tests {
                 rgb: 0x0c9e4
             }
         );
+    }
+
+    /// `disable` accepts exactly the three original values [ДИЗ sub_40B950]; the value is
+    /// remembered per-hotspot and absent by default.
+    #[test]
+    fn parses_disable_modes() {
+        let base = |val: &str| {
+            format!(
+                r#"options {{ registry {{ install = "S" }} }}
+                   background {{ image = i title = strres {{f,k}} region = {{0,0, 1,0, 1,1, 0,1}} }}
+                   hotspot {{ rectangle = {{0,0,10,10}} action = close disable = {val} }}"#
+            )
+        };
+        assert_eq!(
+            parse(&base("always")).unwrap().hotspots[0].disable,
+            DisableMode::Always
+        );
+        assert_eq!(
+            parse(&base("if_installed")).unwrap().hotspots[0].disable,
+            DisableMode::IfInstalled
+        );
+        assert_eq!(
+            parse(&base("if_not_installed")).unwrap().hotspots[0].disable,
+            DisableMode::IfNotInstalled
+        );
+        // no key ⇒ default
+        let src = r#"options { registry { install = "S" } }
+            background { image = i title = strres {f,k} region = {0,0, 1,0, 1,1, 0,1} }
+            hotspot { rectangle = {0,0,10,10} action = close }"#;
+        assert_eq!(parse(src).unwrap().hotspots[0].disable, DisableMode::None);
+    }
+
+    /// The original throws ANTLR NoViableAlt for any other disable value [ДИЗ sub_40B950] —
+    /// the profile does not open. `error` in particular is NOT a disable value (it is an
+    /// exec-block key [ДИЗ sub_40DC90 case 25]), so it must fail here.
+    #[test]
+    fn bad_disable_value_is_a_parse_error() {
+        for bad in ["error", "never", "\"always\""] {
+            let src = format!(
+                r#"options {{ registry {{ install = "S" }} }}
+                   background {{ image = i title = strres {{f,k}} region = {{0,0, 1,0, 1,1, 0,1}} }}
+                   hotspot {{ rectangle = {{0,0,10,10}} action = close disable = {bad} }}"#
+            );
+            assert!(parse(&src).is_err(), "disable = {bad} must not parse");
+        }
     }
 }

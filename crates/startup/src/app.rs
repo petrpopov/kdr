@@ -1,7 +1,8 @@
 //! Wire a parsed Profile + on-disk assets into a skin_ui::SkinnedWindow, and provide the
 //! action callback that launches / closes.
-use crate::lsf::model::{ImagesDef, Profile};
+use crate::lsf::model::{DisableMode, ImagesDef, Profile};
 use crate::{
+    gate::InstallProbe,
     launch,
     strres::{decode_cp1251, StrRes},
     tips,
@@ -12,6 +13,27 @@ use skin_ui::text::TextRenderer;
 use skin_ui::widget::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+/// Whether a `disable = …` mode takes effect for this launch.
+///
+/// Original [ДИЗ sub_41C8A0, tail after each hotspot control is created]:
+/// ```text
+/// mode==1 (if_installed)    && !broken(app+0x18==0) && regkey_open(*(app[1]+0x18)!=0) → disable
+/// mode==2 (if_not_installed)&& (broken || !regkey_open)                                → disable
+/// mode==3 (always)                                                                     → disable
+/// ```
+/// "installed" = !broken_install && registry key opened (app+0x18 is set to 1 only in the
+/// catch(launcher_broken_installation) handler at 0x41D128, which then rebuilds the hotspots;
+/// registry+0x18 is the HKEY from `RegOpenKeyA(HKLM, install)`). The port collapses both
+/// signals into [`InstallProbe::is_installed`].
+pub fn disable_applies(mode: DisableMode, installed: bool) -> bool {
+    match mode {
+        DisableMode::None => false,
+        DisableMode::IfInstalled => installed,
+        DisableMode::IfNotInstalled => !installed,
+        DisableMode::Always => true,
+    }
+}
 
 #[derive(Clone)]
 pub struct HotspotAction {
@@ -56,21 +78,25 @@ fn next_rand(state: &mut u64) -> u64 {
     x
 }
 
-/// Build the window. `base` = folder containing profile.lsf + images/ + sounds/ + locale/.
+/// Build the window. `base` = folder containing profile.lsf + images/ + sounds/ + locale/;
+/// `probe` = install state for the `disable = if_installed/if_not_installed` hotspot gating
+/// (the original reads the HKLM install key — see [`disable_applies`]).
 pub fn build(
     profile: &Profile,
     base: &Path,
+    probe: &dyn InstallProbe,
 ) -> Result<(SkinnedWindow<HotspotAction>, TextRenderer), String> {
     let bg = load_tga(base, &Some(profile.background.image.clone())).ok_or("bg tga")?;
     let (w, h) = bbox(&profile.background.region);
     let mask = Mask::from_polygon(&profile.background.region, w.max(bg.w), h.max(bg.h));
+    let installed = probe.is_installed();
 
     let hotspots = profile
         .hotspots
         .iter()
         .map(|hd| {
             let (l, t, r, b) = hd.rect;
-            Hotspot::new(
+            let mut hs = Hotspot::new(
                 Rect::new(l, t, r, b),
                 imgs(base, &hd.images),
                 HotspotSounds {
@@ -81,7 +107,13 @@ pub fn build(
                     exec: hd.exec.clone(),
                     close: hd.action.close,
                 },
-            )
+            );
+            if disable_applies(hd.disable, installed) {
+                // Disabled stays for the whole session: the original marks the control at
+                // creation time and the control then ignores input [ДИЗ sub_415F30 → ctl+0x2C=1].
+                hs.state = HotspotState::Disabled;
+            }
+            hs
         })
         .collect();
 
@@ -187,6 +219,97 @@ mod tests {
     use super::*;
     use crate::lsf::model::Exec;
     use skin_ui::app::Flow;
+
+    /// A scriptable install probe for the disable-gating tests.
+    struct FakeProbe(bool);
+    impl InstallProbe for FakeProbe {
+        fn is_installed(&self) -> bool {
+            self.0
+        }
+    }
+
+    /// Minimal uncompressed 24-bit TGA (type 2), `w×h` of solid blue — enough for `load_tga`.
+    fn tiny_tga(w: u16, h: u16) -> Vec<u8> {
+        let mut b = vec![0u8; 18];
+        b[2] = 2; // uncompressed true-colour
+        b[12..14].copy_from_slice(&w.to_le_bytes());
+        b[14..16].copy_from_slice(&h.to_le_bytes());
+        b[16] = 24; // bpp
+        b.extend(std::iter::repeat_n([0x00u8, 0x00, 0xFF], w as usize * h as usize).flatten());
+        b
+    }
+
+    /// Synthetic Launcher dir: profile.lsf with 4 hotspots exercising every disable mode,
+    /// a real background TGA, no locale/ (title falls to the not-found default).
+    fn launcher_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kdr_disable_{}_{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("images")).unwrap();
+        std::fs::write(dir.join("images/main.tga"), tiny_tga(4, 4)).unwrap();
+        std::fs::write(
+            dir.join("profile.lsf"),
+            r#"options { registry { install = "SOFTWARE\X" } }
+               background { image = images/main.tga sound = sounds/x.wav
+                            title = strres {locale/strres.txt,caption}
+                            region = { 0,0, 4,0, 4,4, 0,4 } }
+               hotspot { rectangle = {0,0,1,1}  action = close  disable = always }
+               hotspot { rectangle = {1,0,2,1}  action = close  disable = if_installed }
+               hotspot { rectangle = {2,0,3,1}  action = close  disable = if_not_installed }
+               hotspot { rectangle = {3,0,4,1}  action = close }"#,
+        )
+        .unwrap();
+        dir
+    }
+
+    fn states(dir: &Path, installed: bool) -> Vec<HotspotState> {
+        let raw = std::fs::read(dir.join("profile.lsf")).unwrap();
+        let profile = crate::lsf::parse(&decode_cp1251(&raw)).unwrap();
+        let (win, _text) = build(&profile, dir, &FakeProbe(installed)).unwrap();
+        win.hotspots.iter().map(|h| h.state).collect()
+    }
+
+    /// disable = always ⇒ Disabled under every install state [ДИЗ sub_41C8A0 mode 3].
+    #[test]
+    fn disable_always_is_disabled_regardless_of_install() {
+        for installed in [true, false] {
+            let dir = launcher_dir("always");
+            assert_eq!(
+                states(&dir, installed)[0],
+                HotspotState::Disabled,
+                "always + installed={installed}"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// disable = if_installed ⇒ disabled only when the probe says installed [ДИЗ mode 1];
+    /// the not-installed marker (the port's stand-in for a missing HKLM key) keeps it live.
+    #[test]
+    fn disable_if_installed_follows_the_probe() {
+        let dir = launcher_dir("ifinst");
+        assert_eq!(states(&dir, true)[1], HotspotState::Disabled);
+        assert_eq!(states(&dir, false)[1], HotspotState::Normal);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// disable = if_not_installed is the mirror gate [ДИЗ mode 2] — this is the exact key
+    /// the shipped profile spells (commented out) over the options.exe hotspot.
+    #[test]
+    fn disable_if_not_installed_is_the_mirror() {
+        let dir = launcher_dir("ifnot");
+        assert_eq!(states(&dir, false)[2], HotspotState::Disabled);
+        assert_eq!(states(&dir, true)[2], HotspotState::Normal);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A hotspot without `disable` never starts Disabled, whatever the probe says.
+    #[test]
+    fn hotspots_without_disable_stay_live() {
+        let dir = launcher_dir("plain");
+        assert_eq!(states(&dir, true)[3], HotspotState::Normal);
+        assert_eq!(states(&dir, false)[3], HotspotState::Normal);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn failed_launch_marks_session_failed() {

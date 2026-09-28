@@ -66,7 +66,13 @@ fn main() {
         return;
     }
 
-    let (win, text) = match startup::app::build(&profile, &base) {
+    let (win, text) = match startup::app::build(
+        &profile,
+        &base,
+        // Install state for `disable = if_installed/if_not_installed` gating. Default: we ARE
+        // the install (marker None) — a Windows build can swap a registry-reading probe in.
+        &startup::gate::AssumeInstalled { marker: None },
+    ) {
         Ok(x) => x,
         Err(e) => {
             eprintln!("build error: {e}");

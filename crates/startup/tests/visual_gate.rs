@@ -24,7 +24,12 @@ fn rendered_launcher_matches_reference() {
     }
     let raw = std::fs::read(dir.join("profile.lsf")).unwrap();
     let profile = parse(&decode_cp1251(&raw)).unwrap();
-    let (win, text) = startup::app::build(&profile, &dir).unwrap();
+    let (win, text) = startup::app::build(
+        &profile,
+        &dir,
+        &startup::gate::AssumeInstalled { marker: None },
+    )
+    .unwrap();
     let frame = win.render(&text); // deterministic Canvas (ARGB, outside-mask = transparent)
 
     let (ref_px, rw, rh) = load_png(&reference);
