@@ -1,8 +1,9 @@
 # Options (faithful) — Windows reconstruction of Options.exe
 
 Faithful reconstruction of the original `Options.exe` — the small GUI config tool
-shipped with «Код Доступа: Рай» / Paradise Cracked Remaster (Video/Game/Input/Mod tabs,
-reads/writes `system.cfg`). Behavior-identical to the original: same control layout,
+shipped with «Код Доступа: Рай» / Paradise Cracked Remaster (Video/Control/Game/
+Modifications tabs — «Видео/Управление/Игра/Модификации», reads/writes `system.cfg`).
+Behavior-identical to the original: same control layout,
 same config key schema, same on-disk format. This is **Track A** — see the note at the
 bottom.
 
