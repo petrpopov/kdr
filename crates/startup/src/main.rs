@@ -73,7 +73,9 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let sound = skin_ui::audio::CpalSoundPlayer::new();
+    // PlaySoundA is a single voice: a new sound (hover/click) stops the intro melody —
+    // CpalSoundPlayer::new_single_voice reproduces that; the mixing default is for menus.
+    let sound = skin_ui::audio::CpalSoundPlayer::new_single_voice();
     // A failed hotspot launch must not end in exit code 0: the original reports it with a
     // MessageBox (see `app::on_action`); the port's stderr line + this flag exit non-zero.
     let launch_failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

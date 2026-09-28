@@ -63,45 +63,89 @@ pub fn decode_wav(path: &Path) -> Option<(Vec<f32>, u32, u16)> {
 
 use std::sync::{Arc, Mutex};
 
-/// cpal-backed one-shot player. Mixes queued voices into the default output device.
+/// cpal-backed one-shot player with two displacement policies:
+/// - [`CpalSoundPlayer::new`] MIXES concurrent voices (overlapping UI sounds);
+/// - [`CpalSoundPlayer::new_single_voice`] is the original launcher's `PlaySoundA`: exactly
+///   one voice — starting any sound STOPS the current one, so the intro melody is cut by the
+///   first hover/click. [ВЫВ по семантике Win32; SND_*-флаги в бинаре не сняты]
 pub struct CpalSoundPlayer {
-    voices: Arc<Mutex<Vec<Voice>>>,
+    mixer: Arc<Mutex<Mixer>>,
     _stream: cpal::Stream,
     rate: u32,
     ch: u16,
 }
+
 struct Voice {
-    samples: Arc<Vec<f32>>,
+    samples: Vec<f32>,
     pos: usize,
     hover: bool,
 }
 
+/// Lock-guarded voice set plus its displacement policy. Pure logic, unit-tested without an
+/// audio device: `start` decides who gets evicted, `next_sample` mixes one output sample and
+/// retires finished voices.
+struct Mixer {
+    voices: Vec<Voice>,
+    /// PlaySoundA mode: a single voice — a new sound stops whatever is playing.
+    single_voice: bool,
+}
+
+impl Mixer {
+    fn new(single_voice: bool) -> Self {
+        Self {
+            voices: Vec::new(),
+            single_voice,
+        }
+    }
+    fn start(&mut self, samples: Vec<f32>, hover: bool) {
+        if self.single_voice {
+            self.voices.clear();
+        } else if hover {
+            self.voices.retain(|v| !v.hover);
+        }
+        self.voices.push(Voice {
+            samples,
+            pos: 0,
+            hover,
+        });
+    }
+    fn next_sample(&mut self) -> f32 {
+        let mut out = 0.0;
+        for v in &mut self.voices {
+            if v.pos < v.samples.len() {
+                out += v.samples[v.pos];
+                v.pos += 1;
+            }
+        }
+        self.voices.retain(|v| v.pos < v.samples.len());
+        out
+    }
+}
+
 impl CpalSoundPlayer {
     pub fn new() -> Option<Self> {
+        Self::with_mixer(Mixer::new(false))
+    }
+    /// Single-voice player ≙ Win32 `PlaySoundA`: a new call stops the current sound.
+    pub fn new_single_voice() -> Option<Self> {
+        Self::with_mixer(Mixer::new(true))
+    }
+    fn with_mixer(mixer: Mixer) -> Option<Self> {
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
         let device = cpal::default_host().default_output_device()?;
         let cfg = device.default_output_config().ok()?;
         let rate = cfg.sample_rate().0;
         let ch = cfg.channels();
-        let voices: Arc<Mutex<Vec<Voice>>> = Arc::new(Mutex::new(Vec::new()));
-        let v2 = voices.clone();
+        let mixer = Arc::new(Mutex::new(mixer));
+        let m2 = mixer.clone();
         let stream = device
             .build_output_stream(
                 &cfg.config(),
                 move |data: &mut [f32], _| {
+                    let mut m = m2.lock().unwrap();
                     for s in data.iter_mut() {
-                        *s = 0.0;
+                        *s = m.next_sample();
                     }
-                    let mut vs = v2.lock().unwrap();
-                    for v in vs.iter_mut() {
-                        for s in data.iter_mut() {
-                            if v.pos < v.samples.len() {
-                                *s += v.samples[v.pos];
-                                v.pos += 1;
-                            }
-                        }
-                    }
-                    vs.retain(|v| v.pos < v.samples.len());
                 },
                 |e| eprintln!("cpal: {e}"),
                 None,
@@ -109,7 +153,7 @@ impl CpalSoundPlayer {
             .ok()?;
         stream.play().ok()?;
         Some(Self {
-            voices,
+            mixer,
             _stream: stream,
             rate,
             ch,
@@ -118,15 +162,7 @@ impl CpalSoundPlayer {
     fn enqueue(&self, path: &Path, hover: bool) {
         if let Some((mut s, r, c)) = decode_wav(path) {
             s = resample_to(&s, r, c, self.rate, self.ch);
-            let mut vs = self.voices.lock().unwrap();
-            if hover {
-                vs.retain(|v| !v.hover);
-            }
-            vs.push(Voice {
-                samples: Arc::new(s),
-                pos: 0,
-                hover,
-            });
+            self.mixer.lock().unwrap().start(s, hover);
         }
     }
 }
@@ -174,5 +210,55 @@ mod tests {
     #[ignore]
     fn opens_device() {
         let _ = CpalSoundPlayer::new();
+    }
+
+    mod single_voice {
+        use super::super::Mixer;
+        /// PlaySoundA semantics: the ONE sound call the original launcher has — starting any
+        /// new sound stops the current one, so the intro melody is cut by the first hover/click.
+        /// [ВЫВ по семантике Win32; SND_*-флаги в бинаре не сняты]
+        #[test]
+        fn new_sound_stops_previous() {
+            let mut m = Mixer::new(true);
+            m.start(vec![1.0, 2.0, 3.0, 4.0], false); // intro melody
+            assert_eq!(m.next_sample(), 1.0);
+            m.start(vec![9.0, 9.0], true); // first hover/click
+            assert_eq!(m.next_sample(), 9.0, "intro must be displaced, not summed");
+            assert_eq!(m.next_sample(), 9.0);
+            assert_eq!(m.next_sample(), 0.0);
+        }
+        #[test]
+        fn goes_silent_when_done() {
+            let mut m = Mixer::new(true);
+            m.start(vec![5.0], false);
+            assert_eq!(m.next_sample(), 5.0);
+            assert_eq!(m.next_sample(), 0.0);
+            assert_eq!(m.next_sample(), 0.0);
+        }
+    }
+
+    mod mixing {
+        use super::super::Mixer;
+        /// The default player still MIXES overlapping oneshots (its consumers — the port's
+        /// menus — overlap hover and click sounds; single-voice is launcher-only).
+        #[test]
+        fn sums_concurrent_oneshots() {
+            let mut m = Mixer::new(false);
+            m.start(vec![1.0], false);
+            m.start(vec![1.0], false);
+            assert_eq!(m.next_sample(), 2.0);
+            assert_eq!(m.next_sample(), 0.0);
+        }
+        #[test]
+        fn hover_replaces_only_hover() {
+            let mut m = Mixer::new(false);
+            m.start(vec![1.0, 1.0, 1.0], false); // oneshot keeps playing
+            m.start(vec![2.0, 2.0], true); // first hover
+            m.start(vec![3.0, 3.0], true); // second hover replaces it
+            assert_eq!(m.next_sample(), 4.0, "oneshot 1.0 + latest hover 3.0");
+            assert_eq!(m.next_sample(), 4.0);
+            assert_eq!(m.next_sample(), 1.0, "oneshot outlives the hover");
+            assert_eq!(m.next_sample(), 0.0);
+        }
     }
 }
