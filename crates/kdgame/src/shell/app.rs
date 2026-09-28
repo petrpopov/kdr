@@ -180,7 +180,13 @@ pub fn deferred_load_node_from(
 /// headless capture all have to keep running: with the singleton uninitialised,
 /// [`crate::logic::sound::SoundBridge`] silently plays nothing, which is exactly the state the
 /// port was in before this call existed.
-fn start_audio(assets: &Assets) {
+///
+/// ⭐ Аудит §A8 (2026-09-28): громкости из реестра применяются ЗДЕСЬ, при старте процесса —
+/// ≙ хвост `sub_402650`, который Shell-ctor `sub_4AE070` зовёт ДО меню. Прежде порт применял
+/// их только при входе на уровень (`apply_registry_volumes` из `start_level_music`) — меню до
+/// того звучало с громкостью 1.0 вместо 0.5. Уровень и экран настроек переприменяют то же
+/// самое своими путями; повтор — безвредная перезапись тех же слотов.
+fn start_audio(assets: &Assets, config: &SystemConfig) {
     let backend = match muffle::CpalBackend::default_output() {
         Ok(backend) => backend,
         Err(error) => {
@@ -188,7 +194,13 @@ fn start_audio(assets: &Assets) {
             return;
         }
     };
-    if let Err(error) = muffle::Sound::init(Box::new(backend), assets.file_source()) {
+    bring_audio_up(Box::new(backend), assets, config);
+}
+
+/// Собственно подъём аудио — отдельно от [`start_audio`] ровно затем, чтобы тест мог поднять
+/// тот же путь на `CaptureBackend` (без устройства вывода) и увидеть применение громкостей.
+fn bring_audio_up(backend: Box<dyn muffle::Backend>, assets: &Assets, config: &SystemConfig) {
+    if let Err(error) = muffle::Sound::init(backend, assets.file_source()) {
         eprintln!("kdr: audio engine refused to start ({error}); the game runs silent");
         return;
     }
@@ -201,6 +213,8 @@ fn start_audio(assets: &Assets) {
             None => return,
         }
     }
+    // ⭐ Аудит §A8: ДО меню — сразу за загрузкой скриптов, тем же хвостом, что `sub_402650`.
+    crate::logic::sound::apply_registry_volumes(config);
     eprintln!(
         "kdr: audio up, {} sound script(s), {blocks} block(s)",
         scripts.len()
@@ -287,13 +301,16 @@ pub fn run() -> i32 {
     // below `route_scene` and the campaign's opening scene dies silently, with every test still
     // green. See `crate::logic::pol::runtime`'s own doc.
     crate::logic::pol::runtime::init(&assets);
-    start_audio(&assets);
     // ⭐ `system.cfg` is read ONCE and lands in the process-wide registry (≙ `dword_70D90C`); the
     // local `config` below is only a convenience snapshot for the boot decisions taken right here.
     // Everything that MUTATES a setting -- the options screen -- goes through the registry, and so
     // does the shutdown write, or `ok`'s file would be overwritten by a stale clone on the way out.
+    //
+    // ⭐ Аудит §A8: читается ДО `start_audio` — подъём аудио применяет громкости реестра тем же
+    // хвостом, что Shell-ctor оригинала (`sub_402650` ← `sub_4AE070`), ДО меню.
     let config = SystemConfig::load();
     crate::core::config::init_registry(config.clone());
+    start_audio(&assets, &config);
     // ⭐ ≙ `sub_4AE070`'s own gamma call: the `Shell` ctor reads `system.video.gamma` and hands it to
     // `sub_4ACDA0` **with no scaling** (unlike the two options-screen call sites, which multiply the
     // slider's `0..1` by `3.0` first), i.e. the stored value is already in engine units. From here
@@ -365,6 +382,32 @@ pub fn run() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ⭐ Аудит §A8 (2026-09-28): подъём аудио применяет громкости реестра ПРИ СТАРТЕ
+    /// ПРОЦЕССА — ≙ хвост `sub_402650` из Shell-ctor `sub_4AE070`, ДО меню. Тот же путь,
+    /// что у живого `start_audio`, но на `CaptureBackend` (без устройства вывода):
+    /// `musicvol 0` обязан доехать до группы 1 ещё до того, как построено хоть одно меню.
+    #[test]
+    fn boot_audio_applies_the_registry_volumes_before_any_menu() {
+        let _lock = crate::test_support::audio_singleton();
+        let root = test_dir("boot-volumes");
+        let assets = Assets::new(root.clone());
+        let mut config = SystemConfig::default();
+        config.set_int("game.sound.musicvol", 0);
+        let format = muffle::pcm::AudioFormat {
+            rate: 44100,
+            channels: 2,
+        };
+        let (backend, _capture) = muffle::CaptureBackend::new(format);
+        bring_audio_up(Box::new(backend), &assets, &config);
+        let applied = muffle::Sound::with(|sound| sound.group_volume(1)).unwrap_or(f32::NAN);
+        muffle::Sound::shutdown();
+        assert_eq!(
+            applied, 0.0,
+            "musicvol 0 обязан примениться при старте аудио, до меню"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// ⭐ Три стартовые заставки обязаны попасть РОВНО в биты 0, 1 и 2 таблицы `0x70BD08`.
     ///

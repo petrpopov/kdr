@@ -1226,11 +1226,22 @@ impl SoundBridge {
     ///
     /// Прежняя реплика при этом обрывается — `sub_45EBF0` гасит `this[25]` до того, как записать
     /// новый дескриптор.
+    ///
+    /// ⭐ **Аудит §A8 (2026-09-28): множитель громкости `rec+36` = `2.0f`.** [ПСК]
+    /// `sub_45EBF0` → `sub_48CAC0(файл, "COMMON", rec+36)` → `Sample+0x14` (`sub_48C5C0`,
+    /// `*(this+5) = a4`) → хвост `sub_48CE90` применяет его через `IEmitter::vt+28`
+    /// (`setVolume`). Порт ставит его ДО `play()` — голос рождается сразу с правильной
+    /// громкостью (у оригинала вызовы синхронные, порядок play→setVolume не слышен).
+    /// ⚠️ Финальная слышимость множителя зависит от единиц конверсии muffle → DSBVOLUME
+    /// (аудит UNRESOLVED-8): порт доставляет множитель до голоса честно, а кривая
+    /// `ds_volume_curve` моделирует потолок 0 dB DirectSound — с шипнутым блоком COMMON
+    /// (без `volume`) состав 1.0×2.0 упирается в этот потолок, как и у живого буфера DS.
     pub fn speak(&mut self, group: &str, variant: &str) -> bool {
         self.stop_speech();
         let voice = match muffle::Sound::with(|sound| sound.create_emitter_variant(group, variant))
         {
             Some(Some(mut emitter)) => {
+                emitter.set_volume(crate::logic::say::SPEECH_VOLUME);
                 emitter.play();
                 Some(emitter)
             }
@@ -1627,6 +1638,83 @@ mod tests {
         // `player`'s scheme is the hero's, and it is NOT the same clips as the guard's.
         let player = schemes.cue("player", EVENT_DEATH).expect("player/death");
         assert_ne!(player.names, death.names);
+    }
+
+    /// ⭐ Аудит §A8 (2026-09-28): озвучка реплики несёт множитель `rec+36` = `2.0f`
+    /// (`sub_45EBF0` → `sub_48CAC0` → `Sample+0x14` → `sub_48CE90`'s `IEmitter::vt+28`).
+    /// Блок рига несёт `volume 0.3`, чтобы множитель НЕ упирался в потолок 0 dB кривой
+    /// (`ds_volume_curve` — модель DSBVOLUME): контроль играет ctrl=0.3, реплика — 0.6,
+    /// отношение на лог-шкале = √2.
+    #[test]
+    fn speech_plays_at_its_doubled_volume() {
+        let _lock = crate::test_support::audio_singleton();
+        let dir = std::env::temp_dir().join(format!(
+            "kdgame-speech-volume-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("sounds")).unwrap();
+        std::fs::write(
+            dir.join("sounds").join("tone.wav"),
+            muffle::testutil::wav_i16(44100, 2, &vec![9000i16; 44100 * 2]),
+        )
+        .unwrap();
+        let format = muffle::pcm::AudioFormat {
+            rate: 44100,
+            channels: 2,
+        };
+        let (backend, capture) = muffle::CaptureBackend::new(format);
+        muffle::Sound::init(
+            Box::new(backend),
+            std::sync::Arc::new(muffle::DirSource::new(&dir)),
+        )
+        .expect("audio engine starts");
+        // `volume 0.3` в блоке — чтобы множитель НЕ упирался в потолок 0 dB кривой
+        // (`ds_volume_curve` честно режет всё ≥ 1.0 в 1.0, как DSBVOLUME): контроль играет
+        // ctrl=0.3, реплика — ctrl=0.6, и на лог-шкале кривой это слышимое отношение √2.
+        muffle::Sound::with(|s| {
+            s.load_script("effect COMMON { volume 0.3; file \"sounds/tone.wav\"; }")
+                .unwrap()
+        });
+        let peak = |capture: &muffle::CaptureHandle| {
+            capture
+                .render_block(2048)
+                .iter()
+                .fold(0.0f32, |acc, &s| acc.max(s.abs()))
+        };
+        let drain_to_peak = |capture: &muffle::CaptureHandle| -> f32 {
+            let mut loudest = 0.0f32;
+            for _ in 0..64 {
+                loudest = loudest.max(peak(capture));
+            }
+            loudest
+        };
+
+        // Контроль: обычный one-shot cue той же группы — громкость 1.0.
+        let mut bridge = SoundBridge::default();
+        assert!(bridge.play_ui_oneshot("COMMON", "sounds/tone.wav"));
+        let plain = drain_to_peak(&capture);
+        assert!(plain > 0.05, "контрольный cue слышен: {plain}");
+        for _ in 0..64 {
+            capture.render_block(2048);
+        }
+
+        // Реплика: тот же блок через `speak` — множитель `SPEECH_VOLUME` = 2.0.
+        assert!(bridge.speak("COMMON", "sounds/tone.wav"));
+        let speech = drain_to_peak(&capture);
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Кривая — лог-шкала С ШАГОМ trunc (`ds_volume_curve`: 10^(trunc(1000·ln v)/2000)),
+        // поэтому точное отношение кусочно: ctrl 0.3 → 0.250, 0.6 → 0.556, отношение 2.22.
+        assert!(
+            speech > plain * 1.8 && speech < plain * 2.6,
+            "множитель 2.0 доезжает до голоса: ctrl 0.3→0.6 на кривой даёт ~2.22, \
+             got plain={plain}, speech={speech}"
+        );
     }
 
     /// ⭐ KDR-128: `apply_registry_volumes` (≙ хвост `sub_402650`) гонит громкости реестра
