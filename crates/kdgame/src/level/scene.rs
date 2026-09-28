@@ -14898,12 +14898,16 @@ impl GameScene {
     /// ⭐ Блок B ≙ `~CursorDeviceImp` (`0x55F580`) читает `device+0x54`: какой ВИД курсора
     /// показывать этот кадр.
     ///
-    /// ⛔ **Отказная картинка не рисуется никогда**, и это честно названное расхождение, а не
-    /// недосмотр. Различает «принял» и «отказал» ровно `mgr->test` (слот 2), а порт ни одного
-    /// `test` не портировал: [`cursor_manager::select_manager`] — это `sub_56ED30`, то есть
-    /// ВЫБОР менеджера. Поэтому здесь всегда [`CursorManager::accepted_kind`], а
-    /// [`CursorManager::refused_kind`] (39 мест пишут `CT_CANNOTMOVE`) остаётся неподключённым.
-    /// Записано в `oracle/KNOWN_DIVERGENCES.md`.
+    /// ⛔ **Из отказных картинок перенесена ОДНА — «нельзя» ходового менеджера над ЗАПЕЧАТАННОЙ
+    /// клеткой** (п.13-хвост аудита, 28.09): `[ПСК sub_563700]` первым же делом пишет в снимок
+    /// код `9` (`CT_CANNOTMOVE`) с пустыми подсказками, и только ветки приёма перекрывают его
+    /// кодом `8` — то есть «нельзя» для ходового курсора — ЗНАЧЕНИЕ ПО УМОЛЧАНИЮ, а не реакция
+    /// на конкретный отказ. Порт повторяет ровно эту грань: все шесть рёбер клетки под
+    /// курсором запечатаны (стоимость ≥ [`hex::MOVE_BLOCK_THRESHOLD`]) —
+    /// [`CursorManager::refused_kind`]; иначе [`CursorManager::written_kind`]. Прочие отказы
+    /// (`gf_out_of_rng` и соседи — дальность/подход/MP) по-прежнему НЕ перенесены: их условия
+    /// корпусом не пинингованы, и рисовать «нельзя» там, где оригинал писал бы «можно»,
+    /// хуже, чем молчать. Расхождение сужено в `oracle/KNOWN_DIVERGENCES.md`.
     ///
     /// `None` у `accepted_kind` — это «разведка не прочитала писателя»; тогда остаётся
     /// [`CursorKind::Normal`], собственное значение конструктора снимка (`0x55F5C3`).
@@ -14917,6 +14921,26 @@ impl GameScene {
     fn cursor_kind(&self) -> CursorKind {
         if self.player_input_locked() {
             return CursorKind::Normal;
+        }
+        // ⭐ п.13-хвост: ходовой курсор над клеткой без единого проходимого ребра — «нельзя»
+        // (запечатанный контейнер/стена/рамка карты; `sub_563700` пишет код 9 до веток приёма).
+        if matches!(
+            self.cursor_manager,
+            cursor_manager::CursorManager::Move | cursor_manager::CursorManager::Rotate
+        ) {
+            let sealed = self
+                .cursor_target_hex()
+                .zip(self.grid.as_ref())
+                .is_some_and(|(hex, grid)| {
+                    grid.hexes.get(hex).is_some_and(|cell| {
+                        cell.costs
+                            .iter()
+                            .all(|&cost| cost >= hex::MOVE_BLOCK_THRESHOLD)
+                    })
+                });
+            if sealed {
+                return self.cursor_manager.refused_kind();
+            }
         }
         self.cursor_manager
             .written_kind(self.cursor_target())
@@ -54297,6 +54321,63 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             banners_after.contains(&name),
             "увиденный получает подпись (есть {banners_after:?}, ждали {name:?})"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ⭐ п.13-хвост аудита — отказная картинка ходового курсора (CT_CANNOTMOVE).
+    // -----------------------------------------------------------------------------------------
+
+    /// ⭐ `sub_563700` пишет код `9` (`CT_CANNOTMOVE`) в снимок курсора ПЕРВЫМ делом — ветки
+    /// приёма перекрывают его кодом `8`. Порт повторяет ровно эту грань: над клеткой без
+    /// единого проходимого ребра (рамка карты, запечатанный контейнер) ходовой курсор —
+    /// «нельзя»; над открытой — «можно».
+    #[test]
+    fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_one() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor = scene
+            .squad_anchor_hex()
+            .expect("h_house has a squad anchor");
+        assert!(scene.debug_select_by_hex(anchor));
+
+        let grid = scene.grid.as_ref().expect("h_house builds a grid");
+        let sealed_hex = (0..grid.hexes.len())
+            .find(|&hex| {
+                grid.hexes[hex]
+                    .costs
+                    .iter()
+                    .all(|&cost| cost >= crate::logic::hex::MOVE_BLOCK_THRESHOLD)
+            })
+            .expect("рамка карты несёт запечатанные клетки");
+        let open_hex = (0..grid.hexes.len())
+            .find(|&hex| {
+                grid.hexes[hex]
+                    .costs
+                    .iter()
+                    .any(|&cost| cost < crate::logic::hex::MOVE_BLOCK_THRESHOLD)
+            })
+            .expect("на карте есть открытые клетки");
+
+        scene.debug_set_cursor_hex(Some(sealed_hex));
+        let _ = scene.refresh_cursor_manager(800, 600);
+        assert!(
+            matches!(scene.cursor_manager, cursor_manager::CursorManager::Move),
+            "предусловие: курсор над гексом без сущности держит ходовой менеджер"
+        );
+        assert_eq!(
+            scene.cursor_kind(),
+            crate::logic::cursors::CursorKind::CannotMove,
+            "запечатанная клетка — «нельзя» (sub_563700 пишет код 9 до веток приёма)"
+        );
+
+        scene.debug_set_cursor_hex(Some(open_hex));
+        let _ = scene.refresh_cursor_manager(800, 600);
+        assert_eq!(
+            scene.cursor_kind(),
+            crate::logic::cursors::CursorKind::CanMove,
+            "открытая клетка — «можно» (код 8 ветки приёма)"
         );
     }
 
