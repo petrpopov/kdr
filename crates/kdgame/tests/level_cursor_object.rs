@@ -111,14 +111,22 @@ fn the_cursor_over_plain_ground_still_offers_move() {
     assert_eq!(kind, Some(CursorKind::CanMove));
 }
 
-/// ⭐ Открытая дверь ПЕРЕСТАЁТ предлагаться курсору, и это оригинал, а не удобство:
-/// `sub_436BC0` = `(+32 & 4) && IsClosed()`, единственный читатель — `sub_522080`, единственный
-/// читатель того — строитель курсора `sub_567540`.
+/// ⭐⭐ **§A1 аудита 2026-09-28 (правка 28.09)**: открытый ЗАРЕГИСТРИРОВАННЫЙ объект продолжает
+/// предлагать менеджер «использовать», и это оригинал, а не удобство.
 ///
-/// Заодно это и есть то, что оставляет открытый проём проходимым: иначе клетка открытой двери
-/// навсегда отвечала бы «использовать» и по ней нельзя было бы пройти щелчком.
+/// У оригинала `sub_436BC0` (`(+32 & 4) && IsClosed()`) гейтит только ПОДПИСЬ курсора: её
+/// единственный читатель `sub_522080` → строитель подписи `sub_567540`. Сам же тест
+/// `UseCursorMgr` (`sub_5663A0`) принимает ЛЮБОЕ имя, которое найдено в реестре именованных
+/// объектов (`sub_578040`) — тем же реестром, которым клик `sub_56FE80` находит объект, чтобы
+/// его употребить (`vt+16` = toggle), — поэтому ОТКРЫТАЯ дверь остаётся под курсором
+/// «использовать» (без подписи), и повторный клик её закрывает.
+///
+/// Прежнее чтение («открытая дверь = пол») опровергнуто живыми зондами: курсор над ОТКРЫТЫМ
+/// контейнером умирал до «земли», клик = ходьба сквозь сейф, повторное открытие недостижимо.
+/// Проходимость открытого проёма живёт в РЁБРАХ сетки (`sub_4370F0` переписывает их при
+/// toggle), а не в курсоре — это проверяет вторая половина теста.
 #[test]
-fn an_open_door_is_no_longer_offered_to_the_cursor() {
+fn an_open_registered_object_keeps_the_use_cursor_and_the_open_passage_stays_walkable() {
     let base = game_dir();
     if !corpus_available(&base) {
         return;
@@ -154,7 +162,155 @@ fn an_open_door_is_no_longer_offered_to_the_cursor() {
     scene.debug_set_cursor_hex(Some(door_hex));
     assert_eq!(
         scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,
-        CursorManager::Move,
-        "открытая дверь курсору больше не предлагается, и её клетка снова читается как пол"
+        CursorManager::Use,
+        "открытый зарегистрированный объект остаётся под курсором «использовать»: \
+         sub_5663A0 принимает имя из реестра sub_578040, IsClosed гейтит только подпись"
+    );
+    // И та же открытость держит ПРОЁМ проходимым: ребро клетки двери в соседа, который
+    // существует на сетке, открыто (`Entity::Toggle` уже переписал рёбра). Клик ПО клетке
+    // двери — юз (см. следующий тест), но путь ЧЕРЕЗ проём строится по рёбрам, и они свободны.
+    let (x, y) = sealed.coords(door_hex).expect("клетка двери на сетке");
+    let open_edge = (0..6).any(|dir| {
+        kdgame::logic::hex::neighbour(x, y, dir)
+            .and_then(|(nx, ny)| sealed.index(nx, ny))
+            .is_some_and(|_| {
+                scene.debug_sealed_grid().unwrap().hexes[door_hex].costs[dir]
+                    == kdgame::logic::doors::OPEN_COST
+            })
+    });
+    assert!(
+        open_edge,
+        "ребра открытой двери обязаны быть свободными -- ходьба через проём не ломается"
+    );
+}
+
+/// ⭐⭐ §A1, замыкающая триада: повторный клик по ОТКРЫТОЙ двери её ЗАКРЫВАЕТ. Клик
+/// (`sub_567E20` → `Entity::Toggle sub_4370F0`) не гейтится ни одним конъюнктом
+/// `sub_436BC0` — ровно поэтому дверь можно закрыть обратно.
+#[test]
+fn a_repeat_click_on_an_open_door_shuts_it() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    let Some(sealed) = scene.debug_sealed_grid().cloned() else {
+        return;
+    };
+    let doors = Doors::from_grid(&sealed);
+    let cells = doors.cells().cells("door05");
+    let Some(door_hex) = cells.iter().find_map(|&(x, y)| sealed.index(x, y)) else {
+        return;
+    };
+    // Актёр -- ВПЛОТНУЮ к двери: цель подхода (`object_use_goal`) -- соседняя клетка, пустой
+    // маршрут = вскрытие на месте (слот 2 срабатывает сразу, sub_567E20).
+    let (dx, dy) = sealed.coords(door_hex).expect("клетка двери на сетке");
+    let Some(actor_hex) = (0..6).find_map(|dir| {
+        kdgame::logic::hex::neighbour(dx, dy, dir).and_then(|(nx, ny)| sealed.index(nx, ny))
+    }) else {
+        return;
+    };
+    let actor = scene.debug_spawn_at("loris", actor_hex);
+    assert_ne!(actor, 0, "актёр заспавнился у двери");
+    assert!(scene.debug_set_body_team(actor, kdgame::logic::registry::TEAM_PLAYER_SQUAD));
+    assert!(scene.debug_select(actor), "свой боец выбирается");
+
+    // Первый клик: дверь открывается (`use uo_wooddoor` -- без ключа и порога, Unlocked).
+    scene.debug_set_cursor_hex(Some(door_hex));
+    assert!(scene.debug_use_at_cursor(), "первый клик употреблён");
+    let (open, _) = scene.debug_door_state("door05").expect("дверь в реестре");
+    assert!(open, "первый клик открывает дверь");
+
+    // Повторный клик -- по-прежнему менеджер «использовать» (§A1), и он ЗАКРЫВАЕТ.
+    scene.debug_set_cursor_hex(Some(door_hex));
+    assert_eq!(
+        scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,
+        CursorManager::Use,
+        "курсор над открытой дверью -- всё ещё «использовать»"
+    );
+    assert!(scene.debug_use_at_cursor(), "повторный клик употреблён");
+    let (open, _) = scene.debug_door_state("door05").expect("дверь в реестре");
+    assert!(!open, "повторный клик закрывает дверь (Entity::Toggle)");
+}
+
+/// ⭐⭐ §A1, контейнерная половина триады: открытый контейнер остаётся «использовать», и
+/// повторный клик открывает окно ОСТАТКА полки (`sub_5729A0` tail -- тракт
+/// «container reopened» уже существовал, но был недостижим: курсор умирал до «земли»).
+#[test]
+fn a_repeat_click_on_an_open_container_reopens_the_shelf_window() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    let Some(sealed) = scene.debug_sealed_grid().cloned() else {
+        return;
+    };
+    // Зарегистрированный контейнер с полкой: `Chest02` (`use uo_chest`, `storage
+    // items(handycam)`) -- имя есть и в `.grid` (реестр клеток), и в `.mllev` (полка).
+    let doors = Doors::from_grid(&sealed);
+    let cells = doors.cells().cells("chest02");
+    assert!(
+        !cells.is_empty(),
+        "`chest02` обязан быть в дверном реестре `.grid` -- иначе тест меряет опечатку"
+    );
+    let Some(box_hex) = cells.iter().find_map(|&(x, y)| sealed.index(x, y)) else {
+        panic!("клетка сундука обязана лежать на сетке");
+    };
+    let (bx, by) = sealed.coords(box_hex).expect("клетка сундука на сетке");
+    let Some(actor_hex) = (0..6).find_map(|dir| {
+        kdgame::logic::hex::neighbour(bx, by, dir).and_then(|(nx, ny)| sealed.index(nx, ny))
+    }) else {
+        return;
+    };
+    let actor = scene.debug_spawn_at("loris", actor_hex);
+    assert_ne!(actor, 0, "актёр заспавнился у сундука");
+    assert!(scene.debug_set_body_team(actor, kdgame::logic::registry::TEAM_PLAYER_SQUAD));
+    assert!(scene.debug_select(actor), "свой боец выбирается");
+
+    // Первый клик: сундук вскрывается, окно полки показывает камеру (набор handycam).
+    scene.debug_set_cursor_hex(Some(box_hex));
+    assert!(scene.debug_use_at_cursor(), "первый клик употреблён");
+    assert!(
+        scene
+            .debug_door_state("chest02")
+            .is_some_and(|(open, _)| open),
+        "вскрытый сундук открыт"
+    );
+    assert_eq!(
+        scene.debug_storebox_items().len(),
+        1,
+        "полка окна-хранилища несёт камеру (набор handycam)"
+    );
+    // Окно закрыли (уход с экрана гасит флаг полки) -- остаток живёт в состоянии сцены.
+    scene.debug_open_screen(kdgame::logic::screens::GameScreenState::None);
+    assert!(
+        scene.debug_storebox_items().is_empty(),
+        "закрытое окно полку не рисует"
+    );
+
+    // §A1: курсор над ОТКРЫТЫМ контейнером -- «использовать», а не «идти».
+    scene.debug_set_cursor_hex(Some(box_hex));
+    assert_eq!(
+        scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,
+        CursorManager::Use,
+        "курсор над открытым контейнером обязан оставаться «использовать»"
+    );
+    // Повторный клик: окно ОСТАТКА (контент уже потреблён -- ни дублей, ни пустого пола).
+    assert!(scene.debug_use_at_cursor(), "повторный клик употреблён");
+    assert_eq!(
+        scene.debug_storebox_items().len(),
+        1,
+        "окно остатка полки снова открыто (sub_5729A0 tail)"
+    );
+    assert!(
+        scene.debug_ground_descriptions().is_empty(),
+        "остаток не высыпается на пол"
     );
 }

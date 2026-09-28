@@ -10577,13 +10577,20 @@ impl GameScene {
             // hex back to the object registered on it. Same registry (`dword_70FC4C+44`), opposite
             // direction; the divergence is already recorded for the click and now covers the cursor.
             //
-            // The two conjuncts of `sub_436BC0` are BOTH asked here, and this is the one place both
-            // belong: `(+32 & 4)` — the `.mllev` `use` string, i.e.
-            // [`crate::logic::doors::Doors::is_usable`] — and `IsClosed()`,
-            // [`crate::logic::doors::Doors::is_closed`]. `sub_436BC0`'s only reader is `sub_522080`,
-            // whose only reader is the cursor builder `sub_567540`, so an OPEN door stops being
-            // offered to the cursor and its hex reads as plain ground again — which is also what
-            // keeps a doorway walkable once it is open.
+            // The `(+32 & 4)` conjunct of `sub_436BC0` — the `.mllev` `use` string, i.e.
+            // [`crate::logic::doors::Doors::is_usable`] — is asked here; membership in the
+            // cells registry is the other half of [`Self::usable_object_on_hex`].
+            //
+            // ⭐⭐ §A1 аудита 2026-09-28 (правка 28.09): the `IsClosed()` conjunct is NOT asked
+            // anymore. It belongs to the CURSOR CAPTION only (`sub_436BC0` → `sub_522080` →
+            // `sub_567540`), while the manager test itself (`sub_5663A0`) accepts any name the
+            // named-object registry (`sub_578040`) carries — the same registry the click
+            // (`sub_56FE80` → vt+16 toggle) uses. An OPEN registered object therefore stays
+            // `Use`: a second click shuts the door / reopens the container's shelf window.
+            // A doorway stays walkable regardless: passability lives in the grid edges
+            // (`Entity::Toggle` rewrote them), not in the cursor. (The old reading — "an open
+            // door reads as plain ground" — died to the live probes: the cursor over an open
+            // safe fell to ground and the click walked through it.)
             //
             // ⚠️ `walkable` is reported `false` rather than answered: the original decides it with
             // `sub_5239C0(name)`, which is UNRESOLVED (`recon-cursor-managers.md` §11.3). What the
@@ -10606,10 +10613,9 @@ impl GameScene {
             },
             // ⭐ Волна 4: kind 4 по-настоящему — луч попал в AABB `use`-размещения
             // ([`Self::update_cursor_pick`]). Гейт тот же, что у гексовой руки ниже
-            // (`sub_436BC0`): у зарегистрированного имени — `is_closed` (открытая дверь
-            // перестаёт предлагаться курсору и клик по её AABB читается ходьбой на гекс
-            // размещения), у незарегистрированного (BMachine) — сам `use`, который
-            // кандидат уже проверил. Провал гейта — гекс размещения как plain ground.
+            // ([`Self::usable_named_object`]): `use` + членство в реестре; §A1 аудита
+            // 2026-09-28 — конъюнкт `is_closed` снят и здесь (у оригинала он гейтит только
+            // подпись, не сам курсор/клик). Провал гейта — гекс размещения как plain ground.
             // ⭐ 2026-09-23: лифт и тут `walkable: true` — той же правкой «платформа
             // проходима», что и гексовая рука выше.
             Some(Pick::Named { id, .. }) => {
@@ -10636,11 +10642,16 @@ impl GameScene {
             .map(|object| object.name.clone())
     }
 
-    /// ⭐ Волна 4: гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4) — те же два
-    /// конъюнкта `sub_436BC0`, что у гексовой руки ([`Self::usable_object_on_hex`]), только
-    /// имя приходит от AABB-попадания, а не от реестра клеток: у зарегистрированного имени
-    /// требуется закрытость и `is_usable`, у незарегистрированного (BMachine) — достаточно
-    /// самого `use`.
+    /// ⭐ Волна 4: гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4) — имя
+    /// размещения должно нести `use` (конъюнкт `+32 & 4` конъюнкта `sub_436BC0`), а у
+    /// зарегистрированного имени — состоять в реестре клеток (`Doors::is_usable`).
+    ///
+    /// ⭐⭐ §A1 аудита 2026-09-28: конъюнкт `IsClosed` здесь БОЛЬШЕ НЕ СПРАШИВАЕТСЯ — у
+    /// оригинала он гейтит только подпись курсора (`sub_436BC0` → `sub_522080` →
+    /// `sub_567540`), сам же тест `UseCursorMgr` принимает имя из реестра
+    /// (`sub_578040`/`sub_5663A0`), открыто или закрыто. Прежний гейт прятал ОТКРЫТЫЙ
+    /// объект и от курсора, и от клика лучом: повторное вскрытие контейнера (окно остатка)
+    /// и закрытие двери кликом были недостижимы.
     #[must_use]
     fn usable_named_object(&self, name: &str) -> Option<String> {
         let use_label = self
@@ -10649,17 +10660,16 @@ impl GameScene {
             .find_map(|object| object.use_label.as_deref())
             .map(str::to_owned)?;
         let registered = !self.doors.cells().cells(name).is_empty();
-        if registered
-            && (!self.doors.is_closed(name) || !self.doors.is_usable(name, Some(&use_label)))
-        {
+        if registered && !self.doors.is_usable(name, Some(&use_label)) {
             return None;
         }
         Some(name.to_owned())
     }
 
-    /// The name of the closed, `use`-carrying object whose cells contain `hex`, if any — the port's
-    /// stand-in for the original's kind-4 pick. See [`Self::cursor_target`] for the reasoning and
-    /// for the two conjuncts of `sub_436BC0` this crosses.
+    /// The name of the registered, `use`-carrying object whose cells contain `hex`, if any —
+    /// the port's stand-in for the original's kind-4 pick. See [`Self::cursor_target`] for the
+    /// reasoning and for the `sub_436BC0` conjunct this crosses. ⭐⭐ §A1 аудита 2026-09-28:
+    /// открытость объекта больше НЕ исключает его из руки — см. комментарий в теле.
     ///
     /// Deliberately shares [`crate::logic::doors::Doors::object_on_cell`] with
     /// [`Self::use_object_at_cursor`] rather than keeping a second copy of the lookup: the cursor
@@ -10690,13 +10700,20 @@ impl GameScene {
         // ([`LevelObjects::usable_on_hex`]). Без добора курсор над незарегистрированным
         // контейнером (`BMachine` в china_town.grid отсутствует) читал plain ground, менеджер
         // выбирался `Move`, и ЛКМ по банкомату шёл ходьбой — до «использования» в окне было
-        // не добраться, хотя сам клик KDR-76 добор уже имел. Добор применяется только за
-        // `object_on_cell == None`: открытая дверь остаётся ЗАРЕГИСТРИРОВАННОЙ и не-закрытой,
-        // попадает в `None` ниже, и ходьба через проём не ломается (h_house-тест).
+        // не добраться, хотя сам клик KDR-76 добор уже имел.
+        //
+        // ⭐⭐ §A1 аудита 2026-09-28 (правка 28.09): ОТКРЫТЫЙ зарегистрированный объект больше
+        // НЕ выпадает в «пол» — курсор над ним остаётся Use. У оригинала тест `UseCursorMgr`
+        // (`sub_5663A0`) принимает любое имя, найденное в реестре именованных объектов
+        // (`sub_578040`) — тем же реестром пользуется и клик (`sub_56FE80` → vt+16 = toggle),
+        // — а `sub_436BC0` (`use && IsClosed`) гейтит только ПОДПИСЬ курсора
+        // (`sub_522080` → `sub_567540`). Поэтому повторный клик по открытой двери её закрывает,
+        // по вскрытому контейнеру — открывает окно остатка полки (тракт `container reopened`).
+        // Проходимость открытого проёма это НЕ трогает: она живёт в рёбрах сетки
+        // (`Entity::Toggle` уже переписал их), а путь строится по рёбрам, не по курсору.
+        // (Прежнее чтение — «открытая дверь = plain ground» — опровергнуто живыми зондами:
+        // курсор над открытым сейфом умирал, клик шёл ходьбой сквозь него.)
         if let Some(name) = self.doors.object_on_cell(x, y) {
-            if !self.doors.is_closed(name) {
-                return None;
-            }
             let use_label = self
                 .level_objects
                 .by_name(name)

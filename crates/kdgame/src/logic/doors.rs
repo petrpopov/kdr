@@ -988,8 +988,12 @@ impl Doors {
     /// be used again to shut it, which is [`Self::toggle`]'s whole point. Adding it here would
     /// forbid shutting.
     ///
-    /// ⭐ The other conjunct now has a consumer of its own: [`Self::is_closed`], asked by the
-    /// CURSOR. See that method.
+    /// ⭐⭐ §A1 аудита 2026-09-28: у порта этот конъюнкт больше НИЧЕГО не гейтит — прежде им
+    /// гейтись сам курсор (`usable_object_on_hex`/`usable_named_object` прятали ОТКРЫТЫЙ
+    /// объект, и повторное вскрытие контейнера/закрытие двери были недостижимы). Подпись
+    /// курсора («имя + use-метка») портом пока не рисуется вовсе (см.
+    /// `cursor_hint_lines`: только тела), так что `is_closed` остаётся моделью конъюнкта
+    /// без потребителя внутри сцены.
     #[must_use]
     pub fn is_usable(&self, name: &str, use_label: Option<&str>) -> bool {
         !self.cells.cells(name).is_empty()
