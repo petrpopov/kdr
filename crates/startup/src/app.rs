@@ -160,9 +160,14 @@ pub fn build(
     let strres = StrRes::parse(&decode_cp1251(
         &std::fs::read(base.join(&profile.background.title.file)).unwrap_or_default(),
     ));
+    // An unresolvable strres falls to the literal "<str_res_not_found>" — that is the
+    // original's default string singleton, not a fallback caption [ДИЗ: strres resolver
+    // sub_41E8E0 returns dword_46EB50 on a missed lookup; the singleton is initialized at
+    // 0x459F23..0x459F32 from the .rdata literal at 0x5C365; the title goes straight to
+    // SetWindowTextA in sub_41CEF0].
     let title = strres
         .resolve(&profile.background.title)
-        .unwrap_or("Launcher")
+        .unwrap_or("<str_res_not_found>")
         .to_string();
 
     let win = SkinnedWindow {
@@ -308,6 +313,24 @@ mod tests {
         let dir = launcher_dir("plain");
         assert_eq!(states(&dir, true)[3], HotspotState::Normal);
         assert_eq!(states(&dir, false)[3], HotspotState::Normal);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An unresolvable caption strres shows the literal "<str_res_not_found>" — the original's
+    /// default-string singleton [ДИЗ sub_41E8E0 → dword_46EB50 ← "<str_res_not_found>"
+    /// @0x5C365, inited 0x459F23], not an invented fallback caption.
+    #[test]
+    fn missing_caption_title_is_str_res_not_found() {
+        let dir = launcher_dir("title"); // fixture ships no locale/strres.txt
+        let raw = std::fs::read(dir.join("profile.lsf")).unwrap();
+        let profile = crate::lsf::parse(&decode_cp1251(&raw)).unwrap();
+        let (win, _text) = build(&profile, &dir, &FakeProbe(true)).unwrap();
+        assert_eq!(win.title, "<str_res_not_found>");
+        // and a RESOLVED key still wins over the default
+        std::fs::create_dir_all(dir.join("locale")).unwrap();
+        std::fs::write(dir.join("locale/strres.txt"), b"caption\tPCR Launcher\t\n").unwrap();
+        let (win, _text) = build(&profile, &dir, &FakeProbe(true)).unwrap();
+        assert_eq!(win.title, "PCR Launcher");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -91,8 +91,10 @@ mod tests {
 
     /// Shipped layout in miniature: StartUp.exe / Options.exe / kdgame.exe sit in the game ROOT,
     /// profile.lsf in Launcher/ [ДАН: раскладка /Volumes/T7/Games/ParadiseCrackedRemaster].
-    fn shipped_layout() -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("kdr_launch_{}", std::process::id()));
+    /// `tag` keeps each test's dir distinct: cargo runs tests in one process (same pid), and a
+    /// shared dir let one test's cleanup delete another's fixture mid-run.
+    fn shipped_layout(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("kdr_launch_{tag}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let launcher = root.join("Launcher");
         std::fs::create_dir_all(&launcher).unwrap();
@@ -118,7 +120,7 @@ mod tests {
     /// lowercase ("options.exe") and Windows opens it case-insensitively [ДАН profile.lsf].
     #[test]
     fn exes_resolve_from_game_root_not_launcher_dir() {
-        let root = shipped_layout();
+        let root = shipped_layout("rootresolve");
         let launcher = root.join("Launcher");
         std::fs::write(root.join("options.exe"), b"stub").unwrap();
         let e = Exec {
@@ -146,7 +148,7 @@ mod tests {
     /// absent: resolve keeps the honest path, a missing file stays a visible launch error.
     #[test]
     fn alias_target_is_not_substituted_when_missing() {
-        let root = shipped_layout();
+        let root = shipped_layout("alias");
         let e = Exec {
             path: "kdgame.exe".into(),
             ..Default::default()
