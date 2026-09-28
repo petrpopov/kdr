@@ -2110,6 +2110,7 @@ mod tests {
 
     #[test]
     fn menu_scene_exit_asks_first_and_a_leaf_form_returns_to_main_menu() {
+        let _audio = crate::test_support::audio_singleton();
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
 
@@ -2126,6 +2127,7 @@ mod tests {
 
     #[test]
     fn main_menu_game_button_opens_game_menu_instead_of_starting_a_level() {
+        let _audio = crate::test_support::audio_singleton();
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
         assert!(matches!(menu.act(MenuAction::Game), SceneCmd::Redraw));
@@ -2134,6 +2136,7 @@ mod tests {
 
     #[test]
     fn new_game_load_error_switches_to_canvas_diagnostic() {
+        let _audio = crate::test_support::audio_singleton();
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         // `new` lives on GameMenu, not MainMenu.
         let mut menu = MenuScene::open(assets, "GameMenu", SystemConfig::default());
@@ -2148,6 +2151,7 @@ mod tests {
     /// и файл, — иначе на чужом дереве данных отказ неотличим от пустого меню.
     #[test]
     fn an_unreadable_screen_leaves_a_diagnostic_note() {
+        let _audio = crate::test_support::audio_singleton();
         let assets = std::rc::Rc::new(Assets::new("/nonexistent-kdr-volna1".into()));
         let menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
         assert!(
@@ -2169,6 +2173,7 @@ mod tests {
     /// тот же канал, что у `play_film` при отсутствии перекодированного ролика.
     #[test]
     fn a_missing_video_widget_clip_leaves_a_diagnostic_note() {
+        let _audio = crate::test_support::audio_singleton();
         let root = std::env::temp_dir().join(format!(
             "kdr-note-screen-{}-{}",
             std::process::id(),
@@ -2227,6 +2232,7 @@ mod tests {
     /// `exit`/`back` on every other sub-form. Both sides of the same rule.
     #[test]
     fn no_widget_of_the_options_menu_is_a_button_any_more() {
+        let _audio = crate::test_support::audio_singleton();
         for name in ["exit", "back", "game", "options", "cinematics", "credits"] {
             assert_eq!(action_for("OptionsMenu", name), None, "{name}");
         }
@@ -2617,6 +2623,7 @@ mod tests {
     /// проверяет то, чего человек сделать не может.
     #[test]
     fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
+        let _audio = crate::test_support::audio_singleton();
         // ⛔ Замок не для чтения, а для ЗАПИСИ: `new` проходит через `mark_watched("episode1.bik")`
         // и взводит бит 3 процессного реестра. Без замка этот бит приезжал соседям, которые
         // сверяют `game.movies` точным значением, — поймано на живом прогоне.
@@ -2731,6 +2738,7 @@ mod tests {
     /// [`MenuScene::hotspot_sounds`].
     #[test]
     fn clicking_new_on_the_shipped_sheet_plays_all_three_blocks() {
+        let _audio = crate::test_support::audio_singleton();
         // ⛔ Замок не для чтения, а для ЗАПИСИ: `MouseUp` по «Новой» проходит через
         // `mark_watched("episode1.bik")` и взводит бит 3 процессного реестра — без замка он
         // приезжает соседям, сверяющим `game.movies` точным значением (грабли теста выше).
@@ -2805,6 +2813,7 @@ mod tests {
     /// вопрос `mm_quit` (4799F0→47A9C0), и завершает процесс только согласие — Y.
     #[test]
     fn the_shipped_exit_button_quits_after_a_pixel_of_tremor_and_a_yes() {
+        let _audio = crate::test_support::audio_singleton();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
@@ -2852,6 +2861,7 @@ mod tests {
     /// same tremor used to kill its `ok`/`cancel` and every tab.
     #[test]
     fn the_options_dialog_on_the_menu_switches_tabs_after_a_tremor() {
+        let _audio = crate::test_support::audio_singleton();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
@@ -2886,6 +2896,7 @@ mod tests {
     /// `Dialog`'s no-op `sub_630B80` [ДИЗ].
     #[test]
     fn a_key_on_the_root_form_changes_nothing() {
+        let _audio = crate::test_support::audio_singleton();
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
         let sound = skin_ui::audio::SilentPlayer;
@@ -2909,6 +2920,7 @@ mod tests {
     /// exactly why the original gave it four keys.
     #[test]
     fn the_four_credits_keys_return_to_the_main_menu() {
+        let _audio = crate::test_support::audio_singleton();
         for code in [
             KeyCode::Escape,
             KeyCode::Enter,
@@ -2945,6 +2957,7 @@ mod tests {
     /// `Dialog`'s `sub_630B80` = `mov al,1 / ret`, so not even ESCAPE does anything here.
     #[test]
     fn no_key_at_all_closes_the_settings_form() {
+        let _audio = crate::test_support::audio_singleton();
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "OptionsMenu", SystemConfig::default());
         let sound = skin_ui::audio::SilentPlayer;
@@ -2985,6 +2998,7 @@ mod tests {
     /// "ESC closes the dialog first, then the form" cascade to reproduce.
     #[test]
     fn modifiers_leave_the_open_settings_dialog_alone() {
+        let _audio = crate::test_support::audio_singleton();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
@@ -3027,6 +3041,7 @@ mod tests {
     /// one action, not one per frame. A repeat delivered by the OS must therefore be dropped.
     #[test]
     fn auto_repeat_never_fires_a_second_time() {
+        let _audio = crate::test_support::audio_singleton();
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "CreditsMenu", SystemConfig::default());
         let sound = skin_ui::audio::SilentPlayer;
@@ -3056,6 +3071,7 @@ mod tests {
     /// The measurement behind the test above: the credits screen really has no way out by mouse.
     #[test]
     fn the_shipped_credits_screen_has_no_buttons_at_all() {
+        let _audio = crate::test_support::audio_singleton();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             return;
@@ -3108,6 +3124,7 @@ mod tests {
     /// (`sub_47B240`) форму по имени НАХОДИТ, а строит только отсутствующую.
     #[test]
     fn only_the_video_menu_carries_the_film_list_dialog() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
@@ -3137,6 +3154,7 @@ mod tests {
     /// ровно две записи, и это записи **0 и 2** таблицы `0x70BD08`.
     #[test]
     fn the_registry_mask_decides_which_films_the_dialog_lists() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
@@ -3178,6 +3196,7 @@ mod tests {
     /// не работает ни одна кнопка меню.
     #[test]
     fn cancel_closes_the_film_list_and_ok_on_an_empty_one_does_nothing() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
@@ -3254,6 +3273,7 @@ mod tests {
     /// стоит до открытия файлов (`0x46BDB5`), а не после.
     #[test]
     fn starting_a_new_game_raises_the_episode1_bit_and_grows_the_film_list_by_that_one_row() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
@@ -3313,6 +3333,7 @@ mod tests {
     /// ставит вдобавок бит 2 и требует, чтобы после `ok` по `pub_logo` он УЦЕЛЕЛ.
     #[test]
     fn ok_on_the_film_list_marks_through_the_same_read_modify_write() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
@@ -3370,6 +3391,7 @@ mod tests {
     /// ЧТО именно заиграло: мутант, играющий «выбранное до клика», отдал бы `pub_logo`.
     #[test]
     fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
@@ -3438,6 +3460,7 @@ mod tests {
     /// здесь — что сцена вообще спрашивает детектор, а не играет по любому повторному нажатию.
     #[test]
     fn two_clicks_outside_the_double_click_window_do_not_play_anything() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
@@ -3480,6 +3503,7 @@ mod tests {
     /// ловит РЕБЁНОК, у которого слот 34 свой (`sub_476E90`).
     #[test]
     fn the_film_lists_own_keys_move_the_selection_and_close_it() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
@@ -3521,6 +3545,7 @@ mod tests {
     /// 1.02` — единица. Округляющий мутант дал бы `1` и `1`.
     #[test]
     fn the_credits_scroll_by_exactly_twenty_pixels_per_second_of_scene_ticks() {
+        let _audio = crate::test_support::audio_singleton();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
             return;
@@ -3555,6 +3580,7 @@ mod tests {
     /// Несколько тиков подряд копятся, а не заменяют друг друга: 0.25 + 0.25 + 0.5 = 1.0 с = 20.
     #[test]
     fn successive_scene_ticks_accumulate_into_one_offset() {
+        let _audio = crate::test_support::audio_singleton();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
             return;
@@ -3577,6 +3603,7 @@ mod tests {
     /// Обе стороны — на `MainMenu` роли нет вовсе, и уход с титров её уносит.
     #[test]
     fn no_form_but_the_credits_has_a_roll_at_all() {
+        let _audio = crate::test_support::audio_singleton();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
             return;
@@ -3614,6 +3641,7 @@ mod tests {
     /// [`skin_ui::tga::decode_picture`], что и остальной интерфейс.
     #[test]
     fn the_credits_frame_carries_a_tile_and_moving_text() {
+        let _audio = crate::test_support::audio_singleton();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
             return;
@@ -3675,6 +3703,7 @@ mod tests {
     /// and a built `OptionsScreen`. Both sides -- `MainMenu` has the buttons and no dialog.
     #[test]
     fn the_options_menu_is_pure_decoration_and_carries_the_settings_dialog() {
+        let _audio = crate::test_support::audio_singleton();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
@@ -3719,6 +3748,7 @@ mod tests {
     /// page, then a real click on `ok`.
     #[test]
     fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
@@ -3801,6 +3831,7 @@ mod tests {
     /// and the next `ok` must apply that older edit, which is exactly what a rebuilt dialog lost.
     #[test]
     fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
@@ -3866,6 +3897,7 @@ mod tests {
 
     #[test]
     fn real_game_menu_builds_five_buttons_including_the_inert_pair() {
+        let _audio = crate::test_support::audio_singleton();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             return;
@@ -3888,6 +3920,7 @@ mod tests {
 
     #[test]
     fn real_main_menu_builds_five_buttons_and_five_video_decorations() {
+        let _audio = crate::test_support::audio_singleton();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             return;
@@ -3914,6 +3947,7 @@ mod tests {
     /// ни одного.
     #[test]
     fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
+        let _audio = crate::test_support::audio_singleton();
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             return;
@@ -3972,6 +4006,7 @@ mod tests {
     /// (`87+32 = 119` плюс сдвиг листа `90`), а полоса строки 0 возвращается к подложке.
     #[test]
     fn the_film_list_reaches_the_frame_and_its_highlight_moves() {
+        let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
@@ -4036,6 +4071,7 @@ mod tests {
 
     #[test]
     fn film_scene_switches_when_queue_drains() {
+        let _audio = crate::test_support::audio_singleton();
         let mut film = FilmScene::from_clips(
             vec![FilmClip {
                 video: Box::new(OneFrame),
@@ -4059,6 +4095,7 @@ mod tests {
 
     #[test]
     fn deferred_film_target_is_created_once_only_after_the_final_film() {
+        let _audio = crate::test_support::audio_singleton();
         let calls = std::rc::Rc::new(std::cell::Cell::new(0));
         let factory_calls = calls.clone();
         let mut film = FilmScene::from_clips_deferred(

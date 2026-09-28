@@ -241,6 +241,139 @@ fn a_trader_with_a_script_line_does_not_open_the_counter_in_that_click() {
     assert!(talks() >= 1, "но событие разговора при этом состоялось");
 }
 
+/// ⭐ **п.27 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A5): прилавок
+/// после фраз открывается САМ — тем же действием, что и разговор.**
+///
+/// У оригинала `SayAct` крутит вложенный цикл (`sub_550FB0`/`sub_4AF750`): к моменту шага 2
+/// визитора торговца (`sub_5C2060`) очередь актов УЖЕ пуста, и прилавок открывается тем же
+/// кликом. Порт качает очередь кадрами (`pump_campaign`), и гейт 5 раньше просто съедал
+/// открытие — «поговорил, а торговать не с кем». Теперь ветка гейта 5 ставит отложенное
+/// открытие (`trade_pending`, тот же механизм, что у bring-вопроса KDR-136): разговор доиграл —
+/// прилавок открылся, без второго клика.
+#[test]
+fn a_trader_whose_script_holds_the_game_opens_the_counter_when_the_talk_ends() {
+    let Some(mut scene) = level("china_town", "strigger e3 = on_talk(samlee) : wait(2).\n") else {
+        return;
+    };
+    // Двор samlee — шипнутая геометрия (разведка 2026-09-04, hex 5010): свободный гекс, из
+    // которого прилавок достижим волной (приём parity_bring_trade_order).
+    let Some(trader) = scene
+        .bodies()
+        .find(|(_, body)| body.sys_name == "samlee")
+        .map(|(index, _)| index)
+    else {
+        panic!("china_town обязан сажать samlee");
+    };
+    let Some(walker) = scene
+        .bodies()
+        .filter(|(index, body)| {
+            *index != trader
+                && body.section == Section::People
+                && !body.is_gone()
+                && body.movement.is_some()
+        })
+        .min_by_key(|(_, body)| body.hex.abs_diff(scene.body(trader).hex))
+        .map(|(index, _)| index)
+    else {
+        panic!("ходячее тело рядом с samlee обязано быть");
+    };
+    assert!(scene.debug_select(walker));
+    assert!(
+        scene.debug_teleport_body(walker, 5010),
+        "5010 — двор samlee"
+    );
+    if !scene.debug_use_body(trader) {
+        return; // прилавок недостижим волной -- мерить нечего
+    }
+    walk_and_pump(&mut scene);
+    if !scene.script_leads_the_game() {
+        return; // подход не дошёл (гейт 4) -- см. отдельный тест торговли
+    }
+    assert_ne!(
+        scene.current_screen(),
+        Some("TradeScreen"),
+        "пока скрипт ведёт игру, прилавок открываться не имеет права"
+    );
+    assert_eq!(talks(), 1, "разговор при этом состоялся");
+
+    // Разговор доиграл (`wait(2)` истёк) -- прилавок обязан открыться сам.
+    for _ in 0..200 {
+        scene.debug_pump_campaign(Duration::from_millis(50));
+        if !scene.script_leads_the_game() {
+            break;
+        }
+    }
+    for _ in 0..20 {
+        scene.debug_pump_campaign(Duration::from_millis(50));
+    }
+    assert!(
+        !scene.script_leads_the_game(),
+        "wait(2) обязан доиграть за 220 кадров по 50 мс"
+    );
+    assert_eq!(
+        scene.current_screen(),
+        Some("TradeScreen"),
+        "после разговора с торговцем прилавок открывается БЕЗ второго клика (п.27)"
+    );
+}
+
+/// ⭐ **п.28 аудита (§A5): второго разговора в зазоре «разговор -> окно реплики» не бывает.**
+///
+/// У оригинала реплика модальна — вложенный цикл `SayAct` не выпускает управление, и
+/// повторный `on_talk` физически невозможен до конца фразы. Порт качает очередь кадрами, и в
+/// зазоре проваливался второй клик: `talks()` рос, реплика повторялась. Записанное решение
+/// порта (не полная модальность): тактический Use-клик гейтится «скрипт ведёт игру» — как
+/// активностями и чужим ходом в [`GameScene::player_input_locked`].
+#[test]
+fn a_second_use_click_while_the_script_leads_the_game_is_refused() {
+    let Some(mut scene) = level("h_house", "strigger e28 = on_talk(bartolomiu) : wait(2).\n")
+    else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+    if !scene.debug_use_body(target) {
+        return;
+    }
+    walk_and_pump(&mut scene);
+    if !scene.script_leads_the_game() {
+        return; // подход не дошёл -- зазора нет, мерить нечего
+    }
+    assert_eq!(talks(), 1, "первый разговор состоялся");
+
+    // Второй клик по тому же телу, пока очередь актов держит игру, -- съеден гейтом.
+    assert!(
+        !scene.debug_use_body(target),
+        "второй Use-клик в зазоре «разговор -> окно реплики» обязан быть отказан"
+    );
+    assert_eq!(
+        talks(),
+        1,
+        "повторного PolRuntime::talk не бывает (у оригинала -- вложенный цикл SayAct)"
+    );
+
+    // Разговор доиграл -- клик снова работает (одноразовость живёт в триггере, не в гейте).
+    for _ in 0..200 {
+        scene.debug_pump_campaign(Duration::from_millis(50));
+        if !scene.script_leads_the_game() {
+            break;
+        }
+    }
+    assert!(!scene.script_leads_the_game(), "wait(2) обязан доиграть");
+    assert!(
+        scene.debug_use_body(target),
+        "после тишины клик снова съеден веткой «использовать»"
+    );
+    walk_and_pump(&mut scene);
+    assert_eq!(
+        talks(),
+        2,
+        "strigger одноразовый: второго on_talk нет, но сам клик тракт «использовать» прошёл"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // 3. E4: болтовня звучит, только если скрипт промолчал
 // ---------------------------------------------------------------------------

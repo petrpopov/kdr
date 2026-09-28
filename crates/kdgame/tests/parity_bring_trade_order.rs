@@ -275,10 +275,15 @@ fn form_b_handout_scenario() -> Option<(Vec<Event>, Vec<Event>)> {
         "5010 — свободный гекс двора samlee на закреплённом зерне"
     );
 
-    // Разговор 1: выдача samlee___0 + samlee_notebook (реплика старта, прилавка нет).
+    // Разговор 1: выдача samlee___0 + samlee_notebook (реплика старта; прилавок -- п.27 --
+    // тем же кликом после реплики, закрываем руками перед сдачей).
     settle_script(&mut scene);
     let _handout = talk_recording(&mut scene, trader, 400);
     settle_script(&mut scene);
+    if scene.current_screen() == Some("TradeScreen") {
+        press(&mut scene, KeyCode::Escape);
+        frames(&mut scene, 2);
+    }
     assert_eq!(quest_state("samlee___0"), Some(QuestState::Started));
 
     // Кошелёк — к моменту сдачи (приём главного теста выше).
@@ -418,7 +423,11 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
         "5010 — свободный гекс двора samlee на закреплённом зерне"
     );
 
-    // -- разговор 1: выдача квеста с репликой; прилавка в этот клик НЕТ -----------------------
+    // -- разговор 1: выдача квеста с репликой; прилавок — тем же кликом, ПОСЛЕ реплики ---------
+    // ⭐ п.27 (аудит 2026-09-28): у оригинала реплика модальна (вложенный цикл SayAct), к гейту
+    // `sub_5C2060` очередь УЖЕ пуста — прилавок открывается тем же кликом после фразы. Порт
+    // держит отложенное открытие (trade_pending): реплика закрыта игроком → очередь пуста →
+    // прилавок открылся сам. Инвариант — ПОРЯДОК: вся реплика доигрывает ДО прилавка.
     settle_script(&mut scene);
     let handout = talk_recording(&mut scene, trader, 400);
     settle_script(&mut scene);
@@ -429,11 +438,24 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
         "стартовый триггер выдаёт ОБОИХ: и денежный квест, и блокнот — второй bring на \
          том же получателе, живая структура _samlee.act"
     );
-    assert!(
-        !handout.contains(&Event::TradeOpen),
-        "реплика выдачи держит очередь — прилавок в этот клик не открывается \
-         (sub_5C2060, шаг 2 sub_572110): {handout:?}"
-    );
+    if let Some(trade) = handout.iter().position(|event| *event == Event::TradeOpen) {
+        let last_phrase_closed = handout
+            .iter()
+            .rposition(|event| *event == Event::SayClosed)
+            .expect("прилавок после реплики -- реплика в ленте обязана быть");
+        assert!(
+            last_phrase_closed < trade,
+            "реплика выдачи доигрывает ДО прилавка (п.27): {handout:?}"
+        );
+    }
+
+    // Прилавок выдачи закрыт РУКАМИ (Esc) — как владелец: посмотрел, закрыл, кликнул ещё раз.
+    // Без этого лента сдачи видит TradeOpen первым кадром -- ещё ДО своего вопроса.
+    if scene.current_screen() == Some("TradeScreen") {
+        press(&mut scene, KeyCode::Escape);
+        assert_eq!(scene.current_screen(), None, "прилавок выдачи закрыт Esc");
+        frames(&mut scene, 2);
+    }
 
     // Кошелёк отряда — переносимые деньги набора money500 (скан Finder: сумма <= наличных).
     // Задаётся ПОСЛЕ выдачи: у сдающего игрока деньги уже есть к моменту СДАЧИ.
@@ -536,27 +558,40 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
     );
 }
 
-/// ⭐ KDR-136/137-хвост, волна 2 (живой прогон 21.09): выдача квеста «формой Б»
-/// (`start_task : talk(holder)` + `on start` с репликой — живые samlee___1/2/3/9,
-/// bartolomiu_2-5) идёт в порядке «реплика выдачи → игрок закрыл руками → прилавок следующим
-/// кликом». Хвост приостановленного bring-обхода решает start_task и гонит хук `on start` —
-/// его акты обязаны стоять в очереди УЖЕ К ВОЗВРАТУ из разговора: тогда гейт прилавка
-/// `sub_5C2060` этого же клика их видит и торговля не открывается вовсе. Симптом до фикса:
-/// акты приезжали кадром позже — `TradeOpen` шёл раньше `SayOpen`, реплика ложилась ПОВЕРХ
-/// прилавка.
+/// ⭐ KDR-137/хвост + п.27 (аудит 2026-09-28): выдача квеста «формой Б» (`start_task :
+/// talk(holder)` + `on start` с репликой — живые samlee___1/2/3/9, bartolomiu_2-5) идёт в
+/// порядке «реплика выдачи → игрок закрыл руками → прилавок ТЕМ ЖЕ кликом». У оригинала
+/// реплика модальна (вложенный цикл SayAct), к гейту прилавка `sub_5C2060` очередь уже
+/// пуста — торговля открывается тем же действием. Порт держал то же обещание отложенным
+/// открытием (`trade_pending`, п.27); сторожатся ПОРЯДОК (вся реплика доигрывает ДО
+/// прилавка) и то, что хвост `on start` не проглатывается (KDR-137).
 #[test]
 fn the_form_b_handout_plays_its_line_before_any_trade_screen() {
     let Some((handout, next)) = form_b_handout_scenario() else {
         return;
     };
-    assert!(
-        !handout.contains(&Event::TradeOpen),
-        "реплика выдачи держит очередь — прилавок в этот клик не открывается \
-         (sub_5C2060, шаг 2 sub_572110): {handout:?}"
-    );
+    if let Some(trade) = handout.iter().position(|event| *event == Event::TradeOpen) {
+        let say_open = handout
+            .iter()
+            .position(|event| *event == Event::SayOpen)
+            .expect("реплика `on start` обязана показаться в разговоре-выдаче");
+        let last_phrase_closed = handout
+            .iter()
+            .rposition(|event| *event == Event::SayClosed)
+            .expect("прилавок после реплики -- реплика в ленте обязана быть");
+        assert!(
+            say_open < last_phrase_closed && last_phrase_closed < trade,
+            "реплика выдачи открывается и доигрывает ДО прилавка (п.27): {handout:?}"
+        );
+    } else {
+        assert!(
+            handout.contains(&Event::SayOpen),
+            "реплика `on start` обязана показаться в разговоре-выдаче: {handout:?}"
+        );
+    }
     assert!(
         next.contains(&Event::TradeOpen),
-        "прилавок открывается следующим разговором (торговец без невысказанных реплик): \
+        "прилавок открывается и следующим разговором (торговец без невысказанных реплик): \
          {next:?}"
     );
 }

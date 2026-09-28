@@ -801,13 +801,16 @@ fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     // Разговор 1: samlee выдаёт ОБА квеста (один триггер inc'ает оба счётчика). Первое
     // использование торговца может отдать случайную реплику вместо квеста --
     // зовём, пока квест не выдан (приём trade-теста: досмотреть и кликнуть ещё раз).
+    // ⭐ п.28: между кликами очередь актов обязана ОПУСТЕТЬ (settle_script) -- тактический
+    // Use-клик заперт, пока скрипт ведёт игру (у оригинала реплика/катсцена модальны,
+    // вложенный цикл SayAct второго клика не допускает; «докликаться» можно только после).
     for _ in 0..3 {
         if !scene.debug_use_body(target) {
             break;
         }
         walk_and_pump(&mut scene);
         dismiss_chatter(&mut scene);
-        frames(&mut scene, 6);
+        settle_script(&mut scene);
         if quest_state("samlee___0") == Some(QuestState::Started) {
             break;
         }

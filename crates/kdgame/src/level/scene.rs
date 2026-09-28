@@ -529,6 +529,16 @@ pub struct GameScene {
     /// ввод разбирает сам [`FilmScene`] (политика TD-V01), дорожка — `.ogg` ролика
     /// (KDR-127), тема уровня на время плёнки заглушена ([`MusicDirector::film_cut_theme`]).
     movie: Option<FilmScene>,
+    /// ⭐ п.28 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A5): защёлка
+    /// зазора «разговор -> окно реплики». У оригинала реплика модальна — `SayAct` крутит
+    /// вложенный цикл (`sub_550FB0`/`sub_4AF750`), форма игрока не тикает, и второго
+    /// `on_talk` физически не бывает. Порт качает очередь актов кадрами, и между «talk()
+    /// поставил акты» и «окно реплики открылось» проваливался второй тактический Use-клик.
+    /// Защёлка ставится ТОЛЬКО в [`Self::finish_use_approach`] (клик-разговор — случай
+    /// аудита) и снимается в [`Self::pump_campaign`] на опустевшей очереди: ЧУЖИЕ акты
+    /// (`wait`/`walk` катсцен без разговора) ввод не запирают — у оригинала нет такого
+    /// гейта, и приёмка `logic_headless_walk` кликает именно в такой зазор.
+    talk_hold: bool,
     /// The level's `.grid`, parsed once at load time and kept around so [`Self::aim_camera_at_entry`]
     /// (`-entry N`) never has to re-read and re-parse the same file a second time. `None` when the
     /// level ships no `.grid` at all, or it fails to parse -- [`Self::grid_diagnostic`] carries why.
@@ -6256,6 +6266,7 @@ impl GameScene {
             // значение по умолчанию», а состояние «экран торговли открывать не с кем».
             trade_with: None,
             trade_pending: None,
+            talk_hold: false,
             pending_use: None,
             pending_hack: None,
             pending_shipment: None,
@@ -10777,7 +10788,17 @@ impl GameScene {
     /// installed and only a menu lowers -- it does not follow the turn.
     #[must_use]
     fn player_input_locked(&self) -> bool {
-        self.activity_in_flight() || !self.player_side_has_the_turn()
+        // ⭐ п.28 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A5), третье
+        // слагаемое — ЗАПИСАННОЕ РЕШЕНИЕ ПОРТА, не прочтённая ветка оригинала. У оригинала
+        // окно реплики модально: `SayAct` крутит вложенный цикл (`sub_550FB0`/`sub_4AF750`),
+        // форма игрока не тикает, и второго `on_talk` физически не бывает. Порт качает
+        // очередь актов кадрами, и в зазоре «talk() поставил акты -> окно реплики открылось»
+        // проваливался второй тактический Use-клик (`talks()` рос, реплика повторялась).
+        // Полную модальность порт не строит: зазор держит защёлка [`Self::talk_hold`] тем же
+        // гейтом, что активности и чужой ход. ⛔ НЕ `script_leads_the_game()` целиком: ЧУЖИЕ
+        // акты (`wait`/`walk` катсцен без разговора) ввод у оригинала не запирают
+        // (приёмка `logic_headless_walk` кликает в такой зазор). Камера — по-прежнему мимо.
+        self.activity_in_flight() || !self.player_side_has_the_turn() || self.talk_hold
     }
 
     /// P1-17's half of [`Self::player_input_locked`]: is one of this port's three activities still
@@ -19280,17 +19301,38 @@ impl GameScene {
         if chatter_allowed {
             self.play_random_phrase(&target_name);
         }
+        // ⭐ п.28: разговор поставил акты — зазор до окна реплики заперт. У оригинала здесь
+        // модальность вложенного цикла `SayAct`; порт держит защёлку [`Self::talk_hold`],
+        // которую [`Self::pump_campaign`] снимет на опустевшей очереди.
+        if crate::logic::pol::runtime::peek(
+            crate::logic::pol::runtime::PolRuntime::script_holds_the_game,
+        )
+        .unwrap_or(false)
+        {
+            self.talk_hold = true;
+        }
         // Дальше — только ветка торговца (`sub_572110`); у обычного NPC тело визитора кончилось.
         if self.body_stock(pending.target).is_none() {
             return;
         }
         // Шаг 2, гейт 5.
         if self.script_leads_the_game() {
+            // ⭐ п.27 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A5):
+            // у оригинала реплика модальна — `SayAct` крутит вложенный цикл
+            // (`sub_550FB0`/`sub_4AF750`), к моменту этого шага очередь актов УЖЕ пуста, и
+            // прилавок открывается ТЕМ ЖЕ кликом (`sub_550E90`). Порт качает очередь кадрами
+            // (`pump_campaign`), и раньше ветка просто съедала открытие — «поговорил, а
+            // торговать не с кем». Отложенное открытие (`trade_pending`) — тот же механизм,
+            // что у bring-вопроса KDR-136: разговор доиграл — прилавок открылся, без второго
+            // клика. Гейт 6 (враждебность) при этом не переспрашивается: на шипнутых данных
+            // он не отказывает никогда (см. док выше), а у оригинала выполняется тем же
+            // Accept'ом сразу после опустевшей очереди.
             eprintln!(
-                "kdr level {}: TradeScreen НЕ открывается -- очередь скриптовых актов не пуста \
-                 (sub_5C2060, шаг 2 sub_572110)",
+                "kdr level {}: TradeScreen отложен до конца разговора -- очередь скриптовых \
+                 актов не пуста (sub_5C2060, шаг 2 sub_572110, п.27)",
                 self.level_name
             );
+            self.trade_pending = Some(pending.target);
             return;
         }
         // Шаг 3, гейт 6.
@@ -23491,6 +23533,11 @@ impl GameScene {
             // `impl ScriptWorld for GameScene`. Before this line every one of the sixteen verbs went
             // into `NoWorld`, i.e. nowhere.
             campaign.tick(dt, self);
+            // ⭐ п.28: зазор «разговор -> окно реплики» кончился — очередь пуста, ввод
+            // разморожен (защёлка [`Self::talk_hold`]).
+            if !campaign.script_holds_the_game() {
+                self.talk_hold = false;
+            }
             // ⭐ KDR-136/баг26: отложенный прилавок — открывается, когда разговор доигран:
             // очередь актов пуста И выдача bring resolved (ни вопроса, ни отложенного ответа).
             // Так реплика «рад, что принёс» играется ДО прилавка, а не поверх него, и вопрос
