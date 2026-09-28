@@ -419,6 +419,132 @@ fn several_reactors_fire_in_set_order_and_the_slow_one_sits_out() {
     );
 }
 
+/// Цена выстрела оружием В РУКАХ тела в ЕГО текущем режиме (`sub_537EF0` ≙
+/// `kdgame::logic::shot::mp_cost`) — то, о чём спрашивает готовность `sub_528110`.
+fn armed_mp_cost(scene: &GameScene, body: usize, tables: &ItemTables) -> i32 {
+    let placement = scene.body(body);
+    for (_slot, item) in placement
+        .inventory
+        .iter_group(kdgame::logic::death::Group::Hands)
+    {
+        if let Some(weapon) = item.weapon(tables) {
+            return kdgame::logic::shot::mp_cost(weapon, placement.fire_mode);
+        }
+    }
+    panic!("у тела #{body} нет оружия в руках");
+}
+
+/// ⭐ п.12 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A4): в БОЮ
+/// готовность реактора спрашивает ОЗ. [ДИЗ 0x5281C9..0x5281D8] `cmp eax(ОЗ), esi(цена
+/// режима); jge готов; call sub_5C3800; test al,al; jnz готов` — НЕ ГОТОВ ровно когда
+/// `ОЗ < цены && sub_5C3800()==0` (бой); [ДИЗ 0x5C3800..0x5C380E] `sub_5C3800` = «врагов
+/// НЕТ» (`setz` от байта `+16`, который пишет `sub_5C38F0` «есть враги»). Реактор без очков
+/// в бою НЕ открывает очередь вовсе — выстрелу не из чего сгорать.
+#[test]
+fn a_combat_reactor_without_points_for_the_shot_never_opens_the_queue() {
+    let Some(mut scene) = load() else {
+        return;
+    };
+    let tables = tables();
+    scene.debug_pin_combat_mode(Some(true));
+
+    let (walker, reactor, detection_hex) = setup_walk_with_reactor(&mut scene, "troll");
+    let cost = armed_mp_cost(&scene, reactor, &tables);
+    scene.debug_set_current_mp(reactor, cost - 1);
+
+    // Кадры вручную: наблюдаем, открывалась ли очередь ХОТЬ раз (сгоревшая очередь тоже
+    // опустевает к концу — конечного `debug_walk_reaction()==None` мало).
+    let mut queue_ever_open = false;
+    let mut shots: Vec<(usize, usize)> = Vec::new();
+    let mut ticks = 0usize;
+    while (scene.is_moving() || scene.debug_walk_reaction().is_some()) && ticks < 20_000 {
+        scene.debug_advance_movement(TICK);
+        if scene.debug_walk_reaction().is_some() {
+            queue_ever_open = true;
+        }
+        if let (Some(shooter), Some(ShootTarget::Body(target))) =
+            (scene.debug_shot_shooter(), scene.debug_shot_target())
+        {
+            let pair = (shooter, target);
+            if shots.last() != Some(&pair) {
+                shots.push(pair);
+            }
+        }
+        if scene.debug_shot_playing() {
+            scene.debug_finish_shot();
+        }
+        ticks += 1;
+    }
+
+    assert!(
+        !queue_ever_open,
+        "в бою реактор без ОЗ не проходит готовность (sub_528110) — очередь не открывается"
+    );
+    assert!(shots.is_empty(), "выстрела нет: {shots:?}");
+    assert!(
+        scene.debug_walk_reaction().is_none(),
+        "очереди нет и в конце прогонки"
+    );
+    assert_eq!(
+        scene.body(walker).hex,
+        detection_hex,
+        "ходьба прервана обнаружением врага (KDR-83), но обстрела не случилось"
+    );
+}
+
+/// ⭐ п.12, зеркальная сторона: в бою РОВНО достаточных ОЗ хватает — выстрел происходит
+/// (симптом «очередь сгорает молча») и биллит ОЗ до нуля (`sub_518DF0` с боевым гейтом).
+#[test]
+fn a_combat_reactor_with_exactly_enough_points_fires_and_pays() {
+    let Some(mut scene) = load() else {
+        return;
+    };
+    let tables = tables();
+    scene.debug_pin_combat_mode(Some(true));
+
+    let (walker, reactor, _detection_hex) = setup_walk_with_reactor(&mut scene, "troll");
+    let cost = armed_mp_cost(&scene, reactor, &tables);
+    scene.debug_set_current_mp(reactor, cost);
+
+    let shots = run_until_settled(&mut scene);
+    assert_eq!(
+        shots,
+        vec![(reactor, walker)],
+        "ровно достаточных ОЗ хватает: реакционный выстрел происходит, {shots:?}"
+    );
+    assert_eq!(
+        scene.body(reactor).current_mp,
+        Some(0),
+        "в бою выстрел списывает ОЗ до нуля (sub_518DF0)"
+    );
+}
+
+/// ⭐ п.12, вторая половина предиката: ВНЕ боя ОЗ не спрашиваются вовсе. Реактор с НУЛЁМ
+/// очков вне боя проходит готовность (`sub_5C3800()!=0` в [ДИЗ 0x5281D8]) и СТРЕЛЯЕТ;
+/// списания нет (гейт самого `sub_518DF0`). Порт раньше отказывал и жёг очередь.
+#[test]
+fn an_out_of_combat_reactor_fires_without_asking_points_at_all() {
+    let Some(mut scene) = load() else {
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(false));
+
+    let (walker, reactor, _detection_hex) = setup_walk_with_reactor(&mut scene, "troll");
+    scene.debug_set_current_mp(reactor, 0);
+
+    let shots = run_until_settled(&mut scene);
+    assert_eq!(
+        shots,
+        vec![(reactor, walker)],
+        "вне боя готовность ОЗ не спрашивает — выстрел происходит, {shots:?}"
+    );
+    assert_eq!(
+        scene.body(reactor).current_mp,
+        Some(0),
+        "вне боя списания ОЗ нет (боевой гейт sub_518DF0)"
+    );
+}
+
 /// ⭐ Приёмка 4: смерть ходока в перехвате — движение завершено корректно:
 /// активность закрыта (walk_end), очередь реакции опала, ничего не висит.
 #[test]

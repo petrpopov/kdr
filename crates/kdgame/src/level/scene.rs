@@ -20079,12 +20079,15 @@ impl GameScene {
     ///    [`Self::hostiles_in_sight_of_walk`], повторно не спрашивается;
     /// 2. оружие в руках (`sub_516A10(person, 1)` — ПРЕДМЕТ, не патроны;
     ///    [`Self::body_weapon`]; у техники — своя пушка `tech_weapon`, как у ветки слота 28);
-    /// 3. [СЕГ] вне боя — тело, у которого меньше очков, чем стоит выстрел
-    ///    (`sub_537EF0` ≙ [`crate::logic::shot::mp_cost`] — подтверждён D6-волной),
-    ///    не реагирует; в бою — реагирует всегда (`sub_5C3800() == 0` в теле вопроса).
-    ///    ⚠️ Чтение на уровне Hex-Rays: точные ситчики `sub_516640`/`sub_516680` не дочитаны
-    ///    (спека §6.2.8), альтернативное чтение «дистанция против дальности»
-    ///    не воспроизведено сознательно;
+    /// 3. ⭐ **п.12 аудита, поле перечитано дизассемблером 2026-09-28: в БОЮ готовность
+    ///    спрашивает ОЗ, ВНЕ боя — нет.** [ДИЗ 0x5281C9..0x5281D8] `cmp eax(текущие_ОЗ),
+    ///    esi(цена режима sub_537EF0); jge готов; call sub_5C3800; test al,al; jnz готов` —
+    ///    НЕ ГОТОВ ровно когда `ОЗ < цены && sub_5C3800()==0`, а `sub_5C3800()!=0` — «врагов
+    ///    нет», ВНЕ боя ([ДИЗ 0x5C3800..0x5C380E]: `setz` от байта `+16`, куда `sub_5C3D60`
+    ///    кладёт `sub_5C38F0` «есть враги»). Тот же предикат — у гейта выстрела `sub_528330`
+    ///    (код 3 = `gf_no_mps`) и у панельного `sub_568A90` (`aui_no_movepnts`). Прежнее
+    ///    чтение ([СЕГ], «вне боя спрашивать, в бою нет») было перевёрнуто — и противоречило
+    ///    собственной модели [`Self::combat_mode`], где все ОЗ-гейты кусаются именно в бою;
     /// 4. ролл реакции: `(реакция_маркера − реакция_ходока) / [`REACT_PRB_FACTOR`] >
     ///    rand(0..1)` (`AIUtilsDetail::EntityReactionCalcer` ≙ пара
     ///    [`PopulationPlacement::reaction`] + [`PopulationPlacement::reaction_bonus`];
@@ -20101,7 +20104,7 @@ impl GameScene {
         let Some((weapon, _ammo)) = Self::body_weapon(placement, &self.item_tables) else {
             return false;
         };
-        if !self.combat_mode {
+        if self.combat_mode {
             let cost = shot::mp_cost(weapon, placement.fire_mode);
             if placement.current_mp.unwrap_or(0) < cost {
                 return false;
@@ -24959,6 +24962,9 @@ impl GameScene {
             &target,
             fire_mode,
             0,
+            // ⭐ п.12: гейт ОЗ боевой (`sub_528330`: отказ только при `ОЗ < цены && бой`);
+            // подсказка курсора спрашивает тот же предикат, что и фабрика.
+            self.combat_mode,
             Some(&self.world_trace),
             &bystanders,
             &mut self.rng,
@@ -25261,6 +25267,9 @@ impl GameScene {
             &target,
             fire_mode,
             0,
+            // ⭐ п.12: гейт ОЗ боевой (`sub_528330` — см. `attack::resolve_pull`): вне боя
+            // фабрика не спрашивает очки и реакционный выстрел не сгорает на NotEnoughMovePoints.
+            self.combat_mode,
             Some(&self.world_trace),
             &bystanders,
             &mut self.rng,
@@ -25284,8 +25293,13 @@ impl GameScene {
         // Computed here, off the still-borrowed records.
         let formula = shot_formula(weapon, ammo);
         // The price, once for the pull. `shot::mp_cost` prices the MODE, not the round.
+        // ⭐ п.12: списание — ТОЛЬКО в бою (`sub_518DF0`'s own `sub_5C3800` gate ≙
+        // [`movepoints::spend_mp`]'s `mp_accounting_enabled`); вне боя очки не тратятся.
+        let combat_billing = self.combat_mode;
         if let Some(body) = self.try_body_mut(shooter_index) {
-            body.current_mp = body.current_mp.map(|mp| mp - pull.mp_spent);
+            body.current_mp = body
+                .current_mp
+                .map(|mp| movepoints::spend_mp(mp, pull.mp_spent, combat_billing));
         }
         let (shooter_name, target_name) = (
             self.try_body(shooter_index).map_or(String::new(), |body| {
@@ -25789,6 +25803,10 @@ impl GameScene {
             &target,
             shot.fire_mode,
             1,
+            // ⭐ п.12: полёт пули СОЗДАННОГО выстрела (state 13 ≙ `sub_5BA230`) гейта ОЗ не
+            // имеет: у оригинала цену спрашивает фабрика (`sub_528330`), а сама активность
+            // летит без повторного вопроса — иначе выстрел, принятый фабрикой, сгорал бы тут.
+            false,
             Some(&self.world_trace),
             &bystanders,
             &mut self.rng,

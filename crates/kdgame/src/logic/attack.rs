@@ -300,7 +300,17 @@ pub fn resolve_shot(
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
 ) -> Result<ShotResolved, ShotRejected> {
-    let pull = resolve_pull(inv, shooter, target, mode, 1, world_trace, bystanders, rng)?;
+    let pull = resolve_pull(
+        inv,
+        shooter,
+        target,
+        mode,
+        1,
+        true,
+        world_trace,
+        bystanders,
+        rng,
+    )?;
     // `rounds == 1` always produces exactly one entry -- see `resolve_pull`'s loop.
     let bullet = pull.bullets[0];
     Ok(ShotResolved {
@@ -365,6 +375,7 @@ pub fn resolve_pull(
     target: &Target,
     mode: FireMode,
     rounds: i32,
+    combat: bool,
     world_trace: Option<&WorldTrace>,
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
@@ -376,8 +387,15 @@ pub fn resolve_pull(
     // ствол, поставленный в очередь, отказывал выстрел целиком.
     let needed = shot::mp_cost(shooter.weapon, mode);
 
-    // Step 2: enough move points?
-    if needed > shooter.current_mp {
+    // Step 2: enough move points? ⭐ **п.12 аудита 2026-09-28: гейт БОЕВОЙ.** Гейт фабрики
+    // `sub_528330` отказывает кодом `3` (`gf_no_mps`) РОВНО когда `ОЗ < цены И идёт бой`
+    // ([ПСК sub_528330]: допуск `mp >= sub_537EF0(режим) || sub_5C3800() != 0` → код 0; та
+    // же пара сравнений — в готовности реакции `sub_528110`, [ДИЗ 0x5281C9..0x5281D8], и в
+    // панельном `sub_568A90` → `aui_no_movepnts`). Вне боя выстрел ОЗ не спрашивает вовсе.
+    // `combat` — боевая ветка вызывающего (`GameScene::combat_mode`, инверсия
+    // `sub_5C3800`); `true` у `resolve_shot` сохраняет прежнее поведение его потребителей
+    // (AI-ход стреляет только в бою).
+    if combat && needed > shooter.current_mp {
         return Err(ShotRejected::NotEnoughMovePoints {
             needed,
             have: shooter.current_mp,
@@ -522,6 +540,103 @@ pub fn resolve_pull(
 mod tests {
     use super::*;
     use crate::logic::items::{DamageType, ItemCommon};
+
+    /// ⭐ п.12 аудита 2026-09-28: MP-гейт БОЕВОЙ. [ПСК sub_528330] допуск фабрики —
+    /// `ОЗ >= sub_537EF0(режим) || sub_5C3800() != 0` (вне боя): нехватка очков отказывает
+    /// выстрел ТОЛЬКО в бою; вне боя выстрел не спрашивает ОЗ вовсе. Та же пара сравнений —
+    /// готовность реакции `sub_528110` ([ДИЗ 0x5281C9..0x5281D8]).
+    #[test]
+    fn the_move_points_gate_refuses_only_in_combat() {
+        let inv = crate::logic::unit_inv::UnitInv {
+            hex_cost_factor1: 10.0,
+            hex_cost_factor2: 1.2,
+            hex_cost_factor3: 100.0,
+            hex_cost_run_factor: 1.31,
+            hex_cost_crouch_factor: 2.0,
+            turn_angle_for_1mp: 90.0,
+            mps_for_pose_change: 7,
+            max_weight_factor: 2.5,
+            mps_for_turn_strength_factor: 1.5,
+            mps_for_turn_weight_factor: 1.1,
+            movepoints_for_use: 3,
+            movepoints_for_shipment: 0,
+            movepoints_for_landing: 0,
+            accuracy_common_factor: 1.0,
+            accuracy_unit_factor: 1.2,
+            accuracy_ammo_factor: 1.0,
+            accuracy_distance_factor: 1.0,
+            accuracy_distance_power: 1.1,
+            accuracy_weapon_value: 1.01,
+            accuracy_weapon_factor: 100.0,
+            accuracy_sit_factor: 0.25,
+            snapshot_accuracy_factor: 2.0,
+            autoshot_accuracy_factor: 2.5,
+            accuracy_fall_factor: 1.0,
+            accuracy_min_scatter: 0.3,
+            accuracy_max_scatter: 0.6,
+            grenade_max_bounce: 1,
+            grenade_throw_factor1: 7.0,
+            grenade_throw_factor2: 0.07,
+            grenade_throw_factor3: 10.0,
+            grenade_throw_factor4: 10.0,
+            grenade_accuracy_factor: 90.0,
+            grenade_distance_factor: 3.3,
+            explosion_damage_base: 70.0,
+            damage_fall_off_factor: 10.0,
+            blood: 1.0,
+        };
+        let shooter = Shooter {
+            muzzle: Vec3::ZERO,
+            weapon: &weapon(14, 72),
+            ammo: None,
+            unit_accuracy: 50.0,
+            sitting: false,
+            current_mp: 0, // mp_to_shot = 10 (aimed): не хватает заведомо
+        };
+        let target = Target {
+            aim: Vec3::new(10.0, 0.0, 0.0),
+            armor: None,
+            from_rear: false,
+            resistances: Resistances::default(),
+            health: Health::full(100),
+        };
+        let refused = resolve_pull(
+            &inv,
+            &shooter,
+            &target,
+            FireMode::Aimed,
+            1,
+            true,
+            None,
+            &[],
+            &mut Lehmer::new(1),
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ShotRejected::NotEnoughMovePoints {
+                    needed: 10,
+                    have: 0
+                })
+            ),
+            "в бою нехватка ОЗ отказывает выстрел: {refused:?}"
+        );
+        let allowed = resolve_pull(
+            &inv,
+            &shooter,
+            &target,
+            FireMode::Aimed,
+            1,
+            false,
+            None,
+            &[],
+            &mut Lehmer::new(1),
+        );
+        assert!(
+            allowed.is_ok(),
+            "вне боя гейт ОЗ не спрашивается (sub_5C3800()!=0): {allowed:?}"
+        );
+    }
 
     /// The data-driven terms of the shot formula, straight off the shooter's records.
     fn weapon(max_scatter: i32, basic_accuracy_percent: i32) -> WeaponInfo {
@@ -708,6 +823,7 @@ mod tests {
             &target,
             FireMode::Aimed,
             1,
+            true,
             None,
             &[],
             &mut rng,
@@ -719,6 +835,7 @@ mod tests {
             &target,
             FireMode::Aimed,
             1,
+            true,
             None,
             &[],
             &mut rng,
