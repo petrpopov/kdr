@@ -56,11 +56,18 @@ says what differs, why, and why it does **not** mask a real bug. Recon backing: 
    The original resolves every hotspot through `ShellExecuteA(NULL,"open", …)` (`sub_41A670`), which
    dispatches both URLs and exes via the Windows shell. We split it in `launch::resolve`/`perform`:
    `http(s)://…` → the `open` crate (opens the OS default browser cross-platform); a file → a detached
-   `std::process::Command` in the profile's workdir. An **alias map** (`app::default_aliases`) maps
-   original exe names to our binaries — notably `kdgame.exe` → our `kdr` game binary — so the launcher
-   drives the port, not the original PE. The `close`/`close|execute` bitflag (RECON §4, hotspots 5–6)
-   is honored (`launch::should_close` → `Flow::Close`). Not a bug: same effect (open the target, close
-   if flagged), portable mechanism.
+   `std::process::Command`. Both the target and the empty profile workdir resolve from the **game
+   ROOT** (the parent of `Launcher/` — where StartUp.exe itself sits), matching the original's
+   `ShellExecuteA` resolution [ДИЗ StartUp.json 0x1A670]; `launch::game_root` computes it. An
+   **alias map** (`app::default_aliases`) maps original exe names to our binaries — notably
+   `kdgame.exe` → our `kdr` game binary — so the launcher drives the port, not the original PE
+   (a missing alias target is a deployment gap surfaced as a launch error, never substituted).
+   The `close`/`close|execute` bitflag (RECON §4, hotspots 5–6) is honored
+   (`launch::should_close` → `Flow::Close`). Launch FAILURES are not silent: the original pops
+   `MessageBoxA("Error", MB_ICONERROR)` on `ShellExecuteA <= 32` [ДИЗ 0x1A670]; the port reports
+   stderr + a session-failure flag that exits non-zero after the window closes (`app::on_action`,
+   exit code 3 in `main`) — a port decision for cross-platform (no Win32 message box here). Not a
+   bug: same effect (open the target, close if flagged, failure visible), portable mechanism.
 
 6. **Tips: MVP renders the FIRST tip word-wrapped; the original cycles tips over time.** The original
    sets a slideshow `SetTimer(1000ms)` (`sub_41D230`) and rotates `tips_of_the_day` over time. Our
