@@ -291,6 +291,11 @@ pub struct HudState {
     /// `HackVehicleMgr` (событийный ростер сцены), а значения — живые, как у
     /// [`Self::monitors`]. Порядок = порядок добавления (порядок взлома).
     pub vehicles: Vec<VehicleRow>,
+    /// ⭐ п.15: показания глобального тактового счётчика ≙ `dword_70D960` — топливо мигания
+    /// `levelup` ([ПСК sub_467800]: переворот фазы, когда `dword_70D960 − штамп > 0.5`).
+    /// Порт подаёт сюда [`crate::level::scene::GameScene::clock_seconds`] — свою модель того
+    /// же аккумулятора (M2.6).
+    pub clock_seconds: f32,
     /// ⭐ TD-L04 (2026-09-23): how far the pane is drawn out, in PIXELS of visible height —
     /// the three rest points of `GameScreen::MessageWindow`'s extent target (`0` sunk, `132`
     /// the half-step `sub_56E350` raises a sunk pane to, `265` the whole sheet). The pane's
@@ -381,10 +386,23 @@ pub struct MonitorRow {
     /// (`pictures/interface/GameScreen/invehicle.tga`), и КЛИК по панели выделяет сидящего
     /// (единственный способ: с сетки он снят).
     pub in_vehicle: bool,
+    /// ⭐ п.15 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A9) ≙ бит 2
+    /// слова статуса: у бойца есть нерозданные очки уровня — панель зажигает `levelup` и
+    /// МИГАЕТ им (мигание — штамп `this+88` против `dword_70D960`, [ПСК sub_467800]).
+    pub levelup: bool,
+    /// ≙ бит 3 слова статуса: боец в панике — панель зажигает `inpanic`.
+    pub in_panic: bool,
+    /// ≙ бит 1 слова статуса: боец сейчас в движении — панель зажигает `inmovement`.
+    pub in_movement: bool,
 }
 
 /// `sub_461C70` builds exactly six (`"vm0".."vm5"`, `this+88 .. this+135`, stride 8).
 pub const MONITORS: usize = 6;
+
+/// ⭐ п.15: период переворота фазы мигания `levelup` — [ПСК sub_467800]:
+/// `if (*(float*)&dword_70D960 − штамп) > 0.5 → toggle`. Порт подаёт вместо счётчика кадров
+/// свою модель того же аккумулятора — `clock_seconds` в секундах, так что полпериода = 0.5 с.
+pub const LEVELUP_BLINK_PERIOD: f32 = 0.5;
 
 /// ⭐ W5c: одна строка `VehicleMonitor` — содержимое, которое порт кладёт в панель пула
 /// `vm0..vm5` для робота из списка взлома. Виджеты листа (`health`, `movepoints`, `icon`)
@@ -502,6 +520,15 @@ pub struct Hud {
     message_extent_px: i32,
     /// The device size [`Self::layout`] last saw, which is what places the panels.
     size: (i32, i32),
+    /// ⭐ п.15: флаг мигающей лампы `levelup` n-й панели — ≙ байт `PersonMonitor+84`
+    /// ([ПСК sub_4682A0]: ставится битом 2 слова статуса, гасится битом же).
+    levelup_lamp: [bool; MONITORS],
+    /// ⭐ п.15: текущая фаза мигания (видима ли лампа) — ≙ видимость виджета, которую
+    /// переворачивает тик монитора.
+    levelup_phase: [bool; MONITORS],
+    /// ⭐ п.15: штамп последнего переворота — ≙ `PersonMonitor+88`, против глобального
+    /// `dword_70D960` ([ПСК sub_467800]: переворот, когда прошло больше `0.5`).
+    levelup_stamp: [f32; MONITORS],
 }
 
 /// The pane's whole sheet is `230,215,630,480` — `265` px tall in the shipped 640×480 logic.
@@ -590,6 +617,9 @@ impl Hud {
             live_vehicle_monitors: 0,
             message_visible: false,
             message_extent_px: 0,
+            levelup_lamp: [false; MONITORS],
+            levelup_phase: [false; MONITORS],
+            levelup_stamp: [0.0; MONITORS],
             size: (
                 crate::logic::interface::BASE_WIDTH,
                 crate::logic::interface::BASE_HEIGHT,
@@ -831,7 +861,14 @@ impl Hud {
     /// действия показывают [`MP_MASKED`], а не число. Здоровье режима не знает (см. [`MP_MASKED`]).
     /// Параметр, а не поле [`MonitorRow`], потому что в оригинале режим тоже не свойство строки: он
     /// опрашивается один раз на весь проход обновления.
-    pub fn set_monitor(&mut self, index: usize, row: Option<&MonitorRow>, in_combat: bool) {
+    /// ⭐ п.15: `clock` — показания `dword_70D960` для мигания `levelup`.
+    pub fn set_monitor(
+        &mut self,
+        index: usize,
+        row: Option<&MonitorRow>,
+        in_combat: bool,
+        clock: f32,
+    ) {
         let Some(monitor) = self.monitors.get_mut(index) else {
             return;
         };
@@ -900,8 +937,37 @@ impl Hud {
         // ⭐ KDR-144: `invehicle` — исключение: сидящий в носителе боец зажигает его
         // (`sub_4682A0`, бит 0 статуса; разведка
         // `docs/audit/2026-09-09-kdr144-vehicle-selection-visual.md` §4).
-        for name in ["inmovement", "inpanic", "levelup", "heartbeat"] {
+        // ⭐ п.15 (§A9): биты 1/2/3 слова статуса — `inmovement`/`levelup`/`inpanic`
+        // ([ПСК sub_4682A0]: `visible(бит)`, а у `levelup` ещё флаг панели `+84` и штамп
+        // `+88 = dword_70D960`; [ПСК sub_467800]: тик монитора переворачивает видимость, когда
+        // `dword_70D960 − штамп > 0.5`). `heartbeat` остаётся погашен — его драйвера
+        // (пульсирующая пульс-кнопка) у порта нет.
+        for name in ["heartbeat", "heartbeatmask"] {
             if let Some(widget) = monitor.widget_mut(name) {
+                set_visible(widget, false);
+            }
+        }
+        if let Some(widget) = monitor.widget_mut("inmovement") {
+            set_visible(widget, row.in_movement);
+        }
+        if let Some(widget) = monitor.widget_mut("inpanic") {
+            set_visible(widget, row.in_panic);
+        }
+        if let Some(widget) = monitor.widget_mut("levelup") {
+            if row.levelup {
+                if !self.levelup_lamp[index] {
+                    // ≙ sub_4682A0: бит пришёл — зажечь и поставить штамп.
+                    self.levelup_lamp[index] = true;
+                    self.levelup_phase[index] = true;
+                    self.levelup_stamp[index] = clock;
+                } else if clock - self.levelup_stamp[index] > LEVELUP_BLINK_PERIOD {
+                    // ≙ sub_467800: полпериода прошло — перевернуть фазу, переставить штамп.
+                    self.levelup_phase[index] = !self.levelup_phase[index];
+                    self.levelup_stamp[index] = clock;
+                }
+                set_visible(widget, self.levelup_phase[index]);
+            } else {
+                self.levelup_lamp[index] = false;
                 set_visible(widget, false);
             }
         }
@@ -967,7 +1033,12 @@ impl Hud {
     pub fn sync(&mut self, state: &HudState) {
         self.live_monitors = state.monitors.len().min(MONITORS);
         for index in 0..MONITORS {
-            self.set_monitor(index, state.monitors.get(index), state.in_combat);
+            self.set_monitor(
+                index,
+                state.monitors.get(index),
+                state.in_combat,
+                state.clock_seconds,
+            );
         }
         // ⭐ W5c: панели `vm0..vm5` — первыми строками списка взлома.
         self.live_vehicle_monitors = state.vehicles.len().min(VEHICLE_MONITORS);
@@ -1515,10 +1586,120 @@ autoshot_mp\ttext\t258,420,283,431\tleft_bottom\t\t\t\t\t\t\toskar\t65280\t\thce
 static_image1\ttext_font\ttext_color\ttext_text\ttext_align\r\n\
 \t\t0,0,108,56\t\tmonitor.tga\t\t\t\t\t\t\t\r\n\
 icon\tstatic\t16,11,50,45\tleft_top\t\t0\t\t\t\t\t\t\r\n\
+invehicle\twidget\t37,38,54,47\tleft_top\tpictures/interface/GameScreen/invehicle.tga\t\t\t\t\t\t\t\r\n\
+inmovement\twidget\t41,38,52,47\tleft_top\tpictures/interface/GameScreen/inmovement.tga\t\t\t\t\t\t\t\r\n\
+inpanic\twidget\t36,12,50,26\tleft_top\tpictures/interface/GameScreen/inpanic.tga\t\t\t\t\t\t\t\r\n\
+levelup\twidget\t0,0,20,26\tleft_top\tpictures/interface/GameScreen/levelup.tga\t\t\t\t\t\t\t\r\n\
 health\ttext\t50,30,78,42\tleft_top\t\t\t\t\toskar\t16746632\t100\tright|vcenter\r\n\
 maxhealth\ttext\t83,30,107,42\tleft_top\t\t\t\t\toskar\t16746632\t100\tleft|vcenter\r\n\
 movepoints\ttext\t50,12,78,24\tleft_top\t\t\t\t\toskar\t65280\t0\tright|vcenter\r\n\
 maxmovepoints\ttext\t83,12,107,24\tleft_top\t\t\t\t\toskar\t65280\t0\tleft|vcenter\r\n";
+
+    /// ⭐ п.15: строка монитора с произвольными битами ламп.
+    fn lamp_row(levelup: bool, in_panic: bool, in_movement: bool) -> MonitorRow {
+        MonitorRow {
+            body: 0,
+            health: 10,
+            max_health: 10,
+            movepoints: 10,
+            max_movepoints: 10,
+            selected: false,
+            sys_name: String::new(),
+            portrait: PortraitState::Normal,
+            in_vehicle: false,
+            levelup,
+            in_panic,
+            in_movement,
+        }
+    }
+
+    /// Видимость виджета панели №0 по имени (лампы — `widget`/`static`, не текст).
+    fn lamp_visible(hud: &Hud, name: &str) -> Option<bool> {
+        hud.monitors
+            .first()
+            .and_then(|screen| screen.widget(name))
+            .map(|widget| widget.visible)
+    }
+
+    /// ⭐ п.15 (§A9) ≙ [ПСК sub_4682A0]: биты 1/2/3 слова статуса зажигают `inmovement`/
+    /// `levelup`/`inpanic`; нулевые биты гасят. `levelup` проверяется отдельным миганием.
+    #[test]
+    fn the_panic_and_movement_lamps_follow_their_status_bits() {
+        let mut hud = hud();
+        hud.set_monitor(0, Some(&lamp_row(false, true, true)), true, 0.0);
+        assert_eq!(
+            lamp_visible(&hud, "inpanic"),
+            Some(true),
+            "бит паники горит"
+        );
+        assert_eq!(
+            lamp_visible(&hud, "inmovement"),
+            Some(true),
+            "бит движения горит"
+        );
+        assert_eq!(
+            lamp_visible(&hud, "invehicle"),
+            Some(false),
+            "сидящего в носителе нет — лампа погашена"
+        );
+
+        hud.set_monitor(0, Some(&lamp_row(false, false, false)), true, 1.0);
+        assert_eq!(
+            lamp_visible(&hud, "inpanic"),
+            Some(false),
+            "паника кончилась — лампа погашена"
+        );
+        assert_eq!(
+            lamp_visible(&hud, "inmovement"),
+            Some(false),
+            "тело стоит — лампа погашена"
+        );
+    }
+
+    /// ⭐ п.15 ≙ [ПСК sub_4682A0 + sub_467800]: лампа `levelup` загорается в момент бита,
+    /// ставит штамп и МИГАЕТ с полупериодом 0.5 по глобальному `dword_70D960` (порт подаёт
+    /// `clock_seconds`); снятый бит гасит лампу.
+    #[test]
+    fn the_levelup_lamp_lights_and_blinks_on_the_half_period_stamp() {
+        let mut hud = hud();
+        let row = lamp_row(true, false, false);
+
+        // t=0: бит пришёл — лампа ГОРИТ, штамп поставлен.
+        hud.set_monitor(0, Some(&row), true, 0.0);
+        assert_eq!(lamp_visible(&hud, "levelup"), Some(true), "зажглась");
+
+        // t=0.4: полпериода не прошло — всё ещё горит (штамп жив).
+        hud.set_monitor(0, Some(&row), true, 0.4);
+        assert_eq!(
+            lamp_visible(&hud, "levelup"),
+            Some(true),
+            "внутри полупериода"
+        );
+
+        // t=0.6: 0.5 прошло — фаза перевернулась, лампа ПОГАШЕНА.
+        hud.set_monitor(0, Some(&row), true, 0.6);
+        assert_eq!(
+            lamp_visible(&hud, "levelup"),
+            Some(false),
+            "первый переворот"
+        );
+
+        // t=1.2: ещё 0.5 (с запасом на f32-округление) — снова горит.
+        hud.set_monitor(0, Some(&row), true, 1.2);
+        assert_eq!(
+            lamp_visible(&hud, "levelup"),
+            Some(true),
+            "второй переворот"
+        );
+
+        // Бит снят — лампа погашена, сколько ни тикай.
+        hud.set_monitor(0, Some(&lamp_row(false, false, false)), true, 2.0);
+        assert_eq!(
+            lamp_visible(&hud, "levelup"),
+            Some(false),
+            "бит ушёл — погасла"
+        );
+    }
 
     const MESSAGE: &str = "name\ttype\tregion\tlink\timage\tstatic_states\tstatic_image0\t\
 static_image1\tstatic_image2\tstatic_image3\tstatic_sound_click\ttextbox_font\ttextbox_color\t\
@@ -1866,12 +2047,16 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
                 sys_name: String::new(),
                 portrait: PortraitState::Normal,
                 in_vehicle: false,
+                levelup: false,
+                in_panic: false,
+                in_movement: false,
             }],
             in_combat: true,
             roofs_hidden: true,
             visibility_shown: false,
             messages: vec!["дверь заперта".to_owned()],
             message_extent_px: 265,
+            clock_seconds: 0.0,
             vehicles: Vec::new(),
         };
         hud.sync(&state);
@@ -1915,6 +2100,9 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
             sys_name: String::new(),
             portrait: PortraitState::Normal,
             in_vehicle: false,
+            levelup: false,
+            in_panic: false,
+            in_movement: false,
         };
         let state = |in_combat: bool| HudState {
             monitors: vec![row.clone()],
@@ -1965,6 +2153,9 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
             sys_name: String::new(),
             portrait: PortraitState::Normal,
             in_vehicle: false,
+            levelup: false,
+            in_panic: false,
+            in_movement: false,
         };
         let mut hud = hud();
         for in_combat in [true, false] {
@@ -2222,8 +2413,11 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
             sys_name: "Anna".into(),
             portrait: PortraitState::Normal,
             in_vehicle: false,
+            levelup: false,
+            in_panic: false,
+            in_movement: false,
         };
-        hud.set_monitor(0, Some(&row), true);
+        hud.set_monitor(0, Some(&row), true, 0.0);
         let icon = hud.monitors[0].widget("icon").expect("icon");
         match &icon.body {
             Body::Static(art) => {
@@ -2238,7 +2432,7 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
             portrait: PortraitState::Dead,
             ..row
         };
-        hud.set_monitor(0, Some(&row_dead), true);
+        hud.set_monitor(0, Some(&row_dead), true, 0.0);
         let icon = hud.monitors[0].widget("icon").expect("icon");
         match &icon.body {
             Body::Static(art) => {
@@ -2271,8 +2465,11 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
             sys_name: String::new(),
             portrait: PortraitState::Normal,
             in_vehicle: false,
+            levelup: false,
+            in_panic: false,
+            in_movement: false,
         };
-        hud.set_monitor(0, Some(&row), true);
+        hud.set_monitor(0, Some(&row), true, 0.0);
         let icon = hud.monitors[0].widget("icon").expect("icon");
         assert!(icon.visible, "an empty sys_name must NOT hide the icon");
         match &icon.body {
@@ -2287,14 +2484,14 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
             sys_name: "Anna".into(),
             ..row.clone()
         };
-        hud.set_monitor(0, Some(&row_ok), true);
+        hud.set_monitor(0, Some(&row_ok), true, 0.0);
         match &hud.monitors[0].widget("icon").expect("icon").body {
             Body::Static(art) => {
                 assert_eq!(art.images, vec!["pictures/interface/portraits/Anna.tga"]);
             }
             other => panic!("expected Body::Static, got {other:?}"),
         }
-        hud.set_monitor(0, Some(&row), true);
+        hud.set_monitor(0, Some(&row), true, 0.0);
         match &hud.monitors[0].widget("icon").expect("icon").body {
             Body::Static(art) => assert!(art.images.is_empty(), "{:?}", art.images),
             other => panic!("expected Body::Static, got {other:?}"),

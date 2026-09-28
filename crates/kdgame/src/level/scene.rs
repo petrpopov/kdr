@@ -13489,6 +13489,21 @@ impl GameScene {
                     .entities
                     .payload(index)
                     .is_some_and(|body| body.carrier().is_some()),
+                // ⭐ п.15 (§A9) ≙ бит 2 слова статуса: нерозданные очки уровня — источник
+                // `sub_514190` (фиксация нового уровня даёт `free_points += levelup_rise`,
+                // событие 0x32; лампа горит, пока очки не розданы).
+                levelup: placement
+                    .experience
+                    .as_ref()
+                    .is_some_and(|exp| exp.free_points > 0),
+                // ≙ бит 3: тело в панике — `PanicPlayer` держит его ровно на время
+                // назначенного состояния (Normal поведением не обладает и не назначается).
+                in_panic: self.panic_player.assigned() == Some(index),
+                // ≙ бит 1: тело сейчас идёт — своя активность движения сцены.
+                in_movement: self
+                    .active_movement
+                    .as_ref()
+                    .is_some_and(|movement| movement.index == index),
                 // Портрет — `c_str(proto + 4)` (`sub_52BD00(sub_5B23E0(entity))`), то есть имя
                 // прототипа тела. Ветки «спрятать картинку у техники» здесь больше нет и быть не
                 // должно: техника до этого места не доходит (см. фильтр выше). Раньше ветка была,
@@ -13645,6 +13660,8 @@ impl GameScene {
                 })
                 .take(crate::level::hud::VEHICLE_MONITORS)
                 .collect(),
+            // ⭐ п.15: модель `dword_70D960` (M2.6) — топливо мигания `levelup`.
+            clock_seconds: self.clock_seconds,
         }
     }
 
