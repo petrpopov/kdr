@@ -222,6 +222,31 @@ fn boot_playlist(plan: &BootPlan) -> Vec<String> {
         .collect()
 }
 
+/// ⭐ п.16 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3): бут-ролики
+/// играют ДО маршрута — ЛЮБОГО, не только `-level`. У оригинала `sub_46BCE0` крутится
+/// синхронно в конструкторе Shell, а сцена маршрута строится лениво из главного цикла ПОСЛЕ
+/// роликов: MenuMgr/`External` (и с ними единственный стартующий тему `sub_47A8D0`) — для
+/// MainMenu, `GameScreen`/`LoadingScreen` — для игры [корпус, цепочка callers]. Энергичный
+/// `route_scene` здесь заводил `MenuScene::open("MainMenu")` и его тему ещё ДО плёнок.
+///
+/// Все маршруты идут через [`FilmScene::from_clips_deferred`]: сцена (и её музыка, и её
+/// загрузка — для `-level`/`-load` держатель [`LoadingScene`] сдвигает старт на первый тик
+/// уже открытого окна, см. `route_scene`) рождается только когда очередь плёнок иссякла.
+pub(crate) fn boot_film_scene(
+    clips: Vec<FilmClip>,
+    assets: Rc<Assets>,
+    plan: &BootPlan,
+    options: &LaunchOptions,
+    config: &SystemConfig,
+) -> SceneNode {
+    let route = plan.route.clone();
+    let options = options.clone();
+    let config = config.clone();
+    SceneNode::Canvas(Box::new(FilmScene::from_clips_deferred(clips, move || {
+        route_scene(assets, &route, &options, &config)
+    })))
+}
+
 pub fn run() -> i32 {
     let options = LaunchOptions::from_env();
     // ⚠️ Отладочный шов ПОРТА (`-rngseed N`): выставляем переменную окружения, которую читает
@@ -302,25 +327,7 @@ pub fn run() -> i32 {
         if clips.is_empty() {
             route_scene(assets.clone(), &plan.route, &options, &config)
         } else {
-            match &plan.route {
-                Route::IntoGame(GameRoute::DirectLevel(level)) => {
-                    let assets = assets.clone();
-                    let level = level.clone();
-                    let debug_options = DebugOptions::from_launch_options(&options);
-                    let system_config = config.clone();
-                    SceneNode::Canvas(Box::new(FilmScene::from_clips_deferred(
-                        clips,
-                        // Ролики кончились -- на их месте встаёт держатель, и загрузка идёт уже
-                        // с экраном. Отложенность тут была и раньше; новое только то, ЧТО
-                        // откладывается: сцена загрузки вместо самой загрузки.
-                        move || LoadingScene::node(assets, &level, debug_options, system_config),
-                    )))
-                }
-                _ => SceneNode::Canvas(Box::new(FilmScene::from_clips(
-                    clips,
-                    route_scene(assets.clone(), &plan.route, &options, &config),
-                ))),
-            }
+            boot_film_scene(clips, assets, &plan, &options, &config)
         }
     };
 

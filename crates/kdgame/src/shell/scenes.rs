@@ -71,6 +71,25 @@ enum FilmNext {
     Deferred(Box<dyn FnOnce() -> SceneNode>),
 }
 
+/// ⭐ п.16 (вторая половина; docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3):
+/// на время ЛЮБОГО плейлиста роликов оригинал глушит весь ISound. [ДИЗ] `sub_46BCE0`: на
+/// входе в цикл проигрывателя `ISound::vt[13](0, 1)`, на выходе — `vt[13](0, 0)`; слот 13 =
+/// `muffle.dll:0x10016F10` берёт из массива групп (`mgr+0x10`: корень + 6 категорий) объект
+/// по id и ставит его контроллеру (`Muffle2::BufferCtrlImpl`, vtable-слот 3 `0x10019380`)
+/// собственное усиление 0.0f (мьют) / 1.0f (снять); применение (`0x100190A0` → `0x10019110`
+/// → `0x1001A620`) обходит ВСЕХ подчинённых контроллеров и пересчитывает их усиление от
+/// родителя — мьют КОРНЯ (id 0) каскадом глушит все шесть категорий. Дорожка самого ролика
+/// мимо ISound (у оригинала её играл Bink своим DirectSound-буфером) — в порту она в
+/// корневой группе 0 и мьюта не слышит. Порт выражает каскад корня через готовый контракт
+/// [`muffle::Sound::set_group_muted`] по шести категориям 1..6.
+fn set_playlist_sound_cut(on: bool) {
+    muffle::Sound::with(|sound| {
+        for group in 1..muffle::mixer::GROUP_SLOTS {
+            sound.set_group_muted(group, on);
+        }
+    });
+}
+
 impl FilmScene {
     /// ⭐ TD-V02/TD-V03: режим «оверлей» — плёнка без следующего экрана. У очереди forcing
     /// из загрузки (`from_clips`/`from_clips_deferred`) конец списка означает `Switch(next)`;
@@ -81,6 +100,8 @@ impl FilmScene {
     /// в том же диалоге/уровне. Владелец тикает сцену сам и читает [`Self::is_done`].
     pub fn overlay(mut clips: Vec<FilmClip>) -> Self {
         assert!(!clips.is_empty(), "FilmScene requires at least one film");
+        // ⭐ п.16: вход в плейлист глушит ISound (см. `set_playlist_sound_cut`).
+        set_playlist_sound_cut(true);
         let first = clips.remove(0);
         Self {
             current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
@@ -94,6 +115,8 @@ impl FilmScene {
 
     pub fn from_clips(mut clips: Vec<FilmClip>, next: SceneNode) -> Self {
         assert!(!clips.is_empty(), "FilmScene requires at least one film");
+        // ⭐ п.16: вход в плейлист глушит ISound (см. `set_playlist_sound_cut`).
+        set_playlist_sound_cut(true);
         let first = clips.remove(0);
         Self {
             current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
@@ -112,6 +135,8 @@ impl FilmScene {
         F: FnOnce() -> SceneNode + 'static,
     {
         assert!(!clips.is_empty(), "FilmScene requires at least one film");
+        // ⭐ п.16: вход в плейлист глушит ISound (см. `set_playlist_sound_cut`).
+        set_playlist_sound_cut(true);
         let first = clips.remove(0);
         Self {
             current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
@@ -157,6 +182,9 @@ impl FilmScene {
                 SceneCmd::Redraw
             }
             None => {
+                // ⭐ п.16: выход из плейлиста снимает мьют ДО построения маршрута — тема
+                // следующего экрана ( MainMenu/уровень) заводится уже слышной.
+                set_playlist_sound_cut(false);
                 let Some(next) = self.next.take() else {
                     // Режим оверлея: следующего экрана нет, конец очереди — просто конец.
                     // Владелец увидит [`Self::is_done`] и продолжит сам (выход из вложенного
@@ -4076,6 +4104,149 @@ mod tests {
             SceneCmd::Switch(SceneNode::Canvas(_))
         ));
         assert_eq!(calls.get(), 1, "final film creates the target exactly once");
+    }
+
+    /// ⭐ п.16 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3): бут-ролики
+    /// играют ДО меню. У оригинала `sub_46BCE0` крутится синхронно в конструкторе Shell, а
+    /// `MenuMgr`/`External` (единственный стартующий тему MAINMENU ≙ `sub_477860` →
+    /// `sub_47A8D0`) создаются лениво из главного цикла — ПОСЛЕ роликов. Маршрут бута обязан
+    /// строиться отложенно: пока плёнка идёт, ни `MenuScene`, ни его темы не существует.
+    #[test]
+    fn boot_films_defer_the_main_menu_and_its_theme_until_the_playlist_ends() {
+        let _lock = crate::test_support::audio_singleton();
+        let (dir, _capture) = menu_theme_rig();
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let plan = crate::core::boot::BootPlan {
+            films: vec!["a", "b"],
+            route: crate::core::boot::Route::MainMenu,
+        };
+        let node = crate::shell::app::boot_film_scene(
+            vec![
+                FilmClip {
+                    video: Box::new(OneFrame),
+                    audio: None,
+                },
+                FilmClip {
+                    video: Box::new(OneFrame),
+                    audio: None,
+                },
+            ],
+            assets,
+            &plan,
+            &crate::core::cli::LaunchOptions::default(),
+            &SystemConfig::default(),
+        );
+        let SceneNode::Canvas(mut film) = node else {
+            panic!("бут-ролики живут на Canvas-сцене FilmScene");
+        };
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        // Первый тик: первый клип доиграл, очередь перешла на второй — меню ещё НЕТ.
+        assert!(matches!(
+            film.tick(Duration::from_millis(50), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(
+            playing_theme(),
+            None,
+            "пока идут бут-ролики, тема MAINMENU не заводится: меню построено быть не обязано"
+        );
+
+        // Второй тик: очередь иссякла — маршрут строится ТОЛЬКО ТЕПЕРЬ, и его тема заводится.
+        let switched = film.tick(Duration::from_millis(50), &mut ctx);
+        let SceneCmd::Switch(next) = switched else {
+            panic!("очередь плёнок иссякла — Switch на маршрут (MenuScene)");
+        };
+        assert_eq!(
+            playing_theme(),
+            Some("MAINMENU".to_owned()),
+            "меню строится ПОСЛЕ роликов: тема MAINMENU заводится на входе в меню, не раньше"
+        );
+        let menu_is_main = match next {
+            SceneNode::Canvas(scene) => scene.as_any().downcast_ref::<MenuScene>().is_some(),
+            SceneNode::Gpu(_) => false,
+        };
+        assert!(
+            menu_is_main,
+            "маршрутом бута после роликов обязан быть MenuScene"
+        );
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⭐ п.16 (вторая половина): на время ЛЮБОГО плейлиста оригинал глушит весь ISound
+    /// [ДИЗ `sub_46BCE0`: вход `vt[13](0,1)`, выход `vt[13](0,0)`]. Тема при этом НЕ
+    /// останавливается — глохнет: по выходу из плейлиста слышна снова без перезапуска.
+    #[test]
+    fn a_film_playlist_mutes_isound_for_its_duration_and_restores_it_after() {
+        let _lock = crate::test_support::audio_singleton();
+        let (dir, capture) = menu_theme_rig();
+        muffle::Sound::with(|sound| sound.play_theme("MAINMENU"));
+        assert!(
+            capture_audible(&capture),
+            "предусловие: тема меню слышна в смеси"
+        );
+
+        let mut film = FilmScene::overlay(vec![FilmClip {
+            video: Box::new(OneFrame),
+            audio: None,
+        }]);
+        assert_eq!(
+            playing_theme(),
+            Some("MAINMENU".to_owned()),
+            "плейлист тему не останавливает — она глохнет, а живёт"
+        );
+        assert!(
+            capture_silent(&capture),
+            "пока плейлист идёт, ISound заглушен (sub_46BCE0 vt[13](0,1))"
+        );
+
+        // Очередь иссякла — мьют снят, тема слышна снова.
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        film.tick(Duration::from_millis(50), &mut ctx);
+        assert!(film.is_done(), "клип доиграл — оверлей готов к снятию");
+        assert!(
+            capture_audible(&capture),
+            "выход из плейлиста снимает мьют (vt[13](0,0)): тема снова слышна"
+        );
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Рендерить захват, пока в смеси не появится звук (команды применяются в render).
+    /// Пауза между блоками — стриминг-поток темы наполняет буфер асинхронно
+    /// (`sync_channel(4)`), без паус рендер обгоняет наполнение и даёт ложную тишину.
+    fn capture_audible(capture: &muffle::CaptureHandle) -> bool {
+        for _ in 0..600 {
+            std::thread::sleep(Duration::from_millis(4));
+            if capture
+                .render_block(2048)
+                .iter()
+                .any(|sample| sample.abs() > 0.05)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Рендерить захват после мьюта: сперва прогнать очередь команд (мьют применяется в
+    /// render, не мгновенно), затем окно проверки. Живость потока доказана ЗАРАНЕЕ —
+    /// `capture_audible` прямо перед этим; молчать смесь может только от мьюта.
+    fn capture_silent(capture: &muffle::CaptureHandle) -> bool {
+        for _ in 0..12 {
+            std::thread::sleep(Duration::from_millis(4));
+            capture.render_block(2048);
+        }
+        (0..24).all(|_| {
+            std::thread::sleep(Duration::from_millis(4));
+            !capture
+                .render_block(2048)
+                .iter()
+                .any(|sample| sample.abs() > 1e-4)
+        })
     }
 
     // -- ⭐ KDR-126: музыка главного меню и титров ----------------------------------------------
