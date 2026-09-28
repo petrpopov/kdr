@@ -62,10 +62,10 @@ impl AnimTrack {
         }
     }
 
-    /// Sample the rotation at `t` (normalized lerp; clamp; empty -> identity quaternion).
+    /// Sample the rotation at `t` (SLERP on the unit sphere; clamp; empty -> identity quaternion).
     #[must_use]
     pub fn sample_orient(&self, t: f32) -> Quaternion {
-        sample(&self.orient, t, |a, b, f| nlerp(*a, *b, f))
+        sample(&self.orient, t, |a, b, f| slerp(*a, *b, f))
             .unwrap_or(Quaternion([0.0, 0.0, 0.0, 1.0]))
     }
 }
@@ -93,24 +93,34 @@ fn sample<T: Copy>(keys: &[(f32, T)], t: f32, mix: impl Fn(&T, &T, f32) -> T) ->
     Some(keys[last].1)
 }
 
-/// Normalized lerp of two quaternions (cheap, stable for close keys). Flips the second if the dot is
-/// negative to take the short path.
-fn nlerp(a: Quaternion, b: Quaternion, f: f32) -> Quaternion {
-    let dot = a.0[0] * b.0[0] + a.0[1] * b.0[1] + a.0[2] * b.0[2] + a.0[3] * b.0[3];
-    let s = if dot < 0.0 { -1.0 } else { 1.0 };
-    let mut q = [0.0f32; 4];
-    for (i, slot) in q.iter_mut().enumerate() {
-        *slot = a.0[i] * (1.0 - f) + b.0[i] * s * f;
+/// Spherical lerp of two quaternions — the original's orient evaluation [ДИЗ: chain
+/// `sub_10014DF0` -> `sub_10014A50` -> `sub_100152C0`, vis_mesh.dll, image base 0x10000000]:
+/// textbook SLERP — dot, flip `b` when `dot < 0` (short path), and when `1 - |dot| >= 0.001`
+/// weights `sin((1-t)·θ)/sin(θ)` and `sin(t·θ)/sin(θ)` with `θ = acos(|dot|)`; otherwise a plain
+/// linear fallback. No renormalization (unit inputs stay on the sphere in the SLERP branch).
+fn slerp(a: Quaternion, b: Quaternion, f: f32) -> Quaternion {
+    let mut dot = a.0[0] * b.0[0] + a.0[1] * b.0[1] + a.0[2] * b.0[2] + a.0[3] * b.0[3];
+    let mut b = b;
+    if dot < 0.0 {
+        b = Quaternion([-b.0[0], -b.0[1], -b.0[2], -b.0[3]]);
+        dot = -dot;
     }
-    let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
-    if len > 1e-8 {
-        for x in &mut q {
-            *x /= len;
-        }
+    let (s0, s1) = if 1.0 - dot >= 0.001 {
+        let theta = dot.acos();
+        let sin_theta = theta.sin();
+        (
+            ((1.0 - f) * theta).sin() / sin_theta,
+            (f * theta).sin() / sin_theta,
+        )
     } else {
-        q = [0.0, 0.0, 0.0, 1.0];
-    }
-    Quaternion(q)
+        (1.0 - f, f)
+    };
+    Quaternion([
+        a.0[0] * s0 + b.0[0] * s1,
+        a.0[1] * s0 + b.0[1] * s1,
+        a.0[2] * s0 + b.0[2] * s1,
+        a.0[3] * s0 + b.0[3] * s1,
+    ])
 }
 
 /// A loaded animation asset (a `MAANIV01` repository of `[Vis.AnimTrack]`s).
@@ -264,6 +274,86 @@ mod tests {
         };
         assert_eq!(e.sample_origin(0.3), Vector3([0.0, 0.0, 0.0]));
         assert_eq!(e.sample_orient(0.3), Quaternion([0.0, 0.0, 0.0, 1.0]));
+    }
+
+    /// f32 quaternion comparison (only sin/cos rounding may differ).
+    fn assert_q_close(actual: Quaternion, expected: [f32; 4]) {
+        for (x, e) in actual.0.iter().zip(expected.iter()) {
+            assert!((x - e).abs() < 1e-5, "component: {x} vs {e}");
+        }
+    }
+
+    #[test]
+    fn slerp_quarter_arc_stays_on_the_sphere_where_nlerp_left_it() {
+        // identity -> 180° about x: dot = 0 -> SLERP branch, θ = π/2, f = 0.25 gives weights
+        // sin(3π/8), sin(π/8) -> (sin 22.5°, 0, 0, cos 22.5°). nlerp at the same point lands at
+        // (0.31624, 0, 0, 0.94868) — off the arc; this pins the spherical path.
+        let q = slerp(
+            Quaternion([0.0, 0.0, 0.0, 1.0]),
+            Quaternion([1.0, 0.0, 0.0, 0.0]),
+            0.25,
+        );
+        assert_q_close(q, [0.38268343, 0.0, 0.0, 0.9238795]);
+        let len = (q.0[0] * q.0[0] + q.0[1] * q.0[1] + q.0[2] * q.0[2] + q.0[3] * q.0[3]).sqrt();
+        assert!((len - 1.0).abs() < 1e-6, "slerp result must be unit: {len}");
+    }
+
+    #[test]
+    fn slerp_equatorial_midpoint_is_the_half_rotation() {
+        // identity -> 90° about z: dot = cos 45°, θ = 45°; the midpoint is the 45° rotation
+        // (0, 0, sin 22.5°, cos 22.5°). Endpoints return the keys untouched.
+        let a = Quaternion([0.0, 0.0, 0.0, 1.0]);
+        let b = Quaternion([0.0, 0.0, 0.70710677, 0.70710677]);
+        assert_q_close(slerp(a, b, 0.5), [0.0, 0.0, 0.38268343, 0.9238795]);
+        assert_q_close(slerp(a, b, 0.0), [0.0, 0.0, 0.0, 1.0]);
+        assert_q_close(slerp(a, b, 1.0), [0.0, 0.0, 0.70710677, 0.70710677]);
+    }
+
+    #[test]
+    fn slerp_flips_a_negative_dot_to_the_short_path() {
+        // b is the NEGATED 60°-about-x quaternion (dot = −cos 30° < 0): the original flips b and
+        // interpolates toward (0.5, 0, 0, √3/2) — the midpoint is the 30° rotation
+        // (sin 15°, 0, 0, cos 15°), not the long way around through the antipode.
+        let q = slerp(
+            Quaternion([0.0, 0.0, 0.0, 1.0]),
+            Quaternion([-0.5, 0.0, 0.0, -0.86602545]),
+            0.5,
+        );
+        assert_q_close(q, [0.25881905, 0.0, 0.0, 0.9659258]);
+    }
+
+    #[test]
+    fn slerp_close_quaternions_take_the_linear_fallback() {
+        // 1 − dot = 1 − cos 2° ≈ 6.1e−4 < 0.001: the plain linear branch, midpoint = lerp average.
+        let a = Quaternion([0.0, 0.0, 0.0, 1.0]);
+        let b = Quaternion([0.0, 0.0, 0.034899496, 0.99939084]);
+        assert_q_close(slerp(a, b, 0.5), [0.0, 0.0, 0.017449748, 0.9996954]);
+        // and the antipode of identity flips to dot = +1: also linear, identity at any t.
+        assert_q_close(
+            slerp(a, Quaternion([0.0, 0.0, 0.0, -1.0]), 0.7),
+            [0.0, 0.0, 0.0, 1.0],
+        );
+    }
+
+    #[test]
+    fn slerp_identity_pair_is_identity() {
+        let a = Quaternion([0.0, 0.0, 0.0, 1.0]);
+        assert_q_close(slerp(a, a, 0.3), [0.0, 0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn sample_orient_slerps_between_keys() {
+        // Wiring: the sampler feeds bracketing orient keys to slerp — 90°-about-z pair, midpoint
+        // sampled through the public API.
+        let t = AnimTrack {
+            node_name: "root".into(),
+            origin: vec![],
+            orient: vec![
+                (0.0, Quaternion([0.0, 0.0, 0.0, 1.0])),
+                (1.0, Quaternion([0.0, 0.0, 0.70710677, 0.70710677])),
+            ],
+        };
+        assert_q_close(t.sample_orient(0.5), [0.0, 0.0, 0.38268343, 0.9238795]);
     }
 
     #[test]

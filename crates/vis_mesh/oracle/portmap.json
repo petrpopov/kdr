@@ -40,7 +40,7 @@
       "class": "MeshAnim",
       "ours": "vis_mesh::anim::MeshAnim",
       "exports": "12: ctor(name,istream)/dtor, getName, getDuration, getRepository, RTTI, vtable",
-      "ours_detail": "anim::{MeshAnim, AnimTrack} + from_masce (Repository::restore a MAANIV01 repo of [Vis.AnimTrack] via vis::register_all; tag per ctor @0x1000A710 [ДИЗ]) + keyframe sampling (lerp origin, nlerp orient). Pure reuse; the shipped .SKEL is kdgame's, deferred.",
+      "ours_detail": "anim::{MeshAnim, AnimTrack} + from_masce (Repository::restore a MAANIV01 repo of [Vis.AnimTrack] via vis::register_all; tag per ctor @0x1000A710 [ДИЗ]) + keyframe sampling (lerp origin, slerp orient per sub_10014DF0->sub_10014A50->sub_100152C0 [ДИЗ]). Pure reuse; the shipped .SKEL is kdgame's, deferred.",
       "oracle": "hermetic synthetic-MAANIV01 anim load test ([Vis.AnimTrack] repo built with the vis crate)",
       "status": "done"
     },
