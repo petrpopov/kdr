@@ -287,14 +287,16 @@ impl SceneDriver {
     }
 }
 
-/// A looping/one-shot video decoration bound to a region. Holds a `FrameSource`, keeps the latest
-/// frame in a region-sized ARGB scratch `Canvas` (nearest-scaled), and composites it into a target.
+/// A looping/one-shot video bound to a region. Holds a `FrameSource`, keeps the latest frame in
+/// an ARGB scratch `Canvas`, and composites it into a target. Полноэкранные фильмы
+/// ([`VideoWidget::new_letterboxed`]) идут 1:1 по центру без пересэмплирования; декорации
+/// ([`VideoWidget::new`]) пока растягиваются в прямоугольник (до правки R8).
 pub struct VideoWidget {
     source: Box<dyn FrameSource>,
     region: (i32, i32, i32, i32), // x0,y0,x1,y1
     scratch: Canvas,
-    /// Вписывать кадр с сохранением пропорций (чёрные поля), а не растягивать на весь
-    /// прямоугольник. См. [`VideoWidget::new_letterboxed`].
+    /// Режим полноэкранного фильма: кадр 1:1 по центру, остаток — чёрный
+    /// ([`VideoWidget::centered`], [ДИЗ `sub_4BD1C0`]).
     letterbox: bool,
 }
 impl VideoWidget {
@@ -302,26 +304,21 @@ impl VideoWidget {
         Self::build(source, region, false)
     }
 
-    /// ⚠️ **РЕШЕНИЕ ПОРТА** (владелец, 2026-08-16): «все ролики должны играться с нативным
-    /// соотношением сторон».
+    /// Полноэкранный ролик: кадр **1:1 по центру холста, БЕЗ масштабирования**.
     ///
-    /// Полноэкранные ролики шипнуты в ДВУХ разных пропорциях [ДАН, `ffprobe` по `Video/*.bik`]:
-    /// `intro`, `pub_logo`, `mist_logo` — `800×600` (4:3, ровно холст), а `episode1..4` и
-    /// `add_final` — **`640×320`**, то есть 2:1. Растягивание второго набора на `800×600` плющило
-    /// картинку по вертикали — это и увидел владелец.
+    /// [ДИЗ `sub_4BD1C0`]: оригинал зовёт `BinkCopyToBuffer` с `destx = (surfW − frameW) >> 1`,
+    /// `desty = (surfH − frameH) >> 1` — чистое центрирование, ширина/высота кадра не
+    /// пересчитываются вовсе. Клип `640×320` (сюжетные `episode1..4`, `add_final`) на экране
+    /// `800×600` идёт пиксель-в-пиксель с полями `80/140`; бут-кадры `800×600` закрывают холст
+    /// целиком. Остаток холста заливается непрозрачным чёрным.
     ///
-    /// Кадр вписывается в прямоугольник целиком по большей стороне и центрируется; остаток
-    /// заливается чёрным. Для `640×320` в `800×600` это даёт `800×400` и по 100 пикселей поля
-    /// сверху и снизу.
+    /// Масштабируется только окно/канвас ЦЕЛИКОВО (вписывающий показ `800×600`-холста в окно —
+    /// забота хоста, [`crate::window::letterbox`] и `VideoWidget::fit`); внутри канваса кадр
+    /// не растягивается никогда. Если кадр всё же больше канваса — центральная обрезка, как у
+    /// DDraw-поверхности, в которую Bink копирует кадр ([`VideoWidget::centered`]).
     ///
-    /// ⚠️ **Чего здесь НЕ доказано:** масштабировал ли оригинал такой ролик до ширины экрана или
-    /// показывал его `640×320` пиксель-в-пиксель по центру. Bink рисует своим кодом, и в корпусе
-    /// это не снято. Обе версии сохраняют пропорции, то есть требование владельца выполняют;
-    /// выбрана вписывающая, потому что она не зависит от разрешения окна. UNRESOLVED.
-    ///
-    /// ⛔ Декорации меню (`bink1..3`, `logo`, `rain`) сознательно НЕ переведены на этот путь:
-    /// их прямоугольники заданы таблицей интерфейса, и менять им раскладку — отдельная задача
-    /// с отдельным замером.
+    /// Прежний UNRESOLVED («масштабировал ли оригинал до ширины экрана») снят этим
+    /// доказательством (аудит 2026-09-28 §A10).
     pub fn new_letterboxed(source: Box<dyn FrameSource>, region: (i32, i32, i32, i32)) -> Self {
         Self::build(source, region, true)
     }
@@ -339,10 +336,16 @@ impl VideoWidget {
         }
     }
 
-    /// Куда лёг бы кадр `fw × fh` внутри прямоугольника `rw × rh`: `(x, y, w, h)`.
+    /// Куда лёг бы кадр `fw × fh` внутри прямоугольника `rw × rh` при ВПИСЫВАНИИ с сохранением
+    /// пропорций: `(x, y, w, h)`.
+    ///
+    /// ⚠️ Это больше НЕ раскладка полноэкранных роликов (те с 2026-09-28 идут 1:1 по центру —
+    /// [`VideoWidget::centered`], [ДИЗ `sub_4BD1C0`]). Единственный потребитель — хост,
+    /// вписывающий ЦЕЛЫЙ `800×600`-канвас в окно произвольного размера (`kdgame::movie_frame_ui`):
+    /// окно масштабируется целиком, а что внутри канваса — уже не его дело.
     ///
     /// Целочисленно и без деления на ноль. При `letterbox == false` возвращает весь прямоугольник,
-    /// то есть прежнее поведение — растянуть.
+    /// то есть прежнее поведение — растянуть (путь декораций до правки R8).
     #[must_use]
     pub fn fit(letterbox: bool, rw: u32, rh: u32, fw: u32, fh: u32) -> (u32, u32, u32, u32) {
         if !letterbox || fw == 0 || fh == 0 {
@@ -355,7 +358,31 @@ impl VideoWidget {
         ((rw - w) / 2, (rh - h) / 2, w, h)
     }
 
-    /// Pull the next frame (if due) and nearest-scale it into the region-sized scratch canvas.
+    /// Куда лёг бы кадр `fw × fh` при показе **1:1 без масштабирования** в прямоугольнике
+    /// `rw × rh`: `(ox, oy, fw, fh)` — смещение левого верхнего угла кадра и его СОБСТВЕННЫЕ
+    /// размеры, неизменённые.
+    ///
+    /// Формула — оригинал [ДИЗ `sub_4BD1C0`]: `destx = (surfW − frameW) >> 1`,
+    /// `desty = (surfH − frameH) >> 1` (арифметический сдвиг, у отрицательных — вниз).
+    /// Смещение может быть ОТРИЦАТЕЛЬНЫМ: кадр больше прямоугольника центрально обрезается —
+    /// в точности то, что увидел бы владелец DDraw-поверхности `800×600`, в которую Bink
+    /// копирует кадр. Вырожденный кадр (`0 × 0`) не рисуется вовсе.
+    #[must_use]
+    pub fn centered(rw: u32, rh: u32, fw: u32, fh: u32) -> (i32, i32, u32, u32) {
+        if fw == 0 || fh == 0 {
+            return (0, 0, 0, 0);
+        }
+        let ox = ((rw as i64 - fw as i64) >> 1) as i32;
+        let oy = ((rh as i64 - fh as i64) >> 1) as i32;
+        (ox, oy, fw, fh)
+    }
+
+    /// Pull the next frame (if due) and lay it into the scratch canvas.
+    ///
+    /// Полноэкранный фильм кладётся **1:1 по центру** ([`VideoWidget::centered`],
+    /// [ДИЗ `sub_4BD1C0`]); декорация — по-прежнему растягивается в прямоугольник (до правки
+    /// R8). Пересэмплирования в фильм-пути нет вовсе: при 1:1 каждый экранный пиксель берёт
+    /// ровно один пиксель кадра.
     ///
     /// ⭐ TD-V02: отвечает, лёг ли СЕГОНДНЯ новый кадр — диагностический шов «фильм показан,
     /// кадры пошли», на который опирается [`super`]-потребитель `FilmScene::frames_shown`.
@@ -366,20 +393,38 @@ impl VideoWidget {
         let Some((buf, fw, fh)) = self.source.next_rgba(dt) else {
             return false;
         };
-        let (ox, oy, dw, dh) = Self::fit(letterbox, rw, rh, fw, fh);
-        if letterbox && (dw != rw || dh != rh) {
+        if !letterbox {
+            let (ox, oy, dw, dh) = Self::fit(false, rw, rh, fw, fh);
+            for y in 0..dh {
+                for x in 0..dw {
+                    let sx = (x * fw / dw).min(fw - 1);
+                    let sy = (y * fh / dh).min(fh - 1);
+                    let i = ((sy * fw + sx) * 4) as usize;
+                    let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
+                    let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
+                    self.scratch.px[((y + oy) * rw + x + ox) as usize] = argb;
+                }
+            }
+            return true;
+        }
+        let (ox, oy, dw, dh) = Self::centered(rw, rh, fw, fh);
+        if dw != rw || dh != rh {
             // Поля — чёрные и НЕПРОЗРАЧНЫЕ: кадр кладётся `blit_opaque`, и прозрачная альфа
             // здесь протащила бы в кадр то, что лежало под роликом.
             self.scratch.px.fill(0xFF00_0000);
         }
-        for y in 0..dh {
-            for x in 0..dw {
-                let sx = (x * fw / dw).min(fw - 1);
-                let sy = (y * fh / dh).min(fh - 1);
-                let i = ((sy * fw + sx) * 4) as usize;
+        // Обход ПО ПИКСЕЛЯМ ХОЛСТА: смещение может быть отрицательным (кадр больше холста —
+        // центральная обрезка), и тогда отсчёт ведётся от источника, а не от кадра.
+        for y in 0..rh {
+            for x in 0..rw {
+                let (sx, sy) = (x as i32 - ox, y as i32 - oy);
+                if sx < 0 || sy < 0 || sx >= fw as i32 || sy >= fh as i32 {
+                    continue;
+                }
+                let i = ((sy as u32 * fw + sx as u32) * 4) as usize;
                 let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
                 let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
-                self.scratch.px[((y + oy) * rw + x + ox) as usize] = argb;
+                self.scratch.px[(y * rw + x) as usize] = argb;
             }
         }
         true
@@ -413,36 +458,122 @@ mod widget_tests {
             false
         }
     }
-    /// ⭐ Настоящие числа шипнутых роликов, а не выдуманные: `episode1..4` и `add_final` — это
-    /// `640×320`, а холст — `800×600` [ДАН, `ffprobe` по `Video/*.bik`]. Вписанный кадр обязан
-    /// стать `800×400` с полями по 100 пикселей сверху и снизу.
+    /// ⭐ R1, настоящие числа шипнутых роликов, а не выдуманные: `episode1..4` и `add_final` —
+    /// `640×320`, холст — `800×600` [ДАН, `ffprobe` по `Video/*.bik`]. Оригинал центрирует кадр
+    /// БЕЗ масштабирования [ДИЗ `sub_4BD1C0`: `destx=(surfW−frameW)>>1`]: поля `80/140`,
+    /// размер кадра не меняется.
     #[test]
-    fn a_two_to_one_film_is_letterboxed_into_the_four_to_three_canvas() {
+    fn a_fullscreen_film_is_laid_out_one_to_one_centered() {
+        // 640×320 в 800×600: смещение (80,140), размер — СВОЙ, 640×320.
+        assert_eq!(
+            VideoWidget::centered(800, 600, 640, 320),
+            (80, 140, 640, 320)
+        );
+        // Бут-кадр 800×600 закрывает холст целиком -- без полей, без пересчёта.
+        assert_eq!(VideoWidget::centered(800, 600, 800, 600), (0, 0, 800, 600));
+        // Кадр БОЛЬШЕ холста: отрицательное смещение = центральная обрезка (SAR, как у DDraw).
+        assert_eq!(
+            VideoWidget::centered(800, 600, 900, 700),
+            (-50, -50, 900, 700)
+        );
+        assert_eq!(
+            VideoWidget::centered(4, 4, 6, 4),
+            (-1, 0, 6, 4),
+            "нечётная разница делится сдвигом вниз, как (surfW−frameW)>>1 в оригинале"
+        );
+        // Вырожденный источник не рисуется вовсе.
+        assert_eq!(VideoWidget::centered(800, 600, 0, 0), (0, 0, 0, 0));
+    }
+
+    /// `fit` больше не раскладка роликов (те — 1:1, см. тест выше), а вписывающий показ ЦЕЛОГО
+    /// канваса в окно (хост `kdgame::movie_frame_ui`). Числа прежние — сторожат хост-контракт.
+    #[test]
+    fn fit_still_letterboxes_a_whole_canvas_into_a_window() {
         assert_eq!(
             VideoWidget::fit(true, 800, 600, 640, 320),
             (0, 100, 800, 400)
         );
-        // Ролик РОВНО по холсту полей не получает вовсе -- обе стороны границы.
         assert_eq!(VideoWidget::fit(true, 800, 600, 800, 600), (0, 0, 800, 600));
-        // Высокий кадр зажимается по высоте, поля уходят по бокам.
         assert_eq!(
             VideoWidget::fit(true, 800, 600, 300, 600),
             (250, 0, 300, 600)
         );
-        // ⛔ Без флага поведение прежнее -- растянуть. Это сторожит декорации меню.
+        // ⛔ Без флага поведение прежнее -- растянуть. Это путь декораций (до правки R8).
         assert_eq!(
             VideoWidget::fit(false, 800, 600, 640, 320),
             (0, 0, 800, 600)
         );
-        // Вырожденный источник не делит на ноль.
         assert_eq!(VideoWidget::fit(true, 800, 600, 0, 0), (0, 0, 800, 600));
+    }
+
+    /// R1 сквозной: ролик 640×320 на холсте 800×600 идёт пиксель-в-пиксель с полями 80/140 —
+    /// ни один пиксель кадра не пересчитан, поля чёрные и непрозрачные.
+    #[test]
+    fn a_two_to_one_film_plays_pixel_per_pixel_with_80_140_bars() {
+        struct Film640x320 {
+            px: Vec<u8>,
+        }
+        impl FrameSource for Film640x320 {
+            fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
+                Some((&self.px, 640, 320))
+            }
+            fn finished(&self) -> bool {
+                false
+            }
+        }
+        let film = Film640x320 {
+            px: [255, 0, 0, 255].repeat(640 * 320),
+        };
+        let mut vw = VideoWidget::new_letterboxed(Box::new(film), (0, 0, 800, 600));
+        vw.tick(Duration::from_millis(16));
+        let mut c = Canvas::new(800, 600);
+        c.fill(0xFF00_00FF); // синяя «подложка»: поля обязаны её перекрыть
+        vw.composite(&mut c);
+        assert_eq!(c.get(0, 0), 0xFF00_0000, "угол -- поле, чёрное");
+        assert_eq!(c.get(79, 140), 0xFF00_0000, "левое поле шириной 80");
+        assert_eq!(c.get(80, 140), 0xFFFF_0000, "первый пиксель кадра");
+        assert_eq!(c.get(719, 459), 0xFFFF_0000, "последний пиксель кадра");
+        assert_eq!(c.get(720, 140), 0xFF00_0000, "правое поле шириной 80");
+        assert_eq!(c.get(400, 139), 0xFF00_0000, "верхнее поле высотой 140");
+        assert_eq!(c.get(400, 460), 0xFF00_0000, "нижнее поле: 140+320=460");
+    }
+
+    /// R1, кадр больше холста: центральная обрезка, поля не остаются (кадр покрыл всё).
+    #[test]
+    fn an_oversized_film_is_center_cropped_without_bars() {
+        // 6×4, у которого крайние столбцы -- синий и зелёный: обрезка обязана съесть их оба.
+        struct Big {
+            px: Vec<u8>,
+        }
+        impl FrameSource for Big {
+            fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
+                Some((&self.px, 6, 4))
+            }
+            fn finished(&self) -> bool {
+                false
+            }
+        }
+        let mut px = [255, 0, 0, 255].repeat(6 * 4);
+        for y in 0..4 {
+            px[(y * 6) * 4..(y * 6) * 4 + 4].copy_from_slice(&[0, 0, 255, 255]);
+            px[(y * 6 + 5) * 4..(y * 6 + 5) * 4 + 4].copy_from_slice(&[0, 255, 0, 255]);
+        }
+        let big = Big { px };
+        let mut vw = VideoWidget::new_letterboxed(Box::new(big), (0, 0, 4, 4));
+        vw.tick(Duration::from_millis(16));
+        let mut c = Canvas::new(4, 4);
+        vw.composite(&mut c);
+        assert!(
+            c.px.iter().all(|&p| p == 0xFFFF_0000),
+            "холст целиком -- красный кадр"
+        );
     }
 
     /// Поля обязаны быть ЧЁРНЫМИ и непрозрачными: кадр кладётся `blit_opaque`, и прозрачная
     /// альфа протащила бы в кадр то, что лежало под роликом.
     #[test]
     fn the_letterbox_bars_are_opaque_black_not_leftover_pixels() {
-        // Источник 2×1 (2:1) в прямоугольник 4×4 -> кадр 4×2, поля по строке сверху и снизу.
+        // Источник 2×1 в прямоугольник 4×4 -> кадр 1:1 в (1,1), всё вокруг -- поле.
         struct Wide;
         impl FrameSource for Wide {
             fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
@@ -456,9 +587,17 @@ mod widget_tests {
         vw.tick(Duration::from_millis(16));
         let mut c = Canvas::new(4, 4);
         vw.composite(&mut c);
-        assert_eq!(VideoWidget::fit(true, 4, 4, 2, 1), (0, 1, 4, 2));
+        assert_eq!(VideoWidget::centered(4, 4, 2, 1), (1, 1, 2, 1));
         assert_eq!(c.px[0], 0xFF00_0000, "верхнее поле обязано быть чёрным");
-        assert_eq!(c.px[4], 0xFFFF_0000, "первая строка кадра -- красная");
+        assert_eq!(
+            c.px[5], 0xFFFF_0000,
+            "первый пиксель кадра (1,1) -- красный"
+        );
+        assert_eq!(
+            c.px[6], 0xFFFF_0000,
+            "второй пиксель кадра (2,1) -- красный"
+        );
+        assert_eq!(c.px[7], 0xFF00_0000, "правое поле обязано быть чёрным");
         assert_eq!(c.px[12], 0xFF00_0000, "нижнее поле обязано быть чёрным");
     }
 
