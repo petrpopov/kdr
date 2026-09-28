@@ -288,20 +288,46 @@ impl SceneDriver {
 }
 
 /// A looping/one-shot video bound to a region. Holds a `FrameSource`, keeps the latest frame in
-/// an ARGB scratch `Canvas`, and composites it into a target. Полноэкранные фильмы
-/// ([`VideoWidget::new_letterboxed`]) идут 1:1 по центру без пересэмплирования; декорации
-/// ([`VideoWidget::new`]) пока растягиваются в прямоугольник (до правки R8).
+/// an ARGB scratch `Canvas`, and composites it into a target. Оба режима показывают кадр
+/// **1:1, без растяжения** (аудит 2026-09-28 §A10): полноэкранные фильмы
+/// ([`VideoWidget::new_letterboxed`]) — по центру холста с чёрными полями; декорации меню
+/// ([`VideoWidget::new`]) — нативным размером по центру региона, не растягиваясь в него.
 pub struct VideoWidget {
     source: Box<dyn FrameSource>,
     region: (i32, i32, i32, i32), // x0,y0,x1,y1
     scratch: Canvas,
-    /// Режим полноэкранного фильма: кадр 1:1 по центру, остаток — чёрный
-    /// ([`VideoWidget::centered`], [ДИЗ `sub_4BD1C0`]).
-    letterbox: bool,
+    layout: VideoLayout,
+    /// Декорация: где лежит кадр (скретч ровно кадрового размера) относительно начала
+    /// региона. `None` до первого декодированного кадра — рисовать ещё нечего.
+    frame_pos: Option<(i32, i32)>,
+}
+
+/// Как виджет кладёт кадр в прямоугольник. Общая математика — [`VideoWidget::centered`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VideoLayout {
+    /// Полноэкранный фильм: кадр 1:1 по центру ХОЛСТА, остаток — непрозрачный чёрный.
+    /// [ДИЗ `sub_4BD1C0`: `destx=(surfW−frameW)>>1`, `desty=(surfH−frameH)>>1` —
+    /// центрирование БЕЗ масштабирования]
+    Film,
+    /// Декорация меню: кадр нативного размера по центру региона, вокруг — нетронутый фон.
+    /// [ДИЗ `sub_4F1D00`: поверхность ровно нативного размера клипа, копия в (0,0);
+    /// таблицы интерфейса задают регионам нативные же размеры — `bink1..3`: 95×52 = регион
+    /// `38,250,133,302`, ДАН]
+    Decoration,
 }
 impl VideoWidget {
+    /// Декоративный клип меню: кадр **нативного размера** (как его отдаёт источник — у
+    /// перекодированных клипов это размеры из заголовка потока) **по центру региона**, без
+    /// растяжения в прямоугольник таблицы.
+    ///
+    /// [ДИЗ `sub_4F1D00`]: оригинал заводит поверхность ровно нативного размера клипа и
+    /// копирует её в `(0,0)` — размер прямоугольника из таблицы интерфейса он НЕ использует.
+    /// Регион остаётся базовой точкой (таблицы дают регионам нативные размеры: `bink1..3`
+    /// 95×52 = регион 95×52 [ДАН]); расхождение с кадром на пиксель гасится центрированием.
+    /// Прежнее растяжение в регион плющило клипы: перекодированные исходники несут паддинг до
+    /// чётного (`tools/transcode_videos.sh`, 95→96), и растяжение разносило его на весь регион.
     pub fn new(source: Box<dyn FrameSource>, region: (i32, i32, i32, i32)) -> Self {
-        Self::build(source, region, false)
+        Self::build(source, region, VideoLayout::Decoration)
     }
 
     /// Полноэкранный ролик: кадр **1:1 по центру холста, БЕЗ масштабирования**.
@@ -320,10 +346,14 @@ impl VideoWidget {
     /// Прежний UNRESOLVED («масштабировал ли оригинал до ширины экрана») снят этим
     /// доказательством (аудит 2026-09-28 §A10).
     pub fn new_letterboxed(source: Box<dyn FrameSource>, region: (i32, i32, i32, i32)) -> Self {
-        Self::build(source, region, true)
+        Self::build(source, region, VideoLayout::Film)
     }
 
-    fn build(source: Box<dyn FrameSource>, region: (i32, i32, i32, i32), letterbox: bool) -> Self {
+    fn build(
+        source: Box<dyn FrameSource>,
+        region: (i32, i32, i32, i32),
+        layout: VideoLayout,
+    ) -> Self {
         let (w, h) = (
             (region.2 - region.0).max(1) as u32,
             (region.3 - region.1).max(1) as u32,
@@ -331,21 +361,21 @@ impl VideoWidget {
         Self {
             source,
             region,
+            // Фильм живёт в регионе-размерном скретче (поля); декорация пересоздаст под кадр.
             scratch: Canvas::new(w, h),
-            letterbox,
+            layout,
+            frame_pos: None,
         }
     }
 
     /// Куда лёг бы кадр `fw × fh` внутри прямоугольника `rw × rh` при ВПИСЫВАНИИ с сохранением
     /// пропорций: `(x, y, w, h)`.
     ///
-    /// ⚠️ Это больше НЕ раскладка полноэкранных роликов (те с 2026-09-28 идут 1:1 по центру —
-    /// [`VideoWidget::centered`], [ДИЗ `sub_4BD1C0`]). Единственный потребитель — хост,
-    /// вписывающий ЦЕЛЫЙ `800×600`-канвас в окно произвольного размера (`kdgame::movie_frame_ui`):
-    /// окно масштабируется целиком, а что внутри канваса — уже не его дело.
-    ///
-    /// Целочисленно и без деления на ноль. При `letterbox == false` возвращает весь прямоугольник,
-    /// то есть прежнее поведение — растянуть (путь декораций до правки R8).
+    /// ⚠️ Это НЕ раскладка ни роликов (1:1 по центру — [`VideoWidget::centered`],
+    /// [ДИЗ `sub_4BD1C0`]), ни декораций (нативный размер — [ДИЗ `sub_4F1D00`]). Единственный
+    /// потребитель — хост, вписывающий ЦЕЛЫЙ `800×600`-канвас в окно произвольного размера
+    /// (`kdgame::movie_frame_ui`): окно масштабируется целиком, а что внутри канваса — уже не
+    /// его дело. Сигнатура и числа прежние — сторожатся тестом.
     #[must_use]
     pub fn fit(letterbox: bool, rw: u32, rh: u32, fw: u32, fh: u32) -> (u32, u32, u32, u32) {
         if !letterbox || fw == 0 || fh == 0 {
@@ -377,54 +407,74 @@ impl VideoWidget {
         (ox, oy, fw, fh)
     }
 
-    /// Pull the next frame (if due) and lay it into the scratch canvas.
+    /// Pull the next frame (if due) and lay it into the scratch canvas — 1:1, без
+    /// пересэмплирования: каждый экранный пиксель берёт ровно один пиксель кадра.
     ///
-    /// Полноэкранный фильм кладётся **1:1 по центру** ([`VideoWidget::centered`],
-    /// [ДИЗ `sub_4BD1C0`]); декорация — по-прежнему растягивается в прямоугольник (до правки
-    /// R8). Пересэмплирования в фильм-пути нет вовсе: при 1:1 каждый экранный пиксель берёт
-    /// ровно один пиксель кадра.
+    /// Фильм идёт по центру холста с чёрными полями ([`VideoWidget::centered`],
+    /// [ДИЗ `sub_4BD1C0`]); декорация — нативным размером в скретч кадрового размера
+    /// ([ДИЗ `sub_4F1D00`]).
     ///
     /// ⭐ TD-V02: отвечает, лёг ли СЕГОНДНЯ новый кадр — диагностический шов «фильм показан,
     /// кадры пошли», на который опирается [`super`]-потребитель `FilmScene::frames_shown`.
     /// Прежние вызовы-выражения от возвращаемого `bool` не меняются.
     pub fn tick(&mut self, dt: Duration) -> bool {
-        let (rw, rh) = (self.scratch.w, self.scratch.h);
-        let letterbox = self.letterbox;
         let Some((buf, fw, fh)) = self.source.next_rgba(dt) else {
             return false;
         };
-        if !letterbox {
-            let (ox, oy, dw, dh) = Self::fit(false, rw, rh, fw, fh);
-            for y in 0..dh {
-                for x in 0..dw {
-                    let sx = (x * fw / dw).min(fw - 1);
-                    let sy = (y * fh / dh).min(fh - 1);
-                    let i = ((sy * fw + sx) * 4) as usize;
-                    let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
-                    let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
-                    self.scratch.px[((y + oy) * rw + x + ox) as usize] = argb;
+        match self.layout {
+            VideoLayout::Film => {
+                let (rw, rh) = (self.scratch.w, self.scratch.h);
+                let (ox, oy, dw, dh) = Self::centered(rw, rh, fw, fh);
+                if dw != rw || dh != rh {
+                    // Поля — чёрные и НЕПРОЗРАЧНЫЕ: кадр кладётся `blit_opaque`, и прозрачная
+                    // альфа здесь протащила бы в кадр то, что лежало под роликом.
+                    self.scratch.px.fill(0xFF00_0000);
+                }
+                // Обход ПО ПИКСЕЛЯМ ХОЛСТА: смещение может быть отрицательным (кадр больше
+                // холста — центральная обрезка), и тогда отсчёт ведётся от источника.
+                for y in 0..rh {
+                    for x in 0..rw {
+                        let (sx, sy) = (x as i32 - ox, y as i32 - oy);
+                        if sx < 0 || sy < 0 || sx >= fw as i32 || sy >= fh as i32 {
+                            continue;
+                        }
+                        let i = ((sy as u32 * fw + sx as u32) * 4) as usize;
+                        let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
+                        let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
+                        self.scratch.px[(y * rw + x) as usize] = argb;
+                    }
                 }
             }
-            return true;
-        }
-        let (ox, oy, dw, dh) = Self::centered(rw, rh, fw, fh);
-        if dw != rw || dh != rh {
-            // Поля — чёрные и НЕПРОЗРАЧНЫЕ: кадр кладётся `blit_opaque`, и прозрачная альфа
-            // здесь протащила бы в кадр то, что лежало под роликом.
-            self.scratch.px.fill(0xFF00_0000);
-        }
-        // Обход ПО ПИКСЕЛЯМ ХОЛСТА: смещение может быть отрицательным (кадр больше холста —
-        // центральная обрезка), и тогда отсчёт ведётся от источника, а не от кадра.
-        for y in 0..rh {
-            for x in 0..rw {
-                let (sx, sy) = (x as i32 - ox, y as i32 - oy);
-                if sx < 0 || sy < 0 || sx >= fw as i32 || sy >= fh as i32 {
-                    continue;
+            VideoLayout::Decoration => {
+                let (rw, rh) = (
+                    (self.region.2 - self.region.0).max(1) as u32,
+                    (self.region.3 - self.region.1).max(1) as u32,
+                );
+                let (ox, oy, dw, dh) = Self::centered(rw, rh, fw, fh);
+                // Видимая часть = регион ∩ кадр: кадр меньше региона лежит целиком по центру,
+                // больше — центрально обрезается ПО ГРАНИЦАМ РЕГИОНА (за регион ничего не
+                // рисуется, под клипом у оригинала виден фон меню).
+                let (vx, vy) = (ox.max(0) as u32, oy.max(0) as u32);
+                let (sx0, sy0) = ((vx as i32 - ox) as u32, (vy as i32 - oy) as u32);
+                let (cw, ch) = (dw.min(rw.saturating_sub(vx)), dh.min(rh.saturating_sub(vy)));
+                if cw == 0 || ch == 0 {
+                    // Вырожденный кадр: рисовать нечего, но кадр «лёг» — см. TD-V02 выше.
+                    self.frame_pos = None;
+                    return true;
                 }
-                let i = ((sy as u32 * fw + sx as u32) * 4) as usize;
-                let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
-                let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
-                self.scratch.px[(y * rw + x) as usize] = argb;
+                if self.scratch.w != cw || self.scratch.h != ch {
+                    self.scratch = Canvas::new(cw, ch);
+                }
+                // Скретч — размера видимой части: копия 1:1; смещение запоминает composite.
+                for y in 0..ch {
+                    for x in 0..cw {
+                        let i = (((sy0 + y) * fw + sx0 + x) * 4) as usize;
+                        let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
+                        let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
+                        self.scratch.px[(y * cw + x) as usize] = argb;
+                    }
+                }
+                self.frame_pos = Some((vx as i32, vy as i32));
             }
         }
         true
@@ -432,9 +482,19 @@ impl VideoWidget {
     pub fn finished(&self) -> bool {
         self.source.finished()
     }
-    /// Blit the current frame into `dst` at the region origin (opaque).
+    /// Blit the current frame into `dst` (opaque). Фильм кладёт весь региона-размерный скретч
+    /// (кадр + чёрные поля) в начало региона; декорация — только кадр, смещённый на центр
+    /// региона. До первого декодированного кадра декорация НЕ трогает `dst` вовсе: у
+    /// оригинала поверхности под клип нет, под ним виден фон меню.
     pub fn composite(&self, dst: &mut Canvas) {
-        dst.blit_opaque(&self.scratch, self.region.0, self.region.1);
+        match self.layout {
+            VideoLayout::Film => dst.blit_opaque(&self.scratch, self.region.0, self.region.1),
+            VideoLayout::Decoration => {
+                if let Some((ox, oy)) = self.frame_pos {
+                    dst.blit_opaque(&self.scratch, self.region.0 + ox, self.region.1 + oy);
+                }
+            }
+        }
     }
 }
 
@@ -601,14 +661,138 @@ mod widget_tests {
         assert_eq!(c.px[12], 0xFF00_0000, "нижнее поле обязано быть чёрным");
     }
 
+    /// ⭐ R8, настоящие числа шипнутых данных: `bink1..3` нативно `95×52` [ДАН, заголовок
+    /// `binks-kdr/bink1.bik`], и ТАКОЙ ЖЕ регион даёт таблица интерфейса (`38,250,133,302`)
+    /// [ДАН]. Нативный кадр обязан заполнить регион точно, не растянувшись в него.
     #[test]
-    fn composites_scaled_frame_into_canvas() {
+    fn a_native_decoration_fills_its_table_region_exactly() {
+        struct Bink1 {
+            px: Vec<u8>,
+        }
+        impl FrameSource for Bink1 {
+            fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
+                Some((&self.px, 95, 52))
+            }
+            fn finished(&self) -> bool {
+                false
+            }
+        }
+        let clip = Bink1 {
+            px: [255, 0, 0, 255].repeat(95 * 52),
+        };
+        // Регион таблицы: 38,250 → 133,302 = ровно 95×52.
+        let mut vw = VideoWidget::new(Box::new(clip), (38, 250, 133, 302));
+        let mut c = Canvas::new(200, 350);
+        c.fill(0xFF00_00FF); // синий «фон меню»: за пределами кадра обязан остаться
+        vw.composite(&mut c);
+        assert_eq!(c.get(38, 250), 0xFF00_00FF, "до первого кадра фон нетронут");
+        assert!(vw.tick(Duration::from_millis(16)));
+        vw.composite(&mut c);
+        assert_eq!(c.get(38, 250), 0xFFFF_0000, "левый верхний угол кадра");
+        assert_eq!(
+            c.get(132, 301),
+            0xFFFF_0000,
+            "правый нижний угол кадра (1:1)"
+        );
+        assert_eq!(
+            c.get(133, 250),
+            0xFF00_00FF,
+            "за кадром -- фон, не растянуто"
+        );
+        assert_eq!(c.get(37, 250), 0xFF00_00FF, "слева от региона -- фон");
+        assert_eq!(c.get(38, 302), 0xFF00_00FF, "под регионом -- фон");
+    }
+
+    /// R8, регион шире кадра: клип остаётся нативным и стоит по центру региона — базовая
+    /// точка (регион таблицы) сохранена, растяжения нет.
+    #[test]
+    fn a_decoration_stays_native_and_centered_inside_a_wider_region() {
+        struct Odd {
+            px: Vec<u8>,
+        }
+        impl FrameSource for Odd {
+            fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
+                Some((&self.px, 3, 2))
+            }
+            fn finished(&self) -> bool {
+                false
+            }
+        }
+        let clip = Odd {
+            px: [255, 0, 0, 255].repeat(3 * 2),
+        };
+        // Регион 7×2, кадр 3×2 -> центрирование даёт ox = (7-3)/2 = 2.
+        let mut vw = VideoWidget::new(Box::new(clip), (10, 20, 17, 22));
+        vw.tick(Duration::from_millis(16));
+        let mut c = Canvas::new(30, 30);
+        c.fill(0xFF00_00FF);
+        vw.composite(&mut c);
+        assert_eq!(VideoWidget::centered(7, 2, 3, 2), (2, 0, 3, 2));
+        assert_eq!(c.get(11, 20), 0xFF00_00FF, "12-10=1 < 2 -- ещё поле-фон");
+        assert_eq!(
+            c.get(12, 20),
+            0xFFFF_0000,
+            "12-10=2 -- первый пиксель кадра"
+        );
+        assert_eq!(c.get(14, 21), 0xFFFF_0000, "последний пиксель кадра");
+        assert_eq!(c.get(15, 20), 0xFF00_00FF, "15-10=5 >= 2+3 -- снова фон");
+    }
+
+    /// R8: кадр больше региона (декодер отдал больше таблицы) — центральная обрезка, как у
+    /// полноэкранного пути; фон за регионом не трогается.
+    #[test]
+    fn an_oversized_decoration_is_center_cropped_to_the_region() {
+        struct Padded {
+            px: Vec<u8>,
+        }
+        impl FrameSource for Padded {
+            fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
+                Some((&self.px, 4, 2))
+            }
+            fn finished(&self) -> bool {
+                false
+            }
+        }
+        // 4×2: первый столбец синий (реальный пиксель), последний зелёный (паддинг).
+        let mut px = [255, 0, 0, 255].repeat(4 * 2);
+        for y in 0..2 {
+            px[(y * 4) * 4..(y * 4) * 4 + 4].copy_from_slice(&[0, 0, 255, 255]);
+            px[(y * 4 + 3) * 4..(y * 4 + 3) * 4 + 4].copy_from_slice(&[0, 255, 0, 255]);
+        }
+        let mut vw = VideoWidget::new(Box::new(Padded { px }), (0, 0, 2, 2));
+        vw.tick(Duration::from_millis(16));
+        let mut c = Canvas::new(4, 4);
+        c.fill(0xFF00_00FF);
+        vw.composite(&mut c);
+        // centered(2,2,4,2) = (-1,0): остаются столбцы 1..2 -- оба красные.
+        assert_eq!(VideoWidget::centered(2, 2, 4, 2), (-1, 0, 4, 2));
+        for y in 0..2 {
+            for x in 0..2 {
+                assert_eq!(
+                    c.get(x, y),
+                    0xFFFF_0000,
+                    "({x},{y}) -- кадр без крайних столбцов"
+                );
+            }
+        }
+        assert_eq!(c.get(2, 0), 0xFF00_00FF, "за регионом -- фон");
+    }
+
+    #[test]
+    fn composites_the_native_frame_into_canvas() {
         let mut vw = VideoWidget::new(Box::new(Solid), (10, 10, 14, 14)); // 4×4 region
         vw.tick(Duration::from_millis(16));
         let mut c = Canvas::new(20, 20);
+        c.fill(0xFF00_00FF);
         vw.composite(&mut c);
-        // centre of the region is red (0xFFFF0000 ARGB)
+        // 2×2 кадр по центру 4×4 региона -> (11,11)..(12,12); углы региона -- нетронутый фон.
+        assert_eq!(VideoWidget::centered(4, 4, 2, 2), (1, 1, 2, 2));
         assert_eq!(c.get(12, 12) & 0x00FFFFFF, 0x00FF0000);
         assert_eq!(c.get(12, 12) >> 24, 0xFF);
+        assert_eq!(
+            c.get(10, 10),
+            0xFF00_00FF,
+            "угол региона -- фон, кадр не растянут"
+        );
     }
 }
