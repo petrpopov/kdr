@@ -59,8 +59,9 @@ fn main() {
             std::process::exit(2);
         }
     };
-    // Single-instance guard (no_run self-recurrence).
-    let _lock = startup::gate::SingleInstance::acquire(&base);
+    // Single-instance guard (no_run self-recurrence). The lock file lives in the TEMP dir —
+    // the game dir stays clean (the original is a kernel mutex, no artifact at all).
+    let _lock = startup::gate::SingleInstance::acquire();
     if _lock.is_none() {
         eprintln!("already running");
         return;

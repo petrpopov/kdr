@@ -45,7 +45,11 @@ says what differs, why, and why it does **not** mask a real bug. Recon backing: 
    **EnumWindows/GetWindowTextA** title-match that suppresses the launcher if a running game/installer
    window is found (RECON §2/§4 — value names `application`/`installator` read via `strres`). We port
    (a) faithfully as a cross-platform **exclusive lock file** (`gate::SingleInstance`, `fs2` advisory
-   lock — works on macOS/Linux/Windows, no `unsafe`). We deliberately do **not** port (b): the
+   lock — works on macOS/Linux/Windows, no `unsafe`). The lock file sits in the **system TEMP dir**
+   (per-user name), never in `Launcher/`: the original's mutex is a kernel object that leaves no
+   artifact anywhere, and the file is not unlinked on exit — the `flock` is the guard (unlinking
+   would race: a second launcher could lock the dead inode while a third locks a fresh file; and a
+   stale file after a crash blocks nothing). We deliberately do **not** port (b): the
    window-title enumeration is Windows-only, tied to the original in-process game/installer window
    titles, and meaningless before the game port exists. Documented, not silently dropped: the lock
    covers the self-recurrence case that matters cross-platform; the window-title suppression can be
