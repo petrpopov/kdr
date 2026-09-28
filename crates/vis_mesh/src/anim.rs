@@ -153,7 +153,9 @@ impl MeshAnim {
     }
 
     /// Build from an already-restored `MAANIV01` animation repository: one runtime `AnimTrack` per
-    /// `[Vis.AnimTrack]`; `duration` = the max keyframe time across all tracks.
+    /// `[Vis.AnimTrack]`. `duration` [ДИЗ] is what the original's ctor stores at this+0x44 via
+    /// `getDuration` @0x100069C0: the FIRST repository object's `originAnim` span —
+    /// `last.time − first.time` (0 for an empty originAnim); it is NOT a max over all tracks.
     #[must_use]
     pub fn from_repository(repo: &Repository) -> MeshAnim {
         let mut tracks: Vec<AnimTrack> = Vec::new();
@@ -162,14 +164,16 @@ impl MeshAnim {
                 tracks.push(AnimTrack::from_vis(v));
             }
         }
-        let duration = tracks
-            .iter()
-            .map(|t| {
-                let a = t.origin.last().map(|k| k.0).unwrap_or(0.0);
-                let b = t.orient.last().map(|k| k.0).unwrap_or(0.0);
-                a.max(b)
-            })
-            .fold(0.0f32, f32::max);
+        let duration = repo
+            .all()
+            .next()
+            .and_then(|obj| obj.as_any().downcast_ref::<VisAnimTrack>())
+            .map_or(0.0, |first| {
+                match (first.origin_anim.first(), first.origin_anim.last()) {
+                    (Some(a), Some(b)) => (b.time as f32) - (a.time as f32),
+                    _ => 0.0, // empty originAnim -> 0
+                }
+            });
         MeshAnim {
             name: String::new(),
             duration,
@@ -254,6 +258,101 @@ mod tests {
             ],
             orient: vec![(0.0, Quaternion([0.0, 0.0, 0.0, 1.0]))],
         }
+    }
+
+    /// One track spec for [`track_repo`]: (node name, origin keys, orient keys).
+    type TrackSpec<'a> = (&'a str, &'a [(u32, Point3)], &'a [(u32, Quaternion)]);
+
+    /// A `MAANIV01` repository of `[Vis.AnimTrack]`s with the given per-track key lists, in order
+    /// (object order is what the duration formula reads).
+    fn track_repo(specs: &[TrackSpec<'_>]) -> Repository {
+        let mut reg = Registry::new();
+        vis::register_all(&mut reg);
+        let mut repo = Repository::new(ANIM_TAG);
+        for (name, origin, orient) in specs {
+            repo.add_object(Box::new(VisAnimTrack {
+                class: reg.class_by_name("[Vis.AnimTrack]").unwrap(),
+                node_name: (*name).into(),
+                origin_anim: origin
+                    .iter()
+                    .map(|(t, v)| Key {
+                        time: *t,
+                        value: *v,
+                    })
+                    .collect(),
+                orient_anim: orient
+                    .iter()
+                    .map(|(t, v)| Key {
+                        time: *t,
+                        value: *v,
+                    })
+                    .collect(),
+            }));
+        }
+        repo
+    }
+
+    #[test]
+    fn duration_spans_the_first_origin_track_not_absolute_times() {
+        // [ДИЗ] getDuration @0x100069C0: first object's originAnim last − first. Keys 10..25
+        // (and a longer orient tail of 40) must give 15 — the SPAN, not the max absolute time.
+        let repo = track_repo(&[
+            (
+                "root",
+                &[(10, Point3([0.0, 0.0, 0.0])), (25, Point3([1.0, 0.0, 0.0]))],
+                &[
+                    (0, Quaternion([0.0, 0.0, 0.0, 1.0])),
+                    (40, Quaternion([0.0, 0.0, 0.0, 1.0])),
+                ],
+            ),
+            ("other", &[(0, Point3([0.0, 0.0, 0.0]))], &[]),
+        ]);
+        let anim = MeshAnim::from_repository(&repo);
+        assert!((anim.duration - 15.0).abs() < 1e-6, "got {}", anim.duration);
+    }
+
+    #[test]
+    fn duration_reads_only_the_first_object_not_a_max_over_tracks() {
+        // The old port formula took the max last-key across ALL tracks (100 here); the original
+        // reads only the FIRST repository object (0..5 -> 5).
+        let repo = track_repo(&[
+            (
+                "first",
+                &[(0, Point3([0.0, 0.0, 0.0])), (5, Point3([1.0, 0.0, 0.0]))],
+                &[],
+            ),
+            (
+                "second",
+                &[(0, Point3([0.0, 0.0, 0.0])), (100, Point3([2.0, 0.0, 0.0]))],
+                &[],
+            ),
+        ]);
+        let anim = MeshAnim::from_repository(&repo);
+        assert!((anim.duration - 5.0).abs() < 1e-6, "got {}", anim.duration);
+    }
+
+    #[test]
+    fn duration_of_an_empty_first_origin_is_zero() {
+        // Empty originAnim on the first object -> 0, whatever the orient keys or later tracks hold.
+        let repo = track_repo(&[
+            (
+                "first",
+                &[],
+                &[
+                    (0, Quaternion([0.0, 0.0, 0.0, 1.0])),
+                    (30, Quaternion([0.0, 0.0, 0.0, 1.0])),
+                ],
+            ),
+            (
+                "second",
+                &[(0, Point3([0.0, 0.0, 0.0])), (50, Point3([1.0, 0.0, 0.0]))],
+                &[],
+            ),
+        ]);
+        let anim = MeshAnim::from_repository(&repo);
+        assert_eq!(anim.duration, 0.0);
+        // and an empty repository is 0 too.
+        assert_eq!(MeshAnim::from_repository(&track_repo(&[])).duration, 0.0);
     }
 
     #[test]
