@@ -1,6 +1,8 @@
-//! Minimal 3D helpers for the audio engine: distance attenuation (the "muffle"
-//! effect = `distance min max` rolloff) and azimuth->pan. Curves are BEHAVIORAL
-//! (we do not byte-match DS3D's inverse rolloff) — see KNOWN_DIVERGENCES.md.
+//! Minimal 3D helpers for the audio engine: the original's volume curve (float
+//! control → amplitude, ⭐ verified from muffle.dll), distance attenuation
+//! (DirectSound3D inverse rolloff, factor 5.0, frozen at max — ⭐ verified, see
+//! `../recon/RECON-VOLUME-UNITS.md`) and azimuth→pan (behavioral — see
+//! KNOWN_DIVERGENCES.md №2).
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vec3 {
@@ -95,16 +97,31 @@ pub fn ds_volume_curve(v: f32) -> f32 {
     }
 }
 
-/// `distance min max` rolloff: 1.0 at d<=min, 0.0 at d>=max, linear between.
-/// Degenerate ranges (max<=min, e.g. the shipped `distance 15.0 9.0`) become a
-/// step at `min`.
+/// DS3D rolloff factor the original set ONCE on the listener at Kernel init
+/// [ДИЗ 0x100154CD: `SetRolloffFactor(5.0f = 0x40A00000, DS3D_IMMEDIATE)`];
+/// the distance factor was never set (default 1.0 — world units are meters).
+/// ⭐ `recon/RECON-VOLUME-UNITS.md` §2.
+pub const DS3D_ROLLOFF_FACTOR: f32 = 5.0;
+
+/// `distance min max` rolloff — DirectSound3D's inverse model, exactly as the
+/// original configured it (⭐ verified 2026-09-28, `recon/RECON-VOLUME-UNITS.md`):
+///
+/// ```text
+/// d <= min : 1.0
+/// else     : min / (min + 5.0·(d − min))     — with d clamped to max
+/// ```
+///
+/// The buffers were created WITHOUT `DSBCAPS_MUTE3DATMAXDISTANCE` [ДИЗ
+/// 0x1000E0C2..0x1000E0F5], so per the DirectSound docs the volume beyond `max`
+/// STOPS decreasing (freezes at the max-distance level) instead of reaching
+/// zero. Degenerate `max < min` (the shipped `distance 15.0 9.0`) therefore
+/// NEVER attenuates: the clamped distance is always ≤ min.
 pub fn distance_atten(d: f32, min: f32, max: f32) -> f32 {
-    if d <= min {
+    let d_eff = if d > max { max } else { d };
+    if d_eff <= min {
         1.0
-    } else if max <= min || d >= max {
-        0.0
     } else {
-        1.0 - (d - min) / (max - min)
+        min / (min + DS3D_ROLLOFF_FACTOR * (d_eff - min))
     }
 }
 
@@ -157,19 +174,43 @@ mod tests {
 
     #[test]
     fn atten_endpoints_and_midpoint() {
+        // inverse model, rolloff factor 5.0 (recon/RECON-VOLUME-UNITS.md)
         assert_eq!(distance_atten(0.0, 20.0, 100.0), 1.0);
         assert_eq!(distance_atten(20.0, 20.0, 100.0), 1.0);
-        assert_eq!(distance_atten(100.0, 20.0, 100.0), 0.0);
-        assert_eq!(distance_atten(500.0, 20.0, 100.0), 0.0);
-        assert!((distance_atten(60.0, 20.0, 100.0) - 0.5).abs() < 1e-6);
+        // beyond max the volume FREEZES at the max-distance level (no
+        // MUTE3DATMAXDISTANCE flag in the original): 20/(20+5*80) = 1/21
+        let frozen = 20.0f32 / (20.0 + 5.0 * 80.0);
+        assert!((distance_atten(100.0, 20.0, 100.0) - frozen).abs() < 1e-6);
+        assert!((distance_atten(500.0, 20.0, 100.0) - frozen).abs() < 1e-6);
+        // mid: 20/(20+5*40) = 1/11 — much quieter than the old linear 0.5
+        let mid = 20.0f32 / (20.0 + 5.0 * 40.0);
+        assert!((distance_atten(60.0, 20.0, 100.0) - mid).abs() < 1e-6);
+        // the audit §A8 speech case: `distance 20.0 100.0`, listener at ~40
+        assert!((distance_atten(40.0, 20.0, 100.0) - 20.0f32 / 120.0).abs() < 1e-6);
     }
 
+    /// The shipped `distance 15.0 9.0` (gamelevel.seng): max < min clamps the
+    /// distance to 9 ≤ min ⇒ NEVER attenuates (the old port cut it to zero).
     #[test]
-    fn atten_degenerate_range_is_a_step() {
-        // shipped corpus: `distance 15.0 9.0`
+    fn atten_degenerate_range_never_attenuates() {
         assert_eq!(distance_atten(9.0, 15.0, 9.0), 1.0);
         assert_eq!(distance_atten(15.0, 15.0, 9.0), 1.0);
-        assert_eq!(distance_atten(15.1, 15.0, 9.0), 0.0);
+        assert_eq!(distance_atten(15.1, 15.0, 9.0), 1.0);
+        assert_eq!(distance_atten(100.0, 15.0, 9.0), 1.0);
+    }
+
+    /// Monotone non-increasing and never silent (the floor is the frozen
+    /// max-distance level, not zero).
+    #[test]
+    fn atten_is_monotone_and_never_zero() {
+        let mut prev = 2.0;
+        for i in 0..=200 {
+            let d = i as f32;
+            let a = distance_atten(d, 20.0, 100.0);
+            assert!(a <= prev + 1e-6, "not monotone at {d}");
+            assert!(a > 0.0, "attenuation reached zero at {d}");
+            prev = a;
+        }
     }
 
     #[test]

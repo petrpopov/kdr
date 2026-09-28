@@ -4,15 +4,25 @@ Functional-reimpl policy: behavior is preserved where observable in game data;
 platform/backend internals are NOT byte-matched. Each entry says what differs,
 why, and how it was verified.
 
-1. **DS3D rolloff curve.** Original: DirectSound3D inverse-distance rolloff
-   between `distance min max`. Ours: linear interpolation (1.0 at min, 0.0 at
-   max); degenerate ranges (`distance 15.0 9.0` in gamelevel.seng) become a
-   step at min. Behavioral choice per the spec; revisit with a direct-call
-   capture only if a gameplay need appears.
+1. **DS3D rolloff curve. ✅ NO LONGER A DIVERGENCE — made faithful 2026-09-28**
+   (recon `../recon/RECON-VOLUME-UNITS.md` §2, closes audit §A8's "linear to
+   zero"). The original: listener `SetRolloffFactor(5.0)` once at Kernel init
+   [ДИЗ 0x100154CD], per-buffer `SetMinDistance/SetMaxDistance` from the script's
+   `distance min max`, buffers created WITHOUT `DSBCAPS_MUTE3DATMAXDISTANCE`
+   [ДИЗ 0x1000E0C2..F5] ⇒ DirectSound3D inverse model with the volume FROZEN at
+   the max-distance level (never zero beyond max). Ours now:
+   `min/(min + 5.0·(d−min))` with `d` clamped to `max` (`math::distance_atten`).
+   Consequences pinned by tests: the degenerate shipped `distance 15.0 9.0`
+   never attenuates (clamped distance ≤ min); speech `distance 20.0 100.0`
+   sits at ~0.167 at d=40 and freezes at ~0.048 beyond 100.
 2. **Pan law.** Original: DS3D per-buffer 3D panning. Ours: linear balance from
    the azimuth projection on `cross(UP, front)` (center = unity both channels).
    The left/right SIGN convention is pinned by our tests but not yet verified
-   against the original's world handedness — re-pin at the kdgame port.
+   against the original's world handedness — re-pin at the kdgame port. (Recon
+   2026-09-28: the original's `SetPan` path is provably inert — the pan-scale
+   field defaults to 0 and no `DSBCAPS_CTRLPAN` flag is set [ДИЗ 0x10019270,
+   0x1000E0C2..F5] — ALL panning came from DS3D positioning, which is what our
+   azimuth model stands in for.)
 3. **Fade windows.** Original `Fader` ramp lengths are not observable in data.
    Ours: 5 ms declick on start/stop, 0.5 s theme crossfade (constants in
    voice.rs / theme.rs).

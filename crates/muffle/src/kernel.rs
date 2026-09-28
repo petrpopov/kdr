@@ -435,7 +435,16 @@ mod tests {
 
         e.set_position(Vec3::new(100.0, 0.0, 0.0)); // beyond max
         m.render(&mut out);
-        assert!(out.iter().all(|s| *s == 0.0), "moved out of range = silent");
+        // beyond max the ORIGINAL freezes at the max-distance level (no
+        // MUTE3DATMAXDISTANCE flag): 10/(10+5*10)=1/6, hard right
+        // (recon/RECON-VOLUME-UNITS.md)
+        assert_eq!(out[127 * 2], 0.0, "hard right => left silent");
+        // 0.5 (test wav amplitude) * 10/(10+5*10)
+        assert!(
+            (out[127 * 2 + 1] - 0.5 * 10.0f32 / 60.0).abs() < 1e-6,
+            "frozen at max-distance level: {}",
+            out[127 * 2 + 1]
+        );
 
         e.set_position(Vec3::ZERO);
         e.set_volume(0.5);
