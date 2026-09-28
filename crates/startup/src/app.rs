@@ -152,12 +152,13 @@ pub fn default_aliases() -> HashMap<String, String> {
     HashMap::from([("kdgame.exe".into(), "kdr".into())])
 }
 
-/// The action callback used by the event loop.
+/// The action callback used by the event loop. `base` = the Launcher folder (profile.lsf
+/// home); exes resolve from the GAME ROOT — see [`launch::game_root`].
 pub fn on_action(base: PathBuf) -> impl FnMut(HotspotAction) -> Flow {
     let aliases = default_aliases();
     move |a: HotspotAction| {
         if let Some(exec) = &a.exec {
-            let r = launch::resolve(exec, &base, &aliases);
+            let r = launch::resolve(exec, &launch::game_root(&base), &aliases);
             let _ = launch::perform(&r);
         }
         if a.close {

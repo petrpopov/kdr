@@ -28,3 +28,60 @@ fn build_wires_shipped_launcher() {
         "background = images/main.tga (556×487)"
     );
 }
+
+/// Hotspot exes must resolve against the SHIPPED layout: `options.exe`/`kdgame.exe` are game
+/// ROOT files, `Launcher/` only holds the skin [ДАН]. (The alias target `kdr` is a deployment
+/// concern — its absence is reported as a launch error, not substituted here.)
+#[test]
+fn shipped_layout_resolves_targets_from_game_root() {
+    let Some(dir) = launcher() else {
+        eprintln!("skip: game drive not mounted");
+        return;
+    };
+    let root = startup::launch::game_root(&dir);
+    assert_eq!(
+        root,
+        dir.parent().unwrap(),
+        "game root = parent of Launcher/"
+    );
+    assert!(
+        root.join("Options.exe").exists(),
+        "Options.exe at game root"
+    );
+    assert!(root.join("kdgame.exe").exists(), "kdgame.exe at game root");
+
+    let raw = std::fs::read(dir.join("profile.lsf")).unwrap();
+    let profile = parse(&decode_cp1251(&raw)).unwrap();
+    let aliases = startup::app::default_aliases();
+    let exe_hotspots = profile
+        .hotspots
+        .iter()
+        .filter_map(|h| h.exec.as_ref())
+        .filter(|e| !e.path.starts_with("http"));
+    for e in exe_hotspots {
+        let aliased = aliases.contains_key(&e.path);
+        let r = startup::launch::resolve(e, &root, &aliases);
+        match r {
+            startup::launch::Resolved::Spawn { program, .. } => {
+                if aliased {
+                    // kdgame.exe → our `kdr` binary: a DEPLOYMENT gap when absent — the
+                    // launcher must then fail loudly (launch error), never substitute.
+                    eprintln!(
+                        "aliased {} → {} (exists: {})",
+                        e.path,
+                        program.display(),
+                        program.exists()
+                    );
+                } else {
+                    assert!(
+                        program.exists(),
+                        "{} resolves to existing {} — else the launcher button dies silently",
+                        e.path,
+                        program.display()
+                    );
+                }
+            }
+            other => panic!("exe hotspot resolved to {other:?}"),
+        }
+    }
+}

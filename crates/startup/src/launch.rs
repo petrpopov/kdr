@@ -14,8 +14,20 @@ pub enum Resolved {
     Nothing,
 }
 
-/// Decide what an Exec means without performing it (testable). `base_dir` = game folder;
-/// `aliases` maps original exe names (e.g. "kdgame.exe") to our binaries.
+/// The game ROOT a launch resolves from: the parent of the Launcher/ folder (where profile.lsf
+/// lives). StartUp.exe itself sits in the root, and its `ShellExecuteA(NULL,"open", path,
+/// params, dir@+16, …)` [ДИЗ StartUp.json 0x1A670] therefore resolves both the target exe
+/// ("options.exe"/"kdgame.exe" — root files) and the empty profile workdir from the root, not
+/// from the skin folder. A dir without a usable parent stays in place.
+pub fn game_root(launcher_dir: &Path) -> PathBuf {
+    match launcher_dir.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => launcher_dir.to_path_buf(),
+    }
+}
+
+/// Decide what an Exec means without performing it (testable). `base_dir` = the game ROOT
+/// (see [`game_root`]); `aliases` maps original exe names (e.g. "kdgame.exe") to our binaries.
 pub fn resolve(exec: &Exec, base_dir: &Path, aliases: &HashMap<String, String>) -> Resolved {
     if exec.path.starts_with("http://") || exec.path.starts_with("https://") {
         return Resolved::Url(exec.path.clone());
@@ -76,6 +88,79 @@ mod tests {
     fn aliases() -> HashMap<String, String> {
         HashMap::from([("kdgame.exe".into(), "kdr".into())])
     }
+
+    /// Shipped layout in miniature: StartUp.exe / Options.exe / kdgame.exe sit in the game ROOT,
+    /// profile.lsf in Launcher/ [ДАН: раскладка /Volumes/T7/Games/ParadiseCrackedRemaster].
+    fn shipped_layout() -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("kdr_launch_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let launcher = root.join("Launcher");
+        std::fs::create_dir_all(&launcher).unwrap();
+        std::fs::write(launcher.join("profile.lsf"), b"").unwrap();
+        root
+    }
+
+    #[test]
+    fn game_root_is_parent_of_launcher_dir() {
+        assert_eq!(
+            game_root(Path::new("/game/Launcher")),
+            PathBuf::from("/game")
+        );
+        // Launcher/ mounted at the FS root: the root IS its parent.
+        assert_eq!(game_root(Path::new("/Launcher")), PathBuf::from("/"));
+        // No parent component to speak of: stay in place rather than inventing "".
+        assert_eq!(game_root(Path::new("Launcher")), PathBuf::from("Launcher"));
+    }
+
+    /// Original resolves both the target and the empty workdir from the game ROOT
+    /// (ShellExecuteA from a StartUp.exe that lives in the root) [ДИЗ StartUp.json 0x1A670],
+    /// not from the Launcher/ folder profile.lsf lives in. The profile spells the exe
+    /// lowercase ("options.exe") and Windows opens it case-insensitively [ДАН profile.lsf].
+    #[test]
+    fn exes_resolve_from_game_root_not_launcher_dir() {
+        let root = shipped_layout();
+        let launcher = root.join("Launcher");
+        std::fs::write(root.join("options.exe"), b"stub").unwrap();
+        let e = Exec {
+            path: "options.exe".into(),
+            ..Default::default()
+        };
+        match resolve(&e, &game_root(&launcher), &HashMap::new()) {
+            Resolved::Spawn {
+                program, workdir, ..
+            } => {
+                assert_eq!(program, root.join("options.exe"));
+                assert!(
+                    program.exists(),
+                    "{} exists at game root",
+                    program.display()
+                );
+                assert_eq!(workdir, root, "empty profile workdir ⇒ game root");
+            }
+            other => panic!("{other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The alias target (kdgame.exe → kdr) is NOT silently substituted when the binary is
+    /// absent: resolve keeps the honest path, a missing file stays a visible launch error.
+    #[test]
+    fn alias_target_is_not_substituted_when_missing() {
+        let root = shipped_layout();
+        let e = Exec {
+            path: "kdgame.exe".into(),
+            ..Default::default()
+        };
+        match resolve(&e, &game_root(&root.join("Launcher")), &aliases()) {
+            Resolved::Spawn { program, .. } => {
+                assert_eq!(program, root.join("kdr"));
+                assert!(!program.exists(), "fixture never provides kdr");
+            }
+            other => panic!("{other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn url_stays_url() {
         let e = Exec {
