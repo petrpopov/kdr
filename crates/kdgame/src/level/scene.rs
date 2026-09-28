@@ -38231,10 +38231,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         muffle::Sound::with(|sound| sound.stop_theme());
         self.music.film_cut_theme();
         let audio = self.assets.film_audio(name);
-        self.movie = Some(FilmScene::overlay(vec![FilmClip {
-            video: Box::new(source),
-            audio: Some(audio),
-        }]));
+        self.movie = Some(FilmScene::overlay(vec![FilmClip::playing(
+            Box::new(source),
+            Some(audio),
+        )]));
         eprintln!(
             "kdr level {}: movie({name}) -- the film is up; the act queue holds",
             self.level_name
@@ -38243,7 +38243,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// ⭐ TD-V02: вопрос акта «плёнка ещё идёт?» — порт-правописание вложенного цикла
     /// `sub_46BCE0`. [`Self::movie`] снимается самим тиком кадра, когда плёнка доиграла
-    /// или была пропущена (Space/Esc/мышь — политика TD-V01 внутри [`FilmScene`]).
+    /// или была пропущена (Space/Esc — §A10: мышь цикл оригинала не читает; политика
+    /// TD-V01 внутри [`FilmScene`]).
     fn movie_playing(&self) -> bool {
         self.movie.is_some()
     }

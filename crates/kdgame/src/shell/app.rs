@@ -330,22 +330,42 @@ pub fn run() -> i32 {
     let initial = if plan.films.is_empty() {
         route_scene(assets.clone(), &plan.route, &options, &config)
     } else {
+        // ⭐ §A10 аудита (п. R4): файл ролика НЕ открылся — ВИДИМАЯ ошибка, не молчаливый
+        // пропуск. Оригинал бросает исключение `mainmenu_no_film` (`sub_46BCE0`:
+        // `BinkOpen`/sub_4BD190 отказал → `sub_5230E0` → CasusImprovisus); порт ставит на
+        // место клипа КАРТОЧКУ с той же локализованной строкой (`str_res.txt`), держит её до
+        // Space/Esc и идёт по маршруту дальше — падения нет (решение владельца по аудиту).
+        // Шрифт/строка грузятся лениво — только когда файл действительно отказал.
+        let no_film_card = |name: &str| {
+            eprintln!("kdr: бут-ролик {name} не открылся (Video/{name}.h264)");
+            let strings = std::fs::read(assets.asset("scripts/logic/str_res.txt"))
+                .ok()
+                .and_then(|bytes| {
+                    crate::logic::str_res::StringTable::parse("str_res.txt", &bytes).ok()
+                })
+                .unwrap_or_default();
+            FilmClip::error_card(
+                strings.get("mainmenu_no_film").to_owned(),
+                name,
+                crate::shell::loading_screen::load_font(
+                    &assets,
+                    crate::shell::loading_screen::TITLE_FONT,
+                ),
+            )
+        };
         let clips: Vec<FilmClip> = plan
             .films
             .iter()
-            .filter_map(|name| {
-                Openh264Source::open(&assets.film(name)).map(|source| FilmClip {
-                    video: Box::new(source),
+            .map(|name| match Openh264Source::open(&assets.film(name)) {
+                Some(source) => FilmClip::playing(
+                    Box::new(source),
                     // ⭐ KDR-127: дорожка `Video/<stem>.ogg` — или немой клип, если её нет.
-                    audio: Some(assets.film_audio(name)),
-                })
+                    Some(assets.film_audio(name)),
+                ),
+                None => no_film_card(name),
             })
             .collect();
-        if clips.is_empty() {
-            route_scene(assets.clone(), &plan.route, &options, &config)
-        } else {
-            boot_film_scene(clips, assets, &plan, &options, &config)
-        }
+        boot_film_scene(clips, assets, &plan, &options, &config)
     };
 
     let text = TextRenderer::from_bytes(BUNDLED_FONT);

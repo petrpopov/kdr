@@ -194,10 +194,19 @@ impl Mixer {
             // once per DS buffer (⭐ recon/RECON-VOLUME-UNITS.md) — so the chain
             // goes INTO the voice and through ds_volume_curve with the voice's
             // own gains, not as a separate post-multiply.
+            //
+            // ⭐ Группа ВНЕ дерева (`>= GROUP_SLOTS`, сегодня это только дорожка
+            // ролика из [`crate::api::Sound::play_stream_once`]) цепочки НЕ получает:
+            // ни мастера, ни групповой громкости, ни мьюта. Как Bink у оригинала —
+            // своим буфером МИМО ISound, где мастера и категории живут; модель
+            // «корневая группа 0» это не выражала, потому что мастер порта умножал и
+            // её. Полный обход — осознанное расширение контракта группы (аудит
+            // kdgame §A10, п. R3: «Bink-аудио шёл мимо ISound, ползунки на него не
+            // действовали»).
             let chain = if v.group < GROUP_SLOTS {
                 volume[v.group] * self.master
             } else {
-                self.master
+                1.0
             };
             if group_muted {
                 // Render into scratch so the voice keeps advancing (time passes,

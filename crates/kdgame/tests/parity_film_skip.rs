@@ -5,8 +5,10 @@
 //!
 //! Контракт: Space завершает текущий клип (следующий); Esc заканчивает ВСЮ очередь и
 //! возвращает на следующий экран; прочие клавиши/отпускания/autorepeat ничего не делают.
-//! Мышь (MouseDown) продолжает пропускать клип — политика мыши у оригинала этим циклом
-//! не доказана и сознательно не меняется.
+//! ⭐ §A10 аудита 28.09: МЫШЬ НЕ ПРОПУСКАЕТ РОЛИК — вложенный цикл `sub_46BCE0` читает ровно
+//! два флаговых байта «удерживается» (`byte_70DCC1` = Space, `byte_70DC89` = Esc) и ни одного
+//! мышиного поля снимка `0x70DA4x..0x70DA8x`; прежний «MouseDown → следующий клип» был
+//! изобретением порта и снят.
 
 use kdgame::shell::scenes::{FilmClip, FilmScene};
 use skin_ui::audio::SilentPlayer;
@@ -41,10 +43,7 @@ impl Scene for Target {
 fn films() -> FilmScene {
     FilmScene::from_clips(
         (0..3)
-            .map(|_| FilmClip {
-                video: Box::new(Still),
-                audio: None,
-            })
+            .map(|_| FilmClip::playing(Box::new(Still), None))
             .collect(),
         SceneNode::Canvas(Box::new(Target)),
     )
@@ -89,6 +88,34 @@ fn an_unrelated_key_does_not_skip_a_film() {
     assert!(
         matches!(cmd, SceneCmd::Continue),
         "46BCE0 проверяет Space/Esc, не произвольную клавишу"
+    );
+}
+
+/// ⭐ §A10 аудита 28.09: клик мышью НЕ пропускает ролик. Цикл оригинала читает только
+/// `byte_70DCC1`/`byte_70DC89` (Space/Esc массива «удерживается»); мышиного снимка в нём нет.
+#[test]
+fn a_mouse_click_does_not_skip_a_film() {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    let mut scene = films();
+    // Три нажатия подряд — по числу клипов: ни одно не продвинуло очередь.
+    for _ in 0..3 {
+        let cmd = scene.on_event(UiEvent::MouseDown, &mut ctx);
+        assert!(
+            matches!(cmd, SceneCmd::Continue),
+            "мышь не работает до самого конца очереди (46BCE0 мышь не читает)"
+        );
+    }
+    // Контроль того же шва: Space по-прежнему пропускает.
+    let cmd = scene.on_event(key(KeyCode::Space), &mut ctx);
+    assert!(
+        !matches!(cmd, SceneCmd::Switch(_)),
+        "Space пропускает один клип — контроль, что окно ввода вообще живо"
     );
 }
 

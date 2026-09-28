@@ -176,9 +176,12 @@ impl Sound {
     ///
     /// У оригинала звук `.bik` играет сам Bink своим DirectSound-буфером, МИМО `ISound`
     /// и его групповых громкостей; ремастер положил дорожки готовыми `.ogg` рядом с
-    /// `.h264`. Поэтому здесь нет ни `.seng`-блока, ни группы: голос заводится в
-    /// КОРНЕВОЙ группе 0 (на групповые ползунки не отвечает — так и в оригинале) на
-    /// полной громкости, без зацикливания и без 3D. `None` — файла нет (ролик немой).
+    /// `.h264`. Поэтому здесь нет ни `.seng`-блока, ни группы: голос заводится ВНЕ
+    /// дерева групп (`usize::MAX`) — ни мастер, ни групповые громкости, ни мьюты на
+    /// него не действуют (⭐ аудит kdgame §A10: «Bink-аудио шёл мимо ISound, ползунки
+    /// на него не действовали»; прежняя модель «корневая группа 0» пропускала через
+    /// голос МАСТЕРА, которого у Bink не было) — на полной громкости, без зацикливания
+    /// и без 3D. `None` — файла нет (ролик немой).
     pub fn play_stream_once(&mut self, file: &str) -> Option<StreamHandle> {
         let (source, ctl) = self.kernel.spawn_stream(file, false)?;
         let live = Arc::new(std::sync::atomic::AtomicUsize::new(1));
@@ -191,7 +194,8 @@ impl Sound {
             None,  // мимо 3D
             Some(live.clone()),
             self.kernel.device().rate,
-            0, // корневая группа: мимо групповых громкостей, как Bink мимо ISound
+            // ВНЕ дерева групп: как Bink мимо ISound — ни мастера, ни категорий
+            usize::MAX,
         );
         let voice_id = voice.id;
         if self.kernel.tx().send(Command::Add(voice)).is_err() {
@@ -334,6 +338,51 @@ mod tests {
         assert!(Sound::with(|s| s.play_stream_once("nope.wav"))
             .unwrap()
             .is_none());
+        Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⭐ Аудит kdgame §A10 (п. R3): дорожка ролика МАСТЕРА НЕ СЛЫШИТ. У оригинала Bink
+    /// играет своим буфером мимо ISound, и мастер-громкость на него не действует; голос
+    /// потока стоит ВНЕ дерева групп, поэтому `SetMaster` (например, приглушение `sub_40CE40`
+    /// на время окна реплики) микс дорожки не меняет.
+    #[test]
+    fn a_film_track_ignores_the_master_volume() {
+        let _audio = audio_singleton();
+        let (dir, capture) = stream_rig();
+        let handle = Sound::with(|s| s.play_stream_once("film.wav"))
+            .expect("звук поднят")
+            .expect("файл из рига обязан стримиться");
+
+        // Дождаться слышимости ДО мастера — иначе сравнение мерило бы стартовый ноль.
+        let mut audible = false;
+        for _ in 0..400 {
+            if capture
+                .render_block(2048)
+                .iter()
+                .any(|sample| sample.abs() > 0.05)
+            {
+                audible = true;
+                break;
+            }
+        }
+        assert!(audible, "предусловие: поток слышен на полной громкости");
+
+        // Мастер в ноль — дорожка ролика играет как играла (микс Bink мимо ISound).
+        Sound::with(|s| s.set_master_volume(0.0));
+        let mut loudest = 0.0f32;
+        for _ in 0..64 {
+            let block = capture.render_block(2048);
+            let peak = block.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+            loudest = loudest.max(peak);
+        }
+        assert!(
+            loudest > 0.05,
+            "дорожка ролика не подчиняется мастеру: пик {loudest} обязан остаться полным"
+        );
+
+        handle.stop();
+        Sound::with(|s| s.set_master_volume(1.0));
         Sound::shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -48,6 +48,57 @@ const MENU_EXIT_QUESTION_KEY: &str = "mm_quit";
 pub struct FilmClip {
     pub video: Box<dyn FrameSource>,
     pub audio: Option<String>,
+    /// ⭐ §A10 аудита (п. R4): карточка ошибки — файл ролика НЕ ОТКРЫЛСЯ. Оригинал бросает
+    /// `CasusImprovisus` с локализованной строкой `mainmenu_no_film` (`sub_46BCE0`:
+    /// `BinkOpen` (sub_4BD190) отказал → `sub_5230E0("mainmenu_no_film")` → throw —
+    /// исключение движка, у порта падения нет по решению владельца). Порт показывает ЧЁРНЫЙ
+    /// экран с той же строкой (`message`, уже локализованная вызывавшим — у `FilmScene` нет
+    /// ни `str_res`, ни активов; шрифт передаётся тут же, `None` = карточка без текста,
+    /// только eprintln вызывавшего) и держит её до Space/Esc — мышь по-прежнему не работает.
+    /// Очередь идёт дальше обычным `advance`.
+    pub error: Option<FilmError>,
+}
+
+/// Материалы карточки ошибки [`FilmClip::error`]: локализованная строка + шрифт, которым её
+/// рисовать (тот же `.mlf`-механизм, что экран загрузки).
+pub struct FilmError {
+    pub message: String,
+    pub font: Option<crate::model::font::Font>,
+}
+
+/// Источник-заглушка карточки ошибки: кадров НЕТ, конца НЕТ — очередь двигает только игрок.
+struct NoFrames;
+impl FrameSource for NoFrames {
+    fn next_rgba(&mut self, _: Duration) -> Option<(&[u8], u32, u32)> {
+        None
+    }
+    fn finished(&self) -> bool {
+        false
+    }
+}
+
+impl FilmClip {
+    /// Обычный клип: видео + дорожка.
+    pub fn playing(video: Box<dyn FrameSource>, audio: Option<String>) -> Self {
+        FilmClip {
+            video,
+            audio,
+            error: None,
+        }
+    }
+
+    /// ⭐ §A10: карточка ошибки на месте ролика, чей файл не открылся. `stem` добавляется к
+    /// локализованной строке как диагностический хвост порта (какой именно файл искать).
+    pub fn error_card(message: String, stem: &str, font: Option<crate::model::font::Font>) -> Self {
+        FilmClip {
+            video: Box::new(NoFrames),
+            audio: None,
+            error: Some(FilmError {
+                message: format!("{message}\n{stem}"),
+                font,
+            }),
+        }
+    }
 }
 
 /// Plays a queue of video clips full-screen. Any key or mouse press skips the current film.
@@ -56,6 +107,8 @@ pub struct FilmScene {
     queue: VecDeque<FilmClip>,
     /// Дорожка ТЕКУЩЕГО клипа; режется при переходе к следующему (финал или скип).
     audio: Option<muffle::StreamHandle>,
+    /// ⭐ §A10: карточка ошибки ТЕКУЩЕГО клипа (файл не открылся) — рисуется вместо кадров.
+    error: Option<FilmError>,
     next: Option<FilmNext>,
     /// ⭐ TD-V02/TD-V03 (режим оверлея): плёнка доиграла — очередь исчерпана при пустом
     /// `next`. Ставится ТОЛЬКО в [`Self::advance`], потому что «очередь пуста» само по себе
@@ -106,6 +159,7 @@ impl FilmScene {
         Self {
             current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
             audio: start_film_audio(first.audio),
+            error: first.error,
             queue: clips.into(),
             next: None,
             done: false,
@@ -121,6 +175,7 @@ impl FilmScene {
         Self {
             current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
             audio: start_film_audio(first.audio),
+            error: first.error,
             queue: clips.into(),
             next: Some(FilmNext::Ready(next)),
             done: false,
@@ -141,6 +196,7 @@ impl FilmScene {
         Self {
             current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
             audio: start_film_audio(first.audio),
+            error: first.error,
             queue: clips.into(),
             next: Some(FilmNext::Deferred(Box::new(next))),
             done: false,
@@ -173,12 +229,14 @@ impl FilmScene {
     }
 
     fn advance(&mut self) -> SceneCmd {
-        // Дорожка предыдущего клипа не переживает переход (≈ конец воспроизведения Bink).
+        // Дорожка предыдущего клипа не переживает переход (≈ конец воспроизведения Bink);
+        // карточка ошибки — тоже (её несёт СВОЙ клип).
         self.audio = None;
         match self.queue.pop_front() {
             Some(clip) => {
                 self.current = VideoWidget::new_letterboxed(clip.video, (0, 0, 800, 600));
                 self.audio = start_film_audio(clip.audio);
+                self.error = clip.error;
                 SceneCmd::Redraw
             }
             None => {
@@ -221,15 +279,18 @@ impl Scene for FilmScene {
     fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
         // TD-V01: пропуск проверяет только Space и Esc (46C2CC/46C2D5), не произвольную
         // клавишу; autorepeat и отпускания мимо. Space завершает текущий клип, Esc
-        // заканчивает всю очередь. Мышь остаётся «следующий клип» — политика мыши
-        // оригинала этим циклом не доказана и сознательно не выдумывается.
+        // заканчивает всю очередь.
+        // ⭐ §A10 аудита (п. R2, 28.09): МЫШЬ НЕ РАБОТАЕТ — вложенный цикл `sub_46BCE0`
+        // читает РОВНО два флага клавиатурного массива «удерживается»: `byte_70DCC1`
+        // (`0x70DC88 + 0x39` = Space) и `byte_70DC89` (`0x70DC88 + 0x01` = Esc); ни одного
+        // чтения мышиного снимка `0x70DA4x/5x/6x/7x` в теле цикла нет [ДИЗ по корпусу].
+        // Прежнее «MouseDown → следующий клип» было изобретением порта и снято.
         match event {
             UiEvent::Key {
                 code: KeyCode::Space,
                 state: UiElementState::Pressed,
                 repeat: false,
-            }
-            | UiEvent::MouseDown => self.advance(),
+            } => self.advance(),
             UiEvent::Key {
                 code: KeyCode::Escape,
                 state: UiElementState::Pressed,
@@ -251,6 +312,38 @@ impl Scene for FilmScene {
         // кадром, пока кодек не выдал первый кадр.
         canvas.fill(0xFF00_0000);
         self.current.composite(&mut canvas);
+        // ⭐ §A10: карточка ошибки — ПОВЕРХ подложки (кадров у клипа нет). Текст — той же
+        // парой «`.mlf`-шрифт + layout_paragraph», что экран загрузки; CP1251, как все
+        // шрифты движка. Шрифта нет (не загрузился) — карточка молчит: eprintln уже сказал
+        // вызывавший, молчание лучше паники.
+        if let Some(error) = &self.error {
+            if let Some(font) = &error.font {
+                let bytes: Vec<u8> = error
+                    .message
+                    .chars()
+                    .filter_map(mll_core::text::encode_cp1251)
+                    .collect();
+                let paragraph = crate::model::text::layout_paragraph(
+                    font,
+                    &bytes,
+                    crate::model::text::HAlign::HCenter,
+                    crate::model::text::VAlign::VCenter,
+                    640,
+                    400,
+                    4,
+                );
+                crate::shell::loading_screen::draw_paragraph(
+                    &mut canvas,
+                    font,
+                    &paragraph,
+                    80,
+                    100,
+                    400,
+                    0,
+                    0x00FF_6060,
+                );
+            }
+        }
         canvas
     }
 
@@ -929,13 +1022,24 @@ impl MenuScene {
             .or_else(|| file.strip_suffix(".BIK"))
             .unwrap_or(file);
         let Some(source) = Openh264Source::open(&self.assets.film(stem)) else {
+            // ⭐ §A10 (п. R4): оригинал бросает исключение `mainmenu_no_film`
+            // (`sub_46BCE0` → `sub_5230E0` → CasusImprovisus); порт показывает карточку с той
+            // же локализованной строкой и ждёт Space/Esc — не падение (решение владельца).
             eprintln!("kdr: нет перекодированного ролика для {file}");
-            return SceneCmd::Continue;
+            self.film = Some(FilmScene::overlay(vec![FilmClip::error_card(
+                self.strings.get("mainmenu_no_film").to_owned(),
+                stem,
+                crate::shell::loading_screen::load_font(
+                    &self.assets,
+                    crate::shell::loading_screen::TITLE_FONT,
+                ),
+            )]));
+            return SceneCmd::Redraw;
         };
-        self.film = Some(FilmScene::overlay(vec![FilmClip {
-            video: Box::new(source),
-            audio: Some(self.assets.film_audio(stem)),
-        }]));
+        self.film = Some(FilmScene::overlay(vec![FilmClip::playing(
+            Box::new(source),
+            Some(self.assets.film_audio(stem)),
+        )]));
         SceneCmd::Redraw
     }
 
@@ -1010,13 +1114,19 @@ impl MenuScene {
             .unwrap_or(crate::logic::movies::NEW_GAME_FILM);
         match Openh264Source::open(&self.assets.film(stem)) {
             Some(source) => SceneNode::Canvas(Box::new(FilmScene::from_clips(
-                vec![FilmClip {
-                    video: Box::new(source),
-                    audio: Some(self.assets.film_audio(stem)),
-                }],
+                vec![FilmClip::playing(
+                    Box::new(source),
+                    Some(self.assets.film_audio(stem)),
+                )],
                 target,
             ))),
             None => {
+                // ⛔ Документированный ДЕФЕКТ ДАННЫХ (см. док функции): `episode1.h264` в
+                // поставке НЕТ, и показывать «Вставьте диск Б» на КАЖДОЙ новой игре до
+                // появления перекодировки хуже молчаливого пропуска — оригинал этот файл
+                // ИМЕЛ, его `mainmenu_no_film`-исключение стреляло по-настоящему
+                // отсутствующему диску. Карточка ошибки §A10 живёт там, где отсутствие
+                // ненормально: бут-заставки и видеотека.
                 eprintln!(
                     "kdr: нет перекодированного ролика Video/{stem}.h264 -- новая игра начинается без него"
                 );
@@ -2653,12 +2763,18 @@ mod tests {
             panic!("«Новая» обязана переключить на холст-сцену загрузки, а не грузить на месте");
         };
         // ⚠️ Между «Новой» и загрузкой стоит ролик `episode1` — если он перекодирован
-        // (`MenuScene::entry_film` ≙ `sub_477A90`). Один клик его пропускает: `FilmScene::advance`
-        // отдаёт `Switch` на отложенную цель. На дереве без `Video/episode1.h264` первым уже стоит
-        // держатель загрузки, и этот шаг — `Continue`, то есть ничего.
-        if let SceneCmd::Switch(SceneNode::Canvas(next)) =
-            loading.on_event(UiEvent::MouseDown, &mut ctx)
-        {
+        // (`MenuScene::entry_film` ≙ `sub_477A90`). ⭐ §A10: пропускает ТОЛЬКО Space (цикл
+        // `sub_46BCE0` мышь не читает) — `FilmScene::advance` отдаёт `Switch` на отложенную
+        // цель. На дереве без `Video/episode1.h264` первым уже стоит держатель загрузки, и
+        // этот шаг — `Continue`, то есть ничего.
+        if let SceneCmd::Switch(SceneNode::Canvas(next)) = loading.on_event(
+            UiEvent::Key {
+                code: winit::keyboard::KeyCode::Space,
+                state: UiElementState::Pressed,
+                repeat: false,
+            },
+            &mut ctx,
+        ) {
             loading = next;
         }
 
@@ -4073,10 +4189,7 @@ mod tests {
     fn film_scene_switches_when_queue_drains() {
         let _audio = crate::test_support::audio_singleton();
         let mut film = FilmScene::from_clips(
-            vec![FilmClip {
-                video: Box::new(OneFrame),
-                audio: None,
-            }],
+            vec![FilmClip::playing(Box::new(OneFrame), None)],
             SceneNode::Canvas(Box::new(EmptyScene)),
         );
         let sound = skin_ui::audio::SilentPlayer;
@@ -4100,14 +4213,8 @@ mod tests {
         let factory_calls = calls.clone();
         let mut film = FilmScene::from_clips_deferred(
             vec![
-                FilmClip {
-                    video: Box::new(OneFrame),
-                    audio: None,
-                },
-                FilmClip {
-                    video: Box::new(OneFrame),
-                    audio: None,
-                },
+                FilmClip::playing(Box::new(OneFrame), None),
+                FilmClip::playing(Box::new(OneFrame), None),
             ],
             move || {
                 factory_calls.set(factory_calls.get() + 1);
@@ -4159,14 +4266,8 @@ mod tests {
         };
         let node = crate::shell::app::boot_film_scene(
             vec![
-                FilmClip {
-                    video: Box::new(OneFrame),
-                    audio: None,
-                },
-                FilmClip {
-                    video: Box::new(OneFrame),
-                    audio: None,
-                },
+                FilmClip::playing(Box::new(OneFrame), None),
+                FilmClip::playing(Box::new(OneFrame), None),
             ],
             assets,
             &plan,
@@ -4225,10 +4326,7 @@ mod tests {
             "предусловие: тема меню слышна в смеси"
         );
 
-        let mut film = FilmScene::overlay(vec![FilmClip {
-            video: Box::new(OneFrame),
-            audio: None,
-        }]);
+        let mut film = FilmScene::overlay(vec![FilmClip::playing(Box::new(OneFrame), None)]);
         assert_eq!(
             playing_theme(),
             Some("MAINMENU".to_owned()),
@@ -4441,10 +4539,10 @@ mod tests {
         let _lock = crate::test_support::audio_singleton();
         let (dir, capture) = film_audio_rig();
         let mut film = FilmScene::from_clips(
-            vec![FilmClip {
-                video: Box::new(OneFrame),
-                audio: Some("film.wav".to_owned()),
-            }],
+            vec![FilmClip::playing(
+                Box::new(OneFrame),
+                Some("film.wav".to_owned()),
+            )],
             SceneNode::Canvas(Box::new(EmptyScene)),
         );
         assert!(
@@ -4452,11 +4550,19 @@ mod tests {
             "дорожка ролика обязана играть сразу после открытия"
         );
 
-        // Скип: любая клавиша/кнопка режет и картинку, и звук.
+        // Скип: Space (46C2CC) режет и картинку, и звук. ⭐ §A10: мышь ролик больше не
+        // пропускает — цикл оригинала читает только Space/Esc.
         let held = TestCtx::new();
         let mut ctx = held.ctx();
         assert!(matches!(
-            film.on_event(UiEvent::MouseDown, &mut ctx),
+            film.on_event(
+                UiEvent::Key {
+                    code: winit::keyboard::KeyCode::Space,
+                    state: UiElementState::Pressed,
+                    repeat: false,
+                },
+                &mut ctx
+            ),
             SceneCmd::Switch(_)
         ));
         for _ in 0..32 {
@@ -4476,10 +4582,7 @@ mod tests {
         let _lock = crate::test_support::audio_singleton();
         let (dir, _capture) = film_audio_rig();
         let mut film = FilmScene::from_clips(
-            vec![FilmClip {
-                video: Box::new(OneFrame),
-                audio: None,
-            }],
+            vec![FilmClip::playing(Box::new(OneFrame), None)],
             SceneNode::Canvas(Box::new(EmptyScene)),
         );
         assert!(!film.film_audio_playing());
@@ -4487,7 +4590,15 @@ mod tests {
         let ctx = held.ctx();
         let cmd = {
             let mut ctx = ctx;
-            film.on_event(UiEvent::MouseDown, &mut ctx)
+            // ⭐ §A10: пропускает только Space — мышь у цикла оригинала не работает.
+            film.on_event(
+                UiEvent::Key {
+                    code: winit::keyboard::KeyCode::Space,
+                    state: UiElementState::Pressed,
+                    repeat: false,
+                },
+                &mut ctx,
+            )
         };
         assert!(matches!(cmd, SceneCmd::Switch(_)));
         muffle::Sound::shutdown();
@@ -4500,6 +4611,106 @@ mod tests {
         let assets = Assets::new("/game".into());
         assert_eq!(assets.film_audio("intro"), "video/intro.ogg");
         assert_eq!(assets.film_audio("episode1"), "video/episode1.ogg");
+    }
+
+    // -- §A10 (п. R4): карточка ошибки на месте несуществующего ролика -------------------------
+
+    /// ⭐ Карточка ошибки ДЕРЖИТ очередь: кадров нет (`frames_shown` стоит), тик не двигает
+    /// очередь (не Switch), мышь не работает (§A10 п. R2), Space идёт дальше, Esc кончает всё.
+    /// Оригинал на месте этой карточки бросает `CasusImprovisus` c `mainmenu_no_film`.
+    #[test]
+    fn a_missing_film_becomes_an_error_card_that_holds_the_queue() {
+        let _audio = crate::test_support::audio_singleton();
+        let sound = skin_ui::audio::SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        // Очередь: карточка + один настоящий клип; шрифт не нужен — мерим механику, не пиксели.
+        let mut film = FilmScene::from_clips(
+            vec![
+                FilmClip::error_card(
+                    "Вставьте диск Б и перезапустите игру.".to_owned(),
+                    "nope",
+                    None,
+                ),
+                FilmClip::playing(Box::new(OneFrame), None),
+            ],
+            SceneNode::Canvas(Box::new(EmptyScene)),
+        );
+
+        // Кадров нет, тик не заканчивает карточку сама.
+        for _ in 0..8 {
+            assert!(matches!(
+                film.tick(Duration::from_millis(50), &mut ctx),
+                SceneCmd::Redraw
+            ));
+        }
+        assert_eq!(film.frames_shown(), 0, "у карточки нет кадров");
+
+        // Мышь карточку не снимает — §A10 п. R2.
+        assert!(matches!(
+            film.on_event(UiEvent::MouseDown, &mut ctx),
+            SceneCmd::Continue
+        ));
+
+        // Space — к следующему клипу (уже не карточка: кадры пошли).
+        assert!(matches!(
+            film.on_event(
+                UiEvent::Key {
+                    code: winit::keyboard::KeyCode::Space,
+                    state: UiElementState::Pressed,
+                    repeat: false,
+                },
+                &mut ctx
+            ),
+            SceneCmd::Redraw
+        ));
+        film.tick(Duration::from_millis(50), &mut ctx);
+        assert!(
+            film.frames_shown() > 0,
+            "после карточки очередь дошла до настоящего клипа"
+        );
+    }
+
+    /// ⭐ Карточка ВИДИМА: с шрифтом из поставки на чёрном холсте появляются негёркие пиксели —
+    /// тот же `.mlf`-тракт, что экран загрузки. Корпус-gated (шрифт `mila_s` из игры).
+    #[test]
+    fn a_missing_film_error_card_paints_its_message() {
+        let _audio = crate::test_support::audio_singleton();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: KDR corpus not mounted");
+            return;
+        };
+        let assets = Assets::new(base);
+        let font = crate::shell::loading_screen::load_font(
+            &assets,
+            crate::shell::loading_screen::TITLE_FONT,
+        )
+        .expect("mila_s из поставки обязан грузиться");
+        let sound = skin_ui::audio::SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let mut film = FilmScene::from_clips(
+            vec![FilmClip::error_card(
+                "Вставьте диск Б и перезапустите игру.".to_owned(),
+                "nope",
+                Some(font),
+            )],
+            SceneNode::Canvas(Box::new(EmptyScene)),
+        );
+        let canvas = film.render(&mut ctx);
+        let painted = canvas.px.iter().filter(|&&px| px != 0xFF00_0000).count();
+        assert!(
+            painted > 100,
+            "карточка обязана рисовать текст: {painted} негёрких пикселей мало"
+        );
     }
 
     // -- W5g: амбиент главного меню (noise.txt / thunder.txt) -----------------------------------

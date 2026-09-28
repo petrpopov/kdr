@@ -126,10 +126,13 @@ impl Host {
                 .iter()
                 .filter_map(|name| {
                     video::Openh264Source::open(&assets.film(name)).map(|source| {
-                        kdgame::shell::scenes::FilmClip {
-                            video: Box::new(source),
-                            audio: Some(assets.film_audio(name)),
-                        }
+                        // Харнесс — ГОЛОВОЛОСТНЫЙ инструмент: сценарии транскодируют только
+                        // нужные им плёнки, отсутствующие тихо пропускаются (карточка ошибки
+                        // §A10 — поведение ЖИВОЙ игры, в прогонах она лишь тратит кадры).
+                        kdgame::shell::scenes::FilmClip::playing(
+                            Box::new(source),
+                            Some(assets.film_audio(name)),
+                        )
                     })
                 })
                 .collect();
@@ -408,18 +411,23 @@ impl Host {
         self.send_event(event);
     }
 
-    /// Промотать ролик тем же способом, что и игрок: нажатие клавиши или клик продвигает
-    /// `FilmScene` на один ролик. `false` — текущая сцена не ролик.
+    /// Промотать ролик тем же способом, что и игрок: Space продвигает `FilmScene` на один
+    /// ролик (⭐ §A10 аудита kdgame: мышь у цикла оригинала не работает — только
+    /// `byte_70DCC1`/`byte_70DC89`, Space/Esc). `false` — текущая сцена не ролик.
     pub fn skip_film(&mut self) -> bool {
         if self.scene_id() != SceneId::Film {
             return false;
         }
-        // Каждый клик съедает ОДИН ролик очереди; очередь заставок стартует из трёх.
+        // Каждое нажатие съедает ОДИН ролик очереди; очередь заставок стартует из трёх.
         for _ in 0..8 {
             if self.scene_id() != SceneId::Film {
                 return true;
             }
-            self.send_event(UiEvent::MouseDown);
+            self.send_event(UiEvent::Key {
+                code: KeyCode::Space,
+                state: skin_ui::scene::UiElementState::Pressed,
+                repeat: false,
+            });
             self.tick_frame();
         }
         true
