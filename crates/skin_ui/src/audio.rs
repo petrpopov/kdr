@@ -1,6 +1,6 @@
 //! One-shot WAV playback seam. `SoundPlayer` is the toolkit contract; `CpalSoundPlayer`
 //! is the default impl (cpal output + symphonia WAV decode). Fire-and-forget UI sounds.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub trait SoundPlayer {
     /// Play a sound once (button click / intro). Non-blocking.
@@ -24,7 +24,7 @@ pub fn decode_wav(path: &Path) -> Option<(Vec<f32>, u32, u16)> {
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
     use symphonia::core::probe::Hint;
-    let file = std::fs::File::open(path).ok()?;
+    let file = open_wav(path)?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     hint.with_extension("wav");
@@ -59,6 +59,31 @@ pub fn decode_wav(path: &Path) -> Option<(Vec<f32>, u32, u16)> {
         }
     }
     Some((out, rate, ch))
+}
+
+/// Open a WAV honouring Windows' case-insensitive filenames. The shipped profile.lsf spells
+/// `sounds/autorun.wav` while the disk carries `sounds/Autorun.wav` [ДАН]; on POSIX the exact
+/// open fails and the intro music would silently disappear, so a missed exact open falls back
+/// to a case-insensitive match among the directory's entries.
+fn open_wav(path: &Path) -> Option<std::fs::File> {
+    if let Ok(f) = std::fs::File::open(path) {
+        return Some(f);
+    }
+    let name = path.file_name()?.to_str()?;
+    let dir = path.parent()?;
+    case_insensitive_sibling(dir, name).and_then(|p| std::fs::File::open(p).ok())
+}
+
+/// Find `name` inside `dir` comparing lowercased — the portable stand-in for the Windows
+/// filesystem's own case-insensitivity. Reads the listing, so it behaves identically on
+/// case-sensitive and case-insensitive hosts.
+fn case_insensitive_sibling(dir: &Path, name: &str) -> Option<PathBuf> {
+    let want = name.to_lowercase();
+    std::fs::read_dir(dir).ok()?.find_map(|entry| {
+        let entry = entry.ok()?;
+        let got = entry.file_name().into_string().ok()?;
+        (got.to_lowercase() == want).then(|| entry.path())
+    })
 }
 
 use std::sync::{Arc, Mutex};
@@ -259,6 +284,79 @@ mod tests {
             assert_eq!(m.next_sample(), 4.0);
             assert_eq!(m.next_sample(), 1.0, "oneshot outlives the hover");
             assert_eq!(m.next_sample(), 0.0);
+        }
+    }
+
+    mod case_fallback {
+        use super::super::*;
+
+        /// Minimal PCM WAV (RIFF/fmt/data), so the tests run on any host without game data.
+        fn tiny_wav(samples: &[i16]) -> Vec<u8> {
+            let mut b = Vec::new();
+            b.extend_from_slice(b"RIFF");
+            b.extend_from_slice(&((36 + samples.len() * 2) as u32).to_le_bytes());
+            b.extend_from_slice(b"WAVE");
+            b.extend_from_slice(b"fmt ");
+            b.extend_from_slice(&16u32.to_le_bytes());
+            b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+            b.extend_from_slice(&1u16.to_le_bytes()); // mono
+            b.extend_from_slice(&8000u32.to_le_bytes()); // rate
+            b.extend_from_slice(&16000u32.to_le_bytes()); // byte rate
+            b.extend_from_slice(&2u16.to_le_bytes()); // block align
+            b.extend_from_slice(&16u16.to_le_bytes()); // bits
+            b.extend_from_slice(b"data");
+            b.extend_from_slice(&((samples.len() * 2) as u32).to_le_bytes());
+            for s in samples {
+                b.extend_from_slice(&s.to_le_bytes());
+            }
+            b
+        }
+
+        /// Shipped data: profile.lsf says `sounds/autorun.wav`, the disk has
+        /// `sounds/Autorun.wav` [ДАН]. Windows opens it case-insensitively; on POSIX the
+        /// directory match must find it. Tested against the listing (not the FS) so it holds
+        /// on case-insensitive macOS too.
+        #[test]
+        fn finds_case_mismatched_sibling_in_listing() {
+            let dir = std::env::temp_dir().join(format!("kdr_wav_case_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("Autorun.wav"), tiny_wav(&[0])).unwrap();
+            assert_eq!(
+                case_insensitive_sibling(&dir, "autorun.wav"),
+                Some(dir.join("Autorun.wav"))
+            );
+            assert_eq!(case_insensitive_sibling(&dir, "missing.wav"), None);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// End-to-end decode through a case-mismatched path: green everywhere, load-bearing
+        /// on case-SENSITIVE filesystems (Linux) where the exact open fails without the
+        /// fallback and the intro music silently disappears.
+        #[test]
+        fn decodes_case_mismatched_wav() {
+            let dir = std::env::temp_dir().join(format!("kdr_wav_dec_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("sounds")).unwrap();
+            std::fs::write(
+                dir.join("sounds/Autorun.wav"),
+                tiny_wav(&[0, 1000, -1000, 0]),
+            )
+            .unwrap();
+            let (s, rate, ch) =
+                decode_wav(&dir.join("sounds/autorun.wav")).expect("case-insensitive open");
+            assert!(!s.is_empty() && rate == 8000 && ch == 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn missing_wav_stays_none() {
+            let dir = std::env::temp_dir().join(format!("kdr_wav_none_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("other.wav"), tiny_wav(&[0])).unwrap();
+            assert!(decode_wav(&dir.join("autorun.wav")).is_none());
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 }
