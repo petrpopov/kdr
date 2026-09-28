@@ -169,11 +169,18 @@ static void readModPage(AppContext& app, HWND page) {
 }
 
 // ---- Game page: difficulty combo (game.type) ----
+// [ДИЗ] original sub_405130 fills FOUR items: CB_ADDSTRING(0x143) x4 with the strings at
+// 0x40d404/0x40d420/0x40d438/0x40d450 (xrefs 0x4051cd/0x4051df/0x4051f0/0x405201):
+// «Розовый мир (наилегчайший)», «Жизнь в раю (легкий)», «Реальность (нормальный)»,
+// «Герои умирают первыми (тяжелый)» => game.type ∈ 0..3, default 2 (golden defaults/case0).
+inline constexpr int kNDifficulty = 4;
 static void fillDifficulty(AppContext& app, HWND page) {
     HWND cb = GetDlgItem(page, IDC_GAME_DIFFICULTY);
     SendMessageW(cb, CB_RESETCONTENT, 0, 0);
-    for (const wchar_t* s : {L"Лёгкая", L"Нормальная", L"Сложная"})
+    for (const wchar_t* s : {L"Розовый мир (наилегчайший)", L"Жизнь в раю (легкий)",
+                             L"Реальность (нормальный)", L"Герои умирают первыми (тяжелый)"})
         SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)s);
+    // [ДИЗ] sub_405300 tail: plain CB_SETCURSEL(0x14E) with the raw config value, no clamping.
     SendMessageW(cb, CB_SETCURSEL, app.cfg.getInt("game.type", 2), 0);
 }
 
@@ -231,9 +238,17 @@ void readbackPage(AppContext& app, HWND page, int dlgId) {
         readVideoPage(app, page);
     else if (dlgId == IDD_MOD)
         readModPage(app, page);
-    else if (dlgId == IDD_GAME)
-        app.cfg.setInt("game.type", (int)SendMessageW(GetDlgItem(page, IDC_GAME_DIFFICULTY),
-                                                      CB_GETCURSEL, 0, 0));
+    else if (dlgId == IDD_GAME) {
+        // [ДИЗ] the original's ONLY game.type write is sub_404EA0's WM_COMMAND branch for
+        // ctrl 1019 on notification 1 (CBN_SELENDOK): CB_GETCURSEL(0x147) of a selection the
+        // user just made, so the stored value is always a valid 0..3. There is no OK-time
+        // readback of game.type => a failed/out-of-range CB_GETCURSEL (CB_ERR = -1, e.g. a
+        // config game.type beyond the item count where CB_SETCURSEL missed) must KEEP the
+        // previous config value, never write -1 (config corruption).
+        int i = (int)SendMessageW(GetDlgItem(page, IDC_GAME_DIFFICULTY), CB_GETCURSEL, 0, 0);
+        if (i >= 0 && i < kNDifficulty)
+            app.cfg.setInt("game.type", i);
+    }
 }
 
 } // namespace options::win32
