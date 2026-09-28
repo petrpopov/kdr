@@ -25,7 +25,7 @@
       "ours": "vis_mesh::anim::MeshStateAnim",
       "exports": "16: ctor(MlObjHandle<MeshState>,MlObjHandle<MeshAnim>)/copy/dtor, update(time), makeNodeData, getCurrentTime/getDuration/getMeshAnim, RTTI, vtable",
       "ours_detail": "anim::MeshStateAnim (Rc<MeshAnim> + time) drives MeshState::apply_anim: sample tracks -> per-bone local rot/trans -> init_matrices (NO calc_obb, faithful stale OBB).",
-      "oracle": "unit (animate synthetic-MASCEV04 state, bone matrix changes); the differential anim oracle is still open -- MeshAnim needs a MASCEV04 animation repository and the shipped clips are kdgame .SKEL",
+      "oracle": "unit (animate synthetic-MAANIV01 state, bone matrix changes); the differential anim oracle is still open -- MeshAnim needs a MAANIV01 animation repository and the shipped clips are kdgame .SKEL",
       "status": "done"
     },
     {
@@ -40,8 +40,8 @@
       "class": "MeshAnim",
       "ours": "vis_mesh::anim::MeshAnim",
       "exports": "12: ctor(name,istream)/dtor, getName, getDuration, getRepository, RTTI, vtable",
-      "ours_detail": "anim::{MeshAnim, AnimTrack} + from_masce (Repository::restore a MASCEV04 repo of [Vis.AnimTrack] via vis::register_all) + keyframe sampling (lerp origin, nlerp orient). Pure reuse; the shipped .SKEL is kdgame's, deferred.",
-      "oracle": "hermetic synthetic-MASCEV04 anim load test ([Vis.AnimTrack] repo built with the vis crate)",
+      "ours_detail": "anim::{MeshAnim, AnimTrack} + from_masce (Repository::restore a MAANIV01 repo of [Vis.AnimTrack] via vis::register_all; tag per ctor @0x1000A710 [ДИЗ]) + keyframe sampling (lerp origin, nlerp orient). Pure reuse; the shipped .SKEL is kdgame's, deferred.",
+      "oracle": "hermetic synthetic-MAANIV01 anim load test ([Vis.AnimTrack] repo built with the vis crate)",
       "status": "done"
     },
     {

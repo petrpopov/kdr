@@ -74,10 +74,10 @@ impl AnimMgr {
     pub fn new() -> Self {
         AnimMgr::default()
     }
-    /// Load `bytes` as a `MASCEV04` animation repository, cache under `name`, return the handle.
+    /// Load `bytes` as a `MAANIV01` animation repository, cache under `name`, return the handle.
     ///
     /// # Errors
-    /// [`AnimLoadError`] if `bytes` is not a well-formed `MASCEV04` animation repository.
+    /// [`AnimLoadError`] if `bytes` is not a well-formed `MAANIV01` animation repository.
     pub fn embed_anim(&mut self, name: &str, bytes: &[u8]) -> Result<Rc<MeshAnim>, AnimLoadError> {
         let anim = Rc::new(MeshAnim::from_masce(bytes)?);
         self.anims.insert(name.to_string(), Rc::clone(&anim));
@@ -87,7 +87,7 @@ impl AnimMgr {
     ///
     /// # Errors
     /// [`AnimMgrError::NotFound`] if `src` has no bytes for `path`; [`AnimMgrError::Parse`] if those
-    /// bytes are not a well-formed `MASCEV04` animation repository.
+    /// bytes are not a well-formed `MAANIV01` animation repository.
     pub fn load_anim(
         &mut self,
         path: &str,

@@ -1,7 +1,7 @@
-//! `Vis::MeshAnim` (RECON §2) — a loaded animation asset: its own `MASCEV04` `Storage::Repository`
+//! `Vis::MeshAnim` (RECON §2) — a loaded animation asset: its own `MAANIV01` `Storage::Repository`
 //! of `[Vis.AnimTrack]` objects (RECON §2: "`MeshAnim` = its own `Storage::Repository` of
 //! `AnimTrack`s"). PURE REUSE of `storage` + `vis::animtrack::AnimTrack` — NOT a bespoke byte parser.
-//! The shipped `.SKEL` is kdgame's raw format (kdgame converts it to `MASCEV04` before `vis_mesh` sees
+//! The shipped `.SKEL` is kdgame's raw format (kdgame converts it to `MAANIV01` before `vis_mesh` sees
 //! it); that conversion + the `.SKEL` parser are deferred to the kdgame port. `MeshStateAnim` (Task
 //! 12) drives a `MeshState` from these tracks.
 
@@ -11,10 +11,13 @@ use storage::StorageError;
 use vis::algebra::{Point3, Quaternion, Vector3};
 use vis::animtrack::AnimTrack as VisAnimTrack;
 
-/// The `Storage::Repository` tag an animation file carries — the same `MASCEV04` Storage format as a
-/// mesh repo (RECON §2/§3). The exact anim-repo tag is confirmable once the kdgame converter exists;
-/// `MASCEV04` is the format the ported Storage stack round-trips.
-pub const ANIM_TAG: &str = "MASCEV04";
+/// The `Storage::Repository` tag an animation repository carries: `MAANIV01`. The original's
+/// `MeshAnim` ctor (vis_mesh.dll @0x1000A710, image base 0x10000000) constructs its inner
+/// repository as `Storage::Repository::Repository(this+0x10, "MAANIV01")` [ДИЗ] — the ANIM repo
+/// tag is NOT the mesh repo's `MASCEV04` (mesh.rs `MASCE_TAG`), even though both use the same
+/// Storage container format. No `MAANIV01` file ships (0 in the delivery); verified against the
+/// ctor, not data.
+pub const ANIM_TAG: &str = "MAANIV01";
 
 /// One node's runtime animation track: origin (translation) + orient (rotation) keyframes. Converted
 /// from `vis::animtrack::AnimTrack` (whose keys carry `u32` tick times) to `f32` times for
@@ -110,7 +113,7 @@ fn nlerp(a: Quaternion, b: Quaternion, f: f32) -> Quaternion {
     Quaternion(q)
 }
 
-/// A loaded animation asset (a `MASCEV04` repository of `[Vis.AnimTrack]`s).
+/// A loaded animation asset (a `MAANIV01` repository of `[Vis.AnimTrack]`s).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeshAnim {
     pub name: String,
@@ -118,19 +121,19 @@ pub struct MeshAnim {
     pub tracks: Vec<AnimTrack>,
 }
 
-/// Failure to load an animation: the underlying `MASCEV04` `Repository::restore` failed.
+/// Failure to load an animation: the underlying `MAANIV01` `Repository::restore` failed.
 #[derive(Debug)]
 pub enum AnimLoadError {
     Restore(StorageError),
 }
 
 impl MeshAnim {
-    /// Load an animation from `MASCEV04` `Storage::Repository` bytes: restore the `[Vis.AnimTrack]`
+    /// Load an animation from `MAANIV01` `Storage::Repository` bytes: restore the `[Vis.AnimTrack]`
     /// objects through the typed registry, then wrap them (RECON §2). The asset `name` is set by the
     /// caller (`AnimMgr::embed_anim`); the repo carries no top-level name.
     ///
     /// # Errors
-    /// [`AnimLoadError::Restore`] if the byte stream is not a well-formed `MASCEV04` repository.
+    /// [`AnimLoadError::Restore`] if the byte stream is not a well-formed `MAANIV01` repository.
     pub fn from_masce(bytes: &[u8]) -> Result<MeshAnim, AnimLoadError> {
         let mut reg = Registry::new();
         vis::register_all(&mut reg);
@@ -139,7 +142,7 @@ impl MeshAnim {
         Ok(MeshAnim::from_repository(&repo))
     }
 
-    /// Build from an already-restored `MASCEV04` animation repository: one runtime `AnimTrack` per
+    /// Build from an already-restored `MAANIV01` animation repository: one runtime `AnimTrack` per
     /// `[Vis.AnimTrack]`; `duration` = the max keyframe time across all tracks.
     #[must_use]
     pub fn from_repository(repo: &Repository) -> MeshAnim {
@@ -204,7 +207,7 @@ mod tests {
     use mll_core::io::ObinStream;
     use vis::animtrack::Key;
 
-    /// Build a `MASCEV04` animation repo (one `[Vis.AnimTrack]`) with the `vis` crate -> bytes.
+    /// Build a `MAANIV01` animation repo (one `[Vis.AnimTrack]`) with the `vis` crate -> bytes.
     fn synth_anim_bytes() -> Vec<u8> {
         let mut reg = Registry::new();
         vis::register_all(&mut reg);
@@ -264,8 +267,17 @@ mod tests {
     }
 
     #[test]
+    fn anim_repo_tag_is_maaniv01() {
+        // [ДИЗ] vis_mesh.dll MeshAnim ctor @0x1000A710 (image base 0x10000000) builds its inner
+        // repository as Storage::Repository::Repository(this+0x10, "MAANIV01") — pinned by this
+        // constant, distinct from the mesh repo tag MASCEV04.
+        assert_eq!(ANIM_TAG, "MAANIV01");
+        assert_ne!(ANIM_TAG, crate::mesh::MASCE_TAG);
+    }
+
+    #[test]
     fn from_masce_loads_a_synthetic_anim_repo() {
-        // Real-format MASCEV04 anim repo ([Vis.AnimTrack]) built with the vis crate — the hermetic
+        // Real-format MAANIV01 anim repo ([Vis.AnimTrack]) built with the vis crate — the hermetic
         // stand-in for a real .masce anim (none ship; .SKEL is kdgame's — Grounded fact 5).
         let anim = MeshAnim::from_masce(&synth_anim_bytes()).unwrap();
         assert_eq!(anim.tracks.len(), 1);
