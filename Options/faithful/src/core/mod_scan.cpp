@@ -99,7 +99,9 @@ void parseInfo(const fs::path& path, ModInfo& m) {
 
 std::vector<ModInfo> scanMods(const std::string& baseDir) {
     std::vector<ModInfo> mods;
-    mods.push_back({"", "(без модификации)", "", ""}); // leading "no mod" entry (UTF-8 literal)
+    // Leading "no mod" entry. [ДИЗ] label string `<нет>` @0x40d758, xref @0x408449 inside the
+    // mod scan (sub_408380) — the original never had "(без модификации)".
+    mods.push_back({"", "<нет>", "", ""});
 
     std::error_code ec;
     const fs::path root = fs::u8path(baseDir) / "Mods";

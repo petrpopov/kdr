@@ -14,6 +14,12 @@ int main(int argc, char** argv) {
         std::puts("missing 'no mod' entry");
         return 1;
     }
+    // [ДИЗ] the leading entry's label in the original is `<нет>` (string @0x40d758,
+    // xref @0x408449 in sub_408380) — not "(без модификации)".
+    if (mods[0].name != "<нет>") {
+        std::printf("no-mod label=%s\n", mods[0].name.c_str());
+        return 1;
+    }
     bool found = false;
     for (const auto& m : mods) {
         if (m.dir == "DemoMod") {
