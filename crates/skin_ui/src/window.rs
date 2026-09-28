@@ -481,6 +481,36 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 }
 "#;
 
+/// Top-left position that centers a `window_size` window on a `monitor_size` screen.
+///
+/// The original StartUp.exe centers the launcher at creation [ДИЗ sub_41CEF0]:
+/// `x = (GetSystemMetrics(SM_CXFULLSCREEN=16) − w) >> 1`, `y = (SM_CYFULLSCREEN=17 − h) >> 1`,
+/// handed straight to `CreateWindowExA`. Sizes are the window's physical pixels and the
+/// monitor's full size. A window larger than the screen clamps to (0,0) instead of the
+/// original's negative coordinates — a port convenience for degenerate tiling cases.
+#[must_use]
+pub fn centered_position(monitor_size: (u32, u32), window_size: (u32, u32)) -> (i32, i32) {
+    let x = monitor_size.0.saturating_sub(window_size.0) / 2;
+    let y = monitor_size.1.saturating_sub(window_size.1) / 2;
+    (x as i32, y as i32)
+}
+
+/// Position `window` at the center of its current monitor; fallback: the primary one (the
+/// original's `GetSystemMetrics` is primary-screen by definition). No-op without a monitor.
+fn center_on_monitor(window: &Window, el: &ActiveEventLoop) {
+    let Some(monitor) = window.current_monitor().or_else(|| el.primary_monitor()) else {
+        return;
+    };
+    let size = window.inner_size();
+    let (x, y) = centered_position(
+        (monitor.size().width, monitor.size().height),
+        (size.width, size.height),
+    );
+    window.set_outer_position(winit::dpi::Position::Physical(
+        winit::dpi::PhysicalPosition::new(x, y),
+    ));
+}
+
 /// Open the skinned window and run the event loop until a fired action returns `Flow::Close`
 /// (or the OS requests close). Blocks the calling thread.
 pub fn run<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow>(
@@ -562,6 +592,10 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
             .with_window_icon(icon)
             .with_inner_size(winit::dpi::LogicalSize::new(w, h));
         let window = Arc::new(el.create_window(attrs).expect("window"));
+        // The original centers the launcher at creation [ДИЗ sub_41CEF0]; winit otherwise
+        // leaves the placement to the OS. HiDPI note: `inner_size` is PHYSICAL, matching the
+        // monitor's physical size, so the arithmetic is scale-independent.
+        center_on_monitor(&window, el);
 
         // macOS Dock icon: winit's window icon is a no-op here, so drive AppKit directly.
         #[cfg(target_os = "macos")]
@@ -1586,6 +1620,28 @@ fn set_macos_dock_icon(png: &[u8]) {
         unsafe {
             NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&img));
         }
+    }
+}
+
+#[cfg(test)]
+mod centering_tests {
+    use super::centered_position;
+
+    /// The original's arithmetic [ДИЗ sub_41CEF0]: (screen − window) >> 1 per axis.
+    #[test]
+    fn centers_a_window_on_the_screen() {
+        assert_eq!(centered_position((1920, 1080), (800, 600)), (560, 240));
+        // the actual launcher skin (556×487) on a common laptop panel
+        assert_eq!(centered_position((1440, 900), (556, 487)), (442, 206));
+    }
+
+    /// Odd differences floor (the original's `>> 1`), and an oversized window clamps to the
+    /// origin instead of the original's negative coordinates.
+    #[test]
+    fn odd_differences_floor_and_oversized_clamps_to_origin() {
+        assert_eq!(centered_position((100, 90), (41, 40)), (29, 25));
+        assert_eq!(centered_position((600, 400), (800, 300)), (0, 50));
+        assert_eq!(centered_position((0, 0), (800, 600)), (0, 0));
     }
 }
 
