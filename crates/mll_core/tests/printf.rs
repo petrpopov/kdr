@@ -75,3 +75,63 @@ fn string_precision_utf8_no_panic() {
     assert_eq!(got, "h");
     assert!("héllo".starts_with(&got));
 }
+
+// %g/%G ground truth was captured value-for-value from the ORIGINAL mll_core.dll under wine
+// (oracle/harness/direct_call, 2026-09-28). The ONLY adjustment vs the captured bytes is the
+// documented exponent-width divergence: the original prints 3 exponent digits (`1.23457e+006`,
+// `1e-005`), the port prints a 2-digit minimum (`1.23457e+06`, `1e-05`) — KNOWN_DIVERGENCES.md.
+#[test]
+fn g_style_selection_and_zero_stripping() {
+    // |x| >= 1e6 → e-style; below → f-style with stripped trailing zeros.
+    assert_eq!(sprintf("%g", &[Arg::F64(1234567.0)]), "1.23457e+06");
+    assert_eq!(sprintf("%g", &[Arg::F64(123456.0)]), "123456");
+    assert_eq!(sprintf("%g", &[Arg::F64(12345.678)]), "12345.7");
+    // X = -4 boundary stays f-style; X = -5 switches to e-style.
+    assert_eq!(sprintf("%g", &[Arg::F64(0.0001)]), "0.0001");
+    assert_eq!(sprintf("%g", &[Arg::F64(0.00001)]), "1e-05");
+    // Trailing zeros removed; the point goes when no fraction survives.
+    assert_eq!(sprintf("%g", &[Arg::F64(1.0)]), "1");
+    assert_eq!(sprintf("%g", &[Arg::F64(100.0)]), "100");
+    assert_eq!(sprintf("%g", &[Arg::F64(2.5)]), "2.5");
+    assert_eq!(sprintf("%g", &[Arg::F64(0.0)]), "0");
+    // %G uppercases E; the sign leads, zeros stripped.
+    assert_eq!(sprintf("%G", &[Arg::F64(1234567.0)]), "1.23457E+06");
+    assert_eq!(sprintf("%g", &[Arg::F64(-0.000012345)]), "-1.2345e-05");
+}
+
+#[test]
+fn g_precision() {
+    // P=3: the style switch is P > X (strictly), so X=3 already goes e-style.
+    assert_eq!(sprintf("%.3g", &[Arg::F64(1234.5)]), "1.23e+03");
+    assert_eq!(sprintf("%.3g", &[Arg::F64(123.4)]), "123");
+    assert_eq!(sprintf("%.3g", &[Arg::F64(0.00012345)]), "0.000123");
+    assert_eq!(sprintf("%.3g", &[Arg::F64(0.000012345)]), "1.23e-05");
+    assert_eq!(sprintf("%.3g", &[Arg::F64(0.0123456)]), "0.0123");
+    assert_eq!(sprintf("%.3g", &[Arg::F64(0.5)]), "0.5");
+    // Precision 0 is taken as 1 (C99).
+    assert_eq!(sprintf("%.0g", &[Arg::F64(42.0)]), "4e+01");
+    // '#' keeps the trailing zeros and the decimal point.
+    assert_eq!(sprintf("%#g", &[Arg::F64(1.0)]), "1.00000");
+    // High precision keeps f-style for X=0 and round-trips all 17 digits.
+    assert_eq!(
+        sprintf("%.17g", &[Arg::F64(std::f64::consts::PI)]),
+        "3.1415926535897931"
+    );
+}
+
+#[test]
+fn g_magnitude_bump_through_rounding() {
+    // X is the exponent AFTER rounding to P digits: 999999.9 rounds to 1.00000e+06 (X=6) →
+    // e-style with stripped zeros, while 999999.4 stays X=5 → f-style.
+    assert_eq!(sprintf("%g", &[Arg::F64(999999.9)]), "1e+06");
+    assert_eq!(sprintf("%g", &[Arg::F64(999999.4)]), "999999");
+    assert_eq!(sprintf("%g", &[Arg::F64(9999999.0)]), "1e+07");
+}
+
+#[test]
+fn g_width_and_zero_flag() {
+    assert_eq!(sprintf("%12g", &[Arg::F64(0.0001)]), "      0.0001");
+    assert_eq!(sprintf("%-12g", &[Arg::F64(0.0001)]), "0.0001      ");
+    // The 0 flag zero-pads %g after the sign (C99 includes g/G; original: `00000.0001`).
+    assert_eq!(sprintf("%010g", &[Arg::F64(0.0001)]), "00000.0001");
+}

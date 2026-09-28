@@ -211,9 +211,48 @@ fn format_one(
             format!("{}{}", sign(v.is_sign_negative() && v != 0.0), s)
         }
         'g' | 'G' => {
+            // C99 %g/%G with MSVCR110 semantics, value-for-value captured from the ORIGINAL
+            // mll_core.dll under wine (oracle/harness/direct_call):
+            //   P = precision (default 6; 0 taken as 1). Let X be the exponent of the value
+            //   ROUNDED to P significant digits. If P > X >= -4: %f style with precision
+            //   P-1-X; otherwise %e style with precision P-1. Unless `#` is given, trailing
+            //   fractional zeros (and then a bare '.') are removed. Rounding can bump the
+            //   magnitude (999999.9 -> 1.00000e+06, X=6 -> e-style: original prints `1e+006`).
+            // The exponent keeps the port's documented 2-digit minimum; the original prints
+            // 3 digits (`1.23457e+006`) — see KNOWN_DIVERGENCES.
             let v = take_f64(args, ai);
-            let s = format!("{}", v.abs()); // Rust's shortest repr — close enough for %g
-            format!("{}{}", sign(v.is_sign_negative() && v != 0.0), s)
+            let a = v.abs();
+            if !a.is_finite() {
+                // Not reachable from engine format strings and not golden-covered; match the
+                // other float arms' fallback (Rust's `inf`/`NaN` repr) instead of panicking in
+                // the exponent parse below.
+                return format!("{}{}", sign(v.is_sign_negative() && v != 0.0), a);
+            }
+            let p: i64 = match prec {
+                None => 6,
+                Some(0) => 1,
+                Some(p) => p as i64,
+            };
+            // Scientific with P significant digits (p-1 fraction digits). This single rounding
+            // both yields X (exponent AFTER rounding to P digits — the decision C makes) and is
+            // reused verbatim as the e-style body. The f-style branch formats at precision
+            // P-1-X, which cuts the decimal expansion at exactly the same P-th significant
+            // digit, so both branches show identical digits.
+            let sci = format!("{:.*e}", (p - 1) as usize, a);
+            let x: i32 = sci[sci.find('e').expect("e-notation") + 1..]
+                .parse()
+                .expect("exponent digits");
+            let x = x as i64;
+            let raw = if p > x && x >= -4 {
+                format!("{:.*}", (p - 1 - x) as usize, a)
+            } else {
+                fixup_exp(&sci, conv == 'G')
+            };
+            format!(
+                "{}{}",
+                sign(v.is_sign_negative() && v != 0.0),
+                strip_g_zeros(&raw, alt)
+            )
         }
         's' => {
             let s = match args.get(*ai) {
@@ -271,6 +310,23 @@ fn fixup_exp(s: &str, upper: bool) -> String {
     format!("{mant}{e}{sign}{:0>2}", digits)
 }
 
+/// `%g`/`%G` tail: remove trailing fractional zeros and then a bare trailing '.', unless `#`
+/// (C99: `#` keeps them so the decimal point is always visible). Only the mantissa is touched —
+/// an exponent suffix (`e+06`) is preserved verbatim.
+fn strip_g_zeros(s: &str, alt: bool) -> String {
+    if alt {
+        return s.to_string();
+    }
+    let end = s.find(['e', 'E']).unwrap_or(s.len());
+    let (head, tail) = s.split_at(end);
+    if !head.contains('.') {
+        return s.to_string();
+    }
+    let stripped = head.trim_end_matches('0');
+    let head = stripped.strip_suffix('.').unwrap_or(stripped);
+    format!("{head}{tail}")
+}
+
 fn pad(body: String, width: usize, minus: bool, zero: bool, conv: char) -> String {
     if body.len() >= width {
         return body;
@@ -281,7 +337,7 @@ fn pad(body: String, width: usize, minus: bool, zero: bool, conv: char) -> Strin
     } else if zero
         && matches!(
             conv,
-            'd' | 'i' | 'u' | 'x' | 'X' | 'o' | 'f' | 'F' | 'e' | 'E'
+            'd' | 'i' | 'u' | 'x' | 'X' | 'o' | 'f' | 'F' | 'e' | 'E' | 'g' | 'G'
         )
     {
         // zero-pad after any sign/prefix
