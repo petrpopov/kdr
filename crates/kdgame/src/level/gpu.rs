@@ -2973,6 +2973,12 @@ pub struct GpuLevel {
     /// оставался на экране — владелец видел изнутри собственную голову. Реестр `REGLAMENT` §6,
     /// дефект того же класса, что и «пуш ушёл по индексу `70`, которого в списке рисуемых нет».
     hidden_character: Option<usize>,
+    /// ⭐ п.32 аудита (туман войны): РИСУЕМЫЕ тела, которых сторона игрока ещё ни разу не видела
+    /// на этой карте, — их кадр не рисует ни в проходе тел, ни в тенях. Ставит сцена КАЖДЫЙ кадр
+    /// ([`Self::set_unseen_characters`]), как и все «содержимое кадра»-пуши; список читается в
+    /// [`Self::render`] на месте, отдельного pending-а ему не нужно — сравнивать не с чем, состав
+    /// множества меняется только событиями видимости.
+    unseen_characters: std::collections::HashSet<usize>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -3519,6 +3525,7 @@ impl GpuLevel {
             pending_character_stance_pools: Vec::new(),
             pending_character_held_kinds: Vec::new(),
             hidden_character: None,
+            unseen_characters: std::collections::HashSet::new(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -3898,9 +3905,13 @@ impl GpuLevel {
         // own doc), so this runs after the population update above, on the same clock. `shadow_pass`
         // only ever exists alongside a `character_pass` (`Self::create`'s own gating), so this
         // pattern match is defensive rather than a real "one without the other" case.
+        //
+        // ⭐ п.32 (туман войны): сет невидимых приходит теням ЗДЕСЬ, до их `update` — вырожденные
+        // квады строятся в нём же, и отдельного места «применить» тени не имеют.
         if let (Some(shadows), Some(characters)) =
             (self.shadow_pass.as_mut(), self.character_pass.as_ref())
         {
+            shadows.set_unseen(self.unseen_characters.clone());
             shadows.update(frame.queue, characters, clock_seconds);
         }
         // M5.3: consumes whatever `Self::set_grid_overlay` queued since the last `render` call --
@@ -3975,10 +3986,13 @@ impl GpuLevel {
                             // ⭐ M8 (A) ≙ `sub_445B70`: the body the camera is inside is not
                             // drawn. The original reads the camera for exactly this too — that
                             // function's whole body is `camera mode == 2 && mesh == dword_70E844`.
-                            characters.draw(
+                            // ⭐ п.32: тем же списком кадр не рисует НЕЗАМЕЧЕННЫХ врагов —
+                            // множество одно на проход тел и теней (`Self::set_unseen_characters`).
+                            characters.draw_with_hidden(
                                 &mut pass,
                                 &self.camera_bind_group,
                                 self.hidden_character,
+                                &self.unseen_characters,
                             );
                         }
                         // Shadows right after the bodies that cast them and before the transparent
@@ -4369,6 +4383,22 @@ impl GpuLevel {
     #[must_use]
     pub fn hidden_character(&self) -> Option<usize> {
         self.hidden_character
+    }
+
+    /// ⭐ п.32 аудита (туман войны): РИСУЕМЫЕ тела, которых кадр НЕ рисует — враги, ещё не
+    /// замеченные стороной игрока на этой карте. Ставится КАЖДЫЙ кадр (состав — живое состояние
+    /// видимости), применяется в [`Self::render`]: проход тел
+    /// ([`SkinPass::draw_with_hidden`]) и тени ([`ShadowPass::set_unseen`]) читают одно и то же
+    /// множество. «Чёрных клеток» тумана НЕТ — гейт только сущностей, как у оригинала.
+    pub fn set_unseen_characters(&mut self, drawn: &[usize]) {
+        self.unseen_characters = drawn.iter().copied().collect();
+    }
+
+    /// Что сейчас в тумане ([`Self::set_unseen_characters`]) — диагностический шов: приёмка
+    /// тумана мерит множество, не пиксели.
+    #[must_use]
+    pub fn unseen_characters(&self) -> &std::collections::HashSet<usize> {
+        &self.unseen_characters
     }
 
     /// Which kind body `index` is holding as a prop right now — `None` for an empty hand, and for

@@ -673,3 +673,76 @@ fn a_shadow_follows_the_body_that_climbed_to_another_height() {
          подъём {CLIMB}"
     );
 }
+
+/// ⭐ п.32 аудита (туман войны): тень невидимого врага вырождается. Реальная популяция `h_house`,
+/// реальные силуэты — тело №0 прячут в туман ([`ShadowPass::set_unseen`]), и его квад падает в
+/// нулевые полуразмеры (нулевая площадь — ни одного пикселя при том же одиночном draw-вызове),
+/// остальные тени живут; туман сняли — ближайшая пересборка возвращает силуэт.
+#[test]
+fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
+    assert!(
+        prepared.characters.len() >= 2,
+        "h_house places several bodies -- туман одного не должен трогать другого"
+    );
+
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let camera_layout = test_camera_layout(&device);
+    let texture = DecodedTexture::checkerboard();
+    let (mut skin, mut shadows) =
+        population_passes(&device, &queue, &camera_layout, prepared, &texture);
+
+    skin.update(&queue, 0.0);
+    shadows.update(&queue, &skin, 0.0);
+    let (hu, hv) = shadows.quad_half_extents(0);
+    assert!(
+        hu > 0.0 && hv > 0.0,
+        "предусловие: у видимого тела реальный силуэт ({hu}, {hv})"
+    );
+
+    // Туман: тело №0 скрыто, секунда -- заведомо за периодом пересборки (0.1 в этой обвязке).
+    shadows.set_unseen([0].into_iter().collect());
+    shadows.update(&queue, &skin, 1.0);
+    assert_eq!(
+        shadows.quad_half_extents(0),
+        (0.0, 0.0),
+        "квад скрытого тела вырожден -- нулевая площадь, ни одного пикселя"
+    );
+    let (other_u, other_v) = shadows.quad_half_extents(1);
+    assert!(
+        other_u > 0.0 && other_v > 0.0,
+        "соседняя тень туманом не тронута ({other_u}, {other_v})"
+    );
+    // Все шесть вершин скрытого квада — одна точка: вырожденность не только в полуразмерах.
+    let hidden: Vec<[f32; 3]> = shadows
+        .vertices()
+        .iter()
+        .filter(|vertex| vertex.layer == 0)
+        .map(|vertex| vertex.position)
+        .collect();
+    assert_eq!(hidden.len(), 6, "у квада шесть вершин");
+    assert!(
+        hidden.iter().all(|position| *position == hidden[0]),
+        "вершины вырожденного квада совпадают: {hidden:?}"
+    );
+
+    // Туман сняли -- ближайший срок пересборки возвращает силуэт.
+    shadows.set_unseen(Default::default());
+    shadows.update(&queue, &skin, 2.0);
+    let (hu, hv) = shadows.quad_half_extents(0);
+    assert!(
+        hu > 0.0 && hv > 0.0,
+        "увиденное тело возвращает тень ({hu}, {hv})"
+    );
+}

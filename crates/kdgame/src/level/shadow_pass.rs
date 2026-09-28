@@ -605,6 +605,9 @@ pub struct ShadowPass {
     /// `system.video.shadowrate`'s base period (`crate::core::config::VideoConfig::shadow_rate`,
     /// module doc's "Throttling" section).
     shadow_rate: f32,
+    /// ⭐ п.32 аудита (туман войны): индексы тел (нумерация [`SkinPass`]), чья тень вырождена —
+    /// ставит [`GpuLevel::render`] из [`Self::set_unseen`] перед [`Self::update`].
+    unseen: std::collections::HashSet<usize>,
     /// `sub_43D2E0`'s own projection axes (`light_basis(LIGHT_DIR)`), cached rather than
     /// recomputed every rebuild since the light direction is a level-independent constant.
     light_u: Vec3,
@@ -809,6 +812,8 @@ impl ShadowPass {
             shadow_rate,
             light_u,
             light_v,
+            // ⭐ п.32: пусто, пока кадр не сказал, кого прятать ([`Self::set_unseen`]).
+            unseen: std::collections::HashSet::new(),
         }
     }
 
@@ -928,6 +933,26 @@ impl ShadowPass {
     pub fn update(&mut self, queue: &wgpu::Queue, characters: &SkinPass, now: f32) {
         self.vertices.clear();
         for index in 0..self.states.len() {
+            // ⭐ п.32 аудита (туман войны): тень невидимого врага вырождается в точку — одна
+            // нулевая площадь, ни одного пикселя, при ТОМ ЖЕ одиночном draw-вызове
+            // ([`Self::draw`] рисует весь буфер одним диапазоном). Пересборку силуэта скрытому
+            // не делаем: увидели — ближайший срок (`shadow_rate`) вернёт всё как было.
+            if self.unseen.contains(&index) {
+                let ground = self.states[index].corners[0];
+                self.states[index].corners = [ground; 4];
+                self.states[index].half_extents = (0.0, 0.0);
+                for (_triangle_corner, uv) in
+                    SHADOW_TRIANGLE_CORNERS.iter().zip(SHADOW_TRIANGLE_UVS)
+                {
+                    self.vertices.push(ShadowVertex {
+                        position: ground.to_array(),
+                        uv,
+                        color: [1.0, 1.0, 1.0, SHADOW_ALPHA],
+                        layer: index as u32,
+                    });
+                }
+                continue;
+            }
             let due = self.states[index]
                 .last_update
                 .is_none_or(|last| now - last >= self.shadow_rate);
@@ -947,6 +972,13 @@ impl ShadowPass {
         if !self.vertices.is_empty() {
             queue.write_buffer(&self.vertex, 0, bytemuck::cast_slice(&self.vertices));
         }
+    }
+
+    /// ⭐ п.32 аудита (туман войны): тела, чью тень НЕ рисуем — тот же набор, что
+    /// [`super::skin_pass::SkinPass::draw_with_hidden`] прячет в проходе тел. «Вызывающий кладёт,
+    /// [`Self::update`] заливает» — контракт всех проходов; сет читается до вырождения квада.
+    pub fn set_unseen(&mut self, unseen: std::collections::HashSet<usize>) {
+        self.unseen = unseen;
     }
 
     /// One due character's rebuild (`sub_43F230`): re-measure the bound, re-rasterize the

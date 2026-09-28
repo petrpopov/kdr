@@ -10447,6 +10447,10 @@ impl GameScene {
         scratch.extend(
             self.bodies_on_map()
                 .filter(|&(number, _)| Some(number) != camera_body)
+                // ⭐ п.32 (туман войны): незамеченный враг не попадает и под КУРСОР — его нет в
+                // кадре, и невидимый цилиндр наведения был бы чистой путаницей (то же правило,
+                // каким торговец когда-то исключался из пика: нет фигуры — нет наведения).
+                .filter(|&(number, _)| !self.fog_hides_body(number))
                 .map(|(number, placement)| BodyCandidate {
                     id: number as u32,
                     base: placement.position,
@@ -10467,6 +10471,10 @@ impl GameScene {
                 .filter(|corpse| corpse.display().orphaned)
                 .filter(|corpse| self.try_body(corpse.was_number()).is_none())
                 .filter(|corpse| Some(corpse.was_number()) != camera_body)
+                // ⭐ п.32 (туман войны): труп врага, которого отряд ни разу не видел ЖИВЫМ, из
+                // кадра скрыт вместе с телом — и пиком не находится. Виденный и убитый остаётся
+                // кликабельным: память «уже видели» не чистится ни смертью, ни потерей LoS.
+                .filter(|corpse| !self.fog_hides_body(corpse.was_number()))
                 .map(|corpse| BodyCandidate {
                     id: corpse.was_number() as u32,
                     base: corpse.display().position,
@@ -15193,6 +15201,11 @@ impl GameScene {
             if placement.is_gone() || placement.display_name.is_empty() {
                 continue;
             }
+            // ⭐ п.32 (туман войны): подпись подписывает ТО, ЧТО НАРИСОВАНО — незамеченный враг
+            // в кадре отсутствует, и имени над пустым местом быть не может.
+            if self.fog_hides_body(index) {
+                continue;
+            }
             let point = Vec3::new(
                 placement.position[0],
                 placement.position[1],
@@ -15209,6 +15222,47 @@ impl GameScene {
             out.push((index, placement.display_name.clone(), colour, x, y));
         }
         out
+    }
+
+    /// ⭐ п.32 аудита (§A4b): туман войны — РЕНДЕР-ГЕЙТ незамеченных врагов.
+    ///
+    /// Замер владельца: «на картах видно всех врагов и NPC, так в ориге не бывает». До этой правки
+    /// порт рисовал ВСЕ тела всегда (аудит §A4: «в порту нет ни одного места скрытия»). Гейт:
+    /// враждебное тело ([`Self::is_hostile_to_player`]), которое отряд ЕЩЁ НИ РАЗУ не видел на
+    /// этой карте, не рисуется — ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком.
+    ///
+    /// Память — [`Self::ever_seen_hostiles`] (KDR-92: «уже видели», ≙ ключи матрицы видимости
+    /// оригинала): она НЕ чистится при потере прямой видимости, поэтому «увиденный однажды
+    /// рисуется и дальше» — то же «уже известные префилятся», что аудит §A4 читает у оригинала
+    /// (`sub_554EF0`/`sub_5556A0`, обход строки матрицы), и та же память, которой живёт список
+    /// значков KDR-94 («потеря видимости значок НЕ снимает»). Видимость пересчитывает
+    /// [`Self::observe_squad_sight`] раз в кадр.
+    ///
+    /// ⛔ Только ВРАЖДЕБНЫЕ: у сройки/гражданских/торговцев гейта нет — значки-то оригинал ведёт
+    /// только по врагам (`EnemyIconMgr`), и корпус не даёт ни одного места, где мирного прятали бы
+    /// от рендера. Труп незамеченного врага тоже скрыт (единое правило по номеру тела);
+    /// увиденный и убитый остаётся в кадре — память не чистится.
+    ///
+    /// ⚠️ Точный механизм «матрица → отрисовка» у оригинала корпусом не пинуется (ренер-гейт
+    /// `sub_443EA0` читает `+584`/`+585`, чьи писатели — спавн/смерть/сцена); поведение задано
+    /// решением владельца по аудиту §A4/п.32 — «не рисовать невиданных», без «чёрных клеток»
+    /// тумана (только гейт сущностей).
+    #[must_use]
+    fn fog_hidden_characters(&self) -> Vec<usize> {
+        self.bodies()
+            .filter(|(index, _)| {
+                self.is_hostile_to_player(*index) && !self.ever_seen_hostiles.contains(index)
+            })
+            .filter_map(|(index, _)| self.drawn_body(index))
+            .collect()
+    }
+
+    /// Тот же вопрос по индексу РАЗМЕЩЕНИЯ (не рисуемого) — для пика и подписей, которые ходят
+    /// номерами сущностей. Двойной перевод ([`Self::drawn_body`]) не нужен: тезка без рисуемого
+    /// тела всё равно не попадёт в кадр.
+    #[must_use]
+    fn fog_hides_body(&self, index: usize) -> bool {
+        self.is_hostile_to_player(index) && !self.ever_seen_hostiles.contains(&index)
     }
 
     /// ⭐ M8 block 4: a left click that landed on the interface, dispatched the original's way —
@@ -21221,6 +21275,15 @@ impl GameScene {
     /// списка-состояния между мутациями мира.
     pub fn debug_observe_squad_sight(&mut self) {
         self.observe_squad_sight();
+    }
+
+    /// ⭐ п.32 test seam: пометить тело «отряд уже видел» (память тумана
+    /// [`Self::ever_seen_hostiles`]) БЕЗ реального прохода зрения — для тестов, мерящих
+    /// механику, ортогональную туману (маски курсора, посадку, подписи), на врагах,
+    /// стоящих вне зоны видимости отряда. Живая игра пишет ту же память только событием
+    /// зрения ([`Self::observe_squad_sight`]); шов не обходит НИКАКОЙ другой гейт.
+    pub fn debug_mark_ever_seen(&mut self, number: usize) {
+        self.ever_seen_hostiles.insert(number);
     }
 
     /// M5.5b test/capture hook: advances [`Self::active_movement`] by `dt` seconds without going
@@ -46871,6 +46934,10 @@ impl GpuScene for GameScene {
                 points: cone.points,
             })
             .collect();
+        // ⭐ п.32 (туман войны): состав кадра считают ДО мутабельного займа GPU — враги, которых
+        // отряд ещё не видел; проход тел и теней читает одно множество
+        // ([`GpuLevel::set_unseen_characters`]).
+        let fog_hidden = self.fog_hidden_characters();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by the cache-key miss above
             // and by every layer-content change, cleared here once acted on.
@@ -46927,6 +46994,9 @@ impl GpuScene for GameScene {
                 gpu.set_character_held_kind_override(index, kind);
             }
             gpu.set_hidden_character(hidden_character);
+            // ⭐ п.32 (туман войны): враги, которых отряд ещё не видел. КАЖДЫЙ кадр, как весь
+            // «телесный» пуш выше.
+            gpu.set_unseen_characters(&fog_hidden);
             // ⭐ KDR-97: то же контракт «вызывающий кладёт, `render` заливает». Детали
             // пушатся КАЖДЫЙ кадр, а не по флагу: пересборка уровня роняет `GpuLevel`,
             // и следующий кадр сам восстанавливает оверрайды — как у тел выше.
@@ -48222,12 +48292,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         // ⛔ **Зрения в отборе НЕТ**, и это главное утверждение теста: подписывается всё, что
-        // нарисовано в кадре. Ожидаемый список считается здесь заново, независимо от отбора самого
-        // метода: «на карте, не мёртв, с именем, проецируется».
+        // нарисовано в кадре. ⭐ п.32 (туман войны) добавил к «нарисовано» ровно одно новое
+        // условие: незамеченный враг САМ не рисуется ([`Self::fog_hides_body`]), и подписи над
+        // ним тоже нет. Ожидаемый список считается здесь заново, независимо от отбора самого
+        // метода: «на карте, не мёртв, с именем, проецируется — и не в тумане».
         let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
         let expected: Vec<String> = scene
             .bodies()
-            .filter(|(_, placement)| !placement.is_gone() && !placement.display_name.is_empty())
+            .filter(|(index, placement)| {
+                !placement.is_gone()
+                    && !placement.display_name.is_empty()
+                    && !scene.fog_hides_body(*index)
+            })
             .filter(|(_, placement)| {
                 crate::level::banners::project(
                     &view_projection,
@@ -48246,7 +48322,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             banners.iter().map(|b| b.0.clone()).collect::<Vec<_>>(),
             expected,
-            "подписи обязаны совпасть с «всё, что в кадре», без единого условия про зрение"
+            "подписи обязаны совпасть с «всё, что НАРИСОВАНО в кадре» (туман — часть «нарисовано», п.32)"
         );
         for (name, colour, _, _) in &banners {
             assert!(!name.is_empty(), "пустое имя оригинал не рисует вовсе");
@@ -53060,6 +53136,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             !candidates.is_empty(),
             "на h_house при фазе 0 стоят враги-люди"
         );
+        // ⭐ п.32 (туман войны): тест мерит МАСКУ курсора, не зрение — враги стоят вне зоны
+        // видимости отряда и туман снял бы их с луча ещё до маски. Помечаем «уже видели»
+        // тем же швом; посадка/маски тумана не касаются.
+        for &number in &candidates {
+            scene.debug_mark_ever_seen(number);
+        }
         let passenger = candidates
             .iter()
             .copied()
@@ -53939,6 +54021,282 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.on_event(right_mouse_event(false), &mut ctx);
         assert!(!scene.held_mouse_buttons.1);
         assert!(!scene.captured);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ⭐ п.32 аудита (§A4b) — туман войны: рендер-гейт незамеченных врагов.
+    // -----------------------------------------------------------------------------------------
+
+    /// Враг или своя сторона тела `index` (для фильтров тумана в тестах).
+    fn hostiles_of(scene: &GameScene) -> Vec<usize> {
+        scene
+            .bodies()
+            .filter(|(index, _)| scene.is_hostile_to_player(*index))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Тело, которое отряд сейчас НЕ видит: проход зрения каждого своего тела, как его делает
+    /// [`GameScene::observe_squad_sight`].
+    fn unseen_by_squad(scene: &GameScene, target: usize) -> bool {
+        scene
+            .bodies()
+            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+            .all(|(index, _)| {
+                scene
+                    .visible_bodies_matching(index, |other| other == target)
+                    .is_none_or(|seen| !seen.contains(&target))
+            })
+    }
+
+    /// ⭐ Ядро тумана: враждебное тело, которое отряд ни разу не видел, НЕ попадает в кадр —
+    /// [`GameScene::fog_hidden_characters`] отдаёт его РИСУЕМЫЙ индекс; своё тело не скрыто никогда.
+    #[test]
+    fn an_unseen_hostile_is_not_in_the_frame_but_a_squad_body_always_is() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor = scene
+            .squad_anchor_hex()
+            .expect("h_house has a squad anchor");
+        assert!(scene.debug_select_by_hex(anchor));
+        scene.debug_observe_squad_sight();
+
+        // Материал для тумана обязан быть: хоть один враждебный, которого отряд сейчас не видит.
+        // Все враги на виду — превращаем нейтрала во врага таблицей отношений (тот же
+        // `EnemyDetector`, что читает `is_hostile_to_player`).
+        let fog_target = hostiles_of(&scene)
+            .into_iter()
+            .find(|index| unseen_by_squad(&scene, *index))
+            .map(|index| {
+                assert!(
+                    scene.fog_hides_body(index),
+                    "невидимый враг обязан быть в тумане"
+                );
+                index
+            })
+            .unwrap_or_else(|| {
+                let (index, faction) = scene
+                    .bodies()
+                    .find(|(index, placement)| {
+                        !scene.is_hostile_to_player(*index)
+                            && placement.team != squad::PLAYER_TEAM
+                            && unseen_by_squad(&scene, *index)
+                    })
+                    .map(|(index, placement)| (index, placement.team.clone()))
+                    .expect(
+                        "h_house: нет ни невидимого врага, ни невидимого нейтрала -- нечем мерить туман",
+                    );
+                scene.debug_set_relation(
+                    alignment::PLAYER_FACTION,
+                    &faction,
+                    alignment::Relation::Enemy,
+                );
+                assert!(scene.is_hostile_to_player(index), "отношения перевернулись");
+                index
+            });
+
+        let hidden = scene.fog_hidden_characters();
+        let drawn = scene
+            .drawn_body(fog_target)
+            .expect("враждебное тело обязано рисоваться");
+        assert!(
+            hidden.contains(&drawn),
+            "невиденный враг #{fog_target} (рисуемый #{drawn}) обязан быть скрыт"
+        );
+        // Своё тело — никогда: выделенный боец виден самому себе по построению.
+        let anchor_body = scene
+            .bodies()
+            .find(|(_, placement)| placement.hex == anchor)
+            .map(|(index, _)| index)
+            .expect("anchor hex names a body");
+        assert!(!scene.fog_hides_body(anchor_body));
+        if let Some(drawn) = scene.drawn_body(anchor_body) {
+            assert!(!hidden.contains(&drawn));
+        }
+        // Память пуста ДО первого прохода зрения — на свежей сцене (не после observe выше)
+        // проверять нечего: observe уже прошёл. Проверяем обратное направление ниже.
+    }
+
+    /// ⭐ Память тумана: «увиденный однажды рисуется и дальше». Увидели (кадр зрения) — скрытие
+    /// снято; уведали за стену — НЕ вернулось. Та же память `ever_seen_hostiles`, что держит
+    /// значки KDR-94 («потеря видимости значок НЕ снимает»).
+    #[test]
+    fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor = scene
+            .squad_anchor_hex()
+            .expect("h_house has a squad anchor");
+        assert!(scene.debug_select_by_hex(anchor));
+        scene.debug_observe_squad_sight();
+
+        // Невидимый враг (или свежесделанный из нейтрала) — как в тесте выше.
+        let target = hostiles_of(&scene)
+            .into_iter()
+            .find(|index| unseen_by_squad(&scene, *index))
+            .unwrap_or_else(|| {
+                let (index, faction) = scene
+                    .bodies()
+                    .find(|(index, placement)| {
+                        !scene.is_hostile_to_player(*index)
+                            && placement.team != squad::PLAYER_TEAM
+                            && unseen_by_squad(&scene, *index)
+                    })
+                    .map(|(index, placement)| (index, placement.team.clone()))
+                    .expect("нечем мерить туман");
+                scene.debug_set_relation(
+                    alignment::PLAYER_FACTION,
+                    &faction,
+                    alignment::Relation::Enemy,
+                );
+                index
+            });
+        let home_hex = scene.body(target).hex;
+        assert!(scene.fog_hides_body(target), "старт: в тумане");
+
+        // Подошёл вплотную — кадр зрения его увидел, скрытие снято.
+        let anchor_body = scene
+            .bodies()
+            .find(|(_, placement)| placement.hex == anchor)
+            .map(|(index, _)| index)
+            .expect("anchor hex names a body");
+        assert!(scene.debug_teleport_body_beside(target, anchor_body));
+        assert!(
+            !unseen_by_squad(&scene, target),
+            "предусловие: вплотную отряд его видит"
+        );
+        scene.debug_observe_squad_sight();
+        assert!(
+            !scene.fog_hides_body(target),
+            "увиденный хотя бы раз больше не в тумане"
+        );
+
+        // Ушёл домой за стены — память держит, туман НЕ вернулся.
+        assert!(scene.debug_teleport_body(target, home_hex));
+        scene.debug_observe_squad_sight();
+        if unseen_by_squad(&scene, target) {
+            assert!(
+                !scene.fog_hides_body(target),
+                "потеря прямой видимости НЕ возвращает тело в туман -- память «уже видели»"
+            );
+        } else {
+            panic!(
+                "предусловие возврата не выполнено: дома тело всё ещё на виду -- тест ничего не \
+                 доказывает про память"
+            );
+        }
+    }
+
+    /// ⭐ Подпись и пик: над скрытым нет ни имени (подпись подписывает нарисованное), ни
+    /// наведения курсора; увидели — есть оба.
+    #[test]
+    fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor = scene
+            .squad_anchor_hex()
+            .expect("h_house has a squad anchor");
+        assert!(scene.debug_select_by_hex(anchor));
+        scene.debug_observe_squad_sight();
+
+        let target = hostiles_of(&scene)
+            .into_iter()
+            .find(|index| unseen_by_squad(&scene, *index))
+            .unwrap_or_else(|| {
+                let (index, faction) = scene
+                    .bodies()
+                    .find(|(index, placement)| {
+                        !scene.is_hostile_to_player(*index)
+                            && placement.team != squad::PLAYER_TEAM
+                            && unseen_by_squad(&scene, *index)
+                    })
+                    .map(|(index, placement)| (index, placement.team.clone()))
+                    .expect("нечем мерить туман");
+                scene.debug_set_relation(
+                    alignment::PLAYER_FACTION,
+                    &faction,
+                    alignment::Relation::Enemy,
+                );
+                index
+            });
+        let name = scene.body(target).display_name.clone();
+        assert!(!name.is_empty(), "у цели обязано быть имя для подписи");
+
+        // Подписи: Tab зажат, тело в тумане — имени нет. Шрифт подписи догружает рендер
+        // (`render`'s own lazy `ensure_font`); тесту он нужен раньше — тем же швом.
+        scene.ensure_font(crate::level::banners::FONT);
+        scene.pressed.tab = true;
+        let banners_before: Vec<String> = scene
+            .banner_overlays_inner(800, 600, true)
+            .into_iter()
+            .map(|(_, name, _, _, _)| name)
+            .collect();
+        assert!(
+            !banners_before.contains(&name),
+            "над скрытым врагом нет подписи"
+        );
+
+        // Пик: цель ставится ВПЛОТНУЮ к отряду (туман ещё держит — наблюдения не было), а БОЕЦ
+        // уводится в сторону, чтобы его силуэт не стоял на луче: камера привязана к виду, не к
+        // телу, и не двигается. Оба замера — один и тот же луч в одну и ту же геометрию;
+        // разница между ними ТОЛЬКО туман.
+        let anchor_body = scene
+            .bodies()
+            .find(|(_, placement)| placement.hex == anchor)
+            .map(|(index, _)| index)
+            .expect("anchor hex names a body");
+        let anchor_hex = scene.body(anchor_body).hex;
+        assert!(scene.debug_teleport_body_beside(target, anchor_body));
+        assert!(scene.fog_hides_body(target), "наблюдения ещё не было");
+        let far_hex = scene.body(target).hex; // стартовая точка цели — «далеко» для бойца
+        assert!(scene.debug_teleport_body(anchor_body, far_hex));
+        let aim = {
+            let placement = scene.body(target);
+            let point = Vec3::new(
+                placement.position[0],
+                placement.position[1],
+                placement.position[2] + 0.95,
+            );
+            let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
+            crate::level::banners::project(&view_projection, point, 800, 600)
+                .expect("цель обязана проецироваться в кадр")
+        };
+        let aim_at_target = |scene: &mut GameScene| {
+            scene.frame_size = (800, 600);
+            scene.cursor_screen = Some(aim);
+            scene.update_cursor_pick();
+            scene.cursor_pick.as_ref().is_some_and(|pick| {
+                matches!(pick, crate::logic::pick::Pick::Body { id, .. } if *id as usize == target)
+            })
+        };
+        assert!(
+            !aim_at_target(&mut scene),
+            "скрытое тело не попадает под курсор"
+        );
+
+        // Вернуть бойца (отряд снова видит цель), кадр зрения, и увести бойца тем же телепортом —
+        // геометрия замера восстанавливается точно, меняется только память «уже видели».
+        assert!(scene.debug_teleport_body(anchor_body, anchor_hex));
+        scene.debug_observe_squad_sight();
+        assert!(!scene.fog_hides_body(target));
+        assert!(scene.debug_teleport_body(anchor_body, far_hex));
+        assert!(
+            aim_at_target(&mut scene),
+            "увиденное тело ловится курсором тем же лучом в ту же геометрию"
+        );
+
+        let banners_after: Vec<String> = scene
+            .banner_overlays_inner(800, 600, true)
+            .into_iter()
+            .map(|(_, name, _, _, _)| name)
+            .collect();
+        assert!(
+            banners_after.contains(&name),
+            "увиденный получает подпись (есть {banners_after:?}, ждали {name:?})"
+        );
     }
 
     // -----------------------------------------------------------------------------------------

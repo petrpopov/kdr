@@ -1282,15 +1282,33 @@ impl SkinPass {
     /// `dword_70E844` is set in exactly one place, `sub_4B7C10`, to the mesh whose bone the camera
     /// was just attached to. Its held prop goes with it: the prop hangs off the same hand, and half
     /// a body filling the screen is worse than none.
+    ///
+    /// ⭐ `unseen` (п.32 аудита, туман войны): тела, которые сторона игрока ещё ни разу не видела
+    /// на этой карте. У оригинала рендер каждого `RealEntity` стоит за флагом видимости
+    /// (`sub_443EA0` гейтит слот 1 на `+584`/`+585`), и значок «замечен» держит только ВИДЕВШИХСЯ;
+    /// порт прячет таких врагов ЦЕЛИКОМ — тело, предмет в руке (он висит на том же теле) и, снаружи
+    /// этого прохода, тень. «Чёрных клеток» тумана НЕТ — только гейт сущностей, как у оригинала.
     pub fn draw<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
         camera_bind_group: &'pass wgpu::BindGroup,
         hidden: Option<usize>,
     ) {
+        self.draw_with_hidden(pass, camera_bind_group, hidden, &Default::default());
+    }
+
+    /// [`Self::draw`] с набором невидимых тел: та же обёртка «старая сигнатура остаётся, новая
+    /// несёт фог» — единственный потребитель обеих это `GpuLevel::render`.
+    pub fn draw_with_hidden<'pass>(
+        &'pass self,
+        pass: &mut wgpu::RenderPass<'pass>,
+        camera_bind_group: &'pass wgpu::BindGroup,
+        hidden: Option<usize>,
+        unseen: &std::collections::HashSet<usize>,
+    ) {
         pass.set_bind_group(0, camera_bind_group, &[]);
         for (index, instance) in self.instances.iter().enumerate() {
-            if hidden == Some(index) {
+            if hidden == Some(index) || unseen.contains(&index) {
                 continue;
             }
             let kind = &self.kinds[instance.kind];
