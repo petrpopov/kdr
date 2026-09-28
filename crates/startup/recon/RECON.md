@@ -170,3 +170,34 @@ TARGET=/tmp/StartUp.exe OUTDIR=/tmp/su_reg2 \
 ```
 `sub_41AA70` (RegSetValueExA) — без вызывающих; `sub_4146B0` вызывается только из `sub_41D230`,
 где куст задан как `HKEY_LOCAL_MACHINE`.
+
+## 8. disable / error / центрирование / заголовок (доводка 28.09, idalib по копии /tmp)
+
+ DSL-словарь интернируется в ctor сканера `sub_407C20` → таблица `sub_406E50`
+ (строка RVA → токен-id): `disable`=28, `always`=29, `if_installed`=30,
+ `if_not_installed`=31, `error`=25, `path`=24, `workdir`=26, `arguments`=27.
+
+- **`disable`** [ДИЗ]: hotspot-парсер `sub_411170` принимает `disable` рядом с `action`
+  (первый цикл блока; затем `images`/`sounds`). Значения — `sub_40B950`: РОВНО
+  `always`→режим 3 (`sub_407F00`), `if_installed`→1 (`sub_407F80`),
+  `if_not_installed`→2 (`sub_408000`); любой иной токен — ANTLR NoViableAlt =
+  профиль не открывается. Режим тождественно проносится в запись хотспота
+  (`sub_4188A0`, dword 0). Применение — `sub_41C8A0`, хвост создания каждого
+  контрола: режим 1 гасит при `!broken && regkey_open`, режим 2 — при
+  `broken || !regkey_open`, режим 3 — всегда; `sub_415F30` ставит контролу
+  disabled ( ctl+0x2C=1, ввод игнорируется). Здесь `broken` = байт app+0x18
+  (ставится ТОЛЬКО в catch(launcher_broken_installation) внутри `sub_41CEF0`
+  @0x41D128, после чего хотспоты ПЕРЕСТРАИВАЮТСЯ и выскакивает MessageBox
+  «Error»/«Error content: […]»), а `regkey_open` = dword registry+0x18 (HKEY от
+  `RegOpenKeyA`). Итого «установлено» := !broken_install && ключ HKLM открылся.
+- **`error`** [ДИЗ]: НЕ значение disable. Токен 25 — КЛЮЧ exec-блока
+  (`sub_40DC90` case 25 → `sub_40D410`: `error = strres{file,key}` в exec+128) —
+  ресурс сообщения при провале запуска. Флаги `action` — только
+  close(22)/execute(23) (`sub_40BA70`).
+- **Центрирование окна** [ДИЗ `sub_41CEF0`]:
+  `x=(GetSystemMetrics(16: SM_CXFULLSCREEN)−w)>>1`,
+  `y=(GetSystemMetrics(17: SM_CYFULLSCREEN)−h)>>1` → CreateWindowExA.
+- **Заголовок** [ДИЗ]: strres-резолвер `sub_41E8E0` при промахе возвращает
+  синглтон `dword_46EB50`, инициализируемый литералом `"<str_res_not_found>"`
+  @0x5C365 (инициализация 0x459F23..0x459F32); заголовок → `SetWindowTextA`
+  (`sub_41CEF0`).
