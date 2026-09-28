@@ -600,6 +600,7 @@ mod world {
     use kdgame::logic::campaign::{self};
     use kdgame::logic::carried::Carried;
     use kdgame::logic::door_memory;
+    use kdgame::logic::doors::Doors;
     use kdgame::logic::kills;
     use kdgame::logic::pol::quest::QuestState;
     use kdgame::logic::pol::runtime::{self};
@@ -908,26 +909,89 @@ mod world {
         std::fs::remove_file(&path).ok();
     }
 
-    /// Приёмка 6 проекта §6 (полволны — сам API-гейт, UI-отказ — волна 3):
-    /// пока мир не осел, [`GameScene::snapshot`] недостижим.
+    /// ⭐⭐ §A2 аудита 2026-09-28: гейт «мир осел» — ПОРТОВОЕ ИЗОБРЕТЕНИЕ, у оригинала его
+    /// нет. [ПСК sub_465200] тракт квиксейва не содержит НИ ОДНОЙ проверки (ни очереди
+    /// актов, ни ролика, ни ходьбы); мир в момент записи не тикает, потому что экран
+    /// модален (`FormMgr::pump` не зову кадровую `GameForm`, у порта — заморозка в `tick`
+    /// при открытом меню). Порт ранее немодальным мирам отказывал в записи — теперь снимок
+    /// берётся всегда, а непустая очередь просто едет в файл куском `pol`.
     #[test]
-    fn a_snapshot_is_refused_while_the_world_is_not_settled() {
+    fn a_snapshot_is_taken_while_the_act_queue_is_alive() {
         let assets = real_assets();
         reset_process();
         let mut scene = usual_entry(&assets);
-        use kdgame::logic::saves::SnapshotGate;
 
-        // Очередь актов непуста — сохранение отказывает (решение (в) §4, первое условие):
-        // разговор поднят, акты ещё не доиграли.
+        // Очередь актов непуста — разговор поднят, акты ещё не доиграли. Раньше здесь
+        // стоял отказ SnapshotGate::ScriptHoldsTheGame; по §A2 снимок берётся и пишется.
         runtime::with(&assets, |rt| {
             rt.talk("moru", &mut |_item| false);
         });
-        let error = scene.snapshot().expect_err("очередь актов — гейт");
-        assert_eq!(error, SnapshotGate::ScriptHoldsTheGame);
+        let alive = runtime::peek(|rt| !rt.queue().is_empty());
+        assert_eq!(alive, Some(true), "предусловие: очередь актов жива");
 
-        // Мир осел — гейт пропускает.
+        let data = scene
+            .snapshot()
+            .expect("оригинал пишет без проверок (sub_465200)");
+        let path = temp_dir().join("alive-queue.kdr");
+        saves::save_to_file(&path, &data).expect("write");
+        let back = saves::load_from_file(&path).expect("read back");
+        assert_eq!(back.pol, data.pol, "живая очередь едет в файл куском pol");
+        std::fs::remove_file(&path).ok();
+
+        // И мир осел — снимок по-прежнему берётся (прежняя правая половина теста).
         settle_scene(&mut scene);
-        let _ = scene.snapshot().expect("после покоя гейт пропускает");
+        let _ = scene.snapshot().expect("после покоя снимок берётся тоже");
+    }
+
+    /// ⭐⭐ §A2(в): фазы дверей переживают save→load. [ПСК corpus] кусок
+    /// `logic_objects_mgr` оригинала — имена DynObject-наборов + байт на имя
+    /// (фаза > 0.5 при записи, `sub_522C10`); при чтении `sub_57A810` → `sub_524280`
+    /// ставит фазу (`SetOpen sub_4367F0`). У порта кусок [`SaveData::door_phases`].
+    #[test]
+    fn door_openness_survives_save_load() {
+        let assets = real_assets();
+        reset_process();
+        let mut scene = usual_entry(&assets);
+
+        // Открыть дверь скриптовым трактом (тот же `Doors::set_open`, что у клика).
+        assert!(
+            scene.debug_open_object("door05"),
+            "дверь обязана открыться до сейва"
+        );
+        let before = scene.snapshot().expect("снимок без гейта (§A2)");
+        assert_eq!(
+            before.door_phases.as_deref(),
+            Some(&[("door05".to_owned(), 1u8)][..]),
+            "кусок door_phases несёт открытую дверь байтом фазы"
+        );
+
+        // Новый процесс + лоад: дверь ОТКРЫТА, рёбра свободны.
+        reset_process();
+        runtime::install(probe_runtime());
+        let loaded = load_saved(&assets, &before);
+        assert_eq!(
+            loaded.debug_door_state("door05").map(|(open, _)| open),
+            Some(true),
+            "открытость двери пережила лоад (sub_524280 → SetOpen)"
+        );
+        let sealed = loaded.debug_sealed_grid().expect("сетка жива").clone();
+        let registry = Doors::from_grid(&sealed);
+        let cells = registry.cells().cells("door05");
+        let Some(&(x, y)) = cells.first() else {
+            panic!("клетки двери door05 на сетке");
+        };
+        let door_hex = sealed.index(x, y).expect("индекс клетки двери");
+        let open_edge = (0..6).any(|dir| {
+            kdgame::logic::hex::neighbour(x, y, dir)
+                .and_then(|(nx, ny)| sealed.index(nx, ny))
+                .is_some_and(|_| {
+                    sealed.hexes[door_hex].costs[dir] == kdgame::logic::doors::OPEN_COST
+                })
+        });
+        assert!(
+            open_edge,
+            "рёбра открытой двери свободны и после лоада — проём проходим"
+        );
     }
 
     /// Куски мира как ТИПЫ: раунд-трип Kills/дверей/генератора/полки через файл,
@@ -1240,6 +1304,18 @@ mod ui {
         dir.join("saves").join(file)
     }
 
+    /// Увести mtime файла на сутки в прошлое — детерминированный вход выбора слота
+    /// ротации ([`saves::quick_save_target`]: старший по mtime файл и есть цель).
+    fn age_file(path: &Path) {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .expect("открыть слот для правки mtime");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+        file.set_times(std::fs::FileTimes::new().set_modified(old))
+            .expect("mtime слота уведён в прошлое");
+    }
+
     /// Мутация мира ПОСЛЕ сейва: убить чужое тело и потратить ОД бойцу — мир уехал
     /// от снимка, и лоад обязан вернуть ровно снимок.
     fn mutate_after_save(scene: &mut GameScene) {
@@ -1508,10 +1584,16 @@ mod ui {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // -- приёмки 3+4: гейт F5, запись F5, перезагрузка F9, F9 без файла ------------
+    // -- приёмки 3+4 (§A2 аудита 2026-09-28): F5 без гейта, ротация save0↔save1, F9 ----
 
+    /// ⭐⭐ §A2: у оригинала квиксейв НИЧЕГО не проверяет и РОТИРУЕТСЯ между `save0` и
+    /// `save1` — [ПСК sub_465200]: слот для записи = более старый из двух по mtime файла
+    /// (`sub_4649F0`; обеих пустых — `save0`), подпись `os_quicksave`; быстрого слота-файла
+    /// у оригинала НЕТ. F9 читает более СВЕЖИЙ из пары. Гейт «мир осел» был портовым
+    /// изобретением — снят: заморозка мира при открытом меню (`FormMgr::pump`) и есть
+    /// модальность оригинала.
     #[test]
-    fn f5_is_gated_f5_writes_the_quick_slot_and_f9_reloads_it() {
+    fn f5_writes_without_gates_rotates_save0_save1_and_f9_loads_the_newer() {
         let assets = real_assets();
         reset_process();
         let dir = saves_dir("quick");
@@ -1523,32 +1605,32 @@ mod ui {
             text: &text,
             present: None,
         };
+        let save0 = slot_file(&dir, "save0.kdr");
+        let save1 = slot_file(&dir, "save1.kdr");
         let quick = slot_file(&dir, "quicksave.kdr");
 
-        // Приёмка 3: мир НЕ осел (разговор поднят, акты не доиграли) → F5 отказывает
-        // С СООБЩЕНИЕМ и ничего не пишет (гейт §4, отступление R-3).
+        // Приёмка 3 по-новому: мир НЕ осел (разговор поднят, акты не доиграли) — F5 всё
+        // равно ПИШЕТ: у оригинала ноль проверок, живая очередь едет куском `pol`.
         runtime::with(&assets, |rt| {
             rt.talk("moru", &mut |_item| false);
         });
-        let command = key(&mut scene, KeyCode::F5, &mut ctx);
-        assert!(!matches!(command, SceneCmd::Switch(_)));
-        assert!(!quick.exists(), "отказанный F5 не пишет файл");
-        assert!(
-            scene
-                .debug_messages()
-                .iter()
-                .any(|line| line.contains("Сохранение")),
-            "отказ F5 обязан прийти в ленту: {:?}",
-            scene.debug_messages()
-        );
-
-        // Осел → F5 пишет быстрый слот и сообщает в ленту.
-        settle_scene(&mut scene);
         let soldier = scene.debug_snapshot().selected.expect("боец");
         scene.debug_set_current_mp(soldier, 9);
-        let _ = key(&mut scene, KeyCode::F5, &mut ctx);
-        assert!(quick.exists(), "F5 обязан записать quicksave.kdr");
-        let saved = saves::load_from_file(&quick).expect("quick файл читается");
+        let command = key(&mut scene, KeyCode::F5, &mut ctx);
+        assert!(
+            !matches!(command, SceneCmd::Switch(_)),
+            "F5 не меняет сцену"
+        );
+        assert!(save0.exists(), "первый F5 пишет более старый слот -- save0");
+        assert!(
+            !quick.exists(),
+            "быстрого слота-файла у ротации нет (как у оригинала)"
+        );
+        let first: SaveData = saves::load_from_file(&save0).expect("save0 читается");
+        assert!(
+            first.pol.as_ref().is_some_and(|pol| pol.talks >= 1),
+            "сейв из живого разговора несёт его след (счётчик разговоров куска pol)"
+        );
         let saved_line = scene.debug_str_res("mm_gamesaved");
         assert!(
             scene.debug_messages().contains(&saved_line),
@@ -1556,31 +1638,20 @@ mod ui {
             scene.debug_messages()
         );
 
-        // Мир уехал → F9 перезагружает уровень ИЗ квиксейва.
+        // Ротация: после записи save0 «свежее». Уводим его mtime в прошлое детерминированно
+        // (файловое время — единственный вход выбора слота), второй F5 обязан писать save1.
+        age_file(&save0);
+        scene.debug_set_current_mp(soldier, 4);
+        settle_scene(&mut scene);
+        let _ = key(&mut scene, KeyCode::F5, &mut ctx);
+        assert!(save1.exists(), "второй F5 пишет более старый слот -- save1");
+        let second: SaveData = saves::load_from_file(&save1).expect("save1 читается");
+
+        // Мир уехал → F9 читает более СВЕЖИЙ из пары (save1: mp=4, не save0: mp=9).
         scene.debug_set_current_mp(soldier, 2);
         settle_scene(&mut scene);
         let command = key(&mut scene, KeyCode::F9, &mut ctx);
         let loaded = loaded_world(command, &mut ctx);
-        // ⛔ Слово записи (`word`) не сверяется: бит тревоги пересчитывается входом
-        // (волна 2, §2.6 «производное»), а между F5 и F9 мир успел пожить.
-        let saved_map: Vec<(usize, usize)> = saved
-            .entities
-            .as_deref()
-            .expect("раскладка в квиксейве")
-            .iter()
-            .map(|body| (body.number, body.placement.hex))
-            .collect();
-        let loaded_map: Vec<(usize, usize)> = loaded
-            .entities
-            .as_deref()
-            .expect("раскладка после F9")
-            .iter()
-            .map(|body| (body.number, body.placement.hex))
-            .collect();
-        assert_eq!(
-            loaded_map, saved_map,
-            "F9 вернул раскладку тел (номера+гексы) на момент F5"
-        );
         let reloaded_mp = loaded
             .entities
             .as_deref()
@@ -1590,17 +1661,20 @@ mod ui {
             .and_then(|body| body.placement.current_mp);
         assert_eq!(
             reloaded_mp,
-            Some(9),
-            "потраченные после F5 очки хода откатились к моменту F5"
+            Some(4),
+            "F9 взял более свежий слот (save1, mp=4), а не старый (save0, mp=9)"
         );
-        assert_eq!(loaded.purse, saved.purse, "и кошелек тоже");
+        assert_eq!(loaded.purse, second.purse, "и кошелек тоже");
 
-        // Приёмка 4: F9 без квиксейва — сообщение, процесс жив, сцены не сменилось.
-        std::fs::remove_file(&quick).expect("cleanup quick");
+        // Приёмка 4: F9 без пары файлов — сообщение, процесс жив, сцены не сменилось.
+        let empty = saves_dir("quick-empty");
         let mut scene = usual_entry(&assets);
-        scene.debug_set_saves_dir(dir.clone());
+        scene.debug_set_saves_dir(empty.clone());
         let command = key(&mut scene, KeyCode::F9, &mut ctx);
-        assert!(!matches!(command, SceneCmd::Switch(_)));
+        assert!(
+            !matches!(command, SceneCmd::Switch(_)),
+            "F9 без файла не меняет сцену"
+        );
         assert!(
             scene
                 .debug_messages()
@@ -1610,6 +1684,7 @@ mod ui {
             scene.debug_messages()
         );
         let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&empty);
     }
 
     // -- вопрос перезаписи занятого слота (mm_resaving) -----------------------------

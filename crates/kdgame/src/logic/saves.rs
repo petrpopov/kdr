@@ -39,10 +39,12 @@ pub const SAVE_MAGIC: [u8; 7] = *b"KDRSAVE";
 /// 4 — спека map-state-parity (2026-09-24): [`Kills`] без имени уровня в ключе счётчиков и
 /// с полем поколения-константы, [`DoorMemory`] сжата до множества «уже употреблено»;
 /// 5 — спека script-coverage W5c (2026-09-25): кусок `hacked_vehicles` — список
-/// `GameScreen::HackVehicleMgr` (≙ сериализация `sub_56D630`).
+/// `GameScreen::HackVehicleMgr` (≙ сериализация `sub_56D630`);
+/// 6 — §A2 аудита 2026-09-28: кусок `door_phases` — фазы дверей (≙ секция
+/// `logic_objects_mgr` оригинала: имена + байт, восстановление `sub_524280` → `SetOpen`).
 /// Любое изменение состава [`SaveData`] обязано поднять её: bincode не пропускает
 /// неизвестные поля, старый файл читается ошибкой версии, а не мусором.
-pub const SAVE_FORMAT_VERSION: u32 = 5;
+pub const SAVE_FORMAT_VERSION: u32 = 6;
 
 /// Шапка сейва. Проект §3.3.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,44 +254,6 @@ pub struct SaveDepot {
     pub items: Vec<Carried>,
 }
 
-/// Почему [`crate::level::scene::GameScene::snapshot`] отказался сниматься — гейт «мир осел»
-/// (решение (в) проекта §4). Каждый вариант — одно нарушенное условие из шести.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnapshotGate {
-    /// Очередь актов непуста (`pol.script_holds_the_game()`).
-    ScriptHoldsTheGame,
-    /// Подвешенный bring-вопрос (`pol.bring_deliveries_settled() == false`).
-    BringPending,
-    /// Идёт ролик (`movie.is_some()`).
-    MoviePlaying,
-    /// Кто-то идёт (`active_movement.is_some()`).
-    MovementActive,
-    /// Обход хода не завершён (`player_turn_walk` не в конце).
-    TurnWalkActive,
-    /// Открыт модальный вопрос (`question.is_some()`).
-    QuestionOpen,
-    /// В этом потоке кампания не поднята — сохранять нечего (сцена без кампании не живёт,
-    /// но шов-то общий).
-    NoCampaign,
-}
-
-impl std::fmt::Display for SnapshotGate {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = match self {
-            SnapshotGate::ScriptHoldsTheGame => "the act queue is not empty",
-            SnapshotGate::BringPending => "a bring delivery is still pending",
-            SnapshotGate::MoviePlaying => "a movie is playing",
-            SnapshotGate::MovementActive => "a body is still walking",
-            SnapshotGate::TurnWalkActive => "the turn walk has not finished",
-            SnapshotGate::QuestionOpen => "a modal question is open",
-            SnapshotGate::NoCampaign => "no live campaign to save",
-        };
-        write!(formatter, "saving is gated: {text}")
-    }
-}
-
-impl std::error::Error for SnapshotGate {}
-
 /// Тело сейва: шапка + куски. Проект §3.4 — порядок полей = порядок кусков `sub_50EC10`;
 /// куски, которых волна 1 ещё не заполняла, идут `None` и добираются волнами 2–3.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -339,6 +303,15 @@ pub struct SaveData {
     /// версии ≤ 4 (список начинался пустым, лоад честно даст пустой).
     #[serde(default)]
     pub hacked_vehicles: Option<Vec<usize>>,
+    /// ⭐⭐ §A2(в) аудита 2026-09-28 ≙ секция `logic_objects_mgr` оригинала (серийная
+    /// пара `sub_57A810`): имена DynObject-наборов + БАЙТ на имя — «фаза > 0.5» при
+    /// записи ([ПСК `sub_522C10`]); при чтении `sub_524280` находит сущность по имени и
+    /// ставит фазу (`SetOpen sub_4367F0`). Порт кладёт сюда ОТКРЫТЫЕ наборы текущей
+    /// сцены (байт 1): закрытые восстанавливает сама свежая сборка (все двери строятся
+    /// запертыми), а пустой расширенный реестр порта писать целиком незачем. `None` —
+    /// файл версии ≤ 5 (открытостей не бывало).
+    #[serde(default)]
+    pub door_phases: Option<Vec<(String, u8)>>,
 }
 
 /// Чем не удалось прочитать сейв. [`SaveError::WrongVersion`] ≙ гейт оригинала
@@ -378,7 +351,10 @@ impl std::error::Error for SaveError {}
 /// виджетов, `sub_47DEA0` заполняет их файлами `save0`…`save7` (glob `save*.sav` в
 /// `Saves`; пустые строки `save0`/`save1` показывает прочерками `------------------`,
 /// пустые `save2`+ — пустым текстом). Быстрый слот `os_quicksave` в списке НЕ живёт:
-/// glob его не подбирает, до него добирают только F5/F9 (`sub_465200`).
+/// glob его не подбирает. ⭐⭐ §A2(б) аудита 2026-09-28: у оригинала быстрого СЛОТА-ФАЙЛА
+/// нет вовсе — F5/F9 ротируют регулярную пару `save0`↔`save1`
+/// ([`quick_save_target`]/[`quick_load_source`], подпись записи `os_quicksave`);
+/// `quicksave.kdr` остаётся читаемым legacy-слотом порта для `-load quicksave`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveSlot {
     /// `save0`.
@@ -443,6 +419,42 @@ impl SaveSlot {
 #[must_use]
 pub fn slot_path(base_dir: &Path, slot: SaveSlot) -> PathBuf {
     base_dir.join("saves").join(slot.file_name())
+}
+
+/// ⭐⭐ §A2(б) аудита 2026-09-28 ≙ `sub_465200`/`sub_4649F0` [ПСК]: отметка времени
+/// слота для ротации квиксейва. Живой файл — mtime; ОТСУТСТВУЮЩИЙ или нечитаемый по
+/// времени — ноль (самый старый): ровно так ведёт себя `sub_4649F0` на провале stat.
+fn quick_slot_stamp(base_dir: &Path, slot: SaveSlot) -> u64 {
+    std::fs::metadata(slot_path(base_dir, slot))
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|moment| moment.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// ⭐⭐ §A2(б): цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime
+/// (`sub_465200`: `mtime(save0) <= mtime(save1) ? save0 : save1`; обеих пустых —
+/// `save0`). Отдельного быстрого слота-файла у оригинала НЕТ: F5 пишет в регулярную
+/// пару, подпись строки — `os_quicksave`.
+#[must_use]
+pub fn quick_save_target(base_dir: &Path) -> SaveSlot {
+    if quick_slot_stamp(base_dir, SaveSlot::Zero) <= quick_slot_stamp(base_dir, SaveSlot::One) {
+        SaveSlot::Zero
+    } else {
+        SaveSlot::One
+    }
+}
+
+/// ⭐⭐ §A2(б): источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (у `sub_465200`
+/// направление «load» выбирает `save0` только при СТРОГО новом mtime; равные — `save1`).
+/// После записи F5 свежим становится только что записанный слот.
+#[must_use]
+pub fn quick_load_source(base_dir: &Path) -> SaveSlot {
+    if quick_slot_stamp(base_dir, SaveSlot::Zero) > quick_slot_stamp(base_dir, SaveSlot::One) {
+        SaveSlot::Zero
+    } else {
+        SaveSlot::One
+    }
 }
 
 /// Записать сейв: bincode в файл. Детерминированный бинарник без схемы; состав меняется —
@@ -539,6 +551,8 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         ground: None,
         // ⭐ W5c: кусок сце́нский (снимает `GameScene::snapshot`), сюда не попадает.
         hacked_vehicles: None,
+        // ⭐ §A2(в): фазы дверей — тоже сце́нский кусок.
+        door_phases: None,
     })
 }
 

@@ -3343,26 +3343,6 @@ impl PopulationPlacement {
     }
 }
 
-/// ⭐ KDR-147 P9 волна 3: причина отказа гейта «мир осел» для ленты сообщений — по-русски,
-/// как остальные строки ленты ([`SnapshotGate`]'s own `Display` остаётся английским для
-/// логов и тестов API-гейта).
-#[must_use]
-fn gate_reason(gate: &crate::logic::saves::SnapshotGate) -> String {
-    match gate {
-        crate::logic::saves::SnapshotGate::ScriptHoldsTheGame => {
-            String::from("не доиграла очередь актов")
-        }
-        crate::logic::saves::SnapshotGate::BringPending => {
-            String::from("не закрыт вопрос о передаче")
-        }
-        crate::logic::saves::SnapshotGate::MoviePlaying => String::from("идет ролик"),
-        crate::logic::saves::SnapshotGate::MovementActive => String::from("кто-то идет"),
-        crate::logic::saves::SnapshotGate::TurnWalkActive => String::from("обход хода не завершен"),
-        crate::logic::saves::SnapshotGate::QuestionOpen => String::from("открыт вопрос"),
-        crate::logic::saves::SnapshotGate::NoCampaign => String::from("кампания не поднята"),
-    }
-}
-
 /// Writes `value` into a `text` or a `textbox` widget alike — the two are different `Body`
 /// variants and the shipped screens use both. Silently does nothing if the widget is missing
 /// or is not a text-bearing body.
@@ -8930,51 +8910,54 @@ impl GameScene {
     }
 
     /// ⭐ KDR-147 P9 волна 2: снять ПОЛНЫЙ сейв ([`crate::logic::saves::SaveData`] со всеми
-    /// кусками — тела, кошелёк, справочник, реестр карт, убитые, двери, камера, прилавок,
-    /// кольцо, отряд, генератор, пол). Гейт «мир осел» — решение (в) проекта §4: сохранять
-    /// можно только из окна игры, когда очередь актов/bring-вопросы/ролик/движение/обход
-    /// хода/модальный вопрос пусты. Шов сохранения UI — волна 3 (здесь API-гейт: приёмка 6
-    /// проекта §6 — «snapshot недостижим на непустой очереди»).
+    /// кусками — тела, кошелёк, справочник, реестр карт, убитые, двери, фазы дверей,
+    /// камера, прилавок, кольцо, отряд, генератор, пол).
+    ///
+    /// ⭐⭐ §A2 аудита 2026-09-28: гейт «мир осел» (шесть условий покоя) БЫЛ ПОРТОВЫМ
+    /// ИЗОБРЕТЕНИЕМ и СНЯТ. У оригинала тракт квиксейва [ПСК `sub_465200`] не содержит
+    /// ни одной проверки: запись (`sub_50EC10`) исполняется из модального состояния
+    /// экрана, в котором мир не тикает (`FormMgr::pump` не зовёт кадровую `GameForm`).
+    /// Эффективная модальность у порта — заморозка в [`Self::tick`] при открытом
+    /// внутриигровом меню (`self.options.is_some()`): сохранение из меню всегда снимает
+    /// СТОЯЩИЙ мир. Отказ остался один: кампании в этом потоке нет.
     ///
     /// # Errors
-    /// [`crate::logic::saves::SnapshotGate`] — какое из условий покоя мира нарушено, либо
-    /// кампании в этом потоке нет.
+    /// [`crate::logic::saves::CaptureError::NoCampaign`] — в этом потоке кампания не
+    /// поднята.
     pub fn snapshot(
         &self,
-    ) -> Result<crate::logic::saves::SaveData, crate::logic::saves::SnapshotGate> {
+    ) -> Result<crate::logic::saves::SaveData, crate::logic::saves::CaptureError> {
         use crate::logic::saves::{
             SaveBody, SaveCamera, SaveData, SaveDepot, SaveHeader, SaveLevels, SaveRng,
-            SnapshotGate, SAVE_FORMAT_VERSION, SAVE_MAGIC,
+            SAVE_FORMAT_VERSION, SAVE_MAGIC,
         };
-        // Гейт §4 — все шесть условий, по порядку проекта.
-        let (holds, bring_pending) = crate::logic::pol::runtime::peek(|pol| {
-            (pol.script_holds_the_game(), !pol.bring_deliveries_settled())
-        })
-        .ok_or(SnapshotGate::NoCampaign)?;
-        if holds {
-            return Err(SnapshotGate::ScriptHoldsTheGame);
-        }
-        if bring_pending {
-            return Err(SnapshotGate::BringPending);
-        }
-        if self.movie.is_some() {
-            return Err(SnapshotGate::MoviePlaying);
-        }
-        if self.active_movement.is_some() {
-            return Err(SnapshotGate::MovementActive);
-        }
-        if !self.player_turn_walk.is_end() {
-            return Err(SnapshotGate::TurnWalkActive);
-        }
-        if self.question.is_some() {
-            return Err(SnapshotGate::QuestionOpen);
-        }
 
         let campaign = crate::logic::campaign::peek(crate::logic::campaign::Campaign::saved)
-            .ok_or(SnapshotGate::NoCampaign)?;
+            .ok_or(crate::logic::saves::CaptureError::NoCampaign)?;
         let pol =
             crate::logic::pol::runtime::peek(crate::logic::pol::runtime::PolRuntime::snapshot)
-                .ok_or(SnapshotGate::NoCampaign)?;
+                .ok_or(crate::logic::saves::CaptureError::NoCampaign)?;
+
+        // ⭐⭐ §A2(в) ≙ секция `logic_objects_mgr` (`sub_57A810` пишет, `sub_524280`
+        // ставит): открытые DynObject-наборы — байтом фазы. Байт = «открыто»: флаг
+        // состояния (`Door::open`) ИЛИ фаза за половиной (у `sub_522C10` оригинала
+        // читается фаза; флаг добавлен потому, что форс-открытие взрывом у порта фазу
+        // не анимирует — иначе дверь, снесённую взрывом, лоад запер бы обратно).
+        // Закрытые не пишутся: свежая сборка строит все двери запертыми.
+        let clock = self.clock_seconds;
+        let door_phases: Vec<(String, u8)> = self
+            .doors
+            .cells()
+            .names()
+            .filter(|name| {
+                self.doors.get(name).is_some_and(|door| door.open)
+                    || self
+                        .doors
+                        .phase(name, clock)
+                        .is_some_and(|phase| phase > 0.5)
+            })
+            .map(|name| (name.to_owned(), 1))
+            .collect();
 
         // Кусок `logic_entities`: все живые записи реестра, номер слота — адрес.
         let entities: Vec<SaveBody> = self
@@ -9038,6 +9021,8 @@ impl GameScene {
             // узла (+ терминатор-ноль, который у порта несёт длина вектора). Порядок =
             // порядок взлома — он же порядок панелей и номеров значков.
             hacked_vehicles: Some(self.hack_vehicle_roster.clone()),
+            // ⭐⭐ §A2(в): открытые DynObject-наборы байтом фазы (см. сборку куска выше).
+            door_phases: (!door_phases.is_empty()).then_some(door_phases),
         })
     }
 
@@ -9152,6 +9137,27 @@ impl GameScene {
             // ([`Self::handbook_stamp`]; poll днями позже перечитает его же).
             self.journal_stamp = pol.journal_stamp;
             self.handbook_stamp = pol.journal_stamp;
+        }
+        // ⭐⭐ §A2(в) ≙ `sub_57A810`/`sub_524280`: сохранённые фазы дверей ставятся на
+        // СВЕЖУЮ сборку — она построила все двери запертыми, лоад открывает записанные.
+        // `Doors::set_open` — тот же `SetOpen sub_4367F0`, каким ставит фазу оригинал:
+        // флаг + фаза + ПЕРЕЗАПИСЬ РЁБЕР (проём становится проходимым). Часы новой сцены
+        // не двигались — окно движения двери после лоада живёт хвостом и тут же гаснет.
+        if let Some(phases) = &save.door_phases {
+            let Self {
+                doors, sealed_grid, ..
+            } = self;
+            let now = self.clock_seconds;
+            if let Some(sealed) = sealed_grid.as_mut() {
+                let grid = sealed.door_edges_mut();
+                for (name, open) in phases {
+                    if *open != 0 {
+                        let _ = doors.set_open(name, grid, true, now);
+                    }
+                }
+            }
+            // Зона хода заливалась против запертого мира — открытие дверей её ломает.
+            self.anchored_overlay = None;
         }
     }
 
@@ -14339,15 +14345,15 @@ impl GameScene {
         }
     }
 
-    /// ⭐ KDR-147 P9 волна 3: записать сейв в слот — общий хвост кнопки `save` панели и F5.
-    /// Гейт «мир осел» ([`Self::snapshot`]) стоит ПЕРЕД файлом: отказ — строка в ленту
-    /// (решение (в) §4, отступление R-3), успех — `mm_gamesaved` в ленту (отступление порта:
-    /// у оригинала это отдельный экран `sub_47A300`).
+    /// ⭐ KDR-147 P9 волна 3: записать сейв в слот — общий хвост кнопки `save` панели, F5
+    /// и «да» вопроса `mm_resaving`.
+    ///
+    /// ⭐⭐ §A2 аудита 2026-09-28: гейт «мир осел» СНЯТ — у оригинала тракт записи
+    /// (`sub_465200` → `sub_50EC10`) не проверяет НИЧЕГО: модальность экрана держит мир
+    /// стоячим (у порта — заморозка в [`Self::tick`] при открытом меню), и сохранение из
+    /// меню всегда снимает консистентный мир. Отказ остался один — нет живой кампании.
     fn perform_ui_save(&mut self, slot: crate::logic::saves::SaveSlot) {
         match self.snapshot() {
-            Err(gate) => {
-                self.post_message(format!("Сохранение невозможно: {}.", gate_reason(&gate)));
-            }
             Ok(data) => {
                 let path = crate::logic::saves::slot_path(&self.saves_dir, slot);
                 match crate::logic::saves::save_to_file(path, &data) {
@@ -14365,6 +14371,9 @@ impl GameScene {
                         self.post_message(format!("Сохранение невозможно: {error}."));
                     }
                 }
+            }
+            Err(error) => {
+                self.post_message(format!("Сохранение невозможно: {error}."));
             }
         }
         self.refresh_save_slots();
@@ -14397,19 +14406,23 @@ impl GameScene {
         }
     }
 
-    /// ⭐ KDR-147 P9 волна 3: F5 (DIK `0x3F`, `0x70DBC7`) — квиксейв в быстрый слот
-    /// (`sub_465200(shell, 0, 1)`). Быстрый слот перезаписывается БЕЗ вопроса `mm_resaving`
-    /// — таков тракт быстрых клавиш оригинала; гейт «мир осел» общий с кнопкой.
+    /// ⭐ KDR-147 P9 волна 3: F5 (DIK `0x3F`, `0x70DBC7`) — квиксейв (`sub_465200(shell, 0, 1)`).
+    /// ⭐⭐ §A2(б) аудита 2026-09-28: слот записи — более СТАРЫЙ из `save0`/`save1` по mtime
+    /// (`saves::quick_save_target`, ≙ `sub_4649F0`), подпись записи — `os_quicksave`;
+    /// быстрого слота-файла у оригинала нет, после записи слот становится «свежее».
+    /// Гейта «мир осел» больше нет (см. [`Self::perform_ui_save`]).
     fn quicksave(&mut self) {
-        self.perform_ui_save(crate::logic::saves::SaveSlot::Quick);
+        let slot = crate::logic::saves::quick_save_target(&self.saves_dir);
+        self.perform_ui_save(slot);
     }
 
-    /// ⭐ KDR-147 P9 волна 3: F9 (DIK `0x43`, `0x70DBCB`) — квиклоад из быстрого слота
-    /// (`sub_465200(shell, 0, 0)`). Файл читается сразу: отказ — строка в ленту, мир
-    /// жив; успех — тот же снос уровня, что у кнопки «загрузить».
+    /// ⭐ KDR-147 P9 волна 3: F9 (DIK `0x43`, `0x70DBCB`) — квиклоад (`sub_465200(shell, 0, 0)`).
+    /// ⭐⭐ §A2(б): источник — более СВЕЖИЙ из `save0`/`save1` (`saves::quick_load_source`)
+    /// — после F5 это только что записанный слот. Файл читается сразу: отказ — строка в
+    /// ленту, мир жив; успех — тот же снос уровня, что у кнопки «загрузить».
     fn quickload(&mut self) -> SceneCmd {
-        let path =
-            crate::logic::saves::slot_path(&self.saves_dir, crate::logic::saves::SaveSlot::Quick);
+        let slot = crate::logic::saves::quick_load_source(&self.saves_dir);
+        let path = crate::logic::saves::slot_path(&self.saves_dir, slot);
         match crate::logic::saves::load_from_file(path) {
             Ok(data) => {
                 self.captured = false;
@@ -46043,10 +46056,12 @@ impl GpuScene for GameScene {
                         self.run_hud_action(crate::level::hud::HudAction::OpenMenu);
                     }
                     // ⭐ KDR-147 P9 волна 3: F5 (0x3F, `0x70DBC7`) quicksave, F9 (0x43,
-                    // `0x70DBCB`) quickload (`docs/audit/recon-keyboard-bindings.md`; таблица
-                    // `sub_465200` зовёт слот `os_quicksave`). F5 пишет через гейт «мир осел»,
-                    // F9 сносит уровень и строит его заново из сейва — смена сцены прямо из
-                    // обработчика, как у «да» в вопросах.
+                    // `0x70DBCB`) quickload (`docs/audit/recon-keyboard-bindings.md`).
+                    // ⭐⭐ §A2 аудита 2026-09-28: F5 пишет БЕЗ гейта в более старый из
+                    // `save0`/`save1` (ротация `sub_465200`/`sub_4649F0`), F9 читает более
+                    // свежий; быстрого слота-файла у оригинала нет. F9 сносит уровень и
+                    // строит его заново из сейва — смена сцены прямо из обработчика, как
+                    // у «да» в вопросах.
                     KeyCode::F5 if !repeat => {
                         self.quicksave();
                     }
@@ -53973,6 +53988,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             rng: None,
             ground: None,
             hacked_vehicles: None,
+            door_phases: None,
         };
         let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("saves")).expect("saves dir");
