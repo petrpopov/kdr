@@ -1,7 +1,8 @@
 //! The mixer: drains the control-command queue, sums active voices into the
-//! output buffer, applies master volume, retires finished voices. Runs inside
-//! the backend's render callback — no allocation (steady-state) and no locks
-//! (mpsc try_iter only).
+//! output buffer (each voice applies the original's ds_volume_curve to its full
+//! control product — group × master × base × runtime × fade), retires finished
+//! voices. Runs inside the backend's render callback — no allocation
+//! (steady-state) and no locks (mpsc try_iter only).
 
 use crate::math::{Listener, Vec3};
 use crate::script::Category;
@@ -80,7 +81,8 @@ pub struct Mixer {
     muted: [bool; GROUP_SLOTS],
     /// Per-group volume the option sliders park in the engine (kdgame's `ISound` slot +40
     /// keeps one float per group; `musicvol*0.01` lands in the music group's slot). 1.0
-    /// means "untouched", the hot render path skips the extra pass entirely.
+    /// is the default; the value is part of each voice's control product (curved inside
+    /// [`Voice::render_add`], see recon/RECON-VOLUME-UNITS.md).
     volume: [f32; GROUP_SLOTS],
     scratch_out: Vec<f32>,
 }
@@ -186,33 +188,24 @@ impl Mixer {
         }
         for v in self.voices.iter_mut() {
             let group_muted = v.group < GROUP_SLOTS && muted[v.group];
-            // A group volume other than 1.0 needs a per-voice pass: render into scratch
-            // (so the voice still advances), then mix the scaled result in. The default
-            // path renders straight into the output, as before.
-            let gain = if v.group < GROUP_SLOTS {
-                volume[v.group]
+            // Rest of the control product for this voice: its group volume ×
+            // master, still in the 0..1 float domain. The ORIGINAL multiplied
+            // master × group × mute × local as floats and converted the TOTAL
+            // once per DS buffer (⭐ recon/RECON-VOLUME-UNITS.md) — so the chain
+            // goes INTO the voice and through ds_volume_curve with the voice's
+            // own gains, not as a separate post-multiply.
+            let chain = if v.group < GROUP_SLOTS {
+                volume[v.group] * self.master
             } else {
-                1.0
+                self.master
             };
             if group_muted {
                 // Render into scratch so the voice keeps advancing (time passes,
                 // one-shots retire), but don't mix the result into the output.
                 self.scratch_out[..out.len()].fill(0.0);
-                v.render_add(&mut self.scratch_out[..out.len()], &listener);
-            } else if gain != 1.0 {
-                let len = out.len();
-                self.scratch_out[..len].fill(0.0);
-                v.render_add(&mut self.scratch_out[..len], &listener);
-                for (i, src) in self.scratch_out[..len].iter().enumerate() {
-                    out[i] += src * gain;
-                }
+                v.render_add(&mut self.scratch_out[..out.len()], &listener, chain);
             } else {
-                v.render_add(out, &listener);
-            }
-        }
-        if self.master != 1.0 {
-            for s in out.iter_mut() {
-                *s *= self.master;
+                v.render_add(out, &listener, chain);
             }
         }
         self.voices.retain_mut(|v| {
@@ -284,7 +277,48 @@ mod tests {
         tx.send(Command::SetMaster(0.25)).unwrap();
         let mut out = vec![0.0f32; 64];
         m.render(&mut out);
-        assert!((out[20 * 2] - 0.25).abs() < 1e-6);
+        // Master is part of the voice's control product (0.25), so the output
+        // follows the ORIGINAL's law: 10^(trunc(1000*ln(0.25))/2000)=10^(-1386/2000)
+        // (recon/RECON-VOLUME-UNITS.md) — NOT the linear 0.25.
+        let expected = 10f64.powf(-1386.0 / 2000.0) as f32;
+        assert!((out[20 * 2] - expected).abs() < 1e-6);
+    }
+
+    /// Group volume goes through the same curve (it's the same control product
+    /// in the original's BufferCtrl chain).
+    #[test]
+    fn group_volume_goes_through_the_curve() {
+        let (tx, rx) = channel();
+        let mut m = Mixer::new(rx);
+        tx.send(Command::Add(voice(1, None, 64, None))).unwrap();
+        tx.send(Command::SetGroupVolume {
+            group: 0,
+            gain: 0.5,
+        })
+        .unwrap();
+        let mut out = vec![0.0f32; 64];
+        m.render(&mut out);
+        let expected = 10f64.powf(-693.0 / 2000.0) as f32;
+        assert!((out[20 * 2] - expected).abs() < 1e-6);
+    }
+
+    /// Master × group multiply as floats BEFORE the curve (original semantics:
+    /// one conversion of the total). 0.5 × 0.5 = 0.25 → 10^(-1386/2000).
+    #[test]
+    fn master_and_group_multiply_before_the_curve() {
+        let (tx, rx) = channel();
+        let mut m = Mixer::new(rx);
+        tx.send(Command::Add(voice(1, None, 64, None))).unwrap();
+        tx.send(Command::SetMaster(0.5)).unwrap();
+        tx.send(Command::SetGroupVolume {
+            group: 0,
+            gain: 0.5,
+        })
+        .unwrap();
+        let mut out = vec![0.0f32; 64];
+        m.render(&mut out);
+        let expected = 10f64.powf(-1386.0 / 2000.0) as f32;
+        assert!((out[20 * 2] - expected).abs() < 1e-6);
     }
 
     #[test]

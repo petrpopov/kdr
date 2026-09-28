@@ -349,12 +349,14 @@ mod tests {
             "effect tone { no3D; file \"sounds/tone.wav\"; volume 0.5; }",
             &dir,
         );
-        k.emit_sound("tone", "", 0.8); // script 0.5 * api 0.8 = 0.4 on a 0.5 sample
+        k.emit_sound("tone", "", 0.8); // control = script 0.5 * api 0.8 = 0.4 on a 0.5 sample
         let mut out = vec![0.0f32; 256];
         m.render(&mut out);
-        // steady-state after declick: 0.5 (sample) * 0.4 (gain) = 0.2
+        // steady-state after declick, through the ORIGINAL's log curve
+        // (recon/RECON-VOLUME-UNITS.md): 0.5 (sample) * curve(0.4)
+        // = 0.5 * 10^(-916/2000) ≈ 0.1742
         let tail = out[200];
-        assert!((tail - 0.2).abs() < 1e-3, "got {tail}");
+        assert!((tail - 0.5 * 0.348_337_31).abs() < 1e-3, "got {tail}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

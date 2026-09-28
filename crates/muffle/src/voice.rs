@@ -1,8 +1,10 @@
 //! A playing voice: source + the proven gain law
-//! `script.volume * api_vol * fade * distance_atten`, pan, loop, lifecycle.
+//! `ds_volume_curve(script.volume * api_vol * chain * fade) * distance_atten`
+//! (the curve converts the whole control product once, as the original's
+//! BufferCtrl did), pan, loop, lifecycle.
 //! Sources are ALWAYS device-rate stereo by construction (see pcm::normalize).
 
-use crate::math::{distance_atten, pan_gains, pan_of, Listener, Vec3};
+use crate::math::{distance_atten, ds_volume_curve, pan_gains, pan_of, Listener, Vec3};
 use crate::pcm::PcmSource;
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
@@ -52,6 +54,11 @@ impl Fader {
 
     pub fn settled_at(&self, v: f32) -> bool {
         self.step == 0.0 && self.gain == v
+    }
+
+    /// True while a ramp is in flight (per-frame curve evaluation needed).
+    pub fn is_ramping(&self) -> bool {
+        self.step != 0.0
     }
 }
 
@@ -151,7 +158,14 @@ impl Voice {
     }
 
     /// Mix this voice into `out` (interleaved stereo, ADDITIVE).
-    pub fn render_add(&mut self, out: &mut [f32], listener: &Listener) {
+    ///
+    /// `chain` is the rest of the control product (group volume × master) in the
+    /// 0..1 float domain. The original multiplies ALL controls as floats and
+    /// converts the TOTAL once per DS buffer (⭐ `recon/RECON-VOLUME-UNITS.md`);
+    /// we mirror that: `ds_volume_curve(base_gain · volume · chain · fade)` is
+    /// the amplitude law, `distance_atten`/pan multiply outside it (DS3D's
+    /// spatializer was separate from SetVolume in the original too).
+    pub fn render_add(&mut self, out: &mut [f32], listener: &Listener, chain: f32) {
         if self.finished {
             return;
         }
@@ -170,7 +184,14 @@ impl Voice {
             None => (1.0, 0.0),
         };
         let (gl, gr) = pan_gains(pan);
-        let g = self.base_gain * self.volume * atten;
+        let ctrl = self.base_gain * self.volume * chain;
+        // Steady state (no ramp in flight): one curve evaluation per block. While
+        // a fade runs, the control value changes per frame and so must the curve.
+        let steady = if self.fader.is_ramping() {
+            None
+        } else {
+            Some(ds_volume_curve(ctrl * self.fader.next()) * atten)
+        };
         let mut done = 0usize;
         while done < frames {
             let want = (frames - done) * 2;
@@ -186,10 +207,13 @@ impl Voice {
             }
             let got = n / 2;
             for f in 0..got {
-                let fg = self.fader.next() * g;
+                let amp = match steady {
+                    Some(a) => a,
+                    None => ds_volume_curve(ctrl * self.fader.next()) * atten,
+                };
                 let o = (done + f) * 2;
-                out[o] += self.scratch[f * 2] * fg * gl;
-                out[o + 1] += self.scratch[f * 2 + 1] * fg * gr;
+                out[o] += self.scratch[f * 2] * amp * gl;
+                out[o + 1] += self.scratch[f * 2 + 1] * amp * gr;
             }
             done += got;
         }
@@ -218,13 +242,15 @@ mod tests {
 
     fn render(v: &mut Voice, frames: usize) -> Vec<f32> {
         let mut out = vec![0.0f32; frames * 2];
-        v.render_add(&mut out, &Listener::default());
+        v.render_add(&mut out, &Listener::default(), 1.0);
         out
     }
 
     #[test]
     fn gain_law_base_times_volume() {
-        // base_gain = script.volume * api_vol = 0.5; runtime volume 0.8 => 0.4
+        // base_gain = script.volume * api_vol = 0.5; runtime volume 0.8; chain 1.0
+        // => control product 0.4 => the ORIGINAL's law (recon/RECON-VOLUME-UNITS):
+        // amplitude = 10^(trunc(1000*ln(0.4))/2000) = 10^(-916/2000).
         let mut v = Voice::new(
             1,
             None,
@@ -238,12 +264,40 @@ mod tests {
         );
         v.volume = 0.8;
         let out = render(&mut v, 32);
-        // after the 5-frame declick ramp the level must be exactly 0.4
+        let expected = 10f64.powf(-916.0 / 2000.0) as f32;
+        // after the 5-frame declick ramp the level must be exactly the curve
         for f in 8..32 {
-            assert!((out[f * 2] - 0.4).abs() < 1e-6, "frame {f}: {}", out[f * 2]);
-            assert!((out[f * 2 + 1] - 0.4).abs() < 1e-6);
+            assert!(
+                (out[f * 2] - expected).abs() < 1e-6,
+                "frame {f}: {}",
+                out[f * 2]
+            );
+            assert!((out[f * 2 + 1] - expected).abs() < 1e-6);
         }
-        assert!(out[0].abs() < 0.4); // ramp started below target
+        assert!(out[0].abs() < expected); // ramp started below target
+    }
+
+    /// The curve applies to the PRODUCT once (original's BufferCtrl semantics):
+    /// base 2.0 (the speech ×2 emitter multiplier, audit §A8) with chain 0.6
+    /// gives control 1.2 ≥ 1.0 => FULL scale — not curve(2.0)·curve(0.6).
+    #[test]
+    fn gain_curve_applies_to_the_product_not_per_factor() {
+        let mut v = Voice::new(
+            1,
+            None,
+            const_source(64, 1.0),
+            2.0,
+            false,
+            None,
+            None,
+            RATE,
+            0,
+        );
+        let mut out = vec![0.0f32; 64];
+        v.render_add(&mut out, &Listener::default(), 0.6);
+        for f in 8..32 {
+            assert!((out[f * 2] - 1.0).abs() < 1e-6, "frame {f}: {}", out[f * 2]);
+        }
     }
 
     #[test]

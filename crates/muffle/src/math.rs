@@ -69,6 +69,32 @@ impl Default for Listener {
     }
 }
 
+/// The original's control-float → amplitude law, exact (⭐ verified 2026-09-28,
+/// `recon/RECON-VOLUME-UNITS.md`). muffle.dll multiplies ALL volume controls
+/// (master × group × mute × local) as floats, then converts the TOTAL once per
+/// DirectSound buffer to centidB [`ДИЗ` sub_10019330 @0x10019330]:
+///
+/// ```text
+/// v <= 0.05  → DSBVOLUME_MIN (-10000) → amplitude 10^-5   (0 lands here)
+/// v >= 1.0   → DSBVOLUME_MAX (0 dB)   → amplitude 1.0     (ceiling, no boost)
+/// else       → trunc(ln(v) * 1000) centidB → amplitude 10^(dB/2000) = v^1.1513
+/// ```
+///
+/// NOTE it is a NATURAL log ×1000, not the standard 20·log10 slider (a halving
+/// is −6.93 dB, not −6.02). Apply to the PRODUCT of the controls, once per voice
+/// — curving each factor separately diverges at the boundaries (e.g. base 2.0 ×
+/// master 0.6 = 1.2 must clamp to full scale, not 1.0 × curve(0.6)).
+#[must_use]
+pub fn ds_volume_curve(v: f32) -> f32 {
+    if v <= 0.05 {
+        1.0e-5 // 10^(-10000/2000): DSBVOLUME_MIN, effectively silence
+    } else if v >= 1.0 {
+        1.0
+    } else {
+        10.0f32.powf((1000.0 * v.ln()).trunc() / 2000.0)
+    }
+}
+
 /// `distance min max` rolloff: 1.0 at d<=min, 0.0 at d>=max, linear between.
 /// Degenerate ranges (max<=min, e.g. the shipped `distance 15.0 9.0`) become a
 /// step at `min`.
@@ -101,6 +127,33 @@ pub fn pan_gains(pan: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Golden points of the original's law, computed by hand from
+    /// trunc(1000·ln(v)) → 10^(dB/2000) (see recon/RECON-VOLUME-UNITS.md):
+    /// ln(.06)/1000 → -2813; ln(.25) → -1386; ln(.4) → -916; ln(.5) → -693;
+    /// ln(.75) → -287.
+    #[test]
+    fn ds_volume_curve_matches_the_original_conversion() {
+        assert_eq!(ds_volume_curve(0.0), 1.0e-5, "0 -> DSBVOLUME_MIN");
+        assert_eq!(ds_volume_curve(0.05), 1.0e-5, "0.05 boundary -> MIN");
+        assert!((ds_volume_curve(0.06) - 10f64.powf(-2813.0 / 2000.0) as f32).abs() < 1e-6);
+        assert!((ds_volume_curve(0.25) - 10f64.powf(-1386.0 / 2000.0) as f32).abs() < 1e-6);
+        assert!((ds_volume_curve(0.4) - 10f64.powf(-916.0 / 2000.0) as f32).abs() < 1e-6);
+        assert!((ds_volume_curve(0.5) - 10f64.powf(-693.0 / 2000.0) as f32).abs() < 1e-6);
+        assert!((ds_volume_curve(0.75) - 10f64.powf(-287.0 / 2000.0) as f32).abs() < 1e-6);
+        assert_eq!(ds_volume_curve(1.0), 1.0, "1.0 -> 0 dB");
+        assert_eq!(ds_volume_curve(2.0), 1.0, ">=1 clamps: no boost");
+    }
+
+    /// The curve is sub-linear in the middle (log law): a mid slider must be
+    /// QUIETER than the linear multiplier — the audit's §A8/§H.8 complaint.
+    #[test]
+    fn ds_volume_curve_is_logarithmic_not_linear() {
+        assert!(ds_volume_curve(0.5) < 0.5);
+        assert!(ds_volume_curve(0.5) > 0.4);
+        // but never drops to true zero above the 0.05 floor
+        assert!(ds_volume_curve(0.06) > 0.0);
+    }
 
     #[test]
     fn atten_endpoints_and_midpoint() {

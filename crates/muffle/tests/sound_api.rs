@@ -41,10 +41,17 @@ fn singleton_lifecycle_and_end_to_end_audio() {
     .unwrap();
     Sound::with(|s| s.emit_sound("tone", 0.8)).unwrap();
     let out = handle.render_block(256);
-    // 0.5 sample * (0.5 script * 0.8 api) = 0.2 after the declick ramp
-    assert!((out[200 * 2] - 0.2).abs() < 1e-3, "got {}", out[200 * 2]);
+    // 0.5 sample * curve(0.5 script * 0.8 api = 0.4) — the original's log law
+    // (recon/RECON-VOLUME-UNITS.md): curve(0.4) = 10^(-916/2000) ≈ 0.3483
+    // => 0.5 * 0.3483 after the declick ramp
+    assert!(
+        (out[200 * 2] - 0.5 * 0.348_337_31).abs() < 1e-3,
+        "got {}",
+        out[200 * 2]
+    );
 
-    // -- master volume + listener are accepted --
+    // -- master volume + listener are accepted (master joins the control product
+    //    BEFORE the curve: 0.4*0.5=0.2 -> 10^(-1609/2000) ~= 0.1568*0.5 sample) --
     Sound::with(|s| {
         s.set_master_volume(0.5);
         s.set_listener(Listener {
@@ -55,8 +62,8 @@ fn singleton_lifecycle_and_end_to_end_audio() {
     .unwrap();
     let out = handle.render_block(256);
     assert!(
-        (out[200 * 2] - 0.1).abs() < 1e-3,
-        "master halves it: {}",
+        (out[200 * 2] - 0.5 * 0.156_855_59).abs() < 1e-3,
+        "master in the product, curved: {}",
         out[200 * 2]
     );
 
