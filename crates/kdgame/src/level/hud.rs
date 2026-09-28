@@ -266,6 +266,12 @@ pub enum HudAction {
     ScrollMessagesDown,
     /// A person monitor was clicked: `sub_56E140(idx, mode)` with mode `1`.
     SelectSquadMember(usize),
+    /// ⭐ Правка аудита §D п.22: ОТПУСКАНИЕ ПКМ над панелью бойца — `sub_4654D0` даёт код `2`
+    /// (`dword_70DA64` = отпускание ПКМ), а `sub_56E0A0` case 2 открывает `sub_550850` —
+    /// ИНВЕНТАРЬ ЭТОГО бойца, тот же экран, что клавиша `I` у выделенного. У `vehiclemonitor`
+    /// (`sub_56E140`) случая 2 нет — там ПКМ ничего не делает, и этот экшен для него не
+    /// рождается.
+    OpenInventoryOf(usize),
 }
 
 /// Everything the running game has to say about the HUD in one frame — the inputs of

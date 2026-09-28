@@ -15295,6 +15295,84 @@ impl GameScene {
         true
     }
 
+    /// ⭐ Правка аудита §D п.22 (28.09, вечер): маршрутизация ПРАВОЙ кнопки в интерфейс.
+    ///
+    /// ⛔ **Предпоска аудита опровергнута корпусом, до всякой правки.** Аудит прочёл
+    /// `dword_70DA58` как «ПКМ» и приписал `sub_477230` окну реплики — оба чтения неверны:
+    /// * `0x70DA58` — ОТПУСКАНИЕ ЛКМ, не ПКМ: снимок мыши (`sub_4AD020` копирует `this+16` в
+    ///   `0x70DA40`), а насос `sub_4AD130` в `case 12` (`DIMOFS_BUTTON0` = ЛЕВАЯ) пишет
+    ///   `this+36/40/44` = нажатия/отпускания/удержание ≙ `0x70DA54/58/5C`; ПКМ — тройка
+    ///   `0x70DA60/64/68`. Та же таблица уже сидит в порте версией `[ДИЗ]` —
+    ///   [`crate::shell::double_click`].
+    /// * `sub_477230` несёт ТОЛЬКО vtable `CreditsMenu` (`0x687A14`, слот 37; `vtables.tsv`) —
+    ///   это тик титров, и закрывают его ЛКМ-отпускание + те же четыре клавиши. У
+    ///   `DialogScreen` (окно реплики) слот 37 = `sub_45F6F0` — ЧЕТЫРЕ клавиши и
+    ///   ЛКМ-дописывание текста, ПКМ там не читается вовсе; `QuestionBox` отвечает только
+    ///   `Y`/`N` ([ДИЗ] ровно два `cmp byte ptr`). ⇒ «ПКМ закрывает окно реплики» — НЕ
+    ///   доказано и в порт не переносится.
+    ///
+    /// Что у оригинала ПОДТВЕРЖДЕНО (`[ПСК] sub_4654D0`, слот 12 `GameScreen`): нажатия мыши
+    /// над виджетами `personmonitor`/`vehiclemonitor` уходят контроллеру кодами — двойной
+    /// клик ЛКМ (`0x70DA78`) → 3, отпускание ЛКМ (`0x70DA58`) → 1, двойной клик ПКМ
+    /// (`0x70DA7C`) → 4, иначе отпускание ПКМ (`0x70DA64`) → 2. Потребители кодов:
+    /// * код 2 у `personmonitor` → `sub_56E0A0` case 2 = **ИНВЕНТАРЬ этого бойца**
+    ///   (`sub_550850` — тот же экран, что открывает `I`); у `vehiclemonitor` (`sub_56E140`)
+    ///   случая 2 нет — ПКМ там ничего не делает;
+    /// * код 5 (`weapon_icon`, `sub_4657B0` → `sub_56E1A0`) читает флаги НАЖАТИЙ: ЛКМ
+    ///   (`0x70DA54`) → `sub_56B5D0`, ПКМ (`0x70DA60`) → **`DescDlg` — описание предмета в
+    ///   руке** (`sub_550410`).
+    ///
+    /// Отсюда два перенесённых действия. Гейт — как у левого клика: экран не открыт, ввод не
+    /// заперт (у оригинала во время активности виджетные события не приходят — сменяется
+    /// менеджер ввода). Камеру ПКМ НЕ ТРОГАЕТ: орбита «глазами» сидит на УДЕРЖАНИИ
+    /// (`0x70DA68`, [`Self::drive_person_camera_input`]) и сосуществует с этими действиями
+    /// ровно как в оригинале — действия стреляют по фронтам, камера по уровню.
+    fn handle_hud_right_click(&mut self, pressed: bool) -> SceneCmd {
+        use crate::level::hud::{HudAction, HudHit, WidgetEvent};
+        if self.player_input_locked() || self.screens.current().screen_name().is_some() {
+            return SceneCmd::Continue;
+        }
+        let Some((x, y)) = self.cursor_screen.map(|(x, y)| (x as i32, y as i32)) else {
+            return SceneCmd::Continue;
+        };
+        let (width, height) = self.ui_canvas_i32();
+        // Тот же «клик раньше кадра» синк, что у левого клика ([`Self::handle_hud_click`]):
+        // занятость панелей обязана быть актуальной до хит-теста.
+        let hud_click_state = self.hud_state();
+        if let Some(hud) = self.hud.as_mut() {
+            hud.layout(width.max(1), height.max(1));
+            hud.sync(&hud_click_state);
+        }
+        let action = match self.hud.as_ref().and_then(|hud| hud.hit_test(x, y)) {
+            // Нажатие ПКМ по `weapon_icon` ≙ код 5 → `sub_56E1A0` ветка `0x70DA60` → DescDlg.
+            // На ОТПУСКАНИИ оригинал этого виджета не спрашивает вовсе.
+            Some(HudHit::Widget(name)) if pressed && name == "weapon_icon" => self
+                .hud
+                .as_mut()
+                .and_then(|hud| hud.act("weapon_icon", WidgetEvent::AltPress)),
+            // Отпускание ПКМ над панелью бойца ≙ код 2 → `sub_56E0A0` case 2 → `sub_550850`.
+            // Действие отпусканию, не нажатию: коды 1/2 читают СЧЁТЧИКИ отпусканий
+            // (`0x70DA58`/`0x70DA64`), и порт повторяет ту же грань.
+            Some(HudHit::Monitor(index)) if !pressed => self
+                .hud_state()
+                .monitors
+                .get(index)
+                .map(|row| HudAction::OpenInventoryOf(row.body)),
+            // `vehiclemonitor` случая 2 не имеет ([ДИЗ sub_56E140]); двойной клик ПКМ (код 4)
+            // у обоих мониторов пуст. Не выдумываем.
+            _ => None,
+        };
+        match action {
+            Some(action) => {
+                self.run_hud_action(action);
+                SceneCmd::Redraw
+            }
+            // Не потреблено: ПКМ продолжает быть невидимой для мира (та же политика, что у
+            // «not bound to anything»-ветки ниже) и НЕ хватает камеру на себя.
+            None => SceneCmd::Continue,
+        }
+    }
+
     /// ≙ `GameScreenController` (`sub_56DEE0` / `sub_56DE20` / `sub_56E1A0` / `sub_56E140`): what
     /// each of the HUD's own actions runs in THIS port.
     ///
@@ -15411,6 +15489,18 @@ impl GameScene {
             HudAction::SelectSquadMember(body) => {
                 // `sub_56E140(idx, 1)` -- the monitor's own "select this soldier".
                 self.try_select(body);
+            }
+            HudAction::OpenInventoryOf(body) => {
+                // `sub_56E0A0` case 2: инвентарь КЛИКНУТОГО бойца (`sub_550850` с его
+                // сущностью), БЕЗ смены выделения — у оригинала экран носит сущность параметром.
+                // Портовой `InventoryScreen` владельца-параметра нет: она показывает ВЫДЕЛЕННОГО
+                // ([`Self::inventory_layout`]), поэтому «инвентарь X» порт выражает той же
+                // парой, что и клавиша `I` после клика по панели: выделить и открыть. Это
+                // водопровод порта, а не поведение оригинала; сами `sub_550850` и выделение
+                // у оригинала независимы.
+                if self.try_select(body) {
+                    self.open_screen(GameScreenState::Inventory);
+                }
             }
         }
     }
@@ -46412,6 +46502,16 @@ impl GpuScene for GameScene {
                 self.screen_release(x, y);
                 SceneCmd::Redraw
             }
+            // ⭐ Правка аудита §D п.22: обе грани ПКМ в тактическом режиме уходят в интерфейс
+            // ([`Self::handle_hud_right_click`] — инвентарь бойца по отпущенной ПКМ над его
+            // панелью, описание предмета по нажатию над `weapon_icon`). До этой правки ПКМ в UI
+            // не маршрутизировался вовсе.
+            UiEvent::MouseButton {
+                state,
+                button: UiMouseButton::Right,
+            } if self.tactical_cursor => {
+                self.handle_hud_right_click(state == UiElementState::Pressed)
+            }
             UiEvent::MouseButton {
                 state: UiElementState::Pressed,
                 ..
@@ -46419,6 +46519,7 @@ impl GpuScene for GameScene {
                 // A non-left click in tactical mode is not bound to anything (yet) -- deliberately
                 // NOT falling through to the free-look capture below, so a stray right-click while
                 // aiming the tactical cursor cannot silently steal the mouse out from under it.
+                // ПКМ исключена веткой выше; здесь остаются СКМ и прочие кнопки.
                 SceneCmd::Continue
             }
             UiEvent::MouseButton {
@@ -53608,6 +53709,236 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.ui_resources.picture(&grey).is_some(),
             "the `_gray` portrait must be loaded at level load, like the other two states: {grey}"
         );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ⭐ Правка аудита §D п.22 — ПКМ в интерфейсе (доказанные потребители оригинала).
+    // -----------------------------------------------------------------------------------------
+
+    /// Правая кнопка, обе грани. Кадр 800×600, курсор логический — как [`Self::click_interface`].
+    fn right_mouse_event(pressed: bool) -> UiEvent {
+        UiEvent::MouseButton {
+            button: UiMouseButton::Right,
+            state: if pressed {
+                UiElementState::Pressed
+            } else {
+                UiElementState::Released
+            },
+        }
+    }
+
+    /// Скан холста за точкой, где HUD отвечает данным `HudHit::Widget(name)`. Хит-тест оригинала
+    /// видит только ВИДИМЫЕ виджеты — скан по видимости и идёт: `weapon_icon` появляется лишь при
+    /// непустых руках выделенного бойца.
+    fn find_widget_point(hud: &crate::level::hud::Hud, name: &str) -> Option<(i32, i32)> {
+        let mut point = None;
+        'scan: for y in (0..600).step_by(4) {
+            for x in (0..800).step_by(4) {
+                if matches!(hud.hit_test(x, y), Some(crate::level::hud::HudHit::Widget(hit)) if hit == name)
+                {
+                    point = Some((x, y));
+                    break 'scan;
+                }
+            }
+        }
+        point
+    }
+
+    /// Точка, где HUD отвечает `HudHit::Monitor(panel)` — тот же «сначала разложи, потом скан»,
+    /// что и [`Self::find_widget_point`].
+    fn find_monitor_point(hud: &crate::level::hud::Hud, panel: usize) -> Option<(i32, i32)> {
+        let mut point = None;
+        'scan: for y in (0..600).step_by(4) {
+            for x in (0..800).step_by(4) {
+                if matches!(hud.hit_test(x, y), Some(crate::level::hud::HudHit::Monitor(index)) if index == panel)
+                {
+                    point = Some((x, y));
+                    break 'scan;
+                }
+            }
+        }
+        point
+    }
+
+    /// Разложить HUD так же, как это делает клик (`GameScene::handle_hud_right_click`:
+    /// `layout(800,600)` + `sync`) — иначе скан точек шёл бы по неразложенному листу.
+    fn lay_out_hud_for_clicks(scene: &mut GameScene) {
+        let state = scene.hud_state();
+        if let Some(hud) = scene.hud.as_mut() {
+            hud.layout(800, 600);
+            hud.sync(&state);
+        }
+    }
+
+    /// ⭐ `sub_4654D0` код 2 (отпускание ПКМ, `0x70DA64`) → `sub_56E0A0` case 2 → `sub_550850`:
+    /// отпущенная над ПАНЕЛЬЮ БОЙЦА правая кнопка открывает инвентарь ЭТОГО бойца. Выделение
+    /// порт меняет сам (инвентарь порта привязан к выделенному) — см. док
+    /// [`GameScene::handle_hud_right_click`].
+    #[test]
+    fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let rows = scene.hud_state().monitors;
+        assert!(
+            !rows.is_empty(),
+            "h_house must put a body in the squad stack"
+        );
+        let target = rows[0].body;
+        // Снять выделение Esc-каскадом: панель обязана открыть инвентарь ИМЕННО своего бойца,
+        // а не того, кто был выделен до клика (его просто нет).
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert_eq!(scene.selected(), None, "Esc clears the selection");
+
+        lay_out_hud_for_clicks(&mut scene);
+        let (x, y) = find_monitor_point(scene.hud.as_ref().expect("h_house builds a HUD"), 0)
+            .expect("panel 0 must be hit-testable at 800x600");
+        scene.frame_size = (800, 600);
+        scene.cursor_screen = Some((x as f32, y as f32));
+        scene.on_event(right_mouse_event(true), &mut ctx);
+        scene.on_event(right_mouse_event(false), &mut ctx);
+
+        assert_eq!(
+            scene.selected(),
+            Some(target),
+            "ПКМ по панели выделяет бойца этой панели"
+        );
+        assert_eq!(
+            scene.screens.current(),
+            crate::logic::screens::GameScreenState::Inventory,
+            "и открывает его инвентарь (sub_56E0A0 case 2 -> sub_550850)"
+        );
+    }
+
+    /// ⭐ `sub_4657B0` код 5 → `sub_56E1A0` ветка `0x70DA60` → `sub_550410` (`DescDlg`): НАЖАТАЯ
+    /// над `weapon_icon` правая кнопка показывает описание предмета в руке.
+    #[test]
+    fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Боец с непустыми руками — иначе `weapon_icon` невидим и хит-тест его не отдаёт.
+        let armed = scene
+            .hud_state()
+            .monitors
+            .iter()
+            .map(|row| row.body)
+            .find(|body| {
+                scene.select(*body);
+                scene
+                    .hud_state()
+                    .selected
+                    .as_ref()
+                    .and_then(|selected| selected.weapon_icon.clone())
+                    .is_some()
+            })
+            .expect("h_house: хотя бы один боец с оружием в руках");
+        scene.select(armed);
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        lay_out_hud_for_clicks(&mut scene);
+        let (x, y) = find_widget_point(
+            scene.hud.as_ref().expect("h_house builds a HUD"),
+            "weapon_icon",
+        )
+        .expect("weapon_icon must be visible when armed");
+        scene.frame_size = (800, 600);
+        scene.cursor_screen = Some((x as f32, y as f32));
+        scene.on_event(right_mouse_event(true), &mut ctx);
+
+        assert_eq!(
+            scene.screens.current(),
+            crate::logic::screens::GameScreenState::Description,
+            "ПКМ по weapon_icon = описание предмета (sub_56E1A0 -> DescDlg)"
+        );
+    }
+
+    /// ⛔ Замок против «додумки»: ПКМ окно реплики НЕ закрывает. Правка аудита §D п.22: доказательств
+    /// нет (`sub_477230` — CreditsMenu; у `DialogScreen` слот 37 = `sub_45F6F0`, мышь там только
+    /// ЛКМ-дописывание). Закрытие остаётся за `back` и четырьмя клавишами [`crate::logic::say`].
+    #[test]
+    fn a_right_click_does_not_close_the_say_window() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor = scene
+            .squad_anchor_hex()
+            .expect("h_house has a squad anchor");
+        assert!(scene.debug_select_by_hex(anchor));
+        let speaker = scene.hud_state().monitors[0].sys_name.clone();
+        assert!(!speaker.is_empty(), "monitor rows carry a sys_name");
+        assert!(scene.say_show(&speaker, "people.hacker_1"));
+        assert!(scene.say_window_open());
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.frame_size = (800, 600);
+        scene.cursor_screen = Some((400.0, 300.0));
+        scene.on_event(right_mouse_event(true), &mut ctx);
+        scene.on_event(right_mouse_event(false), &mut ctx);
+        assert!(
+            scene.say_window_open(),
+            "ПКМ окно реплики не закрывает -- в оригинале для этого окна такого читателя нет"
+        );
+        // А Esc закрывает — проверка, что замок не сломал само окно.
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(!scene.say_window_open());
+    }
+
+    /// ПКМ не хватает камеру: захват (`Self::captured`) не ставится ни одной из граней, а защёлка
+    /// удержания (`Self::held_mouse_buttons.1`, орбита «глазами» `0x70DA68`) живёт как раньше.
+    #[test]
+    fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor = scene
+            .squad_anchor_hex()
+            .expect("h_house has a squad anchor");
+        assert!(scene.debug_select_by_hex(anchor));
+        assert!(scene.tactical_cursor);
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.frame_size = (800, 600);
+        // Точка над КАРТОЙ, не над HUD: маршрутизация ответит «не потреблено».
+        scene.cursor_screen = Some((400.0, 300.0));
+        assert!(!scene.captured);
+        scene.on_event(right_mouse_event(true), &mut ctx);
+        assert!(
+            scene.held_mouse_buttons.1,
+            "удержание ПКМ защёлкнуто -- орбита жива"
+        );
+        assert!(
+            !scene.captured,
+            "захват камеры ПКМ в тактическом режиме не ставится"
+        );
+        scene.on_event(right_mouse_event(false), &mut ctx);
+        assert!(!scene.held_mouse_buttons.1);
+        assert!(!scene.captured);
     }
 
     // -----------------------------------------------------------------------------------------
