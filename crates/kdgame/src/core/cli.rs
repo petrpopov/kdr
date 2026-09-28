@@ -1,6 +1,13 @@
-//! Command-line parsing → `LaunchOptions`. Faithful to kdgame.exe's `sub_43D2D0(flag)` "is-present"
-//! semantics for `-nointro`/`-nofilms`/`-fs`; value flags (`-level`/`-load`/`-config`) take the next
-//! token. Adds custom `-windowed`/`-console`. Unknown args are ignored.
+//! Command-line parsing → `LaunchOptions`.
+//!
+//! ⭐ Аудит §B (docs/archive/audit/2026-09-28-port-vs-original-audit.md): в стоковом 1.64
+//! CLI-флаги МЕРТВЫ — `sub_43D2D0` = `xor al,al; ret` [ДИЗ 0x43D2D0], любой вопрос «есть ли
+//! флаг?» получает от оригинала «нет»: всегда играются все ролики и всегда открывается меню.
+//! «Оживлённые» `-nointro`/`-nofilms`/`-fs`/`-level`/`-load`/`-config`/`-console` —
+//! ОСОЗНАННОЕ УДОБСТВО ПОРТА, а не верность оригиналу (решение владельца 2026-09-28:
+//! поведение оставляем как есть); `-windowed` в оригинале не существует вовсе. Значимые
+//! флаги (`-level`/`-load`/`-config`) берут следующий токен. Неизвестные аргументы
+//! игнорируются.
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LaunchOptions {

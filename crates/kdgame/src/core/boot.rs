@@ -1,6 +1,11 @@
-//! The boot plan and menu-transition rules — pure logic mirroring kdgame.exe's boot branching
-//! (sub_46B020: play [pub_logo, mist_logo, intro] unless -nointro/-nofilms; then if -level/-load →
-//! into game else → main menu). Kept side-effect-free so it is unit- and oracle-testable.
+//! The boot plan and menu-transition rules — pure logic for the port's boot branching.
+//!
+//! ⭐ Аудит §B (docs/archive/audit/2026-09-28-port-vs-original-audit.md): у оригинала ветвление
+//! бута НЕ ЧИТАЕТ флаги — их проверка `sub_43D2D0` = `xor al,al; ret` [ДИЗ 0x43D2D0] всегда
+//! отвечает «нет», так что `sub_46B020` ВСЕГДА играет [pub_logo, mist_logo, intro] и ВСЕГДА
+//! уходит в меню. Уважение `-nointro`/`-nofilms`/`-level`/`-load` здесь — осознанное удобство
+//! порта (решение владельца 2026-09-28), а не верность оригиналу. Kept side-effect-free so it
+//! is unit- and oracle-testable.
 use crate::core::cli::LaunchOptions;
 
 /// Faithful film sequence (logical names; the shell maps name → transcoded file).
