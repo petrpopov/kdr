@@ -26,6 +26,14 @@ impl Fixture {
         fs::create_dir_all(path.parent().expect("fixture parent")).expect("fixture parents");
         fs::write(path, content).expect("fixture file");
     }
+
+    /// Writes a synthetic pack into one of the VFS's pack directories.
+    fn write_pak(&self, dir: &str, entries: &[(&str, &[u8])]) {
+        let dir_path = self.base.join(dir);
+        fs::create_dir_all(&dir_path).expect("fixture pak dir");
+        let name = format!("{}.pak", dir.replace('/', "_"));
+        fs::write(dir_path.join(name), stored_zip(entries)).expect("fixture pak");
+    }
 }
 
 impl Drop for Fixture {
@@ -34,41 +42,82 @@ impl Drop for Fixture {
     }
 }
 
-const ROOTS: [&str; 8] = [
-    "Data_unpacked/kdr_scripts",
-    "Data_unpacked/kdr_maps",
-    "Data_unpacked/kdr_textures",
-    "Data_unpacked/kdr_pictures",
-    "Data_unpacked/kdr_sounds_new",
-    "Data_unpacked/kdr_sounds",
-    "Data_unpacked/datavz",
-    "",
-];
+/// A minimal STORED (method 0, unencrypted) zip image, so the priority ladder can be exercised
+/// against real pack mounts (the same shape `mll_fs` accepts from the shipped paks).
+fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write as _;
+    fn crc_of(data: &[u8]) -> u32 {
+        mll_fs::crc32::crc32(data)
+    }
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    let mut offsets = Vec::new();
+    for (name, data) in entries {
+        offsets.push(out.len() as u32);
+        let crc = crc_of(data);
+        out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.write_all(name.as_bytes()).unwrap();
+        out.write_all(data).unwrap();
+    }
+    for ((name, data), offset) in entries.iter().zip(&offsets) {
+        let crc = crc_of(data);
+        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        central.extend_from_slice(&[20, 0]);
+        central.extend_from_slice(&[20, 0]);
+        central.extend_from_slice(&[0, 0]);
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&crc.to_le_bytes());
+        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        central.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.write_all(name.as_bytes()).unwrap();
+    }
+    let cd_off = out.len() as u32;
+    let cd_size = central.len() as u32;
+    out.write_all(&central).unwrap();
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&[0, 0]);
+    out.extend_from_slice(&[0, 0]);
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_off.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
 
 #[test]
-fn indexed_overlays_normalize_and_first_root_wins() {
+fn indexed_names_normalize_and_the_working_directory_serves() {
     let fixture = Fixture::new();
-    for (i, root) in ROOTS.into_iter().enumerate() {
-        fixture.write(root, "Maps/Mixed.mllev", format!("root-{i}").as_bytes());
-    }
+    fixture.write("", "Maps/Mixed.mllev", b"working-directory");
     fixture.write(
-        "Data_unpacked/kdr_scripts",
+        "",
         "Shaders/House.shader",
         b"// \xcf\xf0\xe8\xe2\xe5\xf2\nshader",
     );
-    fixture.write(
-        "Data_unpacked/kdr_scripts",
-        "Scripts/startlevel.txt",
-        b"\xef\xbb\xbf \r\n House \n",
-    );
-    fixture.write(
-        "Data_unpacked/kdr_textures",
-        "Pictures/Texture.TGA",
-        &tga_1x1_red(),
-    );
+    fixture.write("", "Scripts/startlevel.txt", b"\xef\xbb\xbf \r\n House \n");
+    fixture.write("", "Pictures/Texture.TGA", &tga_1x1_red());
 
     let assets = Assets::new(fixture.base.clone());
-    assert_eq!(assets.level_bytes("mIxEd").unwrap(), b"root-0");
+    assert_eq!(assets.level_bytes("mIxEd").unwrap(), b"working-directory");
     assert_eq!(
         assets.level_shader_text("hOuSe").unwrap(),
         String::from_utf8_lossy(b"// \xcf\xf0\xe8\xe2\xe5\xf2\nshader")
@@ -83,24 +132,43 @@ fn indexed_overlays_normalize_and_first_root_wins() {
     );
 }
 
+/// The original's whole mount ladder, exercised through the level loader's own read path:
+/// `Data` paks < `polmis` paks < the active mod's paks < a working-directory file.
 #[test]
-fn every_overlay_position_has_the_documented_first_wins_priority() {
-    for (winner, root) in ROOTS.into_iter().enumerate() {
+fn the_documented_priority_is_disk_mod_polmis_data() {
+    // One fixture per rung: a materialized pack entry is cached under the game root, and the
+    // cache deliberately does not know which MOUNT produced it (the game has one static mount
+    // set), so different mount sets must not share a base.
+    let ladder = |disk: bool| -> Vec<u8> {
         let fixture = Fixture::new();
-        for (index, lower_root) in ROOTS.into_iter().enumerate().skip(winner) {
-            fixture.write(
-                lower_root,
-                "Maps/Priority.mllev",
-                format!("root-{index}").as_bytes(),
-            );
+        fixture.write_pak("Data", &[("Maps/Priority.mllev", b"data")]);
+        fixture.write_pak("polmis", &[("Maps/Priority.mllev", b"polmis")]);
+        fixture.write_pak("Mods/mymod", &[("Maps/Priority.mllev", b"mod")]);
+        if disk {
+            fixture.write("", "Maps/Priority.mllev", b"disk");
         }
-        let assets = Assets::new(fixture.base.clone());
-        assert_eq!(
-            assets.level_bytes("priority").unwrap(),
-            format!("root-{winner}").as_bytes(),
-            "{root} must precede lower overlays"
-        );
-    }
+        let bytes = Assets::with_mod(fixture.base.clone(), "mymod")
+            .level_bytes("priority")
+            .expect("the level resolves in every rung");
+        if disk {
+            assert_eq!(bytes, b"disk", "a working-directory file beats every pack");
+        }
+        bytes
+    };
+
+    // The same mount set without the disk file, per mod setting.
+    let mod_off = {
+        let fixture = Fixture::new();
+        fixture.write_pak("Data", &[("Maps/Priority.mllev", b"data")]);
+        fixture.write_pak("polmis", &[("Maps/Priority.mllev", b"polmis")]);
+        fixture.write_pak("Mods/mymod", &[("Maps/Priority.mllev", b"mod")]);
+        Assets::with_mod(fixture.base.clone(), "")
+            .level_bytes("priority")
+            .expect("the level resolves without a mod too")
+    };
+    assert_eq!(mod_off, b"polmis", "no mod mounted: polmis shadows Data");
+    assert_eq!(ladder(false), b"mod", "the mod's pack shadows polmis");
+    ladder(true);
 }
 
 /// `has_level` exists so the map-change wiring can ask "did this level ship?" on every key press
@@ -111,7 +179,7 @@ fn every_overlay_position_has_the_documented_first_wins_priority() {
 #[test]
 fn has_level_answers_from_the_index_without_reading_the_map() {
     let fixture = Fixture::new();
-    fixture.write("Data_unpacked/kdr_maps", "Maps/h_house.mllev", b"level");
+    fixture.write("", "Maps/h_house.mllev", b"level");
     let assets = Assets::new(fixture.base.clone());
 
     assert!(assets.has_level("h_house"));
@@ -120,12 +188,7 @@ fn has_level_answers_from_the_index_without_reading_the_map() {
     // whose map the game never shipped (27 of the table's 58 rows are like it).
     assert!(!assets.has_level("mutant_city"));
 
-    fs::remove_file(
-        fixture
-            .base
-            .join("Data_unpacked/kdr_maps/Maps/h_house.mllev"),
-    )
-    .expect("remove the indexed map");
+    fs::remove_file(fixture.base.join("Maps/h_house.mllev")).expect("remove the indexed map");
     assert!(
         assets.has_level("h_house"),
         "has_level must answer from the index, not by opening the file"
@@ -141,7 +204,7 @@ fn has_level_answers_from_the_index_without_reading_the_map() {
 #[test]
 fn has_level_rejects_names_that_cannot_address_a_map() {
     let fixture = Fixture::new();
-    fixture.write("Data_unpacked/kdr_maps", "Maps/h_house.mllev", b"level");
+    fixture.write("", "Maps/h_house.mllev", b"level");
     let assets = Assets::new(fixture.base.clone());
 
     for name in ["", "../h_house", "Maps/h_house", "a\\b"] {
@@ -179,7 +242,7 @@ fn texture_extension_fallback_resolves_a_dds_sibling_and_is_diagnosed() {
     // but only `Art/Graffity_1.dds` is on disk in the same directory.
     let fixture = Fixture::new();
     fixture.write(
-        "Data_unpacked/kdr_textures",
+        "",
         "Art/Graffity_1.dds",
         &dds_1x1_a8r8g8b8(0x11, 0x22, 0x33, 0x80),
     );
@@ -205,7 +268,7 @@ fn texture_fallback_diagnostics_peek_is_non_destructive() {
     // level corpus test still sees every fallback across every level it loads.
     let fixture = Fixture::new();
     fixture.write(
-        "Data_unpacked/kdr_textures",
+        "",
         "Art/Graffity_1.dds",
         &dds_1x1_a8r8g8b8(0x11, 0x22, 0x33, 0x80),
     );
@@ -227,12 +290,8 @@ fn texture_fallback_diagnostics_peek_is_non_destructive() {
 #[test]
 fn texture_extension_fallback_does_not_fire_when_the_exact_path_exists() {
     let fixture = Fixture::new();
-    fixture.write("Data_unpacked/kdr_textures", "Art/Both.tga", &tga_1x1_red());
-    fixture.write(
-        "Data_unpacked/kdr_textures",
-        "Art/Both.dds",
-        &dds_1x1_a8r8g8b8(0, 0xFF, 0, 0xFF),
-    );
+    fixture.write("", "Art/Both.tga", &tga_1x1_red());
+    fixture.write("", "Art/Both.dds", &dds_1x1_a8r8g8b8(0, 0xFF, 0, 0xFF));
     let assets = Assets::new(fixture.base.clone());
 
     // The exact match wins (rule 1) even though an alternate-extension sibling also exists.
@@ -268,7 +327,7 @@ fn index_skips_symlinks_that_escape_the_overlay_root() {
     let outside = fixture.base.with_extension("outside");
     fs::create_dir_all(&outside).unwrap();
     fs::write(outside.join("escape.mllev"), b"outside").unwrap();
-    let root = fixture.base.join("Data_unpacked/kdr_scripts/Maps");
+    let root = fixture.base.join("Maps");
     fs::create_dir_all(&root).unwrap();
     symlink(outside.join("escape.mllev"), root.join("escape.mllev")).unwrap();
 
@@ -339,7 +398,7 @@ fn dds_2x2_a8r8g8b8_with_one_mip(base: (u8, u8, u8, u8), mip: (u8, u8, u8, u8)) 
 fn dds_texture_carries_its_own_shipped_mip_chain() {
     let fixture = Fixture::new();
     fixture.write(
-        "Data_unpacked/kdr_textures",
+        "",
         "Art/Mip.dds",
         &dds_2x2_a8r8g8b8_with_one_mip((0x11, 0x22, 0x33, 0xFF), (0x44, 0x55, 0x66, 0xFF)),
     );
@@ -361,11 +420,7 @@ fn dds_texture_carries_its_own_shipped_mip_chain() {
 #[test]
 fn dds_texture_without_mipmapcount_flag_has_no_shipped_mips() {
     let fixture = Fixture::new();
-    fixture.write(
-        "Data_unpacked/kdr_textures",
-        "Art/Single.dds",
-        &dds_1x1_a8r8g8b8(1, 2, 3, 4),
-    );
+    fixture.write("", "Art/Single.dds", &dds_1x1_a8r8g8b8(1, 2, 3, 4));
     let assets = Assets::new(fixture.base.clone());
     let texture = assets.texture_rgba("Art/Single.dds").unwrap();
     assert!(texture.shipped_mips.is_empty());
@@ -374,11 +429,7 @@ fn dds_texture_without_mipmapcount_flag_has_no_shipped_mips() {
 #[test]
 fn tga_texture_never_has_shipped_mips() {
     let fixture = Fixture::new();
-    fixture.write(
-        "Data_unpacked/kdr_textures",
-        "Pictures/Plain.tga",
-        &tga_1x1_red(),
-    );
+    fixture.write("", "Pictures/Plain.tga", &tga_1x1_red());
     let assets = Assets::new(fixture.base.clone());
     let texture = assets.texture_rgba("Pictures/Plain.tga").unwrap();
     assert!(texture.shipped_mips.is_empty());
