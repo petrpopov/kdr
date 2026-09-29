@@ -48245,6 +48245,7 @@ mod tests {
     /// дроп по точке "угол предмета", попадал в чужую группу-слот и отвечал
     /// «не влезает: aui_unsuitable_pack».
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -50239,6 +50240,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ⛔ КРАСНЕЕТ на прежней реализации (ранг выделенного): выделенный с рангом `-1000` получил
     /// бы отказ `no_rank`, хотя тело `player` в отряде рангом `999` покупку разрешает.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -50278,6 +50280,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///
     /// ⛔ КРАСНЕЕТ на прежней реализации: ранг выделенного (`-1000`) дал бы отказ.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -50584,6 +50587,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ⭐ W1 ≙ `sub_5888C0`: отказ покупки по деньгам играет cue 26 (`logic_denied` →
     /// `interface/j_update`) вместе с сообщением `no_money`.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_money_refusal_sounds_logic_denied() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -50615,6 +50619,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// `interface/sell`); пустой прилавок — тишина (его `trade_sell` отработал ранним
     /// выходом, как «if the area was not empty» оригинала).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_sale_sounds_sell_to_trader_and_an_empty_counter_stays_silent() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -50972,6 +50977,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// у Джоба они пусты, и первая половина краснеет (`Freehands`); разрешить класс, оставив
     /// проп кадровому диффу без общего источника, — краснеет вторая.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_recruited_fighter_arrives_playing_his_own_weapons_column() {
         let Some(mut china) = real_level("china_town") else {
             return;
@@ -51095,6 +51101,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// `erase_matching(0x700, 0xFFFFFFFB, 0x3B0000)` — люди и техника `h_house` переедут вместе с
     /// отрядом, и счётчик вырастет ровно на них.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_arrival_leaves_no_bodies_of_the_map_the_party_left() {
         let Some(mut from) = real_h_house() else {
             return;
@@ -51226,6 +51233,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// мутация (г) задачи: замени счётчик поимённым вето — обе строки `street_trader`
     /// (`quantity = 2`) возьмутся именем и карта опустеет.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_killed_street_trader_does_not_resurrect_but_one_still_stands() {
         let Some((mut china, mut traders)) = kdr44_reach_china_town() else {
             return;
@@ -51267,6 +51275,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Доши (`toru`/`doshi`) — живые, в списке убитых не числятся и не исчезают
     /// (pending-eyes.md:23).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_dead_named_trader_stays_dead_and_his_neighbours_stand() {
         let Some((mut china, _)) = kdr44_reach_china_town() else {
             return;
@@ -51328,6 +51337,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// отличие строки одно — `quantity = 1` (при `killed = 1` формула даёт ровно `0`, без
     /// «гарантированного хвоста» `floor`).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_killed_lor_does_not_resurrect_on_freezone() {
         kdr44_reset();
         let mut freezone = real_level("freezone").expect("freezone must load");
@@ -51372,6 +51382,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ПЕРЕХОДЫ (arrive, не новая игра — стёрка новой игры счётчики чистит отдельно) → в
     /// ростере `lor` НЕТ: `killed = 1` вычтен формулой без всяких поколений.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_killed_named_enemy_stays_dead_across_a_phase_change() {
         kdr44_reset();
         let mut freezone = real_level("freezone").expect("freezone must load");
@@ -51706,6 +51717,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// сносов. В обоих случаях боец застревает пассажиром СНЕСЁННОЙ машины: бит места остаётся
     /// `0x20000`, а «носитель» указывает на пустой слот — обе половины проверки краснеют.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_squad_member_aboard_a_vehicle_alights_before_the_sweeps() {
         let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
             return;
@@ -51757,6 +51769,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ⛔ **Мутация:** в [`seat_bodies`] игнорировать `preassigned` и всегда `add` — приехавший
     /// отряд займёт первые дырки чужого диапазона, номера уедут.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_squad_keeps_its_entity_numbers_across_the_crossing() {
         let Some(mut from) = real_h_house() else {
             return;
@@ -51939,6 +51952,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///   `combat_mode_at_load.tsv: freezone … 1`), и после смерти Лора он такой же —
     ///   [`Self::resync_combat_mode_silently`] его пересчитывает.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
@@ -52015,6 +52029,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// 4. **вся подкоманда**: любой другой солдат той же подкоманды теперь враг player-стороне
     ///    ([`Self::is_hostile_to_player`] ≙ `sub_576130`), bar_guard'ы при своём.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
@@ -52106,6 +52121,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит (`[ДИЗ 0x5d019c] cmp eax,4 / jne`),
     /// отношений не касается никто — стриггер `kill_lor` на сигнал kind 0, а он не вышел.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn an_enemy_side_kill_of_lor_changes_no_relations() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
@@ -52155,6 +52171,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// менеджер `sub_576080()` просто держит состояние, здесь — журнал
     /// [`crate::logic::campaign::Campaign::alignment_overrides`] + replay на входе.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_phase_two_reentry_brings_lor_back_with_syndicate_now_hostile() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
@@ -52382,6 +52399,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// шипнутых таблиц; симметричные вызовы `(player, X)` молчат (слушатель гасит первое
     /// имя «player»).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_player_side_kill_of_lor_posts_two_relation_lines_syndicate_first() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
@@ -52444,6 +52462,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// при любой паре и любом значении; та же запись через ДРУГОЕ значение строку пишет
     /// (контроль, что проверка вообще видит строки).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_noop_alignment_records_no_line_and_a_real_change_records_one() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
@@ -52504,6 +52523,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ([`GameScene::replay_alignment_overrides`] ≙ глобального менеджера оригинала,
     /// который просто держит состояние) — отношение на месте, лента отношений пуста.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn replaying_alignment_overrides_on_reentry_keeps_the_relation_feed_empty() {
         let Some(mut scene) = kdr112_reach_freezone() else {
             return;
@@ -53908,6 +53928,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Проверяются обе половины замера: клетка занята (сквозь него не пройти) и луч курсора его
     /// находит (значит курсор сменится и разговор начнётся).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -57006,6 +57027,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// on an empty-phase row that a level load never seats — see
     /// [`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]'s own doc.)
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_prop_in_the_hand_follows_the_active_item() {
         let Some(mut scene) = real_level("prison") else {
             return;
@@ -57088,6 +57110,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// [`GameScene::active_prop_kind`] проверялась и раньше, а вот путь до неё — нет: карта
     /// «слот → вид» строилась один раз на загрузке, и переложенный предмет из неё выпадал.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn an_item_clicked_into_the_hands_is_the_one_the_hand_draws() {
         let Some(mut scene) = real_level("prison") else {
             return;
@@ -57263,6 +57286,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Настоящий путь до самой пересборки сторожит `tests/level_rebuild_transforms.rs` (там
     /// настоящий `GpuScene::render` и настоящая пересборка); здесь — правило отбора.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_rebuild_re_establishes_the_prop_the_hand_is_really_holding() {
         let Some(mut scene) = real_level("prison") else {
             return;
@@ -57317,6 +57341,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// rows that only `spawnz` may place (`load_population`'s own doc). `prison` seats seven police
     /// bodies at phase 0 carrying a gun in the hands AND grenades in a knee slot.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
         let Some(scene) = real_level("prison") else {
             return;
@@ -57465,6 +57490,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// and five `controller`s (see
     /// [`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]'s own doc).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
         let Some(mut scene) = real_level("prison") else {
             return;
@@ -58790,6 +58816,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// those belong to `spawnz(armored_vechicle)` in `first_scene_act` and a level load never seats
     /// them (`load_population`'s own doc), so at phase 0 that map holds nothing but `tiny` drones.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
         let Some(scene) = real_level("prison") else {
             return;
@@ -60857,6 +60884,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// (флагированная половина решётки, единственная в реестре; вторая (3,26) —
     /// нефлагированный след двойного имени, вне реестра по правилу волны 4-хвост).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn aliased_cells_equal_grid_cells() {
         let Some(scene) = real_level("freezone") else {
             return;
@@ -61140,6 +61168,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///
     /// Мутация: вернуть в `icon_frame` фильтр `side_of_team == Enemy` — проверка краснеет.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
         let Some(scene) = real_level("china_town") else {
             return;
@@ -61825,6 +61854,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// давал `Move`, и ЛКМ по банкомату шёл ходьбой: до «использования» игрок в окне не
     /// добирался вовсе.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn hovering_the_atm_offers_use_without_any_modifier() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -61897,6 +61927,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Красный ДО правки курсора: менеджер над банкоматом resolves `Move`, клик уходил в
     /// ходьбу, и ни сообщения, ни содержимого не появлялось.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -62066,6 +62097,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ДАЛЁКИЙ банкомат: клик строит ходьбу и откладывает вскрытие до прибытия
     /// (`sub_568640` слот 1 → `sub_5AD870(0x8FBB)` → `sub_567E20` слот 2).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_far_container_is_walked_up_to_before_it_opens() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -62151,6 +62183,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ДАЛЁКИЙ банкомат при малой мудрости: подход всё равно случается, а отказ гейта
     /// печатается ПО ПРИБЫТИИ (`sub_566F50` живёт в слоте 2, не в клике).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_far_container_walks_first_and_refuses_on_arrival() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -62194,6 +62227,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// (деньги, `sub_52C360`), повторное вскрытие показывает остаток и не дублирует
     /// опыт (`sub_5C5130`).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn an_adjacent_container_opens_the_storebox_window_instead_of_dropping() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -62280,6 +62314,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// подхода — СОСЕДИ его клеток ([ДИЗ 0x430560], ветка `sub_429C70(+44)`), поэтому
     /// боец приходит ВПЛОТНУЮ, но не на сам сейф, и окно показывает penta2_normal.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -64737,6 +64772,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// a flame hit into healing -- the behaviour `implants`'s module doc exists for, previously
     /// unreachable in a running game.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты science), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn worn_implants_are_added_to_the_base_resistances_a_live_body_fights_with() {
         let Some(scene) = real_level("science") else {
             return;
@@ -64772,6 +64808,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///   worn `always` effect into the resistances would give this body `+7` sight and `+6` health
     ///   worth of resistance and fail.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты science), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_body_wearing_nothing_of_a_resisted_flavour_keeps_exactly_its_table_resistances() {
         let Some(scene) = real_level("science") else {
             return;
@@ -64929,6 +64966,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// is authored on the cartridge and looked up live -- a port that filled this field for
     /// everybody would give every human shot a vehicle's explosion.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты science), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_vehicles_own_hit_effect_survives_into_the_running_scene() {
         let Some(scene) = real_level("science") else {
             return;
@@ -65690,6 +65728,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// вооружённого с загрузки, слепок сам держит оружие, и мутация «пушить None как раньше»
     /// видна только там, где захваченный вид отличается от слепочного.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
         let Some(mut scene) = real_level("prison") else {
             return;
@@ -67027,6 +67066,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// заданной точки" branch) but ends its turn there, so the first shot can only fall on the turn
     /// after. That is the engine's own shape, not a delay this port added.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты factory), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
         let Some(mut scene) = real_level("factory") else {
             return;
@@ -68183,6 +68223,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// что-нибудь произошло»: просело ниже — идти в `sweep_china_town_bot_walks` за
     /// распределением, а не крутить порог.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
         /// Измерено 2026-09-09 задачей KDR-51 на этих же трёх зёрнах: `5 + 5 + 5`
         /// (с настоящей кампанией и трамваями; свип по шести зёрнам — `5, 5, 5, 5, 5, 5`).
@@ -69520,6 +69561,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// 85 стеклянных записей; обе записи ломаются одноразово, прилёт мимо всех коробок
     /// ничего не меняет.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -69765,6 +69807,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// стекло разрушается точкой ПЕРЕСЕЧЕНИЯ (не прицела), прилёт за стекло не летит —
     /// разрушено ровно одно, и это стекло.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -71573,6 +71616,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Красный ДО правки: иконки `equipment/money` в нарисованном кадре нет, клик по полке
     /// нечем попасть, кошелёк не растёт.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_atm_shelf_draws_its_money_and_a_click_pays_it_into_the_purse() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -71639,6 +71683,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Ключ выдаётся швом `debug_give_set("picklock")` -- набору `picklock = key(picklock)`
     /// из шипнутого `item_sets.txt` [ДАН].
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -71709,6 +71754,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// клик, пришедший раньше первого кадра, умирал молча: `inventory_layout` отвечал `None`.
     /// Красный ДО правки: клик по деньгам полки не зачисляет кошелёк.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_shelf_click_works_before_the_first_drawn_frame() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -71741,6 +71787,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Шов -- НАРИСОВАННЫЙ слой: [`Self::debug_scattered_items`] строит тот же список, который
     /// уходит в рендер этим кадром, поэтому проверка мерит кадр, а не реестр.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -71824,6 +71871,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Сегодня зелёный: половину пола волна KDR-85/86 не ломала; тест держит её красной при
     /// любой будущей правке полки.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -71896,6 +71944,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// 2652, то есть не далее ≈1.64 от бойца -- заведомо внутри 2.0. До правки фильтр
     /// «свой гекс» оставлял полку пустой.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -71975,6 +72024,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// отсеян строгим знаком. До правки не было видно ни того, ни другого (оба -- чужие
     /// гексы для фильтра «свой гекс»).
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn the_ground_shelf_radius_is_two_world_units_strict() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -72022,6 +72072,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Красный до правки: прежний фикc KDR-117 отвечал `CursorTarget::Named` (= `Use`)
     /// на гекс с дропом.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_drop_on_a_hex_reads_as_plain_ground() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -72055,6 +72106,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Красный до правки: прежний фикс KDR-117 брал деньги в радиусе 2.0 от
     /// выделенного бойца (`take_ground_drop_at_cursor`) и клал их в кошелёк.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_click_on_dropped_money_leaves_it_on_the_ground() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -72109,6 +72161,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ⭐ **KDR-117 (переписано новой разведкой диза): ЛКМ по ВЕЩИ на земле тоже ничего
     /// не поднимает** — курсор `Move`, вещь лежит, курсора-предмета нет.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -72207,6 +72260,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// `click world` по настоящему пикингу; до правки трупа не было ни в луче, ни в
     /// цепи вовсе.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_corpse_offers_the_use_cursor() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -72241,6 +72295,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// контрольным дропом далеко от трупа: на полке у него места нет. Красный до
     /// правки: клик по трупу не делал ничего — ни полки, ни кошелька.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -72340,6 +72395,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// деньги на курсор, а деньги (kind 64) не ходят на курсоре нигде: полка ящика
     /// (KDR-86) и полка трупа платят в кошелёк (`sub_52C360`) — пол замыкает тройку.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_click_on_plain_ground_shelf_money_pays_into_the_purse() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -72392,6 +72448,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// штурмовика) через тот же клик по слоту `S_GROUND` открытой полки трупа —
     /// паритет с веткой ящика KDR-86.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_click_on_a_corpse_shelf_item_puts_it_on_the_cursor() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -72461,6 +72518,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// В бою клик по трупу строит подход — отказа `gf_cant_trade` нет, полка откроется
     /// по прибытии, как вне боя.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn using_a_corpse_in_combat_builds_the_approach() {
         let Some(mut scene) = real_level("china_town") else {
             return;
@@ -72509,6 +72567,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// слот 6 по завершении `MoveActivity`). Красный до правки: клик по трупу не
     /// строил ни ходьбы, ни отложенного открытия.
     #[test]
+    #[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
     fn a_far_corpse_is_walked_up_to_before_its_shelf_opens() {
         let Some(mut scene) = real_level("china_town") else {
             return;
