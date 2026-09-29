@@ -20,16 +20,7 @@
 
 | модуль | дата | причина |
 |---|---|---|
-| `flags` | 2026-08-10 | `Scripts/interface/Flags.txt` — 95 меток карт эпизодов. Ждёт `FlagDescScreen` / карту эпизода |
-| `hotline` | 2026-08-10 | `Scripts/interface/HotLine.txt` — 41×15 подписей строки статуса. Ждёт строку подсказки `GameScreen`, то есть виджет-движок |
 | `ai_car` | 2026-09-21 | KDR-131 волна D (коммит `523937e6`): автомат `FeralCarNode` (`sub_59A8E0`, 4 состояния) снят и протестирован, но «без проводки в данные» — класса НЕТ в шипнутых данных: `Scripts/Spawn/ai.txt` не содержит ни одной строки `car(...)`, а `CivilianBehaviour` не имеет варианта `Car`, так что ни один спаун не может запросить узел. Проводка — одна строка отображения класса, появится с модом, который спавнит машину |
-
-`flags` и `hotline` — блок 6 вехи M8 (локализация), разведка `docs/audit/m8/recon-localization.md`. Данные
-прочитаны и покрыты корпусным гейтом (`crates/kdgame/tests/logic_localization.rs`) на шипнутых
-файлах; недостаёт **вызывающего**, и выдумать его нельзя — рисовать эти тексты порту пока нечем.
-Пятый читатель того же блока, `locale2`, отсрочки НЕ требует: он подключён тем же изменением к
-`items::ItemTables::load`, `people::PeopleTables::load` и `levels::LevelTable::load`, то есть
-исполняется на каждой загрузке уровня.
 
 Снятые:
 
@@ -294,3 +285,14 @@ print('\n'.join(sorted({e['ours'] for e in d['entries'] if e.get('unwired_reason
   загрузчик уровня получает коллбэк `FnMut(LoadStage, f32)`, который бьёт в
   `LoadingScreen::on_progress` и презентует `LoadingScreen::render`. Отсрочка снимается коммитом
   задачи C, а не датой.
+
+* `flags` — **2026-09-29 (батч 6 аудита, коммит 8c31cb76)**. Читатель таблицы — конструктор
+  `NavigationSheet` (`sub_46E790`, вкладка navigation журнала: точки ЛОКАЛЬНОЙ карты, клик →
+  модальный `FlagDescScreen` `sub_471560`). Проводка `load_navigation_flag_rows` через
+  `crate::logic::flags::Flags::load`; golden по шипнутым данным: h_house — ровно 7 маркеров.
+
+* `hotline` — **2026-09-29 (батч 6 аудита, коммит 8c31cb76)**. Владелец у оригинала — НЕ
+  `GameScreen`, а `JournalScreen::HotLineControl` (`sub_46EB50` грузит таблицу, показ
+  `sub_471D80`: хит-тест виджета → путь `родитель.имя` → контекст листа → lookup `sub_470080`).
+  Фича жила с волны TD-J05 (`sync_hot_line`); теперь модуль `logic::hotline` подключён явно
+  (`ensure_hot_line`), инлайн-парс убран.
