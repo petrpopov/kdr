@@ -1114,6 +1114,26 @@ pub struct GameScene {
     /// `sub_52BB60` — "the player team sees what any of its members sees"), while AI
     /// walkers hold rows of their own; the AI's sightings are not this set's business.
     ever_seen_hostiles: std::collections::HashSet<usize>,
+    /// ⭐ **п.31 аудита (§A8): память `StrategyDetail::VisSndPlayer`** (композит `sub_57EBA0`
+    /// строит его по `sub_57F3B0` на КАЖДОЕ тело со схемой звука): карта «уже отреагированных»
+    /// номеров (`+16`, чистится `sub_583BC0`) и максимум видимой опасности (`+8`).
+    ///
+    /// Ключ — номер тела-НАБЛЮДАТЕЛЯ; запись умирает вместе с телом (наблюдатель висит на
+    /// сущности) — порт вычищает записи исчезнувших тел в [`Self::observe_squad_sight`].
+    /// См. [`Self::vis_snd_player_notices`] — сам обработчик.
+    vis_voice_memory: std::collections::BTreeMap<usize, VisVoiceMemory>,
+    /// ⭐ **п.31 аудита (§A8): состояние `StrategyDetail::ShootSndPlayer`** (тот же композит):
+    /// флаги `+8` (бит 3 «снова та же цель», бит 2 «взрыв лёг на записанную цель»), записанная
+    /// цель `+16` и счётчик промахов `+12` ( ветка `sub_583B20`: три ПОДРЯД завершённых
+    /// выстрела по одной цели без попадания → «critical miss»).
+    ///
+    /// Ключ — номер тела-СТРЕЛКА; см. [`Self::shoot_snd_player_*`] — обработчики.
+    shoot_voice_state: std::collections::BTreeMap<usize, ShootVoiceState>,
+    /// ⭐ п.31 аудита (§A8): чья стрелковая активность обрабатывает ПРИЛЁТЫ ПУЛЬ прямо
+    /// сейчас. `advance_active_shot` вынимает `active_shot` из поля на время кадра, а
+    /// слушателю смерти (`sub_5832E0`, гейт `sub_633800(entity+48)` «стреляю») нужно знать,
+    /// что выстрел ещё ЖИВ, — убийство пулей происходит именно в этом окне.
+    shot_arrivals_live: Option<usize>,
     /// ⭐ KDR-94: the spotted-enemy ICON LIST as ORDER — the port's rendition of the
     /// original's linked list on the game form, `GameScreen+148` ([ДИЗ] ctor `sub_55DD70`
     /// restores it from all visibility-matrix keys; `sub_464BE0` APPENDS a new icon and
@@ -2241,6 +2261,46 @@ struct WalkReaction {
     /// `MarkerObserver sub_5C0100` через вопрос готовности `sub_528110`
     /// ([`Self::may_react_at`]).
     queue: std::collections::VecDeque<usize>,
+}
+
+/// ⭐ **п.31 аудита (§A8): живая память `StrategyDetail::VisSndPlayer`** — два поля
+/// наблюдателя `sub_57F3B0`/`sub_583BF0`, по записи на тело-наблюдателя.
+///
+/// `[ПСК sub_583BF0]`: карта «уже отреагированных» — единственный гейт повтора: тело
+/// говорит «enemy sighted»/«pretty girl» ТОЛЬКО при первой встрече с номером; максимум
+/// опасности отличает эскалацию (`treatment low/med/high`) от простой строки.
+#[derive(Default)]
+struct VisVoiceMemory {
+    /// Номера тел, на которые этот наблюдатель УЖЕ реагировал (карта `+16`).
+    seen: std::collections::BTreeSet<usize>,
+    /// Максимум суммы `danger_points` видимых врагов (`+8`); растёт только вверх.
+    max_danger: i32,
+}
+
+/// ⭐ **п.31 аудита (§A8): состояние `StrategyDetail::ShootSndPlayer`** — флаги `+8`,
+/// записанная цель `+16` и счётчик `+12` автомата `sub_583B20` (три промаха подряд).
+///
+/// Биты флагов: `SAME_TARGET` ≙ бит `3` («стреляю повторно по записанной цели», ставит
+/// `sub_5833B0` на событии выстрела), `HIT_TARGET` ≙ бит `2` («взрыв моего выстрела лёг
+/// на записанную цель», ставит `sub_583240` на событии взрыва). Промах = завершённый
+/// выстрел с `SAME_TARGET ∧ ¬HIT_TARGET` (`sub_583B20`: `++counter`; иначе `counter = 0`);
+/// третий подряд — реплика «critical miss» и сброс.
+#[derive(Default)]
+struct ShootVoiceState {
+    same_target: bool,
+    hit_target: bool,
+    miss_streak: u32,
+    target: Option<usize>,
+}
+
+/// Плоская реплика банка одной строкой — локальный брат `sound::` приватных `two_d`
+/// (у crates-границы конструктор непубличен, а реплика нужна без подключа).
+const fn two_d_voice(row: &'static str) -> sound::VoiceLine {
+    sound::VoiceLine {
+        row,
+        subkey: "",
+        flat: true,
+    }
 }
 
 /// `dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`:
@@ -4733,9 +4793,25 @@ fn hostile_between_in(
     ) else {
         return false;
     };
+    // ⭐ Порт-гарда KDR-144 «давить врагов»: мёртвое тело никому не враг. У `sub_5767A0`
+    // этой проверки НЕТ — она нужна порту для ходоков; слушателям СМЕРТИ (п.31 аудита,
+    // `sub_5832E0` спрашивает враждебность УМИРАЮЩЕЙ жертвы в момент оповещения `3`,
+    // когда ОЗ уже ноль) служит [`hostile_factions_in`] без гейта.
     if subject_body.is_gone() || other_body.is_gone() {
         return false;
     }
+    hostile_factions_in(entities, alignment, subject, other)
+}
+
+/// ⭐ **п.31 аудита (§A8)**: ядро парного вопроса `sub_5767A0` БЕЗ гейта «жив» — фракции
+/// и таблица отношений, как у оригинала: оповещение `3` шины игры уходит, когда жертва
+/// уже при нулевых ОЗ, и «враг ли она мне» от этого не меняется.
+fn hostile_factions_in(
+    entities: &registry::Registry<Body>,
+    alignment: &alignment::Alignment,
+    subject: usize,
+    other: usize,
+) -> bool {
     // ⭐ KDR-144 «давить врагов»: сторона — из СЛОВА записи (`sub_516670`), не из строки
     // расстановки. Носитель принимает сторону севшего СЛОВОМ (`sub_515A30`/`sub_518F80`), строка
     // остаётся «none» — и машина со словом «игрок» не считалась враждебной никому. Четвёртый
@@ -6131,6 +6207,11 @@ impl GameScene {
             // ⭐ KDR-92: пусто на каждую загрузку уровня — оригинал сбрасывает память
             // «видели» ровно там же (`sub_555550` из `sub_50E610`).
             ever_seen_hostiles: std::collections::HashSet::new(),
+            // ⭐ п.31 аудита: наблюдатели звука строятся на каждое тело заново (композит
+            // `sub_57EBA0` живёт на сущности) — память пуста на каждую загрузку уровня.
+            vis_voice_memory: std::collections::BTreeMap::new(),
+            shoot_voice_state: std::collections::BTreeMap::new(),
+            shot_arrivals_live: None,
             // ⭐ KDR-94: список значков пуст на каждую загрузку уровня — у оригинала его
             // чистит событие спавнера 4 (`sub_5705C0` → `sub_4646D0`), а восстанавливает
             // ctor формы из ключей матрицы (`sub_55DD70`), которые там же сброшены.
@@ -13821,6 +13902,13 @@ impl GameScene {
             .filter(|index| self.is_hostile_to_player(*index))
             .collect();
         let mut seen_now: HashSet<usize> = HashSet::new();
+        // ⭐ п.31 аудита (§A8): тот же проход, но с памятью, КТО именно видит —
+        // `VisSndPlayer` (`sub_583BF0`) слушает видимость КАЖДОГО тела, а не только отряда
+        // как целого. Тела команды игрока: враждебная часть списка уезжает вниз, в
+        // «enemy sighted»/`treatment`; параллельный мелкий запрос — «pretty girl»
+        // (стриптизёрши — ГРАЖДАНСКИЕ, во враждебный фильтр не попадают, а трассировать
+        // ради них всех — дорого; предикат отсекает всё кроме пары схем на карте).
+        let mut observers: Vec<(usize, Vec<usize>)> = Vec::new();
         if !hostile.is_empty() {
             for (index, _) in self
                 .bodies()
@@ -13829,7 +13917,8 @@ impl GameScene {
                 if let Some(targets) =
                     self.visible_bodies_matching(index, |other| hostile.contains(&other))
                 {
-                    seen_now.extend(targets);
+                    seen_now.extend(targets.iter().copied());
+                    observers.push((index, targets));
                 }
             }
         }
@@ -13837,6 +13926,42 @@ impl GameScene {
             // Первая встреча — одно событие на оба потребителя: и память гейта хода
             // (KDR-92), и список значков (KDR-94).
             self.ever_seen_hostiles.extend(seen_now.iter().copied());
+        }
+        // ⭐ п.31 аудита: реплики наблюдения отряда — по-кадровое событие обнаружения
+        // (в оригинале — переход ячейки матрицы видимости в `1`). Повторная видимость
+        // отсеется самой картой «уже отреагированных» (`vis_snd_player_notices`).
+        for (observer, visible) in observers {
+            self.vis_snd_player_notices(observer, &visible, &visible);
+            let strippers: Vec<usize> = self
+                .visible_bodies_matching(observer, |other| {
+                    self.try_body(other).is_some_and(|placement| {
+                        sound::PRETTY_GIRL_SCHEMES.contains(&placement.sys_name.as_str())
+                    })
+                })
+                .unwrap_or_default();
+            if !strippers.is_empty() {
+                self.vis_snd_player_notices(observer, &strippers, &visible);
+            }
+        }
+        // ⭐ п.31 аудита: память наблюдателей умирает вместе с телом (наблюдатель висит на
+        // сущности, `sub_57F3B0` строится на неё) — записи исчезнувших тел вычищаются.
+        let gone: Vec<usize> = self
+            .vis_voice_memory
+            .keys()
+            .copied()
+            .filter(|index| self.is_gone(*index))
+            .collect();
+        for index in gone {
+            self.vis_voice_memory.remove(&index);
+        }
+        let gone: Vec<usize> = self
+            .shoot_voice_state
+            .keys()
+            .copied()
+            .filter(|index| self.is_gone(*index))
+            .collect();
+        for index in gone {
+            self.shoot_voice_state.remove(&index);
         }
         // Пополнение из ПАМЯТИ, а не из кадра: возврат враждебности (или глобальное
         // включение {4,0}) возвращает значок и невидимому врагу — у всех трёх ветвей
@@ -19881,6 +20006,10 @@ impl GameScene {
             fire_billed_hexes: 0,
             run_accuracy,
         });
+        // ⭐ п.31 аудита (§A8): старт НЕ-стрелковой активности — `ActivityStatusSender`
+        // кладёт в флаги слово `1` (`sub_583B20`), биты «снова та же цель»/«попал» и счётчик
+        // промахов гаснут ([`Self::shoot_voice_other_activity`]).
+        self.shoot_voice_other_activity(index);
         // ⭐ Телеметрия headless-прогона: ходьба НАЧАЛАСЬ.
         self.note_trace(
             "walk_start",
@@ -20246,6 +20375,19 @@ impl GameScene {
             }
             return;
         };
+        // ⭐ п.31 аудита (§A8): то же событие первой встречи слышит и `VisSndPlayer` ХОДОКА
+        // (`sub_583BF0`; в оригинале — переход ячейки его СОБСТВЕННОЙ строки матрицы). Любая
+        // сторона: вражеский ходок, увидев бойца отряда, говорит «enemy sighted» своей схемой.
+        // Полный видимый-враждебный список — тем же вопросом, что и `spotted`, но с пустой
+        // памятью (эскалации `treatment` нужна сумма опасности по ВСЕМ видимым, `sub_57FF60`).
+        let visible_hostiles = self.hostiles_in_sight_of_walk(
+            walker,
+            live_hex,
+            live_position,
+            live_facing,
+            &std::collections::HashSet::new(),
+        );
+        self.vis_snd_player_notices(walker, &spotted, &visible_hostiles);
         // ⭐ KDR-92: the sight that stops the walk also writes the memory — the spotted
         // enemy joins «уже видели» ([`Self::ever_seen_hostiles`]; the original's matrix
         // receives the target's key at this same first-sight moment), so the NEXT route
@@ -21044,6 +21186,20 @@ impl GameScene {
             since_clock: clock,
             clip,
         });
+        // ⭐ п.31 аудита (§A8): хвост `sub_448B40` — ЗДЕСЬ же, после записи состояния,
+        // драйвер играет реплику ПО БИТУ: бит `4` («ранен») → строка `hurt` (ключ `5`,
+        // позиционная). Только `Action::Hurt`: `Fall` — бит `0x40`, ветки с ключом не имеет.
+        // Гейта повтора не нужно: до сюда доходит ТОЛЬКО настоящая смена состояния.
+        if action == Action::Hurt {
+            self.play_bank_voice(
+                index,
+                sound::VoiceLine {
+                    row: sound::EVENT_HURT,
+                    subkey: "",
+                    flat: false,
+                },
+            );
+        }
         clip
     }
 
@@ -22839,6 +22995,14 @@ impl GameScene {
     #[must_use]
     fn hostile_between(&self, subject: usize, other: usize) -> bool {
         hostile_between_in(&self.entities, &self.alignment, subject, other)
+    }
+
+    /// ⭐ п.31 аудита (§A8): тот же вопрос БЕЗ портового гейта «жив» — для слушателей
+    /// СМЕРТИ: `sub_5832E0` спрашивает враждебность жертвы в момент оповещения `3`, когда
+    /// её ОЗ уже ноль, и у `sub_5767A0` это ответа не меняет.
+    #[must_use]
+    fn hostile_between_alive_or_dead(&self, subject: usize, other: usize) -> bool {
+        hostile_factions_in(&self.entities, &self.alignment, subject, other)
     }
 
     /// ⭐ KDR-27 ≙ шаг 2 `sub_5B9540` (`[ДИЗ 0x5B963D..0x5B9714]`): правило «сквозь кого МОЖНО
@@ -25880,13 +26044,39 @@ impl GameScene {
             }
         }
         let hit_effect = shot.hit_effect.clone();
+        // ⭐ п.31 аудита (§A8): окно «активность ещё жива» — убийство пулей происходит здесь, а
+        // `active_shot` на это время вынут из поля; слушатель смерти спрашивает этот маркер
+        // (гейт `sub_633800(entity+48)` оригинала).
+        self.shot_arrivals_live = Some(shooter);
+        // ⭐ п.31 аудита (§A8): хвост `sub_5BA080` — рассылка `sub_5BAF80` ПОСЛЕ урона, НА
+        // ПУЛЮ: событие `6` (выстрел произведён) с целью МЕНЕДЖЕРА — у порта промах летит
+        // «мимо всех» записью без цели, а груз оригинала несёт именно цель активности, и в
+        // промахе тоже (`sub_5833B0` говорит «under fire» ЦЕЛИ выстрела, а не результату); событие `1`
+        // (взрыв) с тем, КОГО догнала пуля (`0` на промахе — включая рассеянные «мимо всех»).
+        let activity_target = match target {
+            ShootTarget::Body(index) => Some(index),
+            // Прицельный выстрел в точку имени цели не несёт (`sub_5B71F0`) — реплики «бьют
+            // по мне» у него не бывает.
+            ShootTarget::Point(_) => None,
+        };
         for hit in shot.activity.take_arrivals() {
+            let hit_body = hit.outcome.hit.then_some(hit.target).flatten();
             self.apply_bullet_arrival(shooter, hit, &hit_effect);
+            if let Some(aim) = activity_target {
+                self.shoot_snd_player_under_fire(shooter, aim);
+            }
+            self.shoot_snd_player_explosion(shooter, hit_body, &hit_effect);
         }
+        self.shot_arrivals_live = None;
         if busy {
             self.active_shot = Some(shot);
             return;
         }
+        // ⭐ п.31 аудита (§A8): деструктор `ActivityStatusSender` (`sub_5C11D0`) — код
+        // сущности `43` с грузом `{1}`: активность закончилась. Автомат `sub_583B20`
+        // считает ПРОМАХИ (выстрел по записанной цели без попадания); третий подряд —
+        // реплика «critical miss».
+        self.shoot_snd_player_activity_finished(shooter);
         eprintln!(
             "kdr level {}: SHOT DONE {shooter} -> {target:?} (camera={}, {} fired)",
             self.level_name,
@@ -26649,6 +26839,9 @@ impl GameScene {
             // with the shooter's entity id, and that id is what `sub_5D0020` looks the side up by.
             self.retire_dead_body(target_index, torn_apart, Some(shooter));
         }
+        // ⭐ п.31 аудита (§A8): рассылка `sub_5BAF80` (события `6`/`1` шины игры) зовётся НЕ
+        // здесь, а в цикле прилётов [`Self::advance_active_shot`] — грузу нужна цель
+        // АКТИВНОСТИ, а промах у порта долетает записью без цели (ранний выход выше).
     }
 
     /// Ячейка `(стойка, класс, действие)` с тем же пустым фолбэком в `Stay`, каким играет
@@ -27185,6 +27378,9 @@ impl GameScene {
             flight: None,
             detonate_at: None,
         });
+        // ⭐ п.31 аудита (§A8): бросок — тоже активность (`ActivityStatusSender`): флаги
+        // автомата промахов гаснут, как и на старте ходьбы.
+        self.shoot_voice_other_activity(thrower_index);
 
         eprintln!(
             "kdr level {}: THROW {thrower_index} ({thrower_name}) -> {aim:?}: \
@@ -27456,6 +27652,13 @@ impl GameScene {
             })
             .collect();
         let hits = blast::deliver(&blast, inv, &targets);
+        // ⭐ п.31 аудита (§A8): детонация — второй рассыльщик `sub_5BAF80` (`sub_5BE9C0`):
+        // событие `1` (взрыв) с именем эффекта grenades.txt. Плазменная граната несёт
+        // `hit_large_plasma_explosion` — ту самую строку, с которой `sub_583240` играет
+        // «saw termoplasma exlosion» бросившему. Цели у груза нет (`0`) — бита «попал»
+        // детонация не ставит; порядок против урона тот же, что у пуль (рассылка — хвост
+        // `sub_5BA080`/`sub_5BE9C0`, после применения).
+        self.shoot_snd_player_explosion(thrower_index, None, grenade.hit_effect.as_str());
         // The explosion's own sound, where it actually went off. Named by data end to end:
         // `grenades.txt`'s `hit_effect` column for the system, that system's `Sound File` cell for
         // the file. `hit_shine_explosion1` and its siblings carry no sound cell, so a grenade whose
@@ -31835,6 +32038,252 @@ impl GameScene {
             .play_body_cue(&scheme, &cue, priority, position, line.flat, false);
     }
 
+    /// ⭐ **п.31 аудита (§A8): `StrategyDetail::VisSndPlayer`** — слот 1 SpectatorObserver'а
+    /// (`sub_583BF0`, подписка `sub_57FE40`): тело впервые ВИДИТ другую сущность.
+    ///
+    /// `[ПСК sub_583BF0]`, по веткам:
+    ///
+    /// * номер сущности ищется в карте «уже отреагированных» (`+16`); НОВЫЙ номер
+    ///   вставляется в неё ДО всего остального — повторная видимость молчит;
+    /// * если цель враждебна НАБЛЮДАТЕЛЮ (`sub_5767A0(я, цель)` ≙ [`Self::hostile_between`]):
+    ///   считается сумма `danger_points` видимых врагов ([`Self::visible_danger_points`] ≙
+    ///   `sub_57FF60`); если она НЕ ВЫРОСЛА против сохранённой (`+8`) — реплика «enemy
+    ///   sighted» (ключ `4`), если выросла — запись обновляется и идёт эскалация
+    ///   `treatment low/med/high` по порогам `sub_5816F0` (30/80);
+    /// * если схема цели `stripper`/`high_stripper` (`sub_581FA0`, глобалы `0x7071A4`/`A8`) —
+    ///   реплика «pretty girl» (ключ `5`), БЕЗ гейта враждебности.
+    ///
+    /// ⚠️ **Пометка расхождения (провода нет — событие не происходит):** у оригинала
+    /// SpectatorObserver висит на КАЖДОМ теле и слышит переходы ячеек видимости непрерывно;
+    /// в порте этот обработчик кормится двумя СУЩЕСТВУЮЩИМИ событиями обнаружения — кадровой
+    /// видимостью отряда ([`Self::observe_squad_sight`], только тела команды игрока) и
+    /// «ходок увидел нового врага» ([`Self::interrupt_walk_on_new_enemy`], любой ходок).
+    /// Стоящий на месте враг, в чьё поле зрения вошёл игрок, реплику НЕ говорит —
+    /// по-кадровой видимости всех тел у порта нет; записано в `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// `newly` — номера, ставшие видимыми НАБЛЮДАТЕЛЮ в этом событии; `visible` — всё, что
+    /// наблюдатель видит сейчас (для суммы опасности; `sub_57FF60` ходит по ней же).
+    fn vis_snd_player_notices(&mut self, observer: usize, newly: &[usize], visible: &[usize]) {
+        let mut events: Vec<(usize, sound::VoiceLine)> = Vec::new();
+        for entity in newly {
+            let memory = self.vis_voice_memory.entry(observer).or_default();
+            if memory.seen.contains(entity) {
+                continue;
+            }
+            memory.seen.insert(*entity);
+            if self.hostile_between(observer, *entity) {
+                let danger = self.visible_danger_points(observer, visible);
+                let memory = self
+                    .vis_voice_memory
+                    .get_mut(&observer)
+                    .expect("entry inserted above");
+                if danger <= memory.max_danger {
+                    events.push((observer, two_d_voice(sound::EVENT_ENEMY_SIGHTED)));
+                } else {
+                    memory.max_danger = danger;
+                    let subkey = sound::treatment_subkey(danger);
+                    events.push((
+                        observer,
+                        sound::VoiceLine {
+                            row: sound::EVENT_TREATMENT,
+                            subkey,
+                            flat: true,
+                        },
+                    ));
+                }
+            }
+            let is_pretty_girl = self.try_body(*entity).is_some_and(|placement| {
+                sound::PRETTY_GIRL_SCHEMES.contains(&placement.sys_name.as_str())
+            });
+            if is_pretty_girl {
+                events.push((observer, two_d_voice(sound::EVENT_PRETTY_GIRL)));
+            }
+        }
+        for (body, line) in events {
+            self.play_bank_voice(body, line);
+        }
+    }
+
+    /// ⭐ `sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя — та, что кормит
+    /// эскалацию «enemy sighted» → «treatment».
+    ///
+    /// `[ПСК sub_57FF60]`: первая же строка — `if (sub_516670(я) != 4) return 0` — сумма
+    /// считается ТОЛЬКО для стороны игрока, у всех прочих она ноль (и эскалация недостижима:
+    /// ноль не может превысить сохранённый ноль). Обход — по собственным видимым строкам
+    /// матрицы (`sub_554EF0`/`sub_555370`/`sub_5556A0`), у порта — готовый список
+    /// `visible` от события, тем же вопросом видимости.
+    fn visible_danger_points(&self, observer: usize, visible: &[usize]) -> i32 {
+        let player_side = self.try_body(observer).is_some_and(|placement| {
+            turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+        });
+        if !player_side {
+            return 0;
+        }
+        visible
+            .iter()
+            .copied()
+            .filter(|&entity| self.hostile_between(observer, entity))
+            .map(|entity| self.try_body(entity).map_or(0, |body| body.danger_points))
+            .sum()
+    }
+
+    /// ⭐ **п.31 аудита (§A8): `StrategyDetail::ShootSndPlayer`, case `6` шины игры**
+    /// (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`):
+    /// выстрел произведён, груз `{стрелявший, цель}`.
+    ///
+    /// `[ПСК sub_5833B0]`: ЦЕЛЬ говорит «under fire» (ключ `10`, реплика про себя — и в
+    /// промахе тоже: груз несёт ЦЕЛЬ менеджера, а не результат); стрелявший ведёт свою
+    /// запись — та же цель, что записанная, ставит бит «снова та же» (`+8 |= 8`), иная цель
+    /// чистит биты «снова»/«попал» и перезаписывает цель (`&= ~12`, `+16 = цель`).
+    fn shoot_snd_player_under_fire(&mut self, shooter: usize, target: usize) {
+        self.play_bank_voice(target, two_d_voice(sound::EVENT_UNDER_FIRE));
+        // Первая записанная цель — та же ветка «иная цель»: биты чисты, цель записана.
+        let state = self.shoot_voice_state.entry(shooter).or_default();
+        if state.target == Some(target) {
+            state.same_target = true;
+        } else {
+            state.same_target = false;
+            state.hit_target = false;
+            state.target = Some(target);
+        }
+    }
+
+    /// ⭐ **п.31 аудита (§A8): `StrategyDetail::ShootSndPlayer`, case `1` шины игры**
+    /// (`sub_583240`): взрыв выстрела, груз `{стрелявший, кого догнал, точка, имя эффекта}`.
+    ///
+    /// `[ПСК sub_583240]`: для СОБСТВЕННОГО взрыва (`груз[0] == я`, гейт «стреляю» — у
+    /// порта прилёт всегда внутри живой активности) — если взрыв лёг на записанную цель,
+    /// ставится бит «попал» (`+8 |= 4`); если имя эффекта равно
+    /// `"hit_large_plasma_explosion"` (глобал `0x7071AC`, [`sound::TERMOPLASMA_EXPLOSION_EFFECT`]),
+    /// стрелявший говорит «saw termoplasma exlosion» (ключ `29`) — проверка видимости точки
+    /// своим взрывом у порта не моделируется: взрыв собственный и в той же клетке, что и цель.
+    fn shoot_snd_player_explosion(
+        &mut self,
+        shooter: usize,
+        hit_target: Option<usize>,
+        effect: &str,
+    ) {
+        let termoplasma = effect == sound::TERMOPLASMA_EXPLOSION_EFFECT;
+        let mark_hit = hit_target.is_some_and(|target| {
+            self.shoot_voice_state
+                .get(&shooter)
+                .is_some_and(|state| state.target == Some(target))
+        });
+        if let Some(state) = self.shoot_voice_state.get_mut(&shooter) {
+            if mark_hit {
+                state.hit_target = true;
+            }
+        }
+        if termoplasma {
+            self.play_bank_voice(shooter, two_d_voice(sound::EVENT_SAW_TERMOPLASMA));
+        }
+    }
+
+    /// ⭐ **п.31 аудита (§A8): `StrategyDetail::ShootSndPlayer`, case `3` шины игры**
+    /// (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).
+    ///
+    /// `[ПСК sub_5832E0]`, порядок веток важен:
+    ///
+    /// * ПЛоская (ключ `19` → «enemy died 2d:»): жертва разорвана на части (бит сущности
+    ///   `0x200000`, ставит повреждатель `sub_584D60` — у порта `torn_apart`) ∧ враждебна
+    ///   наблюдателю ∧ наблюдатель ВИДИТ жертву (`sub_554F60` по матрице) — «увидел, как
+    ///   врага разнесло»;
+    /// * позиционная (ключ `18` → «enemy died 3d:», только если плоская не сыграла):
+    ///   убийца — сам наблюдатель (`груз[1] == я`) ∧ он в состоянии стрельбы
+    ///   (`sub_633800(entity+48)` — у порта «активный выстрел жив», [`Self::active_shot`]) ∧
+    ///   жертва враждебна.
+    ///
+    /// Слушает КАЖДОЕ тело со схемой — обход всех живых, в порядке номеров (у оригинала
+    /// порядок задаёт обход шины; реплики независимых банков друг друга не глушат).
+    fn shoot_snd_player_hears_a_death(
+        &mut self,
+        victim: usize,
+        killer: Option<usize>,
+        torn_apart: bool,
+    ) {
+        // Гейт «стреляю» — `sub_633800(entity+48)`: убийство засчитывается стрелку только
+        // пока его активность жива (у порта — окно обработки прилётов). Убийство гранатой
+        // (`detonate_grenade`) сюда НЕ попадает: у детонации своя активность, а держит ли
+        // её флаг `+48` — корпусом не снято; молчание честнее выдумки.
+        let shooting_now = self.shot_arrivals_live == killer;
+        let observers: Vec<usize> = self
+            .bodies()
+            .filter(|&(_index, placement)| !placement.is_gone())
+            .map(|(index, _)| index)
+            .collect();
+        let mut events: Vec<(usize, sound::VoiceLine)> = Vec::new();
+        for observer in observers {
+            // Враждебность — БЕЗ гейта «жив» ([`Self::hostile_between_alive_or_dead`]):
+            // оповещение `3` уходит по жертве с нулевыми ОЗ, `sub_5767A0` это не волнует.
+            if torn_apart
+                && self.hostile_between_alive_or_dead(observer, victim)
+                && self.sees_any_matching(observer, |other| other == victim)
+            {
+                events.push((
+                    observer,
+                    sound::VoiceLine {
+                        row: sound::EVENT_ENEMY_DIED,
+                        subkey: sound::ENEMY_DIED_2D,
+                        flat: true,
+                    },
+                ));
+                continue;
+            }
+            if killer == Some(observer)
+                && shooting_now
+                && self.hostile_between_alive_or_dead(observer, victim)
+            {
+                events.push((
+                    observer,
+                    sound::VoiceLine {
+                        row: sound::EVENT_ENEMY_DIED,
+                        subkey: sound::ENEMY_DIED_3D,
+                        flat: false,
+                    },
+                ));
+            }
+        }
+        for (body, line) in events {
+            self.play_bank_voice(body, line);
+        }
+    }
+
+    /// ⭐ **п.31 аудита (§A8): `ActivityStatusSender`** (`sub_5C1130`/`sub_5C11D0`) — код
+    /// сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась (у оригинала — любая
+    /// активность; здесь звонит только выстрел, прочие уходят в
+    /// [`Self::shoot_voice_other_activity`]).
+    ///
+    /// `[ПСК sub_583B20]`: если стои́т бит «снова та же цель» и НЕ стоит бит «попал» —
+    /// счётчик промахов растёт, иначе сбрасывается; третий подряд — реплика «critical
+    /// miss» (ключ `9`) и сброс счётчика.
+    fn shoot_snd_player_activity_finished(&mut self, shooter: usize) {
+        let Some(state) = self.shoot_voice_state.get_mut(&shooter) else {
+            return;
+        };
+        if state.same_target && !state.hit_target {
+            state.miss_streak += 1;
+        } else {
+            state.miss_streak = 0;
+        }
+        if state.miss_streak == 3 {
+            state.miss_streak = 0;
+            self.play_bank_voice(shooter, two_d_voice(sound::EVENT_CRITICAL_MISS));
+        }
+    }
+
+    /// ⭐ Хвост того же `sub_583B20` для НЕ-стрелковых активностей: старт ходьбы у
+    /// оригинала кладёт в флаги слово `1` (`*(this+1) = 1` — затирает биты «снова»/«попал»),
+    /// а завершение любой активности без этих битов сбрасывает счётчик промахов. Между
+    /// стартом и завершением ходьбы стрелковых событий не бывает, поэтому у порта обе
+    /// правки сходятся в одну — на старте ходьбы (и броска гранаты) состояние чистится.
+    fn shoot_voice_other_activity(&mut self, body: usize) {
+        if let Some(state) = self.shoot_voice_state.get_mut(&body) {
+            state.same_target = false;
+            state.hit_target = false;
+            state.miss_streak = 0;
+        }
+    }
+
     /// ⭐ Наблюдатель `ObserverId::CAMPAIGN_DEATHS` — кампании сообщают о смерти ПО ШИНЕ, и в тот
     /// же момент, что и оригинал.
     ///
@@ -33264,6 +33713,11 @@ impl GameScene {
                     killer,
                 },
             );
+            // ⭐ п.31 аудита (§A8): тот же груз `{жертва, убийца, 0}` слышит и
+            // `ShootSndPlayer` каждого тела (`sub_5832E0`, case `3`): разорванную на части
+            // враждебную жертву, которую наблюдатель ВИДИТ, — «enemy died 2d:»; собственное
+            // убийство в состоянии стрельбы — «enemy died 3d:».
+            self.shoot_snd_player_hears_a_death(index, killer, torn_apart);
         }
         if self.selected == Some(index) {
             self.selected = None;
@@ -33620,6 +34074,29 @@ impl GameScene {
     /// placements with their real `team` strings, which is what this hands the real function.
     pub fn debug_kill_body(&mut self, index: usize, killer: Option<usize>) {
         self.retire_dead_body(index, false, killer);
+    }
+
+    /// ⭐ п.31 аудита (§A8) test seam: то же, но «разорвало на части» — ветка A
+    /// `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне
+    /// выше порога) проверяется без подбора оружия с таким уроном.
+    #[doc(hidden)]
+    pub fn debug_kill_body_torn_apart(&mut self, index: usize, killer: Option<usize>) {
+        self.retire_dead_body(index, true, killer);
+    }
+
+    /// ⭐ п.31 аудита (§A8) test seam: событие-взрыв `sub_5BAF80` (`1`) — тот же вызов,
+    /// которым пуля ([`Self::apply_bullet_arrival`]) и детонация
+    /// ([`Self::detonate_grenade`]) кормят `ShootSndPlayer`. Плазменного боеприпаса на
+    /// стоковых картах в руках у отряда нет, а строка «saw termoplasma exlosion» обязана
+    /// быть проверяемой.
+    #[doc(hidden)]
+    pub fn debug_explosion_voice(
+        &mut self,
+        shooter: usize,
+        hit_target: Option<usize>,
+        effect: &str,
+    ) {
+        self.shoot_snd_player_explosion(shooter, hit_target, effect);
     }
 
     /// ⭐ `R4c` test seam: подменить телу стратегию гибели
