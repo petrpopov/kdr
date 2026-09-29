@@ -8,7 +8,7 @@ use crate::sub_fs::SubFs;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct System {
     mounts: Vec<Arc<dyn SubFs>>,
 }

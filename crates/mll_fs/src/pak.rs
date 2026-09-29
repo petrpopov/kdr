@@ -1,11 +1,14 @@
 //! `zip_sub_fs` read path: open a `.pak`, and read entries (decrypt + inflate + CRC verify).
 use crate::crc32::crc32;
 use crate::inflate::inflate_raw;
-use crate::zip_archive::{parse_central_directory, ZipEntry};
+use crate::zip_archive::{parse_central_directory, parse_central_directory_slice, ZipEntry};
 use crate::zipcrypto::ZipCrypto;
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::Mutex;
 
 const LOCAL_SIG: u32 = 0x0403_4b50;
+const EOCD_SIG: u32 = 0x0605_4b50;
 const ENC_HEADER: usize = 12;
 
 fn rd16(b: &[u8], p: usize) -> u16 {
@@ -15,8 +18,20 @@ fn rd32(b: &[u8], p: usize) -> u32 {
     u32::from_le_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]])
 }
 
+/// Where a `PakReader`'s bytes live. The oracle path keeps the whole image in memory (the
+/// direct-call harness feeds buffers); a mounted game VFS cannot — the shipped set is ~2.1 GiB
+/// of paks — so [`PakReader::open_lazy`] keeps the file open and reads entry data with seeks.
+/// Both backings produce byte-identical entry reads (the CRC-32 check re-verifies every read).
+enum Backing {
+    Image(Vec<u8>),
+    File {
+        file: Mutex<std::fs::File>,
+        len: u64,
+    },
+}
+
 pub struct PakReader {
-    image: Vec<u8>,
+    backing: Backing,
     password: String,
     source: String, // pak path (for disk_path()); "" for in-memory
     entries: Vec<ZipEntry>,
@@ -41,7 +56,7 @@ impl PakReader {
             .map(|(i, e)| (e.name.to_ascii_lowercase(), i))
             .collect();
         Ok(PakReader {
-            image,
+            backing: Backing::Image(image),
             password: password.into(),
             source: String::new(),
             entries,
@@ -56,6 +71,103 @@ impl PakReader {
         let mut pak = Self::new(image, password)?;
         pak.source = path.to_string();
         Ok(pak)
+    }
+
+    /// Load a `.pak` from disk WITHOUT slurping it: reads only the tail that holds the
+    /// end-of-central-directory record and the central directory, then serves entry data from
+    /// the kept-open file handle. Entry bytes are identical to [`Self::open_file`]; only the
+    /// storage differs (the mounted game VFS cannot hold every pak image in memory).
+    pub fn open_lazy(path: &str, password: &str) -> Result<Self, String> {
+        let mut file =
+            std::fs::File::open(path).map_err(|e| format!("pak: cannot open {path}: {e}"))?;
+        let len = file
+            .metadata()
+            .map_err(|e| format!("pak: cannot stat {path}: {e}"))?
+            .len();
+        if len < 22 {
+            return Err(format!("pak: too small to be an archive: {path}"));
+        }
+        // EOCD lives in the last 22 + 65535 bytes at most (fixed record + comment). Read the
+        // whole legal window once; the shipped paks carry no comment at all.
+        let window = (len as usize).min(22 + 65_535);
+        file.seek(SeekFrom::End(-(window as i64)))
+            .map_err(|e| format!("pak: cannot seek {path}: {e}"))?;
+        let mut tail = vec![0u8; window];
+        file.read_exact(&mut tail)
+            .map_err(|e| format!("pak: cannot read tail of {path}: {e}"))?;
+        // Same backwards EOCD scan + comment-length disambiguation as the in-memory parse
+        // (the recorded comment must reach exactly the end of the file).
+        let eocd = tail
+            .windows(4)
+            .rposition(|w| w == EOCD_SIG.to_le_bytes())
+            .filter(|&pos| {
+                pos + 22 <= window && pos + 22 + rd16(&tail, pos + 20) as usize == window
+            })
+            .ok_or_else(|| format!("pak: no end-of-central-directory in {path}"))?;
+        let total = rd16(&tail, eocd + 10) as usize;
+        let cd_size = rd32(&tail, eocd + 12) as usize;
+        let cd_off = rd32(&tail, eocd + 16) as usize;
+        if cd_off + cd_size > len as usize {
+            return Err(format!("pak: central directory out of bounds: {path}"));
+        }
+        file.seek(SeekFrom::Start(cd_off as u64))
+            .map_err(|e| format!("pak: cannot seek {path}: {e}"))?;
+        let mut cd = vec![0u8; cd_size];
+        file.read_exact(&mut cd)
+            .map_err(|e| format!("pak: cannot read central directory of {path}: {e}"))?;
+        let entries = parse_central_directory_slice(&cd, 0, cd_size, total)
+            .map_err(|e| format!("pak: {path}: {e}"))?;
+        let index = entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.name.clone(), i))
+            .collect();
+        let ci_index = entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.name.to_ascii_lowercase(), i))
+            .collect();
+        Ok(PakReader {
+            backing: Backing::File {
+                file: Mutex::new(file),
+                len,
+            },
+            password: password.to_string(),
+            source: path.to_string(),
+            entries,
+            index,
+            ci_index,
+        })
+    }
+
+    /// Bytes `[offset, offset+len)` of the archive image, from whichever backing holds it.
+    fn bytes_at(&self, offset: usize, len: usize) -> Result<Vec<u8>, String> {
+        match &self.backing {
+            Backing::Image(image) => {
+                let end = offset
+                    .checked_add(len)
+                    .ok_or_else(|| "pak: offset overflow".to_string())?;
+                if end > image.len() {
+                    return Err("pak: file data out of bounds".into());
+                }
+                Ok(image[offset..end].to_vec())
+            }
+            Backing::File { file, len: flen } => {
+                let end = offset
+                    .checked_add(len)
+                    .ok_or_else(|| "pak: offset overflow".to_string())?;
+                if end > *flen as usize {
+                    return Err("pak: file data out of bounds".into());
+                }
+                let mut file = file.lock().map_err(|_| "pak: file lock poisoned")?;
+                file.seek(SeekFrom::Start(offset as u64))
+                    .map_err(|e| format!("pak: seek failed: {e}"))?;
+                let mut out = vec![0u8; len];
+                file.read_exact(&mut out)
+                    .map_err(|e| format!("pak: read failed: {e}"))?;
+                Ok(out)
+            }
+        }
     }
 
     pub fn entries(&self) -> &[ZipEntry] {
@@ -85,20 +197,21 @@ impl PakReader {
             return Err(format!("pak: is a directory: {name}"));
         }
         let lh = e.local_header_offset as usize;
-        if lh + 30 > self.image.len() {
+        if lh + 30 > self.len() {
             return Err("pak: local header out of bounds".into());
         }
-        if rd32(&self.image, lh) != LOCAL_SIG {
+        let header = self.bytes_at(lh, 30)?;
+        if rd32(&header, 0) != LOCAL_SIG {
             return Err(format!("pak: bad local header signature: {name}"));
         }
-        let l_name = rd16(&self.image, lh + 26) as usize;
-        let l_extra = rd16(&self.image, lh + 28) as usize;
+        let l_name = rd16(&header, 26) as usize;
+        let l_extra = rd16(&header, 28) as usize;
         let data_off = lh + 30 + l_name + l_extra;
         let data_len = e.comp_size as usize;
-        if data_off + data_len > self.image.len() {
+        if data_off + data_len > self.len() {
             return Err(format!("pak: file data out of bounds: {name}"));
         }
-        let src = &self.image[data_off..data_off + data_len];
+        let src = self.bytes_at(data_off, data_len)?;
 
         // Decrypt if needed: the first 12 bytes are the encryption header; its last byte
         // must equal the password-check byte.
@@ -127,7 +240,7 @@ impl PakReader {
             plain_storage = out;
             &plain_storage
         } else {
-            src
+            &src
         };
 
         let out = match e.method {
@@ -142,6 +255,13 @@ impl PakReader {
             return Err(format!("pak: CRC-32 mismatch for: {name}"));
         }
         Ok(out)
+    }
+
+    fn len(&self) -> usize {
+        match &self.backing {
+            Backing::Image(image) => image.len(),
+            Backing::File { len, .. } => *len as usize,
+        }
     }
 
     // fs_path-keyed (case-insensitive) lookup of a stored entry index.

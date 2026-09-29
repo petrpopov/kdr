@@ -67,32 +67,43 @@ pub fn parse_central_directory(zip: &[u8]) -> Result<Vec<ZipEntry>, String> {
     if cd_end > size {
         return Err("zip: central directory out of bounds".into());
     }
+    parse_central_directory_slice(zip, cd_start, cd_end, total)
+}
 
+/// Walk `total` central-directory records over `bytes[cd_start..cd_end]` — the record walk
+/// shared by the full-image parse and the file-backed reader, which hands in the central
+/// directory slice it read from the archive tail.
+pub fn parse_central_directory_slice(
+    bytes: &[u8],
+    cd_start: usize,
+    cd_end: usize,
+    total: usize,
+) -> Result<Vec<ZipEntry>, String> {
     let mut entries = Vec::with_capacity(total);
     let mut p = cd_start;
     for _ in 0..total {
         if p + 46 > cd_end {
             return Err("zip: truncated central header".into());
         }
-        if rd32(zip, p) != CEN_SIG {
+        if rd32(bytes, p) != CEN_SIG {
             return Err("zip: bad central signature".into());
         }
-        let flags = rd16(zip, p + 8);
-        let method = rd16(zip, p + 10);
-        let dos_time = rd16(zip, p + 12);
-        let dos_date = rd16(zip, p + 14);
-        let crc32 = rd32(zip, p + 16);
-        let comp_size = rd32(zip, p + 20);
-        let uncomp_size = rd32(zip, p + 24);
-        let name_len = rd16(zip, p + 28) as usize;
-        let extra_len = rd16(zip, p + 30) as usize;
-        let cmt_len = rd16(zip, p + 32) as usize;
-        let local_header_offset = rd32(zip, p + 42);
+        let flags = rd16(bytes, p + 8);
+        let method = rd16(bytes, p + 10);
+        let dos_time = rd16(bytes, p + 12);
+        let dos_date = rd16(bytes, p + 14);
+        let crc32 = rd32(bytes, p + 16);
+        let comp_size = rd32(bytes, p + 20);
+        let uncomp_size = rd32(bytes, p + 24);
+        let name_len = rd16(bytes, p + 28) as usize;
+        let extra_len = rd16(bytes, p + 30) as usize;
+        let cmt_len = rd16(bytes, p + 32) as usize;
+        let local_header_offset = rd32(bytes, p + 42);
         let name_off = p + 46;
         if name_off + name_len > cd_end {
             return Err("zip: name out of bounds".into());
         }
-        let name = String::from_utf8_lossy(&zip[name_off..name_off + name_len]).into_owned();
+        let name = String::from_utf8_lossy(&bytes[name_off..name_off + name_len]).into_owned();
         entries.push(ZipEntry {
             name,
             method,
