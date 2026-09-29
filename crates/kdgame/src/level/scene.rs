@@ -365,6 +365,22 @@ struct RecruitQuestion {
     answer: Option<bool>,
 }
 
+/// ⭐ п.30 аудита (§D): окно «Вы действительно хотите уволить %s?» — экран героя,
+/// кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера
+/// `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).
+///
+/// Модальная форма — та же `sub_550A90`, что у «выйти на уровень?» и вербовки; ответ
+/// обрабатывается ЗДЕСЬ же (у вербовки его забирает акт, у увольнения акта нет —
+/// `sub_589E10` делает всё синхронно под своим модальным окном).
+struct DismissQuestion {
+    question: crate::shell::question_box::QuestionBox,
+    /// Кого увольняют — `sys_name` выбранного бойца. «Да» уводит его из отряда ТОЙ ЖЕ
+    /// дверью, что и скриптовый `remove_hero` ([`Self::squad_remove`] ≙ `sub_5C71A0`):
+    /// `sub_589E10` — второй писатель перехода `4 → 8`
+    /// (`[ДИЗ 0x589F93: push 8; 0x589F96: call 0x5287F0]`).
+    sys_id: String,
+}
+
 /// ⭐ **N5.** Окно «Вы желаете отдать предметы?» — мировая половина тракта «принеси предмет».
 ///
 /// Форма [`RecruitQuestion`] буквально: вопрос поднимает кампания из кадра
@@ -1665,6 +1681,10 @@ pub struct GameScene {
     /// ([`crate::logic::pol::act_entity::recruit_update`]). Так и у оригинала: окно показывает
     /// `sub_5C71E0` изнутри `sub_5C62E0`, и вступление идёт следующей строкой той же функции.
     recruit_question: Option<RecruitQuestion>,
+    /// ⭐ п.30 аудита (§D): висящий вопрос увольнения из экрана героя — см.
+    /// [`DismissQuestion`]. Модален: пока висит, ест весь ввод
+    /// ([`Self::pump_dismiss_question`]).
+    dismiss_question: Option<DismissQuestion>,
     /// ⭐ **N5.** «Вы желаете отдать предметы?» (`qqs_want_give_item`) — модальная форма тракта
     /// «принеси предмет» (`sub_629330` → `sub_550A90`). Четвёртое модальное окно уровня и
     /// четвёртое отдельное поле — по той же причине, что и предыдущие три: у каждого свой «да».
@@ -6289,6 +6309,7 @@ impl GameScene {
             saves_dir,
             exit_question: None,
             recruit_question: None,
+            dismiss_question: None,
             bring_question: None,
             in_game_screens,
             screen_page: 0,
@@ -7532,6 +7553,15 @@ impl GameScene {
     #[must_use]
     pub fn debug_recruit_question(&self) -> Option<&str> {
         self.recruit_question
+            .as_ref()
+            .map(|pending| pending.sys_id.as_str())
+    }
+
+    /// ⭐ **п.30 аудита (§D)** test/capture seam: кого сейчас спрашивают окном «уволить
+    /// %s?» ([`Self::dismiss_question`]), если оно поднято. `None` — окна нет.
+    #[must_use]
+    pub fn debug_dismiss_question(&self) -> Option<&str> {
+        self.dismiss_question
             .as_ref()
             .map(|pending| pending.sys_id.as_str())
     }
@@ -12913,6 +12943,11 @@ impl GameScene {
         if let Some(pending) = self.bring_question.as_mut() {
             pending.question.layout(width_px, height_px);
         }
+        // ⭐ п.30 аудита (§D): вопрос увольнения — та же форма `sub_550A90`, перецентрируется
+        // вместе с остальными вопросами.
+        if let Some(pending) = self.dismiss_question.as_mut() {
+            pending.question.layout(width_px, height_px);
+        }
         // ⭐ TD-J06: вопрос удаления дневника — ТА ЖЕ форма `sub_550A90`: после ресайза
         // окна перецентрируется вместе с остальными (без этого вставал не по центру).
         if let Some((question, _)) = self.journal_question.as_mut() {
@@ -13454,6 +13489,10 @@ impl GameScene {
         // очередь), и у игрока должна быть возможность на него ответить. У оригинала форма
         // видима ровно так же: `sub_550A90(qqs_want_give_item)` внутри `sub_629330`.
         if let Some(pending) = self.bring_question.as_ref() {
+            pending.question.render_ui(&mut builder, clip);
+        }
+        // ⭐ п.30 аудита (§D): «уволить %s?» — тот же слой вопросов.
+        if let Some(pending) = self.dismiss_question.as_ref() {
             pending.question.render_ui(&mut builder, clip);
         }
         // ⭐ Блок B: САМЫМ ПОСЛЕДНИМ квадом кадра -- курсор в оригинале рисует не экран и не HUD,
@@ -16018,6 +16057,16 @@ impl GameScene {
             return;
         }
         if screen == "InventoryScreen" {
+            // ⭐ п.30 аудита (§D): кнопка «Уволить» (`dismiss`, `is_tip_dismiss`) ≙ команда `0`
+            // контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).
+            // Гейт кнопки — байт `+108` записи персонажа (`sub_589B10`:
+            // `sub_46D2B0(экран, 0, гейт && *(описание+108) != 0)`); у порта нет выключения
+            // КАРТИНКИ кнопки — гейт стоит на клике, нажатие молчит (та же пара, что у
+            // кнопок leveluper'а выше).
+            if widget == "dismiss" {
+                self.ask_dismiss_selected_hero();
+                return;
+            }
             // ⭐ KDR-88: кнопка «Разрядить» (`is_tip_unload`) ≙ команда 1 контроллера
             // инвентаря (`sub_58A560` case 1 -> `sub_5B2CF0`): журнал оружия из группы рук
             // встаёт на курсор drag&drop. Привязка кнопки к команде у оригинала доказана
@@ -29916,7 +29965,8 @@ impl GameScene {
             || self.question.is_some()
             || self.exit_question.is_some()
             || self.recruit_question.is_some()
-            || self.bring_question.is_some();
+            || self.bring_question.is_some()
+            || self.dismiss_question.is_some();
         let cursor = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let over_arrow = if gated {
             None
@@ -36418,6 +36468,126 @@ impl GameScene {
             );
         }
         Some(SceneCmd::Redraw)
+    }
+
+    /// ⭐ **п.30 аудита (§D): поднять вопрос увольнения** — голова `sub_589E10` до
+    /// модального окна: `sub_5230E0("if_can_dismiss")` → `sub_492000(шаблон, ИМЯ героя)`
+    /// (`sub_5B23E0`/`sub_52B5B0` — поле `+16`, отображаемое имя) → `sub_550A90` —
+    /// показать «да/нет».
+    ///
+    /// `[ДАН]` `str_res.txt:111`: `if_can_dismiss` = «Вы действительно хотите уволить %s?».
+    /// Второй гейт — выбранный боец обязан быть КОМАНДОЙ ИГРОКА: хвост `sub_589E10` зовёт
+    /// `sub_5287F0(тело, 8)`, а смена стороны отказывает всему, что не сторона `4`.
+    fn ask_dismiss_selected_hero(&mut self) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        let Some(placement) = self.try_body(index) else {
+            return;
+        };
+        if placement.team != squad::PLAYER_TEAM {
+            return;
+        }
+        // Байт `+108` == `!cannot_dismiss`: `yes` в данных стоит ровно у `player`.
+        if placement.cannot_dismiss {
+            return;
+        }
+        let sys_id = placement.sys_name.clone();
+        let shown = {
+            let name = placement.display_name.clone();
+            if name.trim().is_empty() {
+                sys_id.clone()
+            } else {
+                name
+            }
+        };
+        let text = str_res::format1(self.strings.get("if_can_dismiss"), &shown);
+        let (width, height) = self.ui_canvas_i32();
+        let Some(question) = crate::shell::question_box::QuestionBox::ask(
+            &self.assets,
+            &self.strings,
+            text,
+            (width, height),
+        ) else {
+            return;
+        };
+        let assets = question.assets();
+        let (pictures, fonts) = (assets.pictures, assets.fonts);
+        for picture in &pictures {
+            self.ensure_picture(picture);
+        }
+        for face in &fonts {
+            self.ensure_font(face);
+        }
+        self.dismiss_question = Some(DismissQuestion { question, sys_id });
+    }
+
+    /// ⭐ **п.30 аудита (§D): один ввод, пока висит «уволить %s?»** — форма
+    /// [`Self::pump_recruit_question`] буквально. Отличие одно: ответ исполняется ЗДЕСЬ,
+    /// акта-получателя нет — у `sub_589E10` всё делается синхронно под модальным окном.
+    ///
+    /// «Да» — хвост `sub_589E10`: закрыть экран героя (vt-вызовы формы), перевести бойца
+    /// `4 → 8` и разослать реплики `dismiss`/`leave` (`sub_5287F0` + события `44`/`45`) —
+    /// у порта это ровно [`Self::squad_remove`], второй писатель того же перехода.
+    /// «Нет» — только снять окно (`sub_550A90`, вернувшего «нет», ничего не следует).
+    fn pump_dismiss_question(&mut self, event: &UiEvent) -> Option<SceneCmd> {
+        use crate::logic::pol::world::ScriptWorld as _;
+        use crate::logic::screens::GameScreenState;
+        use crate::shell::question_box::Answer;
+
+        self.layout_overlays();
+        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let answer = match event {
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                let (Some((x, y)), Some(pending)) = (point, self.dismiss_question.as_mut()) else {
+                    return Some(SceneCmd::Continue);
+                };
+                if *state == UiElementState::Pressed {
+                    pending.question.on_mouse_down(x, y);
+                    return Some(SceneCmd::Redraw);
+                }
+                pending.question.on_mouse_up(x, y)
+            }
+            UiEvent::Key { .. } => {
+                let Some(pending) = self.dismiss_question.as_mut() else {
+                    return Some(SceneCmd::Continue);
+                };
+                match pending.question.on_event(event) {
+                    Answer::Pending => return Some(SceneCmd::Continue),
+                    answered => answered,
+                }
+            }
+            UiEvent::Resized { .. }
+            | UiEvent::ScaleFactorChanged { .. }
+            | UiEvent::Focused(_)
+            | UiEvent::Close
+            | UiEvent::CursorPosition { .. } => return None,
+            _ => return Some(SceneCmd::Continue),
+        };
+        match answer {
+            Answer::Yes => {
+                let pending = self
+                    .dismiss_question
+                    .take()
+                    .expect("окно висит — проверено выше");
+                let sys_id = pending.sys_id.clone();
+                // Экран героя закрывается ПЕРВЫМ: хвост `sub_589E10` гасит форму до смены
+                // стороны (vt-слоты 16/20/24 формы и `sub_58A140`).
+                self.open_screen(GameScreenState::None);
+                // Сущностная половина + реплики + роспись отряда + строка ленты — всё в
+                // [`Self::squad_remove`], порте `sub_5C71A0`.
+                self.squad_remove(&sys_id);
+                Some(SceneCmd::Redraw)
+            }
+            Answer::No => {
+                self.dismiss_question = None;
+                Some(SceneCmd::Redraw)
+            }
+            Answer::Pending => Some(SceneCmd::Redraw),
+        }
     }
 
     /// ⭐ **N5.** Один ввод, пока висит «Вы желаете отдать предметы?» — форма
@@ -46575,6 +46745,14 @@ impl GpuScene for GameScene {
         // вербовки; забирает ответ кампания в своём следующем кадре.
         if self.bring_question.is_some() {
             if let Some(command) = self.pump_bring_question(&event) {
+                return command;
+            }
+        }
+        // ⭐ п.30 аудита (§D): «Вы действительно хотите уволить %s?» — тот же модальный слой;
+        // стоит рядом с вербовкой (экран героя, из которого его подняли, уже закрыт для
+        // ввода самим вопросом).
+        if self.dismiss_question.is_some() {
+            if let Some(command) = self.pump_dismiss_question(&event) {
                 return command;
             }
         }
