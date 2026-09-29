@@ -15522,6 +15522,13 @@ impl GameScene {
     /// тумана (только гейт сущностей).
     #[must_use]
     fn fog_hidden_characters(&self) -> Vec<usize> {
+        // ⭐ Живой баг владельца 29.09: в первой катсцене новой игры штурмовики/техника
+        // ИСЧЕЗЛИ (речь идёт, камера наводится) — гейт гасил «невиданных» и под занавесом.
+        // У оригинала катсцена показывает всех: пока скрипт ведёт игру, туман не действует;
+        // кроме того кинокамера помечает цель увиденной ([`Self::advance_camera_take`]).
+        if self.scene_mode.is_active() {
+            return Vec::new();
+        }
         self.bodies()
             .filter(|(index, _)| {
                 self.is_hostile_to_player(*index) && !self.ever_seen_hostiles.contains(index)
@@ -15535,6 +15542,9 @@ impl GameScene {
     /// тела всё равно не попадёт в кадр.
     #[must_use]
     fn fog_hides_body(&self, index: usize) -> bool {
+        if self.scene_mode.is_active() {
+            return false;
+        }
         self.is_hostile_to_player(index) && !self.ever_seen_hostiles.contains(&index)
     }
 
@@ -36219,6 +36229,13 @@ impl GameScene {
         }
         if let Some(take) = self.camera_take.as_mut() {
             take.arm(now);
+        }
+        // ⭐ Живой баг 29.09 (катсцена без актёров): кинокамера ПОКАЗЫВАЕТ цель — значит отряд
+        // её «увидел» (у оригинала в занавесе матрицу видимости кормит и сцена). Помечаем
+        // цель take'а увиденной, чтобы враждебные тела не гасились туманом ни под занавесом,
+        // ни сразу после него.
+        if self.is_hostile_to_player(target) {
+            self.ever_seen_hostiles.insert(target);
         }
         self.center_camera_on_body(position);
     }
