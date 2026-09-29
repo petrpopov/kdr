@@ -23,6 +23,7 @@ use kdgame::level::scene::{DebugOptions, GameScene, ProgressTick};
 use kdgame::logic::alignment::KillSide;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign;
+use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::saves;
 use kdgame::shell::Assets;
 
@@ -456,5 +457,110 @@ fn a_full_level_load_from_a_save_keeps_the_grudges() {
         restored.debug_relation("player", "police"),
         Relation::Enemy,
         "полицейский на загруженном уровне всё ещё враг"
+    );
+}
+
+/// ⭐ п.12-хвост (б) аудита (§A4, гипотеза про Стрима): вражда Стрима на штурме
+/// `command` включается ТОЛЬКО квестовым актом — провальные ветки `_syndicate.act`
+/// (`alignment(player,syndicate,enemy)` у syndicate_6/8/9a failure/failons и strigger
+/// `kill_deny`). База ([ДАН] `alignment.txt`): enemies синдиката = `police
+/// trade_coalition`, враги игрока = `police mercenaries army s_service crusader` —
+/// пары player↔syndicate в базе НЕТ. `command.txt` ставит `stream` (label `s_f` →
+/// `ai.txt` → subteam `syndicate`) со словом `enemy` — это СТОРОНА ХОДА, не вражда:
+/// hostility решает граф ([ДИЗ sub_5767A0]), не байт команды.
+///
+/// Тракт до «EnemyDetector» порта: (1) чистый прогон — Стрим НЕ враг: нейтральность
+/// честная, данными (гипотеза аудита «акты не проведены → нет боя» — ПОВЕДЕНИЕ
+/// ОРИГИНАЛА, не баг порта); (2) акт дословной строкой провальной ветки на ЖИВОЙ карте
+/// command переворачивает отношение и доводит его до ПАРНОГО вопроса тел
+/// (`debug_hostile_between` ≙ `sub_5767A0`); (3) свежая загрузка command реплеит
+/// оверрайд журнала кампании поверх свежего `alignment.txt` — вражда переживает
+/// перезаход (постоянная таблица `+40`/`+52` менеджера у порта — это `Alignment` +
+/// журнал `campaign.alignment_overrides`, рантайм-обиды `+68/+80/+92` —
+/// `RuntimeEnemies`; «1 из 4 карт» аудита и значит, что четвёртый контейнер не держится —
+/// но на шипнутых данных эта ветка почти мертва, recon-faction-relations §2).
+#[test]
+#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты command ×3 ≈ 17 с), выведен из дефолтных прогонов; запускать явно --ignored"]
+fn the_command_assault_stream_turns_enemy_through_the_syndicate_act() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    reset_party();
+    let assets = Rc::new(Assets::new(base));
+
+    // (1) Чистый прогон: шипнутая кампания, на command НЕТ ни одного триггера
+    // ([ДАН] grep context(command) по acts — пусто), отношение стартовое.
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "command") else {
+        return;
+    };
+    let stream = body_by_sys_name(&scene, "stream");
+    assert_eq!(
+        scene.body(stream).subteam,
+        "syndicate",
+        "СТЕНД: label s_f → ai.txt → syndicate ([ДАН] command.txt/ai.txt)"
+    );
+    let watcher = player_side_body(&mut scene, "husky");
+    assert_eq!(
+        scene.debug_relation("player", "syndicate"),
+        Relation::Neutral,
+        "чистый прогон: базовый alignment.txt пару не врагует"
+    );
+    assert!(
+        !scene.debug_hostile_between(watcher, stream),
+        "чистый прогон: Стрим на штурме НЕ враг игроку — пока акт не проведён, боя нет \
+         и у оригинала"
+    );
+
+    // (2) Акт провальной ветки — дословно syndicate_6 failure. Context-триггер
+    // вооружается на РЕБРЕ входа в карту (установка кампании ПОСЛЕ загрузки опоздала бы
+    // к краю — проверено прогоном), поэтому сброс и установка ДО загрузки штурма.
+    drop(scene);
+    runtime::reset();
+    runtime::install(PolRuntime::from_sources(vec![(
+        "s6.act".to_owned(),
+        b"strigger s6_failed = context(command,0) : \
+          alignment(player,syndicate,enemy) & alignment(player,bar_guard,enemy).\n"
+            .to_vec(),
+    )]));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "command") else {
+        return;
+    };
+    // Контекстный край обрабатывается кадрами насоса кампании (как run_frames у C4).
+    for _ in 0..20 {
+        scene.debug_pump_campaign(std::time::Duration::from_millis(1000 / 30));
+    }
+    let stream = body_by_sys_name(&scene, "stream");
+    let watcher = player_side_body(&mut scene, "husky");
+    assert_eq!(
+        scene.debug_relation("player", "syndicate"),
+        Relation::Enemy,
+        "акт провальной ветки перевернул отношение на карте штурма"
+    );
+    assert!(
+        scene.debug_hostile_between(watcher, stream),
+        "вражда дошла до парного вопроса тел: Стрим враг бойцу игрока (реакция/бой возможны)"
+    );
+    assert!(
+        tape_has_line(&scene, "Синдикат", "Игрок"),
+        "лента отношений несёт строку вражды: {:?}",
+        scene.debug_messages()
+    );
+
+    // (3) Перезаход: свежая таблица + реплей журнала кампании.
+    drop(scene);
+    let Ok(mut next) = GameScene::load(Rc::clone(&assets), "command") else {
+        return;
+    };
+    let stream = body_by_sys_name(&next, "stream");
+    let watcher = player_side_body(&mut next, "husky");
+    assert_eq!(
+        next.debug_relation("player", "syndicate"),
+        Relation::Enemy,
+        "оверрайд реплеен поверх свежего alignment.txt перезахода"
+    );
+    assert!(
+        next.debug_hostile_between(watcher, stream),
+        "после перезахода Стрим всё ещё враг"
     );
 }
