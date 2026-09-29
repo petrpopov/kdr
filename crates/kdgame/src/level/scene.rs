@@ -16877,51 +16877,46 @@ impl GameScene {
 
     // ───────── ⭐ TD-J05: HotLine — контекстные подсказки журнала ─────────
 
-    /// Таблица [`HOT_LINE_TABLE`] лениво: ключ `<колонка>.<строка>` → текст ячейки
+    /// Таблица [`HOT_LINE_TABLE`] лениво, ЧЕРЕЗ модуль [`crate::logic::hotline`] (проводка
+    /// волны TD-J05 изначально парсила таблицу инлайн — теперь живой читатель один: модуль)
     /// (колонка `default` — строка как есть). Пустые ячейки узлов не создают — как
     /// отсутствующие ветки дерева `sub_470080`.
     fn ensure_hot_line(&mut self) {
         if self.hot_line_table.is_some() {
             return;
         }
-        let path = self.assets.screen_file(HOT_LINE_TABLE);
+        // ⭐ Проводка модуля: парсит [`crate::logic::hotline`] — тот же файл, та же
+        // грамматика TSV; сцена держит только плоские ключи `<колонка>.<строка>`
+        // (колонка `default` — строка как есть), как их ищет `hot_line_lookup`.
         let mut map = std::collections::BTreeMap::new();
-        if let Ok(bytes) = std::fs::read(&path) {
-            if let Ok(table) = crate::logic::table::Table::parse("HotLine.txt", &bytes) {
-                let columns: Vec<String> = table
-                    .columns()
-                    .iter()
-                    .filter(|column| column.as_str() != "name")
-                    .cloned()
-                    .collect();
-                for row in table.rows() {
-                    let Some(name) = row.get("name") else {
-                        continue;
-                    };
-                    let name = name.trim();
-                    for column in &columns {
-                        let Some(text) = row.get(column) else {
-                            continue;
-                        };
-                        let text = text.trim();
-                        if text.is_empty() {
-                            continue;
+        match crate::logic::hotline::HotLine::load(&self.assets) {
+            Ok(hotline) => {
+                for control in hotline.controls() {
+                    for context in hotline.contexts() {
+                        if let Some(text) = hotline.exact(control, context) {
+                            let key = if context == crate::logic::hotline::DEFAULT_CONTEXT {
+                                (*control).to_owned()
+                            } else {
+                                format!("{context}.{control}")
+                            };
+                            map.insert(key, text.to_owned());
                         }
-                        let key = if column == "default" {
-                            name.to_owned()
-                        } else {
-                            format!("{column}.{name}")
-                        };
-                        map.insert(key, text.to_owned());
                     }
                 }
             }
-        } else {
-            eprintln!(
-                "kdr interface: no {} ({}), журнал остаётся без подсказок",
-                HOT_LINE_TABLE,
-                path.display()
-            );
+            Err(crate::logic::tables::LogicError::Read { path, .. }) => {
+                eprintln!(
+                    "kdr interface: no {} ({}), журнал остаётся без подсказок",
+                    HOT_LINE_TABLE,
+                    path.display()
+                );
+            }
+            Err(error) => {
+                eprintln!(
+                    "kdr interface: {} не парсится ({error}), журнал без подсказок",
+                    HOT_LINE_TABLE
+                );
+            }
         }
         self.hot_line_table = Some(map);
     }
@@ -40329,38 +40324,40 @@ fn load_string_table(assets: &Assets) -> crate::logic::str_res::StringTable {
 /// колонок у оригинала в корпусе не разобран, порт берёт колонки по имени
 /// (`level color xy hint image description` [ДАН]), лишние/недостающие строки молча пропуская.
 fn load_navigation_flag_rows(assets: &Assets) -> Vec<NavigationFlagRow> {
-    let path = assets.screen_file(NAVIGATION_FLAG_TABLE);
-    let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!(
-            "kdr interface: no {} ({}), navigation maps will have no flag points",
-            NAVIGATION_FLAG_TABLE,
-            path.display()
-        );
-        return Vec::new();
-    };
-    let Ok(table) = crate::logic::table::Table::parse("Flags.txt", &bytes) else {
-        eprintln!("kdr interface: Flags.txt не парсится, точки карт пропущены");
-        return Vec::new();
-    };
-    table
-        .rows()
-        .filter_map(|row| {
-            let level = row.get("level")?.trim().to_owned();
-            let color = row.get("color")?.trim().to_owned();
-            let xy = row.get("xy")?.trim();
-            let (x, y) = xy.split_once(',')?;
-            Some(NavigationFlagRow {
-                level,
-                color,
-                x: x.trim().parse().ok()?,
-                y: y.trim().parse().ok()?,
+    // ⭐ Проводка модуля: парсит [`crate::logic::flags`] — тот же файл, та же грамматика;
+    // байндер колонок у оригинала в корпусе не разобран, порт берёт колонки по имени
+    // (`level color xy hint image description` [ДАН]).
+    match crate::logic::flags::Flags::load(assets) {
+        Ok(flags) => flags
+            .all()
+            .iter()
+            .map(|flag| NavigationFlagRow {
+                level: flag.level.clone(),
+                color: flag.color.clone(),
+                x: flag.x,
+                y: flag.y,
                 // ⭐ TD-J07: колонки описания и картинки места — их читает `sub_470910`
                 // при создании Flag-виджетов (колонка 5 → `Flag+17`, колонка 4 → `+23`).
-                description: row.get("description").unwrap_or_default().trim().to_owned(),
-                image: row.get("image").unwrap_or_default().trim().to_owned(),
+                description: flag.description.trim().to_owned(),
+                image: flag.image.trim().to_owned(),
             })
-        })
-        .collect()
+            .collect(),
+        Err(crate::logic::tables::LogicError::Read { path, .. }) => {
+            eprintln!(
+                "kdr interface: no {} ({}), navigation maps will have no flag points",
+                NAVIGATION_FLAG_TABLE,
+                path.display()
+            );
+            Vec::new()
+        }
+        Err(error) => {
+            eprintln!(
+                "kdr interface: {} не парсится ({error}), точки карт пропущены",
+                NAVIGATION_FLAG_TABLE
+            );
+            Vec::new()
+        }
+    }
 }
 
 fn load_interface(

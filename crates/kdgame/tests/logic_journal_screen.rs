@@ -604,6 +604,18 @@ fn the_navigation_sheet_shows_the_current_level_map_with_flag_points() {
     );
     let name = journal_text(&scene, "NavigationSheet", "name");
     assert!(!name.trim().is_empty(), "подпись карты непуста");
+
+    // ⭐ Проводка модуля (29.09): живой читатель Flags.txt — `crate::logic::flags`,
+    // сцена берёт маркеры оттуда. Golden по шипнутым данным: у h_house РОВНО 7 точек
+    // (замер файла, [ДАН] `flags.rs`); шов пересчитывает те же маркеры, что нарисованы.
+    let mut markers = 0usize;
+    while scene.debug_navigation_flag_point(markers).is_some() {
+        markers += 1;
+    }
+    assert_eq!(
+        markers, 7,
+        "h_house несёт ровно 7 точек Flags.txt через живой тракт модуля"
+    );
 }
 
 #[test]
