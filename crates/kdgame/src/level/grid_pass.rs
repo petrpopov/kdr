@@ -94,10 +94,17 @@
 //!
 //! # Draw order (`sub_585D60`) and what this module does NOT draw
 //!
-//! Per frame the original draws `joint -> path -> land -> front`, front only when a still-unread
-//! global flag (`sub_5C3800`) is set -- [`DRAW_ORDER`] fixes the first three; this port always
-//! draws `front` too; a caller that wants the original's gating can withhold [`GridOverlayLayers::front`]
-//! itself. **There is no "hex is unreachable" marker anywhere in the data or the disassembly**: an
+//! Per frame the original draws `joint -> path -> land -> front`, front only when BOTH its own
+//! on/off flag is set AND `sub_5C3800() == 0` -- i.e. **in combat** (`sub_5C3800` is
+//! `cmp byte [ecx+0x10], al; sete al`, "NOT in combat"; the fourth draw in `sub_585D60`'s
+//! disassembly sits behind `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, [ПСК
+//! 0x585D60]; the earlier note here called the flag "still unread" and drew `front`
+//! unconditionally -- п.4 аудита 28.09). [`DRAW_ORDER`] fixes the order; the combat gate is
+//! NOT this module's to apply -- it is a content question (WHICH hexes the caller hands the
+//! layer), and `crate::level::scene::GameScene::grid_overlay_layers` withholds
+//! [`GridOverlayLayers::front`] out of combat, the same way the original's own layer flag
+//! (`sub_547BB0`) hides a layer without touching the rasterizer. **There is no "hex is
+//! unreachable" marker anywhere in the data or the disassembly**: an
 //! unreachable hex simply never makes it into a layer's cell list, so this module has nothing to
 //! draw for one -- do not invent a red highlight.
 //!
@@ -357,10 +364,12 @@ const CONTOUR_LAYER: usize = 4;
 /// метки, и конус рисуются «поверх мира» в одном тактическом поверхностном слое.
 pub const SLOT_CONTOUR: usize = 4;
 
-/// `sub_585D60`'s own per-frame draw order: `joint -> path -> land -> front`. This port draws
-/// `front` unconditionally rather than reproducing the still-unresolved `sub_5C3800` gate (see the
-/// module doc) -- a caller that wants it hidden simply hands [`GridOverlayLayers::front`] an empty
-/// list. The contour slot is drawn LAST: it belongs to a different producer than the four hex
+/// `sub_585D60`'s own per-frame draw order: `joint -> path -> land -> front`. The combat half
+/// of the original's front gate (`sub_5C3800() == 0`, i.e. IN combat) is applied by the CALLER
+/// -- `GameScene::grid_overlay_layers` hands an empty [`GridOverlayLayers::front`] out of
+/// combat (п.4 аудита 28.09, see the module doc) -- so this module stays a pure rasterizer and
+/// a caller that wants the layer hidden simply hands it an empty list. The contour slot is
+/// drawn LAST: it belongs to a different producer than the four hex
 /// layers (visibility cones, not the marker driver), and no shipped frame pins its order relative
 /// to them.
 pub const DRAW_ORDER: [usize; 5] = [SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT, SLOT_CONTOUR];

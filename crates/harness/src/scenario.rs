@@ -74,6 +74,10 @@ pub enum Cmd {
     /// ⭐ `R9`: `dump exits` — зоны выхода текущей карты (слот → гексы), чтобы сценарий не
     /// хардкодил координаты стыка.
     DumpExits,
+    /// ⭐ п.4 аудита 28.09: `dump layers` — сколько гексов несёт каждый тактический слой
+    /// текущего кадра (`path/front/joint/land`), тем же счётом, что рисует
+    /// `GridPass::stats` (до GPU).
+    DumpLayers,
     /// `dump trace tail <n>` — напечатать последние `n` событий трассы.
     DumpTrace(usize),
     /// `screenshot <путь>` — offscreen-рендер кадра в PNG (единственный рендер прогона).
@@ -790,6 +794,9 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 "trade" => Ok(Cmd::DumpTrade),
                 // ⭐ `R9`: зоны выхода текущей карты — слот 1..=8 и его гексы.
                 "exits" => Ok(Cmd::DumpExits),
+                // ⭐ п.4 аудита 28.09: слои тактических меток текущего кадра — сколько
+                // гексов несёт каждый (path/front/joint/land), до GPU.
+                "layers" => Ok(Cmd::DumpLayers),
                 "trace" => {
                     if args.first().map(String::as_str) != Some("tail") {
                         return Err("dump trace ожидает `tail <n>`".to_owned());

@@ -10136,17 +10136,23 @@ impl GameScene {
                     .into_iter()
                     .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
                     .collect();
+            // ⭐ п.4 аудита 28.09 ≙ `sub_585D60` [ПСК 0x585D60, снято 28.09]: фронт-слой
+            // (зелёная зона) оригинал рисует ТОЛЬКО в бою — `v3 = sub_5C3800();
+            // if (v3 == 0 && слой включён) рисовать` (это СЛОТ на отрисовке, не на
+            // содержимом, поэтому круг высадки KDR-144 гейтится тем же условием: у
+            // оригинала вне боя слой погашен ЦЕЛИКОМ, какого бы содержимого он ни нёс).
+            let front = if self.marks_wave_front && self.combat_mode {
+                landing
+            } else {
+                Vec::new()
+            };
             return GridOverlayLayers {
                 path: if self.marks_path {
                     walking_path
                 } else {
                     Vec::new()
                 },
-                front: if self.marks_wave_front {
-                    landing
-                } else {
-                    Vec::new()
-                },
+                front,
                 joint: Self::joint_hexes(grid),
                 land: Vec::new(),
             };
@@ -10260,9 +10266,19 @@ impl GameScene {
 
         // `PLAN.md` F8 ≙ `sub_522910` indices 0 and 1: the only two layers the config can silence.
         // `joint` (index 2) and `land` (index 3) are forced on before the config is read at all.
+        //
+        // ⭐ п.4 аудита 28.09 ≙ `sub_585D60` [ПСК 0x585D60, снято 28.09]: фронт-слой (зелёная
+        // зона досягаемости) оригинал рисует ТОЛЬКО в бою — четвёртая, последняя отрисовка
+        // стоит за `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, то есть
+        // «в бою И слой включён». `sub_5C3800() != 0` = ВНЕ боя (`cmp byte [ecx+0x10], al;
+        // sete al`, см. поле [`Self::combat_mode`]) — прежняя подпись «порт рисует front
+        // всегда» именно здесь и расходилась с оригиналом (флаг считался непрочитанным,
+        // а он прочитан). Гейт на содержимом, а не в пассе: [`GridPass`] остаётся
+        // чистым растеризатором, вызывающий просто не handing ему гексы — тот же шов,
+        // которым `sub_547BB0` гасит слой у оригинала.
         GridOverlayLayers {
             path: if self.marks_path { path } else { Vec::new() },
-            front: if self.marks_wave_front {
+            front: if self.marks_wave_front && self.combat_mode {
                 anchored.front.clone()
             } else {
                 Vec::new()
@@ -39595,6 +39611,36 @@ impl GameScene {
         true
     }
 
+    /// ⭐ п.4 аудита 28.09, диагностика «в верхнем городе нет ни зелёных ни красных
+    /// хексов»: сколько гексов несёт КАЖДЫЙ тактический слой этого кадра —
+    /// `(path, front, joint, land)`. Это те же числа, что рисует
+    /// [`super::grid_pass::GridPass::stats`] (счёт слоёв до GPU: пасс ест эти списки
+    /// гек-центров как есть), только без устройства — снятие головой, без кадра.
+    ///
+    /// ⚠️ Снимок ИЗМЕНЯЕТ сцену (`grid_overlay_layers` строит/инвалидирует кэш
+    /// якоря), поэтому шов на `&mut self` — как `GridPass::update`, только в логике.
+    #[doc(hidden)]
+    pub fn debug_grid_layer_counts(&mut self) -> [usize; 4] {
+        let layers = self.grid_overlay_layers();
+        [
+            layers.path.len(),
+            layers.front.len(),
+            layers.joint.len(),
+            layers.land.len(),
+        ]
+    }
+
+    /// ⭐ п.4 аудита 28.09: GPU-сторона тех же счётчиков — что `GpuLevel` ЗАЛИЛ и
+    /// рисует последним кадром ([`GpuLevel::grid_stats`], сам `GridPass::stats`).
+    /// `None` — кадра ещё не было (gpu не поднят) или материалы меток не разрешились;
+    /// `[0;4]` после кадра — пасс есть, но слои пусты. Пара «логический счёт ≠
+    /// GPU-счёт» отделяет баг заполнения от бага проводки/рендера.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_gpu_grid_stats(&self) -> Option<[usize; 4]> {
+        self.gpu.as_ref().map(|gpu| gpu.grid_stats())
+    }
+
     /// ⭐ **KDR-147/TD-H03 ≙ пролог `sub_56A420`:** итоговый флаг конусов — ИЛИ липкого
     /// бита кнопки 9 ([`Self::visibility_zones_sticky`], `GameForm+40` бит 2) и удержания
     /// `L` (`byte_70DC88[DIK 0x26]`, [`PressedKeys::l`]). Оригинал пересчитывает его
@@ -58458,6 +58504,59 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             Some(other_hex),
             "the cached PassField itself must also have been recomputed from the new anchor"
         );
+    }
+
+    /// ⭐ п.4 аудита 28.09 ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёная зона
+    /// досягаемости) оригинал рисует ТОЛЬКО В БОЮ — четвёртая отрисовка стоит за
+    /// `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, а `sub_5C3800() != 0`
+    /// означает «вне боя». Красная на прежнем коде (гейта не было): вне боя фронт
+    /// оставался непустым — «порт рисует зелёную зону всегда» (обратное расхождение
+    /// аудита п.4).
+    ///
+    /// Оба прохода делаются по ОДНОМУ якорю (кэш [`Self::anchored_overlay`] не
+    /// инвалидируется пином боевого режима — гейт стоит на выдаче содержимого, не на
+    /// заливке), поэтому пара отличается ровно одним слагаемым: боевым флагом.
+    #[test]
+    fn the_front_layer_is_withheld_out_of_combat_and_drawn_in_combat() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let anchor_hex = scene
+            .squad_anchor_hex()
+            .expect("h_house names exactly one player-team body");
+        let _ = anchor_hex;
+
+        // В БОЮ (`sub_5C3800() == 0`): фронт непуст — у якоря есть зона досягаемости,
+        // и слой включён (game.mark_wave_front = 1 по умолчанию).
+        scene.debug_pin_combat_mode(Some(true));
+        let in_combat = scene.grid_overlay_layers();
+        assert!(
+            !in_combat.front.is_empty(),
+            "в бою зелёная зона обязана рисоваться (слой включён, якорь есть)"
+        );
+
+        // ВНЕ боя (`sub_5C3800() != 0`): тот же якорь и то же поле, но фронт погашен.
+        scene.debug_pin_combat_mode(Some(false));
+        let out_of_combat = scene.grid_overlay_layers();
+        assert!(
+            out_of_combat.front.is_empty(),
+            "вне боя фронт-слой рисовать нельзя: sub_585D60 гасит его при sub_5C3800() != 0 \
+             ({} гексов)",
+            out_of_combat.front.len()
+        );
+
+        // Гейт бьёт ТОЛЬКО по фронту: зоны выхода (joint) оригинал включает на входе в
+        // уровень и не гасит никогда (recon-tactical-markers), путь — отдельный слой.
+        assert!(!in_combat.joint.is_empty(), "sanity: зоны выхода есть");
+        assert_eq!(
+            out_of_combat.joint, in_combat.joint,
+            "joint не зависит от боевого режима"
+        );
+
+        // И обратно: тот же якорь в бою снова даёт фронт (гейт не разрушил кэш поля).
+        scene.debug_pin_combat_mode(Some(true));
+        let again = scene.grid_overlay_layers();
+        assert_eq!(again.front, in_combat.front, "гейт обратим, кэш поля цел");
     }
 
     /// ⭐ **`R4a2`: поза уезжает с бойцом ПО НОМЕРУ его тела, а не по месту в списке.**

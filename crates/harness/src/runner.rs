@@ -644,6 +644,31 @@ fn execute_step(
                 ),
             )
         }
+        // ⭐ п.4 аудита 28.09: слои тактических меток текущего кадра (path/front/joint/land).
+        Cmd::DumpLayers => {
+            let Some(game) = host.game_mut() else {
+                return (
+                    false,
+                    format!("слои живут в игре, сцена {:?}", host.scene_id()),
+                );
+            };
+            let [path, front, joint, land] = game.debug_grid_layer_counts();
+            let gpu = match game.debug_gpu_grid_stats() {
+                Some([gpath, gfront, gjoint, gland]) => {
+                    format!(" gpu=[{gpath},{gfront},{gjoint},{gland}]")
+                }
+                None => " gpu=нет(кадра не было)".to_owned(),
+            };
+            eprintln!(
+                "слои меток: path={path} front={front} joint={joint} land={land}{gpu} \
+                 (combat_mode={})",
+                game.combat_mode()
+            );
+            (
+                true,
+                format!("path={path} front={front} joint={joint} land={land}{gpu}"),
+            )
+        }
         Cmd::Screenshot(path) => {
             let path = resolve_path(out_dir, path);
             match host.screenshot(&path) {
