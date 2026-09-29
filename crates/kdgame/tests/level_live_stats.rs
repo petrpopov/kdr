@@ -1,0 +1,287 @@
+//! п.24 аудита 2026-09-28 (§D-хвост): живые характеристики — раны и бонусы до живых
+//! расчётов.
+//!
+//! Раны: `sub_526BE0` пересчитывает каналы A[10] (точность) и A[13] (ловкость) при
+//! КАЖДОЙ смене ОЗ — `[ДИЗ 0x526C27]` доля = ΔОЗ/макс, `[ДИЗ 0x526C3E]` канал +=
+//! trunc(база записи × доля), кламп `[0, база]` у писателей `sub_5140D0`/`sub_514140`;
+//! полное здоровье ставит ровно запись (ветка `0x526C73`). У порта каналы — сами поля
+//! `PopulationPlacement::accuracy`/`dexterity`, базы записи — `record_*`.
+//!
+//! Вес: читатели оригинала (`sub_516B20` предела, `sub_581A90` перевеса) ходят по ЖИВОЙ
+//! силе (база + бонус ношения); у порта пересчёт `refresh_movement_of` — перед вратами
+//! ходьбы и показом веса листа/прилавка, из текущего инвентаря и каналов.
+//!
+//! Всё на настоящих путях: рана — настоящей пулей контролёра (враг игрока по
+//! `alignment.txt`), показ — текст виджета листа после настоящего кадра, отказ ходьбы —
+//! кликом тактического курсора. CPU-only, молча пропускается без корпуса.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::logic::items::ItemTables;
+use kdgame::shell::Assets;
+use skin_ui::audio::SilentPlayer;
+use skin_ui::scene::{GpuScene, SceneCtx};
+use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use winit::keyboard::KeyCode;
+
+const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
+const WIDTH: i32 = 800;
+const HEIGHT: i32 = 600;
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
+}
+
+fn corpus_available() -> bool {
+    game_dir()
+        .join("Data_unpacked/kdr_maps/Maps/h_house.mllev")
+        .is_file()
+}
+
+fn load(seed: u32) -> Option<GameScene> {
+    let base = game_dir();
+    if !corpus_available() {
+        return None;
+    }
+    kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
+        Vec::new(),
+    ));
+    kdgame::logic::campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    kdgame::logic::rng::pin_seed(Some(seed));
+    let assets = Rc::new(Assets::new(base));
+    let mut scene = GameScene::load_debug(
+        assets,
+        "h_house",
+        &DebugOptions::default(),
+        &Default::default(),
+    )
+    .ok()?;
+    scene.debug_set_frame_size(WIDTH as u32, HEIGHT as u32);
+    Some(scene)
+}
+
+fn tick(scene: &mut GameScene) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.tick(Duration::from_millis(50), &mut ctx);
+}
+
+/// Кадровое наполнение виджетов без GPU — `interface_overlay` (тот же рендер-проход,
+/// что рисует игру; приём `parity_levelup.rs`): без него лист остаётся с плейсхолдерами
+/// таблицы.
+fn sync_sheet(scene: &mut GameScene) {
+    let _ = scene.debug_interface_picture_keys();
+}
+
+fn press_key(scene: &mut GameScene, code: KeyCode) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    for state in [
+        skin_ui::scene::UiElementState::Pressed,
+        skin_ui::scene::UiElementState::Released,
+    ] {
+        scene.on_event(
+            skin_ui::scene::UiEvent::Key {
+                code,
+                state,
+                repeat: false,
+            },
+            &mut ctx,
+        );
+    }
+}
+
+fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
+    scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == sys_name)
+        .map(|(number, _)| number)
+        .unwrap_or_else(|| panic!("на уровне стоит {sys_name}"))
+}
+
+fn set_rounds(scene: &mut GameScene, body: usize, tables: &ItemTables, count: i32) {
+    let placement = scene.body_mut(body);
+    if let Some((slot, _)) = kdgame::logic::carried::armed_slot(&placement.inventory, tables) {
+        assert!(kdgame::logic::carried::set_rounds(
+            &mut placement.inventory,
+            slot,
+            count
+        ));
+    }
+}
+
+/// Ранит игрока настоящими пулями контролёра, пока ОЗ не упадёт ниже половины.
+fn wound_player_until(scene: &mut GameScene, tables: &ItemTables, shooter: usize, victim: usize) {
+    let max = scene.body(victim).health.expect("у игрока есть ОЗ").max;
+    let below = max / 2;
+    scene.body_mut(victim).health = Some(kdgame::logic::health::Health { current: max, max });
+    scene.body_mut(shooter).accuracy = Some(999.0);
+    for _ in 0..40 {
+        scene.body_mut(shooter).current_mp = Some(500);
+        set_rounds(scene, shooter, tables, 10);
+        assert!(scene.debug_fire_between(shooter, victim));
+        scene.debug_finish_shot();
+        if scene.is_gone(victim) {
+            panic!("раненый игрок не обязан умирать");
+        }
+        if scene.body(victim).health.expect("ОЗ").current < below {
+            return;
+        }
+    }
+    panic!("40 попаданий в упор не могут не ранить ниже {below}");
+}
+
+/// ⭐ Раны снижают ЖИВЫЕ каналы точности и ловкости — и лист персонажа это показывает
+/// (`sub_46D580` читает канал A[10], не запись).
+#[test]
+fn wounds_lower_the_live_accuracy_and_dexterity_channels() {
+    let Some(mut scene) = load(0x1e7e_1e7e) else {
+        return;
+    };
+    let tables = Rc::new(ItemTables::load(&Assets::new(game_dir())).expect("таблицы предметов"));
+    let player = body_by_name(&scene, "player");
+    let shooter = body_by_name(&scene, "controller");
+    let (record_accuracy, record_dexterity) = (
+        scene.body(player).record_accuracy,
+        scene.body(player).record_dexterity,
+    );
+    assert!(
+        record_accuracy > 0 && record_dexterity > 0,
+        "у игрока есть записи статов"
+    );
+    assert_eq!(
+        scene.body(player).accuracy,
+        Some(record_accuracy as f32),
+        "до ран канал = записи"
+    );
+    assert!(scene.debug_teleport_body_beside(shooter, player));
+    // Ранение долей здоровья: ОЗ ниже половины обязано опустить оба канала
+    // (`trunc(база × Δ/макс)` при Δ ≈ −макс/2 — это −база/2 и больше).
+    wound_player_until(&mut scene, &tables, shooter, player);
+    let wounded_accuracy = scene.body(player).accuracy.expect("канал точности");
+    let wounded_dexterity = scene.body(player).dexterity.expect("канал ловкости");
+    assert!(
+        wounded_accuracy < record_accuracy as f32,
+        "точность {wounded_accuracy} ниже записи {record_accuracy}"
+    );
+    assert!(
+        wounded_dexterity < record_dexterity,
+        "ловкость {wounded_dexterity} ниже записи {record_dexterity}"
+    );
+    // ⭐ Лист персонажа показывает РАНЕНУЮ точность (канал, не запись).
+    scene.debug_select(player);
+    press_key(&mut scene, KeyCode::KeyI);
+    tick(&mut scene);
+    sync_sheet(&mut scene);
+    let shown = scene
+        .debug_screen_widget_text("InventoryScreen", "accuracy")
+        .expect("виджет accuracy есть");
+    let shown: i32 = shown.trim().parse().expect("в виджете число");
+    let bonus = scene.body(player).accuracy_bonus - scene.body(player).run_accuracy_debt;
+    assert_eq!(
+        shown,
+        (wounded_accuracy as i32 + bonus).max(0),
+        "лист показывает канал (плюс бонус ношения, минус долг бега — тот же канал выстрела)"
+    );
+    // ⭐ Полное здоровье ставит ровно запись (`sub_526BE0`, ветка 0x526C73).
+    let max = scene.body(player).health.expect("ОЗ").max;
+    scene.debug_cheat_squad_health(max);
+    assert_eq!(
+        scene.body(player).accuracy,
+        Some(record_accuracy as f32),
+        "полное ОЗ = запись"
+    );
+    assert_eq!(scene.body(player).dexterity, Some(record_dexterity));
+}
+
+/// ⭐ Бонус силы доходит до ЖИВОЙ проверки веса: лимит растёт с бонусом (лист показывает
+/// новый максимум), а убитый в ноль лимит ПЕРЕВЕШИВАЕТ и ходьба отказывает — врата
+/// `sub_581A90` читают живую сумму базы и бонуса, не снимок загрузки.
+#[test]
+fn strength_bonus_reaches_the_live_weight_check() {
+    let Some(mut scene) = load(0x1e7e_1e7e) else {
+        return;
+    };
+    let player = body_by_name(&scene, "player");
+    let strength = scene.body(player).strength.expect("сила есть");
+    let carried = scene
+        .body(player)
+        .movement
+        .as_ref()
+        .expect("движение есть")
+        .carried_weight;
+
+    // Бонус силы: лимит = (сила + бонус)/2.5 — показ листа пересчитывается на кадре.
+    scene.body_mut(player).strength_bonus += 50;
+    scene.debug_select(player);
+    press_key(&mut scene, KeyCode::KeyI);
+    tick(&mut scene);
+    sync_sheet(&mut scene);
+    let weight_text = scene
+        .debug_screen_widget_text("InventoryScreen", "weight")
+        .expect("виджет weight есть");
+    let expected_max = ((strength + 50) as f32 / 2.5).round() as i32;
+    assert!(
+        weight_text.contains(&format!("/{expected_max:02}"))
+            || weight_text.contains(&format!("/{expected_max}")),
+        "лист показывает живой лимит {expected_max}: {weight_text}"
+    );
+
+    // Убитый в ноль лимит: перевес — и клик «идти» отказывает (врата sub_581A90).
+    scene.body_mut(player).strength_bonus -= 50 + strength;
+    press_key(&mut scene, KeyCode::Escape);
+    tick(&mut scene);
+    assert!(
+        scene
+            .body(player)
+            .movement
+            .as_ref()
+            .expect("движение")
+            .carried_weight
+            > 0.0
+    );
+    scene.debug_select(player);
+    let hex = (0..kdgame::logic::grid::EDGES)
+        .find_map(|dir| {
+            let grid = scene.debug_grid()?;
+            let (x, y) = grid.coords(scene.body(player).hex)?;
+            let (nx, ny) = kdgame::logic::hex::neighbour(x, y, dir)?;
+            grid.index(nx, ny)
+        })
+        .expect("у клетки игрока есть сосед");
+    scene.debug_set_cursor_hex(Some(hex));
+    let (manager, _) = scene.debug_cursor_over_pick(WIDTH, HEIGHT);
+    assert_eq!(
+        manager,
+        kdgame::logic::cursor_manager::CursorManager::Move,
+        "соседняя клетка — приказ хода"
+    );
+    scene.debug_tactical_click();
+    assert!(
+        !scene.is_moving(),
+        "перевес: ходьба отказывает (живой лимит {} кг против {:.1} ношеных)",
+        0,
+        carried
+    );
+
+    // Возврат бонуса: та же дверь ходит.
+    scene.body_mut(player).strength_bonus += strength;
+    scene.debug_tactical_click();
+    assert!(scene.is_moving(), "без перевеса ходьба идёт");
+}

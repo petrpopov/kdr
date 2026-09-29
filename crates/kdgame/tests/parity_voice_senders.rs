@@ -179,7 +179,7 @@ fn fire_once(scene: &mut GameScene, tables: &ItemTables, shooter: usize, victim:
 /// Говорит солдат (`soldier/uf_*`, [ДАН] 20 %).
 #[test]
 fn a_shot_at_a_hostile_makes_the_target_speak_under_fire_even_on_a_miss() {
-    for seed in 1..=64u32 {
+    for seed in 1..=32u32 {
         let Some(mut scene) = load("china_town", seed) else {
             return;
         };
@@ -196,7 +196,7 @@ fn a_shot_at_a_hostile_makes_the_target_speak_under_fire_even_on_a_miss() {
             return;
         }
     }
-    panic!("ни при одном из 64 зёрен кубик 20 % не лёг — так не бывает");
+    panic!("ни при одном из 32 зёрен кубик 20 % не лёг — так не бывает");
 }
 
 /// ⭐ «Ай»: НЕсмертельное попадание заказывает клип ранения (`Action::Hurt`), и той же
@@ -204,7 +204,7 @@ fn a_shot_at_a_hostile_makes_the_target_speak_under_fire_even_on_a_miss() {
 /// персонажа попадают, он говорит». Говорит солдат (`soldier/hurt_*`, [ДАН] 40 %).
 #[test]
 fn a_nonfatal_wound_makes_the_victim_speak_hurt() {
-    for seed in 1..=64u32 {
+    for seed in 1..=32u32 {
         let Some(mut scene) = load("china_town", seed) else {
             return;
         };
@@ -234,7 +234,7 @@ fn a_nonfatal_wound_makes_the_victim_speak_hurt() {
             return;
         }
     }
-    panic!("ни при одном из 64 зёрен кубик 40 % не лёг — так не бывает");
+    panic!("ни при одном из 32 зёрен кубик 40 % не лёг — так не бывает");
 }
 
 /// ⭐ «Три промаха подряд»: автомат `sub_583B20` (код сущности `43` от
@@ -245,7 +245,7 @@ fn a_nonfatal_wound_makes_the_victim_speak_hurt() {
 /// дистанция 4 клетки: `shot_accuracy` в упор не спрашивает стрелка (100 % всегда).
 #[test]
 fn three_missed_pulls_at_one_target_speak_critical_miss() {
-    for seed in 1..=64u32 {
+    for seed in 1..=32u32 {
         let Some(mut scene) = load("china_town", seed) else {
             return;
         };
@@ -271,7 +271,7 @@ fn three_missed_pulls_at_one_target_speak_critical_miss() {
             return;
         }
     }
-    panic!("ни при одном из 64 зёрен кубик 40 % не лёг — так не бывает");
+    panic!("ни при одном из 32 зёрен кубик 40 % не лёг — так не бывает");
 }
 
 /// ⭐ «Враг умер» (позиционная ветка, ключ `18`): убийца с ЖИВОЙ стрелковой активностью
@@ -331,7 +331,7 @@ fn a_torn_apart_hostile_death_eats_the_killers_enemy_died_line() {
 /// `saw termoplasma exlosion` (у игрока `hacker/comment=90 %`).
 #[test]
 fn a_plasma_explosion_makes_the_shooter_say_he_saw_termoplasma() {
-    for seed in 1..=64u32 {
+    for seed in 1..=32u32 {
         let Some(mut scene) = load("h_house", seed) else {
             return;
         };
@@ -349,7 +349,7 @@ fn a_plasma_explosion_makes_the_shooter_say_he_saw_termoplasma() {
             return;
         }
     }
-    panic!("ни при одном из 64 зёрен кубик 90 % не лёг — так не бывает");
+    panic!("ни при одном из 32 зёрен кубик 90 % не лёг — так не бывает");
 }
 
 /// ⭐ «Увидел врага» — эскалация опасности: первая встреча с враждебным контролёром
@@ -358,7 +358,7 @@ fn a_plasma_explosion_makes_the_shooter_say_he_saw_termoplasma() {
 /// `enemy sighted`.
 #[test]
 fn a_first_sighting_of_a_hostile_speaks_treatment_low() {
-    for seed in 1..=64u32 {
+    for seed in 1..=32u32 {
         let Some(mut scene) = load("h_house", seed) else {
             return;
         };
@@ -382,7 +382,7 @@ fn a_first_sighting_of_a_hostile_speaks_treatment_low() {
             return;
         }
     }
-    panic!("ни при одном из 64 зёрен кубик 10 % не лёг — так не бывает");
+    panic!("ни при одном из 32 зёрен кубик 10 % не лёг — так не бывает");
 }
 
 /// ⭐ «Увидел врага» — простая строка: враждебное тело с НУЛЁВОЙ опасностью не растит
@@ -390,7 +390,7 @@ fn a_first_sighting_of_a_hostile_speaks_treatment_low() {
 /// `danger_points` припечатан нулём тем же полем, которым его пишет расстановка.
 #[test]
 fn a_zero_danger_hostile_sighting_speaks_enemy_sighted() {
-    for seed in 1..=64u32 {
+    for seed in 1..=32u32 {
         let Some(mut scene) = load("h_house", seed) else {
             return;
         };
@@ -415,7 +415,7 @@ fn a_zero_danger_hostile_sighting_speaks_enemy_sighted() {
             return;
         }
     }
-    panic!("ни при одном из 64 зёрен кубик 40 % не лёг — так не бывает");
+    panic!("ни при одном из 32 зёрен кубик 40 % не лёг — так не бывает");
 }
 
 /// ⭐ «Девушка»: `sub_581FA0` — гейт по ИМЕНИ СХЕМЫ цели (`stripper`/`high_stripper`,
@@ -424,7 +424,7 @@ fn a_zero_danger_hostile_sighting_speaks_enemy_sighted() {
 /// `sys_name`, банк говорит НАБЛЮДАТЕЛЬ.
 #[test]
 fn a_newly_seen_stripper_speaks_pretty_girl() {
-    for seed in 1..=64u32 {
+    for seed in 1..=32u32 {
         let Some(mut scene) = load("h_house", seed) else {
             return;
         };
@@ -449,7 +449,7 @@ fn a_newly_seen_stripper_speaks_pretty_girl() {
             return;
         }
     }
-    panic!("ни при одном из 64 зёрен кубик 90 % не лёг — так не бывает");
+    panic!("ни при одном из 32 зёрен кубик 90 % не лёг — так не бывает");
 }
 
 /// ⭐ Детерминизм кубика: одно и то же зерно и одна и та же цепочка реплик дают

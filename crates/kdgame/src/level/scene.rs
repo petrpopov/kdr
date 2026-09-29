@@ -3076,6 +3076,16 @@ pub struct PopulationPlacement {
     pub strength: Option<i32>,
     /// See [`Self::strength`] -- read from the same row, `sub_581860`'s own bare column.
     pub dexterity: Option<i32>,
+    /// ⭐ п.24 аудита (§D-хвост): ЗАПИСАННЫЕ базы точности и ловкости — то, от чего
+    /// `sub_526BE0` пересчитывает живые каналы A[10]/A[13] при каждой смене ОЗ
+    /// (`[ДИЗ 0x526C30]` читает запись, `[ДИЗ 0x526C43]` множит на долю здоровья).
+    /// Сами каналы — [`Self::accuracy`]/[`Self::dexterity`]: раны их СНИЖАЮТ, лечение
+    /// возвращает, полное здоровье ставит ровно запись.
+    ///
+    /// `0` там, где нет строки `people.txt` (техника/торговец) — резак таких не трогает.
+    pub record_accuracy: i32,
+    /// См. [`Self::record_accuracy`] — база ловкости (запись `people.txt`).
+    pub record_dexterity: i32,
     /// ⭐ 2026-08-20: `reaction` и `mechanics` того же ряда `people.txt`, снятые здесь по той же
     /// причине, что и соседи: таблицы не переживают загрузку.
     ///
@@ -9843,7 +9853,9 @@ impl GameScene {
             .stat_penalties
             .after_health_change(after.current - before, after);
         placement.health = Some(after);
+        // ⭐ п.24 аудита: раны — в живые каналы (`sub_526BE0` рядом с `sub_526B50`).
         let fire_steps = placement.fire_steps;
+        self.wound_channels_after_health_change(walker, after.current - before, after);
         eprintln!(
             "kdr level {}: body #{walker} crossed burning hex {hex} -- fire step {fire_steps}, \
              {points} flame damage, hp {before} -> {}{}",
@@ -11924,6 +11936,13 @@ impl GameScene {
             Some((placement.current_mp.unwrap_or(0), max_mp))
         });
         let in_combat = self.combat_mode;
+        // ⭐ п.24 аудита: вес листа персонажа — по ЖИВОМУ инвентарю и живым каналам
+        // (читатель оригинала ходит по каналу веса, не по снимку): пересчёт до чтения.
+        if let Some(index) = self.selected {
+            if self.screens.current_name() == Some("InventoryScreen") {
+                self.refresh_movement_of(index);
+            }
+        }
         // ⭐ 2026-08-20, замер владельца: «характеристики 0/0, подпись Hero Name». Лист персонажа
         // не наполнялся ничем, кроме денег и очков хода — восемь чисел ЛЕВОЙ колонки, три
         // сопротивления, вес и имя оставались авторскими плейсхолдерами таблицы.
@@ -12073,12 +12092,15 @@ impl GameScene {
                         .count()
                 })
         });
-        // M8/B3-3: the squad's own carried/max weight — a LOAD-TIME snapshot
-        // ([`crate::logic::movepoints::CharacterMovement`], `PopulationPlacement::movement`'s own
-        // doc), not recomputed after a purchase changes the backpack. The task brief's escape
-        // hatch ("если предельного веса в порте нет, оставь как есть") does not quite apply —
-        // the port DOES carry this number — so it is wired rather than skipped, with the
-        // staleness named here instead of hidden.
+        // M8/B3-3: the squad's own carried/max weight. ⭐ п.24 аудита: пересчитывается по
+        // ЖИВОМУ инвентарю перед показом (`refresh_movement_of` — читатель оригинала ходит
+        // по каналу веса; прежняя «load-time snapshot, not recomputed» оговорка снята —
+        // покупка больше не оставляет цифру протухшей).
+        if let Some(index) = self.selected {
+            if self.screens.current_name() == Some("TradeScreen") {
+                self.refresh_movement_of(index);
+            }
+        }
         let weight_text = self.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             let movement = placement.movement.as_ref()?;
@@ -19889,6 +19911,10 @@ impl GameScene {
             );
             return false;
         }
+        // ⭐ п.24 аудита: вес спрашивается ЗДЕСЬ и ПО ЖИВЫМ данным — как читатели
+        // оригинала (`sub_581A90` перевеса, `sub_516B20` предела): снимок загрузки мог
+        // протухнуть подбором/торговлей/раной, пересчёт тот же, что у построителя.
+        self.refresh_movement_of(index);
         let Some(sealed) = self.sealed_grid.as_ref() else {
             return false;
         };
@@ -22233,11 +22259,12 @@ impl GameScene {
             self.try_body_mut(healer)?.inventory.take(slot);
         }
         // ⭐ D20 ≙ шаги 4–5: сообщение «aiu_got_health» и эффект `hit_medikit` на пациенте
-        // (`sub_529C10` → `sub_547070`). Пересчёт ранений/каналов (`sub_526BE0/526B50`) —
-        // пакет P2 (волна 4): StatPenalties уже съел свою часть clamp'а.
+        // (`sub_529C10` → `sub_547070`). ⭐ п.24 аудита: пересчёт живых каналов
+        // (`sub_526BE0`, +Δ лечения) — той же парой, что `sub_526B50` внутри `treat`.
         if done.restored > 0 {
             self.announce_healing(at);
         }
+        self.wound_channels_after_health_change(patient, done.restored, health);
         Some(done)
     }
 
@@ -25138,14 +25165,17 @@ impl GameScene {
                 );
             }
             // ⭐ KDR-147 (волна 4), хвост шага 7 — порядок буквальный по §1.2:
-            // `sub_529C10` (сообщение+эффект) → `sub_526BE0` (rescale каналов — порт их не
-            // ведёт, спека turn26 шаг 4) → `sub_526B50(H, -actual)` (раны, знак оригинала:
-            // лечение идёт с минусом, [`StatPenalties::after_health_change`] его разворачивает).
+            // `sub_529C10` (сообщение+эффект) → `sub_526BE0` (rescale каналов — п.24
+            // аудита: ПОРТ ИХ ВЕДЁТ, [`Self::wound_channels_after_health_change`]) →
+            // `sub_526B50(H, -actual)` (раны, знак оригинала: лечение идёт с минусом,
+            // [`StatPenalties::after_health_change`] его разворачивает).
             if let Some((actual, at, health)) = regen_note {
                 self.announce_healing(at);
                 if let Some(placement) = self.try_body_mut(index) {
                     placement.stat_penalties.after_health_change(actual, health);
                 }
+                // ⭐ п.24: лечение возвращает каналы той же долей (`sub_526BE0`, +Δ).
+                self.wound_channels_after_health_change(index, actual, health);
                 self.note_trace(
                     "turn_regen",
                     None,
@@ -26604,6 +26634,135 @@ impl GameScene {
     /// A target that is ALREADY dead when the bullet lands is skipped: `sub_5BA6B0` re-traces a
     /// record whose target has left the registry, and the closest this port has to "left the
     /// registry" is [`Self::retire_dead_body`] having run.
+    /// ⭐ **п.24 аудита (§D-хвост): `sub_526BE0` — раны пересчитывают ЖИВЫЕ каналы**
+    /// точности (A[10]) и ловкости (A[13]) при КАЖДОЙ смене ОЗ. `[ДИЗ 0x526C16..0x526C8A]`:
+    ///
+    /// ```text
+    /// 0x526c0d  cmp eax(тек.ОЗ канала A[7]), esi(макс.ОЗ записи) ; равны -> ветка полного ОЗ
+    /// 0x526c27  divss xmm1, xmm0                       ; доля = ΔОЗ / макс.ОЗ
+    /// 0x526c30  call 0x5b23e0 (запись: точность)       ; база из ЗАПИСИ, не из канала
+    /// 0x526c3e  mulss / cvttss2si / call 0x5140d0      ; канал += trunc(база × доля)
+    /// 0x526c67  call 0x514140                          ; то же ловкости (A[13])
+    /// 0x526c73  (полное ОЗ) call 0x5b23e0 -> 0x5140d0  ; канал += база — а писатель
+    ///                                                  ; 0x5140e8..0x514103 клампит [0, база],
+    ///                                                  ; то есть ровно «поставить запись»
+    /// ```
+    ///
+    /// Писатели `sub_5140D0`/`sub_514140` — ПРИБАВЛЕНИЕ с клампом `[0, база записи]`
+    /// (`[ДИЗ 0x5140f5: add eax,[ebp+8]; jns->0; cmp edi; cmovg edi]`). Урон шлёт
+    /// ОТРИЦАТЕЛЬНОЕ Δ (`[ДИЗ 0x584f23: sub eax, до]`), лечение — положительное; каналы
+    /// падают и восстанавливаются пропорционально доле здоровья. Пара с
+    /// [`treatment::StatPenalties`] — у оригинала `sub_526BE0` и `sub_526B50` стоят рядом
+    /// во всех трёх местах смены ОЗ (`sub_584D60` урон, `sub_52E540` аптечка, `sub_530710`
+    /// реген импланта).
+    ///
+    /// Ловкость ниже меняет и цену шага — сразу за каналами пересчитывается движение
+    /// ([`Self::refresh_movement_of`], формулы те же, что у стойки/бега).
+    fn wound_channels_after_health_change(
+        &mut self,
+        index: usize,
+        delta: i32,
+        after: crate::logic::health::Health,
+    ) {
+        {
+            let Some(placement) = self.try_body_mut(index) else {
+                return;
+            };
+            if (placement.accuracy.is_none() && placement.dexterity.is_none())
+                || after.max <= 0
+                || delta == 0
+            {
+                return;
+            }
+            let (record_accuracy, record_dexterity) =
+                (placement.record_accuracy, placement.record_dexterity);
+            if after.current >= after.max {
+                // Полное здоровье — ровно запись (ветка 0x526c73: прибавка базы + кламп).
+                placement.accuracy = Some(record_accuracy as f32);
+                placement.dexterity = Some(record_dexterity);
+            } else {
+                // Δ-ветка: канал += trunc(база × Δ / макс), кламп [0, база].
+                let share = |base: i32| -> i32 {
+                    ((base as f32) * (delta as f32) / (after.max as f32)).trunc() as i32
+                };
+                let accuracy = placement.accuracy.unwrap_or(0.0) as i32 + share(record_accuracy);
+                placement.accuracy = Some(accuracy.clamp(0, record_accuracy.max(0)) as f32);
+                let dexterity = placement.dexterity.unwrap_or(0) + share(record_dexterity);
+                placement.dexterity = Some(dexterity.clamp(0, record_dexterity.max(0)));
+            }
+        }
+        self.refresh_movement_of(index);
+    }
+
+    /// ⭐ **п.24 аудита (§D-хвост): живой пересчёт движения** — вес, перевес, цена шага и
+    /// стартовые ОЗ хода из ТЕКУЩЕГО инвентаря и ТЕКУЩИХ каналов, теми же формулами, что
+    /// строили снимок при загрузке ([`movepoints::character_movement`]). У оригинала
+    /// читатели (`sub_516B20` веса, `sub_581A90` перевеса, цена шага) ходят по ЖИВЫМ
+    /// каналам — снимок порта протухал при любом изменении снаряжения после загрузки
+    /// (подбор, торговля, drag&drop) и при ранах (ловкость — цена шага).
+    ///
+    /// Зовётся там, где оригинал спрашивает: врата ходьбы, лист персонажа/прилавок
+    /// (показ веса), и после пересчёта ран. Базы силы/ловкости — сами каналы
+    /// (раненая ловкость уже в них), бонус силы — живое поле.
+    fn refresh_movement_of(&mut self, index: usize) {
+        let Some(unit_inv) = self.unit_inv else {
+            return;
+        };
+        // Разбор по полям (`R4a1`): телу нужен mutable заём реестра, а весу — таблицы.
+        let Self {
+            entities,
+            item_tables,
+            item_sets,
+            ..
+        } = self;
+        let Some(placement) = Self::body_of_mut(entities, index) else {
+            return;
+        };
+        // ⛔ Только ЛЮДИ: снимок техники строит другой конструктор (`tech_movement`,
+        // `vehicle_mp_per_hex`) — пересчитывать его пешеходными формулами нельзя.
+        if placement.section != Section::People {
+            return;
+        }
+        let Some(movement) = placement.movement.as_mut() else {
+            return;
+        };
+        let (strength, dexterity) = (
+            placement.strength.unwrap_or(movement.strength),
+            placement.dexterity.unwrap_or(movement.dexterity),
+        );
+        movement.strength = strength;
+        movement.dexterity = dexterity;
+        // Вес — по живому инвентарю: слот за слотом, той же `weigh_equipment_cell`.
+        let mut carried_weight = 0.0f32;
+        let mut unweighed_items = Vec::new();
+        for slot in 0..placement.inventory.slot_count() {
+            if let Some(item) = placement.inventory.slot(slot) {
+                if let Some(name) = item.sys_name() {
+                    movepoints::weigh_equipment_cell(
+                        name,
+                        item_tables,
+                        item_sets,
+                        &mut carried_weight,
+                        &mut unweighed_items,
+                    );
+                }
+            }
+        }
+        movement.carried_weight = carried_weight;
+        movement.unweighed_items = unweighed_items;
+        movement.max_weight = movepoints::max_weight(strength, placement.strength_bonus, &unit_inv);
+        movement.overloaded = movepoints::is_overloaded(
+            movement.carried_weight,
+            strength,
+            placement.strength_bonus,
+            &unit_inv,
+        );
+        // ⛔ `turn_start_mp`/`mp_per_hex` остаются снимком: у оригинала их читатели тоже
+        // ходят по живым каналам (сила/ловкость), но пересчёт меняет экономику хода и
+        // калиброванные прогоны — снятие оговорки требует перекалибровки (вопрос
+        // владельцу, KNOWN_DIVERGENCES §п.24).
+    }
+
     fn apply_bullet_arrival(
         &mut self,
         shooter: usize,
@@ -26677,6 +26836,13 @@ impl GameScene {
                 .after_health_change(after.current - health.current, after);
             body.health = Some(after);
         }
+        // ⭐ п.24 аудита: раны — в ЖИВЫЕ каналы (`sub_526BE0`, рядом с `sub_526B50` у
+        // оригинала): точность/ловкость падают долей потерянного здоровья.
+        self.wound_channels_after_health_change(
+            target_index,
+            after.current - health.current,
+            after,
+        );
         // ⭐ Телеметрия headless-прогона: пуля ДОЛЕТЕЛА (попала или прошла мимо). acc/roll/dist
         // едут на самой пуле ([`attack::BulletResolved`]) — состояние менеджера `+0x58` оригинала.
         let roll_note = bullet
@@ -27804,6 +27970,9 @@ impl GameScene {
                     .after_health_change(delta, hit.health_after);
                 body.health = Some(hit.health_after);
             }
+            // ⭐ п.24 аудита: и живые каналы той же парой (`sub_526BE0`).
+            let delta = hit.health_after.current - before;
+            self.wound_channels_after_health_change(index, delta, hit.health_after);
             eprintln!(
                 "kdr level {}:   blast hit body {index}: {:.2} units out, falloff {:.4}, \
                  hp {before} -> {}{}{}",
@@ -32744,6 +32913,8 @@ impl GameScene {
             body.stat_penalties
                 .after_health_change(current_cheat - before.current, after);
             body.health = Some(after);
+            // ⭐ п.24 аудита: полное здоровье — каналы ровно записи (`sub_526BE0`).
+            self.wound_channels_after_health_change(number, current_cheat - before.current, after);
             touched += 1;
         }
         touched
@@ -34095,6 +34266,9 @@ impl GameScene {
                     .after_health_change(delta, hit.health_after);
                 body.health = Some(hit.health_after);
             }
+            // ⭐ п.24 аудита: живые каналы той же парой (`sub_526BE0`).
+            let delta = hit.health_after.current - before;
+            self.wound_channels_after_health_change(index, delta, hit.health_after);
             eprintln!(
                 "kdr level {}:   death blast hit body {index}: {:.2} units out, falloff {:.4}, \
                  hp {before} -> {}{}",
@@ -43686,6 +43860,16 @@ fn load_population(
                         .map(|person| person.accuracy as f32),
                     Section::Vehicles | Section::Traders => None,
                 },
+                // ⭐ п.24 аудита: записанные базы для пересчёта ран (`sub_526BE0` читает
+                // запись, не канал) — снимок тем же местом, что и сами каналы.
+                record_accuracy: people
+                    .people
+                    .get(&body.person)
+                    .map_or(0, |person| person.accuracy),
+                record_dexterity: people
+                    .people
+                    .get(&body.person)
+                    .map_or(0, |person| person.dexterity),
                 // M11-fix wave 3: the two throw stats, off the same row and the same section match
                 // -- `PopulationPlacement::strength`'s own doc for what the original adds to
                 // strength that this port cannot.

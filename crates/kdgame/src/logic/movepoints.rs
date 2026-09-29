@@ -1136,7 +1136,11 @@ pub fn vehicle_movement(sys_name: &str, people: &PeopleTables) -> Option<Charact
 /// `carried_weight` and pushing a formatted diagnostic into `unweighed_items` for everything else.
 /// Falls back to a direct [`ItemTables::kind_of`] lookup only when `name` is not an `item_sets.txt`
 /// key at all (a raw `sys_name` — see this function's own doc for how rare that is on real data).
-fn weigh_equipment_cell(
+///
+/// ⭐ п.24 аудита (§D-хвост): `pub` ради ЖИВОГО пересчёта веса — снаряжение меняется и
+/// после загрузки (подбор, торговля, drag&drop), а таблицы предметов у сцены живут весь
+/// уровень ([`CharacterMovement`]'s own stale-snapshot note).
+pub fn weigh_equipment_cell(
     name: &str,
     items: &ItemTables,
     sets: &ItemSets,
