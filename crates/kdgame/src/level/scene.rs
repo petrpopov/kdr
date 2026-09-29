@@ -998,6 +998,24 @@ pub struct GameScene {
     /// this port today -- a second `Move` click while one is already in progress simply replaces it
     /// (the previous walker is left wherever it had gotten to; there is no queue).
     active_movement: Option<ActiveMovement>,
+    /// ⭐ п.2/«Мору остался на месте» (отчёт батча №4): ОЧЕРЕДЬ скриптовых заказов ходьбы,
+    /// пришедших при занятом [`Self::active_movement`].
+    ///
+    /// У оригинала каждый `PoL::MovePersonAct` держит СВОЮ активность (`+64`, `sub_633AB0`
+    /// спрашивает только её) — параллельные скриптовые ходьбы сосуществуют. У порта слот
+    /// один, и до этой очереди второй заказ молча ЗАТИРАЛ первый: в катсцене moru_win
+    /// `runz(tomas,…)` следующим кадром после `runz(moru,moru_leave)` убивал ходьбу Мору
+    /// без единого шага — акт видел «не идёт», логировал гекс СТАРТА (`script move
+    /// finished on hex 305`) и тело стояло на месте. Теперь СКРИПТОВЫЙ заказ (слово
+    /// [`crate::logic::activity::MASK_MOVE_SCRIPT`]) при занятом слоте встаёт в очередь
+    /// и стартует, когда слот освобождается ([`Self::start_pending_script_move`],
+    /// разматывается насосом ходьбы). Расхождение с оригиналом задокументировано честно:
+    /// ходьбы идут ПОШАГОВО (сумма длительностей), а не параллельно (максимум) — зато ни
+    /// одна не теряется и каждое тело доходит до своей цели. Заказы игрока/ИИ очередь не
+    /// используют: их конфликт со слотом — прежняя семантика одного слота, чинится только
+    /// доказанный дефект «скрипт затирается скриптом». Повторный заказ ТОМУ ЖЕ телу
+    /// заменяет его место в очереди (как новый заказ заменял бы идущую ходьбу).
+    pending_script_moves: std::collections::VecDeque<PendingScriptMove>,
     /// M8.3: the one body currently turning on the spot, if any -- see [`ActiveRotation`]. Like
     /// [`Self::active_movement`] there is at most one, and the two never overlap: a turn is queued
     /// only by a body that is not walking.
@@ -2190,6 +2208,19 @@ struct StoreBoxState {
     name: String,
     /// Вещи полки в порядке набора: взятое уходит, остаток живёт здесь.
     items: Vec<carried::Carried>,
+}
+
+/// ⭐ п.2: один заказ в [`GameScene::pending_script_moves`] — скриптовая ходьба, чей
+/// маршрут уже построен, но которая ждёт освобождения единственного слота движения
+/// (см. поле очереди за разбором).
+struct PendingScriptMove {
+    /// Тело-ходок (номер реестра, как [`ActiveMovement::index`]).
+    body: usize,
+    /// Маршрут целиком — построен [`GameScene::script_move`] ещё до постановки в очередь.
+    path: Vec<usize>,
+    /// Слово заказа (здесь всегда [`crate::logic::activity::MASK_MOVE_SCRIPT`]-производное —
+    /// очередь только для скриптовых ходьб).
+    mask: u32,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -6217,6 +6248,7 @@ impl GameScene {
             death_strategies_run: 0,
             death_notice_after_strategies: None,
             active_movement: None,
+            pending_script_moves: std::collections::VecDeque::new(),
             active_rotation: None,
             active_shot: None,
             pending_shot_action: None,
@@ -20084,6 +20116,33 @@ impl GameScene {
         } else {
             std::collections::HashSet::new()
         };
+        // ⭐ п.2/«Мору остался на месте»: СКРИПТОВЫЙ заказ при занятом слоте не затирает
+        // идущую ходьбу, а встаёт в очередь ([`Self::pending_script_moves`] — разбор там).
+        // До этой проверки все гейты уже прошли; при размотке (`start_pending_script_move`)
+        // они пройдут заново — состояние мира между постановкой и стартом могло измениться
+        // (тело умерло — запись выбрасывается, акт его увидит «не идёт» и корректно завершится).
+        if self.active_movement.is_some() && mask & activity::MASK_MOVE_SCRIPT != 0 {
+            self.pending_script_moves
+                .retain(|pending| pending.body != index);
+            let who = self
+                .try_body(index)
+                .map_or("?", |placement| placement.sys_name.as_str());
+            let walker = self
+                .active_movement
+                .as_ref()
+                .map_or(usize::MAX, |active| active.index);
+            eprintln!(
+                "kdr level {}: script walk of #{index} {who:?} queued behind walker #{walker} \
+                 (one movement slot; plays when the slot frees)",
+                self.level_name
+            );
+            self.pending_script_moves.push_back(PendingScriptMove {
+                body: index,
+                path: path.to_vec(),
+                mask,
+            });
+            return true;
+        }
         self.active_movement = Some(ActiveMovement {
             index,
             body,
@@ -20174,7 +20233,31 @@ impl GameScene {
     /// out (`crate::logic::movement`'s own module doc); either way the body's `hex`/`position` end
     /// up wherever it actually STOPPED ([`crate::logic::movement::MovingBody::reached_hex`]), not at
     /// the route's nominal end.
+    /// ⭐ п.2: размотка очереди скриптовых ходьб ([`Self::pending_script_moves`]) —
+    /// стартует голову, пока слот свободен и очередь непуста. Запись, чей старт
+    /// провалился (гейты на ПОП-момент: тело умерло и т.п.), выбрасывается с записью в
+    /// лог; её акт увидит «не идёт» ([`Self::script_move_running`]) и корректно
+    /// завершится (`script_move_finish` вернёт позу). Зовётся из головы
+    /// [`Self::advance_active_movement`] — тот же насос, которым доигрывается сама
+    /// ходьба.
+    fn start_pending_script_move(&mut self) {
+        while self.active_movement.is_none() {
+            let Some(pending) = self.pending_script_moves.pop_front() else {
+                return;
+            };
+            if !self.start_move_along(pending.body, &pending.path, pending.mask) {
+                eprintln!(
+                    "kdr level {}: queued script walk of body #{} dropped at start -- the \
+                     gates refused it now",
+                    self.level_name, pending.body
+                );
+            }
+        }
+    }
+
     fn advance_active_movement(&mut self, dt: f32) {
+        // ⭐ п.2: освободившийся слот тут же занимает голова скриптовой очереди.
+        self.start_pending_script_move();
         // ⭐ KDR-147 (`ReactionDrv`, `sub_5BFE50`-тик ≙ `sub_5C0030`'s slot-1): очередь
         // реакции ест кадры ДО всякого продвижения — в том числе ПОСЛЕ того, как гейт
         // KDR-83 уже закрыл активность (у оригинала refusal доходит до шага лишь после
@@ -39307,6 +39390,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.active_movement
             .as_ref()
             .is_some_and(|active| active.index == body)
+            // ⭐ п.2: стоящая в очереди ходьба тоже «идёт» — её акт обязан ждать старта,
+            // а не завершаться на первом же кадре (семантика `activity->isRunning()`).
+            || self
+                .pending_script_moves
+                .iter()
+                .any(|pending| pending.body == body)
     }
 
     /// ⭐ **Task D1.** ≙ the restore half of `PoL::MovePersonAct::update` (`0x633AB0`):
