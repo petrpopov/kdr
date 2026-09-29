@@ -32162,6 +32162,26 @@ impl GameScene {
         self.doors.object_on_cell(x, y).map(str::to_owned)
     }
 
+    /// ⭐ п.12-хвост (а) test seam: имена всех дверей реестра — зонд ищет дверь со сменой
+    /// видимости через проём.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_door_names(&self) -> Vec<String> {
+        self.doors.cells().names().map(str::to_owned).collect()
+    }
+
+    /// ⭐ п.12-хвост (а) test seam: вскрыть дверь взрывным путём `ForceOpen`
+    /// (`doors::Doors::force_open` ≙ `sub_4368E0`) — тот же тракт, каким destruct открывает
+    /// `depot01a`: рёбра пишутся открытыми, створка выбывает из зрения (`forced`), фаза
+    /// остаётся. Возвращает `false`, если имени нет или дверь уже вскрыта.
+    #[doc(hidden)]
+    pub fn debug_force_door_open(&mut self, name: &str) -> bool {
+        let Some(grid) = self.sealed_grid.as_mut() else {
+            return false;
+        };
+        self.doors.force_open(name, grid.door_edges_mut())
+    }
+
     /// ⭐ Волна 4 test seam: слоты инвентаря тела, несущие `key(<имя>)` — проверка,
     /// что `give(troy_key)` сел в рюкзак ключом и что вскрытие его потратило.
     #[doc(hidden)]
