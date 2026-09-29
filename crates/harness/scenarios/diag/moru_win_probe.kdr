@@ -1,0 +1,118 @@
+# Диагностика п.2 аудита 28.09 — смерть Мору в катсцене moru_win (run.log 1188-1340).
+#
+# Владелец (diff.md п.2): «мору открыл дверь к катри, оттуда убежал Томас, а сам Мору
+# остался на месте, потом оба исчезли + мору говорит фразу "нет я еще не закончил"» —
+# это смертный голос вида (строка death банка sounds.txt: moru/death_01), у порта его
+# играет ТОЛЬКО retire_dead_body. Кто свёл ОЗ Мору в ноль / позвал DYING — без трейса
+# не установить; кандидаты: вражеский огонь под немодальным занавесом катсцены
+# (та же немодальность, что A2/A5), splash destruct(depot01a) (10000 урона, радиус 0),
+# прямой вызов смерти.
+#
+# Путь повтора: china_town (морu стоит из расстановки) → разговор → add_hero «да» →
+# стык 1 → freezone (морu едет отрядом; тело игрока ставится на прибытии) → убийство
+# Лора (морu в отряде ⇒ moru_win_trigger) → катсцена. Окна реплик ДЕРЖАТСЯ ОТКРЫТЫМИ
+# по 300 тиков каждое (владелец читает — мир под окном живёт; прогон run.log закрывал
+# их мгновенно и смерти не видел). Смотритель `sandbox watch moru tomas player` кладёт
+# hp_watch на каждое изменение ОЗ и script_hold на каждую смену занавеса; источник
+# читается по соседним событиям трассы того же тика (shot_hit / death / walk_start).
+#
+# Ожидание порта (после фикса): сцена доиграна, ОЗ Мору не тронуты, события death нет.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+
+# -- разговор с Мору: квест samlee___2a + add_moru → вопрос «Взять moru в команду?» ----
+# (актёр — soldier_b: на прямом запуске china_town тела игрока на карте нет, отряд
+# строится прибытием; talk-гейт требует близости — телепорт вплотную.)
+sandbox select soldier_b
+# 1629 — гекс, который сам подход выбрал соседним к морu (морu во дворике за забором,
+# прямой сосед заперт): подход издалека длинный, встаём на место сразу.
+sandbox teleport soldier_b 1629
+sandbox mp 999 soldier_b
+sandbox use_body moru
+wait screen DialogScreen timeout 900
+press Space
+wait screen game timeout 300
+# add_hero спрашивает игрока (V1b): «да» — Мору в отряде.
+wait until recruit_question
+press Y
+expect recruit_question no
+wait screen DialogScreen timeout 900
+press Space
+expect screen game
+expect bodies where sys_name=moru team=player count>=1
+dump bodies
+
+# -- стык 1: china_town -> freezone (отряд = морu, он и делит клетку стыка) ----------------
+dump exits
+sandbox teleport_exit moru 1
+wait until turn player timeout 900
+press Enter
+wait until exit_question
+press Y
+wait screen game timeout 2400
+expect level freezone
+expect bodies where sys_name=moru team=player count>=1
+dump bodies
+
+# -- смотритель вооружён ДО выстрела: ловим всё окно катсцены покадрово -------------------
+sandbox watch moru tomas player
+dump bodies
+
+# -- убийство Лора: вплотную, Ctrl-выстрел (как у владельца в run.log) --------------------
+# Стрелок — сам Мору (в отряде, селективен): имя `player` двусмысленно (это и команда),
+# а Мору — тот, кто и так играет катсцену. Ствол — набором (при прямом запуске уровень
+# не проходит через интро-выдачу снаряжения).
+sandbox god player on
+sandbox mp 999 moru
+sandbox give_set mac15c_normal moru
+sandbox hp lor 1
+sandbox teleport_near moru lor
+sandbox face moru toward lor
+sandbox camera_to 1147
+sandbox select moru
+press B
+press Ctrl down
+click body lor
+press Ctrl up
+# Выстрел из лёгкого ствола броня Лора съедает (dmg 0) — добиваем штатной дверью
+# гибели (`sandbox kill`, тот же путь sub_518BC0, оповещение 3 с виновником): триггеру
+# нужен on_dead(lor), не метка убийства.
+sandbox kill lor moru
+wait until trace has death within 600 timeout 900
+expect level freezone
+
+# -- катсцена moru_win: держим каждое окно реплики открытым (мир живёт под ним) ------------
+# Порядок актов __sys.act: runz(moru,moru1) | camfollow | open(depot_s) |
+# walkz(moru,moru2) | destruct(depot01a) | wait(1) | say×5 (moru/tomas) |
+# runz(moru,moru_leave) | camfollow | runz(tomas,moru_leave) | say(player,...)
+# (последняя реплика say(player,…) в этом прогоне молча пропускается — тела игрока на
+# карте нет, отряд один Мору; конец сцены ловим по событию scripted disappear.)
+wait screen DialogScreen timeout 2400
+wait 300 ticks
+press Space
+wait screen DialogScreen timeout 2400
+wait 300 ticks
+press Space
+wait screen DialogScreen timeout 2400
+wait 300 ticks
+press Space
+wait screen DialogScreen timeout 2400
+wait 300 ticks
+press Space
+wait screen DialogScreen timeout 2400
+wait 300 ticks
+press Space
+expect screen game
+
+# -- вердикт: сцена доиграла до scripted disappear, Мору жив, смерти не было ----------------
+# (смерть Лора легитимна — это квест; смерть/ОЗ-удар по Мору и Томасу — искомый баг)
+wait until bodies where sys_name=moru count==0 timeout 2400
+expect trace has death no target~moru
+expect trace has death no target~tomas
+dump bodies
+dump trace tail 60
+sandbox watch off

@@ -195,6 +195,14 @@ pub enum SandboxCmd {
     /// `facing_from_body_to`, которым доворот и выстрел мерят угол). Хореографиям,
     /// которым нужен детерминированный «уже смотрит на цель» без многоходового доворота.
     Face { name: String, toward: String },
+    /// ⭐ Диагностика п.2 аудита 28.09: `sandbox watch <имя> [имя>…]` — вооружить ПОКАДРОВЫЙ
+    /// смотритель хоста: после каждого тика сравнивает живые ОЗ названных тел и кладёт в
+    /// трассу синтетическое событие `hp_watch` на КАЖДОЕ изменение (данные несут прежнее и
+    /// новое ОЗ, гекс, сторону хода, экран и флаг «очередь актов держит игру»), а каждую
+    /// смену `script_holds_the_game` — событие `script_hold`. `sandbox watch off` — снять.
+    /// Смотритель живёт в хосте (не в сцене): сцена не меняется, источник изменения виден
+    /// по соседним событиям того же тика (`shot_hit`, `death`, …).
+    Watch { names: Vec<String> },
 }
 
 /// Условие `expect`/`wait until`.
@@ -209,13 +217,18 @@ pub enum Cond {
         filters: Vec<BodyFilter>,
         preds: Vec<BodyPred>,
     },
-    /// `trace has <вид> [within <n> ticks] [actor~<подстрока>] [distinct>=<n>]`.
+    /// `trace has <вид> [within <n> ticks] [actor~<подстрока>] [target~<подстрока>]
+    /// [distinct>=<n>]`.
     /// ⭐ 2026-09-23: `trace has <вид> no` — события НЕТ (отрицательная форма, как у
     /// `screen … no`): проверка «лифт не юзается сам от приказа зайти».
+    /// ⭐ Диагностика п.2 аудита 28.09: `target~X` — фильтр по ВТОРОЙ стороне события
+    /// (у `death` это жертва) — «умерло ли тело под именем X», когда другие смерти
+    /// в том же окне легитимны (например, убитый по квесту Лор).
     TraceHas {
         kind: String,
         within: Option<u32>,
         actor: Option<String>,
+        target: Option<String>,
         distinct: Option<(Cmp, i32)>,
         present: bool,
     },
@@ -258,6 +271,9 @@ pub enum Cond {
     /// ⭐ KDR-77: `bring_question` / `bring_question no` — поднят ли модальный вопрос
     /// «Вы желаете отдать предметы?» (`debug_bring_question_pending`).
     BringQuestion { raised: bool },
+    /// ⭐ Диагностика п.2 аудита 28.09: `recruit_question` / `recruit_question no` — поднят
+    /// ли вопрос вербовки «Взять %s в команду?» (`debug_recruit_question`, акт add_hero).
+    RecruitQuestion { raised: bool },
     /// ⭐ KDR-77: `quest <имя> <состояние>` — состояние квеста в реестре кампании
     /// (`NotStarted|Started|ReadyToPass|Passed|Failed|TaskDone|Completed`).
     Quest { name: String, state: String },
@@ -744,11 +760,23 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     victim: args.first().cloned().ok_or("kill жду <жертва>")?,
                     killer: args.get(1).cloned(),
                 })),
+                // ⭐ Диагностика п.2 аудита 28.09: покадровый смотритель ОЗ + занавеса.
+                "watch" => {
+                    if args.len() == 1 && args[0] == "off" {
+                        return Ok(Cmd::Sandbox(SandboxCmd::Watch { names: Vec::new() }));
+                    }
+                    if args.is_empty() {
+                        return Err("watch жду <имя> [имя>…] или `off`".to_owned());
+                    }
+                    Ok(Cmd::Sandbox(SandboxCmd::Watch {
+                        names: args.to_vec(),
+                    }))
+                }
                 other => Err(format!(
                     "неизвестная sandbox-команда `{other}` \
                      (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|wisdom|\
                      use_object|take_from_box|take_shelf|put_backpack|freeze_ai|select|board|\
-                     team|hack|use_body|open_trade|open_trade_with|seam_click|rounds)"
+                     team|hack|use_body|open_trade|open_trade_with|seam_click|rounds|watch)"
                 )),
             }
         }
@@ -852,6 +880,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let mut used = 3;
             let mut within = None;
             let mut actor = None;
+            let mut target = None;
             let mut distinct = None;
             // ⭐ 2026-09-23: `no` сразу за видом — отрицательная форма («события нет»).
             let mut present = true;
@@ -886,6 +915,12 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                         actor = Some(value.to_owned());
                         used += 1;
                     }
+                    // ⭐ Диагностика п.2 аудита 28.09: фильтр по второй стороне события
+                    // (у `death` — жертва), зеркалом `actor~`.
+                    other if let Some(value) = other.strip_prefix("target~") => {
+                        target = Some(value.to_owned());
+                        used += 1;
+                    }
                     other => return Err(format!("лишний токен условия `{other}`")),
                 }
             }
@@ -894,6 +929,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                     kind: kind.clone(),
                     within,
                     actor,
+                    target,
                     distinct,
                     present,
                 },
@@ -1221,6 +1257,13 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             Some("no") => Ok((Cond::BringQuestion { raised: false }, 2)),
             Some(other) => Err(format!(
                 "после bring_question жду `no` или ничего, а не `{other}`"
+            )),
+        },
+        "recruit_question" => match tokens.get(1).map(String::as_str) {
+            None | Some("timeout") => Ok((Cond::RecruitQuestion { raised: true }, 1)),
+            Some("no") => Ok((Cond::RecruitQuestion { raised: false }, 2)),
+            Some(other) => Err(format!(
+                "после recruit_question жду `no` или ничего, а не `{other}`"
             )),
         },
         "quest" => {

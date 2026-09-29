@@ -69,6 +69,23 @@ struct OffscreenGpu {
     queue: wgpu::Queue,
 }
 
+/// ⭐ Диагностика п.2 аудита 28.09: покадровый смотритель хоста. Живёт В ХОСТЕ, а не в
+/// сцене: сцена не меняется вовсе, а «источник» изменения ОЗ читается по соседним
+/// событиям того же тика игровой трассы (`shot_hit`, `death`, `walk_start`, …).
+#[derive(Default)]
+struct Watch {
+    /// ОЗ при прошлом кадре по каждому имени (`None` — тела нет / пула ОЗ нет / ушло).
+    hp: Vec<(String, Option<i32>)>,
+    /// Предыдущее значение `script_holds_the_game` (None — ещё не читали).
+    hold: Option<bool>,
+}
+
+impl Watch {
+    fn armed(&self) -> bool {
+        !self.hp.is_empty()
+    }
+}
+
 /// Headless-хост: держит сцену, ввод и накопленную трассу.
 pub struct Host {
     driver: SceneDriver,
@@ -81,6 +98,8 @@ pub struct Host {
     ticks: u64,
     /// Трасса игры, накопленная из шва [`GameScene::debug_drain_trace`].
     trace: Vec<TraceEvent>,
+    /// Покадровый смотритель диагностики (`sandbox watch`); пуст — не вооружён.
+    watch: Watch,
     gpu: Option<OffscreenGpu>,
     finished: bool,
 }
@@ -168,6 +187,7 @@ impl Host {
             game_dir,
             ticks: 0,
             trace: Vec::new(),
+            watch: Watch::default(),
             gpu: None,
             finished: false,
         })
@@ -219,6 +239,7 @@ impl Host {
         self.apply(cmd);
         self.ticks += 1;
         self.drain_game_trace();
+        self.pump_watch();
     }
 
     /// Прогнать `n` тиков.
@@ -282,6 +303,77 @@ impl Host {
             None => return,
         };
         self.trace.extend(events);
+    }
+
+    /// ⭐ Диагностика п.2 аудита 28.09: вооружить/снять покадровый смотритель
+    /// (`sandbox watch`). Пустой список имён снимает.
+    pub fn arm_watch(&mut self, names: &[String]) {
+        self.watch.hp = names.iter().cloned().map(|name| (name, None)).collect();
+        self.watch.hold = None;
+    }
+
+    /// Один кадр смотрителя: сравнить ОЗ подсматриваемых тел и флаг «очередь актов держит
+    /// игру» с прошлым кадром, положить в трассу синтетические события об ИЗМЕНЕНИЯХ.
+    ///
+    /// События: `hp_watch` («имя hp A -> B», плюс гекс/ход/экран/занавес на момент кадра —
+    /// экран и занавес и есть ответ «мир под окном реплики живёт?»), `script_hold`
+    /// (смена `script_holds_the_game`). «Источник» изменения читается по соседним событиям
+    /// игровой трассы того же тика, поэтому смотритель ничего не интерпретирует сам.
+    fn pump_watch(&mut self) {
+        if !self.watch.armed() {
+            return;
+        }
+        let Some(game) = self.game() else {
+            return;
+        };
+        let snapshot = game.debug_snapshot();
+        let hold = kdgame::logic::pol::runtime::with(&self.assets, |campaign| {
+            campaign.script_holds_the_game()
+        });
+        let context = format!(
+            "turn={:?}, screen={:?}, hold={hold}",
+            snapshot.turn_side, snapshot.screen
+        );
+        if self.watch.hold != Some(hold) {
+            let from = self.watch.hold;
+            self.watch.hold = Some(hold);
+            self.trace.push(TraceEvent {
+                tick: snapshot.tick,
+                seconds: snapshot.seconds,
+                kind: "script_hold".to_owned(),
+                actor: None,
+                target: None,
+                data: format!("holds {from:?} -> {hold}, turn={:?}", snapshot.turn_side),
+            });
+        }
+        for (name, seen) in &mut self.watch.hp {
+            // Первое ЖИВОЕ тело под именем (подстрока в sys_name — как у `hp`-условия);
+            // исчезнувшее (is_gone) тело даёт None — уход со сцены тоже изменение.
+            let found = snapshot
+                .bodies
+                .iter()
+                .find(|body| !body.is_gone && body.sys_name.contains(name.as_str()))
+                .map(|body| (body.number, body.hex, body.hp));
+            let now = found.and_then(|(_, _, hp)| hp);
+            if &now == seen {
+                continue;
+            }
+            let detail = match found {
+                Some((number, hex, hp)) => {
+                    format!("body#{number} hex={hex} hp={hp:?}")
+                }
+                None => "тела нет (ушло/не размещено)".to_owned(),
+            };
+            self.trace.push(TraceEvent {
+                tick: snapshot.tick,
+                seconds: snapshot.seconds,
+                kind: "hp_watch".to_owned(),
+                actor: found.map(|(number, _, _)| number),
+                target: None,
+                data: format!("{name} hp {seen:?} -> {now:?} ({detail}; {context})"),
+            });
+            *seen = now;
+        }
     }
 
     // ------------------------------------------------------------------

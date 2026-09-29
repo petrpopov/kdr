@@ -752,6 +752,23 @@ fn click_body(host: &mut Host, name: &str, alt: bool) -> (bool, String) {
 }
 
 fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
+    // ⭐ Диагностика п.2 аудита 28.09: смотритель ОЗ/занавеса живёт в ХОСТЕ (не в сцене),
+    // поэтому его ветка стоит ДО займа `game` — и работает даже без активной игровой сцены.
+    if let SandboxCmd::Watch { names } = cmd {
+        host.arm_watch(names);
+        return if names.is_empty() {
+            (true, "смотритель снят".to_owned())
+        } else {
+            (
+                true,
+                format!(
+                    "смотритель вооружён: ОЗ {} + занавес очереди актов, события \
+                     hp_watch/script_hold",
+                    names.join(", ")
+                ),
+            )
+        };
+    }
     let Some(game) = host.game_mut() else {
         return (
             false,
@@ -1316,6 +1333,9 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 ),
             )
         }
+        // Смотритель обрабатывается ДО займа `game` (см. голову `sandbox`); сюда ветка
+        // доходит только мёртвой — непокрытой её оставить нельзя (исчерпывающий match).
+        SandboxCmd::Watch { .. } => (true, "смотритель уже вооружён/снят выше".to_owned()),
     }
 }
 
@@ -1435,6 +1455,8 @@ fn cond_text(cond: &Cond) -> String {
         Cond::ExitQuestion { raised: true } => "exit_question".to_owned(),
         Cond::BringQuestion { raised: false } => "bring_question no".to_owned(),
         Cond::BringQuestion { raised: true } => "bring_question".to_owned(),
+        Cond::RecruitQuestion { raised: false } => "recruit_question no".to_owned(),
+        Cond::RecruitQuestion { raised: true } => "recruit_question".to_owned(),
         Cond::Quest { name, state } => format!("quest {name} {state}"),
         Cond::Money { cmp, value } => format!(
             "money {}{value}",

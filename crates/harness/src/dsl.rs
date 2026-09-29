@@ -54,10 +54,18 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             kind,
             within,
             actor,
+            target,
             distinct,
             present,
         } => {
-            let verdict = evaluate_trace(host, kind, *within, actor.as_deref(), *distinct);
+            let verdict = evaluate_trace(
+                host,
+                kind,
+                *within,
+                actor.as_deref(),
+                target.as_deref(),
+                *distinct,
+            );
             if *present {
                 verdict
             } else {
@@ -521,6 +529,25 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        // ⭐ Диагностика п.2 аудита 28.09: поднят ли вопрос вербовки «Взять %s в команду?»
+        // (`debug_recruit_question` — имя кандидата; акт add_hero ждёт ответа Y/N).
+        Cond::RecruitQuestion { raised } => match host.game() {
+            Some(game) => {
+                let pending = game.debug_recruit_question().is_some();
+                if pending == *raised {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(if *raised {
+                        "вопрос «Взять в команду?» не поднят (акт add_hero ещё не дошёл до \
+                         вопроса или ответ уже ушёл)"
+                            .to_owned()
+                    } else {
+                        "вопрос «Взять в команду?» всё ещё поднят".to_owned()
+                    })
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         Cond::Quest { name, state } => match host.game() {
             Some(_) => {
                 let current = kdgame::logic::pol::runtime::peek(|campaign| {
@@ -755,6 +782,7 @@ fn evaluate_trace(
     kind: &str,
     within: Option<u32>,
     actor: Option<&str>,
+    target: Option<&str>,
     distinct: Option<(Cmp, i32)>,
 ) -> Verdict {
     let trace = host.trace();
@@ -783,6 +811,24 @@ fn evaluate_trace(
                 .and_then(|game| {
                     game.try_body(number)
                         .map(|body| body.sys_name.contains(actor) || body.subteam.contains(actor))
+                })
+                .unwrap_or(false);
+            if !matches {
+                continue;
+            }
+        }
+        // ⭐ Диагностика п.2 аудита 28.09: `target~X` — тот же матчинг по ВТОРОЙ стороне
+        // (у `death` это жертва). Пропущенное (None) второй стороны событие фильтр
+        // отбрасывает — как и `actor~`.
+        if let Some(target) = target {
+            let Some(number) = event.target else {
+                continue;
+            };
+            let matches = host
+                .game()
+                .and_then(|game| {
+                    game.try_body(number)
+                        .map(|body| body.sys_name.contains(target) || body.subteam.contains(target))
                 })
                 .unwrap_or(false);
             if !matches {
