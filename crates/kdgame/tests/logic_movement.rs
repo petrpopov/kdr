@@ -1577,6 +1577,19 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     // Спавн-гексы зон расстановка не теряет: блоки с непустым `RegionName` расширенным допуском
     // не admittятся вовсе (`DoorCells::from_grid_admitting`, условие 3), люди важнее декоративной
     // мебели; у оригинала widening нет вовсе.
+    //
+    // ⚠️ **Числа пересняты 2026-09-29 -- после бага владельца #7 (`45d7fc6b`, 2026-09-24).**
+    // Расширенный допуск перестал запечатывать имена РАЗМЕЩЕНИЙ-дверей: нефлагированный
+    // дверной проём — открытый проём, который оригинал не запечатывает НИКОГДА (реестр
+    // `sub_532750` берёт только флаг [ДИЗ], клетки этих дверей файл оставляет открытыми
+    // [ДАН]; правка подтверждена живым прогоном владельца — «нельзя зайти в дом»). Для
+    // этого старта это открыло вход жилого дома `edoor`: досягаемость сцены 1747 -> 1763,
+    // ровно +16 гексов (дифф множеств снят 2026-09-29: 1871/1873/1875/1948..1953/2026..2030/
+    // 2103/2105 — клетки проёма 1949/1952/2026 [фигурируют в run.log бага №7] и вестибюль
+    // за ними). Проверка причинности: временное отключение исключения (`from_grid_admitting_
+    // excluding` с пустым множеством) возвращает ровно 1747. Цель `2791` остаётся за
+    // ЗАКРЫТОЙ флагированной `door05` — смысл проверки (сетку сцены нельзя пересобрать
+    // re-seal'ом) не менялся.
     const START: usize = 2975;
     const OLD_TARGET: usize = 2791;
     assert_eq!(
@@ -1601,8 +1614,9 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     );
     assert_eq!(
         count(scene_grid),
-        (1747, None),
-        "the scene's own grid has the doors shut, and the target is on the other side of one"
+        (1763, None),
+        "the scene's own grid has the doors shut, and the target is on the other side of one \
+         (doorway placements like `edoor` stay open -- bug 7, 45d7fc6b)"
     );
 
     // The cut is ONE doorway, not the furniture and not a ring of overlapping footprints: sealing
