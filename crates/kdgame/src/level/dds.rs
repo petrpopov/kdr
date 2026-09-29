@@ -1117,43 +1117,26 @@ mod tests {
         // Env-gated on the real game dir; skips cleanly in CI/sandboxes without the mounted
         // volume. Spot-checks one shipped file of each of the four observed variants.
         let samples: &[(&str, u32, u32)] = &[
+            ("textures/art/graffity_1.dds", 256, 128),
+            ("textures/floor/bigfloor_11.dds", 512, 512),
             (
-                "Data_unpacked/kdr_textures/textures/Art/Graffity_1.dds",
-                256,
-                128,
-            ),
-            (
-                "Data_unpacked/kdr_textures/textures/Floor/BigFloor_11.DDS",
+                "textures/power_of_law/tile/pd_met_constr_alpha.dds",
                 512,
                 512,
             ),
-            (
-                "Data_unpacked/kdr_textures/textures/Power_of_Law/tile/pd_met_constr_alpha.dds",
-                512,
-                512,
-            ),
-            (
-                "Data_unpacked/datavz/Textures/publishes/drone_observer_omni.DDS",
-                64,
-                128,
-            ),
+            ("textures/publishes/drone_observer_omni.dds", 64, 128),
         ];
-        let base = std::path::Path::new("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let assets = crate::shell::Assets::new(std::path::PathBuf::from(
+            "/Volumes/T7/Games/ParadiseCrackedRemaster",
+        ));
         for (relative, width, height) in samples {
-            let path = base.join(relative);
-            if !path.exists() {
+            let Some(bytes) = assets.read_bytes(relative) else {
                 continue;
-            }
-            let bytes = std::fs::read(&path).unwrap();
+            };
             let canvas = decode(&bytes).unwrap_or_else(|error| {
-                panic!("{}: {error}", path.display());
+                panic!("{relative}: {error}");
             });
-            assert_eq!(
-                (canvas.w, canvas.h),
-                (*width, *height),
-                "{}",
-                path.display()
-            );
+            assert_eq!((canvas.w, canvas.h), (*width, *height), "{relative}");
         }
     }
 
@@ -1237,13 +1220,12 @@ mod tests {
         // Env-gated on the real game dir; skips cleanly in CI/sandboxes without the mounted
         // volume. `pd_met_constr_alpha.dds` is the plan's own cited "one shipped file has 10
         // levels" example (BC3/DXT3, 512x512 base).
-        let path = std::path::Path::new(
-            "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_textures/textures/Power_of_Law/tile/pd_met_constr_alpha.dds",
-        );
-        if !path.exists() {
+        let Some(bytes) = crate::shell::Assets::new(std::path::PathBuf::from(
+            "/Volumes/T7/Games/ParadiseCrackedRemaster",
+        ))
+        .read_bytes("textures/power_of_law/tile/pd_met_constr_alpha.dds") else {
             return;
-        }
-        let bytes = std::fs::read(path).unwrap();
+        };
         let levels = decode_mip_chain(&bytes).expect("valid shipped 10-level DDS");
         assert_eq!(levels.len(), 10);
         let mut expected = (512u32, 512u32);

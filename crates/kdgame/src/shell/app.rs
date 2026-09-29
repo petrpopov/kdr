@@ -39,8 +39,9 @@ fn resolve_base_dir(
 }
 
 fn is_game_root(path: &Path) -> bool {
-    path.join("kdgame.exe").is_file()
-        && (path.join("Data").is_dir() || path.join("Data_unpacked").is_dir())
+    // The VFS mounts its pack set from `Data/`; an install without it has no game data at all
+    // (`Data_unpacked` is a remaster dev extract, not a source the engine reads).
+    path.join("kdgame.exe").is_file() && path.join("Data").is_dir()
 }
 
 fn known_macos_game_dir() -> PathBuf {
@@ -527,12 +528,14 @@ mod tests {
     }
 
     #[test]
-    fn unpacked_overlay_is_a_valid_game_root() {
+    fn a_root_without_the_pak_dir_is_not_a_game_root() {
+        // `Data_unpacked` is NOT a source anymore: without `Data/` there are no packs to
+        // mount and the VFS would come up empty, so such a directory must not be accepted.
         let root = test_dir("unpacked");
         std::fs::write(root.join("kdgame.exe"), []).unwrap();
         std::fs::create_dir(root.join("Data_unpacked")).unwrap();
 
-        assert!(is_game_root(&root));
+        assert!(!is_game_root(&root));
     }
 
     fn game_root(label: &str) -> PathBuf {

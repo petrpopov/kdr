@@ -342,9 +342,7 @@ mod tests {
                 std::process::id(),
                 NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
             ));
-            let path = base
-                .join("Data_unpacked/kdr_textures")
-                .join(format!("{environment}.shader"));
+            let path = base.join(format!("{environment}.shader"));
             std::fs::create_dir_all(path.parent().expect("fixture parent"))
                 .expect("fixture parent dirs");
             std::fs::write(&path, contents).expect("fixture shader file");

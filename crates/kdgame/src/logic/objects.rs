@@ -976,10 +976,10 @@ mod tests {
             eprintln!("KDR_GAME_DIR не задан -- корпус-гейт sscene_obj пропущен");
             return;
         };
-        let path = std::path::Path::new(&game_dir)
-            .join("Data_unpacked/kdr_scripts/Scripts/pol/sscene_obj.txt");
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("нет {path:?} -- корпус-гейт sscene_obj пропущен");
+        let Some(bytes) = crate::shell::Assets::new(std::path::PathBuf::from(game_dir))
+            .read_bytes("scripts/pol/sscene_obj.txt")
+        else {
+            eprintln!("scripts/pol/sscene_obj.txt нет в VFS -- корпус-гейт sscene_obj пропущен");
             return;
         };
         let objects = ScriptUseObjects::parse("sscene_obj.txt", &bytes).expect("шипнутый файл");

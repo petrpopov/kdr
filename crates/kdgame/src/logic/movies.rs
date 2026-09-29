@@ -339,9 +339,9 @@ mod tests {
             std::env::var_os("KDR_GAME_DIR")
                 .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
         );
-        let path = base.join("Data_unpacked/kdr_scripts/Scripts/Logic/str_res.txt");
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("skip: {} не смонтирован", path.display());
+        let Some(bytes) = crate::shell::Assets::new(base).read_bytes("scripts/logic/str_res.txt")
+        else {
+            eprintln!("skip: шипнутый str_res.txt не читается из пака");
             return;
         };
         let table = crate::logic::str_res::StringTable::parse("str_res.txt", &bytes)

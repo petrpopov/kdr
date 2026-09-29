@@ -1518,10 +1518,11 @@ mod tests {
         let Some(root) = std::env::var_os("KDR_GAME_DIR") else {
             return;
         };
-        let path = std::path::Path::new(&root)
-            .join("Data_unpacked/kdr_scripts/Scripts/species/sounds.txt");
-        let Ok(bytes) = std::fs::read(&path) else {
-            return;
+        let bytes = match crate::shell::Assets::new(std::path::PathBuf::from(&root))
+            .read_bytes("scripts/species/sounds.txt")
+        {
+            Some(bytes) => bytes,
+            None => return,
         };
         let text: String = bytes.iter().map(|&b| b as char).collect();
         let schemes = SoundSchemes::parse(&text);
@@ -1582,10 +1583,11 @@ mod tests {
         let Some(root) = std::env::var_os("KDR_GAME_DIR") else {
             return;
         };
-        let path = std::path::Path::new(&root)
-            .join("Data_unpacked/kdr_scripts/Scripts/species/sounds.txt");
-        let Ok(bytes) = std::fs::read(&path) else {
-            return;
+        let bytes = match crate::shell::Assets::new(std::path::PathBuf::from(&root))
+            .read_bytes("scripts/species/sounds.txt")
+        {
+            Some(bytes) => bytes,
+            None => return,
         };
         let text: String = bytes.iter().map(|&b| b as char).collect();
         let schemes = SoundSchemes::parse(&text);
@@ -1631,10 +1633,11 @@ mod tests {
         let Some(root) = std::env::var_os("KDR_GAME_DIR") else {
             return;
         };
-        let path = std::path::Path::new(&root)
-            .join("Data_unpacked/kdr_scripts/Scripts/species/sounds.txt");
-        let Ok(bytes) = std::fs::read(&path) else {
-            return;
+        let bytes = match crate::shell::Assets::new(std::path::PathBuf::from(&root))
+            .read_bytes("scripts/species/sounds.txt")
+        {
+            Some(bytes) => bytes,
+            None => return,
         };
         let text: String = bytes.iter().map(|&b| b as char).collect(); // CP1251 -> latin1 is
                                                                        // enough: every column and
@@ -1647,12 +1650,13 @@ mod tests {
             ["guard/death_01", "guard/death_02", "guard/death_03"]
         );
         assert_eq!(death.percent, 100);
+        let assets = crate::shell::Assets::new(std::path::PathBuf::from(&root));
         for index in 0..death.names.len() {
             let variant = death.path(index).unwrap();
-            let on_disk = std::path::Path::new(&root)
-                .join("Data_unpacked/kdr_sounds")
-                .join(variant.replace("sounds/units/", "Sounds/UNITS/"));
-            assert!(on_disk.is_file(), "{} missing", on_disk.display());
+            assert!(
+                assets.read_bytes(&variant).is_some(),
+                "{variant} missing from the VFS"
+            );
         }
         // `player`'s scheme is the hero's, and it is NOT the same clips as the guard's.
         let player = schemes.cue("player", EVENT_DEATH).expect("player/death");
@@ -1856,27 +1860,18 @@ mod tests {
         bridge.reap();
         assert_eq!(bridge.parked(), 0);
 
-        let root = std::path::PathBuf::from(
+        let base = std::path::PathBuf::from(
             std::env::var_os("KDR_GAME_DIR")
                 .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        )
-        .join("Data_unpacked/kdr_sounds");
-        // The shipped tree spells the directories `Sounds/...`; the variant spells them
-        // `sounds/...`. On a case-insensitive volume `DirSource` resolves that by itself; where it
-        // does not, the whole point of `Assets::file_source` is that the game does. Skip rather
-        // than fail when the corpus is not mounted at all.
-        if !root.join("Sounds/weapons/Amc4_s.wav").is_file() {
-            eprintln!(
-                "SKIPPED phase 2: no shipped corpus under {}",
-                root.display()
-            );
+        );
+        let assets = crate::shell::Assets::new(base);
+        // The shipped paks spell the directories `Sounds/...`; the variant spells them
+        // `sounds/...`. The whole point of `Assets::file_source` is that the game resolves that
+        // case fold. Skip rather than fail when the corpus is not mounted at all.
+        if assets.read_bytes("sounds/weapons/Amc4_s.wav").is_none() {
+            eprintln!("SKIPPED phase 2: no shipped corpus in the VFS");
             return;
         }
-        let scripts = std::path::PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        )
-        .join("Data_unpacked/kdr_scripts/Scripts/Sound");
         let format = muffle::pcm::AudioFormat {
             rate: 44100,
             channels: 2,
@@ -1884,10 +1879,15 @@ mod tests {
         let (backend, capture) = muffle::CaptureBackend::new(format);
         muffle::Sound::init(
             Box::new(backend),
-            std::sync::Arc::new(muffle::DirSource::new(&root)),
+            assets.file_source() as std::sync::Arc<dyn muffle::FileSource>,
         )
         .expect("audio engine starts");
-        let effects = std::fs::read_to_string(scripts.join("effects.seng")).expect("effects.seng");
+        let effects = String::from_utf8_lossy(
+            &assets
+                .read_bytes("scripts/sound/effects.seng")
+                .expect("effects.seng"),
+        )
+        .into_owned();
         assert_eq!(
             muffle::Sound::with(|s| s.load_script(&effects)).unwrap(),
             Ok(3),

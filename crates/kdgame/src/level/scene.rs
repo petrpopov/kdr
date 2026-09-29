@@ -48854,7 +48854,7 @@ mod tests {
         // promises every tolerated reason is recorded in `diagnostics`. Concretely this is
         // `suburbia_night`, the one shipped map with no `levels.txt` row at all.
         let base = std::env::temp_dir().join("kdr-skybox-no-levels-txt-row");
-        let scripts_dir = base.join("Data_unpacked/kdr_scripts/Scripts");
+        let scripts_dir = base.join("Scripts");
         std::fs::create_dir_all(&scripts_dir).expect("create fixture scripts dir");
         std::fs::write(
             scripts_dir.join("levels.txt"),
@@ -48948,9 +48948,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// sprite textures, in the overlay directories `Assets` indexes.
     fn particle_fixture_assets(name: &str) -> Assets {
         let base = std::env::temp_dir().join(name);
-        let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects");
-        let shaders = base.join("Data_unpacked/kdr_textures/Shaders.sys");
-        let textures = base.join("Data_unpacked/kdr_textures/textures.sys");
+        let scripts = base.join("Scripts/Effects");
+        let shaders = base.join("Shaders.sys");
+        let textures = base.join("textures.sys");
         std::fs::create_dir_all(&scripts).expect("create fixture scripts dir");
         std::fs::create_dir_all(&shaders).expect("create fixture shaders dir");
         std::fs::create_dir_all(&textures).expect("create fixture textures dir");
@@ -52469,9 +52469,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Golden-слово из ШИПНУТОГО `str_res.txt` — через настоящий парсер порта поверх
     /// настоящих байт.
     fn kdr112_golden_word(key: &str) -> String {
-        let path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Logic/str_res.txt");
-        let bytes =
-            std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let bytes = crate::shell::Assets::new(game_dir())
+            .read_bytes("scripts/logic/str_res.txt")
+            .expect("шипнутый str_res.txt читается из пака");
         crate::logic::str_res::StringTable::parse("str_res.txt", &bytes)
             .expect("шипнутый str_res.txt разбирается")
             .resolve(key)
@@ -52480,9 +52480,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Golden-display-имя из ШИПНУТОГО `alignment.txt` — cp1251-байты колонки `name`
     /// декодируются тем же путём, каким рисуются русские строки таблиц.
     fn kdr112_golden_name(subteam: &str) -> String {
-        let path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Logic/alignment.txt");
-        let bytes =
-            std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let bytes = crate::shell::Assets::new(game_dir())
+            .read_bytes("scripts/logic/alignment.txt")
+            .expect("шипнутый alignment.txt читается из пака");
         alignment::Alignment::parse(&bytes)
             .expect("шипнутый alignment.txt разбирается")
             .get(subteam)

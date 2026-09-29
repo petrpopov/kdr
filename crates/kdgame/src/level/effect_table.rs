@@ -421,12 +421,13 @@ silent\tdescription\t1\n\
             std::env::var_os("KDR_GAME_DIR")
                 .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
         );
-        let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-        let Ok(bytes) = std::fs::read(&scripts) else {
+        let Some(bytes) =
+            crate::shell::Assets::new(base.clone()).read_bytes("scripts/effects/3deffects.txt")
+        else {
             return;
         };
         let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-        let sounds = base.join("Data_unpacked/kdr_sounds");
+        let assets = crate::shell::Assets::new(base);
         // `standart_shell`'s `hit_effect`, i.e. what the starting weapon plays on a hit, one
         // grenade explosion system, and (KDR-145) the two destruct systems: wood_destruct is
         // the glass-crash system a SMASHED GLASS object goes through (no `glass_destruct`
@@ -445,8 +446,10 @@ silent\tdescription\t1\n\
                 group, "amb_onetime",
                 "{system} does not move with the effect"
             );
-            let on_disk = sounds.join(variant.replacen("sounds/", "Sounds/", 1));
-            assert!(on_disk.is_file(), "{} missing", on_disk.display());
+            assert!(
+                assets.read_bytes(&variant).is_some(),
+                "{variant} missing from the VFS"
+            );
         }
         // `spc_shield` is the one shipped family with `SndMov` set: a looping sound that follows
         // the effect. If the flag column were misread, this would come back as `amb_onetime`.
@@ -617,8 +620,9 @@ silent\tdescription\t1\n\
             std::env::var_os("KDR_GAME_DIR")
                 .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
         );
-        let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
-        let Ok(bytes) = std::fs::read(&scripts) else {
+        let Some(bytes) =
+            crate::shell::Assets::new(base.clone()).read_bytes("scripts/effects/3deffects.txt")
+        else {
             return;
         };
         let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));

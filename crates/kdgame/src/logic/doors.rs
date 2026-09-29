@@ -1766,8 +1766,7 @@ mod tests {
             std::env::var_os("KDR_GAME_DIR")
                 .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
         );
-        let path = base.join("Data_unpacked/kdr_maps/Models/h_house.grid");
-        let Ok(bytes) = std::fs::read(&path) else {
+        let Some(bytes) = crate::shell::Assets::new(base).read_bytes("models/h_house.grid") else {
             return;
         };
         let mut grid = Grid::parse("h_house", &bytes).expect("h_house.grid parses");

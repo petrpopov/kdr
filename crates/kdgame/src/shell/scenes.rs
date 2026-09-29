@@ -2171,7 +2171,7 @@ mod tests {
 
         assert_eq!(
             assets.screen_file("MainMenu"),
-            base.join("Data_unpacked/kdr_scripts/Scripts/interface/MainMenu.txt")
+            base.join("scripts/interface/MainMenu.txt")
         );
         assert_eq!(assets.film("pub_logo"), base.join("Video/pub_logo.h264"));
         assert_eq!(
@@ -2187,7 +2187,9 @@ mod tests {
             std::process::id(),
             std::thread::current().name().unwrap_or("asset-test")
         ));
-        let actual_dir = root.join("Data_unpacked/kdr_scripts/Pictures/Interface");
+        // The original resolves a working-directory file first: put the differently-cased
+        // art at the working-directory spelling the engine's own path strings use.
+        let actual_dir = root.join("Pictures/Interface");
         std::fs::create_dir_all(&actual_dir).unwrap();
         let actual = actual_dir.join("Button.tga");
         std::fs::write(&actual, b"test").unwrap();
@@ -2197,7 +2199,7 @@ mod tests {
         assert_eq!(
             std::fs::read(&resolved).unwrap(),
             b"test",
-            "original VFS paths are Windows-case-insensitive and rooted at the unpacked pack"
+            "original VFS paths are Windows-case-insensitive and rooted at the working directory"
         );
 
         std::fs::remove_dir_all(root).unwrap();
@@ -2292,7 +2294,7 @@ mod tests {
                 .unwrap_or("note-test")
                 .to_owned()
         ));
-        let screens = root.join("Data_unpacked/kdr_scripts/Scripts/interface");
+        let screens = root.join("Scripts/interface");
         std::fs::create_dir_all(&screens).unwrap();
         std::fs::write(
             screens.join("NoteScreen.txt"),

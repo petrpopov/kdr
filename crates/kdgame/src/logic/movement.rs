@@ -1617,8 +1617,7 @@ mod tests {
             .unwrap_or_else(|| {
                 std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")
             });
-        let path = base.join("Data_unpacked/kdr_scripts/Scripts/species/dwarf.txt");
-        let bytes = std::fs::read(&path).ok()?;
+        let bytes = crate::shell::Assets::new(base).read_bytes("scripts/species/dwarf.txt")?;
         Some(Species::parse("dwarf", &bytes).expect("dwarf.txt must parse"))
     }
 
