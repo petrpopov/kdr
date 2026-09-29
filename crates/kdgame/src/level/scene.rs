@@ -20024,6 +20024,14 @@ impl GameScene {
             speed,
             self.anispeed,
         ) else {
+            // [ДИЗ sub_572470] Калькулятор цены маршрута оригинала при `вес > лимита` печатает в
+            // бегущую строку `gf_weight_overload` («Слишком большой вес.», цвет 0xFF00) — без
+            // неё отказ первого шага выглядит как «сломалась ходьба» (живой баг владельца
+            // 29.09: награда Билла перевесила лимит). MP-ветка у оригинала сообщения не несёт.
+            if movement_snapshot.overloaded {
+                let line = self.strings.get("gf_weight_overload").to_owned();
+                self.post_message(line);
+            }
             eprintln!(
                 "kdr level {}: body #{index}: {} on a {}-hex route -- not moving (sub_5BB8B0's \
                  first-step gate)",
@@ -59442,6 +59450,64 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             (later_a[0] - mid_a[0]).abs() > 1e-3 || (later_a[1] - mid_a[1]).abs() > 1e-3,
             "A's walk must keep advancing through B's order (was {mid_a:?}, now {later_a:?})"
+        );
+    }
+
+    /// ⭐ Живой баг владельца 29.09 («в баре внезапно сломалась ходьба»): награда Билла
+    /// перевесила лимит — отказ первого шага молчал. [ДИЗ sub_572470]: калькулятор цены
+    /// маршрута оригинала в этом случае печатает `gf_weight_overload` («Слишком большой
+    /// вес.», цвет 0xFF00) в бегущую строку. Порт обязан говорить то же.
+    #[test]
+    fn an_overloaded_refusal_posts_the_weight_overload_line() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some(index) = scene
+            .bodies()
+            .filter(|(_, placement)| {
+                placement.section == Section::People
+                    && placement.movement.is_some()
+                    && placement.walk_speed.is_some()
+            })
+            .map(|(index, _)| index)
+            .next()
+        else {
+            panic!("h_house must place a walkable person");
+        };
+        let from = scene.body(index).hex;
+        let sealed = scene
+            .sealed_grid
+            .clone()
+            .expect("h_house ships a walkable grid");
+        let field = PassField::compute(&sealed, from, |_| None);
+        let route = field
+            .path_to(&sealed, (from + 1).min(sealed.hexes.len() - 1))
+            .or_else(|| {
+                (0..sealed.hexes.len())
+                    .filter(|&hex| hex != from)
+                    .find_map(|hex| field.path_to(&sealed, hex))
+            })
+            .expect("a route exists");
+        // Тест-шов: `start_move_along` пересчитывает снапшот (`refresh_movement_of`) из живого
+        // инвентаря, затирая ручную мутацию; без `unit_inv` пересчёт — холостой, и
+        // подготовленный перевес доживает до гейта первого шага.
+        scene.unit_inv = None;
+        if let Some(movement) = scene
+            .try_body_mut(index)
+            .and_then(|placement| placement.movement.as_mut())
+        {
+            movement.carried_weight = movement.max_weight + 1.0;
+            movement.overloaded = true;
+        }
+        let started = scene.start_move_along(index, &route, activity::MASK_MOVE_PLAYER);
+        assert!(!started, "the overloaded gate must refuse the order");
+        assert!(
+            scene
+                .messages
+                .iter()
+                .any(|line| line.contains("Слишком большой вес")),
+            "the tape must carry the original's gf_weight_overload line, got {:?}",
+            scene.messages
         );
     }
 
