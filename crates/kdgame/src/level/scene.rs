@@ -990,32 +990,25 @@ pub struct GameScene {
     ///
     /// Разбор, зачем отметка нужна, — [`GameScene::campaign_hears_a_death`].
     death_notice_after_strategies: Option<usize>,
-    /// M5.5b: the one body currently walking a `path` order, if any -- the port's whole-scene
-    /// equivalent of `sub_44E1C0`'s single mover object. `None` whenever nobody is walking, which
-    /// is most of the time: this is populated only by [`Self::start_move_to_cursor`] (a
-    /// `CursorManager::Move` click) and cleared once [`Self::advance_active_movement`] observes
-    /// [`crate::logic::movement::MovingBody::is_arrived`]. Only ONE body can be walking at a time in
-    /// this port today -- a second `Move` click while one is already in progress simply replaces it
-    /// (the previous walker is left wherever it had gotten to; there is no queue).
-    active_movement: Option<ActiveMovement>,
-    /// ⭐ п.2/«Мору остался на месте» (отчёт батча №4): ОЧЕРЕДЬ скриптовых заказов ходьбы,
-    /// пришедших при занятом [`Self::active_movement`].
+    /// ⭐⭐ п.2-бис (директива 29.09, «ходьбы параллельны»): ПЕР-ТЕЛЬНЫЕ активности движения —
+    /// у каждого тела СВОЯ, как мувер у оригинала.
     ///
-    /// У оригинала каждый `PoL::MovePersonAct` держит СВОЮ активность (`+64`, `sub_633AB0`
-    /// спрашивает только её) — параллельные скриптовые ходьбы сосуществуют. У порта слот
-    /// один, и до этой очереди второй заказ молча ЗАТИРАЛ первый: в катсцене moru_win
-    /// `runz(tomas,…)` следующим кадром после `runz(moru,moru_leave)` убивал ходьбу Мору
-    /// без единого шага — акт видел «не идёт», логировал гекс СТАРТА (`script move
-    /// finished on hex 305`) и тело стояло на месте. Теперь СКРИПТОВЫЙ заказ (слово
-    /// [`crate::logic::activity::MASK_MOVE_SCRIPT`]) при занятом слоте встаёт в очередь
-    /// и стартует, когда слот освобождается ([`Self::start_pending_script_move`],
-    /// разматывается насосом ходьбы). Расхождение с оригиналом задокументировано честно:
-    /// ходьбы идут ПОШАГОВО (сумма длительностей), а не параллельно (максимум) — зато ни
-    /// одна не теряется и каждое тело доходит до своей цели. Заказы игрока/ИИ очередь не
-    /// используют: их конфликт со слотом — прежняя семантика одного слота, чинится только
-    /// доказанный дефект «скрипт затирается скриптом». Повторный заказ ТОМУ ЖЕ телу
-    /// заменяет его место в очереди (как новый заказ заменял бы идущую ходьбу).
-    pending_script_moves: std::collections::VecDeque<PendingScriptMove>,
+    /// [ДИЗ] у оригинала мувер живёт НА СУЩНОСТИ: `RealEntity::slot8` (`sub_449ED0`) —
+    /// `if (this[+596] == 0) { delete this[+44]; this[+44] = new mover(sub_44E1C0) }`, а тикает
+    /// его `Person::update` (`sub_44AF50`) КАЖДОГО тела отдельно (`sub_4507D0` → `sub_4501A0`).
+    /// Хозяин активности — тоже не сцена: скриптовый акт держит свою цепочку в `+64`
+    /// (`sub_633810`: `sub_5AD870(entity, path, 0x80020)` → `act+64`), ИИ-узел — свою
+    /// (`sub_598B80`: `this+28`), курсорная сторона — свою (`sub_5B8750`: `this+16`). Поэтому
+    /// ходьбы двух тел сосуществуют и итерируются кадром независимо — мультиселект игрока и
+    /// вовсе собирает их в `PoL::MultiMoveActivity` (`sub_5ADBC0` → `sub_5BD4B0`, тик
+    /// `sub_5BD7A0` — по слоту 1 КАЖДОЙ под-активности). `[ДАН]` язык сцен подтверждает:
+    /// `(runz(specops_1,…) | runz(specops_2,…) | …)` — `_helen.act:23`, до шести ходьб разом.
+    ///
+    /// Инвариант порта: **не более одной записи на тело** (индексы уникальны). Новый заказ телу
+    /// с живой ходьбой — семантика того же `sub_449ED0`/`sub_448EA0`, см.
+    /// [`Self::start_move_along`]. Порядок вектора — порядок стартов; «первый» (для камерных и
+    /// диагностических ответов, которым нужен ОДИН ходок) — голова, т.е. самый ранний.
+    active_movements: Vec<ActiveMovement>,
     /// M8.3: the one body currently turning on the spot, if any -- see [`ActiveRotation`]. Like
     /// [`Self::active_movement`] there is at most one, and the two never overlap: a turn is queued
     /// only by a body that is not walking.
@@ -1101,7 +1094,10 @@ pub struct GameScene {
     /// keep replaying `Action::Walk` forever (`crate::logic::idle::dispatch`'s `LOOPING_MASK`
     /// branch never transitions itself away from `Walk` on its own -- module doc of that crate).
     /// `None` most of the time, set for exactly one frame each time a walk ends.
-    just_stopped_movement: Option<usize>,
+    /// ⭐ п.2-бис: ВЕКТОР — пер-тельные ходьбы могут закончиться одним кадром (две
+    /// параллельные прибыли разом), и каждое остановившееся тело обязано получить
+    /// свой `Action::Stay`.
+    just_stopped_movements: Vec<usize>,
     /// ⭐ KDR-113: ходоки, чью ходьбу остановило замечание врага (`Self::interrupt_walk_at_hex`),
     /// с номером замеченного — та же пара, которую `sub_5C0F20` кладёт в код 5
     /// (`sub_5AEB10(5, &enemy)`). Потребляет шов [`AiWorld::take_walk_interrupt`]: сторона ИИ
@@ -2210,21 +2206,14 @@ struct StoreBoxState {
     items: Vec<carried::Carried>,
 }
 
-/// ⭐ п.2: один заказ в [`GameScene::pending_script_moves`] — скриптовая ходьба, чей
-/// маршрут уже построен, но которая ждёт освобождения единственного слота движения
-/// (см. поле очереди за разбором).
-struct PendingScriptMove {
-    /// Тело-ходок (номер реестра, как [`ActiveMovement::index`]).
-    body: usize,
-    /// Маршрут целиком — построен [`GameScene::script_move`] ещё до постановки в очередь.
-    path: Vec<usize>,
-    /// Слово заказа (здесь всегда [`crate::logic::activity::MASK_MOVE_SCRIPT`]-производное —
-    /// очередь только для скриптовых ходьб).
-    mask: u32,
-}
-
-/// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
+/// [`GameScene::active_movements`]'s payload: which placement is walking, and its live
 /// [`crate::logic::movement::MovingBody`] state.
+///
+/// ⭐ п.2-бис: очередь `pending_script_moves` из п.2 УДАЛЕНА — её работу выполняет сама
+/// пер-тельность слота: скриптовые ходьбы двух тел идут параллельно, как у оригинала
+/// (`MultiMoveActivity`/`|`-композиция), и ждать освобождения «единственного слота» больше
+/// нечему. Повторный заказ ТОМУ ЖЕ телу заменяет его живую ходьбу — семантика
+/// `sub_449ED0`/`sub_448EA0`, разбор в [`GameScene::start_move_along`].
 struct ActiveMovement {
     /// Index into [`GameScene::bodies`] -- the SAME identifier
     /// [`GameScene::occupancy_by_hex`]'s own `occupant` closure uses (that method's own doc).
@@ -2293,6 +2282,11 @@ struct ActiveMovement {
     /// раз слотом 1 на завершении — его значение в этот момент и есть
     /// [`crate::logic::movement::MovingBody::hexes_traveled`].
     run_accuracy: bool,
+    /// ⭐ п.2-бис: слово заказа ЦЕЛИКОМ — нужно пер-тельному слоту, чтобы различать
+    /// принуждённую (скриптовую) ходьбу от обычной при ЗАМЕНЕ: лэтч `RealEntity+596`
+    /// оригинала ([ДИЗ `sub_449ED0`/`sub_448EA0`]) держится ровно битом
+    /// [`crate::logic::activity::DRV_FORCED_MOVER`] этого слова (см. [`Self::start_move_along`]).
+    mask: u32,
 }
 
 /// ⭐ **KDR-147** — открытая очередь реакционного выстрела `ReactionDrv`
@@ -6247,8 +6241,7 @@ impl GameScene {
             cheats_path: None,
             death_strategies_run: 0,
             death_notice_after_strategies: None,
-            active_movement: None,
-            pending_script_moves: std::collections::VecDeque::new(),
+            active_movements: Vec::new(),
             active_rotation: None,
             active_shot: None,
             pending_shot_action: None,
@@ -6262,7 +6255,7 @@ impl GameScene {
             sweep_origin: BTreeMap::new(),
             turn_counter: 0,
             autoturn: false,
-            just_stopped_movement: None,
+            just_stopped_movements: Vec::new(),
             walk_sighting_interrupts: BTreeMap::new(),
             move_point_interruptions: BTreeSet::new(),
             walk_reaction: None,
@@ -8289,11 +8282,12 @@ impl GameScene {
         // ⭐ `R4e`: и ходьба. Смерть гасит её у себя (там же взводится разовый `Action::Stay`), а
         // вот `disappear` до `R4e` не гасил ничем: маршрут прежнего жильца доехал бы новому.
         if self
-            .active_movement
-            .as_ref()
-            .is_some_and(|active| active.index == number)
+            .active_movements
+            .iter()
+            .any(|active| active.index == number)
         {
-            self.active_movement = None;
+            self.active_movements
+                .retain(|active| active.index != number);
         }
         // ⭐ `R4e`, пункт 3: подход. Держит ДВА номера, и наследование любого из них открывает
         // прилавок чужого тела.
@@ -10000,19 +9994,19 @@ impl GameScene {
     /// business, not the highlight's.
     #[must_use]
     fn moving_route_hexes(&self) -> Vec<usize> {
-        let Some(active) = self.active_movement.as_ref() else {
-            return Vec::new();
-        };
-        if !active.path_shown {
-            return Vec::new();
+        // ⭐ п.2-бис: маршруты ВСЕХ идущих ходьб со включённым `PathShowDrv` — слой 0
+        // оригинала держит по муверу на сущность, у каждой показанной ходьбы свой декоратор.
+        let mut all = Vec::new();
+        for active in &self.active_movements {
+            if !active.path_shown {
+                continue;
+            }
+            let walked = usize::try_from(active.body.hexes_traveled()).unwrap_or(usize::MAX);
+            if let Some(rest) = active.body.path().get(walked..) {
+                all.extend_from_slice(rest);
+            }
         }
-        let walked = usize::try_from(active.body.hexes_traveled()).unwrap_or(usize::MAX);
-        active
-            .body
-            .path()
-            .get(walked..)
-            .map(<[usize]>::to_vec)
-            .unwrap_or_default()
+        all
     }
 
     /// Every crossing-point hex on `grid` -- the grid-only half of [`AnchoredOverlay::joint`],
@@ -11022,7 +11016,7 @@ impl GameScene {
     /// kind of live-scene test the arithmetic ones cannot be.)
     #[must_use]
     fn activity_in_flight(&self) -> bool {
-        self.active_movement.is_some()
+        !self.active_movements.is_empty()
             || self.active_rotation.is_some()
             || self.active_shot.is_some()
     }
@@ -11037,11 +11031,32 @@ impl GameScene {
     /// ЕГО активность).
     #[must_use]
     fn activity_owner(&self) -> Option<usize> {
-        self.active_movement
-            .as_ref()
+        // ⭐ п.2-бис: ходьб теперь несколько (пер-тельные слоты); ОДИН ответ берёт
+        // ПЕРВУЮ (самую раннюю по старту) — потребитель спрашивает «кто держит кадр»,
+        // а не «кто все». Полный пер-тельный ответ — [`Self::activity_of_body`].
+        self.active_movements
+            .first()
             .map(|active| active.index)
             .or_else(|| self.active_rotation.as_ref().map(|active| active.index))
             .or_else(|| self.active_shot.as_ref().map(|shot| shot.activity.shooter))
+    }
+
+    /// ⭐ п.2-бис: ПЕР-ТЕЛЬНЫЙ вопрос «играет ли активность У ЭТОГО тела» — эквивалент
+    /// чтения слота `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает `this+16` своего узла и
+    /// никого чужого). Ходьбы пер-тельные; поворот и выстрел остались одиночными.
+    #[must_use]
+    fn activity_of_body(&self, body: usize) -> bool {
+        self.active_movements
+            .iter()
+            .any(|active| active.index == body)
+            || self
+                .active_rotation
+                .as_ref()
+                .is_some_and(|active| active.index == body)
+            || self
+                .active_shot
+                .as_ref()
+                .is_some_and(|shot| shot.activity.shooter == body)
     }
 
     /// M8.3 ≙ `sub_56E350`: post a GAME-EVENT line to the message pane.
@@ -13730,9 +13745,9 @@ impl GameScene {
                 in_panic: self.panic_player.assigned() == Some(index),
                 // ≙ бит 1: тело сейчас идёт — своя активность движения сцены.
                 in_movement: self
-                    .active_movement
-                    .as_ref()
-                    .is_some_and(|movement| movement.index == index),
+                    .active_movements
+                    .iter()
+                    .any(|movement| movement.index == index),
                 // Портрет — `c_str(proto + 4)` (`sub_52BD00(sub_5B23E0(entity))`), то есть имя
                 // прототипа тела. Ветки «спрятать картинку у техники» здесь больше нет и быть не
                 // должно: техника до этого места не доходит (см. фильтр выше). Раньше ветка была,
@@ -18991,8 +19006,9 @@ impl GameScene {
     /// overloaded body, both of which `sub_5BB8B0`'s first-step gate refuses outright, in or out of
     /// combat ([`crate::logic::movement::MovingBody::start`]'s own doc).
     ///
-    /// Replaces [`Self::active_movement`] outright if a DIFFERENT body was already walking -- this
-    /// port has no move queue (that struct's own doc).
+    /// ⭐ п.2-бис: ходьбы пер-тельные; заказ НЕ трогает чужие ходьбы. ПОВТОРНЫЙ заказ телу
+    /// с живой ходьбой заменяет её, а заказ поверх СКРИПТОВОЙ ходьбы того же тела отказом
+    /// (лэтч `RealEntity+596`, разбор в [`Self::start_move_along`]).
     fn start_move_to_cursor(&mut self) {
         // P1-17: the second click mid-walk. `sub_569F30` never lets it reach a manager
         // ([`Self::player_input_locked`]); before this line the port rebuilt the route from the
@@ -20116,34 +20132,68 @@ impl GameScene {
         } else {
             std::collections::HashSet::new()
         };
-        // ⭐ п.2/«Мору остался на месте»: СКРИПТОВЫЙ заказ при занятом слоте не затирает
-        // идущую ходьбу, а встаёт в очередь ([`Self::pending_script_moves`] — разбор там).
-        // До этой проверки все гейты уже прошли; при размотке (`start_pending_script_move`)
-        // они пройдут заново — состояние мира между постановкой и стартом могло измениться
-        // (тело умерло — запись выбрасывается, акт его увидит «не идёт» и корректно завершится).
-        if self.active_movement.is_some() && mask & activity::MASK_MOVE_SCRIPT != 0 {
-            self.pending_script_moves
-                .retain(|pending| pending.body != index);
+        // ⭐⭐ п.2-бис: заказ телу, у которого уже идёт ходьба — семантика пары слотов
+        // `RealEntity` [ДИЗ sub_449ED0 (default) / sub_448EA0 (forced)], прочитанная с
+        // инструкций, не подобранная:
+        //
+        // ```text
+        // sub_448EA0 slot 7 (forced, бит 0x80000 слова): безусловно
+        //   if (mover != old) delete old; this[+44] = mover; this[+596] = 1;   // лэтч ВВЕРХ
+        // sub_449ED0 slot 8 (default): if (this[+596] == 0) { delete old; this[+44] = mover }
+        //   // лэтч поднят → НОВЫЙ мувер НЕ создаётся вовсе: заказ молча отброшен
+        // Person::update (sub_44AF50): тик мувера ответил 0 → this[+596] = 0   // лэтч вниз
+        // ```
+        //
+        // Лэтч стоит РОВНО на принуждённой ходьбе — а принуждённой у оригинала бывает только
+        // скриптовая (`0x80020` — единственный литерал с битом `0x80000` из всех 22 вызовов
+        // `sub_5AD870`, см. док [`Self::start_move_along`] выше). Поэтому:
+        // * скриптовый заказ поверх ЛЮБОЙ ходьбы того же тела — ЗАМЕНА (слот 7), старая
+        //   гибнет там, где успела дойти;
+        // * обычный заказ (игрок/ИИ) поверх обычной ходьбы того же тела — ЗАМЕНА (слот 8 при
+        //   спущенном лэтче);
+        // * обычный заказ поверх СКРИПТОВОЙ ходьбы того же тела — ОТКАЗ (лэтч поднят, слот 8
+        //   no-op): катсцену нельзя перебить кликом. На практике игрока туда не пускает и
+        //   `sub_569F30` ([`Self::player_input_locked`]); эта ветка — та же истина со стороны
+        //   самого слота.
+        //
+        // Заказ ДРУГОМУ телу никого не трогает — слоты пер-тельные, ходьбы параллельны.
+        let forced_order = mask & activity::DRV_FORCED_MOVER != 0;
+        if let Some(slot) = self.active_movements.iter().position(|m| m.index == index) {
+            let current_is_forced =
+                self.active_movements[slot].mask & activity::DRV_FORCED_MOVER != 0;
+            if !forced_order && current_is_forced {
+                let who = self
+                    .try_body(index)
+                    .map_or("?", |placement| placement.sys_name.as_str());
+                eprintln!(
+                    "kdr level {}: move order for #{index} {who:?} REFUSED: the body is walking \
+                     a FORCED (scripted) route -- RealEntity+596 latch (sub_449ED0)",
+                    self.level_name
+                );
+                return false;
+            }
+            // ЗАМЕНА: у оригинала позиция сущности — это и есть позиция мувера (мувер пишет её
+            // каждый тик), тело остаётся там, куда дошло. Порт держит живую позу ходьбы на
+            // [`ActiveMovement::body`] — прежде чем строить новую ходьбу, впишем её в placement,
+            // иначе новый маршрут поедет от СТАРТА старого.
+            let replaced = self.active_movements.remove(slot);
+            if let Some(placement) = self.try_body_mut(index) {
+                placement.position = replaced.body.position().to_array();
+                placement.facing_degrees = replaced.body.facing().to_degrees();
+                if let Some(hex) = replaced.body.reached_hex() {
+                    placement.hex = hex;
+                }
+            }
             let who = self
                 .try_body(index)
                 .map_or("?", |placement| placement.sys_name.as_str());
-            let walker = self
-                .active_movement
-                .as_ref()
-                .map_or(usize::MAX, |active| active.index);
             eprintln!(
-                "kdr level {}: script walk of #{index} {who:?} queued behind walker #{walker} \
-                 (one movement slot; plays when the slot frees)",
+                "kdr level {}: move order for #{index} {who:?} REPLACES its own walking route \
+                 (per-body mover, sub_449ED0/sub_448EA0)",
                 self.level_name
             );
-            self.pending_script_moves.push_back(PendingScriptMove {
-                body: index,
-                path: path.to_vec(),
-                mask,
-            });
-            return true;
         }
-        self.active_movement = Some(ActiveMovement {
+        self.active_movements.push(ActiveMovement {
             index,
             body,
             camera_follows,
@@ -20155,6 +20205,7 @@ impl GameScene {
             zone_damage,
             fire_billed_hexes: 0,
             run_accuracy,
+            mask,
         });
         // ⭐ п.31 аудита (§A8): старт НЕ-стрелковой активности — `ActivityStatusSender`
         // кладёт в флаги слово `1` (`sub_583B20`), биты «снова та же цель»/«попал» и счётчик
@@ -20216,12 +20267,16 @@ impl GameScene {
         }
     }
 
-    /// M5.5b: advances [`Self::active_movement`] by `dt` real seconds -- [`Self::tick`]'s own
-    /// caller, every frame. Once the walk finishes ([`crate::logic::movement::MovingBody::is_arrived`]),
-    /// this updates the walked body's OWN [`PopulationPlacement`] (`hex`/`position`) to where it
-    /// ended up -- so occupancy/picking/a future overlay all see the body at its new spot, not its
-    /// stale spawn-time one -- and clears [`Self::active_movement`]. `facing_degrees` is likewise
-    /// refreshed to the mover's own final heading, converted back from radians.
+    /// M5.5b: advances every live walk in [`Self::active_movements`] by `dt` real seconds --
+    /// [`Self::tick`]'s own caller, every frame. ⭐ п.2-бис: насос итерирует КАЖДУЮ пер-тельную
+    /// ходьбу, как кадр оригинала тикает мувер КАЖДОЙ сущности (`Person::update` `sub_44AF50`
+    /// → `sub_4507D0` → `sub_4501A0` по всем телам); до этого порт держал один слот на сцену.
+    /// Once a walk finishes ([`crate::logic::movement::MovingBody::is_arrived`]),
+    /// [`Self::complete_walk`] updates the walked body's OWN [`PopulationPlacement`]
+    /// (`hex`/`position`) to where it ended up -- so occupancy/picking/a future overlay all see
+    /// the body at its new spot, not its stale spawn-time one -- and drops the walk.
+    /// `facing_degrees` is likewise refreshed to the mover's own final heading, converted back
+    /// from radians.
     ///
     /// M5.7: the walker's LIVE movement-point balance
     /// ([`crate::logic::movement::MovingBody::mp_remaining`]) is written back into its own
@@ -20233,31 +20288,7 @@ impl GameScene {
     /// out (`crate::logic::movement`'s own module doc); either way the body's `hex`/`position` end
     /// up wherever it actually STOPPED ([`crate::logic::movement::MovingBody::reached_hex`]), not at
     /// the route's nominal end.
-    /// ⭐ п.2: размотка очереди скриптовых ходьб ([`Self::pending_script_moves`]) —
-    /// стартует голову, пока слот свободен и очередь непуста. Запись, чей старт
-    /// провалился (гейты на ПОП-момент: тело умерло и т.п.), выбрасывается с записью в
-    /// лог; её акт увидит «не идёт» ([`Self::script_move_running`]) и корректно
-    /// завершится (`script_move_finish` вернёт позу). Зовётся из головы
-    /// [`Self::advance_active_movement`] — тот же насос, которым доигрывается сама
-    /// ходьба.
-    fn start_pending_script_move(&mut self) {
-        while self.active_movement.is_none() {
-            let Some(pending) = self.pending_script_moves.pop_front() else {
-                return;
-            };
-            if !self.start_move_along(pending.body, &pending.path, pending.mask) {
-                eprintln!(
-                    "kdr level {}: queued script walk of body #{} dropped at start -- the \
-                     gates refused it now",
-                    self.level_name, pending.body
-                );
-            }
-        }
-    }
-
     fn advance_active_movement(&mut self, dt: f32) {
-        // ⭐ п.2: освободившийся слот тут же занимает голова скриптовой очереди.
-        self.start_pending_script_move();
         // ⭐ KDR-147 (`ReactionDrv`, `sub_5BFE50`-тик ≙ `sub_5C0030`'s slot-1): очередь
         // реакции ест кадры ДО всякого продвижения — в том числе ПОСЛЕ того, как гейт
         // KDR-83 уже закрыл активность (у оригинала refusal доходит до шага лишь после
@@ -20266,24 +20297,29 @@ impl GameScene {
         if self.advance_walk_reaction() {
             return;
         }
-        let Some(active) = self.active_movement.as_mut() else {
-            return;
-        };
-        active.body.advance(dt);
-        let index = active.index;
-        let live_mp = active.body.mp_remaining();
-        let arrived = active.body.is_arrived();
-        if let Some(placement) = self.try_body_mut(index) {
-            if placement.current_mp.is_some() {
-                placement.current_mp = Some(live_mp);
+        let mut slot = 0usize;
+        while slot < self.active_movements.len() {
+            let Some(active) = self.active_movements.get_mut(slot) else {
+                break;
+            };
+            active.body.advance(dt);
+            let index = active.index;
+            let walker = index;
+            let live_mp = active.body.mp_remaining();
+            let arrived = active.body.is_arrived();
+            if let Some(placement) = self.try_body_mut(index) {
+                if placement.current_mp.is_some() {
+                    placement.current_mp = Some(live_mp);
+                }
             }
-        }
-        if !arrived {
-            // ⭐ KDR-144 «давить врагов» / «доехал и встал»: на каждой ВОШЕДШЕЙ клетке носитель
-            // проверяет клетки стопы ([`Self::crush_enemies_under`] ≙ PassDrv): враги гибнут,
-            // не-давимое тело (мирный/техника) под стопой останавливает машину — маршрут
-            // обрывается тем же финишем, что и обнаружение врага.
-            if let Some(active) = self.active_movement.as_ref() {
+            if !arrived {
+                // ⭐ KDR-144 «давить врагов» / «доехал и встал»: на каждой ВОШЕДШЕЙ клетке носитель
+                // проверяет клетки стопы ([`Self::crush_enemies_under`] ≙ PassDrv): враги гибнут,
+                // не-давимое тело (мирный/техника) под стопой останавливает машину — маршрут
+                // обрывается тем же финишем, что и обнаружение врага.
+                let Some(active) = self.active_movements.get(slot) else {
+                    break;
+                };
                 let crossed = active.body.hexes_traveled();
                 if crossed != active.gated_hexes {
                     let walker = active.index;
@@ -20302,7 +20338,7 @@ impl GameScene {
                             self.level_name
                         );
                         self.halt_walk_at_hex(walker, live_hex, position, facing);
-                        return;
+                        continue;
                     }
                     // ⭐ KDR-50 ≙ тик опасной зоны `PassDrv` (слот 3 `sub_5BF2B0`): на каждом
                     // ВОШЕДШЕМ шаге маршрута тело смотрит клетку под собой (`cell+0x2C`) и
@@ -20311,21 +20347,36 @@ impl GameScene {
                     // частотой кадров, а шагам сквозь огонь нужна строгая пошаговость.
                     if crossed != fire_asked {
                         self.scorch_walker_on_fire(walker, live_hex, zone_damage);
-                        if let Some(active) = self.active_movement.as_mut() {
+                        if let Some(active) = self.active_movements.get_mut(slot) {
                             active.fire_billed_hexes = crossed;
                         }
                     }
                 }
+                // ⭐ KDR-83: the walk goes on -- but the chain's slot-2 question is asked once per
+                // ENTERED hex, exactly where `sub_5BBA40` asks it (bill first, then ask), and a
+                // newly seen hostile closes the activity the same way a refused step does.
+                // ⭐ п.2-бис: вопрос задаётся ЭТОЙ ходьбе (`walker`), не «единственному слоту».
+                if self.interrupt_walk_on_new_enemy(walker) {
+                    // активность закрыта гейтом — слот освободился, не двигаем его
+                    continue;
+                }
+                slot += 1;
+                continue;
             }
-            // ⭐ KDR-83: the walk goes on -- but the chain's slot-2 question is asked once per
-            // ENTERED hex, exactly where `sub_5BBA40` asks it (bill first, then ask), and a
-            // newly seen hostile closes the activity the same way a refused step does.
-            self.interrupt_walk_on_new_enemy();
-            return;
+            let active = self.active_movements.remove(slot);
+            self.complete_walk(active, live_mp);
+            // следующий ходок съехал в этот же слот — не двигаем
         }
-        let Some(active) = self.active_movement.as_ref() else {
-            return;
-        };
+    }
+
+    /// ⭐ п.2-бис: хвост ПРИБЫТИЯ одной ходьбы — то, что до единого слота было телом
+    /// [`Self::advance_active_movement`]. Выделен, потому что насос теперь итерирует
+    /// пер-тельные ходьбы и хвост зовётся на КАЖДОЙ прибывшей (одним кадром могут
+    /// прибыть несколько). Порядок внутри — прежний, пофамильно: счётчики гейтов,
+    /// необследуемая ходьба в лог, код 7, финальный огонь, штраф бега, стоп-кадр,
+    /// трасса, позиция, пассажиры, разворот, слои, боевой режим, отложенные подходы.
+    fn complete_walk(&mut self, active: ActiveMovement, live_mp: i32) {
+        let index = active.index;
         let final_position = active.body.position();
         let final_facing = active.body.facing();
         let final_hex = active
@@ -20333,7 +20384,7 @@ impl GameScene {
             .reached_hex()
             .or_else(|| self.try_body(index).map(|p| p.hex));
         // ⭐ KDR-50: финальный шаг маршрута — тоже шаг. Гейт огня живёт в `!arrived`-ветке,
-        // а кадр прибытия туда не доходит: счётчики снимаем ДО обнуления активности.
+        // а кадр прибытия туда не доходит: счётчики снимаем ДО сброса активности.
         let fire_crossed = active.body.hexes_traveled();
         let fire_asked = active.fire_billed_hexes;
         let zone_damage = active.zone_damage;
@@ -20351,7 +20402,7 @@ impl GameScene {
                 self.level_name, final_hex, final_position.x, final_position.y,
             );
         }
-        self.active_movement = None;
+        // ⭐ п.2-бис: ходьба уже снята с вектора вызывающим — здесь только её хвост.
         // ⭐ KDR-131 волна F2.1 (G5): движение доиграло — на ПУСТОМ балансе это код `7`
         // «кончились мувпоинты» (`sub_5AD6D0(this+8, 7)`): завершение хода — событие
         // активности, а не вывод узла из `can_act`. Компьютерным телам — у ходока-игрока
@@ -20383,7 +20434,7 @@ impl GameScene {
         // -- record it so the NEXT `Self::render` pushes exactly one `Action::Stay` request
         // (`Self::just_stopped_movement`'s own doc), the same way it already pushes one for a body
         // that just STARTED walking (`Self::active_movement_action`).
-        self.just_stopped_movement = Some(index);
+        self.just_stopped_movements.push(index);
         // ⭐ Телеметрия headless-прогона: ходьба ЗАКОНЧИЛАСЬ (дошёл или ОД кончились).
         self.note_trace(
             "walk_end",
@@ -20427,8 +20478,8 @@ impl GameScene {
         // ⭐ Блок C, гейт 4: подход завершён. В оригинале это слот 6 `EntityUseManager`
         // (`sub_56FD70`), который висит на завершении `MoveActivity` -- здесь то же место в тех же
         // терминах порта. Отложенная торговля снимается, чем бы ни кончился подход (одна цель --
-        // один клик), но только если дошёл ИМЕННО тот боец: `Self::active_movement` -- один слот на
-        // всю сцену, и по нему же ходит ИИ.
+        // один клик), но только если дошёл ИМЕННО тот боец — пер-тельный слот ходьбы
+        // (`Self::active_movements`), чужие ходьбы этот хвост не трогает.
         if self
             .pending_use
             .is_some_and(|pending| pending.actor == index)
@@ -20520,18 +20571,24 @@ impl GameScene {
     /// [`Self::may_react_at`] (`sub_528110`), and those who pass open the queue
     /// ([`Self::walk_reaction`]) the walk pump then discharges one shot per frame. The stop
     /// itself is `OpponentViewDrv`'s doing and stays as it was.
-    fn interrupt_walk_on_new_enemy(&mut self) {
-        let Some(active) = self.active_movement.as_ref() else {
-            return;
+    /// ⭐ п.2-бис: гейт спрашивается у КОНКРЕТНОГО ходока (`walker`), как слот-2 цепочки
+    /// спрашивается у конкретной активности. Возврат — закрыл ли гейт ходьбу (насос
+    /// тогда не двигает слот). `false` — «идёт дальше».
+    fn interrupt_walk_on_new_enemy(&mut self, walker: usize) -> bool {
+        let Some(active) = self
+            .active_movements
+            .iter()
+            .find(|active| active.index == walker)
+        else {
+            return false;
         };
         if !active.interruptible {
-            return;
+            return false;
         }
         let crossed = active.body.hexes_traveled();
         if crossed == active.gated_hexes {
-            return;
+            return false;
         }
-        let walker = active.index;
         let live_hex = active
             .body
             .reached_hex()
@@ -20544,10 +20601,14 @@ impl GameScene {
         let spotted =
             self.hostiles_in_sight_of_walk(walker, live_hex, live_position, live_facing, &known);
         let Some(enemy) = spotted.first().copied() else {
-            if let Some(active) = self.active_movement.as_mut() {
+            if let Some(active) = self
+                .active_movements
+                .iter_mut()
+                .find(|active| active.index == walker)
+            {
                 active.gated_hexes = crossed;
             }
-            return;
+            return false;
         };
         // ⭐ п.31 аудита (§A8): то же событие первой встречи слышит и `VisSndPlayer` ХОДОКА
         // (`sub_583BF0`; в оригинале — переход ячейки его СОБСТВЕННОЙ строки матрицы). Любая
@@ -20579,8 +20640,9 @@ impl GameScene {
         // ⭐ KDR-147: `MarkerObserver`'s feed (`sub_5C0100`) at the same gate — every newly
         // seen hostile runs the readiness question (`sub_528110`, [`Self::may_react_at`]);
         // those who pass open the reaction queue, the walk pump discharges it one shot per
-        // frame ([`Self::advance_walk_reaction`]). One queue at a time: the port has one
-        // mover, so at most one move activity — and one `ReactionDrv` — can be in flight.
+        // frame ([`Self::advance_walk_reaction`]). ⭐ п.2-бис: очередь по-прежнему ОДНА
+        // на сцену (не пер-тельная): реакция — очередь выстрелов, а у порта одна
+        // стрелковая активность, как одна `ReactionDrv`-очередь доигрывается кадрами.
         if self.walk_reaction.is_none() {
             let ready: Vec<usize> = spotted
                 .iter()
@@ -20609,6 +20671,7 @@ impl GameScene {
             }
         }
         self.interrupt_walk_at_hex(walker, enemy, live_hex);
+        true
     }
 
     /// ⭐ **KDR-147** — вопрос готовности реактора, `sub_528110(walker, marker)` в оригинале.
@@ -20918,9 +20981,15 @@ impl GameScene {
     /// would have cost is never billed. The enemy icon lights the same frame: the parked body's
     /// placement now carries the detection hex, and [`Self::icon_frame`] answers from live data.
     fn interrupt_walk_at_hex(&mut self, walker: usize, enemy: usize, hex: usize) {
-        let Some(active) = self.active_movement.take() else {
+        // ⭐ п.2-бис: снимается ходьба ИМЕННО ЭТОГО ходока — пер-тельный слот.
+        let Some(slot) = self
+            .active_movements
+            .iter()
+            .position(|active| active.index == walker)
+        else {
             return;
         };
+        let active = self.active_movements.remove(slot);
         // ⭐ KDR-147/D19: обрыв ходьбы замеченным врагом — ТОЖЕ завершение активности
         // (`sub_5BB8B0`/`sub_5BBA40` закрывают её на отказе, слот 1 срабатывает с `a3 == 0`):
         // штраф по вошедшим НА МОМЕНТ ОБРЫВА гексам, ровно один раз.
@@ -21040,7 +21109,7 @@ impl GameScene {
                 final_position[0], final_position[1]
             ),
         );
-        self.just_stopped_movement = Some(walker);
+        self.just_stopped_movements.push(walker);
         if let Some(placement) = self.try_body_mut(walker) {
             placement.position = final_position;
             placement.hex = hex;
@@ -21170,16 +21239,19 @@ impl GameScene {
     /// (`GraphHuman`), у сущности одно место, и пересобирать нечего. Значит порт обязан заново
     /// сообщить рендеру то, что и так знает.
     fn all_body_transforms(&self) -> Vec<(usize, [f32; 3], f32)> {
-        let walker = self.active_movement_transform();
+        // ⭐ п.2-бис: идущих тел несколько — живая поза каждого берётся из ЕГО ходьбы.
+        let walkers: std::collections::BTreeMap<usize, ([f32; 3], f32)> = self
+            .active_movement_transforms()
+            .into_iter()
+            .map(|(index, position, facing)| (index, (position, facing)))
+            .collect();
         self.body_numbers()
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
                 // Идущее тело живёт на своём ходоке, а не на размещении — то же правило, что у
                 // кольца выделения ([`Self::entity_world_position`]).
-                if let Some((walking, position, facing)) = walker {
-                    if walking == index {
-                        return Some((drawn, position, facing));
-                    }
+                if let Some((position, facing)) = walkers.get(&index) {
+                    return Some((drawn, *position, *facing));
                 }
                 let placement = self.try_body(index)?;
                 Some((drawn, placement.position, placement.facing_degrees))
@@ -21443,26 +21515,44 @@ impl GameScene {
             .collect()
     }
 
-    /// M5.5b: `(entity number, world position, facing degrees)` of whoever
-    /// [`Self::active_movement`] is currently walking, for a caller (the live render loop's own
-    /// GPU-transform push, or a capture/test driving the same thing without a window) to feed into
-    /// [`crate::level::gpu::GpuLevel::set_character_transform_override`]. `None` whenever nobody is
+    /// M5.5b: `(entity number, world position, facing degrees)` triples of EVERY body currently
+    /// walking ([`Self::active_movements`] — ⭐ п.2-бис: пер-тельные ходьбы, как муверы
+    /// оригинала на сущностях), for a caller (the live render loop's own GPU-transform push, or
+    /// a capture/test driving the same thing without a window) to feed into
+    /// [`crate::level::gpu::GpuLevel::set_character_transform_override`]. Empty when nobody is
     /// walking.
     #[must_use]
-    pub fn active_movement_transform(&self) -> Option<(usize, [f32; 3], f32)> {
-        let active = self.active_movement.as_ref()?;
-        Some((
-            active.index,
-            active.body.position().to_array(),
-            active.body.facing().to_degrees(),
-        ))
+    pub fn active_movement_transforms(&self) -> Vec<(usize, [f32; 3], f32)> {
+        self.active_movements
+            .iter()
+            .map(|active| {
+                (
+                    active.index,
+                    active.body.position().to_array(),
+                    active.body.facing().to_degrees(),
+                )
+            })
+            .collect()
     }
 
-    /// M5.5c: `(entity number, action)` of whoever [`Self::active_movement`] is currently
-    /// walking, for a caller to feed into
-    /// [`crate::level::gpu::GpuLevel::set_character_action_override`] the same frame it pushes
-    /// [`Self::active_movement_transform`] -- `crate::logic::movement::action_for`'s own table,
-    /// applied to this walker's live [`crate::logic::movement::MovingBody::progress`].
+    /// M5.5b, единственный ходок: [`Self::active_movement_transforms`]'s FIRST entry — самая
+    /// ранняя по старту ходьба. Оставлен для ответов «кто-то идёт и где он» одним значением
+    /// (`None` — никто не идёт); рендер и конусы пользуются множественной версией.
+    #[must_use]
+    pub fn active_movement_transform(&self) -> Option<(usize, [f32; 3], f32)> {
+        self.active_movements.first().map(|active| {
+            (
+                active.index,
+                active.body.position().to_array(),
+                active.body.facing().to_degrees(),
+            )
+        })
+    }
+
+    /// M5.5c: `(entity number, action)` of EVERY body currently walking, for a caller to feed
+    /// into [`crate::level::gpu::GpuLevel::set_character_action_override`] the same frame it
+    /// pushes [`Self::active_movement_transforms`] -- `crate::logic::movement::action_for`'s own
+    /// table, applied to each walker's live [`crate::logic::movement::MovingBody::progress`].
     ///
     /// M5.8: `gait` is the WALKING BODY's own live [`PopulationPlacement::gait`], so a body put into
     /// [`movepoints::Gait::Run`] actually plays the species matrix's `Run` row rather than its
@@ -21474,31 +21564,45 @@ impl GameScene {
     /// (impossible in practice: у слота, выданного обходом, тело есть по построению), rather
     /// than dropping the action entirely -- a walking body must always be given SOME action to play.
     ///
-    /// `None` whenever nobody is walking, same as [`Self::active_movement_transform`].
+    /// Empty when nobody is walking, same as [`Self::active_movement_transforms`].
     #[must_use]
-    pub fn active_movement_action(&self) -> Option<(usize, Action)> {
-        let active = self.active_movement.as_ref()?;
-        let gait = self
-            .try_body(active.index)
-            .map_or(movepoints::Gait::Walk, |placement| placement.gait);
-        Some((
-            active.index,
-            movement::action_for(active.body.progress(), gait),
-        ))
+    pub fn active_movement_actions(&self) -> Vec<(usize, Action)> {
+        self.active_movements
+            .iter()
+            .map(|active| {
+                let gait = self
+                    .try_body(active.index)
+                    .map_or(movepoints::Gait::Walk, |placement| placement.gait);
+                (
+                    active.index,
+                    movement::action_for(active.body.progress(), gait),
+                )
+            })
+            .collect()
     }
 
-    /// M5.5c: consumes [`Self::just_stopped_movement`] -- `Some((index, Action::Stay))` exactly
-    /// once, the frame after a walk this scene was driving actually ends, `None` every other call.
-    /// A caller (the live render loop, or a capture/test driving the same thing) pushes this into
+    /// M5.5c, единственный ходок: [`Self::active_movement_actions`]'s FIRST entry.
+    #[must_use]
+    pub fn active_movement_action(&self) -> Option<(usize, Action)> {
+        self.active_movement_actions().into_iter().next()
+    }
+
+    /// M5.5c: consumes [`Self::just_stopped_movements`] -- `Some((index, Action::Stay))` exactly
+    /// once per body that stopped, the frame after a walk this scene was driving actually ends,
+    /// `None` every other call. A caller (the live render loop, or a capture/test driving the same
+    /// thing) pushes this into
     /// [`crate::level::gpu::GpuLevel::set_character_action_override`] whenever it is `Some`, so the
     /// body that just arrived actually stops replaying its `Action::Walk` pool
-    /// ([`Self::just_stopped_movement`]'s own doc explains why one explicit push is required here,
+    /// ([`Self::just_stopped_movements`]'s own doc explains why one explicit push is required here,
     /// unlike [`Self::active_movement_transform`]'s position, which stays put on its own once
-    /// pushed).
+    /// pushed). ⭐ п.2-бис: очередь FIFO — несколькими остановками одного кадра выдаётся
+    /// по одному на вызов.
     pub fn take_stopped_movement_action(&mut self) -> Option<(usize, Action)> {
-        self.just_stopped_movement
-            .take()
-            .map(|index| (index, Action::Stay))
+        if self.just_stopped_movements.is_empty() {
+            None
+        } else {
+            Some((self.just_stopped_movements.remove(0), Action::Stay))
+        }
     }
 
     /// ⭐ **Единственный сборщик всего, что кадр отдаёт телам в рендер** — и единственное место,
@@ -21537,9 +21641,15 @@ impl GameScene {
     /// выпадает: рисовать нечего, и слепой пуш в чужой слот — как раз то, чем этот дефект был.
     fn take_character_pushes(&mut self) -> CharacterPushes {
         let facing = self.take_facing_changes();
-        let walker = self.active_movement_transform();
-        let walking = self.active_movement_action();
-        let stopped = self.take_stopped_movement_action();
+        // ⭐ п.2-бис: ходоков несколько — трансформы и клипы ВСЕХ живых ходьб, стоп-кадры
+        // всех остановившихся этим кадром.
+        let walkers = self.active_movement_transforms();
+        let walking = self.active_movement_actions();
+        let stopped: Vec<(usize, Action)> = self
+            .just_stopped_movements
+            .drain(..)
+            .map(|index| (index, Action::Stay))
+            .collect();
         // ⭐ P7 (KDR-147): выстрел и бросок приходят УЖЕ С выбранным вариантом — жребий
         // (`note_action_played`) крутанулся в момент заказа, там же, где дедлайн активности.
         // Второй жребий здесь перекатывал бы вариант (ячейки `Shoot`/`ShootRecoil` ретриггерятся)
@@ -21570,7 +21680,7 @@ impl GameScene {
         CharacterPushes {
             transforms: facing
                 .into_iter()
-                .chain(walker)
+                .chain(walkers)
                 .filter_map(|(index, position, facing_degrees)| {
                     Some((self.drawn_body(index)?, position, facing_degrees))
                 })
@@ -21683,7 +21793,7 @@ impl GameScene {
     /// M5.5b: whether a body is currently walking ([`Self::active_movement`]).
     #[must_use]
     pub fn is_moving(&self) -> bool {
-        self.active_movement.is_some()
+        !self.active_movements.is_empty()
     }
 
     /// M5.8: `sub_545F70` applied to ONE placed body -- request a gait, get back what that body's
@@ -22792,8 +22902,8 @@ impl GameScene {
     /// only be asserted as `4 == 4` against a field nothing was able to write.
     #[must_use]
     pub fn debug_active_route_price(&self) -> Option<i32> {
-        self.active_movement
-            .as_ref()
+        self.active_movements
+            .first()
             .map(|active| active.body.mp_per_hex())
     }
 
@@ -30836,7 +30946,7 @@ impl GameScene {
     /// `None` — сейчас никто не идёт.
     #[doc(hidden)]
     pub fn debug_active_walk_position(&self) -> Option<(usize, [f32; 3], f32)> {
-        let active = self.active_movement.as_ref()?;
+        let active = self.active_movements.first()?;
         Some((
             active.index,
             active.body.position().to_array(),
@@ -34063,9 +34173,9 @@ impl GameScene {
             self.selected = None;
         }
         if self
-            .active_movement
-            .as_ref()
-            .is_some_and(|active| active.index == index)
+            .active_movements
+            .iter()
+            .any(|active| active.index == index)
         {
             // ⭐ KDR-116: смерть ПОСРЕДИ ХОДЬБЫ финализирует место ходока тем же хвостом,
             // каким его финализируют прибытие (`advance_active_movement`) и прерывание
@@ -34078,7 +34188,13 @@ impl GameScene {
             // `Grid::world_to_hex`. На многоуровневой карте протухший z кладёт лежащую
             // фигуру под приподнятую плиту соседнего уровня — «провалился под землю»
             // (скриншот владельца 2026-09-07).
-            let active = self.active_movement.take().expect("checked above");
+            // ⭐ п.2-бис: гибнет СВОЯ ходьба тела, не «слот сцены».
+            let slot = self
+                .active_movements
+                .iter()
+                .position(|active| active.index == index)
+                .expect("checked above");
+            let active = self.active_movements.remove(slot);
             let final_position = active.body.position();
             let final_facing = active.body.facing();
             let final_hex = self
@@ -34094,7 +34210,7 @@ impl GameScene {
                 }
             }
             self.set_body_facing(index, final_facing);
-            self.just_stopped_movement = Some(index);
+            self.just_stopped_movements.push(index);
         }
         // Split borrows: `die_over_hex` needs the body's own inventory, the scene's registry and
         // the scene's generator at once, and a whole-`self` method borrow cannot give all three.
@@ -36113,8 +36229,8 @@ impl GameScene {
     #[must_use]
     fn followed_body_position(&self, body: usize) -> Option<[f32; 3]> {
         let standing = || self.try_body(body).map(|placement| placement.position);
-        if let Some(active) = self.active_movement.as_ref() {
-            if active.index == body && active.camera_follows {
+        if let Some(active) = self.active_movements.iter().find(|a| a.index == body) {
+            if active.camera_follows {
                 return Some(active.body.position().to_array());
             }
         }
@@ -37397,10 +37513,8 @@ impl GameScene {
     /// идущее тело живёт на [`ActiveMovement::body`], а его [`PopulationPlacement::position`]
     /// дописывается только по концу ходьбы.
     fn entity_world_position(&self, index: usize) -> Option<[f32; 3]> {
-        if let Some(active) = self.active_movement.as_ref() {
-            if active.index == index {
-                return Some(active.body.position().to_array());
-            }
+        if let Some(active) = self.active_movements.iter().find(|a| a.index == index) {
+            return Some(active.body.position().to_array());
         }
         self.try_body(index).map(|placement| placement.position)
     }
@@ -39276,13 +39390,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// 7. `sub_5AD870(entity, path, 0x80020)` builds the activity —
     ///    [`Self::start_move_along`] with [`activity::MASK_MOVE_SCRIPT`].
     ///
-    /// ⚠️ **The port has ONE mover, the original has one per body.** A scripted walk therefore
-    /// replaces whatever [`Self::active_movement`] held, exactly as a second click already does
-    /// ([`ActiveMovement`]'s own doc). A `|` group that walks two bodies at once — `[ДАН]`
-    /// `__sys.act:458`, `(run(specops_2,27,31) | run(specops_3,24,31) | camfollow(specops_3))` —
-    /// therefore walks them one after another here, with the earlier one snapping to wherever it
-    /// had got to. That is a known divergence of the port's activity model, not of this verb, and
-    /// it is recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    /// ⭐ п.2-бис: ходьбы ПЕР-ТЕЛЬНЫЕ (как муверы оригинала на сущностях) — `|`-группа,
+    /// ходящая два тела разом (`[ДАН]` `_helen.act:23`, до шести `runz` одновременно),
+    /// идёт здесь ПАРАЛЛЕЛЬНО, без пошаговой очереди. Новый скриптовый заказ телу с живой
+    /// ходьбой заменяет её (слот 7 `sub_448EA0`); заказы разным телам не взаимодействуют.
     fn script_move(
         &mut self,
         sys_id: &str,
@@ -39382,20 +39493,17 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// ⭐ **Task D1.** ≙ `activity->isRunning()` in `PoL::MovePersonAct::update` (`0x633AB0`).
     ///
-    /// The port's single [`Self::active_movement`] stands in for the act's own `+64`: the walk this
-    /// act started is still going exactly while the mover is the one it started. A DIFFERENT body
-    /// having taken the mover over means this act's activity is gone, which is the same answer the
-    /// original gives once its own activity has stopped.
+    /// ⭐ п.2-бис: пер-тельный слот [`Self::active_movements`] стоит за актом `+64`: «идёт»
+    /// значит «у ЭТОГО тела есть живая ходьба». Замена ходьбы того же тела более новым заказом
+    /// видна акту как «идёт» (акт подождёт НОВУЮ ходьбу — расхождение с опросом собственной
+    /// цепочки `+64`, куда более старый акт увидел бы «не идёт»; на шипнутых данных перекрывающих
+    /// заказов одному телу нет).
     fn script_move_running(&self, body: usize) -> bool {
-        self.active_movement
-            .as_ref()
-            .is_some_and(|active| active.index == body)
-            // ⭐ п.2: стоящая в очереди ходьба тоже «идёт» — её акт обязан ждать старта,
-            // а не завершаться на первом же кадре (семантика `activity->isRunning()`).
-            || self
-                .pending_script_moves
-                .iter()
-                .any(|pending| pending.body == body)
+        // ⭐ п.2-бис: ходьба ПЕР-ТЕЛЬНАЯ — «идёт» значит «у этого тела есть живой слот».
+        // Очереди из п.2 больше нет: заказы разных тел идут параллельно, как у оригинала.
+        self.active_movements
+            .iter()
+            .any(|active| active.index == body)
     }
 
     /// ⭐ **Task D1.** ≙ the restore half of `PoL::MovePersonAct::update` (`0x633AB0`):
@@ -39476,10 +39584,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 placement.sys_name == sys_id && !placement.is_gone() && placement.corpse.is_none()
             })
             .map(|(number, _)| number)?;
-        if let Some(active) = self.active_movement.as_ref() {
-            if active.index == index {
-                return Some(active.body.position().to_array());
-            }
+        if let Some(active) = self.active_movements.iter().find(|a| a.index == index) {
+            return Some(active.body.position().to_array());
         }
         self.try_body(index).map(|placement| placement.position)
     }
@@ -39786,7 +39892,12 @@ impl GameScene {
         if !self.visibility_zones_on() {
             return Vec::new();
         }
-        let walker = self.active_movement_transform();
+        // ⭐ п.2-бис: идущих тел несколько — конус каждого едет по ЕГО живой позе.
+        let walkers: std::collections::BTreeMap<usize, ([f32; 3], f32)> = self
+            .active_movement_transforms()
+            .into_iter()
+            .map(|(index, position, facing)| (index, (position, facing)))
+            .collect();
         self.body_numbers()
             .filter_map(|index| {
                 // Гейт «нарисована»: перевод «размещение → рисуемое» знает только сцена.
@@ -39796,9 +39907,9 @@ impl GameScene {
                     return None; // гейт «не труп»
                 }
                 let (sight_radius, sight_angle) = placement.sight?;
-                let (position, facing_degrees) = match walker {
-                    Some((walking, position, facing)) if walking == index => (position, facing),
-                    _ => (placement.position, placement.facing_degrees),
+                let (position, facing_degrees) = match walkers.get(&index) {
+                    Some((position, facing)) => (*position, *facing),
+                    None => (placement.position, placement.facing_degrees),
                 };
                 let inner_radius = match placement.section {
                     Section::People => vision::PERSON_INNER_RADIUS,
@@ -45580,7 +45691,7 @@ impl AiWorld for GameScene {
             // `sub_5B8750` не различает, какой в нём; см. [`Self::activity_owner`].
             // B0.1: по-прежнему НЕ `player_input_locked` -- тот спрашивает и чей ход, что
             // для ИИ всегда ложно и морозил бы каждую компьютерную сторону.
-            previous_action_busy: self.activity_owner() == Some(body),
+            previous_action_busy: self.activity_of_body(body),
             // Move points left. See `ai_node::Inputs::can_act`'s own warning about this standing in
             // for two different questions of the original.
             can_act: placement.current_mp.unwrap_or(0) > 0,
@@ -47885,9 +47996,12 @@ impl GpuScene for GameScene {
         let current_key = GridOverlayKey {
             anchor: self.overlay_anchor_hex(),
             cursor: self.cursor_target_hex(),
+            // ⭐ п.2-бис: ключ кэша слоя — живая ходьба (первая по старту); ходьб
+            // несколько, но слой маршрута меняет только показанная (`path_shown`)
+            // ходьба игрока, а она в бою одна.
             walk: self
-                .active_movement
-                .as_ref()
+                .active_movements
+                .first()
                 .map(|active| (active.index, active.body.hexes_traveled())),
         };
         if self.grid_overlay.as_ref().map(|(key, _)| *key) != Some(current_key) {
@@ -59253,6 +59367,155 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ п.2-бис: обычный заказ (слово игрока, `0x8FBB`) телу B во время СКРИПТОВОЙ
+    /// ходьбы тела A НЕ убивает чужую ходьбу — слоты ПЕР-ТЕЛЬНЫЕ, как муверы оригинала
+    /// на сущностях ([ДИЗ sub_449ED0]: мувер хранится в `RealEntity+44` КАЖДОГО тела).
+    /// До п.2-бис один слот сцены означал: заказ B молча затирал ходьбу A.
+    #[test]
+    fn a_player_order_during_another_bodys_script_walk_kills_nothing() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let walkers: Vec<usize> = scene
+            .bodies()
+            .filter(|(_, placement)| {
+                placement.section == Section::People
+                    && placement.movement.is_some()
+                    && placement.walk_speed.is_some()
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let Some((a, b)) = walkers.first().copied().zip(walkers.get(1).copied()) else {
+            panic!("h_house must place two walkable people");
+        };
+        let sealed = scene
+            .sealed_grid
+            .clone()
+            .expect("h_house ships a walkable grid");
+        let far = |from: usize| -> Vec<usize> {
+            let field = PassField::compute(&sealed, from, |_| None);
+            let target = (0..sealed.hexes.len())
+                .filter(|&hex| hex != from)
+                .filter_map(|hex| field.distance(hex).map(|hops| (hops, hex)))
+                .max_by_key(|&(hops, hex)| (hops, hex))
+                .expect("some hex is reachable")
+                .1;
+            field.path_to(&sealed, target).expect("a route exists")
+        };
+        let route_a = far(scene.body(a).hex);
+        let route_b = far(scene.body(b).hex);
+
+        // Скриптовая ходьба тела A (forced, 0x80020) — идёт.
+        assert!(scene.start_move_along(a, &route_a, activity::MASK_MOVE_SCRIPT));
+        // 30 тиков (секунда) — заведомо за фазой доворота на первый шаг.
+        for _ in 0..30 {
+            scene.advance_active_movement(1.0 / 30.0);
+        }
+        let mid_a = scene
+            .active_movement_transforms()
+            .iter()
+            .find(|(index, _, _)| *index == a)
+            .expect("A is walking mid-route")
+            .1;
+
+        // Заказ игрока телу B ПОВЕРХ чужой скриптовой ходьбы — принимается, живёт РЯДОМ.
+        assert!(
+            scene.start_move_along(b, &route_b, activity::MASK_MOVE_PLAYER),
+            "a default order to a DIFFERENT body must be taken while a script walk runs"
+        );
+        for _ in 0..6 {
+            scene.advance_active_movement(1.0 / 30.0);
+        }
+        let walkers_now: std::collections::BTreeSet<usize> = scene
+            .active_movement_transforms()
+            .iter()
+            .map(|(index, _, _)| *index)
+            .collect();
+        assert!(
+            walkers_now.contains(&a) && walkers_now.contains(&b),
+            "both walks are alive TOGETHER (per-body slots), got {walkers_now:?}"
+        );
+        // Ходьба A не просто «числится» — она ПРОДОЛЖАЛА двигаться после заказа B.
+        let later_a = scene
+            .active_movement_transforms()
+            .iter()
+            .find(|(index, _, _)| *index == a)
+            .expect("A is still walking")
+            .1;
+        assert!(
+            (later_a[0] - mid_a[0]).abs() > 1e-3 || (later_a[1] - mid_a[1]).abs() > 1e-3,
+            "A's walk must keep advancing through B's order (was {mid_a:?}, now {later_a:?})"
+        );
+    }
+
+    /// ⭐ п.2-бис, лэтч `RealEntity+596` ([ДИЗ sub_449ED0/sub_448EA0]): обычный заказ ТОМУ ЖЕ
+    /// телу во время его СКРИПТОВОЙ (принуждённой) ходьбы — ОТКАЗ: слот 8 при поднятом лэтче
+    /// не создаёт мувер вовсе, катсцену кликом не перебить. Скриптовая ходьба выживает.
+    #[test]
+    fn a_default_order_cannot_displace_a_forced_walk_of_the_same_body() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = scene
+            .bodies()
+            .find(|(_, placement)| {
+                placement.section == Section::People
+                    && placement.movement.is_some()
+                    && placement.walk_speed.is_some()
+            })
+            .map(|(index, _)| index)
+            .expect("h_house places a walkable person");
+        let sealed = scene
+            .sealed_grid
+            .clone()
+            .expect("h_house ships a walkable grid");
+        let start = scene.body(body).hex;
+        let field = PassField::compute(&sealed, start, |_| None);
+        let target = (0..sealed.hexes.len())
+            .filter(|&hex| hex != start)
+            .filter_map(|hex| field.distance(hex).map(|hops| (hops, hex)))
+            .max_by_key(|&(hops, hex)| (hops, hex))
+            .expect("some hex is reachable")
+            .1;
+        let route = field.path_to(&sealed, target).expect("a route exists");
+
+        assert!(scene.start_move_along(body, &route, activity::MASK_MOVE_SCRIPT));
+        for _ in 0..30 {
+            scene.advance_active_movement(1.0 / 30.0);
+        }
+        let mid = scene
+            .active_movement_transforms()
+            .iter()
+            .find(|(index, _, _)| *index == body)
+            .expect("the scripted walk runs")
+            .1;
+
+        assert!(
+            !scene.start_move_along(body, &route, activity::MASK_MOVE_PLAYER),
+            "a DEFAULT order against a FORCED walk of the same body is a no-op (latch +596)"
+        );
+        assert!(
+            scene
+                .active_movement_transforms()
+                .iter()
+                .any(|(index, _, _)| *index == body),
+            "the forced walk survived the refused order"
+        );
+        for _ in 0..6 {
+            scene.advance_active_movement(1.0 / 30.0);
+        }
+        let later = scene
+            .active_movement_transforms()
+            .iter()
+            .find(|(index, _, _)| *index == body)
+            .expect("the scripted walk still runs")
+            .1;
+        assert!(
+            (later[0] - mid[0]).abs() > 1e-3 || (later[1] - mid[1]).abs() > 1e-3,
+            "the scripted walk keeps advancing after the refused default order"
+        );
+    }
+
     /// ⭐ `PathShowDrv::ctor` (`0x5C0190`) reached the way the game reaches it: a left click on a
     /// hex, with the mouse moving between the press and the release.
     ///
@@ -63878,12 +64141,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ⚠️ **The shipped campaign is replaced by an empty one first, and that is not cosmetic.**
     /// Since task D1 the verbs `walk`/`run` really move bodies, and `h_house`'s own opening scene
     /// (`__sys.act:449`, `first_scene_act`) contains three `run(...)` calls that fire on the first
-    /// frames of the level. This port has ONE mover for the whole scene
-    /// (`GameScene::active_movement`), so a scripted run STARTED HERE would take the mover -- and
-    /// the camera take with it -- away from the walk these two tests are about, which is exactly
-    /// what it did the first time D1 was run against the full `--lib`. The divergence itself is
-    /// recorded in `oracle/KNOWN_DIVERGENCES.md`; what the helper needs is a level where nothing
-    /// else competes for the mover.
+    /// frames of the level. Since п.2-бис ходьбы пер-тельные и скриптовый `run` больше не
+    /// отбирает чужой слот; пустая кампания остаётся потому, что сцена-открытие `h_house`
+    /// (`__sys.act:449`, `first_scene_act`) всё ещё двигает СВОИ тела и добавляет камере
+    /// посторонние ве́зды — тесту нужна тишина вокруг одной ходьбы.
     fn start_a_long_watched_walk(scene: &mut GameScene) -> Option<usize> {
         crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
             Vec::new(),
@@ -63959,8 +64220,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             if armed != previous_arm {
                 previous_arm = armed;
                 let body = scene
-                    .active_movement
-                    .as_ref()
+                    .active_movements
+                    .first()
                     .expect("still walking")
                     .body
                     .position();
@@ -64551,7 +64812,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 scene.on_event(mouse_event(true), &mut ctx);
                 scene.on_event(UiEvent::RelativeMouseMotion { delta: (1.0, 0.0) }, &mut ctx);
                 scene.on_event(mouse_event(false), &mut ctx);
-                let Some(walk) = scene.active_movement.as_ref() else {
+                let Some(walk) = scene.active_movements.first() else {
                     continue;
                 };
                 if walk.body.path().last().copied() == Some(now) {
@@ -64661,8 +64922,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.on_event(mouse_event(false), &mut ctx);
 
         let walk = scene
-            .active_movement
-            .as_ref()
+            .active_movements
+            .first()
             .expect("клик по гексу обязан отправить бойца идти");
         assert_eq!(
             walk.body.path().last().copied(),
@@ -70168,11 +70429,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         for _ in 0..2000 {
             scene.advance_active_movement(16.0 / 1000.0);
-            if scene.active_movement.is_none() {
+            if scene.active_movements.is_empty() {
                 break;
             }
         }
-        assert!(scene.active_movement.is_none(), "маршрут доиграл");
+        assert!(scene.active_movements.is_empty(), "маршрут доиграл");
 
         // 10 горящих шагов => счётчик 10 => урон на 5-м и 10-м: два применения
         // `damage::route(4.0, flame)` — резист flame, как у взрыва (4.0, чтобы боец с
@@ -73723,12 +73984,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         for _ in 0..600 {
             scene.advance_active_movement(16.0 / 1000.0);
-            if scene.active_movement.is_none() {
+            if scene.active_movements.is_empty() {
                 break;
             }
         }
         assert!(
-            scene.active_movement.is_none(),
+            scene.active_movements.is_empty(),
             "поездка обязана закончиться за 600 тиков"
         );
         let jeep_hex = scene.body(jeep).hex;
@@ -74019,7 +74280,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         for _ in 0..600 {
             scene.advance_active_movement(16.0 / 1000.0);
-            if scene.active_movement.is_none() {
+            if scene.active_movements.is_empty() {
                 break;
             }
         }
@@ -74069,12 +74330,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         for _ in 0..600 {
             scene.advance_active_movement(16.0 / 1000.0);
-            if scene.active_movement.is_none() {
+            if scene.active_movements.is_empty() {
                 break;
             }
         }
         assert!(
-            scene.active_movement.is_none(),
+            scene.active_movements.is_empty(),
             "движение обязано закончиться"
         );
         assert!(
