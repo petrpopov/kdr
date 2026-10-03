@@ -1,0 +1,12 @@
+//! Тела: фракции, люди, опыт, импланты, отряд, реестр.
+pub mod alignment;
+pub mod carrier;
+pub mod experience;
+pub mod implants;
+pub mod levelup;
+pub mod observers;
+pub mod people;
+pub mod placement;
+pub mod registry;
+pub mod squad;
+pub mod unit_inv;
