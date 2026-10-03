@@ -1,29 +1,15 @@
-//! Помощники инвентаря с ПОБОЧНЫМИ ЭФФЕКТАМИ — тела `sub_5B6A90`,
-//! `sub_5B77E0`, `sub_5B7900`, `sub_5B5B70`, `sub_5B79E0` и `sub_5B4510` (аудит
-//! `2026-09-11-recon-contracts.md` §7.2 + Hex-Rays-тела из кэша `~/.cache/kdr-recon`,
-//! уровень [СЕГ] поверх [ПСК] спеки 2026-09-19 §3).
+//! Помощники инвентаря с ПОБОЧНЫМИ ЭФФЕКТАМИ: тела `sub_5B6A90`, `sub_5B77E0`, `sub_5B7900`, `sub_5B5B70`, `sub_5B79E0` и `sub_5B4510` (аудит `2026-09-11-recon-contracts.md` §7.2 + Hex-Rays-тела из кэша `~/.cache/kdr-recon`, [СЕГ] поверх [ПСК] спеки 2026-09-19 §3).
 //!
-//! Это НЕ чистые предикаты: каждый переносит операции над складом тела, которые движок
-//! вызывает ровно в исходных местах машины (`thinkBase`/`thinkAttack`/`thinkWeaponTake`/
-//! `thinkPatrol`/`thinkThingTake`), по одному разу на кадр. Чистая половина волны B —
-//! три ВИРТУАЛЬНЫХ компаратора оружия — живёт здесь же: [`WeaponComparator`], потому что
-//! у движка они передаются в `sub_5B77E0`/`sub_5B8460`/`sub_5B4510` одним vtable-аргументом.
+//! Это НЕ чистые предикаты: каждый переносит операции над складом тела, которые движок зовёт ровно в исходных местах машины (`thinkBase`/`thinkAttack`/`thinkWeaponTake`/`thinkPatrol`/`thinkThingTake`), по разу на кадр.
+//! Чистая половина — три ВИРТУАЛЬНЫХ компаратора оружия, [`WeaponComparator`]: у движка они приходят в `sub_5B77E0`/`sub_5B8460`/`sub_5B4510` одним vtable-аргументом.
 //!
-//! # Как тела дочитаны (и что это закрыло)
+//! # Как тела дочитаны
 //!
-//! Три компаратора — одна и та же форма `score(candidate) > score(kept)` над парой
-//! «оружие + его магазин», различие только в колонке score:
+//! Три компаратора — одна форма `score(candidate) > score(kept)` над парой «оружие + его магазин», различие в колонке score:
 //!
-//! * `sub_5B3B90` (FixedWeapon) — `sub_537FB0(info)` оружия и магазина, а `sub_537FB0` —
-//!   `*(info + 29)`, т.е. dword `+116` = **колонка `range`** (доказано в
-//!   [`super::ai_node::HexComparator::person_range`]: `dword_7042CC/7042D0` ← `"range"`).
-//!   Отсутствующий магазин (`sub_538050(item) == 0`) даёт только дальность ствола;
-//! * `sub_5B36A0` (AssaultWeapon) — `*(info + 100)` (`sub_537830` = `lea eax,[ecx+0x64]`) —
-//!   **колонка `basic_damage`** (та же пара индексов `dword_7042AC/7042B0`, что у
-//!   [`super::ai_node::AssaultArmament`]); тоже «ствол + магазин»;
-//! * `sub_5B4090` (PatrolWeapon) — сперва `sub_537FF0(предмет, 2)` с прижимом к заряженному
-//!   магазину (в порту [`super::shot::rounds_per_pull`]), при равенстве — счёт AssaultWeapon.
-//!   Предмет без магазина отвечает первым ключом 0 и падает на damage.
+//! * `sub_5B3B90` (FixedWeapon): `sub_537FB0(info)` оружия и магазина, а `sub_537FB0` — `*(info + 29)`, dword `+116` = **колонка `range`** (доказано в [`super::ai_node::HexComparator::person_range`]: `dword_7042CC/7042D0` ← `"range"`). Нет магазина (`sub_538050(item) == 0`) — только дальность ствола;
+//! * `sub_5B36A0` (AssaultWeapon): `*(info + 100)` (`sub_537830` = `lea eax,[ecx+0x64]`), **колонка `basic_damage`** (та же пара `dword_7042AC/7042B0`, что у [`super::ai_node::AssaultArmament`]); тоже «ствол + магазин»;
+//! * `sub_5B4090` (PatrolWeapon): сперва `sub_537FF0(предмет, 2)` с прижимом к заряженному магазину (в порту [`super::shot::rounds_per_pull`]), при равенстве счёт AssaultWeapon. Предмет без магазина отвечает первым ключом 0 и падает на damage.
 //!
 //! У всех трёх сравнение СТРОГОЕ: равный кандидат kept не вытесняет.
 
@@ -33,21 +19,18 @@ use super::death::{Group, Inventory};
 use super::items::{AmmoInfo, ItemTables, WeaponInfo};
 use super::shot;
 
-/// Какой из трёх виртуальных компараторов оружия вести счёт — vtable-аргумент
-/// `sub_5B77E0`/`sub_5B8460`/`sub_5B4510`: Fixed `sub_5B3B90` у стационарного листа,
-/// Patrol `sub_5B4090` у патрульного, Assault `sub_5B36A0` у штурмового.
+/// Какой из трёх виртуальных компараторов оружия ведёт счёт (vtable-аргумент `sub_5B77E0`/`sub_5B8460`/`sub_5B4510`): Fixed `sub_5B3B90` у стационарного листа, Patrol `sub_5B4090` у патрульного, Assault `sub_5B36A0` у штурмового.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeaponComparator {
-    /// `sub_5B3B90` — сумма колонок `range` ствола и заряженного патрона.
+    /// `sub_5B3B90`: сумма колонок `range` ствола и заряженного патрона.
     Fixed,
-    /// `sub_5B36A0` — сумма колонок `basic_damage` ствола и патрона.
+    /// `sub_5B36A0`: сумма колонок `basic_damage` ствола и патрона.
     Assault,
-    /// `sub_5B4090` — сперва доступные пули режима 2, при равенстве — счёт Assault.
+    /// `sub_5B4090`: сперва доступные пули режима 2, при равенстве счёт Assault.
     Patrol,
 }
 
-/// Счёт предмета-оружия выбранным компаратором — `sub_537FB0`/`sub_537830`/`sub_537FF0`
-/// над `Item` и его магазином. Предмет не-оружие даёт `None` (перебор его пропускает).
+/// Счёт предмета-оружия выбранным компаратором (`sub_537FB0`/`sub_537830`/`sub_537FF0` над `Item` и его магазином). Не-оружие даёт `None`, перебор его пропускает.
 #[must_use]
 pub fn score(comparator: WeaponComparator, item: &Carried, tables: &ItemTables) -> Option<i32> {
     score_pair(comparator, item, tables).map(|(primary, _)| primary)
@@ -67,20 +50,16 @@ fn score_pair(
         return None;
     };
     let record = tables.weapons.get(weapon.as_str())?;
-    // `sub_538050(item) != 0` — «магазин установлен»; в порту это пара `ammo: Some(_)`
-    // ([`Carried::Weapon`]). Магазин с нечитаемой строкой патрона вклада не даёт.
+    // `sub_538050(item) != 0` — «магазин установлен»; в порту это `ammo: Some(_)` ([`Carried::Weapon`]). Магазин с нечитаемой строкой патрона вклада не даёт.
     let cartridge = ammo.as_deref().and_then(|name| tables.ammunition.get(name));
     let damage = record.basic_damage + cartridge.map_or(0, |c| c.basic_damage);
     Some(match comparator {
-        // `sub_5B3B90`: `sub_537FB0(ствол) + sub_537FB0(патрон)` — колонки `range`.
+        // `sub_5B3B90`: `sub_537FB0(ствол) + sub_537FB0(патрон)`, колонки `range`.
         WeaponComparator::Fixed => (record.range + cartridge.map_or(0, |c| c.range), 0),
-        // `sub_5B36A0`: `*(info+100)` ствола и патрона — колонки `basic_damage`.
+        // `sub_5B36A0`: `*(info+100)` ствола и патрона, колонки `basic_damage`.
         WeaponComparator::Assault => (damage, 0),
-        // `sub_5B4090`: сперва `sub_537FF0(предмет, 2)` — пули ОДНОГО спуска режима 2,
-        // прижатые к заряженному магазину; предмет без магазина отвечает 0
-        // (`v2 = *(item+6) == 0 -> return 0`). Ничья — урон: тело сравнивает ПАРУ
-        // ключей лексикографически (`if (v2 > v3) return true; if (v2 != v3) return
-        // false;` и только затем урон), одиночный «сводный» score сломал бы ничью.
+        // `sub_5B4090`: сперва `sub_537FF0(предмет, 2)`: пули ОДНОГО спуска режима 2, прижатые к заряженному магазину; без магазина 0 (`v2 = *(item+6) == 0 -> return 0`).
+        // Ничья решается уроном: тело сравнивает ПАРУ ключей лексикографически (`if (v2 > v3) return true; if (v2 != v3) return false;` и только затем урон); одиночный «сводный» score сломал бы ничью.
         WeaponComparator::Patrol => (
             magazine_rounds(ammo.as_deref(), *rounds, cartridge, record),
             damage,
@@ -88,8 +67,7 @@ fn score_pair(
     })
 }
 
-/// `sub_537FF0(предмет, 2)` портовыми числами: `min(qty_in_auto_shot, заряжено)`;
-/// магазина нет или счётчик не читается — 0.
+/// `sub_537FF0(предмет, 2)` числами порта: `min(qty_in_auto_shot, заряжено)`; нет магазина или счётчик не читается — 0.
 fn magazine_rounds(
     ammo: Option<&str>,
     rounds: Option<i32>,
@@ -100,22 +78,17 @@ fn magazine_rounds(
         return 0;
     };
     let Some(loaded) = rounds else {
-        // Спеллинг `weapon(name, ammo)` без счётчика: такого ряда в шипнутых данных нет
-        // (см. доку [`carried::can_reload`]) — `sub_537FF0` прижал бы к магазину, который
-        // у порта не читается; честный ответ — 0, а не выдуманный максимум.
+        // `weapon(name, ammo)` без счётчика: такого ряда в данных нет (док [`carried::can_reload`]); `sub_537FF0` прижал бы к магазину, который порт не читает, поэтому честный ответ 0, а не выдуманный максимум.
         return 0;
     };
-    // Ключ «доступные пули» жив, только пока счётчик относится к ТОМУ ЖЕ патрону, что
-    // назван в паре: расхождение имён — мусор инвентаря, `sub_537FF0` его не чинит.
+    // Ключ «доступные пули» жив, только пока счётчик относится к ТОМУ ЖЕ патрону, что назван в паре: расхождение имён — мусор инвентаря, `sub_537FF0` его не чинит.
     if cartridge.is_none_or(|cartridge| cartridge.common.sys_name != ammo) {
         return 0;
     }
     shot::rounds_per_pull(record, FireMode::Autoshot, Some(loaded))
 }
 
-/// `prefers(candidate, kept)` всех трёх тел — одно и то же строгое `score(candidate) > score(kept)`.
-/// Равенство kept не вытесняет ([`super::ai_node::pick_best`] держит первый элемент);
-/// нечитаемый kept (строки нет в таблице) уступает читаемому кандидату.
+/// `prefers(candidate, kept)` всех трёх тел — одно строгое `score(candidate) > score(kept)`. Равенство kept не вытесняет ([`super::ai_node::pick_best`] держит первый); нечитаемый kept (строки нет в таблице) уступает читаемому кандидату.
 #[must_use]
 pub fn prefers(
     comparator: WeaponComparator,
@@ -133,16 +106,10 @@ pub fn prefers(
     }
 }
 
-/// `sub_5B6A90` — «магазин с побочками»: заряжен → `true`; иначе перебор пачек патронов
-/// (маска 2): совместимый калибр (`sub_537850` пачки против `sub_537860` ствола — в порту
-/// совместимость живёт внутри [`carried::reload`]), пачка ≤ ёмкости → перенести ЦЕЛИКОМ,
-/// крупнее → РАЗДЕЛИТЬ (фабрика `sub_537C20`, декремент источника `sub_544DC0`).
+/// `sub_5B6A90`: «магазин с побочками». Заряжен → `true`; иначе перебор пачек патронов (маска 2): совместимый калибр (`sub_537850` пачки против `sub_537860` ствола; в порту внутри [`carried::reload`]), пачка ≤ ёмкости — перенести ЦЕЛИКОМ, крупнее — РАЗДЕЛИТЬ (фабрика `sub_537C20`, декремент источника `sub_544DC0`).
 ///
-/// Перенос делает [`carried::reload`] — тот же проход «целиком/с-разделением/дозарядки
-/// той же пачкой», что у кнопки перезарядки; эта обёртка отвечает вопросом вызывателя
-/// (`sub_5B77E0`): «оружие после обслуживания заряжено?». Пустой магазин оригинал снимает
-/// и УНИЧТОЖАЕТ (`sub_53BCF0(a2,0)` + destroy) перед загрузкой; в порту магазин — пара
-/// `(ammo, rounds)` на стволе, отдельного предмета нет, уничтожать нечего.
+/// Перенос делает [`carried::reload`], тот же проход «целиком/с-разделением/дозарядки той же пачкой», что у кнопки перезарядки; обёртка отвечает вопросом вызывателя (`sub_5B77E0`): «оружие после обслуживания заряжено?». Пустой магазин оригинал снимает и УНИЧТОЖАЕТ (`sub_53BCF0(a2,0)` + destroy) перед загрузкой;
+/// в порту магазин — пара `(ammo, rounds)` на стволе, отдельного предмета нет, уничтожать нечего.
 pub fn top_up_magazine(
     inventory: &mut Inventory<Carried>,
     tables: &ItemTables,
@@ -158,27 +125,20 @@ pub fn top_up_magazine(
     carried::reload(inventory, tables, weapon_slot).is_some_and(|done| done.after > 0)
 }
 
-/// `sub_5B77E0` — «выбрать пригодное оружие компаратором и взять в руки».
+/// `sub_5B77E0`: «выбрать пригодное оружие компаратором и взять в руки». Порядок тела:
 ///
-/// Порядок тела, сохранённый целиком:
-///
-/// 1. перебор склада (группа 8, маска 1 — только стволы): каждый КАНДИДАТ дозаряжается
-///    [`top_up_magazine`] (побочка вызывателя!), и дозаряженный, прошедший компаратор,
-///    становится лучшим;
+/// 1. перебор склада (группа 8, маска 1, только стволы): каждый КАНДИДАТ дозаряжается [`top_up_magazine`] (побочка вызывателя!), и дозаряженный, прошедший компаратор, становится лучшим;
 /// 2. никого — `false`;
-/// 3. активный предмет (`sub_518E40(H, 2047)`) — уже лучший → `true` БЕЗ перекладки
-///    (`v11+4 == v6+4` — сравнение объектов);
-/// 4. активный → группа 7 (`sub_516F50(.., 7, ..)` — рюкзак, он растёт и отказать не может),
-///    лучший → группа 3 (руки; освободившийся слот рук его принимает).
+/// 3. активный предмет (`sub_518E40(H, 2047)`) уже лучший → `true` БЕЗ перекладки (`v11+4 == v6+4`, сравнение объектов);
+/// 4. активный → группа 7 (`sub_516F50(.., 7, ..)`, рюкзак растёт и отказать не может), лучший → группа 3 (руки; освободившийся слот рук его принимает).
 ///
-/// Возвращает `true`, когда в руках оказалось пригодное оружие.
+/// `true`, когда в руках оказалось пригодное оружие.
 pub fn equip_best(
     inventory: &mut Inventory<Carried>,
     tables: &ItemTables,
     comparator: WeaponComparator,
 ) -> bool {
-    // Шаг 1: дозарядка и отбор. Слоты собираются ДО мутаций — изъятие опустевшей пачки
-    // ([`carried::reload`]) оставляет слот пустым, а не сдвигает соседей.
+    // Шаг 1: дозарядка и отбор. Слоты собираются ДО мутаций: изъятие опустевшей пачки ([`carried::reload`]) оставляет слот пустым, а не сдвигает соседей.
     let candidates: Vec<usize> = inventory
         .iter_group(Group::Everything)
         .filter_map(|(slot, item)| item.weapon(tables).map(|_| slot))
@@ -203,18 +163,14 @@ pub fn equip_best(
     let Some(best) = best else {
         return false;
     };
-    // Шаг 3: активный предмет — слот рук с оружием ([`carried::armed_slot`]); у ИИ-тела
-    // флаг быстрого доступа всегда опущен, так что 518E40(.., 2047) ≙ содержимое рук.
+    // Шаг 3: активный предмет — слот рук с оружием ([`carried::armed_slot`]); у ИИ-тела флаг быстрого доступа всегда опущен, так что `518E40(.., 2047)` ≙ содержимое рук.
     let active = inventory
         .iter_group(Group::Hands)
         .find_map(|(slot, item)| item.weapon(tables).map(|_| slot));
     if active == Some(best) {
         return true;
     }
-    // Шаг 4: активный → рюкзак, лучший → руки. Порядок изъятий — как у тела: сперва
-    // активный, его слот рук принимает лучший. Страховка перед изъятием: без свободного
-    // слота рук движение не начинается (`Inventory::insert` на переполненной группе
-    // ПЕРЕДАЁТ предмет CasusImprovisus'у, а не возвращает его).
+    // Шаг 4: активный → рюкзак, лучший → руки, в порядке тела: сперва активный, его слот рук принимает лучший. Страховка перед изъятием: без свободного слота рук движение не начинается (`Inventory::insert` на переполненной группе ПЕРЕДАЁТ предмет CasusImprovisus'у, а не возвращает его).
     move_hands_to_backpack(inventory);
     if !has_free_hands_slot(inventory) {
         return false;
@@ -225,7 +181,7 @@ pub fn equip_best(
     }
 }
 
-/// Есть ли в группе 3 свободный слот — страховка изъятий [`equip_best`]/[`switch_to_grenade`].
+/// Есть ли в группе 3 свободный слот: страховка изъятий [`equip_best`]/[`switch_to_grenade`].
 fn has_free_hands_slot(inventory: &Inventory<Carried>) -> bool {
     Group::Hands
         .range(inventory.slot_count())
@@ -240,15 +196,13 @@ fn move_hands_to_backpack(inventory: &mut Inventory<Carried>) {
         .next();
     if let Some(slot) = hands {
         if let Some(item) = inventory.take(slot) {
-            // Рюкзак растёт — вставка не отказывает (см. [`Inventory::insert`]).
+            // Рюкзак растёт: вставка не отказывает ([`Inventory::insert`]).
             let _ = inventory.insert(Group::Backpack, item);
         }
     }
 }
 
-/// `sub_5B7900` — «найти гранату и переключить активный предмет на неё». `false` при
-/// пустом переборе (гранат нет); граната уже в руках → `true` без перекладки
-/// (`v12+4 != v10+4` не выполнено); иначе активный → рюкзак (7), граната → руки (3).
+/// `sub_5B7900`: «найти гранату и переключить активный предмет на неё». `false` при пустом переборе (гранат нет); граната уже в руках → `true` без перекладки (`v12+4 != v10+4` не выполнено); иначе активный → рюкзак (7), граната → руки (3).
 pub fn switch_to_grenade(inventory: &mut Inventory<Carried>) -> bool {
     let grenade = inventory
         .iter_group(Group::Everything)
@@ -272,12 +226,9 @@ pub fn switch_to_grenade(inventory: &mut Inventory<Carried>) -> bool {
     }
 }
 
-/// `sub_5B5B70` — «запас аптечек, попутно удаляющий опустевшие»: перебор маски 32;
-/// экземпляр с исчерпанным зарядом (`charge == Some(0)`) изымается (`sub_51F670` +
-/// destroy), первый живой → `true`; перебор пуст → `false`.
+/// `sub_5B5B70`: «запас аптечек, попутно удаляющий опустевшие»: перебор маски 32; экземпляр с исчерпанным зарядом (`charge == Some(0)`) изымается (`sub_51F670` + destroy), первый живой → `true`; перебор пуст → `false`.
 ///
-/// Заряд `None` («не задан ни экземпляром, ни строкой» — тот же случай, на котором
-/// `treatment_verdict` отвечает NoMedikit) опустевшим не считается: удалять нечего.
+/// Заряд `None` («не задан ни экземпляром, ни строкой»; тот же случай, на котором `treatment_verdict` отвечает NoMedikit) опустевшим не считается: удалять нечего.
 pub fn medikit_reserve(inventory: &mut Inventory<Carried>) -> bool {
     let slots: Vec<usize> = inventory
         .iter_group(Group::Everything)
@@ -301,9 +252,7 @@ pub fn medikit_reserve(inventory: &mut Inventory<Carried>) -> bool {
     live
 }
 
-/// `sub_5B79E0` — «переключить активный предмет на аптечку»: первая аптечка перебора
-/// маски 32; если активный УЖЕ класса 32 — ничего не трогать (`sub_4FB390 == 32 →
-/// return`); иначе активный → рюкзак, аптечка → руки. Возвращает, была ли аптечка вообще.
+/// `sub_5B79E0`: «переключить активный предмет на аптечку»: первая аптечка перебора маски 32; если активный УЖЕ класса 32, ничего не трогать (`sub_4FB390 == 32 → return`); иначе активный → рюкзак, аптечка → руки. Возвращает, была ли аптечка вообще.
 pub fn switch_to_medikit(inventory: &mut Inventory<Carried>) -> bool {
     let medikit = inventory
         .iter_group(Group::Everything)
@@ -327,15 +276,10 @@ pub fn switch_to_medikit(inventory: &mut Inventory<Carried>) -> bool {
     }
 }
 
-/// `sub_5B4510` — «оставить не более ДВУХ единиц оружия»: лишние изымаются из склада и
-/// ВОЗВРАЩАЮТСЯ ВЫЗЫВАТЕЛЮ — у движка они уходят на землю рядом с телом (`sub_53DD60`/
-/// `sub_546900`), что делает мир.
+/// `sub_5B4510`: «оставить не более ДВУХ единиц оружия»: лишние изымаются из склада и ВОЗВРАЩАЮТСЯ ВЫЗЫВАТЕЛЮ; у движка они уходят на землю рядом с телом (`sub_53DD60`/`sub_546900`), это дело мира.
 ///
-/// Выбрасываемый выбирает КОМПАРАТОР: пока оружия больше двух, идёт сплав по списку, где
-/// текущий кандидат на выброс меняется на очередное оружие ровно тогда, когда то НЕ
-/// строго лучше (`(**a2)(a2, i, v10) == 0 → v10 = i`) — к концу сплава наверху оказывается
-/// худший. Перед сравнением оба претендента обслуживаются «снять пустой магазин» — в
-/// порту магазин-пара на стволе, снимать нечего, операция вырождается.
+/// Выбрасываемого выбирает КОМПАРАТОР: пока оружия больше двух, идёт сплав по списку, где кандидат на выброс меняется на очередное оружие ровно тогда, когда то НЕ строго лучше (`(**a2)(a2, i, v10) == 0 → v10 = i`), так что к концу наверху худший.
+/// Перед сравнением оба обслуживаются «снять пустой магазин»; в порту магазин-пара на стволе, снимать нечего, операция вырождается.
 pub fn normalize_weapons(
     inventory: &mut Inventory<Carried>,
     tables: &ItemTables,
@@ -352,8 +296,7 @@ pub fn normalize_weapons(
         }
         let mut worst = weapons[0];
         for &slot in &weapons[1..] {
-            // Сплав тела: `if (!comp(i, v10)) v10 = i`. Нечитаемый счёт проигрывает
-            // читаемому — см. [`prefers`].
+            // Сплав тела: `if (!comp(i, v10)) v10 = i`. Нечитаемый счёт проигрывает читаемому ([`prefers`]).
             let takes_over = match (inventory.slot(slot), inventory.slot(worst)) {
                 (Some(candidate), Some(kept)) => !prefers(comparator, candidate, kept, tables),
                 (None, _) | (_, None) => true,
@@ -437,9 +380,7 @@ mod tests {
         }
     }
 
-    /// `pistol`: range 10 / damage 10 / burst 1; `rifle`: range 40 / damage 8 / burst 3;
-    /// `zip`: range 1 / damage 1 — явно худший; патрон `bullets` (range 5, damage 5)
-    /// один на все.
+    /// `pistol`: range 10 / damage 10 / burst 1; `rifle`: range 40 / damage 8 / burst 3; `zip`: range 1 / damage 1 (явно худший); патрон `bullets` (range 5, damage 5) один на все.
     fn tables() -> ItemTables {
         let mut tables = ItemTables::default();
         tables
@@ -494,7 +435,7 @@ mod tests {
         let tables = tables();
         let rifle = gun("rifle", Some(15));
         let pistol = gun("pistol", Some(15));
-        // range: 40+5 против 10+5; damage: 8+5 против 10+5 — направления противоположны.
+        // range: 40+5 против 10+5; damage: 8+5 против 10+5, направления противоположны.
         assert!(prefers(WeaponComparator::Fixed, &rifle, &pistol, &tables));
         assert!(!prefers(WeaponComparator::Fixed, &pistol, &rifle, &tables));
         assert!(prefers(WeaponComparator::Assault, &pistol, &rifle, &tables));
@@ -515,7 +456,7 @@ mod tests {
         let a = gun("twin", Some(7));
         let b = gun("twin", Some(7));
         assert!(!prefers(WeaponComparator::Fixed, &a, &b, &tables), "ничья");
-        // «null-магазин даёт только оружие»: дальность патрона не прибавляется.
+        // Магазина нет: дальность патрона не прибавляется.
         let bare = Carried::Weapon {
             weapon: "pistol".to_owned(),
             ammo: None,
@@ -545,8 +486,7 @@ mod tests {
             &pistol,
             &heavy_tables
         ));
-        // Пустой магазин: первый ключ 0 → проигрывает pistol (1) при любом уроне —
-        // тело сравнивает пару ключей лексикографически.
+        // Пустой магазин: первый ключ 0 проигрывает pistol (1) при любом уроне: тело сравнивает пару ключей лексикографически.
         let dry_rifle = gun("rifle", Some(0));
         assert!(!prefers(
             WeaponComparator::Patrol,
@@ -582,7 +522,7 @@ mod tests {
     #[test]
     fn an_empty_magazine_is_refilled_whole_and_by_splitting() {
         let tables = tables();
-        // Целиком: пачка 12 ≤ ёмкости 15 — уходит в магазин вся (слот 22 освободился).
+        // Целиком: пачка 12 ≤ ёмкости 15, уходит в магазин вся (слот 22 освободился).
         let mut inventory = Inventory::new();
         let slot = inventory
             .insert(Group::Hands, gun("rifle", Some(0)))
@@ -592,7 +532,7 @@ mod tests {
         assert_eq!(inventory.slot(slot), Some(&gun("rifle", Some(12))));
         assert_eq!(inventory.slot(pack_slot), None, "пачка изъята из рюкзака");
 
-        // С разделением: пачка 40 > ёмкости 15 — 15 в магазин, 25 остаётся в пачке.
+        // С разделением: пачка 40 > ёмкости 15: 15 в магазин, 25 остаётся в пачке.
         let mut inventory = Inventory::new();
         let slot = inventory
             .insert(Group::Hands, gun("rifle", Some(0)))
