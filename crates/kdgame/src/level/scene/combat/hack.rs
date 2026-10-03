@@ -94,7 +94,7 @@ impl GameScene {
             self.level_name,
             route.len()
         );
-        self.pending_hack = Some(PendingHack {
+        self.approaches.hack = Some(PendingHack {
             actor,
             target,
             goal_hex,

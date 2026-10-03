@@ -889,11 +889,11 @@ fn walking_ten_burning_cells_hurts_twice_and_standing_in_fire_hurts_never() {
     );
     for _ in 0..2000 {
         scene.advance_active_movement(16.0 / 1000.0);
-        if scene.active_movements.is_empty() {
+        if scene.movement.active.is_empty() {
             break;
         }
     }
-    assert!(scene.active_movements.is_empty(), "маршрут доиграл");
+    assert!(scene.movement.active.is_empty(), "маршрут доиграл");
 
     // 10 горящих шагов ⇒ счётчик 10 ⇒ урон на 5-м и 10-м: два применения `damage::route(4.0, flame)` (резист flame, как у взрыва); 4.0, чтобы боец с двадцатью HP пережил оба и запись не снялась смертью.
     assert_eq!(scene.debug_fire_steps(walker), 10, "каждый горящий шаг");
@@ -1001,12 +1001,12 @@ fn riders_arrive_with_their_carrier() {
     );
     for _ in 0..600 {
         scene.advance_active_movement(16.0 / 1000.0);
-        if scene.active_movements.is_empty() {
+        if scene.movement.active.is_empty() {
             break;
         }
     }
     assert!(
-        scene.active_movements.is_empty(),
+        scene.movement.active.is_empty(),
         "поездка обязана закончиться за 600 тиков"
     );
     let jeep_hex = scene.body(jeep).hex;
@@ -1151,7 +1151,7 @@ fn a_player_side_vehicle_crushes_hostiles_it_drives_over() {
     );
     for _ in 0..600 {
         scene.advance_active_movement(16.0 / 1000.0);
-        if scene.active_movements.is_empty() {
+        if scene.movement.active.is_empty() {
             break;
         }
     }
@@ -1199,12 +1199,12 @@ fn a_non_hostile_under_the_hull_halts_the_vehicle_alive() {
     );
     for _ in 0..600 {
         scene.advance_active_movement(16.0 / 1000.0);
-        if scene.active_movements.is_empty() {
+        if scene.movement.active.is_empty() {
             break;
         }
     }
     assert!(
-        scene.active_movements.is_empty(),
+        scene.movement.active.is_empty(),
         "движение обязано закончиться"
     );
     assert!(

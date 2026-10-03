@@ -40,7 +40,7 @@ impl GameScene {
     /// Идёт ли тело сейчас ([`Self::active_movement`]).
     #[must_use]
     pub fn is_moving(&self) -> bool {
-        !self.active_movements.is_empty()
+        !self.movement.active.is_empty()
     }
 
     /// `sub_545F70` для ОДНОГО тела: запросить походку, получить результат
@@ -90,7 +90,7 @@ impl GameScene {
     /// по тому же вето, что `sub_520290` после смены снаряжения — походка через
     /// [`movepoints::set_gait`]; 4) сбрасывает кэш оверлея (изменились ОБА числа; событие `0x15` от
     /// `sub_583730`); 5) отдаёт рендереру пулы клипов другой стойки (`Body::stance_pools` →
-    /// [`Self::pending_stance_pools`], `sub_449800`): перехода-клипа нет, только смешивание `0.5 с`
+    /// [`CharacterOutbox::stance_pools`], `sub_449800`): перехода-клипа нет, только смешивание `0.5 с`
     /// (`crate::level::skin_pass::STANCE_BLEND_SECONDS`). Идущий маршрут не пересчитывается
     /// (`sub_5AD870` снимает цену в `UpdateMPDrv+12`). ОТСТУПЛЕНИЕ: порт не меняет СКОРОСТЬ идущего
     /// тела посреди маршрута (оригинал менял бы: скорость из клипа, `sub_44E1C0`). Это ОДНА ОСЬ, не
@@ -136,7 +136,7 @@ impl GameScene {
         }
         if let Some(pools) = self.body_pools(index) {
             let pools = pools.for_stance(stance).clone();
-            self.pending_stance_pools.push((index, pools));
+            self.outbox.stance_pools.push((index, pools));
         }
         self.invalidate_move_range();
         // `StanceChangeDrv` наследует `SpectatorObserver` (`classes/StanceChangeDrv.c`): смена стойки — событие видимости, и порт обязан его повторить, раз стойка теперь двигает глаз ([`Self::visible_targets`]).
@@ -160,31 +160,31 @@ impl GameScene {
         gait: crate::logic::pol::world::MoveGait,
     ) -> Option<crate::logic::pol::world::ScriptMove> {
         let placement = self.try_body(body)?;
-        // Номерок прогулки ≙ указатель `act+68` `[ДИЗ 0x633A11]`, см. [`Self::script_move_tickets`].
-        let ticket = self.next_script_move_ticket;
+        // Номерок прогулки ≙ указатель `act+68` `[ДИЗ 0x633A11]`, см. [`MovementState::script_tickets`].
+        let ticket = self.movement.next_script_ticket;
         let saved = crate::logic::pol::world::ScriptMove {
             body,
             ticket,
             saved_gait: placement.gait,
             saved_stance: placement.stance,
         };
-        self.next_script_move_ticket += 1;
-        self.script_move_tickets.insert(body, ticket);
+        self.movement.next_script_ticket += 1;
+        self.movement.script_tickets.insert(body, ticket);
         let (want_gait, want_stance) = gait.parameters();
         self.write_movement_parameters(body, want_gait, want_stance);
         Some(saved)
     }
 
     /// Зеркало [`Self::script_apply_gait`], зовётся из `update` акта в кадр остановки ходьбы.
-    /// ⛔ Выбывший из игры ходок походку больше не получает: `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя акта обнуляет `act+68` при коде 6, а `[ПСК 0x633AB0]` `update` восстанавливает параметры только при `*(this+68) != 0`. Номерок ([`Self::script_move_tickets`]) — то же условие через то, что есть у порта вместо указателя: номер слота освобождается и достаётся новому телу `[ДИЗ 0x516EB7..0x516ECC]`, и без проверки походка погибшего легла бы на нового жильца.
+    /// ⛔ Выбывший из игры ходок походку больше не получает: `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя акта обнуляет `act+68` при коде 6, а `[ПСК 0x633AB0]` `update` восстанавливает параметры только при `*(this+68) != 0`. Номерок ([`MovementState::script_tickets`]) — то же условие через то, что есть у порта вместо указателя: номер слота освобождается и достаётся новому телу `[ДИЗ 0x516EB7..0x516ECC]`, и без проверки походка погибшего легла бы на нового жильца.
     pub(in crate::level::scene) fn script_restore_gait(
         &mut self,
         saved: crate::logic::pol::world::ScriptMove,
     ) {
-        if self.script_move_tickets.get(&saved.body) != Some(&saved.ticket) {
+        if self.movement.script_tickets.get(&saved.body) != Some(&saved.ticket) {
             return;
         }
-        self.script_move_tickets.remove(&saved.body);
+        self.movement.script_tickets.remove(&saved.body);
         self.write_movement_parameters(saved.body, saved.saved_gait, saved.saved_stance);
     }
 
@@ -214,7 +214,7 @@ impl GameScene {
         }
         if let Some(pools) = self.body_pools(body) {
             let pools = pools.for_stance(stance).clone();
-            self.pending_stance_pools.push((body, pools));
+            self.outbox.stance_pools.push((body, pools));
         }
         self.invalidate_move_range();
         // Смена позы — событие видимости (`StanceChangeDrv : … SpectatorObserver`), и видимостью кэшируется только боевой режим — см. [`Self::set_stance`].

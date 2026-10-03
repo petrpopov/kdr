@@ -414,7 +414,8 @@ impl GameScene {
         if let Some(body) = self.entities.payload_mut(index) {
             body.stance_pools = Some(pools.clone());
             // Рендеру — блок ТОЙ стойки, в которой тело стоит (тот же пуш, что у `set_stance`).
-            self.pending_stance_pools
+            self.outbox
+                .stance_pools
                 .push((index, pools.for_stance(stance).clone()));
         }
         // Подсветка хода — `MP / mp_per_hex`, а цена только что сменилась (`set_gait`/`set_stance` гасят её той же парой).

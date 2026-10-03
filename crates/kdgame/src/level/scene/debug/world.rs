@@ -822,7 +822,8 @@ impl GameScene {
     /// Тестовый шов: отложенный подход к трупу — `(боец, клетка трупа)`, как [`Self::debug_pending_object_use`]; `None`, пока не идёт.
     #[must_use]
     pub fn debug_pending_corpse_use(&self) -> Option<(usize, usize)> {
-        self.pending_corpse_use
+        self.approaches
+            .corpse
             .as_ref()
             .map(|pending| (pending.actor, pending.goal_hex))
     }
@@ -858,7 +859,8 @@ impl GameScene {
     /// Тестовый шов: отложенное вскрытие объекта — (боец, имя, клетка цели), как [`Self::debug_pending_hack`]; `None`, пока не идёт.
     #[must_use]
     pub fn debug_pending_object_use(&self) -> Option<(usize, String, usize)> {
-        self.pending_object_use
+        self.approaches
+            .object
             .as_ref()
             .map(|pending| (pending.actor, pending.name.clone(), pending.goal_hex))
     }

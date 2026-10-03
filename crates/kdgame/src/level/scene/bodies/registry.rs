@@ -167,11 +167,11 @@ impl GameScene {
     /// ⚡ Достижимо КАЖДЫЙ ХОД (`china_town` `_bus_turn.act`: `disappear` двух автобусов и `spawnz`
     /// двух новых). Список ПОЛНЫЙ: заводя хранилище с ключом-номером, дописывай сюда — иначе новое
     /// тело получит чужую точку патруля, врага, бойца отряда или прилавок.
-    /// Чистятся: [`Self::facing_pushes`], [`Self::refused_selection_diagnostics`],
+    /// Чистятся: [`CharacterOutbox::facing`], [`Self::refused_selection_diagnostics`],
     /// [`TurnState::sweep_origin`], [`turn_ring::TurnRing::forget_body`],
     /// [`crate::logic::squad::SquadMember::body`], [`TradeUi::with`], [`Self::active_shot`],
-    /// [`Self::pending_shot_action`], [`TurnState::active_rotation`], [`Self::active_movement`],
-    /// [`Self::pending_use`], [`Self::script_move_tickets`], [`CursorState::pick_dirty`],
+    /// [`CharacterOutbox::shot`], [`TurnState::active_rotation`], [`Self::active_movement`],
+    /// [`PendingApproaches::use_`], [`MovementState::script_tickets`], [`CursorState::pick_dirty`],
     /// [`Camera::attached_body`]; [`Self::selected`] — у вызывающего ([`GameScene::disappear`]).
     /// Стрелок ([`Self::active_shot`]) у оригинала УКАЗАТЕЛЬ: `[ДИЗ 0x5BA702..0x5BA712]` очередь
     /// пуль (`sub_5BA6B0`) спрашивает `call 0x523a40` и при отказе обнуляет исполнителя; `[ДИЗ
@@ -184,20 +184,20 @@ impl GameScene {
     /// выбывание рассылает его, слот 1 `[ДИЗ 0x6336A0..0x6336DE]` обнуляет `act+68`/`act+72`, `[ПСК
     /// 0x633AB0]` `update` идёт при `*(this+68) != 0`. Рассылкой не перенести (`disappear` зовётся
     /// из очереди кампании [`crate::logic::pol::runtime`], повторный `runtime::with` роняет игру):
-    /// гашение — в [`Self::script_move_tickets`], [`Self::script_restore_gait`] права вернуть
+    /// гашение — в [`MovementState::script_tickets`], [`Self::script_restore_gait`] права вернуть
     /// походку лишена.
-    /// [`Self::pending_use`]/[`TurnState::active_rotation`] — порт-сторонние;
+    /// [`PendingApproaches::use_`]/[`TurnState::active_rotation`] — порт-сторонние;
     /// [`CursorState::pick_dirty`] — кэш (оригинал ходит по реестру без кэша, `[ДИЗ 0x5208F0]`):
     /// без сброса подсказка висела бы над исчезнувшим телом. Камера вида из глаз держит НОМЕР
     /// ([`Camera::attached_body`], проверка [`Self::drive_person_camera`] каждый кадр): новый жилец
     /// слота оставил бы её в ЧУЖОМ теле, а [`Self::update_cursor_pick`] (предикат ④) перестал бы
     /// его ловить ⇒ гасится как кнопка «глаза» ([`Camera::detach_from_person`]).
     pub(in crate::level::scene) fn forget_body_number(&mut self, number: usize) {
-        self.facing_pushes.remove(&number);
+        self.outbox.facing.remove(&number);
         self.refused_selection_diagnostics.remove(&number);
         self.turn.sweep_origin.remove(&number);
-        // Непоставленное «кончились мувпоинты» прежнего тела не достаётся новому жильцу номера ([`Self::move_point_interruptions`]).
-        self.move_point_interruptions.remove(&number);
+        // Непоставленное «кончились мувпоинты» прежнего тела не достаётся новому жильцу номера ([`MovementState::point_interruptions`]).
+        self.movement.point_interruptions.remove(&number);
         // Дерево поведения адресует лист НОМЕРОМ; без этого новое тело получало бы чужой узел (или «уже отходил» и не ходило бы вовсе).
         self.turn.ring.forget_body(number);
         // Боец отряда связан с телом номером, а не порядком ([`crate::logic::squad::SquadMember::body`]); номер без тела снимается здесь же — иначе `Squad::adopt_poses` нашёл бы по нему НОВОГО жильца слота и увёз бы на следующую карту его позу. Сам боец в списке остаётся: отряд `disappear` не распускает, ему просто нечего показывать на этой карте.
@@ -218,12 +218,9 @@ impl GameScene {
         {
             self.active_shot = None;
         }
-        // Разовый пуш той же очереди ([`Self::pending_shot_action`]) адресован НОМЕРУ, а номер уйдёт. Снимается отдельной проверкой: пуш переживает свою очередь на кадр (потребляет [`Self::render`]), и завязывать одно на другое значило бы держать в голове их порядок.
-        if self
-            .pending_shot_action
-            .is_some_and(|(index, ..)| index == number)
-        {
-            self.pending_shot_action = None;
+        // Разовый пуш той же очереди ([`CharacterOutbox::shot`]) адресован НОМЕРУ, а номер уйдёт. Снимается отдельной проверкой: пуш переживает свою очередь на кадр (потребляет [`Self::render`]), и завязывать одно на другое значило бы держать в голове их порядок.
+        if self.outbox.shot.is_some_and(|order| order.body == number) {
+            self.outbox.shot = None;
         }
         // Поворот. `Self::advance_active_rotation` списывает очки хода тому, чей номер записан, — новому жильцу слота.
         if self
@@ -236,36 +233,39 @@ impl GameScene {
         }
         // Ходьба. Смерть гасит её у себя (там же взводится разовый `Action::Stay`), а `disappear` ничем: маршрут прежнего жильца доехал бы новому.
         if self
-            .active_movements
+            .movement
+            .active
             .iter()
             .any(|active| active.index == number)
         {
-            self.active_movements
-                .retain(|active| active.index != number);
+            self.movement.active.retain(|active| active.index != number);
         }
         // Подход держит ДВА номера, наследование любого открывает прилавок чужого тела.
         if self
-            .pending_use
+            .approaches
+            .use_
             .is_some_and(|pending| pending.actor == number || pending.target == number)
         {
-            self.pending_use = None;
+            self.approaches.use_ = None;
         }
         // Отложенный взлом держит те же два номера и наследуется так же: освободившийся номер иначе взломал бы чужое тело.
         if self
-            .pending_hack
+            .approaches
+            .hack
             .is_some_and(|pending| pending.actor == number || pending.target == number)
         {
-            self.pending_hack = None;
+            self.approaches.hack = None;
         }
         // Отложенная посадка — то же наследование: освободившийся номер иначе «сел» бы в машину (или ушедший пассажир сел бы заново).
         if self
-            .pending_shipment
+            .approaches
+            .shipment
             .is_some_and(|pending| pending.passenger == number || pending.carrier == number)
         {
-            self.pending_shipment = None;
+            self.approaches.shipment = None;
         }
         // Скриптовое движение. Сохранённое значение лежит в акте ВНЕ сцены, но возвращает его сцена — здесь у неё отбирают это право.
-        self.script_move_tickets.remove(&number);
+        self.movement.script_tickets.remove(&number);
         // Кэш наведения; иначе подсказка над свежим трупом висела бы до первого движения мыши.
         self.cursor.pick_dirty = true;
         // Камера вида из глаз — раздел про `Camera::attached_body` в доке двери.
@@ -333,7 +333,7 @@ impl GameScene {
 
     /// Где тело стоит ПРЯМО СЕЙЧАС — оговорка [`ScriptWorld::entity_position`](crate::logic::pol::world::ScriptWorld::entity_position): идущее тело живёт на [`ActiveMovement::body`], а [`PopulationPlacement::position`] дописывается только по концу ходьбы.
     pub(in crate::level::scene) fn entity_world_position(&self, index: usize) -> Option<[f32; 3]> {
-        if let Some(active) = self.active_movements.iter().find(|a| a.index == index) {
+        if let Some(active) = self.movement.active.iter().find(|a| a.index == index) {
             return Some(active.body.position().to_array());
         }
         self.try_body(index).map(|placement| placement.position)

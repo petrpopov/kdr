@@ -339,7 +339,7 @@ impl GameScene {
     pub(in crate::level::scene) fn moving_route_hexes(&self) -> Vec<usize> {
         // Маршруты ВСЕХ идущих ходьб со включённым `PathShowDrv`: слой 0 оригинала держит по муверу на сущность, у каждой показанной ходьбы свой декоратор.
         let mut all = Vec::new();
-        for active in &self.active_movements {
+        for active in &self.movement.active {
             if !active.path_shown {
                 continue;
             }

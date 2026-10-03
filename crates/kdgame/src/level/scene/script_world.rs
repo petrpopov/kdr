@@ -1260,11 +1260,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         Some(saved)
     }
 
-    /// ≙ `activity->isRunning()` в `PoL::MovePersonAct::update` (`0x633AB0`). Пер-тельный слот [`Self::active_movements`] стоит за актом `+64`: «идёт» = «у ЭТОГО тела есть живая ходьба».
+    /// ≙ `activity->isRunning()` в `PoL::MovePersonAct::update` (`0x633AB0`). Пер-тельный слот [`MovementState::active`] стоит за актом `+64`: «идёт» = «у ЭТОГО тела есть живая ходьба».
     /// Замена ходьбы более новым заказом видна акту как «идёт» (акт ждёт НОВУЮ ходьбу; у оригинала старый акт по собственной цепочке `+64` увидел бы «не идёт»; на поставочных данных перекрывающих заказов одному телу нет).
     fn script_move_running(&self, body: usize) -> bool {
         // Ходьба ПЕР-ТЕЛЬНАЯ: «идёт» = «у тела есть живой слот»; заказы разных тел идут параллельно, как у оригинала.
-        self.active_movements
+        self.movement
+            .active
             .iter()
             .any(|active| active.index == body)
     }
@@ -1325,7 +1326,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 placement.sys_name == sys_id && !placement.is_gone() && placement.corpse.is_none()
             })
             .map(|(number, _)| number)?;
-        if let Some(active) = self.active_movements.iter().find(|a| a.index == index) {
+        if let Some(active) = self.movement.active.iter().find(|a| a.index == index) {
             return Some(active.body.position().to_array());
         }
         self.try_body(index).map(|placement| placement.position)

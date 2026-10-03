@@ -897,7 +897,8 @@ impl GpuScene for GameScene {
             cursor: self.cursor_target_hex(),
             // Ключ кэша слоя — живая ходьба (первая по старту): ходьб несколько, но слой маршрута меняет только показанная (`path_shown`) ходьба игрока, а она в бою одна.
             walk: self
-                .active_movements
+                .movement
+                .active
                 .first()
                 .map(|active| (active.index, active.body.hexes_traveled())),
         };

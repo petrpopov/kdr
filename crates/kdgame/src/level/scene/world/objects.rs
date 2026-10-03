@@ -143,7 +143,7 @@ impl GameScene {
                      sub_567E20)",
                     route.len()
                 );
-                self.pending_object_use = Some(PendingObjectUse {
+                self.approaches.object = Some(PendingObjectUse {
                     actor: actor_number,
                     name: name.clone(),
                     goal_hex: goal,
@@ -164,7 +164,7 @@ impl GameScene {
     /// Гейты по порядку оригинала:
     /// * бой → отказ `gf_cant_trade` (у визитора тот же ключ стоит на враждебности `sub_5767A0`);
     /// * клетка трупа недостижима волной → `gf_out_of_rng`, как у объектного подхода (`sub_55CB60`/`sub_5663A0`). Клетка трупа ПРОХОДИМА (запись стёрта), поэтому подход ведёт прямо НА неё: цель = гекс трупа, а не соседняя клетка ([`Self::object_use_goal`]).
-    /// Клик съеден всегда, когда под курсором труп: дальше решает прибытие ([`Self::pending_corpse_use`]) или открытие на месте (пустой маршрут).
+    /// Клик съеден всегда, когда под курсором труп: дальше решает прибытие ([`PendingApproaches::corpse`]) или открытие на месте (пустой маршрут).
     pub(in crate::level::scene) fn use_corpse_at_cursor(&mut self) -> bool {
         // Тот же гейт, что у остальных веток клика.
         if self.player_input_locked() {
@@ -233,7 +233,7 @@ impl GameScene {
                 self.level_name,
                 route.len()
             );
-            self.pending_corpse_use = Some(PendingCorpseUse {
+            self.approaches.corpse = Some(PendingCorpseUse {
                 actor,
                 goal_hex: goal,
                 center,
@@ -702,7 +702,7 @@ pub(in crate::level::scene) struct CorpseShelf {
 
 /// Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): имя контейнера и остаток полки. Заводится хвостом вскрытия (`sub_5729A0`), гасится закрытием экрана ([`GameScene::open_screen`]); пока жив, нижняя полка листа персонажа показывает его, а не пол.
 pub(in crate::level::scene) struct StoreBoxState {
-    /// Имя контейнера — ключ, которым его звал [`GameScene::pending_object_use`].
+    /// Имя контейнера — ключ, которым его звал [`PendingApproaches::object`].
     pub(in crate::level::scene) name: String,
     /// Вещи полки в порядке набора: взятое уходит, остаток здесь.
     pub(in crate::level::scene) items: Vec<carried::Carried>,

@@ -302,7 +302,7 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn followed_body_position(&self, body: usize) -> Option<[f32; 3]> {
         let standing = || self.try_body(body).map(|placement| placement.position);
-        if let Some(active) = self.active_movements.iter().find(|a| a.index == body) {
+        if let Some(active) = self.movement.active.iter().find(|a| a.index == body) {
             if active.camera_follows {
                 return Some(active.body.position().to_array());
             }

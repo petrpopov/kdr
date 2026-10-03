@@ -380,19 +380,21 @@ impl GameScene {
         true
     }
 
-    /// Кто к кому идёт, чтобы взломать, — оба номера [`Self::pending_hack`].
+    /// Кто к кому идёт, чтобы взломать, — оба номера [`PendingApproaches::hack`].
     #[must_use]
     pub fn debug_pending_hack(&self) -> Option<(usize, usize)> {
-        self.pending_hack
+        self.approaches
+            .hack
             .map(|pending| (pending.actor, pending.target))
     }
 
     /// Test seam: кто к какой технике идёт садиться — оба номера
-    /// [`Self::pending_shipment`], по образцу [`Self::debug_pending_hack`]. `None`, пока подход
+    /// [`PendingApproaches::shipment`], по образцу [`Self::debug_pending_hack`]. `None`, пока подход
     /// не идёт.
     #[must_use]
     pub fn debug_pending_shipment(&self) -> Option<(usize, usize)> {
-        self.pending_shipment
+        self.approaches
+            .shipment
             .map(|pending| (pending.passenger, pending.carrier))
     }
 

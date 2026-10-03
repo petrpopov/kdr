@@ -1036,7 +1036,7 @@ fn sweep_orbit_click_point() {
             scene.on_event(mouse_event(true), &mut ctx);
             scene.on_event(UiEvent::RelativeMouseMotion { delta: (1.0, 0.0) }, &mut ctx);
             scene.on_event(mouse_event(false), &mut ctx);
-            let Some(walk) = scene.active_movements.first() else {
+            let Some(walk) = scene.movement.active.first() else {
                 continue;
             };
             if walk.body.path().last().copied() == Some(now) {
@@ -1113,7 +1113,8 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
     scene.on_event(mouse_event(false), &mut ctx);
 
     let walk = scene
-        .active_movements
+        .movement
+        .active
         .first()
         .expect("клик по гексу обязан отправить бойца идти");
     assert_eq!(

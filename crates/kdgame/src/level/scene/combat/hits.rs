@@ -328,7 +328,11 @@ impl GameScene {
                     Action::Hurt
                 };
                 let clip = self.note_action_played(target_index, action);
-                self.pending_hit_action = Some((target_index, action, clip));
+                self.outbox.hit = Some(ClipOrder {
+                    body: target_index,
+                    action,
+                    clip,
+                });
             }
         }
         if died {
@@ -389,13 +393,13 @@ impl GameScene {
             .map_or(0.0, |clip| clip.duration() / self.anispeed)
     }
 
-    /// Поглощает [`Self::pending_shot_action`]: `Some((index, action, clip))` ровно на один кадр, когда активность стрельбы запросила клип, иначе `None`. Тот же разовый пуш, что [`Self::take_stopped_movement_action`], в тот же `crate::level::gpu::GpuLevel::set_character_action_clip_override`. На этой строке держится симптом: без неё стреляющее тело играет idle-пул, и игрок не видит, кто стрелял. Вариант клипа едет ВНУТРИ заказа: выбран (и записан в реестр) в момент заказа тем же жребием, каким отмерен дедлайн активности.
+    /// Поглощает [`CharacterOutbox::shot`]: `Some((index, action, clip))` ровно на один кадр, когда активность стрельбы запросила клип, иначе `None`. Тот же разовый пуш, что [`Self::take_stopped_movement_action`], в тот же `crate::level::gpu::GpuLevel::set_character_action_clip_override`. На этой строке держится симптом: без неё стреляющее тело играет idle-пул, и игрок не видит, кто стрелял. Вариант клипа едет ВНУТРИ заказа: выбран (и записан в реестр) в момент заказа тем же жребием, каким отмерен дедлайн активности.
     pub fn take_shot_action(&mut self) -> Option<(usize, Action, Option<usize>)> {
-        self.pending_shot_action.take()
+        self.outbox.shot.take().map(ClipOrder::into_tuple)
     }
 
-    /// Поглощает [`Self::pending_throw_action`] — близнец [`Self::take_shot_action`] для клипов `ThrowActivity` (коды 12/13 `sub_5BC750`).
+    /// Поглощает [`CharacterOutbox::throw`] — близнец [`Self::take_shot_action`] для клипов `ThrowActivity` (коды 12/13 `sub_5BC750`).
     pub fn take_throw_action(&mut self) -> Option<(usize, Action, Option<usize>)> {
-        self.pending_throw_action.take()
+        self.outbox.throw.take().map(ClipOrder::into_tuple)
     }
 }

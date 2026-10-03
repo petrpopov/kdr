@@ -62,7 +62,7 @@ impl GameScene {
             self.level_name,
             route.len()
         );
-        self.pending_use = Some(pending);
+        self.approaches.use_ = Some(pending);
         true
     }
 
@@ -207,7 +207,7 @@ impl GameScene {
     }
 }
 
-/// Отложенное «использовать» — кто к кому идёт, см. [`GameScene::pending_use`].
+/// Отложенное «использовать» — кто к кому идёт, см. [`PendingApproaches::use_`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::level::scene) struct PendingUse {
     /// Индекс идущего бойца в [`GameScene::bodies`] (как [`ActiveMovement::index`]), пока идёт подход.

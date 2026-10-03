@@ -831,7 +831,8 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
         if armed != previous_arm {
             previous_arm = armed;
             let body = scene
-                .active_movements
+                .movement
+                .active
                 .first()
                 .expect("still walking")
                 .body

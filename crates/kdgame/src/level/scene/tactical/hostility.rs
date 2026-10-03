@@ -210,7 +210,7 @@ impl GameScene {
         // Слепок загрузки (`PreparedLevel::characters`) собран РАНЬШЕ этого пересчёта и держит стоячий блок клипов, поэтому смена стойки уходит рендеру разовым пушем, как у `Self::set_stance` (`sub_449800`). Пересборку уровня пуш не переживает, её переустанавливает `Self::all_body_stance_pools` по ЖИВОЙ стойке тела.
         if let Some(pools) = self.body_pools(index) {
             let pools = pools.for_stance(stance).clone();
-            self.pending_stance_pools.push((index, pools));
+            self.outbox.stance_pools.push((index, pools));
         }
     }
 }

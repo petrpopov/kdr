@@ -144,7 +144,7 @@ impl GameScene {
             self.level_name,
             route.len()
         );
-        self.pending_shipment = Some(pending);
+        self.approaches.shipment = Some(pending);
     }
 
     /// Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`, `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity`, срок `0.0`: сажает на первом же тике при свободном контексте).

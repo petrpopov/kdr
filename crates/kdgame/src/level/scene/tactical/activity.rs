@@ -64,7 +64,7 @@ impl GameScene {
     /// Половина [`Self::player_input_locked`]: играет ли ещё одна из трёх активностей порта? `GameForm+0x10` у игрока, собственный слот узла (`sub_5B8750`) у ИИ. ⚠️ Отделена от [`Self::player_input_locked`] нарочно: тот же вопрос задаёт и ИИ (`Sensed::previous_action_busy`), и для ИИ половина «чей ход» не просто неверна, а фатальна: в ход компьютерной стороны она `true` по построению, и склейка заставила бы каждый узел считать, что его прежнее действие не кончилось, — сторона не играла бы ничего (поймал `an_enemy_turn_shoots_the_player`, живой тест сцены, каким арифметические быть не могут).
     #[must_use]
     pub(in crate::level::scene) fn activity_in_flight(&self) -> bool {
-        !self.active_movements.is_empty()
+        !self.movement.active.is_empty()
             || self.turn.active_rotation.is_some()
             || self.active_shot.is_some()
     }
@@ -73,7 +73,8 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn activity_owner(&self) -> Option<usize> {
         // Ходьб несколько (пер-тельные слоты): ОДИН ответ берёт ПЕРВУЮ (самую раннюю по старту) — потребитель спрашивает «кто держит кадр», а не «кто все». Полный пер-тельный ответ — [`Self::activity_of_body`].
-        self.active_movements
+        self.movement
+            .active
             .first()
             .map(|active| active.index)
             .or_else(|| {
@@ -88,7 +89,8 @@ impl GameScene {
     /// ПЕР-ТЕЛЬНЫЙ вопрос «играет ли активность У ЭТОГО тела» — эквивалент чтения слота `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает `this+16` своего узла и никого чужого). Ходьбы пер-тельные; поворот и выстрел остались одиночными.
     #[must_use]
     pub(in crate::level::scene) fn activity_of_body(&self, body: usize) -> bool {
-        self.active_movements
+        self.movement
+            .active
             .iter()
             .any(|active| active.index == body)
             || self

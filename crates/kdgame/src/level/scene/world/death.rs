@@ -96,7 +96,8 @@ impl GameScene {
             self.selected = None;
         }
         if self
-            .active_movements
+            .movement
+            .active
             .iter()
             .any(|active| active.index == index)
         {
@@ -104,11 +105,12 @@ impl GameScene {
             // у оригинала узел показа смерть не переносит (`[ДИЗ 0x582210..0x58229E]` — `sub_546990` только читает текущую позицию для пятна крови), а гекс лута считается из той же текущей позиции узла (`[ДИЗ 0x58236F]` — `sub_546900` → `sub_40E9F0`);
             // аналог позиции узла — `active.body.position()`, `sub_40E9F0` — `Grid::world_to_hex`. На многоуровневой карте протухший z кладёт фигуру под приподнятую плиту соседнего уровня — «провалился под землю». Гибнет СВОЯ ходьба тела, не «слот сцены».
             let slot = self
-                .active_movements
+                .movement
+                .active
                 .iter()
                 .position(|active| active.index == index)
                 .expect("checked above");
-            let active = self.active_movements.remove(slot);
+            let active = self.movement.active.remove(slot);
             let final_position = active.body.position();
             let final_facing = active.body.facing();
             let final_hex = self
@@ -124,7 +126,7 @@ impl GameScene {
                 }
             }
             self.set_body_facing(index, final_facing);
-            self.just_stopped_movements.push(index);
+            self.outbox.stopped.push(index);
         }
         // Заимствование по частям: `die_over_hex` нужны инвентарь тела, реестр сцены и генератор,
         // методом на весь `self` их не получить. Кампании блок не касается — ей сказали ВЫШЕ

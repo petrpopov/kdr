@@ -374,7 +374,8 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_walk_reaction(&self) -> Option<(usize, Vec<usize>)> {
-        self.walk_reaction
+        self.movement
+            .reaction
             .as_ref()
             .map(|rx| (rx.walker, rx.queue.iter().copied().collect()))
     }
@@ -465,7 +466,7 @@ impl GameScene {
     /// Шов теста/захвата: что [`Self::set_stance`] поставил в очередь рендеру и [`Self::render`] ещё не передал [`GpuLevel::set_character_stance_pools_override`] — `(номер сущности, пять пулов клипов этой стойки)`. Нужен, чтобы headless-тест без GPU проверил: присевшему телу выданы СОБСТВЕННЫЕ пулы его блока `Sit` (замером корневого движения пула `walk` против [`PopulationPlacement::crouch_walk_speed`]).
     #[must_use]
     pub fn debug_pending_stance_pools(&self) -> &[(usize, StancePools)] {
-        &self.pending_stance_pools
+        &self.outbox.stance_pools
     }
 
     /// Шов теста/захвата: перезаписать живой баланс очков движения тела `index` ([`PopulationPlacement::current_mp`]) — единственное состояние, нужное, чтобы детерминированно дойти до ветки отказа `sub_527F40`, не гоняя тело через полкарты. Для тела, у которого порт МП не ведёт (`current_mp == None`, техника/торговец), ничего не делает: баланс там появиться не должен.
@@ -502,7 +503,8 @@ impl GameScene {
     /// Шов теста/захвата: цена гекса, с которой ПОСТРОЕНА идущая сейчас ходьба ([`crate::logic::movement::MovingBody::mp_per_hex`], снимок `sub_5AD870` в `UpdateMPDrv+12`), или `None`, если никто не идёт. Тест отличает снимок от живого [`crate::logic::movepoints::CharacterMovement::mp_per_hex`], который [`Self::set_gait`] может сменить посреди маршрута; без шва «цена — снимок» проверялось бы как `4 == 4` по полю, которое некому было записать.
     #[must_use]
     pub fn debug_active_route_price(&self) -> Option<i32> {
-        self.active_movements
+        self.movement
+            .active
             .first()
             .map(|active| active.body.mp_per_hex())
     }
@@ -611,10 +613,11 @@ impl GameScene {
             .map(|rotation| rotation.index)
     }
 
-    /// Шов: кто к кому идёт — оба номера [`Self::pending_use`].
+    /// Шов: кто к кому идёт — оба номера [`PendingApproaches::use_`].
     #[must_use]
     pub fn debug_pending_use(&self) -> Option<(usize, usize)> {
-        self.pending_use
+        self.approaches
+            .use_
             .map(|pending| (pending.actor, pending.target))
     }
 
@@ -663,7 +666,7 @@ impl GameScene {
     /// Шов: где ХОДОК сейчас — `(номер тела, позиция сплайна, разворот)`: живая позиция узла показа (`active.body.position()`), а не протухшее поле placement; без неё проверка «труп на месте фактической смерти» не назвала бы точку. `None` — никто не идёт.
     #[doc(hidden)]
     pub fn debug_active_walk_position(&self) -> Option<(usize, [f32; 3], f32)> {
-        let active = self.active_movements.first()?;
+        let active = self.movement.active.first()?;
         Some((
             active.index,
             active.body.position().to_array(),

@@ -207,9 +207,9 @@ impl GameScene {
         // кликом не перебить; игрока не пускает и `sub_569F30`, [`Self::player_input_locked`]).
         // Заказ ДРУГОМУ телу не мешает: слоты пер-тельные.
         let forced_order = mask & activity::DRV_FORCED_MOVER != 0;
-        if let Some(slot) = self.active_movements.iter().position(|m| m.index == index) {
+        if let Some(slot) = self.movement.active.iter().position(|m| m.index == index) {
             let current_is_forced =
-                self.active_movements[slot].mask & activity::DRV_FORCED_MOVER != 0;
+                self.movement.active[slot].mask & activity::DRV_FORCED_MOVER != 0;
             if !forced_order && current_is_forced {
                 let who = self
                     .try_body(index)
@@ -222,7 +222,7 @@ impl GameScene {
                 return false;
             }
             // ЗАМЕНА: у оригинала позиция сущности — позиция мувера (пишется каждый тик), тело остаётся там, куда дошло. Порт держит живую позу на [`ActiveMovement::body`]: перед новой ходьбой вписать её в placement, иначе маршрут поедет от СТАРТА старого.
-            let replaced = self.active_movements.remove(slot);
+            let replaced = self.movement.active.remove(slot);
             if let Some(placement) = self.try_body_mut(index) {
                 placement.position = replaced.body.position().to_array();
                 placement.facing_degrees = replaced.body.facing().to_degrees();
@@ -239,7 +239,7 @@ impl GameScene {
                 self.level_name
             );
         }
-        self.active_movements.push(ActiveMovement {
+        self.movement.active.push(ActiveMovement {
             index,
             body,
             camera_follows,
@@ -304,7 +304,7 @@ impl GameScene {
         }
     }
 
-    /// Продвигает каждую живую ходьбу в [`Self::active_movements`] на `dt` реальных секунд — зовёт [`Self::tick`] каждый кадр. Насос итерирует КАЖДУЮ пер-тельную ходьбу, как кадр оригинала тикает мувер КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0` → `sub_4501A0` по всем телам).
+    /// Продвигает каждую живую ходьбу в [`MovementState::active`] на `dt` реальных секунд — зовёт [`Self::tick`] каждый кадр. Насос итерирует КАЖДУЮ пер-тельную ходьбу, как кадр оригинала тикает мувер КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0` → `sub_4501A0` по всем телам).
     /// По окончании ([`crate::logic::movement::MovingBody::is_arrived`]) [`Self::complete_walk`] обновляет СВОЙ [`PopulationPlacement`] ходока (`hex`/`position`) и снимает ходьбу; `facing_degrees` обновляется конечным курсом мувера (из радиан обратно).
     /// ЖИВОЙ баланс очков ([`crate::logic::movement::MovingBody::mp_remaining`]) пишется в [`PopulationPlacement::current_mp`] на КАЖДОМ тике, не только по прибытии: число оригинал держит живым по ходу (`sub_518DF0` шлёт событие `0x0A` на каждое списание, HUD подписан);
     /// подсвеченная ДАЛЬНОСТЬ — нет, она пересобирается раз, когда очередь активностей опустела ([`Self::grid_overlay_layers`], «when `front` is rebuilt»). Маршрут идёт целиком или режется кончившимся балансом (`crate::logic::movement`); `hex`/`position` — там, где тело РЕАЛЬНО остановилось ([`crate::logic::movement::MovingBody::reached_hex`]).
@@ -314,8 +314,8 @@ impl GameScene {
             return;
         }
         let mut slot = 0usize;
-        while slot < self.active_movements.len() {
-            let Some(active) = self.active_movements.get_mut(slot) else {
+        while slot < self.movement.active.len() {
+            let Some(active) = self.movement.active.get_mut(slot) else {
                 break;
             };
             active.body.advance(dt);
@@ -330,7 +330,7 @@ impl GameScene {
             }
             if !arrived {
                 // «Давить врагов» / «доехал и встал»: на каждой ВОШЕДШЕЙ клетке носитель проверяет клетки стопы ([`Self::crush_enemies_under`] ≙ PassDrv): враги гибнут, не-давимое тело (мирный/техника) под стопой останавливает машину — маршрут обрывается тем же финишем, что и обнаружение врага.
-                let Some(active) = self.active_movements.get(slot) else {
+                let Some(active) = self.movement.active.get(slot) else {
                     break;
                 };
                 let crossed = active.body.hexes_traveled();
@@ -357,7 +357,7 @@ impl GameScene {
                     // Свой счётчик спрошенных гексов: общий с давкой гейт идёт с частотой кадров, а шагам сквозь огонь нужна строгая пошаговость.
                     if crossed != fire_asked {
                         self.scorch_walker_on_fire(walker, live_hex, zone_damage);
-                        if let Some(active) = self.active_movements.get_mut(slot) {
+                        if let Some(active) = self.movement.active.get_mut(slot) {
                             active.fire_billed_hexes = crossed;
                         }
                     }
@@ -371,7 +371,7 @@ impl GameScene {
                 slot += 1;
                 continue;
             }
-            let active = self.active_movements.remove(slot);
+            let active = self.movement.active.remove(slot);
             self.complete_walk(active, live_mp);
             // Следующий ходок съехал в этот же слот — не двигаем.
         }
@@ -411,7 +411,7 @@ impl GameScene {
                 .and_then(|placement| turn::side_of_team(&placement.team))
                 .is_some_and(|side| side != turn::Side::Player)
         {
-            self.move_point_interruptions.insert(index);
+            self.movement.point_interruptions.insert(index);
         }
         // Сразу гейт огня по ФИНАЛЬНОМУ гексу: тело вошло на него в том же кадре, где маршрут объявил себя дошедшим.
         if fire_crossed != fire_asked {
@@ -425,7 +425,7 @@ impl GameScene {
             self.apply_run_accuracy_fall(index, fire_crossed);
         }
         // `Instance` этого тела (`crate::level::skin_pass`) (ещё) играет `Action::Walk`: записать, чтобы СЛЕДУЮЩИЙ `Self::render` отправил ровно один запрос `Action::Stay` (`Self::just_stopped_movement`), как для тела, только НАЧАВШЕГО ходьбу (`Self::active_movement_action`).
-        self.just_stopped_movements.push(index);
+        self.outbox.stopped.push(index);
         // Телеметрия headless-прогона: ходьба ЗАКОНЧИЛАСЬ (дошёл или ОД кончились).
         self.note_trace(
             "walk_end",
@@ -456,35 +456,39 @@ impl GameScene {
         // Гейт 4: подход завершён. У оригинала это слот 6 `EntityUseManager` (`sub_56FD70`), висящий на завершении `MoveActivity`. Отложенная торговля снимается, чем бы ни кончился подход (одна цель — один клик),
         // но только если дошёл ИМЕННО тот боец: пер-тельный слот (`Self::active_movements`), чужие ходьбы хвост не трогает.
         if self
-            .pending_use
+            .approaches
+            .use_
             .is_some_and(|pending| pending.actor == index)
         {
-            let pending = self.pending_use.take().expect("checked above");
+            let pending = self.approaches.use_.take().expect("checked above");
             self.finish_use_approach(pending);
         }
         // То же для взлома: `sub_56AE20` состояние `2` → `sub_570460`. Снимается всегда, дошёл боец или нет: один клик — одна попытка.
         if self
-            .pending_hack
+            .approaches
+            .hack
             .is_some_and(|pending| pending.actor == index)
         {
-            let pending = self.pending_hack.take().expect("checked above");
+            let pending = self.approaches.hack.take().expect("checked above");
             self.finish_hack_approach(pending);
         }
         // То же для посадки: `sub_56AE20` состояние `2` → слот 3 (поворот) и слот 2 (`ShipmentActivity`). Снимается всегда.
         if self
-            .pending_shipment
+            .approaches
+            .shipment
             .is_some_and(|pending| pending.passenger == index)
         {
-            let pending = self.pending_shipment.take().expect("checked above");
+            let pending = self.approaches.shipment.take().expect("checked above");
             self.finish_shipment_approach(pending);
         }
         // То же для вскрытия объекта: `sub_56AE20` состояние `2` → слот 2 `sub_567E20` (`Self::finish_object_use`). Снимается всегда: один клик — одна попытка.
         if self
-            .pending_object_use
+            .approaches
+            .object
             .as_ref()
             .is_some_and(|pending| pending.actor == index)
         {
-            let pending = self.pending_object_use.take().expect("checked above");
+            let pending = self.approaches.object.take().expect("checked above");
             let (landed, storebox_opened) = self.finish_object_use(pending.clone());
             if storebox_opened {
                 self.open_storebox_window(&pending.name);
@@ -499,11 +503,12 @@ impl GameScene {
         }
         // То же для полки трупа: `sub_56AE20` состояние `2` → слот 6 (`sub_56FD70`) → `Accept` → визитор `sub_572110`. Дошёл до клетки трупа — окно открыто; подход прервали — тихая отмена, один клик — одна попытка.
         if self
-            .pending_corpse_use
+            .approaches
+            .corpse
             .as_ref()
             .is_some_and(|pending| pending.actor == index)
         {
-            let pending = self.pending_corpse_use.take().expect("checked above");
+            let pending = self.approaches.corpse.take().expect("checked above");
             if self.try_body(pending.actor).map(|body| body.hex) == Some(pending.goal_hex) {
                 self.open_corpse_shelf(pending.center);
             } else {
@@ -528,12 +533,13 @@ impl GameScene {
     /// биту игрока `0x8000` лента несёт `enemy_spotted` (mode-2 `sub_5C0FF0`). Вторая половина —
     /// выстрел реакции `ReactionDrv` (`sub_5BFE50` → `sub_5AE2E0(enemy, …, 0x17087, "shoot at the
     /// walker")`) — на том же гейте: каждый вновь замеченный враг проходит [`Self::may_react_at`]
-    /// (`sub_528110`), прошедшие открывают очередь ([`Self::walk_reaction`]), насос разряжает по
+    /// (`sub_528110`), прошедшие открывают очередь ([`MovementState::reaction`]), насос разряжает по
     /// выстрелу за кадр; стоп — дело `OpponentViewDrv`. Спрашивается у КОНКРЕТНОГО ходока; возврат
     /// — закрыл ли гейт ходьбу (насос слот не двигает), `false` — идёт дальше.
     pub(in crate::level::scene) fn interrupt_walk_on_new_enemy(&mut self, walker: usize) -> bool {
         let Some(active) = self
-            .active_movements
+            .movement
+            .active
             .iter()
             .find(|active| active.index == walker)
         else {
@@ -558,7 +564,8 @@ impl GameScene {
             self.hostiles_in_sight_of_walk(walker, live_hex, live_position, live_facing, &known);
         let Some(enemy) = spotted.first().copied() else {
             if let Some(active) = self
-                .active_movements
+                .movement
+                .active
                 .iter_mut()
                 .find(|active| active.index == walker)
             {
@@ -587,14 +594,14 @@ impl GameScene {
         }
         // Подача `MarkerObserver` (`sub_5C0100`) на том же гейте: каждый вновь замеченный враг проходит вопрос готовности (`sub_528110`, [`Self::may_react_at`]); прошедшие открывают очередь реакции, насос ходьбы разряжает по выстрелу за кадр ([`Self::advance_walk_reaction`]).
         // Очередь ОДНА на сцену (не пер-тельная): реакция — очередь выстрелов, а у порта одна стрелковая активность.
-        if self.walk_reaction.is_none() {
+        if self.movement.reaction.is_none() {
             let ready: Vec<usize> = spotted
                 .iter()
                 .copied()
                 .filter(|&marker| self.may_react_at(walker, marker))
                 .collect();
             if !ready.is_empty() {
-                self.walk_reaction = Some(WalkReaction {
+                self.movement.reaction = Some(WalkReaction {
                     walker,
                     queue: ready.into(),
                 });
@@ -669,7 +676,7 @@ impl GameScene {
     /// 0x17087, цель)`: стандартная фабрика) и кадр съеден. Смерть ходока уничтожает очередь:
     /// драйвер живёт В цепочке декораторов активности движения.
     pub(in crate::level::scene) fn advance_walk_reaction(&mut self) -> bool {
-        let Some(rx) = self.walk_reaction.as_ref() else {
+        let Some(rx) = self.movement.reaction.as_ref() else {
             return false;
         };
         let walker = rx.walker;
@@ -679,10 +686,10 @@ impl GameScene {
         }
         if self.is_gone(walker) {
             // Тело ходока развалилось — активность движения (и её цепочка) уничтожена.
-            self.walk_reaction = None;
+            self.movement.reaction = None;
             return false;
         }
-        let mut rx = self.walk_reaction.take().expect("checked above");
+        let mut rx = self.movement.reaction.take().expect("checked above");
         while let Some(shooter) = rx.queue.pop_front() {
             if self.is_gone(shooter) {
                 // `sub_515C40` == 0 → следующий, кадр НЕ съеден.
@@ -695,9 +702,9 @@ impl GameScene {
                 self.fire_between(shooter, walker);
             }
             if rx.queue.is_empty() {
-                self.walk_reaction = None;
+                self.movement.reaction = None;
             } else {
-                self.walk_reaction = Some(rx);
+                self.movement.reaction = Some(rx);
             }
             return true;
         }
@@ -880,13 +887,14 @@ impl GameScene {
     ) {
         // Снимается ходьба ИМЕННО ЭТОГО ходока — пер-тельный слот.
         let Some(slot) = self
-            .active_movements
+            .movement
+            .active
             .iter()
             .position(|active| active.index == walker)
         else {
             return;
         };
-        let active = self.active_movements.remove(slot);
+        let active = self.movement.active.remove(slot);
         // Обрыв замеченным врагом — тоже завершение активности (`sub_5BB8B0`/`sub_5BBA40` закрывают её на отказе, слот 1 срабатывает с `a3 == 0`): штраф по вошедшим НА МОМЕНТ ОБРЫВА гексам, ровно один раз.
         if active.run_accuracy {
             let entered = active.body.hexes_traveled();
@@ -939,7 +947,7 @@ impl GameScene {
             .and_then(|placement| turn::side_of_team(&placement.team))
             .is_some_and(|side| side != turn::Side::Player)
         {
-            self.walk_sighting_interrupts.insert(walker, enemy);
+            self.movement.sighting_interrupts.insert(walker, enemy);
         }
         // Хвост тот же, что у прибытия: трасса, стоп-кадр, позиция/разворот, слои, боевой режим, отложенные подходы («снимается всегда, дошёл боец или нет»).
         self.halt_walk_at_hex(walker, hex, final_position, final_facing);
@@ -1001,7 +1009,7 @@ impl GameScene {
                 final_position[0], final_position[1]
             ),
         );
-        self.just_stopped_movements.push(walker);
+        self.outbox.stopped.push(walker);
         if let Some(placement) = self.try_body_mut(walker) {
             placement.position = final_position;
             placement.hex = hex;
@@ -1015,7 +1023,7 @@ impl GameScene {
                 .and_then(|placement| turn::side_of_team(&placement.team))
                 .is_some_and(|side| side != turn::Side::Player)
         {
-            self.move_point_interruptions.insert(walker);
+            self.movement.point_interruptions.insert(walker);
         }
         // Прерванная ходьба носителя — пассажиры остаются там, где он встал.
         self.carry_riders_to(walker, Some(hex), position);
@@ -1023,34 +1031,38 @@ impl GameScene {
         self.overlay.invalidate();
         self.refresh_combat_mode();
         if self
-            .pending_use
+            .approaches
+            .use_
             .is_some_and(|pending| pending.actor == walker)
         {
-            let pending = self.pending_use.take().expect("checked above");
+            let pending = self.approaches.use_.take().expect("checked above");
             self.finish_use_approach(pending);
         }
         if self
-            .pending_hack
+            .approaches
+            .hack
             .is_some_and(|pending| pending.actor == walker)
         {
-            let pending = self.pending_hack.take().expect("checked above");
+            let pending = self.approaches.hack.take().expect("checked above");
             self.finish_hack_approach(pending);
         }
         // То же для посадки — снимается всегда, дошёл пассажир или нет.
         if self
-            .pending_shipment
+            .approaches
+            .shipment
             .is_some_and(|pending| pending.passenger == walker)
         {
-            let pending = self.pending_shipment.take().expect("checked above");
+            let pending = self.approaches.shipment.take().expect("checked above");
             self.finish_shipment_approach(pending);
         }
         // То же для вскрытия объекта: `sub_56AE20` состояние `2` → слот 2 `sub_567E20` (`Self::finish_object_use`). Снимается всегда: один клик — одна попытка.
         if self
-            .pending_object_use
+            .approaches
+            .object
             .as_ref()
             .is_some_and(|pending| pending.actor == walker)
         {
-            let pending = self.pending_object_use.take().expect("checked above");
+            let pending = self.approaches.object.take().expect("checked above");
             let (landed, storebox_opened) = self.finish_object_use(pending.clone());
             if storebox_opened {
                 self.open_storebox_window(&pending.name);
@@ -1065,11 +1077,12 @@ impl GameScene {
         }
         // То же для полки трупа: снятие всегда, тихая отмена при недоходе.
         if self
-            .pending_corpse_use
+            .approaches
+            .corpse
             .as_ref()
             .is_some_and(|pending| pending.actor == walker)
         {
-            let pending = self.pending_corpse_use.take().expect("checked above");
+            let pending = self.approaches.corpse.take().expect("checked above");
             if self.try_body(pending.actor).map(|body| body.hex) != Some(pending.goal_hex) {
                 eprintln!(
                     "kdr level {}: walk to the corpse shelf at hex {} interrupted -- the shelf \
@@ -1081,7 +1094,7 @@ impl GameScene {
     }
 }
 
-/// Нагрузка [`GameScene::active_movements`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].
+/// Нагрузка [`MovementState::active`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].
 /// Слоты пер-тельные: скриптовые ходьбы двух тел идут параллельно, как у оригинала (`MultiMoveActivity`/`|`-композиция); повторный заказ ТОМУ ЖЕ телу заменяет живую ходьбу — семантика `sub_449ED0`/`sub_448EA0` ([`GameScene::start_move_along`]).
 pub(in crate::level::scene) struct ActiveMovement {
     /// Индекс в [`GameScene::bodies`] — тот же идентификатор, что в замыкании `occupant` [`GameScene::occupancy_by_hex`].

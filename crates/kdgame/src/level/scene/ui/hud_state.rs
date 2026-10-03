@@ -81,7 +81,8 @@ impl GameScene {
                 in_panic: self.turn.panic_player.assigned() == Some(index),
                 // ≙ бит 1: тело сейчас идёт — своя активность движения сцены.
                 in_movement: self
-                    .active_movements
+                    .movement
+                    .active
                     .iter()
                     .any(|movement| movement.index == index),
                 // Портрет — `c_str(proto + 4)` (`sub_52BD00(sub_5B23E0(entity))`), то есть имя прототипа тела. Ветки «спрятать картинку у техники» нет и быть не должно: техника досюда не доходит (фильтр выше); раньше ветка была и маскировала настоящий дефект пустой аватаркой.

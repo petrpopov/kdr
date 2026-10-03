@@ -766,12 +766,12 @@ impl AiWorld for GameScene {
 
     /// Замечание, остановившее ходьбу `body` — `[ДИЗ sub_5C0F20` → `sub_5AEB10(5, &enemy)]`. Снял — доставил: [`crate::logic::ai_turn::AiSide`] снимает телу «отходивший» и подаёт узлу `Interrupt::NewEnemy` (коды 4/5 → фаза 1, ход переснимается).
     fn take_walk_interrupt(&mut self, body: usize) -> Option<usize> {
-        self.walk_sighting_interrupts.remove(&body)
+        self.movement.sighting_interrupts.remove(&body)
     }
 
-    /// Погасить ОДНО событие «кончились мувпоинты» тела — [`Self::move_point_interruptions`].
+    /// Погасить ОДНО событие «кончились мувпоинты» тела — [`MovementState::point_interruptions`].
     fn take_move_points_interrupt(&mut self, body: usize) -> bool {
-        self.move_point_interruptions.remove(&body)
+        self.movement.point_interruptions.remove(&body)
     }
 
     /// Владелец играющей активности ([`Self::activity_owner`]).

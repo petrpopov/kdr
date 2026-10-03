@@ -289,7 +289,7 @@ impl GameScene {
 
     /// Кадр летящей гранаты — `sub_5BC8F0`, слот 1 `ThrowActivity`. Машина ([`throw_activity::ThrowActivity`]) даёт заказы:
     /// * [`ThrowOrder::Turn`] — доворот, тот же [`movement::step_turn`], что у выстрела;
-    /// * [`ThrowOrder::Play`] — заказ клипа через [`Self::pending_throw_action`] и дедлайн из длины клипа (`anim_seconds`);
+    /// * [`ThrowOrder::Play`] — заказ клипа через [`CharacterOutbox::throw`] и дедлайн из длины клипа (`anim_seconds`);
     /// * [`ThrowOrder::ThrowNow`] — `sub_5BE6C0`: resolve разброса (оба draw), полёт-парабола ([`grenade::flight`] по [`Self::world_trace`], константы `scripts/grenade.txt`), снятие предмета с хранения (`sub_51F670`) и ПОРОГ ДЕТОНАЦИИ = длительность полёта (длина эффекта полёта в `manager+52`; у выстрела ту же роль играет время прилёта пули).
     /// Затем детонация: часы СТРОГО больше порога — `sub_5BE9C0` рвёт гранату ([`Self::detonate_grenade`]). Активность живёт до детонации, даже когда машина уже в `2`.
     pub(in crate::level::scene) fn advance_active_throw(&mut self, dt: f32) {
@@ -355,7 +355,11 @@ impl GameScene {
                             crate::logic::idle::should_restart(current, action)
                         });
                         let clip = self.note_action_played(throw.thrower, action);
-                        self.pending_throw_action = Some((throw.thrower, action, clip));
+                        self.outbox.throw = Some(ClipOrder {
+                            body: throw.thrower,
+                            action,
+                            clip,
+                        });
                         if sets_deadline {
                             let seconds = if switches {
                                 clip.map_or(self.anim_seconds(throw.thrower, action), |clip| {

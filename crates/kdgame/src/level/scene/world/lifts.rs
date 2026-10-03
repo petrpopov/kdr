@@ -147,10 +147,10 @@ impl GameScene {
                     true
                 })
             });
-            // Визуально фигурка едет вместе с телом: тот же разовый пуш трансформа, каким поворот на месте доезжает до рендера ([`Self::facing_pushes`] → [`Self::take_facing_changes`] → `GpuLevel::set_character_transform_override`). Иначе Z писался бы только в расстановку, и фигурка оставалась бы внизу, пока «светящиеся точки» (читают позицию расстановки) уезжали наверх.
+            // Визуально фигурка едет вместе с телом: тот же разовый пуш трансформа, каким поворот на месте доезжает до рендера ([`CharacterOutbox::facing`] → [`Self::take_facing_changes`] → `GpuLevel::set_character_transform_override`). Иначе Z писался бы только в расстановку, и фигурка оставалась бы внизу, пока «светящиеся точки» (читают позицию расстановки) уезжали наверх.
             if !done {
                 for &(number, _) in &riders {
-                    self.facing_pushes.insert(number);
+                    self.outbox.facing.insert(number);
                 }
             }
             if !done && !riders.is_empty() {

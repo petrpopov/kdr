@@ -655,7 +655,11 @@ impl GameScene {
                         crate::logic::idle::should_restart(current, action)
                     });
                     let clip = self.note_action_played(shooter, action);
-                    self.pending_shot_action = Some((shooter, action, clip));
+                    self.outbox.shot = Some(ClipOrder {
+                        body: shooter,
+                        action,
+                        clip,
+                    });
                     if sets_deadline {
                         let seconds = if switches {
                             clip.map_or(
