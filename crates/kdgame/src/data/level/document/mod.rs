@@ -92,7 +92,9 @@ pub struct LevelDocument {
     pub basis: Option<BasisGeometry>,
     /// Запечённый атлас лайтмапа уровня из `root/general/lightmap/dat`, развёрнутый в RGBA. `None`, когда карта такого листа не объявляет, — тогда рисуется только базовой текстурой.
     pub lightmap: Option<LightmapAtlas>,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub sections: Vec<SectionRecord>,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub consumed: usize,
 }
 

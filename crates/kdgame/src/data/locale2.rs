@@ -123,17 +123,14 @@ impl Locale2 {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.rows.len()
     }
 
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-
     /// Все ключи одного префикса таблицы, отсортированные: для проверки корпуса, сверяющей поставляемую форму (13 префиксов, 1201 ключ), а не верящей счёту самого читателя.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn keys_with_prefix(&self, prefix: &str) -> Vec<&str> {
         let prefix = format!("{}.", prefix.to_ascii_lowercase());
         self.rows

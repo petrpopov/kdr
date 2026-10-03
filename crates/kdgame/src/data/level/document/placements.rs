@@ -109,6 +109,7 @@ impl SoundPlacement {
     /// `Type = cycled2d` — `[ДИЗ 0x438BE8]`, ветка «равно» даёт `5`.
     pub const CYCLED_2D: u32 = Self::FLAG_CYCLED | Self::FLAG_FLAT;
     /// Зацикленный 3D — код, которого разбор не выдаёт НИКОГДА. Третья проверка типа повторно сравнивает `random2d` тем же литералом, что вторая ([`sound_type_code`]): мертвы плоский пресет у зацикленного (выбирается всегда) и ветка, задающая зацикленному голосу положение в мире (`crate::level::sounds` `start_cycled`). Константа заведена, чтобы проверке было на что сослаться: если порт начнёт выдавать `4`, он разойдётся с оригиналом.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const CYCLED_3D: u32 = Self::FLAG_CYCLED;
     /// Незнакомая строка типа. `[ДИЗ 0x438BDE]` `neg/sbb/and 0xfffffffc/add 5` — при несовпадении `cycled2d` выходит ровно `1`; ни бита «случайный», ни «зацикленный»: запись читается, но не звучит.
     pub const SILENT: u32 = Self::FLAG_FLAT;
@@ -121,12 +122,14 @@ impl SoundPlacement {
 
     /// Плоский ли — бит 1 кода типа.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_flat(&self) -> bool {
         self.kind & Self::FLAG_FLAT != 0
     }
 
     /// Случайный ли — бит 2 ([`Self::FLAG_RANDOM`]); играет покадровый тик уровня.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_random(&self) -> bool {
         self.kind & Self::FLAG_RANDOM != 0
     }

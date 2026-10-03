@@ -144,18 +144,15 @@ impl Locale {
 
     /// Заимствованный поиск для вызывающих, которым нужно знать лишь, есть ли ключ.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn get(&self, key: &str) -> Option<&Phrase> {
         self.rows.get(&key.to_ascii_lowercase())
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.rows.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
     }
 }
 

@@ -176,6 +176,7 @@ impl Table {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -196,16 +197,12 @@ impl Table {
         self.records.len()
     }
 
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.records.is_empty()
-    }
-
     pub fn rows(&self) -> impl ExactSizeIterator<Item = Row<'_>> + '_ {
         (0..self.records.len()).map(|index| Row { table: self, index })
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn row(&self, index: usize) -> Option<Row<'_>> {
         (index < self.records.len()).then_some(Row { table: self, index })
     }

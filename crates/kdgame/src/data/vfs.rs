@@ -285,6 +285,7 @@ impl Assets {
     }
 
     /// Забирает записанные пары (логический, путь отката) в стабильном лексикографическом порядке, чтобы срабатывание отката расширения текстуры было проверяемо, а не молчаливо. Разрушающе: для разового итога за сессию/весь корпус (например тест, утверждающий общий итог по всем уровням).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn drain_texture_fallback_diagnostics(&self) -> Vec<(String, String)> {
         let mut diagnostics = match self.texture_fallback_diagnostics.lock() {
             Ok(diagnostics) => diagnostics,
@@ -314,6 +315,7 @@ impl Assets {
     }
 
     /// Забирает нормализованные логические пути отсутствующих текстур в стабильном лексикографическом порядке.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn drain_missing_texture_diagnostics(&self) -> Vec<String> {
         let mut diagnostics = match self.missing_texture_diagnostics.lock() {
             Ok(diagnostics) => diagnostics,

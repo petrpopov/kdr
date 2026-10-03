@@ -63,6 +63,7 @@ pub struct BasisGeometry {
 impl BasisGeometry {
     /// Имя материала/шейдера, к которому привязана грань.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn material_name(&self, face: &BasisFace) -> Option<&str> {
         self.names.get(face.material as usize).map(String::as_str)
     }

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 /// Все таблицы из `Scripts/Logic/` без `.txt`.
 ///
 /// Список зафиксирован, а не берётся обходом каталога: пропавшая таблица должна ронять тест.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub const LOGIC_TABLES: [&str; 18] = [
     "alignment",
     "ammunition",
