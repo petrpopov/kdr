@@ -1,73 +1,37 @@
-//! Task A5: the seam between the campaign scripts and the running game.
+//! Шов между скриптами кампании и работающей игрой: загрузчик, поточный синглтон, покадровый тик и шесть мест, где факт мира
+//! попадает в граф условий.
 //!
-//! Everything under [`super`] was written, proved by tests and called by nothing. This module is
-//! what makes the game call it — the loader, the per-thread singleton, the frame tick and the six
-//! places a world fact reaches the condition graph. Plan: `docs/superpowers/plans/
-//! 2026-08-16-script-engine-plan.md`, task A5. Spec: `docs/superpowers/specs/
-//! 2026-08-16-script-engine.md`.
+//! # Загрузка идёт ДО объявления уровня — это не предпочтение
 //!
-//! # The load happens BEFORE the game announces a level, and that is not a preference
+//! Сигнал — импульс, а условие уведомляет триггер только **при смене** ([`super::cond`], `cond_set_internal`); построение графа
+//! (`cond_init_all`) гасит узлы молча. Условие, уже истинное при построении, ребра больше не даст, и триггер не сработает никогда.
+//! `strigger start_game = context(h_house,0) & hero(player) : …` — ровно такой случай: объяви игра `h_house` до разбора скриптов,
+//! вся первая сцена мертва, и НИ ОДИН автоматический тест этого не заметит (реестр на месте, триггеров 400 с лишним, журнал просто тих).
 //!
-//! A signal is an impulse and a condition only notifies its trigger **on a change**
-//! ([`super::cond`]'s `cond_set_internal`). The graph's own build pass settles every node quietly
-//! (the same module's `cond_init_all`). So a condition that is already true when the graph is built
-//! has no edge left to give, and its trigger never fires — not late, never.
+//! Порядок держится двумя способами сразу:
+//! * [`init`] зовётся из конструктора `Shell` порта ([`crate::shell::app::run`]) до построения маршрутов — как у оригинала (`sub_5C8420` из `sub_4AE070`);
+//! * [`with`] грузит при первом обращении (тесты, `GameScene::load`).
 //!
-//! `strigger start_game = context(h_house,0) & hero(player) : …` is exactly that shape. If the game
-//! could announce `h_house` before the scripts were parsed, the whole first scene of the campaign
-//! would be dead, and **no automatic check would notice**: every unit test would still pass, the
-//! registry would still hold 400-odd triggers, and the log would simply be quiet.
+//! # Поточный синглтон
 //!
-//! Two things guarantee the order here, and they are deliberately belt and braces:
+//! ≙ синглтоны `dword_711328` (сервер квестов) и `dword_7112C0` (очередь актов): по одному на процесс, не пересоздаются на уровень.
+//! Порт делает их на ПОТОК: [`ActQueue`] держит `Box<dyn Act>`, а [`super::act::Act`] не `Send`, так что `static Mutex` не собрался бы;
+//! игра однопоточна, а `cargo test` даёт каждому тесту свой поток и чистую кампанию.
 //!
-//! * [`init`] is called from the port's `Shell` constructor
-//!   ([`crate::shell::app::run`]), before any route is built — which is where the original does it
-//!   (`sub_5C8420`, reached from `sub_4AE070`);
-//! * [`with`] loads on first touch, so a caller that never went through `Shell` — every test, and
-//!   `GameScene::load` — still gets a registry that was built before its own call ran.
+//! # Откуда эффекты актов
 //!
-//! # The per-thread singleton
+//! Остальные глаголы — заглушки (пишут вызов и завершаются), но `inc` так нельзя: `trigger inc_nturns = on_start_turn : inc(nturns);`
+//! без движения `nturns` неотличим от не запустившегося. Поэтому [`PolRuntime::tick`] читает новые [`ActEvent`] и применяет пять
+//! глаголов СЧЁТЧИКОВ (`apply_counter_verb`), три глагола ЖУРНАЛА (`apply_journal_verb`), три глагола ОТРЯДА (`apply_hero_verb`) и
+//! `qsend` ([`Registry::quest_apply_act_log`]).
 //!
-//! ≙ the quest-server singleton `dword_711328` and the act-queue singleton `dword_7112C0`: one of
-//! each per process, built once, never rebuilt per level. The port makes them per THREAD rather
-//! than per process for two reasons, one forced and one welcome:
+//! # Тексты журнала разрешает АКТ, а не журнал
 //!
-//! * forced — an [`ActQueue`] holds `Box<dyn Act>`, and [`super::act::Act`] is not `Send`, so a
-//!   `static Mutex<…>` would not compile without putting a thread-safety bound on an interface
-//!   recovered from a single-threaded engine;
-//! * welcome — the game runs its logic on one thread, so per-thread and per-process are the same
-//!   thing at run time, while `cargo test` gives every test its own thread and therefore its own
-//!   clean campaign, with no shared-state ordering between tests.
-//!
-//! # Where the acts' effects come from
-//!
-//! Task A4's verbs are stubs: they log their call and finish. That is enough for `spawnz` or `say`,
-//! whose effects belong to later sessions — but not for `inc`. A scheduler that runs
-//! `trigger inc_nturns = on_start_turn : inc(nturns);` without moving `nturns` cannot be told apart
-//! from one that never ran at all, and "cannot be told apart" is precisely the defect this task
-//! exists to close. So [`PolRuntime::tick`] reads the new [`ActEvent`]s back and applies the five
-//! COUNTER verbs (`apply_counter_verb`), the three JOURNAL verbs (`apply_journal_verb`), the three
-//! HERO verbs (`apply_hero_verb`, сцена спасения Томаса) and
-//! `qsend` ([`Registry::quest_apply_act_log`]). Every other verb stays a stub.
-//!
-//! This is a seam, not a design: sessions C and D hand the acts a world, and when they do, this
-//! function goes away with them.
-//!
-//! # The journal's texts are resolved HERE, by the act, not by the journal
-//!
-//! `[ДИЗ]` `sub_630A00` — `PoL::JournalAct`'s add path — calls `sub_6300E0` twice (`0x630a31`,
-//! `0x630a47`), each of which is `sub_5C6100()` → `sub_5C5A20(out, key)`, and only then pushes
-//! `key`, `header_text`, `entry_text` into `sub_5CB7C0` (`0x630a4f`–`0x630a60`). So the locale is
-//! asked by the ACT, twice, and what reaches [`super::journal::QuestLog::add_rec`] is already TEXT.
-//! That is why [`PolRuntime`] carries a [`Locale`]: without it `addrec` would file locale KEYS in
-//! the quest log and the player would read `bartolomiu_2_header` where the original shows
-//! «Союз обездоленных.».
-//!
-//! The same reasoning puts `news.txt` and `locale2.txt` here: `[ДИЗ]` `sub_6308C0`
-//! (`PoL::AddNewsAct::Do`) drops an empty name (`0x6308c9 string::empty()` / `0x6308d1 jne`) and
-//! otherwise hands the name to the pool, which reads its row out of the table and its text out of
-//! `locale2` (`sub_52F270`). Three shipped files, loaded once, beside the campaign — see
-//! [`ScriptData`].
+//! `[ДИЗ]` `sub_630A00` (добавление в `PoL::JournalAct`) дважды зовёт `sub_6300E0` (`0x630a31`, `0x630a47`) = `sub_5C6100()` → `sub_5C5A20(out, key)`
+//! и лишь потом кладёт `key`, `header_text`, `entry_text` в `sub_5CB7C0` (`0x630a4f`–`0x630a60`). В [`super::journal::QuestLog::add_rec`] приходит
+//! уже ТЕКСТ — поэтому у [`PolRuntime`] есть [`Locale`] (иначе игрок читал бы `bartolomiu_2_header` вместо «Союз обездоленных.»).
+//! Так же `news.txt` и `locale2.txt`: `[ДИЗ]` `sub_6308C0` (`PoL::AddNewsAct::Do`) отбрасывает пустое имя (`0x6308c9 string::empty()` / `0x6308d1 jne`),
+//! иначе отдаёт имя пулу, берущему строку таблицы и текст из `locale2` (`sub_52F270`); см. [`ScriptData`].
 
 use super::act::{ActEvent, ActResolver};
 use super::ast::{ActExpr, ActVerbKind, Arg};
@@ -99,28 +63,21 @@ pub use self::global::*;
 use self::state::*;
 use self::verbs::*;
 
-/// Logical directory the campaign's scripts live in. The original enumerates it with a real
-/// `FindFirstFile` and `std::sort`s the result; [`Assets::list_directory`] is the port's listing and
-/// is already sorted, and [`RegistryBuilder::build`] sorts again regardless.
+/// Логический каталог скриптов кампании. Оригинал обходит его `FindFirstFile` и `std::sort`; [`Assets::list_directory`] уже отсортирован, [`RegistryBuilder::build`] сортирует ещё раз.
 pub const ACTS_DIRECTORY: &str = "Scripts/acts";
 
-/// **N5.** How far one bring delivery has got. ≙ the two halves of `sub_629260`/`sub_629330`
-/// that the original runs inside the talk signal's notify walk; recon
+/// Как далеко ушла выдача `bring`: две половины `sub_629260`/`sub_629330`, которые оригинал гонит внутри обхода уведомлений сигнала разговора.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BringStage {
-    /// Поднимаем половину «нашёл» — `sub_629260`: импульс `BringSignal`, который ставит акт
-    /// `on pre_success` квеста, если тот есть.
+    /// Половина «нашёл» — `sub_629260`: импульс `BringSignal`, который ставит акт `on pre_success` квеста, если есть.
     Found,
-    /// Половина поднята; ждём, пока `on pre_success` доиграет (`sub_625B20` качает очередь
-    /// изнутри обработчика) — в порту это [`Self::drain_pre_success`] шагом выше.
+    /// Половина поднята; ждём, пока `on pre_success` доиграет (`sub_625B20` качает очередь изнутри обработчика) — в порту [`Self::drain_pre_success`].
     FoundWait,
     /// Вопрос `qqs_want_give_item` (`sub_550A90`) поднят; ждём ответа.
     Ask,
 }
 
-/// **N5.** One queued `bring(item, who)` delivery. The original asks for every bring task in
-/// turn, one modal question after another (samlee carries three such quests at once), so the
-/// deliveries queue instead of one field.
+/// Одна выдача `bring(item, who)` в очереди. Оригинал спрашивает про каждое задание по очереди модальными вопросами (у samlee три квеста сразу).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BringDelivery {
     task: super::task::TaskNodeId,
@@ -129,93 +86,67 @@ struct BringDelivery {
     stage: BringStage,
 }
 
-/// Extension of a campaign script.
 pub const ACT_EXTENSION: &str = ".act";
 
-/// What one load of `Scripts/acts/` produced — the numbers the boot log prints.
+/// Что дала одна загрузка `Scripts/acts/` (числа для лога загрузки).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LoadStats {
-    /// How many `.act` files the directory listing offered.
     pub files_found: usize,
-    /// How many of them were read and parsed. A file that cannot be READ is counted as found and
-    /// not as parsed; a file that parses badly is still parsed, because the parser never fails —
-    /// it drops the declaration it choked on and records it.
+    /// Сколько прочитано и разобрано: нечитаемый файл — найден, но не разобран; плохо разобранный — разобран (парсер не падает, а отбрасывает объявление и записывает это).
     pub files_parsed: usize,
-    /// Declarations the parser had to drop, summed over every file.
     pub declarations_skipped: usize,
     pub triggers: usize,
     pub counters: usize,
     pub conditions: usize,
     pub quests: usize,
-    /// References that resolved to nothing. Not fatal — see [`Registry::unresolved`].
+    /// Ссылки в никуда; не фатально, см. [`Registry::unresolved`].
     pub unresolved: usize,
-    /// Names declared twice. Shipped data does this once, on purpose.
+    /// Имена, объявленные дважды (в данных — один раз, намеренно).
     pub duplicates: usize,
 }
 
-/// The three shipped files the acts read while they run, loaded once beside the campaign.
+/// Три файла данных, которые читают акты; загружаются один раз рядом с кампанией.
 ///
-/// Not a structure of the original: there they are three independent lazy singletons
-/// (`sub_5C6100` for `locale.txt`, `sub_5C31D0` for `locale2.txt`, the `news` reader's own table),
-/// asked for by whichever act needs them. The port groups them because they share a lifetime —
-/// loaded by the `Shell`, never re-read — and because grouping keeps the applier's signature down
-/// to one borrow per side.
+/// В оригинале это три независимых ленивых синглтона (`sub_5C6100` — `locale.txt`, `sub_5C31D0` — `locale2.txt`, таблица читателя `news`);
+/// порт группирует их по общему сроку жизни и ради одного заимствования на сторону.
 #[derive(Debug, Default)]
 pub struct ScriptData {
-    /// `Scripts/pol/locale.txt` — what `addrec`'s two key arguments resolve through
-    /// (`sub_5C5A20`), and what `say(...)` will read when session E gives it a window.
+    /// `Scripts/pol/locale.txt` — через него разрешаются два ключа `addrec` (`sub_5C5A20`) и текст `say(...)`.
     pub locale: Locale,
-    /// `Scripts/pol/locale2.txt` — where a news item's body text comes from (`sub_52F270`).
+    /// `Scripts/pol/locale2.txt` — тело новости (`sub_52F270`).
     pub locale2: Locale2,
-    /// `Scripts/Logic/news.txt` — the profile `add_news(<sys_name>)` names. `None` when the file is
-    /// absent, which makes every `add_news` a logged miss instead of a panic.
+    /// `Scripts/Logic/news.txt` — профиль, который называет `add_news(<sys_name>)`; `None` без файла — каждый `add_news` становится logged miss.
     pub news: Option<Table>,
 }
 
-/// The campaign, loaded, plus the queue that runs what it fires.
+/// Кампания плюс очередь, исполняющая то, что она запускает.
 ///
-/// ≙ the pair of singletons `dword_711328` (the quest server, which owns every persistent `PoL::`
-/// object) and `dword_7112C0` (the act queue). They are one object here because nothing in the port
-/// needs one without the other and because the pump between them — "a trigger fired, queue its
-/// act" — has to happen in one place or not at all.
-///
-/// The quest log and the news pool sit here for the same reason and on the recon's own instruction
-/// (`docs/audit/m8/recon-journal.md`, the module doc of [`super::journal`]): their only writers are
-/// three act verbs, and the one place an act's effect becomes a fact is
-/// [`PolRuntime::apply_new_effects`].
+/// ≙ пара синглтонов `dword_711328` (сервер квестов, владелец всех `PoL::`-объектов) и `dword_7112C0` (очередь актов): один объект, потому что
+/// насос «триггер сработал → в очередь его акт» должен быть в одном месте. Журнал и пул новостей — тут же: их единственные писатели —
+/// три глагола актов, а место, где эффект акта становится фактом, — [`PolRuntime::apply_new_effects`].
 #[derive(Debug)]
 pub struct PolRuntime {
     registry: Registry,
     queue: ActQueue,
     stats: LoadStats,
-    /// How many [`ActEvent`]s of the queue's log have already had their effects applied.
+    /// Сколько [`ActEvent`] журнала очереди уже применено.
     applied: usize,
-    /// Every trigger that has fired since load, in order, by name — the acceptance trace, and what
-    /// a test asserts on instead of scraping stderr.
+    /// Сработавшие с загрузки триггеры по порядку (на это опираются тесты вместо stderr).
     fired: Vec<String>,
-    /// The level [`Self::enter_level`] last announced, so [`Self::leave_level`] does not have to be
-    /// told and cannot disagree.
+    /// Уровень, последний раз объявленный [`Self::enter_level`], чтобы [`Self::leave_level`] не расходился.
     level: Option<String>,
-    /// ≙ `DiaryManagerImp` (`0x70FC04`) + the key map `dword_711340`.
+    /// ≙ `DiaryManagerImp` (`0x70FC04`) + карта ключей `dword_711340`.
     journal: QuestLog,
-    /// ≙ `dword_710F24`: the "the diary changed" counter. `Diary::Add`
-    /// (`sub_52C780`) ends in the notification + `sub_57CBF0()` — `++dword_710F24` — and one
-    /// `addrec` makes exactly two `Add`s (`sub_5CB7C0`), so a fired `addrec` moves this by 2;
-    /// `Diary::Remove` (`sub_529770`) carries no increment, so `eraserec` leaves it alone. The
-    /// reader is the level form (`GameFormImp::Do`, `sub_569F30`): every 0.35 s it compares this
-    /// against its snapshot (`sub_57CBD0` over `dword_710F20`) and posts «В журнал добавлена
-    /// запись» to the message pane. Recon:
-    /// `docs/audit/2026-09-05-kdr81-journal-message-pane.md` §2–3.
+    /// ≙ `dword_710F24`: счётчик «дневник менялся». `Diary::Add` (`sub_52C780`) кончается `sub_57CBF0()` (`++dword_710F24`), один `addrec` делает два
+    /// `Add` (`sub_5CB7C0`), т.е. сдвигает на 2; `Diary::Remove` (`sub_529770`) не увеличивает. Читает форма уровня (`GameFormImp::Do`, `sub_569F30`):
+    /// каждые 0.35 с сравнивает со снимком (`sub_57CBD0` над `dword_710F20`) и пишет «В журнал добавлена запись».
     journal_stamp: u64,
     /// ≙ `NewsInfoPoolImp` (`0x70FBE8`).
     news: NewsPool,
-    /// ≙ the three dictionaries the verbs above read. Empty until [`PolRuntime::load_data`] runs.
+    /// Три словаря глаголов; пусты до [`PolRuntime::load_data`].
     data: ScriptData,
-    /// **E2:** сколько разговоров начато — ≙ счётчику `QuestServer+148` (`[ДИЗ]` `0x5D0551
-    /// inc dword ptr [ebx+0x94]`). Что оригинал делает с этим числом, разведка не установила;
-    /// здесь оно — наблюдаемый выход тракта [`PolRuntime::talk`].
+    /// Сколько разговоров начато ≙ `QuestServer+148` (`[ДИЗ]` `0x5D0551 inc dword ptr [ebx+0x94]`); что оригинал делает с числом, не установлено.
     talks: u64,
-    /// **N5:** bring-выдачи в порядке очереди — вторая половина тракта разговора. Пустеет
-    /// только через ответы мира; см. [`PolRuntime::pump_bring_deliveries`].
+    /// Выдачи `bring` по порядку очереди — вторая половина тракта разговора; пустеет только ответами мира ([`PolRuntime::pump_bring_deliveries`]).
     bring_pending: Vec<BringDelivery>,
 }

@@ -2,18 +2,11 @@
 
 use super::*;
 
-// building acts out of the syntax tree
-
-/// Where [`build`] looks up `REF_ACT` names.
-///
-/// The registry itself is another task; this is the seam. Names are matched case-insensitively,
-/// because the original lowercases the key before the lookup (`sub_5C97D0`).
+/// Поиск `REF_ACT`-имён для [`build`]; имена сравниваются без учёта регистра (оригинал приводит ключ к нижнему, `sub_5C97D0`).
 pub trait ActResolver {
-    /// The action expression declared under `name`, if any.
     fn resolve(&self, name: &str) -> Option<&ActExpr>;
 }
 
-/// A resolver that knows nothing — the right one until the registry exists.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoActs;
 
@@ -23,31 +16,27 @@ impl ActResolver for NoActs {
     }
 }
 
-/// The simplest possible registry: named acts in a map, keyed case-insensitively.
+/// Простейший реестр: именованные акты в карте.
 #[derive(Debug, Clone, Default)]
 pub struct ActMap {
     pub(super) by_name: HashMap<String, ActExpr>,
 }
 
 impl ActMap {
-    /// An empty map.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Declare a named act, replacing any earlier one of the same name.
     pub fn insert(&mut self, name: &str, action: ActExpr) {
         self.by_name.insert(name.to_lowercase(), action);
     }
 
-    /// How many names are declared.
     #[must_use]
     pub fn len(&self) -> usize {
         self.by_name.len()
     }
 
-    /// Are there no names at all?
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.by_name.is_empty()
@@ -60,12 +49,10 @@ impl ActResolver for ActMap {
     }
 }
 
-/// Turn a parsed action expression into the object tree the scheduler runs.
+/// Превращает разобранное выражение в дерево объектов для планировщика.
 ///
-/// `&` and `|` chains are FLATTENED into one composite each, the way the original's `vector<Act*>`
-/// holds them: the parser's tree is binary and right-associative, and nesting
-/// `Sequential(a, Sequential(b, c))` would behave identically frame for frame — flattening only
-/// makes the `sub_633BC0` guard count the same children the original counts.
+/// Цепочки `&` и `|` СПЛЮЩИВАЮТСЯ в один составной акт (как `vector<Act*>` оригинала); поведение кадр в кадр то же,
+/// но защита `sub_633BC0` считает тех же детей, что и оригинал.
 #[must_use]
 pub fn build(expr: &ActExpr, resolver: &dyn ActResolver) -> Box<dyn Act> {
     build_at(expr, resolver, 0)
@@ -95,7 +82,6 @@ pub(super) fn build_at(expr: &ActExpr, resolver: &dyn ActResolver, depth: usize)
     }
 }
 
-/// Collect one right-associative chain of the same operator into a flat child list.
 pub(super) fn flatten(
     expr: &ActExpr,
     resolver: &dyn ActResolver,
@@ -136,9 +122,6 @@ pub(super) fn nested(call: &ActVerb) -> Option<&ActExpr> {
     })
 }
 
-// spelling
-
-/// The call as the script writes it: `disappear(controller)`, `run(specops_2,28,36)`, `wingame`.
 #[must_use]
 pub fn call_text(kind: ActVerbKind, args: &[Arg]) -> String {
     let mut text = String::from(verb_keyword(kind));
@@ -167,12 +150,8 @@ pub(super) fn arg_text(arg: &Arg) -> String {
     }
 }
 
-/// The keyword that spells this verb.
-///
-/// Written out as a match on purpose: it is the one place in this module that has to name every
-/// verb, so a verb added to [`ActVerbKind`] stops compiling here instead of quietly acquiring a
-/// blank name. A unit test checks every arm against [`KEYWORDS`](super::lex::KEYWORDS), which is
-/// the lexer's own table.
+/// Ключевое слово глагола. `match` расписан намеренно: новый `ActVerbKind` не скомпилируется без имени;
+/// тест сверяет каждую ветку с [`KEYWORDS`](super::lex::KEYWORDS).
 #[must_use]
 pub const fn verb_keyword(kind: ActVerbKind) -> &'static str {
     match kind {
@@ -230,7 +209,6 @@ pub const fn verb_keyword(kind: ActVerbKind) -> &'static str {
     }
 }
 
-/// The keyword of one `qsend` message, tokens 239..=244.
 #[must_use]
 pub const fn quest_msg_keyword(msg: QuestMsg) -> &'static str {
     match msg {

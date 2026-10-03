@@ -12,9 +12,8 @@ fn verb(kind: ActVerbKind) -> Box<dyn Act> {
     )
 }
 
-/// Every verb the parser can produce spells itself the way the LEXER spells it. Two independent
-/// tables — [`verb_keyword`] here and `lex::KEYWORDS` — have to agree, or a stub would log a
-/// name no `.act` file contains.
+/// Каждый глагол парсера пишет себя так же, как его пишет лексер: две независимые таблицы
+/// (`verb_keyword` и `lex::KEYWORDS`) должны совпадать.
 #[test]
 fn every_verb_spells_itself_the_way_the_lexer_does() {
     for row in ACT_VERBS {
@@ -46,8 +45,7 @@ fn every_verb_in_the_table_builds_into_an_act() {
     }
 }
 
-/// `camfollow` is the only verb that never terminates. Getting this wrong is invisible until a
-/// scene runs too long or ends too early.
+/// `camfollow` — единственный глагол, который не завершается сам.
 #[test]
 fn camfollow_is_the_only_non_terminating_verb() {
     for row in ACT_VERBS {

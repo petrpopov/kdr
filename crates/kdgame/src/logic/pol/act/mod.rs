@@ -1,13 +1,8 @@
-//! `PoL::Act` — the ten-slot act interface and every act object the scheduler runs.
+//! `PoL::Act` — интерфейс акта из десяти слотов и все акты, которые гоняет планировщик.
 //!
-//! Recon: `docs/audit/recon-script-04-acts.md` (the interface table in §1, the two composites in
-//! §Q1, the verb table in §3, the tick-by-tick trace of the first scene in §4). Spec §2.3, plan
-//! task A4.
+//! # Интерфейс
 //!
-//! # The interface
-//!
-//! An act is an object with a ten-slot vtable; seven slots carry meaning and are the seven methods
-//! of [`Act`]:
+//! Семь значимых слотов vtable = семь методов [`Act`]:
 //!
 //! | slot | offset | method | original |
 //! |---|---|---|---|
@@ -19,76 +14,46 @@
 //! | 8 | +32 | [`Act::is_terminating`] | `return 1` everywhere except `CamFollowAct` |
 //! | 9 | +36 | [`Act::is_game_ending`] | `return 1` only in `WinGameAct` / `LooseGameAct` |
 //!
-//! # The three facts that decide every timing in the campaign
+//! # Три факта, определяющие весь тайминг кампании
 //!
-//! 1. **`start()` and the first `update()` happen in DIFFERENT frames.** The racer `sub_5C27D0`
-//!    is an `if (!isStarted()) start(); else update(dt);` — never both. A test that calls the two
-//!    in a row measures something the game never does. See [`super::sched::ActQueue::tick`].
-//! 2. **`|` finishes with the LAST child, and counts only children whose `is_terminating()` is
-//!    true.** `ParallelAct::isDone` (0x62B2D0) is `total != 0 && done == total`, where `total` was
-//!    counted once in the constructor over `isTerminating`. `camfollow` returns false there, so it
-//!    is not in `total` at all and never holds a scene up.
-//! 3. **`wait(N)` is N SECONDS of real time**, not turns and not frames: the number is `atof`'d
-//!    into a `f32` field and the same `dt` that drives animation is subtracted from it.
+//! 1. **`start()` и первый `update()` — в РАЗНЫХ кадрах.** Гонщик `sub_5C27D0` — `if (!isStarted()) start(); else update(dt);`, не оба.
+//!    Тест, зовущий их подряд, меряет то, чего игра не делает ([`super::sched::ActQueue::tick`]).
+//! 2. **`|` кончается с ПОСЛЕДНИМ ребёнком и считает только `is_terminating()`.** `ParallelAct::isDone` (0x62B2D0) = `total != 0 && done == total`,
+//!    `total` считается в конструкторе; `camfollow` в него не входит и сцену не держит.
+//! 3. **`wait(N)` — N СЕКУНД реального времени**: число — `atof` в поле `f32`, из него вычитается тот же `dt`, что гонит анимацию.
 //!
-//! Together these dissolve the apparent contradiction in `(camfocus(x) | wait(1))`: `camfocus`
-//! lasts exactly 0.5 s (the constant at VA `0x682AB4` is `0.5f`, read from the image), `wait(1)`
-//! lasts 1 s, and the group ends after 1 s.
+//! Так `(camfocus(x) | wait(1))` перестаёт быть противоречием: `camfocus` — ровно 0.5 с (константа VA `0x682AB4` = `0.5f`), `wait(1)` — 1 с, группа кончается через 1 с.
 //!
-//! # What is real here and what is a stub
+//! # Что настоящее, что заглушка
 //!
-//! Task A4 owns the SHAPE of execution — the queue, the two composites, the clock. It deliberately
-//! owns none of the effects: the verbs are stubs that write their own call text into [`ActLog`] and
-//! finish. Timing, however, is not a stub, because a wrong duration would not show up until the
-//! camera arrives (session D) and would then look like a camera bug:
+//! Заглушки пишут свой вызов в [`ActLog`] и завершаются, но тайминг настоящий (ошибка длительности проявилась бы багом камеры):
 //!
-//! | verb | here | later |
-//! |---|---|---|
-//! | `wait(N)` | real, N seconds | — |
-//! | `camfocus` | real, 0.5 s, D2: the target lookup and the flight ([`super::act_cam`]) | — |
-//! | `camfollow` | real, never finishes and never counts; D2: it really aims, every frame | — |
-//! | `sscene` | real decorator: runs its inner act, one event per mode change | S8 adds curtains, `anispeed`, muting |
-//! | `open`/`close` | C2: real — the DOOR hands `start` the duration ([`super::act_entity`]) | the duration itself, once a door can animate |
-//! | `walk`/`run`/`crawl`(`z`) | D1: real — lasts exactly as long as the WALK does ([`super::act_move`]) | — |
-//! | `movie`/… | stub, finishes in its first `update` | later sessions make them last as long as the world takes |
-//! | everything instant (`say`, `spawnz`, `exp`, …) | faithful timing already | C1–C3 hang the real effect on the same call |
+//! | verb | here |
+//! |---|---|
+//! | `wait(N)` | real, N seconds |
+//! | `camfocus` | real, 0.5 s; target lookup and flight ([`super::act_cam`]) |
+//! | `camfollow` | real, never finishes and never counts; aims every frame |
+//! | `sscene` | real decorator: runs its inner act, one event per mode change |
+//! | `open`/`close` | real — the DOOR hands `start` the duration ([`super::act_entity`]) |
+//! | `walk`/`run`/`crawl`(`z`) | real — lasts as long as the WALK does ([`super::act_move`]) |
+//! | `movie`/… | stub, finishes in its first `update` |
+//! | everything instant (`say`, `spawnz`, `exp`, …) | faithful timing |
 //!
-//! Since task C0 an act is also handed a [`world`](super::world::ScriptWorld) beside the log — the
-//! seam sessions C and D hang those effects on
-//! (`docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`). C0 laid the wire and
-//! nothing else; three tasks then hung verbs on it, each in a module of its own, all called from
-//! [`LeafAct::update`] in the same frame the act logs itself:
+//! Акту вместе с журналом отдаётся [`world`](super::world::ScriptWorld); эффекты вешают модули, все зовутся из [`LeafAct::update`] в тот же кадр:
+//! * [`super::act_world`]: `exp`, `give`, `money`, `alignment`;
+//! * [`super::act_entity`]: `spawnz`, `disappear`, `destruct`, `open`, `close`, три `*_hero`; тайминг решает мир только у `open`/`close`;
+//! * [`super::act_campaign`]: `enable_level`, `disable_level`, `phase`, `level`, `movie`, `wingame`/`loosegame`;
+//! * [`super::act_move`]: `walk`, `run`, `crawl`, `walkz`, `runz`, `crawlz` — ДЛИТЕЛЬНЫЕ: `start` просит мир о ходьбе, `update` спрашивает, кончилась ли;
+//! * [`super::act_cam`]: `camfocus`, `camfollow` — работа разнесена по `start` И `update`, поэтому цепляются от [`Timing`], а не от `perform`.
 //!
-//! * C1 — [`super::act_world`]: `exp`, `give`, `money`, `alignment`;
-//! * C2 — [`super::act_entity`]: `spawnz`, `disappear`, `destruct`, `open`, `close`, the three
-//!   `*_hero` verbs — and `open`/`close` are the only ones whose TIMING the world decides;
-//! * C3 — [`super::act_campaign`]: `enable_level`, `disable_level`, `phase`, `level`, `movie`,
-//!   `wingame`/`loosegame`;
-//! * D1 — [`super::act_move`]: `walk`, `run`, `crawl`, `walkz`, `runz`, `crawlz`. Unlike all of the
-//!   above these are LASTING, and both halves of the original's own shape are here: `start` asks
-//!   the world for a walk, `update` asks it whether that walk is over.
-//! * D2 — [`super::act_cam`]: `camfocus`, `camfollow` — the only two verbs whose work is split
-//!   across `start` AND `update`, which is why they are hooked from [`Timing`] rather than from the
-//!   `perform` line.
+//! `camfocus` разрешает цель тремя способами, и если все промахнулись — сдвигает старт на 0.5 с назад, так что акт кончается на первом `update`
+//! (диассемблер двух хвостов `0x633E20` — в [`super::act_cam`]).
 //!
-//! Everything else in the table above is still exactly the stub it describes.
+//! # Где пишется журнал
 //!
-//! **The one deliberate divergence in `camfocus` is gone as of task D2.** The original resolves
-//! its target three ways and, when all three miss, back-dates the start by 0.5 s so the act ends on
-//! its first `update`. Task A4 had no world to look in, so a faithful port of that branch would
-//! have made `camfocus` instant ALWAYS and silently shortened every scene in the campaign; the stub
-//! therefore assumed the target resolves, and said so here. D2 added the lookup and the miss branch
-//! together, as that note required — see [`super::act_cam`] for both, and for the disassembly of
-//! the two tails of `0x633E20`.
-//!
-//! # Where the log is written
-//!
-//! Every leaf act writes exactly one [`ActEvent`], **on its first `update()`** — the call in which
-//! the original's instant acts do their work (their `update` bodies end in an unconditional
-//! `done = 1`). For `wait`/`camfocus`/`camfollow` the original's work sits in `start()` instead, so
-//! their event is logged one frame later than the original acts; that is a property of the LOG, not
-//! of the timing, and it buys a trace in which one frame means one act. `sscene` is the one
-//! composite that logs, because entering and leaving the mode is itself an observable effect.
+//! Каждый листовой акт пишет ровно один [`ActEvent`] **на первом `update()`** (мгновенные акты оригинала делают работу именно там; их `update` кончается `done = 1`).
+//! У `wait`/`camfocus`/`camfollow` работа оригинала в `start()`, их событие на кадр позже — это свойство ЖУРНАЛА, не тайминга; зато один кадр = один акт.
+//! `sscene` — единственный составной, что пишет: вход и выход из режима — сами по себе эффект.
 
 use super::act_campaign::{self, CampaignState};
 use super::ast::{ActExpr, ActVerb, ActVerbKind, Arg, QuestMsg};
@@ -109,16 +74,11 @@ pub use self::context::*;
 pub use self::leaf::*;
 pub use self::scene_report::*;
 
-/// How long `camfocus` flies, in seconds. `[ДИЗ]` the `.rdata` constant at VA `0x682AB4` is
-/// `00 00 00 3F` = `0.5f`; read as `f64` the same bytes would be `32.0`, which is why the recon
-/// insists it is a `f32`.
+/// Сколько секунд летит `camfocus`. `[ДИЗ]` константа `.rdata` VA `0x682AB4` = `00 00 00 3F` = `0.5f` (как `f64` было бы `32.0`).
 pub const CAMFOCUS_SECONDS: f32 = 0.5;
 
-/// How hard `camfollow` pulls the camera, in seconds of smoothing — the immediate `0x3E4CCCCD` in
-/// `PoL::CamFollowAct::update` (0x631EA0). D2 is what finally passes it to a camera, from
-/// [`super::act_cam::follow_update`].
+/// Сглаживание `camfollow` в секундах — непосредственное `0x3E4CCCCD` в `PoL::CamFollowAct::update` (0x631EA0), подаётся камере из [`super::act_cam::follow_update`].
 pub const CAMFOLLOW_SMOOTHING: f32 = 0.2;
 
-/// How deep [`build`] follows act references before it gives up. The original has no such limit and
-/// would recurse until the stack ran out; a cycle is a data error, and the port would rather log it.
+/// Глубина, на какой [`build`] идёт по ссылкам на акты. У оригинала лимита нет (рекурсия до конца стека); цикл — ошибка данных, порт логирует.
 pub const MAX_REF_DEPTH: usize = 32;

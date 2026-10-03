@@ -3,8 +3,7 @@
 use super::*;
 
 impl PolRuntime {
-    /// Parse every `Scripts/acts/*.act` and build the registry. ≙ the script load in the `Shell`
-    /// constructor `sub_5C8420`.
+    /// Разобрать все `Scripts/acts/*.act` и собрать реестр (≙ загрузка в конструкторе `Shell`, `sub_5C8420`).
     #[must_use]
     pub fn load(assets: &Assets) -> PolRuntime {
         let listing = assets.list_directory(ACTS_DIRECTORY);
@@ -27,17 +26,11 @@ impl PolRuntime {
         runtime
     }
 
-    /// Read the three dictionaries the acts consult while they run. ≙ the lazy singletons
-    /// `sub_5C6100` (`locale.txt`), `sub_5C31D0` (`locale2.txt`) and the `news` reader's table.
+    /// Прочитать три словаря, которыми пользуются акты: `sub_5C6100` (`locale.txt`), `sub_5C31D0` (`locale2.txt`) и таблица читателя `news`.
     ///
-    /// Separate from [`PolRuntime::from_sources`] on purpose: a campaign can be built out of text
-    /// with no game directory in sight, and every test that does so still gets a runtime whose
-    /// journal verbs work — they simply resolve every key to the original's own miss diagnostic,
-    /// `No such string: <key>` (`[ДИЗ]` `0x5c5a3d`).
-    ///
-    /// None of the three is fatal by absence, and that is the original's behaviour rather than a
-    /// convenience: a missing `locale2.txt` blanks every localized name (`sub_5C31A0` returns the
-    /// empty string), and a missing phrase prints its own miss.
+    /// Отдельно от [`PolRuntime::from_sources`]: кампанию можно собрать из текста без каталога игры, и глаголы журнала в тестах
+    /// работают — ключи дают родную диагностику промаха `No such string: <key>` (`[ДИЗ]` `0x5c5a3d`).
+    /// Отсутствие любого файла не фатально, как у оригинала: без `locale2.txt` локализованные имена пусты (`sub_5C31A0`).
     pub fn load_data(&mut self, assets: &Assets) {
         self.data.locale = match Locale::load(assets) {
             Ok(locale) => locale,
@@ -58,10 +51,7 @@ impl PolRuntime {
         };
     }
 
-    /// The same over sources already in memory — what a test builds a campaign out of.
-    ///
-    /// `name` is the file name the registry sorts and reports by; `bytes` is the file verbatim,
-    /// CP1251 and all ([`parse`] owns the decoding).
+    /// То же по источникам в памяти (`name` — имя файла для сортировки и отчёта, `bytes` — файл как есть, CP1251).
     #[must_use]
     pub fn from_sources(sources: Vec<(String, Vec<u8>)>) -> PolRuntime {
         let mut builder = RegistryBuilder::new();
@@ -101,25 +91,21 @@ impl PolRuntime {
         }
     }
 
-    /// The numbers of the load.
     #[must_use]
     pub fn stats(&self) -> &LoadStats {
         &self.stats
     }
 
-    /// The registry, for a caller that wants to read a counter or a trigger's state.
     #[must_use]
     pub fn registry(&self) -> &Registry {
         &self.registry
     }
 
-    /// The scheduler, for a caller that wants to read the act log back.
     #[must_use]
     pub fn queue(&self) -> &ActQueue {
         &self.queue
     }
 
-    /// The quest log — what the `journal` tab of `JournalScreen` will draw.
     #[must_use]
     pub fn journal(&self) -> &QuestLog {
         &self.journal
@@ -127,55 +113,41 @@ impl PolRuntime {
 
     /// Показ темы и её записи ГАСИТ бит 0 «непрочитано» у обеих записей.
     ///
-    /// ≙ `[ДИЗ]` гашение стоит в показывателях листа дневника: `0x591DA3` (`sub_591CE0`,
-    /// показ записи) и `0x593250` (`sub_593180`, показ темы) — оба
-    /// `and dword ptr [запись + флаг], 0FFFFFFFEh`. Ими жив индикатор `journal_update`
-    /// (`sub_58D960` — «в дневнике есть запись с `flag & 1`»), а сами биты пишет `addrec`
-    /// единицей (`recon-journal.md` §4.1 — `mov dword ptr [..], 1`).
+    /// `[ДИЗ]` гасят показыватели листа дневника: `0x591DA3` (`sub_591CE0`, запись) и `0x593250` (`sub_593180`, тема) —
+    /// `and dword ptr [запись + флаг], 0FFFFFFFEh`. Бит читает `journal_update` (`sub_58D960`), пишет `addrec` единицей.
     pub fn journal_mark_shown(&mut self, theme_id: i32, entry_id: i32) {
         let diary = self.journal.diary_mut();
         diary.mark_shown(theme_id);
         diary.mark_shown(entry_id);
     }
 
-    /// ≙ reading `dword_710F24`: how many `Diary::Add`s have happened. The snapshot
-    /// is the reader's business — in the original `sub_57CC60` writes the level form's own
-    /// `dword_710F20`, and here the scene keeps its copy of this number.
+    /// ≙ чтение `dword_710F24`: сколько было `Diary::Add`. Снимок — дело читателя (в оригинале `sub_57CC60` пишет `dword_710F20` формы уровня).
     #[must_use]
     pub fn journal_stamp(&self) -> u64 {
         self.journal_stamp
     }
 
-    /// ≙ `sub_57CBD0`: has any `addrec` actually added records since `stamp`? The pane reader
-    /// asks this every 0.35 s; `eraserec` never makes the answer yes (see
-    /// [`Self::journal_stamp`]).
+    /// ≙ `sub_57CBD0`: добавлял ли `addrec` записи с момента `stamp`. Панель спрашивает каждые 0.35 с; `eraserec` ответ не меняет.
     #[must_use]
     pub fn journal_changed_since(&self, stamp: u64) -> bool {
         self.journal_stamp != stamp
     }
 
-    /// The news the campaign has handed out — what the `NewsSheet` tab will draw.
     #[must_use]
     pub fn news(&self) -> &NewsPool {
         &self.news
     }
 
-    /// Показанная новость становится прочитанной — шов листа новостей
-    /// журнала (маркер стоит в показывателе, как гашение бита дневника выше).
+    /// Показанная новость становится прочитанной (шов листа новостей журнала).
     pub fn news_mark_shown(&mut self, index: usize) {
         self.news.mark_shown(index);
     }
 
-    /// ≙ `sub_52E960` — перечитать пул новостей из `news.txt` по фильтру
-    /// (episode, phase). Разведдок: `docs/audit/2026-09-19-journal-full-recon.md` §2 —
-    /// это ПЕРВЫЙ из трёх путей наполнения пула в оригинале (наблюдатель спавнера,
-    /// события 1 «вход на уровень» и 2 «смена фазы»); порт до сих пор знал только
-    /// `add_news` (второй путь), поэтому J на старте показывал пустой лист.
+    /// ≙ `sub_52E960`: перечитать пул новостей из `news.txt` по фильтру (episode, phase) — ПЕРВЫЙ из трёх путей наполнения пула
+    /// (наблюдатель спавнера, события 1 «вход на уровень» и 2 «смена фазы»; второй путь — `add_news`).
     ///
-    /// Эпизод и фазу читает ВЫЗЫВАЮЩИЙ (в оригинале — из слотов 2 и 4 спавнера
-    /// `dword_70FD74`, в порту — [`crate::logic::campaign::Campaign`]; см.
-    /// [`refresh_news_if_loaded`]). Отсутствие `news.txt` — не ошибка: это тот же
-    /// «logged miss», что и у [`Self::debug_add_news`].
+    /// Эпизод и фазу читает ВЫЗЫВАЮЩИЙ (оригинал — слоты 2 и 4 спавнера `dword_70FD74`, порт — [`crate::logic::campaign::Campaign`]).
+    /// Нет `news.txt` — не ошибка, а тот же «logged miss», что у [`Self::debug_add_news`].
     pub fn news_refresh(&mut self, episode: i32, phase: i32) {
         let Some(table) = self.data.news.clone() else {
             return;
@@ -193,19 +165,17 @@ impl PolRuntime {
         );
     }
 
-    /// (мост TD-F03): спавн тела группы на текущем уровне — добавить
-    /// наблюдаемого в каждый eliminate. Вызывает сцена при входе и спавнах.
+    /// Спавн тела группы: добавить наблюдаемого в каждый eliminate (зовёт сцена при входе и спавнах).
     pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str) {
         self.registry.eliminate_spawn(sys_name, group);
     }
 
-    /// (мост TD-F03): деструкция сущности (не on_dead — другой словарь!).
+    /// Деструкция сущности (не `on_dead` — другой словарь).
     pub fn eliminate_destroy(&mut self, sys_name: &str) {
         self.registry.eliminate_destroy(sys_name);
     }
 
-    /// Test seam: завести новость в пул тем же путём, что акт `add_news`
-    /// (таблица + локаль — те же поля данных кампании).
+    /// Тестовый шов: завести новость тем же путём, что акт `add_news`.
     #[doc(hidden)]
     pub fn debug_add_news(&mut self, sys_name: &str) -> bool {
         let Some(table) = self.data.news.clone() else {
@@ -214,16 +184,13 @@ impl PolRuntime {
         self.news.add(&table, &self.data.locale2, sys_name).is_ok()
     }
 
-    /// Тестовый шов: подложить таблицу `news.txt` тем же полем
-    /// [`ScriptData::news`], каким [`PolRuntime::load_data`] кладёт настоящую, — чтобы
-    /// parity-тест сейва мог наполнить пул новостей `debug_add_news` без игрового каталога.
+    /// Тестовый шов: подложить таблицу `news.txt` в [`ScriptData::news`] без игрового каталога.
     #[doc(hidden)]
     pub fn debug_set_news_table(&mut self, table: Table) {
         self.data.news = Some(table);
     }
 
-    /// Тестовый шов: размер пула новостей — проверить, что отложенный
-    /// [`refresh_news_if_loaded`] действительно исполнился хвостом [`with`].
+    /// Тестовый шов: размер пула новостей.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_news_len(&self) -> usize {
@@ -232,49 +199,36 @@ impl PolRuntime {
 
     // Пользовательский дневник — команды 5/6 контроллера `sub_58ED90`.
 
-    /// ≙ `sub_58ED90` команда 5 (принять заголовок): запись с `parent = 0` и **flag = 0**
-    /// (`[ДИЗ]` `v31 = 0` / `v36 = 0` в декомпиляте — стековая запись пользователя несёт
-    /// ноль, тогда как `addrec` пишет единицу, [`SCRIPT_FLAG`]). Ноль в бите 0 значит:
-    /// пользовательская запись никогда не «непрочитана» и `journal_update` на неё не
-    /// отвечает — так у оригинала, отдельного хранилища под пользователя нет, та же
-    /// общая список дневника.
-    ///
-    /// Возвращает id новой темы (`Diary::Add` → `++last_id`), чтобы сцена выбрала её
-    /// ([`Diary::add`]'s own doc). Ид всегда ≥ 1, `0` тем и так не бывает.
+    /// ≙ `sub_58ED90` команда 5 (принять заголовок): запись с `parent = 0` и **flag = 0** (`[ДИЗ]` `v31 = 0` / `v36 = 0` в декомпиляте;
+    /// `addrec` пишет единицу, [`SCRIPT_FLAG`]). Ноль в бите 0 — пользовательская запись никогда не «непрочитана»; общий список с дневником.
+    /// Возвращает id новой темы (`Diary::Add` → `++last_id`), всегда ≥ 1.
     pub fn journal_add_user_theme(&mut self, text: &str) -> i32 {
         self.journal
             .diary_mut()
             .add(crate::logic::pol::journal::THEME_PARENT, text, 0)
     }
 
-    /// ≙ `sub_58ED90` команда 6 (принять текст): запись с `parent = id выбранной темы`
-    /// и flag = 0 (см. [`Self::journal_add_user_theme`]). Возвращает id новой записи.
+    /// ≙ `sub_58ED90` команда 6 (принять текст): запись с `parent = id темы` и flag = 0. Возвращает id записи.
     pub fn journal_add_user_entry(&mut self, theme_id: i32, text: &str) -> i32 {
         self.journal.diary_mut().add(theme_id, text, 0)
     }
 
-    /// ≙ «удалить» команд 1/3: слот 1 менеджера, `sub_529770` — убрать запись и всё, что
-    /// под ней (тема уносит свои записи). Вопрос `jf_can_erase_theme`/`jf_can_erase_entry`
-    /// задаёт ВЫЗЫВАЮЩИЙ (`sub_550A90` стоит в `sub_58ED90` ПЕРЕД слотом удаления) — здесь
-    /// только само удаление, отдельных защит у сценарных записей нет: оригинал спросит
-    /// и удалит любую выбранную.
+    /// ≙ «удалить» команд 1/3: слот 1 менеджера, `sub_529770` — убрать запись и всё под ней. Вопрос `jf_can_erase_theme`/`jf_can_erase_entry`
+    /// задаёт ВЫЗЫВАЮЩИЙ (`sub_550A90` стоит в `sub_58ED90` ПЕРЕД слотом удаления); особых защит у сценарных записей нет.
     pub fn journal_remove(&mut self, id: i32) {
         self.journal.diary_mut().remove(id);
     }
 
-    /// The three dictionaries the acts read.
     #[must_use]
     pub fn data(&self) -> &ScriptData {
         &self.data
     }
 
-    /// Every trigger that has fired since load, oldest first.
     #[must_use]
     pub fn fired(&self) -> &[String] {
         &self.fired
     }
 
-    /// One counter by name, or `None` when the campaign declares no such counter.
     #[must_use]
     pub fn counter(&self, name: &str) -> Option<i32> {
         self.registry
@@ -282,13 +236,11 @@ impl PolRuntime {
             .map(|id| self.registry.counter_value(id))
     }
 
-    /// The level currently announced to `context(...)`.
     #[must_use]
     pub fn level(&self) -> Option<&str> {
         self.level.as_deref()
     }
 
-    /// One line of the boot log — parsed files and what came out of them.
     pub fn log_load(&self) {
         let stats = &self.stats;
         eprintln!(
@@ -308,7 +260,7 @@ impl PolRuntime {
     }
 }
 
-/// [`ActResolver`] over the registry's name table — how `REF_ACT` finds `first_scene_act`.
+/// [`ActResolver`] поверх таблицы имён реестра — так `REF_ACT` находит `first_scene_act`.
 pub(super) struct RegistryActs<'a>(pub(super) &'a Registry);
 
 impl ActResolver for RegistryActs<'_> {
@@ -317,7 +269,6 @@ impl ActResolver for RegistryActs<'_> {
     }
 }
 
-/// The bare file name of a logical path, which is what the registry sorts and reports by.
 pub(super) fn file_name(logical: &str) -> String {
     logical
         .rsplit('/')

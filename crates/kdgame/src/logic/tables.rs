@@ -1,7 +1,6 @@
-//! The `Scripts/Logic/` table set: where each table lives, how it is read, and what it holds.
+//! Таблицы `Scripts/Logic/`: где лежат, как читаются.
 //!
-//! 18 files ship, and every subsystem above M3 is an interpreter of one or more of them. They are
-//! all read by [`Table`] with the one exception recorded in [`TRANSPOSED`].
+//! Всего 18 файлов; все читает `Table`, кроме перечисленных в `TRANSPOSED`.
 
 use super::table::{Table, TableError};
 use crate::shell::Assets;
@@ -10,10 +9,9 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Every table shipped under `Scripts/Logic/`, without the `.txt`.
+/// Все таблицы из `Scripts/Logic/` без `.txt`.
 ///
-/// The list is fixed rather than discovered by directory scan so a corpus test can assert that
-/// all 18 are present and readable — a missing table has to fail loudly, not shrink the gate.
+/// Список зафиксирован, а не берётся обходом каталога: пропавшая таблица должна ронять тест.
 pub const LOGIC_TABLES: [&str; 18] = [
     "alignment",
     "ammunition",
@@ -35,10 +33,7 @@ pub const LOGIC_TABLES: [&str; 18] = [
     "weapons",
 ];
 
-/// Tables written with properties down the first column and one record per column.
-///
-/// `traders.txt` is the only one in the shipped corpus; it lists 165 properties (name, skin, then
-/// one row per tradeable item) across 15 traders.
+/// Таблицы со свойствами по первому столбцу и одной записью на столбец (в данных такая одна — `traders.txt`).
 pub const TRANSPOSED: [&str; 1] = ["traders"];
 
 /// Why a logic table could not be loaded.
