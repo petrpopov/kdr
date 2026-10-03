@@ -57,7 +57,7 @@ impl Drop for ThemeSession {
 #[derive(Default)]
 pub struct ThemeManager {
     current: Option<ThemeSession>,
-    /// Имя блока играющей темы — диагностический шов (класс KDR-93: мерь решение,
+    /// Имя блока играющей темы — диагностический шов (класс мерь решение,
     /// а не ухо). Логическое имя из `play`/`play_variant`, стирается в `stop`.
     current_name: Option<String>,
 }

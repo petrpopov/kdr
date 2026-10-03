@@ -1,6 +1,6 @@
 //! Minimal 3D helpers for the audio engine: the original's volume curve (float
-//! control → amplitude, ⭐ verified from muffle.dll), distance attenuation
-//! (DirectSound3D inverse rolloff, factor 5.0, frozen at max — ⭐ verified, see
+//! control → amplitude, verified from muffle.dll), distance attenuation
+//! (DirectSound3D inverse rolloff, factor 5.0, frozen at max — verified, see
 //! `../recon/RECON-VOLUME-UNITS.md`) and azimuth→pan (behavioral — see
 //! KNOWN_DIVERGENCES.md №2).
 
@@ -71,7 +71,7 @@ impl Default for Listener {
     }
 }
 
-/// The original's control-float → amplitude law, exact (⭐ verified 2026-09-28,
+/// The original's control-float → amplitude law, exact (verified 2026-09-28,
 /// `recon/RECON-VOLUME-UNITS.md`). muffle.dll multiplies ALL volume controls
 /// (master × group × mute × local) as floats, then converts the TOTAL once per
 /// DirectSound buffer to centidB [`ДИЗ` sub_10019330 @0x10019330]:
@@ -100,11 +100,11 @@ pub fn ds_volume_curve(v: f32) -> f32 {
 /// DS3D rolloff factor the original set ONCE on the listener at Kernel init
 /// [ДИЗ 0x100154CD: `SetRolloffFactor(5.0f = 0x40A00000, DS3D_IMMEDIATE)`];
 /// the distance factor was never set (default 1.0 — world units are meters).
-/// ⭐ `recon/RECON-VOLUME-UNITS.md` §2.
+/// `recon/RECON-VOLUME-UNITS.md` §2.
 pub const DS3D_ROLLOFF_FACTOR: f32 = 5.0;
 
 /// `distance min max` rolloff — DirectSound3D's inverse model, exactly as the
-/// original configured it (⭐ verified 2026-09-28, `recon/RECON-VOLUME-UNITS.md`):
+/// original configured it (verified 2026-09-28, `recon/RECON-VOLUME-UNITS.md`):
 ///
 /// ```text
 /// d <= min : 1.0

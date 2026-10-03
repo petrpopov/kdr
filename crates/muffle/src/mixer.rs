@@ -15,7 +15,7 @@ pub const GROUP_SLOTS: usize = 7;
 
 /// The group slot a category's voices belong to.
 ///
-/// ⭐ **Verified against the CONSUMER (KDR-126, closes the old "assumption" note).**
+/// **Verified against the CONSUMER (closes the old "assumption" note).**
 /// `kdgame.exe` calls `ISound` slot +40 with these ids (`recon/annotations/kdgame-kdr126.jsonl`):
 /// musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`), effectsvol→3 (`sub_40CD60`),
 /// ambientvol→5 (`sub_40CD30`); the panic curtain mutes 3, 5, 2 (`sub_522520`). The first
@@ -191,11 +191,11 @@ impl Mixer {
             // Rest of the control product for this voice: its group volume ×
             // master, still in the 0..1 float domain. The ORIGINAL multiplied
             // master × group × mute × local as floats and converted the TOTAL
-            // once per DS buffer (⭐ recon/RECON-VOLUME-UNITS.md) — so the chain
+            // once per DS buffer (recon/RECON-VOLUME-UNITS.md) — so the chain
             // goes INTO the voice and through ds_volume_curve with the voice's
             // own gains, not as a separate post-multiply.
             //
-            // ⭐ Группа ВНЕ дерева (`>= GROUP_SLOTS`, сегодня это только дорожка
+            // Группа ВНЕ дерева (`>= GROUP_SLOTS`, сегодня это только дорожка
             // ролика из [`crate::api::Sound::play_stream_once`]) цепочки НЕ получает:
             // ни мастера, ни групповой громкости, ни мьюта. Как Bink у оригинала —
             // своим буфером МИМО ISound, где мастера и категории живут; модель
@@ -394,7 +394,7 @@ mod tests {
         assert_eq!(m.voice_count(), 0);
     }
 
-    /// ⭐ KDR-126: раскладка групп ПРОВЕРЕНА ПОТРЕБИТЕЛЕМ — kdgame.exe зовёт ISound слот +40
+    /// Раскладка групп ПРОВЕРЕНА ПОТРЕБИТЕЛЕМ — kdgame.exe зовёт ISound слот +40
     /// с этими номерами: musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`),
     /// effectsvol→3 (`sub_40CD60`), ambientvol→5 (`sub_40CD30`) — `[ПСК, idalib]`,
     /// `recon/annotations/kdgame-kdr126.jsonl`. Прежняя версия («2 Effect, 3 Speech») была
