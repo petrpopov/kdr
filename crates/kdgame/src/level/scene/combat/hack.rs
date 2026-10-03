@@ -184,7 +184,7 @@ impl GameScene {
         let roll = self.rng.next_f32();
         let outcome = hack::resolve(chance, roll, experience_for_hack);
         // `sub_567AD0`: хвост, в который падают ОБЕ ветки — событие, десять очков хода, одна строка.
-        let combat_mode = self.combat_mode;
+        let combat_mode = self.combat_mode.current;
         if let Some(actor) = self.try_body_mut(actor_index) {
             if let Some(current_mp) = actor.current_mp.as_mut() {
                 *current_mp = movepoints::spend_mp(*current_mp, outcome.mp_cost, combat_mode);
@@ -260,7 +260,7 @@ impl GameScene {
             },
             reachable: self.hack_reachable(actor, target),
             current_mp: actor_body.and_then(|body| body.current_mp),
-            mp_accounting: self.combat_mode,
+            mp_accounting: self.combat_mode.current,
             wisdom_eff: actor_body
                 .map_or(0, |body| hack::wisdom_eff(body.wisdom, body.wisdom_bonus)),
             intelligence: target_body.map_or(0, |body| body.intelligence),
@@ -293,7 +293,7 @@ impl GameScene {
                 movement.overloaded,
             )
         });
-        field.accessible(target_index as u32, budget, !self.combat_mode)
+        field.accessible(target_index as u32, budget, !self.combat_mode.current)
     }
 }
 

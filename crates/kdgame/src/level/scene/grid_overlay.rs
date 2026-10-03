@@ -47,7 +47,7 @@ impl GameScene {
     /// Раньше снимок движения спрашивался первым, и вне боя тело со снимком получало `u32::MAX`, а машина/торговец без него — 6-гексовый отладочный фолбэк: два правила там, где у оригинала одно. [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] — фолбэк «настоящее число недоступно», достижим только в бою.
     #[must_use]
     pub(in crate::level::scene) fn overlay_anchor_budget_hexes(&self) -> u32 {
-        if !self.combat_mode {
+        if !self.combat_mode.current {
             return u32::MAX;
         }
         let Some(movement) = self.overlay_anchor_movement() else {
@@ -160,7 +160,7 @@ impl GameScene {
                     .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
                     .collect();
             // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёную зону) оригинал рисует ТОЛЬКО в бою — `v3 = sub_5C3800(); if (v3 == 0 && слой включён) рисовать`. Это СЛОТ на отрисовке, не на содержимом, поэтому круг высадки гейтится тем же условием: вне боя слой погашен ЦЕЛИКОМ, какого бы содержимого ни нёс.
-            let front = if self.overlay.marks_wave_front && self.combat_mode {
+            let front = if self.overlay.marks_wave_front && self.combat_mode.current {
                 landing
             } else {
                 Vec::new()
@@ -271,7 +271,7 @@ impl GameScene {
         };
 
         // ≙ `sub_522910` индексы 0 и 1: единственные два слоя, которые конфиг может заглушить; `joint` (2) и `land` (3) форсируются включёнными до чтения конфига.
-        // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёная зона досягаемости) оригинал рисует ТОЛЬКО в бою — четвёртая, последняя отрисовка стоит за `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, то есть «в бою И слой включён». `sub_5C3800() != 0` = ВНЕ боя (`cmp byte [ecx+0x10], al; sete al`, [`Self::combat_mode`]);
+        // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёная зона досягаемости) оригинал рисует ТОЛЬКО в бою — четвёртая, последняя отрисовка стоит за `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, то есть «в бою И слой включён». `sub_5C3800() != 0` = ВНЕ боя (`cmp byte [ecx+0x10], al; sete al`, [`CombatMode::current`]);
         // прежний «порт рисует front всегда» расходился с оригиналом именно здесь (флаг считали непрочитанным, он прочитан). Гейт на содержимом, не в пассе: [`GridPass`] остаётся чистым растеризатором, вызывающий просто не отдаёт ему гексы — тот же шов, которым `sub_547BB0` гасит слой у оригинала.
         GridOverlayLayers {
             path: if self.overlay.marks_path {
@@ -279,7 +279,7 @@ impl GameScene {
             } else {
                 Vec::new()
             },
-            front: if self.overlay.marks_wave_front && self.combat_mode {
+            front: if self.overlay.marks_wave_front && self.combat_mode.current {
                 anchored.front.clone()
             } else {
                 Vec::new()
@@ -291,7 +291,7 @@ impl GameScene {
 
     /// ЦЕНА ОД (или нехватка) маршрута, который сейчас предпросматривает слой `path` [`Self::grid_overlay_layers`] — `logic::movepoints::route_cost`, по снимку [`Self::overlay_anchor_movement`] (`mp_per_hex`/`turn_start_mp`/`overloaded`) и числу шагов ЗАКЭШИРОВАННОГО [`PassField`] до [`Self::cursor_target_hex`] (то же поле, по которому `path` спускается, не пересчитывается).
     /// `current_mp` — ЖИВОЙ баланс якоря ([`PopulationPlacement::current_mp`]), не снимок начала хода: красная НЕХВАТКА (`sub_572470`, отрицательное число) должна расти по мере трат тела, иначе недоступный уже маршрут ценился бы доступным.
-    /// `None`: нет якоря оверлея, у тела якоря нет снимка движения ([`Self::overlay_anchor_movement`]), [`Self::grid_overlay_layers`] для этого якоря ещё не звался (нет [`GridOverlay::anchored`], откуда взять шаги), либо курсор над гексом, до которого поле не достаёт. Учёт ОД — [`Self::combat_mode`]: вне боя `sub_572470` показывает полную цену и нехватку не считает.
+    /// `None`: нет якоря оверлея, у тела якоря нет снимка движения ([`Self::overlay_anchor_movement`]), [`Self::grid_overlay_layers`] для этого якоря ещё не звался (нет [`GridOverlay::anchored`], откуда взять шаги), либо курсор над гексом, до которого поле не достаёт. Учёт ОД — [`CombatMode::current`]: вне боя `sub_572470` показывает полную цену и нехватку не считает.
     #[must_use]
     pub fn cursor_route_cost(&self) -> Option<i32> {
         let current_mp = self.overlay_anchor_current_mp().unwrap_or(0);
@@ -305,7 +305,7 @@ impl GameScene {
             hexes,
             movement.mp_per_hex,
             current_mp,
-            self.combat_mode,
+            self.combat_mode.current,
             movement.overloaded,
         ))
     }

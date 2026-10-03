@@ -1073,14 +1073,14 @@ fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
     scene.body_mut(taker).position = where_it_fell;
     scene.debug_set_current_mp(taker, 0);
 
-    scene.combat_mode = false;
+    scene.combat_mode.current = false;
     assert!(
         matches!(scene.debug_pick_up_from_ground(taker), PickUp::Taken { .. }),
         "вне боя баланс не смотрят вовсе -- это ветка sub_5C3800, а не поблажка порта"
     );
 
     scene.debug_set_current_mp(taker, 0);
-    scene.combat_mode = true;
+    scene.combat_mode.current = true;
     let outcome = scene.debug_pick_up_from_ground(taker);
     assert_eq!(
         outcome,
@@ -1121,7 +1121,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
     }
     let (shooter, target) = pair.expect("h_house must offer at least one resolvable shot");
     // Цикл поиска выше стрелял по-настоящему, а выстрел — активность, ещё играющая к выходу из цикла. Оригинал не читает ввод игрока, пока активность летит (`sub_569F30`, `0x56A0FC cmp [edi+0x10], 0; je` — ветка к `UsualInputManager` нулевая), поэтому `toggle_selected_fire_mode` ниже отказал бы. Остаток активности сбрасывается: тест про ЦЕНУ режима, а не про гейт ввода (его покрывает `a_second_order_mid_walk_is_ignored`).
-    scene.active_shot = None;
+    scene.inflight.shot = None;
     let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
         .expect("a body that fired holds a weapon");
     let aimed = shot::mp_cost(weapon, accuracy::FireMode::Aimed);

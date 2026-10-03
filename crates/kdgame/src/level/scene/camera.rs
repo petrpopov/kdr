@@ -312,7 +312,7 @@ impl GameScene {
                 return standing();
             }
         }
-        if let Some(shot) = self.active_shot.as_ref() {
+        if let Some(shot) = self.inflight.shot.as_ref() {
             // Выстрел едет за WATCHED (обычно цель), не за стрелком — слот 7.
             if shot.watched == Some(body) {
                 return standing();

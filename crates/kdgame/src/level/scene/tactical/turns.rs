@@ -52,7 +52,7 @@ impl GameScene {
         self.refresh_combat_mode();
         // Кольцо вынимается из сцены на кадр: сторона компьютера думает С сценой (`SidePlayer::tick` берёт `&mut dyn AiWorld`, мир — `GameScene`). Драйвер `turn_ring` не трогает, подмена невидима — цена borrow checker за устройство оригинала (дерево достаёт мир через глобалы).
         let mut ring = std::mem::take(&mut self.turn.ring);
-        let out_of_combat = !self.combat_mode;
+        let out_of_combat = !self.combat_mode.current;
         let events = ring.frame(self, out_of_combat);
         self.turn.ring = ring;
         for event in events {
@@ -112,7 +112,7 @@ impl GameScene {
                         "kdr level {}: turn ended for side code {side} (combat_mode={}, \
                          {} effect(s) live)",
                         self.level_name,
-                        self.combat_mode,
+                        self.combat_mode.current,
                         self.effects.len(),
                     );
                     // `on_end_turn` — зеркало `on_start_turn` под тем же гейтом: скриптовый наблюдатель `sub_556210` берёт сообщение `2` и отвергает всё, кроме стороны 4 (`[ДИЗ]` `0x5563ca cmp dword ptr [eax], 4`), затем фазу `1` ведёт в `sub_5C2150` → вид 5 (`[ДИЗ]` `0x5563e1`/`0x5563ea`).
@@ -319,7 +319,7 @@ impl GameScene {
             .as_mut()
             .map_or(0, |rotation| rotation.bill(next, reached));
         if spent > 0 {
-            let combat_mode = self.combat_mode;
+            let combat_mode = self.combat_mode.current;
             if let Some(current_mp) = self
                 .try_body_mut(index)
                 .and_then(|placement| placement.current_mp.as_mut())
@@ -455,7 +455,7 @@ impl GameScene {
         }
         // turn26: шаги 2-6 `sub_530710` — тот же обход, в его порядке, по телу на итерацию. Оригинал делает все шаги ОДНОГО тела подряд (`sub_527570` зовёт `sub_530710` на каждое тело); здесь шаг 1 пачкой выше, шаги 2-6 пачкой здесь:
         // ни один шаг не читает чужое тело, разница наблюдаема только внутри тела, а там порядок буквальный.
-        let in_combat = self.combat_mode;
+        let in_combat = self.combat_mode.current;
         let walked: Vec<usize> = self
             .entities
             .walk(registry::ANY_KIND, started.code(), registry::ANY_PLACE)
@@ -599,7 +599,7 @@ impl GameScene {
              {} refilled ({restored_total} MP)  |  combat_mode={} ================",
             self.turn.counter,
             restored.len(),
-            self.combat_mode,
+            self.combat_mode.current,
         );
         if started == turn::Side::Player {
             self.open_player_turn_walk();

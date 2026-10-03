@@ -117,7 +117,7 @@ impl GpuScene for GameScene {
             // Запрос играет через `muffle`; без устройства решение видно в [`Self::debug_theme`].
             if let Some(cue) = self.music.tick(
                 self.clock_seconds,
-                self.combat_mode,
+                self.combat_mode.current,
                 self.effective_seen_danger(),
             ) {
                 self.play_theme_cue(&cue);

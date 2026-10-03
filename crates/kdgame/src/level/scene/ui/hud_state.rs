@@ -164,7 +164,7 @@ impl GameScene {
         HudState {
             selected,
             monitors,
-            in_combat: self.combat_mode,
+            in_combat: self.combat_mode.current,
             roofs_hidden: self.floor_visibility == FloorVisibility::GroundOnly,
             visibility_shown: self.visibility_zones_sticky,
             messages: self.message_window().to_vec(),

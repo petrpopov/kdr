@@ -544,7 +544,7 @@ impl GameScene {
     /// Лимит хода В ГЕКСАХ произвольного тела — [`Self::overlay_anchor_budget_hexes`] для тела по индексу, а не по якорю оверлея. Вне боя собственное короткое замыкание оригинала делает доступными все достижимые гексы (`sub_530530`), потому проверка боя первая.
     #[must_use]
     pub(in crate::level::scene) fn body_budget_hexes(&self, body: usize) -> u32 {
-        if !self.combat_mode {
+        if !self.combat_mode.current {
             return u32::MAX;
         }
         let Some(placement) = self.try_body(body) else {

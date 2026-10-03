@@ -130,7 +130,7 @@ impl GameScene {
         let mp_reserve =
             movepoints::turn_cost(placement.facing_degrees.to_radians(), wanted, &unit_inv);
         // Гейт МП из `sub_563D70`: `цена > МП && !sub_5C3800()` — вне боя разворот бесплатен.
-        if self.combat_mode {
+        if self.combat_mode.current {
             let affordable = placement
                 .current_mp
                 .is_none_or(|mp| i64::from(mp) >= i64::from(mp_reserve));

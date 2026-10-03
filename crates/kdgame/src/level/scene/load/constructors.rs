@@ -948,12 +948,16 @@ impl GameScene {
                 script_tickets: BTreeMap::new(),
                 next_script_ticket: 1,
             },
-            active_shot: None,
-            active_throws: Vec::new(),
-            grenade_physics: None,
-            debug_last_blast: None,
-            scatter_picks: 0,
-            debug_last_flight: None,
+            inflight: CombatInFlight {
+                shot: None,
+                throws: Vec::new(),
+                grenade_physics: None,
+                last_blast: None,
+                scatter_picks: 0,
+                last_flight: None,
+                arrivals_live: None,
+                last_shot_from_rear: None,
+            },
             // Пусто на каждую загрузку: оригинал сбрасывает память «видели» там же (`sub_555550` из `sub_50E610`).
             ever_seen_hostiles: std::collections::HashSet::new(),
             voices: Voices {
@@ -963,7 +967,6 @@ impl GameScene {
                 schemes: sound_schemes,
                 logic_sounds,
             },
-            shot_arrivals_live: None,
             // Список значков пуст на каждую загрузку: у оригинала его чистит событие спавнера 4 (`sub_5705C0` → `sub_4646D0`), восстанавливает ctor формы из ключей матрицы (`sub_55DD70`), там же сброшенных.
             enemy_icon_roster: Vec::new(),
             // Список взломанной техники пуст на каждую загрузку: чистит то же событие спавнера 4 (`sub_570D30` → `sub_4646D0`), восстанавливает ТОЛЬКО сейв (`sub_56D630`); на новом уровне роботов «игрока» нет (событие 3 шлёт только смена команды).
@@ -976,9 +979,8 @@ impl GameScene {
             sound: sound::SoundBridge::default(),
             // Плеер музыки пуст до `start_level_music` в хвосте загрузки: там читаются Themes.txt, эпизод и `system.sound.themes`.
             music: crate::logic::music::MusicDirector::new(),
-            squad_seen_danger: 0,
+            seen_danger: SeenDanger { live: 0, pin: None },
             squad_seen_hostiles: Vec::new(),
-            squad_seen_danger_override: None,
             // Менеджер видит тот же глобальный множитель качества эффектов, что статические партикли уровня (`sub_49B820`, поле `+24`): взрыв на «низком качестве» редеет как костёр на карте.
             effects: effects::EffectManager::new(video_config.effects_quality),
             // Разобранные источники звука карты. Активация уровня — НИЖЕ, в самом конце загрузки, как шаг 4 `sub_402990`.
@@ -1135,11 +1137,12 @@ impl GameScene {
             },
             // Тот же генератор, что отработал расстановку: один поток на весь запуск, не второй объект со своим зерном.
             rng: engine_rng,
-            // Пересчитывается из ПОПУЛЯЦИИ `resync_combat_mode_silently` сразу ниже (затем `refresh_combat_mode` на первом тике хода), прежде чем кто-то прочтёт: ctor `sub_5C3240` тоже стартует синглтон В бою (`+16 = 1`), первый пересчёт его успокаивает.
-            // Условия видимости в предикате НЕТ: `sub_5C38F0` спрашивает «есть ли ЖИВОЙ враг в реестре». «Враг И виден отряду» — другой источник: список значков HUD (`sub_56C300`/`sub_56EF20`, событийный список по vismap `PlayerTeamSpectator`), не этот флаг.
-            combat_mode: true,
-            combat_mode_override: None,
-            last_shot_from_rear: None,
+            combat_mode: CombatMode {
+                // Пересчитывается из ПОПУЛЯЦИИ `resync_combat_mode_silently` сразу ниже (затем `refresh_combat_mode` на первом тике хода), прежде чем кто-то прочтёт: ctor `sub_5C3240` тоже стартует синглтон В бою (`+16 = 1`), первый пересчёт его успокаивает.
+                // Условия видимости в предикате НЕТ: `sub_5C38F0` спрашивает «есть ли ЖИВОЙ враг в реестре». «Враг И виден отряду» — другой источник: список значков HUD (`sub_56C300`/`sub_56EF20`, событийный список по vismap `PlayerTeamSpectator`), не этот флаг.
+                current: true,
+                pin: None,
+            },
             world_drops: crate::logic::death::WorldDrops::new(),
             // На свежей карте трупов нет; дом живёт одну карту, как сцена.
             corpses: crate::logic::death::Corpses::new(),

@@ -169,11 +169,11 @@ impl GameScene {
     /// тело получит чужую точку патруля, врага, бойца отряда или прилавок.
     /// Чистятся: [`CharacterOutbox::facing`], [`Self::refused_selection_diagnostics`],
     /// [`TurnState::sweep_origin`], [`turn_ring::TurnRing::forget_body`],
-    /// [`crate::logic::squad::SquadMember::body`], [`TradeUi::with`], [`Self::active_shot`],
+    /// [`crate::logic::squad::SquadMember::body`], [`TradeUi::with`], [`CombatInFlight::shot`],
     /// [`CharacterOutbox::shot`], [`TurnState::active_rotation`], [`Self::active_movement`],
     /// [`PendingApproaches::use_`], [`MovementState::script_tickets`], [`CursorState::pick_dirty`],
     /// [`Camera::attached_body`]; [`Self::selected`] — у вызывающего ([`GameScene::disappear`]).
-    /// Стрелок ([`Self::active_shot`]) у оригинала УКАЗАТЕЛЬ: `[ДИЗ 0x5BA702..0x5BA712]` очередь
+    /// Стрелок ([`CombatInFlight::shot`]) у оригинала УКАЗАТЕЛЬ: `[ДИЗ 0x5BA702..0x5BA712]` очередь
     /// пуль (`sub_5BA6B0`) спрашивает `call 0x523a40` и при отказе обнуляет исполнителя; `[ДИЗ
     /// 0x523A90]` `sub_523A40` ищет именно указатель — на переиспользованном номере остаток очереди
     /// не уезжает (у порта, где [`ActiveShot`] держит номер, уехал бы). Номером держится только
@@ -212,11 +212,12 @@ impl GameScene {
         }
         // СТРЕЛОК. Цель записи очереди остаётся номером нарочно (док двери).
         if self
-            .active_shot
+            .inflight
+            .shot
             .as_ref()
             .is_some_and(|shot| shot.activity.shooter == number)
         {
-            self.active_shot = None;
+            self.inflight.shot = None;
         }
         // Разовый пуш той же очереди ([`CharacterOutbox::shot`]) адресован НОМЕРУ, а номер уйдёт. Снимается отдельной проверкой: пуш переживает свою очередь на кадр (потребляет [`Self::render`]), и завязывать одно на другое значило бы держать в голове их порядок.
         if self.outbox.shot.is_some_and(|order| order.body == number) {

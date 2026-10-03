@@ -21,7 +21,7 @@ impl GameScene {
         passenger: usize,
         price: i32,
     ) -> bool {
-        if !self.combat_mode {
+        if !self.combat_mode.current {
             return false;
         }
         self.try_body(passenger)

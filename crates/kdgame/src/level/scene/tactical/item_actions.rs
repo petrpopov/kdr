@@ -158,7 +158,7 @@ impl GameScene {
         let (weapon, _ammo) = Self::body_weapon(placement, &self.item_tables)?;
         let cost = weapon.mp_to_reload;
         let balance = placement.current_mp.unwrap_or(0);
-        if !carried::reload_affordable(balance, cost, self.combat_mode) {
+        if !carried::reload_affordable(balance, cost, self.combat_mode.current) {
             eprintln!(
                 "kdr level {}: body #{index} cannot afford a reload (needs {cost} MP, has \
                  {balance}) -- aui_no_movepnts",
@@ -331,7 +331,7 @@ impl GameScene {
             &facts,
             group.code(),
             false,
-            self.combat_mode,
+            self.combat_mode.current,
         );
         if !refusal.allowed() {
             let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");

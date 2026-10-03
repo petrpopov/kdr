@@ -45,7 +45,7 @@ impl GameScene {
             "kdr music: ступень {} ({}) -- боевой={}, опасность видимых={}",
             cue.index,
             cue.file,
-            self.combat_mode,
+            self.combat_mode.current,
             self.effective_seen_danger()
         );
         muffle::Sound::with(|sound| {

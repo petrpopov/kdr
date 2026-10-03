@@ -629,14 +629,14 @@ fn debug_end_turn_matches_the_enter_key() {
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
 }
 
-/// Смена стойки — событие ВИДИМОСТИ: `StanceChangeDrv` наследует `SpectatorObserver` (`classes/StanceChangeDrv.c`). Сцена кэширует от видимости одно — [`GameScene::combat_mode`], его и должен пересчитать присед. Флаг нарочно фальсифицируется до смены и после обязан сойтись с [`GameScene::recompute_combat_mode`]; `set_stance`, лишь сбрасывавший оверлей дальности, оставил бы фальшивое значение и упал здесь.
+/// Смена стойки — событие ВИДИМОСТИ: `StanceChangeDrv` наследует `SpectatorObserver` (`classes/StanceChangeDrv.c`). Сцена кэширует от видимости одно — [`CombatMode::current`], его и должен пересчитать присед. Флаг нарочно фальсифицируется до смены и после обязан сойтись с [`GameScene::recompute_combat_mode`]; `set_stance`, лишь сбрасывавший оверлей дальности, оставил бы фальшивое значение и упал здесь.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
     let mut scene = real_level("h_house");
     let expected = scene.recompute_combat_mode();
     // Нарочно устарел, как после приседа, изменившего, кто кого видит.
-    scene.combat_mode = !expected;
+    scene.combat_mode.current = !expected;
     let mut changed_index = None;
     for index in scene.body_numbers().collect::<Vec<_>>() {
         if scene
@@ -651,7 +651,7 @@ fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
         changed_index.expect("h_house must hold at least one body that can afford to crouch");
     assert!(scene.body(index).stance.is_crouching());
     assert_eq!(
-        scene.combat_mode, expected,
+        scene.combat_mode.current, expected,
         "the crouch left `combat_mode` at the falsified value -- nothing re-derived it"
     );
 }

@@ -381,7 +381,7 @@ impl GameScene {
     /// `StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).
     /// `[ПСК sub_5832E0]`, порядок веток важен:
     /// * плоская (ключ `19`, «enemy died 2d:»): жертва разорвана (бит `0x200000` от `sub_584D60`, у порта `torn_apart`) ∧ враждебна наблюдателю ∧ он её видит (`sub_554F60`);
-    /// * позиционная (ключ `18`, «enemy died 3d:», только если плоская не сыграла): убийца — сам наблюдатель ∧ в состоянии стрельбы (`sub_633800(entity+48)`, у порта [`Self::active_shot`]) ∧ жертва враждебна.
+    /// * позиционная (ключ `18`, «enemy died 3d:», только если плоская не сыграла): убийца — сам наблюдатель ∧ в состоянии стрельбы (`sub_633800(entity+48)`, у порта [`CombatInFlight::shot`]) ∧ жертва враждебна.
     /// Слушает каждое тело со схемой, в порядке номеров; реплики независимых банков друг друга не глушат.
     pub(in crate::level::scene) fn shoot_snd_player_hears_a_death(
         &mut self,
@@ -390,7 +390,7 @@ impl GameScene {
         torn_apart: bool,
     ) {
         // Гейт «стреляю» — `sub_633800(entity+48)`: убийство засчитывается стрелку, пока его активность жива (у порта — окно прилётов). Гранатой (`detonate_grenade`) сюда не попадает: держит ли её активность флаг `+48`, корпус не снял — молчание честнее выдумки.
-        let shooting_now = self.shot_arrivals_live == killer;
+        let shooting_now = self.inflight.arrivals_live == killer;
         let observers: Vec<usize> = self
             .bodies()
             .filter(|&(_index, placement)| !placement.is_gone())

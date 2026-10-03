@@ -83,8 +83,8 @@ impl GameScene {
         let start_facing = placement.facing_degrees.to_radians();
         let hex_center = |hex: usize| sealed.hexes[hex].center;
         // Какие декораторы очков хода несёт этот ПРИКАЗ — по его слову флагов. `UpdateMPDrv` (`0x1`) — единственный класс, тратящий очко, и тоже только в бою (гейт `sub_5C3800` в `sub_518DF0`); два ограничителя (`0x4`/`0x8`) отказывают ход и режут маршрут.
-        // Всякий приказ порта до этого нёс по одному, так что выражения равны прежним `self.combat_mode` и безусловному гейту для игрока и ИИ; СКРИПТОВАЯ ходьба (`0x80020`) не несёт ни одного из трёх (`crate::logic::activity`).
-        let bills_movement_points = mask & activity::DRV_UPDATE_MP != 0 && self.combat_mode;
+        // Всякий приказ порта до этого нёс по одному, так что выражения равны прежним `self.combat_mode.current` и безусловному гейту для игрока и ИИ; СКРИПТОВАЯ ходьба (`0x80020`) не несёт ни одного из трёх (`crate::logic::activity`).
+        let bills_movement_points = mask & activity::DRV_UPDATE_MP != 0 && self.combat_mode.current;
         let mp_limited = mask & activity::DRV_MOVE_POINT_LIMITERS != 0;
         let Some(body) = movement::MovingBody::start(
             start_position,
@@ -146,7 +146,7 @@ impl GameScene {
             body.affordable_hexes(),
             path.len(),
             movement_snapshot.mp_per_hex,
-            self.combat_mode,
+            self.combat_mode.current,
             if camera_follows { "follows" } else { "hidden" },
         );
         // `PathShowDrv::ctor` (`0x5C0190`): серый маршрут зажигается ЗДЕСЬ, при построении активности — `sub_5478C0(0, path)` @ `0x5C01F8`, затем `sub_547BB0(0, 1)` @ `0x5C0208`. Содержимое слоя читается живьём с мувера (`Self::moving_route_hexes`);
@@ -634,7 +634,7 @@ impl GameScene {
     /// `sub_5C3800()!=0` — «врагов нет», ВНЕ боя ([ДИЗ 0x5C3800..0x5C380E]: `setz` от байта `+16`,
     /// куда `sub_5C3D60` кладёт `sub_5C38F0`); тот же предикат у `sub_528330` (код 3 = `gf_no_mps`)
     /// и панельного `sub_568A90` (`aui_no_movepnts`); чтение «вне боя спрашивать, в бою нет»
-    /// ([СЕГ]) было перевёрнуто и противоречило [`Self::combat_mode`]; 4) ролл реакции:
+    /// ([СЕГ]) было перевёрнуто и противоречило [`CombatMode::current`]; 4) ролл реакции:
     /// `(реакция_маркера − реакция_ходока) / [`REACT_PRB_FACTOR`] > rand(0..1)`
     /// (`AIUtilsDetail::EntityReactionCalcer` ≙ [`PopulationPlacement::reaction`] +
     /// [`PopulationPlacement::reaction_bonus`]; один бросок общего генератора на маркер).
@@ -648,7 +648,7 @@ impl GameScene {
         let Some((weapon, _ammo)) = Self::body_weapon(placement, &self.item_tables) else {
             return false;
         };
-        if self.combat_mode {
+        if self.combat_mode.current {
             let cost = shot::mp_cost(weapon, placement.fire_mode);
             if placement.current_mp.unwrap_or(0) < cost {
                 return false;
@@ -668,7 +668,7 @@ impl GameScene {
 
     /// Один кадр очереди реакции `sub_5BFE50` (тик `ReactionDrv`); `true` — кадр СЪЕДЕН, ходьба не
     /// продвигается. Порядок оригинала: активность выстрела (`sub_5BFE50`: `+44` ≙
-    /// [`Self::active_shot`]) играет → съеден (`return 1`), доигравшую гасит
+    /// [`CombatInFlight::shot`]) играет → съеден (`return 1`), доигравшую гасит
     /// [`Self::advance_active_shot`]; очередь пуста → `false`; иначе pop НАЧАЛА множества (меньший
     /// номер), развалившееся тело (`sub_515C40` ≙ [`Self::is_gone`]) пропускается БЕЗ съедания
     /// кадра; у пропущенного-в-руках оружия нет → съеден, выстрела нет (`return 1` мимо
@@ -680,7 +680,7 @@ impl GameScene {
             return false;
         };
         let walker = rx.walker;
-        if self.active_shot.is_some() {
+        if self.inflight.shot.is_some() {
             // `sub_5BFE50`: `*(this + 11)` играет → кадр съеден.
             return true;
         }

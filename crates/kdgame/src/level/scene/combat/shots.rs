@@ -119,7 +119,7 @@ impl GameScene {
             fire_mode,
             0,
             // Гейт ОЗ боевой (`sub_528330`: отказ только при `ОЗ < цены && бой`); подсказка спрашивает тот же предикат, что фабрика.
-            self.combat_mode,
+            self.combat_mode.current,
             Some(&self.world_trace),
             &bystanders,
             &mut self.rng,
@@ -357,7 +357,7 @@ impl GameScene {
             fire_mode,
             0,
             // Гейт ОЗ боевой (`sub_528330`, `attack::resolve_pull`): вне боя фабрика не спрашивает очки и реакционный выстрел не сгорает на NotEnoughMovePoints.
-            self.combat_mode,
+            self.combat_mode.current,
             Some(&self.world_trace),
             &bystanders,
             &mut self.rng,
@@ -372,12 +372,12 @@ impl GameScene {
             }
             Ok(pull) => pull,
         };
-        // Что сказали резолверу — для тестового шва [`Self::last_shot_from_rear`]; пишется при СПУСКЕ: оригинал считает один раз на всю очередь.
-        self.last_shot_from_rear = Some(from_rear);
+        // Что сказали резолверу — для тестового шва [`CombatInFlight::last_shot_from_rear`]; пишется при СПУСКЕ: оригинал считает один раз на всю очередь.
+        self.inflight.last_shot_from_rear = Some(from_rear);
         // Три данных члена, прописанные в строке SHOOT ниже: число точности, которое владелец не может проследить до оружия и патрона, приходится принимать на веру. Считается здесь, пока записи заимствованы.
         let formula = shot_formula(weapon, ammo);
         // Цена один раз на спуск: `shot::mp_cost` оценивает РЕЖИМ, не пулю. Списание — ТОЛЬКО в бою (гейт `sub_5C3800` в `sub_518DF0` ≙ `mp_accounting_enabled` у [`movepoints::spend_mp`]).
-        let combat_billing = self.combat_mode;
+        let combat_billing = self.combat_mode.current;
         if let Some(body) = self.try_body_mut(shooter_index) {
             body.current_mp = body
                 .current_mp
@@ -408,7 +408,7 @@ impl GameScene {
             },
         );
         // `sub_5BBA80`: состояние 5, дедлайн 0, менеджер загружен. Замена того, что было в слоте — как делают тела состояний (`crate::logic::activity::ActivitySlot::queue`).
-        self.active_shot = Some(ActiveShot {
+        self.inflight.shot = Some(ActiveShot {
             activity: shoot_activity::ShootActivity::new(shooter_index, target_index, rounds_spent),
             weapon_slot,
             fire_mode,
@@ -552,7 +552,7 @@ impl GameScene {
                 "hidden"
             },
         );
-        self.active_shot = Some(ActiveShot {
+        self.inflight.shot = Some(ActiveShot {
             activity: shoot_activity::ShootActivity::new_at_point(shooter_index, aim, rounds_spent),
             weapon_slot,
             fire_mode,
@@ -577,7 +577,7 @@ impl GameScene {
         true
     }
 
-    /// Один кадр [`Self::active_shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —
+    /// Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —
     /// [`crate::logic::shoot_activity::ShootActivity`], здесь половина с уровнем: отвечает на три
     /// вопроса визитора, тикает, исполняет заказ. [`ShootOrder::Turn`] — `sub_547870`, разворот тем
     /// же [`crate::logic::movement::step_turn`]; [`ShootOrder::Play`] — слот 6 `GraphEntity`: код →
@@ -588,7 +588,8 @@ impl GameScene {
     /// ОТСТУПЛЕНИЕ: `GoHome` — no-op: выстрел тело не двигает, состояние `1` длится кадр.
     pub(in crate::level::scene) fn advance_active_shot(&mut self, dt: f32) {
         let Some((shooter, target)) = self
-            .active_shot
+            .inflight
+            .shot
             .as_ref()
             .map(|shot| (shot.activity.shooter, shot.activity.target))
         else {
@@ -604,7 +605,8 @@ impl GameScene {
             ShootTarget::Point(_) => (None, true),
         };
         let home = self
-            .active_shot
+            .inflight
+            .shot
             .as_ref()
             .map_or([0.0, 0.0], |shot| shot.home);
         let at_home = self.try_body(shooter).is_none_or(|placement| {
@@ -613,7 +615,7 @@ impl GameScene {
             dx * dx + dy * dy < shoot_activity::RETURN_TOLERANCE * shoot_activity::RETURN_TOLERANCE
         });
         let clock = self.clock_seconds;
-        let Some(mut shot) = self.active_shot.take() else {
+        let Some(mut shot) = self.inflight.shot.take() else {
             return;
         };
         shot.activity.set_frame(shoot_activity::ShootFrame {
@@ -680,7 +682,7 @@ impl GameScene {
         }
         let hit_effect = shot.hit_effect.clone();
         // Окно «активность ещё жива»: убийство пулей происходит здесь, а `active_shot` на это время вынут; слушатель смерти спрашивает этот маркер (гейт `sub_633800(entity+48)` оригинала).
-        self.shot_arrivals_live = Some(shooter);
+        self.inflight.arrivals_live = Some(shooter);
         // Хвост `sub_5BA080`: рассылка `sub_5BAF80` ПОСЛЕ урона, НА ПУЛЮ: событие `6` (выстрел произведён) с целью МЕНЕДЖЕРА — у порта промах летит «мимо всех» без цели, а груз оригинала несёт цель активности и в промахе
         // (`sub_5833B0` говорит «under fire» ЦЕЛИ выстрела, не результату); событие `1` (взрыв) с тем, КОГО догнала пуля (`0` на промахе, включая рассеянные «мимо всех»).
         let activity_target = match target {
@@ -696,9 +698,9 @@ impl GameScene {
             }
             self.shoot_snd_player_explosion(shooter, hit_body, &hit_effect);
         }
-        self.shot_arrivals_live = None;
+        self.inflight.arrivals_live = None;
         if busy {
-            self.active_shot = Some(shot);
+            self.inflight.shot = Some(shot);
             return;
         }
         // Деструктор `ActivityStatusSender` (`sub_5C11D0`): код сущности `43` с грузом `{1}` — активность закончилась. Автомат `sub_583B20` считает ПРОМАХИ (выстрел по записанной цели без попадания); третий подряд — реплика «critical miss».
@@ -904,7 +906,7 @@ impl GameScene {
                 .as_ref()
                 .map_or(10.0, |shooter| attack::cone_angle_degrees(shooter.weapon));
             // Приёмочный шов: сам факт подбора направления; очередь из N пуль с промахами обязана насчитать РОВНО ОДИН такой заход.
-            self.scatter_picks += 1;
+            self.inflight.scatter_picks += 1;
             let stray = scatter_first_miss_in(
                 &self.entities,
                 &mut self.rng,

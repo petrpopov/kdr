@@ -361,7 +361,7 @@ fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
     let before = scene.body(enemy).hex;
     assert_eq!(before, near);
 
-    scene.combat_mode = true;
+    scene.combat_mode.current = true;
     scene.debug_drain_trace();
     scene.debug_end_turn();
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
@@ -1077,7 +1077,7 @@ fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
     let mut side =
         ai_turn::AiSide::new(i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"));
     let mut point_shots = 0_u32;
-    // `sub_5C3800` — тот же форсируемый гейт, что открывает `a_real_civilian_turn_on_china_town_...`, по той же причине. ЗАКРЕПЛЁН, а не дёргается раз: `refresh_combat_mode` несёт пополнение `sub_5C39D0`, и голое `scene.combat_mode = true`, которое `GameScene::tick` перевыводит каждый кадр, — боевой FLIP на каждом кадре, каждый flip выдаёт всем телам новый ход и затёр бы `500`, выданные ботам ниже.
+    // `sub_5C3800` — тот же форсируемый гейт, что открывает `a_real_civilian_turn_on_china_town_...`, по той же причине. ЗАКРЕПЛЁН, а не дёргается раз: `refresh_combat_mode` несёт пополнение `sub_5C39D0`, и голое `scene.combat_mode.current = true`, которое `GameScene::tick` перевыводит каждый кадр, — боевой FLIP на каждом кадре, каждый flip выдаёт всем телам новый ход и затёр бы `500`, выданные ботам ниже.
     scene.debug_pin_combat_mode(Some(true));
     for _ in 0..2 {
         for &body in &bots {

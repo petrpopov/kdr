@@ -562,9 +562,9 @@ impl GameScene {
         self.hostile_between(subject, other)
     }
 
-    /// Шов: ЗАКРЕПЛЯЕТ [`Self::combat_mode`] (вход задаётся явно, как у [`Self::set_clock_seconds`]). Закрепление держится: [`Self::refresh_combat_mode`] уважает его вместо вопроса к популяции — можно гнать целый цикл хода в выбранном режиме. `None` отдаёт решение обратно.
+    /// Шов: ЗАКРЕПЛЯЕТ [`CombatMode::current`] (вход задаётся явно, как у [`Self::set_clock_seconds`]). Закрепление держится: [`Self::refresh_combat_mode`] уважает его вместо вопроса к популяции — можно гнать целый цикл хода в выбранном режиме. `None` отдаёт решение обратно.
     pub fn debug_pin_combat_mode(&mut self, in_combat: Option<bool>) {
-        self.combat_mode_override = in_combat;
+        self.combat_mode.pin = in_combat;
         self.refresh_combat_mode();
     }
 
@@ -576,15 +576,15 @@ impl GameScene {
         Some(DebugTheme {
             index,
             file: file.to_owned(),
-            combat_mode: self.combat_mode,
+            combat_mode: self.combat_mode.current,
             danger_sum: self.effective_seen_danger(),
         })
     }
 
-    /// Шов: пишет [`Self::combat_mode`] СЫРЬЁМ — без побочных эффектов [`Self::refresh_combat_mode`] и без [`Self::combat_mode_override`]. Разница громкого и тихого писателей ([`Self::resync_combat_mode_silently`]) видна, только когда флаг реально МЕНЯЕТСЯ,
+    /// Шов: пишет [`CombatMode::current`] СЫРЬЁМ — без побочных эффектов [`Self::refresh_combat_mode`] и без [`CombatMode::pin`]. Разница громкого и тихого писателей ([`Self::resync_combat_mode_silently`]) видна, только когда флаг реально МЕНЯЕТСЯ,
     /// а любой другой публичный путь к флагу либо закрепляет override (гасит изменение), либо сам громкий писатель (`tests/oracle_combat_mode.rs`).
     pub fn debug_force_combat_flag(&mut self, in_combat: bool) {
-        self.combat_mode = in_combat;
+        self.combat_mode.current = in_combat;
     }
 
     /// Шов: выбрать, ходы КАКИХ категорий СМОТРЯТ на этом уровне ([`TurnState::hidden_movement_checkboxes`]). Действует со следующей смены хода, как конфигуратор оригинала (висит на событии начала хода).

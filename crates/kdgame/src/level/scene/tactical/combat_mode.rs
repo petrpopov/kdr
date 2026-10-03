@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// `sub_5C38F0` — есть ли на уровне тело, враждебное фракции игрока, то есть включён ли боевой режим ([`Self::combat_mode`], что он гейтит — в его доке).
+    /// `sub_5C38F0` — есть ли на уровне тело, враждебное фракции игрока, то есть включён ли боевой режим ([`CombatMode::current`], что он гейтит — в его доке).
     /// Терма видимости, дистанции или прямой видимости здесь НЕТ — это измеренный факт, не упрощение: оригинал обходит глобальную таблицу сущностей (`sub_516550` → `unk_70F648`, 256 слотов, опустошается atexit-деструктором `sub_67EF10`) самым широким фильтром (`sub_5205F0(.., 0x700, 0xFF, 0x3B0000)`), вся шаговая функция `sub_513AF0` — три битовых маски над `entity+8`, фильтр по ТИПУ; сужает обход только [`Self::is_hostile_to_player`].
     /// Это и есть исправление «комбат мод включается и выключается посреди врагов»: метод спрашивал `vision::body_visible` для каждой пары игрок-враг и перевычислялся на каждом шаге каждой ходьбы, флаг мерцал при выходе тел из видимости. Мерцание было порта, не оригинала: чтение `sub_5C38F0` как [ВЫВ] дизассемблер опровергает.
     /// Заодно ответ на «`h_house` грузится сразу В БОЮ — верно ли это?»: ДА, 19 её размещений враждебны `player` (`oracle/gold/combat_mode_at_load.tsv`), оригинал входит на уровень тоже в бою.
@@ -14,42 +14,43 @@ impl GameScene {
             .any(|number| self.is_hostile_to_player(number))
     }
 
-    /// Включён ли боевой режим ([`Self::combat_mode`]) — для теста/капчуры, которой нужно знать, по какую сторону гейта `sub_5C3800` эта сцена.
+    /// Включён ли боевой режим ([`CombatMode::current`]) — для теста/капчуры, которой нужно знать, по какую сторону гейта `sub_5C3800` эта сцена.
     #[must_use]
     pub fn combat_mode(&self) -> bool {
-        self.combat_mode
+        self.combat_mode.current
     }
 
     /// Подменить суммарную опасность видимых врагов, которую сцена подаёт плееру музыки. Пишется из [`Self::load_debug`] флагом `-seedanger N` ([`crate::core::cli::LaunchOptions::seen_danger`]) — аналог того, как `-sandbox` пишет пин боевого режима: живой замер требует свести бойца с врагом ходьбой, а снимку/проверке проводки важен сам канал «сцена → плеер». `None` возвращает живой замер ([`Self::observe_squad_sight`]). Взводит пересчёт опасности ([`Self::music`]): пин для мира неотличим от смены картины видимости, а changer замечает её только по оповещению (`sub_510340`).
     pub(in crate::level::scene) fn pin_seen_danger(&mut self, danger: Option<i32>) {
-        self.squad_seen_danger_override = danger;
+        self.seen_danger.pin = danger;
         self.music.notice_danger_change();
     }
 
     /// Действующий вход опасности: пин или живой замер этого кадра.
     #[must_use]
     pub(in crate::level::scene) fn effective_seen_danger(&self) -> i32 {
-        self.squad_seen_danger_override
-            .unwrap_or(self.squad_seen_danger)
+        self.seen_danger.effective()
     }
 
     /// `sub_5C3AC0` — ТИХАЯ пересинхронизация, второй писатель флага у оригинала: записывает свежий флаг и больше ничего — ни раздачи MP, ни события. Единственный вызывающий — `sub_5C2970`, RESET игровой логики, из `sub_5C2A50` (вход на уровень): «тихо сбросить логику, построить уровень, затем громкая версия (`sub_5C3D60(1)`)». Догадка, что он глотает лишние раздачи MP при мерцании, не подтвердилась.
     /// Третий оператор, `[esi+0x12] = 0`, намеренно НЕ воспроизведён: байт — «акт скрипта принудительно включил движок ходов», его пишут только акты `PoL` ([ДИЗ] `0x630BCB`, `0x63331C`), читает только тик логики (`sub_46B900`); интерпретатора актов у порта нет, поле, которое никто не поднимет, не нужно.
     pub fn resync_combat_mode_silently(&mut self) {
-        self.combat_mode = self
-            .combat_mode_override
+        self.combat_mode.current = self
+            .combat_mode
+            .pin
             .unwrap_or_else(|| self.recompute_combat_mode());
     }
 
-    /// Пересчитывает [`Self::combat_mode`]: из [`Self::combat_mode_override`], если тест/капчура закрепили, иначе по населению ([`Self::recompute_combat_mode`]). Зовётся в начале каждого хода и в конце каждой ходьбы этой сцены.
+    /// Пересчитывает [`CombatMode::current`]: из [`CombatMode::pin`], если тест/капчура закрепили, иначе по населению ([`Self::recompute_combat_mode`]). Зовётся в начале каждого хода и в конце каждой ходьбы этой сцены.
     /// Изменившийся флаг сбрасывает кэш оверлея дальности: у порта вне боя дальность безгранична ([`Self::overlay_anchor_budget_hexes`]), и ширина подсветки зависит от флага даже при неподвижном якоре (события, на которых пересобирает ОРИГИНАЛ, — в разделе «when `front` is rebuilt» [`Self::grid_overlay_layers`]; эта добавка — решение порта).
     /// Изменившийся флаг ещё и пополняет очки хода каждого тела: `sub_5C3A80` не просто пишет байт — при входе в бой зовёт `sub_5C39D0`, при выходе `sub_5C3AE0`, и ОБА обходят каждую сущность и присваивают полный запас хода (`sub_51FCC0(stats, sub_5165F0(person))`). [`Self::restore_mp_on_combat_flip`] — эта половина; без неё «очки действий не списывались, а потом мгновенно кончились» (замер — в её доке).
     pub(in crate::level::scene) fn refresh_combat_mode(&mut self) {
-        let before = self.combat_mode;
-        self.combat_mode = self
-            .combat_mode_override
+        let before = self.combat_mode.current;
+        self.combat_mode.current = self
+            .combat_mode
+            .pin
             .unwrap_or_else(|| self.recompute_combat_mode());
-        if self.combat_mode != before {
+        if self.combat_mode.current != before {
             // `sub_5C3A80`: пополнение идёт вместе с флагом, в том же обработчике, на обоих рёбрах.
             self.restore_mp_on_combat_flip();
             self.overlay.invalidate();
@@ -92,7 +93,7 @@ impl GameScene {
     /// недостающий вызов — обе половины: с ним тело выходит из боя и входит в следующий на полных
     /// `59`.
     pub(in crate::level::scene) fn restore_mp_on_combat_flip(&mut self) {
-        let walk = if self.combat_mode {
+        let walk = if self.combat_mode.current {
             self.combat_enter_handout()
         } else {
             self.combat_exit_recalc()
@@ -100,7 +101,11 @@ impl GameScene {
         eprintln!(
             "kdr level {}: COMBAT MODE {} -- {} ({} bodies on the level)",
             self.level_name,
-            if self.combat_mode { "ON" } else { "OFF" },
+            if self.combat_mode.current {
+                "ON"
+            } else {
+                "OFF"
+            },
             match walk {
                 CombatFlipWalk::Completed => {
                     "the flip walk ran to the end"

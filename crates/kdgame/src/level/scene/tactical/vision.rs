@@ -180,7 +180,7 @@ impl GameScene {
             self.squad_seen_hostiles = seen_sorted;
             self.music.notice_danger_change();
         }
-        self.squad_seen_danger = seen_now
+        self.seen_danger.live = seen_now
             .iter()
             .map(|index| self.try_body(*index).map_or(0, |body| body.danger_points))
             .sum();

@@ -62,12 +62,12 @@ impl GameScene {
         self.sound.ui_log()
     }
 
-    /// Шов: довести [`Self::active_shot`] до конца прямо сейчас, перепрыгивая часами уровня к каждому дедлайну анимации вместо ожидания настоящих кадров. У безголового теста нет цикла кадров, а выстрел больше не кончается внутри [`Self::fire_between`]. Цикл ограничен, а не `while`: машина, которая не может кончить, роняет тест, а не вешает его. Возвращает КАЖДЫЙ запрос клипа, сделанный выстрелом, по порядку — те же пары `(index, action)`, что [`Self::take_shot_action`] отдаёт рендеру покадрово: безоконному тесту иначе не увидеть то, ради чего всё это.
+    /// Шов: довести [`CombatInFlight::shot`] до конца прямо сейчас, перепрыгивая часами уровня к каждому дедлайну анимации вместо ожидания настоящих кадров. У безголового теста нет цикла кадров, а выстрел больше не кончается внутри [`Self::fire_between`]. Цикл ограничен, а не `while`: машина, которая не может кончить, роняет тест, а не вешает его. Возвращает КАЖДЫЙ запрос клипа, сделанный выстрелом, по порядку — те же пары `(index, action)`, что [`Self::take_shot_action`] отдаёт рендеру покадрово: безоконному тесту иначе не увидеть то, ради чего всё это.
     pub fn debug_finish_shot(&mut self) -> Vec<(usize, Action)> {
         let dt = 1.0 / 30.0;
         let mut played = Vec::new();
         for _ in 0..4096 {
-            let Some(shot) = self.active_shot.as_ref() else {
+            let Some(shot) = self.inflight.shot.as_ref() else {
                 break;
             };
             let deadline = shot.activity.deadline();
@@ -86,11 +86,12 @@ impl GameScene {
         let dt = 1.0 / 30.0;
         let mut played = Vec::new();
         for _ in 0..4096 {
-            if self.active_throws.is_empty() {
+            if self.inflight.throws.is_empty() {
                 break;
             }
             let next = self
-                .active_throws
+                .inflight
+                .throws
                 .iter()
                 .map(|throw| {
                     throw
@@ -111,27 +112,28 @@ impl GameScene {
     /// Шов: летит ли граната сейчас и где её детонация.
     #[must_use]
     pub fn debug_active_throw(&self) -> Option<(usize, f32)> {
-        self.active_throws
+        self.inflight
+            .throws
             .first()
             .map(|throw| (throw.thrower, throw.detonate_at.unwrap_or(f32::MAX)))
     }
 
-    /// Шов: где рвалась последняя граната (см. [`Self::debug_last_blast`]).
+    /// Шов: где рвалась последняя граната (см. [`CombatInFlight::last_blast`]).
     #[must_use]
     pub fn debug_last_blast_point(&self) -> Option<[f32; 3]> {
-        self.debug_last_blast
+        self.inflight.last_blast
     }
 
     /// Шов: сколько раз first-ветка подбора отклонения (`sub_5BDF90`) крутила жребий направления. Приёмка контракта `sub_5BA230`+0x38: очередь из N пуль с промахами насчитывает ровно один подбор, как бы много пуль ни успело прилететь к началу следующей.
     #[must_use]
     pub fn debug_scatter_picks(&self) -> usize {
-        self.scatter_picks
+        self.inflight.scatter_picks
     }
 
     /// Полилиния полёта последней гранаты.
     #[must_use]
     pub fn debug_last_flight(&self) -> Option<&crate::logic::grenade::Flight> {
-        self.debug_last_flight.as_ref()
+        self.inflight.last_flight.as_ref()
     }
 
     /// Шов: сколько клипов разрешила ячейка `(стойка, класс, действие)` тела `body`. Нужен, чтобы тест отличал «порт ни разу не спросил анимацию выстрела» от «в шипнутых данных нет анимации выстрела для этого тела» — единственное различие, которое велено не угадывать.
@@ -160,7 +162,7 @@ impl GameScene {
     /// Шов: играет ли выстрел прямо сейчас.
     #[must_use]
     pub fn debug_shot_playing(&self) -> bool {
-        self.active_shot.is_some()
+        self.inflight.shot.is_some()
     }
 
     /// Шов: стреляет ровно так, как клавиша.
@@ -205,13 +207,16 @@ impl GameScene {
     /// Шов: на что нацелен идущий сейчас выстрел. «Выстрел был» и «выстрел В ТОЧКУ был» — разные утверждения, и только второе добавляет `sub_5B71F0`; турновый тест иначе снаружи их не различит.
     #[must_use]
     pub fn debug_shot_target(&self) -> Option<ShootTarget> {
-        self.active_shot.as_ref().map(|shot| shot.activity.target)
+        self.inflight.shot.as_ref().map(|shot| shot.activity.target)
     }
 
     /// Шов: КТО стреляет прямо сейчас. Отдельно от [`Self::debug_shot_playing`]: проверка про переиспользованный номер спрашивает «чей это выстрел», а не «идёт ли выстрел» — пока стрелок держался номером, остаток очереди на освободившемся слоте уезжал новому жильцу, и «выстрел идёт» был бы зелёным и до правки (см. [`Self::forget_body_number`]).
     #[must_use]
     pub fn debug_shot_shooter(&self) -> Option<usize> {
-        self.active_shot.as_ref().map(|shot| shot.activity.shooter)
+        self.inflight
+            .shot
+            .as_ref()
+            .map(|shot| shot.activity.shooter)
     }
 
     /// Шов: бросает ровно так, как клавиша `V`.
@@ -305,10 +310,10 @@ impl GameScene {
         self.throw_between(thrower_index, aim)
     }
 
-    /// Шов: что последнему решённому выстрелу сказали о спине цели (см. [`Self::last_shot_from_rear`], почему это вообще наблюдаемо).
+    /// Шов: что последнему решённому выстрелу сказали о спине цели (см. [`CombatInFlight::last_shot_from_rear`], почему это вообще наблюдаемо).
     #[must_use]
     pub fn debug_last_shot_from_rear(&self) -> Option<bool> {
-        self.last_shot_from_rear
+        self.inflight.last_shot_from_rear
     }
 
     /// Шов: взведён ли липкий режим взлома — для живого HUD/лога и тестов.

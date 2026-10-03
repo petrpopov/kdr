@@ -66,7 +66,7 @@ impl GameScene {
     pub(in crate::level::scene) fn activity_in_flight(&self) -> bool {
         !self.movement.active.is_empty()
             || self.turn.active_rotation.is_some()
-            || self.active_shot.is_some()
+            || self.inflight.shot.is_some()
     }
 
     /// ЧЬЁ тело сейчас играет активностью: `MoveActivity`/`RotateActivity`/`ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО узла, и `sub_5B8750` читает его per-node — BUSY-кадр у узла, чья активность играет, а не у всей стороны. Порядок трёх слотов не важен: у оригинала это один слот узла, и активности одного тела не перекрываются. Потребители: [`Self::sense`] (`owner == Some(body)`) и [`crate::logic::ai_turn::AiSide::tick`] (курсорное тело держит ход, пока играет ЕГО активность).
@@ -83,7 +83,12 @@ impl GameScene {
                     .as_ref()
                     .map(|active| active.index)
             })
-            .or_else(|| self.active_shot.as_ref().map(|shot| shot.activity.shooter))
+            .or_else(|| {
+                self.inflight
+                    .shot
+                    .as_ref()
+                    .map(|shot| shot.activity.shooter)
+            })
     }
 
     /// ПЕР-ТЕЛЬНЫЙ вопрос «играет ли активность У ЭТОГО тела» — эквивалент чтения слота `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает `this+16` своего узла и никого чужого). Ходьбы пер-тельные; поворот и выстрел остались одиночными.
@@ -99,7 +104,8 @@ impl GameScene {
                 .as_ref()
                 .is_some_and(|active| active.index == body)
             || self
-                .active_shot
+                .inflight
+                .shot
                 .as_ref()
                 .is_some_and(|shot| shot.activity.shooter == body)
     }

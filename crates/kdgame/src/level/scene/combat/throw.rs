@@ -17,7 +17,7 @@ impl GameScene {
         // Материал маркёра — ПЕРВЫЙ слой системы `trace_effect` САМОЙ гранаты (колонка grenades.txt, напр. trace_parabola_gray → материал tracer_gray_rocket_smoke); материал кольца выделения рисовал ярко-жёлтый шар («жёлтый шарик»). Нет системы у гранаты (прочерк/нет в таблице) — маркёр не рисуется:
         // у оригинала летит МОДЕЛЬ (fiery_granade.skel), а не частица (ОТСТУПЛЕНИЕ).
         let mut groups: Vec<(String, Vec<crate::level::particles::ParticleSprite>)> = Vec::new();
-        for throw in &self.active_throws {
+        for throw in &self.inflight.throws {
             let Some((flight, started)) = throw.flight.as_ref() else {
                 continue;
             };
@@ -268,7 +268,7 @@ impl GameScene {
         let probability = attack::hit_probability(accuracy_percent);
 
         // Активность вместо мгновенного взрыва: `sub_5AE600` строит `GrenadeThrowManager`+`ThrowActivity` (состояние 5); бросок, полёт и детонация — в [`Self::advance_active_throw`].
-        self.active_throws.push(ActiveThrow {
+        self.inflight.throws.push(ActiveThrow {
             activity: throw_activity::ThrowActivity::new(thrower_index, aim, probability),
             grenade,
             thrower: thrower_index,
@@ -293,10 +293,10 @@ impl GameScene {
     /// * [`ThrowOrder::ThrowNow`] — `sub_5BE6C0`: resolve разброса (оба draw), полёт-парабола ([`grenade::flight`] по [`Self::world_trace`], константы `scripts/grenade.txt`), снятие предмета с хранения (`sub_51F670`) и ПОРОГ ДЕТОНАЦИИ = длительность полёта (длина эффекта полёта в `manager+52`; у выстрела ту же роль играет время прилёта пули).
     /// Затем детонация: часы СТРОГО больше порога — `sub_5BE9C0` рвёт гранату ([`Self::detonate_grenade`]). Активность живёт до детонации, даже когда машина уже в `2`.
     pub(in crate::level::scene) fn advance_active_throw(&mut self, dt: f32) {
-        if self.active_throws.is_empty() {
+        if self.inflight.throws.is_empty() {
             return;
         }
-        let mut throws = core::mem::take(&mut self.active_throws);
+        let mut throws = core::mem::take(&mut self.inflight.throws);
         for throw in &mut throws {
             let clock = self.clock_seconds;
             // Кадр мира: направление и выравнивание на ТОЧКУ прицела (у выстрела — на тело).
@@ -383,10 +383,10 @@ impl GameScene {
                 }
             }
         }
-        self.active_throws = throws;
+        self.inflight.throws = throws;
         // Детонации в том же кадре, ПОСЛЕ тика всех машин: `sub_5BC8F0` зовёт `sub_5BE9C0` после диспетчера. Часы СТРОГО больше порога: порог == часы всё ещё «в полёте».
         let mut remaining = Vec::new();
-        for throw in core::mem::take(&mut self.active_throws) {
+        for throw in core::mem::take(&mut self.inflight.throws) {
             match throw.detonate_at {
                 Some(due) if self.clock_seconds > due => {
                     let (thrower, grenade) = (throw.thrower, throw.grenade.clone());
@@ -395,7 +395,7 @@ impl GameScene {
                         .as_ref()
                         .map_or(throw.activity.aim, |(flight, _)| flight.landing);
                     // Полилиния последнего полёта — приёмочный шов (запись здесь: ниже активность покидает очередь).
-                    self.debug_last_flight =
+                    self.inflight.last_flight =
                         throw.flight.as_ref().map(|(flight, _)| flight.clone());
                     self.detonate_grenade(thrower, &grenade, landing);
                     // Запись умирает вместе со взрывом: manager+60 = 0, state == 2 — активности больше нет.
@@ -403,20 +403,20 @@ impl GameScene {
                 _ => remaining.push(throw),
             }
         }
-        self.active_throws = remaining;
+        self.inflight.throws = remaining;
     }
 
     /// ≙ флаг `dword_70BE18` (`sub_40DA40`): физика гранаты инициализируется при ПЕРВОМ использовании, не при загрузке сцены. Читатель — [`crate::logic::grenade::load_physics`] (≙ `sub_40D840`: дефолты кода + перечитание `Scripts/grenade.txt`).
     pub(in crate::level::scene) fn grenade_physics(
         &mut self,
     ) -> crate::logic::grenade::GrenadePhysics {
-        if self.grenade_physics.is_none() {
-            self.grenade_physics = Some(crate::logic::grenade::load_physics(&self.assets));
+        if self.inflight.grenade_physics.is_none() {
+            self.inflight.grenade_physics = Some(crate::logic::grenade::load_physics(&self.assets));
         }
-        self.grenade_physics.unwrap()
+        self.inflight.grenade_physics.unwrap()
     }
 
-    /// Кадр раскрытия руки — `sub_5BE6C0`, manager vtbl[2]. Resolve разброса (оба draw — тот же вызов, что был в [`Self::throw_between`]), ПОЛЁТ по параболе ([`grenade::flight`], шаг-рейкаст по [`Self::world_trace`], константы `scripts/grenade.txt` через [`Self::grenade_physics`] ≙ ленивый `sub_40D840`)
+    /// Кадр раскрытия руки — `sub_5BE6C0`, manager vtbl[2]. Resolve разброса (оба draw — тот же вызов, что был в [`Self::throw_between`]), ПОЛЁТ по параболе ([`grenade::flight`], шаг-рейкаст по [`Self::world_trace`], константы `scripts/grenade.txt` через [`CombatInFlight::grenade_physics`] ≙ ленивый `sub_40D840`)
     /// и снятие предмета с хранения (`sub_516A10` + `sub_51F670` — первое действие оригинального слота). Эффект полёта — спрайт-маркер по полилинии ([`Self::grenade_flight_sprites`]), его длительность и есть порог детонации.
     pub(in crate::level::scene) fn release_grenade(
         &mut self,
@@ -504,7 +504,7 @@ impl GameScene {
         grenade: &crate::logic::items::GrenadeInfo,
         landing: [f32; 3],
     ) {
-        self.debug_last_blast = Some(landing);
+        self.inflight.last_blast = Some(landing);
         let Some(inv) = self.unit_inv.as_ref() else {
             return;
         };

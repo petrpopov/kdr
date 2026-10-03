@@ -73,7 +73,11 @@ impl GameScene {
                 let Self {
                     entities,
                     item_tables,
-                    combat_mode,
+                    combat_mode:
+                        CombatMode {
+                            current: combat_mode,
+                            ..
+                        },
                     ..
                 } = self;
                 let combat_mode = *combat_mode;
@@ -345,7 +349,11 @@ impl GameScene {
                 let Self {
                     entities,
                     item_tables,
-                    combat_mode,
+                    combat_mode:
+                        CombatMode {
+                            current: combat_mode,
+                            ..
+                        },
                     ..
                 } = self;
                 let combat_mode = *combat_mode;
@@ -692,7 +700,7 @@ impl GameScene {
             &facts,
             group.code(),
             false,
-            self.combat_mode,
+            self.combat_mode.current,
         );
         if !refusal.allowed() {
             let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");

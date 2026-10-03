@@ -106,7 +106,7 @@ impl GameScene {
         requested: movepoints::Stance,
     ) -> Option<movepoints::StanceChange> {
         let unit_inv = self.unit_inv?;
-        let combat_mode = self.combat_mode;
+        let combat_mode = self.combat_mode.current;
         let placement = self.try_body_mut(index)?;
         let change = movepoints::set_stance(
             placement.stance,
@@ -140,7 +140,7 @@ impl GameScene {
         }
         self.invalidate_move_range();
         // `StanceChangeDrv` наследует `SpectatorObserver` (`classes/StanceChangeDrv.c`): смена стойки — событие видимости, и порт обязан его повторить, раз стойка теперь двигает глаз ([`Self::visible_targets`]).
-        // Кэша видимости по телам нет — [`Self::visible_targets`] отвечает заново (у оригинала тоже). Видимостью кэшируется только [`Self::combat_mode`] (флаг `sub_5C3800`, «видит ли тело игрока враждебное»): присел за стену — бой может кончиться, встал — начаться.
+        // Кэша видимости по телам нет — [`Self::visible_targets`] отвечает заново (у оригинала тоже). Видимостью кэшируется только [`CombatMode::current`] (флаг `sub_5C3800`, «видит ли тело игрока враждебное»): присел за стену — бой может кончиться, встал — начаться.
         self.refresh_combat_mode();
         Some(change)
     }

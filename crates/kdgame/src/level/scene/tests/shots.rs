@@ -339,7 +339,7 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
     assert!(scene.fire_between(shooter, target));
     // Прогон всей очереди с ручным продвижением часов, как [`Self::debug_finish_shot`].
     for _ in 0..4096 {
-        let Some(shot) = scene.active_shot.as_ref() else {
+        let Some(shot) = scene.inflight.shot.as_ref() else {
             break;
         };
         let deadline = shot.activity.deadline();
@@ -484,14 +484,14 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
         assert!(scene.fire_between(shooter, target));
         let mut record = None;
         for _ in 0..4096 {
-            let Some(shot) = scene.active_shot.as_ref() else {
+            let Some(shot) = scene.inflight.shot.as_ref() else {
                 break;
             };
             let deadline = shot.activity.deadline();
             scene.clock_seconds = scene.clock_seconds.max(deadline) + 1.0 / 30.0;
             scene.advance_active_shot(1.0 / 30.0);
             scene.take_shot_action();
-            let Some(shot) = scene.active_shot.as_ref() else {
+            let Some(shot) = scene.inflight.shot.as_ref() else {
                 break;
             };
             if let Some(pending) = shot.activity.manager.in_flight.first() {
@@ -596,14 +596,14 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
     let mut record = None;
     let mut fire_clock = 0.0;
     for _ in 0..4096 {
-        let Some(shot) = scene.active_shot.as_ref() else {
+        let Some(shot) = scene.inflight.shot.as_ref() else {
             break;
         };
         let deadline = shot.activity.deadline();
         scene.clock_seconds = scene.clock_seconds.max(deadline) + dt;
         scene.advance_active_shot(dt);
         scene.take_shot_action();
-        let Some(shot) = scene.active_shot.as_ref() else {
+        let Some(shot) = scene.inflight.shot.as_ref() else {
             break;
         };
         if let Some(pending) = shot.activity.manager.in_flight.first() {
@@ -632,7 +632,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
         (to[1] - from[1]) * (to[1] - from[1]) + (to[2] - from[2]) * (to[2] - from[2]),
     );
     let distance = distance.sqrt();
-    let shot = scene.active_shot.as_ref().expect("пуля ещё летит");
+    let shot = scene.inflight.shot.as_ref().expect("пуля ещё летит");
     let velocity = scene
         .effect_table
         .effects(&shot.trace_effect)
@@ -722,7 +722,7 @@ fn the_action_timer_measures_the_clip_actually_selected() {
         }
         let mut saw_shot_play = false;
         for _ in 0..4096 {
-            let Some(shot) = scene.active_shot.as_ref() else {
+            let Some(shot) = scene.inflight.shot.as_ref() else {
                 break;
             };
             let deadline = shot.activity.deadline();
@@ -739,7 +739,7 @@ fn the_action_timer_measures_the_clip_actually_selected() {
                     // `ANIM_RETURN` (Walk) — единственный заказ с sets_deadline: false (`fstp st(0)`): его ответ оригинал выбрасывает.
                     if action != Action::Walk {
                         let expected = clock + scene.anim_seconds_for_clip(shooter, action, clip);
-                        if let Some(shot) = scene.active_shot.as_ref() {
+                        if let Some(shot) = scene.inflight.shot.as_ref() {
                             let deadline = shot.activity.deadline();
                             assert!(
                                 (deadline - expected).abs() < 1e-2,
@@ -915,7 +915,7 @@ fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
             }
             let full = scene.body(target).health;
             scene.body_mut(shooter).current_mp = Some(500);
-            scene.last_shot_from_rear = None;
+            scene.inflight.last_shot_from_rear = None;
             let fired = scene.fire_between(shooter, target);
             scene.body_mut(target).health = full;
             if fired && scene.debug_last_shot_from_rear().is_some() {
@@ -940,7 +940,7 @@ fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
         scene.body_mut(target).health = full;
         scene.body_mut(target).facing_degrees = facing::facing_from_heading(heading).to_degrees();
         scene.body_mut(shooter).current_mp = Some(500);
-        scene.last_shot_from_rear = None;
+        scene.inflight.last_shot_from_rear = None;
         assert!(
             scene.fire_between(shooter, target),
             "the pair the search accepted must keep resolving"

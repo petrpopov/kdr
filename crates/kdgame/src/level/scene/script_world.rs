@@ -1294,9 +1294,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.fire_between(from, to)
     }
 
-    /// ≙ `sub_631170`: активность выстрела ещё жива. Стрельба у сцены одна ([`Self::active_shot`]) — её наличие и есть «ещё идёт».
+    /// ≙ `sub_631170`: активность выстрела ещё жива. Стрельба у сцены одна ([`CombatInFlight::shot`]) — её наличие и есть «ещё идёт».
     fn script_shot_running(&self, _shooter: &str) -> bool {
-        self.active_shot.is_some()
+        self.inflight.shot.is_some()
     }
 
     /// kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170`: безусловная гибель с полным здоровьем. [`Self::debug_kill_body`] стоит на этом пути (`retire_dead_body` называет его скриптовой дверью `sub_631170`):

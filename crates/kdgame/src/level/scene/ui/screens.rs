@@ -131,7 +131,7 @@ impl GameScene {
                 .map_or(0, |movement| movement.turn_start_mp);
             Some((placement.current_mp.unwrap_or(0), max_mp))
         });
-        let in_combat = self.combat_mode;
+        let in_combat = self.combat_mode.current;
         // Вес листа персонажа — по ЖИВОМУ инвентарю и живым каналам (читатель оригинала ходит по каналу веса, не по снимку): пересчёт до чтения.
         if let Some(index) = self.selected {
             if self.screens.current_name() == Some("InventoryScreen") {
