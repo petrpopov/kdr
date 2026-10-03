@@ -2,12 +2,7 @@
 
 use super::*;
 
-/// While a body is walking, nothing acts: the node is still ticked but the machine is not
-/// entered (`previous_action_busy`), so the frame passes without a shot.
-///
-/// (G3): busy — пер-тельный вопрос (`sub_5B8750` читает слот `+0x10`
-/// КОНКРЕТНОГО узла; у настоящего мира — [`AiWorld::activity_owner`] `== Some(body)`),
-/// не свойство мира. Здесь заняты оба ребёнка, поэтому кадр пуст.
+/// Пока тело идёт, никто не действует: узел тикается, но машина не входится (`previous_action_busy`), и кадр проходит без выстрела. Busy — пер-тельный вопрос (`sub_5B8750` читает слот `+0x10` КОНКРЕТНОГО узла; у настоящего мира [`AiWorld::activity_owner`] `== Some(body)`), а не свойство мира. Здесь заняты оба ребёнка, поэтому кадр пуст.
 #[test]
 fn a_busy_body_blocks_the_frame_without_acting() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -25,11 +20,8 @@ fn a_busy_body_blocks_the_frame_without_acting() {
     assert!(world.approached.is_empty());
 }
 
-/// (G3): ходьба ОДНОГО тела не замораживает решения другого.
-/// Тело 1 сыграло, его ходьба ещё играет (`activity_owner == Some(1)`); курсор стоит
-/// на теле 2, чей собственный слот пуст, — машина тела 2 вводится и тело действует.
-/// Прежний глобальный ответ (`activity_in_flight()`) морозил узел тела 2 из-за ходьбы
-/// тела 1; сценическая половина шва закреплена тестом `GameScene`'а на `activity_owner`.
+/// Ходьба ОДНОГО тела не замораживает решения другого. Тело 1 сыграло, его ходьба ещё играет (`activity_owner == Some(1)`); курсор на теле 2, чей слот пуст: машина тела 2 вводится, и тело действует. Прежний глобальный ответ (`activity_in_flight()`) морозил узел тела 2 из-за ходьбы тела 1;
+/// сценическая половина шва закреплена тестом `GameScene` на `activity_owner`.
 #[test]
 fn a_walking_body_does_not_freeze_other_nodes() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -51,10 +43,7 @@ fn a_walking_body_does_not_freeze_other_nodes() {
     assert_eq!(world.fired, vec![(2, 9)]);
 }
 
-/// (G2): курсор не откатывается за сыгравших детей. Тело 1 сыграло;
-/// кадр курсорного тела 2 держит ЕГО собственная активность — тело 1 при этом не
-/// спрашивается вовсе (sense не зовётся: оно позади курсора), и решение остаётся за
-/// курсорным ребёнком, сколько бы кадров ни прошло.
+/// Курсор не откатывается за сыгравших детей. Тело 1 сыграло; кадр курсорного тела 2 держит ЕГО собственная активность, тело 1 при этом не спрашивается вовсе (sense не зовётся: оно позади курсора), и решение остаётся за курсорным ребёнком, сколько бы кадров ни прошло.
 #[test]
 fn the_cursor_does_not_fall_back_behind_done_children() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -93,10 +82,7 @@ fn the_cursor_does_not_fall_back_behind_done_children() {
     );
 }
 
-/// (G2): порядок детей — порядок ВСТАВКИ (первое появление в
-/// `side_bodies`, ≙ спавн), не порядок номеров. У движка список строит конструктор;
-/// переиспользованный номер встаёт как новый ребёнок, и «сортировка по номерам» дала бы
-/// другой порядок решений. Красная проба: тела приходят `[5, 2]`, и первым играет 5.
+/// Порядок детей — порядок ВСТАВКИ (первое появление в `side_bodies`, ≙ спавн), не порядок номеров. У движка список строит конструктор; переиспользованный номер встаёт как новый ребёнок, и «сортировка по номерам» дала бы другой порядок решений. Красная проба: тела приходят `[5, 2]`, и первым играет 5.
 #[test]
 fn the_child_list_order_is_insertion_order_not_body_number() {
     let mut world = FakeWorld::armed_and_aimed(&[5, 2], 9);
@@ -122,10 +108,7 @@ fn the_child_list_order_is_insertion_order_not_body_number() {
     );
 }
 
-/// Нога, закортавшая ходьбу, держит курсор на ребёнке, ПОКА
-/// играет его активность, — как у движка, где ходящий ребёнок и остаётся курсорным
-/// (пре-гейт `sub_5B8750` видит его занятый слот `+0x10`). Когда активность доиграла,
-/// тот же ребёнок завершается БЕЗ нового решения, и курсор уходит дальше.
+/// Нога, поставившая ходьбу, держит курсор на ребёнке, ПОКА играет его активность, как у движка, где ходящий ребёнок и остаётся курсорным (пре-гейт `sub_5B8750` видит его занятый слот `+0x10`). Когда активность доиграла, тот же ребёнок завершается БЕЗ нового решения, и курсор уходит дальше.
 #[test]
 fn a_queued_walk_holds_the_cursor_until_the_activity_ends() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -134,18 +117,17 @@ fn a_queued_walk_holds_the_cursor_until_the_activity_ends() {
         s.patrols = true;
     });
     world.next_draw = 42;
-    // Активность тела 1 начинает играть в момент, когда нога закортавана ходьбу, —
-    // завершение ребёнка держится, пока она играет.
+    // Активность тела 1 начинает играть в момент, когда нога поставила ходьбу: завершение ребёнка держится, пока она играет.
     world.activity_owner = Some(1);
     let mut side = AiSide::new(2);
 
-    // Кадр ноги: ходьба закортавана, но курсор ребёнка не отпустил.
+    // Кадр ноги: ходьба поставлена, но курсор ребёнка не отпущен.
     let leg = side.tick(&mut world);
     assert_eq!(leg.acted, Some(Act::Patrol { body: 1 }));
     assert!(!leg.done, "ходьба тела 1 держит ход");
     assert_eq!(side.cursor(), 0, "курсор стоит на ходящем ребёнке");
 
-    // Кадры ожидания: ребёнок сыграл, но его активность играет — решение не повторяется.
+    // Кадры ожидания: ребёнок сыграл, но его активность играет: решение не повторяется.
     for _ in 0..2 {
         let waiting = side.tick(&mut world);
         assert!(!waiting.done);
@@ -154,7 +136,7 @@ fn a_queued_walk_holds_the_cursor_until_the_activity_ends() {
     }
     assert_eq!(world.draws.len(), 1);
 
-    // Ходьба доиграла: тот же кадр завершает ребёнка и отдаёт следующий — телу 2.
+    // Ходьба доиграла: тот же кадр завершает ребёнка и отдаёт следующий, телу 2.
     world.activity_owner = None;
     let resumed = side.tick(&mut world);
     assert_eq!(side.cursor(), 1, "тело 1 завершено тем же кадром");
@@ -168,9 +150,7 @@ fn a_queued_walk_holds_the_cursor_until_the_activity_ends() {
     assert_eq!(world.walked_to, vec![(1, 42)]);
 }
 
-/// (G1): reep с фиксапом курсора. Индекс снимаемого ребёнка МЕНЬШЕ
-/// курсора — курсор сдвигается влево, и следующий кадр достаётся следующему живому
-/// ребёнку, а не перескакивает через него.
+/// Reep с фиксапом курсора. Индекс снимаемого ребёнка МЕНЬШЕ курсора: курсор сдвигается влево, и следующий кадр достаётся следующему живому ребёнку, а не перескакивает через него.
 #[test]
 fn a_stopped_node_is_reaped_with_cursor_fixup() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2, 3], 9);
@@ -196,8 +176,7 @@ fn a_stopped_node_is_reaped_with_cursor_fixup() {
     assert_eq!(middle.acted, None);
     assert_eq!(side.cursor(), 1);
 
-    // Тело 3 (индекс == курсора) умирает: курсор ОСТАЁТСЯ на индексе — теперь это
-    // хвост списка, ход доигран.
+    // Тело 3 (индекс == курсора) умирает: курсор ОСТАЁТСЯ на индексе: теперь это хвост списка, ход доигран.
     world.bodies = vec![2];
     let last = side.tick(&mut world);
     assert_eq!(side.child_order(), &[2], "тело 3 снято");
@@ -205,14 +184,11 @@ fn a_stopped_node_is_reaped_with_cursor_fixup() {
         last.done,
         "== курсора: курсор указывает на следующего, то есть на хвост"
     );
-    // F2.2: знаменатель сжался (1 ребёнок); числитель — накопитель, который уже
-    // собрал вес ДОИГРАВШИХ детей и не уменьшается при reep'е — как `this+12`
-    // у движка (sub_5969D0 ничего из него не вычитает). 2.0 == вес обоих доигравших.
+    // Знаменатель сжался (1 ребёнок); числитель — накопитель, который уже собрал вес ДОИГРАВШИХ детей и не уменьшается при reep, как `this+12` у движка (`sub_5969D0` ничего из него не вычитает). 2.0 == вес обоих доигравших.
     assert_eq!(last.fraction, 2.0);
 }
 
-/// A body with no target at all sees its leaf ask for a retry, which reports the turn played
-/// out on the very same frame -- `tick_base`'s own retry branch.
+/// Тело вовсе без цели видит, что его лист просит повтор, и это сообщает ход доигранным в том же кадре: собственная ветка повтора `tick_base`.
 #[test]
 fn a_body_with_no_target_plays_out_without_acting() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -224,19 +200,17 @@ fn a_body_with_no_target_plays_out_without_acting() {
     assert_eq!(side.state_of(1), Some(State::Base));
 }
 
-/// The frame budget ends a turn that would otherwise never end, and SAYS it did -- a silent
-/// end would read exactly like a normal one.
+/// Бюджет кадров кончает ход, который иначе не кончился бы, и ГОВОРИТ об этом: молчаливый конец читался бы как обычный.
 #[test]
 fn the_frame_budget_ends_a_turn_that_never_plays_out() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
-    // Permanently busy: the machine is never entered, so nothing is ever spent.
+    // Постоянно занят: машина не входится, так что ничего не тратится.
     world
         .sensed
         .entry(1)
         .and_modify(|s| s.previous_action_busy = true);
     let mut side = AiSide::new(2);
-    // A side held off by an activity that IS playing gets the larger ceiling, so the
-    // fifteen-second one must NOT fire anywhere along the way.
+    // Сторона, удерживаемая активностью, КОТОРАЯ играет, получает больший потолок, так что пятнадцатисекундный НЕ должен срабатывать нигде по пути.
     for frame in 1..MAX_FRAMES_WHILE_ACTION_PLAYS {
         let tick = side.tick(&mut world);
         assert!(!tick.done, "frame {frame} must not end the turn");
@@ -247,23 +221,15 @@ fn the_frame_budget_ends_a_turn_that_never_plays_out() {
     assert!(last.exhausted, "the budget must announce itself");
 }
 
-/// 's split, stated as its own fact: the two ceilings are different numbers, and the larger
-/// one is the one a waiting side gets.
-///
-/// The opposite case -- a stall with NOTHING playing, cut at [`MAX_FRAMES_PER_TURN`] -- has no
-/// test because it is not reachable: every state whose handler declines to act either reports
-/// the turn played out on the spot (`Base`'s retry branch, `LookRound`'s step counter) or is
-/// declared played out by [`AiSide::act`]. The small ceiling is a backstop against a future
-/// state that does neither, and saying so is more honest than a test that arranges an
-/// impossible world to reach it.
+/// Разделение потолков как самостоятельный факт: потолки — разные числа, и больший получает ожидающая сторона. Обратный случай (застой, когда НИЧЕГО не играет, режется на [`MAX_FRAMES_PER_TURN`]) теста не имеет, потому что недостижим: каждое состояние, чей обработчик отказывается действовать,
+/// либо сразу сообщает ход доигранным (ветка повтора `Base`, счётчик шага `LookRound`), либо объявляется доигравшим [`AiSide::act`]. Малый потолок — страховка от будущего состояния, не делающего ни того ни другого; сказать это честнее, чем тест, строящий невозможный мир.
 #[test]
 fn a_waiting_side_gets_the_larger_of_two_distinct_ceilings() {
     assert_eq!(MAX_FRAMES_PER_TURN, 900);
     assert_eq!(MAX_FRAMES_WHILE_ACTION_PLAYS, 5400);
 }
 
-/// `begin_turn` hands the turn back to bodies that played out, and KEEPS what their nodes
-/// remember -- a leaf's state outlives the turn in the original.
+/// `begin_turn` отдаёт ход тем, кто доиграл, и СОХРАНЯЕТ то, что помнят их узлы: состояние листа переживает ход, как в оригинале.
 #[test]
 fn begin_turn_clears_who_played_out_but_keeps_the_nodes() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -284,16 +250,11 @@ fn begin_turn_clears_who_played_out_but_keeps_the_nodes() {
     );
 }
 
-/// The fraction is the MEAN over the side's bodies, not a sum -- a two-body side with one body
-/// finished reports exactly one half.
-///
-/// F2.2 (G4): формула — `sub_557040`'s quotient: числитель = накопитель веса `this+12`
-/// (завершённый ребёнок принёс slot4 = 1.0, `sub_59AE10`) плюс доля курсорного ребёнка,
-/// знаменатель = число детей [`AiSide::order`].
+/// Доля — СРЕДНЕЕ по телам стороны, а не сумма: сторона из двух тел с одним доигравшим сообщает ровно половину. Формула — частное `sub_557040`: числитель = накопитель веса `this+12` (завершённый ребёнок принёс slot4 = 1.0, `sub_59AE10`) плюс доля курсорного ребёнка, знаменатель = число детей [`AiSide::order`].
 #[test]
 fn the_fraction_is_the_mean_over_the_sides_bodies() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
-    // Body 1 plays out on the first frame, body 2 keeps going.
+    // Тело 1 доигрывает в первом кадре, тело 2 продолжает.
     world.sensed.entry(1).and_modify(|s| s.can_act = false);
     let mut side = AiSide::new(2);
     let tick = side.tick(&mut world);
@@ -309,7 +270,7 @@ fn the_fraction_is_the_mean_over_the_sides_bodies() {
         "one finished body is not a finished side"
     );
 
-    // Ходьба курсорного ребёнка числитель не двигает: доля листа бинарная, играет — 0.0.
+    // Ходьба курсорного ребёнка числитель не двигает: доля листа бинарная, играет: 0.0.
     world.activity_owner = Some(2);
     let walking = side.tick(&mut world);
     assert_eq!(
@@ -318,11 +279,7 @@ fn the_fraction_is_the_mean_over_the_sides_bodies() {
     );
 }
 
-/// (G4), красная проба: reep уменьшает ЗНАМЕНАТЕЛЬ — «остановленный
-/// ребёнок исчезает из slot4» (`sub_5969D0` вычёркивает его из списка детей, а
-/// `sub_557040` делит на вес корня). Накопитель `this+12` при этом не уменьшается:
-/// у движка из него никто не вычитает. Три ребёнка, один доиграл (1/3), один умер —
-/// та же степень готовности читается как 1/2.
+/// Красная проба: reep уменьшает ЗНАМЕНАТЕЛЬ: «остановленный ребёнок исчезает из slot4» (`sub_5969D0` вычёркивает его из списка детей, а `sub_557040` делит на вес корня). Накопитель `this+12` при этом не уменьшается: у движка из него никто не вычитает. Три ребёнка, один доиграл (1/3), один умер: та же степень готовности читается как 1/2.
 #[test]
 fn reaping_a_child_shrinks_the_progress_denominator() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2, 3], 9);
@@ -342,8 +299,7 @@ fn reaping_a_child_shrinks_the_progress_denominator() {
     assert!(!second.done);
 }
 
-/// A body that leaves the side mid-turn (killed) must not keep the turn from ending, and must
-/// not count toward it either.
+/// Тело, покинувшее сторону посреди хода (убитое), не должно мешать концу хода и не должно в нём считаться.
 #[test]
 fn a_body_that_leaves_the_side_stops_holding_the_turn() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -352,7 +308,7 @@ fn a_body_that_leaves_the_side_stops_holding_the_turn() {
     let first = side.tick(&mut world);
     assert!(!first.done);
 
-    // Body 2 dies: the side is now just the played-out body 1.
+    // Тело 2 умирает: сторона теперь лишь доигравшее тело 1.
     world.bodies = vec![1];
     let second = side.tick(&mut world);
     assert!(second.done);
