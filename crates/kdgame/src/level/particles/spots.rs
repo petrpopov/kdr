@@ -2,14 +2,21 @@
 
 use super::*;
 
-/// `SpangleEffect` (id 8) — «искры» взрывных трассеров (`trace_*_explosive`/`trace_fiery`/`trace_shock`). Разведка (vtable `0x68B674`, объект 0xB0; фабрика — `sub_49F010` case 8):
+/// `SpangleEffect` (id 8) — «искры» взрывных трассеров
+/// (`trace_*_explosive`/`trace_fiery`/`trace_shock`). Разведка (vtable `0x68B674`, объект 0xB0;
+/// фабрика `sub_49F010` case 8):
 ///
-/// * парсер `sub_4CAFC0` case 8: колонки `Size VelFactor LifeTime`.
-/// * ctor `sub_4E33D0`: счёт искр — НЕ колонка: `(int)(30·density + 5)` (тот же «MaxPartNum·density + база», что у огня/дыма); полёт `|to−from|/VelFactor`→+152, скорость→+160, нормаль→+120; байт конца +172 = 0.
-/// * слот 10 `sub_4E4460` (старт): старт-часы→+92; каждая искра: позиция = from, размер `(0.4 + 0.6·rand01)·Size`, жизнь `(0.4 + 0.6·rand01)·LifeTime`, скорость `0.8·dir + W`, `W = (to.z·r2 − to.y·r1, to.x·r1 − to.z·r3, to.y·r3 − to.x·r2)`, `r ∈ [−2,2]` — «крест» из АБСОЛЮТНЫХ компонент `to` (разброс растёт с дальностью цели — так у оригинала). Квады: белый цвет, полный UV.
-/// * слот 1 `sub_4E3FC0` (тик): голова = `from + скорость·elapsed`, пока `elapsed < полёт`; искра: позиция = `birth_pos + скорость_искры·возраст`; возраст ≥ жизнь — РЕФОРН: `birth_pos = head − rand01·(head − birth_pos_старое)` (случайная точка сегмента (birth_pos, head]), счётчик времени в ноль; иначе байт конца +172 = 1.
-/// * слот 2 `sub_4E4850` (draw): звук в (голова, скорость); позиции искр в буфер, слот 11 `sub_4E3A40` разворачивает билборды (размер — жребий старта).
-/// * слот 4 `sub_4E3A30`: `return байт +172`.
+/// * `sub_4CAFC0` case 8: `Size VelFactor LifeTime`; ctor `sub_4E33D0`: счёт искр `(int)(30·density
+///   + 5)` (не колонка); полёт `|to−from|/VelFactor`;
+/// * слот 10 `sub_4E4460`: искра: позиция = from, размер `(0.4 + 0.6·rand01)·Size`, жизнь `(0.4 +
+///   0.6·rand01)·LifeTime`, скорость `0.8·dir + W`, `W = (to.z·r2 − to.y·r1, to.x·r1 − to.z·r3,
+///   to.y·r3 − to.x·r2)`, `r ∈ [−2,2]` — «крест» из АБСОЛЮТНЫХ компонент `to` (разброс растёт с
+///   дальностью цели, как у оригинала);
+/// * слот 1 `sub_4E3FC0`: голова `from + скорость·elapsed`; искра `birth_pos +
+///   скорость_искры·возраст`; возраст ≥ жизнь — РЕФОРН: `birth_pos = head − rand01·(head −
+///   birth_pos_старое)`, счётчик в ноль; иначе +172 = 1;
+/// * слот 2 `sub_4E4850` (draw), слот 11 `sub_4E3A40` (билборды, размер — жребий старта); слот 4
+///   `sub_4E3A30`: `return +172`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpangleSystem {
     /// Счёт искр `(int)(30·density + 5)` (ctor +88).
@@ -181,16 +188,21 @@ impl SpangleSystem {
     }
 }
 
-/// `LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР ЭКРАНА (классический lens-flare ghost: позиция = `центр + (центр − экранная_голова)·Distance`; у шипнутых строк Distance = −1.1 — блик на ПРОТИВОПОЛОЖНОЙ от пули стороне). Разведка (vtable `0x68B6FC`-семейство, объект 0x9C; фабрика — `sub_49F010` case 0x11):
+/// `LensFlareEffect` (id 17) — «блик» трассера: ОДИН квад, зеркальный голове пули через ЦЕНТР
+/// ЭКРАНА (позиция = `центр + (центр − экранная_голова)·Distance`; в поставляемых строках Distance
+/// = −1.1: блик с ПРОТИВОПОЛОЖНОЙ стороны). Разведка (vtable `0x68B6FC`-семейство, объект 0x9C;
+/// фабрика `sub_49F010` case 0x11):
 ///
-/// * парсер `sub_4CAFC0` case 17: колонки `Size Distance VelFactor`.
-/// * ctor `sub_4E7180` (базовый `LensEffect`): from→+88, to→+100; `Size`→+112, `Distance`→+116; полёт `|to−from|/VelFactor`→+136, скорость→+140; байт конца +152 = 0.
-/// * слот 10 `sub_4E7900` (старт): старт-часы→+84, один квад: белый, полный UV.
-/// * слот 1 `sub_4E7860` (тик): голова = `from + скорость·elapsed`; иначе байт конца +152.
-/// * слот 2 `sub_4E7A60` (draw): звук в (голова, скорость); `sub_4E75E0` строит квад в ЭКРАННОМ пространстве: `центр + (центр − голова_камеры)·Distance`, размер `Size·dword_70ED9C` (спрайт-скейл семейства 70ED80), базис — камера.
-/// * слот 4 `sub_4E75D0`: `return байт +152`.
+/// * `sub_4CAFC0` case 17: `Size Distance VelFactor`; ctor `sub_4E7180` (базовый `LensEffect`):
+///   полёт `|to−from|/VelFactor`;
+/// * слот 10 `sub_4E7900`: один квад (белый, полный UV); слот 1 `sub_4E7860`: `from +
+///   скорость·elapsed`; слот 4 `sub_4E75D0`: `return +152`;
+/// * слот 2 `sub_4E7A60`: `sub_4E75E0` строит квад в ЭКРАННОМ пространстве: `центр + (центр −
+///   голова_камеры)·Distance`, размер `Size·dword_70ED9C` (спрайт-скейл семейства 70ED80), базис —
+///   камера.
 ///
-/// [ВЫВ] Экранное зеркалирование не воспроизводится (нужен camera-space проход; мировая позиция блика зависит от камеры): порт рисует билборд материала слоя НА ГОЛОВЕ пули — размер/цвет/время/полёт верны, положение приближено.
+/// [ВЫВ] Экранное зеркалирование не воспроизводится (нужен camera-space проход): билборд материала
+/// НА ГОЛОВЕ пули — размер, цвет, время, полёт верны, положение приближено.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LensFlareSystem {
     /// `Size` (ctor +112).
@@ -288,15 +300,23 @@ impl LensFlareSystem {
     }
 }
 
-/// `RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора (медикит/сканер/камера; системы `hit_medikit`/`hit_scanner`/`spc_camera2`). Разведка (ctor `sub_4DEEA0` снят дизассемблером, объект 0xB4; vtable `0x68B584`):
+/// `RotateSpotEffect2` (id 33) — «вращающееся пятно» ТОЧЕЧНОГО декора
+/// (`hit_medikit`/`hit_scanner`/`spc_camera2`). Разведка (ctor `sub_4DEEA0`, объект 0xB4; vtable
+/// `0x68B584`):
 ///
-/// * парсер `sub_4CAFC0` case 33: колонки `Size Number Radiuses AngVel Velocity LifeTime` (радиусы — ПАРА одной ячейки, скорость — вектор одной ячейкой); пак: Size→+1C, Number→+20, r_start→+24, r_end→+28, AngVel→+2C, Velocity→+30..38, LifeTime→+3C.
-/// * ctor `sub_4DEEA0`: точка — в ДВУХ копиях (+58 «текущая», +64 «origin»), Velocity — ПОСТОЯННАЯ скорость дрейфа (+A8), Number — счёт квадов (+80), радиусы +74/+78, AngVel +88, Size +70 (у bbox — полувысота Z), LifeTime +84. Полёта НЕТ: это не трассер. Фабрики: LONG_LIVED `sub_49EA10` case 0x21 (сырая точка) и GROUND `sub_49CE60` case 0x21 (z+1.7).
-/// * слот 10 `sub_4E2760`: старт-часы +84... (в объекте +54), UV/цвет квадов — ноль/единицы (белый, полный UV).
-/// * слот 1 `sub_4E18A0` (тик): точка = `origin + Velocity·elapsed`; кольцо j из `Number`: угол = `2πj/Number + AngVel·elapsed (mod 2π)` — вращение вокруг МИРОВОЙ вертикали (кватернион с осью (0,0,1)); радиус = `lerp(Radiuses_start, end, elapsed/LifeTime)`; ЧЕТЫРЕ вершины каждой квартики — повороты на `π/4 + π/2·k` (константы 2.356/3.927/5.498) — квад лежит ГОРИЗОНТАЛЬНО (полудиагональ = Size). bbox = точка ± (r_end, r_end, Size).
-/// * слот 4 `sub_4E0AF0`: `return байт +140` — взводится тиком при `elapsed ≥ LifeTime`.
+/// * `sub_4CAFC0` case 33: `Size Number Radiuses AngVel Velocity LifeTime` (радиусы — пара,
+///   скорость — вектор);
+/// * ctor `sub_4DEEA0`: точка в ДВУХ копиях (+58 «текущая», +64 «origin»), Velocity — ПОСТОЯННЫЙ
+///   дрейф, Number — счёт квадов, Size (у bbox — полувысота Z). Полёта НЕТ. Фабрики: LONG_LIVED
+///   `sub_49EA10` case 0x21 (сырая точка) и GROUND `sub_49CE60` case 0x21 (z+1.7);
+/// * слот 10 `sub_4E2760`; слот 1 `sub_4E18A0`: точка `origin + Velocity·elapsed`; кольцо j из
+///   `Number`: угол `2πj/Number + AngVel·elapsed (mod 2π)` вокруг МИРОВОЙ вертикали; радиус
+///   `lerp(Radiuses_start, end, elapsed/LifeTime)`; вершины квартики — повороты на `π/4 + π/2·k`
+///   (2.356/3.927/5.498): квад ГОРИЗОНТАЛЕН (полудиагональ = Size); bbox = точка ± (r_end, r_end,
+///   Size); слот 4 `sub_4E0AF0`: `return +140` при `elapsed ≥ LifeTime`.
 ///
-/// [ВЫВ] Поворот квартик на π/4 (диагональная ориентация относительно осей) не воспроизводится: `GroundFlat` строит осевой квад; разница — поворот текстуры на кольце на 45°.
+/// [ВЫВ] Поворот квартик на π/4 не воспроизводится (`GroundFlat` строит осевой квад): текстура на
+/// кольце на 45° иначе.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RotateSpot2System {
     /// `Size` — полудиагональ квартики (ctor +70).
@@ -400,15 +420,21 @@ impl RotateSpot2System {
     }
 }
 
-/// `ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (система `hit_shield`). Разведка (ctor `sub_4ED8A0` снят дизассемблером, объект 0xB4; vtable `0x68BA58`; фабрики GROUND `sub_49CE60` case 0x28 и DESTRUCT `sub_4A0790` case 0x28):
+/// `ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor
+/// `sub_4ED8A0`, объект 0xB4; vtable `0x68BA58`; фабрики GROUND `sub_49CE60` и DESTRUCT
+/// `sub_4A0790`, case 0x28):
 ///
-/// * парсер `sub_4CAFC0` case 40: колонки `PointsNum CirclesNum DX ParabolaFactor LifeTime`; пак: +1C/+20/+24/+28/+2C.
-/// * ctor `sub_4ED8A0`: origin→+74; ОСЬ = normalize(вторая_точка − origin)→+80 (фабрика передаёт пару точек); счёт = PointsNum·CirclesNum, три буфера по 12 байт на вершину; таблица направлений — `sub_4EE6B0`: ЕДИНИЧНЫЙ КРУГ (cos φ_i, sin φ_i, z = 1.0), φ_i = 2π·i/PointsNum.
-/// * слот 10 `sub_4EE260` (старт): старт-часы +112; вершина(i, k) = `origin + базис·(r·cos φ, r·sin φ, PF·r²)`, r = DX·(k+1) (радиальный шаг DX, кольца k = 0..CirclesNum−1), базис — ортонормировка из оси (v1 = cross(ось, Z), v2 = доортогонализация): ПАРАБОЛОИД вдоль оси выстрела.
-/// * слот 1 `sub_4EE070` (тик): серый кольца k = `255 − 240·k/CirclesNum` во все четыре канала; вспышка: первые 20 % жизни `·(5t/L)`, затем спад `·(1.25·(L−t)/L)` (на стыке 0.2L множитель 1.0 — непрерывно).
-/// * слот 4 `sub_4EDDD0`: `return байт +164` — взводится тиком при `elapsed ≥ LifeTime`.
+/// * `sub_4CAFC0` case 40: `PointsNum CirclesNum DX ParabolaFactor LifeTime`; ctor `sub_4ED8A0`:
+///   ОСЬ = normalize(вторая_точка − origin), счёт `PointsNum·CirclesNum`, таблица направлений
+///   `sub_4EE6B0` — ЕДИНИЧНЫЙ КРУГ `(cos φ_i, sin φ_i, 1.0)`, `φ_i = 2π·i/PointsNum`;
+/// * слот 10 `sub_4EE260`: вершина(i, k) = `origin + базис·(r·cos φ, r·sin φ, PF·r²)`, `r =
+///   DX·(k+1)`, базис — ортонормировка от оси (`v1 = cross(ось, Z)`): ПАРАБОЛОИД вдоль оси
+///   выстрела;
+/// * слот 1 `sub_4EE070`: серый кольца k = `255 − 240·k/CirclesNum`; вспышка: 20 % жизни `·(5t/L)`,
+///   затем `·(1.25·(L−t)/L)`; слот 4 `sub_4EDDD0`: `return +164` при `elapsed ≥ LifeTime`.
 ///
-/// [ВЫВ] Оригинал рисует СЕТКУ (шесть вершин на ячейку кольца, 44-байтовые вершины с UV); порт приближает билбордом в каждой вершине сетки — положение/цвет/время верны, сплошная поверхность купола не воспроизводится.
+/// [ВЫВ] Оригинал рисует СЕТКУ (шесть вершин на ячейку, 44-байтовые вершины с UV); порт — билборд в
+/// каждой вершине: положение/цвет/время верны, сплошной купол не воспроизводится.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShieldSystem {
     /// `PointsNum` — точек на кольце (ctor +54).
@@ -556,13 +582,20 @@ impl ShieldSystem {
     }
 }
 
-/// `LineBallEffect` (id 27) — «шары электрической линии» (системы `trace_electric`/`trace_small_electric`). Разведка (ctor `sub_4E3060` и слоты сняты: ctor — дизассемблером idalib; vtable `0x68B6A8`; фабрики SHOT `sub_49F010` case 0x1B, GROUND `sub_49CE60` case 0x21-семейства):
+/// `LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).
+/// Разведка (ctor `sub_4E3060`; vtable `0x68B6A8`; фабрики SHOT `sub_49F010` case 0x1B, GROUND
+/// `sub_49CE60` case 0x21-семейства):
 ///
-/// * парсер `sub_4CAFC0` case 27: колонки `Length Width PartLifeTime VelFactor`; пак: +1C Length, +20 Width, +24 PartLifeTime, +28 VelFactor.
-/// * ctor `sub_4E3060`: счёт частиц = `(int)(density·40 + 4)` (умножение на dword_68A790=40, база dword_68B1FC=4), буферы по 56 байт; полёт `|to−from|/VelFactor`→+A8, скорость→+B0, dir→+78..+80.
-/// * слот 10 `sub_4E41D0` (старт): старт-часы +92; каждая частица: позиция = from, жизнь `(0.4 + 0.6·rand01)·PartLifeTime`, скорость `0.8·скорость_полёта + W`, `W = (dir.z·r2 − dir.y·r3, dir.x·r3 − dir.z·r1, dir.y·r1 − dir.x·r2)·Width`, `r_i = 1 − 2·rand01 ∈ (−1, 1]` — разброс ПЕРПЕНДИКУЛЯРНО выстрелу (крест как у `SpangleEffect`, но множитель — колонка Width). Квады: белый, полный UV.
-/// * слот 1 `sub_4E3CE0` (тик): голова = `from + скорость·elapsed`; сегмент-старт = (голова удалена от from на ≥ Length) ? `голова − dir·Length` : from; голова клампится к `to`, когда сегмент-старт ближе Length к цели. Частица: возраст ≥ жизнь — РЕФОРН в `seg_start + dir·(rand01·Length)` (случайная точка сегмента).
-/// * слот 4 `sub_4E3A20`: `return байт +188` — взводится тиком при `elapsed ≥ полёт`.
+/// * `sub_4CAFC0` case 27: `Length Width PartLifeTime VelFactor`; ctor `sub_4E3060`: частиц
+///   `(int)(density·40 + 4)` (dword_68A790=40, dword_68B1FC=4), буферы по 56 байт, полёт
+///   `|to−from|/VelFactor`;
+/// * слот 10 `sub_4E41D0`: позиция = from, жизнь `(0.4 + 0.6·rand01)·PartLifeTime`, скорость
+///   `0.8·скорость_полёта + W`, `W = (dir.z·r2 − dir.y·r3, dir.x·r3 − dir.z·r1, dir.y·r1 −
+///   dir.x·r2)·Width`, `r_i = 1 − 2·rand01` — разброс ПЕРПЕНДИКУЛЯРНО выстрелу (крест
+///   `SpangleEffect`, множитель — Width);
+/// * слот 1 `sub_4E3CE0`: голова `from + скорость·elapsed`; сегмент-старт = (голова ≥ Length от
+///   from) ? `голова − dir·Length` : from; голова клампится к `to`; возраст ≥ жизнь — РЕФОРН в
+///   `seg_start + dir·(rand01·Length)`; слот 4 `sub_4E3A20`: `return +188` при `elapsed ≥ полёт`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineBallSystem {
     /// Счёт `(int)(density·40 + 4)` (ctor +58).

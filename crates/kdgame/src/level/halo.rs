@@ -295,17 +295,15 @@ mod tests {
 
     #[test]
     fn the_size_scale_matches_the_originals_startup_computation() {
-        // `sub_67B2C0`, считано с ДИЗАССЕМБЛЕРА, а не с псевдокода (см. [`SIZE_SCALE`]):
+        // `sub_67B2C0`, с ДИЗАССЕМБЛЕРА, не с псевдокода ([`SIZE_SCALE`]):
         //
-        //   movsd    xmm0, qword_6822F8      ; 1.0471974611282349 (pi/3)
-        //   call     __libm_sse2_tan
-        //   cvtsd2ss xmm1, xmm0              ; xmm1 = tan(pi/3)
-        //   movss    xmm0, dword_682314      ; 1600.0
-        //   mulss    xmm1, dword_682310      ; * 420.0
-        //   divss    xmm0, xmm1
-        //   movss    dword_70EDA0, xmm0
+        //   movsd    xmm0, qword_6822F8      ; 1.0471974611282349 (pi/3) call     __libm_sse2_tan
+        // cvtsd2ss xmm1, xmm0              ; xmm1 = tan(pi/3) movss    xmm0, dword_682314      ;
+        // 1600.0 mulss    xmm1, dword_682310      ; * 420.0 divss    xmm0, xmm1 movss
+        // dword_70EDA0, xmm0
         //
-        // Пересчёт в f64 со слабым сравнением: тест падает, если выражение подменят неверным литералом — именно так появилась регрессия 3.6378.
+        // Пересчёт в f64 со слабым сравнением: тест падает, если выражение подменят неверным
+        // литералом (так появилась регрессия 3.6378).
         let expected = 1600.0_f64 / (1.047_197_461_128_235_f64.tan() * 420.0);
         assert!(
             (f64::from(SIZE_SCALE) - expected).abs() < 1e-5,

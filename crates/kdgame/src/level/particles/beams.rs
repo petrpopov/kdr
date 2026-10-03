@@ -2,15 +2,23 @@
 
 use super::*;
 
-/// `FlyCylinderEffect` (id 44) — «летающий цилиндр» энергетического щита (системы `spc_shield`/`spc_advanced_shield`; LONG_LIVED — живёт, пока владелец не снимет). Разведка (ctor `sub_4D2A50`, тик `sub_4D4190` и старт `sub_4D5090` сняты дизассемблером idalib; vtable `0x68B1B0`; фабрика LONG_LIVED `sub_49EA10` case 0x2C):
+/// `FlyCylinderEffect` (id 44) — «летающий цилиндр» щита (`spc_shield`/`spc_advanced_shield`;
+/// LONG_LIVED). Разведка (ctor `sub_4D2A50`, тик `sub_4D4190`, старт `sub_4D5090`; vtable
+/// `0x68B1B0`; фабрика `sub_49EA10` case 0x2C):
 ///
-/// * парсер `sub_4CAFC0` case 44: колонки `Radius Height MaxPartNum TailPartNum PartSize VelH VelAlpha PartDeltat Color` (Color — вектор одной ячейкой); пак: +1C Radius, +20 Height, +24 MaxPartNum, +28 TailPartNum, +2C PartSize, +30 VelH, +34 VelAlpha, +38 PartDeltat, +3C..+44 Color.
-/// * ctor `sub_4D2A50`: счёт эмиттеров = `(int)(density·MaxPartNum + 5)` (пак+24 на density, база dword_68B200=5); буферы `(TailPartNum+1)·счёт` по 12 байт; Height→+6C, PartDeltat→+74, Radius→+7C, TailPartNum→+80, VelH→+84, VelAlpha→+88, Color→+C0..+C8.
-/// * слот 10 `sub_4D5090` (старт): старт-часы; эмиттер: угол = `rand01·2π`, высота = `rand01·Height`, вертикальная скорость `±(VelH·(1+rand01·0.2))` (знак — монета `rand01 > 0.5`), угловая `±(VelAlpha·(1+rand01·0.3))`.
-/// * слот 1 `sub_4D4190` (тик): позиция = `origin + (cos·Radius, sin·Radius, height)`; отскок от `[0, Height]` ЗЕРКАЛОМ с разворотом скорости (`height > Height && vel > 0` → `vel = −vel`, `height = 2·Height − height`; симметрично у нуля; высота ещё `fmod(height, 2·Height)`); хвост — точки каждые `PartDeltat`, до `TailPartNum` на эмиттер.
-/// * слот 4 = `sub_43D2D0` — `return 0`: долгоживущий, сам не кончается.
+/// * `sub_4CAFC0` case 44: `Radius Height MaxPartNum TailPartNum PartSize VelH VelAlpha PartDeltat
+///   Color`;
+/// * `sub_4D2A50`: эмиттеров `(int)(density·MaxPartNum + 5)` (база dword_68B200=5), буферы
+///   `(TailPartNum+1)·счёт` по 12 байт;
+/// * слот 10 `sub_4D5090`: угол `rand01·2π`, высота `rand01·Height`, вертикальная скорость
+///   `±(VelH·(1+rand01·0.2))`, угловая `±(VelAlpha·(1+rand01·0.3))`;
+/// * слот 1 `sub_4D4190`: позиция `origin + (cos·Radius, sin·Radius, height)`; отскок от `[0,
+///   Height]` ЗЕРКАЛОМ (`height > Height && vel > 0` → `vel = −vel`, `height = 2·Height − height`;
+///   `fmod(height, 2·Height)`); хвост — точки каждые `PartDeltat`, до `TailPartNum`; слот 4 =
+///   `sub_43D2D0` — `return 0`.
 ///
-/// [ВЫВ] Точный закон хвоста (28-байтовые треки + сабмит `BaseParticle` со скоростью/цветом в список рендера сцены) упрощён: хранится история позиций эмиттера с шагом `PartDeltat`; отскоки и положение верны, затухание отдельных частиц хвоста не воспроизводится.
+/// [ВЫВ] Закон хвоста упрощён: история позиций с шагом `PartDeltat`; отскоки и положение верны,
+/// затухание частиц хвоста нет.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlyCylinderSystem {
     pub(super) radius: f32,
@@ -179,15 +187,19 @@ impl FlyCylinderSystem {
     }
 }
 
-/// `LightningEffect` (id 37) — «молния» электровинтовки (система `trace_lightning`). Разведка (ctor `sub_4DC780` снят дизассемблером idalib; vtable `0x68B47C`; фабрика SHOT `sub_49F010` case 0x25 — БЕЗ ветки полёта: выстрельный ответ нулевой, «мгновенный прилёт»):
+/// `LightningEffect` (id 37) — «молния» электровинтовки (`trace_lightning`). Разведка (ctor
+/// `sub_4DC780`, `sub_4DC780` снят дизассемблером; vtable `0x68B47C`; фабрика SHOT `sub_49F010`
+/// case 0x25 — БЕЗ ветки полёта: «мгновенный прилёт»):
 ///
-/// * парсер `sub_4CAFC0` case 37: колонки `BranchNum SegmentLength Width LifeTime`; пак: +1C BranchNum, +20 SegmentLength, +24 Width, +28 LifeTime.
-/// * ctor `sub_4DC780`: from→+78, to→+80, dist→+94, BranchNum→+9C, счёт сегментов `(int)(dist/SegmentLength)`→+A0, точек `BranchNum·счёт`→+18, Width→+98, LifeTime→+90; буферы по 12 байт на точку.
-/// * слот 10 `sub_4DE830` (старт): старт-часы +116; ВСЕ ветви стартуют ОДИНАКОВОЙ ПРЯМОЙ: точка(i, j) = `from + dir·dist·(j+1)/счёт` (j = 0..счёт−1, соседние точки на расстоянии SegmentLength).
-/// * слот 1 `sub_4DE3F0` (тик): КАЖДАЯ точка ежетиково джиттерится `(1−2·rand01)·0.3` по каждой оси (три жребия); последние 35 % жизни — серый фейд `(L−t)/(0.35·L)·255` во все каналы (цвет один на всю молнию).
-/// * слот 4 `sub_4A1FD0`: байт +192 при `t ≥ LifeTime`.
+/// * `sub_4CAFC0` case 37: `BranchNum SegmentLength Width LifeTime`; ctor: счёт сегментов
+///   `(int)(dist/SegmentLength)`, точек `BranchNum·счёт`, буферы по 12 байт;
+/// * слот 10 `sub_4DE830`: ВСЕ ветви стартуют ОДИНАКОВОЙ ПРЯМОЙ `from + dir·dist·(j+1)/счёт`;
+/// * слот 1 `sub_4DE3F0`: КАЖДАЯ точка ежетиково джиттерится `(1−2·rand01)·0.3` по каждой оси;
+///   последние 35 % жизни — серый фейд `(L−t)/(0.35·L)·255` во все каналы; слот 4 `sub_4A1FD0`:
+///   байт +192 при `t ≥ LifeTime`.
 ///
-/// [ВЫВ] Слот 12 (draw-prep, `sub_4DDC10`) не декомпилируется: порт рисует ветви сегментами `SpriteOrientation::Segment` (полуширина = колонка Width, по аналогии с `LineEffect`); точная полоса/UV оригинала не сняты.
+/// [ВЫВ] Слот 12 (`sub_4DDC10`) не декомпилируется: ветви рисуются `SpriteOrientation::Segment`
+/// (полуширина = Width, как `LineEffect`); полоса/UV оригинала не сняты.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LightningSystem {
     pub(super) branches: usize,
@@ -342,16 +354,18 @@ impl LightningSystem {
     }
 }
 
-/// `PlasmaBeamEffect` (id 36) — «плазменный луч» (система `trace_plasma_beam`). Разведка (ctor `sub_4DCEE0` снят дизассемблером idalib; vtable `0x68B44C`; фабрика SHOT `sub_49F010` case 0x24 — БЕЗ ветки полёта: выстрельный ответ нулевой, «мгновенный прилёт»):
+/// `PlasmaBeamEffect` (id 36) — «плазменный луч» (`trace_plasma_beam`). Разведка (ctor
+/// `sub_4DCEE0`, `sub_4DCEE0` снят дизассемблером; vtable `0x68B44C`; фабрика SHOT `sub_49F010`
+/// case 0x24 — БЕЗ ветки полёта):
 ///
-/// * парсер `sub_4CAFC0` case 36: колонки `WidthSource WidthTarget LifeTime`; пак: +1C WidthSource, +20 WidthTarget, +24 LifeTime.
-/// * ctor `sub_4DCEE0`: from→+70, to→+7C, LifeTime→+88, WidthTarget→+90, WidthSource→+94.
-/// * слот 10 `sub_4DEC70` (старт): старт-часы +108; dir = `normalize(to − from)`→+152..+160; вершины ленты инициализируются UV (`+140·0.5` — половинная ширина в UV-координатах).
-/// * слот 1 `sub_4DE750` (тик): `elapsed ≥ LifeTime` — байт +176.
-/// * draw `sub_4DE270` (слот 2 через `sub_4DE270(this)`): ОДНА лента from→to; поперечина = `cross(dir, ось камеры)·WidthSource` — камера-фейсинг (базис из камеры, как билборды).
-/// * слот 4 `sub_4DDD90`: `return байт +176`.
+/// * `sub_4CAFC0` case 36: `WidthSource WidthTarget LifeTime`; слот 10 `sub_4DEC70`: `dir =
+///   normalize(to − from)`, вершины ленты с UV (`+140·0.5`); слот 1 `sub_4DE750`: `elapsed ≥
+///   LifeTime` — байт +176; слот 4 `sub_4DDD90`: `return байт +176`;
+/// * draw `sub_4DE270` (слот 2 через `sub_4DE270(this)`): ОДНА лента from→to, поперечина
+///   `cross(dir, ось камеры)·WidthSource` — камера-фейсинг.
 ///
-/// [ВЫВ] Камера-фейсинг поперечины не воспроизводится: лента рисуется `SpriteOrientation::Segment` с мировым up (`particle_pass`, как `LineEffect`); полуширины концов `WidthSource`/`WidthTarget` и длина дистанции верны.
+/// [ВЫВ] Камера-фейсинг не воспроизводится: `SpriteOrientation::Segment` с мировым up
+/// (`particle_pass`, как `LineEffect`); полуширины `WidthSource`/`WidthTarget` и длина верны.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlasmaBeamSystem {
     /// `WidthSource` — полуширина у стрелка (ctor +94).
@@ -439,14 +453,20 @@ impl PlasmaBeamSystem {
     }
 }
 
-/// `DirectExplosion` (id 35) — «направленный взрыв» (система `hit_small_direct_explosion`; материал `smoke`, звук `explodes/ex06`). Разведка (ctor `sub_4DB510` декомпилирован — БАЗОВЫЙ ctor БЕЗ параметров: данные расходятся по слотам; vtable `0x68B3EC`; фабрики GROUND `sub_49CE60` case 0x23 и DESTRUCT `sub_4A0790` case 0x23):
+/// `DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал
+/// `smoke`, звук `explodes/ex06`). Разведка (БАЗОВЫЙ ctor `sub_4DB510` без параметров, данные по
+/// слотам; vtable `0x68B3EC`; фабрики GROUND `sub_49CE60` и DESTRUCT `sub_4A0790`, case 0x23):
 ///
-/// * парсер `sub_4CAFC0` case 35: колонки `PartNum Size SizeRnd VelDisp VelFactor Accel LifeTime` (VelDisp/Accel — векторы одной ячейкой).
-/// * фабрика GROUND: `dir = normalize(цель − точка)`, дистанция `+0.1`, `sub_4993C0(0, точка, dir, dist+0.1, 22)` — обёртка «трассера».
-/// * слот 13 `sub_4DE5C0` (полётная голова): `голова = from + скорость·t`, клампы по дистанции (поля +132..+164), байт конца +176.
-/// * слот 4 `sub_4EDDD0`: `return байт +164`.
+/// * `sub_4CAFC0` case 35: `PartNum Size SizeRnd VelDisp VelFactor Accel LifeTime` (VelDisp/Accel —
+///   векторы);
+/// * фабрика GROUND: `dir = normalize(цель − точка)`, `sub_4993C0(0, точка, dir, dist+0.1, 22)`
+///   («трассер»);
+/// * слот 13 `sub_4DE5C0` (голова): `from + скорость·t`, клампы по дистанции, байт конца +176; слот
+///   4 `sub_4EDDD0`: `return +164`.
 ///
-/// [ВЫВ] Слоты 0/12 (создание частиц из дескриптора и draw-prep, `sub_4DBA90`/`sub_4DDB00`) не декомпилируются: разлёт смоделирован по СТРУКТУРЕ КОЛОНОК — `dir·(VelFactor·(0.4+0.6·rand01)) + VelDisp·знаковый рандом`, ускорение Accel, баллистика `pos + vel·t + accel·t²/2` (общая с искровым семейством `SparkleSystem`); жизнь частиц — вся LifeTime без разброса, затухание линейное.
+/// [ВЫВ] Слоты 0/12 (`sub_4DBA90`/`sub_4DDB00`) не декомпилируются: разлёт по СТРУКТУРЕ КОЛОНОК:
+/// `dir·(VelFactor·(0.4+0.6·rand01)) + VelDisp·знаковый рандом`, баллистика `pos + vel·t +
+/// accel·t²/2` (как `SparkleSystem`), жизнь — вся LifeTime, затухание линейное.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DirectExplosionSystem {
     pub(super) particles: Vec<ExplosionPuff>,
@@ -544,13 +564,21 @@ impl DirectExplosionSystem {
     }
 }
 
-/// `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут НЕ текстуру: `item.skel` — скелет, соседняя колонка — скин `what_is.skin`). Разведка (фабрика SHOT `sub_49F010` case 0x26/0x27, после ctor — `sub_4D2690` (загрузка модели); ctor `sub_4DD260`/`sub_4E4F60`):
+/// `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела
+/// летит 3D-МОДЕЛЬ (колонки материала — `item.skel` и скин `what_is.skin`, не текстура). Разведка
+/// (фабрика SHOT `sub_49F010` case 0x26/0x27, после ctor `sub_4D2690` (загрузка модели); ctor
+/// `sub_4DD260`/`sub_4E4F60`):
 ///
-/// * колонки: `VelFactor` (38) / `VelFactor Gravitation` (39) — позиционные параметры ПОСЛЕ пары skel/skin; полёт `|to−from|/VelFactor`.
-/// * слот 1: 38 — `sub_4DE790`: голова = `from + скорость·t`, байт конца +176 при `elapsed ≥ полёт`; 39 — `sub_4E66D0`: то же с баллистическим z = `z0 + vz·t + ½·g·t²` (vz подобран как у `TailParabolaEffect`).
-/// * слот 2: `sub_4DEE10`/`sub_4E6C60`: звук; трансформация (0x40 байт, this+212) копируется в ОБЪЕКТ модели (this+196 → +28/+120), `sub_4567C0` обновляет, `sub_4969D0` сабмитит в список рендера сцены.
+/// * колонки `VelFactor` (38) / `VelFactor Gravitation` (39) ПОСЛЕ skel/skin; полёт
+///   `|to−from|/VelFactor`;
+/// * слот 1: 38 — `sub_4DE790`: `from + скорость·t`, байт конца +176 при `elapsed ≥ полёт`; 39 —
+///   `sub_4E66D0`: баллистический `z = z0 + vz·t + ½·g·t²`; слот 2 `sub_4DEE10`/`sub_4E6C60`: звук,
+///   трансформация (0x40 байт, this+212) копируется в объект модели (this+196 → +28/+120),
+///   `sub_4567C0` обновляет, `sub_4969D0` сабмитит в список рендера сцены.
 ///
-/// [ВЫВ] Меш модели в СПРАЙТОВОМ проходе частиц не рисуется: модельный конвейер (`skin_pass`) не принимает динамические инстансы из менеджера эффектов — архитектурное решение за владельцем (инстанс в particle-pass против объекта уровня). Порт несёт полную семантику (скелет/скин, полёт, дуга, конец) и шов `model()`/`head_at()` для будущей врезки; `sprites()` пуст — положение/время наблюдаемы тестами, меш — долг порта.
+/// [ВЫВ] Меш в СПРАЙТОВОМ проходе не рисуется: `skin_pass` не принимает динамические инстансы из
+/// менеджера эффектов (решение владельца). Порт несёт семантику (скелет/скин, полёт, дуга, конец) и
+/// шов `model()`/`head_at()`; `sprites()` пуст, меш — долг.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelTracerSystem {
     /// Колонка материала слоя: СКЕЛЕТ модели (`item.skel`).

@@ -127,15 +127,26 @@ impl LineSystem {
     }
 }
 
-/// `TailEffect` (id 9) — «хвост пули»: ДВУХТОЧЕЧНЫЙ класс выстрельного маршрута (`sub_49F010` case 9), курящий шлейф по пути from→to, пока пуля летит. Разведка (vtable `0x68B6FC`, объект 0xC4 байта):
-/// * ctor `sub_4E4A10`: from→+104, to→+116; `SizeBegin`·0.5→+144 и `SizeEnd`·0.5→+148 (ПОЛОВИНЫ колонок, как у `MeatEffect`); полёт `|to−from|/VelFactor`→+164; `LifeTime`→+168, `Frequency`→+172; скорость `(to−from)/полёт`→+180; буферы на `ceil(Frequency · полёт)` затяжек. Колонки: `SizeBegin SizeEnd VelFactor LifeTime Frequency`. Density НЕ входит: у ctor нет аргумента качества — счёт затяжек `Frequency·полёт`, а не `MaxPartNum·density`.
-/// * слот 10 `sub_4E68D0` (start, первый тик): старт-часы→+96, голова=from, последняя эмиссия→+176 (= старт).
-/// * слот 1 `sub_4E5EC0` (tick): голова = `from + скорость·(t − старт)`; пока `полёт > (t − старт)`: `n = floor(Frequency·(t − последняя эмиссия))`, рождения в моменты `последняя + i·шаг` В ТОЧКЕ, где голова была при рождении (позиция = голова_сейчас − скорость·(n−i)·шаг); каждой затяжке — случайный кадр 2×2 атласа (`(int)(rand01·4)`, draw-кейсы 0..3 = TL/TR/BL/BR). Живые: размер = lerp(SizeBegin/2, SizeEnd/2, age/life); цвет = серый `(1 − age/life)·255` на ВСЕХ четырёх каналах (как `MeatEffect`); смерть по `age ≥ life`.
-/// * слот 2 `sub_4E6A20` (draw): звук в позицию головы; позиции/размеры/цвет/UV затяжек в буферы; затем слот 11.
-/// * слот 11 `sub_4E5C20`: билборд-билдер — на затяжку два треугольника, углы `pos ± размер·k·U ± размер·k·W` (U/W — экранный базис из `[this+8]`, k — глобал спрайт-скейлов `dword_70ED88`, сосед `dword_70EDA0` = [`SPRITE_SCALE`]); у порта [`SpriteOrientation::Billboard`].
-/// * слот 4 `sub_4A1FD0`: `return байт +192` — «список затяжек пуст И полёт окончен».
+/// `TailEffect` (id 9) — «хвост пули»: ДВУХТОЧЕЧНЫЙ класс выстрельного маршрута (`sub_49F010` case
+/// 9), шлейф по пути from→to. Разведка (vtable `0x68B6FC`, объект 0xC4):
 ///
-/// [ВЫВ] Дрейф затяжек: тик сносит позицию шумовым полем (`pos += SizeEnd/2 · noise(pos) · dt · 3/LifeTime`, сэмплер `sub_4E6D10` — трилинейная интерполяция решётки шумов контекста рендера, таблица в рантайме); таблицы шума в бинаре нет, дрейф не переносится: затяжки висят, где родились.
+/// * ctor `sub_4E4A10`: `SizeBegin`·0.5, `SizeEnd`·0.5 (ПОЛОВИНЫ колонок, как `MeatEffect`); полёт
+///   `|to−from|/VelFactor`; буферы на `ceil(Frequency · полёт)` затяжек. Колонки: `SizeBegin
+///   SizeEnd VelFactor LifeTime Frequency`; Density НЕ входит (счёт `Frequency·полёт`, не
+///   `MaxPartNum·density`);
+/// * слот 10 `sub_4E68D0` (старт); слот 1 `sub_4E5EC0` (тик): голова `from + скорость·(t − старт)`;
+///   пока `полёт > (t − старт)`: `n = floor(Frequency·(t − последняя эмиссия))`, рождения в моменты
+///   `последняя + i·шаг` ГДЕ голова была при рождении; кадр 2×2 атласа `(int)(rand01·4)`; размер =
+///   lerp(SizeBegin/2, SizeEnd/2, age/life), цвет — серый `(1 − age/life)·255` на ВСЕХ четырёх
+///   каналах; смерть `age ≥ life`;
+/// * слот 2 `sub_4E6A20` (draw: звук в голову; затем слот 11); слот 11 `sub_4E5C20`: билборд — два
+///   треугольника на затяжку, `pos ± размер·k·U ± размер·k·W` (k — глобал `dword_70ED88`, сосед
+///   `dword_70EDA0` = [`SPRITE_SCALE`]); у порта [`SpriteOrientation::Billboard`]; слот 4
+///   `sub_4A1FD0`: `return байт +192` («список пуст И полёт окончен»).
+///
+/// [ВЫВ] Дрейф затяжек (`pos += SizeEnd/2 · noise(pos) · dt · 3/LifeTime`, `sub_4E6D10` —
+/// трилинейный сэмплер решётки шумов контекста рендера) не переносится: таблицы шума в бинаре нет,
+/// затяжки висят, где родились.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TailSystem {
     /// `SizeBegin`·0.5 (ctor +144).
@@ -380,13 +391,20 @@ pub(super) const SHINE_SPOT_WINDOWS: [[f32; 4]; 4] = [
     [0.25, 0.25, 1.0, 1.0],
 ];
 
-/// `ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера». Вопреки имени НЕ свет сцены: draw-слот не сабмитит динамический свет, а строит ОДИН билборд-квад, летящий с головой пули. Разведка (vtable `0x689B38`, объект 0x9C байт; фабрика — `sub_49F010` case 7):
+/// `ShineSpotEffect` (id 7) — «свет-пятно вдоль трассера»; вопреки имени НЕ свет сцены: draw-слот
+/// строит ОДИН билборд-квад, летящий с головой пули. Разведка (vtable `0x689B38`, объект 0x9C;
+/// фабрика `sub_49F010` case 7):
 ///
-/// * ctor `sub_4DF5B0` (базовый `SpotEffect`, vftable перезаписывается фабрикой на `ShineSpotEffect`): from→+88, to→+100; `Size` (колонка 0, БЕЗ деления пополам — не как у TailEffect)→+112; полёт `|to−from|/VelFactor` (колонка 1)→+132; скорость `(to−from)/полёт`→+136; байт конца +148=0; старт-флаг +76=1. Колонки: `Size VelFactor`. Плотность/ГСЧ не входят: кадр пятна детерминирован счётчиком.
-/// * слот 10 `sub_4E2B30` (start, первый тик): старт-часы→+84, голова=from, цвет всех вершин `this+116 = −1` (0xFFFFFFFF — белый, весь цвет от материала), UV на всё окно [0..1]² (сразу перетирается телом того же тика).
-/// * слот 1 `sub_4E21D0` (tick): `elapsed = t − старт`; пока `elapsed < полёт`: голова = `from + скорость·elapsed`→+120, окно UV = кейс `counter & 3` из [`SHINE_SPOT_WINDOWS`], `counter++` (+152, обнулён фабрикой); иначе байт конца +148 = 1.
-/// * слот 2 `sub_4E2FB0` (draw): звук в (голова, скорость); `sub_497AD0(1, …)` — memcpy позиции головы в буфер центра квада (+40), НЕ сабмит света; затем `sub_4E1080`: 6 вершин-билборд (`center ± Size·U/W·dword_70ED80`), цвет вершин = `this+116` (белый). `dword_70ED80` инициализирован той же формулой, что [`SPRITE_SCALE`] (`0x67B1C8` ≙ `0x67B2E8` — `1600/(tan(π/3)·420)`), размер квада порта — сырая колонка `Size`.
-/// * слот 4 `sub_4A1FC0`: `return байт +148`.
+/// * ctor `sub_4DF5B0` (базовый `SpotEffect`, vftable перезаписывается фабрикой): `Size` (колонка
+///   0, БЕЗ деления пополам — не как у TailEffect); полёт `|to−from|/VelFactor` (колонка 1); байт
+///   конца +148=0; старт-флаг +76=1. Колонки `Size VelFactor`; кадр пятна детерминирован счётчиком;
+/// * слот 10 `sub_4E2B30`: цвет вершин `this+116 = −1` (белый, цвет от материала), UV на всё окно;
+///   слот 1 `sub_4E21D0`: пока `elapsed < полёт` голова = `from + скорость·elapsed`, окно UV =
+///   `counter & 3` из [`SHINE_SPOT_WINDOWS`], `counter++`; иначе +148 = 1;
+/// * слот 2 `sub_4E2FB0`: `sub_497AD0(1, …)` — memcpy головы в центр квада (НЕ сабмит света),
+///   `sub_4E1080`: 6 вершин `center ± Size·U/W·dword_70ED80` (инициализирован как [`SPRITE_SCALE`],
+///   `0x67B1C8` ≙ `0x67B2E8`, `1600/(tan(π/3)·420)`), размер квада порта — сырая `Size`; слот 4
+///   `sub_4A1FC0`: `return байт +148`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShineSpotSystem {
     /// `Size` (ctor +112), без половинания.
@@ -496,17 +514,25 @@ impl ShineSpotSystem {
     }
 }
 
-/// `LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка (vtable `0x68B90C`, объект 0xB8 байт; фабрика — `sub_49F010` case 0x19):
+/// `LineDLightEffect` (id 25) — «динамический свет выстрела»: ОДНА движущаяся точка света. Разведка
+/// (vtable `0x68B90C`, объект 0xB8; фабрика `sub_49F010` case 0x19):
 ///
-/// * парсер `sub_4CAFC0` case 25: колонки `Radius R G B VelFactor` пакуются в карту {Radius, `R<<16|G<<8|B` (0x00RRGGBB, канал `> 0xFF → 255`), VelFactor}.
-/// * ctor `sub_4EA3F0` (на базе `DLightEffect` `sub_4E9FC0`): старт-флаг +76=1, конец +132=0; from→+136, to→+148; Radius→+112, цвет→+116; голова=from→+100; полёт `dist/VelFactor`→+96; скорость `(to−from)/полёт`→+172; единичная нормаль→+160.
-/// * слот 10 `sub_4EB390` (start, первый тик): старт-часы→+92; СОЗДАЁТ Mark-узел (new 0x50, `BaseMark` ctor `sub_414980`: позиция=голова, размер=`Radius`, материал — ЗАШИТАЯ строка `"dynlight"`, колонка материала слоя ИГНОРИРУЕТСЯ), `mark+8 = this+116` (цвет), видимость=1, регистрация в списке рендера (`sub_403F60` → vt+32 → `sub_410760`).
-/// * слот 1 `sub_4EB0B0` (tick): `elapsed = t − старт`; пока `elapsed < полёт` голова = `from + скорость·elapsed`, иначе байт конца +132 = 1.
-/// * слот 2 `sub_4EB4F0` (draw): звук в (голова, …); Mark ПЕРЕСТАВЛЯЕТСЯ в голову (+16..+24 = позиция, байт +5 = 1) КАЖДЫМ кадром.
-/// * слот 4 `sub_4E0B20`: `return байт +132`; слот 0 (dtor `sub_4EA840`) снимает Mark — свет живёт ровно столько, сколько эффект.
-/// * материал `dynlight` ([ДАН] `shaders.sys/effects.shader:619`): `zbias -1`, `blendfunc one one` (аддитив), `clampmap blackmark.tga`, `rgbgen vertex` — цвет несёт вершина (упакованный 0x00RRGGBB; альфа в dword нулевая и материалом не читается). Затухания нет: параметры — радиус/цвет/скорость.
+/// * `sub_4CAFC0` case 25: `Radius R G B VelFactor` в карту {Radius, `R<<16|G<<8|B` (канал `> 0xFF
+///   → 255`), VelFactor};
+/// * ctor `sub_4EA3F0` (на `DLightEffect` `sub_4E9FC0`): полёт `dist/VelFactor`, скорость
+///   `(to−from)/полёт`;
+/// * слот 10 `sub_4EB390`: СОЗДАЁТ Mark-узел (new 0x50, `BaseMark` ctor `sub_414980`: позиция =
+///   голова, размер `Radius`, материал — ЗАШИТАЯ строка `"dynlight"`, колонка слоя ИГНОРИРУЕТСЯ),
+///   `mark+8` = цвет, регистрация в списке рендера (`sub_403F60` → vt+32 → `sub_410760`); слот 1
+///   `sub_4EB0B0`: голова `from + скорость·elapsed`, затем +132 = 1; слот 2 `sub_4EB4F0`: Mark
+///   ПЕРЕСТАВЛЯЕТСЯ в голову КАЖДЫМ кадром; слот 4 `sub_4E0B20`: `return +132`; dtor `sub_4EA840`
+///   снимает Mark;
+/// * материал `dynlight` ([ДАН] `shaders.sys/effects.shader:619`): `zbias -1`, `blendfunc one one`
+///   (аддитив), `clampmap blackmark.tga`, `rgbgen vertex` (упакованный 0x00RRGGBB). Затухания нет.
 ///
-/// [ВЫВ] Оригинал рисует пятно ПРОЕКЦИЕЙ на геометрию (семейство Mark/Splash/DMark, `zbias −1`); внутренности проекции не читались. Порт рисует билборд-спрайт материала `dynlight` в партикль-проходе: положение/радиус/цвет/время верны, проекция приближена.
+/// [ВЫВ] Оригинал рисует пятно ПРОЕКЦИЕЙ на геометрию (семейство Mark/Splash/DMark, `zbias −1`;
+/// внутренности не читались); порт — билборд `dynlight` в партикль-проходе:
+/// положение/радиус/цвет/время верны, проекция приближена.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineDLightSystem {
     /// `Radius` (ctor +112) — размер Mark-пятна.
@@ -644,14 +670,25 @@ pub(super) fn rotate_about_axis(vector: [f32; 3], axis: [f32; 3], angle: f32) ->
     ]
 }
 
-/// `RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`, пушки `trace_cannon_*`). Разведка (vtable `0x68B554`, объект 0xD0 байт; фабрики: SHOT `sub_49F010` case 0xB и GROUND `sub_49CE60` case 0xB с z+1.7):
+/// `RotateSpotEffect` (id 11) — «вращающееся пятно» ОБЫЧНОГО выстрела (`trace_shot_*`,
+/// `trace_cannon_*`). Разведка (vtable `0x68B554`, объект 0xD0; фабрики SHOT `sub_49F010` case 0xB
+/// и GROUND `sub_49CE60` case 0xB с z+1.7):
 ///
-/// * парсер `sub_4CAFC0` case 11: колонки `SizeFirst SizeLast SequenceNumber Radiuses_start&end VelFactor AngVel SequenceSize Delta Disp` (радиусы — ПАРА из одной ячейки, как цвет MarkEffect; Disp — байт).
-/// * ctor `sub_4DF240`: from→+88, to→+100; полёт `|to−from|/VelFactor`→+172, скорость→+176; счёт квадов `SequenceNumber·SequenceSize`→+24, буферы позиций 12·счёт→+36/+40, 12·SequenceSize→+136/+140, множители 4·SequenceNumber→+144; байт конца +204 = 0, старт-флаг +76 = 1.
-/// * слот 10 `sub_4E28A0` (старт): старт-часы→+84; UV полного окна и белый цвет всем квадам; базис `dir = normalize(to−from)`→+160, `side = normalize(cross(dir, X))·Radiuses_start`→+148; множители кольца j: `Disp ? rand()·(1/32768) : 1.0`. Вырожденный выстрел вдоль X даёт нулевой cross: оригинал получает NaN, порт кладёт нулевой офсет (кольцо схлопывается).
-/// * слот 1 `sub_4E1FD0` (тик): точка i (из SequenceSize) рождена в `i·Delta`; возраст вне `[0, полёт)` — точка «паркуется» в (8965, 8965, 8965) (0x461C4200 ×3, за экраном); активная: позиция `from + скорость·возраст`, офсет `rotate(side, dir, AngVel·возраст mod 2π)·radius(возраст)`, `radius(t) = lerp(Radiuses_start, Radiuses_end, t/полёт)` — умножается ПОВЕРХ вшитого в side `Radiuses_start` (слот 10 печёт `side·r_start`, тик домножает на интерполяцию). Конец: байт +204 при `elapsed − SequenceSize·Delta ≥ полёт`.
-/// * слот 2 `sub_4E2DE0` (draw): звук в первой точке со скоростью; кольцо j (SequenceNumber штук): `позиция + rotate(офсет, dir, 2πj/N)·множитель[j]` (j=0 — центр без множителя); сабмит `sub_4E0CD0` разворачивает квады билбордом: размер `lerp(SizeFirst, SizeLast, i/SequenceSize)` (обновляется на j, кратном N), цвет — серый фейд `255 − 200·серийный/всего` во все четыре канала, `SPRITE_SCALE` как у всех спрайтовых проходов.
-/// * слот 4 `sub_4E0B00`: `return байт +204`.
+/// * `sub_4CAFC0` case 11: `SizeFirst SizeLast SequenceNumber Radiuses_start&end VelFactor AngVel
+///   SequenceSize Delta Disp` (радиусы — ПАРА одной ячейки; Disp — байт); ctor `sub_4DF240`: полёт
+///   `|to−from|/VelFactor`, счёт квадов `SequenceNumber·SequenceSize`;
+/// * слот 10 `sub_4E28A0`: `dir = normalize(to−from)`, `side = normalize(cross(dir,
+///   X))·Radiuses_start`; множители кольца j: `Disp ? rand()·(1/32768) : 1.0`. Выстрел вдоль X даёт
+///   нулевой cross: у оригинала NaN, порт — нулевой офсет (кольцо схлопывается);
+/// * слот 1 `sub_4E1FD0`: точка i рождена в `i·Delta`; возраст вне `[0, полёт)` — «парковка» в
+///   (8965, 8965, 8965) (`0x461C4200` ×3); активная: `from + скорость·возраст`, офсет `rotate(side,
+///   dir, AngVel·возраст mod 2π)·radius(возраст)`, `radius(t) = lerp(Radiuses_start, Radiuses_end,
+///   t/полёт)` ПОВЕРХ вшитого `Radiuses_start`; конец +204 при `elapsed − SequenceSize·Delta ≥
+///   полёт`;
+/// * слот 2 `sub_4E2DE0`: кольцо j: `позиция + rotate(офсет, dir, 2πj/N)·множитель[j]` (j=0 —
+///   центр); сабмит `sub_4E0CD0` разворачивает квады билбордом: размер `lerp(SizeFirst, SizeLast,
+///   i/SequenceSize)`, цвет — серый `255 − 200·серийный/всего`, `SPRITE_SCALE` как у всех
+///   спрайтовых проходов; слот 4 `sub_4E0B00`: `return +204`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RotateSpotSystem {
     pub(super) size_first: f32,

@@ -13,9 +13,15 @@ pub(crate) struct GeneratedMip {
     pub rgba: Vec<u8>,
 }
 
-/// Строит цепочку mip-уровней, которую создал бы оригинал для этого базового уровня, повторным даунсэмплом 2×2. Возвращает только уровни ПОСЛЕ базового — та же форма «дополнительные уровни сверх нулевого», что у [`super::assets::DecodedTexture::shipped_mips`] и [`super::dds::decode_mip_chain`], чтобы загрузка текстуры в `gpu.rs` не различала сгенерированную и поставочную цепочки.
+/// Цепочка mip-уровней оригинала для базового уровня повторным даунсэмплом 2×2; возвращает только
+/// уровни ПОСЛЕ базового (как [`super::assets::DecodedTexture::shipped_mips`] и
+/// [`super::dds::decode_mip_chain`]: загрузка в `gpu.rs` не различает сгенерированную и поставочную
+/// цепочки).
 ///
-/// Длина цепочки — оригинальная, и она кончается на 2, а не на 1×1. `sub_4BF530` @ `0x4BF530` пишет `dwMipMapCount = ceil(log2(min(w, h)))` (`edi = min(w, h)`, `inc edx` пока `(1 << edx) < edi`). `dwMipMapCount` в DirectDraw включает базовый уровень, а функция возвращает всё КРОМЕ базового — то есть `ceil(log2(min(w, h))) - 1` уровней. Деление округляет вверх, поэтому это ровно «делить, пока меньшая сторона не дойдёт до 2» — цикл ниже. Примеры, совпадающие с поверхностями оригинала:
+/// Длина оригинальная, кончается на 2, а не на 1×1: `sub_4BF530` @ `0x4BF530` пишет `dwMipMapCount
+/// = ceil(log2(min(w, h)))` (`edi = min(w, h)`, `inc edx` пока `(1 << edx) < edi`), в DirectDraw со
+/// счётом базового; возвращается `ceil(log2(min(w, h))) - 1` уровней: «делить, пока меньшая сторона
+/// не дойдёт до 2».
 ///
 /// | base      | `dwMipMapCount` (with base) | returned here | smallest level |
 /// |-----------|-----------------------------|---------------|----------------|
@@ -24,9 +30,8 @@ pub(crate) struct GeneratedMip {
 /// | 64x64     | 6                           | 5             | 2x2            |
 /// | 256x64    | 6                           | 5             | 8x2            |
 ///
-/// База с `min(w, h) <= 1` не получает mip-уровней вовсе (счётчик оригинала остаётся `0`, `DDSD_MIPMAPCOUNT` и `DDSCAPS_MIPMAP` не ставятся); то же условие цикла покрывает случай без особой ветки.
-///
-/// `width`/`height` должны сходиться с `rgba.len() == width * height * 4`.
+/// `min(w, h) <= 1` — mip-уровней нет (счётчик `0`, `DDSD_MIPMAPCOUNT`/`DDSCAPS_MIPMAP` не
+/// ставятся). `rgba.len() == width * height * 4`.
 pub(crate) fn generate_mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<GeneratedMip> {
     let mut levels = Vec::new();
     let mut current_width = width;

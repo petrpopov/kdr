@@ -8,7 +8,8 @@ pub const COST_AFFORDABLE: u32 = 65280;
 
 pub const COST_TOO_DEAR: u32 = 16_711_680;
 
-/// Что монитор бойца пишет в `movepoints`/`maxmovepoints`, пока боя нет. [ДИЗ] `PersonMonitor::update` (`sub_4682A0`), развилка `0x468323..0x468355`:
+/// Что монитор бойца пишет в `movepoints`/`maxmovepoints`, пока боя нет. [ДИЗ]
+/// `PersonMonitor::update` (`sub_4682A0`), `0x468323..0x468355`:
 ///
 /// ```text
 /// 0x468323  test byte [edi], 0x10      ; грязный бит movepoints
@@ -19,7 +20,11 @@ pub const COST_TOO_DEAR: u32 = 16_711_680;
 /// 0x46834e  call [eax+0xa4]            ; setText
 /// ```
 ///
-/// Тот же код для `maxmovepoints` — бит `0x80`, виджет `[ebx+0x64]`. [ДАН] байты по `0x686014` = `2d 2d 00`, литерал `"--"` (следом в образе `"heartbeat"`). Здоровье развилки не знает: ветки `test byte [edi],1` (`health`) и `test byte [edi],0x40` (`maxhealth`) режим не проверяют, HP всегда число. Подтверждение, что режим влияет ровно на эти два поля: [ДИЗ] `sub_467AF0` (`0x467B40..0x467B71`) опрашивает `sub_5C3800` каждый кадр, сравнивает с кешем `byte [0x70d29e]` и при СМЕНЕ ставит каждому монитору `or dword [ecx+0xc], 0x90` — биты `movepoints` (`0x10`) и `maxmovepoints` (`0x80`); подписки на событие у интерфейса нет.
+/// То же для `maxmovepoints` — бит `0x80`, виджет `[ebx+0x64]`. [ДАН] `0x686014` = `2d 2d 00`,
+/// `"--"`. Здоровье режима не знает (`test byte [edi],1` и `0x40`): HP всегда число. Режим влияет
+/// ровно на эти два поля: [ДИЗ] `sub_467AF0` (`0x467B40..0x467B71`) опрашивает `sub_5C3800` каждый
+/// кадр, сравнивает с кешем `byte [0x70d29e]` и при СМЕНЕ ставит мониторам `or dword [ecx+0xc],
+/// 0x90` (биты `0x10` и `0x80`); подписки на событие нет.
 pub const MP_MASKED: &str = "--";
 
 /// Откуда `sub_466B30` строит путь иконки оружия: `off_6F2E38[0]` в `.data`, из образа литерал `"pictures/interface/inventory/"`, плюс строка предмета `+64` и `".tga"`. Эта строка `+64` — колонка `item_shader`, а не `item_model`: прежняя запись (по одному примеру `amc4` против STOCK-оверлея `datavz`) ошибалась. Замер всего корпуса против настоящего оверлея КДР (он перекрывает `datavz` и несёт свои `Pictures/Interface/Inventory/{WEAPONS,ammunition,ARMORS,equipment}/`): из 182 предметов `item_shader` разрешается у 181, `item_model` — у 45; не разрешается только `armors::base` (`inventory.base`) — числа в доке `crates/kdgame/src/logic/slot_view.rs` ([`icon_path`]) и корпусном тесте `crates/kdgame/tests/logic_slot_view.rs`.
@@ -226,14 +231,17 @@ pub(super) fn printf_0_3d(value: i32) -> String {
     format!("{sign}{:03}", value.unsigned_abs())
 }
 
-/// Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`. [ДИЗ] `sub_46D580` (`0x46D580`) — обновление листа персонажа; развилка по `sub_5C3800` (та же «боя НЕТ», что у монитора), формат в ветках РАЗНЫЙ:
+/// Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`. [ДИЗ] `sub_46D580`
+/// (`0x46D580`) — лист персонажа; развилка по `sub_5C3800` (та же «боя НЕТ»), формат разный:
 ///
 /// ```text
 /// вне боя:  sub_46C4E0("---/%0.3d")   << max            -> findWidget("move")->setText(...)
 /// в бою:    sub_46C4E0("%0.3d/%0.3d") << current << max -> findWidget("move")->setText(...)
 /// ```
 ///
-/// Расхождение с монитором настоящее: монитор вне боя прячет ОБА числа ([`MP_MASKED`]), экран героя — только ТЕКУЩИЕ (`---/050`); к одному поведению не причёсывать. [ДАН] строка `move` в `Scripts/interface/InventoryScreen.txt` несёт `text_text` = `000/000` — плейсхолдер той же ширины, подтверждает три знакоместа.
+/// Расхождение с монитором настоящее: монитор вне боя прячет ОБА числа ([`MP_MASKED`]), экран героя
+/// — только ТЕКУЩИЕ (`---/050`); не причёсывать. [ДАН] `move` в
+/// `Scripts/interface/InventoryScreen.txt` — `text_text` = `000/000` (плейсхолдер: три знакоместа).
 #[must_use]
 pub fn hero_move_text(current_mp: i32, max_mp: i32, in_combat: bool) -> String {
     if in_combat {

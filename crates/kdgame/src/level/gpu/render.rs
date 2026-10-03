@@ -85,10 +85,12 @@ impl GpuLevel {
                 _padding: [0.0; 3],
             }),
         );
-        // Покадровая перезапись uniform покрывает ДВЕ независимые причины, по которым `DrawUniform` стадии не может оставаться как при `create`:
-        //  1. `Floor::Sky`: пере-центрируется на ТЕКУЩУЮ позицию камеры каждый кадр (локальная геометрия куба построена один раз вокруг начала, `level/skybox.rs`);
-        //  2. стадия с [`PreparedStage::has_per_frame_animation`] (волновой `rgbGen`/`alphaGen` или динамический `tcMod`): `tex_transform`/`color_multiplier` пересчитываются от `clock_seconds`.
-        // Стадия может быть обеими сразу (слои свечения облаков skybox, recon `MULTIPASS-AND-SKY.md` Q4, берут `rgbGen wave`), поэтому ОДИН объединённый цикл, а не два, перебивающих запись друг друга устаревшим значением; uniform остальных стадий записан один раз при `create` и намеренно не трогается.
+        // Покадровая перезапись uniform покрывает ДВЕ причины, по которым `DrawUniform` стадии не
+        // остаётся как при `create`: `Floor::Sky` пере-центрируется на камеру (`level/skybox.rs`);
+        // стадия с [`PreparedStage::has_per_frame_animation`] (волновой `rgbGen`/`alphaGen` или
+        // динамический `tcMod`) пересчитывает `tex_transform`/`color_multiplier` от
+        // `clock_seconds`. Стадия бывает обеими сразу (слои облаков skybox, `MULTIPASS-AND-SKY.md`
+        // Q4), поэтому ОДИН цикл; остальные uniform пишутся при `create`.
         let sky_model = Mat4::from_translation(camera.position()).to_cols_array();
         // Слить очередь оверрайдов матриц ДО цикла uniform — контракт «вызывающий кладёт, `render` заливает»; повторные пуши одного дроу безвредны (побеждает последний), сцена пушит каждый кадр только свои анимируемые детали.
         for (draw_index, model) in self.pending_draw_model_overrides.drain(..) {

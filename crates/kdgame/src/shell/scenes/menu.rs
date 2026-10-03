@@ -573,18 +573,20 @@ impl Scene for MenuScene {
                 }
                 fired.map_or(SceneCmd::Redraw, |action| self.act(action))
             }
-            // Клавиатура меню оболочки (по recon, свидетельства ниже). Слот 37 — покадровый тик форм; на `MainMenu`, `GameMenu`, `VideoMenu`, `OptionsMenu`,
-            // `LoadingMenu` и диалоге `OptionsScreen` это унаследованный `Dialog`'s `sub_630B80` = `mov al,1 / ret` — пустышка [ДИЗ, `vtables.tsv` строки
-            // `0x687804`/`0x6878B4`/`0x687964`/`0x687AC4`/`0x687B74`/`0x688344` slot 37, тело `0x630B80`]: на всех этих формах клавиатура НЕ делает НИЧЕГО, включая `Escape`.
-            //
-            // `CreditsMenu` — единственная, кто переопределяет слот 37 (`sub_477230`, vtable `0x687A14`) и читает клавиатуру [ДИЗ, `0x477242..0x47727D`]:
-            // сравнивает пять глобалов — мышь (`0x70DA58`), NUMPAD ENTER (`0x70DC24`), RETURN (`0x70DBA4`), ESCAPE (`0x70DB89`), SPACE (`0x70DBC1`) — и ЛЮБОЙ
-            // ведёт в `0x477352` = `this->slot7()->slot12(this)`, ребро «форма закончила», которое `sub_479E10` безусловно возвращает на `MainMenu` (поэтому
-            // в `CreditsMenu.txt` нет кнопок — тест ниже).
-            //
-            // Скана «нажата какая-то клавиша» в движке нет: каждый читатель 256-байтового массива берёт ИМЕНОВАННЫЙ код DIK [ДИЗ, перебор `byte_70DB88`:
-            // индексируют только пары `alternate-sit-key` у `sub_56A420` и помощник `sub_471CC0`]. `repeat: false`: оригинал опрашивает массив РЁБЕР
-            // («нажата с прошлого опроса», `docs/audit/recon-keyboard-bindings.md` §1), одно нажатие = одно действие.
+            // Клавиатура меню оболочки (recon). Слот 37 — покадровый тик форм; у `MainMenu`,
+            // `GameMenu`, `VideoMenu`, `OptionsMenu`, `LoadingMenu` и `OptionsScreen` это
+            // `Dialog`'s `sub_630B80` = `mov al,1 / ret` [ДИЗ, `vtables.tsv` строки
+            // `0x687804`/`0x6878B4`/ `0x687964`/`0x687AC4`/`0x687B74`/`0x688344` slot 37, тело
+            // `0x630B80`]: клавиатура не делает НИЧЕГО, включая `Escape`. `CreditsMenu` —
+            // единственная, переопределяющая слот 37 (`sub_477230`, vtable `0x687A14`) [ДИЗ,
+            // `0x477242..0x47727D`]: сравнивает мышь (`0x70DA58`), NUMPAD ENTER (`0x70DC24`),
+            // RETURN (`0x70DBA4`), ESCAPE (`0x70DB89`), SPACE (`0x70DBC1`), и ЛЮБОЙ ведёт в
+            // `0x477352` = `this->slot7()->slot12(this)` («форма закончила»; `sub_479E10`
+            // возвращает на `MainMenu`: потому в `CreditsMenu.txt` нет кнопок). Скана «нажата
+            // какая-то клавиша» нет: читатель 256-байтового массива берёт ИМЕНОВАННЫЙ DIK [ДИЗ,
+            // перебор `byte_70DB88`: индексируют только `alternate-sit-key` у `sub_56A420` и
+            // `sub_471CC0`]. `repeat: false`: массив РЁБЕР («нажата с прошлого опроса»,
+            // `docs/audit/recon-keyboard-bindings.md` §1).
             UiEvent::Key {
                 code,
                 state: UiElementState::Pressed,

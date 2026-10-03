@@ -1,7 +1,8 @@
-//! `GameScreen` как живой объект: указатели виджетов HUD, сеттеры живых данных, диспетчер кликов и четыре вложенные панели.
+//! `GameScreen` как живой объект: указатели виджетов HUD, сеттеры живых данных, диспетчер кликов и
+//! четыре вложенные панели.
 //!
-//! [`crate::logic::interface`] превращает `Scripts/interface/GameScreen.txt` в [`Screen`] и на этом
-//! останавливается (разбор и hit-test, виджетов не меняет). Модуль — конструктор `sub_461C70` и всё, что работающая игра зовёт на построенном.
+//! [`crate::logic::interface`] строит [`Screen`] из `Scripts/interface/GameScreen.txt` (разбор и
+//! hit-test, виджетов не меняет); модуль — ctor `sub_461C70` и всё, что игра зовёт на построенном.
 //!
 //! # Оригинал по функциям
 //!
@@ -23,27 +24,33 @@
 //! | `0x4657B0` | `onStaticEvent` — which widget was clicked and what it means | [`Hud::on_static_event`] |
 //! | `0x56DEE0` / `0x56DE20` | button index → action | [`HudAction`] |
 //!
-//! # Две поправки к `docs/audit/m8/recon-screens.md` (дизассемблер)
+//! # Две поправки к `docs/audit/m8/recon-screens.md`
 //!
-//! 1. `sub_466610` зовёт `SetState` на `base[k]`, а не на `hot[k]`: recon §2.3 читал как `if (hot[k]->isVisible()) hot[k]->setState(state)`, но по `0x46661A` и `0x46662F`
-//!    `mov ecx,[esi+edi*8+0xa8]` — для проверки ВИДИМОСТИ, `mov ecx,[esi+edi*8+0xa4]` — для `SetState` (`0xa8` — `hot[k]`, `0xa4` — `base[k]`). Шесть из четырнадцати `hot`
-//!    имеют `static_states = 0` и картинки не покажут, по чтению recon половина переключателей HUD была бы мёртва.
-//! 2. Есть второй сеттер, `sub_464830`, — половина ENABLE: `base[k]->SetState(enabled ? 0 : 2)` и `hot[k]->SetEnabled(enabled)` (`0x464837..0x46485E`). У кнопки три вида, столбцы данных
-//!    ложатся точно: `static_image0` пусто (включена, не активна — гравировка `metal.tga`), `static_image1` — зажжённая (`run.tga`), `static_image2` — серая (`run_gray.tga`).
+//! 1. `sub_466610` зовёт `SetState` на `base[k]`, не на `hot[k]` (recon §2.3 читал наоборот):
+//!   `0x46661A`/`0x46662F` `mov ecx,[esi+edi*8+0xa8]` — для ВИДИМОСТИ (`hot[k]`), `mov
+//!   ecx,[esi+edi*8+0xa4]` — для `SetState` (`base[k]`). Шесть из четырнадцати `hot` имеют
+//!   `static_states = 0`: по recon половина переключателей HUD была бы мертва;
+//! 2. второй сеттер `sub_464830` — половина ENABLE: `base[k]->SetState(enabled ? 0 : 2)` и
+//!   `hot[k]->SetEnabled(enabled)` (`0x464837..0x46485E`). Три вида кнопки: `static_image0` пусто
+//!   (включена, `metal.tga`), `static_image1` зажжённая (`run.tga`), `static_image2` серая
+//!   (`run_gray.tga`).
 //!
-//! # Состояния частей тела — счётчики ран, пороги по дизассемблеру
+//! # Состояния частей тела: счётчики ран, пороги
 //!
-//! `sub_571B50` читает `sub_515D60(person, zone) = *(person + 23 + zone)` — тот же блок из пяти dword, что моделирует
-//! [`crate::logic::treatment::StatPenalties`] (`pool+23..+27`) — и отображает по `cmp 1 / cmp 5 / cmp 0xf` (`0x571BC8`, `0x571BD6`, `0x571BE6`):
+//! `sub_571B50` читает `sub_515D60(person, zone) = *(person + 23 + zone)` (пять dword, как
+//! [`crate::logic::treatment::StatPenalties`] `pool+23..+27`) и отображает по `cmp 1 / cmp 5 / cmp
+//! 0xf` (`0x571BC8`, `0x571BD6`, `0x571BE6`):
 //!
 //! ```text
 //! n <= 1  -> 1        6 <= n <= 15 -> 3
 //! 2 <= n <= 5 -> 2    n > 15       -> 4
 //! ```
 //!
-//! Состояния 4 НЕТ: `static_states` равно `4`, колонки только `static_image0..3`, `Static::SetState(4)` не проходит собственную проверку границ, и виджет остаётся как был — поведение оригинала, а не пробел.
-//!
-//! Порядок зон `1 head, 2 body, 3 hands, 4 legs` — коды [`crate::logic::hit_zone::zone_code`]; биты маски из `sub_516DF0(person, damage_type)`: `2 -> bit 1 shock`, `4 -> bit 0 electric`, `6 -> bit 2 flame` — коды [`crate::logic::items::DamageType`].
+//! Состояния 4 НЕТ: `static_states` = `4`, колонки `static_image0..3`, `Static::SetState(4)` не
+//! проходит собственную проверку границ, виджет остаётся как был (поведение оригинала). Зоны `1
+//! head, 2 body, 3 hands, 4 legs` — [`crate::logic::hit_zone::zone_code`]; маска из
+//! `sub_516DF0(person, damage_type)`: `2 -> bit 1 shock`, `4 -> bit 0 electric`, `6 -> bit 2 flame`
+//! ([`crate::logic::items::DamageType`]).
 
 use super::ui::{Rect, UiBuilder};
 use crate::logic::interface::{Body, Link, Screen, Widget};

@@ -1,39 +1,37 @@
 //! Реестр настроек движка с точечными ключами и наложение `system.cfg`.
 //!
-//! # Источник умолчаний — реестр, НЕ файл
+//! # Умолчания — реестр, НЕ файл
 //!
-//! `sub_4908A0` (`0x4908A0`) при загрузке регистрирует **56 ключей с умолчаниями** тремя типизированными
-//! регистраторами — `sub_48FC80(key, int)`, `sub_48FFC0(key, float)`, `sub_48F920(key, str)` — а
-//! `system.cfg` накладывается сверху. Читатели спрашивают по ключу (`sub_48F550`), и ключ, которого нет
-//! в файле, даёт ЗАРЕГИСТРИРОВАННОЕ умолчание. Без `system.cfg` (так игра и поставляется) все ключи —
-//! умолчания; «ключа нет» нельзя читать как «значение ноль»: для `game.hidden_movement.*` угаданный `0`
-//! против настоящего `1` и не давал камере следовать ни за кем ([`crate::logic::hidden_movement`]).
+//! `sub_4908A0` (`0x4908A0`) регистрирует **56 ключей с умолчаниями** (`sub_48FC80(key, int)`,
+//! `sub_48FFC0(key, float)`, `sub_48F920(key, str)`), `system.cfg` накладывается сверху; читатели
+//! спрашивают по ключу (`sub_48F550`), отсутствующий ключ даёт ЗАРЕГИСТРИРОВАННОЕ умолчание. Без
+//! `system.cfg` (как игра поставляется) все ключи — умолчания; «ключа нет» ≠ «ноль»: угаданный `0`
+//! вместо `1` у `game.hidden_movement.*` не давал камере следовать
+//! ([`crate::logic::hidden_movement`]).
 //!
 //! # Файл не в каталоге игры
 //!
-//! `sub_48F270` берёт `SHGetSpecialFolderLocation(CSIDL_APPDATA)` + `"KDRemaster"` + `"system.cfg"` —
-//! `%APPDATA%\KDRemaster\system.cfg`, профиль пользователя. `Options.exe` строит тот же путь.
-//! [`config_dir`] — кроссплатформенный перевод этого CSIDL; трогать файл должны только
-//! [`SystemConfig::load`]/[`SystemConfig::save`]. `system.cfg` в каталоге установки — рукотворный.
+//! `sub_48F270`: `SHGetSpecialFolderLocation(CSIDL_APPDATA)` + `"KDRemaster"` + `"system.cfg"` =
+//! `%APPDATA%\KDRemaster\system.cfg` (тот же путь у `Options.exe`). [`config_dir`] —
+//! кроссплатформенный перевод; файл трогают только [`SystemConfig::load`]/[`SystemConfig::save`].
+//! `system.cfg` в каталоге установки — рукотворный.
 //!
-//! # Формат файла и три особенности
+//! # Формат и три особенности
 //!
-//! `sub_48F120` пишет по паре `key "value"` в строке: `%s "%d"\n` / `%s "%f"\n` (шесть знаков) /
-//! `%s "%s"\n`, открыв `"wt"` (`\n` → `\r\n`), ВСЕ зарегистрированные ключи одним потоком в
-//! лексикографическом порядке (обход `std::map<string,...>`) — [`SystemConfig::serialize`].
+//! `sub_48F120` пишет `key "value"` (`%s "%d"\n` / `%s "%f"\n` (шесть знаков) / `%s "%s"\n`),
+//! `"wt"` (`\n` → `\r\n`), ВСЕ ключи одним потоком в лексикографическом порядке
+//! (`std::map<string,...>`): [`SystemConfig::serialize`]. Читают токенайзеры `sub_48EFE0` (ключ) и
+//! `sub_48F080` (значение) в цикле `sub_48F810`; [`SystemConfig::parse`] повторяет особенности
+//! буквально:
 //!
-//! Читают два самодельных токенайзера, `sub_48EFE0` (ключ) и `sub_48F080` (значение), в цикле
-//! `sub_48F810`; [`SystemConfig::parse`] повторяет все три особенности буквально, не «обезвреживая»:
+//! - токен ключа до конца буфера без завершающего пробела не восстанавливается: разбор кончается
+//!   (`sub_48EFE0`, `0x48F03D`);
+//! - поиск ОТКРЫВАЮЩЕЙ `"` не смотрит на последний байт (`sub_48F080`, `0x48F0A3: cmp ecx, len-1`);
+//! - скан значения разрушителен: при неудаче курсор остаётся у конца буфера, строка теряется БЕЗ
+//!   отката (`sub_48F810` @ `0x48F889..0x48F8DD`), при успехе берётся ПЕРВАЯ пара `"..."` впереди,
+//!   даже чужая (строка без кавычек крадёт значение следующей).
 //!
-//! - токен ключа, дошедший до конца буфера без завершающего пробельного байта, не восстанавливается —
-//!   разбор кончается (`sub_48EFE0`, `0x48F03D`);
-//! - поиск ОТКРЫВАЮЩЕЙ `"` не смотрит на последний байт буфера (`sub_48F080`, `0x48F0A3: cmp ecx, len-1`);
-//! - скан значения разрушителен и не останавливается на конце строки: при неудаче курсор остаётся у
-//!   конца буфера, строка теряется БЕЗ отката (`sub_48F810` @ `0x48F889..0x48F8DD`), при успехе
-//!   берётся ПЕРВАЯ пара `"..."` впереди, даже чужая. Файл без кавычек не даёт ничего; строка без
-//!   кавычек крадёт значение следующей.
-//!
-//! Правленый вручную `system.cfg`, задевший эти особенности, должен вести себя как у оригинала.
+//! Правленый вручную `system.cfg`, задевший их, ведёт себя как у оригинала.
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -49,33 +47,33 @@ pub enum Setting {
     Str(&'static str),
 }
 
-/// Список регистраций `sub_4908A0` В ЕГО ПОРЯДКЕ (чтобы сверять с дизассемблером построчно).
-/// Значения сняты с потока инструкций (`tools/pe_disasm.py`, `0x4908A0..0x490BA9`), не с Hex-Rays:
-/// целые — операнды `push`, float — `mov dword ptr [esp], <bits>` (`0x3fd9999a` = `1.7f`,
-/// `0x3f4ccccd` = `0.8f`, `0x3fc00000` = `1.5f`, `0x3e19999a` = `0.15f`, `0x3dcccccd` = `0.1f`,
-/// `0x40400000` = `3.0f`). Строковые ключи (`sub_4908A0`): пустая строка из `unk_6820FC` (`game.mod`) и `"Player"` (`game.player`).
+/// Список регистраций `sub_4908A0` В ЕГО ПОРЯДКЕ (сверка с дизассемблером построчно).
+///
+/// Значения с потока инструкций (`tools/pe_disasm.py`, `0x4908A0..0x490BA9`), не Hex-Rays: целые —
+/// операнды `push`, float — `mov dword ptr [esp], <bits>` (`0x3fd9999a` = `1.7f`, `0x3f4ccccd` =
+/// `0.8f`, `0x3fc00000` = `1.5f`, `0x3e19999a` = `0.15f`, `0x3dcccccd` = `0.1f`, `0x40400000` =
+/// `3.0f`). Строки (`sub_4908A0`): пустая из `unk_6820FC` (`game.mod`) и `"Player"`
+/// (`game.player`).
 ///
 /// # Ключи, которых никто не читает — НЕ «подключать»
 ///
-/// Полный список xref строки каждого ключа из `strings.tsv` IDA (включая недекомпилированные
-/// функции) дал семь ключей без читателя в `kdgame.exe`:
+/// Xref строки каждого ключа (`strings.tsv` IDA, включая недекомпилированные) дал семь без читателя
+/// в `kdgame.exe`:
 ///
 /// | key | state |
 /// |---|---|
 /// | `system.sound.type` | registered (`0`), never read, never written |
 /// | `system.sound.update_freq` | registered (`1.0`), dead |
-/// | `system.sound.themes` | registered (`1`), **READ**: загрузчик тем `sub_558480` зовёт
-///   `sub_522910(7)`, слот 7 таблицы `off_7035F8` — строка `system.sound.themes` (`[ДАН]` дамп таблицы);
-///   0 гасит музыку. Строковый xref не видел: ключ берётся ПО ИНДЕКСУ |
+/// | `system.sound.themes` | registered (`1`), **READ**: загрузчик тем `sub_558480` зовёт `sub_522910(7)`, слот 7 `off_7035F8` — `system.sound.themes` (`[ДАН]`); 0 гасит музыку; ключ берётся ПО ИНДЕКСУ (xref строки не видит) |
 /// | `game.cursor_refreshtime` | registered (`0.15`), dead |
 /// | `game.show_fos` | registered (`0`), dead |
 /// | `game.show_banner` | registered (`0`), dead |
 /// | `game.helper` | WRITTEN by `sub_47A1F0` (`1` on first hint shown), never read |
 ///
-/// `game.movies` — не настройка: битовая маска просмотренных роликов (`sub_40C790` проверяет бит `i`,
-/// `sub_40C880` делает read-modify-write `sub_48FC80("game.movies", (1 << i) | old)`), прогресс в
-/// файле конфига; «применять» её как опцию неверно. `system.sound.*` не вешать на `muffle` порта:
-/// оригинал их не читает (кроме `themes`); доказательство отсутствия — для `kdgame.exe`, не для `Options.exe` и DLL.
+/// `game.movies` — битовая маска просмотренных роликов (`sub_40C790` проверяет бит `i`,
+/// `sub_40C880` пишет `sub_48FC80("game.movies", (1 << i) | old)`), не опция. `system.sound.*` не
+/// вешать на `muffle` порта (оригинал не читает, кроме `themes`; доказательство для `kdgame.exe`,
+/// не для `Options.exe` и DLL).
 pub const DEFAULTS: &[(&str, Setting)] = &[
     ("system.video.driver", Setting::Int(0)),
     ("system.video.device", Setting::Int(0)),
@@ -181,12 +179,12 @@ pub struct VideoConfig {
     /// умолчание `sub_48FFC0("system.video.gamma", 1061997773 /* = 0.8f */)`). Уже зажато в
     /// `[GAMMA_MIN, GAMMA_MAX]`, как `sub_4ACDA0` зажимает `a3` перед записью в `dword_6F3640`.
     pub gamma: f32,
-    /// `system.video.effectsquality`: общий множитель числа частиц: `MaxPartNum * effects_quality + base`
+    /// `system.video.effectsquality`: множитель числа частиц `MaxPartNum * effects_quality + base`
     /// (`0x409EC0`); умолчание `1.0` (`sub_4908A0`), слайдер зажимает `[0,1]` шагом `0.025`.
     ///
-    /// ОТСТУПЛЕНИЕ: оригинал значение при старте не применяет (экран опций лишь возвращает его в ВИДЖЕТ,
-    /// `sub_47FFE0` → `sub_4BD980`), поле держит `1.0` до первого движения слайдера; порт берёт значение из
-    /// файла — надмножество: при `1.0` и без `system.cfg` поведение то же.
+    /// ОТСТУПЛЕНИЕ: оригинал при старте значение не применяет (экран опций лишь возвращает его в
+    /// ВИДЖЕТ, `sub_47FFE0` → `sub_4BD980`), поле держит `1.0` до слайдера; порт берёт из файла
+    /// (надмножество: при `1.0` без `system.cfg` то же).
     pub effects_quality: f32,
     /// `system.video.shadowrate`: минимум секунд между перестроениями силуэта тени персонажа
     /// (`level/shadow_pass.rs`); умолчание `0.1`. `sub_43D260` умножает период на 1.0/10.0/1000.0 по флагу
@@ -230,11 +228,10 @@ fn is_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\r' | b'\n')
 }
 
-/// `sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего пробельного.
-///
-/// Особенность повторена: если токен упирается в конец буфера без завершающего пробела
-/// (`0x48F03D: cmp eax,[edi+0x1C]; jne`), результат `None` — последний ключ файла без перевода строки
-/// теряется ([`loses_the_last_key_when_the_file_has_no_trailing_newline`][test]).
+/// `sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего
+/// пробельного. Токен у конца буфера без завершающего пробела (`0x48F03D: cmp eax,[edi+0x1C]; jne`)
+/// даёт `None`: последний ключ файла без `\n` теряется
+/// ([`loses_the_last_key_when_the_file_has_no_trailing_newline`][test]).
 ///
 /// [test]: tests::loses_the_last_key_when_the_file_has_no_trailing_newline
 fn read_key(buf: &[u8], pos: &mut usize) -> Option<String> {
@@ -254,17 +251,16 @@ fn read_key(buf: &[u8], pos: &mut usize) -> Option<String> {
 
 /// `sub_48F080` (`0x48F080`): токен значения — открывающая `"`, байты как есть, закрывающая `"`.
 ///
-/// Две особенности повторены:
-/// - поиск ОТКРЫВАЮЩЕЙ кавычки не смотрит на последний байт: граница `len - 1`, не `len`
-///   (`0x48F0A3: mov eax,[edi+0x1C]; dec eax; cmp ecx,eax; je`)
-///   ([`never_finds_an_opening_quote_sitting_in_the_buffers_last_byte`][t1]);
-/// - курсор движется разрушительно и при неудаче: `*pos` остаётся у границы, где скан сдался
-///   ([`a_failed_value_read_still_advances_the_cursor`][t2], следствие для [`SystemConfig::parse`] —
+/// - поиск открывающей кавычки не смотрит на последний байт: граница `len - 1` (`0x48F0A3: mov
+///   eax,[edi+0x1C]; dec eax; cmp ecx,eax; je`,
+///   [`never_finds_an_opening_quote_sitting_in_the_buffers_last_byte`][t1]);
+/// - курсор движется разрушительно и при неудаче
+///   ([`a_failed_value_read_still_advances_the_cursor`][t2], для [`SystemConfig::parse`] —
 ///   [`an_entirely_unquoted_file_parses_to_nothing`][t3]).
 ///
-/// [t1]: tests::never_finds_an_opening_quote_sitting_in_the_buffers_last_byte
-/// [t2]: tests::a_failed_value_read_still_advances_the_cursor
-/// [t3]: tests::an_entirely_unquoted_file_parses_to_nothing
+/// [t1]: tests::never_finds_an_opening_quote_sitting_in_the_buffers_last_byte [t2]:
+/// tests::a_failed_value_read_still_advances_the_cursor [t3]:
+/// tests::an_entirely_unquoted_file_parses_to_nothing
 fn read_value(buf: &[u8], pos: &mut usize) -> Option<String> {
     let len = buf.len();
     // Поиск открывающей кавычки не смотрит на buf[len - 1].
@@ -292,12 +288,10 @@ fn read_value(buf: &[u8], pos: &mut usize) -> Option<String> {
 /// Переопределение [`config_dir`] из окружения: для тестов и ручной проверки (в поставке не используется).
 pub const CONFIG_DIR_OVERRIDE_VAR: &str = "KDR_CONFIG_DIR";
 
-/// Каталог `system.cfg` (то, куда `sub_48F270` приводит путь), по платформам без новых зависимостей:
-/// - Windows: `%APPDATA%\KDRemaster`;
-/// - macOS: `~/Library/Application Support/KDRemaster`;
-/// - прочие Unix: `$XDG_CONFIG_HOME/KDRemaster`, иначе `~/.config/KDRemaster`.
-///
-/// [`CONFIG_DIR_OVERRIDE_VAR`] (`KDR_CONFIG_DIR`) обходит всё это.
+/// Каталог `system.cfg` (куда `sub_48F270` приводит путь), без новых зависимостей: Windows
+/// `%APPDATA%\KDRemaster`; macOS `~/Library/Application Support/KDRemaster`; прочие Unix
+/// `$XDG_CONFIG_HOME/KDRemaster`, иначе `~/.config/KDRemaster`. [`CONFIG_DIR_OVERRIDE_VAR`]
+/// (`KDR_CONFIG_DIR`) обходит всё.
 #[must_use]
 pub fn config_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os(CONFIG_DIR_OVERRIDE_VAR) {
@@ -371,21 +365,20 @@ pub fn registry_snapshot() -> SystemConfig {
         .clone()
 }
 
-/// ≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК; это НЕ `system.video.gamma` реестра.
+/// ≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).
 ///
 /// `sub_4ACDA0` (`0x4acda0`) зажимает аргумент в `[GAMMA_MIN, GAMMA_MAX]`, сохраняет здесь, строит
-/// 256-значную кривую и грузит `IDirectDrawGammaControl::SetGammaRamp`. Три вызывающих:
+/// 256-значную кривую и грузит `IDirectDrawGammaControl::SetGammaRamp`. Вызывающие:
 ///
-/// * сеттер слайдера `sub_480740` — только движок, БЕЗ записи в реестр (`logic::options`): гамма на
-///   экране меняется сразу, реестр держит старое;
-/// * применитель `OptionsUpdater` `sub_409FC0` — `sub_48FFC0("system.video.gamma", v)` И
-///   `sub_4ACDA0(v)`: `ok`/`cancel` двигают оба;
+/// * слайдер `sub_480740` — только движок, БЕЗ записи в реестр (`logic::options`): на экране сразу,
+///   реестр держит старое;
+/// * `OptionsUpdater` `sub_409FC0` — `sub_48FFC0("system.video.gamma", v)` И `sub_4ACDA0(v)`:
+///   `ok`/`cancel` двигают оба;
 /// * загрузка (`sub_4AE070`) засевает из реестра без масштаба.
 ///
-/// Порт, решавший гамму экрана по реестру, ничего не показал бы при перетаскивании и оставил бы новую
-/// картинку после `cancel`; отсюда отдельная ячейка. Начало `1.0`: `.data` `0x6F3640` (байты
-/// `00 00 80 3f`) — тождественная кривая. Хранится битами в атомике: читается раз в кадр, пишется
-/// только экраном опций.
+/// Решая по реестру, порт ничего не показал бы при перетаскивании и оставил бы новую картинку после
+/// `cancel`: отдельная ячейка. Начало `1.0`: `.data` `0x6F3640` (`00 00 80 3f`) — тождественная
+/// кривая. Биты в атомике (читается раз в кадр, пишется экраном опций).
 static ENGINE_GAMMA: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
 /// Гамма движка ([`ENGINE_GAMMA`]); уже зажата, годна как знаменатель показателя.
@@ -467,24 +460,23 @@ impl SystemConfig {
         std::fs::write(dir.join("system.cfg"), self.serialize())
     }
 
-    /// `sub_48FC80` (`0x48FC80`): int-регистратор/писатель. Через него идут все чекбоксы экрана опций и
-    /// целые настройки (`push <value>; push <key ptr>; call 0x48fc80`) и им же `sub_4908A0` регистрирует
-    /// int-умолчание. Оригинал хранит значение типизированным в узле `Options::XVar` `dword_70D90C`;
-    /// порт — строкой ([`Self::parse`]), int пишется десятичным (как `%s "%d"\n`).
+    /// `sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые
+    /// настройки (`push <value>; push <key ptr>; call 0x48fc80`), им же `sub_4908A0` регистрирует
+    /// int-умолчание. Оригинал хранит типизированный узел `Options::XVar` `dword_70D90C`; порт —
+    /// строку ([`Self::parse`]), int десятичным (`%s "%d"\n`).
     ///
-    /// Оригинал ещё поднимает глобальный байт «конфиг грязный» `byte_70D8F8`; у порта аналога нет:
-    /// [`Self::save`] безусловен (`docs/audit/recon-options-screen-apply.md` §7: флаг ставится в первые
-    /// миллисекунды 56 регистрациями `sub_4908A0` и не сбрасывается).
+    /// Оригинал ещё поднимает байт «конфиг грязный» `byte_70D8F8`; у порта [`Self::save`]
+    /// безусловен (`docs/audit/recon-options-screen-apply.md` §7: флаг ставится 56 регистрациями
+    /// `sub_4908A0` и не сбрасывается).
     pub fn set_int(&mut self, key: &str, value: i64) {
         self.kv.insert(key.to_owned(), value.to_string());
     }
 
     /// `sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,
-    /// `sensitivity`, `anispeed`, `camera_speed`, `effectsquality`).
-    ///
-    /// Хранится кратчайшая round-trip запись (`format!("{value}")`), НЕ `{:.6}` из `serialize`: шесть
-    /// знаков — формат ФАЙЛА (`%s "%f"\n`, `sub_48F120`), а оригинал держит в узле настоящий `float`.
-    /// Иначе `set_float` → [`Self::get_float`] терял бы точность, а откат экрана опций сравнивает float реестра побитно.
+    /// `sensitivity`, `anispeed`, `camera_speed`, `effectsquality`). Хранится кратчайшая round-trip
+    /// запись (`format!("{value}")`), НЕ `{:.6}` из `serialize` (шесть знаков — формат ФАЙЛА, `%s
+    /// "%f"\n`, `sub_48F120`): иначе `set_float` → [`Self::get_float`] терял бы точность, а откат
+    /// экрана опций сравнивает float реестра побитно.
     pub fn set_float(&mut self, key: &str, value: f32) {
         self.kv.insert(key.to_owned(), format!("{value}"));
     }

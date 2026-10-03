@@ -367,7 +367,8 @@ impl DirectSparklesSystem {
     }
 }
 
-/// `ShootSmokeEffect` (id 26) — фонтан в точке попадания (кровь = материал `hit_blood2`). ctor `sub_4EB700(from, to, params)`; разобран по присваиваниям:
+/// `ShootSmokeEffect` (id 26) — фонтан в точке попадания (кровь = материал `hit_blood2`). ctor
+/// `sub_4EB700(from, to, params)`:
 ///
 /// ```text
 /// dirH = normalize(горизонтальная проекция (to - from))     ; this+27..29 (по данным NOT по y!)
@@ -378,9 +379,10 @@ impl DirectSparklesSystem {
 /// this+6 = PartNum, this+34 = StartSize, this+36 = LifeTime
 /// ```
 ///
-/// Колонки: `PartNum StartSize SlowSizeVel FastSizeVel SlowVel FastVel Accel LifeTime`. [ДАН] `hit_small_blood`: `PartNum=8 StartSize=0.01 ... SlowVel=0.4, 0.4, 0.3 FastVel=3.0, 3.0, 0.8 Accel=-0.8, -0.8, -2.0 LifeTime=0.4`.
-///
-/// Нулевая горизонтальная проекция (`to == from`, как у всех одноточечных вызовов порта) даёт чисто вертикальный фонтан — защита от деления на ноль, которой у оригинала нет.
+/// Колонки: `PartNum StartSize SlowSizeVel FastSizeVel SlowVel FastVel Accel LifeTime`. [ДАН]
+/// `hit_small_blood`: `PartNum=8 StartSize=0.01 ... SlowVel=0.4, 0.4, 0.3 FastVel=3.0, 3.0, 0.8
+/// Accel=-0.8, -0.8, -2.0 LifeTime=0.4`. Нулевая проекция (`to == from`, как у одноточечных вызовов
+/// порта) даёт вертикальный фонтан (защита от деления на ноль, которой у оригинала нет).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShootSmokeSystem {
     /// Горизонтальная проекция направления, нормализованная (`this+27..29` ctor'а).
