@@ -845,7 +845,9 @@ impl GameScene {
         self.objects
             .drops
             .iter()
-            .filter(|(_, ground)| Self::within_ground_shelf_radius(shelf.center, ground.position))
+            .filter(|(_, ground)| {
+                InventoryUi::within_ground_shelf_radius(shelf.center, ground.position)
+            })
             .map(|(_, ground)| carried_description(&ground.item))
             .collect()
     }

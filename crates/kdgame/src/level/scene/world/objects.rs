@@ -277,7 +277,7 @@ impl GameScene {
                     .drops
                     .iter()
                     .filter(|(_, ground)| {
-                        Self::within_ground_shelf_radius(shelf.center, ground.position)
+                        InventoryUi::within_ground_shelf_radius(shelf.center, ground.position)
                     })
                     .count()
             })

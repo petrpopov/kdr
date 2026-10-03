@@ -69,23 +69,10 @@ impl GameScene {
                 }
             }
             Some(held) => {
-                // Положить: `sub_5B1530` + `sub_5B0650`. Сцена разбирается на поля: телу правится инвентарь, а рядом читаются таблицы предметов и боевой режим ([`Self::body_of_mut`]).
-                let Self {
-                    level: LevelData { item_tables, .. },
-                    world:
-                        World {
-                            entities,
-                            combat:
-                                CombatMode {
-                                    current: combat_mode,
-                                    ..
-                                },
-                            ..
-                        },
-                    ..
-                } = self;
-                let combat_mode = *combat_mode;
-                let Some(placement) = Self::body_of_mut(entities, index) else {
+                // Положить: `sub_5B1530` + `sub_5B0650`. Поля сцены берутся раздельно: телу правится инвентарь, а рядом читаются таблицы предметов и боевой режим ([`Self::body_of_mut`]).
+                let item_tables = &self.level.item_tables;
+                let combat_mode = self.world.combat.current;
+                let Some(placement) = Self::body_of_mut(&mut self.world.entities, index) else {
                     self.inventory.held = Some(held);
                     return;
                 };
@@ -105,7 +92,7 @@ impl GameScene {
                     &taker,
                     combat_mode,
                 );
-                // ≙ `UsualSoundDecorator` слот 7 `sub_5B1840` (из `SEController::slot3` `sub_5B26F0`): звук пары «положить» ПРИЁМНИКА при успехе; отказ — `sub_5B27D0` (cue 18, коды 7/8 — 19); промах — молчание. Полевой доступ, не метод: `entities` из деструктуры держит `self`.
+                // ≙ `UsualSoundDecorator` слот 7 `sub_5B1840` (из `SEController::slot3` `sub_5B26F0`): звук пары «положить» ПРИЁМНИКА при успехе; отказ — `sub_5B27D0` (cue 18, коды 7/8 — 19); промах — молчание. Полевой доступ, не метод: `placement` держит `self.world.entities`.
                 if let Some(variant) = crate::logic::logic_sounds::drop_cue(
                     &self.voices.logic_sounds,
                     &layout,
@@ -353,23 +340,10 @@ impl GameScene {
                 }
             }
             Some(held) => {
-                // Заимствование по частям — как у брата-обработчика выше.
-                let Self {
-                    level: LevelData { item_tables, .. },
-                    world:
-                        World {
-                            entities,
-                            combat:
-                                CombatMode {
-                                    current: combat_mode,
-                                    ..
-                                },
-                            ..
-                        },
-                    ..
-                } = self;
-                let combat_mode = *combat_mode;
-                let Some(placement) = Self::body_of_mut(entities, index) else {
+                // Раздельное заимствование полей — как у брата-обработчика выше.
+                let item_tables = &self.level.item_tables;
+                let combat_mode = self.world.combat.current;
+                let Some(placement) = Self::body_of_mut(&mut self.world.entities, index) else {
                     self.inventory.held = Some(held);
                     return;
                 };
@@ -389,7 +363,7 @@ impl GameScene {
                     &taker,
                     combat_mode,
                 );
-                // Декоратор Put `sub_5B1840` — как у брата выше (у этого экрана своя раскладка с прилавком, звук берётся у группы-приёмника); полевой доступ из-за деструктуры `entities`.
+                // Декоратор Put `sub_5B1840` — как у брата выше (у этого экрана своя раскладка с прилавком, звук берётся у группы-приёмника); полевой доступ: `placement` держит `self.world.entities`.
                 if let Some(variant) = crate::logic::logic_sounds::drop_cue(
                     &self.voices.logic_sounds,
                     &layout,
@@ -529,16 +503,13 @@ impl GameScene {
         if counter_index >= self.trade.counter.len() {
             return;
         }
-        let held = crate::logic::slot_drag::Held {
-            item: self.trade.counter.remove(counter_index).item,
-            from_group: group,
-            from_slot: counter_index,
-            footprint: slot_item.footprint,
-            icon: slot_item.icon.clone(),
-            grab: (cursor.0 - slot_item.rect[0], cursor.1 - slot_item.rect[1]),
-        };
-        let icon = held.icon.clone();
-        self.inventory.held = Some(held);
+        let icon = self.inventory.lift(
+            self.trade.counter.remove(counter_index).item,
+            group,
+            counter_index,
+            slot_item,
+            cursor,
+        );
         // Приём у прилавка удался: звук пары «взять» стратегии прилавка (12, `drag_from_market` → `interface/pickup`). Точка `Take` прилавка живёт в сцене, а не в `slot_drag`, поэтому звук играет здесь, как играл бы декоратор прилавка у оригинала.
         if let Some(variant) = self
             .voices
@@ -595,21 +566,13 @@ impl GameScene {
             };
             if let carried::Carried::Money(Some(amount)) = ground_item {
                 state.items.remove(ground_index);
-                let before = self.trade.purse.amount();
-                self.trade.purse.set(before.saturating_add(amount));
+                self.trade.deposit(amount);
                 self.tech_note(format!("подобрано {amount} монет"));
             } else {
                 let taken = state.items.remove(ground_index);
-                let held = crate::logic::slot_drag::Held {
-                    item: taken,
-                    from_group: group,
-                    from_slot: ground_index,
-                    footprint: slot_item.footprint,
-                    icon: slot_item.icon.clone(),
-                    grab: (cursor.0 - slot_item.rect[0], cursor.1 - slot_item.rect[1]),
-                };
-                let icon = held.icon.clone();
-                self.inventory.held = Some(held);
+                let icon = self
+                    .inventory
+                    .lift(taken, group, ground_index, slot_item, cursor);
                 self.tech_note(format!("взято из ящика: {icon}"));
             }
             return;
@@ -622,22 +585,14 @@ impl GameScene {
         // Деньги с ПОЛА тоже не ходят на курсор («kind 64 не ходит на курсоре нигде»): полки ящика и трупа платят в кошелёк (`sub_52C360`), ветка пола замыкает тройку (деньги на нижней полке листа персонажа кликом не брались).
         if let carried::Carried::Money(Some(amount)) = ground_item {
             self.objects.drops.take(entry);
-            let before = self.trade.purse.amount();
-            self.trade.purse.set(before.saturating_add(amount));
+            self.trade.deposit(amount);
             self.tech_note(format!("подобрано {amount} монет"));
             return;
         }
-        let held = crate::logic::slot_drag::Held {
-            item: ground_item,
-            from_group: group,
-            from_slot: ground_index,
-            footprint: slot_item.footprint,
-            icon: slot_item.icon.clone(),
-            grab: (cursor.0 - slot_item.rect[0], cursor.1 - slot_item.rect[1]),
-        };
         self.objects.drops.take(entry);
-        let icon = held.icon.clone();
-        self.inventory.held = Some(held);
+        let icon = self
+            .inventory
+            .lift(ground_item, group, ground_index, slot_item, cursor);
         self.tech_note(format!("поднято с земли: {icon}"));
     }
 
@@ -649,8 +604,7 @@ impl GameScene {
     ) {
         if let carried::Carried::Money(Some(amount)) = ground_item {
             self.objects.drops.take(entry);
-            let before = self.trade.purse.amount();
-            self.trade.purse.set(before.saturating_add(amount));
+            self.trade.deposit(amount);
             self.tech_note(format!("подобрано {amount} монет"));
             return;
         }
@@ -689,8 +643,7 @@ impl GameScene {
                 return false;
             };
             state.items.remove(0);
-            let before = self.trade.purse.amount();
-            self.trade.purse.set(before.saturating_add(amount));
+            let before = self.trade.deposit(amount);
             eprintln!(
                 "kdr level {}: taken from the box: money({amount}) -- purse {before} -> {}",
                 self.level.name,
