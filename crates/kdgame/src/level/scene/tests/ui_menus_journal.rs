@@ -889,7 +889,10 @@ fn give_with_a_database_set_files_the_knowledge_registry() {
     let items_before = item_count(&scene, backpack_before);
 
     scene.give("database_organization", None);
-    let forces = scene.handbook.archive(crate::logic::handbook::Side::Forces);
+    let forces = scene
+        .database
+        .handbook
+        .archive(crate::logic::handbook::Side::Forces);
     assert_eq!(
         forces.len(),
         9,
@@ -919,6 +922,7 @@ fn give_with_a_database_set_files_the_knowledge_registry() {
     scene.give("database_organization", None);
     assert_eq!(
         scene
+            .database
             .handbook
             .archive(crate::logic::handbook::Side::Forces)
             .len(),
@@ -1003,6 +1007,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     let forces = crate::logic::handbook::Side::Forces;
     assert!(
         scene
+            .database
             .handbook
             .archive(forces)
             .find(0, "red_eye")
@@ -1103,14 +1108,17 @@ fn a_thing_give_writes_nothing_into_the_knowledge_registry() {
     let mut scene = real_h_house();
     scene.give("mac15c_normal", None);
     assert!(scene
+        .database
         .handbook
         .archive(crate::logic::handbook::Side::Forces)
         .is_empty());
     assert!(scene
+        .database
         .handbook
         .archive(crate::logic::handbook::Side::Things)
         .is_empty());
     assert!(scene
+        .database
         .handbook
         .archive(crate::logic::handbook::Side::Entities)
         .is_empty());

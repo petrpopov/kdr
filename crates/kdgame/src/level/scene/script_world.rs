@@ -601,8 +601,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 // Дубль гасит сам архив (`sub_56E5C0`): счётчик изменений двигается на настоящем добавлении, «В журнал добавлена запись» молчит на повторе, как у оригинала.
                 crate::logic::inventory::ItemInstance::Info { category, key } => {
                     let (side, mask) = crate::logic::handbook::info_slot(*category);
-                    if self.handbook.add_info(side, key, mask) {
-                        self.handbook_stamp += 1;
+                    if self.database.handbook.add_info(side, key, mask) {
+                        self.database.stamp += 1;
                         eprintln!(
                             "kdr level {}: give({item}) -- handbook + {key} ({side:?})",
                             self.level_name

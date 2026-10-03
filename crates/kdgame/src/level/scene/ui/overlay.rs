@@ -60,7 +60,7 @@ impl GameScene {
             pending.question.layout(width_px, height_px);
         }
         // Вопрос удаления дневника — та же форма `sub_550A90`: после ресайза перецентрируется вместе с остальными.
-        if let Some((question, _)) = self.journal_question.as_mut() {
+        if let Some((question, _)) = self.journal.question.as_mut() {
             question.layout(width_px, height_px);
         }
         if let Some(hud) = self.hud.as_mut() {
@@ -269,7 +269,7 @@ impl GameScene {
                         builder.screen_at(sheet, origin_x, origin_y, clip);
                         // Баннер карточки database (`sub_472150` грузит `<каталог><sys_name>.tga` и центрирует в `image_place`). Виджет — тип `widget` без картинок, рисуется поверх листа, как портрет окна реплики; абсолютный прямоугольник = регион виджета + начало листа + начало окна (как в `screen_at`).
                         if let (Some(banner), Some(widget)) =
-                            (&self.database_banner, sheet.widget("image_place"))
+                            (&self.database.banner, sheet.widget("image_place"))
                         {
                             let (sheet_x, sheet_y) = sheet.origin();
                             let (left, top, right, bottom) = widget.region.bounds();
@@ -290,7 +290,11 @@ impl GameScene {
                                 crate::logic::pol::runtime::peek(|runtime| {
                                     let items = runtime.news().items();
                                     items
-                                        .get(self.news_cursor.min(items.len().saturating_sub(1)))
+                                        .get(
+                                            self.journal
+                                                .news_cursor
+                                                .min(items.len().saturating_sub(1)),
+                                        )
                                         .filter(|item| !item.image.is_empty())
                                         .map(|item| {
                                             format!(
@@ -318,9 +322,9 @@ impl GameScene {
                             }
                         }
                         // Локальная карта вкладки navigation (`sub_472980`, ветка localmap): картинка `Levels/<уровень>.tga` центрируется в `level_map` (`widget` без картинок), точки Flags.txt — маркеры `Flags/<цвет>_n.tga` в координатах картинки [ДАН]. Ветка citymap — карта эпизода `MapEpisode<N>`: фон `map.tga` в `level_map`, ниже метки ИЗВЕСТНЫХ уровней (`sub_4728C0`), текущий подсвечен картинкой `_s` (второе состояние статики). После клика по активной кнопке режима (`usize::MAX`) карта не рисуется.
-                        if self.screen_page == 2 && self.navigation_mode == 0 {
-                            let map = self.navigation_map.clone();
-                            let flags = self.navigation_flags.clone();
+                        if self.screen_page == 2 && self.navigation.mode == 0 {
+                            let map = self.navigation.map.clone();
+                            let flags = self.navigation.flags.clone();
                             if let (Some(map), Some(widget)) = (map, sheet.widget("level_map")) {
                                 let (sheet_x, sheet_y) = sheet.origin();
                                 let (left, top, right, bottom) = widget.region.bounds();
@@ -342,9 +346,9 @@ impl GameScene {
                                 }
                             }
                         }
-                        if self.screen_page == 2 && self.navigation_mode == 1 {
+                        if self.screen_page == 2 && self.navigation.mode == 1 {
                             let (map_left, map_top) = sheet.origin();
-                            if let Some(episode_map) = &self.navigation_episode {
+                            if let Some(episode_map) = &self.navigation.episode {
                                 // Фон встаёт по СОБСТВЕННОМУ региону таблицы (`background` = 2,117,447,427 — он и есть область карты), а не по `level_map`: у runtime-диалога эпизода своей геометрии нет.
                                 let (bl, bt, br, bb) = episode_map.background_region.bounds();
                                 let bg_rect =
@@ -352,7 +356,12 @@ impl GameScene {
                                 builder.picture_centered(&episode_map.background, bg_rect, clip);
                                 for (level, region, normal, highlighted) in &episode_map.markers {
                                     // Известные уровни — `visited_levels` (наполняет на входе `sub_52C870`); незнакомые не рисуются.
-                                    if !self.visited_levels.iter().any(|visited| visited == level) {
+                                    if !self
+                                        .navigation
+                                        .visited_levels
+                                        .iter()
+                                        .any(|visited| visited == level)
+                                    {
                                         continue;
                                     }
                                     // Текущий уровень — `_s`-картинка (`sub_4728C0`: подсветка текущей метки).
@@ -434,11 +443,11 @@ impl GameScene {
             question.render_ui(&mut builder, clip);
         }
         // Вопрос удаления дневника — над журналом (меню закрыто).
-        if let Some((question, _)) = self.journal_question.as_ref() {
+        if let Some((question, _)) = self.journal.question.as_ref() {
             question.render_ui(&mut builder, clip);
         }
         // Модальное описание флага: `sub_45DCF0` ставит его НАД журналом (`journal + (238, 124)`); картинка места центрируется в `image_place` (`sub_45EE50` ≙ [`UiBuilder::picture_centered`]).
-        if let Some(window) = self.flag_desc.as_ref() {
+        if let Some(window) = self.navigation.flag_desc.as_ref() {
             builder.screen_at(&window.screen, window.offset.0, window.offset.1, clip);
             if let Some(image) = &window.image {
                 if let Some(widget) = window.screen.widget("image_place") {

@@ -346,18 +346,18 @@ impl GpuScene for GameScene {
             }
         }
         // Модальное описание флага поверх журнала: `sub_45DCF0` крутит свой цикл, выпускает ввод только через ok/четыре клавиши. Выше журнала, иначе Esc закрыл бы журнал из-под окна.
-        if self.flag_desc.is_some() {
+        if self.navigation.flag_desc.is_some() {
             if let Some(command) = self.pump_flag_desc(&event) {
                 return command;
             }
         }
-        // Вопрос удаления дневника — свой модальный слой ([`Self::journal_question`]); клавиатура редактора — `sub_471CC0`: Esc отменяет РЕДАКТОР, не журнал, буквы печатаются.
-        if self.journal_question.is_some() {
+        // Вопрос удаления дневника — свой модальный слой ([`JournalUi::question`]); клавиатура редактора — `sub_471CC0`: Esc отменяет РЕДАКТОР, не журнал, буквы печатаются.
+        if self.journal.question.is_some() {
             if let Some(command) = self.pump_journal_question(&event) {
                 return command;
             }
         }
-        if self.journal_editor.is_some() {
+        if self.journal.editor.is_some() {
             if let Some(command) = self.pump_journal_editor(&event) {
                 return command;
             }

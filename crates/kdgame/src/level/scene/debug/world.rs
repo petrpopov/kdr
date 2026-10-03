@@ -85,7 +85,7 @@ impl GameScene {
             ("things", Side::Things),
             ("entities", Side::Entities),
         ] {
-            for node in self.handbook.archive(side).nodes() {
+            for node in self.database.handbook.archive(side).nodes() {
                 records.push((side_name.to_owned(), node.sys_name.clone(), node.type_mask));
             }
         }

@@ -516,7 +516,7 @@ impl GameScene {
                  left of its shelf (sub_5729A0 skips the used-set storage, the window tail runs)"
             );
         }
-        // Ветка `database=`: терминал раскладывает записи `info(...)` своего набора в РЕЕСТР ЗНАНИЙ и даёт актёру опыт ОДИН РАЗ (`take_database` потребляет спеку, `mark_used` держит «уже использован»). Читатель спеки `sub_42A790` (пара к `storage` — `sub_42ADC0`), потребляют акцепторы `ThingsGiver`/`HandbookAcceptor` ([`crate::logic::handbook`]): `info(...)` выбирает архив и маску таблицей `0x53D664`, дубль гасит сам архив, счётчик изменений (`sub_57CBF0`, [`Self::handbook_stamp`]) двигается только на настоящем добавлении. Опыт — тот же узел `sub_526650`, что у контейнера.
+        // Ветка `database=`: терминал раскладывает записи `info(...)` своего набора в РЕЕСТР ЗНАНИЙ и даёт актёру опыт ОДИН РАЗ (`take_database` потребляет спеку, `mark_used` держит «уже использован»). Читатель спеки `sub_42A790` (пара к `storage` — `sub_42ADC0`), потребляют акцепторы `ThingsGiver`/`HandbookAcceptor` ([`crate::logic::handbook`]): `info(...)` выбирает архив и маску таблицей `0x53D664`, дубль гасит сам архив, счётчик изменений (`sub_57CBF0`, [`Database::stamp`]) двигается только на настоящем добавлении. Опыт — тот же узел `sub_526650`, что у контейнера.
         let database_payload = level_objects.take_database(name);
         if let Some((set_name, database_experience)) = database_payload {
             match item_sets.get(&set_name) {
@@ -526,8 +526,8 @@ impl GameScene {
                     for instance in &resolved.items {
                         if let inventory::ItemInstance::Info { category, key } = instance {
                             let (side, mask) = crate::logic::handbook::info_slot(*category);
-                            if self.handbook.add_info(side, key, mask) {
-                                self.handbook_stamp += 1;
+                            if self.database.handbook.add_info(side, key, mask) {
+                                self.database.stamp += 1;
                                 filed += 1;
                             }
                         }

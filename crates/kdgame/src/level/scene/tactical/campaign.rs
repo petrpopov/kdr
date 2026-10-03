@@ -135,19 +135,19 @@ impl GameScene {
         &mut self,
         campaign: &crate::logic::pol::runtime::PolRuntime,
     ) {
-        if self.clock_seconds < self.journal_poll_due {
+        if self.clock_seconds < self.journal.poll_due {
             return;
         }
-        self.journal_poll_due = self.clock_seconds + JOURNAL_POLL_PERIOD;
+        self.journal.poll_due = self.clock_seconds + JOURNAL_POLL_PERIOD;
         // Счётчик один на обе половины (`sub_57CBF0` = `++dword_710F24` зовётся и из `Diary::Add`, и из `Archive::Add`), поэтому «В журнал добавлена запись» честно отвечает и на info-записи реестра знаний.
-        if !campaign.journal_changed_since(self.journal_stamp)
-            && self.handbook_stamp == self.handbook_seen
+        if !campaign.journal_changed_since(self.journal.stamp)
+            && self.database.stamp == self.database.seen
         {
             return;
         }
         // ≙ `sub_57CC60`: снять снимок, затем сказать игроку.
-        self.journal_stamp = campaign.journal_stamp();
-        self.handbook_seen = self.handbook_stamp;
+        self.journal.stamp = campaign.journal_stamp();
+        self.database.seen = self.database.stamp;
         // ≙ cue 27 из той же головы `sub_569F30` (звук до/после сообщения не различим: оба в одном кадре).
         self.play_logic_cue(crate::logic::logic_sounds::CUE_JOURNAL_WAS_UPDATED);
         self.post_message(self.strings.get("gf_journal_updated").to_owned());

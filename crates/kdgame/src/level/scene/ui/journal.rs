@@ -24,7 +24,8 @@ impl GameScene {
                 .collect()
         })
         .unwrap_or_default();
-        let Some(cursor) = items.get(self.news_cursor.min(items.len().saturating_sub(1))) else {
+        let Some(cursor) = items.get(self.journal.news_cursor.min(items.len().saturating_sub(1)))
+        else {
             return;
         };
         let current_channel = cursor.0.as_str();
@@ -47,7 +48,7 @@ impl GameScene {
                 // Циклично: следующий = +1, предыдущий = −1 (через len-1 по модулю).
                 let step = if code == 0 { 1 } else { channels.len() - 1 };
                 let target = (position + step) % channels.len();
-                self.news_cursor = channels[target].1;
+                self.journal.news_cursor = channels[target].1;
             }
             // Запись внутри канала (циклично).
             2 | 3 => {
@@ -62,18 +63,18 @@ impl GameScene {
                 }
                 let position = same
                     .iter()
-                    .position(|&index| index == self.news_cursor)
+                    .position(|&index| index == self.journal.news_cursor)
                     .unwrap_or(0);
                 let step = if code == 3 { 1 } else { same.len() - 1 };
-                self.news_cursor = same[(position + step) % same.len()];
+                self.journal.news_cursor = same[(position + step) % same.len()];
             }
             _ => {}
         }
     }
 
     pub(in crate::level::scene) fn journal_navigate(&mut self, theme: isize, entry: isize) {
-        let theme_pos = self.journal_theme;
-        let entry_pos = self.journal_entry;
+        let theme_pos = self.journal.theme;
+        let entry_pos = self.journal.entry;
         let counts = crate::logic::pol::runtime::peek(|runtime| {
             let diary = runtime.journal().diary();
             let themes: Vec<_> = diary.themes().collect();
@@ -93,13 +94,13 @@ impl GameScene {
             // Оригинал ЗАЦИКЛИВАЕТ: `next` за концом группы — seek к началу, `prev` перед началом — проход до конца (тела `sub_58CD00`/`sub_58CD80`).
             let next = ((theme_pos as isize) + theme).rem_euclid(theme_count as isize) as usize;
             if next != theme_pos {
-                self.journal_theme = next;
+                self.journal.theme = next;
                 // Новая тема — первая запись (`sub_5910A0`).
-                self.journal_entry = 0;
+                self.journal.entry = 0;
             }
         }
         if entry != 0 && entry_count > 0 {
-            self.journal_entry =
+            self.journal.entry =
                 ((entry_pos as isize) + entry).rem_euclid(entry_count as isize) as usize;
         }
     }
@@ -129,7 +130,7 @@ impl GameScene {
                     let diary = runtime.journal().diary();
                     let themes: Vec<_> = diary.themes().collect();
                     themes
-                        .get(self.journal_theme.min(themes.len().saturating_sub(1)))
+                        .get(self.journal.theme.min(themes.len().saturating_sub(1)))
                         .map(|theme| theme.id)
                 });
                 if theme_selected.flatten().is_some() {
@@ -142,7 +143,7 @@ impl GameScene {
                     let diary = runtime.journal().diary();
                     let themes: Vec<_> = diary.themes().collect();
                     themes
-                        .get(self.journal_theme.min(themes.len().saturating_sub(1)))
+                        .get(self.journal.theme.min(themes.len().saturating_sub(1)))
                         .map_or(0, |theme| diary.entries_of(theme.id).count())
                 });
                 if entry_selected.unwrap_or(0) > 0 {
@@ -153,7 +154,7 @@ impl GameScene {
             }
             // 5 принять заголовок: добавить тему (parent=0, flag=0) и выбрать её (`sub_593180` + `sub_5910A0`).
             5 => {
-                let text = std::mem::take(&mut self.journal_editor_text);
+                let text = std::mem::take(&mut self.journal.editor_text);
                 let new_id = crate::logic::pol::runtime::with(&self.assets, |runtime| {
                     runtime.journal_add_user_theme(&text)
                 });
@@ -162,12 +163,12 @@ impl GameScene {
             }
             // 6 принять текст: запись под ВЫБРАННОЙ темой (`**(this+5)`), выбрать новую.
             6 => {
-                let text = std::mem::take(&mut self.journal_editor_text);
+                let text = std::mem::take(&mut self.journal.editor_text);
                 let theme_id = crate::logic::pol::runtime::peek(|runtime| {
                     let diary = runtime.journal().diary();
                     let themes: Vec<_> = diary.themes().collect();
                     themes
-                        .get(self.journal_theme.min(themes.len().saturating_sub(1)))
+                        .get(self.journal.theme.min(themes.len().saturating_sub(1)))
                         .map(|theme| theme.id)
                 })
                 .flatten();
@@ -187,14 +188,14 @@ impl GameScene {
 
     /// Открыть редактор: `sub_470CF0` прячет `theme_name`/`content`, показывает `theme_edit`/`content_edit` (один из двух) и `ok`/`cancel`. Буфер пуст: оригинал зовёт с `byte_6820FC`.
     pub(in crate::level::scene) fn journal_editor_open(&mut self, kind: JournalEditorKind) {
-        self.journal_editor = Some(kind);
-        self.journal_editor_text = String::new();
+        self.journal.editor = Some(kind);
+        self.journal.editor_text = String::new();
     }
 
     /// Закрыть редактор без принятия ≙ `sub_470830(..., 1)`; видимость восстановят кадровые ветки ниже, здесь только состояние.
     pub(in crate::level::scene) fn journal_editor_close(&mut self) {
-        self.journal_editor = None;
-        self.journal_editor_text = String::new();
+        self.journal.editor = None;
+        self.journal.editor_text = String::new();
     }
 
     /// Клавиатура редактора ≙ DirectInput → тело `edit`. Пока редактор открыт, клавиатура идёт сюда (J просто печатается); `Esc` отменяет РЕДАКТОР, не журнал (`sub_471CC0`: сначала `sub_470830(...,1)`, закрытие журнала — слот 3 — только при закрытом редакторе).
@@ -207,7 +208,7 @@ impl GameScene {
         match event {
             UiEvent::Text(text) => {
                 // `edit_length` темы = 100 (`JournalSheet.txt`); у multiedit длины нет. Сверх лимита символ отбрасывается.
-                let limit = match self.journal_editor {
+                let limit = match self.journal.editor {
                     Some(JournalEditorKind::Header) => 100,
                     _ => usize::MAX,
                 };
@@ -217,10 +218,10 @@ impl GameScene {
                     if ch.is_control() {
                         continue;
                     }
-                    if self.journal_editor_text.chars().count() >= limit {
+                    if self.journal.editor_text.chars().count() >= limit {
                         break;
                     }
-                    self.journal_editor_text.push(ch);
+                    self.journal.editor_text.push(ch);
                     typed = true;
                 }
                 // Печать перерисовывает буфер; клавиша съедается всегда: при вводе журнал команд не исполняет.
@@ -246,12 +247,12 @@ impl GameScene {
                     }
                     // DIK 0x0E — забой.
                     KeyCode::Backspace => {
-                        self.journal_editor_text.pop();
+                        self.journal.editor_text.pop();
                         Some(SceneCmd::Redraw)
                     }
                     // DIK 0x1C: в многострочном поле перенос (`multiedit`), в однострочном (`edit_length = 100`) ничего: «принять» — только `ok`/`cancel`.
-                    KeyCode::Enter if self.journal_editor == Some(JournalEditorKind::Content) => {
-                        self.journal_editor_text.push('\n');
+                    KeyCode::Enter if self.journal.editor == Some(JournalEditorKind::Content) => {
+                        self.journal.editor_text.push('\n');
                         Some(SceneCmd::Redraw)
                     }
                     // Незнакомая клавиша съедается; её символы придут следом через `UiEvent::Text`.
@@ -263,7 +264,7 @@ impl GameScene {
         }
     }
 
-    /// Маркер флага под точкой — индекс в [`Self::navigation_flags`], `None` мимо всех. Точка маркера живёт в системе КАРТИНКИ карты, а она центрируется в `level_map` ([`Self::interface_overlay`]) — тот же пересчёт.
+    /// Маркер флага под точкой — индекс в [`Navigation::flags`], `None` мимо всех. Точка маркера живёт в системе КАРТИНКИ карты, а она центрируется в `level_map` ([`Self::interface_overlay`]) — тот же пересчёт.
     pub(in crate::level::scene) fn navigation_flag_under(&self, x: i32, y: i32) -> Option<usize> {
         let sheet = self.in_game_screens.get("NavigationSheet")?;
         let (sheet_x, sheet_y) = sheet.origin();
@@ -279,7 +280,8 @@ impl GameScene {
         // Левый-верхний угол центрированной картинки; пока она не загружена — от угла виджета (клик раньше первого кадра не ждём).
         let (mut map_left, mut map_top) = (rect[0], rect[1]);
         if let Some(map) = self
-            .navigation_map
+            .navigation
+            .map
             .as_ref()
             .and_then(|map| self.ui_resources.picture(map))
         {
@@ -287,7 +289,7 @@ impl GameScene {
             map_top += (rect[3] - rect[1] - map.height as i32) / 2;
         }
         // Маркер 24×24 ([КОРПУС] Flags/*.tga) рисуется ЦЕНТРОМ в (x, y).
-        self.navigation_flags.iter().position(|flag| {
+        self.navigation.flags.iter().position(|flag| {
             (x - map_left - flag.x).abs() <= 12 && (y - map_top - flag.y).abs() <= 12
         })
     }
@@ -295,7 +297,8 @@ impl GameScene {
     /// Поднять модальный `FlagDescScreen` — `sub_471560` (фаза 3 по Flag) → `sub_45DCF0`: лист позиционируется относительно журнала `+(238, 124)`, `sub_45EE50` заполняет `content`, картинка места (`Levels/Places/<image>.tga`) идёт в `image_place` натуральным размером по центру ([`UiBuilder::picture_centered`]). Ввод (`45F7E0`) — в [`Self::pump_flag_desc`].
     pub(in crate::level::scene) fn flag_desc_open(&mut self, flag_index: usize) {
         let flag_owned = self
-            .navigation_flags
+            .navigation
+            .flags
             .get(flag_index)
             .map(|flag| (flag.description.clone(), flag.image.clone()));
         let Some((description, place_image)) = flag_owned else {
@@ -338,7 +341,7 @@ impl GameScene {
             self.ensure_picture(&picture);
             Some(picture)
         };
-        self.flag_desc = Some(FlagDescWindow {
+        self.navigation.flag_desc = Some(FlagDescWindow {
             screen,
             offset,
             image,
@@ -359,7 +362,7 @@ impl GameScene {
                 repeat: false,
             } => match code {
                 KeyCode::Escape | KeyCode::Enter | KeyCode::Space | KeyCode::NumpadEnter => {
-                    self.flag_desc = None;
+                    self.navigation.flag_desc = None;
                     Some(SceneCmd::Redraw)
                 }
                 _ => Some(SceneCmd::Continue),
@@ -369,7 +372,7 @@ impl GameScene {
                 button: UiMouseButton::Left,
                 state,
             } => {
-                let Some(window) = self.flag_desc.as_ref() else {
+                let Some(window) = self.navigation.flag_desc.as_ref() else {
                     return Some(SceneCmd::Continue);
                 };
                 let Some(cursor) = self.cursor_screen else {
@@ -382,18 +385,18 @@ impl GameScene {
                     .map(|widget| widget.name.clone());
                 if *state == UiElementState::Pressed {
                     // Фаза 1: вдавливание (картинку статики не меняет — как в байтах).
-                    self.flag_desc_ok_pressed = hit.as_deref() == Some("ok");
+                    self.navigation.flag_desc_ok_pressed = hit.as_deref() == Some("ok");
                     return Some(SceneCmd::Redraw);
                 }
                 // Фаза 3: закрыть, если нажатие и отпускание оба по `ok` (`sub_45EA50`:
                 // `a2[20] == 3` → `this+92 = 1`).
-                if self.flag_desc_ok_pressed && hit.as_deref() == Some("ok") {
-                    self.flag_desc = None;
-                    self.flag_desc_ok_pressed = false;
+                if self.navigation.flag_desc_ok_pressed && hit.as_deref() == Some("ok") {
+                    self.navigation.flag_desc = None;
+                    self.navigation.flag_desc_ok_pressed = false;
                     return Some(SceneCmd::Redraw);
                 }
                 if hit.is_none() {
-                    self.flag_desc_ok_pressed = false;
+                    self.navigation.flag_desc_ok_pressed = false;
                 }
                 Some(SceneCmd::Continue)
             }
@@ -405,7 +408,7 @@ impl GameScene {
 
     /// Таблица [`HOT_LINE_TABLE`] лениво, через [`crate::logic::hotline`] (колонка `default` — строка как есть). Пустые ячейки узлов не создают — как отсутствующие ветки дерева `sub_470080`.
     pub(in crate::level::scene) fn ensure_hot_line(&mut self) {
-        if self.hot_line_table.is_some() {
+        if self.database.hot_line_table.is_some() {
             return;
         }
         // Модуль [`crate::logic::hotline`] парсит тот же файл той же грамматикой; сцена держит плоские ключи `<колонка>.<строка>`, как их ищет `hot_line_lookup`.
@@ -439,7 +442,7 @@ impl GameScene {
                 );
             }
         }
-        self.hot_line_table = Some(map);
+        self.database.hot_line_table = Some(map);
     }
 
     /// Ключи-кандидаты виджета под курсором — реконструкция `sub_471D80` (виджет/лист) + `470610` (контекст) по непустым ячейкам шипнутой таблицы: подсказка там, где её дают данные.
@@ -455,7 +458,7 @@ impl GameScene {
             Some("NewsSheet") => "news",
             Some("DatabaseSheet") => "database",
             Some("JournalSheet") => "journal",
-            Some("NavigationSheet") => match self.navigation_mode {
+            Some("NavigationSheet") => match self.navigation.mode {
                 0 => "navigation.localmap",
                 1 => "navigation.citymap",
                 _ => "navigation",
@@ -470,7 +473,7 @@ impl GameScene {
             // Карточка database — с активным юнитом в контексте.
             if sheet == "DatabaseSheet" {
                 let unit = crate::logic::handbook::UNITS
-                    .get(self.database_page)
+                    .get(self.database.page)
                     .map(|unit| unit.widget)
                     .unwrap_or("");
                 candidates.push(format!("database.{unit}.DatabaseSheet.{widget}"));
@@ -483,7 +486,7 @@ impl GameScene {
 
     /// Поиск по дереву ключей — `sub_470080`: точный ключ, затем спуск по контексту (кандидаты от частного к общему), промах — пустая строка.
     pub(in crate::level::scene) fn hot_line_lookup(&self, candidates: &[String]) -> String {
-        let Some(table) = self.hot_line_table.as_ref() else {
+        let Some(table) = self.database.hot_line_table.as_ref() else {
             return String::new();
         };
         for key in candidates {
@@ -499,8 +502,8 @@ impl GameScene {
         self.ensure_hot_line();
         let mut text = String::new();
         if self.screens.current_name() == Some("JournalScreen")
-            && self.flag_desc.is_none()
-            && self.journal_question.is_none()
+            && self.navigation.flag_desc.is_none()
+            && self.journal.question.is_none()
         {
             if let Some((x, y)) = self.cursor_screen {
                 let (x, y) = (x as i32, y as i32);
@@ -530,8 +533,8 @@ impl GameScene {
                 }
             }
         }
-        if self.hot_line_key != text {
-            self.hot_line_key = text.clone();
+        if self.database.hot_line_key != text {
+            self.database.hot_line_key = text.clone();
             if let Some(screen) = self.in_game_screens.get_mut("JournalScreen") {
                 set_widget_text(screen, "hot_line", text);
             }
@@ -549,8 +552,8 @@ impl GameScene {
         })
         .flatten();
         if let Some(index) = found {
-            self.journal_theme = index;
-            self.journal_entry = 0;
+            self.journal.theme = index;
+            self.journal.entry = 0;
         }
     }
 
@@ -559,12 +562,12 @@ impl GameScene {
         let found = crate::logic::pol::runtime::peek(|runtime| {
             let diary = runtime.journal().diary();
             let themes: Vec<_> = diary.themes().collect();
-            let theme = themes.get(self.journal_theme.min(themes.len().saturating_sub(1)))?;
+            let theme = themes.get(self.journal.theme.min(themes.len().saturating_sub(1)))?;
             diary.entries_of(theme.id).position(|entry| entry.id == id)
         })
         .flatten();
         if let Some(index) = found {
-            self.journal_entry = index;
+            self.journal.entry = index;
         }
     }
 
@@ -575,7 +578,7 @@ impl GameScene {
                 let plan = crate::logic::pol::runtime::peek(|runtime| {
                     let diary = runtime.journal().diary();
                     let themes: Vec<_> = diary.themes().collect();
-                    let index = self.journal_theme.min(themes.len().saturating_sub(1));
+                    let index = self.journal.theme.min(themes.len().saturating_sub(1));
                     themes
                         .get(index)
                         .map(|theme| (theme.id, index + 1 < themes.len(), index, themes.len()))
@@ -586,12 +589,12 @@ impl GameScene {
                         runtime.journal_remove(id);
                     });
                     // Следующая тема — та же позиция, если есть (`58CCC0`: сосед ДО удаления); на последней — предыдущая (clamp ниже).
-                    self.journal_theme = if has_next {
+                    self.journal.theme = if has_next {
                         index
                     } else {
                         index.saturating_sub(1)
                     };
-                    self.journal_entry = 0;
+                    self.journal.entry = 0;
                 }
             }
             JournalEraseKind::Entry => {
@@ -599,9 +602,9 @@ impl GameScene {
                     let diary = runtime.journal().diary();
                     let themes: Vec<_> = diary.themes().collect();
                     let theme =
-                        themes.get(self.journal_theme.min(themes.len().saturating_sub(1)))?;
+                        themes.get(self.journal.theme.min(themes.len().saturating_sub(1)))?;
                     let entries: Vec<_> = diary.entries_of(theme.id).collect();
-                    let index = self.journal_entry.min(entries.len().saturating_sub(1));
+                    let index = self.journal.entry.min(entries.len().saturating_sub(1));
                     entries.get(index).map(|entry| (entry.id, index))
                 })
                 .flatten();
@@ -614,11 +617,11 @@ impl GameScene {
                         let diary = runtime.journal().diary();
                         let themes: Vec<_> = diary.themes().collect();
                         themes
-                            .get(self.journal_theme)
+                            .get(self.journal.theme)
                             .map_or(0, |theme| diary.entries_of(theme.id).count())
                     })
                     .unwrap_or(0);
-                    self.journal_entry = if index < count {
+                    self.journal.entry = if index < count {
                         index
                     } else {
                         count.saturating_sub(1)
@@ -634,7 +637,7 @@ impl GameScene {
         key: &str,
         kind: JournalEraseKind,
     ) {
-        if self.journal_question.is_some() || self.question.is_some() {
+        if self.journal.question.is_some() || self.question.is_some() {
             return;
         }
         let (width, height) = self.ui_canvas_i32();
@@ -651,7 +654,7 @@ impl GameScene {
             for picture in assets.pictures {
                 self.ensure_picture(&picture);
             }
-            self.journal_question = Some((question, kind));
+            self.journal.question = Some((question, kind));
         }
         // Вопрос не построился — команда не исполняется: без таблицы оригинал убивает форму раньше, чем что-то удалится.
     }
@@ -664,7 +667,7 @@ impl GameScene {
     ) -> Option<SceneCmd> {
         use crate::shell::question_box::Answer;
         use skin_ui::scene::UiMouseButton;
-        let Some((question, _)) = self.journal_question.as_mut() else {
+        let Some((question, _)) = self.journal.question.as_mut() else {
             return None;
         };
         let answer = match event {
@@ -699,7 +702,7 @@ impl GameScene {
             // Отпускание мимо кнопок — ответа нет: бокс держится, кадр перерисовывается (кнопка отжимается), как `Answer::Pending => Redraw` у меню-вопроса.
             return Some(SceneCmd::Redraw);
         }
-        let Some((_, kind)) = self.journal_question.take() else {
+        let Some((_, kind)) = self.journal.question.take() else {
             return Some(SceneCmd::Redraw);
         };
         Some(match answer {
@@ -716,11 +719,11 @@ impl GameScene {
 
     /// Таблицы для карточек — лениво, один раз, при показе экрана, не при загрузке уровня (оригинал строит `Info`-объекты фабриками из тех же таблиц по первому спросу; как [`Self::trader_table`]).
     pub(in crate::level::scene) fn ensure_handbook_catalog(&mut self) {
-        if self.handbook_catalog.is_some() {
+        if self.database.catalog.is_some() {
             return;
         }
         match crate::logic::handbook::HandbookCatalog::load(&self.assets) {
-            Ok(catalog) => self.handbook_catalog = Some(catalog),
+            Ok(catalog) => self.database.catalog = Some(catalog),
             Err(error) => eprintln!(
                 "kdr level {}: справочники карточек не читаются: {error}",
                 self.level_name
@@ -730,11 +733,11 @@ impl GameScene {
 
     /// Таблица точек карт ([`NAVIGATION_FLAG_TABLE`]) — лениво, как [`Self::ensure_handbook_catalog`]. Нечитаемый файл — карта без точек, как у оригинала без таблицы.
     pub(in crate::level::scene) fn ensure_navigation_flags(&mut self) {
-        if self.navigation_flag_rows.is_some() {
+        if self.navigation.flag_rows.is_some() {
             return;
         }
         let rows = load_navigation_flag_rows(&self.assets);
-        self.navigation_flag_rows = Some(rows);
+        self.navigation.flag_rows = Some(rows);
     }
 
     /// Вид вкладки database для юнита `page`: темы с записями (`unit_view`) — ОДИН список для рисования, навигации и гашения «непрочитано», чтобы не разошлись. Каталога нет — `None`: навигация мертва, виджеты пусты.
@@ -742,11 +745,11 @@ impl GameScene {
         &self,
         page: usize,
     ) -> Option<crate::logic::handbook::UnitView> {
-        let catalog = self.handbook_catalog.as_ref()?;
+        let catalog = self.database.catalog.as_ref()?;
         let unit = &crate::logic::handbook::UNITS.get(page)?;
         Some(crate::logic::handbook::unit_view(
             unit,
-            &self.handbook,
+            &self.database.handbook,
             catalog,
             &self.item_tables,
             &self.strings,
@@ -756,7 +759,8 @@ impl GameScene {
     /// Пуст ли ЮНИТ — по его собственному фильтру итератора (слот 2 юнита, `begin(fm=0) == end`), не по всему архиву: архив сущностей с техникой пуст для юнита `people` (фильтр 0x100) — аннотация 0x596090 в kdgame-journal.jsonl.
     pub(in crate::level::scene) fn database_unit_is_empty(&self, page: usize) -> bool {
         crate::logic::handbook::UNITS.get(page).is_none_or(|unit| {
-            self.handbook
+            self.database
+                .handbook
                 .archive(unit.side)
                 .iter(unit.filter, 0)
                 .next()
@@ -766,7 +770,7 @@ impl GameScene {
 
     /// ≙ `sub_5913A0`, ветка активации (`a2 == 1`): активным юнитом назначается первая НЕПУСТАЯ под-вкладка (прежний выбор не хранится), её текущая запись показывается, а показ гасит «непрочитано» (`sub_590DB0` и три брата).
     pub(in crate::level::scene) fn database_activate(&mut self) {
-        self.database_page = (0..crate::logic::handbook::UNITS.len())
+        self.database.page = (0..crate::logic::handbook::UNITS.len())
             .find(|page| !self.database_unit_is_empty(*page))
             .unwrap_or(0);
         self.database_mark_current_read();
@@ -774,11 +778,11 @@ impl GameScene {
 
     /// ≙ `sub_5913A0`, ветка `a2 == 0` (повторный показ без перезапуска выбора): активный юнит опустел — сдвиг к первому непустому (`LABEL_26`); затем показ текущей записи.
     pub(in crate::level::scene) fn database_refresh(&mut self) {
-        if self.database_unit_is_empty(self.database_page) {
+        if self.database_unit_is_empty(self.database.page) {
             if let Some(first) = (0..crate::logic::handbook::UNITS.len())
                 .find(|page| !self.database_unit_is_empty(*page))
             {
-                self.database_page = first;
+                self.database.page = first;
             }
         }
         self.database_mark_current_read();
@@ -788,26 +792,27 @@ impl GameScene {
     pub(in crate::level::scene) fn database_mark_current_read(&mut self) {
         // Каталог нужен раскладке тем; при активации журнала он может быть ещё не прочитан.
         self.ensure_handbook_catalog();
-        let Some(view) = self.database_view(self.database_page) else {
+        let Some(view) = self.database_view(self.database.page) else {
             return;
         };
-        let unit = &crate::logic::handbook::UNITS[self.database_page];
-        let Some((_, records)) = view.topics.get(self.database_cursor[self.database_page].0) else {
+        let unit = &crate::logic::handbook::UNITS[self.database.page];
+        let Some((_, records)) = view.topics.get(self.database.cursor[self.database.page].0) else {
             return;
         };
-        if let Some(node) = records.get(self.database_cursor[self.database_page].1) {
-            self.handbook
+        if let Some(node) = records.get(self.database.cursor[self.database.page].1) {
+            self.database
+                .handbook
                 .mark_read(unit.side, node.type_mask, &node.sys_name);
         }
     }
 
     /// Стрелки листа database: `topic`/`record` — сдвиги (-1/0/+1). Смена темы сбрасывает запись на первую; границы зациклены в группе, как у дневника (`sub_58CD00`/`sub_58CD80` переставляют итератор на противоположный конец). Затем показывается новая запись — с гашением.
     pub(in crate::level::scene) fn database_navigate(&mut self, topic: isize, record: isize) {
-        let Some(view) = self.database_view(self.database_page) else {
+        let Some(view) = self.database_view(self.database.page) else {
             return;
         };
-        let page = self.database_page;
-        let (topic_pos, record_pos) = self.database_cursor[page];
+        let page = self.database.page;
+        let (topic_pos, record_pos) = self.database.cursor[page];
         let topic_count = view.topics.len();
         if topic_count == 0 {
             return;
@@ -815,15 +820,15 @@ impl GameScene {
         if topic != 0 {
             let next = ((topic_pos as isize) + topic).rem_euclid(topic_count as isize) as usize;
             if next != topic_pos {
-                self.database_cursor[page] = (next, 0);
+                self.database.cursor[page] = (next, 0);
             }
         }
         if record != 0 {
-            let record_count = view.topics[self.database_cursor[page].0].1.len();
+            let record_count = view.topics[self.database.cursor[page].0].1.len();
             if record_count > 0 {
                 let next =
                     ((record_pos as isize) + record).rem_euclid(record_count as isize) as usize;
-                self.database_cursor[page].1 = next;
+                self.database.cursor[page].1 = next;
             }
         }
         self.database_mark_current_read();
@@ -840,18 +845,18 @@ impl GameScene {
         if self.database_unit_is_empty(page) {
             return;
         }
-        self.database_page = page;
+        self.database.page = page;
         self.database_mark_current_read();
     }
 
     /// Карточка текущей записи активного юнита — содержимое по виджетам (`sub_472150`): имя, описание, статы (`left`/`right`), баннер. Пустая тема — `None` (виджеты гасятся, `sub_472150(sheet, nullptr, ...)`).
     pub(in crate::level::scene) fn database_card(&self) -> Option<DatabaseCard> {
-        let catalog = self.handbook_catalog.as_ref()?;
-        let page = self.database_page;
+        let catalog = self.database.catalog.as_ref()?;
+        let page = self.database.page;
         let unit = &crate::logic::handbook::UNITS[page];
         let view = self.database_view(page)?;
-        let (_, records) = view.topics.get(self.database_cursor[page].0)?;
-        let node = records.get(self.database_cursor[page].1)?;
+        let (_, records) = view.topics.get(self.database.cursor[page].0)?;
+        let node = records.get(self.database.cursor[page].1)?;
         Some(DatabaseCard {
             name: catalog.display_name(unit.side, &node.sys_name, &self.item_tables),
             description: catalog.description(unit.side, &node.sys_name, &self.item_tables),
@@ -868,7 +873,7 @@ impl GameScene {
                 *state = 2;
             }
         }
-        states[self.database_page] = if states[self.database_page] == 2 {
+        states[self.database.page] = if states[self.database.page] == 2 {
             2
         } else {
             1

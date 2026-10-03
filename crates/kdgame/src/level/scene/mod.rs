@@ -600,67 +600,12 @@ pub struct GameScene {
     /// Какой из [`Self::in_game_screens`] игрок открыл последним, чтобы `Esc` его закрыл: [`crate::logic::screens::Screens`] хранит ОДИН текущий экран без стека
     /// (получатель события `0xE` оригинала не читался).
     screen_page: usize,
-    /// Тема дневника и запись в ней, показанные вкладкой `journal` (0-based в [`crate::logic::pol::journal::Diary::themes`] и [`crate::logic::pol::journal::Diary::entries_of`]).
-    /// ≙ пара `JF_DiarySheet` в `+28`/`+32`, которую лист СЕРИАЛИЗУЕТ (`sub_58E3C0`; `sub_593180` пишет тему, `sub_591CE0` запись):
-    /// выбор переживает закрытие журнала, `screen_page = 0` в [`Self::open_screen`] их не трогает.
-    journal_theme: usize,
-    /// См. [`Self::journal_theme`].
-    journal_entry: usize,
-    /// Курсор листа новостей — индекс в [`crate::logic::pol::journal::NewsPool`].
-    /// Канал берётся из записи (`NewsInfo::channel`); up/down (`58EAF0` коды 0/1) циклично меняют канал, left/right (2/3) — запись внутри канала.
-    news_cursor: usize,
-    /// Открытый редактор дневника (`sub_470CF0`): `Some(Header)` — заголовок новой темы (`theme_edit`), `Some(Content)` — текст записи (`content_edit`).
-    /// Закрывают `ok` (команды 5/6) и `cancel`/`Esc` (`sub_470830(...,1)`, `sub_471CC0`).
-    journal_editor: Option<JournalEditorKind>,
-    /// Буфер ввода: оригинал читает его из виджета `edit` слотом `sub_471210(0|1)`; у порта ввод приходит клавишами (`UiEvent::Key`).
-    journal_editor_text: String,
-    /// Вопрос об удалении, ждущий ответа: команды 1/3 `sub_58ED90` показывают `jf_can_erase_theme`/`jf_can_erase_entry` (`sub_550A90` → модальный `QuestionBox`), удаляют ТОЛЬКО на «да».
-    /// У вопроса журнала свой насос [`Self::pump_journal_question`]: общий [`Self::question`] живёт под оверлеем меню, а дневник спрашивает при закрытом меню.
-    journal_question: Option<(crate::shell::question_box::QuestionBox, JournalEraseKind)>,
-    /// Модальное описание флага (`FlagDescScreen`, `sub_45DCF0`); `None`, пока игрок не кликнул по маркеру карты. Пока висит — ест весь ввод (`45F7E0`).
-    flag_desc: Option<FlagDescWindow>,
-    /// Нажатие на `ok` модального окна; закрывает только отпускание над той же кнопкой (`sub_45EA50`, фаза 3).
-    flag_desc_ok_pressed: bool,
-    /// Режим карты NavigationSheet: `sub_471BB0` кнопки `localmap`/`citymap`, показ `sub_472980(0|1)`; конструктор `sub_46F5B0` зажигает `localmap` (`this+124 = 1`), поэтому старт — 0.
-    navigation_mode: usize,
-    /// Карта эпизода (`MapEpisode<эпизод+1>`, runtime-диалог `sub_471FB0`), разобранная в виджеты для рисования и кликов по меткам уровней.
-    navigation_episode: Option<EpisodeMap>,
-    /// Последний ключ HotLine: текст меняется только при изменении (хвост `sub_470080` сравнивает с текущим `hot_line` перед SetText).
-    hot_line_key: String,
-    /// `Scripts/interface/HotLine.txt` — дерево «контекст.виджет → строка». Ключ листа `<колонка>.<имя строки>` (колонка `default` — строка как есть); читается лениво.
-    hot_line_table: Option<std::collections::BTreeMap<String, String>>,
-    /// Реестр знаний игрока ≙ глобалы `0x70F5C4/C8/CC` ([`crate::logic::handbook`]); его показывает вкладка `database`.
-    handbook: crate::logic::handbook::Handbook,
-    /// Активная под-вкладка `DatabaseSheet` — индекс в [`crate::logic::handbook::UNITS`] ≙ `sheet+22` (`sub_471FA0`).
-    /// При открытии журнала берётся первая непустая (`sub_5913A0`, ветка `a2 == 1`), прежний выбор не хранится.
-    database_page: usize,
-    /// Позиция просмотра каждого юнита: `(тема, запись)` ≙ `this+1` внутри юнитов оригинала; переживает закрытие журнала.
-    database_cursor: [(usize, usize); 4],
-    /// Таблицы карточек (`people.txt`/`tech.txt`/`forces.txt` + `locale2`) ≙ фабрики `Info`-объектов; грузятся лениво при первом показе вкладки (как [`Self::trader_table`]).
-    handbook_catalog: Option<crate::logic::handbook::HandbookCatalog>,
-    /// Счётчик изменений реестра ≙ `dword_710F24`, который `sub_57CBF0` дёргает из `Diary::Add` и `Archive::Add`:
-    /// «В журнал добавлена запись» ([`Self::poll_journal`]) отвечает и на info-записи.
-    handbook_stamp: u64,
-    /// Снимок [`Self::handbook_stamp`] последнего оповещения ≙ `dword_710F20` (`sub_57CC60`).
-    handbook_seen: u64,
-    /// Баннер карточки, посчитанный [`Self::sync_in_game_screens`] и кладущийся отрисовкой в `image_place` (как портрет окна реплики: у `widget` картинок в таблице нет).
-    database_banner: Option<String>,
-    /// Реестр карт — имена уровней, где побывал игрок ≙ список синглтона `0x70FC14` (`sub_52B920`).
-    /// `sub_52C870` наполняет его на КАЖДОМ входе в уровень (`UsualLevelEnter`, `0x510A51`): имя в списке — no-op, новое — push_back и `sub_57CBF0()`.
-    /// Переезжает между уровнями в [`Incoming::maps`]; новая игра сносит (`sub_50E530`).
-    visited_levels: Vec<String>,
-    /// «Появилась новая карта» ≙ `byte_70FC20`: взводится новым именем ([`Self::visited_levels`]), гасится активацией листа navigation кликом по вкладке (`sub_591650`);
-    /// от него [`Self::navigation_update_lit`] (предикат `sub_58D9E0` → `sub_52D190`).
-    navigation_dirty: bool,
-    /// Выбор первой непустой под-вкладки database (`sub_5913A0`, ветка `a2 == 1`) выполнен на этом уровне.
-    /// Форма журнала оригинала живёт СЕССИЮ (`unk_70FDB4`), порт — уровнем: флаг гасится на нём.
-    database_activated: bool,
-    /// Локальная карта вкладки navigation — `Levels/<уровень>.tga`, считает [`Self::sync_in_game_screens`], рисуется в `level_map` (`sub_472980`, ветка localmap).
-    navigation_map: Option<String>,
-    /// Точки [`NAVIGATION_FLAG_TABLE`] текущего уровня — маркеры `Levels/Flags/<цвет>_n.tga` в координатах картинки карты [ДАН].
-    navigation_flags: Vec<NavigationFlag>,
-    /// Полная таблица [`NAVIGATION_FLAG_TABLE`], прочитанная лениво один раз.
-    navigation_flag_rows: Option<Vec<NavigationFlagRow>>,
+    /// Дневник: страница, запись, лента новостей, редактор, вопрос о стирании и отметки опроса.
+    journal: JournalUi,
+    /// Навигация: режим карты, эпизод, карта, флаги и посещённые уровни.
+    navigation: Navigation,
+    /// Справочник: каталог, страница, курсоры, горячая линия.
+    database: Database,
     /// Кнопка открытого экрана, ЗАЖАТАЯ сейчас: `Button+0x40 == 1` (`Pushed`) у оригинала; отпускание по ней узнаёт, чьё действие выполнять.
     /// `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`): НАЖАТИЕ ставит `Pushed` и только, действие (слот 48 хозяина) выполняет ОТПУСКАНИЕ, возвращая `Selected`;
     /// иначе окно реплики закрывалось в том же кадре и нажатую картинку никто не успевал показать.
@@ -713,11 +658,6 @@ pub struct GameScene {
     say: SayState,
     /// Лента сообщений: строки, прокрутка, высота ленты и подсветка стрелок.
     messages: MessageLog,
-    /// ≙ `dword_710F20`: снимок формы счётчика изменений дневника ([`crate::logic::pol::runtime::PolRuntime::journal_stamp`], ≙ `dword_710F24`).
-    /// Берётся, когда [`Self::poll_journal`] решает, что панели нужно сказать; счётчик принадлежит дневнику, снимок — `GameFormImp` (`sub_57CC60`).
-    journal_stamp: u64,
-    /// ≙ `GameFormImp+84`: показание часов уровня, когда должен идти следующий опрос дневника; перевзводится на `clock + `[`JOURNAL_POLL_PERIOD`] (`sub_569F30`: `this+84 = this+85 + dword_70D960`).
-    journal_poll_due: f32,
     /// Собственный генератор сцены: оригинал держит два глобальных состояния и тянет из них каждое боевое решение.
     /// Сидится от имени уровня, как генератор населения (воспроизводимость). ПСК: чем сидит оригинал — не выяснено (`0x510BE0`), выбор порта собственный.
     rng: Lehmer,

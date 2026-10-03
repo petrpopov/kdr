@@ -730,8 +730,8 @@ impl GameScene {
             for spec in &set.script.items {
                 if let crate::logic::things::ThingSpec::Info { category, key } = spec {
                     let (side, mask) = crate::logic::handbook::info_slot(*category);
-                    if self.handbook.add_info(side, key, mask) {
-                        self.handbook_stamp += 1;
+                    if self.database.handbook.add_info(side, key, mask) {
+                        self.database.stamp += 1;
                         given_any = true;
                         eprintln!(
                             "kdr level {}: debug_give_set({item}) -- handbook + {key} ({side:?})",

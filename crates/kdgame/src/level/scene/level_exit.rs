@@ -613,11 +613,14 @@ impl GameScene {
                     // И генератор — один на весь запуск, как у движка.
                     rng: Some(self.rng),
                     // Реестр карт переезжает вместе с отрядом (sub_52C870).
-                    maps: Some((self.visited_levels.clone(), self.navigation_dirty)),
+                    maps: Some((
+                        self.navigation.visited_levels.clone(),
+                        self.navigation.dirty,
+                    )),
                     // Кошелёк кампании — тем же поездом (52BAD0 — синглтон запуска).
                     purse: Some(self.purse),
                     // Справочник знаний — архив запуска (50EC10 — часть сохранения).
-                    handbook: Some(self.handbook.clone()),
+                    handbook: Some(self.database.handbook.clone()),
                 };
                 // Реестр переезжает сам — сцена сдаёт его в держатель, и конструктор назначения берёт в аренду РОВНО ЕГО ([`super::entities`]). Сдаётся ДО постройки `next`: тот при загрузке сносит чужих ([`level_enter_sweep`]), и это должно случиться с реестром, на который `self` уже не смотрит.
                 // Между сдачей и приёмником `self` тел не читает — бойцы сняты выше, в `carried_squad`. Уход с карты — событие 0 спавнера — пишет `saves\levels.dat` ([`crate::logic::levels_dat`]); снимок берётся ДО постройки назначения.
@@ -722,11 +725,14 @@ impl GameScene {
             // И генератор — один на весь запуск.
             rng: Some(self.rng),
             // Реестр карт переезжает вместе с отрядом (sub_52C870).
-            maps: Some((self.visited_levels.clone(), self.navigation_dirty)),
+            maps: Some((
+                self.navigation.visited_levels.clone(),
+                self.navigation.dirty,
+            )),
             // Кошелёк кампании — тем же поездом (52BAD0 — синглтон запуска).
             purse: Some(self.purse),
             // Справочник знаний — архив запуска (50EC10 — часть сохранения).
-            handbook: Some(self.handbook.clone()),
+            handbook: Some(self.database.handbook.clone()),
         };
         // Реестр сдаётся в держатель перед постройкой сцены назначения — тот же протокол, что у [`Self::arrive_through_exit`]. Уход с карты пишет `saves\levels.dat` — `level(X)` второй носитель события 0 спавнера.
         crate::logic::levels_dat::write_on_leave();

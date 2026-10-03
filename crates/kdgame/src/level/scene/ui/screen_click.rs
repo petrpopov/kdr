@@ -269,7 +269,7 @@ impl GameScene {
             // Зона — квадрат маркера 24×24 (`Flags/<цвет>.tga`, [КОРПУС]) вокруг своей точки; под ним поднимается модальный `FlagDescScreen` (`sub_45DCF0`). Метки городской карты (`MapEpisode`, `sub_4728C0`) — другой класс, своего окна нет.
             if name == "JournalScreen"
                 && self.screen_page == 2
-                && self.navigation_mode == 0
+                && self.navigation.mode == 0
                 && hit.as_deref().is_none_or(|widget| widget == "level_map")
             {
                 if let Some(index) = self.navigation_flag_under(x, y) {
@@ -442,8 +442,8 @@ impl GameScene {
                 "delentry" => self.journal_sheet_command(3),
                 "ok" => {
                     // `ok` действует только в режиме редактора (виджеты спрятаны конструктором `sub_46F210` в режиме показа — клик по невидимому невозможен, hit_test проверяет visible).
-                    if self.journal_editor.is_some() {
-                        match self.journal_editor {
+                    if self.journal.editor.is_some() {
+                        match self.journal.editor {
                             Some(JournalEditorKind::Header) => self.journal_sheet_command(5),
                             Some(JournalEditorKind::Content) => self.journal_sheet_command(6),
                             None => {}
@@ -538,7 +538,7 @@ impl GameScene {
                 self.screen_page = page;
                 // Активация листа navigation гасит «появилась новая карта» (`sub_591650`: byte_70FC20 и байт листа — в 0).
                 if page == 2 {
-                    self.navigation_dirty = false;
+                    self.navigation.dirty = false;
                 }
                 for (index, (tab, _)) in JOURNAL_TABS.iter().enumerate() {
                     if let Some(button) = self
@@ -621,8 +621,8 @@ impl GameScene {
             // Кнопки режима карты — `sub_471BB0`. Фаза 3 (отпускание): клик по УЖЕ зажатой кнопке только снимает её зажатие (`case 3`, ветка `flag != 0`) и НЕ переключает режим; клик по чужой гасит обе, зажимает свою и шлёт контроллеру (слот 2 = `sub_472980`) индекс 0/1.
             // `usize::MAX` — «ни одна не зажата», состояние после клика по активной кнопке (байты +124/+132 = 0/0).
             if let Some(mode) = ["localmap", "citymap"].iter().position(|n| *n == widget) {
-                if self.navigation_mode == mode {
-                    self.navigation_mode = usize::MAX;
+                if self.navigation.mode == mode {
+                    self.navigation.mode = usize::MAX;
                     if let Some(button) = self
                         .in_game_screens
                         .get_mut("NavigationSheet")
@@ -632,7 +632,7 @@ impl GameScene {
                     }
                     return;
                 }
-                self.navigation_mode = mode;
+                self.navigation.mode = mode;
                 for (index, name) in ["localmap", "citymap"].iter().enumerate() {
                     if let Some(button) = self
                         .in_game_screens

@@ -994,20 +994,63 @@ impl GameScene {
             bring_question: None,
             in_game_screens,
             screen_page: 0,
-            journal_theme: 0,
-            journal_entry: 0,
-            news_cursor: 0,
-            // Дневник открывается в режиме показа: редактор прячет конструктор (`sub_46F210`), сам его никто не открывает.
-            journal_editor: None,
-            journal_editor_text: String::new(),
-            journal_question: None,
-            // Описания флагов не показаны; карта — localmap (`sub_46F5B0` зажигает `localmap`, `this+124 = 1`), городская не разобрана.
-            flag_desc: None,
-            flag_desc_ok_pressed: false,
-            navigation_mode: 0,
-            navigation_episode: None,
-            hot_line_key: String::new(),
-            hot_line_table: None,
+            journal: JournalUi {
+                theme: 0,
+                entry: 0,
+                news_cursor: 0,
+                // Дневник открывается в режиме показа: редактор прячет конструктор (`sub_46F210`), сам его никто не открывает.
+                editor: None,
+                editor_text: String::new(),
+                question: None,
+                stamp: 0,
+                poll_due: 0.0,
+            },
+            navigation: Navigation {
+                // Описания флагов не показаны; карта — localmap (`sub_46F5B0` зажигает `localmap`, `this+124 = 1`), городская не разобрана.
+                flag_desc: None,
+                flag_desc_ok_pressed: false,
+                mode: 0,
+                episode: None,
+                // Реестр карт на входе: ветка `sub_52C870` на каждом `UsualLevelEnter` — приехавший список дополняется текущим именем, новое имя взводит «есть новая карта». Первая загрузка (без `Incoming`) — пустой список и взведённый флаг, как новая игра оригинала.
+                visited_levels: {
+                    let (mut levels, _) = incoming
+                        .as_ref()
+                        .and_then(|incoming| incoming.maps.clone())
+                        .unwrap_or_default();
+                    if levels.iter().all(|name| name != level_name) {
+                        levels.push(level_name.to_owned());
+                    }
+                    levels
+                },
+                dirty: {
+                    let (levels, mut dirty) = incoming
+                        .as_ref()
+                        .and_then(|incoming| incoming.maps.clone())
+                        .unwrap_or_default();
+                    if levels.iter().all(|name| name != level_name) {
+                        dirty = true;
+                    }
+                    dirty
+                },
+                map: None,
+                flags: Vec::new(),
+                flag_rows: None,
+            },
+            database: Database {
+                hot_line_key: String::new(),
+                hot_line_table: None,
+                handbook: incoming
+                    .as_ref()
+                    .and_then(|incoming| incoming.handbook.clone())
+                    .unwrap_or_else(crate::logic::handbook::Handbook::new),
+                page: 0,
+                cursor: [(0, 0); 4],
+                catalog: None,
+                stamp: 0,
+                seen: 0,
+                banner: None,
+                activated: false,
+            },
             armed_screen_button: None,
             inventory_slot_table: None,
             held_item: None,
@@ -1058,43 +1101,6 @@ impl GameScene {
                 extent_anim: 0.0,
                 arrow_hover: None,
             },
-            journal_stamp: 0,
-            journal_poll_due: 0.0,
-            handbook: incoming
-                .as_ref()
-                .and_then(|incoming| incoming.handbook.clone())
-                .unwrap_or_else(crate::logic::handbook::Handbook::new),
-            database_page: 0,
-            database_cursor: [(0, 0); 4],
-            handbook_catalog: None,
-            handbook_stamp: 0,
-            handbook_seen: 0,
-            database_banner: None,
-            // Реестр карт на входе: ветка `sub_52C870` на каждом `UsualLevelEnter` — приехавший список дополняется текущим именем, новое имя взводит «есть новая карта». Первая загрузка (без `Incoming`) — пустой список и взведённый флаг, как новая игра оригинала.
-            visited_levels: {
-                let (mut levels, _) = incoming
-                    .as_ref()
-                    .and_then(|incoming| incoming.maps.clone())
-                    .unwrap_or_default();
-                if levels.iter().all(|name| name != level_name) {
-                    levels.push(level_name.to_owned());
-                }
-                levels
-            },
-            navigation_dirty: {
-                let (levels, mut dirty) = incoming
-                    .as_ref()
-                    .and_then(|incoming| incoming.maps.clone())
-                    .unwrap_or_default();
-                if levels.iter().all(|name| name != level_name) {
-                    dirty = true;
-                }
-                dirty
-            },
-            database_activated: false,
-            navigation_map: None,
-            navigation_flags: Vec::new(),
-            navigation_flag_rows: None,
             // Тот же генератор, что отработал расстановку: один поток на весь запуск, не второй объект со своим зерном.
             rng: engine_rng,
             // Пересчитывается из ПОПУЛЯЦИИ `resync_combat_mode_silently` сразу ниже (затем `refresh_combat_mode` на первом тике хода), прежде чем кто-то прочтёт: ctor `sub_5C3240` тоже стартует синглтон В бою (`+16 = 1`), первый пересчёт его успокаивает.

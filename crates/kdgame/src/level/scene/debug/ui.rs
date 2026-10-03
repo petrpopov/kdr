@@ -175,21 +175,22 @@ impl GameScene {
         ];
         let (mut map_left, mut map_top) = (rect[0], rect[1]);
         if let Some(map) = self
-            .navigation_map
+            .navigation
+            .map
             .as_ref()
             .and_then(|map| self.ui_resources.picture(map))
         {
             map_left += (rect[2] - rect[0] - map.width as i32) / 2;
             map_top += (rect[3] - rect[1] - map.height as i32) / 2;
         }
-        let flag = self.navigation_flags.get(index)?;
+        let flag = self.navigation.flags.get(index)?;
         Some((map_left + flag.x, map_top + flag.y))
     }
 
     /// Шов: поднят ли модальный `FlagDescScreen` — текст его `content`, пока окно открыто.
     #[must_use]
     pub fn debug_flag_desc_content(&self) -> Option<String> {
-        let window = self.flag_desc.as_ref()?;
+        let window = self.navigation.flag_desc.as_ref()?;
         match window.screen.widget("content").map(|widget| &widget.body) {
             Some(crate::logic::interface::Body::TextBox(box_)) => Some(box_.style.text.clone()),
             _ => None,

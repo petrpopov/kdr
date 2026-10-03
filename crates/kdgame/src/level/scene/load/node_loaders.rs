@@ -313,10 +313,10 @@ impl GameScene {
             campaign: Some(campaign),
             pol: Some(pol),
             purse: Some(self.purse.saved()),
-            handbook: Some(self.handbook.saved()),
+            handbook: Some(self.database.handbook.saved()),
             levels_visited: Some(SaveLevels {
-                visited: self.visited_levels.clone(),
-                navigation_dirty: self.navigation_dirty,
+                visited: self.navigation.visited_levels.clone(),
+                navigation_dirty: self.navigation.dirty,
             }),
             entities: Some(entities),
             kills: Some(crate::logic::kills::with(|kills| kills.clone())),
@@ -349,11 +349,11 @@ impl GameScene {
             self.purse.apply_saved(purse);
         }
         if let Some(handbook) = &save.handbook {
-            self.handbook.apply_saved(handbook);
+            self.database.handbook.apply_saved(handbook);
         }
         if let Some(levels) = &save.levels_visited {
-            self.visited_levels = levels.visited.clone();
-            self.navigation_dirty = levels.navigation_dirty;
+            self.navigation.visited_levels = levels.visited.clone();
+            self.navigation.dirty = levels.navigation_dirty;
         }
         if let Some(rng) = &save.rng {
             self.rng = Lehmer::with_states(rng.integer_state, rng.real_state);
@@ -437,9 +437,9 @@ impl GameScene {
             self.turn_ring.restore_current(turn_current);
         }
         if let Some(pol) = &save.pol {
-            // `dword_710F24` ОДИН: `journal_stamp` — он же штамп справочника сцены ([`Self::handbook_stamp`]; опрос позже перечитает его же).
-            self.journal_stamp = pol.journal_stamp;
-            self.handbook_stamp = pol.journal_stamp;
+            // `dword_710F24` ОДИН: `journal_stamp` — он же штамп справочника сцены ([`Database::stamp`]; опрос позже перечитает его же).
+            self.journal.stamp = pol.journal_stamp;
+            self.database.stamp = pol.journal_stamp;
         }
         // ≙ `sub_57A810`/`sub_524280`: сохранённые фазы дверей ставятся на СВЕЖУЮ сборку — она построила все двери запертыми, лоад открывает записанные. `Doors::set_open` — тот же `SetOpen sub_4367F0`, каким ставит фазу оригинал: флаг + фаза + ПЕРЕЗАПИСЬ РЁБЕР (проём становится проходимым). Часы новой сцены не двигались: окно движения двери после лоада живёт хвостом и тут же гаснет.
         if let Some(phases) = &save.door_phases {
