@@ -7,9 +7,6 @@
 //! байтов `kdgame.exe` (`crates/kdgame/oracle/EMULATOR-ORACLE.md`).
 //!
 //! Перезаписать слепок: `KDR_BLESS_SNAPSHOT=1 cargo test -p kdgame --test logic_population_snapshot`.
-//!
-//! Карта, у которой не прочитались данные, в слепок не попадает и говорит об этом в вывод
-//! (`stderr`) — то есть расхождение длины слепка всегда объясняется строкой выше.
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;

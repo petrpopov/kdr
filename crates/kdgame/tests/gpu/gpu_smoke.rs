@@ -123,8 +123,7 @@ fn legacy_single_stage_path_threads_material_state_clamp_into_the_prepared_stage
     // Review finding: `prepare_draw` (the legacy single-stage/folded path every skybox face and
     // every other single-stage material goes through) used to hard-code `clamp: false` on its one
     // `PreparedStage` regardless of what `MaterialState` said -- because `MaterialState` had no
-    // `clamp` field to say anything with. Assert the real wiring end to end, both ways, so a
-    // regression on either the `false` OR the `true` side is caught.
+    // `clamp` field to say anything with.
     let texture = DecodedTexture::checkerboard();
     let piece = |name: &str| RenderPiece {
         name: name.into(),
@@ -421,11 +420,8 @@ fn render_with_floors(
 
 /// Renders a sequence of frames through ONE `GpuLevel` and reads back the last one.
 ///
-/// Needed by anything whose state lives across frames rather than being rebuilt from scratch: a
-/// particle system is advanced by `GpuLevel::render` itself, so a single frame only ever shows its
-/// starting population. Each frame gets its own encoder and submission, because `Queue::write_buffer`
-/// lands before the *next* submission -- two frames sharing one encoder would both draw the second
-/// frame's vertices.
+/// Each frame gets its own encoder and submission, because `Queue::write_buffer` lands before the
+/// *next* submission -- two frames sharing one encoder would both draw the second frame's vertices.
 #[allow(clippy::too_many_arguments)]
 fn render_frames(
     device: &wgpu::Device,
@@ -704,8 +700,7 @@ fn ground_only_visibility_never_hides_unassigned_draws() {
     let red = DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap();
     let green = DecodedTexture::new(1, 1, vec![0, 255, 0, 255]).unwrap();
     // Side by side in view, non-overlapping, so a plain full-image color search tells the three
-    // apart without depending on exact projected pixel coordinates. A real floor1 draw is present
-    // (unlike a floor2-only level) so `ground_floor` is unambiguously 1, not 2.
+    // apart without depending on exact projected pixel coordinates.
     let prepared = PreparedLevel::from_pieces(
         [
             (
@@ -883,9 +878,7 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
             Point3([0.9, 4.0, 0.9]),
         ],
         normals: vec![],
-        // Interior file UVs avoid Repeat's exact-1 wrap. Authored the way the shipped corpus does
-        // it: the vertices HIGHER in the world carry the SMALLER V, so with V passed through they
-        // land on the decoded texture's top row.
+        // Interior file UVs avoid Repeat's exact-1 wrap.
         tex_coords: vec![
             Point2([0.25, 0.75]), // bottom-left  -> decoded bottom-left (blue)
             Point2([0.75, 0.75]), // bottom-right -> decoded bottom-right (yellow)
@@ -898,13 +891,10 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
         world: identity(),
     };
     // An 8x8 texture of four SOLID 4x4 quadrants, not a 2x2 four-texel one: M2.7 item 2 turned on
-    // real trilinear (bilinear + mip) filtering, so a UV sampled right at the boundary between
-    // two single differently-colored texels (the old 2x2 fixture) is no longer a plateau of exact
-    // color -- linear filtering blends it with its neighbor everywhere except an
-    // infinitesimal point, which rasterization will not hit exactly. Each sampled UV below
-    // (0.25/0.75) instead lands in the MIDDLE of a same-colored 4x4 block, several texels away
-    // from any seam, so ordinary bilinear blending between identical neighboring texels still
-    // returns the exact, unblended color.
+    // real trilinear (bilinear + mip) filtering, so a UV sampled right at the boundary between two
+    // single differently-colored texels (the old 2x2 fixture) is no longer a plateau of exact color
+    // -- linear filtering blends it with its neighbor everywhere except an infinitesimal point,
+    // which rasterization will not hit exactly.
     let texture = solid_quadrant_texture();
     // `nomipmap` (M2.7 item 2): this test is about UV/V orientation through the pipeline, not
     // mip filtering, so it opts the fixture texture out of the mip chain entirely -- belt and
@@ -999,10 +989,7 @@ fn solid_quadrant_texture() -> DecodedTexture {
     DecodedTexture::new(SIZE as u32, SIZE as u32, rgba).unwrap()
 }
 
-// --- M2.7 item 2: mipmaps and filtering. `create_texture`'s real wgpu upload path (mip level
-// count, per-level `bytes_per_row`/extents) is what these exercise -- the downsampler's own
-// arithmetic is unit-tested without a GPU in `level::mipmap`'s tests, and the shipped-mip-chain
-// decode is unit-tested in `level::dds`'s tests (including the real 10-level shipped file). ---
+// --- M2.7 item 2: mipmaps and filtering.
 
 fn single_quad_piece(texture_key: &'static str) -> RenderPiece {
     RenderPiece {
@@ -1024,13 +1011,11 @@ fn single_quad_piece(texture_key: &'static str) -> RenderPiece {
 /// A gradient of the requested size, for exercising the generated mip chain through the actual GPU
 /// upload (not just the pure-Rust unit tests in `level::mipmap`).
 ///
-/// Both sizes the caller uses matter. **16x8** is the ordinary power-of-two case: the original's
-/// generator halves by rounding up, which for a power of two is the same as wgpu's `base >> level`,
-/// so the whole chain (8x4 and 4x2 -- it stops once the shorter side reaches 2, since the original
-/// never creates a level with a side of 1: `sub_4BF530` @ `0x4BF530`) really is uploaded, level by
-/// level, through `queue.write_texture`. **5x3** is non-power-of-two, where the two
-/// halving rules disagree from the first level on, so `mip_upload_levels` stops the chain and
-/// uploads the base alone -- also a path that must not produce a wgpu validation error.
+/// **16x8** is the ordinary power-of-two case: the original's generator halves by rounding up,
+/// which for a power of two is the same as wgpu's `base >> level`, so the whole chain (8x4 and 4x2
+/// -- it stops once the shorter side reaches 2, since the original never creates a level with a
+/// side of 1: `sub_4BF530` @ `0x4BF530`) really is uploaded, level by level, through
+/// `queue.write_texture`.
 fn gradient_texture(width: usize, height: usize) -> DecodedTexture {
     let mut rgba = vec![0u8; width * height * 4];
     for y in 0..height {
@@ -1157,18 +1142,10 @@ fn a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_without_val
 #[test]
 fn a_shipped_mip_chain_deeper_than_the_texture_supports_is_truncated_not_panicked_on() {
     // Review finding: a malformed/hostile shipped DDS `dwMipMapCount` can request more mip levels
-    // than a texture's own dimensions support (`dds.rs` clamps the declared count to `[1, 32]`,
-    // not to what the dimensions actually need) -- e.g. a 512x512 DXT1 declaring `dwMipMapCount =
-    // 15`, whose valid chain is only 10 levels (levels 11-15 all decode as 1x1, so the
+    // than a texture's own dimensions support (`dds.rs` clamps the declared count to `[1, 32]`, not
+    // to what the dimensions actually need) -- e.g. a 512x512 DXT1 declaring `dwMipMapCount = 15`,
+    // whose valid chain is only 10 levels (levels 11-15 all decode as 1x1, so the
     // truncated-block-data check never fires on the ~40 trailing bytes such a file needs).
-    // Reproduced here at a fast, deterministic scale: a 4x4 base only supports 3 levels (4x4, 2x2,
-    // 1x1), but this texture's `shipped_mips` carries FOUR extra entries -- the same "keep
-    // repeating 1x1 once the pyramid bottoms out" shape a real over-declared DDS produces. Before
-    // the fix, `create_texture` passed `mip_level_count: 5` straight to
-    // `wgpu::Device::create_texture`, which wgpu rejects; this test deliberately does NOT push an
-    // error scope, matching the real `GameScene::render` -> `GpuLevel::create` production path, so
-    // an unbounded count here previously reached wgpu's default uncaptured-error handler and
-    // PANICKED THE PROCESS on this untrusted shipped-data path.
     let (device, queue) = test_device();
     let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
         .unwrap()
@@ -1507,9 +1484,7 @@ fn buffer_init_allocation_matches_wgpu_alignment_before_limit_checks() {
 
 // base texture x lightmap x 2 ---
 //
-// The shipped shaders pair an opaque base stage (`blendFunc ONE ZERO`) with a `map $lightmap`
-// stage at `blendFunc DST_COLOR SRC_COLOR`, which resolves to base*light + light*base, i.e. a 2x
-// overbright multiply. See crates/kdgame/recon/LEVEL-FORMAT.md.
+// See crates/kdgame/recon/LEVEL-FORMAT.md.
 
 /// A full-screen-ish quad carrying BOTH UV sets, sampling a flat base and a flat lightmap.
 fn lightmapped_fixture(base: [u8; 4], light: [u8; 4]) -> PreparedLevel {
@@ -1653,9 +1628,7 @@ fn offscreen_multiply_is_base_times_light_times_two() {
         "the lightmaps-off path must stay byte-identical to M2"
     );
 
-    // base * light * 2 in GAMMA space. The original is a fixed-function 8-bit DirectDraw blend, so
-    // the arithmetic runs directly on the encoded values -- which is what makes a lightmap texel of
-    // 0.5 neutral under the 2x overbright. Multiplying the linearized samples instead would crush
+    // base * light * 2 in GAMMA space. Multiplying the linearized samples instead would crush
     // mid-grey to roughly a third of its value.
     for channel in 0..3 {
         let gamma = |value: u8| f64::from(value) / 255.0;
@@ -1676,8 +1649,7 @@ fn offscreen_multiply_is_base_times_light_times_two() {
     }
 
     // The defining property of the 2x overbright: a lightmap value of 128 is NEUTRAL, leaving the
-    // base untouched. Channel 1 above is exactly that case (light = 128), and it is only true
-    // because the multiply runs in gamma space.
+    // base untouched.
     assert_eq!(light[1], 128, "channel 1 is the neutral-lightmap case");
     assert_eq!(
         lit_texel[1], base[1],
@@ -1694,11 +1666,10 @@ fn offscreen_multiply_is_base_times_light_times_two() {
     );
 }
 
-// --- M2.7 item 1: `effective_cull`/`effective_front_face` now resolve `cull back`/`cull front`
-// per placed-object ([`Floor::Unassigned`]) draw, using that draw's own majority-vote
-// `FrontFacePolarity` (`level/winding.rs`, `SHADER-RENDER-STATE.md`'s "Object-mesh winding —
-// second measurement round"), instead of the M2.2/M2.6 blanket `CullMode::None`. `general/basis`
-// (`Floor::Numbered`) keeps its own settled, polarity-independent convention unchanged. ---
+// --- M2.7 item 1: `effective_cull`/`effective_front_face` now resolve `cull back`/`cull front` per
+// placed-object ([`Floor::Unassigned`]) draw, using that draw's own majority-vote
+// `FrontFacePolarity` (`level/winding.rs`, `SHADER-RENDER-STATE.md`'s "Object-mesh winding — second
+// measurement round"), instead of the M2.2/M2.6 blanket `CullMode::None`.
 
 #[test]
 fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambiguous_geometry_two_sided(
@@ -1798,15 +1769,7 @@ fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambig
 
     // --- Half 1: a majority-polarity asset (one triangle -- its vote is trivially 100% one
     // polarity, never ambiguous) now honors `cull back` under `Floor::Unassigned` too, instead of
-    // the old blanket `CullMode::None`. Note this is NOT tested by flipping the SAME triangle's
-    // winding and comparing the two independently: `effective_front_face` deliberately picks
-    // `Cw`/`Ccw` PER ASSET so that piece's own (self-consistent) winding renders correctly --
-    // flipping one lone triangle's winding produces a SECOND, independently-consistent asset
-    // whose vote and paired front face are just as internally self-consistent as the first, so
-    // both would (correctly) still render. The actual `cull back` effect is a SINGLE fixed
-    // asset viewed from two different camera angles: its own front (outward-normal) side must
-    // render, and its back must not -- exactly the M2.2/M2.6 gap this item closes, since the old
-    // code rendered both.
+    // the old blanket `CullMode::None`.
     let object_piece = single_triangle([0, 2, 1]);
     assert!(
         visible(object_piece.clone(), Floor::Unassigned, &front_camera),
@@ -1837,15 +1800,8 @@ fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambig
         "general/basis winding-convention culling must be unaffected by M2.7 item 1"
     );
 
-    // --- Half 2: a genuinely mixed-winding asset (the recon doc's ~6.10% "Ambiguous" bucket)
-    // stays two-sided. Two triangles, translated copies of the very same shape (so both are
-    // equally camera-facing in real 3D space, occupying the left and right halves of the frame
-    // respectively) sharing the SAME stored outward normal but built with a transposed (opposite)
-    // relative vertex order -- a transposition of two vertices always flips the sign of
-    // `cross(v1-v0, v2-v0)`, so with an identical mean normal on both, their
-    // `vote_front_face_polarity` dot signs are GUARANTEED opposite: an even 1-vs-1 split, below
-    // the 90% majority threshold either way, regardless of which absolute winding this camera
-    // pose happens to treat as clockwise.
+    // --- Half 2: a genuinely mixed-winding asset (the recon doc's ~6.10% "Ambiguous" bucket) stays
+    // two-sided.
     let mixed_piece = RenderPiece {
         name: "mixed-winding".into(),
         positions: vec![
@@ -1900,9 +1856,6 @@ fn small_flame_def() -> EffectDef {
 }
 
 /// The `fixture()` level with one `small_flame` burning between the camera and its triangle.
-///
-/// `alpha_test` is a parameter because the shipped materials disagree about it (only `smoke` has
-/// one) and because it is the cheapest way to prove the per-material uniform reaches the shader.
 fn fixture_with_fire(alpha_test: Option<f32>) -> PreparedLevel {
     // Opaque white, so the only thing the frame's added light can come from is the particle
     // colours: `FireSystem` emits `(a, 0.7a, 0.5a, a)`.
@@ -1941,11 +1894,6 @@ fn fixture_with_fire(alpha_test: Option<f32>) -> PreparedLevel {
 }
 
 /// Fire particles actually reach the framebuffer, and being additive they only ever ADD light.
-///
-/// The same level is rendered twice, once with its particle system and once without, with nothing
-/// else changed. This is the gate that separates "the pass ran" from "the quads were built and then
-/// thrown away by a depth test, a blend state or a zero colour" -- the failure a capture looked at
-/// by eye does not catch.
 #[test]
 fn fire_particles_add_light_to_the_frame_and_never_subtract_it() {
     let (device, queue) = test_device();
@@ -1999,10 +1947,7 @@ fn fire_particles_add_light_to_the_frame_and_never_subtract_it() {
         "fire changed only {brighter} pixels of 4096 -- the pass is not reaching the framebuffer"
     );
 
-    // One more frame, at ten seconds -- several times `small_flame`'s 1.8s `LifeTime`. The
-    // simulation is advanced by the pass itself, so a pass that asked for `sprites(now)` without
-    // calling `update(now)` first would find every particle long past the end of its life and
-    // faded to nothing, and this frame would come out identical to the particle-free one.
+    // One more frame, at ten seconds -- several times `small_flame`'s 1.8s `LifeTime`.
     let late = render_frames(
         &device,
         &queue,
@@ -2043,10 +1988,7 @@ fn brightness_difference(lit: &[[u8; 4]], unlit: &[[u8; 4]]) -> (usize, usize) {
 
 /// The material's `alphaFunc` threshold reaches the shader.
 ///
-/// Same systems, same blend, same texture -- only the alpha test differs. `1.0` keeps nothing (the
-/// test is "keep when `alpha > threshold`" and a particle's alpha never exceeds one), so the frame
-/// must come out byte-identical to the one with no particles at all. If the uniform were ignored,
-/// this frame would be the lit one from the test above.
+/// Same systems, same blend, same texture -- only the alpha test differs.
 #[test]
 fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
     let (device, queue) = test_device();
@@ -2085,12 +2027,6 @@ fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
 /// Device gate: `GpuLevel::set_grid_overlay` + `render` actually build and submit the
 /// tactical hex overlay pass through a real `wgpu` device without a validation error, and
 /// `GpuLevel::grid_stats` reports the hex counts the pushed [`GridOverlayLayers`] describes.
-///
-/// Nothing before this test exercised `PreparedLevel::with_grid_materials`, the `merge` branch
-/// that carries `grid_materials` forward, `grid_layer_setup`, `GridPass::create`, or the
-/// buffer-growth path in `GridLayer::update` against a real device at all -- the grid_pass.rs unit
-/// tests are deliberately GPU-free (pure geometry), and the corpus test only checks that materials
-/// RESOLVE, not that a device accepts the pipelines/buffers built from them.
 #[test]
 fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
     let (device, queue) = test_device();
@@ -2146,12 +2082,9 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
     );
 }
 
-/// Device gate: пятый слот пасса меток (`purewhite`, контуры зон
-/// видимости `sub_443FA0`) реально собирается, заливается через
-/// [`GpuLevel::set_visibility_contours`] + `render` и рисуется без wgpu-ошибок валидации;
-/// [`GpuLevel::contour_stats`] считает отрезки ([`ContourStroke`]). Синтетический
-/// непрозрачный материал (`purewhite` без `blendfunc`) — то же tolerant-правило, что и у
-/// гекс-теста выше.
+/// Device gate: пятый слот пасса меток (`purewhite`, контуры зон видимости `sub_443FA0`) реально
+/// собирается, заливается через [`GpuLevel::set_visibility_contours`] + `render` и рисуется без
+/// wgpu-ошибок валидации; [`GpuLevel::contour_stats`] считает отрезки ([`ContourStroke`]).
 #[test]
 fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_errors() {
     use kdgame::level::grid_pass::ContourStroke;
@@ -2220,13 +2153,7 @@ fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_error
 
 /// The interface overlay really reaches the framebuffer — pictures AND glyphs.
 ///
-/// This is the pass that puts the widget engine on the screen. The assertion is deliberately
-/// end-to-end rather than a unit test of `UiPass`: the whole point of the pass is that it survives
-/// `GpuLevel::render`'s present blit, which CLEARS its attachment — an overlay placed even one
-/// statement earlier would be wiped and every unit test would still pass.
-///
-/// The screen is synthetic, not shipped: this test must run wherever the GPU does, and the corpus
-/// gates for the real tables and fonts are `tests/interface_corpus.rs` and `tests/model_font.rs`.
+/// This is the pass that puts the widget engine on the screen.
 #[test]
 fn the_interface_overlay_lands_on_the_frame_after_the_present_blit() {
     use kdgame::level::ui::{UiBuilder, UiResources};
@@ -2362,14 +2289,9 @@ label\ttext\t0,0,64,8\t\t\tsolid\t16777215\txxxxxxxx\tleft|top\r\n";
 
 /// M8 block 9: the hidden-movement curtain really BLACKS THE FRAME.
 ///
-/// `HiddenMovementScreen`'s render slot opens with `device->Clear(0, 0, D3DCLEAR_TARGET,
-/// dwColor = 0, 1.0f, 0)` (`sub_474CC0`, disassembled in `crate::logic::hidden_movement_screen`),
-/// so during a computer side's turn the player sees the backdrop on black and NOT the world. The
-/// backdrop is 640x480 and every window is bigger, so this is not cosmetic: without the clear the
-/// level shows around the picture and the whole point of the screen is lost.
-///
-/// Measured in pixels rather than eyeballed — the assertion is "every channel is exactly zero",
-/// which no shade of the fixture's own dark-navy clear can pass.
+/// `HiddenMovementScreen`'s render slot opens with `device->Clear(0, 0, D3DCLEAR_TARGET, dwColor =
+/// 0, 1.0f, 0)` (`sub_474CC0`, disassembled in `crate::logic::hidden_movement_screen`), so during a
+/// computer side's turn the player sees the backdrop on black and NOT the world.
 #[test]
 fn the_curtain_clears_the_whole_frame_to_black() {
     let (device, queue) = test_device();
@@ -2428,11 +2350,9 @@ fn the_curtain_clears_the_whole_frame_to_black() {
 
 /// The colour key really removes a picture's background.
 ///
-/// `SurfaceMgr::Load` installs `DDCKEY_SRCBLT` with green|blue and no red — pure cyan
-/// (`sub_4BC680` @ `0x4BC80D`, disassembled in `level/ui.rs`), and 300 of the 774 shipped 24-bit
-/// interface TGAs are more than 15% exactly that colour. Without the key the HUD frame is a solid
-/// cyan slab over the whole bottom-left of the screen, which is precisely the failure this test
-/// exists to catch.
+/// `SurfaceMgr::Load` installs `DDCKEY_SRCBLT` with green|blue and no red — pure cyan (`sub_4BC680`
+/// @ `0x4BC80D`, disassembled in `level/ui.rs`), and 300 of the 774 shipped 24-bit interface TGAs
+/// are more than 15% exactly that colour.
 #[test]
 fn a_cyan_texel_is_not_drawn_at_all() {
     use kdgame::level::ui::{UiBlend, UiFrame, UiQuad, UiTexture};

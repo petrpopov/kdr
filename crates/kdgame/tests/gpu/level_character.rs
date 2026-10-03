@@ -31,10 +31,6 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// The level the two per-KIND dedup measurements below run on: it has to seat enough REPEATED
 /// bodies for the sharing to show, and enough ARMED ones for the prop half to mean anything.
-/// `prison` seats 26 bodies at phase 0, most of them `police`/`police_n`/`police_w` rows drawing
-/// from the same `(~ …)` weapon set. `h_house`, this file's usual corpus level, seats 17 bodies
-/// and arms 6 of them -- it stopped being a dedup showcase when the loader stopped seating
-/// EMPTY-phase rows, which are `spawnz`'s alone (`level::scene::load_population`'s own doc).
 const DEDUP_LEVEL: &str = "prison";
 
 /// Whether `point` lies within `obb` (any orientation), with a small `margin` for float slop --
@@ -97,10 +93,6 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
     // the SAME phase `GameScene::load` resolves (the default `0`) -- the seed does not matter for a
     // COUNT (hex occupancy/quantity bookkeeping never touches the RNG), only for which arc/item a
     // body's `direction`/equipment cells draw.
-    //
-    // ONE pass. A second one at `phase == -1` used to run alongside it, here and in the loader;
-    // `-1` is `spawnz`'s own selector for EMPTY-phase rows, not a level-load sentinel
-    // (`logic::spawn_runtime::phase_matches`' own doc).
     let grid = {
         let bytes = assets.grid_bytes("h_house").expect("h_house.grid");
         Grid::parse("h_house", &bytes).expect("h_house.grid parses")
@@ -115,10 +107,7 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
         .filter(|body| body.section == Section::People)
         .count();
     // M4 phase 3: `Section::Vehicles` bodies render too, through the `tech.txt` -> `vehicle name`
-    // -> `species/vehicle.txt` join (`logic::people`'s module doc). At phase 0 h_house seats 2 of
-    // them (`patrol_drone`, `ceil(2 * 0.8) == 2`); the other three -- `patrol_drone_1` and the two
-    // `armored_vechicle` -- sit on empty-phase rows only `spawnz` may place. The count is asserted
-    // separately so a regression that silently drops tech again cannot hide inside the total.
+    // -> `species/vehicle.txt` join (`logic::people`'s module doc).
     let expected_vehicle_bodies = all_placed
         .iter()
         .filter(|body| body.section == Section::Vehicles)
@@ -134,9 +123,7 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
     );
 
     // Every placed body's position: a real `.grid` hex center (verbatim, not just "nearby"), and
-    // inside the level's own bounds. Mutation coverage: dropping the world-space translation, or
-    // hardcoding `[0, 0, 0]` instead of the zone's hex, both fail this (bit-exact hex-center
-    // membership almost never survives either mutation by accident).
+    // inside the level's own bounds.
     let hex_centers = hex_center_bits(&grid);
     let mut distinct_positions = std::collections::BTreeSet::new();
     for character in prepared.characters.iter() {
@@ -166,23 +153,10 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
     );
 }
 
-/// End-to-end regression net for a VISIBLE hex collision: at campaign phase 2 (or 3) `h_house`'s
-/// `specops` entry (zone `mercenaries`, 4 bodies) and its `mercenaries` entry (phase `2.3`, the
-/// SAME zone, 4 bodies) both want the identical 4 hexes -- both `Section::People` bodies that DO
-/// render, unlike the `h_house`/`lift` pairs `oracle/KNOWN_DIVERGENCES.md` recorded as invisible.
 /// Independent hex occupancy put them on top of each other; the shared `Occupancy`
 /// (`level::scene::load_population`, which the squad landing draws from as well) makes the loser
 /// report `NoSpace` and not appear, per the task's own "a body that no longer fits does not appear
 /// at all" rule.
-///
-/// **Since 2026-08-18 the two entries no longer even meet at load**: `specops` sits on an
-/// EMPTY-phase row, which only `spawnz` may place, so a phase-2 load seats `mercenaries` into a
-/// free zone. The collision returns the moment `PoL::SpawnAct` spawns `specops` onto the live map,
-/// and it is the same `Occupancy` that has to answer for it then -- which is why this gate stays.
-///
-/// Measured roster at phase 2: **18** `Section::People` bodies (`bartolomiu`, five `controller*`,
-/// four `mercenaries`, seven civilians) plus **2** `Section::Vehicles` (`patrol_drone`,
-/// `ceil(2 * 0.8)`). It was 30 while the loader also ran the empty-phase pass.
 #[test]
 fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
     let assets = Rc::new(Assets::new(game_dir()));
@@ -331,16 +305,10 @@ fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
     assert_eq!(index_count, expected_indices);
 }
 
-/// Measurement for the M4.6 report: how much the per-KIND dedup (`oracle/KNOWN_DIVERGENCES.md`'s
-/// M4.6 entry) actually saves, printed as "naive" (what a per-BODY-not-per-kind design would have
-/// built: one texture/bind-group/pipeline-slot per body per piece) vs. "actual" (what this port
-/// really builds: one per KIND per piece, shared by every body of that kind).
-/// `cargo test -p kdgame --release --test level_character -- --nocapture` to see the numbers.
-///
-/// Measured on `prison`, not `h_house`: `character_kinds` counts PROP meshes too, so a level needs
-/// enough repeated bodies for the sharing to outweigh them. At phase 0 `h_house` seats 17 bodies
-/// against 18 kinds -- it lost the roster that made it a dedup showcase when the loader stopped
-/// seating empty-phase rows (`level::scene::load_population`'s own doc).
+/// Measurement for the M4.6 report: how much the per-KIND dedup actually saves, printed as "naive"
+/// (what a per-BODY-not-per-kind design would have built: one texture/bind-group/pipeline-slot per
+/// body per piece) vs. "actual" (what this port really builds: one per KIND per piece, shared by
+/// every body of that kind).
 #[test]
 fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
     let assets = Rc::new(Assets::new(game_dir()));
@@ -389,13 +357,6 @@ fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
 /// The measurement M4 phase B's whole placement rests on: **every** prop a `weapons.txt`
 /// `hold_model` names is a ONE-BONE mesh whose bone is `Bip01 R Hand` -- the same bone `sub_444CB0`
 /// hardcodes as the attachment point -- with a single, full-weight influence per vertex.
-///
-/// That is what makes `SkinMesh::rest_positions` the right unposed geometry for a prop: the
-/// vertices are already authored in the wielder's hand-bone space, so `objWorld ∘ boneMatrix`
-/// applied to them is the entire chain, with no prop skeleton to pose and no bind pose to invert.
-/// Measured over the shipped tree (all 49 distinct `hold_model` cells, resolved through the overlay
-/// index): 49/49 parse, 49/49 one bone, 49/49 that bone. A shipped file that broke any of those
-/// would change the shape of the feature, not just its numbers -- hence a test, not a comment.
 #[test]
 fn every_shipped_weapon_prop_is_a_one_bone_bip01_r_hand_mesh() {
     let assets = Assets::new(game_dir());
@@ -544,13 +505,6 @@ fn a_placed_tech_body_draws_the_model_its_species_row_names() {
 /// A shipped level actually arms its population: bodies carry a resolved `held_kind`, and those
 /// props are DEDUPLICATED into far fewer kinds than there are armed bodies -- the "49 models for
 /// 434 bodies" budget, in miniature, on a level that can be checked without loading all 31.
-///
-/// The dedup half is the load-bearing assertion: nothing else in this suite would notice a
-/// regression that gave every armed body its own copy of the same weapon mesh and texture.
-///
-/// [`DEDUP_LEVEL`] rather than `h_house` for the same reason as
-/// [`a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings`]: at phase 0 `h_house`
-/// arms 6 bodies, too few for either half to mean anything.
 #[test]
 fn a_shipped_level_arms_its_population_from_deduplicated_prop_kinds() {
     let assets = Rc::new(Assets::new(game_dir()));
@@ -565,8 +519,7 @@ fn a_shipped_level_arms_its_population_from_deduplicated_prop_kinds() {
     let distinct: std::collections::BTreeSet<usize> = armed.iter().copied().collect();
 
     // What the feature actually costs on the GPU, split the way it is paid: everything except the
-    // per-body staging buffer is shared per KIND. `cargo test -p kdgame --release --test
-    // level_character -- --nocapture` prints it.
+    // per-body staging buffer is shared per KIND.
     let prop_textures: std::collections::BTreeSet<usize> = distinct
         .iter()
         .flat_map(|kind| {

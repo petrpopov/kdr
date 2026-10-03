@@ -5,13 +5,9 @@ use crate::common::game_dir;
 use crate::common::shipped_corpus;
 use kdgame::level::shader::{BlendMode, MaterialState, ShaderFile, StageTexture, TcGen};
 
-/// Pinned per-bucket expectations for
-/// [`extracts_material_state_for_every_definition_in_all_45_shipped_shader_files`], re-measured
-/// against the port's own parser (not a documented table copied on trust — see
-/// `docs/superpowers/plans/2026-07-28-kdgame-m2.2-draw-state.md`'s "Measured keyword universe"
-/// section for the crude-text-scan table this supersedes). A future change that collapses these
-/// buckets (e.g. every blend becoming `Opaque`, or `nolightmap` losing its 421 materials) must fail
-/// this test loudly instead of only changing printed output.
+/// A future change that collapses these buckets (e.g. every blend becoming `Opaque`, or
+/// `nolightmap` losing its 421 materials) must fail this test loudly instead of only changing
+/// printed output.
 const EXPECTED_BLEND_HISTOGRAM: &[(&str, usize)] = &[
     ("blend(InvDstColor,One)", 3),
     ("blend(InvSrcAlpha,SrcAlpha)", 7),
@@ -91,8 +87,7 @@ fn collect_shader_files(
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("shader"))
             // Шейдер уровня называется по уровню: `Shaders/h_sandbox.shader` — файл ПЕСОЧНИЦЫ,
             // которую разработчик держит на диске для ручного теста, а `._*.shader` — метаданные
-            // macOS. Числа этого файла (45 физических шейдеров, гистограммы на 3603 материала)
-            // меряют ШИПНУТЫЙ корпус, поэтому в него ни то ни другое не входит.
+            // macOS.
             && shipped_corpus::is_shipped_path(&path)
         {
             let relative = path.strip_prefix(root).expect("descendant of overlay root");
@@ -100,8 +95,6 @@ fn collect_shader_files(
             let physical = fs::canonicalize(&path)
                 .unwrap_or_else(|error| panic!("cannot canonicalize {}: {error}", path.display()));
             // The final game-root overlay contains the unpacked roots beneath it.
-            // Canonical-path indexing records every physical source only once while
-            // retaining the higher-priority logical mapping below.
             corpus
                 .physical
                 .entry(physical.clone())
@@ -234,9 +227,8 @@ fn every_effective_shipped_shader_parses_with_explicit_first_definition_policy()
         }
     }
 
-    // ShaderFile retains every duplicate and its public lookup chooses the first
-    // source-order definition.  Collisions are therefore a reported corpus fact,
-    // not a HashMap overwrite hidden by the gate.
+    // ShaderFile retains every duplicate and its public lookup chooses the first source-order
+    // definition.
     for (normalized, origins) in &collisions {
         println!(
             "shader_collision name={normalized:?} origins={origins:?} policy=first-source-wins"
@@ -423,8 +415,6 @@ fn extracts_material_state_for_every_definition_in_all_45_shipped_shader_files()
     assert_eq!(modulate_opaque_fallback, 2);
     // Zero shipped occurrences of an unmodeled `blendfunc`/`cull`/`alphaFunc` argument today; only
     // the `TipLayer` selected stage's `depthfunc always` (`Shaders.sys/tip.shader`) is unmodeled.
-    // If any of the first three go nonzero, a newly-added or newly-noticed shipped directive needs
-    // a real decision, not a silent opaque/none/no-test fallback.
     assert_eq!(unmodeled_blend, 0);
     assert_eq!(unmodeled_cull, 0);
     assert_eq!(unmodeled_alpha_test, 0);
@@ -450,10 +440,7 @@ const EXPECTED_LIGHTMAP_STAGE_INDEX_HISTOGRAM: &[(usize, usize)] =
     &[(0, 2), (1, 1982), (2, 759), (3, 33)];
 /// Top stage-sequence patterns by frequency, by [`BlendMode`]-level signature (see
 /// `stage_pattern_signature`), measured directly against the real corpus through
-/// `ShaderDef::stage_list`. `blend(SrcAlpha,InvSrcAlpha)(map) -> ...(lightmap)` reads 79 here
-/// against the census's raw-text "58": `blendfunc blend` shorthand stages (case-sensitive-distinct
-/// in the census's raw text) classify to the same [`BlendMode`] as a literal `src_alpha
-/// inv_src_alpha` and join this bucket.
+/// `ShaderDef::stage_list`.
 const EXPECTED_TOP_PATTERNS: &[(&str, usize)] = &[
     ("opaque(map) -> blend(DstColor,SrcColor)(lightmap)", 1879),
     (
@@ -663,22 +650,7 @@ fn folded_fast_path_covers_the_dominant_pattern_and_excludes_reflection_bearing_
     // (1878/1879 by this test's `BlendMode`-level classification, see `EXPECTED_TOP_PATTERNS`
     // above) -- because every reflection-bearing pattern that used to collapse into the fold
     // (patterns #2/#5/#13/#14 and their smaller siblings) now has 3+ real stages and falls out of
-    // it. `general_multipass` grows by the same 474 definitions (558 -> 1058, including the
-    // 382-definition base+reflection+lightmap pattern, which now draws its reflection layer for
-    // real) plus pattern #17's 10 base+reflection-with-no-lightmap materials, which used to
-    // degenerate to a single remaining stage (`single_or_none`) once their reflection stage was
-    // dropped and now keep both of their real stages. `single_or_none` shrinks correspondingly
-    // (692 -> 666, losing exactly those materials whose ONLY non-reflection stage previously made
-    // them look single-stage).
-    //
-    // Extends `folds_to_lightmap_pair` to also exclude a pair where either stage carries
-    // dynamic state (`rgbGen`/`alphaGen` wave/vertex, dynamic `tcMod`, `zbias`) -- the folded
-    // fast path has nowhere to put a per-frame evaluation. Measured: 11 definitions that used to
-    // fold now have dynamic state on one of their two stages (e.g. a `rgbGen wave`/`tcMod
-    // rotate`-carrying base or lightmap stage), so `folded` drops again, 1879 -> 1868, and
-    // `general_multipass` grows by the same 11, 1058 -> 1069; `single_or_none` is unaffected (a
-    // single-stage animated material is a SEPARATE `scene.rs` routing decision, not something this
-    // corpus-wide `stage_list().stages.len()` classification observes).
+    // it.
     assert_eq!(folded, 1868);
     assert_eq!(general_multipass, 1069);
     assert_eq!(single_or_none, 666);
@@ -708,11 +680,7 @@ fn alpha_test_bucket(alpha_test: Option<f32>) -> String {
 }
 
 // --- M2.5 Chunk 1 design doc §3 cross-check: `surfaceparam nolightmap` must never carry a
-// `$lightmap` stage. This is the load-bearing assumption behind splitting the renderer into "the
-// folded fast path draws every lightmapped material" and "a `nolightmap` material never
-// needs a lightmap stage at all" -- if the corpus ever contradicted it, the split in `gpu.rs`/
-// `scene.rs` would silently drop a real lightmap layer for a `nolightmap`-tagged material. Per the
-// task instructions: if this ever finds a violation, it must fail loudly, not proceed quietly.
+// `$lightmap` stage.
 #[test]
 fn no_nolightmap_material_carries_a_lightmap_stage() {
     let base = game_dir();

@@ -176,11 +176,6 @@ fn h_house_shadow_count_matches_the_placed_population() {
 /// value can be recomputed independently without replaying the level's own spawn RNG or its body's
 /// real world placement/rotation -- neither of which affects the measured SIZE, only where the
 /// resulting quad sits, module doc's translation-invariance point).
-///
-/// The clip pool handed to `SkinPass` is trimmed to exactly `h_house`'s first placed body's FIRST
-/// clip (a length-one pool), so there is no ambiguity about which clip plays regardless of RNG
-/// seed -- `SkinPass`'s own re-pick logic (`skin_pass.rs`'s module doc) always resolves
-/// `rng.next_below(1) == 0`.
 #[test]
 fn a_real_characters_shadow_extents_match_independently_recomputed_projection() {
     let assets = Rc::new(Assets::new(game_dir()));
@@ -294,15 +289,8 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
     );
 
     // Pinned regression guard, measured once against the real corpus (not merely self-consistent
-    // with the independent recomputation above, which would not catch a bug shared by both --
-    // e.g. a wrong `LIGHT_DIR` sign that both this test and `ShadowPass` happened to use). A looser
-    // tolerance than the self-consistency check above, since this one is only meant to catch a
-    // change an order of magnitude bigger than `f32` noise.
-    //
-    // Re-measured for M4.9 (`fix/kdgame-idle-behaviour`): `character.clip_pool` used to be
-    // `h_house`'s first placed body's `Lazy` cell (M4.6's shape); it is now that body's `Stay`
-    // cell instead (`crate::level::gpu::PlacedCharacterInstance::clip_pool`'s own doc) -- a
-    // genuinely different real clip, so a genuinely different real silhouette, not a bug.
+    // with the independent recomputation above, which would not catch a bug shared by both -- e.g.
+    // a wrong `LIGHT_DIR` sign that both this test and `ShadowPass` happened to use).
     assert!(
         (half_u - 0.5368).abs() < 0.01,
         "half_u drifted from its measured value: {half_u}"
@@ -332,10 +320,7 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
 }
 
 /// Every placed body of several real maps, through the real `ComplexShadow` rasterizer: nobody may
-/// panic, produce a `NaN` quad, or come out with a blank silhouette. Blankness is the interesting
-/// half -- a silhouette that rasterizes to nothing is exactly what a broken projection, a wrong
-/// winding rule or an empty triangle stream produces, and it would be invisible to the
-/// quad-geometry assertions the tests above make.
+/// panic, produce a `NaN` quad, or come out with a blank silhouette.
 #[test]
 fn every_body_on_every_sampled_map_rasterizes_a_non_empty_silhouette() {
     let (device, queue) = test_device();
@@ -364,8 +349,7 @@ fn every_body_on_every_sampled_map_rasterizes_a_non_empty_silhouette() {
         let (mut skin_pass, mut shadows) =
             population_passes(&device, &queue, &camera_layout, prepared, &texture);
         // The rasterized texels are not kept on the CPU by default (`ShadowPass::silhouette`'s own
-        // doc): a rendering frame uploads each layer and forgets it. This test reads them, so it
-        // has to ask for them BEFORE the update that rasterizes them.
+        // doc): a rendering frame uploads each layer and forgets it.
         shadows.capture_silhouettes(true);
         skin_pass.update(&queue, 0.0);
         shadows.update(&queue, &skin_pass, 0.0);
@@ -423,10 +407,7 @@ fn every_body_on_every_sampled_map_rasterizes_a_non_empty_silhouette() {
 /// `ShadowPass::update` writes ONE array layer per rebuilt body instead of re-uploading the whole
 /// array (`shadow_pass.rs`'s `upload_layer`), which is only correct if each of those writes
 /// addresses the right LAYER -- something no CPU-side assertion can see, since the staging buffer
-/// is the same 16 KiB for every body. This copies the real texture back off the device and holds
-/// every layer to the body whose silhouette was rasterized into it; getting the layer index wrong
-/// (e.g. writing every body into layer 0) leaves every layer but one blank, and every body but one
-/// shadowless on screen.
+/// is the same 16 KiB for every body.
 #[test]
 fn each_bodys_silhouette_lands_in_that_bodys_own_texture_layer() {
     let (device, queue) = test_device();
@@ -530,11 +511,6 @@ fn light_basis_axes_are_not_degenerate() {
 /// Тень проецируется на землю под телом, и землю надо брать из ЖИВОГО положения тела, а не из
 /// слепка расстановки: `[ДИЗ]` `sub_43F230` каждую пересборку спрашивает высоту у ландшафта под
 /// текущей точкой владельца (`sub_40E580`), никакого слепка у тени нет.
-///
-/// Замер: подвинуть тело ВВЕРХ (как будто оно забежало по ступеням) и потребовать, чтобы плоскость
-/// его тени поднялась ровно на столько же. До правки квад оставался на высоте клетки, где тело
-/// заспавнилось, — при `LIGHT_DIR.z` это уводит тень из-под ног примерно на 1.4 единицы по
-/// горизонтали на каждую единицу подъёма, то есть визуально она исчезает.
 #[test]
 fn a_shadow_follows_the_body_that_climbed_to_another_height() {
     let (device, queue) = test_device();

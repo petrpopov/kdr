@@ -1,22 +1,12 @@
 //! Corpus gate for the widget engine: parse EVERY shipped `Scripts/interface` table and assert
 //! measured totals.
 //!
-//! A synthetic test proves the parser reads what the test author wrote down. This one proves it
-//! reads what the game ships — and the numbers below are measurements, not expectations: if a
-//! future change loses a widget class, drops a polygon or stops resolving a tip, the count moves
-//! and this fails.
-//!
-//! The corpus is in TWO directories, and the project's own notes have been wrong about that:
-//!
-//! * `Data_unpacked/kdr_scripts/Scripts/interface` — 43 files, KDR's own;
-//! * `Data_unpacked/datavz/Scripts/Interface` — 33 more, from the stock game underneath.
+//! A synthetic test proves the parser reads what the test author wrote down.
 //!
 //! They do not overlap by name, but they are NOT one homogeneous set: 15 of the `datavz` files use
 //! an older `Lagoon Name | Lagoon Class | Left | Top | …` schema that `sub_48B4D0` cannot read at
 //! all, and 12 files across both are auxiliary tables with their own shapes (`Tips.txt`,
 //! `Flags.txt`, `InventorySlots.txt`, `Cursors.txt`, …). 49 are screens.
-//!
-//! Env-gated: without the proprietary data the whole file skips.
 
 use crate::common::game_dir;
 use kdgame::logic::interface::{Body, InterfaceError, Link, Screen, Table, WidgetKind};
@@ -202,8 +192,7 @@ fn a_static_row_supplies_exactly_as_many_pictures_as_static_states_promises() {
     assert_eq!(promised, 304, "pictures promised by static_states");
     // 56 of those promises are empty cells -- rows that ask for 11 or 12 states in files whose
     // header stops at `static_image3`. The original hits the same wall: `sub_48BA10` builds the
-    // column name with `sprintf("%s%d", ...)`, the lookup fails, and it loads nothing. Pinned so
-    // a future "fix" that invents pictures here shows up as a diff.
+    // column name with `sprintf("%s%d", ...)`, the lookup fails, and it loads nothing.
     assert_eq!(
         blank, 56,
         "promised static_image<k> columns that are not there"
@@ -455,9 +444,7 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
     let Some(survey) = survey() else {
         return;
     };
-    // Probe every widget at the top-left corner of its own bounding box. A rectangle answers; a
-    // polygon need not, and neither need a widget that sticks out of a polygon SHEET -- and both
-    // exceptions are named below rather than waved away.
+    // Probe every widget at the top-left corner of its own bounding box.
     let mut probed = 0usize;
     let mut missed = Vec::new();
     for screen in &survey.screens {
@@ -494,8 +481,7 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
 
     // The three misses that are NOT polygons are the interesting ones: on the three screens whose
     // SHEET is a polygon, some rectangular widgets hang outside that outline, and `sub_4BAA50`
-    // rejects the point at the screen before it ever looks at a child. Not a parser bug -- the
-    // shipped data really is shaped like that.
+    // rejects the point at the screen before it ever looks at a child.
     for name in [
         "DatabaseSheet/section",
         "JournalSheet/entry_number",
@@ -522,10 +508,9 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
 /// W2 спеки script-coverage: звуковые колонки виджетов — корпус-гейт проводки
 /// `button_sound_*`/`static_sound_click` в хотспоты меню.
 ///
-/// Все числа — измерения по 43 листам `kdr_scripts/Scripts/interface` (половина `datavz`
-/// звуковых колонок не несёт). Каждое непустое имя обязано быть `effect`-блоком шипнутого
-/// `interface.seng` — так кнопка зовёт звук по имени блока (`sub_48AF60` → `sub_4BD680`),
-/// и опечатка в листе осталась бы навсегда неслышной, если бы этот тест её не ловил.
+/// Каждое непустое имя обязано быть `effect`-блоком шипнутого `interface.seng` — так кнопка зовёт
+/// звук по имени блока (`sub_48AF60` → `sub_4BD680`), и опечатка в листе осталась бы навсегда
+/// неслышной, если бы этот тест её не ловил.
 #[test]
 fn widget_sound_columns_come_out_at_their_shipped_counts() {
     let Some(survey) = survey() else {
@@ -604,14 +589,7 @@ fn widget_sound_columns_come_out_at_their_shipped_counts() {
 
 /// The shipped HUD really becomes a draw list, at a resolution it was not authored for.
 ///
-/// This is the corpus gate for the DRAWING half. Everything it asserts is a measurement over
-/// `Scripts/interface/GameScreen.txt` and the real `pictures/interface/GameScreen/*.tga`:
-///
-/// * the anchor moves the two frames onto the two corners of a 1280x720 window and nowhere else;
-/// * every picture the table names decodes, and the count is exact;
-/// * the shipped HUD at its constructed state draws exactly its two frames — 20 of its 35
-///   `static` rows leave `static_image0` blank, so state 0 is genuinely nothing;
-/// * `Static::SetState` to a state whose column IS filled makes that picture appear.
+/// This is the corpus gate for the DRAWING half.
 #[test]
 fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
     use kdgame::level::ui::{screen_assets, UiBuilder, UiResources};
@@ -700,9 +678,7 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
     );
     let frame = builder.finish();
     // The HUD as its constructor leaves it: the two frames plus the three widgets that DO name a
-    // state-0 picture (`reload`, `up_arrow`, `down_arrow`). Every other row is a `static` whose
-    // `static_image0` column is empty -- the game fills those by calling `SetState` once a soldier
-    // is selected -- or a `text` with an empty `text_text`.
+    // state-0 picture (`reload`, `up_arrow`, `down_arrow`).
     assert_eq!(frame.counts(), (5, 0));
     assert_eq!(frame.textures.len(), 5);
     let drawn: Vec<&str> = frame
@@ -750,10 +726,9 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
 /// M8 block 4: the four shipped sheets become a LIVING `GameScreen` — `sub_461C70` and every
 /// setter the running game calls on what it built.
 ///
-/// The previous test proves the HUD becomes pictures. This one proves the pictures MOVE: a body
-/// with a weapon lights its own buttons, fills its own numbers and puts an icon in the frame, and
-/// with nothing selected the whole panel greys out again — the two halves of `sub_571D00` and
-/// `sub_56BEC0`.
+/// This one proves the pictures MOVE: a body with a weapon lights its own buttons, fills its own
+/// numbers and puts an icon in the frame, and with nothing selected the whole panel greys out again
+/// — the two halves of `sub_571D00` and `sub_56BEC0`.
 #[test]
 fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     use kdgame::level::hud::{Hud, HudHit, HudState, MonitorRow, PortraitState, SelectedBody};
@@ -924,10 +899,8 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     // ...and the first person monitor is at the top-left, `left_top` throughout.
     assert_eq!(hud.hit_test(30, 25), Some(HudHit::Monitor(0)));
 
-    // The pane's sheet SLIDES — half-drawn shifts it down by `265 − 132 = 133`
-    // (`sub_467620`), and its own left-hand arrows ride with it. On the shipped sheet,
-    // `message_scroll_down` is `246..261 × 293..315`: shifted that is screen `886..901 ×
-    // 666..688` at this window size, and nothing of `GameScreen`'s own covers the spot.
+    // The pane's sheet SLIDES — half-drawn shifts it down by `265 − 132 = 133` (`sub_467620`), and
+    // its own left-hand arrows ride with it.
     hud.sync(&HudState {
         messages: vec!["строка".to_owned()],
         message_extent_px: 132,
@@ -961,10 +934,6 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
 }
 
 /// Экран героя на ШИПНУТОМ `InventoryScreen.txt` ≙ блок виджета `move` в `sub_46D580`.
-///
-/// Вне боя лист персонажа прячет только ТЕКУЩИЕ очки действия (`---/%0.3d` << max), в бою пишет
-/// оба (`%0.3d/%0.3d`). ⚠️ С монитором бойца это НЕ совпадает — там вне боя маскируются оба — и
-/// расхождение воспроизводится как есть.
 #[test]
 fn the_shipped_hero_screen_masks_only_the_current_movepoints_out_of_combat() {
     use kdgame::level::scene::set_hero_move;
@@ -1007,16 +976,6 @@ fn the_shipped_hero_screen_masks_only_the_current_movepoints_out_of_combat() {
 
 /// M8 block 9: the shipped hidden-movement curtain, end to end on the real table and the real
 /// `.tga` files.
-///
-/// Every number here is a measurement of `Scripts/interface/HiddenMovementScreen.txt` and the
-/// eight backdrops beside it, and each guards a specific way the port could drift:
-///
-/// * the sheet is `0,0,640,480` and the bar `172,437,625,452` — 453 pixels of full width, which is
-///   the denominator of every progress reading;
-/// * `static_states = 12` under THIRTEEN filled `static_image` columns, so the thirteenth entry is
-///   never loaded (recon report §5, UNRESOLVED-6) and `half` is 6 either way;
-/// * the lower half is NOT all-civilian: `back_e`/`back_e0` sit inside it. That is the shipped
-///   data's own defect and the port must reproduce it rather than tidy it.
 #[test]
 fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
     use kdgame::logic::hidden_movement_screen::{HiddenMovementScreen, BACKGROUND, PROGRESS};
@@ -1141,12 +1100,6 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
 
 /// `Assets::screen_file` must reach BOTH interface directories, and this is the test that would
 /// have caught the reason `PanicScreen` looked missing.
-///
-/// The loader used to join `Data_unpacked/kdr_scripts/Scripts` unconditionally, so the 33 sheets
-/// that only exist in the `datavz` overlay were unreachable through it — including
-/// `PanicScreen.txt`, on which `HANDOFF.md` had `FormMgr::enter_panic` blocked with "there is no
-/// `PanicScreen.txt` in the KDR packs; first find out what KDR replaces it with". Nothing replaces
-/// it: `datavz/Scripts/Interface/PanicScreen.txt` is right there, under a capital `I`.
 #[test]
 fn screen_file_resolves_both_interface_overlays_including_the_datavz_only_ones() {
     let base = game_dir();
