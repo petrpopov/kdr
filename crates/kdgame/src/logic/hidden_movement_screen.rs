@@ -1,15 +1,11 @@
-//! M8 block 9 — the hidden-movement CURTAIN: `HiddenMovementScreen` plus the form machine that
-//! raises and lowers it.
+//! ЗАНАВЕС скрытого движения: `HiddenMovementScreen` и автомат форм, который его поднимает и опускает.
 //!
-//! [`super::hidden_movement`] (M7) is the camera MASK — "may this particular body be watched".
-//! This module is the other, independent half: while a computer side takes its turn the engine
-//! **covers the picture of the world completely** and shows a full-screen backdrop with a progress
-//! bar. The two meet only in that both live inside somebody else's turn.
+//! [`super::hidden_movement`] — маска камеры («можно ли смотреть на это тело»); этот модуль — другая, независимая половина: пока ходит компьютерная сторона, движок **целиком закрывает картинку мира** и
+//! показывает полноэкранный фон с полосой прогресса. Они встречаются лишь тем, что живут внутри чужого хода.
 //!
-//! # The player does not see the world at all
+//! # Игрок мир не видит вовсе
 //!
-//! `HiddenMovementScreen`'s render slot (slot 15, `sub_474CC0`, `0x474CC0`) is disassembled at
-//! `0x474CC0..0x474D10` and its first act — before anything is drawn — is a device `Clear`:
+//! Слот отрисовки `HiddenMovementScreen` (слот 15, `sub_474CC0`, `0x474CC0`) дизассемблирован по `0x474CC0..0x474D10`; первое его действие, до любой отрисовки, — `Clear` устройства:
 //!
 //! ```text
 //! mov  eax,[esi]; call [eax+0x48]      ; slot 18 = isVisible; nothing happens when it is 0
@@ -22,69 +18,43 @@
 //! mov  ecx,[esi+0x5C]; jmp [[ecx]+0x3C]   ; slot 15 of the clip widget -- the bar, always
 //! ```
 //!
-//! So this is stronger than the project's older note "the camera does not follow a hidden move":
-//! there is no picture to follow. `1065353216 = 0x3F800000` is `1.0f`, the D3D7 `Clear` depth.
+//! Это сильнее старой заметки «камера не следует за скрытым ходом»: следовать не за чем. `1065353216 = 0x3F800000` — `1.0f`, глубина `Clear` D3D7.
+//! `byte_70D3CA` — BSS, по умолчанию `0`, пишется в одном месте: `sub_46A8C0`, консольная команда **`hm <arg>`** (`byte_70D3CA = (arg == "0")`). Это отладочный переключатель, не пункт меню: с ним мир виден и поверх рисуется только полоса ([`FormMgr::set_bar_only`]).
 //!
-//! `byte_70D3CA` is BSS, default `0`, and is written in exactly one place — `sub_46A8C0`, the
-//! console command **`hm <arg>`** (`byte_70D3CA = (arg == "0")`). It is a debugging toggle, not a
-//! menu option: with it set the world stays visible and only the bar is drawn on top. Reproduced as
-//! [`FormMgr::set_bar_only`].
+//! # Полоса — ОБЁРТКА-ОБРЕЗКА, не растянутая картинка
 //!
-//! # The bar is a CLIPPING WRAPPER, not a stretched picture
+//! Конструктор (`sub_473E10`, `0x473E10`) вынимает строку `progress` из списка детей диалога, создаёт новый `Widget("progress")` (`operator new(0x40)`), делает его ребёнком `background`, а исходную строку ребёнком ЕГО, и запоминает полную ширину обёртки.
+//! Картинка не двигается и не масштабируется, режется ширина обёртки (`sub_475000`, [`HiddenMovementScreen::set_progress`]).
 //!
-//! The constructor (`sub_473E10`, `0x473E10`) takes the `progress` row OUT of the dialog's child
-//! list, news a fresh `Widget("progress")` (`operator new(0x40)`), makes the new widget a child of
-//! `background` and the original row a child of THAT, and remembers the wrapper's full width. The
-//! picture never moves and is never scaled; the wrapper's width is cut
-//! (`sub_475000`, [`HiddenMovementScreen::set_progress`]).
+//! # Поставляемые аномалии, воспроизведённые, а не починенные
 //!
-//! # The shipped anomalies, reproduced rather than fixed
+//! * **13 колонок картинок, `static_states = 12`.** `sub_48BA10` читает `static_image0..n-1` с `n = atoi(static_states)`, так что тринадцатая (снова `back_e0`) не грузится; `half` в обоих случаях 6. На диске ВОСЕМЬ различных файлов, пять записей таблицы повторы;
+//! * **«Гражданская» половина не гражданская.** `pick_backdrop` делит набор пополам по `half`, а добивка кладёт `back_e`/`back_e0` в нижнюю половину, так что гражданская ветка раз из трёх показывает вражеский фон: дефект данных, порт воспроизводит список и деление;
+//! * **`HMForm` читает байт, который конструкторы не инициализируют.** Объект — `operator new(0x10)`, и три встроенных конструктора пишут три поля (`0x55120D..0x551221`: vptr, `next_time = 0`, `period = 3.0f`). `HMForm::tick` (`0x54F740`) каждые три секунды делает `movzx eax, byte [ecx+0xC]` и им подтверждает занавес.
 //!
-//! * **13 picture columns, `static_states = 12`.** `sub_48BA10` reads `static_image0..n-1` with
-//!   `n = atoi(static_states)`, so the thirteenth (`back_e0` again) is never loaded. `half` is 6
-//!   either way. On disk there are only EIGHT distinct files; five table entries are repeats.
-//! * **The "civil" half is not civil.** `pick_backdrop` splits the set in two at `half`, and the
-//!   padding puts `back_e`/`back_e0` inside the lower half — so the civilian branch shows an enemy
-//!   backdrop one time in three. That is the shipped data's own defect; this port reproduces the
-//!   list and the split exactly.
-//! * **`HMForm` reads a byte its constructors do not initialise.** The object is
-//!   `operator new(0x10)` and all three inline constructors write exactly three fields
-//!   (`0x55120D..0x551221`: vptr, `next_time = 0`, `period = 3.0f`). `HMForm::tick` (`0x54F740`)
-//!   then does `movzx eax, byte [ecx+0xC]` every three seconds and re-asserts the curtain with it.
-//!
-//!   ⛔ **The older note here — "nothing writes that byte, ever" — was WRONG and is withdrawn
-//!   (`PLAN.md` A5).** Its writer is [`FormMgr::set_camera_take`] ≙ `CameraDeviceImp` slot 3
-//!   (`sub_54F3C0`, `0x54F3C0`), and it is the entire reason the curtain ever comes down in the
-//!   middle of a computer turn: a watched activity drops it, the end of that activity brings it
-//!   back. Reading the note as "the value is a constant we get to pick" is what left the port
-//!   drawing the backdrop over every activity it had just decided to show.
-//!
-//!   The constructor seed of `true` stands and is correct — `on_enter` zeroes `next_time`, so the
-//!   first tick of a turn must RE-ASSERT the curtain rather than cancel it. Only the window before
-//!   the first camera take reads genuine heap garbage in the original
+//!   Писатель этого байта — [`FormMgr::set_camera_take`] ≙ слот 3 `CameraDeviceImp` (`sub_54F3C0`, `0x54F3C0`), и только из-за него занавес вообще опускается посреди хода компьютера: наблюдаемая активность его опускает, её конец возвращает. Чтение «байт константа, которую мы выбираем» оставляло порт
+//!   рисующим фон поверх каждой активности, которую он только что решил показать. Инициализация конструктора `true` верна: `on_enter` обнуляет `next_time`, первый тик хода должен ПОДТВЕРДИТЬ занавес, а не отменить. Только окно до первого захвата камеры читает настоящий мусор кучи в оригинале.
 
 use super::interface::{Body, Region, Screen};
 use super::screens::{apply_anchors, set_static_state, GameScreenState, Screens};
 use crate::level::ui::{intersect, screen_assets, Rect, ScreenAssets, UiBuilder};
 
-/// The backdrop row of `Scripts/interface/HiddenMovementScreen.txt` — `static`, `0,0,640,480`,
-/// `link=center`, thirteen `static_image` columns.
+/// Строка фона `Scripts/interface/HiddenMovementScreen.txt`: `static`, `0,0,640,480`, `link=center`, тринадцать колонок `static_image`.
 pub const BACKGROUND: &str = "background";
 
-/// The bar row — `static`, `172,437,625,452`, one picture.
+/// Строка полосы: `static`, `172,437,625,452`, одна картинка.
 pub const PROGRESS: &str = "progress";
 
-/// `HMForm`'s own re-assert period: `mov dword ptr [esi+8], 0x40400000` at `0x551219` — `3.0f`.
+/// Собственный период подтверждения `HMForm`: `mov dword ptr [esi+8], 0x40400000` по `0x551219`, `3.0f`.
 pub const HM_PERIOD: f32 = 3.0;
 
-/// Side code whose turn shows the UPPER half of the backdrop set (`HMForm::on_event`, `0x54FAE0`).
+/// Код стороны, ход которой показывает ВЕРХНЮЮ половину набора фонов (`HMForm::on_event`, `0x54FAE0`).
 pub const SIDE_ENEMY: i32 = 2;
 
-/// Side code whose turn shows the LOWER half.
+/// Код стороны, ход которой показывает НИЖНЮЮ половину.
 pub const SIDE_CIVILIAN: i32 = 8;
 
-/// ≙ the index arithmetic inside `HiddenMovementScreen::pick_backdrop` (`sub_474D10`,
-/// `0x474D10`), disassembled at `0x474D10..0x474D57`:
+/// Арифметика индекса внутри `HiddenMovementScreen::pick_backdrop` (`sub_474D10`, `0x474D10`), дизассемблер `0x474D10..0x474D57`:
 ///
 /// ```text
 /// a2 == 1:  esi = [edi+0x64]; call rand; cdq; idiv esi; edx += esi   ; the UPPER half
@@ -92,13 +62,8 @@ pub const SIDE_CIVILIAN: i32 = 8;
 /// otherwise: nothing at all -- neither branch is taken
 /// ```
 ///
-/// Three details the recon report's prose and this disassembly settle between them: the argument
-/// `1` is the upper half and `0` the lower (not the other way round); the division is `idiv`, and
-/// the value used is the REMAINDER `edx`; and the `+ half` happens after it, so the two halves are
-/// disjoint by construction whatever the draw was.
-///
-/// `None` for `half == 0`, which is the original's own division by zero — the port refuses rather
-/// than faults, since a backdrop with no pictures cannot show one anyway.
+/// Три детали, которые прозой отчёта и дизассемблером решены вместе: аргумент `1` — верхняя половина, `0` нижняя (не наоборот); деление `idiv`, берётся ОСТАТОК `edx`; а `+ half` идёт после, так что половины не пересекаются при любой выборке.
+/// `None` для `half == 0`: собственное деление на ноль оригинала, порт отказывает, а не падает (фон без картинок всё равно нечего показать).
 #[must_use]
 pub fn backdrop_index(half: usize, draw: u32, upper_half: bool) -> Option<usize> {
     if half == 0 {
@@ -108,47 +73,33 @@ pub fn backdrop_index(half: usize, draw: u32, upper_half: bool) -> Option<usize>
     Some(if upper_half { index + half } else { index })
 }
 
-// the screen
-
-/// ≙ `HiddenMovementScreen` (vtable `0x687484`), as its constructor `sub_473E10` (`0x473E10`)
-/// leaves it: build the screen from `HiddenMovementScreen.txt`, pull the `progress` row out of the
-/// dialog's children, wrap it in a clipping widget parented to `background`, and remember the
-/// wrapper's full width and half the backdrop count.
+/// ≙ `HiddenMovementScreen` (vtable `0x687484`), как его оставляет конструктор `sub_473E10` (`0x473E10`): строит экран из `HiddenMovementScreen.txt`, вынимает строку `progress` из детей диалога, оборачивает её в обрезающий виджет
+/// под `background`, запоминает полную ширину обёртки и половину числа фонов.
 ///
-/// The field names are the original's offsets: [`Self::bar`] is `this[22]` (`+0x58`),
-/// [`Self::clip`] `this[23]` (`+0x5C`), [`Self::full_width`] `this[24]` (`+0x60`),
-/// [`Self::half`] `this[25]` (`+0x64`).
-///
-/// Both [`Self::bar`] and [`Self::clip`] are held in `background`-LOCAL pixels, because in the
-/// original both are descendants of `background` and `Widget::RecalcAbsolute` (slot 38,
-/// `sub_4BAE00`) adds the parent's accumulated offset at draw time. That nesting is load-bearing
-/// and not a detail: `background` carries `link=center`, so on any window bigger than 640x480 the
-/// bar has to travel with it.
+/// Имена полей по смещениям оригинала: [`Self::bar`] `this[22]` (`+0x58`), [`Self::clip`] `this[23]` (`+0x5C`), [`Self::full_width`] `this[24]` (`+0x60`), [`Self::half`] `this[25]` (`+0x64`).
+/// [`Self::bar`] и [`Self::clip`] хранятся в пикселях, ЛОКАЛЬНЫХ для `background`: у оригинала оба потомки `background`, а `Widget::RecalcAbsolute` (слот 38, `sub_4BAE00`) при отрисовке прибавляет накопленное смещение родителя. Вложение несущее:
+/// у `background` `link=center`, и в окне больше 640x480 полоса обязана ехать вместе с ним.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HiddenMovementScreen {
-    /// The sheet with `progress` already removed — `background` and nothing else.
+    /// Лист с уже удалённым `progress`: только `background`.
     pub screen: Screen,
-    /// The picture the bar draws (`static_image0` of the `progress` row).
+    /// Картинка полосы (`static_image0` строки `progress`).
     bar_image: Option<String>,
-    /// `this[22]`: where that picture sits, in `background`-local pixels. Never moves.
+    /// `this[22]`: где эта картинка стоит в локальных пикселях `background`; не двигается.
     bar: Region,
-    /// `this[23]`: the clipping wrapper, whose RIGHT edge [`Self::set_progress`] moves.
+    /// `this[23]`: обрезающая обёртка, чей ПРАВЫЙ край двигает [`Self::set_progress`].
     clip: Region,
-    /// `this[24]`: `x2 - x1` of the wrapper as authored — 453 for the shipped sheet.
+    /// `this[24]`: `x2 - x1` обёртки как задано, 453 в поставляемом листе.
     full_width: i32,
-    /// `this[25]`: `(int)(n * 0.5f)` over the backdrop's picture count — 6 for the shipped sheet.
+    /// `this[25]`: `(int)(n * 0.5f)` по числу картинок фона, 6 в поставляемом листе.
     half: usize,
-    /// The `+20` byte `Widget::SetVisible` (slot 17, `sub_4BB5B0`) writes and slot 15 tests first.
+    /// Байт `+20`, который пишет `Widget::SetVisible` (слот 17, `sub_4BB5B0`) и первым проверяет слот 15.
     visible: bool,
 }
 
 impl HiddenMovementScreen {
-    /// ≙ `HiddenMovementScreen::HiddenMovementScreen` (`sub_473E10`, `0x473E10`): assemble the
-    /// curtain out of the parsed sheet.
-    ///
-    /// The original's `sub_4BB410` removal by name is reproduced literally — the row leaves the
-    /// dialog's child list, so `Dialog::render` no longer draws it and only the explicit slot-15
-    /// call at the end of `sub_474CC0` does.
+    /// ≙ `HiddenMovementScreen::HiddenMovementScreen` (`sub_473E10`, `0x473E10`): собрать занавес из разобранного листа. Удаление `sub_4BB410` по имени воспроизведено буквально: строка уходит из детей диалога,
+    /// `Dialog::render` её больше не рисует, и это делает только явный вызов слота 15 в конце `sub_474CC0`.
     #[must_use]
     pub fn new(mut screen: Screen) -> HiddenMovementScreen {
         let (bar_image, bar) = match screen
@@ -167,8 +118,7 @@ impl HiddenMovementScreen {
             }
             None => (None, Region::default()),
         };
-        // `(int)(n * 0.5f)` over the pictures the backdrop actually LOADED, which for the shipped
-        // sheet is 12 (`static_states`), not the 13 filled columns -- see the module doc.
+        // `(int)(n * 0.5f)` по картинкам, которые фон реально ЗАГРУЗИЛ: у поставляемого листа это 12 (`static_states`), а не 13 заполненных колонок (док модуля).
         let half = match screen.widget(BACKGROUND).map(|widget| &widget.body) {
             Some(Body::Static(art)) => (art.images.len() as f32 * 0.5) as usize,
             _ => 0,
@@ -181,32 +131,20 @@ impl HiddenMovementScreen {
             bar,
             full_width,
             half,
-            // `Widget`'s own constructor leaves the flag set; `HMForm::on_enter` asserts it anyway.
+            // Конструктор `Widget` оставляет флаг взведённым; `HMForm::on_enter` всё равно его подтверждает.
             visible: true,
         }
     }
 
-    /// ≙ `Dialog::ApplyAnchors` (slot 40, `sub_45CC10`) on this screen: `background` is
-    /// `link=center`, so this is what centres the 640x480 backdrop in a bigger window.
-    ///
-    /// Incremental like every other caller of it — calling it every frame costs nothing.
+    /// ≙ `Dialog::ApplyAnchors` (слот 40, `sub_45CC10`) на этом экране: у `background` `link=center`, и это центрирует фон 640x480 в большем окне. Приращение, как у других вызывающих: звать каждый кадр ничего не стоит.
     pub fn layout(&mut self, width: i32, height: i32) {
         apply_anchors(&mut self.screen, width, height);
     }
 
-    /// ≙ `HiddenMovementScreen::pick_backdrop` (`sub_474D10`, `0x474D10`): choose a backdrop out of
-    /// the upper or the lower half of the picture set and show it.
+    /// ≙ `HiddenMovementScreen::pick_backdrop` (`sub_474D10`, `0x474D10`): выбрать фон из верхней или нижней половины набора и показать.
     ///
-    /// The index arithmetic is [`backdrop_index`], which the golden table
-    /// `oracle/gold/hm_backdrop_index.tsv` diffs against the original's own bytes; here it is
-    /// wrapped in the draw and the `Static::SetState` (`sub_4BC060`) the original hands it to.
-    ///
-    /// **Жребий тот же, что у оригинала.** `sub_474D10` зовёт CRT'шный `rand()`
-    /// через IAT `0x681248`, и порт теперь зовёт ОБЩИЙ `rand()`
-    /// ([`crate::logic::rng::crt_rand_below`]) вместо собственного потока [`Lehmer`]. Число сходится
-    /// с оригиналом, а не только арифметика над ним.
-    ///
-    /// Returns the index it selected, for a caller (or a test) that wants to see the draw.
+    /// Арифметика индекса — [`backdrop_index`], которую золотая таблица `oracle/gold/hm_backdrop_index.tsv` сверяет с байтами оригинала; здесь она обёрнута в отрисовку и `Static::SetState` (`sub_4BC060`). Жребий тот же, что у оригинала:
+    /// `sub_474D10` зовёт CRT-`rand()` через IAT `0x681248`, порт зовёт ОБЩИЙ `rand()` ([`crate::logic::rng::crt_rand_below`]), а не собственный поток [`Lehmer`]. Возвращает выбранный индекс.
     pub fn pick_backdrop(&mut self, upper_half: bool) -> Option<usize> {
         if self.half == 0 {
             return None;
@@ -218,56 +156,50 @@ impl HiddenMovementScreen {
         Some(index)
     }
 
-    /// ≙ `HiddenMovementScreen::set_progress` (`sub_475000`, `0x475000`): the bar is `f` of its
-    /// full width.
+    /// ≙ `HiddenMovementScreen::set_progress` (`sub_475000`, `0x475000`): полоса — `f` её полной ширины.
     ///
     /// ```text
     /// x2 = (int)( (float)this[24] * f + (float)x1 )
     /// this[23]->setRegion(x1, y1, x2, y2)      ; sub_4BA8C0
     /// ```
     ///
-    /// Two things the arithmetic settles and a paraphrase would not: the multiply happens BEFORE
-    /// `x1` is added, and the truncation is a single `(int)(float)` at the end. (`x1` is an exact
-    /// integer, so "`(int)(w*f) + x1`" is the same value — the two readings do not disagree.)
-    /// Only the RIGHT edge moves; the picture inside does not.
+    /// Умножение идёт ДО прибавления `x1`, усечение — один `(int)(float)` в конце (`x1` точное целое, так что «`(int)(w*f) + x1`» то же значение). Двигается только ПРАВЫЙ край; картинка внутри нет.
     pub fn set_progress(&mut self, fraction: f32) {
         let (x1, y1, _, y2) = self.clip.bounds();
         let x2 = (self.full_width as f32 * fraction + x1 as f32) as i32;
         self.clip = Region::rect(x1, y1, x2, y2);
     }
 
-    /// ≙ `Widget::SetVisible` slot 17 (`sub_4BB5B0`, `0x4BB5B0`) on the screen itself: the `+20`
-    /// byte slot 15 tests before it draws anything.
+    /// ≙ `Widget::SetVisible` слот 17 (`sub_4BB5B0`, `0x4BB5B0`) на самом экране: байт `+20`, который слот 15 проверяет до отрисовки.
     pub fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
     }
 
-    /// ≙ slot 18 (`sub_62B300`: `return this[20]`).
+    /// ≙ слот 18 (`sub_62B300`: `return this[20]`).
     #[must_use]
     pub fn is_visible(&self) -> bool {
         self.visible
     }
 
-    /// `this[25]` — how many pictures each half of the backdrop set holds.
+    /// `this[25]`: сколько картинок держит каждая половина набора фонов.
     #[must_use]
     pub fn half(&self) -> usize {
         self.half
     }
 
-    /// `this[24]` — the wrapper's authored width, the denominator of every bar measurement.
+    /// `this[24]`: авторская ширина обёртки, знаменатель любого измерения полосы.
     #[must_use]
     pub fn full_width(&self) -> i32 {
         self.full_width
     }
 
-    /// The wrapper's CURRENT box in `background`-local pixels: `(left, top, right, bottom)` with
-    /// the right edge wherever [`Self::set_progress`] last put it.
+    /// ТЕКУЩИЙ бокс обёртки в локальных пикселях `background`: `(left, top, right, bottom)`, правый край там, где его оставил [`Self::set_progress`].
     #[must_use]
     pub fn bar_clip(&self) -> (i32, i32, i32, i32) {
         self.clip.bounds()
     }
 
-    /// Which backdrop is showing (`Static::SetState`'s own `this[19]`).
+    /// Какой фон показан (`this[19]` самого `Static::SetState`).
     #[must_use]
     pub fn backdrop_state(&self) -> Option<usize> {
         match self.screen.widget(BACKGROUND).map(|widget| &widget.body) {
@@ -276,7 +208,7 @@ impl HiddenMovementScreen {
         }
     }
 
-    /// Where `background` currently sits, which is what both the bar and its wrapper hang off.
+    /// Где сейчас стоит `background`, на чём висят и полоса, и её обёртка.
     #[must_use]
     fn background_origin(&self) -> (i32, i32) {
         let (origin_x, origin_y) = self.screen.origin();
@@ -289,7 +221,7 @@ impl HiddenMovementScreen {
         }
     }
 
-    /// Every picture this screen draws, for the loader — the thirteen backdrop columns and the bar.
+    /// Все картинки экрана для загрузчика: тринадцать колонок фона и полоса.
     #[must_use]
     pub fn assets(&self) -> ScreenAssets {
         let mut assets = screen_assets(&self.screen);
@@ -299,12 +231,8 @@ impl HiddenMovementScreen {
         assets
     }
 
-    /// ≙ slot 15 (`sub_474CC0`, `0x474CC0`) minus the `Clear`, which is a DEVICE call and belongs
-    /// with the renderer ([`crate::level::gpu::GpuLevel::set_curtain`] is where it landed).
-    ///
-    /// `bar_only` is `byte_70D3CA`, the `hm` console command's toggle: with it set the backdrop and
-    /// the `Clear` are both skipped and only the bar is drawn over the live world. Note the bar is
-    /// drawn on BOTH paths — the original falls through into `.only_bar`.
+    /// ≙ слот 15 (`sub_474CC0`, `0x474CC0`) без `Clear`, который вызов УСТРОЙСТВА и принадлежит рендереру ([`crate::level::gpu::GpuLevel::set_curtain`]).
+    /// `bar_only` — `byte_70D3CA`, переключатель консольной команды `hm`: при нём фон и `Clear` пропускаются, поверх живого мира рисуется только полоса. Полоса рисуется на ОБЕИХ дорожках: оригинал проваливается в `.only_bar`.
     pub fn draw(&self, builder: &mut UiBuilder<'_>, clip: Rect, bar_only: bool) {
         if !self.visible {
             return;
@@ -326,19 +254,14 @@ impl HiddenMovementScreen {
     }
 }
 
-// the forms
-
-/// ≙ `HMForm` (vtable `0x692B50`), the whole 16-byte object.
-///
-/// `{ vptr, next_time: f32, period: f32 = 3.0, flag: u8 }` — and the last field is the shipped
-/// defect described in the module doc.
+/// ≙ `HMForm` (vtable `0x692B50`), весь 16-байтный объект: `{ vptr, next_time: f32, period: f32 = 3.0, flag: u8 }`; последнее поле — поставляемый дефект из дока модуля.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HmForm {
-    /// `+4`. Zeroed by the constructor and again by `on_enter`, so the first tick fires at once.
+    /// `+4`. Обнуляется конструктором и снова `on_enter`, так что первый тик срабатывает сразу.
     next_time: f32,
-    /// `+8`. `3.0f`, written by all three inline constructors.
+    /// `+8`. `3.0f`, пишут все три встроенных конструктора.
     period: f32,
-    /// `+0xC`. **Never written by the original.** `true` here — see the module doc.
+    /// `+0xC`. **Оригинал не пишет никогда**; здесь `true` (док модуля).
     flag: bool,
 }
 
@@ -352,11 +275,10 @@ impl Default for HmForm {
     }
 }
 
-/// Which of `FormMgr`'s seven slots is the current form. Only the two this block reaches are
-/// modelled; `ShopForm`, `PanicForm`, `JournalForm` and `InventoryForm` belong to other blocks.
+/// Какой из семи слотов `FormMgr` — текущая форма. Моделируются только две, до которых доходит этот блок; `ShopForm`, `PanicForm`, `JournalForm` и `InventoryForm` относятся к другим блокам.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Form {
-    /// Before the first turn — `mgr[0]` is null.
+    /// До первого хода: `mgr[0]` пуст.
     #[default]
     None,
     /// `mgr[4]`, `logic_forms_game`.
@@ -365,24 +287,19 @@ pub enum Form {
     HiddenMovement,
 }
 
-/// ≙ `FormMgr` (ctor `sub_54F5D0`, singleton `dword_70FDE0`), narrowed to the two forms block 9
-/// needs, and owning the curtain it drives.
-///
-/// The original's manager holds the seven form pointers and nothing else; the screen lives in the
-/// `Screens` singleton and is reached through `sub_482490`. Here the manager owns it, because this
-/// port has no screen registry to look it up in — `crate::logic::screens::Screens` is a state word,
-/// not a container.
+/// ≙ `FormMgr` (ctor `sub_54F5D0`, синглтон `dword_70FDE0`), суженный до двух форм этого блока и владеющий занавесом, которым управляет. Менеджер оригинала держит семь указателей форм и ничего больше, экран живёт в синглтоне `Screens`
+/// (`sub_482490`); здесь менеджер владеет им, потому что реестра экранов у порта нет (`crate::logic::screens::Screens` — слово состояния, не контейнер).
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormMgr {
     current: Form,
     hm: HmForm,
     screen: Option<HiddenMovementScreen>,
-    /// `byte_70D3CA` — the `hm` console command (`sub_46A8C0`). See the module doc.
+    /// `byte_70D3CA`: консольная команда `hm` (`sub_46A8C0`), см. док модуля.
     bar_only: bool,
 }
 
 impl FormMgr {
-    /// The manager as `sub_54FDD0` leaves it: no current form, and the curtain built and idle.
+    /// Менеджер как его оставляет `sub_54FDD0`: текущей формы нет, занавес построен и простаивает.
     #[must_use]
     pub fn new(screen: Option<HiddenMovementScreen>) -> FormMgr {
         FormMgr {
@@ -408,8 +325,7 @@ impl FormMgr {
         self.screen.as_mut()
     }
 
-    /// `byte_70D3CA`: draw only the bar and leave the world visible. The original's own caller is
-    /// the console command `hm 0`; this port has no console, so the seam is a debug setter.
+    /// `byte_70D3CA`: рисовать только полосу, мир оставить видимым. У оригинала вызывает консольная команда `hm 0`; консоли у порта нет, шов — отладочный сеттер.
     pub fn set_bar_only(&mut self, bar_only: bool) {
         self.bar_only = bar_only;
     }
@@ -419,11 +335,7 @@ impl FormMgr {
         self.bar_only
     }
 
-    /// ≙ `FormMgr::enter_hm` (`sub_550550`, `0x550550`): a computer side's turn has begun.
-    ///
-    /// `*mgr = mgr[2]`, a fresh `HMForm` (`operator new(0x10)`), then its `on_enter` and its
-    /// `on_event(&side)` back to back. The original also broadcasts event `0xE` with payload `3`,
-    /// which this port has no bus for.
+    /// ≙ `FormMgr::enter_hm` (`sub_550550`, `0x550550`): ход компьютерной стороны начался. `*mgr = mgr[2]`, свежий `HMForm` (`operator new(0x10)`), затем его `on_enter` и `on_event(&side)` подряд. Оригинал ещё рассылает событие `0xE` с payload `3`, у порта шины для него нет.
     pub fn enter_hm(&mut self, side: i32, screens: &mut Screens) {
         self.current = Form::HiddenMovement;
         self.hm = HmForm::default();
@@ -431,21 +343,18 @@ impl FormMgr {
         self.hm_on_event(side);
     }
 
-    /// ≙ `HMForm::on_enter`, slot 1 (`sub_5502B0`, `0x5502B0`): sound down, curtain up, timer
-    /// armed, `Screens::show(8)`.
+    /// ≙ `HMForm::on_enter`, слот 1 (`sub_5502B0`, `0x5502B0`): звук вниз, занавес вверх, таймер взведён, `Screens::show(8)`.
     fn hm_on_enter(&mut self, screens: &mut Screens) {
         self.curtain_sound(true, screens);
         if let Some(screen) = self.screen.as_mut() {
             screen.set_visible(true);
         }
         self.hm.next_time = 0.0;
-        // `open`, not `show`: `sub_550550` also clears the camera gate (`sub_522510(0)`) on the way
-        // in, and only the return-to-the-game opener puts it back.
+        // `open`, а не `show`: `sub_550550` по пути заодно снимает ворота камеры (`sub_522510(0)`), и вернуть их умеет только открывашка возврата в игру.
         screens.open(GameScreenState::HiddenMovement);
     }
 
-    /// ≙ `HMForm::on_event`, slot 4 (`sub_54FAE0`, `0x54FAE0`): the side code picks WHICH half of
-    /// the backdrop set is drawn from. Any other code does nothing at all.
+    /// ≙ `HMForm::on_event`, слот 4 (`sub_54FAE0`, `0x54FAE0`): код стороны выбирает, из КАКОЙ половины набора берётся фон; любой другой код не делает ничего.
     fn hm_on_event(&mut self, side: i32) {
         let upper = match side {
             SIDE_ENEMY => true,
@@ -457,32 +366,22 @@ impl FormMgr {
         }
     }
 
-    /// ≙ `FormMgr::enter_game` (`sub_550490`, `0x550490`): the turn is the player's again.
+    /// ≙ `FormMgr::enter_game` (`sub_550490`, `0x550490`): ход снова игрока.
     ///
-    /// ⚠️ This function takes an `int` in the decompilation and **never reads it** — it always
-    /// switches to `mgr[4]`, `GameForm`. `sub_550490(mgr, 1)` and `sub_550490(0)` do the same
-    /// thing; a caller that reads the argument as a form index builds a state machine that does
-    /// not exist (recon report §6, refutation 5). Hence no parameter here.
-    ///
-    /// `GameForm::on_enter` is what takes the curtain down: `sub_4816D0` is called from it
-    /// (`sub_54F7A0`/`sub_54F8F0`/`sub_54FBC0`/`sub_5502B0` are the four form entry points in that
-    /// function's caller list) with state `0`, the "take everything down" branch.
+    /// Функция берёт `int` и **никогда не читает** (в декомпиляции): всегда переключает на `mgr[4]`, `GameForm`; `sub_550490(mgr, 1)` и `sub_550490(0)` одно и то же, а вызывающий, читающий аргумент как индекс формы,
+    /// строит автомат, которого нет (отчёт §6, опровержение 5). Параметра нет. `GameForm::on_enter` опускает занавес: `sub_4816D0` зовётся из неё (`sub_54F7A0`/`sub_54F8F0`/`sub_54FBC0`/`sub_5502B0` — четыре точки входа форм в списке вызывающих) со
+    /// состоянием `0`, веткой «снять всё».
     pub fn enter_game(&mut self, screens: &mut Screens) {
         self.current = Form::Game;
         self.curtain_sound(false, screens);
-        // `sub_550490` also restores the camera gate — it is the ONLY opener that restores
-        // anything, and a curtain that took the camera away must give it back even when the port's
-        // own guard below decides the screen state is already right.
+        // `sub_550490` ещё возвращает ворота камеры: единственная открывашка, которая что-либо возвращает; занавес, отнявший камеру, должен вернуть её, даже когда собственная охрана порта ниже решает, что состояние экрана уже верно.
         screens.set_camera_input(true);
         if screens.current() == GameScreenState::HiddenMovement {
             screens.show(GameScreenState::None);
         }
     }
 
-    /// ≙ `CameraDeviceImp` slot 3 (`sub_54F3C0`, `0x54F3C0`) — **the only writer of the byte
-    /// `HMForm::flag` (`+0xC`), and the reason the curtain ever comes down mid-turn.**
-    ///
-    /// `PLAN.md` A5. Disassembled at `0x54F465`:
+    /// ≙ слот 3 `CameraDeviceImp` (`sub_54F3C0`, `0x54F3C0`): **единственный писатель байта `HMForm::flag` (`+0xC`) и причина, по которой занавес вообще опускается посреди хода.** Дизассемблер `0x54F465`:
     ///
     /// ```text
     /// cmp byte ptr [ebp+8], 0   ; the argument: "a camera take is running"
@@ -493,21 +392,10 @@ impl FormMgr {
     /// mov dword ptr [esi+4], 0  ; only when arg != 0: re-arm the timer to fire at once
     /// ```
     ///
-    /// So a take STARTING writes `flag = false` **and** zeroes `next_time`, which makes the very
-    /// next [`Self::pump`] lower the curtain immediately; a take ENDING writes `flag = true` and
-    /// leaves the timer alone, so the curtain comes back within at most [`HM_PERIOD`] seconds. That
-    /// trailing period is the original's, not a simplification: the world stays visible for up to
-    /// three seconds after the watched activity finishes.
-    ///
-    /// ⚠️ The port used to have no writer at all, so `flag` kept its constructor value of `true`
-    /// for the whole computer turn and `set_world_render(false)` held with it — every "this
-    /// activity is shown" decision was invisible by construction. That was the defect the
-    /// 2026-08-13 play-test hit, NOT the constructor value, which is right (`on_enter` zeroes the
-    /// timer, so the first tick of a turn must re-assert the curtain rather than cancel it).
-    ///
-    /// The original reaches this through `AIUtilsDetail::EntityTake`/`DamageTake`; the corpus
-    /// cannot show those call edges because the dispatch is through the vtable slot, and
-    /// `sub_54F3C0` accordingly has zero direct callers.
+    /// Начало захвата пишет `flag = false` **и** обнуляет `next_time`, так что следующий же [`Self::pump`] опускает занавес сразу; конец пишет `flag = true` и таймер не трогает, занавес возвращается не позже чем через [`HM_PERIOD`]
+    /// (хвостовой период оригинала: мир остаётся виден до трёх секунд после конца наблюдаемой активности). Без писателя `flag` держал бы значение конструктора `true` весь ход компьютера и `set_world_render(false)` держался бы с ним:
+    /// каждое решение «эту активность показать» оказывалось невидимым; значение конструктора верно (`on_enter` обнуляет таймер).
+    /// Оригинал доходит сюда через `AIUtilsDetail::EntityTake`/`DamageTake`; рёбер вызова в корпусе нет (диспетчер через слот vtable), и у `sub_54F3C0` ноль прямых вызывающих.
     pub fn set_camera_take(&mut self, taking: bool) {
         self.hm.flag = !taking;
         if taking {
@@ -515,8 +403,7 @@ impl FormMgr {
         }
     }
 
-    /// ≙ `FormMgr::set_progress` (`sub_5511D0`, `0x5511D0`): only reaches the bar while the CURRENT
-    /// form is the hidden-movement one (`if (*mgr == mgr[2])`).
+    /// ≙ `FormMgr::set_progress` (`sub_5511D0`, `0x5511D0`): доходит до полосы, только пока ТЕКУЩАЯ форма скрытого движения (`if (*mgr == mgr[2])`).
     pub fn set_progress(&mut self, fraction: f32) {
         if self.current != Form::HiddenMovement {
             return;
@@ -526,9 +413,7 @@ impl FormMgr {
         }
     }
 
-    /// ≙ `FormMgr::pump` (`sub_54F6E0`, `0x54F6E0`) as far as this block reaches it: tick the
-    /// current form once per frame. The pending-form half of that function (tick as a readiness
-    /// predicate, then `on_enter`) has no form in this port that waits, so it is not modelled.
+    /// ≙ `FormMgr::pump` (`sub_54F6E0`, `0x54F6E0`) в той мере, в какой её достигает блок: тикнуть текущую форму раз в кадр. Половина ожидающей формы (тик как предикат готовности, затем `on_enter`) у порта не нужна, форм-ожидающих нет.
     pub fn pump(&mut self, now: f32, screens: &mut Screens) {
         if self.current != Form::HiddenMovement {
             return;
@@ -536,7 +421,7 @@ impl FormMgr {
         self.hm_tick(now, screens);
     }
 
-    /// ≙ `HMForm::tick`, slot 2 (`sub_54F740`, `0x54F740`), disassembled:
+    /// ≙ `HMForm::tick`, слот 2 (`sub_54F740`, `0x54F740`):
     ///
     /// ```text
     /// movss xmm0,[ecx+4]; movss xmm1,[0x70D960]; comiss xmm0,xmm1; ja ret
@@ -544,8 +429,7 @@ impl FormMgr {
     /// push eax; movss [ecx+4],xmm0; call 0x54F490
     /// ```
     ///
-    /// The comparison is `next_time > now → return`, so a zeroed timer fires on the first frame.
-    /// The byte it pushes is the uninitialised one — see the module doc.
+    /// Сравнение `next_time > now → return`, обнулённый таймер срабатывает в первом кадре. Пушится неинициализированный байт (док модуля).
     fn hm_tick(&mut self, now: f32, screens: &mut Screens) {
         if self.hm.next_time > now {
             return;
@@ -555,8 +439,7 @@ impl FormMgr {
         self.set_curtain(flag, screens);
     }
 
-    /// ≙ `sub_54F490` (`0x54F490`): the whole curtain in one call — the world flag, the three sound
-    /// channels, and the screen's own visibility.
+    /// ≙ `sub_54F490` (`0x54F490`): весь занавес одним вызовом: флаг мира, три звуковых канала и видимость самого экрана.
     fn set_curtain(&mut self, visible: bool, screens: &mut Screens) {
         self.curtain_sound(visible, screens);
         if let Some(screen) = self.screen.as_mut() {
@@ -564,26 +447,15 @@ impl FormMgr {
         }
     }
 
-    /// The `sub_522560(v == 0)` / `sub_522520(v == 0)` pair the three call sites share.
-    ///
-    /// `sub_522520(x)` forwards `vt[13](id, x == 0)` for the three ids of
-    /// [`crate::logic::screens::CURTAIN_SOUND_GROUPS`], so a curtain going UP silences all three;
-    /// `sub_522560(x)` writes `byte_70BC94 = x`, i.e. the INVERSE of the curtain.
-    ///
-    /// Both globals now live in [`Screens::gates`] rather than in a second copy here, because
-    /// the original writes ONE global from two places: this tick, and the session opener
-    /// `sub_5502B0`. Two copies would drift the first time the curtain blinked.
-    ///
-    /// `byte_70BC94` was recorded as "what reads it is UNRESOLVED"; it is resolved — the whole-image
-    /// scan for the literal finds four references, and the only consumer is the 3-D block of
-    /// `sub_4034F0`, the frame the profiler scope `"game.render"` opens.
+    /// Пара `sub_522560(v == 0)` / `sub_522520(v == 0)`, общая у трёх мест вызова. `sub_522520(x)` пересылает `vt[13](id, x == 0)` для трёх id [`crate::logic::screens::CURTAIN_SOUND_GROUPS`], так что поднятый занавес глушит все три;
+    /// `sub_522560(x)` пишет `byte_70BC94 = x`, ОБРАТНОЕ занавесу. Оба глобала живут в [`Screens::gates`], а не во второй копии здесь: оригинал пишет ОДИН глобал из двух мест (этот тик и открывашка сессии `sub_5502B0`), две копии разошлись бы при первом моргании занавеса.
+    /// `byte_70BC94`: по сканированию образа четыре ссылки на литерал, единственный потребитель — 3D-блок `sub_4034F0`, кадр, который открывает профайлер-скоуп `"game.render"`.
     fn curtain_sound(&mut self, curtained: bool, screens: &mut Screens) {
         screens.set_world_render(!curtained);
         screens.set_sound_groups(!curtained);
     }
 
-    /// Is the curtain on the frame right now? Both halves of slot 15's own gate: the screens
-    /// manager has state `8` up (`sub_4816D0`), and the screen's `+20` byte is set.
+    /// Занавес на кадре сейчас? Обе половины гейта слота 15: у менеджера экранов поднято состояние `8` (`sub_4816D0`) и байт `+20` экрана взведён.
     #[must_use]
     pub fn curtain_up(&self, screens: Screens) -> bool {
         screens.current() == GameScreenState::HiddenMovement
@@ -593,14 +465,13 @@ impl FormMgr {
                 .is_some_and(HiddenMovementScreen::is_visible)
     }
 
-    /// Does the frame under the curtain have to be blacked out? `false` in `hm 0` mode, where the
-    /// original skips the `Clear` and leaves the world showing.
+    /// Нужно ли вычернить кадр под занавесом? `false` в режиме `hm 0`, где оригинал пропускает `Clear` и оставляет мир видимым.
     #[must_use]
     pub fn clears_the_frame(&self, screens: Screens) -> bool {
         self.curtain_up(screens) && !self.bar_only
     }
 
-    /// ≙ slot 15 (`sub_474CC0`) once its `Clear` has been hoisted into the renderer.
+    /// ≙ слот 15 (`sub_474CC0`), когда её `Clear` поднят в рендерер.
     pub fn draw(&self, screens: Screens, builder: &mut UiBuilder<'_>, clip: Rect) {
         if !self.curtain_up(screens) {
             return;
@@ -610,7 +481,7 @@ impl FormMgr {
         }
     }
 
-    /// Anchor the curtain to the current video mode — see [`HiddenMovementScreen::layout`].
+    /// Привязать занавес к текущему видеорежиму ([`HiddenMovementScreen::layout`]).
     pub fn layout(&mut self, width: i32, height: i32) {
         if let Some(screen) = self.screen.as_mut() {
             screen.layout(width, height);
@@ -624,8 +495,7 @@ mod tests {
     use crate::level::ui::{UiResources, PLAIN};
     use crate::logic::interface::Screen;
 
-    /// The shipped sheet in miniature: the same two rows, the same regions, the same `link`, and a
-    /// backdrop of six pictures so `half` is 3 and the two halves are told apart by name.
+    /// Поставляемый лист в миниатюре: те же две строки, регионы, `link` и фон из шести картинок, чтобы `half` был 3 и половины различались по имени.
     const SHEET: &str = "name\ttype\tregion\tlink\tstatic_states\tstatic_image0\tstatic_image1\t\
 static_image2\tstatic_image3\tstatic_image4\tstatic_image5\r\n\
 \t\t0,0,640,480\t\t\t\t\t\t\t\t\r\n\
@@ -641,7 +511,7 @@ progress\tstatic\t172,437,625,452\t\t1\tbar.tga\t\t\t\t\t\r\n";
     #[test]
     fn the_constructor_pulls_the_bar_out_of_the_dialog_and_remembers_its_width() {
         let screen = curtain();
-        // `sub_4BB410`: the row is gone from the child list, so `Dialog::render` cannot draw it.
+        // `sub_4BB410`: строка ушла из списка детей, `Dialog::render` её не нарисует.
         assert_eq!(screen.screen.widgets.len(), 1);
         assert_eq!(screen.screen.widgets[0].name, BACKGROUND);
         assert!(screen.screen.widget(PROGRESS).is_none());
@@ -649,15 +519,14 @@ progress\tstatic\t172,437,625,452\t\t1\tbar.tga\t\t\t\t\t\r\n";
         assert_eq!(screen.full_width(), 453);
         // `this[25]` = (int)(6 * 0.5f).
         assert_eq!(screen.half(), 3);
-        // `this[23]` starts as the bar's own box: a full bar until somebody cuts it.
+        // `this[23]` начинается как собственный бокс полосы: полная полоса, пока её не обрежут.
         assert_eq!(screen.bar_clip(), (172, 437, 625, 452));
         assert!(screen.is_visible());
     }
 
     #[test]
     fn the_shipped_half_is_the_picture_count_divided_by_two_and_truncated() {
-        // 13 filled columns but `static_states = 12`, so twelve pictures load and half is six --
-        // and the same six either way, which is why the anomaly does not move the split.
+        // 13 заполненных колонок, но `static_states = 12`: грузится двенадцать, `half` шесть, и те же шесть при любом, поэтому аномалия деление не двигает.
         for (states, expected) in [(12usize, 6usize), (13, 6), (1, 0), (7, 3)] {
             let columns: String = (0..states).map(|index| format!("\tp{index}.tga")).collect();
             let header: String = (0..states)
@@ -676,7 +545,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
     #[test]
     fn the_bar_is_exactly_the_fraction_of_its_full_width() {
         let mut screen = curtain();
-        // Measured, not eyeballed: x2 - x1 must be trunc(453 * f) for every f.
+        // Измерено: x2 - x1 равно trunc(453 * f) для любого f.
         for fraction in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
             screen.set_progress(fraction);
             let (left, top, right, bottom) = screen.bar_clip();
@@ -684,14 +553,13 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
             assert_eq!((top, bottom), (437, 452));
             assert_eq!(right - left, (453.0f32 * fraction) as i32, "f = {fraction}");
         }
-        // A zero fraction is an EMPTY box, not a one-pixel sliver.
+        // Нулевая доля — ПУСТОЙ бокс, не пиксельная щепка.
         screen.set_progress(0.0);
         assert_eq!(screen.bar_clip(), (172, 437, 172, 452));
-        // ...and a full one is exactly the authored box back again.
+        // ...а полная — ровно исходный бокс.
         screen.set_progress(1.0);
         assert_eq!(screen.bar_clip(), (172, 437, 625, 452));
-        // Setting it twice is not cumulative -- the formula is absolute, from `x1` and the FULL
-        // width, so a bar that went up never has to be reset before it can go down.
+        // Повторная установка не накапливается: формула абсолютная, от `x1` и ПОЛНОЙ ширины.
         screen.set_progress(0.5);
         screen.set_progress(0.5);
         assert_eq!(screen.bar_clip().2, 172 + 226);
@@ -712,7 +580,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
             upper.iter().all(|index| (3..6).contains(index)),
             "{upper:?}"
         );
-        // ...and the state really moved on the widget, not just in the return value.
+        // ...и состояние реально сдвинулось на виджете, а не только в возврате.
         let last = screen.pick_backdrop(true).expect("a pick");
         assert_eq!(screen.backdrop_state(), Some(last));
     }
@@ -743,8 +611,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         let resources = UiResources::new();
         let mut builder = UiBuilder::new(&resources);
         screen.draw(&mut builder, [0, 0, 1280, 720], false);
-        // Nothing is loaded, so nothing is drawn -- but both pictures were ASKED for, at the
-        // places the nesting puts them.
+        // Ничего не загружено и не нарисовано, но обе картинки были ЗАПРОШЕНЫ в местах, куда их ставит вложение.
         assert_eq!(builder.missing(), ["bar.tga", "c0.tga"]);
     }
 
@@ -760,15 +627,15 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         screen.draw(&mut builder, [0, 0, 1280, 720], false);
         let frame = builder.finish();
         assert_eq!(frame.counts(), (2, 0));
-        // The backdrop, centred.
+        // Фон по центру.
         assert_eq!(frame.quads[0].dst, [320, 120, 960, 600]);
         assert_eq!(frame.quads[0].color, PLAIN);
-        // The bar: at 320+172, 120+437, CUT to trunc(453 * 0.5) = 226 pixels of width...
+        // Полоса: на 320+172, 120+437, ОБРЕЗАНА до trunc(453 * 0.5) = 226 пикселей ширины...
         assert_eq!(frame.quads[1].dst, [492, 557, 492 + 226, 572]);
-        // ...and the source moves with the clip, so the picture is not squeezed into the stub.
+        // ...и источник двигается вместе с обрезкой: картинка не сжата в обрубок.
         assert_eq!(frame.quads[1].src, [0, 0, 226, 15]);
 
-        // An empty bar draws no quad at all -- the wrapper is an empty rectangle.
+        // Пустая полоса не рисует квада вовсе: обёртка — пустой прямоугольник.
         screen.set_progress(0.0);
         let mut builder = UiBuilder::new(&resources);
         screen.draw(&mut builder, [0, 0, 1280, 720], false);
@@ -810,18 +677,11 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         .expect("texture")
     }
 
-    // -- the form machine ------------------------------------------------------------------
-
     fn manager() -> (FormMgr, Screens) {
         (FormMgr::new(Some(curtain())), Screens::new())
     }
 
-    /// `PLAN.md` A5: the whole point of the curtain machinery — a watched activity takes the world
-    /// back, and the world stays visible for the rest of the period once the activity ends.
-    ///
-    /// Before A5 the port had no writer for `HMForm+0xC` at all, so the curtain stayed up for the
-    /// entire computer turn and every "this activity is shown" decision was invisible. This test is
-    /// the fixture for that: it fails the moment the writer is removed again.
+    /// Смысл всей машинерии занавеса: наблюдаемая активность возвращает мир, и он остаётся виден остаток периода после её конца. Без писателя `HMForm+0xC` занавес стоял бы весь ход компьютера, и тест падает, как только писатель убирают.
     #[test]
     fn a_camera_take_drops_the_curtain_and_its_end_gives_the_curtain_back() {
         let (mut forms, mut screens) = manager();
@@ -832,8 +692,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         );
         assert!(!screens.gates().world_render, "and the world is not drawn");
 
-        // ≙ `sub_54F3C0(1, entity)`: `flag = false` AND `next_time = 0`, so the very next pump
-        // lowers the curtain rather than waiting out a period.
+        // ≙ `sub_54F3C0(1, entity)`: `flag = false` И `next_time = 0`, так что следующий pump сразу опускает занавес, а не ждёт период.
         forms.set_camera_take(true);
         forms.pump(0.1, &mut screens);
         assert!(
@@ -845,7 +704,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
             "the world has to be drawn for the take to be worth anything"
         );
 
-        // ≙ `sub_54F3C0(0, entity)`: `flag = true`, and the timer is deliberately NOT re-armed.
+        // ≙ `sub_54F3C0(0, entity)`: `flag = true`, таймер намеренно НЕ взводится заново.
         forms.set_camera_take(false);
         forms.pump(0.2, &mut screens);
         assert!(
@@ -873,12 +732,11 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         assert_eq!(screens.current_name(), Some("HiddenMovementScreen"));
         assert!(forms.curtain_up(screens));
         assert!(forms.clears_the_frame(screens));
-        // The curtain's own gate state: `byte_70BC94` goes to 0 and the three sound ids go quiet,
-        // and `sub_550550` takes the camera away on top of that.
+        // Собственные ворота занавеса: `byte_70BC94` в 0, три звука затихают, а `sub_550550` в придачу отнимает камеру.
         assert!(!screens.gates().world_render);
         assert!(!screens.gates().sound_groups);
         assert!(!screens.gates().camera_input);
-        // The enemy side draws from the UPPER half.
+        // Вражеская сторона берёт ВЕРХНЮЮ половину.
         let state = forms
             .screen()
             .and_then(HiddenMovementScreen::backdrop_state);
@@ -894,7 +752,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
             .and_then(HiddenMovementScreen::backdrop_state);
         assert!(matches!(state, Some(0..=2)), "{state:?}");
 
-        // Side 4 is the player's own and reaches neither branch -- the backdrop stays put.
+        // Сторона 4 — собственная игрока и не достигает ни одной ветки: фон остаётся.
         let before = forms
             .screen()
             .and_then(HiddenMovementScreen::backdrop_state);
@@ -915,14 +773,14 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         assert_eq!(forms.current(), Form::Game);
         assert_eq!(screens.current(), GameScreenState::None);
         assert!(!forms.curtain_up(screens));
-        // `sub_550490` is the only opener that restores anything, and it restores all three.
+        // `sub_550490` — единственная открывашка, что возвращает, и возвращает все три.
         assert_eq!(screens.gates(), crate::logic::screens::Gates::default());
     }
 
     #[test]
     fn the_bar_only_moves_while_the_hidden_movement_form_is_current() {
         let (mut forms, mut screens) = manager();
-        // `sub_5511D0`'s own guard: no form, no bar.
+        // Собственная охрана `sub_5511D0`: нет формы, нет полосы.
         forms.set_progress(1.0);
         assert_eq!(forms.screen().expect("screen").bar_clip().2, 625);
 
@@ -946,18 +804,18 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
     fn the_form_re_asserts_the_curtain_every_three_seconds_and_not_oftener() {
         let (mut forms, mut screens) = manager();
         forms.enter_hm(SIDE_ENEMY, &mut screens);
-        // `next_time` was zeroed by `on_enter`, so the first pump fires.
+        // `next_time` обнулён `on_enter`, первый pump срабатывает.
         forms.pump(0.0, &mut screens);
         assert!(forms.curtain_up(screens));
-        // A hostile poke at the screen between ticks is NOT undone before the period is out...
+        // Враждебный тычок в экран между тиками НЕ отменяется до конца периода...
         forms.screen_mut().expect("screen").set_visible(false);
         forms.pump(2.9, &mut screens);
         assert!(!forms.curtain_up(screens));
-        // ...and IS undone by the tick at three seconds, which is the whole point of the timer.
+        // ...и ОТМЕНЯЕТСЯ тиком на трёх секундах: в этом смысл таймера.
         forms.pump(3.0, &mut screens);
         assert!(forms.curtain_up(screens));
 
-        // The game form is not pumped at all.
+        // Форма игры вообще не прокачивается.
         forms.enter_game(&mut screens);
         forms.screen_mut().expect("screen").set_visible(false);
         forms.pump(100.0, &mut screens);
