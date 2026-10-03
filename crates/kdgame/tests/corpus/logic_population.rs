@@ -33,13 +33,10 @@ const MAX_SHIPPED_PHASE: i32 = 5;
 /// сцена». Число само по себе ничего не значит — важно, что обе половины берут ОДНО.
 const POPULATION_PROBE_SEED: u32 = 0xC0FF_EE42;
 
-/// Every level name with a `Scripts/Spawn/<level>.txt` table, across both overlays -- the same
-/// enumeration `examples/dump_spawn.rs` uses for its own "every shipped level" pass.
-///
-/// Пропущено через `shipped_corpus`: золотое «912 тел на всём корпусе» меряет ШИПНУТУЮ поставку,
-/// а в каталоге лежат ещё и `Spawn/h_sandbox.txt` (песочница разработчика, которую он завёл
-/// копией `h_house` для ручного теста и убирать не будет — её 11 строк `people` давали 923) и
-/// AppleDouble-двойники macOS `._*.txt`, которые вообще не файлы игры.
+/// Каждый уровень с таблицей `Scripts/Spawn/<level>.txt` по обоим оверлеям (то же перечисление, что
+/// у `examples/dump_spawn.rs`). Через `shipped_corpus`: золото «912 тел на корпусе» меряет ШИПНУТУЮ
+/// поставку, а в каталоге лежат `Spawn/h_sandbox.txt` (песочница, копия `h_house`; её 11 строк
+/// `people` давали 923) и AppleDouble-двойники `._*.txt`.
 fn shipped_levels(base: &Path) -> Vec<String> {
     let unpacked = base.join("Data_unpacked");
     let mut levels: Vec<String> = Vec::new();
@@ -166,14 +163,12 @@ fn population_across_every_shipped_level() {
     );
 }
 
-/// The Part-C brief's own gate, run across every shipped level rather than only `h_house`:
-/// `GameScene`'s actually-rendered body count (`PreparedLevel::characters`) must equal how many
-/// DRAWN-section bodies `populate` placed for that level, UNLESS a body's own skin/species/clip
-/// data failed to resolve (never observed on the shipped corpus, per this test's own assertion) --
-/// printed per level so a real loss would be visible, not silently averaged away.
-/// Все три счётчика сравниваются по уровню, а не только их сумма: регрессия, потерявшая всю технику
-/// и набравшая равное число людей-призраков, не пройдёт. У торговца есть рисуемая личность, и он
-/// стоит в `PreparedLevel::characters` наравне со всеми.
+/// Проверка на всех уровнях, не только `h_house`: число реально нарисованных тел `GameScene`
+/// (`PreparedLevel::characters`) равно числу тел РИСУЕМЫХ секций, поставленных `populate`, если
+/// только скин/вид/клип тела не разрешились (на поставке не бывает); печатается по уровню —
+/// реальная потеря не потонет в среднем. Сравниваются все три счётчика по уровню, не сумма:
+/// регресс, потерявший технику и набравший столько же людей-призраков, не пройдёт. У торговца есть
+/// рисуемая личность — он в `PreparedLevel::characters` наравне со всеми.
 #[test]
 fn rendered_population_matches_populate_across_every_shipped_level() {
     let base = game_dir();
@@ -190,10 +185,9 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
         let Some(expected) = population_for(&Assets::new(base.clone()), level, 0) else {
             continue;
         };
-        // Обе половины сравнения должны тянуть числа из ОДНОГО потока.
-        // Живая загрузка сеет генератор часами, как движок, а `population_for` берёт известное
-        // зерно — закрепляем его же, иначе тесные зоны раздают клетки по-разному и счётчики
-        // расходятся не по существу.
+        // Обе половины сравнения тянут числа из ОДНОГО потока: живая загрузка сеет генератор
+        // часами, а `population_for` берёт известное зерно — закрепляем его, иначе тесные зоны
+        // раздают клетки по-разному и счётчики расходятся не по существу.
         kdgame::logic::rng::pin_seed(Some(POPULATION_PROBE_SEED));
         let scene = match GameScene::load(Rc::clone(&assets), level) {
             Ok(scene) => scene,
@@ -223,42 +217,30 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
         "every People, Vehicles AND Traders body populate() places should render on the shipped \
          corpus (skin/species data all resolves): {mismatches:?}"
     );
-    // Measured across the 31 shipped spawn tables at phase 0 (`cargo run --example dump_tech`).
-    //
-    // The difficulty rule (`sub_50D980`,
-    // `logic::spawn_runtime::difficulty_respawner_adjust`) now scales every record's `quantity` by
-    // `game.type` -- `ceil(quantity * 0.8)` at the shipped default -- so seven of those vehicles
-    // were bodies the original never places.
+    // Снято по 31 шипнутой таблице спавна на фазе 0 (`cargo run --example dump_tech`). Правило
+    // сложности (`sub_50D980`, `logic::spawn_runtime::difficulty_respawner_adjust`) масштабирует
+    // `quantity` по `game.type` (`ceil(quantity * 0.8)` по умолчанию): семь машин — тела, которых
+    // оригинал не ставит.
     assert_eq!(
-        // 187 -> 156, разница ровно 31 -- столько тел в строках `vehicles` с ПУСТОЙ колонкой фазы
-        // во всех 33 таблицах.
-        // Техника сошлась БЕЗ ОСТАТКА (187 -> 156, ровно 31 тело): ни одна машина не терялась на
-        // конкуренции за клетки.
+        // 187 → 156, ровно 31 тело — столько в строках `vehicles` с ПУСТОЙ фазой во всех 33
+        // таблицах: техника сошлась БЕЗ ОСТАТКА, ни одна машина не терялась на конкуренции за
+        // клетки.
         total_vehicles,
         156,
         "placed `Section::Vehicles` bodies across the whole shipped corpus at phase 0"
     );
 }
 
-/// A SCRIPTED spawn (`phase == -1`, the selector `spawnz(X)` uses) must never seat a body on a hex
-/// the level's own load pass already gave to somebody else.
-///
-/// The order here is the order the game will run them in: the load pass at the campaign phase
-/// first, then the `-1` selection on top of the SAME [`Occupancy`] -- which is what the original
-/// does too, since `PoL::SpawnAct` spawns into the live map rather than into a fresh one
-/// Both passes here are still
-/// `populate_into` calls, so this stays a pure `logic::spawn_runtime` property; the scripted
-/// entry point itself does not exist yet.
-///
-/// **Why it is worth a corpus sweep.** When the two passes ran against INDEPENDENT occupancy, a
-/// prior review pinned exactly 2 collisions at phase 0 -- `h_house` hex 1476
-/// (`patrol_drone_1`/`player`) and `lift` hex 1143 (`tom_1`/`tom`) -- and judged both invisible.
-/// Sweeping every phase a shipped table references (`0..=`[`MAX_SHIPPED_PHASE`]) finds a third that
-/// review missed and that is genuinely visible: `h_house`'s `specops` row (empty phase, zone
-/// `mercenaries`, quantity 4) and its `mercenaries` row (phase `2.3`, the SAME zone, quantity 4)
-/// claim the identical 4 hexes once the campaign reaches phase 2 or 3 -- both `Section::People`
-/// bodies that DO resolve and DO render. That is a real "two characters fused onto one hex" a
-/// player could see, and it is exactly the case `spawnz(specops)` will hit mid-campaign.
+/// СЦЕНАРНЫЙ спавн (`phase == -1`, селектор `spawnz(X)`) не садит тело на гекс, уже отданный
+/// загрузкой уровня. Порядок как в игре: проход загрузки на фазе кампании, затем выбор `-1` поверх
+/// ТОЙ ЖЕ [`Occupancy`] (`PoL::SpawnAct` спавнит в живую карту); оба — `populate_into`, свойство
+/// остаётся чистым `logic::spawn_runtime`. Зачем корпусный перебор: при НЕЗАВИСИМОЙ занятости ревью
+/// зафиксировало ровно 2 столкновения на фазе 0 (`h_house` гекс 1476 `patrol_drone_1`/`player`,
+/// `lift` гекс 1143 `tom_1`/`tom`) как невидимые; перебор всех фаз (`0..=`[`MAX_SHIPPED_PHASE`])
+/// нашёл видимое третье: строка `specops` (пустая фаза, зона `mercenaries`, quantity 4) и
+/// `mercenaries` (фаза `2.3`, ТА ЖЕ зона, quantity 4) на фазах 2–3 делят 4 гекса — два
+/// `Section::People`, которые рисуются: «два персонажа слиты в одном гексе», случай
+/// `spawnz(specops)` посреди кампании.
 #[test]
 fn a_scripted_spawn_never_lands_on_a_hex_the_load_pass_already_claimed() {
     let base = game_dir();
@@ -314,12 +296,11 @@ fn a_scripted_spawn_never_lands_on_a_hex_the_load_pass_already_claimed() {
     );
 }
 
-/// The `.` between `drinker_lazy_03` and `drinker_lazy_04` on `bardrinker.txt`'s `Lazy` cells (file
-/// lines 5 and 21, columns `Freehands` and `Pistol`, i.e. 4 cells) was recorded as shipped rot that
-/// cost the species 2 of its 5 clips. It is not rot: `.` is one of the five bytes the ORIGINAL's
-/// clip-cell tokenizers cut on (`", .;\t"`, `sub_446FC0` for a bipedal file / `sub_447200` for a
-/// vehicle row), so the original reads five clip names here and so does this port now
-/// (`model::species::CLIP_CELL_DELIMITERS`).
+/// Точка между `drinker_lazy_03` и `drinker_lazy_04` в ячейках `Lazy` `bardrinker.txt` (строки 5 и
+/// 21, колонки `Freehands`, `Pistol` — 4 ячейки) считалась гнилью поставки (стоила виду 2 из 5
+/// клипов). Это не гниль: `.` — один из пяти разделителей токенайзеров ячеек клипов оригинала (`",
+/// .;\t"`, `sub_446FC0` для двуногого файла, `sub_447200` для строки техники): оригинал читает
+/// здесь пять имён, и порт теперь тоже (`model::species::CLIP_CELL_DELIMITERS`).
 #[test]
 fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_sees() {
     let base = game_dir();
@@ -375,33 +356,21 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
     }
 }
 
-/// Every spawned body's `facing_degrees`, on every shipped level, must be a value
-/// `sub_54A140`'s own `-(h + 6) * 30` can actually produce -- i.e. inside `[-540, -210]`, the
-/// closed range hours `1..=12` map onto (`logic::facing::facing_degrees_from_clock_hour`, the one
-/// place that conversion lives).
-///
-/// This is the corpus-level guard on the WIRING, not on the formula (`logic::facing`'s own unit
-/// tests pin the arithmetic): a spawn site that went back to open-coding `hour * 30` would emit
-/// `[30, 360]` instead and fail here on the first body of the first level, and a spawn site that
-/// forgot to convert AT ALL would emit `[1, 12]`. Every body here comes from a shipped
-/// `direction` cell — `GameScene::load` carries no incoming squad, so the "no direction data"
-/// sentinel (stored `0.0`, itself outside this range on purpose) is not among them; that branch is
-/// pinned in `logic::squad`'s own tests instead. The range is checked
-/// UNNORMALIZED on purpose -- the original never wraps this value either (`sub_449660`'s `fmod`
-/// happens later, at the setter), and normalizing first would let the old positive readings
-/// masquerade as valid ones since the two ranges overlap mod 360.
-///
-/// It also pins that the population's facings genuinely SPREAD (more than a couple of distinct
-/// 30-degree buckets across a level), which is what caught the earlier "read the raw cell as
-/// degrees" bug and would catch any future collapse to a constant.
-///
-/// **The census is `912`/`898`**, because the difficulty rule
-/// Проверяется на каждом теле: свежепоставленное тело имеет полное здоровье; `None` бывает только у
-/// `Section::Traders` или нерезолвленного `sys_name`; точное разбиение корпуса — `912` тел, из них
-/// `898` с живым пулом HP и `14` торговцев (пересчитывать тем же прогоном, а не править руками).
-/// (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`) was wired into
-/// `populate_into`: the original scales every spawn record's `quantity` by `game.type` before
-/// seating anything, and at the shipped default (`2`, "Сложная") that is `ceil(quantity * 0.8)`.
+/// `facing_degrees` каждого поставленного тела на каждом уровне — значение, которое может дать
+/// `-(h + 6) * 30` из `sub_54A140`: в `[-540, -210]` (часы `1..=12`,
+/// [`logic::facing::facing_degrees_from_clock_hour`]). Корпусная охрана ПРОВОДКИ, не формулы
+/// (арифметику держат тесты `logic::facing`): место, вернувшееся к `hour * 30`, дало бы `[30,
+/// 360]`, забывшее конвертировать — `[1, 12]`. Тела — из шипнутых ячеек `direction`
+/// (`GameScene::load` без приехавшего отряда; сентинел «нет данных» `0.0` вне диапазона нарочно
+/// сюда не попадает, его держат тесты `logic::squad`). Диапазон — НЕнормализованный: оригинал
+/// значение тоже не заворачивает (`fmod` у `sub_449660` позже, в сеттере), нормализация пропустила
+/// бы старые положительные чтения (диапазоны пересекаются по mod 360). Заодно: курсы населения
+/// РАЗБРОСАНЫ (больше пары 30-градусных корзин на уровень) — так поймана ошибка «ячейка как
+/// градусы». Перепись `912`/`898`: правило сложности
+/// (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`) масштабирует `quantity` по
+/// `game.type` (по умолчанию `2`, «Сложная»: `ceil(quantity * 0.8)`); у каждого свежего тела
+/// здоровье полное, `None` — только у `Section::Traders` или нерезолвленного `sys_name`; разбиение
+/// — `912` тел, `898` с живым пулом HP и `14` торговцев (пересчитывать тем же прогоном).
 #[test]
 fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
     let base = game_dir();
@@ -574,18 +543,13 @@ fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
     }
 }
 
-/// The corpus-wide form of the same rule: **no body from an empty-`phase` row may appear at a level
-/// load, on any map.**
-///
-/// `sub_54AA10` accepts an empty phase cell only for the argument `-1`, and `-1` is passed by the
-/// script entry (`sub_54B490`, vtable slot 12 = `PoL::SpawnAct`) alone; the level loader takes slot
-/// 11 (`sub_54DD60`) with the campaign-phase global.
-/// Тест идёт через настоящий [`GameScene::load`] и сверяет размещения загрузчика запись за записью,
-/// а не пересчитывает через `phase_matches` (у него свои тесты, и он согласился бы с собой).
-///
-/// [ДАН] 94 rows across the shipped tables carry an empty `phase`, worth 117 bodies at the shipped
-/// default difficulty (118 raw, minus one on `cityhall` where `ceil(5 * 0.8) == 4`), 99 of them
-/// hostile.
+/// Корпусная форма того же правила: ни одно тело строки с пустой `phase` не появляется при загрузке
+/// уровня ни на какой карте. `sub_54AA10` принимает пустую ячейку только для аргумента `-1`, а его
+/// передаёт лишь скриптовый вход (`sub_54B490`, слот 12 = `PoL::SpawnAct`); загрузчик берёт слот 11
+/// (`sub_54DD60`) с глобалом фазы кампании. Идёт через настоящий [`GameScene::load`] и сверяет
+/// размещения запись за записью, не пересчитывая `phase_matches` (у него свои тесты, он согласился
+/// бы с собой). [ДАН] 94 строки с пустой `phase` на поставке — 117 тел на умолчательной сложности
+/// (118 сырых, минус одно на `cityhall`: `ceil(5 * 0.8) == 4`), 99 враждебных.
 #[test]
 fn no_empty_phase_row_is_ever_placed_by_a_level_load() {
     let base = game_dir();
@@ -643,13 +607,11 @@ fn no_empty_phase_row_is_ever_placed_by_a_level_load() {
     );
 }
 
-/// **The player is not lost on any map** — the one risk in dropping the `phase == -1` pass.
-///
-/// [ДАН] the shipped split, re-derived here from the tables rather than hardcoded, and pinned
-/// against the recon's own census: `h_house` and `h_sandbox` carry `player` at phase `0` (campaign
-/// start maps, where there is no squad to carry in yet, so the loader must seat him), `cybercenter`
-/// carries `player` with an EMPTY phase — that row belongs to the scene `cybr_tony_act_a/b`, which
-/// does `disappear(player) & spawnz(player)` to move the squad into different zones.
+/// **Игрок не теряется ни на одной карте** — единственный риск отказа от прохода `phase == -1`.
+/// [ДАН] поставочное разбиение (пересчитано из таблиц, не зашито): `h_house` и `h_sandbox` несут
+/// `player` на фазе `0` (стартовые карты без приезжающего отряда — загрузчик обязан его посадить),
+/// `cybercenter` — с ПУСТОЙ фазой: строка сцены `cybr_tony_act_a/b` (`disappear(player) &
+/// spawnz(player)` — отряд по разным зонам).
 #[test]
 fn the_player_is_placed_on_every_map_whose_player_row_the_load_phase_accepts() {
     let base = game_dir();

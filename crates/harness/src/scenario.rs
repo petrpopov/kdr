@@ -320,13 +320,12 @@ pub enum Cond {
     /// → `grid on|off` — сетка тактических меток
     /// ([`kdgame::level::scene::GameScene::debug_grid_overlay_visible`]).
     Grid(bool),
-    /// `door <имя> <open|shut|moving> [no]` — состояние двери карты
-    /// ([`kdgame::level::scene::GameScene::debug_door_state`]). `open`/`shut` — флаг
-    /// состояния; `moving` — окно движения (дедлайн `клип + 0.2` из возврата
-    /// `DoorProperty::Toggle`, [ДИЗ 0x426740]); `no` после `moving` — окно уже закрылось.
+    /// `door <имя> <open|shut|moving> [no]` — состояние двери
+    /// ([`kdgame::level::scene::GameScene::debug_door_state`]): `moving` — окно движения (дедлайн
+    /// `клип + 0.2` из `DoorProperty::Toggle`, [ДИЗ 0x426740]), `no` после него — окно закрылось.
     /// `door <имя> phase<CMP><n>` — фаза створки в ПРОЦЕНТАХ 0..100
-    /// ([`kdgame::level::scene::GameScene::debug_door_part`], фаза ≙ `+2200` оригинала,
-    /// её ведёт `sub_427EE0`): створка едет по ключам, пока фаза растёт.
+    /// ([`kdgame::level::scene::GameScene::debug_door_part`], ≙ `+2200` оригинала, ведёт
+    /// `sub_427EE0`).
     Door {
         name: String,
         open: Option<bool>,
@@ -1387,12 +1386,12 @@ fn parse_cmp_value(rest: &str) -> Result<(Cmp, i32), String> {
     Err(format!("`{rest}` — не `оператор+число`"))
 }
 
-/// Имя клавиши → [`winit::keyboard::KeyCode`]. Однобуквенные — буквенные клавиши,
-/// цифры — верхний ряд, остальное — по имени (`Enter`, `Tab`, `Escape`, `Space`,
-/// `Alt`, `F5`, …).
+/// Имя клавиши → [`winit::keyboard::KeyCode`]: однобуквенные — буквы, цифры — верхний ряд,
+/// остальное по имени (`Enter`, `Tab`, `Escape`, `Space`, `Alt`, `F5`, …).
 ///
 /// # Errors
-/// Неизвестное имя — ошибка с перечнем правил.
+///
+/// Неизвестное имя.
 pub fn parse_key(name: &str) -> Result<winit::keyboard::KeyCode, String> {
     use winit::keyboard::KeyCode as K;
     if name.len() == 1 {

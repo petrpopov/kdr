@@ -84,10 +84,9 @@ fn real_game_oggs_match_ffmpeg_within_eps() {
         );
         let n = ours.samples.len().min(theirs.len());
         let mut max_d = 0.0f32;
-        // symphonia normalizes decoded PCM to [-1, 1] (matching the original
-        // engine's 16-bit DirectSound path); ffmpeg's raw f32le keeps Vorbis
-        // inter-sample peaks > 1.0, so clamp the reference to the same clipping
-        // convention — apples-to-apples.
+        // symphonia нормирует декодированный PCM в [-1, 1] (как 16-битный DirectSound оригинала);
+        // сырой f32le ffmpeg сохраняет межсэмпловые пики Vorbis > 1.0 — эталон клампится по тому же
+        // соглашению (яблоко к яблоку).
         for (a, b) in ours.samples.iter().zip(&theirs).take(n) {
             let d = (a - b.clamp(-1.0, 1.0)).abs();
             if d > max_d {

@@ -521,11 +521,10 @@ fn shot_and_view_bones_are_found_on_the_characters_own_skin_except_the_measured_
         "shot_bone + view_bone references across all 166 people.txt rows"
     );
     own_skin_failures.sort();
-    // Real per-model naming mismatches, not typos (Gate 6 below confirms every one of these
-    // bone names exists SOMEWHERE in the shipped .SKIN corpus): `space_marine.SKIN` names its
-    // torso bone `Bip01 Spine3` rather than the `Bip01 Spine2` the row asks for, and
-    // `speaker.SKIN` (shared by `speaker` and `roby_soul`, a health-1 loudspeaker prop that
-    // never fires) is a 2-bone stub mesh never given the humanoid bones its row still names.
+    // Настоящие расхождения имён по моделям, не опечатки (каждое имя кости где-то есть в шипнутом
+    // корпусе `.SKIN`): `space_marine.SKIN` называет торс `Bip01 Spine3`, не `Bip01 Spine2` строки;
+    // `speaker.SKIN` (общий у `speaker` и `roby_soul`, громкоговоритель-проп с 1 HP, не стреляет) —
+    // заглушка из 2 костей без гуманоидных, которые строка называет.
     assert_eq!(
         own_skin_failures,
         [

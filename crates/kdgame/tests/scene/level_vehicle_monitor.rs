@@ -1,16 +1,12 @@
-//! HUD-панель взломанной техники (`VehicleMonitor.txt`) и
-//! событийный список `HackVehicleMgr`.
-//!
-//! * `sub_461C70` строит ПУЛ `vm0..vm5` панелей `VehicleMonitor` (`sub_4637F0`, раскладка
-//!   `Scripts/interface/VehicleMonitor.txt`: фон `car.tga` 154×66 `right_top`, тексты
-//!   `health`/`movepoints`, `icon`-статик с двумя состояниями) [ДИЗ 0x461E06..0x461E4F];
-//! * список взломанных роботов ведёт `RobotIcons::onSpawnerEvent` (`sub_570D30`) — ТОЛЬКО
-//!   событие 3 (`ChangeTeam`, `sub_5287F0` @ 0x528AC9) с гейтами `AsVehicle()`,
-//!   `vehicle_size == robot`, маска команды РОВНО `player`; удаление — события сущности
-//!   1/6 (`sub_570CE0`), полная очистка — событие спавнера 4;
-//! * клик по строке — слот 12 `IconAsWidget` (`sub_465730`): код 2 → выделить
-//!   (`sub_56B0E0`), код 8 → камера `0.2f` (`0x4654A0` → `sub_56E030`);
-//! * список сериализуется в сейв (`sub_56D630`) — это СОСТОЯНИЕ, не производная.
+//! HUD-панель взломанной техники (`VehicleMonitor.txt`) и событийный список `HackVehicleMgr`.
+//! `sub_461C70` строит ПУЛ `vm0..vm5` (`sub_4637F0`: фон `car.tga` 154×66 `right_top`, тексты
+//! `health`/`movepoints`, `icon`-статик с двумя состояниями) [ДИЗ 0x461E06..0x461E4F]; список
+//! роботов ведёт `RobotIcons::onSpawnerEvent` (`sub_570D30`) — ТОЛЬКО событие 3 (`ChangeTeam`,
+//! `sub_5287F0` @ 0x528AC9) с гейтами `AsVehicle()`, `vehicle_size == robot`, команда РОВНО
+//! `player`; удаление — события сущности 1/6 (`sub_570CE0`), очистка — событие спавнера 4; клик по
+//! строке — слот 12 `IconAsWidget` (`sub_465730`): код 2 → выделить (`sub_56B0E0`), код 8 → камера
+//! `0.2f` (`0x4654A0` → `sub_56E030`); список сериализуется в сейв (`sub_56D630`) — СОСТОЯНИЕ, не
+//! производная.
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -237,10 +233,9 @@ fn the_hacked_roster_survives_save_load() {
     // ≙ запись sub_56D630: eid списка, по порядку добавления.
     assert_eq!(data.hacked_vehicles.as_deref(), Some(&[robot][..]));
 
-    // «Новый процесс»: синглтоны снесены, та же кампания-проба поднята снова (приём
-    // parity_saves: пересборка реестра лоадом идёт из УСТАНОВЛЕННОГО рантайма, и
-    // поиндексные куски обязаны сойтись), затем лоад из сейва — тот же тракт
-    // `GameScene::load_saved_debug_with_progress`, что у parity_saves.
+    // «Новый процесс»: синглтоны снесены, кампания-проба поднята снова (приём parity_saves:
+    // пересборка реестра лоадом идёт из УСТАНОВЛЕННОГО рантайма, поиндексные куски обязаны
+    // сойтись), затем лоад из сейва — тот же тракт `GameScene::load_saved_debug_with_progress`.
     kdgame::logic::pol::runtime::reset();
     kdgame::logic::campaign::reset();
     kdgame::logic::kills::reset_for_tests();

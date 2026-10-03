@@ -191,10 +191,9 @@ fn h_house_exit_1_leads_to_china_town_and_lands_on_its_crossing_point() {
         .aim_camera_at_entry(crossing.point)
         .expect("china_town has crossing point 3");
 
-    // The expected aim point, recomputed independently of `aim_camera_at_entry` by reading
-    // `china_town.grid` straight off disk -- the same technique `debug_flags.rs`'s
-    // `point_centroid` uses, so this is not just checking the production camera math against
-    // itself.
+    // Ожидаемая точка прицела пересчитана независимо от `aim_camera_at_entry`: `china_town.grid`
+    // читается прямо с диска (как `point_centroid` в `debug_flags.rs`) — камера не проверяется
+    // собственной математикой.
     let grid_path = game_dir().join("Data_unpacked/kdr_maps/Models/china_town.grid");
     let bytes = std::fs::read(&grid_path).expect("china_town.grid must ship");
     let grid = Grid::parse("china_town", &bytes).expect("china_town.grid must parse");

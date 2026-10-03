@@ -192,26 +192,19 @@ pub fn ray_vs_obb(obb: &Obb3, ray: &Ray3) -> [f32; 2] {
     [t_near, t_far]
 }
 
-/// Ray-vs-triangle (Möller–Trumbore). Returns the hit distance `t` along `ray.dir` (in ray-dir
-/// units), or `None` on a miss. Back faces are not culled (double-sided, like the engine's opaque
-/// test).
-///
-/// # The parallel guard is scale-RELATIVE, on purpose
-///
-/// `det = (d × e2) · e1` carries units of `|d|·|e1|·|e2|`, so an ABSOLUTE epsilon depends on the
-/// model's units and the ray's scale. Dividing by `|d|·|e1|·|e2|` makes it a bound on the sine of
-/// the ray/plane angle (same `1e-7`). Measured: on `h_house`'s zero-thickness decal quads 13
-/// in-plane rays had `|det| ≈ 2.14e-7` (above an absolute `1e-7`, so we hit where the original
-/// returns `-1` on all 67 such rays) but `|det|/(…) ≈ 5.2e-8`; with the relative form the oracle
-/// converges 104/104. The original's own epsilon (`sub_1000F2E0` / `sub_1000E420`, `recon/RECON.md`
-/// open question 6) is still unread.
-///
-/// # The intermediates are f64
-///
-/// Inputs and result are f32, only the products are widened: the ORIGINAL is a 32-bit x86 build
-/// with x87 intermediates at 80 bits, so computing in f32 is the port artifact. On a shipped
-/// `h_house` triangle met at ~0.004° the f32 form reported a hit (`u + v = 1.000317` in f64; the
-/// original misses too).
+/// Луч против треугольника (Möller–Trumbore): дистанция `t` вдоль `ray.dir` (в единицах dir) или
+/// `None`; задние грани не отсекаются (двусторонний, как непрозрачный тест движка). # Гард
+/// параллельности — scale-ОТНОСИТЕЛЬНЫЙ нарочно: `det = (d × e2) · e1` несёт единицы
+/// `|d|·|e1|·|e2|`, АБСОЛЮТНЫЙ epsilon зависит от единиц модели и масштаба луча; деление на
+/// `|d|·|e1|·|e2|` делает его границей синуса угла луч/плоскость (те же `1e-7`). Замер: на
+/// `h_house` на безтолщинных декаль-квадах 13 лучей в плоскости имели `|det| ≈ 2.14e-7` (выше
+/// абсолютного `1e-7`: попадали там, где оригинал возвращает `-1` на всех 67 таких лучах), но
+/// `|det|/(…) ≈ 5.2e-8`; с относительной формой оракл сходится 104/104. Собственный epsilon
+/// оригинала (`sub_1000F2E0` / `sub_1000E420`, `recon/RECON.md` открытый вопрос 6) ещё не
+/// прочитан. # Промежуточные — f64: вход и результат f32, расширены только произведения: ОРИГИНАЛ — 32-битная
+/// x86-сборка с x87-промежуточными в 80 бит, поэтому f32 — артефакт порта; на шипнутом треугольнике
+/// `h_house` под ~0.004° f32-форма дала попадание (`u + v = 1.000317` в f64; оригинал тоже
+/// промахивается).
 pub fn ray_vs_triangle(ray: &Ray3, v0: Point3, v1: Point3, v2: Point3) -> Option<f32> {
     /// Bound on |sin(angle between the ray and the triangle plane)| below which the ray counts as
     /// lying IN the plane. Dimensionless — see the scale-relative note on the function.

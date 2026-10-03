@@ -1,19 +1,12 @@
-//! Real-data gate for the `MASCEV04` writer ([`vis_mesh::mesh::Mesh::to_masce`]).
-//!
-//! # Where the real meshes are
-//!
-//! 3162 `MASCEV04` repositories ship inside the 32 `.mllev` maps under
-//! `root/general/shared/mesh/<n>`: `kdgame.exe` hands exactly those to
-//! `Vis::MeshMgr::embedMesh(name, istream&)` (one call site, `sub_431620`, walking
-//! `general/shared/mesh`), so they are the engine's own mesh input.
-//! `crates/kdgame/src/level/document.rs` loads them into `LevelDocument::shared_meshes`.
-//!
-//! # What this test proves
-//!
-//! For every shipped repository `from_masce` → [`Mesh::to_masce`] → `from_masce` reproduces the
-//! identical `Mesh` with the same piece/vertex/triangle counts. The scan finds repositories by the
-//! `MASCEV04` tag and lets `Repository::restore` decide; it deliberately does NOT reimplement the
-//! `.mllev` framing (that reader lives in `kdgame`, which depends on this crate).
+//! Гейт на реальных данных писателя `MASCEV04` ([`vis_mesh::mesh::Mesh::to_masce`]). 3162
+//! репозитория `MASCEV04` лежат в 32 `.mllev` под `root/general/shared/mesh/<n>`: `kdgame.exe`
+//! отдаёт ровно их `Vis::MeshMgr::embedMesh(name, istream&)` (один вызов, `sub_431620`, обход
+//! `general/shared/mesh`) — это собственный вход движка; `crates/kdgame/src/level/document.rs`
+//! грузит их в `LevelDocument::shared_meshes`. Доказывается: для каждого шипнутого репозитория
+//! `from_masce` → [`Mesh::to_masce`] → `from_masce` воспроизводит тождественный `Mesh` с теми же
+//! числами кусков/вершин/треугольников. Скан находит репозитории по тегу `MASCEV04` и отдаёт
+//! решение `Repository::restore`; рамку `.mllev` НЕ реимплементирует (читатель в `kdgame`,
+//! зависящем от этого крейта).
 
 use std::path::PathBuf;
 

@@ -310,11 +310,11 @@ fn a_definition_with_no_usable_base_stage_still_gets_a_well_defined_state() {
 
 #[test]
 fn material_state_marks_clamp_true_for_a_single_stage_clampmap_material() {
-    // Review finding: `MaterialState` had no `clamp` field at all, so a single-stage `clampmap`
-    // material (every shipped skybox face is exactly this shape, `level/skybox.rs`) never reached
-    // `StageList::folds_to_lightmap_pair`'s own two-stage-only `clampmap` exclusion, took the
-    // legacy path, and `gpu.rs`'s `prepare_draw` hard-coded `clamp: false` -- silently
-    // repeat-addressing it. This must now come through as `true`.
+    // `MaterialState` не имел поля `clamp`, поэтому одностадийный `clampmap`-материал (все грани
+    // скайбокса, `level/skybox.rs`) не доходил до исключения `clampmap` у
+    // `StageList::folds_to_lightmap_pair` (только двухстадийное), шёл старым путём, а
+    // `prepare_draw` в `gpu.rs` зашивал `clamp: false` — молча repeat-адресация; теперь обязано
+    // прийти `true`.
     let state = material_state_for_stage("");
     // `material_state_for_stage` itself uses a plain `map`, so assert the baseline is `false`
     // before checking the `clampmap` case below -- otherwise a helper bug could hide a regression.
@@ -550,10 +550,10 @@ fn material_level_cull_and_surfaceparam_spellings_decode_as_observed() {
 
 #[test]
 fn material_state_survives_the_malformed_brace_recovery_path() {
-    // Same missing-close-brace shipped-data shape covered by
-    // `recovers_a_missing_definition_close_before_the_next_material_header`, but exercising
-    // `material_state` specifically: the recovered definitions must still yield sane state, not
-    // just a recoverable `base_material`.
+    // Та же форма шипнутых данных с недостающей закрывающей скобкой
+    // (`recovers_a_missing_definition_close_before_the_next_material_header`), но для
+    // `material_state`: восстановленные определения обязаны давать здравое состояние, не только
+    // восстанавливаемый `base_material`.
     let file = parse(
         "q1\n{\n cull back\n {\n  map textures/q1.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n }\n\n q3\n {\n  {\n   map textures/q3.tga\n  }\n }\n",
     );
@@ -713,10 +713,9 @@ fn folds_to_lightmap_pair_is_true_for_the_dominant_two_stage_pattern() {
 
 #[test]
 fn folds_to_lightmap_pair_is_false_for_a_reflection_stage_in_between() {
-    // Census pattern #2 (freq=382/2937): base -> reflection -> lightmap.
-    // Base -> reflection -> lightmap: при сборке без стадии reflection строка сворачивалась в
-    // свёрнутую пару и отражение молча не рисовалось; теперь стадия reflection рисуется
-    // по-настоящему, поэтому сворачиваться НЕ должно: свёртка снова пропустила бы её.
+    // Паттерн №2 переписи (freq=382/2937): base → reflection → lightmap. Без стадии reflection
+    // строка сворачивалась в свёрнутую пару и отражение молча не рисовалось; теперь reflection
+    // рисуется по-настоящему, сворачиваться НЕ должно — свёртка снова пропустила бы её.
     let file = parse(
         "refl {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/refl.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
     );
@@ -755,13 +754,11 @@ fn folds_to_lightmap_pair_is_false_when_the_base_stage_uses_clampmap() {
 
 #[test]
 fn folds_to_lightmap_pair_is_false_when_the_base_stage_carries_tcgen_reflection() {
-    // Review finding: `folds_to_lightmap_pair` checked `texture`/`blend`/`clamp`/
-    // `has_dynamic_state()` but never `tcgen` -- the doc comment's justification for that omission
-    // was a fact about the shipped corpus (a real reflection-then-lightmap material always has a
-    // THIRD stage in between, so it never looks like this exact two-stage shape), not a fact this
-    // predicate enforced.
-    // Zero shipped occurrences of this exact two-stage shape, but nothing structurally prevented
-    // it: had it existed, folding would silently drop the reflection layer.
+    // `folds_to_lightmap_pair` проверял `texture`/`blend`/`clamp`/`has_dynamic_state()`, но не
+    // `tcgen`: оправдание пропуска в доке — факт шипнутого корпуса (настоящий
+    // reflection-then-lightmap всегда имеет ТРЕТЬЮ стадию между), не то, что предикат обеспечивал.
+    // Шипнутых вхождений этой двухстадийной формы нет, но структурно ничто не мешало: свёртка молча
+    // роняла бы слой отражения.
     let file = parse(
         "hypothetical {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
     );

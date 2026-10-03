@@ -1,20 +1,17 @@
 //! Headless-хост игры: та же загрузка, что у `shell::app::run`, но вместо winit-цикла — ручной цикл
 //! над [`skin_ui::scene::SceneDriver`].
 //!
-//! # Как обходится окно
-//!
-//! * **Цикл.** [`Host::tick_frame`] и [`Host::send_event`] делают то же, что оконный драйвер;
-//!   координаты в события переводит публичный [`skin_ui::window::InputRouter`].
-//! * **Размер.** Виртуальная поверхность [`SURFACE`] — размер кадра игры и скриншотов; Canvas меню
-//!   800×600 вписывается целым масштабом. Игровой сцене размер поднимает
-//!   [`GameScene::debug_set_frame_size`] (то же правило, что в [`GameScene::render`], без GPU).
-//! * **Сцены.** После [`skin_ui::scene::SceneCmd::Switch`] тип сцены наружу не виден, поэтому
-//!   конкретные сцены достаются даункастом через `as_any`/`as_any_mut`.
-//! * **Рендер.** Кадр логики чисто CPU; GPU поднимается лениво и только на `screenshot`
-//!   (offscreen-текстура → readback → PNG, как `examples/hud.rs`). Canvas-сцены (меню, ролики)
-//!   отдают холст без GPU.
-//! * **Аудио и lock-файл.** Звук — `skin_ui::audio::SilentPlayer`; `InstanceGuard` пропускается
-//!   переменной `KDR_NO_INSTANCE_LOCK=1`, которую хост ставит сам.
+//! * Цикл: [`Host::tick_frame`] и [`Host::send_event`] как у оконного драйвера; координаты
+//!   переводит [`skin_ui::window::InputRouter`].
+//! * Размер: виртуальная поверхность [`SURFACE`] — размер кадра игры и скриншотов; Canvas меню
+//!   800×600 вписывается целым масштабом; игровой сцене размер поднимает
+//!   [`GameScene::debug_set_frame_size`] (как в [`GameScene::render`], без GPU).
+//! * Сцены: после [`skin_ui::scene::SceneCmd::Switch`] тип наружу не виден — даункаст через
+//!   `as_any`/`as_any_mut`.
+//! * Рендер: кадр логики чисто CPU; GPU лениво и только на `screenshot` (offscreen → readback →
+//!   PNG, как `examples/hud.rs`); Canvas-сцены отдают холст без GPU.
+//! * Звук — `skin_ui::audio::SilentPlayer`; `InstanceGuard` пропускается `KDR_NO_INSTANCE_LOCK=1`,
+//!   который хост ставит сам.
 use kdgame::core::boot::{BootPlan, GameRoute, Route};
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
@@ -110,11 +107,10 @@ impl Host {
         // живой игрой — нормальный сценарий работы, а не конфликт.
         std::env::set_var("KDR_NO_INSTANCE_LOCK", "1");
         let assets = Rc::new(Assets::new(game_dir.clone()));
-        // Тот же порядок, что в `shell::app::run`: скрипты актов читаются ДО построения первой
-        // сцены (условие, уже истинное при постройке графа, не сработает никогда). `-notriggers`
-        // ставит ПУСТУЮ кампанию (`PolRuntime::from_sources(Vec::new())`): интро-цепочка h_house
-        // держит очередь актов и кончается `level(china_town)`, так что «живой бой без катсцен»
-        // иначе недостижим.
+        // Порядок как в `shell::app::run`: скрипты актов читаются ДО построения первой сцены
+        // (условие, уже истинное при постройке графа, не сработает никогда). `-notriggers` ставит
+        // ПУСТУЮ кампанию (`PolRuntime::from_sources(Vec::new())`): интро-цепочка h_house держит
+        // очередь актов и кончается `level(china_town)`, иначе «живой бой без катсцен» недостижим.
         if options.no_triggers {
             kdgame::logic::pol::runtime::install(
                 kdgame::logic::pol::runtime::PolRuntime::from_sources(Vec::new()),

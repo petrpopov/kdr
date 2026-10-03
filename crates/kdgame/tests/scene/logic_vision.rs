@@ -54,14 +54,13 @@ fn spectator_for(body: &PlacedCharacter, people: &PeopleTables) -> Option<Specta
     )
 }
 
-/// The visibility matrix over a handful of maps: no panics, and every directed pair this module
-/// can evaluate at all gets a consistent, symmetric-where-expected answer -- plus the LOS-cost
-/// measurement of the price of that approximation.
-/// **Это стоимость GRID-ONLY FALLBACK** ([`vision::body_visible`] с `world_trace: None`): боевой
-/// путь — настоящий [`crate::logic::world_trace::WorldTrace`], число остаётся документацией того,
-/// во что обходится запасной путь на уровне без проходимой геометрии. «Стоимость» — среди
-/// направленных пар, проходящих [`Spectator::point_in_cone`], доля тех, что
-/// [`vision::grid_line_of_sight`] дополнительно блокирует.
+/// Матрица видимости на нескольких картах: без паник, каждая оцениваемая направленная пара получает
+/// согласованный (симметричный где ожидается) ответ, плюс замер LOS-стоимости. **Цена GRID-ONLY
+/// FALLBACK** ([`vision::body_visible`] с `world_trace: None`): боевой путь — настоящий
+/// [`crate::logic::world_trace::WorldTrace`], число — документация того, во что обходится запасной
+/// путь на уровне без проходимой геометрии: среди направленных пар, проходящих
+/// [`Spectator::point_in_cone`], доля тех, что [`vision::grid_line_of_sight`] дополнительно
+/// блокирует.
 #[test]
 fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
     let Some(assets) = assets() else { return };
@@ -154,11 +153,9 @@ fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
             sample.len()
         );
 
-        // Visibility must be internally consistent: an actually-visible pair is always also
-        // in-cone (grid LOS can only ever RESTRICT the naive answer, never grant visibility the
-        // cone test itself refused) -- `visible_pairs <= in_cone_pairs` is the cheap invariant
-        // this loop's own numbers must satisfy without needing to re-walk every pair a second
-        // time.
+        // Видимость внутренне согласована: видимая пара всегда и в конусе (grid LOS лишь
+        // ОГРАНИЧИВАЕТ наивный ответ, не даёт видимость, которую отказал сам конус) —
+        // `visible_pairs <= in_cone_pairs` без повторного обхода пар.
         assert!(
             visible_pairs <= in_cone_pairs,
             "{level}: grid LOS must never make a body visible the cone test itself refused"
@@ -167,17 +164,13 @@ fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
     assert!(any_ran, "no sample level's data was available to measure");
 }
 
-/// **Headline measurement**: how many directed visibility answers change once
-/// [`vision::body_visible`] traces the level's REAL `general/basis` geometry
-/// ([`kdgame::logic::world_trace::WorldTrace`], via [`GameScene::world_trace`]) instead of falling
-/// back to the hex-edge grid walk ([`vision::grid_line_of_sight`]) — the price the old
-/// approximation paid.
-///
-/// Same levels, population and sample cap as
-/// `visibility_matrix_and_los_cost_across_a_few_shipped_maps`; this one additionally loads a real
-/// [`GameScene`] per level to obtain its [`GameScene::world_trace`] (the population still comes
-/// from the same direct `populate_into`/`Lehmer` construction, so both tests trace the identical
-/// bodies).
+/// **Главный замер**: сколько направленных ответов видимости меняется, когда
+/// [`vision::body_visible`] трассирует РЕАЛЬНУЮ геометрию `general/basis`
+/// ([`kdgame::logic::world_trace::WorldTrace`], [`GameScene::world_trace`]) вместо обхода рёбер
+/// гексов ([`vision::grid_line_of_sight`]) — цена старого приближения. Те же уровни, население и
+/// предел выборки, что у `visibility_matrix_and_los_cost_across_a_few_shipped_maps`; дополнительно
+/// грузится настоящая [`GameScene`] ради её [`GameScene::world_trace`] (население — тем же
+/// `populate_into`/`Lehmer`, оба теста трассируют одни тела).
 #[test]
 fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
     let Some(assets) = assets() else { return };
@@ -198,10 +191,10 @@ fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
             Grid::parse(level, &grid_bytes).unwrap_or_else(|error| panic!("{level}.grid: {error}"));
         let sealed = SealedGrid::seal(grid.clone());
 
-        // A real GameScene, purely to get at the SAME WorldTrace `GameScene::update_cursor_pick`/
-        // `GameScene::visible_bodies` use in a live session -- its own population is discarded
-        // (`populate_into` below rebuilds an identical, independently-seeded one, matching the
-        // sibling test's own methodology).
+        // Настоящая GameScene — только ради ТОГО ЖЕ WorldTrace, что используют
+        // `GameScene::update_cursor_pick`/`GameScene::visible_bodies` в живой сессии; её население
+        // отбрасывается (`populate_into` ниже строит такое же независимо посеянное, как у соседнего
+        // теста).
         let Ok(scene) = GameScene::load(Rc::clone(&assets_rc), level) else {
             eprintln!("skip {level}: GameScene::load failed");
             continue;
@@ -230,10 +223,10 @@ fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
         let mut real_trace_time = std::time::Duration::ZERO;
         let mut real_trace_calls = 0u64;
 
-        // The FULL matrix timing the task report asks for: every directed, in-range pair this
-        // sample produces, real trace only (the production path) -- `matrix_start` brackets the
-        // whole nested loop below, `real_trace_time`/`real_trace_calls` isolate just the
-        // `body_visible(..., Some(world_trace))` calls inside it for a clean per-call average.
+        // ПОЛНАЯ матрица для отчёта: каждая направленная пара выборки в радиусе, только настоящая
+        // трасса (боевой путь) — `matrix_start` обрамляет весь вложенный цикл,
+        // `real_trace_time`/`real_trace_calls` изолируют вызовы `body_visible(...,
+        // Some(world_trace))` для чистого среднего на вызов.
         let matrix_start = Instant::now();
         for &observer in &sample {
             let Some(spectator) = spectator_for(observer, &people) else {
@@ -403,21 +396,16 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
     );
 }
 
-/// **acceptance**: the owner's h_house report -- "хакер видит врагов из-за здания; Лорис стреляла
-/// из здания".
-/// Позиции взяты из `selected body` того же прогона: игрок вошёл в дом-засаду через `door05` и
-/// стоял на гексе 2027 (26.5, 21.7, z 0.455); улица к западу от дома (20.0, 21.7, z 0.1) — за
-/// западной стеной, прямо через неё.
-///
-/// The test asks the production composition:
-/// [`GameScene::vision_world_trace`] (the trace `GameScene::visible_targets` feeds
-/// `vision::body_visible`) at the corrected eye height [`vision::eye_height`] ([ДИЗ sub_581870]: `z
-///
-/// Two causes, both fixed: the gameplay trace's halo/cursor mask rule excludes floor>1 ("roof cap")
-/// and transparent/nonsolid faces, which on `h_house` removed every wall face above ~2 world units;
-/// and the eye height stacked `sub_581870`'s two mutually-exclusive arms into `z + 3.8`. The vision
-/// trace's own rule is [ДИЗ sub_425B50]/[ДИЗ sub_581CA0]: mask `1` ignores only bit-0 faces, so the
-/// walls stay in.
+/// **Приёмка отчёта владельца h_house: «хакер видит врагов из-за здания; Лорис стреляла из
+/// здания».** Позиции — из `selected body` того же прогона: игрок вошёл в дом-засаду через `door05`
+/// и стоял на гексе 2027 (26.5, 21.7, z 0.455); улица к западу (20.0, 21.7, z 0.1) — за западной
+/// стеной, прямо через неё. Производственная композиция: [`GameScene::vision_world_trace`] (трасса,
+/// которой `GameScene::visible_targets` кормит `vision::body_visible`) на исправленной высоте глаз
+/// [`vision::eye_height`] ([ДИЗ sub_581870]: `z + 1.8`). Две причины, обе исправлены: правило маски
+/// halo/курсора геймплейной трассы исключает floor>1 («крышу») и прозрачные/nonsolid грани — на
+/// `h_house` это убрало все грани стен выше ~2 ед.; и высота глаз складывала две взаимоисключающие
+/// ветки `sub_581870` в `z + 3.8`. Правило трассы видимости — [ДИЗ sub_425B50]/[ДИЗ sub_581CA0]:
+/// маска `1` игнорирует только грани бита 0, стены остаются.
 #[test]
 fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
     let Some(assets) = assets() else { return };
@@ -453,11 +441,10 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
         .index(19, 21)
         .unwrap_or_else(|| panic!("hex (19,21) must exist on h_house"));
 
-    // The PRODUCTION composition: the vision
-    // query's own trace PLUS the live doors. The straight west line from this hex leaves the
-    // house through the door05 doorway, so the static trace alone (doors now excluded from
-    // it, [ДИЗ sub_427D40]: the original's octree carries no doors) no longer answers this
-    // question by itself -- the closed door leaf must.
+    // Производственная композиция: трасса запроса видимости ПЛЮС живые двери. Прямая на запад от
+    // этого гекса выходит из дома через проём `door05`, и статическая трасса одна (двери из неё
+    // исключены, [ДИЗ sub_427D40]: в октодереве оригинала дверей нет) на вопрос уже не отвечает —
+    // отвечает закрытая створка.
     let visible = vision::body_visible_occluders(
         &spectator,
         observer_eye,
@@ -525,19 +512,13 @@ fn kdr107_an_open_street_pair_stays_visible() {
     );
 }
 
-/// **двери**: открытая ПОСЛЕ загрузки дверь перестаёт резать луч.
-///
-/// [ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: в оригинале дверей в статичном октодереве нет — их
-/// обходит резервный проход по объектам уровня, трассируя грани детали по ЖИВОЙ матрице
-/// (`sub_427EE0` → `sub_4282E0` пишет `+595`/`+611` из фазы), и пропуская целиком объекты с байтом
-/// принудительного открытия `+400 != 0`.
-/// В оригинале дверей в статичном октодереве нет: их обходит резервный проход по объектам уровня,
-/// трассируя грани детали по ЖИВОЙ матрице и пропуская целиком объекты с байтом принудительного
-/// открытия. Открытая створка уезжает из проёма, и луч проходит геометрически. Тест ищет на
-/// `h_house` пару гексов, чей отрезок пересекает закрытую створку (production-запрос отвечает «не
-/// видно»), открывает дверь тем же toggle, что щелчок игрока, доводит часы за `клип + 0.2` и
-/// требует, чтобы ТА ЖЕ пара стала видимой; дверные грани раньше стояли в статичном трейсе в позе
-/// загрузки.
+/// **Двери**: открытая ПОСЛЕ загрузки дверь перестаёт резать луч. [ДИЗ sub_427D40 @
+/// 0x427D6A..0x427D7C]: в статичном октодереве дверей нет — их обходит резервный проход по объектам
+/// уровня, трассируя грани детали по ЖИВОЙ матрице (`sub_427EE0` → `sub_4282E0` пишет `+595`/`+611`
+/// из фазы) и пропуская объекты с байтом принудительного открытия `+400 != 0`. Тест ищет на
+/// `h_house` пару гексов, чей отрезок пересекает закрытую створку (production-запрос — «не видно»),
+/// открывает дверь тем же toggle, что клик игрока, доводит часы за `клип + 0.2` и требует, чтобы ТА
+/// ЖЕ пара стала видимой (дверные грани раньше стояли в статичном трейсе в позе загрузки).
 #[test]
 fn kdr107_doors_an_opened_door_stops_blocking_sight() {
     let Some(assets) = assets() else { return };

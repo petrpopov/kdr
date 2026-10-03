@@ -77,11 +77,9 @@ fn notcompleted_task_condition_releases_after_the_task_completes() {
 #[test]
 fn notcompleted_eliminate_condition_is_true_while_nothing_was_eliminated() {
     // Живой контур финала: `context(final) & notcompleted(eliminate(s_service,final))` (__sys.act,
-    // we_wiiiiin).
-    // Пока EliminateTask не построен как событийный автомат, его объект в условии существует и не
-    // завершён, условие истинно, а не мёртво: после проводки автомата тест должен остаться зелёным
-    // и заодно определить стартовое состояние eliminate-условия. Живой контур финала:
-    // `context(final) & notcompleted(eliminate(s_service,final))`.
+    // we_wiiiiin). Пока EliminateTask не построен событийным автоматом, его объект в условии
+    // существует и не завершён — условие истинно, не мертво; после проводки автомата тест должен
+    // остаться зелёным и заодно определить стартовое состояние eliminate-условия.
     let mut builder = RegistryBuilder::new();
     builder.add_file(
         "probe.act",

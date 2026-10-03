@@ -209,13 +209,11 @@ fn format_one(
             format!("{}{}", sign(v.is_sign_negative() && v != 0.0), s)
         }
         'g' | 'G' => {
-            // C99 %g/%G with MSVCR110 semantics, captured from the ORIGINAL mll_core.dll under wine
-            // (oracle/harness/direct_call): P = precision (default 6; 0 taken as 1), X = exponent
-            // of the value ROUNDED to P significant digits. If P > X >= -4: %f style with precision
-            // P-1-X, otherwise %e with P-1. Without `#`, trailing fractional zeros (then a bare
-            // '.') are removed. Rounding can bump the magnitude (999999.9 -> `1e+006` in the
-            // original).
-            //
+            // C99 %g/%G с семантикой MSVCR110 (снято с ОРИГИНАЛЬНОГО mll_core.dll под wine,
+            // oracle/harness/direct_call): P — точность (по умолчанию 6; 0 берётся как 1), X —
+            // порядок значения, ОКРУГЛЁННОГО до P значащих цифр; при P > X >= -4 — стиль %f с
+            // точностью P-1-X, иначе %e с P-1; без `#` хвостовые нули дроби (затем голая '.')
+            // убираются; округление может поднять порядок (999999.9 → `1e+006` у оригинала).
             // ОТСТУПЛЕНИЕ: порт печатает экспоненту минимум в 2 цифры, оригинал — в 3
             // (`1.23457e+006`).
             let v = take_f64(args, ai);

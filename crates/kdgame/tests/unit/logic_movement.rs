@@ -60,11 +60,10 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
     let (start_index, start_hex) = scene
         .bodies()
         .find(|(_, placement)| {
-            // Not restricted to `team == PLAYER_TEAM`: `set_possess_any(true)` below already lets
-            // any body be selected, and most of the shipped maps place no player-team person at
-            // all when loaded WITHOUT an incoming squad (`GameScene::squad`'s own doc) -- this
-            // test wants to exercise the movement MECHANIC on whichever body a given map actually
-            // offers one for, not specifically a player-controlled one.
+            // Не только `team == PLAYER_TEAM`: `set_possess_any(true)` ниже позволяет выделить
+            // любое тело, а большинство шипнутых карт без приехавшего отряда не ставит ни одного
+            // player-тела (`GameScene::squad`); тест проверяет МЕХАНИКУ движения на любом теле, что
+            // карта предлагает.
             placement.section == Section::People
                 && placement.movement.is_some()
                 && placement.walk_speed.is_some()
@@ -72,13 +71,12 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
         .map(|(index, placement)| (index, placement.hex))?;
 
     // Самый далёкий гекс, достижимый из поля тела, — настоящая цель (гекс чужого тела может лежать
-    // за запечатанной дверью). Считается на `GameScene::debug_sealed_grid` — той самой таблице, что
-    // читает `start_move_to_cursor`, — а не на свежем `SealedGrid::seal(debug_grid())` (замер 2168
-    // против 46 — в `the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal`).
-    //
-    // С ЗАНЯТОСТЬЮ, как поле самого мовера (`walker_occupancy`): на густонаселённой карте (`bar`,
-    // 37 тел) голое поле зовёт дальше всего гекс, чей единственный подход занят, и стартер честно
-    // отказывает. Свой гекс ходок себя не блокирует.
+    // за запечатанной дверью). Считается на `GameScene::debug_sealed_grid` — той же таблице, что
+    // читает `start_move_to_cursor`, — не на свежем `SealedGrid::seal(debug_grid())` (замер 2168
+    // против 46 — `the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal`). С
+    // ЗАНЯТОСТЬЮ, как поле мовера (`walker_occupancy`): на густонаселённой карте (`bar`, 37 тел)
+    // голое поле зовёт дальше всего гекс, чей единственный подход занят, и стартер честно
+    // отказывает; свой гекс ходок себя не блокирует.
     let occupied: BTreeSet<usize> = scene
         .bodies()
         .map(|(_, placement)| placement.hex)
@@ -159,14 +157,12 @@ fn several_real_maps_walk_a_squad_member_to_completion_with_no_panics() {
     );
 }
 
-/// Corpus gate, the live MP balance on REAL data: a real body on a real map, sent along a real
-/// route longer than it can afford, must stop after exactly `floor(MP / price)` hexes and keep
-/// `MP mod price` in its own `PopulationPlacement::current_mp` -- the remainder the original leaves
-/// for a turn or a `use` (`sub_5BBA40`'s own consequence (2)).
-///
-/// Combat mode is PINNED on (`debug_pin_combat_mode`): on most shipped maps loaded headless the
-/// player's side sees no enemy at all, and `sub_518DF0`'s own gate would then correctly deduct
-/// nothing -- which is a different behaviour, covered by its own test below.
+/// Корпусный гейт живого баланса MP на реальных данных: реальное тело, отправленное по реальному
+/// маршруту длиннее доступного, останавливается ровно после `floor(MP / price)` гексов и оставляет
+/// `MP mod price` в `PopulationPlacement::current_mp` — остаток, который оригинал оставляет на ход
+/// или `use` (следствие 2 `sub_5BBA40`). Боевой режим ПРИБИТ (`debug_pin_combat_mode`): на
+/// большинстве шипнутых карт headless сторона игрока не видит врагов, и гейт `sub_518DF0` честно не
+/// списал бы ничего — другое поведение, свой тест ниже.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
@@ -297,11 +293,9 @@ fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
 
 /// Второй приказ на ходу игнорируется, тело дохаживает первый маршрут (иначе оно телепортировалось
 /// бы в начало первого приказа и списывало очки заново: `start_move_to_cursor` читает
-/// `placement.hex`, а он пишется только по концу ходьбы).
-///
-/// **Оригинал не читает ввод игрока, пока приказанная активность идёт**: `sub_569F30`
-/// (`GameFormImp::tick`, слот 2 vtable `0x693868`) закрывает этим всю ветку ввода. Подтверждено
-/// дизассемблером, не Hex-Rays:
+/// `placement.hex`, пишется он только по концу ходьбы). **Оригинал не читает ввод игрока, пока
+/// приказанная активность идёт**: `sub_569F30` (`GameFormImp::tick`, слот 2 vtable `0x693868`)
+/// закрывает этим всю ветку ввода (дизассемблер, не Hex-Rays):
 ///
 /// ```text
 /// 0x56a0fc  cmp dword ptr [edi+0x10], 0   ; "an order is in flight"
@@ -391,12 +385,10 @@ fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
     // make this test about the budget instead of about the input gate.
 }
 
-/// An order given DURING A COMPUTER SIDE'S TURN never reaches the body.
-///
-/// `sub_569F30`'s whole body sits inside `if (a2 != nullptr)` (`0x569F5D`: `mov ebx,[ebp+8]; test
-/// ebx,ebx; je epilogue`), and the turn ring `sub_557150` hands that out-parameter only to the side
-/// whose turn it is (`0x5571B0`..`0x5571DF`) -- so during an enemy turn the player's form is not
-/// ticked at all.
+/// Приказ во время хода КОМПЬЮТЕРНОЙ стороны до тела не доходит: всё тело `sub_569F30` внутри `if
+/// (a2 != nullptr)` (`0x569F5D`: `mov ebx,[ebp+8]; test ebx,ebx; je epilogue`), а кольцо ходов
+/// `sub_557150` отдаёт out-параметр только стороне, чей ход (`0x5571B0`..`0x5571DF`) — в ход врага
+/// форма игрока не тикает вовсе.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_order_given_during_the_enemy_turn_never_reaches_the_body() {
@@ -533,12 +525,11 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
     );
 }
 
-/// Корпусной замер: боевой режим (`sub_5C3800`, `GameScene::combat_mode`) считается, а не зашит —
+/// Корпусный замер: боевой режим (`sub_5C3800`, `GameScene::combat_mode`) считается, не зашит —
 /// часть карт входит в бой, часть нет. Видимости в нём нет: `sub_5C38F0` обходит всю таблицу
-/// сущностей чистым фильтром по ТИПУ и спрашивает `sub_576A80` (отношения фракций из
-/// `alignment.txt`). `science`: ноль тел стороны игрока и девять вражеских, оригинал входит там в
-/// бой, как и порт. Точные значения по уровням — в `tests/oracle_combat_mode.rs`; здесь только
-/// свойство «флаг не константа».
+/// сущностей фильтром по ТИПУ и спрашивает `sub_576A80` (отношения фракций `alignment.txt`).
+/// `science`: ноль тел стороны игрока и девять вражеских — оригинал входит в бой, как и порт.
+/// Точные значения — `tests/oracle_combat_mode.rs`; здесь только «флаг не константа».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn combat_mode_is_derived_not_assumed() {
@@ -730,14 +721,12 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
     );
 }
 
-/// Живой баланс посреди ходьбы (**MID-walk**). Остальные MP-тесты читают баланс после `while
-/// scene.is_moving()`, и порт, пишущий баланс только по ПРИБЫТИИ, прошёл бы их тоже (одна ревизия
-/// `GameScene::advance_active_movement` так и делала). Здесь `PopulationPlacement::current_mp`
-/// снимается каждый тик и обязан убывать настоящими шагами, кончая тем же числом.
-///
-/// Зона хода намеренно НЕ должна сжиматься на ходу: оригинал не перестраивает подсветку на каждый
-/// гекс (`sub_5C1E80` срабатывает, когда очередь активностей ОПУСТЕЛА); вживую обновляется число,
-/// на которое HUD подписан через событие `0x0A` `sub_518DF0`.
+/// Живой баланс посреди ходьбы (**MID-walk**): остальные MP-тесты читают баланс после `while
+/// scene.is_moving()`, и порт, пишущий баланс только по ПРИБЫТИИ, прошёл бы их (одна ревизия
+/// `advance_active_movement` так и делала). Здесь `PopulationPlacement::current_mp` снимается
+/// каждый тик и убывает настоящими шагами. Зона хода намеренно НЕ сжимается на ходу: оригинал не
+/// перестраивает подсветку на каждый гекс (`sub_5C1E80` — когда очередь активностей ОПУСТЕЛА);
+/// вживую обновляется число, на которое подписан HUD через событие `0x0A` `sub_518DF0`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
@@ -884,16 +873,14 @@ fn the_selection_ring_travels_with_the_walking_body() {
     );
 }
 
-/// Вторая половина предыдущего теста: пока число убывает по гексам, **нарисованная зона хода не
-/// двигается**. Слой оверлея `1` публикуется ровно из двух мест образа — `sub_527060` (выбор,
-/// `Switch2Run`/`Switch2Sit`/`Switch2Stand`) и `sub_5C1E80` (из `sub_5C27D0`, только когда снята
-/// ЗАВЕРШЁННАЯ активность и список пуст), так что по гексам ничто не перестраивает.
-///
-/// Кэш (`GameScene::anchored_overlay`) ключуется по ЯКОРНОМУ ГЕКСУ, а `PopulationPlacement::hex`
-/// пишется только по прибытии; мутация «кэш всегда устарел» видна, потому что `border()`
-/// пересчитался бы против убывающего `hex_budget`, и слой `front` сжался бы.
+/// Вторая половина: пока число убывает по гексам, **нарисованная зона хода не двигается**. Слой `1`
+/// публикуется из двух мест образа — `sub_527060` (выбор, `Switch2Run`/`Sit`/`Stand`) и
+/// `sub_5C1E80` (из `sub_5C27D0`, только когда снята ЗАВЕРШЁННАЯ активность и список пуст): по
+/// гексам ничто не перестраивает. Кэш (`GameScene::anchored_overlay`) ключуется по ЯКОРНОМУ ГЕКСУ,
+/// а `PopulationPlacement::hex` пишется по прибытии; мутация «кэш всегда устарел» видна —
+/// `border()` пересчитался бы против убывающего `hex_budget`, слой `front` сжался бы.
 /// `set_gait`/`set_stance` кэш сбрасывают (`0x15` оригинала, `tests/logic_stance.rs`); падающий
-/// БАЛАНС слой сам не перепубликует.
+/// БАЛАНС слой не перепубликует.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
@@ -976,11 +963,9 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
     );
 }
 
-/// `PathShowDrv` на настоящей карте и настоящем мувере: слой `0` (`path_grid`) тёмен до приказа,
-/// зажигается, когда приказ строит активность, теряет по одному гексу на пройденный гекс и гаснет в
-/// конце ходьбы.
-///
-/// Три адреса, которые это воспроизводит (все `[ДИЗ]`):
+/// `PathShowDrv` на настоящей карте и мувере: слой `0` (`path_grid`) тёмен до приказа, зажигается,
+/// когда приказ строит активность, теряет по гексу на пройденный и гаснет в конце ходьбы. Три
+/// адреса (все `[ДИЗ]`):
 ///
 /// ```text
 /// 0x5C0190  PathShowDrv::ctor  -> sub_5478C0(0, path) @ 0x5C01F8 ; sub_547BB0(0, 1) @ 0x5C0208
@@ -988,10 +973,9 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
 /// 0x5C0230  dtor / 0x5C0360    -> sub_547BB0(0, 0) @ 0x5C0271 / 0x5C0379
 /// ```
 ///
-/// ⚠️ **Ход настоящей ходьбой, а не подстановкой поля.** Проверка, что остаток маршрута всегда
-/// СУФФИКС заказанного, закрепляет, КАКОЙ конец укорачивается: оригинал убирает элемент, ближайший
-/// к телу (`this[12] -= 8` на векторе цель→юнит); порт, убирающий дальний конец, прошёл бы проверку
-/// длины.
+/// ⚠️ **Ход настоящей ходьбой, не подстановкой поля.** Остаток маршрута всегда СУФФИКС заказанного
+/// — закрепляет, КАКОЙ конец укорачивается: оригинал убирает элемент, ближайший к телу (`this[12]
+/// -= 8` на векторе цель→юнит); порт, убирающий дальний конец, прошёл бы проверку длины.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_end() {
@@ -1083,8 +1067,8 @@ fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_e
 
 /// Снимок цены за гекс (`sub_5AD870` пишет `mp_per_hex` в `UpdateMPDrv+12` один раз при сборке
 /// цепочки Drv), проверенный тем, что способно его изменить: `GameScene::set_gait` на лету
-/// пересчитывает цену гекса (`sub_583730`). Смена походки посреди маршрута оставляет текущий
-/// маршрут на ИСХОДНОЙ цене и действует со следующего. Юнит-версия (`logic::movement`,
+/// пересчитывает цену (`sub_583730`); смена походки посреди маршрута оставляет текущий на ИСХОДНОЙ
+/// цене, действует со следующего. Юнит-версия (`logic::movement`,
 /// `the_per_hex_price_is_a_snapshot_the_mover_owns_for_the_whole_route`) сравнивала бы поле само с
 /// собой.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -1266,14 +1250,11 @@ fn hex_at_distance(scene: &GameScene, from: usize, hops: u32) -> Option<usize> {
 }
 
 /// Тело, удовлетворяющее `predicate`, чьё `PassField` достаёт ДАЛЬШЕ всех, плюс этот гекс и число
-/// прыжков: `(index, start_hex, target_hex, hops)`; ничья — по меньшему индексу.
-///
-/// **Не «первое подходящее тело»**: с `Doors::seal_all` (хвост `sub_436100`) карты поделены
-/// закрытыми дверями, и первое тело `h_house` (`loris`, гекс `2567`) сидит в комнате с одной дверью
-/// (46 из 4389 гексов, не дальше 10 прыжков). Тестам нужно, куда ИДТИ, поэтому тело ищется.
-///
-/// Поле считается С ЗАНЯТОСТЬЮ, как у мовера (`walker_occupancy`): иначе стартер честно откажет
-/// («unreachable»); свой гекс ходок себя не блокирует.
+/// прыжков: `(index, start_hex, target_hex, hops)`; ничья — по меньшему индексу. **Не «первое
+/// подходящее»**: с `Doors::seal_all` (хвост `sub_436100`) карты поделены закрытыми дверями, и
+/// первое тело `h_house` (`loris`, гекс `2567`) сидит в комнате с одной дверью (46 из 4389 гексов,
+/// не дальше 10 прыжков) — телам нужно, куда ИДТИ. Поле — С ЗАНЯТОСТЬЮ, как у мовера
+/// (`walker_occupancy`), иначе стартер откажет («unreachable»); свой гекс ходок себя не блокирует.
 fn body_with_the_longest_route(
     scene: &GameScene,
     predicate: impl Fn(&kdgame::level::scene::PopulationPlacement) -> bool,
@@ -1370,16 +1351,14 @@ fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, targe
     );
 }
 
-/// Страж регрессии: ни один тест файла не вправе пересобирать [`SealedGrid`] из
-/// [`GameScene::debug_grid`]. Путь загрузки — разбор → `SealedGrid::seal` → `Doors::seal_all`
-/// (хвост `sub_436100`, закрывает клетки каждого зарегистрированного объекта);
-/// `SealedGrid::seal(debug_grid().clone())` повторяет два первых шага и даёт сетку со всеми дверями
-/// открытыми, и хелперы начали бы выбирать цели за закрытыми дверями.
-///
-/// Замер: тело №1 на гексе `2975`, гекс `2791` — обычный пол в 38 прыжках за единственным гексом
-/// `door05`; он недостижим, пока дверь закрыта, и порт прав (`0x43623B`-`0x43626F` зовёт
-/// `sub_437170` с флагом `0`, `0x437242`-`0x43724B` делает флаг `0` ценой `100`). Тест падает
-/// громко, если `seal_all` выпадет из пути загрузки.
+/// Страж регресса: ни один тест файла не пересобирает [`SealedGrid`] из [`GameScene::debug_grid`].
+/// Путь загрузки — разбор → `SealedGrid::seal` → `Doors::seal_all` (хвост `sub_436100`, закрывает
+/// клетки каждого зарегистрированного объекта); `SealedGrid::seal(debug_grid().clone())` даёт сетку
+/// со всеми дверями открытыми, и хелперы выбирали бы цели за закрытыми дверями. Замер: тело №1 на
+/// гексе `2975`, гекс `2791` — обычный пол в 38 прыжках за единственным гексом `door05`:
+/// недостижим, пока дверь закрыта, порт прав (`0x43623B`-`0x43626F` зовёт `sub_437170` с флагом
+/// `0`, `0x437242`-`0x43724B` делает флаг `0` ценой `100`). Тест падает громко, если `seal_all`
+/// выпадет из пути загрузки.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
@@ -1394,15 +1373,14 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     let doors_open = SealedGrid::seal(raw.clone());
 
     // Числа сняты на текущей рассадке: тело №1 — первый патрульный дрон на гексе `2975` зоны
-    // `patroldrone` (рассадка идёт тремя проходами в порядке оригинала, техника первой). Достижимое
-    // из комнаты старта в СЦЕНЕ — 1763 гекса: расширенный реестр запечатки сужает его (1785 ->
-    // 1734), а нефлагированный дверной проём — открытый, оригинал не запечатывает его НИКОГДА
-    // (реестр `sub_532750` берёт только флаг [ДИЗ], клетки этих дверей файл оставляет открытыми
-    // [ДАН]), что открывает вход жилого дома `edoor` (+16 гексов).
-    //
-    // Спавн-гексы зон расстановка не теряет: блоки с непустым `RegionName` расширенным допуском не
-    // допускаются (`DoorCells::from_grid_admitting`, условие 3). Цель `2791` остаётся за ЗАКРЫТОЙ
-    // флагированной `door05`.
+    // `patroldrone` (рассадка тремя проходами в порядке оригинала, техника первой). Достижимое из
+    // комнаты старта в СЦЕНЕ — 1763 гекса: расширенный реестр запечатки сужает его (1785 → 1734), а
+    // нефлагированный дверной проём — открытый, оригинал не запечатывает его НИКОГДА (реестр
+    // `sub_532750` берёт только флаг [ДИЗ], клетки этих дверей файл оставляет открытыми [ДАН]), что
+    // открывает вход жилого дома `edoor` (+16 гексов). Спавн-гексы зон расстановка не теряет: блоки
+    // с непустым `RegionName` расширенным допуском не допускаются
+    // (`DoorCells::from_grid_admitting`, условие 3). Цель `2791` — за ЗАКРЫТОЙ флагированной
+    // `door05`.
     const START: usize = 2975;
     const OLD_TARGET: usize = 2791;
     assert_eq!(
@@ -1562,10 +1540,9 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
     scene.debug_start_move();
     assert_started_moving(&scene, level, start_hex, target_hex);
 
-    // While under way, the walker's own action must resolve to Walk (Turning is also legal for the
-    // very first tick or two, before the body finishes orienting toward its first step -- so this
-    // polls a few ticks rather than asserting on tick 0 alone, matching `MovingBody::start`'s own
-    // documented turn-before-walk phase).
+    // На ходу действие ходока — Walk (Turning законно для первого-второго тика, пока тело
+    // ориентируется на первый шаг, `MovingBody::start`: turn-before-walk) — поэтому опрос
+    // нескольких тиков, не один тик 0.
     let tick = Duration::from_secs_f32(1.0 / 30.0);
     let mut saw_walk = false;
     let mut ticks = 0usize;
@@ -1604,17 +1581,16 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
     assert_eq!(scene.take_stopped_movement_action(), None);
 }
 
-/// Единственное абсолютное число во всей цепочке ходьбы, снятое по ШИПНУТЫМ данным: скорость
-/// `human` в `Simple Stand` с `Pistol` в мировых единицах (= гексы, шаг сетки `1.0`) в секунду. Всё
-/// настоящее: клип выбирает ячейка `Walk` из `Scripts/species/human.txt`, `.SKEL` даёт сдвиг корня
-/// и длину клипа, [`walking_speed`] — формула `sub_44E1C0` при [`DEFAULT_ANISPEED`].
-///
-/// Ожидание из ОРИГИНАЛА: список дефолтов `sub_4908A0` ставит `game.anispeed` = `1.5` (байты
-/// инструкции на `0x4909d4`: `C7 04 24 00 00 C0 3F` = `mov dword [esp], 1.5f` перед `push offset
-/// "game.anispeed"`; не Hex-Rays и не `2.0` из `.data` на `0x6F1EAC`, которое конструктор `Person`
-/// (`sub_441F00`) затирает значением конфига), а формула `sub_44E1C0` применяет множитель ровно
-/// ОДИН раз, к знаменателю: `2.46045 / (1.366667 / 1.5) = 2.70` ед/с. Тест краснеет от дефолта
-/// `2.0` (3.60), двойного `anispeed` (4.05) и подмены клипа.
+/// Единственное абсолютное число во всей цепочке ходьбы по ШИПНУТЫМ данным: скорость `human` в
+/// `Simple Stand` с `Pistol` в мировых единицах (= гексы, шаг сетки `1.0`) в секунду; всё
+/// настоящее: клип — ячейка `Walk` `Scripts/species/human.txt`, `.SKEL` даёт сдвиг корня и длину
+/// клипа, [`walking_speed`] — формула `sub_44E1C0` при [`DEFAULT_ANISPEED`]. Ожидание из ОРИГИНАЛА:
+/// список дефолтов `sub_4908A0` ставит `game.anispeed` = `1.5` (байты инструкции `0x4909d4`: `C7 04
+/// 24 00 00 C0 3F` = `mov dword [esp], 1.5f` перед `push offset "game.anispeed"`; не Hex-Rays и не
+/// `2.0` из `.data` на `0x6F1EAC`, которое конструктор `Person` (`sub_441F00`) затирает значением
+/// конфига), формула `sub_44E1C0` применяет множитель ОДИН раз, к знаменателю: `2.46045 / (1.366667
+/// / 1.5) = 2.70` ед/с. Краснеет от дефолта `2.0` (3.60), двойного `anispeed` (4.05) и подмены
+/// клипа.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_human_pistol_walk_clip_travels_at_the_originals_speed() {
@@ -1796,10 +1772,10 @@ fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
-    // (map, sys_name, why, …) — найдено сканом шипнутых таблиц спавна (разбор по видам — в
-    // корпусном тесте `tests/logic_movepoints.rs`). Четвёртое поле — «строку надо ПОСТАВИТЬ
-    // скриптом»: у `bik14` в `police_dept.txt` фаза пустая (селектор `spawnz`, `phase_matches` при
-    // `-1`), загрузка уровня такое тело не сажает; его ставит слот 12 `sub_54B490`, как в игре.
+    // (map, sys_name, why, …) — скан шипнутых таблиц спавна (разбор по видам —
+    // `tests/logic_movepoints.rs`). Четвёртое поле — «строку надо ПОСТАВИТЬ скриптом»: у `bik14` в
+    // `police_dept.txt` фаза пустая (селектор `spawnz`, `phase_matches` при `-1`), загрузка такое
+    // тело не сажает; его ставит слот 12 `sub_54B490`, как в игре.
     let cases = [
         (
             "crossroad",
@@ -2215,11 +2191,10 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
 }
 
 /// Бег списывает точную цену каждого гекса и отказывает на первом неоплатном. Замер на `h_house`:
-/// `4` MP за гекс шагом и `3` бегом при `59` MP на ходу; в бою баланс падает ровно на `3` за гекс.
-/// Тест прибивает границу: последний оплатимый гекс (19-й, `59 = 19*3 + 2`) и первый неоплатимый —
-/// на `2` MP `hex_budget` отвечает `0`, и `MovingBody::start` отказывает целиком. Идёт событиями
-/// тем же путём, что клик игрока (`debug_select_by_hex` -> `debug_set_cursor_hex` ->
-/// `debug_start_move`), баланс сверяется ТОЧНЫМ значением после каждого гекса.
+/// `4` MP за гекс шагом, `3` бегом при `59` MP; в бою баланс падает ровно на `3` за гекс. Граница:
+/// последний оплатимый гекс (19-й, `59 = 19*3 + 2`) и первый неоплатимый — на `2` MP `hex_budget`
+/// отвечает `0`, `MovingBody::start` отказывает целиком. Событиями, как клик (`debug_select_by_hex`
+/// → `debug_set_cursor_hex` → `debug_start_move`), баланс — ТОЧНЫМ значением после каждого гекса.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_cannot_pay() {

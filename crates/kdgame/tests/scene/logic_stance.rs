@@ -51,12 +51,10 @@ fn first_crouchable(scene: &GameScene) -> Option<(usize, usize)> {
         .map(|(index, placement)| (index, placement.hex))
 }
 
-/// [`first_crouchable`], but the candidate with the most hexes actually REACHABLE from where it
-/// stands rather than the lowest-indexed one -- for the tests that need a move range wide enough to
-/// observe changing, not merely a body that can crouch.
-///
-/// The distinction only started to matter with `c8a016e`, which wired `Doors::seal_all`
-/// (`sub_436100`'s tail) and so shut the shipped levels' doors for the first time.
+/// [`first_crouchable`], но кандидат с наибольшим числом гексов, реально ДОСТИЖИМЫХ оттуда, не с
+/// наименьшим индексом — для тестов, которым нужен наблюдаемо меняющийся радиус хода. Различие
+/// стало важным с `c8a016e`: `Doors::seal_all` (хвост `sub_436100`) впервые закрыл двери шипнутых
+/// уровней.
 fn crouchable_with_room_to_move(scene: &GameScene) -> Option<(usize, usize)> {
     let sealed = scene.debug_sealed_grid()?;
     scene
@@ -373,12 +371,11 @@ fn a_crouched_body_walks_on_the_sit_blocks_own_clips_and_speed() {
          not the standing one's ({stand_speed} u/s) -- measured {queued_speed}"
     );
 
-    // ...and an INDEPENDENT anchor for what "the crouch block" means: the `Sit`/`class`/`Walk` cell
-    // of this body's own `species/*.txt`, read straight off the shipped file.
-    // Without this independent anchor the assertion above only says `crouch_walk_speed` agrees with
-    // the pools it was measured from — both would move together if the loader read the wrong stance
-    // block (verified by mutation: pointing the crouch resolver at `Stance::SimpleStand` leaves
-    // that assertion passing).
+    // ...и НЕЗАВИСИМЫЙ якорь для «блока приседа»: ячейка `Sit`/`class`/`Walk` `species/*.txt` этого
+    // тела, прямо из шипнутого файла. Без него утверждение выше говорит лишь, что
+    // `crouch_walk_speed` согласен с пулами, с которых снят: оба сдвинулись бы вместе, прочти
+    // загрузчик не тот блок стойки (мутацией: резолвер приседа на `Stance::SimpleStand` оставляет
+    // его зелёным).
     let assets = Assets::new(game_dir());
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
     let person = people
@@ -441,9 +438,9 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
             eprintln!("skip: {level} has no crouchable body");
             return;
         };
-        // `debug_sealed_grid`, never `SealedGrid::seal(debug_grid())`: only the former carries the
-        // post-load door pass this scene actually routes on (`GameScene::debug_sealed_grid`'s doc,
-        // and `logic_movement.rs`'s
+        // `debug_sealed_grid`, никогда `SealedGrid::seal(debug_grid())`: только первый несёт
+        // пост-загрузочный проход дверей, по которому сцена маршрутизирует (док
+        // `GameScene::debug_sealed_grid`; `logic_movement.rs`
         // `the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal`).
         let sealed = scene
             .debug_sealed_grid()
@@ -503,15 +500,13 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
     );
 }
 
-/// A body whose own `Sit`/`<class>`/`Walk` cell is blank
-/// used to become IMMOBILE the moment it crouched -- `move_speed()` returned `None` and
-/// `start_move_to_cursor` refuses to route a body it has no speed for. That is a tactical veto the
-/// original does not have (movement while crouched is ungated, recon note `0x527930`) and it
-/// contradicts this port's own stated rule that a blank `Sit` block is a RENDER fallback only.
-/// Deliberately driven from `first_without_a_crouch_walk_clip`, the set every other test here skips
-/// (`redhot` places 11 of the 31 such bodies); the test FAILS rather than skips if none is found,
-/// so a data/loader change that empties the set is reported instead of silently disarming the
-/// assertion.
+/// Тело с пустой ячейкой `Sit`/`<class>`/`Walk` раньше становилось НЕПОДВИЖНЫМ, едва присев:
+/// `move_speed()` давала `None`, `start_move_to_cursor` не маршрутизирует тело без скорости. Это
+/// тактическое вето, которого у оригинала нет (движение в приседе без гейта, `0x527930`), и оно
+/// противоречит правилу порта «пустой `Sit` — только откат РЕНДЕРА». Нарочно от
+/// `first_without_a_crouch_walk_clip` — набора, который пропускают все остальные тесты (`redhot`
+/// ставит 11 из 31 таких тел); тест ПАДАЕТ, а не пропускается, если набор пуст — смена
+/// данных/загрузчика не обезоружит проверку молча.
 #[test]
 fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
     let level = "redhot";
@@ -636,12 +631,11 @@ fn sitting_forces_a_walk_and_running_forces_standing() {
     assert_eq!(placement(&scene, index).gait, Gait::Walk);
 }
 
-/// The review's blocking finding: the `sub_527F40` gate the three button handlers run sits in FRONT
-/// of both field writes (`je ret` jumps over `sub_545F70` AND `sub_545FC0` -- disassembled, recon
-/// note `0x573240`), so a body that cannot afford `mps_for_pose_change` has NOTHING applied to it.
-/// The port used to apply the gait half of a refused click, which walked a running body that was
-/// refused the crouch and put a crouched body into the crouch+run combination the port's own docs
-/// call unreachable.
+/// Блокирующая находка ревью: гейт `sub_527F40` трёх кнопок стоит ПЕРЕД обеими записями (`je ret`
+/// перепрыгивает `sub_545F70` И `sub_545FC0`, дизассемблер, `0x573240`): не хватает
+/// `mps_for_pose_change` — к телу НЕ применяется НИЧЕГО. Порт применял половину походки отказанного
+/// клика: водил бегущего, которому отказано в приседании, и ставил присевшего в комбинацию
+/// приседа+бега, которую его же доки считают недостижимой.
 #[test]
 fn a_gated_posture_button_writes_neither_field() {
     let level = "h_house";
@@ -749,13 +743,11 @@ fn a_gated_posture_button_writes_neither_field() {
     assert_eq!(placement(&scene, index).gait, Gait::Run);
     assert_eq!(placement(&scene, index).current_mp.unwrap(), 0);
 
-    // ---- the `je ret` half: "sit" on an already crouching body returns before `sub_545F70`, so it
-    // writes NOTHING, not even the gait -- unlike the other two handlers, whose head test is `jne
-    // skip_gate`.
-    // **Mutation-tested and NOT killed, deliberately reported as such:** through the three buttons
-    // alone a crouching body is always already walking, so falling through to the writes gives the
-    // identical state; the distinction is observable only via the `set_stance`/`set_gait` seams. It
-    // is reproduced because the disassembly says so, not because anything reachable depends on it.
+    // Половина `je ret`: «сесть» на уже присевшем возвращается до `sub_545F70` и не пишет НИЧЕГО,
+    // даже походку — в отличие от двух других обработчиков (`jne skip_gate`). **Мутация НЕ убита,
+    // сказано вслух:** через три кнопки присевший всегда уже идёт, и провал в записи даёт то же
+    // состояние; различимо лишь через швы `set_stance`/`set_gait`. Воспроизведено, потому что так в
+    // дизассемблере, не потому что от этого что-то достижимое зависит.
     scene.debug_set_current_mp(index, 100);
     scene.switch_to_sit(index);
     assert_eq!(placement(&scene, index).stance, Stance::Crouch);
@@ -883,11 +875,10 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
                 placement.section == Section::People
                     && placement.movement.is_some()
                     && placement.can_crouch()
-                    // The FULL predicate, both ways round -- not just "the clip counts differ".
-                    // `police_dept`'s `bik14` resolves [1, 0] Run clips and still cannot run in
-                    // EITHER stance, because `sub_514A70`'s class term (an autocannon) refuses it
-                    // first; a candidate filter that only compared clip counts picked it up and
-                    // then asserted a verdict flip that never happens.
+                    // ПОЛНЫЙ предикат в обе стороны, не только «число клипов разное»: `police_dept`
+                    // `bik14` разрешает [1, 0] клипов `Run` и всё равно не бежит в ОБЕИХ стойках —
+                    // класс (автопушка) `sub_514A70` отказывает первым; фильтр кандидатов по числу
+                    // клипов подобрал бы его и утверждал бы флип вердикта, которого нет.
                     && movepoints::can_run(
                         placement.wears_scuba,
                         placement.weapon_class.unwrap_or(hold::EMPTY_HANDS_CLASS),
@@ -904,10 +895,9 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
             let standing_verdict = placement(&scene, index).can_run;
             let counts = placement(&scene, index).run_clips_by_stance;
             let sys_name = placement(&scene, index).sys_name.clone();
-            // This test is about the `can_run` recomputation, not about `sub_527F40`'s price gate
-            // -- and the corpus really does place bodies whose whole turn is worth less than
-            // `mps_for_pose_change` (weak or overloaded ones), which would otherwise be refused
-            // the flip here. Hand them enough to pay.
+            // Тест про пересчёт `can_run`, не про ценовой гейт `sub_527F40`: корпус ставит тела
+            // (слабые или перегруженные), чей весь ход стоит меньше `mps_for_pose_change`, им бы
+            // отказали во флипе — им дано достаточно, чтобы заплатить.
             scene.debug_set_current_mp(index, 1_000);
             assert!(scene.set_stance(index, Stance::Crouch).unwrap().changed);
             let crouched_verdict = placement(&scene, index).can_run;

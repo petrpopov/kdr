@@ -59,12 +59,10 @@ fn ray_direction(
     (right * ndc_x + up * ndc_y + forward).normalize()
 }
 
-/// Reproduces the review probe's own "does the OLD height-field's reported hex
-/// sit behind a solid wall column the ray crossed FIRST" check, so this test's own baseline is
-/// directly comparable to the recorded numbers:
-/// marches the SAME ray a second time (step `0.1`, matching [`pick::GROUND_TRACE_STEP`])
-/// and looks for the first hex column [`hex_is_solid`] within one storey (`2.5` world units) of the
-/// wall's own base, stopping short of `old_distance` (the height field's own reported hit).
+/// Воспроизводит зонд ревью: стоит ли гекс СТАРОГО height-field за сплошной стеной, которую луч
+/// пересёк ПЕРВОЙ — чтобы базовая линия теста сравнивалась с записанными числами. Идёт тем же лучом
+/// второй раз (шаг `0.1`, как [`pick::GROUND_TRACE_STEP`]) и ищет первый столбец [`hex_is_solid`] в
+/// пределах этажа (`2.5` мировых единиц) от основания стены, останавливаясь до `old_distance`.
 fn through_a_solid_wall_column(
     origin: glam::Vec3,
     dir: glam::Vec3,

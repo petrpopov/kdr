@@ -210,12 +210,10 @@ fn accepts_an_empty_piece() {
     assert_eq!(skin.pieces[1].vertices.len(), 1);
 }
 
-/// Mutation coverage: dropping the length check in `Cursor::take` (reading past the buffer) would
-/// panic instead of returning this error; each cut point lands inside a different field.
-/// Every truncated buffer also gets its `payloadSize` field patched to match the shortened length
-/// (where the field survives the cut); otherwise `payloadSize`'s own consistency check would catch
-/// every cut past offset 9 and the deeper per-field `Cursor::take` guards this test exists to cover
-/// would never run.
+/// Мутационное покрытие: убери проверку длины в `Cursor::take` (чтение за буфер) — будет паника
+/// вместо этой ошибки; каждая точка среза в разном поле. Усечённым буферам подгоняется
+/// `payloadSize` (где поле пережило срез): иначе собственная проверка согласованности `payloadSize`
+/// ловила бы каждый срез после смещения 9, и глубокие `Cursor::take` не отработали бы.
 #[test]
 fn truncated_input_is_rejected_at_every_stage_not_a_panic() {
     let bytes = build_valid_skin(&[one_vertex_piece("mat")], "Bip01 Head");
@@ -251,14 +249,13 @@ fn rejects_the_legacy_text_magic_as_a_distinct_outcome() {
     }
 }
 
-/// The `"SKIN\0"` magic shares its first four bytes with `"SKN2\0"`, so a naive 4-byte-only
-/// magic check would read a legacy file through the SKN2 layout and silently produce plausible,
-/// wrong data for the tail (the formats genuinely diverge in the skinning section). the
-/// reader now READS this magic — through the legacy layout, not the SKN2 one — so this pins the
-/// dispatch two ways: a structurally SKN2-shaped payload (piece "mat", 1 vertex, no indices)
-/// stamped with the `"SKIN\0"` tag parses as legacy (its SKN2 skinning bytes misread as records
-/// must fail STRUCTURALLY, with a real error, not a panic and not a magic rejection), while the
-/// same payload stamped `"SKN2\0"` parses cleanly.
+/// Магия `"SKIN\0"` делит первые четыре байта с `"SKN2\0"`: проверка по четырём байтам прочла бы
+/// legacy-файл раскладкой SKN2 и молча дала правдоподобные неверные данные хвоста (форматы
+/// расходятся в секции скиннинга). Читатель теперь ЧИТАЕТ эту магию — legacy-раскладкой; тест
+/// закрепляет диспетчеризацию двумя путями: структурно SKN2-образная нагрузка (кусок "mat", 1
+/// вершина, без индексов) под тегом `"SKIN\0"` парсится как legacy (скиннинговые байты SKN2,
+/// прочитанные записями, обязаны падать СТРУКТУРНО — настоящей ошибкой, не паникой и не отказом по
+/// магии), та же под `"SKN2\0"` — чисто.
 #[test]
 fn the_skin_binary_magic_dispatches_to_the_legacy_layout_not_the_skn2_one() {
     let piece = one_vertex_piece("mat");
@@ -674,10 +671,10 @@ fn the_two_shipped_legacy_text_files_are_rejected_by_path() {
     }
 }
 
-// The legacy binary `"SKIN\0"` format (72 shipped files; 8 `item_model` drop skins +
-// the `What_is` fallback among them). Layout pinned by `recon/annotations/kdgame-kdr102.jsonl`
-// ([ДИЗ 0x456280/0x456190/0x456070], transcode [ПСК 0x454B60] + [ДИЗ 0x452450..0x452CD0]) and
-// byte-validated by a follower over all 72 files to exact EOF before this was written.
+// Legacy бинарный `"SKIN\0"` (72 шипнутых файла; 8 `item_model` drop-скинов + `What_is`): раскладка
+// закреплена `recon/annotations/kdgame-kdr102.jsonl` ([ДИЗ 0x456280/0x456190/0x456070], транскод
+// [ПСК 0x454B60] + [ДИЗ 0x452450..0x452CD0]) и побайтно провалидирована проходчиком по всем 72
+// файлам до точного EOF.
 
 struct LegacyEntrySpec {
     /// The opaque first dword: heap pointers in the shipped files, never read by the original
@@ -984,13 +981,11 @@ fn truncation_inside_the_legacy_skinning_section_is_an_error_not_a_panic() {
     }
 }
 
-/// The nine shipped legacy skins the scattered-item path actually loads — the 8 `item_model` skins
-/// of droppable items (`weapons.txt`..`equipment.txt` column resolved through the
-/// kdr_animations>datavz overlay, exactly what `resolve_scattered_kind` reads) plus the `What_is`
-/// fallback.
-/// Each must parse to exact EOF, build into a mesh, and carry REAL geometry in its influences (rest
-/// positions are accumulated from influence offsets, so an all-zero transcode would render every
-/// dropped item as a dot at its hex centre).
+/// Девять шипнутых legacy-скинов, которые путь рассыпанных предметов реально грузит: 8 `item_model`
+/// дроп-предметов (колонка `weapons.txt`..`equipment.txt` через оверлей kdr_animations>datavz, как
+/// читает `resolve_scattered_kind`) + `What_is`. Каждый парсится до точного EOF, строится в меш и
+/// несёт РЕАЛЬНУЮ геометрию во влияниях (rest-позиции копятся из смещений влияний — нулевой
+/// транскод рисовал бы каждый дроп точкой в центре гекса).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_legacy_item_drop_skins_parse_and_build() {

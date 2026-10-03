@@ -1,17 +1,13 @@
-//! `Vis::Mesh` (RECON §2/§3) — a loaded mesh asset built from a `MASCEV04` `Storage::Repository` of
-//! `[Vis.*]` objects: bone/node hierarchy (`[Vis.Node]`), pieces (`[Vis.Shape]` +
-//! `Position3`/`Index16` `[Vis.Channel]`s), materials, and named poly-groups (`[Vis.PolyGroup]`).
-//! Pure reuse of `crates/storage` + `crates/vis`: `Repository::restore` through
-//! `vis::register_all`'s typed factories, then iterate the typed objects
-//! (buildTree/initGroups/initPieces).
-//!
-//! The shipped `.SKIN` (`SKN2`) is kdgame's raw format; kdgame converts it to `MASCEV04` first
-//! (`kdgame::model::skin_mesh::SkinMesh::to_vis_mesh` + [`Mesh::to_masce`],
-//! `recon/SKN2-FORMAT.md`). Real `MASCEV04` meshes also ship: 3162, embedded in the `.mllev` maps
-//! at `root/general/shared/mesh/<n>` (`tests/masce_corpus.rs`).
-//!
-//! `Mesh` keeps raw per-piece tables so the loader stays independent of the tracing code
-//! (`MeshPiece`s are built in `piece.rs`).
+//! `Vis::Mesh` (RECON §2/§3) — загруженный ассет меша из `MASCEV04` `Storage::Repository` объектов
+//! `[Vis.*]`: иерархия костей/узлов (`[Vis.Node]`), куски (`[Vis.Shape]` + `Position3`/`Index16`
+//! `[Vis.Channel]`), материалы, именованные poly-группы (`[Vis.PolyGroup]`). Чистое
+//! переиспользование `crates/storage` + `crates/vis`: `Repository::restore` через типизированные
+//! фабрики `vis::register_all`, затем обход типизированных объектов
+//! (buildTree/initGroups/initPieces). Шипнутый `.SKIN` (`SKN2`) — сырой формат kdgame, он
+//! конвертирует в `MASCEV04` сам (`kdgame::model::skin_mesh::SkinMesh::to_vis_mesh` +
+//! [`Mesh::to_masce`], `recon/SKN2-FORMAT.md`); настоящие меши `MASCEV04` тоже есть: 3162, встроены
+//! в `.mllev` по `root/general/shared/mesh/<n>` (`tests/masce_corpus.rs`). `Mesh` держит сырые
+//! таблицы кусков — загрузчик не зависит от кода трассировки (`MeshPiece` строятся в `piece.rs`).
 
 use crate::piece::MeshPiece;
 use storage::persistent::Persistent;

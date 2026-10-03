@@ -197,14 +197,11 @@ fn pose_wins_over_entry_when_both_are_given() {
     );
 }
 
-/// `-phase` не имеет СВОЕГО потребителя со стороны камеры: он двигает население, и всё, что
-/// камера от этого чувствует, приходит через ВЫДЕЛЕНИЕ.
-///
-/// Раньше этот тест требовал буквального равенства поз, и это
-/// было верно, только пока камера при заходе вставала по габаритам карты — величине, от населения
-/// не зависящей. Теперь заход наводит камеру на выделенного бойца (как `sub_569F30`, состояние
-/// `0`), а на `h_house` при фазе `5` бойцов игрока на карте нет вовсе: выделять некого, наводить
-/// не на что, и камера остаётся в стартовой позе движка. Проверяется поэтому ПРАВИЛО, а не число.
+/// `-phase` не имеет СВОЕГО потребителя у камеры: он двигает население, и всё, что камера
+/// чувствует, приходит через ВЫДЕЛЕНИЕ. Раньше тест требовал равенства поз — верно, пока камера при
+/// заходе вставала по габаритам карты (от населения не зависят); теперь заход наводит её на
+/// выделенного бойца (как `sub_569F30`, состояние `0`), а на `h_house` при фазе `5` бойцов игрока
+/// нет: наводить не на что, камера остаётся в стартовой позе движка. Проверяется ПРАВИЛО, не число.
 #[test]
 fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     if skip_if_corpus_unavailable() {
@@ -252,12 +249,10 @@ fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     }
 }
 
-/// The flag's actual EFFECT: `-phase` changes which bodies [`load_population`]'s `populate` pass
-/// places (the round trip onto [`GameScene::campaign_phase`] and the untouched camera are checked
-/// above).
-/// `club_out` — настоящий уровень, чьё население заметно перетасовывается по фазам; числа измерены
-/// напрямую (`prepared().characters.len()`), как увидел бы запуск с `-phase`, и закреплены как
-/// регресс-гейт.
+/// Эффект флага: `-phase` меняет, каких тел ставит проход [`load_population`] `populate` (круг до
+/// [`GameScene::campaign_phase`] и нетронутая камера — выше). `club_out` — уровень, население
+/// которого заметно перетасовывается по фазам; числа измерены напрямую
+/// (`prepared().characters.len()`) и закреплены как регресс-гейт.
 #[test]
 fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     let assets_dir = game_dir();
@@ -287,16 +282,14 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
         counts.push(scene.prepared().characters.len());
     }
     println!("club_out population by phase 0..=5: {counts:?}");
-    // Counts by phase after the difficulty rule is wired into the spawn factory
-    // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`): it scales every record's
-    // `quantity` by `game.type` -- `ceil(quantity * 0.8)` at the shipped default of `2` -- before a
-    // body is seated.
-    // Фазы, где число не сдвинулось, — те, чьи записи просят количество, которое потолок не меняет.
-    // На `club_out.txt` ровно ОДНА строка с пустой фазой (`beyker`, зона `beyker`), её ставит
-    // только `spawnz`: поэтому прежний второй проход добавлял ровно по одному телу на каждой фазе,
-    // а форма кривой не менялась. Расстановку ведёт генератор движка с зерном потока, одним на все
-    // шесть загрузок, отсюда ровно две строки разницы на всех фазах. Проверяется форма кривой: фаза
-    // РЕШАЕТ, кого ставить.
+    // Числа по фазам после проводки правила сложности в спавн-фабрику
+    // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`): `quantity`
+    // масштабируется по `game.type` (`ceil(quantity * 0.8)` по умолчанию `2`) до посадки тела; фазы
+    // без сдвига — записи, чьё количество потолок не меняет. На `club_out.txt` ровно ОДНА строка с
+    // пустой фазой (`beyker`, зона `beyker`), её ставит только `spawnz`: прежний второй проход
+    // добавлял по одному телу на каждой фазе, форма кривой не менялась; расстановку ведёт генератор
+    // движка с одним зерном на все шесть загрузок — отсюда две строки разницы. Проверяется форма
+    // кривой: фаза РЕШАЕТ, кого ставить.
     assert_eq!(
         counts,
         vec![50, 45, 30, 15, 28, 28],
@@ -376,11 +369,9 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
         grenades_after, armed_before,
         "-give must reach exactly the bodies whose own hands resolved, no more and no fewer"
     );
-    // Тело #1 -- это то самое, чей отказ печатал живой прогон (`body 0 holds no grenade`), и оно
-    // же то, которым игрок ходит. Гейт, который его не называет, дефекта бы не поймал.
-    //
-    // Номер сдвинулся с `0` на `1` — тело адресуется номером слота реестра, а первый
-    // выдаваемый слот `1` (`[ДИЗ 0x516EB7: mov eax, 1]`). Живой прогон печатал ещё старый номер.
+    // Тело #1 — то, чей отказ печатал живой прогон (`body 0 holds no grenade`), и то, которым игрок
+    // ходит; гейт, не называющий его, дефекта бы не поймал. Номер сдвинулся с `0` на `1`: тело
+    // адресуется номером слота реестра, первый выдаваемый — `1` (`[ДИЗ 0x516EB7: mov eax, 1]`).
     assert!(
         grenades_after.contains(&1),
         "body #1 (the one the player drives, and the one the live log named) must be holding the \
@@ -388,18 +379,14 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
     );
 }
 
-/// `-path-preview` end to end: the flag on the command line reaches
-/// `GameScene::path_preview` through `DebugOptions`, and OFF is the default.
-///
-/// The original draws no route under the cursor at all — layer `0` is `PathShowDrv`'s and lives
-/// exactly as long as a `MoveActivity` does (`sub_5AD870` under `test bl,0x10` @ `0x5AD99C`)
-/// — so a session started without the flag must not show one.
-/// Флаг — собственная отладочная опция порта, оставлена по указанию владельца, а не удалена.
-///
-/// ⛔ Also pins that the option is NOT a registry key: loading with a `SystemConfig` that has never
-/// heard of it still leaves the preview off, and `game.mark_path` (the key that DOES exist, default
-/// `1`, [ДИЗ] `0x490AC4`) is a separate question — it decides whether layer `0` is drawn, not what
-/// fills it.
+/// `-path-preview` насквозь: флаг командной строки доходит до `GameScene::path_preview` через
+/// `DebugOptions`, ВЫКЛ — по умолчанию. Оригинал вообще не рисует маршрут под курсором — слой `0`
+/// принадлежит `PathShowDrv` и живёт, пока жива `MoveActivity` (`sub_5AD870` под `test bl,0x10` @
+/// `0x5AD99C`): сессия без флага не должна его показывать. Флаг — собственная отладочная опция
+/// порта, оставлена по указанию владельца. ⛔ Закреплено: опция НЕ ключ реестра — загрузка с
+/// `SystemConfig`, который о ней не слышал, оставляет предпросмотр выключенным; `game.mark_path`
+/// (ключ есть, по умолчанию `1`, [ДИЗ] `0x490AC4`) — отдельный вопрос: решает, рисуется ли слой
+/// `0`, не чем он заполнен.
 #[test]
 fn path_preview_is_off_unless_the_flag_asks_for_it() {
     if skip_if_corpus_unavailable() {

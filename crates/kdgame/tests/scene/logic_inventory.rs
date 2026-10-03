@@ -166,10 +166,10 @@ fn every_resolved_item_kind_is_counted_and_nothing_is_silently_unresolved() {
         ])
     );
     assert_eq!(total_items, 537);
-    // No container or terminal on the shipped 32 maps references either authoring slip
-    // (`henric_specialist`/`hustav44` live only in `*_normal` sets used by character spawn kits,
-    // never by a placed object's storage=/database=), so the container-level unresolved list is
-    // empty even though the item-table layer sees those two names.
+    // Ни один контейнер/терминал на 32 шипнутых картах не ссылается на эти две авторские опечатки
+    // (`henric_specialist`/`hustav44` — только в `*_normal` наборах спавн-китов, не в
+    // `storage=`/`database=` размещений), поэтому список неразрешённых на уровне контейнеров пуст,
+    // хотя слой таблиц предметов эти имена видит.
     assert!(
         all_unresolved.is_empty(),
         "unexpected unresolved item references reachable from placed containers: {all_unresolved:?}"

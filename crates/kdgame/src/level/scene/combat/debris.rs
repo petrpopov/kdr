@@ -27,14 +27,21 @@ pub(in crate::level::scene) struct ScatteredLook {
 /// Fallback-скин лежащего предмета — `What_is.skin`: второй вызов `sub_43BF40` в `ScatteredItem::ctor` при промахе первого (`[ДИЗ 0x40F4CE..0x40F4F9]`, префикс `unk_70BE38 = "Animations/skins/items/"` — `[ДИЗ 0x6793F0]`); файл есть в обоих деревьях поставки (`Animations/Skins/items/What_is.SKIN`, [ДАН]).
 pub(in crate::level::scene) const WHAT_IS_SKIN_KEY: &str = "animations/skins/items/what_is.skin";
 
-/// ОБЛОМОК разрушенного объекта — тот же `ScatteredItem` оригинала (`[ДИЗ 0x40F350..0x40F632]`: случайные поворот и масштаб), но скин берётся из материала объекта: `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН] пять скинов на материал, все пятнадцать в поставке; материал оригинала `obj+88`: 2=metal, 3=wood, 4=stone), round-robin по индексу обломка ([ДИЗ `sub_4EE760`, первый цикл: `i % число скинов`]).
-/// Обломок ЛЕТИТ — слой `ModelDestructEffect` (id 41) системы `model_destruct`, [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230`:
-/// * позиция — случайно ВНУТРИ объёма части (`sub_4EF4A0`: центр ± половина экстента по каждой оси), не на земле;
-/// * скорость — `normalize(центр AABB − hitpoint)·ExplVelFactor + покомпонентно ±U[MinVelFactor..MaxVelFactor]` (смещение вдоль направления взрыва плюс случайный разброс; знак z-компоненты в декомпиляте не читан — применён ко всем трём, [ВЫВ]);
-/// * спин — `U[0..MaxAngleVel]` по каждой оси (знака нет и у оригинала: три вызова `sub_4FAB00(param+24)` без смены знака), старт-углы — `U[0..2π]` ([ДИЗ] `0x4EEE45/4EEE6C/4EEE7B` = `0x40C90FDB`; чтение как π опровергнуто);
-/// * тик — `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt (fmod 2π)`;
-/// * смерть — `age >= LifeTime` СЛОЯ ([ДИЗ] `0x4EF265`: жив, пока `age < lifetime`; у трёх слоёв 10/7/12 с): обломок ИСЧЕЗАЕТ в полёте, земли у оригинала нет вовсе.
-/// Масштаб — ФОРМУЛА ctor `sub_4EE760` (`0x4EEF04..0x4EEF5B`) в DOUBLE: `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·(dx·dy·dz)^¼`, затем `cvtpd2ps` (`0x68B1F0` = 0.8, `0x682110` = 0.2); не «скины соразмерны» `1.0 + rand01()`. Скорость: X/Y — величина `U[min..max]` и ОТДЕЛЬНЫЙ бросок знака (`0x4FABA0` ∈ (−1,1]), Z — только положительная величина (знакового броска нет).
+/// ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`[ДИЗ 0x40F350..0x40F632]`: случайные
+/// поворот и масштаб), скин по материалу объекта (`obj+88`: 2=metal, 3=wood, 4=stone):
+/// `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН] пять на материал), round-robin `i
+/// % число скинов` ([ДИЗ `sub_4EE760`, первый цикл]). Обломок ЛЕТИТ — слой `ModelDestructEffect`
+/// (id 41) системы `model_destruct`, [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230`:
+/// * позиция — случайно ВНУТРИ объёма части (`sub_4EF4A0`); скорость — `normalize(центр AABB −
+///   hitpoint)·ExplVelFactor ± U[MinVelFactor..MaxVelFactor]` (знак z не читан, применён ко всем
+///   осям, [ВЫВ]); X/Y — величина и ОТДЕЛЬНЫЙ бросок знака (`0x4FABA0` ∈ (−1,1]), Z — только
+///   положительная;
+/// * спин `U[0..MaxAngleVel]` без знака (три вызова `sub_4FAB00(param+24)`), старт-углы `U[0..2π]`
+///   ([ДИЗ] `0x4EEE45/4EEE6C/4EEE7B` = `0x40C90FDB`; чтение как π опровергнуто); тик `vel +=
+///   Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt`;
+/// * смерть — `age >= LifeTime` СЛОЯ ([ДИЗ] `0x4EF265`; 10/7/12 с): исчезает в полёте, земли нет.
+///   Масштаб — формула ctor `sub_4EE760` (`0x4EEF04..0x4EEF5B`) в DOUBLE:
+///   `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·(dx·dy·dz)^¼`, `cvtpd2ps` (`0x68B1F0` = 0.8, `0x682110` = 0.2).
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::level::scene) struct Debris {
     /// Разрешаемый логический путь скина (ключ [`Self::scattered_kinds`]).
@@ -56,12 +63,13 @@ pub(in crate::level::scene) struct Debris {
     pub(in crate::level::scene) lifetime: f32,
 }
 
-/// ОСКОЛОК стекла — один треугольник меша разрушенного объекта, нарезанный до `MaxSquare`, летящий по [ДИЗ] ctor `sub_4D0430` + тик `sub_4D1570` (система `wood_destruct`, слой класса `GlassDestruct` id 30):
-/// * вершины осколка ЛОКАЛЬНЫЕ (`vi = Pi − центроид`), центроид — точка отсчёта;
-/// * скорость — `speed·normalize(dir + ξ·VelDisp)`, `speed = MinVel + u·(MaxVel−MinVel)`, `ξ = 1 − 2·rand01 ∈ (−1,1]` — случайный ЗНАК, `dir = normalize(центр AABB собранных вершин − hitpoint)`;
-/// * спин — `ξ·MaxAngleVel` по каждой оси (независимый `ξ`);
-/// * тик — `vel += Accel·dt; vel −= vel·(FrictionFactor·dt)` (сопротивление воздуху; земли и столкновений нет вовсе); `pos += vel·dt`; ориентация `Rz(γ)·Ry(β)·Rx(α)`, углы = `спин·T`, `T` — время от старта (НЕ интегрируются, fmod 2π);
-/// * `T > LifeTime` — осколок УДАЛЯЕТСЯ (исчезает в полёте, не оседает).
+/// ОСКОЛОК стекла — треугольник меша разрушенного объекта, нарезанный до `MaxSquare` ([ДИЗ] ctor
+/// `sub_4D0430` + тик `sub_4D1570`, система `wood_destruct`, слой `GlassDestruct` id 30). Вершины
+/// ЛОКАЛЬНЫЕ (`vi = Pi − центроид`); скорость `speed·normalize(dir + ξ·VelDisp)`, `speed = MinVel +
+/// u·(MaxVel−MinVel)`, `ξ = 1 − 2·rand01` (случайный ЗНАК), `dir = normalize(центр AABB −
+/// hitpoint)`; спин `ξ·MaxAngleVel` по осям. Тик: `vel += Accel·dt; vel −=
+/// vel·(FrictionFactor·dt)`, `pos += vel·dt`, ориентация `Rz·Ry·Rx` от `спин·T` (не интегрируется).
+/// `T > LifeTime` — удаляется в полёте; земли и столкновений нет.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::level::scene) struct Shard {
     /// Индекс дроу-осколка в [`Self::prepared`]`::draws` — добавлен при разрушении (`shard:{объект}:{i}`), рисуется с оверрайдом матрицы каждый кадр ([`Self::shard_pushes`] → [`super::gpu::GpuLevel::set_draw_model_override`]).
@@ -278,12 +286,10 @@ pub(in crate::level::scene) fn segment_touches_aabb(
     true
 }
 
-/// Скин ЛЕЖАЩЕГО предмета по его табличной записи: `item_model` — ровно то поле
-/// (`ThingInfo+0x58`, геттер `sub_537C50`), которое оригинал подставляет в имя скина
-/// `Animations/skins/items/<item_model>.skin` (`[ДИЗ 0x40F350..0x40F4F9]`; колонка есть во
-/// всех пяти таблицах предметов, `[ДАН]`). `None` — записи в таблицах нет вовсе (деньги,
-/// записки): скин решает fallback `What_is`. Отличие от предмета В РУКЕ принципиально: там
-/// колонка `hold_model` (`sub_449850`, `unk_70C3AC`), тут — `item_model`.
+/// Скин ЛЕЖАЩЕГО предмета: `item_model` (`ThingInfo+0x58`, геттер `sub_537C50`) подставляется в
+/// `Animations/skins/items/<item_model>.skin` (`[ДИЗ 0x40F350..0x40F4F9]`; колонка во всех пяти
+/// таблицах, `[ДАН]`). `None` — записи нет (деньги, записки): решает fallback `What_is`. У предмета
+/// В РУКЕ колонка другая — `hold_model` (`sub_449850`, `unk_70C3AC`).
 pub(in crate::level::scene) fn scattered_skin_path(
     item: &carried::Carried,
     tables: &ItemTables,
@@ -305,10 +311,9 @@ pub(in crate::level::scene) fn scattered_skin_path(
         | carried::Carried::Medikit {
             equipment: name, ..
         } => tables.equipment.get(name).map(|e| &e.common.item_model),
-        // Глазная доводка 10.09 («знак вопроса над трупом»): у денег ЕСТЬ табличная запись —
-        // `equipment.txt` строка `money`, `item_model = equipment/money` [ДАН]. Прежде ветка
-        // отдавала `None`, и КАЖДЫЙ труп мирного с деньгами рисовал фолбэк `What_is.skin`
-        // вопросом. Записок в таблицах нет -- их фолбэк остаётся честным.
+        // У денег ЕСТЬ табличная запись (`equipment.txt` строка `money`, `item_model =
+        // equipment/money` [ДАН]); без неё каждый труп с деньгами рисовал бы фолбэк `What_is.skin`.
+        // Записок в таблицах нет — для них фолбэк честен.
         carried::Carried::Money(_) => tables.equipment.get("money").map(|e| &e.common.item_model),
         carried::Carried::Info { .. } => None,
     }?;
@@ -319,13 +324,11 @@ pub(in crate::level::scene) fn scattered_skin_path(
     Some(format!("animations/skins/items/{item_model}.skin").to_lowercase())
 }
 
-/// GPU-вход одного вида лежащего предмета — тот же конвейер, что у скинов тел
-/// (`resolve_character_kind`), с двумя отличиями. Текстура едет `Arc`'ом (вид заводится
-/// лениво, во время игры, мимо неизменяемого слепка [`PreparedLevel`]); промах
-/// `item_model`-скина падает на `What_is` — точное поведение `ScatteredItem::ctor`
-/// ([`ДИЗ 0x40F4CE..0x40F4F9`]). `None` — не открылся даже `What_is`: предмет рисуется не
-/// будет. ([`Skin::parse`] читает и староформатные `SKIN\0`-скины —
-/// 8 скинов `item_model` и `What_is` грузились не с первого раза.)
+/// GPU-вход одного вида лежащего предмета: конвейер как у скинов тел (`resolve_character_kind`), но
+/// текстура едет `Arc`'ом (вид заводится лениво мимо неизменяемого слепка [`PreparedLevel`]);
+/// промах `item_model`-скина падает на `What_is` — как `ScatteredItem::ctor` ([`ДИЗ
+/// 0x40F4CE..0x40F4F9`]). `None` — не открылся и `What_is`: предмет не рисуется. [`Skin::parse`]
+/// читает и староформатные `SKIN\0`-скины.
 pub(in crate::level::scene) fn resolve_scattered_kind(
     assets: &Assets,
     primary: &str,

@@ -75,10 +75,10 @@ fn parse_mask(line: &str) -> Option<(String, String, bool)> {
     Some((unescape(mask), unescape(name), matched))
 }
 
-// Our `Mask::matches` must agree with the ORIGINAL mask_regex::is_valid(name) — i.e. "does
-// <name> match DOS-mask <mask>" — on every well-defined golden captured from the original DLL.
-// (Degenerate masks that make the original's boost regex throw — empty, or containing '(' / ')'
-// — are excluded from the corpusand documented in the oracle.)
+// Наш `Mask::matches` обязан совпасть с `mask_regex::is_valid(name)` ОРИГИНАЛА («подходит ли <name>
+// под DOS-маску <mask>») на каждом корректном золоте из оригинальной DLL; вырожденные маски, на
+// которых boost regex оригинала бросает исключение (пустая или с '(' / ')'), исключены из корпуса и
+// описаны в оракле.
 #[test]
 fn mask_matches_original_dll() {
     let mut cases = 0;
@@ -135,14 +135,12 @@ fn env_or(key: &str, dflt: &str) -> String {
         .unwrap_or_else(|| dflt.to_string())
 }
 
-// Our zip_sub_fs (PakReader as SubFs) must reproduce the ORIGINAL DLL's file_exists / file_size /
-// is_dir on every golden path (captured from the real kdr_scripts.pak). Env-gated on the pak.
-//
-// `date` is handled separately: the original interprets the entry's DOS date/time as LOCAL time,
-// so its value = our deterministic UTC value minus a whole timezone offset.
-// We confirm exactly that relationship — for every existing entry
-// `our_date - original_date` is a valid whole timezone offset (multiple of 900 s, |·| <= 14 h) —
-// rather than a raw equality that would be host-TZ-dependent.
+// Наш zip_sub_fs (PakReader как SubFs) обязан воспроизвести file_exists / file_size / is_dir
+// ОРИГИНАЛА на каждом золотом пути (с настоящего kdr_scripts.pak); привязано к наличию pak. `date`
+// отдельно: оригинал трактует DOS-дату/время записи как ЛОКАЛЬНОЕ, поэтому его значение = наше
+// детерминированное UTC минус целое смещение пояса: проверяется именно это (`our_date -
+// original_date` — целое смещение пояса, кратное 900 с, |·| <= 14 ч), а не равенство, зависящее от
+// TZ хоста.
 #[test]
 fn zip_metadata_matches_original_dll() {
     let pak_dir = env_or(
@@ -212,12 +210,12 @@ fn write_with_mtime(path: &std::path::Path, data: &[u8], secs: u64) {
         .unwrap();
 }
 
-// Our hdd_sub_fs (HddSubFs) must reproduce the ORIGINAL DLL's file_exists / file_size / is_dir /
-// date. Hermetic: we rebuild the exact tree the golden was captured from — the SAME file contents
-// (sizes) and the SAME fixed mtimes (`capture_hdd.sh`). Unlike zip, hdd `date` is the file's raw
-// unix mtime with NO timezone conversion, so file dates are compared EXACTLY. (Directory mtimes
-// aren't set portably from std, so dir `date` is not compared; non-existent paths only assert
-// exists==false — the original's size/date are undefined there.)
+// Наш hdd_sub_fs (HddSubFs) обязан воспроизвести file_exists / file_size / is_dir / date ОРИГИНАЛА.
+// Герметично: перестраивается то же дерево, с которого снято золото (те же размеры содержимого, те
+// же фиксированные mtime, `capture_hdd.sh`). В отличие от zip, hdd `date` — сырой unix mtime БЕЗ
+// пояса, даты файлов сравниваются ТОЧНО; mtime каталогов std переносимо не ставит — `date`
+// каталогов не сравнивается; несуществующие пути — только exists==false (size/date оригинала там
+// неопределены).
 #[test]
 fn hdd_metadata_matches_original_dll() {
     let root = std::env::temp_dir().join(format!("mllfs_hdd_oracle_{}", std::process::id()));

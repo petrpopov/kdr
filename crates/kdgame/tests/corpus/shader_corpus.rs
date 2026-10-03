@@ -86,9 +86,8 @@ fn collect_shader_files(
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("shader"))
             // Шейдер уровня называется по уровню: `Shaders/h_sandbox.shader` — файл ПЕСОЧНИЦЫ,
-            // которую разработчик держит на диске для ручного теста, а `._*.shader` — метаданные
-            // macOS. Числа этого файла (45 физических шейдеров, гистограммы на 3603 материала)
-            // меряют ШИПНУТЫЙ корпус, поэтому в него ни то ни другое не входит.
+            // `._*.shader` — метаданные macOS; числа файла (45 шейдеров, гистограммы на 3603
+            // материала) меряют ШИПНУТЫЙ корпус, их в него не включать.
             && shipped_corpus::is_shipped_path(&path)
         {
             let relative = path.strip_prefix(root).expect("descendant of overlay root");
@@ -422,19 +421,12 @@ fn extracts_material_state_for_every_definition_in_all_45_shipped_shader_files()
     assert_eq!(unmodeled_depth_compare, 1);
 }
 
-// --- StageList extraction, corpus-pinned ---
-//
-// `SHADER-CORPUS-CENSUS.md` §1/§3 measured these numbers with a disposable, since-deleted
-// example binary built directly on `ShaderDef`'s private stage-selection internals. This test
-// re-measures the same corpus through the real, permanent `ShaderDef::stage_list` API the
-// renderer actually calls, so a regression there fails a test instead of only changing a
-// document nobody re-runs. The signature deliberately differs from the census's raw
-// blendfunc-argument text: it groups by [`BlendMode`] (the same classification the renderer
-// itself sees -- case-insensitive, and shorthand-expanded, e.g. `blendfunc blend` joins the same
-// bucket as a literal `src_alpha inv_src_alpha`). That is coarser than the census's case-sensitive
-// raw text, so the two top-N tables are close but not identical -- see the numbers below, which
-// were produced by actually running this test against the mounted corpus, not copied from the
-// census document.
+// StageList: числа корпуса, закреплённые. Их когда-то снял одноразовый удалённый бинарник на
+// приватных деталях `ShaderDef`; тест переснимает корпус через постоянный `ShaderDef::stage_list`,
+// чтобы регресс ронял тест, а не менял документ, который никто не гоняет. Сигнатура группирует по
+// [`BlendMode`] (классификация рендерера: регистронезависимо, сокращения раскрыты — `blendfunc
+// blend` в одной корзине с `src_alpha inv_src_alpha`): грубее чужой сырой переписи, топ-N близки,
+// но не равны; числа — прогон этого теста на корпусе.
 const EXPECTED_STAGE_COUNT_HISTOGRAM: &[(usize, usize)] =
     &[(0, 118), (1, 548), (2, 2063), (3, 826), (4, 48)];
 const EXPECTED_LIGHTMAP_STAGE_INDEX_HISTOGRAM: &[(usize, usize)] =
@@ -597,15 +589,12 @@ fn stage_list_extraction_matches_the_pinned_corpus_stage_sequence_histogram() {
     }
 }
 
-// how many definitions take the folded fast path vs. the general N-pass path
-// (`ShaderDef::stage_list().folds_to_lightmap_pair`, design doc §3) ---
-//
-// Chunk 1 measured this after dropping any `tcGen reflection` stage first, since it did not draw
-// that layer -- which let the 382-definition reflection-then-lightmap pattern (and its smaller
-// siblings) collapse to the folded shape and silently skip the reflection draw. Chunk 2 renders
-// that layer for real (`gpu.rs`'s `ShaderKind::Reflection`), so `folds_to_lightmap_pair` now
-// operates on the raw, unfiltered stage list -- a material carrying a reflection stage anywhere no
-// longer has exactly two stages, so it falls out of the fold and into the general path below.
+// Сколько определений идёт свёрнутым быстрым путём, сколько — общим N-проходным
+// (`ShaderDef::stage_list().folds_to_lightmap_pair`). Раньше стадия `tcGen reflection`
+// отбрасывалась до проверки (слой не рисовался), и 382 определения reflection-then-lightmap (и
+// меньшие родственники) схлопывались в свёрнутую форму, молча пропуская отражение; теперь слой
+// рисуется (`gpu.rs` `ShaderKind::Reflection`), `folds_to_lightmap_pair` смотрит сырой список —
+// материал с отражением перестаёт быть двухстадийным и уходит в общий путь.
 #[test]
 fn folded_fast_path_covers_the_dominant_pattern_and_excludes_reflection_bearing_materials() {
     let base = game_dir();
@@ -646,12 +635,9 @@ fn folded_fast_path_covers_the_dominant_pattern_and_excludes_reflection_bearing_
          general_multipass={general_multipass} single_or_none={single_or_none}"
     );
     assert_eq!(definitions, 3603);
-    // Measured directly against the mounted corpus (not derived from the plan's hand count):
-    // `folded` drops from Chunk 1's 2353 to 1879 -- almost exactly census pattern #1 alone
-    // (1878/1879 by this test's `BlendMode`-level classification, see `EXPECTED_TOP_PATTERNS`
-    // above) -- because every reflection-bearing pattern that used to collapse into the fold
-    // (patterns #2/#5/#13/#14 and their smaller siblings) now has 3+ real stages and falls out of
-    // it.
+    // Снято на корпусе, не с ручного подсчёта плана: `folded` упал с 2353 до 1879 — почти ровно
+    // паттерн №1 переписи (1878/1879 по классификации `BlendMode`, `EXPECTED_TOP_PATTERNS`): каждый
+    // паттерн с отражением (№2/№5/№13/№14 и меньшие) теперь имеет 3+ стадий и выпал из свёртки.
     assert_eq!(folded, 1868);
     assert_eq!(general_multipass, 1069);
     assert_eq!(single_or_none, 666);
@@ -680,10 +666,9 @@ fn alpha_test_bucket(alpha_test: Option<f32>) -> String {
     }
 }
 
-// --- cross-check: `surfaceparam nolightmap` must never carry a
-// `$lightmap` stage.
-// Это несущее допущение разделения рендера на «свёрнутый быстрый путь» и «`nolightmap` не нуждается
-// в `$lightmap`»: при нарушении слой лайтмапа молча пропал бы, поэтому тест обязан падать громко.
+// Перекрёстная проверка: `surfaceparam nolightmap` никогда не несёт стадию `$lightmap` — несущее
+// допущение разделения рендера на «свёрнутый быстрый путь» и «`nolightmap` без `$lightmap`»; при
+// нарушении слой лайтмапа молча пропал бы, тест обязан падать громко.
 #[test]
 fn no_nolightmap_material_carries_a_lightmap_stage() {
     let base = game_dir();

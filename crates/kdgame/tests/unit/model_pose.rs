@@ -1,19 +1,13 @@
-//! Headless real-data gate for `crates/kdgame/src/model/pose.rs`: every shipped `.SKEL` animation
-//! clip samples cleanly across its whole time range (before the first key, several points inside,
-//! at and past the last key) with no `NaN`/`inf` anywhere in the resulting poses, and reports a
-//! non-negative, finite duration.
-//!
-//! Shares the corpus-discovery approach with `tests/model_skel.rs` (case-insensitive `*.SKEL`
-//! walk, split across `datavz/Animations/Anims` + `kdr_animations/Animations/anims`) rather than
-//! duplicating a second copy of that walk's edge cases.
-//!
-//! Duration is checked as `>= 0.0`, not `> 0.0`: 28 of the 2461 shipped files (e.g.
-//! `items/Bone.SKEL`, `vehicles/train_stay_01.SKEL`) carry exactly one rotation key and one
-//! position key per track, all timestamped `0.0` — genuinely static single-pose "clips" (idle
-//! props, parked vehicles), not truncated or corrupt data. `Clip::duration` reports `0.0` for
-//! these, which is correct, not a bug to work around. The sweep below pins that count at exactly
-//! `28`, not just `>= 0`, so a regression that made *more* clips report zero duration (e.g. a
-//! `track_max_time` that stopped reading one of the two key arrays) wouldn't quietly slip by.
+//! Headless корпусный гейт `crates/kdgame/src/model/pose.rs`: каждый шипнутый `.SKEL` семплируется
+//! чисто на всём диапазоне времени (до первого ключа, несколько точек внутри, на последнем ключе и
+//! после) без `NaN`/`inf` в позах и даёт неотрицательную конечную длительность. Обход корпуса — как
+//! `tests/model_skel.rs` (регистронезависимый `*.SKEL`, `datavz/Animations/Anims` +
+//! `kdr_animations/Animations/anims`). Длительность — `>= 0.0`, не `> 0.0`: 28 из 2461 шипнутых
+//! файлов (`items/Bone.SKEL`, `vehicles/train_stay_01.SKEL`) несут по одному ключу вращения и
+//! позиции на дорожку с временем `0.0` — настоящие статичные «клипы» (реквизит, припаркованные
+//! машины), не повреждённые данные; `Clip::duration` даёт `0.0` верно. Счёт закреплён ровно `28`,
+//! не «≥ 0»: регресс, давший нулевую длительность большему числу клипов (напр. `track_max_time`,
+//! перестав читать один из двух массивов ключей), не проскочит.
 
 use crate::common::data_unpacked_dir;
 use kdgame::model::pose::Clip;
@@ -157,10 +151,9 @@ fn every_shipped_clip_samples_finitely_across_its_whole_time_range() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn bone_names_round_trip_through_pose_index_of() {
-    // A small, focused real-data check (not the full corpus sweep above): every bone name a clip
-    // reports must be findable in its own freshly sampled pose, confirming `Clip::bone_names`'
-    // order and `Pose::index_of`'s case-insensitive lookup agree for real shipped data, not just
-    // the synthetic fixtures in `pose.rs`'s own unit tests.
+    // Малая проверка на реальных данных: каждое имя кости, которое клип сообщает, находится в его
+    // же свежем семпле — порядок `Clip::bone_names` и регистронезависимый `Pose::index_of` согласны
+    // на шипнутых данных, не только на синтетике `pose.rs`.
     let files = skel_files();
     let Some(path) = files.into_iter().find(|path| {
         let bytes = std::fs::read(path).unwrap_or_default();
@@ -201,17 +194,13 @@ fn bone_names_round_trip_through_pose_index_of() {
     }
 }
 
-/// `game.anispeed`'s compile-time default, pinned as a value rather than left to whatever the
-/// constant happens to say -- it is the single multiplier that sets both how fast every animation
-/// plays and how fast every body walks and turns, so a silent drift here changes the whole game's
-/// tempo.
-///
-/// `1.5` is what `sub_4908A0`'s config-default list passes to `sub_48FFC0("game.anispeed", ...)`,
-/// read as INSTRUCTION BYTES at `0x4909d4`: `C7 04 24 00 00 C0 3F` (`mov dword [esp], 3FC00000h` =
-/// `1.5f`) immediately before the `push offset "game.anispeed"` of the string at `0x682790`. The
-/// `2.0` (`0x40000000`) that sits in `.data` at `0x6F1EAC` is NOT this value: it is a static
-/// initializer `Person`'s ctor (`sub_441F00`) overwrites with the config lookup's result before
-/// anything ever reads it.
+/// Компиляторный дефолт `game.anispeed` закреплён значением: единственный множитель, задающий и
+/// скорость анимаций, и скорость ходьбы и поворотов — тихий дрейф меняет темп всей игры. `1.5` —
+/// то, что список дефолтов `sub_4908A0` передаёт в `sub_48FFC0("game.anispeed", ...)`, по БАЙТАМ
+/// ИНСТРУКЦИИ `0x4909d4`: `C7 04 24 00 00 C0 3F` (`mov dword [esp], 3FC00000h` = `1.5f`) перед
+/// `push offset "game.anispeed"` строки `0x682790`. `2.0` (`0x40000000`) в `.data` на `0x6F1EAC` —
+/// НЕ оно: статический инициализатор, который ctor `Person` (`sub_441F00`) затирает результатом
+/// чтения конфига до первого чтения.
 #[test]
 fn the_shipped_anispeed_default_is_the_one_the_config_default_list_passes() {
     assert_eq!(kdgame::model::pose::DEFAULT_ANISPEED, 1.5);

@@ -1,15 +1,8 @@
-//! Headless corpus gate for `.mlf` bitmap fonts: every one of the nine shipped files, read by the
-//! port's own [`Font::parse`] and checked against facts that can only come from the DATA.
-//!
-//! The interesting assertions here are the ones a synthetic fixture cannot make:
-//!
-//! * the atlas is stored the right way up, checked by looking at actual glyph pixels rather than by
-//!   trusting the fill loop in `sub_4B9B00` (whose descending destination pointer made the first
-//!   version of recon note `0x4B9E40` claim the opposite — see note `0x4B9B00`).
-//!
-//! The atlas orientation is checked by looking at actual glyph pixels rather than trusting the fill
-//! loop (its descending destination pointer made the first version of the recon note claim the
-//! opposite).
+//! Headless корпусный гейт `.mlf` bitmap-шрифтов: каждый из девяти шипнутых файлов читается
+//! [`Font::parse`] и сверяется с фактами, которые даёт только ДАННЫЕ. Интересны утверждения,
+//! которых синтетическая фикстура не сделает: атлас хранится правильной стороной вверх — по
+//! реальным пикселям глифов, не по циклу заливки `sub_4B9B00` (его убывающий указатель назначения
+//! заставил первую версию разведки `0x4B9E40` утверждать обратное, см. `0x4B9B00`).
 
 use crate::common::game_dir;
 use kdgame::model::font::{Font, GLYPHS};

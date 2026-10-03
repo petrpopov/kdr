@@ -160,11 +160,8 @@ fn treatment_spends_mp_and_starts_original_effect() {
 #[test]
 fn empty_medikit_is_destroyed_after_the_operation() {
     // D20 ≙ `TreatmentManager` slot 6 = `sub_56FED0`: ПОСЛЕ завершённой лечебной операции аптечка с
-    // нулевым остатком заряда удаляется и уничтожается, а не остаётся в инвентаре предметом с
-    // зарядом 0.
-    // После завершённой лечебной операции аптечка с нулевым остатком заряда удаляется и
-    // уничтожается, а не остаётся предметом с зарядом 0 (`TreatmentManager` slot 6; «оставить с
-    // зарядом 0» — ограничение порта).
+    // нулевым остатком заряда удаляется и уничтожается, а не остаётся предметом с зарядом 0
+    // («оставить с зарядом 0» — ограничение порта).
     use kdgame::logic::carried::Carried;
     let _medikit = |charge: i32| Carried::Medikit {
         equipment: "standart_medikit".to_owned(),

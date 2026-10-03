@@ -31,13 +31,12 @@ pub struct SoundsDef {
     pub mouse_over: Option<String>,
 }
 
-/// `hotspot { disable = … }` — when the hotspot is drawn Disabled and does not react.
-/// Original StartUp.exe [ДИЗ]: hotspot parse `sub_411170` accepts the `disable` key beside
-/// `action`; the value parser `sub_40B950` takes ONLY `always`/`if_installed`/`if_not_installed`
-/// (any other token → ANTLR NoViableAlt = parse error) and stores an int mode into the hotspot
-/// record — `sub_407F00` always→3, `sub_407F80` if_installed→1, `sub_408000` if_not_installed→2.
-/// `error` is NOT a disable value: token 25 is a KEY of the exec block
-/// (`action = execute { path… error = strres{…} workdir… }`, `sub_40DC90` case 25).
+/// `hotspot { disable = … }` — когда hotspot рисуется Disabled и не реагирует. Оригинал StartUp.exe
+/// [ДИЗ]: парсер hotspot `sub_411170` принимает ключ `disable` рядом с `action`; парсер значения
+/// `sub_40B950` берёт ТОЛЬКО `always`/`if_installed`/`if_not_installed` (иное — ANTLR NoViableAlt =
+/// ошибка разбора) и кладёт int-режим в запись hotspot: `sub_407F00` always→3, `sub_407F80`
+/// if_installed→1, `sub_408000` if_not_installed→2. `error` — НЕ значение disable: токен 25 — КЛЮЧ
+/// exec-блока (`action = execute { path… error = strres{…} workdir… }`, `sub_40DC90` case 25).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DisableMode {
     /// No `disable` key (mode 0): the hotspot behaves normally.

@@ -14,16 +14,13 @@ fn env_or(key: &str, dflt: &str) -> String {
         .unwrap_or_else(|| dflt.to_string())
 }
 
-/// Documented disk exception:
-/// the `Scripts/levels.txt`
-/// stored in kdr_scripts.pak is self-consistent (13206 B; CRC verified against an
-/// independent ZipCrypto+inflate implementation), while the unpacked disk copy is
-/// 13411 B and differs by EXACTLY ONE extra line `h_sandbox` — a deliberate
-/// remaster/port dev delta adding the sandbox level (h_sandbox.mllev ships in the
-/// data). The port reads the pak correctly; the disk copy is the non-canonical side.
-/// For this one entry the PAK is the reference and the disk copy must equal
-/// "pak + that single line" — anything else still fails this oracle. Every other
-/// entry keeps the plain byte-compare against the disk copy.
+/// Документированное исключение диска: `Scripts/levels.txt` в kdr_scripts.pak согласован (13206
+/// байт; CRC сверен независимой реализацией ZipCrypto+inflate), а распакованная копия на диске —
+/// 13411 байт и отличается РОВНО ОДНОЙ лишней строкой `h_sandbox` — намеренная дельта
+/// ремастера/порта, добавляющая уровень песочницы (`h_sandbox.mllev` в данных). Порт читает pak
+/// верно; копия на диске — неканоническая сторона. Для этой записи эталон — PAK, диск обязан
+/// равняться «pak + эта строка», иное всё ещё падает; остальные записи — прямое побайтовое
+/// сравнение с диском.
 const LEVELS_TXT: &str = "Scripts/levels.txt";
 /// Canonical pak content of `Scripts/levels.txt`: size and CRC-32 computed by an
 /// independent implementation (python zipfile + zlib), NOT by this crate — so the

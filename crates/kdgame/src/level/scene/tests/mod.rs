@@ -308,12 +308,15 @@ fn kdr112_run_frames(scene: &mut GameScene, frames: usize) {
     }
 }
 
-// Лента отношений: слушатель `GameLogicDetail::PrintForceRelationChange` (`sub_510CB0`, vtable `0x68FBE4`, слот 0). Контракт снят с бинаря (idalib):
-// * писатель `sub_577D30(A,B,rel)` вызывает слушателей слотом 0 с грузом `{A@+0, B@+12, rel@+24}` ([ДИЗ 0x577840: `operator=(v6, a2)`, `operator=(v7, a3)`, `v8 = a4`]) ТОЛЬКО на изменившемся направлении: гейт `cur != rel` ([ДИЗ 0x577DFD]) выше рассылки, no-op не уведомляет;
-// * слушатель `sub_510CB0` молчит, когда СЫРОЕ имя-адресат `A == "player"` ([ПСК 0x510CB0: `char_traits::compare` с литералом "player", молчаливый выход]): акт `alignment(A,B,rel)` с игроком даёт ОДНУ строку (от `(B,A)`), пара без игрока — ДВЕ;
-// * слово: `0 -> lgc_neutrals`, `1 -> lgc_enemies`, `2 -> lgc_friends` ([ДАН str_res.txt:181-183] «%s - %s - враги/нейтральное отношение/союзники»); четвёртая ветка («unknown_relation») недостижима — `Relation` из трёх вариантов;
-// * ОБА имени резолвятся в display-имена таблицы ([ДИЗ 0x510d8c..0x510d93: `sub_576080` + `sub_576100`, карта `manager+0x68`, subteam → колонка `name`]), строка собирается шаблоном ([ДИЗ 0x510da6 `sub_5230E0`] + [0x510dd3 `sub_492000`], первый `%s` — display-имя А)
-//   и уходит в ленту ([0x510ddf `sub_56E350`]) — у порта [`crate::logic::str_res::format2`] + [`GameScene::post_message`].
+// Лента отношений: слушатель `GameLogicDetail::PrintForceRelationChange` (`sub_510CB0`, vtable
+// `0x68FBE4`, слот 0), контракт с бинаря (idalib): писатель `sub_577D30(A,B,rel)` вызывает слот 0 с
+// грузом `{A@+0, B@+12, rel@+24}` ([ДИЗ 0x577840]) ТОЛЬКО на изменившемся направлении (гейт `cur !=
+// rel`, [ДИЗ 0x577DFD], выше рассылки); слушатель `sub_510CB0` молчит при СЫРОМ имени `A ==
+// "player"` ([ПСК 0x510CB0]): акт с игроком — ОДНА строка, без — ДВЕ; слово: `0 -> lgc_neutrals`,
+// `1 -> lgc_enemies`, `2 -> lgc_friends` ([ДАН str_res.txt:181-183]); оба имени — display-имена
+// таблицы ([ДИЗ 0x510d8c..0x510d93: `sub_576080` + `sub_576100`], шаблон [ДИЗ 0x510da6
+// `sub_5230E0`] + [0x510dd3 `sub_492000`], в ленту [0x510ddf `sub_56E350`]) — у порта
+// [`crate::logic::str_res::format2`] + [`GameScene::post_message`].
 
 /// Golden-слово из ШИПНУТОГО `str_res.txt` — настоящим парсером порта по настоящим байтам.
 fn kdr112_golden_word(key: &str) -> String {
@@ -350,12 +353,10 @@ fn kdr112_relation_lines(messages: &[String]) -> Vec<&String> {
         .collect()
 }
 
-// ПОЗА ЧЕРЕЗ ПЕРЕХОД: «включил бег, перешёл на china_town — выключился бег; вернулся на h_house — сбросился». Замер до правки:
-//   шаг 0, спавн h_house         gait=Walk  stance=SimpleStand  can_run=true can_crouch=true
-//   шаг 1, нажали бег            gait=Run   stance=SimpleStand
-//   шаг 1', `Squad::form`        SquadMember { person, label, items }  ← полей позы НЕТ ВООБЩЕ
-//   шаг 2, после `Squad::land`   gait=Walk  stance=SimpleStand         ← бег потерян
-// Терялось не в `land` и не в переходе: переносимой структуре нечем было нести позу, и тело собиралось заново с дефолтом конструктора `sub_545720` («шаг / стоя»). У оригинала терять нечего: `UsualLevelEnter` слот 1 (`sub_5107C0`) тела не конструирует, переставляет.
+// ПОЗА ЧЕРЕЗ ПЕРЕХОД: бег терялся (`Walk` вместо `Run`) при `Squad::form` → `Squad::land`:
+// `SquadMember { person, label, items }` не нёс позы, тело собиралось заново с дефолтом
+// конструктора `sub_545720` («шаг / стоя»). У оригинала терять нечего: `UsualLevelEnter` слот 1
+// (`sub_5107C0`) тела не конструирует, переставляет.
 
 /// Индекс единственного отрядного тела — фильтр `GameScene::squad_body_indices`.
 fn squad_body(scene: &GameScene) -> usize {

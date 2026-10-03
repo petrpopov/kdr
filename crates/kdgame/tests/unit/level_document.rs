@@ -795,12 +795,9 @@ fn rejects_mesh_child_count_before_attempting_storage_restore() {
     ));
 }
 
-// root/general/basis/dat: the 44-byte 2-UV level render geometry ---
-//
-// Layout per crates/kdgame/recon/LEVEL-FORMAT.md, decompiled from sub_418890 + sub_40EF70 +
-// sub_418330 + sub_4182C0 + sub_419C30 and corpus-verified on all 32 shipped maps. The on-disk
-// face stride is 20 bytes, not 24: sub_4182C0 reads 5 dwords and sets the sixth in-memory dword
-// to -1.
+// root/general/basis/dat: 44-байтная 2-UV геометрия рендера уровня — раскладка по `sub_418890` +
+// `sub_40EF70` + `sub_418330` + `sub_4182C0` + `sub_419C30`, сверена на всех 32 картах. Шаг грани
+// на диске 20 байт, не 24: `sub_4182C0` читает 5 dword и ставит шестой в памяти в -1.
 
 struct BasisBuilder {
     version: Option<(u32, u32)>,
@@ -1233,10 +1230,9 @@ fn a_document_without_a_basis_dat_leaf_simply_has_no_basis() {
     assert_eq!(document.consumed, bytes.len());
 }
 
-// root/general/lightmap/dat: the baked 1024x1024 RGB atlas ---
-//
-// sub_41E040 (call site 0x41FA7A, stage ld_loadlevellght) reads a 16-byte header
-// `u32 width, height, bpp, size` followed by `size = width*height*bpp/8` raw bytes.
+// root/general/lightmap/dat: запечённый атлас RGB 1024x1024: `sub_41E040` (вызов `0x41FA7A`, стадия
+// `ld_loadlevellght`) читает 16-байтный заголовок `u32 width, height, bpp, size` и `size =
+// width*height*bpp/8` сырых байт.
 
 fn lightmap_payload(width: u32, height: u32, bpp: u32, pixels: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -1675,16 +1671,13 @@ fn a_sound_name_is_cut_by_the_double_hash_and_empty_pieces_are_dropped() {
     assert_eq!(placement.source, "one##two####three");
 }
 
-/// ⛔ **Обрезающий случай резки по `##` — тот самый, ради которого перенос сделан буквально.**
-///
-/// `sub_438CF0` (`0x438CF0`) вычитает позицию ДВАЖДЫ: `[ДИЗ 0x438D9E]` `mov ebx, eax` + `[ДИЗ
-/// 0x438DA0]` `sub ebx, esi` кладут в `ebx` ДЛИНУ остатка, а следующая пара `[ДИЗ 0x438DA6]` `mov
-/// eax, ebx` / `[ДИЗ 0x438DA8]` `sub eax, esi` вычитает позицию ещё раз.
-///
-/// ⛔ **Эта строка — единственное, что отличает перенос от наивной резки.** Подстановка
-/// `raw.split("##").filter(|piece| !piece.is_empty())` проходит ВСЕ остальные проверки, включая
-/// корпусную (`[ДАН]` на девяти записях поставки с `##` обе резки совпадают), и краснеет только
-/// здесь.
+/// ⛔ **Обрезающий случай резки по `##` — ради него перенос сделан буквально.** `sub_438CF0`
+/// (`0x438CF0`) вычитает позицию ДВАЖДЫ: `[ДИЗ 0x438D9E]` `mov ebx, eax` + `[ДИЗ 0x438DA0]` `sub
+/// ebx, esi` кладут в `ebx` ДЛИНУ остатка, а следующая пара `[ДИЗ 0x438DA6]` `mov eax, ebx` / `[ДИЗ
+/// 0x438DA8]` `sub eax, esi` вычитает позицию ещё раз. Эта строка — единственное, что отличает
+/// перенос от наивной резки: `raw.split("##").filter(|piece| !piece.is_empty())` проходит ВСЕ
+/// остальные проверки, включая корпусную (`[ДАН]` на девяти записях поставки с `##` обе резки
+/// совпадают), и краснеет только здесь.
 #[test]
 fn the_double_hash_cut_truncates_the_last_name_exactly_as_the_original_does() {
     let placement = only_sound(&[("Sound", "a##bcdefghij"), ("Type", "random")], identity());

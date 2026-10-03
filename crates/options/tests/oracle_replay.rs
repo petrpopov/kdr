@@ -1,25 +1,15 @@
-//! Differential-oracle replay: port of `Options/faithful/tests/oracle_replay_test.cpp`.
-//!
-//! For each case captured from the LIVE original `Options.exe` under
-//! `Options/faithful/tests/golden/Options/{defaults,set_save}/`, drives our own [`Config`] the
-//! same way the C++ oracle does and compares [`Config::render`] to the captured `expected.cfg`.
-//!
-//! There is no `load_save/` group in the real golden set (only in the harness's own
-//! `_selftest/` fixtures, which are not oracle data and are intentionally not read here) — see
-//! `Options/README.md`'s annotated tree.
-//!
-//! # The float-rounding tolerance, carried over unchanged
-//!
-//! `Config::render`'s comparison against `expected.cfg` is byte-for-byte, **except** that two
-//! `key "value"` lines that differ are still accepted when both are a genuine float key (per
-//! `schema.has_float`) and both values parse to the identical `f32`. This is not a blanket
-//! escape hatch: an int/string mismatch, or a float mismatch that changes the stored bit
-//! pattern, still fails the case. Why the escape hatch exists at all:
-//! (`%f`'s last-digit rounding differs between the original's MSVCR110 and the host libc on a
-//! handful of boundary values) and `Config::render`'s doc comment for the empirical finding that
-//! Rust's `{:.6}` formatter rounds those same boundary values the SAME way glibc/macOS libc's
-//! `printf` does — i.e. this port needs the exact same tolerance the C++ reconstruction needed,
-//! not a third one.
+//! Дифференциальный оракл-реплей (порт `Options/faithful/tests/oracle_replay_test.cpp`): для
+//! каждого случая, снятого с ЖИВОГО оригинального `Options.exe` в
+//! `Options/faithful/tests/golden/Options/{defaults,set_save}/`, наш [`Config`] ведётся так же, как
+//! C++-оракл, и [`Config::render`] сравнивается с `expected.cfg`. Группы `load_save/` в настоящем
+//! золоте нет (только в собственных `_selftest/` харнесса — не данные оракла, не читаются; см.
+//! аннотированное дерево `Options/README.md`). # Допуск округления float, перенесён без изменений:
+//! сравнение `Config::render` с `expected.cfg` побайтово, **кроме** двух различающихся строк `key
+//! "value"`, где оба — настоящий float-ключ (`schema.has_float`) и значения парсятся в ОДИН `f32`;
+//! не общая лазейка — несовпадение int/string или float с другим битовым узором всё равно падает.
+//! Лазейка нужна: последняя цифра `%f` у MSVCR110 оригинала и libc хоста расходится на нескольких
+//! граничных значениях, а Rust `{:.6}` округляет те же значения ТАК ЖЕ, как glibc/macOS `printf`
+//! (док `Config::render`) — порту нужен тот же допуск, что C++-реконструкции, не третий.
 use options::Config;
 use std::path::{Path, PathBuf};
 
@@ -81,12 +71,10 @@ fn cfg_equal(got: &str, want: &str, schema: &Config) -> bool {
     true
 }
 
-/// Apply `type key value` lines (`i`/`f`/`s`) onto `c`, mirroring the C++ harness's
-/// `istringstream`-based split: the first whitespace-delimited token after the type char is the
-/// key, and the rest of the line (with exactly one leading space stripped, if present) is the
-/// value -- so string values keep any internal spaces. Returns `false`, printing each offending
-/// line, if an `i`/`f` value doesn't parse (so one bad fixture line fails only its case, not the
-/// whole run).
+/// Применить строки `type key value` (`i`/`f`/`s`) к `c`, как делит `istringstream` C++-харнесса:
+/// первый токен после символа типа — ключ, остаток строки (со снятым одним ведущим пробелом) —
+/// значение, строковые значения сохраняют внутренние пробелы. `false` с печатью строки, если
+/// `i`/`f` не разобрался (одна плохая строка фикстуры роняет только свой случай).
 fn apply_values(c: &mut Config, values_path: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(values_path) else {
         return false;

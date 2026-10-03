@@ -62,20 +62,15 @@ impl Viewport {
     }
 }
 
-/// Compute the physical viewport a fixed-size Canvas is presented in, centred in `surface`. A zero
-/// logical or surface dimension has no drawable viewport.
-///
-/// **The scale is snapped to a whole number** (`k = min(sw/lw, sh/lh)`, integer division): the
-/// Canvas is a pixel sheet (menu art 800×600) stretched through a `FilterMode::Nearest` sampler,
-/// and at a fractional scale some source columns are duplicated and others not. Measured on the
-/// options-screen sliders: at the 1280×720 default (×1.2, viewport 960×720) the six 3 px bars of
-/// `progress.tga` came out `3,3,4,4,4,3`. At a whole `k` every source pixel is exactly `k×k`; the
-/// leftover is black bars, as in the original (a fixed-size sheet).
-///
-/// ⚠️ **A surface smaller than the Canvas has no whole scale** (`k` would be `0`): it falls back to
-/// the aspect-preserving fractional fit, shrunk and centred. A viewport larger than the render
-/// target is a wgpu validation error that aborts the process, and cropping instead would need a
-/// shader sampling a sub-rectangle.
+/// Физический вьюпорт фиксированного Canvas по центру `surface`; нулевая логическая или
+/// поверхностная размерность — рисовать нечего. **Масштаб округлён до целого** (`k = min(sw/lw,
+/// sh/lh)`, целочисленное деление): Canvas — пиксельный лист (арт меню 800×600), растянутый
+/// `FilterMode::Nearest`, и при дробном масштабе одни колонки дублируются, другие нет (слайдеры
+/// экрана настроек: при 1280×720 по умолчанию ×1.2, вьюпорт 960×720, шесть 3-px полос
+/// `progress.tga` вышли `3,3,4,4,4,3`); при целом `k` каждый пиксель ровно `k×k`, остаток — чёрные
+/// полосы, как у оригинала. ⚠️ **Поверхность меньше Canvas целого масштаба не имеет** (`k` был бы
+/// `0`): откат на дробное вписывание с сохранением пропорций; вьюпорт больше цели рендера — ошибка
+/// валидации wgpu, роняющая процесс, а обрезка потребовала бы шейдера с под-прямоугольником.
 pub fn letterbox(surface: (u32, u32), logical: (u32, u32)) -> Viewport {
     let (sw, sh) = surface;
     let (lw, lh) = logical;
@@ -188,15 +183,12 @@ fn clamp_surface_size(device: &wgpu::Device, width: u32, height: u32) -> (u32, u
     (width.clamp(1, max), height.clamp(1, max))
 }
 
-/// Which composite alpha mode a window's surface should use, and whether the canvas must be
-/// pre-multiplied for it.
-///
-/// A **transparent** (shaped) window needs a blending mode; straight-alpha `PostMultiplied` is
-/// preferred because the canvas stores straight alpha. An **opaque** window must ask for `Opaque`:
-/// the level renderer's blended stages (glass, smoke, decals) leave alpha below 1 and the present
-/// blit forwards it, so a non-opaque mode let the DESKTOP bleed into those pixels (measured on
-/// `h_house`: 11.9% of the frame had alpha < 255, glass at 191/255) and live frames disagreed with
-/// offscreen captures.
+/// Режим composite alpha поверхности окна и нужна ли для него премультипликация холста.
+/// **Прозрачному** (shaped) окну нужен блендящий режим; `PostMultiplied` предпочтителен — холст
+/// хранит straight alpha. **Непрозрачное** обязано просить `Opaque`: блендовые стадии уровня
+/// (стекло, дым, декали) оставляют альфу < 1, present-blit пробрасывает её, и неопаковый режим
+/// пропускал РАБОЧИЙ СТОЛ в эти пиксели (`h_house`: 11.9% кадра с alpha < 255, стекло 191/255), а
+/// живые кадры расходились с offscreen-съёмкой.
 #[must_use]
 pub fn choose_alpha_mode(
     transparent: bool,
@@ -359,13 +351,11 @@ impl InputRouter {
         }
     }
 
-    /// Raw device motion, for any GPU scene — **not only a captured one.**
-    ///
-    /// ⛔ The difference of two OS cursor positions is a different quantity: the OS has already run
-    /// the pointer through its acceleration curve. The original reads DirectInput's relative
-    /// counters (`CMouse::poll`, `0x4AD1AA`) and multiplies them by `system.input.sensitivity`.
-    /// Whether to ACT on the motion is the scene's decision; the window only delivers it. A canvas
-    /// scene still gets none (absolute coordinates).
+    /// Сырое движение устройства для любой GPU-сцены — **не только захваченной.** ⛔ Разность двух
+    /// позиций ОС-курсора — другая величина: ОС уже прогнала указатель через кривую ускорения;
+    /// оригинал читает относительные счётчики DirectInput (`CMouse::poll`, `0x4AD1AA`) и умножает
+    /// на `system.input.sensitivity`. ДЕЙСТВОВАТЬ ли на движение — решение сцены, окно только
+    /// доставляет; канвас-сцена по-прежнему не получает (абсолютные координаты).
     pub fn relative(&self, target: InputTarget, delta: (f64, f64)) -> Option<UiEvent> {
         matches!(target, InputTarget::Gpu(_))
             .then_some(())
@@ -390,16 +380,13 @@ pub fn present_gamma() -> f32 {
     f32::from_bits(PRESENT_GAMMA.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-/// Fullscreen-triangle blit. The OS compositor does the alpha blend (via the surface `alpha_mode`),
-/// so the in-pass blend is REPLACE; `premultiply` only pre-multiplies the canvas colour by alpha
-/// for `PreMultiplied`.
-///
-/// `blit.x` is that flag (a float, so the uniform is one `vec4<f32>`), `blit.y` the
-/// [`PRESENT_GAMMA`] exponent, `blit.z` whether the canvas texture is sRGB.
-///
-/// ⛔ `blit.z` matters: on an sRGB surface `textureSample` returns a value already DECODED to
-/// linear, while the ramp the original uploads acts on the 8-bit gamma-encoded byte, so the value
-/// is encoded back, ramped and decoded again.
+/// Blit полноэкранного треугольника. Альфа-бленд делает композитор ОС (через `alpha_mode`
+/// поверхности), поэтому бленд в проходе — REPLACE; `premultiply` лишь премультиплицирует цвет
+/// холста для `PreMultiplied`. `blit.x` — этот флаг (float, чтобы uniform был одним `vec4<f32>`),
+/// `blit.y` — экспонента [`PRESENT_GAMMA`], `blit.z` — sRGB ли текстура холста. ⛔ `blit.z` важен:
+/// на sRGB-поверхности `textureSample` возвращает уже ДЕКОДИРОВАННОЕ в линейное, а рампа оригинала
+/// действует на 8-битный гамма-кодированный байт — значение кодируется обратно, пропускается через
+/// рампу и декодируется снова.
 const SHADER: &str = r#"
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
@@ -446,13 +433,11 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// Top-left position that centers a `window_size` window on a `monitor_size` screen.
-///
-/// The original StartUp.exe centers the launcher at creation [ДИЗ sub_41CEF0]: `x =
-/// (GetSystemMetrics(SM_CXFULLSCREEN=16) − w) >> 1`, `y = (SM_CYFULLSCREEN=17 − h) >> 1`, handed
-/// straight to `CreateWindowExA`.
-///
-/// ОТСТУПЛЕНИЕ: окно больше экрана прижимается к (0,0), у оригинала координаты отрицательные.
+/// Левый верхний угол, центрирующий окно `window_size` на экране `monitor_size`. Оригинальный
+/// StartUp.exe центрирует лаунчер при создании [ДИЗ sub_41CEF0]: `x =
+/// (GetSystemMetrics(SM_CXFULLSCREEN=16) − w) >> 1`, `y = (SM_CYFULLSCREEN=17 − h) >> 1`, прямо в
+/// `CreateWindowExA`. ОТСТУПЛЕНИЕ: окно больше экрана прижимается к (0,0), у оригинала координаты
+/// отрицательные.
 #[must_use]
 pub fn centered_position(monitor_size: (u32, u32), window_size: (u32, u32)) -> (i32, i32) {
     let x = monitor_size.0.saturating_sub(window_size.0) / 2;
@@ -662,10 +647,10 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32, transparent: bool) ->
                 &wgpu::DeviceDescriptor {
                     label: Some("skin_ui"),
                     required_features: wgpu::Features::empty(),
-                    // Keep the downlevel floor for portability but take the adapter's real
-                    // texture-dimension ceiling: the surface is a texture, and downlevel's 2048
-                    // limit is smaller than an ordinary desktop window on a HiDPI display, which
-                    // made `Surface::configure` fail validation and abort the process on resize.
+                    // Нижний downlevel-пол ради переносимости, но реальный потолок размера текстуры
+                    // адаптера: поверхность — текстура, а downlevel-лимит 2048 меньше обычного окна
+                    // рабочего стола на HiDPI и ронял валидацию `Surface::configure` (процесс падал
+                    // при ресайзе).
                     required_limits: wgpu::Limits::downlevel_defaults()
                         .using_resolution(adapter.limits()),
                     memory_hints: wgpu::MemoryHints::default(),
@@ -1059,16 +1044,14 @@ impl Default for WindowPolicy {
     }
 }
 
-/// Run a swappable CPU Canvas/direct-wgpu scene application. Scene switches reuse the same window,
-/// surface, device and queue; the direct-GPU branch owns no presentation lifecycle and only encodes
-/// into the driver's single command encoder.
-///
-/// `on_shutdown` is the port's `Shell::~Shell` (`sub_4AE740`), which the original rewrites
-/// `system.cfg` from unconditionally on exit. It runs exactly once, from
-/// [`ApplicationHandler::exiting`] and not after `run_app` returns: on macOS `Cmd+Q`/Dock Quit
-/// terminates the process inside AppKit after `exiting()` fires, so `run_app` never returns there,
-/// while the cooperative `ActiveEventLoop::exit()` paths (title-bar close, `SceneCmd::Quit`) also
-/// fire `exiting()` first. One call covers every exit path.
+/// Запуск сменяемого приложения CPU-Canvas/прямых wgpu-сцен: смена сцены переиспользует то же окно,
+/// поверхность, device и queue; прямая GPU-ветка жизненного цикла презентации не владеет, лишь
+/// кодирует в единственный command encoder драйвера. `on_shutdown` — `Shell::~Shell` порта
+/// (`sub_4AE740`), по которому оригинал безусловно перезаписывает `system.cfg` на выходе;
+/// вызывается ровно раз из [`ApplicationHandler::exiting`], не после возврата `run_app`: на macOS
+/// `Cmd+Q`/Dock Quit завершают процесс в AppKit после `exiting()`, и `run_app` не возвращается, а
+/// кооперативные пути `ActiveEventLoop::exit()` (заголовок окна, `SceneCmd::Quit`) тоже сначала
+/// стреляют `exiting()` — один вызов покрывает все выходы.
 pub fn run_scenes<S: SoundPlayer>(
     initial: SceneNode,
     text: TextRenderer,
@@ -1093,15 +1076,11 @@ pub fn run_scenes<S: SoundPlayer>(
 }
 
 /// Реализация [`crate::scene::Presenter`] поверх живой поверхности — ≙ `sub_4931C0` (`jmp
-/// dword_70D994`), ручной Present оригинала.
-///
-/// Живёт один заход в сцену ([`SceneRuntime::with_scene`] собирает её из `&mut Gfx`); делает то же,
-/// что обычный путь драйвера ([`SceneRuntime::present`], ветка `Canvas`), только по требованию
-/// сцены.
-///
-/// ⚠️ Ошибку поверхности глотает (`Reconfigure` в [`present_canvas`] уже отработает);
-/// `ActiveEventLoop` сюда не передан намеренно: ближайший штатный present сам сообщит об ошибке и
-/// вправе вызвать `el.exit()`.
+/// dword_70D994`), ручной Present оригинала: живёт один заход в сцену ([`SceneRuntime::with_scene`]
+/// собирает из `&mut Gfx`), делает то же, что обычный путь драйвера ([`SceneRuntime::present`],
+/// ветка `Canvas`), по требованию сцены. ⚠️ Ошибку поверхности глотает (`Reconfigure` в
+/// [`present_canvas`] уже отработает); `ActiveEventLoop` не передан намеренно: ближайший штатный
+/// present сам сообщит об ошибке и вправе вызвать `el.exit()`.
 struct LivePresenter<'a> {
     gfx: &'a mut Gfx,
     logical_canvas: (u32, u32),
@@ -1173,11 +1152,11 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                 let _ = gfx.window.set_cursor_grab(CursorGrabMode::Confined);
             }
             gfx.window.set_cursor_visible(false);
-            // ⛔ Варпа указателя в центр окна здесь НЕТ намеренно: захват совпадает по времени с
-            // жестом камеры (`GameScene::cursor_mode`), то есть начинается с нажатия кнопки в нашем
-            // окне, указатель заведомо внутри. Варп развёл бы замороженную позицию `Locked` и
-            // замороженный курсор сцены, и первое `CursorPosition` после отпускания телепортировало
-            // бы курсор в середину экрана.
+            // ⛔ Варпа указателя в центр окна НЕТ намеренно: захват совпадает с жестом камеры
+            // (`GameScene::cursor_mode`) — начинается нажатием кнопки в нашем окне, указатель
+            // заведомо внутри; варп развёл бы замороженную позицию `Locked` и замороженный курсор
+            // сцены, и первое `CursorPosition` после отпускания телепортировало бы курсор в
+            // середину экрана.
             self.cursor_grabbed = true;
         } else {
             self.cursor_grabbed = false;
@@ -1341,13 +1320,11 @@ impl<S: SoundPlayer> SceneRuntime<S> {
 impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         let (w, h) = self.policy.initial_size;
-        // Windowed play needs a real title bar: it is the only way to reach
-        // `WindowEvent::CloseRequested` (no in-canvas close control), and `Cmd+W`/the traffic-light
-        // button need it. Fullscreen (`Fullscreen::Borderless`) stays undecorated.
-        //
-        // HiDPI: the request goes out as LOGICAL points, not physical pixels: `with_inner_size`
-        // stores the value verbatim, so physical pixels on a factor-2 display opened a window at
-        // half the intended on-screen size.
+        // Оконной игре нужен настоящий заголовок: единственный путь к `WindowEvent::CloseRequested`
+        // (в канвасе нет закрытия), нужен `Cmd+W`/кнопке светофора; полноэкранное
+        // (`Fullscreen::Borderless`) остаётся без декораций. HiDPI: размер просится в ЛОГИЧЕСКИХ
+        // точках, не физических пикселях — `with_inner_size` хранит значение как есть, и физические
+        // пиксели на дисплее с фактором 2 открывали окно вдвое меньше задуманного.
         let attrs = Window::default_attributes()
             .with_decorations(!self.policy.fullscreen)
             .with_transparent(self.policy.transparent)
@@ -1429,10 +1406,10 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 let event = self.input.wheel(delta);
                 self.dispatch(event, el)
             }
-            // One physical press reaches a scene as TWO events, mirroring the original's
-            // DirectInput (WM_KEYDOWN) + WM_CHAR pair: the `Key` with the keycode first, then —
-            // when the platform produced characters for the press — the layout-aware `Text`
-            // (`KeyEvent::text`; Cyrillic on a Russian layout comes out Cyrillic).
+            // Одно физическое нажатие доходит до сцены ДВУМЯ событиями — как пара DirectInput
+            // (WM_KEYDOWN) + WM_CHAR оригинала: `Key` с кейкодом, затем, если платформа дала
+            // символы, `Text` с учётом раскладки (`KeyEvent::text`; кириллица на русской раскладке
+            // остаётся кириллицей).
             WindowEvent::KeyboardInput { event, .. } => {
                 if let winit::keyboard::PhysicalKey::Code(code) = event.physical_key {
                     let translated = self.input.key(code, event.state, event.repeat);

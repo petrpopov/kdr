@@ -18,13 +18,12 @@ use winit::keyboard::KeyCode;
 /// talk(samlee)` и полным `on success` (реплика приёмки, стирание записи, награда), стартовый
 /// `strigger` с `(camfocus | wait(2))`/`addrec`/`reset`, remind-триггер на счётчике `on_start_turn`
 /// — и параллельный `samlee_notebook` (второй bring на том же получателе, с `on pre_success`),
-/// выданный тем же стартовым триггером (`inc(samlee_notebook_started)`).
-/// Объявлена В ФАЙЛЕ ПЕРЕД `samlee_notebook`: обход `on_talk` паркуется на первой незавершённой
-/// bring в ОБРАТНОМ порядке подписки, поэтому `start_task` формы Б доигрывается хвостом
-/// приостановленного обхода (`bring_resume_walk` через `settle_bring_claims`) — как в живой
-/// кампании. «Форма Б» — живая форма `samlee___1` того же файла: `task` на другом получателе +
-/// `start_task : talk(samlee)` + `on start` с репликой и `addrec`, выдана `passed(samlee___0)`
-/// после сдачи денег.
+/// выданный тем же триггером (`inc(samlee_notebook_started)`). Объявлена В ФАЙЛЕ ПЕРЕД
+/// `samlee_notebook`: обход `on_talk` паркуется на первой незавершённой bring в ОБРАТНОМ порядке
+/// подписки, поэтому `start_task` формы Б доигрывается хвостом приостановленного обхода
+/// (`bring_resume_walk` через `settle_bring_claims`) — как в живой кампании. «Форма Б» — живая
+/// форма `samlee___1` того же файла: `task` на другом получателе + `start_task : talk(samlee)` +
+/// `on start` с репликой и `addrec`, выдана `passed(samlee___0)` после сдачи денег.
 const SAMLEE_LIVE_CAMPAIGN: &str = "\
 counter samlee___0_started;
 counter samlee_notebook_started;
@@ -364,15 +363,13 @@ fn a_disabled_bring_quest_does_not_raise_the_give_question() {
     assert_eq!(scene.debug_money(), 1500, "деньги у игрока");
 }
 
-/// Живая структура `_samlee.act`: сдача 500 кредитов Сам-Ли отыгрывается в
-/// порядке «вопрос „отдать?“ → „да“ → реплика `on success` → закрытие реплики → прилавок» — ОДНИМ
-/// разговором, как у владельца в оригинале.
-///
-/// * **реплика приёмки при ПОВТОРНОМ разговоре** (живой симптом 21.09): `end_task : talk(samlee)`
-///   ходит в обходе раньше bring'а и был выключен — завершение отбрасывалось, и квест висел в
-///   `TaskDone` до следующего разговора. После подписки Start→End→Main (`quest.rs`) end_task ходит
-///   ПОСЛЕ bring'а и доигрывается хвостом `sub_629330` после ответа — `samlee___0` завершается тем
-///   же разговором.
+/// Живая структура `_samlee.act`: сдача 500 кредитов Сам-Ли — «вопрос „отдать?“ → „да“ → реплика
+/// `on success` → закрытие реплики → прилавок» ОДНИМ разговором, как у владельца в оригинале.
+/// **Реплика приёмки при ПОВТОРНОМ разговоре** (живой симптом 21.09): `end_task : talk(samlee)`
+/// ходил в обходе раньше bring'а и был выключен — завершение отбрасывалось, квест висел в
+/// `TaskDone` до следующего разговора; после подписки Start→End→Main (`quest.rs`) end_task ходит
+/// ПОСЛЕ bring'а и доигрывается хвостом `sub_629330` после ответа — `samlee___0` завершается тем же
+/// разговором.
 #[test]
 fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
     let Some(mut scene) = level(SAMLEE_LIVE_CAMPAIGN) else {

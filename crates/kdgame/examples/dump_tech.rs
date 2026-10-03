@@ -1,6 +1,7 @@
-//! Почему не рисуется ни одна техника/робот? Разовый замер.
-//!
-//! `level::scene::load_population` пропускает каждое тело `Section::Vehicles` целиком на том основании, что «у `tech.txt` нет колонки `animations` — пула клипов для разрешения нет». Здесь проходятся те же два прохода спавна, что гоняет `load_population` (фаза -1 + заданная фаза, один общий `Occupancy`, то же зерно) по каждому поставочному уровню, и для каждого поставленного тела техники цепочка разрешается так, как её на самом деле связывают ПОСТАВОЧНЫЕ ДАННЫЕ:
+//! Почему не рисуется техника/робот? Разовый замер: `level::scene::load_population` пропускал
+//! каждое тело `Section::Vehicles` («у `tech.txt` нет колонки `animations`»). Здесь те же два
+//! прохода спавна (фаза -1 + заданная, общий `Occupancy`, то же зерно) по каждому уровню, и цепочка
+//! техники разрешается так, как её связывают ПОСТАВОЧНЫЕ ДАННЫЕ:
 //!
 //! ```text
 //! spawn row .people  ->  tech.txt row (sys_name)
@@ -11,7 +12,7 @@
 //!                    ->  that row's Lazy/Stay cells -> animations/anims/vehicles/<clip>.skel
 //! ```
 //!
-//! Использование: `cargo run -q -p kdgame --example dump_tech --release [phase]` (фаза по умолчанию 0).
+//! Использование: `cargo run -q -p kdgame --example dump_tech --release [phase]` (по умолчанию 0).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

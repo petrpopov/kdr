@@ -313,10 +313,10 @@ impl P {
                             exec = e;
                         }
                     }
-                    // Original [ДИЗ sub_411170]: `disable` is accepted beside `action` in the
-                    // hotspot block; the value grammar [ДИЗ sub_40B950] is exactly
-                    // always|if_installed|if_not_installed — anything else is a parse error
-                    // (ANTLR NoViableAlt), so a bad value must fail the whole profile here too.
+                    // Оригинал [ДИЗ sub_411170]: `disable` допускается рядом с `action` в блоке
+                    // hotspot; грамматика значения [ДИЗ sub_40B950] — ровно
+                    // always|if_installed|if_not_installed, иное — ошибка разбора (ANTLR
+                    // NoViableAlt), поэтому плохое значение валит весь профиль и здесь.
                     "disable" => {
                         self.eat(&Token::Eq)?;
                         disable = self.disable_value()?;

@@ -174,12 +174,10 @@ fn hacking_china_towns_bmachine_yields_its_contents_once() {
     let atm_grid_hex = placement_hex(atm_placement);
     let mut scene = GameScene::load(assets, "china_town").expect("china_town грузится");
 
-    // Актёр: тело с текущей карты, переведённое в отряд игрока, -- те же швы, что у сценариев
-    // харнесса (spawn/team/select/wisdom).
-    // Боец встаёт на уличную клетку 2651 ВПЛОТНУЮ к банкомату, а не на его гекс: 2744 заперт со
-    // всех шести рёбер («киоск»), подход из кармана невозможен. `stormtrooper_2` — единственные
-    // ЛЮДИ china_town с пустой фазой, которых умеет ставить spawnz (строки карты с фазой не
-    // годятся).
+    // Актёр: тело с текущей карты, переведённое в отряд (швы харнесса spawn/team/select/wisdom).
+    // Боец встаёт на клетку 2651 ВПЛОТНУЮ к банкомату, не на его гекс: 2744 заперт со всех шести
+    // рёбер («киоск»). `stormtrooper_2` — единственные ЛЮДИ china_town с пустой фазой, которых
+    // умеет ставить spawnz.
     const ATM_ADJACENT_HEX: usize = 2651;
     let hacker = scene.debug_spawn_at("stormtrooper_2", ATM_ADJACENT_HEX);
     assert_ne!(hacker, 0, "актёр заспавнился");

@@ -242,7 +242,11 @@ fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
     assert!(scene.selected().is_some());
 }
 
-/// Слагаемое снаряжения в сопротивлении действительно доходит до живого тела. Каждое проверяемое число прочитано с ШИПНУТЫХ ТАБЛИЦ вручную, а не получено проверяемым кодом: `science` на фазе 0 спавнит `oilrill` (`Scripts/Spawn/science.txt`: `oilrill ... (+ antishocker thermoregulator thermoregulator thermoregulator metabolism_accelerator ir_filter)` в колонке `implants`), строка `people.txt` — `flame_res 10  electric_res 50  shock_res 25`, импланты `equipment.txt` оценивает как `antishocker shock 45` и `thermoregulator flame 45`:
+/// Слагаемое снаряжения в сопротивлении доходит до живого тела. Числа сняты с ШИПНУТЫХ ТАБЛИЦ
+/// вручную: `science` на фазе 0 спавнит `oilrill` (`Scripts/Spawn/science.txt`, колонка `implants`:
+/// `antishocker thermoregulator thermoregulator thermoregulator metabolism_accelerator ir_filter`);
+/// `people.txt` — `flame_res 10  electric_res 50  shock_res 25`; `equipment.txt` — `antishocker
+/// shock 45`, `thermoregulator flame 45`:
 ///
 /// | ось | база | надето | ожидается |
 /// |---|---|---|---|
@@ -250,7 +254,9 @@ fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
 /// | flame | 10 | три `thermoregulator`, `+135` | `145` |
 /// | electric | 50 | ничего этого вкуса | `50` |
 ///
-/// Три оси проверяются отдельно, двигаются только две: порт, прибавивший бонус не в то поле или во все три, провалится на строке electric. `145` — ещё и за `100`, то есть за точкой, где `damage::resisted` (клампа у неё нет нарочно) превращает удар flame в лечение: поведение, ради которого существует док модуля `implants`, раньше недостижимое в живой игре.
+/// Прибавивший бонус не в то поле (или во все три) провалится на строке electric; `145` за `100` —
+/// точка, где `damage::resisted` (клампа нет нарочно) превращает удар flame в лечение: поведение,
+/// ради которого есть док модуля `implants`.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn worn_implants_are_added_to_the_base_resistances_a_live_body_fights_with() {

@@ -1,17 +1,13 @@
-//! Hero-состояние POL-реестра обязано следовать за скриптовыми глаголами отряда.
-//!
-//! Сцена спасения Томаса (`__sys.act:121-137`): `moru_win_trigger` снимает Мору
-//! `remove_hero(moru)`, а исчезновение Мору и Томаса взводят триггеры
-//! `moru_disappear`/`tomas_disappear` на `nohero(moru) & moru_win > 0`. Симптом владельца: после
-//! смерти Лора тела не исчезают никогда — hero-состояние реестра
+//! Hero-состояние POL-реестра обязано следовать за скриптовыми глаголами отряда. Сцена спасения
+//! Томаса (`__sys.act:121-137`): `moru_win_trigger` снимает Мору `remove_hero(moru)`, исчезновение
+//! Мору и Томаса взводят `moru_disappear`/`tomas_disappear` на `nohero(moru) & moru_win > 0`.
+//! Симптом: после смерти Лора тела не исчезали — hero-состояние реестра
 //! ([`kdgame::logic::pol::registry::Registry::set_hero`]) синхронизировалось ТОЛЬКО при входе на
 //! уровень ([`PolRuntime::enter_level`]), а `force_add_hero`/`add_hero`/`remove_hero` писали ростер
-//! и отряд (`ScriptWorld::roster_set`/`squad_add`/`squad_remove`), реестр не уведомляя.
-//!
-//! ⚠️ **Тесты СОБЫТИЯМИ, не вызовами**: кампания разбирается парсером, крутится кадрами
-//! [`PolRuntime::tick`], наблюдаются мир-шпион и сам реестр. Мини-кампания — выжимка
-//! `__sys.act:121-137`: сцена `sscene(runz|…)` выкинута, `inc(moru_win)` перенесён из `samlee___2a
-//! / on success` в акт триггера, триггеры исчезновения — дословно.
+//! и отряд (`ScriptWorld::roster_set`/`squad_add`/`squad_remove`), реестр не уведомляя. ⚠️
+//! СОБЫТИЯМИ: кампания парсером, кадры [`PolRuntime::tick`], наблюдаются мир-шпион и реестр.
+//! Мини-кампания — выжимка `__sys.act:121-137`: `sscene(runz|…)` выкинута, `inc(moru_win)`
+//! перенесён из `samlee___2a / on success` в акт триггера, триггеры исчезновения — дословно.
 
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::pol::runtime::PolRuntime;

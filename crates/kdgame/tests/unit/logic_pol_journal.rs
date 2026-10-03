@@ -78,12 +78,10 @@ fn a_repeated_addrec_with_the_same_key_changes_nothing() {
     );
 }
 
-/// `eraserec` takes the entry AND the theme — and, because `Remove(theme_id)` also drops the
-/// theme's children, the theme WHOLE.
-///
-/// `[ДИЗ]` `0x5cbcbf` pushes `[esi + 0x14]` (entry) into slot 1, `0x5cbcce` pushes `[esi + 0x10]`
-/// (theme), and `sub_529770`'s second loop (`0x529811 cmp dword ptr [esi + 0xc], edi`) removes
-/// every record whose `parent` is the id just removed.
+/// `eraserec` берёт запись И тему — и, поскольку `Remove(theme_id)` роняет и детей темы, тему
+/// ЦЕЛИКОМ. `[ДИЗ]` `0x5cbcbf` кладёт `[esi + 0x14]` (запись) в слот 1, `0x5cbcce` — `[esi + 0x10]`
+/// (тему), второй цикл `sub_529770` (`0x529811 cmp dword ptr [esi + 0xc], edi`) удаляет каждую
+/// запись, чей `parent` — только что удалённый id.
 #[test]
 fn eraserec_takes_the_entry_and_the_theme() {
     let mut log = QuestLog::new();
@@ -492,14 +490,12 @@ fn stamp_campaign() -> PolRuntime {
     )])
 }
 
-/// The change counter behind the message pane's «В журнал добавлена запись».
-///
-/// `[ДИЗ]` the increment (`sub_57CBF0`, `++dword_710F24`) is at the end of `Diary::Add`
-/// (`sub_52C780`); one `addrec` makes exactly TWO `Add`s (`sub_5CB7C0`), so a fired `addrec` moves
-/// the stamp by 2. A repeated `addrec` runs neither `Add` (`0x5cb7f2`/`0x5cb7f9`), and `eraserec`
-/// runs only `Remove`s (`sub_529770`, no increment). The reader is `GameFormImp::Do`
-/// (`sub_569F30`): every 0.35 s it asks [`PolRuntime::journal_changed_since`] and posts the line.
-/// Driven by a signal and a scheduler frame, never by touching [`QuestLog`].
+/// Счётчик изменений за «В журнал добавлена запись» ленты: `[ДИЗ]` инкремент (`sub_57CBF0`,
+/// `++dword_710F24`) — в конце `Diary::Add` (`sub_52C780`); один `addrec` делает ровно ДВА `Add`
+/// (`sub_5CB7C0`), штамп двигается на 2. Повторный `addrec` не делает ни одного
+/// (`0x5cb7f2`/`0x5cb7f9`), `eraserec` — только `Remove` (`sub_529770`, без инкремента). Читатель —
+/// `GameFormImp::Do` (`sub_569F30`): раз в 0.35 с спрашивает [`PolRuntime::journal_changed_since`]
+/// и печатает строку. Сигналом и кадром планировщика, не прикосновением к [`QuestLog`].
 #[test]
 fn a_fired_addrec_raises_the_stamp_and_nothing_else_does() {
     use kdgame::logic::pol::world::NoWorld;

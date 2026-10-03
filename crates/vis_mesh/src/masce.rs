@@ -1,34 +1,21 @@
-//! `MASCEV04` **writer** — the exact inverse of [`Mesh::from_masce`].
-//!
-//! `vis_mesh.dll` only *reads* meshes (`Mesh(name, istream&)` @ `0x100090d0`,
-//! `MeshMgr::embedMesh`); the writer lives in the exporter. It exists to produce bytes the ORIGINAL
-//! binary accepts: it is what a `SKN2 → MASCEV04` conversion emits (kdgame owns the `.SKIN` reader;
-//! `recon/SKN2-FORMAT.md`), and it generates input for the differential oracle
-//! (`oracle/DEFERRED-ORACLE.md`).
-//!
-//! # The emitted shape is measured
-//!
-//! Counted over all 3162 `MASCEV04` repositories in the 32 shipped `.mllev` maps
-//! (`root/general/shared/mesh/<n>`):
-//!
-//! - Class order is invariant: `Channel<Index16>`, `Channel<TexCoord2>`, `Channel<Position3>`,
-//!   `Channel<Normal3>`, `Material`, `Node`, `Shape`. [`Mesh::to_masce`] reproduces it.
-//! - Channel names are invariant: `indices`/`uv`/`xyz`/`normal`, 7324 of each ([`CHANNEL_INDICES`]
-//!   etc.).
-//! - Exactly one `[Vis.Node]` per mesh: no bone hierarchy in shipped data, only a root the pieces
-//!   hang off (so the `SKN2` conversion bakes the pose and emits one root).
-//! - Material bodies and material `OptionSet`s are always empty (7324 of 7324).
-//!
-//! # What the runtime model does not carry
-//!
-//! All 7324 shipped `[Vis.Shape]`s have a 4-entry `OptionSet`
-//! (`physicsopaque`/`visibilityopaque`/`cursoropaque` = `"true"`, plus `material_type`);
-//! [`crate::mesh::RawPiece`] drops it and the writer emits an empty one. That is equivalent on
-//! shipped data ([`crate::piece::MeshPiece::is_opaque_to`] treats an absent option as opaque), but
-//! `to_masce` is a **model** round-trip, not a byte round-trip. Object order within a class is not
-//! reproducible either (channel-vs-shape order is reversed in 1960 of 3162 repositories, forward in
-//! 1202). Byte-exactness is deliberately NOT a goal; what is verified is that the original DLL
-//! reads our bytes to the same `traceRay` answers.
+//! **Писатель** `MASCEV04` — точная обратная [`Mesh::from_masce`]. `vis_mesh.dll` только ЧИТАЕТ
+//! меши (`Mesh(name, istream&)` @ `0x100090d0`, `MeshMgr::embedMesh`), писатель живёт в экспортёре;
+//! он нужен, чтобы выдавать байты, которые принимает ОРИГИНАЛЬНЫЙ бинарь: их даёт конверсия `SKN2 →
+//! MASCEV04` (`.SKIN`-читатель — kdgame; `recon/SKN2-FORMAT.md`) и они же — входы дифференциального
+//! оракла (`oracle/DEFERRED-ORACLE.md`). # Выдаваемая форма измерена по всем 3162 репозиториям
+//! `MASCEV04` в 32 шипнутых `.mllev` (`root/general/shared/mesh/<n>`): порядок классов инвариантен
+//! — `Channel<Index16>`, `Channel<TexCoord2>`, `Channel<Position3>`, `Channel<Normal3>`,
+//! `Material`, `Node`, `Shape` ([`Mesh::to_masce`] повторяет его); имена каналов инвариантны —
+//! `indices`/`uv`/`xyz`/`normal`, по 7324 ([`CHANNEL_INDICES`] и др.); ровно один `[Vis.Node]` на
+//! меш — иерархии костей в шипнутых данных нет, лишь корень (конверсия `SKN2` запекает позу и даёт
+//! один корень); тела материалов и их `OptionSet` всегда пусты (7324 из 7324). # Чего
+//! runtime-модель не несёт: все 7324 `[Vis.Shape]` имеют 4-элементный `OptionSet`
+//! (`physicsopaque`/`visibilityopaque`/`cursoropaque` = `"true"`, `material_type`);
+//! [`crate::mesh::RawPiece`] его роняет, писатель выдаёт пустой — на шипнутых данных эквивалентно
+//! ([`crate::piece::MeshPiece::is_opaque_to`] считает отсутствующую опцию непрозрачной), но
+//! `to_masce` — round-trip МОДЕЛИ, не байтов; порядок объектов внутри класса тоже невоспроизводим
+//! (канал-перед-шейпом обратен в 1960 из 3162, прямой в 1202). Побайтовая точность — НЕ цель;
+//! проверяется, что оригинальная DLL читает наши байты с теми же ответами `traceRay`.
 
 use crate::mesh::{Mesh, MASCE_TAG};
 use mll_core::io::ObinStream;
@@ -372,10 +359,10 @@ mod tests {
         mesh.raw_pieces[0].material_index = 99; // out of range -> null, not a dangling ordinal
         let bytes = mesh.to_masce();
 
-        // Checked on the EMITTED Ref, not just on what comes back: `Mesh::from_repository` maps any
-        // out-of-range ordinal to `u32::MAX` on its own, so a reload-only assertion would pass even
-        // if the writer had emitted a dangling ordinal here (verified: dropping the writer's range
-        // check leaves a reload-only version of this test green).
+        // Проверяется на ВЫДАННОМ Ref, не только на вернувшемся: `Mesh::from_repository` сам сводит
+        // любой ординал вне диапазона в `u32::MAX`, и проверка только после перезагрузки прошла бы,
+        // даже выдай писатель висячий ординал (удаление проверки диапазона у писателя оставляет
+        // такую версию теста зелёной — проверено).
         let mut reg = Registry::new();
         vis::register_all(&mut reg);
         let mut stream = mll_core::io::IbinStream::new(&bytes);

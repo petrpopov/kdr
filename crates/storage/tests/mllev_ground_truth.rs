@@ -1,17 +1,11 @@
-//! GROUND-TRUTH oracle (Task 9): prove `Repository::restore`/`store` are byte-exact against real
-//! `.mllev` game map files, not just hand-built fixtures — the `storage` analogue of `mll_fs`'s
-//! `data_unpacked_oracle.rs`.
-//!
-//! `recon/FORMAT.md` (Task 1) establishes that each `.mllev` embeds an ARRAY of independent
-//! `Storage::Repository` streams (the "mesh" array), every one tagged `"MASCEV04"`, with a
-//! 7-class type table and an RLE class-index table. Crucially, a repository stream is
-//! *self-delimiting*: reading tag -> version -> type-table -> num_objects -> RLE -> blobs
-//! consumes EXACTLY the repository's own bytes and stops precisely where the next thing (either
-//! the next repo's small inter-element header, or the "floors" node-tree section after the last
-//! element) begins. That property is what both tests below exploit.
-//!
-//! Env-gated like `mll_fs`'s real-data tests: skips cleanly when the game drive isn't mounted, so
-//! the suite stays green in environments without the real data. Honors `$KDR_MAPS` as an override.
+//! GROUND-TRUTH оракл: `Repository::restore`/`store` побайтово точны на настоящих `.mllev` игры, не
+//! только на ручных фикстурах — аналог `data_unpacked_oracle.rs` у `mll_fs`. Каждый `.mllev`
+//! встраивает МАССИВ независимых потоков `Storage::Repository` («mesh»), все с тегом `"MASCEV04"`,
+//! 7-классовая таблица типов и RLE-таблица индексов классов; поток самоограничен: тег → версия →
+//! таблица типов → num_objects → RLE → blob'ы потребляют РОВНО байты репозитория и останавливаются
+//! там, где начинается следующее (короткий межэлементный заголовок следующего репо или секция
+//! «floors» после последнего) — на этом держатся оба теста. Env-gated как реальные тесты `mll_fs`:
+//! без смонтированного диска чисто пропускается; `$KDR_MAPS` — переопределение.
 
 use mll_core::io::{IbinStream, ObinStream};
 use std::path::{Path, PathBuf};
@@ -146,22 +140,16 @@ fn first_mesh_repo_roundtrips_byte_exact() {
     assert!(checked >= 30, "expected ~32 maps, checked {checked}");
 }
 
-/// Depth check: walk the ENTIRE mesh-repo array of one map (`bar.mllev`, 216 elements per
-/// recon/FORMAT.md — or the first map found, if `bar.mllev` is absent), round-tripping every
-/// single repository byte-exact, not just the first.
-///
-/// Implementation choice: rather than reverse-engineering the inter-element array framing (two
-/// different header shapes documented in recon/FORMAT.md §2 — a long form before element 0, a
-/// short "index string" form for i=1..N-1 — both owned by `vis_mesh`, out of `storage`'s scope),
-/// each repo is restored (self-delimiting, per the module doc comment above), and the next tag is
-/// found by searching a SMALL window (64 bytes, matching the short inter-element header's size)
-/// right after the bytes just consumed. This is robust to framing details we haven't modeled, and
-/// it also naturally stops at the true end of the array: manual byte-scanning `bar.mllev` found
-/// 218 raw `"MASCEV04\0"` occurrences in the whole 5 MB file, but only 216 are real array
-/// elements — the other 2 are coincidental matches deep inside unrelated binary blob data much
-/// further into the file (a instance of the same coincidental-byte-match pitfall recon/FORMAT.md
-/// §1/§6 already documents for shorter strings). A blind whole-file tag scan would over-count;
-/// bounding the search to the small window right after each consumed repo does not.
+/// Проверка глубины: пройти ВЕСЬ массив mesh-репо одной карты (`bar.mllev`, 216 элементов по
+/// `recon/FORMAT.md`; иначе первая найденная), round-trip каждого репозитория побайтово.
+/// Межэлементную рамку не реконструируем (две формы заголовка по `recon/FORMAT.md` §2 — длинная
+/// перед элементом 0, короткая «index string» для i=1..N-1 — принадлежат `vis_mesh`, вне
+/// `storage`): каждый репо восстанавливается (самоограничен), следующий тег ищется в МАЛОМ окне (64
+/// байта — размер короткого заголовка) сразу за потреблённым — устойчиво к неучтённой рамке и
+/// естественно останавливается на настоящем конце массива: ручной скан `bar.mllev` нашёл 218 сырых
+/// вхождений `"MASCEV04\0"` в 5 МБ, но настоящих элементов 216 — два совпадения случайные в
+/// бинарных данных далеко в файле (та же ловушка случайного совпадения байт, `recon/FORMAT.md`
+/// §1/§6); слепой скан всего файла завысил бы счёт, окно после каждого репо — нет.
 #[test]
 fn all_repos_in_one_map_roundtrip_byte_exact() {
     let Some(dir) = maps_dir() else {

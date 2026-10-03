@@ -94,15 +94,11 @@ fn run_until(scene: &mut GameScene, stop: impl Fn(&GameScene) -> bool) -> usize 
     FRAME_LIMIT
 }
 
-/// The `sscene(...)` call of `_bartolomiu.act`, quest `bartolomiu_1`, field `on start`, taken out
-/// of the shipped file by matching brackets — so the test runs the campaign's own text and not a
-/// paraphrase of it.
-///
-/// `[ДАН]` the line is
-/// `on start : sscene(camfocus(bartolomiu) & wait(1) & say(...) & (walk(...) | camfollow(player))
-/// & wait(1) & say(...) & wait(3) & runz(...) | camfollow(player)) & addrec(...) &
-/// level(china_town);` — and only the `sscene(...)` half is taken, because the `level(china_town)`
-/// behind it would swap the map out from under the measurement.
+/// Вызов `sscene(...)` из `_bartolomiu.act`, квест `bartolomiu_1`, поле `on start`, вынутый из
+/// шипнутого файла по скобкам: тест гоняет текст кампании, не пересказ. `[ДАН]` строка `on start :
+/// sscene(camfocus(bartolomiu) & wait(1) & say(...) & (walk(...) | camfollow(player)) & wait(1) &
+/// say(...) & wait(3) & runz(...) | camfollow(player)) & addrec(...) & level(china_town);` —
+/// берётся только `sscene(...)`: `level(china_town)` за ним подменил бы карту под замером.
 fn shipped_scene_chain(base: &Path) -> Option<String> {
     let path = base.join("Data_unpacked/kdr_scripts/Scripts/acts/_bartolomiu.act");
     let text = std::fs::read_to_string(path).ok()?;
@@ -129,12 +125,10 @@ fn shipped_scene_chain(base: &Path) -> Option<String> {
 
 // 1. the acceptance: the shipped scene turns the mode on and off by itself
 
-/// **The campaign's own `sscene(...)` really puts the level into the cutscene mode and really
-/// takes it out again.**
-///
-/// * `game.anispeed` is `2.0` throughout (`0x634CFC`) and the player's own value afterwards
-///   (`0x635380`) — the one effect of the mode a player feels rather than sees;
-/// * the two curtains exist while it runs and are gone afterwards (`sub_465E40` / `sub_464790`);
+/// **Собственный `sscene(...)` кампании реально вводит уровень в режим катсцены и выводит из
+/// него.** `game.anispeed` = `2.0` на всём протяжении (`0x634CFC`) и значение игрока после
+/// (`0x635380`) — единственный эффект режима, который игрок ощущает, а не видит; две шторки
+/// существуют, пока он идёт, и исчезают после (`sub_465E40` / `sub_464790`).
 #[test]
 fn the_shipped_bartolomiu_scene_turns_the_cutscene_mode_on_and_off() {
     let base = game_dir();
@@ -205,13 +199,10 @@ fn the_shipped_bartolomiu_scene_turns_the_cutscene_mode_on_and_off() {
 
 // 2. the nesting counter
 
-/// **Nested `sscene` is ONE mode: entered once, left once.**
-///
-/// `dword_711688` is why (`sub_634B80` enters only on `0 -> 1`, `sub_634BB0` leaves only on `1 ->
-/// 0`).
-/// Без счётчика выход внутренней сцены вернул бы HUD посреди внешней, и шторки упали бы раньше.
-/// Меряется на настоящем уровне: глубина доходит до **2**, падает до 1 при поднятых шторках и
-/// опущенном HUD и только потом до 0.
+/// **Вложенный `sscene` — ОДИН режим: вошли раз, вышли раз.** `dword_711688` — причина
+/// (`sub_634B80` входит только при `0 -> 1`, `sub_634BB0` выходит при `1 -> 0`); без счётчика выход
+/// внутренней сцены вернул бы HUD посреди внешней, шторки упали бы раньше. На настоящем уровне
+/// глубина доходит до **2**, падает до 1 при поднятых шторках и опущенном HUD, затем до 0.
 #[test]
 fn a_nested_scene_does_not_end_the_outer_one() {
     let Some(mut scene) = level(
@@ -304,11 +295,10 @@ fn the_level_keeps_ticking_while_a_cutscene_runs() {
         "four frames is 0.2 s and the wait is 1 s, so the scene is still on"
     );
 
-    // ...and once the second of `wait(1)` is out, the act behind it fires -- inside the scene.
-    //
-    // ⚠️ The depth is read BEFORE each frame, not after: `SceneAct::update` finishes the inner act
-    // and drops the lock in the SAME call (`0x634320`), so the frame `disappear` runs on is also
-    // the frame the mode ends on. Polling afterwards would see `0` and say nothing.
+    // ...а когда выйдет второй `wait(1)`, срабатывает акт за ним — внутри сцены. ⚠️ Глубина
+    // читается ДО каждого кадра, не после: `SceneAct::update` кончает внутренний акт и снимает
+    // замок в ОДНОМ вызове (`0x634320`), кадр `disappear` — тот же кадр конца режима; опрос после
+    // видел бы `0` и молчал.
     let mut depth_before = 0;
     let mut fired = false;
     for _ in 0..FRAME_LIMIT {
@@ -339,14 +329,12 @@ fn the_level_keeps_ticking_while_a_cutscene_runs() {
 
 // 4. the restore is by name and by value
 
-/// **The HUD goes down for the scene and comes back by NAME.**
-///
-/// The enter pushes each child's name and its two bits (`0x634DFD` onwards); the exit looks each
-/// name up again and writes the saved bit back (`0x635233..0x635376`).
-/// Обе половины доходят до настоящего `GameScreen.txt`: три именованные строки внизу внутри сцены и
-/// снова вверху после неё. ⚠️ Вторая половина «по имени» (уже скрытая строка остаётся скрытой)
-/// здесь не выставляется без пинка виджета снаружи; она доказана там, где состояние собирается
-/// честно: `a_row_that_was_already_hidden_is_still_hidden_afterwards` в `logic::script_scene`.
+/// **HUD уходит на время сцены и возвращается по ИМЕНИ.** Вход кладёт имя каждого ребёнка и его два
+/// бита (`0x634DFD` и далее), выход ищет имя и пишет сохранённый бит (`0x635233..0x635376`). Обе
+/// половины доходят до настоящего `GameScreen.txt`: три именованные строки внизу в сцене и снова
+/// вверху после. ⚠️ Вторая половина «по имени» (уже скрытая остаётся скрытой) здесь без пинка
+/// виджета снаружи не выставляется; доказана там, где состояние собирается честно:
+/// `a_row_that_was_already_hidden_is_still_hidden_afterwards` в `logic::script_scene`.
 #[test]
 fn the_hud_goes_down_for_the_scene_and_comes_back_by_name() {
     let Some(mut scene) = level("strigger d3_rows = context(h_house,0) : sscene(wait(1)).\n")

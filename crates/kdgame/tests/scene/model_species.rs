@@ -191,11 +191,10 @@ fn all_37_species_files_parse_with_measured_coverage() {
         dash_cells, 8_657,
         "cells reading '-' (no animation) or blank"
     );
-    // 14_803, not the 14_799 this gate carried before: the reader now cuts a cell on
-    // all five bytes the original's own tokenizers cut on (`", .;\t"`), which turns
-    // `bardrinker.txt`'s four `drinker_lazy_03.drinker_lazy_04` cells into five references each
-    // instead of four -- `+4` references, `+1` unique string (`drinker_lazy_03.drinker_lazy_04`
-    // disappears, `drinker_lazy_03`/`drinker_lazy_04` appear).
+    // 14_803, не 14_799: читатель режет ячейку по всем пяти байтам токенайзеров оригинала (`",
+    // .;\t"`) — четыре ячейки `bardrinker.txt` `drinker_lazy_03.drinker_lazy_04` дают по пять
+    // ссылок вместо четырёх: `+4` ссылки, `+1` уникальная строка (`drinker_lazy_03.drinker_lazy_04`
+    // исчезает, появляются `drinker_lazy_03`/`drinker_lazy_04`).
     assert_eq!(
         references.len(),
         14_803,
@@ -224,13 +223,11 @@ fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_bro
     let mut skel_files = Vec::new();
     find_skel_files(&root, &mut skel_files);
     assert_eq!(skel_files.len(), 2_461, "expected 2461 shipped .SKEL files");
-    // Lower-cased, because the original runs on a case-insensitive filesystem and this port's own
-    // asset layer already matches that: `shell::assets::normalize_logical` lower-cases every index
-    // key AND every lookup.
-    // Four references only look broken under a literal compare — `giant_rf_sT_shoot.SKEL` and
-    // `MechanicBot_lazy_0{1,2,3}.SKEL` carry stray capitals that Windows resolves and a
-    // case-sensitive gate would report as missing clips the game plainly plays; 2058 basenames
-    // collapse to 2054.
+    // Нижний регистр: оригинал на регистронезависимой ФС, и ассетный слой порта это повторяет
+    // (`shell::assets::normalize_logical` приводит каждый ключ и поиск). Четыре ссылки выглядят
+    // битыми при буквальном сравнении — `giant_rf_sT_shoot.SKEL`, `MechanicBot_lazy_0{1,2,3}.SKEL`
+    // с лишними заглавными, которые Windows разрешает, а регистрозависимый гейт назвал бы
+    // отсутствующими клипами, которые игра проигрывает; 2058 basename схлопываются в 2054.
     let skel_basenames: BTreeSet<String> = skel_files
         .iter()
         .filter_map(|path| path.file_stem().and_then(|stem| stem.to_str()))
@@ -273,13 +270,9 @@ fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_bro
     }
 
     let missing: Vec<String> = missing.into_iter().collect();
-    // Shipped data rot, reproduced rather than fixed: 23 clip names no `.SKEL` file backs under any
-    // casing, so the original cannot play them either.
-    // Shipped data rot, reproduced rather than fixed: 23 clip names no `.SKEL` backs under any
-    // casing. The number is asserted by name so a reader regression shows up as a longer list
-    // rather than a plausible-looking one.
-    //
-    // Registry §11 is retracted accordingly.
+    // Гниль поставки, воспроизведена, не исправлена: 23 имени клипов, которых не держит ни один
+    // `.SKEL` в любом регистре — оригинал их тоже не сыграет. Число — по имени: регресс читателя
+    // проявится более длинным списком, не правдоподобным.
     assert_eq!(
         missing,
         [
