@@ -76,9 +76,8 @@ impl Act for LeafAct {
         self.started = true;
         match &mut self.timing {
             // `CameraFocusAct::start` 0x633E20: находит цель, ставит часы, просит камеру лететь;
-            // если все три поиска промахнулись —
-            // ставит часы на полсекунды в ПРОШЛОЕ, и акт кончается на первом `update` (`0x633F02`),
-            // см. [`super::act_cam::focus_start`].
+            // если все три поиска промахнулись — ставит часы на полсекунды в ПРОШЛОЕ, и акт
+            // кончается на первом `update` (`0x633F02`), [`super::act_cam::focus_start`].
             Timing::CamFocus { started_at } => {
                 let found = crate::logic::pol::act_cam::focus_start(&self.args, ctx);
                 *started_at = if found {
