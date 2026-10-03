@@ -15,13 +15,13 @@ pub enum Cmd {
     ClickUi(String),
     /// `click world <hex>` — клик по гексу карты (проекция гекса на экран).
     ClickWorld(u32),
-    /// ⭐ KDR-145: `hover world <hex>` — навести мышь на гекс БЕЗ клика: проекция гекса
+    /// `hover world <hex>` — навести мышь на гекс БЕЗ клика: проекция гекса
     /// на экран + [`Host::move_mouse`]; после этого `press V` бросает гранату в точку
     /// под курсором, не трогая тактический клик.
     HoverWorld(u32),
     /// `click body <имя> [alt]` — клик по телу; `alt` держит Alt (курсор «использовать»).
     ClickBody { name: String, alt: bool },
-    /// ⭐ KDR-79: `click object <имя>` — полный клик-тракт над ОБЪЕКТОМ карты: курсор на
+    /// `click object <имя>` — полный клик-тракт над ОБЪЕКТОМ карты: курсор на
     /// гекс размещения, кадровая цепочка выбора менеджера, тактический клик
     /// (`GameScene::debug_click_object`). Без камеры и луча — та же замена пикинга меша,
     /// что у `sandbox use_object`, но с настоящим ВХОДОМ (выбор `Use`/`Hack`-менеджера
@@ -33,10 +33,10 @@ pub enum Cmd {
     ClickScreen(i32, i32),
     /// `press <клавиша>` — нажать и отпустить.
     Press(winit::keyboard::KeyCode),
-    /// ⭐ KDR-89: `press <клавиша> down|up` — нажать БЕЗ отпускания / отпустить. Для
+    /// `press <клавиша> down|up` — нажать БЕЗ отпускания / отпустить. Для
     /// клавиш-удержаний оригинала: слой оригинала перевычисляется каждый кадр из состояния
     /// клавиши, полный `press` держит её один кадр.
-    /// (KDR-95: `gs_tip_visibility` «Зоны видимости (Заж. L)» у оригинала — hold БЕЛЫХ
+    /// (`gs_tip_visibility` «Зоны видимости (Заж. L)» у оригинала — hold БЕЛЫХ
     /// КОНУСОВ, которых у порта нет; сценарием kdr89_hexgrid down/up закрепляется, что L
     /// НЕ трогает сетку тактических меток — у той клавиши нет вообще.)
     KeyHold {
@@ -66,15 +66,15 @@ pub enum Cmd {
     DumpBodies,
     /// `dump cursor` — что под курсором сейчас (диагностика кликов).
     DumpCursor,
-    /// ⭐ KDR-145: `dump objects` — реестр разрушаемых объектов текущей карты
+    /// `dump objects` — реестр разрушаемых объектов текущей карты
     /// (имя/материал/прочность/гекс/разрушен?) — калибровка взрывов в сценариях.
     DumpObjects,
     /// `dump trade` — партнёр/прилавок/кошелёк и последние сообщения экрана.
     DumpTrade,
-    /// ⭐ `R9`: `dump exits` — зоны выхода текущей карты (слот → гексы), чтобы сценарий не
+    /// `R9`: `dump exits` — зоны выхода текущей карты (слот → гексы), чтобы сценарий не
     /// хардкодил координаты стыка.
     DumpExits,
-    /// ⭐ п.4 аудита 28.09: `dump layers` — сколько гексов несёт каждый тактический слой
+    /// п.4 аудита 28.09: `dump layers` — сколько гексов несёт каждый тактический слой
     /// текущего кадра (`path/front/joint/land`), тем же счётом, что рисует
     /// `GridPass::stats` (до GPU).
     DumpLayers,
@@ -111,44 +111,44 @@ pub enum SandboxCmd {
     FreezeAi(bool),
     /// `sandbox select <имя>` — выделить тело.
     Select(String),
-    /// ⭐ KDR-145: `sandbox arm <имя> <граната>` — положить гранату в активную руку
+    /// `sandbox arm <имя> <граната>` — положить гранату в активную руку
     /// тела ([`kdgame::level::scene::GameScene::debug_arm_grenade`]); после этого
     /// `press V` бросает её в точку под курсором (клик по объекту ставит курсор на
     /// его гекс размещения).
     Arm { name: String, grenade: String },
-    /// ⭐ KDR-145: `sandbox camera_to <hex>` — поставить камеру над гексом
+    /// `sandbox camera_to <hex>` — поставить камеру над гексом
     /// ([`kdgame::level::scene::GameScene::debug_camera_to`]); наведение и клики по
     /// миру требуют, чтобы гекс проецировался в кадр.
     CameraTo(u32),
     /// `sandbox use_body <имя>` — тестовый шов клика по телу без курсора
     /// ([`kdgame::level::scene::GameScene::debug_use_body`]).
     UseBody(String),
-    /// ⭐ KDR-72: `sandbox hack <цель>` — шов [`kdgame::level::scene::GameScene::debug_hack`];
+    /// `sandbox hack <цель>` — шов [`kdgame::level::scene::GameScene::debug_hack`];
     /// актёр — кто выделен (`sandbox select …` перед этим).
     Hack { target: String },
-    /// ⭐ KDR-72: `sandbox wisdom <имя> <n>` — шов
+    /// `sandbox wisdom <имя> <n>` — шов
     /// [`kdgame::level::scene::GameScene::debug_set_wisdom`]; `n >= 100` гарантирует успех
     /// броска взлома при закреплённом зерне.
     Wisdom { name: String, value: i32 },
-    /// ⭐ KDR-76: `sandbox use_object <имя>` — шов
+    /// `sandbox use_object <имя>` — шов
     /// [`kdgame::level::scene::GameScene::debug_use_object`]: щелчок-«использовать» по
     /// ОБЪЕКТУ карты (дверь, банкомат, сейф) без камеры и луча; актёр — кто выделен.
     UseObject(String),
-    /// ⭐ KDR-86: подъём первого предмета полки окна-хранилища в рюкзак названного тела
+    /// Подъём первого предмета полки окна-хранилища в рюкзак названного тела
     /// ([`kdgame::level::scene::GameScene::debug_take_from_box`]); деньги — в кошелёк.
     TakeFromBox(String),
-    /// ⭐ KDR-117: `sandbox take_shelf <имя> <подстрока>` — «забрать» с полки трупа
+    /// `sandbox take_shelf <имя> <подстрока>` — «забрать» с полки трупа
     /// предмет, чьё описание содержит подстроку
     /// ([`kdgame::level::scene::GameScene::debug_take_from_corpse_shelf`]); деньги —
     /// в кошелёк отряда, вещь — на курсор.
     TakeShelf { name: String, what: String },
-    /// ⭐ KDR-117: `sandbox put_backpack <имя> money<N>` — положить ДЕНЬГИ в рюкзак
+    /// `sandbox put_backpack <имя> money<N>` — положить ДЕНЬГИ в рюкзак
     /// названного тела ([`kdgame::level::scene::GameScene::debug_put_in_backpack`],
     /// порт-онли выдача, прецедент `debug_give_set_to`): жертва уносит деньги с собой,
     /// и смерть рассыпает их на землю. Только `money<N>` — вещевые наборы даёт
     /// `give_set`; деньги туда ведут в кошелёк отряда, а не в слот тела.
     PutBackpack { name: String, money: i32 },
-    /// ⭐ KDR-100: `sandbox pick_ground <имя>` — клавиша `Z` названного бойца: поднять
+    /// `sandbox pick_ground <имя>` — клавиша `Z` названного бойца: поднять
     /// ПЕРВЫЙ предмет СВОЕГО гекса ([`kdgame::level::scene::GameScene::debug_pick_up_from_ground`],
     /// `sub_5B0FB0`). Подъём обязан уносить модель из кадра тем же жестом, что и запись
     /// реестра (`sub_545B60` -> `sub_401720`).
@@ -161,26 +161,26 @@ pub enum SandboxCmd {
     /// `sandbox seam_click <x> <y>` — L1-швы `debug_screen_click`/`debug_screen_release`
     /// (диагностика: отличает «клик не дошёл по конвейеру событий» от «экран отказал»).
     SeamClick(i32, i32),
-    /// ⭐ `R9`: `sandbox board <пассажир> <носитель>` — посадка (`debug_board_carrier`, слот 3
+    /// `R9`: `sandbox board <пассажир> <носитель>` — посадка (`debug_board_carrier`, слот 3
     /// оригинала со всеми его гейтами).
     Board { passenger: String, carrier: String },
-    /// ⭐ `R9`: `sandbox unboard <пассажир>` — высадка (`debug_leave_carrier`), если носитель
+    /// `R9`: `sandbox unboard <пассажир>` — высадка (`debug_leave_carrier`), если носитель
     /// не доехал или пассажира надо вернуть на карту.
     Unboard { passenger: String },
-    /// ⭐ `R9`: `sandbox teleport_exit <имя> [слот]` — телепорт тела на первый гекс зоны выхода
+    /// `R9`: `sandbox teleport_exit <имя> [слот]` — телепорт тела на первый гекс зоны выхода
     /// `слот` (или первой существующей зоны).
     TeleportExit { name: String, slot: Option<u32> },
-    /// ⭐ `R9`: `sandbox team <имя> <player|enemy|civilian>` — переписать байт команды тела (та же
+    /// `R9`: `sandbox team <имя> <player|enemy|civilian>` — переписать байт команды тела (та же
     /// операция, которой оригинал вербует, `[ДИЗ 0x528A3C]`).
     Team { name: String, team: String },
-    /// ⭐ `R9`: `sandbox hp <имя> <n>` — выставить живое HP тела (максимум не трогается) — чтобы
+    /// `R9`: `sandbox hp <имя> <n>` — выставить живое HP тела (максимум не трогается) — чтобы
     /// сценарий мог РАНИТЬ бойца и проверить лечение выходом из боя.
     Hp { name: String, hp: i32 },
-    /// ⭐ KDR-77: `sandbox give_set <набор> [кому]` — положить предметы НАБОРА
+    /// `sandbox give_set <набор> [кому]` — положить предметы НАБОРА
     /// `item_sets.txt` (вещи — в рюкзак адресата, `money(N)` — в кошелёк отряда).
     /// Без `кому` — телу игрока, как у `give` сцены.
     GiveSet { name: String, to: Option<String> },
-    /// ⭐ KDR-9: `sandbox kill <жертва> [убийца]` — штатная дверь гибели
+    /// `sandbox kill <жертва> [убийца]` — штатная дверь гибели
     /// ([`kdgame::level::scene::GameScene::debug_kill_body`], тот же путь, которым доходит
     /// смерть от выстрела): тело снимается, оповещение `3` шины менеджера уходит грузом
     /// `{жертва, убийца, 0}`. Убийца нужен проверкам опыта/морали — без него опыт никому
@@ -189,17 +189,17 @@ pub enum SandboxCmd {
         victim: String,
         killer: Option<String>,
     },
-    /// ⭐ KDR-88: `sandbox rounds <имя> <n>` — счётчик магазина АКТИВНОГО ствола тела
+    /// `sandbox rounds <имя> <n>` — счётчик магазина АКТИВНОГО ствола тела
     /// ([`kdgame::level::scene::GameScene::debug_set_rounds`], `carried::set_rounds` ≙
     /// `sub_5BA990` `AmmoDec`: меняется только счётчик). Ствол без магазина шов не
     /// наполняет — калибр придумать нельзя.
     Rounds { name: String, value: i32 },
-    /// ⭐ KDR-113: `sandbox face <имя> toward <цель>` — развернуть тело ЛИЦОМ К ЦЕЛИ
+    /// `sandbox face <имя> toward <цель>` — развернуть тело ЛИЦОМ К ЦЕЛИ
     /// ([`kdgame::level::scene::GameScene::debug_face_toward`], тот же вопрос
     /// `facing_from_body_to`, которым доворот и выстрел мерят угол). Хореографиям,
     /// которым нужен детерминированный «уже смотрит на цель» без многоходового доворота.
     Face { name: String, toward: String },
-    /// ⭐ Диагностика п.2 аудита 28.09: `sandbox watch <имя> [имя>…]` — вооружить ПОКАДРОВЫЙ
+    /// Диагностика п.2 аудита 28.09: `sandbox watch <имя> [имя>…]` — вооружить ПОКАДРОВЫЙ
     /// смотритель хоста: после каждого тика сравнивает живые ОЗ названных тел и кладёт в
     /// трассу синтетическое событие `hp_watch` на КАЖДОЕ изменение (данные несут прежнее и
     /// новое ОЗ, гекс, сторону хода, экран и флаг «очередь актов держит игру»), а каждую
@@ -214,7 +214,7 @@ pub enum SandboxCmd {
 pub enum Cond {
     /// `screen <имя>`: `game`, `menu`, `loading`, `film`, `diagnostic`, имя формы меню
     /// (`MainMenu`, `GameMenu`, …) или имя экрана игры (`TradeScreen`, `Inventory`, `none`).
-    /// ⭐ KDR-71: `screen <имя> no` — экран ЗАКРЫТ (например, окно конца игры после `cancel`).
+    /// `screen <имя> no` — экран ЗАКРЫТ (например, окно конца игры после `cancel`).
     Screen { name: String, present: bool },
     /// `bodies [where ф=з …] предикат…` — фильтры сужают список тел, предикаты его проверяют.
     Bodies {
@@ -223,9 +223,9 @@ pub enum Cond {
     },
     /// `trace has <вид> [within <n> ticks] [actor~<подстрока>] [target~<подстрока>]
     /// [distinct>=<n>]`.
-    /// ⭐ 2026-09-23: `trace has <вид> no` — события НЕТ (отрицательная форма, как у
+    /// `trace has <вид> no` — события НЕТ (отрицательная форма, как у
     /// `screen … no`): проверка «лифт не юзается сам от приказа зайти».
-    /// ⭐ Диагностика п.2 аудита 28.09: `target~X` — фильтр по ВТОРОЙ стороне события
+    /// Диагностика п.2 аудита 28.09: `target~X` — фильтр по ВТОРОЙ стороне события
     /// (у `death` это жертва) — «умерло ли тело под именем X», когда другие смерти
     /// в том же окне легитимны (например, убитый по квесту Лор).
     TraceHas {
@@ -240,22 +240,22 @@ pub enum Cond {
     Hp { who: String, cmp: Cmp, value: i32 },
     /// `camera at <hex>`.
     CameraAt(u32),
-    /// ⭐ KDR-68: `camera pivot <hex>` — ТОЧКА НАВЕДЕНИЯ камеры (pivot) легла на гекс
+    /// `camera pivot <hex>` — ТОЧКА НАВЕДЕНИЯ камеры (pivot) легла на гекс
     /// (`camera at` — это проекция ГЛАЗА, отстоящая от цели на ~7.8 м при наклоне -45°).
     CameraPivot(u32),
-    /// ⭐ KDR-68: `camera at body <имя>` — камера навелась на тело с этим `sys_name`
+    /// `camera at body <имя>` — камера навелась на тело с этим `sys_name`
     /// (точка наведения легла на позицию тела).
     CameraAtBody { name: String },
-    /// ⭐ KDR-68: `camera flying [to body <имя>]` — полёт камеры в воздухе, с уточнением
+    /// `camera flying [to body <имя>]` — полёт камеры в воздухе, с уточнением
     /// «направлен на тело с этим `sys_name`». Читает пункт назначения мгновенно, поэтому не
     /// гонится с исчезновением тела по скриптовому `disappear`.
     CameraFliesTo { name: Option<String> },
-    /// ⭐ KDR-68: `selected <имя>` — игрок выделил тело с этим `sys_name`.
+    /// `selected <имя>` — игрок выделил тело с этим `sys_name`.
     Selected { name: String },
     /// `trade [partner~<подстрока>]` — торговля открыта; с `partner~` — ещё и партнёр по
-    /// подстроке имени (⭐ KDR-70-соседство: экран открылся на ТОМ торговце, к которому подошли).
+    /// подстроке имени (KDR-70-соседство: экран открылся на ТОМ торговце, к которому подошли).
     Trade { partner: Option<String> },
-    /// `say` — открыто окно реплики. ⭐ KDR-96: `say line~<префикс>` — окно открыто И строка
+    /// `say` — открыто окно реплики. `say line~<префикс>` — окно открыто И строка
     /// реплики начинается с `<префикса>` (у оригинала реплика всегда «Имя: текст»,
     /// [ДИЗ] `0x550FFD…0x55102A`: `запись+16` → `<< имя` → `push 0x692bcc` (`": "`) → `<< текст`).
     Say { line: Option<String> },
@@ -263,36 +263,36 @@ pub enum Cond {
     Message(String),
     /// `turn <player|enemy|civilian>` — чей ход.
     Turn(String),
-    /// ⭐ `R9`: `level <имя>` — имя текущей карты (`debug_level_name`).
+    /// `R9`: `level <имя>` — имя текущей карты (`debug_level_name`).
     Level(String),
-    /// ⭐ `R9`: `exit_question` / `exit_question no` — поднят ли модальный вопрос «выйти на
+    /// `R9`: `exit_question` / `exit_question no` — поднят ли модальный вопрос «выйти на
     /// уровень?» (`debug_exit_question_pending`).
     ExitQuestion { raised: bool },
-    /// ⭐ KDR-71: `game_ended [win|lose|no]` — флаг конца игры ([`kdgame::level::scene::
+    /// `game_ended [win|lose|no]` — флаг конца игры ([`kdgame::level::scene::
     /// GameScene::debug_game_ended`]): поднят ли (`wingame`/`loosegame`), с уточнением исхода;
     /// `no` — игра ещё идёт.
     GameEnded { raised: bool, win: Option<bool> },
-    /// ⭐ KDR-77: `bring_question` / `bring_question no` — поднят ли модальный вопрос
+    /// `bring_question` / `bring_question no` — поднят ли модальный вопрос
     /// «Вы желаете отдать предметы?» (`debug_bring_question_pending`).
     BringQuestion { raised: bool },
-    /// ⭐ Диагностика п.2 аудита 28.09: `recruit_question` / `recruit_question no` — поднят
+    /// Диагностика п.2 аудита 28.09: `recruit_question` / `recruit_question no` — поднят
     /// ли вопрос вербовки «Взять %s в команду?» (`debug_recruit_question`, акт add_hero).
     RecruitQuestion { raised: bool },
-    /// ⭐ KDR-77: `quest <имя> <состояние>` — состояние квеста в реестре кампании
+    /// `quest <имя> <состояние>` — состояние квеста в реестре кампании
     /// (`NotStarted|Started|ReadyToPass|Passed|Failed|TaskDone|Completed`).
     Quest { name: String, state: String },
-    /// ⭐ KDR-77: `money <cmp> <n>` — кошелёк отряда (`debug_money`).
+    /// `money <cmp> <n>` — кошелёк отряда (`debug_money`).
     Money { cmp: Cmp, value: i32 },
-    /// ⭐ KDR-94: `icons <cmp> <n>` — сколько значков ЗАМЕЧЕННЫХ ВРАГОВ в кадре сейчас
+    /// `icons <cmp> <n>` — сколько значков ЗАМЕЧЕННЫХ ВРАГОВ в кадре сейчас
     /// (колонка врагов [`kdgame::level::scene::GameScene::debug_icon_frame`] — список-
     /// состояние [`kdgame::level::scene::GameScene::enemy_icon_roster`], а не «видимые
     /// сейчас»: у меню-condition тот же смысл, что у счётчика, который смотрит владелец).
     Icons { cmp: Cmp, value: i32 },
-    /// ⭐ KDR-72: `consistent` — шесть инвариантов целостности состояния
+    /// `consistent` — шесть инвариантов целостности состояния
     /// ([`kdgame::level::scene::GameScene::debug_consistency_violations`]); провал несёт сам
     /// список нарушений.
     Consistent,
-    /// ⭐ KDR-76: `ground <подстрока> count<CMP><n>` — на полу лежит столько предметов, чьё
+    /// `ground <подстрока> count<CMP><n>` — на полу лежит столько предметов, чьё
     /// описание содержит подстроку (`money(1000)`, `penta2_normal`, …); описания
     /// [`kdgame::level::scene::GameScene::debug_ground_descriptions`].
     Ground {
@@ -300,7 +300,7 @@ pub enum Cond {
         cmp: Cmp,
         value: i32,
     },
-    /// ⭐ KDR-93: `picture <подстрока> count<CMP><n>` — столько картинок с подстрокой в ключе
+    /// `picture <подстрока> count<CMP><n>` — столько картинок с подстрокой в ключе
     /// НАРИСОВАНО на текущем кадре интерфейса
     /// ([`kdgame::level::scene::GameScene::debug_interface_picture_keys`]). Это условие про
     /// ВИДИМЫЙ слой: состояние может лежать в `world_drops`/`storebox`, но если иконки в кадре
@@ -310,7 +310,7 @@ pub enum Cond {
         cmp: Cmp,
         value: i32,
     },
-    /// ⭐ KDR-100: `scatter <подстрока> count<CMP><n>` — столько моделей лежащих предметов
+    /// `scatter <подстрока> count<CMP><n>` — столько моделей лежащих предметов
     /// с подстрокой в ключе скина НАРИСОВАНО в 3D-мире этим кадром
     /// ([`kdgame::level::scene::GameScene::debug_scattered_items`]). Тот же принцип
     /// «мерить нарисованный слой», что у [`Cond::Picture`], но для мира: дроп с трупа у
@@ -320,21 +320,21 @@ pub enum Cond {
         cmp: Cmp,
         value: i32,
     },
-    /// ⭐ KDR-88: `rounds <имя> <cmp> <n>` — счётчик магазина активного ствола тела
+    /// `rounds <имя> <cmp> <n>` — счётчик магазина активного ствола тела
     /// ([`kdgame::level::scene::GameScene::debug_rounds`]).
     Rounds { name: String, cmp: Cmp, value: i32 },
-    /// ⭐ KDR-88: что ждать от курсора drag&drop ([`Cond::Held`]).
+    /// Что ждать от курсора drag&drop ([`Cond::Held`]).
     Held(HeldWant),
-    /// ⭐ KDR-89 → KDR-95: `grid on|off` — сетка тактических меток
+    /// → `grid on|off` — сетка тактических меток
     /// ([`kdgame::level::scene::GameScene::debug_grid_overlay_visible`]). Слои рисуются
     /// всегда (выключателя в оригинале нет), поэтому шов отвечает `on`; команда
     /// закрепляет, что ввод — прежде всего L — сетку не меняет.
     Grid(bool),
-    /// ⭐ KDR-90: `door <имя> <open|shut|moving> [no]` — состояние двери карты
+    /// `door <имя> <open|shut|moving> [no]` — состояние двери карты
     /// ([`kdgame::level::scene::GameScene::debug_door_state`]). `open`/`shut` — флаг
     /// состояния; `moving` — окно движения (дедлайн `клип + 0.2` из возврата
     /// `DoorProperty::Toggle`, [ДИЗ 0x426740]); `no` после `moving` — окно уже закрылось.
-    /// ⭐ KDR-97: `door <имя> phase<CMP><n>` — фаза створки в ПРОЦЕНТАХ 0..100
+    /// `door <имя> phase<CMP><n>` — фаза створки в ПРОЦЕНТАХ 0..100
     /// ([`kdgame::level::scene::GameScene::debug_door_part`], фаза ≙ `+2200` оригинала,
     /// её ведёт `sub_427EE0`): створка едет по ключам, пока фаза растёт.
     Door {
@@ -343,7 +343,7 @@ pub enum Cond {
         moving: Option<bool>,
         phase: Option<(Cmp, i32)>,
     },
-    /// ⭐ KDR-86: `box <подстрока> count<CMP><n>` — на полке АКТИВНОГО окна-хранилища
+    /// `box <подстрока> count<CMP><n>` — на полке АКТИВНОГО окна-хранилища
     /// (`StoreBoxGround2`) столько предметов с такой подстрокой; описания
     /// [`kdgame::level::scene::GameScene::debug_storebox_items`].
     Box {
@@ -351,7 +351,7 @@ pub enum Cond {
         cmp: Cmp,
         value: i32,
     },
-    /// ⭐ KDR-117: `shelf <подстрока> count<CMP><n>` — на полке АКТИВНОГО ОКНА ТРУПА
+    /// `shelf <подстрока> count<CMP><n>` — на полке АКТИВНОГО ОКНА ТРУПА
     /// (`UsualGround` вокруг трупа) столько предметов с такой подстрокой; описания
     /// [`kdgame::level::scene::GameScene::debug_corpse_shelf_items`]. Пусто, когда окно
     /// закрыто — тем же правилом, каким `box` пуст без активного ящика.
@@ -362,7 +362,7 @@ pub enum Cond {
     },
 }
 
-/// ⭐ KDR-88: что ждать от курсора drag&drop ([`Cond::Held`]).
+/// Что ждать от курсора drag&drop ([`Cond::Held`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum HeldWant {
     /// `held no` — курсор пуст.
@@ -390,7 +390,7 @@ pub enum BodyPred {
     TargetIsNone(bool),
     /// `hp<CMP><n>` — у всех живых тел списка ОЗ соотносится с `n`.
     Hp(Cmp, i32),
-    /// ⭐ `R9`: `mp<CMP><n>` — у всех живых тел списка очки хода соотносится с `n`
+    /// `R9`: `mp<CMP><n>` — у всех живых тел списка очки хода соотносится с `n`
     /// (тела без баланса — техника/торговец — предикат пропускают).
     Mp(Cmp, i32),
 }
@@ -689,7 +689,7 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                         .cloned()
                         .ok_or("take_from_box жду <имя тела: кто забирает>")?,
                 ))),
-                // ⭐ KDR-117: `sandbox take_shelf <имя> <подстрока>` — взять со полки трупа.
+                // `sandbox take_shelf <имя> <подстрока>` — взять со полки трупа.
                 "take_shelf" => Ok(Cmd::Sandbox(SandboxCmd::TakeShelf {
                     name: args.first().cloned().ok_or("take_shelf жду <имя тела>")?,
                     what: args
@@ -697,7 +697,7 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                         .cloned()
                         .ok_or("take_shelf жду <подстрока описания предмета>")?,
                 })),
-                // ⭐ KDR-117: `sandbox put_backpack <имя> money<N>` — деньги в рюкзак тела.
+                // `sandbox put_backpack <имя> money<N>` — деньги в рюкзак тела.
                 "put_backpack" => {
                     let name = args.first().cloned().ok_or("put_backpack жду <имя тела>")?;
                     let money = args
@@ -707,7 +707,7 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                         .ok_or("put_backpack жду вторым токеном `money<N>`")?;
                     Ok(Cmd::Sandbox(SandboxCmd::PutBackpack { name, money }))
                 }
-                // ⭐ KDR-100: `sandbox pick_ground <имя>` — клавиша `Z`, подъём с пола гекса.
+                // `sandbox pick_ground <имя>` — клавиша `Z`, подъём с пола гекса.
                 "pick_ground" => Ok(Cmd::Sandbox(SandboxCmd::PickGround(
                     args.first().cloned().ok_or("pick_ground жду <имя>")?,
                 ))),
@@ -744,7 +744,7 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     name: args.first().cloned().ok_or("hp жду <имя>")?,
                     hp: parse_i32(args.get(1))?,
                 })),
-                // ⭐ KDR-88: `sandbox rounds <имя> <n>` — счётчик магазина активного ствола
+                // `sandbox rounds <имя> <n>` — счётчик магазина активного ствола
                 // (`debug_set_rounds` ≙ `sub_5BA990`: меняется счётчик, «обойма — предмет»
                 // жива). Воспроизводит «кончились патроны» (n.log:745-752).
                 "rounds" => Ok(Cmd::Sandbox(SandboxCmd::Rounds {
@@ -764,7 +764,7 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     victim: args.first().cloned().ok_or("kill жду <жертва>")?,
                     killer: args.get(1).cloned(),
                 })),
-                // ⭐ Диагностика п.2 аудита 28.09: покадровый смотритель ОЗ + занавеса.
+                // Диагностика п.2 аудита 28.09: покадровый смотритель ОЗ + занавеса.
                 "watch" => {
                     if args.len() == 1 && args[0] == "off" {
                         return Ok(Cmd::Sandbox(SandboxCmd::Watch { names: Vec::new() }));
@@ -792,9 +792,9 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 "cursor" => Ok(Cmd::DumpCursor),
                 "objects" => Ok(Cmd::DumpObjects),
                 "trade" => Ok(Cmd::DumpTrade),
-                // ⭐ `R9`: зоны выхода текущей карты — слот 1..=8 и его гексы.
+                // `R9`: зоны выхода текущей карты — слот 1..=8 и его гексы.
                 "exits" => Ok(Cmd::DumpExits),
-                // ⭐ п.4 аудита 28.09: слои тактических меток текущего кадра — сколько
+                // п.4 аудита 28.09: слои тактических меток текущего кадра — сколько
                 // гексов несёт каждый (path/front/joint/land), до GPU.
                 "layers" => Ok(Cmd::DumpLayers),
                 "trace" => {
@@ -865,7 +865,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let Some(name) = tokens.get(1) else {
                 return Err("screen жду с именем".to_owned());
             };
-            // ⭐ KDR-71: `screen <имя> no` — экран ЗАКРЫТ (отрицательная форма).
+            // `screen <имя> no` — экран ЗАКРЫТ (отрицательная форма).
             let present = tokens.get(2).map(String::as_str) != Some("no");
             let used = if present { 2 } else { 3 };
             Ok((
@@ -889,7 +889,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let mut actor = None;
             let mut target = None;
             let mut distinct = None;
-            // ⭐ 2026-09-23: `no` сразу за видом — отрицательная форма («события нет»).
+            // `no` сразу за видом — отрицательная форма («события нет»).
             let mut present = true;
             if tokens.get(used).map(String::as_str) == Some("no") {
                 present = false;
@@ -922,7 +922,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                         actor = Some(value.to_owned());
                         used += 1;
                     }
-                    // ⭐ Диагностика п.2 аудита 28.09: фильтр по второй стороне события
+                    // Диагностика п.2 аудита 28.09: фильтр по второй стороне события
                     // (у `death` — жертва), зеркалом `actor~`.
                     other if let Some(value) = other.strip_prefix("target~") => {
                         target = Some(value.to_owned());
@@ -961,7 +961,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             ))
         }
         "camera" => {
-            // ⭐ KDR-68: `camera pivot <hex>` — точка наведения, `camera at body <имя>` —
+            // `camera pivot <hex>` — точка наведения, `camera at body <имя>` —
             // навелась ли камера на тело; классика — `camera at <hex>` (проекция глаза).
             if tokens.get(1).map(String::as_str) == Some("flying") {
                 if tokens.get(2).map(String::as_str) == Some("to")
@@ -1021,7 +1021,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let consumed = 1 + usize::from(line.is_some());
             Ok((Cond::Say { line }, consumed))
         }
-        // ⭐ KDR-76: `ground <подстрока> count<CMP><n>`.
+        // `ground <подстрока> count<CMP><n>`.
         "ground" => {
             let Some(substring) = tokens.get(1) else {
                 return Err("ground жду подстроку описания предмета".to_owned());
@@ -1062,7 +1062,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 3,
             ))
         }
-        // ⭐ KDR-117: `shelf <подстрока> count<CMP><n>` — полка АКТИВНОГО окна трупа.
+        // `shelf <подстрока> count<CMP><n>` — полка АКТИВНОГО окна трупа.
         "shelf" => {
             let Some(substring) = tokens.get(1) else {
                 return Err("shelf жду подстроку описания предмета полки трупа".to_owned());
@@ -1085,7 +1085,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 3,
             ))
         }
-        // ⭐ KDR-93: `picture <подстрока> count<CMP><n>` — картинки нарисованного кадра.
+        // `picture <подстрока> count<CMP><n>` — картинки нарисованного кадра.
         "picture" => {
             let Some(substring) = tokens.get(1) else {
                 return Err("picture жду подстроку ключа картинки".to_owned());
@@ -1106,7 +1106,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 3,
             ))
         }
-        // ⭐ KDR-100: `scatter <подстрока> count<CMP><n>` — модели лежащих предметов в мире.
+        // `scatter <подстрока> count<CMP><n>` — модели лежащих предметов в мире.
         "scatter" => {
             let Some(substring) = tokens.get(1) else {
                 return Err("scatter жду подстроку ключа скина".to_owned());
@@ -1135,7 +1135,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             };
             Ok((Cond::Message(value.clone()), 2))
         }
-        // ⭐ KDR-88: `rounds <имя> <cmp> <n>` — счётчик магазина активного ствола.
+        // `rounds <имя> <cmp> <n>` — счётчик магазина активного ствола.
         "rounds" => {
             let (Some(name), Some(cmp_token), Some(value_token)) =
                 (tokens.get(1), tokens.get(2), tokens.get(3))
@@ -1148,13 +1148,13 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 .map_err(|_| format!("`{value_token}` — не число"))?;
             Ok((Cond::Rounds { name: name.clone(), cmp, value }, 4))
         }
-        // ⭐ KDR-89: `grid on|off` — слой-замена конусов обзора клавиши L.
+        // `grid on|off` — слой-замена конусов обзора клавиши L.
         "grid" => match tokens.get(1).map(String::as_str) {
             Some("on") => Ok((Cond::Grid(true), 2)),
             Some("off") => Ok((Cond::Grid(false), 2)),
             _ => Err("жду `grid on` или `grid off`".to_owned()),
         },
-        // ⭐ KDR-88: `held` / `held no` / `held <подстрока>` — курсор drag&drop.
+        // `held` / `held no` / `held <подстрока>` — курсор drag&drop.
         "held" => match tokens.get(1).map(String::as_str) {
             None => Ok((Cond::Held(HeldWant::Something), 1)),
             Some("no") => Ok((Cond::Held(HeldWant::Empty), 2)),
@@ -1182,13 +1182,13 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 "после exit_question жду `no` или ничего, а не `{other}`"
             )),
         },
-        // ⭐ KDR-90: `door <имя> <open|shut|moving> [no]`.
+        // `door <имя> <open|shut|moving> [no]`.
         "door" => {
             let name = tokens
                 .get(1)
                 .cloned()
                 .ok_or("door жду с именем двери и состоянием (open|shut|moving)")?;
-            // review KDR-90: съеденное — точное число токенов условия, а не
+            // review съеденное — точное число токенов условия, а не
             // `tokens.len().min(4)`: на `door X open timeout 600` то выражение
             // проглатывало `timeout` и оставляло `parse_timeout_flag` голый `600`.
             let (open, moving, phase, used) = match tokens.get(2).map(String::as_str) {
@@ -1203,7 +1203,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                         ))
                     }
                 },
-                // ⭐ KDR-97: `door <имя> phase<CMP><n>` — фаза створки в процентах.
+                // `door <имя> phase<CMP><n>` — фаза створки в процентах.
                 Some(state) if state.starts_with("phase") => {
                     let (cmp, value) = parse_cmp_value(state.strip_prefix("phase").expect("phase"))?;
                     (None, None, Some((cmp, value)), 3)
@@ -1513,7 +1513,7 @@ mod tests {
         );
     }
 
-    /// ⭐ KDR-97: `door <имя> phase<CMP><n>` — фаза створки в процентах; прежние
+    /// `door <имя> phase<CMP><n>` — фаза створки в процентах; прежние
     /// формы (`open|shut|moving [no]`) не сломаны, `timeout` не проглатывается.
     #[test]
     fn door_phase_condition_parses_and_keeps_the_timeout() {
@@ -1733,7 +1733,7 @@ mod tests {
         );
     }
 
-    // -- KDR-96: `say line~<префикс>` — строка реплики начинается с имени спикера --------------
+    // `say line~<префикс>` — строка реплики начинается с имени спикера --------------
 
     #[test]
     fn say_condition_parses_with_and_without_line_prefix() {
@@ -1742,7 +1742,7 @@ mod tests {
             parse_one("expect say"),
             Cmd::Expect(Cond::Say { line: None })
         );
-        // форма KDR-96: префикс строки реплики. Пробел внутри — в кавычках токенизатора
+        // форма префикс строки реплики. Пробел внутри — в кавычках токенизатора
         // («Сам Ли»), как и всюду в DSL.
         assert_eq!(
             parse_one("expect say line~\"Сам Ли\""),
@@ -1768,7 +1768,7 @@ mod tests {
 
     // -- `R9`: DSL приёмки выхода с уровня ---------------------------------------------------
 
-    // -- KDR-68: одинарный клик против двойного -----------------------------------------------
+    // одинарный клик против двойного -----------------------------------------------
 
     #[test]
     fn selected_and_camera_at_body_conditions_parse() {
@@ -1819,7 +1819,7 @@ mod tests {
         );
     }
 
-    // -- KDR-77: bring-квесты по именам наборов item_sets ----------------------------------
+    // bring-квесты по именам наборов item_sets ----------------------------------
 
     #[test]
     fn bring_quest_and_money_conditions_parse() {
@@ -1862,7 +1862,7 @@ mod tests {
                 to: None,
             })
         );
-        // ⭐ KDR-117: деньги в рюкзак, полка трупа и взятие с неё -- новый ввод задачи.
+        // Деньги в рюкзак, полка трупа и взятие с неё -- новый ввод задачи.
         assert_eq!(
             parse_one("sandbox put_backpack 62 money500"),
             Cmd::Sandbox(SandboxCmd::PutBackpack {
@@ -1898,7 +1898,7 @@ mod tests {
         );
     }
 
-    // -- KDR-71: флаг конца игры и отрицательная форма `screen` ------------------------------
+    // флаг конца игры и отрицательная форма `screen` ------------------------------
 
     #[test]
     fn game_ended_and_screen_negation_parse() {
@@ -2003,7 +2003,7 @@ mod tests {
         );
     }
 
-    // -- KDR-72: инварианты целостности и швы взлома ------------------------------------------
+    // инварианты целостности и швы взлома ------------------------------------------
 
     #[test]
     fn consistency_condition_and_hack_sandbox_parse() {

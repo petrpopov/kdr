@@ -102,7 +102,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
         },
         Cond::CameraFliesTo { name } => match host.game().map(|game| game.debug_snapshot()) {
             Some(snapshot) => match snapshot.camera_flight_target {
-                // ⭐ KDR-68: сравнение по расстоянию до точки тела + 1 м (focus point):
+                // Сравнение по расстоянию до точки тела + 1 м (focus point):
                 // camera_flight_target -- это МИРОВАЯ ТОЧКА наведения, а не глаз камеры.
                 Some(target) => match name {
                     Some(name) => {
@@ -133,7 +133,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
         },
         Cond::CameraAtBody { name } => match host.game().map(|game| game.debug_snapshot()) {
             Some(snapshot) => match snapshot.bodies.iter().find(|body| body.sys_name == *name) {
-                // ⭐ KDR-68: сравниваем ТОЧКУ НАВЕДЕНИЯ (pivot) с позицией тела ПО РАССТОЯНИЮ:
+                // Сравниваем ТОЧКУ НАВЕДЕНИЯ (pivot) с позицией тела ПО РАССТОЯНИЮ:
                 // гекс-сравнение ломается на границе соседних гексов (сырой `sub_40E9F0`
                 // уводит центр на соседа), а полёт камеры сядет ровно на точку тела + 1 м.
                 Some(body) => {
@@ -198,7 +198,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             .map(|game| game.debug_say_line().map(str::to_owned))
         {
             Some(Some(say_line)) => match line {
-                // ⭐ KDR-96: реплика оригинала всегда «Имя: текст» — префикс сверяется с НАЧАЛА
+                // Реплика оригинала всегда «Имя: текст» — префикс сверяется с НАЧАЛА
                 // строки, а не `contains`: пустое имя проявляется ровно тем, что строка начинается
                 // с разделителя «: ».
                 None => Verdict::Pass,
@@ -222,7 +222,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-76: предметы на полу — описания [`debug_ground_descriptions`].
+        // Предметы на полу — описания [`debug_ground_descriptions`].
         Cond::Ground {
             substring,
             cmp,
@@ -244,7 +244,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-88: счётчик магазина активного ствола — первый подходящий под `имя` живой
+        // Счётчик магазина активного ствола — первый подходящий под `имя` живой
         // тело-носитель ствола (у остальных `debug_rounds` отвечает `None`).
         Cond::Rounds { name, cmp, value } => {
             let Some(game) = host.game() else {
@@ -284,7 +284,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
                 ))
             }
         }
-        // ⭐ KDR-89 → KDR-95: слои тактических меток рисуются ВСЕГДА — шов отвечает «вкл»
+        // → слои тактических меток рисуются ВСЕГДА — шов отвечает «вкл»
         // по устройству оригинала (выключателя и клавиши нет); команда осталась, чтобы
         // закреплять, что ввод (L) сетку не меняет.
         Cond::Grid(on) => match host.game() {
@@ -306,7 +306,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-86: полка АКТИВНОГО окна-хранилища (`StoreBoxGround2`).
+        // Полка АКТИВНОГО окна-хранилища (`StoreBoxGround2`).
         Cond::Box {
             substring,
             cmp,
@@ -328,7 +328,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-117: полка АКТИВНОГО ОКНА ТРУПА (`UsualGround` вокруг трупа).
+        // Полка АКТИВНОГО ОКНА ТРУПА (`UsualGround` вокруг трупа).
         Cond::CorpseShelf {
             substring,
             cmp,
@@ -350,7 +350,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-93: НАРИСОВАННЫЙ кадр интерфейса — то, что игрок и видит. Состояние
+        // НАРИСОВАННЫЙ кадр интерфейса — то, что игрок и видит. Состояние
         // (`ground`/`box`) может быть зелёным при невидимой полке: банкомат china_town
         // показывал пустое окно при лежащих в хранилище деньгах.
         Cond::Picture {
@@ -376,7 +376,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-100: модели лежащих предметов в 3D-мире — нарисованный слой, а не реестр
+        // Модели лежащих предметов в 3D-мире — нарисованный слой, а не реестр
         // (`ground` мерит состояние). Дроп с трупа у оригинала рисуется моделью ScatteredItem,
         // подъём модель из кадра убирает.
         Cond::Scatter {
@@ -400,7 +400,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-88: курсор drag&drop — разрядка обязана положить магазин под курсор.
+        // Курсор drag&drop — разрядка обязана положить магазин под курсор.
         Cond::Held(want) => match host.game().map(|game| game.debug_held_description()) {
             Some(description) => match want {
                 HeldWant::Empty => match description {
@@ -438,7 +438,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-90: `door <имя> <open|shut|moving> [no]`; ⭐ KDR-97: `phase<CMP><n>` —
+        // `door <имя> <open|shut|moving> [no]`; `phase<CMP><n>` —
         // фаза створки в процентах, вместе с ней в шове едет и её мировая позиция.
         Cond::Door {
             name,
@@ -529,7 +529,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ Диагностика п.2 аудита 28.09: поднят ли вопрос вербовки «Взять %s в команду?»
+        // Диагностика п.2 аудита 28.09: поднят ли вопрос вербовки «Взять %s в команду?»
         // (`debug_recruit_question` — имя кандидата; акт add_hero ждёт ответа Y/N).
         Cond::RecruitQuestion { raised } => match host.game() {
             Some(game) => {
@@ -573,7 +573,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             )),
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-94: колонка значков замеченных врагов — список-состояние
+        // Колонка значков замеченных врагов — список-состояние
         // (`enemy_icon_roster`): гаснет только по смерти/смене враждебности, потеря
         // видимости значок не снимает.
         Cond::Icons { cmp, value } => match host.game() {
@@ -622,7 +622,7 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
 fn evaluate_screen(host: &Host, name: &str) -> Verdict {
     let wanted = name.to_ascii_lowercase();
     let current = host.scene_id();
-    // ⭐ KDR-71: оверлей опций — НЕ `GameScreenState` (отдельное поле сцены, см. шов
+    // Оверлей опций — НЕ `GameScreenState` (отдельное поле сцены, см. шов
     // `debug_options_mode`), поэтому `options`/`options2` проверяются мимо табличного прохода
     // ниже, а `none`/`hud` («plain HUD») обязан требовать ещё и ЗАКРЫТЫЙ оверлей.
     if current == SceneId::Game {
@@ -817,7 +817,7 @@ fn evaluate_trace(
                 continue;
             }
         }
-        // ⭐ Диагностика п.2 аудита 28.09: `target~X` — тот же матчинг по ВТОРОЙ стороне
+        // Диагностика п.2 аудита 28.09: `target~X` — тот же матчинг по ВТОРОЙ стороне
         // (у `death` это жертва). Пропущенное (None) второй стороны событие фильтр
         // отбрасывает — как и `actor~`.
         if let Some(target) = target {

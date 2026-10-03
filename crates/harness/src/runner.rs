@@ -258,7 +258,7 @@ fn boot_host(scenario: &Scenario) -> Result<Host, String> {
         }
         _ => LaunchOptions::default(),
     };
-    // ⭐ Детерминизм: сценарий с `-rngseed` повторим тик в тик; без него остаётся
+    // Детерминизм: сценарий с `-rngseed` повторим тик в тик; без него остаётся
     // закреплённое зерно библиотеки (НЕ часы, как в оконном запуске).
     if let Some(seed) = options.rng_seed {
         kdgame::logic::rng::pin_seed(Some(seed));
@@ -378,7 +378,7 @@ fn execute_step(
             };
             let center = (f64::from(left + right) / 2.0, f64::from(top + bottom) / 2.0);
             host.click_left(center);
-            // ⭐ KDR-68: увести курсор с кромки ДО кадра. Значки висят у краёв экрана (ряд
+            // Увести курсор с кромки ДО кадра. Значки висят у краёв экрана (ряд
             // техники — по верху, колонка врагов — у правого края), и краевой скролл первого же
             // кадра отменил бы полёт камеры двойного клика (`Camera::update` гасит полёт любым
             // вводом). Живой игрок увёл бы мышь так же: клик по значку не обязывает держать
@@ -644,7 +644,7 @@ fn execute_step(
                 ),
             )
         }
-        // ⭐ п.4 аудита 28.09: слои тактических меток текущего кадра (path/front/joint/land).
+        // п.4 аудита 28.09: слои тактических меток текущего кадра (path/front/joint/land).
         Cmd::DumpLayers => {
             let Some(game) = host.game_mut() else {
                 return (
@@ -777,7 +777,7 @@ fn click_body(host: &mut Host, name: &str, alt: bool) -> (bool, String) {
 }
 
 fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
-    // ⭐ Диагностика п.2 аудита 28.09: смотритель ОЗ/занавеса живёт в ХОСТЕ (не в сцене),
+    // Диагностика п.2 аудита 28.09: смотритель ОЗ/занавеса живёт в ХОСТЕ (не в сцене),
     // поэтому его ветка стоит ДО займа `game` — и работает даже без активной игровой сцены.
     if let SandboxCmd::Watch { names } = cmd {
         host.arm_watch(names);
@@ -864,7 +864,7 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
             }
         }
         SandboxCmd::Face { name, toward } => {
-            // ⭐ KDR-113: оба имени — к номерам живых тел, затем шов сцены.
+            // Оба имени — к номерам живых тел, затем шов сцены.
             let Some(actor) = host_snapshot_number(game, name) else {
                 return (false, format!("тело под `{name}` не найдено среди живых"));
             };
@@ -897,7 +897,7 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
         SandboxCmd::Mp { mp, name } => {
             if let Some(name) = name {
                 // Конкретному телу -- независимо от его строки команды: слово и строка
-                // команды у порта -- два хозяина (см. `KNOWN_DIVERGENCES`).
+                // команды у порта -- два хозяина.
                 let Some(number) = host_snapshot_number(game, name) else {
                     return (false, format!("тело под `{name}` не найдено"));
                 };
@@ -951,7 +951,7 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
             (true, format!("seam-клик в ({x}, {y}) выполнен"))
         }
         SandboxCmd::PickGround(name) => {
-            // ⭐ KDR-100: клавиша `Z` названного бойца — поднять ПЕРВЫЙ предмет СВОЕГО гекса
+            // Клавиша `Z` названного бойца — поднять ПЕРВЫЙ предмет СВОЕГО гекса
             // (`debug_pick_up_from_ground`). Приёмка уносит модель из кадра тем же жестом,
             // каким чистится реестр дропа.
             let Some(number) = host_snapshot_number(game, name) else {
@@ -1170,7 +1170,7 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
             }
         }
         SandboxCmd::TakeFromBox(name) => {
-            // ⭐ KDR-86: подъём первого предмета полки окна-хранилища. Актёр — названное
+            // Подъём первого предмета полки окна-хранилища. Актёр — названное
             // тело (не обязательно выделенное): рюкзак, куда падает вещь, и есть смысл
             // параметра.
             let Some(number) = host_snapshot_number(game, name) else {
@@ -1193,7 +1193,7 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
             }
         }
         SandboxCmd::TakeShelf { name, what } => {
-            // ⭐ KDR-117: «забрать» с полки трупа предмет по подстроке описания. Актёр —
+            // «забрать» с полки трупа предмет по подстроке описания. Актёр —
             // названное тело: его чтение полки и есть вход шва, деньги же пополняют
             // общий кошелёк отряда.
             let Some(number) = host_snapshot_number(game, name) else {
@@ -1284,7 +1284,7 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
             }
         }
         SandboxCmd::PutBackpack { name, money } => {
-            // ⭐ KDR-117: деньги В РЮКЗАК названного тела (порт-онли выдача): жертва
+            // Деньги В РЮКЗАК названного тела (порт-онли выдача): жертва
             // уносит их с собой, и смерть рассыпает их на землю рядом с трупом.
             let Some(number) = host_snapshot_number(game, name) else {
                 return (false, format!("тело под `{name}` не найдено"));
