@@ -3,10 +3,12 @@
 mod bodies;
 mod constructors;
 mod effects;
+mod fresh_scene;
 mod level_entry;
 mod node_loaders;
 mod options;
 mod population;
+mod stages;
 mod static_level;
 
 pub(in crate::level::scene) use self::bodies::*;
