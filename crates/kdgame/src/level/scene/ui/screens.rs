@@ -15,9 +15,23 @@ impl GameScene {
 
     /// Живые данные в уже разобранные виджеты внутриигровых экранов, раз в кадр — роль [`crate::level::hud::Hud::sync`] для HUD. У оригинала это экранные контроллеры (`sub_54F7A0` для описания предмета, `HeroInfoScreen::Controller` для биографии).
     pub(in crate::level::scene) fn sync_in_game_screens(&mut self) {
+        self.sync_hero_info_screen();
+        self.sync_dialog_screen();
+        self.sync_description_screen();
+        self.sync_inventory_screen();
+        self.sync_trade_screen();
+        self.sync_journal_screens();
+        self.sync_navigation_screen();
+        self.sync_database_screen();
+
+        // Подсказка `hot_line` — последний шаг кадрового наполнения журнала (читает курсор и активный лист, [`Self::sync_hot_line`]).
+        self.sync_hot_line();
+    }
+
+    /// Экран биографии героя: текст и портрет.
+    fn sync_hero_info_screen(&mut self) {
         use crate::logic::interface::Body;
 
-        // Данные, заимствующие `&self`, снимаются заранее, чтобы потом взять `&mut self.ui.in_game_screens`.
         let selected_description = self.world.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             Some(placement.description.clone())
@@ -27,6 +41,51 @@ impl GameScene {
             Some(placement.sys_name.clone())
         });
 
+        // HeroInfoScreen.
+        if let Some(screen) = self.ui.in_game_screens.get_mut("HeroInfoScreen") {
+            // Биография (textbox).
+            let bio = selected_description.clone().unwrap_or_default();
+            set_widget_text(screen, "content", bio);
+
+            // Портрет — только если виджет `Static` (поставочная таблица объявляет его `widget`, ветка вряд ли сработает).
+            if let Some(sys_name) = &selected_sys_name {
+                if let Some(widget) = screen.widget_mut("portrait") {
+                    if let Body::Static(art) = &mut widget.body {
+                        art.images = vec![crate::level::hud::portrait_path(
+                            sys_name,
+                            crate::level::hud::PortraitState::Normal,
+                        )];
+                        art.state = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Окно реплики: строка и число уже набранных знаков.
+    fn sync_dialog_screen(&mut self) {
+        // DialogScreen. ≙ `sub_45EBF0` (`0x45EBF0`), первая половина: `content->vt[164](строка)`; вторая (портрет) рисуется в [`Self::interface_overlay`]: виджет `portrait` в `DialogScreen.txt` объявлен типом `widget`, картинки у него НЕТ — ставит код.
+        // В текстбокс уходит ВСЯ строка плюс сколько знаков уже набрано: текстбокс `mode=console` (`[ДАН]` `DialogScreen.txt`) = `TextBox::ConsoleStrategy`, набор у неё — ДИАПАЗОН по готовой раскладке (`[ДИЗ]` `sub_4BE3E0`), а не обрезанная строка: иначе раскладка пересчитывается каждый кадр и при `align=wide` текст едет влево ([`crate::logic::say::SayWindow::reveal`]).
+        if let Some((line, reveal)) = self
+            .say
+            .window
+            .as_ref()
+            .map(|window| (window.line().to_owned(), window.reveal()))
+        {
+            if let Some(screen) = self.ui.in_game_screens.get_mut("DialogScreen") {
+                set_widget_text(screen, crate::logic::say::CONTENT_WIDGET, line);
+                if let Some(crate::logic::interface::Body::TextBox(box_)) = screen
+                    .widget_mut(crate::logic::say::CONTENT_WIDGET)
+                    .map(|widget| &mut widget.body)
+                {
+                    box_.reveal = Some(reveal);
+                }
+            }
+        }
+    }
+
+    /// Карточка оружия в руках выбранного героя.
+    fn sync_description_screen(&mut self) {
         // Данные карточки оружия.
         let weapon_card = self.world.selected.and_then(|index| {
             let placement = self.try_body(index)?;
@@ -52,45 +111,6 @@ impl GameScene {
             let ammo_name = ammo.map_or_else(|| "-".to_owned(), |a| a.common.name.clone());
             Some((name, description, weight, basic_cost, damage, ammo_name))
         });
-
-        // HeroInfoScreen.
-        if let Some(screen) = self.ui.in_game_screens.get_mut("HeroInfoScreen") {
-            // Биография (textbox).
-            let bio = selected_description.clone().unwrap_or_default();
-            set_widget_text(screen, "content", bio);
-
-            // Портрет — только если виджет `Static` (поставочная таблица объявляет его `widget`, ветка вряд ли сработает).
-            if let Some(sys_name) = &selected_sys_name {
-                if let Some(widget) = screen.widget_mut("portrait") {
-                    if let Body::Static(art) = &mut widget.body {
-                        art.images = vec![crate::level::hud::portrait_path(
-                            sys_name,
-                            crate::level::hud::PortraitState::Normal,
-                        )];
-                        art.state = 0;
-                    }
-                }
-            }
-        }
-
-        // DialogScreen. ≙ `sub_45EBF0` (`0x45EBF0`), первая половина: `content->vt[164](строка)`; вторая (портрет) рисуется в [`Self::interface_overlay`]: виджет `portrait` в `DialogScreen.txt` объявлен типом `widget`, картинки у него НЕТ — ставит код.
-        // В текстбокс уходит ВСЯ строка плюс сколько знаков уже набрано: текстбокс `mode=console` (`[ДАН]` `DialogScreen.txt`) = `TextBox::ConsoleStrategy`, набор у неё — ДИАПАЗОН по готовой раскладке (`[ДИЗ]` `sub_4BE3E0`), а не обрезанная строка: иначе раскладка пересчитывается каждый кадр и при `align=wide` текст едет влево ([`crate::logic::say::SayWindow::reveal`]).
-        if let Some((line, reveal)) = self
-            .say
-            .window
-            .as_ref()
-            .map(|window| (window.line().to_owned(), window.reveal()))
-        {
-            if let Some(screen) = self.ui.in_game_screens.get_mut("DialogScreen") {
-                set_widget_text(screen, crate::logic::say::CONTENT_WIDGET, line);
-                if let Some(crate::logic::interface::Body::TextBox(box_)) = screen
-                    .widget_mut(crate::logic::say::CONTENT_WIDGET)
-                    .map(|widget| &mut widget.body)
-                {
-                    box_.reveal = Some(reveal);
-                }
-            }
-        }
 
         // DescriptionScreen.
         if let Some(screen) = self.ui.in_game_screens.get_mut("DescriptionScreen") {
@@ -118,7 +138,10 @@ impl GameScene {
                 }
             }
         }
+    }
 
+    /// Лист персонажа: деньги, очки хода, характеристики, сопротивления, вес.
+    fn sync_inventory_screen(&mut self) {
         // InventoryScreen. Виджет `money` — деньги ОТРЯДА, один глобальный счётчик (`dword_70FBAC`, геттер `sub_52BCE0`), а не кошелёк бойца: оттого `money`, а не `<имя>_money`. Стартовое значение `dword_703F60` = 100; стартовый текст `0` в таблице — плейсхолдер до первого апдейта, не локализация.
         let money = self.trade.purse.amount();
         // Экран героя (`InventoryScreen.txt` — лист персонажа с `move`, `moral`, `weight` и семью характеристиками) ≙ `sub_46D580`: вне боя ТЕКУЩИЕ очки действия маскируются, максимум остаётся ([`crate::level::hud::hero_move_text`]: разбор и обе строки формата).
@@ -219,7 +242,18 @@ impl GameScene {
                 );
             }
         }
+    }
 
+    /// Экран торговли: цены, количество, вес, портрет торговца.
+    fn sync_trade_screen(&mut self) {
+        use crate::logic::interface::Body;
+
+        let money = self.trade.purse.amount();
+        let selected_display_name = self
+            .world
+            .selected
+            .and_then(|index| self.try_body(index))
+            .map(|placement| placement.display_name.clone());
         // TradeScreen. Строка [`TRADE_TABS`]`[`[`UiRoot::screen_page`]`]`, которую подсвечивает вкладка, и что она стоит — читается один раз, как все блоки выше. Выделяется НАСТОЯЩИЙ экземпляр полки торговца ([`Self::trade_selected_item`]): цена считается на том, на котором исполнится покупка.
         let trade_item = self.trade_selected_item().cloned();
         let trader_info = self.trade_partner_info().cloned();
@@ -307,7 +341,10 @@ impl GameScene {
                 }
             }
         }
+    }
 
+    /// Дневник, новости и индикаторы «прочитанности» листов журнала.
+    fn sync_journal_screens(&mut self) {
         // JournalScreen: байтовое прочтение `sub_593180`/`sub_591CE0` (выводчик `sub_4724D0(node,
         // text, code)`: 0 → `theme_name`, 1 → `theme_number`, 2 → `entry_number`, 3 → `content`)
         // ставило бы ЗАПИСЬ в `theme_name` и заголовок ТЕМЫ в `content`; живой прогон это ОПРОВЕРГ:
@@ -381,7 +418,10 @@ impl GameScene {
                 }
             }
         }
+    }
 
+    /// Лист навигации: локальная карта, карта эпизода и точки флагов.
+    fn sync_navigation_screen(&mut self) {
         // NavigationSheet: локальная карта уровня + точки Flags.txt ≙ `sub_472980` (ветка localmap: картинка `Levels/<уровень>.tga` в `level_map`, подпись в `name`) + маркеры `Levels/Flags/<цвет>_n.tga` по [ДАН] Flags.txt.
         let navigation_map = self.navigation.refresh_local_map(&self.level);
         let navigation_name = self.navigation.sheet_name(&self.level);
@@ -423,7 +463,10 @@ impl GameScene {
         for picture in &flag_pictures {
             self.ensure_picture(picture);
         }
+    }
 
+    /// Лист базы знаний: карточка текущей записи и вкладки.
+    fn sync_database_screen(&mut self) {
         // DatabaseSheet (полный журнал: реестр знаний). Карточка текущей записи активного юнита ≙ слот 8 юнита + `sub_472150`; кнопки под-вкладок ≙ `sub_470E40` (погасить пустую — state 2) + `sub_471260` (зажечь активную — state 1).
         // Виджеты пустого архива: name/text пустые, баннера нет (`sub_472150(sheet, nullptr, ...)` + `sub_472440(sheet, byte_6820FC)`). `section` остаётся пустым: ключ `database.<вкладка>` в поставочных данных НЕ резолвится ни в одной таблице (recon-database-sheet.md §3.5) — повторяем промах str_res (пустая строка), текст не выдумываем.
         self.database.ensure_catalog(&self.level);
@@ -437,9 +480,6 @@ impl GameScene {
         if let Some(screen) = self.ui.in_game_screens.get_mut("DatabaseSheet") {
             Database::fill_sheet(screen, card.as_ref(), tab_states, &self.level);
         }
-
-        // Подсказка `hot_line` — последний шаг кадрового наполнения журнала (читает курсор и активный лист, [`Self::sync_hot_line`]).
-        self.sync_hot_line();
     }
 
     /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) как её зовёт игра: поставить внутриигровой экран поверх HUD или снять его через [`GameScreenState::None`]. Отказывает состоянию, лист которого не загрузился: недостающий `.txt` не оставит игрока перед пустым окном без пути назад.
