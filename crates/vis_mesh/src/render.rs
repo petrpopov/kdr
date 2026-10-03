@@ -28,7 +28,7 @@ pub struct RenderPiece {
     /// second UV set to project. A lightmap UV reaches a renderer only from the level's
     /// `general/basis` stream, which the kdgame port reads separately.
     pub lightmap_uv: Vec<Point2>,
-    /// Волна 3 (сток ВЗ): u32, а не u16 — `general/basis` стоковой карты pd_5floor несёт
+    /// (сток ВЗ): u32, а не u16 — `general/basis` стоковой карты pd_5floor несёт
     /// 74272 вершины (probe `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`), больше
     /// `u16::MAX`, так что прежний тип делал такие карты непроектируемыми. Файловый формат
     /// (`Index16` у `MASCEV04`-хранилищ, `[u32; 3]` у граней basis) не меняется — расширение

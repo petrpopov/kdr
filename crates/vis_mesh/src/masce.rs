@@ -73,7 +73,7 @@ impl Mesh {
     ///
     /// Object ordinals are laid out in the single class order all 3162 shipped repositories use
     /// (see the module doc); cross-object `Ref`s are the referenced object's ordinal, the same
-    /// identity [`Mesh::from_repository`] resolves by (`oracle/KNOWN_DIVERGENCES.md` §3).
+    /// identity [`Mesh::from_repository`] resolves by.
     ///
     /// A piece whose vertex / index / normal / UV array is empty simply gets no channel of that
     /// class — the same thing `from_masce` produces for a missing channel, so the round trip is
