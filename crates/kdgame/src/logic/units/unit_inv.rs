@@ -289,45 +289,58 @@ fn parse_rows(bytes: &[u8]) -> Result<Vec<(String, String)>, UnitInvError> {
     Ok(rows)
 }
 
+/// Сырые значения таблицы: каждое поле `None`, пока ключ не встретился.
+#[derive(Default)]
+struct RawUnitInv {
+    hex_cost_factor1: Option<f32>,
+    hex_cost_factor2: Option<f32>,
+    hex_cost_factor3: Option<f32>,
+    hex_cost_run_factor: Option<f32>,
+    hex_cost_crouch_factor: Option<f32>,
+    turn_angle_for_1mp: Option<f32>,
+    mps_for_pose_change: Option<i32>,
+    max_weight_factor: Option<f32>,
+    mps_for_turn_strength_factor: Option<f32>,
+    mps_for_turn_weight_factor: Option<f32>,
+    movepoints_for_use: Option<i32>,
+    movepoints_for_shipment: Option<i32>,
+    movepoints_for_landing: Option<i32>,
+    accuracy_common_factor: Option<f32>,
+    accuracy_unit_factor: Option<f32>,
+    accuracy_ammo_factor: Option<f32>,
+    accuracy_distance_factor: Option<f32>,
+    accuracy_distance_power: Option<f32>,
+    accuracy_weapon_value: Option<f32>,
+    accuracy_weapon_factor: Option<f32>,
+    accuracy_sit_factor: Option<f32>,
+    snapshot_accuracy_factor: Option<f32>,
+    autoshot_accuracy_factor: Option<f32>,
+    accuracy_fall_factor: Option<f32>,
+    accuracy_min_scatter: Option<f32>,
+    accuracy_max_scatter: Option<f32>,
+    grenade_max_bounce: Option<i32>,
+    grenade_throw_factor1: Option<f32>,
+    grenade_throw_factor2: Option<f32>,
+    grenade_throw_factor3: Option<f32>,
+    grenade_throw_factor4: Option<f32>,
+    grenade_accuracy_factor: Option<f32>,
+    grenade_distance_factor: Option<f32>,
+    explosion_damage_base: Option<f32>,
+    damage_fall_off_factor: Option<f32>,
+    blood: Option<f32>,
+}
+
 /// Типизирует вывод [`parse_rows`] в [`UnitInvLoad`]; вынесено из [`load`], чтобы тест проверял
 /// сопоставление полей и ошибки без диска.
 fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
-    let mut hex_cost_factor1 = None;
-    let mut hex_cost_factor2 = None;
-    let mut hex_cost_factor3 = None;
-    let mut hex_cost_run_factor = None;
-    let mut hex_cost_crouch_factor = None;
-    let mut turn_angle_for_1mp = None;
-    let mut mps_for_pose_change = None;
-    let mut max_weight_factor = None;
-    let mut mps_for_turn_strength_factor = None;
-    let mut mps_for_turn_weight_factor = None;
-    let mut movepoints_for_use = None;
-    let mut movepoints_for_shipment = None;
-    let mut movepoints_for_landing = None;
-    let mut accuracy_common_factor = None;
-    let mut accuracy_unit_factor = None;
-    let mut accuracy_ammo_factor = None;
-    let mut accuracy_distance_factor = None;
-    let mut accuracy_distance_power = None;
-    let mut accuracy_weapon_value = None;
-    let mut accuracy_weapon_factor = None;
-    let mut accuracy_sit_factor = None;
-    let mut snapshot_accuracy_factor = None;
-    let mut autoshot_accuracy_factor = None;
-    let mut accuracy_fall_factor = None;
-    let mut accuracy_min_scatter = None;
-    let mut accuracy_max_scatter = None;
-    let mut grenade_max_bounce = None;
-    let mut grenade_throw_factor1 = None;
-    let mut grenade_throw_factor2 = None;
-    let mut grenade_throw_factor3 = None;
-    let mut grenade_throw_factor4 = None;
-    let mut grenade_accuracy_factor = None;
-    let mut grenade_distance_factor = None;
-    let mut explosion_damage_base = None;
-    let mut damage_fall_off_factor = None;
-    let mut blood = None;
+    let (raw, unrecognized) = scan_rows(rows)?;
+    let inv = raw.into_inv()?;
+    Ok(UnitInvLoad { inv, unrecognized })
+}
+
+/// Раскладывает строки таблицы по полям; нераспознанные ключи возвращает списком.
+fn scan_rows(rows: &[(String, String)]) -> Result<(RawUnitInv, Vec<String>), UnitInvError> {
+    let mut raw = RawUnitInv::default();
     let mut unrecognized = Vec::new();
 
     for (name, value) in rows {
@@ -336,156 +349,192 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
         // — заодно это исчерпывающий список «один литерал на известный ключ», который `match` и так
         // требует.
         match name.as_str() {
-            "hex_cost_factor1" => hex_cost_factor1 = Some(number("hex_cost_factor1", value)?),
-            "hex_cost_factor2" => hex_cost_factor2 = Some(number("hex_cost_factor2", value)?),
-            "hex_cost_factor3" => hex_cost_factor3 = Some(number("hex_cost_factor3", value)?),
+            "hex_cost_factor1" => raw.hex_cost_factor1 = Some(number("hex_cost_factor1", value)?),
+            "hex_cost_factor2" => raw.hex_cost_factor2 = Some(number("hex_cost_factor2", value)?),
+            "hex_cost_factor3" => raw.hex_cost_factor3 = Some(number("hex_cost_factor3", value)?),
             "hex_cost_run_factor" => {
-                hex_cost_run_factor = Some(number("hex_cost_run_factor", value)?);
+                raw.hex_cost_run_factor = Some(number("hex_cost_run_factor", value)?);
             }
             "hex_cost_crouch_factor" => {
-                hex_cost_crouch_factor = Some(number("hex_cost_crouch_factor", value)?);
+                raw.hex_cost_crouch_factor = Some(number("hex_cost_crouch_factor", value)?);
             }
-            "turn_angle_for_1mp" => turn_angle_for_1mp = Some(number("turn_angle_for_1mp", value)?),
+            "turn_angle_for_1mp" => {
+                raw.turn_angle_for_1mp = Some(number("turn_angle_for_1mp", value)?)
+            }
             "mps_for_pose_change" => {
-                mps_for_pose_change = Some(integer("mps_for_pose_change", value)?);
+                raw.mps_for_pose_change = Some(integer("mps_for_pose_change", value)?);
             }
-            "max_weight_factor" => max_weight_factor = Some(number("max_weight_factor", value)?),
+            "max_weight_factor" => {
+                raw.max_weight_factor = Some(number("max_weight_factor", value)?)
+            }
             "mps_for_turn_strength_factor" => {
-                mps_for_turn_strength_factor = Some(number("mps_for_turn_strength_factor", value)?);
+                raw.mps_for_turn_strength_factor =
+                    Some(number("mps_for_turn_strength_factor", value)?);
             }
             "mps_for_turn_weight_factor" => {
-                mps_for_turn_weight_factor = Some(number("mps_for_turn_weight_factor", value)?);
+                raw.mps_for_turn_weight_factor = Some(number("mps_for_turn_weight_factor", value)?);
             }
             "movepoints_for_use" => {
-                movepoints_for_use = Some(integer("movepoints_for_use", value)?)
+                raw.movepoints_for_use = Some(integer("movepoints_for_use", value)?)
             }
             "movepoints_for_shipment" => {
-                movepoints_for_shipment = Some(integer("movepoints_for_shipment", value)?);
+                raw.movepoints_for_shipment = Some(integer("movepoints_for_shipment", value)?);
             }
             "movepoints_for_landing" => {
-                movepoints_for_landing = Some(integer("movepoints_for_landing", value)?);
+                raw.movepoints_for_landing = Some(integer("movepoints_for_landing", value)?);
             }
             "accuracy_common_factor" => {
-                accuracy_common_factor = Some(number("accuracy_common_factor", value)?);
+                raw.accuracy_common_factor = Some(number("accuracy_common_factor", value)?);
             }
             "accuracy_unit_factor" => {
-                accuracy_unit_factor = Some(number("accuracy_unit_factor", value)?);
+                raw.accuracy_unit_factor = Some(number("accuracy_unit_factor", value)?);
             }
             "accuracy_ammo_factor" => {
-                accuracy_ammo_factor = Some(number("accuracy_ammo_factor", value)?);
+                raw.accuracy_ammo_factor = Some(number("accuracy_ammo_factor", value)?);
             }
             "accuracy_distance_factor" => {
-                accuracy_distance_factor = Some(number("accuracy_distance_factor", value)?);
+                raw.accuracy_distance_factor = Some(number("accuracy_distance_factor", value)?);
             }
             "accuracy_distance_power" => {
-                accuracy_distance_power = Some(number("accuracy_distance_power", value)?);
+                raw.accuracy_distance_power = Some(number("accuracy_distance_power", value)?);
             }
             "accuracy_weapon_value" => {
-                accuracy_weapon_value = Some(number("accuracy_weapon_value", value)?);
+                raw.accuracy_weapon_value = Some(number("accuracy_weapon_value", value)?);
             }
             "accuracy_weapon_factor" => {
-                accuracy_weapon_factor = Some(number("accuracy_weapon_factor", value)?);
+                raw.accuracy_weapon_factor = Some(number("accuracy_weapon_factor", value)?);
             }
             "accuracy_sit_factor" => {
-                accuracy_sit_factor = Some(number("accuracy_sit_factor", value)?);
+                raw.accuracy_sit_factor = Some(number("accuracy_sit_factor", value)?);
             }
             "snapshot_accuracy_factor" => {
-                snapshot_accuracy_factor = Some(number("snapshot_accuracy_factor", value)?);
+                raw.snapshot_accuracy_factor = Some(number("snapshot_accuracy_factor", value)?);
             }
             "autoshot_accuracy_factor" => {
-                autoshot_accuracy_factor = Some(number("autoshot_accuracy_factor", value)?);
+                raw.autoshot_accuracy_factor = Some(number("autoshot_accuracy_factor", value)?);
             }
             "accuracy_fall_factor" => {
-                accuracy_fall_factor = Some(number("accuracy_fall_factor", value)?);
+                raw.accuracy_fall_factor = Some(number("accuracy_fall_factor", value)?);
             }
             "accuracy_min_scatter" => {
-                accuracy_min_scatter = Some(number("accuracy_min_scatter", value)?);
+                raw.accuracy_min_scatter = Some(number("accuracy_min_scatter", value)?);
             }
             "accuracy_max_scatter" => {
-                accuracy_max_scatter = Some(number("accuracy_max_scatter", value)?);
+                raw.accuracy_max_scatter = Some(number("accuracy_max_scatter", value)?);
             }
             "grenade_max_bounce" => {
-                grenade_max_bounce = Some(integer("grenade_max_bounce", value)?);
+                raw.grenade_max_bounce = Some(integer("grenade_max_bounce", value)?);
             }
             "grenade_throw_factor1" => {
-                grenade_throw_factor1 = Some(number("grenade_throw_factor1", value)?);
+                raw.grenade_throw_factor1 = Some(number("grenade_throw_factor1", value)?);
             }
             "grenade_throw_factor2" => {
-                grenade_throw_factor2 = Some(number("grenade_throw_factor2", value)?);
+                raw.grenade_throw_factor2 = Some(number("grenade_throw_factor2", value)?);
             }
             "grenade_throw_factor3" => {
-                grenade_throw_factor3 = Some(number("grenade_throw_factor3", value)?);
+                raw.grenade_throw_factor3 = Some(number("grenade_throw_factor3", value)?);
             }
             "grenade_throw_factor4" => {
-                grenade_throw_factor4 = Some(number("grenade_throw_factor4", value)?);
+                raw.grenade_throw_factor4 = Some(number("grenade_throw_factor4", value)?);
             }
             "grenade_accuracy_factor" => {
-                grenade_accuracy_factor = Some(number("grenade_accuracy_factor", value)?);
+                raw.grenade_accuracy_factor = Some(number("grenade_accuracy_factor", value)?);
             }
             "grenade_distance_factor" => {
-                grenade_distance_factor = Some(number("grenade_distance_factor", value)?);
+                raw.grenade_distance_factor = Some(number("grenade_distance_factor", value)?);
             }
             "explosion_damage_base" => {
-                explosion_damage_base = Some(number("explosion_damage_base", value)?);
+                raw.explosion_damage_base = Some(number("explosion_damage_base", value)?);
             }
             // Распознан, чтобы оверлей данных МОГ его переопределить; в шипнутом файле его нет,
             // поэтому это единственный ключ с восстановленным умолчанием образа, а не `MissingKey`.
             "damage_fall_off_factor" => {
-                damage_fall_off_factor = Some(number("damage_fall_off_factor", value)?);
+                raw.damage_fall_off_factor = Some(number("damage_fall_off_factor", value)?);
             }
             // Кровь: гейт декали смерти (`sub_546CC0`); шипнутая строка `blood 1`.
-            "blood" => blood = Some(number("blood", value)?),
+            "blood" => raw.blood = Some(number("blood", value)?),
             _ => unrecognized.push(name.clone()),
         }
     }
+    Ok((raw, unrecognized))
+}
 
-    let inv = UnitInv {
-        hex_cost_factor1: require(hex_cost_factor1, "hex_cost_factor1")?,
-        hex_cost_factor2: require(hex_cost_factor2, "hex_cost_factor2")?,
-        hex_cost_factor3: require(hex_cost_factor3, "hex_cost_factor3")?,
-        hex_cost_run_factor: require(hex_cost_run_factor, "hex_cost_run_factor")?,
-        hex_cost_crouch_factor: require(hex_cost_crouch_factor, "hex_cost_crouch_factor")?,
-        turn_angle_for_1mp: require(turn_angle_for_1mp, "turn_angle_for_1mp")?,
-        mps_for_pose_change: require(mps_for_pose_change, "mps_for_pose_change")?,
-        max_weight_factor: require(max_weight_factor, "max_weight_factor")?,
-        mps_for_turn_strength_factor: require(
-            mps_for_turn_strength_factor,
-            "mps_for_turn_strength_factor",
-        )?,
-        mps_for_turn_weight_factor: require(
-            mps_for_turn_weight_factor,
-            "mps_for_turn_weight_factor",
-        )?,
-        movepoints_for_use: require(movepoints_for_use, "movepoints_for_use")?,
-        // Распознаны, чтобы оверлей данных МОГ их переопределить; в шипнутом файле их нет, поэтому
-        // откат на нули BSS оригинала (доки полей), а не `MissingKey`.
-        movepoints_for_shipment: movepoints_for_shipment.unwrap_or(MOVEPOINTS_FOR_SHIPMENT_DEFAULT),
-        movepoints_for_landing: movepoints_for_landing.unwrap_or(MOVEPOINTS_FOR_LANDING_DEFAULT),
-        accuracy_common_factor: require(accuracy_common_factor, "accuracy_common_factor")?,
-        accuracy_unit_factor: require(accuracy_unit_factor, "accuracy_unit_factor")?,
-        accuracy_ammo_factor: require(accuracy_ammo_factor, "accuracy_ammo_factor")?,
-        accuracy_distance_factor: require(accuracy_distance_factor, "accuracy_distance_factor")?,
-        accuracy_distance_power: require(accuracy_distance_power, "accuracy_distance_power")?,
-        accuracy_weapon_value: require(accuracy_weapon_value, "accuracy_weapon_value")?,
-        accuracy_weapon_factor: require(accuracy_weapon_factor, "accuracy_weapon_factor")?,
-        accuracy_sit_factor: require(accuracy_sit_factor, "accuracy_sit_factor")?,
-        snapshot_accuracy_factor: require(snapshot_accuracy_factor, "snapshot_accuracy_factor")?,
-        autoshot_accuracy_factor: require(autoshot_accuracy_factor, "autoshot_accuracy_factor")?,
-        accuracy_fall_factor: require(accuracy_fall_factor, "accuracy_fall_factor")?,
-        accuracy_min_scatter: require(accuracy_min_scatter, "accuracy_min_scatter")?,
-        accuracy_max_scatter: require(accuracy_max_scatter, "accuracy_max_scatter")?,
-        grenade_max_bounce: require(grenade_max_bounce, "grenade_max_bounce")?,
-        grenade_throw_factor1: require(grenade_throw_factor1, "grenade_throw_factor1")?,
-        grenade_throw_factor2: require(grenade_throw_factor2, "grenade_throw_factor2")?,
-        grenade_throw_factor3: require(grenade_throw_factor3, "grenade_throw_factor3")?,
-        grenade_throw_factor4: require(grenade_throw_factor4, "grenade_throw_factor4")?,
-        grenade_accuracy_factor: require(grenade_accuracy_factor, "grenade_accuracy_factor")?,
-        grenade_distance_factor: require(grenade_distance_factor, "grenade_distance_factor")?,
-        explosion_damage_base: require(explosion_damage_base, "explosion_damage_base")?,
-        damage_fall_off_factor: damage_fall_off_factor.unwrap_or(DAMAGE_FALL_OFF_FACTOR_DEFAULT),
-        blood: require(blood, "blood")?,
-    };
-    Ok(UnitInvLoad { inv, unrecognized })
+impl RawUnitInv {
+    /// Требует обязательные ключи и подставляет умолчания образа для необязательных.
+    fn into_inv(self) -> Result<UnitInv, UnitInvError> {
+        let raw = self;
+        let inv = UnitInv {
+            hex_cost_factor1: require(raw.hex_cost_factor1, "hex_cost_factor1")?,
+            hex_cost_factor2: require(raw.hex_cost_factor2, "hex_cost_factor2")?,
+            hex_cost_factor3: require(raw.hex_cost_factor3, "hex_cost_factor3")?,
+            hex_cost_run_factor: require(raw.hex_cost_run_factor, "hex_cost_run_factor")?,
+            hex_cost_crouch_factor: require(raw.hex_cost_crouch_factor, "hex_cost_crouch_factor")?,
+            turn_angle_for_1mp: require(raw.turn_angle_for_1mp, "turn_angle_for_1mp")?,
+            mps_for_pose_change: require(raw.mps_for_pose_change, "mps_for_pose_change")?,
+            max_weight_factor: require(raw.max_weight_factor, "max_weight_factor")?,
+            mps_for_turn_strength_factor: require(
+                raw.mps_for_turn_strength_factor,
+                "mps_for_turn_strength_factor",
+            )?,
+            mps_for_turn_weight_factor: require(
+                raw.mps_for_turn_weight_factor,
+                "mps_for_turn_weight_factor",
+            )?,
+            movepoints_for_use: require(raw.movepoints_for_use, "movepoints_for_use")?,
+            // Распознаны, чтобы оверлей данных МОГ их переопределить; в шипнутом файле их нет, поэтому
+            // откат на нули BSS оригинала (доки полей), а не `MissingKey`.
+            movepoints_for_shipment: raw
+                .movepoints_for_shipment
+                .unwrap_or(MOVEPOINTS_FOR_SHIPMENT_DEFAULT),
+            movepoints_for_landing: raw
+                .movepoints_for_landing
+                .unwrap_or(MOVEPOINTS_FOR_LANDING_DEFAULT),
+            accuracy_common_factor: require(raw.accuracy_common_factor, "accuracy_common_factor")?,
+            accuracy_unit_factor: require(raw.accuracy_unit_factor, "accuracy_unit_factor")?,
+            accuracy_ammo_factor: require(raw.accuracy_ammo_factor, "accuracy_ammo_factor")?,
+            accuracy_distance_factor: require(
+                raw.accuracy_distance_factor,
+                "accuracy_distance_factor",
+            )?,
+            accuracy_distance_power: require(
+                raw.accuracy_distance_power,
+                "accuracy_distance_power",
+            )?,
+            accuracy_weapon_value: require(raw.accuracy_weapon_value, "accuracy_weapon_value")?,
+            accuracy_weapon_factor: require(raw.accuracy_weapon_factor, "accuracy_weapon_factor")?,
+            accuracy_sit_factor: require(raw.accuracy_sit_factor, "accuracy_sit_factor")?,
+            snapshot_accuracy_factor: require(
+                raw.snapshot_accuracy_factor,
+                "snapshot_accuracy_factor",
+            )?,
+            autoshot_accuracy_factor: require(
+                raw.autoshot_accuracy_factor,
+                "autoshot_accuracy_factor",
+            )?,
+            accuracy_fall_factor: require(raw.accuracy_fall_factor, "accuracy_fall_factor")?,
+            accuracy_min_scatter: require(raw.accuracy_min_scatter, "accuracy_min_scatter")?,
+            accuracy_max_scatter: require(raw.accuracy_max_scatter, "accuracy_max_scatter")?,
+            grenade_max_bounce: require(raw.grenade_max_bounce, "grenade_max_bounce")?,
+            grenade_throw_factor1: require(raw.grenade_throw_factor1, "grenade_throw_factor1")?,
+            grenade_throw_factor2: require(raw.grenade_throw_factor2, "grenade_throw_factor2")?,
+            grenade_throw_factor3: require(raw.grenade_throw_factor3, "grenade_throw_factor3")?,
+            grenade_throw_factor4: require(raw.grenade_throw_factor4, "grenade_throw_factor4")?,
+            grenade_accuracy_factor: require(
+                raw.grenade_accuracy_factor,
+                "grenade_accuracy_factor",
+            )?,
+            grenade_distance_factor: require(
+                raw.grenade_distance_factor,
+                "grenade_distance_factor",
+            )?,
+            explosion_damage_base: require(raw.explosion_damage_base, "explosion_damage_base")?,
+            damage_fall_off_factor: raw
+                .damage_fall_off_factor
+                .unwrap_or(DAMAGE_FALL_OFF_FACTOR_DEFAULT),
+            blood: require(raw.blood, "blood")?,
+        };
+        Ok(inv)
+    }
 }
 
 fn require<T>(value: Option<T>, key: &'static str) -> Result<T, UnitInvError> {
