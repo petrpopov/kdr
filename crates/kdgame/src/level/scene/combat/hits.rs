@@ -128,25 +128,8 @@ impl GameScene {
         hit: shoot_activity::PendingHit,
         effect: &str,
     ) {
-        // Запись без цели-сущности — `sub_5B71F0`. `sub_5BA6B0` всё равно уводит её из списка в кадр, когда часы проходят время прилёта; больше здесь ничего не происходит: каждая ветка `switch` в `sub_5BA080` принимает цель первым аргументом.
-        // Кроме обхода списка, прилёт БЕЗ цели пробивает разрушаемые объекты — ветка «radius <= 0» `sub_430BD0`: трассировка оригинала видит меши объектов (исход «4» = именованный объект) и ломает их БЕЗУСЛОВНО, без проверки прочности. У порта есть и соответствующий ПЕРЕХВАТ В ПОЛЁТЕ ([`Self::fire_one_bullet`]/[`Self::fire_one_bullet_at_point`] → [`Self::destructible_mesh_hit`], «исход 4»), так что сюда пуля доходит, только если объектный меш её не поймал; объект ищется габаритом ([`objects::LevelObject::box_aabb`]) вокруг точки прилёта: точка внутри или на границе AABB первой ещё целой разрушаемой записи (включительно) — разрушить. ОТСТУПЛЕНИЕ: линия огня исход 4 не различает.
         if hit.target.is_none() {
-            let point = hit.point;
-            let victim = self
-                .objects
-                .level
-                .iter()
-                .find(|object| {
-                    object.is_destructible()
-                        && !self.objects.level.is_destroyed(&object.name)
-                        && object.box_aabb().is_some_and(|(low, high)| {
-                            (0..3).all(|axis| low[axis] <= point[axis] && point[axis] <= high[axis])
-                        })
-                })
-                .map(|object| object.name.clone());
-            if let Some(name) = victim {
-                self.destroy_object(&name, "bullet", Some(point));
-            }
+            self.break_destructible_at_arrival(hit.point);
             return;
         }
         let Some(target_index) = hit.target else {
@@ -162,6 +145,48 @@ impl GameScene {
             return;
         };
         let bullet = hit.outcome;
+        let (after, died) = self.apply_bullet_damage(target_index, health, &bullet);
+        let torn_apart =
+            self.report_bullet_arrival(shooter, target_index, &bullet, (health, after, died), &inv);
+        if bullet.hit {
+            self.react_to_bullet_hit(shooter, target_index, &bullet, hit.point, effect, died);
+        }
+        if died {
+            // Бит сущности, который `sub_584D60` ставит, когда ОДНО событие берёт `explosion_damage_base` очков и больше — на пулю, потому что бит ставит одно событие урона, прошедшее порог. Убийца — тело, нажавшее спуск: `sub_518BC0(victim, killer_entity)` достигается из пути урона с id стрелка, по нему `sub_5D0020` ищет сторону.
+            self.retire_dead_body(target_index, torn_apart, Some(shooter));
+        }
+        // Рассылка `sub_5BAF80` (события `6`/`1` шины игры) зовётся НЕ здесь, а в цикле прилётов [`Self::advance_active_shot`]: грузу нужна цель АКТИВНОСТИ, а промах у порта долетает записью без цели (ранний выход выше).
+    }
+
+    /// Прилёт без цели-сущности: пробивает первый целый разрушаемый объект вокруг точки.
+    fn break_destructible_at_arrival(&mut self, hit_point: [f32; 3]) {
+        // Запись без цели-сущности — `sub_5B71F0`. `sub_5BA6B0` всё равно уводит её из списка в кадр, когда часы проходят время прилёта; больше здесь ничего не происходит: каждая ветка `switch` в `sub_5BA080` принимает цель первым аргументом.
+        // Кроме обхода списка, прилёт БЕЗ цели пробивает разрушаемые объекты — ветка «radius <= 0» `sub_430BD0`: трассировка оригинала видит меши объектов (исход «4» = именованный объект) и ломает их БЕЗУСЛОВНО, без проверки прочности. У порта есть и соответствующий ПЕРЕХВАТ В ПОЛЁТЕ ([`Self::fire_one_bullet`]/[`Self::fire_one_bullet_at_point`] → [`Self::destructible_mesh_hit`], «исход 4»), так что сюда пуля доходит, только если объектный меш её не поймал; объект ищется габаритом ([`objects::LevelObject::box_aabb`]) вокруг точки прилёта: точка внутри или на границе AABB первой ещё целой разрушаемой записи (включительно) — разрушить. ОТСТУПЛЕНИЕ: линия огня исход 4 не различает.
+        let point = hit_point;
+        let victim = self
+            .objects
+            .level
+            .iter()
+            .find(|object| {
+                object.is_destructible()
+                    && !self.objects.level.is_destroyed(&object.name)
+                    && object.box_aabb().is_some_and(|(low, high)| {
+                        (0..3).all(|axis| low[axis] <= point[axis] && point[axis] <= high[axis])
+                    })
+            })
+            .map(|object| object.name.clone());
+        if let Some(name) = victim {
+            self.destroy_object(&name, "bullet", Some(point));
+        }
+    }
+
+    /// Урон пули: пул ОЗ, штраф характеристик, режим «бога», раны. Возвращает (стало, умер).
+    fn apply_bullet_damage(
+        &mut self,
+        target_index: usize,
+        health: crate::logic::health::Health,
+        bullet: &attack::BulletResolved,
+    ) -> (crate::logic::health::Health, bool) {
         let lost = bullet.damage.map_or(0, |block| block.health_lost);
         let mut after = health;
         after.apply_delta(-lost);
@@ -187,6 +212,22 @@ impl GameScene {
             after.current - health.current,
             after,
         );
+        (after, died)
+    }
+
+    /// Телеметрия и лог прилёта пули; возвращает, разорвано ли тело на части.
+    fn report_bullet_arrival(
+        &mut self,
+        shooter: usize,
+        target_index: usize,
+        bullet: &attack::BulletResolved,
+        (health, after, died): (
+            crate::logic::health::Health,
+            crate::logic::health::Health,
+            bool,
+        ),
+        inv: &unit_inv::UnitInv,
+    ) -> bool {
         // Телеметрия headless-прогона: пуля ДОЛЕТЕЛА (попала или прошла мимо). acc/roll/dist едут на самой пуле ([`attack::BulletResolved`]) — состояние менеджера `+0x58` оригинала.
         let roll_note = bullet
             .roll
@@ -247,108 +288,123 @@ impl GameScene {
                 self.level.name, bullet.accuracy_percent, roll_note,
             );
         }
-        if bullet.hit {
-            // Ветка `v41 == 1` дамагера `sub_584D60` — выстрел В ГОЛОВУ (коды зон `sub_537790`: 1=голова, 2=корпус, 3=руки, 4=ноги; та же нумерация у порта, `hit_zone::zone_code`). Жертве уходит код `39` «critical hurt» (`[ПСК 0x584D60: sub_518BA0(a2, 0x27, 0)]`), стрелявшему — код `38` «lucky strike» с жертвой в грузе (`[0x584D6E: sub_518BA0(shooter, 0x26, &victim)]`); гейт враждебности цели — в самом обработчике ([`Self::human_sound_strategy`]). Обе рассылки ДО стратегии смерти: ветка `39`/`38` у оригинала стоит раньше хвоста с `sub_518BC0`.
-            if bullet.zone == Some(damage::HitZone::Head) {
-                self.dispatch_entity_event(target_index, EntityEvent::from_raw(39), EventArg::None);
-                self.dispatch_entity_event(
-                    shooter,
-                    EntityEvent::from_raw(38),
-                    EventArg::Target { body: target_index },
-                );
-            }
-            // Попадание БОЛЬШЕ не паникует тело (решение владельца): прежняя дверь `roll_panic` по попаданию снята — оригинал оценивает панику ТОЛЬКО в начале хода узла (`sub_5AD060` из `AiSide::panic_gate`).
-            if let Some(impact) = self
-                .try_body(target_index)
-                .map(|placement| placement.position)
-            {
-                self.play_effect_sound(effect, impact);
-                // `sub_5BA080` играет эффект по имени `sub_5B9D60`
-                // ([`effects::ShotEffects::name_for`]): 2/3/4 — `hit_effect` патрона, 5 —
-                // `"hit_shield"`, 0/1 — ничего; пустое имя `sub_5BA080` не играет. Здесь, а не в
-                // `fire_between` — в момент ПРИЛЁТА (`sub_5BA6B0` → `sub_5BA080`).
-                // По живому телу — двухточечный маршрут `sub_5BA440` → `sub_546DD0` → `sub_49BF30`
-                // (в `{6,18,19,20,26,28,31,42}` фонтаны 26 и декали 31), не `sub_49F010`; у техники
-                // имя — `hit_effect` строки (`sub_537B60`, `sub_537840` = запись+168; [ДАН] у 47/59
-                // `tech.txt` пуст).
-                let system = if self
-                    .try_body(target_index)
-                    .is_some_and(|placement| placement.is_tech || placement.is_robot)
-                {
-                    self.try_body(target_index)
-                        .map_or_else(String::new, |placement| placement.tech_hit_effect.clone())
-                } else {
-                    effects::ShotEffects::name_for(effects::OUTCOME_HIT_ENTITY, effect).to_owned()
-                };
-                let victim = hit.point;
-                if !system.is_empty() {
-                    self.play_effect_sound(&system, impact);
-                    self.play_body_hit_effect(&system, victim, impact);
-                }
-                // ≙ `sub_584C60` (`UsualHumanDriver` слот 0, драйвер ЖИВОЙ цели): кровавый след
-                // `sub_49E780` с зашитым ключом `"fresh_meat"` (`MeatEffect` id 43) — через
-                // [`effects::EffectManager::play_fresh_meat`], не `play_at`: `sub_49E780` требует у
-                // первого слоя ровно 43, фильтр `sub_49EA10` съел бы её. Контракт `sub_584C60`:
-                // вызов ДВУХТОЧЕЧНЫЙ, `from` = попадание, `to` = жертва с `z = земля + 1.0`, след
-                // по линии from→to (разброс 10.0, гравитация 6.0); хвост слота — фонтан
-                // `hit_large_blood` ([`effects::HIT_LARGE_BLOOD`], `sub_49CE60`) в точке `2*to −
-                // from` с `to = to` (контракт `sub_49E780`). Соседний `sub_584AF0` (тяжесть 1..4)
-                // НЕ перенесён: пороги — глобалы `dword_703EFC`/`703F00`/`703F04` с неизвестными
-                // значениями. У техники кровавого драйвера нет (смерть — `death_effect` в
-                // `VehicleDeathStrategy`): блок слота 0 `sub_584C60` молчит.
-                let meat_to = [impact[0], impact[1], self.ground_z_at(impact) + 1.0];
-                let clock = self.world.clock_seconds;
-                let target_is_tech = self
-                    .try_body(target_index)
-                    .is_some_and(|placement| placement.is_tech || placement.is_robot);
-                if !target_is_tech {
-                    self.audio.effects.play_fresh_meat(
-                        &self.audio.effect_table,
-                        victim,
-                        meat_to,
-                        clock,
-                    );
-                    let fountain_at = [
-                        2.0 * meat_to[0] - victim[0],
-                        2.0 * meat_to[1] - victim[1],
-                        2.0 * meat_to[2] - victim[2],
-                    ];
-                    let fountain_ground = self.ground_z_at(fountain_at);
-                    self.audio.effects.play_ground(
-                        &self.audio.effect_table,
-                        effects::HIT_LARGE_BLOOD,
-                        fountain_at,
-                        meat_to,
-                        fountain_ground,
-                        clock,
-                    );
-                }
-                // «В меня стреляли» — `sub_5A44A0` срабатывает на событие УРОНА, поэтому нужна долетевшая пуля. Убивающий выстрел всё равно тревожит соседей.
-                self.note_shot_landed(shooter, impact, Some(target_index));
-                // И событие `5` наблюдателя `CivilianNode` — ДРУГОЕ событие с другим охватом (`sub_598AB0` срабатывает только для тела, которое задело).
-                self.note_civilian_hit(shooter, target_index);
-            }
-            // Ранения («когда в персонажа попадают — фигурка стоит без движения»): повреждатель `sub_584D60` пихает ЖЕРТВЕ код `4` (или `7` при сумме физ. слотов урона более 40, [`damage::hit_reaction`]) через слот 6 сущности (`[0x584E9E..0x584EB5]`) — тот же переводчик `sub_545CF0`, чью таблицу разбирает [`shoot_activity::anim_action`]: 4 → `Action::Hurt`, 7 → `Action::Fall`. Жребий варианта клипа крутится ЗДЕСЬ ([`Self::note_action_played`], как у выстрела), пуш уезжает последним в [`Self::take_character_pushes`]. Это НЕ очередь активностей — прямой заказ клипа поверх текущего движения.
-            // ОТСТУПЛЕНИЕ: смертельное попадание клип ранения не заказывает: у оригинала пихаются ОБА кода (4/7 от повреждателя и 3 от стратегии гибели), в один кадр выигрывает поздний код 3 (`Death`), порт поздний не дублирует. Гейт бита `0x10` повреждателя у оригинала не дочитан — для пуль заказ безусловен.
-            if !died {
-                let action = if bullet.reaction == Some(damage::HitReaction::Heavy) {
-                    Action::Fall
-                } else {
-                    Action::Hurt
-                };
-                let clip = self.note_action_played(target_index, action);
-                self.outbox.hit = Some(ClipOrder {
-                    body: target_index,
-                    action,
-                    clip,
-                });
-            }
+        torn_apart
+    }
+
+    /// Реакции на попавшую пулю: крики, эффекты в точке попадания, клип ранения.
+    fn react_to_bullet_hit(
+        &mut self,
+        shooter: usize,
+        target_index: usize,
+        bullet: &attack::BulletResolved,
+        hit_point: [f32; 3],
+        effect: &str,
+        died: bool,
+    ) {
+        // Ветка `v41 == 1` дамагера `sub_584D60` — выстрел В ГОЛОВУ (коды зон `sub_537790`: 1=голова, 2=корпус, 3=руки, 4=ноги; та же нумерация у порта, `hit_zone::zone_code`). Жертве уходит код `39` «critical hurt» (`[ПСК 0x584D60: sub_518BA0(a2, 0x27, 0)]`), стрелявшему — код `38` «lucky strike» с жертвой в грузе (`[0x584D6E: sub_518BA0(shooter, 0x26, &victim)]`); гейт враждебности цели — в самом обработчике ([`Self::human_sound_strategy`]). Обе рассылки ДО стратегии смерти: ветка `39`/`38` у оригинала стоит раньше хвоста с `sub_518BC0`.
+        if bullet.zone == Some(damage::HitZone::Head) {
+            self.dispatch_entity_event(target_index, EntityEvent::from_raw(39), EventArg::None);
+            self.dispatch_entity_event(
+                shooter,
+                EntityEvent::from_raw(38),
+                EventArg::Target { body: target_index },
+            );
         }
-        if died {
-            // Бит сущности, который `sub_584D60` ставит, когда ОДНО событие берёт `explosion_damage_base` очков и больше — на пулю, потому что бит ставит одно событие урона, прошедшее порог. Убийца — тело, нажавшее спуск: `sub_518BC0(victim, killer_entity)` достигается из пути урона с id стрелка, по нему `sub_5D0020` ищет сторону.
-            self.retire_dead_body(target_index, torn_apart, Some(shooter));
+        // Попадание БОЛЬШЕ не паникует тело (решение владельца): прежняя дверь `roll_panic` по попаданию снята — оригинал оценивает панику ТОЛЬКО в начале хода узла (`sub_5AD060` из `AiSide::panic_gate`).
+        if let Some(impact) = self
+            .try_body(target_index)
+            .map(|placement| placement.position)
+        {
+            self.bullet_impact_effects(shooter, target_index, hit_point, effect, impact);
         }
-        // Рассылка `sub_5BAF80` (события `6`/`1` шины игры) зовётся НЕ здесь, а в цикле прилётов [`Self::advance_active_shot`]: грузу нужна цель АКТИВНОСТИ, а промах у порта долетает записью без цели (ранний выход выше).
+        // Ранения («когда в персонажа попадают — фигурка стоит без движения»): повреждатель `sub_584D60` пихает ЖЕРТВЕ код `4` (или `7` при сумме физ. слотов урона более 40, [`damage::hit_reaction`]) через слот 6 сущности (`[0x584E9E..0x584EB5]`) — тот же переводчик `sub_545CF0`, чью таблицу разбирает [`shoot_activity::anim_action`]: 4 → `Action::Hurt`, 7 → `Action::Fall`. Жребий варианта клипа крутится ЗДЕСЬ ([`Self::note_action_played`], как у выстрела), пуш уезжает последним в [`Self::take_character_pushes`]. Это НЕ очередь активностей — прямой заказ клипа поверх текущего движения.
+        // ОТСТУПЛЕНИЕ: смертельное попадание клип ранения не заказывает: у оригинала пихаются ОБА кода (4/7 от повреждателя и 3 от стратегии гибели), в один кадр выигрывает поздний код 3 (`Death`), порт поздний не дублирует. Гейт бита `0x10` повреждателя у оригинала не дочитан — для пуль заказ безусловен.
+        if !died {
+            let action = if bullet.reaction == Some(damage::HitReaction::Heavy) {
+                Action::Fall
+            } else {
+                Action::Hurt
+            };
+            let clip = self.note_action_played(target_index, action);
+            self.outbox.hit = Some(ClipOrder {
+                body: target_index,
+                action,
+                clip,
+            });
+        }
+    }
+
+    /// Звук и эффекты попадания по живому телу, кровавый след, тревога соседей.
+    fn bullet_impact_effects(
+        &mut self,
+        shooter: usize,
+        target_index: usize,
+        hit_point: [f32; 3],
+        effect: &str,
+        impact: [f32; 3],
+    ) {
+        self.play_effect_sound(effect, impact);
+        // `sub_5BA080` играет эффект по имени `sub_5B9D60`
+        // ([`effects::ShotEffects::name_for`]): 2/3/4 — `hit_effect` патрона, 5 —
+        // `"hit_shield"`, 0/1 — ничего; пустое имя `sub_5BA080` не играет. Здесь, а не в
+        // `fire_between` — в момент ПРИЛЁТА (`sub_5BA6B0` → `sub_5BA080`).
+        // По живому телу — двухточечный маршрут `sub_5BA440` → `sub_546DD0` → `sub_49BF30`
+        // (в `{6,18,19,20,26,28,31,42}` фонтаны 26 и декали 31), не `sub_49F010`; у техники
+        // имя — `hit_effect` строки (`sub_537B60`, `sub_537840` = запись+168; [ДАН] у 47/59
+        // `tech.txt` пуст).
+        let system = if self
+            .try_body(target_index)
+            .is_some_and(|placement| placement.is_tech || placement.is_robot)
+        {
+            self.try_body(target_index)
+                .map_or_else(String::new, |placement| placement.tech_hit_effect.clone())
+        } else {
+            effects::ShotEffects::name_for(effects::OUTCOME_HIT_ENTITY, effect).to_owned()
+        };
+        let victim = hit_point;
+        if !system.is_empty() {
+            self.play_effect_sound(&system, impact);
+            self.play_body_hit_effect(&system, victim, impact);
+        }
+        // ≙ `sub_584C60` (`UsualHumanDriver` слот 0, драйвер ЖИВОЙ цели): кровавый след
+        // `sub_49E780` с зашитым ключом `"fresh_meat"` (`MeatEffect` id 43) — через
+        // [`effects::EffectManager::play_fresh_meat`], не `play_at`: `sub_49E780` требует у
+        // первого слоя ровно 43, фильтр `sub_49EA10` съел бы её. Контракт `sub_584C60`:
+        // вызов ДВУХТОЧЕЧНЫЙ, `from` = попадание, `to` = жертва с `z = земля + 1.0`, след
+        // по линии from→to (разброс 10.0, гравитация 6.0); хвост слота — фонтан
+        // `hit_large_blood` ([`effects::HIT_LARGE_BLOOD`], `sub_49CE60`) в точке `2*to −
+        // from` с `to = to` (контракт `sub_49E780`). Соседний `sub_584AF0` (тяжесть 1..4)
+        // НЕ перенесён: пороги — глобалы `dword_703EFC`/`703F00`/`703F04` с неизвестными
+        // значениями. У техники кровавого драйвера нет (смерть — `death_effect` в
+        // `VehicleDeathStrategy`): блок слота 0 `sub_584C60` молчит.
+        let meat_to = [impact[0], impact[1], self.ground_z_at(impact) + 1.0];
+        let clock = self.world.clock_seconds;
+        let target_is_tech = self
+            .try_body(target_index)
+            .is_some_and(|placement| placement.is_tech || placement.is_robot);
+        if !target_is_tech {
+            self.audio
+                .effects
+                .play_fresh_meat(&self.audio.effect_table, victim, meat_to, clock);
+            let fountain_at = [
+                2.0 * meat_to[0] - victim[0],
+                2.0 * meat_to[1] - victim[1],
+                2.0 * meat_to[2] - victim[2],
+            ];
+            let fountain_ground = self.ground_z_at(fountain_at);
+            self.audio.effects.play_ground(
+                &self.audio.effect_table,
+                effects::HIT_LARGE_BLOOD,
+                fountain_at,
+                meat_to,
+                fountain_ground,
+                clock,
+            );
+        }
+        // «В меня стреляли» — `sub_5A44A0` срабатывает на событие УРОНА, поэтому нужна долетевшая пуля. Убивающий выстрел всё равно тревожит соседей.
+        self.note_shot_landed(shooter, impact, Some(target_index));
+        // И событие `5` наблюдателя `CivilianNode` — ДРУГОЕ событие с другим охватом (`sub_598AB0` срабатывает только для тела, которое задело).
+        self.note_civilian_hit(shooter, target_index);
     }
 
     /// Ячейка `(стойка, класс, действие)` с тем же пустым фолбэком в `Stay`, каким играет инстанс ([`crate::level::skin_pass::Instance::pool_for`]). Пустой срез — у тела нет пулов вовсе; иначе всегда непуст.
