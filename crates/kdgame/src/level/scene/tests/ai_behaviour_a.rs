@@ -116,16 +116,16 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
     // 1. Диалог настроек.
     scene.on_event(at(BACK_BUTTON.0, BACK_BUTTON.1), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
-    assert!(scene.options.as_ref().expect("up").any_button_held());
+    assert!(scene.shell.options.as_ref().expect("up").any_button_held());
     scene.on_event(UiEvent::Focused(false), &mut ctx);
     assert!(!scene.input.mouse.left);
     assert!(
-        !scene.options.as_ref().expect("up").any_button_held(),
+        !scene.shell.options.as_ref().expect("up").any_button_held(),
         "the button must leave its pressed picture"
     );
     scene.on_event(mouse_event(false), &mut ctx);
     assert!(
-        scene.options.is_some(),
+        scene.shell.options.is_some(),
         "a press cancelled by Alt-Tab must not close the menu"
     );
 

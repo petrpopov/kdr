@@ -24,3 +24,5 @@ mod camera_rig;
 pub(in crate::level::scene) use self::camera_rig::CameraRig;
 mod questions;
 pub(in crate::level::scene) use self::questions::{MenuQuestion, Questions};
+mod shell_state;
+pub(in crate::level::scene) use self::shell_state::ShellState;

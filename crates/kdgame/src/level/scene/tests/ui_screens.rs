@@ -475,10 +475,10 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
 
-    assert!(scene.options.is_none());
+    assert!(scene.shell.options.is_none());
     let opened = scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
     assert!(matches!(opened, SceneCmd::Redraw));
-    assert!(scene.options.is_some(), "`M` opens the in-game menu");
+    assert!(scene.shell.options.is_some(), "`M` opens the in-game menu");
     // Меню — не внутриигровой экран: `Options` нет в `IN_GAME_SCREENS`, табличный рендерер не должен рисовать лист поверх оверлея порта.
     assert_eq!(scene.screens.current_name(), None);
 
@@ -488,7 +488,7 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
         matches!(again, SceneCmd::Continue),
         "the level's input manager is not running while the overlay is up"
     );
-    assert!(scene.options.is_some());
+    assert!(scene.shell.options.is_some());
 
     // Съедена и игровая клавиша, которая иначе что-то сделала бы.
     let roofs_before = scene.floor_visibility;

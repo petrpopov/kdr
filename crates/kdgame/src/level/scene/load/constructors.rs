@@ -828,10 +828,20 @@ impl GameScene {
             clock_seconds: 0.0,
             gamma: video_config.gamma,
             campaign_phase: phase,
-            // На кадре построения уровня смены уровня никто не просил.
-            pending_level_change: None,
-            // Уровень не открывается с поднятым сюжетным роликом; поднимает `movie()`.
-            movie: None,
+            shell: ShellState {
+                // На кадре построения уровня смены уровня никто не просил.
+                pending_level_change: None,
+                // Уровень не открывается с поднятым сюжетным роликом; поднимает `movie()`.
+                movie: None,
+                // На входе ничего не открыто: `sub_465160` строит ребёнка лениво, при первом `M`.
+                options: None,
+                // Ничего не построено, пока игрок не попросил меню (ленивость `sub_465160`, не оптимизация).
+                parked_options: None,
+                // Игра идёт; флаг конца поднимает только акт (`wingame`/`loosegame`).
+                game_ended: None,
+                pending_menu: None,
+                saves_dir,
+            },
             grid,
             sealed_grid,
             grid_diagnostic,
@@ -995,13 +1005,6 @@ impl GameScene {
                 crate::logic::interface::BASE_WIDTH,
                 crate::logic::interface::BASE_HEIGHT,
             ),
-            // На входе ничего не открыто: `sub_465160` строит ребёнка лениво, при первом `M`.
-            options: None,
-            // Ничего не построено, пока игрок не попросил меню (ленивость `sub_465160`, не оптимизация).
-            parked_options: None,
-            // Игра идёт; флаг конца поднимает только акт (`wingame`/`loosegame`).
-            game_ended: None,
-            pending_shell_menu: None,
             questions: Questions {
                 menu: None,
                 exit: None,
@@ -1009,7 +1012,6 @@ impl GameScene {
                 dismiss: None,
                 bring: None,
             },
-            saves_dir,
             in_game_screens,
             screen_page: 0,
             journal: JournalUi {

@@ -1075,18 +1075,18 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     }
 
     /// ≙ `sub_523B10` — отдать назначение менеджеру экранов и вернуться; уровень НЕ грузит, и этот тоже.
-    /// Контракт §6: имя паркуется в [`GameScene::pending_level_change`], смена — в конце [`GpuScene::tick`]. ⛔ Здесь нельзя: вызов внутри [`GameScene::pump_campaign`], тика очереди актов, а сцена не заменит себя, пока очередь на ней идёт.
+    /// Контракт §6: имя паркуется в [`ShellState::pending_level_change`], смена — в конце [`GpuScene::tick`]. ⛔ Здесь нельзя: вызов внутри [`GameScene::pump_campaign`], тика очереди актов, а сцена не заменит себя, пока очередь на ней идёт.
     fn request_level(&mut self, destination: &str) {
         eprintln!(
             "kdr level {}: level({destination}) -- level change requested",
             self.level_name
         );
-        self.pending_level_change = Some(destination.to_owned());
+        self.shell.pending_level_change = Some(destination.to_owned());
     }
 
     /// ≙ `sub_46AF10` → `sub_46BCE0` — имя ролика без пути и расширения отдаётся плеер-листу; плеер
     /// КРУТИТСЯ ЗДЕСЬ (вложенный цикл оригинала). У порта цикла нет: плеер поднимается оверлеем
-    /// [`Self::movie`], акт ([`crate::logic::pol::world::ScriptWorld::movie_playing`]) и тик ждут
+    /// [`ShellState::movie`], акт ([`crate::logic::pol::world::ScriptWorld::movie_playing`]) и тик ждут
     /// конца. Плёнка — [`FilmScene`] (`Openh264Source` + `.ogg`; `[ДАН]` все восемь поставочных
     /// `.bik` несут `.h264`/`.fps`/`.ogg`); тема уровня срезана (`stop_theme` +
     /// [`MusicDirector::film_cut_theme`]), возвращается [`Self::resume_level_theme`]; пометка
@@ -1111,7 +1111,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         muffle::Sound::with(|sound| sound.stop_theme());
         self.music.film_cut_theme();
         let audio = self.assets.film_audio(name);
-        self.movie = Some(FilmScene::overlay(vec![FilmClip::playing(
+        self.shell.movie = Some(FilmScene::overlay(vec![FilmClip::playing(
             Box::new(source),
             Some(audio),
         )]));
@@ -1121,23 +1121,23 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// Вопрос акта «плёнка ещё идёт?» — порт вложенного цикла `sub_46BCE0`. [`Self::movie`] снимает сам тик кадра, когда плёнка доиграла или пропущена (Space/Esc; мышь цикл оригинала не читает; политика — внутри [`FilmScene`]).
+    /// Вопрос акта «плёнка ещё идёт?» — порт вложенного цикла `sub_46BCE0`. [`ShellState::movie`] снимает сам тик кадра, когда плёнка доиграла или пропущена (Space/Esc; мышь цикл оригинала не читает; политика — внутри [`FilmScene`]).
     fn movie_playing(&self) -> bool {
-        self.movie.is_some()
+        self.shell.movie.is_some()
     }
 
     /// ≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и
     /// уйти на экран победы (`off_6F28AC`) либо поднять окно поражения над главным экраном
-    /// (`off_6F20F4`/`off_6F27E4`). Флаг — [`Self::game_ended`]; с этого кадра [`GpuScene::tick`]
+    /// (`off_6F20F4`/`off_6F27E4`). Флаг — [`ShellState::game_ended`]; с этого кадра [`GpuScene::tick`]
     /// живёт веткой флага `sub_46B900` (`[ДИЗ 0x46bb21]`): только рендер и тик скриптовой очереди.
     /// Победа (`wingame`, `0x630BA0`): `[ПСК]` `sub_47B240(sub_403D20(), off_6F28AC)` = форма
-    /// `CreditsMenu`, смена отложена в [`Self::pending_shell_menu`] (до хвоста [`GpuScene::tick`]:
+    /// `CreditsMenu`, смена отложена в [`ShellState::pending_menu`] (до хвоста [`GpuScene::tick`]:
     /// сцена не заменит себя из тика очереди). Поражение (`loosegame`, `0x6332F0`): `[ПСК]`
     /// спрятать HUD (`off_6F20F4`/`off_6F27E4`), поднять окно опций в РЕЖИМЕ 2
     /// (`Screens::show(7)` + `setMode(2)`) — [`Self::open_end_of_game_dialog`]. ОТСТУПЛЕНИЕ: панель `SaveLoad` не
     /// рисуется, «ok» = уход в главное меню (сейвов нет).
     fn end_game(&mut self, win: bool) {
-        self.game_ended = Some(win);
+        self.shell.game_ended = Some(win);
         // Телеметрия headless-прогона: конец игры — событие наравне со смертью и ходами.
         self.note_trace("game_over", None, None, format!("win={win}"));
         eprintln!(
@@ -1151,7 +1151,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             }
         );
         if win {
-            self.pending_shell_menu = Some("CreditsMenu");
+            self.shell.pending_menu = Some("CreditsMenu");
         } else {
             self.open_end_of_game_dialog();
         }

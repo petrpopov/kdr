@@ -843,7 +843,7 @@ fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
         "флаг «игра кончена» поднят поражением"
     );
     assert!(
-        scene.options.is_some(),
+        scene.shell.options.is_some(),
         "поражение открывает модальное окно опций"
     );
     assert_eq!(
@@ -885,7 +885,10 @@ fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
         MODE2_CANCEL_BUTTON.1,
     );
     assert!(matches!(command, SceneCmd::Redraw));
-    assert!(scene.options.is_none(), "`cancel` режима 2 закрывает окно");
+    assert!(
+        scene.shell.options.is_none(),
+        "`cancel` режима 2 закрывает окно"
+    );
     assert_eq!(
         scene.debug_game_ended(),
         Some(false),
@@ -904,11 +907,11 @@ fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
     // Ввод мёртв по-настоящему: `M` не открывает меню, `Esc` не уводит с уровня.
     scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
     assert!(
-        scene.options.is_none(),
+        scene.shell.options.is_none(),
         "после поражения меню не открывается"
     );
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert!(scene.options.is_none());
+    assert!(scene.shell.options.is_none());
     assert_eq!(scene.debug_game_ended(), Some(false));
 }
 
@@ -930,6 +933,7 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
         "`ok` без выбранного слота обязан отказать, а не сносить уровень"
     );
     let error = scene
+        .shell
         .options
         .as_ref()
         .and_then(crate::shell::options_screen::OptionsScreenView::saveload_error)
@@ -972,7 +976,7 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
         &data,
     )
     .expect("write save0");
-    if let Some(view) = scene.options.as_mut() {
+    if let Some(view) = scene.shell.options.as_mut() {
         let rows = crate::logic::saves::slot_rows(&dir, &scene.assets);
         view.refresh_save_slots(rows.to_vec());
         let [l, t, r, b] = view.slot_row_rect(0, 800, 600).expect("строка save0");
@@ -1002,7 +1006,7 @@ fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
     let command = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(
-        scene.options.is_none(),
+        scene.shell.options.is_none(),
         "режим 1: `Esc` просто закрывает окно"
     );
 
@@ -1032,7 +1036,7 @@ fn the_win_game_raises_the_flag_and_defers_a_switch_to_the_credits_menu() {
         "флаг «игра кончена» поднят победой"
     );
     assert!(
-        scene.options.is_none(),
+        scene.shell.options.is_none(),
         "победа не открывает окно поражения -- она уходит на экран титров"
     );
     assert_eq!(

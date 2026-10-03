@@ -177,7 +177,7 @@ impl GameScene {
                 // `sub_56E1A0` — описание предмета в руке.
                 self.open_screen(GameScreenState::Description);
             }
-            // ≙ `sub_56DEE0` case 8 → `sub_56B350`. НЕ `open_screen`: внутриигровое меню — оверлей порта ([`Self::options`]), у `GameScreenState::Options` нет листа в [`IN_GAME_SCREENS`].
+            // ≙ `sub_56DEE0` case 8 → `sub_56B350`. НЕ `open_screen`: внутриигровое меню — оверлей порта ([`ShellState::options`]), у `GameScreenState::Options` нет листа в [`IN_GAME_SCREENS`].
             HudAction::OpenMenu => self.open_ingame_menu(),
             // F5 ≙ `sub_56EFF0(hero, 1)` / `sub_56EFF0(hero, 0)`, обе отвергаются `sub_56DE20`, пока флаг быстрого доступа не поднят ([`Self::cycle_fast_access`] несёт гейт).
             HudAction::PreviousItem => {

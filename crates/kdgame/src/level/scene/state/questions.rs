@@ -7,7 +7,7 @@ pub(in crate::level::scene) struct Questions {
     /// «Вы действительно хотите выйти на уровень %s?» — второе место, где оригинал поднимает окно да/нет.
     /// [ДАН] фраза `gf_can_exit_level` в `Scripts/Logic/str_res.txt:105`; [ДИЗ] состояние `6` `sub_569F30` (`0x569F30`, единственный xref ключа)
     /// форматирует её с `LevelName` назначения и отдаёт `sub_550A90` → `sub_46B260` → `sub_47A9C0`.
-    /// Отдельное поле, а не второй пользователь [`GameScene::question`]: тот отвечает в [`GameScene::pump_ingame_menu`], который идёт только при поднятом [`GameScene::options`],
+    /// Отдельное поле, а не второй пользователь [`GameScene::question`]: тот отвечает в [`GameScene::pump_ingame_menu`], который идёт только при поднятом [`ShellState::options`],
     /// а этот вопрос задаётся без меню; две ветки `yes` (выход в меню / переход на карту) не должны путаться.
     pub(in crate::level::scene) exit: Option<ExitQuestion>,
     /// Окно `gqs_add_hero` «Взять %s в команду?» — третье модальное окно уровня, у каждого свой «да».

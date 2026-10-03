@@ -3,22 +3,23 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Шов: уровень, который запросил `level(X)` и на который кадр ещё не отреагировал — [`Self::pending_level_change`]; `None` в любой обычный кадр. Шов, а не просто приватное поле, потому что иначе ненаблюдаемо: сама смена приходит как [`SceneCmd::Switch`], снаружи непрозрачный, и без шва тест не отличил бы «акт попросил, сцена послушалась» от «сцена сменилась по другой причине» (тот же довод, что выделил [`Self::arrive_through_exit`]).
+    /// Шов: уровень, который запросил `level(X)` и на который кадр ещё не отреагировал — [`ShellState::pending_level_change`]; `None` в любой обычный кадр. Шов, а не просто приватное поле, потому что иначе ненаблюдаемо: сама смена приходит как [`SceneCmd::Switch`], снаружи непрозрачный, и без шва тест не отличил бы «акт попросил, сцена послушалась» от «сцена сменилась по другой причине» (тот же довод, что выделил [`Self::arrive_through_exit`]).
     #[must_use]
     pub fn debug_pending_level_change(&self) -> Option<&str> {
-        self.pending_level_change.as_deref()
+        self.shell.pending_level_change.as_deref()
     }
 
     /// Шов: играет ли сюжетный ролик (`movie()`) поверх уровня прямо сейчас — формулировка порта вложенного цикла воспроизведения `sub_46BCE0`. Им приёмочный тест держит очередь актов и меряет «карта не сменилась до конца фильма».
     #[must_use]
     pub fn debug_movie_playing(&self) -> bool {
-        self.movie.is_some()
+        self.shell.movie.is_some()
     }
 
     /// Шов: сколько кадров фильма реально легло, пока ролик поднят, — «фильм ПОКАЗАН (кадры пошли)», а не просто открыт. Кадры считает сам оверлей [`FilmScene`] ([`FilmScene::frames_shown`]).
     #[must_use]
     pub fn debug_movie_frames(&self) -> u64 {
-        self.movie
+        self.shell
+            .movie
             .as_ref()
             .map(FilmScene::frames_shown)
             .unwrap_or(0)
@@ -27,7 +28,8 @@ impl GameScene {
     /// Шов: играет ли дорожка текущего клипа сюжетного ролика («звук в роликах»): приёмка мерит им, что `.ogg` фильма действительно заведён, а не только передан конструктору.
     #[must_use]
     pub fn debug_movie_audio_playing(&self) -> bool {
-        self.movie
+        self.shell
+            .movie
             .as_ref()
             .map(FilmScene::film_audio_playing)
             .unwrap_or(false)
@@ -103,31 +105,31 @@ impl GameScene {
         self.questions.bring.is_some()
     }
 
-    /// Шов headless-прогона: флаг «игра кончена» — «expect game_ended [win|lose]». `None` — игра идёт; `Some(true)` — победа (`wingame`), `Some(false)` — поражение (`loosegame`). Это [`Self::game_ended`], байт `+18` синглтона `dword_7112EC` оригинала.
+    /// Шов headless-прогона: флаг «игра кончена» — «expect game_ended [win|lose]». `None` — игра идёт; `Some(true)` — победа (`wingame`), `Some(false)` — поражение (`loosegame`). Это [`ShellState::game_ended`], байт `+18` синглтона `dword_7112EC` оригинала.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_game_ended(&self) -> Option<bool> {
-        self.game_ended
+        self.shell.game_ended
     }
 
-    /// Шов headless-прогона: режим открытого окна опций, если оно открыто ([`Self::options`]) — «expect screen options2» различает режим 1 (меню игрока, [`OptionsMode::InGame`]) и режим 2 (окно конца игры, [`OptionsMode::LoadOnly`]).
+    /// Шов headless-прогона: режим открытого окна опций, если оно открыто ([`ShellState::options`]) — «expect screen options2» различает режим 1 (меню игрока, [`OptionsMode::InGame`]) и режим 2 (окно конца игры, [`OptionsMode::LoadOnly`]).
     #[doc(hidden)]
     #[must_use]
     pub fn debug_options_mode(&self) -> Option<crate::shell::options_screen::OptionsMode> {
-        self.options.as_ref().map(|view| view.mode())
+        self.shell.options.as_ref().map(|view| view.mode())
     }
 
-    /// Шов headless-прогона: форма меню, на которую победа запросила отложенную смену сцены ([`Self::pending_shell_menu`]), ещё не исполненную хвостом тика.
+    /// Шов headless-прогона: форма меню, на которую победа запросила отложенную смену сцены ([`ShellState::pending_menu`]), ещё не исполненную хвостом тика.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_pending_menu(&self) -> Option<&'static str> {
-        self.pending_shell_menu
+        self.shell.pending_menu
     }
 
     /// Шов headless-прогона: подменить каталог сейвов (тестам — чтобы не писать в настоящий профиль игры).
     #[doc(hidden)]
     pub fn debug_set_saves_dir(&mut self, dir: std::path::PathBuf) {
-        self.saves_dir = dir;
+        self.shell.saves_dir = dir;
     }
 
     /// Шов headless-прогона: прямоугольник строки слота ОТКРЫТОЙ панели сейвов при окне `width × height` — куда рисуется `selection` и куда кликает игрок.
@@ -138,7 +140,10 @@ impl GameScene {
         width: i32,
         height: i32,
     ) -> Option<[i32; 4]> {
-        self.options.as_mut()?.slot_row_rect(index, width, height)
+        self.shell
+            .options
+            .as_mut()?
+            .slot_row_rect(index, width, height)
     }
 
     /// Шов headless-прогона: висит ли вопрос перезаписи занятого слота (`mm_resaving`).

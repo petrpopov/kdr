@@ -37,9 +37,9 @@ impl GameScene {
         // Живые данные каждый кадр: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` + `sub_4669B0` собирает [`Self::hud_state`], применяет `Hud::sync`; иначе HUD был бы картинками (все кнопки в состоянии 0, числа пустые).
         let state = self.hud_state();
         self.load_hud_icons(&state);
-        let menu_open = self.options.is_some();
+        let menu_open = self.shell.options.is_some();
         // Диалоги оверлея центруются в окне, как `Hud::layout` ставит панели HUD ([`Self::layout_overlays`]).
-        if let Some(view) = self.options.as_mut() {
+        if let Some(view) = self.shell.options.as_mut() {
             view.layout(width_px, height_px);
         }
         if let Some(menu) = self.questions.menu.as_mut() {
@@ -72,7 +72,7 @@ impl GameScene {
         // Оба ряда иконок — врагов и взламываемой техники — считаются ЗДЕСЬ, после `hud.layout`/`hud.sync`: раскладка обоих упирается в стопку мониторов (`Hud::free_panel_top`, `Hud::monitor_panel_right`), размер и число живых панелей которой известны только после этих вызовов. Кадр пуст, когда открыт любой внутриигровой экран (иконки — дети `GameScreen`, `sub_466FC0` гасит весь HUD), во время катсцены (оба менеджера создаёт `GameScreen::ctor`, их гасит вход `sub_634BD0`) и под концом игры (`LooseGameAct` гасит виджет главного экрана целиком — `off_6F20F4`/`off_6F27E4`, `[ПСК 0x6332F0]`).
         let icons = if self.screens.current_name().is_none()
             && !self.scene_mode.is_active()
-            && self.game_ended.is_none()
+            && self.shell.game_ended.is_none()
         {
             self.icon_frame(width_px, height_px)
         } else {
@@ -422,13 +422,13 @@ impl GameScene {
             None => {
                 // ≙ цикл входа `sub_634BD0`: пока идёт катсцена, каждый ребёнок `GameScreen`, кроме `DialogScreen`, выключен. Проход по именам ([`crate::logic::script_scene::ScriptSceneMode`]) гасит видимость строк HUD; панели, которые порт держит ВНЕ этого списка (шесть мониторов, окно сообщений, оба менеджера иконок), у оригинала дети `GameScreen` и закрыты тем же сторожем. Под концом игры HUD спрятан тем же ходом: `LooseGameAct` гасит виджет главного экрана (`off_6F27E4`) до окна режима 2; 3D-мир вокруг рамки остаётся виден.
                 if let (false, Some(hud)) = (
-                    self.scene_mode.is_active() || self.game_ended.is_some(),
+                    self.scene_mode.is_active() || self.shell.game_ended.is_some(),
                     self.hud.as_ref(),
                 ) {
                     hud.draw(&mut builder, clip);
                 }
                 // ПОВЕРХ HUD и ДО курсора: оба менеджера иконок создаёт `GameScreen::ctor` (`sub_461C70`) после строк таблицы — они позже в списке детей и рисуются сверху; курсор всё равно последний (`sub_47AB80` живёт в `MenuMgr`).
-                if self.game_ended.is_none() {
+                if self.shell.game_ended.is_none() {
                     draw_icons(&mut builder, &icons, clip);
                 }
             }
@@ -436,7 +436,7 @@ impl GameScene {
         // ≙ `sub_465E40`: `ScriptSceneScreen` добавлен в `GameScreen` на слой 5, поверх всего в списке детей. Его две полосы `Curtain` — единственное, что катсцена кладёт на кадр; мир под ними рисуется (вход вызывает `sub_522560(1)`, а не гасит его, в отличие от занавеса скрытого движения выше).
         self.scene_mode.draw(&mut builder, clip);
         // Внутриигровое меню поверх HUD и любого открытого экрана: это PENDING-форма, рисуется поверх того, что оставила игровая форма, мир остаётся виден вокруг рамки 471×420 (`OptionsScreen` не переопределяет слотов рендера, в отличие от `HiddenMovementScreen`, который чистит в чёрное). Его подтверждение — ещё выше.
-        if let Some(options) = self.options.as_ref() {
+        if let Some(options) = self.shell.options.as_ref() {
             options.render_ui(&mut builder, clip);
         }
         if let Some(menu) = self.questions.menu.as_ref() {

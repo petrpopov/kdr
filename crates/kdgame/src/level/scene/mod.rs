@@ -203,16 +203,8 @@ pub struct GameScene {
     gamma: f32,
     /// `-phase N`: выбирает записи `Scripts/Spawn/<level>.txt` с этой фазой; `None` — флаг не задан (фаза 0).
     campaign_phase: Option<u32>,
-    /// Уровень, запрошенный скриптом `level(X)`, переключение — в конце кадра.
-    /// У оригинала `sub_523B10` отдаёт имя менеджеру экранов (`dword_70D3F4`); у порта сцена заменяет себя
-    /// через [`SceneCmd::Switch`] из `tick`, поэтому имя паркуется здесь и обрабатывается в хвосте [`GpuScene::tick`].
-    /// Из [`Self::pump_campaign`] нельзя: кампания там занята, а сцена — её мир.
-    pending_level_change: Option<String>,
-    /// Сюжетный ролик от `movie()` ([`ScriptWorld::play_movie`]): полноэкранный проигрыватель ПОВЕРХ живого уровня.
-    /// ≙ вложенный цикл `sub_46BCE0` внутри `PoL::MovieAct` (`0x630350`): пока он идёт, ни ввода, ни камеры, ни хода.
-    /// Это оверлей, а не [`SceneCmd::Switch`]: пересборка сбросила бы живое состояние (трупы, двери, спавн),
-    /// а поднимается он изнутри [`Self::pump_campaign`], где сцена себя заменить не может.
-    movie: Option<FilmScene>,
+    /// Связь с оболочкой: окно настроек, признак конца игры, отложенные переходы, каталог сейвов и сюжетный ролик.
+    shell: ShellState,
     /// Защёлка зазора «разговор → окно реплики»: у оригинала `SayAct` модален (`sub_550FB0`/`sub_4AF750`), второго `on_talk` не бывает.
     /// Порт качает акты кадрами, и в зазоре проваливался второй Use-клик. Ставится в [`Self::finish_use_approach`],
     /// снимается в [`Self::pump_campaign`] на пустой очереди; чужие акты (катсцены) ввод не запирают.
@@ -507,26 +499,8 @@ pub struct GameScene {
     /// иначе окно реплики закрывалось в том же кадре и нажатую картинку никто не успевал показать.
     /// Пара `(лист-диспетчер, виджет)`: вложенный лист журнала диспетчится СВОИМ именем.
     armed_screen_button: Option<(String, String)>,
-    /// ≙ собственный `OptionsScreen` у `GameScreen`: `sub_465160` создаёт его (`operator new(0xA8)` → `sub_47CCC0`) и сразу переводит в **режим 1** (`0x4651E6 push 1; call 0x4807E0`).
-    /// Открывают `M` (DIK `0x32`) и кнопка HUD 8 (`sub_56B350`); пока он открыт, `FormMgr::pump` (`sub_54F6E0`) форму игры не тикает — пауза [`Self::tick`].
-    /// ОТСТУПЛЕНИЕ: у оригинала это дочерний экран `GameScreen` (место в [`IN_GAME_SCREENS`]), порт держит отдельным оверлеем: [`crate::shell::options_screen::OptionsScreenView`]
-    /// — виджет со своим состоянием (25 правок, живой `OptionsWrapper`, перетаскивание), а табличный рендерер закрасил бы пустой лист поверх него.
-    options: Option<crate::shell::options_screen::OptionsScreenView>,
-    /// Тот же диалог, что [`Self::options`], пока он закрыт: `sub_465160` строит ребёнка один раз, `back` лишь гасит флаг активности — правки, `dirtyNew`, вкладка и совет дня переживают закрытие.
-    /// Два поля, а не объект с флагом: `self.options.is_some()` уже значит «меню открыто» у десятка читателей (в том числе пауза [`Self::tick`]).
-    parked_options: Option<crate::shell::options_screen::OptionsScreenView>,
-    /// ≙ байт `+18` синглтона `dword_7112EC` — «игра кончена» (читает `sub_5C37F0`). `None` — идёт; `Some(win)` — флаг поднят (`true` — `wingame`, `false` — `loosegame`).
-    /// Пишут только акты конца игры; четыре места записи по побайтовому скану оригинала: `0x5C32B1` (ctor, 0), `0x5C3AC3` (0 — сброс новой игры), `0x630BCB` (`WinGameAct`, 1), `0x63331C` (`LooseGameAct`, 1).
-    /// ОТСТУПЛЕНИЕ: лежит на сцене, а не в `PolRuntime`: читатель — кадровый цикл УРОВНЯ ([`GpuScene::tick`] ≙ ветка флага `sub_46B900`, `[ДИЗ 0x46bb21: test al,al; jne 0x46bb2c]`);
-    /// оригинал держит флаг до сброса новой игры (`sub_5C3AC0`), порт сносит сцену сменой сцены, новая игра строит её с флагом вниз.
-    game_ended: Option<bool>,
-    /// Отложенная смена сцены на ФОРМУ МЕНЮ — победный путь `wingame` (`sub_47B240(sub_403D20(), off_6F28AC)`, `off_6F28AC` = `CreditsMenu`).
-    /// Как [`Self::pending_level_change`]: `end_game` зовётся из тика очереди актов ([`Self::pump_campaign`]), где сцена себя не заменит.
-    pending_shell_menu: Option<&'static str>,
     /// Модальные вопросы: меню, выход, найм, увольнение, доставка.
     questions: Questions,
-    /// Каталог сейвов `<игра>/saves`; по умолчанию рядом с корнем ассетов, тесты подменяют [`Self::debug_set_saves_dir`].
-    saves_dir: std::path::PathBuf,
     /// `Scripts/interface/InventorySlots.txt`, читается один раз: оригинал держит таблицу в глобале (`dword_7111F0`), выбор [`InventoryFormImp3::ctor`] ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]).
     /// `None` до первого [`Self::inventory_layout`]; навсегда `None` (с одним [`Self::post_message`]), если таблица не загрузилась.
     inventory_slot_table: Option<crate::logic::slots::SlotTable>,

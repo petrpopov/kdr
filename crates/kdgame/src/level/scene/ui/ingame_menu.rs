@@ -6,11 +6,11 @@ impl GameScene {
     /// ≙ `sub_56B350`, всё, что делают `M` и кнопка 8 HUD. Оригинал: `MenuMgr::ic_State::set(0, …)` чистит четыре строки подсказки, `FormMgr::enter_options` паркует `OptionsDlg` как PENDING-форму (это и ставит уровень на паузу), `sub_466610(gs, 8, 1)` зажигает кнопку меню HUD. У порта `FormMgr` нет, пауза — собственная проверка [`Self::tick`] по этому полю. Режим 1 — литеральный `push 1` в `0x4651E6`, прочитанный дизассемблером (Hex-Rays печатает там `sub_4807E0(5)`, склеив `push 1` с предыдущим вызовом). Идемпотентно: второе `M` при поднятом меню не пересобирает его; у оригинала это невозможно вовсе (менеджер ввода уровня не тикается), [`Self::pump_ingame_menu`] повторяет это, глотая клавишу — защита поверх защиты.
     pub(in crate::level::scene) fn open_ingame_menu(&mut self) {
         use crate::shell::options_screen::{OptionsMode, OptionsScreenView};
-        if self.options.is_some() {
+        if self.shell.options.is_some() {
             return;
         }
         // Под концом игры меню игрока не открывается: у оригинала до `sub_56B350` дело не доходит (менеджер ввода уровня мёртв вместе с кадром `sub_402CF0`). Гейт ввода уже глотает `M`/`Esc`; это страховка поверх.
-        if self.game_ended.is_some() {
+        if self.shell.game_ended.is_some() {
             return;
         }
         // Не над занавесом скрытого движения: там текущая форма `HMForm`, менеджер ввода игровой формы не работает и `sub_56B350` недостижим, а `interface_overlay` отдаёт занавесу весь кадр — открытое здесь меню было бы невидимой модалкой.
@@ -18,7 +18,7 @@ impl GameScene {
             return;
         }
         // Диалог СТРОИТСЯ ОДИН РАЗ и паркуется при закрытии: `sub_465160` создаёт дочерний `OptionsScreen` лениво («создать, если нужно»), а `back` — `controller->slot1()`, ставящий `active := false` и ничего больше (ни `Apply`, ни `Revert`, `dirtyNew` остаётся). Поэтому у оригинала «подвигал гамму → back → снова `M`» показывает ползунок ТАМ, ГДЕ ЕГО ПОТЯНУЛИ, и следующий `ok` применит те правки. Пересборка выбрасывала всё это вместе с выбранным советом дня и открытой вкладкой.
-        let view = match self.parked_options.take() {
+        let view = match self.shell.parked_options.take() {
             Some(view) => view,
             None => {
                 let config = crate::core::config::registry_snapshot();
@@ -40,7 +40,7 @@ impl GameScene {
         for face in &assets.fonts {
             self.ensure_font(face);
         }
-        self.options = Some(view);
+        self.shell.options = Some(view);
         // Сбросить каждую клавишу, которую сцена считает ЗАЖАТОЙ — как это уже делает каскад `Esc` ступенью раньше. У оригинала такой строки нет и не нужно: `byte_70DC88[DIK]` — массив, который DirectInput держит актуальным, читает его кто-то или нет, и к закрытию меню он уже говорит то, что говорят пальцы игрока. Порт строит этот массив из СОБЫТИЙ (`PressedKeys::set`), а `Self::pump_ingame_menu` глотает события, включая ребро `Released` клавиши, зажатой к открытию меню. Без строки зажатая стрелка + `M` + отпускание стрелки оставляли `pressed` залипшим: `drive_camera_input` идёт ВЫШЕ паузы в `Self::tick`, камера ехала всё время, пока меню открыто, и после закрытия — до повторного нажатия и отпускания клавиши. Мышь ошибке не подвержена: `Self::on_event` защёлкивает `held_mouse_buttons` ДО гейта оверлея; это клавиатурная половина той же защёлки.
         self.input.pressed.clear();
         // ≙ `sub_466610(gameScreen, 8, 1)`: пара `menu` HUD горит, пока меню поднято.
@@ -52,8 +52,8 @@ impl GameScene {
 
     /// ≙ хвост `FormMgr::pump`, снимающий оверлей, плюс `GameForm::on_enter` (`sub_56F9F0`), чьё первое действие — `sub_466610(gs, 8, 0)`.
     pub(in crate::level::scene) fn close_ingame_menu(&mut self) {
-        // Паркуется, а не сбрасывается (см. [`Self::open_ingame_menu`]): `self.options` остаётся флагом «диалог ПОДНЯТ», который читают все; здесь объект только отодвигается.
-        self.parked_options = self.options.take();
+        // Паркуется, а не сбрасывается (см. [`Self::open_ingame_menu`]): `self.shell.options` остаётся флагом «диалог ПОДНЯТ», который читают все; здесь объект только отодвигается.
+        self.shell.parked_options = self.shell.options.take();
         // Вопрос ушёл вместе с меню — «чей это был вопрос» (`resave`) тоже.
         self.questions.menu = None;
         if let Some(hud) = self.hud.as_mut() {
@@ -66,7 +66,7 @@ impl GameScene {
     pub(in crate::level::scene) fn open_end_of_game_dialog(&mut self) {
         use crate::shell::options_screen::{OptionsMode, OptionsScreenView};
         let config = crate::core::config::registry_snapshot();
-        self.parked_options = None;
+        self.shell.parked_options = None;
         let Some(mut view) = OptionsScreenView::open(&self.assets, OptionsMode::LoadOnly, &config)
         else {
             // Экран не собрался (нет `OptionsScreen.txt`): флаг всё равно поднят, уровень замер; окно нечем показать — то же «честное обеднение», что у [`Self::open_ingame_menu`].
@@ -87,7 +87,7 @@ impl GameScene {
         // HiDPI: раскладка диалога — в логическом холсте.
         let (width, height) = self.ui_canvas_i32();
         view.layout(width, height);
-        self.options = Some(view);
+        self.shell.options = Some(view);
     }
 
     /// ≙ «снос `GameScreen` → главное меню»: уровень уходит целиком, остаётся форма меню. Тот же хвост, что у «да» в вопросах выхода (`sub_4654D0` → родителя `GameScreen`); зовётся из трёх мест: «да» в вопросе `exit`, `Esc` и `ok` режима 2 ([`Self::pump_ingame_menu`]).
@@ -133,8 +133,8 @@ impl GameScene {
 
     /// Перечитать строки слотов в ОТКРЫТУЮ панель сейвов. Меню закрыто (`options` нет) — делать нечего: перечитывание случится при открытии.
     pub(in crate::level::scene) fn refresh_save_slots(&mut self) {
-        let rows = crate::logic::saves::slot_rows(&self.saves_dir, &self.assets);
-        if let Some(view) = self.options.as_mut() {
+        let rows = crate::logic::saves::slot_rows(&self.shell.saves_dir, &self.assets);
+        if let Some(view) = self.shell.options.as_mut() {
             view.refresh_save_slots(rows.to_vec());
         }
     }
@@ -143,7 +143,7 @@ impl GameScene {
     pub(in crate::level::scene) fn perform_ui_save(&mut self, slot: crate::logic::saves::SaveSlot) {
         match self.snapshot() {
             Ok(data) => {
-                let path = crate::logic::saves::slot_path(&self.saves_dir, slot);
+                let path = crate::logic::saves::slot_path(&self.shell.saves_dir, slot);
                 match crate::logic::saves::save_to_file(path, &data) {
                     Ok(()) => {
                         // `str_res` здесь недоступен (метод trait-impl ScriptWorld): читается та же таблица напрямую.
@@ -171,7 +171,7 @@ impl GameScene {
         &mut self,
         slot: crate::logic::saves::SaveSlot,
     ) -> SceneCmd {
-        let path = crate::logic::saves::slot_path(&self.saves_dir, slot);
+        let path = crate::logic::saves::slot_path(&self.shell.saves_dir, slot);
         match crate::logic::saves::load_from_file(path) {
             Ok(data) => {
                 self.close_ingame_menu();
@@ -185,7 +185,7 @@ impl GameScene {
                 ))
             }
             Err(error) => {
-                if let Some(view) = self.options.as_mut() {
+                if let Some(view) = self.shell.options.as_mut() {
                     view.set_saveload_error(error.to_string());
                 }
                 SceneCmd::Redraw
@@ -195,14 +195,14 @@ impl GameScene {
 
     /// F5 (DIK `0x3F`, `0x70DBC7`) — квиксейв (`sub_465200(shell, 0, 1)`). Слот записи — более СТАРЫЙ из `save0`/`save1` по mtime (`saves::quick_save_target`, ≙ `sub_4649F0`), подпись записи — `os_quicksave`; быстрого слота-файла у оригинала нет, после записи слот становится «свежее». Гейта «мир осел» нет (см. [`Self::perform_ui_save`]).
     pub(in crate::level::scene) fn quicksave(&mut self) {
-        let slot = crate::logic::saves::quick_save_target(&self.saves_dir);
+        let slot = crate::logic::saves::quick_save_target(&self.shell.saves_dir);
         self.perform_ui_save(slot);
     }
 
     /// F9 (DIK `0x43`, `0x70DBCB`) — квиклоад (`sub_465200(shell, 0, 0)`). Источник — более СВЕЖИЙ из `save0`/`save1` (`saves::quick_load_source`): после F5 это только что записанный слот. Файл читается сразу: отказ — строка в ленту, мир жив; успех — тот же снос уровня, что у кнопки «загрузить».
     pub(in crate::level::scene) fn quickload(&mut self) -> SceneCmd {
-        let slot = crate::logic::saves::quick_load_source(&self.saves_dir);
-        let path = crate::logic::saves::slot_path(&self.saves_dir, slot);
+        let slot = crate::logic::saves::quick_load_source(&self.shell.saves_dir);
+        let path = crate::logic::saves::slot_path(&self.shell.saves_dir, slot);
         match crate::logic::saves::load_from_file(path) {
             Ok(data) => {
                 self.input.captured = false;
@@ -311,7 +311,7 @@ impl GameScene {
                 ..
             } => {
                 // В режиме 2 `Esc` — не «закрыть и вернуться» (игра кончена, возвращаться некуда), а «снос `GameScreen` → главное меню».
-                if self.game_ended.is_some() {
+                if self.shell.game_ended.is_some() {
                     return Some(self.switch_to_main_menu());
                 }
                 self.close_ingame_menu();
@@ -330,7 +330,7 @@ impl GameScene {
                 let mut config = crate::core::config::registry()
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let Some(view) = self.options.as_mut() else {
+                let Some(view) = self.shell.options.as_mut() else {
                     drop(config);
                     return Some(SceneCmd::Continue);
                 };
@@ -353,7 +353,7 @@ impl GameScene {
                     }
                     // `ok` панели в стратегии ЗАПИСИ. Занятый слот сначала спрашивает (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`), пустой пишется сразу; обе ветки остаются в меню.
                     OptionsOutcome::SaveSlot(slot) => {
-                        if saves::slot_path(&self.saves_dir, slot).is_file() {
+                        if saves::slot_path(&self.shell.saves_dir, slot).is_file() {
                             self.open_ingame_question("mm_resaving", Some(slot));
                         } else {
                             self.perform_ui_save(slot);

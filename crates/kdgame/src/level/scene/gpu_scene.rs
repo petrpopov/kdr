@@ -17,10 +17,10 @@ impl GpuScene for GameScene {
         // ≙ ветка вложенного цикла `sub_46BCE0`: пока сюжетный ролик на экране, кадровая функция уровня не выполняется вовсе
         // (цикл оригинала живёт внутри start-вызова акта). Тикается только плёнка; доиграла — оверлей снимается, тема возвращается,
         // этот же кадр идёт обычной веткой. Выше ветки конца игры: `movie(add_final)` поднимается ДО `wingame`, встать должен весь уровень.
-        if let Some(film) = self.movie.as_mut() {
+        if let Some(film) = self.shell.movie.as_mut() {
             film.tick(dt, ctx);
             if film.is_done() {
-                self.movie = None;
+                self.shell.movie = None;
                 self.resume_level_theme();
             } else {
                 self.update_listener();
@@ -29,14 +29,14 @@ impl GpuScene for GameScene {
             }
         }
         // Настройки, изменённые внутриигровым меню, доезжают до этого уровня.
-        // ⛔ Выше паузы (`self.options.is_some()`): ползунок гаммы обязан светлить картинку во время таскания (`sub_4ACDA0` грузит рампу в железо на каждом изменении виджета).
+        // ⛔ Выше паузы (`self.shell.options.is_some()`): ползунок гаммы обязан светлить картинку во время таскания (`sub_4ACDA0` грузит рампу в железо на каждом изменении виджета).
         self.refresh_live_settings();
         // ≙ ветка ФЛАГА конца игры в `sub_46B900` (`[ДИЗ 0x46bb16, 0x46bb1c: call 0x5c37f0,
         // 0x46bb21, 0x46bb2c]`): флаг поднят — `sub_402CF0` не зовётся при любом состоянии окна (у
         // оригинала мертво всё из `sub_402CF0`); остаются рендер, очистка звука и тик очереди актов
         // (`[ДИЗ 0x46bb2c: call 0x5c2060; 0x46bb33; 0x46bb35: call 0x5c2750]`). Отсюда `cancel`
         // режима 2; выше паузы меню и камеры.
-        if self.game_ended.is_some() {
+        if self.shell.game_ended.is_some() {
             self.pump_campaign(dt.as_secs_f32());
             self.update_listener();
             self.sound.reap();
@@ -73,7 +73,7 @@ impl GpuScene for GameScene {
         // замерзает); мир под рамкой 471×420 живой (`OptionsScreen` кадр не чистит). ОТСТУПЛЕНИЕ 2:
         // `update_listener`/`sound.reap` идут: при открытии меню
         // `sub_522510`/`sub_522520`/`sub_522560` не зовутся.
-        if self.options.is_some() {
+        if self.shell.options.is_some() {
             self.update_listener();
             self.sound.reap();
             return SceneCmd::Redraw;
@@ -142,12 +142,12 @@ impl GpuScene for GameScene {
         self.sound.pump_cycled_chatter(now);
         // ≙ `sub_583630`: ствол нужного калибра оказался в активной руке — тело говорит об этом один раз.
         self.check_weapon_voices();
-        // Отложенная смена сцены на форму меню ([`Self::pending_shell_menu`]): `wingame` просит `off_6F28AC` = `CreditsMenu` ([`Self::end_game`]), но из тика очереди сцену не заменить (контракт §6).
+        // Отложенная смена сцены на форму меню ([`ShellState::pending_menu`]): `wingame` просит `off_6F28AC` = `CreditsMenu` ([`Self::end_game`]), но из тика очереди сцену не заменить (контракт §6).
         if let Some(command) = self.serve_pending_shell_menu() {
             return command;
         }
         // `level(X)` во время очереди актов на ЭТОЙ сцене паркуется (`Self::pending_level_change`) и исполняется в самом конце кадра, где сцене можно заменить себя. `take()` — чтобы не грузить сломанное назначение каждый кадр.
-        if let Some(destination) = self.pending_level_change.take() {
+        if let Some(destination) = self.shell.pending_level_change.take() {
             return self.go_to_named_level(&destination, ctx.present.as_deref_mut());
         }
         // Победный снос уровня: `wingame` просит `off_6F28AC` = `CreditsMenu` ([`Self::end_game`]), из тика очереди сцену не сменить — исполняем здесь.
@@ -201,7 +201,7 @@ impl GpuScene for GameScene {
     /// колонка мертва (так же `C` = `sub_56AE20`, не приседание, `,`/`/` не переставлены).
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
         // Пока играет сюжетный ролик, ввод читает только он (Space — следующий клип, Esc — вся очередь, мышь — клип). Выше защёлок: цикл оригинала уровню управления не отдаёт, защёлкнутое под плёнкой нажатие не должно выстрелить после неё.
-        if let Some(film) = self.movie.as_mut() {
+        if let Some(film) = self.shell.movie.as_mut() {
             return film.on_event(event, ctx);
         }
         // Рёбра кнопок мыши защёлкиваются для жестов `sub_402CF0` ДО match: жесты камеры и тактический клик — два прочтения одного события.
@@ -257,7 +257,7 @@ impl GpuScene for GameScene {
         if let UiEvent::RelativeMouseMotion { delta } = event {
             let (x, y) = delta;
             if x.is_finite() && y.is_finite() {
-                let overlay = self.options.is_some();
+                let overlay = self.shell.options.is_some();
                 if self.input.captured {
                     if !overlay {
                         // Игрок держит камеру — `Self::suspend_camera_take`.
@@ -305,7 +305,7 @@ impl GpuScene for GameScene {
             return SceneCmd::Redraw;
         }
         // Внутриигровое меню — ОТЛОЖЕННАЯ форма (`sub_54F6E0`): пока оно открыто, менеджер ввода уровня не тикает; каждое событие сначала идёт оверлею, до уровня доходят только оконные (размер, фокус, закрытие).
-        if self.options.is_some() {
+        if self.shell.options.is_some() {
             if let Some(command) = self.pump_ingame_menu(&event) {
                 return command;
             }
@@ -313,7 +313,7 @@ impl GpuScene for GameScene {
         // Под флагом конца игры менеджер ввода уровня не тикается: `sub_402CF0` мёртв ([`GpuScene::tick`], ветка флага). Всё, что не событие ОКНА, глотается (ни клавиша, ни клик, ни `Esc`-каскад).
         // Окно режима 2 обслужено насосом выше; после `cancel` этот же гейт держит замерший уровень, как ветка флага `sub_46B900`.
         // События окна идут дальше: `Focused(false)` снимает залипшие защёлки (массив held-клавиш строится из событий, у оригинала его держит DirectInput), `Close` — `Quit`, `CursorPosition` ведёт собственный курсор.
-        if self.game_ended.is_some() {
+        if self.shell.game_ended.is_some() {
             match event {
                 UiEvent::Resized { .. }
                 | UiEvent::ScaleFactorChanged { .. }
@@ -789,7 +789,7 @@ impl GpuScene for GameScene {
                 self.armed_screen_button = None;
                 // ⛔ И оверлеи-диалоги со своим нажатием: `Released` уходит в окно, получившее фокус, и кнопка осталась бы вдавленной. `pump_ingame_menu` пропускает события фокуса сюда намеренно.
                 if let Some((x, y)) = self.input.cursor_screen {
-                    if let Some(view) = self.options.as_mut() {
+                    if let Some(view) = self.shell.options.as_mut() {
                         let config = crate::core::config::registry()
                             .lock()
                             .unwrap_or_else(|error| error.into_inner());
@@ -917,14 +917,14 @@ impl GpuScene for GameScene {
             .and_then(|index| self.drawn_body(index));
         // Собирается здесь по той же причине заимствования: `&mut self.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
         // Пока играет сюжетный ролик, интерфейсного слоя НЕТ — есть один непрозрачный лист плёнки на весь кадр (≡ рисующий своим кодом Bink оригинала, `sub_46BCE0`). Снимается до займа `&mut self` ниже, из поля оверлея.
-        let film_frame = self.movie.as_mut().map(|film| film.render(ctx));
+        let film_frame = self.shell.movie.as_mut().map(|film| film.render(ctx));
         let interface_overlay = match film_frame {
             // HiDPI: оба слоя в логическом холсте; умножение квадов — в ui_pass.
             Some(canvas) => movie_frame_ui(&canvas, ui_w, ui_h),
             None => self.interface_overlay(ui_w, ui_h),
         };
         // Читается вместе с оверлеем (борроу-чекер). Под плёнкой всегда занавес: кадр уровня под ней выбрасывается, как `sub_474CC0` выбрасывает свой.
-        let curtain = self.movie.is_some() || self.forms.clears_the_frame(self.screens);
+        let curtain = self.shell.movie.is_some() || self.forms.clears_the_frame(self.screens);
         // Спрайты живых событийных эффектов на этот кадр (снимок до заимствования GPU); симуляцию двигает `EffectManager::tick` в `Self::tick`.
         let mut event_sprites = self.effects.sprites_by_material(self.clock_seconds);
         event_sprites.extend(self.selection_ring_sprites());
@@ -1116,7 +1116,7 @@ impl Scene for DiagnosticScene {
 
 /// Кадр сюжетного ролика как интерфейсный слой: ОДИН непрозрачный quad на весь кадр окна с сохранением пропорций ([`VideoWidget::fit`]: ролики шипнуты и 4:3, и 2:1), поверх занавеса.
 /// Текстура ЭФЕМЕРНАЯ ([`super::ui_pass::EPHEMERAL_KEY_PREFIX`]): контент свой каждый кадр, слот кеша один — иначе плеер застрял бы на первом кадре.
-/// Не общий путь «CPU-канвас на GPU-сцену»: такой слой у уровня один — плёнка в [`GameScene::movie`].
+/// Не общий путь «CPU-канвас на GPU-сцену»: такой слой у уровня один — плёнка в [`ShellState::movie`].
 pub(in crate::level::scene) fn movie_frame_ui(
     canvas: &Canvas,
     width: u32,

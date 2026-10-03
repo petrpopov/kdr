@@ -668,9 +668,9 @@ impl GameScene {
         }
     }
 
-    /// Исполнить отложенную смену сцены на форму меню ([`Self::pending_shell_menu`]), если запрошена: `[ДИЗ]` такт 2 `WinGameAct` делает `sub_47B240(sub_403D20(), off_6F28AC)` — снос уровня уходом на `CreditsMenu`. `None` — запроса нет.
+    /// Исполнить отложенную смену сцены на форму меню ([`ShellState::pending_menu`]), если запрошена: `[ДИЗ]` такт 2 `WinGameAct` делает `sub_47B240(sub_403D20(), off_6F28AC)` — снос уровня уходом на `CreditsMenu`. `None` — запроса нет.
     pub(in crate::level::scene) fn serve_pending_shell_menu(&mut self) -> Option<SceneCmd> {
-        let form = self.pending_shell_menu.take()?;
+        let form = self.shell.pending_menu.take()?;
         self.input.captured = false;
         self.input.pressed.clear();
         Some(SceneCmd::Switch(SceneNode::Canvas(Box::new(

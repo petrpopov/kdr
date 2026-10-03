@@ -236,7 +236,7 @@ impl GameScene {
         if width <= 0 || height <= 0 {
             return;
         }
-        if let Some(view) = self.options.as_mut() {
+        if let Some(view) = self.shell.options.as_mut() {
             view.layout(width, height);
         }
         if let Some(menu) = self.questions.menu.as_mut() {

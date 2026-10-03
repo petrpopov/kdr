@@ -211,7 +211,7 @@ fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu
         "the first Escape must not have left the level"
     );
     assert!(
-        scene.options.is_none(),
+        scene.shell.options.is_none(),
         "the first Escape must NOT have opened the menu -- the selection came first"
     );
 
@@ -221,13 +221,16 @@ fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu
         "with nothing left to clear, a second Escape opens the menu -- it does not leave"
     );
     assert!(!matches!(second, SceneCmd::Switch(_)));
-    assert!(scene.options.is_some(), "the second Escape opens the menu");
+    assert!(
+        scene.shell.options.is_some(),
+        "the second Escape opens the menu"
+    );
     assert_eq!(scene.level_name, "h_house");
 
     // Третий закрывает снова (`sub_54F770`: весь покадровый тик оверлея — «Esc нажат → controller->slot1()»).
     let third = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert!(matches!(third, SceneCmd::Redraw));
-    assert!(scene.options.is_none());
+    assert!(scene.shell.options.is_none());
 }
 
 // Отказная картинка ходового курсора (CT_CANNOTMOVE).

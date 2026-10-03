@@ -89,7 +89,7 @@ impl GameScene {
         }
         let down = self.input.mouse.left;
         let (x, y) = (position.0 as i32, position.1 as i32);
-        if let Some(view) = self.options.as_mut() {
+        if let Some(view) = self.shell.options.as_mut() {
             // ⛔ Замок реестра отпускается ВНУТРИ блока, до того как на сцене выполнится что-то ещё, — правило нереентрантности, как у соседних обработчиков мыши.
             let config = crate::core::config::registry()
                 .lock()

@@ -250,7 +250,7 @@ impl GameScene {
         ])
     }
 
-    /// Шов headless-прогона: прямоугольник виджета по имени БЕЗ имени листа — сначала открытый оверлей меню ([`Self::options`], он НАД всем, [`Self::interface_overlay`]), затем HUD (его лист в [`Hud::screen`]), затем открытый поверх экран: порядок отвечает на «клик по кнопке с таким именем» (оверлей снизу вверх — меню, HUD, экран). Оверлей опрошен ПЕРВЫМ: окно режима 2 рисуется поверх HUD и любого экрана, и `click ui cancel` сценария должен попасть в его `cancel`, а не в чей-то виджет под ним. `None` — виджета не знает никто.
+    /// Шов headless-прогона: прямоугольник виджета по имени БЕЗ имени листа — сначала открытый оверлей меню ([`ShellState::options`], он НАД всем, [`Self::interface_overlay`]), затем HUD (его лист в [`Hud::screen`]), затем открытый поверх экран: порядок отвечает на «клик по кнопке с таким именем» (оверлей снизу вверх — меню, HUD, экран). Оверлей опрошен ПЕРВЫМ: окно режима 2 рисуется поверх HUD и любого экрана, и `click ui cancel` сценария должен попасть в его `cancel`, а не в чей-то виджет под ним. `None` — виджета не знает никто.
     #[doc(hidden)]
     pub fn debug_interface_widget_rect(
         &mut self,
@@ -258,7 +258,7 @@ impl GameScene {
         width: i32,
         height: i32,
     ) -> Option<[i32; 4]> {
-        if let Some(view) = self.options.as_mut() {
+        if let Some(view) = self.shell.options.as_mut() {
             if let Some(rect) = view.visible_button_rect(widget, width, height) {
                 return Some(rect);
             }

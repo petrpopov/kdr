@@ -48,8 +48,8 @@ impl GameScene {
         use crate::level::hud::HudHit;
 
         let gated = self.screens.current_name().is_some()
-            || self.options.is_some()
-            || self.movie.is_some()
+            || self.shell.options.is_some()
+            || self.shell.movie.is_some()
             || self.questions.menu.is_some()
             || self.questions.exit.is_some()
             || self.questions.recruit.is_some()

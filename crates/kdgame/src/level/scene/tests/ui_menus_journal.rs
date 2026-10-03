@@ -213,7 +213,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     // Сторона два: та же клавиша, зажатая через открытие меню.
     scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
     scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
-    assert!(scene.options.is_some(), "`M` opens the menu");
+    assert!(scene.shell.options.is_some(), "`M` opens the menu");
     let under_menu = scene.rig.camera.pose();
     scene.tick(frame, &mut ctx);
     scene.tick(frame, &mut ctx);
@@ -226,7 +226,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     // Отпускание попадает на оверлей и съедается — это и оставляло клавишу залипшей. Затем `Esc` закрывает меню, и уровень снова живой.
     scene.on_event(key_event(KeyCode::ArrowUp, false), &mut ctx);
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert!(scene.options.is_none(), "`Esc` closes the menu");
+    assert!(scene.shell.options.is_none(), "`Esc` closes the menu");
     let after_close = scene.rig.camera.pose();
     scene.tick(frame, &mut ctx);
     scene.tick(frame, &mut ctx);
@@ -258,7 +258,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     scene.set_clock_seconds(0.0);
     // Открывается ДО включения `autoturn` нарочно: `autoturn` отдаёт ход игрока компьютерной стороне, а компьютерный ход поднимает занавес скрытого движения, над которым `open_ingame_menu` не открывается вовсе.
     scene.open_ingame_menu();
-    assert!(scene.options.is_some());
+    assert!(scene.shell.options.is_some());
     scene.autoturn = true;
     let frozen_turns = scene.turn_counter;
 
@@ -295,12 +295,12 @@ fn the_back_button_closes_the_menu_and_returns_to_the_level() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.open_ingame_menu();
-    assert!(scene.options.is_some());
+    assert!(scene.shell.options.is_some());
 
     let command = click_interface(&mut scene, &mut ctx, BACK_BUTTON.0, BACK_BUTTON.1);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(!matches!(command, SceneCmd::Switch(_)));
-    assert!(scene.options.is_none(), "`back` closes the menu");
+    assert!(scene.shell.options.is_none(), "`back` closes the menu");
     assert_eq!(scene.level_name, "h_house", "and stays on the level");
 }
 
@@ -327,6 +327,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
     );
     assert!(
         scene
+            .shell
             .options
             .as_ref()
             .expect("the menu is up")
@@ -337,6 +338,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
     scene.on_event(at(x + 1, y), &mut ctx);
     assert!(
         scene
+            .shell
             .options
             .as_ref()
             .expect("the menu is up")
@@ -347,7 +349,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(!matches!(command, SceneCmd::Switch(_)));
     assert!(
-        scene.options.is_none(),
+        scene.shell.options.is_none(),
         "`back` closes the menu after a tremor"
     );
     assert_eq!(scene.level_name, "h_house", "and stays on the level");
@@ -361,6 +363,7 @@ fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
     scene.open_ingame_menu();
     // `marks` (запись 0) — чекбокс на вкладке, на которой диалог открывается; переключаем без `ok`.
     let rect = scene
+        .shell
         .options
         .as_ref()
         .expect("the menu is up")
@@ -371,24 +374,26 @@ fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
         let mut config = crate::core::config::registry()
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let view = scene.options.as_mut().expect("the menu is up");
+        let view = scene.shell.options.as_mut().expect("the menu is up");
         view.on_mouse_move(x, y, false, &config);
         view.on_mouse_down(x, y, &mut config);
         view.on_mouse_up(x, y, &mut config);
     }
     let staged = scene
+        .shell
         .options
         .as_ref()
         .expect("the menu is up")
         .staged_value(0);
 
     scene.close_ingame_menu();
-    assert!(scene.options.is_none(), "the dialog is down...");
-    assert!(scene.parked_options.is_some(), "...but not destroyed");
+    assert!(scene.shell.options.is_none(), "the dialog is down...");
+    assert!(scene.shell.parked_options.is_some(), "...but not destroyed");
 
     scene.open_ingame_menu();
     assert_eq!(
         scene
+            .shell
             .options
             .as_ref()
             .expect("the menu is up again")
@@ -397,7 +402,7 @@ fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
         "⛔ the staged edit survives `back`: a rebuilt dialog would read the registry again"
     );
     assert!(
-        scene.parked_options.is_none(),
+        scene.shell.parked_options.is_none(),
         "the parked object was taken, not cloned -- there is exactly ONE dialog"
     );
 }
@@ -420,7 +425,7 @@ fn a_press_dragged_off_the_back_button_closes_nothing() {
     // Собственный левый верхний угол диалога: внутри рамки, ни на одной кнопке.
     scene.on_event(at(170, 96), &mut ctx);
     scene.on_event(mouse_event(false), &mut ctx);
-    let menu_state = if scene.options.is_some() {
+    let menu_state = if scene.shell.options.is_some() {
         "open"
     } else {
         "closed"
@@ -458,7 +463,7 @@ fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
         scene.questions.menu.is_none(),
         "«нет» dismisses the question"
     );
-    assert!(scene.options.is_some(), "...and leaves the menu open");
+    assert!(scene.shell.options.is_some(), "...and leaves the menu open");
     assert_eq!(scene.level_name, "h_house");
 }
 
@@ -479,7 +484,10 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
         scene.questions.menu.is_some(),
         "`exit` asks mm_exitfromgame"
     );
-    assert!(scene.options.is_some(), "the menu is still underneath");
+    assert!(
+        scene.shell.options.is_some(),
+        "the menu is still underneath"
+    );
     assert_eq!(scene.level_name, "h_house");
 
     // 2. `no` снимает вопрос и возвращает мышь меню.
@@ -489,7 +497,7 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
         scene.questions.menu.is_none(),
         "`no` dismisses the question"
     );
-    assert!(scene.options.is_some(), "...and leaves the menu open");
+    assert!(scene.shell.options.is_some(), "...and leaves the menu open");
     assert_eq!(scene.level_name, "h_house", "the level was not left");
 
     // 3. `yes` — единственное, что уходит с уровня вовсе.
@@ -500,7 +508,7 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
         matches!(command, SceneCmd::Switch(SceneNode::Canvas(_))),
         "`yes` ≙ OptionsScreen+160 := 1 -> GameScreen slot 12 -> tear the level down"
     );
-    assert!(scene.options.is_none());
+    assert!(scene.shell.options.is_none());
     assert!(scene.questions.menu.is_none());
 }
 
@@ -533,12 +541,15 @@ fn the_menu_question_answers_to_y_and_n() {
             "{code:?} must be swallowed"
         );
         assert!(scene.questions.menu.is_some(), "{code:?} must not answer");
-        assert!(scene.options.is_some(), "{code:?} must not close the menu");
+        assert!(
+            scene.shell.options.is_some(),
+            "{code:?} must not close the menu"
+        );
     }
     let command = scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(scene.questions.menu.is_none(), "`N` ≙ `+0x60 := 0`");
-    assert!(scene.options.is_some(), "...и меню осталось открытым");
+    assert!(scene.shell.options.is_some(), "...и меню осталось открытым");
     assert_eq!(scene.level_name, "h_house");
 
     // 2. `Y` — то же, что клик по `yes`: `OptionsScreen+160 := 1`, уровень снесён.
@@ -549,7 +560,7 @@ fn the_menu_question_answers_to_y_and_n() {
         matches!(command, SceneCmd::Switch(SceneNode::Canvas(_))),
         "`Y` ≙ `+0x60 := 1` -> GameScreen slot 12 -> tear the level down"
     );
-    assert!(scene.options.is_none());
+    assert!(scene.shell.options.is_none());
     assert!(scene.questions.menu.is_none());
 }
 
@@ -649,7 +660,7 @@ fn a_shift_release_under_the_ingame_menu_does_not_stick() {
 
     // `M` (DIK `0x32`): меню поверх уровня.
     scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
-    assert!(scene.options.is_some(), "`M` opens the in-game menu");
+    assert!(scene.shell.options.is_some(), "`M` opens the in-game menu");
 
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
     assert!(
