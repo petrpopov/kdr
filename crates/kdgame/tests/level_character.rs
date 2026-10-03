@@ -7,6 +7,7 @@
 //! or `kdgame::logic::spawn_runtime::populate` directly) and always runs.
 
 mod common;
+use crate::common::gpu::test_device;
 use crate::common::{corpus_available, game_dir, maps_dir};
 use kdgame::level::gpu::GpuLevel;
 use kdgame::level::scene::GameScene;
@@ -36,31 +37,6 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// and arms 6 of them -- it stopped being a dedup showcase when the loader stopped seating
 /// EMPTY-phase rows, which are `spawnz`'s alone (`level::scene::load_population`'s own doc).
 const DEDUP_LEVEL: &str = "prison";
-
-fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    pollster::block_on(async {
-        let instance = wgpu::Instance::default();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-            })
-            .await?;
-        adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("level-character"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: adapter.limits(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
-            .await
-            .ok()
-    })
-}
 
 /// Whether `point` lies within `obb` (any orientation), with a small `margin` for float slop --
 /// used to check a body's world placement genuinely lands inside the level's own bounds (mutation

@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+pub mod gpu;
 pub mod paths;
 pub mod shipped_corpus;
 

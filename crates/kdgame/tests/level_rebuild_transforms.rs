@@ -20,6 +20,7 @@
 //! место, и пересборка теряла их ровно так же. Второй тест этого файла сторожит стойку.
 
 mod common;
+use crate::common::gpu::test_device;
 use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -44,31 +45,6 @@ struct SilentPlayer;
 
 impl SoundPlayer for SilentPlayer {
     fn play_oneshot(&self, _path: &std::path::Path) {}
-}
-
-fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    pollster::block_on(async {
-        let instance = wgpu::Instance::default();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-            })
-            .await?;
-        adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("level-rebuild-transforms"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: adapter.limits(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
-            .await
-            .ok()
-    })
 }
 
 /// Один настоящий кадр сцены — тот же `GpuScene::render`, что зовёт оконный драйвер.

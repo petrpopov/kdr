@@ -6,6 +6,7 @@
 //! convention `level_character.rs` uses, since this is the same kind of real-device gate.
 
 mod common;
+use crate::common::gpu::test_device;
 use crate::common::{corpus_available, game_dir, maps_dir};
 use std::fs;
 use std::rc::Rc;
@@ -26,31 +27,6 @@ use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-
-fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    pollster::block_on(async {
-        let instance = wgpu::Instance::default();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-            })
-            .await?;
-        adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("level-shadows"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: adapter.limits(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
-            .await
-            .ok()
-    })
-}
 
 fn test_camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

@@ -82,6 +82,9 @@ opt-level = 3
 [profile.dev.package.mll_core]
 opt-level = 3
 
+[profile.dev.package.kdgame]
+opt-level = 1
+
 [profile.release]
 opt-level = 3
 lto = true

@@ -7,6 +7,7 @@
 //! Skips silently when the corpus is not mounted or no wgpu adapter exists.
 
 mod common;
+use crate::common::gpu::test_device;
 use crate::common::{game_dir, maps_dir};
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{
@@ -41,31 +42,6 @@ fn capture_floor_visibility() -> FloorVisibility {
         Ok("ground") => FloorVisibility::GroundOnly,
         _ => FloorVisibility::All,
     }
-}
-
-fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    pollster::block_on(async {
-        let instance = wgpu::Instance::default();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-            })
-            .await?;
-        adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("level-capture"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: adapter.limits(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
-            .await
-            .ok()
-    })
 }
 
 fn blend_label(blend: BlendMode) -> String {
