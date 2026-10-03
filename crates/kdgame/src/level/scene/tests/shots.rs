@@ -2,27 +2,16 @@
 
 use super::*;
 
-/// 2026-08-14 ≙ `EntityShootManager` (`sub_5AE2E0`): `0x5AE327 push 1` / `0x5AE332 call
-/// 0x516A10` — **the trigger fires the ACTIVE item, and refuses outright when that item is not
-/// a weapon.**
-///
-/// Two things one test can pin and two mutants it kills:
-/// * the active item is a grenade → no shot at all (not "shoot with the hands anyway");
-/// * the active item is a weapon in the BACKPACK → the shot happens and the rounds leave THAT
-///   magazine, while the gun in the hands keeps every round it had.
-///
-/// On `prison` rather than `h_house`: the search below needs a body whose hands hold a real
-/// inventory weapon and whose backpack has room, and `h_house` at phase 0 arms only `player`
-/// and five `controller`s (see
-/// [`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]'s own doc).
+/// ≙ `EntityShootManager` (`sub_5AE2E0`): `0x5AE327 push 1` / `0x5AE332 call 0x516A10` — спуск стреляет АКТИВНЫМ предметом и отказывает, если он не оружие.
+/// Фиксирует два факта: активный предмет — граната → выстрела нет (не «стрелять руками»); активный — оружие в РЮКЗАКЕ → магазин списывается ИМЕННО у него, оружие в руках сохраняет все патроны.
+/// На `prison`, не `h_house`: нужно тело с настоящим оружием в руках и местом в рюкзаке, а `h_house` на фазе 0 вооружает лишь `player` и пятерых `controller` ([`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
     let mut scene = real_level("prison");
-    // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
+    // `R4a1`: перебор по НОМЕРАМ тел, а не по длине списка с дырами.
     let numbers: Vec<usize> = scene.body_numbers().collect();
-    // The same search the other shot tests use: any pair the factory accepts, from a body
-    // holding a real inventory weapon.
+    // Тот же поиск, что у других тестов выстрела: любая пара, которую принимает фабрика, от тела с настоящим оружием в инвентаре.
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
         if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
@@ -40,9 +29,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
             scene.body_mut(shooter).current_mp = Some(500);
             let fired = scene.fire_between(shooter, target);
             scene.debug_finish_shot();
-            // Формула стала настоящей, и выстрел может УБИТЬ цель — умершее тело
-            // уходит с карты (`retire_dead_body`), а хвост теста читает `body(target)`. Пара
-            // годится, только если цель пережила пробный выстрел.
+            // Выстрел может УБИТЬ цель — умершее тело уходит с карты (`retire_dead_body`), а хвост читает `body(target)`: пара годится, только если цель пережила пробный выстрел.
             if fired && scene.try_body(target).is_some() {
                 scene.body_mut(target).health = full;
                 pair = Some((shooter, target));
@@ -55,8 +42,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
     let (hands_slot, _) = carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
         .expect("the search only accepted a body with an inventory weapon");
 
-    // A grenade and a SECOND weapon in the backpack, so "the hands" and "the active item" can
-    // disagree.
+    // Граната и ВТОРОЕ оружие в рюкзаке, чтобы «руки» и «активный предмет» могли разойтись.
     let grenade_slot = scene
         .body_mut(shooter)
         .inventory
@@ -83,14 +69,8 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
         100
     ));
 
-    // 1. Active item = the grenade: no shot, and no round leaves the gun in the hands.
-    //
-    // Asserted on `sub_516A10(inv, 1)` itself rather than on `fire_between`'s boolean: with a
-    // THROWABLE active item that entry point takes the throw branch instead
-    // (`Self::throw_item_slot_of` ≙ `sub_516A10(inv, 772)`, see `fire_between`'s own comment),
-    // so its answer says whether the grenade FLEW, not whether the gun fired. What this half
-    // pins is that the gun cannot fire at all while the cursor stands on the grenade -- which
-    // is what `0x5AE327 push 1` makes true -- and that the magazine below proves it.
+    // 1. Активный предмет — граната: выстрела нет, патроны ствола в руках не тратятся. Проверяется `sub_516A10(inv, 1)` напрямую, а не булев ответ `fire_between`: при метательном активном предмете тот идёт в ветку броска (`Self::throw_item_slot_of` ≙ `sub_516A10(inv, 772)`) и отвечает, ПОЛЕТЕЛА ли граната.
+    // Эта половина фиксирует, что пока курсор стоит на гранате, ствол не стреляет вовсе (так делает `0x5AE327 push 1`), и магазин ниже это доказывает.
     scene.body_mut(shooter).fast_access = true;
     scene.body_mut(shooter).fast_access_slot = Some(grenade_slot);
     scene.body_mut(shooter).current_mp = Some(500);
@@ -101,8 +81,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
     );
     scene.fire_between(shooter, target);
     scene.debug_finish_shot();
-    // Контрольный выстрел теперь бьёт по-настоящему и может убить цель; умершее
-    // тело уходит с карты, восстанавливать нечего.
+    // Контрольный выстрел бьёт по-настоящему и может убить цель; умершее тело уходит с карты, восстанавливать нечего.
     if scene.try_body(target).is_some() {
         scene.body_mut(target).health = full;
     }
@@ -112,12 +91,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
         "a refused shot spends nothing"
     );
 
-    // Контрольный бросок гранаты из ветки 1 теперь РЕАЛЬНО взрывается и может
-    // убить цель — умершее тело уходит с карты. Для второй ветки нужна ЖИВАЯ цель с чистой
-    // линией огня: перебираем, как это делает search-цикл, пробным выстрелом из того же
-    // рюкзачного ствола.
-    // Пробные выстрелы перевыбора идут из РЮКЗАЧНОГО ствола, чтобы не трогать магазин
-    // в руках (его неизменность ветка проверяет ниже).
+    // Контрольный бросок гранаты из ветки 1 реально взрывается и может убить цель. Второй ветке нужна ЖИВАЯ цель с чистой линией огня: перебор пробным выстрелом из того же рюкзачного ствола, чтобы не трогать магазин в руках (его неизменность проверяется ниже).
     scene.body_mut(shooter).fast_access = true;
     scene.body_mut(shooter).fast_access_slot = Some(spare_slot);
     let target = match scene.try_body(target) {
@@ -150,8 +124,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
         spare_slot,
         100
     ));
-    // 2. Active item = the spare weapon in the BACKPACK: it fires, and it is that magazine
-    // which is debited.
+    // 2. Активный предмет — запасное оружие в РЮКЗАКЕ: стреляет и списывается именно его магазин.
     scene.body_mut(shooter).fast_access_slot = Some(spare_slot);
     let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
         .expect("the active item is a weapon again");
@@ -185,12 +158,8 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
     );
 }
 
-/// ≙ `sub_5BDF90`: подбор отклонения ПЕРВОЙ пули при ПРОМАХЕ. Два враждебных
-/// соседа стоят вплотную к линии С ОБЕИХ СТОРОН — тогда любое ненулевое отклонение в конусе
-/// заденет одного из них, и детерминированный исход проверяет само правило:
-/// не-игрок получает задетого ВРАЖДЕБНОГО (никогда цель, никогда своего), игрок —
-/// всегда «мимо всех» (кандидат, задевший хоть кого-то, стрелку отряда не годен,
-/// `[ДИЗ 0x5BE402 cmp eax,4]`).
+/// ≙ `sub_5BDF90`: подбор отклонения ПЕРВОЙ пули при ПРОМАХЕ. Два враждебных соседа вплотную к линии С ОБЕИХ СТОРОН — любое ненулевое отклонение в конусе заденет одного, и детерминированный исход проверяет само правило: не-игрок получает задетого ВРАЖДЕБНОГО (никогда цель, никогда своего),
+/// игрок — всегда «мимо всех» (кандидат, задевший кого-то, стрелку отряда не годен, `[ДИЗ 0x5BE402 cmp eax,4]`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_the_player() {
@@ -203,8 +172,7 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
         })
         .map(|(number, _)| number)
         .expect("h_house places an enemy with stats");
-    // Враждебность идёт по SUBTEAM (alignment.txt): «police» враждебна «player» — без этого
-    // стрелок с пустой подгруппой не враждебен никому и задевающих кандидатов не бывает.
+    // Враждебность идёт по SUBTEAM (alignment.txt): «police» враждебна «player» — иначе стрелок с пустой подгруппой не враждебен никому и задевающих кандидатов нет.
     scene.body_mut(enemy).subteam = "police".to_owned();
     let target = scene
         .bodies()
@@ -230,9 +198,7 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
         })
         .map(|(number, _)| number)
         .expect("h_house places a second civilian");
-    // Соседи становятся «игроком»: цель и оба соседа — одна фракция, все враждебны стрелку.
-    // И строкой, и СЛОВОМ — враждебность теперь читает слово записи
-    // (`hostile_between_in`), строка остаётся вторым хозяином для остальных читателей.
+    // Соседи — «игрок»: цель и оба соседа одной фракции, все враждебны стрелку. И строкой, и СЛОВОМ: враждебность читает слово записи (`hostile_between_in`), строка — второй хозяин для остальных читателей.
     for body in [near_left, near_right] {
         scene.body_mut(body).team = squad::PLAYER_TEAM.to_owned();
         scene.entities.set_team(body, registry::TEAM_PLAYER_SQUAD);
@@ -240,20 +206,15 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
     let at = scene.body(enemy).position;
     let sky = at[2] + 50.0;
     scene.body_mut(enemy).position = [at[0], at[1], sky];
-    // Прицел НЕ по оси (x+6, y+2): перпендикуляр движка (|d|²·eₓ − x·d) на строго осевом
-    // направлении вырождается в ноль — как у оригинала, так и здесь; диагональ этого не даёт.
-    // Сосед ПРЯМО НА ЛИНИИ, ближе цели: горизонтальный кандидат с малой долей конуса
-    // упирается в него раньше цели. Конус трёхмерен — вертикальные кандидаты уходят над
-    // цилиндрами, исход одной попытки не константа; сид генератора сцены фиксирован, и весь
-    // тест детерминирован целиком.
+    // Прицел НЕ по оси (x+6, y+2): перпендикуляр движка (|d|²·eₓ − x·d) на осевом направлении вырождается в ноль, как у оригинала; диагональ этого не даёт. Сосед ПРЯМО НА ЛИНИИ ближе цели: горизонтальный кандидат с малой долей конуса упирается в него раньше цели.
+    // Конус трёхмерен — вертикальные кандидаты уходят над цилиндрами, исход одной попытки не константа; сид генератора сцены фиксирован, тест детерминирован.
     scene.body_mut(target).position = [at[0] + 6.0, at[1] + 2.0, sky];
     scene.body_mut(near_left).position = [at[0] + 3.0, at[1] + 1.0, sky];
     scene.body_mut(near_right).position = [at[0] + 3.1, at[1] + 1.15, sky];
     let muzzle = Vec3::new(at[0], at[1], sky + 1.8);
     let aim = Vec3::new(at[0] + 6.0, at[1] + 2.0, sky + 1.8);
 
-    // ИИ: за 200 попыток задевание враждебного соседа обязано случиться, а цель и
-    // не-враждебные — не задеваются НИКОГДА (гейты кандидата).
+    // ИИ: за 200 попыток задевание враждебного соседа обязано случиться, а цель и не-враждебные не задеваются НИКОГДА (гейты кандидата).
     let mut strays = 0;
     for _ in 0..200 {
         let stray = scatter_first_miss_in(
@@ -278,7 +239,7 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
         "за 200 подборов враждебный сосед на линии не задет ни разу"
     );
 
-    // Игрок: всегда мимо — гейт `[ДИЗ 0x5BE402]` не пускает задевающих кандидатов вовсе.
+    // Игрок: всегда мимо — гейт `[ДИЗ 0x5BE402]` не пускает задевающих кандидатов.
     let civ_enemy_side = scene
         .bodies()
         .find(|&(number, placement)| {
@@ -288,7 +249,7 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
         .expect("h_house places a second enemy");
     scene.body_mut(target).position = [at[0] - 9.0, at[1], sky];
     scene.body_mut(near_left).position = [at[0] + 3.0, at[1], sky];
-    // теперь стреляет «игрок» — перекрашиваем civilians в enemy для симметрии соседей
+    // Теперь стреляет «игрок» — civilians перекрашиваются в enemy для симметрии соседей.
     for body in [near_left, near_right] {
         scene.body_mut(body).team = "enemy".to_owned();
     }
@@ -313,15 +274,8 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
     }
 }
 
-/// P7, приёмка «(а)»: очередь из ≥3 пуль, каждая гарантированно мимо цели.
-/// Пока пуля летит, насос удаляет её из `in_flight`, поэтому прежний «детектор первой пули»
-/// (`in_flight.is_empty()`) называл бы ВТОРУЮ пулю очереди первой и заново крутил жребий
-/// направления KDR-28. Устойчивый счётчик (`sub_5BA230`'s `[edi+0x38]`) обязан дать РОВНО
-/// ОДИН подбор на всю очередь.
-///
-/// Точность стрелка заведена глубоко в минус: `shot_accuracy` клампит её в 0, вероятность
-/// `0.0 >= roll` не выполняется никогда (кроме невозможного `roll == 0.0`) — все пули
-/// очереди промахиваются детерминированно.
+/// P7 (а): очередь из ≥3 пуль, каждая мимо цели. Пока пуля летит, насос удаляет её из `in_flight`, прежний «детектор первой пули» (`in_flight.is_empty()`) называл бы ВТОРУЮ пулю первой и заново крутил жребий направления.
+/// Устойчивый счётчик (`sub_5BA230` `[edi+0x38]`) обязан дать РОВНО ОДИН подбор на всю очередь. Точность стрелка глубоко в минус: `shot_accuracy` клампит в 0, `0.0 >= roll` не выполняется (кроме невозможного `roll == 0.0`) — все пули промахиваются детерминированно.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
@@ -383,7 +337,7 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
     );
 
     assert!(scene.fire_between(shooter, target));
-    // Прогон всей очереди с ручным продвижением часов — как [`Self::debug_finish_shot`].
+    // Прогон всей очереди с ручным продвижением часов, как [`Self::debug_finish_shot`].
     for _ in 0..4096 {
         let Some(shot) = scene.active_shot.as_ref() else {
             break;
@@ -409,10 +363,7 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
     );
 }
 
-/// P7, приёмка «(в)»: визуальный трассер идёт к ФАКТИЧЕСКОМУ концу трассы.
-/// Первая пуля промахивается и задевает враждебного соседа — трассер обязан смотреть
-/// В СОСЕДА, а не в исходную цель, как рисовало прежнее «дуло → aim до всякого подбора».
-/// Задевание случайно (жребий конуса KDR-28), поэтому стреляем до первого задевания.
+/// P7 (в): визуальный трассер идёт к ФАКТИЧЕСКОМУ концу трассы. Первая пуля промахивается и задевает враждебного соседа — трассер смотрит В СОСЕДА, а не в исходную цель (прежнее «дуло → aim до всякого подбора»). Задевание случайно (жребий конуса), стреляем до первого.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_tracer_visual_follows_the_actually_hit_bystander() {
@@ -485,15 +436,12 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
     }
     let at = scene.body(shooter).position;
     let sky = at[2] + 50.0;
-    // ВСЕ тела в небо (setup KDR-28): луч строго горизонтален на z+1.8, геометрия уровня
-    // не вмешивается. Соседи — РЯДОМ с линией, но не на ней (сбоку на 0.62 > радиуса
-    // наведения 0.5): центральный луч свободен (иначе пуля отказана целиком), а отклонённые
-    // лучи конуса KDR-28 их достают при любой шипованной max_scatter (5..20°).
+    // ВСЕ тела в небо: луч строго горизонтален на z+1.8, геометрия уровня не вмешивается. Соседи РЯДОМ с линией, не на ней (сбоку 0.62 > радиуса наведения 0.5): центральный луч свободен (иначе пуля отказана целиком), отклонённые лучи конуса их достают при любой поставочной max_scatter (5..20°).
     scene.body_mut(shooter).position = [at[0], at[1], sky];
     scene.body_mut(target).position = [at[0] + 6.0, at[1] + 2.0, sky];
     scene.body_mut(near_left).position = [at[0] + 3.60, at[1] + 1.85, sky];
     scene.body_mut(near_right).position = [at[0] + 4.56, at[1] + 0.87, sky];
-    // Все пули мимо цели. Режим огня оставляем телу его собственный — хватает ОДНОЙ пули.
+    // Все пули мимо цели; режим огня — собственный телу, хватает ОДНОЙ пули.
     scene.body_mut(shooter).accuracy_bonus = -10_000;
     scene.body_mut(shooter).current_mp = Some(500);
     let muzzle = [at[0], at[1], sky + 1.8];
@@ -591,10 +539,7 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
     );
 }
 
-/// P7, приёмка «(б)»: время прилёта пули — АБСОЛЮТНОЕ время трассера
-/// (`now + distance3d/VelFactor`, §6.1), а не «следующий продвинувший время тик», каким
-/// оно было при `arrive_at: clock`. Поле записи `+0x4C` получает готовое значение: `now`
-/// второй раз не прибавляется.
+/// P7 (б): время прилёта пули — АБСОЛЮТНОЕ время трассера (`now + distance3d/VelFactor`, §6.1), а не «следующий продвинувший время тик» (`arrive_at: clock`). Поле записи `+0x4C` получает готовое значение: `now` второй раз не прибавляется.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_bullets_arrival_is_its_tracer_flight_time() {
@@ -675,8 +620,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
         record.arrive_at,
         fire_clock
     );
-    // Ожидание меряется РЕАЛЬНО нарисованным трассером: его `to` — фактический конец
-    // трассы (при задетом соседе — сосед), его `from` — дуло.
+    // Ожидание меряется РЕАЛЬНО нарисованным трассером: его `to` — фактический конец трассы (при задетом соседе — сосед), `from` — дуло.
     let (from, to) = scene
         .effects
         .debug_line_ends()
@@ -744,9 +688,7 @@ fn the_action_timer_measures_the_clip_actually_selected() {
     }
     let (shooter, target) = pair.expect("h_house обязана предложить пару для выстрела");
 
-    // Подмена ячеек `Shoot`/`ShootRecoil`/`Stay` во ВСЕХ стойках: два реальных клипа
-    // этого тела разной длины — короткий из ячейки `Shoot`, длинный из `Stay`. Живым
-    // таймером (до конца активности) остаётся Recoil — он и несёт проверку.
+    // Подмена ячеек `Shoot`/`ShootRecoil`/`Stay` во ВСЕХ стойках: два реальных клипа тела разной длины — короткий из `Shoot`, длинный из `Stay`; живым таймером до конца активности остаётся Recoil — он и несёт проверку.
     let short = Arc::clone(&scene.anim_action_pool(shooter, Action::Shoot)[0]);
     let long = Arc::clone(&scene.anim_action_pool(shooter, Action::Stay)[0]);
     assert_ne!(
@@ -796,8 +738,7 @@ fn the_action_timer_measures_the_clip_actually_selected() {
                 assert_eq!(playing.action(), action, "запись и заказ согласны");
                 assert_eq!(playing.clip(), clip, "один вариант в заказе и в записи");
                 if let Some(clip) = clip {
-                    // `ANIM_RETURN` (Walk) — единственный заказ с sets_deadline: false
-                    // (`fstp st(0)`): его ответ оригинал выбрасывает.
+                    // `ANIM_RETURN` (Walk) — единственный заказ с sets_deadline: false (`fstp st(0)`): его ответ оригинал выбрасывает.
                     if action != Action::Walk {
                         let expected = clock + scene.anim_seconds_for_clip(shooter, action, clip);
                         if let Some(shot) = scene.active_shot.as_ref() {
@@ -833,8 +774,7 @@ fn the_action_timer_measures_the_clip_actually_selected() {
     assert!(checked > 0);
 }
 
-/// Вторая половина правила: НЕ-игрок сквозь ВРАЖДЕБНОГО тела стреляет свободно
-/// (`sub_5767A0` ответил «враг»), а сквозь СВОЕГО / НЕЙТРАЛА — отказ.
+/// Вторая половина правила: НЕ-игрок сквозь ВРАЖДЕБНОГО стреляет свободно (`sub_5767A0` — «враг»), сквозь СВОЕГО/НЕЙТРАЛА — отказ.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_ai_shot_through_a_hostile_body_is_allowed_and_through_a_friend_is_not() {
@@ -878,15 +818,14 @@ fn an_ai_shot_through_a_hostile_body_is_allowed_and_through_a_friend_is_not() {
     scene.body_mut(target).position = [at[0] + 6.0, at[1], sky];
     scene.body_mut(shooter).current_mp = Some(100);
 
-    // Враждебное тело на линии (игрок для врага) — выстрелу не мешает: KDR-113 снял
-    // вопрос линии с `ai_can_fire`, правило живёт в кандидатах [`Self::line_bodies_for_shot`].
+    // Враждебное тело на линии (игрок для врага) выстрелу не мешает: вопрос линии снят с `ai_can_fire`, правило живёт в кандидатах [`Self::line_bodies_for_shot`].
     scene.body_mut(hostile_blocker).position = [at[0] + 3.0, at[1], sky];
     assert!(
         r6_line(&scene, shooter, target).is_clear(),
         "враждебный задетый не отказывает: sub_5767A0 ответил «враг»"
     );
 
-    // Своё тело на линии — отказ, стрелять нельзя.
+    // Своё тело на линии — отказ.
     scene.body_mut(hostile_blocker).position = [at[0] - 9.0, at[1], sky];
     scene.body_mut(friendly_blocker).position = [at[0] + 3.0, at[1], sky];
     assert!(
@@ -895,12 +834,7 @@ fn an_ai_shot_through_a_hostile_body_is_allowed_and_through_a_friend_is_not() {
     );
 }
 
-/// M11-fix wave 3: `fire_between` DISPATCHES on what is in the hands -- a body holding a
-/// grenade throws it instead of shooting, which is the branch `sub_5B6E20` makes on
-/// `sub_4FB390(item)` and the only way the AI reaches a throw at all.
-///
-/// Asserted on the effect rather than on the call: a shot only touches the target, a blast
-/// touches everyone in radius -- including the thrower, whom a shot can never hurt.
+/// `fire_between` ДИСПЕТЧЕРИТ по тому, что в руках: тело с ГРАНАТОЙ бросает её вместо выстрела — ветка `sub_5B6E20` по `sub_4FB390(item)`, единственный путь ИИ к броску. Проверяется по эффекту, не по вызову: выстрел задевает цель, взрыв — всех в радиусе, включая метателя, которого выстрел не ранит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
@@ -927,16 +861,13 @@ fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
     let hands = crate::logic::death::Group::Hands
         .range(scene.body(thrower).inventory.slot_count())
         .start;
-    // Whatever weapon the spawn row gave this body is REPLACED, so the branch is the only
-    // reason a throw could happen.
+    // Оружие, которое дала строка спавна, ЗАМЕНЯЕТСЯ: ветка — единственная причина броска.
     scene
         .body_mut(thrower)
         .inventory
         .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
 
-    // `R4c`: запас, которого взрыв не выберет, — иначе метатель гибнет, смерть снимает его
-    // запись (`[ДИЗ 0x518C28..0x518C63]`), и спрашивать его здоровье после броска не у кого.
-    // Меряется здесь ветка «бросок вместо выстрела», а не смертельность гранаты.
+    // `R4c`: запас, которого взрыв не выберет: иначе метатель гибнет, смерть снимает его запись (`[ДИЗ 0x518C28..0x518C63]`), и здоровье после броска спросить не у кого. Меряется ветка «бросок вместо выстрела», не смертельность гранаты.
     scene.body_mut(thrower).health = Some(health::Health::full(100_000));
     let thrower_before = scene
         .body(thrower)
@@ -965,28 +896,15 @@ fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
     );
 }
 
-/// M11-fix, the other half of audit `docs/audit/m6-combat.md` F6: the SHOT SITE really computes
-/// the flag, rather than handing the resolver a constant.
-///
-/// The finding being fixed was not "the formula is wrong" -- `damage::armour_multiplier` was
-/// always right -- but "`fire_between` writes `from_rear: false` literally". The only way to
-/// tell those apart from a test is to see what the resolver was given, which is what
-/// [`GameScene::debug_last_shot_from_rear`] exists for.
-///
-/// One resolvable shot is found on a shipped level, and then fired TWICE with nothing changed
-/// but the target's own `facing_degrees` -- once turned along the line of fire (shot in the
-/// back), once turned into it (shot in the face). The recorded flag must follow. A hardcoded
-/// `false` fails the first assertion, a hardcoded `true` the second, and a version that read
-/// the SHOOTER's facing instead of the target's fails one of them too, since only the target
-/// is turned.
+/// Вторая половина находки про `from_rear`: ТОЧКА ВЫСТРЕЛА считает флаг, а не отдаёт резолверу константу (`fire_between` писал `from_rear: false` литерально; `damage::armour_multiplier` всегда был верен). Отличить можно, лишь увидев, что получил резолвер ([`GameScene::debug_last_shot_from_rear`]).
+/// Находится один разрешимый выстрел и стреляется ДВАЖДЫ, меняя только `facing_degrees` цели: вдоль линии огня (в спину) и против (в лицо). Зашитый `false` падает на первом утверждении, `true` на втором, чтение курса СТРЕЛКА — на одном из них (повёрнута только цель).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
     let mut scene = real_h_house();
-    // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
+    // `R4a1`: перебор по номерам тел.
     let numbers: Vec<usize> = scene.body_numbers().collect();
-    // Any pair whose shot the resolver actually accepts (line of fire clear, weapon in hand).
-    // MP and HP are restored around every probe so the search cannot exhaust or kill anybody.
+    // Любая пара, чей выстрел резолвер принимает (линия чиста, оружие в руке); ОД и ОЗ восстанавливаются вокруг каждой пробы, чтобы поиск не исчерпал и не убил никого.
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
         for target in numbers.iter().copied() {
@@ -1015,9 +933,7 @@ fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
         let (from, to) = (scene.body(shooter).position, scene.body(target).position);
         glam::Vec2::new(to[0] - from[0], to[1] - from[1])
     };
-    // `facing_from_heading` is `forward`'s exact inverse (`logic::facing`'s own round-trip
-    // test), so this is the facing of a body looking exactly ALONG the incoming shot -- its
-    // back to the shooter.
+    // `facing_from_heading` — точная обратная `forward` (`logic::facing`): курс тела, смотрящего ВДОЛЬ входящего выстрела (спиной к стрелку).
     let mut fire_with_target_facing = |heading: glam::Vec2| {
         let full = scene
             .body(target)
@@ -1045,19 +961,13 @@ fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
     );
 }
 
-/// F4: a shot really takes rounds out of the magazine, and an empty magazine really refuses.
-///
-/// The expected debit is computed from the weapon's own columns through
-/// [`crate::logic::shot::rounds_per_pull`] -- an independent source from the scene wiring under
-/// test -- and the magazine is loaded with far more than one pull needs, so an implementation
-/// that always debited `1` fails whenever the weapon's `qty_in_aim_shot` is not `1`. The
-/// empty-magazine half cannot be satisfied by a lucky number: it asserts the whole call is
-/// refused.
+/// F4: выстрел действительно забирает патроны, пустой магазин действительно отказывает. Ожидаемое списание считается по колонкам оружия через [`crate::logic::shot::rounds_per_pull`] — независимо от проводки сцены, магазин заряжен с запасом: реализация, всегда списывающая `1`, падает при `qty_in_aim_shot` не `1`.
+/// Половину с пустым магазином не удовлетворить удачным числом: утверждается, что отказан весь вызов.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     let mut scene = real_h_house();
-    // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
+    // `R4a1`: перебор по номерам тел.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
@@ -1091,7 +1001,7 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     let mode = scene.body(shooter).fire_mode;
     let expected = shot::rounds_per_pull(weapon, mode, Some(100));
 
-    // A full magazine, written directly so the count is exact whatever the spawn spelled.
+    // Полный магазин, записанный напрямую: счёт точен, что бы ни написал спавн.
     assert!(carried::set_rounds(
         &mut scene.body_mut(shooter).inventory,
         slot,
@@ -1100,8 +1010,7 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     scene.body_mut(shooter).current_mp = Some(500);
     let full = scene.body(target).health;
     assert!(scene.fire_between(shooter, target));
-    // M13 (P1-16): `fire_between` now only STARTS the pull -- the rounds leave the magazine one
-    // per bullet, inside `ShootActivity`'s state 13, so the pull has to be played out.
+    // `fire_between` только ЗАПУСКАЕТ спуск: патроны уходят по одному на пулю внутри состояния 13 `ShootActivity`, спуск нужно доиграть.
     scene.debug_finish_shot();
     scene.body_mut(target).health = full;
     assert_eq!(
@@ -1130,31 +1039,17 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     scene.body_mut(target).health = full;
 }
 
-/// **M13 (P1-16): the acceptance criterion of this whole milestone.**
-///
-/// The user's report, 2026-08-09: *«хакера на каком-то ходу застрелили, но непонятно кто, потому
-/// что анимации стрельбы нету»*. This test is the one that would have failed then and passes
-/// now: a body that fires must ASK for the `Shoot` row as its weapon comes up and for the
-/// `Shoot Recoil` row **once per bullet**, on a shipped level with shipped data.
-///
-/// Three separate things are pinned, because three different bugs could produce a still body:
-///
-/// 1. the pull OUTLIVES the call that started it (`fire_between` is a factory now, not a
-///    resolver) -- a port that still resolved everything in one frame fails here;
-/// 2. the exact clip sequence `sub_5BC260` plays: anim `12` (`Shoot`), then anim `13`
-///    (`ShootRecoil`) once per round of `shot::rounds_per_pull`, then anim `1` (`Walk`) and
-///    anim `2` (`Stay`) -- the codes read off the disassembled `sub_545CF0` table;
-/// 3. that those two rows RESOLVE CLIPS in the shipped `species/*.txt` for this body. Without
-///    that last check a green result here would only prove the port asks for something the data
-///    might not have, which `docs/06-spec-driven-porting.md` counts as no proof at all.
+/// M13 (P1-16): критерий приёмки вехи. Жалоба: «хакера на каком-то ходу застрелили, но непонятно кто, потому что анимации стрельбы нету». Стрелок обязан ЗАПРОСИТЬ строку `Shoot` при подъёме оружия и `Shoot Recoil` **раз на пулю**, на поставочном уровне и данных. Закрепляются три факта (три бага дают неподвижное тело):
+/// 1. спуск ПЕРЕЖИВАЕТ вызов, что его начал (`fire_between` — фабрика, не резолвер);
+/// 2. точная последовательность клипов `sub_5BC260`: anim `12` (`Shoot`), затем `13` (`ShootRecoil`) раз на пулю `shot::rounds_per_pull`, затем `1` (`Walk`) и `2` (`Stay`) — коды из таблицы дизассемблированной `sub_545CF0`;
+/// 3. обе строки РАЗРЕШАЮТ клипы в поставочном `species/*.txt` этого тела; без этого зелёный результат доказал бы лишь, что порт просит то, чего в данных может не быть.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
     let mut scene = real_h_house();
-    // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
+    // `R4a1`: перебор по номерам тел.
     let numbers: Vec<usize> = scene.body_numbers().collect();
-    // Any pair whose shot the factory accepts, from a body with a real inventory weapon (so the
-    // magazine, and therefore the round count, is under this test's control).
+    // Любая пара, чей выстрел принимает фабрика, от тела с настоящим оружием в инвентаре (магазин, а значит число пуль, под контролем теста).
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
         if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
@@ -1203,7 +1098,7 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
     scene.body_mut(shooter).current_mp = Some(500);
     let full = scene.body(target).health;
     assert!(scene.fire_between(shooter, target));
-    // (1) The pull is an OBJECT now. Before M13 this call had already resolved everything.
+    // (1) Спуск — ОБЪЕКТ: раньше этот вызов уже разрешал всё.
     assert!(
         scene.debug_shot_playing(),
         "the shot must outlive the call that started it -- that is the whole milestone"
@@ -1212,7 +1107,7 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
     scene.body_mut(target).health = full;
     assert!(!scene.debug_shot_playing(), "and it must finish");
 
-    // (2) Every request goes to the SHOOTER, and the sequence is the engine's own.
+    // (2) Каждый запрос идёт СТРЕЛКУ, последовательность — движка.
     assert!(
         played.iter().all(|&(index, _)| index == shooter),
         "a shot animates the shooter, nobody else: {played:?}"
@@ -1242,8 +1137,7 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
              settle: {actions:?}"
     );
 
-    // (3) ...and the shipped data really has those clips for this body, so what was asked for
-    // can actually be drawn.
+    // (3) Поставочные данные реально имеют эти клипы для тела: то, что просили, можно нарисовать.
     assert!(
         scene.debug_action_clip_count(shooter, Action::Shoot) > 0,
         "the species matrix must resolve a Shoot clip for the body this test picked"
@@ -1254,17 +1148,12 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
     );
 }
 
-/// F3: a wound raises the body's stat penalty in the running game, and a medikit lowers it.
-///
-/// The expected penalty is `sub_526B50`'s own `delta / 5` computed here from the health the
-/// scene actually lost, not read back out of [`crate::logic::treatment`], so a wiring that
-/// called `apply` with the WRONG SIGN (the confusion `after_health_change` exists to prevent)
-/// fails: it would floor every slot at zero instead.
+/// F3: ранение поднимает штраф характеристик тела в живой игре, аптечка опускает. Ожидаемый штраф — `delta / 5` `sub_526B50`, посчитанный здесь по реально потерянному здоровью, а не прочитанный из [`crate::logic::treatment`]: проводка с НЕВЕРНЫМ ЗНАКОМ (путаница, ради которой есть `after_health_change`) падает — спустила бы каждый слот в ноль.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
     let mut scene = real_h_house();
-    // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
+    // `R4a1`: перебор по номерам тел.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut wounded = None;
     'search: for shooter in numbers.iter().copied() {
@@ -1285,8 +1174,7 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
                 crate::logic::treatment::StatPenalties::default();
             let before = scene.body(target).health.expect("checked above").current;
             if scene.fire_between(shooter, target) {
-                // M13 (P1-16): the damage lands when the BULLET does, not when the trigger is
-                // pulled -- play the pull out before reading the pool.
+                // Урон ложится, когда прилетает ПУЛЯ, а не при спуске: спуск доигрывается до чтения пула.
                 scene.debug_finish_shot();
                 let after = scene.body(target).health.expect("checked above").current;
                 if after < before {
@@ -1305,10 +1193,7 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
         "{lost} points lost must raise every one of the five slots by `delta / 5`"
     );
 
-    // Now heal it, with a kit of KNOWN strength. Whichever body the search landed on may
-    // already be carrying one (`specops_1` on h_house carries an `advanced_medikit`), so its
-    // own kits are taken out first -- the expected numbers below are the shipped
-    // `standart_medikit` row's and must not silently become some other row's.
+    // Лечим аптечкой ИЗВЕСТНОЙ силы. У тела, на которое упал поиск, уже может лежать своя (`specops_1` на h_house несёт `advanced_medikit`), поэтому её аптечки изымаются первыми: ожидаемые числа — строки поставочной `standart_medikit`, а не чужой.
     let existing: Vec<usize> = scene
         .body(body)
         .inventory
@@ -1320,9 +1205,7 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
         scene.body_mut(body).inventory.take(slot);
     }
     assert_eq!(carried::medikit_slot(&scene.body(body).inventory), None);
-    // Аудит §2.4: лечение берёт АКТИВНУЮ аптечку (`sub_516A10(info, 32)` ==
-    // слот рук; раньше здесь был рюкзак и всёинвентарный `medikit_slot`), поэтому аптечка
-    // кладётся В РУКИ, а не в рюкзак. Руки у вооружённого тела заняты стволом — освобождаем.
+    // Лечение берёт АКТИВНУЮ аптечку (`sub_516A10(info, 32)` = слот рук; раньше рюкзак и всёинвентарный `medikit_slot`): аптечка кладётся В РУКИ. Руки вооружённого тела заняты стволом — освобождаем.
     let held: Vec<usize> = scene
         .body(body)
         .inventory
@@ -1362,7 +1245,7 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
         Some((slot, Some(18))),
         "the debited charge is written back into the item, not thrown away"
     );
-    // Healing repairs the penalty through the same engine, so every slot fell.
+    // Лечение чинит штраф тем же движком: каждый слот упал.
     let after = *scene.body(body).stat_penalties.slots();
     assert!(
         after.iter().all(|slot| *slot < expected_step) || expected_step == 0,
@@ -1371,17 +1254,9 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
     );
 }
 
-/// Огненная граната поджигает ДИСК клиньев, а не один очаг — `fiery_grenade`
-/// (range 4 ⇒ `budget = (int)(4·0.8+1) = 3` клиньев) зажигает RiskSite'ы, каждая горящая
-/// клетка отвечает `amount`-ом flame-пары (10.0) через `cell+0x2C`, и гаснет в свои
-/// [`effects::GROUND_FLAME_TURNS`] ходов (пошаговый тик), очистив всё поле.
-///
-/// Точка броска — ПРОБНАЯ открытая клетка: диск огня не кладётся на рёбра стоимостью
-/// от 80 ([ДИЗ] предикат `sub_55AB90`), так что бросок «куда попало» мог бы честно дать
-/// ноль клиньев в замурованном кармане. Проба выбирает клетку, где диск точно ложится.
-/// Глазная доводка 10.09 (владелец): «с Ctrl зажатым в оригинале можно кинуть гранату
-/// в рандомное место». Голая земля под Attack-курсором + метательный активный предмет =
-/// бросок В ТОЧКУ курсора, а не отказ «no body under the cursor».
+/// Огненная граната поджигает ДИСК клиньев, а не один очаг: `fiery_grenade` (range 4 ⇒ `budget = (int)(4·0.8+1) = 3` клиньев) зажигает RiskSite'ы, каждая горящая клетка отвечает `amount` flame-пары (10.0) через `cell+0x2C` и гаснет в свои [`effects::GROUND_FLAME_TURNS`] ходов (пошаговый тик), очистив всё поле.
+/// Точка броска — ПРОБНАЯ открытая клетка: диск огня не кладётся на рёбра стоимостью от 80 ([ДИЗ] предикат `sub_55AB90`), бросок «куда попало» мог бы дать ноль клиньев в замурованном кармане.
+/// «С Ctrl в оригинале можно кинуть гранату в рандомное место» (владелец): голая земля под Attack-курсором + метательный активный предмет = бросок В ТОЧКУ курсора, а не отказ «no body under the cursor».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_throw_goes_to_the_bare_ground_point_under_the_cursor() {
@@ -1422,11 +1297,7 @@ fn a_grenade_throw_goes_to_the_bare_ground_point_under_the_cursor() {
     );
 }
 
-/// Глазная доводка 10.09 (gr3.log: «кинул зажигательную в боевика — не умер»): дуга
-/// обязана КОСНУТЬСЯ пола в точке прицела (первое касание), а докат после отскока —
-/// физика оригинала (`scripts/grenade.txt`: затухание 0.6, порог 2.0) и может унести
-/// гранату на ~3 юнита. Прежде логический z клетки был ниже виденного пола, и дуга
-/// «прокусывала» его у порога цели.
+/// Дуга обязана КОСНУТЬСЯ пола в точке прицела (первое касание, gr3.log: «кинул зажигательную в боевика — не умер»), а докат после отскока — физика оригинала (`scripts/grenade.txt`: затухание 0.6, порог 2.0), может унести гранату на ~3 юнита. Раньше логический z клетки был ниже виденного пола, и дуга «прокусывала» его у порога цели.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
@@ -1466,8 +1337,7 @@ fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
         .debug_last_flight()
         .expect("полёт записан детонацией")
         .clone();
-    // Первое касание пола: первый узел, опустившийся до z виденного пола (~0.11) ПОСЛЕ
-    // снижения с высоты глаз, — узел сразу за первым «отскоком вверх».
+    // Первое касание пола: первый узел, опустившийся до z виденного пола (~0.11) ПОСЛЕ снижения с высоты глаз — узел сразу за первым «отскоком вверх».
     let first_touch = flight
         .nodes
         .windows(2)
@@ -1484,30 +1354,20 @@ fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
     );
 }
 
-/// Параметры обломков — формулы ctor `sub_4EE760`,
-/// дочитанные до инструкций.
-///
-/// * масштаб — `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·объём^¼` в double
-///   (`0x4EEF04..0x4EEF5B`), НЕ `1+rand`;
-/// * скорость — X/Y: величина `U[Min..Max]` с ОТДЕЛЬНЫМ броском знака
-///   (`0x4EECB8`/`0x4EED02`), Z — только положительная (`0x4EED33` дальше знака
-///   не читает);
+/// Параметры обломков — формулы ctor `sub_4EE760`, дочитанные до инструкций:
+/// * масштаб — `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·объём^¼` в double (`0x4EEF04..0x4EEF5B`), НЕ `1+rand`;
+/// * скорость — X/Y: величина `U[Min..Max]` с ОТДЕЛЬНЫМ броском знака (`0x4EECB8`/`0x4EED02`), Z — только положительная (`0x4EED33` дальше знака не читает);
 /// * старт-углы — `U[0..2π]` (`0x40C90FDB`), не `U[0..π]`;
-/// * расход RNG — 15 бросков вещественного потока на обломок (позиция 3,
-///   скорость 5, спин 3, углы 3, масштаб 1);
-/// * граница жизни — `age >= lifetime` ([ДИЗ] `0x4EF265` `comiss`+`jb`), на
-///   равенстве обломок исчезает.
+/// * расход RNG — 15 бросков вещественного потока на обломок (позиция 3, скорость 5, спин 3, углы 3, масштаб 1);
+/// * граница жизни — `age >= lifetime` ([ДИЗ] `0x4EF265` `comiss`+`jb`): на равенстве обломок исчезает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
     let mut scene = real_h_house();
     assert_eq!(scene.clock_seconds, 0.0, "свежая сцена: birth = 0");
-    // Куб 1×1×1: r = объём^¼ = 1, слои дают int(Density)+3 = 53/153/53 обломков
-    // (Density 50/150/50, кап 384 не достигнут).
+    // Куб 1×1×1: r = объём^¼ = 1, слои дают int(Density)+3 = 53/153/53 обломков (Density 50/150/50, кап 384 не достигнут).
     let aabb = ([2.0, 2.0, 2.0], [3.0, 3.0, 3.0]);
-    // Расход RNG: ровно 15 вещественных бросков на обломок (позиция 3,
-    // скорость 5, спин 3, углы 3, масштаб 1). Клон до спавна догоняет состояние
-    // за столько шагов, сколько спавн потратил.
+    // Расход RNG: ровно 15 вещественных бросков на обломок; клон до спавна догоняет состояние за столько шагов, сколько спавн потратил.
     let mut probe = scene.rng;
     let spawned =
         scene.debug_spawn_debris_flight(objects::CrushType::Wood, [2.5, 2.5, 3.5], aabb, None);
@@ -1531,8 +1391,7 @@ fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
     for (index, &(_, scale_factor, lifetime)) in layers.iter().enumerate() {
         let high = low + counts[index];
         let layer_pieces = &pieces[low..high];
-        // Масштаб слоя: [0.2·SF·r, SF·r) при r = 1; 50+ бросков не садятся на
-        // границы (min-бросок < 0.125 и max-бросок > 0.75 в выборке).
+        // Масштаб слоя: [0.2·SF·r, SF·r) при r = 1; 50+ бросков не садятся на границы (min-бросок < 0.125 и max-бросок > 0.75 в выборке).
         let (min_scale, max_scale) = layer_pieces
             .iter()
             .map(|piece| piece.scale)
@@ -1559,8 +1418,7 @@ fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
                 "слой {index}, ось {axis}: знаков более одного"
             );
         }
-        // Старт-углы в полном обороте: выборка из 50+ накрывает больше 3π/2
-        // (при старом `rand·π` разброс не превысил бы 180°).
+        // Старт-углы в полном обороте: выборка из 50+ накрывает больше 3π/2 (при старом `rand·π` разброс не превысил бы 180°).
         let (min_angle, max_angle) = layer_pieces
             .iter()
             .flat_map(|piece| piece.angles)
@@ -1589,15 +1447,12 @@ fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
     assert!(scene.debris.is_empty(), "слой 3 умер на age == 12");
 }
 
-/// Стекло — вход ПУЛИ (прилёт без цели в AABB) и вход СКРИПТА
-/// (`destruct(имя)`, DestructAct 0x630D10: radius 0 ⇒ безусловно). china_town ставит
-/// 85 стеклянных записей; обе записи ломаются одноразово, прилёт мимо всех коробок
-/// ничего не меняет.
+/// Стекло — вход ПУЛИ (прилёт без цели в AABB) и вход СКРИПТА (`destruct(имя)`, DestructAct 0x630D10: radius 0 ⇒ безусловно). china_town ставит 85 стеклянных записей; обе записи ломаются одноразово, прилёт мимо всех коробок ничего не меняет.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
     let mut scene = real_level("china_town");
-    // (а) Скриптовый destruct по имени -- первая стеклянная запись карты.
+    // (а) Скриптовый destruct по имени — первая стеклянная запись карты.
     let glass = scene
         .level_objects
         .iter()
@@ -1629,8 +1484,7 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
     {
         assert!(scene.prepared.draws[draw_index].indices.is_empty());
     }
-    // Скриптовый destruct БЕЗ точки удара тоже даёт осколки — треугольники
-    // меша (dir = 0,0,1), каждый отдельным дроу `shard:{имя}:{i}` в слепке уровня.
+    // Скриптовый destruct БЕЗ точки удара тоже даёт осколки — треугольники меша (dir = 0,0,1), каждый отдельным дроу `shard:{имя}:{i}` в слепке уровня.
     let shards = scene.debug_shard_pushes();
     assert!(
         !shards.is_empty(),
@@ -1645,8 +1499,7 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
         "осколкам заведены свои дроу в слепке"
     );
 
-    // (б) Пуля: прилёт БЕЗ цели внутрь AABB ЦЕЛОГО стекла (с ненулевым
-    // габаритом -- бывают и нулевые компоненты) -- разрушение безусловное.
+    // (б) Пуля: прилёт БЕЗ цели внутрь AABB ЦЕЛОГО стекла (с ненулевым габаритом — бывают и нулевые компоненты) — разрушение безусловное.
     let target = scene
         .level_objects
         .iter()
@@ -1722,8 +1575,7 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
         2,
         "обе поломки в трассе: {trace:?}"
     );
-    // LifeTime слоя (3.5 сек) убирает осколки В ПОЛЁТЕ — и они же двигались
-    // до того (тик sub_4D1570: sub-шаг меняет матрицы).
+    // LifeTime слоя (3.5 с) убирает осколки В ПОЛЁТЕ, и они двигались до того (тик sub_4D1570: sub-шаг меняет матрицы).
     let before: Vec<[f32; 16]> = scene.debug_shard_pushes().iter().map(|(_, m)| *m).collect();
     scene.debug_advance_destruction(0.25);
     let after: Vec<[f32; 16]> = scene.debug_shard_pushes().iter().map(|(_, m)| *m).collect();
@@ -1740,17 +1592,12 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
     );
 }
 
-/// «исход 4»: пуля видит меш объекта. Выстрел В ТОЧКУ сквозь целое стекло:
-/// стекло разрушается точкой ПЕРЕСЕЧЕНИЯ (не прицела), прилёт за стекло не летит —
-/// разрушено ровно одно, и это стекло.
+/// «Исход 4»: пуля видит меш объекта. Выстрел В ТОЧКУ сквозь целое стекло разрушает его точкой ПЕРЕСЕЧЕНИЯ (не прицела), прилёт за стекло не летит — разрушено ровно одно, это стекло.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
     let mut scene = real_level("china_town");
-    // Стекло с полным габаритом и СВОИМИ дроу: по чему трассировать, то и ловить.
-    // Габарит кандидата не должен пересекаться с ЧУЖИМ destructible-габаритом —
-    // иначе прилёт пули в точку пересечения поймает и соседа, а проверка требует
-    // ровно одно разрушение.
+    // Стекло с полным габаритом и СВОИМИ дроу: габарит кандидата не должен пересекаться с ЧУЖИМ destructible-габаритом, иначе прилёт в точку пересечения поймает и соседа, а проверка требует ровно одно разрушение.
     let glass = scene
         .level_objects
         .iter()
@@ -1768,9 +1615,7 @@ fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
                             || !other.is_destructible()
                             || scene.level_objects.is_destroyed(&other.name)
                             || !other.box_aabb().is_some_and(|(low, high)| {
-                                // Пересечение AABB по всем осям; касающиеся коробки
-                                // (общая грань, зазор < 1e-3) тоже считаются — прилёт
-                                // пули в точку на грани ловит соседа включительно.
+                                // Пересечение AABB по всем осям; касающиеся коробки (общая грань, зазор < 1e-3) тоже считаются: прилёт на грань ловит соседа включительно.
                                 (0..3).all(|axis| {
                                     low[axis] - 1e-3 < own.1[axis]
                                         && own.0[axis] < high[axis] + 1e-3
@@ -1832,8 +1677,7 @@ fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
         centre[1] + forward[1] * 1.2,
         centre[2] + forward[2] * 1.2,
     ];
-    // Разрушение ИМЕННОЕ (одно имя — один флаг), счёт по УНИКАЛЬНЫМ именам: у
-    // china_town есть дубликаты записей (light03×2) с общим флагом.
+    // Разрушение ИМЕННОЕ (одно имя — один флаг), счёт по УНИКАЛЬНЫМ именам: у china_town есть дубликаты записей (light03×2) с общим флагом.
     let destroyed_before: usize = scene
         .level_objects
         .iter()
@@ -1868,17 +1712,9 @@ fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
     );
 }
 
-/// Реальный корпус: **попадание пули ПО ЖИВОМУ ТЕЛУ играет эффект в момент ПРИЛЁТА**,
-/// и играет тот, что назвала колонка `hit_effect` — но по ЗАКОНУ НАБОРА ДВУХТОЧЕЧНОЙ
-/// перегрузки `sub_49BF30` ([`effects::PlayRoute::TwoPoint`], контракт крови): фонтаны
-/// крови (26) и декали (31) в наборе ЖИВУТ, а линии трассеров (1), дым/огонь (12/14) и
-/// искры (4) — нет. Прежняя редакция гнала попадание через выстрельный набор `sub_49F010`
-/// — кровь при попадании не рисовалась вовсе (симптом владельца).
-///
-/// `hit_small_blood` — кровавый патрон, слой `ShootSmokeEffect` (26): порождается.
-/// `trace_small_line_orange` (`LineEffect`, 1) из этого пути НЕ порождается — трассером
-/// заведует отдельный вызов `sub_5BA690`. `hit_huge_g_explosion_fire` порождает из своего
-/// состава ТОЛЬКО декаль (31), дым/огонь/вспышки молчат.
+/// Реальный корпус: попадание пули ПО ЖИВОМУ ТЕЛУ играет эффект в момент ПРИЛЁТА — тот, что назвала колонка `hit_effect`, но по ЗАКОНУ НАБОРА ДВУХТОЧЕЧНОЙ перегрузки `sub_49BF30` ([`effects::PlayRoute::TwoPoint`], контракт крови):
+/// фонтаны крови (26) и декали (31) в наборе ЖИВУТ, линии трассеров (1), дым/огонь (12/14) и искры (4) — нет. Раньше попадание гнали через выстрельный набор `sub_49F010`, кровь не рисовалась вовсе.
+/// `hit_small_blood` — слой `ShootSmokeEffect` (26): порождается. `trace_small_line_orange` (`LineEffect`, 1) отсюда НЕ порождается — трассером заведует `sub_5BA690`. `hit_huge_g_explosion_fire` из своего состава порождает ТОЛЬКО декаль (31).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
@@ -1893,9 +1729,7 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
         .find(|&number| number != target)
         .expect("на карте не одно тело");
     assert!(scene.debug_effect_systems().is_empty());
-    // `hit: true, damage: None, reaction: None` — попадание «без последствий», чтобы
-    // проверять ИМЕННО маршрут эффекта. Имя системы — второй аргумент
-    // [`Self::apply_bullet_arrival`] (колонка `hit_effect` патрона).
+    // `hit: true, damage: None, reaction: None` — попадание «без последствий», чтобы проверять ИМЕННО маршрут эффекта. Имя системы — второй аргумент [`Self::apply_bullet_arrival`] (колонка `hit_effect` патрона).
     let arrival = |target: usize| shoot_activity::PendingHit {
         arrive_at: 0.0,
         target: Some(target),
@@ -1957,7 +1791,7 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
         "дым/огонь/искры из этого пути НЕ порождаются: {materials:?}"
     );
 
-    // ...а промах не играет ничего: `sub_5B9D60` на кодах 0/1 отдаёт пустую строку.
+    // Промах не играет ничего: `sub_5B9D60` на кодах 0/1 отдаёт пустую строку.
     let miss = |target: usize| shoot_activity::PendingHit {
         arrive_at: 0.0,
         target: Some(target),
@@ -1980,13 +1814,8 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
     );
 }
 
-/// Разведка 26.09 (глазная проверка владельца «кровь у дронов»): попадание в
-/// ТЕХНИКУ играет hit_effect СТРОКИ техники, а НЕ патрона — [ДИЗ] `sub_5BA440` ветвь B
-/// читает имя из записи техники (`sub_537840` = tech+168; [ДАН] у 47/59 строк tech.txt
-/// колонка ПУСТА — дрон при попадании визуально молчит, у 12 — свои искры/дым). Кровь
-/// и мясо — слот 0 `UsualHumanDriver` (`sub_584C60`) — ЖИВОЙ цели; смерть техники --
-/// взрыв `death_effect` (`VehicleDeathStrategy`, уже в порте). Звуковой столбец
-/// техники (`damage_sound`, напр. `tech/patrol_drone_d`) портом не проводится -- долг.
+/// Попадание в ТЕХНИКУ играет hit_effect СТРОКИ техники, а НЕ патрона: [ДИЗ] `sub_5BA440` ветвь B читает имя из записи техники (`sub_537840` = tech+168; [ДАН] у 47/59 строк tech.txt колонка ПУСТА — дрон при попадании визуально молчит, у 12 — свои искры/дым).
+/// Кровь и мясо — слот 0 `UsualHumanDriver` (`sub_584C60`) — ЖИВОЙ цели; смерть техники — взрыв `death_effect` (`VehicleDeathStrategy`). Звуковой столбец техники (`damage_sound`, напр. `tech/patrol_drone_d`) портом не проводится — долг.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
@@ -2019,8 +1848,7 @@ fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
             reaction: None,
         },
     };
-    // patrol_drone/cyber_spider: tech_hit_effect ПУСТ -- даже кровавый патрон не даёт
-    // НИ эффекта попадания, НИ мяса, НИ фонтана.
+    // patrol_drone/cyber_spider: tech_hit_effect ПУСТ — даже кровавый патрон не даёт НИ эффекта попадания, НИ мяса, НИ фонтана.
     assert!(scene.body(drone).tech_hit_effect.is_empty());
     scene.apply_bullet_arrival(shooter, arrival(drone), "hit_small_blood");
     assert!(
@@ -2029,8 +1857,7 @@ fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
         scene.debug_effect_systems()
     );
 
-    // Строка со СВОИМ эффектом (guard_drone: hit_small_smoke; в тесте -- подмена):
-    // играет ОН, а не эффект патрона; кровь по-прежнему нет.
+    // Строка со СВОИМ эффектом (guard_drone: hit_small_smoke; в тесте подмена): играет ОН, а не эффект патрона; крови по-прежнему нет.
     scene.body_mut(drone).tech_hit_effect = "hit_large_sparks".to_owned();
     scene.apply_bullet_arrival(shooter, arrival(drone), "hit_small_blood");
     let live = scene.debug_effect_systems();
@@ -2046,17 +1873,9 @@ fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
     );
 }
 
-// Ранения (симптом владельца «когда в персонажа попадают — есть анимация ранений,
-// фигурка качается; у нас стоит без движения»): повреждатель `sub_584D60` заказывает
-// ЖЕРТВЕ клип `Hurt` (код 4) или `Fall` (код 7, сумма физ. слотов урона более 40 —
-// `damage::hit_reaction`) поверх текущего движения, тем же переводчиком `sub_545CF0`,
-// что и все коды деятельности.
+// Ранения: повреждатель `sub_584D60` заказывает ЖЕРТВЕ клип `Hurt` (код 4) или `Fall` (код 7, сумма физ. слотов урона более 40 — `damage::hit_reaction`) поверх текущего движения, тем же переводчиком `sub_545CF0`, что все коды деятельности.
 
-/// Несмертельное попадание НАСТОЯЩИМ выстрелом (модель
-/// `the_tracer_visual_follows_the_actually_hit_bystander` — реальные [`Self::fire_between`]
-/// и продвинутые часы, без повторения пути наведения): жертва получает заказ клипа
-/// `Hurt` с выбранным жребием вариантом. Стрелок ищется с лёгким ЗАРЯЖЕННЫМ оружием
-/// (сумма физ. слотов ≤ 40), чтобы код был точно `Light` → `Hurt`.
+/// Несмертельное попадание НАСТОЯЩИМ выстрелом (как `the_tracer_visual_follows_the_actually_hit_bystander`: реальные [`Self::fire_between`] и продвинутые часы): жертва получает заказ клипа `Hurt` с выбранным жребием вариантом. Стрелок — с лёгким ЗАРЯЖЕННЫМ оружием (сумма физ. слотов ≤ 40), код точно `Light` → `Hurt`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_survived_hit_orders_the_victims_hurt_clip() {
@@ -2069,8 +1888,7 @@ fn a_survived_hit_orders_the_victims_hurt_clip() {
         else {
             continue;
         };
-        // Сумма ФИЗИЧЕСКИХ слотов оружия — та, что читает `damage::hit_reaction`: Flame и
-        // компания в неё не входят (`contributes_to_total`).
+        // Сумма ФИЗИЧЕСКИХ слотов оружия — та, что читает `damage::hit_reaction`: Flame и компания в неё не входят (`contributes_to_total`).
         let Some((weapon, ammo)) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
         else {
             continue;
@@ -2088,16 +1906,14 @@ fn a_survived_hit_orders_the_victims_hurt_clip() {
         if total == 0 || total > 40 {
             continue;
         }
-        // Патроны ЗАРЯЖАЮТСЯ явно: стрелок с пустым магазином пули не производит вовсе.
+        // Патроны ЗАРЯЖАЮТСЯ явно: стрелок с пустым магазином пули не производит.
         assert!(carried::set_rounds(
             &mut scene.body_mut(shooter).inventory,
             slot,
             100
         ));
         for &victim in &numbers {
-            // Жертва — человек с непустой ячейкой `Hurt` ТЕКУЩЕЙ стойки: пустая ячейка
-            // (приседные блоки, техника) по закону KDR-34 не крутит жребий, и вариант
-            // остаётся рендеру — это деградация данных, не предмет этой проверки.
+            // Жертва — человек с непустой ячейкой `Hurt` ТЕКУЩЕЙ стойки: пустая ячейка (приседные блоки, техника) жребия не крутит, вариант остаётся рендеру — деградация данных, не предмет проверки.
             let Some(placement) = scene.try_body(victim) else {
                 continue;
             };
@@ -2130,9 +1946,7 @@ fn a_survived_hit_orders_the_victims_hurt_clip() {
     }
     let (_shooter, victim, _total) =
         picked.expect("h_house обязана предложить лёгкий ствол и живую цель");
-    // Пули охотно гибнут в геометрии уровня (стена ДО всяких бросков), поэтому
-    // паре — setup KDR-28 из `the_tracer_visual_follows_the_actually_hit_bystander`:
-    // оба тела в «небо» на z+50, луч строго горизонтален и геометрию не встречает.
+    // Пули гибнут в геометрии уровня (стена ДО всяких бросков), поэтому, как в `the_tracer_visual_follows_the_actually_hit_bystander`: оба тела в «небо» на z+50, луч строго горизонтален и геометрию не встречает.
     let at = scene.body(_shooter).position;
     let sky = at[2] + 50.0;
     scene.body_mut(_shooter).position = [at[0], at[1], sky];
@@ -2174,9 +1988,7 @@ fn a_survived_hit_orders_the_victims_hurt_clip() {
     );
 }
 
-/// `reaction: Heavy` (код 7 — сумма физ. слотов более 40) заказывает строку `Fall`, а не
-/// `Hurt`. Прямой заказ [`Self::apply_bullet_arrival`] — та же дверь, которой тест
-/// `a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull` меряет визуал.
+/// `reaction: Heavy` (код 7 — сумма физ. слотов более 40) заказывает строку `Fall`, а не `Hurt`. Прямой заказ [`Self::apply_bullet_arrival`] — та же дверь, которой `a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull` меряет визуал.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_heavy_reaction_orders_the_fall_clip_not_hurt() {
@@ -2209,18 +2021,12 @@ fn a_heavy_reaction_orders_the_fall_clip_not_hurt() {
     );
 }
 
-/// Сквозная проводка — выстрел на настоящей карте пишет в трейс `acc=`, и это
-/// число сходится с `accuracy::shot_accuracy` на ТЕХ ЖЕ данных оружия/патрона и дистанции
-/// из трейса. Красное ДО падало: конус-константа 1.0 давала 100% везде ближе 17 юнитов,
-/// формула с `max_scatter`/`falloff_level` — нет.
+/// Сквозная проводка: выстрел на настоящей карте пишет в трейс `acc=`, и число сходится с `accuracy::shot_accuracy` на ТЕХ ЖЕ данных оружия/патрона и дистанции из трейса (конус-константа 1.0 давала 100% везде ближе 17 юнитов, формула с `max_scatter`/`falloff_level` — нет).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
     let mut scene = real_h_house();
-    // Пара, чей выстрел заводится по-настоящему И ДОЛЕТАЕТ: стрелок с оружием в инвентаре,
-    // живая цель. «завёлся» больше не значит «долетел» — выстрел сквозь стену
-    // теперь стартует, а его пуля умирает в геометрии без события `shot_hit`; стенду
-    // сходимости формулы нужна именно долетевшая пуля, так что пара ищется по прилёту.
+    // Пара, чей выстрел заводится И ДОЛЕТАЕТ: стрелок с оружием в инвентаре, живая цель. «Завёлся» не значит «долетел»: выстрел сквозь стену стартует, пуля умирает в геометрии без `shot_hit`, а стенду сходимости нужна долетевшая — пара ищется по прилёту.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
@@ -2255,8 +2061,7 @@ fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
     }
     let (shooter, target) =
         pair.expect("h_house must offer one pair whose shot the factory accepts");
-    // Владельцы-ссылки живут в таблицах, а не в теле, поэтому до мутаций снимаем имена
-    // записей, а записи переищем по имени — те же строки таблиц, то же содержимое.
+    // Ссылки-владельцы живут в таблицах, а не в теле: до мутаций снимаем имена записей и переищем по имени — те же строки, то же содержимое.
     let names = {
         let body = scene.body(shooter);
         let (weapon, ammo) = GameScene::body_weapon(body, &scene.item_tables)
@@ -2323,9 +2128,7 @@ fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
         "the trace's acc must be the formula on the weapon's cone and the cartridge falloff \
              (trace: {data})"
     );
-    // Содержательность: дистанция выстрела такова, что конус-константа 1.0 дала бы 100
-    // (`radius = dist*tan(1°) < min_scatter`), а формула с данными — нет. Если пара встала
-    // слишком близко, тест ничего не доказывает — мерить, а не подгонять.
+    // Содержательность: дистанция такова, что конус-константа 1.0 дала бы 100 (`radius = dist*tan(1°) < min_scatter`), а формула с данными — нет. Если пара встала слишком близко, тест ничего не доказывает — мерить, не подгонять.
     let as_old_port = accuracy::shot_accuracy(
         &inv,
         crate::logic::accuracy::ShotInputs {
@@ -2338,8 +2141,7 @@ fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
         expected == 100 || as_old_port != expected,
         "at dist {traced_dist} the data-driven cone must differ from the 1.0-degree constant"
     );
-    // И анти-регрессия: резолвер, вернувшийся к константам (конус 1.0°, falloff 1.0), дал бы
-    // в трейсе СТАРУЮ цену -- на дистанции, где цены различны, это падение.
+    // Анти-регрессия: резолвер, вернувшийся к константам (конус 1.0°, falloff 1.0), дал бы в трейсе СТАРУЮ цену; на дистанции, где цены различны, это падение.
     if expected != as_old_port {
         assert_ne!(
             traced_acc as i32, as_old_port,
