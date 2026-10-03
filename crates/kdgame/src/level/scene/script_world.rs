@@ -43,26 +43,26 @@ impl GameScene {
         let system_config = self.level.system_config.clone();
         let mut rng = self.world.rng;
         let mut diagnostics = BTreeSet::new();
-        let population = load_population(
-            &assets,
-            &level_name,
+        let population = load_population(PopulationRequest {
+            assets: &assets,
+            level_name: &level_name,
             grid,
             // На этом пути не используется: `spawn_by_sys_id` сам отдаёт циклу посадки литерал `-1`, не фазу кампании.
-            0,
-            None,
-            None,
-            &system_config,
-            Some(ScriptedSpawn { sys_id, occupied }),
-            &mut rng,
-            &mut diagnostics,
+            phase: 0,
+            incoming: None,
+            give: None,
+            system_config: &system_config,
+            scripted: Some(ScriptedSpawn { sys_id, occupied }),
+            rng: &mut rng,
+            diagnostics: &mut diagnostics,
             // `incoming` здесь `None`, тела отряда не читаются — реестр передаётся ради единой подписи.
-            &self.world.entities,
+            registry: &self.world.entities,
             // На этом пути пятого правила в списке нет (`spawnz`), счётчики не читаются и не пишутся — синглтон ради единой подписи.
-            &mut crate::logic::kills::Kills::new(),
+            kills: &mut crate::logic::kills::Kills::new(),
             // На скриптовом проходе полосы нет, счёт не важен — оба аргумента ради единой подписи.
-            0,
-            &mut ignore_load_progress,
-        );
+            living_at_spawn_start: 0,
+            progress: &mut ignore_load_progress,
+        });
         self.world.rng = rng;
         for diagnostic in diagnostics {
             eprintln!("kdr level {level_name}: spawnz({sys_id}): {diagnostic}");

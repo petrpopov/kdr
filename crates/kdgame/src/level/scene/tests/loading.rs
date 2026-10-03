@@ -662,24 +662,24 @@ fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex(
     for seed in seeds {
         let mut diagnostics = BTreeSet::new();
         let mut rng = Lehmer::new(seed);
-        let assembly = load_population(
-            &assets,
-            "h_house",
-            &grid,
-            0,
-            Some(&incoming),
-            None,
-            &SystemConfig::default(),
-            None,
-            &mut rng,
-            &mut diagnostics,
+        let assembly = load_population(PopulationRequest {
+            assets: &assets,
+            level_name: "h_house",
+            grid: &grid,
+            phase: 0,
+            incoming: Some(&incoming),
+            give: None,
+            system_config: &SystemConfig::default(),
+            scripted: None,
+            rng: &mut rng,
+            diagnostics: &mut diagnostics,
             // Тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт, пустого достаточно.
-            &registry::Registry::new(),
-            &mut crate::logic::kills::Kills::new(),
+            registry: &registry::Registry::new(),
+            kills: &mut crate::logic::kills::Kills::new(),
             // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
-            0,
-            &mut ignore_load_progress,
-        );
+            living_at_spawn_start: 0,
+            progress: &mut ignore_load_progress,
+        });
 
         assert_eq!(
             assembly.placements[0].team,
@@ -793,24 +793,24 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
     for seed in seeds {
         let mut diagnostics = BTreeSet::new();
         let mut rng = Lehmer::new(seed);
-        let assembly = load_population(
-            &assets,
-            "h_house",
-            &grid,
-            0,
-            Some(&incoming),
-            None,
-            &SystemConfig::default(),
-            None,
-            &mut rng,
-            &mut diagnostics,
+        let assembly = load_population(PopulationRequest {
+            assets: &assets,
+            level_name: "h_house",
+            grid: &grid,
+            phase: 0,
+            incoming: Some(&incoming),
+            give: None,
+            system_config: &SystemConfig::default(),
+            scripted: None,
+            rng: &mut rng,
+            diagnostics: &mut diagnostics,
             // Тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт.
-            &registry::Registry::new(),
-            &mut crate::logic::kills::Kills::new(),
+            registry: &registry::Registry::new(),
+            kills: &mut crate::logic::kills::Kills::new(),
             // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
-            0,
-            &mut ignore_load_progress,
-        );
+            living_at_spawn_start: 0,
+            progress: &mut ignore_load_progress,
+        });
 
         assert_eq!(
             assembly.placements.len(),
@@ -879,23 +879,23 @@ fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
     let incoming = arriving_single_member(1);
     let mut diagnostics = BTreeSet::new();
     let mut rng = Lehmer::new(level_population_seed("china_town"));
-    let assembly = load_population(
-        &assets,
-        "china_town",
-        &grid,
-        0,
-        Some(&incoming),
-        None,
-        &SystemConfig::default(),
-        None,
-        &mut rng,
-        &mut diagnostics,
-        &registry::Registry::new(),
-        &mut crate::logic::kills::Kills::new(),
+    let assembly = load_population(PopulationRequest {
+        assets: &assets,
+        level_name: "china_town",
+        grid: &grid,
+        phase: 0,
+        incoming: Some(&incoming),
+        give: None,
+        system_config: &SystemConfig::default(),
+        scripted: None,
+        rng: &mut rng,
+        diagnostics: &mut diagnostics,
+        registry: &registry::Registry::new(),
+        kills: &mut crate::logic::kills::Kills::new(),
         // У тестовой сборки полосы нет — счёт 0, приёмник no-op.
-        0,
-        &mut ignore_load_progress,
-    );
+        living_at_spawn_start: 0,
+        progress: &mut ignore_load_progress,
+    });
 
     let roster: Vec<(&str, Section)> = assembly
         .placements
@@ -1124,24 +1124,24 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
         };
         let mut diagnostics = BTreeSet::new();
         let mut rng = Lehmer::new(level_population_seed("h_house"));
-        let assembly = load_population(
-            &assets,
-            "h_house",
-            &grid,
-            0,
-            Some(&incoming),
-            None,
-            &SystemConfig::default(),
-            None,
-            &mut rng,
-            &mut diagnostics,
+        let assembly = load_population(PopulationRequest {
+            assets: &assets,
+            level_name: "h_house",
+            grid: &grid,
+            phase: 0,
+            incoming: Some(&incoming),
+            give: None,
+            system_config: &SystemConfig::default(),
+            scripted: None,
+            rng: &mut rng,
+            diagnostics: &mut diagnostics,
             // Тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт.
-            &registry::Registry::new(),
-            &mut crate::logic::kills::Kills::new(),
+            registry: &registry::Registry::new(),
+            kills: &mut crate::logic::kills::Kills::new(),
             // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
-            0,
-            &mut ignore_load_progress,
-        );
+            living_at_spawn_start: 0,
+            progress: &mut ignore_load_progress,
+        });
         let landed = assembly
             .placements
             .iter()

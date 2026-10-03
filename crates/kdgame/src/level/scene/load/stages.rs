@@ -755,26 +755,26 @@ impl LoadStages<'_> {
         let progress = &mut *self.progress;
         let diagnostics = &mut self.diagnostics;
         crate::logic::kills::with(|kills| {
-            load_population(
+            load_population(PopulationRequest {
                 assets,
                 level_name,
                 grid,
-                effective_phase,
+                phase: effective_phase,
                 incoming,
                 give,
                 system_config,
                 // Слот 11 спавнера: загрузка уровня; скриптовый проход (слот 12) — позже, из `GameScene::script_spawn`.
-                None,
-                engine_rng,
+                scripted: None,
+                rng: engine_rng,
                 diagnostics,
                 // Тела отряда читаются из живого реестра (`Incoming::carried_bodies` упразднено).
-                entities,
+                registry: entities,
                 // Счётчики убитых и поимённые вето — из живого синглтона.
                 kills,
                 // «Сколько уже живёт» (снято выше, до сноса) и приёмник полосы.
                 living_at_spawn_start,
                 progress,
-            )
+            })
         })
     }
 
