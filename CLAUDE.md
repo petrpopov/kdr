@@ -11,7 +11,8 @@
 - Оригинал крашится под wine без причин: «не запустилось» ≠ регрессия порта (смотреть `report.html`, `*.log`, `spawnerr.log`).
 - Псевдокод Hex-Rays — гипотеза, пока не подтверждён дизассемблером или данными.
 - Модуль не готов, пока не подключён к рантайму: `python3 tools/check_wiring.py` (exit 0).
-- `cargo test -p kdgame --lib` только в debug, НЕ release. Не задавать `CARGO_TARGET_DIR`.
+- Тесты kdgame только в dev-профиле (не release), не задавать `CARGO_TARGET_DIR`. Слои: `cargo test -p kdgame` — быстрые, без данных игры; `--features scene` — реальные уровни; `--features corpus --test corpus` — все карты; `--features gpu --test gpu`; всё — `--all-features`. Подробно: `crates/kdgame/tests/README.md`.
+- Пошаговая отладка в lldb: `--profile debugging` (без оптимизаций, полная отладочная информация).
 
 ## Тулчейн
 - IDA Pro 9.4 headless (idalib): venv `.venv-ida`, шаблон `tools/ida_headless_test.py`, декомпиляция `tools/ida_dump.py`. Только по копии в /tmp; не запускать два idalib-процесса на один бинарник. Recon kdgame через граф/корпус (`docs/archive/RECON-CHEATSHEET.md`), не grep.

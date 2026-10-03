@@ -83,9 +83,33 @@ opt-level = 3
 opt-level = 3
 
 # Сам kdgame — лёгкая оптимизация: загрузка h_house 2,8 с -> 0,9 с. Проверки те же.
-# Для пошаговой отладки в lldb убрать эту секцию.
+# Для пошаговой отладки — профиль `debugging` ниже.
 [profile.dev.package.kdgame]
 opt-level = 1
+
+# Режим для пошаговой отладки в lldb: всё без оптимизации, полная отладочная информация.
+#   cargo run --profile debugging -p kdr-game --bin kdr -- ...
+[profile.debugging]
+inherits = "dev"
+debug = true
+[profile.debugging.package."*"]
+opt-level = 0
+[profile.debugging.package.kdgame]
+opt-level = 0
+[profile.debugging.package.mll_fs]
+opt-level = 0
+[profile.debugging.package.skin_ui]
+opt-level = 0
+[profile.debugging.package.muffle]
+opt-level = 0
+[profile.debugging.package.vis]
+opt-level = 0
+[profile.debugging.package.vis_mesh]
+opt-level = 0
+[profile.debugging.package.storage]
+opt-level = 0
+[profile.debugging.package.mll_core]
+opt-level = 0
 
 [profile.release]
 opt-level = 3
