@@ -131,7 +131,7 @@ use super::skel::{PositionKey, RotationKey, Skel, Track};
 /// every body 33% too fast (3.60 u/s instead of 2.70 u/s for `p_st_walk`), which is the play-test
 /// defect `docs/bugs/2026-08-04-walk-speed-too-fast.md` records.
 ///
-/// ⭐ **A3, 2026-08-13: this is now the FALLBACK, not the live value.** The old note here said the
+/// **A3, 2026-08-13: this is now the FALLBACK, not the live value.** The old note here said the
 /// key was deliberately left compile-time because wiring it "would have to reach every consumer at
 /// once (`level::skin_pass`'s per-instance playback clock included) or the legs would stop matching
 /// the travel". That is exactly what was then done: `crate::level::scene::GameScene::anispeed`

@@ -730,11 +730,9 @@ mod tests {
     use crate::model::skn2::{BoneBind, SkinPiece, SkinVertex, Skinning};
     use glam::Quat;
 
-    // -----------------------------------------------------------------------------------------
     // Test fixture builders: construct `Skin` values directly (no byte round-trip -- the reader
     // itself is `skn2.rs`'s job, already tested there) so each test can shape exactly the bind
     // layout it wants to exercise.
-    // -----------------------------------------------------------------------------------------
 
     fn piece(name: &str, vertex_count: usize, indices: Vec<u16>) -> SkinPiece {
         SkinPiece {

@@ -68,7 +68,7 @@ fn base_dir() -> PathBuf {
 
 /// The window the port opens with, in physical pixels.
 ///
-/// ⭐ **`1600×1200` is `2 ×` the 800×600 Canvas on purpose.** The menu is presented through
+/// **`1600×1200` is `2 ×` the 800×600 Canvas on purpose.** The menu is presented through
 /// [`skin_ui::window::letterbox`], which snaps the Canvas scale to a whole number so that shipped
 /// pixel art is never resampled unevenly; the previous `1280×720` default now yields `k = 1`, i.e. a
 /// 800×600 sheet in a wide black frame. `1600×1200` fills the window exactly at `k = 2`.
@@ -104,7 +104,7 @@ fn route_scene(
             "MainMenu",
             system_config.clone(),
         ))),
-        // ⭐ `-level` тоже идёт через [`LoadingScene`], а не грузит здесь. `route_scene` зовётся ДО
+        // `-level` тоже идёт через [`LoadingScene`], а не грузит здесь. `route_scene` зовётся ДО
         // `run_scenes`: окна ещё нет, поверхности нет, и любой Present отсюда некуда положить.
         // Сцена-держатель сдвигает старт загрузки на первый тик уже открытого окна.
         Route::IntoGame(GameRoute::DirectLevel(level)) => LoadingScene::node(
@@ -113,7 +113,7 @@ fn route_scene(
             DebugOptions::from_launch_options(options),
             system_config.clone(),
         ),
-        // ⭐ KDR-147 P9 волна 3: `-load` грузит слот на старте (DeferredLoad путь) — тот же
+        // `-load` грузит слот на старте (DeferredLoad путь) — тот же
         // занавес, тот же тракт лоада, что у списка слотов меню. Отказ (нет слота с таким
         // именем, пустой файл, чужая версия) — диагностический экран, не падение.
         Route::IntoGame(GameRoute::DeferredLoad(save)) => deferred_load_node(
@@ -125,7 +125,7 @@ fn route_scene(
     }
 }
 
-/// ⭐ KDR-147 P9 волна 3: узел старта из сейва — `-load <имя слота>`. Имя — слот
+/// Узел старта из сейва — `-load <имя слота>`. Имя — слот
 /// оригинала (`save0`…`save7`/`os_quicksave`) или порт-имя быстрого (`quicksave`), файл —
 /// `<корень>/saves/<слот>.kdr`. Незнакомое имя — внятная диагностика с именем и списком
 /// слотов ([`crate::logic::saves::unknown_slot_message`]); нечитаемый файл — отказ с его
@@ -165,7 +165,7 @@ pub fn deferred_load_node_from(
         ),
         None => GameScene::diagnostic_node(
             assets,
-            // Хвосты KDR-147: раньше здесь была диагностика роута («deferred to M8») —
+            // Хвосты раньше здесь была диагностика роута («deferred to M8») —
             // текст не про слоты; теперь отказ называет введённое имя и перечисляет слоты.
             crate::logic::saves::unknown_slot_message(save),
             system_config.clone(),
@@ -182,7 +182,7 @@ pub fn deferred_load_node_from(
 /// [`crate::logic::sound::SoundBridge`] silently plays nothing, which is exactly the state the
 /// port was in before this call existed.
 ///
-/// ⭐ Аудит §A8 (2026-09-28): громкости из реестра применяются ЗДЕСЬ, при старте процесса —
+/// Аудит §A8: громкости из реестра применяются ЗДЕСЬ, при старте процесса —
 /// ≙ хвост `sub_402650`, который Shell-ctor `sub_4AE070` зовёт ДО меню. Прежде порт применял
 /// их только при входе на уровень (`apply_registry_volumes` из `start_level_music`) — меню до
 /// того звучало с громкостью 1.0 вместо 0.5. Уровень и экран настроек переприменяют то же
@@ -214,7 +214,7 @@ fn bring_audio_up(backend: Box<dyn muffle::Backend>, assets: &Assets, config: &S
             None => return,
         }
     }
-    // ⭐ Аудит §A8: ДО меню — сразу за загрузкой скриптов, тем же хвостом, что `sub_402650`.
+    // Аудит §A8: ДО меню — сразу за загрузкой скриптов, тем же хвостом, что `sub_402650`.
     crate::logic::sound::apply_registry_volumes(config);
     eprintln!(
         "kdr: audio up, {} sound script(s), {blocks} block(s)",
@@ -237,7 +237,7 @@ fn boot_playlist(plan: &BootPlan) -> Vec<String> {
         .collect()
 }
 
-/// ⭐ п.16 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3): бут-ролики
+/// п.16 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3): бут-ролики
 /// играют ДО маршрута — ЛЮБОГО, не только `-level`. У оригинала `sub_46BCE0` крутится
 /// синхронно в конструкторе Shell, а сцена маршрута строится лениво из главного цикла ПОСЛЕ
 /// роликов: MenuMgr/`External` (и с ними единственный стартующий тему `sub_47A8D0`) — для
@@ -267,7 +267,7 @@ pub fn run() -> i32 {
     // ⚠️ Отладочный шов ПОРТА (`-rngseed N`): выставляем переменную окружения, которую читает
     // `Lehmer::at_wall_clock`, ДО первой загрузки уровня. Флаг выигрывает у уже выставленной
     // переменной. У движка повторить запуск нечем — он сеет генератор часами.
-    // ⭐ И симметрично: без флага игра просит ЧАСЫ. Умолчание библиотеки — закреплённое зерно
+    // И симметрично: без флага игра просит ЧАСЫ. Умолчание библиотеки — закреплённое зерно
     // (`rng::DEFAULT_PINNED_SEED`), чтобы проверки и примеры не зависели от секунды запуска; часы
     // читает только эта строка. Убрать её — и раскладка станет вечно одинаковой, как было до
     // 2026-08-21.
@@ -287,11 +287,11 @@ pub fn run() -> i32 {
     };
 
     let assets = Rc::new(Assets::new(base_dir()));
-    // ⭐ Волна 4: дисковая половина `saves\levels.dat` включается один раз на запуск, тем же
+    // Дисковая половина `saves\levels.dat` включается один раз на запуск, тем же
     // каталогом `saves`, что и слоты сейвов. Тесты её НЕ включают — живые карты они грузят
     // прямо из корпуса игры и файлы рядом с ним трогать не имеют права.
     crate::logic::levels_dat::enable(assets.base.join("saves"));
-    // ⭐ A5 ≙ the script load of the `Shell` constructor (`sub_5C8420`, reached from `sub_4AE070`):
+    // A5 ≙ the script load of the `Shell` constructor (`sub_5C8420`, reached from `sub_4AE070`):
     // `Scripts/acts/` is read ONCE per run, here, and never again -- not per level and not on "new
     // game".
     //
@@ -302,17 +302,17 @@ pub fn run() -> i32 {
     // below `route_scene` and the campaign's opening scene dies silently, with every test still
     // green. See `crate::logic::pol::runtime`'s own doc.
     crate::logic::pol::runtime::init(&assets);
-    // ⭐ `system.cfg` is read ONCE and lands in the process-wide registry (≙ `dword_70D90C`); the
+    // `system.cfg` is read ONCE and lands in the process-wide registry (≙ `dword_70D90C`); the
     // local `config` below is only a convenience snapshot for the boot decisions taken right here.
     // Everything that MUTATES a setting -- the options screen -- goes through the registry, and so
     // does the shutdown write, or `ok`'s file would be overwritten by a stale clone on the way out.
     //
-    // ⭐ Аудит §A8: читается ДО `start_audio` — подъём аудио применяет громкости реестра тем же
+    // Аудит §A8: читается ДО `start_audio` — подъём аудио применяет громкости реестра тем же
     // хвостом, что Shell-ctor оригинала (`sub_402650` ← `sub_4AE070`), ДО меню.
     let config = SystemConfig::load();
     crate::core::config::init_registry(config.clone());
     start_audio(&assets, &config);
-    // ⭐ ≙ `sub_4AE070`'s own gamma call: the `Shell` ctor reads `system.video.gamma` and hands it to
+    // ≙ `sub_4AE070`'s own gamma call: the `Shell` ctor reads `system.video.gamma` and hands it to
     // `sub_4ACDA0` **with no scaling** (unlike the two options-screen call sites, which multiply the
     // slider's `0..1` by `3.0` first), i.e. the stored value is already in engine units. From here
     // on the engine cell — not the registry — is what the picture follows; see
@@ -320,7 +320,7 @@ pub fn run() -> i32 {
     crate::core::config::set_engine_gamma(config.video().gamma);
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
-    // ⭐ ≙ верхний цикл `sub_46BCE0`: проигрыватель помечает КАЖДОЕ имя своего плейлиста
+    // ≙ верхний цикл `sub_46BCE0`: проигрыватель помечает КАЖДОЕ имя своего плейлиста
     // просмотренным ДО того, как откроет хоть один файл, и стартовые заставки идут туда же, что и
     // всё остальное (`sub_46B020` -> `sub_46BCE0`). Без этого маска `game.movies` не растёт никогда
     // и меню «Ролики» остаётся пустым навсегда -- ровно то, что владелец увидел живьём.
@@ -331,7 +331,7 @@ pub fn run() -> i32 {
     let initial = if plan.films.is_empty() {
         route_scene(assets.clone(), &plan.route, &options, &config)
     } else {
-        // ⭐ §A10 аудита (п. R4): файл ролика НЕ открылся — ВИДИМАЯ ошибка, не молчаливый
+        // §A10 аудита (п. R4): файл ролика НЕ открылся — ВИДИМАЯ ошибка, не молчаливый
         // пропуск. Оригинал бросает исключение `mainmenu_no_film` (`sub_46BCE0`:
         // `BinkOpen`/sub_4BD190 отказал → `sub_5230E0` → CasusImprovisus); порт ставит на
         // место клипа КАРТОЧКУ с той же локализованной строкой (`str_res.txt`), держит её до
@@ -360,7 +360,7 @@ pub fn run() -> i32 {
             .map(|name| match Openh264Source::open(&assets.film(name)) {
                 Some(source) => FilmClip::playing(
                     Box::new(source),
-                    // ⭐ KDR-127: дорожка `Video/<stem>.ogg` — или немой клип, если её нет.
+                    // Дорожка `Video/<stem>.ogg` — или немой клип, если её нет.
                     Some(assets.film_audio(name)),
                 ),
                 None => no_film_card(name),
@@ -377,7 +377,7 @@ pub fn run() -> i32 {
     // live -- `exiting()` fires, `run_scenes` does not return). Every session rewrites the file
     // this way, even one that never touched a settings screen -- see `SystemConfig::save`'s doc.
     //
-    // ⭐ It saves the REGISTRY, not this function's own snapshot: the options screen writes settings
+    // It saves the REGISTRY, not this function's own snapshot: the options screen writes settings
     // mid-session, and a snapshot taken at boot would silently undo every one of them here.
     let on_shutdown = move || {
         let registry = crate::core::config::registry()
@@ -404,7 +404,7 @@ pub fn run() -> i32 {
 mod tests {
     use super::*;
 
-    /// ⭐ Аудит §A8 (2026-09-28): подъём аудио применяет громкости реестра ПРИ СТАРТЕ
+    /// Аудит §A8: подъём аудио применяет громкости реестра ПРИ СТАРТЕ
     /// ПРОЦЕССА — ≙ хвост `sub_402650` из Shell-ctor `sub_4AE070`, ДО меню. Тот же путь,
     /// что у живого `start_audio`, но на `CaptureBackend` (без устройства вывода):
     /// `musicvol 0` обязан доехать до группы 1 ещё до того, как построено хоть одно меню.
@@ -430,7 +430,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// ⭐ Три стартовые заставки обязаны попасть РОВНО в биты 0, 1 и 2 таблицы `0x70BD08`.
+    /// Три стартовые заставки обязаны попасть РОВНО в биты 0, 1 и 2 таблицы `0x70BD08`.
     ///
     /// Мерится точным значением маски на чистом снимке настроек, минуя процессный реестр: любая
     /// расстыковка словарей (`intro` против `intro.bik`, регистр, лишний пробел) даёт здесь `0`.

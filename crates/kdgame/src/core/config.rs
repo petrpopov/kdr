@@ -82,7 +82,7 @@ pub enum Setting {
 /// # ⛔ Keys nothing reads — do NOT "wire them up"
 ///
 /// Registering a key is not the same as using it. The 2026-08-13 reader sweep
-/// (`docs/audit/recon-config-readers.md`) took the FULL xref list of each key's string literal out
+/// took the FULL xref list of each key's string literal out
 /// of IDA's `strings.tsv` — which includes functions Hex-Rays never decompiled, so "the only xref
 /// is `sub_4908A0`" is a proof of absence, not a failed search — and found seven keys with no
 /// reader anywhere in `kdgame.exe`:
@@ -91,7 +91,7 @@ pub enum Setting {
 /// |---|---|
 /// | `system.sound.type` | registered (`0`), never read, never written |
 /// | `system.sound.update_freq` | registered (`1.0`), dead |
-/// | `system.sound.themes` | registered (`1`), **READ — метка «dead» снята KDR-46 (2026-09-07)**:
+/// | `system.sound.themes` | registered (`1`), **READ — метка «dead» снята KDR-46**:
 ///   загрузчик тем `sub_558480` зовёт `sub_522910(7)`, а слот 7 таблицы `off_7035F8` — строка
 ///   `system.sound.themes` (`[ДАН]` дамп таблицы); 0 полностью гасит музыку. Строковый xref этого
 ///   видеть не мог: читатель берёт ключ ПО ИНДЕКСУ, без строки |
@@ -108,7 +108,7 @@ pub enum Setting {
 ///
 /// Three of these have plausible-sounding names (`system.sound.*`) and would be easy to hook to
 /// this port's `muffle` layer on the assumption the original does. It does not — с одной
-/// поправкой KDR-46: `system.sound.themes` оригинал ЧИТАЕТ (см. выше). The audit's absence proof
+/// поправкой `system.sound.themes` оригинал ЧИТАЕТ (см. выше). The audit's absence proof
 /// stands for the rest of `kdgame.exe`: not for `Options.exe` or the DLLs.
 pub const DEFAULTS: &[(&str, Setting)] = &[
     ("system.video.driver", Setting::Int(0)),
@@ -495,7 +495,7 @@ pub fn set_engine_gamma(value: f32) {
     // difference.
     let clamped = value.clamp(GAMMA_MIN, GAMMA_MAX);
     ENGINE_GAMMA.store(clamped.to_bits(), Ordering::Relaxed);
-    // ⭐ ...and this is the `SetGammaRamp` call itself. The original's ramp lives in the DISPLAY, so
+    // ...and this is the `SetGammaRamp` call itself. The original's ramp lives in the DISPLAY, so
     // it covers the main menu, the settings dialog and the films exactly as it covers the 3-D frame
     // — the player dragging gamma on the main menu watches the whole screen move. This port renders
     // those two through different presenters, so the value has to reach both: the level frame reads

@@ -175,7 +175,7 @@ impl Assets {
     /// `scripts/interface/<Name>.txt` screen definition — the path `sub_48A730` builds out of the
     /// factory's own `"scripts/interface/"` prefix and `".txt"` suffix.
     ///
-    /// ⭐ Resolved through the VFS index, not by joining a directory directly: ten of the
+    /// Resolved through the VFS index, not by joining a directory directly: ten of the
     /// engine's screens are shipped ONLY in the `datavz` pack — `PanicScreen.txt` among them,
     /// under a capital-`I` `Scripts/Interface/` at that — and a direct join could not see any of
     /// them. `HANDOFF.md` had `FormMgr::enter_panic` blocked on "`PanicScreen.txt` is not in the
@@ -191,7 +191,7 @@ impl Assets {
         }
     }
 
-    /// M8.1: `fonts/<name>.mlf`, the path `FontMgr` builds.
+    /// `fonts/<name>.mlf`, the path `FontMgr` builds.
     ///
     /// Both halves are literals in the manager's own constructor (`sub_4B89E0`, `0x4B89E0`, which
     /// stores `"fonts/"` at `this+40` and `".mlf"` at `this+44`) and `sub_4B9130` concatenates
@@ -229,7 +229,7 @@ impl Assets {
     /// Boot-film logical name → the `.ogg` soundtrack the remaster ships beside the
     /// original Bink (`[ДАН]`: каждый `Video/*.bik` несёт аудиодорожку, ремастер положил
     /// `<имя>.ogg` рядом; `binks-kdr/*.bik` немые — их дорожек нет). Логический путь для
-    /// `muffle::Sound::play_stream_once` (KDR-127), разрешается VFS-индексом.
+    /// `muffle::Sound::play_stream_once`, разрешается VFS-индексом.
     #[must_use]
     pub fn film_audio(&self, name: &str) -> String {
         format!("video/{name}.ogg")
@@ -780,7 +780,7 @@ mod vfs_order_tests {
             .contains(&"data_unpacked".to_owned()));
     }
 
-    /// Волна 0 (сток ВЗ): macOS кладёт при любом копировании рядом с файлами AppleDouble-форки
+    /// (сток ВЗ): macOS кладёт при любом копировании рядом с файлами AppleDouble-форки
     /// (`._*`) и `.DS_Store`. Это мусор копирования, а не данные игры — оригинал их не видит,
     /// потому что читает паки, а рабочий каталог — как есть; disk-индекс порта обязан вести
     /// себя так же, иначе листинги (`sound_scripts`, `list_directory`, листинг актов

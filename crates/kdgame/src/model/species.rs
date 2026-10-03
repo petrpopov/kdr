@@ -214,7 +214,7 @@ const STANCE_LABELS: [&str; 4] = ["Simple Stand:", "Guard Stand:", "Sit:", "Suit
 /// `destroyer.txt` backtick example.
 // `Ord` follows [`WeaponClass::ALL`] (= the shipped column order), so a `BTreeMap` keyed by class
 // iterates left to right across a stance block rather than alphabetically.
-/// ⭐ KDR-147 P9 волна 2: serde — колонка `hold_type` едет в сейве внутри
+/// Serde — колонка `hold_type` едет в сейве внутри
 /// `PopulationPlacement::weapon_class` (проект §2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum WeaponClass {

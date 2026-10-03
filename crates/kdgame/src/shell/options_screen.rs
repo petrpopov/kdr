@@ -44,7 +44,7 @@
 //!
 //! # What is deliberately NOT drawn
 //!
-//! Nothing any more: ⭐ KDR-147 P9 волна 3 started drawing the `SaveLoad` panel (`+104`,
+//! Nothing any more: KDR-147 P9 волна 3 started drawing the `SaveLoad` panel (`+104`,
 //! `sub_47D1A0`) — the save-slot list (the shipped `Scripts/interface/SaveLoad.txt` names its
 //! backdrop `save.tga`, one `slot` row and a `selection` marker). A missing table still draws
 //! nothing — no placeholder text, no panic.
@@ -100,7 +100,7 @@ pub enum Panel {
     /// the two hosts that has a text machinery, so the CPU [`OptionsScreenView::render`] path
     /// leaves it blank.
     Tip,
-    /// `+104`, `sub_47D1A0` — the save-slot list. ⭐ KDR-147 P9 волна 3: DRAWN, on both paths —
+    /// `+104`, `sub_47D1A0` — the save-slot list. DRAWN, on both paths —
     /// the main-menu slot list is a CPU host and the captions have to be readable there. See
     /// [`SaveLoadPanel`].
     SaveLoad,
@@ -116,21 +116,21 @@ pub enum SaveLoadStrategy {
     Load,
 }
 
-/// ⭐ KDR-147 P9: шаг строк списка. Снят с оригинала (хвосты KDR-147, `sub_47D1A0`):
+/// Шаг строк списка. Снят с оригинала (хвосты KDR-147, `sub_47D1A0`):
 /// панель строит **восемь** пар виджетов, и между строками зовёт `sub_4773C0` — сдвиг
 /// региона на `dy = (низ − верх) + 5`, т.е. «высота строки 27px (лист `slot`
 /// 66,87,396,114) + 5px зазор» = **32px**.
 const SAVE_LOAD_ROW_GAP: i32 = 5;
 
 /// Цвет строки-отказа и подписи НЕчитаемого занятого слота. Снят с оригинала (хвосты
-/// KDR-147, `sub_47DEA0`): у нечитаемого сейва имя уровня в строке рисуется цветом
+/// `sub_47DEA0`): у нечитаемого сейва имя уровня в строке рисуется цветом
 /// `13039326` = `0xC6F6DE` (бледно-розовый), читаемый — своим цветом по умолчанию.
 /// Отказ «слот не выбран» у оригинала молчит (`sub_47FA60` при отказе `sub_47E850`
 /// просто ничего не делает); порт оставляет сообщение на панели **[ВЫВ ПОРТА]**, но
 /// красит его оригинальным цветом.
 const SAVE_LOAD_ERROR_COLOR: u32 = 0xC6F6_DE;
 
-/// ⭐ KDR-147 P9 волна 3: состояние панели `SaveLoad` (`+104`, `sub_47D1A0`) — стратегия,
+/// Состояние панели `SaveLoad` (`+104`, `sub_47D1A0`) — стратегия,
 /// строки слотов, выбор и отказ последней операции. Строки хост кладёт готовыми
 /// ([`OptionsScreenView::refresh_save_slots`]); выбор и клики по строкам — здесь.
 ///
@@ -201,26 +201,26 @@ pub enum OptionsOutcome {
     /// `OptionsScreen+160 = 1` — the question is a separate object here because it cannot block
     /// (see [`crate::shell::question_box`]).
     ConfirmExit,
-    /// ⭐ KDR-71: `ok` в режиме 2 — «загрузить выбранный сейв» (`recon-ingame-menu` §4: панель
+    /// `ok` в режиме 2 — «загрузить выбранный сейв» (`recon-ingame-menu` §4: панель
     /// `SaveLoad`, `ok` грузит). МАШИНИСТ (хозяин диалога) решает, что значит «грузить»: в
     /// оригинале это механизм сейвов, у порта его нет, поэтому хост уводит в главное меню —
     /// то же «снос уровня», что у `Esc`. Настройки при этом НЕ применяются и файл конфигурации
     /// не пишется: на панели режима 2 настроек нет вовсе.
     ///
-    /// ⛔ Вышел из употребления в волне 3: `ok` панели `SaveLoad` теперь несёт ВЫБРАННЫЙ СЛОТ
+    /// ⛔ Вышел из употребления в `ok` панели `SaveLoad` теперь несёт ВЫБРАННЫЙ СЛОТ
     /// ([`OptionsOutcome::LoadSlot`]), а не голый факт «грузи».
     #[allow(dead_code)]
     Load,
-    /// ⭐ KDR-147 P9 волна 3: кнопка `save`/`load` (≙ `SaveLoad::setStrategy(1)`/`(2)`,
+    /// Кнопка `save`/`load` (≙ `SaveLoad::setStrategy(1)`/`(2)`,
     /// `sub_4809B0`) открыла панель `SaveLoad`. Хост обязан перечитать строки слотов
     /// ([`OptionsScreenView::refresh_save_slots`]) — файлы могли измениться с прошлого раза,
     /// — иначе это тот же [`OptionsOutcome::Redraw`].
     SaveLoadOpened,
-    /// ⭐ KDR-147 P9 волна 3: `ok` на панели `SaveLoad` в стратегии ЗАПИСИ — записать сейв в
+    /// `ok` на панели `SaveLoad` в стратегии ЗАПИСИ — записать сейв в
     /// выбранный слот. Занятый слот хост сначала спрашивает (`mm_resaving`, `sub_47DC30` →
     /// `sub_47A9C0`), отказ по гейту «мир осел» — его дело.
     SaveSlot(SaveSlot),
-    /// ⭐ KDR-147 P9 волна 3: `ok` на панели `SaveLoad` в стратегии ЗАГРУЗКИ — загрузить
+    /// `ok` на панели `SaveLoad` в стратегии ЗАГРУЗКИ — загрузить
     /// выбранный слот (снос уровня и пересборка — дело хоста, ⟙ `OptionsScreen+160 = 2`).
     /// Файл хост читает сам: отказ (`Wrong save version`-класс) остаётся сообщением на панели.
     LoadSlot(SaveSlot),
@@ -277,7 +277,7 @@ fn button_visible(mode: OptionsMode, panel: Panel, name: &str) -> bool {
     match name {
         // ⛔ In mode 1 this pair depends on the PANEL, not on the mode alone -- see this function's
         // own doc. On the tip page it is `back`/`exit` that occupy the two rectangles; the moment a
-        // settings tab is up, `ok`/`cancel` do. ⭐ KDR-147 P9 волна 3: и на панели `SaveLoad` —
+        // settings tab is up, `ok`/`cancel` do. и на панели `SaveLoad` —
         // ей нужен свой «подтвердить/отменить» [ВЫВ ПОРТА: как режим 2 «загрузись или уходи»,
         // чья панель это та же `SaveLoad` с `ok`/`cancel`].
         "ok" | "cancel" => match mode {
@@ -346,7 +346,7 @@ struct ButtonView {
     hotspot: Hotspot<()>,
     /// The three pictures by logical path, in COLUMN order (normal, selected, pushed).
     logicals: [String; 3],
-    /// ⭐ W2: слоты звука этой кнопки ≙ `WidgetSoundMgr` у кнопки-виджета (лист несёт только
+    /// W2: слоты звука этой кнопки ≙ `WidgetSoundMgr` у кнопки-виджета (лист несёт только
     /// `button_sound_pushed` — hover/release у шипнутых опций молчат, и это данные).
     sounds: WidgetSounds,
 }
@@ -368,7 +368,7 @@ pub struct OptionsScreenView {
     panels: Vec<PanelView>,
     buttons: Vec<ButtonView>,
     controls: Vec<ControlView>,
-    /// ⭐ The DRAWN positions, in slider units, one per record. Filled from the registry on open
+    /// The DRAWN positions, in slider units, one per record. Filled from the registry on open
     /// and re-filled by `cancel`; the renderer reads this and never the config, so an edit that has
     /// not been applied yet is still visible on screen.
     values: [f32; 25],
@@ -376,7 +376,7 @@ pub struct OptionsScreenView {
     active: Panel,
     /// Index into [`Self::controls`] of the slider the mouse is dragging.
     dragging: Option<usize>,
-    /// ⭐ KDR-147 P9 волна 3: панель сейвов — стратегия, строки, выбор, отказ.
+    /// Панель сейвов — стратегия, строки, выбор, отказ.
     save_load: SaveLoadPanel,
     /// Угол листа `SaveLoad.txt` (53,77,415,365) на экране — подложка рисуется из него.
     save_load_origin: (i32, i32),
@@ -390,7 +390,7 @@ pub struct OptionsScreenView {
     /// Гарнитура и цвет подписей строк — `edit_font`/`edit_color` из `SaveLoad.txt`.
     save_load_face: String,
     save_load_color: [f32; 4],
-    /// ⭐ W2 ≙ `WidgetSoundMgr::Player`: звуки кнопок этого диалога (лист называет по одному
+    /// W2 ≙ `WidgetSoundMgr::Player`: звуки кнопок этого диалога (лист называет по одному
     /// блоку на кнопку — `options_button_ok` и т.п.).
     widget_sounds: WidgetSoundPlayer,
 }
@@ -530,7 +530,7 @@ impl OptionsScreenView {
             }
         }
 
-        // ⭐ KDR-147 P9 волна 3: панель сейвов (`Scripts/interface/SaveLoad.txt`). Таблица
+        // Панель сейвов (`Scripts/interface/SaveLoad.txt`). Таблица
         // объявляет подложку `save.tga` (лист 53,77,415,365 — в той же системе координат, что
         // вкладки: их виджеты лежат в координатах диалога без сдвига на угол листа, см.
         // [`ControlView`]), ОДНУ строку-шаблон `slot` и `selection`-маркер того же размера.
@@ -694,7 +694,7 @@ impl OptionsScreenView {
         for panel in &mut self.panels {
             panel.origin = (panel.origin.0 + dx, panel.origin.1 + dy);
         }
-        // ⭐ Волна 3: панель сейвов переезжает вместе со всеми.
+        // Панель сейвов переезжает вместе со всеми.
         self.save_load_origin = (self.save_load_origin.0 + dx, self.save_load_origin.1 + dy);
         for rect in &mut self.save_load.row_rects {
             *rect = Rect::new(rect.l + dx, rect.t + dy, rect.r + dx, rect.b + dy);
@@ -702,14 +702,14 @@ impl OptionsScreenView {
         self.offset = offset;
     }
 
-    /// ⭐ KDR-71, шов headless-прогона: вшитый при [`Self::open`] режим диалога
+    /// Шов headless-прогона: вшитый при [`Self::open`] режим диалога
     /// ([`GameScene::debug_options_mode`] различает окно игрока и окно конца игры).
     #[must_use]
     pub fn mode(&self) -> OptionsMode {
         self.mode
     }
 
-    /// ⭐ KDR-71, шов headless-прогона: прямоугольник ВИДИМОЙ кнопки по имени, в пикселях кадра
+    /// Шов headless-прогона: прямоугольник ВИДИМОЙ кнопки по имени, в пикселях кадра
     /// (после [`Self::layout`]). `None` — такой кнопки нет или она невидима в текущем режиме и
     /// на текущей панели ([`button_visible`]): клик по спрятанной кнопке — то же «никуда», что у
     /// оригинала, где спрятанный виджет не получает событий. От существующего
@@ -724,7 +724,7 @@ impl OptionsScreenView {
         Some([rect.l, rect.t, rect.r, rect.b])
     }
 
-    /// ⭐ Сток-волна, шов headless-прогона: ВСЕ живые кнопки диалога в текущем режиме/панели,
+    /// Сток-волна, шов headless-прогона: ВСЕ живые кнопки диалога в текущем режиме/панели,
     /// в пикселях кадра — то, что [`crate::shell::scenes::MenuScene::buttons`] добавляет к
     /// хотспотам формы: диалог модален НАД формой, его кнопки — единственный путь из
     /// `OptionsMenu`, и без этого шва `click ui cancel` снаружи не видит цели.
@@ -739,7 +739,7 @@ impl OptionsScreenView {
             .collect()
     }
 
-    /// ⭐ KDR-147 P9 волна 3, шов headless-прогона: переложить в панель строки слотов,
+    /// Шов headless-прогона: переложить в панель строки слотов,
     /// перечитанные хостом из каталога сейвов. Порядок — [`SAVE_SLOTS`] (save0…save7,
     /// быстрого в списке нет — см. [`SaveSlot`]); лишние/недостающие строки хоста — его
     /// ошибка, панель рисует что дали.
@@ -748,7 +748,7 @@ impl OptionsScreenView {
         self.save_load.rows = rows;
     }
 
-    /// ⭐ Шов headless-прогона: отказ последней операции на панели (`None` — панель чиста).
+    /// Шов headless-прогона: отказ последней операции на панели (`None` — панель чиста).
     /// То самое «сообщение об ошибке», которое обязан оставить нечитаемый файл.
     #[doc(hidden)]
     #[must_use]
@@ -756,14 +756,14 @@ impl OptionsScreenView {
         self.save_load.error.as_deref()
     }
 
-    /// ⭐ Шов headless-прогона: показать на панели отказ (нечитаемый файл и т.п.). Хост зовёт
+    /// Шов headless-прогона: показать на панели отказ (нечитаемый файл и т.п.). Хост зовёт
     /// при отказе загрузки; клик по любой строке снимает.
     #[doc(hidden)]
     pub fn set_saveload_error(&mut self, error: impl Into<String>) {
         self.save_load.error = Some(error.into());
     }
 
-    /// ⭐ Шов headless-прогона: абсолютный прямоугольник строки слота при окне
+    /// Шов headless-прогона: абсолютный прямоугольник строки слота при окне
     /// `width × height` — куда рисуется `selection` и куда кликает игрок.
     #[doc(hidden)]
     pub fn slot_row_rect(&mut self, index: usize, width: i32, height: i32) -> Option<[i32; 4]> {
@@ -796,7 +796,7 @@ impl OptionsScreenView {
                 self.draw_control(canvas, control);
             }
         } else if self.active == Panel::SaveLoad {
-            // ⭐ KDR-147 P9 волна 3: панель сейвов — единственная панель, которую CPU-путь
+            // Панель сейвов — единственная панель, которую CPU-путь
             // рисует (модуль-док): главное меню — CPU-хост, подписи слотов обязаны быть
             // читаемы и там.
             self.render_save_load_cpu(canvas);
@@ -812,7 +812,7 @@ impl OptionsScreenView {
         }
     }
 
-    /// ⭐ KDR-147 P9 волна 3: панель `SaveLoad` как интерфейсные квады — общая эмиссия обеих
+    /// Панель `SaveLoad` как интерфейсные квады — общая эмиссия обеих
     /// дорог рисования. Подложка, маркер выбора на выбранной строке, подписи слотов и
     /// отказ последней операции.
     fn render_save_load(&self, builder: &mut UiBuilder<'_>, clip: [i32; 4]) {
@@ -963,7 +963,7 @@ impl OptionsScreenView {
                     }
                 }
             }
-            // ⭐ Mode 1 starts here: the tip panel, one `text` widget laid out by the very
+            // Mode 1 starts here: the tip panel, one `text` widget laid out by the very
             // machinery every other in-game screen's text goes through (`UiBuilder::screen_at` ->
             // `styled_text` -> `layout_paragraph` -> `sub_4B9F50`).
             None => {
@@ -972,7 +972,7 @@ impl OptionsScreenView {
                         builder.screen_at(tip, self.offset.0, self.offset.1, clip);
                     }
                 } else if self.active == Panel::SaveLoad {
-                    // ⭐ KDR-147 P9 волна 3: панель сейвов — та же эмиссия, что у CPU-пути
+                    // Панель сейвов — та же эмиссия, что у CPU-пути
                     // ([`Self::render_save_load_cpu`]).
                     self.render_save_load(builder, clip);
                 }
@@ -1012,7 +1012,7 @@ impl OptionsScreenView {
         for panel in &self.panels {
             add(&panel.background_logical);
         }
-        // ⭐ Волна 3: арт панели сейвов + гарнитура подписей — хост, предзагружающий интерфейс,
+        // Арт панели сейвов + гарнитура подписей — хост, предзагружающий интерфейс,
         // обязан знать и их.
         add(&self.save_load_backdrop_logical);
         add(&self.save_load_selection_logical);
@@ -1058,7 +1058,7 @@ impl OptionsScreenView {
 
     /// Which of the three button pictures a button draws with.
     ///
-    /// ⭐ The active tab draws with the **pushed** picture. That is what the data forces: a tab's
+    /// The active tab draws with the **pushed** picture. That is what the data forces: a tab's
     /// `button_image_normal` and `button_image_selected` name the SAME file (`*_n.tga`) and only
     /// `button_image_pushed` differs (`*_s.tga`), so "pushed" is the only art that can mark the
     /// open page.
@@ -1087,7 +1087,7 @@ impl OptionsScreenView {
     /// hard-coded `false` here made EVERY button in this dialog dead in the live game while every
     /// test — which presses and releases without moving — stayed green.
     ///
-    /// ⭐ An intermediate drag position goes through [`Self::set_value`], exactly like the press and
+    /// An intermediate drag position goes through [`Self::set_value`], exactly like the press and
     /// the release — the original's setter is called on EVERY widget event, and for the five ⚡
     /// records that setter also hands the value to the engine, which is why a player dragging the
     /// gamma slider there watches the screen brighten continuously rather than in one step when the
@@ -1118,7 +1118,7 @@ impl OptionsScreenView {
             let previous = self.buttons[index].hotspot.state;
             let inside = self.buttons[index].hotspot.rect.contains(x, y);
             redraw |= self.buttons[index].hotspot.on_mouse(x, y, down).redraw;
-            // ⭐ W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (маппинг — у `scenes`).
+            // W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (маппинг — у `scenes`).
             for name in widget_mouse_sounds(&self.buttons[index].sounds, previous, inside, down) {
                 self.widget_sounds.play(name);
             }
@@ -1142,7 +1142,7 @@ impl OptionsScreenView {
         self.on_mouse_move(x, y, false, config)
     }
 
-    /// ⭐ W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками
+    /// W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками
     /// диалога, в порядке запуска — тот же договор, что у `GameScene::debug_ui_log` (W1).
     #[must_use]
     pub fn debug_widget_sounds_log(&self) -> &[String] {
@@ -1172,7 +1172,7 @@ impl OptionsScreenView {
             }
             return OptionsOutcome::Redraw;
         }
-        // ⭐ KDR-147 P9 волна 3: строка списка сейвов — выбор слота (и снятие отказа).
+        // Строка списка сейвов — выбор слота (и снятие отказа).
         // Срабатывает только при ОТЖАТОЙ кнопке мыши — выбор, а не перетаскивание.
         if self.active == Panel::SaveLoad {
             if let Some(index) = self.save_load.hit_row(x, y) {
@@ -1223,7 +1223,7 @@ impl OptionsScreenView {
             let effects = self.buttons[index].hotspot.on_release(x, y);
             redraw |= self.buttons[index].hotspot.state != before;
             if effects.play_click {
-                // ⭐ W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у шипнутых опций
+                // W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у шипнутых опций
                 // колонка пуста — тишина, это данные).
                 if let Some(name) = widget_release_sound(&self.buttons[index].sounds, true) {
                     self.widget_sounds.play(name);
@@ -1243,7 +1243,7 @@ impl OptionsScreenView {
     /// `OptionsScreen::onWidget` (`sub_47EFE0`, slot 41), restricted to the buttons this port draws.
     fn activate(&mut self, name: &'static str, config: &mut SystemConfig) -> OptionsOutcome {
         match name {
-            // ⭐ KDR-147 P9 волна 3: `ok` панели сейвов ≙ `sub_47FA60` — исполнить стратегию
+            // `ok` панели сейвов ≙ `sub_47FA60` — исполнить стратегию
             // с выбранным слотом. Выбора нет — отказ (≙ `sub_47E850`, «пустое имя → отказ»;
             // текст его отказа не снят, порт пишет свой и рисует его на панели).
             "ok" if self.active == Panel::SaveLoad => {
@@ -1282,7 +1282,7 @@ impl OptionsScreenView {
                     OptionsMode::LoadOnly => OptionsOutcome::Redraw,
                 }
             }
-            // ⭐ KDR-147 P9 волна 3: `save`/`load` (коды +124/+128 ≙ `sub_4809B0`
+            // `save`/`load` (коды +124/+128 ≙ `sub_4809B0`
             // `setStrategy(1)`/`(2)`) открывают панель `SaveLoad` в своей стратегии. Хост на
             // исходе [`OptionsOutcome::SaveLoadOpened`] перечитывает строки слотов — файлы
             // могли измениться с прошлого показа.
@@ -1500,7 +1500,7 @@ fn load_screen(assets: &Assets, name: &str) -> Option<Screen> {
     Screen::parse_bytes(&format!("{name}.txt"), &bytes).ok()
 }
 
-/// ⭐ `decode_picture`, never the raw `decode` — this dialog's own art carries the source colour
+/// `decode_picture`, never the raw `decode` — this dialog's own art carries the source colour
 /// key like every other 2D picture does, and it was the last loader in the shell still missing it.
 ///
 /// **[ДИЗ]** the key is `RGB(0,255,255)` and the original sets it on the SURFACE
@@ -1610,7 +1610,7 @@ mod tests {
 
     // -- 2. Geometry, in exact numbers ------------------------------------------------------------
 
-    /// ⭐ W2: звуки кнопок диалога опций. Шипнутый `OptionsScreen.txt` несёт ТОЛЬКО колонку
+    /// W2: звуки кнопок диалога опций. Шипнутый `OptionsScreen.txt` несёт ТОЛЬКО колонку
     /// `button_sound_pushed` — наведение и отпускание молчат (слоты selected/normal пусты, у
     /// оригинала это NULL-слоты), нажатие играет именованный блок. Это данные, а не умолчание
     /// кода: маппинг веток A/B/C — в `shell::scenes` (разведка R2a).
@@ -1721,7 +1721,7 @@ mod tests {
 
     /// Mode 1's own button set ON THE TIP PAGE, by CLICKING rather than by asking
     /// [`button_visible`]: `back` and `exit` answer, `save`/`load` open the save-slot panel
-    /// (⭐ KDR-147 P9 волна 3), and the
+    /// and the
     /// `ok`/`cancel` pair that shares their rectangles cannot be reached while the tip page is up.
     ///
     /// ⚠️ "while the tip page is up" is the whole point — see
@@ -1755,7 +1755,7 @@ mod tests {
         );
 
         // `save` and `load` are on screen (mode 1 shows them) and each OPENS the save-slot
-        // panel in its own strategy (⭐ KDR-147 P9 волна 3 ≙ `setStrategy(1)`/`(2)`); the
+        // panel in its own strategy (KDR-147 P9 волна 3 ≙ `setStrategy(1)`/`(2)`); the
         // host re-reads the slot rows on the returned `SaveLoadOpened`. `ok` with nothing
         // selected refuses on the panel (≙ `sub_47E850`'s «пустое имя → отказ»).
         for (name, strategy) in [
@@ -2139,7 +2139,7 @@ mod tests {
 
     /// ⛔ `ok` is `sub_4811A0`, and its last act is `sub_48F120(1)`: the WHOLE registry goes to the
     /// FILE, every registered key, with no "was this one changed" test anywhere in it
-    /// (`docs/audit/recon-options-screen-apply.md` §3). Every other test in this module stops at the
+    /// Every other test in this module stops at the
     /// in-memory registry, so none of them can see an `ok` that never reaches the disk.
     ///
     /// [`ScratchConfigDir`] redirects that write at a directory this test owns.
@@ -2468,7 +2468,7 @@ mod tests {
         (bars, separators)
     }
 
-    /// ⭐ **The defect of the 2026-08-14 live run, measured on a real frame** ("the progress bars
+    /// **The defect of the 2026-08-14 live run, measured on a real frame** ("the progress bars
     /// in the settings are drawn unevenly").
     ///
     /// The art is uneven ON PURPOSE — `progress.tga` has 21 bars growing `3,3,3,3,3,3,4,4,4,4,4,
@@ -2576,7 +2576,7 @@ mod tests {
         );
     }
 
-    /// ⭐ The other half of the whole-scale snap: it moves where every button IS on screen, so the
+    /// The other half of the whole-scale snap: it moves where every button IS on screen, so the
     /// physical→Canvas mapping has to move with it or the dialog stops taking clicks. This drives
     /// the real chain — `letterbox` → `surface_to_logical` → the dialog's own hit test — from
     /// PHYSICAL window pixels, at ×1 (offset by black bars) and at ×2 (no bars, two screen pixels

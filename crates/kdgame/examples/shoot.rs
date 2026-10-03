@@ -33,7 +33,7 @@
 //! this level already arms, so a screenshot can show off any one of the 49 shipped weapon models
 //! without hunting for a campaign level that happens to carry it.
 //!
-//! ⭐ `effect=SYSTEM` (блок D) играет названную систему `3DEffects.txt` через тот же
+//! `effect=SYSTEM` (блок D) играет названную систему `3DEffects.txt` через тот же
 //! `GameScene::play_hit_effect`, каким её играет попадание — с посадкой на землю. Точка берётся
 //! из `at=X,Y,Z`, а без него — позиция первого бойца игрока. Без этого флага у капчура нет
 //! способа показать боевой эффект глазами вообще: он рисует напрямую через `GpuLevel`, минуя
@@ -117,7 +117,7 @@ fn render(
     if let Some(overlay) = grid_overlay {
         gpu.set_grid_overlay(overlay.clone());
     }
-    // ⭐ Блок D: спрайты событийных эффектов, снятые со сцены ДО того, как `prepared` забрал её
+    // Блок D: спрайты событийных эффектов, снятые со сцены ДО того, как `prepared` забрал её
     // взаймы. Как и оверлей сетки, отправляются один раз: пул рисует их на каждом кадре, пока не
     // придёт следующий список.
     if !event_sprites.is_empty() {
@@ -230,7 +230,7 @@ fn main() {
     );
     let assets = Rc::new(Assets::new(base));
     // `load_debug` rather than `load_from_bytes` + a separate `set_possess_any` call: `give`
-    // (M5.7) has to reach `load_population` itself (`DebugOptions::give`'s own doc), which only
+    // has to reach `load_population` itself (`DebugOptions::give`'s own doc), which only
     // this entry point does -- and it folds `possess` in too, one fewer divergence from a real
     // `-possess-any`/`-give` session to keep in sync by hand.
     let mut scene = GameScene::load_debug(
@@ -275,7 +275,7 @@ fn main() {
             );
         }
     }
-    // ⭐ Блок D: `effect=СИСТЕМА` играет названную систему `3DEffects.txt` — с посадкой на землю,
+    // Блок D: `effect=СИСТЕМА` играет названную систему `3DEffects.txt` — с посадкой на землю,
     // тем же путём, каким её играет попадание. Точку берёт `at=X,Y,Z`, а без неё — позиция первого
     // бойца игрока: без этого флага у капчура нет способа показать боевой эффект глазами вообще
     // (он рисует мимо `GameScene::render`, напрямую через `GpuLevel`).

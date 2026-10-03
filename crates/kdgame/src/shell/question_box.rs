@@ -152,7 +152,7 @@ impl QuestionBox {
     }
 
     /// The SAME walk [`Self::render_ui`] emits, flattened onto a CPU [`Canvas`] — the menu host
-    /// (`MenuScene`, TD-M01) has no GPU quad pipeline, so its question is composited here:
+    /// (`MenuScene`) has no GPU quad pipeline, so its question is composited here:
     /// pictures source-over verbatim, glyphs as atlas coverage tinted by the quad's colour
     /// (the atlas byte is coverage AND brightness at once — `sub_4B9B00`'s `0x01010101 * b`).
     /// 1:1, never scaled, clipped to the canvas — the same contract [`UiQuad`] carries.
@@ -489,7 +489,7 @@ mod tests {
             KeyCode::NumpadEnter,
             KeyCode::Escape,
             KeyCode::Space,
-            // ⭐ The layout trap, pinned as a NON-answer: on ЙЦУКЕН the physical `L` prints «Д»,
+            // The layout trap, pinned as a NON-answer: on ЙЦУКЕН the physical `L` prints «Д»,
             // so a port that mapped CHARACTERS instead of scan codes would have made this «да» —
             // and would have made the physical `Y` («Н» on that layout) mean «нет», i.e. the exact
             // opposite of `0x477390`. The original reads DIK positions; so does this.

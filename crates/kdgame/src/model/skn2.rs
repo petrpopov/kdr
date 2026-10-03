@@ -173,7 +173,7 @@ impl Skin {
     ///
     /// Both shipped binary formats are read: the pinned `SKN2\0` layout and the older binary
     /// `SKIN\0` layout, whose pieces parse identically and whose record-based skinning section is
-    /// transcoded into the same [`Skinning`] shape (KDR-102; see the module doc's "Magic
+    /// transcoded into the same [`Skinning`] shape (see the module doc's "Magic
     /// dispatch"). The plain-text `"Skin "` format has its own third loader in the original
     /// ([ДИЗ 0x43BF40]'s `sub_458FB0`/`sub_459C30` branch) and stays
     /// [`SkinErrorKind::UnrecognizedMagic`].
@@ -249,7 +249,7 @@ pub enum SkinErrorKind {
         remaining: usize,
     },
     /// The first 5 bytes are neither the pinned `SKN2\0` tag nor the legacy binary `SKIN\0` tag
-    /// this reader reads (KDR-102). The remaining shipped format — the plain-text `"Skin "`
+    /// this reader reads. The remaining shipped format — the plain-text `"Skin "`
     /// variant, 2 files — has its own third loader in the original ([ДИЗ 0x43BF40]) and stays a
     /// distinguishable `Err` rather than a guess.
     UnrecognizedMagic { got: [u8; 5] },
@@ -455,7 +455,7 @@ impl Parser<'_> {
         self.finish(payload_size, version, pieces, skinning)
     }
 
-    /// The legacy binary path (KDR-102): same header and per-piece layout — the original reads
+    /// The legacy binary path: same header and per-piece layout — the original reads
     /// the pieces through the SAME `sub_4B2140` call in both branches ([ДИЗ 0x456280]) — then
     /// the record-based skinning section, transcoded into the SKN2 runtime shape the way the
     /// original's own transcode ([ПСК 0x454B60] + [ДИЗ 0x452450..0x452CD0]) builds it.

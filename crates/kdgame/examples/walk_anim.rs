@@ -1,4 +1,4 @@
-//! M5.5c: offscreen proof that a walking body's LEGS actually animate, not just its rigid
+//! c: offscreen proof that a walking body's LEGS actually animate, not just its rigid
 //! position/facing (`examples/walk.rs`'s own M5.5b scope, and its doc's explicit caveat that the
 //! clip never switched).
 //!

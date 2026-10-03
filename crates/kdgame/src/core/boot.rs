@@ -1,6 +1,6 @@
 //! The boot plan and menu-transition rules — pure logic for the port's boot branching.
 //!
-//! ⭐ Аудит §B (docs/archive/audit/2026-09-28-port-vs-original-audit.md): у оригинала ветвление
+//! Аудит §B (docs/archive/audit/2026-09-28-port-vs-original-audit.md): у оригинала ветвление
 //! бута НЕ ЧИТАЕТ флаги — их проверка `sub_43D2D0` = `xor al,al; ret` [ДИЗ 0x43D2D0] всегда
 //! отвечает «нет», так что `sub_46B020` ВСЕГДА играет [pub_logo, mist_logo, intro] и ВСЕГДА
 //! уходит в меню. Уважение `-nointro`/`-nofilms`/`-level`/`-load` здесь — осознанное удобство
@@ -92,7 +92,7 @@ pub enum MenuAction {
 /// (`sub_47B240`), always by name.  What IS disassembled is `mov ecx, [ecx+4]` before each of the
 /// five calls in `sub_47A5E0` -- i.e. the receiver and the call sites; that `sub_47B240`'s body
 /// merely selects one active child, and therefore that no form STACK exists at all, is recon's
-/// INFERENCE (`docs/audit/recon-menu-graph.md` §1.6).  `Goto` models that call, which is why
+/// INFERENCE. `Goto` models that call, which is why
 /// "back" here is not a pop but just another `Goto`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transition {
@@ -100,7 +100,7 @@ pub enum Transition {
     /// base name of the form's `Scripts/interface/<name>.txt` table.
     Goto(&'static str),
     IntoGame,
-    /// ⭐ KDR-147 P9 волна 3 (TD-M02): `GameMenu`'s `load` (code 2) opens the SAVE SLOT LIST —
+    /// `GameMenu`'s `load` (code 2) opens the SAVE SLOT LIST —
     /// the `LoadingMenu` form (`47A1F0` code-2 branch). Not a `Goto`: the shipped tree has NO
     /// `LoadingMenu.txt` (the form is built in code, per recon's INFERENCE reusing
     /// `OptionsScreen`'s constructor `sub_47CCC0` — `sub_475660`), so there is no table for
@@ -134,7 +134,7 @@ pub fn next_menu(current: &str, action: MenuAction) -> Transition {
         ("MainMenu", MenuAction::Exit) => Transition::Quit,
 
         ("GameMenu", MenuAction::NewGame) => Transition::IntoGame,
-        // ⭐ KDR-147 P9 волна 3: code 2 opens the save-slot list — the `LoadingMenu` form
+        // Code 2 opens the save-slot list — the `LoadingMenu` form
         // (`47A1F0`'s code-2 branch). The shipped tree ships no `LoadingMenu.txt`; the form is
         // built in code (recon's INFERENCE: it reuses `OptionsScreen`'s constructor
         // `sub_47CCC0` — `sub_475660`), so the host scene raises its own code-built slot list
@@ -234,7 +234,7 @@ mod tests {
             next_menu("GameMenu", MenuAction::Back),
             Transition::Goto("MainMenu")
         );
-        // ⭐ KDR-147 P9 волна 3: code 2 is the save-slot list, not `None` any more.
+        // Code 2 is the save-slot list, not `None` any more.
         assert_eq!(
             next_menu("GameMenu", MenuAction::Load),
             Transition::LoadMenu

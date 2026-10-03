@@ -32,7 +32,7 @@ pub const MENU_THEME: &str = "MAINMENU";
 /// `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.
 pub const CREDITS_THEME: &str = "CREDITS";
 
-/// ⭐ TD-M01: ключ вопроса выхода главного меню — `sub_4799F0` читает именно `mm_quit`
+/// Ключ вопроса выхода главного меню — `sub_4799F0` читает именно `mm_quit`
 /// (а НЕ `mm_exitfromgame`, который несёт вопрос выхода игрового `OptionsDlg`,
 /// [`crate::shell::options_screen::EXIT_QUESTION_KEY`]: два разных вопроса у двух разных
 /// отправителей, и сводить их в один ключ — выдумка).
@@ -40,7 +40,7 @@ const MENU_EXIT_QUESTION_KEY: &str = "mm_quit";
 
 /// Один клип проигрывателя: картинка + (опционально) дорожка.
 ///
-/// ⭐ KDR-127: у оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо
+/// У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо
 /// `ISound`; ремастер положил её рядом готовым `.ogg` (`Video/<stem>.ogg`), а конвейер
 /// (`tools/transcode_videos.sh`) перегоняет её туда же. `audio` — ЛОГИЧЕСКИЙ путь для
 /// `muffle::Sound::play_stream_once`; `None` — немой клип (у `binks-kdr/*.bik` дорожек 0,
@@ -48,7 +48,7 @@ const MENU_EXIT_QUESTION_KEY: &str = "mm_quit";
 pub struct FilmClip {
     pub video: Box<dyn FrameSource>,
     pub audio: Option<String>,
-    /// ⭐ §A10 аудита (п. R4): карточка ошибки — файл ролика НЕ ОТКРЫЛСЯ. Оригинал бросает
+    /// §A10 аудита (п. R4): карточка ошибки — файл ролика НЕ ОТКРЫЛСЯ. Оригинал бросает
     /// `CasusImprovisus` с локализованной строкой `mainmenu_no_film` (`sub_46BCE0`:
     /// `BinkOpen` (sub_4BD190) отказал → `sub_5230E0("mainmenu_no_film")` → throw —
     /// исключение движка, у порта падения нет по решению владельца). Порт показывает ЧЁРНЫЙ
@@ -87,7 +87,7 @@ impl FilmClip {
         }
     }
 
-    /// ⭐ §A10: карточка ошибки на месте ролика, чей файл не открылся. `stem` добавляется к
+    /// §A10: карточка ошибки на месте ролика, чей файл не открылся. `stem` добавляется к
     /// локализованной строке как диагностический хвост порта (какой именно файл искать).
     pub fn error_card(message: String, stem: &str, font: Option<crate::model::font::Font>) -> Self {
         FilmClip {
@@ -107,14 +107,14 @@ pub struct FilmScene {
     queue: VecDeque<FilmClip>,
     /// Дорожка ТЕКУЩЕГО клипа; режется при переходе к следующему (финал или скип).
     audio: Option<muffle::StreamHandle>,
-    /// ⭐ §A10: карточка ошибки ТЕКУЩЕГО клипа (файл не открылся) — рисуется вместо кадров.
+    /// §A10: карточка ошибки ТЕКУЩЕГО клипа (файл не открылся) — рисуется вместо кадров.
     error: Option<FilmError>,
     next: Option<FilmNext>,
-    /// ⭐ TD-V02/TD-V03 (режим оверлея): плёнка доиграла — очередь исчерпана при пустом
+    /// (режим оверлея): плёнка доиграла — очередь исчерпана при пустом
     /// `next`. Ставится ТОЛЬКО в [`Self::advance`], потому что «очередь пуста» само по себе
     /// ничего не значит: у одиночного клипа она пуста с самого начала.
     done: bool,
-    /// ⭐ TD-V02: сколько кадров реально легло в `current` — диагностический шов «фильм
+    /// Сколько кадров реально легло в `current` — диагностический шов «фильм
     /// ПОКАЗАН, а не просто открыт»: приёмка сюжетных роликов мерит именно ход кадров.
     frames: u64,
 }
@@ -124,7 +124,7 @@ enum FilmNext {
     Deferred(Box<dyn FnOnce() -> SceneNode>),
 }
 
-/// ⭐ п.16 (вторая половина; docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3):
+/// п.16 (вторая половина; docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3):
 /// на время ЛЮБОГО плейлиста роликов оригинал глушит весь ISound. [ДИЗ] `sub_46BCE0`: на
 /// входе в цикл проигрывателя `ISound::vt[13](0, 1)`, на выходе — `vt[13](0, 0)`; слот 13 =
 /// `muffle.dll:0x10016F10` берёт из массива групп (`mgr+0x10`: корень + 6 категорий) объект
@@ -144,7 +144,7 @@ fn set_playlist_sound_cut(on: bool) {
 }
 
 impl FilmScene {
-    /// ⭐ TD-V02/TD-V03: режим «оверлей» — плёнка без следующего экрана. У очереди forcing
+    /// Режим «оверлей» — плёнка без следующего экрана. У очереди forcing
     /// из загрузки (`from_clips`/`from_clips_deferred`) конец списка означает `Switch(next)`;
     /// здесь следующего экрана нет вовсе, потому что владелец оверлея ([`MenuScene`] для
     /// видеотеки, [`GameScene`] для сюжетных `movie()`) — ЭТО ЖЕ сцена, куда проигрыватель
@@ -153,7 +153,7 @@ impl FilmScene {
     /// в том же диалоге/уровне. Владелец тикает сцену сам и читает [`Self::is_done`].
     pub fn overlay(mut clips: Vec<FilmClip>) -> Self {
         assert!(!clips.is_empty(), "FilmScene requires at least one film");
-        // ⭐ п.16: вход в плейлист глушит ISound (см. `set_playlist_sound_cut`).
+        // п.16: вход в плейлист глушит ISound (см. `set_playlist_sound_cut`).
         set_playlist_sound_cut(true);
         let first = clips.remove(0);
         Self {
@@ -169,7 +169,7 @@ impl FilmScene {
 
     pub fn from_clips(mut clips: Vec<FilmClip>, next: SceneNode) -> Self {
         assert!(!clips.is_empty(), "FilmScene requires at least one film");
-        // ⭐ п.16: вход в плейлист глушит ISound (см. `set_playlist_sound_cut`).
+        // п.16: вход в плейлист глушит ISound (см. `set_playlist_sound_cut`).
         set_playlist_sound_cut(true);
         let first = clips.remove(0);
         Self {
@@ -190,7 +190,7 @@ impl FilmScene {
         F: FnOnce() -> SceneNode + 'static,
     {
         assert!(!clips.is_empty(), "FilmScene requires at least one film");
-        // ⭐ п.16: вход в плейлист глушит ISound (см. `set_playlist_sound_cut`).
+        // п.16: вход в плейлист глушит ISound (см. `set_playlist_sound_cut`).
         set_playlist_sound_cut(true);
         let first = clips.remove(0);
         Self {
@@ -213,7 +213,7 @@ impl FilmScene {
             .unwrap_or(false)
     }
 
-    /// ⭐ TD-V02/TD-V03 (только для [`Self::overlay`]): плёнка доиграла — очередь пуста,
+    /// (только для [`Self::overlay`]): плёнка доиграла — очередь пуста,
     /// следующего экрана нет. Владелец оверлея читает это после [`Scene::tick`] и снимает
     /// оверлей, продолжая там, где его прервал `movie()`/`ok` видеотеки.
     #[must_use]
@@ -221,7 +221,7 @@ impl FilmScene {
         self.done
     }
 
-    /// ⭐ TD-V02: сколько кадров легло в виджет. Приёмка сюжетных роликов мерит «фильм
+    /// Сколько кадров легло в виджет. Приёмка сюжетных роликов мерит «фильм
     /// ПОКАЗАН (кадры пошли)» именно этим счётчиком, а не самим фактом конструктора.
     #[must_use]
     pub fn frames_shown(&self) -> u64 {
@@ -240,7 +240,7 @@ impl FilmScene {
                 SceneCmd::Redraw
             }
             None => {
-                // ⭐ п.16: выход из плейлиста снимает мьют ДО построения маршрута — тема
+                // п.16: выход из плейлиста снимает мьют ДО построения маршрута — тема
                 // следующего экрана ( MainMenu/уровень) заводится уже слышной.
                 set_playlist_sound_cut(false);
                 let Some(next) = self.next.take() else {
@@ -277,10 +277,10 @@ impl Scene for FilmScene {
     }
 
     fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
-        // TD-V01: пропуск проверяет только Space и Esc (46C2CC/46C2D5), не произвольную
+        // Пропуск проверяет только Space и Esc (46C2CC/46C2D5), не произвольную
         // клавишу; autorepeat и отпускания мимо. Space завершает текущий клип, Esc
         // заканчивает всю очередь.
-        // ⭐ §A10 аудита (п. R2, 28.09): МЫШЬ НЕ РАБОТАЕТ — вложенный цикл `sub_46BCE0`
+        // §A10 аудита (п. R2, 28.09): МЫШЬ НЕ РАБОТАЕТ — вложенный цикл `sub_46BCE0`
         // читает РОВНО два флага клавиатурного массива «удерживается»: `byte_70DCC1`
         // (`0x70DC88 + 0x39` = Space) и `byte_70DC89` (`0x70DC88 + 0x01` = Esc); ни одного
         // чтения мышиного снимка `0x70DA4x/5x/6x/7x` в теле цикла нет [ДИЗ по корпусу].
@@ -307,12 +307,12 @@ impl Scene for FilmScene {
 
     fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
         let mut canvas = Canvas::new(800, 600);
-        // ⭐ TD-V02: чёрная подложка ДО первого декодированного кадра. До этой строки холст
+        // Чёрная подложка ДО первого декодированного кадра. До этой строки холст
         // был прозрачным, и владелец оверлея (меню/уровень) светил сквозь плёнку своим
         // кадром, пока кодек не выдал первый кадр.
         canvas.fill(0xFF00_0000);
         self.current.composite(&mut canvas);
-        // ⭐ §A10: карточка ошибки — ПОВЕРХ подложки (кадров у клипа нет). Текст — той же
+        // §A10: карточка ошибки — ПОВЕРХ подложки (кадров у клипа нет). Текст — той же
         // парой «`.mlf`-шрифт + layout_paragraph», что экран загрузки; CP1251, как все
         // шрифты движка. Шрифта нет (не загрузился) — карточка молчит: eprintln уже сказал
         // вызывавший, молчание лучше паники.
@@ -365,26 +365,26 @@ pub struct MenuScene {
     strings: StringTable,
     /// Name of the currently active form, ≙ `MenuMgr`'s active child. Doubles as the base name of
     /// its `Scripts/interface/<name>.txt` table -- that identity is the only thing the DATA fixes
-    /// about the graph; which button leads where is code (`docs/audit/recon-menu-graph.md`).
+    /// about the graph; which button leads where is code.
     active: String,
     background: Canvas,
     static_images: Vec<(Canvas, i32, i32)>,
     videos: Vec<VideoWidget>,
     hotspots: Vec<Hotspot<MenuAction>>,
-    /// ⭐ Имена живых кнопок, по одному на каждый [`Self::hotspots`] (параллельный список).
+    /// Имена живых кнопок, по одному на каждый [`Self::hotspots`] (параллельный список).
     /// `[ДАН]` имя виджета из `Scripts/interface/<форма>.txt` — то, чем `sub_476B40` сравнивает
     /// строку; сам [`Hotspot`] его не несёт, а headless-прогонщику (`kdr-harness`) нужно:
     /// клик «по кнопке с таким-то именем» вычисляется из этой пары. Пополняется ТОЛЬКО там же,
     /// где [`Self::hotspots`] — в [`Self::load_active`].
     hotspot_names: Vec<String>,
-    /// ⭐ W2: звуки состояний кнопок, по одному на каждый [`Self::hotspots`] (параллельный
+    /// W2: звуки состояний кнопок, по одному на каждый [`Self::hotspots`] (параллельный
     /// список, как [`Self::hotspot_names`]) ≙ три слота `WidgetSoundMgr` у кнопки. Пополняется
     /// и чистится ТОЛЬКО рядом с [`Self::hotspots`].
     hotspot_sounds: Vec<WidgetSounds>,
-    /// ⭐ W2 ≙ `WidgetSoundMgr::Player`: играть/стоп блоки `interface.seng` для кнопок этой
+    /// W2 ≙ `WidgetSoundMgr::Player`: играть/стоп блоки `interface.seng` для кнопок этой
     /// формы. Журнал имён — диагностический шов тестов.
     widget_sounds: WidgetSoundPlayer,
-    /// ⭐ `OptionsScreen` is not a form: `sub_4757D0` builds it as a CHILD dialog of `OptionsMenu`
+    /// `OptionsScreen` is not a form: `sub_4757D0` builds it as a CHILD dialog of `OptionsMenu`
     /// (`operator new(0xA8)` -> `sub_47CCC0`, nested with `sub_45CDC0(this, child, 5)`), which is
     /// why `OptionsMenu.txt` holds nothing but a backdrop and five decorative rows. So it lives
     /// here, alongside the active form rather than instead of it, and exists only while
@@ -395,7 +395,7 @@ pub struct MenuScene {
     /// [`crate::level::scene::GameScene::parked_options`] for why this is two fields and not an
     /// object plus a flag.
     parked_options: Option<OptionsScreenView>,
-    /// ⭐ Тот же узор, что и у [`Self::options`], и это НЕ совпадение: `VideoMenu` тоже не форма
+    /// Тот же узор, что и у [`Self::options`], и это НЕ совпадение: `VideoMenu` тоже не форма
     /// со списком, а подложка с дочерним диалогом. Ctor `sub_4758F0` кладёт в `+22`
     /// `sub_4759D0(operator new(0x8C))` — `VideoMenuImp` — и вкладывает его тем же швом
     /// `sub_45CDC0(this, child, 5)` `[ДИЗ]`. Своего кода у класса `VideoMenu` нет вовсе: 43 слота,
@@ -406,7 +406,7 @@ pub struct MenuScene {
     /// строит только отсутствующую, так что построенный однажды ребёнок переживает каждый уход на
     /// `MainMenu` вместе со своей строкой выбора.
     parked_video: Option<VideoMenuImpView>,
-    /// ⭐ Прокрутка титров — состояние `CreditsMenu` и НИКАКОЙ другой формы: слот 37 переопределяет
+    /// Прокрутка титров — состояние `CreditsMenu` и НИКАКОЙ другой формы: слот 37 переопределяет
     /// одна она (`sub_477230`, vtable `0x687A14`), у всех остальных там `Dialog`'s `sub_630B80`
     /// = `mov al,1 / ret` `[ДИЗ]`. Поэтому поле, а не общий тик: на `MainMenu` прокручивать нечего
     /// не потому, что «сдвиг равен нулю», а потому, что объекта нет.
@@ -417,7 +417,7 @@ pub struct MenuScene {
     /// `[ВЫВ по псевдокоду sub_477050: `v6[36] = 0`, `v6[35] = dword_70D960`,
     /// `slot76(v6, *v15)`]`. ⇒ титры начинаются с начала при каждом заходе.
     credits: Option<CreditsRoll>,
-    /// ⭐ TD-M01 ≙ `sub_4799F0`: кнопка `exit` главного меню НЕ завершает процесс сама — она
+    /// ≙ `sub_4799F0`: кнопка `exit` главного меню НЕ завершает процесс сама — она
     /// читает строку `mm_quit` и зовёт `sub_47A9C0` (QuestionBox), и только согласие ставит
     /// флаг выхода `[ДИЗ 479A59 call 47A9C0; 479A8A test esi,esi; 479A8C je; 479A93 mov eax+0xC,1]`.
     /// Прямой `SceneCmd::Quit` по клику был порт-упрощением. Пока вопрос открыт, он модален над
@@ -439,19 +439,19 @@ pub struct MenuScene {
     /// from `(inside, down)`, so one pixel of hand tremor between press and release turned
     /// `Pressed` back into `Hover` and `on_release` fired nothing. `exit` included.
     mouse_down: bool,
-    /// ⭐ Двойной клик ЛКМ ≙ `0x70DA78`, который `CMouse` считает САМА (`sub_4AD130`, `case 12`).
+    /// Двойной клик ЛКМ ≙ `0x70DA78`, который `CMouse` считает САМА (`sub_4AD130`, `case 12`).
     ///
     /// Живёт здесь, рядом с [`Self::mouse_down`], а не внутри диалога, ровно по устройству
     /// оригинала: снимок мыши один на всех потребителей, и флаг двойного клика в нём взводится
     /// один раз за нажатие. Правила и адреса — [`crate::shell::double_click`].
     double_click: crate::shell::double_click::DoubleClick,
     double_click_now: bool,
-    /// ⭐ KDR-126: имя формы ДО текущей — «откуда уходим» для стопа темы титров
+    /// Имя формы ДО текущей — «откуда уходим» для стопа темы титров
     /// (≙ `sub_477050(0)`, скрытие `CreditsMenu`). Роль [`Self::credits`] для этого
     /// не годится: на дереве без данных `CreditsRoll::open` даёт `None` и роль пуста,
     /// хотя форма титров была показана.
     previous_active: String,
-    /// ⭐ TD-V03: полноэкранный проигрыватель, поднятый `ok`-строки видеотеки, ПОВЕРХ ЭТОЙ
+    /// Полноэкранный проигрыватель, поднятый `ok`-строки видеотеки, ПОВЕРХ ЭТОЙ
     /// ЖЕ сцены (≡ [`Self::film_playing`]). Оригинал зовёт проигрыватель (`sub_46AF10` →
     /// вложенный цикл `sub_46BCE0`) из обработчика существующего диалога и возвращается
     /// В НЕГО: ни один объект меню не заменяется. Порт раньше строил на возврат НОВЫЙ
@@ -460,7 +460,7 @@ pub struct MenuScene {
     /// на время плёнки, как оно замерает под вопросом выхода, — и продолжается тем же
     /// экземпляром.
     film: Option<FilmScene>,
-    /// ⭐ KDR-147 P9 волна 3 (TD-M02): экран списка сейвов — порт-эквивалент формы
+    /// Экран списка сейвов — порт-эквивалент формы
     /// `LoadingMenu` (`47A1F0`, код 2). Таблицы `LoadingMenu.txt` в дереве нет (форма
     /// строится кодом), поэтому панель — тот же диалог [`OptionsScreenView`] в режиме 2
     /// ([`OptionsMode::LoadOnly`]: только `ok`/`cancel`, вкладки спрятаны, старт на панели
@@ -472,19 +472,19 @@ pub struct MenuScene {
     /// списка. По умолчанию — рядом с корнем ассетов; тест подменяет швом
     /// [`Self::set_saves_dir`].
     saves_dir: PathBuf,
-    /// Волна 1 (сток ВЗ): заметки о тихих отказах загрузки формы — нечитаемый `.txt` экрана,
+    /// (сток ВЗ): заметки о тихих отказах загрузки формы — нечитаемый `.txt` экрана,
     /// не открывшийся клип виджета-ролика. Каждая дублируется `eprintln!` (та же конвенция,
     /// что у `play_film`/`entry_film`), а хранение даёт тестам и живой диагностике ПРОЧЕСТЬ,
     /// что именно не загрузилось, вместо «чёрного экрана без объяснений».
     screen_notes: Vec<String>,
-    /// ⭐ W5g ≙ два амбиент-члена оболочки меню (`External+0x0C` noise.txt, `External+0x28`
+    /// W5g ≙ два амбиент-члена оболочки меню (`External+0x0C` noise.txt, `External+0x28`
     /// thunder.txt) и их тикер — слот 2 `External` (`sub_47A7A0` → `sub_47B430` на обоих).
     /// Грузится в [`MenuScene::open`] рядом с темой `MAINMENU` (у оригинала — те же первые
     /// строки ctor'а `sub_477860`), тикает в [`MenuScene::tick`]. Без данных — тишина.
     ambient: MenuAmbient,
 }
 
-/// Волна 1 (сток ВЗ): диагностика нечитаемой формы — и `eprintln!` (конвенция `play_film`),
+/// (сток ВЗ): диагностика нечитаемой формы — и `eprintln!` (конвенция `play_film`),
 /// и заметка в `MenuScene::screen_notes`, чтобы отказ можно было прочесть из теста/лога.
 fn note_screen_unavailable(
     notes: &mut Vec<String>,
@@ -536,7 +536,7 @@ impl MenuScene {
             .ok()
             .and_then(|bytes| StringTable::parse("str_res.txt", &bytes).ok())
             .unwrap_or_default();
-        // ⭐ KDR-147 P9 волна 3: каталог сейвов — до переезда `assets` в сцену.
+        // Каталог сейвов — до переезда `assets` в сцену.
         let saves_dir = assets.base.join("saves");
         let mut scene = Self {
             assets,
@@ -567,7 +567,7 @@ impl MenuScene {
             screen_notes: Vec::new(),
             ambient: MenuAmbient::silent(),
         };
-        // ⭐ W5g ≙ два `sub_478110` из ctor'а оболочки (`sub_477860`): noise.txt, затем
+        // W5g ≙ два `sub_478110` из ctor'а оболочки (`sub_477860`): noise.txt, затем
         // thunder.txt [ДИЗ 0x477893..0x4778b9]. Нечитаемый файл — пустой пул (тишина), как
         // у оригинала с нулём строк. Сид — время: CRT `rand()` оригинала глобален и где-то
         // засеян при старте [ВЫВ], порт сводит только РАСПРЕДЕЛЕНИЕ, не поток.
@@ -577,7 +577,7 @@ impl MenuScene {
             ambient_seed(),
         );
         scene.load_active();
-        // ⭐ **KDR-126** ≙ `sub_47A8D0` из конструктора оболочки меню (`sub_477860`):
+        // ≙ `sub_47A8D0` из конструктора оболочки меню (`sub_477860`):
         // сыграть блок `"MAINMENU"` из `interface.seng` (`sounds/themes/nightcity.ogg`,
         // `repeat`). Оригинал строит оболочку ЗАНОВО при каждом возврате в меню
         // (`sub_47A690` → `operator new` + `sub_477860`), а `MenuScene::open("MainMenu")`
@@ -592,7 +592,7 @@ impl MenuScene {
         scene
     }
 
-    /// ⭐ W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками этой
+    /// W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками этой
     /// формы, в порядке запуска — тот же договор, что у `GameScene::debug_ui_log` (W1): на
     /// машине без звука журнал — единственное наблюдаемое.
     #[must_use]
@@ -601,7 +601,7 @@ impl MenuScene {
     }
 
     fn load_active(&mut self) {
-        // ⭐ KDR-126: `previous_active` ещё держит форму ДО переключения — «откуда уходим»
+        // `previous_active` ещё держит форму ДО переключения — «откуда уходим»
         // для стопа темы титров (см. нижнюю пару `play_theme`/`stop_theme`).
         let leaving_credits = self.previous_active == "CreditsMenu";
         let name = self.active.clone();
@@ -657,7 +657,7 @@ impl MenuScene {
                         self.hotspots
                             .push(make_hotspot(&self.assets, widget, images, action));
                         self.hotspot_names.push(widget.name.clone());
-                        // ⭐ W2: реальные `button_sound_*` виджета вместо умолчания —
+                        // W2: реальные `button_sound_*` виджета вместо умолчания —
                         // параллельный список звуков состояний (см. [`WidgetSounds`]).
                         self.hotspot_sounds.push(WidgetSounds::from_columns(sounds));
                     } else if let Some(image) = load_tga(&self.assets.asset(&images[0])) {
@@ -673,7 +673,7 @@ impl MenuScene {
                             rect_tuple(widget),
                         ));
                     } else {
-                        // Волна 1 (сток ВЗ): отсутствующий/не перекодированный клип виджета
+                        // (сток ВЗ): отсутствующий/не перекодированный клип виджета
                         // раньше молча пропускался; теперь тот же канал, что у `play_film`.
                         let note = format!(
                             "kdr: нет клипа {} ({}) -- виджет {} экрана {} без видео",
@@ -696,7 +696,7 @@ impl MenuScene {
             }
         }
 
-        // ⭐ The settings dialog is a child of `OptionsMenu` and of nothing else -- see the field
+        // The settings dialog is a child of `OptionsMenu` and of nothing else -- see the field
         // doc. Mode 0 (`sub_47CCC0`'s own `setMode(0)`): tabs plus `ok`/`cancel`.
         //
         // ⛔ Built ONCE and parked when the player leaves, never rebuilt. `MenuMgr::SetActiveForm`
@@ -719,7 +719,7 @@ impl MenuScene {
             self.parked_options = self.options.take().or(self.parked_options.take());
         }
 
-        // ⭐ Список роликов — ребёнок `VideoMenu` и ничьей больше, ровно как настройки выше.
+        // Список роликов — ребёнок `VideoMenu` и ничьей больше, ровно как настройки выше.
         //
         // ⛔ Маска `game.movies` читается ОДИН РАЗ, на постройке: `sub_4759D0` зовёт `sub_40C790`
         // первым делом в конструкторе, и построенный диалог живёт вместе с формой `[ДИЗ]`. Значит
@@ -742,14 +742,14 @@ impl MenuScene {
             self.parked_video = self.video.take().or(self.parked_video.take());
         }
 
-        // ⭐ Роль титров строится ровно на той форме, которая её переопределяет, и разбирается при
+        // Роль титров строится ровно на той форме, которая её переопределяет, и разбирается при
         // уходе с неё. Собирается ПОСЛЕ разбора таблицы, потому что берёт из неё коробку, шрифт,
         // цвет и выравнивание единственного виджета `content`.
         self.credits = (name == "CreditsMenu")
             .then(|| CreditsRoll::open(&self.assets, &screen.model))
             .flatten();
 
-        // ⭐ **KDR-126** ≙ слот 17 `CreditsMenu` (`sub_477050`): показ формы (аргумент 1)
+        // ≙ слот 17 `CreditsMenu` (`sub_477050`): показ формы (аргумент 1)
         // создаёт сессию и играет блок `"CREDITS"` из `interface.seng` (title01.ogg),
         // вытесняя MAINMENU (у muffle одна активная тема); скрытие (аргумент 0) сессию
         // уничтожает. MAINMENU при этом НЕ возобновляется — поле `MenuMgr+0x60` внутри
@@ -826,8 +826,8 @@ impl MenuScene {
             // `exit` is a mode-1 button, and this dialog is built in mode 0 — `button_visible`
             // keeps it out of the hit test, so this arm is unreachable from the menu. It is not a
             // `todo!()`: the menu has no level to leave, so "do nothing" is the honest answer.
-            // ⭐ KDR-71: и `Load` сюда не доходит — это исход `ok` режима 2, окно конца игры
-            // уровня; меню строит диалог в режиме 0. ⭐ Волна 3: и новые исходы панели сейвов —
+            // И `Load` сюда не доходит — это исход `ok` режима 2, окно конца игры
+            // уровня; меню строит диалог в режиме 0. и новые исходы панели сейвов —
             // их хостом меню НЕ является (список сейвов главного меню живёт в [`Self::saveload`]).
             OptionsOutcome::Idle | OptionsOutcome::ConfirmExit | OptionsOutcome::Load => {
                 SceneCmd::Continue
@@ -837,7 +837,7 @@ impl MenuScene {
         })
     }
 
-    /// ⭐ KDR-147 P9 волна 3: один вход окна, пока открыт экран списка сейвов
+    /// Один вход окна, пока открыт экран списка сейвов
     /// ([`Self::saveload`], порт-эквивалент формы `LoadingMenu`). Модален над активной
     /// формой — её живые кнопки ввод не получают; `Esc` — возврат в `GameMenu`.
     fn pump_saveload(&mut self, event: UiEvent) -> Option<SceneCmd> {
@@ -943,7 +943,7 @@ impl MenuScene {
     ///
     /// `None` means "the dialog does not consume this event".
     ///
-    /// ⭐ В отличие от [`Self::pump_options`], клавиши сюда ВХОДЯТ, и это не вольность: слот 34
+    /// В отличие от [`Self::pump_options`], клавиши сюда ВХОДЯТ, и это не вольность: слот 34
     /// (`onKey`) у `VideoMenuImp` СВОЙ (`sub_476E90`), тогда как `Dialog` держит там `sub_45CF30`
     /// `[ДИЗ vtables `0x687D24` слот 34 против `Dialog`'s `0x684F54`]`. Пять клавиш и их адреса
     /// разобраны в доке [`crate::shell::video_menu::VideoMenuImpView::on_key`].
@@ -1001,13 +1001,13 @@ impl MenuScene {
     /// конвейера данных**, а не решение о поведении: появится `episode1.h264` — заиграет и он, без
     /// правки кода.
     ///
-    /// ⭐ Бит `game.movies` взводится ЗДЕСЬ, до всякой попытки открыть файл — ≙ верхний цикл
+    /// Бит `game.movies` взводится ЗДЕСЬ, до всякой попытки открыть файл — ≙ верхний цикл
     /// `sub_46BCE0`, куда `sub_46AF10` входит первым делом
     /// ([`crate::logic::movies::mark_watched`]). Со стороны меню он и так уже стоял (иначе строки
     /// в списке не было бы), но пометка сидит в проигрывателе, а не в вызывающем, и порт держит
     /// её там же — тогда четвёртому месту проигрывания не придётся вспоминать про маску.
     ///
-    /// ⭐ **TD-V03 ≙ `47B240` не заменяет объекты.** Оригинальный проигрыватель — вложенный цикл
+    /// **≙ `47B240` не заменяет объекты.** Оригинальный проигрыватель — вложенный цикл
     /// внутри вызова из ЖИВУЩЕГО диалога: по выходе управление продолжается в том же
     /// `VideoMenuImp` с той же строкой выбора. Порт раньше строил на возврат НОВЫЙ
     /// `MenuScene::open(.., "VideoMenu", ..)`: выбранная строка и паркованные дочерние диалоги
@@ -1022,7 +1022,7 @@ impl MenuScene {
             .or_else(|| file.strip_suffix(".BIK"))
             .unwrap_or(file);
         let Some(source) = Openh264Source::open(&self.assets.film(stem)) else {
-            // ⭐ §A10 (п. R4): оригинал бросает исключение `mainmenu_no_film`
+            // §A10 (п. R4): оригинал бросает исключение `mainmenu_no_film`
             // (`sub_46BCE0` → `sub_5230E0` → CasusImprovisus); порт показывает карточку с той
             // же локализованной строкой и ждёт Space/Esc — не падение (решение владельца).
             eprintln!("kdr: нет перекодированного ролика для {file}");
@@ -1043,28 +1043,28 @@ impl MenuScene {
         SceneCmd::Redraw
     }
 
-    /// ⭐ Шов headless-прогона (TD-V03): играет ли сейчас полноэкранный ролик видеотеки.
+    /// Шов headless-прогона: играет ли сейчас полноэкранный ролик видеотеки.
     /// Приёмка мерит им, что `ok` поднял оверлей, а не переключил сцену.
     #[must_use]
     pub fn film_playing(&self) -> bool {
         self.film.is_some()
     }
 
-    /// Волна 1 (сток ВЗ): заметки о тихих отказах загрузки формы — нечитаемый `.txt` экрана,
+    /// (сток ВЗ): заметки о тихих отказах загрузки формы — нечитаемый `.txt` экрана,
     /// не открывшийся клип виджета-ролика. Пусто, пока ничего не отказало.
     #[must_use]
     pub fn screen_notes(&self) -> &[String] {
         &self.screen_notes
     }
 
-    /// ⭐ Шов headless-прогона (TD-V03): выбранная строка списка роликов — то, что обязан
+    /// Шов headless-прогона: выбранная строка списка роликов — то, что обязан
     /// пережить проигрывание и возврат.
     #[must_use]
     pub fn film_list_selection(&self) -> Option<usize> {
         self.video.as_ref().map(VideoMenuImpView::selected)
     }
 
-    /// ⭐ The settings a starting level is loaded with: a **fresh** snapshot of
+    /// The settings a starting level is loaded with: a **fresh** snapshot of
     /// [`crate::core::config::registry`] (≙ `dword_70D90C`), taken at the moment the player asks
     /// for a game.
     ///
@@ -1136,7 +1136,7 @@ impl MenuScene {
     }
 
     fn act(&mut self, action: MenuAction) -> SceneCmd {
-        // ⭐ TD-M01 ≙ `sub_4799F0`: `exit` сначала спрашивает — строка `mm_quit` уходит в
+        // ≙ `sub_4799F0`: `exit` сначала спрашивает — строка `mm_quit` уходит в
         // `sub_47A9C0` (QuestionBox), и только ненулевой ответ доходит до флага завершения.
         // Это перехват ДО `next_menu`, а не ветка `Transition::Quit`: сам переход больше не
         // срабатывает по клику, только по согласию (`Self::pump_exit_question`).
@@ -1144,7 +1144,7 @@ impl MenuScene {
             self.open_exit_question();
             return SceneCmd::Redraw;
         }
-        // ⭐ TD-M04 ≙ `47A1F0(new) → 5C28F0/5CAC80`: новая игра сбрасывает ЖИВЫЕ
+        // ≙ `47A1F0(new) → 5C28F0/5CAC80`: новая игра сбрасывает ЖИВЫЕ
         // состояния разобранной кампании — счётчики, квесты, одноразовые триггеры,
         // дневник, TaskDatabase, отношения скриптов. Оригинал обходит persistent-объекты
         // слотом 6 и чистит таблицы; порт наблюдаето-эквивалентно строит реестр заново
@@ -1162,7 +1162,7 @@ impl MenuScene {
                 SceneCmd::Redraw
             }
             Transition::Quit => SceneCmd::Quit,
-            // ⭐ KDR-147 P9 волна 3 (TD-M02): код 2 `GameMenu` — экран списка сейвов. Форма
+            // Код 2 `GameMenu` — экран списка сейвов. Форма
             // поднимается НАД живой `GameMenu` (см. поле [`Self::saveload`]); строки слотов
             // перечитываются при каждом открытии — файлы могли измениться.
             Transition::LoadMenu => {
@@ -1178,19 +1178,19 @@ impl MenuScene {
                 }
             }
             Transition::IntoGame => {
-                // ⭐ KDR-126 ≙ состояние «меню -> игра» (`sub_630350`): пара «создать
+                // ≙ состояние «меню -> игра» (`sub_630350`): пара «создать
                 // `IThemeSession` … уничтожить» (`sub_557690`/`sub_59C900`) — остановить
                 // текущую тему перед entry-роликом; level-тема заводится своей цепочкой
                 // (`GameScene::start_level_music`). Без звуковой системы — тихий пропуск.
                 muffle::Sound::with(|sound| sound.stop_theme());
                 let system_config = self.level_settings();
                 match GameScene::start_level(&self.assets) {
-                    // ⭐ Уровень грузит НЕ эта ветка, а [`LoadingScene`], в которую она переключает.
+                    // Уровень грузит НЕ эта ветка, а [`LoadingScene`], в которую она переключает.
                     // Мы сидим внутри `on_event`, а загрузка обязана идти там, где есть поверхность
                     // для ручного Present'а (`skin_ui::scene::Presenter`) -- то есть на ближайшем
                     // тике уже переключённой сцены. Раньше здесь стоял прямой `GameScene::load_node`,
                     // и игрок смотрел на замерший кадр меню всю загрузку.
-                    // ⭐ ...а ПЕРЕД ней может встать ролик `episode1` — см. [`Self::entry_film`].
+                    // ...а ПЕРЕД ней может встать ролик `episode1` — см. [`Self::entry_film`].
                     Ok(level) => {
                         let loading = LoadingScene::node(
                             self.assets.clone(),
@@ -1296,14 +1296,14 @@ impl MenuScene {
         })
     }
 
-    /// ⭐ Шов headless-прогона: открыт ли вопрос выхода — клик по `exit` обязан поднять
-    /// его ДО какого-либо `Quit` (TD-M01), и харнессу нужен способ это увидеть без окна.
+    /// Шов headless-прогона: открыт ли вопрос выхода — клик по `exit` обязан поднять
+    /// его ДО какого-либо `Quit`, и харнессу нужен способ это увидеть без окна.
     #[must_use]
     pub fn exit_question_pending(&self) -> bool {
         self.question.is_some()
     }
 
-    /// ⭐ Шов headless-прогона: какая форма активна сейчас — то самое имя, что несёт
+    /// Шов headless-прогона: какая форма активна сейчас — то самое имя, что несёт
     /// [`Self::active`] (≙ `MenuMgr`'s active child). «Ожидать меню N» снаружи иначе
     /// не ответить: [`SceneNode`] из [`SceneCmd::Switch`] тип не раскрывает.
     #[must_use]
@@ -1311,7 +1311,7 @@ impl MenuScene {
         &self.active
     }
 
-    /// ⭐ Шов headless-прогона: живые кнопки активной формы — `(имя, прямоугольник листа
+    /// Шов headless-прогона: живые кнопки активной формы — `(имя, прямоугольник листа
     /// 800×600)`. Прямоугольник — тот же [`Hotspot`]'овский, по которому настоящий клик
     /// срабатывает; клик «по имени» снаружи вычисляется из центра этой коробки.
     ///
@@ -1319,7 +1319,7 @@ impl MenuScene {
     /// поэтому длина всегда совпадает; лишние имена (если бы списки разъехались) обрезаются
     /// молча — шов диагностический, не игровой.
     ///
-    /// ⭐ Сток-волна: если поверх формы открыт диалог настроек, к списку добавляются и ЕГО
+    /// Сток-волна: если поверх формы открыт диалог настроек, к списку добавляются и ЕГО
     /// живые кнопки ([`OptionsScreenView::visible_buttons`]): диалог модален — ввод формы
     /// не получает, а пути из `OptionsMenu`, кроме его `cancel`/`ok`, нет (Esc диалог в
     /// оригинале не закрывает). Без дополнения headless-клик `cancel` не видел цели.
@@ -1340,34 +1340,34 @@ impl MenuScene {
         out
     }
 
-    /// ⭐ KDR-147 P9 волна 3, шов headless-прогона: подменить каталог сейвов, из которого
+    /// Шов headless-прогона: подменить каталог сейвов, из которого
     /// экран списка читает строки. Тестам — чтобы не писать в настоящий профиль игры.
     #[doc(hidden)]
     pub fn set_saves_dir(&mut self, dir: PathBuf) {
         self.saves_dir = dir;
     }
 
-    /// ⭐ Шов headless-прогона: поднят ли экран списка сейвов.
+    /// Шов headless-прогона: поднят ли экран списка сейвов.
     #[doc(hidden)]
     #[must_use]
     pub fn saveload_open(&self) -> bool {
         self.saveload.is_some()
     }
 
-    /// ⭐ Шов headless-прогона: прямоугольник строки слота на открытом экране списка
+    /// Шов headless-прогона: прямоугольник строки слота на открытом экране списка
     /// (холст 800×600) — то, куда рисуется `selection` и куда кликает игрок.
     #[doc(hidden)]
     pub fn save_slot_rect(&mut self, index: usize) -> Option<[i32; 4]> {
         self.saveload.as_mut()?.slot_row_rect(index, 800, 600)
     }
 
-    /// ⭐ Шов headless-прогона: прямоугольник видимой кнопки экрана списка (`ok`/`cancel`).
+    /// Шов headless-прогона: прямоугольник видимой кнопки экрана списка (`ok`/`cancel`).
     #[doc(hidden)]
     pub fn saveload_button_rect(&mut self, name: &str) -> Option<[i32; 4]> {
         self.saveload.as_mut()?.visible_button_rect(name, 800, 600)
     }
 
-    /// ⭐ Шов headless-прогона: отказ последней операции на экране списка — то «сообщение»,
+    /// Шов headless-прогона: отказ последней операции на экране списка — то «сообщение»,
     /// которое обязан оставить битый файл или чужая версия.
     #[doc(hidden)]
     #[must_use]
@@ -1380,7 +1380,7 @@ impl MenuScene {
 
 impl Scene for MenuScene {
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
-        // ⭐ TD-V03: пока идёт ролик, меню ЗАМЕРЛО — как под вложенным циклом `sub_46BCE0`:
+        // Пока идёт ролик, меню ЗАМЕРЛО — как под вложенным циклом `sub_46BCE0`:
         // ни титры, ни видео-декорации формы не тикают, тикает только плёнка. Кончилась —
         // оверлей снимается, и ЭТА ЖЕ сцена продолжается (никакой пересборки формы).
         if let Some(film) = self.film.as_mut() {
@@ -1393,11 +1393,11 @@ impl Scene for MenuScene {
         for video in &mut self.videos {
             video.tick(dt);
         }
-        // ⭐ W5g ≙ слот 2 `External` (`sub_47A7A0`): амбиент noise/thunder тикает тем же
+        // W5g ≙ слот 2 `External` (`sub_47A7A0`): амбиент noise/thunder тикает тем же
         // кадром, что и форма (под плёнкой меню замерло — как под вложенным циклом
         // `sub_46BCE0`, кадровый насос оболочки не крутится).
         self.ambient.tick(dt, &mut self.widget_sounds);
-        // ⭐ Проводка слота 37: единственная форма, у которой он свой, получает свой покадровый шаг.
+        // Проводка слота 37: единственная форма, у которой он свой, получает свой покадровый шаг.
         if let Some(credits) = self.credits.as_mut() {
             credits.tick(dt);
         }
@@ -1405,17 +1405,17 @@ impl Scene for MenuScene {
     }
 
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
-        // ⭐ TD-V03: ввод во время ролика читает ТОЛЬКО проигрыватель — та же политика
+        // Ввод во время ролика читает ТОЛЬКО проигрыватель — та же политика
         // TD-V01 (Space/Esc/мышь), что у загрузочных роликов. Даже защёлки кнопок мыши
         // ниже не запускаются: вложенный цикл оригинала управление меню не выпускает.
         if let Some(film) = self.film.as_mut() {
             return film.on_event(event, ctx);
         }
-        // ⭐ The button edge is latched BEFORE the dialog or the hotspots see the event — one place
+        // The button edge is latched BEFORE the dialog or the hotspots see the event — one place
         // to get right, exactly as `GameScene::on_event` latches `held_mouse_buttons` ahead of its
         // own overlay guard. Every consumer below reads the flag; nobody re-derives it.
         match event {
-            // ⭐ Двойной клик считается ЗДЕСЬ и ровно один раз за нажатие -- как `CMouse` считает
+            // Двойной клик считается ЗДЕСЬ и ровно один раз за нажатие -- как `CMouse` считает
             // его один раз на весь снимок `0x70DA40`, кто бы этот снимок потом ни читал.
             UiEvent::MouseDown => {
                 self.mouse_down = true;
@@ -1440,9 +1440,9 @@ impl Scene for MenuScene {
             }
             _ => {}
         }
-        // ⭐ TD-M01: вопрос выхода модален над ВСЕЙ формой — события достаются ему
+        // Вопрос выхода модален над ВСЕЙ формой — события достаются ему
         // первому, раньше и настроек, и роликов: `sub_47A9C0` крутит свой цикл поверх
-        // активной формы, и живых кнопок под ним нет. ⭐ KDR-147: `UiEvent` больше не
+        // активной формы, и живых кнопок под ним нет. `UiEvent` больше не
         // `Copy` (новый вариант `Text(String)`), а насос может и съесть событие, и
         // пропустить его дальше форме — клон здесь дешевле перевода всех насосов на
         // ссылки (аллокацию носит только `Text`).
@@ -1451,21 +1451,21 @@ impl Scene for MenuScene {
                 return cmd;
             }
         }
-        // ⭐ While the settings dialog is up it takes the mouse FIRST: it is the child form, drawn
+        // While the settings dialog is up it takes the mouse FIRST: it is the child form, drawn
         // over the backdrop, and the backdrop under it has no live buttons at all.
         if self.options.is_some() {
             if let Some(cmd) = self.pump_options(event.clone()) {
                 return cmd;
             }
         }
-        // ⭐ Ровно та же очерёдность для списка роликов: дочерний диалог нарисован поверх подложки,
+        // Ровно та же очерёдность для списка роликов: дочерний диалог нарисован поверх подложки,
         // и живых кнопок под ним у формы нет — выход из него только через `cancel`/`Esc`.
         if self.video.is_some() {
             if let Some(cmd) = self.pump_video(event.clone()) {
                 return cmd;
             }
         }
-        // ⭐ KDR-147 P9 волна 3: экран списка сейвов — поверх формы, её кнопки ввода не видят.
+        // Экран списка сейвов — поверх формы, её кнопки ввода не видят.
         if self.saveload.is_some() {
             if let Some(cmd) = self.pump_saveload(event.clone()) {
                 return cmd;
@@ -1480,7 +1480,7 @@ impl Scene for MenuScene {
                 for (index, hotspot) in self.hotspots.iter_mut().enumerate() {
                     let previous = hotspot.state;
                     let effects = hotspot.on_mouse(x, y, self.mouse_down);
-                    // ⭐ W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0`: звук перехода.
+                    // W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0`: звук перехода.
                     // `get`, не `zip`: параллельный список короче — кнопка без колонок молчит,
                     // но НАСОС от этого не умирает.
                     let silent = WidgetSounds::default();
@@ -1521,7 +1521,7 @@ impl Scene for MenuScene {
                 for (index, hotspot) in self.hotspots.iter_mut().enumerate() {
                     let effects = hotspot.on_release(self.mouse.0, self.mouse.1);
                     if effects.play_click {
-                        // ⭐ W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal.
+                        // W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal.
                         let silent = WidgetSounds::default();
                         let sounds = self.hotspot_sounds.get(index).unwrap_or(&silent);
                         if let Some(name) = widget_release_sound(sounds, true) {
@@ -1537,7 +1537,7 @@ impl Scene for MenuScene {
                 }
                 fired.map_or(SceneCmd::Redraw, |action| self.act(action))
             }
-            // ⭐ The shell menu's keyboard, RECONSTRUCTED (recon 2026-08-14, evidence below) --
+            // The shell menu's keyboard, RECONSTRUCTED (recon 2026-08-14, evidence below) --
             // it used to be "any key means back on any sub-form", a port invention that let
             // `Cmd`/`Shift`/`Alt`/`Ctrl` slam the settings screen shut (owner's live run).
             //
@@ -1555,7 +1555,7 @@ impl Scene for MenuScene {
             // (`0x70DBC1`) -- and ANY of them jumps to `0x477352`, which is
             // `this->slot7()->slot12(this)`, i.e. the "this form finished" edge that
             // `sub_479E10` unconditionally routes back to `MainMenu`
-            // (`docs/audit/recon-menu-graph.md` §1.5). That is exactly why the shipped
+            // That is exactly why the shipped
             // `CreditsMenu.txt` declares no buttons -- see the test below.
             //
             // ⛔ No "some key was pressed" scan exists anywhere in the engine: every reader of
@@ -1613,16 +1613,16 @@ impl Scene for MenuScene {
         if let Some(video) = &self.video {
             video.render(&mut canvas);
         }
-        // ⭐ KDR-147 P9 волна 3: экран списка сейвов — над формой, под вопросом выхода.
+        // Экран списка сейвов — над формой, под вопросом выхода.
         if let Some(saveload) = &self.saveload {
             saveload.render(&mut canvas);
         }
-        // ⭐ TD-M01: вопрос выхода — последним, поверх всего: он модальный ребёнок
+        // Вопрос выхода — последним, поверх всего: он модальный ребёнок
         // (`sub_47A9C0`), и под ним ничего не нажимается и не рисуется поверх.
         if let Some(question) = &self.question {
             question.composite(&self.question_resources, &mut canvas);
         }
-        // ⭐ TD-V03: кадр ролика — поверх ВСЕГО, непрозрачным листом на весь холст: Bink
+        // Кадр ролика — поверх ВСЕГО, непрозрачным листом на весь холст: Bink
         // оригинала рисуется своим кодом поверх всего экрана. (Ролик непрозрачен целиком —
         // [`FilmScene::render`] заливает чёрным до первого декодированного кадра.)
         if let Some(film) = self.film.as_mut() {
@@ -1669,7 +1669,7 @@ fn action_for(screen: &str, name: &str) -> Option<MenuAction> {
             "back" => MenuAction::Back,
             _ => return None,
         }),
-        // ⭐ `OptionsMenu` has NO live buttons at all. Its five `widget` rows are decoration --
+        // `OptionsMenu` has NO live buttons at all. Its five `widget` rows are decoration --
         // and the art they carry is another menu's (`video`/`audio`/`gameplay`/`system`/`back`
         // under the names `game`/`options`/`cinematics`/`credits`/`exit`), which is how obvious it
         // is that nobody meant them to be clicked. The way out is `ok`/`cancel` on the child
@@ -1815,7 +1815,7 @@ impl WidgetSoundPlayer {
         self.log_played(name);
     }
 
-    /// ⭐ W5g ≙ `WidgetSoundMgr::Sample` (ctor `sub_48C5C0`, вызов `sub_48CAC0(файл, "COMMON",
+    /// W5g ≙ `WidgetSoundMgr::Sample` (ctor `sub_48C5C0`, вызов `sub_48CAC0(файл, "COMMON",
     /// 1.0f)` из читателя амбиента `sub_478110` [ДИЗ 0x478222..0x478245]): сэмпл амбиента —
     /// это ПАРА (файл, блок `COMMON` из `interface.seng`). Блок несёт свойства голоса
     /// (`no3D`), файл — сам звук; в порте эта пара — [`muffle::Sound::create_emitter_variant`]
@@ -2226,7 +2226,7 @@ mod tests {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
 
-        // ⭐ TD-M01 (4799F0→47A9C0): выхода по клику больше нет. Дерева данных нет —
+        // (4799F0→47A9C0): выхода по клику больше нет. Дерева данных нет —
         // вопрос построить нечем, и кнопка не делает ничего: Quit достижим только
         // согласием с настоящим вопросом (см. tests/parity_menu_exit.rs).
         assert!(matches!(menu.act(MenuAction::Exit), SceneCmd::Redraw));
@@ -2258,7 +2258,7 @@ mod tests {
         ));
     }
 
-    /// Волна 1 (сток ВЗ): нечитаемый экран больше не молчит. «Чёрный экран без объяснений»
+    /// (сток ВЗ): нечитаемый экран больше не молчит. «Чёрный экран без объяснений»
     /// (экран `.txt` не читается/не парсится) обязан оставлять заметку, называющую экран
     /// и файл, — иначе на чужом дереве данных отказ неотличим от пустого меню.
     #[test]
@@ -2281,7 +2281,7 @@ mod tests {
         );
     }
 
-    /// Волна 1: виджет-ролик с нечитаемым `.h264` тоже оставляет заметку с путём клипа —
+    /// виджет-ролик с нечитаемым `.h264` тоже оставляет заметку с путём клипа —
     /// тот же канал, что у `play_film` при отсутствии перекодированного ролика.
     #[test]
     fn a_missing_video_widget_clip_leaves_a_diagnostic_note() {
@@ -2340,7 +2340,7 @@ mod tests {
         assert_eq!(action_for("GameMenu", "back"), Some(MenuAction::Back));
     }
 
-    /// ⭐ Nothing on `OptionsMenu` is a button -- while the generic fallback still makes one out of
+    /// Nothing on `OptionsMenu` is a button -- while the generic fallback still makes one out of
     /// `exit`/`back` on every other sub-form. Both sides of the same rule.
     #[test]
     fn no_widget_of_the_options_menu_is_a_button_any_more() {
@@ -2406,7 +2406,7 @@ mod tests {
 
     /// A menu carrying exactly one button, `options`, at `100,100 .. 200,140`. Synthetic on
     /// purpose: the defect is in the event plumbing, so these tests must run whether or not the
-    /// game tree is mounted. The action is `Options` (not `exit`) since TD-M01: a synthetic tree
+    /// game tree is mounted. The action is `Options` (not `exit`) since a synthetic tree
     /// cannot build the exit QUESTION, so an `exit` button fires nothing observable here — while
     /// `Options` switches the active form, which is the same fire/no-fire edge these tests chase.
     fn menu_with_one_options_button() -> MenuScene {
@@ -2422,7 +2422,7 @@ mod tests {
         menu
     }
 
-    /// ⭐ The whole P0 in one test: press, tremble by ONE pixel, release — and the action still
+    /// The whole P0 in one test: press, tremble by ONE pixel, release — and the action still
     /// fires (the form switches).
     #[test]
     fn a_click_fires_after_the_hand_trembles_one_pixel_between_press_and_release() {
@@ -2723,7 +2723,7 @@ mod tests {
         base.exists().then_some(base)
     }
 
-    /// ⭐ **ПУТЬ ЦЕЛИКОМ, тот самый, каким идёт игрок**: навёл на «Новая» → нажал → рука дрогнула →
+    /// **ПУТЬ ЦЕЛИКОМ, тот самый, каким идёт игрок**: навёл на «Новая» → нажал → рука дрогнула →
     /// отпустил → получил сцену загрузки → её тик прокрутил НАСТОЯЩУЮ загрузку уровня, показав
     /// заглушку, восемь фаз и «Старт уровня», и уступил место готовой GPU-сцене.
     ///
@@ -2731,7 +2731,7 @@ mod tests {
     /// слияния задач A+B+C всё было зелено, а игра грузила уровень молча, потому что покрыта была
     /// формула и не покрыт ПУТЬ ДО НЕЁ.
     ///
-    /// ⚠️ И дрожь между `MouseDown` и `MouseUp` обязательна — урок раунда 3: клик без движения
+    /// ⚠️ И дрожь между `MouseDown` и `MouseUp` обязательна — урок клик без движения
     /// проверяет то, чего человек сделать не может.
     #[test]
     fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
@@ -2765,7 +2765,7 @@ mod tests {
             panic!("«Новая» обязана переключить на холст-сцену загрузки, а не грузить на месте");
         };
         // ⚠️ Между «Новой» и загрузкой стоит ролик `episode1` — если он перекодирован
-        // (`MenuScene::entry_film` ≙ `sub_477A90`). ⭐ §A10: пропускает ТОЛЬКО Space (цикл
+        // (`MenuScene::entry_film` ≙ `sub_477A90`). §A10: пропускает ТОЛЬКО Space (цикл
         // `sub_46BCE0` мышь не читает) — `FilmScene::advance` отдаёт `Switch` на отложенную
         // цель. На дереве без `Video/episode1.h264` первым уже стоит держатель загрузки, и
         // этот шаг — `Continue`, то есть ничего.
@@ -2816,7 +2816,7 @@ mod tests {
         // поэтому фаза освещения тоже эмитится; с `system.video.lightmaps 0` было бы на один
         // кадр меньше, и это оригинал (спека §1.3).
         //
-        // Вторая половина — U7 (2026-09-07): Begin, PlayersReady, PrepareSpawn, по одному
+        // Вторая половина — U7: Begin, PlayersReady, PrepareSpawn, по одному
         // тику на каждое поставленное тело (их число — из таблицы расстановки `h_house`, не
         // пиннится), InitEntities, Done. Итого нижняя граница: 1 + 9 + 6 + 1.
         assert_eq!(
@@ -2850,7 +2850,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W2, ПУТЬ ЦЕЛИКОМ на ШИПНУТОМ листе: клик «Новая» в `GameMenu` играет ровно три блока
+    /// W2, ПУТЬ ЦЕЛИКОМ на ШИПНУТОМ листе: клик «Новая» в `GameMenu` играет ровно три блока
     /// `interface.seng` — selected, pushed, normal — в порядке веток A/B/C `sub_4BD3E0`.
     /// Колонки читает всё тот же загрузчик листов; звуки едут параллельным списком
     /// [`MenuScene::hotspot_sounds`].
@@ -2927,7 +2927,7 @@ mod tests {
     }
 
     /// The same gesture on the SHIPPED `MainMenu`, at the real `exit` rectangle — the exact click
-    /// the owner made by hand and watched do nothing. ⭐ TD-M01: этот клик теперь поднимает
+    /// the owner made by hand and watched do nothing. этот клик теперь поднимает
     /// вопрос `mm_quit` (4799F0→47A9C0), и завершает процесс только согласие — Y.
     #[test]
     fn the_shipped_exit_button_quits_after_a_pixel_of_tremor_and_a_yes() {
@@ -3235,7 +3235,7 @@ mod tests {
         config
     }
 
-    /// ⭐ Приёмка задачи B, пункт 1: дочерний диалог — свойство ОДНОЙ формы.
+    /// Приёмка задачи B, пункт 1: дочерний диалог — свойство ОДНОЙ формы.
     ///
     /// `VideoMenu` его несёт (`sub_4758F0` строит `VideoMenuImp` в конструкторе), остальные формы
     /// меню — нет, и уход с формы диалог не уничтожает, а паркует: `MenuMgr::SetActiveForm`
@@ -3267,7 +3267,7 @@ mod tests {
         crate::core::config::init_registry(SystemConfig::default());
     }
 
-    /// ⭐ Приёмка задачи B, пункт 2, ТОЧНЫЕ индексы: маска реестра решает, какие строки подписаны.
+    /// Приёмка задачи B, пункт 2, ТОЧНЫЕ индексы: маска реестра решает, какие строки подписаны.
     /// При `game.movies == 0` список пуст (чистая установка — так у оригинала), при `0b101` в нём
     /// ровно две записи, и это записи **0 и 2** таблицы `0x70BD08`.
     #[test]
@@ -3303,7 +3303,7 @@ mod tests {
         crate::core::config::init_registry(SystemConfig::default());
     }
 
-    /// ⭐ Приёмка задачи B, пункт 3 — СОБЫТИЯМИ, а не вызовом обработчика.
+    /// Приёмка задачи B, пункт 3 — СОБЫТИЯМИ, а не вызовом обработчика.
     ///
     /// `cancel` (`265,378,357,416` плюс собственный сдвиг листа `164,90`) закрывает диалог и уводит
     /// на `MainMenu` ≙ `sub_476E30`: `form->slot7()->slot12(form)`, который `sub_479E10` безусловно
@@ -3378,7 +3378,7 @@ mod tests {
         crate::core::config::init_registry(SystemConfig::default());
     }
 
-    /// ⭐⭐ Приёмка обеих задач раунда 13 разом, СОБЫТИЯМИ: клик по «Новая» на `GameMenu` взводит в
+    /// Приёмка обеих задач раунда 13 разом, СОБЫТИЯМИ: клик по «Новая» на `GameMenu` взводит в
     /// `game.movies` бит ролика `episode1` — и ТОЛЬКО его, — а список меню «Ролики» после этого
     /// вырастает ровно на одну строку, «Эпизод 1».
     ///
@@ -3424,7 +3424,7 @@ mod tests {
             SceneCmd::Switch(_)
         ));
 
-        // ⭐ Точное значение, а не «бит стоит»: `episode1` — запись 3 таблицы `0x70BD08`.
+        // Точное значение, а не «бит стоит»: `episode1` — запись 3 таблицы `0x70BD08`.
         assert_eq!(
             registry()
                 .lock()
@@ -3442,7 +3442,7 @@ mod tests {
         crate::core::config::init_registry(SystemConfig::default());
     }
 
-    /// ⭐ Вторая сторона того же механизма: `ok` в самом меню роликов тоже проходит через пометку
+    /// Вторая сторона того же механизма: `ok` в самом меню роликов тоже проходит через пометку
     /// (≙ `sub_46AF10` -> верхний цикл `sub_46BCE0`), а не только «новая игра».
     ///
     /// Маска ставится в `0b1` — виден один `pub_logo`; жмём `ok` СОБЫТИЯМИ и проверяем, что маска
@@ -3498,7 +3498,7 @@ mod tests {
         crate::core::config::init_registry(SystemConfig::default());
     }
 
-    /// ⭐ **Приёмка задачи: двойной клик по строке играет ролик, минуя `ОК`.**
+    /// **Приёмка задачи: двойной клик по строке играет ролик, минуя `ОК`.**
     ///
     /// Гоняется СОБЫТИЯМИ сцены, как игрок: движение, нажатие, ДРОЖЬ в один пиксель, отпускание,
     /// второе нажатие. Дрожь тут не украшение — она и есть проверка допуска `<= 2.0` из
@@ -3543,7 +3543,7 @@ mod tests {
         menu.on_event(UiEvent::MouseUp, &mut ctx);
         assert_eq!(menu.active, "VideoMenu", "одиночный клик никуда не уводит");
 
-        // Второй клик -- он же двойной. ⭐ TD-V03: проигрыватель поднимается ОВЕРЛЕЕМ ЭТОЙ ЖЕ
+        // Второй клик -- он же двойной. проигрыватель поднимается ОВЕРЛЕЕМ ЭТОЙ ЖЕ
         // сцены (`47B240` не заменяет объекты), поэтому сцена перерисовывается, а не
         // переключается на построенное заново меню.
         let played = menu.on_event(UiEvent::MouseDown, &mut ctx);
@@ -3560,7 +3560,7 @@ mod tests {
             Some(1),
             "и играет именно выбранная строка: выбор при подъёме плёнки не трогается"
         );
-        // ⭐ И заиграл ИМЕННО `intro`: бит 2 таблицы `0x70BD08`, взведённый верхним циклом
+        // И заиграл ИМЕННО `intro`: бит 2 таблицы `0x70BD08`, взведённый верхним циклом
         // `sub_46BCE0`. Бит 0 (`pub_logo`) стоял и обязан уцелеть.
         assert_eq!(
             registry()
@@ -3613,7 +3613,7 @@ mod tests {
         crate::core::config::init_registry(SystemConfig::default());
     }
 
-    /// ⭐ Клавиатура диалога — СОБЫТИЯМИ сцены, и она НЕ та же, что у титров: ↓ переставляет
+    /// Клавиатура диалога — СОБЫТИЯМИ сцены, и она НЕ та же, что у титров: ↓ переставляет
     /// выбор, Esc закрывает.
     ///
     /// ⛔ На `VideoMenu` без открытого диалога Escape не делает ничего (слот 37 формы —
@@ -3653,7 +3653,7 @@ mod tests {
         crate::core::config::init_registry(SystemConfig::default());
     }
 
-    /// ⭐ **Титры ползут, и ползут ровно на `(int)(прошло · 20.0)` пикселя.**
+    /// **Титры ползут, и ползут ровно на `(int)(прошло · 20.0)` пикселя.**
     ///
     /// Гоняется СОБЫТИЯМИ сцены — `Scene::tick`, тот самый вызов, который делает драйвер, — а не
     /// вызовом [`CreditsRoll::tick`] напрямую: раунд 10 уже закрывал формулу зелёным тестом при
@@ -3799,7 +3799,7 @@ mod tests {
             "ключ прозрачности утёк в кадр"
         );
 
-        // ⭐ Первый кадр -- ОДНА плитка: конструктор подбивает роль 34 пустыми строками
+        // Первый кадр -- ОДНА плитка: конструктор подбивает роль 34 пустыми строками
         // (`0x258 / 18 + 1`), то есть 612 пикселями, а коробка высотой 599. Пока сдвиг меньше 13,
         // ни одной буквы на экране нет, и это оригинал, а не пустой экран.
         //
@@ -3817,7 +3817,7 @@ mod tests {
         assert_ne!(fingerprint(&moved), fingerprint(&further));
     }
 
-    /// ⭐ `OptionsMenu` is a backdrop carrying a child dialog, not a menu of buttons: zero hotspots
+    /// `OptionsMenu` is a backdrop carrying a child dialog, not a menu of buttons: zero hotspots
     /// and a built `OptionsScreen`. Both sides -- `MainMenu` has the buttons and no dialog.
     #[test]
     fn the_options_menu_is_pure_decoration_and_carries_the_settings_dialog() {
@@ -3920,7 +3920,7 @@ mod tests {
         );
         assert_eq!(menu.active, "MainMenu");
 
-        // ⭐ And THIS is what the starting level is handed.
+        // And THIS is what the starting level is handed.
         assert_eq!(
             menu.level_settings().get_str("game.marks_on_walls"),
             Some("0"),
@@ -3940,7 +3940,7 @@ mod tests {
         crate::core::config::init_registry(SystemConfig::default());
     }
 
-    /// ⭐ B2/1b: the settings dialog is ONE object that survives leaving `OptionsMenu`.
+    /// B2/1b: the settings dialog is ONE object that survives leaving `OptionsMenu`.
     ///
     /// `MenuMgr::SetActiveForm` (`sub_47B240`) never destroys a form — it looks it up by name
     /// (`sub_48A730`: find, build only if absent) and activates it. `back` out of the settings is
@@ -4057,7 +4057,7 @@ mod tests {
         }));
     }
 
-    /// ⭐ Дефект живого прогона 2026-08-14: кнопка «ВИДЕО» приезжала сплошным голубым, и голубые
+    /// Дефект живого прогона 2026-08-14: кнопка «ВИДЕО» приезжала сплошным голубым, и голубые
     /// полосы шли по краю рамки настроек и вокруг `ОК`/`ОТМЕНА`.
     ///
     /// Голубой — ключ прозрачности ([`skin_ui::tga::SOURCE_COLOR_KEY`]), а не цвет. Проверяем по
@@ -4116,7 +4116,7 @@ mod tests {
         }
     }
 
-    /// ⭐ Диалог роликов действительно ПОПАДАЕТ в кадр, а не просто существует в поле.
+    /// Диалог роликов действительно ПОПАДАЕТ в кадр, а не просто существует в поле.
     ///
     /// Три независимые проверки: ключ прозрачности в кадр не течёт (картинки диалога грузятся
     /// `decode_picture`, как весь остальной интерфейс); кадр с диалогом отличается от кадра без
@@ -4252,7 +4252,7 @@ mod tests {
         assert_eq!(calls.get(), 1, "final film creates the target exactly once");
     }
 
-    /// ⭐ п.16 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3): бут-ролики
+    /// п.16 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3): бут-ролики
     /// играют ДО меню. У оригинала `sub_46BCE0` крутится синхронно в конструкторе Shell, а
     /// `MenuMgr`/`External` (единственный стартующий тему MAINMENU ≙ `sub_477860` →
     /// `sub_47A8D0`) создаются лениво из главного цикла — ПОСЛЕ роликов. Маршрут бута обязан
@@ -4315,7 +4315,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// ⭐ п.16 (вторая половина): на время ЛЮБОГО плейлиста оригинал глушит весь ISound
+    /// п.16 (вторая половина): на время ЛЮБОГО плейлиста оригинал глушит весь ISound
     /// [ДИЗ `sub_46BCE0`: вход `vt[13](0,1)`, выход `vt[13](0,0)`]. Тема при этом НЕ
     /// останавливается — глохнет: по выходу из плейлиста слышна снова без перезапуска.
     #[test]
@@ -4386,7 +4386,7 @@ mod tests {
         })
     }
 
-    // -- ⭐ KDR-126: музыка главного меню и титров ----------------------------------------------
+    // музыка главного меню и титров ----------------------------------------------
     //
     // Оригинал: конструктор оболочки меню (`sub_477860`) зовёт `sub_47A8D0` — создать
     // `IThemeSession` и сыграть блок `"MAINMENU"` из `interface.seng` (nightcity.ogg,
@@ -4447,7 +4447,7 @@ mod tests {
         let (dir, _capture) = menu_theme_rig();
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
 
-        // ⭐ Само слово бага: «нет музыки в главном меню — должна быть».
+        // Само слово бага: «нет музыки в главном меню — должна быть».
         let mut menu = MenuScene::open(assets.clone(), "MainMenu", SystemConfig::default());
         assert_eq!(
             playing_theme(),
@@ -4500,7 +4500,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // -- ⭐ KDR-127: звук роликов ---------------------------------------------------------------
+    // звук роликов ---------------------------------------------------------------
     //
     // У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, МИМО ISound —
     // поэтому в порту дорожка `<stem>.ogg` идёт корневой группой 0 и стопится вместе с
@@ -4552,7 +4552,7 @@ mod tests {
             "дорожка ролика обязана играть сразу после открытия"
         );
 
-        // Скип: Space (46C2CC) режет и картинку, и звук. ⭐ §A10: мышь ролик больше не
+        // Скип: Space (46C2CC) режет и картинку, и звук. §A10: мышь ролик больше не
         // пропускает — цикл оригинала читает только Space/Esc.
         let held = TestCtx::new();
         let mut ctx = held.ctx();
@@ -4592,7 +4592,7 @@ mod tests {
         let ctx = held.ctx();
         let cmd = {
             let mut ctx = ctx;
-            // ⭐ §A10: пропускает только Space — мышь у цикла оригинала не работает.
+            // §A10: пропускает только Space — мышь у цикла оригинала не работает.
             film.on_event(
                 UiEvent::Key {
                     code: winit::keyboard::KeyCode::Space,
@@ -4617,7 +4617,7 @@ mod tests {
 
     // -- §A10 (п. R4): карточка ошибки на месте несуществующего ролика -------------------------
 
-    /// ⭐ Карточка ошибки ДЕРЖИТ очередь: кадров нет (`frames_shown` стоит), тик не двигает
+    /// Карточка ошибки ДЕРЖИТ очередь: кадров нет (`frames_shown` стоит), тик не двигает
     /// очередь (не Switch), мышь не работает (§A10 п. R2), Space идёт дальше, Esc кончает всё.
     /// Оригинал на месте этой карточки бросает `CasusImprovisus` c `mainmenu_no_film`.
     #[test]
@@ -4677,7 +4677,7 @@ mod tests {
         );
     }
 
-    /// ⭐ Карточка ВИДИМА: с шрифтом из поставки на чёрном холсте появляются негёркие пиксели —
+    /// Карточка ВИДИМА: с шрифтом из поставки на чёрном холсте появляются негёркие пиксели —
     /// тот же `.mlf`-тракт, что экран загрузки. Корпус-gated (шрифт `mila_s` из игры).
     #[test]
     fn a_missing_film_error_card_paints_its_message() {

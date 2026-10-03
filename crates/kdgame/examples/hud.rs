@@ -1,4 +1,4 @@
-//! M8.4: offscreen capture of the interface overlay over a real level, through the REAL
+//! Offscreen capture of the interface overlay over a real level, through the REAL
 //! `GpuScene::render` path — the same call the window driver makes every frame.
 //!
 //! This exists for step 6 of `docs/06-spec-driven-porting.md` ("run it and look"). Unlike
@@ -64,7 +64,7 @@ fn main() {
     // gate accepts, exactly as a click would (`GameScene::debug_select` is `try_select`).
     // `KDR_HUD_TICKS=<n>` прокручивает n кадров логики ДО съёмки — так в кадр попадает то, что
     // сделала вступительная сцена уровня.
-    // ⭐ `R7` съёмка: `KDR_HUD_POSSESS=1` снимает ограничение «выделять только своих» (та же
+    // `R7` съёмка: `KDR_HUD_POSSESS=1` снимает ограничение «выделять только своих» (та же
     // отладочная одержимость, что и клавиша `P`), `KDR_HUD_BODY=<номер>` выделяет конкретное тело.
     // Нужны там, где отряда на карте нет вовсе, а посмотреть надо на охрану.
     if std::env::var("KDR_HUD_POSSESS").as_deref() == Ok("1") {
@@ -104,7 +104,7 @@ fn main() {
             .find(|&number| scene.debug_select(number))
     });
     println!("selected body: {selected:?}");
-    // ⭐ `R7`: числа, идущие вместе с картинкой стойки — подрежим и то, из какой строки матрицы
+    // `R7`: числа, идущие вместе с картинкой стойки — подрежим и то, из какой строки матрицы
     // клипов тело играет.
     if let Some(index) = selected {
         let body = scene.body(index);
@@ -117,7 +117,7 @@ fn main() {
             scene.debug_action_clip_count(index, kdgame::model::species::Action::Lazy),
         );
     }
-    // ⭐ M8 (camera block): `KDR_HUD_FOCUS=1` runs the `Space` key's own camera focus
+    // M8 (camera block): `KDR_HUD_FOCUS=1` runs the `Space` key's own camera focus
     // (`GameScene::center_camera_on` -> `Camera::focus_on`, the original's `sub_494300`) and
     // `KDR_HUD_ZOOM=<notches>` the mouse wheel's zoom (`sub_4C63D0`), so a capture can show what
     // the player sees after each -- and print the numbers that go with the picture.
@@ -125,13 +125,13 @@ fn main() {
         // Printed BEFORE the focus, because the search scores candidates from where the camera is
         // when it is asked -- reading them afterwards would answer a different question.
         if let Some(index) = selected {
-            // ⭐ L7-в: `KDR_HUD_FOCUS_ENTRY=1` asks the ENTRY question -- the camera is put back in
+            // L7-в: `KDR_HUD_FOCUS_ENTRY=1` asks the ENTRY question -- the camera is put back in
             // the engine's own start pose first, because the sixteen candidates are laid out from
             // `atan2(target - eye)` and the entry focus has already moved the eye by now.
             if std::env::var("KDR_HUD_FOCUS_ENTRY").as_deref() == Ok("1") {
                 scene.debug_place_camera_at_engine_start();
             }
-            // ⭐ L7-в: the metre the original's `EntityFocus` adds (`sub_530660`) -- the search
+            // L7-в: the metre the original's `EntityFocus` adds (`sub_530660`) -- the search
             // fires its sixteen rays from THIS point, so a table printed from the body's feet
             // would be a different measurement than the one the camera actually made.
             let position =
@@ -178,7 +178,7 @@ fn main() {
             scene.debug_zoom_camera(notches);
         }
     }
-    // ⭐ M8 (A): `KDR_HUD_EYES=1` presses the HUD's own `eyes` button
+    // M8 (A): `KDR_HUD_EYES=1` presses the HUD's own `eyes` button
     // (`GameScene::toggle_person_camera`, the original's `sub_56FF10`). The pose it produces is
     // rebuilt from the body's bone inside `render`, so the number printed below is one frame old on
     // the FIRST capture -- which is exactly what the live game shows too, and why this prints the
@@ -249,7 +249,7 @@ fn main() {
             None => eprintln!("unknown screen {name}"),
         }
     }
-    // ⭐ Блок F: `KDR_HUD_ICON_HOVER=<группа>,<номер>` ставит курсор на предмет инвентаря и
+    // Блок F: `KDR_HUD_ICON_HOVER=<группа>,<номер>` ставит курсор на предмет инвентаря и
     // «состаривает» наведение, чтобы одним кадром снять подсветку «патрон подходит стволу»
     // (`sub_486360` + синтез `0x484A70`/`0x484B50`/`0x484C30`). Без него всё рисуется базовым
     // растром: подсветка -- временное состояние, а снимок делается одним кадром.
@@ -284,7 +284,7 @@ fn main() {
     let mut encoder = device.create_command_encoder(&Default::default());
     // Three frames for the same reason `examples/walk.rs` renders three: halos fade in over the
     // first half second, so a single frame at t = 0 shows a level with none of them.
-    // ⭐ `R7` съёмка: `KDR_HUD_FRAMES=<n>` рисует n кадров вместо трёх и ТИКАЕТ между ними. Нужно
+    // `R7` съёмка: `KDR_HUD_FRAMES=<n>` рисует n кадров вместо трёх и ТИКАЕТ между ними. Нужно
     // тому, что меняется уже после загрузки: смена набора клипов начинает ПЕРЕХОД от старой позы,
     // и при стоящих часах он навсегда замирает на нулевой фазе, то есть на старой позе.
     let frames: u32 = std::env::var("KDR_HUD_FRAMES")
@@ -323,7 +323,7 @@ fn main() {
         };
         scene.render(&mut ctx, &mut frame);
     }
-    // ⭐ Блок F: числа, идущие вместе с картинкой инвентаря — какой из четырёх растров выбран
+    // Блок F: числа, идущие вместе с картинкой инвентаря — какой из четырёх растров выбран
     // каждому предмету. Печатается ПОСЛЕ цикла отрисовки: до него таблица слотов ещё не
     // загружена (её грузит `interface_overlay`), и раскладки не существует вовсе.
     if std::env::var("KDR_HUD_SCREEN").as_deref() == Ok("Inventory") {
@@ -333,7 +333,7 @@ fn main() {
             }
         }
     }
-    // ⭐ M8 (A): the numbers that go with the eye-view picture, printed AFTER the render loop
+    // M8 (A): the numbers that go with the eye-view picture, printed AFTER the render loop
     // because that is the only place the bone pose exists (`GameScene::drive_person_camera` runs
     // inside `render`). `facing_degrees` is the body's own stored heading, so the two together say
     // whether the camera looks where the body looks.
@@ -402,7 +402,7 @@ fn main() {
         .expect("png header")
         .write_image_data(&pixels)
         .expect("png data");
-    // ⭐ `R7`: то же, но ПОСЛЕ кадра — сперва «дошёл ли набор клипов до рендера», затем поза правой
+    // `R7`: то же, но ПОСЛЕ кадра — сперва «дошёл ли набор клипов до рендера», затем поза правой
     // руки. Второе важнее первого: набор доезжает сразу, а поза меняется только когда часы успели
     // прокрутить переход (`KDR_HUD_FRAMES`), и на этом легко обмануться.
     if let Some(index) = selected {

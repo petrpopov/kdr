@@ -1,6 +1,6 @@
 //! Command-line parsing → `LaunchOptions`.
 //!
-//! ⭐ Аудит §B (docs/archive/audit/2026-09-28-port-vs-original-audit.md): в стоковом 1.64
+//! Аудит §B (docs/archive/audit/2026-09-28-port-vs-original-audit.md): в стоковом 1.64
 //! CLI-флаги МЕРТВЫ — `sub_43D2D0` = `xor al,al; ret` [ДИЗ 0x43D2D0], любой вопрос «есть ли
 //! флаг?» получает от оригинала «нет»: всегда играются все ролики и всегда открывается меню.
 //! «Оживлённые» `-nointro`/`-nofilms`/`-fs`/`-level`/`-load`/`-config`/`-console` —
@@ -68,7 +68,7 @@ pub struct LaunchOptions {
     /// instead of whatever its spawn table named, so a level with a variety of armed NPCs
     /// becomes a gallery of one weapon.
     ///
-    /// ⛔ 2026-08-13: и в ИНВЕНТАРЬ тоже, в `Group::Hands`, а не только в модель — до этой правки
+    /// ⛔ И в ИНВЕНТАРЬ тоже, в `Group::Hands`, а не только в модель — до этой правки
     /// `-give fiery_grenade` давал гранату в руке на экране и `body 0 holds no grenade` на
     /// бросок. Так что флаг годен для проверки боя руками, с одной оговоркой: выданное оружие
     /// ПУСТОЕ (`crate::logic::carried::Carried::from_kind`). Bodies with empty hands are left
@@ -91,7 +91,7 @@ pub struct LaunchOptions {
     /// Deliberately a PIN and not a toggle: an experiment that wants three hundred shots must not
     /// have the mode flip under it the moment an enemy walks into view.
     pub sandbox: bool,
-    /// `-seedanger N` -- KDR-46: pin the MUSIC player's danger input (`sub_50E110`'s sum of
+    /// `-seedanger N` -- pin the MUSIC player's danger input (`sub_50E110`'s sum of
     /// `danger_points` over the enemies the squad sees) to a fixed number for the session.
     ///
     /// NOT a flag of the original and NOT an invented game state either: the sum is a real
@@ -110,7 +110,7 @@ pub struct LaunchOptions {
     /// всему, что должно повториться дважды подряд. Равен переменной окружения
     /// [`crate::logic::rng::SEED_ENV`], и флаг выигрывает у неё.
     pub rng_seed: Option<u32>,
-    /// `-autoturn` -- M8.3: end the player's turn automatically the moment it begins, so a run
+    /// `-autoturn` -- end the player's turn automatically the moment it begins, so a run
     /// with no keyboard shows the AI sides playing theirs.
     ///
     /// Purely a DEBUG seam, like `-sandbox` and `-possess-any` next to it: the milestone's whole
@@ -130,7 +130,7 @@ pub struct LaunchOptions {
     /// before any order is given.
     ///
     /// **Off by default, and that default is the fix for a live defect** (owner's report,
-    /// 2026-08-15: «серый путь остаётся после снятия выделения»). The original has no hover preview
+    /// «серый путь остаётся после снятия выделения»). The original has no hover preview
     /// at all: layer `0` belongs to `PathShowDrv` alone, which is built by `sub_5AD870` under
     /// `test bl,0x10` (`0x5AD99C`) and therefore only ever exists alongside a `MoveActivity` —
     /// `docs/audit/recon-path-preview.md` walks the whole chain. So the port used to draw something
@@ -165,7 +165,7 @@ pub struct LaunchOptions {
     ///
     /// NOT a flag of the original, и оконный запуск его не читает: потребляет его
     /// harness ([`kdr_harness`]'ов `Host::boot`), для которого «живой бой без катсцен» —
-    /// легитимный стенд. Мотивация (KDR-113): вступительная цепочка h_house держит очередь
+    /// легитимный стенд. Мотивация: вступительная цепочка h_house держит очередь
     /// актов и заканчивается `level(china_town)`, так что скриптовая засада Лорис и вообще
     /// ход ИИ на свежем запуске не доигрываются — проверке стрельбы нужен уровень без
     /// сюжетной обвязки, а не пустая карта.

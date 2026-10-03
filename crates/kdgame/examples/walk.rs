@@ -1,4 +1,4 @@
-//! M5.5b: offscreen before/after capture of a body actually walking a route --
+//! b: offscreen before/after capture of a body actually walking a route --
 //! [`kdgame::logic::movement::MovingBody`] driven through the SAME code a real `CursorManager::Move`
 //! click uses (`GameScene::debug_start_move`/`debug_advance_movement`), with the resulting live
 //! position/facing fed to the GPU the same way `GameScene::render` itself does

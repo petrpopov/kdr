@@ -4,7 +4,7 @@
 //! Таблица роликов и фильтр по маске живут отдельно, в [`crate::logic::movies`]: этот модуль —
 //! ВИД (геометрия, картинки, попадания, кнопки), а не данные.
 //!
-//! # ⭐ `VideoMenu` — не плеер, а подложка с ДОЧЕРНИМ диалогом
+//! # `VideoMenu` — не плеер, а подложка с ДОЧЕРНИМ диалогом
 //!
 //! `[ДИЗ]` Конструктор формы `sub_4758F0` (`0x4758F0`) заводит имя `"VideoMenu"`, кладёт в `+22`
 //! свежий `sub_4759D0(operator new(0x8C))` — это и есть `VideoMenuImp`, 140 байт — и вкладывает
@@ -73,7 +73,7 @@
 //! | `0x476F05 cmp [eax+0x19C]` | `0x70DC24` | `0x9C` | Enter (цифр.) | то же |
 //!
 //! Три нижних адреса совпадают с уже доказанной таблицей проекта
-//! (`docs/audit/recon-keyboard-bindings.md`) байт в байт — именно они закрепляют базу `a2 + 0x100 =
+//! байт в байт — именно они закрепляют базу `a2 + 0x100 =
 //! 0x70DB88`, из которой два верхних читаются как `DIK_UP`/`DIK_DOWN`.
 //!
 //! ⚠️ Это НЕ противоречит записи в [`crate::shell::scenes`] о том, что на `VideoMenu` клавиатура
@@ -146,7 +146,7 @@ pub enum VideoOutcome {
 struct ButtonView {
     name: &'static str,
     hotspot: Hotspot<()>,
-    /// ⭐ W2: слоты звука кнопки ≙ `WidgetSoundMgr` (шипнутый лист несёт только
+    /// W2: слоты звука кнопки ≙ `WidgetSoundMgr` (шипнутый лист несёт только
     /// `button_sound_pushed`: `options_button_ok`/`options_button_cancel`).
     sounds: WidgetSounds,
 }
@@ -179,7 +179,7 @@ pub struct VideoMenuImpView {
     font: Option<Font>,
     /// Разложенные подписи — по одной на ЗАПОЛНЕННУЮ строку.
     paragraphs: Vec<Paragraph>,
-    /// ⭐ W2 ≙ `WidgetSoundMgr::Player`: звуки кнопок этого диалога.
+    /// W2 ≙ `WidgetSoundMgr::Player`: звуки кнопок этого диалога.
     widget_sounds: WidgetSoundPlayer,
 }
 
@@ -227,7 +227,7 @@ impl VideoMenuImpView {
                 _ => None,
             });
 
-        // ⭐ Образец строки: коробка `slot` из таблицы. Шаг и отступы -- из конструктора, см. док
+        // Образец строки: коробка `slot` из таблицы. Шаг и отступы -- из конструктора, см. док
         // модуля; ни одно из четырёх чисел не выбрано порт-ом.
         let slot = screen.widgets.iter().find(|w| w.name == "slot")?;
         let (left, top, right, bottom) = (
@@ -413,7 +413,7 @@ impl VideoMenuImpView {
             let previous = button.hotspot.state;
             let inside = button.hotspot.rect.contains(x, y);
             redraw |= button.hotspot.on_mouse(x, y, down).redraw;
-            // ⭐ W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (маппинг — у `scenes`).
+            // W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (маппинг — у `scenes`).
             for name in widget_mouse_sounds(&button.sounds, previous, inside, down) {
                 self.widget_sounds.play(name);
             }
@@ -497,7 +497,7 @@ impl VideoMenuImpView {
             let effects = button.hotspot.on_release(x, y);
             redraw |= button.hotspot.state != before;
             if effects.play_click {
-                // ⭐ W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у шипнутого листа
+                // W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у шипнутого листа
                 // колонка пуста — тишина, это данные).
                 if let Some(name) = widget_release_sound(&button.sounds, true) {
                     self.widget_sounds.play(name);
@@ -520,7 +520,7 @@ impl VideoMenuImpView {
         self.on_mouse_move(x, y, false)
     }
 
-    /// ⭐ W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками
+    /// W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками
     /// диалога, в порядке запуска — тот же договор, что у `GameScene::debug_ui_log` (W1).
     #[must_use]
     pub fn debug_widget_sounds_log(&self) -> &[String] {
@@ -648,7 +648,7 @@ mod tests {
         )
     }
 
-    /// ⭐ Приёмка спеки, ТОЧНЫЕ индексы: при `game.movies == 0` список пуст, при `0b101` в нём
+    /// Приёмка спеки, ТОЧНЫЕ индексы: при `game.movies == 0` список пуст, при `0b101` в нём
     /// ровно две записи, и это записи 0 и 2 — `pub_logo` и `intro`. Ожидаемое взято из таблицы
     /// оригинала, не из вызова фильтра.
     #[test]
@@ -743,7 +743,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W2: кнопки `ok`/`cancel` списка роликов звучат на нажатии — шипнутый
+    /// W2: кнопки `ok`/`cancel` списка роликов звучат на нажатии — шипнутый
     /// `VideoMenuImp.txt` несёт только `button_sound_pushed`; hover и release молчат
     /// (маппинг веток A/B/C — в `shell::scenes`, разведка R2a).
     #[test]
@@ -814,7 +814,7 @@ mod tests {
         assert_eq!(view.selected(), before);
     }
 
-    /// ⭐ Приёмка задачи: двойной клик по ЗАПОЛНЕННОЙ строке играет ИМЕННО её, минуя `ОК`.
+    /// Приёмка задачи: двойной клик по ЗАПОЛНЕННОЙ строке играет ИМЕННО её, минуя `ОК`.
     ///
     /// Порядок внутри `sub_476F20` проверяется прицельно: выбор стоит на строке 0 (`pub_logo`), а
     /// двойной клик приходит в строку 1 (`intro`) — играться обязан `intro.bik`, потому что второй
