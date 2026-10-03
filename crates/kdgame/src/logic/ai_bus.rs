@@ -1,10 +1,6 @@
-//! M12 (P1-14): `BusNode` -- `bus(<имя>)`, six states and a jump table at `0x59A744`.
+//! `BusNode`: `bus(<имя>)`, шесть состояний и таблица переходов по `0x59A744`. Пятнадцать расстановок в данных, больше, чем у любого другого гражданского класса: `china_train1` = `bus(train01)` девять раз и `china_train2` = `bus(train02)` шесть, по `china_town`, `gigamarket` и `police_dept`.
 //!
-//! Fifteen placements in the shipped data, more than any other civilian class: `china_train1` =
-//! `bus(train01)` nine times and `china_train2` = `bus(train02)` six, spread over `china_town`,
-//! `gigamarket` and `police_dept`.
-//!
-//! # The dispatcher (`sub_59A660`) and its INVERTED convention
+//! # Диспетчер (`sub_59A660`) и его ОБРАЩЁННАЯ конвенция
 //!
 //! ```asm
 //! 0x0059a6c0  mov eax, [esi + 4]
@@ -13,23 +9,12 @@
 //! 0x0059a6cc  jmp dword ptr [eax*4 + 0x59a744]
 //! ```
 //!
-//! and the six dwords read out of the image are `0x59A71B, 0x59A6F5, 0x59A6E2, 0x59A6CF, 0x59A72E,
-//! 0x59A708` -- the handlers below in state order.
+//! Шесть dword из образа `0x59A71B, 0x59A6F5, 0x59A6E2, 0x59A6CF, 0x59A72E, 0x59A708`: обработчики ниже в порядке состояний. **Обработчик, вернувший `0`, ПЕРЕНАПРАВЛЯЕТСЯ сюда**: обратно конвенции ботов (`if (sub_598F90(a1) == 0) continue;`); спутав, каждый переход стал бы концом хода.
+//! Два гейта и больше ничего: слот активности `+28` и `sub_5C3800`. **`BusNode` НЕ зовёт `sub_5AD060`**: гейта паники, которым открывается каждый человеческий мирный узел, нет у обоих классов техники; ожидаемо (у автобуса нет морали), но проверено по списку вызывающих, а не предположено.
 //!
-//! ⚠️ **A handler that returns `0` RE-DISPATCHES here**, which is the opposite of the bot classes'
-//! convention (`if (sub_598F90(a1) == 0) continue;`). Getting it backwards would turn every
-//! transition into an ended turn.
+//! # Интерфейс маршрута и почему узел пока никуда не едет
 //!
-//! Two gates and no more: the activity slot `+28`, and `sub_5C3800`. **`BusNode` does NOT call
-//! `sub_5AD060`** -- the panic gate every human peaceful node opens with is absent from both
-//! vehicle classes, which is expected (a bus has no morale) but was checked against the caller list
-//! rather than assumed.
-//!
-//! # The route interface, and the reason this node cannot yet drive anywhere
-//!
-//! Everything the node knows about where to go comes through three vtable slots of the object in
-//! `+24`, a `SimpleBusRoute` built by the civilian factory (`sub_5526E0`) out of the name inside
-//! `bus(...)`:
+//! Всё, что узел знает, куда ехать, идёт через три слота vtable объекта в `+24`, `SimpleBusRoute`, который фабрика гражданских (`sub_5526E0`) строит из имени внутри `bus(...)`:
 //!
 //! | slot | call site shape | meaning |
 //! |---|---|---|
@@ -37,9 +22,7 @@
 //! | 4 (`+16`) | `(1, &out)` | the cell the bus drives onto the map at |
 //! | 5 (`+20`) | `(cell, &outPath)` | the next leg of the route from here |
 //!
-//! ⚠️ **A NAMED ROUTE RESOLVES TO NOTHING IN 1.64 EITHER -- so a standing bus is FAITHFUL, not a
-//! gap.** The 2026-08-09 recon pass read the lazy lookup end to end and it terminates in a stub.
-//! Every link verified in the image by the lead agent, not just by the reporting one:
+//! **ИМЕНОВАННЫЙ МАРШРУТ НИ В ЧТО НЕ РАЗРЕШАЕТСЯ И В 1.64: стоящий автобус ВЕРЕН, а не пробел.** Проход разведки прочитал ленивый поиск до конца, и он кончается заглушкой. Каждое звено проверено в образе ведущим агентом, а не только сообщившим:
 //!
 //! ```asm
 //! 0x00403f60  mov eax, dword ptr [0x70bcdc]   ; sub_403F60 -- the IWorld global
@@ -50,63 +33,39 @@
 //! 0x0041e332  ret 4
 //! ```
 //!
-//! `0x41E330` is the whole method: it returns null for every name, and it is the same address the
-//! base `GameLevel` leaves `_purecall`. The callers do not check it (`0x522ed0 mov edx, [eax+0xc]`
-//! dereferences the result immediately), so by the letter of the code stock 1.64 faults on a bus's
-//! first turn. Not verified by running the original, and both outcomes are informative: either it
-//! is a native 1.64 crash, or `BusNode` never ticks for a reason above the dispatcher.
+//! `0x41E330` — весь метод: возвращает null для любого имени, и это тот же адрес, который базовый `GameLevel` оставляет `_purecall`. Вызывающие результат не проверяют (`0x522ed0 mov edx, [eax+0xc]` разыменовывает сразу), так что по букве кода стоковая 1.64 падает на первом ходу автобуса.
+//! Запуском оригинала не проверено, и оба исхода информативны: либо это родной краш 1.64, либо `BusNode` не тикает по причине выше диспетчера. Независимо подтверждено данными: `train01` встречается во всей игре четыре раза (`ai.txt` и `RegionName` в двух `.grid`), у `gigamarket` три автобуса на этом маршруте и такого региона нет вовсе, у `police_dept` два одиноких маркера; таблицы маршрутов нигде нет.
 //!
-//! Confirmed independently by the shipped data: `train01` occurs four times in the whole game
-//! (`ai.txt` plus a `RegionName` in two `.grid`s), `gigamarket` has three buses on that route and no
-//! such region at all, and `police_dept` has two lone markers. There is no route table anywhere.
+//! Три шва маршрута [`BusWorld`] отвечают «маршрута нет», машина ниже верно идёт по пустому маршруту (классифицировать клетку обычной, пометить, сдать ход, на следующем ходу ноги нет), **и оригинал делает то же.** Синтез пути из регионов `.grid` рассмотрен и ОТВЕРГНУТ: это выдумка, и порт двигал бы автобусы, которые оригинал двигать не может.
+//! `SimpleBusRoute` (`sub_5220D0`, 16 байт: vtable + `std::string`, координат нет) остаётся непортированным намеренно.
 //!
-//! ⇒ [`BusWorld`]'s three route seams answer "no route", the machine below runs correctly over an
-//! empty route -- classify the cell as plain, mark, hand the turn back, find no leg next turn -- and
-//! **that is what the original does too.** Synthesizing a path out of `.grid` regions was considered
-//! and REJECTED: it would be invention, and the port would then move buses the original cannot.
-//! `SimpleBusRoute` (`sub_5220D0`, 16 bytes: vtable + `std::string`, no coordinates) stays unported
-//! on purpose.
+//! # Авторской страховки нет
 //!
-//! # ⚠️ No authorial safety net
-//!
-//! `crates/kdgame/recon/AI-STATE-LOG-STRINGS.md` has **zero** lines for this class. Every
-//! transition below was read off pseudocode with selective disassembler confirmation of the jump
-//! table, the activity type and the `sub_510C20(5)` draw, and there is nothing else to check it
-//! against.
+//! В `crates/kdgame/recon/AI-STATE-LOG-STRINGS.md` у этого класса **ноль** строк. Каждый переход прочитан по псевдокоду с выборочным подтверждением дизассемблером таблицы переходов, типа активности и выборки `sub_510C20(5)`, сверить больше не с чем.
 
 use super::ai_node::{Ticked, MAX_STEPS_PER_FRAME};
 
-/// The activity type the bus builds its drive with -- `sub_5AD870(bus, &path, 0x42)`.
-///
-/// PROVED BY DISASSEMBLER: `0x598c5e push 0x42`, immediately before `call 0x5ad870` in
-/// `sub_598B80`. **Not** the bots' `0x47` ([`super::ai_bot::ACTIVITY_BOT`]) -- two different
-/// numbers built by the same function for two different classes.
+/// Тип активности, которым автобус строит езду: `sub_5AD870(bus, &path, 0x42)`. Доказано дизассемблером: `0x598c5e push 0x42` прямо перед `call 0x5ad870` в `sub_598B80`. НЕ `0x47` ботов ([`super::ai_bot::ACTIVITY_BOT`]): два разных числа, которые строит одна функция для двух классов.
 pub const ACTIVITY_BUS: u32 = 0x42;
 
-/// How many turns a bus may wait at a terminus: `sub_510C20(5)`, so `0..=4`.
-///
-/// PROVED BY DISASSEMBLER: `0x599004 push 5` inside `sub_598F90`'s terminus branch, then
-/// `call 0x510c20` and the result written straight into `+8`.
+/// Сколько ходов автобус может ждать на конечной: `sub_510C20(5)`, то есть `0..=4`. Доказано дизассемблером: `0x599004 push 5` в ветке конечной `sub_598F90`, затем `call 0x510c20` и результат прямо в `+8`.
 pub const TERMINUS_WAIT_DRAW: u32 = 5;
 
-/// What the route says about a cell -- slot 3's four answers.
-///
-/// The two that matter are read off `sub_598F90`'s own comparisons (`== 2` and `== 3`); `1` is read
-/// off `sub_598B80`'s (`!= 1`). `0` is everything else.
+/// Что маршрут говорит о клетке: четыре ответа слота 3. Два важных прочитаны по собственным сравнениям `sub_598F90` (`== 2` и `== 3`); `1` по `sub_598B80` (`!= 1`); `0` — всё остальное.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RouteCell {
-    /// `0` -- an ordinary cell of the route.
+    /// `0`: обычная клетка маршрута.
     Plain,
-    /// `1` -- a cell the bus may stand on. The only kind that can make it wait a turn.
+    /// `1`: клетка, на которой автобус может стоять; единственный вид, из-за которого он ждёт ход.
     Parking,
-    /// `2` -- a stop: the passengers get off here.
+    /// `2`: остановка: пассажиры выходят здесь.
     Stop,
-    /// `3` -- the terminus: the bus leaves the map and comes back later.
+    /// `3`: конечная: автобус уходит с карты и возвращается позже.
     Terminus,
 }
 
 impl RouteCell {
-    /// Slot 3's raw integer, as the two call sites compare it.
+    /// Сырое целое слота 3, как его сравнивают два места вызова.
     #[must_use]
     pub const fn from_code(code: i32) -> Self {
         match code {
@@ -118,91 +77,77 @@ impl RouteCell {
     }
 }
 
-/// The six states of `BusNode`, in jump-table order.
+/// Шесть состояний `BusNode` в порядке таблицы переходов.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BusState {
-    /// `0` `sub_598F90` -- classify the cell under the bus and go where it says.
+    /// `0` `sub_598F90`: классифицировать клетку под автобусом и идти, куда сказано.
     Classify,
-    /// `1` `sub_599AB0` -- `sub_515A60(data, 1)`: mark the bus, then hand the turn over.
+    /// `1` `sub_599AB0`: `sub_515A60(data, 1)`: пометить автобус, затем сдать ход.
     Mark,
-    /// `2` `sub_598770` -- put every passenger down on a free cell around the bus; the tail
-    /// writes state `4` (`[ДИЗ 0x598963]`), so the turn ends and the route is NOT marked.
+    /// `2` `sub_598770`: высадить каждого пассажира на свободную клетку вокруг автобуса; хвост пишет состояние `4` (`[ДИЗ 0x598963]`), так что ход кончается и маршрут НЕ помечается.
     DropPassengers,
-    /// `3` `sub_598B80` -- drive the next leg.
+    /// `3` `sub_598B80`: проехать следующую ногу.
     Drive,
-    /// `4` -- inline in the dispatcher (`0x59a72e`: `fld1; mov [edi], 1; mov [esi+4], 3`): end the
-    /// turn and come back in [`BusState::Drive`].
+    /// `4`: встроено в диспетчер (`0x59a72e`: `fld1; mov [edi], 1; mov [esi+4], 3`): кончить ход и вернуться в [`BusState::Drive`].
     EndTurn,
-    /// `5` `sub_5991B0` -- count the terminus wait down, then drive back onto the map.
+    /// `5` `sub_5991B0`: отсчитать ожидание на конечной, затем въехать обратно на карту.
     Waiting,
 }
 
-/// What one tick of the bus asked the world to do, for the caller to report.
+/// Что один тик автобуса попросил у мира, для отчёта вызывающего.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BusAct {
-    /// A `MoveActivity` of type [`ACTIVITY_BUS`] was queued over the leg the route handed out.
+    /// `MoveActivity` типа [`ACTIVITY_BUS`] поставлен на ногу, которую отдал маршрут.
     Drive,
-    /// The passengers were put down -- state `2`.
+    /// Пассажиры высажены: состояние `2`.
     DropPassengers,
-    /// The bus drove back onto the map at the route's entry cell -- state `5`.
+    /// Автобус въехал обратно на карту в клетке входа маршрута: состояние `5`.
     Enter,
 }
 
-/// The seams `BusNode` needs from a running level, bound to ONE bus.
-///
-/// The first three are the route object's vtable slots; see the module doc for why they answer
-/// "nothing" in this port today.
+/// Швы `BusNode` с идущим уровнем, привязанные к ОДНОМУ автобусу. Первые три — слоты vtable объекта маршрута; почему они сегодня отвечают «ничего» — док модуля.
 pub trait BusWorld {
     /// `sub_510C20(n)`.
     fn roll_int(&mut self, n: u32) -> u32;
 
-    /// `sub_546900(sub_5164E0(...))` -- the cell the bus stands on.
+    /// `sub_546900(sub_5164E0(...))`: клетка, на которой стоит автобус.
     fn here(&self) -> Option<usize>;
 
-    /// Route slot 3 -- classify a cell.
+    /// Слот 3 маршрута: классифицировать клетку.
     fn cell_kind(&self, cell: usize) -> RouteCell {
         let _ = cell;
         RouteCell::Plain
     }
 
-    /// Route slot 4 -- `(1, &out)`, the cell the bus enters the map on.
+    /// Слот 4 маршрута: `(1, &out)`, клетка, на которой автобус входит на карту.
     fn entry_cell(&mut self) -> Option<usize> {
         None
     }
 
-    /// Route slot 5 -- `(cell, &outPath)`, the next leg from here.
+    /// Слот 5 маршрута: `(cell, &outPath)`, следующая нога отсюда.
     fn next_leg(&mut self, from: usize) -> Option<Vec<usize>> {
         let _ = from;
         None
     }
 
-    /// `sub_5977D0` -- "is everything standing on the road ahead one of MY passengers?".
-    ///
-    /// The engine walks the leg (`sub_55C340` -> `sub_55A910` -> `sub_55D670`/`sub_55D640`) and
-    /// demands `sub_59C750(x) == myId` of every entity it meets.
+    /// `sub_5977D0`: «всё, что стоит на дороге впереди, — мои пассажиры?». Движок обходит ногу (`sub_55C340` -> `sub_55A910` -> `sub_55D670`/`sub_55D640`) и требует `sub_59C750(x) == myId` от каждой встреченной сущности.
     fn lane_clear(&mut self) -> bool {
         false
     }
 
-    /// `sub_515A60(data, 1)` -- state `1`'s single act on the bus itself.
+    /// `sub_515A60(data, 1)`: единственное действие состояния `1` на самом автобусе.
     fn mark(&mut self);
 
-    /// `sub_597C10` -- take the bus off the map (terminus reached).
+    /// `sub_597C10`: снять автобус с карты (конечная достигнута).
     fn take_off_map(&mut self);
 
-    /// State `2` in full: free cells under the bus's footprint (`sub_55C0D0`), every entity whose
-    /// carrier is this bus detached (`sub_515920`) and placed on a uniformly drawn free cell.
-    ///
-    /// ⚠️ **The engine throws `CasusImprovisus` when it runs out of free cells** (string
-    /// `0x6954D0`) -- a hard failure, not a soft refusal. This port's seam returns `false` instead,
-    /// which is a deliberate softening recorded in `oracle/KNOWN_DIVERGENCES.md`: crashing a level
-    /// because a passenger has nowhere to stand is a fidelity nobody asked for.
+    /// Состояние `2` целиком: свободные клетки под следом автобуса (`sub_55C0D0`), каждая сущность, чей носитель этот автобус, отсоединяется (`sub_515920`) и ставится на равномерно выбранную свободную клетку.
+    /// ОТСТУПЛЕНИЕ: движок бросает `CasusImprovisus`, когда свободные клетки кончились (строка `0x6954D0`): жёсткий отказ; шов порта возвращает `false`, смягчение намеренное: ронять уровень оттого, что пассажиру негде встать, — верность, о которой никто не просил.
     fn drop_passengers(&mut self) -> bool {
         false
     }
 
-    /// State `5`'s tail: `sub_547930` to place the bus, `sub_554FE0`/`sub_555150` to put it back in
-    /// the manager's lists, `sub_55CD10` onto the grid.
+    /// Хвост состояния `5`: `sub_547930` ставит автобус, `sub_554FE0`/`sub_555150` возвращают его в списки менеджера, `sub_55CD10` на сетку.
     fn put_on_map(&mut self, cell: usize) -> bool {
         let _ = cell;
         false
@@ -215,18 +160,14 @@ pub trait BusWorld {
     }
 }
 
-/// M12 (P1-14): one `BusNode` -- `sub_59A660` and the five handlers it dispatches to.
-///
-/// Fields are the engine's: `+4` state, `+8` the terminus wait counter, `+20` the bus's entity id
-/// (the caller's business here), `+24` the route object (the world's), `+28` the activity slot
-/// (the caller's).
+/// Один `BusNode`: `sub_59A660` и пять обработчиков, на которые она диспетчеризует. Поля движка: `+4` состояние, `+8` счётчик ожидания на конечной, `+20` id сущности автобуса (дело вызывающего), `+24` объект маршрута (мира), `+28` слот активности (вызывающего).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BusNode {
     /// `+4`.
     state: BusState,
-    /// `+8` -- turns still owed at the terminus.
+    /// `+8`: ходов, которые ещё должен простоять на конечной.
     wait: i32,
-    /// What the last tick queued, for the caller's report. Not a field of the original.
+    /// Что поставил последний тик, для отчёта вызывающего (поля оригинала нет).
     last_act: Option<BusAct>,
 }
 
@@ -237,8 +178,7 @@ impl Default for BusNode {
 }
 
 impl BusNode {
-    /// A bus parked in [`BusState::Classify`], which is what state `0` means: "look at where I am
-    /// standing and decide".
+    /// Автобус, припаркованный в [`BusState::Classify`]: это и значит состояние `0`: «посмотреть, где стою, и решить».
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -263,11 +203,7 @@ impl BusNode {
         self.last_act
     }
 
-    /// `case 0` -- `sub_598F90`. Always re-dispatches (`return 0`).
-    ///
-    /// Note the fall-through the engine has and a paraphrase loses: a terminus is taken off the map
-    /// AND the wait counter is drawn, and then execution falls into the same `state = 1` the plain
-    /// case reaches. Only a STOP returns early.
+    /// `case 0`, `sub_598F90`: всегда перенаправляет (`return 0`). Проваливание движка, которое пересказ теряет: конечная снимается с карты И счётчик ожидания выбирается, а затем исполнение падает в тот же `state = 1`, куда идёт обычный случай; рано возвращает только ОСТАНОВКА.
     fn tick_classify(&mut self, world: &mut dyn BusWorld) -> bool {
         let kind = world
             .here()
@@ -279,7 +215,7 @@ impl BusNode {
             }
             RouteCell::Terminus => {
                 world.take_off_map();
-                // `sub_510C20(5)` -- nought to four turns off the map.
+                // `sub_510C20(5)`: от нуля до четырёх ходов вне карты.
                 self.wait = i32::try_from(world.roll_int(TERMINUS_WAIT_DRAW)).unwrap_or(0);
             }
             RouteCell::Plain | RouteCell::Parking => {}
@@ -288,10 +224,7 @@ impl BusNode {
         true
     }
 
-    /// `case 3` -- `sub_598B80`, the only state that moves the bus along its route.
-    ///
-    /// Returns `true` (re-dispatch) unless a drive was queued: the engine's own `return 1` on the
-    /// drive path is what makes the dispatcher leave the loop with `0.0`.
+    /// `case 3`, `sub_598B80`: единственное состояние, двигающее автобус по маршруту. Возвращает `true` (перенаправить), если езда не поставлена: собственный `return 1` движка на пути езды заставляет диспетчер выйти из цикла с `0.0`.
     fn tick_drive(&mut self, world: &mut dyn BusWorld) -> bool {
         let Some(here) = world.here() else {
             self.state = BusState::EndTurn;
@@ -302,15 +235,13 @@ impl BusNode {
             self.state = BusState::Waiting;
             return true;
         }
-        // "not a parking cell, OR the road ahead holds nothing but my own passengers".
+        // «не клетка парковки, ЛИБО на дороге впереди только мои пассажиры».
         if kind == RouteCell::Parking && !world.lane_clear() {
             self.state = BusState::EndTurn;
             return true;
         }
         let Some(leg) = world.next_leg(here) else {
-            // ⚠️ A PORT DECISION. The engine asks slot 5 for a leg and hands whatever comes back to
-            // `sub_5AD870` without looking; with no route object at all there is nothing to hand
-            // over, so the bus stands the turn out instead. Recorded in `KNOWN_DIVERGENCES.md`.
+            // РЕШЕНИЕ ПОРТА: движок спрашивает у слота 5 ногу и отдаёт что вернулось `sub_5AD870`, не глядя; без объекта маршрута отдавать нечего, и автобус стоит ход.
             self.state = BusState::EndTurn;
             return true;
         };
@@ -323,7 +254,7 @@ impl BusNode {
         true
     }
 
-    /// `case 5` -- `sub_5991B0`: wait the terminus out, then drive back on.
+    /// `case 5`, `sub_5991B0`: отстоять конечную, затем въехать обратно.
     fn tick_waiting(&mut self, world: &mut dyn BusWorld) -> bool {
         if self.wait != 0 {
             self.wait -= 1;
@@ -334,8 +265,7 @@ impl BusNode {
             self.state = BusState::EndTurn;
             return true;
         };
-        // The same occupancy question state `3` asks, on the entry cell: occupied, stand another
-        // turn.
+        // Тот же вопрос занятости, что у состояния `3`, на клетке входа: занята: простоять ещё ход.
         if world.put_on_map(entry) {
             self.last_act = Some(BusAct::Enter);
             self.state = BusState::Drive;
@@ -345,11 +275,7 @@ impl BusNode {
         true
     }
 
-    /// One frame -- `sub_59A660`.
-    ///
-    /// `action_busy` is `+28`, the activity slot: non-zero and the switch is not entered at all.
-    /// `in_combat` is the `sub_5C3800` gate, with this port's committed polarity. There is no
-    /// panic gate: see the module doc.
+    /// Один кадр, `sub_59A660`. `action_busy` — `+28`, слот активности: ненулевой, и `switch` не входится вовсе. `in_combat` — гейт `sub_5C3800` с принятой портом полярностью. Гейта паники нет (док модуля).
     pub fn tick(&mut self, world: &mut dyn BusWorld, action_busy: bool, in_combat: bool) -> Ticked {
         self.last_act = None;
         if action_busy {
@@ -371,8 +297,7 @@ impl BusNode {
         let mut spent = false;
         loop {
             if steps >= MAX_STEPS_PER_FRAME {
-                // The port's own bound; the engine's `default:` arm re-dispatches for ever on any
-                // state above `5`, and no state above `5` is reachable from here.
+                // Собственная граница порта: `default:` движка перенаправляет вечно на любом состоянии выше `5`, а выше `5` отсюда ничего не достижимо.
                 break;
             }
             steps += 1;
@@ -387,11 +312,7 @@ impl BusNode {
                     if world.drop_passengers() {
                         self.last_act = Some(BusAct::DropPassengers);
                     }
-                    // `sub_598770`'s tail writes `4`, not `1`: `[ДИЗ 0x598963: mov dword ptr
-                    // [edi + 4], 4]`, then `xor al,al; ret` -- the dispatcher re-enters, the
-                    // EndTurn arm writes `3`, and the turn ends WITHOUT marking the route
-                    // (the port used to fall into `Mark` here, marking it in the same
-                    // tick the passengers land).
+                    // Хвост `sub_598770` пишет `4`, не `1`: `[ДИЗ 0x598963: mov dword ptr [edi + 4], 4]`, затем `xor al,al; ret`: диспетчер входится заново, ветка EndTurn пишет `3`, и ход кончается БЕЗ пометки маршрута (падение в `Mark` пометило бы его в тот же тик, когда садятся пассажиры).
                     self.state = BusState::EndTurn;
                     true
                 }
@@ -493,10 +414,7 @@ mod tests {
         fn drop_passengers(&mut self) -> bool {
             self.drop_ok
         }
-        /// `sub_547930` PUTS THE BUS SOMEWHERE, so the bench moves it. Without that the machine
-        /// re-reads the terminus it just left and bounces between states `3` and `5` -- which is
-        /// what the engine would do too, and is why the placement has to be modelled and not
-        /// stubbed.
+        /// `sub_547930` СТАВИТ автобус куда-то, поэтому стенд его двигает: иначе машина перечитывала бы конечную, которую только что покинула, и прыгала между состояниями `3` и `5`, как сделал бы и движок; поэтому размещение смоделировано, а не заглушено.
         fn put_on_map(&mut self, cell: usize) -> bool {
             if self.place_ok {
                 self.here = Some(cell);
@@ -581,7 +499,7 @@ mod tests {
         let mut node = BusNode::new();
         let mut world = Bench::new();
         world.leg = Some(vec![6, 7, 8]);
-        // Get to the drive state the way the machine does.
+        // Дойти до состояния езды так, как делает машина.
         let _ = node.tick(&mut world, false, true);
         assert_eq!(node.state(), BusState::Drive);
         let ticked = node.tick(&mut world, false, true);
@@ -619,13 +537,13 @@ mod tests {
     fn reaching_the_terminus_from_the_drive_state_goes_to_waiting() {
         let mut node = BusNode::new();
         let mut world = Bench::new();
-        // Turn one: classify a plain cell, end in Drive.
+        // Ход один: классифицировать обычную клетку, кончить в Drive.
         let _ = node.tick(&mut world, false, true);
-        // The route now says the bus is on the terminus.
+        // Маршрут теперь говорит, что автобус на конечной.
         world.kinds.push((5, RouteCell::Terminus));
         world.entry = Some(9);
         let ticked = node.tick(&mut world, false, true);
-        // Wait is zero, so it drives straight back on and ends the turn.
+        // Ожидание нулевое, поэтому въезжает сразу и кончает ход.
         assert_eq!(node.last_act(), Some(BusAct::Enter));
         assert!(ticked.turn_spent);
     }
@@ -636,16 +554,16 @@ mod tests {
         let mut world = Bench::new().kind(5, RouteCell::Terminus);
         world.rolls = vec![2];
         world.entry = Some(9);
-        // Turn one: classify the terminus, draw 2, mark, end.
+        // Ход один: классифицировать конечную, выбрать 2, пометить, кончить.
         let _ = node.tick(&mut world, false, true);
         assert_eq!(node.wait(), 2);
-        // Turn two: Drive sees the terminus, goes to Waiting, which spends a turn.
+        // Ход два: Drive видит конечную, идёт в Waiting, тот тратит ход.
         let _ = node.tick(&mut world, false, true);
         assert_eq!(node.wait(), 1);
         assert_eq!(node.last_act(), None, "it is off the map, not driving");
         let _ = node.tick(&mut world, false, true);
         assert_eq!(node.wait(), 0);
-        // Now it re-enters.
+        // Теперь въезжает снова.
         let _ = node.tick(&mut world, false, true);
         assert_eq!(node.last_act(), Some(BusAct::Enter));
     }
@@ -662,9 +580,7 @@ mod tests {
         assert_eq!(node.last_act(), None);
     }
 
-    /// The whole point of the caveat this module was written under: with the seams answering
-    /// "no route", the machine must still turn over and must still hand its turn back every time.
-    /// A bus that held its turn open would hang the civilian side.
+    /// Смысл оговорки, под которой написан модуль: когда швы отвечают «маршрута нет», машина всё равно должна оборачиваться и каждый раз сдавать ход: автобус, державший ход открытым, повесил бы гражданскую сторону.
     #[test]
     fn with_no_route_at_all_the_bus_still_ends_every_turn() {
         struct NoRoute;

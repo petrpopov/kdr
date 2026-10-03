@@ -1,79 +1,39 @@
-//! `Person::update`'s idle-body clip-finish dispatcher (`sub_44AF50` calling `sub_443880`) and its
-//! own throttle -- the mechanism that decides what a STANDING body plays next once its current
-//! clip runs out, and how often that decision is even allowed to be made. Pure logic: nothing here
-//! touches a GPU resource or a species/clip file; `crate::level::skin_pass` is the only caller,
-//! feeding it real per-body clip pools.
+//! Диспетчер окончания клипа у СТОЯЩЕГО тела из `Person::update` (`sub_44AF50` зовёт `sub_443880`) и его собственный регулятор частоты: что играет стоящее тело дальше, когда текущий клип кончился, и как часто это решение вообще позволено принимать. Чистая логика: ни ресурсов GPU, ни файлов видов/клипов;
+//! единственный вызывающий — `crate::level::skin_pass`, подающий настоящие пулы клипов тел.
 //!
-//! # Why a body's action is a bitmask, not just an enum
+//! # Почему действие тела — битовая маска
 //!
-//! The original packs a body's current action as a bitmask whose bit position is the action's row
-//! index in a `species/*.txt` stance block (`crate::model::species::Action`'s own doc: `0 Lazy,
-//! 1 Stay, 2 Hurt, ..., 14 AimShootRecoil` -- this module's [`bit`] is exactly `1 << discriminant`).
-//! `sub_443880`/`sub_448B40` both branch on bitwise-AND against small constants covering SEVERAL
-//! actions at once (`0x1E07`, `0x118`, `0x1C052`), not a single `match` arm per action -- reproduced
-//! below as [`ONE_SHOT_MASK`]/[`LOOPING_MASK`]/[`RETRIGGERABLE_MASK`], each measured directly off
-//! the disassembly (see this module's own recon notes: `sub_443880`, `sub_448B40`, `sub_44AF50`).
+//! Оригинал упаковывает текущее действие тела как маску, где позиция бита — индекс строки действия в блоке стойки `species/*.txt` (`crate::model::species::Action`: `0 Lazy, 1 Stay, 2 Hurt, ..., 14 AimShootRecoil`; [`bit`] — ровно `1 << discriminant`). `sub_443880`/`sub_448B40` ветвятся по побитовому AND
+//! с малыми константами, покрывающими НЕСКОЛЬКО действий сразу (`0x1E07`, `0x118`, `0x1C052`), а не по одной ветке `match` на действие: [`ONE_SHOT_MASK`]/[`LOOPING_MASK`]/[`RETRIGGERABLE_MASK`], каждая измерена по дизассемблеру (`sub_443880`, `sub_448B40`, `sub_44AF50`).
 //!
-//! # The dispatcher (`sub_443880`)
+//! # Диспетчер (`sub_443880`)
 //!
-//! Once a body's current clip's own end time has passed, exactly one of three things happens,
-//! keyed on which GROUP the current action's single bit falls in -- never a per-action special
-//! case:
+//! Когда прошло время конца текущего клипа, происходит ровно одно из трёх по ГРУППЕ, в которую попадает единственный бит текущего действия (особых случаев на действие нет):
 //!
-//! * **One-shot** ([`ONE_SHOT_MASK`]: `Lazy`, `Stay`, `Hurt`, `Fall`, `Use`, `Knockout`, `Reload`):
-//!   the body always ends up on [`crate::model::species::Action::Stay`], EXCEPT when it was already
-//!   `Stay` -- in which case a `rand() < 2000` (out of `32768`, ~6.1%) roll instead sends it to
-//!   `Lazy`. This is why **`Lazy -> Lazy` can never happen**: `Lazy` finishing always resolves to
-//!   `Stay` (the roll only fires FROM `Stay`), so the next `Lazy` visit, if any, is always preceded
-//!   by at least one `Stay` clip. See [`dispatch`].
-//! * **Looping** ([`LOOPING_MASK`]: `Walk`, `Turn`, `Run`): the SAME action keeps playing, just a
-//!   freshly re-picked variant, with a near-instant `0.01`s blend (measured: `sub_443880`'s float
-//!   arg `1008981770` bit-decodes to `0.009999999776...`) -- this goes through a different vtable
-//!   slot than the one-shot branch (`set_animation`, not `set_action`), so [`should_restart`]'s
-//!   guard does not apply to it at all.
-//! * **Everything else** (`Shoot`, `ShootRecoil`, `Death`, `AimShoot`, `AimShootRecoil`, and any
-//!   action outside these 15 slots): nothing happens; the body freezes on the finished clip's last
-//!   pose. No shipped idle body reaches this branch today (nothing in this crate transitions a
-//!   standing body into combat yet) -- kept as a real, tested outcome rather than an
-//!   `unreachable!()` because M5 will make it reachable.
+//! * **Одноразовые** ([`ONE_SHOT_MASK`]: `Lazy`, `Stay`, `Hurt`, `Fall`, `Use`, `Knockout`, `Reload`): тело всегда заканчивает на [`crate::model::species::Action::Stay`], КРОМЕ случая, когда уже `Stay`: тогда бросок `rand() < 2000` (из `32768`, ~6.1%) отправляет его в `Lazy`.
+//!   Поэтому **`Lazy -> Lazy` невозможен**: конец `Lazy` всегда даёт `Stay` (бросок срабатывает только ИЗ `Stay`), и перед следующим `Lazy` всегда хотя бы один клип `Stay` ([`dispatch`]);
+//! * **Циклические** ([`LOOPING_MASK`]: `Walk`, `Turn`, `Run`): играет то же действие, лишь заново выбранный вариант, с почти мгновенным смешиванием `0.01`с (измерено: float-аргумент `sub_443880` `1008981770` декодируется в `0.009999999776...`); идёт через другой слот vtable, чем одноразовая ветка (`set_animation`, не `set_action`), так что охрана [`should_restart`] к нему не применяется;
+//! * **Остальное** (`Shoot`, `ShootRecoil`, `Death`, `AimShoot`, `AimShootRecoil` и любое действие вне этих 15): ничего; тело замирает на последней позе кончившегося клипа. Ни одно стоящее тело данных сюда сегодня не доходит (боевых переходов стоящего тела пока нет); оставлено настоящим проверяемым исходом, а не `unreachable!()`, потому что боевой слой сделает ветку достижимой.
 //!
-//! # `set_action`'s early exit (`sub_448B40`)
+//! # Ранний выход `set_action` (`sub_448B40`)
 //!
-//! A request for the SAME action the body is already playing is normally a no-op (the clip is left
-//! alone) -- UNLESS the current action's bit is in [`RETRIGGERABLE_MASK`] (`Stay`, `Turn`,
-//! `ShootRecoil`, `AimShootRecoil`; the measured constant `0x1C052` also sets two more bits with no
-//! counterpart among this crate's 15 [`crate::model::species::Action`] variants, omitted here since
-//! `current`'s bit can never be one of them). A request for a genuinely DIFFERENT action always
-//! restarts, regardless of this mask -- see [`should_restart`]. This is why `set_action(Stay)` on
-//! top of an already-playing `Stay` clip restarts it (picks a fresh variant, plays from `0`), while
-//! the same request on top of `Lazy` would not (never observed today: [`dispatch`] never requests
-//! `Lazy` while `Lazy` is already current).
+//! Запрос ТОГО ЖЕ действия, что тело уже играет, обычно no-op (клип не трогается), ЕСЛИ только бит текущего действия не в [`RETRIGGERABLE_MASK`] (`Stay`, `Turn`, `ShootRecoil`, `AimShootRecoil`; измеренная константа `0x1C052` ставит ещё два бита без аналога среди 15 вариантов [`crate::model::species::Action`], здесь опущены,
+//! потому что бит `current` не может быть ими). Запрос действительно ДРУГОГО действия всегда перезапускает, независимо от маски ([`should_restart`]). Поэтому `set_action(Stay)` поверх играющего `Stay` перезапускает его (свежий вариант, с нуля), а тот же запрос поверх `Lazy` нет (не наблюдается: [`dispatch`] не просит `Lazy` при текущем `Lazy`).
+//! Оригинал на переходе `Stay -> Lazy` ещё сбрасывает пер-телесный флаг «действие заблокировано» (`this + 596`); аналогичной блокировки в крейте нет (ничто не вытесняет действие стоящего тела), сбрасывать нечего.
 //!
-//! The original also clears a per-body "action locked" flag (`this + 596`) on the `Stay -> Lazy`
-//! transition specifically; this crate has no analogous lock anywhere yet (nothing currently
-//! prevents an idle body's action from being pre-empted), so there is nothing to clear -- see
+//! # Собственный регулятор `Person::update` (`sub_44AF50`)
 //!
-//! # `Person::update`'s own throttle (`sub_44AF50`)
-//!
-//! The clip-finished CHECK above only runs at most 3 times a second per body, not every frame:
-//! `sub_44AF50` gates its whole heavy per-body block behind `now - last >= `[`UPDATE_THROTTLE_SECONDS`]`
-//! (measured `0.33333299`, not a rounder `1.0 / 3.0`), and every time that gate opens -- regardless
-//! of whether a clip actually finished underneath it -- reschedules `last` to `now +` a per-body
-//! jitter ([`throttle_jitter_seconds`]) so a crowd of otherwise-identical bodies does not all
-//! re-evaluate on the same frame. Sampling the CURRENT pose for rendering is not gated by any of
-//! this (`crate::level::skin_pass::Instance::update`'s own split) -- only the "is it time to pick
-//! the next clip" decision is.
+//! ПРОВЕРКА «клип кончился» идёт не чаще 3 раз в секунду на тело, а не каждый кадр: `sub_44AF50` гейтит весь тяжёлый блок тела по `now - last >= `[`UPDATE_THROTTLE_SECONDS`] (измерено `0.33333299`, не круглое `1.0 / 3.0`) и при каждом открытии гейта (независимо от того, кончился ли клип)
+//! переназначает `last` в `now +` пер-телесный джиттер ([`throttle_jitter_seconds`]), чтобы толпа одинаковых тел не пересчитывалась в один кадр. Выборка ТЕКУЩЕЙ позы для отрисовки этим не гейтится (`crate::level::skin_pass::Instance::update`): гейтится лишь решение «пора выбрать следующий клип».
 use crate::logic::rng::Lehmer;
 use crate::model::species::Action;
 
-/// `1 << action`'s row index (module doc's "bitmask" section) -- the SAME numbering
-/// [`crate::model::species::Action`]'s own doc states the shipped `species/*.txt` row order uses.
+/// `1 << action`: индекс строки (то же нумерование, что `crate::model::species::Action` заявляет для порядка строк `species/*.txt`).
 const fn bit(action: Action) -> u32 {
     1 << action as u32
 }
 
-/// `sub_443880`'s `0x1E07` (measured): every action whose finished clip goes through the
-/// `Stay`-or-`Lazy` one-shot resolution (module doc).
+/// `0x1E07` из `sub_443880` (измерено): все действия, чей кончившийся клип идёт через одноразовое разрешение `Stay`-или-`Lazy`.
 const ONE_SHOT_MASK: u32 = bit(Action::Lazy)
     | bit(Action::Stay)
     | bit(Action::Hurt)
@@ -82,76 +42,51 @@ const ONE_SHOT_MASK: u32 = bit(Action::Lazy)
     | bit(Action::Knockout)
     | bit(Action::Reload);
 
-/// `sub_443880`'s `0x118` (measured): every action that re-picks a variant of ITSELF with a
-/// near-instant blend, rather than switching action at all.
+/// `0x118` из `sub_443880` (измерено): все действия, заново выбирающие вариант СЕБЯ с почти мгновенным смешиванием, а не меняющие действие.
 const LOOPING_MASK: u32 = bit(Action::Walk) | bit(Action::Turn) | bit(Action::Run);
 
-/// `sub_448B40`'s `0x1C052` (measured), restricted to bits this crate's 15 [`Action`] variants can
-/// actually produce -- see [`should_restart`]'s doc for the two omitted bits.
+/// `0x1C052` из `sub_448B40` (измерено), ограниченное битами, которые дают 15 вариантов [`Action`] крейта (два опущенных бита, [`should_restart`]).
 const RETRIGGERABLE_MASK: u32 =
     bit(Action::Stay) | bit(Action::Turn) | bit(Action::ShootRecoil) | bit(Action::AimShootRecoil);
 
-/// `sub_443880`'s `rand() < 2000` roll (module doc): the numerator...
+/// Бросок `rand() < 2000` из `sub_443880`: числитель...
 const STAY_TO_LAZY_ROLL_NUMERATOR: u32 = 2_000;
-/// ...out of this denominator -- both measured directly off the disassembly's `cmp eax, 7D0h`
-/// (`0x7D0 == 2000`) against a plain `rand()` draw, whose original range this crate approximates as
-/// `0..32768` (`crate::logic::rng::Lehmer::next_below`'s own doc: this port cannot reproduce
-/// `sub_50B750`'s exact bit pattern, only an honestly uniform draw of the same range).
+/// ...из этого знаменателя: оба измерены по `cmp eax, 7D0h` (`0x7D0 == 2000`) против голого `rand()`, чей диапазон оригинала крейт приближает как `0..32768` (`crate::logic::rng::Lehmer::next_below`: точный битовый шаблон `sub_50B750` порт воспроизвести не может, только честно равномерную выборку того же диапазона).
 const STAY_TO_LAZY_ROLL_DENOMINATOR: u32 = 32_768;
 
-/// `sub_443880`'s float arg to the looping branch's `set_animation` call, bit-decoded
-/// (`1008981770` -> `0.009999999776...`): a near-instant blend, not a true cut, so a looping
-/// variant swap (module doc) still eases rather than pops.
+/// Float-аргумент `sub_443880` в `set_animation` циклической ветки, декодированный (`1008981770` -> `0.009999999776...`): почти мгновенное смешивание, а не жёсткий разрез, так что смена циклического варианта сглаживается, а не прыгает.
 pub const LOOP_REROLL_BLEND_SECONDS: f32 = 0.01;
 
-/// `sub_44AF50`'s per-body update throttle, in seconds (measured `0.33333299`, kept bit-for-bit
-/// rather than rounded to a cleaner `1.0 / 3.0` -- module doc's "own throttle" section). Written as
-/// `0.333_333` (not `0.333_332_99`) only because `f32`'s precision maps both literals to the exact
-/// same bit pattern (checked independently in Python before writing this) -- `clippy::
-/// excessive_precision` would otherwise flag the extra digits as meaningless for this width.
+/// Регулятор обновления тела `sub_44AF50` в секундах (измерено `0.33333299`, сохранено бит в бит, не округлено до `1.0 / 3.0`). Записано `0.333_333` лишь потому, что точность `f32` отображает оба литерала в один битовый шаблон; `clippy::excessive_precision` иначе отметил бы лишние цифры.
 pub const UPDATE_THROTTLE_SECONDS: f32 = 0.333_333;
 
-/// `sub_44AF50`'s per-body throttle-jitter divisor field (`this + 592`, read as `k` in the module
-/// doc's formula) -- the original reads it per body; this port has not traced where it is set, so
-/// every body uses the shipped default of `1.0`.
+/// Делитель джиттера регулятора на теле в `sub_44AF50` (`this + 592`, `k` в формуле дока): оригинал читает его на теле; порт не проследил, где он ставится, все тела берут поставляемое умолчание `1.0`.
 const PERSON_K: f32 = 1.0;
 
-/// What [`dispatch`] decided a body's finished clip should do next -- see the module doc's
-/// "dispatcher" section for what each variant corresponds to in the original.
+/// Что решил [`dispatch`] для следующего шага кончившегося клипа тела (док модуля: соответствие вариантов оригиналу).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DispatchOutcome {
-    /// One-shot group: play `action` next, from a freshly re-picked variant of ITS pool, blending
-    /// in over [`requested_blend_seconds`]`(action)` (capped, as always, by
-    /// [`crate::model::pose::Clip::blend_duration`]).
+    /// Одноразовая группа: играть `action` дальше со свежевыбранным вариантом ЕГО пула, смешиваясь за [`requested_blend_seconds`]`(action)` (с обычным ограничением [`crate::model::pose::Clip::blend_duration`]).
     Switch { action: Action },
-    /// Looping group: keep playing the SAME action, just a freshly re-picked variant, blending in
-    /// over [`LOOP_REROLL_BLEND_SECONDS`].
+    /// Циклическая группа: то же действие, свежевыбранный вариант, смешивание за [`LOOP_REROLL_BLEND_SECONDS`].
     Reroll,
-    /// Every other action: do nothing -- the body freezes on the finished clip's last pose. Not
-    /// reachable through this crate's dispatch table today (module doc); kept real rather than
-    /// `unreachable!()` for M5.
+    /// Остальные действия: ничего, тело замирает на последней позе клипа. Через таблицу диспетчера крейта сегодня недостижимо; оставлено настоящим, а не `unreachable!()`, для боевого слоя.
     Freeze,
 }
 
-/// `R4d`: which of `sub_443880`'s THREE groups an action's bit falls in — the classification
-/// [`dispatch`] itself branches on, named separately so a caller that needs only the group (and has
-/// no clip to finish and no `rng` to draw from) can ask for it without pretending a clip ended.
-///
-/// The port's one such caller is `crate::level::scene::PlayingAction::loops`: the original stores no
-/// "is this clip looped" flag on the entity at all (the entity's animation fields are `+0x150`,
-/// `+0x154`, `+0x158`, `+0x15C`, `+0x160` — that method's own doc), it re-derives the answer from
-/// the action mask every time a clip runs out, which is exactly this.
+/// В какую из ТРЁХ групп `sub_443880` попадает бит действия: классификация, по которой ветвится сам [`dispatch`]; вынесена, чтобы вызывающий, которому нужна только группа (без клипа и без `rng`), мог спросить, не делая вид, что клип кончился.
+/// Единственный такой вызывающий — `crate::level::scene::PlayingAction::loops`: оригинал вообще не хранит флаг «клип зациклен» на сущности (поля анимации сущности `+0x150`, `+0x154`, `+0x158`, `+0x15C`, `+0x160`), а выводит ответ из маски действия каждый раз, когда клип кончается, то есть это и есть.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
-    /// [`ONE_SHOT_MASK`] — resolves to `Stay` (or, from `Stay`, rolls for `Lazy`).
+    /// [`ONE_SHOT_MASK`]: разрешается в `Stay` (или из `Stay` бросает на `Lazy`).
     OneShot,
-    /// [`LOOPING_MASK`] — the same action keeps playing, a freshly re-picked variant.
+    /// [`LOOPING_MASK`]: то же действие, свежевыбранный вариант.
     Looping,
-    /// Neither mask: the body freezes on the finished clip's last pose.
+    /// Ни та, ни другая маска: тело замирает на последней позе клипа.
     Freezing,
 }
 
-/// [`Group`] of `action`, read off the same two measured constants [`dispatch`] uses.
+/// [`Group`] действия по тем же двум измеренным константам, что у [`dispatch`].
 #[must_use]
 pub const fn dispatch_group(action: Action) -> Group {
     let action_bit = bit(action);
@@ -164,11 +99,7 @@ pub const fn dispatch_group(action: Action) -> Group {
     }
 }
 
-/// `sub_443880`: decides what a body currently playing `current` does now that its clip has
-/// finished. `rng` is drawn from exactly once, and only for the `Stay -> Lazy` roll (module doc) --
-/// the SEPARATE draw that picks WHICH variant of the resolved action's pool plays next is the
-/// caller's own job (`crate::level::skin_pass::Instance::update`), exactly as the original's roll
-/// and its later variant-pick are two independent `rand()` calls.
+/// `sub_443880`: что делает тело, играющее `current`, когда клип кончился. `rng` берётся ровно один раз, только для броска `Stay -> Lazy`; ОТДЕЛЬНАЯ выборка, ЧТО играть из пула разрешённого действия, дело вызывающего (`crate::level::skin_pass::Instance::update`), как у оригинала бросок и последующий выбор варианта — два независимых `rand()`.
 #[must_use]
 pub fn dispatch(current: Action, rng: &mut Lehmer) -> DispatchOutcome {
     match dispatch_group(current) {
@@ -187,44 +118,27 @@ pub fn dispatch(current: Action, rng: &mut Lehmer) -> DispatchOutcome {
     }
 }
 
-/// `sub_448B40`'s early exit (module doc): whether a `set_action(requested)` call against a body
-/// currently playing `current` should actually restart the clip. Always `true` when the two differ
-/// (the original's own guard is `current != requested`, bypassing the mask check entirely); when
-/// they are the SAME action, only `true` if `current`'s bit is in [`RETRIGGERABLE_MASK`].
+/// Ранний выход `sub_448B40`: перезапустит ли клип `set_action(requested)` у тела, играющего `current`. Всегда `true`, когда они различаются (собственная охрана оригинала `current != requested` обходит проверку маски целиком); когда ТО ЖЕ действие, только если бит `current` в [`RETRIGGERABLE_MASK`].
 #[must_use]
 pub fn should_restart(current: Action, requested: Action) -> bool {
     current != requested || bit(current) & RETRIGGERABLE_MASK != 0
 }
 
-/// `sub_448B40`'s per-action blend-duration table (module doc point 5, measured float constants
-/// `0.9`/`0.5`/`1.5`) for a [`DispatchOutcome::Switch`]'s `action`. [`LOOP_REROLL_BLEND_SECONDS`] is
-/// the separate constant the [`DispatchOutcome::Reroll`] branch uses instead -- this table is never
-/// consulted for it.
+/// Пер-действенная таблица длительностей смешивания `sub_448B40` (измеренные float-константы `0.9`/`0.5`/`1.5`) для `action` [`DispatchOutcome::Switch`]. Для [`DispatchOutcome::Reroll`] берётся отдельная [`LOOP_REROLL_BLEND_SECONDS`], эта таблица не спрашивается.
 #[must_use]
 pub const fn requested_blend_seconds(action: Action) -> f32 {
     match action {
         Action::Lazy | Action::Stay => 0.9,
         Action::Walk | Action::Turn | Action::Run => 0.5,
-        // M13 (P1-16): the RECOIL rows are a near-instant cut, not a blend.
-        //
-        // PROVED BY DISASSEMBLER, `sub_448B40` at `0x448BE7..0x448C30`: the action mask is tested
-        // `cmp ebx, 0x40; je 0x448c0e` (`ShootRecoil`, bit 6) and `cmp ebx, 0x4000; je 0x448c0e`
-        // (`AimShootRecoil`, bit 14), and `0x448C0E` is `movss xmm0, [0x6822ec]`. The bytes at
-        // `0x6822EC` are `0a d7 23 3c` = `0.009999999776`. Everything else really is the `1.5` of
-        // `[0x6849EC]`.
-        //
-        // It matters visually: a recoil clip is a fraction of a second, so requesting a `1.5 s`
-        // blend into it (capped by the clip's own length, `crate::model::pose::Clip::blend_duration`)
-        // turned the whole shot into a cross-fade from the previous pose and swallowed it.
+        // Строки ОТДАЧИ — почти мгновенный разрез, а не смешивание. Доказано дизассемблером, `sub_448B40` по `0x448BE7..0x448C30`: маска действия проверяется `cmp ebx, 0x40; je 0x448c0e` (`ShootRecoil`, бит 6) и `cmp ebx, 0x4000; je 0x448c0e`
+        // (`AimShootRecoil`, бит 14), а `0x448C0E` — `movss xmm0, [0x6822ec]`; байты по `0x6822EC` `0a d7 23 3c` = `0.009999999776`. Остальное действительно `1.5` из `[0x6849EC]`. Зримо важно: клип отдачи длится долю секунды, и запрос смешивания в `1.5` с (с ограничением длиной клипа, `crate::model::pose::Clip::blend_duration`)
+        // превращал выстрел в перекрёстное затухание от прежней позы и проглатывал его.
         Action::ShootRecoil | Action::AimShootRecoil => LOOP_REROLL_BLEND_SECONDS,
         _ => 1.5,
     }
 }
 
-/// `sub_44AF50`'s per-body throttle-jitter draw (module doc's formula): `((rand() / 32768) - 0.5) /
-/// (2 * 31 * k)`, `k` = [`PERSON_K`]. Added to `now` to schedule the NEXT time this body's dispatch
-/// check is even allowed to run, so a crowd of bodies sharing this same cadence does not all
-/// re-evaluate on the same frame.
+/// Пер-телесный джиттер регулятора `sub_44AF50` (формула дока): `((rand() / 32768) - 0.5) / (2 * 31 * k)`, `k` = [`PERSON_K`]. Прибавляется к `now`, чтобы назначить СЛЕДУЮЩИЙ момент, когда проверка диспетчера тела вообще позволена: толпа тел с одним ритмом не пересчитывается в один кадр.
 #[must_use]
 pub fn throttle_jitter_seconds(rng: &mut Lehmer) -> f32 {
     let draw =
@@ -236,10 +150,7 @@ pub fn throttle_jitter_seconds(rng: &mut Lehmer) -> f32 {
 mod tests {
     use super::*;
 
-    /// Mutation coverage: a mutation that drops the `current == Action::Stay` guard (rolling on
-    /// EVERY one-shot action, not just `Stay`) leaves this red -- `Lazy`'s own finish must always
-    /// resolve to `Stay`, regardless of the RNG state, which this drives with several different
-    /// seeds to make sure no seed accidentally "rolls into" `Lazy` some other way.
+    /// Мутационное покрытие: мутация, убирающая охрану `current == Action::Stay` (бросок на КАЖДОМ одноразовом, а не только на `Stay`), оставляет тест красным: конец `Lazy` всегда разрешается в `Stay` независимо от состояния ГСЧ; несколько зёрен, чтобы ни одно «случайно не бросило в `Lazy`» иначе.
     #[test]
     fn lazy_always_resolves_to_stay_never_back_to_lazy() {
         for seed in [1, 2, 3, 42, 12_345, 999_999] {
@@ -255,10 +166,7 @@ mod tests {
         }
     }
 
-    /// Every other one-shot action besides `Stay` must also always resolve to `Stay` -- only `Stay`
-    /// itself ever rolls (module doc). Mutation coverage: a mutation widening the roll condition to
-    /// e.g. `current != Action::Walk` (any non-looping action) would send `Hurt`/`Fall`/etc to
-    /// `Lazy` too, at least some of the time, which this catches across many seeds.
+    /// Любое другое одноразовое действие кроме `Stay` тоже всегда разрешается в `Stay`: бросает только сам `Stay`. Мутация, расширяющая условие броска (например `current != Action::Walk`), отправила бы `Hurt`/`Fall`/... хотя бы иногда в `Lazy`, что ловится по многим зёрнам.
     #[test]
     fn every_other_one_shot_action_always_resolves_to_stay() {
         for action in [
@@ -281,21 +189,9 @@ mod tests {
         }
     }
 
-    /// Statistical coverage of the exact `2000/32768` roll (~6.1%), not "on the eye": a fixed seed,
-    /// many independent one-shot `Stay` finishes (achieved by re-seeding a fresh generator each
-    /// draw -- this crate has no "advance a body's clip a thousand times" harness, and re-seeding
-    /// with a running counter is an honest stand-in for many different bodies' independent
-    /// streams), and the observed fraction of `Lazy` outcomes must land close to a hardcoded
-    /// `2000.0 / 32768.0` -- a literal, NOT [`STAY_TO_LAZY_ROLL_NUMERATOR`]/
-    /// [`STAY_TO_LAZY_ROLL_DENOMINATOR`] themselves, since computing "expected" from the very
-    /// constants under test would make this tautological (any mutation to either constant would
-    /// shift `observed` and `expected` together, always agreeing -- caught in review by mutating
-    /// the numerator and confirming the ORIGINAL, constant-based version of this assertion stayed
-    /// green). Binomial standard deviation at `p=0.061`, `n=200_000` is about `0.00054` (`0.054`
-    /// percentage points), comfortably inside the `0.5` percentage-point tolerance below, so this
-    /// does not flake; a numerator shift of a few hundred (e.g. `2000 -> 2400`, checked directly) is
-    /// easily resolved, though a shift of only `+-1` is not statistically distinguishable from noise
-    /// at this sample size and is intentionally not claimed here.
+    /// Статистическое покрытие ровно `2000/32768` (~6.1%), а не «на глаз»: фиксированное зерно, много независимых окончаний `Stay` (пересев нового генератора на каждую выборку: проводки «прокрутить клип тела тысячу раз» у крейта нет, а пересев со счётчиком — честная замена независимых потоков множества тел),
+    /// и доля `Lazy` должна лечь рядом с литералом `2000.0 / 32768.0`, а НЕ с [`STAY_TO_LAZY_ROLL_NUMERATOR`]/[`STAY_TO_LAZY_ROLL_DENOMINATOR`]: «ожидаемое» из тех же констант под тестом было бы тавтологией (мутация любой сдвинула бы `observed` и `expected` вместе; проверено мутацией числителя на прежней версии с константами).
+    /// Биномиальное стандартное отклонение при `p=0.061`, `n=200_000` около `0.00054` (`0.054` п.п.), с запасом внутри допуска `0.5` п.п., так что не мигает; сдвиг числителя на пару сотен (`2000 -> 2400`) виден, сдвиг на `+-1` от шума при этой выборке не отличить и не заявляется.
     #[test]
     fn stay_to_lazy_roll_matches_the_measured_2000_of_32768_probability() {
         let trials = 200_000u32;
@@ -318,9 +214,7 @@ mod tests {
         );
     }
 
-    /// Mutation coverage: a mutation that made `Walk`/`Turn`/`Run` fall into [`DispatchOutcome::Switch`]
-    /// instead of [`DispatchOutcome::Reroll`] (merging the looping group into the one-shot one) is
-    /// caught here.
+    /// Мутация, отправляющая `Walk`/`Turn`/`Run` в [`DispatchOutcome::Switch`] вместо [`DispatchOutcome::Reroll`] (слияние циклической группы с одноразовой), ловится здесь.
     #[test]
     fn looping_actions_reroll_the_same_action_not_switch() {
         for action in [Action::Walk, Action::Turn, Action::Run] {
@@ -329,9 +223,7 @@ mod tests {
         }
     }
 
-    /// Mutation coverage: a mutation that let combat actions fall through to
-    /// [`DispatchOutcome::Reroll`] or `Switch` (instead of freezing) would visibly restart a
-    /// mid-recoil pose; this pins the freeze for the whole remaining group named in the module doc.
+    /// Мутация, пропускающая боевые действия в [`DispatchOutcome::Reroll`] или `Switch` (вместо замирания), видимо перезапускала бы позу посреди отдачи; закрепляет замирание для всей оставшейся группы из дока модуля.
     #[test]
     fn every_remaining_action_freezes() {
         for action in [
@@ -346,9 +238,7 @@ mod tests {
         }
     }
 
-    /// `dispatch` must never draw from `rng` for a body that is not currently `Stay` (module doc:
-    /// the roll is `Stay`-only) -- checked by observing the generator's own state is left untouched
-    /// for every non-`Stay` one-shot action, and for every looping/freeze action.
+    /// `dispatch` не должен брать `rng` для тела, не стоящего в `Stay` (бросок только у `Stay`): проверяется тем, что состояние генератора не тронуто для каждого одноразового кроме `Stay` и для каждого циклического/замирающего действия.
     #[test]
     fn dispatch_only_draws_rng_when_current_action_is_stay() {
         for action in Action::ALL {
@@ -365,8 +255,7 @@ mod tests {
         }
     }
 
-    /// Mutation coverage (`should_restart`, point 4 of the follow-up task): a same-action request
-    /// against a retriggerable current action must restart.
+    /// Запрос того же действия против ретриггерного текущего перезапускает.
     #[test]
     fn same_action_request_restarts_when_current_is_retriggerable() {
         for action in [
@@ -382,9 +271,7 @@ mod tests {
         }
     }
 
-    /// Mutation coverage: a same-action request against a NON-retriggerable current action must NOT
-    /// restart -- this is the exact case ("Lazy on top of Lazy does nothing") the task's own
-    /// worked example calls out.
+    /// Запрос того же действия против НЕ ретриггерного текущего НЕ перезапускает: тот самый случай («Lazy поверх Lazy ничего не делает»).
     #[test]
     fn same_action_request_does_not_restart_when_current_is_not_retriggerable() {
         for action in [
@@ -407,10 +294,7 @@ mod tests {
         }
     }
 
-    /// Mutation coverage: a mutation that made `should_restart` check the mask EVEN for a genuinely
-    /// different action (dropping the `current != requested` short-circuit) would wrongly suppress
-    /// a real action change whenever the OLD action's bit was not in the retriggerable set --
-    /// e.g. `Lazy -> Stay` (the most common transition in this crate) would stop restarting.
+    /// Мутация, проверяющая маску у `should_restart` ДАЖЕ для действительно другого действия (убрав замыкание `current != requested`), ошибочно подавила бы настоящую смену действия, когда бит СТАРОГО не в ретриггерном наборе: например `Lazy -> Stay` (самый частый переход крейта) перестал бы перезапускаться.
     #[test]
     fn a_genuinely_different_action_request_always_restarts() {
         assert!(should_restart(Action::Lazy, Action::Stay));
@@ -418,8 +302,7 @@ mod tests {
         assert!(should_restart(Action::Stay, Action::Lazy));
     }
 
-    /// Mutation coverage: a mutation swapping the `0.9`/`0.5` arms, or collapsing the `_ => 1.5`
-    /// fallthrough into one of them, changes at least one of these five checks.
+    /// Мутация, меняющая местами ветки `0.9`/`0.5` или сворачивающая `_ => 1.5` в одну из них, меняет хотя бы одну из пяти проверок.
     #[test]
     fn requested_blend_seconds_matches_the_measured_table() {
         assert_eq!(requested_blend_seconds(Action::Lazy), 0.9);
@@ -430,9 +313,7 @@ mod tests {
         assert_eq!(requested_blend_seconds(Action::Hurt), 1.5);
         assert_eq!(requested_blend_seconds(Action::Shoot), 1.5);
         assert_eq!(requested_blend_seconds(Action::Death), 1.5);
-        // M13 (P1-16): the two RECOIL rows are `[0x6822EC]` = `0.01`, not the `1.5` fallthrough --
-        // read off `sub_448B40`'s own `cmp ebx, 0x40` / `cmp ebx, 0x4000` arms. Both sides are
-        // pinned so a "simplification" back into the fallthrough fails here.
+        // Две строки ОТДАЧИ — `[0x6822EC]` = `0.01`, а не проваливание в `1.5`: по собственным веткам `cmp ebx, 0x40` / `cmp ebx, 0x4000` `sub_448B40`. Закреплены обе стороны, чтобы «упрощение» обратно в проваливание падало здесь.
         assert_eq!(requested_blend_seconds(Action::ShootRecoil), 0.01);
         assert_eq!(requested_blend_seconds(Action::AimShootRecoil), 0.01);
         assert_eq!(
@@ -441,19 +322,14 @@ mod tests {
         );
     }
 
-    /// The throttle interval is the measured `0.33333299`, not a rounder `1.0 / 3.0` -- mutation
-    /// coverage for anyone "cleaning up" the constant later.
+    /// Интервал регулятора — измеренное `0.33333299`, а не круглое `1.0 / 3.0`: защита от будущей «причёски» константы.
     #[test]
     fn update_throttle_is_the_measured_constant_not_a_rounder_third() {
         assert_eq!(UPDATE_THROTTLE_SECONDS, 0.333_333);
         assert_ne!(UPDATE_THROTTLE_SECONDS, 1.0 / 3.0);
     }
 
-    /// The jitter formula's own bound: `((draw/32768) - 0.5) / 62` with `draw` in `0..32768`, so the
-    /// result is always in `(-0.5/62, 0.5/62)`. Mutation coverage: a mutation dropping the `- 0.5`
-    /// centering (making every jitter non-negative) or changing the `2.0 * 31.0` divisor is caught
-    /// by the bound check across many seeds; a mutation dropping the centering specifically is also
-    /// caught by the mean check (a non-centered jitter's mean would sit near `+0.004`, not `~0.0`).
+    /// Граница формулы джиттера: `((draw/32768) - 0.5) / 62`, `draw` в `0..32768`, результат всегда в `(-0.5/62, 0.5/62)`. Мутация, убирающая центрирование `- 0.5` (все джиттеры неотрицательны) или меняющая делитель `2.0 * 31.0`, ловится проверкой границы по многим зёрнам; убранное центрирование ловится и проверкой среднего (нецентрированное среднее около `+0.004`, не `~0.0`).
     #[test]
     fn throttle_jitter_stays_within_its_measured_bound_and_is_centered_on_zero() {
         let bound = 0.5 / 62.0;
