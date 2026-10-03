@@ -429,24 +429,7 @@ impl GameScene {
         }
         // Лист дневника — свой контракт `ok`/`cancel` (редактор), который НЕ закрывает журнал. Ветка ПЕРЕД общей `ok`/`cancel`-закрывалкой: имена совпадают, семантика JournalSheet другая (`sub_470830` команды 5/6/7).
         if screen == "JournalSheet" {
-            match widget {
-                "newtheme" => self.journal_sheet_command(0),
-                "deltheme" => self.journal_sheet_command(1),
-                "newentry" => self.journal_sheet_command(2),
-                "delentry" => self.journal_sheet_command(3),
-                "ok" => {
-                    // `ok` действует только в режиме редактора (виджеты спрятаны конструктором `sub_46F210` в режиме показа — клик по невидимому невозможен, hit_test проверяет visible).
-                    if self.journal.editor.is_some() {
-                        match self.journal.editor {
-                            Some(JournalEditorKind::Header) => self.journal_sheet_command(5),
-                            Some(JournalEditorKind::Content) => self.journal_sheet_command(6),
-                            None => {}
-                        }
-                    }
-                }
-                "cancel" => self.journal_sheet_command(7),
-                _ => {}
-            }
+            self.handle_journal_sheet_widget(widget);
             return;
         }
         // `is_tip_back` = «Закрыть (Esc)», и каждый из пяти листов несёт для него одно имя виджета (`back` у инвентаря и торговли, `ok` у информации о герое, `power` у журнала).
@@ -458,217 +441,271 @@ impl GameScene {
             self.open_screen(GameScreenState::None);
             return;
         }
-        if screen == "InventoryScreen" {
-            // Кнопка «Уволить» (`dismiss`, `is_tip_dismiss`) ≙ команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`). Гейт кнопки — байт `+108` записи персонажа (`sub_589B10`: `sub_46D2B0(экран, 0, гейт && *(описание+108) != 0)`);
-            // у порта нет выключения КАРТИНКИ кнопки — гейт стоит на клике, нажатие молчит (та же пара, что у кнопок leveluper'а выше).
-            if widget == "dismiss" {
-                self.ask_dismiss_selected_hero();
-                return;
-            }
-            // Кнопка «Разрядить» (`is_tip_unload`) ≙ команда 1 контроллера инвентаря (`sub_58A560` case 1 → `sub_5B2CF0`): журнал оружия из группы рук встаёт на курсор drag&drop. Привязка кнопки к команде доказана согласованностью двух форм (у инвентаря и торговли ровно одна разрядка и один виджет `unload`).
-            if widget == "unload" {
-                let out = self.unload_selected_weapon();
-                if let Some(unload) = out {
-                    // «разряжено: … на курсоре» — порт-прибавка; у оригинала разрядка молчит, отправителя в ленту нет. Только stderr.
-                    self.tech_note(format!(
-                        "разряжено: {} x{} на курсоре",
-                        unload.ammo, unload.rounds
-                    ));
-                }
-                return;
-            }
-            // Кнопки leveluper'а — `<имя>_flash_plus`/`<имя>_flash_minus` (`InventoryScreen.txt`, пара на каждую характеристику). Имя → индекс — [`HERO_TRAIT_WIDGETS`], порядок как у менеджера повышения.
-            // Гейты (`sub_58B1B0`: minus только при ненулевой временной, plus — при остатке > 0 и пределах `5899B0`) стоят внутри обработчиков — у оригинала сам mutator (`sub_58A310`/`sub_589AF0`) их не проверяет.
-            if let Some(trait_name) = widget.strip_suffix("_flash_plus") {
-                if let Some(index) = HERO_TRAIT_WIDGETS
-                    .iter()
-                    .position(|name| *name == trait_name)
-                {
-                    self.leveluper_plus(index);
-                    return;
-                }
-            }
-            if let Some(trait_name) = widget.strip_suffix("_flash_minus") {
-                if let Some(index) = HERO_TRAIT_WIDGETS
-                    .iter()
-                    .position(|name| *name == trait_name)
-                {
-                    self.leveluper_minus(index);
-                    return;
-                }
-            }
-            // (`58A330` → `58A140`) Смена героя ПРИМЕНЯЕТ распределение прежнего: слот 1 привязки (`sub_58AA00`) коммитит старого и обнуляет временные ДО привязки нового; затем лист показывает другое тело (`sub_572110`-подобный обход отряда — [`Self::cycle_squad_selection`], тот же, что у `N`).
-            match widget {
-                "prev_hero" => {
-                    self.leveluper_commit();
-                    self.cycle_squad_selection(false);
-                    return;
-                }
-                "next_hero" => {
-                    self.leveluper_commit();
-                    self.cycle_squad_selection(true);
-                    return;
-                }
-                _ => {}
-            }
+        // Имена экранов исключают друг друга: у каждого свой обработчик, проваливаться дальше нечему.
+        match screen {
+            "InventoryScreen" => self.handle_inventory_screen_widget(widget),
+            "DatabaseSheet" => self.handle_database_sheet_widget(widget),
+            "JournalScreen" => self.handle_journal_screen_widget(screen, widget),
+            "NavigationSheet" => self.handle_navigation_sheet_widget(widget),
+            "TradeScreen" => self.handle_trade_screen_widget(screen, widget),
+            _ => {}
         }
-        if screen == "DatabaseSheet" {
-            // Кнопки под-вкладок листа database (`outfit`/`tech`/`forces`/`people`). Пустой юнит кнопкой не является (`sub_470E40` его погасил) — клик молчит; непустой становится активным (`sub_471FA0`/`sub_471260`) и показывает текущую запись с гашением «непрочитано».
-            if crate::logic::handbook::UNITS
+    }
+
+    /// Виджеты листа дневника: четыре кнопки правки и `ok`/`cancel` редактора.
+    fn handle_journal_sheet_widget(&mut self, widget: &str) {
+        match widget {
+            "newtheme" => self.journal_sheet_command(0),
+            "deltheme" => self.journal_sheet_command(1),
+            "newentry" => self.journal_sheet_command(2),
+            "delentry" => self.journal_sheet_command(3),
+            "ok" => {
+                // `ok` действует только в режиме редактора (виджеты спрятаны конструктором `sub_46F210` в режиме показа — клик по невидимому невозможен, hit_test проверяет visible).
+                if self.journal.editor.is_some() {
+                    match self.journal.editor {
+                        Some(JournalEditorKind::Header) => self.journal_sheet_command(5),
+                        Some(JournalEditorKind::Content) => self.journal_sheet_command(6),
+                        None => {}
+                    }
+                }
+            }
+            "cancel" => self.journal_sheet_command(7),
+            _ => {}
+        }
+    }
+
+    /// Виджеты экрана инвентаря: «Уволить», «Разрядить», кнопки leveluper'а, смена героя.
+    fn handle_inventory_screen_widget(&mut self, widget: &str) {
+        // Кнопка «Уволить» (`dismiss`, `is_tip_dismiss`) ≙ команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`). Гейт кнопки — байт `+108` записи персонажа (`sub_589B10`: `sub_46D2B0(экран, 0, гейт && *(описание+108) != 0)`);
+        // у порта нет выключения КАРТИНКИ кнопки — гейт стоит на клике, нажатие молчит (та же пара, что у кнопок leveluper'а выше).
+        if widget == "dismiss" {
+            self.ask_dismiss_selected_hero();
+            return;
+        }
+        // Кнопка «Разрядить» (`is_tip_unload`) ≙ команда 1 контроллера инвентаря (`sub_58A560` case 1 → `sub_5B2CF0`): журнал оружия из группы рук встаёт на курсор drag&drop. Привязка кнопки к команде доказана согласованностью двух форм (у инвентаря и торговли ровно одна разрядка и один виджет `unload`).
+        if widget == "unload" {
+            let out = self.unload_selected_weapon();
+            if let Some(unload) = out {
+                // «разряжено: … на курсоре» — порт-прибавка; у оригинала разрядка молчит, отправителя в ленту нет. Только stderr.
+                self.tech_note(format!(
+                    "разряжено: {} x{} на курсоре",
+                    unload.ammo, unload.rounds
+                ));
+            }
+            return;
+        }
+        // Кнопки leveluper'а — `<имя>_flash_plus`/`<имя>_flash_minus` (`InventoryScreen.txt`, пара на каждую характеристику). Имя → индекс — [`HERO_TRAIT_WIDGETS`], порядок как у менеджера повышения.
+        // Гейты (`sub_58B1B0`: minus только при ненулевой временной, plus — при остатке > 0 и пределах `5899B0`) стоят внутри обработчиков — у оригинала сам mutator (`sub_58A310`/`sub_589AF0`) их не проверяет.
+        if let Some(trait_name) = widget.strip_suffix("_flash_plus") {
+            if let Some(index) = HERO_TRAIT_WIDGETS
                 .iter()
-                .any(|unit| unit.widget == widget)
+                .position(|name| *name == trait_name)
             {
-                self.database.switch(widget, &self.level);
+                self.leveluper_plus(index);
                 return;
             }
         }
-        if screen == "JournalScreen" {
-            if let Some(page) = JOURNAL_TABS.iter().position(|(tab, _)| *tab == widget) {
-                // ≙ `sub_4717E0`: повторный клик по УЖЕ активной вкладке шлёт контроллеру код 4 — возврат к листу новостей, а не повторный выбор страницы (`[ДИЗ 471991 push 4]`).
-                if self.ui.screen_page == page {
-                    self.ui.screen_page = JOURNAL_NEWS_PAGE;
-                    return;
-                }
-                self.ui.screen_page = page;
-                // Активация листа navigation гасит «появилась новая карта» (`sub_591650`: byte_70FC20 и байт листа — в 0).
-                if page == 2 {
-                    self.navigation.dirty = false;
-                }
-                for (index, (tab, _)) in JOURNAL_TABS.iter().enumerate() {
-                    if let Some(button) = self
-                        .ui
-                        .in_game_screens
-                        .get_mut(screen)
-                        .and_then(|sheet| sheet.widget_mut(tab))
-                    {
-                        crate::logic::screens::set_static_state(button, usize::from(index == page));
-                    }
-                }
+        if let Some(trait_name) = widget.strip_suffix("_flash_minus") {
+            if let Some(index) = HERO_TRAIT_WIDGETS
+                .iter()
+                .position(|name| *name == trait_name)
+            {
+                self.leveluper_minus(index);
                 return;
             }
-            // Четыре кнопки-стрелки — навигация по АКТИВНОМУ листу (раньше они всегда листали квестовый лог, хотя первая вкладка — database). Контракт команд один у всех листов ≙ `sub_58E9A0` (лист дневника) и слот 5 юнитов database (`sub_58FFA0` и братья).
-            // Живой прогон владельца подтвердил прочтение по виду стрелок: **up/down — ТЕМЫ** (up = следующая, down = предыдущая), **left/right — ЗАПИСИ** (left = предыдущая, right = следующая), зацикливание в пределах группы.
-            // Разведдок J-3 переворачивал оси по байтовому прочтению «коды 0/1 → `sub_593180` = выводчик ЗАПИСИ» (то же, что опровергнуто своп текстов выше): байтовый разбор 593180/591CE0 требует переразбора — ОТСТУПЛЕНИЕ.
-            match widget {
-                "up" => match self.ui.screen_page {
-                    0 => self.database.navigate(1, 0, &self.level),
-                    1 => self.journal.navigate(1, 0),
-                    // `58EAF0`: код 0 — следующий канал (циклично).
-                    crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(0),
-                    _ => {}
-                },
-                "down" => match self.ui.screen_page {
-                    0 => self.database.navigate(-1, 0, &self.level),
-                    1 => self.journal.navigate(-1, 0),
-                    // Код 1 — предыдущий канал.
-                    crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(1),
-                    _ => {}
-                },
-                "left" => match self.ui.screen_page {
-                    0 => self.database.navigate(0, -1, &self.level),
-                    1 => self.journal.navigate(0, -1),
-                    // NewsSheet: у 58EAF0 код 2 — своя семантика (предыдущая запись канала).
-                    crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(2),
-                    _ => {}
-                },
-                "right" => match self.ui.screen_page {
-                    0 => self.database.navigate(0, 1, &self.level),
-                    1 => self.journal.navigate(0, 1),
-                    // NewsSheet: код 3 — следующая запись канала.
-                    crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(3),
-                    _ => {}
-                },
-                // Три строчки `*_update` кликабельны: клик шлёт слот 2 АКТИВНОГО листа с индексом кнопки 0/1/2 (`[ДИЗ 4717E0]`, вторая половина: `(*(owner+8))(owner, v5)`), НО только при погашенном флаге включённости (`*((this+164)+8*v5) == 0`):
-                // байтом заведует `sub_470010`, взводящий его ПО НЕПРОЧИТАННОСТИ — строчка «есть непрочитанное» мертва для клика, прочитав раздел, игрок получает кликабельную строчку. Порт спрашивает то же у нарисованного состояния: state 2 (зелёный, прочитано) — клик идёт, state 0 (тёмный) — молчит.
-                name @ ("database_update" | "journal_update" | "navigation_update") => {
-                    let index = match name {
-                        "database_update" => 0usize,
-                        "journal_update" => 1,
-                        _ => 2,
-                    };
-                    let read = self
-                        .ui
-                        .in_game_screens
-                        .get("JournalScreen")
-                        .and_then(|screen| screen.widget(name))
-                        .is_some_and(|widget| match &widget.body {
-                            crate::logic::interface::Body::Static(art) => art.state == 2,
-                            _ => false,
-                        });
-                    if !read {
-                        return;
-                    }
-                    match journal_active_sheet(self.ui.screen_page) {
-                        // NewsSheet: слот 2 = `58EAF0` — навигация каналами/записями.
-                        Some("NewsSheet") => match index {
-                            0 => self.journal.news_navigate(0),
-                            1 => self.journal.news_navigate(1),
-                            // 58EAF0 код 2: предыдущая запись (прыжок по имени — `403F70`; порт сводит его к обходу канала).
-                            _ => self.journal.news_navigate(2),
-                        },
-                        // JournalSheet/DatabaseSheet/NavigationSheet: чья функция стоит за «слотом 2 контроллера» их листов — вопрос того же мультинаследования JF_*, что K-4 (vtable 0x694F70 называет `58ED90` — операции редактора, для строчки «Посмотреть последнее обновление в Дневнике» бессмысленно; ABI дочитан не до конца) — не выдумывать: журнал отвечает только там, где контракт прочитан.
-                        _ => {}
-                    }
-                }
+        }
+        // (`58A330` → `58A140`) Смена героя ПРИМЕНЯЕТ распределение прежнего: слот 1 привязки (`sub_58AA00`) коммитит старого и обнуляет временные ДО привязки нового; затем лист показывает другое тело (`sub_572110`-подобный обход отряда — [`Self::cycle_squad_selection`], тот же, что у `N`).
+        match widget {
+            "prev_hero" => {
+                self.leveluper_commit();
+                self.cycle_squad_selection(false);
+            }
+            "next_hero" => {
+                self.leveluper_commit();
+                self.cycle_squad_selection(true);
+            }
+            _ => {}
+        }
+    }
+
+    /// Виджеты листа database: кнопки под-вкладок юнитов.
+    fn handle_database_sheet_widget(&mut self, widget: &str) {
+        // Кнопки под-вкладок листа database (`outfit`/`tech`/`forces`/`people`). Пустой юнит кнопкой не является (`sub_470E40` его погасил) — клик молчит; непустой становится активным (`sub_471FA0`/`sub_471260`) и показывает текущую запись с гашением «непрочитано».
+        if crate::logic::handbook::UNITS
+            .iter()
+            .any(|unit| unit.widget == widget)
+        {
+            self.database.switch(widget, &self.level);
+        }
+    }
+
+    /// Виджеты экрана журнала: вкладки, четыре стрелки, три строчки `*_update`.
+    fn handle_journal_screen_widget(&mut self, screen: &str, widget: &str) {
+        if let Some(page) = JOURNAL_TABS.iter().position(|(tab, _)| *tab == widget) {
+            self.switch_journal_tab(screen, page);
+            return;
+        }
+        match widget {
+            "up" | "down" | "left" | "right" => self.journal_arrow_navigate(widget),
+            // Три строчки `*_update` кликабельны: клик шлёт слот 2 АКТИВНОГО листа с индексом кнопки 0/1/2 (`[ДИЗ 4717E0]`, вторая половина: `(*(owner+8))(owner, v5)`), НО только при погашенном флаге включённости (`*((this+164)+8*v5) == 0`):
+            // байтом заведует `sub_470010`, взводящий его ПО НЕПРОЧИТАННОСТИ — строчка «есть непрочитанное» мертва для клика, прочитав раздел, игрок получает кликабельную строчку. Порт спрашивает то же у нарисованного состояния: state 2 (зелёный, прочитано) — клик идёт, state 0 (тёмный) — молчит.
+            name @ ("database_update" | "journal_update" | "navigation_update") => {
+                self.journal_update_line(name);
+            }
+            _ => {}
+        }
+    }
+
+    /// Клик по вкладке журнала: переключить страницу, перекрасить кнопки вкладок.
+    fn switch_journal_tab(&mut self, screen: &str, page: usize) {
+        // ≙ `sub_4717E0`: повторный клик по УЖЕ активной вкладке шлёт контроллеру код 4 — возврат к листу новостей, а не повторный выбор страницы (`[ДИЗ 471991 push 4]`).
+        if self.ui.screen_page == page {
+            self.ui.screen_page = JOURNAL_NEWS_PAGE;
+            return;
+        }
+        self.ui.screen_page = page;
+        // Активация листа navigation гасит «появилась новая карта» (`sub_591650`: byte_70FC20 и байт листа — в 0).
+        if page == 2 {
+            self.navigation.dirty = false;
+        }
+        for (index, (tab, _)) in JOURNAL_TABS.iter().enumerate() {
+            if let Some(button) = self
+                .ui
+                .in_game_screens
+                .get_mut(screen)
+                .and_then(|sheet| sheet.widget_mut(tab))
+            {
+                crate::logic::screens::set_static_state(button, usize::from(index == page));
+            }
+        }
+    }
+
+    /// Четыре кнопки-стрелки — навигация по АКТИВНОМУ листу (раньше они всегда листали квестовый лог, хотя первая вкладка — database). Контракт команд один у всех листов ≙ `sub_58E9A0` (лист дневника) и слот 5 юнитов database (`sub_58FFA0` и братья).
+    fn journal_arrow_navigate(&mut self, widget: &str) {
+        // Живой прогон владельца подтвердил прочтение по виду стрелок: **up/down — ТЕМЫ** (up = следующая, down = предыдущая), **left/right — ЗАПИСИ** (left = предыдущая, right = следующая), зацикливание в пределах группы.
+        // Разведдок J-3 переворачивал оси по байтовому прочтению «коды 0/1 → `sub_593180` = выводчик ЗАПИСИ» (то же, что опровергнуто своп текстов выше): байтовый разбор 593180/591CE0 требует переразбора — ОТСТУПЛЕНИЕ.
+        match widget {
+            "up" => match self.ui.screen_page {
+                0 => self.database.navigate(1, 0, &self.level),
+                1 => self.journal.navigate(1, 0),
+                // `58EAF0`: код 0 — следующий канал (циклично).
+                crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(0),
                 _ => {}
-            }
-        }
-        if screen == "NavigationSheet" {
-            // Кнопки режима карты — `sub_471BB0`. Фаза 3 (отпускание): клик по УЖЕ зажатой кнопке только снимает её зажатие (`case 3`, ветка `flag != 0`) и НЕ переключает режим; клик по чужой гасит обе, зажимает свою и шлёт контроллеру (слот 2 = `sub_472980`) индекс 0/1.
-            // `usize::MAX` — «ни одна не зажата», состояние после клика по активной кнопке (байты +124/+132 = 0/0).
-            if let Some(mode) = ["localmap", "citymap"].iter().position(|n| *n == widget) {
-                if self.navigation.mode == mode {
-                    self.navigation.mode = usize::MAX;
-                    if let Some(button) = self
-                        .ui
-                        .in_game_screens
-                        .get_mut("NavigationSheet")
-                        .and_then(|sheet| sheet.widget_mut(widget))
-                    {
-                        crate::logic::screens::set_static_state(button, 0);
-                    }
-                    return;
-                }
-                self.navigation.mode = mode;
-                for (index, name) in ["localmap", "citymap"].iter().enumerate() {
-                    if let Some(button) = self
-                        .ui
-                        .in_game_screens
-                        .get_mut("NavigationSheet")
-                        .and_then(|sheet| sheet.widget_mut(name))
-                    {
-                        crate::logic::screens::set_static_state(button, usize::from(index == mode));
-                    }
-                }
-                return;
-            }
-        }
-        if screen == "TradeScreen" {
-            if let Some(page) = TRADE_TABS.iter().position(|(tab, _)| *tab == widget) {
-                self.ui.screen_page = page;
-                self.trade.selected = 0;
-                for (index, (tab, _)) in TRADE_TABS.iter().enumerate() {
-                    if let Some(button) = self
-                        .ui
-                        .in_game_screens
-                        .get_mut(screen)
-                        .and_then(|sheet| sheet.widget_mut(tab))
-                    {
-                        crate::logic::screens::set_static_state(button, usize::from(index == page));
-                    }
-                }
-                return;
-            }
-            match widget {
-                "buy" => self.trade_buy(),
-                "sell" => self.trade_sell(),
-                "up_buy" => self.trade_page(true),
-                "down_buy" => self.trade_page(false),
-                // `RadiusHeroScroller`: `sub_572110` (`0x572110`) заполняет скроллер ПОЗИЦИЕЙ ТОРГОВЦА и радиусом `dword_710C18` = `0x40A00000` = `5.0f` — листаются не все, а стоящие у прилавка ([`Self::scroll_trade_hero`]).
-                "prev_hero" => self.scroll_trade_hero(false),
-                "next_hero" => self.scroll_trade_hero(true),
+            },
+            "down" => match self.ui.screen_page {
+                0 => self.database.navigate(-1, 0, &self.level),
+                1 => self.journal.navigate(-1, 0),
+                // Код 1 — предыдущий канал.
+                crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(1),
                 _ => {}
+            },
+            "left" => match self.ui.screen_page {
+                0 => self.database.navigate(0, -1, &self.level),
+                1 => self.journal.navigate(0, -1),
+                // NewsSheet: у 58EAF0 код 2 — своя семантика (предыдущая запись канала).
+                crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(2),
+                _ => {}
+            },
+            "right" => match self.ui.screen_page {
+                0 => self.database.navigate(0, 1, &self.level),
+                1 => self.journal.navigate(0, 1),
+                // NewsSheet: код 3 — следующая запись канала.
+                crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(3),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    /// Клик по строчке `*_update` экрана журнала: только если раздел прочитан (state 2), и только у листа новостей.
+    fn journal_update_line(&mut self, name: &str) {
+        let index = match name {
+            "database_update" => 0usize,
+            "journal_update" => 1,
+            _ => 2,
+        };
+        let read = self
+            .ui
+            .in_game_screens
+            .get("JournalScreen")
+            .and_then(|screen| screen.widget(name))
+            .is_some_and(|widget| match &widget.body {
+                crate::logic::interface::Body::Static(art) => art.state == 2,
+                _ => false,
+            });
+        if !read {
+            return;
+        }
+        match journal_active_sheet(self.ui.screen_page) {
+            // NewsSheet: слот 2 = `58EAF0` — навигация каналами/записями.
+            Some("NewsSheet") => match index {
+                0 => self.journal.news_navigate(0),
+                1 => self.journal.news_navigate(1),
+                // 58EAF0 код 2: предыдущая запись (прыжок по имени — `403F70`; порт сводит его к обходу канала).
+                _ => self.journal.news_navigate(2),
+            },
+            // JournalSheet/DatabaseSheet/NavigationSheet: чья функция стоит за «слотом 2 контроллера» их листов — вопрос того же мультинаследования JF_*, что K-4 (vtable 0x694F70 называет `58ED90` — операции редактора, для строчки «Посмотреть последнее обновление в Дневнике» бессмысленно; ABI дочитан не до конца) — не выдумывать: журнал отвечает только там, где контракт прочитан.
+            _ => {}
+        }
+    }
+
+    /// Виджеты листа navigation: кнопки режима карты.
+    fn handle_navigation_sheet_widget(&mut self, widget: &str) {
+        // Кнопки режима карты — `sub_471BB0`. Фаза 3 (отпускание): клик по УЖЕ зажатой кнопке только снимает её зажатие (`case 3`, ветка `flag != 0`) и НЕ переключает режим; клик по чужой гасит обе, зажимает свою и шлёт контроллеру (слот 2 = `sub_472980`) индекс 0/1.
+        // `usize::MAX` — «ни одна не зажата», состояние после клика по активной кнопке (байты +124/+132 = 0/0).
+        if let Some(mode) = ["localmap", "citymap"].iter().position(|n| *n == widget) {
+            if self.navigation.mode == mode {
+                self.navigation.mode = usize::MAX;
+                if let Some(button) = self
+                    .ui
+                    .in_game_screens
+                    .get_mut("NavigationSheet")
+                    .and_then(|sheet| sheet.widget_mut(widget))
+                {
+                    crate::logic::screens::set_static_state(button, 0);
+                }
+                return;
             }
+            self.navigation.mode = mode;
+            for (index, name) in ["localmap", "citymap"].iter().enumerate() {
+                if let Some(button) = self
+                    .ui
+                    .in_game_screens
+                    .get_mut("NavigationSheet")
+                    .and_then(|sheet| sheet.widget_mut(name))
+                {
+                    crate::logic::screens::set_static_state(button, usize::from(index == mode));
+                }
+            }
+        }
+    }
+
+    /// Виджеты экрана торговли: вкладки фильтров, `buy`/`sell`, листание предметов и героев.
+    fn handle_trade_screen_widget(&mut self, screen: &str, widget: &str) {
+        if let Some(page) = TRADE_TABS.iter().position(|(tab, _)| *tab == widget) {
+            self.ui.screen_page = page;
+            self.trade.selected = 0;
+            for (index, (tab, _)) in TRADE_TABS.iter().enumerate() {
+                if let Some(button) = self
+                    .ui
+                    .in_game_screens
+                    .get_mut(screen)
+                    .and_then(|sheet| sheet.widget_mut(tab))
+                {
+                    crate::logic::screens::set_static_state(button, usize::from(index == page));
+                }
+            }
+            return;
+        }
+        match widget {
+            "buy" => self.trade_buy(),
+            "sell" => self.trade_sell(),
+            "up_buy" => self.trade_page(true),
+            "down_buy" => self.trade_page(false),
+            // `RadiusHeroScroller`: `sub_572110` (`0x572110`) заполняет скроллер ПОЗИЦИЕЙ ТОРГОВЦА и радиусом `dword_710C18` = `0x40A00000` = `5.0f` — листаются не все, а стоящие у прилавка ([`Self::scroll_trade_hero`]).
+            "prev_hero" => self.scroll_trade_hero(false),
+            "next_hero" => self.scroll_trade_hero(true),
+            _ => {}
         }
     }
 
