@@ -2,13 +2,7 @@
 
 use super::*;
 
-/// Выдвижная лента. Три ступени `GameScreen::MessageWindow`:
-/// конструктор `sub_463200` оставляет окно утопленным (`f24 = f22`), первый же пост
-/// `sub_56E350` поднимает его на пол-окна (7 строк), правый столбик и `Num ±` ходят
-/// полушагами с клампами (`sub_464BA0`/`sub_4647A0`), а стрелки самого листа крутят текст
-/// ПОСТРОЧНО (`sub_465BD0`: `+220`, шаг 1). Новая строка прижимает читателя к свежим
-/// (`sub_464590`: `+220` с кодом 3) — сценарий владельца: после катсцены строка
-/// «Синдикат - Игрок - враги» вытеснялась из окна, стрелки листают её обратно.
+/// Выдвижная лента, три ступени `GameScreen::MessageWindow`: конструктор `sub_463200` оставляет окно утопленным (`f24 = f22`), первый пост `sub_56E350` поднимает его на пол-окна (7 строк), правый столбик и `Num ±` ходят полушагами с клампами (`sub_464BA0`/`sub_4647A0`), стрелки самого листа крутят текст ПОСТРОЧНО (`sub_465BD0`: `+220`, шаг 1). Новая строка прижимает читателя к свежим (`sub_464590`: `+220` с кодом 3): после катсцены строка «Синдикат - Игрок - враги» вытеснялась из окна, стрелки листают её обратно.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_message_pane_draws_out_walks_two_steps_and_scrolls_by_line() {
@@ -17,16 +11,14 @@ fn the_message_pane_draws_out_walks_two_steps_and_scrolls_by_line() {
     use crate::level::hud::HudAction;
     let window = |scene: &GameScene| -> Vec<String> { scene.debug_message_window().to_vec() };
 
-    // Утопленная лента показывает ничего — и первый же пост поднимает её на пол-окна.
+    // Утопленная лента показывает ничего; первый пост поднимает её на пол-окна.
     assert_eq!(scene.debug_message_extent(), "hidden");
     assert!(window(&scene).is_empty());
     for i in 0..20 {
         scene.post_message(format!("строка {i}"));
     }
     assert_eq!(scene.debug_message_extent(), "half");
-    // Полёт `sub_467620`: 132 px / 144.96 px/s ≈ 0.91 c. Кадр прогона — 50 мс
-    // (7.248 px/кадр): первый кадр — начало пути (лист ещё почти утоплен), после 19
-    // кадров — полная пол-лента.
+    // Полёт `sub_467620`: 132 px / 144.96 px/s ≈ 0.91 c. Кадр прогона — 50 мс (7.248 px/кадр): первый кадр — начало пути (лист почти утоплен), после 19 кадров — полная пол-лента.
     assert_eq!(scene.debug_message_extent_px(), 0, "лёт ещё не начался");
     kdr112_run_frames(&mut scene, 1);
     assert!(
@@ -109,8 +101,7 @@ fn the_message_pane_draws_out_walks_two_steps_and_scrolls_by_line() {
     );
 }
 
-/// Точка, где HUD отвечает `HudHit::Monitor(panel)` — тот же «сначала разложи, потом скан»,
-/// что и [`Self::find_widget_point`].
+/// Точка, где HUD отвечает `HudHit::Monitor(panel)` — тот же «сначала разложи, потом скан», что у [`Self::find_widget_point`].
 fn find_monitor_point(hud: &crate::level::hud::Hud, panel: usize) -> Option<(i32, i32)> {
     let mut point = None;
     'scan: for y in (0..600).step_by(4) {
@@ -125,10 +116,7 @@ fn find_monitor_point(hud: &crate::level::hud::Hud, panel: usize) -> Option<(i32
     point
 }
 
-/// `sub_4654D0` код 2 (отпускание ПКМ, `0x70DA64`) → `sub_56E0A0` case 2 → `sub_550850`:
-/// отпущенная над ПАНЕЛЬЮ БОЙЦА правая кнопка открывает инвентарь ЭТОГО бойца. Выделение
-/// порт меняет сам (инвентарь порта привязан к выделенному) — см. док
-/// [`GameScene::handle_hud_right_click`].
+/// `sub_4654D0` код 2 (отпускание ПКМ, `0x70DA64`) → `sub_56E0A0` case 2 → `sub_550850`: отпущенная над ПАНЕЛЬЮ БОЙЦА правая кнопка открывает инвентарь ЭТОГО бойца. Выделение порт меняет сам (инвентарь порта привязан к выделенному), см. [`GameScene::handle_hud_right_click`].
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
@@ -139,8 +127,7 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
         "h_house must put a body in the squad stack"
     );
     let target = rows[0].body;
-    // Снять выделение Esc-каскадом: панель обязана открыть инвентарь ИМЕННО своего бойца,
-    // а не того, кто был выделен до клика (его просто нет).
+    // Выделение снято Esc-каскадом: панель обязана открыть инвентарь ИМЕННО своего бойца, а не того, кто был выделен до клика (его просто нет).
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -171,18 +158,7 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
     );
 }
 
-/// ⛔ B3 review fix: a camera key held when the menu opens must not stick.
-///
-/// The overlay swallows both edges of every key (`Self::pump_ingame_menu`), so the `Released`
-/// edge of a key that was already down when `M` was pressed never reached `PressedKeys::set` --
-/// and [`GameScene::drive_camera_input`] runs ABOVE the pause in [`GpuScene::tick`]. The camera
-/// therefore drove for as long as the menu was up and went on driving after it closed, until
-/// the player pressed and released that same key again. [`GameScene::open_ingame_menu`] now
-/// drops the held set, which is what the original gets for free from DirectInput's own live
-/// `byte_70DC88`.
-///
-/// Both sides are measured: the very same key sequence without a menu really does move the
-/// camera, so a green test here cannot mean "the camera never moves at all".
+/// Зажатая клавиша камеры при открытии меню не залипает. Оверлей съедает оба ребра каждой клавиши (`Self::pump_ingame_menu`), поэтому ребро `Released` клавиши, уже зажатой к моменту `M`, не доходило до `PressedKeys::set`, а [`GameScene::drive_camera_input`] идёт ВЫШЕ паузы в [`GpuScene::tick`]: камера ехала, пока меню открыто, и после закрытия — до повторного нажатия и отпускания той же клавиши. [`GameScene::open_ingame_menu`] теперь сбрасывает зажатое — то, что оригинал получает даром от живого `byte_70DC88` DirectInput. Меряются обе стороны: та же последовательность без меню камеру действительно двигает, так что зелёный тест не может означать «камера не движется вовсе».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
@@ -191,30 +167,13 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.frame_size = (800, 600);
-    // Dead centre: the edge scroll is a second, independent way for the camera to move
-    // (`camera_input::camera_commands` step 3) and it must not be what this test measures.
+    // Ровно по центру: краевой скролл — второй, независимый способ движения камеры (`camera_input::camera_commands` шаг 3), и мерить нужно не его.
     scene.cursor_screen = Some((400.0, 300.0));
     let frame = Duration::from_millis(16);
 
-    // The opening camera move (`squad_introduced`) is a FLIGHT (`Cameraman::MoveTo`, 0.2 s), so
-    // it takes more than one frame to land.
-    //
-    // D2: it is no longer the only thing moving this camera. `h_house` is the map the shipped
-    // campaign opens on, and `__sys.act:45`'s `first_scene_act` really drives the view now — two
-    // `camfocus` flights of 0.5 s each and a `camfollow`, spread over ~2.5 s of scripted time.
-    // "Idle" therefore means "the act queue has run dry AND nothing is in the air", not "40
-    // frames have passed"; waiting a fixed number of frames instead would make this test a
-    // stopwatch race against the campaign.
-    //
-    // D1 raised the bound from 1200 to 4000, and the number is MEASURED, not guessed: with
-    // `run`/`runz` finally walking bodies instead of finishing instantly, the opening scene
-    // settles after 1610 frames (16 ms each, so ~26 s of scripted time -- three runs plus
-    // `wait(1) + wait(1) + wait(3)`). 1200 cut it off mid-walk. The bound stays finite on
-    // purpose: it is what turns "the scene hangs" into a failure instead of a hang.
-    //
-    // E1 добавила сюда нажатие: сцена теперь ГОВОРИТ, и каждая реплика ждёт игрока
-    // (`PoL::SayAct` не возвращается из своего `update`, пока открыто окно). Без этого цикл
-    // упирался бы в первую же реплику — что и есть доказательство, что окно работает.
+    // Открывающее движение камеры (`squad_introduced`) — ПОЛЁТ (`Cameraman::MoveTo`, 0.2 с), на один кадр не садится. Кроме него вид двигает `first_scene_act` из `__sys.act:45` на `h_house` (кампания открывается на этой карте): два `camfocus` по 0.5 с и `camfollow` на ~2.5 с скриптового времени. «Покой» значит «очередь актов пуста И ничего не в воздухе», а не «прошло 40 кадров» (фиксированное число кадров сделало бы тест гонкой с кампанией).
+    // Граница 4000 кадров ИЗМЕРЕНА: когда `run`/`runz` стали ходить телами, вступительная сцена успокаивается за 1610 кадров (16 мс, ~26 с скриптового времени: три пробега плюс `wait(1) + wait(1) + wait(3)`); 1200 обрезало её посреди ходьбы. Граница конечна нарочно: так «сцена зависла» становится провалом, а не зависанием.
+    // Сцена ГОВОРИТ, и каждая реплика ждёт игрока (`PoL::SayAct` не возвращается из `update`, пока открыто окно): цикл подтверждает нажатие, иначе упёрся бы в первую же реплику — что и доказывает, что окно работает.
     for _ in 0..4000 {
         scene.tick(frame, &mut ctx);
         if scene.say_line().is_some() {
@@ -238,7 +197,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
         "an idle level must not move its own camera -- otherwise nothing below measures keys"
     );
 
-    // Side one: with no menu in the way the key drives the camera, and releasing it stops.
+    // Сторона один: без меню клавиша двигает камеру, отпускание останавливает.
     scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
     scene.tick(frame, &mut ctx);
     let driven = scene.camera.pose();
@@ -247,7 +206,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     scene.tick(frame, &mut ctx);
     assert_eq!(scene.camera.pose(), driven, "the release must stop the pan");
 
-    // Side two: the same key, held across the menu opening.
+    // Сторона два: та же клавиша, зажатая через открытие меню.
     scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
     scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
     assert!(scene.options.is_some(), "`M` opens the menu");
@@ -260,8 +219,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
         "the camera must not drive while the menu is up"
     );
 
-    // The release lands on the overlay and is swallowed -- exactly what used to leave the key
-    // latched. Then `Esc` closes the menu and the level is live again.
+    // Отпускание попадает на оверлей и съедается — это и оставляло клавишу залипшей. Затем `Esc` закрывает меню, и уровень снова живой.
     scene.on_event(key_event(KeyCode::ArrowUp, false), &mut ctx);
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert!(scene.options.is_none(), "`Esc` closes the menu");
@@ -273,7 +231,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
         after_close,
         "...and must not drive after it closes either"
     );
-    // ...and the level is not simply frozen: a fresh press still works.
+    // Уровень не просто заморожен: новое нажатие работает.
     scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
     scene.tick(frame, &mut ctx);
     assert_ne!(
@@ -283,35 +241,24 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     );
 }
 
-/// **The pause**, measured on two independent counters and on both sides.
-///
-/// * [`GameScene::clock_seconds`] ≙ `dword_70D960`, the accumulator every animation, effect and
-///   halo samples;
-/// * [`GameScene::turn_counter`], bumped once per `TurnEvent::Started`, i.e. once per turn the
-///   ring hands on. With `autoturn` the player's turn is returned every frame, so a running
-///   level cycles turns as fast as it ticks — and a paused one cannot cycle at all. That is
-///   literally what `FormMgr::pump` reports upward as `*out = 0`, «ход не завершён».
+/// Пауза на двух независимых счётчиках и с обеих сторон: [`GameScene::clock_seconds`] ≙ `dword_70D960` (накопитель, по которому сэмплируются все анимации, эффекты и ореолы) и [`GameScene::turn_counter`] (растёт на каждый `TurnEvent::Started`, то есть на каждый отданный кольцом ход). С `autoturn` ход игрока возвращается каждый кадр, бегущий уровень гоняет ходы со скоростью тика, а на паузе не может вовсе — это и есть `*out = 0` у `FormMgr::pump`, «ход не завершён».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
-    // Пауза меню меряется на пустой очереди — иначе после закрытия меню гейт
-    // хода держал бы кольцо до конца вступительной сцены ([`install_triggerless_campaign`]).
+    // Пауза меню меряется на пустой очереди: иначе после закрытия меню гейт хода держал бы кольцо до конца вступительной сцены ([`install_triggerless_campaign`]).
     install_triggerless_campaign();
     let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.set_clock_seconds(0.0);
-    // ⚠️ Opened BEFORE `autoturn` is switched on, on purpose: `autoturn` hands the player's turn
-    // straight to a computer side, and a computer turn raises the hidden-movement curtain --
-    // over which `open_ingame_menu` deliberately refuses to open at all.
+    // Открывается ДО включения `autoturn` нарочно: `autoturn` отдаёт ход игрока компьютерной стороне, а компьютерный ход поднимает занавес скрытого движения, над которым `open_ingame_menu` не открывается вовсе.
     scene.open_ingame_menu();
     assert!(scene.options.is_some());
     scene.autoturn = true;
     let frozen_turns = scene.turn_counter;
 
-    // Paused: neither counter moves, however many frames go by -- and the scene still asks to
-    // be drawn, because the world around the 471×420 frame keeps rendering.
+    // Пауза: ни один счётчик не движется, сколько бы кадров ни прошло, а сцена всё равно просит перерисовку — мир вокруг рамки 471×420 продолжает рендериться.
     for _ in 0..4 {
         assert!(matches!(
             scene.tick(Duration::from_millis(250), &mut ctx),
@@ -322,7 +269,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     assert_ne!(scene.clock_seconds, 1.0, "four 250 ms frames went nowhere");
     assert_eq!(scene.turn_counter, frozen_turns);
 
-    // ...and closing it starts both again, from exactly where they stopped.
+    // Закрытие запускает оба снова ровно с того места, где они стояли.
     scene.close_ingame_menu();
     assert!(matches!(
         scene.tick(Duration::from_millis(250), &mut ctx),
@@ -335,7 +282,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     );
 }
 
-/// `back` (`+120`) is `controller->slot1()` and nothing else: the level comes back, unchanged.
+/// `back` (`+120`) — это `controller->slot1()` и ничего больше: уровень возвращается без изменений.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_back_button_closes_the_menu_and_returns_to_the_level() {
@@ -353,15 +300,7 @@ fn the_back_button_closes_the_menu_and_returns_to_the_level() {
     assert_eq!(scene.level_name, "h_house", "and stays on the level");
 }
 
-/// ⛔ **P0**: the same `back`, driven the way a HAND drives it — the cursor moves between the
-/// press and the release.
-///
-/// [`click_interface`] above pokes `cursor_screen` and sends the two button edges with nothing
-/// in between, which is a gesture no player can make: a real mouse always reports a
-/// `CursorPosition` or two while the button is down. That path used to hand the dialog a
-/// hard-coded "button up" (`OptionsScreenView::on_mouse_move(x, y)`), which dropped the pressed
-/// button back to `Hover` — and `Hotspot::on_release` fires out of `Pressed` alone. Result: in
-/// the shipped build NOTHING in this menu could be clicked, while every test here stayed green.
+/// Тот же `back`, но как ведёт РУКА: курсор двигается между нажатием и отпусканием. [`click_interface`] выше ставит `cursor_screen` и шлёт два ребра кнопки без промежутка — жест, которого игрок сделать не может: реальная мышь всегда шлёт `CursorPosition` пару раз, пока кнопка зажата. Этот путь отдавал диалогу зашитое «кнопка поднята» (`OptionsScreenView::on_mouse_move(x, y)`), оно роняло нажатую кнопку в `Hover`, а `Hotspot::on_release` срабатывает только из `Pressed`: в шипнутой сборке в меню нельзя было кликнуть НИЧЕГО, а все тесты оставались зелёными.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
@@ -390,7 +329,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
             .any_button_held(),
         "the press reached the dialog"
     );
-    // The tremor: one physical pixel, button still down.
+    // Дрожь: один физический пиксель, кнопка зажата.
     scene.on_event(at(x + 1, y), &mut ctx);
     assert!(
         scene
@@ -410,19 +349,13 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
     assert_eq!(scene.level_name, "h_house", "and stays on the level");
 }
 
-/// B3/1b: `M` → drag a slider → `back` → `M` again shows the slider WHERE IT WAS DRAGGED.
-///
-/// `sub_465160` builds the child dialog once ("create if needed") and `back` is
-/// `controller->slot1()`, which sets `active := false` and does nothing else — no `Apply`, no
-/// `Revert`, `dirtyNew` still standing. The port used
-/// to drop the whole object on close, so every unapplied edit, the open tab and the chosen tip
-/// of the day died with it.
+/// `M` → тянем слайдер → `back` → `M` снова показывает слайдер ТАМ, ГДЕ ЕГО ПОТЯНУЛИ: `sub_465160` строит дочерний диалог один раз («создать, если нужно»), `back` — `controller->slot1()`, который ставит `active := false` и ничего больше (ни `Apply`, ни `Revert`, `dirtyNew` остаётся). Порт ронял весь объект при закрытии, и каждая неприменённая правка, открытая вкладка и выбранный совет дня умирали вместе с ним.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
     let mut scene = real_h_house();
     scene.open_ingame_menu();
-    // `marks` (record 0) is a checkbox on the tab the dialog opens on; flip it without `ok`.
+    // `marks` (запись 0) — чекбокс на вкладке, на которой диалог открывается; переключаем без `ok`.
     let rect = scene
         .options
         .as_ref()
@@ -465,8 +398,7 @@ fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
     );
 }
 
-/// The other side of the same rule: a press dragged OFF `back` and released elsewhere closes
-/// nothing. The fix must not turn "the mouse left the button" into a click.
+/// Обратная сторона правила: нажатие, УВЕДЁННОЕ с `back` и отпущенное в другом месте, ничего не закрывает — «мышь ушла с кнопки» не должна становиться кликом.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_press_dragged_off_the_back_button_closes_nothing() {
@@ -481,7 +413,7 @@ fn a_press_dragged_off_the_back_button_closes_nothing() {
     };
     scene.on_event(at(BACK_BUTTON.0, BACK_BUTTON.1), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
-    // The dialog's own top-left corner: inside the frame, on no button at all.
+    // Собственный левый верхний угол диалога: внутри рамки, ни на одной кнопке.
     scene.on_event(at(170, 96), &mut ctx);
     scene.on_event(mouse_event(false), &mut ctx);
     let menu_state = if scene.options.is_some() {
@@ -495,7 +427,7 @@ fn a_press_dragged_off_the_back_button_closes_nothing() {
     );
 }
 
-/// The question box reached through the level, with the same tremor: «нет» still answers.
+/// Вопрос, достигнутый через уровень, с той же дрожью: «нет» всё ещё отвечает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
@@ -523,8 +455,7 @@ fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
     assert_eq!(scene.level_name, "h_house");
 }
 
-/// `exit` (`+116`) asks first. Three separate checks: the question appears, `no` puts the
-/// player back in the menu with the level intact, `yes` leaves.
+/// `exit` (`+116`) спрашивает сначала. Три отдельные проверки: вопрос появляется, `no` возвращает игрока в меню с целым уровнем, `yes` уходит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_exit_button_asks_before_it_leaves_the_level() {
@@ -534,21 +465,21 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
     let mut ctx = silent_ctx(&sound, &text);
     scene.open_ingame_menu();
 
-    // 1. `exit` raises the question and leaves everything else where it was.
+    // 1. `exit` поднимает вопрос и оставляет всё остальное на месте.
     let command = click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(scene.question.is_some(), "`exit` asks mm_exitfromgame");
     assert!(scene.options.is_some(), "the menu is still underneath");
     assert_eq!(scene.level_name, "h_house");
 
-    // 2. `no` dismisses the question and hands the mouse back to the menu.
+    // 2. `no` снимает вопрос и возвращает мышь меню.
     let command = click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(scene.question.is_none(), "`no` dismisses the question");
     assert!(scene.options.is_some(), "...and leaves the menu open");
     assert_eq!(scene.level_name, "h_house", "the level was not left");
 
-    // 3. `yes` is the only thing in the whole level that leaves it.
+    // 3. `yes` — единственное, что уходит с уровня вовсе.
     click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
     assert!(scene.question.is_some());
     let command = click_interface(&mut scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
@@ -560,10 +491,7 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
     assert!(scene.question.is_none());
 }
 
-/// ⌨️ Второе место подъёма того же вопроса — подтверждение выхода из игры — обязано слушать
-/// `Y`/`N` ровно так же, как переход на уровень. **[ДИЗ]** `sub_477370`, слот 37 vtable
-/// `0x687C24`: `Y` (DIK `0x15`) пишет `+0x60 = 1`, `N` (DIK `0x31`) — `+0x60 = 0`, и только
-/// затем форма просит закрыться (`0x4773A7 cmp [esi+0x60], -1`).
+/// Второе место подъёма того же вопроса — подтверждение выхода из игры — слушает `Y`/`N` так же, как переход на уровень. [ДИЗ] `sub_477370`, слот 37 vtable `0x687C24`: `Y` (DIK `0x15`) пишет `+0x60 = 1`, `N` (DIK `0x31`) — `+0x60 = 0`, и лишь затем форма просит закрыться (`0x4773A7 cmp [esi+0x60], -1`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_menu_question_answers_to_y_and_n() {
@@ -573,12 +501,10 @@ fn the_menu_question_answers_to_y_and_n() {
     let mut ctx = silent_ctx(&sound, &text);
     scene.open_ingame_menu();
 
-    // 1. `N` -- вопрос снят, меню под ним осталось, уровень цел.
+    // 1. `N`: вопрос снят, меню осталось, уровень цел.
     click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
     assert!(scene.question.is_some(), "`exit` asks mm_exitfromgame");
-    // ⛔ Тот же сторож, что и у вопроса о переходе: два `cmp byte ptr` -- две клавиши.
-    // `Esc` в этой точке особенно важен: без вопроса он ЗАКРЫВАЕТ меню, а под вопросом обязан
-    // не делать ничего.
+    // Тот же сторож, что у вопроса о переходе: два `cmp byte ptr` — две клавиши. `Esc` здесь особенно важен: без вопроса он ЗАКРЫВАЕТ меню, а под вопросом не должен делать ничего.
     for code in [
         KeyCode::Enter,
         KeyCode::Escape,
@@ -599,7 +525,7 @@ fn the_menu_question_answers_to_y_and_n() {
     assert!(scene.options.is_some(), "...и меню осталось открытым");
     assert_eq!(scene.level_name, "h_house");
 
-    // 2. `Y` -- ровно то же, что клик по `yes`: `OptionsScreen+160 := 1`, уровень снесён.
+    // 2. `Y` — то же, что клик по `yes`: `OptionsScreen+160 := 1`, уровень снесён.
     click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
     assert!(scene.question.is_some());
     let command = scene.on_event(key_event(KeyCode::KeyY, true), &mut ctx);
@@ -611,9 +537,7 @@ fn the_menu_question_answers_to_y_and_n() {
     assert!(scene.question.is_none());
 }
 
-/// ≙ `sub_466610(gameScreen, 8, 1)` on open and `(…, 8, 0)` on close. Index 8 is
-/// [`crate::level::hud::MENU_BUTTON`], and [`crate::level::hud::BUTTONS`]`[8]` really is the
-/// `menu`/`menu_hot` pair.
+/// ≙ `sub_466610(gameScreen, 8, 1)` при открытии и `(…, 8, 0)` при закрытии. Индекс 8 — [`crate::level::hud::MENU_BUTTON`], и [`crate::level::hud::BUTTONS`]`[8]` действительно пара `menu`/`menu_hot`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_huds_menu_button_lights_while_the_menu_is_open() {
@@ -633,7 +557,7 @@ fn the_huds_menu_button_lights_while_the_menu_is_open() {
 
     scene.open_ingame_menu();
     assert_eq!(lit(&scene), 1, "the menu button lights on open");
-    // ...and survives a whole frame of `Hud::sync`, whose deselect path drives toggle 8 down.
+    // Переживает целый кадр `Hud::sync`, чей путь снятия выделения гасит переключатель 8.
     let _ = scene.interface_overlay(800, 600);
     assert_eq!(lit(&scene), 1, "`sync` must not put the light out");
 
@@ -643,8 +567,7 @@ fn the_huds_menu_button_lights_while_the_menu_is_open() {
     assert_eq!(lit(&scene), 0);
 }
 
-/// The `TipOfTheDay` panel: mode 1 opens on it, its text comes from the shipped `Tips.txt`,
-/// and it really reaches the frame as glyph quads inside its own region.
+/// Панель `TipOfTheDay`: режим 1 открывается на ней, текст берётся из шипнутого `Tips.txt` и реально попадает в кадр глиф-квадами внутри её региона.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
@@ -652,8 +575,7 @@ fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
     scene.open_ingame_menu();
     let frame = scene.interface_overlay(800, 600);
 
-    // `TipOfTheDay.txt`'s `tip` widget is `65,78,407,366`; plus the dialog's `(164, 90)` that
-    // is `229,168 .. 571,456`.
+    // Виджет `tip` в `TipOfTheDay.txt` — `65,78,407,366`; с `(164, 90)` диалога это `229,168 .. 571,456`.
     let region = [229, 168, 571, 456];
     let glyphs: Vec<&crate::level::ui::UiQuad> = frame
         .quads
@@ -671,12 +593,9 @@ fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
         "the first shipped tip is 219 characters -- got {} glyph quads in the tip box",
         glyphs.len()
     );
-    // ⛔ The count above is also what proves `mila_s` was loaded at all: a face `UiResources`
-    // does not have makes `UiBuilder::styled_text` record it in `missing` and emit NOTHING, so
-    // an unloaded font shows up here as zero glyphs rather than as wrong-looking text.
-    // Green, `65280` -> `(0, 1, 0)`.
+    // Число выше заодно доказывает, что `mila_s` вообще загружен: гарнитуры, которой нет в `UiResources`, `UiBuilder::styled_text` записывает в `missing` и НИЧЕГО не рисует, так что незагруженный шрифт виден как ноль глифов, а не как странный текст. Зелёный: `65280` → `(0, 1, 0)`.
     assert_eq!(glyphs[0].color, [0.0, 1.0, 0.0, 1.0]);
-    // ...and the text really is the shipped file's first record, not a placeholder.
+    // Текст — первая запись шипнутого файла, а не заглушка.
     let tips = crate::logic::tips::Tips::load(&scene.assets).expect("Tips.txt");
     assert_eq!(tips.len(), 22);
     assert!(tips
@@ -685,7 +604,7 @@ fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
         .starts_with("Если ваш персонаж"));
     assert_ne!(tips.get(0), Some("tip of the day"));
 
-    // The other side: with the menu closed nothing of the dialog is on the frame at all.
+    // Другая сторона: при закрытом меню на кадре нет ничего от диалога.
     scene.close_ingame_menu();
     let bare = scene.interface_overlay(800, 600);
     let in_box = bare
@@ -702,9 +621,7 @@ fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
     assert_eq!(in_box, 0, "nothing of the dialog survives closing it");
 }
 
-/// То же окно, но у ВТОРОГО модального слоя — внутриигрового меню
-/// ([`GameScene::pump_ingame_menu`]). Один дефект, два входа: без этого теста починка одного
-/// из них выглядела бы достаточной.
+/// То же окно у ВТОРОГО модального слоя — внутриигрового меню ([`GameScene::pump_ingame_menu`]): один дефект, два входа; без этого теста починка одного выглядела бы достаточной.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shift_release_under_the_ingame_menu_does_not_stick() {
@@ -714,7 +631,7 @@ fn a_shift_release_under_the_ingame_menu_does_not_stick() {
     let mut ctx = silent_ctx(&sound, &text);
     scene.frame_size = (800, 600);
 
-    // `M` (DIK `0x32`) -- меню поверх уровня.
+    // `M` (DIK `0x32`): меню поверх уровня.
     scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
     assert!(scene.options.is_some(), "`M` opens the in-game menu");
 
@@ -728,11 +645,9 @@ fn a_shift_release_under_the_ingame_menu_does_not_stick() {
     assert!(!scene.held_keys.shift);
 }
 
-// Журнал по кнопке J. Спека:
-// docs/superpowers/specs/2026-09-05-kdr82-journal-screen.md.
+// Журнал по кнопке J.
 
-/// Текст текстового виджета загруженного экрана — то, что [`Self::sync_in_game_screens`]
-/// положил в последний кадр.
+/// Текст текстового виджета загруженного экрана — то, что [`Self::sync_in_game_screens`] положил в последний кадр.
 fn screen_text(scene: &GameScene, screen: &str, widget: &str) -> String {
     use crate::logic::interface::Body;
     let body = &scene
@@ -784,12 +699,11 @@ fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.screens.current(), GameScreenState::Journal);
 
-    // Закрытие кнопкой `power` — тот же `open_screen(None)` ([`Self::handle_screen_widget`]):
-    // `power` — «выход из журнала» у оригинала, общий список кнопок закрытия экранов.
+    // Закрытие кнопкой `power` — тот же `open_screen(None)` ([`Self::handle_screen_widget`]): `power` — «выход из журнала» у оригинала, общий список кнопок закрытия экранов.
     scene.handle_screen_widget("JournalScreen", "power");
     assert_eq!(scene.screens.current(), GameScreenState::None);
 
-    // ...и Esc — первый шаг каскада отмен, закрытие открытого экрана.
+    // Esc — первый шаг каскада отмен, закрытие открытого экрана.
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.screens.current(), GameScreenState::Journal);
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
@@ -804,8 +718,7 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    // Прокачать кампанию: `strigger start_game` (`__sys.act`, контекст `h_house`) кладёт
-    // свои `addrec(...)` в журнал в первый же тик — по одному пумпу за кадр.
+    // Прокачать кампанию: `strigger start_game` (`__sys.act`, контекст `h_house`) кладёт свои `addrec(...)` в журнал в первый же тик, по одному пумпу за кадр.
     let frame = Duration::from_millis(16);
     for _ in 0..60 {
         scene.tick(frame, &mut ctx);
@@ -818,16 +731,12 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.screens.current(), GameScreenState::Journal);
-    // Вкладка `journal`: клик по кнопке-вкладке — как у игрока (J сам открывает новости,
-    // KDR-147 J1/591A70, поэтому вкладку выбирает клик).
+    // Вкладка `journal`: клик по кнопке-вкладке, как у игрока (J сам открывает новости, `591A70`, поэтому вкладку выбирает клик).
     scene.handle_screen_widget("JournalScreen", "journal");
     scene.frame_size = (800, 600);
     let _frame = scene.interface_overlay(800, 600);
 
-    // Восстановлено (живой прогон владельца 2026-09-21, своп волны J1
-    // снят): заголовок ТЕМЫ — в полосу `theme_name`, ТЕЛО записи — в широкое окно
-    // `content`; счётчик тем — в `theme_number`, счётчик записей в теме — в
-    // `entry_number`.
+    // Заголовок ТЕМЫ — в полосу `theme_name`, ТЕЛО записи — в широкое окно `content`; счётчик тем — в `theme_number`, записей в теме — в `entry_number`.
     assert_eq!(
         screen_text(&scene, "JournalSheet", "theme_number"),
         format!("01/{theme_count:02}")
@@ -848,8 +757,7 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     );
     assert_eq!(screen_text(&scene, "JournalSheet", "content"), themes[1].1);
 
-    // `down` — назад; `left`/`right` (записи) на единственной записи темы
-    // стоят на месте (модуль группы 1: любое смещение по кругу -- та же запись).
+    // `down` — назад; `left`/`right` на единственной записи темы стоят на месте (модуль группы 1: любое смещение по кругу — та же запись).
     scene.handle_screen_widget("JournalScreen", "down");
     scene.handle_screen_widget("JournalScreen", "left");
     scene.handle_screen_widget("JournalScreen", "right");
@@ -860,8 +768,7 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     );
     assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "01/01");
 
-    // Граница тем: up до конца, и ещё раз -- ЗАЦИКЛИВАНИЕ на первую
-    // (оригинал: seek к началу группы, sub_58CD00; кламп снят по ревью).
+    // Граница тем: up до конца и ещё раз — ЗАЦИКЛИВАНИЕ на первую (оригинал: seek к началу группы, `sub_58CD00`).
     for _ in 0..theme_count - 1 {
         scene.handle_screen_widget("JournalScreen", "up");
     }
@@ -882,18 +789,14 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
         "next за концом -- возврат на первую тему (цикл), не кламп"
     );
 
-    // Выбор переживает закрытие и повторное открытие: поля сериализуются с листом
-    // у оригинала (`sub_58E3C0`), `open_screen`'s сброс их не трогает; J, впрочем,
-    // открывает ЛИСТ НОВОСТЕЙ (591A70 код 4 безусловно), поэтому снова выбираем
-    // вкладку journal кликом.
+    // Выбор переживает закрытие и повторное открытие: поля сериализуются с листом у оригинала (`sub_58E3C0`), сброс `open_screen` их не трогает; J открывает ЛИСТ НОВОСТЕЙ (`591A70` код 4 безусловно), поэтому вкладку journal выбираем кликом снова.
     scene.handle_screen_widget("JournalScreen", "down");
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert_eq!(scene.screens.current(), GameScreenState::None);
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     scene.handle_screen_widget("JournalScreen", "journal");
     let _frame = scene.interface_overlay(800, 600);
-    // После цикла стоим на ПЕРВОЙ теме; `down` перед началом -- проход до
-    // КОНЦА группы (sub_58CD80): последняя тема.
+    // После цикла стоим на ПЕРВОЙ теме; `down` перед началом — проход до КОНЦА группы (`sub_58CD80`): последняя тема.
     assert_eq!(
         screen_text(&scene, "JournalSheet", "theme_number"),
         format!("{theme_count:02}/{theme_count:02}"),
@@ -904,9 +807,7 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_journal_shows_the_originals_blank_placeholders() {
-    // Пустой квестовый лог — кампания без триггеров (`install_triggerless_campaign`),
-    // поэтому `addrec`-ов нет и журнал обязан показать заглушки оригинала:
-    // пустые тексты и литерал `00/00` (хвост `sub_591CE0`).
+    // Пустой квестовый лог — кампания без триггеров (`install_triggerless_campaign`), `addrec`-ов нет: журнал показывает заглушки оригинала — пустые тексты и литерал `00/00` (хвост `sub_591CE0`).
     install_triggerless_campaign();
     let mut scene = real_h_house();
     let sound = SilentPlayer;
@@ -929,12 +830,7 @@ fn an_empty_journal_shows_the_originals_blank_placeholders() {
     assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "00/00");
 }
 
-/// (K-1, разведдок 2026-09-19 §4): конструктор `sub_46F210` прячет виджеты
-/// редактора (`theme_edit`/`content_edit`/`ok`/`cancel` — хвост 0046F210_sub:148-152,
-/// SetVisible(0) слотом 17), поэтому hit_test НЕ отдаёт их. До правки `content_edit`
-/// (тот же регион, что у `content`, позже по таблице) крал ВСЕ клики по тексту квеста
-/// — проба `docs/audit/probes/2026-09-19-journal-probe.rs` мерила это на живом
-/// JournalSheet; здесь тот же замер на загруженной сцене.
+/// Конструктор `sub_46F210` прячет виджеты редактора (`theme_edit`/`content_edit`/`ok`/`cancel` — хвост 0046F210_sub:148-152, SetVisible(0) слотом 17), поэтому hit_test их НЕ отдаёт. Раньше `content_edit` (тот же регион, что `content`, позже по таблице) крал ВСЕ клики по тексту квеста; здесь тот же замер на загруженной сцене.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_editor_widgets_are_hidden_and_do_not_steal_clicks() {
@@ -950,8 +846,7 @@ fn the_editor_widgets_are_hidden_and_do_not_steal_clicks() {
             "{name} скрыт конструктором (sub_46F210), а он visible"
         );
     }
-    // Центр `content` (113,134,599,422) в АВТОРСКИХ координатах листа — `Screen::hit_test`
-    // вычитает origin сам. hit_test обязан вернуть сам `content`, а не `content_edit`.
+    // Центр `content` (113,134,599,422) в АВТОРСКИХ координатах листа (`Screen::hit_test` вычитает origin сам): hit_test возвращает `content`, а не `content_edit`.
     let hit = sheet.hit_test(356, 278).expect("клик по тексту");
     assert_eq!(hit.name, "content", "клик берёт content, не content_edit");
     // И по полосе заголовка: `theme_name` (133,83,426,98), а не накрывающий её `theme_edit`.
@@ -962,11 +857,9 @@ fn the_editor_widgets_are_hidden_and_do_not_steal_clicks() {
     );
 }
 
-// ───────── Полный журнал: реестр знаний и вкладка database ─────────
+// Полный журнал: реестр знаний и вкладка database.
 
-/// Состояние ститика-кнопки (0 норма / 1 зажата / 2 погашена) — то, чем подсвечиваются
-/// под-вкладки листа DatabaseSheet (`sub_471260` = SetState 1 активной, 0 остальным;
-/// `sub_470E40` гасит пустую — SetState 2).
+/// Состояние статика-кнопки (0 норма / 1 зажата / 2 погашена) — то, чем подсвечиваются под-вкладки DatabaseSheet (`sub_471260` = SetState 1 активной, 0 остальным; `sub_470E40` гасит пустую — SetState 2).
 fn screen_static_state(scene: &GameScene, screen: &str, widget: &str) -> usize {
     use crate::logic::interface::Body;
     let body = &scene
@@ -987,11 +880,7 @@ fn item_count(scene: &GameScene, index: usize) -> usize {
     scene.body(index).inventory.iter_items().count()
 }
 
-/// `give(database_organization)` кладёт ДЕВЯТЬ организаций в реестр знаний (архив сил,
-/// `0x70F5C4`) — и НИ ОДНОГО предмета в инвентарь: `info(...)` вещи не создаёт
-/// (`[ДИЗ 0x53C890 case 11 → 0x53D3F0]`). Повторный give — дубль, реестр не растёт
-/// (`sub_56E5C0`: `Find` найден -> `jne` мимо вставки). Все записи приходят
-/// непрочитанными (бит 0 флагов = 1), свежая — в голове списка.
+/// `give(database_organization)` кладёт ДЕВЯТЬ организаций в реестр знаний (архив сил, `0x70F5C4`) и НИ ОДНОГО предмета в инвентарь: `info(...)` вещи не создаёт (`[ДИЗ 0x53C890 case 11 → 0x53D3F0]`). Повторный give — дубль, реестр не растёт (`sub_56E5C0`: `Find` найден → `jne` мимо вставки). Записи приходят непрочитанными (бит 0 флагов = 1), свежая — в голове списка.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn give_with_a_database_set_files_the_knowledge_registry() {
@@ -1043,11 +932,7 @@ fn give_with_a_database_set_files_the_knowledge_registry() {
     );
 }
 
-/// Вкладка database по J: архив сил непуст -> зажата под-вкладка forces (первая непустая
-/// юнит-вкладка, `sub_5913A0` при активации), карточка первой записи темы «Частные» —
-/// Бар «Красный глаз» (свежая запись в голове), показ гасит «непрочитано», стрелки
-/// листают темы (left/right) и записи (up/down) с зацикливанием, пустые под-вкладки
-/// погашены и не отвечают на клик.
+/// Вкладка database по J: архив сил непуст → зажата под-вкладка forces (первая непустая юнит-вкладка, `sub_5913A0` при активации), карточка первой записи темы «Частные» — Бар «Красный глаз» (свежая в голове), показ гасит «непрочитано», стрелки листают темы (left/right) и записи (up/down) с зацикливанием, пустые под-вкладки погашены и на клик не отвечают.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_database_tab_lists_the_collected_records_and_navigates_them() {
@@ -1060,13 +945,11 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.screens.current(), GameScreenState::Journal);
-    // J открывает лист НОВОСТЕЙ (591A70 код 4 безусловно); database —
-    // кликом вкладки, как у игрока.
+    // J открывает лист НОВОСТЕЙ (`591A70` код 4 безусловно); database — кликом вкладки, как у игрока.
     scene.handle_screen_widget("JournalScreen", "database");
     scene.frame_size = (800, 600);
     let _frame = scene.interface_overlay(800, 600);
-    // Первая НЕПУСТАЯ юнит-вкладка — forces (индекс 2); остальные погашены
-    // (state 2 = SetState от sub_470E40 при disable), forces зажата (state 1 = sub_471260).
+    // Первая НЕПУСТАЯ юнит-вкладка — forces (индекс 2); остальные погашены (state 2 = SetState от `sub_470E40` при disable), forces зажата (state 1 = `sub_471260`).
     assert_eq!(
         screen_static_state(&scene, "DatabaseSheet", "forces"),
         1,
@@ -1095,7 +978,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
             .enabled
     );
 
-    // Карточка первой записи первой темы: Частные -> свежая (red_eye).
+    // Карточка первой записи первой темы: Частные → свежая (red_eye).
     assert_eq!(
         screen_text(&scene, "DatabaseSheet", "name"),
         "Бар \"Красный глаз\"",
@@ -1128,8 +1011,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
         "показ записи гасит «непрочитано» (sub_590DB0)"
     );
 
-    // (восстановлено живым прогоном 2026-09-21): `up` — следующая тема
-    // «Правительственные», первая запись СБС (свежая в теме).
+    // `up` — следующая тема «Правительственные», первая запись СБС (свежая в теме).
     scene.handle_screen_widget("JournalScreen", "up");
     let _frame = scene.interface_overlay(800, 600);
     assert_eq!(
@@ -1162,7 +1044,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
         screen_text(&scene, "DatabaseSheet", "name"),
         "Служба Безопасности Системы (СБС)"
     );
-    // Пустая под-вкладка не отвечает на клик: активной остаётся forces.
+    // Пустая под-вкладка на клик не отвечает: активной остаётся forces.
     scene.handle_screen_widget("JournalScreen", "outfit");
     let _frame = scene.interface_overlay(800, 600);
     assert_eq!(
@@ -1172,15 +1054,13 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     );
 }
 
-/// Стрелки работают на АКТИВНЫЙ лист: пока открыта вкладка database, они листают реестр
-/// знаний и НЕ двигают выбор квестового лога (до этой правки порт всегда слал их в
-/// квестовый лог — расхождение, заметное сразу: вкладка database открывается первой).
+/// Стрелки работают на АКТИВНЫЙ лист: пока открыта вкладка database, они листают реестр знаний и НЕ двигают выбор квестового лога (порт раньше всегда слал их в квестовый лог — заметно сразу, вкладка database открывается первой).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_arrows_navigate_the_active_tab_only() {
     use crate::logic::screens::GameScreenState;
     let mut scene = real_h_house();
-    // Квестовый лог наполняется триггером start_game (__sys.act), реестр — give'ом.
+    // Квестовый лог наполняет триггер start_game (`__sys.act`), реестр — give.
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -1198,8 +1078,7 @@ fn the_arrows_navigate_the_active_tab_only() {
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.screens.current(), GameScreenState::Journal);
     scene.frame_size = (800, 600);
-    // J открывает НОВОСТИ, поэтому right/right уходят в news_navigate;
-    // вкладка database не выбрана — ни одна стрелка не двигала квестовый лог.
+    // J открывает НОВОСТИ, поэтому right/right уходят в news_navigate; вкладка database не выбрана — ни одна стрелка квестовый лог не двигала.
     scene.handle_screen_widget("JournalScreen", "right");
     scene.handle_screen_widget("JournalScreen", "right");
     let _frame = scene.interface_overlay(800, 600);
@@ -1217,8 +1096,7 @@ fn the_arrows_navigate_the_active_tab_only() {
     );
 }
 
-/// Инвентарная половина не тронута: give с обычным набором (weapon/ammo) кладёт предметы
-/// в рюкзак и НЕ пишет ничего в реестр знаний.
+/// Инвентарная половина не тронута: give с обычным набором (weapon/ammo) кладёт предметы в рюкзак и НЕ пишет ничего в реестр знаний.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_thing_give_writes_nothing_into_the_knowledge_registry() {
