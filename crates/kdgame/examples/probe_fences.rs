@@ -1,9 +1,6 @@
-//! Throwaway probe (delete once the "glowing fences" question is settled): for every draw whose
-//! material name matches a filter, reports how it is routed (basis vs placed object, folded vs
-//! general multipass, `$lightmap` present or not) and what the baked atlas actually gives it,
-//! sampled at each triangle's UV1 centroid.
+//! Одноразовый зонд (удалить, когда вопрос о «светящихся заборах» решён): для каждого draw, чьё имя материала подходит под фильтр, сообщает, как он направлен (basis или расставленный объект, свёрнутый или общий многопроход, есть ли `$lightmap`) и что ему реально даёт запечённый атлас, взятый в центроиде UV1 каждого треугольника.
 //!
-//! Usage: cargo run -p kdgame --example probe_fences --release -- <level> <name_substring>...
+//! Использование: `cargo run -p kdgame --example probe_fences --release -- <level> <name_substring>...`
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -18,7 +15,7 @@ fn luma(rgb: [f32; 3]) -> f32 {
     0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
 }
 
-/// Nearest-texel fetch with the same wrap the sampler uses.
+/// Выборка ближайшего текселя с той же адресацией, что у сэмплера.
 fn sample(atlas: &DecodedTexture, u: f32, v: f32) -> [f32; 3] {
     let wrap = |t: f32, n: u32| -> u32 {
         let n = n as f32;
@@ -65,7 +62,7 @@ fn main() {
         atlas.height
     );
 
-    // Whole-map baseline: what a lightmapped basis draw typically samples.
+    // Базовая линия по карте: что обычно сэмплирует лайтмапленный draw basis.
     let mut all: Vec<f32> = Vec::new();
     for draw in prepared.draws.iter() {
         let placed = draw.vertices.iter().all(|v| v.lm_uv == [0.0, 0.0]);
@@ -96,8 +93,7 @@ fn main() {
         all.len()
     );
 
-    // KDR_DEGENERATE=1 lists draws whose base UVs are all the same point: such a draw samples ONE
-    // texel across its whole geometry, which is a flat colour where the original shows a texture.
+    // KDR_DEGENERATE=1 перечисляет draw'ы, чьи базовые UV — одна точка: такой draw сэмплирует ОДИН тексель по всей геометрии, то есть плоский цвет там, где оригинал показывает текстуру.
     if std::env::var_os("KDR_DEGENERATE").is_some() {
         let mut tris = 0usize;
         let mut found = 0usize;
@@ -128,8 +124,7 @@ fn main() {
         return;
     }
 
-    // KDR_REGION="x0,x1,y0,y1" selects by WHERE a draw is instead of what it is called -- the only
-    // way to answer "what is that fence on the screenshot" without guessing from material names.
+    // KDR_REGION="x0,x1,y0,y1" выбирает по тому, ГДЕ стоит draw, а не как называется — единственный способ ответить «что это за забор на скриншоте», не гадая по именам материалов.
     let region: Option<[f32; 4]> = std::env::var("KDR_REGION").ok().and_then(|spec| {
         let v: Vec<f32> = spec
             .split(',')
@@ -140,8 +135,7 @@ fn main() {
 
     for (index, draw) in prepared.draws.iter().enumerate() {
         let name = draw.name.to_lowercase();
-        // Match the material name OR any stage's texture: a placed object is called `DynObj_3`,
-        // so its texture is the only thing that identifies it.
+        // Совпадение по имени материала ИЛИ по текстуре любой стадии: расставленный объект называется `DynObj_3`, так что его опознаёт только текстура.
         let textures: Vec<String> = draw
             .stages
             .iter()
@@ -216,8 +210,7 @@ fn main() {
             lo.x, lo.y, lo.z, hi.x, hi.y, hi.z
         );
         println!("  stages: {}", stages.join(" -> "));
-        // How many times the texture repeats across this draw: the thing that sets the on-screen
-        // texel frequency, hence the mip level the GPU picks.
+        // Сколько раз текстура повторяется по этому draw: то, что задаёт экранную частоту текселей, а значит, mip-уровень, который выберет GPU.
         let (mut u0, mut u1, mut v0, mut v1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
         for v in draw.vertices.iter() {
             u0 = u0.min(v.uv[0]);

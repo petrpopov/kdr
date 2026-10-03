@@ -1,7 +1,6 @@
-//! Mass-fire combat arithmetic against real shipped tables — hundreds of shots, dozens of
-//! grenade throws, and a ten-body blast — to surface balance numbers without launching the game.
+//! Массовая стрельба боевой арифметики по настоящим поставочным таблицам — сотни выстрелов, десятки бросков гранат и взрыв на десять тел, — чтобы выявить числа баланса без запуска игры.
 //!
-//! Usage: `cargo run -q -p kdgame --release --example combat_bench`
+//! Использование: `cargo run -q -p kdgame --release --example combat_bench`
 
 use std::path::PathBuf;
 
@@ -39,7 +38,7 @@ fn main() {
     let inv_load = unit_inv::load(&assets).expect("failed to load Scripts/pol/unit_inv.txt");
     let inv: &UnitInv = &inv_load.inv;
 
-    // ── Section 1: Shots ─────────────────────────────────────────────────────────────
+    // Раздел 1: выстрелы
     println!("== Section 1: Shots ==");
     println!(
         "{:<18} {:>4} {:>4} {:>5} {:>8} {:>5} {:>8} {:>8} {:>8} {:>5}",
@@ -56,9 +55,7 @@ fn main() {
     );
     println!("{}", "-".repeat(80));
 
-    // Every weapon is benched WITH a cartridge, matched on caliber the way the game's own loadouts
-    // do: the base damage slot is `weapon.basic + ammo.basic` and takes its TYPE from the ammo, so
-    // a bare weapon deals nothing at all and would bench as a row of zeroes.
+    // Каждое оружие испытывается С патроном, подобранным по калибру так, как делают собственные комплекты игры: базовый слот урона — `weapon.basic + ammo.basic` и берёт свой ТИП из патрона, так что голое оружие не наносит ничего и испытывалось бы строкой нулей.
     let weapons: Vec<_> = tables
         .weapons
         .iter()
@@ -113,7 +110,7 @@ fn main() {
                     Ok(resolved) => {
                         if resolved.hit {
                             hits += 1;
-                            // The whole block, not one slot: what the body actually lost.
+                            // Весь блок, а не один слот: что тело на самом деле потеряло.
                             if let Some(block) = resolved.damage {
                                 let dmg = block.health_lost;
                                 total_damage += dmg as i64;
@@ -127,7 +124,7 @@ fn main() {
                         total_shots += 1;
                     }
                     Err(_) => {
-                        // Mode unavailable or not enough MP — skip silently.
+                        // Режим недоступен или не хватает MP — пропускаем молча.
                     }
                 }
             }
@@ -157,18 +154,12 @@ fn main() {
         }
     }
 
-    // ── Section 2: Throws ────────────────────────────────────────────────────────────
+    // Раздел 2: броски
     println!();
     println!("== Section 2: Throws ==");
-    // `acc%` is the FORMULA's own chance and `scatter_r` the circle it leaves after shrinking it by
-    // `1 - acc/100`; `mean_miss` is how far the sample's landings actually fell from the aim point.
-    // The accuracy figure does NOT depend on the grenade at all
-    // (`grenade::throw_accuracy_percent` takes only the unit_inv constants, the thrower's dexterity
-    // and the distance), so every row at a given distance must show the SAME `acc%` — a table that
-    // showed only the observed spread would read as if grenades differed in accuracy.
+    // `acc%` — собственный шанс ФОРМУЛЫ, а `scatter_r` — круг, который она оставляет после сжатия на `1 - acc/100`; `mean_miss` — на сколько реально приземления выборки ушли от точки прицеливания. Точность от гранаты НЕ зависит вовсе (`grenade::throw_accuracy_percent` берёт только константы unit_inv, ловкость бросающего и дистанцию), поэтому каждая строка на данной дистанции должна показывать ОДИН И ТОТ ЖЕ `acc%` — таблица с одним наблюдаемым разбросом читалась бы так, будто гранаты различаются точностью.
     //
-    // There is no `on_aim%` column any more: a throw is not a pass/fail roll (see
-    // `blast::resolve_throw`), so "landed exactly on aim" only ever happens at 100% accuracy.
+    // Колонки `on_aim%` больше нет: бросок — не проход/провал, а разброс (см. `blast::resolve_throw`), так что «упала ровно в цель» бывает только при 100% точности.
     println!(
         "{:<20} {:>4} {:>10} {:>5} {:>10} {:>10} {:>10}",
         "grenade", "dist", "max_throw", "acc%", "scatter_r", "mean_miss", "max_miss"
@@ -208,7 +199,7 @@ fn main() {
                         total_throws += 1;
                     }
                     Err(_) => {
-                        // Out of range — skip.
+                        // Вне дальности — пропускаем.
                     }
                 }
             }
@@ -226,7 +217,7 @@ fn main() {
         }
     }
 
-    // ── Section 3: Explosions ────────────────────────────────────────────────────────
+    // Раздел 3: взрывы
     println!();
     println!("== Section 3: Explosions ==");
     println!(
@@ -276,7 +267,7 @@ fn main() {
         println!("All bodies inside the plateau (falloff == 1.0).");
     }
 
-    // ── Section 4: Summary ───────────────────────────────────────────────────────────
+    // Раздел 4: сводка
     println!();
     println!("== Section 4: Summary ==");
     println!("Total shots:  {total_shots}");
@@ -293,8 +284,7 @@ fn main() {
         println!("WARNING: no blast targets reached — check explosion::deliver.");
     }
 
-    // Two things a reader will otherwise misread off the tables above. Both are properties of the
-    // engine's own formulas, not of this bench, and both were confirmed by reading the numbers.
+    // Две вещи, которые читатель иначе неверно считает с таблиц выше. Обе — свойства собственных формул движка, а не этого стенда, и обе подтверждены чтением чисел.
     println!();
     println!("Notes:");
     println!(
@@ -314,8 +304,7 @@ fn main() {
     );
 }
 
-/// Compute the accuracy percentage for one weapon+distance combo, matching the shot pipeline
-/// exactly (used only for the printed `acc%` column, not for the hit/miss decision).
+/// Считает процент точности для одной пары оружие+дистанция, точно как конвейер выстрела (нужен только для печатной колонки `acc%`, не для решения попал/промахнулся).
 fn attack_accuracy_for_weapon(
     inv: &UnitInv,
     weapon: &kdgame::logic::items::WeaponInfo,

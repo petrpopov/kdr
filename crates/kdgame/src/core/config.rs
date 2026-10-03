@@ -190,7 +190,7 @@ pub struct VideoConfig {
     pub effects_quality: f32,
     /// `system.video.shadowrate`: минимум секунд между перестроениями силуэта тени персонажа
     /// (`level/shadow_pass.rs`); умолчание `0.1`. `sub_43D260` умножает период на 1.0/10.0/1000.0 по флагу
-    /// рендер-состояния владельца — не моделируется (`oracle/KNOWN_DIVERGENCES.md`).
+    /// рендер-состояния владельца — не моделируется.
     pub shadow_rate: f32,
 }
 

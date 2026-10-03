@@ -1,6 +1,6 @@
 //! Временный зонд: где на уровне лежит зона расстановки и куда порт сажает тела.
 //!
-//! Usage: `cargo run -q -p kdgame --example probe_spawn_zones -- <level> [phase]`
+//! Использование: `cargo run -q -p kdgame --example probe_spawn_zones -- <level> [phase]`
 
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;

@@ -655,7 +655,7 @@ impl Scene for MenuScene {
 
 /// Сопоставление имя кнопки -> действие формы ≙ слот 41 оригинала: `sub_476B40` для `MainMenu` (литералы `strcmp` задают написание каждого имени: сравнивается `"cinematic"` в единственном числе, множественного псевдонима нет), `sub_4769C0` для `GameMenu`.
 ///
-/// `None` делает виджет статической картинкой, поэтому каждая живая кнопка оригинала должна отображаться — включая `multiplayer`/`training` (ведут в никуда, но подсвечиваются и кликаются) и звучать: колонки `button_sound_*` идут в параллельный [`MenuScene::hotspot_sounds`] (`HotspotSounds::default()` в [`make_hotspot`] — контракт wav-путей skin_ui, оболочкой меню не используется). См. [`next_menu`] и `docs/audit/recon-menu-graph.md`.
+/// `None` делает виджет статической картинкой, поэтому каждая живая кнопка оригинала должна отображаться — включая `multiplayer`/`training` (ведут в никуда, но подсвечиваются и кликаются) и звучать: колонки `button_sound_*` идут в параллельный [`MenuScene::hotspot_sounds`] (`HotspotSounds::default()` в [`make_hotspot`] — контракт wav-путей skin_ui, оболочкой меню не используется). См. [`next_menu`].
 pub(super) fn action_for(screen: &str, name: &str) -> Option<MenuAction> {
     match screen {
         "MainMenu" => Some(match name {

@@ -1,14 +1,8 @@
-//! What every spawned body is holding, and what that does to its animations (M4 phase A).
+//! Что держит в руках каждое поставленное тело и что это делает с его анимациями.
 //!
-//! `examples/dump_spawn.rs` walks the spawn TABLE; this walks the placed POPULATION
-//! (`logic::spawn_runtime::populate_into`, both passes, exactly as `level::scene::load_population`
-//! runs them) and resolves each body's `hands` slot through `logic::hold`: which
-//! `species/*.txt` column it lands in, which `.SKIN` its prop would be drawn from, and whether
-//! that file actually ships.
+//! `examples/dump_spawn.rs` обходит ТАБЛИЦУ спавна; этот обходит поставленное НАСЕЛЕНИЕ (`logic::spawn_runtime::populate_into`, оба прохода, ровно как их гоняет `level::scene::load_population`) и разрешает слот `hands` каждого тела через `logic::hold`: в какую колонку `species/*.txt` он попадает, из какого `.SKIN` рисовался бы его предмет и поставляется ли этот файл вообще.
 //!
-//! Usage: `cargo run -q -p kdgame --release --example dump_hold [level]`
-//!   no arguments — corpus totals: class histogram, prop-skin resolution, data rot
-//!   level         — the same, plus one line per body that holds something
+//! Использование: `cargo run -q -p kdgame --release --example dump_hold [level]`: без аргументов — итоги корпуса (гистограмма классов, разрешение скинов предметов, гниль данных); с `level` — то же плюс строка на каждое тело, что-то держащее.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -25,9 +19,7 @@ use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
 use kdgame::shell::Assets;
 
-/// The highest campaign phase any shipped `Scripts/Spawn/*.txt` names, same sweep bound
-/// `tests/logic_population.rs` uses. This dump reports phase 0 (a fresh campaign), which is what
-/// `GameScene::load` runs with when no phase is given.
+/// Наибольшая фаза кампании, которую называет какой-либо поставочный `Scripts/Spawn/*.txt`, — тот же предел обхода, что у `tests/logic_population.rs`. Этот дамп сообщает фазу 0 (свежая кампания), с которой `GameScene::load` идёт, когда фаза не задана.
 const REPORTED_PHASE: i32 = 0;
 
 fn shipped_levels(base: &Path) -> Vec<String> {
@@ -52,7 +44,7 @@ fn shipped_levels(base: &Path) -> Vec<String> {
     levels
 }
 
-/// Both spawn passes of one level, sharing one `Occupancy` — `load_population`'s own sequence.
+/// Оба прохода спавна одного уровня с одним `Occupancy` — собственная последовательность `load_population`.
 fn population(assets: &Assets, people: &PeopleTables, level: &str) -> Vec<PlacedCharacter> {
     let Ok(grid_bytes) = assets.grid_bytes(level) else {
         return Vec::new();
@@ -65,9 +57,7 @@ fn population(assets: &Assets, people: &PeopleTables, level: &str) -> Vec<Placed
     };
     let mut rng = Lehmer::new(0xC0FF_EE42);
     let mut occupied = Occupancy::new(grid.hexes.len());
-    // ONE pass, at the campaign phase -- what `level::scene::load_population` runs. `-1` is the
-    // `spawnz` selector for empty-phase rows, not a level-load sentinel
-    // (`spawn_runtime::phase_matches`' own doc).
+    // ОДИН проход на фазе кампании — то, что гоняет `level::scene::load_population`. `-1` — селектор `spawnz` для строк пустой фазы, а не сентинель загрузки уровня (док `spawn_runtime::phase_matches`).
     let this_phase = populate_into(
         &table,
         &grid,
@@ -109,9 +99,7 @@ fn main() {
     let mut no_hold_model: BTreeMap<String, usize> = BTreeMap::new();
     let mut multi_item_hands = 0usize;
     let mut per_item: BTreeMap<String, usize> = BTreeMap::new();
-    // The real regression risk of switching column: the newly-selected `(SimpleStand, class,
-    // Stay)` cell may be blank in a species file where `Freehands` was not, or may name a clip
-    // that does not ship. Both are shipped-data faults, counted here rather than "fixed".
+    // Настоящий риск регрессии при смене колонки: вновь выбранная ячейка `(SimpleStand, class, Stay)` может быть пуста в файле вида, где `Freehands` не была, или называть клип, который не поставляется. Оба — дефекты поставочных данных, считаются здесь, а не «чинятся».
     let mut species_cache: BTreeMap<String, Option<Species>> = BTreeMap::new();
     let mut empty_cell: BTreeMap<String, usize> = BTreeMap::new();
     let mut missing_clip: BTreeMap<String, usize> = BTreeMap::new();
@@ -123,8 +111,7 @@ fn main() {
             let class = hold::weapon_class_of(&sets, &tables, &body);
             *classes.entry(class).or_default() += 1;
 
-            // Does this body's species actually have a `Stay` clip in the column it just moved
-            // into? (`resolve_idle_pools` falls back to `Lazy` when the cell is blank.)
+            // Есть ли у вида этого тела клип `Stay` в колонке, в которую оно только что перешло? (`resolve_idle_pools` откатывается на `Lazy`, когда ячейка пуста.)
             if let Some(person) = people.people.get(&body.person) {
                 let species = species_cache
                     .entry(person.animations.clone())
@@ -187,9 +174,7 @@ fn main() {
                 }
             }
             if only.is_some() {
-                // Position/facing are printed for exactly one reason: M4 phase B's held prop is a
-                // visual feature, and framing a camera on a body that actually carries a rifle
-                // needs to know where that body stands.
+                // Позиция/курс печатаются по одной причине: предмет в руке — визуальная возможность, а кадрировать камеру на тело, действительно несущее винтовку, нужно зная, где оно стоит.
                 println!(
                     "{:22} record {:3} at {:7.2},{:7.2},{:7.2} facing={:7.1}deg hands={:22} {:?} \
                      class={:?} skin={}",

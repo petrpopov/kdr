@@ -1,14 +1,8 @@
-//! "What material is under this pixel?" — unprojects a screen pixel through the level camera and
-//! reports every triangle the ray hits, nearest first, with the material that drew it.
+//! «Какой материал под этим пикселем?» — разворачивает экранный пиксель через камеру уровня и сообщает каждый треугольник, который задевает луч, от ближнего, с материалом, который его нарисовал.
 //!
-//! This exists because guessing is expensive: a whole round of window-brightness analysis was spent
-//! on `hhb2window_1shad` before an isolation render proved that material is not even in view. A
-//! ray answers the question exactly, sees THROUGH transparent surfaces (so a pane and the wall
-//! behind it are both reported), and needs no changes to the renderer.
+//! Существует потому, что гадать дорого: целый раунд анализа яркости окон ушёл на `hhb2window_1shad`, пока изолирующий рендер не доказал, что этого материала в кадре вообще нет. Луч отвечает точно, видит СКВОЗЬ прозрачные поверхности (стекло и стена за ним сообщаются обе) и не требует правок рендерера.
 //!
-//! Usage:
-//!   cargo run -p kdgame --example pick_material --release -- <level> x,y,z,yawDeg,pitchDeg \
-//!       <pixel_x> <pixel_y> [width height]
+//! Использование: `cargo run -p kdgame --example pick_material --release -- <level> x,y,z,yawDeg,pitchDeg <pixel_x> <pixel_y> [width height]`
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -18,8 +12,7 @@ use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::scene::GameScene;
 use kdgame::shell::assets::Assets;
 
-/// Möller–Trumbore, two-sided (the engine's device default is `D3DCULL_NONE`, and a pick must not
-/// miss a surface just because we are looking at its back).
+/// Möller–Trumbore, двусторонний (умолчание устройства в движке — `D3DCULL_NONE`, и выбор не должен промахнуться мимо поверхности лишь потому, что мы смотрим на её изнанку).
 fn ray_triangle(origin: Vec3, dir: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
     let edge1 = b - a;
     let edge2 = c - a;
@@ -71,7 +64,7 @@ fn main() {
             pitch_radians: parts[4].to_radians(),
         },
     );
-    // Unproject the pixel centre: NDC has +Y up, the framebuffer +Y down.
+    // Разворачиваем центр пикселя: у NDC +Y вверх, у фреймбуфера +Y вниз.
     let ndc_x = (px + 0.5) / width * 2.0 - 1.0;
     let ndc_y = 1.0 - (py + 0.5) / height * 2.0;
     let inverse = camera.view_projection_matrix(width / height).inverse();
@@ -85,9 +78,7 @@ fn main() {
     let dir = (far - near).normalize();
     println!("ray from {origin:?} dir {dir:?}  (pixel {px},{py} of {width}x{height})");
 
-    // KDR_FLOORS=ground matches the capture's own ground-floor-only view. Without it the ray hits
-    // the upper storey the frame does not draw, and reports a material that is not on screen --
-    // exactly the class of wrong answer this tool exists to prevent.
+    // KDR_FLOORS=ground совпадает с собственным видом захвата только по нижнему этажу. Без него луч попадает в верхний этаж, которого кадр не рисует, и сообщает материал, которого на экране нет, — ровно тот класс неверного ответа, который этот инструмент призван предотвращать.
     let ground_only = matches!(std::env::var("KDR_FLOORS").as_deref(), Ok("ground"));
 
     let mut hits: Vec<(f32, usize)> = Vec::new();

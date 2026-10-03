@@ -1,4 +1,4 @@
-//! Где на полосе загрузки стоит каждая фаза: `Scripts/loadprogress.txt` + `Scripts/progress.txt`. Ядро прогресса — чистая арифметика и два читателя данных; экран — `shell::loading_screen`, проводка эмиссий по шагам загрузчика — `level::scene`. Разбор оригинала: `docs/audit/recon-level-load-phases.md` (первая половина), `docs/audit/recon-logic-load-progress.md` (вторая), спека `docs/superpowers/specs/2026-08-15-loading-screen.md`.
+//! Где на полосе загрузки стоит каждая фаза: `Scripts/loadprogress.txt` + `Scripts/progress.txt`. Ядро прогресса — чистая арифметика и два читателя данных; экран — `shell::loading_screen`, проводка эмиссий по шагам загрузчика — `level::scene`.
 //!
 //! # Три вещи, которые легко переврать
 //!
@@ -42,7 +42,7 @@ pub enum LoadStage {
     Pass,
     /// `ld_loadlevelobj` — расстановка объектов из `.mllev`.
     Objects,
-    /// `ld_loadlevellght` — лайтмапы. Фаза УСЛОВНАЯ: блок под `if (sub_48F550("system.video.lightmaps"))`, при выключенных лайтмапах не эмитится (`docs/audit/recon-level-load-phases.md` §2, фаза E).
+    /// `ld_loadlevellght` — лайтмапы. Фаза УСЛОВНАЯ: блок под `if (sub_48F550("system.video.lightmaps"))`, при выключенных лайтмапах не эмитится.
     Lightmap,
     /// `ld_loadleveleff` — эффекты; диапазон чужой ([`LoadStage::range_index`]).
     Effects,

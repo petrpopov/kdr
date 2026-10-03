@@ -1,9 +1,6 @@
-//! Throwaway probe (delete once the "glowing fences" question is settled): where is the level
-//! bright according to its own data? Reports the brightest atlas-sampled basis triangles with their
-//! world positions and materials, plus every halo and particle placement, so a claim like "the
-//! fences glow in the original" can be checked against what the map actually contains near them.
+//! Одноразовый зонд (удалить, когда вопрос о «светящихся заборах» решён): где уровень ярок по его собственным данным? Сообщает самые яркие сэмплируемые атласом треугольники basis с их мировыми позициями и материалами, плюс каждое размещение ореола и частиц, чтобы утверждение вроде «заборы светятся в оригинале» можно было сверить с тем, что карта действительно содержит рядом с ними.
 //!
-//! Usage: cargo run -p kdgame --example probe_bright --release -- <level> [x0 x1 y0 y1]
+//! Использование: `cargo run -p kdgame --example probe_bright --release -- <level> [x0 x1 y0 y1]`
 
 use std::path::PathBuf;
 use std::rc::Rc;

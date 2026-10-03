@@ -1,14 +1,8 @@
-//! M7: what every spawned body would actually do if it pulled the trigger, on the SHIPPED tables.
+//! Что на самом деле сделало бы каждое поставленное тело, нажми оно на спуск, по ПОСТАВОЧНЫМ таблицам.
 //!
-//! This exists because of one lesson that cost the project a session: `cargo test` was green on
-//! 1100 tests and the emulator oracle matched the original bit for bit, and yet no weapon in the
-//! game dealt a single point of damage -- because the base damage slot was typed off the WEAPON
-//! instead of the CARTRIDGE, and every test fed the formula its inputs directly. Nothing that
-//! checks arithmetic can catch a wrong input. This walks the real path instead: spawn table ->
-//! `loadout::equip` -> `carried::carry` -> `carried::weapon_in_hands_with_ammo` ->
-//! `attack::resolve_shot`, exactly the chain the `X` key runs, minus the geometry.
+//! Существует из-за урока, стоившего проекту сессии: `cargo test` был зелёным на 1100 тестах, оракул эмулятора совпадал с оригиналом бит в бит, а ни одно оружие в игре не наносило ни единой единицы урона — потому что базовый слот урона типизировался по ОРУЖИЮ, а не по ПАТРОНУ, и каждый тест подавал формуле входы напрямую. Ничто, проверяющее арифметику, не поймает неверный вход. Здесь вместо этого идёт настоящий путь: таблица спавна -> `loadout::equip` -> `carried::carry` -> `carried::weapon_in_hands_with_ammo` -> `attack::resolve_shot`, ровно цепочка клавиши `X` без геометрии.
 //!
-//! Usage: `cargo run -q -p kdgame --release --example shot_live [level]` (default `h_house`)
+//! Использование: `cargo run -q -p kdgame --release --example shot_live [level]` (по умолчанию `h_house`)
 
 use std::path::PathBuf;
 
@@ -30,10 +24,9 @@ use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::logic::unit_inv;
 use kdgame::shell::Assets;
 
-/// Point blank, where the accuracy formula's cone gate short-circuits to 100% -- so every line
-/// below reports DAMAGE rather than the dice.
+/// Упор в упор, где конусный гейт формулы точности замыкается в 100% — так каждая строка ниже сообщает УРОН, а не кости.
 const DISTANCE: f32 = 2.0;
-/// `GameScene::load` runs a fresh campaign at phase 0.
+/// `GameScene::load` запускает свежую кампанию на фазе 0.
 const PHASE: i32 = 0;
 
 fn main() {
@@ -58,9 +51,7 @@ fn main() {
     let table = load_spawn_table(&assets, &level).expect("spawn table");
     let mut rng = Lehmer::new(0xC0FF_EE42);
     let mut occupied = Occupancy::new(grid.hexes.len());
-    // ONE pass, at the campaign phase -- what `level::scene::load_population` runs. `-1` is the
-    // `spawnz` selector for empty-phase rows, not a level-load sentinel
-    // (`spawn_runtime::phase_matches`' own doc).
+    // ОДИН проход на фазе кампании — то, что гоняет `level::scene::load_population`. `-1` — селектор `spawnz` для строк пустой фазы, а не сентинель загрузки уровня (док `spawn_runtime::phase_matches`).
     let this_phase = populate_into(&table, &grid, &people, PHASE, &mut rng, &mut occupied);
     let bodies: Vec<_> = this_phase
         .placed
@@ -87,8 +78,7 @@ fn main() {
         armed += 1;
         let person = people.people.get(&body.person);
 
-        // The target is this same body: whatever it wears and resists, shot at point blank. That
-        // keeps the line self-contained -- "if this body were shot by its own weapon".
+        // Цель — это же тело: что бы оно ни носило и чему бы ни сопротивлялось, стреляют упор в упор. Так строка самодостаточна: «если бы это тело застрелили из его же оружия».
         let armor = inventory
             .iter_group(Group::Body)
             .find_map(|(_, item): (usize, &Carried)| item.armor(&tables));

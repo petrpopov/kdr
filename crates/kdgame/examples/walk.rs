@@ -1,22 +1,8 @@
-//! b: offscreen before/after capture of a body actually walking a route --
-//! [`kdgame::logic::movement::MovingBody`] driven through the SAME code a real `CursorManager::Move`
-//! click uses (`GameScene::debug_start_move`/`debug_advance_movement`), with the resulting live
-//! position/facing fed to the GPU the same way `GameScene::render` itself does
-//! (`GpuLevel::set_character_transform_override`).
+//! Офлайн-захват «до/после» тела, действительно идущего по маршруту: [`kdgame::logic::movement::MovingBody`] ведётся тем же кодом, что настоящий клик `CursorManager::Move` (`GameScene::debug_start_move`/`debug_advance_movement`), а получившаяся живая позиция/курс подаются в GPU так же, как делает сам `GameScene::render` (`GpuLevel::set_character_transform_override`).
 //!
-//! Bypasses `GameScene`'s own `Scene`/`GpuScene` trait methods entirely (no window, no `SceneCtx`)
-//! and builds a FRESH `GpuLevel` for each capture (never reusing one across captures), the same
-//! "one self-contained `render` helper, called once per frame wanted" shape `examples/shoot.rs`
-//! already uses -- this file is deliberately ~70% identical to that one (device setup, readback,
-//! PNG encode, pose parsing); see that file's own doc for why a full merge was not attempted.
+//! Целиком обходит методы трейтов `Scene`/`GpuScene` у `GameScene` (ни окна, ни `SceneCtx`) и строит СВЕЖИЙ `GpuLevel` на каждый захват (никогда не переиспользуя между захватами) — та же форма «один самодостаточный помощник `render`, зовущийся раз на нужный кадр», что у `examples/shoot.rs`; файл намеренно ~70% идентичен тому (настройка устройства, чтение обратно, кодирование PNG, разбор позы), почему полное слияние не пробовали — см. док того файла.
 //!
-//! Usage:
-//!   cargo run -p kdgame --example walk --release -- <level> <x,y,z,yawDeg,pitchDeg> \
-//!       <out_prefix> <select_hex> <target_hex> [seconds] [width height]
-//!
-//! Writes `<out_prefix>_before.png` (the body at its spawn position, before the walk starts) and
-//! `<out_prefix>_after.png` (the SAME body after `seconds` of simulated walking -- possibly
-//! mid-route, possibly arrived, depending on the distance and the affordable MP budget).
+//! Использование: `cargo run -p kdgame --example walk --release -- <level> <x,y,z,yawDeg,pitchDeg> <out_prefix> <select_hex> <target_hex> [seconds] [width height]`. Пишет `<out_prefix>_before.png` (тело в позиции спавна, до начала ходьбы) и `<out_prefix>_after.png` (ТО ЖЕ тело после `seconds` симулированной ходьбы — возможно, посреди маршрута, возможно, дойдя, в зависимости от дистанции и доступного бюджета MP).
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -44,9 +30,7 @@ fn device() -> (wgpu::Device, wgpu::Queue) {
     })
 }
 
-/// Builds a fresh [`GpuLevel`], optionally applies ONE character transform override (queued before
-/// the very first `render` call, so it takes effect immediately -- `GpuLevel::set_character_transform_override`'s
-/// own "caller sets, `render` applies" contract), renders one frame, and writes it out as a PNG.
+/// Строит свежий [`GpuLevel`], при необходимости применяет ОДНО переопределение преобразования персонажа (ставится в очередь перед самым первым вызовом `render`, так что действует сразу — контракт `GpuLevel::set_character_transform_override` «вызывающий ставит, `render` применяет»), рисует один кадр и пишет PNG.
 #[allow(clippy::too_many_arguments)]
 fn capture_frame(
     device: &wgpu::Device,
@@ -90,8 +74,7 @@ fn capture_frame(
     if let Some((index, position, facing_degrees)) = override_ {
         gpu.set_character_transform_override(index, position, facing_degrees);
     }
-    // Same clock sequence `examples/shoot.rs` uses: halos fade in over the first 0.5s, so a single
-    // frame at `t=0` shows none of them.
+    // Та же последовательность часов, что у `examples/shoot.rs`: ореолы разгораются за первые 0.5 с, так что один кадр при `t=0` не показывает их.
     for clock in [0.0, 0.3, 0.6] {
         let mut frame = GpuFrame {
             device,
@@ -220,9 +203,7 @@ fn main() {
         .map(|(number, _)| number)
         .expect("select_hex resolved to a entity number");
     let before_position = scene.body(before_index).position;
-    // ⛔ Индекс тела и индекс РИСУЕМОГО тела -- разные нумерации: карта, где хоть одно тело не
-    // рисуется (торговец, несобравшийся скин), сдвигает вторую относительно первой.
-    // `GameScene::drawn_body` -- единственный переводчик; без него захват двигал бы чужую модель.
+    // Индекс тела и индекс РИСУЕМОГО тела — разные нумерации: карта, где хоть одно тело не рисуется (торговец, несобравшийся скин), сдвигает вторую относительно первой. `GameScene::drawn_body` — единственный переводчик; без него захват двигал бы чужую модель.
     let before_drawn = scene
         .drawn_body(before_index)
         .expect("the selected body must be drawn");

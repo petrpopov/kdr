@@ -1,14 +1,12 @@
-//! Logical progress trace shared by the M2 loader and its original-binary oracle.
+//! Логическая трасса прогресса, общая для загрузчика и его оракула по оригинальному бинарнику.
 //!
-//! The trace intentionally describes the original loader's progress callbacks, rather than the
-//! port's internal implementation steps.  Deferred M2 sections still emit their callbacks so a
-//! later runtime implementation cannot accidentally erase a compatibility boundary.
+//! Трасса намеренно описывает коллбэки прогресса ОРИГИНАЛЬНОГО загрузчика, а не внутренние шаги реализации порта. Отложенные секции всё равно эмитят свои коллбэки, чтобы позднейшая рантайм-реализация не могла случайно стереть границу совместимости.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
-/// The progress keys emitted by `kdgame.exe:sub_41EF70`, in call order.
+/// Ключи прогресса, которые эмитит `kdgame.exe:sub_41EF70`, в порядке вызовов.
 pub const LEVEL_LOAD_STAGES: [&str; 8] = [
     "ld_loadlevel",
     "ld_loadlevelgeom",
@@ -20,7 +18,7 @@ pub const LEVEL_LOAD_STAGES: [&str; 8] = [
     "ld_loadlevelend",
 ];
 
-/// A validated, single-level progress trace.
+/// Проверенная трасса прогресса одного уровня.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LevelTrace {
     level: Option<String>,
@@ -29,7 +27,7 @@ pub struct LevelTrace {
     leave_ok: Option<bool>,
 }
 
-/// A malformed or contextually impossible trace event.
+/// Неверное или контекстно невозможное событие трассы.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LevelTraceError {
     Io(String),
@@ -140,10 +138,9 @@ impl LevelTrace {
         Self::parse_json_lines(&text)
     }
 
-    /// Parses the deliberately tiny JSONL schema emitted by `capture_level.js`.
+    /// Разбирает намеренно крошечную схему JSONL, которую эмитит `capture_level.js`.
     ///
-    /// This does not accept arbitrary JSON: unknown fields/events and duplicate object keys are
-    /// rejected, keeping an accidentally changed hook script from becoming silent oracle input.
+    /// Произвольный JSON не принимается: неизвестные поля/события и повторяющиеся ключи объекта отвергаются, чтобы случайно изменённый скрипт-хук не стал молчаливым входом оракула.
     pub fn parse_json_lines(text: &str) -> Result<Self, LevelTraceError> {
         let mut trace = Self::default();
         for (offset, raw) in text.lines().enumerate() {

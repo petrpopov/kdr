@@ -106,7 +106,7 @@ pub struct MonitorRow {
     pub portrait: PortraitState,
     /// ≙ бит 0 слова статуса записи (`sub_4682A0`, развилка `0x468323..0x468355`): боец сидит в носителе — панель зажигает `invehicle` (`pictures/interface/GameScreen/invehicle.tga`), и КЛИК по панели выделяет сидящего (единственный способ: с сетки он снят).
     pub in_vehicle: bool,
-    /// ≙ бит 2 слова статуса (`docs/archive/audit/2026-09-28-port-vs-original-audit.md` §A9): у бойца нераспределённые очки уровня — панель зажигает `levelup` и МИГАЕТ им (штамп `this+88` против `dword_70D960`, [ПСК sub_467800]).
+    /// ≙ бит 2 слова статуса: у бойца нераспределённые очки уровня — панель зажигает `levelup` и МИГАЕТ им (штамп `this+88` против `dword_70D960`, [ПСК sub_467800]).
     pub levelup: bool,
     /// ≙ бит 3 слова статуса: боец в панике — панель зажигает `inpanic`.
     pub in_panic: bool,

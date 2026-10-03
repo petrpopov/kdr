@@ -686,7 +686,7 @@ fn multi_frame_decals_roll_their_frame_per_spawn() {
     );
 }
 
-/// Многослойная система порождает СВОИ реализованные слои и пропускает остальные: `hit_huge_g_explosion_fire` даёт дым, искры, след и огонь (все четыре класса KDR-48 реализованы и входят в Ground-набор).
+/// Многослойная система порождает СВОИ реализованные слои и пропускает остальные: `hit_huge_g_explosion_fire` даёт дым, искры, след и огонь (все четыре боевых класса реализованы и входят в Ground-набор).
 #[test]
 fn a_multi_layer_system_spawns_exactly_the_layers_the_port_draws() {
     let table = table();
@@ -841,7 +841,7 @@ wood_destruct\tdesc\t1\n\
     assert!(manager.is_empty());
 }
 
-/// `TurnsNum=0` + `ReduceTime`: эффект гаснет за `ReduceTime` секунд и только ТОГДА объявляет себя законченным (слот 4), а тик (слот 1) всё это время работает. Разовые классы KDR-48 живут по СВОЕЙ `LifeTime`: искры (`LifeTime=0.2`) умирают первыми, декаль (`LifeTime=200`) переживает всех.
+/// `TurnsNum=0` + `ReduceTime`: эффект гаснет за `ReduceTime` секунд и только ТОГДА объявляет себя законченным (слот 4), а тик (слот 1) всё это время работает. Разовые боевые классы живут по СВОЕЙ `LifeTime`: искры (`LifeTime=0.2`) умирают первыми, декаль (`LifeTime=200`) переживает всех.
 #[test]
 fn an_event_effect_fades_over_reduce_time_and_then_reports_finished() {
     let table = table();

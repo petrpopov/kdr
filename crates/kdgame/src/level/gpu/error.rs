@@ -34,12 +34,7 @@ pub enum GpuError {
         height: u32,
         rgba_len: usize,
     },
-    /// A [`DecodedTexture::shipped_mips`] entry's dimensions do not form the standard "halve, floor
-    /// at 1" mip pyramid its position in the chain requires (review finding: `validate_texture`
-    /// previously only checked each mip's byte length against ITS OWN claimed dimensions, never
-    /// that those dimensions were consistent with level 0's -- so a hand-built [`DecodedTexture`]
-    /// (a public type with public fields) carrying e.g. a 3x3 mip under a 4x4 base would panic
-    /// inside `wgpu::Queue::write_texture` instead of being rejected here).
+    /// Размеры записи [`DecodedTexture::shipped_mips`] не образуют стандартную mip-пирамиду «половина, пол в 1», которой требует её место в цепочке. `validate_texture` раньше сверял только длину байт каждого mip с ЕГО ЖЕ заявленными размерами, но не согласованность этих размеров с уровнем 0, — так что собранная вручную [`DecodedTexture`] (публичный тип с публичными полями), несущая, например, mip 3×3 под базой 4×4, паниковала бы внутри `wgpu::Queue::write_texture`, а не отвергалась здесь.
     InvalidMipChain {
         key: String,
         level: usize,
@@ -53,51 +48,40 @@ pub enum GpuError {
         texture: usize,
         textures: usize,
     },
-    /// A [`PlacedParticles`] names a material with no entry in
-    /// [`PreparedLevel::particle_materials`].
+    /// [`PlacedParticles`] называет материал, которого нет в [`PreparedLevel::particle_materials`].
     ParticleMaterialReference {
         system: String,
         material: usize,
         materials: usize,
     },
-    /// A [`PreparedDraw`]'s stage list resolved to zero renderable stages -- design doc §2 requires
-    /// at least one, since a draw with none has nothing for [`GpuLevel::render`] to do.
+    /// Список стадий [`PreparedDraw`] разрешился в ноль рисуемых стадий — нужна хотя бы одна, поскольку draw без них нечего делать [`GpuLevel::render`].
     NoTextureStage {
         piece: String,
     },
-    /// A [`CharacterKind`]'s material list is not parallel to its mesh's piece list -- every
-    /// caller (`crate::level::scene::load_population`) builds one material per `mesh.pieces()`
-    /// entry, so a mismatch here means a [`PreparedLevel::merge`]/struct-update assembled a
-    /// kind against a mesh it does not belong to.
+    /// Список материалов [`CharacterKind`] не параллелен списку кусков его сетки: каждый вызывающий (`crate::level::scene::load_population`) строит один материал на запись `mesh.pieces()`, так что расхождение здесь значит, что [`PreparedLevel::merge`]/struct-update собрал вид против сетки, которой он не принадлежит.
     CharacterKindMaterialCount {
         kind: usize,
         pieces: usize,
         materials: usize,
     },
-    /// A [`CharacterKind`]'s material names a texture index with nothing behind it in
-    /// [`PreparedLevel::textures`].
+    /// Материал [`CharacterKind`] называет индекс текстуры, за которым ничего нет в [`PreparedLevel::textures`].
     CharacterTextureReference {
         kind: usize,
         texture: usize,
         textures: usize,
     },
-    /// A [`PlacedCharacterInstance`] names a [`CharacterKind`] index with nothing behind it in
-    /// [`PreparedLevel::character_kinds`].
+    /// [`PlacedCharacterInstance`] называет индекс [`CharacterKind`], за которым ничего нет в [`PreparedLevel::character_kinds`].
     CharacterKindReference {
         character: usize,
         kind: usize,
         kinds: usize,
     },
-    /// A [`PlacedCharacterInstance`] carries an empty clip pool -- there would be nothing for
-    /// `crate::level::skin_pass::SkinPass` to pick a clip from at all.
+    /// [`PlacedCharacterInstance`] несёт пустой пул клипов — `crate::level::skin_pass::SkinPass` было бы вообще не из чего выбирать клип.
     EmptyClipPool {
         character: usize,
     },
     ResourceMismatch,
-    /// A draw's cache key has no entry in [`GpuLevel::pipelines`] at render time. The invariant
-    /// this guards ("a pipeline was built for every draw's key at create/format-change time") holds
-    /// for every path in this module today; this is a defensive error rather than a panic because
-    /// the crate is data-path panic-free.
+    /// Ключ кэша draw'а не имеет записи в [`GpuLevel::pipelines`] на момент рендера. Инвариант, который это охраняет («конвейер построен для ключа каждого draw при создании/смене формата»), сегодня держится на всех путях модуля; это защитная ошибка, а не паника, потому что крейт не паникует на путях данных.
     MissingPipeline {
         draw: String,
     },

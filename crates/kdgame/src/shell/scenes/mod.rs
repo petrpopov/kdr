@@ -1,4 +1,4 @@
-//! Boot/menu scenes built on `skin_ui` + `video`.
+//! Сцены запуска и меню поверх `skin_ui` + `video`.
 
 use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::config::{registry, registry_snapshot, SystemConfig};
@@ -39,17 +39,11 @@ pub use self::film::*;
 pub use self::menu::*;
 pub(crate) use self::widget_sounds::*;
 
-/// Имя блока `interface.seng` с темой ГЛАВНОГО МЕНЮ — `"MAINMENU"`
-/// (`sounds/themes/nightcity.ogg`, `repeat`). Играется из [`MenuScene::open`]
-/// ≙ `sub_47A8D0` (`[ДАН]` файл, `[ПСК 0x47A8D0]` вызов).
+/// Имя блока `interface.seng` с темой ГЛАВНОГО МЕНЮ — `"MAINMENU"` (`sounds/themes/nightcity.ogg`, `repeat`). Играется из [`MenuScene::open`] ≙ `sub_47A8D0` (`[ДАН]` файл, `[ПСК 0x47A8D0]` вызов).
 pub const MENU_THEME: &str = "MAINMENU";
 
-/// Имя блока `interface.seng` с темой титров — `"CREDITS"` (`sounds/themes/title01.ogg`,
-/// `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.
+/// Имя блока `interface.seng` с темой титров — `"CREDITS"` (`sounds/themes/title01.ogg`, `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.
 pub const CREDITS_THEME: &str = "CREDITS";
 
-/// Ключ вопроса выхода главного меню — `sub_4799F0` читает именно `mm_quit`
-/// (а НЕ `mm_exitfromgame`, который несёт вопрос выхода игрового `OptionsDlg`,
-/// [`crate::shell::options_screen::EXIT_QUESTION_KEY`]: два разных вопроса у двух разных
-/// отправителей, и сводить их в один ключ — выдумка).
+/// Ключ вопроса выхода главного меню — `sub_4799F0` читает именно `mm_quit` (а НЕ `mm_exitfromgame`, который несёт вопрос выхода игрового `OptionsDlg`, [`crate::shell::options_screen::EXIT_QUESTION_KEY`]): два разных вопроса у двух разных отправителей, и сводить их в один ключ — выдумка.
 const MENU_EXIT_QUESTION_KEY: &str = "mm_quit";

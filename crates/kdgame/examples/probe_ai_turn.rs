@@ -1,6 +1,6 @@
 //! Временный зонд: чей ход, кто из тел ходит и куда при этом едет камера.
 //!
-//! Usage: `cargo run -q -p kdgame --example probe_ai_turn -- <level> [rounds]`
+//! Использование: `cargo run -q -p kdgame --example probe_ai_turn -- <level> [rounds]`
 
 use kdgame::level::scene::GameScene;
 use kdgame::shell::Assets;
@@ -33,10 +33,7 @@ fn main() {
     let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
     let mut scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
 
-    // ⛔ **`R4a1b`: ключ здесь — НОМЕР СУЩНОСТИ, а не место в плотном списке.** Номера идут с
-    // единицы и в них бывают дыры (`disappear` освобождает слот), так что плотный вектор,
-    // собранный обходом с нуля, сравнивал каждое тело с позицией СОСЕДА, а телу со старшим
-    // номером каждый кадр печатал «появилось». Прибор, который врёт, хуже, чем никакого.
+    // Ключ здесь — НОМЕР СУЩНОСТИ, а не место в плотном списке. Номера идут с единицы и в них бывают дыры (`disappear` освобождает слот), так что плотный вектор, собранный обходом с нуля, сравнивал каждое тело с позицией СОСЕДА, а телу со старшим номером каждый кадр печатал «появилось». Прибор, который врёт, хуже, чем никакого.
     let mut names: BTreeMap<usize, String> = scene
         .bodies()
         .map(|(number, placement)| (number, placement.display_name.clone()))

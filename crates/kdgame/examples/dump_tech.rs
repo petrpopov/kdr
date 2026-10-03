@@ -1,10 +1,6 @@
-//! Why does no vehicle/robot render? One-shot measurement for M4 item 3.
+//! Почему не рисуется ни одна техника/робот? Разовый замер.
 //!
-//! `level::scene::load_population` skips every `Section::Vehicles` body outright, on the stated
-//! grounds that "`tech.txt` has no `animations` column -- there is no clip pool to resolve".
-//! This walks the same two spawn passes `load_population` runs (phase -1 + the given phase, one
-//! shared `Occupancy`, same seed) over every shipped level, and for each placed tech body resolves
-//! the chain the way the SHIPPED DATA actually wires it:
+//! `level::scene::load_population` пропускает каждое тело `Section::Vehicles` целиком на том основании, что «у `tech.txt` нет колонки `animations` — пула клипов для разрешения нет». Здесь проходятся те же два прохода спавна, что гоняет `load_population` (фаза -1 + заданная фаза, один общий `Occupancy`, то же зерно) по каждому поставочному уровню, и для каждого поставленного тела техники цепочка разрешается так, как её на самом деле связывают ПОСТАВОЧНЫЕ ДАННЫЕ:
 //!
 //! ```text
 //! spawn row .people  ->  tech.txt row (sys_name)
@@ -15,7 +11,7 @@
 //!                    ->  that row's Lazy/Stay cells -> animations/anims/vehicles/<clip>.skel
 //! ```
 //!
-//! Usage: `cargo run -q -p kdgame --example dump_tech --release [phase]` (phase defaults to 0).
+//! Использование: `cargo run -q -p kdgame --example dump_tech --release [phase]` (фаза по умолчанию 0).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -32,8 +28,7 @@ use kdgame::model::skn2::Skin;
 use kdgame::model::species::VehicleAnim;
 use kdgame::shell::Assets;
 
-/// `load_population`'s own seed, copied so the body set this dump reports is the same one the
-/// renderer would have been handed.
+/// Собственное зерно `load_population`, скопированное, чтобы набор тел, который сообщает этот дамп, был тем же, что получил бы рендерер.
 fn level_population_seed(level: &str) -> u32 {
     let mut hash: u32 = 2_166_136_261;
     for byte in level.as_bytes() {
@@ -104,7 +99,7 @@ fn main() {
         vehicles.len()
     );
 
-    // sys_name -> bodies placed across the whole corpus
+    // sys_name -> тел, поставленных по всему корпусу
     let mut bodies: BTreeMap<String, usize> = BTreeMap::new();
     let mut per_level: BTreeMap<String, usize> = BTreeMap::new();
     let mut levels_seen = 0usize;
@@ -121,9 +116,7 @@ fn main() {
         levels_seen += 1;
         let mut rng = Lehmer::new(level_population_seed(&level));
         let mut occupied = Occupancy::new(grid.hexes.len());
-        // ONE pass, at the campaign phase -- exactly what `level::scene::load_population` runs. A
-        // second pass at `phase == -1` used to run in front of it; `-1` is the `spawnz` selector
-        // for empty-phase rows, not a level-load sentinel (`spawn_runtime::phase_matches`' doc).
+        // ОДИН проход на фазе кампании — ровно то, что гоняет `level::scene::load_population`. Второй проход на `phase == -1` раньше шёл перед ним; `-1` — селектор `spawnz` для строк пустой фазы, а не сентинель загрузки уровня (док `spawn_runtime::phase_matches`).
         let current = populate_into(&table, &grid, &people, phase, &mut rng, &mut occupied);
         for placed in current.placed.iter() {
             if placed.section == Section::Vehicles {
@@ -145,7 +138,7 @@ fn main() {
     }
     println!();
 
-    // Resolve each distinct sys_name all the way to bytes on disk.
+    // Разрешаем каждый различный sys_name до байтов на диске.
     let mut ok_bodies = 0usize;
     let mut ok_rows = 0usize;
     let mut blocked: Vec<String> = Vec::new();
@@ -171,12 +164,11 @@ fn main() {
             continue;
         };
         let skin_logical = format!("animations/skins/vehicles/{}.skin", vehicle.skin);
-        // Not just "the bytes exist": the reader and the mesh builder must both accept them,
-        // which is what `resolve_character_kind` really needs.
+        // Не просто «байты есть»: читатель и построитель сетки оба должны их принять, чего и требует `resolve_character_kind`.
         let skin_ok = assets.asset_bytes(&skin_logical).is_ok_and(|bytes| {
             Skin::parse(&skin_logical, &bytes).is_ok_and(|skin| SkinMesh::build(&skin).is_ok())
         });
-        // The idle pool `load_population` would want: Stay, falling back to Lazy.
+        // Пул простоя, который хотел бы `load_population`: Stay, откат на Lazy.
         let idle: &[String] = if vehicle.stay.is_empty() {
             &vehicle.lazy
         } else {

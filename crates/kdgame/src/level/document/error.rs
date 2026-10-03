@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The reason a level document could not be read faithfully.
+/// Причина, по которой документ уровня не удалось прочитать точно.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LevelErrorKind {
     UnsupportedVersion {
@@ -49,26 +49,24 @@ pub enum LevelErrorKind {
         index: u32,
         available: usize,
     },
-    /// A `general/basis` face references a vertex past the end of the vertex table.  `sub_418890`
-    /// throws `_STL::__stl_throw_out_of_range("vector")` on exactly this condition.
+    /// Грань `general/basis` ссылается на вершину за концом таблицы вершин. `sub_418890` бросает `_STL::__stl_throw_out_of_range("vector")` ровно при этом условии.
     BasisIndexOutOfBounds {
         index: u32,
         available: usize,
     },
-    /// A `general/basis` face names a material outside the section's name table.
+    /// Грань `general/basis` называет материал вне таблицы имён секции.
     BasisMaterialOutOfBounds {
         index: u32,
         available: usize,
     },
     NonFiniteBasisVertex,
-    /// A `general/lightmap` atlas at a bit depth this reader does not support. Every shipped map
-    /// is 24bpp RGB.
+    /// Атлас `general/lightmap` с битностью, которую этот читатель не поддерживает. Каждая поставочная карта — 24bpp RGB.
     UnsupportedLightmapDepth {
         bpp: u32,
     },
 }
 
-/// A contextual `.mllev` reader failure.
+/// Контекстная ошибка читателя `.mllev`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LevelError {
     pub level: String,

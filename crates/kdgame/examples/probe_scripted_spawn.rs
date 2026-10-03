@@ -1,7 +1,6 @@
-//! Временный зонд: куда садятся два `armored_vechicle` из `spawnz`, если прогнать посадку
-//! множеством разных зёрен. Показывает, сколько раз оба автобуса попадают в ОДИН кусок зоны.
+//! Временный зонд: куда садятся два `armored_vechicle` из `spawnz`, если прогнать посадку множеством разных зёрен. Показывает, сколько раз оба автобуса попадают в ОДИН кусок зоны.
 //!
-//! Usage: `cargo run -q -p kdgame --example probe_scripted_spawn -- <level> <sys_id> [seeds]`
+//! Использование: `cargo run -q -p kdgame --example probe_scripted_spawn -- <level> <sys_id> [seeds]`
 
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;

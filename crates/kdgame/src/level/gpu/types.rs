@@ -13,7 +13,7 @@ pub(super) const CLEAR_COLOR: wgpu::Color = wgpu::Color {
     a: 1.0,
 };
 
-/// Цвет очистки устройства слотом 15 `HiddenMovementScreen`: `dwColor = 0` (`sub_474CC0`, `crate::logic::hidden_movement_screen`). Чёрный одинаков в обеих кодировках (в отличие от [`CLEAR_COLOR`]); альфа `1.0` — порт показывает кадр уровня НЕПРОЗРАЧНЫМ (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`, opaque-window).
+/// Цвет очистки устройства слотом 15 `HiddenMovementScreen`: `dwColor = 0` (`sub_474CC0`, `crate::logic::hidden_movement_screen`). Чёрный одинаков в обеих кодировках (в отличие от [`CLEAR_COLOR`]); альфа `1.0` — порт показывает кадр уровня НЕПРОЗРАЧНЫМ.
 pub(super) const CURTAIN_COLOR: wgpu::Color = wgpu::Color {
     r: 0.0,
     g: 0.0,
@@ -43,18 +43,18 @@ pub enum Floor {
     Numbered(u32),
     /// Нет метки этажа (расставленные объекты, shared-mesh экземпляры и запасной путь `transient/floors` при уровне без секции `general/basis`).
     Unassigned,
-    /// Skybox-куб уровня (`level/skybox.rs`): как [`Self::Unassigned`] рисуется всегда, но [`GpuLevel`] каждый кадр пере-центрирует его на ТЕКУЩУЮ камеру (а не берёт [`PreparedDraw::model`], запечённую при подготовке) и не даёт писать глубину ([`GpuLevel::render`], [`pipeline_key_for_stage`]). Recon (`recon/MULTIPASS-AND-SKY.md` Q4): шесть граней — не данные файла уровня: `kdgame.exe` безусловно конструирует `LongShot` (`env/front|back|left|right|up|down`) внутри каждого `PoLGameLevel`. ОТСТУПЛЕНИЕ: следование за камерой — реконструкция порта по «классической» конвенции дальнего фона, не восстановленный путь оригинала (точное центрирование/протяжённость/глубина не выяснены; `oracle/KNOWN_DIVERGENCES.md`).
+    /// Skybox-куб уровня (`level/skybox.rs`): как [`Self::Unassigned`] рисуется всегда, но [`GpuLevel`] каждый кадр пере-центрирует его на ТЕКУЩУЮ камеру (а не берёт [`PreparedDraw::model`], запечённую при подготовке) и не даёт писать глубину ([`GpuLevel::render`], [`pipeline_key_for_stage`]). Recon (`recon/MULTIPASS-AND-SKY.md` Q4): шесть граней — не данные файла уровня: `kdgame.exe` безусловно конструирует `LongShot` (`env/front|back|left|right|up|down`) внутри каждого `PoLGameLevel`. ОТСТУПЛЕНИЕ: следование за камерой — реконструкция порта по «классической» конвенции дальнего фона, не восстановленный путь оригинала (точное центрирование/протяжённость/глубина не выяснены).
     Sky,
 }
 
-/// Видимость этажей во время работы: какие [`Floor::Numbered`] отправляет [`GpuLevel::render`] в кадр ([`Floor::Unassigned`] рисуются всегда). Переключается клавишей в сцене (`crates/kdgame/src/level/scene.rs`); показ крыши по зуму у оригинала порт не воспроизводит (решение по продукту, `docs/superpowers/plans/2026-07-28-kdgame-m2.4-floors-and-roofs.md`).
+/// Видимость этажей во время работы: какие [`Floor::Numbered`] отправляет [`GpuLevel::render`] в кадр ([`Floor::Unassigned`] рисуются всегда). Переключается клавишей в сцене (`crates/kdgame/src/level/scene.rs`); показ крыши по зуму у оригинала порт не воспроизводит (решение по продукту).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FloorVisibility {
     /// Рисуются все этажи — то, на что переключает `Home`.
     All,
     /// Рисуется только наименьший этаж уровня плюс все [`Floor::Unassigned`] — «крыша снята» оригинала.
     ///
-    /// Это умолчание, уровень и правда так открывается (`PLAN.md` F6): состояние — глобальный байт `byte_70C048` в BSS-хвосте `.data`, обнуляемый загрузчиком PE; хвост загрузчика уровня (`sub_41EF70` на `0x41FD44`) только ЧИТАЕТ: `floor_limit = (byte != 0) + 1`. Инициализатора нет: скан образа по литералу даёт шесть ссылок, единственный прямой писатель — `sub_420A40`, достижимый только с клавиши `Home`. Ноль — стартовое состояние, ноль = только нижний этаж (`docs/audit/recon-roof-initial-state.md`).
+    /// Это умолчание, уровень и правда так открывается: состояние — глобальный байт `byte_70C048` в BSS-хвосте `.data`, обнуляемый загрузчиком PE; хвост загрузчика уровня (`sub_41EF70` на `0x41FD44`) только ЧИТАЕТ: `floor_limit = (byte != 0) + 1`. Инициализатора нет: скан образа по литералу даёт шесть ссылок, единственный прямой писатель — `sub_420A40`, достижимый только с клавиши `Home`. Ноль — стартовое состояние, ноль = только нижний этаж.
     ///
     /// ОТСТУПЛЕНИЕ: у оригинала байт — на ПРОЦЕСС и переживает смену уровня, порт пересобирает сцену на уровень и сбрасывает к умолчанию.
     #[default]
@@ -83,7 +83,7 @@ pub struct PreparedStage {
     pub reflection: bool,
     /// `nomipmap`: грузить один уровень mip вместо цепочки для текстуры [`Self::source`]; для [`StageSource::Lightmap`] не значима (атлас всегда один уровень). Если две стадии уровня расходятся по этому полю для ОДНОЙ текстуры, `GpuLevel::create` решает «любой потребитель говорит `nomipmap`» (код загрузки текстур).
     pub no_mipmap: bool,
-    /// `rgbGen` (recon `ANIMATION-AND-COLOR.md` Q1/Q2). [`RgbGen::Wave`] считается на CPU раз на draw на кадр ([`GpuLevel::render`]) в [`DrawUniform::color_multiplier`]; [`RgbGen::Vertex`] рисуется как [`RgbGen::None`] (замер поля `+24` `general/basis` не подтвердил подключение к настоящему вершинному цвету, `oracle/KNOWN_DIVERGENCES.md`).
+    /// `rgbGen` (recon `ANIMATION-AND-COLOR.md` Q1/Q2). [`RgbGen::Wave`] считается на CPU раз на draw на кадр ([`GpuLevel::render`]) в [`DrawUniform::color_multiplier`]; [`RgbGen::Vertex`] рисуется как [`RgbGen::None`] (замер поля `+24` `general/basis` не подтвердил подключение к настоящему вершинному цвету).
     pub rgb_gen: RgbGen,
     /// `alphaGen`; см. [`Self::rgb_gen`].
     pub alpha_gen: AlphaGen,
@@ -168,7 +168,7 @@ pub struct PreparedLevel {
     pub bounds: Obb3,
     /// Нормализованные ключи текстур параллельно `textures` — детерминированная дедупликация.
     pub texture_keys: Arc<[String]>,
-    /// Запечённый атлас лайтмапов уровня. `None` — пайплайн только с базой, байт-в-байт как M2: карта без атласа, выключенный `system.video.lightmaps` или геометрия без второго набора UV.
+    /// Запечённый атлас лайтмапов уровня. `None` — пайплайн только с базой, байт в байт как раньше: карта без атласа, выключенный `system.video.lightmaps` или геометрия без второго набора UV.
     pub lightmap: Option<Arc<DecodedTexture>>,
     /// Расставленные ореолы уровня (`recon/HALO-EFFECTS.md`); пусто, если карта их не ставит или таблицу эффектов не прочитать. Не пакеты draw'ов: ореолы пересобирает каждый кадр [`super::halo_pass::HaloPass`], хранятся данные размещения.
     pub halos: Arc<[HaloInstance]>,
@@ -178,7 +178,7 @@ pub struct PreparedLevel {
     pub particles: Arc<[PlacedParticles]>,
     /// Материалы, на которые индексирует [`Self::particles`], без дублей по имени; пусто, когда пуст [`Self::particles`].
     pub particle_materials: Arc<[ParticleMaterial]>,
-    /// Все различные наборы skin+материал, нужные населению уровня, без дублей: несколько тел с одним `.SKIN` (или `.SKIN`, чьи куски делят текстуру — `hacker_head_shad`/`hacker_eye_shad` на `head.tga`) делят ОДИН набор меш/материал, а не копию на тело (`oracle/KNOWN_DIVERGENCES.md`). Индексирует [`Self::characters`]; пусто, если уровень никого не ставит или данные не разрешились (терпимо, как нехватка ореола или системы частиц).
+    /// Все различные наборы skin+материал, нужные населению уровня, без дублей: несколько тел с одним `.SKIN` (или `.SKIN`, чьи куски делят текстуру — `hacker_head_shad`/`hacker_eye_shad` на `head.tga`) делят ОДИН набор меш/материал, а не копию на тело. Индексирует [`Self::characters`]; пусто, если уровень никого не ставит или данные не разрешились (терпимо, как нехватка ореола или системы частиц).
     pub character_kinds: Arc<[CharacterKind]>,
     /// Все расставленные анимированные тела населения (`crate::logic::spawn_runtime::populate`, `crate::level::scene::load_population`); пусто при тех же условиях, что [`Self::character_kinds`].
     pub characters: Arc<[PlacedCharacterInstance]>,
