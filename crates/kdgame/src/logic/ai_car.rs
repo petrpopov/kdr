@@ -1,13 +1,9 @@
-//! `FeralCarNode` -- dispatcher `sub_59A8E0`, jump table `0x59A99C`.
+//! `FeralCarNode`: диспетчер `sub_59A8E0`, таблица переходов `0x59A99C`.
 //!
-//! ⚠️ **The class has NO row in the shipped data**: `Scripts/Spawn/ai.txt` contains no
-//! `car(...)` line, so no placement can ever ask for this node (see
-//! `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`). The machine below is ported anyway --
-//! per the wave-D brief "по карте спеки" -- and wired to NOTHING: [`super::ai_turn::CivilianBehaviour`]
-//! has no `Car` variant, so the shipped data cannot reach it. The moment a mod
-//! spawns a car, the machine is here, tested, and one mapping line away.
+//! ⚠️ **У класса НЕТ строки в поставляемых данных**: в `Scripts/Spawn/ai.txt` нет ни одной строки `car(...)`, поэтому ни одно размещение не может запросить этот узел (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`). Машина всё равно портирована (по брифу волны D «по карте спеки») и не подключена НИКУДА:
+//! у [`super::ai_turn::CivilianBehaviour`] нет варианта `Car`, так что поставляемые данные до неё не дотянутся. Как только мод заведёт машину, автомат здесь, проверен и в одной строке отображения от запуска.
 //!
-//! # The four states (jump-table order, raw dwords `0x59A962, 0x59A986, 0x59A94F, 0x59A975`)
+//! # Четыре состояния (порядок таблицы переходов, сырые dword `0x59A962, 0x59A986, 0x59A94F, 0x59A975`)
 //!
 //! ```text
 //! 0  sub_598CB0  drive: wait-counter > 0 -> state 3; move points < 3 -> state 1;
@@ -23,95 +19,80 @@
 //!                (state 1), exhausted goes re-entering (state 2)
 //! ```
 //!
-//! Two gates and no more, like [`super::ai_bus::BusNode`]: the activity slot `+20` and
-//! `sub_5C3800`. **No panic gate** (callees: 598CB0/5997F0/5C3800 only) -- a car has no
-//! morale either. The `dword +64 >= 3` move-points threshold of `sub_598CB0` is carried
-//! as [`FERAL_CAR_MIN_MOVE_POINTS`]; the off-map wait is the literal `3` of `sub_598CB0`'s
-//! own tail. No authorial safety net: `AI-STATE-LOG-STRINGS.md` has zero lines for the class.
+//! Две проверки и не больше, как у [`super::ai_bus::BusNode`]: слот активности `+20` и `sub_5C3800`. **Проверки паники нет** (вызываемые: только 598CB0/5997F0/5C3800): у машины нет и морали. Порог очков хода `dword +64 >= 3` из `sub_598CB0` несёт [`FERAL_CAR_MIN_MOVE_POINTS`];
+//! ожидание вне карты — литерал `3` собственного хвоста `sub_598CB0`. Авторской страховки нет: в `AI-STATE-LOG-STRINGS.md` для класса ноль строк.
 
 use super::ai_node::{Ticked, MAX_STEPS_PER_FRAME};
 
-/// The activity the drive builds -- `sub_5AD870(car, &path, 0x47)`.
+/// Активность, которую строит drive: `sub_5AD870(car, &path, 0x47)`.
 ///
-/// PROVED BY DISASSEMBLER: `0x598d47 push 0x47` before `call 0x5ad870` in `sub_598CB0`. The same
-/// constant the three bot classes use ([`super::ai_bot::ACTIVITY_BOT`]) and NOT the bus's
-/// `0x42` ([`super::ai_bus::ACTIVITY_BUS`]).
+/// ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `0x598d47 push 0x47` перед `call 0x5ad870` в `sub_598CB0`. Та же константа, что у трёх классов ботов ([`super::ai_bot::ACTIVITY_BOT`]), и НЕ `0x42` автобуса ([`super::ai_bus::ACTIVITY_BUS`]).
 pub const ACTIVITY_FERAL_CAR: u32 = 0x47;
 
-/// `sub_598CB0`'s own budget gate: below this the car does not even look at its route.
+/// Собственная проверка бюджета `sub_598CB0`: ниже этого машина даже не смотрит на маршрут.
 ///
-/// `sub_5164F0(moveStrategy)` -- the body's move-points snapshot -- compared `>= 3`. The same
-/// literal `3` the state tail writes into the off-map wait counter; both are constants of the
-/// one handler, not shared state.
+/// `sub_5164F0(moveStrategy)` (снимок очков хода тела) сравнивается `>= 3`. Тот же литерал `3` хвост состояния пишет в счётчик ожидания вне карты; обе — константы одного обработчика, не общее состояние.
 pub const FERAL_CAR_MIN_MOVE_POINTS: i32 = 3;
 
-/// How many turns a car waits off the map: the literal written by `sub_598CB0`'s own tail
-/// (`mov dword ptr [esi + 10h], 3`), not a draw.
+/// Сколько ходов машина ждёт вне карты: литерал собственного хвоста `sub_598CB0` (`mov dword ptr [esi + 10h], 3`), а не розыгрыш.
 pub const FERAL_CAR_OFF_MAP_WAIT: i32 = 3;
 
-/// The four states of `FeralCarNode`, in jump-table order.
+/// Четыре состояния `FeralCarNode` в порядке таблицы переходов.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeralCarState {
-    /// `0` `sub_598CB0` -- drive the current leg, or leave the map at the route's end.
+    /// `0` `sub_598CB0`: проехать текущий отрезок или съехать с карты в конце маршрута.
     Drive,
-    /// `1` inline -- the turn is over; come back in [`FeralCarState::Drive`].
+    /// `1` inline: ход кончен; вернуться в [`FeralCarState::Drive`].
     EndTurn,
-    /// `2` `sub_5997F0` -- drive back onto the map at the route's waypoint.
+    /// `2` `sub_5997F0`: въехать обратно на карту в пункт маршрута.
     Reenter,
-    /// `3` inline -- count the off-map wait down.
+    /// `3` inline: отсчитать ожидание вне карты.
     WaitOffMap,
 }
 
-/// What one tick of the car asked the world to do, for the caller to report.
+/// Что один тик машины попросил у мира, для отчёта вызывающему.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeralCarAct {
-    /// A `MoveActivity` of type [`ACTIVITY_FERAL_CAR`] was queued over the leg.
+    /// В очередь поставлена `MoveActivity` типа [`ACTIVITY_FERAL_CAR`] поверх отрезка.
     Drive,
-    /// The car was taken off the map (route exhausted, standing on the last waypoint).
+    /// Машина снята с карты (маршрут исчерпан, стоит на последнем пункте).
     LeaveMap,
-    /// The car was placed back on the map at the route's waypoint.
+    /// Машина поставлена обратно на карту в пункт маршрута.
     EnterMap,
 }
 
-/// The route interface, the same three-plus-one vtable slots the bus reads -- but on a
-/// route object of its own (`FeralCarRoute`, built by the same factory). In 1.64 the named
-/// route lookup stubs to null for every name (see [`super::ai_bus`]'s module doc), so the
-/// seams below answer "no route" by default and the machine stands the turn out -- which is
-/// what the original does too.
+/// Интерфейс маршрута: те же три-плюс-один слота vtable, что читает автобус, но на собственном объекте маршрута (`FeralCarRoute`, строит та же фабрика). В 1.64 поиск маршрута по имени для каждого имени даёт null (модуль [`super::ai_bus`]), поэтому швы ниже по умолчанию отвечают «маршрута нет», и машина отстаивает ход: оригинал делает то же.
 pub trait FeralCarWorld {
-    /// `sub_546900` -- the cell the car stands on.
+    /// `sub_546900`: клетка, на которой стоит машина.
     fn here(&self) -> Option<usize>;
-    /// The body's move-points snapshot (`sub_5164F0(moveStrategy)`) -- the drive gate.
+    /// Снимок очков хода тела (`sub_5164F0(moveStrategy)`): проверка drive.
     fn move_points(&self) -> i32;
-    /// Route slot 3 -- the CURRENT waypoint (`(cell)` out).
+    /// Слот маршрута 3: ТЕКУЩИЙ пункт (`(cell)` на выходе).
     fn waypoint(&mut self) -> Option<usize>;
-    /// Route slot 4 -- "the waypoint list is exhausted" (`slot4() == 0` keeps the advance loop
-    /// running).
+    /// Слот маршрута 4: «список пунктов исчерпан» (`slot4() == 0` держит цикл продвижения).
     fn waypoints_exhausted(&mut self) -> bool;
-    /// Route slot 5 -- advance to the NEXT waypoint.
+    /// Слот маршрута 5: продвинуться к СЛЕДУЮЩЕМУ пункту.
     fn advance_waypoint(&mut self);
-    /// Route slot 6 -- reset the route to its start (state 2's first act).
+    /// Слот маршрута 6: сбросить маршрут к началу (первое действие состояния 2).
     fn reset_route(&mut self);
-    /// `sub_55C2E0` + `sub_5AD870(car, &path, 0x47)`. `false` is the empty route.
+    /// `sub_55C2E0` + `sub_5AD870(car, &path, 0x47)`. `false` — пустой маршрут.
     fn drive_to(&mut self, cell: usize) -> bool;
-    /// The occupancy question of state 2: is the WHOLE footprint of the route's waypoint free?
-    /// `sub_55C340` + `sub_55A910` + `sub_55D670/55D640` -- "everything standing there is mine".
+    /// Вопрос занятости состояния 2: свободна ли ВСЯ площадка пункта маршрута? `sub_55C340` + `sub_55A910` + `sub_55D670/55D640`: «всё, что там стоит, моё».
     fn landing_free(&mut self) -> bool;
-    /// `sub_597C80` -- take the car off the map.
+    /// `sub_597C80`: снять машину с карты.
     fn take_off_map(&mut self);
-    /// `sub_547930` + manager re-insertion (`554FE0/555150`) + `sub_55CD10` onto the grid.
+    /// `sub_547930` + повторная вставка менеджером (`554FE0/555150`) + `sub_55CD10` на сетку.
     fn put_on_map(&mut self, cell: usize) -> bool;
 }
 
-/// M12-era fields, per the dispatcher's own layout: `+8` state, `+16` the off-map wait
-/// counter. The activity slot (`+20`) and the route object (`+24`) live in the scene here.
+/// Поля по раскладке самого диспетчера: `+8` состояние, `+16` счётчик ожидания вне карты. Слот активности (`+20`) и объект маршрута (`+24`) здесь живут в сцене.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FeralCarNode {
     /// `+8`.
     state: FeralCarState,
-    /// `+16` -- turns still owed off the map.
+    /// `+16`: сколько ходов ещё должна вне карты.
     wait: i32,
-    /// What the last tick queued, for the caller's report. Not a field of the original.
+    /// Что поставил последний тик, для отчёта вызывающему. Поля оригинала нет.
     last_act: Option<FeralCarAct>,
 }
 
@@ -122,7 +103,7 @@ impl Default for FeralCarNode {
 }
 
 impl FeralCarNode {
-    /// A car parked in [`FeralCarState::Drive`], on the map.
+    /// Машина, припаркованная в [`FeralCarState::Drive`], на карте.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -147,7 +128,7 @@ impl FeralCarNode {
         self.last_act
     }
 
-    /// `case 0` -- `sub_598CB0`. Returns `true` (re-dispatch) unless an activity was queued.
+    /// `case 0`, `sub_598CB0`. Возвращает `true` (re-dispatch), если активность не поставлена.
     fn tick_drive(&mut self, world: &mut dyn FeralCarWorld) -> bool {
         if self.wait > 0 {
             self.state = FeralCarState::WaitOffMap;
@@ -166,8 +147,7 @@ impl FeralCarNode {
             self.state = FeralCarState::Drive;
             return false;
         }
-        // Empty route: advance the waypoint and rebuild -- the engine's `while slot4() == 0`
-        // keeps advancing while points REMAIN, and stops when the list is exhausted.
+        // Пустой маршрут: продвинуть пункт и перестроить: движковый `while slot4() == 0` продвигает, пока пункты ОСТАЮТСЯ, и останавливается, когда список исчерпан.
         while !world.waypoints_exhausted() {
             world.advance_waypoint();
             if let Some(next) = world.waypoint() {
@@ -178,8 +158,7 @@ impl FeralCarNode {
                 }
             }
         }
-        // Points exhausted AND my cell is the LAST waypoint (re-read after the advance loop,
-        // as the engine's `slot3` is): off the map, wait `3`.
+        // Пункты исчерпаны И моя клетка — ПОСЛЕДНИЙ пункт (перечитывается после цикла продвижения, как `slot3` движка): съезд с карты, ожидание `3`.
         if world
             .waypoint()
             .is_none_or(|last| world.here() == Some(last))
@@ -192,7 +171,7 @@ impl FeralCarNode {
         true
     }
 
-    /// `case 2` -- `sub_5997F0`: land on the route's waypoint when the footprint is free.
+    /// `case 2`, `sub_5997F0`: сесть на пункт маршрута, когда площадка свободна.
     fn tick_reenter(&mut self, world: &mut dyn FeralCarWorld) -> bool {
         world.reset_route();
         let Some(waypoint) = world.waypoint() else {
@@ -207,17 +186,15 @@ impl FeralCarNode {
                 self.state = FeralCarState::EndTurn;
             }
         } else {
-            // Occupied: wait a turn (BusNode state 5's same answer, without the counter).
+            // Занято: ждать ход (тот же ответ у BusNode состояния 5, без счётчика).
             self.state = FeralCarState::EndTurn;
         }
         true
     }
 
-    /// One frame -- `sub_59A8E0`.
+    /// Один кадр: `sub_59A8E0`.
     ///
-    /// `action_busy` is the `+20` activity slot; `in_combat` the `sub_5C3800` gate, with the
-    /// polarity every other class in this port commits to. No panic gate -- see the module doc.
-    /// The move-points budget reaches the machine through [`FeralCarWorld::move_points`].
+    /// `action_busy` — слот активности `+20`; `in_combat` — проверка `sub_5C3800` с полярностью, которую соблюдает каждый класс порта. Проверки паники нет (док модуля). Бюджет очков хода доходит до автомата через [`FeralCarWorld::move_points`].
     pub fn tick(
         &mut self,
         world: &mut dyn FeralCarWorld,
@@ -251,14 +228,13 @@ impl FeralCarNode {
                 FeralCarState::Drive => self.tick_drive(world),
                 FeralCarState::Reenter => self.tick_reenter(world),
                 FeralCarState::EndTurn => {
-                    // `0x59a986`: `*a3 = 1`, state 0, fraction 1.0.
+                    // `0x59a986`: `*a3 = 1`, state 0, доля 1.0.
                     self.state = FeralCarState::Drive;
                     spent = true;
                     break;
                 }
                 FeralCarState::WaitOffMap => {
-                    // `0x59a975`: `dec [esi+0x10]; state = (wait <= 0) + 1` -- positive wait
-                    // hands the turn over (state 1), exhausted goes re-entering (state 2).
+                    // `0x59a975`: `dec [esi+0x10]; state = (wait <= 0) + 1`: положительное ожидание отдаёт ход (состояние 1), исчерпанное идёт на въезд (состояние 2).
                     self.wait -= 1;
                     self.state = if self.wait <= 0 {
                         FeralCarState::Reenter
@@ -285,8 +261,7 @@ impl FeralCarNode {
 mod tests {
     use super::*;
 
-    /// `move_points` reaches the node as an argument (the dispatcher's caller snapshots it),
-    /// so the bench's own copy is only for the seams.
+    /// `move_points` доходит до узла аргументом (вызывающий диспетчера снимает его), так что собственная копия стенда нужна только швам.
     struct Bench {
         here: Option<usize>,
         waypoint: Option<usize>,
@@ -417,8 +392,7 @@ mod tests {
         let mut node = FeralCarNode::new();
         let mut world = Bench::new();
         world.leg_ok = false;
-        // Пустой путь -> промотка (один запасной пункт -> 10), перестройка снова пуста,
-        // список исчерпан; моя клетка (5) != последнего пункта (10) -- без съезда.
+        // Пустой путь -> промотка (один запасной пункт -> 10), перестройка снова пуста, список исчерпан; моя клетка (5) != последнего пункта (10), без съезда.
         let ticked = run(&mut node, &mut world);
         assert!(ticked.turn_spent);
         assert_eq!(node.state(), FeralCarState::Drive);
@@ -447,8 +421,7 @@ mod tests {
             "хвост пишет state 1 -> 0"
         );
 
-        // Ход с бюджетом 0: drive видит счётчик -> 3, счётчик падает на 1 (-> через EndTurn
-        // ход сдан). Положительный остаток держит машину вне карты.
+        // Ход с бюджетом 0: drive видит счётчик -> 3, счётчик падает на 1 (через EndTurn ход сдан). Положительный остаток держит машину вне карты.
         let ticked = run(&mut node, &mut world);
         assert!(ticked.turn_spent, "ожидание сдаёт ход");
         assert_eq!(node.wait(), 2);
@@ -456,9 +429,7 @@ mod tests {
         let ticked = run(&mut node, &mut world);
         assert!(ticked.turn_spent);
         assert_eq!(node.wait(), 1);
-        // Счётчик дошёл до нуля: `state = (wait <= 0) + 1 = 2` -- и 2 ДОИГРЫВАЕТСЯ тем же
-        // тиком (re-dispatch): сброс маршрута, посадка на свободную площадку, Drive, и уже
-        // оттуда -- `mp < 3 -> 1` -- ход сдан.
+        // Счётчик дошёл до нуля: `state = (wait <= 0) + 1 = 2`, и 2 ДОИГРЫВАЕТСЯ тем же тиком (re-dispatch): сброс маршрута, посадка на свободную площадку, Drive, и уже оттуда `mp < 3 -> 1`: ход сдан.
         world.mp = 0;
         let ticked = run(&mut node, &mut world);
         assert!(ticked.turn_spent);
@@ -479,14 +450,13 @@ mod tests {
         let _ = run(&mut node, &mut world);
         let _ = run(&mut node, &mut world);
         let _ = run(&mut node, &mut world);
-        // Третий тик ожидания дошёл до нуля и вошёл в 2 -- но площадка занята.
+        // Третий тик ожидания дошёл до нуля и вошёл в 2, но площадка занята.
         world.landing_free = false;
         let ticked = run(&mut node, &mut world);
         assert!(ticked.turn_spent, "занятая площадка -- ход сдан");
         assert_eq!(world.resets, 1);
         assert_eq!(node.last_act(), None);
-        // `2 -> 1 -> 0`: посадка не состоялась, машина остаётся в Reenter-очереди... по телу
-        // `sub_5997F0` занятая точка пишет state 1 (конец хода), и хвост 1 пишет 0 (Drive).
+        // `2 -> 1 -> 0`: посадка не состоялась; по телу `sub_5997F0` занятая точка пишет state 1 (конец хода), и хвост 1 пишет 0 (Drive).
         assert_eq!(node.state(), FeralCarState::Drive);
         // Пока счётчика нет, следующий ход снова Drive: бюджет 0 -> сразу конец хода.
         let ticked = run(&mut node, &mut world);
