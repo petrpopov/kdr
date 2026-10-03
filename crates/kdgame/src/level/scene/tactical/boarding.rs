@@ -1,0 +1,306 @@
+//! Тактика: посадка и высадка из техники, цена перевозки.
+
+use crate::level::scene::*;
+
+/// Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`] и по приёму, и по
+/// оригиналу: `HumanShipmentManager` (`0x693E68`) разделяет с ними протокол слотов, и его слот 1
+/// (`sub_5683A0`) — ТОТ ЖЕ построитель подхода, что у use- и hack-менеджеров
+/// Сама посадка (слот 2,
+/// `sub_567DF0` → `ShipmentActivity` → [`GameScene::board_carrier`]) ждёт прибытия.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) struct PendingShipment {
+    /// Кто садится — выделенный боец (`this+1` менеджера).
+    pub(in crate::level::scene) passenger: usize,
+    /// В какую технику (`this+2` менеджера).
+    pub(in crate::level::scene) carrier: usize,
+    /// Клетка, записанная волной рядом с машиной ([`crate::logic::path::Blocker::from`] через
+    /// [`GameScene::use_approach_goal`]) — на неё строился маршрут подхода.
+    pub(in crate::level::scene) goal_hex: usize,
+}
+
+impl GameScene {
+    // дверь посадки и высадки (HumanShipmentManager / LandingCursorMgr) ----------
+
+    /// Цена посадки в технику — [`crate::logic::unit_inv::UnitInv::movepoints_for_shipment`]
+    /// (`dword_703F4C`); нет `unit_inv.txt` — нет и цены, как у [`Self::rotate_to_cursor`].
+    pub(in crate::level::scene) fn shipment_price(&self) -> i32 {
+        self.unit_inv.map_or(0, |inv| inv.movepoints_for_shipment)
+    }
+
+    /// Цена высадки из техники — [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`]
+    /// (`dword_703F50`, та же фабрика `sub_5AD740`).
+    pub(in crate::level::scene) fn landing_price(&self) -> i32 {
+        self.unit_inv.map_or(0, |inv| inv.movepoints_for_landing)
+    }
+
+    /// Гейт МП посадки/высадки ≙ `sub_564520` `[0x564B00]`: в бою
+    /// `*(*(ctx(груз)+0x4C)+0xC) < цена` → `gf_no_mps` и действия нет. Вне боя цена не
+    /// спрашивается вовсе (`sub_5C3800`, тот же бой-гейт, что у [`Self::rotate_to_cursor`]).
+    pub(in crate::level::scene) fn the_passenger_cannot_afford(
+        &self,
+        passenger: usize,
+        price: i32,
+    ) -> bool {
+        if !self.combat_mode {
+            return false;
+        }
+        self.try_body(passenger)
+            .and_then(|placement| placement.current_mp)
+            .is_none_or(|mp| mp < price)
+    }
+
+    /// ≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над
+    /// техникой. Цепочка оригинала — `sub_569A30` (синглтон `HumanShipmentManager`) →
+    /// `sub_56C030` (запись пары «пассажир, транспорт») → `sub_56AE20` (машина состояний
+    /// «подойти → повернуться → сделать»); здесь — те же три фазы по слоям порта:
+    ///
+    /// | фаза | у оригинала | здесь |
+    /// |---|---|---|
+    /// | гейты цены/дальности/места | `test` `sub_564520`: `gf_no_mps` → `gf_no_hum`/`gf_no_veh` → `gf_out_of_rng` → `gf_full_veh` | первые три — в этом методе (веса `sub_561280`/`sub_52CBC0`/`sub_514A40`), `gf_no_hum`/`gf_no_veh` недостижимы — их ставит сам селектор курсора |
+    /// | подойти | слот 1 `sub_5683A0` → `Activity 0x8FBB` | [`Self::start_shipment_approach`] |
+    /// | повернуться | слот 3 `sub_5687D0` → `TurnActivity` | [`Self::finish_shipment_approach`] |
+    /// | сесть | слот 2 `sub_567DF0` → `ShipmentActivity` | [`GameScene::board_carrier`] (та же дверь, что у `sub_516E60` → слот 4 `sub_581EC0`) |
+    ///
+    /// ⛔ Порога «не умеешь водить» среди отказов НЕТ — ключа в `str_res.txt` не найдено
+    /// (разведка §1.4); провал порога [`carrier::takes_the_wheel`] молча оставляет бойца
+    /// пассажиром, как у оригинала.
+    pub(in crate::level::scene) fn board_at_cursor(&mut self) {
+        // Гейт 1-2 (выделен не сам, цель под курсором): тот же, что у use-ветки.
+        let Some(target) = self.body_at_cursor() else {
+            return;
+        };
+        let Some(passenger) = self.selected else {
+            return;
+        };
+        // `gf_no_veh`: транспорт — техника. До сюда селектор не пускает не-технику (ветка
+        // `is_shipment`), проверка повторена по той же причине, что у [`Self::start_use_approach`]:
+        // метод зовут и не через курсор.
+        if !self
+            .try_body(target)
+            .is_some_and(|placement| placement.is_tech)
+        {
+            self.post_str_res("gf_no_veh");
+            return;
+        }
+        // Гейт МП: в бою посадка стоит `movepoints_for_shipment` очков ПАССАЖИРА (UpdateMPDrv
+        // у `ShipmentActivity` декорирует «груз»). На шипнутых данных цена 0 — гейт спит, как у
+        // оригинала.
+        let price = self.shipment_price();
+        if self.the_passenger_cannot_afford(passenger, price) {
+            self.post_str_res("gf_no_mps");
+            return;
+        }
+        // Гейт достижимости (`sub_52CBC0`) и место (`sub_514A40`) — в порядке `sub_564520`:
+        // дальность раньше вместимости. Вместимость спрашивает ТО ЖЕ, что слот 3 стратегии
+        // ([`carrier::can_board`]), — оригинал гейтит ею наведение, порт ещё и клик.
+        let (actor_hex, target_hex) = (
+            self.try_body(passenger).map(|body| body.hex),
+            self.try_body(target).map(|body| body.hex),
+        );
+        let (Some(actor_hex), Some(target_hex)) = (actor_hex, target_hex) else {
+            return;
+        };
+        let goal = self.use_approach_goal(actor_hex, target, target_hex);
+        let Some(goal_hex) = goal else {
+            eprintln!(
+                "kdr level {}: vehicle #{target} at hex {target_hex} is unreachable from hex \
+                 {actor_hex} -- sub_52CBC0 refuses, gf_out_of_rng",
+                self.level_name
+            );
+            self.post_str_res("gf_out_of_rng");
+            return;
+        };
+        let capacity = self
+            .try_body(target)
+            .map_or(0, |placement| placement.carrier_capacity);
+        let (carrier_team, passenger_team) = (
+            self.entities
+                .entry(target)
+                .map_or(0, |entry| entry.word().team()),
+            self.entities
+                .entry(passenger)
+                .map_or(0, |entry| entry.word().team()),
+        );
+        if !carrier::can_board(
+            self.carrier_of(passenger).is_some(),
+            carrier_team,
+            passenger_team,
+            capacity,
+            self.crew_count_of(target),
+        ) {
+            self.post_str_res("gf_full_veh");
+            return;
+        }
+        self.start_shipment_approach(passenger, target, actor_hex, goal_hex);
+    }
+
+    /// Слот 1 `HumanShipmentManager` (`sub_5683A0`): построить ходьбу к намеченной клетке и
+    /// отложить посадку до прибытия. Маршрут ведёт НЕ на клетку машины: `sub_5683A0` берёт
+    /// `from` блокировщик-записи цели — ту же семантику подхода, что у use- и hack-менеджеров.
+    pub(in crate::level::scene) fn start_shipment_approach(
+        &mut self,
+        passenger: usize,
+        carrier: usize,
+        actor_hex: usize,
+        goal_hex: usize,
+    ) {
+        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+            let occupancy = self.occupancy_by_hex();
+            let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
+            field.path_to(sealed, goal_hex)
+        });
+        let Some(route) = route else {
+            self.post_str_res("gf_out_of_rng");
+            return;
+        };
+        let pending = PendingShipment {
+            passenger,
+            carrier,
+            goal_hex,
+        };
+        if route.is_empty() {
+            // Боец уже стоит в намеченной клетке: подхода нет, слот 2 срабатывает сразу.
+            self.finish_shipment_approach(pending);
+            return;
+        }
+        // Подход несёт ТОТ ЖЕ `0x8FBB` [ДИЗ 0x5686D6], что приказ идти и подход к собеседнику.
+        if !self.start_move_along(passenger, &route, activity::MASK_MOVE_PLAYER) {
+            // Мувер отказался — клик съеден, разговора нет (та же конвенция, что у use-подхода).
+            return;
+        }
+        eprintln!(
+            "kdr level {}: body #{passenger} walks {} hexes to board #{carrier} (goal hex \
+             {goal_hex}) -- ShipmentActivity fires on arrival (sub_56AE20 -> sub_567DF0)",
+            self.level_name,
+            route.len()
+        );
+        self.pending_shipment = Some(pending);
+    }
+
+    /// Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`,
+    /// `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity` — срок `0.0`,
+    /// KDR-31, так что она сажает на первом же тике при свободном контексте).
+    ///
+    /// ⚠️ **Порядок у порта — «повернулся заказом, сел сразу»**: активность поворота и посадка
+    /// стартуют в один кадр. У оригинала посадка ждёт конца `TurnActivity`; наблюдаемая разница —
+    /// только порядок анимаций (записано в `KNOWN_DIVERGENCES.md`). `queue_rotation` даёт `false`
+    /// (селся вплотную к «клетке-в-одну-точку», разворота нет) — посадка от этого не зависит.
+    pub(in crate::level::scene) fn finish_shipment_approach(&mut self, pending: PendingShipment) {
+        let Some(reached) = self.try_body(pending.passenger).map(|body| body.hex) else {
+            return;
+        };
+        if !self.use_target_adjacent(pending.passenger, pending.carrier) {
+            eprintln!(
+                "kdr level {}: body #{} stopped at hex {reached}, not adjacent to vehicle #{} -- \
+                 no boarding (sub_570460's own wave re-ask, slot 4 of the manager)",
+                self.level_name, pending.passenger, pending.carrier
+            );
+            return;
+        }
+        // Слот 3. Цена поворота — оригинальная константа `1` (`sub_5ADFC0`), то есть ТАБЕЛИРОВАННЫЙ
+        // `TurnActivity` с биллингом — [`activity::MASK_ROTATE_CLICK`] несёт бит 0.
+        if let Some(wanted) = self.facing_from_body_to(pending.passenger, pending.carrier) {
+            self.queue_rotation(pending.passenger, wanted, activity::MASK_ROTATE_CLICK);
+        }
+        // Слот 2 → ShipmentActivity (срок 0) → `sub_516E60` → слот 4 стратегии.
+        let boarded = self.board_carrier(pending.carrier, pending.passenger);
+        eprintln!(
+            "kdr level {}: body #{} boarding #{} at hex {reached}: {} (sub_567DF0)",
+            self.level_name,
+            pending.passenger,
+            pending.carrier,
+            if boarded { "seated" } else { "refused" },
+        );
+    }
+
+    /// ≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре —
+    /// «выйти из техники здесь». У оригинала селектор даёт `Landing` сидящему в машине выделенному
+    /// бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА (`this+1/+2`
+    /// менеджера) в активность `sub_5AD740(сущность, клетка, 0x8083)`.
+    ///
+    /// Клетка выхода у порта: свободная клетка под курсором; когда её нет (под курсором тело) или
+    /// она занята — ближайшая к курсору из свободных клеток вокруг габарита носителя
+    /// ([`carrier::drop_cells`], тот же список, что у `sub_598770`). Само правило выбора клетки
+    /// у `Landing`-активности не разобрано — расхождение записано.
+    ///
+    /// Гейт цены — [`Self::the_passenger_cannot_afford`] с
+    /// [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`]: `gf_no_mps` в бою, на
+    /// шипнутых данных цена 0 и гейт спит.
+    pub(in crate::level::scene) fn alight_at_cursor(&mut self) {
+        let Some(passenger) = self.selected else {
+            return;
+        };
+        let Some(carrier) = self.carrier_of(passenger) else {
+            return;
+        };
+        let price = self.landing_price();
+        if self.the_passenger_cannot_afford(passenger, price) {
+            self.post_str_res("gf_no_mps");
+            return;
+        }
+        let cursor_hex = match self.cursor_pick {
+            Some(Pick::Hex { hex, .. }) => Some(hex),
+            _ => None,
+        };
+        let Some(grid) = self.grid.as_ref() else {
+            return;
+        };
+        let Some(placement) = self.try_body(carrier) else {
+            return;
+        };
+        let (carrier_hex, rings) = (placement.hex, placement.footprint_rings);
+        // ⛔ «Занята», а не «пуста» — тот же разворот смысла, что в [`Self::drop_all_passengers`]
+        // (`[ДИЗ 0x55C5E9]`: годится клетка с нулевым полем занятости).
+        let occupied: Vec<bool> = self
+            .occupancy_by_hex()
+            .iter()
+            .map(Option::is_some)
+            .collect();
+        // Точка, ОТ которой меряется «ближайшая» клетка из списка: курсор, а без него сам
+        // выходящий пассажир.
+        let from_xy: [f32; 2] = cursor_hex
+            .and_then(|hex| grid.coords(hex))
+            .map(|(x, y)| [x as f32, y as f32])
+            .or_else(|| {
+                let here = self.try_body(passenger)?.hex;
+                let (x, y) = grid.coords(here)?;
+                Some([x as f32, y as f32])
+            })
+            .unwrap_or([0.0, 0.0]);
+        let nearest_to_cursor = |cells: &[usize]| -> Option<usize> {
+            cells.iter().copied().min_by(|&a, &b| {
+                let distance = |hex: usize| {
+                    let (x, y) = grid.coords(hex).unwrap_or((0, 0));
+                    (x as f32 - from_xy[0]).powi(2) + (y as f32 - from_xy[1]).powi(2)
+                };
+                distance(a).total_cmp(&distance(b))
+            })
+        };
+        // (живой прогон 09.09 вечер-4: «высаживается в любом месте карты, даже на
+        // другом конце»): клетка выхода — ТОЛЬКО из круга клеток вокруг габарита НОСИТЕЛЯ
+        // (`carrier::drop_cells`, тот же список, что у `sub_598770`/`sub_55C0D0`). Прежняя
+        // «клетка курсора, если она свободна» отпускала бойца на любой свободный хекс карты —
+        // курсор при `Landing` всего лишь ВЫБИРАЕТ ближайшую клетку круга, а не назначает свою.
+        let target = nearest_to_cursor(&carrier::drop_cells(grid, &occupied, carrier_hex, rings));
+        let Some(cell) = target else {
+            eprintln!(
+                "kdr level {}: no free drop cell around vehicle #{carrier} for body \
+                 #{passenger} -- staying aboard",
+                self.level_name
+            );
+            return;
+        };
+        // `sub_5AD740`'s landing activity → слот 5 стратегии (`sub_5814D0`) + постановка на
+        // клетку (`sub_547930` + `sub_55CD10`); у порта обе двери уже есть.
+        self.unboard_passenger(carrier, passenger);
+        self.place_body_on_hex(passenger, cell);
+        // Фигура возвращается на карту — финал Landing-активности `sub_582180`
+        // показывает её обратно ([ДИЗ 0x582391]).
+        self.unpark_figure(passenger);
+        eprintln!(
+            "kdr level {}: body #{passenger} alights from #{carrier} onto hex {cell} \
+             (sub_569020 -> sub_5AD740)",
+            self.level_name
+        );
+    }
+}

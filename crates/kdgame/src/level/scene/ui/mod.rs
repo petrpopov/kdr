@@ -1,0 +1,21 @@
+//! Интерфейс сцены: экраны, оверлей, меню, журнал, торговля, окна сообщений.
+
+mod hud_icons;
+mod hud_state;
+mod ingame_menu;
+mod inventory_clicks;
+mod inventory_layout;
+mod journal;
+mod messages;
+mod overlay;
+mod say_window;
+mod screen_click;
+mod screens;
+mod trade;
+mod widgets;
+
+pub(in crate::level::scene) use self::journal::*;
+pub(in crate::level::scene) use self::messages::*;
+pub(in crate::level::scene) use self::screens::*;
+pub use self::trade::*;
+pub use self::widgets::*;

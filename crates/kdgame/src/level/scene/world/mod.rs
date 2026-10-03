@@ -1,0 +1,12 @@
+//! Мир сцены: объекты, лифты, техника, гибель.
+
+mod carriers;
+mod death;
+mod figures;
+mod lifts;
+mod objects;
+
+pub(in crate::level::scene) use self::carriers::*;
+pub use self::death::*;
+pub(in crate::level::scene) use self::lifts::*;
+pub(in crate::level::scene) use self::objects::*;

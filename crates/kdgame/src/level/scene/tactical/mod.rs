@@ -1,0 +1,30 @@
+//! Тактический слой сцены: выбор, видимость, движение, ходы, режимы боя.
+
+mod activity;
+mod boarding;
+mod body_transforms;
+mod campaign;
+mod click;
+mod combat_mode;
+mod fast_access;
+mod hidden_movement;
+mod hostility;
+mod item_actions;
+mod level_up;
+mod movement;
+mod occupancy;
+mod selection;
+mod stance;
+mod turns;
+mod use_approach;
+mod vision;
+
+pub(in crate::level::scene) use self::boarding::*;
+#[cfg(test)]
+pub(in crate::level::scene) use self::combat_mode::*;
+pub use self::hidden_movement::*;
+pub(in crate::level::scene) use self::hostility::*;
+pub use self::item_actions::*;
+pub(in crate::level::scene) use self::movement::*;
+pub(in crate::level::scene) use self::turns::*;
+pub(in crate::level::scene) use self::use_approach::*;
