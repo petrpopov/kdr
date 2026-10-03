@@ -11,7 +11,8 @@ pub use combat::{
     accuracy, attack, blast, damage, death, explosion, grenade, hack, health, hit_zone,
     shoot_activity, shot, throw_activity, treatment,
 };
-pub mod activity;
+mod motion;
+pub use motion::{activity, facing, hold, idle, movement, movepoints, path};
 mod ai;
 pub use ai::{
     ai_bot, ai_bus, ai_car, ai_civil, ai_inv, ai_node, ai_table, ai_turn, checkpoints, panic,
@@ -35,16 +36,13 @@ pub mod destroyed_memory;
 pub mod door_memory;
 pub mod doors;
 pub mod experience;
-pub mod facing;
 pub mod flags;
 pub mod grid;
 pub mod handbook;
 pub mod hex;
 pub mod hidden_movement;
 pub mod hidden_movement_screen;
-pub mod hold;
 pub mod hotline;
-pub mod idle;
 pub mod implants;
 pub mod interface;
 pub mod kills;
@@ -52,14 +50,11 @@ pub mod levels;
 pub mod levels_dat;
 pub mod levelup;
 pub mod logic_sounds;
-pub mod movement;
-pub mod movepoints;
 pub mod movies;
 pub mod music;
 pub mod objects;
 pub mod observers;
 pub mod options;
-pub mod path;
 pub mod people;
 pub mod pick;
 pub mod placement;
