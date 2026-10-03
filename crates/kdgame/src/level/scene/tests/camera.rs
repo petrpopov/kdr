@@ -2,15 +2,7 @@
 
 use super::*;
 
-/// **Замер владельца 2026-08-20, второй заход: «Сам-Ли появился, но заговорить не
-/// получается — курсор не меняется, и хакер проходит сквозь него».**
-///
-/// Торговец был исключён из ТРЁХ мест сразу — занятости клеток, луча наведения и подхода, — и
-/// все три исключения держались на одном утверждении: «торговец не рисуется вовсе». Утверждение
-/// умерло вместе с прошлой правкой, и осталась фигура-призрак.
-///
-/// Проверяются обе половины замера: клетка занята (сквозь него не пройти) и луч курсора его
-/// находит (значит курсор сменится и разговор начнётся).
+/// «Сам-Ли появился, но заговорить не получается — курсор не меняется, и хакер проходит сквозь него». Торговец был исключён из ТРЁХ мест сразу — занятости клеток, луча наведения и подхода, — и все три исключения держались на «торговец не рисуется вовсе»; утверждение умерло вместе с прошлой правкой, осталась фигура-призрак. Проверяются обе половины замера: клетка занята (сквозь него не пройти) и луч курсора его находит (курсор сменится, разговор начнётся).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
@@ -45,20 +37,7 @@ fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
     );
 }
 
-/// **Номер, из глаз которого смотрела камера, уходит с карты — камера отцепляется ТУТ ЖЕ,
-/// не дожидаясь кадра.**
-///
-/// До `R6` это держалось на покадровой проверке `drive_person_camera`, а она спрашивает по
-/// НОМЕРУ; слот, который успел занять новый жилец с непустой костью `view_bone`, отвечал «тело
-/// есть», и камера оставалась в чужой голове. `R6` цену гонки поднял: тот же номер теперь
-/// выбрасывает тело из кандидатов курсора, так что новый жилец ещё и перестал бы ловиться
-/// наведением.
-///
-/// ⛔ **КРАСНЕЕТ на прежнем поведении**: до правки [`GameScene::forget_body_number`] камеры не
-/// касался вовсе, и сразу после `disappear` она всё ещё числилась привязанной к снятому номеру.
-///
-/// Ввод настоящий: глагол `disappear(X)` очереди актов — тот самый, которым `_bus_turn.act`
-/// каждый ход снимает автобусы.
+/// Номер, из глаз которого смотрела камера, уходит с карты — камера отцепляется ТУТ ЖЕ, не дожидаясь кадра. Раньше это держала покадровая проверка `drive_person_camera`, а она спрашивает по НОМЕРУ: слот, который успел занять новый жилец с непустой костью `view_bone`, отвечал «тело есть», и камера оставалась в чужой голове; к тому же тот же номер выбрасывает тело из кандидатов курсора, и новый жилец перестал бы ловиться наведением. Краснеет на прежнем поведении ([`GameScene::forget_body_number`] камеры не касался: сразу после `disappear` она всё ещё числилась привязанной к снятому номеру). Ввод настоящий: глагол `disappear(X)` очереди актов — тот, которым `_bus_turn.act` каждый ход снимает автобусы.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_that_disappears_takes_the_person_camera_out_of_its_head() {
@@ -88,20 +67,8 @@ fn a_body_that_disappears_takes_the_person_camera_out_of_its_head() {
     );
 }
 
-/// Один прогон обеих половин проверок 2 и 3: помеха встаёт на линию УЖЕ ПОСЛЕ того, как
-/// предвыстрельная проверка отработала, и дальше вопрос решает только трассировка САМОЙ пули.
-///
-/// ⚠️ Это не искусственная поза, а форма самого тракта оригинала: `sub_5BA230` считает точку
-/// прицела, право стрелять и разброс РОВНО ОДИН РАЗ на очередь (`if (счётчик == 1)
-/// sub_5BDCA0 else sub_5BDE90`), а каждая пуля потом трассирует сама. Различить широкую маску
-/// предвыстрельной проверки и узкую маску пули можно только там, где линия изменилась между
-/// ними.
-///
-/// ⛔ **`None` означает РОВНО ОДНО: файлов игры нет** (см. док [`r6_h_house_with_a_bus`]).
-/// Всякая другая несобравшаяся часть стенда — паника, называющая ИМЕННО свою причину; иначе
-/// пять разных поводов свелись бы к одному сообщению, и четыре из пяти раз оно врало бы.
-///
-/// Иначе отдаёт «потрачено ли хоть сколько-то патронов», то есть вылетела ли пуля.
+/// Один прогон обеих половин проверок 2 и 3: помеха встаёт на линию УЖЕ ПОСЛЕ предвыстрельной проверки, и дальше решает только трассировка САМОЙ пули. Это не искусственная поза, а форма тракта оригинала: `sub_5BA230` считает точку прицела, право стрелять и разброс РОВНО ОДИН РАЗ на очередь (`if (счётчик == 1) sub_5BDCA0 else sub_5BDE90`), а каждая пуля трассирует сама; широкую маску предвыстрельной проверки и узкую маску пули различить можно только там, где линия изменилась между ними.
+/// `None` значит РОВНО ОДНО: файлов игры нет (см. [`r6_h_house_with_a_bus`]). Любая другая несобравшаяся часть стенда — паника с ЕЁ причиной: иначе пять поводов свелись бы к одному сообщению, и четыре из пяти раз оно врало бы. Иначе отдаёт «потрачено ли хоть сколько-то патронов», то есть вылетела ли пуля.
 fn r6_bullet_run(seat_the_blocker: bool, attach_camera_to_blocker: bool) -> Option<bool> {
     let (mut scene, bus) = r6_h_house_with_a_bus()?;
     let enemies = r6_enemy_people(&scene);
@@ -116,8 +83,7 @@ fn r6_bullet_run(seat_the_blocker: bool, attach_camera_to_blocker: bool) -> Opti
             enemies.len()
         )
     });
-    // Помеха: боец отряда, если камере надо сесть ему в голову (кнопка «глаза» работает
-    // только по выделенному бойцу отряда), иначе -- третий враг, которого можно посадить.
+    // Помеха: боец отряда, если камере надо сесть ему в голову (кнопка «глаза» работает только по выделенному бойцу отряда), иначе — третий враг, которого можно посадить.
     let blocker = if attach_camera_to_blocker {
         *squad
             .first()
@@ -153,13 +119,13 @@ fn r6_bullet_run(seat_the_blocker: bool, attach_camera_to_blocker: bool) -> Opti
             "посадка не состоялась -- дальше мерили бы не маску"
         );
     }
-    // Линия ещё чиста: помеха стоит там, где стояла.
+    // Линия чиста: помеха стоит там, где стояла.
     assert!(
         scene.debug_fire_between(shooter, target),
         "предвыстрельная проверка отказала на чистой линии"
     );
     assert!(scene.debug_shot_playing(), "очередь пуль не завелась");
-    // ...и вот теперь помеха встаёт ровно посередине.
+    // Теперь помеха встаёт ровно посередине.
     r6_block_the_line(&mut scene, shooter, target, blocker);
 
     scene.debug_finish_shot();
@@ -172,18 +138,11 @@ fn r6_bullet_run(seat_the_blocker: bool, attach_camera_to_blocker: bool) -> Opti
     Some(left < MAGAZINE)
 }
 
-/// **Проверка 2. Пассажир НЕ перехватывает пулю, а тот же пеший на том же месте —
-/// перехватывает.**
-///
-/// Сама пуля — `sub_5BDE90` → `sub_4993C0(…, 128)` (`[ДИЗ 0x5BDEC6: push 0x80]`) →
-/// `sub_5208F0` с третьей маской `0x10000`.
-///
-/// ⛔ **КРАСНЕЕТ на маске `0x3B0000` у пули**: сидящий в машине снова встал бы на пути, и
-/// патрон не был бы потрачен.
+/// Пассажир НЕ перехватывает пулю, а тот же пеший на том же месте — перехватывает. Пуля — `sub_5BDE90` → `sub_4993C0(…, 128)` (`[ДИЗ 0x5BDEC6: push 0x80]`) → `sub_5208F0` с третьей маской `0x10000`. Краснеет на маске `0x3B0000` у пули: сидящий в машине снова встал бы на пути, и патрон не был бы потрачен.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_body_does_not_stop_a_bullet_but_the_same_body_on_foot_does() {
-    // `None` -- ТОЛЬКО «файлов игры нет»; всё, что могло не собраться, уже упало внутри.
+    // `None` — ТОЛЬКО «файлов игры нет»; всё, что могло не собраться, уже упало внутри.
     let Some(on_foot) = r6_bullet_run(false, false) else {
         return;
     };
@@ -199,19 +158,11 @@ fn a_seated_body_does_not_stop_a_bullet_but_the_same_body_on_foot_does() {
     );
 }
 
-/// **Проверка 3, вторая половина. Тело, из глаз которого смотрит камера, пулю
-/// ОСТАНАВЛИВАЕТ.**
-///
-/// Бит `0x20` у маски пули (`128`) снят, поэтому предикат ④ к ней не применяется. Это и есть
-/// весь смысл [`shot::TracerMask`]: две маски различаются, и «сделаем одинаково для
-/// единообразия» — это правка поведения.
-///
-/// ⛔ **КРАСНЕЕТ на реализации, где предикат ④ применили к ОБЕИМ маскам**: тело камеры
-/// перестало бы быть помехой, и патрон был бы потрачен.
+/// Тело, из глаз которого смотрит камера, пулю ОСТАНАВЛИВАЕТ: бит `0x20` у маски пули (`128`) снят, поэтому предикат ④ к ней не применяется — в этом весь смысл [`shot::TracerMask`]: две маски различаются, и «сделаем одинаково для единообразия» — правка поведения. Краснеет на реализации, где предикат ④ применили к ОБЕИМ маскам: тело камеры перестало бы быть помехой, и патрон был бы потрачен.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_body_the_camera_looks_out_of_still_stops_a_bullet() {
-    // `None` -- ТОЛЬКО «файлов игры нет»; всё, что могло не собраться, уже упало внутри.
+    // `None` — ТОЛЬКО «файлов игры нет»; всё, что могло не собраться, уже упало внутри.
     let Some(spent) = r6_bullet_run(false, true) else {
         return;
     };
@@ -221,8 +172,7 @@ fn the_body_the_camera_looks_out_of_still_stops_a_bullet() {
     );
 }
 
-/// ПКМ не хватает камеру: захват (`Self::captured`) не ставится ни одной из граней, а защёлка
-/// удержания (`Self::held_mouse_buttons.1`, орбита «глазами» `0x70DA68`) живёт как раньше.
+/// ПКМ не хватает камеру: захват (`Self::captured`) не ставится ни одной из граней, а защёлка удержания (`Self::held_mouse_buttons.1`, орбита «глазами» `0x70DA68`) живёт как раньше.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
@@ -258,11 +208,7 @@ fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
     assert!(!scene.captured);
 }
 
-/// Хвост бага #4: вскрытая С КЛЮЧОМ дверь (`china_town door_08` в канализацию,
-/// `usekey=old_key`) на перезаходе открывается кликом БЕЗ ключа — гейт `sub_566F50`
-/// коротит по «already used» (`sub_57A7F0`) раньше, чем ищет ключ: «дверь в канализацию
-/// после первого вскрытия — открыта с первого хода каждого входа» (владелец, там же).
-/// Ключ при первом вскрытии СПИСАН (`0x567226` — уничтожение предмета).
+/// Вскрытая С КЛЮЧОМ дверь (`china_town door_08` в канализацию, `usekey=old_key`) на перезаходе открывается кликом БЕЗ ключа: гейт `sub_566F50` коротит по «already used» (`sub_57A7F0`) раньше, чем ищет ключ («дверь в канализацию после первого вскрытия — открыта с первого хода каждого входа»). Ключ при первом вскрытии СПИСАН (`0x567226` — уничтожение предмета).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_used_door_opens_again_without_its_key() {
@@ -278,7 +224,7 @@ fn a_used_door_opens_again_without_its_key() {
     let squad = source.squad().clone();
     drop(source);
 
-    // Заход №1: вскрыть door_08 ключом old_key -- ключ обязан списаться.
+    // Заход №1: вскрыть door_08 ключом old_key; ключ обязан списаться.
     let mut china = GameScene::load_arriving(
         Rc::clone(&assets),
         "china_town",
@@ -329,7 +275,7 @@ fn a_used_door_opens_again_without_its_key() {
     let squad = china.squad().clone();
     drop(china);
 
-    // Заход №2: ключа нет ни у кого -- дверь заперта, но мемо пускает клик БЕЗ ключа.
+    // Заход №2: ключа нет ни у кого — дверь заперта, но мемо пускает клик БЕЗ ключа.
     let mut again = GameScene::load_arriving(
         assets,
         "china_town",
@@ -369,18 +315,9 @@ fn a_used_door_opens_again_without_its_key() {
     assert_eq!(again.doors.get(door).map(|state| state.open), Some(true));
 }
 
-// ==================== Баг владельца #6b: решётка depot01a не вскрывается ====================
-//
-// Клетки решётки каморки Катрин на freezone несёт `ManObjName:griddoor`, а РАЗМЕЩЕНИЕ
-// зовётся `depot01a` (`use=uo_backdoor, usekey=picklock`) — у оригинала реестр
-// проходимости ключеван ИМЕНЕМ РАЗМЕЩЕНИЯ, и дверь всегда вскрывается отмычкой
-// Порт собирал
-// реестр только из `.grid`-имён — клик отказывал «no use property» (run.log:4983).
+// Решётка depot01a не вскрывается. Клетки решётки каморки Катрин на freezone несёт `ManObjName:griddoor`, а РАЗМЕЩЕНИЕ зовётся `depot01a` (`use=uo_backdoor, usekey=picklock`): у оригинала реестр проходимости ключуется ИМЕНЕМ РАЗМЕЩЕНИЯ, и дверь всегда вскрывается отмычкой. Порт собирал реестр только из `.grid`-имён — клик отказывал «no use property».
 
-/// Кейс-оракул фикса: клетки размещения дополнительно зарегистрированы под именем
-/// размещения — `cells("depot01a")` это те же клетки, что `cells("griddoor")`
-/// (флагированная половина решётки, единственная в реестре; вторая (3,26) —
-/// нефлагированный след двойного имени, вне реестра по правилу волны 4-хвост).
+/// Клетки размещения дополнительно зарегистрированы под именем размещения: `cells("depot01a")` — те же клетки, что `cells("griddoor")` (флагированная половина решётки, единственная в реестре; вторая (3,26) — нефлагированный след двойного имени, вне реестра по правилу волны).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn aliased_cells_equal_grid_cells() {
@@ -399,19 +336,7 @@ fn aliased_cells_equal_grid_cells() {
     );
 }
 
-/// End to end on shipped data: `h_house`'s `door2` is `usekey=picklock usewisdom=60`,
-/// and `sub_566F50` decides what happens to it.
-///
-/// Three states of the same door, in the order the original checks them
-/// ([`crate::logic::doors::use_permission`]):
-///
-/// 1. no key, wisdom at or under the threshold → refused, and the routing table does not move;
-/// 2. a `key(picklock)` in the pack → opens, **and the key is gone** (`0x567213` unlinks it,
-///    `0x567226` destroys it);
-/// 3. shut it again → still opens, on the "already used" memo alone, with no key left to spend.
-///
-/// Step 3 is the one that proves the memo has to exist: without it a body could open a door and
-/// then be unable to close the door it just opened.
+/// Сквозной тест на шипнутых данных: `door2` `h_house` — `usekey=picklock usewisdom=60`, и её судьбу решает `sub_566F50`. Три состояния одной двери в порядке проверок оригинала ([`crate::logic::doors::use_permission`]): (1) нет ключа, мудрость не выше порога → отказ, таблица проходимости не двигается; (2) `key(picklock)` в рюкзаке → открывает, И КЛЮЧА БОЛЬШЕ НЕТ (`0x567213` отвязывает, `0x567226` уничтожает); (3) закрыть снова → всё равно открывает, по одному мемо «уже использовано», без ключа. Шаг 3 доказывает, что мемо обязано быть: иначе тело открыло бы дверь и не смогло бы закрыть то, что открыло.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_locked_shipped_door_wants_its_key_and_spends_it() {
@@ -437,17 +362,14 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         Some(60)
     );
 
-    // A body the threshold really does exclude -- picked by its own stat, not by name, so the
-    // test cannot start passing because some other body was chosen.
+    // Тело, которое порог действительно исключает: выбирается по собственной характеристике, а не по имени, чтобы тест не позеленел из-за выбора другого тела.
     let actor = scene
         .bodies()
         .find(|(_, placement)| placement.wisdom > 0 && placement.wisdom <= 60)
         .map(|(number, _)| number)
         .expect("h_house places a body of ordinary wisdom");
     scene.selected = Some(actor);
-    // Использование -- слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; гейт
-    // здесь проверяется вплотную (постановкой на соседнюю клетку), ходьбу меряют
-    // далёкие проверки контейнера.
+    // Использование — слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; гейт проверяется вплотную (постановкой на соседнюю клетку), ходьбу меряют далёкие проверки контейнера.
     assert!(scene.debug_teleport_body(actor, a_hex_beside(&scene, &cells)));
     let actor_name = scene.body(actor).sys_name.clone();
     let hex = scene
@@ -462,9 +384,7 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         "no key and wisdom <= 60: gf_need_key, and the door stays shut"
     );
     assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
-    // And the refusal is now VISIBLE -- the two `str_res` lines `sub_566F50` posts,
-    // resolved through the shipped table and filled with the actor's name. Asserted on the
-    // shipped Russian text, so a reader that lost the table or the `%s` shows up here.
+    // Отказ теперь ВИДЕН: две строки `str_res`, которые постит `sub_566F50`, разрешены через шипнутую таблицу и заполнены именем актёра. Сверка по шипнутому русскому тексту — читатель, потерявший таблицу или `%s`, проявится здесь.
     assert_eq!(
         scene.debug_messages(),
         [
@@ -474,7 +394,7 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         "the pane must carry gf_need_key then open_fail"
     );
 
-    // Hand it a lockpick -- the item 25 of the corpus's 46 locks ask for.
+    // Дать отмычку — предмет, который просят 25 из 46 замков корпуса.
     let slot = scene
         .body_mut(actor)
         .inventory
@@ -503,7 +423,7 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         "the key is spent -- sub_566F50 destroys it on use"
     );
 
-    // And the memo carries the body past a lock it can no longer pick.
+    // Мемо проводит тело мимо замка, который оно больше не вскроет.
     assert!(scene.doors.was_used(door));
     assert!(
         scene.debug_use_at_cursor(),
@@ -512,12 +432,7 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
     assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
 }
 
-/// The hidden-movement mask is really installed per turn, and it really decides by
-/// category.
-///
-/// ⛔ Rewritten by `PLAN.md` A2. This test used to assert `for_computer_turn(0)` and called
-/// that "the shipped default" -- it was asserting the port's own guess. The registry
-/// (`sub_4908A0`) registers all ten checkboxes as `1`, so a shipped install shows the AI moving.
+/// Маска скрытого движения действительно ставится на каждый ход и решает по категориям. Переписан: тест утверждал `for_computer_turn(0)` и называл это «шипнутым дефолтом» — это была собственная догадка порта. Реестр (`sub_4908A0`) регистрирует все десять чекбоксов как `1`, так что на шипнутой установке ход ИИ показывается.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
@@ -528,7 +443,7 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
         .map(|(number, _)| number)
         .expect("h_house places enemies");
 
-    // The player's own turn installs an EMPTY mask: nothing is shown through it at all.
+    // Собственный ход игрока ставит ПУСТУЮ маску: сквозь неё не показывается ничего.
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
     assert_eq!(
         scene.camera_mask,
@@ -536,8 +451,7 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
     );
     assert!(!scene.shows_move_of(enemy));
 
-    // A computer side's turn installs `BASE_MASK | checkboxes`, and on a shipped install the
-    // checkbox word is the full `0x3FF00` -- so the enemy's move IS watched out of the box.
+    // Ход компьютерной стороны ставит `BASE_MASK | checkboxes`, и на шипнутой установке слово чекбоксов — полные `0x3FF00`: ход врага виден из коробки.
     scene.debug_end_turn();
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
     assert_eq!(
@@ -547,20 +461,16 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
     );
     assert!(scene.shows_move_of(enemy));
 
-    // Clearing the word is what the options screen's checkboxes do; then nothing is shown,
-    // because `BASE_MASK` alone carries no category bit.
+    // Сброс слова — то, что делают чекбоксы экрана настроек; тогда не показывается ничего, потому что один `BASE_MASK` не несёт ни бита категории.
     scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(0);
     assert!(!scene.shows_move_of(enemy));
 
-    // And the MOVE bits alone are enough -- the matcher never reads a shoot bit.
+    // Одних битов ХОДА достаточно: сопоставитель бит выстрела не читает никогда.
     scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
     assert!(scene.shows_move_of(enemy));
 }
 
-/// ⛔ Живой прогон 2026-08-15: «теперь опять можно смотреть в небо». Коридор наклона у орбиты
-/// есть и он оригинала ([ДАН] `0x6F3B34` = 35.0°, `0x6F3B38` = 89.9°), но проверялся он только
-/// вызовом [`Camera::orbit_pitch`] напрямую. Этот тест ведёт орбиту СОБЫТИЯМИ, тем самым путём,
-/// которым её ведёт рука, и упирается в оба конца.
+/// «Теперь опять можно смотреть в небо»: коридор наклона у орбиты есть и он оригинала ([ДАН] `0x6F3B34` = 35.0°, `0x6F3B38` = 89.9°), но проверялся только прямым вызовом [`Camera::orbit_pitch`]. Тест ведёт орбиту СОБЫТИЯМИ, тем путём, которым её ведёт рука, и упирается в оба конца.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
@@ -596,13 +506,7 @@ fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
     );
 }
 
-/// ⛔ **Гейт против регрессии, которую поймал только живой прогон:** пока кнопка камеры не
-/// зажата, указатель обязан быть СВОБОДЕН.
-///
-/// 2026-08-15 порт запирал его на всё время уровня (`CursorGrabMode::Locked`), и на macOS это
-/// отняло у него свободное движение целиком: отвязанному указателю система шлёт только
-/// `*MouseDragged`, поэтому камера правой кнопкой крутилась, а курсор стоял намертво. Замок
-/// теперь совпадает по времени с жестом камеры — ровно тогда движение и приходит.
+/// Гейт против регрессии, которую поймал только живой прогон: пока кнопка камеры не зажата, указатель обязан быть СВОБОДЕН. Порт запирал его на всё время уровня (`CursorGrabMode::Locked`), и на macOS это отняло свободное движение целиком: отвязанному указателю система шлёт только `*MouseDragged`, камера правой кнопкой крутилась, а курсор стоял намертво. Замок теперь совпадает по времени с жестом камеры — ровно тогда движение и приходит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_pointer_is_free_until_a_camera_button_grabs_it() {
@@ -645,8 +549,7 @@ fn the_pointer_is_free_until_a_camera_button_grabs_it() {
     }
 }
 
-/// Блок E, and this is the PORT'S decision rather than the original's: a player who grabs the
-/// camera keeps it for the rest of the activity, instead of having it torn back 0.2 s later.
+/// РЕШЕНИЕ ПОРТА, а не оригинала: игрок, захвативший камеру, держит её до конца активности, а не получает её обратно через 0.2 с.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
@@ -657,7 +560,7 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
     };
     let armed = scene.camera_take.map(EntityTake::next_at);
 
-    // The `Left`/`Down` arrow, i.e. `sub_402CF0`'s own pan, through the real input path.
+    // Стрелка `Left`/`Down` — собственный пан `sub_402CF0` через настоящий путь ввода.
     scene.frame_size = (800, 600);
     scene.pressed.set(KeyCode::ArrowLeft, true);
     scene.drive_camera_input(0.016);
@@ -683,13 +586,7 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
     }
 }
 
-/// (глазной прогон 09.09, пункт 2.5): класс камеры скрытого движения для машины —
-/// СТОРОНА СЛОВА, а не «техника с экипажем/пустая» (гипотеза `crewed` снята разведкой
-/// `…vehicle-stop-and-camera.md` §2: ветка `0x4000`/`0x10000` — сторона 8 по КЛАССУ тела).
-/// Машина, принявшая сторону отряда (`sub_515A30`/`sub_518F80` при посадке), — кандидат
-/// класса «свои» (бит `0x400`); чекбокс «техника на уровне» (`0x4000`) за неё больше не
-/// отвечает. Пустая машина стороны 1 («ничья», скриптовый трамвай до посадки) — класс
-/// нейтралов (`0x1000`).
+/// Класс камеры скрытого движения для машины — СТОРОНА СЛОВА, а не «техника с экипажем/пустая» (гипотеза `crewed` снята разведкой `…vehicle-stop-and-camera.md` §2: ветка `0x4000`/`0x10000` — сторона 8 по КЛАССУ тела). Машина, принявшая сторону отряда (`sub_515A30`/`sub_518F80` при посадке), — кандидат класса «свои» (бит `0x400`); чекбокс «техника на уровне» (`0x4000`) за неё больше не отвечает. Пустая машина стороны 1 («ничья», скриптовый трамвай до посадки) — класс нейтралов (`0x1000`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_carrier_is_camera_classified_by_its_word_side() {
@@ -731,9 +628,7 @@ fn a_carrier_is_camera_classified_by_its_word_side() {
     );
 }
 
-/// (живой прогон car2.log: «Space сфокусировался на том месте, где я посадил
-/// хакера в трамвай, а не на трамвае»): фокус камеры по выделенному СИДЯЩЕМУ — позиция
-/// НОСИТЕЛЯ, как и кольцо выделения.
+/// Фокус камеры по выделенному СИДЯЩЕМУ — позиция НОСИТЕЛЯ, как и кольцо выделения («Space сфокусировался на том месте, где я посадил хакера в трамвай, а не на трамвае»).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn space_focuses_the_seated_body_through_his_carrier() {
