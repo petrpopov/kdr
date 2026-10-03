@@ -8,14 +8,10 @@
 
 pub mod accuracy;
 pub mod activity;
-pub mod ai_bot;
-pub mod ai_bus;
-pub mod ai_car;
-pub mod ai_civil;
-pub mod ai_inv;
-pub mod ai_node;
-pub mod ai_table;
-pub mod ai_turn;
+mod ai;
+pub use ai::{
+    ai_bot, ai_bus, ai_car, ai_civil, ai_inv, ai_node, ai_table, ai_turn, checkpoints, panic,
+};
 pub mod alignment;
 pub mod attack;
 pub mod blast;
@@ -26,7 +22,6 @@ pub mod camera_take;
 pub mod campaign;
 pub mod carried;
 pub mod carrier;
-pub mod checkpoints;
 pub mod credits;
 pub mod cursor;
 pub mod cursor_manager;
@@ -70,7 +65,6 @@ pub mod music;
 pub mod objects;
 pub mod observers;
 pub mod options;
-pub mod panic;
 pub mod params;
 pub mod path;
 pub mod people;
