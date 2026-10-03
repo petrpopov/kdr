@@ -5,6 +5,7 @@ use crate::level::scene::*;
 impl GameScene {
     /// Выбранное тело — номер сущности: для теста/капчуры, которой нужно проверить или вести выбор мимо [`Self::on_event`]. Установить так же — [`Self::debug_select`]; «выбрать того, кто стоит на этом гексе» для капчур (`examples/shoot.rs`) — [`Self::debug_select_by_hex`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn selected(&self) -> Option<usize> {
         self.world.selected
     }

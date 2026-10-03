@@ -163,6 +163,7 @@ impl GameScene {
     }
 
     /// Просвет луча от `target` к `candidate` — см. [`CameraRig::focus_clearance`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn focus_clearance(
         &self,
         target: glam::Vec3,

@@ -18,6 +18,7 @@ pub(in crate::level::scene) struct LevelData {
     /// Грани анимируемых деталей (двери) в сыром кадре, по [`WorldTrace`] на дроу; параллельно [`WorldObjects::anim_parts`].
     /// Статичное октодерево оригинала двери не содержит (`[ДИЗ sub_427D40]`): их обходит объектный проход по живой матрице `+595`/`+611`.
     pub(in crate::level::scene) door_vision: Box<[Box<[WorldTrace]>]>,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) load_trace: LevelTrace,
     /// `-phase N`: выбирает записи `Scripts/Spawn/<level>.txt` с этой фазой; `None` — флаг не задан (фаза 0).
     pub(in crate::level::scene) campaign_phase: Option<u32>,

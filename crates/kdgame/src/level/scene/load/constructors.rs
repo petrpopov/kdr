@@ -12,11 +12,13 @@ impl GameScene {
     }
 
     /// Загружает документ уровня и подготовку к рендеру без wgpu-устройства; население — как без `-phase`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn load(assets: Rc<Assets>, level_name: &str) -> Result<Self, GameLoadError> {
         Self::open(assets, LoadRequest::new(LevelSource::Name(level_name)))
     }
 
     /// CPU-данные сцены из переданных байтов уровня: шейдеры и текстуры по-прежнему через `assets` (корпусные вызовы проверяют конкретный смонтированный файл без повторного чтения). Население — как без `-phase`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn load_from_bytes(
         assets: Rc<Assets>,
         level_name: &str,

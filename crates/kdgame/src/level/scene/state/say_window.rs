@@ -17,6 +17,7 @@ pub(in crate::level::scene) struct SayState {
 
 impl SayState {
     /// Строка открытого окна — `«Имя: текст»` целиком; `None`, когда окна нет.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn line(&self) -> Option<&str> {
         self.window
             .as_ref()
@@ -25,6 +26,7 @@ impl SayState {
     }
 
     /// Набранная часть строки плюс курсор `_` ([`crate::logic::say::SayWindow::visible_line`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn visible_line(&self) -> Option<String> {
         self.window
             .as_ref()
@@ -33,6 +35,7 @@ impl SayState {
     }
 
     /// Набралась ли реплика целиком.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn fully_typed(&self) -> bool {
         self.window
             .as_ref()
@@ -40,6 +43,7 @@ impl SayState {
     }
 
     /// Путь к портрету открытого окна — `<sys_name>_talk.tga`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn portrait(&self) -> Option<String> {
         self.window
             .as_ref()

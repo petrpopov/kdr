@@ -34,6 +34,7 @@ impl GridOverlay {
 
     /// Тело якоря, если [`Self::anchored`] построен для гекса `hex`: `Some(anchor_index)` (внутри `None`, когда на гексе тела нет), иначе `None` — кэш для другого якоря или пуст, спрашивать занятость придётся заново.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn cached_anchor_index(&self, hex: usize) -> Option<Option<usize>> {
         self.anchored
             .as_ref()
@@ -78,6 +79,7 @@ impl GridOverlay {
 
     /// Число гексов от якоря до `target` по закэшированному [`PassField`], `None` — кэша нет или поле не достаёт.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn route_hexes(&self, target: usize) -> Option<u32> {
         self.anchored.as_ref()?.field.distance(target)
     }

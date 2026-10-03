@@ -39,6 +39,7 @@ impl GameScene {
 
     /// Идёт ли тело сейчас ([`Self::active_movement`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_moving(&self) -> bool {
         !self.movement.active.is_empty()
     }
@@ -396,6 +397,7 @@ impl GameScene {
     /// Оригинал переключает режимы тремя кнопками `GameFormDetail::WeaponSelector` (`Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`) и хранит выбранный на стреляющей сущности (`sub_516640` читает его для ветки `mode == 2` в `sub_537FF0`). ОТСТУПЛЕНИЕ: интерфейса у порта нет, клавиша — добавка наравне с `KeyB` (походка) и `KeyC` (стойка), см. [`Self::toggle_selected_gait`]; цикл на одной клавише, потому что кнопки оригинала взаимоисключающи и достигать режим за одно нажатие не нужно.
     /// Оружие без очереди пропускается, а не предлагается и отвергается: [`crate::logic::shot::burst_available`] даёт `false` для [`accuracy::FireMode::Autoshot`] при `qty_in_auto_shot <= 1` (21 из 49 шипнутых стволов) — это гейт кнопки (`sub_53BBB0`); режим, в который тело нельзя поставить, оставил бы его без выстрела.
     /// Возвращает режим, на котором оказалось тело; `None`, если никто не выбран. Тело без оружия тоже листает: режим — состояние ТЕЛА и в оригинале, но достижимы только два режима, общие для всех стволов.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn toggle_selected_fire_mode(&mut self) -> Option<(usize, accuracy::FireMode)> {
         // `GameFormDetail::WeaponSelector` опрашивается из пропускаемого блока `sub_56A420` — [`Self::player_input_locked`].
         if self.player_input_locked() {

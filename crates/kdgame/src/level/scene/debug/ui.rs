@@ -5,6 +5,7 @@ use crate::level::scene::*;
 impl GameScene {
     /// Шов теста/капчуры: «забрать» с полки трупа предмет, чьё описание содержит `what` — тот же хвост [`Self::take_corpse_shelf_item`], каким идёт настоящий клик по слоту; двойник [`Self::debug_take_from_box`] для харнесса (`sandbox take_shelf <имя> <подстрока>`). Полка трупа читается у тела `index` (признак «открыта» — [`InventoryUi::corpse_shelf`]). Без ОТКРЫТОЙ полки или при запертом вводе шов отказывает: иначе он брал бы с пола напрямую, воспроизводя убранный клик-подбор.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_take_from_corpse_shelf(&mut self, index: usize, what: &str) -> bool {
         if self.player_input_locked() {
             eprintln!(
@@ -31,6 +32,7 @@ impl GameScene {
     }
 
     /// Шов: [`Self::open_screen`] без клика и клавиши — тот же путь `Screens::show` (`sub_4816D0`), так что капчура доказывает настоящий. У `TradeScreen` есть аргумент — торговец ([`Self::trade_partner`]), и снимок без него показал бы пустые полки; поэтому здесь и ТОЛЬКО здесь партнёром становится торговец с НАИМЕНЬШИМ номером, если игрок ни к кому не подошёл — отладочный шов, не игровая логика (настоящий путь — клик по торговцу, [`Self::start_use_approach_at_cursor`]). Товар лежит внутри записи, обход идёт по возрастанию НОМЕРА, а не по месту в списке расстановки: «первый посаженный» — снятая правда.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_open_screen(&mut self, state: crate::logic::screens::GameScreenState) {
         if state == crate::logic::screens::GameScreenState::Trade && self.trade.with.is_none() {
             if let Some(first) = self.first_trader_with_stock() {
@@ -48,29 +50,34 @@ impl GameScene {
 
     /// Шов: какой образец озвучки реплики УДЕРЖИВАЕТ окно — поле `DialogScreen+0x64` оригинала ([`crate::logic::sound::SoundBridge::speech_held`]); `None` — голос оборван и освобождён.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_speech_held(&self) -> Option<&str> {
         self.audio.sound.speech_held()
     }
 
     /// Шов: заставить следующий кадр СОБРАТЬ УРОВЕНЬ ЗАНОВО — то же, что делают два настоящих писателя `Self::gpu = None`: скриптовый спавн ([`Self::spawn_by_sys_id`]) и снятие тела ([`Self::undraw_bodies`]). Пересборка — единственный момент, когда инстансы рендера строятся из слепка загрузки, там и расходились фигура и кольцо; целый скрипт со спавном ради одного присваивания дороже, а путь после строки настоящий.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_rebuild_level_next_frame(&mut self) {
         self.world.gpu = None;
     }
 
     /// Шов: номер РИСУЕМОГО тела для размещения `index` — перевод ([`Self::drawn_body`]), который забывали уже трижды; `None` — тело не рисуется.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_drawn_body_index(&self, index: usize) -> Option<usize> {
         self.drawn_body(index)
     }
 
     /// Шов: какое РИСУЕМОЕ тело рендер не рисует, потому что из его глаз смотрят — то, что положил [`crate::level::gpu::GpuLevel::set_hidden_character`] (там разбор оригинала). `None`, если уровень не собран или режим выключен.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hidden_character(&self) -> Option<usize> {
         self.world.gpu.as_ref()?.hidden_character()
     }
 
     /// Шов: где НАРИСОВАННОЕ тело `index` стоит сейчас — против [`Self::debug_body_world_position`] («где тело по логике»). Разъезжалась именно эта пара: кольцо рисуется по логическому месту, фигура по инстансу рендера, а пересборка возвращала инстансы в места загрузки ([`Self::all_body_transforms`]). `None`, если уровень не собран (не было кадра) или тело не рисуется.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_drawn_body_position(&self, index: usize) -> Option<[f32; 3]> {
         let drawn = self.drawn_body(index)?;
         Some(
@@ -84,6 +91,7 @@ impl GameScene {
 
     /// То же место по номеру УЖЕ РИСУЕМОГО тела, без перевода: у ТРУПА записи в реестре нет, [`Self::drawn_body`] по его прежнему номеру отвечает `None`, а фигура на карте есть.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_gpu_body_position(&self, drawn: usize) -> Option<[f32; 3]> {
         Some(
             self.world
@@ -96,24 +104,21 @@ impl GameScene {
 
     /// То же движение по номеру УЖЕ РИСУЕМОГО тела — пара к [`Self::debug_gpu_body_position`], по той же причине (у трупа записи нет, фигура есть).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_gpu_action(&self, drawn: usize) -> Option<(Action, f32)> {
         self.world.gpu.as_ref()?.character_action(drawn)
     }
 
     /// Какая пара (строка, клип внутри строки) играет на УЖЕ РИСУЕМОМ теле — `+0x160` оригинала, снятый с рендера; пара к [`Self::debug_gpu_action`]: «труп переигрывает ВЫБРАННЫЙ клип смерти через пересборки» проверяется по фигуре.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_gpu_clip(&self, drawn: usize) -> Option<(Action, usize)> {
         self.world.gpu.as_ref()?.character_clip(drawn)
     }
 
-    /// Строка матрицы клипов УЖЕ РИСУЕМОГО тела — пара к [`Self::debug_drawn_stance_pools`], по той же причине: у трупа записи нет, строку можно спросить только по номеру рисуемого тела.
-    #[must_use]
-    pub fn debug_gpu_stance_pools(&self, drawn: usize) -> Option<StancePools> {
-        self.world.gpu.as_ref()?.character_stance_pools(drawn)
-    }
-
     /// Из какой строки матрицы клипов НАРИСОВАННОЕ тело `index` играет сейчас — пара к [`Self::debug_drawn_body_position`]: «дошло ли до рендера то, что знает логика». Разъезжалась эта пара: [`PopulationPlacement::stance`] оставался приседным (HUD рисовал «сидит», клетка стоила как в приседе), а инстанс после пересборки играл СТОЯЧУЮ строку из слепка загрузки. `None`, если уровень не собран или тело не рисуется.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_drawn_stance_pools(&self, index: usize) -> Option<StancePools> {
         let drawn = self.drawn_body(index)?;
         self.world.gpu.as_ref()?.character_stance_pools(drawn)
@@ -121,12 +126,14 @@ impl GameScene {
 
     /// Какое движение НАРИСОВАННОЕ тело `index` играет сейчас и с какого показания часов — пара к [`Self::debug_body_playing`] («что знает запись»): запись знала про выстрел, а пересобранный инстанс играл стоячий клип из слепка загрузки. `None`, если уровень не собран или тело не рисуется.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_drawn_action(&self, index: usize) -> Option<(Action, f32)> {
         let drawn = self.drawn_body(index)?;
         self.world.gpu.as_ref()?.character_action(drawn)
     }
 
     /// Шов: клик мышью по интерфейсу в точке устройства. Мимо проходит одно звено настоящего пути — чтение [`InputState::cursor_screen`] и [`InputState::frame_size`], которые пишет только [`Self::render`]; остальное настоящее: экраны расставляются ТЕМ ЖЕ [`Self::layout_in_game_screens`], дальше обычный [`Self::screen_click`]. `true` — клик съеден интерфейсом.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
         self.layout_in_game_screens(width, height);
         // Шов подаёт ОДИНАРНЫЙ клик: двойные пары считает [`InputState::double_click`] на живом вводе (`CMouse` оригинала), а шов — клик без мыши.
@@ -134,6 +141,7 @@ impl GameScene {
     }
 
     /// Шов: ОТПУСКАНИЕ левой кнопки в той же точке — вторая половина настоящего нажатия кнопки экрана ([`Self::screen_release`], `[ДИЗ]` `sub_4BD3E0`: действие выполняет отпускание, не нажатие).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_screen_release(&mut self, x: i32, y: i32, width: i32, height: i32) {
         self.layout_in_game_screens(width, height);
         self.screen_release(x, y);
@@ -141,6 +149,7 @@ impl GameScene {
 
     /// Шов: какую из трёх картинок кнопка открытого экрана рисует СЕЙЧАС (`Button+0x40` оригинала) — чтобы тест видел анимацию нажатия (на кнопке `Ok` её не было видно).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_screen_button_state(
         &self,
         screen: &str,
@@ -160,6 +169,7 @@ impl GameScene {
 
     /// Шов: какое состояние статики открытого экрана нарисовано СЕЙЧАС — зеркало [`Self::debug_screen_button_state`] для [`crate::logic::screens::set_static_state`] (та же функция, что у кнопок). Вкладки журнала и индикаторы `*_update` — статики, их поведение видно только через выбранную картинку.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_screen_static_state(&self, screen: &str, widget: &str) -> Option<usize> {
         match self
             .ui
@@ -175,6 +185,7 @@ impl GameScene {
 
     /// Шов: устройство-точка центра маркера флага `index` — тот же пересчёт, что в [`Self::navigation_flag_under`] (картинка карты центрирована в `level_map`): тест кликает по НАРИСОВАННОМУ маркеру.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_navigation_flag_point(&self, index: usize) -> Option<(i32, i32)> {
         let sheet = self.ui.in_game_screens.get("NavigationSheet")?;
         let (sheet_x, sheet_y) = sheet.origin();
@@ -203,6 +214,7 @@ impl GameScene {
 
     /// Шов: поднят ли модальный `FlagDescScreen` — текст его `content`, пока окно открыто.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_flag_desc_content(&self) -> Option<String> {
         let window = self.navigation.flag_desc.as_ref()?;
         match window.screen.widget("content").map(|widget| &widget.body) {
@@ -213,6 +225,7 @@ impl GameScene {
 
     /// Шов: дневник кампании — записи с флагами, чтобы отличить пользовательскую запись (flag = 0) от сценарной (flag = 1).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_journal_records(&self) -> Vec<(i32, i32, String, i32)> {
         crate::logic::pol::runtime::peek(|runtime| {
             runtime
@@ -228,6 +241,7 @@ impl GameScene {
 
     /// Шов: текст текстового виджета открытого экрана — зеркало [`set_widget_text`], тем же перебором тел; чтобы прочесть `theme_number` журнала и `name` карты без отдельного шва на каждое поле.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_screen_widget_text(&self, screen: &str, widget: &str) -> Option<String> {
         match self
             .ui
@@ -246,6 +260,7 @@ impl GameScene {
     }
 
     /// Шов: АБСОЛЮТНЫЙ прямоугольник виджета открытого экрана при окне `width × height` — место, куда его рисует кадр. Регион хранится относительно начала листа, поэтому прибавляется угол листа — то же делают [`crate::logic::interface::Screen::hit_test`] и [`crate::level::ui::UiBuilder::screen_at`] со своей стороны.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_screen_widget_rect(
         &mut self,
         screen: &str,
@@ -267,6 +282,7 @@ impl GameScene {
 
     /// Шов headless-прогона: прямоугольник виджета по имени БЕЗ имени листа — сначала открытый оверлей меню ([`ShellState::options`], он НАД всем, [`Self::interface_overlay`]), затем HUD (его лист в [`Hud::screen`]), затем открытый поверх экран: порядок отвечает на «клик по кнопке с таким именем» (оверлей снизу вверх — меню, HUD, экран). Оверлей опрошен ПЕРВЫМ: окно режима 2 рисуется поверх HUD и любого экрана, и `click ui cancel` сценария должен попасть в его `cancel`, а не в чей-то виджет под ним. `None` — виджета не знает никто.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_interface_widget_rect(
         &mut self,
         widget: &str,
@@ -298,6 +314,7 @@ impl GameScene {
 
     /// Шов headless-прогона: прямоугольник `index`-го значка врага этого кадра (тот же [`Self::icon_frame`], что рисует отрисовка); индекс — позиция в списке отрисовки, `[x, y, x + ICON_SIZE, y + ICON_SIZE]` в физических пикселях.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_enemy_icon_rect(&self, index: usize, width: i32, height: i32) -> Option<[i32; 4]> {
         let frame = self.icon_frame(width, height);
         let icon = frame.all().nth(index)?;
@@ -306,6 +323,7 @@ impl GameScene {
     }
 
     /// Шов: курсор в центр предмета раскладки инвентаря, будто он висит там дольше [`crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS`]. Подсветка — ВРЕМЕННОЕ состояние: снимок делается одним кадром, а созревание наведения занимает две секунды игрового времени. Курсор настоящий (`Self::cursor_screen`), `Self::icon_variants` находит его обычным хит-тестом — подделан только момент начала наведения. `Some((группа, номер))` — что теперь под курсором; `None` — раскладки или предмета нет.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hover_slot_item(&mut self, group: usize, item: usize) -> Option<(usize, usize)> {
         // Таблицу слотов грузит `Self::interface_overlay` (отрисовка): снимок может навестись раньше первого кадра, тогда раскладки просто нет.
         self.ensure_inventory_slot_table();
@@ -324,6 +342,7 @@ impl GameScene {
     /// Блок F test/capture seam: какой растр выбран каждому предмету инвентаря ПРЯМО СЕЙЧАС —
     /// тот же `Self::icon_variants`, что зовёт отрисовка, чтобы снимок сопровождался числами, а
     /// не только картинкой.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_icon_variants(&mut self) -> Vec<Vec<crate::logic::slot_view::IconVariant>> {
         self.ensure_inventory_slot_table();
         let Some(layout) = self.inventory_layout() else {
@@ -335,12 +354,14 @@ impl GameScene {
     /// Шов теста/съёмки: левый клик по ТЕЛУ без камеры и луча пикинга
     /// ([`Self::start_use_approach`], как [`Self::hack_body`]/[`Self::debug_start_move`]). `true` —
     /// клик съеден торговой веткой (подход пошёл, экран открылся или гейт 3 отказал вслух).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_use_body(&mut self, target: usize) -> bool {
         self.start_use_approach(target)
     }
 
     /// Блок C test seam: с кем сейчас торгуют — [`Self::trade_partner`]'s own answer.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trade_partner(&self) -> Option<usize> {
         self.trade_partner()
     }
@@ -348,16 +369,19 @@ impl GameScene {
     /// Блок C test seam: кого показывает `RadiusHeroScroller` —
     /// [`Self::trade_heroes_in_radius`]'s own answer.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trade_heroes(&self) -> Vec<usize> {
         self.trade_heroes_in_radius()
     }
 
     /// Шов теста: нажать `next_hero`/`prev_hero` экрана торговли — публичный шов [`Self::scroll_trade_hero`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_scroll_trade_hero(&mut self, forward: bool) {
         self.scroll_trade_hero(forward);
     }
 
     /// Шов теста/захвата: взломать `target` ровно так, как это делает левый клик в режиме взлома, без камеры и луча выбора.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hack(&mut self, target: usize) -> bool {
         self.hack_body(Some(target))
     }
@@ -365,12 +389,14 @@ impl GameScene {
     /// W5c test seam: содержимое списка `HackVehicleMgr` ([`Sighting::hack_vehicle_roster`]) —
     /// порядок взлома. Безголовые проверки панели `VehicleMonitor` читают его, а не
     /// пересебирают кадровый предикат (который с W5c списком больше не является).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hack_vehicle_roster(&self) -> &[usize] {
         &self.sighting.hack_vehicle_roster
     }
 
     /// W5c test seam: строки панелей `VehicleMonitor` этого кадра — ровно то, что
     /// [`Self::hud_state`] отдаёт HUD (членство — списком, значения — живые).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hud_vehicle_rows(&self) -> Vec<crate::level::hud::VehicleRow> {
         self.hud_state().vehicles
     }
@@ -381,6 +407,7 @@ impl GameScene {
     /// только позицию (зрение), а гейт близости взлома читает ГЕКСЫ, и ходьба человека в
     /// headless не продвигается (ограничение прогонщика, см. README харнесса).
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_stand_beside(&mut self, actor: usize, target: usize) -> bool {
         if self.try_body(actor).is_none() || self.try_body(target).is_none() {
             return false;
@@ -398,6 +425,7 @@ impl GameScene {
 
     /// Кто к кому идёт, чтобы взломать, — оба номера [`PendingApproaches::hack`].
     #[must_use]
+    #[cfg(test)]
     pub fn debug_pending_hack(&self) -> Option<(usize, usize)> {
         self.approaches
             .hack
@@ -408,6 +436,7 @@ impl GameScene {
     /// [`PendingApproaches::shipment`], по образцу [`Self::debug_pending_hack`]. `None`, пока подход
     /// не идёт.
     #[must_use]
+    #[cfg(test)]
     pub fn debug_pending_shipment(&self) -> Option<(usize, usize)> {
         self.approaches
             .shipment
@@ -431,6 +460,7 @@ impl GameScene {
     ///    жив и техника.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_consistency_violations(&self) -> Vec<String> {
         let mut violations: Vec<String> = Vec::new();
         let (width, height) = (1280_i32, 720_i32);

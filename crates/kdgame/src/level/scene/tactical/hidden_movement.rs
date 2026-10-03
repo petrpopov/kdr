@@ -5,6 +5,7 @@ use crate::level::scene::*;
 impl GameScene {
     /// Слово чекбоксов, на котором идёт этот уровень ([`TurnState::hidden_movement_checkboxes`]): половина [`Self::refresh_live_settings`] из реестра. Читаемо, чтобы тест проводки доказал: изменение в окне опций дошло до уровня, а не только до файла.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn hidden_movement_word(&self) -> u32 {
         self.turn.hidden_movement_checkboxes
     }
@@ -108,10 +109,12 @@ impl GameScene {
 
     /// Опущена ли занавеска на кадр прямо сейчас — обе половины условия слота 15 (`Screens::show(8)` поднят И байт `+20` экрана взведён).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn hidden_movement_curtain_up(&self) -> bool {
         self.ui.forms.curtain_up(self.ui.screens)
     }
 }
 
 /// Одна из двух чёрных полос катсцены, как её отдаёт [`GameScene::debug_scene_curtains`]: `(left, top, right, bottom)` в пикселях устройства, той же формы, что отвечает [`crate::logic::interface::Region::bounds`].
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub type CurtainBox = (i32, i32, i32, i32);

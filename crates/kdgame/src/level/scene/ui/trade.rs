@@ -235,6 +235,7 @@ pub(in crate::level::scene) struct CounterLot {
 /// ([`GameScene::debug_ground_descriptions`]) и для полки окна-хранилища
 /// ([`GameScene::debug_storebox_items`]): `money(1000)`, `key(picklock)`,
 /// `sys_name` записи таблиц, `info` для записок.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub(in crate::level::scene) fn carried_description(item: &carried::Carried) -> String {
     match item {
         carried::Carried::Money(Some(amount)) => format!("money({amount})"),

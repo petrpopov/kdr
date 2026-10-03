@@ -6,6 +6,7 @@ use crate::logic::placement::PopulationPlacement;
 /// Снимок решения плеера музыки ([`GameScene::debug_theme`]) — что играет,
 /// какая ступень напряжения и чем сцена плеер кормит.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct DebugTheme {
     /// Путь играющего файла (аргумент-вариант `ISound` слота +32, ≙ `ThemesManager+12`).
     pub file: String,
@@ -19,6 +20,7 @@ pub struct DebugTheme {
 
 /// Одно тело в снимке мира ([`GameScene::debug_snapshot`]) — шов headless-прогона.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct BodySnapshot {
     /// Номер тела в реестре (тот же, что у [`GameScene::body`]).
     pub number: usize,
@@ -53,6 +55,7 @@ pub struct BodySnapshot {
 
 /// Снимок мира для headless-прогона ([`GameScene::debug_snapshot`]).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct WorldSnapshot {
     /// Все тела реестра по возрастанию номера, включая мёртвые ([`BodySnapshot::is_gone`]).
     pub bodies: Vec<BodySnapshot>,

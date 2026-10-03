@@ -56,6 +56,7 @@ pub fn absorb(registry: &mut Registry<Body>) {
 
 /// Стереть держатель — шов проверок, а не игровой путь: у оригинала полной очистки нет вовсе, есть только сносы по маскам. Рядом с [`crate::logic::campaign::reset`] в шапках проверок.
 #[doc(hidden)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn reset_for_tests() {
     HOLDER.with(|cell| *cell.borrow_mut() = None);
 }

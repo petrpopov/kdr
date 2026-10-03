@@ -6,24 +6,28 @@ impl GameScene {
     /// Тестовый шов: что у схемы звучит СЕЙЧАС по слоту арбитража `sub_444510` (`(образец, приоритет)`), `None` — банк свободен. Проверка перебивания без слуха и микшера (на безголовой машине реплика «доигрывает мгновенно», слот живёт до ближайшего насоса кадра).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_voice_current(&self, scheme: &str) -> Option<(&str, i32)> {
         self.audio.sound.voice_current(scheme)
     }
 
     /// Тестовый шов: слот, на котором стоит пятёрка обхода хода ([`TurnState::player_walk`]); `None` — обход исчерпан. Шов, не поле: курсор — значение, отданный целиком, он шагал бы по чужому реестру.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_player_turn_walk(&self) -> Option<usize> {
         self.turn.player_walk.slot()
     }
 
     /// Тестовый шов: текущее содержимое ленты сообщений, старейшее первым.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_messages(&self) -> &[String] {
         &self.messages.lines
     }
 
     /// Тестовый шов: пустая утопленная лента с прижатым скроллом — стартовое состояние только что построенного уровня (загрузочные события сюжета могли уже что-то напечатать и поднять ленту).
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_clear_messages(&mut self) {
         self.messages.lines.clear();
         self.messages.scroll = 0;
@@ -34,6 +38,7 @@ impl GameScene {
     /// Тестовый шов: окно ленты, как его рисует HUD — те же строки, что [`Self::hud_state`].messages, без сборки полного состояния.
     #[doc(hidden)]
     #[must_use]
+    #[cfg(test)]
     pub fn debug_message_window(&self) -> &[String] {
         self.message_window()
     }
@@ -41,6 +46,7 @@ impl GameScene {
     /// Тестовый шов: текущая ступень выдвижения ленты (`sub_463200`/`sub_56E350`).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_message_extent(&self) -> &'static str {
         match self.messages.extent {
             MessageExtent::Hidden => "hidden",
@@ -52,6 +58,7 @@ impl GameScene {
     /// Тестовый шов: текущая ВИДИМАЯ высота ленты, px — кадр полёта `sub_467620`.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_message_extent_px(&self) -> i32 {
         self.messages.extent_anim.round() as i32
     }
@@ -59,6 +66,7 @@ impl GameScene {
     /// Тестовый шов: кому ушла последняя рассылка реплик отряда ([`EventBus::teammate_broadcast`]).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_teammate_broadcast(&self) -> &[usize] {
         &self.bus.teammate_broadcast
     }
@@ -66,6 +74,7 @@ impl GameScene {
     /// Тестовый шов: живое состояние опыта тела `(уровень, опыт, очки, мораль)`.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_body_experience(
         &self,
         number: usize,
@@ -77,6 +86,7 @@ impl GameScene {
     /// Тестовый шов: снимок реестра знаний — `(архив, sys_name, маска)` трёх архивов в порядке узлов (`nodes[0]` свежайшая); для database-тракта ([`Self::apply_object_use`]) и сценариев `give(database_XX)`.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_handbook_records(&self) -> Vec<(String, String, u32)> {
         use crate::logic::handbook::Side;
         let mut records = Vec::new();
@@ -95,36 +105,15 @@ impl GameScene {
     /// Тестовый шов: номера живых тел карты — выбрать существующего жителя (у freezone/redhot нет строк спавна без фазы, `debug_spawn_at` там молчит).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_body_numbers(&self) -> Vec<usize> {
         self.body_numbers().collect()
-    }
-
-    /// Тестовый шов: позиция тела (мир).
-    #[doc(hidden)]
-    #[must_use]
-    pub fn debug_body_position(&self, number: usize) -> Option<[f32; 3]> {
-        self.try_body(number).map(|placement| placement.position)
-    }
-
-    /// Тестовый шов: `(имя, low, high)` всех kind-4 кандидатов пика — use-объекты с AABB, тем же сбором, что [`Self::update_cursor_pick`].
-    #[doc(hidden)]
-    #[must_use]
-    pub fn debug_use_objects_with_aabb(&self) -> Vec<(String, [f32; 3], [f32; 3])> {
-        self.objects
-            .level
-            .iter()
-            .enumerate()
-            .filter(|(_, object)| object.is_usable())
-            .filter_map(|(index, object)| {
-                let low_high = object.box_aabb()?;
-                Some((format!("{}#{}", object.name, index), low_high.0, low_high.1))
-            })
-            .collect()
     }
 
     /// Тестовый шов: sys_name тела — адресат `debug_give_set_to` по номеру.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_body_sys_name(&self, number: usize) -> Option<String> {
         self.try_body(number)
             .map(|placement| placement.sys_name.clone())
@@ -133,21 +122,16 @@ impl GameScene {
     /// Тестовый шов: клетки имени в реестре проходимости — тот же вопрос, которым живёт подход к объекту ([`Self::object_use_goal`]).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_door_cells(&self, name: &str) -> Option<Vec<(usize, usize)>> {
         let cells = self.objects.doors.cells().cells(name);
         (!cells.is_empty()).then(|| cells.to_vec())
     }
 
-    /// Тестовый шов: имя в реестре проходимости на гексе (`Doors::object_on_cell`).
-    #[doc(hidden)]
-    #[must_use]
-    pub fn debug_object_on_cell(&self, x: usize, y: usize) -> Option<String> {
-        self.objects.doors.object_on_cell(x, y).map(str::to_owned)
-    }
-
     /// Тестовый шов: имена всех дверей реестра — зонд ищет дверь со сменой видимости через проём.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_door_names(&self) -> Vec<String> {
         self.objects
             .doors
@@ -159,6 +143,7 @@ impl GameScene {
 
     /// Тестовый шов: вскрыть дверь взрывным путём `ForceOpen` (`doors::Doors::force_open` ≙ `sub_4368E0`) — тракт, которым destruct открывает `depot01a`: рёбра открыты, створка выбывает из зрения (`forced`), фаза остаётся. `false` — нет имени или уже вскрыта.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_force_door_open(&mut self, name: &str) -> bool {
         let Some(grid) = self.world.sealed_grid.as_mut() else {
             return false;
@@ -169,6 +154,7 @@ impl GameScene {
     /// Тестовый шов: слоты инвентаря тела с `key(<имя>)` — что `give(troy_key)` сел в рюкзак ключом и вскрытие его потратило.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_carried_keys(&self, number: usize) -> Vec<(usize, String)> {
         self.try_body(number)
             .map(|placement| {
@@ -188,6 +174,7 @@ impl GameScene {
     /// Адреса — в доке [`Self::campaign_hears_a_death`]; здесь нет нарочно, шов ничего не переносит.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_death_notice_after_strategies(&self) -> Option<usize> {
         self.bus.death_notice_after_strategies
     }
@@ -195,6 +182,7 @@ impl GameScene {
     /// `N1f` тестовый шов: сколько раз за жизнь сцены отработала стратегия гибели.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_death_strategies_run(&self) -> usize {
         self.bus.death_strategies_run
     }
@@ -202,12 +190,14 @@ impl GameScene {
     /// `N1` тестовый шов: забрать накопленные рассылки обеих шин по порядку (старейшая первой), опустошив журнал. Рассылка попадает сюда и без подписчиков: коды `5` и `6` у порта пока никто не слушает, без записи порядок был бы ненаблюдаем, а «нет оповещения» не отличалось бы от «ушло в пустоту».
     /// ⛔ `N1f`: журнал ЗАБИРАЕТСЯ, а не читается на месте: он — КОЛЬЦО на [`BUS_LOG_DEPTH`] записей, и проверка, которая крутит два десятка кадров и читает журнал целиком, зависела бы от числа рассылок за них (любая будущая рассылка в тике вытеснила бы искомую).
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_drain_bus_log(&mut self) -> Vec<BusDispatch> {
         self.bus.log.drain(..).collect()
     }
 
     /// Забрать накопленные события трассы по порядку (старейшее первым), опустошив журнал, как [`Self::debug_drain_bus_log`]; прогонщик дренит его КАЖДЫЙ шаг сценария, от [`TRACE_DEPTH`] не зависит.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_drain_trace(&mut self) -> Vec<TraceEvent> {
         self.bus.trace.drain(..).collect()
     }
@@ -215,6 +205,7 @@ impl GameScene {
     /// Снимок мира для headless-прогона: тела, камера, ход, экран. Иного публичного `&self`-шва нет: [`Self::bodies`] и [`CameraRig::camera`] дают сырьё, словарь «тело → цель ИИ» и гекс под камерой собираются только здесь.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_snapshot(&self) -> WorldSnapshot {
         let bodies = self
             .body_numbers()
@@ -288,12 +279,14 @@ impl GameScene {
 
     /// Шов headless-прогона: размер кадра БЕЗ настоящей отрисовки. В живом окне [`InputState::frame_size`] пишет только [`Self::render`], а клику вне окна нечего анпроецировать; размер поднимается по тому же правилу — «изменилось ⇒ [`CursorState::pick_dirty`]». Масштаб интерфейса не трогает (`1`), см. [`Self::debug_set_frame_size_scaled`].
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_frame_size(&mut self, width: u32, height: u32) {
         self.debug_set_frame_size_scaled(width, height, 1);
     }
 
     /// HiDPI-вариант шва: размер ФИЗИЧЕСКОГО кадра плюс ЦЕЛЫЙ масштаб интерфейса ([`InputState::ui_scale`]) — вход живого кадра ([`GpuFrame::scale_factor`] → [`skin_ui::scene::GpuFrame::whole_ui_scale`]), но целым, чтобы тест задавал ровно проверяемое. [`Self::ui_canvas`] видит физику ÷ масштаб.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_frame_size_scaled(&mut self, width: u32, height: u32, ui_scale: u32) {
         let size = (width, height);
         if size != self.input.frame_size {
@@ -405,12 +398,14 @@ impl GameScene {
 
     /// Чит-клавиша `D`: тестовый шов пути `cheats.txt` ([`Self::cheat_give_items`]); `None` — поведение живой игры (файл в рабочем каталоге процесса). У окна писателя нет, шов нужен проверкам с временным файлом.
     #[doc(hidden)]
+    #[cfg(test)]
     pub fn debug_set_cheats_path(&mut self, path: Option<std::path::PathBuf>) {
         self.debug.cheats_path = path;
     }
 
     /// Шов headless-прогона: телепортировать тело на гекс — позиция из центра гекса той же сетки, [`PopulationPlacement::hex`] перезаписывается вместе с ней; оверлеи на старом месте сбрасываются как концом ходьбы. Содержимое гекса не проверяется: sandbox-шов, не игра.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_teleport_body(&mut self, number: usize, hex: usize) -> bool {
         let Some(center) = self
             .world
@@ -434,6 +429,7 @@ impl GameScene {
     /// Шов headless-прогона: заспавнить тело `sys_id` и посадить на `hex` — тот же [`Self::script_spawn`], что зовёт скриптовый `spawnz`, плюс телепорт. `0` — имя не разродилось телом (диагностику печатает [`Self::script_spawn`]).
     /// Возвращается номер НОВОГО тела (разность реестра до/после): раньше возвращалось значение [`Self::script_spawn`] (СКОЛЬКО посажено) и телепортировалось тело #1 к чужому `hex` — на china_town шов двигал патрульный дрон вместо свежего штурмовика.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_spawn_at(&mut self, sys_id: &str, hex: usize) -> usize {
         let before: std::collections::BTreeSet<usize> = self.body_numbers().collect();
         let placed = self.script_spawn(sys_id);
@@ -454,6 +450,7 @@ impl GameScene {
 
     /// Шов headless-прогона: поставить тело ВПЛОТНУЮ к другому — `друг + 1.0` по X, геометрия «в упор, внутри внутреннего радиуса обзора», которой тесты зрения ([`Self::sees_any_matching`]) проверяют видимость без надежды на конус и стены соседнего гекса. [`PopulationPlacement::hex`] НЕ трогается: видимость отвечает по [`PopulationPlacement::position`].
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_teleport_body_beside(&mut self, number: usize, other: usize) -> bool {
         let Some(here) = self.try_body(other).map(|placement| placement.position) else {
             return false;
@@ -469,6 +466,7 @@ impl GameScene {
 
     /// Шов headless-прогона: сменить отношение двух фракций — тот же [`Self::set_alignment`], что зовёт скриптовый `alignment`, с событиями и рассылками.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_relation(&mut self, a: &str, b: &str, relation: alignment::Relation) {
         crate::logic::pol::world::ScriptWorld::set_alignment(self, a, b, relation);
     }
@@ -478,6 +476,7 @@ impl GameScene {
     /// Фракции-движок: читатель РАНТАЙМ-контейнеров (`EnemyDetector`, `sub_575330`) — вражда «убил члена фракции» живёт в СТАТИЧЕСКОЙ таблице (имя↔имя), контейнеры остаются для без-контекстных сущностей и сейв-кусочка `logic_enemy_detector`: нейтральная статика всё равно спрашивает их, как парный запрос `sub_5767A0` оригинала.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_relation(&self, a: &str, b: &str) -> alignment::Relation {
         let static_relation = self.world.alignment.relation(a, b);
         if static_relation != alignment::Relation::Neutral {
@@ -495,12 +494,14 @@ impl GameScene {
 
     /// Шов headless-прогона: заморозить ИИ — тот же пин небоевого режима, что `-sandbox` ([`Self::debug_pin_combat_mode`]): без боевого режима кольцо держит ход за игроком, компьютерные стороны не думают. `false` возвращает решение зрению.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_freeze_ai(&mut self, on: bool) {
         self.debug_pin_combat_mode(if on { Some(false) } else { None });
     }
 
     /// Шов headless-прогона: обзор торговли — `(торговец, товаров на прилавке, монет у выбранного бойца)`; `None` — торговля не открыта. Дешёвый способ сценарию проверить, что клик «buy» списал монеты.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trade_overview(&self) -> Option<(usize, usize, i32)> {
         Some((
             self.trade_partner()?,
@@ -511,6 +512,7 @@ impl GameScene {
 
     /// Шов headless-прогона: сколько товаров у ТЕКУЩЕЙ вкладки списка покупки ([`Self::trade_tab_stock`]) и какой выбран; `(0, None)` — вкладка пуста.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trade_tab_stock(&self) -> (usize, Option<usize>) {
         let stock = self.trade_tab_stock().len();
         let selected = (self.ui.screen_page < TRADE_TABS.len()).then_some(self.trade.selected);
@@ -519,6 +521,7 @@ impl GameScene {
 
     /// Шов headless-прогона: открыть торговлю с КОНКРЕТНЫМ телом — тот же [`Self::open_trade_with`], что зовёт визитор торговца; у торговца без товара прилавок откроется пустым.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_open_trade_with(&mut self, trader: usize) {
         self.open_trade_with(trader);
     }
@@ -526,6 +529,7 @@ impl GameScene {
     /// Порт-онли шов чтения: раскладка торговли — та же [`Self::trade_layout`], что строит каждый кадр; зеркально [`Self::debug_inventory_layout`] (parity-тестам D22 нужно вести предмет из `S_BACKPACK` на `S_TRADE` НАСТОЯЩИМ путём [`Self::click_trade_slot`]).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trade_layout(&mut self) -> Option<crate::logic::slot_view::SlotLayout> {
         self.ensure_trade_slot_table();
         self.trade_layout()
@@ -533,6 +537,7 @@ impl GameScene {
 
     /// Порт-онли шов ввода: клик по сетке торговли — тот же [`Self::click_trade_slot`], на который [`Self::screen_click`] уводит клик, промахнувшийся по виджетам `TradeScreen` (`None if name == "TradeScreen"`).
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_click_trade_slot(&mut self, x: i32, y: i32) {
         self.click_trade_slot(x, y);
     }
@@ -540,6 +545,7 @@ impl GameScene {
     /// Порт-онли шов чтения: что на ПРИЛАВКЕ — по [`carried_description`] на лот (D22: лоты — настоящие экземпляры).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trade_counter_descriptions(&self) -> Vec<String> {
         self.trade
             .counter
@@ -551,6 +557,7 @@ impl GameScene {
     /// Порт-онли шов чтения: полка торговца `trader` ([`Body::stock`] — экземпляры), по [`carried_description`] на предмет; D22 проверяет, что проданное У торговца, а непроданное нет. Номер тела явный: шов работает и после закрытия торговли, когда партнёр забыт (`587CC0(None)`).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trader_stock_descriptions(&self, trader: usize) -> Vec<String> {
         let Some(stock) = self.body_stock(trader) else {
             return Vec::new();
@@ -561,6 +568,7 @@ impl GameScene {
     /// Порт-онли шов чтения: какой товар списка покупки выделен — `sys_name` НАСТОЯЩЕГО экземпляра полки ([`Self::trade_selected_item`]).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trade_selected_description(&self) -> Option<String> {
         let item = self.trade_selected_item()?;
         Some(item.sys_name().unwrap_or("info").to_owned())
@@ -568,6 +576,7 @@ impl GameScene {
 
     /// Порт-онли шов записи: кошелёк отряда — то же [`crate::logic::trade::Purse::set`], каким пишет игра; parity-тесту D22 нужен для гейта «денег не хватает» выкупа. Зеркально [`Self::debug_set_current_mp`].
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_money(&mut self, amount: i32) {
         self.trade.purse.set(amount);
     }
@@ -575,12 +584,14 @@ impl GameScene {
     /// Шов headless-прогона: строка открытого окна реплики ([`Self::say_line`]) — «диалог открылся» для сценариев.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_say_line(&self) -> Option<&str> {
         self.say_line()
     }
 
     /// Шов headless-прогона: видим ли виджет открытого экрана (hit_test невидимые виджеты не находит) — диагностика кликов.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_screen_widget_visible(&self, screen: &str, widget: &str) -> Option<bool> {
         self.ui
             .in_game_screens
@@ -593,6 +604,7 @@ impl GameScene {
     /// кадре `width × height` — строкой «body N» / «hex N» / «nothing». Диагностика клика:
     /// сценарий с кликом мимо видит ЧТО именно было под курсором.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_cursor_pick_note(&mut self, width: i32, height: i32) -> String {
         let (manager, kind) = self.debug_cursor_over_pick(width, height);
         let pick = match &self.cursor.pick {
@@ -627,6 +639,7 @@ impl GameScene {
     /// ([`crate::logic::observers::ObserverBus::finish_dispatch`]).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_entity_bus_depth(&self, number: usize) -> Option<i32> {
         self.world
             .entities
@@ -637,6 +650,7 @@ impl GameScene {
     /// `N1` test seam: коды, на которые подписан наблюдатель на шине тела.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_entity_bus_codes(&self, number: usize, observer: ObserverId) -> Vec<u16> {
         self.world
             .entities
@@ -656,6 +670,7 @@ impl GameScene {
     /// ⇒ посадка отдаётся сюда тем же приёмом и по той же причине, что [`Self::debug_kill_body`]
     /// стоит вместо скриптового «убить сущность по системному имени». Вопрос вынесен координатору.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_board_carrier(&mut self, carrier: usize, passenger: usize) -> bool {
         self.board_carrier(carrier, passenger)
     }
@@ -666,6 +681,7 @@ impl GameScene {
     /// цели, а эти проверки — про гейты, а не про селектор. Баланс очков хода тест ставит
     /// существующим швом [`Self::debug_set_current_mp`].
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_board_at_cursor(&mut self) {
         self.refresh_cursor_pick_if_dirty();
         self.board_at_cursor()
@@ -676,6 +692,7 @@ impl GameScene {
     /// Живой вызывающий у той функции есть ([`AiWorld::bus_drop_passengers`]), но недостижим без
     /// маршрута; здесь та же функция без автобуса. Адрес не повторён — см. док соседнего шва.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_drop_all_passengers(&mut self, carrier: usize) -> bool {
         self.drop_all_passengers(carrier)
     }
@@ -683,6 +700,7 @@ impl GameScene {
     /// `N2` test seam: сколько бойцов отряда игрока сидит в носителе ≙ `узел сцены+0x38`.
     #[doc(hidden)]
     #[must_use]
+    #[cfg(test)]
     pub fn debug_player_aboard(&self, number: usize) -> u32 {
         self.world
             .entities
@@ -693,6 +711,7 @@ impl GameScene {
     /// `N2` test seam: [`Self::carrier_of`].
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_body_carrier(&self, number: usize) -> Option<usize> {
         self.carrier_of(number)
     }
@@ -700,6 +719,7 @@ impl GameScene {
     /// `N2` test seam: [`Self::crew_count_of`].
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_crew_count(&self, number: usize) -> u32 {
         self.crew_count_of(number)
     }
@@ -707,6 +727,7 @@ impl GameScene {
     /// `N2` тестовый шов: [`Self::driver_of`].
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_driver_of(&self, number: usize) -> Option<usize> {
         self.driver_of(number)
     }
@@ -718,12 +739,14 @@ impl GameScene {
 
     /// Тестовый шов: то же, но «разорвало на части» — ветка A `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне выше порога) без подбора оружия с таким уроном.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_kill_body_torn_apart(&mut self, index: usize, killer: Option<usize>) {
         self.retire_dead_body(index, true, killer);
     }
 
     /// Тестовый шов: событие-взрыв `sub_5BAF80` (`1`) — тот же вызов, которым пуля ([`Self::apply_bullet_arrival`]) и детонация ([`Self::detonate_grenade`]) кормят `ShootSndPlayer`. Плазменного боеприпаса в руках отряда на стоковых картах нет, а строка «saw termoplasma exlosion» должна проверяться.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_explosion_voice(
         &mut self,
         shooter: usize,
@@ -737,6 +760,7 @@ impl GameScene {
     /// ⛔ Игровой двери нет — это названо в доке стратегии: единственная стратегия, отказывающаяся отдавать слот, ставится у оригинала ПОДМЕНОЙ на живой сущности по ключевым словам поведения из данных уровня, а какому слову она соответствует, разведкой не установлено; выбрать писателя значило бы решить за разведку.
     /// Без шва ветка «стратегия отказала» недостижима, и мутации «всегда удалять» и «никогда не удалять» прошли бы зелёными на настоящей карте. Тела `number` может не быть — тогда подменять нечего.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_death_strategy(
         &mut self,
         number: usize,
@@ -749,12 +773,14 @@ impl GameScene {
 
     /// Тестовый шов: тот список пушей места, который получит СЛЕДУЮЩАЯ пересборка ([`Self::all_body_transforms`]), в номерах РИСУЕМЫХ тел. Нужен, потому что дом трупа проверялся мимо отбора: [`Self::debug_corpse_display`] и [`Self::debug_corpse_numbers`] читают дом напрямую, а из пушей труп выпадал молча ([`Self::orphaned_corpses`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_rebuild_transforms(&self) -> Vec<(usize, [f32; 3], f32)> {
         self.all_body_transforms()
     }
 
     /// Сколько трупов на карте и под какими номерами они лежали при жизни — у дома трупа пока нет своего видимого следствия.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_corpse_numbers(&self) -> Vec<usize> {
         self.objects
             .corpses
@@ -765,6 +791,7 @@ impl GameScene {
 
     /// Шов проверок: показ трупа под номером `number` — [`CorpseFacts`]. Отдаётся шестёркой, а не [`CorpseDisplay`] (тип приватный, в нём клипы уровня). Несколько трупов под одним номером законны ([`crate::logic::death::Corpses`]), выдаются в порядке гибели.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_corpse_display(&self, number: usize) -> Vec<CorpseFacts> {
         self.objects
             .corpses
@@ -785,18 +812,21 @@ impl GameScene {
 
     /// Тестовый шов: реестр выпавшей добычи уровня ([`WorldObjects::drops`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_world_drops(&self) -> &crate::logic::death::WorldDrops<carried::Carried> {
         &self.objects.drops
     }
 
     /// Тестовый шов: положить предмет на пол в ТОЧКУ `position` — номер записи реестра; тот же [`crate::logic::death::WorldDrops::add`], что зовут смерть и дроп с рук. Для проверок радиуса полки с точностью до сантиметров: естественные пути рассыпают вокруг центра гекса и до границы радиуса 2.0 не достают.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_add_world_drop(&mut self, item: carried::Carried, position: [f32; 3]) -> usize {
         self.objects.drops.add(item, position)
     }
 
     /// Тестовый шов: описание КАЖДОГО предмета на полу — для условия `ground <подстрока> count>=<n>` харнесса; имя то же, каким предмет называет себя в голове: `money(1000)`, `key(picklock)`, либо `sys_name` таблиц (`penta2_normal`, …), `info` для записок.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_ground_descriptions(&self) -> Vec<String> {
         self.objects
             .drops
@@ -807,6 +837,7 @@ impl GameScene {
 
     /// Тестовый шов: закрепить курсор над ТРУПОМ под прежним номером `number` — зеркало [`Self::debug_set_cursor_body`] для `Pick::Body`: `(id = was_number, точка = позиция показа)` из дома трупов. Пиннинг заменяет луч камеры (настоящий луч по трупу гоняет харнесс, `click world <гекс смерти>`). `None` — трупов под номером нет.
     #[doc(hidden)]
+    #[cfg(test)]
     pub fn debug_set_cursor_corpse(&mut self, number: usize) -> Option<[f32; 3]> {
         let point = self
             .objects
@@ -826,6 +857,7 @@ impl GameScene {
 
     /// Тестовый шов: поднести предмет В РЮКЗАК живого тела — порт-онли выдача для проверок лута, тот же [`crate::logic::death::Inventory::insert`], каким `[ПСК sub_516F50]` кладёт вещи скрипты ([`Self::debug_give_set_to`]); деньги жертвы иначе в склад не положить (наборы `item_sets.txt` ведут деньги в кошелёк отряда). `false` — тела нет или рюкзак полон.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_put_in_backpack(&mut self, number: usize, item: carried::Carried) -> bool {
         let Some(placement) = self.try_body_mut(number) else {
             return false;
@@ -838,6 +870,7 @@ impl GameScene {
 
     /// Тестовый шов: описания предметов на ПОЛКЕ ТРУПА — те же имена, что у [`Self::debug_ground_descriptions`]. Пусто без открытого окна: полку показывает только [`InventoryUi::corpse_shelf`], как у оригинала — `UsualGround` живёт, пока открыта форма (`sub_550E90`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_corpse_shelf_items(&self) -> Vec<String> {
         let Some(shelf) = &self.inventory.corpse_shelf else {
             return Vec::new();
@@ -854,6 +887,7 @@ impl GameScene {
 
     /// Тестовый шов: отложенный подход к трупу — `(боец, клетка трупа)`, как [`Self::debug_pending_object_use`]; `None`, пока не идёт.
     #[must_use]
+    #[cfg(test)]
     pub fn debug_pending_corpse_use(&self) -> Option<(usize, usize)> {
         self.approaches
             .corpse
@@ -863,6 +897,7 @@ impl GameScene {
 
     /// Тестовый шов: описания предметов НА ПОЛКЕ активного окна-хранилища (`StoreBoxGround2`) — те же имена, что у [`Self::debug_ground_descriptions`], для условия `box <подстрока> count<N>`. Пусто без активного окна: полку показывает только [`InventoryUi::storebox_open`] (остаток без окна виден повторным вскрытием; синглтон `StoreBoxGround2` читает открыватель).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_storebox_items(&self) -> Vec<String> {
         if !self.inventory.storebox_open {
             return Vec::new();
@@ -878,6 +913,7 @@ impl GameScene {
     /// Тестовый шов: ключи КАЖДОЙ картинки НАРИСОВАННОГО кадра интерфейса — слоя, который игрок видит. Состояние (`world_drops`, [`InventoryUi::storebox`]) и видимость расходились на банкомате china_town: предмет в хранилище, а на полке не нарисован
     /// (нет табличного футпринта — [`crate::logic::slots::footprint`] отвечал `None`, [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow), при зелёном [`Self::debug_storebox_items`]. Кадр строит тот же [`Self::interface_overlay`], что [`GpuScene::render`]: условие харнесса `picture` мерит ИМЕННО отрисованное.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_interface_picture_keys(&mut self) -> Vec<String> {
         let (width, height) = self.ui_canvas_of_frame();
         let frame = self.interface_overlay(width.max(1), height.max(1));
@@ -891,6 +927,7 @@ impl GameScene {
 
     /// Тестовый шов: отложенное вскрытие объекта — (боец, имя, клетка цели), как [`Self::debug_pending_hack`]; `None`, пока не идёт.
     #[must_use]
+    #[cfg(test)]
     pub fn debug_pending_object_use(&self) -> Option<(usize, String, usize)> {
         self.approaches
             .object
@@ -899,11 +936,13 @@ impl GameScene {
     }
 
     /// Тестовый шов: подъём ПЕРВОГО предмета полки в рюкзак бойца — [`Self::take_from_box`], вход харнесс-сценария «забирает».
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_take_from_box(&mut self, index: usize) -> bool {
         self.take_from_box(index)
     }
 
     /// Тестовый шов: использовать ОБЪЕКТ карты по имени — тот же [`Self::use_object_at_cursor`], курсор на гекс размещения (замена пикинга меша, как у `U`). Актёр — выделенный. `false` — нет объекта или гейт отказал.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_use_object(&mut self, name: &str) -> bool {
         let Some(hex) = self.object_hex(name) else {
             eprintln!(
@@ -918,6 +957,7 @@ impl GameScene {
 
     /// Тестовый шов: развернуть тело ЛИЦОМ К ЦЕЛИ — тот же [`Self::facing_from_body_to`], которым доворот (`Self::start_ai_turn`) и проверка угла выстрела мерят «смотрит ли уже». Спавн ставит направление жребием, а проверке стрельбы нужно детерминированное «уже смотрит» без многоходового доворота.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_face_toward(&mut self, actor: usize, target: usize) -> bool {
         let Some(wanted) = self.facing_from_body_to(actor, target) else {
             return false;
@@ -932,6 +972,7 @@ impl GameScene {
     /// Тестовый шов: ПОЛНЫЙ клик-тракт над объектом карты по имени — курсор на гекс размещения (замена пикинга меша, как у [`Self::debug_use_object`]), кадровая цепочка выбора менеджера ([`Self::refresh_cursor_manager`]) и тактический клик ([`Self::handle_tactical_click`]).
     /// Отличие от [`Self::debug_use_object`] (ведёт сразу в `use_object_at_cursor`): проверяется И вход — над контейнером без модификаторов цепочка выбирает `CursorManager::Use`, над банкоматом в hack-режиме — `Hack` с отказом. Камеры и луча нет; в окне это ЛКМ по объекту.
     /// `false` — объекта с таким именем нет. Результат клика печатается в лог и панель сообщений; харнесс проверяет `expect`-ами.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_click_object(&mut self, name: &str) -> bool {
         let Some(hex) = self.object_hex(name) else {
             eprintln!(
@@ -954,6 +995,7 @@ impl GameScene {
     /// Тестовый шов: кончает ход текущей стороны, как `Enter` — запрос идёт посаженному игроку и прокачивается ОДИН кадр драйвера, ровно как следующий [`GpuScene::tick`]; идёт реальным путём, не его копией ([`Self::debug_start_move`]).
     /// Чтобы добраться до нужной стороны, зовут многократно: сторона компьютера отыгрывается своим кадром (`turn_ring::ComputerPlayer`), один вызов двигает ход на сторону, а не до следующего хода игрока.
     /// ⚠️ Только половина КОЛЬЦА: проверку выхода [`Self::request_end_turn`] не гоняет — парковка отряда на стыке не заменит карту под съёмкой. Выход — клавишей `Enter` (`ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn`).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_end_turn(&mut self) {
         self.turn.ring.end_turn_current();
         self.pump_turn_ring();
@@ -961,12 +1003,14 @@ impl GameScene {
 
     /// Тестовый шов: номера тел, за которыми компьютерные стороны держат листья дерева поведения — [`turn_ring::TurnRing::bodies_with_ai_nodes`]. Иначе не видно: дерево внутри сиденья кольца, а унаследованный новым жильцом слота лист и есть этот дефект.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_bodies_with_ai_nodes(&self) -> Vec<usize> {
         self.turn.ring.bodies_with_ai_nodes()
     }
 
     /// Порт-онли: сколько предметов набора `item` несёт сторона игрока — шов приёмки bring-тракта: у ключей и денег `sys_name` нет ([`crate::logic::carried::Carried::sys_name`]), «сосчитать по имени» нельзя, а видеть нужно и ключ, и деньги набора.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_carried_count(&self, item: &str) -> usize {
         let Some(checks) = crate::logic::bring::resolve_set_checks(&self.level.item_sets, item)
         else {
@@ -993,6 +1037,7 @@ impl GameScene {
 
     /// Порт-онли: кошелёк отряда (`dword_70FBAC`, [`crate::logic::trade::Purse`]) — что показывает виджет `money`; деньги набора bring живут тут же.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_money(&self) -> i32 {
         self.trade.purse.amount()
     }
@@ -1001,6 +1046,7 @@ impl GameScene {
     /// у оригинала это одно состояние «в стволе нет патронов» (сухой выстрел отвечает `aiu_no_ammo` на `count == 0`), вынутый магазин — предмет на курсоре.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_rounds(&self, index: usize) -> Option<i32> {
         let placement = self.try_body(index)?;
         let (slot, _rounds) = Self::active_weapon_slot_of(placement, &self.level.item_tables)?;
@@ -1017,6 +1063,7 @@ impl GameScene {
     /// Порт-онли шов записи: выставить счётчик магазина активного ствола — воспроизвести «кончились патроны» (n.log:745-752) и промежуточные значения. [`carried::set_rounds`] ≙ оригинальному `AmmoDec`: меняется ТОЛЬКО счётчик, «обойма — предмет» жива;
     /// ствол без магазина шов не наполняет: на поставке стволы спавнятся заряженными (`weapon (amc4, standart_shell, 5)`), «придумать калибр» шов не вправе.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_rounds(&mut self, index: usize, count: i32) -> bool {
         let Some(placement) = self.try_body_mut(index) else {
             return false;
@@ -1032,6 +1079,7 @@ impl GameScene {
     /// Липкий бит конусной подсистемы (кнопка 9) — [`Sighting::zones_sticky`].
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_grid_overlay_visible(&self) -> bool {
         let _ = self; // слои неотключаемы — ответ не зависит от состояния сцены
         true
@@ -1040,6 +1088,7 @@ impl GameScene {
     /// Диагностика «в верхнем городе нет ни зелёных ни красных хексов»: сколько гексов несёт КАЖДЫЙ тактический слой этого кадра — `(path, front, joint, land)`; те же числа, что рисует [`super::grid_pass::GridPass::stats`] (счёт до GPU), но без устройства.
     /// ⚠️ Снимок ИЗМЕНЯЕТ сцену (`grid_overlay_layers` строит/инвалидирует кэш якоря), поэтому шов на `&mut self`.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_grid_layer_counts(&mut self) -> [usize; 4] {
         let layers = self.grid_overlay_layers();
         [
@@ -1054,6 +1103,7 @@ impl GameScene {
     /// Пара «логический счёт ≠ GPU-счёт» отделяет баг заполнения от бага проводки/рендера.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_gpu_grid_stats(&self) -> Option<[usize; 4]> {
         self.world.gpu.as_ref().map(|gpu| gpu.grid_stats())
     }

@@ -13,6 +13,7 @@ impl GameScene {
     /// Быстрый путь: если [`GridOverlay::anchored`] уже закэширован для ЭТОГО якоря, [`AnchoredOverlay::anchor_index`] берётся прямо с него — без выделений (поле объясняет, зачем: свежее выделение [`Self::occupancy_by_hex`] на каждый `cursor_route_cost` — то двойное выделение, которого [`Self::grid_overlay_layers`] избегает для `front`).
     /// Медленный путь: разовый [`Self::occupancy_by_hex`], когда свежего кэша ещё нет (зов до первого [`Self::grid_overlay_layers`] для этого якоря — тесты и вызывающий, которому нужна лишь статистика якоря).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn overlay_anchor_movement(
         &self,
     ) -> Option<&crate::logic::movepoints::CharacterMovement> {
@@ -23,6 +24,7 @@ impl GameScene {
 
     /// Какое тело держит гекс якоря оверлея — единый поиск для [`Self::overlay_anchor_movement`] и читателей живых ОД ниже, с тем же делением быстрый путь по кэшу / [`Self::occupancy_by_hex`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn overlay_anchor_index(&self) -> Option<usize> {
         let hex = self.overlay_anchor_hex()?;
         if let Some(cached) = self.overlay.cached_anchor_index(hex) {
@@ -35,6 +37,7 @@ impl GameScene {
 
     /// ЖИВОЙ баланс ОД якоря ([`PopulationPlacement::current_mp`]) — по нему цену считает каждый потребитель ОД сцены, а не по снимку начала хода.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn overlay_anchor_current_mp(&self) -> Option<i32> {
         self.try_body(self.overlay_anchor_index()?)
             .and_then(|placement| placement.current_mp)
@@ -42,6 +45,7 @@ impl GameScene {
 
     /// Лимит хода в гексах того, кто стоит на якоре оверлея, — см. [`GridOverlay::budget_hexes`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn overlay_anchor_budget_hexes(&self) -> u32 {
         let anchor = self
             .overlay_anchor_index()
@@ -92,6 +96,7 @@ impl GameScene {
     /// `current_mp` — ЖИВОЙ баланс якоря ([`PopulationPlacement::current_mp`]), не снимок начала хода: красная НЕХВАТКА (`sub_572470`, отрицательное число) должна расти по мере трат тела, иначе недоступный уже маршрут ценился бы доступным.
     /// `None`: нет якоря оверлея, у тела якоря нет снимка движения ([`Self::overlay_anchor_movement`]), [`Self::grid_overlay_layers`] для этого якоря ещё не звался (нет [`GridOverlay::anchored`], откуда взять шаги), либо курсор над гексом, до которого поле не достаёт. Учёт ОД — [`CombatMode::current`]: вне боя `sub_572470` показывает полную цену и нехватку не считает.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn cursor_route_cost(&self) -> Option<i32> {
         let current_mp = self.overlay_anchor_current_mp().unwrap_or(0);
         let movement = self.overlay_anchor_movement()?;

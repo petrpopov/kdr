@@ -5,24 +5,28 @@ use crate::level::scene::*;
 impl GameScene {
     /// Строка, которую показывает открытое окно реплики, — `«Имя: текст»` целиком; `None`, когда окна нет. Наблюдаемый выход всей цепочки `say` для тестов и снимков.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn say_line(&self) -> Option<&str> {
         self.say.line()
     }
 
     /// Что стоит в текстбоксе ПРЯМО СЕЙЧАС — набранная часть строки плюс курсор `_`. Наблюдаемый выход [`crate::logic::say::SayWindow::advance_typing`], где и стоит разбор стратегии `console`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn say_visible_line(&self) -> Option<String> {
         self.say.visible_line()
     }
 
     /// Набралась ли реплика целиком.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn say_fully_typed(&self) -> bool {
         self.say.fully_typed()
     }
 
     /// Путь к портрету открытого окна — `<sys_name>_talk.tga`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn say_portrait(&self) -> Option<String> {
         self.say.portrait()
     }

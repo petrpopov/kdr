@@ -79,6 +79,7 @@ impl GameScene {
     }
 
     /// Номер тела с НАИМЕНЬШИМ номером, у которого есть прилавок, — обходом реестра. Один вызывающий, отладочный ([`Self::debug_open_screen`]): у игры торговец приходит от клика по телу.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn first_trader_with_stock(&self) -> Option<usize> {
         self.world
             .entities
@@ -248,6 +249,7 @@ impl GameScene {
     /// Общий список сущностей — [`World::entities`], только на чтение. Реестр живёт в держателе ВЕСЬ ЗАПУСК ([`super::entities`], ≙ ленивый статик `0x516550`), сцена держит его в аренду; через смену карты отряд переживает теми же записями и номерами.
     /// Номер слота — номер сущности и номер тела ([`Self::body`]). Отдаётся наружу, иначе проводку реестра нечем проверить: у него пока нет видимого на экране следствия.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn entities(&self) -> &registry::Registry<Body> {
         &self.world.entities
     }

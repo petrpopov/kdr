@@ -5,24 +5,22 @@ use crate::level::scene::*;
 impl GameScene {
     /// Текущие часы анимации уровня, секунды. См. [`Self::set_clock_seconds`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn clock_seconds(&self) -> f32 {
         self.world.clock_seconds
     }
 
     /// Закрепляет часы анимации уровня на точном значении, перекрывая реально прошедшее время, на которое их двинул бы `tick`. Явный API, через который план требует детерминизма: капчура/тест, которому нужны два разных воспроизводимых состояния анимации, зовёт его до рендера, а не полагается на настенные часы или глобальный дефолт.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn set_clock_seconds(&mut self, seconds: f32) {
         self.world.clock_seconds = seconds;
     }
 
     /// Текущий `system.video.gamma`, уже зажатый. См. [`Self::set_gamma`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn gamma(&self) -> f32 {
         self.world.gamma
-    }
-
-    /// Перекрывает загруженное `system.video.gamma` (зажато вызывающим или оставлено незажатым, чтобы проверить шейдерное `pow(x, 1/gamma)` с внедиапазонным показателем; сеттер зажим не повторяет, как «вызывающий управляет точно» у [`Self::set_clock_seconds`]). Нужен капчурам/тестам, которым нужно конкретное значение гаммы, а не то, что скажет `system.cfg`.
-    pub fn set_gamma(&mut self, gamma: f32) {
-        self.world.gamma = gamma;
     }
 
     /// Настройки, изменённые ИДУЩИМ уровнем, вступают в силу немедленно (иначе уровень жил бы на
@@ -111,6 +109,7 @@ impl GameScene {
 
     /// Отладочный флаг: что именно он обходит — [`crate::logic::squad::can_select`]. [`Self::load_debug`] зовёт сеттер один раз сразу после построения для `-possess-any`; `KeyP` (`Self::on_event`) — снова, вживую, переключить посреди сессии.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn possess_any(&self) -> bool {
         self.debug.possess_any
     }
@@ -122,6 +121,7 @@ impl GameScene {
 
     /// Собственный предпросмотр маршрута под курсором порта — почему это опция, а не поведение, см. [`GridOverlay::path_preview`]. `false` (значение конструктора) совпадает с оригиналом; единственный боевой вызывающий с `true` — [`Self::load_debug`] для `-path-preview`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn path_preview(&self) -> bool {
         self.overlay.path_preview
     }
@@ -131,11 +131,6 @@ impl GameScene {
         self.overlay.path_preview = enabled;
         self.overlay.cache = None;
         self.overlay.dirty = true;
-    }
-
-    /// Перекрывает [`DebugFlags::selection_diagnostics`] (по умолчанию `true`): `false` глушит stderr-строку [`Self::select`] для капчуры/теста, выбирающих много тел в цикле.
-    pub fn set_selection_diagnostics(&mut self, enabled: bool) {
-        self.debug.selection_diagnostics = enabled;
     }
 }
 

@@ -5,18 +5,21 @@ use crate::level::scene::*;
 impl GameScene {
     /// Шов: уровень, который запросил `level(X)` и на который кадр ещё не отреагировал — [`ShellState::pending_level_change`]; `None` в любой обычный кадр. Шов, а не просто приватное поле, потому что иначе ненаблюдаемо: сама смена приходит как [`SceneCmd::Switch`], снаружи непрозрачный, и без шва тест не отличил бы «акт попросил, сцена послушалась» от «сцена сменилась по другой причине» (тот же довод, что выделил [`Self::arrive_through_exit`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_pending_level_change(&self) -> Option<&str> {
         self.shell.pending_level_change.as_deref()
     }
 
     /// Шов: играет ли сюжетный ролик (`movie()`) поверх уровня прямо сейчас — формулировка порта вложенного цикла воспроизведения `sub_46BCE0`. Им приёмочный тест держит очередь актов и меряет «карта не сменилась до конца фильма».
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_movie_playing(&self) -> bool {
         self.shell.movie.is_some()
     }
 
     /// Шов: сколько кадров фильма реально легло, пока ролик поднят, — «фильм ПОКАЗАН (кадры пошли)», а не просто открыт. Кадры считает сам оверлей [`FilmScene`] ([`FilmScene::frames_shown`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_movie_frames(&self) -> u64 {
         self.shell
             .movie
@@ -27,6 +30,7 @@ impl GameScene {
 
     /// Шов: играет ли дорожка текущего клипа сюжетного ролика («звук в роликах»): приёмка мерит им, что `.ogg` фильма действительно заведён, а не только передан конструктору.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_movie_audio_playing(&self) -> bool {
         self.shell
             .movie
@@ -37,12 +41,14 @@ impl GameScene {
 
     /// Шов: `dword_711688` — сколько замков `sscene` живо сейчас; пара — [`Self::debug_scene_curtains`] с боксами [`CurtainBox`]. `0` — «катсцены нет», выше `1` — вложенная.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_scene_depth(&self) -> u32 {
         self.ui.scene_mode.depth()
     }
 
     /// Шов: две чёрные полосы, `(top, bottom)` как `(l, t, r, b)`, или `None`, когда катсцены нет. Меряются против размера, на котором [`Self::interface_overlay`] рисовал в последний раз ([`UiRoot::scene_mode_size`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_scene_curtains(&self) -> Option<(CurtainBox, CurtainBox)> {
         let screen = self.ui.scene_mode.screen()?;
         Some((
@@ -53,12 +59,14 @@ impl GameScene {
 
     /// Шов: живой `game.world.anispeed` — принудительный, пока идёт катсцена, и значение игрока в остальное время; адреса — в [`Self::set_anispeed`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_anispeed(&self) -> f32 {
         self.world.anispeed
     }
 
     /// Шов: показывается ли эта строка HUD; `None`, когда у уровня нет интерфейса. Катсцена скрывает каждую строку по имени и возвращает ровно как нашла.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hud_row_visible(&self, name: &str) -> Option<bool> {
         let hud = self.ui.hud.as_ref()?;
         hud.screen.widget(name).map(|widget| widget.visible)
@@ -66,18 +74,21 @@ impl GameScene {
 
     /// Шов: что таблица фракций уровня говорит сейчас — включая то, что записал в неё `alignment(a,b,rel)` кампании ([`crate::logic::pol::world::ScriptWorld::set_alignment`]) и что [`Self::replay_alignment_overrides`] вернул поверх `alignment.txt` при загрузке. Отношение симметрично, порядок аргументов не важен ([`alignment::Alignment::set_relation`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_alignment_relation(&self, a: &str, b: &str) -> alignment::Relation {
         self.world.alignment.relation(a, b)
     }
 
     /// Шов: какие слоты точек перехода этой карты сейчас куда-то ведут — [`Self::open_exit_slots`]: собственные зоны карты, пересечённые со списком запрещённых уровней кампании. Что закрывает `disable_level(X)` и что [`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`] объявляет в терминале.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_open_exit_slots(&self) -> Vec<u8> {
         self.open_exit_slots()
     }
 
     /// Шов: [`Self::party_exit`] — слот, через который отряд мог бы уйти сейчас, и отображаемое имя назначения, ровно как спрашивает обработчик клавиши `Enter` ([`Self::request_end_turn`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_party_exit(&self) -> Option<(u8, String)> {
         self.party_exit()
     }
@@ -87,6 +98,7 @@ impl GameScene {
     /// Шов headless-прогона: имя текущей карты ([`LevelData::name`]) — «expect level».
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_level_name(&self) -> &str {
         &self.level.name
     }
@@ -94,6 +106,7 @@ impl GameScene {
     /// Шов headless-прогона: поднят ли модальный вопрос «выйти на уровень?» ([`Questions::exit`]) — «expect exit_question». Само окно с кнопками шву не нужно: сценарий отвечает клавишами `Y`/`N` ([`Self::pump_exit_question`], слот 37 оригинала), как живой игрок.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_exit_question_pending(&self) -> bool {
         self.questions.exit.is_some()
     }
@@ -101,6 +114,7 @@ impl GameScene {
     /// Шов headless-прогона: поднят ли вопрос выдачи «Вы желаете отдать предметы?» ([`Questions::bring`]) — «expect bring_question». Отвечает сценарий клавишами `Y`/`N` ([`Self::pump_bring_question`]), как живой игрок.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_bring_question_pending(&self) -> bool {
         self.questions.bring.is_some()
     }
@@ -108,6 +122,7 @@ impl GameScene {
     /// Шов headless-прогона: флаг «игра кончена» — «expect game_ended [win|lose]». `None` — игра идёт; `Some(true)` — победа (`wingame`), `Some(false)` — поражение (`loosegame`). Это [`ShellState::game_ended`], байт `+18` синглтона `dword_7112EC` оригинала.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_game_ended(&self) -> Option<bool> {
         self.shell.game_ended
     }
@@ -115,6 +130,7 @@ impl GameScene {
     /// Шов headless-прогона: режим открытого окна опций, если оно открыто ([`ShellState::options`]) — «expect screen options2» различает режим 1 (меню игрока, [`OptionsMode::InGame`]) и режим 2 (окно конца игры, [`OptionsMode::LoadOnly`]).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_options_mode(&self) -> Option<crate::shell::options_screen::OptionsMode> {
         self.shell.options.as_ref().map(|view| view.mode())
     }
@@ -122,18 +138,21 @@ impl GameScene {
     /// Шов headless-прогона: форма меню, на которую победа запросила отложенную смену сцены ([`ShellState::pending_menu`]), ещё не исполненную хвостом тика.
     #[doc(hidden)]
     #[must_use]
+    #[cfg(test)]
     pub fn debug_pending_menu(&self) -> Option<&'static str> {
         self.shell.pending_menu
     }
 
     /// Шов headless-прогона: подменить каталог сейвов (тестам — чтобы не писать в настоящий профиль игры).
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_saves_dir(&mut self, dir: std::path::PathBuf) {
         self.shell.saves_dir = dir;
     }
 
     /// Шов headless-прогона: прямоугольник строки слота ОТКРЫТОЙ панели сейвов при окне `width × height` — куда рисуется `selection` и куда кликает игрок.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_save_slot_rect(
         &mut self,
         index: usize,
@@ -149,6 +168,7 @@ impl GameScene {
     /// Шов headless-прогона: висит ли вопрос перезаписи занятого слота (`mm_resaving`).
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_save_question_pending(&self) -> bool {
         self.questions
             .menu
@@ -159,6 +179,7 @@ impl GameScene {
     /// Шов headless-прогона: строка `str_res` уровня — для сообщений, которые тест ищет в ленте по НАСТОЯЩЕЙ локализованной строке, а не по жёсткому литералу.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_str_res(&self, key: &str) -> String {
         self.level.strings.get(key).to_owned()
     }
@@ -168,6 +189,7 @@ impl GameScene {
     /// Шов headless-прогона: гексы зон выхода текущей карты — «dump exits» и «sandbox teleport_exit». Тот же пересчёт [`CrossingPoints::from_grid`], что у [`Self::open_exit_slots`] (`[ДИЗ]` `Joint`-маски клеток); номер слота — 1..=8, тот же, что задаёт вопрос выхода.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_exit_hexes(&self) -> Vec<(u8, Vec<usize>)> {
         let Some(grid) = self.world.grid.as_ref() else {
             return Vec::new();
@@ -185,6 +207,7 @@ impl GameScene {
     /// фильтры sandbox) читает строку. Адреса оригинала не цитируются: шов — инструмент прогона, не
     /// перенос вербовки (цитата завела бы запись без вызывающих).
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_body_team(&mut self, number: usize, team: u8) -> bool {
         if self.world.entities.entry(number).is_none() {
             return false;
@@ -206,6 +229,7 @@ impl GameScene {
     /// Шов headless-прогона: вернуть тело НА КАРТУ — «sandbox unboard <имя>».
     /// Гасит поле «носитель» и бит места `0x20000` ([`Registry::set_place_in_carrier`], писатель пары — у [`Self::board_carrier`]) даже при пустом поле: сценарий встречает пассажира, чей носитель не переехал, а бит места при переезде пережил.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_leave_carrier(&mut self, number: usize) -> bool {
         if self.try_body(number).is_none() {
             return false;
@@ -221,6 +245,7 @@ impl GameScene {
 
     /// Шов headless-прогона: живое HP тела ([`PopulationPlacement::health`]) — «sandbox hp <имя> <n>». Пишет ТОЛЬКО текущее значение, максимум не трогает; кламп в `0..=max` как у [`crate::logic::health::Health::apply_delta`]. Нужен, чтобы ранить бойца и увидеть лечение при выходе из боя (шаг и адреса — у [`Self::combat_exit_recalc`]).
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_body_health(&mut self, number: usize, current: i32) -> bool {
         let Some(placement) = self.try_body_mut(number) else {
             return false;

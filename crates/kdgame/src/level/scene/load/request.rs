@@ -9,6 +9,7 @@ pub enum LevelSource<'a> {
     /// Байты читаются из `assets` по имени уровня.
     Name(&'a str),
     /// Байты уже есть у вызывающего (корпусные и трассировочные проверки читают конкретный смонтированный файл), шейдеры и текстуры по-прежнему через `assets`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Bytes { name: &'a str, bytes: &'a [u8] },
     /// Сейв: уровень — [`crate::logic::saves::SaveData::header`]`::level`, отряд, кошелёк, справочник, реестр карт, генератор и камера едут из сейва, куски состояния применяются поверх свежей сборки.
     Save(&'a crate::logic::saves::SaveData),
@@ -54,6 +55,7 @@ impl<'a> LoadRequest<'a> {
 
     /// Фаза расстановки.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn phase(mut self, phase: Option<u32>) -> Self {
         self.phase = phase;
         self
@@ -68,6 +70,7 @@ impl<'a> LoadRequest<'a> {
 
     /// Запись фаз загрузки.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn trace(mut self, trace: &'a mut LevelTrace) -> Self {
         self.trace = Some(trace);
         self

@@ -211,6 +211,7 @@ impl GameScene {
 
     /// Единственный ходок: ПЕРВАЯ запись [`Self::active_movement_transforms`] — самая ранняя по старту ходьба. Для ответов «кто-то идёт и где» одним значением (`None` — никто не идёт); рендер и конусы пользуются множественной версией.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn active_movement_transform(&self) -> Option<(usize, [f32; 3], f32)> {
         self.movement.active.first().map(|active| {
             (
@@ -241,11 +242,13 @@ impl GameScene {
 
     /// Единственный ходок: ПЕРВАЯ запись [`Self::active_movement_actions`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn active_movement_action(&self) -> Option<(usize, Action)> {
         self.active_movement_actions().into_iter().next()
     }
 
     /// Поглощает [`CharacterOutbox::stopped`]: `Some((index, Action::Stay))` ровно ОДИН раз на тело, остановившееся в кадр после настоящего конца ходьбы, иначе `None`. Вызывающий (живой рендер-цикл или капчура/тест) пушит это в [`crate::level::gpu::GpuLevel::set_character_action_override`], когда `Some`: тело, только что дошедшее, перестаёт проигрывать пул `Action::Walk` (зачем нужен явный пуш — в доке [`CharacterOutbox::stopped`]; позиция у [`Self::active_movement_transform`] остаётся на месте и сама). Очередь FIFO: несколько остановок одного кадра выдаются по одной на вызов.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn take_stopped_movement_action(&mut self) -> Option<(usize, Action)> {
         if self.outbox.stopped.is_empty() {
             None

@@ -760,6 +760,7 @@ impl GameScene {
     }
 
     /// Забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая цепочка [`Self::pick_up_from_ground`] (`facts_for` → `can_take` → `mp_cost` → `insert`, группа «рюкзак»); деньги — в кошелёк отряда (`sub_52C360`). Клик по полке в окне ведёт предмет на курсор (тот же тракт, что у пола — [`Self::take_from_ground`]); этот вход — однобаночный подъём, смысл как у `KeyZ` для пола.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub(in crate::level::scene) fn take_from_box(&mut self, index: usize) -> bool {
         if self.player_input_locked() {
             return false;

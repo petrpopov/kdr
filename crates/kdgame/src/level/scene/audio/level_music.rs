@@ -64,12 +64,14 @@ impl GameScene {
 
     /// Источники звука карты в работе — диагностический и тестовый шов.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn level_sounds(&self) -> &LevelSounds {
         &self.audio.sounds
     }
 
     /// Разобранные записи источников звука карты, в порядке архива.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn sound_placements(&self) -> &[crate::data::level::document::SoundPlacement] {
         &self.audio.sound_placements
     }

@@ -569,6 +569,7 @@ pub(in crate::level::scene) struct CorpseDisplay {
 }
 
 /// Тот же показ трупа без клипов уровня — вид дома СНАРУЖИ ([`GameScene::debug_corpse_display`]): `(номер рисуемого тела, место, поворот, есть ли строка клипов, выбран ли клип смерти, вид предмета в руке)`. [`CorpseDisplay`] наружу не выходит: в нём клипы уровня.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub type CorpseFacts = (
     Option<usize>,
     [f32; 3],
