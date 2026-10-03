@@ -3,7 +3,7 @@
 //! Всего 18 файлов; все читает `Table`, кроме перечисленных в `TRANSPOSED`.
 
 use super::table::{Table, TableError};
-use crate::shell::Assets;
+use crate::data::Assets;
 use std::error::Error;
 use std::fmt;
 use std::io;

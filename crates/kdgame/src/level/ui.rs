@@ -132,7 +132,7 @@ pub struct ScreenAssets {
     pub fonts: BTreeSet<String>,
 }
 
-/// Расширения, которые понимает декодер текстур порта; прочее из колонки картинки пропускается: виджет `journal` в `GameScreen.txt` перечисляет `binks-kdr/sign.bik` третьим состоянием, и [`crate::shell::Assets::texture_rgba`] тихо подставил бы по fallback расширения чужой `sign.tga` рядом.
+/// Расширения, которые понимает декодер текстур порта; прочее из колонки картинки пропускается: виджет `journal` в `GameScreen.txt` перечисляет `binks-kdr/sign.bik` третьим состоянием, и [`crate::data::Assets::texture_rgba`] тихо подставил бы по fallback расширения чужой `sign.tga` рядом.
 const PICTURE_EXTENSIONS: [&str; 2] = [".tga", ".dds"];
 
 fn is_picture(path: &str) -> bool {
@@ -196,7 +196,7 @@ pub fn screen_assets(screen: &Screen) -> ScreenAssets {
     assets
 }
 
-/// Декодированные картинки и гарнитуры оверлея по именам экрана. Простой кэш, который наполняет ВЫЗЫВАЮЩИЙ: `model/` и `level/ui.rs` файлового ввода-вывода не делают, чтобы арт мода побеждал через единый индекс оверлеев (`shell::Assets`).
+/// Декодированные картинки и гарнитуры оверлея по именам экрана. Простой кэш, который наполняет ВЫЗЫВАЮЩИЙ: `model/` и `level/ui.rs` файлового ввода-вывода не делают, чтобы арт мода побеждал через единый индекс оверлеев (`data::Assets`).
 #[derive(Debug, Default)]
 pub struct UiResources {
     pictures: BTreeMap<String, Arc<DecodedTexture>>,

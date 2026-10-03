@@ -1006,7 +1006,7 @@ mod tests {
             ),
             ("textures/publishes/drone_observer_omni.dds", 64, 128),
         ];
-        let assets = crate::shell::Assets::new(crate::test_support::paths::game_dir());
+        let assets = crate::data::Assets::new(crate::test_support::paths::game_dir());
         for (relative, width, height) in samples {
             let Some(bytes) = assets.read_bytes(relative) else {
                 continue;
@@ -1089,7 +1089,7 @@ mod tests {
     #[test]
     fn decode_mip_chain_reads_every_level_of_the_real_10_level_shipped_file() {
         // Зависит от настоящей папки игры; чисто пропускается в CI/песочницах без смонтированного тома. `pd_met_constr_alpha.dds` — пример «один шипнутый файл с 10 уровнями» из плана (BC3/DXT3, база 512x512).
-        let Some(bytes) = crate::shell::Assets::new(crate::test_support::paths::game_dir())
+        let Some(bytes) = crate::data::Assets::new(crate::test_support::paths::game_dir())
             .read_bytes("textures/power_of_law/tile/pd_met_constr_alpha.dds")
         else {
             return;

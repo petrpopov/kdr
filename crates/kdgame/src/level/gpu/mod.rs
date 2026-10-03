@@ -24,11 +24,11 @@ use super::skin_pass::{
 };
 use super::wave;
 use super::winding::{vote_front_face_polarity, FrontFacePolarity};
+use crate::data::normalize_logical;
 use crate::logic::world_trace::WorldTrace;
 use crate::model::pose::Clip;
 use crate::model::skin_mesh::SkinMesh;
 use crate::model::species::Action;
-use crate::shell::assets::normalize_logical;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use skin_ui::scene::GpuFrame;

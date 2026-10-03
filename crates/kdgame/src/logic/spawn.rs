@@ -77,7 +77,7 @@
 
 use super::table::{Row, Table, TableError};
 use super::tables::{load_table_file, LogicError};
-use crate::shell::Assets;
+use crate::data::Assets;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::error::Error;

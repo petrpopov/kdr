@@ -916,7 +916,7 @@ mod tests {
     #[test]
     fn the_shipped_sscene_obj_carries_the_cutscene_use_pairs() {
         let game_dir = crate::test_support::paths::game_dir();
-        let Some(bytes) = crate::shell::Assets::new(std::path::PathBuf::from(game_dir))
+        let Some(bytes) = crate::data::Assets::new(std::path::PathBuf::from(game_dir))
             .read_bytes("scripts/pol/sscene_obj.txt")
         else {
             eprintln!("scripts/pol/sscene_obj.txt нет в VFS -- корпус-гейт sscene_obj пропущен");

@@ -20,7 +20,7 @@
 use super::locale2::Locale2;
 use super::table::{Table, TableError};
 use super::tables::LogicError;
-use crate::shell::Assets;
+use crate::data::Assets;
 use std::collections::BTreeMap;
 
 /// Сколько слотов выхода/входа у строки уровня.

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod core;
+pub mod data;
 pub mod level;
 pub mod logic;
 pub mod model;

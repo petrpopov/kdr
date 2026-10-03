@@ -332,12 +332,12 @@ silent\tdescription\t1\n\
     fn the_shipped_table_gives_a_real_file_for_the_hit_and_explosion_systems() {
         let base = crate::test_support::paths::game_dir();
         let Some(bytes) =
-            crate::shell::Assets::new(base.clone()).read_bytes("scripts/effects/3deffects.txt")
+            crate::data::Assets::new(base.clone()).read_bytes("scripts/effects/3deffects.txt")
         else {
             return;
         };
         let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
-        let assets = crate::shell::Assets::new(base);
+        let assets = crate::data::Assets::new(base);
         // `hit_effect` у `standart_shell` (что стартовое оружие играет при попадании), одна система взрыва гранаты и две системы разрушения: `wood_destruct` — система хруста стекла, через которую идёт РАЗБИТЫЙ стеклянный объект (строки `glass_destruct` в бинаре нет), `model_destruct` — хруст дерева ветки model_destruct.
         for (system, expected) in [
             ("hit_small_sparks", "sounds/stuff/ricoshot_00.wav"),
@@ -513,7 +513,7 @@ silent\tdescription\t1\n\
     fn the_shipped_destruct_layers_read_their_named_parameters() {
         let base = crate::test_support::paths::game_dir();
         let Some(bytes) =
-            crate::shell::Assets::new(base.clone()).read_bytes("scripts/effects/3deffects.txt")
+            crate::data::Assets::new(base.clone()).read_bytes("scripts/effects/3deffects.txt")
         else {
             return;
         };

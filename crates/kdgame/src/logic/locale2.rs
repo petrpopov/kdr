@@ -31,7 +31,7 @@
 
 use super::table::{Table, TableError};
 use super::tables::LogicError;
-use crate::shell::Assets;
+use crate::data::Assets;
 use std::collections::BTreeMap;
 
 /// Логический путь оверлея, как пишет `sub_5C2DC0` (`"scripts/pol/locale2.txt"`).

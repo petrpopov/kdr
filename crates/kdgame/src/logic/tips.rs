@@ -9,7 +9,7 @@
 
 use super::table::{split_records, TableError};
 use super::tables::LogicError;
-use crate::shell::Assets;
+use crate::data::Assets;
 
 /// Logical path, spelled as the image spells it.
 pub const TIPS_PATH: &str = "Scripts/interface/Tips.txt";

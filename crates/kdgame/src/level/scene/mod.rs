@@ -27,6 +27,7 @@ use super::sounds::LevelSounds;
 use super::trace::{LevelTrace, LevelTraceError};
 use super::visibility_cone;
 use crate::core::config::SystemConfig;
+use crate::data::Assets;
 use crate::logic::accuracy;
 use crate::logic::activity::{self, Activity};
 use crate::logic::ai_bot;
@@ -97,7 +98,6 @@ use crate::model::skin_mesh::{
 use crate::model::skn2::Skin;
 use crate::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
-use crate::shell::Assets;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use skin_ui::raster::Canvas;

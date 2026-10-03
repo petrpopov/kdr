@@ -22,7 +22,7 @@
 
 use super::table::{split_records, TableError};
 use super::tables::LogicError;
-use crate::shell::Assets;
+use crate::data::Assets;
 
 /// Логический путь, как пишет образ.
 pub const CREDITS_PATH: &str = "Scripts/credits.txt";

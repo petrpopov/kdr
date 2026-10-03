@@ -9,7 +9,7 @@
 
 use super::table::{Table, TableError};
 use super::tables::LogicError;
-use crate::shell::Assets;
+use crate::data::Assets;
 
 /// Логический путь, как пишет образ.
 pub const FLAGS_PATH: &str = "Scripts/interface/Flags.txt";

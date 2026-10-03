@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::locale2::Locale2;
 use super::table::{Row, Table, TableError};
 use super::tables::{load_logic_table, LogicError};
-use crate::shell::Assets;
+use crate::data::Assets;
 use std::collections::BTreeMap;
 
 /// Вид урона, общий у оружия, патронов и гранат. Варианты и [`DamageType::code`] — собственные оригинала, восстановлены из таблицы «написание → число» `sub_52FB70` (разведка `0x52FB70`, дизассемблирована целиком). Как у таблиц `hold_type` и `suit`, это цепочка ТОЧНЫХ сравнений строк, не префиксов,

@@ -535,7 +535,7 @@ fn a_door_hex_names_its_own_object() {
 #[test]
 fn the_shipped_grid_names_doors_on_real_hexes() {
     let base = crate::test_support::paths::game_dir();
-    let Some(bytes) = crate::shell::Assets::new(base).read_bytes("models/h_house.grid") else {
+    let Some(bytes) = crate::data::Assets::new(base).read_bytes("models/h_house.grid") else {
         return;
     };
     let mut grid = Grid::parse("h_house", &bytes).expect("h_house.grid parses");

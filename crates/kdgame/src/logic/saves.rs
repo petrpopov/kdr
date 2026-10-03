@@ -11,6 +11,7 @@
 //! * **Порядок полей** [`SaveData`] = порядок кусков `sub_50EC10`; куски, которых ещё нет, —
 //!   `None`. Интерфейс (панель SaveLoad, F5/F9, `-load`) — вне модуля.
 
+use crate::data::Assets;
 use crate::level::scene::PopulationPlacement;
 use crate::logic::carried::Carried;
 use crate::logic::death::{DeathStrategy, WorldDrops};
@@ -19,7 +20,6 @@ use crate::logic::kills::Kills;
 use crate::logic::levels::SLOTS;
 use crate::logic::movepoints::{Gait, Stance};
 use crate::logic::pol::saves::{PolSaveError, SavePol};
-use crate::shell::Assets;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

@@ -92,7 +92,7 @@ pub struct LogicSounds {
 
 impl LogicSounds {
     /// Прочитать `Scripts/Logic/logic_sounds.txt` через оверлеи ассетов. # Errors: [`super::tables::LogicError`]: файл не читается или не парсится. Уровень без таблицы молчит во всех пяти точках; сцена деградирует диагностикой, как у остальных таблиц.
-    pub fn load(assets: &crate::shell::Assets) -> Result<LogicSounds, super::tables::LogicError> {
+    pub fn load(assets: &crate::data::Assets) -> Result<LogicSounds, super::tables::LogicError> {
         Ok(Self::parse(&super::tables::load_logic_table(
             assets,
             "logic_sounds",

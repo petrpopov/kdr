@@ -56,7 +56,7 @@ use super::rng::Lehmer;
 use super::spawn::{Section, SpawnEntry};
 use super::table::{Table, TableError};
 use super::tables::{load_logic_table, LogicError};
-use crate::shell::Assets;
+use crate::data::Assets;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

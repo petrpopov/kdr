@@ -1,7 +1,7 @@
 //! Типизированный доступ к уровням, шейдерам и текстурам поверх общих оверлеев игровых данных.
+use crate::data::normalize_logical;
+use crate::data::Assets;
 use crate::level::dds;
-use crate::shell::assets::normalize_logical;
-use crate::shell::Assets;
 use skin_ui::raster::Canvas;
 use std::fmt;
 use std::io;
@@ -212,7 +212,7 @@ impl Assets {
         self.asset_bytes(logical)
     }
 
-    /// Читает произвольные байты ассета по полному логическому пути, с настоящей ошибкой при промахе (данные персонажей `species/*.txt`, `.SKIN` и `.SKEL`). Намеренно НЕ [`crate::shell::Assets::asset`]: тот разрешает тот же индекс, но при промахе молча возвращает несуществующий путь (док `Assets::asset`), и вызывающий, читающий бинарные `.SKIN`/`.SKEL` по такому пути, увидел бы общий `io::Error` вместо собственной [`AssetError::Missing`] крейта.
+    /// Читает произвольные байты ассета по полному логическому пути, с настоящей ошибкой при промахе (данные персонажей `species/*.txt`, `.SKIN` и `.SKEL`). Намеренно НЕ [`crate::data::Assets::asset`]: тот разрешает тот же индекс, но при промахе молча возвращает несуществующий путь (док `Assets::asset`), и вызывающий, читающий бинарные `.SKIN`/`.SKEL` по такому пути, увидел бы общий `io::Error` вместо собственной [`AssetError::Missing`] крейта.
     pub fn asset_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
         self.read_logical(logical)
     }

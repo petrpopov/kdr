@@ -53,7 +53,7 @@ use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
 
-use crate::shell::Assets;
+use crate::data::Assets;
 
 /// Логический путь читаемого файла: `Scripts/pol/`, НЕ `Scripts/Logic/` (модульный док).
 pub const UNIT_INV_LOGICAL_PATH: &str = "Scripts/pol/unit_inv.txt";

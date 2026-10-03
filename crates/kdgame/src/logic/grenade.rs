@@ -85,7 +85,7 @@
 //! [`super::damage`]; радиус взрыва — колонка `range` ([`super::explosion::Blast::from_grenade`]).
 
 use super::unit_inv::UnitInv;
-use crate::shell::Assets;
+use crate::data::Assets;
 
 /// Физика полёта брошенной гранаты: `sub_40DA40` (TracerParabolaModel).
 ///
@@ -187,7 +187,7 @@ pub fn parse_physics(text: &str) -> GrenadePhysics {
     physics
 }
 
-/// `sub_40D840` целиком: проверка «файл существует И размер != 0» (`if (v29 != 0 && *(v29 + 28) != 0)`, иначе дефолты вообще без парсинга) + [`parse_physics`]. Читает через оверлеи [`crate::shell::Assets`], как [`super::unit_inv::load`].
+/// `sub_40D840` целиком: проверка «файл существует И размер != 0» (`if (v29 != 0 && *(v29 + 28) != 0)`, иначе дефолты вообще без парсинга) + [`parse_physics`]. Читает через оверлеи [`crate::data::Assets`], как [`super::unit_inv::load`].
 ///
 /// Ленивость вызова — дело вызывающего: оригинал читает файл при ПЕРВОМ полёте (флаг `dword_70BE18` в `sub_40DA40`), не при старте; в сцене порта это делает `GameScene::grenade_physics`.
 #[must_use]

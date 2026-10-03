@@ -992,7 +992,7 @@ pub(in crate::level::scene) struct EpisodeMap {
 impl EpisodeMap {
     /// Разобрать `MapEpisode<N>.txt` (N = эпизод + 1, `sprintf "%s%d"` в `sub_471FB0`). Нечитаемая таблица — `None`: карта молча не показывается, как у оригинала без файла (`sub_45C8F0` бросает и убивает форму — порт тише, но живее).
     pub(in crate::level::scene) fn load(
-        assets: &crate::shell::Assets,
+        assets: &crate::data::Assets,
         episode: i32,
     ) -> Option<EpisodeMap> {
         let path = assets.screen_file(&format!("MapEpisode{}", episode + 1));

@@ -686,7 +686,7 @@ fn action_for_matches_the_measured_table() {
 
 fn load_dwarf_species() -> Option<Species> {
     let base = crate::test_support::paths::game_dir();
-    let bytes = crate::shell::Assets::new(base).read_bytes("scripts/species/dwarf.txt")?;
+    let bytes = crate::data::Assets::new(base).read_bytes("scripts/species/dwarf.txt")?;
     Some(Species::parse("dwarf", &bytes).expect("dwarf.txt must parse"))
 }
 

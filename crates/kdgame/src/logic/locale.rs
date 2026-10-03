@@ -26,7 +26,7 @@
 
 use super::table::{Table, TableError};
 use super::tables::LogicError;
-use crate::shell::Assets;
+use crate::data::Assets;
 use std::collections::BTreeMap;
 
 /// Логический путь, как пишет `sub_5C5A70` (`"scripts/pol/locale.txt"`).

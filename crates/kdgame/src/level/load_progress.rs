@@ -22,8 +22,8 @@
 //! `crates/kdgame/tests/oracle_load_progress.rs`: двойная запись, какой глобал читает фаза, формула
 //! позиции, приёмник `sub_475090`, шаг спавн-бара.
 
+use crate::data::Assets;
 use crate::logic::table::{split_records, TableError};
-use crate::shell::Assets;
 use std::error::Error;
 use std::fmt;
 

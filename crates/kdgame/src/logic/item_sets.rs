@@ -11,7 +11,7 @@
 use super::table::Table;
 use super::tables::{load_logic_table, LogicError};
 use super::things::{ThingScript, ThingScriptError};
-use crate::shell::Assets;
+use crate::data::Assets;
 use std::collections::BTreeMap;
 
 /// One parsed set.

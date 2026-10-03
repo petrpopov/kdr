@@ -490,7 +490,7 @@ impl DeformedMesh {
     }
 }
 
-/// Логический путь `.SKIN` персонажа для [`crate::shell::Assets::asset`] (регистр и разделители
+/// Логический путь `.SKIN` персонажа для [`crate::data::Assets::asset`] (регистр и разделители
 /// нормализуются). Всегда под `animations/skins/characters/`: `beyker`, `jack`, `stream` называют и
 /// скин персонажа, и деталь оружия под `Animations/Skins/items/weapons/` (замер), а ссылка из
 /// `people.txt` всегда на персонажа.

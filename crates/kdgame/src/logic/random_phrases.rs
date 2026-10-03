@@ -37,7 +37,7 @@
 
 use super::table::{Table, TableError};
 use super::tables::LogicError;
-use crate::shell::Assets;
+use crate::data::Assets;
 use std::collections::BTreeMap;
 
 /// Логический путь, как его пишет `sub_5CD4C0`.

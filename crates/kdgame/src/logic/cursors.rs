@@ -29,7 +29,7 @@ pub const LOGICAL_PATH: &str = "Scripts/Interface/Cursors.txt";
 
 /// Каталог, который `sub_478430` (`sub_404920(dir, off_6F2A54, image)`) приписывает к колонке `image`, прежде чем `sub_404100` добавит `".tga"`.
 ///
-/// Измерено по данным, а не прочитано из `off_6F2A54`: все одиннадцать различных картинок, названных `Cursors.txt`, есть как `Data_unpacked/datavz/Pictures/interface/Cursors/<Image>.tga` (регистр смешанный на диске, нижний в таблице: сворачивает `crate::shell::assets::normalize_logical`), и ни один другой каталог дерева их не несёт.
+/// Измерено по данным, а не прочитано из `off_6F2A54`: все одиннадцать различных картинок, названных `Cursors.txt`, есть как `Data_unpacked/datavz/Pictures/interface/Cursors/<Image>.tga` (регистр смешанный на диске, нижний в таблице: сворачивает `crate::data::normalize_logical`), и ни один другой каталог дерева их не несёт.
 /// Это измерение того, где файлы ЕСТЬ; сама строка в `.data` остаётся непрочитанной, и док не заявляет дизассемблер.
 pub const PICTURE_PREFIX: &str = "pictures/interface/Cursors/";
 

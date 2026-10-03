@@ -703,7 +703,7 @@ pub(in crate::level::scene) const MESSAGE_SCREEN: &str = "MessageWindow";
 pub(in crate::level::scene) const HIDDEN_MOVEMENT_SCREEN: &str = "HiddenMovementScreen";
 
 /// Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `NavigationSheet.txt`), грузятся рядом: вкладки ТРИ, файлов листов четыре — у `NewsSheet` кнопки вкладки нет (`recon-screens.md` §7.4, опровержение 4).
-/// `PanicScreen` здесь потому, что утверждение «его нет» оказалось ложным: в KDR-паках он есть — `Data_unpacked/datavz/Scripts/Interface/PanicScreen.txt` в оверлее [`crate::shell::assets`] `kdr_scripts`; одна строка — единственный `content` textbox, `link=center`, шрифт `biggest`, цвет `16777215`, текст `PANIC`, а `sub_550B40` перезаписывает текст именем паникующего тела перед показом.
+/// `PanicScreen` здесь потому, что утверждение «его нет» оказалось ложным: в KDR-паках он есть — `Data_unpacked/datavz/Scripts/Interface/PanicScreen.txt` в оверлее [`crate::data::vfs`] `kdr_scripts`; одна строка — единственный `content` textbox, `link=center`, шрифт `biggest`, цвет `16777215`, текст `PANIC`, а `sub_550B40` перезаписывает текст именем паникующего тела перед показом.
 /// `DialogScreen` — окно реплики: ребёнок `GameScreen` как остальные (`sub_45D0F0` регистрирует имя `off_6F1F84` из конструктора `GameScreen` `sub_461C70`), `sub_4816D0` знает его под кодом 4; без него `say` нечем было показать.
 pub(in crate::level::scene) const IN_GAME_SCREENS: &[&str] = &[
     "DialogScreen",

@@ -404,7 +404,7 @@ fn a_shot_from_behind_multiplies_by_rear_amplify() {
 /// Поставляемый `armors.txt`, прочитанный прямо с диска: та же конвенция «пропуск, когда корпус не смонтирован», что у тестов видов `logic/movement.rs`. Смысл чтения настоящего файла: ожидаемые числа берутся из данных игры, а не из представления модуля о них.
 fn shipped_armors() -> Option<Table> {
     let base = crate::test_support::paths::game_dir();
-    let bytes = crate::shell::Assets::new(base).read_bytes("scripts/logic/armors.txt")?;
+    let bytes = crate::data::Assets::new(base).read_bytes("scripts/logic/armors.txt")?;
     Some(Table::parse("armors.txt", &bytes).expect("armors.txt must parse"))
 }
 

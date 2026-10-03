@@ -77,7 +77,7 @@ use super::death::Group;
 use super::items::ItemTables;
 use super::table::{Row, Table, TableError};
 use super::tables::{load_table_file, LogicError};
-use crate::shell::Assets;
+use crate::data::Assets;
 
 mod grid;
 mod rules;

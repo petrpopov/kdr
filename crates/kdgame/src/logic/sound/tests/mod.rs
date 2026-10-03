@@ -186,7 +186,7 @@ fn event_voice_matches_the_switch_and_the_pe_table() {
 #[test]
 fn the_shipped_priority_column_feeds_the_arbitration() {
     let root = crate::test_support::paths::game_dir();
-    let bytes = match crate::shell::Assets::new(std::path::PathBuf::from(&root))
+    let bytes = match crate::data::Assets::new(std::path::PathBuf::from(&root))
         .read_bytes("scripts/species/sounds.txt")
     {
         Some(bytes) => bytes,
@@ -258,7 +258,7 @@ fn the_caliber_fork_names_four_rows_and_four_bits() {
 #[test]
 fn the_shipped_table_has_the_four_got_weapon_rows() {
     let root = crate::test_support::paths::game_dir();
-    let bytes = match crate::shell::Assets::new(std::path::PathBuf::from(&root))
+    let bytes = match crate::data::Assets::new(std::path::PathBuf::from(&root))
         .read_bytes("scripts/species/sounds.txt")
     {
         Some(bytes) => bytes,
@@ -307,7 +307,7 @@ fn schemes_are_keyed_by_column_then_row() {
 #[test]
 fn the_shipped_sounds_table_parses() {
     let root = crate::test_support::paths::game_dir();
-    let bytes = match crate::shell::Assets::new(std::path::PathBuf::from(&root))
+    let bytes = match crate::data::Assets::new(std::path::PathBuf::from(&root))
         .read_bytes("scripts/species/sounds.txt")
     {
         Some(bytes) => bytes,
@@ -324,7 +324,7 @@ fn the_shipped_sounds_table_parses() {
         ["guard/death_01", "guard/death_02", "guard/death_03"]
     );
     assert_eq!(death.percent, 100);
-    let assets = crate::shell::Assets::new(std::path::PathBuf::from(&root));
+    let assets = crate::data::Assets::new(std::path::PathBuf::from(&root));
     for index in 0..death.names.len() {
         let variant = death.path(index).unwrap();
         assert!(
@@ -528,7 +528,7 @@ fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
     assert_eq!(bridge.parked(), 0);
 
     let base = crate::test_support::paths::game_dir();
-    let assets = crate::shell::Assets::new(base);
+    let assets = crate::data::Assets::new(base);
     // В паках каталоги пишутся `Sounds/...`, вариант — `sounds/...`; `Assets::file_source` как раз
     // сворачивает регистр. Пропуск, а не падение, если корпус вообще не смонтирован.
     if assets.read_bytes("sounds/weapons/Amc4_s.wav").is_none() {
@@ -673,4 +673,92 @@ fn cycled_chatter_waits_for_its_deadline() {
     bridge.pump_cycled_chatter(61.0);
     assert_eq!(bridge.voice_log().len(), 2);
     assert_eq!(bridge.voice_log()[0], bridge.voice_log()[1]);
+}
+
+#[cfg(test)]
+mod vfs_resolution_tests {
+    use crate::data::Assets;
+    use std::path::PathBuf;
+
+    fn game_dir() -> Option<PathBuf> {
+        let base = crate::test_support::paths::game_dir();
+        base.join("Data/kdr_sounds.pak").is_file().then_some(base)
+    }
+
+    /// Строка варианта, которую строит `sub_558650`, в НИЖНЕМ регистре, а запакованный файл — нет (`Sounds/weapons/Amc4_s.wav`, заглавная A): аудио-движок не разрешит её соединением путей, а только через VFS со сворачиванием регистра; тест падает, если оно прекратится.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+    #[test]
+    fn the_audio_file_source_resolves_a_lower_cased_variant_to_a_packed_file() {
+        let Some(base) = game_dir() else {
+            return;
+        };
+        let assets = Assets::new(base);
+        let files = assets.file_source();
+        let variant = crate::logic::sound::variant_path("weapons/Amc4_s");
+        assert_eq!(variant, "sounds/weapons/amc4_s.wav");
+        let bytes = files
+            .read(&variant)
+            .expect("shot sound resolves out of the pak");
+        assert_eq!(&bytes[..4], b"RIFF", "and it really is the WAV file");
+        // Голос персонажа и слот объекта идут через один источник, слот объекта приходит с ОБРАТНЫМ СЛЭШЕМ прямо из строки свойства `.mllev`.
+        assert!(files
+            .read(&crate::logic::sound::unit_variant_path("guard/death_01"))
+            .is_some());
+        assert!(files
+            .read(&crate::logic::sound::plain_variant_path(
+                "doors\\wood_door_03"
+            ))
+            .is_some());
+        // ...и имя, которого данные не шипят, отвечает `None`, а не паникует.
+        assert!(files.read("sounds/none.wav").is_none());
+    }
+
+    /// Движок берёт скрипты звука по расширению, а не по имени (`sub_4F21C0`); воспроизведено на шипнутом наборе и на именах групп, с которыми порт эмитит: каждое обязано быть блоком, который определяет какой-то шипнутый скрипт, иначе эмиссия ничего не разрешила бы.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+    #[test]
+    fn every_group_the_port_names_is_defined_by_a_shipped_seng_script() {
+        use crate::logic::sound as snd;
+        let Some(base) = game_dir() else {
+            return;
+        };
+        let scripts = Assets::new(base).sound_scripts();
+        let names: Vec<&str> = scripts.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "scripts/sound/character.seng",
+                "scripts/sound/debug.seng",
+                "scripts/sound/effects.seng",
+                "scripts/sound/gamelevel.seng",
+                "scripts/sound/interface.seng",
+                "scripts/sound/logic.seng",
+                "scripts/sound/music.seng",
+                "scripts/sound/sound.seng",
+            ]
+        );
+        let mut defined: Vec<String> = Vec::new();
+        for (path, text) in &scripts {
+            for def in muffle::parse_str(text).unwrap_or_else(|e| panic!("{path}: {e:?}")) {
+                defined.push(def.name);
+            }
+        }
+        for group in [
+            snd::GROUP_ONETIME,
+            snd::GROUP_LOGIC_2D,
+            snd::GROUP_AMB_ONETIME,
+            snd::GROUP_LOOPING,
+            snd::GROUP_LODINAMIC,
+            snd::GROUP_LODINAMIC_CYCLED,
+            snd::GROUP_LOAMBIENT,
+            snd::GROUP_CHARACTER,
+            snd::GROUP_CHARACTER_2D,
+        ] {
+            assert!(
+                defined.iter().any(|name| name == group),
+                "group `{group}` is named by the port but by no shipped .seng script"
+            );
+        }
+        // Имя, НЕ являющееся группой, не должно оказаться ею случайно — так вышло бы, если бы порт передал ФАЙЛ там, где нужна группа.
+        assert!(!defined.iter().any(|name| name == "weapons/amc4_s"));
+    }
 }

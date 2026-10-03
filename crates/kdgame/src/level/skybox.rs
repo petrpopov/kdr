@@ -10,7 +10,7 @@
 
 use super::assets::AssetError;
 use super::shader::{Directive, ShaderError, ShaderFile};
-use crate::shell::Assets;
+use crate::data::Assets;
 use std::fmt;
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
 use vis_mesh::RenderPiece;

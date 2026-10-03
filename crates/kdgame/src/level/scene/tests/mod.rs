@@ -320,7 +320,7 @@ fn kdr112_run_frames(scene: &mut GameScene, frames: usize) {
 
 /// Golden-слово из ШИПНУТОГО `str_res.txt` — настоящим парсером порта по настоящим байтам.
 fn kdr112_golden_word(key: &str) -> String {
-    let bytes = crate::shell::Assets::new(game_dir())
+    let bytes = crate::data::Assets::new(game_dir())
         .read_bytes("scripts/logic/str_res.txt")
         .expect("шипнутый str_res.txt читается из пака");
     crate::logic::str_res::StringTable::parse("str_res.txt", &bytes)
@@ -330,7 +330,7 @@ fn kdr112_golden_word(key: &str) -> String {
 
 /// Golden-display-имя из ШИПНУТОГО `alignment.txt`: cp1251-байты колонки `name` декодируются тем же путём, что русские строки таблиц.
 fn kdr112_golden_name(subteam: &str) -> String {
-    let bytes = crate::shell::Assets::new(game_dir())
+    let bytes = crate::data::Assets::new(game_dir())
         .read_bytes("scripts/logic/alignment.txt")
         .expect("шипнутый alignment.txt читается из пака");
     alignment::Alignment::parse(&bytes)

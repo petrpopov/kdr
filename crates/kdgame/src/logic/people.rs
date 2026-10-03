@@ -52,7 +52,7 @@
 //!   «ячейка не заполнена», а не свидетельство смысла.
 //!
 //! Проверки сравнивают имена **без учёта регистра**: оригинал стоит на регистронезависимой ФС, а
-//! ассет-слой порта следует (`shell::assets::normalize_logical`, как `tests/model_species.rs` для
+//! ассет-слой порта следует (`data::normalize_logical`, как `tests/model_species.rs` для
 //! клипов `.SKEL`); побайтовое сравнение сочло бы `MechanicBot_lazy_01.SKEL` битой ссылкой.
 //!
 //! # Гниль данных, которую надо знать до гейта
@@ -101,8 +101,8 @@ use super::locale2::Locale2;
 use super::table::{Row, Table, TableError, TableErrorKind};
 use super::tables::{load_logic_table, LogicError};
 use super::trade::TraderTable;
+use crate::data::Assets;
 use crate::model::species::VehicleAnim;
-use crate::shell::Assets;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

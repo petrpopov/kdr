@@ -3,7 +3,7 @@
 //! Оригинал хранит аффинные преобразования построчными матрицами для векторов-строк; порт — столбцовые
 //! матрицы `glam`, поэтому конверсия — явное транспонирование.
 
-use crate::shell::Assets;
+use crate::data::Assets;
 use glam::{Mat4, Vec3, Vec4};
 use vis::algebra::Matrix3;
 use vis_mesh::geometry::Obb3;

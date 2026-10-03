@@ -411,9 +411,7 @@ pub struct HandbookCatalog {
 
 impl HandbookCatalog {
     /// Прочитать `people.txt`/`tech.txt` (`PeopleTables`), `forces.txt` и оверлей `locale2`. # Errors: таблица не читается или не парсится; экран тогда показывает только `sys_name`.
-    pub fn load(
-        assets: &crate::shell::assets::Assets,
-    ) -> Result<Self, crate::logic::tables::LogicError> {
+    pub fn load(assets: &crate::data::Assets) -> Result<Self, crate::logic::tables::LogicError> {
         let locale2 = Locale2::load_or_empty(assets);
         let people = PeopleTables::load(assets)?;
         let mut forces = BTreeMap::new();
