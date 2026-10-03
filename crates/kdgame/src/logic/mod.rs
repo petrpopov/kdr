@@ -27,9 +27,8 @@ pub use gear::{
     bring, carried, inventory, item_sets, items, loadout, params, slot_drag, slot_view, slots,
     things, trade,
 };
-pub mod camera_focus;
-pub mod camera_input;
-pub mod camera_take;
+mod camera;
+pub use camera::{camera_focus, camera_input, camera_take};
 mod session;
 pub use session::{
     campaign, hidden_movement, kills, levels, levels_dat, saves, spawn, spawn_runtime, turn,
