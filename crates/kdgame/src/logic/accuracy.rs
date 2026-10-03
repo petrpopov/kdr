@@ -1,54 +1,44 @@
-//! Вероятность попадания выстрела: `sub_527930`, расчёт точности оригинала.
-//!
-//! `sub_527930` — ВЕСЬ расчёт точности (чтение стойки лишь одна его ветвь, `0x527930`); константы
-//! идут из `Scripts/pol/unit_inv.txt` и типизированы на [`UnitInv`].
+//! Вероятность попадания выстрела: `sub_527930` (`0x527930`), расчёт точности оригинала; константы
+//! из `Scripts/pol/unit_inv.txt` ([`UnitInv`]). `sub_527930` считает ВСЮ точность, чтение стойки —
+//! одна его ветвь.
 //!
 //! # Комментарий в данных и код РАСХОДЯТСЯ: порт следует коду
 //!
-//! Третья колонка `unit_inv.txt` описывает формулу, неверную в одной скобке:
+//! Третья колонка `unit_inv.txt` неверна в одной скобке:
 //!
 //! ```text
 //! comment:  ACF * (AUF*unit_accuracy - AAF*fall_off*(dist*ADF)^ADP) * (AWV - weapon_accuracy/AWF)
 //! code:     ACF * (AUF*unit_accuracy - AAF*fall_off*(dist*ADF)^ADP  *  (AWV - weapon_accuracy/AWF))
 //! ```
 //!
-//! Регистры (`0x527BB4`..`0x527BD1`): `xmm0 *= (AWV - weapon_accuracy/AWF)`, и только потом из него
-//! вычитается `AUF*unit_accuracy` (сохранено по `0x527B89`), затем единственное `* ACF`. Более
-//! точное оружие **гасит штраф дальности**, а вклад самого стрелка не меняет (чтение комментария
-//! ужало бы его точность до трети).
-//!
-//! Hex-Rays здесь врёт: `powf(a2, v32[0])` в `sub_527930` приписывает показатель слоту стека, а
-//! дизассемблер грузит его из глобала `accuracy_distance_power`. Ошибка невидима: неверная точность
-//! без краха.
+//! `0x527BB4`..`0x527BD1`: `xmm0 *= (AWV - weapon_accuracy/AWF)`, лишь затем вычитается
+//! `AUF*unit_accuracy` (`0x527B89`), затем единственное `* ACF`: точное оружие **гасит штраф
+//! дальности**, вклад стрелка не меняет. Hex-Rays здесь врёт (`powf(a2, v32[0])` в `sub_527930`:
+//! показатель на самом деле из глобала `accuracy_distance_power`): ошибка без краха.
 //!
 //! # Конусный гейт
 //!
-//! `accuracy_min_scatter`/`accuracy_max_scatter` сравниваются с **радиусом конуса**, а не с
+//! `accuracy_min_scatter`/`accuracy_max_scatter` сравниваются с **радиусом конуса**, не с
 //! процентами:
 //!
 //! ```text
 //! cone_radius = distance_2d * tan(angle * pi / 180)
 //! ```
 //!
-//! Угол из `[info+0x98]`; `0x527985`..`0x52799D`: умножение на `1/180` (VA `0x68A240`) и `pi` (VA
-//! `0x684A00`), затем `__libm_sse2_tanf` (импорт IAT). См. [`cone_radius`], хвост —
-//! [`shot_accuracy`]; поведение сверено эмуляторным оракулом (`oracle/gold/shot_cone_gate.tsv`):
+//! Угол из `[info+0x98]` (`0x527985`..`0x52799D`: `1/180` по `0x68A240`, `pi` по `0x684A00`,
+//! `__libm_sse2_tanf` из IAT); [`cone_radius`], хвост [`shot_accuracy`]; сверено оракулом
+//! (`oracle/gold/shot_cone_gate.tsv`): `< min_scatter` — `100` без формулы (`0x5279F7`); `<
+//! max_scatter` — формула на [`aim_range_after_cone`], смесь к `100`: `clamped + (100 - clamped) *
+//! (1 - (cone_radius - min) / (max - min))`; иначе формула на настоящей дальности.
 //!
-//! * `cone_radius < min_scatter`: `100` сразу, формула не считается (возврат `0x5279F7`);
-//! * `cone_radius < max_scatter`: формула на [`aim_range_after_cone`], смесь к `100`: `clamped +
-//!   (100 - clamped) * (1 - (cone_radius - min) / (max - min))`;
-//! * иначе формула на настоящей дальности, зажатая.
+//! # Пороги — из файла, не из `.data`
 //!
-//! # Пороги берутся из файла, не из `.data`
-//!
-//! `.data` образа: `0x703F40 = 0.2`, `0x703F44 = 0.45` [ДИЗ]. Но `sub_531020` перезаписывает оба из
-//! `unit_inv.txt` (`0x703F40` ← `accuracy_min_scatter`, `0x703F44` ← `accuracy_max_scatter`, [ПСК
-//! sub_531020, ветки разобраны]), и обе поставки (сток и КДР-ремастер) несут `0.3`/`0.6` [ДАН];
-//! `0.2/0.45` мертвы. Остальные константы: `0x703EE4` = `0.25` (сидя), `0x703EE8` = `2.0`
-//! (snapshot), `0x703EEC` = `2.5` (autoshot), тоже из ключей файла.
-//!
-//! Зажим в `0..=100` идёт **до** усечения (`0x527C94`..`0x527CAC`); [`percent_as_int`] не зажимает
-//! (голый `cvttss2si`: `-3.9` даёт `-3`), вызывающему нужен [`shot_accuracy`].
+//! `.data`: `0x703F40 = 0.2`, `0x703F44 = 0.45` [ДИЗ]; `sub_531020` перезаписывает их из
+//! `unit_inv.txt` (`accuracy_min_scatter` → `0x703F40`, `accuracy_max_scatter` → `0x703F44`, [ПСК
+//! sub_531020, ветки разобраны]); обе поставки несут `0.3`/`0.6` [ДАН]. Остальное: `0x703EE4` =
+//! `0.25` (сидя), `0x703EE8` = `2.0` (snapshot), `0x703EEC` = `2.5` (autoshot), тоже из ключей.
+//! Зажим `0..=100` — **до** усечения (`0x527C94`..`0x527CAC`); [`percent_as_int`] не зажимает
+//! (`cvttss2si`: `-3.9` → `-3`).
 
 use serde::{Deserialize, Serialize};
 
@@ -152,15 +142,14 @@ pub struct ShotInputs {
 /// Без зажима: оригинал не зажимает на этом пути, формула, уходящая в минус на большой дальности, — его поведение.
 #[must_use]
 pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
-    // НЕ «ЧИНИТЬ» скобки ниже: формула из третьей колонки `unit_inv.txt` (`... * (AWV -
-    // weapon_accuracy/AWF)` после скобки) НЕВЕРНА; исполняется (`sub_527930`) вариант с членом
-    // оружия ВНУТРИ вычитания. Из `python3 tools/pe_disasm.py <kdgame.exe> 0x527B76 0x527C08`:
-    // 0x527B7C AUF [0x703ED0]; 0x527B84 *unit_accuracy; 0x527B89 парковка в [ebp+0x10]; 0x527B93
-    // powf(dist*ADF, ADP) через 0x6402EA; 0x527B9D weapon_accuracy/AWF [0x703EE0]; 0x527BA5 AAF
-    // [0x703ED4]; 0x527BAD *fall_off; 0x527BB4 penalty = AAF*fall_off*pow; 0x527BB8 AWV [0x703EDC];
-    // 0x527BC0 AWV - w/AWF; 0x527BC4 penalty *= weapon term (ВНУТРИ); 0x527BC8 только теперь
-    // перезагрузка AUF*unit_accuracy; 0x527BCD вычитание; 0x527BD1 `* ACF` [0x703ECC] (единственное
-    // оставшееся умножение; после `0x527BD1` сразу ветка стойки). Тест
+    // НЕ «ЧИНИТЬ» скобки: исполняется (`sub_527930`) вариант с членом оружия ВНУТРИ вычитания
+    // (формула из `unit_inv.txt` неверна). `tools/pe_disasm.py <kdgame.exe> 0x527B76 0x527C08`:
+    // `0x527B7C` AUF `[0x703ED0]`, `0x527B84` `*unit_accuracy`, `0x527B89` парковка в `[ebp+0x10]`,
+    // `0x527B93` powf через `0x6402EA`, `0x527B9D` `/AWF` `[0x703EE0]`, `0x527BA5` AAF
+    // `[0x703ED4]`, `0x527BAD` `*fall_off`, `0x527BB4` penalty, `0x527BB8` AWV `[0x703EDC]`,
+    // `0x527BC0` `AWV - w/AWF`, `0x527BC4` `penalty *= weapon term`, `0x527BC8` только теперь
+    // AUF*unit_accuracy, `0x527BCD` вычитание, `0x527BD1` `* ACF` `[0x703ECC]` (после `0x527BD1`
+    // ветка стойки). Тест
     // `tests::the_weapon_term_damps_the_range_penalty_and_does_not_scale_the_shooter` считает ОБА
     // чтения.
     let ranged = (inputs.distance * inv.accuracy_distance_factor).powf(inv.accuracy_distance_power);
