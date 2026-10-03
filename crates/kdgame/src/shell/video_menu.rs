@@ -1,30 +1,14 @@
-//! `VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.
+//! `VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`. Разбор — `docs/audit/recon-b5-video-credits-tip.md`. Таблица роликов и фильтр по маске — в [`crate::logic::movies`]; модуль — ВИД (геометрия, картинки, попадания, кнопки), не данные.
 //!
-//! Разбор — `docs/audit/recon-b5-video-credits-tip.md`, спека — раунд 12, задача B.
-//! Таблица роликов и фильтр по маске живут отдельно, в [`crate::logic::movies`]: этот модуль —
-//! ВИД (геометрия, картинки, попадания, кнопки), а не данные.
+//! # `VideoMenu` — подложка с ДОЧЕРНИМ диалогом, не плеер
 //!
-//! # `VideoMenu` — не плеер, а подложка с ДОЧЕРНИМ диалогом
+//! `[ДИЗ]` Конструктор формы `sub_4758F0` (`0x4758F0`) заводит имя `"VideoMenu"`, кладёт в `+22` свежий `sub_4759D0(operator new(0x8C))` — `VideoMenuImp`, 140 байт — и вкладывает его швом `sub_45CDC0(this, child, 5)`, которым `OptionsMenu` вкладывает `OptionsScreen`. Своего кода у `VideoMenu` нет: 43 слота, единственный override — деструктор `sub_4762B0`; порт повторяет узор `options`/`parked_options` в [`crate::shell::scenes::MenuScene`].
 //!
-//! `[ДИЗ]` Конструктор формы `sub_4758F0` (`0x4758F0`) заводит имя `"VideoMenu"`, кладёт в `+22`
-//! свежий `sub_4759D0(operator new(0x8C))` — это и есть `VideoMenuImp`, 140 байт — и вкладывает
-//! его тем же швом `sub_45CDC0(this, child, 5)`, которым `OptionsMenu` вкладывает `OptionsScreen`.
-//! Своего кода у класса `VideoMenu` нет вовсе: 43 слота, единственный override — деструктор
-//! `sub_4762B0`. ⇒ порт повторяет узор B2 (`options`/`parked_options` в
-//! [`crate::shell::scenes::MenuScene`]), а не изобретает новый.
+//! `[ДАН]` `Scripts/interface/VideoMenuImp.txt`: рамка `0,0,471,420` на `OptionsScreen/frame.tga`, подложка списка `slots` (`53,77,415,365`, `save.tga`), образец строки `slot` (`66,87,396,114`), подсветка `selection` (та же коробка, `selection.tga`), кнопки `ok` (`118,378,209,416`) / `cancel` (`265,378,357,416`) — на картинках и звуках экрана настроек.
 //!
-//! `[ДАН]` `Scripts/interface/VideoMenuImp.txt` — рамка `0,0,471,420` на `OptionsScreen/frame.tga`,
-//! подложка списка `slots` (`53,77,415,365`, `save.tga`), образец строки `slot`
-//! (`66,87,396,114`), подсветка `selection` (та же коробка, `selection.tga`) и пара кнопок
-//! `ok` (`118,378,209,416`) / `cancel` (`265,378,357,416`) — на картинках и звуках экрана настроек.
+//! # Восемь строк, подписаны только просмотренные
 //!
-//! # Восемь строк, из них подписаны только просмотренные
-//!
-//! `[ДИЗ]` Цикл конструктора `sub_4759D0` крутится `while (edi < 0xC0)` шагом `0x18`
-//! (`0x475C8B..0x475C94`) — **ровно восемь строк-виджетов создаются ВСЕГДА**, сколько бы записей ни
-//! отобрал `sub_40C790`. Текст ставится только там, где `count > index` (`0x475BFC cmp eax,
-//! [ebp-0x2c] / jbe`), и берётся из `sub_5230E0` по ключу записи. ⇒ при `game.movies == 0` на
-//! экране восемь пустых строк, а не пустой прямоугольник, и это устройство оригинала.
+//! `[ДИЗ]` Цикл конструктора `sub_4759D0` — `while (edi < 0xC0)` шагом `0x18` (`0x475C8B..0x475C94`): ровно восемь строк-виджетов создаются ВСЕГДА, сколько бы записей ни отобрал `sub_40C790`. Текст ставится только при `count > index` (`0x475BFC cmp eax, [ebp-0x2c] / jbe`) по ключу записи из `sub_5230E0`: при `game.movies == 0` на экране восемь пустых строк.
 //!
 //! Геометрия строки `i` `[ДИЗ]`:
 //!
@@ -36,33 +20,19 @@
 //! 0x00475c46  add edi, 5             ; ... + 5
 //! ```
 //!
-//! ⇒ шаг между строками `27 + 5 = 32` пикселя, коробка текста `(71, 87+32i, 393, 114+32i)`.
-//! Подсветка возвращает отступы назад: `sub_477510` строит её как `(row.left − 5, row.top,
-//! row.right + 3, row.bottom)` `[ДИЗ 0x4763E0 call site]`, то есть ровно `(66, 87+32i, 396,
-//! 114+32i)` — и шипнутая `selection.tga` имеет размер `330×27`, точно эту коробку `[ДАН]`.
+//! Шаг `27 + 5 = 32` пикселя, коробка текста `(71, 87+32i, 393, 114+32i)`. Подсветка `sub_477510` — `(row.left − 5, row.top, row.right + 3, row.bottom)` `[ДИЗ 0x4763E0 call site]` = `(66, 87+32i, 396, 114+32i)`; шипнутая `selection.tga` `330×27` — ровно эта коробка `[ДАН]`.
 //!
 //! # Шрифт и цвет — литерал, который Hex-Rays показал строкой
 //!
-//! `[ДИЗ]` `0x00475ba7 push 0x69b1af` / `0x00475bae push 0x687dd8` / `call [eax+0xa0]` — это
-//! `Text::setFont(name, color)` (`sub_487050`: `str = a2; *(this+33) = a3`). Первый аргумент —
-//! `"msg_s"`, второй — **целое `0x69B1AF`**, цвет. Hex-Rays напечатал его как `"led."`, потому что
-//! число случайно попадает внутрь строки `'CD3duContext::UpdateFrame - Blt failed.'` по `0x69B18C`;
-//! у соседних вызовов того же слота во втором аргументе стоят обычные числа (`("oskar", 56576)`,
-//! `("mila_s", 16768375)`, `("tip", 65280)`) `[ДАН: греп корпуса по `+ 160))`]`. ⇒ цвет строк
-//! списка — `0x69B1AF`.
+//! `[ДИЗ]` `0x00475ba7 push 0x69b1af` / `0x00475bae push 0x687dd8` / `call [eax+0xa0]` — `Text::setFont(name, color)` (`sub_487050`: `str = a2; *(this+33) = a3`): `"msg_s"` и **целое `0x69B1AF`** — цвет. Hex-Rays напечатал его как `"led."`, потому что число попадает внутрь строки `'CD3duContext::UpdateFrame - Blt failed.'` по `0x69B18C`; у соседних вызовов того же слота — обычные числа (`("oskar", 56576)`, `("mila_s", 16768375)`, `("tip", 65280)`) `[ДАН: греп корпуса по `+ 160))`]`. Цвет строк списка — `0x69B1AF`.
 //!
-//! # Что делают кнопки и клавиши
+//! # Кнопки и клавиши
 //!
 //! `[ДИЗ]` `sub_476D50` (слот 41, `onWidget`):
-//! * `"ok"` → если `selected < count`, играть ролик по ВТОРОЙ строке записи (`+12`), то есть по
-//!   имени `.bik` из таблицы кода: `sub_46AF10(c_str(entry + 12))`. Если `selected >= count` —
-//!   не делать НИЧЕГО (и это же ответ на «нажали ОК при пустом списке»);
-//! * `"cancel"` → `observer->slot1()`, а `VideoMenu::VMIObserver::slot1` (`sub_476E30`) — это
-//!   `form->slot7()->slot12(form)`, тот же «форма закончилась», который `sub_479E10` безусловно
-//!   уводит на `MainMenu`.
+//! * `"ok"` → при `selected < count` играть ролик по ВТОРОЙ строке записи (`+12`), имени `.bik` из таблицы кода: `sub_46AF10(c_str(entry + 12))`; при `selected >= count` — НИЧЕГО (в том числе ОК при пустом списке);
+//! * `"cancel"` → `observer->slot1()`; `VideoMenu::VMIObserver::slot1` (`sub_476E30`) — `form->slot7()->slot12(form)`, «форма закончилась», которое `sub_479E10` безусловно уводит на `MainMenu`.
 //!
-//! `[ДИЗ]` `sub_476E90` (слот 34, клавиатура; `Dialog` по умолчанию держит здесь `sub_45CF30`, так
-//! что это СВОЙ обработчик диалога, а не унаследованный):
+//! `[ДИЗ]` `sub_476E90` (слот 34, клавиатура; у `Dialog` по умолчанию тут `sub_45CF30`, то есть это СВОЙ обработчик):
 //!
 //! | инструкция | байт | ← база `0x70DB88` | клавиша | действие |
 //! |---|---|---|---|---|
@@ -72,34 +42,15 @@
 //! | `0x476EFC cmp [eax+0x11C]` | `0x70DBA4` | `0x1C` | Enter | `sub_4774C0` = играть |
 //! | `0x476F05 cmp [eax+0x19C]` | `0x70DC24` | `0x9C` | Enter (цифр.) | то же |
 //!
-//! Три нижних адреса совпадают с уже доказанной таблицей проекта
-//! байт в байт — именно они закрепляют базу `a2 + 0x100 =
-//! 0x70DB88`, из которой два верхних читаются как `DIK_UP`/`DIK_DOWN`.
+//! Три нижних адреса совпадают с таблицей проекта байт в байт и закрепляют базу `a2 + 0x100 = 0x70DB88`, из которой два верхних читаются как `DIK_UP`/`DIK_DOWN`.
 //!
-//! ⚠️ Это НЕ противоречит записи в [`crate::shell::scenes`] о том, что на `VideoMenu` клавиатура
-//! молчит: там речь о слоте 37 (покадровый тик) самой ФОРМЫ, здесь — о слоте 34 ДОЧЕРНЕГО диалога.
-//! Слоты разные, и `VideoMenuImp` переопределяет свой, а `OptionsScreen` — нет.
+//! Не противоречит записи в [`crate::shell::scenes`] «на `VideoMenu` клавиатура молчит»: там слот 37 (покадровый тик) самой ФОРМЫ, здесь слот 34 ДОЧЕРНЕГО диалога; `VideoMenuImp` переопределяет свой, `OptionsScreen` — нет.
 //!
-//! ⛔ **Границу `< 7` не «чинить».** Оригинал упирает выбор в СЕДЬМУЮ строку, а не в последнюю
-//! заполненную (`0x476ECA cmp eax, 7 / jge`), поэтому выбор спокойно уезжает на пустые строки, и
-//! `ok` там просто ничего не делает.
+//! Границу `< 7` не «чинить»: оригинал упирает выбор в СЕДЬМУЮ строку, а не в последнюю заполненную (`0x476ECA cmp eax, 7 / jge`) — выбор уезжает на пустые строки, `ok` там ничего не делает.
 //!
-//! # Мышь: `0x70DA78` — это ДВОЙНОЙ КЛИК ЛКМ (было UNRESOLVED, закрыто 2026-08-16)
+//! # Мышь: `0x70DA78` — ДВОЙНОЙ КЛИК ЛКМ
 //!
-//! `[ДИЗ]` Слот 33 (`sub_476F20`, мышь) делает две вещи: по `*(a2+20)` — попасть в строку и
-//! выбрать её (`sub_476F90`), по `*(a2+56)` — сыграть выбранное. При `a2 = 0x70DA40` это
-//! `0x70DA54` и `0x70DA78`.
-//!
-//! Второй адрес разобран: `0x70DA78` — **флаг двойного клика ЛЕВОЙ кнопки**, который `CMouse`
-//! считает сама (`sub_4AD130`, `case 12` = `DIMOFS_BUTTON0`; окно — `GetDoubleClickTime()` из
-//! конструктора `sub_4ACF00`, допуск — 2 пикселя по каждой оси). Полный разбор снимка мыши,
-//! включая соседей `0x70DA7C`/`0x70DA80` (двойной клик ПКМ/СКМ) — в [`crate::shell::double_click`].
-//! Совпадает и с `sub_4654D0`: он раздаёт `0x70DA78` кодом `3`, `0x70DA58` (отпускание ЛКМ) —
-//! кодом `1`, `0x70DA7C` (двойной клик ПКМ) — кодом `4` `[ДИЗ 0x4655E2/0x465603/0x465624]`, то
-//! есть тройка кодов «клик / двойной клик ЛКМ / двойной клик ПКМ», а не три разные кнопки.
-//!
-//! ⇒ короткий путь «сыграть мышью, минуя `ОК`» в порте ЕСТЬ и реализован в
-//! [`VideoMenuImpView::on_mouse_down`].
+//! `[ДИЗ]` Слот 33 (`sub_476F20`, мышь): по `*(a2+20)` — попасть в строку и выбрать её (`sub_476F90`), по `*(a2+56)` — сыграть выбранное; при `a2 = 0x70DA40` это `0x70DA54` и `0x70DA78`. `0x70DA78` — флаг двойного клика ЛЕВОЙ кнопки, который `CMouse` считает сама (`sub_4AD130`, `case 12` = `DIMOFS_BUTTON0`; окно — `GetDoubleClickTime()` из конструктора `sub_4ACF00`, допуск 2 пикселя по оси); полный разбор снимка мыши, включая `0x70DA7C`/`0x70DA80` (двойной клик ПКМ/СКМ), — [`crate::shell::double_click`]. Совпадает с `sub_4654D0`: он раздаёт `0x70DA78` кодом `3`, `0x70DA58` (отпускание ЛКМ) — `1`, `0x70DA7C` (двойной клик ПКМ) — `4` `[ДИЗ 0x4655E2/0x465603/0x465624]`: клик / двойной клик ЛКМ / двойной клик ПКМ. Короткий путь «сыграть мышью, минуя `ОК`» реализован в [`VideoMenuImpView::on_mouse_down`].
 
 use crate::core::menu::{Screen, WidgetKind};
 use crate::logic::movies::{watched, Movie, MOVIES};
@@ -114,7 +65,7 @@ use crate::shell::scenes::{
 use skin_ui::raster::Canvas;
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
 
-/// Логический холст меню (`sub_46BCE0` прибивает 800×600) — тот же, что у соседнего диалога.
+/// Логический холст меню (`sub_46BCE0` прибивает 800×600), как у соседнего диалога.
 const SCREEN_WIDTH: i32 = 800;
 const SCREEN_HEIGHT: i32 = 600;
 
@@ -124,30 +75,24 @@ pub const ROWS: usize = 8;
 /// Шрифт строк списка `[ДИЗ 0x475BAE push 0x687DD8 = 'msg_s']`.
 const ROW_FONT: &str = "msg_s";
 
-/// Цвет строк списка `[ДИЗ 0x475BA7 push 0x69B1AF]` — см. док модуля о том, почему Hex-Rays
-/// показал его строкой `"led."`.
+/// Цвет строк списка `[ДИЗ 0x475BA7 push 0x69B1AF]` (почему Hex-Rays показал его строкой `"led."` — модуль).
 pub const ROW_COLOR: u32 = 0x0069_B1AF;
 
 /// Что событие просит сделать хозяина диалога.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VideoOutcome {
-    /// На экране ничего не изменилось.
     Idle,
-    /// Что-то сдвинулось — перерисовать.
     Redraw,
-    /// Диалог закончился ≙ `observer->slot1()` → `MenuMgr::closeForm(VideoMenu)`, а `sub_479E10`
-    /// уводит это на `MainMenu`.
+    /// Диалог закончился ≙ `observer->slot1()` → `MenuMgr::closeForm(VideoMenu)`; `sub_479E10` уводит на `MainMenu`.
     Close,
     /// Играть ролик: имя `.bik` из ВТОРОЙ строки записи таблицы.
     Play(String),
 }
 
-/// Кнопка диалога вместе со своим именем из таблицы.
 struct ButtonView {
     name: &'static str,
     hotspot: Hotspot<()>,
-    /// W2: слоты звука кнопки ≙ `WidgetSoundMgr` (шипнутый лист несёт только
-    /// `button_sound_pushed`: `options_button_ok`/`options_button_cancel`).
+    /// Слоты звука кнопки ≙ `WidgetSoundMgr` (шипнутый лист несёт только `button_sound_pushed`: `options_button_ok`/`options_button_cancel`).
     sounds: WidgetSounds,
 }
 
@@ -164,33 +109,26 @@ pub struct VideoMenuImpView {
     /// Подложка списка (`slots`, `save.tga`) и её угол в экранных координатах.
     slots: Option<(Canvas, i32, i32)>,
     selection: Option<Canvas>,
-    /// Коробки текста строк, в экранных координатах: по ним же идёт попадание мыши
-    /// (`sub_476F90` тестирует регион самой строки, а не подсветки).
+    /// Коробки текста строк (экранные): по ним идёт попадание мыши (`sub_476F90` тестирует регион самой строки, а не подсветки).
     rows: [Rect; ROWS],
     /// Коробки подсветки: строка, расширенная назад на `−5`/`+3`.
     highlights: [Rect; ROWS],
     /// Индексы [`MOVIES`], отобранные маской, в порядке таблицы ≙ плотный вектор `+21..+22`.
     entries: Vec<usize>,
-    /// Подписи отобранных строк, уже разрешённые через `str_res.txt` ≙ `sub_5230E0`.
+    /// Подписи отобранных строк, разрешённые через `str_res.txt` ≙ `sub_5230E0`.
     labels: Vec<String>,
-    /// ≙ `VideoMenuImp+0x88`. Конструктор ставит `0` (`0x4759D0`: `*(this + 34) = 0`).
+    /// ≙ `VideoMenuImp+0x88`; конструктор ставит `0` (`0x4759D0`: `*(this + 34) = 0`).
     selected: usize,
     buttons: Vec<ButtonView>,
     font: Option<Font>,
     /// Разложенные подписи — по одной на ЗАПОЛНЕННУЮ строку.
     paragraphs: Vec<Paragraph>,
-    /// W2 ≙ `WidgetSoundMgr::Player`: звуки кнопок этого диалога.
+    /// ≙ `WidgetSoundMgr::Player`: звуки кнопок диалога.
     widget_sounds: WidgetSoundPlayer,
 }
 
 impl VideoMenuImpView {
-    /// Прочитать `VideoMenuImp.txt`, отобрать записи по маске и разложить подписи.
-    ///
-    /// `None`, если таблицы нет или она не разбирается — тогда хозяин просто не показывает диалога,
-    /// как выглядит установка без пакета данных. Так же поступает и соседний
-    /// [`crate::shell::options_screen::OptionsScreenView::open`].
-    ///
-    /// `mask` — значение ключа `game.movies` (см. [`crate::logic::movies::MOVIES_KEY`]).
+    /// Читает `VideoMenuImp.txt`, отбирает записи по маске и раскладывает подписи. `None`, если таблицы нет или она не разбирается — хозяин не показывает диалога (установка без пакета данных; так же [`crate::shell::options_screen::OptionsScreenView::open`]). `mask` — значение `game.movies` ([`crate::logic::movies::MOVIES_KEY`]).
     #[must_use]
     pub fn open(assets: &Assets, strings: &StringTable, mask: i64) -> Option<VideoMenuImpView> {
         let screen = load_screen(assets, "VideoMenuImp")?;
@@ -227,8 +165,7 @@ impl VideoMenuImpView {
                 _ => None,
             });
 
-        // Образец строки: коробка `slot` из таблицы. Шаг и отступы -- из конструктора, см. док
-        // модуля; ни одно из четырёх чисел не выбрано порт-ом.
+        // Образец строки — коробка `slot` из таблицы; шаг и отступы — из конструктора (модуль), ни одно из четырёх чисел не выбрано портом.
         let slot = screen.widgets.iter().find(|w| w.name == "slot")?;
         let (left, top, right, bottom) = (
             slot.region.x0,
@@ -273,8 +210,7 @@ impl VideoMenuImpView {
                         pressed: load_tga(assets, &images[2]),
                         disabled: None,
                     },
-                    // skin_ui's wav-path contract stays unused (W2): звуки кнопок — имена
-                    // блоков .seng, их играет `WidgetSoundPlayer` через muffle.
+                    // Контракт wav-путей skin_ui не используется: звуки кнопок — имена блоков .seng, играет `WidgetSoundPlayer` через muffle.
                     HotspotSounds::default(),
                     (),
                 ),
@@ -308,8 +244,7 @@ impl VideoMenuImpView {
         Some(view)
     }
 
-    /// Разложить подписи по коробкам строк. Выравнивание `8` = только `VCENTER`, значит по
-    /// горизонтали — влево `[ДИЗ 0x475BDF push 8 -> слот 47]`.
+    /// Раскладывает подписи по коробкам строк. Выравнивание `8` = только `VCENTER`, по горизонтали — влево `[ДИЗ 0x475BDF push 8 -> слот 47]`.
     fn lay_out(&mut self) {
         self.paragraphs.clear();
         let Some(font) = self.font.as_ref() else {
@@ -334,8 +269,7 @@ impl VideoMenuImpView {
         }
     }
 
-    /// Пере-центрировать лист под новый размер холста — та же дешёвая правка прямоугольников, что
-    /// у [`crate::shell::options_screen::OptionsScreenView::layout`].
+    /// Пере-центрирует лист под новый размер холста (как [`crate::shell::options_screen::OptionsScreenView::layout`]).
     pub fn layout(&mut self, width: i32, height: i32) {
         let offset = ((width - self.sheet.0) / 2, (height - self.sheet.1) / 2);
         if offset == self.offset {
@@ -358,7 +292,7 @@ impl VideoMenuImpView {
         self.offset = offset;
     }
 
-    /// Сколько строк подписано — ≙ `(this[22] − this[21]) / 24`.
+    /// Сколько строк подписано ≙ `(this[22] − this[21]) / 24`.
     #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -387,13 +321,13 @@ impl VideoMenuImpView {
         self.selected
     }
 
-    /// Запись под выбором — `None`, когда выбор стоит на пустой строке.
+    /// Запись под выбором; `None`, когда выбор на пустой строке.
     #[must_use]
     pub fn selected_movie(&self) -> Option<&'static Movie> {
         self.entries.get(self.selected).map(|&index| &MOVIES[index])
     }
 
-    /// ≙ `sub_4774C0` и ветка `"ok"` у `sub_476D50` — одна и та же проверка `selected < count`.
+    /// ≙ `sub_4774C0` и ветка `"ok"` у `sub_476D50` — одна проверка `selected < count`.
     fn play(&self) -> VideoOutcome {
         match self.selected_movie() {
             Some(movie) => VideoOutcome::Play(movie.file.to_owned()),
@@ -401,19 +335,14 @@ impl VideoMenuImpView {
         }
     }
 
-    /// Движение мыши: подсветка кнопок. `down` — держится ли ЛКМ прямо сейчас.
-    ///
-    /// ⛔ `down` здесь не для удобства: `Hotspot::on_mouse` пересчитывает состояние из
-    /// `(inside, down)`, и движение, соврашее «кнопка отпущена», роняет нажатую кнопку обратно в
-    /// `Hover`, после чего отпускание не срабатывает вовсе. Ровно этим весь порт однажды остался
-    /// без единой рабочей кнопки меню.
+    /// Движение мыши: подсветка кнопок; `down` — зажата ли ЛКМ сейчас. `Hotspot::on_mouse` пересчитывает состояние из `(inside, down)`: движение, соврашее «кнопка отпущена», роняет нажатую кнопку в `Hover`, и отпускание не срабатывает — так весь порт однажды остался без рабочих кнопок меню.
     pub fn on_mouse_move(&mut self, x: i32, y: i32, down: bool) -> VideoOutcome {
         let mut redraw = false;
         for button in &mut self.buttons {
             let previous = button.hotspot.state;
             let inside = button.hotspot.rect.contains(x, y);
             redraw |= button.hotspot.on_mouse(x, y, down).redraw;
-            // W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (маппинг — у `scenes`).
+            // ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (маппинг — у `scenes`).
             for name in widget_mouse_sounds(&button.sounds, previous, inside, down) {
                 self.widget_sounds.play(name);
             }
@@ -425,9 +354,7 @@ impl VideoMenuImpView {
         }
     }
 
-    /// Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба его `if`, в том же порядке.
-    ///
-    /// `[ДИЗ 0x476F20]` вся функция это:
+    /// Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба `if` в том же порядке. `[ДИЗ 0x476F20]`:
     ///
     /// ```text
     /// if ( *(a2 + 20) != 0 )                       ; 0x70DA54 -- счётчик нажатий ЛКМ
@@ -440,23 +367,11 @@ impl VideoMenuImpView {
     /// }
     /// ```
     ///
-    /// ⇒ `double_click` — это и есть `0x70DA78`; чем он взводится, разобрано в
-    /// [`crate::shell::double_click`] (`CMouse::sub_4AD130`, `case 12`).
+    /// `double_click` — `0x70DA78` ([`crate::shell::double_click`], `CMouse::sub_4AD130`, `case 12`). Второй `if` НЕ проверяет, где курсор: двойной клик по кнопке, подложке, пустому месту — везде играет ВЫБРАННУЮ строку (устройство оригинала; «играть только по двойному клику в строку» было бы выдумкой).
     ///
-    /// ⛔ **Второй `if` НЕ проверяет, где курсор.** Двойной клик по кнопке, по подложке, по пустому
-    /// месту листа — везде играет ВЫБРАННУЮ строку, потому что попадание тестирует только первый
-    /// `if`. Это устройство оригинала, а не упрощение порта; «играть только по двойному клику в
-    /// строку» было бы правдоподобной выдумкой.
+    /// [ВЫВОД ПОРТА]: строка выбирается именно НА НАЖАТИИ: `0x70DA54` — счётчик нажатий (`++` в ветке `v64 & 0x80` у `case 12` `[ДИЗ sub_4AD130]`); снимок читается раз в кадр, на медленном кадре в нём и нажатие, и отпускание — разницы нет.
     ///
-    /// ⚠️ **[ВЫВОД ПОРТА]** — что строка выбирается именно НА НАЖАТИИ. `0x70DA54` — счётчик
-    /// нажатий (`++` в ветке `v64 & 0x80` у `case 12` `[ДИЗ sub_4AD130]`), так что фронт тут
-    /// нажатие; но снимок читается раз в кадр, и на медленном кадре в нём окажутся сразу и
-    /// нажатие, и отпускание. Наблюдаемой разницы это не даёт.
-    ///
-    /// ⛔ Проверяются ВСЕ восемь строк, а не только подписанные: `sub_476F90` крутит цикл
-    /// `while (v7 < 8)` независимо от числа записей `[ДИЗ]`, так что щелчок по пустой строке
-    /// переставляет выбор туда — и `ok` после этого молчит. Двойной клик по пустой строке молчит
-    /// ровно по той же причине: `selected < count` не выполнено.
+    /// Проверяются ВСЕ восемь строк, не только подписанные: `sub_476F90` крутит `while (v7 < 8)` независимо от числа записей `[ДИЗ]`; щелчок по пустой строке переставляет выбор, и `ok` молчит; двойной клик по пустой молчит по той же причине (`selected < count` не выполнено).
     pub fn on_mouse_down(&mut self, x: i32, y: i32, double_click: bool) -> VideoOutcome {
         // ≙ первый `if`: попадание в строку.
         let mut redraw = false;
@@ -474,8 +389,7 @@ impl VideoMenuImpView {
                 }
             }
         }
-        // ≙ второй `if`: он идёт ПОСЛЕ выбора, поэтому двойной клик по строке играет ту строку,
-        // на которую только что переехал выбор, а не ту, что была выбрана до него.
+        // ≙ второй `if`: идёт ПОСЛЕ выбора, поэтому двойной клик играет строку, на которую выбор только что переехал.
         if double_click {
             if let VideoOutcome::Play(file) = self.play() {
                 return VideoOutcome::Play(file);
@@ -497,8 +411,7 @@ impl VideoMenuImpView {
             let effects = button.hotspot.on_release(x, y);
             redraw |= button.hotspot.state != before;
             if effects.play_click {
-                // W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у шипнутого листа
-                // колонка пуста — тишина, это данные).
+                // ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у шипнутого листа колонка пуста — тишина, это данные).
                 if let Some(name) = widget_release_sound(&button.sounds, true) {
                     self.widget_sounds.play(name);
                 }
@@ -515,22 +428,18 @@ impl VideoMenuImpView {
         }
     }
 
-    /// Окно потеряло фокус с зажатой кнопкой: дать кнопкам выйти из нажатой картинки.
+    /// Окно потеряло фокус с зажатой кнопкой: кнопки выходят из нажатой картинки.
     pub fn on_focus_lost(&mut self, x: i32, y: i32) -> VideoOutcome {
         self.on_mouse_move(x, y, false)
     }
 
-    /// W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками
-    /// диалога, в порядке запуска — тот же договор, что у `GameScene::debug_ui_log` (W1).
+    /// Шов: последние блоки `interface.seng`, запущенные кнопками диалога, по порядку (как `GameScene::debug_ui_log`).
     #[must_use]
     pub fn debug_widget_sounds_log(&self) -> &[String] {
         self.widget_sounds.played_log()
     }
 
-    /// ≙ `sub_476E90` (слот 34) — пять клавиш и ни одной больше. Таблица адресов — в доке модуля.
-    ///
-    /// Порядок ветвлений сохранён: ↑ проверяется первой, и клавиша, чьё условие сработало, гасит
-    /// остальные.
+    /// ≙ `sub_476E90` (слот 34) — пять клавиш и ни одной больше (таблица адресов — в модуле). Порядок ветвлений сохранён: ↑ первой, сработавшая клавиша гасит остальные.
     pub fn on_key(&mut self, code: winit::keyboard::KeyCode) -> VideoOutcome {
         use winit::keyboard::KeyCode;
         match code {
@@ -542,7 +451,7 @@ impl VideoMenuImpView {
                     VideoOutcome::Idle
                 }
             }
-            // ⛔ Граница — СЕДЬМАЯ строка, а не последняя подписанная: `0x476ECA cmp eax, 7 / jge`.
+            // Граница — СЕДЬМАЯ строка, а не последняя подписанная: `0x476ECA cmp eax, 7 / jge`.
             KeyCode::ArrowDown => {
                 if self.selected < ROWS - 1 {
                     self.selected += 1;
@@ -557,23 +466,18 @@ impl VideoMenuImpView {
         }
     }
 
-    /// Экранная коробка строки `index` — для теста [`crate::shell::scenes`], который гоняет этот
-    /// диалог СНАРУЖИ, событиями `MenuScene`, и иначе не может прицелиться в строку ничем, кроме
-    /// пары захардкоженных пикселей. Ровно тот же приём, что у
-    /// [`crate::shell::options_screen::OptionsScreenView::control_rect`].
+    /// Экранная коробка строки `index` — чтобы тест [`crate::shell::scenes`], гоняющий диалог СНАРУЖИ событиями `MenuScene`, целился в строку, а не в захардкоженные пиксели (как [`crate::shell::options_screen::OptionsScreenView::control_rect`]).
     #[cfg(test)]
     pub(crate) fn row_rect(&self, index: usize) -> Option<Rect> {
         self.rows.get(index).copied()
     }
 
-    /// Какая строка под курсором.
     fn hit_row(&self, x: i32, y: i32) -> Option<usize> {
         self.rows
             .iter()
             .position(|row| x >= row.l && x < row.r && y >= row.t && y < row.b)
     }
 
-    /// Положить кадр: рамка, подложка списка, подсветка, подписи, кнопки.
     pub fn render(&self, canvas: &mut Canvas) {
         if let Some(frame) = &self.frame {
             canvas.blit_alpha(frame, self.offset.0, self.offset.1);
@@ -617,8 +521,7 @@ fn load_screen(assets: &Assets, name: &str) -> Option<Screen> {
     Screen::parse_bytes(&format!("{name}.txt"), &bytes).ok()
 }
 
-/// ⛔ `decode_picture`, а не сырой `decode`: картинки этого диалога — те же 2D-картинки движка с
-/// ключом прозрачности, и без него рамка приезжает обведённой голубым.
+/// `decode_picture`, а не сырой `decode`: картинки диалога — 2D-картинки движка с ключом прозрачности, без него рамка приезжает обведённой голубым.
 fn load_tga(assets: &Assets, rel: &str) -> Option<Canvas> {
     skin_ui::tga::decode_picture(&std::fs::read(assets.asset(rel)).ok()?).ok()
 }
@@ -645,9 +548,7 @@ mod tests {
         )
     }
 
-    /// Приёмка спеки, ТОЧНЫЕ индексы: при `game.movies == 0` список пуст, при `0b101` в нём
-    /// ровно две записи, и это записи 0 и 2 — `pub_logo` и `intro`. Ожидаемое взято из таблицы
-    /// оригинала, не из вызова фильтра.
+    /// Приёмка: при `game.movies == 0` список пуст, при `0b101` ровно две записи — 0 и 2, `pub_logo` и `intro`; ожидаемое взято из таблицы оригинала, не из вызова фильтра.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_mask_decides_which_rows_carry_a_caption() {
@@ -673,9 +574,7 @@ mod tests {
         assert_eq!(all.labels()[7], "Супер Финал");
     }
 
-    /// Восемь строк ВСЕГДА, и их коробки — ровно те, что считает конструктор оригинала:
-    /// шаг 32, текст `(71, 87+32i, 393, 114+32i)`, подсветка `(66, …, 396, …)`.
-    /// Числа — из шипнутой таблицы плюс дизассемблер, а не из кода порта.
+    /// Восемь строк ВСЕГДА, коробки — как считает конструктор оригинала: шаг 32, текст `(71, 87+32i, 393, 114+32i)`, подсветка `(66, …, 396, …)`; числа из шипнутой таблицы и дизассемблера, не из кода порта.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_eight_row_boxes_match_the_constructors_arithmetic() {
@@ -683,7 +582,6 @@ mod tests {
             eprintln!("skip: шипнутое дерево не смонтировано");
             return;
         };
-        // Лист 471×420 в холсте 800×600.
         let (dx, dy) = ((800 - 471) / 2, (600 - 420) / 2);
         assert_eq!((dx, dy), (164, 90));
         assert_eq!(view.rows.len(), 8);
@@ -707,8 +605,7 @@ mod tests {
         }
     }
 
-    /// Клавиатура ≙ `sub_476E90`: ↑/↓ ходят по ВОСЬМИ строкам, обе границы точные, Esc закрывает,
-    /// Enter играет. Мутанту, который упрёт ↓ в число записей, тут не выжить.
+    /// Клавиатура ≙ `sub_476E90`: ↑/↓ ходят по ВОСЬМИ строкам, обе границы точные, Esc закрывает, Enter играет; ↓, упирающийся в число записей, провалит тест.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_arrows_walk_all_eight_rows_and_stop_at_seven() {
@@ -718,23 +615,21 @@ mod tests {
             return;
         };
         assert_eq!(view.selected(), 0);
-        // Верхняя граница: на нулевой строке ↑ не двигает ничего.
+        // Верхняя граница: на нулевой строке ↑ ничего не двигает.
         assert_eq!(view.on_key(KeyCode::ArrowUp), VideoOutcome::Idle);
         assert_eq!(view.selected(), 0);
-        // ↓ уходит ЗА пределы двух заполненных строк -- так делает оригинал.
+        // ↓ уходит ЗА пределы двух заполненных строк — как у оригинала.
         for expected in 1..=7 {
             assert_eq!(view.on_key(KeyCode::ArrowDown), VideoOutcome::Redraw);
             assert_eq!(view.selected(), expected);
         }
         assert_eq!(view.on_key(KeyCode::ArrowDown), VideoOutcome::Idle);
         assert_eq!(view.selected(), 7);
-        // На пустой строке Enter молчит -- `selected < count` не выполнено.
+        // На пустой строке Enter молчит: `selected < count` не выполнено.
         assert_eq!(view.on_key(KeyCode::Enter), VideoOutcome::Idle);
         assert_eq!(view.on_key(KeyCode::NumpadEnter), VideoOutcome::Idle);
-        // Esc закрывает откуда угодно.
         assert_eq!(view.on_key(KeyCode::Escape), VideoOutcome::Close);
-        // А на заполненной строке Enter играет ИМЕННО файл таблицы кода, не третью колонку
-        // `str_res.txt` (там у этой записи стоит `intro.bik` тоже, поэтому берём вторую запись).
+        // На заполненной строке Enter играет файл таблицы кода, не третью колонку `str_res.txt` (там у этой записи тоже `intro.bik`, берём вторую запись).
         let mut view = open(0b1000).expect("дерево на месте");
         assert_eq!(
             view.on_key(KeyCode::Enter),
@@ -743,9 +638,7 @@ mod tests {
         );
     }
 
-    /// W2: кнопки `ok`/`cancel` списка роликов звучат на нажатии — шипнутый
-    /// `VideoMenuImp.txt` несёт только `button_sound_pushed`; hover и release молчат
-    /// (маппинг веток A/B/C — в `shell::scenes`, разведка R2a).
+    /// Кнопки `ok`/`cancel` звучат на нажатии: шипнутый `VideoMenuImp.txt` несёт только `button_sound_pushed`, hover и release молчат (ветки A/B/C — `shell::scenes`).
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn pressing_ok_plays_its_pushed_block_and_hover_stays_silent() {
@@ -776,7 +669,6 @@ mod tests {
             "release без колонки normal — тишина"
         );
 
-        // `cancel` — свой блок.
         let cancel = view
             .buttons
             .iter()
@@ -794,7 +686,7 @@ mod tests {
         );
     }
 
-    /// Клик по строке выбирает её, и это работает даже на строке без подписи.
+    /// Клик по строке выбирает её, и на строке без подписи тоже.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_click_selects_the_row_under_the_cursor_even_an_empty_one() {
@@ -807,7 +699,7 @@ mod tests {
         assert_eq!(view.on_mouse_down(x, y, false), VideoOutcome::Redraw);
         assert_eq!(view.selected(), 3);
         assert_eq!(view.selected_movie(), None, "четвёртая строка пуста");
-        // Мимо всех строк -- выбор не трогается.
+        // Мимо всех строк выбор не трогается.
         let before = view.selected();
         assert_eq!(
             view.on_mouse_down(view.offset.0 + 5, view.offset.1 + 5, false),
@@ -816,16 +708,11 @@ mod tests {
         assert_eq!(view.selected(), before);
     }
 
-    /// Приёмка задачи: двойной клик по ЗАПОЛНЕННОЙ строке играет ИМЕННО её, минуя `ОК`.
-    ///
-    /// Порядок внутри `sub_476F20` проверяется прицельно: выбор стоит на строке 0 (`pub_logo`), а
-    /// двойной клик приходит в строку 1 (`intro`) — играться обязан `intro.bik`, потому что второй
-    /// `if` идёт ПОСЛЕ `sub_476F90`. Мутанту, который сыграет «то, что было выбрано до клика»,
-    /// здесь не выжить.
+    /// Двойной клик по ЗАПОЛНЕННОЙ строке играет ИМЕННО её, минуя `ОК`. Порядок внутри `sub_476F20`: выбор на строке 0 (`pub_logo`), двойной клик в строку 1 (`intro`) — играет `intro.bik`, потому что второй `if` идёт ПОСЛЕ `sub_476F90`.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_double_click_plays_the_row_it_landed_on_not_the_one_selected_before() {
-        // Биты 0 и 2 -- `pub_logo` и `intro`, то есть строки 0 и 1 списка.
+        // Биты 0 и 2 — `pub_logo` и `intro`, строки 0 и 1 списка.
         let Some(mut view) = open(0b101) else {
             eprintln!("skip: шипнутое дерево не смонтировано");
             return;
@@ -840,9 +727,7 @@ mod tests {
         assert_eq!(view.selected(), 1, "строка под курсором выбрана ПЕРВОЙ");
     }
 
-    /// ⛔ Второй `if` `sub_476F20` не смотрит, где курсор: двойной клик МИМО строк играет всё
-    /// равно. Ровно поэтому проверка вынесена отдельным тестом — «играть только по строке» было бы
-    /// правдоподобной выдумкой, и без этого теста её было бы не отличить.
+    /// Второй `if` `sub_476F20` не смотрит, где курсор: двойной клик МИМО строк играет всё равно (отдельный тест, иначе правдоподобную выдумку «только по строке» не отличить).
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_double_click_outside_the_rows_still_plays_the_selected_film() {
@@ -859,8 +744,7 @@ mod tests {
         assert_eq!(view.selected(), 0, "...и выбор при этом не сдвинулся");
     }
 
-    /// Двойной клик по ПУСТОЙ строке молчит — `selected < count` не выполнено, та же граница, что
-    /// у `ОК` и у Enter. Обе стороны границы в одном тесте.
+    /// Двойной клик по ПУСТОЙ строке молчит (`selected < count` не выполнено), как `ОК` и Enter; обе стороны границы в одном тесте.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_double_click_on_an_unlabelled_row_plays_nothing() {

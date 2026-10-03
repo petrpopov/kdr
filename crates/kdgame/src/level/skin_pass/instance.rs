@@ -2,20 +2,13 @@
 
 use super::*;
 
-/// Одна нарисованная модель лежащего предмета — буферы под rest-геометрию вида
-/// (`Kind::rest`), уже переведённую в мир его матрицей, и сама матрица (`position` ×
-/// поворот вокруг вертикали × масштаб, `[ДИЗ 0x40F350..0x40F632]`: поля `+0x08..+0x18`).
+/// Нарисованная модель лежащего предмета: буферы под rest-геометрию вида (`Kind::rest`), переведённую в мир матрицей предмета (`position` × поворот вокруг вертикали × масштаб, `[ДИЗ 0x40F350..0x40F632]`: поля `+0x08..+0x18`).
 pub(super) struct ScatterInstance {
     pub(super) kind_key: String,
     pub(super) pieces: Vec<InstancePiece>,
 }
 
-/// One `(kind, piece)`'s shared GPU resources: the bind group (texture + sampler + alpha-test
-/// uniform) and index buffer every body of this kind reuses unchanged, plus which
-/// [`SkinPass::pipelines`] entry to draw it with. `vertex_count` is this piece's STATIC topology
-/// vertex count (`crate::model::skin_mesh::SkinMesh::vertex_count`), used for stats reporting --
-/// unlike an [`InstancePiece`]'s own staging buffer, this is meaningful even before the first
-/// [`SkinPass::update`] ever runs.
+/// Общие GPU-ресурсы одной пары `(вид, кусок)`: bind group (текстура + сэмплер + uniform alpha-test) и индексный буфер, которые используют все тела вида, и запись [`SkinPass::pipelines`]. `vertex_count` — СТАТИЧЕСКОЕ число вершин куска (`crate::model::skin_mesh::SkinMesh::vertex_count`) для статистики, осмысленное и до первого [`SkinPass::update`].
 pub(super) struct KindPiece {
     pub(super) pipeline_key: BlendMode,
     pub(super) bind_group: wgpu::BindGroup,
@@ -24,128 +17,81 @@ pub(super) struct KindPiece {
     pub(super) vertex_count: usize,
 }
 
-/// One [`SkinKindSetup`]'s GPU resources: everything every [`Instance`] of this kind reuses.
+/// GPU-ресурсы одного [`SkinKindSetup`], общие для всех [`Instance`] вида.
 pub(super) struct Kind {
     pub(super) mesh: Arc<SkinMesh>,
-    /// Parallel to `mesh.pieces()`.
     pub(super) pieces: Vec<KindPiece>,
-    /// This kind's unposed, bone-local vertices (position + uv, per piece), built once and shared
-    /// by every body that HOLDS this kind as a prop -- see the module doc's "Held item" section.
-    /// `None` for a kind nothing holds, so an ordinary body kind costs nothing extra.
+    /// Непозированные локальные вершины кости (позиция + uv по кускам), строятся один раз и общие для всех тел, ДЕРЖАЩИХ этот вид как предмет («Held item» в модуле); `None`, если вид никто не держит.
     pub(super) rest: Option<Vec<Vec<SkinVertex>>>,
 }
 
-/// One piece's per-body vertex buffer -- the one thing that cannot be shared across bodies of the
-/// same kind, since every body deforms independently.
+/// Вершинный буфер куска ПО ТЕЛУ — единственное, что не делится между телами вида: деформируются независимо.
 pub(super) struct InstancePiece {
     pub(super) vertex: wgpu::Buffer,
-    /// Reused every frame ([`super::particle_pass::MaterialGroup`]'s "a frame allocates nothing"
-    /// convention).
+    /// Переиспользуется каждый кадр (кадр ничего не аллоцирует, как [`super::particle_pass::MaterialGroup`]).
     pub(super) vertices: Vec<SkinVertex>,
 }
 
-/// One body's held prop (module doc's "Held item" section): which [`Kind`] it is, and the
-/// per-body world-space staging buffers its rigid transform writes into.
+/// Удерживаемый предмет тела («Held item» в модуле): его [`Kind`] и покадровые мировые буферы, куда пишется жёсткий трансформ.
 pub(super) struct HeldProp {
-    /// Index into [`SkinPass::kinds`] -- the prop's own kind, not its holder's.
+    /// Индекс в [`SkinPass::kinds`] — вид самого предмета, не держателя.
     pub(super) kind: usize,
-    /// Parallel to that kind's `pieces`.
     pub(super) pieces: Vec<InstancePiece>,
-    /// Whether the last [`Instance::update`] found a `Bip01 R Hand` in the body's current pose.
-    /// `false` leaves the staging buffers untouched and skips the draw entirely, rather than
-    /// drawing a stale (or origin-collapsed) prop -- module doc's `mor_*` case.
+    /// Нашёл ли последний [`Instance::update`] `Bip01 R Hand` в текущей позе тела; `false` оставляет буферы нетронутыми и пропускает рисование (не рисует устаревший или схлопнутый в origin предмет) — случай `mor_*`.
     pub(super) visible: bool,
 }
 
-/// One placed, animated body's runtime state: which clip it is playing, its own cross-fade/re-pick
-/// RNG stream, and its per-piece vertex buffers. See the module doc's "Per-body clip re-pick and
-/// cross-fade" and "Idle dispatch" sections.
+/// Состояние одного размещённого анимированного тела: какой клип играет, свой поток RNG для кросс-фейда/перевыбора, буферы вершин по кускам («Per-body clip re-pick and cross-fade» и «Idle dispatch» в модуле).
 pub(super) struct Instance {
     pub(super) kind: usize,
-    /// The body's `Action::Stay` pool (module doc: `SkinInstanceSetup::clip_pool`, possibly the
-    /// only pool this body ever has -- see [`Self::pool_for`]).
+    /// Пул `Action::Stay` ([`SkinInstanceSetup::clip_pool`]; возможно, единственный пул тела, [`Self::pool_for`]).
     pub(super) stay_pool: Arc<[Arc<Clip>]>,
-    /// The body's `Action::Lazy` pool -- may be empty ([`IdleInstanceSetup::lazy_pool`]'s own doc).
+    /// Пул `Action::Lazy`; может быть пуст ([`IdleInstanceSetup::lazy_pool`]).
     pub(super) lazy_pool: Arc<[Arc<Clip>]>,
-    /// The body's `Action::Walk` pool (M5.5c) -- may be empty ([`IdleInstanceSetup::walk_pool`]'s
-    /// own doc).
+    /// Пул `Action::Walk`; может быть пуст ([`IdleInstanceSetup::walk_pool`]).
     pub(super) walk_pool: Arc<[Arc<Clip>]>,
-    /// The body's `Action::Run` pool -- may be empty ([`IdleInstanceSetup::run_pool`]'s own
-    /// doc).
+    /// Пул `Action::Run`; может быть пуст ([`IdleInstanceSetup::run_pool`]).
     pub(super) run_pool: Arc<[Arc<Clip>]>,
-    /// The body's `Action::Turn` pool (M5.5c) -- may be empty ([`IdleInstanceSetup::turn_pool`]'s
-    /// own doc).
+    /// Пул `Action::Turn`; может быть пуст ([`IdleInstanceSetup::turn_pool`]).
     pub(super) turn_pool: Arc<[Arc<Clip>]>,
-    /// M13 (P1-16): the body's `Action::Shoot` pool -- may be empty.
+    /// Пул `Action::Shoot`; может быть пуст.
     pub(super) shoot_pool: Arc<[Arc<Clip>]>,
-    /// M13 (P1-16): the body's `Action::ShootRecoil` pool -- may be empty.
+    /// Пул `Action::ShootRecoil`; может быть пуст.
     pub(super) shoot_recoil_pool: Arc<[Arc<Clip>]>,
-    /// Ранения: `Action::Hurt` pool -- may be empty ([`IdleInstanceSetup::hurt_pool`]).
+    /// Пул `Action::Hurt`; может быть пуст ([`IdleInstanceSetup::hurt_pool`]).
     pub(super) hurt_pool: Arc<[Arc<Clip>]>,
-    /// Тяжёлое ранение: `Action::Fall` pool -- may be empty ([`IdleInstanceSetup::fall_pool`]).
+    /// Пул `Action::Fall` (тяжёлое ранение); может быть пуст ([`IdleInstanceSetup::fall_pool`]).
     pub(super) fall_pool: Arc<[Arc<Clip>]>,
-    /// The body's `Action::Death` pool -- may be empty
-    /// ([`IdleInstanceSetup::death_pool`]'s own doc). What a dead body freezes on.
+    /// Пул `Action::Death`; может быть пуст ([`IdleInstanceSetup::death_pool`]); на нём замирает мёртвое тело.
     pub(super) death_pool: Arc<[Arc<Clip>]>,
     pub(super) rng: Lehmer,
-    /// Which action's pool [`Self::current_clip`] indexes into -- always `Action::Stay` for a body
-    /// built through plain [`SkinPass::create`] (module doc: those never see a non-empty
-    /// `lazy_pool`, so [`crate::logic::idle::dispatch`]'s `Stay -> Lazy` roll always falls back).
+    /// Пул какого действия индексирует [`Self::current_clip`]; для тела из обычного [`SkinPass::create`] всегда `Action::Stay` (непустого `lazy_pool` у такого нет, жребий `Stay -> Lazy` у [`crate::logic::idle::dispatch`] всегда падает обратно).
     pub(super) current_action: Action,
-    /// Index into `Self::pool_for(current_action)` of the clip currently (or about to start)
-    /// playing.
+    /// Индекс в `Self::pool_for(current_action)` играющего (или стартующего) клипа.
     pub(super) current_clip: usize,
-    /// `clock_seconds` at which `current_clip` began -- `Clip::sample`'s time argument is always
-    /// `(clock_seconds - clip_start_clock) * anispeed` ([`SkinPass::anispeed`], the live
-    /// `game.anispeed`), never raw `clock_seconds`.
+    /// `clock_seconds`, на которых начался `current_clip`; аргумент времени `Clip::sample` — `(clock_seconds - clip_start_clock) * anispeed` ([`SkinPass::anispeed`], живая `game.anispeed`), не сырые `clock_seconds`.
     pub(super) clip_start_clock: f32,
-    /// `clock_seconds` at which this body's clip-FINISHED check (module doc: "Idle dispatch") was
-    /// last allowed to run -- `update` only re-evaluates whether the current clip has finished once
-    /// `clock_seconds - last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS`; sampling the CURRENT
-    /// pose for rendering happens every call regardless (`Self::update`'s own split).
+    /// `clock_seconds`, на которых проверке «клип КОНЧИЛСЯ» («Idle dispatch» в модуле) последний раз разрешили идти: `update` перепроверяет конец клипа, лишь когда `clock_seconds - last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS`; сэмплирование ТЕКУЩЕЙ позы для рисования идёт на каждом вызове.
     pub(super) last_dispatch_clock: f32,
-    /// Resolved against `pool_for(current_action)[current_clip]` -- rebuilt every time
-    /// `current_clip`/`current_action` changes (module doc: a binding is only valid for the clip it
-    /// was resolved against).
+    /// Разрешено против `pool_for(current_action)[current_clip]`, пересобирается при смене `current_clip`/`current_action` (привязка верна только для клипа, против которого разрешена).
     pub(super) binding: BoneBinding,
     pub(super) deformed: DeformedMesh,
-    /// The outgoing clip's pose, frozen at the instant of the last switch, cross-faded into the
-    /// new clip's freshly sampled pose (module doc). `None` only for a body still on its very
-    /// first clip (no previous pose exists to blend from yet). **Not** reset to `None` once a
-    /// cross-fade completes (M4.7 review correction: a prior version of this doc comment claimed
-    /// it was) -- `update`'s own blend guard (`raw_time < self.blend_duration`) already stops a
-    /// finished cross-fade from being read again, and the field is simply overwritten with a fresh
-    /// `Some` the next time a switch happens, so the stale value between those two points is
-    /// harmless, just not `None`.
+    /// Поза уходящего клипа, замороженная в момент последнего переключения и смешиваемая со свежесэмплированной позой нового. `None` только у тела на самом первом клипе. НЕ сбрасывается в `None` по окончании кросс-фейда: защита `update` (`raw_time < self.blend_duration`) не даёт его читать, а поле перезаписывается при следующем переключении.
     pub(super) previous_pose: Option<Pose>,
-    /// This switch's cross-fade length, in the same already-`anispeed`-scaled time domain as
-    /// `Clip::sample` (`Clip::blend_duration`'s own doc). `0.0` for the very first clip (instant
-    /// cut, module doc).
+    /// Длина кросс-фейда этого переключения в уже масштабированном на `anispeed` домене `Clip::sample` (`Clip::blend_duration`); `0.0` у самого первого клипа (мгновенный разрез).
     pub(super) blend_duration: f32,
     pub(super) position: Vec3,
     pub(super) rotation: Quat,
-    /// `sub_444CB0`'s `this+404` for this body -- the SAME placement `position`/`rotation` apply
-    /// per vertex, in one matrix, so the prop and the hand holding it cannot drift apart by using
-    /// two different spellings of one transform. Built by
-    /// [`crate::model::attachment::object_world`] from the same two inputs `rotation`/`position`
-    /// are; `tests/model_attachment.rs`'s `object_world_matches_the_skin_pass_placement_formula`
-    /// is what pins the two spellings equal.
+    /// `this+404` из `sub_444CB0` для этого тела: то же размещение, что `position`/`rotation` на вершину, одной матрицей — предмет и держащая рука не разойдутся из-за двух записей одного трансформа. Строится [`crate::model::attachment::object_world`] из тех же `rotation`/`position`; равенство держит `tests/model_attachment.rs::object_world_matches_the_skin_pass_placement_formula`.
     pub(super) object_world: Mat4,
-    /// Parallel to `Kind::pieces` (via `Self::kind`).
     pub(super) pieces: Vec<InstancePiece>,
-    /// What this body holds in its right hand, if anything (module doc's "Held item" section).
+    /// Что тело держит в правой руке («Held item» в модуле).
     pub(super) held: Option<HeldProp>,
-    /// M8 (A): the pose the last [`Self::update`] actually deformed with — cross-fade already
-    /// applied. `None` before the first update. Read by [`SkinPass::character_bone_world`] for the
-    /// view-from-a-soldier camera; nothing else needs it, and nothing may re-sample the clip to get
-    /// its own copy (see the assignment site).
+    /// Поза, которой последний [`Self::update`] деформировал (кросс-фейд уже применён); `None` до первого update. Читает [`SkinPass::character_bone_world`] для камеры «из глаз бойца»; перевыбирать клип ради своей копии нельзя.
     pub(super) last_pose: Option<Pose>,
 }
 
-/// A body's clip switches at most this many times in one [`SkinPass::update`] call before giving up
-/// and drawing whatever pose that leaves it at. Guards against a pathological (modded, never
-/// shipped) zero- or near-zero-duration clip turning one frame's update into an infinite loop; every
-/// shipped clip runs well over a second, so this is never reached on real data.
+/// Максимум переключений клипа тела за один [`SkinPass::update`], после чего оно сдаётся и рисует, как есть: защита от вырожденного (модового, в поставке нет) клипа нулевой длительности, превращающего update в бесконечный цикл; все шипнутые клипы идут больше секунды.
 pub(super) const MAX_CLIP_SWITCHES_PER_UPDATE: u32 = 64;
 
 impl KindPiece {
@@ -169,7 +115,6 @@ impl KindPiece {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            // Gamma-encoded bytes kept raw, matching every other texture in this renderer.
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
@@ -197,8 +142,7 @@ impl KindPiece {
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("skin material {}", material.name)),
             contents: bytemuck::bytes_of(&MaterialUniform {
-                // `-1.0` disables the test, the same convention `base_texture.wgsl`/`particles.wgsl`
-                // use.
+                // `-1.0` выключает тест (как в `base_texture.wgsl`/`particles.wgsl`).
                 alpha_ref: [material.alpha_test.unwrap_or(-1.0), 0.0, 0.0, 0.0],
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
@@ -242,14 +186,7 @@ impl KindPiece {
 }
 
 impl Instance {
-    /// Which pool `action` plays from (module doc's "Idle dispatch" section, M5.5c's own doc on
-    /// [`IdleInstanceSetup::walk_pool`]/[`IdleInstanceSetup::run_pool`]/[`IdleInstanceSetup::turn_pool`]
-    /// ): `Lazy`/`Walk`/`Run`/`Turn`/`Death` each fall back to
-    /// [`Self::stay_pool`] when their own pool is empty (`Self::resolved_next_action` is what
-    /// actually enforces this fallback for a NEWLY chosen action; this helper just has to agree with
-    /// it for whichever action is already current). Every remaining [`Action`] is likewise
-    /// defensively mapped to [`Self::stay_pool`], since this crate's dispatch/request surface cannot
-    /// make `current_action` anything else.
+    /// Из какого пула играет `action` («Idle dispatch» в модуле): `Lazy`/`Walk`/`Run`/`Turn`/`Death` при пустом своём пуле падают в [`Self::stay_pool`] (для НОВО выбранного действия это обеспечивает `Self::resolved_next_action`, здесь согласие для уже текущего); остальные [`Action`] защитно тоже в [`Self::stay_pool`].
     pub(super) fn pool_for(&self, action: Action) -> &Arc<[Arc<Clip>]> {
         match action {
             Action::Lazy if !self.lazy_pool.is_empty() => &self.lazy_pool,
@@ -258,33 +195,18 @@ impl Instance {
             Action::Turn if !self.turn_pool.is_empty() => &self.turn_pool,
             Action::Shoot if !self.shoot_pool.is_empty() => &self.shoot_pool,
             Action::ShootRecoil if !self.shoot_recoil_pool.is_empty() => &self.shoot_recoil_pool,
-            // Ранения: строка `Hurt`/`Fall` матрицы — тот же закон «своя ячейка прежде
-            // защитного `Stay`» (симптом владельца «фигурка не качается при попадании»).
+            // Ранения: строка `Hurt`/`Fall` — тот же закон «своя ячейка прежде защитного `Stay`».
             Action::Hurt if !self.hurt_pool.is_empty() => &self.hurt_pool,
             Action::Fall if !self.fall_pool.is_empty() => &self.fall_pool,
-            // `Death` is action index 7 of the clip matrix -- one of the 17 positional
-            // action rows the cell tokenizer walks (`sub_446FC0`), i.e. bit `0x80` in the action
-            // mask. A dead body PLAYS its death row; only an empty cell falls back to `Stay` (the
-            // recorded degradation -- `Self::resolved_next_action`'s own doc).
+            // `Death` — действие 7 матрицы клипов, одна из 17 позиционных строк токенайзера ячеек (`sub_446FC0`), бит `0x80` маски действий. Мёртвое тело ИГРАЕТ свою строку смерти, на `Stay` падает только пустая ячейка (записанное вырождение, `Self::resolved_next_action`).
             Action::Death if !self.death_pool.is_empty() => &self.death_pool,
             _ => &self.stay_pool,
         }
     }
 
-    /// Applies the module doc's "empty `Lazy` cell" fallback (M5.5c: now shared by `Walk`/`Turn`
-    /// too) to a freshly requested/[`idle::dispatch`]ed action: an action whose OWN pool is empty
-    /// becomes `Stay` instead, so `current_action`/`current_clip` are always resolved against a
-    /// pool that actually has that clip in it. `Stay` itself is never empty for a real body
-    /// ([`crate::level::gpu::GpuError::EmptyClipPool`]'s own validation gate), so this always
-    /// terminates in one step, never needing to chase a second fallback.
+    /// Применяет к вновь запрошенному/[`idle::dispatch`]ed действию запасной вариант «пустая ячейка `Lazy`» (общий с `Walk`/`Turn`): действие с пустым СВОИМ пулом становится `Stay`, чтобы `current_action`/`current_clip` разрешались против пула, где клип есть. `Stay` у настоящего тела не пуст ([`crate::level::gpu::GpuError::EmptyClipPool`]), поэтому всегда один шаг.
     ///
-    /// `Death` is in the same "own cell first" list, NOT in the defensive `_ => false`
-    /// arm. That placement is the whole point of the row: a body whose death cell resolved clips
-    /// keeps playing them. A genuinely EMPTY death cell resolves to `Stay` here -- the port's
-    /// fallback for the original's own empty-cell exit (`sub_44A000` leaves with the clip counter
-    /// at zero and plays nothing; the shipped `Suit` block's blank `Death` string is that case).
-    /// `oracle/KNOWN_DIVERGENCES.md` records the divergence: the port then freezes on a standing
-    /// idle clip where the original would freeze on the pose the body was caught in.
+    /// `Death` — в списке «своя ячейка прежде», а не в защитной ветке `_ => false`: тело с разрешённой ячейкой смерти играет её клипы. Пустая ячейка смерти (пустая строка `Death` блока `Suit`) разрешается в `Stay` — запасной вариант порта для пустой ячейки оригинала (`sub_44A000` выходит со счётчиком клипов ноль и ничего не играет). ОТСТУПЛЕНИЕ (`oracle/KNOWN_DIVERGENCES.md`): порт замирает на стоячем покое, оригинал — на позе, в которой тело застигнуто.
     pub(super) fn resolved_next_action(&self, action: Action) -> Action {
         let empty = match action {
             Action::Lazy => self.lazy_pool.is_empty(),
@@ -306,36 +228,13 @@ impl Instance {
         }
     }
 
-    /// `sub_448B40`: an EXTERNALLY requested action change (M5.5c) -- as opposed to
-    /// [`Self::update`]'s own internal `sub_443880` dispatch, which only ever runs once the CURRENT
-    /// clip has finished, `request_action` can interrupt a clip mid-playback. This is what
-    /// [`crate::level::scene::GameScene`]'s one walker uses to put a body into `Action::Walk`/
-    /// `Action::Run`/`Action::Turn` the instant it starts moving/turning, and back to `Action::Stay`
-    /// the instant it stops (`crate::logic::movement::action_for`'s own doc) -- nothing else in this
-    /// crate ever calls this with `Walk`/`Run`/`Turn` today, so this is also the first live
-    /// exerciser of [`idle::should_restart`]/[`idle::requested_blend_seconds`]'s `Walk`/`Run`/`Turn`
-    /// arms. Which of `Walk` and `Run` arrives is the walking body's own live gait (
-    /// `crate::level::scene::PopulationPlacement::gait`).
+    /// `sub_448B40`: ВНЕШНЯЯ смена действия — в отличие от внутренней диспетчеризации `sub_443880` в [`Self::update`], идущей, лишь когда ТЕКУЩИЙ клип кончился, `request_action` может прервать клип на середине. Ею единственный ходок [`crate::level::scene::GameScene`] ставит тело в `Action::Walk`/`Action::Run`/`Action::Turn` в момент начала движения/поворота и возвращает в `Action::Stay` при остановке (`crate::logic::movement::action_for`); это первый живой потребитель веток `Walk`/`Run`/`Turn` у [`idle::should_restart`]/[`idle::requested_blend_seconds`]. Какое из `Walk`/`Run` придёт — живая походка тела (`crate::level::scene::PopulationPlacement::gait`).
     ///
-    /// A no-op (module doc's `sub_448B40`'s own early exit, [`idle::should_restart`]) when
-    /// `requested` (after [`Self::resolved_next_action`]'s empty-pool fallback) is already
-    /// `current_action` and that action is not in [`idle::RETRIGGERABLE_MASK`] -- so calling this
-    /// with `Action::Walk` every frame while a body is walking does not restart the clip every
-    /// frame, only on the FIRST call after some other action was current.
+    /// No-op (ранний выход `sub_448B40`, [`idle::should_restart`]), когда `requested` (после запасного варианта пустого пула [`Self::resolved_next_action`]) уже `current_action` и не входит в [`idle::RETRIGGERABLE_MASK`]: вызов с `Action::Walk` каждый кадр не перезапускает клип, только первый после другого действия.
     ///
-    /// When it DOES switch, the OUTGOING half of the cross-fade is whatever pose is on screen AT
-    /// THIS INSTANT (`clock_seconds`), not necessarily the outgoing clip's own last frame the way
-    /// [`Self::update`]'s auto-dispatch freezes it -- `sub_448B40` can interrupt a clip that has not
-    /// finished at all (a body starting to walk mid-`Stay`), so there is no "last frame" to freeze
-    /// yet; sampling the CURRENT instant is the direct generalization of `Self::update`'s own freeze
-    /// (which is exactly this, evaluated at `raw_time == duration`).
+    /// При переключении УХОДЯЩАЯ половина кросс-фейда — поза на экране В ЭТОТ МОМЕНТ (`clock_seconds`), а не последний кадр уходящего клипа, как замораживает автодиспетчеризация [`Self::update`]: `sub_448B40` прерывает клип, не кончившийся вовсе (тело начало идти посреди `Stay`), «последнего кадра» ещё нет; сэмплирование ТЕКУЩЕГО момента — прямое обобщение заморозки `update` (она же при `raw_time == duration`).
     ///
-    /// `fixed_clip` carries the clip VARIANT the CALLER already chose, so a re-request of
-    /// the same action (or a rebuild in between) replays the SAME variant instead of drawing a new
-    /// one. `None` keeps the original's own pick -- `rand() % count` off the caller's roll
-    /// (`sub_44A000`). An out-of-range index is ignored in favour of the random pick rather than
-    /// trusted: a caller handing an index from a DIFFERENT pool (the empty-death-cell fallback
-    /// above) must not panic the render path.
+    /// `fixed_clip` — вариант клипа, уже выбранный ВЫЗЫВАЮЩИМ, чтобы повторный запрос того же действия (или пересборка) переиграл ТОТ ЖЕ вариант. `None` оставляет выбор оригинала — `rand() % count` от жребия вызывающего (`sub_44A000`). Индекс вне диапазона игнорируется в пользу случайного выбора (индекс из ДРУГОГО пула — запасной вариант пустой ячейки смерти — не должен ронять путь рендера).
     pub(super) fn request_action(
         &mut self,
         kind: &Kind,
@@ -364,38 +263,20 @@ impl Instance {
         self.previous_pose = Some(outgoing_pose);
         self.blend_duration =
             next_pool[self.current_clip].blend_duration(idle::requested_blend_seconds(resolved));
-        // A binding only stays valid for the clip it was resolved against (module doc, same
-        // reasoning as `Self::update`'s own auto-dispatch rebind).
+        // Привязка верна только для клипа, против которого разрешена (как у перепривязки автодиспетчеризации `Self::update`).
         let rebind_pose = next_pool[self.current_clip].sample(0.0);
         self.binding = kind.mesh.bind_to(&rebind_pose);
     }
 
-    /// **`R4d`: поставить тело на движение, которое оно УЖЕ играет, начатое `since_clock`** —
-    /// не заказ смены ([`Self::request_action`]), а восстановление проекции после пересборки
-    /// уровня.
+    /// Ставит тело на движение, которое оно УЖЕ играет, начатое `since_clock`: не заказ смены ([`Self::request_action`]), а восстановление проекции после пересборки уровня (пересборка — не событие мира). Отличия от заказа:
     ///
-    /// Отличий от заказа три, и все три следуют из того, что пересборка — не событие мира:
+    /// 1. Гейта раннего выхода ([`idle::should_restart`]) нет: у свежего инстанса состояние взято из слепка загрузки, совпадение строк ничего не значит — фазу надо вернуть.
+    /// 2. Кросс-фейда нет (`previous_pose = None`, `blend_duration = 0.0`): прошлой позы у нового инстанса нет.
+    /// 3. Отсчёт клипа берётся снаружи, а не с текущих часов — «клип продолжается, а не начинается заново».
     ///
-    /// 1. **Гейта раннего выхода нет** ([`idle::should_restart`]): у только что собранного инстанса
-    ///    состояние взято из слепка загрузки, и совпадение строк ничего не значит — фазу всё равно
-    ///    надо вернуть.
-    /// 2. **Кросс-фейда нет** (`previous_pose = None`, `blend_duration = 0.0`): смешивать не с чем,
-    ///    прошлой позы у нового инстанса не существует.
-    /// 3. **Отсчёт клипа берётся снаружи**, а не с текущих часов: тем и держится «клип
-    ///    продолжается, а не начинается заново».
+    /// Вариант клипа внутри строки перевыбирается здесь, а не приходит снаружи: у оригинала он лежит на сущности (`+0x160`, `[ДИЗ 0x44A107..0x44A10E]`) и катается в коде сущности (`sub_44A000`), у порта — инстанс из своего потока ([`Instance::rng`]); расхождение — `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     ///
-    /// ⚠️ **Вариант клипа внутри строки перевыбирается здесь, а не приходит снаружи.** У оригинала
-    /// он лежит на сущности (`+0x160`, `[ДИЗ 0x44A107..0x44A10E]`) и катается там же, в коде
-    /// сущности (`sub_44A000`); у порта катает его инстанс, из своего потока
-    /// ([`Instance::rng`]) — расхождение записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
-    ///
-    /// **исключение: `fixed_clip` приносит вариант снаружи** — ровно тот `+0x160`
-    /// оригинала, только носит его у порта сторона ЛОГИКИ (у трупа — дом показа
-    /// [`crate::level::scene::GameScene::CorpseDisplay`]). Смерть выбирает клип один раз
-    /// (`rand() % счёт` того же `sub_44A000`), и труп обязан застывать на нём через ЛЮБОЕ число
-    /// пересборок, иначе мёртвая фигура меняет позу смерти при каждом переезде автобуса. Вне
-    /// диапазона — тот же защитный случайный выбор, что у [`Self::request_action`]. Для ЖИВЫХ тел
-    /// приходит `None`: их перевыбор при пересборке остаётся записанным долгом KDR-34 п. 2.
+    /// Исключение: `fixed_clip` приносит вариант снаружи — тот самый `+0x160`, но носит его сторона ЛОГИКИ (у трупа — дом показа [`crate::level::scene::GameScene::CorpseDisplay`]). Смерть выбирает клип один раз (`rand() % счёт` того же `sub_44A000`), и труп обязан застывать на нём через любое число пересборок, иначе мёртвая фигура меняла бы позу при каждом переезде автобуса. Вне диапазона — защитный случайный выбор, как у [`Self::request_action`]. Для ЖИВЫХ приходит `None`: перевыбор при пересборке — записанный долг KDR-34 п. 2.
     pub(super) fn restore_action(
         &mut self,
         kind: &Kind,
@@ -417,9 +298,7 @@ impl Instance {
         self.binding = kind.mesh.bind_to(&rebind_pose);
     }
 
-    /// `sub_449800`: swap this body's whole clip-matrix ROW (its stance block) and re-pick the
-    /// action it is already playing out of the new row, cross-fading from the pose on screen RIGHT
-    /// NOW over [`STANCE_BLEND_SECONDS`].
+    /// `sub_449800`: меняет всю СТРОКУ матрицы клипов тела (блок стойки) и перевыбирает уже играемое действие из новой строки, кросс-фейдя от позы на экране СЕЙЧАС за [`STANCE_BLEND_SECONDS`].
     ///
     /// ```text
     /// sub_449800(person, mask, a3):
@@ -427,21 +306,11 @@ impl Instance {
     ///     vtable+116(this, rand(), a3, 0x3F000000)    // = setAnimation(rand(), a3, 0.5f)
     /// ```
     ///
-    /// Three details this reproduces literally rather than approximating:
+    /// Три детали буквально:
     ///
-    /// * **The clip is RE-PICKED, not carried over.** `sub_44A000` takes the caller's random value
-    ///   and does `rand() % count` against the NEW row's own count (recon note `0x44A000`), so a
-    ///   body crouching mid-`Stay` does not keep clip 2 of the old row, it draws a fresh one.
-    /// * **The blend is a flat `0.5 f`**, not [`idle::requested_blend_seconds`]'s per-action table
-    ///   — `sub_449800` passes the constant itself. Still capped by the incoming clip's own
-    ///   duration, exactly as every other blend in this module is
-    ///   ([`crate::model::pose::Clip::blend_duration`]).
-    /// * **The ACTION does not change.** A crouching body that was walking keeps walking, out of
-    ///   the `Sit` block's `Walk` cell — the original never touches `Person+86` (the action mask)
-    ///   here at all. [`Self::resolved_next_action`] is still applied, because the new row's cell
-    ///   for that action may be blank where the old one was not (`civilian.txt`'s whole `Sit`
-    ///   block is; measured), and this module's invariant is that `current_clip` always indexes a
-    ///   pool that has it.
+    /// * клип ПЕРЕВЫБИРАЕТСЯ, а не переносится: `sub_44A000` берёт случайное значение вызывающего и делает `rand() % count` по счёту НОВОЙ строки (recon `0x44A000`), присевшее посреди `Stay` тело не сохраняет клип 2 старой строки;
+    /// * смешивание — плоские `0.5 f`, а не таблица [`idle::requested_blend_seconds`]: `sub_449800` передаёт константу; режется длительностью входящего клипа, как все смешивания модуля ([`crate::model::pose::Clip::blend_duration`]);
+    /// * ДЕЙСТВИЕ не меняется: присевшее идущее тело продолжает идти по ячейке `Walk` блока `Sit` — `Person+86` (маску действия) оригинал здесь не трогает. [`Self::resolved_next_action`] всё равно применяется: ячейка новой строки для этого действия может быть пуста там, где старая нет (весь блок `Sit` у `civilian.txt`, замер), а инвариант модуля — `current_clip` индексирует пул, где он есть.
     pub(super) fn set_stance_pools(
         &mut self,
         kind: &Kind,
@@ -449,9 +318,7 @@ impl Instance {
         clock_seconds: f32,
         anispeed: f32,
     ) {
-        // Sample what is on screen at this instant, BEFORE the pools move under us -- the same
-        // "the outgoing half is the current pose, not the outgoing clip's last frame" reasoning
-        // `Self::request_action` already documents for an interrupted clip.
+        // Сэмплируем то, что на экране в этот момент, ДО смены пулов — как `Self::request_action` для прерванного клипа: уходящая половина — текущая поза, а не последний кадр уходящего клипа.
         let current_pool = self.pool_for(self.current_action);
         let current_duration = current_pool[self.current_clip].duration();
         let raw_time = (clock_seconds - self.clip_start_clock) * anispeed;
@@ -488,15 +355,12 @@ impl Instance {
         self.clip_start_clock = clock_seconds;
         self.previous_pose = Some(outgoing_pose);
         self.blend_duration = next_pool[self.current_clip].blend_duration(STANCE_BLEND_SECONDS);
-        // A binding only stays valid for the clip it was resolved against (module doc).
+        // Привязка верна только для клипа, против которого разрешена.
         let rebind_pose = next_pool[self.current_clip].sample(0.0);
         self.binding = kind.mesh.bind_to(&rebind_pose);
     }
 
-    /// Picks this body's very first clip (uniformly, from its own seeded stream -- module doc),
-    /// always from [`Action::Stay`] (the default idle action), and allocates its per-piece vertex
-    /// buffers. The first clip never blends: there is no previous pose to blend from
-    /// (`blend_duration: 0.0`, `previous_pose: None`).
+    /// Выбирает самый первый клип тела (равномерно из своего потока с зерном) всегда из [`Action::Stay`] (действие покоя по умолчанию) и выделяет покусковые вершинные буферы. Первый клип не смешивается: смешивать не с чем (`blend_duration: 0.0`, `previous_pose: None`).
     pub(super) fn create(
         device: &wgpu::Device,
         kind: &Kind,
@@ -519,16 +383,13 @@ impl Instance {
         let mut rng = Lehmer::new(base.rng_seed);
         let clip_count = u32::try_from(base.clip_pool.len()).unwrap_or(u32::MAX);
         let current_clip = rng.next_below(clip_count) as usize;
-        // `time_seconds = 0.0`: only bone NAMES matter for a binding (module doc), so any pose
-        // sampled from this clip resolves the identical binding.
+        // `time_seconds = 0.0`: для привязки важны лишь ИМЕНА костей, любая поза клипа даёт ту же привязку.
         let initial_pose = base.clip_pool[current_clip].sample(0.0);
         let binding = kind.mesh.bind_to(&initial_pose);
         let deformed = DeformedMesh::for_mesh(&kind.mesh);
 
         let pieces = staging_pieces(device, &kind.mesh, "skin instance vertices");
-        // Only a kind whose `rest` geometry was actually built gets a prop -- `create_with_idle_pools`
-        // fills that in for exactly the kinds some instance holds, so a `None` here would mean the
-        // two loops disagreed, and drawing nothing is the safe reading of that.
+        // Предмет получает только вид, чья `rest`-геометрия построена (`create_with_idle_pools` строит её ровно для видов, которые кто-то держит): `None` здесь — расхождение двух циклов, безопасное прочтение — ничего не рисовать.
         let held = held_kind.and_then(|(index, prop)| {
             prop.rest.as_ref()?;
             Some(HeldProp {
@@ -568,12 +429,7 @@ impl Instance {
         }
     }
 
-    /// Advances this body's clip-switch/cross-fade state to `clock_seconds` (module doc), then
-    /// re-deforms and re-uploads it. Splits into two halves, per the module doc's "Idle dispatch"
-    /// section: the throttled half decides whether the current clip has finished and, if so, what
-    /// plays next (at most every [`idle::UPDATE_THROTTLE_SECONDS`], jittered per body); the
-    /// unthrottled half samples/blends/uploads the CURRENT pose every single call regardless, so a
-    /// still-playing clip always animates smoothly even between two dispatch checks.
+    /// Продвигает состояние переключения клипов/кросс-фейда тела до `clock_seconds`, затем заново деформирует и загружает. Две половины («Idle dispatch» в модуле): дросселируемая решает, кончился ли текущий клип и что играть дальше (не чаще [`idle::UPDATE_THROTTLE_SECONDS`], с джиттером на тело); недросселируемая сэмплирует/смешивает/загружает ТЕКУЩУЮ позу на каждом вызове, чтобы играющий клип анимировался плавно между проверками.
     pub(super) fn update(
         &mut self,
         queue: &wgpu::Queue,
@@ -584,10 +440,7 @@ impl Instance {
     ) {
         if clock_seconds - self.last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS {
             self.last_dispatch_clock = clock_seconds + idle::throttle_jitter_seconds(&mut self.rng);
-            // `sub_44A000`/`sub_443880`: when the current clip finishes, freeze its last pose and
-            // ask `crate::logic::idle::dispatch` what plays next (module doc). Bounded so a
-            // pathological (never-shipped) zero-duration clip, or a dispatch loop that never
-            // stabilizes, cannot spin this into an infinite loop.
+            // `sub_44A000`/`sub_443880`: когда текущий клип кончился — заморозить его последнюю позу и спросить `crate::logic::idle::dispatch`, что дальше. Ограничено, чтобы вырожденный (не шипнутый) клип нулевой длительности или не стабилизирующийся цикл не крутил update бесконечно.
             for _ in 0..MAX_CLIP_SWITCHES_PER_UPDATE {
                 let pool = Arc::clone(self.pool_for(self.current_action));
                 let duration = pool[self.current_clip].duration();
@@ -605,24 +458,18 @@ impl Instance {
                     DispatchOutcome::Reroll => {
                         (self.current_action, idle::LOOP_REROLL_BLEND_SECONDS)
                     }
-                    // Module doc: not reachable through this crate's dispatch table today (nothing
-                    // ever sets `current_action` to a combat action) -- kept as a real branch,
-                    // matching `crate::logic::idle::DispatchOutcome::Freeze`'s own doc, rather than
-                    // assumed unreachable, since M5 will make it reachable.
+                    // Недостижимо через таблицу диспетчера порта (действия боя никто не ставит), но оставлено настоящей веткой по `crate::logic::idle::DispatchOutcome::Freeze`, а не допущением недостижимости.
                     DispatchOutcome::Freeze => break,
                 };
                 self.current_action = next_action;
                 let next_pool = Arc::clone(self.pool_for(next_action));
                 let clip_count = u32::try_from(next_pool.len()).unwrap_or(u32::MAX);
                 self.current_clip = self.rng.next_below(clip_count) as usize;
-                // Advance the reference point by the finished clip's own (already-scaled)
-                // duration, converted back to the clock's own unscaled seconds, so `raw_time` above
-                // is recomputed against the NEW clip's start on the next loop iteration.
+                // Точка отсчёта сдвигается на длительность закончившегося клипа (уже масштабированную), переведённую в немасштабированные секунды часов, чтобы `raw_time` выше на следующем витке считался от старта НОВОГО клипа.
                 self.clip_start_clock += duration / anispeed;
                 self.previous_pose = Some(finished_pose);
                 self.blend_duration = next_pool[self.current_clip].blend_duration(blend_seconds);
-                // A binding only stays valid for the clip it was resolved against (module doc) --
-                // the new clip may not share the outgoing one's exact bone list/order.
+                // Привязка верна только для клипа, против которого разрешена: новый клип может не делить список/порядок костей уходящего.
                 let rebind_pose = next_pool[self.current_clip].sample(0.0);
                 self.binding = kind.mesh.bind_to(&rebind_pose);
             }
@@ -662,21 +509,11 @@ impl Instance {
             debug_assert_eq!(kind_piece.vertex_count, instance_piece.vertices.len());
         }
         self.update_held(queue, held_kind, &final_pose);
-        // M8 (A): the SAME blended pose the vertices were deformed with, kept for
-        // [`SkinPass::character_bone_world`]. The view-from-a-soldier camera
-        // (`PersonBoneCameraStrategy`) rides a bone of the body's live pose, and re-sampling the
-        // clip for it would put the camera one cross-fade away from the head it is supposed to be
-        // inside -- the same reason `update_held` takes the pose as an argument.
+        // ТА ЖЕ смешанная поза, которой деформированы вершины, сохраняется для [`SkinPass::character_bone_world`]: камера «из глаз бойца» (`PersonBoneCameraStrategy`) едет на кости живой позы тела, пересэмплирование клипа увело бы её на кросс-фейд от головы, внутри которой она должна быть (по той же причине `update_held` берёт позу аргументом).
         self.last_pose = Some(final_pose);
     }
 
-    /// Places this body's held prop for the frame `update` just posed it for (module doc's "Held
-    /// item" section): `sub_444CB0`'s `world = objWorld ∘ boneMatrix ∘ localPoint`, with the bone
-    /// matrix read out of the SAME blended pose the body's own vertices were deformed with.
-    ///
-    /// `pose` deliberately comes in as an argument rather than being re-sampled here: a prop placed
-    /// off a second, independently sampled pose would lag or lead the hand holding it by exactly
-    /// one cross-fade.
+    /// Ставит удерживаемый предмет тела в кадр, для которого `update` его только что позировал («Held item» в модуле): `world = objWorld ∘ boneMatrix ∘ localPoint` из `sub_444CB0`, матрица кости — из ТОЙ ЖЕ смешанной позы, которой деформированы вершины тела. `pose` приходит аргументом, а не пересэмплируется: предмет по второй независимой позе отставал бы от руки или опережал её на кросс-фейд.
     pub(super) fn update_held(
         &mut self,
         queue: &wgpu::Queue,
@@ -689,8 +526,7 @@ impl Instance {
         let Some(rest) = prop.rest.as_ref() else {
             return;
         };
-        // `None` = this body's current clip has no `Bip01 R Hand` track at all (module doc's
-        // `mor_*` case): draw nothing this frame rather than collapsing the prop onto the origin.
+        // `None` — у текущего клипа тела нет трека `Bip01 R Hand` (случай `mor_*`): в этом кадре ничего не рисуем, а не сваливаем предмет в origin.
         let Some(world) = attachment::held_item_world(self.object_world, pose) else {
             held.visible = false;
             return;

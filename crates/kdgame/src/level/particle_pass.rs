@@ -1,19 +1,9 @@
-//! The GPU side of particle sprites: one dynamic vertex buffer, one pipeline and one draw call per
-//! material.
+//! GPU-сторона спрайтов частиц: один динамический вершинный буфер, один пайплайн и один draw на материал. По структуре — [`super::halo_pass`] с двумя отличиями, продиктованными данными:
 //!
-//! Structurally this is [`super::halo_pass`] with two differences, both forced by the data:
+//! * симуляция живёт здесь: [`super::gpu::PreparedLevel`] — неизменяемый снимок, общий между кадрами, поэтому проход клонирует системы уровня при создании и владеет ими, каждый кадр зовя [`ParticleSystem::update`], затем [`ParticleSystem::sprites`]. Пропуск `update` — не мелочь: `FlySystem::sprites` вообще не принимает время, светлячки повисли бы неподвижно;
+//! * единого материала нет: пять шипнутых систем называют пять материалов с тремя разными blend и (у `smoke`) alpha test, поэтому проход группирует системы по материалу и рисует группу за группой.
 //!
-//! * **The simulation lives here.** A [`super::gpu::PreparedLevel`] is an immutable snapshot shared
-//!   between frames, so the pass clones the level's systems at create time and owns them from then
-//!   on: every frame it calls [`ParticleSystem::update`] and then [`ParticleSystem::sprites`].
-//!   Skipping the `update` is not a small error -- `FlySystem::sprites` takes no time argument at
-//!   all, so its fireflies would hang motionless in mid-air.
-//! * **There is no single material.** The five shipped systems name five different materials with
-//!   three different blends and, for `smoke`, an alpha test, so the pass groups its systems by
-//!   material and draws one group at a time.
-//!
-//! All the arithmetic lives in [`super::particles`], which knows nothing about wgpu; this module
-//! only turns its output into billboards and moves them into a buffer.
+//! Вся арифметика — в [`super::particles`], не знающем про wgpu; здесь вывод лишь превращается в билборды и кладётся в буфер.
 
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
@@ -21,10 +11,10 @@ use wgpu::util::DeviceExt;
 use super::assets::DecodedTexture;
 use super::particles::{ParticleSprite, ParticleSystem, SpriteOrientation, SPRITE_SCALE};
 
-/// Vertices per particle: two triangles, unindexed, exactly as the original builds them.
+/// Вершин на частицу: два неиндексированных треугольника, как строит оригинал.
 const VERTICES_PER_SPRITE: usize = 6;
 
-/// One vertex of a particle quad. Position is already in world space.
+/// Вершина квада частицы; позиция уже мировая.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct ParticleVertex {
@@ -33,40 +23,20 @@ pub struct ParticleVertex {
     pub color: [f32; 4],
 }
 
-/// Matches `particles.wgsl`'s `MaterialUniform`: `x` is the alpha-test threshold, the rest is
-/// padding to the 16-byte uniform minimum.
+/// Соответствует `MaterialUniform` из `particles.wgsl`: `x` — порог alpha-test, остальное — добивка до минимума uniform в 16 байт.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 struct MaterialUniform {
     alpha_ref: [f32; 4],
 }
 
-/// The six vertices of one sprite's quad, in the original's own order.
+/// Шесть вершин квада одного спрайта в порядке оригинала. Все четыре класса частиц строят его одинаково — recon `0x4D7860` (`FireEffect`), `0x4D6690` (`SmokeEffect`), `0x4D6240` (`HeavySmokeEffect`) и `0x4D5F40` (`FlyEffect`): берут правую и верхнюю оси камеры, масштабируют на размер частицы и общедвижковый [`SPRITE_SCALE`] и пишут два треугольника прямо в вершинный буфер без индексов.
 ///
-/// All four particle classes build it identically -- recon `0x4D7860` (`FireEffect`), `0x4D6690`
-/// (`SmokeEffect`), `0x4D6240` (`HeavySmokeEffect`) and `0x4D5F40` (`FlyEffect`) each take the
-/// camera's right and up axes, scale them by the particle's size and the engine-wide
-/// [`SPRITE_SCALE`], and write two triangles straight into the vertex buffer with no index buffer.
+/// Декали `MarkEffect`: спрайт с ориентацией [`SpriteOrientation::GroundFlat`] строит базис из ПЛОСКОСТИ ЗЕМЛИ (`right = +X`, `up = +Y`) — декаль лежит на земле, а не стоит билбордом; wgsl не меняется (квад приходит готовыми мировыми вершинами).
 ///
-/// (декали `MarkEffect`): спрайт с ориентацией [`SpriteOrientation::GroundFlat`] строит
-/// базис из ПЛОСКОСТИ ЗЕМЛИ (`right = +X`, `up = +Y`) — декаль лежит на земле, а не стоит
-/// билбордом. wgsl при этом не меняется вовсе: квад и там и там приходит готовыми мировыми
-/// вершинами.
+/// Тело рендера `LineEffect` прочитано (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад [`SpriteOrientation::Segment`] — трапеция: длинная сторона ВДОЛЬ оси штриха (`axis * length/2`), поперечина — `normalize(cross(axis, МИРОВОЙ up))` с ПОЛУширинами концов (`width_first` у ГОЛОВЫ, `width_second` у хвоста; полная ширина = 2W). У оригинала поперечина = `cross(dir, up)` при up из ОБЪЕКТА эффекта (`this+8` → float[24..26]); объектный up не идентифицирован, принят мировой `(0, 1, 0)` по вырожденности: поперечина строго горизонтальна, лента стоит вертикально вдоль трассы, камеру квад не читает (прежний «цилиндрический билборд» по `view_dir` снят). UV приклеены к штриху (`sub_4DEB20`): ГОЛОВА u=0, хвост u=1 — текстура летит вместе с ним. Камерный [`SPRITE_SCALE`] к ширине не применяется: `Width*` — мировые колонки данных `sub_4DCBD0`.
 ///
-/// Тело рендера `LineEffect` ПРОЧИТАНО (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад
-/// [`SpriteOrientation::Segment`] — трапеция: длинная сторона ВДОЛЬ оси штриха
-/// (`axis * length/2`), поперечина — `normalize(cross(axis, МИРОВОЙ up))` с ПОЛУширинами
-/// концов (`width_first` у ГОЛОВЫ, `width_second` у хвоста; полная ширина = 2W). У оригинала
-/// поперечина = `cross(dir, up)` при up из ОБЪЕКТА эффекта (`this+8` → float[24..26]);
-/// объектный up не идентифицирован, принят мировой `(0, 1, 0)` по вырожденности — при нём
-/// поперечина строго горизонтальна, лента стоит вертикально вдоль трассы и камеру квад не
-/// читает вовсе (прежний «цилиндрический билборд» по `view_dir` снят). UV приклеены к
-/// штриху (`sub_4DEB20`): ГОЛОВА u=0, хвост u=1 — текстура летит вместе с ним. Камерный
-/// [`SPRITE_SCALE`] к ширине не применяется — `Width*` — мировые колонки данных `sub_4DCBD0`.
-///
-/// The colour goes into every one of the six vertices because that is what the materials read:
-/// `rgbGen vertex` / `alphaGen vertex` is genuine per-vertex colour here, unlike level geometry
-/// where this port renders those directives as identity.
+/// Цвет идёт во все шесть вершин, потому что его читают материалы: `rgbGen vertex` / `alphaGen vertex` здесь — настоящий вершинный цвет, в отличие от геометрии уровня, где порт рисует эти директивы как тождество.
 #[must_use]
 pub fn sprite_vertices(
     sprite: &ParticleSprite,
@@ -80,17 +50,14 @@ pub fn sprite_vertices(
         uv,
         color: sprite.color,
     };
-    // Две оси квада, УЖЕ в полуразмерах: длинная `r` и поперечная `u` в мировых единицах.
+    // Две оси квада УЖЕ в полуразмерах: длинная `r` и поперечная `u` в мировых единицах.
     let (r, u) = match sprite.orientation {
-        // Глазная доводка 10.09: ДЕКАЛЬ (GroundFlat) не умножается на камерный множитель --
-        // её `Radius` из данных уже мировые единицы (blackmark Radius=1.0 ≈ гекс). Умножение
-        // раздувало след взрыва до 4+ клеток «чёрными ромбами».
+        // ДЕКАЛЬ (GroundFlat) не умножается на камерный множитель: её `Radius` из данных — уже мировые единицы (blackmark Radius=1.0 ≈ гекс); умножение раздувало след взрыва до 4+ клеток «чёрными ромбами».
         SpriteOrientation::GroundFlat => (
             scaled([1.0, 0.0, 0.0], sprite.size),
             scaled([0.0, 1.0, 0.0], sprite.size),
         ),
-        // Штрих трассера: трапеция по мировому up (см. доку функции). Отдельная ветвь —
-        // у неё ПОЛУширины РАЗНЫЕ на концах, общий парный базис (r, u) не подходит.
+        // Штрих трассера: трапеция по мировому up (см. доку функции); отдельная ветвь, потому что у неё ПОЛУширины РАЗНЫЕ на концах, общий парный базис (r, u) не подходит.
         SpriteOrientation::Segment {
             axis,
             length,
@@ -98,15 +65,11 @@ pub fn sprite_vertices(
             width_second,
         } => {
             let axis = normalized(axis);
-            // Поперечина = cross(axis, МИРОВОЙ up) — оригинал берёт up объекта эффекта
-            // (`sub_4DE0F0`), не камеру.
+            // Поперечина = cross(axis, МИРОВОЙ up): оригинал берёт up объекта эффекта (`sub_4DE0F0`), не камеру.
             let mut side = cross(axis, WORLD_UP);
             let side_len = (side[0] * side[0] + side[1] * side[1] + side[2] * side[2]).sqrt();
             if side_len <= 1e-6 {
-                // Вырождение `axis ∥ up` (вертикальный выстрел): у оригинала квад честно
-                // схлопывается в линию (perp = 0, все 4 вершины на оси). Порт пустоту не
-                // рисует — фолбэк-поперечина от +X (горизонталь), расхождение записано
-                // в `oracle/KNOWN_DIVERGENCES.md`.
+                // Вырождение `axis ∥ up` (вертикальный выстрел): у оригинала квад честно схлопывается в линию (perp = 0, все 4 вершины на оси). ОТСТУПЛЕНИЕ: порт пустоту не рисует — запасная поперечина от +X (горизонталь), `oracle/KNOWN_DIVERGENCES.md`.
                 side = cross(axis, [1.0, 0.0, 0.0]);
             }
             let side = normalized(side);
@@ -120,9 +83,7 @@ pub fn sprite_vertices(
                     center[2] + long[2] * end + side[2] * across * half,
                 ]
             };
-            // UV приклеены к штриху (`sub_4DEB20`): вдоль — ГОЛОВА 0, ХВОСТ 1 (текстура
-            // летит вместе с ним, прежнее зеркальное отображение снято), поперёк — на весь
-            // квад.
+            // UV приклеены к штриху (`sub_4DEB20`): вдоль — ГОЛОВА 0, ХВОСТ 1 (текстура летит вместе с ним), поперёк — на весь квад.
             let uv_of = |end: f32, across: f32| {
                 [
                     u0 + (u1 - u0) * (1.0 - end) * 0.5,
@@ -142,10 +103,7 @@ pub fn sprite_vertices(
             let extent = sprite.size * SPRITE_SCALE;
             (scaled(right, extent), scaled(up, extent))
         }
-        // W3.7: плоский диск ⟂ траектории (`TailCircleEffect`, слот 11 `sub_4E58D0`):
-        // базис мировой `cross(axis, X)` (фолбэк `cross(axis, мировой up)` при вырождении)
-        // и его ортогональ; размер -- СЫРОЙ размер пыха, БЕЗ камерного множителя (как у
-        // декалей): оригинал множит `side` только на размер затяжки.
+        // Плоский диск ⟂ траектории (`TailCircleEffect`, слот 11 `sub_4E58D0`): базис мировой `cross(axis, X)` (запасной `cross(axis, мировой up)` при вырождении) и его ортогональ; размер — СЫРОЙ размер пыха БЕЗ камерного множителя (как у декалей): оригинал множит `side` только на размер затяжки.
         SpriteOrientation::Disc { axis } => {
             let axis = normalized(axis);
             let mut side = cross(axis, [1.0, 0.0, 0.0]);
@@ -174,12 +132,10 @@ pub fn sprite_vertices(
     ]
 }
 
-/// Мировой вертикальный up — опорная ось поперечины трассера (`sub_4DE0F0` читает up
-/// объекта эффекта `this+8`; объектный up не идентифицирован, принят мировой).
+/// Мировой вертикальный up — опорная ось поперечины трассера (`sub_4DE0F0` читает up объекта эффекта `this+8`; объектный up не идентифицирован, принят мировой).
 const WORLD_UP: [f32; 3] = [0.0, 1.0, 0.0];
 
-/// Векторное произведение — локальный хелпер: у прохода частиц векторной математики не было,
-/// тянуть зависимость ради одного векторного произведения излишне.
+/// Векторное произведение — локальный хелпер: у прохода частиц векторной математики не было, тянуть зависимость ради одного произведения излишне.
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [
         a[1] * b[2] - a[2] * b[1],
@@ -188,13 +144,11 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// Растянуть вектор на скаляр (полуоси квада).
 fn scaled(v: [f32; 3], k: f32) -> [f32; 3] {
     [v[0] * k, v[1] * k, v[2] * k]
 }
 
-/// Нормировка с защитным фолбэком: нулевой (или вырожденный) вектор даёт `+X`, а не NaN —
-/// проход не должен паниковать и не должен рисовать вырожденные вершины.
+/// Нормировка с запасным вариантом: нулевой (или вырожденный) вектор даёт `+X`, а не NaN — проход не должен паниковать и рисовать вырожденные вершины.
 fn normalized(v: [f32; 3]) -> [f32; 3] {
     let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if len > 1e-6 {
@@ -204,84 +158,61 @@ fn normalized(v: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// One placed system as the pass runs it: the pass's own mutable clone of the prepared level's
-/// system, plus the index of the material it draws with.
+/// Одна расставленная система в том виде, как ею управляет проход: собственный изменяемый клон системы из подготовленного уровня и индекс её материала.
 #[derive(Clone, Debug)]
 pub struct ParticleSimulation {
     pub system: ParticleSystem,
     pub material: usize,
 }
 
-/// One material the pass builds a pipeline for, already reduced to GPU terms by the caller so this
-/// module never has to know how `blendfunc` is spelled in a `.shader` file.
+/// Один материал, под который проход строит пайплайн, уже приведённый вызывающим к терминам GPU, чтобы модуль не знал, как `blendfunc` пишется в `.shader`.
 pub struct ParticleMaterialSetup<'a> {
-    /// Only used to label the GPU objects, which is what makes a validation message name the
-    /// material a human can look up.
+    /// Только для подписей объектов GPU — по ним сообщение валидации называет материал, который человек найдёт.
     pub name: &'a str,
-    /// The sprite atlas, already decoded to RGBA8.
+    /// Атлас спрайтов, уже декодированный в RGBA8.
     pub texture: &'a DecodedTexture,
-    /// From the material's own `blendfunc`, resolved through the same `blend_state` the level's
-    /// stage pipelines use -- `fire` is `src_alpha one`, `fire_fly` is `add`, the smokes are an
-    /// ordinary `blend`.
+    /// Из `blendfunc` материала через тот же `blend_state`, что у пайплайнов стадий уровня: `fire` — `src_alpha one`, `fire_fly` — `add`, дымы — обычный `blend`.
     pub blend: Option<wgpu::BlendState>,
-    /// `alphaFunc`'s threshold in "keep when `alpha > threshold`" form; only `smoke` ships one.
+    /// Порог `alphaFunc` в форме «оставить при `alpha > threshold`»; шипнут только у `smoke`.
     pub alpha_test: Option<f32>,
 }
 
-/// The GPU-side settings a [`ParticlePass`] is built with.
+/// GPU-настройки, с которыми строится [`ParticlePass`].
 pub struct ParticlePassSetup<'a> {
     pub camera_layout: &'a wgpu::BindGroupLayout,
     pub color_format: wgpu::TextureFormat,
     pub depth_format: wgpu::TextureFormat,
     pub materials: &'a [ParticleMaterialSetup<'a>],
-    /// Sprites per material this pass reserves buffer space for ON TOP of its own systems' fixed
-    /// particle counts — the pool the EVENT effects (`level/effects.rs`) draw out of.
-    ///
-    /// **This is the whole answer to "a static pass cannot draw a dynamic effect".** A shot or an
-    /// explosion is a system born and killed inside a frame, while every buffer here is sized once
-    /// in [`ParticlePass::create`]; rather than grow a buffer mid-frame, the pass reserves a fixed
-    /// slice per material and [`ParticlePass::set_event_sprites`] fills it. Since TD-E03 the live
-    /// list on the producing side has NO bound (the original's tree has none either), so a full
-    /// pool clips the NEWCOMER's sprites for this frame only — logic time of hits and fire never
-    /// depends on graphics. `0` keeps the pass exactly as static as it was.
+    /// Спрайтов на материал, под которые проход резервирует место ПОВЕРХ фиксированных счётов своих систем — пул, из которого рисуются СОБЫТИЙНЫЕ эффекты (`level/effects.rs`). Это весь ответ на «статический проход не может рисовать динамический эффект»: выстрел или взрыв — система, рождённая и убитая внутри кадра, а каждый буфер здесь размерен один раз в [`ParticlePass::create`]; вместо роста буфера посреди кадра проход резервирует фиксированный кусок на материал, который заполняет [`ParticlePass::set_event_sprites`]. Живой список на стороне производителя НЕ ограничен (как и дерево оригинала), поэтому полный пул обрезает спрайты НОВИЧКА только в этом кадре — логическое время попаданий и огня от графики не зависит. `0` оставляет проход статичным.
     pub dynamic_reserve: usize,
 }
 
-/// Everything needed to draw the systems that share one material.
+/// Всё, что нужно для рисования систем одного материала.
 struct MaterialGroup {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     vertex: wgpu::Buffer,
-    /// CPU-side staging, reused across frames so a frame allocates nothing.
+    /// Буфер на CPU, переиспользуется между кадрами (кадр ничего не аллоцирует).
     vertices: Vec<ParticleVertex>,
-    /// Vertices the buffer was sized for. Particle counts are fixed for a system's whole life (a
-    /// dead particle is reborn in place rather than removed), so this is never exceeded in
-    /// practice; the write path clamps to it anyway rather than trusting that.
+    /// Вершин, под которые размерен буфер: число частиц фиксировано на всю жизнь системы (мёртвая возрождается на месте), поэтому на практике не превышается; запись всё равно клампится, а не доверяет этому.
     capacity: usize,
-    /// How many vertices the last [`ParticlePass::update`] produced for this material.
+    /// Сколько вершин дал этому материалу последний [`ParticlePass::update`].
     live_vertices: usize,
-    /// ...and how many of those came from event effects rather than placed systems.
+    /// ...и сколько из них — от событийных эффектов, а не расставленных систем.
     event_vertices: usize,
 }
 
-/// Everything needed to draw one level's particles.
+/// Всё для рисования частиц одного уровня.
 pub struct ParticlePass {
-    /// Parallel to the materials the pass was created with, so a system's `material` index selects
-    /// its group directly.
+    /// Параллельно материалам, с которыми создан проход: индекс `material` системы выбирает группу напрямую.
     groups: Vec<MaterialGroup>,
     systems: Vec<ParticleSimulation>,
-    /// This frame's EVENT-effect sprites per material index, set from outside by
-    /// [`Self::set_event_sprites`] and consumed by [`Self::update`]. Kept rather than uploaded on
-    /// the spot because this type never sees a `queue` outside `update`, the same "caller sets,
-    /// render uploads" contract every other mutable pass in this renderer follows.
+    /// Спрайты СОБЫТИЙНЫХ эффектов этого кадра по индексу материала: ставит снаружи [`Self::set_event_sprites`], расходует [`Self::update`]. Не заливается сразу: тип видит `queue` только внутри `update` (контракт «вызывающий кладёт, рендер заливает» всех изменяемых проходов).
     pending_events: Vec<(usize, Vec<ParticleSprite>)>,
 }
 
 impl ParticlePass {
-    /// Builds the pass for a level's particle systems.
-    ///
-    /// Depth is tested but never written: these are blended sprites, and one that wrote depth would
-    /// punch a hole in everything drawn after it. The halo pass does the same.
+    /// Строит проход для систем частиц уровня. Глубина тестируется, но не пишется: смешиваемые спрайты, а пишущий глубину пробил бы дыру во всём, что рисуется после (так же у прохода ореолов).
     pub fn create(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -330,10 +261,7 @@ impl ParticlePass {
                 },
             ],
         });
-        // `clampmap`, not `map`: every particle material addresses its texture clamped, and here it
-        // is load-bearing rather than cosmetic -- the sprite textures are 2x2 atlases and a
-        // particle samples one quadrant of one, so repeat addressing would bleed the opposite
-        // quadrant into the quad's edge texels.
+        // `clampmap`, не `map`: все материалы частиц адресуют текстуру с зажимом, и здесь это существенно: текстуры спрайтов — атласы 2x2, частица сэмплирует один квадрант, а повтор подмешал бы противоположный квадрант в краевые тексели квада.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("particle sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -382,21 +310,12 @@ impl ParticlePass {
         }
     }
 
-    /// Records this frame's EVENT-effect sprites (`level::effects::EffectManager::sprites_by_material`),
-    /// already grouped by material INDEX into the list this pass was created with.
-    ///
-    /// Replaces whatever the previous call left: an event effect that stopped simply stops
-    /// appearing here, which is what makes a manager that owns the lifetimes and a pass that owns
-    /// the buffers agree without either of them holding the other's state. A group index the pass
-    /// does not have is dropped by [`Self::update`] rather than panicked on, the same way an
-    /// out-of-range static system's is.
+    /// Записывает спрайты СОБЫТИЙНЫХ эффектов этого кадра (`level::effects::EffectManager::sprites_by_material`), уже сгруппированные по ИНДЕКСУ материала списка, с которым создан проход. Заменяет оставленное прошлым вызовом: событийный эффект, который прекратился, просто перестаёт сюда приходить — менеджер владеет временем жизни, проход владеет буферами, и никто не держит чужое состояние. Индекс группы, которого в проходе нет, [`Self::update`] отбрасывает, а не паникует (как вне диапазона статическую систему).
     pub fn set_event_sprites(&mut self, sprites: Vec<(usize, Vec<ParticleSprite>)>) {
         self.pending_events = sprites;
     }
 
-    /// How many sprites the last [`Self::update`] drew that came from event effects rather than
-    /// from the level's own placements. Diagnostic and test seam: this is the number that says a
-    /// shot or an explosion actually reached the screen.
+    /// Сколько спрайтов последнего [`Self::update`] пришло от событийных эффектов, а не от размещений уровня; шов тестов: это число говорит, что выстрел или взрыв дошёл до экрана.
     #[must_use]
     pub fn event_sprites(&self) -> usize {
         self.groups
@@ -406,7 +325,7 @@ impl ParticlePass {
             / VERTICES_PER_SPRITE
     }
 
-    /// How many systems this level placed.
+    /// Сколько систем расставил уровень.
     #[must_use]
     pub fn len(&self) -> usize {
         self.systems.len()
@@ -417,8 +336,7 @@ impl ParticlePass {
         self.systems.is_empty()
     }
 
-    /// How many sprites the last [`Self::update`] wrote. Diagnostic: this is what tells a test that
-    /// the simulations are still producing particles rather than having quietly emptied themselves.
+    /// Сколько спрайтов записал последний [`Self::update`]; тест видит, что симуляции всё ещё рождают частицы, а не тихо опустели.
     #[must_use]
     pub fn drawn_sprites(&self) -> usize {
         self.groups
@@ -427,36 +345,20 @@ impl ParticlePass {
             .sum()
     }
 
-    /// Advances every system to `now`, rebuilds its billboards for the current camera and uploads
-    /// them.
+    /// Продвигает каждую систему до `now`, пересобирает её билборды под текущую камеру и загружает.
     ///
-    /// **Nothing here is sorted, and that is deliberate.** The original fills its vertex buffer in
-    /// particle index order (`0x4D7860` writes at `index * 6`) and draws its systems in the order
-    /// the level placed them; there is no depth sort within a system and none between systems. For
-    /// `fire` and `fire_fly` the blend is additive and therefore commutative, so order provably
-    /// cannot matter; for the smokes it is an ordinary alpha blend and the original simply does not
-    /// care. Adding a sort would look different from the game.
+    /// Ничего не сортируется, и это нарочно: оригинал заполняет вершинный буфер в порядке индекса частицы (`0x4D7860` пишет по `index * 6`) и рисует системы в порядке размещения уровня; ни внутри системы, ни между системами глубинной сортировки нет. У `fire` и `fire_fly` blend аддитивный, коммутативный — порядок не может влиять; у дымов — обычный alpha blend, оригинал порядок не заботит. Сортировка выглядела бы иначе, чем в игре.
     ///
-    /// The one ordering difference from the original is grouping, not sorting: systems sharing a
-    /// material are drawn together rather than strictly interleaved in placement order. Placement
-    /// order is preserved WITHIN a material, so the difference can only show where two systems of
-    /// DIFFERENT materials overlap on screen and at least one is alpha-blended -- i.e. only around
-    /// the corpus's five `heavy_smoke`/`vapour`/`smoke` placements (of 11 in all). It is accepted because the
-    /// alternative is a pipeline switch and a draw call per placement, to reproduce an order the
-    /// original never chose deliberately either.
+    /// Единственное отличие порядка — группировка, не сортировка: системы одного материала рисуются вместе, а не строго вперемешку в порядке размещения. Порядок размещения сохраняется ВНУТРИ материала, поэтому разница видна лишь там, где на экране перекрываются системы РАЗНЫХ материалов и хотя бы одна alpha-смешиваемая — вокруг пяти размещений корпуса `heavy_smoke`/`vapour`/`smoke` (из 11). Принято: альтернатива — переключение пайплайна и draw на каждое размещение ради порядка, которого и оригинал не выбирал нарочно.
     pub fn update(&mut self, queue: &wgpu::Queue, right: [f32; 3], up: [f32; 3], now: f32) {
         for group in &mut self.groups {
             group.vertices.clear();
         }
         for simulation in &mut self.systems {
-            // `update` then `sprites`: the two halves are separate in the original too, and
-            // skipping the first would freeze `FlySystem` outright -- its `sprites` takes no time
-            // argument, so its whole animation lives in the update.
+            // `update`, затем `sprites`: две половины раздельны и в оригинале; пропуск первой заморозил бы `FlySystem` целиком — его `sprites` не принимает время, вся анимация в update.
             simulation.system.update(now);
             let Some(group) = self.groups.get_mut(simulation.material) else {
-                // Unreachable for a validated level (`PreparedLevel::validate` rejects an
-                // out-of-range material index); skipped rather than panicked on because this crate
-                // stays panic-free on data paths.
+                // Недостижимо для проверенного уровня (`PreparedLevel::validate` отвергает индекс материала вне диапазона); пропускаем, а не паникуем: крейт на путях данных без паник.
                 continue;
             };
             for sprite in simulation.system.sprites(now) {
@@ -469,9 +371,7 @@ impl ParticlePass {
         for group in &mut self.groups {
             group.event_vertices = 0;
         }
-        // The event effects go in AFTER the level's own systems, so a full buffer clips the
-        // newcomer rather than the placement that was already on screen -- and within a material
-        // they keep the manager's own order, which is the order the effects were born in.
+        // Событийные эффекты идут ПОСЛЕ систем самого уровня: полный буфер обрезает новичка, а не размещение, уже бывшее на экране; внутри материала сохраняется порядок менеджера (порядок рождения).
         for (material, sprites) in &self.pending_events {
             let Some(group) = self.groups.get_mut(*material) else {
                 continue;
@@ -492,7 +392,7 @@ impl ParticlePass {
         }
     }
 
-    /// Draws whatever the last [`Self::update`] produced, one draw call per material.
+    /// Рисует результат последнего [`Self::update`], один draw на материал.
     pub fn draw<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
@@ -513,8 +413,7 @@ impl ParticlePass {
     }
 }
 
-/// The per-material half of [`ParticlePass::create`]'s arguments, grouped so the constructor below
-/// keeps a readable signature.
+/// Часть аргументов [`ParticlePass::create`] на материал, сгруппированная ради читаемой сигнатуры конструктора.
 struct MaterialGroupSetup<'a> {
     material: &'a ParticleMaterialSetup<'a>,
     color_format: wgpu::TextureFormat,
@@ -549,7 +448,6 @@ impl MaterialGroup {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            // Gamma-encoded bytes kept raw, matching every other texture in this renderer.
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
@@ -577,7 +475,7 @@ impl MaterialGroup {
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("particle material {}", material.name)),
             contents: bytemuck::bytes_of(&MaterialUniform {
-                // `-1.0` disables the test, the same convention `base_texture.wgsl` uses.
+                // `-1.0` выключает тест (как в `base_texture.wgsl`).
                 alpha_ref: [material.alpha_test.unwrap_or(-1.0), 0.0, 0.0, 0.0],
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
@@ -629,7 +527,7 @@ impl MaterialGroup {
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
-                // A camera-facing quad has no meaningful winding to cull by.
+                // У квада, обращённого к камере, нет осмысленного обхода для отсечения.
                 cull_mode: None,
                 ..Default::default()
             },
@@ -675,16 +573,14 @@ mod tests {
         }
     }
 
-    /// The quad is two triangles over the camera's own axes, with the half-edges the original
-    /// scales by: `size * SPRITE_SCALE` along each.
+    /// Квад — два треугольника по осям камеры с полурёбрами, которые оригинал масштабирует: `size * SPRITE_SCALE` вдоль каждого.
     #[test]
     fn a_sprite_becomes_six_vertices_on_the_camera_axes() {
         let vertices = sprite_vertices(&sprite(), [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
         let extent = 0.5 * SPRITE_SCALE;
 
         assert_eq!(vertices.len(), 6);
-        // 0 left-top, 1 right-top, 2 right-bottom, 5 left-bottom; 3 and 4 repeat 0 and 2 to close
-        // the second triangle, which is what makes this a triangle LIST with no index buffer.
+        // 0 левый-верх, 1 правый-верх, 2 правый-низ, 5 левый-низ; 3 и 4 повторяют 0 и 2, замыкая второй треугольник — это и делает его triangle LIST без индексов.
         assert_eq!(vertices[0].position, [10.0 - extent, 20.0, 30.0 + extent]);
         assert_eq!(vertices[1].position, [10.0 + extent, 20.0, 30.0 + extent]);
         assert_eq!(vertices[2].position, [10.0 + extent, 20.0, 30.0 - extent]);
@@ -692,7 +588,7 @@ mod tests {
         assert_eq!(vertices[4].position, vertices[2].position);
         assert_eq!(vertices[5].position, [10.0 - extent, 20.0, 30.0 - extent]);
 
-        // The quad is centred on the particle: the six corners average back to its position.
+        // Квад центрирован на частице: шесть углов в среднем дают её позицию.
         let mean = vertices.iter().fold([0.0f32; 3], |acc, vertex| {
             [
                 acc[0] + vertex.position[0] / 6.0,
@@ -705,29 +601,26 @@ mod tests {
         }
     }
 
-    /// The billboard follows whatever axes it is handed -- a tilted camera tilts the quad, which is
-    /// the whole point of rebuilding it every frame.
+    /// Билборд следует переданным осям: наклонённая камера наклоняет квад — ради этого его и пересобирают каждый кадр.
     #[test]
     fn the_quad_lies_in_the_plane_of_the_axes_it_is_given() {
         let right = [0.0, 1.0, 0.0];
         let up = [0.0, 0.0, 1.0];
         let vertices = sprite_vertices(&sprite(), right, up);
         let extent = 0.5 * SPRITE_SCALE;
-        // With right = +Y the quad no longer spans X at all, and spans Y instead.
+        // При right = +Y квад вообще не покрывает X, а покрывает Y.
         assert_eq!(vertices[1].position, [10.0, 20.0 + extent, 30.0 + extent]);
         assert_eq!(vertices[5].position, [10.0, 20.0 - extent, 30.0 - extent]);
     }
 
-    /// Декаль (`MarkEffect`) игнорирует камеру и лежит на ЗЕМЛЕ -- базис квада
-    /// (+X, +Y), z всех вершин равен z центра.
+    /// Декаль (`MarkEffect`) игнорирует камеру и лежит на ЗЕМЛЕ: базис квада (+X, +Y), z всех вершин равен z центра.
     #[test]
     fn a_ground_flat_sprite_ignores_the_camera_and_lies_on_the_ground_plane() {
         let mut sprite = sprite();
         sprite.orientation = SpriteOrientation::GroundFlat;
-        // Глазная доводка 10.09: декаль НЕ умножается на камерный SPRITE_SCALE — её Radius
-        // из данных уже мировые единицы (blackmark Radius=1.0 ≈ гекс).
+        // Декаль НЕ умножается на камерный SPRITE_SCALE: её Radius из данных — уже мировые единицы (blackmark Radius=1.0 ≈ гекс).
         let extent = 0.5;
-        // Камера «повёрнута» -- билборд бы лёг по ней, декаль нет.
+        // Камера «повёрнута» — билборд лёг бы по ней, декаль нет.
         let vertices = sprite_vertices(&sprite, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
         for vertex in &vertices {
             assert_eq!(vertex.position[2], 30.0, "z не меняется: {vertex:?}");
@@ -745,10 +638,7 @@ mod tests {
         assert_eq!(vertices[5].position, [10.0 - extent, 20.0 - extent, 30.0]);
     }
 
-    /// Тело рендера прочитано (`sub_4DE0F0`): квад `Segment` — трапеция вдоль оси,
-    /// поперечина = `cross(axis, МИРОВОЙ up)` — строго горизонтальна (y-смещений нет при
-    /// горизонтальной оси), ПОЛУширины концов: голова `width_first`, хвост `width_second`
-    /// (полная ширина = 2W). Камера в построении не участвует вовсе.
+    /// Тело рендера прочитано (`sub_4DE0F0`): квад `Segment` — трапеция вдоль оси, поперечина = `cross(axis, МИРОВОЙ up)` строго горизонтальна (y-смещений нет при горизонтальной оси), ПОЛУширины концов: голова `width_first`, хвост `width_second` (полная ширина = 2W). Камера в построении не участвует.
     #[test]
     fn a_segment_sprite_is_a_trapezoid_across_the_world_up_not_the_camera() {
         let mut sprite = sprite();
@@ -761,14 +651,12 @@ mod tests {
         // Камера «повёрнута» — билборд лёг бы по ней, трассер нет.
         let vertices = sprite_vertices(&sprite, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
 
-        // side = cross((1,0,0),(0,1,0)) = (0,0,1): поперечина по Z, y-смещений нет,
-        // вертикальная лента.
+        // side = cross((1,0,0),(0,1,0)) = (0,0,1): поперечина по Z, y-смещений нет, лента вертикальна.
         let heads: Vec<_> = vertices.iter().filter(|v| v.position[0] > 10.5).collect();
         let tails: Vec<_> = vertices.iter().filter(|v| v.position[0] < 9.5).collect();
         assert_eq!(heads.len(), 3, "три вершины головного конца");
         assert_eq!(tails.len(), 3, "три вершины хвостового конца");
-        // Голова на x = 11 = 10 + length/2, полуширина 0.05 (полная 2*0.05 = 0.1);
-        // хвост на x = 9, полуширина 0.08.
+        // Голова на x = 11 = 10 + length/2, полуширина 0.05 (полная 2*0.05 = 0.1); хвост на x = 9, полуширина 0.08.
         for vertex in &heads {
             assert_eq!(
                 vertex.position[1], 20.0,
@@ -796,8 +684,7 @@ mod tests {
         assert!(heads.iter().any(|v| v.position[2] < 30.0));
         assert!(tails.iter().any(|v| v.position[2] > 30.0));
         assert!(tails.iter().any(|v| v.position[2] < 30.0));
-        // UV приклеены к штриху: у ГОЛОВЫ u=0, у ХВОСТА u=1 (`sub_4DEB20`; прежняя
-        // зеркальная ориентация снята).
+        // UV приклеены к штриху: у ГОЛОВЫ u=0, у ХВОСТА u=1 (`sub_4DEB20`).
         for vertex in &heads {
             assert_eq!(vertex.uv[0], sprite.uv[0], "голова u=0: {vertex:?}");
         }
@@ -806,10 +693,7 @@ mod tests {
         }
     }
 
-    /// Вырождение `axis ∥ мировому up` (вертикальный выстрел): у оригинала квад честно
-    /// схлопывается в линию (perp = 0); порт рисует фолбэк-поперечину от +X —
-    /// cross((0,1,0),(1,0,0)) = (0,0,−1), вершины конечны, квад по-прежнему вытянут вдоль
-    /// оси. Расхождение записано в `oracle/KNOWN_DIVERGENCES.md`.
+    /// Вырождение `axis ∥ мировому up` (вертикальный выстрел): у оригинала квад схлопывается в линию (perp = 0); ОТСТУПЛЕНИЕ: порт рисует запасную поперечину от +X — cross((0,1,0),(1,0,0)) = (0,0,−1), вершины конечны, квад вытянут вдоль оси (`oracle/KNOWN_DIVERGENCES.md`).
     #[test]
     fn a_segment_parallel_to_the_world_up_falls_back_without_nan() {
         let mut sprite = sprite();
@@ -825,14 +709,12 @@ mod tests {
                 assert!(component.is_finite(), "фолбэк без NaN: {vertex:?}");
             }
         }
-        // Фолбэк-поперечина по Z (±полуширина), вдоль оси — по Y: хвост y=19, голова y=21.
+        // Запасная поперечина по Z (±полуширина), вдоль оси — по Y: хвост y=19, голова y=21.
         assert_eq!(vertices[0].position, [10.0, 19.0, 30.0 - 0.08]);
         assert_eq!(vertices[2].position, [10.0, 21.0, 30.0 + 0.05]);
     }
 
-    /// `rgbGen vertex` / `alphaGen vertex` read the colour off the vertex, and the original writes
-    /// the SAME packed colour into all six -- a quad with colour on only the first vertex would be
-    /// interpolated into a gradient across the sprite.
+    /// `rgbGen vertex` / `alphaGen vertex` читают цвет с вершины, и оригинал пишет ОДИН упакованный цвет во все шесть: цвет только на первой вершине интерполировался бы градиентом по спрайту.
     #[test]
     fn every_vertex_of_a_quad_carries_the_particles_colour() {
         let sprite = sprite();
@@ -842,8 +724,7 @@ mod tests {
         }
     }
 
-    /// The UVs pair with the corners: `(u0,v0)` at the top-left corner and so on around the quad,
-    /// with 3 and 4 repeating 0 and 2 exactly as the positions do.
+    /// UV парны углам: `(u0,v0)` в левом-верхнем и далее по кругу, 3 и 4 повторяют 0 и 2 как позиции.
     #[test]
     fn the_uv_rectangle_maps_onto_the_corners_in_the_originals_order() {
         let sprite = sprite();
@@ -856,8 +737,7 @@ mod tests {
         );
     }
 
-    /// A zero-size particle still produces six vertices, all at its position: the pass must not
-    /// special-case it, because the count of vertices is what the draw call is derived from.
+    /// Частица нулевого размера всё равно даёт шесть вершин в своей позиции: проход не должен её особо обрабатывать — число вершин определяет draw.
     #[test]
     fn a_zero_size_particle_degenerates_rather_than_disappearing() {
         let mut sprite = sprite();
@@ -868,8 +748,7 @@ mod tests {
         }
     }
 
-    /// The vertex struct is what the pipeline's `array_stride` and `vertex_attr_array` claim it is;
-    /// a padded or reordered struct would silently shear every quad.
+    /// Вершинная структура совпадает с `array_stride` и `vertex_attr_array` пайплайна; дополненная или переставленная перекосила бы каждый квад.
     #[test]
     fn the_vertex_layout_is_tightly_packed() {
         assert_eq!(std::mem::size_of::<ParticleVertex>(), 9 * 4);

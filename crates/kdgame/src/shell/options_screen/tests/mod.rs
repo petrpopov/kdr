@@ -3,8 +3,7 @@ use crate::core::config::testing::ScratchConfigDir;
 use crate::core::config::Setting;
 use std::path::PathBuf;
 
-/// The shipped-data harness the neighbouring `shell::scenes` tests use: skip cleanly when the
-/// proprietary tree is not mounted, but do NOT let a present-but-broken tree pass silently.
+/// Стенд с шипнутыми данными, как у соседних тестов `shell::scenes`: чисто пропускается, когда проприетарное дерево не смонтировано, но битое дерево молча не проходит.
 fn open_mode(mode: OptionsMode, config: &SystemConfig) -> Option<OptionsScreenView> {
     let base = crate::test_support::paths::game_dir();
     if !base.exists() {
@@ -34,7 +33,7 @@ fn control(view: &OptionsScreenView, rec: usize) -> Rect {
         .rect
 }
 
-/// Press and release in the same spot — one whole click.
+/// Нажатие и отпускание в одной точке — один целый клик.
 fn click(
     view: &mut OptionsScreenView,
     x: i32,
@@ -50,9 +49,8 @@ fn centre(rect: Rect) -> (i32, i32) {
     ((rect.l + rect.r) / 2, (rect.t + rect.b) / 2)
 }
 
-// -- 1. The layout ---------------------------------------------------------------------------
 
-/// Ten buttons and exactly 25 controls, whose records are `0..25` with no gap and no repeat.
+/// Десять кнопок и ровно 25 контролов, записи `0..25` без пропусков и повторов.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_tables_build_ten_buttons_and_all_twenty_five_controls() {
@@ -73,22 +71,17 @@ fn the_shipped_tables_build_ten_buttons_and_all_twenty_five_controls() {
     recs.sort_unstable();
     assert_eq!(recs, (0..25).collect::<Vec<usize>>());
 
-    // ⚠️ The two rows that are the easiest to swap: `System/path` is record 3 and
-    // `System/hexgrid` is record 4, not the other way round.
+    // Легче всего перепутать: `System/path` — запись 3, `System/hexgrid` — запись 4, а не наоборот.
     assert_eq!(SETTINGS[3].widget, "path");
     assert_eq!(SETTINGS[4].widget, "hexgrid");
     assert_ne!(control(&view, 3), control(&view, 4));
-    // `path` sits BELOW `hexgrid` on the shipped page (139 vs 91), which is what pins the pair.
+    // `path` стоит НИЖЕ `hexgrid` на шипнутой странице (139 против 91) — это закрепляет пару.
     assert_eq!(control(&view, 4).t, 91 + view.offset.1);
     assert_eq!(control(&view, 3).t, 139 + view.offset.1);
 }
 
-// -- 2. Geometry, in exact numbers ------------------------------------------------------------
 
-/// W2: звуки кнопок диалога опций. Шипнутый `OptionsScreen.txt` несёт ТОЛЬКО колонку
-/// `button_sound_pushed` — наведение и отпускание молчат (слоты selected/normal пусты, у
-/// оригинала это NULL-слоты), нажатие играет именованный блок. Это данные, а не умолчание
-/// кода: маппинг веток A/B/C — в `shell::scenes` (разведка R2a).
+/// Звуки кнопок диалога опций. Шипнутый `OptionsScreen.txt` несёт ТОЛЬКО колонку `button_sound_pushed`: наведение и отпускание молчат (слоты selected/normal пусты, у оригинала NULL-слоты), нажатие играет именованный блок — данные, не умолчание кода (ветки A/B/C — `shell::scenes`, разведка R2a).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn widget_sounds_of_the_dialog_follow_the_pushed_column() {
@@ -132,23 +125,22 @@ fn the_dialog_is_centred_and_its_ok_button_lands_where_the_table_plus_the_offset
     let Some(view) = open_mode(OptionsMode::Options, &config) else {
         return;
     };
-    // (800 - 471) / 2 = 164, (600 - 420) / 2 = 90 -- computed, not hard-coded, in `open`.
+    // (800 - 471) / 2 = 164, (600 - 420) / 2 = 90 — считается в `open`, не зашито.
     assert_eq!(view.offset, (164, 90));
     assert_eq!(button(&view, "ok"), Rect::new(282, 468, 373, 506));
     assert_eq!(button(&view, "ok").l, 118 + 164);
     assert_eq!(button(&view, "ok").r, 209 + 164);
-    // The gamma slider, the one every numeric test below drags.
+    // Ползунок гаммы — тот, который тянут все числовые тесты ниже.
     assert_eq!(control(&view, 7), Rect::new(436, 421, 566, 435));
     assert_eq!(control(&view, 7).w(), 130);
 }
 
-// -- 3. Visibility per mode, both sides -------------------------------------------------------
 
-/// `ok` and `back` are the SAME rectangle; the mode decides which one the click reaches.
+/// `ok` и `back` — ОДИН прямоугольник; режим решает, до какой из кнопок дойдёт клик.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shared_rectangle_belongs_to_ok_in_mode_zero_and_to_back_in_mode_one() {
-    // This test presses `ok`, and `ok` writes a file -- see [`ScratchConfigDir`].
+    // Тест жмёт `ok`, а `ok` пишет файл ([`ScratchConfigDir`]).
     let _scratch = ScratchConfigDir::new("shared-rect");
     let config = SystemConfig::default();
     let Some(view) = open_mode(OptionsMode::Options, &config) else {
@@ -157,7 +149,7 @@ fn the_shared_rectangle_belongs_to_ok_in_mode_zero_and_to_back_in_mode_one() {
     assert_eq!(button(&view, "ok"), button(&view, "back"));
     assert_eq!(button(&view, "cancel"), button(&view, "exit"));
 
-    // Mode 0: the click is `ok` -- it applies and closes.
+    // Режим 0: клик — `ok`, применяет и закрывает.
     let mut config = SystemConfig::default();
     let mut view = open_mode(OptionsMode::Options, &config).expect("mounted above");
     let (x, y) = centre(button(&view, "ok"));
@@ -170,7 +162,7 @@ fn the_shared_rectangle_belongs_to_ok_in_mode_zero_and_to_back_in_mode_one() {
     );
     assert_eq!(config.get_str("game.marks_on_walls"), Some("0"));
 
-    // Mode 1 ON THE TIP PAGE: the very same pixel is `back` -- it closes WITHOUT applying.
+    // Режим 1 НА СТРАНИЦЕ ПОДСКАЗКИ: тот же пиксель — `back`, закрывает БЕЗ применения.
     let mut config = SystemConfig::default();
     let mut view = open_mode(OptionsMode::InGame, &config).expect("mounted above");
     assert_eq!(view.active, Panel::Tip, "mode 1 opens on the tip page");
@@ -182,12 +174,12 @@ fn the_shared_rectangle_belongs_to_ok_in_mode_zero_and_to_back_in_mode_one() {
         "`back` is controller->slot1() alone -- it never runs Apply"
     );
 
-    // And the save/load strips are dead in mode 0, live in mode 1.
+    // Полосы сохранения/загрузки мертвы в режиме 0 и живы в режиме 1.
     assert!(!button_visible(OptionsMode::Options, Panel::Video, "save"));
     assert!(!button_visible(OptionsMode::Options, Panel::Video, "load"));
     assert!(button_visible(OptionsMode::InGame, Panel::Tip, "save"));
     assert!(button_visible(OptionsMode::InGame, Panel::Tip, "load"));
-    // Mode 2 hides the tabs and keeps ok/cancel.
+    // Режим 2 прячет вкладки и оставляет ok/cancel.
     assert!(!button_visible(
         OptionsMode::LoadOnly,
         Panel::SaveLoad,
@@ -197,15 +189,7 @@ fn the_shared_rectangle_belongs_to_ok_in_mode_zero_and_to_back_in_mode_one() {
     assert!(button_visible(OptionsMode::Options, Panel::Video, "video"));
 }
 
-/// Mode 1's own button set ON THE TIP PAGE, by CLICKING rather than by asking
-/// [`button_visible`]: `back` and `exit` answer, `save`/`load` open the save-slot panel
-/// and the
-/// `ok`/`cancel` pair that shares their rectangles cannot be reached while the tip page is up.
-///
-/// ⚠️ "while the tip page is up" is the whole point — see
-/// [`the_ingame_bottom_pair_follows_the_panel`]. This test used to claim the pair was
-/// unreachable in mode 1 *at all*, and that claim is what made a settings change made in the
-/// in-game menu impossible to apply.
+/// Набор кнопок режима 1 НА СТРАНИЦЕ ПОДСКАЗКИ — кликом, а не вопросом [`button_visible`]: отвечают `back` и `exit`, `save`/`load` открывают панель слотов, а пара `ok`/`cancel` с теми же прямоугольниками недостижима, пока открыта страница подсказки ([`the_ingame_bottom_pair_follows_the_panel`]). Прежний тест утверждал, что пара недостижима в режиме 1 ВООБЩЕ, из-за чего изменение настроек во внутриигровом меню нельзя было применить.
 ///
 /// [`the_ingame_bottom_pair_follows_the_panel`]: tests::the_ingame_bottom_pair_follows_the_panel
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -215,12 +199,11 @@ fn in_the_ingame_mode_the_four_level_buttons_are_live_and_ok_cancel_are_not() {
     let Some(mut view) = open_mode(OptionsMode::InGame, &config) else {
         return;
     };
-    // `back` -- the dialog is finished, and nothing was applied.
+    // `back` — диалог завершён, ничего не применено.
     let (x, y) = centre(button(&view, "back"));
     assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
 
-    // `exit` -- the host is asked to put the question up. NOT `Close`: answering `Close` here
-    // would silently turn "leave the game" into "go back to the level".
+    // `exit` — хозяина просят поднять вопрос. НЕ `Close`: он молча превратил бы «выйти из игры» в «вернуться на уровень».
     let mut view = open_mode(OptionsMode::InGame, &config).expect("mounted above");
     let (x, y) = centre(button(&view, "exit"));
     assert_eq!(
@@ -233,10 +216,7 @@ fn in_the_ingame_mode_the_four_level_buttons_are_live_and_ok_cancel_are_not() {
         "`exit` must never close the dialog on its own"
     );
 
-    // `save` and `load` are on screen (mode 1 shows them) and each OPENS the save-slot
-    // panel in its own strategy (KDR-147 P9 волна 3 ≙ `setStrategy(1)`/`(2)`); the
-    // host re-reads the slot rows on the returned `SaveLoadOpened`. `ok` with nothing
-    // selected refuses on the panel (≙ `sub_47E850`'s «пустое имя → отказ»).
+    // `save` и `load` на экране (режим 1 их показывает), каждая ОТКРЫВАЕТ панель слотов в своей стратегии (KDR-147 P9 волна 3 ≙ `setStrategy(1)`/`(2)`); хозяин перечитывает строки слотов по возвращённому `SaveLoadOpened`. `ok` без выбора отказывает на панели (≙ `sub_47E850`, «пустое имя → отказ»).
     for (name, strategy) in [
         ("save", SaveLoadStrategy::Save),
         ("load", SaveLoadStrategy::Load),
@@ -264,9 +244,7 @@ fn in_the_ingame_mode_the_four_level_buttons_are_live_and_ok_cancel_are_not() {
         assert_eq!(view.saveload_error(), Some("Слот не выбран."), "{name}");
     }
 
-    // The other side: while the TIP page is up, `ok` and `cancel` share their rectangles with
-    // `back`/`exit` and lose -- clicking `cancel`'s rectangle hit `exit` above, and staging a
-    // record then clicking `ok`'s rectangle applies NOTHING.
+    // Обратная сторона: пока открыта страница подсказки, `ok` и `cancel` делят прямоугольники с `back`/`exit` и проигрывают — клик в прямоугольник `cancel` попадал в `exit`, а клик в `ok` после правки записи не применял ничего.
     assert_eq!(view.active, Panel::Tip);
     view.set_value(0, 0.0, &config);
     let mut config = SystemConfig::default();
@@ -281,30 +259,22 @@ fn in_the_ingame_mode_the_four_level_buttons_are_live_and_ok_cancel_are_not() {
     assert!(!button_visible(OptionsMode::InGame, Panel::Tip, "cancel"));
 }
 
-/// ⛔ **THE GATE OF THIS FIX.** Measured on the running original: in the in-game menu the bottom
-/// pair follows the PANEL. On the tip page it is `НАЗАД`/`ВЫХОД`; click any of the four tabs and
-/// the very same two rectangles become `ОК`/`ОТМЕНА`, and `ОК` there really does write the
-/// settings.
-///
-/// Before this, the port kept `back`/`exit` for the whole of mode 1, so a hidden-movement
-/// checkbox changed mid-level could not be applied by any click that existed — which is exactly
-/// what a live run found. The click path is exercised end to end (tab, checkbox, `ok`) rather
-/// than asking [`button_visible`], because the defect was in what the CLICK reached.
+/// ВОРОТА ЭТОЙ ПРАВКИ. Замер на работающем оригинале: во внутриигровом меню нижняя пара следует за ПАНЕЛЬЮ. На странице подсказки это `НАЗАД`/`ВЫХОД`; клик по любой из четырёх вкладок превращает те же два прямоугольника в `ОК`/`ОТМЕНА`, и `ОК` там реально пишет настройки. Раньше порт держал `back`/`exit` на весь режим 1, и чекбокс скрытого хода, изменённый посреди уровня, не применялся никаким кликом — это нашёл живой прогон. Путь клика проходит целиком (вкладка, чекбокс, `ok`), а не через [`button_visible`]: дефект был в том, до чего доходит КЛИК.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ingame_bottom_pair_follows_the_panel() {
-    // `ok` writes a file -- see [`ScratchConfigDir`].
+    // `ok` пишет файл ([`ScratchConfigDir`]).
     let _scratch = ScratchConfigDir::new("ingame-pair");
     let mut config = SystemConfig::default();
     let Some(mut view) = open_mode(OptionsMode::InGame, &config) else {
         return;
     };
 
-    // The tip page: the level pair, not the settings pair.
+    // Страница подсказки: пара уровня, не пара настроек.
     assert!(button_visible(OptionsMode::InGame, Panel::Tip, "back"));
     assert!(!button_visible(OptionsMode::InGame, Panel::Tip, "ok"));
 
-    // Click the `camera` tab -- the pair swaps over, on every one of the four tabs.
+    // Клик по вкладке `camera` — пара меняется на каждой из четырёх вкладок.
     let (tab_x, tab_y) = centre(button(&view, "camera"));
     click(&mut view, tab_x, tab_y, &mut config);
     assert_eq!(view.active, Panel::Camera);
@@ -319,7 +289,7 @@ fn the_ingame_bottom_pair_follows_the_panel() {
         );
     }
 
-    // Uncheck "show the enemy's moves" (rec 15) and press `ok` -- the key must reach the config.
+    // Снять «показывать ходы врага» (rec 15) и нажать `ok` — ключ обязан дойти до конфига.
     const ENEMY_MOVE_REC: usize = 15;
     let (check_x, check_y) = centre(control(&view, ENEMY_MOVE_REC));
     click(&mut view, check_x, check_y, &mut config);
@@ -336,13 +306,12 @@ fn the_ingame_bottom_pair_follows_the_panel() {
         Some("0"),
         "⛔ THE DEFECT: `ok` on a tab of the in-game menu must reach the settings"
     );
-    // ...and having applied, mode 1 is back on the tip page, so the pair swaps back.
+    // ...применив, режим 1 возвращается на страницу подсказки, пара меняется обратно.
     assert_eq!(view.active, Panel::Tip);
     assert!(button_visible(OptionsMode::InGame, view.active, "back"));
 }
 
-/// Mode 1 opens on `TipOfTheDay`, and that panel is a real sheet carrying a real shipped hint —
-/// the DRAWING of it is `crate::level::scene`'s, but the content is decided here.
+/// Режим 1 открывается на `TipOfTheDay`: это настоящий лист с настоящей шипнутой подсказкой — РИСУЕТ его `crate::level::scene`, а содержимое решается здесь.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ingame_mode_opens_on_a_tip_panel_carrying_the_first_shipped_hint() {
@@ -359,20 +328,20 @@ fn the_ingame_mode_opens_on_a_tip_panel_carrying_the_first_shipped_hint() {
     };
     assert_eq!(style.font, "mila_s");
     assert_eq!(style.color, 65280);
-    // ⚠️ [ВЫВОД ПОРТА] the FIRST tip -- see `TIP_INDEX`.
+    // [ВЫВОД ПОРТА] ПЕРВАЯ подсказка (`TIP_INDEX`).
     assert_eq!(TIP_INDEX, 0);
     assert!(style.text.starts_with("Если ваш персонаж"));
     assert_ne!(
         style.text, "tip of the day",
         "the authored placeholder must have been overwritten"
     );
-    // The tip box is `65,78,407,366`, which is NOT the page sheet `55,78,417,366`.
+    // Коробка подсказки `65,78,407,366`, а НЕ лист страницы `55,78,417,366`.
     assert_eq!(tip.sheet.bounds(), (55, 78, 417, 366));
-    // ...and every face the panel names is offered to a host that preloads.
+    // ...и каждая гарнитура панели предлагается хозяину, который предзагружает.
     assert!(view.assets().fonts.contains("mila_s"));
 }
 
-/// A click on `save`'s rectangle in mode 0 must reach nothing at all — it is hidden.
+/// Клик по прямоугольнику `save` в режиме 0 не достигает ничего: кнопка скрыта.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hidden_button_is_not_clickable() {
@@ -384,7 +353,6 @@ fn a_hidden_button_is_not_clickable() {
     assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Idle);
 }
 
-// -- 4. A checkbox ----------------------------------------------------------------------------
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -394,7 +362,7 @@ fn clicking_a_checkbox_flips_the_drawn_state_but_reaches_the_registry_only_on_ok
     let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
         return;
     };
-    // `marks` (rec 0) starts ON: sub_4908A0 registers game.marks_on_walls as 1.
+    // `marks` (rec 0) стартует ВКЛЮЧЁННЫМ: `sub_4908A0` регистрирует game.marks_on_walls как 1.
     assert_eq!(view.values[0], 1.0);
     let (x, y) = centre(control(&view, 0));
     assert_eq!(
@@ -403,15 +371,15 @@ fn clicking_a_checkbox_flips_the_drawn_state_but_reaches_the_registry_only_on_ok
     );
     assert_eq!(view.values[0], 0.0, "the drawn state flipped");
     assert!(view.wrapper.is_dirty(0));
-    // ⛔ Record 0 is NOT one of the five immediate ones, so the config must not know yet.
+    // Запись 0 НЕ из пяти немедленных, конфиг пока не знает.
     assert_eq!(config.get_str("game.marks_on_walls"), None);
 
-    // Releasing must not flip it back.
+    // Отпускание не должно перевернуть обратно.
     view.on_mouse_up(x, y, &mut config);
     assert_eq!(view.values[0], 0.0);
     assert_eq!(config.get_str("game.marks_on_walls"), None);
 
-    // `ok` is what writes it.
+    // Пишет `ok`.
     let (ok_x, ok_y) = centre(button(&view, "ok"));
     assert_eq!(
         click(&mut view, ok_x, ok_y, &mut config),
@@ -420,16 +388,8 @@ fn clicking_a_checkbox_flips_the_drawn_state_but_reaches_the_registry_only_on_ok
     assert_eq!(config.get_str("game.marks_on_walls"), Some("0"));
 }
 
-// -- 5. Dragging stages; only ok and cancel reach the registry ---------------------------------
 
-/// ⛔ **No setter writes the settings registry — not even one of the five ⚡ records.** Their
-/// callee lists (`logic::options`'s module doc) hold a registry READER plus an engine call and
-/// no `sub_48FC80`/`sub_48FFC0` at all: "immediate" is about the ENGINE (`sub_4ACDA0` and
-/// friends), which this port has no counterpart for. So a drag changes nothing outside the
-/// screen, and `ok` is what commits.
-///
-/// The remaining asymmetry between the five and the other twenty is the BACKUP, and it is
-/// observable through `cancel`: gamma's setter takes one, `voices`' does not.
+/// Ни один сеттер не пишет реестр настроек — даже у пяти ⚡ записей. В их списках вызываемого (`logic::options`) читатель реестра плюс вызов движка и ни одного `sub_48FC80`/`sub_48FFC0`: «немедленность» — про ДВИЖОК (`sub_4ACDA0` и родня), у порта аналога нет. Перетаскивание ничего не меняет вне экрана, фиксирует `ok`. Остаётся асимметрия пяти и остальных двадцати — РЕЗЕРВНАЯ КОПИЯ, видимая через `cancel`: сеттер гаммы её берёт, `voices` — нет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_drag_only_stages_and_only_the_immediate_records_take_a_backup() {
@@ -438,7 +398,7 @@ fn a_drag_only_stages_and_only_the_immediate_records_take_a_backup() {
     let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
         return;
     };
-    // gamma, rec 7, one of the five ⚡ records.
+    // Гамма, rec 7, одна из пяти ⚡ записей.
     let rect = control(&view, 7);
     view.on_mouse_down(rect.r - 1, rect.t + 1, &mut config);
     view.on_mouse_up(rect.r - 1, rect.t + 1, &mut config);
@@ -450,25 +410,23 @@ fn a_drag_only_stages_and_only_the_immediate_records_take_a_backup() {
     );
     assert_eq!(config.float("system.video.gamma"), 0.8, "still the default");
 
-    // voices, rec 8, on the Audio page -- not one of the five.
+    // `voices`, rec 8, страница Audio — не из пяти.
     view.active = Panel::Audio;
     let rect = control(&view, 8);
     view.on_mouse_down(rect.r - 1, rect.t + 1, &mut config);
     view.on_mouse_up(rect.r - 1, rect.t + 1, &mut config);
-    // 129/130 = 0.99230766, snapped by the volume step 0.01 down to 0.98999995 -- a volume
-    // slider cannot reach 1.0 from its last pixel, unlike gamma's coarser 0.025 grid.
+    // 129/130 = 0.99230766, шаг громкости 0.01 вниз даёт 0.98999995: ползунок громкости не достигает 1.0 с последнего пикселя, в отличие от более грубой сетки гаммы 0.025.
     assert_eq!(view.values[8], 0.98999995, "the widget moved");
     assert_ne!(view.values[8], 1.0);
     assert_eq!(config.get_str("game.sound.voicesvol"), None);
 
-    // `ok` is the one thing that commits either of them.
+    // `ok` — единственное, что фиксирует любую из них.
     let (x, y) = centre(button(&view, "ok"));
     assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
     assert_eq!(config.float("system.video.gamma"), 3.0);
     assert_eq!(config.int("game.sound.voicesvol"), 98);
 
-    // ...and the other side, on a fresh screen: `cancel` after the same two drags writes gamma
-    // BACK (its setter left a backup) and leaves `voices` untouched (it left none).
+    // ...и обратная сторона на свежем экране: `cancel` после тех же двух перетаскиваний пишет гамму НАЗАД (сеттер оставил копию) и не трогает `voices` (не оставил).
     let mut config = SystemConfig::default();
     let mut view = open_mode(OptionsMode::Options, &config).expect("mounted above");
     let rect = control(&view, 7);
@@ -492,10 +450,8 @@ fn a_drag_only_stages_and_only_the_immediate_records_take_a_backup() {
     );
 }
 
-// -- 6. Pixel -> value, in exact numbers ------------------------------------------------------
 
-/// ⚠️ The formula under test is the port's invention (see [`OptionsScreenView::pixel_to_value`]);
-/// these numbers pin what it computes, not what the original was measured to compute.
+/// Тестируемая формула — выдумка порта ([`OptionsScreenView::pixel_to_value`]); числа закрепляют, что она считает, а не что измерено у оригинала.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_pixel_to_value_map_hits_both_ends_and_quantizes_in_between() {
@@ -511,40 +467,29 @@ fn the_pixel_to_value_map_hits_both_ends_and_quantizes_in_between() {
     let rect = control(&view, 7);
     assert_eq!((rect.l, rect.r), (436, 566));
 
-    // Left edge: 0/130 -> 0.0, and gamma's applier turns that into 0.0.
+    // Левый край: 0/130 -> 0.0, применитель гаммы превращает в 0.0.
     assert_eq!(view.pixel_to_value(index, rect.l), 0.0);
-    // Right edge (the last pixel INSIDE the rectangle): 129/130 = 0.99230766, which the 0.025
-    // step rounds UP to exactly 1.0.
+    // Правый край (последний пиксель ВНУТРИ прямоугольника): 129/130 = 0.99230766, шаг 0.025 округляет ВВЕРХ до ровно 1.0.
     assert_eq!(view.pixel_to_value(index, rect.r - 1), 1.0);
     assert_ne!(view.pixel_to_value(index, rect.r - 1), 0.99230766);
-    // A pixel off the grid: 64/130 = 0.4923077 snaps to 0.5 -- the quantizer is doing work.
+    // Пиксель вне сетки: 64/130 = 0.4923077 привязывается к 0.5 — квантайзер работает.
     assert_eq!(view.pixel_to_value(index, rect.l + 64), 0.5);
     assert_ne!(view.pixel_to_value(index, rect.l + 64), 0.4923077);
     assert_eq!(view.pixel_to_value(index, rect.l + 65), 0.5);
-    // Outside the rectangle the clamp holds both ends.
+    // Вне прямоугольника кламп держит оба конца.
     assert_eq!(view.pixel_to_value(index, rect.l - 50), 0.0);
     assert_eq!(view.pixel_to_value(index, rect.r + 50), 1.0);
 
-    // ...and 0.5 on the gamma slider is what the applier would turn into 1.5 (`0x409FC0`:
-    // p * 3.0). The applier does not RUN yet -- only `ok`/`cancel` run it -- so this asks the
-    // conversion directly rather than looking in the registry.
+    // ...и 0.5 на ползунке гаммы применитель превращает в 1.5 (`0x409FC0`: p * 3.0). Применитель пока не ЗАПУЩЕН (только `ok`/`cancel`), поэтому конверсия спрашивается напрямую, а не из реестра.
     view.on_mouse_down(rect.l + 64, rect.t + 1, &mut config);
     assert_eq!(options::to_config(7, view.values[7]), Setting::Float(1.5));
     assert_eq!(config.get_str("system.video.gamma"), None);
-    // The pixel one to the right of the rectangle is not a hit at all.
+    // Пиксель правее прямоугольника — вообще не попадание.
     assert!(view.hit_control(rect.r, rect.t + 1).is_none());
 }
 
-// -- 6b. The fill width, in exact pixels ------------------------------------------------------
 
-/// ⛔ **`trunc`, never `round`.** The disassembler reads the knob's pixel count as
-/// `0x4BDA1E mulss xmm0,[edi+0x40]; cvttss2si` — a truncation toward zero — and this is the only
-/// place in the whole dialog where that instruction is reproduced at all. Both drawing paths are
-/// pinned, because the two hosts compute the same number in two different ways.
-///
-/// The value is chosen so the two rules DISAGREE: pixel 10 of the 130-px track quantizes to
-/// `0.075` on gamma's `0.025` grid, and `130 * 0.075 = 9.75` — nine columns truncated, ten
-/// rounded. A value that happened to land on a whole pixel would let a rounding version pass.
+/// `trunc`, не `round`: дизассемблер читает число пикселей рукоятки как `0x4BDA1E mulss xmm0,[edi+0x40]; cvttss2si` — усечение к нулю, и единственное место диалога, где эта инструкция воспроизведена. Закреплены оба пути рисования: хосты считают то же число по-разному. Значение выбрано, чтобы правила РАСХОДИЛИСЬ: пиксель 10 из 130 на сетке гаммы `0.025` — `0.075`, `130 * 0.075 = 9.75` — девять колонок усечением, десять округлением; значение на целом пикселе пропустило бы округление.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_slider_fill_truncates_the_column_count_it_never_rounds_it() {
@@ -559,13 +504,7 @@ fn the_slider_fill_truncates_the_column_count_it_never_rounds_it() {
     assert_eq!(view.values[7], 0.075);
     assert_eq!(rect.w() as f32 * view.values[7], 9.75, "the awkward number");
 
-    // 1. The raster path (`draw_control` -> `blit_clipped`), counted in painted columns.
-    //
-    // ⚠️ The measurement runs against an OPAQUE stand-in for `progress.tga`, not the shipped
-    // art: the real bar's left end is rounded, so two of its first nine columns are fully
-    // transparent and counting painted pixels there would measure the PICTURE rather than the
-    // clip rule. The geometry under test -- how many columns `draw_control` offers the blit --
-    // is the same either way.
+    // 1. Растровый путь (`draw_control` -> `blit_clipped`), в закрашенных колонках. Замер идёт против НЕПРОЗРАЧНОЙ подмены `progress.tga`: у настоящей полосы левый конец скруглён, две из первых девяти колонок прозрачны, счёт закрашенного мерил бы КАРТИНКУ, а не правило обрезки; тестируемая геометрия (сколько колонок `draw_control` отдаёт blit) одна.
     let index = view
         .controls
         .iter()
@@ -585,8 +524,7 @@ fn the_slider_fill_truncates_the_column_count_it_never_rounds_it() {
     );
     assert_ne!(painted, 10);
 
-    // 2. The quad path (`render_ui`), whose fill is a narrowed CLIP rectangle rather than a
-    // column loop -- so the same number has to be measured on the emitted quad.
+    // 2. Квадовый путь (`render_ui`): заливка — суженный CLIP-прямоугольник, а не цикл по колонкам, поэтому число меряется на выданном квада.
     let assets = Assets::new(crate::test_support::paths::game_dir());
     let mut resources = crate::level::ui::UiResources::default();
     for logical in view.assets().pictures {
@@ -607,7 +545,7 @@ fn the_slider_fill_truncates_the_column_count_it_never_rounds_it() {
         .iter()
         .position(|texture| &texture.key == track)
         .expect("the bar's texture must be in the frame");
-    // Ten sliders share this one picture, so the gamma one is found by its own corner.
+    // Десять ползунков делят эту картинку, гамма находится по своему углу.
     let quad = frame
         .quads
         .iter()
@@ -621,14 +559,8 @@ fn the_slider_fill_truncates_the_column_count_it_never_rounds_it() {
     assert_ne!(quad.dst[2] - quad.dst[0], 10);
 }
 
-// -- 6c. `ok` reaches the DISK ----------------------------------------------------------------
 
-/// ⛔ `ok` is `sub_4811A0`, and its last act is `sub_48F120(1)`: the WHOLE registry goes to the
-/// FILE, every registered key, with no "was this one changed" test anywhere in it
-/// Every other test in this module stops at the
-/// in-memory registry, so none of them can see an `ok` that never reaches the disk.
-///
-/// [`ScratchConfigDir`] redirects that write at a directory this test owns.
+/// `ok` — это `sub_4811A0`, и его последний акт — `sub_48F120(1)`: ВЕСЬ реестр уходит в ФАЙЛ, каждый зарегистрированный ключ, без проверки «менялся ли»; остальные тесты модуля останавливаются на реестре в памяти и не видят `ok`, который не дошёл до диска. [`ScratchConfigDir`] перенаправляет запись в каталог теста.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn ok_writes_the_whole_registry_to_the_settings_file() {
@@ -640,7 +572,7 @@ fn ok_writes_the_whole_registry_to_the_settings_file() {
     let path = scratch.file();
     assert!(!path.exists(), "nothing has been written yet");
 
-    // `marks` (rec 0) is registered as 1; click it off.
+    // `marks` (rec 0) зарегистрирован как 1; кликаем выключить.
     let (x, y) = centre(control(&view, 0));
     view.on_mouse_down(x, y, &mut config);
     view.on_mouse_up(x, y, &mut config);
@@ -661,7 +593,7 @@ fn ok_writes_the_whole_registry_to_the_settings_file() {
         text.contains("game.marks_on_walls \"0\""),
         "the edited key must be in the file:\n{text}"
     );
-    // ...and it is the WHOLE registry, not just the key the player touched.
+    // ...и записан ВЕСЬ реестр, а не только тронутый игроком ключ.
     let lines = text.split("\r\n").filter(|line| !line.is_empty()).count();
     assert_eq!(
         lines,
@@ -677,10 +609,8 @@ fn ok_writes_the_whole_registry_to_the_settings_file() {
     );
 }
 
-// -- 7. cancel --------------------------------------------------------------------------------
 
-/// `cancel` must do BOTH halves: `sub_4800C0` puts the registry back, and the four tab
-/// resynchronizations put the widgets back.
+/// `cancel` обязан обе половины: `sub_4800C0` возвращает реестр, четыре ресинхронизации вкладок возвращают виджеты.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cancel_restores_the_registry_and_the_drawn_slider_position() {
@@ -688,7 +618,7 @@ fn cancel_restores_the_registry_and_the_drawn_slider_position() {
     let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
         return;
     };
-    // The screen was entered at the registered default, 0.8 -> position 0.26666668.
+    // Экран открыт на зарегистрированном умолчании, 0.8 -> позиция 0.26666668.
     assert_eq!(config.float("system.video.gamma"), 0.8);
     assert_eq!(view.values[7], 0.26666668);
 
@@ -704,14 +634,10 @@ fn cancel_restores_the_registry_and_the_drawn_slider_position() {
 
     let (x, y) = centre(button(&view, "cancel"));
     assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Close);
-    // ⛔ 0.8 * 0.33333334f is stored as the backup and 0.26666668 * 3.0f comes back as
-    // 0.8000001, not 0.8 -- gamma's own (mild) version of the shipped volume bug. Pinned
-    // exactly; an "almost 0.8" assert would hide it.
+    // 0.8 * 0.33333334f хранится как копия, и `0.26666668 * 3.0f` возвращается 0.8000001, а не 0.8 — мягкая версия шипнутого бага громкости у гаммы; закреплено точно, «почти 0.8» его бы скрыло.
     assert_eq!(config.float("system.video.gamma"), 0.8000001);
     assert_ne!(config.float("system.video.gamma"), 3.0);
-    // ...and the SECOND half: the drawn position followed the registry back down. It lands one
-    // f32 step ABOVE where it started (0.2666667 vs 0.26666668), because the resynchronization
-    // reads the drifted 0.8000001 back out -- the same round trip, seen from the widget side.
+    // ...и ВТОРАЯ половина: нарисованная позиция вернулась за реестром, на один шаг f32 ВЫШЕ старта (0.2666667 против 0.26666668), потому что ресинхронизация читает сдвинувшееся 0.8000001 — тот же круг со стороны виджета.
     assert_eq!(view.values[7], 0.2666667);
     assert_ne!(view.values[7], 0.26666668);
     assert_ne!(
@@ -720,7 +646,6 @@ fn cancel_restores_the_registry_and_the_drawn_slider_position() {
     );
 }
 
-// -- 8. Tabs ----------------------------------------------------------------------------------
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -750,21 +675,15 @@ fn clicking_a_tab_switches_the_page_and_moves_the_pushed_artwork_with_it() {
         HotspotState::Pressed,
         "the old tab gave the pushed picture back"
     );
-    // ...and the Video page's controls are no longer reachable by the mouse.
+    // ...и контролы страницы Video мышью больше недоступны.
     let marks = centre(control(&view, 0));
     assert!(view.hit_control(marks.0, marks.1).is_none());
-    // The Audio page's are.
+    // Контролы страницы Audio доступны.
     let voices = centre(control(&view, 8));
     assert!(view.hit_control(voices.0, voices.1).is_some());
 }
 
-/// ⛔ P0: the same tab click, driven the way a hand drives it — with the mouse MOVING while the
-/// button is held.
-///
-/// `on_mouse_move` used to report a hard-coded "button up", which put the pressed tab back into
-/// `Hover`, and `Hotspot::on_release` fires out of `Pressed` alone. One pixel of tremor was
-/// enough to make every button of this dialog dead in the live game; [`click`] above never
-/// moves, which is exactly why it never saw it.
+/// P0: тот же клик по вкладке так, как его ведёт рука — с ДВИЖЕНИЕМ мыши при зажатой кнопке. `on_mouse_move` докладывал зашитое «кнопка отпущена», нажатая вкладка возвращалась в `Hover`, а `Hotspot::on_release` срабатывает только из `Pressed`: пиксель дрожи мёртвил каждую кнопку диалога в живой игре; [`click`] выше не двигается — поэтому и не видел.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_tab_switches_even_when_the_mouse_trembles_between_press_and_release() {
@@ -786,7 +705,7 @@ fn a_tab_switches_even_when_the_mouse_trembles_between_press_and_release() {
         view.buttons[audio_index].hotspot.state,
         HotspotState::Pressed
     );
-    // The tremor: one pixel, button still held.
+    // Дрожь: один пиксель, кнопка по-прежнему зажата.
     view.on_mouse_move(x + 1, y, true, &config);
     assert_eq!(
         view.buttons[audio_index].hotspot.state,
@@ -800,8 +719,7 @@ fn a_tab_switches_even_when_the_mouse_trembles_between_press_and_release() {
     assert_eq!(view.active, Panel::Audio);
 }
 
-/// The other side, and the reason the fix cannot simply ignore moves: a press dragged OFF the
-/// tab and released outside switches nothing.
+/// Обратная сторона, из-за которой правка не может просто игнорировать движения: нажатие, утащенное С вкладки и отпущенное снаружи, ничего не переключает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_press_dragged_off_a_tab_and_released_outside_switches_nothing() {
@@ -812,7 +730,7 @@ fn a_press_dragged_off_a_tab_and_released_outside_switches_nothing() {
     let (x, y) = centre(button(&view, "audio"));
     view.on_mouse_move(x, y, false, &config);
     view.on_mouse_down(x, y, &mut config);
-    // Off the button entirely -- the dialog's own bottom-right corner carries no widget.
+    // Вне кнопки целиком — в правом нижнем углу диалога виджета нет.
     let (off_x, off_y) = (view.offset.0 + 5, view.offset.1 + 5);
     assert!(view.button_rect("audio").expect("tab").contains(x, y));
     assert!(!view
@@ -820,8 +738,7 @@ fn a_press_dragged_off_a_tab_and_released_outside_switches_nothing() {
         .expect("tab")
         .contains(off_x, off_y));
     view.on_mouse_move(off_x, off_y, true, &config);
-    // `Idle`, not even a repaint: the move off the rectangle already gave the highlight back,
-    // so the release changes no state at all.
+    // `Idle`, даже не перерисовка: уход с прямоугольника уже вернул подсветку, отпускание не меняет состояния.
     assert_eq!(
         view.on_mouse_up(off_x, off_y, &mut config),
         OptionsOutcome::Idle
@@ -834,8 +751,7 @@ fn a_press_dragged_off_a_tab_and_released_outside_switches_nothing() {
     assert_eq!(view.active, Panel::Video);
 }
 
-/// Alt-Tab with the button held: the `Released` edge goes to another window, so the dialog has
-/// to drop the press itself or the button stays drawn pressed for good.
+/// Alt-Tab с зажатой кнопкой: фронт `Released` уйдёт другому окну, диалог должен сам сбросить нажатие, иначе кнопка навсегда нарисована нажатой.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn losing_the_focus_leaves_no_button_pressed_and_no_drag_running() {
@@ -854,7 +770,7 @@ fn losing_the_focus_leaves_no_button_pressed_and_no_drag_running() {
         "the pressed picture must not survive an Alt-Tab"
     );
     assert_eq!(view.dragging, None);
-    // ...and the release that comes back with the focus belongs to no press any more.
+    // ...и отпускание, вернувшееся с фокусом, не принадлежит больше никакому нажатию.
     view.on_mouse_up(x, y, &mut config);
     assert_ne!(
         view.active,
@@ -862,8 +778,7 @@ fn losing_the_focus_leaves_no_button_pressed_and_no_drag_running() {
         "a cancelled press must not act on return"
     );
 
-    // The same for a slider: the drag ends, and the value stays where the PRESS staged it.
-    // (`dragging` indexes `controls`, not the record: gamma is record 7, control 5.)
+    // То же для ползунка: перетаскивание кончается, значение остаётся там, куда его поставило НАЖАТИЕ (`dragging` индексирует `controls`, не запись: гамма — запись 7, контрол 5).
     let rect = control(&view, 7);
     let gamma = view
         .controls
@@ -882,7 +797,6 @@ fn losing_the_focus_leaves_no_button_pressed_and_no_drag_running() {
     );
 }
 
-// -- 9. The renderer actually puts pixels down ------------------------------------------------
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -894,25 +808,20 @@ fn render_paints_the_frame_inside_the_dialog_and_nothing_outside_it() {
     let mut canvas = Canvas::new(SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32);
     view.render(&mut canvas);
 
-    // (164 + 471/2, 90 + 420/2) = (399, 300) -- the middle of the frame.
+    // (164 + 471/2, 90 + 420/2) = (399, 300) — середина кадра.
     let inside = canvas.get(399, 300);
     let outside = canvas.get(10, 10);
     assert_eq!(outside, 0, "the canvas outside the dialog is untouched");
     assert_ne!(inside, outside, "the frame must have been drawn");
     assert_eq!(inside >> 24, 0xFF, "frame.tga is 24-bit, i.e. opaque");
 
-    // The pixel just outside the frame's right edge is still untouched, the one just inside is
-    // not -- both sides of the dialog's own boundary.
+    // Пиксель сразу правее правого края кадра нетронут, сразу внутри — нет: обе стороны границы диалога.
     assert_eq!(canvas.get((164 + 471) as u32, 300), 0);
     assert_ne!(canvas.get((164 + 470) as u32, 300), 0);
 }
 
-// -- 10. The bars as the PLAYER sees them, after presentation ---------------------------------
 
-/// The Canvas column a physical screen column samples, modelling the presentation exactly:
-/// `window.rs`'s fullscreen triangle spans the letterboxed viewport with `uv = 0..1`, and the
-/// sampler is `FilterMode::Nearest`, so the sampled texel is `floor(uv * size)` taken at the
-/// screen pixel's CENTRE.
+/// Колонка Canvas, которую сэмплирует физическая колонка экрана, с точной моделью презентации: полноэкранный треугольник `window.rs` покрывает letterbox-вьюпорт с `uv = 0..1`, сэмплер `FilterMode::Nearest`, поэтому тексель — `floor(uv * size)` в ЦЕНТРЕ пикселя экрана.
 fn sampled_texel(viewport: skin_ui::window::Viewport, x: u32, y: u32) -> (u32, u32) {
     let u = (f64::from(x - viewport.x) + 0.5) / f64::from(viewport.width);
     let v = (f64::from(y - viewport.y) + 0.5) / f64::from(viewport.height);
@@ -922,7 +831,7 @@ fn sampled_texel(viewport: skin_ui::window::Viewport, x: u32, y: u32) -> (u32, u
     )
 }
 
-/// `[(colour, run length), …]` of a row of pixels.
+/// `[(цвет, длина серии), …]` строки пикселей.
 fn runs(row: &[u32]) -> Vec<(u32, usize)> {
     let mut out: Vec<(u32, usize)> = Vec::new();
     for &pixel in row {
@@ -934,16 +843,10 @@ fn runs(row: &[u32]) -> Vec<(u32, usize)> {
     out
 }
 
-/// The bar's own black separator, `progress.tga`'s only structural colour. The bars themselves
-/// are NOT one flat colour (`ffaf1414` with an `ffe01717` highlight column at the far end) and
-/// one bar even has a transparent column that shows the panel through, so "a bar" can only be
-/// defined as "everything between two separators", never as "a run of one colour".
+/// Чёрный разделитель полосы — единственный структурный цвет `progress.tga`. Сами полосы НЕ одноцветны (`ffaf1414` со светлой колонкой `ffe01717` на дальнем конце), у одной есть прозрачная колонка, сквозь которую виден лист, поэтому «полоса» — «всё между двумя разделителями», а не «серия одного цвета».
 const SEPARATOR: u32 = 0xFF00_0000;
 
-/// Widths of the stretches between separators, and of the separators themselves.
-///
-/// ⚠️ The picture's first two and last columns are transparent, so the first and last stretch
-/// are the panel showing through rather than bars — the caller drops them.
+/// Ширины промежутков между разделителями и самих разделителей. Первые две и последняя колонки картинки прозрачны, поэтому первый и последний промежуток — лист, а не полосы; вызывающий их отбрасывает.
 fn bars_and_separators(row: &[u32]) -> (Vec<usize>, Vec<usize>) {
     let classified: Vec<u32> = row
         .iter()
@@ -961,18 +864,7 @@ fn bars_and_separators(row: &[u32]) -> (Vec<usize>, Vec<usize>) {
     (bars, separators)
 }
 
-/// **The defect of the 2026-08-14 live run, measured on a real frame** ("the progress bars
-/// in the settings are drawn unevenly").
-///
-/// The art is uneven ON PURPOSE — `progress.tga` has 21 bars growing `3,3,3,3,3,3,4,4,4,4,4,
-/// 5,5,5,5,6,6,6,7,7,15` px with 1 px separators, and that is the shipped scale, not a bug. What
-/// WAS a bug is that presenting the 800×600 Canvas at a fractional scale re-cut that pattern:
-/// at the old 1280×720 default (×1.2) the six leading 3 px bars came out `3,3,4,4,4,3` and the
-/// separators `1,2,1,1,1,1` (`docs/bugs/2026-08-14-slider-measurement.md` §1.2).
-///
-/// So this measures the bar TWICE — in the Canvas and again after the nearest-resample onto the
-/// screen — and requires every screen run to be exactly `k ×` its Canvas run. That can only hold
-/// while `letterbox` snaps to a whole `k`; it fails on the ×1.2 viewport this replaces.
+/// Дефект живого прогона: «полосы в настройках нарисованы неровно», замер на настоящем кадре. Арт неровен НАМЕРЕННО — в `progress.tga` 21 полоса `3,3,3,3,3,3,4,4,4,4,4,5,5,5,5,6,6,6,7,7,15` px с разделителями 1 px, это шипнутый масштаб, не баг. Багом было, что показ Canvas 800×600 с дробным масштабом перерезал узор: на прежних 1280×720 (×1.2) шесть первых полос 3 px выходили `3,3,4,4,4,3`, разделители — `1,2,1,1,1,1` (`docs/bugs/2026-08-14-slider-measurement.md` §1.2). Тест меряет полосу ДВАЖДЫ — в Canvas и после nearest-пересэмплирования на экран — и требует, чтобы каждая серия на экране была ровно `k ×` серии Canvas; держится, лишь пока `letterbox` привязан к целому `k`, на вьюпорте ×1.2 падает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn on_screen_the_slider_bars_are_the_art_multiplied_by_a_whole_scale() {
@@ -982,14 +874,13 @@ fn on_screen_the_slider_bars_are_the_art_multiplied_by_a_whole_scale() {
     let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
         return;
     };
-    // Gamma (record 7), pushed all the way right so all 21 bars are lit. Written directly
-    // because this measures DRAWING, not the drag rule the tests above pin.
+    // Гамма (rec 7), сдвинутая вправо до упора, чтобы горели все 21 полоса; пишется напрямую: измеряется РИСОВАНИЕ, а не правило перетаскивания тестов выше.
     view.values[7] = 1.0;
     let rect = control(&view, 7);
     let mut canvas = Canvas::new(SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32);
     view.render(&mut canvas);
 
-    // The row through the middle of the bar, and the same row resampled onto a screen.
+    // Строка через середину полосы и она же, пересэмплированная на экран.
     let row = (rect.t + 7) as u32;
     let art: Vec<u32> = (rect.l..rect.r)
         .map(|x| canvas.get(x as u32, row))
@@ -1005,7 +896,7 @@ fn on_screen_the_slider_bars_are_the_art_multiplied_by_a_whole_scale() {
             .collect()
     };
 
-    // 1. The art, as it lands in the Canvas: the shipped scale, which the port must not alter.
+    // 1. Арт в Canvas: шипнутый масштаб, который порт менять не должен.
     let (art_bars, art_separators) = bars_and_separators(&art);
     assert_eq!(
         art_bars[1..art_bars.len() - 1],
@@ -1014,8 +905,7 @@ fn on_screen_the_slider_bars_are_the_art_multiplied_by_a_whole_scale() {
     );
     assert_eq!(art_separators, vec![1; 22], "every separator is 1 px");
 
-    // 2. On screen, for the default window and for two others. Every run must be exactly `k ×`
-    //    its Canvas run, which is only possible while the presented scale is a whole number.
+    // 2. На экране, для окна по умолчанию и двух других: каждая серия ровно `k ×` серии Canvas, возможно лишь при ЦЕЛОМ масштабе презентации.
     for (surface, k) in [
         ((1600u32, 1200u32), 2usize),
         ((1280, 720), 1),
@@ -1039,8 +929,7 @@ fn on_screen_the_slider_bars_are_the_art_multiplied_by_a_whole_scale() {
             vec![k; 22],
             "{surface:?}: and so is every separator"
         );
-        // The strongest form of the same statement: the screen row IS the art row with each
-        // pixel repeated `k` times -- no column duplicated more often than its neighbour.
+        // Сильнейшая форма: строка экрана — строка арта с каждым пикселем, повторённым `k` раз; ни одна колонка не дублируется чаще соседней.
         let repeated: Vec<u32> = art
             .iter()
             .flat_map(|p| std::iter::repeat_n(*p, k))
@@ -1048,9 +937,7 @@ fn on_screen_the_slider_bars_are_the_art_multiplied_by_a_whole_scale() {
         assert_eq!(screen, repeated, "{surface:?}");
     }
 
-    // 3. The counter-measurement that names the defect. At the ×1.2 viewport the 1280×720
-    //    default used to produce, six bars that are 3 px each in the art come out `3,3,4,4,4,3`
-    //    and their 1 px separators come out `1,2,1,1,1,1` -- exactly what the owner photographed.
+    // 3. Контр-замер, называющий дефект: на вьюпорте ×1.2 прежнего умолчания 1280×720 шесть полос по 3 px выходят `3,3,4,4,4,3`, разделители `1,2,1,1,1,1` — то, что сфотографировал владелец.
     let stretched = skin_ui::window::Viewport::with_logical(160, 0, 960, 720, (800, 600));
     let (bars, separators) = bars_and_separators(&presented(stretched));
     assert_eq!(
@@ -1069,16 +956,7 @@ fn on_screen_the_slider_bars_are_the_art_multiplied_by_a_whole_scale() {
     );
 }
 
-/// The other half of the whole-scale snap: it moves where every button IS on screen, so the
-/// physical→Canvas mapping has to move with it or the dialog stops taking clicks. This drives
-/// the real chain — `letterbox` → `surface_to_logical` → the dialog's own hit test — from
-/// PHYSICAL window pixels, at ×1 (offset by black bars) and at ×2 (no bars, two screen pixels
-/// per Canvas pixel).
-///
-/// ⛔ It also moves the mouse a physical pixel BETWEEN press and release. A click test that does
-/// not is blind: `Hotspot::on_mouse` recomputes state from `(inside, down)`, and a move reported
-/// as "button up" silently drops the press — which is how 1876 green tests missed that no button
-/// in the live game worked at all.
+/// Другая половина привязки к целому масштабу: она двигает положение каждой кнопки на экране, и отображение физическое→Canvas обязано двигаться вместе, иначе диалог перестаёт принимать клики. Тест гонит настоящую цепь `letterbox` → `surface_to_logical` → собственный hit-test диалога от ФИЗИЧЕСКИХ пикселей окна, при ×1 (со смещением чёрных полос) и ×2 (без полос, два пикселя экрана на пиксель Canvas). Он ещё и двигает мышь на физический пиксель МЕЖДУ нажатием и отпусканием: тест клика без этого слеп — `Hotspot::on_mouse` пересчитывает состояние из `(inside, down)`, и движение «кнопка отпущена» молча роняет нажатие (так 1876 зелёных тестов пропустили, что в живой игре не работала ни одна кнопка).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_in_window_pixels_still_lands_on_ok_at_both_whole_scales() {
@@ -1094,7 +972,7 @@ fn a_click_in_window_pixels_still_lands_on_ok_at_both_whole_scales() {
     for (surface, k) in [((1280u32, 720u32), 1i32), ((1600, 1200), 2)] {
         let viewport = letterbox(surface, (SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32));
         let mut view = open_mode(OptionsMode::Options, &config).expect("mounted above");
-        // Where `ok`'s centre physically is, black bars included.
+        // Где физически центр `ok`, с чёрными полосами.
         let physical = (
             f64::from(viewport.x) + f64::from(cx * k) + 0.5,
             f64::from(viewport.y) + f64::from(cy * k) + 0.5,
@@ -1112,7 +990,7 @@ fn a_click_in_window_pixels_still_lands_on_ok_at_both_whole_scales() {
             OptionsOutcome::Redraw,
             "{surface:?}: the press reached `ok` and asked for a repaint"
         );
-        // The jitter: one PHYSICAL pixel right, mapped through the same viewport, button held.
+        // Дрожь: один ФИЗИЧЕСКИЙ пиксель вправо через тот же вьюпорт, кнопка зажата.
         let (jx, jy) = surface_to_logical(viewport, (physical.0 + 1.0, physical.1))
             .expect("one pixel over is still inside `ok`");
         view.on_mouse_move(jx, jy, true, &config);
@@ -1125,7 +1003,7 @@ fn a_click_in_window_pixels_still_lands_on_ok_at_both_whole_scales() {
         assert_eq!(config.get_str("game.marks_on_walls"), Some("0"));
         config = SystemConfig::default();
 
-        // ...and a point in the black bar must not reach the dialog at all.
+        // ...и точка в чёрной полосе не должна достигать диалога вообще.
         if viewport.x > 0 {
             assert_eq!(surface_to_logical(viewport, (0.0, physical.1)), None);
         }
@@ -1135,10 +1013,8 @@ fn a_click_in_window_pixels_still_lands_on_ok_at_both_whole_scales() {
     }
 }
 
-// -- The three modes' starting panels ---------------------------------------------------------
 
-/// Modes 1 and 2 are expressible even though their panels are not drawn: the start panel and
-/// the button set are both what `sub_4807E0` says.
+/// Режимы 1 и 2 выразимы, хотя их панели не рисуются: стартовая панель и набор кнопок — то, что говорит `sub_4807E0`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_options_mode_starts_on_the_panel_the_original_selects() {
@@ -1155,14 +1031,13 @@ fn every_options_mode_starts_on_the_panel_the_original_selects() {
         open_mode(OptionsMode::LoadOnly, &config).unwrap().active,
         Panel::SaveLoad
     );
-    // A panel that carries no settings has no tab, so nothing is hit-tested on it and nothing
-    // is drawn -- the documented "missing panel draws nothing" rule.
+    // Панель без настроек не имеет вкладки: на ней нечего hit-test'ить и рисовать — правило «отсутствующая панель ничего не рисует».
     assert_eq!(Panel::Tip.tab(), None);
     assert_eq!(Panel::SaveLoad.tab(), None);
     assert_eq!(Panel::Video.tab(), Some(Tab::Video));
 }
 
-/// A view over a directory with no game data at all answers `None` instead of panicking.
+/// Вид над каталогом без данных игры отвечает `None`, а не паникует.
 #[test]
 fn a_missing_data_tree_yields_no_dialog() {
     let assets = Assets::new(PathBuf::from("/nonexistent-kdr-root"));

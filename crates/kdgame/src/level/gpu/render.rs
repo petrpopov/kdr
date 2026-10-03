@@ -2,29 +2,18 @@
 
 use super::*;
 
-/// One of the three groups [`GpuLevel::render`]'s main pass submits, in [`SUBMISSION_ORDER`]. Exists
-/// (M4.7 review) so the population-between-the-buckets rule (module doc on `SUBMISSION_ORDER`'s own
-/// use site) is a plain data fact a test can assert directly, rather than only visible by reading
-/// past a live pixel capture.
+/// Одна из трёх групп, которые основной проход [`GpuLevel::render`] отправляет в порядке [`SUBMISSION_ORDER`]. Заведена, чтобы правило «население между корзинами» было простым фактом данных, проверяемым тестом напрямую, а не видимым лишь сквозь живой снимок пикселей.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SubmissionGroup {
-    /// The opaque bucket (`GpuLevel::draw_order`'s first list): ordinary depth-writing level
-    /// geometry, in material-grouped order.
+    /// Непрозрачная корзина (первый список `GpuLevel::draw_order`): обычная геометрия уровня с записью глубины, в порядке по материалам.
     Opaque,
-    /// The level's whole population (`SkinPass::draw`) and its shadows (`ShadowPass::draw`) --
-    /// both ordinary depth-writing/depth-tested-not-written geometry, same as opaque draws for
-    /// blending purposes.
+    /// Всё население уровня (`SkinPass::draw`) и его тени (`ShadowPass::draw`) — обычная геометрия с тестом глубины (тени без записи), для смешивания как непрозрачная.
     Population,
-    /// The transparent bucket (`GpuLevel::draw_order`'s second list), sorted back-to-front.
+    /// Прозрачная корзина (второй список `GpuLevel::draw_order`), от дальнего к ближнему.
     Transparent,
 }
 
-/// The fixed order [`GpuLevel::render`]'s main pass submits [`SubmissionGroup`]s in: the population
-/// must already be in the depth buffer before the transparent bucket's blended fragments decide
-/// what shows through them (a body seen through a window must render dimmed/tinted behind the
-/// glass, not popped in front of it -- `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry, the regression
-/// this fixes). `render` iterates this constant directly rather than three separate inline blocks,
-/// so reordering it here is the same code change as reordering the real submission.
+/// Порядок, в котором основной проход [`GpuLevel::render`] отправляет [`SubmissionGroup`]: население уже в буфере глубины, когда смешиваемые фрагменты прозрачной корзины решают, что просвечивает (тело за окном — приглушённым за стеклом, а не выскакивать перед ним, `oracle/KNOWN_DIVERGENCES.md`). `render` итерирует константу, а не три отдельных блока, поэтому перестановка здесь — та же правка кода, что перестановка настоящей отправки.
 pub(super) const SUBMISSION_ORDER: [SubmissionGroup; 3] = [
     SubmissionGroup::Opaque,
     SubmissionGroup::Population,
@@ -42,8 +31,7 @@ impl GpuLevel {
         gamma: f32,
     ) -> Result<(), GpuError> {
         let limits = frame.device.limits();
-        // Per-frame identity is collision-free and O(1): immutable Arc snapshots must be the same
-        // allocations, and bounds is a small exact value. Full packet validation is create-time.
+        // Покадровое тождество без коллизий и за O(1): неизменяемые снимки `Arc` обязаны быть теми же аллокациями, а bounds — малое точное значение; полная проверка пакетов — при создании.
         validate_target_limits(frame.width, frame.height, &limits)?;
         if !Arc::ptr_eq(&self.prepared_draws, &prepared.draws)
             || !Arc::ptr_eq(&self.prepared_textures, &prepared.textures)
@@ -76,9 +64,7 @@ impl GpuLevel {
             self.stats.depth_generation = self.stats.depth_generation.saturating_add(1);
         }
         if self.format != frame.format {
-            // Only the tiny present/blit pipeline depends on the caller's real surface format; the
-            // main per-material/per-stage pipelines target the constant `LEVEL_COLOR_FORMAT` and
-            // never need rebuilding here (design doc's blending-space decision).
+            // От настоящего формата поверхности вызывающего зависит только крошечный present/blit-пайплайн; основные пайплайны материалов/стадий целят в константный `LEVEL_COLOR_FORMAT` и здесь не пересобираются (решение о пространстве смешивания).
             self.blit_pipeline = create_blit_pipeline(
                 frame.device,
                 frame.format,
@@ -99,29 +85,19 @@ impl GpuLevel {
                 _padding: [0.0; 3],
             }),
         );
-        // Per-frame uniform rewrite: covers TWO independent reasons a stage's `DrawUniform` cannot
-        // stay fixed from `create` time --
-        //  1. `Floor::Sky` (`Floor::Sky`'s own doc comment): re-centered on the CURRENT camera
-        //     position every frame, since the cube's local geometry is built once around the
-        //     origin (`level/skybox.rs`).
-        //  2. a stage with [`PreparedStage::has_per_frame_animation`] (a wave-driven
-        //     `rgbGen`/`alphaGen`, or dynamic `tcMod`) needs its `tex_transform`/`color_multiplier`
-        //     re-evaluated from `clock_seconds` every frame.
-        // A stage can be both at once (recon `MULTIPASS-AND-SKY.md` Q4's skybox cloud-glow layers
-        // use `rgbGen wave`), so this is ONE merged loop rather than two separate ones that could
-        // race to overwrite each other's write with a stale value -- every other stage's uniform
-        // was written once at `create` and is intentionally left alone.
+        // Покадровая перезапись uniform покрывает ДВЕ независимые причины, по которым `DrawUniform` стадии не может оставаться как при `create`:
+        //  1. `Floor::Sky`: пере-центрируется на ТЕКУЩУЮ позицию камеры каждый кадр (локальная геометрия куба построена один раз вокруг начала, `level/skybox.rs`);
+        //  2. стадия с [`PreparedStage::has_per_frame_animation`] (волновой `rgbGen`/`alphaGen` или динамический `tcMod`): `tex_transform`/`color_multiplier` пересчитываются от `clock_seconds`.
+        // Стадия может быть обеими сразу (слои свечения облаков skybox, recon `MULTIPASS-AND-SKY.md` Q4, берут `rgbGen wave`), поэтому ОДИН объединённый цикл, а не два, перебивающих запись друг друга устаревшим значением; uniform остальных стадий записан один раз при `create` и намеренно не трогается.
         let sky_model = Mat4::from_translation(camera.position()).to_cols_array();
-        // Слить очередь оверрайдов матриц ДО цикла юниформ — контракт «вызывающий
-        // кладёт, `render` заливает»; повторные пуши одного и того же дроу безвредны
-        // (побеждает последний), и сцена пушит каждый кадр только свои анимируемые детали.
+        // Слить очередь оверрайдов матриц ДО цикла uniform — контракт «вызывающий кладёт, `render` заливает»; повторные пуши одного дроу безвредны (побеждает последний), сцена пушит каждый кадр только свои анимируемые детали.
         for (draw_index, model) in self.pending_draw_model_overrides.drain(..) {
             self.draw_model_overrides.insert(draw_index, model);
         }
         for (draw_index, draw) in self.draws.iter().enumerate() {
             let prepared_draw = &prepared.draws[draw_index];
             let is_sky = draw.floor == Floor::Sky;
-            // Оверрайд матрицы детали тоже причина писать юниформ в этом кадре.
+            // Оверрайд матрицы детали тоже причина писать uniform в этом кадре.
             let overridden = self.draw_model_overrides.get(&draw_index);
             for (stage_index, stage) in draw.stages.iter().enumerate() {
                 let prepared_stage = &prepared_draw.stages[stage_index];
@@ -161,10 +137,7 @@ impl GpuLevel {
                 );
             }
         }
-        // Byte-preserving resolve (design doc's blending-space decision): `frame.format.is_srgb()`
-        // means the hardware auto-encodes on store, so the blit must pre-decode
-        // (`gamma_to_linear`) whatever it samples from the already gamma-encoded intermediate
-        // target, restoring the exact bytes; a non-sRGB `frame.format` needs no correction.
+        // Побайтно точное разрешение (решение о пространстве смешивания): `frame.format.is_srgb()` значит, что железо само кодирует при записи, поэтому blit обязан предварительно декодировать (`gamma_to_linear`) всё, что сэмплирует из уже гамма-кодированной промежуточной цели, возвращая точные байты; не-sRGB `frame.format` поправки не требует.
         frame.queue.write_buffer(
             &self.blit_uniform,
             0,
@@ -174,7 +147,7 @@ impl GpuLevel {
                 _padding: [0.0; 2],
             }),
         );
-        // Both sprite passes billboard against the same two camera axes, so they are derived once.
+        // Оба спрайтовых прохода делают билборд по тем же двум осям камеры — выводятся один раз.
         let camera_right = camera.right();
         let camera_up = camera_right.cross(camera.forward());
         if let Some(halos) = self.halo_pass.as_mut() {
@@ -186,8 +159,7 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
-        // Particles advance on the same level clock as material animation and halos, so a capture
-        // that pins the clock gets the same particles every run.
+        // Частицы идут на тех же уровневых часах, что анимация материалов и ореолы, поэтому капчур с зафиксированными часами даёт те же частицы каждый запуск.
         if let Some(particles) = self.particle_pass.as_mut() {
             particles.update(
                 frame.queue,
@@ -196,10 +168,7 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
-        // Блок D: тот же билборд-конвейер для событийных эффектов. Собственных систем у прохода
-        // нет, поэтому `update` тут только перестраивает четырёхугольники по спрайтам, которые
-        // положил `set_event_effect_sprites`, — их симуляцию двигает `EffectManager::tick`
-        // в `GameScene::tick`, а не рендер.
+        // Тот же билборд-конвейер для событийных эффектов. Собственных систем у прохода нет, `update` лишь перестраивает четырёхугольники по спрайтам, положенным `set_event_effect_sprites`; симуляцию двигает `EffectManager::tick` в `GameScene::tick`, а не рендер.
         if let Some(events) = self.event_particle_pass.as_mut() {
             events.update(
                 frame.queue,
@@ -208,31 +177,19 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
-        // b: consumes whatever `Self::set_character_transform_override` queued since the last
-        // `render` call, BEFORE the pose/deform update below -- `SkinPass::set_transform` only
-        // touches the rigid position/rotation a deformed pose is placed at, so applying it first
-        // means this same call's `update` immediately re-deforms and re-uploads the body at its new
-        // spot rather than one frame late.
+        // Расходует то, что `Self::set_character_transform_override` поставил с прошлого `render`, ДО обновления позы/деформации: `SkinPass::set_transform` трогает только жёсткое положение/поворот деформированной позы, поэтому тот же `update` сразу пере-деформирует и перезагрузит тело на новом месте, а не кадром позже.
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, position, facing_degrees) in self.pending_character_overrides.drain(..) {
                 characters.set_transform(index, position, facing_degrees);
             }
         }
-        // Consumes whatever `Self::set_character_stance_pools_override` queued, BEFORE the
-        // action overrides below -- a stance swap changes WHICH ROW of the clip matrix every action
-        // resolves against (`sub_449800`), so a body that crouches and starts walking in the same
-        // frame must have its `Walk` request resolved against the crouch row, not the standing one.
-        // (The reverse order also ends up correct, since a pool swap re-picks the current action
-        // itself; this order is the one that matches the original's own call sequence, where
-        // `sub_545FC0` runs on the click and the movement code requests its action afterwards.)
+        // Расходует очередь `Self::set_character_stance_pools_override` ДО заказов действий ниже: смена стойки меняет, против КАКОЙ СТРОКИ матрицы клипов разрешается каждое действие (`sub_449800`), и тело, присевшее и пошедшее в одном кадре, обязано разрешить `Walk` против приседа, а не стойки. (Обратный порядок тоже верен — смена пулов перевыбирает текущее действие, — но этот совпадает с вызовами оригинала: `sub_545FC0` на клик, действие от кода движения потом.)
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, pools) in self.pending_character_stance_pools.drain(..) {
                 characters.set_character_stance_pools(index, pools, clock_seconds);
             }
         }
-        // `R4d`: сперва ВОССТАНОВЛЕНИЕ движения из записей реестра (ветка сборки уровня), и
-        // только потом заказы этого кадра ниже — восстановленное состояние прошлое, заказ свежий,
-        // и побеждать обязан заказ.
+        // `R4d`: сперва ВОССТАНОВЛЕНИЕ движения из записей реестра (ветка сборки уровня), затем заказы этого кадра: восстановленное состояние прошлое, заказ свежий, и побеждать обязан заказ.
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, action, since_clock, fixed_clip) in
                 self.pending_character_action_restores.drain(..)
@@ -240,14 +197,7 @@ impl GpuLevel {
                 characters.restore_character_action(index, action, since_clock, fixed_clip);
             }
         }
-        // c: consumes whatever `Self::set_character_action_override` queued since the last
-        // `render` call -- same "apply before this call's own `update`" ordering as the transform
-        // overrides just above, and for the same reason: `SkinPass::set_character_action` only sets
-        // up WHICH clip/blend is now playing, `SkinPass::update` (right below) is what actually
-        // samples/deforms/uploads it, so applying the request first means a body that just started
-        // walking animates from this very frame, not one frame late. The KDR-41 queue right beside
-        // it is the SAME kind of request, only with the clip variant the LOGIC side already chose
-        // (the corpse's death clip): one order, one variant, through any number of rebuilds.
+        // Расходует очередь `Self::set_character_action_override` с прошлого `render` — тот же порядок «применить до своего `update`», что у трансформов выше, и по той же причине: `SkinPass::set_character_action` только задаёт, КАКОЙ клип/смешивание теперь играет, а сэмплирует/деформирует/загружает `update` (сразу ниже); применив заказ первым, телу, только начавшему идти, анимируется с этого кадра, а не кадром позже. Очередь KDR-41 рядом — запрос того же рода, но с вариантом клипа, УЖЕ выбранным стороной логики (клип смерти трупа): один приказ, один вариант через любое число пересборок.
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, action) in self.pending_character_action_overrides.drain(..) {
                 characters.set_character_action(index, action, clock_seconds);
@@ -256,56 +206,36 @@ impl GpuLevel {
                 characters.set_character_action_clip(index, action, clock_seconds, clip);
             }
         }
-        // 2026-08-14 (round 3): whatever `Self::set_character_held_kind_override` queued -- the
-        // prop in a body's right hand following its ACTIVE item (`sub_548020`). Applied here, ahead
-        // of the population update below, for exactly the reason every override above is: the same
-        // `update` call then places the NEW prop off this frame's own pose, rather than leaving the
-        // old weapon drawn for one more frame.
+        // Очередь `Self::set_character_held_kind_override`: предмет в правой руке следует за АКТИВНЫМ предметом (`sub_548020`). Применяется до обновления населения по причине всех оверрайдов выше: тот же `update` ставит НОВЫЙ предмет по позе этого кадра, а не рисует старое оружие ещё кадр.
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, kind) in self.pending_character_held_kinds.drain(..) {
                 characters.set_held_kind(frame.device, index, kind);
             }
         }
-        // Слить очередь моделей лежащих предметов ДО обновления населения — тот же
-        // контракт «вызывающий кладёт, `render` заливает», что у оверрайдов выше. Список
-        // пересылается целиком каждый кадр, но `SkinPass::set_scattered_items` сам пропускает
-        // кадр, в котором ничего не изменилось, так что неподвижный дроп буферов не перестаивает.
+        // Слить очередь моделей лежащих предметов ДО обновления населения (контракт «вызывающий кладёт, `render` заливает»). Список пересылается целиком каждый кадр, но `SkinPass::set_scattered_items` сам пропускает кадр без изменений, так что неподвижный дроп буферов не перестраивает.
         if let Some((kinds, items)) = self.pending_scattered_items.take() {
             if let Some(characters) = self.character_pass.as_mut() {
                 characters.set_scattered_items(frame.device, frame.queue, &kinds, &items);
             }
         }
-        // The population advances on the same level clock: a pinned-clock capture gets the
-        // same poses every run, the same determinism halos/particles already have.
+        // Население идёт на тех же уровневых часах: капчур с зафиксированными часами даёт те же позы каждый запуск (как ореолы и частицы).
         if let Some(characters) = self.character_pass.as_mut() {
             characters.update(frame.queue, clock_seconds);
         }
-        // Shadows read back the population's JUST-updated deformed vertices (`ShadowPass::update`'s
-        // own doc), so this runs after the population update above, on the same clock. `shadow_pass`
-        // only ever exists alongside a `character_pass` (`Self::create`'s own gating), so this
-        // pattern match is defensive rather than a real "one without the other" case.
-        //
-        // п.32 (туман войны): сет невидимых приходит теням ЗДЕСЬ, до их `update` — вырожденные
-        // квады строятся в нём же, и отдельного места «применить» тени не имеют.
+        // Тени читают ТОЛЬКО ЧТО обновлённые деформированные вершины населения (`ShadowPass::update`), поэтому идут после обновления населения на тех же часах. `shadow_pass` существует только вместе с `character_pass` (`Self::create`), так что этот паттерн защитный. Сет невидимых (туман войны) приходит теням ЗДЕСЬ, до их `update`: вырожденные квады строятся в нём же, отдельного места «применить» у теней нет.
         if let (Some(shadows), Some(characters)) =
             (self.shadow_pass.as_mut(), self.character_pass.as_ref())
         {
             shadows.set_unseen(self.unseen_characters.clone());
             shadows.update(frame.queue, characters, clock_seconds);
         }
-        // Consumes whatever `Self::set_grid_overlay` queued since the last `render` call --
-        // see that method's own doc for the "caller sets, `render` uploads" contract this follows.
-        // `take()` so a frame with nothing new pending (the common case: `GameScene` only calls
-        // `set_grid_overlay` when its own cached content actually changed) does no work here at
-        // all; `GridPass::update` has its own, separate, content-equality skip on top of this for a
-        // caller that pushes the SAME layers again anyway.
+        // Расходует то, что `Self::set_grid_overlay` поставил с прошлого `render` (контракт «вызывающий кладёт, `render` заливает»). `take()`, чтобы кадр без нового (обычно: `GameScene` зовёт `set_grid_overlay` только при изменении своего кэша) ничего не делал; поверх у `GridPass::update` отдельный пропуск по равенству содержимого для вызывающего, толкающего те же слои снова.
         if let Some(layers) = self.pending_grid_overlay.take() {
             if let Some(grid) = self.grid_pass.as_mut() {
                 grid.update(frame.device, frame.queue, &layers);
             }
         }
-        // Тот же контракт для пятого слота — белые контуры зон
-        // видимости; содержимое меняется независимо от четырёх слоёв гексов.
+        // Тот же контракт для пятого слота — белые контуры зон видимости; содержимое меняется независимо от четырёх слоёв гексов.
         if let Some(strokes) = self.pending_visibility_contours.take() {
             if let Some(grid) = self.grid_pass.as_mut() {
                 grid.update_contours(frame.device, frame.queue, &strokes);
@@ -336,22 +266,9 @@ impl GpuLevel {
                     timestamp_writes: None,
                 });
             pass.set_bind_group(0, &self.camera_bind_group, &[]);
-            // Task B6: opaque draws first in the existing material-grouped order, then the
-            // transparent bucket sorted back-to-front by distance from the camera to the draw's
-            // world-space centroid, recomputed every frame since the camera moves. M2.4 filters
-            // both buckets by `floors` first. the population draws BETWEEN the two buckets,
-            // not after both (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry) -- it is ordinary opaque,
-            // depth-writing geometry (a texture and nothing else, `skin_pass.rs`'s module doc), and
-            // the transparent bucket's own stages never write depth, so a body standing behind a
-            // transparent surface (a glass pane, e.g.) must already be in the depth buffer before
-            // that surface's fragment shader decides what shows through it.
+            // Сначала непрозрачные draw'ы в порядке по материалам, затем прозрачная корзина от дальнего к ближнему по расстоянию от камеры до мирового центроида draw'а (считается каждый кадр: камера движется); обе корзины сперва фильтруются по `floors`. Население рисуется МЕЖДУ корзинами, а не после обеих (`oracle/KNOWN_DIVERGENCES.md`): это обычная непрозрачная геометрия с записью глубины (текстура и ничего больше, `skin_pass.rs`), стадии прозрачной корзины глубину не пишут, и тело за прозрачной поверхностью (стеклом) обязано быть в буфере глубины до того, как её фрагментный шейдер решает, что просвечивает.
             //
-            // This loop drives [`SUBMISSION_ORDER`] rather than three separate inline blocks (M4.7
-            // review, mutation coverage for part 5(d) of the follow-up task): a mutation moving the
-            // population group after the transparent one is now a one-array-literal change a cheap,
-            // GPU-device-free test (`tests::submission_order_draws_the_population_between_the_
-            // opaque_and_transparent_buckets`) catches directly, instead of only being visible in a
-            // live pixel capture nothing in the test suite ever ran.
+            // Цикл ведёт [`SUBMISSION_ORDER`], а не три блока: перенос группы населения после прозрачной — правка одного литерала массива, которую ловит дешёвый тест без GPU (`tests::submission_order_draws_the_population_between_the_opaque_and_transparent_buckets`), а не живой снимок пикселей, которого тесты не гоняли.
             let (opaque, transparent) = self.draw_order(prepared, camera, floors);
             for group in SUBMISSION_ORDER {
                 match group {
@@ -362,11 +279,7 @@ impl GpuLevel {
                     }
                     SubmissionGroup::Population => {
                         if let Some(characters) = self.character_pass.as_ref() {
-                            // M8 (A) ≙ `sub_445B70`: the body the camera is inside is not
-                            // drawn. The original reads the camera for exactly this too — that
-                            // function's whole body is `camera mode == 2 && mesh == dword_70E844`.
-                            // п.32: тем же списком кадр не рисует НЕЗАМЕЧЕННЫХ врагов —
-                            // множество одно на проход тел и теней (`Self::set_unseen_characters`).
+                            // ≙ `sub_445B70`: тело, внутри которого камера, не рисуется; у оригинала тело функции — `camera mode == 2 && mesh == dword_70E844`. Тем же списком кадр не рисует НЕЗАМЕЧЕННЫХ врагов (туман войны): множество одно на проход тел и теней (`Self::set_unseen_characters`).
                             characters.draw_with_hidden(
                                 &mut pass,
                                 &self.camera_bind_group,
@@ -374,24 +287,11 @@ impl GpuLevel {
                                 &self.unseen_characters,
                             );
                         }
-                        // Shadows right after the bodies that cast them and before the transparent
-                        // bucket (`level/shadow_pass.rs`'s own "Order in the frame" note): a blended
-                        // ground decal reads the depth buffer everything opaque so far has written
-                        // (`depth_write: false`, so a shadow never itself occludes anything), and
-                        // drawing it here -- rather than after transparent, or intermixed with
-                        // halos/particles -- keeps it grouped with the solid geometry it visually
-                        // belongs to instead of the level's decorative effect layers.
+                        // Тени сразу после тел, что их отбрасывают, и до прозрачной корзины (`level/shadow_pass.rs`, «Order in the frame»): смешиваемая наземная декаль читает глубину всего непрозрачного (`depth_write: false` — тень сама ничего не закрывает); здесь она остаётся в группе с твёрдой геометрией, а не с декоративными слоями эффектов уровня.
                         if let Some(shadows) = self.shadow_pass.as_ref() {
                             shadows.draw(&mut pass, &self.camera_bind_group);
                         }
-                        // The tactical hex overlay is grouped here, not after the transparent
-                        // bucket -- the original's own `sub_585D60` draw call is a wholly separate
-                        // legacy render pass with no documented interleaving against the 3D world's
-                        // transparent geometry, so this port's own choice is to treat it as another
-                        // blended ground decal alongside shadows (same depth-tested-not-written
-                        // contract, drawn on top of the floor a body's shadow sits on, but still
-                        // under a window pane or other transparent surface it would otherwise bleed
-                        // through).
+                        // Тактическая гекс-накладка сгруппирована здесь, а не после прозрачной корзины: `sub_585D60` оригинала — полностью отдельный legacy-проход без документированного чередования с прозрачной 3D-геометрией; выбор порта — ещё одна смешиваемая наземная декаль рядом с тенями (тот же контракт глубины: тест без записи; рисуется поверх пола, на котором лежит тень тела, но под стеклом или иной прозрачной поверхностью, сквозь которую иначе просочилась бы).
                         if let Some(grid) = self.grid_pass.as_ref() {
                             grid.draw(&mut pass, &self.camera_bind_group);
                         }
@@ -403,34 +303,21 @@ impl GpuLevel {
                     }
                 }
             }
-            // Halos last: they are additive, depth-tested but not depth-writing, so they must see
-            // the finished depth buffer of everything solid in front of them. Their own vertex
-            // data was rebuilt above, before the pass began.
+            // Ореолы последними: аддитивные, с тестом глубины без записи, обязаны видеть готовый буфер глубины всего твёрдого перед ними; их вершины перестроены выше, до прохода.
             if let Some(halos) = self.halo_pass.as_ref() {
                 halos.draw(&mut pass, &self.camera_bind_group);
             }
-            // Particles after the solid geometry, for the same reason and with the same depth
-            // rules: they are blended, depth-tested and never depth-writing, so what is in front of
-            // them has to be in the depth buffer already. Their own vertices were rebuilt above.
+            // Частицы после твёрдой геометрии по той же причине и с теми же правилами глубины: смешиваются, с тестом глубины без записи, поэтому то, что перед ними, уже должно быть в буфере; их вершины перестроены выше.
             if let Some(particles) = self.particle_pass.as_ref() {
                 particles.draw(&mut pass, &self.camera_bind_group);
             }
-            // Блок D: событийные эффекты — последними из мира. Они блендятся и глубину не пишут,
-            // как и всё остальное спрайтовое; вспышка взрыва обязана лечь ПОВЕРХ дыма уровня, а
-            // не под ним.
+            // Событийные эффекты — последними из мира: смешиваются и глубину не пишут, как всё спрайтовое; вспышка взрыва обязана лечь ПОВЕРХ дыма уровня, а не под ним.
             if let Some(events) = self.event_particle_pass.as_ref() {
                 events.draw(&mut pass, &self.camera_bind_group);
             }
         }
         {
-            // M8 block 9 `HiddenMovementScreen`'s slot 15 (`sub_474CC0`) opens with
-            // `device->Clear(0, 0, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0)` -- colour ZERO, over the
-            // world the engine has just finished drawing. That is what `pending_curtain` is: the
-            // present blit still runs its clear, but with black instead of [`CLEAR_COLOR`] and
-            // WITHOUT the blit itself, so nothing of the level survives to the overlay pass below.
-            // Reproducing it here rather than as a black quad in the overlay is what makes the
-            // whole frame black at any window size -- the shipped backdrop is 640x480 and every
-            // pixel outside it is the `Clear`'s.
+            // Слот 15 `HiddenMovementScreen` (`sub_474CC0`) открывается `device->Clear(0, 0, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0)` — цвет НОЛЬ поверх мира, который движок только что дорисовал. Это и есть `pending_curtain`: present-blit всё равно делает очистку, но чёрным вместо [`CLEAR_COLOR`] и БЕЗ самого blit — от уровня до интерфейсного прохода ничего не доживает. Так кадр чёрный при любом размере окна (шипнутая подложка 640x480, всё вне неё — очистка), а не чёрный квад в оверлее.
             let curtain = self.pending_curtain;
             let mut pass = frame
                 .encoder
@@ -458,10 +345,7 @@ impl GpuLevel {
                 pass.draw(0..3, 0..1);
             }
         }
-        // The interface last, over the finished frame. A separate pass with `LoadOp::Load`
-        // rather than another draw inside the blit pass above: the blit CLEARS its attachment, so
-        // anything drawn before it would be wiped, and the overlay needs alpha blending against
-        // whatever the blit just wrote.
+        // Интерфейс последним, поверх готового кадра: отдельный проход с `LoadOp::Load`, а не ещё один draw внутри blit-прохода выше — blit ОЧИЩАЕТ вложение, и нарисованное до него стёрлось бы, а оверлею нужно альфа-смешивание с тем, что blit только что записал.
         {
             let ui = self.ui_pass.get_or_insert_with(|| {
                 crate::level::ui_pass::UiPass::create(frame.device, frame.format)
@@ -472,9 +356,7 @@ impl GpuLevel {
                 &self.pending_ui,
                 frame.width,
                 frame.height,
-                // HiDPI: the quad destinations are logical layout pixels and this pass is the
-                // seam that multiplies them back to the physical framebuffer — see
-                // `UiPass::set_frame`'s doc.
+                // HiDPI: координаты квадов — логические пиксели раскладки, этот проход — шов, умножающий их обратно на физический framebuffer (`UiPass::set_frame`).
                 frame.ui_scale(),
             );
         }
@@ -502,12 +384,7 @@ impl GpuLevel {
         Ok(())
     }
 
-    /// Opaque draw indices in their existing material-grouped order, and separately the
-    /// transparent bucket's indices sorted farthest-from-camera first (Task B6), after filtering
-    /// both buckets by `floors`. Returned as two separate lists (rather than one
-    /// concatenated list, pre-M4.6) so `render` can submit the population's own draw calls between
-    /// them (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry). `prepared.draws` is guaranteed
-    /// index-parallel to `self.draws` by the `Arc::ptr_eq` identity check earlier in `render`.
+    /// Индексы непрозрачных draw'ов в прежнем порядке по материалам и отдельно индексы прозрачной корзины от дальнего к ближнему (после фильтра обеих по `floors`). Два списка, а не один склеенный, чтобы `render` отправлял вызовы населения МЕЖДУ ними (`oracle/KNOWN_DIVERGENCES.md`). `prepared.draws` индекс-параллелен `self.draws` по проверке тождества `Arc::ptr_eq` выше в `render`.
     pub(super) fn draw_order(
         &self,
         prepared: &PreparedLevel,
@@ -530,8 +407,7 @@ impl GpuLevel {
                 opaque.push(index);
             }
         }
-        // Farthest first: every distance is a squared Euclidean norm of finite, validated
-        // coordinates, so it is never NaN and `total_cmp` is exact and total here.
+        // От дальнего: расстояния — квадраты евклидовой нормы конечных проверенных координат, не NaN, поэтому `total_cmp` здесь точен и полон.
         transparent.sort_by(|(_, a), (_, b)| b.total_cmp(a));
         (
             opaque,
@@ -539,10 +415,7 @@ impl GpuLevel {
         )
     }
 
-    /// Submits every stage of one draw (by index into both `self.draws` and `prepared.draws`),
-    /// shared by `render`'s opaque and transparent submission loops (M4.6 factored this out so the
-    /// population could be drawn between them without duplicating the per-stage pipeline/texture
-    /// binding logic).
+    /// Отправляет все стадии одного draw'а (индекс в `self.draws` и `prepared.draws`), общий для непрозрачного и прозрачного циклов `render`: вынесено, чтобы население рисовалось между ними без дублирования привязки пайплайна/текстуры по стадиям.
     pub(super) fn draw_one(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -551,24 +424,18 @@ impl GpuLevel {
     ) -> Result<(), GpuError> {
         let draw = &self.draws[index];
         pass.set_vertex_buffer(0, draw.vertex.slice(..));
-        // (сток ВЗ): индексы u32 — basis pd_5floor несёт 74272 вершины.
+        // Индексы u32: basis `pd_5floor` несёт 74272 вершины.
         pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint32);
-        // Design doc §2: one draw call per stage, in order, over the same buffers.
+        // Один draw-вызов на стадию по порядку над теми же буферами.
         for (stage_index, stage) in draw.stages.iter().enumerate() {
-            // `KDR_DEBUG_LIGHTMAP_ONLY`: keep only the base stage (whose texture the
-            // shaders replace with flat grey) and the `$lightmap` stages that multiply
-            // against it. An additive or reflection stage on top would wash out exactly
-            // the localized detail this diagnostic exists to look for.
+            // `KDR_DEBUG_LIGHTMAP_ONLY`: оставить только базовую стадию (текстуру которой шейдеры заменяют плоским серым) и стадии `$lightmap`, умножающие на неё; аддитивная или отражающая стадия сверху смыла бы именно локальные детали, ради которых диагностика.
             if self.debug_lightmap != LightmapDebug::Off
                 && stage_index > 0
                 && stage.pipeline_key.shader != ShaderKind::StageLightmap
             {
                 continue;
             }
-            // Invariant: a pipeline was built for every stage's key at create time (`keys`
-            // in `create` is exactly `self.draws.iter().flat_map(|draw| draw.stages...)`).
-            // Holds today; returned as a `GpuError` rather than a panic/`expect` because
-            // this crate stays panic-free on data paths.
+            // Инвариант: пайплайн построен для ключа каждой стадии при `create` (`keys` в `create` — ровно `self.draws.iter().flat_map(|draw| draw.stages...)`). Сегодня держится; возвращается `GpuError`, а не паника/`expect`: крейт на путях данных без паник.
             let Some(pipeline) = self.pipelines.get(&stage.pipeline_key) else {
                 return Err(GpuError::MissingPipeline {
                     draw: prepared.draws[index].name.clone(),
@@ -588,11 +455,7 @@ impl GpuLevel {
         Ok(())
     }
 
-    /// [`Floor::Unassigned`] always renders. [`FloorVisibility::GroundOnly`] keeps only the
-    /// level's lowest [`Floor::Numbered`] value (`self.ground_floor`) -- the original's "roof off"
-    /// state -- and hides every other numbered floor. A level with no numbered floor at all (the
-    /// `transient/floors` fallback path) has `ground_floor == None`, so `GroundOnly` degrades to
-    /// showing nothing numbered rather than picking an arbitrary one.
+    /// [`Floor::Unassigned`] рисуется всегда. [`FloorVisibility::GroundOnly`] оставляет только наименьший [`Floor::Numbered`] уровня (`self.ground_floor`) — «крыша снята» оригинала — и прячет остальные пронумерованные. У уровня вовсе без пронумерованных этажей (запасной путь `transient/floors`) `ground_floor == None`, и `GroundOnly` показывает ничего из пронумерованного, а не выбирает произвольный этаж.
     pub(super) fn floor_visible(&self, floor: Floor, floors: FloorVisibility) -> bool {
         match (floors, floor) {
             (FloorVisibility::All, _) | (_, Floor::Unassigned | Floor::Sky) => true,
@@ -603,27 +466,16 @@ impl GpuLevel {
     }
 }
 
-/// Item 3 (batching/culling), measurement side. What one call to [`GpuLevel::render`] would
-/// actually submit for a given camera pose and [`FloorVisibility`]: how many `draw_indexed` calls
-/// go out, and how many times consecutive calls in `render`'s own submission order (opaque bucket
-/// in material-grouped order, then the transparent bucket back-to-front) rebind a different
-/// [`PipelineKey`] or a different base-texture bind group. This mirrors `draw_order`'s
-/// bucketing/sort and `create_draw`/`pipeline_key_for_stage`'s per-stage key/texture resolution
-/// exactly, but needs only a [`PreparedLevel`] -- no `wgpu::Device`, no [`GpuLevel`] -- so it can
-/// run in a CPU-only test across the real 32-map corpus instead of only the handful of maps the
-/// GPU-backed capture tests cover. See the M2.7 report for what this measured and why (or why not)
-/// anything was built on top of it.
+/// Измерительная сторона пакетирования/отсечения: что отправил бы один вызов [`GpuLevel::render`] для данной позы камеры и [`FloorVisibility`] — сколько `draw_indexed`, и сколько раз последовательные вызовы в порядке отправки `render` (непрозрачная корзина по материалам, затем прозрачная от дальнего) перепривязывают другой [`PipelineKey`] или другую bind group базовой текстуры. Зеркалит корзины/сортировку `draw_order` и ключ/текстуру по стадиям `create_draw`/`pipeline_key_for_stage`, но требует только [`PreparedLevel`] — без `wgpu::Device` и [`GpuLevel`], чтобы идти в CPU-тесте по настоящему корпусу 32 карт, а не только по нескольким картам GPU-капчуров.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct FrameSubmissionStats {
-    /// [`PreparedDraw`]s that pass the `floors` filter (opaque + transparent buckets combined).
+    /// [`PreparedDraw`], прошедшие фильтр `floors` (непрозрачная и прозрачная корзины вместе).
     pub visible_draws: usize,
-    /// Individual `draw_indexed` calls: one per stage of each visible draw.
+    /// Отдельные вызовы `draw_indexed`: по одному на стадию каждого видимого draw'а.
     pub draw_calls: usize,
-    /// How many of the `draw_calls.saturating_sub(1)` consecutive pairs, in submission order, bind
-    /// a different [`PipelineKey`] than the one before it.
+    /// Сколько из `draw_calls.saturating_sub(1)` соседних пар в порядке отправки привязывают другой [`PipelineKey`], чем предыдущий.
     pub pipeline_switches: usize,
-    /// How many of the same consecutive pairs bind a different base-texture bind group (texture
-    /// index + wrap/clamp choice).
+    /// Сколько из тех же пар привязывают другую bind group базовой текстуры (индекс текстуры + wrap/clamp).
     pub texture_switches: usize,
 }
 
