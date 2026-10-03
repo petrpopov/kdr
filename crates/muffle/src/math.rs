@@ -70,10 +70,9 @@ impl Default for Listener {
     }
 }
 
-/// The original's control-float → amplitude law, exact (verified,
-/// `recon/RECON-VOLUME-UNITS.md`). muffle.dll multiplies ALL volume controls
-/// (master × group × mute × local) as floats, then converts the TOTAL once per
-/// DirectSound buffer to centidB [`ДИЗ` sub_10019330 @0x10019330]:
+/// Закон оригинала «control-float → амплитуда», точный (проверено, `recon/RECON-VOLUME-UNITS.md`):
+/// muffle.dll перемножает ВСЕ регуляторы (master × group × mute × local) как float и переводит ИТОГ
+/// один раз на DirectSound-буфер в centidB [`ДИЗ` sub_10019330 @0x10019330]:
 ///
 /// ```text
 /// v <= 0.05  → DSBVOLUME_MIN (-10000) → amplitude 10^-5   (0 lands here)
@@ -81,10 +80,9 @@ impl Default for Listener {
 /// else       → trunc(ln(v) * 1000) centidB → amplitude 10^(dB/2000) = v^1.1513
 /// ```
 ///
-/// NOTE it is a NATURAL log ×1000, not the standard 20·log10 slider (a halving
-/// is −6.93 dB, not −6.02). Apply to the PRODUCT of the controls, once per voice
-/// — curving each factor separately diverges at the boundaries (e.g. base 2.0 ×
-/// master 0.6 = 1.2 must clamp to full scale, not 1.0 × curve(0.6)).
+/// Это НАТУРАЛЬНЫЙ лог ×1000, не стандартный слайдер 20·log10 (половина — −6.93 дБ, не −6.02);
+/// применять к ПРОИЗВЕДЕНИЮ регуляторов один раз на голос — кривая по каждому множителю расходится
+/// на границах (base 2.0 × master 0.6 = 1.2 клампится в полную шкалу, не 1.0 × curve(0.6)).
 #[must_use]
 pub fn ds_volume_curve(v: f32) -> f32 {
     if v <= 0.05 {
@@ -102,19 +100,17 @@ pub fn ds_volume_curve(v: f32) -> f32 {
 /// `recon/RECON-VOLUME-UNITS.md` §2.
 pub const DS3D_ROLLOFF_FACTOR: f32 = 5.0;
 
-/// `distance min max` rolloff — DirectSound3D's inverse model, exactly as the
-/// original configured it (verified, `recon/RECON-VOLUME-UNITS.md`):
+/// Спад `distance min max` — обратная модель DirectSound3D, как её настроил оригинал (проверено,
+/// `recon/RECON-VOLUME-UNITS.md`):
 ///
 /// ```text
 /// d <= min : 1.0
 /// else     : min / (min + 5.0·(d − min))     — with d clamped to max
 /// ```
 ///
-/// The buffers were created WITHOUT `DSBCAPS_MUTE3DATMAXDISTANCE` [ДИЗ
-/// 0x1000E0C2..0x1000E0F5], so per the DirectSound docs the volume beyond `max`
-/// STOPS decreasing (freezes at the max-distance level) instead of reaching
-/// zero. Degenerate `max < min` (the shipped `distance 15.0 9.0`) therefore
-/// NEVER attenuates: the clamped distance is always ≤ min.
+/// Буферы созданы БЕЗ `DSBCAPS_MUTE3DATMAXDISTANCE` [ДИЗ 0x1000E0C2..0x1000E0F5]: за `max`
+/// громкость ПЕРЕСТАЁТ убывать (замирает на уровне max), не доходит до нуля. Вырожденный `max <
+/// min` (шипнутое `distance 15.0 9.0`) НИКОГДА не ослабляет: зажатая дистанция всегда ≤ min.
 pub fn distance_atten(d: f32, min: f32, max: f32) -> f32 {
     let d_eff = if d > max { max } else { d };
     if d_eff <= min {

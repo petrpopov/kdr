@@ -1,15 +1,9 @@
-//! Diff-oracle for the hidden-movement curtain against the ORIGINAL'S OWN BYTES.
-//!
-//! That distinction is the whole point: every other test in this milestone confirms the port
-//! against OUR READING, and a misread instruction would pass all of them.
-//! The tables were taken by executing `kdgame.exe` in an x86-32 emulator
-//! (`tools/gen_gold_m8_hidden_movement.py`), not by reading the disassembly.
-//!
-//! Two functions are covered, both named as golden-table candidates by the recon report
-//!
-//! * `sub_475000` — the progress bar's width. Single-precision throughout, multiply before the
-//!   `x1` is added, one truncation toward zero at the end.
-//! * `sub_474D10` — which backdrop the side's half of the set produces.
+//! Дифф-оракл занавеса скрытого движения по БАЙТАМ ОРИГИНАЛА: остальные тесты вехи сверяют порт с
+//! НАШИМ ЧТЕНИЕМ, и неверно прочтённая инструкция прошла бы все. Таблицы сняты исполнением
+//! `kdgame.exe` в x86-32 эмуляторе (`tools/gen_gold_m8_hidden_movement.py`), не чтением
+//! дизассемблера. Две функции (кандидаты в золотые таблицы по отчёту разведки): `sub_475000` —
+//! ширина полосы прогресса (одинарная точность, умножение до прибавления `x1`, одна трункация к
+//! нулю в конце); `sub_474D10` — какой фон выдаёт половина набора стороны.
 
 use std::path::{Path, PathBuf};
 

@@ -1,14 +1,10 @@
 //! Глаголы, которые трогают ТЕЛА, ДВЕРИ и ОТРЯД: `spawnz`, `disappear`, `destruct`, `open`,
-//! `close`, `add_hero`, `force_add_hero`, `remove_hero`.
-//!
-//! ⚠️ **Тесты написаны СОБЫТИЯМИ**: ни один не зовёт `act_entity::perform` напрямую — текст
-//! кампании разбирается парсером, ставится в очередь и крутится КАДРАМИ, а наблюдается мир-шпион;
-//! мутант, отключающий вызов из `LeafAct::update`, покраснеет, тест функции его бы пропустил.
-//! Второе правило: **`start()` и первый `update()` в оригинале в РАЗНЫХ кадрах** (тест дверей:
-//! длительность берётся в `start`, отсчёт идёт в `update`).
-//!
-//! `spawn_by_sys_id` проверяется на настоящей `Scripts/Spawn/h_house.txt`, голдены —
-//! `recon-script-09` §6.2.
+//! `close`, `add_hero`, `force_add_hero`, `remove_hero`. ⚠️ **Тесты СОБЫТИЯМИ**: ни один не зовёт
+//! `act_entity::perform` напрямую — текст кампании разбирается парсером, ставится в очередь и
+//! крутится КАДРАМИ, наблюдается мир-шпион; мутант, отключающий вызов из `LeafAct::update`,
+//! покраснеет, тест функции его бы пропустил. **`start()` и первый `update()` в оригинале в РАЗНЫХ
+//! кадрах** (двери: длительность берётся в `start`, отсчёт в `update`). `spawn_by_sys_id` — на
+//! настоящей `Scripts/Spawn/h_house.txt`, голдены — `recon-script-09` §6.2.
 
 use crate::common::require_game_dir;
 use kdgame::level::scene::GameScene;
@@ -623,12 +619,12 @@ fn spawnz_of_a_name_whose_row_carries_a_phase_places_nothing_and_says_nothing() 
     }
 }
 
-/// Сцена целиком, числами §6.2: `h_house` при фазе 0 несёт **17** тел, из них 7 враждебных; пять
-/// `disappear` уносят эти 7, пять `spawnz` ставят **12** — остаётся **22** (1 игрок + 9 гражданских +
-/// 12 враждебных). Уход тел считается арифметикой: `disappear` живёт на стороне уровня
-/// (`ScriptWorld::disappear`), а снятие проверяет `crates/kdgame/src/level/scene.rs`, тест
-/// `a_vanished_body_leaves_every_gate_without_ever_being_dead`. Здесь — сколько тел ставит скрипт и
-/// куда: в ЖИВУЮ `Occupancy` карты, а не свежую.
+/// Сцена целиком, числами §6.2: `h_house` при фазе 0 несёт **17** тел, 7 враждебных; пять
+/// `disappear` уносят эти 7, пять `spawnz` ставят **12** — остаётся **22** (1 игрок + 9 гражданских
+/// + 12 враждебных). Уход тел считается арифметикой: `disappear` живёт на стороне уровня
+/// (`ScriptWorld::disappear`), снятие проверяет `crates/kdgame/src/level/scene.rs`
+/// `a_vanished_body_leaves_every_gate_without_ever_being_dead`; здесь — сколько тел ставит скрипт и
+/// куда: в ЖИВУЮ `Occupancy` карты, не свежую.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_first_scene_takes_h_house_from_seventeen_bodies_to_twenty_two() {

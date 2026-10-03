@@ -1,17 +1,10 @@
-//! The script graph, driven the way the game drives it: by EVENTS.
-//!
-//! ⚠️ Every test goes through a public entry point the game uses — `signal(...)`,
-//! `set_context(...)`, `counter_inc(...)` — never an internal helper (a green run once missed a
-//! change because tests covered the formula and not the path to it).
-//!
-//! Defended here:
-//!
-//! * a signal is an IMPULSE — up and back down inside one call, so two signals joined by `&` can
-//!   never be true together;
-//! * there is no per-frame poll — a signal between two frames still fires its trigger;
-//! * `strigger` fires once, `trigger` on every rising edge;
-//! * a counter crossing a comparison's threshold wakes the trigger by itself;
-//! * a name may be used before it is declared, in another file.
+//! Граф скриптов, ведомый так, как ведёт игра: СОБЫТИЯМИ. ⚠️ Каждый тест — через публичный вход
+//! игры (`signal(...)`, `set_context(...)`, `counter_inc(...)`), не внутренний помощник (зелёный
+//! прогон однажды пропустил изменение: тесты покрывали формулу, не путь). Защищено: сигнал —
+//! ИМПУЛЬС (вверх и назад в одном вызове), два сигнала через `&` никогда не истинны вместе;
+//! покадрового опроса нет — сигнал между кадрами всё равно стреляет триггер; `strigger` — один раз,
+//! `trigger` — на каждом фронте; счётчик, пересёкший порог сравнения, будит триггер сам; имя можно
+//! использовать до объявления, в другом файле.
 
 use crate::common::shipped_corpus;
 use kdgame::logic::pol::ast::DeclKind;
@@ -444,18 +437,14 @@ fn alive_and_dead_are_a_mirror_the_game_updates() {
     );
 }
 
-/// A name written with a capital reaches the mirror it was written into.
-///
-/// [ДАН] 12 shipped names carry capitals (`police_dept_FField`, `science_Door_01`, … — see
-/// `act_names.tsv`), and none of them is a character name, which is why a green campaign never
-/// showed it.
-///
-/// Lower-casing the key is the original's rule for its name table: [ДИЗ] `0x5CA330` and the same
-/// loop at `0x5C9840`, `movsx ecx, byte [esi]` / `call [0x6812a8]` (`tolower`) / `mov [edi], al`.
-/// ⚠️ It is NOT the rule for the server's own name → id table — [ДИЗ] `sub_5CAB90`
-/// (`0x5CAB90`…`0x5CAC77`) has no `tolower` at all — so the port applies it more widely than the
-/// original does; `crates/kdgame/oracle/gold/act_names.tsv` guards the reason that costs nothing,
-/// namely that no shipped name is written two ways.
+/// Имя с заглавной доходит до зеркала, куда записано. [ДАН] 12 шипнутых имён несут заглавные
+/// (`police_dept_FField`, `science_Door_01`, … — `act_names.tsv`), ни одно не имя персонажа,
+/// поэтому зелёная кампания этого не показывала. Нижний регистр ключа — правило таблицы имён
+/// оригинала: [ДИЗ] `0x5CA330` и тот же цикл `0x5C9840`, `movsx ecx, byte [esi]` / `call
+/// [0x6812a8]` (`tolower`) / `mov [edi], al`. ⚠️ НЕ правило собственной таблицы имя → id сервера —
+/// [ДИЗ] `sub_5CAB90` (`0x5CAB90`…`0x5CAC77`) без `tolower` вовсе: порт применяет его шире
+/// оригинала; `crates/kdgame/oracle/gold/act_names.tsv` сторожит, что это ничего не стоит — ни одно
+/// шипнутое имя не записано двумя способами.
 #[test]
 fn a_capitalised_name_reaches_the_hero_and_alive_mirrors() {
     let mut registry = one("trigger joined = hero(Husky) : wait(1);
@@ -518,14 +507,11 @@ fn a_name_declared_twice_leaves_both_triggers_alive() {
     );
 }
 
-/// A CROSS-KIND collision: a counter and a quest under one name, and neither one is lost.
-///
-/// The original has one namespace for the campaign, not one per kind: neither the name table (a
-/// sorted `string → ptr` vector) nor the live-object vector (dense, indexed by `id & 0xFFFFFF`)
-/// carries a kind field at all — the only way to tell an object's kind is its v-table (R7 §2.4).
-///
-/// [ДАН] It is three of the four shipped collisions: `jerom_join` and `big_bob_join` are each a
-/// counter and a quest, `oilrill_in_team` is a strigger and a counter.
+/// МЕЖВИДОВАЯ коллизия: счётчик и квест под одним именем, и ничто не теряется. У оригинала одно
+/// пространство имён кампании, не по видам: ни таблица имён (отсортированный вектор `string →
+/// ptr`), ни вектор живых объектов (плотный, индекс `id & 0xFFFFFF`) не несут поля вида — вид
+/// отличает только v-table (R7 §2.4). [ДАН] три из четырёх шипнутых коллизий: `jerom_join` и
+/// `big_bob_join` — счётчик и квест, `oilrill_in_team` — strigger и счётчик.
 #[test]
 fn a_counter_and_a_quest_may_share_one_name_and_both_go_on_working() {
     let mut registry = one("counter jerom_join;
@@ -692,14 +678,12 @@ fn golden_names() -> Option<Vec<(usize, String, DeclKind)>> {
     Some(rows)
 }
 
-/// The whole campaign builds into one namespace; the numbers are measured here. Counted by the
-/// port's parser: **312** triggers (177 `trigger` + 135 `strigger`; a text count over files that
-/// are 66% commented out gives 313), 111 counters, 34 named acts, 105 quests.
-///
-/// The counter arena is larger than the 111 declared: every literal in a comparison becomes a
-/// counter of its own, as in the original, where both sides are read through the `Counter` v-table.
-/// Quests' `depends_on`/`remind` fields (84 + 56) are built into condition trees too (conditions
-/// 1498, counters 394); the declared counts are counted off the files.
+/// Вся кампания строится в одно пространство имён; числа измерены: парсером порта **312** триггеров
+/// (177 `trigger` + 135 `strigger`; текстовый счёт по файлам, на 66% закомментированным, даёт 313),
+/// 111 счётчиков, 34 именованных акта, 105 квестов. Арена счётчиков больше объявленных 111: каждый
+/// литерал сравнения становится счётчиком, как у оригинала (обе стороны — через v-table `Counter`);
+/// `depends_on`/`remind` квестов (84 + 56) тоже строятся в деревья условий (условий 1498, счётчиков
+/// 394); объявленные считаются по файлам.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_campaign_builds_into_one_namespace() {
@@ -878,22 +862,18 @@ fn an_or_of_kills_fires_on_each_member_verbatim_lower_act_shape() {
     );
 }
 
-/// Случай `soldier_b`, доведённый до измерения: `trigger syndicate_under_attack` написан в
-/// `lower.act:86`, но `lower.act` — ОДИН комментарий `/* … */` от первого до последнего байта (как
-/// ещё 34 шипнутых файла; стоковые оригиналы — открытый текст, ремейк их завернул), а лексер
-/// оригинала блочные комментарии ест — измерено:
-///
-/// * `nextToken` = `sub_5FDF70` (слот 0 vtable `ActScriptLexer` `0x699514`) шлёт символ 47 в `mWS`
-///   = `sub_5FDE00`, тот по case 47 — в `mSLASH` = `sub_5FBDA0` (`0x5FBDA0`);
-/// * `sub_5FBDA0`: `match('/')`; `LA(1) == '*'` → `match('*')`, правило содержимого `sub_5FD000`
-///   (ест всё ВМЕСТЕ с `\r\n`/`\r`/`\n`, `newline()`-учёт строк; `*` не перед `/` — контент), затем
-///   `match("*/")` (слот vtable +48 = `CharScanner::match(const char*)`) — и НИ ОДНОГО токена; `//`
-///   — до `\r`/`\n`, тоже без токена.
-///
-/// Поэтому в пространстве имён оригинала `syndicate_under_attack` НЕТ, и в порту его нет. «Синдикат
-/// стал врагом после убийства» живёт в ЖИВОМ `_syndicate.act`: `strigger kill_deny = on_kill(deny)
-/// : alignment(syndicate,player,enemy) & …` (строка 3) и `kill_lor` (строка 4); на
-/// `on_kill(soldier_b)` отвечает `strigger trade_doshi_0_task = (on_kill(soldier) |
+/// Случай `soldier_b`, доведённый до измерения: `trigger syndicate_under_attack` в `lower.act:86`,
+/// но `lower.act` — ОДИН комментарий `/* … */` от первого до последнего байта (как ещё 34 шипнутых
+/// файла; стоковые оригиналы — открытый текст, ремейк завернул), а лексер оригинала блочные
+/// комментарии ест — измерено: `nextToken` = `sub_5FDF70` (слот 0 vtable `ActScriptLexer`
+/// `0x699514`) шлёт символ 47 в `mWS` = `sub_5FDE00`, по case 47 — в `mSLASH` = `sub_5FBDA0`
+/// (`0x5FBDA0`): в `sub_5FBDA0` `match('/')`; `LA(1) == '*'` → `match('*')`, правило содержимого
+/// `sub_5FD000` (ест всё ВМЕСТЕ с `\r\n`/`\r`/`\n`, `newline()`-учёт; `*` не перед `/` — контент),
+/// `match("*/")` (слот vtable +48 = `CharScanner::match(const char*)`) — и НИ ОДНОГО токена; `//` —
+/// до `\r`/`\n`, тоже без токена. Поэтому в пространстве имён оригинала `syndicate_under_attack`
+/// НЕТ, и в порту нет. «Синдикат стал врагом после убийства» — в ЖИВОМ `_syndicate.act`: `strigger
+/// kill_deny = on_kill(deny) : alignment(syndicate,player,enemy) & …` (строка 3), `kill_lor`
+/// (строка 4); на `on_kill(soldier_b)` отвечает `strigger trade_doshi_0_task = (on_kill(soldier) |
 /// on_kill(soldier_b))` из `_trade_co.act:18` — это порт и взводит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

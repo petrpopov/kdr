@@ -1,14 +1,10 @@
-//! Tests for `kdgame::model::skin_mesh` — turning a parsed `.SKIN` into a deformable mesh and
-//! deforming it against a `.SKEL` pose.
-//!
-//! Unit-level mutation coverage (row-vector/conjugate formula, `pad0`/`pad1` placement, bucket
-//! index derivation, the ignored 5th weight float, case-insensitive bone matching) lives in
-//! `src/model/skin_mesh.rs`'s own `#[cfg(test)]` module, built against hand-constructed `Skin`
-//! values so each test can shape exactly the bind layout it wants to exercise.
-//! A whole-corpus build (540 `SKN2` + 72 legacy `SKIN\0`) checks that invariants measured earlier
-//! (weight sums to 1.0, bind targets inside their piece) hold for this reader's own code; the
-//! worked example `hacker_base.SKIN` posed by `ac_gs_fall.SKEL`'s first key must give a connected
-//! human body with a specific measured bounding box and edge-length distribution.
+//! Тесты `kdgame::model::skin_mesh` — разобранный `.SKIN` в деформируемый меш и деформация по позе
+//! `.SKEL`. Юнит-мутационное покрытие (формула row-vector/сопряжённый, расположение `pad0`/`pad1`,
+//! вывод индекса корзины, игнорируемый 5-й float веса, регистронезависимые кости) — в
+//! `src/model/skin_mesh.rs`, на вручную собранных `Skin`. Здесь корпус целиком (540 `SKN2` + 72
+//! legacy `SKIN\0`): ранее измеренные инварианты (веса в сумме 1.0, цели bind внутри куска)
+//! держатся для этого читателя; `hacker_base.SKIN` в позе первого ключа `ac_gs_fall.SKEL` обязан
+//! дать связное человеческое тело с измеренной ограничивающей коробкой и распределением длин рёбер.
 
 use crate::common::require_game_dir;
 use std::path::{Path, PathBuf};
@@ -44,18 +40,14 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 
 // Whole-corpus gate
 
-/// Every shipped `.SKIN` this reader parses (540 `SKN2` + the 72 legacy `SKIN\0` files
-/// taught it, the same set `tests/model_skn2.rs` pins) builds into a [`SkinMesh`] with no error,
-/// every vertex's influence weights summing to `1.0` (measured fact, not assumed — see the module
-/// doc), and the totals below matching what a Python byte-follower measured independently before
-/// this reader was written (SKN2: 540 files, 1,122,778 vertices, 1,486,789 influences; legacy
-/// transcode: 16,547 vertices, 19,084 influences) — a regression in either direction changes one
-/// of these numbers.
-/// One measured legacy exception to the weight-sum invariant is allowed and pinned: the original
-/// transcode has bucket builders only for k = 1..5, so a vertex with more influences gets no bind
-/// (weight sum 0). The corpus ships exactly one — `businesswoman.SKIN` piece 0 vertex 294 (7
-/// influences) — and the original renders it at the origin too; any OTHER unbound vertex is
-/// refused.
+/// Каждый шипнутый `.SKIN` (540 `SKN2` + 72 legacy `SKIN\0`, тот же набор, что пинит
+/// `tests/model_skn2.rs`) строится в [`SkinMesh`] без ошибки, веса влияний каждой вершины
+/// суммируются в `1.0` (измеренный факт), итоги совпадают с независимым Python-замером до читателя
+/// (SKN2: 540 файлов, 1,122,778 вершин, 1,486,789 влияний; legacy: 16,547 вершин, 19,084 влияния):
+/// регресс в любую сторону сдвигает число. Одно измеренное legacy-исключение: транскод оригинала
+/// имеет сборщики корзин только для k = 1..5, вершина с большим числом влияний не получает bind
+/// (сумма 0) — в корпусе одна, `businesswoman.SKIN` кусок 0 вершина 294 (7 влияний), оригинал тоже
+/// рисует её в начале координат; любая ДРУГАЯ непривязанная отвергается.
 #[test]
 fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
     let Some(base) = game_dir() else {

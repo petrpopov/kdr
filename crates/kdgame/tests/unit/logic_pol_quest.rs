@@ -1,18 +1,11 @@
-//! Quests, driven the way the game drives them: by CONVERSATIONS, DEATHS and FRAMES.
-//!
-//! ⚠️ **No test here calls the state machine**: each emits a signal or runs frames and reads the
-//! outcome (the one exception, [`Campaign::fail_end_task`], uses a public SEAM that no game event
-//! reaches yet).
-//!
-//! Defended:
-//!
-//! * the machine runs to a FIXED POINT — one conversation can carry a quest through two
-//!   transitions;
-//! * a short-circuited quest is paid once, not twice;
-//! * an ABSENT task slot counts as `Completed`, which is what makes a one-field quest work;
-//! * `start_task == end_task` needs TWO conversations (a switched-off task ignores a completion),
-//!   and a switched-off task still BANKS a failure and publishes it on enable;
-//! * `passed` is not `completed`, on all three terminal outcomes.
+//! Квесты, ведомые так, как ведёт игра: РАЗГОВОРАМИ, СМЕРТЯМИ и КАДРАМИ. ⚠️ Ни один тест не зовёт
+//! конечный автомат: каждый шлёт сигнал или крутит кадры и читает исход (единственное исключение —
+//! [`Campaign::fail_end_task`], публичный ШОВ, до которого пока не доходит ни одно событие игры).
+//! Защищено: автомат идёт к НЕПОДВИЖНОЙ ТОЧКЕ — один разговор может провести квест через два
+//! перехода; квест с замыканием оплачивается раз; ОТСУТСТВУЮЩИЙ слот задачи считается `Completed`
+//! (на этом держится квест из одного поля); `start_task == end_task` нужны ДВА разговора
+//! (выключенная задача игнорирует завершение), а выключенная всё равно КОПИТ провал и публикует его
+//! при включении; `passed` не `completed` — на всех трёх терминальных исходах.
 
 use crate::common::shipped_corpus;
 use kdgame::logic::pol::act::ActResolver;
@@ -555,11 +548,9 @@ fn a_disabled_task_banks_a_failure_and_publishes_it_on_enable() {
 
 // the predicates
 
-/// **`passed` is not `completed`, and neither of them is the state `Passed`.**
-///
-/// Three quests reach the three terminal states, and five triggers are asked about each of them
-/// through a signal — so what is measured is which triggers the graph really fires, not what a
-/// helper function returns.
+/// **`passed` — не `completed`, и ни то ни другое — состояние `Passed`.** Три квеста доходят до
+/// трёх терминальных состояний, про каждое сигналом спрашиваются пять триггеров — меряется, какие
+/// триггеры граф РЕАЛЬНО стреляет, не что вернёт помощник:
 ///
 /// | outcome | `completed` | `passed` | `failed` | `started` | `not_started` |
 /// |---|---|---|---|---|---|
@@ -724,12 +715,10 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
 
 // Один сигнал — обход подписчиков в ОБРАТНОМ порядке подписки
 
-/// Синтетическая пара файлов, воспроизводящая сценарий Мору на минимуме: файл `0_sys.act`
-/// разбирается РАНЬШЕ `a_samlee.act` (та же сортировка, что ставит `__sys.act` перед
-/// `_samlee.act`), поэтому `add_moru` подписан на `on_talk(moru)` первым.
-///
-/// [ДИЗ] `sub_5CF650` + `sub_5CE9A0`: новый равный ключ встаёт в дерево ПЕРЕД lower_bound ⇒ обход
-/// `sub_5CF170` идёт в обратном порядке подписки.
+/// Синтетическая пара файлов — сценарий Мору на минимуме: `0_sys.act` разбирается РАНЬШЕ
+/// `a_samlee.act` (та же сортировка, что ставит `__sys.act` перед `_samlee.act`), поэтому
+/// `add_moru` подписан на `on_talk(moru)` первым. [ДИЗ] `sub_5CF650` + `sub_5CE9A0`: новый равный
+/// ключ встаёт в дерево ПЕРЕД lower_bound ⇒ обход `sub_5CF170` идёт в обратном порядке подписки.
 #[test]
 fn on_one_talk_the_earlier_subscribed_quest_completes_last() {
     let mut campaign = Campaign::new(&[

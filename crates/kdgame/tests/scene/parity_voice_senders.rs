@@ -1,19 +1,14 @@
-//! Отправители реплик-событий банка `0x683E68`.
-//!
-//! * `VisSndPlayer` (`sub_583BF0`) — кадра видимости отряда ([`GameScene::observe_squad_sight`])
-//!   и «ходок увидел» ([`GameScene::interrupt_walk_on_new_enemy`]);
-//! * `ShootSndPlayer` (`sub_5833B0`/`sub_583240`/`sub_5832E0`/`sub_583B20`) — прилёт пули
-//!   (`apply_bullet_arrival`), детонация (`detonate_grenade`), смерть (`retire_dead_body`)
-//!   и конец стрелковой активности (`advance_active_shot`);
-//! * драйвер состояния тела (`sub_448B40` бит 4) — смена движения на `Hurt`
-//!   (`note_action_played`).
-//!
-//! Пары стрелок/цель — соседние по `alignment.txt` фракции шипнутой расстановки china_town:
+//! Отправители реплик-событий банка `0x683E68`: `VisSndPlayer` (`sub_583BF0`) — кадра видимости
+//! отряда ([`GameScene::observe_squad_sight`]) и «ходок увидел»
+//! ([`GameScene::interrupt_walk_on_new_enemy`]); `ShootSndPlayer`
+//! (`sub_5833B0`/`sub_583240`/`sub_5832E0`/`sub_583B20`) — прилёт пули (`apply_bullet_arrival`),
+//! детонация (`detonate_grenade`), смерть (`retire_dead_body`), конец стрелковой активности
+//! (`advance_active_shot`); драйвер состояния тела (`sub_448B40` бит 4) — смена движения на `Hurt`
+//! (`note_action_played`). Пары стрелок/цель — соседние по `alignment.txt` фракции china_town:
 //! `soldier` (syndicate) ↔ `guard` (trade_coalition) — враги [ДАН alignment.txt: enemies
-//! trade_coalition = `bar_guard syndicate`].
-//! Наблюдатель отряда — `player` карты h_house. Кубик везде из общего прибитого потока `rand()`
-//! ([`kdgame::logic::rng::pin_seed`]), поэтому процентные тесты перебирают зёрна, как
-//! `parity_voice_lines.rs`.
+//! trade_coalition = `bar_guard syndicate`]; наблюдатель отряда — `player` h_house. Кубик из общего
+//! прибитого потока `rand()` ([`kdgame::logic::rng::pin_seed`]): процентные тесты перебирают зёрна,
+//! как `parity_voice_lines.rs`.
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -307,12 +302,9 @@ fn a_torn_apart_hostile_death_eats_the_killers_enemy_died_line() {
         scene.debug_voice_log()
     );
     // Контраст: НЕразорванная смерть тем же убийцей (без окна прилёта) — гейт «стреляю» закрыт, но
-    // гейты враждебности пути A/B здесь не при чём: проверяется, что молчание выше — именно победа
-    // пути A, а не глухой гейт.
-    // Контраст: НЕразорванная смерть тем же убийцей (без окна прилёта) — гейт «стреляю» закрыт, но
-    // гейты враждебности пути A/B здесь не при чём: молчание выше — именно победа пути A, а не
-    // глухой гейт; путь B закрыт отсутствием окна (тоже тишина), различить их позволяет соседний
-    // тест с живой активностью.
+    // гейты враждебности путей A/B не при чём: молчание выше — именно победа пути A, не глухой
+    // гейт; путь B закрыт отсутствием окна (тоже тишина), различить позволяет соседний тест с живой
+    // активностью.
 }
 
 /// «Вижу взрыв термоплазмы»: `sub_583240` (case `1` шины игры) — сравнение имени эффекта прилёта с

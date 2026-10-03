@@ -71,10 +71,10 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
             .filter(|entry| entry.phase.is_empty())
             .map(|entry| entry.quantity)
             .sum::<u32>();
-        // What `populate` will actually try to seat: `sub_50D980` scales every record's column by
-        // the difficulty first, and `populate` runs at `game.type`'s own default of 2 ("Сложная",
-        // `Difficulty::Hard`) -- so the shipped corpus asks for FEWER bodies than its `quantity`
-        // columns add up to. See `logic::spawn_runtime::difficulty_respawner_adjust`.
+        // Что `populate` реально попытается посадить: `sub_50D980` сначала масштабирует колонку
+        // каждой записи по сложности, `populate` идёт при умолчании `game.type` = 2 («Сложная»,
+        // `Difficulty::Hard`), так что корпус просит МЕНЬШЕ тел, чем суммы `quantity`
+        // (`logic::spawn_runtime::difficulty_respawner_adjust`).
         total_after_difficulty += table
             .entries
             .iter()
@@ -118,10 +118,9 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
         );
     }
 
-    // `UnknownZone`/`UnknownPerson` would mean this reader's zone/identity resolution disagrees
-    // with `tests/logic_spawn.rs`'s own corpus gate (every zone/people/tech/label reference in the
-    // whole corpus is already proven valid there) -- genuinely unexpected, so any of those two
-    // kinds still fail the test outright.
+    // `UnknownZone`/`UnknownPerson` значили бы, что разрешение зон/личностей здесь расходится с
+    // корпусным гейтом `tests/logic_spawn.rs` (все ссылки корпуса там проверены) — по-настоящему
+    // неожиданно, любое из двух роняет тест сразу.
     let unexpected: Vec<&String> = all_problems
         .iter()
         .filter(|problem| !problem.contains("placed 0 of 1 requested"))
@@ -144,24 +143,19 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     // the ceiling means every `quantity 1` row -- almost all of the empty-phase corpus -- survives
     // untouched, and exactly one row loses a body at this phase.
     assert_eq!(total_after_difficulty, 117);
-    // 4 of the 117 adjusted bodies do not fit: three single-hex "which one of several alternate
-    // NPCs stands here" zones each carry more empty-phase entries than they have hexes --
-    // `prison`'s `driver` zone (`jerom`/`tony`/`job`, one hex, one seat: only the first placed, the
-    // other two lose), `Cityhall`'s `chill` zone (`chill`/`bodyguard`, one hex) and `bar`'s
-    // `jack_run` zone (`jack`/`young_people`, one hex).
-    //
-    // Пятая жалоба появилась, когда расстановка пошла тремя проходами в
-    // порядке ОРИГИНАЛА — техника, люди, торговцы (`spawn_runtime::SECTION_ORDER`, `sub_549BC0`).
-    // Проверка «клетка свободна» у техники смотрит ВЕСЬ след (`sub_54E3B0` передаёт слоту 8 код
-    // размера из `tech.txt`, см. `spawn_runtime::draw_free_hex`), и теперь паук занимает зону
-    // ПЕРВЫМ — третьему бойцу места не остаётся.
-    // Проверка «клетка свободна» у техники смотрит ВЕСЬ след (код размера из `tech.txt`), и теперь
-    // паук занимает зону ПЕРВЫМ; флага `dont.spawn.if.no_space` на строке нет, потому жалоба и
-    // видна. Зеркально на `h_house` зону `cyberspider` делят три `specops` и два `armored_vechicle`
-    // (обе строки с `no_space = yes`): теперь автобусы садятся оба, три `specops` всё равно
-    // помещаются, сдвиг по секциям `{people: 82, vehicles: 30}` -> `{81, 31}` при итоге 112. ⚠️ В
-    // живой игре строки с пустой фазой уровень не сажает (их ставит `spawnz` по одной): этот проход
-    // — искусственный «посадить всё скриптовое разом», нужный, чтобы пересечения зон были видны.
+    // 4 из 117 скорректированных тел не помещаются: три одногексовые зоны «какой из нескольких
+    // запасных NPC стоит здесь» несут больше записей пустой фазы, чем гексов — `prison` `driver`
+    // (`jerom`/`tony`/`job`, один гекс: размещён первый, два проигрывают), `Cityhall` `chill`
+    // (`chill`/`bodyguard`), `bar` `jack_run` (`jack`/`young_people`). Пятая жалоба — когда
+    // расстановка пошла тремя проходами в порядке ОРИГИНАЛА (техника, люди, торговцы;
+    // `spawn_runtime::SECTION_ORDER`, `sub_549BC0`): проверка «клетка свободна» у техники смотрит
+    // ВЕСЬ след (`sub_54E3B0` передаёт слоту 8 код размера из `tech.txt`,
+    // `spawn_runtime::draw_free_hex`), паук занимает зону ПЕРВЫМ; флага `dont.spawn.if.no_space` на
+    // строке нет — жалоба видна. Зеркально на `h_house` зону `cyberspider` делят три `specops` и
+    // два `armored_vechicle` (обе строки `no_space = yes`): автобусы садятся оба, три `specops`
+    // помещаются, сдвиг `{people: 82, vehicles: 30}` → `{81, 31}` при итоге 112. ⚠️ В живой игре
+    // строки пустой фазы уровень не сажает (по одной ставит `spawnz`): проход искусственный, чтобы
+    // пересечения зон были видны.
     assert_eq!(total_placed, 112);
     assert_eq!(
         all_problems.len(),
@@ -213,11 +207,9 @@ fn a_later_campaign_phase_places_a_different_and_typically_larger_population() {
     let mut rng_phase0 = Lehmer::new(1);
     let at_phase_0 = populate(&table, &grid, &people, 0, &mut rng_phase0);
 
-    // Not a strict inequality on every shipped level in general (a level could have no
-    // empty-phase entries at all, or a phase-0 entry list smaller than the load-time one) -- but
-    // for `h_house` specifically the load-time set and the phase-0 set are known (from the spawn
-    // table's own text) to differ, which is the property this test actually needs: phase really
-    // does change which entries qualify, this is not a no-op parameter.
+    // Не строгое неравенство для любого уровня (бывает без записей пустой фазы), но для `h_house`
+    // набор загрузки и набор фазы 0 известно различаются по тексту таблицы: фаза реально меняет,
+    // какие записи подходят — параметр не no-op.
     assert_ne!(
         at_load.placed.len(),
         at_phase_0.placed.len(),

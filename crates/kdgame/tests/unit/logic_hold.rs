@@ -535,10 +535,10 @@ fn a_rifle_body_plays_the_rifle_column_clip_not_the_freehands_one() {
     let mut occupied = Occupancy::new(grid.hexes.len());
     let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
     let phase = populate_into(&table, &grid, &people, 0, &mut rng, &mut occupied);
-    // The set `freezone` actually spawns, resolved end to end: set name ->
-    // `weapon (brooklin, standart_shot, 5)` -> `hold_type = rifle` -> column 2. Anchors the column
-    // to a REAL shipped row, so a mapping that merely shifts every class by one (e.g. reading the
-    // enum order) cannot slip through by landing some other weapon in the Rifle column.
+    // Набор, который `freezone` реально спавнит, разрешённый целиком: имя набора → `weapon
+    // (brooklin, standart_shot, 5)` → `hold_type = rifle` → колонка 2. Привязывает колонку к
+    // РЕАЛЬНОЙ шипнутой строке: отображение, просто сдвигающее каждый класс на один (напр. порядок
+    // enum), не проскочит, посадив другое оружие в колонку Rifle.
     let brooklin = hold::resolve_hands(&sets, &tables, "brooklin_normal").expect("resolves");
     assert_eq!(brooklin.class, Some(WeaponClass::Rifle));
     assert_eq!(brooklin.hold_model, "Brooklin");

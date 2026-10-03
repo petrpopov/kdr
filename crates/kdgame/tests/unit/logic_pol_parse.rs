@@ -220,10 +220,8 @@ fn the_corpus_totals_match_the_recon_reports_independent_count() {
 
 #[test]
 fn a_flipped_precedence_would_produce_a_different_tree_for_a_and_b_or_c_and_d() {
-    // `&` binds tighter and both operators are right-associative, so this is
-    // `Parallel(Sequential(a,b), Sequential(c,d))` -- three nodes, one shape.
-    //
-    // No count can tell those apart.
+    // `&` связывает плотнее, оба оператора правоассоциативны: это `Parallel(Sequential(a,b),
+    // Sequential(c,d))` — три узла, одна форма; никакой счёт этого не различит.
     let script = parse("x = a & b | c & d;".as_bytes());
     assert!(script.skipped.is_empty());
     let Decl::Act(def) = &script.decls[0] else {

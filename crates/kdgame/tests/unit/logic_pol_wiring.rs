@@ -343,12 +343,9 @@ fn death_watch(victim: &str) -> String {
 
 // 4a. …and the GAME picks the right one of the two, on real bodies
 
-/// The point of the whole change, measured on the real map: a body killed by the PLAYER's side
-/// raises both signals.
-///
-/// The predicate under test (`turn::side_of_team(killer.team) == Player`, `[ДИЗ]`
-/// `0x5d0197`/`0x5d019c`) lives in the scene, so a test that passed a boolean in would measure
-/// nothing.
+/// Смысл всего изменения, на реальной карте: тело, убитое стороной ИГРОКА, поднимает оба сигнала.
+/// Предикат (`turn::side_of_team(killer.team) == Player`, `[ДИЗ]` `0x5d0197`/`0x5d019c`) живёт в
+/// сцене — тест, передающий булево, не мерил бы ничего.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_kill_by_the_players_side_raises_both_signals_in_the_game() {
@@ -418,16 +415,14 @@ fn a_death_with_no_killer_raises_only_on_dead_in_the_game() {
     assert_eq!(counter("deaded"), Some(1));
 }
 
-/// Смерть бойца роняет `hero(X)` и поднимает `nohero(X)`.
-///
-/// Оригинал (`/tmp/kdr_w456.exe`): `PoL::HeroCondition` — ОДИН класс для `hero`/`nohero` (правила
-/// `sub_5E31A0`/`sub_5E5BF0` → фабрики `sub_620BE0`/`sub_620F60` → ctor `sub_62D110` с флагом +32:
-/// 1 = `hero`, 0 = `nohero`; начальное значение ctor'а базы `sub_62F650` — `флаг == 0`, т.е. `hero`
-/// рождается false, `nohero` true). Класс подписан на шину TaskDatabase ТРИЖДЫ с ключом X: kind 9 и
-/// kind 8 («состав отряда изменился», обработчик `sub_62D510` — НЕ доверяет событию, а перечитывает
-/// мир: сущность X из записи события, сторона `sub_516670(e) == 4`) и kind 1 = `on_dead(X)` с
-/// обработчиком `sub_62D4E0`, который кладёт `result = (флаг == 0)` — `hero := false`, `nohero :=
-/// true` — БЕЗ перечитывания мира.
+/// Смерть бойца роняет `hero(X)` и поднимает `nohero(X)`. Оригинал (`/tmp/kdr_w456.exe`):
+/// `PoL::HeroCondition` — ОДИН класс для `hero`/`nohero` (`sub_5E31A0`/`sub_5E5BF0` → фабрики
+/// `sub_620BE0`/`sub_620F60` → ctor `sub_62D110` с флагом +32: 1 = `hero`, 0 = `nohero`; начальное
+/// значение ctor'а базы `sub_62F650` — `флаг == 0`: `hero` рождается false, `nohero` true).
+/// Подписан на шину TaskDatabase ТРИЖДЫ с ключом X: kind 9 и 8 («состав отряда изменился»,
+/// `sub_62D510` НЕ доверяет событию, перечитывает мир: сущность X из записи, сторона `sub_516670(e)
+/// == 4`) и kind 1 = `on_dead(X)` с `sub_62D4E0`, кладущим `result = (флаг == 0)` — `hero :=
+/// false`, `nohero := true` — БЕЗ перечитывания мира.
 #[test]
 fn a_heroes_death_drops_the_hero_condition() {
     let mut rejoined = campaign(
@@ -474,15 +469,13 @@ fn a_heroes_death_drops_the_hero_condition() {
     );
 }
 
-/// Убийство стороной игрока поднимает ОБА сигнала, и `on_kill`
-/// приходит РАНЬШЕ `on_dead`.
-///
-/// Оригинал: одна эмиссия смерти `sub_5D0020` кладёт kind 0 до kind 1 — `[ДИЗ]` `0x5D01B1 call
-/// 0x5CFA60 (kind 0)` стоит перед `0x5D01BB call 0x5CFA60 (kind 1)`; ключ обеих — sys_id жертвы.
-/// Убийца, попавший в запись события вызывающим `sub_518BC0` (источник урона несёт владельца:
-/// `sub_584D60`/`sub_585070`/`sub_585100` поле `this+44`, PassDrv `sub_5BF570` — двигавшееся тело,
-/// акт `sub_631170` — первый аргумент), проверяется трёхчастным предикатом
-/// `0x5D0172`/`0x5D0191`/`0x5D019C` — и решает лишь, БУДЕТ ли kind 0.
+/// Убийство стороной игрока поднимает ОБА сигнала, `on_kill` РАНЬШЕ `on_dead`. Оригинал: одна
+/// эмиссия смерти `sub_5D0020` кладёт kind 0 до kind 1 — `[ДИЗ]` `0x5D01B1 call 0x5CFA60 (kind 0)`
+/// перед `0x5D01BB call 0x5CFA60 (kind 1)`; ключ обеих — sys_id жертвы. Убийца в записи события
+/// вызывающим `sub_518BC0` (источник урона несёт владельца: `sub_584D60`/`sub_585070`/`sub_585100`
+/// поле `this+44`, PassDrv `sub_5BF570` — двигавшееся тело, акт `sub_631170` — первый аргумент)
+/// проверяется трёхчастным предикатом `0x5D0172`/`0x5D0191`/`0x5D019C` и решает лишь, БУДЕТ ли kind
+/// 0.
 #[test]
 fn a_kill_by_the_squad_raises_on_kill_before_on_dead() {
     let mut campaign = campaign(&death_watch("loris"));
@@ -568,18 +561,13 @@ fn ending_the_players_turn_signals_on_end_turn() {
     );
 }
 
-/// `on_start_turn` — это ход ИГРОКА и только его; чужой ход
-/// сигнала не порождает вовсе.
-///
-/// Оригинал (разведка R8 §2.5, `/tmp/kdr_w456.exe`): наблюдатель скриптового слоя `sub_556210` на
-/// сообщении 2 `{сторона, фаза}` открывается гейтом `[ДИЗ 0x5563CA cmp dword ptr [eax], 4` — до
-/// скриптов доходит ТОЛЬКО сторона 4 (игрок); фаза 0 → `sub_5C25D0` → эмиттер `sub_5D0400` →
-/// безключевой kind 6 = `on_start_turn`.
-///
-/// Здесь: `h_house` с триггером на каждый `on_start_turn`; вход в уровень даёт ход игрока №1; затем
-/// кольцо переводится в БОЕВОЙ режим (чтобы конец хода не вернул его игроку немедленно — ветка
-/// `[ДИЗ] 0x557224`) и `debug_end_turn` СИНХРОННО проводит `Ended{4}` и `Started{2}` через
-/// `pump_turn_ring`.
+/// `on_start_turn` — ход ИГРОКА и только его; чужой ход сигнала не порождает. Оригинал (R8 §2.5,
+/// `/tmp/kdr_w456.exe`): наблюдатель скриптового слоя `sub_556210` на сообщении 2 `{сторона, фаза}`
+/// открывается гейтом `[ДИЗ 0x5563CA cmp dword ptr [eax], 4` — до скриптов доходит ТОЛЬКО сторона
+/// 4; фаза 0 → `sub_5C25D0` → эмиттер `sub_5D0400` → безключевой kind 6 = `on_start_turn`. Тест:
+/// `h_house` с триггером на каждый `on_start_turn`; вход даёт ход игрока №1; затем кольцо
+/// переводится в БОЕВОЙ режим (конец хода не вернёт его игроку сразу — ветка `[ДИЗ] 0x557224`) и
+/// `debug_end_turn` СИНХРОННО проводит `Ended{4}` и `Started{2}` через `pump_turn_ring`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_enemy_turn_does_not_signal_on_start_turn() {
@@ -646,16 +634,13 @@ fn using_an_object_signals_the_object() {
     );
 }
 
-/// Второй аргумент `on_use(<what>, <who>)` сужает ПОЛЬЗОВАТЕЛЕМ.
-///
-/// Оригинал (разведка, `/tmp/kdr_w456.exe`): правило парсера `sub_5E83D0` передаёт строителю
-/// `sub_621B80` аргументы в порядке (who, what); ПУСТОЙ `who` строит `PoL::OnTaskDbSignal`
-/// (`sub_62E470`) с ключом шины `(2, <what>)` — фильтрует только карта; НЕПУСТОЙ `who` строит
-/// `PoL::OnSmbUseSignal` (`sub_62E060`), подписанный ТЕМ ЖЕ ключом `(2, <what>)` (`push edi
-/// (=this+0x20); push 2` на `0x62E0CF`), а его обработчик `sub_62E2A0` ДОПОЛНИТЕЛЬНО сравнивает
-/// свою строку `who` c `сервер+112` — именем ТЕЛА, которое использовало объект (`sub_556210` case
-/// 7/22 кладёт имя пользователя в строку #2, имя объекта — в ключ карты; `QuestServer::onUse` =
-/// `sub_5D05E0`).
+/// Второй аргумент `on_use(<what>, <who>)` сужает ПОЛЬЗОВАТЕЛЕМ. Оригинал: правило парсера
+/// `sub_5E83D0` передаёт строителю `sub_621B80` (who, what); ПУСТОЙ `who` строит
+/// `PoL::OnTaskDbSignal` (`sub_62E470`) с ключом шины `(2, <what>)` — фильтрует только карта;
+/// НЕПУСТОЙ — `PoL::OnSmbUseSignal` (`sub_62E060`), подписанный ТЕМ ЖЕ ключом (`push edi
+/// (=this+0x20); push 2` на `0x62E0CF`), а его `sub_62E2A0` ДОПОЛНИТЕЛЬНО сравнивает `who` с
+/// `сервер+112` — именем ТЕЛА, использовавшего объект (`sub_556210` case 7/22 кладёт имя
+/// пользователя в строку #2, имя объекта — в ключ карты; `QuestServer::onUse` = `sub_5D05E0`).
 #[test]
 fn on_use_second_argument_narrows_by_the_user() {
     let mut campaign = campaign(
@@ -911,12 +896,11 @@ fn add_news_from_a_live_quest_reaches_the_news_feed() {
 }
 
 /// Те же три глагола, ведомые ШИПНУТОЙ кампанией на ШИПНУТОЙ карте. `__sys.act:165`: `strigger
-/// dead_motty = on_dead(motty) : phase(1) & alignment(…) & add_news(news_06_ug).`, `motty` стоит на
+/// dead_motty = on_dead(motty) : phase(1) & alignment(…) & add_news(news_06_ug).`, `motty` на
 /// `sewer` (`Scripts/Spawn/sewer.txt`): под тестом вся цепочка — реальная смерть, шипнутый
-/// `on_dead`, триггер, акт, `news.txt` и `locale2.txt`.
-///
-/// ⚠️ Это `on_dead`, а не КВЕСТ: все квесты `task : dead(X)` выдаются через `talk(...)` и не
-/// закроются, пока нет тракта разговоров (181 `talk`-задача из 266, см. `logic/pol/task.rs`).
+/// `on_dead`, триггер, акт, `news.txt`, `locale2.txt`. ⚠️ Это `on_dead`, не КВЕСТ: все квесты `task
+/// : dead(X)` выдаются через `talk(...)` и не закроются без тракта разговоров (181 `talk`-задача из
+/// 266, `logic/pol/task.rs`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn killing_motty_on_the_sewer_files_the_shipped_news_item() {
@@ -1063,19 +1047,16 @@ fn tally(things: &[String], wanted: &str) -> usize {
 
 /// Награды живых квестов: `give(mac15c_normal)`, `give(add_04_normal)` («Сам Ли, money500»,
 /// `acts/_samlee.act:21`), `give(database_00)` («кристалл» Тролля, `acts/__sys.act:234`),
-/// `give(standart_medikit)`. Все четыре имени — строки `Scripts/Logic/item_sets.txt`, и ровно ТАМ у
-/// оригинала читатель: `PoL::GiveItemsAct` (`sub_5C6E70`) разрешает имя через `sub_537C60`,
+/// `give(standart_medikit)`. Все четыре — строки `Scripts/Logic/item_sets.txt`, и ровно ТАМ
+/// читатель оригинала: `PoL::GiveItemsAct` (`sub_5C6E70`) разрешает имя через `sub_537C60`,
 /// читающий `scripts/logic/item_sets.txt` (`off_7040DC`), сравнивая ПЕРВУЮ колонку. Оружие и
 /// патроны Сам Ли материализуются; «кристалл» инвентарной вещи не создаёт ([ДИЗ 0x53C890 case 11 →
-/// 0x53D3F0]: слот приёмщика вещей для info не зовётся).
-///
-/// ОТСТУПЛЕНИЕ: в оригинале `info(organization,*)` при цели-бойце ПИШЕТ в глобальный реестр знаний
-/// (`dword_70F5C4`, Acceptor-слот 2 = `sub_632830`), порт его не моделирует; в ИНВЕНТАРЕ у обеих
-/// сторон пусто — это и сверяется.
-///
-/// Триггер формы реального акта (`on success : … & give(X) & …`); считается ПРИБЫЛЬ каждого вида:
-/// стартовый набор игрока на `h_house` уже несёт часть тех же патронов и медкит, так что «найдётся
-/// после» ничего бы не доказало.
+/// 0x53D3F0]: слот приёмщика вещей для info не зовётся). ОТСТУПЛЕНИЕ: у оригинала
+/// `info(organization,*)` при цели-бойце ПИШЕТ в глобальный реестр знаний (`dword_70F5C4`,
+/// Acceptor-слот 2 = `sub_632830`), порт не моделирует; в ИНВЕНТАРЕ у обеих сторон пусто — это и
+/// сверяется. Триггер формы реального акта (`on success : … & give(X) & …`); считается ПРИБЫЛЬ
+/// каждого вида: стартовый набор игрока на `h_house` уже несёт часть тех же патронов и медкит,
+/// «найдётся после» ничего бы не доказало.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
@@ -1120,7 +1101,7 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
 
     // `database_00` — пять `info(organization,*)` (item_sets.txt:242). [ДИЗ 0x53C890 case 11 →
     // 0x53D3F0]: слот приёмщика вещей для info не зовётся — инвентарного «кристалла» нет НИ у
-    // оригинала, НИ у порта (глобальный реестр знаний `dword_70F5C4` порт не моделирует). Новых
+    // оригинала, НИ у порта (глобальный реестр знаний `dword_70F5C4` порт не моделирует): новых
     // info-записей в инвентаре быть не должно.
     for key in [
         "syndicate",
@@ -1182,7 +1163,7 @@ fn give_with_a_name_item_sets_does_not_carry_gives_nothing() {
 
 /// `Trigger+29` — «уже сработал»: `strigger` гаснет навсегда после первого фронта, `trigger`
 /// стреляет на КАЖДОМ; `context(L)` перевзводится каждым возвращением на `L`, так что возврат на
-/// карту — живая разница двух форм. `__sys.act` держит ОБЕ осознанно: `strigger start_game =
+/// карту — живая разница форм. `__sys.act` держит ОБЕ осознанно: `strigger start_game =
 /// context(h_house,0) & hero(player)` (раз на игру) и `trigger moru_disappear = context(freezone) &
 /// … : disappear(moru)` (каждый вход, под `alive(moru)`). Сценарий: на первом входе стреляют оба,
 /// на возврате — только `trigger`; `inc` обеих форм считает точно.
@@ -1243,12 +1224,12 @@ fn a_strigger_stays_off_after_reentry_while_a_trigger_fires_on_every_edge() {
     );
 }
 
-/// Живой дефект «дверь канализации переигрывает анимацию» (china_town door_08): состав
-/// `__sys.act:28-29` + `_doors.act:23`. `clear_nturns_a` сбрасывает `nturns` ПО сигналу ухода, но
-/// акт сброса стоит в ОЧЕРЕДИ: если новый уровень объявит context раньше, `context(china_town) &
-/// nturns = 1 & china_town_door_08 > 0` перевзведётся устаревшей единицей, и дверь откроется дважды
-/// за визит. [`PolRuntime::flush_instant`] между уходом и входом кладёт сброс до объявления context
-/// — один акт на визит, на ходе 1, как у оригинала.
+/// Живой дефект «дверь канализации переигрывает анимацию» (china_town door_08): `__sys.act:28-29` +
+/// `_doors.act:23`. `clear_nturns_a` сбрасывает `nturns` ПО сигналу ухода, но акт сброса стоит в
+/// ОЧЕРЕДИ: если новый уровень объявит context раньше, `context(china_town) & nturns = 1 &
+/// china_town_door_08 > 0` перевзведётся устаревшей единицей, и дверь откроется дважды за визит.
+/// [`PolRuntime::flush_instant`] между уходом и входом кладёт сброс до объявления context — один
+/// акт на визит, на ходе 1, как у оригинала.
 #[test]
 fn the_leave_flush_lands_the_reset_before_the_next_context_edge() {
     let mut campaign = campaign(
@@ -1301,10 +1282,10 @@ fn the_leave_flush_lands_the_reset_before_the_next_context_edge() {
 
 /// Флеш сигнала ухода играет ТОЛЬКО акты самого сигнала: чужой акт, вставший в очередь ДО
 /// `leave_level` (отложенный `inc(nturns)` закончившегося хода позади хвоста стартовой сцены),
-/// переживает шов нетронутым и доигрывает по кадру после него — у оригинала `sub_5C27D0` гоняет
-/// только ГОЛОВУ очереди, поэтому транзиент счётчика виден между кадрами (флеш всего мгновенного
-/// префикса схлопывал `1 -> 2 -> 0` в один вызов, и
-/// `ending_a_turn_moves_the_shipped_nturns_counter` свою двойку не видел).
+/// переживает шов нетронутым и доигрывает по кадру после — у оригинала `sub_5C27D0` гоняет только
+/// ГОЛОВУ очереди, транзиент счётчика виден между кадрами (флеш всего мгновенного префикса
+/// схлопывал `1 -> 2 -> 0` в один вызов, и `ending_a_turn_moves_the_shipped_nturns_counter` свою
+/// двойку не видел).
 #[test]
 fn the_leave_flush_does_not_touch_acts_queued_before_the_signal() {
     let mut campaign = campaign(

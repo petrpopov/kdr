@@ -1,8 +1,6 @@
-//! Diff-oracle: the widget engine's geometry and text layout against golden tables taken by
-//! EXECUTING the original's own bytes (`tools/gen_gold_m8_text.py`, see
-//! `crates/kdgame/oracle/EMULATOR-ORACLE.md`).
-//!
-//! Four tables:
+//! Дифф-оракл геометрии и раскладки текста движка виджетов против золотых таблиц, снятых
+//! ИСПОЛНЕНИЕМ байтов оригинала (`tools/gen_gold_m8_text.py`,
+//! `crates/kdgame/oracle/EMULATOR-ORACLE.md`). Четыре таблицы:
 //!
 //! | table | original | what it holds |
 //! |---|---|---|
@@ -11,10 +9,9 @@
 //! | `text_wrap_line.tsv` | `sub_4C0980` (+ `sub_4C0BA0`, `sub_4B9D80`, `sub_4B9DC0`) | one wrapped line |
 //! | `text_paragraph.tsv` | `sub_4C0C50` | the whole paragraph |
 //!
-//! The font behind the two text tables is SYNTHETIC — metrics derived from the byte code by
-//! [`synthetic_font`], which is the same rule `gen_gold_m8_text.py` writes into the emulator's
-//! memory. That keeps the diff free of game data: `.mlf` parsing is already proven by
-//! `tests/model_font.rs`, and what these tables prove is the ALGORITHM around it.
+//! Шрифт за текстовыми таблицами СИНТЕТИЧЕСКИЙ: метрики из байт-кода [`synthetic_font`] — то же
+//! правило, что `gen_gold_m8_text.py` пишет в память эмулятора; дифф свободен от данных игры
+//! (`.mlf` доказан `tests/model_font.rs`), таблицы доказывают АЛГОРИТМ вокруг него.
 
 use kdgame::logic::interface::Region;
 use kdgame::model::font::{Font, Glyph, GLYPHS};

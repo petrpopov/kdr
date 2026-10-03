@@ -13,12 +13,11 @@ use std::sync::mpsc::Receiver;
 /// Number of group slots: one root group (index 0) plus six categories.
 pub const GROUP_SLOTS: usize = 7;
 
-/// The group slot a category's voices belong to.
-///
-/// `kdgame.exe` calls `ISound` slot +40 with these ids (`recon/annotations/kdgame-kdr126.jsonl`):
-/// musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`), effectsvol→3 (`sub_40CD60`), ambientvol→5
-/// (`sub_40CD30`); the panic curtain mutes 3, 5, 2 (`sub_522520`). `Menu=4`/`Debug=6` are by
-/// elimination: shipped scripts have no `menu` blocks and a single dead `debug` one.
+/// Слот группы, которому принадлежат голоса категории. `kdgame.exe` зовёт слот `ISound` +40 с этими
+/// id (`recon/annotations/kdgame-kdr126.jsonl`): musicvol→1 (`sub_40CF50`), voicesvol→2
+/// (`sub_40CF20`), effectsvol→3 (`sub_40CD60`), ambientvol→5 (`sub_40CD30`); занавес паники глушит
+/// 3, 5, 2 (`sub_522520`). `Menu=4`/`Debug=6` — по исключению: в шипнутых скриптах нет блоков
+/// `menu` и один мёртвый `debug`.
 #[must_use]
 pub fn group_index(category: Category) -> usize {
     match category {
@@ -185,14 +184,12 @@ impl Mixer {
         }
         for v in self.voices.iter_mut() {
             let group_muted = v.group < GROUP_SLOTS && muted[v.group];
-            // Rest of the control product for this voice: its group volume × master, in the 0..1
-            // float domain. The original multiplied master × group × mute × local as floats and
-            // converted the TOTAL once per DS buffer, so the chain goes INTO the voice and through
-            // `ds_volume_curve`, not a separate post-multiply.
-            //
-            // Группа ВНЕ дерева (`>= GROUP_SLOTS`, сейчас только дорожка ролика из
-            // [`crate::api::Sound::play_stream_once`]) цепочки не получает: Bink у оригинала играет
-            // своим буфером мимо `ISound`, где живут мастер и категории.
+            // Остальное произведение регуляторов голоса: громкость группы × master в домене float
+            // 0..1. Оригинал перемножал master × group × mute × local как float и переводил ИТОГ
+            // один раз на DS-буфер, поэтому цепочка идёт В голос и через `ds_volume_curve`, не
+            // отдельным пост-умножением. Группа ВНЕ дерева (`>= GROUP_SLOTS`, сейчас только дорожка
+            // ролика [`crate::api::Sound::play_stream_once`]) цепочки не получает: Bink у оригинала
+            // играет своим буфером мимо `ISound`, где живут мастер и категории.
             let chain = if v.group < GROUP_SLOTS {
                 volume[v.group] * self.master
             } else {

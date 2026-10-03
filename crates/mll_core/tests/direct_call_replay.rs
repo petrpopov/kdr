@@ -1,15 +1,10 @@
-//! Direct-call oracle replay: for each committed golden captured from the ORIGINAL mll_core.dll's
-//! `io::vprintf` (driven under wine by `oracle/harness/direct_call/`), run OUR `printf::sprintf` on
-//! the same `(fmt, args)` and require the formatted output to match. Goldens are committed, so this
-//! runs on every build with no wine/VM. Regenerate with the harness under wine (see the oracle
-//! README).
-//!
-//! Env-gated: if the golden file is absent (capture never run on this machine) the test prints SKIP
-//! and returns — it never fails for a missing golden.
-//!
-//! Tolerance: ONLY the documented MSVCR110-vs-Rust float divergence on `%f/%e/%g` is tolerated
-//! (half-away-from-even ties AND Windows' 3-digit exponent, e.g. `1.234568e+004`).
-//! Every non-float case must match the original byte-for-byte.
+//! Direct-call оракл-реплей: для каждого закоммиченного золота из `io::vprintf` ОРИГИНАЛЬНОГО
+//! mll_core.dll (под wine, `oracle/harness/direct_call/`) прогоняется НАШ `printf::sprintf` на тех
+//! же `(fmt, args)`, вывод обязан совпасть. Золото закоммичено — идёт на каждой сборке без wine/VM;
+//! перезахват — харнесс под wine (README оракла). Без файла золота (захват не запускали) тест
+//! печатает SKIP и возвращается — не падает. Допуск: ТОЛЬКО задокументированная разница MSVCR110 и
+//! Rust на `%f/%e/%g` (ничьи half-away-from-even И 3-значная экспонента Windows, `1.234568e+004`);
+//! всё нефлоатовое — побайтово.
 use mll_core::printf::{sprintf, Arg};
 
 fn parse_arg(v: &serde_json::Value) -> Arg {
@@ -30,17 +25,12 @@ fn parse_arg(v: &serde_json::Value) -> Arg {
     }
 }
 
-/// Tolerate the documented MSVCR110 float divergences on `%f/%e/%g` only: half-away-from-even tie
-/// rounding, and Windows' minimum-3-digit exponent field. Integer/string/char conversions must be
-/// exact.
-///
-/// This must find a real float CONVERSION specifier, not merely the letters f/e/E/g/G occurring
-/// anywhere in `fmt` — a naive `contains` check would also (wrongly) tolerate mismatches in format
-/// strings whose literal text just happens to contain those letters (e.g. "no args here" has an
-/// 'e', "%d%% done" has an 'e' in "done") or unrelated conversions, which would silently mask real
-/// bugs. Mirrors the specifier grammar
-/// `sprintf` itself parses in `printf.rs`: `%`, flags `[-+ 0#]*`, width `[0-9*]*`, optional
-/// precision `.[0-9*]*`, length mods `[hljztL]*`, then the conversion char.
+/// Допускаются только задокументированные разницы MSVCR110 на `%f/%e/%g`: ничьи half-away-from-even
+/// и минимум 3 цифры экспоненты; целые/строки/символы — точно. Нужен настоящий float-СПЕЦИФИКАТОР,
+/// не просто буквы f/e/E/g/G где-то в `fmt`: наивный `contains` тоже (ошибочно) допустил бы
+/// расхождения в строках с такими буквами в литеральном тексте («no args here», «%d%% done») и
+/// молча маскировал бы настоящие баги. Грамматика — как у `sprintf` в `printf.rs`: `%`, флаги `[-+
+/// 0#]*`, ширина `[0-9*]*`, точность `.[0-9*]*`, модификаторы длины `[hljztL]*`, символ конверсии.
 fn is_float_divergence(fmt: &str) -> bool {
     let b = fmt.as_bytes();
     let mut i = 0;

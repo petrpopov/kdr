@@ -269,10 +269,9 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
                     destination_name,
                     source.name
                 );
-                // A fresh `Occupancy` each call, matching the first, И такой же свежий генератор:
-                // this checks `land` itself is deterministic for the SAME inputs, not that two
-                // calls sharing one `Occupancy` agree (they would not -- the second would see the
-                // first's hexes as claimed), и не что жребий повторяется сам по себе.
+                // Свежие `Occupancy` и генератор на каждый вызов: проверяется детерминизм самой
+                // `land` на ТЕХ ЖЕ входах, а не что два вызова с одной `Occupancy` согласны (второй
+                // увидел бы гексы первого занятыми) и не что жребий повторяется сам по себе.
                 let second = squad::land(
                     &squad,
                     grid,
@@ -299,18 +298,13 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
     );
 }
 
-/// The task's own corpus requirement, run for real: across every one of the 87 shipped-to-shipped
-/// transitions, landing a squad through the SAME [`Occupancy`] the destination's own ordinary
-/// population (`crate::logic::spawn_runtime::populate_into`, both spawn passes) already built must
-/// never put a squad member on a hex an ordinary NPC already occupies -- for every squad size this
-/// corpus ever exercises, including the sizes that force the overflow path.
-///
-/// ⚠️ **Порядок здесь — НЕ порядок загрузки уровня.** Загрузка сажает
-/// приехавший отряд ПЕРВЫМ, а население — вокруг него (`[ДИЗ]` `sub_54DD60`: событие пересадки
-/// отряда уходит на шину по `0x54E267`, расстановка зовётся только по `0x54E294`; разбор — в доке
-/// `level::scene::load_population`).
-/// Проверка сознательно строит обратный порядок вручную: она сторожит свойство самой
-/// [`squad::land`] — «не садиться на занятое», — а не путь загрузки.
+/// Корпусное требование задачи вживую: на каждом из 87 переходов посадка отряда через ТУ ЖЕ
+/// [`Occupancy`], что построило обычное население (`crate::logic::spawn_runtime::populate_into`,
+/// оба прохода), не ставит бойца на гекс, занятый обычным NPC — для каждого размера отряда, включая
+/// путь переполнения. ⚠️ Порядок — НЕ порядок загрузки уровня: загрузка садит приехавший отряд
+/// ПЕРВЫМ, население вокруг (`[ДИЗ]` `sub_54DD60`: пересадка по `0x54E267`, расстановка по
+/// `0x54E294`; `level::scene::load_population`). Обратный порядок вручную нарочно: сторожится
+/// свойство [`squad::land`] «не садиться на занятое», не путь загрузки.
 #[test]
 fn a_landing_squad_never_shares_a_hex_with_the_destinations_own_ordinary_population() {
     let Some((assets, table, shipped)) = assets_and_table() else {

@@ -103,15 +103,14 @@ fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
     assert_eq!(people + vehicles + traders, 725);
 }
 
-/// What the shipped `direction` column actually contains, measured rather than assumed — the
-/// evidence behind `logic::spawn_runtime::resolve_direction`'s "no shipped table reaches the
-/// empty-cell sentinel" and `logic::facing::facing_degrees_from_clock_hour`'s "no shipped endpoint
-/// needs the `> 12` / `== 0` guards".
-/// **Ноль из 725 записей оставляют `direction` пустым**: «пустой» шестой столбец в `grep` — это
-/// строки-заполнители в хвосте файла (в `service.txt` 18), которые `logic::table::Table`
-/// отбрасывает как разделители до появления `SpawnEntry`; тест считает ЗАПИСИ. Это не делает
-/// sentinel мёртвым кодом: `logic::squad::land` идёт этой веткой для каждого перевозимого бойца,
-/// поэтому она обязана давать готовый хранимый курс (`0.0`, вдоль `-Y`), а не сырой часовой час.
+/// Что реально содержит шипнутая колонка `direction` (замер, не предположение) — доказательство для
+/// `logic::spawn_runtime::resolve_direction` («ни одна шипнутая таблица не доходит до sentinel
+/// пустой ячейки») и `logic::facing::facing_degrees_from_clock_hour` («ни одному шипнутому концу не
+/// нужны гарды `> 12` / `== 0`»). **Ноль из 725 записей оставляют `direction` пустым**: «пустой»
+/// шестой столбец в `grep` — строки-заполнители в хвосте файла (в `service.txt` 18), которые
+/// `logic::table::Table` отбрасывает до `SpawnEntry`; тест считает ЗАПИСИ. Sentinel не мёртв:
+/// `logic::squad::land` идёт этой веткой для каждого перевозимого бойца и обязан давать готовый
+/// хранимый курс (`0.0`, вдоль `-Y`), не сырой час.
 #[test]
 fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() {
     let Some(assets) = assets() else { return };
@@ -175,11 +174,9 @@ fn ai_txt_parses_with_no_duplicate_labels() {
 #[test]
 fn every_spawn_table_has_a_matching_shipped_level_and_grid() {
     let Some(assets) = assets() else { return };
-    // Independent of `shipped_levels` (which drives every other test here): this walks the
-    // `Scripts/Spawn` directory itself, so a spawn file with no `.grid` counterpart — or vice versa
-    // — would show up as a mismatch rather than silently not being iterated at all.
-    // Это СВОЙ обход каталога, а не `shipped_levels`; общий только фильтр «шипнутый корпус» — без
-    // него сюда попадают `Spawn/h_sandbox.txt` и AppleDouble-двойники, и золотое
+    // СВОЙ обход каталога `Scripts/Spawn`, независимо от `shipped_levels`: файл спавна без пары
+    // `.grid` (и наоборот) проявился бы расхождением, а не молча не обходился; общий только фильтр
+    // «шипнутый корпус» — без него попадают `Spawn/h_sandbox.txt` и AppleDouble-двойники, и золотое
     // [`SHIPPED_SPAWN_TABLES`] = 31 перестаёт мерить ПОСТАВКУ.
     let spawn_dir = assets.base.join("Data_unpacked/kdr_scripts/Scripts/Spawn");
     let spawn_files: Vec<String> = shipped_corpus::shipped_stems(&spawn_dir, "txt")
@@ -189,11 +186,10 @@ fn every_spawn_table_has_a_matching_shipped_level_and_grid() {
     assert_eq!(spawn_files.len(), SHIPPED_SPAWN_TABLES);
 
     let grids = shipped_levels(&assets);
-    // Both lists lower-cased AND RE-SORTED after lowering (not before): two shipped grids
-    // (`Cityhall`, `Freezone`) disagree in case with their spawn-table spelling, matching the case
-    // rule `levels.rs` and `logic_grid.rs` already document for the same two names, and sorting the
-    // original-case list first would leave capitals sorted ahead of every lower-case name (ASCII
-    // `'C'` < `'a'`), silently reordering only those two entries instead of comparing them.
+    // Оба списка приводятся к нижнему регистру И ПЕРЕСОРТИРУЮТСЯ после (не до): два шипнутых грида
+    // (`Cityhall`, `Freezone`) расходятся регистром с написанием таблицы спавна (правило регистра
+    // из `levels.rs`/`logic_grid.rs`), а сортировка исходного списка поставила бы заглавные перед
+    // всеми строчными (ASCII `'C'` < `'a'`) и молча переставила бы только эти две записи.
     let lower_sorted = |names: &[String]| -> Vec<String> {
         let mut lowered: Vec<String> = names.iter().map(|name| name.to_ascii_lowercase()).collect();
         lowered.sort();
@@ -274,12 +270,11 @@ fn every_vehicles_section_name_exists_in_tech_txt() {
 #[test]
 fn every_traders_section_name_is_a_trader_column_of_traders_txt() {
     let Some(assets) = assets() else { return };
-    // traders.txt is transposed: property names run down the source file's first column, and one
-    // RECORD of the parsed table is one trader — so a trader's identity is `row.get("sys_name")`,
-    // the same shape `logic::table`'s own doctest for `parse_transposed` uses, NOT
-    // `columns()[1..]` (those are the 165 PROPERTY names — everything from `sys_name` itself down
-    // to the last tradeable item — which is where the tempting-looking but wrong `columns()[1..]`
-    // reading comes from: it has 164 entries, not 15).
+    // traders.txt транспонирован: имена свойств идут вниз по первой колонке, одна ЗАПИСЬ
+    // разобранной таблицы — один торговец, поэтому его личность — `row.get("sys_name")` (как
+    // доктест `parse_transposed` в `logic::table`), НЕ `columns()[1..]` (это 165 ИМЁН свойств — от
+    // `sys_name` до последнего торгуемого предмета: 164 записи, не 15 — отсюда соблазнительное, но
+    // неверное чтение).
     let traders = kdgame::logic::table::Table::parse_transposed(
         "traders.txt",
         &std::fs::read(assets.asset("Scripts/Logic/traders.txt")).expect("read traders.txt"),

@@ -76,10 +76,9 @@ fn string_precision_utf8_no_panic() {
     assert!("héllo".starts_with(&got));
 }
 
-// %g/%G ground truth was captured value-for-value from the ORIGINAL mll_core.dll under wine
-// (oracle/harness/direct_call). The ONLY adjustment vs the captured bytes is the
-// documented exponent-width divergence: the original prints 3 exponent digits (`1.23457e+006`,
-// `1e-005`), the port prints a 2-digit minimum (`1.23457e+06`, `1e-05`).
+// Правда %g/%G снята значение-в-значение с ОРИГИНАЛЬНОГО mll_core.dll под wine
+// (oracle/harness/direct_call); единственная поправка — документированная ширина экспоненты:
+// оригинал печатает 3 цифры (`1.23457e+006`, `1e-005`), порт — минимум 2 (`1.23457e+06`, `1e-05`).
 #[test]
 fn g_style_selection_and_zero_stripping() {
     // |x| >= 1e6 → e-style; below → f-style with stripped trailing zeros.
