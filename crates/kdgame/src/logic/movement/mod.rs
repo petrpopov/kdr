@@ -1,104 +1,53 @@
-//! b: a body's physical walk along an already-found hex path (`PassField::path_to`'s own
-//! output) -- the mover the ctor at `sub_44E1C0` sets up, ticked by `sub_4501A0`, whose spline is
-//! built by `sub_4504F0`. Pure logic: nothing here touches a GPU resource, an [`Assets`] handle, or
-//! wgpu -- `crate::level::scene::GameScene` is the only intended caller, and it is expected to feed
-//! this module a [`crate::model::pose::Clip`] it already resolved and a hex-index path
-//! [`crate::logic::path::PassField::path_to`] already found; nothing here loads either from disk.
+//! Физическая ходьба тела по уже найденному пути по гексам (выход `PassField::path_to`) — ходок, которого настраивает конструктор `sub_44E1C0`, тикает `sub_4501A0`, сплайн строит `sub_4504F0`. Чистая логика: ни GPU, ни [`Assets`], ни wgpu;
+//! вызывает её только `crate::level::scene::GameScene` и передаёт уже разрешённый [`crate::model::pose::Clip`] и путь [`crate::logic::path::PassField::path_to`]; с диска модуль ничего не грузит.
 //!
 //! [`Assets`]: crate::shell::Assets
 //!
-//! # Root-motion speed (`sub_44E1C0`)
+//! # Скорость по корневому движению (`sub_44E1C0`)
 //!
-//! **There is no walking-speed constant in any shipped data table.** The original derives it from
-//! the walk clip itself: how far the ROOT bone (`crate::model::pose::Clip::root_offset`, position
-//! only -- root rotation is read nowhere in the decompiled image, `model::pose`'s own doc) moves
-//! between the clip's first and last sample, divided by how long that takes in REAL elapsed
-//! seconds:
+//! **Константы скорости ходьбы ни в одной таблице данных нет.** Оригинал выводит её из самого клипа ходьбы: как далеко КОРНЕВАЯ кость (`crate::model::pose::Clip::root_offset`, только позиция — вращение корня нигде в образе не читается, док `model::pose`)
+//! уходит между первым и последним сэмплом, делённое на длительность в РЕАЛЬНЫХ секундах:
 //!
 //! ```text
 //! speed = |root(clip.endTime) - root(clip.startTime)| / (endTime - startTime)
 //! endTime = startTime + clipLength / anispeed
 //! ```
 //!
-//! [`walking_speed`] computes exactly this using [`Clip::root_offset`]/[`Clip::duration`] directly
-//! -- `Clip::sample`'s own time domain already matches `duration()`'s (`model::pose`'s own doc: both
-//! are "already-`anispeed`-scaled clip time"), so `root_offset(0.0)` and `root_offset(duration())`
-//! are the clip's own start/end root positions with no extra scaling needed, and only the
-//! denominator (real elapsed seconds = `duration() / anispeed`) needs `anispeed` at all. Since a
-//! clip's root motion is a straight-line displacement over its own length (measured across the
-//! shipped `*_walk_*`/`*_wk_*` corpus while writing this module: every sampled root track is
-//! monotonic along one dominant axis, never a loop that returns near its start), one clip is enough
-//! to characterize a whole walk cycle's speed; this crate has no "average across every clip in the
-//! pool" mechanism, and the original's own formula only ever looks at ONE clip too (the one the
-//! mover is constructed against).
+//! [`walking_speed`] считает именно так через [`Clip::root_offset`]/[`Clip::duration`]: временная область `Clip::sample` уже совпадает с `duration()` (оба «уже умножены на `anispeed`»), поэтому `root_offset(0.0)` и `root_offset(duration())` — корневые позиции начала и конца без доп. масштаба,
+//! а `anispeed` нужен только знаменателю (реальные секунды = `duration() / anispeed`). Корневое движение клипа — прямая линия на его длине (измерено по `*_walk_*`/`*_wk_*` корпуса: каждая сэмплированная дорожка монотонна вдоль одной доминирующей оси, ни одна не петля),
+//! так что одного клипа хватает на скорость цикла; усреднения «по всем клипам пула» в крейте нет, и формула оригинала смотрит тоже на ОДИН клип (тот, против которого сконструирован ходок).
 //!
-//! **This is measured per GAIT, not once per body.** There is no run-speed constant either --
-//! running is faster purely because the `Run` row's clip carries the root further per second than the
-//! `Walk` row's does (`human.txt`/`Pistol`: `p_st_walk` `2.70 u/s` against `p_st_run` `5.14 u/s` at
-//! the shipped `anispeed = 1.5`). `crate::level::scene` therefore measures BOTH rows at load
-//! (`PopulationPlacement::walk_speed`/`run_speed`) and hands [`MovingBody::start`] the one belonging
-//! to the clip the body will actually be playing, which [`action_for`] picks from its live gait. A
-//! port that measured only `Walk` and applied a multiplier would be stating a number the data never
-//! does.
+//! **Мерится по ПОХОДКЕ, а не раз на тело.** Константы бега тоже нет: бег быстрее только потому, что клип строки `Run` уносит корень дальше за секунду, чем `Walk` (`human.txt`/`Pistol`: `p_st_walk` `2.70 u/s` против `p_st_run` `5.14 u/s` при `anispeed = 1.5`).
+//! `crate::level::scene` измеряет ОБЕ строки при загрузке (`PopulationPlacement::walk_speed`/`run_speed`) и отдаёт [`MovingBody::start`] скорость клипа, который тело реально играет ([`action_for`] выбирает по живой походке).
+//! Порт, мерящий только `Walk` и применяющий множитель, назвал бы число, которого данные не называют.
 //!
-//! # The spline (`sub_4504F0`) -- corner-cutting, not a polyline through hex centers
+//! # Сплайн (`sub_4504F0`) — срезание углов, а не ломаная через центры гексов
 //!
-//! **`sub_4504F0` is Hex-Rays pseudocode only, not disassembled** -- unlike [`crate::logic::path`]'s
-//! `sub_55A720`, nobody has walked this function's actual x86 instructions. The task brief's own
-//! recon (not re-verified here) gives the control points:
+//! **`sub_4504F0` — только псевдокод Hex-Rays, не дизассемблирована** (в отличие от `sub_55A720` в [`crate::logic::path`]). Контрольные точки из рекона (здесь не перепроверялись):
+//! 1. текущая мировая позиция тела;
+//! 2. для гекса `i` пути (`i` с `0`) — СЕРЕДИНА между центрами гексов `i-1` и `i` (для `i == 0` — между стартовой позицией и центром гекса `0`);
+//! 3. ТОЧНЫЙ центр последнего гекса.
 //!
-//! 1. the body's current world position;
-//! 2. for hex `i` of the path (`i` from `0`), the MIDPOINT between hex `i-1`'s centre and hex `i`'s
-//!    (for `i == 0`, between the starting position and hex `0`'s centre);
-//! 3. the EXACT centre of the last hex.
+//! Поэтому ноги на прямой из гексов не проходят через центр внутреннего гекса: путь «срезает угол» на каждом гексе, кроме последнего, где приземляется точно. Воспроизведено [`Spline::build`]; вход — [`crate::logic::hex::hex_to_world`] вместе с настоящим маршрутом [`crate::logic::path::PassField::path_to`].
+//! **Чего порт НЕ знает и не выдумывает**: базис кривой между контрольными точками. Рекон устанавливает только точки и что результат «табулируется в сэмплы `(t, x, y, z)`», но не то, Catmull-Rom это, кардинальный сплайн с натяжением или иное.
+//! Не гадая базис, который нечем проверить по дизассемблеру, [`Spline`] соединяет точки прямыми отрезками, репараметризованными по длине дуги. Это удовлетворяет всем НАБЛЮДАЕМЫМ свойствам из рекона (точно через каждую контрольную точку, включая стартовую и точный центр последнего гекса;
+//! не касается центра внутреннего гекса; длина дуги монотонна), не утверждая гладкий базис. См. `oracle/KNOWN_DIVERGENCES.md`.
 //!
-//! So a straight run of hexes never has the body's feet pass through an interior hex's own centre --
-//! the path visibly "cuts the corner" at every hex but the last, where it lands exactly. This is
-//! reproduced by [`Spline::build`], and [`crate::logic::hex::hex_to_world`] combined with a real
-//! [`crate::logic::path::PassField::path_to`] route is what a caller feeds it.
+//! # Тик (`sub_4501A0`) — собственная схема пересечения узлов порта
 //!
-//! **What this port does NOT know, and does not invent**: the exact curve basis connecting the
-//! control points once tabulated. The recon brief only establishes the control points and that the
-//! result is "tabulated into `(t, x, y, z)` samples" -- not whether the original curve is a
-//! Catmull-Rom spline, a cardinal spline with some tension, or something else. Rather than guess a
-//! specific basis this port cannot verify against the disassembly, [`Spline`] connects the control
-//! points with straight segments (piecewise-linear), reparametrized by arc length. This satisfies
-//! every OBSERVABLE property the brief actually states (passes exactly through every control point,
-//! including the two that matter most -- the start position and the final exact hex centre; never
-//! touches an interior hex's own centre; monotonic arc length) without asserting a specific smooth
-//! basis this port cannot check. See `oracle/KNOWN_DIVERGENCES.md`'s M5.5b entry.
+//! По рекону тик оригинала двигает ПАРАМЕТР сплайна `s` (длину дуги, а не время) на `speed * dt` шагами по `0.1`, отображая каждый сэмпл `(x, y)` обратно в гекс через [`crate::logic::hex::world_to_hex_coords`], чтобы найти пересечённый узел,
+//! ставит тело на точный центр гекса и платит его цену. Порт «какой гекс под этим сэмплом» по мировым координатам в тике не восстанавливает: сплайн построен ИЗ того же пути, поэтому где гекс «достигнут», известно ТОЧНО как веха длины дуги при построении
+//! ([`Spline::milestones`]): середина-контрольная для каждого гекса, кроме последнего, и точный центр для последнего. [`MovingBody::advance`] двигает `s` на весь `speed * dt` за тик, пересекая столько вех, сколько покрывает дистанция
+//! (не усекая до одного гекса на тик — «берётся максимум продвижения»), на миг пересечения ставит позицию на точный центр гекса, а между пересечениями отдаёт интерполированную позицию табулированного сплайна (в целом вне центра).
+//! Поведенчески равно шагу `0.1` оригинала для любой скорости, не перепрыгивающей гекс целиком за такой шаг (верно для всех измеренных скоростей и всех `mp_per_hex` данных), но ТОЧНО, а не приблизительно, там, где пересекается узел. См. `oracle/KNOWN_DIVERGENCES.md`.
 //!
-//! # The tick (`sub_4501A0`) -- this port's own node-crossing design
+//! # Очки движения: ЖИВОЙ баланс, один гейт и затем списание на каждом входе в гекс
 //!
-//! The task brief describes the original's tick as: advance the spline PARAMETER `s` (arc length,
-//! not time) by `speed * dt`, walking it forward in `0.1`-unit steps, mapping each sampled `(x, y)`
-//! back to a hex via [`crate::logic::hex::world_to_hex_coords`] to detect which node of the path was
-//! just crossed, snapping onto that hex's exact centre and paying its cost each time one is crossed.
+//! Маршрут строится ЦЕЛИКОМ: [`MovingBody::start`] никогда не усекает путь вызывающего по тому, что тело потянет. У оригинала есть один гейт перед ПЕРВЫМ шагом и затем цепочка «списать-потом-спросить» на каждый шаг; обе воспроизведены.
 //!
-//! This module does not re-derive "which hex is this sample over" from world coordinates at tick
-//! time -- since the spline was built FROM the very same path, exactly where each hex is "reached"
-//! is already known EXACTLY, as an arc-length milestone, at spline-build time
-//! ([`Spline::milestones`]): the midpoint control point for every hex but the last, the exact-centre
-//! point for the last. [`MovingBody::advance`] walks `s` forward by the tick's whole
-//! `speed * dt`, crossing as many milestones as that distance covers (never truncated to one hex per
-//! tick, matching the brief's "берётся максимум продвижения" -- take the maximum progress), snapping
-//! the reported position onto that hex's exact centre for the instant a milestone is crossed and
-//! falling back to the tabulated spline's own (generally off-centre) interpolated position between
-//! crossings. This is behaviourally equivalent to the brief's `0.1`-step design for any speed that
-//! does not skip an entire hex within one such step (true of every measured shipped speed against
-//! every shipped `mp_per_hex`), while being exact rather than approximate about exactly where each
-//! node is crossed. See `oracle/KNOWN_DIVERGENCES.md`'s M5.5b entry.
+//! ## Гейт первого шага (`sub_5BB8B0` = `MoveActivity::step`, ДИЗАССЕМБЛИРОВАНО)
 //!
-//! # Movement points: a LIVE balance, gated once and then deducted on entering every hex
-//!
-//! The route is built WHOLE -- [`MovingBody::start`] never truncates the caller's path to what the
-//! body can afford. What the original DOES have is a single gate in front of the FIRST step, and
-//! then a per-step deduct-then-ask chain. Both are reproduced.
-//!
-//! ## The first-step gate (`sub_5BB8B0` = `MoveActivity::step`, DISASSEMBLED)
-//!
-//! `MoveActivity`'s vtable (`0x697E8C`) slot 1 opens with a block guarded by a one-shot flag at
-//! `+0x25`, so it runs exactly once per activity, before the mover is ever started:
+//! Слот 1 vtable `MoveActivity` (`0x697E8C`) открывается блоком, ограждённым одноразовым флагом `+0x25`, поэтому он выполняется ровно раз на активность до старта ходока:
 //!
 //! ```text
 //! 005bb8b6  cmp byte [edi+0x25], 0    ; "first step" flag -- already stepped? skip the block
@@ -111,22 +60,14 @@
 //! 005bb8ea  call 0x55cd10             ; REFUSED: re-attach the body to the hex it is standing on
 //! ```
 //!
-//! `StepLimitDrv::slot2` is `sub_5C03E0`: it runs its visitor (`sub_5C0440`) and then tests
-//! `[this+0x14]`, refusing with reason `6` when it is `0`. The constructor (`sub_5C03A0`) sets that
-//! field to `1`; the visitor only ever CLEARS it, and only when the move strategy's own slot 3 --
-//! [`crate::logic::movepoints::hex_budget`]'s `sub_581A90` for a human -- returned `0`. So a body
-//! whose budget is `0` (too few MP for one hex, or overloaded) is re-attached to its own hex and
-//! **does not move at all**: `MP = 2` at `price = 4` walks ZERO hexes, not one "free" one.
+//! `StepLimitDrv::slot2` — `sub_5C03E0`: гонит визитор (`sub_5C0440`) и проверяет `[this+0x14]`, отказывая с причиной `6` при `0`. Конструктор (`sub_5C03A0`) ставит поле в `1`; визитор только СБРАСЫВАЕТ его, и только когда слот 3 стратегии движения —
+//! [`crate::logic::movepoints::hex_budget`] (`sub_581A90`) для человека — вернул `0`. Тело с бюджетом `0` (мало MP на один гекс или перегружено) возвращается на свой гекс и **не двигается вовсе**: `MP = 2` при `price = 4` проходит НОЛЬ гексов, а не один «бесплатный».
+//! [`MovingBody::start`], вернувший `None`, — ровно этот гейт, и он намеренно НЕ зависит от боевого режима: ни `sub_581A90`, ни `sub_5C03E0` не обращаются к `sub_5C3800` (только СПИСАНИЕ `sub_518DF0`), так что вне боя оригинал отказывает неоплатному ходу так же —
+//! просто потом ничего не снимает с баланса.
 //!
-//! [`MovingBody::start`] returning `None` is exactly this gate, and it is deliberately NOT
-//! conditioned on combat mode: neither `sub_581A90` nor `sub_5C03E0` consults `sub_5C3800` at all
-//! (only the DEDUCTION, `sub_518DF0`, does), so out of combat the original refuses an unaffordable
-//! move just the same -- it simply never takes anything off the balance once the move is under way.
+//! ## Цепочка на каждый шаг (`sub_5BBA40`, только псевдокод Hex-Rays)
 //!
-//! ## The per-step chain (`sub_5BBA40`, Hex-Rays pseudocode only)
-//!
-//! Once the mover is running, `MovementController`'s per-step chain runs, per hex entered, in
-//! exactly this order:
+//! Когда ходок идёт, цепочка `MovementController` на каждый вошедший гекс работает строго в таком порядке:
 //!
 //! ```text
 //! v3 = head->slot3(activity, mode);   // the step happened: UpdateMPDrv DEDUCTS the price
@@ -135,56 +76,26 @@
 //! return v6 != 0;
 //! ```
 //!
-//! [`MovingBody::advance`] reproduces exactly that at every milestone it crosses: deduct
-//! ([`crate::logic::movepoints::spend_mp`], `sub_518DF0`'s clamp-at-zero and combat gate), THEN ask
-//! ([`crate::logic::movepoints::hex_budget`], `sub_581A90`'s `MP / price`) whether another hex is
-//! affordable, stopping on the hex just entered when it is not. Two consequences the truncating
-//! design this replaced could not express:
+//! [`MovingBody::advance`] повторяет это на каждой пересечённой вехе: списать ([`crate::logic::movepoints::spend_mp`]: зажим на нуле и боевой гейт `sub_518DF0`), ЗАТЕМ спросить ([`crate::logic::movepoints::hex_budget`], `MP / price` `sub_581A90`), потянет ли ещё гекс, и остановиться на только что вошедшем гексе, если нет.
+//! Два следствия, которых прежняя усекающая схема не выражала:
+//! * **Остаток `MP mod price` не сгорает.** Тело с `14` MP при `4` MP/гекс останавливается после 3 гексов с `2` MP — хватит на поворот ([`movepoints::turn_cost`]) или `use`; именно для этого оригинал его оставляет.
+//! * **Вне боя не списывается ничего** (боевой гейт `sub_518DF0`), поэтому `StepLimitDrv` не отказывает и проходится ЦЕЛЫЙ маршрут — `mp_accounting_enabled == false`. Это гейт только СПИСАНИЯ: гейт первого шага выше действует и вне боя (у `sub_581A90` своего боевого гейта нет).
 //!
-//! * **The leftover `MP mod price` is not burned.** A body with `14` MP at `4` MP/hex stops after 3
-//!   hexes holding `2` MP -- enough for a turn (`movepoints::turn_cost`) or a `use`, which is exactly
-//!   what the original leaves it for.
-//! * **Out of combat nothing is deducted at all** (`sub_518DF0`'s own `sub_5C3800` gate), so
-//!   `StepLimitDrv` never refuses and the WHOLE route is walked -- `mp_accounting_enabled == false`.
-//!   Note this is the DEDUCTION's gate only: the first-step gate above still applies out of combat,
-//!   because `sub_581A90` has no combat gate of its own.
+//! Число реально пройденных гексов = `min(floor(MP / price), длина маршрута)` в бою и весь маршрут вне его («ровно `floor(MP / price)`» верно только для маршрута, недоступного целиком, — обычный случай: короткий маршрут с запасом очков).
+//! Цена — СНИМОК: `sub_5AD870` пишет `mp_per_hex` в `UpdateMPDrv+12` один раз при сборке цепочки, поэтому смена позы/походки посреди маршрута его не переоценит; [`MovingBody`] хранит её простым полем по той же причине.
+//! Любой БУДУЩИЙ источник MP (поворот, `use`) — один вызов [`crate::logic::movepoints::spend_mp`] по тому же живому балансу, не новая арифметика.
 //!
-//! The number of hexes actually walked is therefore `min(floor(MP / price), route length)` in
-//! combat, and the whole route out of it. (An earlier revision of this line said "exactly
-//! `floor(MP / price)`", which is only the case for a route the body cannot afford whole -- the
-//! common case is a short route it pays for with points to spare.)
+//! # Поворот перед первым шагом (`sub_443A50`/`sub_4492B0`, дизассемблировано)
 //!
-//! The price itself is a SNAPSHOT: `sub_5AD870` writes `mp_per_hex` into `UpdateMPDrv+12` once, when
-//! the chain is built, so a stance/gait change mid-route cannot reprice a route already under way.
-//! [`MovingBody`] keeps it as a plain field for the same reason. Any FUTURE MP source (a turn, a
-//! `use`) is one [`crate::logic::movepoints::spend_mp`] call against the same live balance, not new
-//! arithmetic -- see that function's own doc.
+//! [`MovingBody::start`] считает курс ПЕРВОГО сегмента сплайна (от стартовой позиции к контрольной середине первого гекса) и, если тело не смотрит в пределах [`TURN_SNAP_RADIANS`], начинает в [`Progress::Turning`], а не [`Progress::Walking`]:
+//! тело поворачивается на месте со скоростью [`TURN_RATE_RADIANS_PER_SEC`] (измерена по образу PE, `240 deg/s`, не по Hex-Rays), мгновенно доворачивая внутри [`TURN_SNAP_RADIANS`] (`5 deg`), и лишь затем делает шаг. [`step_turn`] — тот же примитив отдельно, чтобы вызывающий/тест гонял его без [`MovingBody`].
+//! Курс ВО ВРЕМЯ ходьбы скоростью поворота не ограничен: читается прямо с локальной касательной сплайна (`sub_44F260`: `atan2` между сэмплом на полединицы дуги назад и текущим; при `s == 0` сохраняется уже доведённый курс — полединицы ПОЗАДИ старта вышли бы за область сплайна) — см. [`MovingBody::facing`].
 //!
-//! # Turning before the first step (`sub_443A50`/`sub_4492B0`, disassembled)
+//! # Что значит `facing` в этом модуле
 //!
-//! [`MovingBody::start`] computes the heading of the FIRST spline segment (start position toward the
-//! first hex's own midpoint control point) and, unless the body is already facing within
-//! [`TURN_SNAP_RADIANS`] of it, begins in [`Progress::Turning`] rather than [`Progress::Walking`] --
-//! the body turns in place, at [`TURN_RATE_RADIANS_PER_SEC`] (measured off the PE image, `240 deg/s`,
-//! not from Hex-Rays), snapping instantly once within [`TURN_SNAP_RADIANS`] (`5 deg`), before ever
-//! stepping. [`step_turn`] is this same primitive, exposed on its own so a caller/test can drive it
-//! without a whole [`MovingBody`].
-//!
-//! Facing WHILE walking is not turn-rate-limited at all -- it is read directly off the spline's own
-//! local tangent (`sub_44F260`: `atan2` between the sample half a unit of arc length back and the
-//! current sample; at `s == 0` the body's already-turned heading is kept, since sampling half a
-//! unit *behind* the start would run off the spline's own domain) -- see [`MovingBody::facing`]'s
-//! own doc.
-//!
-//! # What a `facing` in this module MEANS
-//!
-//! Every angle this module reads or writes -- [`MovingBody::start`]'s `facing` argument,
-//! [`MovingBody::facing`]'s own result, both of [`step_turn`]'s angles -- is in the single stored
-//! convention [`crate::logic::facing`] defines and proves: `heading + pi/2`, so `0` looks along
-//! `-Y` and `pi/2` along `+X`, exactly what `sub_449660` keeps in `Person+0x170` and what
-//! `RotZ(facing)` (this port's own `skin_pass`/`attachment` transform) expects. This module does
-//! not convert to or from that convention anywhere except through [`facing::facing_from_heading`];
-//! a consumer that needs a DIRECTION out of one of these angles calls [`facing::forward`].
+//! Каждый угол модуля — аргумент `facing` [`MovingBody::start`], результат [`MovingBody::facing`], оба угла [`step_turn`] — в единственной хранимой конвенции [`crate::logic::facing`]: `heading + pi/2`, `0` смотрит вдоль `-Y`, `pi/2` вдоль `+X`;
+//! это то, что `sub_449660` держит в `Person+0x170` и ждёт `RotZ(facing)` (`skin_pass`/`attachment` порта). Модуль конвертирует только через [`facing::facing_from_heading`]; направление из такого угла даёт [`facing::forward`].
+//! (Боевой режим — `sub_5C3800`, инвертирован: `true` = учёт выключен.)
 
 use super::facing;
 use super::movepoints::{self, Gait};
@@ -195,42 +106,22 @@ use glam::Vec3;
 #[cfg(test)]
 mod tests;
 
-/// `sub_443A50`'s in-place turn rate, `240 deg/s` in radians -- read directly off the PE image
-/// (module doc), not Hex-Rays.
+/// Скорость поворота на месте `sub_443A50`, `240 deg/s` в радианах — прямо из образа PE (док модуля), не из Hex-Rays.
 pub const TURN_RATE_RADIANS_PER_SEC: f32 = 4.188_79;
 
-/// `sub_443A50`'s instant-snap threshold, `5 deg` in radians -- below this the turn completes
-/// immediately rather than taking one more (vanishingly small) step.
+/// Порог мгновенного доворота `sub_443A50`, `5 deg` в радианах: ниже него поворот завершается сразу, а не ещё одним исчезающе малым шагом.
 pub const TURN_SNAP_RADIANS: f32 = 0.087_266_5;
 
-/// `sub_4501A0`'s own tick granularity (module doc's "the tick" section) -- kept here only as a
-/// documented fact of the ORIGINAL's design; this port's own [`MovingBody::advance`] does not walk
-/// in fixed steps of this size (see the module doc for why an exact arc-length milestone crossing
-/// is used instead).
+/// Гранулярность тика `sub_4501A0` — только документированный факт оригинала; [`MovingBody::advance`] фиксированными шагами такого размера не ходит (точное пересечение вех длины дуги — см. док модуля).
 pub const ORIGINAL_TICK_STEP: f32 = 0.1;
 
-/// `sub_44E1C0`'s root-motion speed formula (module doc): how fast a body travels while playing
-/// `clip`, in world units per REAL elapsed second, at playback multiplier `anispeed`
-/// ([`crate::model::pose::DEFAULT_ANISPEED`] is the shipped default, `1.5`).
+/// Формула скорости по корневому движению `sub_44E1C0`: насколько быстро тело идёт, играя `clip`, в мировых единицах за РЕАЛЬНУЮ секунду при множителе `anispeed` ([`crate::model::pose::DEFAULT_ANISPEED`] = `1.5`).
 ///
-/// `anispeed` enters the RESULT once, in the denominator -- but not because the numerator ignores
-/// it. `sub_44E1C0`'s own shape, disassembled: `sub_455920` samples the root track at
-/// `(t - startTime) * anispeed` (`0x455933 mulss xmm0, [0x6f1eac]` -- it DOES multiply), and it is
-/// asked for `t = endTime`, which `sub_4566E0` had already written as
-/// `startTime + clipLength / anispeed` (`0x456734 divss`). The two cancel: the sample lands on
-/// exactly `clipLength`, so the numerator comes out as the clip's whole root displacement whatever
-/// `anispeed` is. The denominator `endTime - startTime = clipLength / anispeed` is real seconds
-/// (`0x44e3c3 subss`, `0x44e3ca divss`). So the multiplier appears three times and survives once --
-/// worth stating precisely, because "the numerator does not depend on `anispeed`" is a conclusion,
-/// not the mechanism, and reading it as the mechanism is how a future session ends up "fixing" the
-/// sampler. The mover's tick (`sub_4501A0`) does not touch `anispeed` at all. Measured on
-/// shipped data: `p_st_walk` (human/Pistol) moves its root `2.46045` u over a clip length of
-/// `1.366667`, so `2.70 u/s` at the shipped default -- one hex step takes a little over a third of
-/// a second (`tests/logic_movement.rs` pins exactly this).
-///
-/// `0.0` when `anispeed` or the clip's own [`Clip::duration`] is not positive -- both defensive: no
-/// shipped clip has a zero/negative duration, and no shipped `anispeed` is not positive either, but
-/// this must not divide by zero on a hand-built or modded clip.
+/// `anispeed` входит в результат один раз — в знаменатель, но числитель его не игнорирует. Форма `sub_44E1C0` по дизассемблеру: `sub_455920` сэмплирует корневую дорожку в `(t - startTime) * anispeed` (`0x455933 mulss xmm0, [0x6f1eac]` — умножает), и спрашивают её для `t = endTime`,
+/// который `sub_4566E0` уже записал как `startTime + clipLength / anispeed` (`0x456734 divss`): два множителя взаимно сокращаются, сэмпл ложится ровно на `clipLength`, числитель — полное корневое смещение клипа при любом `anispeed`.
+/// Знаменатель `endTime - startTime = clipLength / anispeed` — реальные секунды (`0x44e3c3 subss`, `0x44e3ca divss`). Множитель встречается трижды и переживает один раз; «числитель не зависит от `anispeed`» — вывод, не механизм, и принятие его за механизм приводит к «починке» сэмплера.
+/// Тик ходока (`sub_4501A0`) `anispeed` не трогает. Измерено: `p_st_walk` (human/Pistol) уносит корень на `2.46045` за клип `1.366667` — `2.70 u/s` при `1.5`, один гекс — чуть больше трети секунды (`tests/logic_movement.rs` фиксирует).
+/// `0.0`, когда `anispeed` или [`Clip::duration`] неположительны — защита: в данных таких нет, но деления на ноль на рукописном/модовом клипе быть не должно.
 #[must_use]
 pub fn walking_speed(clip: &Clip, anispeed: f32) -> f32 {
     if anispeed <= 0.0 || clip.duration() <= 0.0 {
@@ -242,38 +133,22 @@ pub fn walking_speed(clip: &Clip, anispeed: f32) -> f32 {
     (end - start).length() / real_seconds
 }
 
-/// The corner-cutting curve [`walking_speed`]'s sibling half of a walk builds against -- see the
-/// module doc's "the spline" section for exactly what this is (piecewise-linear through the
-/// documented control points, reparametrized by arc length) and is NOT (a specific smooth spline
-/// basis this port cannot verify).
+/// Кривая срезания углов — парная половина [`walking_speed`]: кусочно-линейная через документированные контрольные точки с репараметризацией по длине дуги (но НЕ конкретный гладкий сплайн, которого порт проверить не может) — док модуля, «сплайн».
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spline {
-    /// Control points in path order: `[start, hex[0]'s midpoint, hex[1]'s midpoint, ..., hex[N-1]'s
-    /// midpoint, hex[N-1]'s EXACT centre]` -- `N + 2` entries for an `N`-hex path (module doc's
-    /// numbered list).
+    /// Контрольные точки по порядку пути: `[start, середина hex[0], середина hex[1], …, середина hex[N-1], ТОЧНЫЙ центр hex[N-1]]` — `N + 2` записей на путь из `N` гексов.
     points: Vec<Vec3>,
-    /// Cumulative arc length at each of `points`, same length as `points`, `lengths[0] == 0.0`,
-    /// strictly increasing (a control point coinciding exactly with its predecessor, not observed on
-    /// any shipped path but not assumed impossible, simply contributes a zero-length segment rather
-    /// than a strict increase there -- [`Self::sample`]'s own zero-span guard handles that).
+    /// Накопленная длина дуги в каждой из `points`: `lengths[0] == 0.0`, строго возрастает. Контрольная точка, ровно совпавшая с предыдущей (на данных не встречается, но невозможной не считается), даёт отрезок нулевой длины, а не строгий рост — это ловит защита нулевого пролёта [`Self::sample`].
     lengths: Vec<f32>,
-    /// One entry per hex of the path this spline was built from: the arc length at which that hex
-    /// counts as "reached" (module doc's "the tick" section) -- `lengths[i + 1]` for every hex but
-    /// the last, `*lengths.last()` for the last (the same value as [`Self::length`], since the final
-    /// control point IS that hex's own exact centre).
+    /// По записи на гекс пути: длина дуги, на которой гекс считается «достигнутым» — `lengths[i + 1]` для всех, кроме последнего, и `*lengths.last()` для последнего (то же, что [`Self::length`]: последняя контрольная точка и есть точный центр этого гекса).
     milestones: Vec<f32>,
 }
 
 impl Spline {
-    /// Builds the spline for a body currently at `start`, walking the `hex_centers` path -- see the
-    /// module doc's "the spline" section for the exact control-point construction.
+    /// Строит сплайн для тела в `start`, идущего по пути `hex_centers` (построение точек — док модуля).
     ///
     /// # Panics
-    ///
-    /// Panics if `hex_centers` is empty -- a caller with an empty path has nothing to build a spline
-    /// from at all; [`MovingBody::start`] is the one place in this crate that constructs one, and it
-    /// never reaches this call with an empty path (module doc's "movement-point budget" section: an
-    /// empty path there means "no movement at all", handled before a [`Spline`] is ever built).
+    /// Если `hex_centers` пуст: строить сплайн не из чего; [`MovingBody::start`] — единственное место, которое его строит, и до этого вызова пустой путь отсекает («нет движения вовсе»).
     #[must_use]
     pub fn build(start: Vec3, hex_centers: &[Vec3]) -> Self {
         assert!(
@@ -317,36 +192,29 @@ impl Spline {
         }
     }
 
-    /// The control points this spline was built from -- exposed for tests (and any future caller)
-    /// that want to inspect the exact geometry, not just sampled points along it.
+    /// Контрольные точки сплайна — для тестов и будущих вызывающих, смотрящих точную геометрию, а не сэмплы.
     #[must_use]
     pub fn control_points(&self) -> &[Vec3] {
         &self.points
     }
 
-    /// Total arc length of the whole spline -- `sample(length())` is the last control point (the
-    /// final hex's exact centre).
+    /// Полная длина дуги; `sample(length())` — последняя контрольная точка (точный центр последнего гекса).
     #[must_use]
     pub fn length(&self) -> f32 {
         *self.lengths.last().unwrap_or(&0.0)
     }
 
-    /// One entry per hex this spline was built from, ascending, `milestones()[i]` the arc length at
-    /// which hex `i` of the path counts as reached -- module doc's "the tick" section.
+    /// По записи на гекс по возрастанию: `milestones()[i]` — длина дуги, на которой гекс `i` считается достигнутым.
     #[must_use]
     pub fn milestones(&self) -> &[f32] {
         &self.milestones
     }
 
-    /// The spline's position at arc length `s`, clamped to `[0, length()]`. Piecewise-linear
-    /// interpolation between whichever two control points straddle `s`.
+    /// Позиция сплайна на длине дуги `s`, зажатая в `[0, length()]`: линейная интерполяция между двумя контрольными точками, охватывающими `s`.
     #[must_use]
     pub fn sample(&self, s: f32) -> Vec3 {
         let s = s.clamp(0.0, self.length());
-        // `partition_point`: first index whose length is `> s`; the segment straddling `s` starts
-        // one index before that (matches `crate::model::pose`'s own `straddle` helper, duplicated
-        // here rather than shared since that one lives in a different module's private scope and
-        // this one has no key-frame time semantics to reuse).
+        // `partition_point`: первый индекс с длиной `> s`; отрезок, охватывающий `s`, начинается на единицу раньше (как `straddle` в `crate::model::pose`, продублирован: тот приватен в другом модуле и у него семантика времён ключей, а здесь она не нужна).
         let next = self.lengths.partition_point(|&length| length <= s).max(1);
         let next = next.min(self.points.len() - 1);
         let prev = next - 1;
@@ -373,9 +241,7 @@ fn normalize_angle(angle: f32) -> f32 {
     a
 }
 
-/// Signed shortest angular distance from `from` to `to`, in `(-pi, pi]` -- positive means "turn
-/// increasing" (counter-clockwise about `+Z`, matching `atan2`'s own convention), negative the other
-/// way. Used by [`step_turn`] to pick the shorter arc.
+/// Знаковое кратчайшее угловое расстояние от `from` до `to` в `(-pi, pi]`: плюс — «угол растёт» (против часовой вокруг `+Z`, как `atan2`). [`step_turn`] по нему выбирает короткую дугу.
 fn signed_delta(from: f32, to: f32) -> f32 {
     let two_pi = std::f32::consts::TAU;
     let mut delta = (to - from) % two_pi;
@@ -388,11 +254,8 @@ fn signed_delta(from: f32, to: f32) -> f32 {
     delta
 }
 
-/// `sub_443A50`: one tick of an in-place turn from `current` toward `target` (both radians), at
-/// [`TURN_RATE_RADIANS_PER_SEC`] scaled by `anispeed` -- module doc's "turning before the first
-/// step" section. Returns `(new_heading, reached)`; `reached` is `true` exactly when the shorter arc
-/// to `target` was already within [`TURN_SNAP_RADIANS`], in which case `new_heading` is `target`
-/// itself (an instant snap, not one more small step) rather than a further-clamped approach.
+/// `sub_443A50`: один тик поворота на месте от `current` к `target` (радианы) со скоростью [`TURN_RATE_RADIANS_PER_SEC`], умноженной на `anispeed`. Возвращает `(новый_курс, дошёл)`; `дошёл` истинно ровно когда короткая дуга уже в пределах [`TURN_SNAP_RADIANS`]
+/// и `новый_курс` — сам `target` (мгновенный доворот), а не очередной малый шаг.
 #[must_use]
 pub fn step_turn(current: f32, target: f32, dt: f32, anispeed: f32) -> (f32, bool) {
     let delta = signed_delta(current, target);
@@ -404,13 +267,8 @@ pub fn step_turn(current: f32, target: f32, dt: f32, anispeed: f32) -> (f32, boo
     (normalize_angle(current + step), false)
 }
 
-/// The stored facing ([`crate::logic::facing`]'s own invariant) of a body stepping along `delta`,
-/// or `fallback` when `delta` has no XY direction to read at all (a purely vertical step, or a
-/// degenerate zero one -- `atan2` would answer some arbitrary axis angle for those rather than
-/// "unchanged", which is what a body that did not move horizontally must keep).
-///
-/// The conversion itself is NOT open-coded here: it is `facing::facing_from_heading`, the single
-/// place this port defines what a facing scalar means (`sub_44F260`'s own `atan2(dx, -dy)`).
+/// Хранимый курс ([`crate::logic::facing`]) тела, идущего по `delta`, или `fallback`, когда у `delta` нет XY-направления (чисто вертикальный или нулевой шаг): `atan2` дал бы произвольный угол оси вместо «без изменений», а тело, не сдвинувшееся по горизонтали, обязано курс сохранить.
+/// Конвертация не расписана тут: это `facing::facing_from_heading`, единственное место, определяющее смысл скаляра курса (`atan2(dx, -dy)` `sub_44F260`).
 fn heading_towards(delta: Vec3, fallback: f32) -> f32 {
     if delta.x.abs() < 1.0e-6 && delta.y.abs() < 1.0e-6 {
         fallback
@@ -419,118 +277,64 @@ fn heading_towards(delta: Vec3, fallback: f32) -> f32 {
     }
 }
 
-/// What [`MovingBody::advance`] is doing right now -- also this crate's own selection key for which
-/// `species::Action` a mover's body should be playing, via [`action_for`].
+/// Что делает [`MovingBody::advance`] сейчас; он же ключ выбора `species::Action`, который должно играть тело, через [`action_for`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Progress {
-    /// Turning in place before the first step (module doc).
+    /// Поворот на месте перед первым шагом (док модуля).
     Turning,
-    /// Walking (or running -- [`action_for`]'s own `Gait` split) the spline.
+    /// Ходьба (или бег — деление по `Gait` в [`action_for`]) по сплайну.
     Walking,
-    /// The move is over: either the destination was reached, or the affordable budget ran out.
+    /// Движение закончено: цель достигнута или кончился доступный бюджет.
     Arrived,
 }
 
-/// One body's live walk along an already-truncated, already-splined hex path -- `sub_44E1C0`'s
-/// mover object, `sub_4501A0`'s own tick reproduced by [`Self::advance`]. See the module doc for the
-/// design this implements and what it deliberately simplifies from the (partly Hex-Rays-only)
-/// original.
+/// Живая ходьба одного тела по уже заданному и посплайненному пути — ходок `sub_44E1C0`, тик `sub_4501A0` воспроизведён [`Self::advance`]. Что реализует и что упрощает относительно (частично Hex-Rays-only) оригинала — док модуля.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MovingBody {
     spline: Spline,
-    /// The WHOLE route this body was sent along, in movement order, one entry per
-    /// [`Spline::milestones`] entry -- never truncated to what the body can afford (module doc's
-    /// "movement points" section: the original does not truncate either). A body that runs out of
-    /// MP stops part-way along this, with [`Self::hexes_traveled`] short of `path.len()`.
+    /// ЦЕЛЫЙ маршрут тела по порядку движения, по записи на каждую [`Spline::milestones`] — никогда не усекается по тому, что тело потянет (оригинал тоже не усекает). Тело, у которого кончились MP, останавливается на полпути, и [`Self::hexes_traveled`] меньше `path.len()`.
     path: Vec<usize>,
-    /// Exact world-space centre of each hex in `path`, parallel to it -- what a crossed node snaps
-    /// onto (module doc's "the tick" section).
+    /// Точный мировой центр каждого гекса `path`, параллельно ему — на него «приземляется» пересечённый узел.
     hex_centers: Vec<Vec3>,
-    /// Index into `path`/`hex_centers`/[`Spline::milestones`] of the NEXT node not yet crossed.
+    /// Индекс в `path`/`hex_centers`/[`Spline::milestones`] СЛЕДУЮЩЕГО ещё не пересечённого узла.
     cursor: usize,
-    /// Current arc-length position along `spline`.
+    /// Текущая длина дуги вдоль `spline`.
     s: f32,
-    /// The body's current world position -- NOT always `spline.sample(s)` (module doc's "the tick"
-    /// section: a just-crossed node's position is the hex's own exact centre for that instant, which
-    /// generally differs from the spline's own interior control point there).
+    /// Текущая мировая позиция тела — НЕ всегда `spline.sample(s)`: позиция только что пересечённого узла на миг — точный центр гекса, обычно отличный от внутренней контрольной точки сплайна.
     position: Vec3,
-    /// Current facing, radians, in the ONE convention this port has
-    /// ([`crate::logic::facing`]'s own module doc, `sub_449660`'s stored `Person+0x170`): the
-    /// heading rotated by `+pi/2`, so `0` looks along `-Y` and `pi/2` looks along `+X`. Use
-    /// [`facing::forward`] to get the direction out of it -- never `cos`/`sin` of it directly.
+    /// Текущий курс, радианы, в ЕДИНСТВЕННОЙ конвенции порта ([`crate::logic::facing`], `Person+0x170` `sub_449660`): курс, повёрнутый на `+pi/2`, `0` смотрит вдоль `-Y`, `pi/2` вдоль `+X`. Направление — [`facing::forward`], а не `cos`/`sin` напрямую.
     facing: f32,
-    /// The heading [`Self::advance`]'s [`Progress::Turning`] phase is turning toward -- the first
-    /// spline segment's own direction (module doc).
+    /// Курс, к которому идёт фаза [`Progress::Turning`] [`Self::advance`] — направление первого сегмента сплайна.
     turn_target: f32,
-    /// World units per real second -- [`walking_speed`]'s own output, already `anispeed`-scaled by
-    /// construction (it divides by real seconds, module doc).
+    /// Мировые единицы за реальную секунду — выход [`walking_speed`], уже масштабированный `anispeed` по построению (делит на реальные секунды).
     speed: f32,
     anispeed: f32,
     turning: bool,
     arrived: bool,
-    /// The route's own per-hex price -- a SNAPSHOT (`sub_5AD870` writes it into `UpdateMPDrv+12`
-    /// once, when the chain is built), never re-read mid-walk. Module doc.
+    /// Цена гекса маршрута — СНИМОК (`sub_5AD870` пишет её в `UpdateMPDrv+12` один раз при сборке цепочки), посреди ходьбы не перечитывается.
     mp_per_hex: i32,
-    /// This body's LIVE movement-point balance, ticked down on entering every hex
-    /// ([`crate::logic::movepoints::spend_mp`]) -- the mover's own working copy of what the caller
-    /// keeps per body (`crate::level::scene::PopulationPlacement::current_mp`), read back through
-    /// [`Self::mp_remaining`] so the caller can write it home as the walk proceeds.
+    /// ЖИВОЙ баланс MP тела, убывающий на каждом входе в гекс ([`crate::logic::movepoints::spend_mp`]) — рабочая копия того, что вызывающий держит на тело (`crate::level::scene::PopulationPlacement::current_mp`), читается через [`Self::mp_remaining`], чтобы вызывающий записывал его домой по ходу.
     mp: i32,
-    /// `sub_5C3800`'s combat mode (inverted -- see [`crate::logic::movepoints::spend_mp`]): `false`
-    /// means no deduction happens at all and [`Self::advance`] never refuses another hex.
+    /// Боевой режим `sub_5C3800` (наоборот, см. [`crate::logic::movepoints::spend_mp`]): `false` — списания нет вовсе и [`Self::advance`] не отказывает следующему гексу.
     mp_accounting_enabled: bool,
-    /// Whether this body is carrying more than [`crate::logic::movepoints::max_weight`] --
-    /// `sub_581A90`'s own first test, which makes its whole budget `0` regardless of MP
-    /// ([`crate::logic::movepoints::hex_budget`]). Carried here rather than folded into `mp` at the
-    /// call site so BOTH the first-step gate and the per-step re-ask see it, exactly as the original
-    /// re-runs the same strategy method for both.
+    /// Несёт ли тело больше [`crate::logic::movepoints::max_weight`] — первый тест `sub_581A90`, обнуляющий весь бюджет при любых MP ([`crate::logic::movepoints::hex_budget`]). Хранится здесь, а не свёрнут в `mp` на месте вызова, чтобы и гейт первого шага,
+    /// и перепрос на каждый шаг его видели — оригинал перезапускает один и тот же метод стратегии для обоих.
     overloaded: bool,
-    /// D1: whether this order carries a movement-point LIMITER at all
-    /// ([`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`]) — `false` switches off both the
-    /// first-step gate in [`Self::start`] and the per-step re-ask in [`Self::advance`].
-    ///
-    /// `true` for every order this port issued before task D1 (the player's `0x8FBB` carries
-    /// `StepLimitDrv`, every AI word carries `MPLimitDrv`); `false` only for a SCRIPTED walk, whose
-    /// `0x80020` carries neither. That is the one thing the mask decides here, and it is a bit read
-    /// off `sub_5AD870` with a disassembler, not a policy.
+    /// Несёт ли приказ ОГРАНИЧИТЕЛЬ очков движения ([`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`]): `false` выключает и гейт первого шага в [`Self::start`], и перепрос на шаг в [`Self::advance`]. `true` для каждого приказа порта до D1 (у игрока `0x8FBB` несёт `StepLimitDrv`,
+    /// каждое слово ИИ — `MPLimitDrv`); `false` только для СКРИПТОВОЙ ходьбы, чьё `0x80020` не несёт ни того ни другого. Это единственное, что решает маска, и бит прочитан с `sub_5AD870` дизассемблером, а не политика.
     mp_limited: bool,
     hexes_traveled: u32,
 }
 
 impl MovingBody {
-    /// Starts a walk from `position`/`facing` along the WHOLE of `path` (a hex-index route already
-    /// found by [`crate::logic::path::PassField::path_to`], in movement order, never including the
-    /// body's own starting hex -- that function's own doc). The route is NOT cut down to what `mp`
-    /// can pay for: [`Self::advance`] deducts `mp_per_hex` on entering each hex and stops the moment
-    /// the balance can no longer buy another one, exactly as `sub_5BBA40` does (module doc's
-    /// "movement points" section). `hex_center(hex)` resolves a path entry's exact world centre (in
-    /// practice [`crate::logic::grid::Grid::hexes`]`[hex].center`).
-    ///
-    /// `mp` is the body's LIVE balance at the moment the move is ordered (not its turn-start
-    /// snapshot), `mp_per_hex` the route's own price snapshot, `overloaded` whether it is carrying
-    /// more than it can ([`crate::logic::movepoints::is_overloaded`]), and `mp_accounting_enabled`
-    /// `sub_5C3800`'s combat mode ([`crate::logic::movepoints::spend_mp`]'s own doc).
-    ///
-    /// `None` -- no walk begins at all -- when `path` is empty (nothing to walk), `speed`/`anispeed`
-    /// is not positive ([`walking_speed`] returning `0.0` for a body with no usable root motion, or a
-    /// non-positive `anispeed`, both defensive: no shipped body reaches either case), or the body's
-    /// budget cannot buy a single hex
+    /// Начинает ходьбу из `position`/`facing` по ЦЕЛОМУ `path` (маршрут по гексам из [`crate::logic::path::PassField::path_to`] в порядке движения, без собственного стартового гекса тела). Маршрут НЕ усекается по тому, что оплатит `mp`:
+    /// [`Self::advance`] списывает `mp_per_hex` на входе в каждый гекс и останавливается, когда баланс больше не купит гекс, как `sub_5BBA40` (док модуля). `hex_center(hex)` разрешает точный мировой центр записи пути (на практике [`crate::logic::grid::Grid::hexes`]`[hex].center`).
+    /// `mp` — ЖИВОЙ баланс в момент приказа (не снимок начала хода), `mp_per_hex` — снимок цены маршрута, `overloaded` — несёт ли больше положенного ([`crate::logic::movepoints::is_overloaded`]), `mp_accounting_enabled` — боевой режим `sub_5C3800`.
+    /// `None` — ходьба не начинается — при пустом `path`, неположительных `speed`/`anispeed` ([`walking_speed`] дал `0.0` для тела без корневого движения; защита, в данных нет) или когда бюджет не покупает ни одного гекса
     /// ([`crate::logic::movepoints::hex_budget`]`(mp, mp_per_hex, overloaded) == 0`).
-    ///
-    /// **That last refusal is the ORIGINAL's own first-step gate, reproduced** -- `sub_5BB8B0`'s
-    /// one-shot block asks `head->slot2` (`StepLimitDrv::sub_5C03E0` -> `sub_581A90`) BEFORE any
-    /// deduction and, on `0`, calls `sub_55CD10` to re-attach the body to the hex it is standing on
-    /// (module doc's "the first-step gate", disassembled). A body that cannot afford one hex, or is
-    /// overloaded, therefore walks ZERO hexes rather than one "free" one.
-    ///
-    /// **It is deliberately not conditioned on `mp_accounting_enabled`**: `sub_581A90` and
-    /// `sub_5C03E0` have no `sub_5C3800` gate at all -- only the deduction does -- so the original
-    /// refuses an unaffordable move out of combat too.
-    ///
-    /// **This is observable on FOUR shipped bodies, not one** (measured over all 735
-    /// `Section::People` bodies the 31 shipped maps place, both spawn passes --
-    /// `tests/logic_movepoints.rs`'s `the_bodies_the_first_step_gate_refuses_in_both_modes` names
-    /// every one of them and is the only reason this paragraph can be trusted):
+    /// **Последний отказ — ГЕЙТ ПЕРВОГО ШАГА оригинала**: одноразовый блок `sub_5BB8B0` спрашивает `head->slot2` (`StepLimitDrv::sub_5C03E0` -> `sub_581A90`) ДО списания и при `0` зовёт `sub_55CD10`, возвращая тело на его гекс (док модуля, дизассемблировано).
+    /// Тело, не потянувшее гекс или перегруженное, проходит НОЛЬ гексов, а не один «бесплатный». **Он намеренно не зависит от `mp_accounting_enabled`**: у `sub_581A90` и `sub_5C03E0` боевого гейта нет, только у списания, поэтому оригинал отказывает неоплатному ходу и вне боя.
+    /// **Наблюдается на ЧЕТЫРЁХ телах данных, а не одном** (по 735 телам `Section::People` 31 карты, обоим проходам спавна; перечисляет `the_bodies_the_first_step_gate_refuses_in_both_modes` в `tests/logic_movepoints.rs`):
     ///
     /// ```text
     /// cybercenter/mortimer    turn_start_mp=0   mp_per_hex=12  overloaded=false
@@ -539,24 +343,12 @@ impl MovingBody {
     /// reactor/roby_soul       turn_start_mp=0   mp_per_hex=12  overloaded=false
     /// ```
     ///
-    /// **Task D1: `mp_limited` switches that gate — and the per-step re-ask — off entirely.**
-    /// Both are `StepLimitDrv`/`MPLimitDrv` behaviour, and both are DECORATORS the order's own flag
-    /// word decides ([`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`], each constant carrying the
-    /// `test bl, N` that gates it). Every order this port issued before D1 carries one of the two,
-    /// so nothing about the player's or the AI's walk changed; a SCRIPTED walk (`0x80020`) carries
-    /// neither, so it is never refused, never stops short, and — since it also lacks
-    /// [`crate::logic::activity::DRV_UPDATE_MP`] — never pays. A cutscene therefore runs the same
-    /// whether the body it moves has any points left or not, which is what
-    /// `docs/audit/recon-script-04-acts.md` §Q5 describes and what the campaign needs of it.
-    ///
-    /// A previous revision of this doc claimed the un-gating "changes nothing on shipped data,
-    /// since ... every body starts its turn on a full
-    /// [`crate::logic::movepoints::turn_start_mp`]". That reasoning was wrong: a full turn's worth
-    /// can itself be `0` (`sub_5165F0`'s `max(0, strength * 1.5 - weight * 1.1)` bottoms out for
-    /// three shipped story bodies), and `0` MP buys no hex at any price. Those three used to walk
-    /// their whole route out of combat and now do not move in either mode -- which is what the
-    /// original does too, since `sub_581A90` answers `MP / price` with no combat term to skip it.
-    /// Overload is only ONE of the two roads onto that list.
+    /// **`mp_limited` выключает этот гейт и перепрос на шаг целиком.** Оба — поведение `StepLimitDrv`/`MPLimitDrv`, оба — ДЕКОРАТОРЫ, которые решает слово флагов приказа ([`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`], у каждой константы `test bl, N`, который их гейтит).
+    /// Каждый приказ порта до D1 несёт один из двух, так что ходьба игрока и ИИ не изменилась; СКРИПТОВАЯ (`0x80020`) не несёт ни одного, поэтому не отвергается, не останавливается и — раз нет и [`crate::logic::activity::DRV_UPDATE_MP`] — не платит: ролик идёт одинаково,
+    /// остались у тела очки или нет (`docs/audit/recon-script-04-acts.md` §Q5; того и ждёт кампания).
+    /// Прежнее утверждение «снятие гейта ничего не меняет на данных, потому что каждое тело начинает ход с полного [`crate::logic::movepoints::turn_start_mp`]» неверно: полный ход может сам быть `0` (`max(0, strength * 1.5 - weight * 1.1)` `sub_5165F0` упирается в ноль у трёх сюжетных тел), а `0` MP не покупает гекс ни по какой цене.
+    /// Эти три раньше проходили весь маршрут вне боя, теперь не двигаются ни в одном режиме — как и оригинал: `sub_581A90` отвечает `MP / price` без боевого члена. Перегруз — лишь ОДНА из двух дорог в этот список.
+    /// (У `sub_581A90` и `sub_5C03E0` боевого члена `sub_5C3800` нет.)
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn start(
@@ -608,9 +400,7 @@ impl MovingBody {
         })
     }
 
-    /// Advances this walk by `dt` real seconds -- one call per game tick. A no-op returning the
-    /// current [`Self::progress`] when `dt` is not positive, or the walk has already
-    /// [`Progress::Arrived`].
+    /// Двигает ходьбу на `dt` реальных секунд — вызов на тик игры. No-op с возвратом текущего [`Self::progress`] при неположительном `dt` или уже [`Progress::Arrived`].
     pub fn advance(&mut self, dt: f32) -> Progress {
         if dt <= 0.0 || self.arrived {
             return self.progress();
@@ -637,20 +427,15 @@ impl MovingBody {
                 snapped_center = Some(self.hex_centers[self.cursor]);
                 self.hexes_traveled += 1;
                 self.cursor += 1;
-                // `sub_5BBA40`'s own order (module doc): the hex was entered, so UpdateMPDrv bills
-                // for it FIRST...
+                // Порядок `sub_5BBA40` (док модуля): гекс вошли, поэтому UpdateMPDrv выставляет счёт ПЕРВЫМ...
                 self.mp =
                     movepoints::spend_mp(self.mp, self.mp_per_hex, self.mp_accounting_enabled);
                 if self.cursor == self.path.len() {
                     self.arrived = true;
                     break;
                 }
-                // ...and only then StepLimitDrv is asked whether another one is affordable. It is
-                // asked in EVERY mode, exactly as `sub_5C03E0`/`sub_581A90` are (neither consults
-                // `sub_5C3800`); out of combat the answer simply never changes, because `spend_mp`'s
-                // own gate deducted nothing and the balance that passed `Self::start`'s gate is
-                // still there. D1: unless the order carries no limiter at all, in which case
-                // there is nobody in the chain to ask (`Self::mp_limited`).
+                // ...и только затем StepLimitDrv спрашивают, потянет ли ещё один. Спрашивают в КАЖДОМ режиме, как `sub_5C03E0`/`sub_581A90` (ни одна не смотрит `sub_5C3800`); вне боя ответ не меняется: `spend_mp` ничего не списал, а баланс, прошедший гейт [`Self::start`], на месте.
+                // Кроме приказа без ограничителя вовсе — спрашивать некого (`Self::mp_limited`).
                 if self.mp_limited
                     && movepoints::hex_budget(self.mp, self.mp_per_hex, self.overloaded) == 0
                 {
@@ -668,11 +453,7 @@ impl MovingBody {
         self.progress()
     }
 
-    /// Facing while walking (module doc's own closing section): `atan2` between the spline sample
-    /// half a unit of arc length behind the current position and the current sample itself; at
-    /// `s <= 0.0` (the very first tick after turning completes) the already-turned heading is kept
-    /// instead, since there is nothing half a unit BEHIND the very start of the spline to read a
-    /// tangent from.
+    /// Курс при ходьбе: `atan2` между сэмплом сплайна на полединицы дуги назад и текущим; при `s <= 0.0` (первый тик после доворота) сохраняется уже доведённый курс — полединицы ПОЗАДИ самого начала сплайна касательной не дают.
     fn facing_from_spline(&self) -> f32 {
         if self.s <= 0.0 {
             return self.facing;
@@ -708,61 +489,38 @@ impl MovingBody {
         self.arrived
     }
 
-    /// How many hexes of `path` have actually been crossed so far -- `0` until the first milestone
-    /// is reached, `path().len()` once [`Self::is_arrived`].
+    /// Сколько гексов `path` реально пересечено: `0` до первой вехи, `path().len()` при [`Self::is_arrived`].
     #[must_use]
     pub fn hexes_traveled(&self) -> u32 {
         self.hexes_traveled
     }
 
-    /// What [`Self::hexes_traveled`] hexes PRICED at, `hexes_traveled * mp_per_hex` -- the running
-    /// bill, recomputed from the live counter rather than accumulated separately. In combat this is
-    /// exactly how far [`Self::mp_remaining`] has fallen from the balance [`Self::start`] was given
-    /// (unless the balance hit `sub_518DF0`'s zero clamp on the final hex, where the bill exceeds
-    /// what there was left to pay); OUT of combat nothing was actually deducted at all, and this is
-    /// only what the walk WOULD have cost.
+    /// По какой цене стоят [`Self::hexes_traveled`] гексов, `hexes_traveled * mp_per_hex` — текущий счёт, пересчитываемый по живому счётчику, а не копимый отдельно. В бою — ровно на сколько упал [`Self::mp_remaining`] от баланса, данного [`Self::start`]
+    /// (если на последнем гексе баланс не упёрся в зажим `sub_518DF0` на нуле — тогда счёт больше оставшегося); ВНЕ боя не списано ничего, и это лишь то, во сколько обошлась бы ходьба.
     #[must_use]
     pub fn mp_spent(&self) -> i32 {
         i32::try_from(self.hexes_traveled).unwrap_or(i32::MAX) * self.mp_per_hex
     }
 
-    /// This mover's LIVE movement-point balance -- what is left after every hex entered so far, the
-    /// number the caller writes home to its own per-body field
-    /// (`crate::level::scene::PopulationPlacement::current_mp`). Never negative
-    /// (`sub_518DF0`'s clamp), and after a walk that ran out of MP it holds the `MP mod price`
-    /// remainder the original leaves for a turn or a `use` (module doc).
+    /// ЖИВОЙ баланс MP ходока — остаток после каждого вошедшего гекса, число, которое вызывающий пишет домой в своё поле на тело (`crate::level::scene::PopulationPlacement::current_mp`). Не бывает отрицательным (зажим `sub_518DF0`),
+    /// и после ходьбы, упёршейся в MP, держит остаток `MP mod price`, который оригинал оставляет на поворот или `use`.
     #[must_use]
     pub fn mp_remaining(&self) -> i32 {
         self.mp
     }
 
-    /// The route's own per-hex price SNAPSHOT (`sub_5AD870`, module doc) -- fixed for this walk, so
-    /// a stance/gait change mid-route cannot reprice it.
+    /// Снимок цены гекса маршрута (`sub_5AD870`) — фиксирован на эту ходьбу, смена позы/походки посреди пути его не переоценит.
     #[must_use]
     pub fn mp_per_hex(&self) -> i32 {
         self.mp_per_hex
     }
 
-    /// How many more hexes of [`Self::path`] this mover will actually walk: `StepLimitDrv`'s own
-    /// budget ([`crate::logic::movepoints::hex_budget`]) capped by what is left of the route, and
-    /// simply the whole remainder out of combat, where nothing is ever deducted. Exists so a caller
-    /// that wants to REPORT "this walk will get N of M hexes" reads it off the mover that already
-    /// decided, instead of re-running the same arithmetic beside it and risking the two disagreeing.
-    ///
-    /// **The `!mp_accounting_enabled` branch is not redundant, and it does not contradict
-    /// [`Self::advance`]'s "the budget is asked in EVERY mode".** Those are two different
-    /// questions. `advance` asks a PER-HEX one ("can one more be paid for") whose answer out of
-    /// combat never changes, because [`crate::logic::movepoints::spend_mp`] deducted nothing and
-    /// [`Self::start`]'s gate already established it is not `0`. This method asks a WHOLE-ROUTE one
-    /// ("how many of these will be walked"), and out of combat the answer is all of them however
-    /// small the balance is. Dropping the branch would not make the two agree -- it would make this
-    /// method under-report by exactly `route length - MP / price`, which on a real map is most of
-    /// the route: `radar`'s own `agent` holds `119` MP at `2` MP/hex and `hex_budget` answers `59`
-    /// for it, while out of combat it walks every hex it was sent along
-    /// (`tests/logic_movement.rs`'s
-    /// `out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point` is that same
-    /// behaviour on a real map). Pinned at unit level by
-    /// `affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance`.
+    /// Сколько ещё гексов [`Self::path`] ходок реально пройдёт: бюджет `StepLimitDrv` ([`crate::logic::movepoints::hex_budget`]), ограниченный остатком маршрута, а вне боя — просто весь остаток (ничего не списывается).
+    /// Нужен, чтобы вызывающий, СООБЩАЮЩИЙ «эта ходьба даст N из M гексов», читал ответ у ходока, который уже решил, а не повторял арифметику рядом и рисковал расхождением.
+    /// **Ветка `!mp_accounting_enabled` не лишняя и не противоречит «бюджет спрашивается в КАЖДОМ режиме» у [`Self::advance`]** — это два разных вопроса. `advance` спрашивает ПО-ГЕКСОВО («можно ли оплатить ещё один»), и вне боя ответ не меняется (`spend_mp` ничего не списал,
+    /// а гейт [`Self::start`] показал, что бюджет не `0`). Этот метод спрашивает ПРО ВЕСЬ МАРШРУТ («сколько из них пройдут»), и вне боя ответ — все, как бы мал ни был баланс. Без ветки два ответа не сошлись бы, а метод недосообщал бы ровно на `длина маршрута - MP / price` —
+    /// на настоящей карте большую часть маршрута: `agent` на `radar` держит `119` MP при `2` MP/гекс и `hex_budget` для него `59`, а вне боя он проходит каждый гекс, куда его послали (`tests/logic_movement.rs`, `out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point`;
+    /// на уровне юнита — `affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance`).
     #[must_use]
     pub fn affordable_hexes(&self) -> u32 {
         let remaining =
@@ -773,19 +531,14 @@ impl MovingBody {
         movepoints::hex_budget(self.mp, self.mp_per_hex, self.overloaded).min(remaining)
     }
 
-    /// The WHOLE route this body was sent along (module doc: the original never truncates it to
-    /// what the mover can afford) -- a body that ran out of MP stops with [`Self::hexes_traveled`]
-    /// short of this length, so the LAST entry is not necessarily where it ended up.
+    /// ЦЕЛЫЙ маршрут тела (оригинал его не усекает): тело, у которого кончились MP, останавливается с [`Self::hexes_traveled`] меньше этой длины, поэтому ПОСЛЕДНЯЯ запись не обязательно то место, где оно закончило.
     #[must_use]
     pub fn path(&self) -> &[usize] {
         &self.path
     }
 
-    /// Where this body actually ENDED UP: the last hex of [`Self::path`] it was able to pay for, or
-    /// `None` if it never crossed a single milestone. Distinct from `path().last()` now that a walk
-    /// can stop part-way -- a caller writing the body's own hex back
-    /// (`crate::level::scene::GameScene::advance_active_movement`) must use this, not the route's
-    /// nominal destination.
+    /// Где тело ПОБЫВАЛО в конце: последний гекс [`Self::path`], который оно смогло оплатить, либо `None`, если не пересекло ни одной вехи. Не то же, что `path().last()`, раз ходьба может остановиться на полпути:
+    /// вызывающий, пишущий собственный гекс тела обратно (`crate::level::scene::GameScene::advance_active_movement`), обязан брать это, а не номинальный пункт назначения маршрута.
     #[must_use]
     pub fn reached_hex(&self) -> Option<usize> {
         self.hexes_traveled
@@ -795,19 +548,9 @@ impl MovingBody {
     }
 }
 
-/// `sub_443880`'s clip-family selection extended to a moving body (M5.5b, `species::Action`'s own
-/// row order): [`Progress::Turning`] plays `Action::Turn`, [`Progress::Walking`] plays `Action::Walk`
-/// or `Action::Run` depending on `gait` (`Action::Run` is a GAIT flag, not a separate order --
-/// `species.rs`'s own module doc), and [`Progress::Arrived`] hands back `Action::Stay` (the same
-/// default idle action a body starts on) for whatever comes next.
-///
-/// Crouched movement is deliberately NOT a case here: which `species::Stance` block a caller reads
-/// the resolved [`crate::model::species::Action`] from (`SimpleStand`/`GuardStand` vs `Sit`) is a
-/// separate, orthogonal axis this crate's [`crate::model::species::Species::clips`] already takes as
-/// its own `stance` parameter -- see that type's own module doc for why the shipped `Sit:` block's
-/// `Run` cell already resolves to the identical crawl clip its own `Walk` cell does (a data fact,
-/// not something this function needs to special-case: querying `Action::Run` against `Stance::Sit`
-/// already returns "no faster than walking" for free).
+/// Выбор семейства клипов `sub_443880`, расширенный на движущееся тело (`species::Action`): [`Progress::Turning`] играет `Action::Turn`, [`Progress::Walking`] — `Action::Walk` или `Action::Run` по `gait` (`Action::Run` — флаг ПОХОДКИ, не отдельный приказ, см. `species.rs`),
+/// [`Progress::Arrived`] отдаёт `Action::Stay` (то же умолчательное безделье, с которого тело начинает).
+/// Движение в приседе здесь намеренно НЕ случай: какой блок `species::Stance` читать для разрешённого [`crate::model::species::Action`] (`SimpleStand`/`GuardStand` против `Sit`) — отдельная ортогональная ось, которую [`crate::model::species::Species::clips`] уже берёт параметром `stance`.
 #[must_use]
 pub fn action_for(progress: Progress, gait: Gait) -> Action {
     match progress {
@@ -820,40 +563,18 @@ pub fn action_for(progress: Progress, gait: Gait) -> Action {
     }
 }
 
-/// [`action_for`] extended one step further: the actual clip-NAME pool a moving body's rig should
-/// be playing right now, read straight off its own `species/*.txt` (`crate::model::species::Species`)
-/// -- `progress`/`gait` pick the ACTION ROW ([`action_for`]), `stance` picks which of the file's
-/// four STANCE BLOCKS to read that row's `class` column from
-/// ([`crate::model::species::Species::clips`]'s own positional lookup).
+/// [`action_for`], продлённый на шаг: фактический ПУЛ ИМЁН клипов, которые должен играть риг движущегося тела, прямо из его `species/*.txt` ([`crate::model::species::Species`]): `progress`/`gait` выбирают СТРОКУ действия ([`action_for`]),
+/// `stance` — какой из четырёх БЛОКОВ СТОЕК файла читать для колонки `class` этой строки (позиционный поиск [`crate::model::species::Species::clips`]). ОБА аргумента живые на тело: `gait` — `crate::level::scene::PopulationPlacement::gait`,
+/// `stance` — `…::stance` (`GraphHuman+48` оригинала), так что присевшее тело действительно играет блок `Sit` своего вида.
 ///
-/// BOTH arguments are live per body since `gait` is
-/// `crate::level::scene::PopulationPlacement::gait` and `stance` is
-/// `…::stance` (the original's `GraphHuman+48`), so a crouched body really does play its
-/// species' `Sit` block here.
+/// **Прежняя запись «клетка `Run` блока `Sit` разрешается в ТОТ ЖЕ ползущий клип, что клетка `Walk`, на всех видах» ложна и тестом не подкреплялась.** Перемерено по 34 матрицам стоек `species/*.txt` (оверлей `kdr_scripts` над `datavz`), 8 колонок классов оружия блока `Sit`:
+/// * **166 из 272 клеток оставляют `Sit`/`Run` пустыми** — подавляющий случай;
+/// * **100 называют клип, ОТЛИЧНЫЙ от `Sit`/`Walk` той же колонки**, почти все — СТОЯЧИЙ бег (`f_st_run`, `p_st_run`, `women_army/w_f_st_run`): присевшее тело, которому велят бежать, видимо встанет и рванёт;
+/// * **только 6 называют тот же клип, что `Walk`** (`Sit`/`Rifle` у `dwarf.txt` — один из них, и это не колонка `Freehands` из старого дока).
 ///
-/// **A previous revision of this doc claimed the `Sit` block's `Run` cell "resolves to the IDENTICAL
-/// crawl clip its own `Walk` cell does on every species measured". That is false, and it was never
-/// backed by a test.** Re-measured over all 34 stance-matrix `species/*.txt` (overlay
-/// `kdr_scripts` above `datavz`), across the 8 weapon-class columns of the `Sit` block:
-///
-/// * **166 of 272 cells leave `Sit`/`Run` blank** — the common case by far;
-/// * **100 name a clip DIFFERENT from the same column's `Sit`/`Walk`**, and almost all of those
-///   name a STANDING run (`f_st_run`, `p_st_run`, `women_army/w_f_st_run`), i.e. a crouched body
-///   asked to run would visibly stand up and sprint;
-/// * **only 6 name the same clip as `Walk`** (`dwarf.txt`'s `Sit`/`Rifle` is one of them, and it
-///   still is not the `Freehands` column the old doc cited).
-///
-/// This is exactly why the original makes crouch+run UNREACHABLE from the UI: `Switch2Sit` forces
-/// a walk and `Switch2Run` forces standing (recon note `0x527930`). This port reproduces that
-/// mutual exclusion in `crate::level::scene::GameScene::switch_to_sit`/`switch_to_run`, so the
-/// `(Sit, Run)` cell is only reachable through the script-level `SetRun`, which does not exist
-/// here. The function still takes both as real parameters — the data lookup itself is correct for
-/// the combination, whether or not any UI can produce it.
-///
-/// Returns clip NAMES, not loaded [`Clip`]s -- this module (module doc: "Pure logic ... nothing
-/// here loads either from disk") never touches an [`crate::shell::Assets`] handle; resolving a name
-/// into a real [`Clip`] is `crate::level::scene::resolve_clip_pool`'s own job, exactly as it already
-/// is for the `Stay`/`Lazy` pools this function's sibling cells share a reader with.
+/// Поэтому оригинал и делает приседание+бег НЕДОСТИЖИМЫМ из UI: `Switch2Sit` форсирует ходьбу, `Switch2Run` форсирует стойку (рекон `0x527930`). Порт повторяет это взаимоисключение в `crate::level::scene::GameScene::switch_to_sit`/`switch_to_run`,
+/// так что клетка `(Sit, Run)` достижима только через скриптовый `SetRun`, которого у порта нет. Функция всё равно берёт оба настоящими параметрами: поиск по данным верен для комбинации, может ли её породить UI или нет.
+/// Возвращает ИМЕНА клипов, не загруженные [`Clip`]: модуль не трогает [`crate::shell::Assets`]; разрешение имени в настоящий [`Clip`] — работа `crate::level::scene::resolve_clip_pool`, как уже для пулов `Stay`/`Lazy`, которые читает тот же читатель.
 #[must_use]
 pub fn walking_clip_pool(
     species: &Species,
