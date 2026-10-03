@@ -44,6 +44,47 @@ impl GameScene {
         torn_apart: bool,
         killer: Option<usize>,
     ) {
+        self.announce_death(index, killer, torn_apart);
+        self.stop_walk_on_death(index);
+        // Заимствование по частям: `die_over_hex` нужны инвентарь тела, реестр сцены и генератор,
+        // методом на весь `self` их не получить. Кампании блок не касается — ей сказали ВЫШЕ
+        // оповещением `3` шины менеджера, где его шлёт `sub_518BC0` (`[ДИЗ 0x518BF9]`). Судьба
+        // трупа снимается внутри блока и разбирается СНАРУЖИ (`Self::drawn_body`,
+        // `Self::body_pools`, `Self::active_prop_kind` держат `&self` целиком). Вид предмета в руке
+        // — ДО блока раздевания: последний момент, когда [`Self::active_prop_kind`] отвечает по
+        // складу (у оригинала модель — часть узла показа, `sub_582180` её не трогает — вызова
+        // `sub_548020` в диапазоне стратегии нет: труп остаётся с оружием; у порта склад
+        // раздевается первым делом, `die_over_hex`).
+        let held_kind = self.active_prop_kind(index);
+        let stripped = self.strip_dead_body(index, torn_apart, held_kind);
+        let StrippedBody {
+            laid_to_rest,
+            entry_erased_by_the_strategy,
+            ran_vehicle_strategy,
+            keeps_a_figure,
+        } = stripped;
+        if let Some((fate, position, facing_degrees, crouching, held_kind)) = laid_to_rest {
+            self.lay_corpse(
+                index,
+                fate,
+                position,
+                facing_degrees,
+                crouching,
+                held_kind,
+                entry_erased_by_the_strategy,
+            );
+        }
+        if ran_vehicle_strategy {
+            self.play_vehicle_death(index, killer);
+        }
+        // Оповещение `5` — «выбывание завершено», `[ДИЗ 0x518C1D: push 5]`: ПОСЛЕ стратегии и ПЕРЕД снятием записи (между ними у оригинала ровно `test bl,bl`).
+        self.dispatch_entity_event(index, EntityEvent::RETIRED, EventArg::None);
+        self.remove_dead_entry(index, entry_erased_by_the_strategy, keeps_a_figure);
+        self.overlay.invalidate();
+    }
+
+    /// Оповещения о смерти: трасса, шина сущности `6`, реплика, мост кампании, шина менеджера `3`.
+    fn announce_death(&mut self, index: usize, killer: Option<usize>, torn_apart: bool) {
         // Телеметрия headless-прогона: тело УМЕРЛО (дублирует шину `SOMEBODY_DIED` в одном словаре с выстрелами и ходьбой).
         self.note_trace(
             "death",
@@ -92,6 +133,10 @@ impl GameScene {
             // Тот же груз `{жертва, убийца, 0}` слышит и `ShootSndPlayer` каждого тела (`sub_5832E0`, case `3`): разорванную на части враждебную жертву, которую наблюдатель ВИДИТ, — «enemy died 2d:»; собственное убийство в состоянии стрельбы — «enemy died 3d:».
             self.shoot_snd_player_hears_a_death(index, killer, torn_apart);
         }
+    }
+
+    /// Снимает выбор и финализирует место тела, погибшего посреди ходьбы.
+    fn stop_walk_on_death(&mut self, index: usize) {
         if self.world.selected == Some(index) {
             self.world.selected = None;
         }
@@ -129,16 +174,15 @@ impl GameScene {
             self.set_body_facing(index, final_facing);
             self.outbox.stopped.push(index);
         }
-        // Заимствование по частям: `die_over_hex` нужны инвентарь тела, реестр сцены и генератор,
-        // методом на весь `self` их не получить. Кампании блок не касается — ей сказали ВЫШЕ
-        // оповещением `3` шины менеджера, где его шлёт `sub_518BC0` (`[ДИЗ 0x518BF9]`). Судьба
-        // трупа снимается внутри блока и разбирается СНАРУЖИ (`Self::drawn_body`,
-        // `Self::body_pools`, `Self::active_prop_kind` держат `&self` целиком). Вид предмета в руке
-        // — ДО блока раздевания: последний момент, когда [`Self::active_prop_kind`] отвечает по
-        // складу (у оригинала модель — часть узла показа, `sub_582180` её не трогает — вызова
-        // `sub_548020` в диапазоне стратегии нет: труп остаётся с оружием; у порта склад
-        // раздевается первым делом, `die_over_hex`).
-        let held_kind = self.active_prop_kind(index);
+    }
+
+    /// Раздевает тело ровно один раз: лут, судьба трупа, ответ стратегии гибели.
+    fn strip_dead_body(
+        &mut self,
+        index: usize,
+        torn_apart: bool,
+        held_kind: Option<usize>,
+    ) -> StrippedBody {
         let mut laid_to_rest: Option<LaidToRest> = None;
         // Ответ стратегии гибели снимается ВНУТРИ сторожа «раздевается ровно один раз» и разбирается в конце — `[ДИЗ 0x518C16: mov bl, al]`, `[ДИЗ 0x518C28: test bl,bl]`. Второе замечание той же смерти сюда не доходит: у соглашающейся стратегии записи уже нет, у отказавшей сторож закрыт.
         let mut entry_erased_by_the_strategy = false;
@@ -223,40 +267,44 @@ impl GameScene {
                 );
             }
         }
-        if let Some((fate, position, facing_degrees, crouching, held_kind)) = laid_to_rest {
-            self.lay_corpse(
-                index,
-                fate,
-                position,
-                facing_degrees,
-                crouching,
-                held_kind,
-                entry_erased_by_the_strategy,
-            );
+        StrippedBody {
+            laid_to_rest,
+            entry_erased_by_the_strategy,
+            ran_vehicle_strategy,
+            keeps_a_figure,
         }
-        if ran_vehicle_strategy {
-            // §5: `VehicleDeathStrategy` (`sub_5824F0`) после экипажа играет эффект смерти и — отдельным путём (`sub_585100`, бит `0x20`) — проводит урон по площади. Данные снимаются ДО [`Self::retire_crew_of`]: он зовёт [`Self::retire_dead_body`] рекурсивно, и пассажир-техника может тронуть поля носителя раньше нас.
-            let vehicle_death = self.try_body(index).map(|placement| {
-                (
-                    placement.tech_death_effect.clone(),
-                    placement.tech_death_damage,
-                    placement.tech_death_radius,
-                    placement.position,
-                )
-            });
-            self.retire_crew_of(index, killer);
-            if let Some((death_effect, death_damage, death_radius, position)) = vehicle_death {
-                // 1. Эффект: `sub_546990(entity, &pos)` + `sub_546EA0(v22, pos, pos)` — «посадка на землю» ([`Self::play_explosion_effect`]), масштаб `1071225242 = 1.8f` ([`effects::VEHICLE_DEATH_PLAY_ARG`], как и `1.7` наземной перегрузки, порт не воспроизводит — назначение числа не установлено).
-                //    Тело уже исчезает: `sub_546430` освобождает слот показа, останков НЕТ.
-                if effects::playable(&death_effect) {
-                    self.play_explosion_effect(&death_effect, position);
-                }
-                // 2. Урон по площади — настоящий взрыв (`sub_585100` → `ParadiseExpMan` → `sub_430BD0`) через blast-механику порта; убийца тот же. Цепь конечна: взрыв смерти соседа-техники проходит через тот же сторож «раздевается ровно один раз», раздетое тело повторный взрыв не играет.
-                self.deliver_vehicle_death_blast(death_damage, death_radius, position, killer);
+    }
+
+    /// Смерть техники: эффект, выбывание экипажа, урон по площади.
+    fn play_vehicle_death(&mut self, index: usize, killer: Option<usize>) {
+        // §5: `VehicleDeathStrategy` (`sub_5824F0`) после экипажа играет эффект смерти и — отдельным путём (`sub_585100`, бит `0x20`) — проводит урон по площади. Данные снимаются ДО [`Self::retire_crew_of`]: он зовёт [`Self::retire_dead_body`] рекурсивно, и пассажир-техника может тронуть поля носителя раньше нас.
+        let vehicle_death = self.try_body(index).map(|placement| {
+            (
+                placement.tech_death_effect.clone(),
+                placement.tech_death_damage,
+                placement.tech_death_radius,
+                placement.position,
+            )
+        });
+        self.retire_crew_of(index, killer);
+        if let Some((death_effect, death_damage, death_radius, position)) = vehicle_death {
+            // 1. Эффект: `sub_546990(entity, &pos)` + `sub_546EA0(v22, pos, pos)` — «посадка на землю» ([`Self::play_explosion_effect`]), масштаб `1071225242 = 1.8f` ([`effects::VEHICLE_DEATH_PLAY_ARG`], как и `1.7` наземной перегрузки, порт не воспроизводит — назначение числа не установлено).
+            //    Тело уже исчезает: `sub_546430` освобождает слот показа, останков НЕТ.
+            if effects::playable(&death_effect) {
+                self.play_explosion_effect(&death_effect, position);
             }
+            // 2. Урон по площади — настоящий взрыв (`sub_585100` → `ParadiseExpMan` → `sub_430BD0`) через blast-механику порта; убийца тот же. Цепь конечна: взрыв смерти соседа-техники проходит через тот же сторож «раздевается ровно один раз», раздетое тело повторный взрыв не играет.
+            self.deliver_vehicle_death_blast(death_damage, death_radius, position, killer);
         }
-        // Оповещение `5` — «выбывание завершено», `[ДИЗ 0x518C1D: push 5]`: ПОСЛЕ стратегии и ПЕРЕД снятием записи (между ними у оригинала ровно `test bl,bl`).
-        self.dispatch_entity_event(index, EntityEvent::RETIRED, EventArg::None);
+    }
+
+    /// Снятие записи, если стратегия гибели согласилась; слот показа и номер освобождаются.
+    fn remove_dead_entry(
+        &mut self,
+        index: usize,
+        entry_erased_by_the_strategy: bool,
+        keeps_a_figure: bool,
+    ) {
         // Здесь запись УХОДИТ. `[ДИЗ 0x518C28..0x518C63]` `test bl,bl; je выход`, иначе `mov ecx, 0x70F648; call 0x51F590` — обнуление слота плюс удаляющий деструктор. Стоит ПОСЛЕДНИМ: оба оповещения (коды 3 и 5) и стратегия отработали раньше.
         // ⛔ Хвост снятия наглядную часть НЕ снимает — отличие пути смерти от прочих удалений: `[ДИЗ 0x518C5B..0x518C63]` между `push dword [esi+0x1c]` и `call 0x51f590` нет ни одной инструкции, тогда как `sub_50B960` и `sub_5C6960` зовут там `sub_546430`.
         // Кто освобождает слот показа, решает КАЖДАЯ СТРАТЕГИЯ: `sub_582180` — только при бите `0x200000` (`[ДИЗ 0x582399..0x5823B9]`), `sub_5824F0` — всегда; труп-останок человека узел хранит. Поэтому [`Self::undraw_bodies`] зовётся ровно для «показа не остаётся».
@@ -271,9 +319,7 @@ impl GameScene {
             // ⛔ Через ту же дверь, что исчезновение: всё, что сцена держит С КЛЮЧОМ-НОМЕРОМ, снимается вместе со слотом. Номер выдаётся заново ПЕРВЫМ СВОБОДНЫМ (`[ДИЗ 0x516EB7..0x516ECC]`), без этого мёртвый номер утащил бы новому жильцу память ИИ, бойца отряда и открытую торговлю ([`Self::forget_body_number`]).
             self.forget_body_number(index);
         }
-        self.overlay.invalidate();
     }
-
     /// ≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:
     /// ```text
     /// 0x5825c3  push 0x20000 / push 0xff / push 0x100  ; ⚠️ третья маска РОВНО 0x20000
@@ -540,3 +586,11 @@ pub(in crate::level::scene) type LaidToRest = (
     bool,
     Option<usize>,
 );
+
+/// Итог раздевания тела при смерти: что осталось сделать оркестратору [`GameScene::retire_dead_body`].
+struct StrippedBody {
+    laid_to_rest: Option<LaidToRest>,
+    entry_erased_by_the_strategy: bool,
+    ran_vehicle_strategy: bool,
+    keeps_a_figure: bool,
+}
