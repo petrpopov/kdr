@@ -188,31 +188,31 @@ impl GameScene {
             }
             HudAction::ScrollMessagesUp | HudAction::ScrollMessagesDown => {
                 // ≙ `sub_465BD0` (ветки `message_scroll_up`/`message_scroll_down`): скролл ТЕКСТА ленты построчный — textbox-слот `+220` со шагом `1`; стрелки на самом листе `MessageWindow.txt` (левый столбик), повторяются под курсором.
-                let cap = self.message_extent.lines();
-                let ceiling = self.messages.len().saturating_sub(cap);
+                let cap = self.messages.extent.lines();
+                let ceiling = self.messages.lines.len().saturating_sub(cap);
                 match action {
                     HudAction::ScrollMessagesUp => {
-                        self.message_scroll = (self.message_scroll + 1).min(ceiling);
+                        self.messages.scroll = (self.messages.scroll + 1).min(ceiling);
                     }
                     HudAction::ScrollMessagesDown => {
-                        self.message_scroll = self.message_scroll.saturating_sub(1);
+                        self.messages.scroll = self.messages.scroll.saturating_sub(1);
                     }
                     _ => unreachable!("arm matched above"),
                 }
             }
             HudAction::ExpandMessages => {
                 // ≙ `sub_464BA0`: цель выдвижения (`this+96`) на полшага к `f21` (развёрнуто). Нажатия: верхняя зона правого столбика `message_up` (`sub_4657B0`) и `Num +` (`sub_56A420`, DIK `0x4E`).
-                self.message_extent = self.message_extent.expand();
-                let cap = self.message_extent.lines();
-                let ceiling = self.messages.len().saturating_sub(cap);
-                self.message_scroll = self.message_scroll.min(ceiling);
+                self.messages.extent = self.messages.extent.expand();
+                let cap = self.messages.extent.lines();
+                let ceiling = self.messages.lines.len().saturating_sub(cap);
+                self.messages.scroll = self.messages.scroll.min(ceiling);
             }
             HudAction::CollapseMessages => {
                 // ≙ `sub_4647A0`: цель выдвижения на полшага к `f22` (утоплено). Нажатия: нижняя зона `message_down` и `Num −` (DIK `0x4A`).
-                self.message_extent = self.message_extent.collapse();
-                let cap = self.message_extent.lines();
-                let ceiling = self.messages.len().saturating_sub(cap);
-                self.message_scroll = self.message_scroll.min(ceiling);
+                self.messages.extent = self.messages.extent.collapse();
+                let cap = self.messages.extent.lines();
+                let ceiling = self.messages.lines.len().saturating_sub(cap);
+                self.messages.scroll = self.messages.scroll.min(ceiling);
             }
             HudAction::SelectSquadMember(body) => {
                 // `sub_56E140(idx, 1)` — «выбрать этого бойца» монитора.
@@ -308,12 +308,12 @@ impl GameScene {
             // ≙ `[ДИЗ sub_45F8C0]` (+ сёстры 0x45F7E0/0x45F9A0): при ЛКМ по окну реплики (`dword_70DA54` != 0) форма зовёт у текстбокса `content` слот 59 (vt+236) — дописать строку до конца — ТОЛЬКО когда виджет под курсором отсутствует или это сам `content` (`v2 == 0 || v2 == sub_48A730(this, "content")`);
             // `back` и статики `up`/`down` завершению не подлежат. Окно НЕ закрывается: жетон `+92` взводят только `back` и четыре клавиши.
             if name == "DialogScreen"
-                && self.say_window.is_some()
+                && self.say.window.is_some()
                 && hit
                     .as_deref()
                     .is_none_or(|widget| widget == crate::logic::say::CONTENT_WIDGET)
             {
-                if let Some(window) = self.say_window.as_mut() {
+                if let Some(window) = self.say.window.as_mut() {
                     window.finish_typing();
                 }
                 return true;

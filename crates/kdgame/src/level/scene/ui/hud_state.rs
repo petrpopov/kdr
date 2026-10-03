@@ -159,7 +159,7 @@ impl GameScene {
             })
         });
 
-        // Модель ([`Self::messages`]) хранит ВСЮ историю; [`Self::message_window`] показывает последние `message_extent.lines()` со сдвигом [`Self::message_scroll`] — ПОСТРОЧНЫМ скроллом, который крутят левые стрелки панели `message_scroll_up`/`message_scroll_down` (`sub_465BD0`); `message_extent_px` несёт полушаговый размер, по которому ходят правый столбик `message_up`/`message_down` и `Num ±` (`sub_464BA0`/`sub_4647A0`).
+        // Модель ([`MessageLog::lines`]) хранит ВСЮ историю; [`Self::message_window`] показывает последние `message_extent.lines()` со сдвигом [`MessageLog::scroll`] — ПОСТРОЧНЫМ скроллом, который крутят левые стрелки панели `message_scroll_up`/`message_scroll_down` (`sub_465BD0`); `message_extent_px` несёт полушаговый размер, по которому ходят правый столбик `message_up`/`message_down` и `Num ±` (`sub_464BA0`/`sub_4647A0`).
         HudState {
             selected,
             monitors,
@@ -167,7 +167,7 @@ impl GameScene {
             roofs_hidden: self.floor_visibility == FloorVisibility::GroundOnly,
             visibility_shown: self.visibility_zones_sticky,
             messages: self.message_window().to_vec(),
-            message_extent_px: self.message_extent_anim.round() as i32,
+            message_extent_px: self.messages.extent_anim.round() as i32,
             // Строки `VehicleMonitor` — из СПИСКА-СОСТОЯНИЯ (`HackVehicleMgr`), порядок = порядок взлома; значения живые, как у `monitors`. Пул панелей берёт первые [`crate::level::hud::VEHICLE_MONITORS`] строк.
             vehicles: self
                 .hack_vehicle_roster

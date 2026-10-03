@@ -181,7 +181,7 @@ impl GameScene {
                 // ≙ вторая половина `sub_45EBF0`: `portrait->vt[76](sub_460010(путь))`. Виджет `portrait` объявлен типом `widget` без картинки в таблице, `builder.screen` его не рисует — портрет кладётся сюда ПОВЕРХ фона окна и по центру авторской рамки, как `WidgetImage` оригинала.
                 if name == "DialogScreen" {
                     if let (Some(window), Some(widget)) = (
-                        self.say_window.as_ref(),
+                        self.say.window.as_ref(),
                         screen.widget(crate::logic::say::PORTRAIT_WIDGET),
                     ) {
                         let (left, top, right, bottom) = widget.region.bounds();

@@ -223,7 +223,9 @@ VAR = [None]
 
 
 def leftovers(mapping):
-    alt = "|".join(mapping)
+    alt = "|".join(k for k in mapping if k != VAR[0])
+    if not alt:
+        return
     pat = re.compile(r"(?<!\.%s)\.\s*(%s)\b(?!\s*\()" % (VAR[0], alt))
     for p in sorted(SCENE.rglob("*.rs")):
         for i, ln in enumerate(p.read_text().split("\n"), 1):

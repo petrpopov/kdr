@@ -58,10 +58,10 @@ fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
 
     // `patrol_drone` как есть — РОБОТ: `[ДИЗ 0x56BB83]` отсекает его первым.
     assert!(scene.body(vehicle).is_robot && !scene.body(vehicle).is_tech);
-    let before = scene.messages.len();
+    let before = scene.messages.lines.len();
     scene.handle_tactical_click();
     assert!(
-        !scene.messages[before..].contains(&want),
+        !scene.messages.lines[before..].contains(&want),
         "робот сказал «нет водителя»: предикат sub_517300 не спрошен"
     );
 
@@ -69,9 +69,9 @@ fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
     scene.body_mut(vehicle).is_tech = true;
     scene.body_mut(vehicle).is_robot = false;
     let _ = scene.debug_drain_bus_log();
-    let before = scene.messages.len();
+    let before = scene.messages.lines.len();
     scene.handle_tactical_click();
-    assert!(scene.messages[before..].contains(&want));
+    assert!(scene.messages.lines[before..].contains(&want));
     assert!(
         !scene
             .debug_drain_bus_log()

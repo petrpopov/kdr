@@ -1400,7 +1400,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// ≙ жетон `DialogScreen+92`: пока `true`, вся очередь скриптовых актов стоит.
     fn say_window_open(&self) -> bool {
-        self.say_window.as_ref().is_some_and(|window| window.open)
+        self.say.window.as_ref().is_some_and(|window| window.open)
     }
 
     /// ≙ уборка после возврата из вложенного цикла.

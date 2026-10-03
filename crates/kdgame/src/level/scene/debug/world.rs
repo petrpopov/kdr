@@ -19,16 +19,16 @@ impl GameScene {
     /// Тестовый шов: текущее содержимое ленты сообщений, старейшее первым.
     #[must_use]
     pub fn debug_messages(&self) -> &[String] {
-        &self.messages
+        &self.messages.lines
     }
 
     /// Тестовый шов: пустая утопленная лента с прижатым скроллом — стартовое состояние только что построенного уровня (загрузочные события сюжета могли уже что-то напечатать и поднять ленту).
     #[doc(hidden)]
     pub fn debug_clear_messages(&mut self) {
-        self.messages.clear();
-        self.message_scroll = 0;
-        self.message_extent = MessageExtent::Hidden;
-        self.message_extent_anim = 0.0;
+        self.messages.lines.clear();
+        self.messages.scroll = 0;
+        self.messages.extent = MessageExtent::Hidden;
+        self.messages.extent_anim = 0.0;
     }
 
     /// Тестовый шов: окно ленты, как его рисует HUD — те же строки, что [`Self::hud_state`].messages, без сборки полного состояния.
@@ -42,7 +42,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_message_extent(&self) -> &'static str {
-        match self.message_extent {
+        match self.messages.extent {
             MessageExtent::Hidden => "hidden",
             MessageExtent::Half => "half",
             MessageExtent::Open => "open",
@@ -53,7 +53,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_message_extent_px(&self) -> i32 {
-        self.message_extent_anim.round() as i32
+        self.messages.extent_anim.round() as i32
     }
 
     /// Тестовый шов: кому ушла последняя рассылка реплик отряда ([`Self::teammate_broadcast`]).

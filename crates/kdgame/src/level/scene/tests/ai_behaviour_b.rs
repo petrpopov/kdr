@@ -455,9 +455,9 @@ fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
     };
     let want = crate::logic::str_res::format1(scene.strings.get(key), &name);
     assert!(
-        scene.messages.contains(&want),
+        scene.messages.lines.contains(&want),
         "строка не дошла до ленты сообщений: {:?}",
-        scene.messages
+        scene.messages.lines
     );
     assert_eq!(
         scene.screens.current(),
@@ -468,13 +468,13 @@ fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
     // `normal` поведения не имеет — сообщений нет. Селектор сбрасывается руками: «липкость» паники иначе переиграла бы бросок.
     scene.body_mut(body).panic = crate::logic::panic::PanicSelector::new();
     scene.body_mut(body).morale = Some(60);
-    let before = scene.messages.len();
+    let before = scene.messages.lines.len();
     for _ in 0..20 {
         let state = AiWorld::refresh_panic(&mut scene, body).expect("оценка обязана идти");
         assert_eq!(state, crate::logic::panic::PanicState::Normal);
     }
     assert_eq!(
-        scene.messages.len(),
+        scene.messages.lines.len(),
         before,
         "`normal` не пишет строк в лог"
     );
@@ -504,6 +504,7 @@ fn a_panicking_enemy_writes_the_log_line_too() {
         };
         wrote |= scene
             .messages
+            .lines
             .iter()
             .any(|line| line.contains(&name) && line.as_str() != name);
         assert_eq!(

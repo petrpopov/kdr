@@ -694,11 +694,12 @@ fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
     assert!(
         !scene
             .messages
+            .lines
             .iter()
             .any(|line| line.starts_with("активный предмет: ")),
         "«активный предмет: …» — техническая диагностика, в ленту не попадает (TD-L01), \
              got {:?}",
-        scene.messages.last()
+        scene.messages.lines.last()
     );
 }
 

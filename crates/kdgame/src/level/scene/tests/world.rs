@@ -205,14 +205,14 @@ fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
     scene.selected = Some(vehicle);
     scene.cursor_manager = CursorManager::Move;
     scene.cursor_pick_dirty = false;
-    let before = scene.messages.len();
+    let before = scene.messages.lines.len();
     let _ = scene.debug_drain_bus_log();
 
     scene.handle_tactical_click();
 
     let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
     assert!(
-        !scene.messages[before..].contains(&want),
+        !scene.messages.lines[before..].contains(&want),
         "машина с водителем всё равно сказала «нет водителя»: гейт sub_516360 пропущен"
     );
     assert!(

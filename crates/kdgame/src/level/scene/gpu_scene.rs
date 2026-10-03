@@ -128,7 +128,7 @@ impl GpuScene for GameScene {
         self.pump_campaign(dt.as_secs_f32());
         // ≙ `sub_4885F0`, слот 5 стратегии `console`: набор текста и мигание курсора — ход ВРЕМЕНИ, поэтому в тике, а не в отрисовке ([`crate::logic::say::SayWindow::advance_typing`]).
         let now = self.clock_seconds;
-        if let Some(window) = self.say_window.as_mut() {
+        if let Some(window) = self.say.window.as_mut() {
             window.advance_typing(now);
         }
         // За болтовнёй (окном без акта-хозяина) прибирает кадр, строго ПОСЛЕ `pump_campaign`: за репликой акта приходит сам акт.
@@ -395,7 +395,7 @@ impl GpuScene for GameScene {
 
                 // Пока висит реплика, четыре клавиши закрывают ЕЁ и дальше не идут. `[ПСК]` `sub_45F6F0` гасит сработавший флаг, нажатие «съедается»: иначе `Пробел` увёл бы камеру, а `Enter` сдал бы ход из-под окна.
                 // Перед веткой `Esc` и перед «при открытом экране клавиши мира мертвы»: `DialogScreen` снимает акт, а не игрок ([`Self::handle_screen_widget`]).
-                if pressed && self.say_window.is_some() {
+                if pressed && self.say.window.is_some() {
                     if let Some(dik) = Self::say_closing_key(code) {
                         eprintln!(
                             "kdr level {}: реплика закрыта клавишей DIK {dik:#04x}",

@@ -19,7 +19,7 @@ fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
         scene.debug_pump_campaign(std::time::Duration::from_millis(100));
     }
     assert!(
-        scene.messages.contains(&want),
+        scene.messages.lines.contains(&want),
         "в ленте нет «{want}», хотя addrec стартовой сцены прошёл; лента: {:?}",
         scene.debug_messages()
     );
@@ -29,7 +29,12 @@ fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
         scene.set_clock_seconds(frame as f32 * 0.1);
         scene.debug_pump_campaign(std::time::Duration::from_millis(100));
     }
-    let seen = scene.messages.iter().filter(|line| **line == want).count();
+    let seen = scene
+        .messages
+        .lines
+        .iter()
+        .filter(|line| **line == want)
+        .count();
     assert_eq!(
         seen, 1,
         "строка «{want}» должна появиться один раз, а не на каждый опрос"

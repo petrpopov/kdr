@@ -1043,17 +1043,21 @@ impl GameScene {
             script_move_tickets: BTreeMap::new(),
             next_script_move_ticket: 1,
             strings,
-            phrases,
-            // До первого `say` окна нет: состояние «очередь актов идёт своим ходом».
-            say_window: None,
-            random_phrases,
-            say_screen_before: crate::logic::screens::GameScreenState::None,
-            messages: Vec::new(),
-            message_scroll: 0,
-            // Конструктор `sub_463200` оставляет ленту утопленной (`f24 = f22`); поднятие на пол-окна делает первый пост уровня (`sub_56E350`).
-            message_extent: MessageExtent::Hidden,
-            message_extent_anim: 0.0,
-            message_arrow_hover: None,
+            say: SayState {
+                phrases,
+                // До первого `say` окна нет: состояние «очередь актов идёт своим ходом».
+                window: None,
+                random_phrases,
+                screen_before: crate::logic::screens::GameScreenState::None,
+            },
+            messages: MessageLog {
+                lines: Vec::new(),
+                scroll: 0,
+                // Конструктор `sub_463200` оставляет ленту утопленной (`f24 = f22`); поднятие на пол-окна делает первый пост уровня (`sub_56E350`).
+                extent: MessageExtent::Hidden,
+                extent_anim: 0.0,
+                arrow_hover: None,
+            },
             journal_stamp: 0,
             journal_poll_due: 0.0,
             handbook: incoming

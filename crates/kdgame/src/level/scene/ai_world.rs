@@ -646,7 +646,7 @@ impl AiWorld for GameScene {
                 panic::PanicState::Normal => unreachable!("has_behaviour отсеял"),
             };
             let line = crate::logic::str_res::format1(strings.get(key), &placement.display_name);
-            messages.push(line);
+            messages.lines.push(line);
         }
         self.panic_table = table;
         Some(state)

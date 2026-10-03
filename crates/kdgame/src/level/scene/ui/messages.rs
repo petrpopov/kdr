@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// ≙ `sub_56E350`: добавить строку ИГРОВОГО СОБЫТИЯ в окно сообщений. У оригинала окно — виджет, у порта — [`Self::messages`], его рисует текстовый оверлей. Строка идёт ещё и в лог: его читают headless-тесты и записи живых прогонов, и потерявший шрифт вызывающий не должен терять диагностику.
+    /// ≙ `sub_56E350`: добавить строку ИГРОВОГО СОБЫТИЯ в окно сообщений. У оригинала окно — виджет, у порта — [`MessageLog::lines`], его рисует текстовый оверлей. Строка идёт ещё и в лог: его читают headless-тесты и записи живых прогонов, и потерявший шрифт вызывающий не должен терять диагностику.
     /// Сюда — только игровые события: строка `str_res` или строка по шаблону оригинала (`sub_5230E0` + `sub_492000` кормят `sub_56E350`). Техническая диагностика (пути ресурсов, сбои загрузки таблиц, отладочное состояние) живого отправителя в окно оригинала не имеет — она идёт через [`Self::tech_note`] только в stderr.
     /// История ЛЕНТЫ накопительная: `sub_56E350` дописывает в хранилище текстбокса, а скролл возвращает ранние строки, поэтому модель хранит все строки. [`MESSAGE_WINDOW_LINES`] ограничивает только ВИДИМОЕ окно ([`Self::hud_state`]).
     /// ⚠️ Что оригинал делает со вторым аргументом `sub_56E350` (`0` у обычных строк, `1` у `open_fail`) — не установлено (цвет, звук или приоритет); порт различия не несёт, а не выдумывает.
@@ -11,11 +11,11 @@ impl GameScene {
         let line = line.into();
         eprintln!("kdr level {}: {line}", self.level_name);
         // ≙ `sub_56E350` + `sub_464590`: перед добавлением строки утопленная лента поднимается на полушаг (отсюда «уменьшенный размер по умолчанию»), а показ текстбокса тем же вызовом (`+220`, код `3`) ПРИЖИМАЕТСЯ к концу — новое сообщение возвращает читателя к свежим строкам, откуда бы он ни листал.
-        if self.message_extent == MessageExtent::Hidden {
-            self.message_extent = MessageExtent::Half;
+        if self.messages.extent == MessageExtent::Hidden {
+            self.messages.extent = MessageExtent::Half;
         }
-        self.message_scroll = 0;
-        self.messages.push(line);
+        self.messages.scroll = 0;
+        self.messages.lines.push(line);
     }
 
     /// Техническая диагностика — ТОЛЬКО в stderr, не в окно. Зеркало [`Self::post_message`] для строк, которых в окно `sub_56E350` оригинала никто не шлёт: сбои загрузки ресурсов и таблиц (`InventorySlots.txt`, `traders.txt`), отладочное состояние, заглушки порта. Лог их хранит (его читают тесты и записи прогонов), лента игрока — нет.
@@ -23,23 +23,23 @@ impl GameScene {
         eprintln!("kdr level {}: {}", self.level_name, line.into());
     }
 
-    /// Видимое окно ленты: последние `message_extent.lines()` строк, поднятые на [`Self::message_scroll`] (≡ построчный скролл текстбокса, `sub_465BD0`). Утопленная лента ничего не показывает.
+    /// Видимое окно ленты: последние `message_extent.lines()` строк, поднятые на [`MessageLog::scroll`] (≡ построчный скролл текстбокса, `sub_465BD0`). Утопленная лента ничего не показывает.
     pub(in crate::level::scene) fn message_window(&self) -> &[String] {
-        let cap = self.message_extent.lines();
-        let end = self.messages.len() - self.message_scroll.min(self.messages.len());
+        let cap = self.messages.extent.lines();
+        let end = self.messages.lines.len() - self.messages.scroll.min(self.messages.lines.len());
         let start = end.saturating_sub(cap);
-        &self.messages[start..end]
+        &self.messages.lines[start..end]
     }
 
     /// Полёт выдвижения ≙ `sub_467620`: `f23` летит к `f24` со скоростью `this+100 = 144.96 px/s` (шаг `dt · speed`, кламп до остатка). Рисунок берёт её как видимую высоту окна, окно строк — уже финальную ступень.
     pub(in crate::level::scene) fn message_drawer_tick(&mut self, dt: f32) {
-        let target = self.message_extent.pixels() as f32;
-        let remainder = target - self.message_extent_anim;
+        let target = self.messages.extent.pixels() as f32;
+        let remainder = target - self.messages.extent_anim;
         let step = MESSAGE_DRAWER_SPEED * dt;
         if remainder.abs() <= step {
-            self.message_extent_anim = target;
+            self.messages.extent_anim = target;
         } else {
-            self.message_extent_anim += remainder.signum() * step;
+            self.messages.extent_anim += remainder.signum() * step;
         }
     }
 
@@ -75,7 +75,7 @@ impl GameScene {
         };
         match over_arrow {
             Some(arrow) => {
-                let entry = self.message_arrow_hover.get_or_insert((arrow, 0.0));
+                let entry = self.messages.arrow_hover.get_or_insert((arrow, 0.0));
                 if entry.0 != arrow {
                     // Приход курсора на стрелку (событие `4`) скроллит немедленно.
                     *entry = (arrow, MESSAGE_ARROW_REPEAT);
@@ -94,7 +94,7 @@ impl GameScene {
                     self.run_hud_action(action);
                 }
             }
-            None => self.message_arrow_hover = None,
+            None => self.messages.arrow_hover = None,
         }
     }
 

@@ -6,7 +6,8 @@ impl GameScene {
     /// Строка, которую показывает открытое окно реплики, — `«Имя: текст»` целиком; `None`, когда окна нет. Наблюдаемый выход всей цепочки `say` для тестов и снимков.
     #[must_use]
     pub fn say_line(&self) -> Option<&str> {
-        self.say_window
+        self.say
+            .window
             .as_ref()
             .filter(|window| window.open)
             .map(|window| window.record.line.as_str())
@@ -15,7 +16,8 @@ impl GameScene {
     /// Что стоит в текстбоксе ПРЯМО СЕЙЧАС — набранная часть строки плюс курсор `_`. Наблюдаемый выход [`crate::logic::say::SayWindow::advance_typing`], где и стоит разбор стратегии `console`.
     #[must_use]
     pub fn say_visible_line(&self) -> Option<String> {
-        self.say_window
+        self.say
+            .window
             .as_ref()
             .filter(|window| window.open)
             .map(crate::logic::say::SayWindow::visible_line)
@@ -24,7 +26,8 @@ impl GameScene {
     /// Набралась ли реплика целиком.
     #[must_use]
     pub fn say_fully_typed(&self) -> bool {
-        self.say_window
+        self.say
+            .window
             .as_ref()
             .is_some_and(crate::logic::say::SayWindow::fully_typed)
     }
@@ -32,7 +35,8 @@ impl GameScene {
     /// Путь к портрету открытого окна — `<sys_name>_talk.tga`.
     #[must_use]
     pub fn say_portrait(&self) -> Option<String> {
-        self.say_window
+        self.say
+            .window
             .as_ref()
             .filter(|window| window.open)
             .map(|window| window.record.portrait_path())
@@ -45,7 +49,7 @@ impl GameScene {
     /// | # | оригинал | здесь |
     /// |---|---|---|
     /// | 1 | `sub_5C6A50(sys_name)` | [`Self::body_by_sys_name`] |
-    /// | 2 | `sub_5CFA30(&tmp, key)` | [`Self::phrases`] — промах ключа ПОКАЗЫВАЕТСЯ игроком |
+    /// | 2 | `sub_5CFA30(&tmp, key)` | [`SayWindow::phrases`] — промах ключа ПОКАЗЫВАЕТСЯ игроком |
     /// | 3 | `sub_52B5B0` + литерал `": "` | [`crate::logic::say::SayRecord::compose`] |
     /// | 4 | `sub_40CE40(vol * 0.5)` | [`Self::set_master_volume`] |
     /// | 5 | `sub_52B850()->vt[2](e, 0.2f)` | [`Self::center_camera_on_over`] |
@@ -73,7 +77,7 @@ impl GameScene {
             return false;
         };
         // Реплика поверх реплики: у оригинала это вложенный `ModalLoop` (жетоны цепляются через `+4`, `sub_4AF750` рекурсивна), но очередь актов стоит на замке `+8`, и второй `SayAct` физически не может начаться — значит, и здесь второго окна быть не может.
-        if self.say_window.is_some() {
+        if self.say.window.is_some() {
             eprintln!(
                 "kdr level {}: say({who},{phrase_key}) -- окно реплики уже открыто; это дефект \
                  планировщика, а не данных",
@@ -81,7 +85,7 @@ impl GameScene {
             );
             return false;
         }
-        let phrase = self.phrases.say(phrase_key);
+        let phrase = self.say.phrases.say(phrase_key);
         let display = self
             .try_body(body)
             .map(|placement| placement.display_name.clone())
@@ -94,7 +98,7 @@ impl GameScene {
             // `DialogScreen.txt` не загрузился — `Self::open_screen` уже сказал об этом. Реплики не будет, и держать очередь ради несуществующего окна нельзя.
             return false;
         }
-        self.say_screen_before = before;
+        self.say.screen_before = before;
         // Портрет `<sys_name>_talk.tga` не назван ни одним виджетом `DialogScreen.txt` (`portrait` там — пустой `widget`, картинку ставит код), поэтому предзагрузка по `ui::screen_assets` его не видит: догружаем лениво, как иконки инвентаря.
         self.ensure_picture(&record.portrait_path());
         crate::logic::say::set_master_volume(VOLUME_SCALE);
@@ -109,7 +113,7 @@ impl GameScene {
             "kdr level {}: say({who},{phrase_key}) -- {}",
             self.level_name, record.line
         );
-        self.say_window = Some(crate::logic::say::SayWindow::new(record, owner));
+        self.say.window = Some(crate::logic::say::SayWindow::new(record, owner));
         true
     }
 
@@ -132,7 +136,7 @@ impl GameScene {
             .max(0);
         let episode = usize::try_from(episode).unwrap_or(0);
         // Кубик ОБЩИЙ — `rand()` библиотеки, а не собственный поток порта. [ДИЗ] `sub_5CF490` (`0x5CF490`), хвост выбора фразы: `v9 = (конец - начало) / 12; v10 = rand() % v9`. Никакого `Lehmer` тут нет, это тот же `rand()`, из которого тянут числа звук и экран загрузки. Жребий тратится ДАЖЕ при одном варианте: `rand()` зовётся ДО деления (прежний порт на одном варианте бросок пропускал и сдвигал всё, что читало числа следом).
-        let size = self.random_phrases.bucket(sys_name, episode).len();
+        let size = self.say.random_phrases.bucket(sys_name, episode).len();
         if size == 0 {
             eprintln!(
                 "kdr level {}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
@@ -143,6 +147,7 @@ impl GameScene {
         }
         let roll = crate::logic::rng::crt_rand_below(u32::try_from(size).unwrap_or(u32::MAX));
         let Some(key) = self
+            .say
             .random_phrases
             .pick(sys_name, episode, roll)
             .map(str::to_owned)
@@ -158,7 +163,7 @@ impl GameScene {
 
     /// Прибрать за окном, у которого нет акта-хозяина. Болтовню оригинал показывает синхронно, и громкость возвращает хвост той же `sub_550FB0`; у порта окно живёт до нажатия, а нажатие приходит кадрами позже, поэтому уборку делает кадр. Окно, открытое `PoL::SayAct`, сюда не попадает: за ним приходит сам акт, и делать это дважды нельзя (второй раз вернул бы громкость поверх уже вернувшейся и снял бы чужой экран).
     pub(in crate::level::scene) fn settle_unowned_line(&mut self) {
-        let unowned = self.say_window.as_ref().is_some_and(|window| {
+        let unowned = self.say.window.as_ref().is_some_and(|window| {
             !window.open && window.owner == crate::logic::say::SayOwner::Chatter
         });
         if unowned {
@@ -168,7 +173,7 @@ impl GameScene {
 
     /// ≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back` (`sub_45E870`) и четыре клавиши (`sub_45F6F0`), и НИЧТО другое: ни таймер, ни конец звука. Уборку (громкость, экран) делает [`Self::finish_say_window`] в следующем кадре скриптовой очереди — у оригинала она стоит ПОСЛЕ возврата из вложенного цикла, то есть внутри того же `SayAct::update`. `true`, когда закрывать было что.
     pub(in crate::level::scene) fn close_say_window(&mut self) -> bool {
-        let Some(window) = self.say_window.as_mut() else {
+        let Some(window) = self.say.window.as_mut() else {
             return false;
         };
         if !window.open {
@@ -201,10 +206,10 @@ impl GameScene {
         self.sound.stop_speech();
         crate::logic::say::set_master_volume(1.0);
         // Отметки «этот произнёс реплику» (`sub_5CECF0` → множество `QuestServer+152`) здесь НЕТ, и это не пропуск. Множество гасит болтовню `random_phrases.txt` для того, кто уже сказал сюжетную фразу ВНУТРИ одного события разговора; но у оригинала реплики попадают в ОЧЕРЕДЬ актов и играются кадрами позже, а проверка стоит внутри `sub_5D04B0`, то есть до того, как хоть одна из них показалась. Работает там третье условие — «очередь актов не пуста» (`sub_5C2060`), оно у порта реализовано ([`crate::logic::pol::runtime`]). Зеркало множества, в которое никто не успевает заглянуть, было бы мёртвым кодом.
-        self.say_window = None;
+        self.say.window = None;
         // Экран возвращается туда, где был. У оригинала это битовая маска состояний братьев; у порта братьев нет, есть один текущий экран.
-        let before = self.say_screen_before;
-        self.say_screen_before = crate::logic::screens::GameScreenState::None;
+        let before = self.say.screen_before;
+        self.say.screen_before = crate::logic::screens::GameScreenState::None;
         if self.screens.current() == crate::logic::screens::GameScreenState::Dialog {
             self.open_screen(before);
         }

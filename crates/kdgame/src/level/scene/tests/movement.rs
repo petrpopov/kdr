@@ -46,7 +46,7 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
     );
     let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
     assert!(
-        scene.messages.contains(&want),
+        scene.messages.lines.contains(&want),
         "сообщение gf_no_driver не показано, хотя пассажира нашли"
     );
 }
@@ -443,10 +443,11 @@ fn an_overloaded_refusal_posts_the_weight_overload_line() {
     assert!(
         scene
             .messages
+            .lines
             .iter()
             .any(|line| line.contains("Слишком большой вес")),
         "the tape must carry the original's gf_weight_overload line, got {:?}",
-        scene.messages
+        scene.messages.lines
     );
 }
 

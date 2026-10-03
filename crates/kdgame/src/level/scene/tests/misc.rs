@@ -178,7 +178,7 @@ fn a_money_refusal_sounds_logic_denied() {
     scene.trade_buy();
     let refusal = scene.strings.get("no_money").to_owned();
     assert!(
-        scene.messages.contains(&refusal),
+        scene.messages.lines.contains(&refusal),
         "отказ по деньгам постит no_money; лента: {:?}",
         scene.debug_messages()
     );
