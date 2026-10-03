@@ -1,21 +1,12 @@
-//! Which way the camera looks when it focuses on something — `kdgame.exe:sub_4939E0`.
+//! Куда смотрит камера при фокусе на что-то: `kdgame.exe:sub_4939E0`.
 //!
-//! `Cameraman::MoveTo` (`sub_494300`) does NOT keep the camera's current heading and it does NOT
-//! use a fixed one. It picks the heading by **searching**: sixteen candidate camera positions on a
-//! cone 45° above the target, one every 22.5° of azimuth, each scored by how far a ray from the
-//! target toward that position travels before geometry stops it, weighted by how well the candidate
-//! agrees with where the camera already is. The scores are smoothed across neighbouring azimuths
-//! and the best one wins.
+//! `Cameraman::MoveTo` (`sub_494300`) НЕ сохраняет текущий курс камеры и НЕ берёт фиксированный: курс выбирается ПОИСКОМ: шестнадцать кандидатов позиции камеры на конусе в 45° над целью, по одному на 22.5° азимута, каждый оценивается тем, как далеко идёт луч от цели к этой позиции, пока геометрия его не остановит,
+//! с весом по тому, насколько кандидат согласуется с нынешним положением камеры. Оценки сглаживаются по соседним азимутам, побеждает лучшая. Этот поиск — весь ответ на жалобу живого прогона «это какой-то тупой зум, он угол не изменил»: оригинал меняет угол, потому что ищет такой, с которого цель действительно ВИДНА,
+//! поэтому на скриншоте оригинала у владельца вид наклонён вниз в здание, а не прямой зум.
 //!
-//! That search is the whole answer to the 2026-08-11 live-run complaint «это какой-то тупой зум, он
-//! угол не изменил»: the original changes the angle because it is looking for one from which the
-//! target is actually VISIBLE, which is also why the user's own screenshot of the original shows a
-//! view slanted down into a building rather than a straight-on zoom.
+//! # Как доказано
 //!
-//! # How this was proved
-//!
-//! Every constant below was read out of the image, not out of Hex-Rays (`docs/RECON-CHEATSHEET.md`
-//! trap 4, and this project has been lied to about float constants four times):
+//! Каждая константа снята с образа, а не с Hex-Rays (`docs/RECON-CHEATSHEET.md` ловушка 4: проект четырежды обманывали float-константами):
 //!
 //! ```text
 //! 0x493A30  8b7510    mov esi, dword ptr [ebp + 0x10]   ; base azimuth is taken from a3 = delta
@@ -23,86 +14,44 @@
 //! 0x689A30  00 00 00 40 fb 21 e9 3f = 0.7853981256484985 = f32 0x3F490FDA = 45.0° (1 ULP < pi/4)
 //! ```
 //!
-//! The 45° constant is loaded ONCE and handed to both `sinf` (`0x63FDCE`) and `cosf` (`0x63FFF0`),
-//! which is what makes it an elevation and not two unrelated numbers.
+//! Константа 45° грузится ОДИН раз и отдаётся и `sinf` (`0x63FDCE`), и `cosf` (`0x63FFF0`): поэтому это возвышение, а не два несвязанных числа.
 //!
-//! # What is NOT reproduced
+//! # Что НЕ воспроизведено
 //!
-//! The original measures clearance in TWO collision worlds and keeps whichever hit is NEARER: the
-//! level's own faces (`PoLGameLevel` vtable slot 13 -> `sub_424530`, tracer mask `4`) and every
-//! entity in the level's object list (`sub_433960`, same mask). This port measures it in the one
-//! world it has ([`crate::logic::world_trace::WorldTrace`]) and passes the result in through
-//! [`choose_focus_direction`]'s `clearance` callback, which also keeps this module free of the
-//! renderer; its placed objects are ordinary draws and are already in those triangles, so what is
-//! genuinely missing is a hit on a CHARACTER. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+//! Оригинал меряет просвет в ДВУХ мирах столкновений и берёт БЛИЖАЙШЕЕ попадание: собственные грани уровня (`PoLGameLevel` слот 13 vtable -> `sub_424530`, маска трассёра `4`) и каждая сущность из списка объектов уровня (`sub_433960`, та же маска). Порт меряет в единственном мире, который у него есть
+//! ([`crate::logic::world_trace::WorldTrace`]), и передаёт результат через колбэк `clearance` [`choose_focus_direction`] (это же держит модуль свободным от рендерера); размещённые объекты — обычные отрисовки и уже в тех треугольниках, так что на деле не хватает попадания в ПЕРСОНАЖА. ОТСТУПЛЕНИЕ записано в `oracle/KNOWN_DIVERGENCES.md`.
 //!
-//! ⚠️ **An earlier revision of this doc said the second world is "a walker stepping `0.01` at a
-//! time until it has cleared a segment of `0.75`", and that this walker is what separates
-//! candidates the level trace scores identically. Both halves are wrong** (`docs/audit/
-//! recon-l7-scene-start-camera-side.md` §5в). `sub_433960` is a plain nearest-hit loop over the
-//! object vector; the `0.01` walk is a loop around it inside `sub_4939E0` itself
-//! (`0x493E0F`..`0x493F85`), and it CANNOT change the score: every pass measures its hit from the
-//! FIXED target (`0x493E30 subss xmm2, [esi]`, `esi = a2`) and folds it in with `cmovbe`, i.e. a
-//! MINIMUM, while each pass restarts the ray past the previous hit and so can only report GREATER
-//! distances. The first hit wins every time; the `0.75` test (`0x493EFB`) only decides when to stop
-//! looking.
+//! Прежняя запись говорила, что второй мир — «ходок шагом `0.01`, пока не пройдёт отрезок `0.75`», и что этот ходок различает кандидатов, которых трассёр уровня оценивает одинаково: обе половины неверны (`docs/audit/recon-l7-scene-start-camera-side.md` §5в). `sub_433960` — обычный цикл ближайшего попадания по вектору объектов; ход `0.01` — цикл вокруг него внутри самой `sub_4939E0`
+//! (`0x493E0F`..`0x493F85`), и он НЕ может изменить оценку: каждый проход меряет попадание от ФИКСИРОВАННОЙ цели (`0x493E30 subss xmm2, [esi]`, `esi = a2`) и сливает через `cmovbe`, то есть МИНИМУМ, а каждый проход перезапускает луч за предыдущим попаданием и может сообщить лишь БОЛЬШИЕ расстояния. Первое попадание побеждает всегда; тест `0.75` (`0x493EFB`) решает только, когда перестать искать.
 
 use glam::Vec3;
 
-/// How many azimuths the original tries. `sub_4939E0`'s own loop bound (`do { … } while (v14 < 16)`).
+/// Сколько азимутов пробует оригинал: собственная граница цикла `sub_4939E0` (`do { … } while (v14 < 16)`).
 pub const CANDIDATE_COUNT: usize = 16;
 
-/// Azimuth between neighbouring candidates, radians — the image's own literal `0.39269909`
-/// (`0x3EC90FDB` = π/8 = 22.5°), and sixteen of them close the circle exactly.
-///
-/// Written as bits, like every other constant in this module, because the decimal Hex-Rays prints
-/// has more digits than an `f32` holds and rounding it by hand is exactly how this project has been
-/// bitten before.
+/// Азимут между соседними кандидатами, радианы: собственный литерал образа `0.39269909` (`0x3EC90FDB` = π/8 = 22.5°), шестнадцать замыкают круг точно. Записан битами, как каждая константа модуля, потому что десятичное, которое печатает Hex-Rays, длиннее, чем держит `f32`, а ручное округление проект уже кусало.
 pub const AZIMUTH_STEP_RADIANS: f32 = f32::from_bits(0x3EC9_0FDB);
 
-/// How high above the target's horizon every candidate sits, radians — **45°**.
-///
-/// PROVED BY PE: the eight bytes at `0x689A30` are `00 00 00 40 fb 21 e9 3f` =
-/// `0.7853981256484985`, and the SAME address feeds both the `sinf` (`0x63FDCE`) and the `cosf`
-/// (`0x63FFF0`) call, which is what makes it an elevation rather than two unrelated numbers.
-///
-/// ⚠️ That double is the `f32` `0x3F490FDA` promoted, i.e. **one ULP BELOW** `(float)(π/4)`
-/// (`0x3F490FDB`) — the same one-ULP-low π this engine's `0x3FC90FDA` (π/2) already showed the
-/// project. Kept as the image's bits, not as `FRAC_PI_4`, so nothing silently "corrects" it.
-///
-/// This is the number the port was missing. [`crate::level::camera::Camera::focus_on`] used to keep
-/// whatever tilt the camera already had.
+/// Насколько высоко над горизонтом цели сидит каждый кандидат, радианы: **45°**. Доказано PE: восемь байт по `0x689A30` `00 00 00 40 fb 21 e9 3f` = `0.7853981256484985`, и ТОТ ЖЕ адрес питает и `sinf` (`0x63FDCE`), и `cosf` (`0x63FFF0`), поэтому это возвышение, а не два несвязанных числа.
+/// Этот double — `f32` `0x3F490FDA`, повышенный: **на один ULP НИЖЕ** `(float)(π/4)` (`0x3F490FDB`), тот же π на ULP ниже, что уже показал `0x3FC90FDA` (π/2) движка. Хранится битами образа, а не `FRAC_PI_4`, чтобы ничто молча его не «поправило». Этого числа порту не хватало: [`crate::level::camera::Camera::focus_on`] держал прежний наклон камеры.
 pub const ELEVATION_RADIANS: f32 = f32::from_bits(0x3F49_0FDA);
 
-/// The clearance a candidate is credited with when NOTHING blocks it (`v33 = 150.0` when the
-/// measured distance came back as the original's own `-1.0` sentinel).
-///
-/// ⚠️ **Not a cap on the ray.** A candidate that DOES hit something at `300` is credited with
-/// `300` and outscores an unobstructed one — see [`TRACE_LIMIT`].
+/// Просвет, в который засчитывается кандидат, когда ничто не блокирует (`v33 = 150.0`, когда измеренное расстояние вернулось собственным сентинелом `-1.0`). Не потолок луча: кандидат, ЧТО-ТО задевший на `300`, засчитывается `300` и обгоняет свободного ([`TRACE_LIMIT`]).
 pub const UNOBSTRUCTED_DISTANCE: f32 = 150.0;
 
-/// How far the clearance ray actually reaches: the original's own `1.0e10`
-/// (`[ДИЗ] sub_424530`: `if (*a4 == -1.0) a4 = 0x501502F9`, and `sub_4939E0` hands it the `-1.0`
-/// sentinel at `0x493CB0`), i.e. no limit at all on any shipped map.
+/// Как далеко реально достаёт луч просвета: собственные `1.0e10` оригинала (`[ДИЗ] sub_424530`: `if (*a4 == -1.0) a4 = 0x501502F9`, а `sub_4939E0` передаёт ей сентинел `-1.0` по `0x493CB0`), то есть на любой карте данных предела нет.
 pub const TRACE_LIMIT: f32 = f32::from_bits(0x5015_02F9);
 
-/// Floor under the alignment weight: `v31 = &v90 (0.5f); if (dot >= 0.5) v31 = &dot`, i.e.
-/// `max(dot, 0.5)`. A candidate pointing away from the current view still gets half credit, so
-/// clearance alone can win.
+/// Пол под весом согласованности: `v31 = &v90 (0.5f); if (dot >= 0.5) v31 = &dot`, то есть `max(dot, 0.5)`. Кандидат, смотрящий прочь от нынешнего вида, всё равно получает половину зачёта, так что один просвет может победить.
 pub const MIN_ALIGNMENT_WEIGHT: f32 = 0.5;
 
-/// Above this alignment the weight is multiplied by [`ALIGNMENT_BONUS`] — the image's own
-/// `0.89999998` (`0x3F666666`, the nearest `f32` to `0.9`).
+/// Выше этой согласованности вес умножается на [`ALIGNMENT_BONUS`]: собственные `0.89999998` образа (`0x3F666666`, ближайший `f32` к `0.9`).
 pub const ALIGNMENT_BONUS_THRESHOLD: f32 = f32::from_bits(0x3F66_6666);
 
-/// The bonus itself (`v32 = v32 * 1.5`). Its effect is continuity: the candidate that keeps the
-/// camera on the side it is already on scores highest, so the original only swings the view when
-/// the current side is genuinely blocked.
+/// Сам бонус (`v32 = v32 * 1.5`). Эффект — непрерывность: кандидат, сохраняющий камеру на той стороне, где она уже есть, оценивается выше всех, и оригинал качает вид, только когда нынешняя сторона действительно блокирована.
 pub const ALIGNMENT_BONUS: f32 = 1.5;
 
-/// Circular smoothing kernel applied to the sixteen scores, centre last-but-two:
-/// `score[k-2]*0.15 + score[k-1]*0.33 + score[k] + score[k+1]*0.33 + score[k+2]*0.15`, with the
-/// image's own literals `0.15000001` and `0.33000001`.
+/// Круговое ядро сглаживания шестнадцати оценок, центр предпоследний: `score[k-2]*0.15 + score[k-1]*0.33 + score[k] + score[k+1]*0.33 + score[k+2]*0.15`, с собственными литералами образа `0.15000001` и `0.33000001`.
 pub const SMOOTHING_KERNEL: [f32; 5] = [
     f32::from_bits(0x3E19_999A),
     f32::from_bits(0x3EA8_F5C3),
@@ -111,16 +60,10 @@ pub const SMOOTHING_KERNEL: [f32; 5] = [
     f32::from_bits(0x3E19_999A),
 ];
 
-/// What the smoothed sum is multiplied by — the image's `0.51020408` (`0x3F029CBC`), which is
-/// `1 / (1 + 0.33 + 0.33 + 0.15 + 0.15)` = `1/1.96`, i.e. the kernel normalizer.
+/// На что умножается сглаженная сумма: `0.51020408` образа (`0x3F029CBC`) = `1 / (1 + 0.33 + 0.33 + 0.15 + 0.15)` = `1/1.96`, нормировка ядра.
 pub const SMOOTHING_NORMALIZER: f32 = f32::from_bits(0x3F02_9CBC);
 
-/// The `k`-th candidate camera direction: a unit vector [`ELEVATION_RADIANS`] above the horizon at
-/// azimuth `base_azimuth_radians + k * `[`AZIMUTH_STEP_RADIANS`].
-///
-/// Points FROM the target TOWARD where the camera would sit, which is the direction the original
-/// ray-casts along (`v62 = {target, cand}`) — the eventual view direction is its negation
-/// ([`choose_focus_direction`]'s own return).
+/// `k`-е направление камеры-кандидата: единичный вектор на [`ELEVATION_RADIANS`] над горизонтом при азимуте `base_azimuth_radians + k * `[`AZIMUTH_STEP_RADIANS`]. Указывает ОТ цели К месту, где камера бы сидела: вдоль него оригинал пускает луч (`v62 = {target, cand}`); итоговое направление взгляда — его отрицание (возврат [`choose_focus_direction`]).
 #[must_use]
 pub fn candidate_direction(base_azimuth_radians: f32, k: usize) -> Vec3 {
     let theta = base_azimuth_radians + (k as f32) * AZIMUTH_STEP_RADIANS;
@@ -133,29 +76,19 @@ pub fn candidate_direction(base_azimuth_radians: f32, k: usize) -> Vec3 {
     )
 }
 
-/// The azimuth the sixteen candidates are laid out from: `atan2(delta.y, delta.x)` of
-/// `delta = target − eye`.
-///
-/// ⚠️ Taken from the DELTA, not from its negation — proved by disassembler, `0x493A30
-/// mov esi, dword ptr [ebp + 0x10]`, and `[ebp+0x10]` is `sub_4939E0`'s third argument. It matters
-/// only as a phase: candidate `k = 8` is then the one pointing back at the current camera, which is
-/// where [`ALIGNMENT_BONUS`] lands.
+/// Азимут, от которого раскладываются шестнадцать кандидатов: `atan2(delta.y, delta.x)` для `delta = target − eye`. Берётся от DELTA, не от её отрицания: доказано дизассемблером, `0x493A30 mov esi, dword ptr [ebp + 0x10]`, а `[ebp+0x10]` — третий аргумент `sub_4939E0`.
+/// Важно только как фаза: кандидат `k = 8` тогда указывает обратно на нынешнюю камеру, куда и ложится [`ALIGNMENT_BONUS`].
 #[must_use]
 pub fn base_azimuth_radians(eye: Vec3, target: Vec3) -> f32 {
     let delta = target - eye;
     if delta.x == 0.0 && delta.y == 0.0 {
-        // The original falls back to a RANDOM direction here (`sub_494300`'s `|dir| < 1e-4` loop
-        // calling `sub_4FAB30`). A random camera is not something this port wants to reproduce for
-        // a determinism it depends on everywhere else, so a camera exactly above its target keeps
-        // azimuth zero. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+        // ОТСТУПЛЕНИЕ: оригинал здесь откатывается к СЛУЧАЙНОМУ направлению (цикл `|dir| < 1e-4` в `sub_494300`, зовущий `sub_4FAB30`); случайная камера не то, что порт хочет воспроизводить ради детерминизма, на который опирается везде в остальном, поэтому камера точно над целью держит азимут ноль.
         return 0.0;
     }
     delta.y.atan2(delta.x)
 }
 
-/// Score of one candidate before smoothing: `max(dot, 0.5)`, bonused by [`ALIGNMENT_BONUS`] once it
-/// reaches [`ALIGNMENT_BONUS_THRESHOLD`], times the clearance (or [`UNOBSTRUCTED_DISTANCE`] when
-/// nothing was hit).
+/// Оценка одного кандидата до сглаживания: `max(dot, 0.5)`, с бонусом [`ALIGNMENT_BONUS`] по достижении [`ALIGNMENT_BONUS_THRESHOLD`], на просвет (или [`UNOBSTRUCTED_DISTANCE`], когда ничего не задето).
 #[must_use]
 pub fn candidate_score(alignment: f32, clearance: Option<f32>) -> f32 {
     let mut weight = alignment.max(MIN_ALIGNMENT_WEIGHT);
@@ -165,16 +98,12 @@ pub fn candidate_score(alignment: f32, clearance: Option<f32>) -> f32 {
     weight * clearance.unwrap_or(UNOBSTRUCTED_DISTANCE)
 }
 
-/// [`SMOOTHING_KERNEL`] applied circularly to `scores`, in place of the original's own
-/// second loop.
+/// [`SMOOTHING_KERNEL`], применённое по кругу к `scores` вместо собственного второго цикла оригинала.
 #[must_use]
 pub fn smooth_scores(scores: &[f32; CANDIDATE_COUNT]) -> [f32; CANDIDATE_COUNT] {
     let mut smoothed = [0.0_f32; CANDIDATE_COUNT];
     for (k, slot) in smoothed.iter_mut().enumerate() {
-        // Summation ORDER follows the original's own expression tree, not the kernel's index order:
-        // `(k-1 + k) + (k+1)`, then `+ (k-2)`, then `+ (k+2)`. Float addition is not associative,
-        // and the golden table is taken from the original's bytes -- reordering these five terms
-        // costs bit-exactness for nothing.
+        // ПОРЯДОК суммирования следует дереву выражения оригинала, а не индексному порядку ядра: `(k-1 + k) + (k+1)`, затем `+ (k-2)`, затем `+ (k+2)`. Сложение float не ассоциативно, золотая таблица снята с байтов оригинала, и перестановка пяти членов стоила бы битовой точности зря.
         let at = |offset: isize| {
             let index = (k as isize + offset).rem_euclid(CANDIDATE_COUNT as isize) as usize;
             scores[index]
@@ -188,12 +117,8 @@ pub fn smooth_scores(scores: &[f32; CANDIDATE_COUNT]) -> [f32; CANDIDATE_COUNT] 
     smoothed
 }
 
-/// The candidate index the original settles on: the FIRST strict maximum of the smoothed scores.
-///
-/// "First" is not a detail: the original's argmax is an unrolled loop that starts with element `0`
-/// as the incumbent and replaces it only on `>` (`if (*v44 > *incumbent)`), so a tie keeps the lower
-/// index — and ties are common, because sixteen unobstructed candidates all score
-/// `0.5 * 150.0`.
+/// Индекс кандидата, на котором оригинал останавливается: ПЕРВЫЙ строгий максимум сглаженных оценок. «Первый» не деталь: argmax оригинала — развёрнутый цикл, начинающий с элемента `0` держателем и заменяющий только по `>` (`if (*v44 > *incumbent)`), так что ничья оставляет меньший индекс,
+/// а ничьи обычны: шестнадцать свободных кандидатов все оценены `0.5 * 150.0`.
 #[must_use]
 pub fn best_candidate(smoothed: &[f32; CANDIDATE_COUNT]) -> usize {
     let mut best = 0_usize;
@@ -205,17 +130,8 @@ pub fn best_candidate(smoothed: &[f32; CANDIDATE_COUNT]) -> usize {
     best
 }
 
-/// The VIEW direction (eye → target, normalized) the original's focus settles on.
-///
-/// `clearance(candidate)` must answer "how far does a ray from the target along `candidate` travel
-/// before geometry stops it", `None` meaning nothing was hit — the caller owns that measurement
-/// because this module deliberately knows nothing about the renderer's world
-/// (`crate::level::scene::GameScene::focus_direction_for` is the wiring).
-///
-/// The returned direction is the NEGATION of the winning candidate, which is where
-/// `sub_4939E0`'s tail scalar `-1.0` (`0xBF800000`) goes, and it is what makes
-/// `eye = target − direction * 11` in `sub_494300` put the camera ABOVE the target instead of below
-/// it. Elevation is therefore always exactly −[`ELEVATION_RADIANS`]: **45° down**.
+/// Направление ВЗГЛЯДА (глаз → цель, нормализованное), на котором оригинал останавливает фокус. `clearance(candidate)` должен отвечать «как далеко идёт луч от цели вдоль `candidate`, пока геометрия его не остановит», `None` — ничего не задето; измерение за вызывающим, потому что модуль намеренно ничего не знает о мире рендерера
+/// (проводка: `crate::level::scene::GameScene::focus_direction_for`). Возврат — ОТРИЦАНИЕ побеждающего кандидата: туда идёт хвостовой скаляр `-1.0` (`0xBF800000`) `sub_4939E0`, и из-за этого `eye = target − direction * 11` в `sub_494300` ставит камеру НАД целью, а не под неё. Возвышение поэтому всегда ровно −[`ELEVATION_RADIANS`]: **45° вниз**.
 #[must_use]
 pub fn choose_focus_direction(
     eye: Vec3,
@@ -237,8 +153,7 @@ pub fn choose_focus_direction(
 mod tests {
     use super::*;
 
-    /// The elevation is the one number this module exists for, and it is worth pinning by its
-    /// consequence rather than by its own value: a focus direction always descends at 45°.
+    /// Возвышение — единственное число, ради которого модуль, и его стоит закреплять следствием, а не собственным значением: направление фокуса всегда спускается на 45°.
     #[test]
     fn every_candidate_sits_exactly_45_degrees_above_the_target() {
         for k in 0..CANDIDATE_COUNT {
@@ -273,12 +188,11 @@ mod tests {
         );
     }
 
-    /// The continuity rule, which is what stops the camera swinging around on every focus: with
-    /// nothing blocking any candidate, the winner is the one that keeps the camera where it is.
+    /// Правило непрерывности, из-за которого камера не мотается при каждом фокусе: когда ничто не блокирует ни одного кандидата, побеждает тот, что оставляет камеру где она есть.
     #[test]
     fn an_unobstructed_focus_keeps_the_side_the_camera_is_already_on() {
         let target = Vec3::new(10.0, 20.0, 0.0);
-        // Where a previous focus would have left the eye: 45° up, azimuth 0.
+        // Где предыдущий фокус оставил бы глаз: 45° вверх, азимут 0.
         let eye = target + candidate_direction(0.0, 0) * 11.0;
         let direction = choose_focus_direction(eye, target, |_| None);
         let kept = -candidate_direction(0.0, 0);
@@ -288,17 +202,14 @@ mod tests {
         );
     }
 
-    /// And the other half of the same rule: block the side the camera is on, leave one side clear,
-    /// and the focus moves there instead.
+    /// Другая половина того же правила: блокируем сторону камеры, оставляем одну сторону свободной, и фокус уходит туда.
     #[test]
     fn a_blocked_side_loses_to_the_clear_one() {
         let target = Vec3::new(0.0, 0.0, 0.0);
         let eye = target + candidate_direction(0.0, 0) * 11.0;
         let clear = candidate_direction(0.0, 6);
         let direction = choose_focus_direction(eye, target, |candidate| {
-            // Everything is a wall 0.5 away except the sixth candidate, which is wide open. 0.5 is
-            // inside the original's own `[7, 40]` zoom corridor's lower bound, i.e. genuinely no
-            // room for a camera.
+            // Всё стена в 0.5, кроме шестого кандидата, широко открытого. 0.5 внутри собственной нижней границы коридора зума оригинала `[7, 40]`: места под камеру действительно нет.
             if candidate.distance(clear) < 1.0e-4 {
                 None
             } else {
@@ -312,8 +223,7 @@ mod tests {
         );
     }
 
-    /// A tie must keep the LOWER index, because the original's argmax replaces its incumbent only
-    /// on a strict `>`. Sixteen unobstructed candidates with equal alignment are exactly that tie.
+    /// Ничья должна сохранять МЕНЬШИЙ индекс, потому что argmax оригинала заменяет держателя только по строгому `>`. Шестнадцать свободных кандидатов с равной согласованностью — ровно такая ничья.
     #[test]
     fn a_tie_keeps_the_lower_candidate_index() {
         let smoothed = [7.0_f32; CANDIDATE_COUNT];
@@ -341,9 +251,7 @@ mod tests {
         );
     }
 
-    /// A camera sitting exactly over its target has no azimuth to take; the original rolls dice
-    /// there, this port takes zero, and the point of the test is that it does not produce a NaN
-    /// heading for the renderer.
+    /// Камере точно над целью брать азимут нечего; оригинал там бросает кости, порт берёт ноль, и смысл теста в том, что рендереру не уходит NaN-курс.
     #[test]
     fn a_camera_directly_above_its_target_still_yields_a_finite_direction() {
         let target = Vec3::new(3.0, 4.0, 0.0);
@@ -363,8 +271,7 @@ mod tests {
         }
     }
 
-    /// Smoothing is what makes a lone clear azimuth lose to a clear ARC, and it is the reason the
-    /// original does not park the camera in a one-ray-wide gap between two walls.
+    /// Сглаживание — то, из-за чего одинокий свободный азимут проигрывает свободной ДУГЕ, и почему оригинал не паркует камеру в щели в один луч между двумя стенами.
     #[test]
     fn smoothing_prefers_a_wide_clear_arc_over_a_single_clear_ray() {
         let mut scores = [1.0_f32; CANDIDATE_COUNT];

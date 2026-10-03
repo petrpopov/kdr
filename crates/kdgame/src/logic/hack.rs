@@ -1,13 +1,9 @@
-//! M8 / block 8: **hacking a robot** — the heroine's own signature action, from the sticky mode
-//! bit to the line in the message pane.
+//! ВЗЛОМ робота: фирменное действие героини, от липкого бита режима до строки в панели сообщений.
 //!
-//! Two classes carry the whole mechanic:
-//! `GameFormDetail::HackCursorMgr` (vtable `0x694160`) tests the cursor and computes the chance,
-//! `GameFormDetail::EntityHackManager` (vtable `0x693C60`) executes it. `GameScreen::HackVehicleMgr`
-//! is NOT logic — measured, it is 3080 of its 3320 bytes of generic widget, the panel row listing
-//! "my hacked bots", and it belongs to the widget engine rather than here.
+//! Механику несут два класса: `GameFormDetail::HackCursorMgr` (vtable `0x694160`) проверяет курсор и считает шанс, `GameFormDetail::EntityHackManager` (vtable `0x693C60`) исполняет. `GameScreen::HackVehicleMgr` — не логика: измерено, 3080 из 3320 байт это общий виджет,
+//! строка панели «мои взломанные боты», и принадлежит движку виджетов.
 //!
-//! # The chain, end to end
+//! # Цепочка от начала до конца
 //!
 //! ```text
 //! H (sticky bit GameForm+40 bit 2, sub_56B700: *(this+10) ^= 4)
@@ -24,113 +20,76 @@
 //!                  the robot becomes the selected unit
 //! ```
 //!
-//! # Three constants that decide whether this plays right, each read off instructions
+//! # Три константы, от которых зависит правильность, каждая снята с инструкций
 //!
-//! * **The wisdom gate is NOT strict.** `0x562769`: `cmp esi, eax; jge` — equal wisdom passes.
-//!   The neighbouring door mechanic ([`super::doors`]) uses `sub_566F50`'s STRICT `wisdom >
-//!   usewisdom`; the two are different operators on adjacent features and must not be shared.
-//!   A consequence worth stating: since the gate admits only `wisdom_eff >= intelligence`, the
-//!   chance can never come out below `30 %`, so [`success_chance`] needs no low clamp — the gate
-//!   IS the clamp.
-//! * **Success is the STRICT `roll < chance`.** `sub_56FBF0` compares `chance <= roll` and takes
-//!   that as the failure branch, so a `1.0` chance still fails on a `1.0` roll — which
-//!   [`super::rng::Lehmer::next_f32`] can genuinely draw (its own doc: the top of the range is
-//!   closed).
-//! * **The price is a flat 10 MP, paid on FAILURE too.** `sub_567AD0` calls
-//!   `sub_518DF0(stats, -10)` on the common tail of both outcomes. The bigger number the cursor
-//!   shows (`(cells - 1) * mp_per_hex + 10`, `0x5625DD`) is the cost of walking there plus this;
-//!   only the ten is ever deducted by the hack itself.
+//! * **Гейт мудрости НЕ строгий.** `0x562769`: `cmp esi, eax; jge`: равная мудрость проходит. Соседняя механика дверей ([`super::doors`]) использует СТРОГОЕ `wisdom > usewisdom` из `sub_566F50`: разные операторы соседних функций, делить нельзя.
+//!   Следствие: гейт пускает только `wisdom_eff >= intelligence`, поэтому шанс никогда не ниже `30 %`, и [`success_chance`] нижнего зажима не нужен: зажим и есть гейт;
+//! * **Успех — СТРОГОЕ `roll < chance`.** `sub_56FBF0` сравнивает `chance <= roll` и считает это провалом, так что шанс `1.0` всё равно проваливается на броске `1.0`, который [`super::rng::Lehmer::next_f32`] действительно может выдать (верх диапазона закрыт);
+//! * **Цена — плоские 10 MP, платится и при ПРОВАЛЕ.** `sub_567AD0` зовёт `sub_518DF0(stats, -10)` на общем хвосте обоих исходов. Большее число на курсоре (`(cells - 1) * mp_per_hex + 10`, `0x5625DD`) — цена пути туда плюс это; сам взлом списывает только десять.
 
 use super::people::TechKind;
 use super::turn::Side;
 
-/// `sub_567AD0` (`0x567AD0` → `sub_518DF0(stats, -10)`): what one hack attempt costs, win or lose.
+/// `sub_567AD0` (`0x567AD0` → `sub_518DF0(stats, -10)`): цена одной попытки взлома, выиграл или проиграл.
 pub const MP_COST: i32 = 10;
 
-/// `[0x6822EC]` = `0.009999999776482582` — the same `0.01f` multiplier `sub_52E700` uses for
-/// accuracy. **A multiplication, not a division by `100.0f`**: `100 * 0.01f` is exactly `1.0f`,
-/// but `99 * 0.01f` is not `0.99`, and the golden table `hack_chance.tsv` holds the port to the
-/// bit pattern rather than to the decimal.
+/// `[0x6822EC]` = `0.009999999776482582`: тот же множитель `0.01f`, что у `sub_52E700` для точности. **Умножение, а не деление на `100.0f`**: `100 * 0.01f` ровно `1.0f`, а `99 * 0.01f` не `0.99`, и золотая таблица `hack_chance.tsv` держит порт по битам, а не по десятичной записи.
 pub const PERCENT: f32 = f32::from_bits(0x3C23_D70A);
 
-/// `[0x682300]` = `2.0f`: how many percent one point of wisdom advantage is worth.
+/// `[0x682300]` = `2.0f`: сколько процентов стоит одно очко преимущества в мудрости.
 pub const PER_WISDOM_POINT: f32 = 2.0;
 
-/// `[0x68B6E0]` = `30.0f`: the chance at equal wisdom, and (because the gate below is `jge`) the
-/// lowest chance the game can ever offer.
+/// `[0x68B6E0]` = `30.0f`: шанс при равной мудрости и (раз гейт ниже `jge`) наименьший шанс, который игра может предложить.
 pub const BASE_PERCENT: f32 = 30.0;
 
-/// Event id `sub_518BA0` is given on a successful hack (`sub_567AD0`'s caller). ⚠️ `0x31` is also
-/// [`super::doors`]' "the lock opened" cue — the collision is real, both go through the same entity
-/// event dispatcher.
+/// Id события, которое `sub_518BA0` получает при успешном взломе (вызывающий `sub_567AD0`). `0x31` совпадает и с cue «замок открылся» у [`super::doors`]: столкновение настоящее, оба идут через один диспетчер событий сущности.
 pub const EVENT_SUCCESS: u32 = 0x31;
 
-/// Event id for a failed hack.
+/// Id события провала взлома.
 pub const EVENT_FAILURE: u32 = 0x30;
 
-/// `str_res.txt` key for the success line — `%s: робот %s взломан` (actor, then target).
+/// Ключ `str_res.txt` строки успеха: `%s: робот %s взломан` (актёр, затем цель).
 pub const SUCCESS_KEY: &str = "gf_hack_succeed";
 
-/// `str_res.txt` key for the failure line — `%s: не могу взломать %s`.
+/// Ключ `str_res.txt` строки провала: `%s: не могу взломать %s`.
 pub const FAILURE_KEY: &str = "gf_hack_failed";
 
-/// `sub_516C50`: a body's EFFECTIVE wisdom — disassembled as `mov eax, [ecx+0x48]; add eax,
-/// [ecx+0x20]`, i.e. the table base (`people.txt::wisdom`, dword 8 of the stat pool) PLUS the
-/// live equipment modifier (dword 18, [`super::implants::Bonuses::wisdom`]).
-///
-/// `wrapping_add` because the original's `add` wraps; nothing shipped comes near the edge, but the
-/// golden table `hack_wisdom_eff.tsv` executes the original on a pair that does, so the port is
-/// held to the same answer instead of to a debug-build panic.
-///
-/// `tech.txt` calls the same stat `intelligence` and the interface calls it «Интеллект»
-/// (`str_res.txt::tip_wisdom`) — one parameter, three spellings.
+/// `sub_516C50`: ЭФФЕКТИВНАЯ мудрость тела: `mov eax, [ecx+0x48]; add eax, [ecx+0x20]`, то есть табличная база (`people.txt::wisdom`, dword 8 пула статов) ПЛЮС живой модификатор снаряжения (dword 18, [`super::implants::Bonuses::wisdom`]).
+/// `wrapping_add`, потому что `add` оригинала заворачивается; поставляемое к краю не подходит, но золотая таблица `hack_wisdom_eff.tsv` исполняет оригинал на паре, которая подходит, и порт держится того же ответа, а не паники отладочной сборки.
+/// `tech.txt` зовёт тот же стат `intelligence`, интерфейс «Интеллект» (`str_res.txt::tip_wisdom`): один параметр, три написания.
 #[must_use]
 pub fn wisdom_eff(base: i32, bonus: i32) -> i32 {
     base.wrapping_add(bonus)
 }
 
-/// `sub_517300`: is this `tech.txt` row a ROBOT (`cmp dword ptr [ecx+0x34], 1; sete al`, i.e. the
-/// `type` column's own code) — gate 2 of [`test`].
-///
-/// The 37 `type = tech` rows (cars, buses, tanks, gates) are refused here and never reach the
-/// arithmetic; measured, all of them carry `intelligence = 0` and `expirience_for_hack = 0`, so
-/// nothing is lost by the refusal. Independently confirmed from another subsystem: the
-/// "this thing needs a driver" branch (`gf_no_driver`) refuses a robot outright and demands
-/// [`is_tech`] — the two predicates read the same `type` code and exclude each other. ⚠️ That
-/// branch belongs to the MOVE order, not to a click; its own doc is
-/// `GameScene::warn_if_the_move_order_has_no_driver`.
+/// `sub_517300`: строка `tech.txt` — РОБОТ (`cmp dword ptr [ecx+0x34], 1; sete al`, код колонки `type`): гейт 2 [`test`]. 37 строк `type = tech` (машины, автобусы, танки, ворота) отказываются здесь и до арифметики не доходят; измерено, у всех `intelligence = 0` и `expirience_for_hack = 0`,
+/// отказом ничего не теряется. Независимо подтверждено другой подсистемой: ветка «нужен водитель» (`gf_no_driver`) отказывает роботу и требует [`is_tech`]: два предиката читают один код `type` и исключают друг друга. Та ветка принадлежит приказу ХОДЬБЫ, не клику (`GameScene::warn_if_the_move_order_has_no_driver`).
 #[must_use]
 pub fn is_robot(kind: TechKind) -> bool {
     kind == TechKind::Robot
 }
 
-/// **`N2.5`: `sub_517340` — «это ТЕХНИКА», парная к [`is_robot`] по тому же полю.**
+/// `sub_517340`: «это ТЕХНИКА», парная к [`is_robot`] по тому же полю.
 ///
 /// ```text
 /// 0x517300  xor eax, eax; cmp dword ptr [ecx + 0x34], 1;   sete al; ret   ; sub_517300 «робот»
 /// 0x517340  xor eax, eax; cmp dword ptr [ecx + 0x34], eax; sete al; ret   ; sub_517340 «техника»
 /// ```
 ///
-/// Один и тот же `прототип+0x34` — код колонки `type`, — сравниваемый с `1` и с `0`.
-/// ⇒ `robot` даёт код `1`, `tech` — код `0`.
-///
-/// Читают её три места, и все три этой вехи: четвёртый проход выхода с уровня
-/// (`[ДИЗ 0x566920]`), щелчок по машине без водителя (`[ДИЗ 0x56BB99]`, `[ДИЗ 0x56BBD5]`) и
-/// курсор (`CarrierTarget::is_shipment`). До `N2` порт называл предикат нерасшифрованным и по этой
-/// ссылке исключал технику отряда из проверки выхода.
+/// Один и тот же `прототип+0x34`, код колонки `type`, сравнивается с `1` и с `0`: `robot` даёт код `1`, `tech` код `0`. Читают три места: четвёртый проход выхода с уровня (`[ДИЗ 0x566920]`), щелчок по машине без водителя (`[ДИЗ 0x56BB99]`, `[ДИЗ 0x56BBD5]`) и курсор
+/// (`CarrierTarget::is_shipment`); порт называл предикат нерасшифрованным и по этой ссылке исключал технику отряда из проверки выхода.
 #[must_use]
 pub fn is_tech(kind: TechKind) -> bool {
     kind == TechKind::Tech
 }
 
-/// `0x562769` (`cmp esi, eax; jge 0x5628A3`): gate 6 of [`test`] — may this actor attempt this
-/// robot at all? **Not strict**, unlike [`super::doors::use_permission`]'s wisdom test.
+/// `0x562769` (`cmp esi, eax; jge 0x5628A3`): гейт 6 [`test`]: может ли актёр вообще попытаться взломать этого робота. **Не строгий**, в отличие от теста мудрости [`super::doors::use_permission`].
 #[must_use]
 pub fn wisdom_gate(wisdom_eff: i32, intelligence: i32) -> bool {
     wisdom_eff >= intelligence
 }
 
-/// `sub_527440`: the probability a hack succeeds, `0.0..=1.0`.
+/// `sub_527440`: вероятность успеха взлома, `0.0..=1.0`.
 ///
 /// ```text
 /// 0x52746C  sub  esi, eax                  ; INTEGER difference, wisdom_eff - intelligence
@@ -142,14 +101,8 @@ pub fn wisdom_gate(wisdom_eff: i32, intelligence: i32) -> bool {
 /// 0x5274A4  mulss xmm0, [0x6822EC]         ; else percent * 0.01f
 /// ```
 ///
-/// ⚠️ Hex-Rays declares this `double`; the return is `fld dword ptr [ebp-4]` — it is an **f32**,
-/// trap #4 of the recon brief.
-///
-/// The `cvttss2si` is reproduced literally, including its out-of-range answer (`0x80000000`),
-/// which Rust's own saturating `as i32` would have hidden. Only a synthetic input can reach it
-/// (`|wisdom_eff - intelligence|` past ~1e9); the golden table carries such a row anyway, because
-/// "the port and the original disagree only where nobody looks" is exactly the class of claim the
-/// oracle exists to settle.
+/// Hex-Rays объявляет `double`, но возврат — `fld dword ptr [ebp-4]`: это **f32** (ловушка №4 брифа разведки). `cvttss2si` воспроизведён буквально, включая ответ вне диапазона (`0x80000000`), который собственный насыщающий `as i32` Rust скрыл бы. Достичь его может лишь синтетический вход
+/// (`|wisdom_eff - intelligence|` за ~1e9); золотая таблица несёт такую строку всё равно: «порт и оригинал расходятся только там, куда никто не смотрит» — класс утверждений, ради которого оракул.
 #[must_use]
 pub fn success_chance(wisdom_eff: i32, intelligence: i32) -> f32 {
     let advantage = wisdom_eff.wrapping_sub(intelligence);
@@ -161,9 +114,7 @@ pub fn success_chance(wisdom_eff: i32, intelligence: i32) -> f32 {
     }
 }
 
-/// `cvttss2si`: truncate toward zero, and answer the "integer indefinite" `i32::MIN` for anything
-/// the destination cannot hold (including NaN) — Rust's `as` saturates instead, which is a
-/// different function on exactly the inputs [`success_chance`]'s golden table probes.
+/// `cvttss2si`: усечение к нулю и ответ «integer indefinite» `i32::MIN` для всего, что приёмник вместить не может (включая NaN); `as` Rust насыщает, а это другая функция ровно на входах, которые проверяет золотая таблица [`success_chance`].
 #[must_use]
 fn truncate_to_i32(value: f32) -> i32 {
     if (-2_147_483_648.0..2_147_483_648.0).contains(&value) {
@@ -173,35 +124,31 @@ fn truncate_to_i32(value: f32) -> i32 {
     }
 }
 
-/// Why `HackCursorMgr::test` (`sub_562040`) refused, in the original's own gate order — each
-/// carries the `str_res` key that function posts.
+/// Почему `HackCursorMgr::test` (`sub_562040`) отказал, в порядке гейтов оригинала; каждый несёт ключ `str_res`, который эта функция постит.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HackRefusal {
-    /// Gate 1: nothing is selected (`GameForm+48`).
+    /// Гейт 1: никто не выбран (`GameForm+48`).
     NobodySelected,
-    /// Gate 2: no entity under the cursor, or `sub_517300` says it is not a robot.
+    /// Гейт 2: под курсором нет сущности или `sub_517300` говорит, что это не робот.
     NotHackable,
-    /// Gate 3: the target is already on the actor's own side — in practice, already hacked.
+    /// Гейт 3: цель уже на стороне актёра; на практике уже взломана.
     SameForce,
-    /// Gate 4: `sub_52CBC0` (`AIUtilsDetail::AccessibilityCalcer`) cannot reach it.
+    /// Гейт 4: `sub_52CBC0` (`AIUtilsDetail::AccessibilityCalcer`) до неё не доходит.
     OutOfRange,
-    /// Gate 5: fewer than [`MP_COST`] movement points, while MP accounting is on.
+    /// Гейт 5: меньше [`MP_COST`] очков хода при включённом учёте очков.
     NotEnoughMovePoints,
-    /// Gate 6: `wisdom_eff < intelligence` (`0x562769`).
+    /// Гейт 6: `wisdom_eff < intelligence` (`0x562769`).
     NotEnoughWisdom,
 }
 
 impl HackRefusal {
-    /// The `str_res.txt` key `sub_562040` posts for this refusal — measured against the shipped
-    /// table, all six exist.
+    /// Ключ `str_res.txt`, который `sub_562040` постит для этого отказа; сверено с поставляемой таблицей, существуют все шесть.
     #[must_use]
     pub fn str_res_key(self) -> &'static str {
         match self {
             HackRefusal::NobodySelected => "gf_no_hum",
             HackRefusal::NotHackable => "gf_no_ent_4_hack",
-            // «Уже взломан.» — and the text is not a mistranslation: gate 3 stands BEFORE the
-            // range and wisdom gates, so the only way to see one's own side under a hack cursor is
-            // a bot that has already been taken.
+            // «Уже взломан.»: не ошибка перевода: гейт 3 стоит ДО дальности и мудрости, так что увидеть свою сторону под курсором взлома можно только на уже взятом боте.
             HackRefusal::SameForce => "gf_can_not_hack_teammate",
             HackRefusal::OutOfRange => "gf_out_of_rng",
             HackRefusal::NotEnoughMovePoints => "gf_no_mps",
@@ -210,41 +157,30 @@ impl HackRefusal {
     }
 }
 
-/// Everything `sub_562040` branches on, already resolved by the caller — the same shape
-/// [`super::doors::use_permission`] takes, and for the same reason: the gates are the mechanic,
-/// and they must be testable without a window.
+/// Всё, по чему ветвится `sub_562040`, уже разрешённое вызывающим: та же форма, что у [`super::doors::use_permission`], по той же причине: гейты и есть механика, и их надо проверять без окна.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HackAttempt {
-    /// Gate 1: `GameForm+48`, is anybody selected to act.
+    /// Гейт 1: `GameForm+48`, выбран ли кто-то, кто действует.
     pub has_actor: bool,
-    /// Gate 2: `sub_517300(target->data)`.
+    /// Гейт 2: `sub_517300(target->data)`.
     pub target_is_robot: bool,
-    /// Gate 3: `sub_516670(target) == sub_516670(actor)`.
+    /// Гейт 3: `sub_516670(target) == sub_516670(actor)`.
     pub same_force: bool,
-    /// Gate 4: `sub_52CBC0(actor, target)`.
+    /// Гейт 4: `sub_52CBC0(actor, target)`.
     pub reachable: bool,
-    /// Gate 5: the actor's LIVE balance. `None` — this port tracks no MP for that body — is read
-    /// as zero, which is what the original's own `stats[+0x0C]` would hold for a body with no pool.
+    /// Гейт 5: ЖИВОЙ баланс актёра. `None` (порт не ведёт MP этого тела) читается нулём, что держало бы `stats[+0x0C]` оригинала для тела без пула.
     pub current_mp: Option<i32>,
-    /// Gate 5's escape hatch: `sub_5C3800() != 0` skips the MP test entirely. This is the port's
-    /// `combat_mode`, i.e. **MP accounting is ON** — see [`super::movepoints::spend_mp`] for the
-    /// same inversion.
+    /// Лазейка гейта 5: `sub_5C3800() != 0` пропускает тест MP целиком. Это `combat_mode` порта, то есть **учёт MP ВКЛЮЧЁН** (та же инверсия, что у [`super::movepoints::spend_mp`]).
     pub mp_accounting: bool,
-    /// `sub_516C50(actor)` — see [`wisdom_eff`].
+    /// `sub_516C50(actor)` ([`wisdom_eff`]).
     pub wisdom_eff: i32,
-    /// `tech.txt::intelligence` of the target (`sub_516C60`).
+    /// `tech.txt::intelligence` цели (`sub_516C60`).
     pub intelligence: i32,
 }
 
-/// `HackCursorMgr::test` (`sub_562040`), reduced to its verdict: the six gates in the original's
-/// own order, then the chance it writes into `this+4` and hands the manager on the click.
-///
-/// The chance is computed AT HOVER TIME and stored (`sub_568FB0`: `sub_56BA40(mgr, actor, target,
-/// this+4)`), so the roll is made against the very number the player was shown. This port keeps
-/// that property by returning it here and carrying it to [`resolve`].
-///
-/// # Errors
-/// The first gate that refuses, as [`HackRefusal`].
+/// `HackCursorMgr::test` (`sub_562040`), сведённый к вердикту: шесть гейтов в порядке оригинала, затем шанс, который он пишет в `this+4` и отдаёт менеджеру на клике.
+/// Шанс считается В МОМЕНТ НАВЕДЕНИЯ и сохраняется (`sub_568FB0`: `sub_56BA40(mgr, actor, target, this+4)`), так что бросок идёт против того самого числа, что показали игроку; порт сохраняет это, возвращая его здесь и неся до [`resolve`].
+/// # Errors: первый отказавший гейт, [`HackRefusal`].
 pub fn test(attempt: &HackAttempt) -> Result<f32, HackRefusal> {
     if !attempt.has_actor {
         return Err(HackRefusal::NobodySelected);
@@ -267,9 +203,9 @@ pub fn test(attempt: &HackAttempt) -> Result<f32, HackRefusal> {
     Ok(success_chance(attempt.wisdom_eff, attempt.intelligence))
 }
 
-/// `EntityHackManager` slot 4 (`sub_56DA70`): must the actor walk to the robot before the roll?
+/// Слот 4 `EntityHackManager` (`sub_56DA70`): нужно ли актёру идти к роботу до броска?
 ///
-/// `[ДИЗ 0x56DA70]`, instruction for instruction:
+/// `[ДИЗ 0x56DA70]`, инструкция в инструкцию:
 ///
 /// ```asm
 /// 0x0056da74  mov  ebx, [edi+0Ch]      ; the actor
@@ -285,68 +221,44 @@ pub fn test(attempt: &HackAttempt) -> Result<f32, HackRefusal> {
 /// 0x0056dab5  setnz al                 ; NOT one hop away -> walk there first
 /// ```
 ///
-/// ⛔ **This replaces a wrong reading, and the wrongness was the interesting part.** The table was
-/// taken for "how many cells the target's body occupies" (`1 / 7 / 19`), so 18 of the 22 shipped
-/// robots — every `tiny` one, which is every drone — came out hackable from across the map. It is
-/// nothing of the sort: `sub_55C270` is `PathUtilsDetail::PassFieldCalcer`, `dword_70FFD0` is its
-/// output table (`0x70FFD0`…`0x710BD0` = 3 dwords × **256**, the registry's own slot count), and
-/// the three dwords are `{cost, x, y}` — exactly [`super::path::Blocker`]. `sub_55CC20` reads the
-/// same first dword against `-1` for "did the wave meet this entity at all", and slot 1
-/// (`sub_5683A0`) feeds `[1]`/`[2]` to `sub_55C2E0` as the hex to WALK TO. ⇒ the size of the body
-/// never enters into it: the approach is skipped only when the target is already one hop away.
-///
-/// `blocker_cost` is [`super::path::Blocker::cost`] for the target, from a field flooded at the
-/// actor's own hex — `None` when the wave never reached it, which the original spells `-1` and
-/// which is likewise "not one hop away".
+/// Это заменяет неверное чтение. Таблицу принимали за «сколько клеток занимает тело цели» (`1 / 7 / 19`), и 18 из 22 поставляемых роботов (каждый `tiny`, то есть каждый дрон) оказывались взламываемы с другого конца карты. Но `sub_55C270` — `PathUtilsDetail::PassFieldCalcer`,
+/// `dword_70FFD0` её выходная таблица (`0x70FFD0`…`0x710BD0` = 3 dword × **256**, число слотов реестра), три dword — `{cost, x, y}`, ровно [`super::path::Blocker`]. `sub_55CC20` читает первый dword против `-1` для «встретила ли волна сущность вообще», а слот 1 (`sub_5683A0`) кормит
+/// `[1]`/`[2]` в `sub_55C2E0` как гекс, КУДА ИДТИ. Размер тела не входит вовсе: подход пропускается, только когда цель уже в одном шаге.
+/// `blocker_cost` — [`super::path::Blocker::cost`] цели из поля, залитого от гекса актёра; `None`, когда волна её не достигла (оригинал пишет `-1`), что тоже «не в одном шаге».
 #[must_use]
 pub fn needs_approach(actor: usize, target: usize, blocker_cost: Option<u32>) -> bool {
     actor != target && blocker_cost != Some(1)
 }
 
-/// What one attempt did — [`resolve`]'s whole answer, so the caller applies it rather than
-/// re-deciding it.
+/// Что сделала одна попытка: весь ответ [`resolve`], чтобы вызывающий применял его, а не решал заново.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HackOutcome {
     pub success: bool,
-    /// The chance the roll was made against, carried from [`test`].
+    /// Шанс, против которого брошен бросок, перенесённый из [`test`].
     pub chance: f32,
-    /// `sub_510BE0`'s draw.
+    /// Выборка `sub_510BE0`.
     pub roll: f32,
-    /// `str_res.txt` key of the line `sub_56E350` posts — [`SUCCESS_KEY`]/[`FAILURE_KEY`].
+    /// Ключ `str_res.txt` строки, которую постит `sub_56E350`: [`SUCCESS_KEY`]/[`FAILURE_KEY`].
     pub message_key: &'static str,
-    /// The entity event `sub_518BA0` raises — [`EVENT_SUCCESS`]/[`EVENT_FAILURE`].
+    /// Событие сущности, которое поднимает `sub_518BA0`: [`EVENT_SUCCESS`]/[`EVENT_FAILURE`].
     pub event: u32,
-    /// Always [`MP_COST`]: `sub_567AD0` runs on the common tail of both branches.
+    /// Всегда [`MP_COST`]: `sub_567AD0` идёт на общем хвосте обеих ветвей.
     pub mp_cost: i32,
-    /// `tech.txt::expirience_for_hack` on success, `0` otherwise (`sub_537FB0` → `sub_526650`).
-    /// The original's own column spelling carries the typo; the port already keeps it
-    /// (`people.rs`'s `expirience_for_hack`), and it is not "fixed" here either.
+    /// `tech.txt::expirience_for_hack` при успехе, иначе `0` (`sub_537FB0` → `sub_526650`). Опечатка в написании колонки принадлежит оригиналу; порт её хранит (`expirience_for_hack` в `people.rs`) и здесь тоже не «чинит».
     pub experience: i32,
-    /// The side the robot joins on success. `sub_5287F0(target, 4)` and
-    /// [`super::turn::Side::Player`]`.code() == 4` are the same number.
-    ///
-    /// **Irreversible**: `sub_5287F0` has only three callers in the whole image, none of them a
-    /// timer or an end-of-turn hook, and nothing anywhere restores the previous force.
+    /// Сторона, к которой робот присоединяется при успехе: `sub_5287F0(target, 4)` и [`super::turn::Side::Player`]`.code() == 4` — одно число. **Необратимо**: у `sub_5287F0` три вызывающих во всём образе, ни один не таймер и не хук конца хода, и ничто не восстанавливает прежнюю силу.
     pub joins: Option<Side>,
-    /// `sub_56B0E0(GameForm(), target, 0)` — a hacked robot becomes the SELECTED unit at once.
+    /// `sub_56B0E0(GameForm(), target, 0)`: взломанный робот сразу становится ВЫБРАННЫМ юнитом.
     pub select_target: bool,
 }
 
-/// `sub_56FBF0`'s own comparison: the original tests `chance <= roll` and calls that a FAILURE, so
-/// success is the strict `roll < chance`.
-///
-/// Kept as its own predicate because getting it backwards is invisible in play (a hack that
-/// succeeds slightly too often) and because a `1.0` chance genuinely can fail here — see the
-/// module doc.
+/// Сравнение `sub_56FBF0`: оригинал проверяет `chance <= roll` и называет это ПРОВАЛОМ, так что успех — строгое `roll < chance`. Отдельный предикат, потому что ошибка в обратную сторону в игре невидима (взлом чуть чаще проходит), а шанс `1.0` действительно может провалиться (док модуля).
 #[must_use]
 pub fn succeeds(chance: f32, roll: f32) -> bool {
     roll < chance
 }
 
-/// `EntityHackManager` slot 6 (`sub_56FBF0`) plus its logging tail (`sub_567AD0`): what one hack
-/// attempt does, given the chance [`test`] computed and one draw of
-/// [`super::rng::Lehmer::next_f32`] (`sub_510BE0`, already covered bit-for-bit by
-/// `oracle/gold/rng_real_draw.tsv`).
+/// Слот 6 `EntityHackManager` (`sub_56FBF0`) и его хвост логирования (`sub_567AD0`): что делает одна попытка взлома при шансе, посчитанном [`test`], и одной выборке [`super::rng::Lehmer::next_f32`] (`sub_510BE0`, побитно покрыта `oracle/gold/rng_real_draw.tsv`).
 #[must_use]
 pub fn resolve(chance: f32, roll: f32, experience_for_hack: i32) -> HackOutcome {
     let success = succeeds(chance, roll);
@@ -360,8 +272,7 @@ pub fn resolve(chance: f32, roll: f32, experience_for_hack: i32) -> HackOutcome 
         } else {
             EVENT_FAILURE
         },
-        // Both branches fall into `sub_567AD0`, and it deducts unconditionally: a FAILED hack
-        // costs the full ten points.
+        // Обе ветви падают в `sub_567AD0`, и она списывает безусловно: ПРОВАЛЕННЫЙ взлом стоит полные десять очков.
         mp_cost: MP_COST,
         experience: if success { experience_for_hack } else { 0 },
         joins: success.then_some(Side::Player),
@@ -369,10 +280,7 @@ pub fn resolve(chance: f32, roll: f32, experience_for_hack: i32) -> HackOutcome 
     }
 }
 
-/// `sub_56B700`: the sticky mode bit, `*(GameForm + 40) ^= 4`.
-///
-/// An XOR, not a set: the key toggles, and `HackCursorMgr::onClick` (`sub_568FB0`) calls the same
-/// function to CLEAR the mode after a click — which is why one keypress arms exactly one hack.
+/// `sub_56B700`: липкий бит режима, `*(GameForm + 40) ^= 4`. XOR, не установка: клавиша переключает, а `HackCursorMgr::onClick` (`sub_568FB0`) зовёт ту же функцию, чтобы СНЯТЬ режим после клика: одно нажатие взводит ровно один взлом.
 #[must_use]
 pub fn toggle_hack_mode(mode: bool) -> bool {
     !mode
@@ -381,9 +289,7 @@ pub fn toggle_hack_mode(mode: bool) -> bool {
 #[cfg(test)]
 mod tests {
 
-    /// `N2.5`: `sub_517300` и `sub_517340` читают ОДНО поле `прототип+0x34` (`== 1` против
-    /// `== 0`) и потому исключают друг друга. Робот не «техника», техника не робот, а неизвестное
-    /// слово колонки `type` — ни то ни другое.
+    /// `sub_517300` и `sub_517340` читают ОДНО поле `прототип+0x34` (`== 1` против `== 0`) и потому исключают друг друга: робот не «техника», техника не робот, а неизвестное слово колонки `type` ни то ни другое.
     #[test]
     fn the_robot_and_the_tech_predicates_read_one_field_and_exclude_each_other() {
         for kind in [TechKind::Robot, TechKind::Tech, TechKind::Unknown] {
@@ -398,8 +304,7 @@ mod tests {
     }
     use super::*;
 
-    /// The shipped pair the mechanic is balanced around: `people.txt::player` has `wisdom 70`,
-    /// `tech.txt::patrol_drone` has `intelligence 60`.
+    /// Поставляемая пара, вокруг которой сбалансирована механика: `people.txt::player` `wisdom 70`, `tech.txt::patrol_drone` `intelligence 60`.
     const PLAYER_WISDOM: i32 = 70;
     const DRONE_INTELLIGENCE: i32 = 60;
 
@@ -420,14 +325,13 @@ mod tests {
     fn the_chance_is_two_percent_a_point_over_thirty() {
         // (70 - 60) * 2 + 30 = 50
         assert_eq!(success_chance(70, 60), 50.0 * PERCENT);
-        // Equal wisdom is the floor the gate leaves reachable: exactly 30 %.
+        // Равная мудрость — пол, который оставляет гейт: ровно 30 %.
         assert_eq!(success_chance(60, 60), 30.0 * PERCENT);
-        // 35 points of advantage is exactly 100, and `100 * 0.01f` is exactly 1.0f...
+        // 35 очков преимущества ровно 100, и `100 * 0.01f` ровно 1.0f...
         assert_eq!(success_chance(95, 60).to_bits(), 1.0_f32.to_bits());
-        // ...while 36 crosses `cmp eax, 0x64` and takes the literal-`1.0f` branch. Same value,
-        // different instruction — the table proves both.
+        // ...а 36 пересекает `cmp eax, 0x64` и берёт литеральную ветку `1.0f`. То же значение, другая инструкция: таблица доказывает обе.
         assert_eq!(success_chance(96, 60).to_bits(), 1.0_f32.to_bits());
-        // 99 percent is NOT 0.99: the original multiplies by 0.01f.
+        // 99 процентов НЕ 0.99: оригинал умножает на 0.01f.
         assert_ne!(success_chance(94, 60), 0.99);
     }
 
@@ -435,7 +339,7 @@ mod tests {
     fn the_wisdom_gate_is_not_strict_unlike_the_door_one() {
         assert!(wisdom_gate(60, 60), "0x56276B is `jge`, not `jg`");
         assert!(!wisdom_gate(59, 60));
-        // ...and because of that gate the chance can never be offered below 30 %.
+        // ...и из-за гейта шанс никогда не предлагается ниже 30 %.
         for intelligence in 0..300 {
             for advantage in 0..80 {
                 let chance = success_chance(intelligence + advantage, intelligence);
@@ -448,7 +352,7 @@ mod tests {
     fn the_gates_refuse_in_the_originals_own_order() {
         assert_eq!(test(&attempt()), Ok(success_chance(70, 60)));
 
-        // Gate 1 wins over everything else that is also wrong.
+        // Гейт 1 побеждает всё остальное неверное.
         let mut broken = attempt();
         broken.has_actor = false;
         broken.target_is_robot = false;
@@ -460,8 +364,7 @@ mod tests {
         not_a_robot.same_force = true;
         assert_eq!(test(&not_a_robot), Err(HackRefusal::NotHackable));
 
-        // Gate 3 stands BEFORE range and wisdom — an already-hacked bot says «Уже взломан.»
-        // rather than «Вне пределов досягаемости».
+        // Гейт 3 стоит ДО дальности и мудрости: уже взломанный бот говорит «Уже взломан.», а не «Вне пределов досягаемости».
         let mut ours = attempt();
         ours.same_force = true;
         ours.reachable = false;
@@ -491,7 +394,7 @@ mod tests {
         assert!(test(&broke).is_ok(), "sub_5C3800 skips gate 5 entirely");
         broke.mp_accounting = true;
         assert_eq!(test(&broke), Err(HackRefusal::NotEnoughMovePoints));
-        // A body this port tracks no MP for reads as zero rather than as "unlimited".
+        // Тело, MP которого порт не ведёт, читается нулём, а не «без предела».
         let mut untracked = attempt();
         untracked.current_mp = None;
         assert_eq!(test(&untracked), Err(HackRefusal::NotEnoughMovePoints));
@@ -526,13 +429,13 @@ mod tests {
     #[test]
     fn success_is_the_strict_comparison_and_a_full_chance_can_still_fail() {
         assert!(succeeds(0.5, 0.499_999_97));
-        // `chance <= roll` IS the original's failure branch: equality fails.
+        // `chance <= roll` — ветка провала оригинала: равенство проваливается.
         assert!(!succeeds(0.5, 0.5));
         assert!(!succeeds(0.5, 0.5000001));
-        // The quirk this has to keep: `Lehmer::next_f32` really can return 1.0.
+        // Причуда, которую надо сохранить: `Lehmer::next_f32` действительно может вернуть 1.0.
         assert!(!succeeds(1.0, 1.0));
         assert!(succeeds(1.0, 0.999_999_9));
-        // ...and a zero chance never succeeds, since the draw is never negative.
+        // ...и нулевой шанс не удаётся никогда: выборка не бывает отрицательной.
         assert!(!succeeds(0.0, 0.0));
     }
 
@@ -572,13 +475,13 @@ mod tests {
     fn the_effective_wisdom_is_the_base_plus_the_worn_bonus() {
         assert_eq!(wisdom_eff(70, 0), 70);
         assert_eq!(wisdom_eff(70, 15), 85);
-        // ...and the original's `add` wraps rather than trapping.
+        // ...и `add` оригинала заворачивается, а не ловится.
         assert_eq!(wisdom_eff(i32::MAX, 1), i32::MIN);
     }
 
     #[test]
     fn an_approach_is_skipped_only_when_the_target_is_one_hop_away() {
-        // `cmp dword [eax], 1; setnz al` -- and the body's size is not in it anywhere.
+        // `cmp dword [eax], 1; setnz al`; размер тела в нём нигде не участвует.
         assert!(!needs_approach(3, 40, Some(1)), "already next to the robot");
         assert!(needs_approach(3, 40, Some(2)), "two hops: walk there first");
         assert!(needs_approach(3, 40, Some(9)), "nine hops: same answer");

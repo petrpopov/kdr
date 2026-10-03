@@ -1,50 +1,40 @@
-//! `Scripts/interface/HotLine.txt` — the status-line caption for a control, per screen context.
+//! `Scripts/interface/HotLine.txt`: подпись в строке состояния для элемента управления, по контексту экрана.
 //!
-//! A matrix, not a list: the header names 16 columns, the first of which is `name` and the other
-//! 15 are CONTEXTS — `default`, `news`, `database`, `database.outfit`, `database.tech`,
-//! `database.forces`, `database.people`, `journal`, `journal.newtheme`, `journal.deltheme`,
-//! `journal.newentry`, `journal.delentry`, `navigation`, `navigation.citymap`,
-//! `navigation.localmap`. Each of the 41 rows is a control (`power`, `database`, `journal`,
-//! `navigation`, `up`, `down`, …) and each cell is the literal caption to show while that control
-//! is under the cursor in that context. Most cells are empty: only `default` is filled for every
-//! row, the rest carry a caption exactly where the context overrides it.
+//! Матрица, не список: заголовок называет 16 колонок, первая `name`, остальные 15 — КОНТЕКСТЫ: `default`, `news`, `database`, `database.outfit`, `database.tech`, `database.forces`, `database.people`, `journal`, `journal.newtheme`, `journal.deltheme`, `journal.newentry`, `journal.delentry`, `navigation`, `navigation.citymap`, `navigation.localmap`.
+//! Каждая из 41 строки — элемент (`power`, `database`, `journal`, `navigation`, `up`, `down`, …), а каждая ячейка — буквальная подпись, пока элемент под курсором в этом контексте. Большинство ячеек пусты: `default` заполнен у каждой строки, остальные несут подпись ровно там, где контекст переопределяет её.
 //!
-//! Row names are unique (41 of 41, measured). Captions are literal Cyrillic, 1225 characters over
-//! the file, with no placeholders and no `str_res` keys.
+//! Имена строк уникальны (41 из 41, измерено). Подписи — буквальная кириллица, 1225 символов на файл, без подстановок и без ключей `str_res`.
 //!
-//! The image addresses the file by the literal `scripts/interface/HotLine.txt`. Its consumer is
-//! `GameScreen`'s hint line, which the port has no widget engine for yet, so this reader is
-//! declared in `crates/kdgame/oracle/UNWIRED_WAIVERS.md`.
+//! Образ обращается к файлу литералом `scripts/interface/HotLine.txt`. Потребитель — строка подсказки `GameScreen`, для которой у порта пока нет движка виджетов, поэтому читатель объявлен в `crates/kdgame/oracle/UNWIRED_WAIVERS.md`.
 
 use super::table::{Table, TableError};
 use super::tables::LogicError;
 use crate::shell::Assets;
 use std::collections::BTreeMap;
 
-/// Logical path, spelled as the image spells it.
+/// Логический путь, как пишет образ.
 pub const HOTLINE_PATH: &str = "Scripts/interface/HotLine.txt";
 
-/// The column naming the control.
+/// Колонка, называющая элемент.
 const NAME_COLUMN: &str = "name";
 
-/// The fallback context every row fills in.
+/// Контекст-запасной, который заполняет каждая строка.
 pub const DEFAULT_CONTEXT: &str = "default";
 
-/// The `name` × context caption matrix.
+/// Матрица подписей `name` × контекст.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HotLine {
-    /// Context names, in header order, `name` excluded.
+    /// Имена контекстов в порядке заголовка, `name` исключено.
     contexts: Vec<String>,
-    /// `control` → `context` → caption, empty captions dropped.
+    /// `control` → `context` → подпись, пустые подписи отброшены.
     rows: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl HotLine {
-    /// Read the matrix.
+    /// Прочитать матрицу.
     ///
     /// # Errors
-    /// Whatever [`Table::parse`] rejects, plus
-    /// [`super::table::TableErrorKind::NoSuchColumn`] when the header has no `name` column.
+    /// Всё, что отвергает [`Table::parse`], плюс [`super::table::TableErrorKind::NoSuchColumn`], когда в заголовке нет колонки `name`.
     pub fn parse(name: &str, bytes: &[u8]) -> Result<HotLine, TableError> {
         let table = Table::parse(name, bytes)?;
         let contexts: Vec<String> = table
@@ -71,21 +61,19 @@ impl HotLine {
         Ok(HotLine { contexts, rows })
     }
 
-    /// Read the file through the asset layer.
+    /// Прочитать файл через слой ассетов.
     ///
     /// # Errors
-    /// [`LogicError::Read`] when the file is absent, [`LogicError::Parse`] when it is malformed.
+    /// [`LogicError::Read`], когда файла нет, [`LogicError::Parse`], когда он искажён.
     pub fn load(assets: &Assets) -> Result<HotLine, LogicError> {
         let path = assets.asset(HOTLINE_PATH);
         let bytes = std::fs::read(&path).map_err(|error| LogicError::Read { path, error })?;
         Ok(HotLine::parse("HotLine.txt", &bytes)?)
     }
 
-    /// The caption for a control in one context, falling back to [`DEFAULT_CONTEXT`].
+    /// Подпись элемента в одном контексте с откатом на [`DEFAULT_CONTEXT`].
     ///
-    /// The fallback is what the data itself dictates: every row fills `default` and leaves the
-    /// other 14 blank except where the context really does change the wording, so reading a blank
-    /// cell literally would blank the status line on most screens.
+    /// Откат диктуют сами данные: каждая строка заполняет `default` и оставляет остальные 14 пустыми, кроме мест, где контекст и правда меняет формулировку, так что буквальное чтение пустой ячейки опустошило бы строку состояния на большинстве экранов.
     #[must_use]
     pub fn caption(&self, control: &str, context: &str) -> &str {
         let Some(captions) = self.rows.get(control) else {
@@ -97,20 +85,19 @@ impl HotLine {
             .map_or("", String::as_str)
     }
 
-    /// The caption for a control in one context with NO fallback — for a gate that wants to count
-    /// which cells are authored.
+    /// Подпись элемента в одном контексте БЕЗ отката: для проверки, считающей, какие ячейки авторские.
     #[must_use]
     pub fn exact(&self, control: &str, context: &str) -> Option<&str> {
         self.rows.get(control)?.get(context).map(String::as_str)
     }
 
-    /// The 15 context names, in header order.
+    /// 15 имён контекстов в порядке заголовка.
     #[must_use]
     pub fn contexts(&self) -> &[String] {
         &self.contexts
     }
 
-    /// Every control name, sorted.
+    /// Каждое имя элемента, отсортированное.
     #[must_use]
     pub fn controls(&self) -> Vec<&str> {
         self.rows.keys().map(String::as_str).collect()
@@ -154,8 +141,7 @@ mod tests {
 
     #[test]
     fn a_blank_cell_falls_back_to_the_default_column() {
-        // Only `default` is filled on every row; taking the blanks literally would empty the
-        // status line on 14 screens out of 15.
+        // `default` заполнен на каждой строке; буквальное чтение пустых опустошило бы строку состояния на 14 экранах из 15.
         let hotline = hotline();
         assert_eq!(hotline.caption("power", "news"), "Закрыть журнал");
         assert_eq!(hotline.exact("power", "news"), None);

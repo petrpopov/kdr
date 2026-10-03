@@ -1,114 +1,63 @@
-//! Hidden movement -- which of the AI's actions the camera is allowed to show.
+//! Скрытое движение: какие действия ИИ камере позволено показывать.
 //!
-//! The game menu carries ten checkboxes, `game.hidden_movement.<category>.<move|shoot>` over five
-//! categories, and they light bits `8..17` of a mask the `Cameraman` singleton holds. **Base `255`
-//! is always present** -- and since the two slot gates this module does model live inside that
-//! base, no combination of checkboxes can switch the camera off wholesale. What bits `0..7` mean
-//! individually is NOT known (the bug document says so explicitly), so nothing here reads them
-//! beyond the two gates.
+//! В меню десять флажков `game.hidden_movement.<category>.<move|shoot>` по пяти категориям; они зажигают биты `8..17` маски, которую держит синглтон `Cameraman`. **База `255` присутствует всегда**, а два слотовых гейта, которые модуль моделирует, лежат внутри этой базы, так что никакая комбинация флажков не выключит камеру целиком.
+//! Что значат биты `0..7` по отдельности, НЕ известно (документ бага говорит это прямо), поэтому, кроме двух гейтов, модуль их не читает. `HiddenMovementConfigurator` (`sub_5104A0`) ставит маску при начале хода: ход компьютерной стороны ставит значение `sub_50DC20`, ход игрока `0`.
 //!
-//! `HiddenMovementConfigurator` (`sub_5104A0`) sets the mask when a turn starts: a computer side's
-//! turn installs `sub_50DC20`'s computed value, the player's own turn installs `0`.
+//! # Матчеры и выставляемая ими поставляемая ошибка
 //!
-//! # The matchers, and the shipped bug they expose
+//! `sub_5284D0` решает, можно ли показать одно тело (прочитан побайтно):
 //!
-//! `sub_5284D0` decides whether one particular body may be shown -- KDR-144's second recon pass
-//! read it byte-for-byte:
+//! * тело типа `4` показывается безусловно, маска не спрашивается;
+//! * тело стороны `8` (гражданской) делится по КЛАССУ, не по экипажу: слот vtable `+0x1C`, который зовёт ветка, — константный маркер `AsVehicle` (`0x514BB0` `return this` у `VehicleEntity`, `0x4ED350` `return 0` у остальных), так что ТЕХНИКА стороны 8 проверяет бит `0x4000` (`civilian_vehicles.move`),
+//!   а ЖИВОЕ тело стороны 8 бит `0x10000` (`civilian_humans_traders.move`). Старое чтение «с экипажем или пустая» этих двух битов снято: экипаж не спрашивается;
+//! * всё остальное берёт класс стороны и проверяет ровно один бит: враг `0x100`, друг `0x400`, нейтральный `0x1000` (сторона 1 «никто» → нейтральный класс k=0; сторона 4 → друг k=2; сторона 2 → класс AI-группы, который порт прибивает к врагу k=1).
 //!
-//! * a body of type `4` is shown unconditionally -- the mask is not consulted at all;
-//! * a body of SIDE `8` (civilian) splits by CLASS, not by crew: the `+0x1C` vtable slot the
-//!   branch calls is the constant `AsVehicle` marker (`0x514BB0` `return this` on
-//!   `VehicleEntity`, `0x4ED350` `return 0` elsewhere), so a VEHICLE of side 8 tests bit
-//!   `0x4000` (`civilian_vehicles.move`) and a LIVING body of side 8 tests bit `0x10000`
-//!   (`civilian_humans_traders.move`). The older "crewed vs empty vehicle" reading of those two
-//!   bits is RETIRED: the crew is never consulted;
-//! * anything else takes its side class and tests exactly one bit: enemy `0x100`, friend
-//!   `0x400`, neutral `0x1000` (side 1 "nobody" maps to the neutral class k=0; side 4 to
-//!   friend k=2; side 2 to the AI-group class, which the port pins to enemy k=1).
+//! Это всё биты `move`. МАТЧЕР ХОДЬБЫ никогда не читает `0x200`, `0x800` и `0x2000`: три бита `shoot`. Это решило старый вопрос «если слот 4 путь стрельбы, флажки shoot ничего не гейтят»: слот 4 НЕ путь стрельбы. Соответствие слот → фабрика: слот 3 (`sub_52AB50`) ← фабрика хода `sub_5AD870`; слот 4 (`sub_52AC50`) ← фабрика ПОВОРОТА `sub_5ADFC0`;
+//! слот 7 (`sub_52AD60`) ← фабрика ВЫСТРЕЛА `sub_5AE2E0`; слот 8 (`sub_52AEC0`) ← фабрика БРОСКА `sub_5AE600`. Слоты выстрела/броска спрашивают СВОЙ матчер ([`CameraMask::matches_shoot`], `sub_5285A0`), читающий ровно биты shoot; а поставляемый дублированный указатель всё равно зажигает `0x200` от ключа хода врага:
+//! воспроизводимый дефект про то, какой КЛЮЧ ведёт бит, а не про мёртвый бит.
 //!
-//! Those are all `move` bits. The MOVE matcher never reads `0x200`, `0x800` or `0x2000` -- the
-//! three `shoot` bits. that resolved the old open question "if slot 4 is the shooting
-//! path, the shoot checkboxes gate nothing" -- slot 4 is NOT the shooting path. The slot-to-factory
-//! mapping is: slot 3 (`sub_52AB50`) ← the move factory `sub_5AD870`; slot 4 (`sub_52AC50`) ← the
-//! ROTATE factory `sub_5ADFC0`; slot 7 (`sub_52AD60`) ← the SHOT factory `sub_5AE2E0`; slot 8
-//! (`sub_52AEC0`) ← the THROW factory `sub_5AE600`. The shot/throw slots ask their OWN matcher
-//! ([`CameraMask::matches_shoot`], `sub_5285A0`), which reads exactly the shoot bits -- and the
-//! shipped duplicated pointer still lights `0x200` from the enemy MOVE key, so the defect this
-//! module reproduces is about which KEY drives the bit, not about the bit being dead.
+//! # Как показ происходит на деле
 //!
-//! # How showing actually happens
-//!
-//! Not by interrupting the turn tick. A match builds an `AIUtilsDetail::EntityFocus` and passes it
-//! into the constructor of the activity itself (`sub_5AD870` -> `sub_5BB5D0`), so the camera is a
-//! DECORATOR on the move/shoot activity. While it has not finished, the activity's handler answers
-//! "not done", the leaf machine hands the frame back, and the player sees it; once it does, the
-//! rest of the turn spins on in a single frame, invisibly.
-//!
-//! This module reproduces the MASK, the MATCHER and — since `PLAN.md` A2 — the configurator's own
-//! key scan ([`checkboxes`], [`CHECKBOX_TABLE`]), duplicated pointer and all. It drives no camera:
-//! there is no activity decorator chain in this port to hang one on.
+//! Не прерыванием тика хода. Совпадение строит `AIUtilsDetail::EntityFocus` и передаёт в конструктор самой активности (`sub_5AD870` -> `sub_5BB5D0`), так что камера — ДЕКОРАТОР активности хода/выстрела. Пока она не кончилась, обработчик активности отвечает «не готово», машина листа отдаёт кадр, и игрок это видит;
+//! когда кончилась, остаток хода прокручивается в одном кадре, невидимо. Модуль воспроизводит МАСКУ, МАТЧЕР и собственный скан ключей конфигуратора ([`checkboxes`], [`CHECKBOX_TABLE`]) с дублированным указателем; камеру не ведёт: цепочки декораторов активности для неё у порта нет.
 
-/// The base the original always ORs in for a computer side's turn.
+/// База, которую оригинал всегда добавляет ИЛИ к маске хода компьютерной стороны.
 pub const BASE_MASK: u32 = 255;
 
-/// The gate bit the move slot tests before consulting the matcher.
+/// Бит гейта, который слот хода проверяет до обращения к матчеру.
 pub const MOVE_SLOT_GATE: u32 = 0x2;
-/// The gate bit the shoot slot tests.
+/// Бит гейта слота выстрела.
 pub const SHOOT_SLOT_GATE: u32 = 0x10;
-/// The gate bit the SHOT camera (CameramanImp slot 7, `sub_52AD60`) tests. Part of
-/// [`BASE_MASK`], so a computer turn always admits the question -- what the checkboxes decide is
-/// only the same-team arm (see [`CameraMask::matches_shoot`]).
+/// Бит гейта камеры ВЫСТРЕЛА (слот 7 `CameramanImp`, `sub_52AD60`). Часть [`BASE_MASK`], поэтому ход компьютера всегда пропускает вопрос; флажки решают лишь ветку «та же команда» ([`CameraMask::matches_shoot`]).
 pub const SHOT_GATE: u32 = 0x4;
-/// The gate bit the THROW camera (slot 8 of the cameraman) tests. Not consulted by this port yet:
-/// the throw factory's camera question is slot 8's own, with the same shape as slot 7.
+/// Бит гейта камеры БРОСКА (слот 8). Порт пока не спрашивает: вопрос камеры фабрики броска — собственный слот 8, той же формы, что слот 7.
 pub const THROW_GATE: u32 = 0x8;
 
-/// The checkbox bits this module needs, named for the ROLE the matcher gives them.
-///
-/// ⚠️ These are NOT the config-key names. `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md`
-/// records the shipped defect: bit `0x200` is lit by the *enemy MOVE* key, not the enemy shoot one,
-/// because the original's own configurator repeats a pointer. Naming a constant after the key it
-/// "should" belong to would bake that defect into this port's vocabulary, so each name here says
-/// which bit the MATCHER reads for which candidate.
-///
-/// Read by [`CameraMask::matches_shoot`] (`sub_5285A0`) -- the SHOT/THROW camera's own matcher.
+/// Биты флажков, нужные модулю, названные по РОЛИ, которую даёт им матчер. Это НЕ имена config-ключей: `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md` записывает поставляемый дефект: бит `0x200` зажигает ключ *хода врага*, а не стрельбы врага, потому что собственный конфигуратор оригинала повторяет указатель.
+/// Название константы по ключу, которому она «должна» принадлежать, зашило бы дефект в словарь порта; поэтому каждое имя говорит, какой бит МАТЧЕР читает для какого кандидата. Читает [`CameraMask::matches_shoot`] (`sub_5285A0`), собственный матчер камеры ВЫСТРЕЛА/БРОСКА.
 pub const ENEMY_MOVE: u32 = 0x100;
-/// Read by [`CameraMask::matches_shoot`] (slot 7/8). Lit at the shipped data by the
-/// enemy MOVE key -- the duplicated pointer, see [`CHECKBOX_TABLE`].
+/// Читает [`CameraMask::matches_shoot`] (слот 7/8). В данных зажигается ключом хода врага: дублированный указатель ([`CHECKBOX_TABLE`]).
 pub const ENEMY_SHOOT: u32 = 0x200;
 pub const FRIEND_MOVE: u32 = 0x400;
-/// Read by [`CameraMask::matches_shoot`].
+/// Читает [`CameraMask::matches_shoot`].
 pub const FRIEND_SHOOT: u32 = 0x800;
 pub const NEUTRAL_MOVE: u32 = 0x1000;
-/// Read by [`CameraMask::matches_shoot`].
+/// Читает [`CameraMask::matches_shoot`].
 pub const NEUTRAL_SHOOT: u32 = 0x2000;
-/// The bit the matcher reads for a VEHICLE of side 8 (civilian) -- the `civilian_vehicles.move`
-/// checkbox.
-///
-/// The branch is `cmp eax,8` on the SIDE byte (`sub_516670`), then a call through the
-/// entity's own vtable slot `+0x1C` (`0x528572`) -- the constant "am I a vehicle" marker, NOT a
-/// crew probe. `sub_598770`'s crew count is never read here.
+/// Бит, который матчер читает для ТЕХНИКИ стороны 8 (гражданской): флажок `civilian_vehicles.move`. Ветка — `cmp eax,8` по байту СТОРОНЫ (`sub_516670`), затем вызов через собственный слот vtable `+0x1C` (`0x528572`): константный маркер «я техника», НЕ проба экипажа; счётчик экипажа `sub_598770` здесь не читается.
 pub const CIVILIAN_VEHICLE_MOVE: u32 = 0x4000;
-/// The bit the matcher reads for a LIVING body of side 8 -- `civilian_humans_traders.move`.
+/// Бит, который матчер читает для ЖИВОГО тела стороны 8: `civilian_humans_traders.move`.
 pub const CIVILIAN_HUMAN_MOVE: u32 = 0x10000;
-/// The SHOOT half of the side-8 vehicle pair, read by `sub_5285A0`.
+/// Половина SHOOT пары техники стороны 8, читает `sub_5285A0`.
 pub const CIVILIAN_VEHICLE_SHOOT: u32 = 0x8000;
-/// The SHOOT half of the side-8 living pair.
+/// Половина SHOOT пары живых стороны 8.
 pub const CIVILIAN_HUMAN_SHOOT: u32 = 0x20000;
 
-/// `sub_50DC20`'s checkbox scan, as a table: which settings key lights which bit.
+/// Скан флажков `sub_50DC20` таблицей: какой ключ настроек зажигает какой бит. Конфигуратор не называет ключи: идёт по индексам `9..=18` таблицы указателей `off_7035F8` и спрашивает `sub_522910` (`sub_522910(i)` = `sub_48F550(off_7035F8[i])`), ИЛИ-я `0x100 << (i - 9)`.
+/// Массив — этот срез таблицы, снятый с образа по `0x7035F8`, с битом каждого индекса.
 ///
-/// The configurator does not name its keys — it walks indices `9..=18` of the pointer table
-/// `off_7035F8` and asks `sub_522910` for each (`sub_522910(i)` = `sub_48F550(off_7035F8[i])`),
-/// ORing in `0x100 << (i - 9)`. This array is that slice of the table, dumped out of the image at
-/// `0x7035F8`, paired with the bit each index contributes.
-///
-/// ⛔ **Entry `1` is not a typo — it is the shipped defect.** Indices `9` and `10` hold the SAME
-/// pointer (`0x6827BC`), so bit `0x200` is lit by the enemy **move** key and
-/// `game.hidden_movement.enemy_related.shoot` is read by nothing in the whole image, despite being
-/// registered by `sub_4908A0` and having a checkbox in the options screen. This port reproduces the
-/// defect rather than fixing it; the record is
-/// `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md`.
+/// Запись `1` не опечатка, а поставляемый дефект: индексы `9` и `10` держат ОДИН указатель (`0x6827BC`), так что бит `0x200` зажигает ключ **хода** врага, а `game.hidden_movement.enemy_related.shoot` не читается ничем во всём образе, хотя зарегистрирован `sub_4908A0` и имеет флажок на экране настроек.
+/// Порт воспроизводит дефект (запись: `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md`).
 pub const CHECKBOX_TABLE: [(&str, u32); 10] = [
     ("game.hidden_movement.enemy_related.move", 0x100),
     ("game.hidden_movement.enemy_related.move", 0x200),
@@ -125,15 +74,8 @@ pub const CHECKBOX_TABLE: [(&str, u32); 10] = [
     ),
 ];
 
-/// Assemble the checkbox word `sub_50DC20` ORs over [`BASE_MASK`], given a way to read a settings
-/// flag by key.
-///
-/// Takes a lookup rather than the config type itself so this module stays free of
-/// `crate::core` — `crate::core::config::SystemConfig::flag` is what the game passes.
-///
-/// With the shipped data every key resolves to its registered default of `1`
-/// (`crate::core::config::DEFAULTS`), so this returns all ten bits and the camera shows the AI's
-/// moves. That is the original's out-of-the-box behaviour.
+/// Собрать слово флажков, которое `sub_50DC20` добавляет ИЛИ к [`BASE_MASK`], имея способ читать флаг настроек по ключу. Принимает поиск, а не сам тип конфига, чтобы модуль остался свободен от `crate::core` (игра подаёт `crate::core::config::SystemConfig::flag`).
+/// На данных каждый ключ разрешается в зарегистрированное умолчание `1` (`crate::core::config::DEFAULTS`), и результат — все десять битов: камера показывает ходы ИИ, как оригинал из коробки.
 #[must_use]
 pub fn checkboxes(flag: impl Fn(&str) -> bool) -> u32 {
     CHECKBOX_TABLE
@@ -142,25 +84,25 @@ pub fn checkboxes(flag: impl Fn(&str) -> bool) -> u32 {
         .fold(0, |word, (_, bit)| word | bit)
 }
 
-/// Which side a candidate belongs to, from the camera's own point of view.
+/// К какой стороне относится кандидат с точки зрения камеры.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
-    /// Category code `0`.
+    /// Код категории `0`.
     Neutral,
-    /// Category code `1`.
+    /// Код категории `1`.
     Enemy,
-    /// Category code `2`.
+    /// Код категории `2`.
     Friend,
-    /// Side 8, class VEHICLE -- the side-8 arm of `sub_5284D0` (bit `0x4000`).
+    /// Сторона 8, класс ТЕХНИКА: ветка стороны 8 `sub_5284D0` (бит `0x4000`).
     CivilianVehicle,
-    /// Side 8, class LIVING -- the side-8 arm of `sub_5284D0` (bit `0x10000`).
+    /// Сторона 8, класс ЖИВОЕ: ветка стороны 8 `sub_5284D0` (бит `0x10000`).
     CivilianHuman,
-    /// Any other code -- never shown.
+    /// Любой другой код: не показывается никогда.
     Other(i32),
 }
 
 impl Category {
-    /// Classify the original's own category code.
+    /// Классифицировать собственный код категории оригинала.
     #[must_use]
     pub fn from_code(code: i32) -> Category {
         match code {
@@ -171,25 +113,21 @@ impl Category {
         }
     }
 
-    /// The single mask bit this category's visibility is decided by. `None` for [`Category::Other`].
-    ///
-    /// Always the MOVE bit -- the MOVE matcher never reads a shoot bit. See the module doc.
+    /// Единственный бит маски, которым решается видимость категории; `None` для [`Category::Other`]. Всегда бит ХОДА: матчер ходьбы бит shoot не читает (док модуля).
     #[must_use]
     pub fn move_bit(self) -> Option<u32> {
         match self {
             Category::Neutral => Some(NEUTRAL_MOVE),
             Category::Enemy => Some(ENEMY_MOVE),
             Category::Friend => Some(FRIEND_MOVE),
-            // Side 8 splits by CLASS -- a vehicle takes the `civilian_vehicles` bit,
-            // a living body the `civilian_humans_traders` one (`sub_5284D0` @0x528565..0x52858D).
+            // Сторона 8 делится по КЛАССУ: техника берёт бит `civilian_vehicles`, живое тело `civilian_humans_traders` (`sub_5284D0` @0x528565..0x52858D).
             Category::CivilianVehicle => Some(CIVILIAN_VEHICLE_MOVE),
             Category::CivilianHuman => Some(CIVILIAN_HUMAN_MOVE),
             Category::Other(_) => None,
         }
     }
 
-    /// The single SHOOT-checkbox bit this category's shot visibility is decided by --
-    /// `sub_5285A0`'s own ladder, the mirror of [`Self::move_bit`]. `None` for [`Category::Other`].
+    /// Единственный бит флажка SHOOT, которым решается видимость выстрела категории: собственная лестница `sub_5285A0`, зеркало [`Self::move_bit`]. `None` для [`Category::Other`].
     #[must_use]
     pub fn shoot_bit(self) -> Option<u32> {
         match self {
@@ -203,20 +141,16 @@ impl Category {
     }
 }
 
-/// What a candidate is, as far as the matcher is concerned.
+/// Что такое кандидат для матчера.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Candidate {
-    /// Body type `4` -- shown unconditionally.
+    /// Тело типа `4`: показывается безусловно.
     AlwaysShown,
-    /// Anything else, classified by side (and, for side 8, by body class).
-    ///
-    /// The old `Vehicle { crewed }` arm is retired -- the matcher's vehicle bit
-    /// belongs to SIDE 8 only, and every other side's vehicle takes that side's class like any
-    /// living body would (the `sub_576130` group class ignores body class outside side 8).
+    /// Всё остальное, по стороне (для стороны 8 ещё по классу тела). Прежняя ветка `Vehicle { crewed }` снята: бит техники матчера принадлежит ТОЛЬКО стороне 8, а техника любой другой стороны берёт класс этой стороны, как живое тело (класс группы `sub_576130` вне стороны 8 класс тела игнорирует).
     Body(Category),
 }
 
-/// Which slot is asking.
+/// Какой слот спрашивает.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
     Move,
@@ -224,7 +158,7 @@ pub enum Slot {
 }
 
 impl Slot {
-    /// The gate bit this slot tests before the matcher runs.
+    /// Бит гейта, который слот проверяет до матчера.
     #[must_use]
     pub const fn gate_bit(self) -> u32 {
         match self {
@@ -234,24 +168,24 @@ impl Slot {
     }
 }
 
-/// The camera's own mask for the turn in progress.
+/// Собственная маска камеры на идущий ход.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CameraMask(pub u32);
 
 impl CameraMask {
-    /// The mask a computer side's turn installs: the base, plus whichever checkbox bits are set.
+    /// Маска, которую ставит ход компьютерной стороны: база плюс выставленные биты флажков.
     #[must_use]
     pub fn for_computer_turn(checkboxes: u32) -> Self {
         CameraMask(BASE_MASK | checkboxes)
     }
 
-    /// The mask the player's own turn installs -- empty.
+    /// Маска, которую ставит ход игрока: пустая.
     #[must_use]
     pub fn for_player_turn() -> Self {
         CameraMask(0)
     }
 
-    /// `sub_5284D0`: may this candidate be shown at all? Does NOT consult the slot gate.
+    /// `sub_5284D0`: можно ли показать этого кандидата вообще? Гейт слота НЕ спрашивает.
     #[must_use]
     pub fn matches(self, candidate: Candidate) -> bool {
         match candidate {
@@ -263,25 +197,15 @@ impl CameraMask {
         }
     }
 
-    /// The whole decision: the slot's gate bit, then the matcher.
+    /// Целиком решение: бит гейта слота, затем матчер.
     #[must_use]
     pub fn shows(self, slot: Slot, candidate: Candidate) -> bool {
         self.0 & slot.gate_bit() != 0 && self.matches(candidate)
     }
 
-    /// `sub_5285A0`, the SHOOT matcher the port did not model until now: the mirror of
-    /// [`Self::matches`] that reads the SHOOT checkbox bits (`0x200`/`0x800`/`0x2000`, and the
-    /// side-8 pair `0x8000`/`0x20000`) instead of the move ones.
-    ///
-    /// This is the matcher CameramanImp slot 7 asks in the SAME-TEAM arm of the shot rule
-    /// (`sub_52AD60`), about the SHOOTER. The shipped checkbox defect carries over unchanged: bit
-    /// `0x200` is lit by the enemy MOVE key (`off_7035F8[10]` repeats `off_7035F8[9]`), so with the
-    /// shipped data an enemy's own-team shot passes even though no key writes the enemy shoot bit.
-    ///
-    /// ⚠️ `Candidate::AlwaysShown` (type 4) also passes here, matching `sub_5285A0`'s own head --
-    /// which, like `sub_5284D0`'s, additionally requires the body to hold a weapon. The shot
-    /// factory guarantees that on this path (no weapon, no shot), so the port keeps the candidate
-    /// alone; there is no second source of "armed" to consult.
+    /// `sub_5285A0`, матчер SHOOT: зеркало [`Self::matches`], читающее биты флажков SHOOT (`0x200`/`0x800`/`0x2000` и пара стороны 8 `0x8000`/`0x20000`) вместо биты хода. Его слот 7 `CameramanImp` спрашивает в ветке «та же команда» правила выстрела (`sub_52AD60`) о СТРЕЛКЕ.
+    /// Поставляемый дефект флажка переносится без изменений: бит `0x200` зажигает ключ ХОДА врага (`off_7035F8[10]` повторяет `off_7035F8[9]`), так что на данных выстрел врага своей команды проходит, хотя ни один ключ бит выстрела врага не пишет.
+    /// `Candidate::AlwaysShown` (тип 4) здесь тоже проходит, как в голове `sub_5285A0`, которая, как и у `sub_5284D0`, дополнительно требует у тела оружия; фабрика выстрела гарантирует это на этом пути (нет оружия, нет выстрела), поэтому порт держит одного кандидата: второго источника «вооружён» нет.
     #[must_use]
     pub fn matches_shoot(self, candidate: Candidate) -> bool {
         match candidate {
@@ -298,9 +222,7 @@ impl CameraMask {
 mod tests {
     use super::*;
 
-    /// The shipped install has no `system.cfg` keys at all, so every checkbox falls through to its
-    /// registered default of `1` and the whole word lights up. This is the case the port used to
-    /// get wrong -- it hard-coded `0` and the camera followed nobody.
+    /// В поставляемой установке ключей `system.cfg` нет вовсе, поэтому каждый флажок проваливается к зарегистрированному умолчанию `1`, и всё слово зажигается. Этот случай порт раньше ошибал: зашивал `0`, и камера не следовала ни за кем.
     #[test]
     fn the_shipped_defaults_light_every_checkbox() {
         let word = checkboxes(|key| crate::core::config::SystemConfig::parse("").flag(key));
@@ -313,9 +235,7 @@ mod tests {
         assert!(mask.shows(Slot::Shoot, Candidate::Body(Category::Enemy)));
     }
 
-    /// ⛔ The shipped defect, pinned so nobody "fixes" it: clearing the enemy SHOOT key changes
-    /// nothing, because `off_7035F8[10]` repeats the enemy MOVE pointer. Clearing the enemy MOVE
-    /// key clears BOTH bits.
+    /// Поставляемый дефект закреплён, чтобы никто его не «починил»: снятие ключа SHOOT врага ничего не меняет, потому что `off_7035F8[10]` повторяет указатель хода врага; снятие ключа хода врага снимает ОБА бита.
     #[test]
     fn the_enemy_shoot_checkbox_is_wired_to_nothing() {
         let shoot_off = crate::core::config::SystemConfig::parse(
@@ -339,7 +259,7 @@ mod tests {
         );
     }
 
-    /// Every bit the table claims is the one `sub_50DC20` ORs for that index: `0x100 << (i - 9)`.
+    /// Каждый бит таблицы — тот, что `sub_50DC20` добавляет для индекса: `0x100 << (i - 9)`.
     #[test]
     fn the_table_reproduces_the_configurators_bit_ladder() {
         for (index, (_, bit)) in CHECKBOX_TABLE.iter().enumerate() {
@@ -352,10 +272,7 @@ mod tests {
         }
     }
 
-    /// The two slot gates are DIFFERENT bits, and the tests must be able to tell them apart:
-    /// with only `0x2` set, the move slot passes its gate and the shoot slot does not, and with
-    /// only `0x10` set it is the other way round. Without this, swapping the two constants would
-    /// leave every other test in this file green.
+    /// Два слотовых гейта — РАЗНЫЕ биты, и тесты должны уметь их различать: с одним `0x2` слот хода проходит гейт, а слот выстрела нет, и наоборот с одним `0x10`. Без этого перестановка констант оставила бы зелёными все остальные тесты.
     #[test]
     fn the_two_slot_gates_are_not_interchangeable() {
         let move_only = CameraMask(MOVE_SLOT_GATE | ENEMY_MOVE);
@@ -369,7 +286,7 @@ mod tests {
         assert_ne!(Slot::Move.gate_bit(), Slot::Shoot.gate_bit());
     }
 
-    // B1 -- type 4 shown unconditionally, even with empty mask
+    // Тип 4 показывается безусловно, даже с пустой маской.
 
     #[test]
     fn always_shown_passes_with_empty_mask() {
@@ -379,7 +296,7 @@ mod tests {
         );
     }
 
-    // B2 -- side 8 splits by CLASS: vehicle vs living, each by its own bit (`0x528565..0x52858D`)
+    // Сторона 8 делится по КЛАССУ: техника и живое, каждое по своему биту (`0x528565..0x52858D`).
 
     #[test]
     fn a_side8_vehicle_matches_the_civilian_vehicles_bit() {
@@ -403,7 +320,7 @@ mod tests {
         );
     }
 
-    /// The shoot half of the side-8 pair, `sub_5285A0`'s own bits.
+    /// Половина shoot пары стороны 8: собственные биты `sub_5285A0`.
     #[test]
     fn side8_shoot_bits_mirror_the_move_bits() {
         assert!(CameraMask(CIVILIAN_VEHICLE_SHOOT)
@@ -414,16 +331,14 @@ mod tests {
             .matches_shoot(Candidate::Body(Category::CivilianVehicle)));
     }
 
-    /// (глазной прогон 09.09, пункт 2.5): машина стороны ИГРОКА (носитель, принявший
-    /// сторону севшего бойца) — это НЕ «техника с экипажем», а обычный кандидат класса friend:
-    /// камера следует за ней по чекбоксу «свои», а не по «техника на уровне».
+    /// Машина стороны ИГРОКА (носитель, принявший сторону севшего бойца) — НЕ «техника с экипажем», а обычный кандидат класса friend: камера следует за ней по флажку «свои», а не «техника на уровне».
     #[test]
     fn a_player_side_vehicle_takes_the_friend_class() {
         assert!(CameraMask(FRIEND_MOVE).matches(Candidate::Body(Category::Friend)));
         assert!(!CameraMask(CIVILIAN_VEHICLE_MOVE).matches(Candidate::Body(Category::Friend)));
     }
 
-    // B3 -- three categories, each by its own move bit
+    // Три категории, каждая по своему биту хода.
 
     #[test]
     fn enemy_matches_on_enemy_move() {
@@ -443,7 +358,7 @@ mod tests {
         assert!(!CameraMask(0).matches(Candidate::Body(Category::Neutral)));
     }
 
-    // B4 -- shoot bits are never read
+    // Биты shoot матчером хода никогда не читаются.
 
     #[test]
     fn shoot_bits_do_not_show_any_category() {
@@ -470,7 +385,7 @@ mod tests {
         assert!(mask.matches(Candidate::Body(Category::Neutral)));
     }
 
-    // B5 -- Slot::Shoot goes through the same matcher
+    // `Slot::Shoot` идёт через тот же матчер.
 
     #[test]
     fn shoot_slot_uses_enemy_move_bit() {
@@ -486,7 +401,7 @@ mod tests {
         );
     }
 
-    // B6 -- slot gates
+    // Слотовые гейты.
 
     #[test]
     fn move_slot_requires_move_gate_bit() {
@@ -510,18 +425,18 @@ mod tests {
         );
     }
 
-    // B7 -- player turn: matches(AlwaysShown) is true but shows is false
+    // Ход игрока: `matches(AlwaysShown)` истинно, но `shows` ложно.
 
     #[test]
     fn player_turn_shows_nothing() {
         let mask = CameraMask::for_player_turn();
         assert_eq!(mask.0, 0);
-        // AlwaysShown matches the matcher...
+        // AlwaysShown проходит матчер...
         assert!(
             mask.matches(Candidate::AlwaysShown),
             "type 4 passes the matcher even on an empty mask"
         );
-        // ...but does not pass any slot gate.
+        // ...но ни один слотовый гейт не проходит.
         assert!(
             !mask.shows(Slot::Move, Candidate::AlwaysShown),
             "player turn gate blocks everything, including AlwaysShown"
@@ -532,7 +447,7 @@ mod tests {
         );
     }
 
-    // B8 -- computer turn mask always has base
+    // Маска хода компьютера всегда содержит базу.
 
     #[test]
     fn computer_turn_always_includes_base() {
@@ -547,7 +462,7 @@ mod tests {
         );
     }
 
-    // B9 -- unknown category
+    // Неизвестная категория.
 
     #[test]
     fn unknown_category_never_matches() {
@@ -560,7 +475,7 @@ mod tests {
         );
     }
 
-    // B10 -- from_code for the three known codes
+    // `from_code` для трёх известных кодов.
 
     #[test]
     fn from_code_known() {

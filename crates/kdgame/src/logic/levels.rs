@@ -1,28 +1,15 @@
-//! `Scripts/levels.txt` — the campaign's level table and transition graph, plus
-//! `Scripts/startlevel.txt`, the one-line name of the level a new game begins on.
+//! `Scripts/levels.txt`: таблица уровней кампании и граф переходов, плюс `Scripts/startlevel.txt`, однострочное имя уровня, с которого начинается новая игра.
 //!
-//! The table is an ordinary tab-separated file (see [`super::table`]) with 23 columns: `level`,
-//! `episode`, eight `exit_N`/`entry_N` pairs, `Longshot` (the sky shader), `left`/`top`, the
-//! `step sounds` string and the displayed `LevelName`.
+//! Таблица — обычный TSV ([`super::table`]) с 23 колонками: `level`, `episode`, восемь пар `exit_N`/`entry_N`, `Longshot` (шейдер неба), `left`/`top`, строка `step sounds` и отображаемое `LevelName`.
 //!
-//! What is established:
+//! Что установлено:
 //!
-//! * 58 rows ship, but only 32 `.mllev` maps do. The surplus rows name levels of the unshipped
-//!   *Power of Law: Missions* campaign; [`LevelTable::playable`] is what separates them.
-//! * `exit_N` is a DESTINATION level name (or `none`), and `entry_N` is a SOURCE level name. They
-//!   are not two spellings of the same thing: `hall_temp` exits to `hall` through slot 1 while its
-//!   `entry_1` reads `police_dept`. So "leaving A for B" uses A's `exit_i`, and "arriving in B
-//!   from A" uses B's `entry_j` — two independent lookups.
+//! * поставляется 58 строк, но только 32 карты `.mllev`. Лишние строки называют уровни непоставляемой кампании *Power of Law: Missions*; их отделяет [`LevelTable::playable`].
+//! * `exit_N` — имя уровня-НАЗНАЧЕНИЯ (или `none`), а `entry_N` — имя уровня-ИСТОЧНИКА. Это не два написания одного: `hall_temp` выходит в `hall` через слот 1, а его `entry_1` читает `police_dept`. Так что «уход из A в B» использует `exit_i` у A, а «приход в B из A» — `entry_j` у B: два независимых поиска.
 //!
-//! What is NOT yet established, and deliberately not guessed at here: WHERE on the destination map
-//! the party appears. No `.grid` zone and no `.mllev` object is named `exit_N`/`entry_N`, and the
-//! `PlaceInfo`/`BirthFlags` fields that might have carried it are `0x0` on all 6256 property
-//! blocks of the corpus. The open lead is `.grid`'s `Joint` field, a bitmask taking exactly the
-//! values `0x1..0x20`: on 16 of 31 maps the number of DISTINCT `Joint` values equals the number of
-//! non-`none` `exit_N` entries (`h_house` 3/3, `gigamarket` 6/6, `crossroad` 5/5), which reads
-//! like "bit N-1 marks the hexes of exit N". The remaining 15 maps have more distinct values than
-//! exits, so this is a lead, not a fact — the acts also reference `exit_1`/`exit_2` as camera
-//! targets (`camfocus(exit_1)`), which the engine must resolve somehow.
+//! Что НЕ установлено и нарочно не угадано: ГДЕ на карте назначения появляется отряд. Ни одна зона `.grid` и ни один объект `.mllev` не называются `exit_N`/`entry_N`, а поля `PlaceInfo`/`BirthFlags`, которые могли бы это нести, равны `0x0` на всех 6256 блоках свойств корпуса. Открытая зацепка — поле `Joint` в `.grid`,
+//! битовая маска ровно со значениями `0x1..0x20`: на 16 из 31 карт число РАЗЛИЧНЫХ значений `Joint` равно числу не-`none` записей `exit_N` (`h_house` 3/3, `gigamarket` 6/6, `crossroad` 5/5), что читается как «бит N-1 отмечает гексы выхода N». На остальных 15 картах различных значений больше, чем выходов,
+//! так что это зацепка, а не факт; акты тоже ссылаются на `exit_1`/`exit_2` как на цели камеры (`camfocus(exit_1)`), что движок как-то должен разрешать.
 
 use super::locale2::Locale2;
 use super::table::{Table, TableError};
@@ -30,42 +17,39 @@ use super::tables::LogicError;
 use crate::shell::Assets;
 use std::collections::BTreeMap;
 
-/// How many exit/entry slots a level row has.
+/// Сколько слотов выхода/входа у строки уровня.
 pub const SLOTS: usize = 8;
 
-/// One row of `levels.txt`.
+/// Одна строка `levels.txt`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LevelEntry {
-    /// Map name, matching `<name>.mllev` and `<name>.grid` (case-insensitively: two grids ship as
-    /// `Cityhall.grid`/`Freezone.grid`).
+    /// Имя карты, совпадает с `<name>.mllev` и `<name>.grid` (без учёта регистра: две сетки поставляются как `Cityhall.grid`/`Freezone.grid`).
     pub name: String,
-    /// Campaign episode this level belongs to.
+    /// Эпизод кампании, которому принадлежит уровень.
     pub episode: i32,
-    /// `exit_N`: destination level of slot N, `None` where the table says `none`.
+    /// `exit_N`: уровень назначения слота N, `None`, где таблица говорит `none`.
     pub exits: [Option<String>; SLOTS],
-    /// `entry_N`: source level whose arrivals use slot N, `None` where the table says `none`.
+    /// `entry_N`: уровень-источник, чьи приходы используют слот N, `None`, где таблица говорит `none`.
     pub entries: [Option<String>; SLOTS],
-    /// `Longshot`: the sky/backdrop shader this level renders.
+    /// `Longshot`: шейдер неба/фона, который рисует уровень.
     pub longshot: String,
-    /// `left`/`top`: the level's position on the strategic city map.
+    /// `left`/`top`: позиция уровня на стратегической карте города.
     pub left: i32,
     pub top: i32,
-    /// `step sounds`: `"walk:steps/x=100%; run:steps/y=100%"`, kept raw until M4 needs footsteps.
+    /// `step sounds`: `"walk:steps/x=100%; run:steps/y=100%"`, хранится сырым, пока шагам не понадобится.
     pub step_sounds: String,
-    /// `LevelName`: the localized name shown to the player. ⚠️ After [`LevelTable::load`] this is
-    /// `levels.<level>.LevelName` from `Scripts/pol/locale2.txt`, not the table's own column — see
-    /// [`LevelTable::localize`].
+    /// `LevelName`: локализованное имя для игрока. ⚠️ После [`LevelTable::load`] это `levels.<level>.LevelName` из `Scripts/pol/locale2.txt`, а не собственная колонка таблицы ([`LevelTable::localize`]).
     pub display_name: String,
 }
 
-/// All of `levels.txt`, in file order.
+/// Весь `levels.txt` в порядке файла.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LevelTable {
     pub levels: Vec<LevelEntry>,
 }
 
 impl LevelTable {
-    /// Parse `levels.txt` bytes.
+    /// Разобрать байты `levels.txt`.
     pub fn parse(bytes: &[u8]) -> Result<Self, TableError> {
         let table = Table::parse("levels.txt", bytes)?;
         let mut levels = Vec::with_capacity(table.len());
@@ -93,8 +77,7 @@ impl LevelTable {
         Ok(LevelTable { levels })
     }
 
-    /// Read `levels.txt` through the asset overlays, then replace every [`LevelEntry::display_name`]
-    /// with its `Scripts/pol/locale2.txt` cell — see [`Self::localize`].
+    /// Прочитать `levels.txt` через оверлеи ассетов, затем заменить каждое [`LevelEntry::display_name`] ячейкой `Scripts/pol/locale2.txt` ([`Self::localize`]).
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
         let path = assets.asset("Scripts/levels.txt");
         let bytes = std::fs::read(&path).map_err(|error| LogicError::Read { path, error })?;
@@ -103,24 +86,18 @@ impl LevelTable {
         Ok(table)
     }
 
-    /// Replace every [`LevelEntry::display_name`] with `levels.<level>.LevelName` from
-    /// `Scripts/pol/locale2.txt`.
+    /// Заменить каждое [`LevelEntry::display_name`] на `levels.<level>.LevelName` из `Scripts/pol/locale2.txt`.
     ///
-    /// This row of the overlay is the one that PROVES the key is lower-cased on load: the shipped
-    /// key is spelled `levels.h_house.LevelName`, and the image's own literal is `.levelname`.
+    /// Эта строка оверлея ДОКАЗЫВАЕТ, что ключ приводится к нижнему регистру при загрузке: поставляемый ключ пишется `levels.h_house.LevelName`, а литерал образа — `.levelname`.
     ///
-    /// The overlay has 31 `levelname` keys — exactly the 31 playable levels — while `levels.txt`
-    /// has 58 rows. The 27 rows without a key are the unshipped *Power of Law: Missions* campaign,
-    /// which [`Self::playable`] filters out anyway; their display name goes blank, which is what
-    /// the original would show for them too.
+    /// В оверлее 31 ключ `levelname`, ровно 31 играбельный уровень, а в `levels.txt` 58 строк. 27 строк без ключа — непоставляемая кампания *Power of Law: Missions*, которую [`Self::playable`] и так отфильтровывает; их отображаемое имя пустеет, и оригинал показал бы для них то же.
     pub fn localize(&mut self, locale2: &Locale2) {
         for level in &mut self.levels {
             level.display_name = locale2.field_owned("levels", &level.name, "LevelName");
         }
     }
 
-    /// Row for a level name, compared case-insensitively (the shipped `.grid` files disagree with
-    /// the table on the case of `Cityhall`/`Freezone`).
+    /// Строка по имени уровня, без учёта регистра (поставляемые `.grid` расходятся с таблицей по регистру `Cityhall`/`Freezone`).
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&LevelEntry> {
         self.levels
@@ -128,7 +105,7 @@ impl LevelTable {
             .find(|level| level.name.eq_ignore_ascii_case(name))
     }
 
-    /// Rows whose map actually ships, given the set of available map names.
+    /// Строки, чья карта действительно поставляется, по набору доступных имён карт.
     #[must_use]
     pub fn playable<'a>(&'a self, available: &'a [String]) -> Vec<&'a LevelEntry> {
         self.levels
@@ -141,7 +118,7 @@ impl LevelTable {
             .collect()
     }
 
-    /// `level → destinations` over every non-`none` `exit_N`.
+    /// `уровень → назначения` по каждому не-`none` `exit_N`.
     #[must_use]
     pub fn exit_graph(&self) -> BTreeMap<&str, Vec<&str>> {
         self.levels
@@ -159,7 +136,7 @@ impl LevelTable {
     }
 }
 
-/// Read `Scripts/startlevel.txt` — the level a new game starts on (`h_house` as shipped).
+/// Прочитать `Scripts/startlevel.txt`: уровень, с которого начинается новая игра (`h_house` в поставке).
 pub fn load_start_level(assets: &Assets) -> Result<String, LogicError> {
     let path = assets.asset("Scripts/startlevel.txt");
     let bytes = std::fs::read(&path).map_err(|error| LogicError::Read { path, error })?;
@@ -217,7 +194,7 @@ none\tnone\tshaders.sys/sky\t4\t7\t\"walk:steps/a=100%\"\tGorod",
 
     #[test]
     fn exits_and_entries_are_independent_slots() {
-        // hall_temp really does exit to `hall` through slot 1 while its entry_1 names police_dept.
+        // hall_temp действительно выходит в `hall` через слот 1, а его entry_1 называет police_dept.
         let table = table(&[&row(
             "hall_temp",
             ["hall", "hall", "none"],

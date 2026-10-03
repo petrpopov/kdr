@@ -95,7 +95,7 @@ fn fraction_is_binary() {
         i.in_combat = true;
         i.has_usable_weapon = true;
         i.target_found = false;
-        // The state-7 arm is fed by the ITEM cell, not by an enemy memory.
+        // Ветка состояния 7 питается клеткой ПРЕДМЕТА, а не памятью о враге.
         i.kit_site = Some(77);
     });
     let r4 = node4.tick(&ins4);
@@ -211,8 +211,7 @@ fn base_to_kit_take() {
         i.in_combat = true;
         i.has_usable_weapon = true;
         i.target_found = false;
-        // `sub_5B8840(this+64)` -- the item cell, not an enemy memory. The state's
-        // own log strings name a medkit; see [`State::KitTake`].
+        // `sub_5B8840(this+64)`: клетка предмета, а не память о враге; собственные строки лога состояния называют аптечку ([`State::KitTake`]).
         i.kit_site = Some(77);
     });
     node.tick(&ins);
@@ -235,11 +234,7 @@ fn base_to_look_round() {
     assert_eq!(node.state(), State::LookRound);
 }
 
-/// M9: an unarmed VEHICLE does not go looking for a gun -- no tech node class has a
-/// `thinkWeaponSearch` state. Held against an unarmed PERSON on the same inputs, who does.
-///
-/// This is the live `r4` finding: every vehicle failed the inventory weapon test, went to
-/// `WeaponSearch` and never came out, so not one of the five moved all battle.
+/// Безоружная ТЕХНИКА не ищет ствол: ни у одного класса узла техники нет состояния `thinkWeaponSearch`. Сверено с безоружной ПЕРСОНОЙ на тех же входах, которая ищет. Это находка живого прогона `r4`: каждая машина проваливала инвентарный тест оружия, шла в `WeaponSearch` и не выходила, так что ни одна из пяти не двигалась весь бой.
 #[test]
 fn an_unarmed_vehicle_carries_on_instead_of_hunting_for_a_weapon() {
     let make = |tech: bool| {
@@ -271,8 +266,7 @@ fn an_unarmed_vehicle_carries_on_instead_of_hunting_for_a_weapon() {
     );
 }
 
-/// The same rule inside `thinkAttack`: a vehicle whose gun stops being usable does not divert
-/// into a weapon hunt.
+/// То же правило внутри `thinkAttack`: машина, пушка которой перестала быть пригодной, в охоту за оружием не отклоняется.
 #[test]
 fn a_vehicle_in_attack_never_diverts_into_a_weapon_hunt() {
     let ins = inputs(|i| {
@@ -288,9 +282,7 @@ fn a_vehicle_in_attack_never_diverts_into_a_weapon_hunt() {
     assert_ne!(vehicle.state(), State::WeaponSearch);
 }
 
-/// M9: a patrolling leaf never sweeps -- `PatrolEnemyNode`'s dispatcher (`sub_59F910`) has no
-/// `thinkLookRound` at all, so the idle counter that belongs to `FixedEnemyNode` must not run
-/// for it. Held against the fixed body right beside it, which DOES sweep on the same inputs.
+/// Патрульный лист никогда не обозревает: у диспетчера `PatrolEnemyNode` (`sub_59F910`) `thinkLookRound` нет вовсе, так что счётчик простоя, принадлежащий `FixedEnemyNode`, для него идти не должен. Сверено с фиксированным телом рядом, которое на тех же входах обозревает.
 #[test]
 fn a_patrolling_leaf_never_falls_into_the_look_round_sweep() {
     let make = |patrols: bool| {
@@ -328,11 +320,7 @@ fn a_patrolling_leaf_never_falls_into_the_look_round_sweep() {
     );
 }
 
-/// The exact turn the sweep starts on -- `sub_59D950`'s `++counter >= 3`, which the port used
-/// to read as `counter >= 3` and so idled one turn too many.
-///
-/// Kills the mutant both ways: the first two ticks MUST leave the body in `Base` having spent
-/// its turn on nothing, and the third MUST be the sweep, with the turn still going.
+/// Точный ход, на котором начинается обзор: `++counter >= 3` в `sub_59D950`; порт читал `counter >= 3` и простаивал лишний ход. Убивает мутанта в обе стороны: первые два тика ОБЯЗАНЫ оставлять тело в `Base`, потратившим ход ни на что, а третий — быть обзором, ход продолжается.
 #[test]
 fn the_body_idles_exactly_two_turns_and_sweeps_on_the_third() {
     let mut node = LeafNode::new();
@@ -341,8 +329,7 @@ fn the_body_idles_exactly_two_turns_and_sweeps_on_the_third() {
         i.has_usable_weapon = true;
         i.target_found = false;
         i.remembered_enemy_position = false;
-        // Without this the exit check declares every turn spent regardless of the phase, and
-        // the sweep turn would be indistinguishable from the two idle ones.
+        // Без этого проверка выхода объявляет каждый ход потраченным независимо от фазы, и ход обзора не отличить от двух простоев.
         i.can_act = true;
     });
 
@@ -355,9 +342,9 @@ fn the_body_idles_exactly_two_turns_and_sweeps_on_the_third() {
 
     let ticked = node.tick(&ins);
     assert_eq!(node.state(), State::LookRound);
-    // "пора оборачиваться" sets `+12 = 2`: the turn CONTINUES into the sweep, it is not spent.
+    // «пора оборачиваться» ставит `+12 = 2`: ход ПРОДОЛЖАЕТСЯ в обзор, не потрачен.
     assert!(!ticked.turn_spent);
-    // `+56 = 0` -- the counter is cleared as the sweep is entered.
+    // `+56 = 0`: счётчик очищается при входе в обзор.
     assert_eq!(node.retries(), 0);
 }
 
@@ -436,11 +423,7 @@ fn attack_to_return() {
     assert_eq!(node.state(), State::Return2Base);
 }
 
-/// Replaced this test's claim outright, having read `sub_59CEB0` to the end.
-///
-/// An interrupt in `thinkAttack` changes the PHASE and never the state. Two earlier readings
-/// are both refuted below by name: `LookRound` (M7's first guess) and `Return2Base` (M7's
-/// review, which read the note but not the body).
+/// Целиком заменило утверждение теста, прочитав `sub_59CEB0` до конца: прерывание в `thinkAttack` меняет ФАЗУ и никогда состояние. Два прежних чтения опровергнуты ниже по имени: `LookRound` (первая догадка) и `Return2Base` (обзор, читавший заметку, но не тело).
 #[test]
 fn out_of_move_points_ends_the_turn_and_leaves_the_node_attacking() {
     let mut node = LeafNode::new();
@@ -455,17 +438,17 @@ fn out_of_move_points_ends_the_turn_and_leaves_the_node_attacking() {
     });
     let ticked = node.tick(&ins);
 
-    // Code `7`: "закончились мувпоинты" -- the turn is spent...
+    // Код `7`: «закончились мувпоинты»: ход потрачен...
     assert!(ticked.turn_spent);
     assert_eq!(ticked.fraction, 1.0);
-    // ...and the body is still attacking, ready to carry on next turn.
+    // ...а тело всё ещё атакует, готово продолжить в следующий ход.
     assert_eq!(node.state(), State::Attack);
-    // Both rejected readings, each named so a regression to either one fails here.
+    // Оба отвергнутых чтения названы, чтобы регрессия к любому падала здесь.
     assert_ne!(node.state(), State::Return2Base);
     assert_ne!(node.state(), State::LookRound);
 }
 
-/// Codes `4`/`5` retake the turn from the top: phase back to `Started`, state untouched.
+/// Коды `4`/`5` ретейкают ход с начала: фаза обратно в `Started`, состояние не тронуто.
 #[test]
 fn a_reaction_retakes_the_turn_rather_than_ending_it() {
     for code in [Interrupt::Reaction, Interrupt::NewEnemy] {
@@ -486,13 +469,13 @@ fn a_reaction_retakes_the_turn_rather_than_ending_it() {
             State::Attack,
             "{code:?} must not move the state"
         );
-        // `Started` is NOT a spent phase, so the node keeps the turn -- the opposite of code 7.
+        // `Started` — НЕ потраченная фаза, так что узел сохраняет ход: обратное коду 7.
         assert!(!ticked.turn_spent, "{code:?} must not end the turn");
         assert_eq!(ticked.fraction, 0.0);
     }
 }
 
-/// The one path to `Return2Base`: no target at all ("врагов нет - на базу").
+/// Единственный путь в `Return2Base`: цели нет вовсе («врагов нет - на базу»).
 #[test]
 fn only_a_missing_target_sends_attack_home() {
     let mut node = LeafNode::new();
@@ -731,8 +714,7 @@ fn retry_counter() {
     assert_eq!(node.retries(), 1);
     node.tick(&ins);
     assert_eq!(node.retries(), 2);
-    // The third tick is the sweep itself (`++counter >= 3`), not a third idle turn: the
-    // counter never reaches `RETRY_LIMIT` as a stored value, it is cleared on the way in.
+    // Третий тик — сам обзор (`++counter >= 3`), а не третий простой: счётчик никогда не достигает `RETRY_LIMIT` как хранимое значение, он очищается при входе.
     node.tick(&ins);
     assert_eq!(node.state(), State::LookRound);
     assert_eq!(node.retries(), 0);
@@ -746,8 +728,7 @@ fn look_round_steps() {
         i.in_combat = true;
         i.target_found = false;
     });
-    // Three ticks, two of them advancing the sweep: 0 -> 1 -> 2, and the reading of `2` ends
-    // it. A fourth tick would mean a four-step sweep, which the recovered field does not do.
+    // Три тика, два из них двигают обзор: 0 -> 1 -> 2, и чтение `2` его кончает. Четвёртый тик значил бы четырёхплечевой обзор, чего восстановленное поле не делает.
     node.tick(&ins);
     assert_eq!(node.look_step(), 1);
     assert_eq!(node.state(), State::LookRound);
@@ -810,15 +791,12 @@ fn state_names() {
         Some("thinkWeaponSearch")
     );
     assert_eq!(State::WeaponTake.printed_name(), Some("thinkWeaponTake"));
-    // The case HAS a printed name now -- the handler's own log strings
-    // ("thinkMedkitTake"), not the dispatcher's.
+    // У случая ЕСТЬ печатаемое имя: собственные строки лога обработчика (`thinkMedkitTake`), а не диспетчера.
     assert_eq!(State::KitTake.printed_name(), Some("thinkMedkitTake"));
     assert_ne!(State::Base.printed_name(), State::LookRound.printed_name());
 }
 
-// M11: AssaultEnemyNode
-
-/// Every state of the assault table, for the sweeps below.
+/// Все состояния штурмовой таблицы, для проходов ниже.
 const ALL_ASSAULT: [AssaultState; 9] = [
     AssaultState::Fixed,
     AssaultState::LookRound,
@@ -831,8 +809,7 @@ const ALL_ASSAULT: [AssaultState; 9] = [
     AssaultState::Interrupted,
 ];
 
-/// The inputs both classes are handed in the "there is nobody left to shoot at" situation --
-/// the one where the two behaviours part company.
+/// Входы, которые получают оба класса в положении «стрелять больше не в кого»: там два поведения расходятся.
 fn nothing_left_to_shoot() -> Inputs {
     inputs(|i| {
         i.in_combat = true;
@@ -843,16 +820,10 @@ fn nothing_left_to_shoot() -> Inputs {
     })
 }
 
-/// **THE test.** On the very inputs that walk a `fixed` body home, an `assault` body goes
-/// hunting -- and it hunts the cell where it last saw the target.
-///
-/// Both classes are driven side by side from the same state and the same inputs, so a
-/// regression that quietly puts assault bodies back on the fixed machine fails here rather than
-/// somewhere downstream.
+/// **ТЕСТ.** На тех же входах, что уводят `fixed` домой, `assault` идёт охотиться, и охотится в клетку, где последний раз видел цель. Оба класса ведутся рядом из одного состояния на тех же входах, так что регрессия, молча возвращающая штурмовые тела на фиксированную машину, падает здесь, а не где-то ниже.
 #[test]
 fn an_assault_body_hunts_where_a_fixed_body_walks_home() {
-    // The assault node has to have SEEN the target for there to be a cell to chase; that is
-    // `+84/+88`, written on the tick before.
+    // Штурмовой узел должен был УВИДЕТЬ цель, чтобы было что преследовать: это `+84/+88`, записанные тиком раньше.
     let mut assault = AssaultNode::new();
     assault.set_state(AssaultState::Attack);
     assault.tick(&inputs(|i| {
@@ -878,7 +849,7 @@ fn an_assault_body_hunts_where_a_fixed_body_walks_home() {
         "and it chases the exact cell thinkAttack copied out of +84/+88"
     );
 
-    // The fixed body, same state, same inputs.
+    // Фиксированное тело, то же состояние, те же входы.
     let mut fixed = LeafNode::new();
     fixed.set_state(State::Attack);
     fixed.tick(&gone);
@@ -888,8 +859,7 @@ fn an_assault_body_hunts_where_a_fixed_body_walks_home() {
         "the fixed body still goes home -- otherwise this test proves nothing"
     );
 
-    // The rejected reading, named: assault must NOT behave like fixed here. `AssaultState` has
-    // no Return2Base variant at all, so the assertion is on the pair of behaviours.
+    // Отвергнутое чтение названо: штурмовой НЕ должен вести себя как фиксированный; у `AssaultState` варианта Return2Base вовсе нет, так что утверждение по паре поведений.
     assert_ne!(
         assault.state(),
         AssaultState::Fixed,
@@ -902,8 +872,7 @@ fn an_assault_body_hunts_where_a_fixed_body_walks_home() {
     );
 }
 
-/// The nine states are the table's, in the table's order, at the table's addresses. A
-/// reordering -- which is exactly what the old project note had -- fails here.
+/// Девять состояний — таблицы, в порядке таблицы, по адресам таблицы; перестановка, которую и имела прежняя заметка проекта, падает здесь.
 #[test]
 fn the_dispatch_table_is_the_engines() {
     let expected: [(AssaultState, usize, u32); 9] = [
@@ -923,7 +892,7 @@ fn the_dispatch_table_is_the_engines() {
     }
     assert_eq!(ALL_ASSAULT.len(), 9, "the table has nine entries, not six");
 
-    // The old note's claim, refuted by name: these three are helpers, not slots.
+    // Утверждение прежней заметки, опровергнутое по имени: эти три — помощники, не слоты.
     for va in [0x005A_5000_u32, 0x005A_5230, 0x005A_4980] {
         assert!(
             !ALL_ASSAULT.iter().any(|state| state.handler_va() == va),
@@ -932,8 +901,7 @@ fn the_dispatch_table_is_the_engines() {
     }
 }
 
-/// The two classes number their states differently, and confusing the two would send a weapon
-/// hunt on a walk home. Slot `3` is the one that bites.
+/// Два класса нумеруют состояния по-разному, и спутать их значило бы отправить охоту за оружием гулять домой; кусается слот `3`.
 #[test]
 fn the_two_classes_do_not_share_state_numbers() {
     assert_eq!(AssaultState::WeaponSearch.index(), 3);
@@ -941,7 +909,7 @@ fn the_two_classes_do_not_share_state_numbers() {
         AssaultState::WeaponSearch.printed_name(),
         Some("thinkWeaponSearch")
     );
-    // Fixed's own slot 3 is `thinkReturn2Base`, which assault does not have at all.
+    // Собственный слот 3 фиксированного — `thinkReturn2Base`, которого у штурмового нет вовсе.
     assert_eq!(State::Return2Base.printed_name(), Some("thinkReturn2Base"));
     assert_ne!(
         AssaultState::WeaponSearch.printed_name(),
@@ -955,13 +923,7 @@ fn the_two_classes_do_not_share_state_numbers() {
     );
 }
 
-/// **No return to post, proved by exhaustion rather than by assertion.** Every one of the nine
-/// states is driven through every combination of the seven booleans that can move it, and the
-/// state it lands in is always one of the nine -- there is nowhere else to go.
-///
-/// The half that makes this worth writing is the control: on the same sweep the FIXED class
-/// does reach `Return2Base`, so "assault never goes home" is a difference and not a tautology
-/// about a smaller enum.
+/// **Возврата на пост нет, доказано перебором, а не утверждением.** Каждое из девяти состояний гонится через каждую комбинацию семи булевых, способных его сдвинуть, и состояние, в которое оно попадает, всегда одно из девяти: деваться больше некуда. Контроль: на том же переборе ФИКСИРОВАННЫЙ класс до `Return2Base` доходит, так что «штурмовой не идёт домой» — различие, а не тавтология про меньший enum.
 #[test]
 fn nothing_in_the_assault_class_ever_walks_back_to_a_post() {
     let mut fixed_ever_went_home = false;
@@ -1007,8 +969,7 @@ fn nothing_in_the_assault_class_ever_walks_back_to_a_post() {
     );
 }
 
-/// Trigger one: "в меня стреляли". Alone, it takes a standing assault body into the chase --
-/// and the same input leaves a fixed body counting its idle turns.
+/// Триггер один: «в меня стреляли». Один он уводит стоящее штурмовое тело в погоню, а тот же вход оставляет фиксированное считать простой.
 #[test]
 fn being_shot_at_starts_a_chase_that_a_fixed_body_never_starts() {
     let shot_at = inputs(|i| {
@@ -1024,7 +985,7 @@ fn being_shot_at_starts_a_chase_that_a_fixed_body_never_starts() {
     assert_eq!(assault.state(), AssaultState::Pursuit);
     assert_eq!(assault.last_trigger(), Some(PursuitTrigger::ShotAt));
     assert_eq!(assault.phase(), TurnPhase::Working, "the turn goes ON");
-    // `sub_5A5230` writes `*(this+44) = 0` on the way out, so the idle count starts over.
+    // `sub_5A5230` пишет `*(this+44) = 0` на выходе, так что счёт простоя начинается заново.
     assert_eq!(assault.retries(), 0);
 
     let mut fixed = LeafNode::new();
@@ -1037,8 +998,7 @@ fn being_shot_at_starts_a_chase_that_a_fixed_body_never_starts() {
     assert_eq!(fixed.retries(), 1, "it just counts another idle turn");
 }
 
-/// Trigger two: "мне сообщили о враге". Same destination, different flag, and it must be
-/// distinguishable from trigger one -- the two read different fields and chase different cells.
+/// Триггер два: «мне сообщили о враге». То же назначение, другой флаг, и от первого он обязан отличаться: они читают разные поля и гонятся за разными клетками.
 #[test]
 fn a_report_from_an_ally_starts_a_chase_of_its_own() {
     let told = inputs(|i| {
@@ -1064,8 +1024,7 @@ fn a_report_from_an_ally_starts_a_chase_of_its_own() {
     assert_eq!(fixed.state(), State::Base);
 }
 
-/// The engine's order: `sub_5A5230` is called first, and its `return 1` leaves the handler
-/// before `sub_5A5000` is ever reached. With both flags up, the SHOT wins.
+/// Порядок движка: `sub_5A5230` зовётся первой, и её `return 1` покидает обработчик, не дойдя до `sub_5A5000`. С обоими флагами побеждает ВЫСТРЕЛ.
 #[test]
 fn the_shot_trigger_is_tested_before_the_report() {
     let both = inputs(|i| {
@@ -1082,8 +1041,7 @@ fn the_shot_trigger_is_tested_before_the_report() {
     assert_ne!(node.last_trigger(), Some(PursuitTrigger::Reported));
 }
 
-/// Both triggers are consulted from the SWEEP too, and they abandon it -- a fixed body on the
-/// same inputs turns another leg instead.
+/// Оба триггера спрашиваются и из ОБЗОРА, и они его бросают; фиксированное тело на тех же входах делает ещё одно плечо.
 #[test]
 fn a_trigger_abandons_the_sweep_where_a_fixed_body_carries_on_turning() {
     for (flag, expected) in [
@@ -1118,11 +1076,7 @@ fn a_trigger_abandons_the_sweep_where_a_fixed_body_carries_on_turning() {
     }
 }
 
-/// The idle counter, both sides of the boundary and against the other class.
-///
-/// `[0x697c40]` is `2` and `[0x697c28]` is `3`: an assault body stands still for exactly ONE
-/// turn and sweeps on the SECOND, a fixed body for two and sweeps on the third. A mutant that
-/// copies either constant into the other class fails on the very first assertion it reaches.
+/// Счётчик простоя с обеих сторон границы и против другого класса. `[0x697c40]` равно `2`, `[0x697c28]` равно `3`: штурмовое тело стоит ровно ОДИН ход и обозревает на ВТОРОМ, фиксированное два и обозревает на третьем. Мутант, копирующий любую константу в другой класс, падает на первом достигнутом утверждении.
 #[test]
 fn an_assault_body_sweeps_one_turn_earlier_than_a_fixed_one() {
     assert_eq!(ASSAULT_RETRY_LIMIT, 2);
@@ -1150,8 +1104,7 @@ fn an_assault_body_sweeps_one_turn_earlier_than_a_fixed_one() {
     assert_eq!(assault.retries(), 0, "the counter is cleared on the way in");
     assert!(!second.turn_spent, "the sweep turn goes on (phase = 2)");
 
-    // The control: two idle turns for the fixed body, and it is still standing there on the
-    // turn the assault body has already started sweeping.
+    // Контроль: два хода простоя у фиксированного, и оно всё ещё стоит в ход, когда штурмовое уже обозревает.
     let mut fixed = LeafNode::new();
     fixed.tick(&ins);
     fixed.tick(&ins);
@@ -1165,9 +1118,7 @@ fn an_assault_body_sweeps_one_turn_earlier_than_a_fixed_one() {
     assert_eq!(fixed.state(), State::LookRound, "and sweeps on turn 3");
 }
 
-/// "Подойдем поближе": with a target it cannot shoot at, an assault body KEEPS ITS TURN and
-/// closes in. The fixed body handed the same interrupt spends the turn where it stands, which
-/// is what its own branch does -- it has no routing call at all.
+/// «Подойдем поближе»: с целью, в которую нельзя стрелять, штурмовое тело СОХРАНЯЕТ ХОД и сближается. Фиксированное, получив то же прерывание, тратит ход на месте: собственная ветка маршрутизации не содержит вовсе.
 #[test]
 fn no_line_of_fire_closes_the_distance_instead_of_ending_the_turn() {
     let ins = inputs(|i| {
@@ -1185,7 +1136,7 @@ fn no_line_of_fire_closes_the_distance_instead_of_ending_the_turn() {
     assault.set_state(AssaultState::Attack);
     let ticked = assault.tick(&ins);
     assert_eq!(assault.state(), AssaultState::Attack);
-    // `*(this+12) = 2` -- working, which is precisely NOT played out.
+    // `*(this+12) = 2`: работает, то есть как раз НЕ доиграно.
     assert_eq!(assault.phase(), TurnPhase::Working);
     assert_ne!(assault.phase(), TurnPhase::Spent);
     assert!(
@@ -1204,7 +1155,7 @@ fn no_line_of_fire_closes_the_distance_instead_of_ending_the_turn() {
     assert_eq!(fixed_ticked.fraction, 1.0);
 }
 
-/// ...and with no route to walk, the same branch gives the turn up rather than inventing one.
+/// ...а без маршрута та же ветка отдаёт ход, а не выдумывает его.
 #[test]
 fn no_line_of_fire_and_no_route_ends_the_turn() {
     let mut node = AssaultNode::new();
@@ -1222,7 +1173,7 @@ fn no_line_of_fire_and_no_route_ends_the_turn() {
     assert_eq!(node.state(), AssaultState::Attack);
 }
 
-/// `thinkPursuit`, every branch, with the exact state and phase each one writes.
+/// `thinkPursuit`, каждая ветка, с точным состоянием и фазой, которые она пишет.
 #[test]
 fn think_pursuit_takes_each_of_its_four_exits() {
     let base = |f: fn(&mut Inputs)| {
@@ -1234,7 +1185,7 @@ fn think_pursuit_takes_each_of_its_four_exits() {
         })
     };
 
-    // 1. "я увидел врага!" -- straight into the attack, remembering where it stood.
+    // 1. «я увидел врага!»: прямо в атаку, запомнив, где стоял.
     let mut seen = AssaultNode::new();
     seen.set_state(AssaultState::Pursuit);
     seen.set_remembered_enemy(Some(5));
@@ -1244,7 +1195,7 @@ fn think_pursuit_takes_each_of_its_four_exits() {
     }));
     assert_eq!(seen.state(), AssaultState::Attack);
 
-    // 2. "не хватило мувпоинтов" -- the turn ends, the chase does not.
+    // 2. «не хватило мувпоинтов»: ход кончен, погоня нет.
     let mut spent = AssaultNode::new();
     spent.set_state(AssaultState::Pursuit);
     spent.set_remembered_enemy(Some(5));
@@ -1259,7 +1210,7 @@ fn think_pursuit_takes_each_of_its_four_exits() {
     );
     assert_eq!(spent.remembered_enemy(), Some(5));
 
-    // 3. "никого не догнал - переход стационарное состояние" -- state 0, ON THE SPOT.
+    // 3. «никого не догнал - переход стационарное состояние»: состояние 0, НА МЕСТЕ.
     let mut caught_nobody = AssaultNode::new();
     caught_nobody.set_state(AssaultState::Pursuit);
     caught_nobody.set_remembered_enemy(Some(5));
@@ -1271,7 +1222,7 @@ fn think_pursuit_takes_each_of_its_four_exits() {
         "giving up must actually leave the chase"
     );
 
-    // 4. "идем в заданную точку" -- still walking, still chasing.
+    // 4. «идем в заданную точку»: всё ещё идёт, всё ещё гонится.
     let mut walking = AssaultNode::new();
     walking.set_state(AssaultState::Pursuit);
     walking.set_remembered_enemy(Some(5));
@@ -1281,8 +1232,7 @@ fn think_pursuit_takes_each_of_its_four_exits() {
     assert_eq!(walking.remembered_enemy(), Some(5));
 }
 
-/// The engine's re-dispatch: an unreachable chase cell is dropped and the handler returns TRUE,
-/// so the SAME frame reads "arrived" and gives up. Two dispatches, one frame.
+/// Перенаправление движка: недостижимая клетка погони сбрасывается, и обработчик возвращает TRUE, так что ТОТ ЖЕ кадр читает «прибыл» и сдаётся: два диспетча, один кадр.
 #[test]
 fn an_unreachable_chase_gives_up_in_the_same_frame() {
     let mut node = AssaultNode::new();
@@ -1299,11 +1249,10 @@ fn an_unreachable_chase_gives_up_in_the_same_frame() {
     assert_eq!(node.remembered_enemy(), None);
 }
 
-/// State `8` writes `state = 0` BEFORE it looks at the interrupt code -- the correction the
-/// instruction stream forced on the recon note, which showed only the phase write.
+/// Состояние `8` пишет `state = 0` ДО взгляда на код прерывания: поправка, которую навязал поток инструкций заметке разведки, показывавшей лишь запись фазы.
 #[test]
 fn the_interrupt_state_resets_first_and_reads_the_code_after() {
-    // Code 0: state reset, and the handler re-dispatches (`mov al, 1`).
+    // Код 0: сброс состояния, и обработчик перенаправляется (`mov al, 1`).
     let mut clean = AssaultNode::new();
     clean.set_state(AssaultState::Interrupted);
     let ticked = clean.tick(&inputs(|i| {
@@ -1316,7 +1265,7 @@ fn the_interrupt_state_resets_first_and_reads_the_code_after() {
     assert_ne!(clean.state(), AssaultState::Interrupted);
     assert!(ticked.steps >= 2, "code 0 re-dispatches");
 
-    // Code 7: state reset ALL THE SAME, then phase = 3 and the frame stops.
+    // Код 7: сброс состояния ВСЁ РАВНО, затем phase = 3 и кадр останавливается.
     let mut out_of_points = AssaultNode::new();
     out_of_points.set_state(AssaultState::Interrupted);
     let ticked = out_of_points.tick(&inputs(|i| {
@@ -1334,10 +1283,7 @@ fn the_interrupt_state_resets_first_and_reads_the_code_after() {
     assert!(ticked.turn_spent);
 }
 
-/// Код 0 разгружает очередь игнора ПО ОДНОМУ за раз
-/// (`0x5a743c`..`0x5a745d`: pop головы `+120`, затем `mov al, 1` — re-dispatch).
-/// `std::set` движка отдаёт наименьший ключ; список порта хранит порядок добавления,
-/// поэтому голова — раньше всех добавленный.
+/// Код 0 разгружает очередь игнора ПО ОДНОМУ за раз (`0x5a743c`..`0x5a745d`: pop головы `+120`, затем `mov al, 1`: перенаправление). `std::set` движка отдаёт наименьший ключ; список порта хранит порядок добавления, поэтому голова — добавленный раньше всех.
 #[test]
 fn the_interrupt_cleanup_pops_one_ignored_target_per_code_zero() {
     let mut node = AssaultNode::new();
@@ -1374,7 +1320,7 @@ fn the_interrupt_cleanup_pops_one_ignored_target_per_code_zero() {
     }));
     assert_eq!(keeps.ignored_targets(), &[11], "code 7 never pops");
 
-    // Код 1 — тоже только re-dispatch, без разгрузки.
+    // Код 1 тоже только перенаправление, без разгрузки.
     let mut keeps_too = AssaultNode::new();
     keeps_too.set_state(AssaultState::Interrupted);
     keeps_too.push_ignored(11);
@@ -1387,8 +1333,7 @@ fn the_interrupt_cleanup_pops_one_ignored_target_per_code_zero() {
     assert_eq!(keeps_too.ignored_targets(), &[11]);
 }
 
-/// State `7` lands in `thinkFixed`, which is state `0`. Fixed's equivalent branch lands in ITS
-/// state `3`, and that is `thinkReturn2Base` -- the difference is the whole point.
+/// Состояние `7` приходит в `thinkFixed`, то есть состояние `0`. Аналогичная ветка фиксированного приходит в ЕГО состояние `3`, `thinkReturn2Base`: в этом вся разница.
 #[test]
 fn the_wait_state_returns_to_thinkfixed_and_not_to_a_post() {
     let mut node = AssaultNode::new();
@@ -1411,7 +1356,7 @@ fn the_wait_state_returns_to_thinkfixed_and_not_to_a_post() {
     }));
     assert_eq!(still_waiting.state(), AssaultState::WaitMove);
 
-    // The fixed class on the same branch goes home instead.
+    // Фиксированный класс на той же ветке идёт домой.
     let mut fixed = LeafNode::new();
     fixed.set_state(State::KitTake);
     fixed.tick(&inputs(|i| {
@@ -1422,8 +1367,7 @@ fn the_wait_state_returns_to_thinkfixed_and_not_to_a_post() {
     assert_eq!(fixed.state(), State::Return2Base);
 }
 
-/// State `6` is `xor al, al; ret 4`. It does nothing, it never leaves, and it must not grow a
-/// transition -- there is nothing in the original to grow one from.
+/// Состояние `6` — `xor al, al; ret 4`: ничего не делает, никогда не выходит и не должно обрасти переходом: в оригинале не из чего.
 #[test]
 fn the_stopped_state_does_nothing_whatever_it_is_asked() {
     for bits in 0_u32..64 {
@@ -1444,14 +1388,10 @@ fn the_stopped_state_does_nothing_whatever_it_is_asked() {
     }
 }
 
-/// `thinkWeaponSearch` (`sub_5A7480`) never writes `state` itself: the only way out of it is the
-/// shared pickup helper `sub_5A4980`, and every other branch decides the PHASE and stays.
-///
-/// Replaces the old "these two bodies were not read, so they must not move" test -- the second
-/// recon pass read both, and this is what it read.
+/// `thinkWeaponSearch` (`sub_5A7480`) сам `state` не пишет: единственный выход — общий помощник подбора `sub_5A4980`, а каждая другая ветка решает ФАЗУ и остаётся. Заменяет прежний тест «эти два тела не читали, поэтому не двигаются»: второй проход разведки прочитал оба.
 #[test]
 fn weapon_search_only_ever_leaves_through_the_pickup_helper() {
-    // Standing on the remembered cell with nothing to pick up: the turn is given up, in state 3.
+    // Стоит на запомненной клетке, подбирать нечего: ход отдан, в состоянии 3.
     let mut stuck = AssaultNode::new();
     stuck.set_state(AssaultState::WeaponSearch);
     stuck.set_remembered_enemy(Some(7));
@@ -1464,7 +1404,7 @@ fn weapon_search_only_ever_leaves_through_the_pickup_helper() {
     assert_eq!(stuck.state(), AssaultState::WeaponSearch);
     assert!(ticked.turn_spent, "phase = 3 ends the turn on the spot");
 
-    // ...and with the helper answering, THAT is the move to state 4.
+    // ...а когда помощник отвечает, ЭТО и есть переход в состояние 4.
     let mut took = AssaultNode::new();
     took.set_state(AssaultState::WeaponSearch);
     took.set_remembered_enemy(Some(7));
@@ -1476,8 +1416,7 @@ fn weapon_search_only_ever_leaves_through_the_pickup_helper() {
     }));
     assert_eq!(took.state(), AssaultState::WeaponTake);
 
-    // No cell to walk to at all -> the same "give the turn up", still in state 3. This is what
-    // an unarmed assault body does in this port every turn, because nothing offers it a cell.
+    // Клетки для ходьбы нет вовсе: то же «отдать ход», всё ещё в состоянии 3; так безоружное штурмовое тело ведёт себя у порта каждый ход, потому что ничто не предлагает ему клетку.
     let mut nowhere = AssaultNode::new();
     nowhere.set_state(AssaultState::WeaponSearch);
     let ticked = nowhere.tick(&inputs(|i| {
@@ -1487,7 +1426,7 @@ fn weapon_search_only_ever_leaves_through_the_pickup_helper() {
     assert_eq!(nowhere.state(), AssaultState::WeaponSearch);
     assert!(ticked.turn_spent);
 
-    // A cell and a route -> the walk is queued and the turn goes ON (phase = 2).
+    // Клетка и маршрут: ходьба поставлена, ход идёт ДАЛЬШЕ (phase = 2).
     let mut walking = AssaultNode::new();
     walking.set_state(AssaultState::WeaponSearch);
     walking.set_remembered_enemy(Some(7));
@@ -1499,9 +1438,7 @@ fn weapon_search_only_ever_leaves_through_the_pickup_helper() {
     assert_eq!(walking.state(), AssaultState::WeaponSearch);
     assert!(!ticked.turn_spent, "phase = 2 keeps the turn open");
 
-    // An empty route re-dispatches the SAME handler (the engine's `ret = 1`), which is why the
-    // frame takes more than one step -- and it must terminate on the pass after, because that
-    // one reads "no cell" and gives the turn up.
+    // Пустой маршрут перенаправляет ТОТ ЖЕ обработчик (`ret = 1` движка), поэтому кадр делает больше одного шага; и он обязан завершиться на проходе после, потому что тот читает «клетки нет» и отдаёт ход.
     let mut blocked = AssaultNode::new();
     blocked.set_state(AssaultState::WeaponSearch);
     blocked.set_remembered_enemy(Some(7));
@@ -1518,11 +1455,10 @@ fn weapon_search_only_ever_leaves_through_the_pickup_helper() {
     assert!(ticked.turn_spent, "and the pass after it ends the turn");
 }
 
-/// `thinkWeaponTake` (`sub_5A7860`) always returns `0` and has exactly ONE exit -- `state = 0`.
-/// There is no walk home for it to take, which is the whole point of the class.
+/// `thinkWeaponTake` (`sub_5A7860`) всегда возвращает `0` и имеет ровно ОДИН выход: `state = 0`. Домой ему идти нельзя: в этом смысл класса.
 #[test]
 fn weapon_take_always_ends_in_thinkfixed_and_never_at_a_post() {
-    // Took it.
+    // Взял.
     let mut took = AssaultNode::new();
     took.set_state(AssaultState::WeaponTake);
     let ticked = took.tick(&inputs(|i| {
@@ -1533,7 +1469,7 @@ fn weapon_take_always_ends_in_thinkfixed_and_never_at_a_post() {
     assert_eq!(took.state(), AssaultState::Fixed);
     assert_eq!(ticked.steps, 1, "the handler never re-dispatches");
 
-    // Did not arrive, and nothing to take -> back to thinkFixed anyway, with the turn open.
+    // Не прибыл, и брать нечего: всё равно обратно в thinkFixed, ход открыт.
     let mut missed = AssaultNode::new();
     missed.set_state(AssaultState::WeaponTake);
     missed.set_remembered_enemy(Some(7));
@@ -1544,7 +1480,7 @@ fn weapon_take_always_ends_in_thinkfixed_and_never_at_a_post() {
     }));
     assert_eq!(missed.state(), AssaultState::Fixed);
 
-    // Out of move points -> the turn ends where the body stands, and the state does NOT move.
+    // Очки хода кончились: ход кончается там, где тело стоит, и состояние НЕ двигается.
     let mut spent = AssaultNode::new();
     spent.set_state(AssaultState::WeaponTake);
     let ticked = spent.tick(&inputs(|i| {
@@ -1556,11 +1492,7 @@ fn weapon_take_always_ends_in_thinkfixed_and_never_at_a_post() {
     assert!(ticked.turn_spent);
 }
 
-/// Vtable slots 7 and 8 are the SAME two functions for both classes (`0x5A4B90` / `0x59CE60`),
-/// so both leaves have them and both answer the same way.
-///
-/// `docs/audit/recon-assault-node.md` §1 called state `6` dead code; the second pass found the
-/// two slots in `vtables.tsv` and refuted it. This test is that refutation.
+/// Слоты 7 и 8 vtable — ТЕ ЖЕ две функции у обоих классов (`0x5A4B90` / `0x59CE60`), поэтому оба листа их имеют и отвечают одинаково. `docs/audit/recon-assault-node.md` §1 назвал состояние `6` мёртвым кодом; второй проход нашёл два слота в `vtables.tsv` и опроверг; этот тест и есть опровержение.
 #[test]
 fn slot_eight_switches_either_class_off_and_slot_seven_says_so() {
     let mut assault = AssaultNode::new();
@@ -1568,7 +1500,7 @@ fn slot_eight_switches_either_class_off_and_slot_seven_says_so() {
     assault.stop();
     assert_eq!(assault.state(), AssaultState::Stopped, "state = 6");
     assert!(assault.is_stopped(false));
-    // `*(this+4) == 0` is the second term: a node with an activity still playing is NOT stopped.
+    // `*(this+4) == 0` — второй член: узел с играющей активностью НЕ остановлен.
     assert!(!assault.is_stopped(true));
 
     let mut fixed = LeafNode::new();
@@ -1578,8 +1510,7 @@ fn slot_eight_switches_either_class_off_and_slot_seven_says_so() {
     assert!(fixed.is_stopped(false));
     assert!(!fixed.is_stopped(true));
 
-    // ...and a stopped FIXED leaf thinks no further, whatever it is asked -- `sub_59CCE0` has no
-    // `case 6`, so the value falls into its default arm and leaves the loop.
+    // ...а остановленный ФИКСИРОВАННЫЙ лист дальше не думает, что бы у него ни спросили: у `sub_59CCE0` нет `case 6`, значение падает в ветку по умолчанию и выходит из цикла.
     for bits in 0_u32..32 {
         let mut node = LeafNode::new();
         node.stop();
@@ -1597,12 +1528,7 @@ fn slot_eight_switches_either_class_off_and_slot_seven_says_so() {
     }
 }
 
-/// The engine's own fall-through, pinned so nobody "fixes" it: a body that spots somebody while
-/// standing where it wants to stand sets state `2` and then KEEPS THINKING, so a shot arriving
-/// in the same frame sends it chasing the shooter instead.
-///
-/// `0x5a680a jne` is the only exit from that branch, and this port never takes it (no hex
-/// comparator, so `repositioning` is never true).
+/// Собственное проваливание движка, закреплённое, чтобы никто его не «починил»: тело, заметившее кого-то, стоя там, где хочет стоять, ставит состояние `2` и ПРОДОЛЖАЕТ ДУМАТЬ, так что выстрел, пришедший в тот же кадр, отправляет его за стрелком. `0x5a680a jne` — единственный выход из ветки, и порт его не берёт (компаратора клеток нет, `repositioning` никогда не истинно).
 #[test]
 fn spotting_an_enemy_does_not_stop_thinkfixed_thinking() {
     let seen_and_shot = inputs(|i| {
@@ -1631,11 +1557,10 @@ fn spotting_an_enemy_does_not_stop_thinkfixed_thinking() {
     assert_ne!(repositioning.state(), AssaultState::Pursuit);
 }
 
-/// A grenade alone arms an assault body: the engine's test is "no assault weapon AND no
-/// grenade", not "no weapon".
+/// Одна граната вооружает штурмовое тело: тест движка «нет штурмового оружия И нет гранаты», а не «нет оружия».
 #[test]
 fn the_two_gates_of_the_assault_class_match_the_fixed_ones_where_they_should() {
-    // Unarmed person -> weapon hunt (slot 3 of THIS class).
+    // Безоружная персона: охота за оружием (слот 3 ЭТОГО класса).
     let mut person = AssaultNode::new();
     person.tick(&inputs(|i| {
         i.in_combat = true;
@@ -1644,7 +1569,7 @@ fn the_two_gates_of_the_assault_class_match_the_fixed_ones_where_they_should() {
     }));
     assert_eq!(person.state(), AssaultState::WeaponSearch);
 
-    // Unarmed VEHICLE -> no weapon-search state exists for a tech class.
+    // Безоружная ТЕХНИКА: состояния поиска оружия у класса техники нет.
     let mut vehicle = AssaultNode::new();
     vehicle.tick(&inputs(|i| {
         i.in_combat = true;
@@ -1656,8 +1581,7 @@ fn the_two_gates_of_the_assault_class_match_the_fixed_ones_where_they_should() {
     assert_eq!(vehicle.state(), AssaultState::Fixed);
 }
 
-/// Both gates of the dispatcher, and the fraction, behave exactly as the fixed class's do --
-/// `sub_5A4560` and `sub_59CCE0` share that shell verbatim.
+/// Оба гейта диспетчера и доля ведут себя ровно как у фиксированного класса: `sub_5A4560` и `sub_59CCE0` делят эту оболочку дословно.
 #[test]
 fn the_assault_dispatcher_keeps_the_shared_gates() {
     let mut busy = AssaultNode::new();
@@ -1688,7 +1612,7 @@ fn the_assault_dispatcher_keeps_the_shared_gates() {
     );
 }
 
-/// The sweep is three legs and ends in `thinkFixed`, counted exactly.
+/// Обзор — три плеча и кончается в `thinkFixed`, счёт точный.
 #[test]
 fn the_assault_sweep_runs_three_legs_and_ends_in_thinkfixed() {
     let ins = inputs(|i| {
@@ -1715,11 +1639,7 @@ fn the_assault_sweep_runs_three_legs_and_ends_in_thinkfixed() {
     );
 }
 
-// `sub_530FD0`, половина маршрута ---------------------------------------
-
-/// Приёмка аудита §2.2: пути длиной 1..5 — оставшиеся клетки и направление. Путь задан в
-/// портовом движковом порядке (первый шаг — сосед тела, последний — цель); остаётся
-/// ближняя к телу половина `ceil(n/2)`, направление — к цели.
+/// Пути длиной 1..5: оставшиеся клетки и направление. Путь задан в портовом движковом порядке (первый шаг — сосед тела, последний — цель); остаётся ближняя к телу половина `ceil(n/2)`, направление к цели (`sub_530FD0`, половина маршрута).
 #[test]
 fn half_route_keeps_the_near_ceil_half_for_paths_of_one_to_five() {
     let route: Vec<usize> = vec![11, 12, 13, 14, 15];
@@ -1750,8 +1670,7 @@ fn half_route_keeps_the_near_ceil_half_for_paths_of_one_to_five() {
     );
 }
 
-/// НЕ `resize(floor(n/2))` — опровергнутое аудитом чтение оставило бы ПОЛОВИНУ С ДРУГОЙ
-/// стороны (дальнюю) на нечётных длинах: n=3 дало бы [11] вместо [11,12].
+/// НЕ `resize(floor(n/2))`: опровергнутое чтение оставило бы ПОЛОВИНУ С ДРУГОЙ стороны (дальнюю) на нечётных длинах: n=3 дало бы [11] вместо [11,12].
 #[test]
 fn half_route_is_not_a_floor_resize() {
     let route: Vec<usize> = vec![11, 12, 13];
@@ -1759,11 +1678,7 @@ fn half_route_is_not_a_floor_resize() {
     assert_eq!(half_route(&route), vec![11, 12]);
 }
 
-// -- M12: the `*HexComparator` pipeline ------------------------------------------------
-
-/// The scan is HALF-OPEN: it reaches `cx + r - 1` and never `cx + r`, while it does reach
-/// `cx - r`. Pinned on both sides of both ends, because a symmetric `..=` disc is the obvious
-/// thing to write and produces a set that differs only at the rim.
+/// Скан ПОЛУОТКРЫТЫЙ: достигает `cx + r - 1` и никогда `cx + r`, но достигает `cx - r`. Закреплено с обеих сторон обоих концов, потому что симметричный диск `..=` — очевидное, что пишут, и даёт набор, отличающийся только на кромке.
 #[test]
 fn the_candidate_disc_is_lopsided_by_one_cell_on_the_high_side() {
     let cells = candidate_disc((20, 20), 10, 57, 77);
@@ -1775,34 +1690,27 @@ fn the_candidate_disc_is_lopsided_by_one_cell_on_the_high_side() {
     assert!(!cells.contains(&(20, 30)), "cy + r must be OUT");
 }
 
-/// A DISC, not the square the loops scan -- and a disc drawn with a TRUNCATED root, which is a
-/// whole cell fatter than the obvious `sqrt(..) <= r`.
-///
-/// The last two assertions are the P1-17 correction (`0x5B481F cvttss2si`): a cell whose true
-/// distance is `10.8` truncates to `10` and IS admitted, where the port used to drop it. Pinned
-/// in both directions so a "tidy-up" back to a float compare fails here rather than in a live
-/// run.
+/// ДИСК, а не квадрат, который сканируют циклы, и диск с УСЕЧЁННЫМ корнем, на целую клетку толще очевидного `sqrt(..) <= r`. Последние два утверждения — поправка (`0x5B481F cvttss2si`): клетка с истинным расстоянием `10.8` усекается до `10` и ПРИНИМАЕТСЯ, а порт её раньше отбрасывал; закреплено в обе стороны, чтобы возврат к сравнению float падал здесь, а не в живом прогоне.
 #[test]
 fn the_candidate_disc_rejects_the_corners_of_its_own_scan_square() {
     let cells = candidate_disc((20, 20), 10, 57, 77);
-    // sqrt(2)*10 = 14.14, truncated 14 > 10.
+    // sqrt(2)*10 = 14.14, усечено 14 > 10.
     assert!(!cells.contains(&(29, 29)));
-    // sqrt(6^2 + 8^2) = 10 exactly.
+    // sqrt(6^2 + 8^2) = 10 ровно.
     assert!(cells.contains(&(26, 28)));
-    // sqrt(6^2 + 9^2) = 10.81, truncated 10 -- IN, and only because of the truncation.
+    // sqrt(6^2 + 9^2) = 10.81, усечено 10: ВНУТРИ, и только из-за усечения.
     assert!(cells.contains(&(26, 29)));
-    // sqrt(6^2 + 10^2) = 11.66, truncated 11 -- out. The fat rim is one cell wide, not two.
+    // sqrt(6^2 + 10^2) = 11.66, усечено 11: вне. Толстая кромка в одну клетку, не две.
     assert!(!cells.contains(&(26, 30)));
 }
 
-/// The disc is clipped by the map, and a centre near the rim simply yields fewer cells --
-/// there is no wrap and no clamp-to-edge.
+/// Диск обрезается картой, и центр у кромки просто даёт меньше клеток: ни заворота, ни зажима к краю.
 #[test]
 fn the_candidate_disc_is_clipped_by_the_map_bounds() {
     let cells = candidate_disc((1, 1), 10, 57, 77);
     assert!(cells.iter().all(|&(x, y)| x < 57 && y < 77));
     assert!(cells.contains(&(0, 0)));
-    // Exactly the in-bounds half of the disc, counted by hand against the same rule.
+    // Ровно половина диска внутри границ, посчитанная вручную по тому же правилу.
     let expected = (-10_i32..10)
         .flat_map(|dx| (-10_i32..10).map(move |dy| (dx, dy)))
         .filter(|&(dx, dy)| {
@@ -1816,18 +1724,14 @@ fn the_candidate_disc_is_clipped_by_the_map_bounds() {
     assert_eq!(cells.len(), expected);
 }
 
-/// A radius of zero yields nothing at all: the half-open scan `cx..cx` is empty. The engine's
-/// own answer, and the reason this is asserted is that a `..=` port would return one cell.
+/// Нулевой радиус не даёт ничего: полуоткрытый скан `cx..cx` пуст. Собственный ответ движка; утверждается, потому что порт с `..=` вернул бы одну клетку.
 #[test]
 fn a_zero_radius_disc_is_empty_not_the_centre_cell() {
     assert!(candidate_disc((20, 20), 0, 57, 77).is_empty());
     assert!(candidate_disc((20, 20), -3, 57, 77).is_empty());
 }
 
-/// Приёмка аудита §2.3: точные таблицы r=1 и r=2. Обе совпадают со СВОИМ
-/// скан-квадратом — на таких радиусах усечённый `sqrt` ещё не выбрасывает углов
-/// (sqrt(2)=1.41 -> 1, sqrt(8)=2.83 -> 2), поэтому диск «толще» геометрического: это
-/// оригинальное свойство, а не баг порта. Порядок выдачи — скановый, x-major.
+/// Точные таблицы r=1 и r=2. Обе совпадают со СВОИМ скан-квадратом: на таких радиусах усечённый `sqrt` ещё не выбрасывает углов (sqrt(2)=1.41 -> 1, sqrt(8)=2.83 -> 2), поэтому диск «толще» геометрического: оригинальное свойство, а не баг порта. Порядок выдачи сканов, x-major.
 #[test]
 fn the_candidate_disc_exact_tables_for_radii_one_and_two() {
     assert_eq!(
@@ -1851,8 +1755,7 @@ fn the_candidate_disc_at_the_map_corner_is_one_cell() {
     assert_eq!(candidate_disc((0, 0), 1, 57, 77), vec![(0, 0)]);
 }
 
-/// `sub_5B48A0` keeps `candidates[0]` as its opening best and only swaps on a `true`. So a
-/// predicate that always refuses leaves the FIRST cell winning, not the last.
+/// `sub_5B48A0` держит `candidates[0]` начальным лучшим и меняет только по `true`: предикат, всегда отказывающий, оставляет побеждать ПЕРВУЮ клетку, а не последнюю.
 #[test]
 fn the_reducer_starts_from_the_first_candidate_and_swaps_only_on_true() {
     let cells = [1_u32, 2, 3, 4];
@@ -1862,9 +1765,7 @@ fn the_reducer_starts_from_the_first_candidate_and_swaps_only_on_true() {
     assert_eq!(pick_best(&cells, |c, b| c < b), Some(1));
 }
 
-/// An empty list has NO winner. The engine writes `(0, 0)`, which is a real cell on every
-/// shipped map -- returning it would walk bodies to the map corner, so this reports `None` and
-/// the caller decides.
+/// У пустого списка победителя НЕТ. Движок пишет `(0, 0)`, настоящую клетку на каждой карте, и её возврат погнал бы тела в угол карты; здесь `None`, решает вызывающий.
 #[test]
 fn the_reducer_reports_no_winner_for_an_empty_list() {
     let none: [u32; 0] = [];
@@ -1876,15 +1777,14 @@ fn the_reducer_reports_no_winner_for_an_empty_list() {
     );
 }
 
-/// The distance is PLANAR -- the third component of both points is never read. Asserted with
-/// an exact value, because "close enough" would pass for a 3-D distance too.
+/// Расстояние ПЛАНАРНОЕ: третья компонента обеих точек не читается. Утверждается точным значением, потому что «достаточно близко» прошло бы и для 3D.
 #[test]
 fn the_comparator_distance_ignores_height_entirely() {
     assert_eq!(plane_distance([0.0, 0.0], [3.0, 4.0]), 5.0);
     assert_eq!(plane_distance([1.0, 1.0], [1.0, 1.0]), 0.0);
 }
 
-/// `if (v4 > 1) --v4;` -- both sides of the boundary, and the two values it leaves alone.
+/// `if (v4 > 1) --v4;`: обе стороны границы и два значения, которые оно не трогает.
 #[test]
 fn the_range_loses_exactly_one_above_one_and_nothing_at_or_below_it() {
     assert_eq!(HexComparator::effective_range(0), 0);
@@ -1893,9 +1793,7 @@ fn the_range_loses_exactly_one_above_one_and_nothing_at_or_below_it() {
     assert_eq!(HexComparator::effective_range(20), 19);
 }
 
-/// An unloaded firearm rates ZERO, because the engine's `je` skips the whole sum. This is the
-/// engine's behaviour reproduced, not an omission -- so it is pinned with `assert_ne!` against
-/// the plausible alternative (falling back to the weapon's own range).
+/// Незаряженный огнестрел оценивается НУЛЁМ, потому что `je` движка пропускает всю сумму; поведение движка воспроизведено, а не пропуск, поэтому закреплено `assert_ne!` против правдоподобной альтернативы (откат к дальности самого оружия).
 #[test]
 fn an_unloaded_weapon_has_no_range_at_all() {
     assert_eq!(HexComparator::person_range(20, None), 0);
@@ -1907,11 +1805,10 @@ fn an_unloaded_weapon_has_no_range_at_all() {
     assert_eq!(HexComparator::person_range(20, Some(6)), 26);
 }
 
-/// The primary gate: a cell from which the target is within range beats one from which it is
-/// not, whichever way round the two are handed over.
+/// Первичный гейт: клетка, с которой цель в дальности, бьёт ту, с которой нет, в каком бы порядке их ни отдали.
 #[test]
 fn a_cell_in_weapon_range_of_the_target_beats_one_outside_it() {
-    // Owner at the origin, target ten units east, range 11 -> effective 10.
+    // Владелец в начале координат, цель в десяти единицах на восток, дальность 11 -> эффективная 10.
     let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 11);
     let inside = [5.0, 0.0]; // 5 from the target
     let outside = [-20.0, 0.0]; // 30 from the target
@@ -1919,9 +1816,7 @@ fn a_cell_in_weapon_range_of_the_target_beats_one_outside_it() {
     assert!(!comp.fixed_prefers(outside, inside));
 }
 
-/// The tie-break, and the whole reason the class exists: with BOTH cells able to shoot, the
-/// one nearer to where the body was standing wins. Reversed (`>` the other way) this test
-/// fails, which is the mutation that would turn a stationary guard into a patrol.
+/// Развязка, и вся причина существования класса: когда ОБЕ клетки могут стрелять, побеждает ближайшая к месту, где тело стояло. Обращение (`>` в другую сторону) валит тест: это мутация, превращающая стационарного стража в патруль.
 #[test]
 fn with_both_cells_in_range_the_one_nearer_the_owners_own_point_wins() {
     let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 21);
@@ -1931,9 +1826,7 @@ fn with_both_cells_in_range_the_one_nearer_the_owners_own_point_wins() {
     assert!(!comp.fixed_prefers(far_from_home, near_home));
 }
 
-/// With BOTH cells out of range the same tie-break runs -- the body does not creep toward the
-/// target when it cannot shoot from anywhere. `assert_ne!` against the "step toward the enemy"
-/// reading that the port used to implement.
+/// Когда ОБЕ клетки вне дальности, та же развязка: тело не подползает к цели, раз ни с одной клетки не может стрелять. `assert_ne!` против чтения «шаг к врагу», которое порт реализовывал.
 #[test]
 fn with_both_cells_out_of_range_it_still_prefers_the_one_nearer_home() {
     let comp = HexComparator::new([0.0, 0.0], [100.0, 0.0], 5);
@@ -1946,45 +1839,38 @@ fn with_both_cells_out_of_range_it_still_prefers_the_one_nearer_home() {
     );
 }
 
-/// A candidate at EXACTLY the effective range counts as able to shoot (`range >= dist`), and
-/// one a hair beyond does not. Both sides of the boundary.
+/// Кандидат ровно на эффективной дальности считается способным стрелять (`range >= dist`), а на волос дальше нет. Обе стороны границы.
 #[test]
 fn the_range_gate_admits_the_boundary_and_refuses_the_cell_past_it() {
-    // Owner and target on the same spot, range 11 -> effective 10.
+    // Владелец и цель в одной точке, дальность 11 -> эффективная 10.
     let comp = HexComparator::new([0.0, 0.0], [0.0, 0.0], 11);
     let at_limit = [10.0, 0.0];
     let past_limit = [10.001, 0.0];
-    // `at_limit` counts as able to shoot, so a cell a hair further out loses the primary gate
-    // outright -- not on the tie-break, which would have preferred it for being nearer home.
+    // `at_limit` считается способным стрелять, так что клетка на волос дальше проигрывает первичный гейт начисто, а не развязкой, которая предпочла бы её как более близкую к дому.
     assert!(!comp.fixed_prefers(past_limit, at_limit), "10.001 > 10.0");
     assert!(comp.fixed_prefers(at_limit, past_limit), "10.0 <= 10.0");
-    // ...and with BOTH past the limit the gate stops applying and the tie-break decides, which
-    // is the branch that would silently absorb an off-by-one in the gate.
+    // ...а с ОБЕИМИ за пределом гейт перестаёт применяться и решает развязка: ветка, молча поглотившая бы ошибку на единицу в гейте.
     let far = [40.0, 0.0];
     assert!(comp.fixed_prefers(past_limit, far));
 }
 
-/// The four kinds must reach four DIFFERENT bodies. If anyone ever wires one of them up by
-/// copying another, this fails: `owner` and `target` are placed so that the same pair of cells
-/// gets a different answer from each.
+/// Четыре вида должны доходить до четырёх РАЗНЫХ тел; если кто-то свяжет один копированием другого, падает здесь: `owner` и `target` расставлены так, что одна и та же пара клеток получает от каждого разный ответ.
 #[test]
 fn each_kind_dispatches_to_its_own_predicate() {
-    // Owner at the origin, target 12 away, a rifle that reaches from anywhere: both candidates
-    // are in range, so the range gate abstains and the tails decide.
+    // Владелец в начале координат, цель в 12, винтовка бьёт отовсюду: оба кандидата в дальности, гейт воздерживается, решают хвосты.
     let in_range = HexComparator::new([0.0, 0.0], [12.0, 0.0], 41);
     let (near_owner, far_from_owner) = ([1.0, 0.0], [8.0, 0.0]);
 
-    // Fixed keeps its post; Patrol is its exact mirror.
+    // Fixed держит пост; Patrol — его точное зеркало.
     assert!(in_range.prefers(HexComparatorKind::Fixed, near_owner, far_from_owner));
     assert!(!in_range.prefers(HexComparatorKind::Patrol, near_owner, far_from_owner));
     assert!(in_range.prefers(HexComparatorKind::Patrol, far_from_owner, near_owner));
 
-    // Assault does not look at the post at all: `far_from_owner` is 4.0 from the target, inside
-    // the 5.0 ring, and `near_owner` is 11.0, outside it -- so it answers the opposite of Fixed.
+    // Assault на пост не смотрит вовсе: `far_from_owner` в 4.0 от цели, внутри кольца 5.0, а `near_owner` в 11.0, вне него: отвечает обратное Fixed.
     assert!(!in_range.prefers(HexComparatorKind::Assault, near_owner, far_from_owner));
     assert!(in_range.prefers(HexComparatorKind::Assault, far_from_owner, near_owner));
 
-    // WalkingTech only parts company with Fixed when NOTHING is in range: then it closes in.
+    // WalkingTech расходится с Fixed только когда НИЧЕГО нет в дальности: тогда сближается.
     let out_of_range = HexComparator::new([0.0, 0.0], [20.0, 0.0], 2);
     let (near_owner, near_target) = ([1.0, 0.0], [15.0, 0.0]);
     assert!(out_of_range.prefers(HexComparatorKind::Fixed, near_owner, near_target));
@@ -1992,24 +1878,20 @@ fn each_kind_dispatches_to_its_own_predicate() {
     assert!(out_of_range.prefers(HexComparatorKind::WalkingTech, near_target, near_owner));
 }
 
-/// `PatrolHexComparator` (`sub_5B3C10`) prefers the cell FARTHER from the body's own point --
-/// the mirror of `fixed`, and the single most likely thing to get inverted while transcribing.
+/// `PatrolHexComparator` (`sub_5B3C10`) предпочитает клетку ДАЛЬШЕ от собственной точки тела: зеркало `fixed` и самое вероятное, что перевернётся при переписывании.
 #[test]
 fn the_patrol_comparator_walks_away_from_its_own_point() {
-    // Both candidates are inside weapon range of the target, so the first two gates abstain and
-    // the "both in range" tail decides against the OWNER point.
+    // Оба кандидата в дальности оружия по цели, первые два гейта воздерживаются, и решает хвост «оба в дальности» против точки ВЛАДЕЛЬЦА.
     let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 21);
     let (near_home, far_from_home) = ([1.0, 0.0], [8.0, 0.0]);
     assert!(comp.patrol_prefers(far_from_home, near_home));
     assert!(!comp.patrol_prefers(near_home, far_from_home));
-    // ...and `fixed`, on the very same inputs, answers the opposite. This is the assertion that
-    // fails if both were transcribed with the same operand order.
+    // ...а `fixed` на тех же входах отвечает обратное: утверждение, падающее, если оба переписаны с одним порядком операндов.
     assert!(comp.fixed_prefers(near_home, far_from_home));
     assert!(!comp.fixed_prefers(far_from_home, near_home));
 }
 
-/// `>=` and not `>`: an exact tie hands the win to the CANDIDATE, so with everything
-/// equidistant a patrol takes the LAST cell scanned where a fixed body keeps the FIRST.
+/// `>=`, а не `>`: точная ничья отдаёт победу КАНДИДАТУ, так что при равной удалённости патруль берёт ПОСЛЕДНЮЮ просканированную клетку, а фиксированное тело ПЕРВУЮ.
 #[test]
 fn the_patrol_comparator_breaks_an_exact_tie_towards_the_candidate() {
     let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 21);
@@ -2018,23 +1900,21 @@ fn the_patrol_comparator_breaks_an_exact_tie_towards_the_candidate() {
     assert!(!comp.fixed_prefers(a, b), "...and `>` says no");
 }
 
-/// Out of range, a patrol measures against the TARGET and still prefers the farther cell --
-/// the second of its two branches, which uses a different reference point from the first.
+/// Вне дальности патруль меряет против ЦЕЛИ и всё равно предпочитает дальнюю клетку: вторая из его двух веток, с другой опорной точкой.
 #[test]
 fn the_patrol_comparator_out_of_range_measures_to_the_target() {
-    // Range 1 puts both candidates out of range of a target 20 away.
+    // Дальность 1 ставит обоих кандидатов вне дальности цели в 20.
     let comp = HexComparator::new([0.0, 0.0], [20.0, 0.0], 2);
     let (near_target, far_from_target) = ([15.0, 0.0], [2.0, 0.0]);
     assert!(comp.patrol_prefers(far_from_target, near_target));
     assert!(!comp.patrol_prefers(near_target, far_from_target));
 }
 
-/// The gate is a PREFERENCE, not a filter -- a cell in range always beats a cell out of it, in
-/// every one of the four bodies, and that is why "no cell passed" cannot happen.
+/// Гейт — ПРЕДПОЧТЕНИЕ, не фильтр: клетка в дальности всегда бьёт клетку вне её во всех четырёх телах, поэтому «ни одна клетка не прошла» невозможно.
 #[test]
 fn every_comparator_puts_a_cell_in_range_above_one_out_of_range() {
     let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 6);
-    // 5.0 from the target (in range), against 10.0 from it (out of range).
+    // 5.0 от цели (в дальности) против 10.0 (вне).
     let (inside, outside) = ([5.0, 0.0], [0.0, 0.0]);
     for kind in [
         HexComparatorKind::Fixed,
@@ -2046,19 +1926,18 @@ fn every_comparator_puts_a_cell_in_range_above_one_out_of_range() {
     }
 }
 
-/// `WalkingTechHexComparator`'s third branch, the one `fixed` has not got: with NOTHING in
-/// range, walking armour closes on the target instead of hugging its own point.
+/// Третья ветка `WalkingTechHexComparator`, которой у `fixed` нет: когда НИЧЕГО нет в дальности, ходячая броня сближается с целью, а не жмётся к своей точке.
 #[test]
 fn walking_tech_closes_in_when_nothing_is_in_range() {
     let comp = HexComparator::new([0.0, 0.0], [20.0, 0.0], 2);
     let (near_target, near_owner) = ([15.0, 0.0], [1.0, 0.0]);
     assert!(comp.walking_tech_prefers(near_target, near_owner));
     assert!(!comp.walking_tech_prefers(near_owner, near_target));
-    // `fixed` on the same inputs does the opposite -- this is the whole difference.
+    // `fixed` на тех же входах делает обратное: в этом вся разница.
     assert!(comp.fixed_prefers(near_owner, near_target));
 }
 
-/// ...and with something in range it behaves exactly like `fixed`: nearer to its own point.
+/// ...а когда что-то в дальности, ведёт себя ровно как `fixed`: ближе к собственной точке.
 #[test]
 fn walking_tech_in_range_hugs_its_own_point_like_fixed() {
     let comp = HexComparator::new([0.0, 0.0], [10.0, 0.0], 21);
@@ -2067,28 +1946,26 @@ fn walking_tech_in_range_hugs_its_own_point_like_fixed() {
     assert!(!comp.walking_tech_prefers(far_from_home, near_home));
 }
 
-/// `AssaultHexComparator`'s tail is a STAND-OFF: the best cell is as close to `5.0` as it can
-/// get FROM BELOW. All three of its branches, on the ring the disassembly reads.
+/// Хвост `AssaultHexComparator` — ДИСТАНЦИЯ СТОЯНИЯ: лучшая клетка максимально близка к `5.0` СНИЗУ. Все три ветки, на кольце, которое читает дизассемблер.
 #[test]
 fn the_assault_tail_prefers_the_cell_just_inside_five() {
     let comp = HexComparator::new([0.0, 0.0], [0.0, 0.0], 0);
     let at = |d: f32| [d, 0.0];
 
-    // Both outside: come closer.
+    // Обе снаружи: ближе.
     assert!(comp.assault_standoff(at(6.0), at(9.0)));
     assert!(!comp.assault_standoff(at(9.0), at(6.0)));
-    // One of each: the one inside wins, however far inside it is.
+    // По одной: побеждает внутренняя, как бы глубоко ни была внутри.
     assert!(comp.assault_standoff(at(0.5), at(5.001)));
     assert!(!comp.assault_standoff(at(5.001), at(0.5)));
-    // Both inside: back off towards the ring.
+    // Обе внутри: отступить к кольцу.
     assert!(comp.assault_standoff(at(4.9), at(1.0)));
     assert!(!comp.assault_standoff(at(1.0), at(4.9)));
-    // The ring itself counts as inside -- `<= 5.0`, not `< 5.0`.
+    // Само кольцо считается внутри: `<= 5.0`, не `< 5.0`.
     assert!(comp.assault_standoff(at(5.0), at(5.001)));
 }
 
-/// The stand-off ignores the weapon range: it is the one predicate of the four whose tail never
-/// looks at `v4`. If the range ever leaks into it, this fails.
+/// Дистанция стояния игнорирует дальность оружия: единственный из четырёх предикат, чей хвост никогда не смотрит на `v4`; если дальность просочится, падает здесь.
 #[test]
 fn the_assault_tail_ignores_the_weapon_range() {
     let close = HexComparator::new([0.0, 0.0], [0.0, 0.0], 1);
@@ -2097,16 +1974,13 @@ fn the_assault_tail_ignores_the_weapon_range() {
     assert_eq!(close.assault_standoff(a, b), long.assault_standoff(a, b));
 }
 
-/// The `5.0` is the engine's own dword at `0x68B200`, and it is the SIDE of the comparison that
-/// carries it -- a cell exactly on the ring beats one a hair outside.
+/// `5.0` — собственный dword движка по `0x68B200`, и это СТОРОНА сравнения, которая его несёт: клетка ровно на кольце бьёт клетку на волос снаружи.
 #[test]
 fn the_standoff_constant_is_five() {
     assert_eq!(ASSAULT_STANDOFF, 5.0);
 }
 
-/// `FixedEnemyNode` swaps its OWN comparator between the two branches of `thinkBase`: the
-/// guard who spots you himself charges to the stand-off ring, the one told over the radio does
-/// not leave his post.
+/// `FixedEnemyNode` меняет СОБСТВЕННЫЙ компаратор между двумя ветками `thinkBase`: страж, заметивший вас САМ, идёт к кольцу стояния, а оповещённый по рации пост не покидает.
 #[test]
 fn a_stationary_guard_who_sees_you_himself_uses_the_assault_comparator() {
     assert_eq!(
@@ -2121,16 +1995,11 @@ fn a_stationary_guard_who_sees_you_himself_uses_the_assault_comparator() {
     );
 }
 
-/// The check recon itself asked for: a patrol and a stationary body standing the SAME
-/// distance from the SAME target, choosing out of the SAME candidate list, must walk apart.
-///
-/// This is the one failure a formula test cannot catch. If the predicate is not really plugged
-/// into the pipeline -- if both classes end up running the same `operator()` -- every unit test
-/// above still passes and both bodies pick the same cell.
+/// Проверка, о которой просила сама разведка: патруль и стационарное тело на ОДНОМ расстоянии от ОДНОЙ цели, выбирающие из ОДНОГО списка кандидатов, обязаны разойтись. Единственный сбой, который формульный тест не поймает: если предикат не воткнут в конвейер на деле (оба класса гонят один `operator()`),
+/// все юнит-тесты выше проходят, а оба тела выбирают одну клетку.
 #[test]
 fn a_patrol_and_a_stationary_body_choose_opposite_cells() {
-    // The body stands at the origin; the enemy is 12 away along +x. The candidates are the real
-    // pipeline's: a disc around the post, laid out on a unit grid.
+    // Тело в начале координат; враг в 12 по +x. Кандидаты настоящего конвейера: диск вокруг поста на единичной сетке.
     let owner = [0.0_f32, 0.0];
     let target = [12.0_f32, 0.0];
     let cells: Vec<[f32; 2]> = candidate_disc((10, 10), 6, 40, 40)
@@ -2139,8 +2008,7 @@ fn a_patrol_and_a_stationary_body_choose_opposite_cells() {
         .collect();
     assert!(cells.len() > 20, "the disc really has candidates in it");
 
-    // A rifle that reaches the enemy from anywhere in the disc, so the range gate abstains on
-    // every pair and the tie-break -- the part that differs -- is what decides.
+    // Винтовка бьёт врага отовсюду в диске, так что гейт дальности воздерживается на каждой паре, и решает развязка: то, что различается.
     let comp = HexComparator::new(owner, target, 41);
 
     let patrol = pick_best(&cells, |c, b| comp.prefers(HexComparatorKind::Patrol, c, b))
@@ -2163,29 +2031,22 @@ fn a_patrol_and_a_stationary_body_choose_opposite_cells() {
     );
 }
 
-// -- M12 (P1-17): the walking classes' candidate RADIUS ---------------------------------
-
-/// The `2*pi` sweep costs exactly `8` MP on the shipped data, and the assertion that matters is
-/// the second one: the IMAGE's own built-in threshold gives `5`, not `4` and not `8`. So a port
-/// that hardcoded "a full circle is 8 MP" would be recording a property of `unit_inv.txt`, not
-/// of the engine.
+/// Разворот на `2*pi` стоит ровно `8` MP на данных, и важно второе утверждение: собственный встроенный порог ОБРАЗА даёт `5`, не `4` и не `8`. Порт, зашивший «полный круг = 8 MP», записал бы свойство `unit_inv.txt`, а не движка.
 #[test]
 fn a_full_sweep_costs_eight_mp_on_shipped_data_and_five_on_the_images_own_default() {
     let shipped = 90.0_f32 * (std::f32::consts::PI / 360.0);
     assert_eq!(angle_mp(std::f32::consts::TAU, shipped), 8);
-    // `0x703F64`'s built-in `0x3FC90FDA`, one ULP BELOW f32 `pi/2`.
+    // Встроенное `0x3FC90FDA` по `0x703F64`, на ULP НИЖЕ f32 `pi/2`.
     let image_default = f32::from_bits(0x3FC9_0FDA);
     assert_eq!(angle_mp(std::f32::consts::TAU, image_default), 5);
-    // ...and the neighbouring exact `pi/2` would have given 4, which is what makes the ULP
-    // matter rather than being trivia.
+    // ...а соседний точный `pi/2` дал бы 4: поэтому ULP важен, а не мелочь.
     assert_eq!(
         angle_mp(std::f32::consts::TAU, std::f32::consts::FRAC_PI_2),
         4
     );
 }
 
-/// `sub_5B56C0`'s own three answers: `mp < 1` short-circuits before the divide, the division is
-/// signed and truncates toward zero, and a zero hex price does not fault.
+/// Три собственных ответа `sub_5B56C0`: `mp < 1` замыкается до деления, деление знаковое и усекает к нулю, нулевая цена гекса не падает.
 #[test]
 fn the_radius_is_a_signed_divide_with_the_engines_own_early_out() {
     assert_eq!(mp_radius_hexes(0, 4), 0);
@@ -2195,17 +2056,13 @@ fn the_radius_is_a_signed_divide_with_the_engines_own_early_out() {
     assert_eq!(mp_radius_hexes(40, 0), 0, "the original would `#DE` here");
 }
 
-/// **The regression this whole task exists to prevent**, at the arithmetic seam.
-///
-/// `h_house`'s body #4: `94` MP, `4` MP per hex, a `s_service` shot priced at `56`. Without the
-/// reserve it would get a radius of `23` hexes and walk out of the fight; with it the ladder
-/// buys a cheaper shot and lands on `5`.
+/// **Регрессия, ради предотвращения которой вся задача**, на арифметическом шве: тело #4 `h_house`: `94` MP, `4` MP на гекс, выстрел `s_service` ценой `56`. Без резерва радиус был бы `23` гекса, и тело вышло бы из боя; с ним лестница покупает более дешёвый выстрел и садится на `5`.
 #[test]
 fn the_reserve_is_what_keeps_a_patrolling_body_in_the_fight() {
     let naive = mp_radius_hexes(94, 4);
     assert_eq!(naive, 23, "this is the number that walked specops away");
 
-    // Mode 0 = 56, mode 2 = 56/1.5 = 37, mode 1 = 56/2.5 = 22.
+    // Режим 0 = 56, режим 2 = 56/1.5 = 37, режим 1 = 56/2.5 = 22.
     let got = walk_candidate_radius(94, 8, 7, [56, 37, 22], 4);
     assert_eq!(
         got,
@@ -2221,7 +2078,7 @@ fn the_reserve_is_what_keeps_a_patrolling_body_in_the_fight() {
     );
 }
 
-/// The first rung already fits, so the ladder never runs: `94 - 8 - 7 - 4 = 75`, `75 / 4 = 18`.
+/// Первая ступень уже умещается, и лестница не идёт: `94 - 8 - 7 - 4 = 75`, `75 / 4 = 18`.
 #[test]
 fn a_cheap_shot_is_reserved_at_full_price_and_the_ladder_is_skipped() {
     assert_eq!(
@@ -2233,11 +2090,10 @@ fn a_cheap_shot_is_reserved_at_full_price_and_the_ladder_is_skipped() {
     );
 }
 
-/// All three rungs fail, so the shot reserve is handed back whole (`0x59FDF7`) and the flag says
-/// so -- the body walks with everything it has and no shot held for later.
+/// Все три ступени проваливаются, так что резерв выстрела возвращается целиком (`0x59FDF7`), и флаг это говорит: тело идёт со всем, что у него есть, и без выстрела на потом.
 #[test]
 fn an_unaffordable_shot_is_dropped_outright_after_the_third_rung() {
-    // 40 MP, sweep 8, pose 7 -> 25 to play with, against a 90/60/36 shot ladder.
+    // 40 MP, разворот 8, поза 7: 25 на свободу против лестницы выстрела 90/60/36.
     let got = walk_candidate_radius(40, 8, 7, [90, 60, 36], 4);
     assert_eq!(
         got,
@@ -2249,8 +2105,7 @@ fn an_unaffordable_shot_is_dropped_outright_after_the_third_rung() {
     );
 }
 
-/// A body too poor even to turn round chooses NO cell, which is `sub_59FD00`'s own
-/// `test eax, eax / je` -- not a radius of one.
+/// Тело, слишком бедное даже для разворота, НЕ выбирает клетку: собственный `test eax, eax / je` `sub_59FD00`, а не радиус в единицу.
 #[test]
 fn a_body_with_nothing_left_gets_no_disc_at_all() {
     let got = walk_candidate_radius(10, 8, 7, [0, 0, 0], 4);
@@ -2258,10 +2113,7 @@ fn a_body_with_nothing_left_gets_no_disc_at_all() {
     assert!(candidate_disc((20, 20), got.radius, 57, 77).is_empty());
 }
 
-// -- M12 (P1-17): `AssaultHexComparator`'s two decided keys ------------------------------
-
-/// With nothing usable in the hands every key ties and the class IS its tail -- which is what
-/// the port did for all bodies before P1-17, so this pins the backward-compatible case.
+/// Когда в руках нет ничего пригодного, все ключи ничьи, и класс И ЕСТЬ его хвост: так порт делал для всех тел до этой правки, так что тест закрепляет обратно совместимый случай.
 #[test]
 fn an_empty_handed_assault_body_is_still_exactly_the_five_metre_ring() {
     let comp = HexComparator::new([0.0, 0.0], [0.0, 0.0], 20);
@@ -2277,8 +2129,7 @@ fn an_empty_handed_assault_body_is_still_exactly_the_five_metre_ring() {
     }
 }
 
-/// K1: a grenadier prefers the cell it can actually reach from, and only when exactly ONE of
-/// the two is in reach. `strength 30 / 3.3 = 9.09`, minus `1.0`, so the reach is `8.09`.
+/// K1: гранатёр предпочитает клетку, с которой реально достанет, и только когда ровно ОДНА из двух в досягаемости. `strength 30 / 3.3 = 9.09`, минус `1.0`: досягаемость `8.09`.
 #[test]
 fn a_grenadier_decides_on_whether_the_throw_reaches_at_all() {
     let comp = HexComparator::new([0.0, 0.0], [0.0, 0.0], 20).with_armament(
@@ -2287,11 +2138,10 @@ fn a_grenadier_decides_on_whether_the_throw_reaches_at_all() {
         },
         10.0,
     );
-    // In reach vs out of reach -> the one in reach wins, whichever side it is on...
+    // В досягаемости против вне неё: побеждает достижимая, с какой бы стороны ни была...
     assert!(comp.assault_prefers([8.0, 0.0], [9.0, 0.0]));
     assert!(!comp.assault_prefers([9.0, 0.0], [8.0, 0.0]));
-    // ...and with BOTH in reach the key ties and the `5.0` ring decides, which prefers the
-    // FARTHER of two cells inside it.
+    // ...а когда ОБЕ в досягаемости, ключ ничья, и решает кольцо `5.0`, предпочитающее ДАЛЬНЮЮ из двух внутри него.
     assert!(comp.assault_prefers([4.0, 0.0], [3.0, 0.0]));
     assert_eq!(
         comp.assault_prefers([4.0, 0.0], [3.0, 0.0]),
@@ -2299,11 +2149,7 @@ fn a_grenadier_decides_on_whether_the_throw_reaches_at_all() {
     );
 }
 
-/// K2: it is DAMAGE AT THE DISTANCE, not "in range / out of range".
-///
-/// `R = 40`, `W = 21` (`heavy_shot`), `damage_fall_off_factor = 10`, `ai_min_damage = 0.5`:
-/// `40 - d*2.1 > 20` holds while `d < 9.52`. So the key changes hands at `9.52` -- a number
-/// that appears in NO range column anywhere, which is the whole point.
+/// K2: это УРОН НА ДИСТАНЦИИ, а не «в дальности / вне». `R = 40`, `W = 21` (`heavy_shot`), `damage_fall_off_factor = 10`, `ai_min_damage = 0.5`: `40 - d*2.1 > 20` держится, пока `d < 9.52`: ключ меняет руки на `9.52`: число, которого нет ни в одной колонке дальности, в этом и смысл.
 #[test]
 fn a_shotgunner_decides_on_damage_left_at_that_distance_not_on_range() {
     let comp = HexComparator::new([0.0, 0.0], [0.0, 0.0], 40).with_armament(
@@ -2315,21 +2161,15 @@ fn a_shotgunner_decides_on_damage_left_at_that_distance_not_on_range() {
     );
     assert!(comp.assault_prefers([9.0, 0.0], [10.0, 0.0]));
     assert!(!comp.assault_prefers([10.0, 0.0], [9.0, 0.0]));
-    // The crossing point is `9.52` and NOT this comparator's own `range` (`40`, `39` after
-    // `effective_range`), which is what "not an effective-range test" means concretely: two
-    // cells the range gate calls identical are split by this key.
+    // Точка пересечения `9.52`, а НЕ собственная `range` этого компаратора (`40`, `39` после `effective_range`): это и значит «не тест эффективной дальности»: две клетки, которые гейт дальности называет одинаковыми, этим ключом разводятся.
     assert!(comp.assault_prefers([8.0, 0.0], [11.0, 0.0]));
     assert!(!comp.assault_prefers([11.0, 0.0], [8.0, 0.0]));
-    // Both still worth shooting from -> the key ties and the ring decides, and INSIDE the ring
-    // the ring prefers the FARTHER cell -- the opposite habit to the key's.
+    // Обе ещё стоят выстрела: ключ ничья, решает кольцо, и ВНУТРИ кольца оно предпочитает ДАЛЬНЮЮ клетку: обратная привычка ключа.
     assert!(comp.assault_prefers([4.0, 0.0], [3.0, 0.0]));
     assert!(!comp.assault_prefers([3.0, 0.0], [4.0, 0.0]));
 }
 
-/// A cartridge with no falloff forces BOTH K2 flags to `1` (`0x5B3366 jnp 0x5B34BC`), i.e. a
-/// tie -- so 58 of the 61 shipped cartridges leave the ring in charge.
-///
-/// This is the assertion to read first if key K2 ever looks like it "does nothing".
+/// Патрон без затухания принуждает ОБА флага K2 к `1` (`0x5B3366 jnp 0x5B34BC`), то есть ничья: у 58 из 61 патронов данных кольцо остаётся главным. Утверждение, которое читать первым, если ключ K2 когда-нибудь покажется «ничего не делающим».
 #[test]
 fn a_cartridge_with_no_falloff_ties_the_key_and_leaves_the_ring_in_charge() {
     let comp = HexComparator::new([0.0, 0.0], [0.0, 0.0], 40).with_armament(
@@ -2347,9 +2187,7 @@ fn a_cartridge_with_no_falloff_ties_the_key_and_leaves_the_ring_in_charge() {
     }
 }
 
-/// The behaviour the recon report asked for by eye, asserted instead: a pistol and a rifle at
-/// the same stand-off do NOT stop in the same place, because the pistol's damage falls off
-/// four times faster.
+/// Поведение, о котором разведка просила на глаз, утверждено: пистолет и винтовка на одной дистанции стояния НЕ останавливаются в одном месте, потому что урон пистолета падает вчетверо быстрее.
 #[test]
 fn a_pistol_and_a_rifle_stop_at_different_distances() {
     let cells: Vec<[f32; 2]> = (1_i8..=20).map(|x| [f32::from(x), 0.0]).collect();
@@ -2371,9 +2209,7 @@ fn a_pistol_and_a_rifle_stop_at_different_distances() {
     );
 }
 
-/// The filter drops exactly the cells the pass field never reached, and its `strict` flag is a
-/// declared no-op -- passing `true` must not remove anything extra, because what `+52` means
-/// has not been read.
+/// Фильтр отбрасывает ровно клетки, которых поле проходимости не достигло, а его флаг `strict` — объявленный no-op: `true` не должен убирать ничего лишнего, потому что что значит `+52`, не прочитано.
 #[test]
 fn the_filter_keeps_the_reachable_cells_and_strict_changes_nothing_yet() {
     let cells = [(1_usize, 1_usize), (2, 2), (3, 3)];
@@ -2389,11 +2225,7 @@ fn the_filter_keeps_the_reachable_cells_and_strict_changes_nothing_yet() {
     );
 }
 
-// PatrolEnemyNode (`sub_59F910`) --------------------------------------
-
-/// Спека §2.2: «Патруль — НЕ Fixed с флагом». Из любого состояния, на любые входы,
-/// машина не выдаёт ни sweep'а (LookRound у патруля нет), ни возврата на пост
-/// (Return2Base тоже нет) — и всегда остаётся в своей таблице.
+/// Патруль (`PatrolEnemyNode`, `sub_59F910`) — НЕ Fixed с флагом. Из любого состояния на любые входы машина не даёт ни обзора (LookRound у патруля нет), ни возврата на пост (Return2Base тоже нет) и всегда остаётся в своей таблице.
 #[test]
 fn the_patrol_machine_never_sweeps_and_never_walks_home() {
     const ALL_PATROL: [PatrolState; 8] = [
@@ -2434,9 +2266,7 @@ fn the_patrol_machine_never_sweeps_and_never_walks_home() {
             );
             if start != PatrolState::Stopped {
                 assert_ne!(
-                    // LookRound/Return2Base в enum патруля не существуют — само
-                    // перечисление и есть проверка; здесь ловим обратную регрессию:
-                    // ни один обработчик сам не ставит стоп (его пишет только слот 8).
+                    // LookRound/Return2Base в enum патруля не существуют: само перечисление и есть проверка; здесь ловится обратная регрессия: ни один обработчик сам не ставит стоп (его пишет только слот 8).
                     node.state(),
                     PatrolState::Stopped,
                     "{start:?} on bits {bits} stopped itself"
@@ -2446,8 +2276,7 @@ fn the_patrol_machine_never_sweeps_and_never_walks_home() {
     }
 }
 
-/// thinkPatrol: гейт вооружённости — «нет гранаты И нет годного оружия» (5B7900+5B77E0);
-/// одни гранаты вооружают, охотиться не идём.
+/// thinkPatrol: гейт вооружённости «нет гранаты И нет годного оружия» (5B7900+5B77E0); одни гранаты вооружают, охотиться не идём.
 #[test]
 fn a_grenade_alone_keeps_the_patrol_from_weapon_hunting() {
     let mut grenade_only = PatrolNode::new();
@@ -2474,8 +2303,7 @@ fn a_grenade_alone_keeps_the_patrol_from_weapon_hunting() {
     );
 }
 
-/// thinkPatrol: «нужно лечить» — раненый + аптечка; снятие пациента, когда мир больше
-/// не называет его раненым или аптечки нет.
+/// thinkPatrol: «нужно лечить» (раненый + аптечка); снятие пациента, когда мир больше не называет его раненым или аптечки нет.
 #[test]
 fn the_patrol_cure_gate_needs_ally_and_medikit_and_releases_the_patient() {
     let mut node = PatrolNode::new();
@@ -2489,7 +2317,7 @@ fn the_patrol_cure_gate_needs_ally_and_medikit_and_releases_the_patient() {
     assert_eq!(node.state(), PatrolState::Cure);
     assert_eq!(node.patient(), Some(7));
 
-    // thinkCure: пациент выздоровел (мир молчит) -> снять, state 0.
+    // thinkCure: пациент выздоровел (мир молчит): снять, state 0.
     node.tick(&inputs(|i| {
         i.in_combat = true;
         i.can_act = true;
@@ -2499,7 +2327,7 @@ fn the_patrol_cure_gate_needs_ally_and_medikit_and_releases_the_patient() {
     assert_eq!(node.state(), PatrolState::Patrol);
     assert_eq!(node.patient(), None, "+56 = 0");
 
-    // thinkCure: аптечка кончилась -> тот же выход, пациент не берётся.
+    // thinkCure: аптечка кончилась: тот же выход, пациент не берётся.
     let mut no_kit = PatrolNode::new();
     no_kit.set_state(PatrolState::Cure);
     no_kit.set_patient(Some(7));
@@ -2514,8 +2342,7 @@ fn the_patrol_cure_gate_needs_ally_and_medikit_and_releases_the_patient() {
     assert_eq!(no_kit.patient(), None);
 }
 
-/// thinkThingTake: предмет классов 35 переписывает точку (+80/+84) и уводит в сбор;
-/// код 7 не меняет состояние (точка сбора переживает ход).
+/// thinkThingTake: предмет классов 35 переписывает точку (+80/+84) и уводит в сбор; код 7 не меняет состояние (точка сбора переживает ход).
 #[test]
 fn the_patrol_rally_survives_out_of_move_points_but_not_empty_ground() {
     let mut node = PatrolNode::new();
@@ -2530,7 +2357,7 @@ fn the_patrol_rally_survives_out_of_move_points_but_not_empty_ground() {
     assert_eq!(node.state(), PatrolState::ThingTake, "код 7: только фаза 3");
     assert!(ticked.turn_spent);
 
-    // Пустая земля (item_site None, точки нет) -> state 0.
+    // Пустая земля (item_site None, точки нет): state 0.
     let mut done = PatrolNode::new();
     done.set_state(PatrolState::ThingTake);
     done.tick(&inputs(|i| {
@@ -2541,8 +2368,7 @@ fn the_patrol_rally_survives_out_of_move_points_but_not_empty_ground() {
     assert_eq!(done.state(), PatrolState::Patrol);
 }
 
-/// thinkAttack патруля: цель скрылась — ПОГОНЯ по последней позиции, не «на базу»
-/// (у класса такого состояния нет вовсе).
+/// thinkAttack патруля: цель скрылась: ПОГОНЯ по последней позиции, не «на базу» (у класса такого состояния нет вовсе).
 #[test]
 fn a_patrol_losing_the_target_chases_instead_of_walking_home() {
     let mut node = PatrolNode::new();
@@ -2565,8 +2391,7 @@ fn a_patrol_losing_the_target_chases_instead_of_walking_home() {
     assert!(!ticked.turn_spent, "фаза 2 — ход продолжается");
 }
 
-/// Слоты стопа vtable `0x6960B8`: `sub_59FAC0` пишет 7 (6 занята thinkPursuit),
-/// `sub_59FB00` отвечает `state == 7 && activity == 0`.
+/// Слоты стопа vtable `0x6960B8`: `sub_59FAC0` пишет 7 (6 занята thinkPursuit), `sub_59FB00` отвечает `state == 7 && activity == 0`.
 #[test]
 fn the_patrol_stop_slot_writes_seven_not_six() {
     let mut node = PatrolNode::new();

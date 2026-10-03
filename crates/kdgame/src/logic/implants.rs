@@ -1,93 +1,64 @@
-//! What a body's worn equipment adds to its stats -- the SECOND summand of every resistance
-//! and stat the original reads.
+//! Что добавляет к статам тела надетое снаряжение: ВТОРОЕ слагаемое каждого сопротивления и стата, которые читает оригинал.
 //!
-//! # Why this is combat maths, not inventory decoration
+//! # Почему это боевая математика, а не украшение инвентаря
 //!
-//! The original never reads a bare `people.txt` number when it wants a resistance. Its three
-//! resistance getters each add TWO fields together (`sub_5166E0` = `*(this+15) + *(this+23)` for
-//! shock, `sub_516480` = `*(this+16) + *(this+24)` for flame, `sub_516410` = `*(this+17) +
-//! *(this+25)` for electric -- all three disassembled). The first summand is the table base; the
-//! second is an equipment bonus. Leaving it out does not merely lose a bonus, it changes the SHAPE
-//! of the damage formula's input, because [`super::damage::resisted`] has no clamp: past `100` the
-//! multiplier goes negative and damage becomes healing.
+//! Оригинал никогда не читает голое число `people.txt`, когда ему нужно сопротивление. Три геттера складывают ДВА поля (`sub_5166E0` = `*(this+15) + *(this+23)` для shock, `sub_516480` = `*(this+16) + *(this+24)` для flame, `sub_516410` = `*(this+17) + *(this+25)` для electric; все три дизассемблированы).
+//! Первое слагаемое — база таблицы, второе — бонус снаряжения. Без него теряется не просто бонус, меняется ФОРМА входа формулы урона: у [`super::damage::resisted`] зажима нет, и за `100` множитель уходит в минус, а урон становится лечением.
 //!
-//! Measured on the shipped tables, that is reachable with a single item. `equipment.txt` carries
-//! three implants whose `basic_effect_type` names exactly the three resisted damage flavours:
+//! Измерено на поставляемых таблицах: достижимо одним предметом. В `equipment.txt` три импланта, чей `basic_effect_type` называет ровно три сопротивляемых вида урона:
 //!
-//! | item | effect | value |
+//! | предмет | эффект | значение |
 //! |---|---|---|
 //! | `antishocker` | `shock` | +45 |
 //! | `thermoregulator` | `flame` | +45 |
 //! | `electric_implant` | `electric` | +90 |
 //!
-//! Base resistances top out at `100` across all 166 `people.txt` rows, so one implant pushes the
-//! total past `100` for 23 bodies on shock, 22 on flame and 33 on electric; `motty` reaches `190`
-//! electric. How many an outfit can hold is `armors.txt`'s `slots` column -- `0..6` across the 13
-//! shipped armours.
+//! База сопротивления упирается в `100` на всех 166 строках `people.txt`, так что один имплант выводит сумму за `100` у 23 тел на shock, 22 на flame и 33 на electric; `motty` достигает `190` electric. Сколько их вмещает комплект — колонка `slots` в `armors.txt`, `0..6` по 13 поставляемым бронякам.
 //!
-//! # What is proven and what is inferred
+//! # Что доказано и что выведено
 //!
-//! **Proven (disassembly):** that the getters sum two fields, and which field pairs with which
-//! flavour.
+//! **Доказано (дизассемблер):** геттеры складывают два поля и какая пара полей к какому виду.
 //!
-//! **Proven (data):** the vocabulary below -- every `equipment_type` and `basic_effect_type`
-//! spelling, and every shipped effect value, counted directly off `equipment.txt`'s 50 rows.
+//! **Доказано (данные):** словарь ниже: каждое написание `equipment_type` и `basic_effect_type` и каждое поставляемое значение эффекта, подсчитанные прямо по 50 строкам `equipment.txt`.
 //!
-//! **Inferred, and flagged as such:** that `status == "always"` is the gate deciding which worn
-//! items contribute. That reading comes from the column's own three spellings (`always`, `on/off`,
-//! `one-time`) rather than from recovered code -- recon never located the writer of the bonus field.
-//! It is the only reading the vocabulary supports (an `on/off` scanner needs an activation state
-//! this port does not model, and a `one-time` medikit is consumed rather than worn), but a session
-//! that finds the writer should check it. [`Bonuses::from_worn`] is the single place that decision
-//! lives.
+//! **Выведено, и помечено так:** что `status == "always"` — ворота, решающие, какие надетые предметы вносят вклад. Чтение идёт от трёх написаний самой колонки (`always`, `on/off`, `one-time`), а не от восстановленного кода: разведка писателя поля бонуса не нашла.
+//! Это единственное чтение, которое поддерживает словарь (`on/off`-сканеру нужно состояние активации, которого порт не моделирует, а `one-time`-аптечка расходуется, а не надевается), но сессия, нашедшая писателя, должна его проверить. Решение живёт в одном месте: [`Bonuses::from_worn`].
 //!
-//! # Where the worn list comes from
+//! # Откуда список надетого
 //!
-//! This module does not decide what a body is wearing -- [`super::things`] already reads that from
-//! the item scripts, where an implant is a nested `implant(name)` inside an `armor(...)` spec
-//! ([`super::things::ThingSpec::Implant`]), and the armour's own `slots` column bounds how many fit.
-//! Given that list resolved against [`super::items::ItemTables`], this module turns it into numbers.
+//! Что надето, модуль не решает: [`super::things`] уже читает это из скриптов предметов, где имплант — вложенный `implant(name)` внутри `armor(...)` ([`super::things::ThingSpec::Implant`]), а колонка `slots` брони ограничивает, сколько влезет. Получив этот список, разрешённый против [`super::items::ItemTables`], модуль превращает его в числа.
 
 use super::items::EquipmentInfo;
 
-/// **≙ переключатель `sub_516CD0`** (`0x516CD0`) — живой канал `A`
-/// персонажа (`H[19]`, действующие параметры), в который пишет тип эффекта импланта.
-/// Соответствие «spellинг `equipment.txt::basic_effect_type` → тип → канал» снято
-/// дизассемблированием писателя (`0x51706B..0x51709E`, байтовые смещения
-/// `68,48,4C,54,58,50,5C,60,64` hex) и контрактом §1
-/// 0 = `A.float[26]` зрение, 1 = `A[18]`
-/// интеллект, 2 = `A[19]` регенерация, 3 = `A[21]` сила, 4 = `A[22]` реакция, 5 = `A[20]`
-/// точность, 6/7/8 = `A[23..25]` сопротивления shock/flame/electric.
+/// **≙ переключатель `sub_516CD0`** (`0x516CD0`): живой канал `A` персонажа (`H[19]`, действующие параметры), в который пишет тип эффекта импланта. Соответствие «написание `equipment.txt::basic_effect_type` → тип → канал» снято дизассемблированием писателя (`0x51706B..0x51709E`, байтовые смещения `68,48,4C,54,58,50,5C,60,64` hex) и контрактом §1:
+/// 0 = `A.float[26]` зрение, 1 = `A[18]` интеллект, 2 = `A[19]` регенерация, 3 = `A[21]` сила, 4 = `A[22]` реакция, 5 = `A[20]` точность, 6/7/8 = `A[23..25]` сопротивления shock/flame/electric.
 ///
-/// ⚠️ `health` — это РЕГЕНЕРАЦИЯ (HP/ход), не «бонус к максимуму HP»: `A[19]` читает конец
-/// обработчика начала хода тела `sub_530710` (контракт §1.2). Прежнее чтение «health-строки
-/// носятся и лечат автоматически» ([`super::treatment`]'s own doc) получило тик именно здесь.
+/// ⚠️ `health` — это РЕГЕНЕРАЦИЯ (HP/ход), не «бонус к максимуму HP»: `A[19]` читает конец обработчика начала хода тела `sub_530710` (контракт §1.2). Прежнее чтение «health-строки носятся и лечат автоматически» (док [`super::treatment`]) получило тик именно здесь.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EffectChannel {
-    /// type 0 — `A.float[26]` (зрение, единственный float-канал).
+    /// type 0: `A.float[26]` (зрение, единственный float-канал).
     Sight,
-    /// type 1 — `A[18]` (интеллект; второе слагаемое `sub_516C50`).
+    /// type 1: `A[18]` (интеллект; второе слагаемое `sub_516C50`).
     Wisdom,
-    /// type 2 — `A[19]` (регенерация, HP/ход; тик — конец `sub_530710`).
+    /// type 2: `A[19]` (регенерация, HP/ход; тик в конце `sub_530710`).
     Regeneration,
-    /// type 3 — `A[21]` (сила; уведомления 0x1A, затем 0x37).
+    /// type 3: `A[21]` (сила; уведомления 0x1A, затем 0x37).
     Strength,
-    /// type 4 — `A[22]` (реакция; уведомление 0x10).
+    /// type 4: `A[22]` (реакция; уведомление 0x10).
     Reaction,
-    /// type 5 — `A[20]` (точность; уведомление 0xF).
+    /// type 5: `A[20]` (точность; уведомление 0xF).
     Accuracy,
-    /// type 6 — `A[23]` (сопротивление shock; отдельной рассылки в свиче нет).
+    /// type 6: `A[23]` (сопротивление shock; отдельной рассылки в свиче нет).
     Shock,
-    /// type 7 — `A[24]` (сопротивление flame).
+    /// type 7: `A[24]` (сопротивление flame).
     Flame,
-    /// type 8 — `A[25]` (сопротивление electric).
+    /// type 8: `A[25]` (сопротивление electric).
     Electric,
 }
 
-/// Spellинг колонки `equipment.txt::basic_effect_type` → канал [`EffectChannel`].
+/// Написание колонки `equipment.txt::basic_effect_type` → канал [`EffectChannel`].
 ///
-/// `None` для прочтений вне девяти контрактовых (`none`/`-`/пустое и выдуманные): у
-/// `sub_516CD0` нет ветки по умолчанию — незнакомый тип до писателя не доходит.
+/// `None` для прочтений вне девяти контрактовых (`none`/`-`/пустое и выдуманные): у `sub_516CD0` нет ветки по умолчанию, незнакомый тип до писателя не доходит.
 #[must_use]
 pub fn effect_channel(basic_effect_type: &str) -> Option<EffectChannel> {
     match basic_effect_type.trim() {
@@ -104,19 +75,13 @@ pub fn effect_channel(basic_effect_type: &str) -> Option<EffectChannel> {
     }
 }
 
-/// The `status` spelling that makes an item's effect permanent while it is worn -- see the module
-/// doc on why this gate is an inference from the data's own vocabulary.
+/// Написание `status`, делающее эффект предмета постоянным, пока он надет. Почему эти ворота выведены из словаря данных, см. док модуля.
 pub const ALWAYS: &str = "always";
 
-/// The `equipment_type` of an implant proper. Not the only type that can carry an `always` effect:
-/// two `medic` rows (`metabolism_accelerator`, `auto_medikit`) are `always` too, which is why
-/// [`Bonuses::from_worn`] gates on `status` rather than on this.
+/// `equipment_type` собственно импланта. Не единственный тип, что может нести эффект `always`: две строки `medic` (`metabolism_accelerator`, `auto_medikit`) тоже `always`, поэтому [`Bonuses::from_worn`] ворота ставит по `status`, а не по этому.
 pub const AMPLIFIER: &str = "amplifier";
 
-/// Everything a worn item can add, by `basic_effect_type`. The spellings are the table's own, and
-/// this list is exhaustive over the shipped corpus: `health`, `sight`, `strength`, `reaction`,
-/// `wisdom`, `accuracy`, `shock`, `flame`, `electric`, plus `none`/`-` for the 32 rows with no
-/// effect at all.
+/// Всё, что может добавить надетый предмет, по `basic_effect_type`. Написания — собственные таблицы, список исчерпывает поставляемый корпус: `health`, `sight`, `strength`, `reaction`, `wisdom`, `accuracy`, `shock`, `flame`, `electric`, плюс `none`/`-` для 32 строк без эффекта вовсе.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Bonuses {
     pub health: i32,
@@ -128,19 +93,14 @@ pub struct Bonuses {
     pub shock: i32,
     pub flame: i32,
     pub electric: i32,
-    /// Effect spellings outside the shipped nine, kept rather than dropped so a data overlay that
-    /// invents one is diagnosable instead of silently ignored -- the same "diagnose, don't drop"
-    /// convention [`super::unit_inv::UnitInvLoad::unrecognized`] already sets.
+    /// Написания эффектов вне поставляемых девяти: оставлены, а не выброшены, чтобы оверлей данных, выдумавший новое, диагностировался, а не терялся молча; та же конвенция «диагностируй, не выбрасывай», что у [`super::unit_inv::UnitInvLoad::unrecognized`].
     pub unrecognized: Vec<String>,
 }
 
 impl Bonuses {
-    /// Sums the effects of everything worn whose `status` is [`ALWAYS`].
+    /// Суммирует эффекты всего надетого, чей `status` равен [`ALWAYS`].
     ///
-    /// Items with any other status contribute nothing: an `on/off` item needs an activation state
-    /// this port does not model, and a `one-time` item is consumed rather than worn. A row with an
-    /// effect type but no `basic_effect` value contributes nothing either -- `None` there means the
-    /// cell was `-`, not that the effect is zero.
+    /// Предметы с другим статусом ничего не вносят: `on/off`-предмету нужно состояние активации, которого порт не моделирует, а `one-time` расходуется, а не надевается. Строка с типом эффекта, но без значения `basic_effect`, тоже не вносит: `None` там значит, что ячейка была `-`, а не что эффект нулевой.
     #[must_use]
     pub fn from_worn<'a>(worn: impl IntoIterator<Item = &'a EquipmentInfo>) -> Self {
         let mut bonuses = Bonuses::default();
@@ -161,8 +121,7 @@ impl Bonuses {
                 "shock" => bonuses.shock += value,
                 "flame" => bonuses.flame += value,
                 "electric" => bonuses.electric += value,
-                // `none`/`-`/empty are the 32 rows that simply have no effect; they are not a
-                // diagnostic.
+                // `none`/`-`/пусто — 32 строки без эффекта; это не диагностика.
                 "none" | "-" | "" => {}
                 other => bonuses.unrecognized.push(other.to_owned()),
             }
@@ -170,11 +129,9 @@ impl Bonuses {
         bonuses
     }
 
-    /// The three resistances this body actually fights with: `people.txt` base plus what is worn,
-    /// in the shape [`super::damage::route`] wants.
+    /// Три сопротивления, с которыми тело реально воюет: база `people.txt` плюс надетое, в форме, нужной [`super::damage::route`].
     ///
-    /// No clamp, deliberately -- the original's getters are a bare addition, and the damage side's
-    /// own missing clamp is what makes a total past `100` observable (module doc).
+    /// Зажима нет намеренно: геттеры оригинала — голое сложение, а отсутствие зажима на стороне урона и делает видимой сумму за `100` (док модуля).
     #[must_use]
     pub fn resistances(
         &self,
@@ -230,7 +187,7 @@ mod tests {
         }
     }
 
-    /// The three shipped resistance implants, with their shipped values.
+    /// Три поставляемых импланта сопротивления с поставляемыми значениями.
     #[test]
     fn the_three_resistance_implants_add_their_shipped_values() {
         let worn = [
@@ -245,8 +202,7 @@ mod tests {
         assert!(bonuses.unrecognized.is_empty());
     }
 
-    /// Only `always` items count. An `on/off` scanner and a `one-time` medikit are worn or carried
-    /// too, and neither may leak into the sums.
+    /// Считается только `always`. Сканер `on/off` и аптечка `one-time` надеты или носимы тоже, и ни один не должен просочиться в суммы.
     #[test]
     fn only_always_items_contribute() {
         let worn = [
@@ -255,11 +211,11 @@ mod tests {
             item("auto_medikit", "medic", ALWAYS, "health", 9),
         ];
         let bonuses = Bonuses::from_worn(&worn);
-        // Only the always-on medic contributes; the one-time medikit's 6 must not appear.
+        // Вносит только always-медик; 6 из аптечки `one-time` появляться не должно.
         assert_eq!(bonuses.health, 9);
     }
 
-    /// Two `always` items of the same flavour stack by addition.
+    /// Два `always`-предмета одного вида складываются.
     #[test]
     fn two_items_of_the_same_flavour_stack() {
         let worn = [
@@ -269,13 +225,13 @@ mod tests {
         assert_eq!(Bonuses::from_worn(&worn).sight, 18);
     }
 
-    /// An effect spelling outside the shipped nine is diagnosed, not dropped.
+    /// Написание эффекта вне поставляемых девяти диагностируется, а не выбрасывается.
     #[test]
     fn an_unknown_effect_spelling_is_diagnosed() {
         let worn = [item("mod", AMPLIFIER, ALWAYS, "telepathy", 5)];
         let bonuses = Bonuses::from_worn(&worn);
         assert_eq!(bonuses.unrecognized, ["telepathy"]);
-        // ...and it contributes to nothing.
+        // ...и ни во что не вносит.
         assert_eq!(
             bonuses,
             Bonuses {
@@ -285,23 +241,21 @@ mod tests {
         );
     }
 
-    /// THE point of this module: with an implant on, a shipped body's electric resistance passes
-    /// `100`, and an electric hit heals it. `motty` ships with `electric_res = 100`.
+    /// ГЛАВНОЕ в модуле: с надетым имплантом electric-сопротивление поставляемого тела проходит `100`, и electric-попадание его лечит. `motty` идёт с `electric_res = 100`.
     #[test]
     fn an_implant_takes_a_shipped_body_past_full_immunity_and_the_hit_heals() {
         let worn = [item("electric_implant", AMPLIFIER, ALWAYS, "electric", 90)];
         let resistances = Bonuses::from_worn(&worn).resistances(0, 100, 0);
         assert_eq!(resistances.electric, 190);
 
-        // 50 points of electric damage at a multiplier of (1 - 1.90) = -0.90.
+        // 50 очков electric-урона при множителе (1 - 1.90) = -0.90.
         match route(50.0, DamageType::Electric, resistances) {
             DamageOutcome::UnmodelledPool { amount, .. } => assert_eq!(amount, -45),
             other => panic!("electric must route to an unmodelled pool, got {other:?}"),
         }
     }
 
-    /// Without the implant the same body is exactly immune, not healed -- the boundary the missing
-    /// clamp sits on.
+    /// Без импланта то же тело ровно неуязвимо, а не лечится: граница, на которой стоит отсутствующий зажим.
     #[test]
     fn full_base_resistance_alone_is_exact_immunity() {
         let resistances = Bonuses::default().resistances(0, 100, 0);
@@ -311,8 +265,7 @@ mod tests {
         }
     }
 
-    /// A row whose effect cell is `-` (parsed as `None`) contributes nothing, and is not mistaken
-    /// for an authored zero.
+    /// Строка, чья ячейка эффекта `-` (разбирается в `None`), ничего не вносит и не принимается за написанный ноль.
     #[test]
     fn an_absent_effect_value_contributes_nothing() {
         let mut key = item("key", "-", ALWAYS, "health", 0);

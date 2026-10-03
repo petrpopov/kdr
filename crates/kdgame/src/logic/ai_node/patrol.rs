@@ -2,12 +2,11 @@
 
 use super::*;
 
-// PatrolEnemyNode -- the THIRD class, read whole from the cache
+// PatrolEnemyNode: ТРЕТИЙ класс, прочитан целиком из кэша.
 
-/// The seven states of `PatrolEnemyNode` plus the port's own [`PatrolState::Stopped`].
+/// Семь состояний `PatrolEnemyNode` плюс собственное [`PatrolState::Stopped`] порта.
 ///
-/// PROVED BY DATA. The dispatcher `sub_59F910` (vtable `0x6960B8` slot 2) is the same
-/// `while (handler())` loop as the other two classes, and its case labels are the `|P|` strings:
+/// ДОКАЗАНО ДАННЫМИ. Диспетчер `sub_59F910` (vtable `0x6960B8`, слот 2) — тот же цикл `while (handler())`, что у двух других классов, а метки его case — строки `|P|`:
 ///
 /// ```text
 /// 0 sub_5A13D0 thinkPatrol   1 sub_5A00D0 thinkAttack    2 sub_5A2B60 thinkWeaponSearch
@@ -15,37 +14,32 @@ use super::*;
 /// 6 sub_5A1E80 thinkPursuit
 /// ```
 ///
-/// и это НЕ «Fixed с флагом»: семь состояний против шести, НЕТ `thinkLookRound` (и нет
-/// idle-счётчика — простаивать патруль не умеет в принципе), НЕТ `thinkReturn2Base` (домой
-/// ходить некуда), зато есть лечение союзника, сбор вещей и погоня. Слоты стопа — СВОИ:
-/// vtable `0x6960B8` slot 8 = `sub_59FAC0` (`*(this+10) = 7`), slot 7 = `sub_59FB00`
-/// (`state == 7 && activity == 0`) — цифра 7, а не 6, потому что 6 у этого класса занята
-/// `thinkPursuit`.
+/// и это НЕ «Fixed с флагом»: семь состояний против шести, НЕТ `thinkLookRound` (и нет idle-счётчика: простаивать патруль не умеет), НЕТ `thinkReturn2Base` (домой ходить некуда), зато есть лечение союзника, сбор вещей и погоня. Слоты стопа СВОИ: vtable `0x6960B8` slot 8 = `sub_59FAC0` (`*(this+10) = 7`),
+/// slot 7 = `sub_59FB00` (`state == 7 && activity == 0`); цифра 7, а не 6, потому что 6 у этого класса занята `thinkPursuit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatrolState {
-    /// `0` `sub_5A13D0` -- `thinkPatrol`.
+    /// `0` `sub_5A13D0`: `thinkPatrol`.
     Patrol,
-    /// `1` `sub_5A00D0` -- `thinkAttack`.
+    /// `1` `sub_5A00D0`: `thinkAttack`.
     Attack,
-    /// `2` `sub_5A2B60` -- `thinkWeaponSearch` (бег `0x3A7`, «дошел — выбирает новую»).
+    /// `2` `sub_5A2B60`: `thinkWeaponSearch` (бег `0x3A7`, «дошел — выбирает новую»).
     WeaponSearch,
-    /// `3` `sub_5A2330` -- `thinkThingTake`: точка сбора, три подбора + нормализация стволов.
+    /// `3` `sub_5A2330`: `thinkThingTake`: точка сбора, три подбора + нормализация стволов.
     ThingTake,
-    /// `4` `sub_5A30A0` -- `thinkWeaponTake` (`sub_5B8460` + `PatrolWeaponComparator`).
+    /// `4` `sub_5A30A0`: `thinkWeaponTake` (`sub_5B8460` + `PatrolWeaponComparator`).
     WeaponTake,
-    /// `5` `sub_5A0BB0` -- `thinkCure`: лечение раненого союзника.
+    /// `5` `sub_5A0BB0`: `thinkCure`: лечение раненого союзника.
     Cure,
-    /// `6` `sub_5A1E80` -- `thinkPursuit`.
+    /// `6` `sub_5A1E80`: `thinkPursuit`.
     Pursuit,
-    /// `7` — «узел выключен» (`sub_59FAC0`/`sub_59FB00`, vtable `0x6960B8` slots 8/7).
+    /// `7`: «узел выключен» (`sub_59FAC0`/`sub_59FB00`, vtable `0x6960B8`, слоты 8/7).
     Stopped,
 }
 
-/// Дистанция «пациент в досягаемости лечения» — `sub_5B59FAD0`'s порог
-/// в `sub_5A0BB0` (`> 1.5` -> подход, иначе `sub_5B4490(healer, patient)`).
+/// Дистанция «пациент в досягаемости лечения»: порог `sub_5B59FAD0` в `sub_5A0BB0` (`> 1.5` — подход, иначе `sub_5B4490(healer, patient)`).
 pub const CURE_REACH: f32 = 1.5;
 
-/// Тело [`PatrolEnemyNode`] — третий класс дерева, `ai.txt`-строка `patrol`.
+/// Тело [`PatrolEnemyNode`]: третий класс дерева, строка `ai.txt` `patrol`.
 ///
 /// Поля узла, сверенные по телам `sub_5A13D0`/`sub_5A2330`/`sub_5A0BB0`/`sub_5A1E80`:
 ///
@@ -74,8 +68,7 @@ impl Default for PatrolNode {
 }
 
 impl PatrolNode {
-    /// Узел в [`PatrolState::Patrol`]. `sub_59F2A0` (ctor) обнуляет `+80/+84` — точка
-    /// начинается «не здесь», как у [`LeafNode::new`].
+    /// Узел в [`PatrolState::Patrol`]. `sub_59F2A0` (ctor) обнуляет `+80/+84`: точка начинается «не здесь», как у [`LeafNode::new`].
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -100,7 +93,7 @@ impl PatrolNode {
         self.phase
     }
 
-    /// Точка `+80/+84` — она же точка патруля, точка сбора и клетка погони (см. доку типа).
+    /// Точка `+80/+84`: она же точка патруля, точка сбора и клетка погони (док типа).
     #[must_use]
     pub fn patrol_target(&self) -> Option<usize> {
         self.patrol_target
@@ -110,7 +103,7 @@ impl PatrolNode {
         self.patrol_target = target;
     }
 
-    /// Пациент `+56` — кто лечится руками этого тела.
+    /// Пациент `+56`: кто лечится руками этого тела.
     #[must_use]
     pub fn patient(&self) -> Option<usize> {
         self.patient
@@ -120,31 +113,29 @@ impl PatrolNode {
         self.patient = patient;
     }
 
-    /// Кого последним взяли в триггер погони — для consume-проводки и тестов.
+    /// Кого последним взяли в триггер погони: для consume-проводки и тестов.
     #[must_use]
     pub fn last_trigger(&self) -> Option<PursuitTrigger> {
         self.last_trigger
     }
 
-    /// Place the node in a given state. Для тестов и восстановления сохранённого узла.
+    /// Поставить узел в данное состояние: для тестов и восстановления сохранённого узла.
     pub fn set_state(&mut self, state: PatrolState) {
         self.state = state;
     }
 
-    /// `sub_59FAC0` — vtable slot 8 этого класса: `*(this+10) = 7`.
+    /// `sub_59FAC0`: vtable slot 8 этого класса, `*(this+10) = 7`.
     pub fn stop(&mut self) {
         self.state = PatrolState::Stopped;
     }
 
-    /// `sub_59FB00` — vtable slot 7: `state == 7 && activity == 0`.
+    /// `sub_59FB00`: vtable slot 7, `state == 7 && activity == 0`.
     #[must_use]
     pub fn is_stopped(&self, action_busy: bool) -> bool {
         self.state == PatrolState::Stopped && !action_busy
     }
 
-    /// `sub_5B8750(this, NULL)` — тик БЕЗ указателя `done`:
-    /// пре-гейт пишет в фазу начало ([`TurnPhase::Clear`], `0`) и выходит, автомат не
-    /// запускается. Так `sub_5969D0` обслуживает НЕкурсорных детей каждый кадр.
+    /// `sub_5B8750(this, NULL)`: тик БЕЗ указателя `done`: пре-проверка пишет в фазу начало ([`TurnPhase::Clear`], `0`) и выходит, автомат не запускается. Так `sub_5969D0` обслуживает НЕкурсорных детей каждый кадр.
     pub fn tick_null(&mut self) {
         self.phase = TurnPhase::Clear;
     }
@@ -154,7 +145,7 @@ impl PatrolNode {
         &self.ignored_targets[..self.ignored_len]
     }
 
-    /// `sub_576700(this+25)` — push в набор; повтор — no-op, как у `std::set`.
+    /// `sub_576700(this+25)`: push в набор; повтор — no-op, как у `std::set`.
     pub fn push_ignored(&mut self, target: usize) {
         let live = &self.ignored_targets[..self.ignored_len];
         if !live.contains(&target) && self.ignored_len < IGNORED_TARGETS_CAP {
@@ -163,14 +154,12 @@ impl PatrolNode {
         }
     }
 
-    /// `sub_473D30(this+25)` — чистка на кодах `4`/`5` и ретейке.
+    /// `sub_473D30(this+25)`: чистка на кодах `4`/`5` и ретейке.
     pub fn clear_ignored(&mut self) {
         self.ignored_len = 0;
     }
 
-    /// Триггеры погони в порядке тела `thinkPatrol`: «в меня стреляли» (`+76`), затем
-    /// «мне сообщили» (`+44`). Хвосты пишут `state = 6` и точку в диске вокруг клетки
-    /// триггера; у порта клетку пишет consume-проводка тика (радиус ноль, как у штурмовика).
+    /// Триггеры погони в порядке тела `thinkPatrol`: «в меня стреляли» (`+76`), затем «мне сообщили» (`+44`). Хвосты пишут `state = 6` и точку в диске вокруг клетки триггера; у порта клетку пишет consume-проводка тика (радиус ноль, как у штурмовика).
     pub(super) fn pursuit_trigger(&mut self, inputs: &Inputs) -> Option<PursuitTrigger> {
         if inputs.shot_at {
             Some(PursuitTrigger::ShotAt)
@@ -187,18 +176,15 @@ impl PatrolNode {
         self.phase = TurnPhase::Working;
     }
 
-    /// `sub_5A13D0` (`thinkPatrol`) — ветки в порядке тела:
+    /// `sub_5A13D0` (`thinkPatrol`), ветки в порядке тела:
     ///
-    /// 1. `sub_5B7900 == 0 && sub_5B77E0(PatrolWC) == 0` — «надо искать пушку!» -> 2;
-    /// 1.  `sub_5B7900 == 0 && sub_5B77E0(PatrolWC) == 0` — «надо искать пушку!» -> 2;
-    /// 2.  `sub_5B4950`+`sub_5B5240` — «я увидел врага!», рассылка 22.0, -> 1 (`sub_59FD00`
-    ///     на этом же проходе — у порта это `attack_chain`'s first-pass выбор клетки);
+    /// 1. `sub_5B7900 == 0 && sub_5B77E0(PatrolWC) == 0`: «надо искать пушку!» -> 2 (та же двойная проверка `sub_5B7900`/`sub_5B77E0`, что наверху `thinkAttack`);
+    /// 2. `sub_5B4950`+`sub_5B5240`: «я увидел врага!», рассылка 22.0, -> 1 (`sub_59FD00` на этом же проходе; у порта это выбор клетки первого прохода `attack_chain`);
     /// 3/4. триггеры -> 6 (точку ставит consume-проводка);
-    /// 5.  «нужно лечить» -> 5 (пациента даёт мир, [`Inputs::wounded_ally`]);
-    /// 6.  `sub_5B85B0` — самолечение (выполняет тик ДО машины);
-    /// 7.  `sub_5B57C0(…, 35)` — «увидел оружие/патроны/аптечку» -> 3, точка = клетка;
-    /// 8-10. «дошел — новая точка»/«не хватило мувпоинтов»/«идем в заданную точку» —
-    ///     ходьбу делает `AiSide::patrol_step`, узел просто держит кадр.
+    /// 5. «нужно лечить» -> 5 (пациента даёт мир, [`Inputs::wounded_ally`]);
+    /// 6. `sub_5B85B0`: самолечение (выполняет тик ДО машины);
+    /// 7. `sub_5B57C0(…, 35)`: «увидел оружие/патроны/аптечку» -> 3, точка = клетка;
+    /// 8-10. «дошел — новая точка»/«не хватило мувпоинтов»/«идем в заданную точку»: ходьбу делает `AiSide::patrol_step`, узел просто держит кадр.
     pub(super) fn tick_patrol(&mut self, inputs: &Inputs) -> bool {
         if !inputs.has_usable_weapon && !inputs.has_grenade {
             self.state = PatrolState::WeaponSearch;
@@ -234,19 +220,16 @@ impl PatrolNode {
             self.phase = TurnPhase::Spent;
             return false;
         }
-        // «идем в заданную точку» (или «выбирает новую») — ногу делает act.
+        // «идем в заданную точку» (или «выбирает новую»): ногу делает act.
         self.phase = TurnPhase::Working;
         false
     }
 
-    /// `sub_5A00D0` (`thinkAttack`) — отличия от фиксированного листа:
+    /// `sub_5A00D0` (`thinkAttack`): отличия от фиксированного листа:
     ///
-    /// * гейт оружия тот же двойной (`5B7900`/`5B77E0`), и он в САМОМ ВЕРХУ;
-    /// * цель пропала — не «на базу», а ПОГОНЯ: `+80/+84 = +92/+96`, `state = 6`
-    ///   («враг скрылся — преследуем»);
-    /// * код `1` («подойдем поближе») ВЕДЁТ: клетка подхода первого живого видимого
-    ///   (`55CAA0`) или случайная из диска r6, half-route `sub_530FD0`, бег `0x3A7` —
-    ///   у порта это общий [`AiWorld::approach`] с [`half_route`] внутри.
+    /// * проверка оружия та же двойная (`5B7900`/`5B77E0`), и она в САМОМ ВЕРХУ;
+    /// * цель пропала — не «на базу», а ПОГОНЯ: `+80/+84 = +92/+96`, `state = 6` («враг скрылся — преследуем»);
+    /// * код `1` («подойдем поближе») ВЕДЁТ: клетка подхода первого живого видимого (`55CAA0`) или случайная из диска r6, half-route `sub_530FD0`, бег `0x3A7`; у порта это общий [`AiWorld::approach`] с [`half_route`] внутри.
     pub(super) fn tick_attack(&mut self, inputs: &Inputs) -> bool {
         if !inputs.has_usable_weapon && !inputs.has_grenade {
             self.state = PatrolState::WeaponSearch;
@@ -273,9 +256,7 @@ impl PatrolNode {
                 true
             }
             Interrupt::NoLineOfFire => {
-                // push в игнор делает `attack_chain` (знает номер сущности). Дальше у
-                // оригинала: есть следующий — re-dispatch (return 1, у порта — следующий
-                // кадр); нет — ПОДХОД, который делает act тем же кадром.
+                // Push в игнор делает `attack_chain` (знает номер сущности). Дальше у оригинала: есть следующий — re-dispatch (return 1, у порта следующий кадр); нет — ПОДХОД, который act делает тем же кадром.
                 if (inputs.next_target.is_some() && inputs.can_act) || inputs.route_available {
                     self.phase = TurnPhase::Working;
                 } else {
@@ -295,9 +276,7 @@ impl PatrolNode {
         }
     }
 
-    /// `sub_5A2B60` (`thinkWeaponSearch`): клетку перечитывает мир каждый кадр
-    /// (`sub_5B59A0(me, +80)`), дошёл — `sub_5A4980` пишет 4; нет ни клетки, ни маршрута —
-    /// «мне некуда ходить» фазой 3, состояние НЕ меняется (следующий ход переспросит).
+    /// `sub_5A2B60` (`thinkWeaponSearch`): клетку перечитывает мир каждый кадр (`sub_5B59A0(me, +80)`), дошёл — `sub_5A4980` пишет 4; нет ни клетки, ни маршрута — «мне некуда ходить» фазой 3, состояние НЕ меняется (следующий ход переспросит).
     pub(super) fn tick_weapon_search(&mut self, inputs: &Inputs) -> bool {
         if inputs.weapon_site_known && inputs.route_available {
             self.state = PatrolState::WeaponTake;
@@ -305,7 +284,7 @@ impl PatrolNode {
         } else if inputs.interrupt != Interrupt::None || !inputs.can_act {
             self.phase = TurnPhase::Spent;
         } else if inputs.weapon_site_known {
-            // Клетка есть, маршрут нет — «не хватило мувпоинтов», доигрываем.
+            // Клетка есть, маршрут нет: «не хватило мувпоинтов», доигрываем.
             self.phase = TurnPhase::Spent;
         } else {
             // Ни клетки, ни оружия: кадр держится, `act` честно спишет ход (GaveUp).
@@ -313,9 +292,7 @@ impl PatrolNode {
         false
     }
 
-    /// `sub_5A2330` (`thinkThingTake`) — на точке сбора. Порядок тела: цель -> стоим на
-    /// точке (хвост подбора — act) -> триггеры -> пациент -> самолечение (в тике) ->
-    /// код 7 -> нечего собирать (`sub_5B57C0 == 0` -> 0) -> ходьба.
+    /// `sub_5A2330` (`thinkThingTake`) на точке сбора. Порядок тела: цель -> стоим на точке (хвост подбора — act) -> триггеры -> пациент -> самолечение (в тике) -> код 7 -> нечего собирать (`sub_5B57C0 == 0` -> 0) -> ходьба.
     pub(super) fn tick_thing_take(&mut self, inputs: &Inputs) -> bool {
         if inputs.target_found {
             if let Some(hex) = inputs.target_hex {
@@ -326,8 +303,7 @@ impl PatrolNode {
             return false;
         }
         if inputs.at_remembered_position {
-            // Хвост на точке: `sub_5B6320`+`sub_5B64B0`+`sub_5B6640`+`sub_5B4510` — act;
-            // он же переведёт узел в [`PatrolState::Patrol`] (оригинал: `state = 0`).
+            // Хвост на точке: `sub_5B6320`+`sub_5B64B0`+`sub_5B6640`+`sub_5B4510` делает act; он же переведёт узел в [`PatrolState::Patrol`] (оригинал: `state = 0`).
             self.phase = TurnPhase::Working;
             return false;
         }
@@ -342,7 +318,7 @@ impl PatrolNode {
             return false;
         }
         if inputs.interrupt == Interrupt::OutOfMovePoints {
-            // Код 7: фаза 3 БЕЗ смены состояния — точка сбора остаётся на следующий ход.
+            // Код 7: фаза 3 БЕЗ смены состояния: точка сбора остаётся на следующий ход.
             self.phase = TurnPhase::Spent;
             return false;
         }
@@ -357,10 +333,7 @@ impl PatrolNode {
         false
     }
 
-    /// `sub_5A0BB0` (`thinkCure`) — лечение раненого союзника. Порядок тела: цель ->
-    /// триггеры -> самолечение (в тике) -> «пациент выздоровел / аптечки нет» — снять и
-    /// -> 0 -> код 7 -> в досягаемости `sub_5B4490(healer, patient)` и обратно к оружию,
-    /// иначе подход (`55CAA0`; у порта — ходьба к клетке пациента, `act`).
+    /// `sub_5A0BB0` (`thinkCure`): лечение раненого союзника. Порядок тела: цель -> триггеры -> самолечение (в тике) -> «пациент выздоровел / аптечки нет»: снять и -> 0 -> код 7 -> в досягаемости `sub_5B4490(healer, patient)` и обратно к оружию, иначе подход (`55CAA0`; у порта ходьба к клетке пациента, `act`).
     pub(super) fn tick_cure(&mut self, inputs: &Inputs) -> bool {
         if inputs.target_found {
             if let Some(hex) = inputs.target_hex {
@@ -374,8 +347,7 @@ impl PatrolNode {
             self.enter_pursuit(trigger);
             return false;
         }
-        // `+56 == 0 || sub_5B5100(пациент) >= 50 || sub_5B5B70 == 0`: пациент снят.
-        // У порта «выздоровел» читается как «мир больше не называет его раненым».
+        // `+56 == 0 || sub_5B5100(пациент) >= 50 || sub_5B5B70 == 0`: пациент снят. У порта «выздоровел» читается как «мир больше не называет его раненым».
         if inputs.wounded_ally != self.patient || !inputs.has_medikit {
             self.patient = None;
             self.state = PatrolState::Patrol;
@@ -386,15 +358,12 @@ impl PatrolNode {
             self.phase = TurnPhase::Spent;
             return false;
         }
-        // Лечение или подход — act тем же кадром; узел держит.
+        // Лечение или подход: act тем же кадром; узел держит.
         self.phase = TurnPhase::Working;
         false
     }
 
-    /// `sub_5A1E80` (`thinkPursuit`): цель -> 1 (alert 22.0); код 7 -> фаза 3; на точке —
-    /// доворот к `+92/+96` у движка, у порта — сразу сдача в 0 («никого не догнал», фасная
-    /// нога не воспроизводится — та же условность, что у штурмовой погони); маршрута нет —
-    /// точка = своя клетка и re-dispatch.
+    /// `sub_5A1E80` (`thinkPursuit`): цель -> 1 (alert 22.0); код 7 -> фаза 3; на точке — доворот к `+92/+96` у движка, у порта сразу сдача в 0 («никого не догнал»; фасная нога не воспроизводится, та же условность, что у штурмовой погони); маршрута нет — точка = своя клетка и re-dispatch.
     pub(super) fn tick_pursuit(&mut self, inputs: &Inputs) -> bool {
         if inputs.target_found {
             if let Some(hex) = inputs.target_hex {
@@ -423,7 +392,7 @@ impl PatrolNode {
         }
     }
 
-    /// Один кадр диспетчера `sub_59F910` — та же петля, что у двух других классов.
+    /// Один кадр диспетчера `sub_59F910`: та же петля, что у двух других классов.
     pub fn tick(&mut self, inputs: &Inputs) -> Ticked {
         let mut steps: u32 = 0;
         if inputs.previous_action_busy {
@@ -451,9 +420,7 @@ impl PatrolNode {
                 PatrolState::WeaponSearch => self.tick_weapon_search(inputs),
                 PatrolState::ThingTake => self.tick_thing_take(inputs),
                 PatrolState::WeaponTake => {
-                    // `sub_5A30A0`: `sub_5B8460` успех -> фаза 3 (состояние остаётся),
-                    // предмет пропал/не дошёл -> `state = 0`. У порта прибытие и хвост
-                    // делает act: он уводит узел в thinkPatrol сразу.
+                    // `sub_5A30A0`: `sub_5B8460` успех -> фаза 3 (состояние остаётся), предмет пропал/не дошёл -> `state = 0`. У порта прибытие и хвост делает act: он уводит узел в thinkPatrol сразу.
                     if inputs.weapon_taken {
                         self.state = PatrolState::Patrol;
                     } else if inputs.interrupt == Interrupt::OutOfMovePoints {
@@ -465,7 +432,7 @@ impl PatrolNode {
                 }
                 PatrolState::Cure => self.tick_cure(inputs),
                 PatrolState::Pursuit => self.tick_pursuit(inputs),
-                // `xor al, al; ret 4` — тот же ноль, что у штурмовой «парковки».
+                // `xor al, al; ret 4`: тот же ноль, что у штурмовой «парковки».
                 PatrolState::Stopped => false,
             };
             if !keep {

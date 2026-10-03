@@ -1,9 +1,7 @@
 use super::*;
 use crate::logic::checkpoints::CheckPoint;
 
-/// One civilian's world, staged as plain numbers. The two draw queues are consumed in order and
-/// fall back to `0` / `1.0` once exhausted, so a test only has to spell out the draws it cares
-/// about.
+/// Мир одного гражданского, поставленный простыми числами. Две очереди розыгрышей потребляются по порядку и после исчерпания дают `0` / `1.0`, так что тесту нужно выписать только розыгрыши, которые его интересуют.
 #[derive(Debug)]
 struct FakeWorld {
     ints: Vec<u32>,
@@ -26,13 +24,13 @@ struct FakeWorld {
     flee_cell: Option<usize>,
     offset_cell: Option<usize>,
     interest: Option<usize>,
-    /// Ответ охоты state `9` — лежащий ствол взят в руки.
+    /// Ответ охоты state `9`: лежащий ствол взят в руки.
     take_ground_weapon: bool,
-    /// `sub_516A10(character, 1) != 0` -- a weapon in the hands, loaded or not.
+    /// `sub_516A10(character, 1) != 0`: оружие в руках, заряженное или нет.
     has_weapon: bool,
-    /// Whether `sub_599EA0`'s own-container scan finds matching ammunition.
+    /// Находит ли собственный скан контейнеров `sub_599EA0` подходящие патроны.
     reloadable: bool,
-    /// Every `sub_545F70` this tick made, in order.
+    /// Каждый `sub_545F70` этого тика, по порядку.
     gaits: Vec<Gait>,
     reloads: u32,
 }
@@ -54,7 +52,7 @@ impl Default for FakeWorld {
             walks: Vec::new(),
             unreachable: Vec::new(),
             turns: Vec::new(),
-            // Comfortably over both thresholds, so a default civilian has something to do.
+            // С запасом выше обоих порогов, так что гражданский по умолчанию имеет что делать.
             range: 6,
             wander_budget: 6,
             weapon_nearby: false,
@@ -155,7 +153,7 @@ impl CivilianWorld for FakeWorld {
     }
 }
 
-/// A hit from the player's faction, with nothing to pick up.
+/// Попадание от фракции игрока, подбирать нечего.
 fn shot_by_player() -> CivilianAttacker {
     CivilianAttacker {
         faction: 4,
@@ -164,9 +162,7 @@ fn shot_by_player() -> CivilianAttacker {
     }
 }
 
-/// The default path of an idle civilian, all of it in ONE tick: the root decides, `8` loses its
-/// 40% roll (there is nothing to walk to anyway), `3` takes the point out of `CheckPoints` and
-/// walks, and the node parks in `5` waiting to arrive.
+/// Путь простаивающего гражданского по умолчанию целиком в ОДНОМ тике: корень решает, `8` проигрывает свои 40% (идти всё равно некуда), `3` берёт точку из `CheckPoints` и идёт, узел паркуется в `5` в ожидании прибытия.
 #[test]
 fn an_idle_civilian_goes_root_interest_route_and_parks_in_arrived() {
     let mut node = CivilianNode::new();
@@ -183,8 +179,7 @@ fn an_idle_civilian_goes_root_interest_route_and_parks_in_arrived() {
     assert_eq!(ticked.fraction, 0.0);
 }
 
-/// `sub_598EB0`'s own budget gate: at or below `3` the node goes to case `1`, and case `1` is
-/// the ONLY place `*a2 = 1` is written -- so ending the turn costs a second frame.
+/// Собственная проверка бюджета `sub_598EB0`: на `3` и ниже узел идёт в case `1`, а case `1` — ЕДИНСТВЕННОЕ место, где пишется `*a2 = 1`, поэтому завершение хода стоит второго кадра.
 #[test]
 fn a_civilian_with_no_budget_left_spends_its_turn_on_the_frame_after() {
     let mut node = CivilianNode::new();
@@ -204,9 +199,7 @@ fn a_civilian_with_no_budget_left_spends_its_turn_on_the_frame_after() {
     assert_eq!(node.state(), CivilianState::Root, "case 1 rewinds to 0");
 }
 
-/// The headline of the class: **a civilian learns that a fight is happening only by being
-/// shot**, and what it then does is RUN -- its own state `4`, not the panic table (which
-/// `sub_5834E0` forces to `normal` for faction `8`) and not `Mood::Fleeing`.
+/// Главное в классе: **гражданский узнаёт о бое, только когда в него стреляют**, и тогда БЕЖИТ: собственным состоянием `4`, а не таблицей паники (которую `sub_5834E0` для фракции `8` принуждает к `normal`) и не `Mood::Fleeing`.
 #[test]
 fn being_shot_makes_a_civilian_run_along_the_stored_vector() {
     let mut node = CivilianNode::new();
@@ -230,8 +223,7 @@ fn being_shot_makes_a_civilian_run_along_the_stored_vector() {
     assert_eq!(node.state(), CivilianState::Done);
 }
 
-/// The same hit with a weapon within reach takes the OTHER half of `2 * sub_597BA0(this) + 4`:
-/// the alarm is never raised at all, so the root reaches its grudge test and goes to `6`.
+/// То же попадание при оружии в досягаемости берёт ДРУГУЮ половину `2 * sub_597BA0(this) + 4`: тревога не поднимается вовсе, корень доходит до проверки обиды и идёт в `6`.
 #[test]
 fn a_civilian_that_can_reach_a_weapon_shoots_back_instead_of_running() {
     let mut node = CivilianNode::new();
@@ -258,13 +250,12 @@ fn a_civilian_that_can_reach_a_weapon_shoots_back_instead_of_running() {
     );
 }
 
-/// An unarmed civilian with a grudge falls `6 -> 9 -> 8` and ends up walking its route, which
-/// is the whole of what this port reproduces of the ammunition state.
+/// Безоружный гражданский с обидой падает `6 -> 9 -> 8` и идёт по маршруту: это всё, что порт воспроизводит от состояния патронов.
 #[test]
 fn an_unarmed_civilian_with_a_grudge_falls_through_ammo_to_the_route() {
     let mut node = CivilianNode::new();
     let mut world = FakeWorld::default();
-    // A grudge without an alarm: the root's second decision, `2 * (mask == 0) + 6`.
+    // Обида без тревоги: второе решение корня, `2 * (mask == 0) + 6`.
     node.on_hit(
         &mut world,
         Some(CivilianAttacker {
@@ -278,17 +269,14 @@ fn an_unarmed_civilian_with_a_grudge_falls_through_ammo_to_the_route() {
     assert_eq!(node.state(), CivilianState::Arrived);
 }
 
-/// `+40` counts ten ticks of running down and the tenth puts the body back on a walk --
-/// `0x00598ad9 mov [edi+0x28], 0xA` against `0x00598f28 dec ecx / jg`.
+/// `+40` считает десять тиков бега, и десятый возвращает тело на шаг: `0x00598ad9 mov [edi+0x28], 0xA` против `0x00598f28 dec ecx / jg`.
 ///
-/// The hit is delivered with no attacker on purpose: that is the branch where the engine
-/// writes the counter and the gait and then returns, so the alarm is never raised and the root
-/// reaches its counter every tick instead of diverting into state `4`.
+/// Попадание доставлено намеренно без нападающего: именно в этой ветке движок пишет счётчик и походку и возвращается, так что тревога не поднимается, а корень доходит до счётчика каждый тик, а не уходит в состояние `4`.
 #[test]
 fn a_civilian_stops_running_exactly_ten_ticks_after_it_was_shot() {
     let mut node = CivilianNode::new();
     let mut world = FakeWorld {
-        // At the threshold, so every tick ends in case `1` and the root is re-entered.
+        // На пороге: каждый тик кончается в case `1`, и корень перезаходит.
         wander_budget: CIVILIAN_IDLE_MIN_BUDGET,
         ..FakeWorld::default()
     };
@@ -296,7 +284,7 @@ fn a_civilian_stops_running_exactly_ten_ticks_after_it_was_shot() {
     assert_eq!(world.gaits, vec![Gait::Run]);
     assert_eq!(node.scared_ticks(), CIVILIAN_SCARED_TICKS);
 
-    // Two frames per decrement: the root ends in case `1`, and case `1` is a frame of its own.
+    // Два кадра на декремент: корень кончается в case `1`, а case `1` — собственный кадр.
     for _ in 0..(2 * (CIVILIAN_SCARED_TICKS - 1)) {
         node.tick(&mut world, false, true);
     }
@@ -320,8 +308,7 @@ fn a_civilian_stops_running_exactly_ten_ticks_after_it_was_shot() {
     );
 }
 
-/// State `9`'s middle branch: an EMPTY weapon in the hands is reloaded out of the body's own
-/// stacks, and the node parks in `10` without re-dispatching.
+/// Средняя ветка state `9`: ПУСТОЕ оружие в руках перезаряжается из стопок самого тела, узел паркуется в `10` без re-dispatch.
 #[test]
 fn a_civilian_with_an_empty_weapon_reloads_and_ends_its_frame() {
     let mut node = CivilianNode::new();
@@ -342,8 +329,7 @@ fn a_civilian_with_an_empty_weapon_reloads_and_ends_its_frame() {
     );
     assert!(world.walks.is_empty(), "reloading queues no activity");
 
-    // The magazine is full now, so `10 -> 9 -> 0` runs through in one frame and the root gets
-    // on with the body's day.
+    // Магазин теперь полон, поэтому `10 -> 9 -> 0` проходит за один кадр, и корень занимается днём тела.
     world.loaded_weapon = true;
     node.tick(&mut world, false, true);
     assert_eq!(
@@ -353,7 +339,7 @@ fn a_civilian_with_an_empty_weapon_reloads_and_ends_its_frame() {
     assert_eq!(node.state(), CivilianState::Arrived);
 }
 
-/// The same state with nothing to load falls out on the engine's own tail, state `8`.
+/// То же состояние без чего-либо к заряду выпадает на собственный хвост движка, state `8`.
 #[test]
 fn a_civilian_with_nothing_to_load_falls_out_of_the_ammo_state() {
     let mut node = CivilianNode::new();
@@ -374,9 +360,7 @@ fn a_civilian_with_nothing_to_load_falls_out_of_the_ammo_state() {
     assert_eq!(node.state(), CivilianState::Arrived);
 }
 
-/// Ветка «оружия нет вовсе» (`sub_599EA0`, else) — достижимый лежащий
-/// ствол берётся В РУКИ, ветка отвечает 1 и машина ПЕРЕЗАХОДИТ в state `9` тем же тиком;
-/// следующий проход уже читает «вооружён, но пуст» и пытается перезарядить взятое.
+/// Ветка «оружия нет вовсе» (`sub_599EA0`, else): достижимый лежащий ствол берётся В РУКИ, ветка отвечает 1, и машина ПЕРЕЗАХОДИТ в state `9` тем же тиком; следующий проход уже читает «вооружён, но пуст» и пытается перезарядить взятое.
 #[test]
 fn an_unarmed_civilian_hunts_a_reachable_ground_weapon() {
     let mut node = CivilianNode::new();
@@ -405,8 +389,7 @@ fn an_unarmed_civilian_hunts_a_reachable_ground_weapon() {
     assert!(world.walks.is_empty(), "охота не строит маршрута");
 }
 
-/// ...а когда на земле ничего нет — машина проваливается в state `8` тем же тиком
-/// (поиск вещи -> маршрут), как у оригинала.
+/// ...а когда на земле ничего нет, машина проваливается в state `8` тем же тиком (поиск вещи → маршрут), как у оригинала.
 #[test]
 fn an_unarmed_civilian_with_no_ground_weapon_goes_to_the_interest_state() {
     let mut node = CivilianNode::new();
@@ -417,7 +400,7 @@ fn an_unarmed_civilian_with_no_ground_weapon_goes_to_the_interest_state() {
     assert_ne!(node.last_act(), Some(CivilianAct::TakeWeapon));
 }
 
-/// Two hits from two factions OR into one mask -- `*(this+56) |= sub_516670(a2)`.
+/// Два попадания от двух фракций ИЛИ-ются в одну маску: `*(this+56) |= sub_516670(a2)`.
 #[test]
 fn grudges_accumulate_rather_than_replace() {
     let mut node = CivilianNode::new();
@@ -433,13 +416,12 @@ fn grudges_accumulate_rather_than_replace() {
     assert_eq!(node.hostile_factions(), 4 | 2);
 }
 
-/// `sub_599020`'s retry structure: one attempt per `sub_510C20(6) + 1`, and between attempts
-/// `sub_510C20(11)` fresh points. Staged with an unreachable point so every attempt fails.
+/// Структура повторов `sub_599020`: одна попытка на `sub_510C20(6) + 1` и между попытками `sub_510C20(11)` свежих очков. Поставлено с недостижимой точкой, так что каждая попытка проваливается.
 #[test]
 fn an_unreachable_route_point_is_retried_and_redrawn_the_engines_number_of_times() {
     let mut node = CivilianNode::new();
     let mut world = FakeWorld {
-        // `sub_510C20(6)` -> 2, so three attempts; then `sub_510C20(11)` -> 4 redraws each.
+        // `sub_510C20(6)` → 2, значит три попытки; затем `sub_510C20(11)` → 4 на каждый перебор.
         ints: vec![2, 4, 4, 4],
         unreachable: vec![42],
         ..FakeWorld::default()
@@ -451,16 +433,14 @@ fn an_unreachable_route_point_is_retried_and_redrawn_the_engines_number_of_times
     assert_eq!(node.state(), CivilianState::Done);
 }
 
-/// State `5` arms the pause ONLY when the point asked for one, and state `2` counts it down.
-/// `CircleCheckPoints` never asks, which is why the shipped `randomNPC` civilians never pause
-/// -- the code is live, the DATA is what withholds it.
+/// Состояние `5` взводит паузу ТОЛЬКО когда точка её просила, а состояние `2` отсчитывает. `CircleCheckPoints` не просит никогда, потому поставляемые гражданские `randomNPC` не паузят: код живой, это ДАННЫЕ его не дают.
 #[test]
 fn the_pause_is_armed_by_the_points_own_flag_and_counted_down_by_state_two() {
     let mut node = CivilianNode::new();
     node.set_state(CivilianState::Arrived);
     let mut world = FakeWorld {
         here: Some(42),
-        // `sub_510C20(5)` -> 2, so the pause is 3 ticks.
+        // `sub_510C20(5)` → 2, значит пауза 3 тика.
         ints: vec![2],
         point: Some(CheckPoint {
             cell: 42,
@@ -474,13 +454,13 @@ fn the_pause_is_armed_by_the_points_own_flag_and_counted_down_by_state_two() {
     assert_eq!(world.turns, vec![2.5], "it turns onto the point's heading");
     assert_eq!(node.wait_counter(), 3);
 
-    // 1 (spend the turn) -> 0 -> 2 -> 1: the counter drops by one per turn.
+    // 1 (потратить ход) → 0 → 2 → 1: счётчик падает на единицу за ход.
     node.tick(&mut world, false, true);
     node.tick(&mut world, false, true);
     assert_eq!(node.wait_counter(), 2);
 }
 
-/// ...and the same arrival with the flag clear arms nothing at all.
+/// ...а то же прибытие с погашенным флагом не взводит ничего.
 #[test]
 fn a_circle_point_arms_no_pause() {
     let mut node = CivilianNode::new();
@@ -494,8 +474,7 @@ fn a_circle_point_arms_no_pause() {
     assert_eq!(node.wait_counter(), 0);
 }
 
-/// `sub_5993A0`'s only numeric budget test in the whole class. Below `2` the state hands the
-/// turn back IN THE SAME TICK -- it returns `1`, so case `1` runs immediately.
+/// Единственная числовая проверка бюджета `sub_5993A0` во всём классе. Ниже `2` состояние отдаёт ход В ТОМ ЖЕ ТИКЕ: возвращает `1`, так что case `1` идёт сразу.
 #[test]
 fn a_civilian_too_poor_to_run_gives_the_turn_back_in_the_same_tick() {
     let mut node = CivilianNode::new();
@@ -513,8 +492,7 @@ fn a_civilian_too_poor_to_run_gives_the_turn_back_in_the_same_tick() {
     );
 }
 
-/// The flee fallback: with the projection refused, the random offset is tried up to
-/// `sub_510C20(6) + 1` times, and the draw order is `int, int, real, real` per attempt.
+/// Запасной путь бегства: когда проекция отклонена, случайное смещение пробуется до `sub_510C20(6) + 1` раз, порядок розыгрышей на попытку `int, int, real, real`.
 #[test]
 fn a_refused_projection_falls_back_to_the_random_offset() {
     let mut node = CivilianNode::new();
@@ -529,7 +507,7 @@ fn a_refused_projection_falls_back_to_the_random_offset() {
     assert_eq!(world.walks, vec![88], "the offset cell, not the projection");
 }
 
-/// The 40% gate of state `8`, both ways, against the constant read out of the image.
+/// 40%-ные ворота состояния `8` в обе стороны против константы, прочитанной из образа.
 #[test]
 fn the_interest_walk_is_taken_below_the_threshold_and_refused_above_it() {
     let mut lucky = CivilianNode::new();
@@ -545,7 +523,7 @@ fn the_interest_walk_is_taken_below_the_threshold_and_refused_above_it() {
     let mut unlucky = CivilianNode::new();
     let mut world = FakeWorld {
         interest: Some(64),
-        // One ulp above the threshold: `ja` is taken and the branch is refused.
+        // На один ulp выше порога: `ja` берётся, ветка отклонена.
         reals: vec![f32::from_bits(CIVILIAN_INTEREST_CHANCE.to_bits() + 1)],
         ..FakeWorld::default()
     };
@@ -553,7 +531,7 @@ fn the_interest_walk_is_taken_below_the_threshold_and_refused_above_it() {
     assert_eq!(world.walks, vec![42], "it walks its route point instead");
 }
 
-/// The combat gate, in the same place and with the same answer the two combat leaves give.
+/// Ворота боя на том же месте и с тем же ответом, что у двух боевых листьев.
 #[test]
 fn out_of_combat_the_switch_is_not_entered_at_all() {
     let mut node = CivilianNode::new();
@@ -570,7 +548,7 @@ fn out_of_combat_the_switch_is_not_entered_at_all() {
     );
 }
 
-/// An activity still playing means no switch either -- the dispatcher's preamble.
+/// Играющая активность тоже означает отсутствие переключения: преамбула диспетчера.
 #[test]
 fn a_playing_activity_stops_the_dispatcher_before_the_switch() {
     let mut node = CivilianNode::new();
@@ -581,9 +559,7 @@ fn a_playing_activity_stops_the_dispatcher_before_the_switch() {
     assert!(world.walks.is_empty());
 }
 
-/// ⚠️ The trap. `sub_59ADE0` writes `11`, and the engine's own `default` arm then spins inside
-/// `tick` forever because `bl` is still `1`. This port leaves the loop instead, and the caller
-/// stops asking (`sub_59AE40`).
+/// ⚠️ Ловушка. `sub_59ADE0` пишет `11`, и собственная ветка `default` движка крутится внутри `tick` вечно, потому что `bl` всё ещё `1`. Порт выходит из цикла, а вызывающий перестаёт спрашивать (`sub_59AE40`).
 #[test]
 fn a_finished_node_leaves_the_loop_instead_of_hanging_the_way_the_engine_would() {
     let mut node = CivilianNode::new();

@@ -1,41 +1,20 @@
-//! Реестр знаний игрока — три архива, чем живёт вкладка `database` экрана журнала.
-//!
-//! Разведка: `docs/audit/m8/recon-database-sheet.md` (весь отчёт — про этот кусок) и заметки
-//! `recon/annotations/kdgame-journal.jsonl` (маски видов, темы юнитов, писатели). Спека —
-//! `docs/superpowers/specs/2026-09-07-journal-full.md` §2.
+//! Реестр знаний игрока: три архива, чем живёт вкладка `database` экрана журнала. Разведка: `docs/audit/m8/recon-database-sheet.md` и заметки `recon/annotations/kdgame-journal.jsonl` (маски видов, темы юнитов, писатели).
 //!
 //! # Три архива, один формат узла
 //!
-//! `[ДИЗ 0x56E5C0]` узел — 24 байта `{STL::string sys_name +0, int type_mask +0xC,
-//! int flags +0x10, node* next +0x14}`; архива три — силы `0x70F5C4`, вещи `0x70F5C8`,
-//! сущности `0x70F5CC`. `Add` ищет по `(type_mask, sys_name)`: **дубль = no-op**, новый узел
-//! кладётся ПЕРЕД головой (`push front`), поэтому итератор идёт от свежих записей к старым.
-//! Бит 0 `flags` = «непрочитано» — гасится показом записи (`sub_590DB0` и три его брата:
-//! `*(_DWORD *)(result + 16) &= ~1u`).
+//! `[ДИЗ 0x56E5C0]` узел — 24 байта `{STL::string sys_name +0, int type_mask +0xC, int flags +0x10, node* next +0x14}`; архива три: силы `0x70F5C4`, вещи `0x70F5C8`, сущности `0x70F5CC`. `Add` ищет по `(type_mask, sys_name)`: **дубль = no-op**, новый узел кладётся ПЕРЕД головой (`push front`),
+//! поэтому итератор идёт от свежих записей к старым. Бит 0 `flags` = «непрочитано», гасится показом записи (`sub_590DB0` и три его брата: `*(_DWORD *)(result + 16) &= ~1u`).
+//! Реестр наполняется только применением записей `info(<вид>, <имя>)` из `item_sets.txt`: скриптовым `give(database_XX)` через акцепторы `ThingsGiver` (`sub_632800/30/A20`, с гейтом «цель — боец») или применением предмета игроком (`HandbookAcceptor`, `sub_5610B0/90/170`).
+//! Чего в узле НЕТ (имени, описания, группы), у фабрики спрашивают при показе (таблицы `people/tech/forces/...` + `locale2`); порт делает то же через [`HandbookCatalog`].
 //!
-//! Наполняется реестр только применением записей `info(<вид>, <имя>)` из `item_sets.txt`:
-//! скриптовым `give(database_XX)` через акцепторы `ThingsGiver` (`sub_632800/30/A20`, с
-//! гейтом «цель — боец») или применением предмета игроком (`HandbookAcceptor`,
-//! `sub_5610B0/90/170`). Каких данных в узле НЕТ — имени, описания, группы — их при показе
-//! спрашивают у фабрики (таблицы `people/tech/forces/...` + `locale2`); порт делает то же
-//! через [`HandbookCatalog`].
+//! # Маски видов: таблица переходов `0x53D664`
 //!
-//! # Маски видов — таблица переходов `0x53D664`
-//!
-//! Второй токен `info(...)` выбирает архив и маску (`[ДИЗ]` снят pe_disasm, не псевдокодом):
-//! вещи — `weapon`=1, `ammo`=2, `grenade`=4, `implant`=8, `armor`=16, `medikit`=32,
-//! `key`=128, `camera`=256, `shield`=512, `scanner`=1024; сущности — `human`=256,
-//! `vehicle`=512, `trader`=1024; силы — всегда 0 (`sub_4ED350` = `xor eax,eax; ret`).
+//! Второй токен `info(...)` выбирает архив и маску (`[ДИЗ]` снят pe_disasm, не псевдокодом): вещи `weapon`=1, `ammo`=2, `grenade`=4, `implant`=8, `armor`=16, `medikit`=32, `key`=128, `camera`=256, `shield`=512, `scanner`=1024; сущности `human`=256, `vehicle`=512, `trader`=1024; силы всегда 0 (`sub_4ED350` = `xor eax,eax; ret`).
 //!
 //! # Четыре юнита вкладки database
 //!
-//! Вкладки `outfit/tech/forces/people` — юниты `JournalDetail::{EquipmentUnit1,
-//! VehiclesUnit1, ForcesUnit1, HumansUnit1}`. У каждого — свой фильтр итератора (слот 9:
-//! `sub_58DA70`→маска 0, `sub_58DAA0`→0x100, `sub_58DAD0`→0x200, `sub_58DA20`→1855 или
-//! маска темы) и темы (слот 7): у сил две (`jf_private`/`jf_goverment`, ключ = `type`
-//! forces.txt), у техники две (`jf_tech`/`jf_robot`, ключ = `type` tech.txt), у снаряжения
-//! пять (ключ = маска вида; «снаряжение» = 1832 = implant|medikit|camera|shield|scanner), у
-//! людей строк-групп нет — каждая запись сама тема (`sub_595800`).
+//! Вкладки `outfit/tech/forces/people` — юниты `JournalDetail::{EquipmentUnit1, VehiclesUnit1, ForcesUnit1, HumansUnit1}`. У каждого свой фильтр итератора (слот 9: `sub_58DA70`→маска 0, `sub_58DAA0`→0x100, `sub_58DAD0`→0x200, `sub_58DA20`→1855 или маска темы) и темы (слот 7): у сил две (`jf_private`/`jf_goverment`, ключ = `type` forces.txt),
+//! у техники две (`jf_tech`/`jf_robot`, ключ = `type` tech.txt), у снаряжения пять (ключ = маска вида; «снаряжение» = 1832 = implant|medikit|camera|shield|scanner), у людей строк-групп нет: каждая запись сама тема (`sub_595800`).
 
 use crate::logic::items::{DamageType, ItemTables};
 use crate::logic::locale2::Locale2;
@@ -45,11 +24,10 @@ use crate::logic::tables::load_logic_table;
 use crate::logic::things::InfoCategory;
 use std::collections::BTreeMap;
 
-/// Бит 0 флагов узла — «непрочитано». `[ДИЗ 0x590E14]`: `and dword ptr [eax + 0x10],
-/// 0xfffffffe` — гасится показом записи; ставится при добавлении (вызывающие передают 1).
+/// Бит 0 флагов узла: «непрочитано». `[ДИЗ 0x590E14]`: `and dword ptr [eax + 0x10], 0xfffffffe`: гасится показом записи; ставится при добавлении (вызывающие передают 1).
 pub const UNREAD: u32 = 1;
 
-/// Маски вида вещи — `[ДИЗ 0x53D3F0]`, слот 4 акцептора.
+/// Маски вида вещи: `[ДИЗ 0x53D3F0]`, слот 4 акцептора.
 pub mod thing_mask {
     pub const WEAPON: u32 = 1;
     pub const AMMO: u32 = 2;
@@ -63,16 +41,14 @@ pub mod thing_mask {
     pub const SCANNER: u32 = 1024;
 }
 
-/// Маски вида сущности — `[ДИЗ 0x53D3F0]`, слот 3 акцептора.
+/// Маски вида сущности: `[ДИЗ 0x53D3F0]`, слот 3 акцептора.
 pub mod entity_mask {
     pub const HUMAN: u32 = 256;
     pub const VEHICLE: u32 = 512;
     pub const TRADER: u32 = 1024;
 }
 
-/// Фильтр вкладки `outfit` — `[КОРПУС sub_58DA20]`: константа при пустой теме — всё, ЧЕГО
-/// ПАРСЕР `info(...)` ВООБЩЕ МОЖЕТ НАПИСАТЬ в архив вещей, кроме `key` (128): 1855 =
-/// weapon|ammo|grenade|implant|armor|medikit|camera|shield|scanner.
+/// Фильтр вкладки `outfit` (`[КОРПУС sub_58DA20]`): константа при пустой теме: всё, ЧЕГО ПАРСЕР `info(...)` ВООБЩЕ МОЖЕТ НАПИСАТЬ в архив вещей, кроме `key` (128): 1855 = weapon|ammo|grenade|implant|armor|medikit|camera|shield|scanner.
 pub const OUTFIT_FILTER: u32 = thing_mask::WEAPON
     | thing_mask::AMMO
     | thing_mask::GRENADE
@@ -86,22 +62,18 @@ pub const OUTFIT_FILTER: u32 = thing_mask::WEAPON
 /// Какой из трёх архивов.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
-    /// Силы (организации) — `0x70F5C4`, маска вида всегда 0.
+    /// Силы (организации): `0x70F5C4`, маска вида всегда 0.
     Forces,
-    /// Вещи — `0x70F5C8`.
+    /// Вещи: `0x70F5C8`.
     Things,
-    /// Сущности (люди/техника/торговцы) — `0x70F5CC`.
+    /// Сущности (люди/техника/торговцы): `0x70F5CC`.
     Entities,
 }
 
-/// Узел архива — 24 байта оригинала без указателя `next` (порядок держит `Vec`).
-///
-/// `Serialize`/`Deserialize` — справочник идёт в сейв узлами как есть
-/// (проект §2.2, куски 15–17 `logic_force/thing/entity_handbook`), ПОРЯДОК вектора значим:
-/// `nodes[0]` — свежайшая запись.
+/// Узел архива: 24 байта оригинала без указателя `next` (порядок держит `Vec`). `Serialize`/`Deserialize`: справочник идёт в сейв узлами как есть (куски 15–17 `logic_force/thing/entity_handbook`), ПОРЯДОК вектора значим: `nodes[0]` — свежайшая запись.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Node {
-    /// `sys_name` записи — ключ в таблицах и в `locale2`, имя файла-баннера.
+    /// `sys_name` записи: ключ в таблицах и в `locale2`, имя файла-баннера.
     pub sys_name: String,
     /// Маска вида (для сил всегда 0).
     pub type_mask: u32,
@@ -117,9 +89,7 @@ impl Node {
     }
 }
 
-/// ≙ один односвязный список оригинала. [`Archive::add`] кладёт в голову, поэтому `nodes[0]`
-/// — самая свежая запись: тот же порядок, что даёт итератор оригинала (`sub_5960E0` идёт от
-/// головы).
+/// ≙ один односвязный список оригинала. [`Archive::add`] кладёт в голову, поэтому `nodes[0]` — самая свежая запись: тот же порядок, что даёт итератор оригинала (`sub_5960E0` идёт от головы).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Archive {
     nodes: Vec<Node>,
@@ -132,11 +102,7 @@ impl Archive {
         Archive::default()
     }
 
-    /// ≙ `sub_56E5C0` (и браться `sub_518ED0`/`sub_56E490` для вещей/сущностей): найти по
-    /// `(type_mask, sys_name)`; нашлось — **ничего не делать** (`0x56e607 jne 0x56e65b`),
-    /// иначе новый узел в голову, флаги из аргумента (писатели передают 1).
-    ///
-    /// Возвращает, появилась ли запись, — удобство порта: оригинал ничего не возвращает.
+    /// ≙ `sub_56E5C0` (и `sub_518ED0`/`sub_56E490` для вещей/сущностей): найти по `(type_mask, sys_name)`; нашлось: **ничего не делать** (`0x56e607 jne 0x56e65b`), иначе новый узел в голову, флаги из аргумента (писатели передают 1). Возвращает, появилась ли запись (удобство порта: оригинал ничего не возвращает).
     pub fn add(&mut self, sys_name: &str, type_mask: u32, flags: u32) -> bool {
         if self.find(type_mask, sys_name).is_some() {
             return false;
@@ -160,8 +126,7 @@ impl Archive {
             .find(|node| node.type_mask == type_mask && node.sys_name == sys_name)
     }
 
-    /// ≙ хвост `sub_590DB0`/`sub_590CD0`/`sub_590D40`/`sub_590E20`: нашлась — сбросить бит 0.
-    /// Возвращает, была ли запись непрочитана.
+    /// ≙ хвост `sub_590DB0`/`sub_590CD0`/`sub_590D40`/`sub_590E20`: нашлась: сбросить бит 0. Возвращает, была ли запись непрочитана.
     pub fn mark_read(&mut self, type_mask: u32, sys_name: &str) -> bool {
         let Some(node) = self
             .nodes
@@ -175,8 +140,7 @@ impl Archive {
         was
     }
 
-    /// ≙ `sub_596090`/`sub_5960E0`: итератор с фильтрами-масками; нулевая маска — «фильтр
-    /// выключен» (`test edx,edx; je`), отбор — побитовое пересечение, не равенство.
+    /// ≙ `sub_596090`/`sub_5960E0`: итератор с фильтрами-масками; нулевая маска — «фильтр выключен» (`test edx,edx; je`), отбор — побитовое пересечение, не равенство.
     pub fn iter(&self, type_mask: u32, flag_mask: u32) -> impl DoubleEndedIterator<Item = &Node> {
         self.nodes
             .iter()
@@ -201,16 +165,13 @@ impl Archive {
         self.nodes.clear();
     }
 
-    /// Узлы в порядке головы-списка — `nodes[0]` свежайшая запись,
-    /// тот же порядок, в котором сейв их хранит и итератор оригинала читает.
+    /// Узлы в порядке головы-списка: `nodes[0]` свежайшая запись, тот же порядок, в котором сейв их хранит и итератор оригинала читает.
     #[must_use]
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
     }
 
-    /// Перезаписать архив из сейва — ЦЕЛИКОМ, в сохранённом
-    /// порядке (не через `add`: дублей в сейве нет по контракту `add`, а порядок
-    /// головы-списка — часть состояния, как у `sub_50E750` лоада).
+    /// Перезаписать архив из сейва ЦЕЛИКОМ, в сохранённом порядке (не через `add`: дублей в сейве нет по контракту `add`, а порядок головы-списка — часть состояния, как у `sub_50E750` лоада).
     pub fn restore(&mut self, nodes: Vec<Node>) {
         self.nodes = nodes;
     }
@@ -225,7 +186,7 @@ pub struct Handbook {
 }
 
 impl Handbook {
-    /// Пустой реестр — состояние новой игры (`sub_50E530`/`sub_510110` сносят все три).
+    /// Пустой реестр: состояние новой игры (`sub_50E530`/`sub_510110` сносят все три).
     #[must_use]
     pub fn new() -> Handbook {
         Handbook::default()
@@ -250,12 +211,7 @@ impl Handbook {
         }
     }
 
-    /// ≙ акцепторы `ThingsGiver`/`HandbookAcceptor`: положить запись `info(...)` в свой архив.
-    /// Дубль по `(type_mask, sys_name)` — no-op (архив сам это решает).
-    ///
-    /// Возвращает, появилась ли запись: писатель оригинала дёргает `sub_57CBF0`
-    /// (`++dword_710F24`) только на настоящем добавлении, и «В журнал добавлена запись»
-    /// обязан честно молчать на повторе.
+    /// ≙ акцепторы `ThingsGiver`/`HandbookAcceptor`: положить запись `info(...)` в свой архив; дубль по `(type_mask, sys_name)` — no-op (архив сам решает). Возвращает, появилась ли запись: писатель оригинала дёргает `sub_57CBF0` (`++dword_710F24`) только на настоящем добавлении, и «В журнал добавлена запись» обязан честно молчать на повторе.
     pub fn add_info(&mut self, side: Side, sys_name: &str, type_mask: u32) -> bool {
         self.archive_mut(side).add(sys_name, type_mask, UNREAD)
     }
@@ -265,16 +221,14 @@ impl Handbook {
         self.archive_mut(side).mark_read(type_mask, sys_name)
     }
 
-    /// ≙ `sub_50FD40` ×3 — новая игра.
+    /// ≙ `sub_50FD40` ×3: новая игра.
     pub fn clear(&mut self) {
         self.forces.clear();
         self.things.clear();
         self.entities.clear();
     }
 
-    /// Снять справочник в сериализуемый снимок — куски
-    /// `logic_force/thing/entity_handbook` (`sub_50E750`), порядок узлов каждого архива
-    /// сохраняется (`nodes[0]` — свежайшая запись).
+    /// Снять справочник в сериализуемый снимок: куски `logic_force/thing/entity_handbook` (`sub_50E750`), порядок узлов каждого архива сохраняется (`nodes[0]` — свежайшая запись).
     #[must_use]
     pub fn saved(&self) -> crate::logic::saves::SaveHandbook {
         crate::logic::saves::SaveHandbook {
@@ -292,8 +246,7 @@ impl Handbook {
     }
 }
 
-/// Архив + маска для вида `info(...)`. ≙ таблица переходов `0x53D664` ([`Side`] — какой слот
-/// акцептора: `organization`→слот 2, `human/trader/vehicle`→слот 3, остальное→слот 4).
+/// Архив + маска для вида `info(...)`: ≙ таблица переходов `0x53D664` ([`Side`] — какой слот акцептора: `organization`→слот 2, `human/trader/vehicle`→слот 3, остальное→слот 4).
 #[must_use]
 pub fn info_slot(category: InfoCategory) -> (Side, u32) {
     match category {
@@ -314,15 +267,14 @@ pub fn info_slot(category: InfoCategory) -> (Side, u32) {
     }
 }
 
-/// Как записи юнита раскладываются по темам. См. [`Unit`].
+/// Как записи юнита раскладываются по темам ([`Unit`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grouping {
-    /// Ключ темы — маска вида: запись попадает в тему пересечением `type_mask & key`
-    /// (вкладка `outfit`; «снаряжение» = 1832 = пять битов).
+    /// Ключ темы — маска вида: запись попадает в тему пересечением `type_mask & key` (вкладка `outfit`; «снаряжение» = 1832 = пять битов).
     ByMask,
     /// Ключ темы — числовое поле таблицы (`type` forces.txt/tech.txt, снятое каталогом).
     ByField,
-    /// Тем нет — каждая запись сама тема (вкладка `people`, `sub_595800`).
+    /// Тем нет: каждая запись сама тема (вкладка `people`, `sub_595800`).
     PerRecord,
 }
 
@@ -333,16 +285,14 @@ pub struct Topic {
     pub title_key: &'static str,
 }
 
-/// Юнит вкладки `database` ≙ `JournalDetail::*Unit1`: фильтр итератора (слот 9), темы
-/// (слот 7), каталог баннеров (`sub_45C260`).
+/// Юнит вкладки `database` ≙ `JournalDetail::*Unit1`: фильтр итератора (слот 9), темы (слот 7), каталог баннеров (`sub_45C260`).
 #[derive(Debug, Clone, Copy)]
 pub struct Unit {
     /// Имя кнопки-подвкладки на листе `DatabaseSheet`.
     pub widget: &'static str,
     /// Чей архив.
     pub side: Side,
-    /// Маска итератора юнита: `sub_58DA20` (1855), `sub_58DAD0` (0x200), `sub_58DA70` (0),
-    /// `sub_58DAA0` (0x100).
+    /// Маска итератора юнита: `sub_58DA20` (1855), `sub_58DAD0` (0x200), `sub_58DA70` (0), `sub_58DAA0` (0x100).
     pub filter: u32,
     pub grouping: Grouping,
     /// Темы в порядке их построения слотом 7.
@@ -351,12 +301,9 @@ pub struct Unit {
     pub banner_dir: &'static str,
 }
 
-/// Порядок юнитов — порядок кнопок на листе (`sub_470370` перебирает `this+112` шагом 8,
-/// тот же порядок, что строки `DatabaseSheet.txt`).
+/// Порядок юнитов — порядок кнопок на листе (`sub_470370` перебирает `this+112` шагом 8, тот же порядок, что строки `DatabaseSheet.txt`).
 pub const UNITS: [Unit; 4] = [
-    // Слот 7 `sub_5952E0`: jf_armor(16), jf_weapons(1), jf_ammunition(2), jf_grenades(4),
-    // jf_equipment(1832). Ключ 16 подписан строкой `jf_armor` = «Тип брони:» — подписью
-    // стата, а НЕ `jf_armours` = «Броня»: родная особенность данных, воспроизводится.
+    // Слот 7 `sub_5952E0`: jf_armor(16), jf_weapons(1), jf_ammunition(2), jf_grenades(4), jf_equipment(1832). Ключ 16 подписан строкой `jf_armor` = «Тип брони:» (подписью стата), а НЕ `jf_armours` = «Броня»: родная особенность данных, воспроизводится.
     Unit {
         widget: "outfit",
         side: Side::Things,
@@ -386,7 +333,7 @@ pub const UNITS: [Unit; 4] = [
         ],
         banner_dir: "pictures/interface/inventory/",
     },
-    // Слот 7 `sub_5959F0`: jf_tech(0), jf_robot(1) — `type` tech.txt: tech/robot.
+    // Слот 7 `sub_5959F0`: jf_tech(0), jf_robot(1): `type` tech.txt: tech/robot.
     Unit {
         widget: "tech",
         side: Side::Entities,
@@ -404,7 +351,7 @@ pub const UNITS: [Unit; 4] = [
         ],
         banner_dir: "pictures/interface/Banners/Tech/",
     },
-    // Слот 7 `sub_595670`: jf_private(0), jf_goverment(1) — `type` forces.txt.
+    // Слот 7 `sub_595670`: jf_private(0), jf_goverment(1): `type` forces.txt.
     Unit {
         widget: "forces",
         side: Side::Forces,
@@ -422,7 +369,7 @@ pub const UNITS: [Unit; 4] = [
         ],
         banner_dir: "pictures/interface/Banners/Forces/",
     },
-    // Слот 7 `sub_595800`: строк-групп нет — каждая запись сама тема.
+    // Слот 7 `sub_595800`: строк-групп нет, каждая запись сама тема.
     Unit {
         widget: "people",
         side: Side::Entities,
@@ -433,22 +380,18 @@ pub const UNITS: [Unit; 4] = [
     },
 ];
 
-/// Строка таблицы `forces.txt` + оверлей `locale2` — то, чем фабрика `ForceInfo`
-/// (`sub_514DF0`/`sub_518FB0`) кормит карточку.
+/// Строка таблицы `forces.txt` + оверлей `locale2`: то, чем фабрика `ForceInfo` (`sub_514DF0`/`sub_518FB0`) кормит карточку.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ForceEntry {
     /// `locale2`-имя (`forces.<sys>.name`).
     pub name: String,
     /// `locale2`-описание (`forces.<sys>.description`).
     pub description: String,
-    /// `type` forces.txt: `private` = 0, `goverment` = 1 — ключ темы юнита сил.
+    /// `type` forces.txt: `private` = 0, `goverment` = 1: ключ темы юнита сил.
     pub group: u32,
 }
 
-/// Данные для карточек: таблицы оригинала, из которых фабрики строят `Info`-объекты.
-///
-/// Архив узла имени/описания НЕ хранит — их при показе спрашивают у фабрики; здесь та же
-/// граница: [`Handbook`] хранит `sys_name`, [`HandbookCatalog`] отвечает на вопросы о нём.
+/// Данные для карточек: таблицы оригинала, из которых фабрики строят `Info`-объекты. Архив узла имени/описания НЕ хранит (их спрашивают у фабрики при показе); та же граница здесь: [`Handbook`] хранит `sys_name`, [`HandbookCatalog`] отвечает на вопросы о нём.
 #[derive(Debug, Clone, Default)]
 pub struct HandbookCatalog {
     locale2: Locale2,
@@ -457,10 +400,7 @@ pub struct HandbookCatalog {
 }
 
 impl HandbookCatalog {
-    /// Прочитать `people.txt`/`tech.txt` (`PeopleTables`), `forces.txt` и оверлей `locale2`.
-    ///
-    /// # Errors
-    /// Таблица не читается или не парсится — экран тогда показывает только `sys_name`.
+    /// Прочитать `people.txt`/`tech.txt` (`PeopleTables`), `forces.txt` и оверлей `locale2`. # Errors: таблица не читается или не парсится; экран тогда показывает только `sys_name`.
     pub fn load(
         assets: &crate::shell::assets::Assets,
     ) -> Result<Self, crate::logic::tables::LogicError> {
@@ -477,7 +417,7 @@ impl HandbookCatalog {
             }
             let group = match row.get("type").unwrap_or_default().trim() {
                 "goverment" => 1,
-                // `private` и любая другая spelling: тема «Частные» — ключ 0.
+                // `private` и любое другое написание: тема «Частные», ключ 0.
                 _ => 0,
             };
             forces.insert(
@@ -496,8 +436,7 @@ impl HandbookCatalog {
         })
     }
 
-    /// Отображаемое имя записи: `locale2`-имя таблицы вида, для вещей — колонка имени
-    /// [`ItemTables`] (она уже локализована при загрузке), без всякой строки — `sys_name`.
+    /// Отображаемое имя записи: `locale2`-имя таблицы вида, для вещей колонка имени [`ItemTables`] (уже локализована при загрузке), без всякой строки — `sys_name`.
     #[must_use]
     pub fn display_name(&self, side: Side, sys_name: &str, things: &ItemTables) -> String {
         match side {
@@ -536,7 +475,7 @@ impl HandbookCatalog {
         }
     }
 
-    /// Описание записи — текст карточки (`Info+28`), для вещей — колонка описания таблиц.
+    /// Описание записи: текст карточки (`Info+28`), для вещей колонка описания таблиц.
     #[must_use]
     pub fn description(&self, side: Side, sys_name: &str, things: &ItemTables) -> String {
         match side {
@@ -585,27 +524,21 @@ impl HandbookCatalog {
         }
     }
 
-    /// Ключ темы (`Grouping::ByField`) для записи: `type` forces.txt/tech.txt. У остальных
-    /// группировок ответа нет — `None`.
+    /// Ключ темы (`Grouping::ByField`) для записи: `type` forces.txt/tech.txt; у остальных группировок ответа нет, `None`.
     #[must_use]
     pub fn group(&self, side: Side, sys_name: &str) -> Option<u32> {
         match side {
             Side::Forces => self.forces.get(sys_name).map(|entry| entry.group),
             Side::Entities => self.people.tech.get(sys_name).map(|tech| match tech.kind {
                 TechKind::Robot => 1,
-                // `tech` и неизвестная spelling — тема «Техника» (ключ 0).
+                // `tech` и неизвестное написание: тема «Техника» (ключ 0).
                 _ => 0,
             }),
             Side::Things => None,
         }
     }
 
-    /// Двухколоночная карточка: пары «ключ подписи в `str_res` → значение» для `people` и
-    /// `tech`; у сил и вещей карточка без статов — пустой список (`sub_592060` кладёт в
-    /// `left`/`right` пустую строку `byte_6820FC`).
-    ///
-    /// Порядок — порядок ostream'а оригинала (`sub_592140` люди, `sub_5926E0` техника).
-    /// Урон техники печатается «<число> (<тип>)» — литералы `" ("`/`")"` там же.
+    /// Двухколоночная карточка: пары «ключ подписи в `str_res` → значение» для `people` и `tech`; у сил и вещей карточка без статов, пустой список (`sub_592060` кладёт в `left`/`right` пустую строку `byte_6820FC`). Порядок — порядок ostream'а оригинала (`sub_592140` люди, `sub_5926E0` техника); урон техники печатается «<число> (<тип>)», литералы `" ("`/`")"` там же.
     #[must_use]
     pub fn stat_rows(&self, side: Side, sys_name: &str) -> Vec<(&'static str, String)> {
         match side {
@@ -650,8 +583,7 @@ impl HandbookCatalog {
     }
 }
 
-/// Текст типа повреждения, как его печатает карточка техники: слово таблицы. Для
-/// [`DamageType::Unknown`] — пусто (спеллинга нет ни в одной шипнутой колонке).
+/// Текст типа повреждения, как его печатает карточка техники: слово таблицы. Для [`DamageType::Unknown`] пусто (написания нет ни в одной колонке данных).
 fn damage_type_text(kind: DamageType) -> &'static str {
     match kind {
         DamageType::None => "none",
@@ -665,17 +597,13 @@ fn damage_type_text(kind: DamageType) -> &'static str {
     }
 }
 
-/// Что показывает вкладка `database` для одного юнита — снапшот для экрана, собранный из
-/// архива + каталога. Темы без записей не попадают (`sub_5937B0` = «тема пуста» — навигация
-/// её перескакивает), у `people` каждая запись — тема с одной записью.
+/// Что показывает вкладка `database` для одного юнита: снимок для экрана из архива + каталога. Темы без записей не попадают (`sub_5937B0` = «тема пуста»: навигация её перескакивает), у `people` каждая запись — тема с одной записью.
 pub struct UnitView {
     /// Заголовок темы (`str_res` уже применён) и её записи.
     pub topics: Vec<(String, Vec<Node>)>,
 }
 
-/// Собрать [`UnitView`]. `unit` — юнит из [`UNITS`], `handbook` — реестр, `catalog` —
-/// таблицы, `things` — таблицы предметов (имена/описания вещей), `strings` — `str_res` для
-/// заголовков тем.
+/// Собрать [`UnitView`]. `unit` — юнит из [`UNITS`], `handbook` — реестр, `catalog` — таблицы, `things` — таблицы предметов (имена/описания вещей), `strings` — `str_res` для заголовков тем.
 #[must_use]
 pub fn unit_view(
     unit: &Unit,
@@ -732,7 +660,7 @@ pub fn unit_view(
 mod tests {
     use super::*;
 
-    /// add кладёт в ГОЛОВУ: итератор идёт от свежих к старым (push-front оригинала).
+    /// `add` кладёт в ГОЛОВУ: итератор идёт от свежих к старым (push-front оригинала).
     #[test]
     fn fresh_records_come_first() {
         let mut archive = Archive::new();
@@ -745,7 +673,7 @@ mod tests {
         assert_eq!(names, ["new", "old"]);
     }
 
-    /// Дубль по (type_mask, sys_name) = no-op: ни новой записи, ни перетасовки порядка.
+    /// Дубль по (type_mask, sys_name): no-op, ни новой записи, ни перетасовки порядка.
     #[test]
     fn a_duplicate_is_a_no_op() {
         let mut archive = Archive::new();
@@ -760,7 +688,7 @@ mod tests {
         assert_eq!(names, ["second", "first"], "дубль не перетасовывает список");
     }
 
-    /// Один и тот же sys_name под РАЗНЫМИ масками — разные записи (поиск ведёт пару).
+    /// Один `sys_name` под РАЗНЫМИ масками: разные записи (поиск ведёт пару).
     #[test]
     fn the_same_name_under_different_masks_is_two_records() {
         let mut archive = Archive::new();
@@ -772,7 +700,7 @@ mod tests {
         assert!(archive.find(thing_mask::ARMOR, "twin").is_none());
     }
 
-    /// Итератор фильтрует пересечением масок; 0 = фильтр выключен (sub_596090).
+    /// Итератор фильтрует пересечением масок; 0 = фильтр выключен (`sub_596090`).
     #[test]
     fn the_iterator_filters_by_bit_masks_and_zero_disables_the_filter() {
         let mut archive = Archive::new();
@@ -796,7 +724,7 @@ mod tests {
         assert_eq!(all.len(), 3, "нулевые маски не фильтруют");
     }
 
-    /// mark_read гасит бит 0 и отвечает, была ли запись непрочитана; чужой sys_name — false.
+    /// `mark_read` гасит бит 0 и отвечает, была ли запись непрочитана; чужой `sys_name` — false.
     #[test]
     fn mark_read_clears_bit_zero_and_reports_the_previous_state() {
         let mut archive = Archive::new();
@@ -810,7 +738,7 @@ mod tests {
         assert!(!archive.mark_read(0, "нет такой"), "промах — не паника");
     }
 
-    /// info_slot: вид -> (архив, маска) — таблица 0x53D664 перечислением, не диапазоном.
+    /// `info_slot`: вид -> (архив, маска): таблица `0x53D664` перечислением, не диапазоном.
     #[test]
     fn info_slots_match_the_original_jump_table() {
         use InfoCategory::*;
@@ -830,7 +758,7 @@ mod tests {
         assert_eq!(info_slot(Scanner), (Side::Things, 1024));
     }
 
-    /// Фильтры четырёх юнитов и их архивы — слот 9 каждого юнита.
+    /// Фильтры четырёх юнитов и их архивы: слот 9 каждого юнита.
     #[test]
     fn unit_filters_and_sides_match_the_original_begins() {
         let unit = |widget: &str| {
@@ -853,7 +781,7 @@ mod tests {
         assert_eq!(unit("people").filter, 256, "sub_58DAA0: только human");
     }
 
-    /// Темы юнитов — слот 7: состав, ключи и ПОРЯДОК (он виден игроку как порядок листания).
+    /// Темы юнитов (слот 7): состав, ключи и ПОРЯДОК (виден игроку как порядок листания).
     #[test]
     fn unit_topics_match_the_original_slot_seven_builders() {
         let unit = |widget: &str| {
@@ -896,8 +824,7 @@ mod tests {
         );
     }
 
-    /// add_info рапортует только о настоящем добавлении — на повторе false (писатель оригинала
-    /// дёргает счётчик изменений только на настоящем Add).
+    /// `add_info` рапортует только о настоящем добавлении (писатель оригинала дёргает счётчик изменений только на настоящем Add).
     #[test]
     fn add_info_reports_only_real_additions() {
         let mut handbook = Handbook::new();
@@ -906,7 +833,7 @@ mod tests {
         assert_eq!(handbook.archive(Side::Forces).len(), 1);
     }
 
-    /// clear ≙ новая игра: все три архива пусты.
+    /// `clear` ≙ новая игра: все три архива пусты.
     #[test]
     fn clear_empties_all_three_archives() {
         let mut handbook = Handbook::new();
@@ -919,8 +846,7 @@ mod tests {
         assert!(handbook.archive(Side::Entities).is_empty());
     }
 
-    /// unit_view: раскладка по темам. ByMask — пересечение (броня и «снаряжение»-куча не
-    /// пересекаются), пустые темы пропадают, порядок тем — порядок слота 7.
+    /// `unit_view`: раскладка по темам. ByMask: пересечение (броня и «снаряжение»-куча не пересекаются), пустые темы пропадают, порядок тем — порядок слота 7.
     #[test]
     fn unit_view_groups_by_mask_and_drops_empty_topics() {
         let mut handbook = Handbook::new();
@@ -947,7 +873,7 @@ mod tests {
         );
     }
 
-    /// unit_view, PerRecord: каждая запись сама тема, заголовок = имя из каталога.
+    /// `unit_view`, PerRecord: каждая запись сама тема, заголовок = имя из каталога.
     #[test]
     fn unit_view_makes_every_people_record_its_own_topic() {
         let mut handbook = Handbook::new();

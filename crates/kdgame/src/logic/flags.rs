@@ -1,58 +1,48 @@
-//! `Scripts/interface/Flags.txt` — the markers on the episode maps and the text behind each one.
+//! `Scripts/interface/Flags.txt`: маркеры на картах эпизодов и текст за каждым.
 //!
-//! Six columns: `level`, `color`, `xy`, `hint`, `image`, `description`. 95 shipped rows over 24
-//! levels (`china_town` 9, `cityhall` 8, `h_house` 7, `freezone` 7 …), five colours
-//! (`red` 60, `white` 17, `yellow` 9, `black` 7, `green` 2), and `xy` is a `left,top` pair in the
-//! map picture's own pixels.
+//! Шесть колонок: `level`, `color`, `xy`, `hint`, `image`, `description`. 95 поставляемых строк на 24 уровня (`china_town` 9, `cityhall` 8, `h_house` 7, `freezone` 7 …), пять цветов (`red` 60, `white` 17, `yellow` 9, `black` 7, `green` 2), `xy` — пара `left,top` в пикселях самой картинки карты.
 //!
-//! ⚠️ **`hint` and `description` are LITERAL text here, not keys.** That is worth stating because
-//! the neighbouring `tip` column of the `Scripts/interface/*.txt` screen files is a `str_res` key
-//! in 46 of its 74 shipped values. In `Flags.txt` neither column is ever a key: all 95 rows carry
-//! Cyrillic prose in both, 19 361 characters in total, and neither is empty on a single row.
-//! Ten of the cells are multi-line, all of them inside quotes.
+//! ⚠️ **`hint` и `description` здесь БУКВАЛЬНЫЙ текст, не ключи.** Стоит сказать, потому что соседняя колонка `tip` экранных файлов `Scripts/interface/*.txt` — ключ `str_res` в 46 из 74 поставляемых значений. В `Flags.txt` ни одна колонка не ключ: все 95 строк несут кириллическую прозу в обеих, всего 19 361 символ, и ни одна не пуста ни на одной строке.
+//! Десять ячеек многострочные, все внутри кавычек.
 //!
-//! The image addresses the file by the literal `scripts/interface/Flags.txt`. The screen that
-//! shows it is `FlagDescScreen` / the episode map, neither of which the port has, so this reader is
-//! declared in `crates/kdgame/oracle/UNWIRED_WAIVERS.md`.
+//! Образ обращается к файлу литералом `scripts/interface/Flags.txt`. Экран, который его показывает, — `FlagDescScreen` / карта эпизода, ни одного из которых у порта нет, поэтому читатель объявлен в `crates/kdgame/oracle/UNWIRED_WAIVERS.md`.
 
 use super::table::{Table, TableError};
 use super::tables::LogicError;
 use crate::shell::Assets;
 
-/// Logical path, spelled as the image spells it.
+/// Логический путь, как пишет образ.
 pub const FLAGS_PATH: &str = "Scripts/interface/Flags.txt";
 
-/// One marker on one episode map.
+/// Один маркер на одной карте эпизода.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Flag {
-    /// `level`: the map this marker belongs to, matching `levels.txt`'s `level` column.
+    /// `level`: карта, которой принадлежит маркер, совпадает с колонкой `level` в `levels.txt`.
     pub level: String,
-    /// `color`: `red` / `white` / `yellow` / `black` / `green`, kept as text — nothing here
-    /// interprets it, and the palette behind the five names has not been read.
+    /// `color`: `red` / `white` / `yellow` / `black` / `green`, как текст: ничто здесь его не трактует, а палитра за пятью именами не прочитана.
     pub color: String,
-    /// `xy` split on the comma: pixel position on the episode map picture.
+    /// `xy`, разрезанное по запятой: позиция в пикселях на картинке карты эпизода.
     pub x: i32,
     pub y: i32,
-    /// `hint`: the short label, literal Cyrillic.
+    /// `hint`: короткая подпись, буквальная кириллица.
     pub hint: String,
-    /// `image`: the marker's own picture, e.g. `hh_00`.
+    /// `image`: собственная картинка маркера, например `hh_00`.
     pub image: String,
-    /// `description`: the long text, literal Cyrillic, sometimes several lines.
+    /// `description`: длинный текст, буквальная кириллица, иногда несколько строк.
     pub description: String,
 }
 
-/// All of `Flags.txt`, in file order.
+/// Весь `Flags.txt` в порядке файла.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Flags {
     flags: Vec<Flag>,
 }
 
 impl Flags {
-    /// Read the table.
+    /// Прочитать таблицу.
     ///
     /// # Errors
-    /// Whatever [`Table::parse`] rejects, plus [`super::table::TableErrorKind::NotANumber`] when
-    /// `xy` is not a `left,top` pair of integers.
+    /// Всё, что отвергает [`Table::parse`], плюс [`super::table::TableErrorKind::NotANumber`], когда `xy` не пара целых `left,top`.
     pub fn parse(name: &str, bytes: &[u8]) -> Result<Flags, TableError> {
         let table = Table::parse(name, bytes)?;
         let mut flags = Vec::with_capacity(table.len());
@@ -79,18 +69,17 @@ impl Flags {
         Ok(Flags { flags })
     }
 
-    /// Read the file through the asset layer.
+    /// Прочитать файл через слой ассетов.
     ///
     /// # Errors
-    /// [`LogicError::Read`] when the file is absent, [`LogicError::Parse`] when it is malformed.
+    /// [`LogicError::Read`], когда файла нет, [`LogicError::Parse`], когда он искажён.
     pub fn load(assets: &Assets) -> Result<Flags, LogicError> {
         let path = assets.asset(FLAGS_PATH);
         let bytes = std::fs::read(&path).map_err(|error| LogicError::Read { path, error })?;
         Ok(Flags::parse("Flags.txt", &bytes)?)
     }
 
-    /// Every marker of one level, compared case-insensitively the way level names are compared
-    /// everywhere else in this crate (`Cityhall.grid` vs `cityhall`).
+    /// Каждый маркер одного уровня, без учёта регистра, как имена уровней сравниваются везде в крейте (`Cityhall.grid` против `cityhall`).
     #[must_use]
     pub fn for_level<'a>(&'a self, level: &str) -> Vec<&'a Flag> {
         self.flags
@@ -115,7 +104,7 @@ impl Flags {
     }
 }
 
-/// `"378,254"` → `(378, 254)`, or `None` when it is not a pair of integers.
+/// `"378,254"` → `(378, 254)`, или `None`, когда это не пара целых.
 fn parse_xy(raw: &str) -> Option<(i32, i32)> {
     let (left, top) = raw.split_once(',')?;
     Some((left.trim().parse().ok()?, top.trim().parse().ok()?))
@@ -148,7 +137,7 @@ mod tests {
 
     #[test]
     fn a_quoted_hint_keeps_its_doubled_quotes_and_its_line_breaks() {
-        // The shipped `h_house` row 2 really is `"Выход в Квартал ""красных фонарей""."`.
+        // Поставляемая строка 2 `h_house` действительно `"Выход в Квартал ""красных фонарей""."`.
         let flags = Flags::parse(
             "Flags.txt",
             &encode_cp1251(&format!(

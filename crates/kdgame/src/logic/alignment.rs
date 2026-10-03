@@ -1,40 +1,21 @@
-//! Factions -- `Scripts/Logic/alignment.txt` and the "is this one my enemy?" question.
+//! Фракции: `Scripts/Logic/alignment.txt` и вопрос «это мой враг?».
 //!
-//! # Two files that look alike and are not
+//! # Два похожих файла, которые разные
 //!
-//! `alignment.txt` (14 rows: `subteam`, `enemies`, `friends`, `name`, `description`) is the COMBAT
-//! graph. Its `subteam` keys are the same ones `Scripts/Spawn/ai.txt` puts in its own `subteam`
-//! column, which is how a spawned body joins a faction ([`super::ai_table`]).
+//! `alignment.txt` (14 строк: `subteam`, `enemies`, `friends`, `name`, `description`) — БОЕВОЙ граф. Его ключи `subteam` те же, что `Scripts/Spawn/ai.txt` кладёт в свою колонку `subteam`, так расставленное тело входит во фракцию ([`super::ai_table`]).
+//! `forces.txt` (13 строк: `sys_name`, `name`, `type`, `description`) НЕ та же таблица под другим именем: это справочник фракций журнала (`JournalDetail::ForceInfo`, читает `sub_518FB0`). Измерено: одинаково написаны только `syndicate`, `army`, `trade_coalition`, `player` и `new_order`;
+//! `police`/`htpd`, `s_service`/`securityservice`, `crusader`/`crusaders`, `mercenaries`/`freehunters` — разные строки. Здесь её никто не читает.
 //!
-//! `forces.txt` (13 rows: `sys_name`, `name`, `type`, `description`) is NOT this table under
-//! another name -- it is the in-game journal's own faction handbook (`JournalDetail::ForceInfo`,
-//! read by `sub_518FB0`). Measured: only `syndicate`, `army`, `trade_coalition`, `player` and
-//! `new_order` spell the same in both; `police`/`htpd`, `s_service`/`securityservice`,
-//! `crusader`/`crusaders`, `mercenaries`/`freehunters` are different strings. Nothing here reads
-//! it.
+//! # Что строит движок и что спрашивает
 //!
-//! # What the engine builds, and what it asks
+//! `sub_576C80` (RTTI-тип `EnemyDetector`) читает `alignment.<subteam>.name/.enemies/.friends`, делит две колонки списков по пробелам, литерал `none` считает пустым списком и держит врагов и друзей в двух отдельных контейнерах.
+//! `sub_5767A0` — вопрос: резолвит обе сущности в узлы подкоманд и отвечает true, только когда второй есть в собственном списке врагов ПЕРВОГО. **Различие `human_type` (`player`/`enemy`/`civilian`) необходимо, но не достаточно**: враждебность решает этот граф, а не код стороны.
+//! Колонка `friends` оригиналом разбирается, но её не читает ничто, что нашла разведка; здесь она несётся, чтобы данные не терялись молча.
 //!
-//! `sub_576C80` (RTTI type `EnemyDetector`) reads `alignment.<subteam>.name/.enemies/.friends`,
-//! splits the two list columns on spaces, treats the literal `none` as an empty list, and keeps
-//! enemies and friends in two separate containers.
+//! # Коды отношений
 //!
-//! `sub_5767A0` is the question: it resolves both entities to their subteam nodes and answers true
-//! only when the second appears in the FIRST's own enemies list. So **a differing `human_type`
-//! (`player`/`enemy`/`civilian`) is necessary but not sufficient** -- hostility is decided by this
-//! graph, not by the side code.
-//!
-//! ⚠️ The `friends` column is parsed by the original and then read by nothing recon could find. It
-//! is carried here for the same reason: so the data is not silently dropped.
-//!
-//! # The relation codes
-//!
-//! `GameLogicDetail::PrintForceRelationChange` (`sub_510CB0`) names them, and it used to be the
-//! only place in the binary that did: `0` neutral, `1` enemy, `2` friend.
-//!
-//! Task C1 settled it a second, independent way. `[ДИЗ]` `0x631AB0` is `PoL::AlignmentAct`'s
-//! constructor -- it stores `&PoL::AlignmentAct::vftable` and then turns the script's third
-//! argument into the very field the act's body passes to the writer:
+//! `GameLogicDetail::PrintForceRelationChange` (`sub_510CB0`) называет их: `0` нейтрально, `1` враг, `2` друг. Вторым независимым способом решено: `[ДИЗ]` `0x631AB0` — конструктор `PoL::AlignmentAct`: пишет `&PoL::AlignmentAct::vftable`
+//! и превращает третий аргумент скрипта в поле, которое тело акта передаёт писателю:
 //!
 //! ```text
 //! "friends" | "friend" | "friendly"      -> *(this+12) = 2
@@ -43,33 +24,20 @@
 //! (anything else)                        -> *(this+12) is never written
 //! ```
 //!
-//! ⚠️ `docs/audit/recon-script-06-campaign.md` §Вопрос 6 and §5 п.4 state the opposite
-//! (`1 = friends`, `2 = enemy`). That report read the writer `sub_577D30` from pseudocode and
-//! labelled its two containers backwards. `[ДИЗ]` settles it: `0x577E15` dispatches `rel == 1` to
-//! `sub_577B90`, which writes the container at `this+0x28`, and `0x577E18` sends `rel == 2` to
-//! `sub_577C60`, which writes `this+0x34`. The container at `this+0x28` is the ENEMIES one --
-//! it is what the hostility questions read (`[ДИЗ]` `sub_5767A0` at `0x5767E4` and
-//! `sub_576A80` at `0x576AF7`, both `this + 10` dwords = byte `0x28`). So `1` really is enemy.
+//! Отчёт разведки (`docs/audit/recon-script-06-campaign.md` §Вопрос 6 и §5 п.4) утверждает обратное (`1 = friends`, `2 = enemy`): он прочитал писатель `sub_577D30` по псевдокоду и перепутал два контейнера. `[ДИЗ]` решает: `0x577E15` направляет `rel == 1` в `sub_577B90`,
+//! пишущую контейнер `this+0x28`, а `0x577E18` отправляет `rel == 2` в `sub_577C60`, пишущую `this+0x34`. Контейнер `this+0x28` — ВРАГИ: его читают вопросы враждебности (`[ДИЗ]` `sub_5767A0` по `0x5767E4` и `sub_576A80` по `0x576AF7`, оба `this + 10` dword = байт `0x28`). Так что `1` и есть враг.
 //!
-//! What changes a relation at runtime is no longer unresolved either: the act `alignment(a,b,rel)`
-//! does, through [`Alignment::set_relation`]. And killing does, through [`RuntimeEnemies`] --
-//! the second writer, read below.
+//! Отношение в рантайме меняет акт `alignment(a,b,rel)` через [`Alignment::set_relation`] и убийство через [`RuntimeEnemies`] (второй писатель, ниже).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::table::{Table, TableError};
 
-/// The one faction the engine looks up BY NAME: `sub_576A80` builds its whole answer out of
-/// `enemies[ id["player"] ]`, and the literal `"player"` is pushed right there in the function
-/// body ([ДИЗ] `0x576A80`, string in `EnemyDetector::sub_575330` too).
-///
-/// It is the FIRST row of the shipped `alignment.txt`, and that is why the id counter matters:
-/// [ДИЗ] `0x576360` is `mov dword ptr [ecx+0x40], 1` before the loader runs, so ids start at ONE.
-/// Had they started at zero, `player` would have got `0` and `sub_576A80`'s own `pid == 0` guard
-/// would have switched combat mode off for the whole game.
+/// Единственная фракция, которую движок ищет ПО ИМЕНИ: `sub_576A80` строит ответ из `enemies[ id["player"] ]`, литерал `"player"` пушится прямо в теле ([ДИЗ] `0x576A80`, строка и в `EnemyDetector::sub_575330`).
+/// Это ПЕРВАЯ строка поставляемого `alignment.txt`, поэтому важен счётчик id: [ДИЗ] `0x576360` — `mov dword ptr [ecx+0x40], 1` до загрузчика, id начинаются с ЕДИНИЦЫ. С нуля `player` получил бы `0`, и собственная охрана `sub_576A80` `pid == 0` выключила бы боевой режим на всю игру.
 pub const PLAYER_FACTION: &str = "player";
 
-/// The relation codes the original names in its own log line.
+/// Коды отношений, которые оригинал называет в своей строке лога.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Relation {
     Neutral,
@@ -78,7 +46,7 @@ pub enum Relation {
 }
 
 impl Relation {
-    /// The code the original prints this relation under: neutral `0`, enemy `1`, friend `2`.
+    /// Код, под которым оригинал печатает отношение: нейтрально `0`, враг `1`, друг `2`.
     #[must_use]
     pub const fn code(self) -> i32 {
         match self {
@@ -88,7 +56,7 @@ impl Relation {
         }
     }
 
-    /// The inverse of [`Self::code`]; `None` for a code the original does not name.
+    /// Обратное к [`Self::code`]; `None` для кода, которого оригинал не называет.
     #[must_use]
     pub const fn from_code(code: i32) -> Option<Relation> {
         match code {
@@ -100,19 +68,19 @@ impl Relation {
     }
 }
 
-/// One row: a subteam and the two lists it declares.
+/// Одна строка: подкоманда и два списка, которые она объявляет.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Faction {
     pub subteam: String,
-    /// Split on spaces; the literal `none` yields an EMPTY list, not a one-element one.
+    /// Делится по пробелам; литерал `none` даёт ПУСТОЙ список, не из одного элемента.
     pub enemies: Vec<String>,
-    /// Parsed because the original parses it. Nothing reads it -- see the module doc.
+    /// Разобрано, потому что разбирает оригинал; не читается ничем (док модуля).
     pub friends: Vec<String>,
-    /// The localized display name, verbatim.
+    /// Локализованное отображаемое имя как есть.
     pub name: String,
 }
 
-/// The whole graph.
+/// Весь граф.
 #[derive(Debug, Clone, Default)]
 pub struct Alignment {
     factions: Vec<Faction>,
@@ -120,7 +88,7 @@ pub struct Alignment {
 }
 
 impl Alignment {
-    /// Parse `alignment.txt` out of raw file bytes.
+    /// Разобрать `alignment.txt` из сырых байтов файла.
     pub fn parse(bytes: &[u8]) -> Result<Self, TableError> {
         let table = Table::parse("alignment.txt", bytes)?;
         let mut factions = Vec::new();
@@ -131,10 +99,7 @@ impl Alignment {
             let friends = split_list(row.required("friends")?);
             let name = row.required("name")?.to_owned();
             let index = factions.len();
-            // First row wins, the way `super::ai_table` resolves its own duplicate keys. The
-            // original builds a `std::map` node per row, and a `std::map` insert keeps whichever
-            // key arrived first -- but no shipped row repeats a subteam, so nothing in the game
-            // exercises either reading.
+            // Первая строка побеждает, как `super::ai_table` разрешает свои дубли. Оригинал строит узел `std::map` на строку, вставка в `std::map` оставляет пришедший первым ключ; но ни одна строка данных подкоманду не повторяет, так что игра не проверяет ни одно чтение.
             by_subteam.entry(subteam.clone()).or_insert(index);
             factions.push(Faction {
                 subteam,
@@ -149,7 +114,7 @@ impl Alignment {
         })
     }
 
-    /// The row for a subteam name, or `None` when the file has no such faction.
+    /// Строка подкоманды, или `None`, когда в файле такой фракции нет.
     #[must_use]
     pub fn get(&self, subteam: &str) -> Option<&Faction> {
         self.by_subteam.get(subteam).map(|&i| &self.factions[i])
@@ -165,18 +130,14 @@ impl Alignment {
         self.factions.is_empty()
     }
 
-    /// Does `subject` list `other` among its own enemies? `false` when `subject` is not a known
-    /// faction at all -- an unknown name declares no enemies.
+    /// Перечисляет ли `subject` `other` среди собственных врагов. `false`, когда `subject` вообще неизвестная фракция (неизвестное имя врагов не объявляет).
     #[must_use]
     pub fn is_enemy(&self, subject: &str, other: &str) -> bool {
         self.get(subject)
             .is_some_and(|f| f.enemies.iter().any(|e| e == other))
     }
 
-    /// The same lookup expressed as a [`Relation`]: [`Relation::Enemy`] when `subject` lists
-    /// `other` as an enemy, [`Relation::Friend`] when it lists it as a friend, and
-    /// [`Relation::Neutral`] otherwise. The FRIEND arm is this port's own reading -- the
-    /// original's own `is enemy` query never consults the friends list.
+    /// Тот же поиск как [`Relation`]: [`Relation::Enemy`], когда `subject` перечисляет `other` врагом, [`Relation::Friend`], когда другом, иначе [`Relation::Neutral`]. ОТСТУПЛЕНИЕ: ветка FRIEND — чтение порта: собственный вопрос оригинала «враг ли» список друзей не смотрит.
     #[must_use]
     pub fn relation(&self, subject: &str, other: &str) -> Relation {
         let Some(faction) = self.get(subject) else {
@@ -191,32 +152,18 @@ impl Alignment {
         Relation::Neutral
     }
 
-    /// Set the relation between two factions, in BOTH directions. ≙ `PoL::AlignmentAct`'s body
-    /// `sub_631CD0`, which fetches the faction manager and calls the writer `sub_577D30` twice --
-    /// once as `(A, B, rel)` and once as `(B, A, rel)`. That is why the shipped campaign writes
-    /// `alignment(police,player,neutral)` and `alignment(player,syndicate,neutral)` with no visible
-    /// difference: the order of the two names does not matter.
+    /// Поставить отношение между двумя фракциями В ОБЕ стороны. ≙ тело `PoL::AlignmentAct` `sub_631CD0`: берёт менеджер фракций и дважды зовёт писателя `sub_577D30`, как `(A, B, rel)` и как `(B, A, rel)`; поэтому кампания пишет
+    /// `alignment(police,player,neutral)` и `alignment(player,syndicate,neutral)` без видимой разницы: порядок имён не важен.
     ///
-    /// A name that is not a faction of this table is a silent no-op, the same answer
-    /// [`Self::is_enemy`] gives it. That is the original's own answer too: `[ДИЗ]` `0x577D5B
-    /// test esi, esi` / `0x577D5D je` and `0x577D63 test eax, eax` / `0x577D65 je` leave
-    /// `sub_577D30` immediately when either id came back `0`, and ids start at `1`
-    /// ([`PLAYER_FACTION`]). ⚠️ In the shipped campaign this fires often: `alignment(...)` names
-    /// 25 different subteams across the `.act` files and only 14 of them have a row in
-    /// `alignment.txt` -- `crazy_bot`, `htpd`, `freehunters`, `hostage` and ten more do nothing at
-    /// all, in the original as here.
+    /// Имя не из этой таблицы — молчаливый no-op, тот же ответ, что даёт [`Self::is_enemy`] и что у оригинала: `[ДИЗ]` `0x577D5B test esi, esi` / `0x577D5D je` и `0x577D63 test eax, eax` / `0x577D65 je` сразу выходят из `sub_577D30`, когда любой id вернулся `0`,
+    /// а id начинаются с `1` ([`PLAYER_FACTION`]). В поставляемой кампании срабатывает часто: `alignment(...)` называет 25 разных подкоманд в `.act`, а в `alignment.txt` строка лишь у 14: `crazy_bot`, `htpd`, `freehunters`, `hostage` и ещё десять не делают ничего, как у оригинала.
     pub fn set_relation(&mut self, a: &str, b: &str, relation: Relation) {
         self.set_one_way(a, b, relation);
         self.set_one_way(b, a, relation);
     }
 
-    /// One half of [`Self::set_relation`] — one call of `sub_577D30`.
-    ///
-    /// `[ДИЗ]` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: nothing happens at all when the
-    /// relation already holds. Otherwise `0x577E0C call 0x575D70` drops the pair from BOTH of the
-    /// subject's containers first (that call is what spells `neutral`, which has no container of
-    /// its own), and only then `0x577E29`/`0x577E1E` add it back to the enemies or the friends
-    /// list.
+    /// Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `[ДИЗ]` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару из ОБОИХ контейнеров субъекта
+    /// (этот вызов и есть `neutral`, у которого своего контейнера нет), и только затем `0x577E29`/`0x577E1E` добавляют её в список врагов или друзей.
     fn set_one_way(&mut self, subject: &str, other: &str, relation: Relation) {
         let (Some(&index), Some(_)) = (self.by_subteam.get(subject), self.by_subteam.get(other))
         else {
@@ -235,21 +182,10 @@ impl Alignment {
         }
     }
 
-    /// What the WRITER considers the current relation — deliberately not [`Self::relation`].
+    /// Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `[ДИЗ]` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, затем `0x577DF5 mov edx, 2` / `0x577DFA cmovne esi, edx` по контейнеру друзей.
+    /// Пара, оказавшаяся в обоих списках, читается здесь как FRIEND, а [`Self::relation`], моделирующий вопрос враждебности `sub_5767A0` (друзей не смотрит), прочтёт ENEMY; расходятся они только на данных, которых нет, и разведены, потому что это две разные функции оригинала.
     ///
-    /// `[ДИЗ]` `sub_577D30` builds it in two steps, and the second overwrites the first:
-    /// `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` off the enemies container, then
-    /// `0x577DF5 mov edx, 2` / `0x577DFA cmovne esi, edx` off the friends one. So a pair that
-    /// somehow sits in both lists reads back as FRIEND here, while [`Self::relation`] — which
-    /// models the hostility question `sub_5767A0`, a function that never looks at friends — reads
-    /// it back as ENEMY. The two disagree only on data no shipped row produces; they are kept
-    /// apart because they are two different functions of the original.
-    ///
-    /// Public since the relation-line listener (`GameLogicDetail::PrintForceRelationChange`,
-    /// `sub_510CB0`) joined the port: the scene must ask the SAME reader the writer gates on
-    /// ([ДИЗ 0x577DFD `cmp esi, [ebp+0x10]` / je]) to know whether a direction actually changed —
-    /// `crate::level::scene::GameScene::set_alignment` diffs it across
-    /// [`Self::set_relation`](Self::set_relation).
+    /// Публична: слушатель строки отношения (`GameLogicDetail::PrintForceRelationChange`, `sub_510CB0`) должен спрашивать ТОГО ЖЕ читателя, по которому гейтится писатель ([ДИЗ 0x577DFD `cmp esi, [ebp+0x10]` / je]), чтобы знать, сменилось ли направление: `crate::level::scene::GameScene::set_alignment` сравнивает его до и после [`Self::set_relation`](Self::set_relation).
     pub fn writer_relation(&self, subject: &str, other: &str) -> Relation {
         let Some(faction) = self.get(subject) else {
             return Relation::Neutral;
@@ -265,8 +201,7 @@ impl Alignment {
     }
 }
 
-/// Split one `enemies`/`friends` cell. The literal `none` is the empty list; extra spaces produce
-/// no empty entries.
+/// Разбить одну ячейку `enemies`/`friends`: литерал `none` — пустой список, лишние пробелы пустых записей не дают.
 #[must_use]
 pub fn split_list(cell: &str) -> Vec<String> {
     if cell == "none" {
@@ -275,54 +210,39 @@ pub fn split_list(cell: &str) -> Vec<String> {
     cell.split_whitespace().map(|s| s.to_owned()).collect()
 }
 
-// Движковый писатель «убил члена фракции → вся фракция враг» (`sub_575330`)
-
-/// **Кто убил и кого убили** — резолв типа сущности и имени, как его делает слот 1
-/// `EnemyDetector` `sub_575330` (синглтон `dword_710E5C`, подписан кодом `3` шины менеджера
-/// ctor'ом `sub_573B50`). Тип — байт стороны `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ:
-/// тип `4` — литерал [`PLAYER_FACTION`], типы `2`/`8` — слот 3 контекста подкоманды
-/// (`sub_4FB390` = `*(e+0x14)`, имя из `label → ai.txt → subteam`): Лор и рядовой боевик
-/// несут одно и то же «syndicate», Тору-торговец — «trade_coalition». Контекста нет
-/// (`civ → none`) — сущность в вопросах враждебности не участвует вовсе.
+/// Кто убил и кого убили: резолв типа сущности и имени, как его делает слот 1 `EnemyDetector` `sub_575330` (писатель «убил члена фракции → вся фракция враг»; синглтон `dword_710E5C`, подписан кодом `3` шины менеджера ctor'ом `sub_573B50`). Тип — байт стороны `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ:
+/// тип `4` — литерал [`PLAYER_FACTION`], типы `2`/`8` — слот 3 контекста подкоманды (`sub_4FB390` = `*(e+0x14)`, имя из `label → ai.txt → subteam`): Лор и рядовой боевик несут одно «syndicate», Тору-торговец «trade_coalition». Контекста нет (`civ → none`):
+/// сущность в вопросах враждебности не участвует вовсе.
 ///
-/// В порту резолв делает [`crate::level::scene::GameScene::engine_kill_side`]: сторона —
-/// из СЛОВА записи (тот же второй хозяин, что у [`crate::logic::registry`]), имя —
-/// колонка `subteam` расстановки (`s_a` → `syndicate`). Имя героя (`lor`, `samlee`) в
-/// резолве НЕ участвует — таких строк в `alignment.txt` нет (кроме специальной
-/// «фракции-одиночки» `samlee`), см. доку `docs/audit/recon-faction-relations-model.md`.
+/// В порту резолв делает [`crate::level::scene::GameScene::engine_kill_side`]: сторона из СЛОВА записи (тот же второй хозяин, что у [`crate::logic::registry`]), имя — колонка `subteam` расстановки (`s_a` → `syndicate`). Имя героя (`lor`, `samlee`) в резолве `sub_575330` НЕ участвует:
+/// таких строк в `alignment.txt` нет (кроме «фракции-одиночки» `samlee`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KillSide {
     /// Сторона игрока (байт `4`).
     Player,
-    /// Именованный герой — его собственное имя, а не подкоманда.
+    /// Именованный герой: собственное имя, а не подкоманда.
     Named(String),
-    /// Рядовой NPC — имя его подкоманды.
+    /// Рядовой NPC: имя его подкоманды.
     Subteam(String),
 }
 
-/// Что решил [`RuntimeEnemies::note_kill`] — какой случай контракта сработал. Сцене нужен
-/// исход, потому что УВЕДОМЛЕНИЯ (строка ленты, `0x23`, событие `9`) у неё свои.
+/// Что решил [`RuntimeEnemies::note_kill`]: какой случай контракта сработал. Сцене нужен исход, потому что УВЕДОМЛЕНИЯ (строка ленты, `0x23`, событие `9`) у неё свои.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KillOutcome {
-    /// **СЛУЧАЙ B1**: оба именованные (герой/герой, герой/игрок) — враждебность ПАРЫ в обе
-    /// стороны. Пишется тем же писателем, каким пишет скриптовый акт
-    /// ([`Alignment::set_relation`] ≙ `sub_577D30` ×2): те же контейнеры, тот же слушатель
-    /// строк (`PrintForceRelationChange`, `sub_510CB0`), тот же хвост (`0x23` + событие `9`).
-    /// Имя вне `alignment.txt` писатель молча отказывает — ровно как `id == 0` у оригинала.
+    /// СЛУЧАЙ B1: оба именованные (герой/герой, герой/игрок): враждебность ПАРЫ в обе стороны. Пишется тем же писателем, что скриптовый акт ([`Alignment::set_relation`] ≙ `sub_577D30` ×2): те же контейнеры, тот же слушатель строк
+    /// (`PrintForceRelationChange`, `sub_510CB0`), тот же хвост (`0x23` + событие `9`). Имя вне `alignment.txt` писатель молча отказывает, как `id == 0` у оригинала.
     NamedPair {
         /// Имя жертвы.
         victim: String,
         /// Имя убийцы (`"player"` для стороны игрока).
         killer: String,
     },
-    /// **СЛУЧАЙ B2 (главный)**: игрок убил рядового подкоманды `subteam` — рантайм-пара
-    /// `"player"` → `subteam` в контейнерах [`RuntimeEnemies`]; вся подкоманда — враг.
+    /// СЛУЧАЙ B2 (главный): игрок убил рядового подкоманды `subteam`: рантайм-пара `"player"` → `subteam` в контейнерах [`RuntimeEnemies`]; вся подкоманда — враг.
     PlayerVsSubteam {
         /// Подкоманда жертвы.
         subteam: String,
     },
-    /// **СЛУЧАЙ B3**: именованного убил рядовой подкоманды `subteam` — пара
-    /// `victim_name` → `subteam`.
+    /// СЛУЧАЙ B3: именованного убил рядовой подкоманды `subteam`: пара `victim_name` → `subteam`.
     SubteamVsNamed {
         /// Имя жертвы.
         name: String,
@@ -331,38 +251,23 @@ pub enum KillOutcome {
     },
 }
 
-/// **Рантайм-контейнеры `EnemyDetector`, которые растут от УБИЙСТВ** (`sub_575330`), —
-/// вторые руки менеджера фракций рядом со статической таблицей [`Alignment`].
+/// Рантайм-контейнеры `EnemyDetector`, которые растут от УБИЙСТВ (`sub_575330`): вторые руки менеджера фракций рядом со статической таблицей [`Alignment`].
 ///
-/// Ключевой факт владельца, подтверждённый байтами (диз `sub_575330`, 2026-09): смерть члена
-/// фракции от руки игрока объявляет врагом ВСЮ его фракцию — без единого `alignment()`
-/// в скриптах. У оригинала это ДВЕ пары контейнеров менеджера, и запрос `sub_5767A0`
-/// выбирает между ними по типам сторон: имя↔имя → `+40`, имя↔подкоманда → `+68`,
-/// подкоманда↔имя → `+80`, подкоманда↔подкоманда → `+92`. Здесь живут ДВА, которых
-/// достаточно обоим читателям порта (`sub_576130` «враг ли увиденный player-стороне» и
-/// парный запрос `sub_5767A0` — читатели сцены ниже); пары имя↔имя отдельным контейнером
-/// НЕ заведено: случай B1 у порта пишется статическим писателем ([`Alignment::set_relation`],
-/// ≙ тот же `sub_577D30` оригинала), подкоманда↔подкоманда контрактю `sub_575330` не
-/// производится вовсе.
+/// Смерть члена фракции от руки игрока объявляет врагом ВСЮ его фракцию без единого `alignment()` в скриптах (подтверждено байтами `sub_575330`). У оригинала это ДВЕ пары контейнеров менеджера, и запрос `sub_5767A0` выбирает между ними по типам сторон:
+/// имя↔имя → `+40`, имя↔подкоманда → `+68`, подкоманда↔имя → `+80`, подкоманда↔подкоманда → `+92`. Здесь живут ДВА, которых достаточно обоим читателям порта (`sub_576130` «враг ли увиденный player-стороне» и парный запрос `sub_5767A0`); имя↔имя контейнера нет:
+/// случай B1 порт пишет статическим писателем ([`Alignment::set_relation`], тот же `sub_577D30`), подкоманда↔подкоманда контрактом `sub_575330` не производится вовсе.
 ///
-/// **Откуда состояние и куда уходит.** У оригинала это поле глобального синглтона
-/// `dword_710E5C` — живёт поверх уровней и пишется в сейв секцией `logic_enemy_detector`
-/// (`sub_5744A0`; `sub_50EC10`, кусок 235). Здесь то же время жизни даёт поле
-/// [`crate::logic::campaign::Campaign::enemy_detector`]: кампания переживает уровень, её
-/// [`crate::logic::campaign::Campaign::saved`] — кусок сейва.
+/// Состояние — поле глобального синглтона `dword_710E5C`: живёт поверх уровней и пишется в сейв секцией `logic_enemy_detector` (`sub_5744A0`; `sub_50EC10`, кусок 235). То же время жизни даёт поле [`crate::logic::campaign::Campaign::enemy_detector`]: кампания переживает уровень,
+/// её [`crate::logic::campaign::Campaign::saved`] — кусок сейва.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RuntimeEnemies {
     /// `this+68`: имя → подкоманды, объявленные врагами этому имени (`"player"` → `syndicate`).
     name_to_subteams: BTreeMap<String, BTreeSet<String>>,
-    /// `this+80`: подкоманда → имена, объявленные врагами этой подкоманде — обратное
-    /// направление того же факта (подкоманда должна уметь СПРОСИТЬ про игрока: цели ИИ
-    /// `sub_573620` идут через парный запрос в обе стороны). Пишется всегда ВМЕСТЕ с
-    /// `name_to_subteams`, одним вызовом `note_kill`.
+    /// `this+80`: подкоманда → имена, объявленные врагами этой подкоманде: обратное направление того же факта (подкоманда должна уметь СПРОСИТЬ про игрока: цели ИИ `sub_573620` идут через парный запрос в обе стороны). Пишется всегда ВМЕСТЕ с `name_to_subteams` одним вызовом `note_kill`.
     subteam_to_names: BTreeMap<String, BTreeSet<String>>,
 }
 
-/// Insert one pair; answers whether the value is NEW for the key — the "actually changed" gate
-/// ([ДИЗ `0x577DFD`] оригинала: no-op не уведомляет никого).
+/// Вставить пару; отвечает, НОВО ли значение для ключа: гейт «фактической смены» ([ДИЗ `0x577DFD`] оригинала: no-op никого не уведомляет).
 fn insert_pair(map: &mut BTreeMap<String, BTreeSet<String>>, key: &str, value: &str) -> bool {
     map.entry(key.to_owned())
         .or_default()
@@ -370,21 +275,15 @@ fn insert_pair(map: &mut BTreeMap<String, BTreeSet<String>>, key: &str, value: &
 }
 
 impl RuntimeEnemies {
-    /// ≙ **`sub_575330`, случай B1/B2/B3.** Записывает рантайм-контейнеры и отвечает, ЧТО
-    /// случилось — `None` значит «движок молчит»: жертва — игрок (первая же проверка
-    /// обработчика), пара без игрока и без героя, или повтор уже стоящей пары (гейт
-    /// «фактической смены»: повторное убийство бойца уже враждебной фракции не пишет ни
-    /// строки, ни события).
-    ///
-    /// Случай B1 контейнеры НЕ трогает — его запись уходит статическому писателю, сцене
-    /// остаётся только вызвать [`Alignment::set_relation`]-путь; исход возвращён для неё.
+    /// ≙ `sub_575330`, случай B1/B2/B3: записывает рантайм-контейнеры и отвечает, ЧТО случилось. `None` — «движок молчит»: жертва игрок (первая проверка обработчика), пара без игрока и без героя, или повтор уже стоящей пары (повторное убийство бойца уже враждебной фракции не пишет ни строки, ни события).
+    /// Случай B1 контейнеры НЕ трогает: запись уходит статическому писателю, сцене остаётся вызвать путь [`Alignment::set_relation`]; исход возвращён для неё.
     pub fn note_kill(&mut self, victim: &KillSide, killer: &KillSide) -> Option<KillOutcome> {
         // Жертва player → выход (контракт `sub_575330`).
         if *victim == KillSide::Player {
             return None;
         }
         match (victim, killer) {
-            // B2 (главный): игрок убил рядового подкоманды S — "player"→S в обе стороны.
+            // B2 (главный): игрок убил рядового подкоманды S: "player"→S в обе стороны.
             (KillSide::Subteam(subteam), KillSide::Player) => {
                 let fresh = insert_pair(&mut self.name_to_subteams, PLAYER_FACTION, subteam);
                 insert_pair(&mut self.subteam_to_names, subteam, PLAYER_FACTION);
@@ -392,7 +291,7 @@ impl RuntimeEnemies {
                     subteam: subteam.clone(),
                 })
             }
-            // B3: именованного убил рядовой подкоманды S — имя жертвы→S.
+            // B3: именованного убил рядовой подкоманды S: имя жертвы→S.
             (KillSide::Named(name), KillSide::Subteam(subteam)) => {
                 let fresh = insert_pair(&mut self.name_to_subteams, name, subteam);
                 insert_pair(&mut self.subteam_to_names, subteam, name);
@@ -401,7 +300,7 @@ impl RuntimeEnemies {
                     subteam: subteam.clone(),
                 })
             }
-            // B1: оба именованные (герой/игрок, герой/герой) — исход уходит писателю пар.
+            // B1: оба именованные (герой/игрок, герой/герой): исход уходит писателю пар.
             (KillSide::Named(victim), KillSide::Player) => Some(KillOutcome::NamedPair {
                 victim: victim.clone(),
                 killer: PLAYER_FACTION.to_owned(),
@@ -410,15 +309,12 @@ impl RuntimeEnemies {
                 victim: victim.clone(),
                 killer: killer.clone(),
             }),
-            // Прочие сочетания контрактом `sub_575330` не производятся: жертва-рядовой от
-            // руки чужого рядового никого ни к кому не записывает.
+            // Прочие сочетания контрактом `sub_575330` не производятся: жертва-рядовой от руки чужого рядового никого ни к кому не записывает.
             _ => None,
         }
     }
 
-    /// ≙ читатель `sub_576130` для рядового (тип `8`): «враг ли увиденный player-стороне» —
-    /// подкоманда увиденного сидит в контейнере `+68` имени. Пустая подкоманда — не враг
-    /// никогда (как и у статической таблицы).
+    /// ≙ читатель `sub_576130` для рядового (тип `8`): «враг ли увиденный player-стороне»: подкоманда увиденного сидит в контейнере `+68` имени. Пустая подкоманда не враг никогда (как у статической таблицы).
     #[must_use]
     pub fn is_enemy_name_to_subteam(&self, name: &str, subteam: &str) -> bool {
         !subteam.is_empty()
@@ -428,8 +324,7 @@ impl RuntimeEnemies {
                 .is_some_and(|set| set.contains(subteam))
     }
 
-    /// Обратное направление того же вопроса (`+80`): подкоманда спрашивает про имя — то,
-    /// чем цели ИИ `sub_573620` сводят подкоманду с игроком/героем.
+    /// Обратное направление того же вопроса (`+80`): подкоманда спрашивает про имя; так цели ИИ `sub_573620` сводят подкоманду с игроком/героем.
     #[must_use]
     pub fn is_enemy_subteam_to_name(&self, subteam: &str, name: &str) -> bool {
         !name.is_empty()
@@ -439,22 +334,19 @@ impl RuntimeEnemies {
                 .is_some_and(|set| set.contains(name))
     }
 
-    /// Парный запрос без знания, КТО из двух имя, а кто подкоманда: контейнеры сами
-    /// подсказывают устройство пары. Направление одностороннее (`a` спрашивает про `b`),
-    /// как у [`Alignment::is_enemy`].
+    /// Парный запрос без знания, КТО из двух имя, а кто подкоманда: контейнеры подсказывают устройство пары. Направление одностороннее (`a` спрашивает про `b`), как у [`Alignment::is_enemy`].
     #[must_use]
     pub fn is_enemy_pair(&self, a: &str, b: &str) -> bool {
         self.is_enemy_name_to_subteam(a, b) || self.is_enemy_subteam_to_name(a, b)
     }
 
-    /// Пары `+68` (имя, подкоманда) в порядке ключей — раскладка для куска сейва
-    /// `logic_enemy_detector`.
+    /// Пары `+68` (имя, подкоманда) в порядке ключей: раскладка для куска сейва `logic_enemy_detector`.
     #[must_use]
     pub fn name_pairs(&self) -> Vec<(String, String)> {
         flatten_pairs(&self.name_to_subteams)
     }
 
-    /// Пары `+80` (подкоманда, имя) — вторая раскладка того же куска.
+    /// Пары `+80` (подкоманда, имя): вторая раскладка того же куска.
     #[must_use]
     pub fn subteam_pairs(&self) -> Vec<(String, String)> {
         flatten_pairs(&self.subteam_to_names)
@@ -473,39 +365,26 @@ impl RuntimeEnemies {
         runtime
     }
 
-    /// ≙ **чистильщик `sub_575CD0`** — стереть все обиды разом. У оригинала это тело
-    /// уведомления `sub_5752B0` слота 1 (vtable `EnemyDetectionObserver` `0x6942AC`),
-    /// подписанного ctor'ом `sub_573B50` (`sub_549830`) на СУБЪЕКТ СПАВНЕРА
-    /// (`dword_70FD78`/`70FD7C`): любое спавнер-событие — построение уровня
-    /// (`sub_54DD60`, событие 4), `SetPhase` (`sub_54BFD0`, событие 2), `sub_54BF60`
-    /// (событие 3), смена уровня (`sub_549ED0`, событие 0), скриптовый спавн-акт
-    /// (`sub_54B1B0`, произвольный код; зовут `sub_4794E0`/`sub_5287F0`/`sub_630350`) —
-    /// доходит до этого тела и обнуляет контейнеры. Смысл: «убил члена фракции → фракция
-    /// враг ДО КОНЦА ЗАХОДА НА КАРТУ/ФАЗУ»; именованная таблица (`alignment.txt` + акты)
-    /// живёт всегда и прощения не требует.
+    /// ≙ чистильщик `sub_575CD0`: стереть все обиды разом. У оригинала это тело уведомления `sub_5752B0` слота 1 (vtable `EnemyDetectionObserver` `0x6942AC`), подписанного ctor'ом `sub_573B50` (`sub_549830`) на СУБЪЕКТ СПАВНЕРА (`dword_70FD78`/`70FD7C`):
+    /// любое спавнер-событие (построение уровня `sub_54DD60`, событие 4; `SetPhase` `sub_54BFD0`, событие 2; `sub_54BF60`, событие 3; смена уровня `sub_549ED0`, событие 0; скриптовый спавн-акт `sub_54B1B0`, произвольный код, зовут `sub_4794E0`/`sub_5287F0`/`sub_630350`)
+    /// доходит до этого тела и обнуляет контейнеры. Смысл: «убил члена фракции → фракция враг ДО КОНЦА ЗАХОДА НА КАРТУ/ФАЗУ»; именованная таблица (`alignment.txt` + акты) живёт всегда и прощения не требует.
     ///
-    /// Контейнер `+92` (подкоманда↔подкоманда) у порта не заведён — стирать нечего (см.
-    /// доку структуры). Вызовы живут в точках спавнер-событий порта:
-    /// [`crate::logic::campaign::Campaign::enter_level`] (построение),
-    /// [`crate::logic::campaign::Campaign::set_phase`] (фаза) и акт `spawnz`
-    /// (`logic::pol::act_entity`); события 3 и 0 у порта шва не имеют (смена уровня
-    /// подменяется следующим построением, где стирается то же самое). Хвост ЛОАДА СЕЙВА
-    /// возвращает кусок `logic_enemy_detector` поверх этой стёрки —
-    /// [`crate::logic::campaign::Campaign::apply_saved_enemy_detector`]: у оригинала
-    /// `sub_5744A0` (Load) идёт ПОСЛЕ построения и побеждает его.
+    /// Контейнера `+92` (подкоманда↔подкоманда) у порта нет, стирать нечего. Вызовы живут в точках спавнер-событий порта: [`crate::logic::campaign::Campaign::enter_level`] (построение), [`crate::logic::campaign::Campaign::set_phase`] (фаза) и акт `spawnz` (`logic::pol::act_entity`);
+    /// событий 3 и 0 шва у порта нет (смена уровня подменяется следующим построением, где стирается то же самое). Хвост ЛОАДА СЕЙВА возвращает кусок `logic_enemy_detector` поверх этой стёрки ([`crate::logic::campaign::Campaign::apply_saved_enemy_detector`]):
+    /// у оригинала `sub_5744A0` (Load) идёт ПОСЛЕ построения и побеждает его.
     pub fn clear(&mut self) {
         self.name_to_subteams.clear();
         self.subteam_to_names.clear();
     }
 
-    /// Пусты ли оба контейнера — тестовый шов и гейт сейв-раскладок.
+    /// Пусты ли оба контейнера: тестовый шов и гейт сейв-раскладок.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.name_to_subteams.is_empty() && self.subteam_to_names.is_empty()
     }
 }
 
-/// Раскладка одной карты в отсортированный список пар — порядок записи куска сейва.
+/// Раскладка одной карты в отсортированный список пар: порядок записи куска сейва.
 fn flatten_pairs(map: &BTreeMap<String, BTreeSet<String>>) -> Vec<(String, String)> {
     let mut pairs = Vec::new();
     for (key, values) in map {
@@ -577,12 +456,8 @@ mod tests {
         assert_eq!(a.get("syndicate").unwrap().friends, vec!["bar_guard"]);
     }
 
-    /// The lookup is ONE-WAY: it reads the SUBJECT's own enemies list and nothing else.
-    ///
-    /// The shipped data carries a genuinely asymmetric pair, and it is the whole point of this
-    /// test: `syndicate` names `trade_coalition` as an enemy, and `trade_coalition` has no row
-    /// here at all. A symmetric implementation -- `enemies(a).contains(b) || enemies(b).contains(a)`
-    /// -- passes every mutual pair below and fails only on this one.
+    /// Поиск ОДНОСТОРОННИЙ: читает собственный список врагов СУБЪЕКТА и ничего больше. Данные несут настоящую асимметричную пару: `syndicate` называет `trade_coalition` врагом, а у `trade_coalition` строки здесь нет вовсе; симметричная реализация
+    /// (`enemies(a).contains(b) || enemies(b).contains(a)`) проходит все взаимные пары ниже и падает только на этой.
     #[test]
     fn is_enemy_reads_only_the_subjects_own_list() {
         let a = sample_table();
@@ -599,10 +474,10 @@ mod tests {
             a.is_enemy("trade_coalition", "syndicate"),
             "the relation must NOT be symmetrised"
         );
-        // Mutual pairs still hold, in both directions.
+        // Взаимные пары держатся в обе стороны.
         assert!(a.is_enemy("player", "police"));
         assert!(a.is_enemy("police", "player"));
-        // And a friendship is not an enmity in either direction.
+        // И дружба не вражда ни в одну сторону.
         assert!(!a.is_enemy("syndicate", "bar_guard"));
         assert!(!a.is_enemy("bar_guard", "syndicate"));
         assert_eq!(a.relation("bar_guard", "syndicate"), Relation::Friend);
@@ -633,7 +508,7 @@ mod tests {
         assert_eq!(Relation::from_code(-1), None);
     }
 
-    /// `alignment(a,b,enemy)` writes BOTH rows — the act calls `sub_577D30` twice.
+    /// `alignment(a,b,enemy)` пишет ОБЕ строки: акт зовёт `sub_577D30` дважды.
     #[test]
     fn set_relation_writes_both_directions() {
         let mut a = sample_table();
@@ -651,8 +526,7 @@ mod tests {
         assert!(a.is_enemy("syndicate", "player"));
     }
 
-    /// `neutral` has no container of its own: it is the removal from both lists that `sub_575D70`
-    /// performs, and it has to undo a friendship as readily as an enmity.
+    /// У `neutral` своего контейнера нет: это удаление из обоих списков, которое делает `sub_575D70`; оно обязано снимать и дружбу, и вражду.
     #[test]
     fn neutral_clears_whichever_list_held_the_pair() {
         let mut a = sample_table();
@@ -668,7 +542,7 @@ mod tests {
         assert_eq!(a.relation("syndicate", "bar_guard"), Relation::Neutral);
     }
 
-    /// Switching sides moves the pair from one list to the other rather than leaving it in both.
+    /// Смена стороны переносит пару из одного списка в другой, а не оставляет в обоих.
     #[test]
     fn an_enemy_can_become_a_friend() {
         let mut a = sample_table();
@@ -686,8 +560,7 @@ mod tests {
         assert!(!a.is_enemy("police", "player"));
     }
 
-    /// Writing the relation that already holds changes nothing — and, in particular, does not
-    /// duplicate the name in the list.
+    /// Запись уже стоящего отношения ничего не меняет и не дублирует имя в списке.
     #[test]
     fn setting_the_relation_that_already_holds_is_a_no_op() {
         let mut a = sample_table();
@@ -696,9 +569,7 @@ mod tests {
         assert_eq!(a.get("player").unwrap().enemies, before);
     }
 
-    /// A subteam this table never declared is a silent refusal, in BOTH argument positions.
-    /// The shipped campaign leans on it: `alignment(player,htpd,enemy)` names a subteam
-    /// `alignment.txt` has no row for.
+    /// Подкоманда, которую таблица не объявляла, — молчаливый отказ на ОБЕИХ позициях аргумента; кампания на это опирается: `alignment(player,htpd,enemy)` называет подкоманду, для которой в `alignment.txt` нет строки.
     #[test]
     fn an_unknown_faction_is_refused_silently() {
         let mut a = sample_table();
@@ -723,16 +594,15 @@ mod tests {
         assert_ne!(a.relation("x", "y"), Relation::Friend);
     }
 
-    // RuntimeEnemies: движковый писатель sub_575330 -------------------------------
+    // `RuntimeEnemies`: движковый писатель `sub_575330`.
 
     use KillSide::{Named, Player, Subteam};
 
-    /// **СЛУЧАЙ B2 (главный)**: игрок убил рядового подкоманды S — рантайм-пара
-    /// «player»→S в ОБОИХ контейнерах, и читатель `sub_576130` отвечает «враг».
+    /// СЛУЧАЙ B2 (главный): игрок убил рядового подкоманды S: рантайм-пара «player»→S в ОБОИХ контейнерах, читатель `sub_576130` отвечает «враг».
     #[test]
     fn a_player_kill_of_a_subteam_member_turns_the_subteam_hostile() {
         let mut runtime = RuntimeEnemies::default();
-        // Статика молчит (syndicate НЕ в enemies строки player) — вся враждебность из контейнера.
+        // Статика молчит (syndicate НЕ в enemies строки player): вся враждебность из контейнера.
         let outcome = runtime.note_kill(&Subteam("syndicate".to_owned()), &Player);
         assert_eq!(
             outcome,
@@ -756,8 +626,7 @@ mod tests {
         assert!(!runtime.is_enemy_pair("police", "player"));
     }
 
-    /// Гейт «фактической смены» ([ДИЗ 0x577DFD]): повторное убийство той же фракции —
-    /// `None`, контейнеры не меняются.
+    /// Гейт «фактической смены» ([ДИЗ 0x577DFD]): повторное убийство той же фракции даёт `None`, контейнеры не меняются.
     #[test]
     fn a_second_kill_of_the_same_subteam_reports_no_change() {
         let mut runtime = RuntimeEnemies::default();
@@ -771,7 +640,7 @@ mod tests {
         assert_eq!(runtime.name_pairs(), before);
     }
 
-    /// **СЛУЧАЙ B3**: именованного убил рядовой подкоманды S — пара имя_жертвы→S.
+    /// СЛУЧАЙ B3: именованного убил рядовой подкоманды S: пара имя_жертвы→S.
     #[test]
     fn a_subteam_kill_of_a_named_hero_marks_the_subteam_for_the_name() {
         let mut runtime = RuntimeEnemies::default();
@@ -790,8 +659,7 @@ mod tests {
         assert!(!runtime.is_enemy_name_to_subteam("samlee", "mercenaries"));
     }
 
-    /// **СЛУЧАЙ B1**: оба именованные — исход NamedPair, рантайм-контейнеры НЕ тронуты
-    /// (запись пары уходит статическому писателю `set_relation`).
+    /// СЛУЧАЙ B1: оба именованные: исход NamedPair, рантайм-контейнеры НЕ тронуты (запись пары уходит статическому писателю `set_relation`).
     #[test]
     fn a_named_pair_kill_returns_the_pair_and_touches_no_container() {
         let mut runtime = RuntimeEnemies::default();
@@ -815,18 +683,17 @@ mod tests {
         );
     }
 
-    /// Молчание обработчика: жертва-игрок, жертва-рядовой от руки рядового, смерть без
-    /// сторон — контейнеров не касается никто.
+    /// Молчание обработчика: жертва-игрок, жертва-рядовой от руки рядового, смерть без сторон: контейнеров не касается никто.
     #[test]
     fn the_cases_the_contract_does_not_write_stay_silent() {
         let mut runtime = RuntimeEnemies::default();
-        // Жертва player → выход (первая проверка sub_575330).
+        // Жертва player → выход (первая проверка `sub_575330`).
         assert_eq!(
             runtime.note_kill(&Player, &Subteam("syndicate".to_owned())),
             None
         );
         assert_eq!(runtime.note_kill(&Player, &Player), None);
-        // Рядовой убил рядового — контрактом не производится.
+        // Рядовой убил рядового: контрактом не производится.
         assert_eq!(
             runtime.note_kill(
                 &Subteam("syndicate".to_owned()),
@@ -837,8 +704,7 @@ mod tests {
         assert!(runtime.is_empty());
     }
 
-    /// Раскладка/восстановление (кусок сейва `logic_enemy_detector`): пары выписываются
-    /// в порядке ключей и собираются обратно в равные контейнеры.
+    /// Раскладка/восстановление (кусок сейва `logic_enemy_detector`): пары выписываются в порядке ключей и собираются обратно в равные контейнеры.
     #[test]
     fn the_pairs_round_trip_through_the_save_layout() {
         let mut runtime = RuntimeEnemies::default();
@@ -864,8 +730,7 @@ mod tests {
         assert_eq!(restored, runtime);
     }
 
-    /// ≙ **чистильщик `sub_575CD0`**: `clear` опустошает ОБА контейнера (`+68` и `+80`)
-    /// разом — то, что делает тело уведомления `sub_5752B0` на любом спавнер-событии.
+    /// ≙ чистильщик `sub_575CD0`: `clear` опустошает ОБА контейнера (`+68` и `+80`) разом, как тело уведомления `sub_5752B0` на любом спавнер-событии.
     #[test]
     fn clear_erases_both_containers_at_once() {
         let mut runtime = RuntimeEnemies::default();

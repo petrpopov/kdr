@@ -1,14 +1,12 @@
-//! M8: an ACTIVITY -- the object a turn is actually made of.
+//! Активность (`Activity`): объект, из которого на деле сделан ход.
 //!
-//! The original does not "compute a turn and then apply it". A node that decides to move, turn or
-//! shoot builds an activity, hands it to the body and gives up the frame; the activity is ticked
-//! every frame afterwards and answers, itself, whether it is still playing. Everything else in the
-//! turn cycle -- the progress bar, the interrupt codes, the camera -- hangs off that one contract.
+//! Оригинал не «считает ход и применяет»: узел, решивший идти, повернуться или стрелять, строит активность,
+//! отдаёт её телу и уступает кадр; активность тикает каждый кадр и сама отвечает, играет ли ещё. На этом
+//! контракте висят полоса прогресса, коды прерываний и камера.
 //!
-//! # The contract, off the disassembler
+//! # Контракт (дизассемблер)
 //!
-//! An activity is a C++ object whose **slot 1 is the tick**. The caller (`sub_5B8750`, disassembled
-//! at `0x5B8757..0x5B8788`) does exactly this:
+//! Активность — C++-объект, у которого **слот 1 — тик**. Вызывающий (`sub_5B8750`, `0x5B8757..0x5B8788`):
 //!
 //! ```text
 //! mov ecx, [node+0x10]      ; the activity
@@ -22,11 +20,9 @@
 //! mov  [node+0x10], 0
 //! ```
 //!
-//! So: **one virtual method, a `bool` return, and the owner deletes on `false`.** That is the whole
-//! interface, and [`Activity`] is it.
-//!
-//! The class hierarchy is `Activity` (slot 0 dtor, slot 1 pure virtual) -> `BaseActivity` (adds
-//! slot 2) -> the concrete ones. Ten of them ship, all taken from the RTTI vtable dump:
+//! Один виртуальный метод, `bool`, владелец удаляет на `false`: это весь интерфейс, [`Activity`].
+//! Иерархия: `Activity` (слот 0 dtor, слот 1 чисто виртуальный) -> `BaseActivity` (добавляет слот 2) -> конкретные;
+//! десять штук по дампу RTTI-vtable:
 //!
 //! | class | vtable | tick |
 //! |---|---|---|
@@ -41,276 +37,188 @@
 //! | `PoL::ParMoveActivity` | `0x6981EC` | `sub_5C1520` |
 //! | `ActivityStatusSender` | `0x6981E0` | `sub_5C12B0` |
 //!
-//! # The camera is NOT a gate on playing
+//! # Камера не запрещает игру
 //!
-//! `sub_5AD870` builds a decorator chain out of flag bits and then asks the `AIUtilsDetail::CameramanImp`
-//! singleton (`sub_52B850`) for a focus object, which becomes the activity's fifth constructor
-//! argument (`sub_5BB5D0`; the argument order was taken off the disassembler because Hex-Rays lost
-//! the `this` pointer and showed five arguments where there are six).
+//! `sub_5AD870` собирает цепочку декораторов по битам флагов и спрашивает у синглтона `AIUtilsDetail::CameramanImp`
+//! (`sub_52B850`) объект фокуса: он становится пятым аргументом конструктора активности (`sub_5BB5D0`; порядок
+//! аргументов снят с дизассемблера, Hex-Rays потерял `this` и показал пять аргументов вместо шести).
+//! Фабрика (`sub_52AB50`) возвращает `nullptr`, когда матчер скрытого движения отказывает, и единственное следствие:
+//! конструктор пропускает один вызов (слот 2 фокуса). Активность всё равно в очереди, тикает и занята: скрытый
+//! ход проигрывается целиком, движок просто не наводит на него камеру ([`camera_focus`]).
 //!
-//! That factory (`sub_52AB50`) returns `nullptr` whenever the hidden-movement matcher refuses, and
-//! the ONLY consequence is that the constructor skips one call -- the focus object's slot 2. The
-//! activity is still queued, still ticked, still reports busy. **A hidden turn is played in full;
-//! the engine simply does not point the camera at it.** See [`camera_focus`].
+//! # Источники
 //!
-//! # Evidence
-//!
-//! Disassembler: the tick contract above, and the constructor's argument order. Data (the RTTI
-//! vtable dump `vtables.tsv`): the ten classes and their tick addresses. Bytes read out of the
-//! image: every constant in this module. Everything else -- how the port arranges these pieces --
-//! is the port's own and says so.
+//! Дизассемблер: контракт тика и порядок аргументов конструктора. Данные (дамп RTTI `vtables.tsv`): десять классов и
+//! адреса тиков. Байты образа: все константы модуля. Остальное, как порт раскладывает эти части, — его собственное.
 
-/// How close a body's facing must be to the angle it wants before the original stops turning and
-/// acts.
+/// Насколько близко к желаемому углу должен стоять корпус, чтобы оригинал перестал поворачиваться и действовал.
 ///
-/// **Bytes, not the decompiler:** VA `0x7088D0` = `50 77 d6 3d` = `0.104_719_76` = π/30 = **6
-/// degrees**. `thinkAttack` tests `fabs(wanted - current) < this` before shooting and, when it
-/// fails, queues a `RotateActivity` instead of the shot; `thinkLookRound` uses the same value to
-/// decide a sweep leg is over.
+/// Байты: VA `0x7088D0` = `50 77 d6 3d` = `0.104_719_76` = π/30 = 6°. `thinkAttack` проверяет `fabs(wanted - current) < this`
+/// перед выстрелом, иначе ставит `RotateActivity`; `thinkLookRound` по нему решает, что ход обзора кончился.
 pub const AIM_EPSILON: f32 = 0.104_719_76;
 
-/// The first leg of the three-step look-round sweep, added to the body's facing when the sweep
-/// begins.
-///
-/// **Bytes:** VA `0x69609C` = `92 0a 06 40` = `2.094_395_2` = 2π/3 = 120 degrees.
+/// Первое плечо трёхшагового обзора, добавляется к направлению тела в начале; VA `0x69609C` = `92 0a 06 40` = 2π/3 = 120°.
 pub const SWEEP_FIRST_LEG: f32 = 2.094_395_2;
 
-/// The second leg, added to the sweep's REMEMBERED start angle (not to the first leg's result):
-/// 4π/3 = 240 degrees. The third leg returns to the remembered angle itself, which is why the sweep
-/// costs three legs and not four.
+/// Второе плечо, добавляется к ЗАПОМНЕННОМУ начальному углу (не к результату первого): 4π/3 = 240°. Третье возвращает к запомненному, поэтому обзор три плеча, а не четыре.
 pub const SWEEP_SECOND_LEG: f32 = 4.188_790_3;
 
-/// How far `FixedEnemyNode` tells its neighbours it has seen an enemy.
+/// Как далеко `FixedEnemyNode` сообщает соседям, что увидел врага.
 ///
-/// **Bytes:** VA `0x697C20` = `00 00 08 42` = `34.0`. `thinkBase` passes it to `sub_596A40`, which
-/// walks the sibling nodes, measures euclidean 3D distance and calls the neighbour's slot 9 -- the
-/// "моя команда засекла врага!" path. ⚠️ This is an ALERT range, not a patrol or vision radius.
+/// Байты: VA `0x697C20` = `00 00 08 42` = `34.0`. `thinkBase` передаёт его `sub_596A40`, который обходит соседние узлы,
+/// меряет евклидово 3D-расстояние и зовёт слот 9 соседа («моя команда засекла врага!»). Это дальность ТРЕВОГИ, не патруля и не зрения.
 pub const ALERT_RADIUS_FIXED: f32 = 34.0;
 
-/// The same alert range for `PatrolEnemyNode`.
+/// Та же дальность тревоги для `PatrolEnemyNode`; байты: VA `0x697C30` = `00 00 b0 41` = `22.0`.
 ///
-/// **Bytes:** VA `0x697C30` = `00 00 b0 41` = `22.0`. ⚠️ M7.7 read this as "how far a patrolling
-/// body looks for its next patrol point" and built the port's patrol on it. It is the alert range.
-/// M9 read `thinkPatrol`'s tail and removed the borrowed number: the patrol point is a uniformly
-/// random cell of the body's move-point-bounded pass field, and no radius takes part
-/// (`crate::logic::ai_turn::AiSide::patrol_step`).
+/// Это не «как далеко патрулирующий ищет следующую точку»: точка патруля — равномерно случайная клетка из ограниченного
+/// очками хода поля проходимости, радиус не участвует (`thinkPatrol`, `crate::logic::ai_turn::AiSide::patrol_step`).
 pub const ALERT_RADIUS_PATROL: f32 = 22.0;
 
-/// The flag word `thinkBase`/`thinkAttack`/`thinkPatrol` pass to `sub_5AD870` for an ordinary walk.
-///
-/// The bits are that function's own decorator switches (recon note `0x5AD870`):
-/// `0x200 | 0x100 | 0x80 | 0x20 | 0x4 | 0x2 | 0x1`.
+/// Слово флагов, которое `thinkBase`/`thinkAttack`/`thinkPatrol` передают `sub_5AD870` для обычной ходьбы.
+/// Биты — переключатели декораторов этой функции (разведка `0x5AD870`): `0x200 | 0x100 | 0x80 | 0x20 | 0x4 | 0x2 | 0x1`.
 pub const MASK_MOVE: u32 = 0x3A7;
 
-/// The walk toward a REMEMBERED enemy position (`thinkBase`'s state-7 branch):
-/// `0x200 | 0x20 | 0x4 | 0x2 | 0x1`.
+/// Ход к ЗАПОМНЕННОЙ позиции врага (ветка состояния 7 `thinkBase`): `0x200 | 0x20 | 0x4 | 0x2 | 0x1`.
 pub const MASK_MOVE_REMEMBERED: u32 = 0x227;
 
-/// The flag word the PLAYER's own order handlers pass to `sub_5AD870` for a walk.
+/// Слово флагов, которое обработчики приказов ИГРОКА передают `sub_5AD870` для ходьбы.
 ///
-/// **Measured, not guessed** ([ДИЗ], `docs/audit/recon-path-preview.md` §2.5): all 32 call sites of
-/// `sub_5AD870` were disassembled and their `flags` argument read off the `push imm` that carries
-/// it. `0x8FBB` appears at exactly three of them — `0x568426`, `0x5685EA`, `0x5686D6` — and all
-/// three sit in an `ActionManager` slot 1 («create the activity this order asks for»):
-/// `GameFormDetail::EntityMoveManager` (`sub_568480`), the shared implementation `sub_5683A0`
-/// (`EntityUseManager`/`EntityHackManager`/`TreatmentManager`/`SwapManager`/…), and `sub_568640`.
-/// Every AI word (`0x3A7`, `0x227`, `0x27`, `0x47`, `0x42`) lacks [`DRV_PATH_SHOW`].
+/// Измерено [ДИЗ]: все 32 вызова `sub_5AD870` дизассемблированы, `flags` снят с `push imm`. `0x8FBB` стоит ровно в трёх:
+/// `0x568426`, `0x5685EA`, `0x5686D6`, все в слоте 1 `ActionManager` («создать активность этого приказа»):
+/// `GameFormDetail::EntityMoveManager` (`sub_568480`), общая реализация `sub_5683A0`
+/// (`EntityUseManager`/`EntityHackManager`/`TreatmentManager`/`SwapManager`/…) и `sub_568640`.
+/// Во всех словах ИИ (`0x3A7`, `0x227`, `0x27`, `0x47`, `0x42`) нет [`DRV_PATH_SHOW`].
 pub const MASK_MOVE_PLAYER: u32 = 0x8FBB;
 
-/// `sub_5AD870`'s decorator bit for `PathShowDrv` — the class that owns hex overlay layer 0
-/// (`path_grid`).
+/// Бит декоратора `sub_5AD870` для `PathShowDrv`, владельца слоя гексов 0 (`path_grid`).
 ///
-/// **The gate is disassembled** ([ДИЗ] `0x5AD99C`: `test bl, 0x10` / `je 0x5AD9D1`, and on the taken
-/// side `operator new(0x18)` + `call 0x5C0190` = `PathShowDrv::ctor`). Since `sub_5AD870`
-/// unconditionally ends in `sub_5BB5D0` (`MoveActivity::ctor`), this bit is the whole difference
-/// between "a walk that lights the grey route" and "a walk that does not" — which is why the port
-/// carries it as an argument of its own mover construction rather than assuming an answer.
+/// Гейт [ДИЗ] `0x5AD99C`: `test bl, 0x10` / `je 0x5AD9D1`, на взятой стороне `operator new(0x18)` + `call 0x5C0190` = `PathShowDrv::ctor`.
+/// `sub_5AD870` безусловно кончается `sub_5BB5D0` (`MoveActivity::ctor`), так что этот бит — вся разница между ходьбой,
+/// зажигающей серый маршрут, и без него; порт держит его аргументом своего конструктора движителя.
 pub const DRV_PATH_SHOW: u32 = 0x10;
 
-/// `sub_5AD870`'s decorator bit for `PassDrv` — the driver of walking THROUGH
-/// dangerous ground. [ДИЗ] `0x5AD95D`: `test bl, 0x20` / `or eax, 6` — the bit puts `PassDrv`
-/// in mode 6, and `PassDrv::ctor` (`sub_5BEF60`) turns mode 6 into bit 4 of its own flag word
-/// (`test al, 4`): «разрешение урона опасной зоны». `PassDrv`'s tick (`sub_5BF2B0`) applies
-/// its every-5th-step flame damage ONLY while that bit is set.
+/// Бит декоратора `sub_5AD870` для `PassDrv`, драйвера ходьбы СКВОЗЬ опасную землю. [ДИЗ] `0x5AD95D`: `test bl, 0x20` / `or eax, 6`:
+/// бит ставит `PassDrv` в режим 6, `PassDrv::ctor` (`sub_5BEF60`) превращает его в бит 4 своего слова (`test al, 4`),
+/// «разрешение урона опасной зоны»; тик `sub_5BF2B0` применяет пламенный урон каждого 5-го шага ТОЛЬКО при этом бите.
 ///
-/// Every walking word carries it — [`MASK_MOVE`], [`MASK_MOVE_REMEMBERED`],
-/// [`MASK_MOVE_PLAYER`] and [`MASK_MOVE_SCRIPT`] alike — so in this port every ordinary walk
-/// permits the zone damage, and only a word WITHOUT the bit would walk fire unharmed. The
-/// rotate words (`0x187`, `0x87`) lack it, but they produce no route at all.
+/// Все ходячие слова несут бит ([`MASK_MOVE`], [`MASK_MOVE_REMEMBERED`], [`MASK_MOVE_PLAYER`], [`MASK_MOVE_SCRIPT`]), так что
+/// любая обычная ходьба порта допускает урон зоны. У слов поворота (`0x187`, `0x87`) бита нет, но маршрута они не строят.
 pub const DRV_ZONE_DAMAGE: u32 = 0x20;
 
-/// **Task D1.** `sub_5AD870`'s decorator bit for `UpdateMPDrv` — the ONE class in the chain that
-/// takes movement points off a body.
+/// Бит декоратора `sub_5AD870` для `UpdateMPDrv`: единственный класс цепочки, снимающий очки хода с тела.
 ///
-/// **Disassembled, both halves** ([ДИЗ]): the gate is `0x5AD9D1 test bl, 1` / `je 0x5ADA3E`, and on
-/// the taken side `operator new(0x14)` + `call 0x5BF9C0`; that constructor writes the two vftables
-/// of `UpdateMPDrv` — `0x5BF9DC mov dword ptr [ecx], 0x698074` and
-/// `0x5BF9E2 mov dword ptr [ecx+8], 0x698088`, both names straight out of the image's own RTTI.
-/// Its visitor then takes the price the factory snapshotted into `+12` off the body: slot 1
-/// (`sub_5BFA50`) reads the mover's `+64` (`sub_5164F0`), subtracts and writes back through
-/// `sub_518E70`; slot 3 (`sub_5BFA20`) calls `sub_518DF0(sub_516680(mover), -price)`, which is
-/// [`crate::logic::movepoints::spend_mp`]'s own clamp-at-zero plus event `0x0A`.
-///
-/// ⇒ **a move whose mask lacks this bit never spends a point, in combat or out of it.**
+/// [ДИЗ] обе половины: гейт `0x5AD9D1 test bl, 1` / `je 0x5ADA3E`, на взятой стороне `operator new(0x14)` + `call 0x5BF9C0`;
+/// конструктор пишет две vftable `UpdateMPDrv`: `0x5BF9DC mov dword ptr [ecx], 0x698074` и `0x5BF9E2 mov dword ptr [ecx+8], 0x698088`
+/// (имена из RTTI образа). Его посетитель снимает цену, снятую фабрикой в `+12`: слот 1 (`sub_5BFA50`) читает `+64` движителя
+/// (`sub_5164F0`), вычитает и пишет через `sub_518E70`; слот 3 (`sub_5BFA20`) зовёт `sub_518DF0(sub_516680(mover), -price)`,
+/// то есть [`crate::logic::movepoints::spend_mp`] с обрезкой на нуле плюс событие `0x0A`.
+/// Ход без этого бита не тратит ни одного очка, ни в бою, ни вне его.
 pub const DRV_UPDATE_MP: u32 = 0x1;
 
-/// `sub_5AD870`'s decorator bit for `MPLimitDrv` — the query-side limiter that refuses a move the
-/// body cannot pay for (reason `7`) and which IS gated on combat mode (`sub_5C3800`).
+/// Бит декоратора `sub_5AD870` для `MPLimitDrv`: ограничитель на стороне запроса, отказывающий в ходе, который тело не оплатит
+/// (причина `7`), и ЗАВИСЯЩИЙ от боевого режима (`sub_5C3800`).
 ///
-/// [ДИЗ] `0x5ADA73 test bl, 4` / `je 0x5ADAA6` gates `call 0x5BF7C0`, whose constructor writes
-/// `0x5BF7D6 mov dword ptr [ecx], 0x69804C` and `0x5BF7DC mov dword ptr [ecx+8], 0x698060` —
-/// `MPLimitDrv`'s two vftables.
+/// [ДИЗ] `0x5ADA73 test bl, 4` / `je 0x5ADAA6` гейтит `call 0x5BF7C0`, чей конструктор пишет `0x5BF7D6 mov dword ptr [ecx], 0x69804C`
+/// и `0x5BF7DC mov dword ptr [ecx+8], 0x698060` (две vftable `MPLimitDrv`).
 ///
-/// ⚠️ **The player's word does NOT carry it and every AI word does** — `0x8FBB & 4 == 0`, while
-/// `0x3A7`, `0x227`, `0x47`, `0x27` all have it. The recon note at `sub_5BF8E0` records the sweep
-/// that established this, and the split is the reverse of [`DRV_STEP_LIMIT`]'s: the player is
-/// limited by the step limiter, the AI by this one, and the script by neither.
+/// У слова игрока бита НЕТ, у всех слов ИИ он есть: `0x8FBB & 4 == 0`, а `0x3A7`, `0x227`, `0x47`, `0x27` его несут (разведка у
+/// `sub_5BF8E0`). Раскол обратен [`DRV_STEP_LIMIT`]: игрока ограничивает шаговый, ИИ этот, скрипт ни один.
 pub const DRV_MP_LIMIT: u32 = 0x4;
 
-/// `sub_5AD870`'s decorator bit for `StepLimitDrv` — the limiter that decides whether ANOTHER hex
-/// may be entered (reason `6`), and which has **no combat gate at all**.
+/// Бит декоратора `sub_5AD870` для `StepLimitDrv`: ограничитель, решающий, можно ли войти в ЕЩЁ один гекс (причина `6`), без боевого гейта.
 ///
-/// [ДИЗ] `0x5ADAA6 test bl, 8` / `je 0x5ADAEF` gates `call 0x5C03A0`, which writes `StepLimitDrv`'s
-/// vftables `0x6980F8`/`0x69810C`. It is the class behind BOTH halves of this port's
-/// [`crate::logic::movement::MovingBody`] movement-point behaviour: the first-step gate
-/// `sub_5BB8B0` asks its slot 2 (`sub_5C03E0` → the move strategy's `sub_581A90` =
-/// [`crate::logic::movepoints::hex_budget`]) before the mover ever starts, and `sub_5BBA40` asks it
-/// again after every hex entered.
-///
-/// ⚠️ **Only the PLAYER's word carries it** (`0x8FBB`); every AI word takes [`DRV_MP_LIMIT`]
-/// instead, and the script's takes neither.
+/// [ДИЗ] `0x5ADAA6 test bl, 8` / `je 0x5ADAEF` гейтит `call 0x5C03A0`, пишущий vftable `0x6980F8`/`0x69810C`. Это класс за обеими
+/// половинами поведения очков хода [`crate::logic::movement::MovingBody`]: гейт первого шага `sub_5BB8B0` спрашивает его слот 2
+/// (`sub_5C03E0` → `sub_581A90` стратегии движения = [`crate::logic::movepoints::hex_budget`]) до старта, а `sub_5BBA40` спрашивает
+/// снова после каждого входа в гекс. Несёт его только слово ИГРОКА (`0x8FBB`); слова ИИ берут [`DRV_MP_LIMIT`], скрипт ни одно.
 pub const DRV_STEP_LIMIT: u32 = 0x8;
 
-/// **Task D1.** "Is this order limited by movement points at all" — the union of the two
-/// limiters, and the flag [`crate::logic::movement::MovingBody::start`] actually takes.
+/// «Ограничен ли приказ очками хода вообще»: объединение двух ограничителей, флаг, который берёт [`crate::logic::movement::MovingBody::start`].
 ///
-/// The two classes are NOT the same: [`DRV_STEP_LIMIT`] refuses with reason `6` and has no combat
-/// gate, [`DRV_MP_LIMIT`] refuses with reason `7` and only looks at anything while
-/// `sub_5C3800` says combat. **This port collapses them into one `hex_budget` test**, which it has
-/// done since M5 and which task D1 did not revisit — the recon that would separate them
-/// (`sub_5BF8E0`'s per-route question against `sub_5C03E0`'s per-step one) has not been done, and
-/// inventing the difference here would be prohibition 1.
-///
-/// What D1 DOES establish is the only thing it needs to: **the scripted word carries neither**, so
-/// for a scripted walk the collapsed test is simply switched off, and no order that carried one of
-/// them before carries fewer now.
+/// Классы разные: [`DRV_STEP_LIMIT`] отказывает с причиной `6` без боевого гейта, [`DRV_MP_LIMIT`] с причиной `7` и смотрит только в бою
+/// (`sub_5C3800`). ОТСТУПЛЕНИЕ: порт схлопывает их в один тест `hex_budget`; разведка, которая бы их разделила (`sub_5BF8E0` на маршрут
+/// против `sub_5C03E0` на шаг), не сделана, и выдумывать разницу нельзя. Установлено, что у скриптового слова нет ни одного, так что
+/// для скриптовой ходьбы схлопнутый тест просто выключен.
 pub const DRV_MOVE_POINT_LIMITERS: u32 = DRV_MP_LIMIT | DRV_STEP_LIMIT;
 
-/// `sub_5AD870`'s two decorator bits for the drivers that INTERRUPT a walk the
-/// moment a new hostile enters sight — `0x100` builds `OpponentViewDrv` (ctor `sub_5C0CF0`,
-/// `[ДИЗ 0x5AD870: (a3 & 0x100) != 0` → `operator new(0x24)` + `call 0x5C0CF0`]`; subscribed via
-/// `sub_5AD6D0` to the TEAM vismap (`sub_52BB60`) for a team-4 walker and to the walker's own
-/// marker-keyed one otherwise), `0x200` builds `ReactionDrv` (ctor `sub_5BFA80`,
-/// `[ДИЗ 0x5AD870: (a3 & 0x200) != 0` → `operator new(0x34)` + `call 0x5BFA80`]`; subscribed via
-/// three `sub_514900` to the walker's entity bus codes 1/5/6 and via `sub_5ACAE0` to its own
-/// marker bus). Both answer the chain's slot-2 "may the next hex be entered" question
-/// (`sub_5C0F20` / `sub_5BFE10`) with a REFUSAL while their set of newly seen hostiles is
-/// non-empty — the same slot `sub_5BBA40` asks after every entered hex, so the check is PER HEX,
-/// and the refusal parks the body on the hex it is standing on
-/// (`sub_5BB8B0`/`sub_5BBA40` close the activity on a `0`).
+/// Два бита декораторов `sub_5AD870` для драйверов, ПРЕРЫВАЮЩИХ ходьбу, как только в поле зрения входит новый враг.
+/// `0x100` строит `OpponentViewDrv` (ctor `sub_5C0CF0`, `[ДИЗ 0x5AD870: (a3 & 0x100) != 0` → `operator new(0x24)` + `call 0x5C0CF0`]`;
+/// подписан через `sub_5AD6D0` на командный vismap (`sub_52BB60`) для ходока команды 4, иначе на собственный по маркеру),
+/// `0x200` строит `ReactionDrv` (ctor `sub_5BFA80`, `[ДИЗ 0x5AD870: (a3 & 0x200) != 0` → `operator new(0x34)` + `call 0x5BFA80`]`;
+/// три `sub_514900` на коды шины сущности 1/5/6 и `sub_5ACAE0` на шину маркера). Оба отвечают на вопрос слота 2 цепочки «можно ли
+/// войти в следующий гекс» ОТКАЗОМ, пока их множество новых врагов непусто (`sub_5C0F20` / `sub_5BFE10`). Тот же слот спрашивает
+/// `sub_5BBA40` после каждого гекса, проверка идёт НА КАЖДЫЙ ГЕКС, отказ паркует тело на текущем гексе (`sub_5BB8B0`/`sub_5BBA40`
+/// закрывают активность на `0`).
 ///
-/// **Every walking word carries both bits EXCEPT the scripted one**: `0x8FBB` (player),
-/// `0x3A7` (AI) and `0x227` (remembered position) all have `0x100|0x200`; `0x80020`
-/// ([`MASK_MOVE_SCRIPT`]) has neither — a cutscene walk is never interrupted.
+/// Оба бита несут все ходячие слова, КРОМЕ скриптового: `0x8FBB` (игрок), `0x3A7` (ИИ), `0x227` (запомненная позиция) имеют `0x100|0x200`;
+/// у `0x80020` ([`MASK_MOVE_SCRIPT`]) нет ни одного, ходьба катсцены не прерывается.
 pub const DRV_SPOT_INTERRUPT: u32 = 0x100 | 0x200;
 
-/// `sub_5AD870`'s bit that turns the spotted-enemy MESSAGE on:
-/// `[ДИЗ 0x5AD870: (a3 & 0x100) != 0 && (a3 & 0x8000) != 0 → mode 2]` — the mode word handed to
-/// `OpponentViewDrv`'s ctor — and the driver's vismap handler posts the message only when that
-/// mode carries bit 2 (`[ДИЗ sub_5C0FF0: if ((mode & 2) != 0)]` builds the `"enemy_spotted"`
-/// line and calls `sub_56E350`). The string table resolves the key to `"%s: обнаружен враг!!!"`
-/// ([ДАН] `Scripts/Logic/str_res.txt`), the `%s` being the WALKER's own name (the driver's
-/// `+32`, the entity its ctor stored).
-///
-/// Of the walking words only the PLAYER's carries it: `0x8FBB & 0x8000 != 0`, every AI word and
-/// the scripted word lack the bit — an enemy patrol stops silently, your fighter's walk comes
-/// with the message.
+/// Бит `sub_5AD870`, включающий СООБЩЕНИЕ о замеченном враге: `[ДИЗ 0x5AD870: (a3 & 0x100) != 0 && (a3 & 0x8000) != 0 → mode 2]` — режим
+/// в ctor `OpponentViewDrv`; обработчик vismap драйвера шлёт сообщение только при бите 2 режима (`[ДИЗ sub_5C0FF0: if ((mode & 2) != 0)]`
+/// строит строку `"enemy_spotted"` и зовёт `sub_56E350`). Таблица строк резолвит ключ в `"%s: обнаружен враг!!!"` ([ДАН]
+/// `Scripts/Logic/str_res.txt`), `%s` — имя самого ХОДОКА (`+32` драйвера). Из ходячих слов бит несёт только слово ИГРОКА
+/// (`0x8FBB & 0x8000 != 0`): патруль врага останавливается молча, ходьба вашего бойца идёт с сообщением.
 pub const DRV_SPOT_MESSAGE: u32 = 0x8000;
 
-/// `sub_5AD870`'s decorator bit for `DecAccuracyDrv` —
-/// the driver that charges the RUN penalty for a completed walk.
+/// Бит декоратора `sub_5AD870` для `DecAccuracyDrv`: драйвер, списывающий штраф за БЕГ после завершённой ходьбы.
 ///
-/// The factory gate is THREE conditions at once (контракт
-/// `docs/audit/2026-09-11-recon-contracts.md` §2.1): the moving entity must be a HUMAN,
-/// the word must carry THIS bit, and the runner must be in run mode (`GraphHuman+44 == 1`,
-/// the port's [`crate::logic::movepoints::Gait::Run`]). The driver itself (`sub_5C05B0`,
-/// vtable `0x698130`): slot 2 (`sub_5C0700`) counts the walk's ENTERED HEXES — calls of the
-/// chain's slot-2 question, the same seam `sub_5BBA40` bills — and slot 1 (`sub_5C0720`)
-/// fires once at activity completion (`a3 == 0`):
-/// `d = min(trunc((counter-1) * accuracy_fall_factor), effective_accuracy)`, takes `d` off
-/// the live accuracy channel (`sub_518C80`, event `0xF`) and adds the same `d` to the
-/// recovery debt `H[68]` (`sub_514120`), then detaches the body reference so a second
-/// completion cannot charge twice.
+/// Гейт фабрики — три условия сразу: двигающаяся сущность ЧЕЛОВЕК, слово несёт этот бит, бегун в режиме бега
+/// (`GraphHuman+44 == 1`, [`crate::logic::movepoints::Gait::Run`]). Драйвер (`sub_5C05B0`, vtable `0x698130`): слот 2 (`sub_5C0700`)
+/// считает ВОШЕДШИЕ гексы (вызовы вопроса слота 2 цепочки, тот же шов, что оплачивает `sub_5BBA40`), слот 1 (`sub_5C0720`) срабатывает
+/// один раз по завершении (`a3 == 0`): `d = min(trunc((counter-1) * accuracy_fall_factor), effective_accuracy)`, снимает `d` с живого
+/// канала точности (`sub_518C80`, событие `0xF`) и добавляет то же `d` в долг восстановления `H[68]` (`sub_514120`), затем отвязывает
+/// ссылку на тело, чтобы второе завершение не списало дважды.
 ///
-/// **Which words carry it:** `0x8FBB` (player) does; `0x3A7`, `0x227` (AI) and `0x80020`
-/// (script) do not — «скриптовая ходьба и движения ИИ декоратор НЕ получают (условия
-/// фабрики)». A run TAKEN but never completed charges nothing: the penalty is not the
-/// button.
+/// Несут `0x8FBB` (игрок); `0x3A7`, `0x227` (ИИ) и `0x80020` (скрипт) нет («скриптовая ходьба и движения ИИ декоратор НЕ получают
+/// (условия фабрики)»). Бег, начатый, но не завершённый, ничего не списывает.
 pub const DRV_ACCURACY_FALL: u32 = 0x800;
 
-/// `sub_5AD870`'s LAST argument rather than a decorator — `MoveActivity+76`
-/// (`sub_5BB5D0`: `*((_BYTE *)this + 76) = a6`, filled with `(mask & 0x80000) != 0`), the "forced
-/// mover" flag that picks the entity's slot 7 instead of slot 8.
+/// ПОСЛЕДНИЙ аргумент `sub_5AD870`, а не декоратор: `MoveActivity+76` (`sub_5BB5D0`: `*((_BYTE *)this + 76) = a6`, заполняется
+/// `(mask & 0x80000) != 0`), флаг «принудительный ходок», выбирающий слот 7 сущности вместо слота 8.
 ///
-/// Exactly one caller in the image sets it: `PoL::MovePersonAct::start` (`0x633810`). See
-/// `crate::level::scene::GameScene::start_move_along`'s own note on why this port reproduces the
-/// flag's absence rather than the latch behind it.
+/// Его ставит ровно один вызывающий: `PoL::MovePersonAct::start` (`0x633810`). Почему порт воспроизводит отсутствие флага,
+/// а не защёлку за ним, см. `crate::level::scene::GameScene::start_move_along`.
 pub const DRV_FORCED_MOVER: u32 = 0x8_0000;
 
-/// **Task D1.** The flag word `PoL::MovePersonAct::start` (`0x633810`) passes to `sub_5AD870`
-/// for `walk`/`run`/`crawl` and their `z` forms — the one caller in the whole image whose word
-/// resembles neither the player's nor any AI's.
+/// Слово, которое `PoL::MovePersonAct::start` (`0x633810`) передаёт `sub_5AD870` для `walk`/`run`/`crawl` и их `z`-форм: единственный
+/// вызывающий, чьё слово не похоже ни на слово игрока, ни на слово ИИ.
 ///
-/// `0x80020` = [`DRV_FORCED_MOVER`] plus the `0x20` that puts `PassDrv` in mode `6`
-/// ([ДИЗ] `0x5AD95D test bl, 0x20` / `or eax, 6`). It carries **neither [`DRV_UPDATE_MP`], nor
-/// [`DRV_MP_LIMIT`], nor [`DRV_STEP_LIMIT`], nor [`DRV_PATH_SHOW`]** — so a scripted walk spends
-/// nothing, is never refused for want of points, always walks its whole route, and does not light
-/// the player's grey route. `docs/audit/recon-script-04-acts.md` §Q5 carries the call site.
+/// `0x80020` = [`DRV_FORCED_MOVER`] плюс `0x20`, ставящий `PassDrv` в режим `6` ([ДИЗ] `0x5AD95D test bl, 0x20` / `or eax, 6`).
+/// Нет **ни [`DRV_UPDATE_MP`], ни [`DRV_MP_LIMIT`], ни [`DRV_STEP_LIMIT`], ни [`DRV_PATH_SHOW`]**: скриптовая ходьба ничего не тратит,
+/// ей не отказывают за нехватку очков, она всегда проходит весь маршрут и не зажигает серый маршрут игрока.
 pub const MASK_MOVE_SCRIPT: u32 = DRV_FORCED_MOVER | 0x20;
 
-/// A sweep leg of the look-round: `0x100 | 0x80 | 0x4 | 0x2 | 0x1`.
+/// Ход обзора: `0x100 | 0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_SWEEP: u32 = 0x187;
 
-/// The turn onto a target before shooting: `0x80 | 0x4 | 0x2 | 0x1`.
+/// Поворот на цель перед выстрелом: `0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_AIM: u32 = 0x87;
 
-/// The flag word of the Shift+click turn — `EntityRotateManager` slot 3
-/// (`sub_568800`) pushes `0x8187` verbatim into `sub_5ADFC0` ([ДИЗ 0x568831]).
-/// `0x187` is the sweep set of decorators ([`MASK_ROTATE_SWEEP`]) plus the `0x8000` bit
-/// whose meaning is UNRESOLVED there (the same bit [`MASK_SHOOT_PLAYER`] carries against
-/// [`MASK_SHOOT_AI`]); bit `0` is what bills the turn.
+/// Слово Shift+click-поворота: слот 3 `EntityRotateManager` (`sub_568800`) передаёт `0x8187` в `sub_5ADFC0` как есть ([ДИЗ 0x568831]).
+/// `0x187` — набор декораторов обзора ([`MASK_ROTATE_SWEEP`]) плюс бит `0x8000` неизвестного смысла (тот же бит, что отличает
+/// [`MASK_SHOOT_PLAYER`] от [`MASK_SHOOT_AI`]); бит `0` оплачивает поворот.
 pub const MASK_ROTATE_CLICK: u32 = 0x8187;
 
-/// M13 (P1-16): the flag word the AI passes to `sub_5AE2E0` for "shoot at ENTITY id".
-///
-/// `sub_5B7360` -- the one command `sub_5A80B0`/`sub_5A9000`/`sub_5AB170` issue to attack a body --
-/// builds it as `0x17087`, and unlike the move masks this one is `sub_5AE2E0`'s own switch board,
-/// not `sub_5AD870`'s: `0x1 | 0x2 | 0x80` are three `Drv` decorators, `0x1000` flips the manager's
-/// flag `25` to `59`, `0x2000`/`0x4000` attach the target watcher and the shot notifier, and
-/// `0x10000` sets the manager's bit `4`.
+/// Слово, которое ИИ передаёт `sub_5AE2E0` для «стрелять в сущность id»: `sub_5B7360` (единственная команда, которой
+/// `sub_5A80B0`/`sub_5A9000`/`sub_5AB170` атакуют тело) строит `0x17087`. В отличие от масок хода это собственный пульт `sub_5AE2E0`, не
+/// `sub_5AD870`: `0x1 | 0x2 | 0x80` — три декоратора `Drv`, `0x1000` переводит флаг менеджера `25` в `59`, `0x2000`/`0x4000` подключают
+/// наблюдатель цели и уведомитель выстрела, `0x10000` ставит бит `4` менеджера.
 pub const MASK_SHOOT_AI: u32 = 0x1_7087;
 
-/// The same word on the PLAYER's path -- `GameFormDetail::EntityShootManager` (`sub_567BC0`) passes
-/// `0x1F083`.
+/// То же слово на пути ИГРОКА: `GameFormDetail::EntityShootManager` (`sub_567BC0`) передаёт `0x1F083`.
 ///
-/// The two differ in exactly two bits (`0x17087 ^ 0x1F083 == 0x8004`): the player's word carries
-/// `0x8000` and the AI's carries `0x4`. Neither bit appears in `sub_5AE2E0`'s recovered switch, so
-/// what they decorate is UNRESOLVED; both words are recorded verbatim rather than flattened into
-/// one, so the difference survives until somebody reads that switch to the end.
+/// Различаются двумя битами (`0x17087 ^ 0x1F083 == 0x8004`): у игрока `0x8000`, у ИИ `0x4`. Ни тот ни другой не встречается в
+/// восстановленном пульте `sub_5AE2E0`, что они украшают, неизвестно; слова записаны как есть, а не сплавлены.
 pub const MASK_SHOOT_PLAYER: u32 = 0x1_F083;
 
-/// M12 (P1-12): a CIVILIAN turning onto the heading of the route point it just reached --
-/// `sub_598A00`'s `sub_5AE170(body, facing, 3)`, `0x2 | 0x1`.
-///
-/// The narrowest rotate mask in the port, and the difference matters: bit `0` is set, so the turn
-/// is BILLED, while the two decorator bits the combat classes add (`0x80`, `0x100`) are not
-/// there. A civilian arriving somewhere pays for looking the way its route told it to.
+/// ГРАЖДАНИН разворачивается на направление точки маршрута, которой достиг: `sub_598A00` с `sub_5AE170(body, facing, 3)`, `0x2 | 0x1`.
+/// Самая узкая маска поворота порта: бит `0` ОПЛАЧИВАЕТ поворот, а боевые декораторы (`0x80`, `0x100`) не добавлены.
 pub const MASK_ROTATE_CIVILIAN: u32 = 0x3;
 
-/// `sub_5B7EC0` -- the angle normalizer every AI angle goes through before it is compared.
-///
-/// Read in full: `fmod(a, 2*pi)`, plus `2*pi` when the INPUT was negative. So the result lives in
-/// `[0, 2*pi)`, which is the same convention [`crate::logic::movement`] already uses.
+/// `sub_5B7EC0`: нормализатор угла, через который идёт каждый угол ИИ перед сравнением: `fmod(a, 2*pi)` плюс `2*pi`, если ВХОД был
+/// отрицателен; результат в `[0, 2*pi)`, как принято в [`crate::logic::movement`].
 #[must_use]
 pub fn normalize_angle(angle: f32) -> f32 {
     let two_pi = core::f32::consts::TAU;
@@ -322,34 +230,27 @@ pub fn normalize_angle(angle: f32) -> f32 {
     }
 }
 
-/// Is the body turned onto the angle it wants, closely enough to act?
+/// Повёрнуто ли тело на желаемый угол достаточно близко, чтобы действовать?
 ///
-/// `thinkAttack` and `thinkLookRound` both ask this the same way, and it is a **plain absolute
-/// difference of two normalized angles**, not a shortest-arc one:
+/// `thinkAttack` и `thinkLookRound` спрашивают одинаково: **обычная абсолютная разность двух нормализованных углов**, не кратчайшая дуга:
 ///
 /// ```text
 /// if ( fabs(*((float *)this + 15) - normalize(current_facing)) < dword_7088D0 )
 /// ```
 ///
-/// ⚠️ **That is a shipped quirk and it is reproduced deliberately.** Both operands are in
-/// `[0, 2*pi)` ([`normalize_angle`], read in full), so a body facing `6.28` that wants `0.01` reads
-/// a difference of `6.27` and calls itself NOT aimed, even though the real gap is a fiftieth of a
-/// radian. Rather than a spin, the cost is one wasted frame: the turn itself takes the short arc
-/// and lands immediately, and the next frame's test passes.
-///
-/// Reproducing it is the point -- a shortest-arc test here would be the port quietly fixing the
-/// engine, and this project's whole method is that it must not.
+/// Это поставляемая странность, воспроизведённая намеренно: оба операнда в `[0, 2*pi)` ([`normalize_angle`]), так что тело
+/// с `6.28`, желающее `0.01`, читает разность `6.27` и считает себя НЕ наведённым при реальном зазоре в пятидесятую радиана. Цена —
+/// один потерянный кадр: поворот идёт по короткой дуге и приходит сразу, следующий кадр проходит. Тест по кратчайшей дуге был бы
+/// молчаливой починкой движка.
 #[must_use]
 pub fn is_turned_onto(current_facing: f32, wanted: f32) -> bool {
     (normalize_angle(wanted) - normalize_angle(current_facing)).abs() < AIM_EPSILON
 }
 
-/// `ShootActivity`'s own aim gate — **three degrees, not six, and not the same test.**
+/// Собственный гейт прицеливания `ShootActivity`: три градуса, не шесть, и другой тест.
 ///
-/// **This closes a long-standing UNRESOLVED of the project.** `sub_547630` is not a comparison at
-/// all: it is a tail `jmp` into slot 23 (`mov eax,[eax+0x5c]`), and slot 23 is `sub_446EC0`. The
-/// project recorded the threshold as "a field nobody could find", and that was a decompiler
-/// artefact — Hex-Rays dropped the operand of
+/// `sub_547630` — не сравнение, а хвостовой `jmp` в слот 23 (`mov eax,[eax+0x5c]`), слот 23 — `sub_446EC0`. Порог записывали как «поле,
+/// которое никто не нашёл», это артефакт декомпилятора: Hex-Rays потерял операнд
 ///
 /// ```text
 /// 0x446F6F  movsd xmm0, qword ptr [0x6849e0]   ; the threshold, as a DOUBLE
@@ -359,110 +260,85 @@ pub fn is_turned_onto(current_facing: f32, wanted: f32) -> bool {
 /// 0x446FB0  seta  al                           ; -> "still needs turning"
 /// ```
 ///
-/// `0x6849E0` = `00 00 00 00 ea ce aa 3f` = `0.05235987901687622` = π/60 = **3.000000°**, and it
-/// sits in `.rdata` with exactly one reader and no writer anywhere in the image — so this is a
-/// literal, not a field, and the rule "never pick a constant for a field whose writer you did not
-/// find" does not apply. Both constants above were read out of the PE by this project's coordinator,
-/// not taken from the recon report.
+/// `0x6849E0` = `00 00 00 00 ea ce aa 3f` = `0.05235987901687622` = π/60 = 3.000000°, лежит в `.rdata` с одним читателем и без
+/// писателей, то есть это литерал, а не поле (правило «не выбирать константу поля, чей писатель не найден» не применимо).
+/// Обе константы выше сняты из PE.
 ///
-/// Two differences from [`is_turned_onto`], and both matter:
+/// Два отличия от [`is_turned_onto`]:
 ///
-/// * **three degrees, not six.** `thinkAttack`'s own gate (`0x7088D0` = π/30 = 6°) decides whether
-///   the AI shoots or queues a rotate; this one decides when the ALREADY QUEUED shot stops swinging
-///   the body and brings the weapon up. The port answered the second with the first;
-/// * **a dot product, not a difference of angles.** `sub_446EC0` compares `cos(3°)` against the dot
-///   of two unit directions, which cannot wrap. [`is_turned_onto`]'s wraparound quirk is real and
-///   reproduced on purpose — but it belongs to `thinkAttack`, and importing it here invented a
-///   defect the engine does not have.
+/// * три градуса, не шесть: гейт `thinkAttack` (`0x7088D0` = π/30 = 6°) решает, стреляет ИИ или ставит поворот, а этот — когда УЖЕ
+///   поставленный выстрел перестаёт вертеть тело и поднимает оружие;
+/// * скалярное произведение, не разность углов: `sub_446EC0` сравнивает `cos(3°)` с произведением двух единичных направлений, обернуться
+///   оно не может. Причуда оборота [`is_turned_onto`] принадлежит `thinkAttack`, переносить её сюда значило бы выдумать дефект.
 ///
-/// `cos(wanted - current)` IS that dot product: both directions are unit, so their dot is the cosine
-/// of the angle between them. Written this way rather than as two `Vec2`s because the port carries
-/// facings as angles, and building vectors only to dot them back would add rounding the original
-/// does not have.
-///
-/// Returns "aimed", i.e. the NEGATION of what slot 23 returns — the original's caller inverts it at
-/// the call site, this port inverts it here, and the port's `ShootFrame::turned_onto_target` has
-/// always been phrased positively.
+/// `cos(wanted - current)` и есть это произведение (оба направления единичные); порт хранит направления углами, и строить векторы ради
+/// скалярного произведения добавило бы округление, которого у оригинала нет. Возвращает «наведено», то есть ОТРИЦАНИЕ ответа слота 23
+/// (оригинальный вызывающий инвертирует на месте, порт здесь).
 #[must_use]
-// The negation is the instruction, not a stylistic accident. `comiss; seta` yields `0` when the
-// operands are UNORDERED, so a NaN dot makes slot 23 answer "no more turning needed"; `!(a > b)`
-// reproduces exactly that, while `dot >= threshold` would answer the opposite. Same reasoning as
-// `crate::logic::options::quantize`'s own `!(x > 0.0)`.
+// Отрицание и есть инструкция: `comiss; seta` даёт `0` на НЕУПОРЯДОЧЕННЫХ операндах, так что NaN в произведении ведёт слот 23 к
+// ответу «поворот не нужен»; `!(a > b)` воспроизводит это, `dot >= threshold` ответил бы наоборот (как `!(x > 0.0)` в `crate::logic::options::quantize`).
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn is_shot_aligned(current_facing: f32, wanted: f32) -> bool {
-    // `movsd [0x6849E0]` -> `call cos` -> `cvtsd2ss`: the cosine is taken in DOUBLE and narrowed
-    // afterwards, so the threshold is computed the same way here.
+    // `movsd [0x6849E0]` -> `call cos` -> `cvtsd2ss`: косинус берётся в DOUBLE и сужается потом.
     let threshold = SHOT_ALIGN_RADIANS.cos() as f32;
     let dot = (wanted - current_facing).cos();
-    // `comiss cos(threshold), dot; seta` answers "still needs turning" when the cosine is GREATER,
-    // i.e. when the angle is wider than the threshold. Aimed is the complement.
+    // `comiss cos(threshold), dot; seta` говорит «ещё нужен поворот», когда косинус БОЛЬШЕ, то есть угол шире порога; «наведено» — дополнение.
     !(threshold > dot)
 }
 
-/// π/60 = 3 degrees — `0x6849E0`, a `double` in `.rdata`. See [`is_shot_aligned`].
+/// π/60 = 3 градуса: `0x6849E0`, `double` в `.rdata` ([`is_shot_aligned`]).
 pub const SHOT_ALIGN_RADIANS: f64 = 0.052_359_879_016_876_22;
 
-/// A node's progress phase -- the original's field `+0x0C`.
-///
-/// ⚠️ Replaces M7.4's two-valued `ai_node::Phase`, which folded these four into `Idle`/`Retry` and
-/// whose own doc warned that the name said the opposite of the effect. The values are the
-/// original's own, read across `thinkBase`, `thinkAttack` and `thinkPatrol`, and [`Self::Spent`]
-/// being `3` is what `sub_5B8160` tests (disassembled in full at `0x5B8160..0x5B81A4`).
+/// Фаза прогресса узла: поле оригинала `+0x0C`. Значения оригинала, прочитаны через `thinkBase`, `thinkAttack` и `thinkPatrol`;
+/// [`Self::Spent`] = `3` проверяет `sub_5B8160` (`0x5B8160..0x5B81A4`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]
 pub enum TurnPhase {
-    /// `0` -- nothing claimed yet. `sub_5B8750` writes this when asked without a `done` pointer.
+    /// `0`: ничего не заявлено; `sub_5B8750` пишет это при вызове без указателя `done`.
     #[default]
     Clear = 0,
-    /// `1` -- the turn has just begun. `thinkAttack` clears the ignore list when it reads this, so
-    /// the list lives exactly one turn.
+    /// `1`: ход только начат; `thinkAttack`, прочитав это, чистит список игнорирования, так что список живёт ровно ход.
     Started = 1,
-    /// `2` -- working: an activity was queued, or a decision was made and the frame given up.
+    /// `2`: работа идёт: активность поставлена или решение принято и кадр отдан.
     Working = 2,
-    /// `3` -- **the turn is played out.** This is the value `sub_5B8160` turns into a `1.0`
-    /// fraction and a `done` flag.
+    /// `3`: ход доигран; значение, которое `sub_5B8160` превращает в долю `1.0` и флаг `done`.
     Spent = 3,
 }
 
 impl TurnPhase {
-    /// Whether this phase means the node has played its turn out -- `sub_5B8160`'s own test.
+    /// Означает ли фаза, что узел доиграл ход: тест `sub_5B8160`.
     #[must_use]
     pub const fn is_spent(self) -> bool {
         matches!(self, Self::Spent)
     }
 }
 
-/// Why a node was interrupted -- the original's field `+0x24`, read by `thinkAttack`'s `switch`.
-///
-/// The codes are the ones the state bodies subscribe to via `sub_5AD6D0(node+0x20, code)` (recon
-/// note `0x5AD6D0`), and `thinkAttack` names each one in the line it prints.
+/// Почему узел прерван: поле оригинала `+0x24`, читается `switch` `thinkAttack`. Коды те, на которые тела состояний подписываются
+/// через `sub_5AD6D0(node+0x20, code)` (разведка `0x5AD6D0`), `thinkAttack` печатает строку для каждого.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]
 pub enum Interrupt {
-    /// `0` -- nothing pending; `thinkAttack` falls through to its main body.
+    /// `0`: ничего не ждёт; `thinkAttack` идёт в основное тело.
     #[default]
     None = 0,
-    /// `1` -- "нет линии огня - добавляем врага в список игнорирования". The target goes into the
-    /// node's ignore list and the decision is retaken. **The only code whose handler re-dispatches
-    /// in the same frame.**
+    /// `1`: «нет линии огня - добавляем врага в список игнорирования»; цель в список игнорирования узла, решение принимается заново. Единственный код, чей обработчик перенаправляется в том же кадре.
     NoLineOfFire = 1,
-    /// `4` -- "сработала реакция или увидел нового врага". The ignore list is cleared and the phase
-    /// goes back to [`TurnPhase::Started`], i.e. the turn is retaken from the top.
+    /// `4`: «сработала реакция или увидел нового врага»; список игнорирования чистится, фаза обратно в [`TurnPhase::Started`] (ход с начала).
     Reaction = 4,
-    /// `5` -- the same printed line as [`Self::Reaction`] and the same handling.
+    /// `5`: та же печатаемая строка и та же обработка, что у [`Self::Reaction`].
     NewEnemy = 5,
-    /// `7` -- "закончились мувпоинты". The phase goes to [`TurnPhase::Spent`].
+    /// `7`: «закончились мувпоинты»; фаза в [`TurnPhase::Spent`].
     OutOfMovePoints = 7,
 }
 
 impl Interrupt {
-    /// The numeric code, as passed to `sub_5AD6D0` and stored in the node's field.
+    /// Числовой код, как его передают `sub_5AD6D0` и хранит поле узла.
     #[must_use]
     pub const fn code(self) -> i32 {
         self as i32
     }
 
-    /// The code as the original stores it, or `None` for a value it never uses.
+    /// Код как его хранит оригинал, `None` для неиспользуемого значения.
     #[must_use]
     pub const fn from_code(code: i32) -> Option<Self> {
         match code {
@@ -475,18 +351,14 @@ impl Interrupt {
         }
     }
 
-    /// Whether this interrupt makes the handler run again in the SAME frame rather than giving the
-    /// frame up -- true only for [`Self::NoLineOfFire`], which is the single branch of `thinkAttack`
-    /// that returns a non-zero value to the dispatcher.
+    /// Перезапускается ли обработчик в ТОМ ЖЕ кадре, а не отдаёт кадр: только [`Self::NoLineOfFire`], единственная ветка `thinkAttack`, возвращающая диспетчеру ненулевое.
     #[must_use]
     pub const fn re_dispatches(self) -> bool {
         matches!(self, Self::NoLineOfFire)
     }
 }
 
-/// Whether a camera focus object is built for an activity -- `CameramanImp`'s slot 3, `sub_52AB50`.
-///
-/// The body of that function, in full:
+/// Строится ли объект фокуса камеры для активности: слот 3 `CameramanImp`, `sub_52AB50`. Тело функции:
 ///
 /// ```text
 /// focus = nullptr;
@@ -497,28 +369,23 @@ impl Interrupt {
 ///         focus = new EntityFocus(entity);
 /// ```
 ///
-/// `show_enabled` is that flag bit `2`, `mood_nonzero` a panic/shock/berserk code, and
-/// `mask_allows` the matcher's answer (this port's `crate::logic::hidden_movement`).
-///
-/// **A `None` does not cancel the activity.** It only means the constructor will not call the focus
-/// object's slot 2 -- the walk, turn or shot plays exactly the same. The port's own inversion of
-/// this (fast-forwarding an unwatched move) is what M8 removed.
+/// `show_enabled` — бит `2` флагов, `mood_nonzero` — код паники/шока/берсерка, `mask_allows` — ответ матчера (`crate::logic::hidden_movement`).
+/// `None` активность не отменяет: конструктор лишь не вызовет слот 2 фокуса, ходьба, поворот или выстрел играются так же.
 #[must_use]
 pub const fn camera_focus(show_enabled: bool, mood_nonzero: bool, mask_allows: bool) -> bool {
     (show_enabled || mood_nonzero) && mask_allows
 }
 
-/// The one virtual method an activity has -- slot 1 of its vtable.
+/// Единственный виртуальный метод активности: слот 1 её vtable.
 pub trait Activity {
-    /// One frame. `true` means "still playing", and the owner keeps it; `false` means finished, and
-    /// the owner DROPS it (the original calls the destructor with the delete flag).
+    /// Один кадр: `true` — ещё играет, владелец держит; `false` — закончила, владелец ВЫБРАСЫВАЕТ (оригинал зовёт деструктор с флагом delete).
     fn tick(&mut self) -> bool;
 
-    /// Which of the ten shipped activity classes this stands in for -- for logs and tests.
+    /// Какому из десяти классов оригинала соответствует: для логов и тестов.
     fn kind(&self) -> Kind;
 }
 
-/// The shipped activity classes this port models.
+/// Классы активностей оригинала, которые моделирует порт.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// `MoveActivity`, vtable `0x697E8C`.
@@ -527,13 +394,12 @@ pub enum Kind {
     Rotate,
     /// `ShootActivity`, vtable `0x697ED4`.
     Shoot,
-    /// `ThrowActivity` (ctor `sub_5BC4A0`; vtable в tsv-разметке GrenadeThrowManager
-    /// `0x697FC8` — это МЕНЕДЖЕР, у самой активности своя).
+    /// `ThrowActivity` (ctor `sub_5BC4A0`); vtable `0x697FC8` в tsv-разметке принадлежит МЕНЕДЖЕРУ GrenadeThrowManager, у активности своя.
     Throw,
 }
 
 impl Kind {
-    /// The engine's own class name.
+    /// Имя класса в движке.
     #[must_use]
     pub const fn class_name(self) -> &'static str {
         match self {
@@ -544,25 +410,21 @@ impl Kind {
         }
     }
 
-    /// The flag word the node passes to `sub_5AD870` when it queues this kind for an ordinary
-    /// action -- see the `MASK_*` constants.
+    /// Слово флагов, которое узел передаёт `sub_5AD870` при постановке этого вида для обычного действия (константы `MASK_*`).
     #[must_use]
     pub const fn default_mask(self) -> u32 {
         match self {
             Self::Move => MASK_MOVE,
             Self::Rotate => MASK_ROTATE_SWEEP,
-            // M13 (P1-16): NOT `0` any more. `ShootActivity` does not go through `sub_5AD870`'s
-            // move-chain builder -- it is built by `sub_5AE2E0`, whose own switch board this word
-            // drives -- but it has a mask all the same, and `sub_5B7360`'s is the one the AI uses.
+            // `ShootActivity` строится не цепочкой `sub_5AD870`, а `sub_5AE2E0`, чей пульт это слово ведёт; маска у неё всё равно есть: слово `sub_5B7360`, которым пользуется ИИ.
             Self::Shoot => MASK_SHOOT_AI,
-            // Бросок тоже строится своей фабрикой (`sub_5AE600`), не `sub_5AD870` —
-            // слово здесь её маска «метательного» (772 = 4|256|512), ради полноты карты.
+            // Бросок тоже строит своя фабрика (`sub_5AE600`), не `sub_5AD870`; слово здесь её маска «метательного» (772 = 4|256|512), ради полноты карты.
             Self::Throw => 772,
         }
     }
 }
 
-/// The node's activity field, `+0x10`, with `sub_5B8750`'s ownership rules.
+/// Поле активности узла, `+0x10`, с правилами владения `sub_5B8750`.
 #[derive(Default)]
 pub struct ActivitySlot {
     current: Option<Box<dyn Activity>>,
@@ -582,39 +444,33 @@ impl ActivitySlot {
         Self { current: None }
     }
 
-    /// Queue an activity, replacing whatever was there.
-    ///
-    /// Replacing is what the state bodies do: each one builds the new activity, swaps it into the
-    /// field and releases the old one (`if ( v9 != v10 && v10 != nullptr ) (**v10)(v10, 1);` in
-    /// `thinkBase` and its siblings).
+    /// Поставить активность, заменив прежнюю: так делают тела состояний (строят новую, меняют в поле, прежнюю освобождают:
+    /// `if ( v9 != v10 && v10 != nullptr ) (**v10)(v10, 1);` в `thinkBase` и родственных).
     pub fn queue(&mut self, activity: Box<dyn Activity>) {
         self.current = Some(activity);
     }
 
-    /// Whether an activity is playing right now -- the node's own "previous action busy" test.
+    /// Играет ли активность сейчас: «предыдущее действие занято» узла.
     #[must_use]
     pub fn is_busy(&self) -> bool {
         self.current.is_some()
     }
 
-    /// What is queued, if anything.
+    /// Что в очереди, если что-то есть.
     #[must_use]
     pub fn kind(&self) -> Option<Kind> {
         self.current.as_ref().map(|a| a.kind())
     }
 
-    /// One frame of `sub_5B8750`'s first branch.
-    ///
-    /// Returns whether the FRAME IS SPENT -- which is `true` whenever anything was queued at all,
-    /// including the frame the activity finishes on. The original returns `1` from that whole
-    /// branch and writes `*done = 0` regardless of what the tick answered, so an activity that ends
-    /// this frame still costs the node its frame; the node picks up in the next one.
+    /// Один кадр первой ветки `sub_5B8750`: «кадр потрачен» — `true`, когда в очереди что-то было, в том числе в кадр завершения. Оригинал
+    /// возвращает `1` из всей ветки и пишет `*done = 0` независимо от ответа тика, так что активность, кончающаяся в этом кадре,
+    /// всё равно стоит узлу кадра; узел продолжит в следующем.
     pub fn tick(&mut self) -> bool {
         let Some(activity) = self.current.as_mut() else {
             return false;
         };
         if !activity.tick() {
-            // Finished: detached and deleted here, exactly where `sub_559A40` + `dtor(1)` run.
+            // Закончила: отвязана и удалена здесь, где идут `sub_559A40` + `dtor(1)`.
             self.current = None;
         }
         true
@@ -627,7 +483,7 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    /// An activity that reports "still playing" a fixed number of times, counting its ticks.
+    /// Активность, отвечающая «ещё играет» заданное число раз и считающая тики.
     struct Counted {
         left: u32,
         ticks: Rc<Cell<u32>>,
@@ -684,19 +540,18 @@ mod tests {
     #[test]
     fn the_finishing_frame_is_still_spent_and_the_activity_is_dropped() {
         let mut slot = ActivitySlot::new();
-        // `left = 0` means the very first tick answers `false`.
+        // `left = 0`: самый первый тик отвечает `false`.
         let (activity, ticks) = counted(0, Kind::Rotate);
         slot.queue(activity);
 
-        // The frame IS spent even though the activity ended in it -- `sub_5B8750` returns `1` from
-        // the whole branch, not from the tick's answer.
+        // Кадр потрачен, хотя активность закончилась в нём: `sub_5B8750` возвращает `1` из всей ветки, не из ответа тика.
         assert!(slot.tick());
         assert_eq!(ticks.get(), 1);
         assert!(!slot.is_busy());
 
-        // ...and the NEXT frame is free, because the slot is empty now.
+        // Следующий кадр свободен: слот пуст.
         assert!(!slot.tick());
-        // Still exactly one tick: a dropped activity is never ticked again.
+        // Ровно один тик: сброшенная активность больше не тикает.
         assert_eq!(ticks.get(), 1);
     }
 
@@ -712,7 +567,7 @@ mod tests {
         slot.queue(second);
         slot.tick();
         assert_eq!(second_ticks.get(), 1);
-        // The replaced activity was released, not left ticking alongside.
+        // Замененная активность освобождена, не тикает рядом.
         assert_eq!(first_ticks.get(), 1);
         assert_eq!(slot.kind(), Some(Kind::Shoot));
     }
@@ -723,7 +578,7 @@ mod tests {
         let (activity, ticks) = counted(2, Kind::Move);
         slot.queue(activity);
 
-        // Two frames answering "still playing", then one answering "finished".
+        // Два кадра «ещё играет», затем один «закончила».
         assert!(slot.tick());
         assert!(slot.tick());
         assert!(slot.tick());
@@ -733,15 +588,15 @@ mod tests {
 
     #[test]
     fn the_camera_never_gates_the_activity_only_the_focus() {
-        // Ordinary showing enabled and the matcher agrees -- a focus is built.
+        // Обычный показ включён и матчер согласен: фокус строится.
         assert!(camera_focus(true, false, true));
-        // The matcher refuses: NO focus...
+        // Матчер отказывает: фокуса нет...
         assert!(!camera_focus(true, false, false));
-        // ...and it refuses a moody body just the same -- the matcher is the outer gate.
+        // ...и отказывает настроенному телу так же: матчер внешний гейт.
         assert!(!camera_focus(false, true, false));
-        // Showing disabled, but the body is under a mood: `sub_52AB50`'s second disjunct.
+        // Показ выключен, но тело под настроением: вторая дизъюнкция `sub_52AB50`.
         assert!(camera_focus(false, true, true));
-        // Neither: no focus even though the matcher would allow it.
+        // Ни то, ни другое: фокуса нет, хотя матчер разрешил бы.
         assert!(!camera_focus(false, false, true));
     }
 
@@ -753,7 +608,7 @@ mod tests {
         assert_eq!(Interrupt::NewEnemy.code(), 5);
         assert_eq!(Interrupt::OutOfMovePoints.code(), 7);
 
-        // The codes the original never writes have no meaning here -- both sides of the gap.
+        // Коды, которых оригинал не пишет, смысла не имеют (обе стороны пропуска).
         assert_eq!(Interrupt::from_code(2), None);
         assert_eq!(Interrupt::from_code(3), None);
         assert_eq!(Interrupt::from_code(6), None);
@@ -779,7 +634,7 @@ mod tests {
         assert_eq!(TurnPhase::Spent as i32, 3);
 
         assert!(TurnPhase::Spent.is_spent());
-        // Both neighbours of the boundary, so a mutant moving the test to `>= 2` or `>= 4` dies.
+        // Обе соседние границы, чтобы мутант с `>= 2` или `>= 4` умер.
         assert!(!TurnPhase::Working.is_spent());
         assert!(!TurnPhase::Started.is_spent());
         assert!(!TurnPhase::Clear.is_spent());
@@ -797,7 +652,7 @@ mod tests {
         // VA 0x697C30 = 00 00 b0 41
         assert_eq!(ALERT_RADIUS_PATROL.to_bits(), 0x41B0_0000);
 
-        // ...and they are the angles they claim to be.
+        // ...и это те углы, что заявлены.
         assert!((AIM_EPSILON - core::f32::consts::PI / 30.0).abs() < 1e-7);
         assert!((SWEEP_FIRST_LEG - 2.0 * core::f32::consts::PI / 3.0).abs() < 1e-6);
         assert!((SWEEP_SECOND_LEG - 4.0 * core::f32::consts::PI / 3.0).abs() < 1e-6);
@@ -806,33 +661,31 @@ mod tests {
     /// ≙ sub_5b7ec0.
     #[test]
     fn the_activity_normalizer_matches_the_original() {
-        // Positive stays put.
+        // Положительный остаётся.
         assert_eq!(normalize_angle(0.0), 0.0);
         assert!((normalize_angle(1.0) - 1.0).abs() < 1e-6);
-        // Above a full turn wraps down.
+        // Выше полного оборота сворачивается.
         let two_pi = core::f32::consts::TAU;
         assert!((normalize_angle(two_pi + 0.5) - 0.5).abs() < 1e-5);
-        // Negative gets ONE `+2*pi`, decided by the sign of the INPUT -- so the range is [0, 2pi).
+        // Отрицательный получает ОДИН `+2*pi` по знаку ВХОДА, диапазон [0, 2pi).
         assert!((normalize_angle(-0.5) - (two_pi - 0.5)).abs() < 1e-5);
         assert!(normalize_angle(-0.5) > 0.0);
     }
 
     #[test]
     fn the_aim_test_is_an_absolute_difference_and_keeps_the_shipped_quirk() {
-        // Dead on, and just inside the 6-degree window on both sides.
+        // Точно и чуть внутри окна в 6 градусов с обеих сторон.
         assert!(is_turned_onto(1.0, 1.0));
         assert!(is_turned_onto(1.0, 1.0 + AIM_EPSILON * 0.99));
         assert!(is_turned_onto(1.0, 1.0 - AIM_EPSILON * 0.99));
-        // Both sides of the boundary itself: the comparison is strict `<`.
+        // Обе стороны границы: сравнение строгое `<`.
         assert!(!is_turned_onto(1.0, 1.0 + AIM_EPSILON));
         assert!(!is_turned_onto(1.0, 1.0 + AIM_EPSILON * 1.01));
 
-        // THE QUIRK: a hundredth of a radian apart, but on opposite sides of zero. The real gap is
-        // 0.02; the engine reads 6.26 and says "not aimed".
+        // ПРИЧУДА: расстояние сотая радиана, но по разные стороны нуля; реальный зазор 0.02, движок читает 6.26 и говорит «не наведён».
         let two_pi = core::f32::consts::TAU;
         assert!(!is_turned_onto(two_pi - 0.01, 0.01));
-        // A shortest-arc implementation would answer `true` here -- naming the rejected reading so
-        // a "fix" fails this test rather than passing it silently.
+        // Кратчайшая дуга ответила бы `true`; отвергнутое чтение названо, чтобы «починка» упала на этом тесте.
         let shortest = {
             let d = (0.01_f32 - (two_pi - 0.01)).rem_euclid(two_pi);
             d.min(two_pi - d)
@@ -840,8 +693,7 @@ mod tests {
         assert!(shortest < AIM_EPSILON);
     }
 
-    /// The shot gate is a DIFFERENT test from the AI gate, and confusing the two is what this
-    /// pins: three degrees rather than six, and a dot product rather than a difference of angles.
+    /// Гейт выстрела — ДРУГОЙ тест, чем гейт ИИ: три градуса, не шесть, скалярное произведение, не разность углов.
     #[test]
     fn the_shot_gate_is_three_degrees_and_cannot_wrap() {
         let three_degrees = (3.0_f32).to_radians();
@@ -849,23 +701,21 @@ mod tests {
             (SHOT_ALIGN_RADIANS as f32 - three_degrees).abs() < 1e-7,
             "0x6849E0 is pi/60 exactly: {SHOT_ALIGN_RADIANS}"
         );
-        // Half the AI's window: what the six-degree gate accepts, this one must refuse.
+        // Половина окна ИИ: что принимает шестиградусный гейт, этот обязан отвергнуть.
         assert!(is_turned_onto(1.0, 1.0 + AIM_EPSILON * 0.9));
         assert!(
             !is_shot_aligned(1.0, 1.0 + AIM_EPSILON * 0.9),
             "5.4 degrees is aimed enough to SHOOT AT but not to FIRE"
         );
 
-        // Inside and outside the three-degree window, both signs.
+        // Внутри и снаружи трёхградусного окна, оба знака.
         assert!(is_shot_aligned(1.0, 1.0));
         assert!(is_shot_aligned(1.0, 1.0 + three_degrees * 0.9));
         assert!(is_shot_aligned(1.0, 1.0 - three_degrees * 0.9));
         assert!(!is_shot_aligned(1.0, 1.0 + three_degrees * 1.1));
         assert!(!is_shot_aligned(1.0, 1.0 - three_degrees * 1.1));
 
-        // ⛔ NO wraparound quirk here -- a dot product cannot have one. The pair that
-        // `is_turned_onto` calls "not aimed" (its own reproduced shipped bug) is aimed for the shot
-        // gate, because `sub_446EC0` compares cosines of directions rather than angles.
+        // Причуды оборота здесь нет, у скалярного произведения её не бывает: пара, которую `is_turned_onto` считает «не наведена», для гейта выстрела наведена (`sub_446EC0` сравнивает косинусы направлений).
         let two_pi = core::f32::consts::TAU;
         assert!(!is_turned_onto(two_pi - 0.01, 0.01));
         assert!(
@@ -874,7 +724,7 @@ mod tests {
         );
     }
 
-    /// ≙ sub_5ad870.
+    /// `sub_5ad870`.
     #[test]
     fn the_masks_decompose_into_the_originals_own_bits() {
         assert_eq!(MASK_MOVE, 0x200 | 0x100 | 0x80 | 0x20 | 0x4 | 0x2 | 0x1);
@@ -882,23 +732,17 @@ mod tests {
         assert_eq!(MASK_ROTATE_SWEEP, 0x100 | 0x80 | 0x4 | 0x2 | 0x1);
         assert_eq!(MASK_ROTATE_AIM, 0x80 | 0x4 | 0x2 | 0x1);
 
-        // The aim turn is the sweep turn MINUS the 0x100 decorator: the two differ by exactly that
-        // bit, which is what makes them different activities rather than a copy-paste.
+        // Поворот наведения — поворот обзора МИНУС бит `0x100`: они отличаются ровно им.
         assert_eq!(MASK_ROTATE_SWEEP & !0x100, MASK_ROTATE_AIM);
-        // The remembered-position walk drops 0x100 and 0x80 from the ordinary one.
+        // Ход к запомненной позиции снимает `0x100` и `0x80` с обычного.
         assert_eq!(MASK_MOVE & !(0x100 | 0x80), MASK_MOVE_REMEMBERED);
     }
 
-    /// D1: the scripted walk is the ONE order in the game that pays nothing.
-    ///
-    /// Everything asserted here is a bit read off `sub_5AD870` with a disassembler (each constant's
-    /// own doc carries the instruction). The point of writing it down as a test rather than as
-    /// prose is that a later pass which "tidies" one of the masks has to face the difference
-    /// deliberately.
+    /// Скриптовая ходьба — единственный приказ игры, который ничего не платит. Всё утверждённое здесь — бит, снятый с `sub_5AD870`
+    /// дизассемблером (инструкции в доке констант); тест, а не проза, чтобы «причёсывание» маски столкнулось с различием намеренно.
     #[test]
     fn only_the_scripted_walk_carries_no_movement_point_decorator() {
-        // The literal, not the expression the constant is spelled with -- otherwise this line
-        // would assert nothing at all.
+        // Литерал, а не выражение, которым записана константа, иначе строка ничего не утверждала бы.
         assert_eq!(MASK_MOVE_SCRIPT, 0x8_0020);
         for (name, mask) in [
             ("script", MASK_MOVE_SCRIPT),
@@ -918,29 +762,24 @@ mod tests {
                 "{name}: only the scripted order lacks BOTH limiters"
             );
         }
-        // ...and which limiter it is splits player from AI, the reverse way round each time.
+        // ...и какой ограничитель стоит, разделяет игрока и ИИ, каждый раз в обратную сторону.
         assert_eq!(MASK_MOVE_PLAYER & DRV_MOVE_POINT_LIMITERS, DRV_STEP_LIMIT);
         assert_eq!(MASK_MOVE & DRV_MOVE_POINT_LIMITERS, DRV_MP_LIMIT);
         assert_eq!(MASK_MOVE_REMEMBERED & DRV_MOVE_POINT_LIMITERS, DRV_MP_LIMIT);
-        // The forced mover is in exactly one word of the whole image.
+        // Принудительный ходок стоит ровно в одном слове всего образа.
         assert_eq!(MASK_MOVE_SCRIPT & DRV_FORCED_MOVER, DRV_FORCED_MOVER);
         assert_eq!(MASK_MOVE_PLAYER & DRV_FORCED_MOVER, 0);
         assert_eq!(MASK_MOVE & DRV_FORCED_MOVER, 0);
-        // Both interrupt drivers ride every walking word EXCEPT the scripted one, and
-        // the spotted-enemy message is the PLAYER's bit alone ([ДИЗ 0x5AD870, слова из
-        // docs/audit/recon-path-preview.md §2.5]).
+        // Оба драйвера прерывания едут на каждом ходячем слове КРОМЕ скриптового, а сообщение о замеченном враге — бит одного ИГРОКА ([ДИЗ 0x5AD870]).
         assert_eq!(MASK_MOVE_PLAYER & DRV_SPOT_INTERRUPT, DRV_SPOT_INTERRUPT);
         assert_eq!(MASK_MOVE & DRV_SPOT_INTERRUPT, DRV_SPOT_INTERRUPT);
-        // The remembered-position word carries ReactionDrv only (`0x227` has no `0x100`) -- the
-        // walk stays interruptible through the other driver, which is why the port asks the OR.
+        // Слово запомненной позиции несёт только `ReactionDrv` (в `0x227` нет `0x100`): ходьба остаётся прерываемой через другой драйвер, поэтому порт спрашивает OR.
         assert_eq!(MASK_MOVE_REMEMBERED & DRV_SPOT_INTERRUPT, 0x200);
         assert_eq!(MASK_MOVE_SCRIPT & DRV_SPOT_INTERRUPT, 0);
         assert_ne!(MASK_MOVE_PLAYER & DRV_SPOT_MESSAGE, 0);
         assert_eq!(MASK_MOVE & DRV_SPOT_MESSAGE, 0);
         assert_eq!(MASK_MOVE_SCRIPT & DRV_SPOT_MESSAGE, 0);
-        // The run-accuracy decorator rides the PLAYER's word alone — AI
-        // and scripted walks never charge the run penalty, whatever their gait
-        // (контракт §2.1: «условия фабрики»).
+        // Декоратор точности бега едет на слове ИГРОКА одного: ходьба ИИ и скрипта штрафа за бег не списывает при любой походке («условия фабрики»).
         assert_eq!(MASK_MOVE_PLAYER & DRV_ACCURACY_FALL, DRV_ACCURACY_FALL);
         assert_eq!(MASK_MOVE & DRV_ACCURACY_FALL, 0);
         assert_eq!(MASK_MOVE_REMEMBERED & DRV_ACCURACY_FALL, 0);
@@ -955,11 +794,11 @@ mod tests {
 
         assert_eq!(Kind::Move.default_mask(), MASK_MOVE);
         assert_eq!(Kind::Rotate.default_mask(), MASK_ROTATE_SWEEP);
-        // M13 (P1-16): the AI's own shot word, `sub_5B7360`'s `0x17087`.
+        // Слово выстрела ИИ, `0x17087` из `sub_5B7360`.
         assert_eq!(Kind::Shoot.default_mask(), MASK_SHOOT_AI);
         assert_eq!(MASK_SHOOT_AI, 0x1_7087);
         assert_eq!(MASK_SHOOT_PLAYER, 0x1_F083);
-        // The two shot paths differ in exactly two bits -- see `MASK_SHOOT_PLAYER`'s own doc.
+        // Два пути выстрела отличаются ровно двумя битами ([`MASK_SHOOT_PLAYER`]).
         assert_eq!(MASK_SHOOT_AI ^ MASK_SHOOT_PLAYER, 0x8004);
     }
 }

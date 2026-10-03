@@ -1,16 +1,8 @@
-//! The area blast -- who a blast reaches, and how much of it survives the distance.
+//! Взрыв по площади: кого он достаёт и сколько его переживает расстояние.
 //!
-//! The original's blast lives in `ParadiseExpMan`, the concrete implementation of the abstract
-//! `ExplosionManager` interface. It was long recorded as "not found" because its vtable never
-//! made it into the RTTI scan: the static instance sits at `0x6F154C`, its vtable pointer is
-//! `0x682C44`, and only the complete-object locator in front of that table
-//! (`0x682C40 -> 0x69C700 -> ".?AVParadiseExpMan@@"`) names the class. The global the game
-//! dispatches through is `dword_70BDF4`.
-//!
-//! Five entry points reach it -- `DamagerImp` slots 1..5, all thin wrappers that install a
-//! `DSBridge` damage strategy and then call one `ParadiseExpMan` slot -- and all five converge on
-//! `sub_430BD0`. That function is the blast: it walks the scene, decides who is inside, and hands
-//! the survivors to the effect and damage machinery.
+//! Взрыв оригинала живёт в `ParadiseExpMan`, конкретной реализации абстрактного интерфейса `ExplosionManager`. Его долго записывали «не найден», потому что vtable не попала в RTTI-скан: статический экземпляр на `0x6F154C`, указатель на vtable `0x682C44`, и класс называет только
+//! complete-object locator перед этой таблицей (`0x682C40 -> 0x69C700 -> ".?AVParadiseExpMan@@"`). Глобал, через который игра диспетчеризует, — `dword_70BDF4`. Пять точек входа (`DamagerImp` слоты 1..5, тонкие обёртки, ставящие стратегию урона `DSBridge` и зовущие один слот `ParadiseExpMan`) сходятся в `sub_430BD0`:
+//! это и есть взрыв: обходит сцену, решает, кто внутри, и отдаёт выживших машинерии эффектов и урона.
 //!
 //! | original                | this module                | what it answers                     |
 //! |-------------------------|----------------------------|-------------------------------------|
@@ -20,78 +12,46 @@
 //! | `0x430EBA..0x430EE3`    | [`breaks`]                 | does what is left beat the body's strength |
 //! | `0x430BE8`              | [`MAX_CHAIN_DEPTH`]        | how deep blasts may set off blasts     |
 //!
-//! # Distance is measured to the box, not to the centre
+//! # Расстояние меряется до бокса, не до центра
 //!
-//! Every object carries an axis-aligned box in its tail (`+0x91C..+0x924` is the low corner,
-//! `+0x928..+0x930` the high one). The original takes the per-axis gap to that box -- zero while
-//! the blast point is between the two corners on that axis -- and then the length of the gap
-//! vector. A blast standing inside a wide object is therefore at distance zero from it, however
-//! far its centre may be.
+//! Каждый объект несёт выровненный по осям бокс в хвосте (`+0x91C..+0x924` нижний угол, `+0x928..+0x930` верхний). Оригинал берёт зазор по осям до бокса (ноль, пока точка взрыва между двумя углами по этой оси) и затем длину вектора зазора; взрыв внутри широкого объекта на расстоянии ноль от него, как бы ни был далёк центр.
 //!
-//! # The falloff is an inverse CUBE
+//! # Затухание — обратный КУБ
 //!
 //! ```text
 //! factor = 1.0                     if distance <= 1.0
 //! factor = 1.0 / (distance ** 3)   otherwise
 //! ```
 //!
-//! The `1.0` is one constant read twice, from `0x68210C`; both the threshold and the numerator
-//! are that same word. The exponent is three, not two: `movaps xmm0, xmm1; mulss xmm0, xmm1;
-//! mulss xmm0, xmm1` at `0x430EA3`, then `divss`. Damage therefore dies off very fast -- at four
-//! metres only a sixty-fourth of the blast is left.
+//! `1.0` — одна константа, читаемая дважды с `0x68210C`: и порог, и числитель. Степень три, не два: `movaps xmm0, xmm1; mulss xmm0, xmm1; mulss xmm0, xmm1` по `0x430EA3`, затем `divss`. Урон гаснет очень быстро: на четырёх метрах остаётся одна шестьдесят четвёртая.
+//! Обе проверены против ОРИГИНАЛА, а не против этого чтения: таблицы `oracle/gold/explosion_distance.tsv` и `explosion_falloff.tsv` — результат ИСПОЛНЕНИЯ этих диапазонов байтов из `kdgame.exe` (`tools/gen_gold_explosion.py`), и `tests/oracle_m6_math.rs` сверяет их с модулем бит в бит.
 //!
-//! Both are verified against the ORIGINAL rather than against this reading: the tables in
-//! `oracle/gold/explosion_distance.tsv` and `explosion_falloff.tsv` come from EXECUTING those
-//! byte ranges out of `kdgame.exe` (`tools/gen_gold_explosion.py`), and `tests/oracle_m6_math.rs`
-//! diffs them against this module bit for bit.
+//! # Тела — не объекты
 //!
-//! # Bodies are not objects
+//! Декорации и живые принимают один взрыв через два разных затухания. `sub_430BD0` обходит сцену и решает, какие ОБЪЕКТЫ поддаются; живых достаёт `sub_401760`, цикл, зовущий слот 1 стратегии урона `DSBridge` на сущность, и он масштабирует три суммы урона [`body_falloff`]: плато в треть радиуса взрыва, затем обратный куб расстояния за плато.
 //!
-//! Scenery and the living take the same blast through two different falloffs. `sub_430BD0` walks
-//! the scene and decides which OBJECTS give way; the living are reached by `sub_401760`, the loop
-//! that calls slot 1 of the `DSBridge` damage strategy per entity, and it scales the three damage
-//! amounts by [`body_falloff`] -- a plateau of a third of the blast radius, then an inverse cube
-//! of the distance past that plateau. See both functions for why the difference matters.
+//! # Чего здесь намеренно нет
 //!
-//! # What is deliberately NOT here
-//!
-//! Past `DSBridge` slot 1 the damage joins the ordinary single-hit path (`sub_522470` ->
-//! `EntityDamager` -> armour and range falloff), which `logic::damage` already models. Wiring
-//! this module to live bodies waits on a runtime that has them; this module answers the geometry
-//! and the arithmetic only.
+//! За слотом 1 `DSBridge` урон вливается в обычный путь одного попадания (`sub_522470` -> `EntityDamager` -> броня и затухание дальности), который уже моделирует `logic::damage`. Проводка к живым телам ждёт рантайма; модуль отвечает только за геометрию и арифметику.
 
-/// Damage entries a blast carries. The original's parameter block holds exactly three
-/// `(kind, amount)` pairs at `+0x1C`, `+0x24` and `+0x2C`.
+/// Записей урона у взрыва. Блок параметров оригинала держит ровно три пары `(kind, amount)` на `+0x1C`, `+0x24` и `+0x2C`.
 pub const DAMAGE_ENTRIES: usize = 3;
 
-/// How deep a blast may set off another blast.
-///
-/// `sub_430BD0` opens by incrementing `dword_70C2E8` and, if the counter went ABOVE three, undoes
-/// the increment and returns without doing anything at all. So three blasts may be in flight at
-/// once and a fourth is dropped silently -- not deferred, not queued, dropped.
+/// Насколько глубоко взрыв может вызвать взрыв. `sub_430BD0` открывается приращением `dword_70C2E8` и, если счётчик стал ВЫШЕ трёх, откатывает приращение и возвращается, ничего не сделав: три взрыва могут идти одновременно, четвёртый молча отбрасывается (не откладывается и не ставится в очередь).
 pub const MAX_CHAIN_DEPTH: u32 = 3;
 
-/// The distance at and below which the blast does not weaken, and the numerator of the falloff.
-///
-/// One constant, read from `0x68210C`, used for both roles.
+/// Расстояние, на котором и ниже взрыв не слабеет, и числитель затухания: одна константа с `0x68210C` для обеих ролей.
 pub const FALLOFF_UNIT: f32 = 1.0;
 
-/// Damage kinds a blast actually delivers.
-///
-/// `sub_430BD0` rewrites every entry whose kind is not one of these to zero before it does
-/// anything else (`0x430C9A`: `if (kind != 1 && kind != 6 && kind != 5) kind = 0`), so an entry
-/// of any other kind is inert -- it neither destroys nor is passed on.
+/// Виды урона, которые взрыв реально доставляет: `sub_430BD0` переписывает каждую запись, чей вид не из этих, в ноль до всего остального (`0x430C9A`: `if (kind != 1 && kind != 6 && kind != 5) kind = 0`), так что запись другого вида инертна: не разрушает и не передаётся дальше.
 pub const DELIVERED_KINDS: [i32; 3] = [1, 5, 6];
 
-/// Is this damage kind one the blast delivers?
+/// Доставляет ли взрыв этот вид урона.
 pub fn delivers_kind(kind: i32) -> bool {
     DELIVERED_KINDS.contains(&kind)
 }
 
-/// Distance from a blast point to an axis-aligned box, zero when the point is inside it.
-///
-/// The multiply-add order matches the original exactly (`y`, then `x`, then `z`), because the
-/// oracle compares bit patterns and f32 addition is not associative.
+/// Расстояние от точки взрыва до выровненного по осям бокса, ноль внутри. Порядок умножения-сложения как у оригинала (`y`, затем `x`, затем `z`): оракул сверяет битовые шаблоны, а сложение f32 не ассоциативно.
 pub fn distance_to_box(point: [f32; 3], low: [f32; 3], high: [f32; 3]) -> f32 {
     let gap = |p: f32, lo: f32, hi: f32| {
         if lo > p {
@@ -108,17 +68,12 @@ pub fn distance_to_box(point: [f32; 3], low: [f32; 3], high: [f32; 3]) -> f32 {
     (y * y + x * x + z * z).sqrt()
 }
 
-/// Is a body at this distance inside the blast?
-///
-/// `comiss xmm1, [ebx+0x18]; ja` at `0x430E90`: strictly farther than the radius is out, exactly
-/// at the radius is in.
+/// Внутри ли взрыва тело на этом расстоянии: `comiss xmm1, [ebx+0x18]; ja` по `0x430E90`: строго дальше радиуса вне, ровно на радиусе внутри.
 pub fn reaches(distance: f32, radius: f32) -> bool {
     distance <= radius
 }
 
-/// How much of the blast survives the gap between it and a destructible OBJECT.
-///
-/// Bodies use [`body_falloff`] instead, and it is a different formula.
+/// Сколько взрыва переживает зазор до разрушаемого ОБЪЕКТА. Тела берут [`body_falloff`], другая формула.
 pub fn falloff(distance: f32) -> f32 {
     if distance <= FALLOFF_UNIT {
         FALLOFF_UNIT
@@ -127,17 +82,10 @@ pub fn falloff(distance: f32) -> f32 {
     }
 }
 
-/// The share of the blast radius inside which a body takes the blast undiminished.
-///
-/// Read from `0x682108`, which holds `0.3333333432674408` -- the f32 nearest a third, not a
-/// third. It is used as a multiplier, so the port must carry the same rounded constant.
+/// Доля радиуса взрыва, внутри которой тело принимает взрыв без ослабления. Из `0x682108` — `0.3333333432674408`: f32, ближайший к трети, а не треть; используется множителем, и порт обязан нести ту же округлённую константу.
 pub const BODY_PLATEAU_SHARE: f32 = 0.333_333_34;
 
-/// How much of the blast survives the gap between it and a BODY.
-///
-/// A different formula from the one objects get ([`falloff`]), disassembled at
-/// `0x4018A6..0x4018E9` inside `sub_401760` -- the per-entity loop that actually delivers blast
-/// damage to the living:
+/// Сколько взрыва переживает зазор до ТЕЛА. Другая формула, чем у объектов ([`falloff`]), дизассемблирована по `0x4018A6..0x4018E9` внутри `sub_401760`, цикла по сущностям, реально доставляющего урон взрыва живым:
 ///
 /// ```text
 /// plateau = radius * 0.33333334
@@ -145,14 +93,8 @@ pub const BODY_PLATEAU_SHARE: f32 = 0.333_333_34;
 /// factor  = 1.0 / ((distance - plateau + 1) ** 3) from there on
 /// ```
 ///
-/// Two things differ from the object formula, and both matter. The flat zone is a THIRD OF THE
-/// BLAST RADIUS rather than a fixed metre, so a wider blast is undiminished further out. And the
-/// cube is taken of the distance measured FROM the plateau edge plus one, so the decay starts
-/// gently instead of dropping off a cliff -- a body one metre past the plateau keeps an eighth,
-/// where an object one metre out keeps everything.
-///
-/// The numerator is the same `1.0` from `0x68210C` (`movaps xmm1, xmm2` at `0x4018E2`, which is
-/// why it is one and not the bracket).
+/// Два отличия от формулы объектов, оба важны: плоская зона — ТРЕТЬ РАДИУСА ВЗРЫВА, а не фиксированный метр, так что более широкий взрыв без ослабления дальше; а куб берётся от расстояния, ОТСЧИТАННОГО от края плато, плюс один, так что спад начинается мягко, а не обрывом:
+/// тело в метре за плато сохраняет восьмую, тогда как объект в метре от взрыва сохраняет всё. Числитель — та же `1.0` с `0x68210C` (`movaps xmm1, xmm2` по `0x4018E2`, поэтому это единица, а не скобка).
 pub fn body_falloff(distance: f32, radius: f32) -> f32 {
     let plateau = radius * BODY_PLATEAU_SHARE;
     if plateau > distance {
@@ -163,72 +105,42 @@ pub fn body_falloff(distance: f32, radius: f32) -> f32 {
     }
 }
 
-/// Does what is left of the blast beat this body's strength?
-///
-/// `comiss xmm3, xmm7; jb` at `0x430EC2`: the body gives way only when its strength is STRICTLY
-/// below the surviving damage. Equal strength holds.
-///
-/// The original converts the strength field (`object + 0x64`) from an int with `cvtdq2ps`, which
-/// is why this takes an `i32`.
+/// Побеждает ли остаток взрыва прочность тела: `comiss xmm3, xmm7; jb` по `0x430EC2`: тело поддаётся, только когда прочность СТРОГО ниже пережившего урона; равная держит. Оригинал переводит поле прочности (`object + 0x64`) из int через `cvtdq2ps`, поэтому здесь `i32`.
 pub fn breaks(strength: i32, amount: f32, falloff: f32) -> bool {
     (strength as f32) < amount * falloff
 }
 
-/// Everything a blast needs to know about one body it might reach.
+/// Всё, что взрыву надо знать об одном теле, которое он может достать.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blast {
-    /// Where the blast went off.
+    /// Где взорвалось.
     pub point: [f32; 3],
-    /// Nothing past this distance is touched.
+    /// Дальше этого расстояния ничего не затрагивается.
     pub radius: f32,
-    /// `(kind, amount)`, in the original's own order.
+    /// `(kind, amount)` в порядке оригинала.
     pub damage: [(i32, f32); DAMAGE_ENTRIES],
 }
 
 impl Blast {
-    /// Build the blast one shipped grenade makes when it goes off at `point`.
+    /// Взрыв, который делает одна поставляемая граната, когда срабатывает в `point`.
     ///
-    /// # The radius is the `range` column, and this is no longer a guess
+    /// # Радиус — колонка `range`
     ///
-    /// `grenade.rs` used to record the blast radius as UNRESOLVED ("`grenades.txt` has no
-    /// `damage_radius` column"). It has one under another name, and three independent readings agree:
+    /// `grenade.rs` записывал радиус взрыва как НЕРАЗРЕШЁННЫЙ («у `grenades.txt` нет колонки `damage_radius`»). Она есть под другим именем, и три независимых чтения согласны:
     ///
-    /// * **The loader.** `sub_541E70` binds the grenade table's column names to index globals;
-    ///   `range` gets `dword_704184`. `sub_53FA70` then does (disassembled at `0x5400E1..0x54011F`)
-    ///   `mov eax, [0x704184]` -> `str()` -> `clear()` -> `lea eax, [ebx+0x80]` /
-    ///   `call [0x681844]`, i.e. `operator>>(float&)` into field `+0x80`. So `range` is stored as a
-    ///   FLOAT at `+128`.
-    /// * **The consumer.** `sub_537850` is `fld dword ptr [ecx + 0x80]; ret` (disassembled), and
-    ///   `sub_5BE9C0` -- `GrenadeThrowManager`'s detonation slot -- passes exactly its result to
-    ///   `sub_5BE550` as `a4`, which stores it with `movss dword ptr [esi + 0x18]` (`0x5BE585`).
-    ///   `+0x18` is the word [`reaches`] compares against (`comiss xmm1, [ebx+0x18]` at `0x430E90`).
-    /// * **The tooltip.** `sub_539BE0` is the grenade's own tooltip and prints `+128` under the
-    ///   label `tp_dmg_radius` -- "damage radius" in the original developers' own vocabulary.
+    /// * **загрузчик**: `sub_541E70` привязывает имена колонок таблицы гранат к индексным глобалам; `range` получает `dword_704184`. `sub_53FA70` затем (по `0x5400E1..0x54011F`) `mov eax, [0x704184]` -> `str()` -> `clear()` -> `lea eax, [ebx+0x80]` / `call [0x681844]`,
+    ///   то есть `operator>>(float&)` в поле `+0x80`: `range` хранится FLOAT на `+128`;
+    /// * **потребитель**: `sub_537850` — `fld dword ptr [ecx + 0x80]; ret`, и `sub_5BE9C0` (слот детонации `GrenadeThrowManager`) передаёт ровно его результат в `sub_5BE550` как `a4`, которая пишет его `movss dword ptr [esi + 0x18]` (`0x5BE585`); `+0x18` — слово, с которым сравнивает [`reaches`] (`comiss xmm1, [ebx+0x18]` по `0x430E90`);
+    /// * **подсказка**: `sub_539BE0` — собственная подсказка гранаты, печатает `+128` под подписью `tp_dmg_radius`, «радиус урона» словарём самих разработчиков.
     ///
-    /// Shipped values are `4..7` (`4` for the hand grenade, `7` for the plasma bomb), which is the
-    /// right order of magnitude for a blast and far too short for a throw range -- a body of
-    /// strength `30` throws `30 / 3.3 = 9.09` ([`super::grenade::max_throw_distance`]).
+    /// Значения `4..7` (`4` ручная граната, `7` плазменная бомба): правильный порядок для взрыва и слишком мало для дальности броска (тело с прочностью `30` бросает на `30 / 3.3 = 9.09`, [`super::grenade::max_throw_distance`]).
     ///
-    /// # The pairs are SWAPPED on the way in, and that is the original's own doing
+    /// # Пары при входе МЕНЯЮТСЯ МЕСТАМИ, и это дело самого оригинала
     ///
-    /// The item record stores each damage entry as `(amount, type)`: `+0x64`/`+0x68` for the basic
-    /// pair and `+0x6C`/`+0x70` for the additional one (`sub_53FA70` again -- `operator>>(int&)`
-    /// into `+0x64`, then `sub_52FB70`'s type code into `+0x68`). `sub_5BE9C0` copies both pairs
-    /// verbatim into the throw's parameter block, so the block briefly holds `(amount, type)` where
-    /// [`Blast::damage`]'s `(kind, amount)` is expected. `sub_521550` is where they change places:
-    /// `this[8] = (float)*((int *)a2 + 7)` (the amount, converted `int -> float`) and
-    /// `this[7] = sub_523950(*((_DWORD *)a2 + 8))` (the type, passed through an identity map for
-    /// `1..=6` and zeroed otherwise). This constructor takes the item's own order and produces the
-    /// blast's, which is that whole chain collapsed.
-    ///
-    /// The third pair is `(0, 0.0)`: `sub_5BE9C0` zeroes `v43[4]`/`v43[5]` before it fills the other
-    /// two, so a grenade never uses the block's third slot. It is not dropped here because
-    /// [`DAMAGE_ENTRIES`] is the ORIGINAL's block width, and `0` is an inert kind
-    /// ([`delivers_kind`]).
-    ///
-    /// [`super::items::DamageType::Unknown`] has no code at all, and a cell the original's own
-    /// parser does not recognise reaches `sub_52FB70`'s `else` and becomes `0` -- the same inert
-    /// kind, which is why the fallback here is `0` rather than a panic.
+    /// Запись предмета хранит каждую запись урона как `(amount, type)`: `+0x64`/`+0x68` базовая пара и `+0x6C`/`+0x70` дополнительная (`sub_53FA70`: `operator>>(int&)` в `+0x64`, затем код типа `sub_52FB70` в `+0x68`). `sub_5BE9C0` копирует обе пары как есть в блок параметров броска,
+    /// так что блок на миг держит `(amount, type)`, а [`Blast::damage`] ждёт `(kind, amount)`. Меняет их местами `sub_521550`: `this[8] = (float)*((int *)a2 + 7)` (сумма, `int -> float`) и `this[7] = sub_523950(*((_DWORD *)a2 + 8))` (тип, тождественное отображение для `1..=6`, иначе ноль);
+    /// конструктор берёт порядок предмета и даёт порядок взрыва: вся цепочка свёрнута. Третья пара `(0, 0.0)`: `sub_5BE9C0` обнуляет `v43[4]`/`v43[5]` до заполнения двух других, граната третий слот не использует; здесь он не выброшен, потому что [`DAMAGE_ENTRIES`] — ширина блока ОРИГИНАЛА, а `0` инертный вид ([`delivers_kind`]).
+    /// [`super::items::DamageType::Unknown`] кода не имеет, и ячейка, которую парсер оригинала не узнаёт, попадает в `else` `sub_52FB70` и становится `0`: тот же инертный вид, поэтому запас здесь `0`, а не паника.
     #[must_use]
     pub fn from_grenade(grenade: &super::items::GrenadeInfo, point: [f32; 3]) -> Blast {
         let code = |damage_type: super::items::DamageType| damage_type.code().unwrap_or(0);
@@ -246,17 +158,9 @@ impl Blast {
         }
     }
 
-    /// Does this blast break a body whose box is `low..high` and whose strength is `strength`?
-    ///
-    /// Mirrors the whole gate in `sub_430BD0`: distance to the box, the radius test, the falloff,
-    /// and then any one delivered entry beating the strength.
-    ///
-    /// The original runs the same strength comparison twice -- once at `0x430D95` with no falloff
-    /// at all, once at `0x430EBA` with it. The first pass is a pure early-out and cannot change
-    /// the answer, because the falloff never exceeds `1.0`; it is not modelled.
-    ///
-    /// Потребитель появился -- `GameScene::smash_destructibles` прогоняет этот
-    /// предикат по AABB каждой разрушаемой записи уровня в фазе 1 взрыва.
+    /// Ломает ли этот взрыв тело с боксом `low..high` и прочностью `strength`. Повторяет весь гейт `sub_430BD0`: расстояние до бокса, тест радиуса, затухание и затем любая одна доставленная запись, побеждающая прочность.
+    /// Оригинал гонит то же сравнение прочности дважды: по `0x430D95` без затухания и по `0x430EBA` с ним; первый проход чистый ранний выход и ответ изменить не может (затухание не больше `1.0`), не моделируется.
+    /// Потребитель: `GameScene::smash_destructibles` прогоняет этот предикат по AABB каждой разрушаемой записи уровня в фазе 1 взрыва.
     pub fn breaks_body(&self, low: [f32; 3], high: [f32; 3], strength: i32) -> bool {
         let distance = distance_to_box(self.point, low, high);
         if !reaches(distance, self.radius) {
@@ -278,7 +182,7 @@ mod tests {
         let low = [-1.5, 2.0, 0.25];
         let high = [0.5, 6.0, 2.25];
         assert_eq!(distance_to_box([-0.5, 4.0, 1.0], low, high), 0.0);
-        // And so is a point exactly on a corner.
+        // И точка ровно на углу тоже.
         assert_eq!(distance_to_box(low, low, high), 0.0);
         assert_eq!(distance_to_box(high, low, high), 0.0);
     }
@@ -287,11 +191,9 @@ mod tests {
     fn distance_is_measured_to_the_nearest_face_not_to_the_centre() {
         let low = [0.0, 0.0, 0.0];
         let high = [10.0, 1.0, 1.0];
-        // The centre is five along x, but the box reaches to x = 10, so a point at x = 13 is
-        // three away, not eight.
+        // Центр в пяти по x, но бокс доходит до x = 10, так что точка при x = 13 в трёх, а не в восьми.
         assert_eq!(distance_to_box([13.0, 0.5, 0.5], low, high), 3.0);
-        // Only the axes that are outside contribute: x is 3 past the face, y is 4 past it, z is
-        // inside and adds nothing.
+        // Вклад дают только оси снаружи: x в 3 за гранью, y в 4, z внутри и ничего не добавляет.
         assert_eq!(distance_to_box([13.0, 5.0, 0.5], low, high), 5.0);
     }
 
@@ -301,7 +203,7 @@ mod tests {
         assert_eq!(falloff(1.0), 1.0);
         assert_eq!(falloff(2.0), 0.125);
         assert_eq!(falloff(4.0), 0.015625);
-        // An inverse SQUARE would give 0.25 and 0.0625 here. It does not.
+        // Обратный КВАДРАТ дал бы здесь 0.25 и 0.0625; не даёт.
         assert_ne!(falloff(2.0), 0.25);
         assert_ne!(falloff(4.0), 0.0625);
     }
@@ -324,7 +226,7 @@ mod tests {
 
     #[test]
     fn equal_strength_holds_and_one_point_more_damage_breaks() {
-        // falloff of 1.0 keeps the arithmetic on the comparison itself.
+        // Затухание 1.0 оставляет арифметику на самом сравнении.
         assert!(!breaks(70, 70.0, 1.0));
         assert!(breaks(70, 70.001, 1.0));
         assert!(!breaks(70, 69.999, 1.0));
@@ -358,12 +260,11 @@ mod tests {
             damage: [(1, 100.0), (0, 0.0), (0, 0.0)],
         };
         let body = |x: f32| ([x, 0.0, 0.0], [x, 0.0, 0.0]);
-        // Distance 4 leaves 100/64 = 1.5625, which beats a strength of 1 but not of 2.
+        // Расстояние 4 оставляет 100/64 = 1.5625: побеждает прочность 1, но не 2.
         let (low, high) = body(4.0);
         assert!(blast.breaks_body(low, high, 1));
         assert!(!blast.breaks_body(low, high, 2));
-        // At 10, still well inside the radius, only 0.1 of the hundred is left: it no longer
-        // beats even a strength of 1.
+        // На 10, ещё глубоко внутри радиуса, остаётся лишь 0.1 от сотни: уже не побеждает и прочность 1.
         let (low, high) = body(10.0);
         assert!(!blast.breaks_body(low, high, 1));
     }
@@ -375,39 +276,33 @@ mod tests {
 
     #[test]
     fn a_body_keeps_the_whole_blast_inside_a_third_of_the_radius() {
-        // Radius 9 puts the plateau at 3.
+        // Радиус 9 ставит плато в 3.
         assert_eq!(body_falloff(0.0, 9.0), 1.0);
         assert_eq!(body_falloff(2.999, 9.0), 1.0);
-        // At the plateau edge itself the decay branch takes over, and its first value is still
-        // exactly 1.0 -- the two branches meet without a step.
+        // На самом краю плато берёт ветка спада, и её первое значение всё ещё ровно 1.0: ветки сходятся без ступеньки.
         assert_eq!(body_falloff(3.0, 9.0), 1.0);
         assert!(body_falloff(3.001, 9.0) < 1.0);
     }
 
     #[test]
     fn a_body_decays_from_the_plateau_edge_not_from_the_blast() {
-        // Radius 9, plateau 3: one metre past the plateau leaves 1/2^3.
+        // Радиус 9, плато 3: метр за плато оставляет 1/2^3.
         assert_eq!(body_falloff(4.0, 9.0), 0.125);
-        // Same absolute distance, wider blast: radius 12 puts the plateau at 4, so the body is
-        // still untouched where the narrower blast had already cut it to an eighth.
+        // То же абсолютное расстояние, более широкий взрыв: радиус 12 ставит плато в 4, и тело нетронуто там, где узкий взрыв уже срезал до восьмой.
         assert_eq!(body_falloff(4.0, 12.0), 1.0);
     }
 
     #[test]
     fn bodies_and_objects_do_not_share_a_falloff() {
-        // Two metres out from a radius-9 blast: an object keeps an eighth, a body keeps all.
+        // В двух метрах от взрыва радиуса 9: объект сохраняет восьмую, тело всё.
         assert_eq!(falloff(2.0), 0.125);
         assert_eq!(body_falloff(2.0, 9.0), 1.0);
         assert_ne!(falloff(2.0), body_falloff(2.0, 9.0));
-        // And far out the body keeps MORE, because its cube counts from the plateau.
+        // А вдали тело сохраняет БОЛЬШЕ, потому что его куб считается от плато.
         assert!(body_falloff(10.0, 9.0) > falloff(10.0));
     }
 
-    /// `grenades.txt`'s own `handy_grenade` row, spelled out, turned into a blast.
-    ///
-    /// The values are the shipped ones (`iconv -f cp1251 Scripts/Logic/grenades.txt`: `range 4`,
-    /// `basic_dmg 30 strike`, `additional_dmg 0 none`), written here rather than loaded so the unit
-    /// test needs no game directory -- the real table is checked by the corpus gate.
+    /// Собственная строка `handy_grenade` из `grenades.txt`, выписанная и превращённая во взрыв. Значения поставляемые (`iconv -f cp1251 Scripts/Logic/grenades.txt`: `range 4`, `basic_dmg 30 strike`, `additional_dmg 0 none`), выписаны, а не загружены, чтобы юнит-тесту не нужен каталог игры; настоящую таблицу проверяет корпусной гейт.
     #[test]
     fn a_shipped_grenade_becomes_its_range_and_its_two_damage_entries() {
         let grenade = super::super::items::GrenadeInfo {
@@ -437,12 +332,11 @@ mod tests {
         };
         let blast = Blast::from_grenade(&grenade, [1.0, 2.0, 3.0]);
         assert_eq!(blast.point, [1.0, 2.0, 3.0]);
-        // `range`, and NOT `mp_to_activate` (15) or `strength` (20) -- the three int columns a
-        // mis-read could pick instead are all different numbers on this row on purpose.
+        // `range`, а НЕ `mp_to_activate` (15) или `strength` (20): три целые колонки, которые мог бы взять неверным чтением, на этой строке намеренно разные числа.
         assert_eq!(blast.radius, 4.0);
         assert_ne!(blast.radius, 15.0);
         assert_ne!(blast.radius, 20.0);
-        // KIND first, AMOUNT second -- `sub_521550` swaps the item's own `(amount, type)` order.
+        // СНАЧАЛА вид, потом сумма: `sub_521550` меняет порядок `(amount, type)` предмета.
         assert_eq!(blast.damage[0], (1, 30.0));
         assert_ne!(
             blast.damage[0],
@@ -450,12 +344,11 @@ mod tests {
             "the pair must be (kind, amount), not the item record's (amount, type)"
         );
         assert_eq!(blast.damage[1], (0, 0.0));
-        // The third slot is always inert: `sub_5BE9C0` zeroes it before it fills the other two.
+        // Третий слот всегда инертен: `sub_5BE9C0` обнуляет его до заполнения двух других.
         assert_eq!(blast.damage[2], (0, 0.0));
     }
 
-    /// A grenade whose additional entry is a real, delivered flavour keeps both -- and a flavour
-    /// the parser does not know falls to the inert kind `0` rather than to a sentinel.
+    /// Граната, чья дополнительная запись — настоящий доставляемый вид, сохраняет обе; а вид, которого парсер не знает, падает в инертный `0`, а не в сентинел.
     #[test]
     fn both_entries_survive_and_an_unknown_flavour_is_inert() {
         let mut grenade = super::super::items::GrenadeInfo {
@@ -498,11 +391,9 @@ mod tests {
 
     #[test]
     fn the_plateau_constant_is_the_rounded_third_the_original_carries() {
-        // The exact word the original multiplies by, read from 0x682108.
+        // Точное слово, на которое оригинал умножает, из `0x682108`.
         assert_eq!(BODY_PLATEAU_SHARE.to_bits(), 0x3eaa_aaab);
-        // f32 cannot hold a third, and this word rounds UP: the plateau is a hair WIDER than a
-        // third of the radius. That is why the port carries the constant instead of dividing at
-        // wider precision -- `1.0 / 3.0` in f64 would put the plateau edge slightly nearer.
+        // f32 не вмещает треть, и это слово округлено ВВЕРХ: плато чуть ШИРЕ трети радиуса; поэтому порт несёт константу, а не делит с большей точностью (`1.0 / 3.0` в f64 поставило бы край плато чуть ближе).
         assert!(f64::from(BODY_PLATEAU_SHARE) > 1.0 / 3.0);
     }
 }

@@ -1,7 +1,6 @@
-//! b: ONE shot, end to end -- from "may this body fire at all" to "the target's HP pool after".
+//! ОДИН выстрел целиком: от «может ли тело стрелять вообще» до «пул HP цели после».
 //!
-//! Every step of the arithmetic already existed and is NOT re-implemented here. This module is the
-//! ORDER those steps run in, and the branch points between them:
+//! Каждый шаг арифметики уже есть и здесь НЕ переписан; модуль — ПОРЯДОК, в котором они идут, и развилки между ними:
 //!
 //! ```text
 //! shot::mp_cost        -- what does this mode cost? (answers for ANY weapon;
@@ -13,12 +12,8 @@
 //! health::Health::apply_delta -- where it lands
 //! ```
 //!
-//! Deliberately free of `level::scene`: the inputs are small owned/borrowed structs, so the whole
-//! path is testable without a level, a GPU or a running game -- the same discipline
-//! [`super::pick`] applies to [`super::pick::BodyCandidate`].
-//!
-//! ⚠️ **This module decides nothing about WHO fires at WHOM.** Target choice belongs to the AI
-//! and to the player's cursor; this is the resolver both of them call.
+//! Намеренно без `level::scene`: входы — небольшие структуры, так что весь путь проверяется без уровня, GPU и идущей игры (та же дисциплина, что у [`super::pick`] с [`super::pick::BodyCandidate`]).
+//! Модуль ничего не решает про то, КТО стреляет в КОГО: выбор цели принадлежит ИИ и курсору игрока, а это резолвер, который зовут оба.
 
 use super::accuracy::{self, FireMode, ShotInputs};
 use super::damage::{self, BlockOutcome, HitReaction, HitZone, Resistances};
@@ -32,100 +27,80 @@ use super::unit_inv::UnitInv;
 use super::world_trace::WorldTrace;
 use glam::Vec3;
 
-/// Who is shooting. Everything the formula reads off the shooter.
+/// Кто стреляет: всё, что формула читает у стрелка.
 pub struct Shooter<'a> {
     pub muzzle: Vec3,
     pub weapon: &'a WeaponInfo,
-    /// The cartridge loaded into that weapon. It is NOT optional in spirit -- the base damage slot
-    /// takes its TYPE from here, so a shot without one deals no base damage at all
-    /// ([`damage::shot_slots`]).
+    /// Патрон, заряженный в оружие. По смыслу не опционален: базовый слот урона берёт ТИП отсюда, и выстрел без патрона не наносит базового урона ([`damage::shot_slots`]).
     pub ammo: Option<&'a AmmoInfo>,
-    /// The `accuracy` column of the shooter's `people.txt` row.
+    /// Колонка `accuracy` строки `people.txt` стрелка.
     pub unit_accuracy: f32,
     pub sitting: bool,
-    /// Living move points. The module does NOT debit them -- it only checks; the caller debits
-    /// via `ShotResolved::mp_spent`.
+    /// Живые очки хода. Модуль их НЕ списывает, а проверяет; списывает вызывающий через `ShotResolved::mp_spent`.
     pub current_mp: i32,
 }
 
-/// Who is being shot at.
+/// В кого стреляют.
 pub struct Target<'a> {
     pub aim: Vec3,
     pub armor: Option<&'a ArmorInfo>,
     pub from_rear: bool,
     pub resistances: Resistances,
-    /// Cloned by value; the modified pool is returned in `ShotResolved::health_after`.
+    /// Копия по значению; изменённый пул возвращается в `ShotResolved::health_after`.
     pub health: Health,
 }
 
-/// Why the shot did not happen. NONE of the branches spend MP or touch the PRNG.
+/// Почему выстрела не было. НИ одна ветка не тратит очки хода и не трогает ГПСЧ.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ShotRejected {
     NotEnoughMovePoints {
         needed: i32,
         have: i32,
     },
-    /// Line of fire blocked; the trace outcome is attached as-is.
+    /// Линия огня закрыта; исход трассы приложен как есть.
     Blocked(LineOfFire),
 }
 
-/// What happened. A miss is also a result, not an error: MP was spent on it.
+/// Что случилось. Промах тоже результат, не ошибка: на него потрачены очки хода.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShotResolved {
     pub mp_spent: i32,
     pub distance: f32,
-    /// The `accuracy::shot_accuracy` result, as whole percentage points.
+    /// Результат `accuracy::shot_accuracy` в целых процентах.
     pub accuracy_percent: i32,
-    /// The PRNG roll the probability was compared against, or `None` when the shot was certain and
-    /// the original never drew one at all -- [`hits`]'s own doc.
+    /// Бросок ГПСЧ, с которым сравнена вероятность, или `None`, когда выстрел был верным и оригинал не бросал вовсе ([`hits`]).
     pub roll: Option<f32>,
     pub hit: bool,
-    /// Where the shot landed -- rolled by [`super::hit_zone::roll_zone`] on a hit, `None` on a
-    /// miss, because the original only reaches its zone roll once a hit is established.
+    /// Куда попал выстрел: [`super::hit_zone::roll_zone`] на попадании, `None` на промахе (оригинал доходит до броска зоны, только когда попадание установлено).
     pub zone: Option<HitZone>,
-    /// What the hit was worth, all three damage slots of it. `None` on a miss.
+    /// Чего стоило попадание, все три слота урона; `None` на промахе.
     pub damage: Option<BlockOutcome>,
-    /// The target's HP pool after the shot. On a miss this equals the input pool.
+    /// Пул HP цели после выстрела; на промахе равен входному.
     pub health_after: Health,
-    /// `None` on a miss or if the target died.
+    /// `None` на промахе или если цель погибла.
     pub reaction: Option<HitReaction>,
     pub died: bool,
 }
 
-/// `sub_52E700`: the integer percentage the accuracy formula returns, turned into the probability
-/// the shot decision actually compares -- `percent * 0.01f`, one `cvtdq2ps` then one `mulss` by the
-/// single-precision constant `[0x6822EC]` = `0x3C23D70A` (recon note `0x5BDF90`, proved with the
-/// disassembler). `100` maps to exactly `1.0f`, which is what makes the short circuit in
-/// [`hits`] reachable at all.
+/// `sub_52E700`: целый процент формулы точности превращается в вероятность, с которой сравнивается решение о выстреле: `percent * 0.01f`, один `cvtdq2ps` и один `mulss` на константу одинарной точности `[0x6822EC]` = `0x3C23D70A`
+/// (разведка `0x5BDF90`, доказано дизассемблером). `100` даёт ровно `1.0f`, и только поэтому достижимо короткое замыкание в [`hits`].
 #[must_use]
 pub fn hit_probability(accuracy_percent: i32) -> f32 {
     accuracy_percent as f32 * 0.01_f32
 }
 
-/// The accuracy-falloff slot for a shot WITHOUT a cartridge. The original cannot reach this case
-/// (`sub_528330` refuses an empty magazine before any formula runs), so the neutral value only
-/// keeps the formula meaningful; the data-driven value is [`accuracy_falloff`].
+/// Слот затухания точности для выстрела БЕЗ патрона. Оригинал в этот случай не попадает (`sub_528330` отказывает пустому магазину до формулы), нейтральное значение лишь сохраняет формулу осмысленной; значение из данных — [`accuracy_falloff`].
 pub const NO_AMMO_ACCURACY_FALLOFF: f32 = 1.0;
 
-/// The accuracy-falloff slot of the shot formula, read from the CARTRIDGE --
-/// `sub_527930`'s `sub_537B50(sub_5164E0(sub_538050(weapon)))` chain: `sub_538050` is the loaded
-/// magazine, `sub_5164E0` its info record, and `sub_537B50` reads `info+0x7C`, which the
-/// `ammunition.txt` loader (`sub_53DE10`, `0x53E195 lea eax,[esi+0x7c]`) fills from the
-/// `falloff_level` column. Shipped cartridges sit at 1..7 (mortar shells 18), so the value
-/// scales the whole range penalty.
+/// Слот затухания точности формулы выстрела из ПАТРОНА: цепочка `sub_527930` `sub_537B50(sub_5164E0(sub_538050(weapon)))`: `sub_538050` — заряженный магазин, `sub_5164E0` его запись, `sub_537B50` читает `info+0x7C`, которое загрузчик `ammunition.txt`
+/// (`sub_53DE10`, `0x53E195 lea eax,[esi+0x7c]`) заполняет из колонки `falloff_level`. Патроны данных 1..7 (миномётные 18), значение масштабирует весь штраф дальности.
 #[must_use]
 pub fn accuracy_falloff(ammo: Option<&AmmoInfo>) -> f32 {
     ammo.map_or(NO_AMMO_ACCURACY_FALLOFF, |ammo| ammo.falloff_level as f32)
 }
 
-/// The damage-falloff coefficient of the shot formula. In the original it is the ammunition's
-/// additional-damage TYPE code travelling as a float: the pair `sub_537780(info) = info+0x6C` is
-/// `(ammo.additional_damage, ammo.additional_type)` (loader `sub_53DE10`:
-/// `0x53E0C8 lea eax,[esi+0x6c]`, type via `sub_52FB70` at `+0x70`), `sub_5BA9C0` parks it at
-/// manager+52, the bullet record and `sub_521550`'s descriptor carry it unchanged, `sub_584980`
-/// copies it into the damager, and `sub_584750` multiplies the distance by it (`sub_527130`:
-/// `amount − dist·coef/10`). A `none` cartridge therefore has NO range falloff at all, while
-/// `flame` (6) sheds 0.6 points per unit.
+/// Коэффициент затухания урона формулы выстрела: у оригинала это код ТИПА дополнительного урона патрона, едущий как float: пара `sub_537780(info) = info+0x6C` — `(ammo.additional_damage, ammo.additional_type)` (загрузчик `sub_53DE10`: `0x53E0C8 lea eax,[esi+0x6c]`, тип через `sub_52FB70` на `+0x70`),
+/// `sub_5BA9C0` паркует его в manager+52, запись пули и дескриптор `sub_521550` несут без изменений, `sub_584980` копирует в damager, `sub_584750` умножает на него дистанцию (`sub_527130`: `amount − dist·coef/10`). У патрона `none` дальностного затухания НЕТ, у `flame` (6) 0.6 очка на единицу.
 #[must_use]
 pub fn damage_falloff(ammo: Option<&AmmoInfo>) -> f32 {
     ammo.map_or(0.0, |ammo| {
@@ -133,19 +108,15 @@ pub fn damage_falloff(ammo: Option<&AmmoInfo>) -> f32 {
     })
 }
 
-/// The cone angle the accuracy gate prices the shot at -- the weapon's own `max_scatter` column:
-/// `sub_527930` reads it straight out of `WeaponInfo+0x98` (`0x527985 movss xmm0,[eax+0x98]`,
-/// then `×π/180` and `tanf`), and the loader (`sub_5401D0`) fills `+0x98` from `max_scatter`
-/// (default `10.0f`). Shipped values span 5..20 degrees.
+/// Угол конуса, по которому гейт точности оценивает выстрел: собственная колонка оружия `max_scatter`: `sub_527930` читает его из `WeaponInfo+0x98` (`0x527985 movss xmm0,[eax+0x98]`, затем `×π/180` и `tanf`), загрузчик (`sub_5401D0`) заполняет `+0x98` из `max_scatter` (по умолчанию `10.0f`). В данных 5..20 градусов.
 #[must_use]
 pub fn cone_angle_degrees(weapon: &WeaponInfo) -> f32 {
     weapon.max_scatter as f32
 }
 
-/// Does this shot land? Draws the roll itself, because **whether a roll happens at all is part of
-/// the recovered behaviour**.
+/// Попадает ли выстрел. Бросок делает сама, потому что **наличие броска вообще — часть восстановленного поведения**.
 ///
-/// Recovered from `sub_5BDF90` at `0x5BDFFD..0x5BE028` (recon note `0x5BDF90`, disassembler-grade):
+/// Восстановлено из `sub_5BDF90` по `0x5BDFFD..0x5BE028` (разведка `0x5BDF90`, уровень дизассемблера):
 ///
 /// ```text
 /// movss   xmm0, [esi+0x58]     ; p = percent * 0.01f
@@ -157,73 +128,46 @@ pub fn cone_angle_degrees(weapon: &WeaponInfo) -> f32 {
 /// hit:                         ; p >= roll -> HIT
 /// ```
 ///
-/// Three things here were wrong in this port's earlier assumption, and each is now proved rather
-/// than guessed: the roll is a FLOAT in `[0, 1]` (both ends included -- [`Lehmer::next_f32`]'s own
-/// doc), not an integer in `0..100`; the comparison is `p >= roll`, so it is NOT strict and the
-/// probability is the left operand; and at `100` the original short-circuits WITHOUT drawing, so a
-/// port that draws unconditionally desynchronises the whole PRNG stream from that shot on. The
-/// returned `Option` is `None` for exactly that short circuit.
-///
-/// A negative percentage cannot reach here from [`accuracy::shot_accuracy`] (it clamps to
-/// `[0, 100]`, which the emulator oracle checks), and if one ever did it would simply never hit:
-/// `p` is then negative and every roll is `>= 0.0`.
-///
-/// A LANDED shot then spends a SECOND draw on the hit zone (`sub_584AF0`); [`resolve_shot`] makes
-/// it, so the two-draw-per-hit / one-draw-per-miss shape of the original's generator stream is
-/// reproduced as a whole.
-///
-/// Split out of [`resolve_shot`] so this one decision can be tested at its exact boundaries without
-/// driving the accuracy formula to a chosen value -- which its cone gate makes impossible for
-/// precisely the interesting endpoints.
+/// Три вещи, в которых прежнее допущение порта было неверным (доказано): бросок — FLOAT на `[0, 1]` (оба конца включены, [`Lehmer::next_f32`]), не целое на `0..100`; сравнение `p >= roll`, НЕ строгое, вероятность левый операнд;
+/// на `100` оригинал замыкает накоротко БЕЗ броска, а порт, бросающий безусловно, рассинхронизирует весь поток ГПСЧ с этого выстрела (возврат `Option` — `None` ровно для этого замыкания).
+/// Отрицательный процент из [`accuracy::shot_accuracy`] не придёт (зажим `[0, 100]`, проверено эмуляторным оракулом), а если придёт, просто не попадёт. ПОПАВШИЙ выстрел тратит ВТОРОЙ бросок на зону (`sub_584AF0`), его делает [`resolve_shot`]: форма «два броска на попадание / один на промах» воспроизведена целиком.
+/// Вынесена из [`resolve_shot`], чтобы решение проверялось на точных границах без вождения формулы к выбранному значению (конусный гейт делает это невозможным как раз для интересных концов).
 pub fn hits(accuracy_percent: i32, rng: &mut Lehmer) -> (bool, Option<f32>) {
     let probability = hit_probability(accuracy_percent);
     if probability == 1.0 {
-        // `ucomiss`/`jnp`: the original leaves the generator alone on a certain hit.
+        // `ucomiss`/`jnp`: на верном попадании оригинал генератор не трогает.
         return (true, None);
     }
     let roll = rng.next_f32();
     (lands(probability, roll), Some(roll))
 }
 
-/// The comparison itself, `comiss`/`jb`: the shot lands unless the probability is STRICTLY below the
-/// roll. Split out of [`hits`] so the boundary can be tested at exact values -- [`hits`] draws its
-/// own roll, so nothing else can pin one down.
+/// Само сравнение, `comiss`/`jb`: выстрел попадает, если вероятность не СТРОГО ниже броска. Вынесено, чтобы границу проверять на точных значениях ([`hits`] бросает сам).
 #[must_use]
 pub fn lands(probability: f32, roll: f32) -> bool {
     probability >= roll
 }
 
-/// What ONE bullet of a trigger pull did. The per-pull facts (`mp_spent`, `distance`,
-/// `accuracy_percent`) are not repeated here -- they live on [`PullResolved`], because the original
-/// computes them once per pull and every bullet of the burst reuses them.
+/// Что сделала ОДНА пуля нажатия. Факты нажатия (`mp_spent`, `distance`, `accuracy_percent`) здесь не повторяются, они на [`PullResolved`]: оригинал считает их раз на нажатие, каждая пуля очереди использует их же.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BulletResolved {
-    /// This bullet's OWN roll, or `None` when the shot was certain and the original never drew --
-    /// [`hits`]'s own doc.
+    /// СОБСТВЕННЫЙ бросок этой пули, или `None`, когда выстрел верный и оригинал не бросал ([`hits`]).
     pub roll: Option<f32>,
-    /// The probability this bullet was rolled against, in whole percent -- the shoot manager's
-    /// `+0x58` in the original: `sub_5BA9C0` computes it once per pull and every `sub_5BA800`
-    /// compares against that same word, so the value travels with the bullet instead of being
-    /// re-derived at arrival.
+    /// Вероятность, против которой брошена пуля, в целых процентах: `+0x58` shoot manager оригинала; `sub_5BA9C0` считает раз на нажатие, и каждая `sub_5BA800` сравнивает с тем же словом, так что значение едет с пулей, а не выводится заново при прилёте.
     pub accuracy_percent: i32,
-    /// The distance this bullet was resolved at (the `line_of_fire` length). The original keeps it
-    /// too: the damager's falloff (`sub_584750`'s vector at `+68..76`) is built from the same
-    /// muzzle-to-target span, and `apply_bullet_arrival` wants it for the trace log.
+    /// Дистанция, на которой разрешена пуля (длина `line_of_fire`). Оригинал держит её тоже: затухание damager (вектор `sub_584750` на `+68..76`) строится от того же отрезка дуло-цель, и `apply_bullet_arrival` берёт её для лога трассы.
     pub distance: f32,
     pub hit: bool,
-    /// Rolled by [`super::hit_zone::roll_zone`] on a hit, `None` on a miss.
+    /// [`super::hit_zone::roll_zone`] на попадании, `None` на промахе.
     pub zone: Option<HitZone>,
-    /// This bullet's OWN damage block. `None` on a miss.
+    /// СОБСТВЕННЫЙ блок урона пули; `None` на промахе.
     pub damage: Option<BlockOutcome>,
-    /// `None` on a miss, or once the target is down.
+    /// `None` на промахе или когда цель уже лежит.
     pub reaction: Option<HitReaction>,
 }
 
-/// ≙ хвост трейса первой пули: пуля, чей подобранный `sub_5BDF90`-кандидат упёрся
-/// лучом в тело, попадает в него БЕЗ броска точности — исход пишет сам трейс
-/// (`sub_5BA080`'s switch по `rec+80`), а не `hits`. Зона (шаг 7a) и урон (7b–7e) — обычные,
-/// по ЗАДЕТОМУ: его броня, его сопротивления, дистанция его цилиндра. `roll = None` — броска
-/// не было, в трейсе прилёта это читается как «certain».
+/// ≙ хвост трейса первой пули: пуля, чей подобранный `sub_5BDF90`-кандидат упёрся лучом в тело, попадает в него БЕЗ броска точности: исход пишет сам трейс (`sub_5BA080` switch по `rec+80`), а не `hits`. Зона (шаг 7a) и урон (7b–7e) обычные, по ЗАДЕТОМУ:
+/// его броня, его сопротивления, дистанция его цилиндра. `roll = None`: броска не было, в трейсе прилёта это читается как «certain».
 #[must_use]
 pub fn resolve_certain_hit(
     shooter: &Shooter,
@@ -257,40 +201,27 @@ pub fn resolve_certain_hit(
     }
 }
 
-/// What one TRIGGER PULL did -- one entry per bullet the pull sent.
+/// Что сделало одно НАЖАТИЕ СПУСКА: по записи на каждую пулю.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PullResolved {
-    /// Charged ONCE for the pull, whatever the burst length -- `shot::mp_cost`, which prices the
-    /// MODE and not the round.
+    /// Списывается ОДИН раз за нажатие при любой длине очереди: `shot::mp_cost` оценивает РЕЖИМ, а не патрон.
     pub mp_spent: i32,
     pub distance: f32,
-    /// The `accuracy::shot_accuracy` result, as whole percentage points. One value for the whole
-    /// pull: the original computes the probability once (into the shoot manager's `+0x58`) and
-    /// every `sub_5BA800` compares against that same word.
+    /// Результат `accuracy::shot_accuracy` в целых процентах, одно значение на нажатие: оригинал считает вероятность раз (в `+0x58` shoot manager), и каждая `sub_5BA800` сравнивает с тем же словом.
     pub accuracy_percent: i32,
-    /// One entry per bullet, in the order they left the barrel.
+    /// По записи на пулю в порядке вылета.
     pub bullets: Vec<BulletResolved>,
-    /// The target's HP pool after ALL the bullets.
+    /// Пул HP цели после ВСЕХ пуль.
     pub health_after: Health,
-    /// Whether the pool ran out at any point during the pull.
+    /// Кончался ли пул в любой момент нажатия.
     pub died: bool,
-    /// Что шаг «линия огня» нашёл на отрезке «дуло → прицел». `Clear` — чисто;
-    /// `BlockedByGeometry` — СТЕНА, которая больше НЕ отказывает выстрелу (у оригинала
-    /// предпроверки чистой линии перед фабрикой нет, стену разбирает полёт пули), а едет с
-    /// очередью как её исход: каждая пуля такой очереди — пуля в стену (`hit == false`,
-    /// бросков не тратит). `BlockedByBody` по-прежнему отказывает всей очереди — правило
-    /// «сквозь кого можно стрелять» не перенесено (долг `R6`), и чужое не-враждебное тело на
-    /// линии отказывает там же, где отказывал прежний гейт.
+    /// Что шаг «линия огня» нашёл на отрезке «дуло → прицел». `Clear`: чисто; `BlockedByGeometry`: СТЕНА, которая больше НЕ отказывает выстрелу (у оригинала предпроверки чистой линии перед фабрикой нет, стену разбирает полёт пули) и едет с очередью как её исход:
+    /// каждая пуля такой очереди — пуля в стену (`hit == false`, бросков не тратит). `BlockedByBody` по-прежнему отказывает всей очереди: правило «сквозь кого можно стрелять» не перенесено, и чужое не-враждебное тело на линии отказывает там же, где отказывал прежний гейт.
     pub line: LineOfFire,
 }
 
-/// Resolve one BULLET from start to finish -- the single-round form of [`resolve_pull`], kept
-/// because most callers (and every test that pins one roll) want exactly one shot.
-///
-/// See the module doc for the full pipeline. The cone and both falloff terms are read from the
-/// shooter's own weapon and cartridge ([`cone_angle_degrees`], [`accuracy_falloff`],
-/// [`damage_falloff`]) -- the same fields off the same records the original's accuracy routine
-/// reads, which is why they are not parameters here.
+/// Разрешить одну ПУЛЮ от начала до конца: однопатронная форма [`resolve_pull`], которую хочет большинство вызывающих (и каждый тест, закрепляющий один бросок). Конус и оба затухания читаются у оружия и патрона стрелка
+/// ([`cone_angle_degrees`], [`accuracy_falloff`], [`damage_falloff`]): те же поля тех же записей, что читает процедура точности оригинала, поэтому не параметры.
 pub fn resolve_shot(
     inv: &UnitInv,
     shooter: &Shooter,
@@ -311,7 +242,7 @@ pub fn resolve_shot(
         bystanders,
         rng,
     )?;
-    // `rounds == 1` always produces exactly one entry -- see `resolve_pull`'s loop.
+    // `rounds == 1` всегда даёт ровно одну запись (цикл `resolve_pull`).
     let bullet = pull.bullets[0];
     Ok(ShotResolved {
         mp_spent: pull.mp_spent,
@@ -327,47 +258,25 @@ pub fn resolve_shot(
     })
 }
 
-/// Resolve one TRIGGER PULL -- `rounds` bullets, each with its own accuracy roll and its own
-/// damage block, charged for ONCE.
+/// Разрешить одно НАЖАТИЕ СПУСКА: `rounds` пуль, у каждой свой бросок точности и свой блок урона, оплачено ОДИН раз.
 ///
-/// # Why the loop is here and not at the call site
+/// # Почему цикл здесь, а не у вызывающего
 ///
-/// `sub_5BA800` is ONE shot event: it opens with `cmp dword ptr [edi+0x44], 0` (refuse when the
-/// counter is empty), `0x5BA857 dec` spends one, and the whole hit/zone/damage chain follows. The
-/// count in `+0x44` is `sub_537FF0`'s answer, which [`super::shot::rounds_per_pull`] reproduces, and
-/// the shooting activity drives `sub_5BA800` that many times. So a burst is N INDEPENDENT shot
-/// resolutions against the same aim, not one resolution with a multiplier -- and before this
-/// function existed the port debited every round and resolved a single shot, which made a burst
-/// deal a single shot's damage (`oracle/KNOWN_DIVERGENCES.md`, F4).
+/// `sub_5BA800` — ОДНО событие выстрела: открывается `cmp dword ptr [edi+0x44], 0` (отказ при пустом счётчике), `0x5BA857 dec` тратит один, дальше вся цепочка попадание/зона/урон. Число в `+0x44` — ответ `sub_537FF0`, воспроизводимый [`super::shot::rounds_per_pull`],
+/// а активность стрельбы гонит `sub_5BA800` столько раз. Очередь — N НЕЗАВИСИМЫХ разрешений одного прицела, а не одно с множителем (прежде порт списывал каждый патрон и разрешал один выстрел, из-за чего очередь наносила урон одного выстрела).
 ///
-/// # What is per PULL and what is per BULLET
+/// # Что на НАЖАТИЕ, что на ПУЛЮ
 ///
-/// Per pull, computed once: the mode's move-point price (`shot::mp_cost` -- **the price is for the
-/// PULL, not for the round**, which is why the burst divisor is smaller than the snap one and not a
-/// multiple of the burst length), the line of fire, and the accuracy percentage -- together with
-/// the three data-driven terms the formula reads ([`cone_angle_degrees`],
-/// [`accuracy_falloff`], [`damage_falloff`]). The original keeps the probability in the shoot
-/// manager's `+0x58` and every `sub_5BDF90` compares against that same word, so re-deriving it per
-/// bullet would be this port's invention, not the original's.
+/// На нажатие, раз: цена режима в очках хода (`shot::mp_cost`: **цена за НАЖАТИЕ, не за патрон**, поэтому делитель очереди меньше делителя навскидку и не кратен длине очереди), линия огня и процент точности вместе с тремя данными членами формулы
+/// ([`cone_angle_degrees`], [`accuracy_falloff`], [`damage_falloff`]); оригинал держит вероятность в `+0x58` shoot manager, и каждая `sub_5BDF90` сравнивает с тем же словом, пересчёт на пулю был бы выдумкой порта.
 ///
-/// Per bullet: the hit roll (`sub_5BDF90`), the zone roll on a hit (`sub_584AF0`) and the damage
-/// block. **The generator therefore advances once per bullet that is not a certainty, plus once
-/// more for every bullet that lands** -- exactly the shape [`hits`] documents for a single shot,
-/// repeated. A port that drew once for a whole burst would leave the stream N-1 draws behind the
-/// original's from that pull on. A bullet on a GEOMETRY-blocked line draws nothing at
-/// all: its outcome belongs to the trace, not to the accuracy roll.
+/// На пулю: бросок попадания (`sub_5BDF90`), бросок зоны на попадании (`sub_584AF0`) и блок урона. **Генератор продвигается раз на каждую пулю, не бывшую верной, плюс ещё раз на каждую попавшую**: форма из [`hits`], повторённая; бросок раз на всю очередь оставил бы поток на N-1 бросков позади оригинала.
+/// Пуля на линии с ГЕОМЕТРИЕЙ не бросает вовсе: её исход принадлежит трейсу.
 ///
-/// # The burst does not stop when the target falls
+/// # Очередь не останавливается, когда цель упала
 ///
-/// ⚠️ **PORT DECISION, no fact either way.** Nothing read in `sub_5BA800` tests the target's health
-/// before firing, and the original's bullets are animation-driven events already in flight. So all
-/// `rounds` are resolved; the pool is clamped at zero by [`Health::apply_delta`] and `died` latches
-/// once it reaches it. The alternative (stop at death) would spend FEWER draws than bullets, which
-/// is the one thing this function must not get wrong.
-///
-/// `rounds` is clamped to at least zero; a zero-round pull resolves no bullet at all (the
-/// original's own `cmp [edi+0x44], 0` refusal) but still reports the price, and callers gate on
-/// [`super::shot::has_rounds`] before ever reaching here.
+/// РЕШЕНИЕ ПОРТА, фактов ни за, ни против: ничто в `sub_5BA800` не проверяет здоровье цели до выстрела, пули оригинала — управляемые анимацией события, уже летящие. Поэтому разрешаются все `rounds`; пул зажат нулём [`Health::apply_delta`], `died` защёлкивается.
+/// Остановка при смерти потратила бы МЕНЬШЕ бросков, чем пуль, а ошибиться тут нельзя. `rounds` зажат не ниже нуля; нулевое нажатие не разрешает ни одной пули (собственный отказ `cmp [edi+0x44], 0`), но сообщает цену, вызывающие гейтят по [`super::shot::has_rounds`].
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_pull(
     inv: &UnitInv,
@@ -380,21 +289,11 @@ pub fn resolve_pull(
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
 ) -> Result<PullResolved, ShotRejected> {
-    // Step 1: the mode's price. `sub_537EF0` отвечает ЛЮБОМУ стволу и в режиме очереди
-    // тоже (без проверки `qty_in_auto_shot` — она живёт только на кнопке, `shot::burst_available`),
-    // поэтому отказа «режим недоступен» здесь нет и быть не может: прежний
-    // `ShotRejected::ModeUnavailable` был портовой лазейкой, через которую однозарядный
-    // ствол, поставленный в очередь, отказывал выстрел целиком.
+    // Шаг 1: цена режима. `sub_537EF0` отвечает ЛЮБОМУ стволу и в режиме очереди тоже (без `qty_in_auto_shot`, она живёт только на кнопке, `shot::burst_available`), поэтому отказа «режим недоступен» здесь быть не может: прежний `ShotRejected::ModeUnavailable` был лазейкой порта, через которую однозарядный ствол в очереди отказывал выстрел целиком.
     let needed = shot::mp_cost(shooter.weapon, mode);
 
-    // Step 2: enough move points? **п.12 аудита 2026-09-28: гейт БОЕВОЙ.** Гейт фабрики
-    // `sub_528330` отказывает кодом `3` (`gf_no_mps`) РОВНО когда `ОЗ < цены И идёт бой`
-    // ([ПСК sub_528330]: допуск `mp >= sub_537EF0(режим) || sub_5C3800() != 0` → код 0; та
-    // же пара сравнений — в готовности реакции `sub_528110`, [ДИЗ 0x5281C9..0x5281D8], и в
-    // панельном `sub_568A90` → `aui_no_movepnts`). Вне боя выстрел ОЗ не спрашивает вовсе.
-    // `combat` — боевая ветка вызывающего (`GameScene::combat_mode`, инверсия
-    // `sub_5C3800`); `true` у `resolve_shot` сохраняет прежнее поведение его потребителей
-    // (AI-ход стреляет только в бою).
+    // Шаг 2: хватает ли очков хода. Гейт БОЕВОЙ: гейт фабрики `sub_528330` отказывает кодом `3` (`gf_no_mps`) РОВНО когда `ОЗ < цены И идёт бой` ([ПСК sub_528330]: допуск `mp >= sub_537EF0(режим) || sub_5C3800() != 0` → код 0; та же пара сравнений в готовности реакции `sub_528110`,
+    // [ДИЗ 0x5281C9..0x5281D8], и в панельном `sub_568A90` → `aui_no_movepnts`). Вне боя выстрел ОЗ не спрашивает. `combat` — боевая ветка вызывающего (`GameScene::combat_mode`, инверсия `sub_5C3800`); `true` у `resolve_shot` сохраняет поведение его потребителей (AI-ход стреляет только в бою).
     if combat && needed > shooter.current_mp {
         return Err(ShotRejected::NotEnoughMovePoints {
             needed,
@@ -402,29 +301,19 @@ pub fn resolve_pull(
         });
     }
 
-    // Step 3: the line of fire. **геометрия БОЛЬШЕ НЕ ОТКАЗЫВАЕТ.** У оригинала
-    // предпроверки чистой линии перед фабрикой нет вовсе: после ценовых гейтов `sub_5B71A0`
-    // ставит очередь всегда, а «дойдёт ли пуля» решается ВНУТРИ полёта первой пули широким
-    // лучом (`sub_5BA230` → `sub_5B9540`, `sub_51FFD0` с маской `0x3B0000`). Поэтому исход
-    // шага едет с очередью в [`PullResolved::line`], и стену разбирает вызывающий (у порта —
-    // полёт пули в `level::scene`): дистанция формулы остаётся ПОЛНОЙ дальностью «дуло →
-    // прицел» — у движка вероятность считается до всякой трассы и про стену не знает.
-    // Исключение — тело на линии: правило «сквозь кого можно стрелять» не перенесено (долг
-    // `R6`), поэтому не-враждебное тело отказывает очереди здесь, как прежний гейт.
+    // Шаг 3: линия огня. Геометрия БОЛЬШЕ НЕ ОТКАЗЫВАЕТ: у оригинала предпроверки чистой линии перед фабрикой нет вовсе: после ценовых гейтов `sub_5B71A0` ставит очередь всегда, а «дойдёт ли пуля» решается ВНУТРИ полёта первой пули широким лучом (`sub_5BA230` → `sub_5B9540`, `sub_51FFD0` с маской `0x3B0000`).
+    // Исход шага едет с очередью в [`PullResolved::line`], стену разбирает вызывающий (у порта полёт пули в `level::scene`); дистанция формулы остаётся ПОЛНОЙ дальностью «дуло → прицел»: у движка вероятность считается до всякой трассы и про стену не знает. Исключение — тело на линии:
+    // правило «сквозь кого можно стрелять» не перенесено, не-враждебное тело отказывает очереди здесь, как прежний гейт.
     let line = shot::line_of_fire(shooter.muzzle, target.aim, world_trace, bystanders);
     if let LineOfFire::BlockedByBody { .. } = line {
         return Err(ShotRejected::Blocked(line));
     }
 
     let distance = (target.aim - shooter.muzzle).length();
-    // Пуля очереди на линии со стеной до цели не долетает: исход пишет трейс, и ни броска
-    // точности (`sub_5BDF90` живёт в разбросе промаха — стене разброс не нужен), ни зоны,
-    // ни урона у такой пули нет.
+    // Пуля очереди на линии со стеной до цели не долетает: исход пишет трейс, и ни броска точности (`sub_5BDF90` живёт в разбросе промаха, стене разброс не нужен), ни зоны, ни урона у такой пули нет.
     let blocked_by_geometry = matches!(line, LineOfFire::BlockedByGeometry { .. });
 
-    // Step 4: accuracy. Once for the pull -- see this function's own doc. The cone and the
-    // accuracy falloff come off the weapon and the cartridge, exactly where `sub_527930` reads
-    // them (`+0x98` and `ammo+0x7C`).
+    // Шаг 4: точность, раз на нажатие. Конус и затухание точности берутся у оружия и патрона там, где их читает `sub_527930` (`+0x98` и `ammo+0x7C`).
     let weapon_accuracy = shooter.weapon.basic_accuracy_percent as f32;
     let inputs = ShotInputs {
         unit_accuracy: shooter.unit_accuracy,
@@ -440,13 +329,11 @@ pub fn resolve_pull(
     let mut bullets: Vec<BulletResolved> = Vec::with_capacity(count.max(0) as usize);
     let mut health_after = target.health;
     let mut died = false;
-    // The damage-falloff coefficient is the cartridge's own additional-damage type code (see
-    // [`damage_falloff`]); resolved once per pull like every other data term.
+    // Коэффициент затухания урона — код типа дополнительного урона патрона ([`damage_falloff`]); разрешается раз на нажатие, как любой данный член.
     let damage_falloff = damage_falloff(shooter.ammo);
 
     for _ in 0..count {
-        // Пуля на геометрически блокированной линии умирает в стене ДО всяких
-        // бросков — генератор не трогается (см. шаг 3), урона цели нет.
+        // Пуля на геометрически блокированной линии умирает в стене ДО всяких бросков: генератор не трогается (шаг 3), урона цели нет.
         if blocked_by_geometry {
             bullets.push(BulletResolved {
                 roll: None,
@@ -459,11 +346,10 @@ pub fn resolve_pull(
             });
             continue;
         }
-        // Step 5: this bullet's roll -- `sub_5BDF90`, and it may not happen at all (see `hits`).
+        // Шаг 5: бросок этой пули, `sub_5BDF90`; может не состояться вовсе (`hits`).
         let (hit, roll) = hits(accuracy_percent, rng);
 
-        // Step 6: miss -- no zone draw, no damage. The zone roll happening ONLY on a hit is what
-        // keeps the generator in step with the original's.
+        // Шаг 6: промах: ни броска зоны, ни урона. Бросок зоны ТОЛЬКО на попадании держит генератор в ногу с оригиналом.
         if !hit {
             bullets.push(BulletResolved {
                 roll,
@@ -477,16 +363,10 @@ pub fn resolve_pull(
             continue;
         }
 
-        // Step 7: hit.
-        // 7a: WHERE it landed. The zone is a second, independent draw (`sub_584AF0`) and it happens
-        // only once a hit is established -- so a miss must never consume it, or the generator parts
-        // company with the original's from the next shot on.
+        // Шаг 7: попадание. 7a: ГДЕ попало: зона — второй независимый бросок (`sub_584AF0`) и только при установленном попадании; промах не должен его тратить, иначе генератор расходится с оригиналом со следующего выстрела.
         let zone = hit_zone::roll_zone(rng);
 
-        // 7b: the damage block -- THREE slots, built from the weapon AND the cartridge, each scaled
-        // by armour and range and then applied through its own type. `damage::apply_block`'s doc
-        // carries the asymmetry between slot 1 and the other two. Rebuilt per bullet: this is the
-        // half of the burst the port used to skip.
+        // 7b: блок урона: ТРИ слота из оружия И патрона, каждый масштабируется бронёй и дальностью и применяется по своему типу (асимметрию слота 1 и двух других несёт `damage::apply_block`). Пересобирается на пулю: это половина очереди, которую порт пропускал.
         let block = damage::apply_block(
             damage::shot_slots(shooter.weapon, shooter.ammo),
             target.armor,
@@ -497,17 +377,13 @@ pub fn resolve_pull(
             target.resistances,
         );
 
-        // 7c: apply what reached the HP pool. Cumulative across the burst -- the second bullet hits
-        // the pool the first one already lowered.
+        // 7c: применить дошедшее до пула HP; накопительно по очереди: вторая пуля бьёт пул, уже сниженный первой.
         health_after.apply_delta(-block.health_lost);
 
-        // 7d: death check. Latches: a later bullet cannot un-kill the body.
+        // 7d: проверка смерти; защёлкивается: поздняя пуля не оживляет тело.
         died |= health_after.is_dead();
 
-        // 7e: hit reaction. The original pushes a state for EVERY surviving target, off the block
-        // total rather than off one slot -- so a hit that took nothing off the pool still plays the
-        // light reaction. Its own gate (bit `0x10` of the damager's flags) is not modelled; see
-        // `damage::apply_block`.
+        // 7e: реакция на удар. Оригинал пушит состояние ДЛЯ КАЖДОЙ выжившей цели, по сумме блока, а не по одному слоту, так что попадание, не снявшее с пула ничего, всё равно играет лёгкую реакцию. Собственный гейт (бит `0x10` флагов damager) не моделируется (`damage::apply_block`).
         let reaction = if died {
             None
         } else {
@@ -541,10 +417,7 @@ mod tests {
     use super::*;
     use crate::logic::items::{DamageType, ItemCommon};
 
-    /// п.12 аудита 2026-09-28: MP-гейт БОЕВОЙ. [ПСК sub_528330] допуск фабрики —
-    /// `ОЗ >= sub_537EF0(режим) || sub_5C3800() != 0` (вне боя): нехватка очков отказывает
-    /// выстрел ТОЛЬКО в бою; вне боя выстрел не спрашивает ОЗ вовсе. Та же пара сравнений —
-    /// готовность реакции `sub_528110` ([ДИЗ 0x5281C9..0x5281D8]).
+    /// MP-гейт БОЕВОЙ. [ПСК sub_528330] допуск фабрики: `ОЗ >= sub_537EF0(режим) || sub_5C3800() != 0` (вне боя): нехватка очков отказывает выстрел ТОЛЬКО в бою; вне боя выстрел не спрашивает ОЗ вовсе. Та же пара сравнений — готовность реакции `sub_528110` ([ДИЗ 0x5281C9..0x5281D8]).
     #[test]
     fn the_move_points_gate_refuses_only_in_combat() {
         let inv = crate::logic::unit_inv::UnitInv {
@@ -638,7 +511,7 @@ mod tests {
         );
     }
 
-    /// The data-driven terms of the shot formula, straight off the shooter's records.
+    /// Данные члены формулы выстрела прямо из записей стрелка.
     fn weapon(max_scatter: i32, basic_accuracy_percent: i32) -> WeaponInfo {
         WeaponInfo {
             common: ItemCommon {
@@ -707,9 +580,7 @@ mod tests {
         }
     }
 
-    /// The falloff slots come off the CARTRIDGE, not off constants. `sub_527930` reads the
-    /// accuracy one at `ammo+0x7C` (`sub_537B50`), the damage one is the additional TYPE code
-    /// travelling to `sub_584750` -- the flame code is 6, shock 2, electric 4.
+    /// Слоты затухания берутся у ПАТРОНА, а не из констант: `sub_527930` читает слот точности на `ammo+0x7C` (`sub_537B50`), слот урона — это код ТИПА дополнительного урона, едущий в `sub_584750` (flame 6, shock 2, electric 4).
     #[test]
     fn the_falloff_terms_come_from_the_cartridge() {
         let flame = cartridge(7, DamageType::Flame);
@@ -722,18 +593,15 @@ mod tests {
         assert_eq!(damage_falloff(Some(&shock)), 2.0);
         assert_eq!(accuracy_falloff(Some(&electric)), 18.0);
         assert_eq!(damage_falloff(Some(&electric)), 4.0);
-        // `none` carries code 0: no damage falloff, and the plain accuracy term.
+        // `none` несёт код 0: затухания урона нет, и обычный член точности.
         let plain = cartridge(5, DamageType::None);
         assert_eq!(damage_falloff(Some(&plain)), 0.0);
-        // The original cannot reach the no-cartridge case (`sub_528330` refuses first); the
-        // neutral pair only keeps the formula meaningful.
+        // Оригинал случай без патрона не достигает (`sub_528330` отказывает раньше); нейтральная пара лишь сохраняет формулу осмысленной.
         assert_eq!(accuracy_falloff(None), NO_AMMO_ACCURACY_FALLOFF);
         assert_eq!(damage_falloff(None), 0.0);
     }
 
-    /// The cone is the weapon's own `max_scatter` column -- `sub_527930`'s `movss xmm0,
-    /// [eax+0x98]` -- NOT a port constant. A shot whose weapon carries the shipped range of
-    /// cones must not be priced as if the cone were one degree wide.
+    /// Конус — собственная колонка оружия `max_scatter` (`movss xmm0, [eax+0x98]` в `sub_527930`), а НЕ константа порта: выстрел оружием с данным диапазоном конусов не должен оцениваться, будто конус в один градус.
     #[test]
     fn the_resolver_prices_accuracy_with_the_weapons_own_cone_and_cartridge_falloff() {
         let inv = crate::logic::unit_inv::UnitInv {
@@ -776,8 +644,7 @@ mod tests {
         };
         let distance = 10.0;
 
-        // Same marksman, same range: a one-degree cone short-circuits to 100, the weapon's own
-        // 14 degrees (the shipped `k16` value) put the target far outside the gate.
+        // Тот же стрелок и дальность: конус в один градус замыкается на 100, собственные 14 градусов оружия (`k16` в данных) выводят цель далеко за гейт.
         let mut narrow = weapon(1, 72);
         narrow.max_scatter = 1;
         let wide = weapon(14, 72);

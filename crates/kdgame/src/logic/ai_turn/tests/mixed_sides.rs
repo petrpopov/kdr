@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// Every one of the five new behaviours must end the side's turn on its own. This is the check
-/// that would have caught the `thinkWeaponSearch` trap, and it is cheap.
+/// Каждое из пяти новых поведений должно само кончать ход стороны: проверка, которая поймала бы ловушку `thinkWeaponSearch`, и дешёвая.
 #[test]
 fn every_new_civilian_class_plays_its_turn_out() {
     let behaviours = [
@@ -35,12 +34,7 @@ fn every_new_civilian_class_plays_its_turn_out() {
     }
 }
 
-// Входы мира
-
-/// Приёмка спеки: безоружный враг рядом с лежащим оружием идёт в
-/// `thinkWeaponSearch` -> `thinkWeaponTake` (клетка предмета паркуется на узле),
-/// ходит к ней и на прибытии выполняет `sub_5B8460` — после чего уходит домой
-/// (`Return2Base`), а не крутится на месте.
+/// Безоружный враг рядом с лежащим оружием идёт в `thinkWeaponSearch` -> `thinkWeaponTake` (клетка предмета паркуется на узле), ходит к ней и на прибытии выполняет `sub_5B8460`, после чего уходит домой (`Return2Base`), а не крутится на месте.
 #[test]
 fn an_unarmed_body_walks_to_the_weapon_site_takes_it_and_heads_home() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -83,7 +77,7 @@ fn an_unarmed_body_walks_to_the_weapon_site_takes_it_and_heads_home() {
         "взял (или предмет пропал) — домой, как у тела sub_59F030"
     );
 
-    // Дом задан — Return2Base уводит тело на спавн-клетку (ходьба тем же ходом).
+    // Дом задан: Return2Base уводит тело на спавн-клетку (ходьба тем же ходом).
     side.begin_turn();
     world.spawn_hexes.insert(1, 100);
     world.sensed.entry(1).and_modify(|s| s.at_home = false);
@@ -96,9 +90,7 @@ fn an_unarmed_body_walks_to_the_weapon_site_takes_it_and_heads_home() {
     );
 }
 
-/// `thinkReturn2Base` ходит ДОМОЙ на спавн-клетку, и по прибытии
-/// (`at_home` из мира) узел снимается в `Base` — состояние живёт, а не
-/// сваливается мгновенно, как при прежней константе `at_home == true`.
+/// `thinkReturn2Base` ходит ДОМОЙ на спавн-клетку, и по прибытии (`at_home` из мира) узел снимается в `Base`: состояние живёт, а не сваливается мгновенно, как при константе `at_home == true`.
 #[test]
 fn a_body_with_a_target_gone_walks_home_to_its_spawn_cell() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -107,9 +99,7 @@ fn a_body_with_a_target_gone_walks_home_to_its_spawn_cell() {
     side.tick(&mut world);
     assert_eq!(side.state_of(1), Some(State::Attack));
 
-    // Ход 2: мир снял цель, дом известен — thinkAttack отвечает «врагов нет - на
-    // базу», и ходьба домой начинается В ТОМ ЖЕ ХОДЕ (обработчик строит маршрут
-    // сам, `sub_59E8E0`).
+    // Ход 2: мир снял цель, дом известен: thinkAttack отвечает «врагов нет - на базу», и ходьба домой начинается В ТОМ ЖЕ ХОДЕ (обработчик строит маршрут сам, `sub_59E8E0`).
     side.begin_turn();
     world.sensed.entry(1).and_modify(|s| {
         s.target = None;
@@ -122,7 +112,7 @@ fn a_body_with_a_target_gone_walks_home_to_its_spawn_cell() {
     assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
     assert_eq!(world.walked_to, vec![(1, 77)], "уходит на спавн-клетку");
 
-    // Ход 3: прибытие — at_home = true из мира -> узел в Base.
+    // Ход 3: прибытие: at_home = true из мира -> узел в Base.
     side.begin_turn();
     world.stands_on.insert(1, 77);
     world.sensed.entry(1).and_modify(|s| s.at_home = true);
@@ -130,9 +120,7 @@ fn a_body_with_a_target_gone_walks_home_to_its_spawn_cell() {
     assert_eq!(side.state_of(1), Some(State::Base));
 }
 
-/// Приёмка спеки (§5.3): штурмовой ВСТАЁТ на клетку AssaultHex, а не
-/// подходит вплотную: `firing_cell` даёт победителя, он пишется В ПАРУ CHASE-ПОЛЕЙ
-/// (`+72/+76`, `remembered_enemy`), ходьба — к ПОБЕДИТЕЛЮ, не к цели.
+/// Штурмовой ВСТАЁТ на клетку AssaultHex, а не подходит вплотную: `firing_cell` даёт победителя, он пишется В ПАРУ CHASE-ПОЛЕЙ (`+72/+76`, `remembered_enemy`), ходьба идёт к ПОБЕДИТЕЛЮ, не к цели.
 #[test]
 fn an_assault_body_takes_the_firing_cell_into_its_chase_fields_and_walks_there() {
     let mut world = assault_world(&[1], 9);
@@ -142,8 +130,7 @@ fn an_assault_body_takes_the_firing_cell_into_its_chase_fields_and_walks_there()
     });
     world.firing_cells.insert(1, 42);
     let mut side = AiSide::new(2);
-    // Ход 1: thinkFixed берёт цель (state 2) и тратит ход; ход 2 — первый проход
-    // thinkAttack, в котором `sub_5A5730` выбирает клетку.
+    // Ход 1: thinkFixed берёт цель (state 2) и тратит ход; ход 2 — первый проход thinkAttack, в котором `sub_5A5730` выбирает клетку.
     side.tick(&mut world);
     side.begin_turn();
     let tick = side.tick(&mut world);
@@ -169,8 +156,7 @@ fn an_assault_body_takes_the_firing_cell_into_its_chase_fields_and_walks_there()
     assert_eq!(tick.acted, Some(Act::Reposition { body: 1, target: 9 }));
 }
 
-/// Победитель == своя клетка — ходьбы нет, кадр падает к повороту-выстрелу
-/// тем же проходом («caller падает к триггерам тем же кадром»), клетка в полях.
+/// Победитель == своя клетка: ходьбы нет, кадр падает к повороту-выстрелу тем же проходом («caller падает к триггерам тем же кадром»), клетка в полях.
 #[test]
 fn a_firing_cell_equal_to_the_body_cell_falls_through_to_the_shot() {
     let mut world = assault_world(&[1], 9);
@@ -196,8 +182,7 @@ fn a_firing_cell_equal_to_the_body_cell_falls_through_to_the_shot() {
     );
 }
 
-/// Резерв исчерпан — `firing_cell` отвечает `None`, узел не получает
-/// клетку и кадр падает к выстрелу: прежнее «обычное сближение» штурмовика отменено.
+/// Резерв исчерпан: `firing_cell` отвечает `None`, узел не получает клетку, и кадр падает к выстрелу: прежнее «обычное сближение» штурмового отменено.
 #[test]
 fn no_firing_cell_means_no_chase_write_and_no_walk() {
     let mut world = assault_world(&[1], 9);
@@ -221,10 +206,7 @@ fn no_firing_cell_means_no_chase_write_and_no_walk() {
     assert_eq!(world.fired, vec![(1, 9)]);
 }
 
-// Помощники с побочными эффектами
-
-/// приёмка: раненый с аптечкой лечится — `self_heal` спрашивается в верху
-/// `thinkBase` один раз за ход, и ход после этого честно доигрывается.
+/// Раненый с аптечкой лечится: `self_heal` спрашивается в верху `thinkBase` один раз за ход, и ход после этого доигрывается.
 #[test]
 fn a_wounded_body_at_base_self_heals_once_per_turn() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -240,14 +222,13 @@ fn a_wounded_body_at_base_self_heals_once_per_turn() {
         "лечение не держит ход открытым: тело отходившее"
     );
 
-    // Новый ход — новая попытка лечения (каждый ход, как у движка).
+    // Новый ход: новая попытка лечения (каждый ход, как у движка).
     side.begin_turn();
     side.tick(&mut world);
     assert_eq!(world.healed.len(), 2);
 }
 
-/// Мир не отвечает `weapon_site` — безоружное тело по-прежнему доигрывает
-/// ход (прежняя честная дыра «оружия нигде нет», а не зависание в WeaponSearch).
+/// Мир не отвечает `weapon_site`: безоружное тело по-прежнему доигрывает ход (а не виснет в WeaponSearch).
 #[test]
 fn an_unarmed_body_with_no_weapon_site_gives_the_turn_up() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -263,10 +244,7 @@ fn an_unarmed_body_with_no_weapon_site_gives_the_turn_up() {
     assert!(world.walked_to.is_empty() && world.weapons_taken.is_empty());
 }
 
-// PatrolEnemyNode как ОТДЕЛЬНЫЙ класс ---------------------------------
-
-/// Приёмка спеки §2.2: патруль ведётся собственной машиной (`Node::Patrol`), а «патрульtech»
-/// остаётся на листе — у техники из трёх состояний нет лечения, сбора и охоты за оружием.
+/// Патруль ведёт собственная машина (`Node::Patrol`), а «патрульtech» остаётся на листе: у техники из трёх состояний нет лечения, сбора и охоты за оружием.
 #[test]
 fn the_patrol_class_gets_its_own_node_and_patroltech_does_not() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -282,8 +260,7 @@ fn the_patrol_class_gets_its_own_node_and_patroltech_does_not() {
         s.tech = true;
     });
     let mut side = AiSide::new(2);
-    // F1.2: полный кадр получает только курсорный ребёнок, поэтому узел тела 2 строится
-    // на ЕГО кадре — втором.
+    // Полный кадр получает только курсорный ребёнок, поэтому узел тела 2 строится на ЕГО кадре, втором.
     side.tick(&mut world);
     side.tick(&mut world);
     assert!(
@@ -296,9 +273,7 @@ fn the_patrol_class_gets_its_own_node_and_patroltech_does_not() {
     );
 }
 
-/// Приёмка спеки §2.2 state 5: раненый союзник (<50% HP) с аптечкой в запасе — тело идёт к
-/// нему и лечит (`sub_5B4490(healer, patient)`); повторный вызов не лечит дважды — пациент
-/// снят, узел в thinkPatrol. Здесь же проверка заказа: пациент живёт НА УЗЛЕ (+56).
+/// Раненый союзник (<50% HP) с аптечкой в запасе: тело идёт к нему и лечит (`sub_5B4490(healer, patient)`); повторный вызов не лечит дважды: пациент снят, узел в thinkPatrol. Пациент живёт НА УЗЛЕ (+56).
 #[test]
 fn a_wounded_ally_gets_the_patrol_medic_and_one_cure_only() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -351,10 +326,7 @@ fn a_wounded_ally_gets_the_patrol_medic_and_one_cure_only() {
     assert!(world.cures.len() == 1, "повторного лечения нет");
 }
 
-/// хвост: событие 3 (смерть, `sub_518BC0` → подписчики Patrol/Assault).
-/// Patrol-половина `sub_59FA50`: пациент `+56` умер — поле снято ДО машины, даже если
-/// мир в том же кадре всё ещё называет его раненым: `thinkCure` не держит Cure и
-/// мёртвого не лечит.
+/// Событие 3 (смерть, `sub_518BC0` → подписчики Patrol/Assault), patrol-половина `sub_59FA50`: пациент `+56` умер: поле снято ДО машины, даже если мир в том же кадре всё ещё называет его раненым: `thinkCure` не держит Cure и мёртвого не лечит.
 #[test]
 fn a_dead_patient_is_forgotten_by_the_death_event_even_if_the_world_still_names_him() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -378,8 +350,7 @@ fn a_dead_patient_is_forgotten_by_the_death_event_even_if_the_world_still_names_
         "|P|thinkCure"
     );
 
-    // Тело 7 выбыло: событие 3 снимает пациента, узел падает в thinkPatrol — хотя
-    // `wounded_ally` всё ещё отвечает 7 и аптечка в запасе есть.
+    // Тело 7 выбыло: событие 3 снимает пациента, узел падает в thinkPatrol, хотя `wounded_ally` всё ещё отвечает 7 и аптечка в запасе есть.
     world.gone_bodies.insert(7);
     side.tick(&mut world);
     assert_eq!(
@@ -390,8 +361,7 @@ fn a_dead_patient_is_forgotten_by_the_death_event_even_if_the_world_still_names_
     assert!(world.cures.is_empty(), "мёртвого не лечат");
 }
 
-/// хвост: assault-половина события 3 (`sub_5A4650`) спрашивается у мира в каждом
-/// кадре тика штурмового узла — «репортёр доклада умер? снимай доклад».
+/// Assault-половина события 3 (`sub_5A4650`) спрашивается у мира в каждом кадре тика штурмового узла: «репортёр доклада умер? снимай доклад».
 #[test]
 fn the_assault_arm_asks_the_world_to_drop_dead_reporters() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -401,8 +371,7 @@ fn the_assault_arm_asks_the_world_to_drop_dead_reporters() {
     assert_eq!(world.dead_reports, vec![1]);
 }
 
-/// Приёмка спеки §2.2 state 3: предмет классов 35 на земле — точка сбора переписывается
-/// и тело собирает тройню подбора; после точки сбора — thinkPatrol.
+/// Предмет классов 35 на земле: точка сбора переписывается, и тело собирает тройню подбора; после точки сбора thinkPatrol.
 #[test]
 fn the_patrol_collects_the_rally_point_and_returns_to_patrol() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -452,8 +421,7 @@ fn the_patrol_collects_the_rally_point_and_returns_to_patrol() {
     );
 }
 
-/// Приёмка спеки §2.2 state 6: цель скрылась из thinkAttack — не «на базу» (его нет), а
-/// погоня по последней позиции (+80/+84 = +92/+96, state 6).
+/// Цель скрылась из thinkAttack: не «на базу» (его нет), а погоня по последней позиции (+80/+84 = +92/+96, state 6).
 #[test]
 fn a_patrol_that_loses_the_target_chases_where_it_last_saw_him() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -464,14 +432,14 @@ fn a_patrol_that_loses_the_target_chases_where_it_last_saw_him() {
     world.offer_reposition.insert(1);
     let mut side = AiSide::new(2);
 
-    // Кадр 1: «я увидел врага!» -> thinkAttack (и рассылка 22.0 — thinkPatrol'ова ветка).
+    // Кадр 1: «я увидел врага!» -> thinkAttack (и рассылка 22.0: ветка thinkPatrol).
     side.tick(&mut world);
     assert_eq!(
         side.node_of(1).map(|n| n.state()),
         Some(NodeState::Patrol(PatrolState::Attack))
     );
 
-    // Кадр 2: цель скрылась — погоня по последней позиции.
+    // Кадр 2: цель скрылась: погоня по последней позиции.
     world.sensed.entry(1).and_modify(|s| s.target = None);
     let second = side.tick(&mut world);
     assert_eq!(
@@ -490,8 +458,7 @@ fn a_patrol_that_loses_the_target_chases_where_it_last_saw_him() {
     );
 }
 
-/// Приёмка спеки §2.2 (слоты стопа vtable `0x6960B8`): `sub_59FAC0` пишет СЕМЁРКУ, и
-/// `sub_59FB00` отвечает «остановлен» только у пустой активности.
+/// Слоты стопа vtable `0x6960B8`: `sub_59FAC0` пишет СЕМЁРКУ, и `sub_59FB00` отвечает «остановлен» только у пустой активности.
 #[test]
 fn the_patrol_stopped_slot_writes_seven_and_answers_slot_seven() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -506,15 +473,12 @@ fn the_patrol_stopped_slot_writes_seven_and_answers_slot_seven() {
         s.aimed_at_target = false;
     });
     let mut side = AiSide::new(2);
-    // F1.2: узлы строятся на кадрах своих тел.
+    // Узлы строятся на кадрах своих тел.
     side.tick(&mut world);
     side.tick(&mut world);
     assert!(matches!(side.node_of(1), Some(Node::Patrol(_))));
 
-    // Тело покидает сторону: волна F1.3 — reep (`sub_5969D0`) снимает узел с дерева
-    // ЦЕЛИКОМ (см. `a_body_that_leaves_the_side_is_reaped_from_the_tree`); юнит-семантика
-    // слота 8 (`sub_59FAC0` — СЕМЁРКУ, не шестёрку: у патруля 6 занята thinkPursuit)
-    // остаётся в тестах `ai_node`.
+    // Тело покидает сторону: reep (`sub_5969D0`) снимает узел с дерева ЦЕЛИКОМ (`a_body_that_leaves_the_side_is_reaped_from_the_tree`); юнит-семантика слота 8 (`sub_59FAC0` пишет СЕМЁРКУ, не шестёрку: у патруля 6 занята thinkPursuit) остаётся в тестах `ai_node`.
     world.bodies.retain(|&b| b != 1);
     let tick = side.tick(&mut world);
     assert!(side.node_of(1).is_none(), "reep: узла нет");
@@ -522,8 +486,7 @@ fn the_patrol_stopped_slot_writes_seven_and_answers_slot_seven() {
     assert!(tick.done, "снятое тело не держит ход");
 }
 
-/// Приёмка спеки §2.1: безоружный гвардеец у подходящего оружия идёт в 4→5 и поднимает
-/// его, затем возвращается на пост (wave A входы живут).
+/// Безоружный гвардеец у подходящего оружия идёт в 4→5 и поднимает его, затем возвращается на пост.
 #[test]
 fn an_unarmed_guard_walks_to_a_dropped_weapon_picks_it_up_and_returns() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -544,7 +507,7 @@ fn an_unarmed_guard_walks_to_a_dropped_weapon_picks_it_up_and_returns() {
     assert_eq!(first.acted, Some(Act::Patrol { body: 1 }));
     assert_eq!(world.walked_to, vec![(1, 400)]);
 
-    // 5: прибытие — полный хвост `sub_5B8460`, затем Return2Base («взял, домой»).
+    // 5: прибытие: полный хвост `sub_5B8460`, затем Return2Base («взял, домой»).
     world.stands_on.insert(1, 400);
     let second = side.tick(&mut world);
     assert_eq!(
@@ -562,11 +525,7 @@ fn an_unarmed_guard_walks_to_a_dropped_weapon_picks_it_up_and_returns() {
     assert_eq!(world.walked_to, vec![(1, HOME_HEX)], "домой = спавн-клетка");
 }
 
-// интеграционная приёмка ----------------------------------------------
-
-/// Приёмка спеки (интеграционная): ПОЛНЫЙ ход смешанной ИИ-стороны — гвардия, патруль,
-/// штурмовик, patroltech, безоружный — доигрывается без предохранителя
-/// («this is a bug» не срабатывает), и каждый класс рапортует узнаваемо.
+/// Интеграционная приёмка: ПОЛНЫЙ ход смешанной ИИ-стороны (гвардия, патруль, штурмовик, patroltech, безоружный) доигрывается без предохранителя («this is a bug» не срабатывает), и каждый класс рапортует узнаваемо.
 #[test]
 fn a_mixed_side_plays_out_its_whole_turn_without_the_fuse() {
     let mut world = FakeWorld::armed_and_aimed(&[1, 2, 3, 4, 5], 9);
@@ -591,7 +550,7 @@ fn a_mixed_side_plays_out_its_whole_turn_without_the_fuse() {
         s.patrols = true;
         s.tech = true;
     });
-    // 5 — безоружный: мир молчит об оружии — честно доигрывает.
+    // 5 — безоружный: мир молчит об оружии, честно доигрывает.
     world.sensed.entry(5).and_modify(|s| {
         s.target = None;
         s.aimed_at_target = false;
@@ -599,8 +558,7 @@ fn a_mixed_side_plays_out_its_whole_turn_without_the_fuse() {
     });
     let mut side = AiSide::new(2);
 
-    // Три хода: штурмовик по прочитанному телу thinkFixed тратит кадр обнаружения на
-    // вход в thinkAttack (фаза 3), а стреляет со следующего хода — как в оригинале.
+    // Три хода: штурмовик по прочитанному телу thinkFixed тратит кадр обнаружения на вход в thinkAttack (фаза 3), а стреляет со следующего хода, как в оригинале.
     for _ in 0..3 {
         side.begin_turn();
         let mut frames = 0;
@@ -628,11 +586,7 @@ fn a_mixed_side_plays_out_its_whole_turn_without_the_fuse() {
     );
 }
 
-// техника --------------------------------------------------------------
-
-/// Приёмка спеки §2.4: FixedTech state 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: после боя
-/// машина доворачивается на КУРС расстановки (`sub_5AE170(.., 0x87)`), а не идёт на
-/// клетку. Прежняя проводка (at_home=true) сваливала Return2Base в Base мгновенно.
+/// FixedTech state 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: после боя машина доворачивается на КУРС расстановки (`sub_5AE170(.., 0x87)`), а не идёт на клетку; прежняя проводка (at_home=true) сваливала Return2Base в Base мгновенно.
 #[test]
 fn a_fixedtech_returns_to_its_original_heading_not_to_a_cell() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -658,19 +612,17 @@ fn a_fixedtech_returns_to_its_original_heading_not_to_a_cell() {
     assert_eq!(world.heading_turns, vec![(1, 1.0)]);
     assert!(world.wandered.is_empty(), "техника не ходит");
 
-    // Фейк повернул тело (`at_spawn_heading = true`): следующий проход — Base.
+    // Фейк повернул тело (`at_spawn_heading = true`): следующий проход Base.
     side.begin_turn();
     side.tick(&mut world);
     assert_eq!(side.state_of(1), Some(State::Base));
 }
 
-/// Приёмка спеки §2.6 state 0: AssaultTech в ожидании НЕ делает патрульный шаг
-/// без цели или сигнала (отличие от PatrolTech), и не охотится за оружием.
+/// AssaultTech в ожидании НЕ делает патрульный шаг без цели или сигнала (отличие от PatrolTech) и не охотится за оружием.
 #[test]
 fn an_assaulttech_standby_never_patrol_steps() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
-    // В сцене `assaulttech` читается `assault: true` (свой класс), а НЕ `patrols: true`
-    // (та — у Patrol/PatrolTech): очередь «if assault { AssaultNode }» в тике решает.
+    // В сцене `assaulttech` читается `assault: true` (свой класс), а НЕ `patrols: true` (она у Patrol/PatrolTech): решает очередь «if assault { AssaultNode }» в тике.
     world.sensed.entry(1).and_modify(|s| {
         s.target = None;
         s.aimed_at_target = false;
@@ -695,8 +647,7 @@ fn an_assaulttech_standby_never_patrol_steps() {
     );
 }
 
-/// Приёмка спеки §2.5: PatrolTech патрулирует (точка всегда проходимая) и в атаке
-/// выбирает клетку WalkingTech-компаратором.
+/// PatrolTech патрулирует (точка всегда проходимая) и в атаке выбирает клетку WalkingTech-компаратором.
 #[test]
 fn a_patroltech_walks_its_patrol_and_picks_cells_like_a_walker() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -712,7 +663,7 @@ fn a_patroltech_walks_its_patrol_and_picks_cells_like_a_walker() {
     assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
     assert_eq!(world.walked_to, vec![(1, 42)]);
 
-    // В бою — WalkingTech (`sub_5B31C0`).
+    // В бою: WalkingTech (`sub_5B31C0`).
     world.sensed.entry(1).and_modify(|s| {
         s.target = Some(9);
         s.target_in_weapon_range = false;

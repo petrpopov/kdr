@@ -1,7 +1,6 @@
-//! Turning a [`ThingScript`] into concrete items, and filling a level's containers/terminals
-//! with them.
+//! Превращение [`ThingScript`] в конкретные предметы и наполнение ими контейнеров и терминалов уровня.
 //!
-//! This is the last link in the chain the other `logic` modules already built:
+//! Последнее звено цепи, которую уже построили другие модули `logic`:
 //!
 //! ```text
 //! LevelObject.storage/database (params.rs)
@@ -10,25 +9,13 @@
 //!             -> one ItemInstance per call -- resolved against ItemTables (items.rs)
 //! ```
 //!
-//! Resolution reads the table the *call itself* names, not [`ItemTables::kind_of`]: a script says
-//! `grenade(fiery_grenade)` or `ammo(fiery_grenade)`, and each of those already knows which of the
-//! two tables `fiery_grenade` lives in for that call. Measured over the whole `item_sets.txt`
-//! corpus (278 non-key/money/info calls), resolving this way has exactly two misses —
-//! `weapon(henric_specialist)` and `weapon(hustav44)`, the same authoring slips
-//! [`super::item_sets`] and the item-table gate already document — and zero misses on any other
-//! call, including every `weapon(name, ammo, …)` ammo argument.
+//! Разрешение читает таблицу, которую называет *сам вызов*, а не [`ItemTables::kind_of`]: скрипт говорит `grenade(fiery_grenade)` или `ammo(fiery_grenade)`, и каждый из них уже знает, в какой из двух таблиц лежит `fiery_grenade` для этого вызова. По всему корпусу `item_sets.txt` (278 вызовов кроме key/money/info) так получается ровно два промаха:
+//! `weapon(henric_specialist)` и `weapon(hustav44)`, те же ошибки авторства, что документируют [`super::item_sets`] и проверка таблиц предметов, и ни одного на других вызовах, включая каждый аргумент патрона `weapon(name, ammo, …)`.
 //!
-//! `implant`/`camera`/`shield`/`scanner`/`medikit` all resolve into `equipment.txt`: the table has
-//! no separate columns for them, only a shared `equipment_type` field, so there is nothing for a
-//! reader here to invent by splitting it further.
+//! `implant`/`camera`/`shield`/`scanner`/`medikit` все разрешаются в `equipment.txt`: у таблицы нет отдельных колонок под них, только общее поле `equipment_type`, и делить дальше нечем.
 //!
-//! **No randomness.** Every quantity a script can carry (`money(N)`, `ammo(name, N)`,
-//! `weapon(name, ammo, N)`, `medikit(name, N)`) is a literal integer in the shipped
-//! `item_sets.txt`, `storage=` and `database=` text — measured by scanning every content column
-//! and every shipped `storage=`/`database=` property for a numeric range (`\d+\s*-\s*\d+`) or a
-//! probability/`rand`/`chance` keyword; none appear. [`ThingScript`] itself has no syntax for a
-//! range or a percentage. There is therefore no seed to thread through this module: instantiation
-//! is a pure function of the script and the tables.
+//! **Случайности нет.** Каждое количество в скрипте (`money(N)`, `ammo(name, N)`, `weapon(name, ammo, N)`, `medikit(name, N)`) — литеральное целое в поставляемых `item_sets.txt`, `storage=` и `database=`: проверено сканом каждой колонки содержимого и каждого `storage=`/`database=` на числовой диапазон (`\d+\s*-\s*\d+`)
+//! и слова вероятности/`rand`/`chance`, ни одного. У [`ThingScript`] нет синтаксиса для диапазона или процента. Поэтому зерно через модуль пробрасывать не надо: инстанцирование — чистая функция скрипта и таблиц.
 
 use super::item_sets::ItemSets;
 use super::items::{AmmoInfo, ArmorInfo, EquipmentInfo, GrenadeInfo, ItemTables, WeaponInfo};
@@ -36,27 +23,22 @@ use super::objects::LevelObject;
 use super::things::{InfoCategory, ThingScript, ThingSpec};
 use std::collections::BTreeMap;
 
-/// One concrete item or encyclopedia record a script produced, with its table record resolved.
+/// Один конкретный предмет или запись энциклопедии, что дал скрипт, с разрешённой записью таблицы.
 ///
-/// Mirrors [`ThingSpec`] one-for-one, except a call's `name` has become the `&ItemTables` record
-/// it named — a consumer never needs to look the name up again, and can't accidentally look it up
-/// in the wrong table (see the module docs on `fiery_grenade`).
+/// Зеркалит [`ThingSpec`] один в один, кроме `name` вызова, ставшего записью `&ItemTables`, которую он назвал: потребителю не нужно искать имя снова, и он не найдёт его случайно не в той таблице (док модуля про `fiery_grenade`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum ItemInstance<'a> {
-    /// `key(name)` — a door key or pass. No table backs a key: [`ItemTables`] has none, and the
-    /// item-table gate (`every_item_an_item_set_hands_out_resolves_to_a_typed_record`) excludes
-    /// keys from resolution for the same reason. The name is everything there is.
+    /// `key(name)`: дверной ключ или пропуск. Таблицы для ключа нет: у [`ItemTables`] её нет, а проверка таблиц предметов (`every_item_an_item_set_hands_out_resolves_to_a_typed_record`) исключает ключи из разрешения по той же причине. Имя — всё, что есть.
     Key(String),
-    /// `money(amount)` / bare `money()`.
+    /// `money(amount)` / голое `money()`.
     Money(Option<i32>),
     Implant(&'a EquipmentInfo),
     Camera(&'a EquipmentInfo),
     Shield(&'a EquipmentInfo),
-    /// `weapon(name)`, optionally pre-loaded with an ammo record and a round count.
+    /// `weapon(name)`, при желании заряженное записью патрона и числом патронов.
     Weapon {
         weapon: &'a WeaponInfo,
-        /// `None` when the script gave no ammo argument, or (a path no shipped script takes) when
-        /// the name given does not resolve — see [`UnresolvedItem`].
+        /// `None`, когда скрипт не дал аргумента патрона или (путь, которым не идёт ни один поставляемый скрипт) названное имя не разрешается ([`UnresolvedItem`]).
         ammo: Option<&'a AmmoInfo>,
         rounds: Option<i32>,
     },
@@ -71,42 +53,34 @@ pub enum ItemInstance<'a> {
         equipment: &'a EquipmentInfo,
         charge: Option<i32>,
     },
-    /// `info(category, key)` — an encyclopedia record, not a carried item. No table in
-    /// `Scripts/Logic/` backs the key (it is not one of the 18 [`super::tables::LOGIC_TABLES`]),
-    /// so it passes through unresolved by design, not by omission.
+    /// `info(category, key)`: запись энциклопедии, не носимый предмет. Таблица в `Scripts/Logic/` ключ не подкрепляет (это не одна из 18 [`super::tables::LOGIC_TABLES`]), поэтому он идёт нерезолвленным по замыслу, а не по недосмотру.
     Info {
         category: InfoCategory,
         key: String,
     },
 }
 
-/// A script call that named an item no table carries.
+/// Вызов скрипта, назвавший предмет, которого нет ни в одной таблице.
 ///
-/// The shipped corpus has exactly two, both in `weapon(...)` calls: `henric_specialist` and
-/// `hustav44` (see [`super::item_sets`]'s module docs). Kept rather than dropped, the same
-/// discipline [`super::item_sets::ItemSetDiagnostic`] applies one link up the chain.
+/// В поставляемом корпусе ровно два, оба в `weapon(...)`: `henric_specialist` и `hustav44` (док [`super::item_sets`]). Оставлены, а не выброшены: та же дисциплина, что [`super::item_sets::ItemSetDiagnostic`] применяет звеном выше.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnresolvedItem {
-    /// The `sys_name` no table entry matches.
+    /// `sys_name`, которому не соответствует ни одна запись таблицы.
     pub name: String,
-    /// Which call named it: `"weapon"`, `"ammo"`, `"grenade"`, `"armor"`, `"implant"`,
-    /// `"camera"`, `"shield"`, `"scanner"` or `"medikit"` — the language's own keywords, so a
-    /// diagnostic reads like the script it came from.
+    /// Каким вызовом назван: `"weapon"`, `"ammo"`, `"grenade"`, `"armor"`, `"implant"`, `"camera"`, `"shield"`, `"scanner"` или `"medikit"`: собственные ключевые слова языка, чтобы диагностика читалась как породивший её скрипт.
     pub call: &'static str,
 }
 
-/// What one [`ThingScript`] produced: the items that resolved, and the calls that did not.
+/// Что дал один [`ThingScript`]: предметы, что разрешились, и вызовы, что нет.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Instantiated<'a> {
     pub items: Vec<ItemInstance<'a>>,
     pub unresolved: Vec<UnresolvedItem>,
 }
 
-/// Interpret a parsed script into concrete items.
+/// Интерпретировать разобранный скрипт в конкретные предметы.
 ///
-/// An unresolved call is skipped rather than aborting the rest of the script — the same "keep
-/// going" discipline `ThingScript::parse`'s caller ([`ItemSets::from_table`]) already applies one
-/// level up, and for the same reason: one bad reference should not hide the item next to it.
+/// Неразрешённый вызов пропускается, а не обрывает остаток скрипта: та же дисциплина «идти дальше», что применяет вызывающий `ThingScript::parse` ([`ItemSets::from_table`]) звеном выше, и по той же причине: одна плохая ссылка не должна прятать соседний предмет.
 #[must_use]
 pub fn instantiate<'a>(script: &ThingScript, tables: &'a ItemTables) -> Instantiated<'a> {
     let mut items = Vec::new();
@@ -145,12 +119,8 @@ pub fn instantiate<'a>(script: &ThingScript, tables: &'a ItemTables) -> Instanti
                 if let Some(equipment) =
                     resolve(&tables.equipment, name, "medikit", &mut unresolved)
                 {
-                    // Вызов без числа (`medikit(advanced_medikit)` в `set_backpack`)
-                    // садит аптечку ПОЛНОЙ — зарядом записи. [ДИЗ] сам парсер `sub_53D7B0`
-                    // передаёт приёмнику 0 при отсутствии числа, и «полная» аптечка на скрине
-                    // владельца — это ёмкость `charge`-колонки, которой недостающее число
-                    // восполняется; явное число (`medikit(advanced_medikit, 500)`) остаётся как
-                    // есть. `ammo(...)` в шипнутых скриптах всегда с числом — ей фолбэк не нужен.
+                    // Вызов без числа (`medikit(advanced_medikit)` в `set_backpack`) садит аптечку ПОЛНОЙ: зарядом записи. [ДИЗ] сам парсер `sub_53D7B0` передаёт приёмнику 0 при отсутствии числа, а «полная» аптечка на скрине владельца — ёмкость колонки `charge`, которой недостающее число восполняется;
+                    // явное число (`medikit(advanced_medikit, 500)`) остаётся как есть. `ammo(...)` в поставляемых скриптах всегда с числом, ей фолбэк не нужен.
                     items.push(ItemInstance::Medikit {
                         equipment,
                         charge: charge.or(equipment.charge),
@@ -177,10 +147,7 @@ pub fn instantiate<'a>(script: &ThingScript, tables: &'a ItemTables) -> Instanti
             }
             ThingSpec::Weapon { name, ammo, rounds } => {
                 if let Some(weapon) = resolve(&tables.weapons, name, "weapon", &mut unresolved) {
-                    // The ammo argument is a second, independent reference: a weapon that exists
-                    // with unloadable ammo should still be handed out empty, not disappear along
-                    // with the ammo name. No shipped script exercises this (measured: zero misses
-                    // on every weapon's ammo argument), so this arm is defensive, not fitted data.
+                    // Аргумент патрона — вторая независимая ссылка: оружие, которое есть, с незагружаемым патроном, должно выдаться пустым, а не исчезнуть вместе с именем патрона. Ни один поставляемый скрипт этого не делает (ноль промахов по каждому аргументу патрона), так что ветка защитная, не подогнана под данные.
                     let resolved_ammo = ammo.as_ref().and_then(|name| {
                         resolve(&tables.ammunition, name, "ammo", &mut unresolved)
                     });
@@ -216,29 +183,20 @@ fn resolve<'a, T>(
     found
 }
 
-/// What a `storage=`/`database=` property's `items(...)` reference resolved to.
+/// Во что разрешилась ссылка `items(...)` свойства `storage=`/`database=`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ContainerContents<'a> {
-    /// `items(<name>)` named a set that parsed; here is what interpreting it produced.
+    /// `items(<name>)` назвал набор, который разобрался; вот что дала его интерпретация.
     Filled(Instantiated<'a>),
-    /// No `items(...)` at all. 27 shipped `storage=`/`database=` properties are like this corpus
-    /// wide (empty containers written as `weight(100)` alone, and shipped typos such as
-    /// `itemg(...)` that never match the `items` key — see [`super::params`]); this is not an
-    /// error, it is the property's own value.
+    /// Вовсе нет `items(...)`. Таких 27 поставляемых свойств `storage=`/`database=` по всему корпусу (пустые контейнеры одним `weight(100)` и поставляемые опечатки вроде `itemg(...)`, не совпадающие с ключом `items`, [`super::params`]); не ошибка, а собственное значение свойства.
     Empty,
-    /// `items(<name>)` names a set absent from `item_sets.txt` altogether. No shipped container or
-    /// terminal does this (measured corpus-wide); kept as a distinct outcome from
-    /// [`ContainerContents::UnparsedSet`] so a future data change reports *which* kind of miss it
-    /// is.
+    /// `items(<name>)` называет набор, которого в `item_sets.txt` нет вовсе. Ни один поставляемый контейнер или терминал так не делает (проверено по корпусу); отдельный исход от [`ContainerContents::UnparsedSet`], чтобы будущее изменение данных сообщило, *какой* именно промах.
     UnknownSet(String),
-    /// `items(<name>)` names a set that exists but is one of the two the original itself cannot
-    /// parse (`set_body`, `set_knee_left` — see [`super::item_sets`]). No shipped container or
-    /// terminal references either (measured corpus-wide); both belong only to the player's
-    /// starting kit.
+    /// `items(<name>)` называет набор, который есть, но один из двух, которые сам оригинал разобрать не может (`set_body`, `set_knee_left`, [`super::item_sets`]). Ни один поставляемый контейнер или терминал их не называет (корпус); оба принадлежат только стартовому набору игрока.
     UnparsedSet(String),
 }
 
-/// Resolve one `items(<name>)` reference, the shared tail of both `storage=` and `database=`.
+/// Разрешить одну ссылку `items(<name>)`: общий хвост `storage=` и `database=`.
 #[must_use]
 pub fn fill<'a>(
     items_name: &str,
@@ -257,11 +215,9 @@ pub fn fill<'a>(
     ContainerContents::UnknownSet(items_name.to_owned())
 }
 
-/// Resolve a placed object's `storage=`/`database=` contents, whichever it carries.
+/// Разрешить содержимое размещённого объекта, `storage=` или `database=`, что есть.
 ///
-/// `None` when the object has neither property. The shipped corpus never sets both on the same
-/// object (measured across all 32 maps), so `storage` is tried first purely as a tie-break that
-/// never actually breaks a tie.
+/// `None`, когда нет ни одного. Поставляемый корпус не ставит оба на один объект (все 32 карты), так что `storage` пробуется первым лишь как тай-брейк, который ничью не разбивает.
 #[must_use]
 pub fn fill_object<'a>(
     object: &LevelObject,
@@ -347,9 +303,7 @@ mod tests {
                 hit_effect: String::new(),
             },
         );
-        // A grenade AND an ammunition record sharing a name, exactly like the shipped
-        // `fiery_grenade`, so the designated-table rule is exercised by a fixture, not only by
-        // trusting the corpus not to change.
+        // Граната И патрон под одним именем, как поставляемый `fiery_grenade`: правило назначенной таблицы упражняется фикстурой, а не только верой, что корпус не изменится.
         tables.grenades.insert(
             "fiery_grenade".to_owned(),
             GrenadeInfo {
@@ -407,8 +361,7 @@ mod tests {
                 effects_visuals: String::new(),
             },
         );
-        // Вторая медикитная запись — с НЕнулевой `charge`, как у шипнутого
-        // `advanced_medikit` (45), чтобы падёж «число в вызове не задано» был виден.
+        // Вторая запись аптечки с НЕнулевой `charge`, как у поставляемого `advanced_medikit` (45), чтобы падёж «число в вызове не задано» был виден.
         tables.equipment.insert(
             "advanced_medikit".to_owned(),
             EquipmentInfo {
@@ -449,9 +402,7 @@ mod tests {
 
     #[test]
     fn grenade_and_ammo_calls_read_the_table_the_call_named_not_the_first_match() {
-        // fiery_grenade sits in both tables; ItemTables::kind_of would report it as Ammo (table
-        // order: weapon, ammo, armor, equipment, grenade), but a `grenade(...)` call must resolve
-        // to the GRENADE record and an `ammo(...)` call to the AMMO record.
+        // `fiery_grenade` лежит в обеих таблицах; `ItemTables::kind_of` назвал бы его Ammo (порядок таблиц: weapon, ammo, armor, equipment, grenade), но вызов `grenade(...)` обязан разрешиться в запись ГРАНАТЫ, а `ammo(...)` в запись ПАТРОНА.
         let tables = tables();
         let script = ThingScript::parse("grenade(fiery_grenade) ammo(fiery_grenade, 5)").unwrap();
         let result = instantiate(&script, &tables);
@@ -468,15 +419,10 @@ mod tests {
         );
     }
 
-    /// Вызов `medikit(...)` БЕЗ числа — полный заряд записи, С числом — ровно это
-    /// число.
+    /// `medikit(...)` БЕЗ числа даёт полный заряд записи, С числом ровно это число.
     ///
-    /// В `item_sets.txt` рядом живут оба написания: `set_backpack`/`set_medic` дают
-    /// `medikit(advanced_medikit, 500) medikit(advanced_medikit)`. [ДИЗ] парсер `sub_53D7B0`
-    /// при отсутствии числа передаёт приёмнику 0, но в оригинале аптечка из второй записи
-    /// садится в инвентарь ПОЛНОЙ (скрин владельца 07.09): недостающее число восполняется
-    /// `charge`-колонкой записи (у шипнутого `advanced_medikit` это 45 — тот же пул, который
-    /// [`super::treatment::treat`] тратит), а явное число остаётся как есть (500).
+    /// В `item_sets.txt` рядом живут оба написания: `set_backpack`/`set_medic` дают `medikit(advanced_medikit, 500) medikit(advanced_medikit)`. [ДИЗ] парсер `sub_53D7B0` при отсутствии числа передаёт приёмнику 0, но в оригинале аптечка из второй записи садится в инвентарь ПОЛНОЙ (скрин владельца 07.09):
+    /// недостающее число восполняется колонкой `charge` (у поставляемого `advanced_medikit` 45, тот же пул, который тратит [`super::treatment::treat`]), а явное остаётся как есть (500).
     #[test]
     fn a_medikit_call_without_a_number_falls_back_to_the_records_full_charge() {
         let tables = tables();
@@ -502,8 +448,7 @@ mod tests {
 
     #[test]
     fn an_unresolvable_weapon_name_is_a_diagnostic_not_a_silent_drop() {
-        // The shipped shape of the henric_specialist/hustav44 authoring slip: the weapon name does
-        // not exist, so the whole call yields nothing but a recorded diagnostic.
+        // Поставляемая форма ошибки авторства henric_specialist/hustav44: оружия с таким именем нет, весь вызов не даёт ничего, кроме записанной диагностики.
         let tables = tables();
         let script = ThingScript::parse("weapon(henric_specialist, small_battery, 80)").unwrap();
         let result = instantiate(&script, &tables);
@@ -519,9 +464,7 @@ mod tests {
 
     #[test]
     fn an_unresolvable_weapon_ammo_still_yields_the_weapon_unloaded() {
-        // No shipped script hits this path (every weapon's ammo argument resolves corpus-wide),
-        // but the weapon itself is still known-good, so it must not disappear along with a bad
-        // ammo reference.
+        // Ни один поставляемый скрипт сюда не попадает (аргумент патрона каждого оружия разрешается по всему корпусу), но само оружие известно, и исчезать вместе с плохой ссылкой на патрон оно не должно.
         let tables = tables();
         let script = ThingScript::parse("weapon(wolf2, no_such_ammo, 5)").unwrap();
         let result = instantiate(&script, &tables);

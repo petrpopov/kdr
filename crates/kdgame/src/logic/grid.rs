@@ -1,8 +1,4 @@
-//! Reader for `Models/<level>.grid` — the tactical hex grid, with movement cost baked in.
-//!
-//! The file is plain CP1251 text and needs no reconstruction of the original's grid builder: the
-//! level editor already solved passability and wrote the answer down. Shape, verified across all
-//! 31 shipped grids:
+//! Читатель `Models/<level>.grid`: тактическая гекс-сетка с зашитой ценой движения. Файл — простой текст CP1251, и перестраивать построитель сетки оригинала не нужно: редактор уровней уже решил проходимость и записал ответ. Форма (проверена на всех 31 сетках):
 //!
 //! ```text
 //! Size:57 77                                     <- width height, in hexes
@@ -24,93 +20,68 @@
 //! SubjName:                                      <- five of these, all empty in the whole corpus
 //! ```
 //!
-//! Measured invariants (all 31 files): the hex count is exactly `width * height`; the property
-//! block count equals `PropsNum`; every block has the same 15 fields in the same order, with
-//! `DynamicManeuverability` appearing twice (once after `HeightObjName`, once after `ManObjName`)
-//! and `SubjName` five times.
+//! Измерено на всех 31 файлах: число гексов ровно `width * height`; число блоков свойств равно `PropsNum`; у каждого блока те же 15 полей в том же порядке, `DynamicManeuverability` дважды (после `HeightObjName` и после `ManObjName`), `SubjName` пять раз.
 //!
-//! **The `width*height` hexes are in X-MAJOR order, not row-major**: file index `n` is
-//! `x * height + y` (all of column 0, top to bottom, then all of column 1, …), NOT `y * width + x`.
-//! See [`Grid::index`] for the measurement this rests on. Topology (which hex neighbours which,
-//! what an edge cost means, hex↔world conversion) lives in [`super::hex`], deliberately kept out of
-//! this reader.
+//! **Гексы идут в порядке X-MAJOR, не по строкам**: индекс файла `n` — `x * height + y` (вся колонка 0 сверху вниз, затем колонка 1, …), а НЕ `y * width + x` ([`Grid::index`], на чём это держится). Топология (какой гекс чей сосед, что значит цена ребра, перевод гекс↔мир) в [`super::hex`], намеренно вне читателя.
 //!
-//! **The trailing number of a hex is an index into the property blocks, and `-1` means "none".**
-//! No hex on any map references an index at or above `PropsNum`. Three maps (`h_house`, `reactor`,
-//! `science`) contain no `-1` at all and instead point their empty space at index 0 — which is
-//! why [`Hex::property`] returns an index rather than a resolved block, and why nothing here
-//! treats "index 0" as special. See [`GridErrorKind::PropertyIndexOutOfRange`].
-//!
-//! `ManObjName`/`HeightObjName` name a `.mllev` object placement by its `Name` property
-//! (`ManObjName:Door4` ↔ `Name=Door4`), which is how a hex knows which door blocks it.
-//! `RegionName` names the spawn zone the `Scripts/Spawn/<level>.txt` tables address.
+//! **Завершающее число гекса — индекс в блоки свойств, `-1` значит «нет».** Ни один гекс ни на одной карте не ссылается на индекс `>= PropsNum`. Три карты (`h_house`, `reactor`, `science`) вовсе без `-1` и указывают пустое место на индекс 0, поэтому [`Hex::property`] возвращает индекс, а не разрешённый блок, и ничто здесь не считает «индекс 0» особым ([`GridErrorKind::PropertyIndexOutOfRange`]).
+//! `ManObjName`/`HeightObjName` называют размещение объекта `.mllev` по его свойству `Name` (`ManObjName:Door4` ↔ `Name=Door4`): так гекс знает, какая дверь его блокирует. `RegionName` называет зону спавна, которую адресуют таблицы `Scripts/Spawn/<level>.txt`.
 
 use mll_core::text::decode_cp1251;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
-/// Directions are stored per hex as six edge costs; this is how many.
+/// Направления хранятся на гекс шестью ценами рёбер; сколько их.
 pub const EDGES: usize = 6;
-/// Every property block carries this many `SubjName` slots (all empty in the shipped corpus).
+/// Каждый блок свойств несёт столько слотов `SubjName` (все пусты в данных).
 pub const SUBJECT_SLOTS: usize = 5;
 
-/// One tactical hex: where it is, what leaving it costs in each direction, and which property
-/// block (if any) applies to it.
+/// Один тактический гекс: где он, что стоит выход в каждую сторону и какой блок свойств к нему относится (если есть).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hex {
-    /// Hex centre in world space, the same space level geometry uses.
+    /// Центр гекса в мировом пространстве, том же, что у геометрии уровня.
     pub center: [f32; 3],
-    /// Movement cost across each of the six edges, `0..=100`. **`0` is free passage, `100` is a
-    /// wall** — measured from the disassembly (`sub_55C3F0`/`sub_55AC80`, a *signed*
-    /// `cmp …, 50h; jge reject`, i.e. an edge is blocked once its cost reaches decimal 80) and from
-    /// the corpus itself (spawn-zone hexes cluster at `0`; every map's outer rim is solid `100`).
-    /// This module only carries the raw numbers; [`super::hex`] is where they get interpreted
-    /// (two DIFFERENT thresholds apply, at two different times — see its module doc). An earlier
-    /// version of this comment, and of `docs/inventory-game-data.md`, claimed the opposite
-    /// (`100` = "normal") — that was backwards.
+    /// Цена движения через каждое из шести рёбер, `0..=100`. **`0` свободный проход, `100` стена**: измерено по дизассемблеру (`sub_55C3F0`/`sub_55AC80`, *знаковое* `cmp …, 50h; jge reject`: ребро блокировано, когда цена достигает десятичных 80) и по самому корпусу (гексы зон спавна кучкуются на `0`, внешняя кромка каждой карты сплошь `100`).
+    /// Модуль несёт только сырые числа; интерпретация в [`super::hex`] (применяются два РАЗНЫХ порога в разное время; см. его док). Прежняя запись этого комментария и `docs/inventory-game-data.md` утверждала обратное (`100` = «нормально»): неверно.
     pub costs: [i32; EDGES],
-    /// Index into [`Grid::properties`], or `None` for the `-1` ("no properties") marker.
+    /// Индекс в [`Grid::properties`] или `None` для маркера `-1` («свойств нет»).
     pub property: Option<usize>,
 }
 
-/// One property block: what sits on the hexes that reference it.
+/// Один блок свойств: что стоит на гексах, которые на него ссылаются.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HexProperty {
-    /// Spawn-zone name addressed by `Scripts/Spawn/<level>.txt`, empty when the block names none.
+    /// Имя зоны спавна, адресуемой `Scripts/Spawn/<level>.txt`; пусто, если блок её не называет.
     pub region_name: String,
-    /// `Joint:0x…` — raw, unread by this port so far.
+    /// `Joint:0x…`: сырой, порт пока не читает.
     pub joint: u32,
-    /// `DynHeight` flag and the object whose height changes with it (a lift floor: `lift1`).
+    /// Флаг `DynHeight` и объект, чья высота меняется вместе с ним (пол лифта: `lift1`).
     pub dynamic_height: bool,
-    /// Lower-cased, like the original: `sub_532750` runs `tolower` over every character of this
-    /// field and of [`Self::maneuver_object_name`] right after reading them, so object lookup is
-    /// case-insensitive by construction.
+    /// В нижнем регистре, как у оригинала: `sub_532750` гонит `tolower` по каждому символу этого поля и [`Self::maneuver_object_name`] сразу после чтения, так что поиск объекта по построению нечувствителен к регистру.
     pub height_object_name: String,
-    /// The `DynamicManeuverability` that follows `HeightObjName`.
+    /// `DynamicManeuverability`, следующий за `HeightObjName`.
     pub height_dynamic_maneuverability: i32,
-    /// `.mllev` object placement (by its `Name` property) that governs passage over these hexes.
-    /// Lower-cased for the same reason as [`Self::height_object_name`].
+    /// Размещение объекта `.mllev` (по его свойству `Name`), которое управляет проходом по этим гексам; в нижнем регистре по той же причине, что [`Self::height_object_name`].
     pub maneuver_object_name: String,
-    /// The `DynamicManeuverability` that follows `ManObjName` — set when the object can open or
-    /// otherwise change what it blocks (a door: `1`).
+    /// `DynamicManeuverability`, следующий за `ManObjName`: ставится, когда объект может открыться или иначе поменять то, что блокирует (дверь: `1`).
     pub maneuver_dynamic_maneuverability: i32,
     pub place_info: u32,
     pub side_name: String,
     pub birth_flags: u32,
-    /// Five `SubjName` slots; empty everywhere in the shipped corpus.
+    /// Пять слотов `SubjName`; пусты везде в данных.
     pub subject_names: [String; SUBJECT_SLOTS],
 }
 
-/// A parsed `.grid` file.
+/// Разобранный файл `.grid`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Grid {
     pub level: String,
     pub width: usize,
     pub height: usize,
-    /// `HexSize` — the grid's hex pitch, `1.0` on every shipped map.
+    /// `HexSize`: шаг гекса сетки, `1.0` на каждой карте.
     pub hex_size: f32,
-    /// `width * height` hexes in file order.
+    /// `width * height` гексов в порядке файла.
     pub hexes: Vec<Hex>,
     pub properties: Vec<HexProperty>,
 }
@@ -118,7 +89,7 @@ pub struct Grid {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GridError {
     pub level: String,
-    /// 1-based physical line, when the fault belongs to one.
+    /// 1-based физическая строка, когда ошибка относится к одной.
     pub line: Option<usize>,
     pub kind: GridErrorKind,
 }
@@ -164,7 +135,7 @@ impl fmt::Display for GridError {
 impl Error for GridError {}
 
 impl Grid {
-    /// Parse one `.grid` file.
+    /// Разобрать один файл `.grid`.
     pub fn parse(level: &str, bytes: &[u8]) -> Result<Self, GridError> {
         Parser {
             level,
@@ -177,52 +148,35 @@ impl Grid {
         .parse()
     }
 
-    /// File index of grid coordinates `(x, y)`, or `None` when either is out of range.
+    /// Индекс файла для координат сетки `(x, y)`, или `None`, когда любая вне диапазона.
     ///
-    /// **The file is X-MAJOR, not row-major**: `n = x * height + y`. Measured directly, not
-    /// assumed — on `h_house.grid` (`Size:57 77`), file record 77 (`{(1.0 0.0 …`) starts a new
-    /// column right after record 76 (`{(0.0 65.8 …`, the LAST hex of column 0), which only makes
-    /// sense if the 77 (`= height`) records of one column all come before the next column starts.
-    /// A previous version of this method (and its doc comment) assumed row-major `y*width+x` and
-    /// was silently wrong on every grid where `width != height`; see the test below for the
-    /// specific 57×77 case and `logic_hex.rs` for the corpus-wide check.
-    ///
-    /// (The ORIGINAL keeps its in-memory copy laid out differently, `index = x + y*width`
-    /// — `sub_532750` — but that only matters to a hypothetical byte-exact replay of the loader's
-    /// own memory, not to this file format, which is all this reader ever sees.)
+    /// **Файл X-MAJOR, не по строкам**: `n = x * height + y`. Измерено прямо, а не предположено: в `h_house.grid` (`Size:57 77`) запись файла 77 (`{(1.0 0.0 …`) начинает новую колонку сразу за записью 76 (`{(0.0 65.8 …`, ПОСЛЕДНИЙ гекс колонки 0), что осмысленно, только если все 77 (`= height`) записей одной колонки идут до начала следующей.
+    /// Прежняя версия метода предполагала `y*width+x` и молча ошибалась на каждой сетке с `width != height` (тест ниже на 57×77 и `logic_hex.rs` на всём корпусе). Оригинал держит копию в памяти иначе, `index = x + y*width` (`sub_532750`), но это важно только для побайтного воспроизведения памяти загрузчика, а не для формата файла.
     #[must_use]
     pub fn index(&self, x: usize, y: usize) -> Option<usize> {
         (x < self.width && y < self.height).then(|| x * self.height + y)
     }
 
-    /// Hex at grid coordinates `(x, y)` — see [`Self::index`] for the file's ordering.
+    /// Гекс по координатам сетки `(x, y)` ([`Self::index`]: порядок файла).
     #[must_use]
     pub fn hex(&self, x: usize, y: usize) -> Option<&Hex> {
         self.index(x, y).map(|at| &self.hexes[at])
     }
 
-    /// Inverse of [`Self::index`]: the grid coordinates of file index `n`. `None` when `n` is past
-    /// the end of [`Self::hexes`] (or, defensively, when `height` is `0` — never shipped, since
-    /// `hexes.len() == width * height` would then be `0` too and no valid `n` could reach here).
+    /// Обратное к [`Self::index`]: координаты сетки индекса файла `n`. `None`, когда `n` за концом [`Self::hexes`] (или защитно при `height` равном `0`, чего в данных нет).
     #[must_use]
     pub fn coords(&self, index: usize) -> Option<(usize, usize)> {
         (self.height != 0 && index < self.hexes.len())
             .then(|| (index / self.height, index % self.height))
     }
 
-    /// Property block a hex points at, if any.
+    /// Блок свойств, на который указывает гекс, если есть.
     #[must_use]
     pub fn property_of(&self, hex: &Hex) -> Option<&HexProperty> {
         hex.property.map(|index| &self.properties[index])
     }
 
-    /// Named spawn zones → the hexes belonging to each, as [`Self::hexes`] FILE INDICES (in file
-    /// order, not sorted by anything spatial). Use [`Self::coords`] on a returned index to recover
-    /// its `(x, y)` — this method's own contract is unchanged by the `Self::hex`/`Self::index`
-    /// x-major fix, since it never went through row/column math in the first place.
-    ///
-    /// A zone name can be carried by SEVERAL property blocks (`h_house` has two `player` blocks),
-    /// so this collects by name rather than assuming one block per zone.
+    /// Именованные зоны спавна → гексы каждой, ИНДЕКСАМИ ФАЙЛА [`Self::hexes`] (в порядке файла, не пространственном); координаты `(x, y)` вернёт [`Self::coords`]. Одно имя зоны могут нести НЕСКОЛЬКО блоков свойств (у `h_house` два блока `player`), поэтому сбор идёт по имени, а не «блок на зону».
     #[must_use]
     pub fn regions(&self) -> BTreeMap<&str, Vec<usize>> {
         let mut regions: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -241,34 +195,18 @@ impl Grid {
         regions
     }
 
-    /// Task D1: the grid coordinates a SCRIPT means when it writes a name instead of a pair of
-    /// numbers — `runz(player,hacker_leave)`, `walkz(max,max_stepaside)`.
+    /// Координаты сетки, которые имеет в виду СКРИПТ, пишущий имя вместо пары чисел: `runz(player,hacker_leave)`, `walkz(max,max_stepaside)`.
     ///
-    /// `[ПСК]` `sub_633720`, `PoL::MovePersonAct`'s own zone resolver, walks the level's cell array
-    /// from `grid[20]` to `grid[24]` in steps of 56 bytes, takes each cell's name out of the
-    /// 48-byte property records (`*(grid+32) + 48 * cell[+16]`), compares it to the act's stored
-    /// string, and on the first match splits the cell's ordinal:
+    /// `[ПСК]` `sub_633720`, собственный резолвер зон `PoL::MovePersonAct`, обходит массив клеток уровня от `grid[20]` до `grid[24]` шагом 56 байт, берёт имя каждой клетки из 48-байтных записей свойств (`*(grid+32) + 48 * cell[+16]`), сравнивает со строкой акта и на первом совпадении расщепляет порядковый номер клетки:
     ///
     /// ```text
     /// v9 = (cell - begin);  a2[1] = v9 / 56 / width;  *a2 = v9 / 56 % width;
     /// ```
     ///
-    /// so `y = index / width`, `x = index % width` — the array the original scans is laid out
-    /// `x + y*width` (`[ПСК]` `sub_532750`'s reader loop stores each record at
-    /// `base + 56 * (v23 + v141 * width)` with `v23` the OUTER index over `width` and `v141` the
-    /// inner one over `height`). ⇒ **the first match is the one with the smallest `y`, and among
-    /// those the smallest `x`.**
+    /// то есть `y = index / width`, `x = index % width`: массив, который сканирует оригинал, лежит `x + y*width` (`[ПСК]` цикл чтения `sub_532750` кладёт каждую запись по `base + 56 * (v23 + v141 * width)`, `v23` внешний индекс по `width`, `v141` внутренний по `height`). **Первое совпадение — с наименьшим `y`, среди них с наименьшим `x`.**
     ///
-    /// ⚠️ **That is NOT the order this file is written in.** The `.grid` FILE is x-major — record
-    /// `n` is `(x, y) = (n / height, n % height)` ([`Self::index`]) — so scanning
-    /// [`Self::hexes`] in its own order and taking the first hit would answer a different cell of
-    /// the same zone whenever the zone spans more than one column. `[ДАН]` measured on
-    /// `h_house.grid`: `hacker_leave` covers two cells and both orders agree, `cyberspider` covers
-    /// 22 and they do not. This walks the ORIGINAL's order, row by row.
-    ///
-    /// The comparison is exact and case-sensitive, as `char_traits<char>::compare` after an equal
-    /// `size()` is; `None` is the original's own "name not found" (`return 0`), on which the act
-    /// finishes without moving anybody and without a diagnostic.
+    /// ФАЙЛ `.grid` пишется НЕ в этом порядке: он x-major (запись `n` — `(x, y) = (n / height, n % height)`, [`Self::index`]), так что обход [`Self::hexes`] в своём порядке с первым попаданием ответил бы другой клеткой той же зоны, когда зона занимает больше одной колонки. `[ДАН]` на `h_house.grid`: `hacker_leave` покрывает две клетки и порядки согласны, `cyberspider` покрывает 22, и они расходятся.
+    /// Здесь идёт порядок ОРИГИНАЛА, строка за строкой. Сравнение точное и с учётом регистра, как `char_traits<char>::compare` после равного `size()`; `None` — собственное «имя не найдено» оригинала (`return 0`), на котором акт кончается, никого не двигая и без диагностики.
     #[must_use]
     pub fn named_cell(&self, name: &str) -> Option<(usize, usize)> {
         (0..self.height).find_map(|y| {
@@ -312,8 +250,7 @@ impl Parser<'_> {
             hexes,
             properties,
         };
-        // Resolve after both halves are read: an index is only meaningful against the real block
-        // count, and an out-of-range one is a hard error rather than a silently dropped hex.
+        // Разрешение после чтения обеих половин: индекс осмыслен только против настоящего числа блоков, а вне диапазона — жёсткая ошибка, а не молча потерянный гекс.
         for (at, hex) in grid.hexes.iter_mut().enumerate() {
             let raw = hex.property.map_or(-1, |value| value as i32);
             if raw < 0 {
@@ -386,7 +323,7 @@ impl Parser<'_> {
             })
     }
 
-    /// Reads `{(x y z) (c0 … c5) p}` lines until something else appears.
+    /// Читает строки `{(x y z) (c0 … c5) p}`, пока не появится что-то другое.
     fn hexes(&mut self) -> Result<Vec<Hex>, GridError> {
         let mut hexes = Vec::new();
         while self
@@ -443,7 +380,7 @@ impl Parser<'_> {
         Ok(Hex {
             center,
             costs: edge_costs,
-            // Stashed as-is; `parse` resolves it against the real block count below.
+            // Хранится как есть; `parse` разрешает против настоящего числа блоков ниже.
             property: (index >= 0).then_some(index as usize),
         })
     }
@@ -503,13 +440,10 @@ impl Parser<'_> {
                 "RegionName" => property.region_name = value.to_owned(),
                 "Joint" => property.joint = parse_hex_u32(value),
                 "DynHeight" => property.dynamic_height = value != "0",
-                // Both object names are lower-cased on read, exactly as `sub_532750` does with
-                // its `tolower` loop — a C-locale `tolower`, hence ASCII-only.
+                // Оба имени объектов приводятся к нижнему регистру при чтении, как `tolower`-цикл `sub_532750` (C-locale, поэтому только ASCII).
                 "HeightObjName" => property.height_object_name = value.to_ascii_lowercase(),
                 "ManObjName" => property.maneuver_object_name = value.to_ascii_lowercase(),
-                // The two `DynamicManeuverability` fields are told apart by position: the first
-                // belongs to HeightObjName, the second to ManObjName. Every shipped block has
-                // both, in that order.
+                // Два поля `DynamicManeuverability` различаются позицией: первое у HeightObjName, второе у ManObjName; в каждом блоке данных оба, в этом порядке.
                 "DynamicManeuverability" => {
                     let parsed = value.parse().unwrap_or(0);
                     if maneuverability_seen == 0 {
@@ -575,7 +509,7 @@ fn split_parens(text: &str) -> Option<(&str, &str)> {
     Some((&text[start + 1..end], &text[end + 1..]))
 }
 
-/// `0x1F` / `31` → 31; anything else → 0, matching a C `strtoul` that simply finds no digits.
+/// `0x1F` / `31` → 31; иное → 0, как C `strtoul`, не находящий цифр.
 fn parse_hex_u32(value: &str) -> u32 {
     let value = value.trim();
     value
@@ -648,7 +582,7 @@ SubjName:\r
         assert_eq!(property.joint, 2);
         assert!(property.dynamic_height);
         assert_eq!(property.height_object_name, "lift1");
-        // Lower-cased on read, matching `sub_532750`'s tolower loop.
+        // В нижнем регистре при чтении, как `tolower`-цикл `sub_532750`.
         assert_eq!(property.maneuver_object_name, "door4");
         assert_eq!(property.place_info, 0x10);
         assert_eq!(property.side_name, "enemy");
@@ -658,8 +592,7 @@ SubjName:\r
 
     #[test]
     fn the_two_dynamic_maneuverability_fields_are_told_apart_by_position() {
-        // The first belongs to HeightObjName, the second to ManObjName. Collapsing them would
-        // make a lift look like a door and vice versa.
+        // Первое у HeightObjName, второе у ManObjName; слить их значило бы выдать лифт за дверь и наоборот.
         let grid = grid(&minimal());
         let property = &grid.properties[0];
         assert_eq!(property.height_dynamic_maneuverability, 3);
@@ -722,7 +655,7 @@ SubjName:\r
 
     #[test]
     fn regions_collect_every_hex_of_a_zone_across_several_blocks() {
-        // h_house really does carry two separate `player` blocks.
+        // `h_house` действительно несёт два отдельных блока `player`.
         let text = format!(
             "Size:3 1\r\nHexSize:1.0\r\n\
              {{(0 0 0) (1 1 1 1 1 1) 0}}\r\n\
@@ -736,12 +669,7 @@ SubjName:\r
         assert_eq!(regions.len(), 1, "unnamed blocks are not zones");
     }
 
-    /// D1: `sub_633720` takes the first cell in the ORIGINAL's storage order (`x + y*width`),
-    /// which on an x-major FILE is not the first record of the file.
-    ///
-    /// The grid below is 2 wide and 2 tall, and the zone covers `(1, 0)` and `(0, 1)`. In file
-    /// order (column by column) `(0, 1)` comes first — record 1 against record 2; in the original's
-    /// order `(1, 0)` does, because its `y` is smaller. The answer must be `(1, 0)`.
+    /// `sub_633720` берёт первую клетку в порядке хранения ОРИГИНАЛА (`x + y*width`), а на x-major ФАЙЛЕ это не первая запись файла. Сетка 2 на 2, зона покрывает `(1, 0)` и `(0, 1)`: в порядке файла (по колонкам) `(0, 1)` первая (запись 1 против записи 2), в порядке оригинала первая `(1, 0)` (у неё меньше `y`). Ответ должен быть `(1, 0)`.
     #[test]
     fn a_named_cell_is_the_first_in_the_originals_row_major_order() {
         let text = format!(

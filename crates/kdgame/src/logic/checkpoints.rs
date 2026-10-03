@@ -1,33 +1,24 @@
-//! M9: where a CIVILIAN walks -- `CheckPoints` and its two shipped subclasses.
+//! Куда ходит ГРАЖДАНСКИЙ: `CheckPoints` и два его поставляемых подкласса.
 //!
-//! A civilian node does not patrol the way an enemy does. `CivilianNode` is built by the civilian
-//! factory (`sub_5526E0`, recon note on that address) with a `CheckPoints` object that answers "the
-//! next place to stand", and which subclass it gets is decided by the `ai.txt` `type` cell:
+//! Гражданский узел не патрулирует, как враг. `CivilianNode` строится фабрикой гражданских (`sub_5526E0`, заметка разведки по адресу) с объектом `CheckPoints`, отвечающим «следующее место, где встать»; подкласс решает ячейка `type` в `ai.txt`:
 //!
-//! | `ai.txt` cell | object | built by |
+//! | ячейка `ai.txt` | объект | строит |
 //! |---|---|---|
 //! | `setednpc(<name>)` | `SimpleCheckPoints` | `sub_522150` |
 //! | `randomNPC(<n>)` | `CircleCheckPoints` | `sub_5221F0` |
 //! | `bus(<name>)` | `SimpleBusRoute` | `sub_5220D0` |
 //!
-//! ⚠️ **This corrects a long-standing note in this project.** The recon note on `0x5A13D0` said
-//! `SimpleCheckPoints`/`CircleCheckPoints` were built "out of a `bus(<name>)` argument". They are
-//! not: `bus` builds `SimpleBusRoute`, a third class entirely. `CircleCheckPoints` IS
-//! `randomNPC(<n>)`, and the argument that the shipped `h_house` rows spell `randomNPC(4)` is that
-//! `n`.
+//! ⚠️ **Это исправляет давнюю заметку проекта.** Заметка по `0x5A13D0` говорила, что `SimpleCheckPoints`/`CircleCheckPoints` строятся «из аргумента `bus(<name>)`». Нет: `bus` строит `SimpleBusRoute`, третий класс. `CircleCheckPoints` — это `randomNPC(<n>)`, а аргумент, который пишут поставляемые строки `h_house` (`randomNPC(4)`), — это `n`.
 //!
-//! Only the circle is modelled here. `setednpc` names a route authored elsewhere in the data and no
-//! shipped `h_house` row uses it; `bus` is a vehicle route. Both are left out rather than guessed
-//! at.
+//! Смоделирован только круг. `setednpc` называет маршрут, написанный где-то ещё в данных, и ни одна поставляемая строка `h_house` его не использует; `bus` — маршрут машины. Оба оставлены, а не угаданы.
 
 use serde::{Deserialize, Serialize};
 
 use super::rng::Lehmer;
 
-/// M12 (P1-12): what `CheckPoints` slot 3 (`vtable +12`) fills in -- **FOUR fields, not two**.
+/// Что заполняет слот 3 `CheckPoints` (`vtable +12`): **ЧЕТЫРЕ поля, не два**.
 ///
-/// PROVED BY DISASSEMBLER, from the stack layout of the one caller that reads all of them,
-/// `sub_598A00` (`CivilianNode` state `5`):
+/// ДОКАЗАНО ДИЗАССЕМБЛЕРОМ по раскладке стека единственного вызывающего, читающего все, `sub_598A00` (`CivilianNode`, состояние `5`):
 ///
 /// ```asm
 /// 0x00598a25  mov  byte ptr [ebp - 0xc], 0     ; the wait flag, zeroed BEFORE the call
@@ -36,58 +27,43 @@ use super::rng::Lehmer;
 /// 0x00598a69  cmp  byte ptr [ebp - 0xc], 0     ; ...and read back afterwards
 /// ```
 ///
-/// ⚠️ **`wait` is what decides whether a civilian pauses on arrival at all**, and
-/// [`CirclePoints`] never sets it: `sub_522F60`, the circle's own slot 3, is three dword stores
-/// into `[ebp-0x18]`, `[ebp-0x14]` and `[ebp-0x10]` and never reaches `[ebp-0xc]`. So the pause
-/// code of `CivilianNode` states `5` and `2` is live and correct, and on the 144 shipped
-/// `randomNPC(<n>)` placements it can never fire. It is the ROUTE (`setednpc`, `bus`) that arms
-/// it, not the node.
+/// ⚠️ **`wait` решает, остановится ли гражданский по прибытии вообще**, а [`CirclePoints`] его не ставит: `sub_522F60`, собственный слот 3 круга, — три dword-записи в `[ebp-0x18]`, `[ebp-0x14]` и `[ebp-0x10]`, до `[ebp-0xc]` не доходит. Поэтому код паузы `CivilianNode` в состояниях `5` и `2` живой и верный,
+/// а на 144 поставляемых размещениях `randomNPC(<n>)` сработать не может. Его включает МАРШРУТ (`setednpc`, `bus`), а не узел.
 ///
-/// This corrects the project's own earlier reading, which had the pause counter armed "behind an
-/// impossible condition" -- right about the shipped behaviour, wrong about the cause, and so wrong
-/// about any map that ships an authored route.
+/// Это исправляет раннее чтение проекта, где счётчик паузы «стоял за невозможным условием»: про поставляемое поведение верно, про причину нет, а значит неверно для любой карты с авторским маршрутом.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CheckPoint {
-    /// `[ebp-0x18]` / `[ebp-0x14]` -- the cell to stand on, as the hex INDEX the rest of this port
-    /// speaks rather than the engine's `(x, y)` pair. The conversion belongs to whoever owns the
-    /// grid; the node only ever passes this along.
+    /// `[ebp-0x18]` / `[ebp-0x14]`: клетка, на которую встать, как INDEX гекса, на котором говорит весь порт, а не пара `(x, y)` движка. Конверсия — дело владельца сетки; узел только передаёт.
     pub cell: usize,
-    /// `[ebp-0x10]` -- the heading to end up facing, handed straight to `sub_5AE170`.
+    /// `[ebp-0x10]`: курс, в который надо встать лицом, передаётся прямо в `sub_5AE170`.
     pub facing_radians: f32,
-    /// `[ebp-0xc]` -- "pause when you get here". Always `false` for [`CirclePoints`]; see the type
-    /// doc.
+    /// `[ebp-0xc]`: «остановись, когда придёшь». Для [`CirclePoints`] всегда `false` (док типа).
     pub wait: bool,
 }
 
-/// `CircleCheckPoints` -- the object behind `randomNPC(<n>)`.
+/// `CircleCheckPoints`: объект за `randomNPC(<n>)`.
 ///
-/// Thirty-two bytes in the original (`sub_5221F0` allocates `0x20`): `+4` the facing, `+8/+12` the
-/// current point, `+16/+20` the base cell, `+24` an unread scalar, `+28` the `n` from the token.
+/// В оригинале тридцать два байта (`sub_5221F0` выделяет `0x20`): `+4` курс, `+8/+12` текущая точка, `+16/+20` базовая клетка, `+24` непрочитанный скаляр, `+28` `n` из токена.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CirclePoints {
-    /// `+16/+20` -- the cell the body was created on. Every point is drawn relative to THIS, not to
-    /// wherever the body has since walked, which is what keeps a civilian near its own house.
+    /// `+16/+20`: клетка, на которой создано тело. Каждая точка берётся относительно ЕЁ, а не того места, куда тело дошло: это держит гражданского у собственного дома.
     pub base: (usize, usize),
-    /// `+28` -- the token's argument. `randomNPC(4)` gives `4`.
+    /// `+28`: аргумент токена. `randomNPC(4)` даёт `4`.
     pub spread: i32,
 }
 
-/// What one draw produced: a cell and a facing.
+/// Что дал один розыгрыш: клетка и курс.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CirclePoint {
     pub cell: (usize, usize),
-    /// `+4` -- a fresh uniform angle in `[0, 2pi]`. The engine draws a facing along with the point;
-    /// a civilian does not walk somewhere and keep staring the way it came.
+    /// `+4`: свежий равномерный угол в `[0, 2pi]`. Движок разыгрывает курс вместе с точкой: гражданский не идёт куда-то и не продолжает глядеть назад, откуда пришёл.
     pub facing_radians: f32,
 }
 
 impl CirclePoint {
-    /// The drawn point as the four fields `CheckPoints` slot 3 hands out -- see [`CheckPoint`].
-    /// `cell` is [`Self::cell`] already resolved against the grid by whoever owns it.
+    /// Разыгранная точка четырьмя полями, что отдаёт слот 3 `CheckPoints` ([`CheckPoint`]). `cell` — [`Self::cell`], уже разрешённая против сетки её владельцем.
     ///
-    /// `wait` is `false` and that is the disassembler's answer, not a placeholder: `sub_522F60`
-    /// (the circle's slot 3) writes three dwords and never touches the flag byte its caller
-    /// zeroed.
+    /// `wait` равно `false`, и это ответ дизассемблера, а не заглушка: `sub_522F60` (слот 3 круга) пишет три dword и не трогает байт флага, обнулённый вызывающим.
     #[must_use]
     pub fn as_check_point(self, cell: usize) -> CheckPoint {
         CheckPoint {
@@ -98,9 +74,7 @@ impl CirclePoint {
     }
 }
 
-/// `2 * pi` as the original spells it -- the literal `6.2831855f` in `sub_523EF0`, which is the
-/// `f32` nearest `2pi` (so writing `std::f32::consts::TAU` would be the same bits; the literal is
-/// kept to match the listing being reproduced).
+/// `2 * pi` как пишет оригинал: литерал `6.2831855f` в `sub_523EF0`, ближайший к `2pi` `f32` (`std::f32::consts::TAU` дал бы те же биты; литерал оставлен, чтобы совпадать с воспроизводимым листингом).
 pub const TWO_PI: f32 = 6.283_185_5;
 
 impl CirclePoints {
@@ -109,8 +83,7 @@ impl CirclePoints {
         Self { base, spread }
     }
 
-    /// Draw the next point -- `sub_523EF0` (`CircleCheckPoints` vtable `0x690AFC` slot 5), whose
-    /// whole body is:
+    /// Разыграть следующую точку: `sub_523EF0` (`CircleCheckPoints`, vtable `0x690AFC`, слот 5); всё тело:
     ///
     /// ```text
     /// while (1) {
@@ -125,27 +98,19 @@ impl CirclePoints {
     /// facing = sub_510BE0() * 6.2831855;
     /// ```
     ///
-    /// Three things in there are easy to lose and are reproduced literally:
+    /// Три вещи легко потерять, и они воспроизведены буквально:
     ///
-    /// * the integer draw is over `n + 1`, so the offset reaches `n` INCLUSIVE and `0` is a legal
-    ///   draw -- a civilian is allowed to pick the cell it already stands on;
-    /// * both integer draws happen BEFORE either sign draw, so the RNG order is `int, int, real,
-    ///   real` and then one more `real` for the facing. Interleaving them would still produce
-    ///   plausible points while desynchronising the stream from the original's;
-    /// * the loop tests **only the map bounds**, never passability. An unwalkable point is not
-    ///   rejected here -- it is rejected later, by the route coming back empty.
+    /// * целый розыгрыш по `n + 1`, так что смещение достигает `n` ВКЛЮЧИТЕЛЬНО и `0` — законный розыгрыш: гражданскому можно выбрать клетку, на которой он уже стоит;
+    /// * оба целых розыгрыша идут ДО обоих розыгрышей знака: порядок ГСЧ `int, int, real, real`, затем ещё один `real` на курс. Перемешивание дало бы столь же правдоподобные точки и рассинхронизировало бы поток с оригиналом;
+    /// * цикл проверяет **только границы карты**, никогда проходимость. Непроходимая точка не отвергается здесь, а позже: маршрут возвращается пустым.
     ///
-    /// `width`/`height` are the grid's, and a body whose base sits outside them would loop forever
-    /// in the original; this returns `None` instead of hanging, which cannot happen on real data
-    /// (the base is a cell the body was placed on) but must not be a hang if it ever does.
+    /// `width`/`height` — сетки; тело с базой вне них зациклилось бы в оригинале навсегда, здесь возвращается `None` вместо зависания (на данных невозможно: база — клетка размещения, но зависанием стать не должно).
     #[must_use]
     pub fn draw(&self, width: usize, height: usize, rng: &mut Lehmer) -> Option<CirclePoint> {
         if width == 0 || height == 0 {
             return None;
         }
-        // The original's `while (1)` cannot fail on real data. This port bounds it so that a base
-        // further than `spread` outside the map -- unreachable through the loader, but not through
-        // a test or a future caller -- reports failure instead of spinning forever.
+        // У `while (1)` оригинала на данных провала нет. Порт его ограничивает: база дальше `spread` за картой (через загрузчик недостижимо, через тест или будущий вызов возможно) сообщает неудачу, а не крутится вечно.
         const MAX_ATTEMPTS: u32 = 1024;
 
         let span = u32::try_from(self.spread.max(0)).unwrap_or(0) + 1;
@@ -180,9 +145,7 @@ mod tests {
         Lehmer::new(1)
     }
 
-    /// Every drawn cell is inside the square of `+-spread` around the base -- the whole point of
-    /// `randomNPC(<n>)`, and the reason a civilian in the original stays by its own house instead
-    /// of crossing the map.
+    /// Каждая разыгранная клетка внутри квадрата `+-spread` вокруг базы: вся суть `randomNPC(<n>)` и причина, почему гражданский в оригинале держится у своего дома, а не пересекает карту.
     #[test]
     fn every_point_lands_inside_the_square_of_plus_minus_spread() {
         let points = CirclePoints::new((30, 30), 4);
@@ -196,8 +159,7 @@ mod tests {
         }
     }
 
-    /// The integer draw is over `n + 1`, so the offset REACHES `n`. A draw over `n` would cap the
-    /// square one cell short in each direction and no bounds test would notice.
+    /// Целый розыгрыш по `n + 1`, так что смещение ДОСТИГАЕТ `n`. Розыгрыш по `n` обрезал бы квадрат на клетку в каждую сторону, и проверка границ этого не заметит.
     #[test]
     fn the_offset_reaches_spread_inclusive_and_can_also_be_zero() {
         let points = CirclePoints::new((30, 30), 4);
@@ -221,8 +183,7 @@ mod tests {
         );
     }
 
-    /// `spread` of zero is the degenerate case the data does not ship but the parser accepts: the
-    /// body can only ever draw its own cell.
+    /// `spread` ноль: вырожденный случай, которого нет в данных, но парсер его принимает: тело может разыграть только свою клетку.
     #[test]
     fn a_spread_of_zero_pins_the_body_to_its_base() {
         let points = CirclePoints::new((10, 10), 0);
@@ -235,8 +196,7 @@ mod tests {
         }
     }
 
-    /// A base at the very corner still draws: the offsets that would leave the map are rejected and
-    /// re-rolled, which is what the original's `while (1)` does.
+    /// База ровно в углу всё равно разыгрывает: смещения, выходящие за карту, отвергаются и перебрасываются, что делает `while (1)` оригинала.
     #[test]
     fn a_base_in_the_corner_only_ever_draws_cells_on_the_map() {
         let points = CirclePoints::new((0, 0), 4);
@@ -247,7 +207,7 @@ mod tests {
         }
     }
 
-    /// The facing is a fresh uniform angle over the whole circle, not a leftover of the walk.
+    /// Курс — свежий равномерный угол по всему кругу, а не остаток ходьбы.
     #[test]
     fn the_facing_is_drawn_over_the_whole_circle() {
         let points = CirclePoints::new((30, 30), 4);
@@ -263,8 +223,7 @@ mod tests {
             lowest = lowest.min(facing);
             highest = highest.max(facing);
         }
-        // Both ends of the circle are actually reached, so this cannot be a constant or a
-        // quarter-turn that happens to stay in range.
+        // Достигаются оба конца круга, так что это не константа и не четверть оборота, случайно остающаяся в диапазоне.
         assert!(lowest < 0.5, "never drew a small angle: {lowest}");
         assert!(
             highest > TWO_PI - 0.5,
@@ -272,9 +231,7 @@ mod tests {
         );
     }
 
-    /// The RNG order is `int, int, real, real` and then the facing -- five draws per successful
-    /// attempt. Pinned against a hand-run of the same generator, so a refactor that interleaves the
-    /// signs with the integer draws (which produces equally plausible points) fails here.
+    /// Порядок ГСЧ `int, int, real, real`, затем курс: пять розыгрышей на удачную попытку. Закреплён против ручного прогона того же генератора, чтобы правка, перемешивающая знаки с целыми розыгрышами (столь же правдоподобные точки), падала здесь.
     #[test]
     fn one_successful_draw_consumes_exactly_five_values_in_the_engines_order() {
         let points = CirclePoints::new((30, 30), 4);
@@ -297,12 +254,12 @@ mod tests {
         assert_eq!(drawn.facing_radians, facing);
     }
 
-    /// A base far off the map cannot hang the game -- the original's unbounded `while (1)` would.
+    /// База далеко за картой не может повесить игру, чего не избежал бы неограниченный `while (1)` оригинала.
     #[test]
     fn an_unreachable_base_reports_failure_instead_of_spinning() {
         let points = CirclePoints::new((10_000, 10_000), 1);
         assert!(points.draw(57, 77, &mut rng()).is_none());
-        // A zero-sized grid is the other way in.
+        // Нулевая сетка — другой путь внутрь.
         assert!(CirclePoints::new((0, 0), 4)
             .draw(0, 0, &mut rng())
             .is_none());

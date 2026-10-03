@@ -1,15 +1,10 @@
 //! Game logic: the data-driven half of `kdgame.exe`.
 //!
-//! Almost every subsystem of the original is an interpreter of its own table, so M3 starts here:
-//! the readers for `Scripts/Logic/*.txt`, the tactical `.grid` files and the level graph. Nothing
-//! in this module renders or simulates — most of it turns shipped data into typed values as-is;
-//! [`hex`] and [`path`] are the exceptions. [`hex`] derives neighbour/passability/world-coordinate
-//! facts from a parsed [`grid::Grid`] and, via [`hex::seal_solid_hexes`]/[`hex::SealedGrid`],
-//! mutates one to match the loader's own post-load normalization pass; [`path`] runs the tactical
-//! wave search (`PassFieldCalcer`/`PathCalcer`/`AccessibilityCalcer`) over the result. [`unit_inv`]
-//! reads `Scripts/pol/unit_inv.txt` (its own file shape, outside `Scripts/Logic/`) and
-//! [`movepoints`] turns it, plus a [`people::PeopleTables`] row, into movement-point arithmetic:
-//! per-hex cost, turn-start MP, route pricing, turn/stance-change cost.
+//! Readers for `Scripts/Logic/*.txt`, the tactical `.grid` files and the level graph, mostly turning
+//! shipped data into typed values as-is. [`hex`] derives neighbour/passability/world-coordinate facts
+//! from a [`grid::Grid`] (and normalises it like the loader, [`hex::seal_solid_hexes`]); [`path`] runs
+//! the tactical wave search over it. [`unit_inv`] reads `Scripts/pol/unit_inv.txt`; [`movepoints`]
+//! turns it plus a [`people::PeopleTables`] row into movement-point arithmetic.
 
 pub mod accuracy;
 pub mod activity;

@@ -1,19 +1,9 @@
-//! The five item tables — `weapons`, `ammunition`, `armors`, `equipment`, `grenades` — as typed
-//! records, and the lookup that turns a name from an item script into one of them.
+//! Пять таблиц предметов (`weapons`, `ammunition`, `armors`, `equipment`, `grenades`) типизированными записями и поиск, превращающий имя из скрипта предмета в одну из них.
 //!
-//! This is the data half of the original's `ThingFactory`: what an item IS. Nothing here computes
-//! anything (no hit chance, no damage falloff) — that arrives with combat in M6. Column types were
-//! measured across every shipped row rather than inferred from a sample: integers are integers on
-//! all 182 rows, `basic_accuracy` is always a percentage, and `barrel`/`shell` are always
-//! `;`-separated triples.
+//! Это половина данных `ThingFactory` оригинала: что предмет ЕСТЬ. Здесь ничего не считается (ни шанса попадания, ни затухания урона). Типы колонок измерены по всем поставляемым строкам, а не выведены по образцу: целые на всех 182 строках, `basic_accuracy` всегда процент, `barrel`/`shell` всегда тройки через `;`.
 //!
-//! Two conventions the tables use throughout:
-//!
-//! * `-` means "none". It appears in `description`, `barrel`, `initials` and several model
-//!   columns, and is normalised to an empty string / `None` here rather than kept as the literal
-//!   text a UI would then have to strip.
-//! * Names are `sys_name`s: the same namespace item scripts, spawn tables and container `storage`
-//!   properties all draw from.
+//! * `-` значит «нет»: в `description`, `barrel`, `initials` и нескольких колонках моделей; нормализуется в пустую строку / `None`, а не носится литералом, который интерфейсу пришлось бы чистить;
+//! * имена — `sys_name`: то же пространство, из которого берут скрипты предметов, таблицы спавна и свойства `storage` контейнеров.
 
 use serde::{Deserialize, Serialize};
 
@@ -23,19 +13,11 @@ use super::tables::{load_logic_table, LogicError};
 use crate::shell::Assets;
 use std::collections::BTreeMap;
 
-/// Damage flavour shared by weapons, ammunition and grenades.
+/// Вид урона, общий у оружия, патронов и гранат. Варианты и [`DamageType::code`] — собственные оригинала, восстановлены из таблицы «написание → число» `sub_52FB70` (разведка `0x52FB70`, дизассемблирована целиком). Как у таблиц `hold_type` и `suit`, это цепочка ТОЧНЫХ сравнений строк, не префиксов,
+/// поэтому ошибочно написанная ячейка проваливается, а не принимается за ближайшего соседа.
 ///
-/// The variants and their [`DamageType::code`]s are the original's own, recovered from the
-/// spelling-to-number table `sub_52FB70` (recon note `0x52FB70`, disassembled in full 2026-08-05).
-/// Like the `hold_type` and `suit` tables, it is a chain of EXACT string compares — never a prefix
-/// match — so a misspelt cell falls through rather than being taken for its nearest neighbour.
-///
-/// The codes matter because the damage dispatcher `sub_5844B0` switches on them, and the switch is
-/// not ordered the way the table is: `strike`/`energy`/`explosive` (1/3/5) reach HP with NO
-/// resistance applied, while exactly the three flavours that HAVE a `people.txt` resistance column
-/// are the three resisted branches — `shock` (2) against `shock_res`, `electric` (4) against
-/// `electric_res`, `flame` (6) against `flame_res`. That the count of resisted codes and the count
-/// of resistance columns agree is the cross-check that the recovered numbering is the right one.
+/// Коды важны: диспетчер урона `sub_5844B0` переключается по ним, и переключатель устроен не по порядку таблицы: `strike`/`energy`/`explosive` (1/3/5) попадают в HP БЕЗ сопротивления, а ровно три вида, имеющие колонку сопротивления в `people.txt`, — три сопротивляемые ветки:
+/// `shock` (2) против `shock_res`, `electric` (4) против `electric_res`, `flame` (6) против `flame_res`. Совпадение числа сопротивляемых кодов и колонок — перекрёстная проверка, что нумерация верна.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum DamageType {
     #[default]
@@ -44,14 +26,10 @@ pub enum DamageType {
     Shock,
     Energy,
     Electric,
-    /// Accepted by the original's parser but authored on ZERO shipped rows — measured across
-    /// `weapons.txt`, `ammunition.txt` and `grenades.txt`, whose six columns between them spell
-    /// only `none` 118, `strike` 77, `energy` 17, `flame` 12, `shock` 11 and `electric` 3 times.
-    /// Kept anyway so a data overlay that does author it parses as the original would, instead of
-    /// collapsing to [`DamageType::Unknown`].
+    /// Принимается парсером оригинала, но заведён на НУЛЕ поставляемых строк (измерено по `weapons.txt`, `ammunition.txt` и `grenades.txt`: шесть колонок на всех пишут `none` 118, `strike` 77, `energy` 17, `flame` 12, `shock` 11, `electric` 3 раза). Оставлен, чтобы оверлей данных, который его пишет, разбирался как у оригинала, а не сворачивался в [`DamageType::Unknown`].
     Explosive,
     Flame,
-    /// A spelling the original's own table does not list either.
+    /// Написание, которого собственная таблица оригинала тоже не знает.
     Unknown,
 }
 
@@ -70,11 +48,7 @@ impl DamageType {
         }
     }
 
-    /// The number `sub_52FB70` returns for this spelling — what the damage dispatcher switches on.
-    ///
-    /// [`DamageType::Unknown`] has no code of its own: the original's table simply never assigns
-    /// one, so this returns `None` rather than inventing a sentinel that some future `match` would
-    /// then treat as a real flavour.
+    /// Число, которое `sub_52FB70` возвращает для написания: то, по чему переключается диспетчер урона. У [`DamageType::Unknown`] своего кода нет (таблица оригинала его не назначает), поэтому `None`, а не выдуманный сентинел, который будущий `match` принял бы за настоящий вид.
     #[must_use]
     pub const fn code(self) -> Option<i32> {
         match self {
@@ -90,20 +64,15 @@ impl DamageType {
     }
 }
 
-/// Columns every item table shares.
+/// Колонки, общие у всех таблиц предметов.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ItemCommon {
     pub sys_name: String,
-    /// Display name.
-    ///
-    /// ⚠️ After [`ItemTables::load`] this is the `Scripts/pol/locale2.txt` cell
-    /// `<table>.<sys_name>.name`, NOT the table's own `name` column — the column is dead in the
-    /// original (see [`crate::logic::locale2`]), and the two disagree on 101 of the 147 shipped
-    /// `weapons` display cells. [`ItemCommon::read`] still fills it from the column, so a caller
-    /// that parses a table by hand and skips [`ItemTables::localize`] gets the file's own text.
+    /// Отображаемое имя. После [`ItemTables::load`] это ячейка `Scripts/pol/locale2.txt` `<table>.<sys_name>.name`, НЕ собственная колонка `name` таблицы: колонка у оригинала мертва ([`crate::logic::locale2`]), и они расходятся на 101 из 147 поставляемых `weapons`-ячеек.
+    /// [`ItemCommon::read`] по-прежнему заполняет её из колонки, так что вызывающий, разбирающий таблицу руками без [`ItemTables::localize`], получает текст самого файла.
     pub name: String,
     pub basic_cost: i32,
-    /// Inventory model/shader and the grid footprint the inventory screen reserves.
+    /// Модель/шейдер инвентаря и габарит сетки, который резервирует экран инвентаря.
     pub item_model: String,
     pub item_shader: String,
     pub item_width: i32,
@@ -111,12 +80,10 @@ pub struct ItemCommon {
     pub description: String,
 }
 
-// `weight` and `min_rank` are NOT common: `ammunition.txt` has neither column. They live on the
-// four tables that do carry them, so a reader cannot quietly invent a weight for a round.
+// `weight` и `min_rank` НЕ общие: у `ammunition.txt` нет ни одной колонки; они на четырёх таблицах, которые их несут, так что читатель не придумает вес патрону.
 
 impl ItemCommon {
-    /// Replace the two display cells with `Scripts/pol/locale2.txt`'s, or with blanks when the
-    /// overlay has no key — see [`ItemTables::localize`] for why there is no fallback.
+    /// Заменить две отображаемые ячейки ячейками `Scripts/pol/locale2.txt` или пустыми, когда в оверлее нет ключа ([`ItemTables::localize`], там и почему без запасного варианта).
     fn localize(&mut self, locale2: &Locale2, table: &str, sys_name: &str) {
         self.name = locale2.field_owned(table, sys_name, "name");
         self.description = locale2.field_owned(table, sys_name, "description");
@@ -136,20 +103,17 @@ impl ItemCommon {
     }
 }
 
-/// A row of `weapons.txt`.
-///
-/// Serde — встроенная пушка техники едет в сейве внутри
-/// `PopulationPlacement::tech_weapon` (проект `2026-09-20-saves-design.md` §2.3).
+/// Строка `weapons.txt`. Serde: встроенная пушка техники едет в сейве внутри `PopulationPlacement::tech_weapon`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct WeaponInfo {
     pub common: ItemCommon,
     pub weight: f32,
     pub min_rank: i32,
-    /// `pistol` / `cannon` / `autocannon` … — which animation set and hand slot it uses.
+    /// `pistol` / `cannon` / `autocannon` …: какой набор анимаций и слот руки.
     pub hold_type: String,
     pub strength: i32,
     pub wisdom: i32,
-    /// Matches the `caliber` of the ammunition it accepts.
+    /// Совпадает с `caliber` принимаемых патронов.
     pub caliber: f32,
     pub qty_in_aim_shot: i32,
     pub qty_in_auto_shot: i32,
@@ -160,25 +124,23 @@ pub struct WeaponInfo {
     pub basic_damage_type: DamageType,
     pub additional_damage_type: DamageType,
     pub range: i32,
-    /// **The magazine's capacity in rounds**, despite the column's name — see
-    /// [`WeaponInfo::magazine_capacity`], which is the accessor every consumer should use.
+    /// **Ёмкость магазина в патронах**, несмотря на название колонки ([`WeaponInfo::magazine_capacity`], аксессор для всех потребителей).
     pub basic_quality: i32,
-    /// `basic_accuracy` as written: `70%` reads as `70`. Left as the authored percentage rather
-    /// than divided, because nothing here knows yet how combat consumes it.
+    /// `basic_accuracy` как написано: `70%` читается `70`. Оставлено авторским процентом, не делённым.
     pub basic_accuracy_percent: i32,
     pub shot_sound: String,
     pub autoshot_sound: String,
     pub ammo_load_sound: String,
     pub hold_model: String,
     pub flash_effect_name: String,
-    /// Muzzle offset, from `"x;y;z"`.
+    /// Смещение дула из `"x;y;z"`.
     pub barrel: Option<[f32; 3]>,
-    /// Shell-ejection offset.
+    /// Смещение вылета гильзы.
     pub shell: Option<[f32; 3]>,
     pub max_scatter: i32,
 }
 
-/// A row of `ammunition.txt`.
+/// Строка `ammunition.txt`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AmmoInfo {
     pub common: ItemCommon,
@@ -189,10 +151,10 @@ pub struct AmmoInfo {
     pub basic_damage_type: DamageType,
     pub additional_damage_type: DamageType,
     pub range: i32,
-    /// Distance past which damage starts dropping, and by how much.
+    /// Дистанция, за которой урон начинает падать, и насколько.
     pub falloff_level: i32,
     pub damage_falloff: i32,
-    /// **The largest count one stack of this cartridge may hold** — see [`AmmoInfo::stack_cap`].
+    /// **Наибольшее число, которое может держать одна пачка этого патрона** ([`AmmoInfo::stack_cap`]).
     pub basic_quality: i32,
     pub damage_radius: f32,
     pub trace_effect: String,
@@ -200,38 +162,20 @@ pub struct AmmoInfo {
 }
 
 impl WeaponInfo {
-    /// `sub_537F70` — how many rounds this weapon's magazine holds. The reload
-    /// ([`super::carried::reload`]) fills up to exactly this, and its enable predicate
-    /// (`sub_566AD0`) refuses once the magazine has reached it.
+    /// `sub_537F70`: сколько патронов держит магазин оружия. Перезарядка ([`super::carried::reload`]) заполняет ровно до него, а её предикат разрешения (`sub_566AD0`) отказывает, когда магазин дошёл до него.
     ///
-    /// # Why a column called `basic_quality` is a capacity
+    /// # Почему колонка `basic_quality` — ёмкость
     ///
-    /// The column name is a red herring and `weapons.txt` has no column that reads as a magazine
-    /// size at all, so this was measured rather than guessed. Three independent readings, all of
-    /// them of bytes:
+    /// Имя колонки обманчиво, а колонки, читающейся как размер магазина, в `weapons.txt` нет, поэтому измерено, а не угадано. Три независимых чтения байтов:
     ///
-    /// * **The getter.** `0x00537F70: mov eax,[ecx+0x80]; ret` — a plain `int` at `WeaponInfo+0x80`.
-    /// * **The parser.** `sub_5401D0` reads each column through a pair of index globals resolved by
-    ///   `sub_542F90`. `basic_quality`'s pair is `dword_7042D4`/`dword_7042D8`
-    ///   (`00542F90_sub_542F90.c:445`/`:450`), and the store that consumes it is
-    ///   `0x005407B7 mov eax,[0x7042D4]` … `0x005407EE lea eax,[ebx+0x80]` /
-    ///   `0x005407FB call [0x68195C]` (`operator>>(int&)`). Hex-Rays drops that destination operand,
-    ///   as it does for six of the column's neighbours — the seventh time this binary's pseudocode
-    ///   has lost information this port needed. The same read, on the same function, lands
-    ///   `qty_in_aim_shot` at `+0x7C` and `mp_to_shot` at `+0x90`, which are exactly the two offsets
-    ///   [`super::shot::rounds_per_pull`] and [`super::shot::mp_cost`] had already established from
-    ///   the tooltip — so the method is cross-checked twice before it is used here.
-    /// * **The label the game shows the player.** The tooltip `sub_53AFE0` prints this field under
-    ///   the string key `tp_bquality`, and `Scripts/Logic/str_res.txt` spells that key out:
-    ///   `tp_bquality<TAB>Количество в обойме:` — literally "amount in the clip".
+    /// * **Геттер**: `0x00537F70: mov eax,[ecx+0x80]; ret`, простой `int` на `WeaponInfo+0x80`;
+    /// * **Парсер**: `sub_5401D0` читает каждую колонку через пару индексных глобалов, резолвленных `sub_542F90`. Пара `basic_quality` — `dword_7042D4`/`dword_7042D8` (`00542F90_sub_542F90.c:445`/`:450`), потребляющая её запись `0x005407B7 mov eax,[0x7042D4]` …
+    ///   `0x005407EE lea eax,[ebx+0x80]` / `0x005407FB call [0x68195C]` (`operator>>(int&)`). Hex-Rays теряет операнд назначения, как у шести соседей колонки (седьмой раз, когда псевдокод бинаря потерял нужную порту информацию). То же чтение в той же функции кладёт `qty_in_aim_shot` на `+0x7C` и `mp_to_shot`
+    ///   на `+0x90`, ровно те смещения, что [`super::shot::rounds_per_pull`] и [`super::shot::mp_cost`] уже установили по подсказке: метод сверен дважды;
+    /// * **Подпись, которую игра показывает игроку**: подсказка `sub_53AFE0` печатает поле под ключом `tp_bquality`, в `Scripts/Logic/str_res.txt` `tp_bquality<TAB>Количество в обойме:`.
     ///
-    /// A fourth, from the consumer side: `sub_53BCF0` (attach a magazine to a weapon) clamps a
-    /// magazine whose count exceeds `*(weaponInfo + 128)` down to it, `128 == 0x80`.
-    ///
-    /// **Доказано данными**: the shipped column reads as capacities and nothing else would —
-    /// `energic`/`mark4` (rocket launchers) `1`, `bumblebee` `3`, `du` `5`, `mark8` (the autocannon)
-    /// `100` — and for every caliber it stays at or below that caliber's own
-    /// [`AmmoInfo::stack_cap`], which a "quality" score would have no reason to do.
+    /// Четвёртое со стороны потребителя: `sub_53BCF0` (присоединить магазин к оружию) зажимает магазин, чей счёт превышает `*(weaponInfo + 128)`, `128 == 0x80`.
+    /// **Доказано данными**: колонка в данных читается ёмкостью и ничем иным: `energic`/`mark4` (ракетницы) `1`, `bumblebee` `3`, `du` `5`, `mark8` (автопушка) `100`, и для каждого калибра не выше собственного [`AmmoInfo::stack_cap`] этого калибра, чего у «качества» не было бы причины.
     #[must_use]
     pub const fn magazine_capacity(&self) -> i32 {
         self.basic_quality
@@ -239,58 +183,43 @@ impl WeaponInfo {
 }
 
 impl AmmoInfo {
-    /// The ceiling `sub_544DC0` clamps any write of a stack's count to — `AmmoInfo+0x78`, the same
-    /// `basic_quality` column, read out of `ammunition.txt` this time.
+    /// Потолок, которым `sub_544DC0` зажимает любую запись счёта пачки: `AmmoInfo+0x78`, та же колонка `basic_quality`, на этот раз из `ammunition.txt`.
     ///
-    /// `sub_544DC0(item, n)` is the original's only count SETTER for an ammunition item
-    /// (`sub_51FA60`, the shooting side's, is a different one with a floor at zero):
-    /// `v7 = *(*(this+4) + 120); if (v7 >= n) use n else use v7; *(this+6) = that` — i.e.
-    /// `count = min(n, info[+0x78])`, `120 == 0x78`. The offset is pinned by the ammunition parser
-    /// the same way [`WeaponInfo::magazine_capacity`]'s is: `basic_quality`'s index pair is
-    /// `dword_7041EC` (`00540CE0_sub_540CE0.c:292`/`:297`) and the store that consumes it is
-    /// `0x0053E1A5 mov eax,[0x7041EC]` … `0x0053E1DC lea eax,[esi+0x78]`. The column just before it,
-    /// `caliber` (`dword_7041B4`), lands at `+0x80` — which is exactly where `sub_537850` reads the
-    /// float a cartridge is matched to a weapon by, so the mapping is cross-checked here too.
+    /// `sub_544DC0(item, n)` — единственный СЕТТЕР счёта предмета-боеприпаса (`sub_51FA60` стороны стрельбы — другой, с полом в ноль): `v7 = *(*(this+4) + 120); if (v7 >= n) use n else use v7; *(this+6) = that`, то есть `count = min(n, info[+0x78])`, `120 == 0x78`.
+    /// Смещение закреплено парсером боеприпасов так же, как у [`WeaponInfo::magazine_capacity`]: индексная пара `basic_quality` — `dword_7041EC` (`00540CE0_sub_540CE0.c:292`/`:297`), потребляющая её запись `0x0053E1A5 mov eax,[0x7041EC]` … `0x0053E1DC lea eax,[esi+0x78]`.
+    /// Колонка перед ней, `caliber` (`dword_7041B4`), ложится на `+0x80`, где `sub_537850` читает float, по которому патрон подбирается к оружию: соответствие перекрёстно сверено.
     ///
-    /// **Доказано данными: on the shipped tables this clamp never binds.** For every caliber the
-    /// cartridges' `basic_quality` is greater than or equal to the largest magazine of that caliber
-    /// (`0.4`: ammo 30 vs. weapons 5…15; `1.1`: 100 vs. 20…100; `2.0`: 128 vs. 36…64; `3.1`: 1 vs.
-    /// 1 …). It is reproduced anyway because it is proved, it is cheap, and a data overlay that
-    /// lowered one row would otherwise diverge silently.
+    /// **Доказано данными: на таблицах игры этот зажим не срабатывает.** Для каждого калибра `basic_quality` патронов не меньше наибольшего магазина этого калибра (`0.4`: патрон 30 против оружия 5…15; `1.1`: 100 против 20…100; `2.0`: 128 против 36…64; `3.1`: 1 против 1 …). Воспроизведён, потому что доказан, дёшев, и оверлей данных, понизивший строку, иначе разошёлся бы молча.
     #[must_use]
     pub const fn stack_cap(&self) -> i32 {
         self.basic_quality
     }
 }
 
-/// A row of `armors.txt`.
+/// Строка `armors.txt`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArmorInfo {
     pub common: ItemCommon,
     pub weight: f32,
     pub min_rank: i32,
-    /// `strike` / `energy` — what it protects against best.
+    /// `strike` / `energy`: от чего защищает лучше всего.
     pub armor_type: String,
     pub strength: i32,
-    /// Implant slots.
+    /// Слоты имплантов.
     pub slots: i32,
-    /// Damage multipliers per hit zone: below 1 protects, above 1 makes it worse.
+    /// Множители урона по зонам попадания: ниже 1 защищает, выше 1 ухудшает.
     pub body: f32,
     pub legs: f32,
     pub hands: f32,
     pub head: f32,
-    /// Multiplier applied when hit from behind.
+    /// Множитель при попадании сзади.
     pub rear_amplify: f32,
     pub mp_to_activate: i32,
-    /// `suit` — the visual worn on the character model (`norm`, `suit1`, `scuba`, …).
+    /// `suit`: внешний вид на модели персонажа (`norm`, `suit1`, `scuba`, …).
     pub suit: String,
 }
 
-/// A row of `equipment.txt`.
-///
-/// `Default` — как у `WeaponInfo`: герметичные тестовые фикстуры строят строку руками
-/// (см. тесты футпринта/иконки ключа в [`crate::logic::slots`] и [`crate::logic::slot_view`]);
-/// боевой путь читает строки таблицы.
+/// Строка `equipment.txt`. `Default`, как у `WeaponInfo`: герметичные тестовые фикстуры строят строку руками ([`crate::logic::slots`], [`crate::logic::slot_view`]); боевой путь читает строки таблицы.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct EquipmentInfo {
     pub common: ItemCommon,
@@ -299,13 +228,9 @@ pub struct EquipmentInfo {
     /// `medic` / `scaner` / `camera` / `shield` / `amplifier` / `key` …
     pub equipment_type: String,
     pub hold_type: String,
-    /// `None` where the table writes `-`.
-    ///
-    /// 28 of the 50 rows do — keys, cases, the notebook, the quest crystal — because a key has no
-    /// skill requirement, no activation cost and no effect to speak of. `None` says exactly that,
-    /// where a `0` would read as "requires skill 0" and could not be told from an authored zero.
+    /// `None`, где таблица пишет `-`: 28 из 50 строк (ключи, кейсы, блокнот, квестовый кристалл), потому что у ключа нет требования навыка, цены активации и эффекта. `None` говорит именно это, а `0` читался бы «требует навык 0» и не отличался бы от написанного нуля.
     pub wisdom: Option<i32>,
-    /// `always` / `on/off` / `one-time` — how it is activated.
+    /// `always` / `on/off` / `one-time`: как активируется.
     pub status: String,
     pub mp_to_activate: Option<i32>,
     pub basic_effect: Option<i32>,
@@ -316,7 +241,7 @@ pub struct EquipmentInfo {
     pub effects_visuals: String,
 }
 
-/// A row of `grenades.txt`.
+/// Строка `grenades.txt`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GrenadeInfo {
     pub common: ItemCommon,
@@ -335,28 +260,12 @@ pub struct GrenadeInfo {
     pub hit_effect: String,
 }
 
-/// M11-fix: the `hit_effect` particle name a landed shot plays -- the CARTRIDGE's own when the gun
-/// fires one, the gun's own otherwise.
+/// Имя частицы `hit_effect`, которую играет попавший выстрел: ПАТРОНА, когда орудие стреляет им, иначе самого орудия.
 ///
-/// **Which of the two is authored where is proved by data, not chosen here.** Reading the shipped
-/// headers (`head -1 Scripts/Logic/*.txt`):
-/// * `weapons.txt` has NO `hit_effect` column at all -- its only effect column is
-///   `flash_effect_name`, the muzzle flash. So [`WeaponInfo`] has no such field and a person's shot
-///   can only take the name off its cartridge.
-/// * `ammunition.txt` has one, and all 51 rows fill it (`hit_small_sparks`, `hit_tiny_explosion`,
-///   ... -- counted over the shipped table, zero empty cells). So a shot WITH a cartridge always
-///   answers from the cartridge, and the `gun_hit_effect` fallback never fires for a person.
-/// * `tech.txt` has one too, and it is the vehicle-gun path: 12 of its 59 rows fill it, the other
-///   47 (the unarmed vehicles) leave it empty. A vehicle fires no cartridge
-///   (`GameScene::body_weapon` hands `None`), which is exactly when the fallback is taken.
-///
-/// So the two sources are disjoint on the shipped corpus and the rule cannot be observed to be
-/// ambiguous; it is written as a fallback rather than a `match` on "is this a vehicle" so that a
-/// modded `ammunition.txt` row with an empty cell degrades to the gun instead of to nothing.
-///
-/// ⚠️ This only makes the value ARRIVE at the point of impact. Playing the particle is a separate
-/// task: the original attaches it to one of four body-point slots (`RealEntity` slot 24,
-/// `sub_449A90`), and nothing here does that yet.
+/// Какой из двух где написан, доказано данными (`head -1 Scripts/Logic/*.txt`): у `weapons.txt` колонки `hit_effect` НЕТ вовсе (единственная колонка эффекта `flash_effect_name`, вспышка дула), так что у [`WeaponInfo`] такого поля нет, и выстрел персонажа может взять имя только с патрона;
+/// у `ammunition.txt` она есть, и все 51 строка её заполняют (`hit_small_sparks`, `hit_tiny_explosion`, ...: пустых ячеек ноль), так что выстрел С патроном всегда отвечает патроном, и запасной `gun_hit_effect` для персонажа не срабатывает; у `tech.txt` она тоже есть и это путь пушки техники: 12 из 59 строк
+/// заполняют, остальные 47 (безоружные машины) пусто, и техника патрон не стреляет (`GameScene::body_weapon` отдаёт `None`), как раз тогда берётся запасной. Источники не пересекаются; написано запасным вариантом, а не `match` по «это техника», чтобы модифицированная строка `ammunition.txt` с пустой ячейкой деградировала в орудие, а не в ничто.
+/// Это лишь ДОВОДИТ значение до точки попадания; воспроизведение частицы отдельное: оригинал привязывает её к одному из четырёх слотов точек тела (`RealEntity` слот 24, `sub_449A90`), здесь этого нет.
 #[must_use]
 pub fn hit_effect_at_impact<'a>(gun_hit_effect: &'a str, ammo: Option<&'a AmmoInfo>) -> &'a str {
     match ammo {
@@ -365,7 +274,7 @@ pub fn hit_effect_at_impact<'a>(gun_hit_effect: &'a str, ammo: Option<&'a AmmoIn
     }
 }
 
-/// Which table a name resolves to.
+/// В какой таблице разрешается имя.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemKind {
     Weapon,
@@ -375,7 +284,7 @@ pub enum ItemKind {
     Grenade,
 }
 
-/// All five tables, keyed by `sys_name`.
+/// Все пять таблиц по `sys_name`.
 #[derive(Debug, Clone, Default)]
 pub struct ItemTables {
     pub weapons: BTreeMap<String, WeaponInfo>,
@@ -386,9 +295,7 @@ pub struct ItemTables {
 }
 
 impl ItemTables {
-    /// Read and type all five shipped tables, then replace their display text with
-    /// `Scripts/pol/locale2.txt` — see [`Self::localize`], which is where the text the player
-    /// actually sees comes from.
+    /// Прочитать и типизировать все пять поставляемых таблиц и заменить их отображаемый текст `Scripts/pol/locale2.txt` ([`Self::localize`]: отсюда текст, который видит игрок).
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
         let mut tables = ItemTables {
             weapons: read(&load_logic_table(assets, "weapons")?, read_weapon)?,
@@ -401,17 +308,8 @@ impl ItemTables {
         Ok(tables)
     }
 
-    /// Overwrite every `name`/`description` with the `Scripts/pol/locale2.txt` cell for that row.
-    ///
-    /// ≙ what the original's display sites do (`sub_58A6B0`, `sub_518FB0`, `sub_524CC0` are the
-    /// three read in full): they build `<table>.<sys_name>.<column>` and read the overlay, and
-    /// they never open the table's own column of that name. The two texts genuinely differ — 101
-    /// of the 147 shipped `weapons` display cells disagree between file and overlay — so this is
-    /// not a no-op dressed up as fidelity.
-    ///
-    /// **A missing key blanks the field.** There is no fallback to the table in the original, and
-    /// inventing one here would put text on the screen that the game never shows. All 182 item
-    /// rows do have both keys (measured), so no shipped item is blanked by this.
+    /// Перезаписать каждое `name`/`description` ячейкой `Scripts/pol/locale2.txt` этой строки. ≙ места показа оригинала (`sub_58A6B0`, `sub_518FB0`, `sub_524CC0` прочитаны целиком): строят `<table>.<sys_name>.<column>` и читают оверлей, собственную колонку таблицы с этим именем не открывают.
+    /// Тексты действительно различаются (101 из 147 `weapons`-ячеек), так что это не no-op под видом верности. **Отсутствующий ключ ОБНУЛЯЕТ поле**: у оригинала запасного варианта нет, а выдумка вывела бы на экран текст, которого игра не показывает; у всех 182 строк предметов оба ключа есть.
     pub fn localize(&mut self, locale2: &Locale2) {
         for (sys_name, row) in &mut self.weapons {
             row.common.localize(locale2, "weapons", sys_name);
@@ -430,16 +328,8 @@ impl ItemTables {
         }
     }
 
-    /// Which table holds this `sys_name`, if any.
-    ///
-    /// The namespaces very nearly do not overlap, but `fiery_grenade` is in BOTH
-    /// `ammunition.txt` and `grenades.txt` — it is thrown as a grenade and fired as a round — and
-    /// this returns the first match in table order (weapon, ammo, armor, equipment, grenade), so
-    /// that name reports as `Ammo`.
-    ///
-    /// Prefer the call that named the item: an item script says `grenade(fiery_grenade)` or
-    /// `ammo(fiery_grenade)` and therefore already knows which table to read. This lookup is for
-    /// callers that only have a bare name.
+    /// В какой таблице лежит `sys_name`, если вообще. Пространства имён почти не пересекаются, но `fiery_grenade` и в `ammunition.txt`, и в `grenades.txt` (бросается как граната и стреляется как патрон), и поиск отдаёт первое совпадение в порядке таблиц (weapon, ammo, armor, equipment, grenade): это имя сообщается как `Ammo`.
+    /// Лучше вызов, назвавший предмет: скрипт предмета говорит `grenade(fiery_grenade)` или `ammo(fiery_grenade)` и уже знает таблицу; этот поиск для вызывающих с голым именем.
     #[must_use]
     pub fn kind_of(&self, sys_name: &str) -> Option<ItemKind> {
         if self.weapons.contains_key(sys_name) {
@@ -457,7 +347,7 @@ impl ItemTables {
         }
     }
 
-    /// The shared columns of whichever record carries this name.
+    /// Общие колонки той записи, что несёт это имя.
     #[must_use]
     pub fn common(&self, sys_name: &str) -> Option<&ItemCommon> {
         match self.kind_of(sys_name)? {
@@ -469,7 +359,7 @@ impl ItemTables {
         }
     }
 
-    /// Total record count across the five tables.
+    /// Полное число записей во всех пяти таблицах.
     #[must_use]
     pub fn len(&self) -> usize {
         self.weapons.len()
@@ -603,7 +493,7 @@ fn read_grenade(row: &Row<'_>) -> Result<GrenadeInfo, TableError> {
     })
 }
 
-/// A numeric column that may carry the table's `-` "not applicable" marker.
+/// Числовая колонка, которая может нести маркер таблицы `-` «не применимо».
 fn optional_number(row: &Row<'_>, column: &str) -> Result<Option<i32>, TableError> {
     let value = row.required(column)?.trim();
     if value.is_empty() || value == "-" {
@@ -612,7 +502,7 @@ fn optional_number(row: &Row<'_>, column: &str) -> Result<Option<i32>, TableErro
     row.i32(column).map(Some)
 }
 
-/// A text column with the table's `-` "none" convention applied.
+/// Текстовая колонка с применённым соглашением `-` «нет».
 fn text(row: &Row<'_>, column: &str) -> Result<String, TableError> {
     let value = row.required(column)?.trim();
     Ok(if value == "-" {
@@ -636,8 +526,7 @@ fn percent(row: &Row<'_>, column: &str) -> Result<i32, TableError> {
     })
 }
 
-/// `"0.127;0.017;0.066"` → `[x, y, z]`; a trailing `;` is tolerated because `du`'s barrel has one.
-/// `-` and anything unparsable read as `None`.
+/// `"0.127;0.017;0.066"` → `[x, y, z]`; хвостовой `;` допускается, у ствола `du` он есть. `-` и непарсимое читается `None`.
 fn vector3(value: &str) -> Option<[f32; 3]> {
     let value = value.trim().trim_matches('"');
     if value.is_empty() || value == "-" {
@@ -659,8 +548,7 @@ mod tests {
         Table::parse("t.txt", format!("{header}\r\n{record}\r\n").as_bytes()).expect("parse")
     }
 
-    /// Every spelling `sub_52FB70` lists, mapped to the number it returns. Pinned individually
-    /// rather than as a loop, so a mutation that swaps two arms is caught by name.
+    /// Каждое написание, которое перечисляет `sub_52FB70`, с числом, которое она возвращает; закреплены по отдельности, а не циклом, так что мутация, меняющая две ветки местами, ловится по имени.
     #[test]
     fn damage_type_codes_match_the_originals_own_table() {
         for (spelling, expected, code) in [
@@ -681,9 +569,7 @@ mod tests {
         }
     }
 
-    /// The pairing that makes the numbering credible: exactly the three flavours with a
-    /// `people.txt` resistance column are the three the dispatcher (`sub_5844B0`) resists, and they
-    /// are the even codes. A future edit that renumbers the table breaks this.
+    /// Пара, делающая нумерацию убедительной: ровно три вида с колонкой сопротивления `people.txt` — три, которые диспетчер (`sub_5844B0`) сопротивляет, и это чётные коды; будущая перенумерация таблицы это ломает.
     #[test]
     fn the_resisted_flavours_are_exactly_the_three_with_a_resistance_column() {
         let resisted = [DamageType::Shock, DamageType::Electric, DamageType::Flame];
@@ -701,16 +587,14 @@ mod tests {
         }
     }
 
-    /// `-` and an empty cell are the tables' own "none" spellings; anything the original's table
-    /// does not list has no code at all, rather than a sentinel a `match` could mistake for a real
-    /// flavour.
+    /// `-` и пустая ячейка — собственные «нет» таблиц; то, чего таблица оригинала не знает, не имеет кода вовсе, а не сентинел, который `match` принял бы за настоящий вид.
     #[test]
     fn an_unlisted_spelling_has_no_code() {
         assert_eq!(DamageType::parse("-"), DamageType::None);
         assert_eq!(DamageType::parse(""), DamageType::None);
         assert_eq!(DamageType::parse("plasma"), DamageType::Unknown);
         assert_eq!(DamageType::Unknown.code(), None);
-        // Exact compare, never a prefix: the original's table would not take this for `flame`.
+        // Точное сравнение, не префикс: таблица оригинала не приняла бы это за `flame`.
         assert_eq!(DamageType::parse("flamethrower"), DamageType::Unknown);
     }
 
@@ -728,30 +612,21 @@ weapons/du\t4\t3\t\"0.257;0.013;0.083;\"\t\"0.108;0.022;0.081\"\t-\t0\t13",
         );
         let weapon = read_weapon(&table.row(0).expect("row")).expect("weapon");
         assert_eq!(weapon.common.sys_name, "du");
-        // Cyrillic decoding is covered by the corpus gate, which reads the real CP1251 bytes;
-        // this fixture is a UTF-8 string literal and would be mangled by that same decoder.
+        // Кириллицу покрывает корпусной гейт, читающий настоящие байты CP1251; эта фикстура — UTF-8 литерал и была бы испорчена тем же декодером.
         assert_eq!(weapon.common.name, "Du");
         assert_eq!(weapon.common.basic_cost, 450);
         assert_eq!(weapon.basic_accuracy_percent, 60);
         assert_eq!(weapon.additional_damage_type, DamageType::Shock);
         assert_eq!(weapon.basic_damage_type, DamageType::None);
-        // Trailing `;` in the shipped value must not lose the triple.
+        // Хвостовой `;` в поставляемом значении не должен терять тройку.
         assert_eq!(weapon.barrel, Some([0.257, 0.013, 0.083]));
         assert_eq!(weapon.shell, Some([0.108, 0.022, 0.081]));
-        // `-` reads as absent, not as the literal text.
+        // `-` читается как отсутствующее, а не литеральный текст.
         assert_eq!(weapon.common.description, "");
     }
 
-    /// M11-fix, audit `docs/audit/m4-characters.md` F6. Two things at once, both off the SHIPPED
-    /// `standart_shell` row copied verbatim (header and record) out of `ammunition.txt`:
-    ///
-    /// 1. `read_ammo` keeps `hit_effect` -- the parser is where the value enters the port at all;
-    /// 2. [`hit_effect_at_impact`] prefers the cartridge over the gun, and falls back to the gun
-    ///    only when there is no cartridge (a vehicle) or the cartridge's own cell is blank (no
-    ///    shipped row is, but a modded one could be).
-    ///
-    /// The gun string is deliberately DIFFERENT from the cartridge's, so an implementation that
-    /// returned the wrong one of the two cannot pass by accident.
+    /// Две вещи сразу, обе по ПОСТАВЛЯЕМОЙ строке `standart_shell`, скопированной дословно (заголовок и запись) из `ammunition.txt`: 1) `read_ammo` хранит `hit_effect`: через парсер значение вообще попадает в порт; 2) [`hit_effect_at_impact`] предпочитает патрон орудию и откатывается к орудию,
+    /// только когда патрона нет (техника) или ячейка патрона пуста (у поставляемых нет, у модифицированной может быть). Строка орудия НАМЕРЕННО отличается от строки патрона, чтобы реализация, вернувшая не ту, не прошла случайно.
     #[test]
     fn a_landed_shot_takes_its_hit_effect_from_the_cartridge_and_falls_back_to_the_gun() {
         let table = row_of(
@@ -766,7 +641,7 @@ ammunition/standart_shell\t2\t2\t-",
         let ammo = read_ammo(&table.row(0).expect("row")).expect("ammo");
         assert_eq!(ammo.hit_effect, "hit_small_sparks");
 
-        // A vehicle gun's own cell, off `tech.txt`'s `cyber_spider_small` row.
+        // Собственная ячейка орудия техники из строки `cyber_spider_small` `tech.txt`.
         let gun = "hit_shock_explosion";
         assert_eq!(
             hit_effect_at_impact(gun, Some(&ammo)),
@@ -792,15 +667,8 @@ ammunition/standart_shell\t2\t2\t-",
         );
     }
 
-    /// The magazine capacity, off SHIPPED rows copied verbatim (header and record) out of
-    /// `weapons.txt` and `ammunition.txt` — `du` and `standart_shell`, the two the tests above
-    /// already use, so the fixtures cannot drift from the real columns.
-    ///
-    /// The expected numbers come from an independent source: the tables themselves, cross-read
-    /// against the tooltip label `tp_bquality` = «Количество в обойме» in `str_res.txt`. `du` holds
-    /// 5 rounds of a cartridge that stacks 30 to the box — the two are DIFFERENT numbers on purpose,
-    /// so an implementation that read the capacity off the cartridge (or the stack cap off the gun)
-    /// cannot pass.
+    /// Ёмкость магазина по ПОСТАВЛЯЕМЫМ строкам, скопированным дословно (заголовок и запись) из `weapons.txt` и `ammunition.txt`: `du` и `standart_shell`, те же, что у тестов выше, чтобы фикстуры не расходились с настоящими колонками.
+    /// Ожидаемые числа из независимого источника: сами таблицы, перекрёстно с подписью подсказки `tp_bquality` = «Количество в обойме» в `str_res.txt`. `du` держит 5 патронов патрона, пачка которого 30 в коробке; числа РАЗНЫЕ намеренно, чтобы реализация, читающая ёмкость с патрона (или предел пачки с орудия), не прошла.
     #[test]
     fn the_magazine_capacity_is_the_weapons_basic_quality_and_the_stack_cap_the_cartridges() {
         let weapons = row_of(
@@ -819,8 +687,7 @@ weapons/du\t4\t3\t\"0.257;0.013;0.083;\"\t\"0.108;0.022;0.081\"\t-\t0\t13",
             du.basic_quality, 5,
             "the accessor reads that column and no other"
         );
-        // The neighbouring integer columns of the same row, so a reader that picked up the wrong
-        // one of them is caught by value rather than by luck.
+        // Соседние целые колонки той же строки, чтобы читатель, взявший не ту, ловился по значению, а не по везению.
         assert_ne!(
             du.magazine_capacity(),
             du.mp_to_reload,
@@ -849,10 +716,9 @@ ammunition/standart_shell\t2\t2\t-",
         let shell = read_ammo(&ammunition.row(0).expect("row")).expect("ammo");
         assert_eq!(shell.stack_cap(), 30);
         assert_eq!(shell.basic_quality, 30);
-        // The pairing the reload depends on: a box holds six magazines' worth, and the cartridge's
-        // own ceiling is never the binding one.
+        // Пара, на которую опирается перезарядка: коробка держит шесть магазинов, и собственный потолок патрона никогда не ограничивает.
         assert!(shell.stack_cap() > du.magazine_capacity());
-        // Both rows carry the caliber the compatibility test matches on, and they agree.
+        // Обе строки несут калибр, по которому сверяется совместимость, и они согласуются.
         assert_eq!(du.caliber, 0.4);
         assert_eq!(shell.caliber, 0.4);
     }

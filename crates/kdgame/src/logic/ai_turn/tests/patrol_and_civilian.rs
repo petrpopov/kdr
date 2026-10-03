@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// A patrolling body with nothing to attack WALKS -- that is its turn. A `fixed` body in
-/// the same position stands still, which is the difference the two behaviours are named for.
+/// Патрулирующее тело, которому нечего атаковать, ХОДИТ: это его ход. Тело `fixed` в том же положении стоит: разница, по которой поведения и названы.
 #[test]
 fn a_patrolling_body_walks_when_it_has_nothing_to_attack() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -17,7 +16,7 @@ fn a_patrolling_body_walks_when_it_has_nothing_to_attack() {
     assert_eq!(world.wandered, vec![1]);
     assert!(tick.done, "one patrol leg is the whole turn");
 
-    // The same body without the patrol flag stands still.
+    // То же тело без флага патруля стоит.
     let mut fixed = FakeWorld::armed_and_aimed(&[1], 9);
     fixed.sensed.entry(1).and_modify(|s| s.target = None);
     let mut fixed_side = AiSide::new(2);
@@ -26,10 +25,7 @@ fn a_patrolling_body_walks_when_it_has_nothing_to_attack() {
     assert!(fixed.wandered.is_empty(), "a fixed body does not patrol");
 }
 
-/// M9: **the patrol point survives across turns.** `thinkPatrol` keeps it in the node
-/// (`+80/+84`) and only draws a new one once the body is standing on it -- which is the whole
-/// difference between a body walking somewhere and a body wandering the map at random, the
-/// symptom the live `r3` run showed.
+/// **Точка патруля переживает ходы.** `thinkPatrol` держит её в узле (`+80/+84`) и выбирает новую, только когда тело стоит на ней: в этом вся разница между телом, идущим куда-то, и телом, блуждающим по карте случайно (симптом живого прогона `r3`).
 #[test]
 fn the_patrol_point_is_drawn_once_and_walked_to_until_the_body_arrives() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -40,13 +36,12 @@ fn the_patrol_point_is_drawn_once_and_walked_to_until_the_body_arrives() {
     world.next_draw = 42;
     let mut side = AiSide::new(2);
 
-    // Turn one: nothing stored, so the body draws `42` and walks toward it.
+    // Ход один: ничего не сохранено, тело выбирает `42` и идёт к нему.
     side.tick(&mut world);
     assert_eq!(world.draws, vec![1], "the first turn draws");
     assert_eq!(world.walked_to, vec![(1, 42)]);
 
-    // Turns two and three: still short of `42`, so it must NOT draw again -- it walks to the
-    // SAME point. A fresh draw here is exactly the pre-M9 behaviour.
+    // Ходы два и три: ещё не дошло до `42`, так что выбирать заново НЕ должно: идёт к ТОЙ ЖЕ точке; свежий выбор здесь — прежнее поведение.
     world.next_draw = 77;
     for _ in 0..2 {
         side.begin_turn();
@@ -55,7 +50,7 @@ fn the_patrol_point_is_drawn_once_and_walked_to_until_the_body_arrives() {
     assert_eq!(world.draws, vec![1], "a body en route must not draw again");
     assert_eq!(world.walked_to, vec![(1, 42), (1, 42), (1, 42)]);
 
-    // Arrived: standing on the stored point is what makes it draw the next one.
+    // Прибыл: стояние на сохранённой точке и заставляет выбрать следующую.
     world.stands_on.insert(1, 42);
     side.begin_turn();
     side.tick(&mut world);
@@ -63,8 +58,7 @@ fn the_patrol_point_is_drawn_once_and_walked_to_until_the_body_arrives() {
     assert_eq!(world.walked_to.last(), Some(&(1, 77)));
 }
 
-/// M9: an unreachable point is put back rather than ending the patrol for good -- the
-/// original's empty-route case writes the body's own position into `+80/+84`.
+/// Недостижимая точка возвращается на место, а не кончает патруль навсегда: пустой маршрут оригинала пишет собственную позицию тела в `+80/+84`.
 #[test]
 fn an_unreachable_patrol_point_is_cleared_so_the_next_turn_draws_again() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -80,7 +74,7 @@ fn an_unreachable_patrol_point_is_cleared_so_the_next_turn_draws_again() {
     assert_eq!(tick.acted, None, "no walk was queued");
     assert!(tick.done, "the turn still ends");
 
-    // Nothing was stored, so the next turn draws afresh instead of retrying `42` forever.
+    // Ничего не сохранено, так что следующий ход выбирает заново, а не повторяет `42` вечно.
     world.next_draw = 77;
     world.unreachable.clear();
     side.begin_turn();
@@ -89,12 +83,8 @@ fn an_unreachable_patrol_point_is_cleared_so_the_next_turn_draws_again() {
     assert_eq!(world.walked_to, vec![(1, 77)]);
 }
 
-/// A walk interrupt on a SIGHTING retakes the played-out turn. The patrol leg
-/// marks its body played out the moment the walk is queued; the engine's `OpponentViewDrv`
-/// (`sub_5C0F20` -> code 5) then stops that walk mid-route and the node RETAKES the turn
-/// (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: codes 4/5 -> фаза 1]) -- chooses the target afresh and
-/// fires, all in the same turn. Until the sighting arrived, the side asks the body nothing:
-/// that is the defect the owner's `td.log` turn 14 shows.
+/// Прерывание ходьбы по ЗАМЕЧЕННОМУ ретейкает доигранный ход. Нога патруля помечает тело доигравшим, как только ходьба поставлена; `OpponentViewDrv` движка (`sub_5C0F20` -> код 5) тогда останавливает ходьбу посреди маршрута, и узел РЕТЕЙКАЕТ ход
+/// (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: коды 4/5 -> фаза 1]): выбирает цель заново и стреляет, всё в тот же ход. Пока замеченное не пришло, сторона у тела ничего не спрашивает: дефект, который показывает ход 14 `td.log` владельца.
 #[test]
 fn a_walk_interrupt_on_a_sighting_retakes_a_played_out_turn() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -108,7 +98,7 @@ fn a_walk_interrupt_on_a_sighting_retakes_a_played_out_turn() {
     assert!(tick.done, "the leg played the turn out");
     assert!(world.fired.is_empty(), "there was nothing to shoot at");
 
-    // The control: no sighting, the side asks the spent body NOTHING.
+    // Контроль: замеченного нет, сторона у доигравшего тела НИЧЕГО не спрашивает.
     side.tick(&mut world);
     assert!(
         world.wandered.len() + world.fired.len() == 1,
@@ -117,8 +107,7 @@ fn a_walk_interrupt_on_a_sighting_retakes_a_played_out_turn() {
         world.fired
     );
 
-    // The sighting stops the walk and names the enemy; the SAME turn retakes: the body is
-    // unspent, sees its target (the world changed under the walk) and fires.
+    // Замеченное останавливает ходьбу и называет врага; ТОТ ЖЕ ход ретейкается: тело снова не доиграло, видит цель (мир изменился под ходьбой) и стреляет.
     world.walk_interrupts.insert(1, 9);
     world.sensed.entry(1).and_modify(|s| s.target = Some(9));
     let retaken = side.tick(&mut world);
@@ -134,15 +123,13 @@ fn a_walk_interrupt_on_a_sighting_retakes_a_played_out_turn() {
     );
 }
 
-/// M9: `randomNPC(<n>)` walks -- and it draws through the CIVILIAN draw, carrying its spread,
-/// not through the patrol one. Before M9 these bodies were handed a combat leaf, saw "no
-/// weapon", went to `thinkWeaponSearch` and never came out.
+/// `randomNPC(<n>)` ходит и выбирает через ГРАЖДАНСКУЮ выборку, неся свой разброс, а не через патрульную. Раньше эти тела получали боевой лист, видели «нет оружия», шли в `thinkWeaponSearch` и не выходили оттуда.
 #[test]
 fn a_random_npc_walks_its_own_square_and_never_enters_the_combat_leaf() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
     world.sensed.entry(1).and_modify(|s| {
         s.target = None;
-        // A civilian carries no weapon, which is precisely what used to strand it.
+        // У гражданского нет оружия: ровно то, что раньше его обездвиживало.
         s.has_usable_weapon = false;
         s.civilian = Some(CivilianBehaviour::Wanders { spread: 4 });
     });
@@ -162,17 +149,14 @@ fn a_random_npc_walks_its_own_square_and_never_enters_the_combat_leaf() {
     );
     assert_eq!(world.walked_to, vec![(1, 55)]);
 
-    // M12 (P1-12): the walk does NOT end the turn. `sub_599020` writes state `5` and returns
-    // `0`, so the dispatcher leaves the loop without ever reaching its case `1` -- the one
-    // place `*a2 = 1` is written. Until the node landed, this port declared a civilian played
-    // out after exactly one action per turn, which no node of the engine does.
+    // Ходьба НЕ кончает ход: `sub_599020` пишет состояние `5` и возвращает `0`, диспетчер выходит из цикла, не дойдя до случая `1`, единственного места, где пишется `*a2 = 1`. До узла порт объявлял гражданского доигравшим после ровно одного действия за ход, чего ни один узел движка не делает.
     assert!(!tick.done);
     assert_eq!(
         side.node_of(1).map(Node::state),
         Some(NodeState::Civilian(CivilianState::Arrived))
     );
 
-    // Standing on the point: `sub_598A00` queues the turn onto the point's own heading...
+    // Стоит на точке: `sub_598A00` ставит поворот на собственный курс точки...
     world.stands_on.insert(1, 55);
     let tick = side.tick(&mut world);
     assert_eq!(tick.acted, Some(Act::CivilianTurn { body: 1 }));
@@ -182,20 +166,16 @@ fn a_random_npc_walks_its_own_square_and_never_enters_the_combat_leaf() {
         "...and still returns 0, so the turn is not over"
     );
 
-    // ...and the frame after that runs case `1`, which is what plays the turn out.
+    // ...а кадр после него идёт случаем `1`, который и кончает ход.
     let tick = side.tick(&mut world);
     assert!(tick.done);
     assert_eq!(tick.fraction, 1.0);
 
-    // And it never touched the combat machine: no leaf was left parked in `WeaponSearch`.
+    // И боевой машины он не касался: ни один лист не остался припаркованным в `WeaponSearch`.
     assert_ne!(side.state_of(1), Some(State::WeaponSearch));
 }
 
-/// M12 (P1-12): the observer, end to end -- a hit parked on the body is handed to the node in
-/// `tick` and the machine runs along the stored vector instead of walking its route.
-///
-/// This is the wiring the whole task rests on: without it the eleven states are unreachable
-/// past the walking one, because being shot is a civilian's ONLY sense.
+/// Наблюдатель целиком: попадание, припаркованное на теле, отдаётся узлу в `tick`, и машина идёт по сохранённому вектору, а не по маршруту. Это проводка, на которой держится вся задача: без неё одиннадцать состояний недостижимы дальше ходьбы, потому что быть обстрелянным — ЕДИНСТВЕННОЕ чувство гражданского.
 #[test]
 fn a_hit_delivered_through_the_world_sends_the_civilian_running() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -223,27 +203,23 @@ fn a_hit_delivered_through_the_world_sends_the_civilian_running() {
         vec![(1, 70)],
         "it ran to the projected cell, not to its route point 55"
     );
-    // M12 wave 2: and "ran" is literal -- `sub_598AB0` calls `sub_545F70(.., 1)` on delivery,
-    // which is this port's own `set_gait`. The seam is asked BEFORE the machine ticks.
+    // «Бежит» буквально: `sub_598AB0` зовёт `sub_545F70(.., 1)` при доставке, это собственный `set_gait` порта; шов спрашивается ДО тика машины.
     assert_eq!(
         world.gaits,
         vec![(1, Gait::Run)],
         "the hit put the body into a run through the world's gait seam"
     );
-    // `sub_5993A0` left the node in state `1` and returned `0`, so the body still holds its
-    // turn; the frame after is the one that plays it out. (In a live scene that frame comes
-    // after the walk has finished, because `previous_action_busy` holds the body off.)
+    // `sub_5993A0` оставила узел в состоянии `1` и вернула `0`, так что тело всё ещё держит ход; кадр после доигрывает его (в живой сцене этот кадр идёт после конца ходьбы, потому что `previous_action_busy` не пускает тело).
     assert!(side.tick(&mut world).done);
 
-    // ...and the hit was consumed exactly once: the next turn it is back to wandering.
+    // ...и попадание потреблено ровно раз: в следующий ход он снова блуждает.
     side.begin_turn();
     world.walked_to.clear();
     side.tick(&mut world);
     assert_eq!(world.walked_to, vec![(1, 55)]);
 }
 
-/// M9: `indifferent`/`fixednpc` hand the turn straight back -- `sub_59AA50` and `sub_59A9B0`
-/// have no walk in them at all.
+/// `indifferent`/`fixednpc` отдают ход сразу: в `sub_59AA50` и `sub_59A9B0` ходьбы нет вовсе.
 #[test]
 fn an_indifferent_body_ends_its_turn_without_moving_or_drawing() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -259,16 +235,11 @@ fn an_indifferent_body_ends_its_turn_without_moving_or_drawing() {
     assert!(tick.done, "and its turn is over immediately");
     assert!(world.civilian_draws.is_empty());
     assert!(world.walked_to.is_empty());
-    // A body reporting a full fraction is what keeps the progress bar honest.
+    // Тело, сообщающее полную долю, держит полосу прогресса честной.
     assert_eq!(tick.fraction, 1.0);
 }
 
-/// M12: `CivilianNode::tick`'s own preamble gate. Out of combat the eleven-state switch is not
-/// entered at all -- the node reports the turn played out and returns `1.0` without touching a
-/// field -- and the civilian path used to skip past that gate and walk anyway.
-///
-/// `assert_ne!` on the walk, because "did not act this frame" and "did not walk" are different
-/// answers and only the second is the engine's.
+/// Собственный гейт преамбулы `CivilianNode::tick`: вне боя одиннадцатисостоянный switch не входится вовсе: узел сообщает ход доигранным и возвращает `1.0`, не трогая ни одного поля; гражданский путь раньше проскакивал этот гейт и ходил. `assert_ne!` на ходьбе, потому что «не действовало в этом кадре» и «не ходило» — разные ответы, и верен только второй.
 #[test]
 fn a_civilian_does_not_walk_when_the_combat_gate_is_shut() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -290,8 +261,7 @@ fn a_civilian_does_not_walk_when_the_combat_gate_is_shut() {
     assert_eq!(tick.fraction, 1.0, "\"return 1.0\"");
 }
 
-/// ...and with the gate open the very same body walks, so the test above is pinning the gate
-/// and not some other refusal.
+/// ...а при открытом гейте то же тело ходит, так что тест выше закрепляет гейт, а не какой-то другой отказ.
 #[test]
 fn the_same_civilian_walks_once_the_combat_gate_is_open() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -308,7 +278,7 @@ fn the_same_civilian_walks_once_the_combat_gate_is_open() {
     assert_eq!(world.civilian_draws, vec![1]);
 }
 
-/// A patrolling body that SEES somebody attacks instead of patrolling.
+/// Патрулирующее тело, которое КОГО-ТО ВИДИТ, атакует, а не патрулирует.
 #[test]
 fn a_patrolling_body_with_a_target_attacks_instead() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -319,8 +289,7 @@ fn a_patrolling_body_with_a_target_attacks_instead() {
     assert!(world.wandered.is_empty(), "a target beats a patrol leg");
 }
 
-/// Nowhere to patrol to: the body simply spends its turn standing, without asking again every
-/// frame.
+/// Патрулировать некуда: тело просто тратит ход стоя, не переспрашиваясь каждый кадр.
 #[test]
 fn a_patrolling_body_with_nowhere_to_go_still_ends_its_turn() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -336,8 +305,7 @@ fn a_patrolling_body_with_nowhere_to_go_still_ends_its_turn() {
     assert!(!tick.exhausted);
 }
 
-/// A body in SHOCK loses the rest of its turn where it stands, and its tree is left
-/// untouched -- panic replaces the driver in the original, it does not feed the tree.
+/// Тело в ШОКЕ теряет остаток хода там, где стоит, а его дерево не трогается: паника у оригинала заменяет драйвер, а не питает дерево.
 #[test]
 fn a_body_in_shock_loses_its_turn_without_thinking() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -350,7 +318,7 @@ fn a_body_in_shock_loses_its_turn_without_thinking() {
     assert_eq!(side.state_of(1), None, "its leaf must not have been ticked");
 }
 
-/// A PANICKING body runs from its target instead of firing at it, even with a clear shot.
+/// ПАНИКУЮЩЕЕ тело бежит от цели, а не стреляет, даже с чистым выстрелом.
 #[test]
 fn a_panicking_body_flees_instead_of_firing() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -365,7 +333,7 @@ fn a_panicking_body_flees_instead_of_firing() {
     );
 }
 
-/// Nowhere to run: the body loses the turn rather than being asked every frame forever.
+/// Бежать некуда: тело теряет ход, а не переспрашивается каждый кадр вечно.
 #[test]
 fn a_cornered_panicking_body_gives_up_its_turn() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -377,8 +345,7 @@ fn a_cornered_panicking_body_gives_up_its_turn() {
     assert!(tick.done);
 }
 
-/// BERSERK is not a special case of acting: it fires exactly like a calm body. Pinned so the
-/// arm cannot be quietly folded into the fleeing one.
+/// BERSERK — не особый случай действия: стреляет ровно как спокойное тело; закреплено, чтобы ветку нельзя было тихо свернуть в бегущую.
 #[test]
 fn a_berserk_body_attacks_like_a_calm_one() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);

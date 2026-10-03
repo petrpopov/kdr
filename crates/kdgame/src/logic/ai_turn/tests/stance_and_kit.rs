@@ -2,10 +2,7 @@
 
 use super::*;
 
-/// Приёмка аудита §2.1: одинаковые оружие/цель/MP, разная стойка — разные
-/// выходы. Исчерпанный ignore-набор (кадр 1 — retarget, кадр 2 — набор пуст): СИДЯЩЕЕ тело
-/// встаёт (`sub_5B6D80`), чистит ignore и повторяет попытку; СТОЯЩЕЕ — завершает ход с
-/// сохранённым списком. `can_act` у обоих одинаков и роли не играет.
+/// Одинаковые оружие/цель/MP, разная стойка: разные выходы. Исчерпанный ignore-набор (кадр 1 — retarget, кадр 2 — набор пуст): СИДЯЩЕЕ тело встаёт (`sub_5B6D80`), чистит ignore и повторяет попытку; СТОЯЩЕЕ завершает ход с сохранённым списком. `can_act` у обоих одинаков и роли не играет.
 #[test]
 fn same_mp_but_different_stance_gives_different_outcomes() {
     let build = || {
@@ -48,8 +45,7 @@ fn same_mp_but_different_stance_gives_different_outcomes() {
         }
         other => panic!("expected the fixed leaf, got {other:?}"),
     }
-    // Цикл затухает сам: встав, тело снова перебирает набор, но второй раз уже не встаёт —
-    // стоит, и исчерпанный набор завершает ход.
+    // Цикл затухает сам: встав, тело снова перебирает набор, но второй раз уже не встаёт: стоит, и исчерпанный набор завершает ход.
     let mut stood_twice = false;
     for _ in 0..8 {
         if side.tick(&mut world).done {
@@ -78,9 +74,7 @@ fn same_mp_but_different_stance_gives_different_outcomes() {
     assert!(world.stood_up.is_empty());
 }
 
-/// Хвост (B6): не-да ветка `sub_5B60F0` — `sub_5B6D30`: игнор-набор исчерпан,
-/// боец НЕ сидит → сесть и сдать ход (`phase = 3`, [`Act::SitDown`]). Вставания нет,
-/// список не чищается — как и прежде; садится тот же кадр.
+/// Не-да ветка `sub_5B60F0` — `sub_5B6D30`: игнор-набор исчерпан, боец НЕ сидит: сесть и сдать ход (`phase = 3`, [`Act::SitDown`]). Вставания нет, список не чистится; садится тот же кадр.
 #[test]
 fn a_standing_guard_sits_when_its_ignore_set_is_exhausted() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -115,19 +109,16 @@ fn a_standing_guard_sits_when_its_ignore_set_is_exhausted() {
     );
 }
 
-/// Хвост (B6): `Fixed::thinkAttack` садится ПЕРЕД выстрелом (`sub_5B6D30`
-/// после пройденной проверки угла, перед `sub_5B6CA0`/`sub_5B71A0`) — «стреляет сидя».
+/// `Fixed::thinkAttack` садится ПЕРЕД выстрелом (`sub_5B6D30` после пройденной проверки угла, перед `sub_5B6CA0`/`sub_5B71A0`): «стреляет сидя».
 #[test]
 fn a_fixed_guard_sits_before_firing() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
     let mut side = AiSide::new(2);
-    // Кадр 1 — reposition (выбор клетки стационарного листа), кадр 2 — доворот готов и
-    // выстрел; присед — на том же кадре, что и выстрел.
+    // Кадр 1: reposition (выбор клетки стационарного листа), кадр 2: доворот готов и выстрел; присед на том же кадре, что и выстрел.
     let _ = side.tick(&mut world);
     let second = side.tick(&mut world);
     assert_eq!(second.acted, Some(Act::Fire { body: 1, target: 9 }));
-    // Каждый выстрел штурмует только после `sub_5B6D30` того же прохода: сколько
-    // выстрелов, столько и приседов.
+    // Каждый выстрел идёт только после `sub_5B6D30` того же прохода: сколько выстрелов, столько и приседов.
     assert_eq!(
         world.sat_down.len(),
         world.fired.len(),
@@ -136,15 +127,13 @@ fn a_fixed_guard_sits_before_firing() {
     assert!(!world.fired.is_empty());
 }
 
-/// хвост: осанка штурмовика по здоровью (`sub_5A5B10`, `[ДИЗ]`) — вопрос миру
-/// звучит на прицелившемся проходе, ПОСЛЕ доворота и до гранатной ветки/выстрела.
+/// Осанка штурмового по здоровью (`sub_5A5B10`, `[ДИЗ]`): вопрос миру звучит на прицелившемся проходе, ПОСЛЕ доворота и до гранатной ветки/выстрела.
 #[test]
 fn an_assault_picks_its_stance_by_health_before_arming() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
     world.sensed.entry(1).and_modify(|s| s.assault = true);
     let mut side = AiSide::new(2);
-    // Кадр 1: thinkFixed ставит узел в thinkAttack (тот же паттерн, что у гранатных
-    // тестов begin_turn + второй кадр — attack_chain штурмовика).
+    // Кадр 1: thinkFixed ставит узел в thinkAttack (тот же паттерн, что у гранатных тестов: begin_turn + второй кадр: attack_chain штурмового).
     side.tick(&mut world);
     side.begin_turn();
     let second = side.tick(&mut world);
@@ -154,8 +143,7 @@ fn an_assault_picks_its_stance_by_health_before_arming() {
     assert_eq!(world.fired, vec![(1, 9)]);
 }
 
-/// хвост: у `assaulttech` атаки — тело `sub_5AB170`, а не `sub_5A5B10`: ни
-/// осанки по здоровью, ни гранатного гейта. Узел тот же (`AssaultEnemyNode`).
+/// У `assaulttech` атаки тело `sub_5AB170`, а не `sub_5A5B10`: ни осанки по здоровью, ни гранатного гейта. Узел тот же (`AssaultEnemyNode`).
 #[test]
 fn assaulttech_neither_stances_by_health_nor_arms_grenades() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -175,8 +163,7 @@ fn assaulttech_neither_stances_by_health_nor_arms_grenades() {
     assert!(!world.fired.is_empty(), "стреляет без обеих веток");
 }
 
-/// Мир, который отказал во вставании, не крутит кадр впустую — тело доигрывает
-/// ход ([`Act::GaveUp`]), как у всякого отказа мира.
+/// Мир, отказавший во вставании, не крутит кадр впустую: тело доигрывает ход ([`Act::GaveUp`]), как у всякого отказа мира.
 #[test]
 fn a_world_that_refuses_the_stand_up_ends_the_turn() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -208,10 +195,7 @@ fn a_world_that_refuses_the_stand_up_ends_the_turn() {
     );
 }
 
-/// The event-`6` handler `sub_59CDC0` -- a shot ON the body or within 5.0 of
-/// it writes `2` into the idle counter, so the very next `thinkBase` reaches `++counter >= 3`
-/// and sweeps AT ONCE instead of after its two quiet turns. An assault body does NOT do this:
-/// its own event-`6` handler raises the shot-at flag instead.
+/// Обработчик события `6` `sub_59CDC0`: выстрел В тело или ближе 5.0 пишет `2` в счётчик простоя, и следующий `thinkBase` сразу доходит до `++counter >= 3` и обозревает СРАЗУ, а не после двух тихих ходов. Штурмовое тело ЭТОГО НЕ ДЕЛАЕТ: его собственный обработчик события `6` поднимает флаг «в меня стреляли».
 #[test]
 fn a_shot_near_a_stationary_body_sweeps_on_the_next_think_base() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -232,9 +216,7 @@ fn a_shot_near_a_stationary_body_sweeps_on_the_next_think_base() {
     );
 }
 
-/// The codes `4`/`5` handler -- "сработала реакция или увидел нового врага"
-/// runs `sub_473D30(this+22)` BEFORE the retake, so a list built in this turn does not
-/// survive a reaction.
+/// Обработчик кодов `4`/`5` («сработала реакция или увидел нового врага») гонит `sub_473D30(this+22)` ДО ретейка, так что список, построенный в этом ходу, реакцию не переживает.
 #[test]
 fn a_reaction_clears_the_ignore_list() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -242,7 +224,7 @@ fn a_reaction_clears_the_ignore_list() {
         .sensed
         .entry(1)
         .and_modify(|s| s.aimed_at_target = false);
-    // Two visible enemies, NEITHER with a line of fire: frame 1 retargets off 9.
+    // Два видимых врага, НИ У ОДНОГО нет линии огня: кадр 1 перефокусируется с 9.
     world.visible = vec![9, 10];
     let mut side = AiSide::new(2);
     side.tick(&mut world);
@@ -257,8 +239,7 @@ fn a_reaction_clears_the_ignore_list() {
         other => panic!("expected the fixed leaf, got {other:?}"),
     }
 
-    // The reaction: the SAME frame's inputs carry code `4` (the engine writes it into the
-    // node's interrupt field while the walk plays). The list is cleared.
+    // Реакция: входы ТОГО ЖЕ кадра несут код `4` (движок пишет его в поле прерывания узла, пока играет ходьба). Список очищен.
     world
         .sensed
         .entry(1)
@@ -284,11 +265,7 @@ fn a_reaction_clears_the_ignore_list() {
     );
 }
 
-/// `thinkMedkitTake` -- `thinkBase`'s `sub_5B8840(this+64)` arm parks the
-/// node in state `7` with the item cell on it, the shared helper walks the body there, and
-/// the arrival calls `sub_5B64B0` ("возьмем, если сможем") before the node moves on to
-/// `Return2Base`. The case used to be named "PursueLastSeen"; the handler's own strings say
-/// otherwise.
+/// `thinkMedkitTake`: ветка `sub_5B8840(this+64)` из `thinkBase` паркует узел в состоянии `7` с клеткой предмета на нём, общий помощник ведёт тело туда, и прибытие зовёт `sub_5B64B0` («возьмем, если сможем»), прежде чем узел уходит в `Return2Base`. Случай назывался «PursueLastSeen»; собственные строки обработчика говорят иное.
 #[test]
 fn a_kit_site_walks_the_guard_to_the_item_and_takes_it() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);
@@ -312,7 +289,7 @@ fn a_kit_site_walks_the_guard_to_the_item_and_takes_it() {
         "the walk goes to the ITEM cell"
     );
 
-    // Arrived: the pickup is attempted and the node moves on to Return2Base either way.
+    // Прибыл: подбор пробуется, и узел в любом случае идёт в Return2Base.
     world.stands_on.insert(1, 400);
     world.walked_to.clear();
     let second = side.tick(&mut world);
@@ -331,14 +308,8 @@ fn a_kit_site_walks_the_guard_to_the_item_and_takes_it() {
     );
 }
 
-/// State `7` штурмовика (`sub_5A6F40`) — общий ходячий помощник
-/// `sub_5B8230(this+72)`: узел ДЕРЖИТ кадр, пока `act` ведёт тело к chase-клетке, на
-/// прибытии — подбор (`sub_5B64B0`) и выход в thinkFixed. Прежняя проводка отвечала за
-/// помощника константой «уже закончил», и тело рапортовало `GaveUp`, ни разу не шагнув.
-///
-/// Естественный вход в state 7: погоня сдалась НА клетке (`thinkPursuit` пишет только
-/// `state = 0`, память `+72` НЕ чистит), и следующий thinkFixed видит «клетка помнится,
-/// маршрут есть». Мы уже на ней — помощник отвечает «0» первым же кадром.
+/// Состояние `7` штурмового (`sub_5A6F40`) — общий ходячий помощник `sub_5B8230(this+72)`: узел ДЕРЖИТ кадр, пока `act` ведёт тело к chase-клетке, на прибытии подбор (`sub_5B64B0`) и выход в thinkFixed. Прежняя проводка отвечала за помощника константой «уже закончил», и тело рапортовало `GaveUp`, ни разу не шагнув.
+/// Естественный вход в state 7: погоня сдалась НА клетке (`thinkPursuit` пишет только `state = 0`, память `+72` НЕ чистит), и следующий thinkFixed видит «клетка помнится, маршрут есть». Мы уже на ней: помощник отвечает «0» первым же кадром.
 #[test]
 fn the_assault_wait_state_walks_to_the_chase_cell_and_takes_on_arrival() {
     let mut world = assault_world(&[1], 9);
@@ -357,15 +328,14 @@ fn the_assault_wait_state_walks_to_the_chase_cell_and_takes_on_arrival() {
     assert_eq!(side.assault_state_of(1), Some(AssaultState::Pursuit));
     assert_eq!(first.acted, Some(Act::Pursue { body: 1, cell: 42 }));
 
-    // Кадр 2: стоим на 42 — погоня сдалась в thinkFixed, память жива.
+    // Кадр 2: стоим на 42: погоня сдалась в thinkFixed, память жива.
     world.stands_on.insert(1, 42);
     world.sensed.entry(1).and_modify(|s| s.shot_at = false);
     side.begin_turn();
     side.tick(&mut world);
     assert_eq!(side.assault_state_of(1), Some(AssaultState::Fixed));
 
-    // Кадр 3: thinkFixed видит «+42 помнится, маршрут есть» -> WaitMove; act на той же
-    // клетке выполняет хвост помощника: подбор `sub_5B64B0` и `state = 0`.
+    // Кадр 3: thinkFixed видит «+42 помнится, маршрут есть» -> WaitMove; act на той же клетке выполняет хвост помощника: подбор `sub_5B64B0` и `state = 0`.
     side.begin_turn();
     let third = side.tick(&mut world);
     assert_eq!(
@@ -383,9 +353,7 @@ fn the_assault_wait_state_walks_to_the_chase_cell_and_takes_on_arrival() {
     );
 }
 
-/// Радиус «я увидел врага!» — аргумент КЛАССА: гвардия (`thinkBase`,
-/// своя цель) кричит на 34.0 (`0x697c20`), штурмовик (`thinkFixed`) — на 22.0
-/// (`0x697c3c`). Приёмка спеки §2.1: «радиусы 34.0/22.0 — тестами на константы».
+/// Радиус «я увидел врага!» — аргумент КЛАССА: гвардия (`thinkBase`, своя цель) кричит на 34.0 (`0x697c20`), штурмовик (`thinkFixed`) на 22.0 (`0x697c3c`): радиусы закреплены тестами на константы.
 #[test]
 fn the_alert_radius_is_the_speakers_own_constant() {
     let mut fixed_world = FakeWorld::armed_and_aimed(&[1], 5);
@@ -413,9 +381,7 @@ fn the_alert_radius_is_the_speakers_own_constant() {
     );
 }
 
-/// Доклад ГРУППЫ (`sub_5B4AC0` нашёл, не своё зрение) не рассылается
-/// повторно — врага увидел кто-то другой, его «я увидел» уже разошлось; гвардия лишь
-/// берёт цель на прицел (`|F|thinkBase: моя команда засекла врага!`).
+/// Доклад ГРУППЫ (`sub_5B4AC0` нашёл, не своё зрение) не рассылается повторно: врага увидел кто-то другой, его «я увидел» уже разошлось; гвардия лишь берёт цель на прицел (`|F|thinkBase: моя команда засекла врага!`).
 #[test]
 fn a_group_report_does_not_rebroadcast() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 5);
@@ -429,35 +395,15 @@ fn a_group_report_does_not_rebroadcast() {
     assert_eq!(side.state_of(1), Some(State::Attack), "но цель взята");
 }
 
-/// An IN-RANGE patrol body is asked all the same, and on EVERY turn.
-///
-/// This is the exact spot where the port used to diverge from the engine: `comparator_for`
-/// answered `None` for a patrol body that could already shoot, so the body stood and shot
-/// forever (`h_house`: loris at 2 units, the controllers at 15-16 -- five patrol rows that
-/// never took a step).
-///
-/// The engine has no such gate. PROVED BY DISASSEMBLER, three sites:
-///
-/// * `sub_59FD00` (`PatrolEnemyNode`'s pick-a-firing-cell, read whole) contains no
-///   `sub_5B6130` call at all -- it floods the pass field, builds the budget disc around the
-///   body's CURRENT cell, reduces with `sub_5B31A0` (the patrol comparator) and queues the
-///   walk when the winner is not the body's own cell;
-/// * `sub_5A13D0` (`thinkPatrol`) calls it directly on the spotting turn --
-///   `|P|thinkPatrol: я увидел врага!` (`0x696124`) is followed by `sub_596A40(..., 22.0)`
-///   and then `sub_59FD00`, with state 1 / phase 2;
-/// * `sub_5A00D0` (`thinkAttack`) calls it in the `*(this+12) == 1` block --
-///   `|P|thinkAttack: выбираем лучшую точку и идем в нее` (`0x696318`) -- which re-opens
-///   every turn, so the re-pick is a per-turn habit, not a one-off.
-///
-/// The gate itself (`sub_5B6130`) has exactly one caller in the image --
-/// `sub_59D950`, the STATIONARY leaf's `thinkBase` -- and the fixed class keeps it; see
-/// `comparator_for`'s own doc for the split.
+/// Патрульное тело В ДАЛЬНОСТИ спрашивается всё равно и на КАЖДОМ ходу. Здесь порт расходился с движком: `comparator_for` отвечал `None` для патрульного тела, уже способного стрелять, и оно стояло и стреляло вечно (`h_house`: loris на 2 единицах, контроллеры на 15-16: пять патрульных строк, ни разу не сделавших шага).
+/// У движка такого гейта нет. Доказано дизассемблером, три места: `sub_59FD00` (выбор клетки обстрела `PatrolEnemyNode`, прочитан целиком) не содержит вызова `sub_5B6130` вовсе: заливка, бюджетный диск вокруг ТЕКУЩЕЙ клетки, редукция `sub_5B31A0`, ходьба, когда победитель не своя клетка;
+/// `sub_5A13D0` (`thinkPatrol`) зовёт её на ходе обнаружения: за `|P|thinkPatrol: я увидел врага!` (`0x696124`) следует `sub_596A40(..., 22.0)` и `sub_59FD00` со state 1 / phase 2; `sub_5A00D0` (`thinkAttack`) зовёт её в блоке `*(this+12) == 1` под `|P|thinkAttack: выбираем лучшую точку и идем в нее` (`0x696318`),
+/// который заново открывается каждый ход, так что перевыбор — привычка хода. Единственный вызывающий гейта (`sub_5B6130`) во всём образе — `sub_59D950`, `thinkBase` СТАЦИОНАРНОГО листа, фиксированный класс его сохраняет (`comparator_for`).
 #[test]
 fn a_patrol_body_that_already_covers_the_target_repicks_its_cell_every_turn() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 5);
     world.sensed.entry(1).and_modify(|s| s.patrols = true);
-    // `target_in_weapon_range` stays TRUE -- that is the whole point: in range, and the
-    // engine's patrol node still re-picks its cell.
+    // `target_in_weapon_range` остаётся TRUE: в этом смысл: в дальности, а патрульный узел движка всё равно перевыбирает клетку.
     world.offer_reposition.insert(1);
     let mut side = AiSide::new(2);
 
@@ -491,8 +437,7 @@ fn a_patrol_body_that_already_covers_the_target_repicks_its_cell_every_turn() {
     );
 }
 
-/// An UNARMED body plays out instead of parking in `WeaponSearch` forever -- the trap a live
-/// run walked into, with the whole civilian side held by the frame budget.
+/// БЕЗОРУЖНОЕ тело доигрывает, а не паркуется в `WeaponSearch` вечно: ловушка, в которую попал живой прогон (вся гражданская сторона упёрлась в бюджет кадров).
 #[test]
 fn an_unarmed_body_gives_up_instead_of_searching_for_a_weapon_forever() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 5);
@@ -501,16 +446,14 @@ fn an_unarmed_body_gives_up_instead_of_searching_for_a_weapon_forever() {
     });
     let mut side = AiSide::new(8);
     let tick = side.tick(&mut world);
-    // `thinkBase` sends an unarmed body to `WeaponSearch` on its very first tick, and the act
-    // that follows in the SAME frame is the one that stops it parking there.
+    // `thinkBase` отправляет безоружное тело в `WeaponSearch` на самом первом тике, и действие, следующее в ТОМ ЖЕ кадре, не даёт ему там запарковаться.
     assert_eq!(side.state_of(1), Some(State::WeaponSearch));
     assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
     assert!(tick.done);
     assert!(!tick.exhausted, "and not by the frame budget either");
 }
 
-/// A body the world refuses BOTH actions for is declared played out rather than holding the
-/// turn -- this module's own divergence, and the one that keeps a turn from hanging.
+/// Тело, которому мир отказывает в ОБОИХ действиях, объявляется доигравшим, а не держит ход: собственное расхождение модуля, не дающее ходу повиснуть.
 #[test]
 fn a_body_that_can_neither_shoot_nor_walk_gives_up_and_the_turn_ends() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 5);

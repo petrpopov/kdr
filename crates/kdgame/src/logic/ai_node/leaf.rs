@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The six named states plus the two the dispatcher handles without a handler of their own.
+/// Шесть названных состояний и два, которые диспетчер ведёт без собственного обработчика.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     /// `thinkBase`.
@@ -17,29 +17,17 @@ pub enum State {
     WeaponSearch,
     /// `thinkWeaponTake`.
     WeaponTake,
-    /// The dispatcher's own case `7` -- `thinkMedkitTake`.
-    ///
-    /// ⚠️ This RENAMES the port's earlier `PursueLastSeen`, and the rename is a recon result, not a
-    /// cosmetic pass. The case has no printed state name, and the port had guessed "pursue the last
-    /// seen enemy" for it. Reading the case's handler (`sub_5B8230`, shared with the assault class)
-    /// against its own log strings says otherwise:
+    /// Собственный случай `7` диспетчера: `thinkMedkitTake`. Переименование прежнего `PursueLastSeen`: у случая нет печатаемого имени состояния, и порт гадал «преследовать последнего виденного врага». Обработчик (`sub_5B8230`, общий с штурмовым классом) по своим строкам лога говорит иное:
     ///
     /// ```text
     /// 0x697CFC  'thinkMedkitTake: мы подошли к аптечке - возьмем, если сможем'
     /// 0x697D3C  'thinkMedkitTake: не хватило мувпоинтов'
     /// ```
     ///
-    /// The pair `this+64/+68` it walks to is the cell of an ITEM (a medkit), fed by `thinkBase`'s
-    /// `sub_5B8840(this+64)` arm, and on arrival the helper calls `sub_5B64B0` -- "take it" -- and
-    /// sends the node to state `3` (Return2Base). Nothing in the fixed class remembers an enemy's
-    /// position; the chase is the ASSAULT class's `+72/+76` (`AssaultState::Pursuit`), which this
-    /// port already carries separately.
+    /// Пара `this+64/+68`, к которой он идёт, — клетка ПРЕДМЕТА (аптечки), её кормит ветка `sub_5B8840(this+64)` из `thinkBase`, и по прибытии помощник зовёт `sub_5B64B0` («взять») и отправляет узел в состояние `3` (Return2Base). Ничто в фиксированном классе позицию врага не помнит;
+    /// погоня — `+72/+76` ШТУРМОВОГО класса (`AssaultState::Pursuit`), порт её несёт отдельно.
     KitTake,
-    /// State `6` -- "this node is switched off", written from OUTSIDE the machine by vtable slot 8.
-    ///
-    /// PROVED BY DATA + DISASSEMBLER, and it is the SAME pair of slots for both classes
-    /// (`vtables.tsv`: `FixedEnemyNode 0x695BA0` slot 8 and `AssaultEnemyNode 0x69688C` slot 8 both
-    /// hold `0x5A4B90`; slot 7 is `0x59CE60` for both):
+    /// Состояние `6`: «узел выключен», пишется СНАРУЖИ машины слотом 8 vtable. Доказано данными и дизассемблером, и это ТА ЖЕ пара слотов у обоих классов (`vtables.tsv`: слот 8 `FixedEnemyNode 0x695BA0` и `AssaultEnemyNode 0x69688C` держит `0x5A4B90`; слот 7 `0x59CE60` у обоих):
     ///
     /// ```c
     /// int __thiscall sub_5A4B90(int *this) {     // slot 8 -- "stop"
@@ -52,20 +40,13 @@ pub enum State {
     /// }
     /// ```
     ///
-    /// `FixedEnemyNode`'s dispatcher has no handler for `6`, so the value falls into its default arm
-    /// ("leave the loop, `keep` unchanged") and the node simply stops thinking -- which is the whole
-    /// point. `AssaultEnemyNode` has a real table slot for it whose body is `xor al, al; ret 4`, i.e.
-    /// the same nothing. See [`AssaultState::Stopped`] and [`LeafNode::stop`].
-    ///
-    /// ⚠️ This CORRECTS `docs/audit/recon-assault-node.md` §1, which read state `6` as an
-    /// unreachable stub; the second pass found the
-    /// two vtable slots and refuted it.
+    /// У диспетчера `FixedEnemyNode` обработчика для `6` нет, значение падает в ветку по умолчанию («выйти из цикла, `keep` без изменений»), и узел просто перестаёт думать: в этом весь смысл. У `AssaultEnemyNode` настоящий слот таблицы с телом `xor al, al; ret 4`, то же ничто ([`AssaultState::Stopped`], [`LeafNode::stop`]).
+    /// Это ИСПРАВЛЯЕТ `docs/audit/recon-assault-node.md` §1, читавший состояние `6` как недостижимую заглушку: второй проход нашёл два слота vtable и опроверг.
     Stopped,
 }
 
 impl State {
-    /// The name the original prints for this state. [`State::KitTake`] has no dispatcher-level
-    /// name, but its handler's own log strings print `thinkMedkitTake` -- see the variant.
+    /// Имя, которое оригинал печатает для состояния. У [`State::KitTake`] имени уровня диспетчера нет, но собственные строки лога его обработчика печатают `thinkMedkitTake` (вариант).
     #[must_use]
     pub const fn printed_name(self) -> Option<&'static str> {
         match self {
@@ -75,15 +56,14 @@ impl State {
             Self::Return2Base => Some("thinkReturn2Base"),
             Self::WeaponSearch => Some("thinkWeaponSearch"),
             Self::WeaponTake => Some("thinkWeaponTake"),
-            // The case itself is nameless in the engine; the handler's own log strings
-            // name it `thinkMedkitTake` (see the variant's doc).
+            // Сам случай в движке безымянный; имя `thinkMedkitTake` дают строки лога его обработчика.
             Self::KitTake => Some("thinkMedkitTake"),
             Self::Stopped => None,
         }
     }
 }
 
-/// One leaf of the behaviour tree.
+/// Один лист дерева поведения.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LeafNode {
     pub(super) state: State,
@@ -91,25 +71,15 @@ pub struct LeafNode {
     pub(super) retries: u32,
     pub(super) look_step: u32,
     pub(super) patrol_target: Option<usize>,
-    /// The ignore list -- `FixedEnemyNode`'s set at `+88` (`this+22` dword). `thinkAttack`
-    /// puts a target it has no line of fire to into it (`sub_576700`, interrupt code `1`), decides
-    /// against the difference (`sub_5B7F10`), and clears it the moment a fresh turn retakes the
-    /// attack (`phase == 1`) or a reaction fires (codes `4`/`5`). A fixed-size array, not a
-    /// `Vec`, because the node is [`Copy`] (the engine copies nodes around by value too -- the
-    /// save stream writes them whole).
+    /// Список игнорирования: набор `FixedEnemyNode` на `+88` (`this+22` dword). `thinkAttack` кладёт в него цель, к которой нет линии огня (`sub_576700`, код прерывания `1`), решает по разности (`sub_5B7F10`) и чистит в момент, когда новый ход ретейкает атаку (`phase == 1`) или срабатывает реакция (коды `4`/`5`).
+    /// Массив фиксированного размера, не `Vec`, потому что узел [`Copy`] (движок тоже копирует узлы по значению: поток сейва пишет их целиком).
     pub(super) ignored_targets: [usize; IGNORED_TARGETS_CAP],
     pub(super) ignored_len: usize,
-    /// The item cell `thinkMedkitTake` walks to -- `+64/+68`, written by `thinkBase`'s
-    /// `sub_5B8840` arm on its way to state `7`.
+    /// Клетка предмета, к которой идёт `thinkMedkitTake`: `+64/+68`, пишет ветка `sub_5B8840` из `thinkBase` на пути в состояние `7`.
     pub(super) kit_target: Option<usize>,
-    /// Одноразовый запрос «встать» (`sub_5B6D80`) из да-ветки `sub_5B60F0` —
-    /// [`Self::tick_attack`] ставит его, `crate::logic::ai_turn::AiSide::attack_chain` снимает и
-    /// зовёт мир. Не поле оригинала: у движка встать — вызов внутри обработчика, у порта мир
-    /// вызывается из `act`, поэтому сигнал едет на узле один кадр.
+    /// Одноразовый запрос «встать» (`sub_5B6D80`) из да-ветки `sub_5B60F0`: ставит [`Self::tick_attack`], снимает `crate::logic::ai_turn::AiSide::attack_chain` и зовёт мир. Не поле оригинала: у движка встать — вызов внутри обработчика, у порта мир зовётся из `act`, поэтому сигнал едет на узле один кадр.
     pub(super) owe_stand_up: bool,
-    /// хвост: одноразовый запрос «сесть» (`sub_5B6D30`) из не-да ветки
-    /// `sub_5B60F0` в [`Self::tick_attack`] — игнор-набор исчерпан, боец не сидит: сесть и
-    /// сдать ход (`phase = 3`). Тот же порт-механизм, что и [`Self::owe_stand_up`].
+    /// Одноразовый запрос «сесть» (`sub_5B6D30`) из не-да ветки `sub_5B60F0` в [`Self::tick_attack`]: игнор-набор исчерпан, боец не сидит: сесть и сдать ход (`phase = 3`). Тот же механизм порта, что у [`Self::owe_stand_up`].
     pub(super) owe_sit_down: bool,
 }
 
@@ -120,7 +90,7 @@ impl Default for LeafNode {
 }
 
 impl LeafNode {
-    /// A node parked in [`State::Base`].
+    /// Узел в [`State::Base`].
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -128,14 +98,9 @@ impl LeafNode {
             phase: TurnPhase::Clear,
             retries: 0,
             look_step: 0,
-            // `sub_59F2A0`, the `PatrolEnemyNode` constructor, zeroes `+80/+84` -- the patrol point
-            // starts as the cell `(0, 0)`, NOT as the body's own position. Behaviourally that is
-            // "a point the body is not standing on and almost certainly cannot reach", which is
-            // this `None`: the first pass resets it to where the body stands, and the draw happens
-            // on the pass after that.
+            // `sub_59F2A0`, конструктор `PatrolEnemyNode`, обнуляет `+80/+84`: точка патруля начинается клеткой `(0, 0)`, НЕ позицией тела; по поведению это «точка, на которой тело не стоит и почти наверняка не достанет», то есть `None`: первый проход сбрасывает её на место тела, выбор идёт проходом позже.
             patrol_target: None,
-            // The engine's set starts empty (the ctor zeroes the node before `thinkBase`
-            // ever runs).
+            // Набор движка начинается пустым (конструктор обнуляет узел до `thinkBase`).
             ignored_targets: [0; IGNORED_TARGETS_CAP],
             ignored_len: 0,
             kit_target: None,
@@ -164,30 +129,24 @@ impl LeafNode {
         self.look_step
     }
 
-    /// The patrol point this node is walking to -- the original's `+80/+84`, which **survives
-    /// across turns**: a body walks to the same point for as many turns as it takes and only draws
-    /// a new one once it arrives (recon note `0x5A13D0`).
+    /// Точка патруля, к которой идёт узел: `+80/+84` оригинала, **переживает ходы**: тело идёт к той же точке сколько нужно ходов и выбирает новую, только прибыв (разведка `0x5A13D0`).
     #[must_use]
     pub fn patrol_target(&self) -> Option<usize> {
         self.patrol_target
     }
 
-    /// Store the patrol point. `None` is the original's "the route came back empty, put the point
-    /// back where the body stands" -- the next pass then draws a fresh one.
+    /// Записать точку патруля. `None` — «маршрут пуст, вернуть точку на место тела»: следующий проход выберет новую.
     pub fn set_patrol_target(&mut self, target: Option<usize>) {
         self.patrol_target = target;
     }
 
-    /// The ignore list -- the original's set at `+88`. Read by the caller to focus the
-    /// node on a target the list does not name, and written by [`Self::push_ignored`].
+    /// Список игнорирования: набор оригинала на `+88`. Читает вызывающий, чтобы сфокусировать узел на цели, которой список не называет; пишет [`Self::push_ignored`].
     #[must_use]
     pub fn ignored_targets(&self) -> &[usize] {
         &self.ignored_targets[..self.ignored_len]
     }
 
-    /// Put a target into the ignore list -- `thinkAttack`'s interrupt-`1` branch
-    /// (`sub_576700`, "нет линии огня - добавляем врага в список игнорирования"). A set in the
-    /// engine: re-adding is a no-op.
+    /// Цель в список игнорирования: ветка прерывания `1` `thinkAttack` (`sub_576700`, «нет линии огня - добавляем врага в список игнорирования»). У движка множество: повторное добавление no-op.
     pub fn push_ignored(&mut self, target: usize) {
         let live = &self.ignored_targets[..self.ignored_len];
         if !live.contains(&target) && self.ignored_len < IGNORED_TARGETS_CAP {
@@ -196,92 +155,65 @@ impl LeafNode {
         }
     }
 
-    /// Clear the ignore list -- `sub_473D30(this+22)`, which `thinkAttack` runs when the
-    /// turn is retaken (`phase == 1`) and on interrupt codes `4`/`5`.
+    /// Очистить список игнорирования: `sub_473D30(this+22)`, `thinkAttack` зовёт при ретейке хода (`phase == 1`) и на кодах прерывания `4`/`5`.
     pub fn clear_ignored(&mut self) {
         self.ignored_len = 0;
     }
 
-    /// The item cell [`State::KitTake`] walks to -- `+64/+68`.
+    /// Клетка предмета, к которой идёт [`State::KitTake`]: `+64/+68`.
     #[must_use]
     pub fn kit_target(&self) -> Option<usize> {
         self.kit_target
     }
 
-    /// Снять одноразовый запрос «встать», если он стоит. `Some(())` — кадр обязан
-    /// вызвать `AiWorld::stand_up` (`sub_5B6D80`) и отчитаться [`Act`](super::ai_turn::Act).
+    /// Снять одноразовый запрос «встать», если он стоит. `Some(())`: кадр обязан вызвать `AiWorld::stand_up` (`sub_5B6D80`) и отчитаться [`Act`](super::ai_turn::Act).
     pub fn take_stand_up_request(&mut self) -> Option<()> {
         self.owe_stand_up.then_some(())
     }
 
-    /// хвост: снять одноразовый запрос «сесть», если он стоит. `Some(())` — кадр
-    /// обязан вызвать `AiWorld::sit_down` (`sub_5B6D30`); результат мир игнорирует — у
-    /// движка его тоже никто не читает (отказ по MP ход уже не спасает).
+    /// Снять одноразовый запрос «сесть», если он стоит. `Some(())`: кадр обязан вызвать `AiWorld::sit_down` (`sub_5B6D30`); результат мир игнорирует, у движка его тоже никто не читает (отказ по MP ход уже не спасает).
     pub fn take_sit_down_request(&mut self) -> Option<()> {
         self.owe_sit_down.then_some(())
     }
 
-    /// Store the item cell, or forget it (`None`) once it is reached or lost.
+    /// Записать клетку предмета или забыть её (`None`), когда достигнута или потеряна.
     pub fn set_kit_target(&mut self, cell: Option<usize>) {
         self.kit_target = cell;
     }
 
-    /// Place the node in a given state, resetting the counters the entry rules reset. For tests and
-    /// for a caller restoring a saved node.
+    /// Поставить узел в заданное состояние, сбросив счётчики, которые сбрасывают правила входа (для тестов и восстановления сохранённого узла).
     pub fn set_state(&mut self, state: State) {
         self.enter(state);
     }
 
-    /// `sub_5A4B90` -- vtable slot 8, "switch this node off": `state = 6`, then ask slot 7.
-    ///
-    /// PROVED BY DATA (`vtables.tsv`: slot 8 of `FixedEnemyNode 0x695BA0` and of
-    /// `AssaultEnemyNode 0x69688C` is the same `0x5A4B90`) and by the fourteen-byte body quoted on
-    /// [`State::Stopped`]. It is written from OUTSIDE the machine -- no handler of either class
-    /// writes `6` -- so this is a method and not a transition.
+    /// `sub_5A4B90`, слот 8 vtable «выключить узел»: `state = 6`, затем слот 7. Доказано данными (`vtables.tsv`: слот 8 `FixedEnemyNode 0x695BA0` и `AssaultEnemyNode 0x69688C` один `0x5A4B90`) и четырнадцатибайтовым телом, процитированным на [`State::Stopped`].
+    /// Пишется СНАРУЖИ машины (ни один обработчик обоих классов не пишет `6`), поэтому метод, а не переход.
     pub fn stop(&mut self) {
         self.state = State::Stopped;
     }
 
-    /// `sub_59CE60` -- vtable slot 7, "is this node switched off?": `state == 6 && *(this+4) == 0`.
-    ///
-    /// The second term is the node's CURRENT ACTIVITY slot, which lives outside this struct in this
-    /// port ([`super::ai_turn::Sensed::previous_action_busy`] is its sense), so the caller passes it
-    /// in rather than this pretending to know it.
+    /// `sub_59CE60`, слот 7 «выключен ли узел»: `state == 6 && *(this+4) == 0`. Второй член — слот ТЕКУЩЕЙ АКТИВНОСТИ узла, у порта вне структуры ([`super::ai_turn::Sensed::previous_action_busy`]), поэтому вызывающий передаёт его, а не метод делает вид, что знает.
     #[must_use]
     pub fn is_stopped(&self, action_busy: bool) -> bool {
         self.state == State::Stopped && !action_busy
     }
 
-    /// `sub_5B8750(this, NULL)` — тик БЕЗ указателя `done`:
-    /// пре-гейт пишет в фазу начало ([`TurnPhase::Clear`], `0`) и выходит, автомат не
-    /// запускается. Так `sub_5969D0` обслуживает НЕкурсорных детей каждый кадр.
+    /// `sub_5B8750(this, NULL)`: тик БЕЗ указателя `done`: пре-гейт пишет в фазу начало ([`TurnPhase::Clear`], `0`) и выходит, автомат не запускается; так `sub_5969D0` обслуживает НЕкурсорных детей каждый кадр.
     pub fn tick_null(&mut self) {
         self.phase = TurnPhase::Clear;
     }
 
-    /// M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`
-    /// (`FixedEnemyNode::thinkBase`), and **it is not the class, it is the branch**.
-    ///
-    /// PROVED BY DATA (the engine's own log lines, printed one instruction before each branch's
-    /// comparator constructor) + PSEUDOCODE for the branching:
+    /// Каким компаратором СТАЦИОНАРНЫЙ лист выбирает клетку обстрела: `sub_59D950` (`FixedEnemyNode::thinkBase`), и **это не класс, а ветка**. Доказано данными (собственные строки лога движка, печатаемые за инструкцию до конструктора компаратора каждой ветки) и псевдокодом для ветвления:
     ///
     /// | branch | printed | constructor | kind |
     /// |---|---|---|---|
     /// | `sub_5B4950(me, &set) != 0` -- MY OWN visible-enemy set is not empty | `\|F\|thinkBase: я увидел врага!` (`0x695C0C`) | `sub_5B30D0` | [`HexComparatorKind::Assault`] |
     /// | otherwise, the GROUP's reported set (`sub_5B4AC0`) yields one | `\|F\|thinkBase: моя команда засекла врага!` (`0x695C2C`) | `sub_5B30F0` | [`HexComparatorKind::Fixed`] |
     ///
-    /// So a guard who spots you HIMSELF walks up to the assault stand-off ring, and a guard acting
-    /// on a radio call barely leaves his post. This is the only place in the corpus where one node
-    /// swaps its comparator at runtime, and it is the reason a "fixed" body in the original
-    /// sometimes charges -- `docs/audit/recon-hex-comparators.md` §8, which closed the question its
-    /// own first pass left open.
+    /// Страж, заметивший вас САМ, идёт к штурмовому кольцу дистанции, а действующий по радиовызову почти не покидает пост. Это единственное место корпуса, где один узел на ходу меняет компаратор, и поэтому «фиксированное» тело оригинала иногда идёт в атаку (разведка hex-comparators §8).
     ///
-    /// **(N3): the `Fixed` branch is reachable.** The group's answer is `sub_5B4AC0`
-    /// (`level::scene::GameScene::group_visible_hostiles`), asked in `thinkBase`'s own branch
-    /// order -- only when the body's own vision found nothing -- and its first number then FEEDS
-    /// the body a target (`Sensed::group_spotted_enemy`, `GameScene::sense`). ⚠️ Which member of
-    /// the set the engine hands the body was not read; the port hands the FIRST (the set's own
-    /// ascending order). Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    /// Ветка `Fixed` достижима: ответ группы — `sub_5B4AC0` (`level::scene::GameScene::group_visible_hostiles`), спрашивается в порядке веток `thinkBase`, только когда собственное зрение тела ничего не нашло, и её первый номер КОРМИТ тело целью (`Sensed::group_spotted_enemy`, `GameScene::sense`).
+    /// ОТСТУПЛЕНИЕ: какой член множества движок отдаёт телу, не прочитано; порт отдаёт ПЕРВЫЙ (по возрастанию номера множества).
     #[must_use]
     pub const fn comparator_kind(saw_enemy_himself: bool) -> HexComparatorKind {
         if saw_enemy_himself {
@@ -291,11 +223,7 @@ impl LeafNode {
         }
     }
 
-    /// Move to `state` and reset whichever counter that entry invalidates.
-    ///
-    /// `retries` belongs to `Base` and `look_step` to `LookRound`, so each is cleared whenever its
-    /// own state is left or re-entered. Leaving `LookRound` for `Base` clears BOTH -- the sweep is
-    /// over and the base's own retry budget starts fresh.
+    /// Перейти в `state`, сбросив счётчик, который этот вход обесценивает: `retries` принадлежит `Base`, `look_step` — `LookRound`, и каждый чистится при выходе из своего состояния или повторном входе. Выход из `LookRound` в `Base` чистит ОБА: обзор кончен, и бюджет повторов базы начинается заново.
     pub(super) fn enter(&mut self, state: State) {
         if state != State::Base {
             self.retries = 0;
@@ -310,52 +238,39 @@ impl LeafNode {
     }
 
     pub(super) fn tick_base(&mut self, inputs: &Inputs) -> bool {
-        // A tech node has no weapon-search state to go to -- see [`Inputs::tech`]. An unarmed
-        // vehicle (`armored_vechicle`, whose whole weapon block is zeroes) simply carries on with
-        // whatever its behaviour is, exactly as its own class would.
+        // У техники состояния поиска оружия нет ([`Inputs::tech`]); безоружная машина (`armored_vechicle`, весь блок оружия нули) продолжает, что бы ни значило её поведение, как её собственный класс.
         if !inputs.has_usable_weapon && !inputs.tech {
             self.enter(State::WeaponSearch);
             false
         } else if inputs.target_found {
-            // A fresh attack retakes the turn (`phase == 1` in the engine), and the retake
-            // runs `sub_473D30(this+22)` -- the ignore list does not survive into a new engagement.
+            // Новая атака ретейкает ход (`phase == 1` у движка), ретейк гонит `sub_473D30(this+22)`: список игнорирования в новое столкновение не переживает.
             self.clear_ignored();
             self.enter(State::Attack);
             false
         } else if inputs.kit_site.is_some() {
-            // `sub_5B8840(this+64)` -- an item cell is parked on the node and the node
-            // goes to state `7` (`thinkMedkitTake`). The earlier reading sent an empty-armed guard
-            // to "PursueLastSeen" here; the handler's own strings name a medkit.
+            // `sub_5B8840(this+64)`: клетка предмета паркуется на узле, и узел идёт в состояние `7` (`thinkMedkitTake`); строки обработчика называют аптечку.
             self.kit_target = inputs.kit_site;
             self.enter(State::KitTake);
             self.phase = TurnPhase::Working;
             false
         } else if inputs.patrols {
-            // `PatrolEnemyNode`'s state `0` is `thinkPatrol`, which WALKS. It has no look-round
-            // state to fall into and no idle counter -- see [`Inputs::patrols`]. The caller drives
-            // the walk itself (`AiSide::patrol_step`), so the node just holds the turn open for it.
+            // Состояние `0` у `PatrolEnemyNode` — `thinkPatrol`, который ХОДИТ: состояния обзора и счётчика простоя у него нет ([`Inputs::patrols`]); ходьбой управляет вызывающий (`AiSide::patrol_step`), узел лишь держит ход открытым.
             self.phase = TurnPhase::Working;
             false
         } else {
-            // `if ( (int)++*(_DWORD *)(this + 56) >= 3 )` -- the original increments FIRST and
-            // compares the NEW value, so a body stands still for exactly TWO turns and sweeps on
-            // the THIRD. Comparing before the increment (which this did until the recon note on
-            // `0x59D950` read the branch) cost one extra idle turn per sweep.
+            // `if ( (int)++*(_DWORD *)(this + 56) >= 3 )`: оригинал увеличивает ПЕРВЫМ и сравнивает НОВОЕ значение, так что тело стоит ровно ДВА хода и обзор идёт на ТРЕТИЙ (сравнение до приращения, как было до разведки `0x59D950`, давало лишний ход простоя на обзор).
             //
-            // The event-`6` handler (`sub_59CDC0`) writes `2` straight into this counter
-            // when a shot lands on the body or within 5.0 of it, so the very next idle pass reads
-            // `++2 >= 3` and sweeps AT ONCE instead of after its two quiet turns.
+            // Обработчик события `6` (`sub_59CDC0`) пишет `2` прямо в счётчик, когда выстрел попадает в тело или ближе 5.0 к нему, так что следующий же проход простоя читает `++2 >= 3` и обозревает СРАЗУ, а не после двух тихих ходов.
             if inputs.shot_fired_nearby {
                 self.retries = RETRY_LIMIT - 1;
             }
             self.retries += 1;
             if self.retries >= RETRY_LIMIT {
-                // "пора оборачиваться": `+12 = 2`, `+40 = 1`, `+56 = 0` -- the turn goes ON, the
-                // sweep's first leg is queued as an activity. `enter` clears the counter.
+                // «пора оборачиваться»: `+12 = 2`, `+40 = 1`, `+56 = 0`: ход идёт ДАЛЬШЕ, первое плечо обзора ставится активностью; `enter` чистит счётчик.
                 self.enter(State::LookRound);
                 self.phase = TurnPhase::Working;
             } else {
-                // "еще не время обернуться": `+12 = 3` and nothing else. The body does NOTHING.
+                // «еще не время обернуться»: `+12 = 3` и больше ничего; тело НИЧЕГО не делает.
                 self.phase = TurnPhase::Spent;
             }
             false
@@ -376,11 +291,7 @@ impl LeafNode {
         }
     }
 
-    /// `thinkAttack` -- rewritten for M8.1 against the body of `sub_59CEB0`, read in full.
-    ///
-    /// ⚠️ **This corrects the previous revision, which sent every interrupt to `Return2Base`.** The
-    /// engine's own `switch` over the interrupt field does three DIFFERENT things, and none of them
-    /// is a state change:
+    /// `thinkAttack` по телу `sub_59CEB0`, прочитанному целиком. Собственный `switch` движка по полю прерывания делает три РАЗНЫЕ вещи, и ни одна не смена состояния:
     ///
     /// | code | printed line | what it does |
     /// |---|---|---|
@@ -388,77 +299,49 @@ impl LeafNode {
     /// | `4`/`5` | "сработала реакция или увидел нового врага" | clears the code AND the ignore list, `phase = 1` -- the turn is retaken from the top |
     /// | `1` | "нет линии огня - добавляем врага в список игнорирования" | puts the target in the ignore list and re-decides; the only branch that returns non-zero |
     ///
-    /// `Return2Base` is reached by ONE path only -- "врагов нет - на базу", i.e. no target at all.
+    /// В `Return2Base` ведёт ОДИН путь: «врагов нет - на базу», то есть цели нет вовсе.
     ///
-    /// # the ignore list makes code `1` live
+    /// # Список игнорирования оживляет код `1`
     ///
-    /// The branch used to be reported unreachable "because this port has no ignore list". The list
-    /// is a field of the NODE ([`Self::ignored_targets`], the engine's set at `+88`), so it belongs
-    /// here and not to the world. The engine's own arithmetic, carried literally:
-    ///
-    /// * the current target goes into the list (`sub_576700`);
-    /// * the difference "visible minus ignored" (`sub_5B7F10`) is re-asked -- a non-empty answer
-    ///   means another target exists, `phase = 2`, and the handler returns `1` (the dispatcher
-    ///   re-runs it in the SAME frame); this port moves that re-focus to the next frame, which is
-    ///   already its own "one action per frame" convention (see [`Inputs::next_target`]);
-    /// * an empty answer falls to `sub_5B60F0`.
-    ///   Аудит §2.1: тот помощник
-    ///   спрашивает НЕ «остались ли MP», а «ЧЕЛОВЕК ЛИ И СИДИТ ЛИ» (`GraphHuman+48 == 1`):
-    ///   сидит → встать (`sub_5B6D80`), очистить ignore и повторить попытку (`phase = 2`); не
-    ///   сидит → ветка завершения (`phase = 3`), со своей установкой стойки у движка (не
-    ///   воспроизведено — тела функций `5B6D80`/`5B6D30` в корпусе не читаны, см. доку
-    ///   [`AssaultNode::tick_attack`] про ту же пару). Само вставание — действие кадра, его
-    ///   выполняет мир через `AiSide::attack_chain` ([`Self::owe_stand_up`]).
-    ///   Прежняя подстановка `can_act` меняла поведение при одинаковом запасе MP — именно её
-    ///   аудит и снял.
+    /// Список — поле УЗЛА ([`Self::ignored_targets`], набор движка на `+88`), а не мира. Арифметика движка буквально: текущая цель идёт в список (`sub_576700`); разность «видимые минус игнорируемые» (`sub_5B7F10`) спрашивается заново: непустой ответ значит, что есть другая цель,
+    /// `phase = 2`, и обработчик возвращает `1` (диспетчер перезапускает его в ТОМ ЖЕ кадре; порт переносит перефокус на следующий кадр: «одно действие за кадр», [`Inputs::next_target`]); пустой ответ падает в `sub_5B60F0`.
+    /// Этот помощник спрашивает НЕ «остались ли MP», а «ЧЕЛОВЕК ЛИ И СИДИТ ЛИ» (`GraphHuman+48 == 1`): сидит → встать (`sub_5B6D80`), очистить ignore и повторить попытку (`phase = 2`); не сидит → ветка завершения (`phase = 3`) со своей установкой стойки у движка
+    /// (не воспроизведено: тела `5B6D80`/`5B6D30` в корпусе не читаны, [`AssaultNode::tick_attack`] про ту же пару). Само вставание — действие кадра, его выполняет мир через `AiSide::attack_chain` ([`Self::owe_stand_up`]).
     pub(super) fn tick_attack(&mut self, inputs: &Inputs) -> bool {
-        // As in `tick_base`: a tech node has nowhere to go looking. See [`Inputs::tech`].
+        // Как в `tick_base`: у техники искать негде ([`Inputs::tech`]).
         if !inputs.has_usable_weapon && !inputs.tech {
             self.enter(State::WeaponSearch);
             return false;
         }
         if !inputs.target_found {
-            // "врагов нет - на базу".
+            // «врагов нет - на базу».
             self.enter(State::Return2Base);
             return false;
         }
         match inputs.interrupt {
             Interrupt::OutOfMovePoints => {
-                // The turn is over where it stands; the node is still attacking next turn.
+                // Ход кончен на месте; узел в следующий ход всё ещё атакует.
                 self.phase = TurnPhase::Spent;
                 false
             }
             Interrupt::Reaction | Interrupt::NewEnemy => {
-                // "сработала реакция или увидел нового врага": `sub_473D30(this+22)` FIRST, then
-                // `phase = 1` -- the retake sees the FULL set again. with the list on the
-                // node this is now an observable clear, not the no-op it used to be.
+                // «сработала реакция или увидел нового врага»: `sub_473D30(this+22)` ПЕРВЫМ, затем `phase = 1`: ретейк снова видит ПОЛНЫЙ набор; с списком на узле это наблюдаемая чистка.
                 self.clear_ignored();
                 self.phase = TurnPhase::Started;
                 false
             }
             Interrupt::NoLineOfFire => {
-                // "нет линии огня - добавляем врага в список игнорирования". The push itself
-                // happens in `AiSide::attack_chain`, which is the only place that knows the
-                // target's ENTITY NUMBER (the engine pushes the entity, `sub_576700(&list,
-                // &target)`; this port's list is keyed the same way).
+                // «нет линии огня - добавляем врага в список игнорирования»: сама вставка в `AiSide::attack_chain`, единственном месте, знающем НОМЕР СУЩНОСТИ цели (движок пушит сущность, `sub_576700(&list, &target)`; список порта ключуется так же).
                 if inputs.next_target.is_some() {
-                    // Another target survives the list: `phase = 2`, return `1` -- the dispatcher
-                    // re-runs `thinkAttack`, which now decides on the difference set. The port's
-                    // re-focus lands on the next frame (see `Inputs::next_target`).
+                    // Другая цель пережила список: `phase = 2`, возврат `1`: диспетчер перезапускает `thinkAttack`, решающий уже по разности; перефокус порта на следующем кадре (`Inputs::next_target`).
                     self.phase = TurnPhase::Working;
                 } else if inputs.is_sitting {
-                    // `sub_5B60F0` ответил «человек и сидит» — встать (`sub_5B6D80`),
-                    // очистить ignore и повторить попытку (`phase = 2`). Вставание делает мир
-                    // одним действием кадра (`AiWorld::stand_up`), поэтому узел лишь ставит
-                    // одноразовый запрос; встав, тело на следующем кадре перерешает с полным
-                    // набором — у стоящего линия огня может открыться.
+                    // `sub_5B60F0` ответил «человек и сидит»: встать (`sub_5B6D80`), очистить ignore и повторить (`phase = 2`). Вставание делает мир одним действием кадра (`AiWorld::stand_up`), поэтому узел лишь ставит одноразовый запрос; встав, тело на следующем кадре перерешает с полным набором (у стоящего линия огня может открыться).
                     self.clear_ignored();
                     self.owe_stand_up = true;
                     self.phase = TurnPhase::Working;
                 } else {
-                    // Не сидит — ветка завершения `sub_59CEB0`: сесть (`sub_5B6D30`) и
-                    // `phase = 3`. Список при выходе НЕ чистится: чистит его только да-ветка
-                    // (и ретейк `phase == 1` / коды `4`/`5`).
+                    // Не сидит: ветка завершения `sub_59CEB0`: сесть (`sub_5B6D30`) и `phase = 3`. Список при выходе НЕ чистится: его чистит только да-ветка (и ретейк `phase == 1` / коды `4`/`5`).
                     self.owe_sit_down = true;
                     self.phase = TurnPhase::Spent;
                 }
@@ -476,9 +359,7 @@ impl LeafNode {
     }
 
     pub(super) fn tick_return_to_base(&mut self, inputs: &Inputs) -> bool {
-        // У техники state 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: тело не
-        // ходит, «дошёл» означает «снова смотрит на исходный курс» (разница < 6°). Маршрута
-        // домой у неё тоже нет — вопрос route_available пропускáется целиком.
+        // У техники состояние 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: тело не ходит, «дошёл» значит «снова смотрит на исходный курс» (разница < 6°); маршрута домой нет, вопрос route_available пропускается целиком.
         let home_reached = if inputs.tech {
             inputs.at_spawn_heading
         } else {
@@ -506,8 +387,7 @@ impl LeafNode {
             self.phase = TurnPhase::Spent;
             false
         } else if inputs.weapon_site_known {
-            // The site is known but no route reaches it -- the recovered handler asks for a retry
-            // here rather than idling, and an earlier revision of this port dropped that branch.
+            // Клетка известна, но маршрута нет: восстановленный обработчик просит повтор, а не простой.
             self.phase = TurnPhase::Spent;
             false
         } else {
@@ -530,7 +410,7 @@ impl LeafNode {
         }
     }
 
-    /// One frame -- the dispatcher of the module doc.
+    /// Один кадр: диспетчер из дока модуля.
     pub fn tick(&mut self, inputs: &Inputs) -> Ticked {
         let mut steps: u32 = 0;
 
@@ -563,19 +443,14 @@ impl LeafNode {
                 State::Return2Base => self.tick_return_to_base(inputs),
                 State::WeaponSearch => self.tick_weapon_search(inputs),
                 State::WeaponTake => self.tick_weapon_take(inputs),
-                // `sub_5B8230`, shared with the assault class. Its `return 1` keeps the
-                // dispatcher's frame (the walk plays); its `return 0` says "arrived and taken", and
-                // the DISPATCHER is what writes the next state -- state `3` for the fixed class
-                // (Return2Base). `sub_machine_finished` is that "arrived and taken".
+                // `sub_5B8230`, общий с штурмовым классом. Его `return 1` держит кадр диспетчера (ходьба играет); `return 0` говорит «прибыл и взял», и следующее состояние пишет ДИСПЕТЧЕР: состояние `3` у фиксированного класса (Return2Base). `sub_machine_finished` — это «прибыл и взял».
                 State::KitTake => {
                     if inputs.sub_machine_finished {
                         self.enter(State::Return2Base);
                     }
                     break;
                 }
-                // The dispatcher's DEFAULT arm: `sub_59CCE0` has no `case 6`, so the value leaves
-                // the loop with `keep` untouched and the node thinks no further. See
-                // [`State::Stopped`].
+                // Ветка диспетчера ПО УМОЛЧАНИЮ: у `sub_59CCE0` нет `case 6`, значение выходит из цикла с нетронутым `keep`, узел дальше не думает ([`State::Stopped`]).
                 State::Stopped => break,
             };
 

@@ -1,126 +1,80 @@
-//! M8 block 5: **what the cursor LOOKS like** — the kind→picture table baked into
-//! `~CursorDeviceImp` and the shipped `Scripts/Interface/Cursors.txt` that describes the twelve
-//! pictures themselves.
+//! Как курсор ВЫГЛЯДИТ: таблица «вид → картинка», зашитая в `~CursorDeviceImp`, и поставляемый `Scripts/Interface/Cursors.txt`, описывающий двенадцать картинок.
 //!
-//! The split this module reproduces is the one
-//! that surprised the recon: **there is no "draw the cursor" vtable slot.** A manager's `test`
-//! (slot 2) writes a *kind* and up to four coloured hint lines into the frame's `CursorDeviceImp`
-//! snapshot, and the picture is chosen and blitted by the snapshot's DESTRUCTOR (`sub_55F580`),
-//! after the manager ran and before the click is handled. So the kind→picture step is a pure
-//! function of one integer, which is exactly why it is the one part of this block an emulator
-//! oracle COULD hold bit-for-bit. ⚠️ It does not yet: neither `oracle/gold/cursor_kind_image.tsv`
-//! nor a `tests/oracle_m8_cursor.rs` exists (checked 2026-08-13). Earlier revisions of this doc
-//! named both as if they did; the jump table below is held by a unit test against the
-//! DISASSEMBLY, which is the weaker class of proof.
+//! Нет слота vtable «нарисовать курсор». `test` менеджера (слот 2) пишет в снимок `CursorDeviceImp` кадра *вид* и до четырёх цветных строк подсказки, а картинку выбирает и рисует ДЕСТРУКТОР снимка (`sub_55F580`) после менеджера и до обработки клика. Поэтому шаг вид→картинка — чистая функция одного целого,
+//! единственная часть блока, которую эмуляторный оракул МОГ БЫ держать бит в бит; но не держит: ни `oracle/gold/cursor_kind_image.tsv`, ни `tests/oracle_m8_cursor.rs` нет. Таблица переходов ниже закреплена юнит-тестом против ДИЗАССЕМБЛЕРА (более слабый класс доказательства).
 //!
-//! # Two different numberings, and they are not the same numbering
+//! # Две нумерации, не одна
 //!
-//! * **kind** `0..=12` — what a manager's `test` writes into `device+0x54`. Thirteen values.
-//! * **picture** `0..=11` — the row index into `Cursors.txt`. Twelve values.
+//! * **вид** `0..=12`: что `test` менеджера пишет в `device+0x54`; тринадцать значений;
+//! * **картинка** `0..=11`: индекс строки в `Cursors.txt`; двенадцать значений.
 //!
-//! They are not even monotone in each other: kind `4` (the constructor's own default) is picture
-//! `0`, while kind `0` is picture `5`. Two kinds (`1` and `5`) share picture `10`. Anything above
-//! `12` is picture `0` — the `cmp eax, 0xC / ja` at `0x55F5CA`, not a wrap.
+//! Они даже не монотонны друг относительно друга: вид `4` (умолчание самого конструктора) — картинка `0`, а вид `0` — картинка `5`; два вида (`1` и `5`) делят картинку `10`. Всё выше `12` — картинка `0`: `cmp eax, 0xC / ja` по `0x55F5CA`, а не заворот.
+//! **Покадровой анимации нет**: один `.tga` на строку, ни счётчика кадров, ни таймера в 60-байтном элементе (`sub_478430`), и «анимация курсора» была бы выдумкой.
 //!
-//! # What is NOT here
-//!
-//! **No frame animation.** One `.tga` per row, no frame counter and no timer anywhere in the
-//! 60-byte element (`sub_478430`), so a "cursor animation" would be an invention.
-//!
-//! # 2026-08-13: the pictures WERE shipped, and this module is now wired
-//!
-//! The recon's UNRESOLVED §11.1 («файлы не найдены») looked in the `kdr_pictures` overlay only.
-//! All eleven distinct `.tga` files sit in the `datavz` overlay, in
-//! `Pictures/interface/Cursors/` (mirrored by `Textures.sys/Cursors/`) — measured, not inferred.
-//! [`PICTURE_PREFIX`] is that directory, and the recon document has been corrected in the same
-//! commit. `crate::level::cursor_draw` places the picture and
-//! `crate::level::scene::GameScene::interface_overlay` draws it every frame.
+//! Картинки ПОСТАВЛЯЮТСЯ: UNRESOLVED разведки §11.1 («файлы не найдены») искал только в оверлее `kdr_pictures`; все одиннадцать различных `.tga` лежат в оверлее `datavz`, в `Pictures/interface/Cursors/` (зеркалом `Textures.sys/Cursors/`): измерено. [`PICTURE_PREFIX`] — этот каталог.
+//! `crate::level::cursor_draw` ставит картинку, `crate::level::scene::GameScene::interface_overlay` рисует её каждый кадр.
 
 use super::table::{Table, TableError};
 
-/// `Scripts/Interface/Cursors.txt` — where `MenuMgr::ic_MouseCursor`'s constructor (`sub_478430`)
-/// reads its twelve rows from. **Shipped only in the `datavz` overlay** (measured: `kdr_pictures`
-/// has no copy).
+/// `Scripts/Interface/Cursors.txt`: откуда конструктор `MenuMgr::ic_MouseCursor` (`sub_478430`) читает свои двенадцать строк. **Поставляется только в оверлее `datavz`** (измерено: у `kdr_pictures` копии нет).
 pub const LOGICAL_PATH: &str = "Scripts/Interface/Cursors.txt";
 
-/// The directory `sub_478430`'s `sub_404920(dir, off_6F2A54, image)` prepends to the `image`
-/// column, before `sub_404100` appends `".tga"`.
+/// Каталог, который `sub_478430` (`sub_404920(dir, off_6F2A54, image)`) приписывает к колонке `image`, прежде чем `sub_404100` добавит `".tga"`.
 ///
-/// ⚠️ **Measured from the shipped data, not read out of `off_6F2A54`.** All eleven distinct
-/// pictures named by `Cursors.txt` exist as
-/// `Data_unpacked/datavz/Pictures/interface/Cursors/<Image>.tga` (mixed case on disk,
-/// lower-case in the table — `crate::shell::assets::normalize_logical` folds both), and no other
-/// directory in the shipped tree carries any of them. That is a data measurement of where the
-/// files ARE; the `.data` string itself stays unread, and this doc says so rather than claiming
-/// the disassembler.
+/// Измерено по данным, а не прочитано из `off_6F2A54`: все одиннадцать различных картинок, названных `Cursors.txt`, есть как `Data_unpacked/datavz/Pictures/interface/Cursors/<Image>.tga` (регистр смешанный на диске, нижний в таблице: сворачивает `crate::shell::assets::normalize_logical`), и ни один другой каталог дерева их не несёт.
+/// Это измерение того, где файлы ЕСТЬ; сама строка в `.data` остаётся непрочитанной, и док не заявляет дизассемблер.
 pub const PICTURE_PREFIX: &str = "pictures/interface/Cursors/";
 
-/// How many rows `sub_478430` allocates room for — `sub_63FCE6(this+2, 60, 12, …)`, a vector of
-/// exactly twelve 60-byte elements. The shipped file has exactly twelve data rows.
+/// Сколько строк `sub_478430` резервирует: `sub_63FCE6(this+2, 60, 12, …)`, вектор ровно из двенадцати 60-байтных элементов; в данных ровно двенадцать строк.
 pub const PICTURES: usize = 12;
 
-/// Цвет обычной строки подсказки курсора — `0x00FF00`.
-///
-/// `[ДИЗ]` В `seg_00560000` (все тринадцать `test`) встречаются РОВНО два цвета: `65280` и
-/// [`HINT_REFUSAL`]. Отображаемое имя цели пишется этим, всегда и у всех семи менеджеров, которые
-/// его пишут (`docs/audit/recon-voice-on-weapon-and-highlight.md` §2.3–2.4).
-/// ⛔ Цвета «по фракции» тут НЕТ: он у подписи над головой, `crate::level::banners`.
+/// Цвет обычной строки подсказки курсора: `0x00FF00`. `[ДИЗ]` В `seg_00560000` (все тринадцать `test`) встречаются РОВНО два цвета: `65280` и [`HINT_REFUSAL`]. Отображаемое имя цели пишется этим всегда и у всех семи менеджеров, которые его пишут (`docs/audit/recon-voice-on-weapon-and-highlight.md` §2.3–2.4).
+/// Цвета «по фракции» тут НЕТ: он у подписи над головой, `crate::level::banners`.
 pub const HINT_TEXT: u32 = 0x0000_FF00;
 
-/// Цвет строки ПРИЧИНЫ ОТКАЗА — `0xFF0000`. Так пишутся локализованные `gf_no_ent`,
-/// `gf_out_of_rng`, `gf_no_wisdom_4_hack` и остальные.
+/// Цвет строки ПРИЧИНЫ ОТКАЗА: `0xFF0000`. Так пишутся локализованные `gf_no_ent`, `gf_out_of_rng`, `gf_no_wisdom_4_hack` и остальные.
 pub const HINT_REFUSAL: u32 = 0x00FF_0000;
 
-/// Сколько строк подсказки несёт снимок курсора — `slot6(kind, s1, s2, s3, s4)`.
+/// Сколько строк подсказки несёт снимок курсора: `slot6(kind, s1, s2, s3, s4)`.
 pub const HINT_LINES: usize = 4;
 
-/// The default text size `sub_478430` falls back to when `sscanf("%d,%d")` fails on the
-/// `text_size` column — `200,30`, as opposed to the `300,30` every shipped row actually carries.
+/// Размер текста по умолчанию, к которому `sub_478430` откатывается, когда `sscanf("%d,%d")` не разбирает колонку `text_size`: `200,30`, тогда как каждая строка данных несёт `300,30`.
 pub const DEFAULT_TEXT_SIZE: (i32, i32) = (200, 30);
 
-/// The cursor KIND a manager's `test` writes into the frame snapshot (`CursorDeviceImp+0x54`).
-///
-/// Named after the `Cursors.txt` row each one resolves to (`cursor_kind_to_image`), because the
-/// image carries no name of its own. The numeric value IS the original's own: it is what the jump
-/// table at `0x55F7AC` is indexed by.
+/// ВИД курсора, который `test` менеджера пишет в снимок кадра (`CursorDeviceImp+0x54`). Назван по строке `Cursors.txt`, в которую разрешается (`cursor_kind_to_image`), потому что у картинки своего имени нет. Число — собственное оригинала: по нему индексируется таблица переходов `0x55F7AC`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum CursorKind {
-    /// `0` → picture 5 `CT_CANUSE`. Written by the three halves of the Use manager
-    /// (`sub_561280`, `sub_566C20`, `sub_567540`).
+    /// `0` → картинка 5 `CT_CANUSE`. Пишут три половины менеджера использования (`sub_561280`, `sub_566C20`, `sub_567540`).
     CanUse = 0,
-    /// `1` → picture 10 `CT_PICKUP`. `sub_5633C0` (Menu) and `sub_5658F0` (Treatment).
+    /// `1` → картинка 10 `CT_PICKUP`. `sub_5633C0` (Menu) и `sub_5658F0` (Treatment).
     Pickup = 1,
-    /// `2` → picture 6 `CT_SELECT`. `sub_5643A0` (Select).
+    /// `2` → картинка 6 `CT_SELECT`. `sub_5643A0` (Select).
     Select = 2,
-    /// `3` → picture 7 `CT_UNLOAD`. `sub_562B30` (Landing).
+    /// `3` → картинка 7 `CT_UNLOAD`. `sub_562B30` (Landing).
     Unload = 3,
-    /// `4` → picture 0 `CT_NORMAL`. **The constructor's own default** (`0x55F5C3` writes `0` into
-    /// the picture local before the switch even runs; the kind field itself starts at `4`), so
-    /// this is what the player sees whenever no manager accepted.
+    /// `4` → картинка 0 `CT_NORMAL`. **Умолчание самого конструктора** (`0x55F5C3` пишет `0` в локал картинки до самого switch; поле вида стартует с `4`): это то, что видит игрок, когда ни один менеджер не принял.
     Normal = 4,
-    /// `5` → picture 10 `CT_PICKUP` as well. Nothing in the image writes it.
+    /// `5` → тоже картинка 10 `CT_PICKUP`. Ничто в образе его не пишет.
     PickupAlt = 5,
-    /// `6` → picture 9 `CT_SPECIAL`. Nothing in the image was found writing it.
+    /// `6` → картинка 9 `CT_SPECIAL`. Писателя в образе не найдено.
     Special = 6,
-    /// `7` → picture 8 `CT_SHIPMENT`. `sub_564520` (Shipment).
+    /// `7` → картинка 8 `CT_SHIPMENT`. `sub_564520` (Shipment).
     Shipment = 7,
-    /// `8` → picture 1 `CT_CANMOVE`. `sub_563700` (Move, accepted) and `sub_563D70` (Rotate).
+    /// `8` → картинка 1 `CT_CANMOVE`. `sub_563700` (Move, принято) и `sub_563D70` (Rotate).
     CanMove = 8,
-    /// `9` → picture 2 `CT_CANNOTMOVE`. **The universal refusal**: written from 39 places.
+    /// `9` → картинка 2 `CT_CANNOTMOVE`. **Универсальный отказ**: пишется из 39 мест.
     CannotMove = 9,
-    /// `10` → picture 3 `CT_CANATTACK`. `sub_56F360`, `sub_5633C0`.
+    /// `10` → картинка 3 `CT_CANATTACK`. `sub_56F360`, `sub_5633C0`.
     CanAttack = 10,
-    /// `11` → picture 4 `CT_CANNOTATTACK`. `sub_561730` (Attack's own `test`), `sub_571250`,
-    /// `sub_571990`.
+    /// `11` → картинка 4 `CT_CANNOTATTACK`. `sub_561730` (собственный `test` Attack), `sub_571250`, `sub_571990`.
     CannotAttack = 11,
-    /// `12` → picture 11 `CT_SWAP`. Present in both tables; no writer found in the image.
+    /// `12` → картинка 11 `CT_SWAP`. Есть в обеих таблицах; писателя в образе нет.
     Swap = 12,
 }
 
 impl CursorKind {
-    /// Every kind the jump table has an arm for, in order — the domain of
-    /// [`cursor_kind_to_image`].
+    /// Каждый вид, для которого у таблицы переходов есть ветка, по порядку: область [`cursor_kind_to_image`].
     pub const ALL: [CursorKind; 13] = [
         CursorKind::CanUse,
         CursorKind::Pickup,
@@ -137,24 +91,20 @@ impl CursorKind {
         CursorKind::Swap,
     ];
 
-    /// The raw number the original stores in `CursorDeviceImp+0x54`.
+    /// Сырое число, которое оригинал хранит в `CursorDeviceImp+0x54`.
     #[must_use]
     pub fn code(self) -> u32 {
         self as u32
     }
 
-    /// Row of `Cursors.txt` this kind draws — [`cursor_kind_to_image`] without the out-of-range
-    /// case, which a typed kind cannot reach.
+    /// Строка `Cursors.txt`, которую рисует этот вид: [`cursor_kind_to_image`] без случая вне диапазона, недостижимого для типизированного вида.
     #[must_use]
     pub fn image(self) -> usize {
         cursor_kind_to_image(self.code())
     }
 }
 
-/// `sub_55F580`'s own switch (`0x55F5CA`..`0x55F640`): cursor **kind** → row of `Cursors.txt`.
-///
-/// Read off the jump table at `0x55F7AC` and the thirteen `mov dword ptr [ebp - 0x64], imm` arms
-/// it points at, then held to executed bytes by `oracle/gold/cursor_kind_image.tsv`.
+/// Собственный switch `sub_55F580` (`0x55F5CA`..`0x55F640`): **вид** курсора → строка `Cursors.txt`. Снят с таблицы переходов `0x55F7AC` и тринадцати веток `mov dword ptr [ebp - 0x64], imm`, на которые она указывает, и закреплён исполненными байтами `oracle/gold/cursor_kind_image.tsv`.
 ///
 /// ```text
 /// 0x55F5C3  mov dword ptr [ebp - 0x64], 0   ; the picture local starts at 0 ...
@@ -163,8 +113,7 @@ impl CursorKind {
 /// 0x55F5CF  jmp dword ptr [eax*4 + 0x55F7AC]
 /// ```
 ///
-/// Taking a raw `u32` rather than a [`CursorKind`] is deliberate: the `ja` branch is a real arm of
-/// the original that a typed enum cannot express, and the golden table probes it.
+/// Сырой `u32`, а не [`CursorKind`], намеренно: ветка `ja` — настоящая ветка оригинала, которую типизированный enum не выразит, и золотая таблица её проверяет.
 #[must_use]
 pub fn cursor_kind_to_image(kind: u32) -> usize {
     match kind {
@@ -181,54 +130,38 @@ pub fn cursor_kind_to_image(kind: u32) -> usize {
         10 => 3,
         11 => 4,
         12 => 11,
-        // `cmp eax, 0xC / ja` -- out of range is CT_NORMAL, not a wrap and not a panic.
+        // `cmp eax, 0xC / ja`: вне диапазона — CT_NORMAL, не заворот и не паника.
         _ => 0,
     }
 }
 
-/// One row of `Cursors.txt` = one 60-byte element of `MenuMgr::ic_MouseCursor`'s vector.
-///
-/// Field offsets in the original's own element (`sub_478430`, cross-checked against `sub_47AB80`'s
-/// reads): `+0` the built texture path, `+12` width, `+16` height, `+20` x, `+24` y,
-/// `+28..+59` the four `(dx, dy)` text offsets.
+/// Одна строка `Cursors.txt` = один 60-байтный элемент вектора `MenuMgr::ic_MouseCursor`. Смещения собственного элемента оригинала (`sub_478430`, сверено с чтениями `sub_47AB80`): `+0` построенный путь текстуры, `+12` ширина, `+16` высота, `+20` x, `+24` y, `+28..+59` четыре смещения текста `(dx, dy)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CursorPicture {
-    /// The `name` column, `CT_NORMAL`… — a label only; nothing indexes by it, the ROW ORDER is
-    /// the index (`sub_478430` fills the vector from row 1 downwards).
+    /// Колонка `name`, `CT_NORMAL`…: только подпись; по ней ничто не индексирует, индекс — ПОРЯДОК СТРОК (`sub_478430` заполняет вектор со строки 1 вниз).
     pub name: String,
-    /// The `image` column, without a directory and without `.tga` — see [`Self::texture_path`].
+    /// Колонка `image` без каталога и без `.tga` ([`Self::texture_path`]).
     pub image: String,
-    /// `+20` / `+24`. ⚠️ **Filled and never read** by any code the recon found; almost certainly
-    /// the hot spot. Kept because dropping a column the original parses would make the port's
-    /// reader silently different from `sub_478430` (recon UNRESOLVED §11.5).
+    /// `+20` / `+24`. Заполняется и НИКОГДА не читается ни одним кодом, который нашла разведка; почти наверняка горячая точка. Оставлено, потому что выброс колонки, которую оригинал разбирает, сделал бы читатель порта молча отличным от `sub_478430` (UNRESOLVED §11.5).
     pub x: i32,
     pub y: i32,
-    /// `+12` / `+16`. `sub_47AB80` clips the blit against the screen with
-    /// `min(screen - mouse, width/height)`.
+    /// `+12` / `+16`. `sub_47AB80` обрезает блит по экрану через `min(screen - mouse, width/height)`.
     pub width: i32,
     pub height: i32,
-    /// `+28..+59`: where each of the four hint lines is placed, relative to the mouse position.
-    /// `sscanf("%d,%d")`; a row that fails to parse gets `(0, 0)`, which is what the original's own
-    /// uninitialised-on-failure path leaves behind.
+    /// `+28..+59`: где ставится каждая из четырёх строк подсказки относительно позиции мыши. `sscanf("%d,%d")`; строка, не разобравшаяся, получает `(0, 0)`, что и оставляет собственный путь оригинала без инициализации при неудаче.
     pub text_offsets: [(i32, i32); 4],
 }
 
 impl CursorPicture {
-    /// `sub_404920(dir, off_6F2A54, image)` + `sub_404100(…, ".tga")` — the logical path the
-    /// original builds for this row.
-    ///
-    /// ⚠️ The directory prefix `off_6F2A54` was not read out of the image; [`PICTURE_PREFIX`] is
-    /// where the shipped files actually are (that constant's own doc). Until 2026-08-13 this
-    /// built `Pictures/{image}.tga`, which resolves to nothing at all.
+    /// `sub_404920(dir, off_6F2A54, image)` + `sub_404100(…, ".tga")`: логический путь, который оригинал строит для строки. Префикс каталога `off_6F2A54` из образа не прочитан; [`PICTURE_PREFIX`] — где файлы на деле лежат. Прежний `Pictures/{image}.tga` не разрешался ни во что.
     #[must_use]
     pub fn texture_path(&self) -> String {
-        // Не инлайн `{PICTURE_PREFIX}`: реестр (`tools/portmap_gen.py`) ищет имя в КОДЕ, а внутри
-        // строки формата он его не видит и записал бы константу как никем не вызываемую.
+        // Не инлайн `{PICTURE_PREFIX}`: реестр (`tools/portmap_gen.py`) ищет имя в КОДЕ, а внутри строки формата не видит и записал бы константу как никем не вызываемую.
         format!("{}{}.tga", PICTURE_PREFIX, self.image)
     }
 }
 
-/// The whole of `Scripts/Interface/Cursors.txt`, as `MenuMgr::ic_MouseCursor` holds it.
+/// Весь `Scripts/Interface/Cursors.txt`, как его держит `MenuMgr::ic_MouseCursor`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CursorTable {
     pictures: Vec<CursorPicture>,
@@ -237,20 +170,11 @@ pub struct CursorTable {
 }
 
 impl CursorTable {
-    /// `sub_478430`: read the shipped table.
-    ///
-    /// Columns are resolved BY NAME (`logic::table`), the way `sub_5CC950` resolves them for every
-    /// other shipped table, so a reordered file still reads correctly.
-    ///
-    /// # Errors
-    /// Whatever [`Table::parse`] refuses, or a row missing one of the six required columns.
+    /// `sub_478430`: прочитать поставляемую таблицу. Колонки разрешаются ПО ИМЕНИ (`logic::table`), как `sub_5CC950` для любой другой таблицы, так что переставленный файл читается верно. # Errors: всё, что отвергает [`Table::parse`], или строка без одной из шести обязательных колонок.
     pub fn parse(bytes: &[u8]) -> Result<Self, TableError> {
         let table = Table::parse("Cursors.txt", bytes)?;
         let mut pictures = Vec::with_capacity(table.len());
-        // `font` and `text_size` are read into ONE pair of fields per file, inside the row loop --
-        // so the LAST row read wins for the whole table (`this+796` and `this+788/792`). Every
-        // shipped row carries the same values, but the port reproduces the rule, not the
-        // coincidence.
+        // `font` и `text_size` читаются в ОДНУ пару полей на файл внутри цикла по строкам: побеждает ПОСЛЕДНЯЯ строка на всю таблицу (`this+796` и `this+788/792`). Все строки данных несут одно и то же, но порт воспроизводит правило, а не совпадение.
         let mut font = String::new();
         let mut text_size = DEFAULT_TEXT_SIZE;
         for row in table.rows() {
@@ -278,31 +202,31 @@ impl CursorTable {
         })
     }
 
-    /// The rows, in file order — which IS the picture index.
+    /// Строки в порядке файла, который И ЕСТЬ индекс картинки.
     #[must_use]
     pub fn pictures(&self) -> &[CursorPicture] {
         &self.pictures
     }
 
-    /// Picture by row index, i.e. by what [`cursor_kind_to_image`] answers.
+    /// Картинка по индексу строки, то есть по тому, что отвечает [`cursor_kind_to_image`].
     #[must_use]
     pub fn picture(&self, index: usize) -> Option<&CursorPicture> {
         self.pictures.get(index)
     }
 
-    /// The whole chain in one call: what the player sees for a given cursor kind.
+    /// Вся цепочка одним вызовом: что видит игрок для данного вида курсора.
     #[must_use]
     pub fn for_kind(&self, kind: CursorKind) -> Option<&CursorPicture> {
         self.picture(kind.image())
     }
 
-    /// `this+796`: the ONE font every hint line of every cursor is drawn in (`mila_s` as shipped).
+    /// `this+796`: ОДИН шрифт каждой строки подсказки каждого курсора (`mila_s` в данных).
     #[must_use]
     pub fn font(&self) -> &str {
         &self.font
     }
 
-    /// `this+788`/`this+792`: the size of the four hint text widgets, shared by the whole file.
+    /// `this+788`/`this+792`: размер четырёх текстовых виджетов подсказки, общий для всего файла.
     #[must_use]
     pub fn text_size(&self) -> (i32, i32) {
         self.text_size
@@ -314,7 +238,7 @@ impl CursorTable {
     }
 }
 
-/// `sscanf(cell, "%d,%d")` — the original leaves the pair at `0,0` when it does not match.
+/// `sscanf(cell, "%d,%d")`: оригинал оставляет пару `0,0`, когда не совпало.
 fn parse_pair(cell: Option<&str>) -> (i32, i32) {
     let Some((left, right)) = cell.and_then(|cell| cell.trim().split_once(',')) else {
         return (0, 0);
@@ -325,8 +249,7 @@ fn parse_pair(cell: Option<&str>) -> (i32, i32) {
     }
 }
 
-/// The same `sscanf`, but the `text_size` column's failure value is `200,30` rather than `0,0`
-/// (`sub_478430` initialises the pair before the call and only overwrites it on success).
+/// Тот же `sscanf`, но значение неудачи колонки `text_size` — `200,30`, а не `0,0` (`sub_478430` инициализирует пару до вызова и перезаписывает только при успехе).
 fn parse_size(cell: Option<&str>) -> (i32, i32) {
     match parse_pair(cell) {
         (0, 0) => DEFAULT_TEXT_SIZE,
@@ -338,8 +261,7 @@ fn parse_size(cell: Option<&str>) -> (i32, i32) {
 mod tests {
     use super::*;
 
-    /// The shipped file, verbatim (CRLF, leading spaces on the continuation rows and all) — the
-    /// twelve rows `Data_unpacked/datavz/Scripts/Interface/Cursors.txt` carries.
+    /// Поставляемый файл дословно (CRLF, ведущие пробелы строк продолжения и всё): двенадцать строк `Data_unpacked/datavz/Scripts/Interface/Cursors.txt`.
     const SHIPPED: &[u8] = b"name\tx\ty\twidth\theight\timage\ttext_xy_1\ttext_xy_2\ttext_xy_3\ttext_xy_4\tfont\ttext_size\r\n\
 CT_NORMAL\t1\t1\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\t32,42\tmila_s\t300,30\r\n\
    CT_CANMOVE\t1\t1\t48\t48\tcanmovecursor\t30,26\t32,16\t0,42\t32,42\tmila_s\t300,30\r\n\
@@ -406,7 +328,7 @@ CT_NORMAL\t1\t1\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\t32,42\tmila_s\t300,30
 
     #[test]
     fn negative_text_offsets_survive_the_pair_parser() {
-        // `CT_NORMAL`'s first hint sits ABOVE the cursor: `0,-10`.
+        // Первая подсказка `CT_NORMAL` стоит НАД курсором: `0,-10`.
         assert_eq!(
             shipped().picture(0).expect("row 0").text_offsets[0],
             (0, -10)
@@ -417,8 +339,7 @@ CT_NORMAL\t1\t1\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\t32,42\tmila_s\t300,30
     fn the_font_and_text_size_come_from_the_last_row_of_the_file() {
         let table = shipped();
         assert_eq!(table.font(), "mila_s");
-        // `CT_SWAP`, the LAST row, is the one shipped row whose `text_size` differs (`300,31`),
-        // which is exactly why the "last row wins" rule is visible at all.
+        // `CT_SWAP`, ПОСЛЕДНЯЯ строка, единственная строка данных с другим `text_size` (`300,31`): поэтому правило «побеждает последняя» вообще видно.
         assert_eq!(table.text_size(), (300, 31));
     }
 
@@ -427,13 +348,12 @@ CT_NORMAL\t1\t1\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\t32,42\tmila_s\t300,30
         assert_eq!(parse_size(Some("garbage")), DEFAULT_TEXT_SIZE);
         assert_eq!(parse_size(None), DEFAULT_TEXT_SIZE);
         assert_eq!(parse_size(Some("300,30")), (300, 30));
-        // ...while a broken text OFFSET is 0,0, not the size default.
+        // ...а сломанное смещение текста — 0,0, не умолчание размера.
         assert_eq!(parse_pair(Some("garbage")), (0, 0));
         assert_eq!(parse_pair(Some("7")), (0, 0));
     }
 
-    /// The jump table at `0x55F7AC`, arm for arm — as READ, not as executed (module doc: the
-    /// emulator oracle for this table does not exist).
+    /// Таблица переходов `0x55F7AC` ветка в ветку, как ПРОЧИТАНА, а не как исполнена (эмуляторного оракула для неё нет).
     #[test]
     fn every_kind_maps_to_the_picture_the_jump_table_names() {
         let expected = [5usize, 10, 6, 7, 0, 10, 9, 8, 1, 2, 3, 4, 11];
@@ -455,8 +375,7 @@ CT_NORMAL\t1\t1\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\t32,42\tmila_s\t300,30
 
     #[test]
     fn the_default_kind_and_the_default_picture_are_not_the_same_number() {
-        // The ctor leaves `kind = 4` and the switch turns that into picture 0 -- the trap this
-        // module exists to keep straight.
+        // Конструктор оставляет `kind = 4`, а switch превращает это в картинку 0: ловушка, ради которой модуль.
         assert_eq!(CursorKind::Normal.code(), 4);
         assert_eq!(CursorKind::Normal.image(), 0);
         assert_eq!(
@@ -471,7 +390,7 @@ CT_NORMAL\t1\t1\t32\t32\tnormalcursor\t0,-10\t32,16\t0,42\t32,42\tmila_s\t300,30
             shipped().for_kind(CursorKind::Swap).unwrap().name,
             "CT_SWAP"
         );
-        // Two kinds, one picture.
+        // Два вида, одна картинка.
         assert_eq!(CursorKind::Pickup.image(), CursorKind::PickupAlt.image());
     }
 }

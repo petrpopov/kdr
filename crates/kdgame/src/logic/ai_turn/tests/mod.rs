@@ -8,83 +8,69 @@ mod patrol_and_civilian;
 mod peaceful_bodies;
 mod stance_and_kit;
 
-/// A world of plain numbers: what each body senses, and a log of what was done to it.
+/// Мир из простых чисел: что чувствует каждое тело и журнал того, что с ним сделали.
 #[derive(Debug, Default)]
 struct FakeWorld {
     in_combat: bool,
     bodies: Vec<usize>,
     sensed: BTreeMap<usize, Sensed>,
-    /// Bodies whose `fire` is refused by the world.
     refuse_fire: BTreeSet<usize>,
-    /// Bodies whose `approach` is refused by the world.
     refuse_approach: BTreeSet<usize>,
-    /// Bodies whose `flee` is refused by the world.
     refuse_flee: BTreeSet<usize>,
-    /// Bodies whose `wander` is refused by the world.
     refuse_wander: BTreeSet<usize>,
-    /// M12: bodies for which the comparator picked a cell OTHER than the one they stand on, so
-    /// `reposition` reports a walk. Empty by default -- every test written before M12 therefore
-    /// asks exactly what it used to.
+    /// Тела, для которых компаратор выбрал клетку, ОТЛИЧНУЮ от той, на которой они стоят, так что `reposition` сообщает ходьбу. По умолчанию пусто: тесты, написанные раньше, спрашивают то же, что и раньше.
     offer_reposition: BTreeSet<usize>,
     fired: Vec<(usize, usize)>,
     approached: Vec<(usize, usize)>,
-    /// M12: every `reposition` call, refused or not -- so a test can tell "was not asked" from
-    /// "was asked and stayed put".
+    /// Каждый вызов `reposition`, отказанный или нет: чтобы тест отличал «не спрашивали» от «спросили и осталось на месте».
     reposition_calls: Vec<(usize, usize)>,
-    /// Sightings the world still owes the side -- what
-    /// [`AiWorld::take_walk_interrupt`] drains.
+    /// Замеченные, которые мир ещё должен стороне ([`AiWorld::take_walk_interrupt`] их вычерпывает).
     walk_interrupts: BTreeMap<usize, usize>,
-    /// F2.1 (G5): события «кончились мувпоинты» (код `7`), которые мир ещё должен
-    /// доставить — что [`AiWorld::take_move_points_interrupt`] гасит. Пишут ходьбой с
-    /// `walk_ends_turn` (мини-модель «движение доиграло на mp == 0») и тесты напрямую.
+    /// События «кончились мувпоинты» (код `7`), которые мир ещё должен доставить ([`AiWorld::take_move_points_interrupt`] гасит). Пишут ходьбой с `walk_ends_turn` (мини-модель «движение доиграло на mp == 0») и тесты напрямую.
     move_points_spent: BTreeSet<usize>,
-    /// M12 (P1-11): which comparator each `reposition` call asked for. Separate from
-    /// `reposition_calls` so the tests written before the comparators landed keep reading the
-    /// pair they were written against.
+    /// Какой компаратор спросил каждый вызов `reposition`; отдельно от `reposition_calls`, чтобы тесты, написанные раньше компараторов, читали ту же пару.
     reposition_kinds: Vec<HexComparatorKind>,
     fled: Vec<(usize, usize)>,
     wandered: Vec<usize>,
     turned: Vec<(usize, usize)>,
     swept: Vec<(usize, u32)>,
     refuse_sweep: BTreeSet<usize>,
-    /// M9 patrol: where each body stands, so "arrived at the stored point" can be staged.
+    /// Где стоит каждое тело, чтобы можно было поставить «прибыл в сохранённую точку».
     stands_on: BTreeMap<usize, usize>,
-    /// The hex [`AiWorld::patrol_draw`] hands out next.
+    /// Гекс, который [`AiWorld::patrol_draw`] выдаст следующим.
     next_draw: usize,
-    /// Points [`AiWorld::patrol_walk`] refuses to route to -- the empty-route case.
+    /// Точки, к которым [`AiWorld::patrol_walk`] отказывается строить маршрут: случай пустого маршрута.
     unreachable: BTreeSet<usize>,
-    /// Which bodies drew a point, and which points were actually walked to.
+    /// Какие тела выбирали точку и в какие точки реально пошли.
     draws: Vec<usize>,
     walked_to: Vec<(usize, usize)>,
-    /// M12 (P1-12): which bodies asked their `CheckPoints` object for its current point.
+    /// Какие тела спрашивали у своего `CheckPoints` текущую точку.
     civilian_draws: Vec<usize>,
-    /// ...and which asked it to move on to the next one (state `3`'s re-draw loop).
+    /// ...какие просили перейти к следующей (цикл перевыбора состояния `3`).
     civilian_redraws: Vec<usize>,
-    /// ...and which turned onto a route point's heading, with the heading (state `5`).
+    /// ...какие повернулись на курс точки маршрута, с курсом (состояние `5`).
     civilian_turns: Vec<(usize, f32)>,
-    /// The scalar behind both `civilian_range` and `civilian_wander_budget`. Above
-    /// `CIVILIAN_IDLE_MIN_BUDGET` so a civilian of this world has something to do.
+    /// Скаляр за `civilian_range` и `civilian_wander_budget`; выше `CIVILIAN_IDLE_MIN_BUDGET`, чтобы гражданскому этого мира было что делать.
     civilian_budget: i32,
-    /// `sub_510BE0`'s answer. `1.0` refuses the 40% interest branch, which is what makes the
-    /// default path fall through to the route point.
+    /// Ответ `sub_510BE0`: `1.0` отказывает ветке интереса на 40%, и умолчательный путь проваливается к точке маршрута.
     next_real: f32,
-    /// Whether the route point asks for a pause on arrival -- `CircleCheckPoints` never does.
+    /// Просит ли точка маршрута паузу по прибытии (`CircleCheckPoints` никогда).
     point_waits: bool,
-    /// Bodies for which `sub_597BA0` says there is a weapon within reach.
+    /// Тела, для которых `sub_597BA0` говорит, что оружие в досягаемости.
     weapon_nearby: BTreeSet<usize>,
-    /// The cell `civilian_flee_cell` hands out; `None` makes the projection fail.
+    /// Клетка, которую выдаёт `civilian_flee_cell`; `None` ломает проекцию.
     flee_cell: Option<usize>,
-    /// The cell `sub_5B59A0` hands out.
+    /// Клетка, которую выдаёт `sub_5B59A0`.
     interest_cell: Option<usize>,
-    /// Hits waiting to be delivered to a civilian node.
+    /// Попадания, ожидающие доставки гражданскому узлу.
     civilian_hits: BTreeMap<usize, CivilianAttacker>,
-    /// M11: the cell each trigger hands back when the node consumes it.
+    /// Клетка, которую каждый триггер отдаёт, когда узел его потребляет.
     pursuit_cells: BTreeMap<(usize, PursuitTrigger), usize>,
-    /// M11: which triggers were consumed, in order -- the flag must be taken exactly once.
+    /// Какие триггеры потреблены, по порядку: флаг должен браться ровно один раз.
     triggers_taken: Vec<(usize, PursuitTrigger)>,
-    /// M11: `sub_596A40`'s broadcasts.
+    /// Рассылки `sub_596A40`.
     alerted: Vec<(usize, usize)>,
-    /// Радиус каждого broadcast — 22.0 у штурмовика/патруля, 34.0 у гвардии.
+    /// Радиус каждой рассылки: 22.0 у штурмовика/патруля, 34.0 у гвардии.
     alert_ranges: Vec<f32>,
     /// Вызовы хвоста точки сбора и его ответ.
     things_taken: Vec<(usize, usize)>,
@@ -92,103 +78,85 @@ struct FakeWorld {
     /// Вызовы лечения союзника и его ответ.
     cures: Vec<(usize, usize)>,
     cure_ok: bool,
-    /// Ответ `bodies_distance` — `None` значит «мир молчит», что
-    /// читается «в досягаемости» (машина завершается, а не ходит вечно).
+    /// Ответ `bodies_distance`: `None` значит «мир молчит» и читается «в досягаемости» (машина завершается, а не ходит вечно).
     distance_answer: Option<f32>,
-    /// Выключать ли телу `can_act` после выстрела — мини-модель
-    /// биллинга MP (у фейка очки не убывают, и ход из вооружённых тел не кончился бы).
+    /// Выключать ли телу `can_act` после выстрела: мини-модель биллинга MP (у фейка очки не убывают, и ход из вооружённых тел не кончился бы).
     fire_ends_turn: bool,
-    /// Ходьба списывает ход — мини-модель биллинга MP для пробы
-    /// «мирная сторона доигрывает без предохранителя» (мгновенные маршруты фейка
-    /// иначе крутят бота/мирного на месте вечно).
+    /// Ходьба списывает ход: мини-модель биллинга MP для пробы «мирная сторона доигрывает без предохранителя» (мгновенные маршруты фейка иначе крутили бы бота/мирного на месте вечно).
     walk_ends_turn: bool,
-    /// `sub_5AD010` -- «реакция паники ещё играет».
+    /// `sub_5AD010`: «реакция паники ещё играет».
     panic_playing: bool,
     /// Ответ `sub_5AD200` на выдаче (`None` = normal).
     panic_state: Option<crate::logic::panic::PanicState>,
     /// Курсы расстановки и журнал доворотов на курс.
     spawn_facings: BTreeMap<usize, f32>,
     heading_turns: Vec<(usize, f32)>,
-    /// M11: bodies whose shot-at flag was dropped by the state gate.
+    /// Тела, у которых флаг «в меня стреляли» снят гейтом состояния.
     forgotten: Vec<usize>,
-    /// M12 (P1-14): what `sub_5B4CB0` hands a bot.
+    /// Что `sub_5B4CB0` отдаёт боту.
     bot_visible: Vec<usize>,
-    /// ...and what `sub_55C270(..., 4)` does.
+    /// ...и что делает `sub_55C270(..., 4)`.
     bot_reachable: Vec<usize>,
-    /// Every zone argument the bot seams were called with -- the check that a `t_bot` never
-    /// asks an unzoned question and an `a_bot` never asks a zoned one.
+    /// Каждый аргумент зоны, с которым звали швы бота: проверка, что `t_bot` не спрашивает без зоны, а `a_bot` с зоной.
     bot_zones_asked: Vec<Option<BotZone>>,
-    /// Bodies that asked for the repair bot's shot into the air.
+    /// Тела, просившие выстрел ремонтного бота в воздух.
     repair_shots: Vec<usize>,
-    /// Whether that shot is taken. `false` by default, which is what `GameScene` answers.
+    /// Состоится ли этот выстрел; по умолчанию `false`, как отвечает `GameScene`.
     repair_shot_ok: bool,
-    /// M12 (P1-14): bodies an `AlarmistNode` forced into `shock`.
+    /// Тела, которых `AlarmistNode` загнал в `shock`.
     forced_shocks: Vec<usize>,
-    /// M12 wave 2: every `sub_545F70` a civilian node made, in order.
+    /// Каждый `sub_545F70` гражданского узла по порядку.
     gaits: Vec<(usize, Gait)>,
-    /// What `visible_targets` hands a combat node. Empty by default, which
-    /// `AiSide::tick` reads as "the one target `sense` named is all there is".
+    /// Что `visible_targets` отдаёт боевому узлу. По умолчанию пусто, и `AiSide::tick` читает это как «единственная цель, названная `sense`, и есть всё».
     visible: Vec<usize>,
-    /// Targets `aimed_at` answers `true` for. Empty by default -- the conservative
-    /// end, where a re-focused node will not fire.
+    /// Цели, на которые `aimed_at` отвечает `true`. По умолчанию пусто (консервативный конец: перефокусированный узел не стреляет).
     aimed_bodies: BTreeSet<usize>,
-    /// Whether `take_kit` succeeds. `true` by default.
+    /// Удаётся ли `take_kit`; по умолчанию `true`.
     take_kit_ok: bool,
-    /// Every `take_kit` call.
+    /// Каждый вызов `take_kit`.
     kits_taken: Vec<(usize, usize)>,
-    /// Every `stand_up` call.
+    /// Каждый вызов `stand_up`.
     stood_up: Vec<usize>,
-    /// Whether `stand_up` succeeds. `false` by default, like `take_kit_ok` -- a test that
-    /// wants the stand-up to succeed sets it, and the fake world then also flips the body's
-    /// own `is_sitting` off, so a stood-up body reads as standing on the next frame exactly
-    /// like `GameScene`'s does.
+    /// Удаётся ли `stand_up`; по умолчанию `false`, как `take_kit_ok`: тест, которому нужно успешное вставание, ставит его, и фейк тогда ещё и сбрасывает собственное `is_sitting` тела, так что вставшее тело читается стоящим в следующем кадре, как у `GameScene`.
     stand_up_ok: bool,
-    /// The cell `weapon_site` hands each body (`sub_5B59A0`).
+    /// Клетка, которую `weapon_site` отдаёт каждому телу (`sub_5B59A0`).
     weapon_sites: BTreeMap<usize, usize>,
-    /// Every `weapon_site` question, in order.
+    /// Каждый вопрос `weapon_site` по порядку.
     weapon_site_asked: Vec<usize>,
-    /// Every `take_weapon_at` arrival, refused or not.
+    /// Каждое прибытие `take_weapon_at`, отказанное или нет.
     weapons_taken: Vec<(usize, usize)>,
-    /// Each body's home (`thinkReturn2Base`'s walk target).
+    /// Дом каждого тела (цель ходьбы `thinkReturn2Base`).
     spawn_hexes: BTreeMap<usize, usize>,
-    /// The winner `firing_cell` hands each body; absent = `None`
-    /// («резерв исчерпан / диск пуст»).
+    /// Победитель, которого `firing_cell` отдаёт каждому телу; отсутствие = `None` («резерв исчерпан / диск пуст»).
     firing_cells: BTreeMap<usize, usize>,
-    /// Every `firing_cell` question.
+    /// Каждый вопрос `firing_cell`.
     firing_cells_asked: Vec<usize>,
-    /// Every `self_heal` question.
+    /// Каждый вопрос `self_heal`.
     healed: Vec<usize>,
-    /// Whether `self_heal` succeeds.
+    /// Удаётся ли `self_heal`.
     self_heal_ok: bool,
-    /// Every `arm_grenade` question, in order.
+    /// Каждый вопрос `arm_grenade` по порядку.
     grenade_asked: Vec<usize>,
-    /// Bodies whose `arm_grenade` answers `true` — «граната в руках,
-    /// гейт `5B7900`+`5B4310` прошёл, бросай».
+    /// Тела, у которых `arm_grenade` отвечает `true`: «граната в руках, гейт `5B7900`+`5B4310` прошёл, бросай».
     grenade_armed: BTreeSet<usize>,
-    /// хвост: сущности, умершие с точки зрения события 3 (`body_gone`).
+    /// Сущности, умершие с точки зрения события 3 (`body_gone`).
     gone_bodies: BTreeSet<usize>,
-    /// хвост: тела, у которых `forget_dead_report` был спрошен.
+    /// Тела, у которых `forget_dead_report` был спрошен.
     dead_reports: Vec<usize>,
-    /// Хвост (B6): every `sit_down` call.
+    /// Каждый вызов `sit_down`.
     sat_down: Vec<usize>,
-    /// Хвост (B6): every `stance_by_health` call.
+    /// Каждый вызов `stance_by_health`.
     health_stanced: Vec<usize>,
-    /// F1.1/F1.3 (G3): whose body's activity is playing right now — шов
-    /// [`AiWorld::activity_owner`]. `None` по умолчанию: фейк без активностей не
-    /// держит ход никогда. Тесты ставят `Some(body)`, чтобы сдержать курсор на
-    /// ходящем ребёнке или проверить пер-тельность busy.
+    /// Чьё тело сейчас играет активностью: шов [`AiWorld::activity_owner`]. По умолчанию `None`: фейк без активностей ход не держит. Тесты ставят `Some(body)`, чтобы удержать курсор на ходящем ребёнке или проверить пер-тельность busy.
     activity_owner: Option<usize>,
-    /// F1.2: every `sense` question, in order — проба «курсор не откатывается за
-    /// сыгравших детей»: тело позади курсора не спрашивается вовсе. `RefCell`, потому
-    /// что шов `sense(&self)`.
+    /// Каждый вопрос `sense` по порядку: проба «курсор не откатывается за сыгравших детей»: тело позади курсора не спрашивается вовсе. `RefCell`, потому что шов `sense(&self)`.
     sense_asked: std::cell::RefCell<Vec<usize>>,
 }
 
-/// The hex a fake body stands on unless a test says otherwise.
+/// Гекс, на котором стоит фейковое тело, пока тест не скажет иное.
 const HOME_HEX: usize = 100;
 
-/// M11: where the fake target stands, so an assault node has a cell to chase once the target
-/// is taken away from it.
+/// Где стоит фейковая цель, чтобы у штурмового узла была клетка для погони, когда цель у него отобрана.
 const TARGET_HEX: usize = 200;
 
 impl FakeWorld {
@@ -196,9 +164,7 @@ impl FakeWorld {
         let mut world = FakeWorld {
             in_combat: true,
             bodies: bodies.to_vec(),
-            // M12 (P1-12): a civilian of this world has enough budget to bother
-            // (`CIVILIAN_IDLE_MIN_BUDGET` is `3`) and loses the 40% interest roll, so its
-            // default path is the route point. Both are overridden per test.
+            // У гражданского этого мира хватает бюджета (`CIVILIAN_IDLE_MIN_BUDGET` равен `3`) и он проигрывает бросок интереса на 40%, так что умолчательный путь — точка маршрута; оба переопределяются тестом.
             civilian_budget: 10,
             next_real: 1.0,
             ..Default::default()
@@ -209,15 +175,12 @@ impl FakeWorld {
                 Sensed {
                     previous_action_busy: false,
                     can_act: true,
-                    // The fake bodies stand by default (`Sensed::is_sitting` is `false`);
-                    // tests that need a sitting body set the field themselves.
+                    // Фейковые тела по умолчанию стоят (`Sensed::is_sitting` равно `false`); тесту, которому нужно сидящее тело, ставит поле сам.
                     is_sitting: false,
                     has_usable_weapon: true,
                     target: Some(target),
                     aimed_at_target: true,
-                    // The fake bodies start already turned onto their target: these tests are
-                    // about the turn machinery, not about the M8.3 angle gate, which has its
-                    // own tests below.
+                    // Фейковые тела стартуют уже повёрнутыми на цель: эти тесты про машину поворотов, а не про угловой гейт, у которого свои тесты ниже.
                     turned_onto_target: true,
                     route_to_target: true,
                     at_home: true,
@@ -225,29 +188,23 @@ impl FakeWorld {
                     patrols: false,
                     civilian: None,
                     tech: false,
-                    // M11: the fixed class by default, so every test written before the
-                    // assault node existed keeps asking exactly what it used to.
+                    // По умолчанию фиксированный класс, чтобы каждый тест, написанный до штурмового узла, спрашивал то же, что и раньше.
                     assault: false,
                     assault_tech: false,
                     shot_at: false,
                     enemy_reported: false,
                     target_hex: Some(TARGET_HEX),
-                    // A body that is `armed_and_aimed` is by construction one that can engage
-                    // from where it stands -- `sub_5B6130`'s own answer, so `thinkBase` hands
-                    // it straight to `thinkAttack` without choosing a cell.
+                    // Тело `armed_and_aimed` по построению может вступить в бой оттуда, где стоит (собственный ответ `sub_5B6130`), поэтому `thinkBase` отдаёт его прямо `thinkAttack` без выбора клетки.
                     target_in_weapon_range: true,
-                    // The tests below write their own targets: the group question is
-                    // the scene's, not the fake world's.
+                    // Тесты ниже пишут собственные цели: вопрос группы — сцены, а не фейкового мира.
                     group_spotted_enemy: false,
-                    // The re-focus seams. Tests that need a second visible target or
-                    // a shot reaction write their own.
+                    // Швы перефокуса: тесты, которым нужна вторая видимая цель или реакция на выстрел, пишут свои.
                     next_target: None,
                     shot_fired_nearby: false,
                     kit_site: None,
-                    // No ground weapon anywhere, unless a test drops one.
+                    // Оружия на земле нигде нет, пока тест не бросит.
                     weapon_site: None,
-                    // Патрульные входы — по умолчанию «мир молчит»
-                    // (ни гранат, ни аптечек, ни раненых, ни предметов на земле).
+                    // Патрульные входы по умолчанию «мир молчит» (ни гранат, ни аптечек, ни раненых, ни предметов на земле).
                     has_grenade: false,
                     has_medikit: false,
                     wounded_ally: None,
@@ -314,8 +271,7 @@ impl AiWorld for FakeWorld {
     }
     fn turn_to_heading(&mut self, body: usize, heading: f32) -> bool {
         self.heading_turns.push((body, heading));
-        // Как `set_stance` у настоящего мира: фейк пишет «живой» курс, чтобы следующий
-        // sense увидел разворот.
+        // Как `set_stance` у настоящего мира: фейк пишет «живой» курс, чтобы следующий sense увидел разворот.
         if let Some(s) = self.sensed.get_mut(&body) {
             s.at_spawn_heading = true;
         }
@@ -332,8 +288,7 @@ impl AiWorld for FakeWorld {
     fn stand_up(&mut self, body: usize) -> bool {
         self.stood_up.push(body);
         if self.stand_up_ok {
-            // The real scene's `set_stance` writes the field, so the next `sense` reads a
-            // standing body; the fake world does the same to its own snapshot.
+            // `set_stance` настоящей сцены пишет поле, так что следующий `sense` читает стоящее тело; фейк делает то же со своим снимком.
             if let Some(s) = self.sensed.get_mut(&body) {
                 s.is_sitting = false;
             }
@@ -350,8 +305,7 @@ impl AiWorld for FakeWorld {
     }
     fn sit_down(&mut self, body: usize) -> bool {
         self.sat_down.push(body);
-        // Успех по умолчанию: фейк сразу «сидит», но у него `is_sitting` и так false —
-        // сессий приседа, влияющих на следующий sense, здесь не моделируется.
+        // Успех по умолчанию: у фейка `is_sitting` и так false, сессий приседа, влияющих на следующий sense, здесь не моделируется.
         true
     }
     fn stance_by_health(&mut self, body: usize) -> bool {
@@ -364,8 +318,7 @@ impl AiWorld for FakeWorld {
         }
         self.fired.push((body, target));
         if self.fire_ends_turn {
-            // Хвост диспетчера кончает ход на `MP == 0`; выстрел в реальной сцене
-            // списывает цену. Мини-модель для пробы «полный ход».
+            // Хвост диспетчера кончает ход на `MP == 0`, а выстрел в реальной сцене списывает цену: мини-модель для пробы «полный ход».
             if let Some(s) = self.sensed.get_mut(&body) {
                 s.can_act = false;
             }
@@ -410,14 +363,10 @@ impl AiWorld for FakeWorld {
         Some(self.stands_on.get(&body).copied().unwrap_or(HOME_HEX))
     }
 
-    // -- M12 (P1-12): the civilian seams. A body of this fake world has a budget big enough to
-    // walk, one route point to walk to, and neither a weapon nor anything to be angry at, so
-    // the machine's default path is 0 -> 8 -> 3 -> walk.
+    // Швы гражданского. Тело этого фейкового мира имеет бюджет, достаточный, чтобы ходить, одну точку маршрута и ни оружия, ни причины злиться, так что умолчательный путь машины `0 -> 8 -> 3 -> ходьба`.
 
     fn roll_int(&mut self, n: u32) -> u32 {
-        // Deterministic, and deliberately the SMALLEST legal answer: state `3` then makes
-        // exactly one attempt and re-draws zero times, which is what makes `civilian_draws`
-        // readable in a test.
+        // Детерминированно и намеренно НАИМЕНЬШИЙ допустимый ответ: состояние `3` тогда делает ровно одну попытку и перевыбирает ноль раз, из-за чего `civilian_draws` читается в тесте.
         let _ = n;
         0
     }
@@ -482,7 +431,7 @@ impl AiWorld for FakeWorld {
 
     fn patrol_draw(&mut self, body: usize) -> Option<usize> {
         if self.refuse_wander.contains(&body) {
-            // "мне некуда ходить!!!" -- the empty candidate set.
+            // «мне некуда ходить!!!»: пустое множество кандидатов.
             return None;
         }
         self.draws.push(body);
@@ -527,19 +476,13 @@ impl AiWorld for FakeWorld {
         self.forgotten.push(body);
     }
 
-    // -- KDR-113 -------------------------------------------------------------------------
-
     fn take_walk_interrupt(&mut self, body: usize) -> Option<usize> {
         self.walk_interrupts.remove(&body)
     }
 
-    // -- F2.1 (G5) ----------------------------------------------------------------------
-
     fn take_move_points_interrupt(&mut self, body: usize) -> bool {
         self.move_points_spent.remove(&body)
     }
-
-    // -- M12 (P1-14) --------------------------------------------------------------------
 
     fn bot_visible_targets(&mut self, _body: usize, zone: Option<BotZone>) -> Vec<usize> {
         self.bot_zones_asked.push(zone);
@@ -570,9 +513,7 @@ impl AiWorld for FakeWorld {
     }
 }
 
-// M11: an assault body in a running turn
-
-/// An `assault` side, armed and looking at a target it cannot shoot.
+/// Сторона `assault`, вооружённая и смотрящая на цель, в которую не может стрелять.
 fn assault_world(bodies: &[usize], target: usize) -> FakeWorld {
     let mut world = FakeWorld::armed_and_aimed(bodies, target);
     for &body in bodies {
@@ -581,12 +522,7 @@ fn assault_world(bodies: &[usize], target: usize) -> FakeWorld {
     world
 }
 
-// -- M12 (P1-14): the bots, the bus and the alarmist reach the turn ------------------------
-//
-// These are WIRING tests, not formula tests. Each machine's own arithmetic is covered in its
-// own module (`ai_bot`, `ai_bus`, `ai_civil`); what is checked here is the one thing a unit
-// test of the machine cannot see -- that a placement of that behaviour actually gets that
-// machine, and that the side's turn still ends.
+// Тесты ПРОВОДКИ, а не формул: арифметика каждой машины покрыта в её модуле (`ai_bot`, `ai_bus`, `ai_civil`); здесь проверяется то, чего юнит-тест машины не увидит: что расстановка этого поведения действительно получает эту машину и что ход стороны всё ещё кончается.
 
 fn civilian_world(bodies: &[usize], behaviour: CivilianBehaviour) -> FakeWorld {
     let mut world = FakeWorld::armed_and_aimed(bodies, 9);

@@ -1,123 +1,70 @@
-//! How likely a shot is to land -- `sub_527930`, the original's shot-accuracy calculation.
+//! Вероятность попадания выстрела: `sub_527930`, расчёт точности оригинала.
 //!
-//! # The function this reproduces was mis-filed until 2026-08-05
+//! `sub_527930` числилась «одним из семи читателей поля стойки», но на деле это ВЕСЬ расчёт точности; чтение стойки — одна из его ветвей-модификаторов (разведка `0x527930`). Каждая его константа идёт из `Scripts/pol/unit_inv.txt` и типизирована на [`UnitInv`].
 //!
-//! `sub_527930` was on record in this project as "one of the seven readers of the stance field",
-//! surveyed when stances were done. It is in fact the WHOLE accuracy calculation; the stance read
-//! is one of its modifier branches (recon note `0x527930`). Every constant it uses comes from
-//! `Scripts/pol/unit_inv.txt` and is already typed on [`UnitInv`].
+//! # Комментарий в данных и код РАСХОДЯТСЯ: порт следует коду
 //!
-//! # The data comment and the code DISAGREE -- this follows the code
-//!
-//! `unit_inv.txt`'s own third column documents the formula, and this port very nearly took it at
-//! face value. It is wrong, in one bracket:
+//! Третья колонка `unit_inv.txt` документирует формулу, и она неверна в одной скобке:
 //!
 //! ```text
 //! comment:  ACF * (AUF*unit_accuracy - AAF*fall_off*(dist*ADF)^ADP) * (AWV - weapon_accuracy/AWF)
 //! code:     ACF * (AUF*unit_accuracy - AAF*fall_off*(dist*ADF)^ADP  *  (AWV - weapon_accuracy/AWF))
 //! ```
 //!
-//! Read the registers (`0x527BB4`..`0x527BD1`): `xmm0` becomes `AAF*fall_off*(dist*ADF)^ADP`, then
-//! `xmm0 *= (AWV - weapon_accuracy/AWF)`, and only THEN is `xmm1` reloaded from `[ebp+0x10]` -- which
-//! holds `AUF*unit_accuracy`, stored back at `0x527B89` -- and the product subtracted from it, before
-//! a single `ACF` multiply. Nothing multiplies the bracket a second time.
+//! Регистры (`0x527BB4`..`0x527BD1`): `xmm0` становится `AAF*fall_off*(dist*ADF)^ADP`, затем `xmm0 *= (AWV - weapon_accuracy/AWF)`, и только ПОТОМ `xmm1` перезагружается из `[ebp+0x10]` (там `AUF*unit_accuracy`, сохранено по `0x527B89`) и произведение вычитается из него,
+//! до единственного умножения на `ACF`. Скобка второй раз ничего не умножает. Различие не косметика: при `basic_accuracy` `70` член оружия `1.01 - 0.70 = 0.31`, и чтение комментария ужало бы СОБСТВЕННУЮ точность стрелка до трети. Код означает, что более точное оружие
+//! **гасит штраф дальности**, на вклад самого стрелка не влияя.
 //!
-//! The difference is not cosmetic. At the shipped `basic_accuracy` of `70` the weapon term is
-//! `1.01 - 0.70 = 0.31`, so the comment's reading would scale the SHOOTER'S OWN accuracy down to
-//! under a third as well. What the code means instead is that a more accurate weapon **damps the
-//! range penalty** -- it never touches the marksman's own contribution.
+//! # Hex-Rays соврал и здесь (пятый раз на этом бинаре)
 //!
-//! # Hex-Rays lied here too (the fifth time on this binary)
+//! Декомпилятор печатает вызов степени как `powf(a2, v32[0])` в `sub_527930`, приписывая показатель переиспользованному слоту стека; дизассемблер грузит его прямо из глобала `accuracy_distance_power` за инструкцию до вызова. Порт по псевдокоду возводил бы дистанцию в мусор из слота,
+//! и ошибка была бы невидима: неверная точность на любой дальности без краха.
 //!
-//! The decompiler prints the power call as `powf(a2, v32[0])`, attributing the exponent to a reused
-//! stack slot. The disassembly loads it straight from the `accuracy_distance_power` global one
-//! instruction before the call. A port written from the pseudocode would have raised distance to
-//! whatever junk that slot held, and the error would have been invisible -- wrong accuracy at every
-//! range, with no crash to point at it.
+//! # Конусный гейт: ИЗМЕРЕН
 //!
-//! # The cone gate -- no longer a guess, MEASURED
-//!
-//! `accuracy_min_scatter`/`accuracy_max_scatter` are NOT percentages. They are compared against a
-//! **cone radius**: the weapon's own spread angle, in degrees, at `[info+0x98]`, turned into a
-//! radius at the target's range by
+//! `accuracy_min_scatter`/`accuracy_max_scatter` НЕ проценты: они сравниваются с **радиусом конуса**, углом разброса самого оружия в градусах по `[info+0x98]`, превращённым в радиус на дальности цели:
 //!
 //! ```text
 //! cone_radius = distance_2d * tan(angle * pi / 180)
 //! ```
 //!
-//! (`0x527985`..`0x52799D`: the angle is multiplied by `1/180` at VA `0x68A240` and by `pi` at VA
-//! `0x684A00`, then handed to `__libm_sse2_tanf` -- an import resolved through the IAT, not a
-//! function of this binary.) [`cone_radius`] is that.
+//! (`0x527985`..`0x52799D`: угол умножается на `1/180` по VA `0x68A240` и на `pi` по VA `0x684A00`, затем `__libm_sse2_tanf`, импорт через IAT, не функция бинаря.) [`cone_radius`] — это.
+//! Что делают два порога, ИСПОЛНЕНО эмуляторным оракулом по байтам оригинала на сетке углов и дальностей (`crates/kdgame/oracle/EMULATOR-ORACLE.md`, `oracle/gold/shot_cone_gate.tsv`); весь хвост — [`shot_accuracy`]:
 //!
-//! What the two thresholds then do was, until now, a plausible retelling this module refused to
-//! implement. It has since been **executed**: the emulator oracle runs the original's own bytes over
-//! a grid of angles and ranges (`crates/kdgame/oracle/EMULATOR-ORACLE.md`,
-//! `oracle/gold/shot_cone_gate.tsv`). The retelling was right in shape, and the whole tail is now
-//! known -- [`shot_accuracy`]:
+//! * `cone_radius < min_scatter`: цель глубоко внутри конуса, **`100` сразу**; формулу оригинал даже не считает (возврат по `0x5279F7`);
+//! * `cone_radius < max_scatter`: формула считается НЕ на настоящей дальности, а на [`aim_range_after_cone`], результат смешивается к `100`: `clamped + (100 - clamped) * (1 - (cone_radius - min) / (max - min))`; на внутреннем пороге `100`, на внешнем ровно формула;
+//! * иначе формула на настоящей дальности, зажатая.
 //!
-//! * `cone_radius < min_scatter` -- the target is well inside the cone: **`100`, immediately**. The
-//!   original does not even compute the formula (it returns at `0x5279F7`).
-//! * `cone_radius < max_scatter` -- the formula is evaluated NOT at the target's real range but at
-//!   [`aim_range_after_cone`], and the result is blended toward `100`:
-//!   `clamped + (100 - clamped) * (1 - (cone_radius - min) / (max - min))`. At the inner threshold
-//!   that is `100`, at the outer one it is the formula exactly.
-//! * otherwise -- the formula at the real range, clamped.
+//! # Откуда пороги гаранта (и почему НЕ 0.2/0.45)
 //!
-//! # п.26 аудита 28.09: откуда берутся пороги гаранта (и почему НЕ 0.2/0.45)
+//! «Расхождение 0.2/0.45 против 0.3/0.6» разрешается в пользу ФАЙЛА:
 //!
-//! Сверка пункт-в-пункт (режимы ÷2.0/÷2.5, сидя ×1.25, конусная метрика, рампа) сошлась
-//! на всех четырёх пунктах, а «расхождение 0.2/0.45 vs 0.3/0.6» разрешается в пользу
-//! ФАЙЛА, и вот доказательства:
+//! * `.data`-инициализаторы образа: `0x703F40 = 0.2` (`cd cc 4c 3e`), `0x703F44 = 0.45` (`66 66 e6 3e`), прочитано из PE [ДИЗ]; это ДО-ЗАГРУЗОЧНЫЕ значения;
+//! * загрузчик конфига `sub_531020` ПЕРЕЗАПИСЫВАЕТ оба глобала из `unit_inv.txt` (`accuracy_min_scatter` → `0x703F40`, `accuracy_max_scatter` → `0x703F44`, [ПСК sub_531020, ветки разобраны]), и обе поставки несут `0.3`/`0.6`: сток «Власть Закона: Перехват»
+//!   (`Scripts/pol/unit_inv.txt`) и КДР-ремастер (`Data_unpacked/kdr_scripts/Scripts/pol/unit_inv.txt`) [ДАН]. Живой оригинал всегда считает по `0.3/0.6`; `0.2/0.45` мертвы, а смена порогов на `.data`-дефолты была бы РАСХОЖДЕНИЕМ;
+//! * эмуляторный голден `oracle/gold/shot_cone_gate.tsv` проходит с файловыми `0.3/0.6`.
 //!
-//! * `.data`-инициализаторы в образе: `0x703F40 = 0x0.2` (`cd cc 4c 3e`),
-//!   `0x703F44 = 0x0.45` (`66 66 e6 3e`) — прочитано из PE напрямую [ДИЗ]. Это
-//!   ДО-ЗАГРУЗОЧНЫЕ значения.
-//! * загрузчик конфига `sub_531020` ПЕРЕЗАПИСЫВАЕТ оба глобала из `unit_inv.txt`
-//!   (`accuracy_min_scatter` → `0x703F40`, `accuracy_max_scatter` → `0x703F44`,
-//!   [ПСК sub_531020, ветки разобраны]), и ОБЕ поставки несут там `0.3`/`0.6`:
-//!   и сток «Власть Закона: Перехват» (`Scripts/pol/unit_inv.txt`), и КДР-ремастер
-//!   (`Data_unpacked/kdr_scripts/Scripts/pol/unit_inv.txt`) [ДАН].
-//! * ⇒ живой оригинал всегда считает по `0.3/0.6`; `0.2/0.45` мертвы в любой
-//!   шипнутой поставке. Порт читает файл тем же загрузчиком — и уже прав; менять
-//!   пороги на `.data`-дефолты значило бы РАСХОЖДЕНИЕ с оригиналом.
-//! * Эмуляторный голден `oracle/gold/shot_cone_gate.tsv` (исполнение байтов
-//!   `sub_527930` на сетке углов/дистанций) проходит с файловыми `0.3/0.6` — третья,
-//!   независимая проверка.
+//! Остальные константы формулы в образе: `0x703EE4` = `0.25` (сидя), `0x703EE8` = `2.0` (snapshot-делитель), `0x703EEC` = `2.5` (autoshot-делитель); все три тоже перезаписываются загрузчиком из одноимённых ключей.
 //!
-//! Остальные константы формулы в образе (для справки): `0x703EE4` = `0.25` (сидя),
-//! `0x703EE8` = `2.0` (snapshot-делитель), `0x703EEC` = `2.5` (autoshot-делитель) — и
-//! все три тоже перезаписываются загрузчиком из одноимённых ключей файла.
-//!
-//! ⚠️ And the clamp is real: the tail puts the percentage into `0..=100` **before** truncating
-//! (`0x527C94`..`0x527CAC`). [`percent_as_int`] alone does NOT clamp -- it is the bare `cvttss2si`
-//! and answers `-3` for `-3.9`, which no shot in the original ever produces. Callers want
-//! [`shot_accuracy`].
-//!
-//! Both halves of the tail were found by the oracle DISAGREEING with a first attempt at them, not by
-//! reading: the clamp showed up as 1541 zero-valued rows the port answered negatively, and the
-//! aim-point push showed up as a two-point gap at one angle. Neither would have been visible to a
-//! test written from the disassembly the way the rest of this module was.
+//! Зажим настоящий: хвост кладёт процент в `0..=100` **до** усечения (`0x527C94`..`0x527CAC`). [`percent_as_int`] один НЕ зажимает: голый `cvttss2si`, на `-3.9` отвечает `-3`, чего оригинал не даёт; вызывающему нужен [`shot_accuracy`].
+//! Обе половины хвоста найдены оракулом, РАСХОДИВШИМСЯ с первой попыткой, а не чтением: зажим проявился 1541 строкой с нулевым значением, на которые порт отвечал отрицательным, толчок точки прицела двухпунктным зазором при одном угле.
 
 use serde::{Deserialize, Serialize};
 
 use super::unit_inv::UnitInv;
 
-/// Which of the three fire modes a shot is taken in -- `sub_516640` returns exactly `0`/`1`/`2` and
-/// `sub_527930` branches on it (recon note `0x527930`). The names are the original's own
-/// (`Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`).
+/// В каком из трёх режимов огня сделан выстрел: `sub_516640` возвращает ровно `0`/`1`/`2`, `sub_527930` ветвится по нему (разведка `0x527930`). Имена оригинала: `Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FireMode {
-    /// `0` -- aimed fire. The ONLY mode with no accuracy divisor at all.
+    /// `0`: прицельный огонь; единственный режим вовсе без делителя точности.
     Aimed,
-    /// `1` -- divided by `snapshot_accuracy_factor`.
+    /// `1`: делится на `snapshot_accuracy_factor`.
     Snapshot,
-    /// `2` -- divided by `autoshot_accuracy_factor`.
+    /// `2`: делится на `autoshot_accuracy_factor`.
     Autoshot,
 }
 
-/// Аудит §7.2: пары порогов
-/// `sub_5B6CA0` по классам стрелка — константы САМИХ ВЫЗОВОВ, сверены по прочитанному корпусу
-/// (index_src, байты float распакованы):
+/// Пары порогов `sub_5B6CA0` по классам стрелка: константы САМИХ ВЫЗОВОВ (сверены по прочитанному корпусу, байты float распакованы):
 ///
 /// | класс | вызов | пара |
 /// |---|---|---|
@@ -125,13 +72,12 @@ pub enum FireMode {
 /// | `PatrolEnemyNode` (`sub_5A00D0`) | `sub_5B6CA0(me, 5.0f, 10.0f)` | `(5.0, 10.0)` |
 /// | `AssaultEnemyNode` (`sub_5A5B10`) | `sub_5B6CA0(me, 30.0f, 15.0f)` | `(30.0, 15.0)` |
 ///
-/// Техника (`*Tech`) режим не перекатывает: в её `thinkAttack` вызова `sub_5B6CA0` нет вовсе.
+/// Техника (`*Tech`) режим не перекатывает: в её `thinkAttack` вызова `sub_5B6CA0` нет.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AiFireBand {
     /// Граница «Aimed»: `roll * 100 < a2` -> `FireMode::Aimed`.
     pub aimed_below: f32,
-    /// Ширина полосы «Snapshot»: `a2 <= roll*100 < a2 + a3` -> `FireMode::Snapshot`, иначе
-    /// `FireMode::Autoshot`.
+    /// Ширина полосы «Snapshot»: `a2 <= roll*100 < a2 + a3` -> `FireMode::Snapshot`, иначе `FireMode::Autoshot`.
     pub snapshot_width: f32,
 }
 
@@ -140,7 +86,7 @@ pub const AI_FIRE_BAND_FIXED: AiFireBand = AiFireBand {
     aimed_below: 80.0,
     snapshot_width: 15.0,
 };
-/// Пороги патрульного: 5% Aimed, 10% Snapshot, 85% Autoshot — почти весь огонь очередями.
+/// Пороги патрульного: 5% Aimed, 10% Snapshot, 85% Autoshot (почти весь огонь очередями).
 pub const AI_FIRE_BAND_PATROL: AiFireBand = AiFireBand {
     aimed_below: 5.0,
     snapshot_width: 10.0,
@@ -151,9 +97,7 @@ pub const AI_FIRE_BAND_ASSAULT: AiFireBand = AiFireBand {
     snapshot_width: 15.0,
 };
 
-/// `sub_5B6CA0(entity, a2, a3)` — ОДИН бросок `sub_510BE0` (общий генератор)
-/// выбирает режим огня и ПИШЕТ его в тело (`sub_489F90`: `GraphHuman+84 = режим`), после чего
-/// выстрел `sub_5B71A0` строится уже в этом режиме. Это не «всем одинаковое Aimed».
+/// `sub_5B6CA0(entity, a2, a3)`: ОДИН бросок `sub_510BE0` (общий генератор) выбирает режим огня и ПИШЕТ его в тело (`sub_489F90`: `GraphHuman+84 = режим`), после чего выстрел `sub_5B71A0` строится в этом режиме (не «всем одинаковое Aimed»).
 ///
 /// ```c
 /// v8 = sub_510BE0();                        // [0, 1)
@@ -174,7 +118,7 @@ pub fn rolled_fire_mode(roll: f32, band: AiFireBand) -> FireMode {
 }
 
 impl FireMode {
-    /// The code `sub_516640` returns for this mode.
+    /// Код, который `sub_516640` возвращает для режима.
     #[must_use]
     pub const fn code(self) -> i32 {
         match self {
@@ -185,61 +129,40 @@ impl FireMode {
     }
 }
 
-/// Everything `sub_527930` reads that is NOT one of the `unit_inv.txt` constants.
+/// Всё, что читает `sub_527930` помимо констант `unit_inv.txt`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShotInputs {
-    /// The shooter's own `accuracy` stat, straight off its `people.txt` row.
+    /// Собственная характеристика `accuracy` стрелка прямо из строки `people.txt`.
     pub unit_accuracy: f32,
-    /// The weapon's `basic_accuracy`, in the units the table authors it in: `70%` is `70.0`, NOT
-    /// `0.7`. The division by 100 is the formula's own `AWF` term and happens exactly once, inside
-    /// [`shot_accuracy_percent`] -- see the module doc.
+    /// `basic_accuracy` оружия в единицах таблицы: `70%` это `70.0`, НЕ `0.7`; деление на 100 — собственный член `AWF` формулы, ровно один раз, внутри [`shot_accuracy_percent`].
     pub weapon_accuracy: f32,
-    /// The `fall_off` term of the formula, at `[ebp-0xC]` in the original.
-    ///
-    /// Its source is `ammunition.txt`'s own `falloff_level` column: `sub_527930` reads it through
-    /// `sub_537B50(sub_5164E0(sub_538050(weapon)))` -- the loaded magazine's info record at
-    /// `+0x7C` -- and the loader `sub_53DE10` fills that offset from `falloff_level`
-    /// (`0x53E195 lea eax,[esi+0x7c]`). A caller normally takes [`crate::logic::attack::accuracy_falloff`]
-    /// rather than guessing; the field stays a parameter so the formula remains testable in
-    /// isolation.
+    /// Член `fall_off` формулы, `[ebp-0xC]` оригинала. Источник — колонка `falloff_level` `ammunition.txt`: `sub_527930` читает через `sub_537B50(sub_5164E0(sub_538050(weapon)))` (запись заряженного магазина на `+0x7C`), загрузчик `sub_53DE10` заполняет смещение из `falloff_level`
+    /// (`0x53E195 lea eax,[esi+0x7c]`). Обычно берут [`crate::logic::attack::accuracy_falloff`]; поле остаётся параметром, чтобы формула проверялась изолированно.
     pub falloff: f32,
-    /// Distance from shooter to aim point, in world units.
+    /// Расстояние от стрелка до точки прицела в мировых единицах.
     pub distance: f32,
-    /// Whether the shooter is sitting -- the original tests the stance field `+0x30` for `1`
-    /// (`sub_5164E0`), the same field this crate's stance handling already models.
+    /// Сидит ли стрелок: оригинал проверяет поле стойки `+0x30` на `1` (`sub_5164E0`), то же поле, что моделирует стойка порта.
     pub sitting: bool,
     pub mode: FireMode,
 }
 
-/// `sub_527930`'s accuracy, as a percentage, BEFORE the unreproduced cone gate (module doc).
-///
-/// Returns the raw `f32`; the original truncates toward zero into an `int` at the very end of the
-/// function, which is [`percent_as_int`]'s job -- kept separate so a caller that wants to keep
-/// interpolating does not have to round-trip through the truncation the original only applies once.
-///
-/// No clamping. The original clamps nowhere in this path, and a formula that can go negative at long
-/// range is the original's own behaviour, not an oversight to paper over here.
+/// Точность `sub_527930` в процентах ДО конусного гейта (док модуля). Возвращает сырой `f32`: оригинал усекает к нулю в `int` в самом конце ([`percent_as_int`]); раздельно, чтобы не гонять через усечение, которое оригинал применяет один раз.
+/// Без зажима: оригинал не зажимает на этом пути, формула, уходящая в минус на большой дальности, — его поведение.
 #[must_use]
 pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
-    //  READ THIS BEFORE "FIXING" THE BRACKETS BELOW.
+    //  ПРОЧТИ ЭТО, ПРЕЖДЕ ЧЕМ «ЧИНИТЬ» СКОБКИ НИЖЕ.
     //
-    //  Two formulas exist for this calculation and they are NOT the same. One is
-    //  written in the shipped data, by the original developers, in the third column of
-    //  `Scripts/pol/unit_inv.txt` next to `accuracy_distance_factor`:
+    //  Формулы две, и они РАЗНЫЕ: одна написана разработчиками в третьей колонке `Scripts/pol/unit_inv.txt`, другая — то, что исполняет `sub_527930`:
     //
-    //      WRONG (the data comment):
+    //      НЕВЕРНО (комментарий данных):
     //          accuracy = ACF * (AUF*unit_accuracy - AAF*fall_off*(dist*ADF)^ADP)
     //                         * (AWV - weapon_accuracy/AWF)
-    //                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ multiplies EVERYTHING
     //
-    //      RIGHT (what `sub_527930` actually executes):
+    //      ВЕРНО (что исполняет код):
     //          accuracy = ACF * (AUF*unit_accuracy - AAF*fall_off*(dist*ADF)^ADP
     //                                                 * (AWV - weapon_accuracy/AWF))
-    //                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    //                                                 multiplies ONLY the range penalty
     //
-    //  The weapon term sits INSIDE the subtraction, not outside the bracket. Proof, from
-    //  `python3 tools/pe_disasm.py <kdgame.exe> 0x527B76 0x527C08`:
+    //  Член оружия стоит ВНУТРИ вычитания. Доказательство, из `python3 tools/pe_disasm.py <kdgame.exe> 0x527B76 0x527C08`:
     //
     //      0x527B7C  movss xmm0, [0x703ED0]     ; AUF
     //      0x527B84  mulss xmm0, [ebp-0x18]     ; AUF * unit_accuracy
@@ -256,24 +179,8 @@ pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
     //      0x527BCD  subss xmm1, xmm0           ; AUF*unit_accuracy - penalty
     //      0x527BD1  mulss xmm1, [0x703ECC]     ; * ACF  <-- the ONLY remaining multiply
     //
-    //  Nothing multiplies the bracket a second time; the function goes straight on to the
-    //  stance branch after `0x527BD1`.
-    //
-    //  WHY IT MATTERS. At the shipped `basic_accuracy` of 70% the weapon term is
-    //  `1.01 - 0.70 = 0.31`. Under the comment's reading that 0.31 would also scale the
-    //  shooter's own `AUF * unit_accuracy` -- a marksman with accuracy 50 would contribute
-    //  60 * 0.31 = 18.6 instead of 60. Every shot in the game would be roughly a third as
-    //  likely to land, at every range, with nothing to point at.
-    //
-    //  WHAT THE CODE MEANS. The weapon's accuracy does not scale the shooter at all; it
-    //  DAMPS THE RANGE PENALTY. A better weapon loses less to distance, and a hypothetical
-    //  weapon at `basic_accuracy = 101` (`AWV*AWF`) would zero the term and make distance
-    //  free. That is a coherent design; the comment's version is not.
-    //
-    //  `tests::the_weapon_term_damps_the_range_penalty_and_does_not_scale_the_shooter`
-    //  computes BOTH readings and fails if they ever agree, so a future session that
-    //  "restores" the documented formula has to argue with a red test rather than a
-    //  comment.
+    //  После `0x527BD1` функция идёт сразу к ветке стойки. Оружие не масштабирует стрелка, а ГАСИТ ШТРАФ ДАЛЬНОСТИ: у гипотетического оружия `basic_accuracy = 101` (`AWV*AWF`) член нулевой и дистанция бесплатна.
+    //  `tests::the_weapon_term_damps_the_range_penalty_and_does_not_scale_the_shooter` считает ОБА чтения и падает, если они совпадут.
     let ranged = (inputs.distance * inv.accuracy_distance_factor).powf(inv.accuracy_distance_power);
     let weapon_term =
         inv.accuracy_weapon_value - inputs.weapon_accuracy / inv.accuracy_weapon_factor;
@@ -283,8 +190,7 @@ pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
         inv.accuracy_common_factor * (inv.accuracy_unit_factor * inputs.unit_accuracy - penalty);
 
     let seated = if inputs.sitting {
-        // `accuracy *= (ASF + 1.0)` -- `0x527BE9`..`0x527BF9`. At the shipped `0.25` this is the
-        // x1.25 the project already had from the data side.
+        // `accuracy *= (ASF + 1.0)`: `0x527BE9`..`0x527BF9`; при `0.25` это x1.25.
         base * (inv.accuracy_sit_factor + 1.0)
     } else {
         base
@@ -297,46 +203,28 @@ pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
     }
 }
 
-/// The original's own final step: truncate TOWARD ZERO (`cvttss2si`), not round.
-///
-/// ⚠️ Does NOT clamp. The clamp lives in the tail, next to the cone gate -- see
-/// [`resolve_with_cone`], which is what a caller wiring up real shooting wants.
+/// Финальный шаг оригинала: усечение К НУЛЮ (`cvttss2si`), не округление. НЕ зажимает: зажим в хвосте рядом с конусным гейтом ([`resolve_with_cone`], нужная для настоящей стрельбы).
 #[must_use]
 pub fn percent_as_int(percent: f32) -> i32 {
     percent.trunc() as i32
 }
 
-/// The largest percentage the original will report: `100.0f` at VA `0x682AC4`.
+/// Наибольший процент, который сообщает оригинал: `100.0f` по VA `0x682AC4`.
 pub const ACCURACY_MAX: f32 = 100.0;
 
-/// Предел восстановления точности за один ход — PE-глобал
-/// `0x703EF4` = `20` (int), сосед `accuracy_fall_factor` (`0x703EF0`) в том же блоке данных.
-/// Контракт §2.2, шаг 2 `sub_530710`: точность получает `H[65] + min(config_recovery, H[68])`.
-/// В отличие от [`UnitInv::accuracy_fall_factor`] ключа этого в `unit_inv.txt` НЕТ — это
-/// голая константа образа, поэтому здесь она и живёт (авторские значения конфига не
-/// затираем: читателя ключа во всей поставке не найдено, см. контракт §2.1).
+/// Предел восстановления точности за ход: PE-глобал `0x703EF4` = `20` (int), сосед `accuracy_fall_factor` (`0x703EF0`). Шаг 2 `sub_530710`: точность получает `H[65] + min(config_recovery, H[68])`. В отличие от [`UnitInv::accuracy_fall_factor`],
+/// ключа в `unit_inv.txt` НЕТ: это голая константа образа (читателя ключа в поставке не найдено, авторские значения конфига не затираем).
 pub const ACCURACY_RECOVERY_LIMIT: i32 = 20;
 
-/// The cone radius at a target's range: `distance * tan(angle)`, the angle in DEGREES (module doc).
-///
-/// `angle_degrees` is the weapon info's `+0x98`. `distance` is the 2-D (x, y) range from the shooter
-/// to the aim point -- the original ignores height here, unlike the distance the formula itself uses.
+/// Радиус конуса на дальности цели: `distance * tan(angle)`, угол в ГРАДУСАХ. `angle_degrees` — `+0x98` оружия; `distance` — 2D (x, y) дальность от стрелка до точки прицела (высоту оригинал здесь игнорирует, в отличие от расстояния самой формулы).
 #[must_use]
 pub fn cone_radius(distance: f32, angle_degrees: f32) -> f32 {
     distance * (angle_degrees * std::f32::consts::PI / 180.0).tan()
 }
 
-/// The range the formula is evaluated at once the cone has had its say (`0x527A10`..`0x527A98`).
-///
-/// Between the two thresholds the original does not use the real range: it pushes the aim point
-/// AWAY from the shooter by the factor `max_scatter / cone_radius`, and only then measures. The
-/// algebra collapses -- with `cone_radius = distance * tan(angle)` the pushed range is
-/// `max_scatter / tan(angle)`, i.e. **the range at which the cone would be exactly `max_scatter`
-/// wide**, whatever the target's own range was. Outside the band the aim point is untouched.
-///
-/// (The original computes the factor from the 3-D distance over the 2-D one and then multiplies by
-/// the 3-D distance again, so both cancel; the push itself only moves x and y, which is all the
-/// formula reads.)
+/// Дальность, на которой считается формула, когда конус сказал своё (`0x527A10`..`0x527A98`). Между порогами оригинал берёт не настоящую дальность: толкает точку прицела ОТ стрелка с коэффициентом `max_scatter / cone_radius` и только потом меряет.
+/// Алгебра сворачивается: при `cone_radius = distance * tan(angle)` толкнутая дальность `max_scatter / tan(angle)`, то есть **дальность, на которой конус был бы шириной ровно `max_scatter`**, какой бы ни была дальность цели. Вне полосы точка не тронута.
+/// (Оригинал считает коэффициент как 3D-расстояние к 2D и снова умножает на 3D, так что они сокращаются; толчок двигает только x и y, а формула читает только их.)
 #[must_use]
 pub fn aim_range_after_cone(inv: &UnitInv, distance: f32, cone_radius: f32) -> f32 {
     if cone_radius >= inv.accuracy_min_scatter && cone_radius < inv.accuracy_max_scatter {
@@ -346,15 +234,11 @@ pub fn aim_range_after_cone(inv: &UnitInv, distance: f32, cone_radius: f32) -> f
     }
 }
 
-/// The whole of `sub_527930`: the cone gate, the formula at whatever range the gate leaves, the
-/// clamp and the truncation, in the original's own order.
-///
-/// `cone_angle_degrees` is the weapon info's `+0x98`. This is what a caller wiring up real shooting
-/// wants; [`shot_accuracy_percent`] on its own is the middle step and does not know about the cone.
+/// Целиком `sub_527930`: конусный гейт, формула на дальности, которую он оставляет, зажим и усечение, в порядке оригинала. `cone_angle_degrees` — `+0x98` оружия. Нужное для настоящей стрельбы; [`shot_accuracy_percent`] — средний шаг и конуса не знает.
 #[must_use]
 pub fn shot_accuracy(inv: &UnitInv, inputs: ShotInputs, cone_angle_degrees: f32) -> i32 {
     let radius = cone_radius(inputs.distance, cone_angle_degrees);
-    // Inside the inner threshold the original returns before computing anything at all.
+    // Внутри внутреннего порога оригинал возвращает до любых вычислений.
     if radius < inv.accuracy_min_scatter {
         return percent_as_int(ACCURACY_MAX);
     }
@@ -375,8 +259,7 @@ pub fn shot_accuracy(inv: &UnitInv, inputs: ShotInputs, cone_angle_degrees: f32)
 mod tests {
     use super::*;
 
-    /// The shipped constants, so a test reads like the real thing rather than like arbitrary
-    /// numbers. Movement fields are irrelevant here and get the shipped values too.
+    /// Поставляемые константы, чтобы тест читался как настоящее; поля движения безразличны, получают поставляемые значения тоже.
     fn shipped() -> UnitInv {
         UnitInv {
             hex_cost_factor1: 10.0,
@@ -429,10 +312,7 @@ mod tests {
         }
     }
 
-    /// THE regression this module exists to hold: the weapon term multiplies ONLY the range
-    /// penalty, never the shooter's own contribution. Written as an explicit comparison against the
-    /// data comment's reading, because that reading is what a future session reading `unit_inv.txt`
-    /// will naturally reach for.
+    /// Регрессия, ради которой модуль: член оружия умножает ТОЛЬКО штраф дальности, а не вклад самого стрелка. Явное сравнение с чтением комментария данных, потому что к нему потянется будущий читатель `unit_inv.txt`.
     #[test]
     fn the_weapon_term_damps_the_range_penalty_and_does_not_scale_the_shooter() {
         let inv = shipped();
@@ -453,7 +333,7 @@ mod tests {
         );
     }
 
-    /// Distance is the only term the exponent touches, and accuracy falls as it grows.
+    /// Дистанции касается только показатель степени, и точность падает с её ростом.
     #[test]
     fn accuracy_falls_as_distance_grows() {
         let inv = shipped();
@@ -474,9 +354,7 @@ mod tests {
         assert!(near > far, "near {near} must beat far {far}");
     }
 
-    /// A more accurate weapon loses LESS to distance -- the direct consequence of the bracket the
-    /// module doc is about. With a perfectly accurate weapon (`weapon_accuracy = 101`) the term goes
-    /// to zero and distance stops mattering at all.
+    /// Более точное оружие теряет МЕНЬШЕ на дистанции (прямое следствие скобки из дока модуля); при идеальном оружии (`weapon_accuracy = 101`) член нулевой, и дистанция вовсе не важна.
     #[test]
     fn a_more_accurate_weapon_loses_less_to_distance() {
         let inv = shipped();
@@ -510,7 +388,7 @@ mod tests {
         );
     }
 
-    /// Sitting is `x(1 + ASF)` = `x1.25` at the shipped constant.
+    /// Сидя: `x(1 + ASF)` = `x1.25` на поставляемой константе.
     #[test]
     fn sitting_multiplies_by_one_and_a_quarter() {
         let inv = shipped();
@@ -528,8 +406,7 @@ mod tests {
         );
     }
 
-    /// Aimed fire is undivided; the other two modes each get their own divisor, applied AFTER the
-    /// stance bonus.
+    /// Прицельный огонь без делителя; остальные два режима делятся каждый своим, ПОСЛЕ бонуса стойки.
     #[test]
     fn only_aimed_fire_escapes_a_divisor() {
         let inv = shipped();
@@ -554,9 +431,7 @@ mod tests {
         assert!(auto < snap, "autoshot must be the worst of the three");
     }
 
-    /// The stance bonus applies BEFORE the mode divisor -- the original's own order. Multiplication
-    /// and division commute numerically, so this pins the ORDER only by pinning the combined value,
-    /// which is what a reader of this test actually needs.
+    /// Бонус стойки идёт ДО делителя режима (порядок оригинала); умножение и деление числово коммутируют, так что порядок закреплён лишь закреплением итогового значения.
     #[test]
     fn the_stance_bonus_and_the_mode_divisor_compose() {
         let inv = shipped();
@@ -572,8 +447,7 @@ mod tests {
         assert!((both - plain * 1.25 / 2.5).abs() < 1e-3, "got {both}");
     }
 
-    /// Приёмка §7.2: полосы всех трёх классов, включая границы ровно на пороге
-    /// (сравнение СТРОГОЕ `a2 <= draw`: roll*100 == 80 у стража уже НЕ Aimed).
+    /// Полосы всех трёх классов, включая границы ровно на пороге (СТРОГОЕ `a2 <= draw`: roll*100 == 80 у стража уже НЕ Aimed).
     #[test]
     fn rolled_fire_mode_bands_match_the_call_site_constants() {
         use super::{
@@ -601,7 +475,7 @@ mod tests {
             rolled_fire_mode(0.9999, AI_FIRE_BAND_FIXED),
             FireMode::Autoshot
         );
-        // Patrol (5, 10): почти всё — очереди.
+        // Patrol (5, 10): почти всё очереди.
         assert_eq!(rolled_fire_mode(0.0, AI_FIRE_BAND_PATROL), FireMode::Aimed);
         assert_eq!(
             rolled_fire_mode(0.05, AI_FIRE_BAND_PATROL),
@@ -630,8 +504,7 @@ mod tests {
         );
     }
 
-    /// ≙ sub_516640.
-    /// The fire-mode codes are the original's own `0`/`1`/`2`.
+    /// ≙ sub_516640. Коды режимов огня — собственные `0`/`1`/`2` оригинала.
     #[test]
     fn fire_mode_codes_match_the_original() {
         assert_eq!(FireMode::Aimed.code(), 0);
@@ -639,8 +512,7 @@ mod tests {
         assert_eq!(FireMode::Autoshot.code(), 2);
     }
 
-    /// `cvttss2si` truncates toward zero, which is NOT rounding and NOT flooring for negatives --
-    /// and this formula CAN go negative at long range, so the distinction is reachable.
+    /// `cvttss2si` усекает к нулю: это НЕ округление и НЕ пол для отрицательных, а формула МОЖЕТ уйти в минус на большой дальности, различие достижимо.
     #[test]
     fn the_final_step_truncates_toward_zero_rather_than_rounding() {
         assert_eq!(percent_as_int(87.9), 87);
@@ -648,8 +520,7 @@ mod tests {
         assert_eq!(percent_as_int(0.5), 0);
     }
 
-    /// Long range really does drive this negative with no clamp -- pinned so a future "surely it
-    /// should be clamped to 0" edit has to argue with a test.
+    /// Большая дальность действительно гонит это в минус без зажима: закреплено, чтобы будущая правка «наверняка надо зажать в 0» спорила с тестом.
     #[test]
     fn the_formula_is_left_unclamped_and_goes_negative_at_long_range() {
         let inv = shipped();

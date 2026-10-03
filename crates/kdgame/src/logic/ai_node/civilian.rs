@@ -2,11 +2,9 @@
 
 use super::*;
 
-// CivilianNode -- the machine behind `randomNPC(<n>)`, and it is neither leaf
-
-/// M12 (P1-12): the states of `CivilianNode::tick` (`sub_59A760`, vtable `0x6953CC` slot 2).
+/// Состояния `CivilianNode::tick` (`sub_59A760`, vtable `0x6953CC` слот 2): машина за `randomNPC(<n>)`, не лист и не штурм.
 ///
-/// PROVED BY DISASSEMBLER. The dispatcher is a real `switch` over the node's `+8`:
+/// Доказано дизассемблером: диспетчер — настоящий `switch` по `+8` узла:
 ///
 /// ```asm
 /// 0x0059a7d9  cmp eax, 0xA
@@ -14,143 +12,98 @@ use super::*;
 /// 0x0059a7de  jmp dword ptr [eax*4 + 0x59a8ac]
 /// ```
 ///
-/// and the eleven dwords at `0x59A8AC`, read out of the image, are the eleven targets below.
+/// и одиннадцать dword по `0x59A8AC` из образа — одиннадцать целей ниже.
 ///
-/// # ⚠️ The trap this port deliberately does NOT reproduce
+/// # Ловушка, которую порт намеренно НЕ воспроизводит
 ///
-/// The `default` arm jumps to the same `test bl, bl / jne` the handlers land on, and `bl` was
-/// initialised to `1`. **Any state above `10` therefore spins inside `tick` forever** -- and
-/// `sub_59ADE0` (vtable slot 8, "switch this node off") writes exactly `11`. That is a contract on
-/// the OWNER: stop ticking a node the moment `sub_59AE40` (slot 7) answers "finished". The owner
-/// here is [`super::ai_turn::AiSide`], which asks the same question before it enters the machine,
-/// so [`CivilianState::Finished`] leaves the loop instead of hanging the game.
+/// Ветка `default` прыгает на тот же `test bl, bl / jne`, где `bl` инициализирован `1`: любое состояние выше `10` крутится в `tick` вечно,
+/// а `sub_59ADE0` (слот 8, «выключить узел») пишет как раз `11`. Это контракт владельца: перестать тикать узел, когда `sub_59AE40` (слот 7)
+/// ответил «закончил». Владелец ([`super::ai_turn::AiSide`]) спрашивает это до входа в машину, так что [`CivilianState::Finished`] выходит из цикла.
 ///
-/// # What is NOT a state, and what is
-///
-/// * **`0` is not walking.** It is the per-tick decision handler; the walking lives in `3`, `4`
-///   and `8`. The port's earlier note had this backwards.
-/// * **Case `10` IS represented, since M12 wave 2.** An earlier revision of this doc left it out
-///   on the reading that its only entry was a pickup off the ground; it is not. The branch that
-///   writes `10` iterates the body's OWN container (`sub_520630(sub_538050(body), .., 8, 2)`),
-///   which is a RELOAD, and this port has one. See [`CivilianNode::tick_ammo`].
+/// * `0` не ходьба: это решение на тик; ходит `3`, `4` и `8`;
+/// * случай `10` представлен: ветка, пишущая `10`, обходит СОБСТВЕННЫЙ контейнер тела (`sub_520630(sub_538050(body), .., 8, 2)`), это ПЕРЕЗАРЯДКА ([`CivilianNode::tick_ammo`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CivilianState {
-    /// `0` `sub_598EB0` -- the root decision. Alarm -> `6`/`4`, pending pause -> `2`, an idle
-    /// budget over `3` -> `8`/`6`, otherwise `1`.
+    /// `0` `sub_598EB0`: корневое решение. Тревога -> `6`/`4`, отложенная пауза -> `2`, бюджет простоя больше `3` -> `8`/`6`, иначе `1`.
     Root,
-    /// `1` -- inline in the dispatcher: `*a2 = 1`, state back to `0`, fraction `1.0`. The turn is
-    /// played out.
+    /// `1`: встроено в диспетчер: `*a2 = 1`, состояние обратно в `0`, доля `1.0`; ход доигран.
     Done,
-    /// `2` `sub_599AF0` -- count the pause down.
+    /// `2` `sub_599AF0`: отсчёт паузы.
     Wait,
-    /// `3` `sub_599020` -- take the point out of `CheckPoints` and walk to it.
+    /// `3` `sub_599020`: взять точку из `CheckPoints` и идти к ней.
     GoToPoint,
-    /// `4` `sub_5993A0` -- **run away** along the vector stored when the body was shot.
+    /// `4` `sub_5993A0`: БЕЖАТЬ по вектору, сохранённому при попадании.
     Flee,
-    /// `5` `sub_598A00` -- arrival: turn onto the point's facing, and arm the pause if the point
-    /// asked for one.
+    /// `5` `sub_598A00`: прибытие: повернуться на направление точки и взвести паузу, если точка просила.
     Arrived,
-    /// `6` `sub_598550` -- an ARMED civilian shoots back at a faction in its own hostile mask.
+    /// `6` `sub_598550`: ВООРУЖЁННЫЙ гражданский отстреливается по фракции из своей враждебной маски.
     Engage,
-    /// `7` `sub_599CB0` -- say something about the objects within `1.0` of the body.
+    /// `7` `sub_599CB0`: сказать что-то про объекты в `1.0` от тела.
     Comment,
-    /// `8` `sub_599B30` -- 40% to walk to the nearest "point of interest" instead of a route point.
+    /// `8` `sub_599B30`: 40% пойти к ближайшей «точке интереса» вместо точки маршрута.
     GoToInterest,
-    /// `9` `sub_599EA0` -- weapon and ammunition.
+    /// `9` `sub_599EA0`: оружие и боеприпасы.
     Ammo,
-    /// `10` -- inline in the dispatcher: the cooldown gate `9` leaves behind after a reload.
-    ///
-    /// PROVED BY DISASSEMBLER (`0x0059a85b movss xmm0, [0x70D960] / comiss xmm0, [esi+0x18] /
-    /// jbe`): while the clock has not passed the node's `+24`, the tick ends here (and, uniquely
-    /// among the eleven arms, `*a2` is not written at all); once it has, the state goes back to
-    /// `9` and the switch is re-entered in the SAME tick.
+    /// `10`: встроено в диспетчер: ожидание, остающееся после перезарядки в `9`. Доказано дизассемблером (`0x0059a85b movss xmm0, [0x70D960] / comiss xmm0, [esi+0x18] /
+    /// jbe`): пока часы не прошли `+24` узла, тик кончается здесь (единственная из одиннадцати веток не пишет `*a2`); после, состояние возвращается в `9`, и `switch` входится заново в ТОМ ЖЕ тике.
     ReloadCooldown,
-    /// `11` -- `sub_59ADE0` wrote it: the node is switched off. NOT a case of the switch; see the
-    /// type doc's trap.
+    /// `11`: записано `sub_59ADE0`: узел выключен; не случай `switch`, см. ловушку в доке типа.
     Finished,
 }
 
-/// What `CivilianNode::tick` asked the world to do this frame, for the caller to report.
-///
-/// The node performs its actions THROUGH [`CivilianWorld`] rather than returning them, because
-/// several of its states branch on whether the action succeeded (state `3` retries up to six times
-/// with a freshly drawn point each time). This is only the report.
+/// Что `CivilianNode::tick` попросил у мира в этом кадре, для отчёта вызывающего. Действия идут ЧЕРЕЗ [`CivilianWorld`], потому что несколько
+/// состояний ветвятся по успеху (состояние `3` повторяет до шести раз с новой точкой); это только отчёт.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CivilianAct {
-    /// A `MoveActivity` (`sub_5AD870`, mask `0x27`) was queued -- states `3`, `4` and `8`.
+    /// Поставлен `MoveActivity` (`sub_5AD870`, маска `0x27`): состояния `3`, `4`, `8`.
     Walk,
-    /// A `RotateActivity` (`sub_5AE170`, mask `3`) was queued -- state `5`.
+    /// Поставлен `RotateActivity` (`sub_5AE170`, маска `3`): состояние `5`.
     Turn,
-    /// An attack activity (`sub_5AE2E0`) was queued at that body -- state `6`.
+    /// Поставлена атака (`sub_5AE2E0`) на это тело: состояние `6`.
     Shoot(usize),
-    /// Лежащий ствол взят в руки — охота state `9` (`sub_599EA0`, else).
+    /// Лежащий ствол взят в руки: охота состояния `9` (`sub_599EA0`, else).
     TakeWeapon,
 }
 
-/// The seams `CivilianNode` needs from a running level, already bound to ONE body.
-///
-/// This is deliberately not [`super::ai_turn::Sensed`]: the civilian machine asks its questions
-/// **in the middle of** its handlers and branches on the answers (state `3` builds up to six
-/// routes in one tick, state `4` up to seven cells), so a snapshot taken before the tick could not
-/// express it. [`super::ai_turn::AiSide`] adapts a `dyn AiWorld` plus a body index onto this.
+/// Швы `CivilianNode` с идущим уровнем, уже привязанные к ОДНОМУ телу. Не [`super::ai_turn::Sensed`]: машина спрашивает В СЕРЕДИНЕ
+/// обработчиков и ветвится по ответам (состояние `3` строит до шести маршрутов за тик, `4` до семи клеток), снимок до тика этого не выразил бы.
+/// [`super::ai_turn::AiSide`] подгоняет `dyn AiWorld` и индекс тела под это.
 pub trait CivilianWorld {
-    /// `sub_510C20(n)` -- a uniform integer over `[0, n - 1]`.
+    /// `sub_510C20(n)`: равномерное целое на `[0, n - 1]`.
     fn roll_int(&mut self, n: u32) -> u32;
-    /// `sub_510BE0()` -- a uniform real over `[0, 1]`, closed at the top (see
-    /// [`super::rng::Lehmer::next_f32`]).
+    /// `sub_510BE0()`: равномерное вещественное на `[0, 1]`, закрытое сверху ([`super::rng::Lehmer::next_f32`]).
     fn roll_real(&mut self) -> f32;
-    /// `sub_5B5370` -- the cell this body stands on.
+    /// `sub_5B5370`: клетка тела.
     fn here(&self) -> Option<usize>;
-    /// `CheckPoints` slot 3 -- the point the body is currently walking to.
+    /// Слот 3 `CheckPoints`: точка, к которой тело идёт сейчас.
     fn point(&mut self) -> Option<crate::logic::checkpoints::CheckPoint>;
-    /// `CheckPoints` slot 5 (plus slots 4 and 6, which a circle never needs) -- move on to the next
-    /// point. For `CircleCheckPoints` that is a fresh draw, `sub_523EF0`.
+    /// Слот 5 `CheckPoints` (и слоты 4, 6, которые кругу не нужны): к следующей точке; для `CircleCheckPoints` это новая выборка, `sub_523EF0`.
     fn next_point(&mut self);
-    /// `sub_55C2E0` + `sub_5AD870(..., 0x27)` -- route to `cell` and queue the walk. `false` is the
-    /// engine's empty route, which is what makes every retry loop in this machine turn over.
+    /// `sub_55C2E0` + `sub_5AD870(..., 0x27)`: маршрут к `cell` и постановка ходьбы; `false` — пустой маршрут движка, из-за него оборачивается каждый цикл повтора.
     ///
-    /// All three walking states (`3`, `4`, `8`) pass the same mask `0x27`, which is NOT the enemy
-    /// classes' `0x3A7` ([`super::activity::MASK_MOVE`]): a civilian's walk lacks the
-    /// `0x200`/`0x100`/`0x80` decorators. What those switch on has not been read, and this port's
-    /// mover reads no move mask at all, so the difference is recorded here rather than carried as a
-    /// constant nothing consumes.
+    /// Все три ходячих состояния (`3`, `4`, `8`) передают маску `0x27`, не `0x3A7` врагов ([`super::activity::MASK_MOVE`]): у гражданского нет декораторов
+    /// `0x200`/`0x100`/`0x80`. Что они включают, не прочитано, мувер порта маску хода не читает, различие записано здесь, а не константой, которую никто не читает.
     fn walk_to(&mut self, cell: usize) -> bool;
-    /// `sub_5AE170(body, facing, 3)` -- queue the turn onto a route point's own heading.
+    /// `sub_5AE170(body, facing, 3)`: поворот на собственное направление точки маршрута.
     fn turn_to(&mut self, facing: f32) -> bool;
-    /// `sub_5993A0`'s `(*(vtbl + 12))(character)` -- the scalar it tests `>= 2` and then uses as a
-    /// distance IN CELLS. See [`CivilianNode::tick_flee`] for why this port feeds it move points.
+    /// `sub_5993A0`: `(*(vtbl + 12))(character)`, скаляр, который проверяется `>= 2` и затем идёт как расстояние В КЛЕТКАХ ([`CivilianNode::tick_flee`]: порт кормит его очками хода).
     fn range(&self) -> i32;
-    /// `sub_5B23E0(sub_516680(character))` -- the scalar `sub_598EB0` tests `> 3`.
+    /// `sub_5B23E0(sub_516680(character))`: скаляр, который `sub_598EB0` проверяет `> 3`.
     fn wander_budget(&self) -> i32;
-    /// `sub_597BA0` -- "is there a type-8 (mode 1) item to be had". Decides `6` against `4` on the
-    /// alarm path and whether being shot raises the alarm flag at all.
+    /// `sub_597BA0`: «есть ли предмет типа 8 (режим 1)». Решает `6` против `4` на пути тревоги и поднимает ли попадание флаг тревоги вообще.
     fn weapon_nearby(&self) -> bool;
-    /// `sub_516A10(character, 1) != 0 && sub_538050(it) != 0` -- a category-`1` item with a
-    /// non-empty stack, i.e. a loaded weapon in hand.
+    /// `sub_516A10(character, 1) != 0 && sub_538050(it) != 0`: предмет категории `1` с непустым стеком, заряженное оружие в руке.
     fn loaded_weapon(&self) -> bool;
-    /// `sub_516A10(character, 1) != 0` alone -- a weapon in the hands, EMPTY OR NOT.
-    ///
-    /// The two questions are one `if`/`else` in `sub_599EA0` and they select different branches:
-    /// a weapon with rounds sends the node home (`0`), a weapon without them makes it reload, and
-    /// no weapon at all sends it hunting. Answering this with [`Self::loaded_weapon`] collapses
-    /// the middle branch out of existence, which is what the port did before M12 wave 2.
+    /// Только `sub_516A10(character, 1) != 0`: оружие в руках, ПУСТОЕ ИЛИ НЕТ. Два вопроса — один `if`/`else` в `sub_599EA0` и выбирают разные ветки:
+    /// с патронами идёт домой (`0`), без патронов перезаряжается, совсем без оружия охотится; ответ [`Self::loaded_weapon`] убрал бы среднюю ветку.
     fn has_weapon(&self) -> bool;
-    /// `sub_599EA0`'s middle branch -- **reload the weapon in the hands from the body's own
-    /// stacks**, and the state `10` cooldown afterwards is what makes it cost a turn.
+    /// Средняя ветка `sub_599EA0`: ПЕРЕЗАРЯДИТЬ оружие в руках из собственных стеков тела; ожидание состояния `10` потом делает её ходом.
     ///
-    /// This is NOT a pickup off the ground, which is the reading that kept it unported: the
-    /// iterator is `sub_520630(sub_538050(body), .., 8, 2)`, opened on the body's OWN container,
-    /// and the item it accepts is the one whose type matches the weapon's ammunition type
-    /// (`sub_537860(weapon) == sub_537850(item)`). Either the whole stack goes in
-    /// (`sub_538050(item) <= sub_537F70(weapon)`, i.e. it does not overfill the magazine) or a
-    /// magazine's worth is split off it. `false` when nothing matched, which drops the node into
-    /// the same tail the "no weapon at all" branch ends on.
+    /// Не подбор с земли: итератор `sub_520630(sub_538050(body), .., 8, 2)` открыт на собственном контейнере, принимается предмет с типом боеприпаса
+    /// оружия (`sub_537860(weapon) == sub_537850(item)`): либо весь стек (`sub_538050(item) <= sub_537F70(weapon)`, магазин не переполняется), либо
+    /// отщепляется магазин. `false`, если ничего не подошло: узел падает в тот же хвост, что ветка «оружия нет вовсе».
     fn reload(&mut self) -> bool;
-    /// `sub_545F70(entity->graphHuman(), 1 | 2)` -- **the frightened civilian RUNS**.
-    ///
-    /// PROVED BY DISASSEMBLER, and it corrects a reading this file carried until M12 wave 2. The
-    /// call was recorded as "a pose whose argument has not been shown to mean anything this port
-    /// models"; it is [`super::movepoints::set_gait`], which the port has had since
+    /// `sub_545F70(entity->graphHuman(), 1 | 2)`: испуганный гражданский БЕЖИТ. Доказано дизассемблером; это [`super::movepoints::set_gait`]:
     ///
     /// ```asm
     /// 0x00598ae7  push 1                 ; sub_598AB0, "somebody hit me"
@@ -161,129 +114,82 @@ pub trait CivilianWorld {
     /// 0x00598f42  call 0x545f70          ;   -> gait = 2 = WALK
     /// ```
     ///
-    /// (The `push` belongs to `sub_545F70`, which is `ret 4`; the vtable call between them takes
-    /// no argument and only fetches the `GraphHuman`. Hex-Rays agrees -- `sub_545F70(v7, 1)`.)
-    /// The same `sub_545F70` is what the engine's three posture buttons (`sub_5731D0`,
-    /// `sub_573240`, `sub_5732F0`) call, and `1` is running there too.
+    /// (`push` принадлежит `sub_545F70`, `ret 4`; вызов vtable между ними аргументов не берёт и достаёт `GraphHuman`; Hex-Rays согласен: `sub_545F70(v7, 1)`.)
+    /// Тот же `sub_545F70` зовут три кнопки позы (`sub_5731D0`, `sub_573240`, `sub_5732F0`), `1` там тоже бег.
     ///
-    /// ⇒ being shot does not put a civilian into a special animation. It makes it **run for ten
-    /// ticks and then go back to walking**, at the port's own [`super::movepoints::mp_per_hex`]
-    /// price for a run.
+    /// Попадание не включает особую анимацию: гражданский бежит десять тиков и возвращается к ходьбе, по цене бега порта [`super::movepoints::mp_per_hex`].
     fn set_gait(&mut self, gait: Gait);
-    /// The body scan of `sub_598550`: the first entity whose faction byte (`sub_516670`) intersects
-    /// `factions` and which `sub_528330` says can be shot at from here.
+    /// Скан тел `sub_598550`: первая сущность, чей байт фракции (`sub_516670`) пересекается с `factions` и в которую `sub_528330` разрешает стрелять отсюда.
     fn hostile_in_sight(&self, factions: u32) -> Option<usize>;
-    /// `sub_5AE2E0(..., 0x17087, ...)` -- queue the shot.
+    /// `sub_5AE2E0(..., 0x17087, ...)`: поставить выстрел.
     fn shoot(&mut self, target: usize) -> bool;
-    /// `my position - his position`, the vector state `4` runs along.
+    /// `my position - his position`: вектор, по которому бежит состояние `4`.
     fn away_from(&self, target: usize) -> Option<[f32; 3]>;
-    /// `sub_5993A0`'s projection: this body's own cell in world XY, plus `range * direction`, back
-    /// through `sub_40E9F0`. `None` when the result leaves the map or lands on a blocked cell.
+    /// Проекция `sub_5993A0`: собственная клетка в мировых XY плюс `range * direction`, обратно через `sub_40E9F0`; `None`, если результат за картой или в заблокированной клетке.
     fn flee_cell(&self, away: [f32; 3], range: i32) -> Option<usize>;
-    /// The same test for the fallback's `(dx, dy)` offset FROM THE CURRENT CELL.
+    /// Тот же тест для запасного смещения `(dx, dy)` ОТ ТЕКУЩЕЙ клетки.
     fn cell_offset(&self, dx: i32, dy: i32) -> Option<usize>;
-    /// `sub_5B59A0` -- the cell of the nearest object of type `7`, the "point of interest" state `8`
-    /// walks to.
+    /// `sub_5B59A0`: клетка ближайшего объекта типа `7`, «точки интереса» состояния `8`.
     fn interest_cell(&mut self) -> Option<usize>;
-    /// Взять ПЕРВЫЙ ДОСТИЖИМЫЙ лежащий ствол В РУКИ — охота за оружием
-    /// ветки «оружия нет вовсе» (`sub_599EA0`, else): скан тип-8/режим-1, проверка
-    /// достижимости `sub_527F80(1, entity, item, 3, ...)` и `sub_516F50(container, 3, item)`.
-    /// Цены MP у тела `sub_599EA0` нет. `false` — оружия в пределах досягаемости нет.
+    /// Взять ПЕРВЫЙ ДОСТИЖИМЫЙ лежащий ствол В РУКИ: охота ветки «оружия нет вовсе» (`sub_599EA0`, else): скан тип-8/режим-1, достижимость
+    /// `sub_527F80(1, entity, item, 3, ...)` и `sub_516F50(container, 3, item)`. Цены MP у тела `sub_599EA0` нет. `false` — оружия в досягаемости нет.
     fn take_ground_weapon(&mut self) -> bool;
 }
 
-/// How many ticks the frightened pose is held after a hit -- `0x00598ad9 mov [edi+0x28], 0xA`.
+/// Сколько тиков держится испуганная поза после попадания: `0x00598ad9 mov [edi+0x28], 0xA`.
 pub const CIVILIAN_SCARED_TICKS: i32 = 10;
 
-/// `sub_5993A0`'s own budget gate: below this the state gives the turn straight back.
-///
-/// `0x005993e1 cmp eax, 2 / jl`. ⚠️ That the scalar is MOVE POINTS is a **conclusion, not a
-/// proof**: the very same number is used ten instructions later as a distance in cells, which
-/// reads just as well as a speed. See [`CivilianWorld::range`].
+/// Собственный гейт бюджета `sub_5993A0`: ниже него состояние сразу отдаёт ход (`0x005993e1 cmp eax, 2 / jl`).
+/// То, что скаляр это очки хода, вывод, не доказательство: то же число десять инструкций спустя идёт как расстояние в клетках ([`CivilianWorld::range`]).
 pub const CIVILIAN_FLEE_MIN_RANGE: i32 = 2;
 
-/// `sub_598EB0`'s own gate on doing anything at all this tick: `sub_5B23E0(...) > 3`.
+/// Гейт `sub_598EB0` на любое действие в этом тике: `sub_5B23E0(...) > 3`.
 pub const CIVILIAN_IDLE_MIN_BUDGET: i32 = 3;
 
-/// The chance state `8` takes the walk to a point of interest.
-///
-/// PROVED BY DISASSEMBLER: `0x00599bce comiss xmm0, dword ptr [0x6849d8] / ja`, and the four bytes
-/// at `0x6849D8` are `cd cc cc 3e` = `0x3ECCCCCD`. A draw strictly ABOVE it refuses, so the branch
-/// is taken 40% of the time. Written as the bit pattern rather than as `0.4` because the two are
-/// not the same `f32` and the comparison is `<=`.
+/// Шанс, с которым состояние `8` берёт ход к точке интереса. Доказано дизассемблером: `0x00599bce comiss xmm0, dword ptr [0x6849d8] / ja`, по `0x6849D8`
+/// `cd cc cc 3e` = `0x3ECCCCCD`. Выборка строго ВЫШЕ отказывает, ветка берётся в 40%. Записано битами, а не `0.4`: это разные `f32`, сравнение `<=`.
 pub const CIVILIAN_INTEREST_CHANCE: f32 = f32::from_bits(0x3ECC_CCCD);
 
-/// M12 (P1-12): `CivilianNode` -- `sub_59A760` and the nine handlers it dispatches to.
+/// `CivilianNode`: `sub_59A760` и девять обработчиков, на которые она диспетчеризует.
 ///
-/// The field names are the serialiser's (`sub_597F40` writes `+60, +40, +56, +36, +32, +20, +8,
-/// +12, +16` and then the `CheckPoints` object, which is what proves which fields are state and
-/// which are scratch).
+/// Имена полей по сериализатору (`sub_597F40` пишет `+60, +40, +56, +36, +32, +20, +8, +12, +16` и затем объект `CheckPoints`: так доказано, что состояние,
+/// а что scratch).
 ///
-/// # What this port leaves out, and why -- all of it recorded rather than invented
+/// # Что порт опускает
 ///
-/// * **The reply fields `+12`/`+16`/`+20`/`+24` and the epilogue `sub_59A0E0` that pumps them.**
-///   Re-checked in M12 wave 2 by reading every access to those four offsets across all sixteen
-///   functions of the class: `+12`, `+16` and `+20` are written by states `0`, `1`, `2` and `5`,
-///   by `sub_598AB0` (`+12 = 1`, `+20 = 3`) and by `sub_599750` (the same pair), and they are read
-///   by **`sub_59A0E0` and nothing else**. `sub_59A0E0` in turn does one thing: count `+20` down
-///   and re-arm `+24` from `(*(vtbl + 24))(bodyData->+16, 6 | 9)`. So the whole subsystem exists
-///   to time SPEECH (`sub_544D00`), and two separate things are missing before it could be ported
-///   -- an utterance sink, and the meaning of that accessor, which is **UNRESOLVED** (it returns
-///   an absolute time; `FixedNPCNode`'s `sub_59A9B0` uses index `9` of it the same way). Porting
-///   the counters without either would add node state nothing reads, which is the exact defect
-///   `docs/06-spec-driven-porting.md` exists to stop.
-/// * **State `7`'s body, `sub_599CB0`** -- for the same reason, plus a second one: it needs the
-///   set of level objects within `1.0` of the body, and this port has no index of the engine's
-///   typed objects at all (the same gap that makes [`CivilianWorld::interest_cell`] answer `None`
-///   in the live game). The transition it performs (back to `0`) IS ported.
-/// * **The noise event, `sub_599750`** -- observer id `6`. Its radius was re-measured this wave
-///   and is now proved rather than paraphrased: `0x005997cc movss xmm0, [0x682ac4] / comiss xmm0,
-///   xmm2 / jbe`, and the four bytes at `0x682AC4` are `00 00 c8 42` = `100.0`. That is compared
-///   against a SQUARED distance, so the radius is **10.0 world units**. It is not ported because
-///   the handler's entire body is `+20 = 3; +12 = 1` -- the reply fields above. A civilian that
-///   hears a shot next to it does not flee, does not change state and does not even look round;
-///   it starts talking. With no utterance sink the handler would be a no-op with a caller.
-/// * **The "no weapon at all" branch of state `9`** (`sub_516A10(character, 2047)` and the
-///   type-8/mode-1 scan `sub_527F80` accepts). That one IS a hunt for something lying about, and
-///   this port has no ground-item subsystem; the engine's own "found nothing" outcome (state `8`)
-///   is what runs. The recon report also flags its "stay in `9`" tail as a possible in-tick loop
-///   that must be checked on live data before it is copied, which this port therefore does not
-///   copy.
-/// * **The length of the state `10` cooldown.** The gate itself is ported; the value it waits for
-///   comes from the same unidentified accessor, index `8`. See [`CivilianNode::tick_reload_wait`].
+/// * поля ответа `+12`/`+16`/`+20`/`+24` и эпилог `sub_59A0E0`, который ими качает. Все обращения к этим четырём смещениям во всех шестнадцати функциях
+///   класса: `+12`, `+16`, `+20` пишут состояния `0`, `1`, `2`, `5`, `sub_598AB0` (`+12 = 1`, `+20 = 3`) и `sub_599750` (та же пара), читает **только `sub_59A0E0`**,
+///   она считает `+20` вниз и взводит `+24` от `(*(vtbl + 24))(bodyData->+16, 6 | 9)`. Вся подсистема нужна для тайминга РЕЧИ (`sub_544D00`); не хватает приёмника
+///   реплик и смысла акцессора ( возвращает абсолютное время; `sub_59A9B0` `FixedNPCNode` использует его индекс `9` так же). Перенос счётчиков без них добавил бы состояние, которое никто не читает;
+/// * тело состояния `7`, `sub_599CB0`: то же и ещё нужен набор объектов уровня в `1.0` от тела, а индекса типизированных объектов движка у порта нет (из-за этого же
+///   [`CivilianWorld::interest_cell`] в живой игре отвечает `None`). Переход обратно в `0` портирован;
+/// * событие шума `sub_599750`, id наблюдателя `6`. Радиус доказан: `0x005997cc movss xmm0, [0x682ac4] / comiss xmm0, xmm2 / jbe`, по `0x682AC4` `00 00 c8 42` = `100.0`,
+///   сравнивается с КВАДРАТОМ расстояния, радиус **10.0** мировых единиц. Не портирован: тело обработчика — `+20 = 3; +12 = 1`, поля ответа; гражданский, слышащий выстрел
+///   рядом, не бежит и не меняет состояние, а начинает говорить; без приёмника реплик это была бы пустышка с вызывающим;
+/// * ветка «оружия нет вовсе» состояния `9` (`sub_516A10(character, 2047)`, скан типа 8/режима 1 `sub_527F80`) портирована охотой `take_ground_weapon`;
+/// * длина ожидания состояния `10` (счётчики `sub_59A0E0` выше): сам гейт портирован, значение даёт тот же неопознанный акцессор, индекс `8` ([`CivilianNode::tick_reload_wait`]).
 ///
-/// # What M12 wave 2 ADDED, having disproved the reason it was missing
+/// Испуганная походка (`sub_545F70(.., 1)` при попадании и `(.., 2)` через десять тиков) это [`super::movepoints::set_gait`] ([`CivilianWorld::set_gait`]); перезарядка (половина `9` и `10`) — [`CivilianWorld::reload`].
 ///
-/// * **The frightened gait** -- `sub_545F70(.., 1)` on a hit and `(.., 2)` ten ticks later. This
-///   was recorded as an unmodelled "pose"; it is [`super::movepoints::set_gait`], which the port
-///   has had since M5.8. See [`CivilianWorld::set_gait`] for the instruction stream.
-/// * **The reload half of state `9` and the state `10` that follows it** -- recorded as a pickup
-///   off the ground, which is the OTHER branch. See [`CivilianWorld::reload`].
+/// # У этого класса нет авторской страховки
 ///
-/// # ⚠️ There is no authorial safety net on this class
-///
-/// The engine prints a Russian log line at every state change of its nine COMBAT nodes
-/// (`crates/kdgame/recon/AI-STATE-LOG-STRINGS.md`) and **not one** for the civilian ones. Every
-/// transition below was read off the instruction stream with nothing to check it against.
+/// Движок печатает русскую строку при каждой смене состояния девяти БОЕВЫХ узлов (`crates/kdgame/recon/AI-STATE-LOG-STRINGS.md`) и **ни одной** для гражданских:
+/// каждый переход снят с потока инструкций, сверить не с чем.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CivilianNode {
     /// `+8`.
     pub(super) state: CivilianState,
-    /// `+36` -- how many more ticks of pause are owed. Armed only by state `5`, and only when the
-    /// route point asked for it ([`super::checkpoints::CheckPoint::wait`]).
+    /// `+36`: сколько тиков паузы ещё должно; взводится только состоянием `5` и только если точка просила ([`super::checkpoints::CheckPoint::wait`]).
     pub(super) wait_counter: i32,
-    /// `+40` -- ticks of frightened pose left. See the type doc: counted, not shown.
+    /// `+40`: тиков испуганной позы осталось (считается, не показывается).
     pub(super) scared_ticks: i32,
-    /// `+32` -- "something hit me since my last tick".
+    /// `+32`: «что-то попало в меня с прошлого тика».
     pub(super) alarmed: bool,
-    /// `+56` -- the FACTION CODES this body has fallen out with, or-ed together
-    /// (`super::turn::Side::code`: player `4`, enemy `2`, civilian `8`). Empty until something
-    /// shoots this body: a civilian has no other sense at all.
+    /// `+56`: КОДЫ ФРАКЦИЙ, с которыми тело рассорилось, через ИЛИ (`super::turn::Side::code`: игрок `4`, враг `2`, гражданский `8`). Пусто, пока кто-то не выстрелит в тело.
     pub(super) hostile_factions: u32,
-    /// `+44/+48/+52` -- the direction AWAY from whatever last hit the body. Scratch in the
-    /// original too: `sub_597F40` does not serialise it.
+    /// `+44/+48/+52`: направление ОТ того, что попало в тело. Scratch и у оригинала (`sub_597F40` не сериализует).
     pub(super) away: [f32; 3],
-    /// What the last tick queued, for the caller's report. Not a field of the original.
+    /// Что поставил последний тик, для отчёта вызывающего (поля оригинала нет).
     pub(super) last_act: Option<CivilianAct>,
 }
 
@@ -294,7 +200,7 @@ impl Default for CivilianNode {
 }
 
 impl CivilianNode {
-    /// A node parked in [`CivilianState::Root`], with nothing to be angry about.
+    /// Узел в [`CivilianState::Root`], злиться не на что.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -313,7 +219,7 @@ impl CivilianNode {
         self.state
     }
 
-    /// `+56` -- see the field's own doc.
+    /// `+56`.
     #[must_use]
     pub fn hostile_factions(&self) -> u32 {
         self.hostile_factions
@@ -331,70 +237,57 @@ impl CivilianNode {
         self.wait_counter
     }
 
-    /// What the last [`Self::tick`] queued on the world.
+    /// Что поставил на мир последний [`Self::tick`].
     #[must_use]
     pub fn last_act(&self) -> Option<CivilianAct> {
         self.last_act
     }
 
-    /// Place the node in a given state. For tests and for a caller restoring a saved node -- the
-    /// original's own serialiser (`sub_597F40`) reads `+8` straight out of the stream.
+    /// Поставить узел в заданное состояние (для тестов и восстановления; сериализатор оригинала `sub_597F40` читает `+8` прямо из потока).
     pub fn set_state(&mut self, state: CivilianState) {
         self.state = state;
     }
 
-    /// `sub_59ADE0` -- vtable slot 8: `*(this + 8) = 11`, then ask slot 7.
+    /// `sub_59ADE0`, слот 8: `*(this + 8) = 11`, затем слот 7.
     pub fn stop(&mut self) {
         self.state = CivilianState::Finished;
     }
 
-    /// `sub_59AE40` -- vtable slot 7: `*(this + 8) == 11 && *(this + 64) == 0`. The second term is
-    /// the activity slot, which lives in the scene here, so the caller passes it in.
+    /// `sub_59AE40`, слот 7: `*(this + 8) == 11 && *(this + 64) == 0`; второй член — слот активности, у порта в сцене, его передаёт вызывающий.
     #[must_use]
     pub fn is_stopped(&self, action_busy: bool) -> bool {
         self.state == CivilianState::Finished && !action_busy
     }
 
-    /// `sub_598AB0` -- event `5` of the observer `sub_59AD60`: **something hit ME**.
+    /// `sub_598AB0`, событие `5` наблюдателя `sub_59AD60`: в меня ПОПАЛИ.
     ///
-    /// PROVED BY DISASSEMBLER (`0x598abf..0x598b2e`), and it is the ONLY sense this class has.
-    /// There is no handler for a neighbour dying, for seeing an enemy, or for anybody else's
-    /// alarm; an enemy enters a civilian's world exclusively by shooting it. The caller must not
-    /// invent the other three.
+    /// Доказано дизассемблером (`0x598abf..0x598b2e`), единственное чувство этого класса: нет обработчиков гибели соседа, вида врага, чужой тревоги;
+    /// враг входит в мир гражданского, только стреляя в него. Остальные три выдумывать нельзя.
     ///
-    /// `attacker` is `None` when the engine's `a2` is null -- then the pose and the counter still
-    /// run and nothing else does.
-    ///
-    /// The engine's first act is to check that the victim is this body (`sub_59C750(a3)` against
-    /// `+60`) and return otherwise; here the caller has already resolved the node, so the check is
-    /// its job.
+    /// `attacker` — `None`, когда `a2` движка нулевой: поза и счётчик всё равно идут, остальное нет. Первое действие движка (`sub_59C750(a3)` против `+60`:
+    /// жертва ли это тело) здесь работа вызывающего, он уже нашёл узел.
     pub fn on_hit(&mut self, world: &mut dyn CivilianWorld, attacker: Option<CivilianAttacker>) {
         self.scared_ticks = CIVILIAN_SCARED_TICKS;
-        // `0x00598ad9 mov [edi+0x28], 0xA` and then `sub_545F70(graphHuman, 1)` -- and note the
-        // order the engine writes them in: the counter is armed and the gait is set BEFORE the
-        // attacker is even looked at, so a hit from nobody (`a2 == nullptr`, an explosion with no
-        // owner) still makes the body run.
+        // `0x00598ad9 mov [edi+0x28], 0xA`, затем `sub_545F70(graphHuman, 1)`; порядок движка: счётчик и походка ДО взгляда на атакующего, так что попадание ниоткуда
+        // (`a2 == nullptr`, взрыв без владельца) всё равно заставляет тело бежать.
         world.set_gait(Gait::Run);
-        // The reply fields `+12 = 1` / `+20 = 3` are the only other writes here -- see the type
-        // doc for why they are not carried.
+        // Поля ответа `+12 = 1` / `+20 = 3` — единственные другие записи, не переносятся (док типа).
         let Some(attacker) = attacker else {
             return;
         };
         self.hostile_factions |= attacker.faction;
-        // `if (!sub_597BA0(this)) *(this+32) = 1` -- the alarm is raised only when there is NO
-        // weapon to be had, which is what sends the body to state `4` (run) rather than `6`
-        // (shoot back) on the next tick.
+        // `if (!sub_597BA0(this)) *(this+32) = 1`: тревога поднимается, только когда оружия достать НЕЛЬЗЯ, и это отправляет тело в `4` (бег), а не в `6` (ответный огонь).
         if !attacker.weapon_nearby {
             self.alarmed = true;
         }
         self.away = attacker.away;
     }
 
-    /// `case 0` -- `sub_598EB0`, the per-tick decision. NOT the walking state.
+    /// `case 0`, `sub_598EB0`: решение на тик (не ходьба).
     pub(super) fn tick_root(&mut self, world: &mut dyn CivilianWorld) -> bool {
-        // `*(this+16) = *(this+12); *(this+12) = 0` -- parking the reply mode. Not ported.
+        // `*(this+16) = *(this+12); *(this+12) = 0`: паркует режим ответа. Не портировано.
         if self.alarmed {
-            // `2 * sub_597BA0(this) + 4`: a weapon within reach means shoot back, otherwise run.
+            // `2 * sub_597BA0(this) + 4`: оружие в досягаемости значит ответный огонь, иначе бег.
             let armed = world.weapon_nearby();
             self.alarmed = false;
             self.state = if armed {
@@ -408,8 +301,7 @@ impl CivilianNode {
             self.state = CivilianState::Wait;
             return true;
         }
-        // `0x00598f24 test ecx, ecx / je` -- the counter is only touched when it is non-zero, and
-        // the walk is restored on the tick it REACHES zero, not on every tick after it.
+        // `0x00598f24 test ecx, ecx / je`: счётчик трогается только при ненулевом, и ходьба возвращается в тик, когда он ДОСТИГ нуля, а не во все после.
         if self.scared_ticks != 0 {
             self.scared_ticks -= 1;
             if self.scared_ticks <= 0 {
@@ -417,7 +309,7 @@ impl CivilianNode {
             }
         }
         if world.wander_budget() > CIVILIAN_IDLE_MIN_BUDGET {
-            // `2 * (*(this+56) == 0) + 6`: nobody to be angry at means go for a walk.
+            // `2 * (*(this+56) == 0) + 6`: не на кого злиться значит гулять.
             self.state = if self.hostile_factions == 0 {
                 CivilianState::GoToInterest
             } else {
@@ -429,22 +321,19 @@ impl CivilianNode {
         false
     }
 
-    /// `case 2` -- `sub_599AF0`. Always re-dispatches.
+    /// `case 2`, `sub_599AF0`: всегда перенаправляется.
     pub(super) fn tick_wait(&mut self) -> bool {
         self.wait_counter -= 1;
         self.state = if self.wait_counter > 0 {
             CivilianState::Done
         } else {
-            // ...and `*(this+16) = 0`, the parked reply mode, which this port does not carry.
+            // ...и `*(this+16) = 0`, припаркованный режим ответа, которого у порта нет.
             CivilianState::Root
         };
         true
     }
 
-    /// `case 3` -- `sub_599020`: walk to the current route point, retrying with fresh points.
-    ///
-    /// The retry structure is the engine's and is worth spelling out, because it is where
-    /// `randomNPC(<n>)`'s wandering actually happens:
+    /// `case 3`, `sub_599020`: идти к текущей точке маршрута, повторяя с новыми точками; здесь на деле происходят блуждания `randomNPC(<n>)`:
     ///
     /// ```text
     /// attempts = sub_510C20(6) + 1                 -- 1..6
@@ -457,7 +346,7 @@ impl CivilianNode {
     /// state = 1
     /// ```
     ///
-    /// Always answers "do not re-dispatch" (`return 0`), whichever way it went.
+    /// Всегда отвечает «не перенаправлять» (`return 0`).
     pub(super) fn tick_go_to_point(&mut self, world: &mut dyn CivilianWorld) -> bool {
         let attempts = world.roll_int(6) + 1;
         for _ in 0..attempts {
@@ -477,27 +366,21 @@ impl CivilianNode {
         false
     }
 
-    /// `case 4` -- `sub_5993A0`: **run away**, and the ONLY numeric budget test in the class.
+    /// `case 4`, `sub_5993A0`: БЕЖАТЬ, единственный числовой тест бюджета в классе.
     ///
-    /// ⚠️ This is NOT [`super::ai_turn::Mood::Fleeing`] and must never be merged with it.
-    /// `sub_5834E0` (`StrategyDetail::UsualPanicSelector`) forces `normal` when
-    /// `sub_516670(body) == 8`, and `super::turn::Side::Civilian.code()` IS `8`, so **a civilian
-    /// never enters the panic table at all** -- no morale roll, no endurance counter, no driver
-    /// swap. Running away is this state, and its direction is the vector stored when the body was
-    /// shot, not "away from whatever I can see".
+    /// Это НЕ [`super::ai_turn::Mood::Fleeing`], сливать нельзя: `sub_5834E0` (`StrategyDetail::UsualPanicSelector`) форсирует `normal`, когда
+    /// `sub_516670(body) == 8`, а `super::turn::Side::Civilian.code()` и есть `8`, так что гражданский в таблицу паники не попадает (ни проверки морали, ни
+    /// счётчика выносливости, ни смены драйвера). Бег — это это состояние, направление — вектор, сохранённый при попадании, а не «от того, что вижу».
     ///
-    /// The order of the random draws in the fallback is the engine's, `int, int, real, real`, and
-    /// the offset is measured from the CURRENT cell -- unlike
-    /// [`super::checkpoints::CirclePoints::draw`], which looks almost identical and measures from
-    /// the spawn cell and draws a fifth value for the facing. Two look-alike idioms, two
-    /// generators; sharing one implementation between them would desynchronise both.
+    /// Порядок выборок в запасной ветке `int, int, real, real` — движка, смещение от ТЕКУЩЕЙ клетки; у почти такого же
+    /// [`super::checkpoints::CirclePoints::draw`] от клетки спавна и пятая выборка на направление; один общий код рассинхронизировал бы оба.
     pub(super) fn tick_flee(&mut self, world: &mut dyn CivilianWorld) -> bool {
         let range = world.range();
         if range < CIVILIAN_FLEE_MIN_RANGE {
             self.state = CivilianState::Done;
             return true;
         }
-        // `1.0 / sqrt(x*x + y*y + z*z)`, written back into the node's own field.
+        // `1.0 / sqrt(x*x + y*y + z*z)`, записывается обратно в поле узла.
         let length = (self.away[0] * self.away[0]
             + self.away[1] * self.away[1]
             + self.away[2] * self.away[2])
@@ -514,9 +397,7 @@ impl CivilianNode {
                 }
             }
         }
-        // A zero-length vector divides by zero in the original and reaches the same fallback with
-        // NaNs, which no cell test can accept. Skipping the projection is this port's guard, not a
-        // behaviour of its own.
+        // Нулевой вектор у оригинала делит на ноль и попадает в ту же запасную ветку с NaN, которые ни один тест клетки не примет; пропуск проекции это охрана порта, не поведение.
         let attempts = world.roll_int(6) + 1;
         for _ in 0..attempts {
             let dx = i32::try_from(world.roll_int(11)).unwrap_or(0) + range;
@@ -535,7 +416,7 @@ impl CivilianNode {
         true
     }
 
-    /// `case 5` -- `sub_598A00`: arrival, and the one place a pause is ever armed.
+    /// `case 5`, `sub_598A00`: прибытие и единственное место, где взводится пауза.
     pub(super) fn tick_arrived(&mut self, world: &mut dyn CivilianWorld) -> bool {
         let Some(point) = world.point() else {
             self.state = CivilianState::Root;
@@ -550,18 +431,13 @@ impl CivilianNode {
         }
         self.state = CivilianState::Done;
         if point.wait {
-            // `sub_510C20(5) + 1` -- ONE draw written to both `+36` and `+20`, plus `+16 = 2`.
-            // Only the pause counter survives into this port; see the type doc.
+            // `sub_510C20(5) + 1`: ОДНА выборка в `+36` и `+20`, плюс `+16 = 2`; в порт переходит только счётчик паузы.
             self.wait_counter = i32::try_from(world.roll_int(5)).unwrap_or(0) + 1;
         }
         false
     }
 
-    /// `case 6` -- `sub_598550`: an armed civilian shoots, and then runs.
-    ///
-    /// Note the destination: on a successful shot the state becomes `4`, not `6` again. The engine
-    /// makes an armed civilian fire ONE activity and then leave along the same away-vector an
-    /// unarmed one would have used, which is why this state feeds `+44/+48/+52` too.
+    /// `case 6`, `sub_598550`: вооружённый гражданский стреляет и затем бежит; при успешном выстреле состояние становится `4`, не `6`: ОДНА активность и уход по вектору (поэтому состояние кормит и `+44/+48/+52`).
     pub(super) fn tick_engage(&mut self, world: &mut dyn CivilianWorld) -> bool {
         if !world.loaded_weapon() {
             self.state = CivilianState::Ammo;
@@ -581,11 +457,7 @@ impl CivilianNode {
         false
     }
 
-    /// `case 8` -- `sub_599B30`: 40% to walk to the nearest point of interest, otherwise back to
-    /// the route.
-    ///
-    /// The two calls are in this order and the `&&` short-circuits, so the draw is only made when
-    /// there IS somewhere to go. That matters for the random stream and is kept.
+    /// `case 8`, `sub_599B30`: 40% к ближайшей точке интереса, иначе к маршруту. Вызовы в этом порядке, `&&` замыкается: выборка только когда ЕСТЬ куда идти (важно для потока случайных).
     pub(super) fn tick_go_to_interest(&mut self, world: &mut dyn CivilianWorld) -> bool {
         if let Some(cell) = world.interest_cell() {
             if world.roll_real() <= CIVILIAN_INTEREST_CHANCE && world.walk_to(cell) {
@@ -598,9 +470,7 @@ impl CivilianNode {
         true
     }
 
-    /// `case 9` -- `sub_599EA0`: the weapon check, **the reload**, and the tail.
-    ///
-    /// The engine's three outcomes, in its own order:
+    /// `case 9`, `sub_599EA0`: проверка оружия, ПЕРЕЗАРЯДКА и хвост. Три исхода движка:
     ///
     /// ```text
     /// weapon = sub_516A10(character, 1)            -- category 1, i.e. "in the hands"
@@ -617,15 +487,9 @@ impl CivilianNode {
     /// state = 8,  return 1
     /// ```
     ///
-    /// **The middle branch is a RELOAD**, which is why it is here now and was not before: the
-    /// iterator is opened on `sub_538050(body)` -- the body's own container -- not on the level,
-    /// and this port has had [`super::carried::reload`] since M11. The branch that really does
-    /// search the ground is the `else`, ported at KDR-131 волна D on the wave-A ground scan.
-    ///
-    /// The reload branch returns `0`: it does NOT re-dispatch, so a civilian that reloads spends
-    /// the rest of its frame doing nothing. The hunt branch returns `1` and STAYS in state `9` --
-    /// the same-tick re-dispatch the engine does; the taken weapon makes the next pass read
-    /// "armed", so the loop terminates (and [`MAX_STEPS_PER_FRAME`] guards the rest).
+    /// Средняя ветка — перезарядка (итератор на `sub_538050(body)`, контейнере тела, не на уровне; у порта есть [`super::carried::reload`]); землю ищет `else`.
+    /// Перезарядка возвращает `0` (не перенаправляет), а охота возвращает `1` и ОСТАЁТСЯ в `9`: взятое оружие делает следующий проход «вооружён», цикл кончается
+    /// ([`MAX_STEPS_PER_FRAME`] охраняет остальное).
     pub(super) fn tick_ammo(&mut self, world: &mut dyn CivilianWorld) -> bool {
         if world.loaded_weapon() {
             self.state = CivilianState::Root;
@@ -639,9 +503,7 @@ impl CivilianNode {
             self.state = CivilianState::GoToInterest;
             return true;
         }
-        // Ветки «оружия нет вовсе»: любой активный предмет — в рюкзак (в порту пустые руки
-        // и так не мешают; активного не-оружия машина не носит), затем первый достижимый
-        // лежащий ствол — В РУКИ, состояние `9` сохраняется до следующего прохода.
+        // Ветка «оружия нет вовсе»: любой активный предмет в рюкзак (пустые руки порту не мешают), затем первый достижимый лежащий ствол В РУКИ, состояние `9` до следующего прохода.
         if world.take_ground_weapon() {
             self.last_act = Some(CivilianAct::TakeWeapon);
             self.state = CivilianState::Ammo;
@@ -651,7 +513,7 @@ impl CivilianNode {
         true
     }
 
-    /// `case 10` -- inline in `sub_59A760`: the cooldown a reload leaves behind.
+    /// `case 10`, встроено в `sub_59A760`: ожидание после перезарядки.
     ///
     /// ```asm
     /// 0x0059a85b  movss  xmm0, dword ptr [0x70d960]   ; the game clock
@@ -660,24 +522,16 @@ impl CivilianNode {
     ///             mov    dword ptr [esi + 8], 9       ; expired -- back to 9, same tick
     /// ```
     ///
-    /// ⚠️ **This port does not wait, and that is a divergence, not a reading.** `+24` is written
-    /// only from `(*(vtbl + 24))(bodyData->+16, 8)`, an accessor whose meaning is UNRESOLVED (see
-    /// the type doc); with no value for it there is no honest deadline to compare a clock against,
-    /// so the gate is left permanently open and the wait costs the single tick the transition
-    /// itself costs. That is the engine's own FLOOR -- `sub_599EA0` ends its tick before this
-    /// state is ever entered -- and never more. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    /// ОТСТУПЛЕНИЕ: порт не ждёт. `+24` пишется только из `(*(vtbl + 24))(bodyData->+16, 8)`, акцессора с неизвестным смыслом, честного дедлайна нет,
+    /// гейт всегда открыт, и ожидание стоит один тик самого перехода: нижняя граница движка (`sub_599EA0` кончает тик до входа в это состояние), не больше.
     pub(super) fn tick_reload_wait(&mut self) -> bool {
         self.state = CivilianState::Ammo;
         true
     }
 
-    /// One frame -- `sub_59A760`.
-    ///
-    /// `action_busy` is the engine's `+64` (its own activity slot): non-zero and the switch is not
-    /// entered at all, `*a2 = 0`, `0.0`. `in_combat` is the `sub_5C3800` gate, which this class
-    /// asks in exactly the same place the two combat leaves do -- and with the same UNRESOLVED
-    /// polarity (54 callers, `*(dword_7112EC + 16) == 0`, no runtime capture). The port commits to
-    /// one reading everywhere rather than letting two classes disagree.
+    /// Один кадр, `sub_59A760`. `action_busy` — `+64` движка (слот активности): ненулевой, и `switch` не входится вовсе, `*a2 = 0`, `0.0`.
+    /// `in_combat` — гейт `sub_5C3800`, который класс спрашивает там же, где два боевых листа, и с той же НЕРЕШЁННОЙ полярностью (54 вызывающих,
+    /// `*(dword_7112EC + 16) == 0`, захвата в рантайме нет); порт везде принимает одно чтение.
     pub fn tick(
         &mut self,
         world: &mut dyn CivilianWorld,
@@ -711,7 +565,7 @@ impl CivilianNode {
             let again = match self.state {
                 CivilianState::Root => self.tick_root(world),
                 CivilianState::Done => {
-                    // Inline in the dispatcher: `*a2 = 1`, `+12 = +16`, `+8 = 0`, fraction `1.0`.
+                    // Встроено в диспетчер: `*a2 = 1`, `+12 = +16`, `+8 = 0`, доля `1.0`.
                     self.state = CivilianState::Root;
                     spent = true;
                     break;
@@ -721,8 +575,7 @@ impl CivilianNode {
                 CivilianState::Flee => self.tick_flee(world),
                 CivilianState::Arrived => self.tick_arrived(world),
                 CivilianState::Engage => self.tick_engage(world),
-                // `sub_599CB0` says something and returns to `0`. The utterance is not ported (see
-                // the type doc); the transition is the whole of the rest of it.
+                // `sub_599CB0` говорит и возвращается в `0`; реплика не портирована (док типа), остальное — переход.
                 CivilianState::Comment => {
                     self.state = CivilianState::Root;
                     true
@@ -730,7 +583,7 @@ impl CivilianNode {
                 CivilianState::GoToInterest => self.tick_go_to_interest(world),
                 CivilianState::Ammo => self.tick_ammo(world),
                 CivilianState::ReloadCooldown => self.tick_reload_wait(),
-                // The engine's `default` arm spins here forever. See [`CivilianState`].
+                // `default` движка крутится здесь вечно ([`CivilianState`]).
                 CivilianState::Finished => break,
             };
             if !again {
@@ -746,14 +599,13 @@ impl CivilianNode {
     }
 }
 
-/// Who shot this civilian, in the terms [`CivilianNode::on_hit`] stores.
+/// Кто выстрелил в гражданского, в терминах, которые хранит [`CivilianNode::on_hit`].
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CivilianAttacker {
-    /// `sub_516670(attacker)` -- the faction byte, or-ed into the node's `+56`.
+    /// `sub_516670(attacker)`: байт фракции, через ИЛИ в `+56` узла.
     pub faction: u32,
     /// `my position - his position`.
     pub away: [f32; 3],
-    /// `sub_597BA0(this)` evaluated at the moment of the hit -- see
-    /// [`CivilianWorld::weapon_nearby`].
+    /// `sub_597BA0(this)` на момент попадания ([`CivilianWorld::weapon_nearby`]).
     pub weapon_nearby: bool,
 }
