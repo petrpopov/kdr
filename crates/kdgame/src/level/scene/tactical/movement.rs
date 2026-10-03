@@ -55,19 +55,31 @@ impl GameScene {
         }
         // Вес спрашивается ЗДЕСЬ и ПО ЖИВЫМ данным, как читатели оригинала (`sub_581A90` перевеса, `sub_516B20` предела): снимок загрузки мог протухнуть подбором/торговлей/раной, пересчёт тот же, что у построителя.
         self.refresh_movement_of(index);
-        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+        let Some(plan) = self.plan_route_costs(index, path, mask) else {
             return false;
         };
-        let Some(placement) = self.try_body(index) else {
+        // `CameramanImp` слот 3 (`sub_52AB50`) спрашивается при ПОСТРОЕНИИ активности; ответ решает лишь, есть ли объект фокуса (`ActiveMovement::camera_follows`).
+        let camera_follows = self.shows_move_of(index);
+        self.log_walk_start(index, path, &plan, camera_follows);
+        let drivers = self.read_walk_drivers(index, mask);
+        if !self.resolve_own_walk_conflict(index, mask) {
             return false;
-        };
+        }
+        self.commit_walk(index, path, mask, plan, camera_follows, drivers);
+        true
+    }
+
+    /// Разбор маршрута: цена гексов, вес, скорость, первый шаг. `None` — ходить нельзя (причина уже в логе).
+    fn plan_route_costs(&mut self, index: usize, path: &[usize], mask: u32) -> Option<RoutePlan> {
+        let sealed = self.world.sealed_grid.as_ref()?;
+        let placement = self.try_body(index)?;
         let Some(movement_snapshot) = placement.movement.clone() else {
             eprintln!(
                 "kdr level {}: body #{index} sys_name={:?}: no movement snapshot (vehicle/trader, \
                  or unit_inv.txt unavailable) -- cannot walk it",
                 self.level.name, placement.sys_name
             );
-            return false;
+            return None;
         };
         let Some(speed) = placement.move_speed() else {
             eprintln!(
@@ -75,7 +87,7 @@ impl GameScene {
                  speed -- cannot move it",
                 self.level.name, placement.sys_name, placement.stance, placement.gait
             );
-            return false;
+            return None;
         };
         // ЖИВОЙ баланс, не снимок начала хода: тело, уже ходившее в этот ход, получает ровно остаток (`PopulationPlacement::current_mp`).
         let current_mp = placement.current_mp.unwrap_or(0);
@@ -122,15 +134,38 @@ impl GameScene {
                 },
                 path.len()
             );
-            return false;
+            return None;
         };
-        // `CameramanImp` слот 3 (`sub_52AB50`) спрашивается при ПОСТРОЕНИИ активности; ответ решает лишь, есть ли объект фокуса (`ActiveMovement::camera_follows`).
-        let camera_follows = self.shows_move_of(index);
         // КТО идёт, ОТКУДА и КУДА — в индексах гексов и мировых координатах (иначе живой лог не отвечает «кто куда пошёл»).
         let from_hex = placement.hex;
         let to_hex = path.last().copied().unwrap_or(from_hex);
         let from_xy = placement.position;
         let to_xy = sealed.hexes.get(to_hex).map_or(from_xy, |hex| hex.center);
+        Some(RoutePlan {
+            body,
+            current_mp,
+            mp_per_hex: movement_snapshot.mp_per_hex,
+            speed,
+            from_hex,
+            to_hex,
+            from_xy,
+            to_xy,
+        })
+    }
+
+    /// Строка лога «MOVE»: кто идёт, откуда и куда.
+    fn log_walk_start(&self, index: usize, path: &[usize], plan: &RoutePlan, camera_follows: bool) {
+        let RoutePlan {
+            body,
+            current_mp,
+            mp_per_hex,
+            speed,
+            from_hex,
+            to_hex,
+            from_xy,
+            to_xy,
+        } = plan;
+        let placement = self.body(index);
         eprintln!(
             "kdr level {}: MOVE body #{index} {:?} [{}] hex {from_hex} ({:.1},{:.1}) -> \
              hex {to_hex} ({:.1},{:.1}) | {:?}/{:?} {} of {} hexes \
@@ -146,10 +181,14 @@ impl GameScene {
             placement.gait,
             body.affordable_hexes(),
             path.len(),
-            movement_snapshot.mp_per_hex,
+            mp_per_hex,
             self.world.combat.current,
             if camera_follows { "follows" } else { "hidden" },
         );
+    }
+
+    /// Драйверы приказа: какие биты слова флагов несёт ходьба, и снимок известных враждебных.
+    fn read_walk_drivers(&mut self, index: usize, mask: u32) -> WalkDrivers {
         // `PathShowDrv::ctor` (`0x5C0190`): серый маршрут зажигается ЗДЕСЬ, при построении активности — `sub_5478C0(0, path)` @ `0x5C01F8`, затем `sub_547BB0(0, 1)` @ `0x5C0208`. Содержимое слоя читается живьём с мувера (`Self::moving_route_hexes`);
         // записывается только, был ли бит в приказе.
         let path_shown = mask & activity::DRV_PATH_SHOW != 0;
@@ -192,6 +231,18 @@ impl GameScene {
         } else {
             std::collections::HashSet::new()
         };
+        WalkDrivers {
+            path_shown,
+            interruptible,
+            spot_message,
+            zone_damage,
+            run_accuracy,
+            known_hostiles,
+        }
+    }
+
+    /// Заказ телу с идущей ходьбой: замена своей ходьбы или отказ. `false` — заказ отброшен.
+    fn resolve_own_walk_conflict(&mut self, index: usize, mask: u32) -> bool {
         // Заказ телу с идущей ходьбой — пара слотов `RealEntity` [ДИЗ sub_449ED0 (default) /
         // sub_448EA0 (forced)]:
         // ```text
@@ -240,6 +291,33 @@ impl GameScene {
                 self.level.name
             );
         }
+        true
+    }
+
+    /// Ставит ходьбу в список активных и поднимает сопутствующие сигналы.
+    fn commit_walk(
+        &mut self,
+        index: usize,
+        path: &[usize],
+        mask: u32,
+        plan: RoutePlan,
+        camera_follows: bool,
+        drivers: WalkDrivers,
+    ) {
+        let RoutePlan {
+            body,
+            from_hex,
+            to_hex,
+            ..
+        } = plan;
+        let WalkDrivers {
+            path_shown,
+            interruptible,
+            spot_message,
+            zone_damage,
+            run_accuracy,
+            known_hostiles,
+        } = drivers;
         self.movement.active.push(ActiveMovement {
             index,
             body,
@@ -273,7 +351,6 @@ impl GameScene {
             // Здесь, а не рядом с `shows_move_of` выше: там ещё жив заём `sealed_grid`.
             self.look_at_shown_activity(index);
         }
-        true
     }
 
     /// Финал ходьбы НОСИТЕЛЯ перевозит и его пассажиров. У оригинала клетки у сидящего нет — он снят с сетки при посадке (`sub_55D000`), и ни один писатель поля клетки при езде носителя его не трогает (в `sub_5BB5D0`/`5BB8B0`/`5BBA40` нет ни одного `sub_515EE0`):
@@ -1074,3 +1151,25 @@ pub(in crate::level::scene) struct WalkReaction {
 
 /// `dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ([ДАН], золотая таблица в заметке `sub_5275C0`: соседи `pick_up_mps_per_kg = 1.0`, `snapshot_mps_factor = 2.5` подтверждены дизассемблером).
 pub(in crate::level::scene) const REACT_PRB_FACTOR: f32 = 25.0;
+
+/// Итог разбора маршрута [`GameScene::start_move_along`]: живая ходьба и числа для лога.
+struct RoutePlan {
+    body: movement::MovingBody,
+    current_mp: i32,
+    mp_per_hex: i32,
+    speed: f32,
+    from_hex: usize,
+    to_hex: usize,
+    from_xy: [f32; 3],
+    to_xy: [f32; 3],
+}
+
+/// Драйверы приказа ходьбы: биты слова флагов и снимок известных враждебных.
+struct WalkDrivers {
+    path_shown: bool,
+    interruptible: bool,
+    spot_message: bool,
+    zone_damage: bool,
+    run_accuracy: bool,
+    known_hostiles: std::collections::HashSet<usize>,
+}

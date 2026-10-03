@@ -2,6 +2,15 @@
 
 use crate::level::scene::*;
 
+/// Заметки одного тела за шаги 2-7 начала хода: (смерть, мораль, периодический урон, возврат точности, лечение).
+type BodyTurnNotes = (
+    bool,
+    Option<(i32, i32)>,
+    Option<(i32, i32)>,
+    Option<i32>,
+    Option<(i32, [f32; 3], crate::logic::health::Health)>,
+);
+
 impl GameScene {
     /// `sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `[ДИЗ 0x50DBC9..0x50DC0C]`:
     /// ```text
@@ -319,6 +328,19 @@ impl GameScene {
     /// ret`), `прототип+0x5C` — вместимость. Реализация — в теле [`Self::begin_side_turn`]; пул
     /// техники — [`PopulationPlacement::current_mp`] + [`PopulationPlacement::movement`].
     pub(in crate::level::scene) fn begin_side_turn(&mut self, started: turn::Side) {
+        let (restored, restored_total) = self.restore_side_mp(started);
+        if started == turn::Side::Player {
+            self.refill_player_vehicles();
+        }
+        self.per_body_turn_steps(started);
+        self.announce_turn_start(started, restored.len(), restored_total);
+        if started == turn::Side::Player {
+            self.open_player_turn_walk();
+        }
+    }
+
+    /// Проход №1 начала хода: присваивает очки хода телам стороны, возвращает пары и сумму.
+    fn restore_side_mp(&mut self, started: turn::Side) -> (Vec<(usize, i32)>, i64) {
         let restored = {
             // Проход №1: обход тройкой `(0x700, сторона, 0x3B0000)`. `[ДИЗ 0x5573E1..0x5573EF]`
             // внутри `sub_5573C0`:
@@ -364,6 +386,11 @@ impl GameScene {
                 placement.current_mp = Some(mp);
             }
         }
+        (restored, restored_total)
+    }
+
+    /// Проход №2 начала хода игрока: пополняет очки самой технике с ненулевой вместимостью.
+    fn refill_player_vehicles(&mut self) {
         // Проход №2 — `[ДИЗ 0x55743E..0x557451]`: только сторона игрока, тройка `(0x200, 0xFF,
         // 0x3B0000)` — ОДНА ТЕХНИКА любой стороны:
         // ```text
@@ -380,42 +407,44 @@ impl GameScene {
         // (`vehicle_movement`, `turn_start_mp` = `movepoints`); вместимость —
         // [`PopulationPlacement::carrier_capacity`]. ОТСТУПЛЕНИЕ: бит-гард `0x100000` («не трогать
         // очки хода», `sub_51FD00`) не заведён — писателя нет.
-        if started == turn::Side::Player {
-            let vehicles: Vec<usize> = self
+        let vehicles: Vec<usize> = self
+            .world
+            .entities
+            .walk(
+                registry::KIND_VEHICLE,
+                registry::ANY_TEAM,
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .collect();
+        for number in vehicles {
+            let foreign = self
                 .world
                 .entities
-                .walk(
-                    registry::KIND_VEHICLE,
-                    registry::ANY_TEAM,
-                    registry::ANY_PLACE,
-                )
-                .map(|(number, _)| number)
-                .collect();
-            for number in vehicles {
-                let foreign = self
-                    .world
-                    .entities
-                    .entry(number)
-                    .is_some_and(|entry| entry.word().team() != registry::TEAM_PLAYER_SQUAD);
-                if !foreign {
-                    continue;
-                }
-                let Some(payload) = self.world.entities.payload(number) else {
-                    continue;
-                };
-                if payload.placement().carrier_capacity == 0 {
-                    continue;
-                }
-                let refill = payload
-                    .placement()
-                    .movement
-                    .as_ref()
-                    .map(|movement| movement.turn_start_mp);
-                if let (Some(mp), Some(placement)) = (refill, self.try_body_mut(number)) {
-                    placement.current_mp = Some(mp);
-                }
+                .entry(number)
+                .is_some_and(|entry| entry.word().team() != registry::TEAM_PLAYER_SQUAD);
+            if !foreign {
+                continue;
+            }
+            let Some(payload) = self.world.entities.payload(number) else {
+                continue;
+            };
+            if payload.placement().carrier_capacity == 0 {
+                continue;
+            }
+            let refill = payload
+                .placement()
+                .movement
+                .as_ref()
+                .map(|movement| movement.turn_start_mp);
+            if let (Some(mp), Some(placement)) = (refill, self.try_body_mut(number)) {
+                placement.current_mp = Some(mp);
             }
         }
+    }
+
+    /// Шаги 2-7 обработчика начала хода для каждого тела стороны, чей ход начался, в порядке обхода.
+    fn per_body_turn_steps(&mut self, started: turn::Side) {
         // turn26: шаги 2-6 `sub_530710` — тот же обход, в его порядке, по телу на итерацию. Оригинал делает все шаги ОДНОГО тела подряд (`sub_527570` зовёт `sub_530710` на каждое тело); здесь шаг 1 пачкой выше, шаги 2-6 пачкой здесь:
         // ни один шаг не читает чужое тело, разница наблюдаема только внутри тела, а там порядок буквальный.
         let in_combat = self.world.combat.current;
@@ -426,127 +455,137 @@ impl GameScene {
             .map(|(number, _)| number)
             .collect();
         for index in walked {
-            // (died, morale_note, burn_note, acc_recover, regen_note) — заметки для телеметрии/хвостов, снаружи займа placement.
-            let (died, morale_note, burn_note, acc_recover, regen_note) = {
-                // ВХОДНОЙ СТОРОЖ `[ДИЗ 0x530733..0x530741]`: пула нет или HP уже 0 — тихий возврат из обработчика тела (je 0x530991, обычный эпилог) БЕЗ смерти: убитое до своего хода тело шагов не получает, но и не «умирает повторно».
-                let Some(placement) = self.try_body_mut(index) else {
-                    continue;
-                };
-                let Some(mut health) = placement.health else {
-                    continue;
-                };
-                if health.is_dead() {
-                    continue;
-                }
-                let mut morale_note = None;
-                let mut burn_note = None;
-                let mut acc_recover: Option<i32> = None;
-                let mut regen_note: Option<(i32, [f32; 3], crate::logic::health::Health)> = None;
-                let mut died = false;
-                // ШАГ 2a `[ДИЗ 0x530765..0x5307b3]`: мораль ниже потолка — прибавить `(int)(fibre * 10.0f)` (`sub_514480` = `Experience::apply_morale_delta`, зажим `0..=morale_max` и сообщение 0xE; боевого гейта у неё нет и здесь нет).
-                if let Some(exp) = placement.experience.as_mut() {
-                    if exp.morale < exp.morale_max {
-                        let gain = (placement.fibre * 10.0) as i32;
-                        exp.apply_morale_delta(gain);
-                        morale_note = Some((gain, exp.morale));
-                    }
-                }
-                // ШАГ 2b `[ДИЗ 0x5307b8..0x530835]`: периодический урон `person+0xC4` с минусом в `sub_5142C0` (единственный писатель HP), штраф-слоты `sub_526B50`, запись {amount, тип 6 = flame}.
-                // ⚠️ В `sub_526B50` оригинал подаёт НОМИНАЛЬНУЮ величину `+0xC4` (`[0x530809: mov esi,[ebp-0x20]` — до клампа HP), а не срезанную дельту; `apply` — сигнатура `sub_526B50`, знак оригинальный (урон положительный).
-                // Пропорциональная половина rescale (`sub_526BE0`) не переносится: каналы точности `пул+0x28/+0x34` порт не ведёт.
-                if placement.periodic_damage != 0 {
-                    health.apply_delta(-placement.periodic_damage);
-                    placement
-                        .stat_penalties
-                        .apply(placement.periodic_damage, health.current == health.max);
-                    placement.health = Some(health);
-                    died = health.is_dead();
-                    burn_note = Some((placement.periodic_damage, health.current));
-                }
-                if !died {
-                    // ШАГ 2 §2.2 `[ПСК sub_530710]`: точность получает `H[65] + min(config_recovery, H[68])` через тот же писатель `sub_518C80`, что снимал штраф; долг H[68] уменьшается на восстановленную часть (правило сдвига `sub_51FED0`: «прежний долг минус recovery», остаток переходит).
-                    // Переносится ДОЛГОВАЯ половина — `H[68]`, одно число ([`PopulationPlacement::run_accuracy_debt`]: «вернуть каналу» = уменьшить долг). `H[65]` — голова очереди электрического урона (`sub_514350`): таких очередей у порта нет, читается пустая.
-                    // Лимит — `accuracy::ACCURACY_RECOVERY_LIMIT` (PE `0x703EF4` = 20). Позиция шага оригинальная: после периодического урона и до расхода MP (шаг 4); смерть на шаге 1 шаг 2 не получает.
-                    if placement.run_accuracy_debt > 0 {
-                        let recover = crate::logic::accuracy::ACCURACY_RECOVERY_LIMIT
-                            .min(placement.run_accuracy_debt);
-                        placement.run_accuracy_debt -= recover;
-                        acc_recover = Some(recover);
-                    }
-                    // ШАГ 3 `[ДИЗ 0x530836..0x53087c]` — стоячие модификаторы точности — НЕ переносится: каналы `пул+0x28`/`пул+0x34` не моделируются, писателей полей-источников снимков (+0xD0/+0xDC/+0xF4) разведка не нашла (UNRESOLVED, `0x530710`).
-                    // ШАГ 4 `[ДИЗ 0x530881..0x530897]`: `person+0xE8` с минусом в `sub_518DF0` — ТОТ ЖЕ пул+0x0C, что заливал шаг 1, тот же шов `spend_mp` (боевой гейт и зажим нулём внутри). Сдвиг снимков `sub_51FED0` и рассылка `sub_5299B0` не переносятся — их потребители в этом теле не переносимы.
-                    if let Some(mp) = placement.current_mp {
-                        placement.current_mp = Some(crate::logic::movepoints::spend_mp(
-                            mp,
-                            placement.mp_correction,
-                            in_combat,
-                        ));
-                    }
-                    // ШАГ 6, повторная проверка `[ДИЗ 0x530905..0x53091b]`: HP == 0 → тот же трамплин смерти. Сегодня структурно мертва (после шага 2b HP не меняется), сохранена как форма оригинала; перед ней у оригинала триггер стоячей клетки (клетка+44),
-                    // мёртвый во всей поставке (`0x5B54F0`: писателя поля нет во всём .text).
-                    died = placement.health.is_some_and(|h| h.is_dead());
-                    // ШАГ 7 ≙ КОНЕЦ `sub_530710` `[ДИЗ 0x530933..0x53098D]` (контракт §1.2): регенерация — накопленный бонус `A[19]` подаётся единственному писателю HP `sub_5142C0` ([`Health::apply_delta`], кламп 0..=max), фактическая дельта (`actual`) решает про сообщение/эффект/пересчёт ранений.
-                    // Не расход аптечки и не rescale `sub_526BE0` — источник накопленный; живой писатель канала — установка health-импланта ([`Self::apply_implant_writer`], type 2). Доза не сгорает.
-                    if !died && placement.regeneration != 0 {
-                        let before = health.current;
-                        health.apply_delta(placement.regeneration);
-                        let actual = health.current - before;
-                        if actual != 0 {
-                            // Заметка наружу: сообщение/эффект/раны требуют `&self` ([`Self::announce_healing`], [`StatPenalties`]); порядок оригинала `sub_529C10` → `sub_526BE0` → `sub_526B50(-actual)` — после займа placement.
-                            placement.health = Some(health);
-                            regen_note = Some((actual, placement.position, health));
-                        }
-                    }
-                }
-                (died, morale_note, burn_note, acc_recover, regen_note)
+            let Some(notes) = self.body_turn_start_steps(index, in_combat) else {
+                continue;
             };
-            if let Some((gain, morale)) = morale_note {
-                self.note_trace(
-                    "morale",
-                    None,
-                    Some(index),
-                    format!("delta={gain} morale={morale}"),
-                );
-            }
-            if let Some((amount, hp)) = burn_note {
-                self.note_trace(
-                    "turn_burn",
-                    None,
-                    Some(index),
-                    format!("periodic={amount} hp={hp}"),
-                );
-            }
-            // Хвост шага 2 — телеметрия. Клампы/событие 0xF писателя `sub_518C80` недостижимы ([`PopulationPlacement::effective_accuracy`]).
-            if let Some(recover) = acc_recover {
-                let debt = self.body(index).run_accuracy_debt;
-                self.note_trace(
-                    "turn_accuracy_recover",
-                    None,
-                    Some(index),
-                    format!("recover={recover} debt={debt}"),
-                );
-            }
-            // Хвост шага 7 — порядок буквальный по §1.2: `sub_529C10` (сообщение+эффект) → `sub_526BE0` (rescale каналов, порт их ведёт, [`Self::wound_channels_after_health_change`]) →
-            // `sub_526B50(H, -actual)` (раны, знак оригинала: лечение с минусом, [`StatPenalties::after_health_change`] разворачивает).
-            if let Some((actual, at, health)) = regen_note {
-                self.announce_healing(at);
-                if let Some(placement) = self.try_body_mut(index) {
-                    placement.stat_penalties.after_health_change(actual, health);
-                }
-                // Лечение возвращает каналы той же долей (`sub_526BE0`, +Δ).
-                self.wound_channels_after_health_change(index, actual, health);
-                self.note_trace(
-                    "turn_regen",
-                    None,
-                    Some(index),
-                    format!("healed={actual} hp={}", health.current),
-                );
-            }
-            if died {
-                // `[ДИЗ 0x530917..0x53091b]` `sub_518BC0(тело, 0)` — «die(X)» без убийцы: досрочный return из обработчика тела (ret 4, не break), шаги 4-6 и LABEL_19 тела пропускаются; остальные тела обход продолжает.
-                self.retire_dead_body(index, false, None);
+            self.report_body_turn_notes(index, notes);
+        }
+    }
+
+    /// Шаги 2-7 одного тела (под займом placement); `None` — входной сторож: шагов нет.
+    fn body_turn_start_steps(&mut self, index: usize, in_combat: bool) -> Option<BodyTurnNotes> {
+        // ВХОДНОЙ СТОРОЖ `[ДИЗ 0x530733..0x530741]`: пула нет или HP уже 0 — тихий возврат из обработчика тела (je 0x530991, обычный эпилог) БЕЗ смерти: убитое до своего хода тело шагов не получает, но и не «умирает повторно».
+        let placement = self.try_body_mut(index)?;
+        let mut health = placement.health?;
+        if health.is_dead() {
+            return None;
+        }
+        let mut morale_note = None;
+        let mut burn_note = None;
+        let mut acc_recover: Option<i32> = None;
+        let mut regen_note: Option<(i32, [f32; 3], crate::logic::health::Health)> = None;
+        let mut died = false;
+        // ШАГ 2a `[ДИЗ 0x530765..0x5307b3]`: мораль ниже потолка — прибавить `(int)(fibre * 10.0f)` (`sub_514480` = `Experience::apply_morale_delta`, зажим `0..=morale_max` и сообщение 0xE; боевого гейта у неё нет и здесь нет).
+        if let Some(exp) = placement.experience.as_mut() {
+            if exp.morale < exp.morale_max {
+                let gain = (placement.fibre * 10.0) as i32;
+                exp.apply_morale_delta(gain);
+                morale_note = Some((gain, exp.morale));
             }
         }
+        // ШАГ 2b `[ДИЗ 0x5307b8..0x530835]`: периодический урон `person+0xC4` с минусом в `sub_5142C0` (единственный писатель HP), штраф-слоты `sub_526B50`, запись {amount, тип 6 = flame}.
+        // ⚠️ В `sub_526B50` оригинал подаёт НОМИНАЛЬНУЮ величину `+0xC4` (`[0x530809: mov esi,[ebp-0x20]` — до клампа HP), а не срезанную дельту; `apply` — сигнатура `sub_526B50`, знак оригинальный (урон положительный).
+        // Пропорциональная половина rescale (`sub_526BE0`) не переносится: каналы точности `пул+0x28/+0x34` порт не ведёт.
+        if placement.periodic_damage != 0 {
+            health.apply_delta(-placement.periodic_damage);
+            placement
+                .stat_penalties
+                .apply(placement.periodic_damage, health.current == health.max);
+            placement.health = Some(health);
+            died = health.is_dead();
+            burn_note = Some((placement.periodic_damage, health.current));
+        }
+        if !died {
+            // ШАГ 2 §2.2 `[ПСК sub_530710]`: точность получает `H[65] + min(config_recovery, H[68])` через тот же писатель `sub_518C80`, что снимал штраф; долг H[68] уменьшается на восстановленную часть (правило сдвига `sub_51FED0`: «прежний долг минус recovery», остаток переходит).
+            // Переносится ДОЛГОВАЯ половина — `H[68]`, одно число ([`PopulationPlacement::run_accuracy_debt`]: «вернуть каналу» = уменьшить долг). `H[65]` — голова очереди электрического урона (`sub_514350`): таких очередей у порта нет, читается пустая.
+            // Лимит — `accuracy::ACCURACY_RECOVERY_LIMIT` (PE `0x703EF4` = 20). Позиция шага оригинальная: после периодического урона и до расхода MP (шаг 4); смерть на шаге 1 шаг 2 не получает.
+            if placement.run_accuracy_debt > 0 {
+                let recover = crate::logic::accuracy::ACCURACY_RECOVERY_LIMIT
+                    .min(placement.run_accuracy_debt);
+                placement.run_accuracy_debt -= recover;
+                acc_recover = Some(recover);
+            }
+            // ШАГ 3 `[ДИЗ 0x530836..0x53087c]` — стоячие модификаторы точности — НЕ переносится: каналы `пул+0x28`/`пул+0x34` не моделируются, писателей полей-источников снимков (+0xD0/+0xDC/+0xF4) разведка не нашла (UNRESOLVED, `0x530710`).
+            // ШАГ 4 `[ДИЗ 0x530881..0x530897]`: `person+0xE8` с минусом в `sub_518DF0` — ТОТ ЖЕ пул+0x0C, что заливал шаг 1, тот же шов `spend_mp` (боевой гейт и зажим нулём внутри). Сдвиг снимков `sub_51FED0` и рассылка `sub_5299B0` не переносятся — их потребители в этом теле не переносимы.
+            if let Some(mp) = placement.current_mp {
+                placement.current_mp = Some(crate::logic::movepoints::spend_mp(
+                    mp,
+                    placement.mp_correction,
+                    in_combat,
+                ));
+            }
+            // ШАГ 6, повторная проверка `[ДИЗ 0x530905..0x53091b]`: HP == 0 → тот же трамплин смерти. Сегодня структурно мертва (после шага 2b HP не меняется), сохранена как форма оригинала; перед ней у оригинала триггер стоячей клетки (клетка+44),
+            // мёртвый во всей поставке (`0x5B54F0`: писателя поля нет во всём .text).
+            died = placement.health.is_some_and(|h| h.is_dead());
+            // ШАГ 7 ≙ КОНЕЦ `sub_530710` `[ДИЗ 0x530933..0x53098D]` (контракт §1.2): регенерация — накопленный бонус `A[19]` подаётся единственному писателю HP `sub_5142C0` ([`Health::apply_delta`], кламп 0..=max), фактическая дельта (`actual`) решает про сообщение/эффект/пересчёт ранений.
+            // Не расход аптечки и не rescale `sub_526BE0` — источник накопленный; живой писатель канала — установка health-импланта ([`Self::apply_implant_writer`], type 2). Доза не сгорает.
+            if !died && placement.regeneration != 0 {
+                let before = health.current;
+                health.apply_delta(placement.regeneration);
+                let actual = health.current - before;
+                if actual != 0 {
+                    // Заметка наружу: сообщение/эффект/раны требуют `&self` ([`Self::announce_healing`], [`StatPenalties`]); порядок оригинала `sub_529C10` → `sub_526BE0` → `sub_526B50(-actual)` — после займа placement.
+                    placement.health = Some(health);
+                    regen_note = Some((actual, placement.position, health));
+                }
+            }
+        }
+        Some((died, morale_note, burn_note, acc_recover, regen_note))
+    }
+
+    /// Хвосты шагов 2-7: телеметрия, сообщения лечения, смерть тела.
+    fn report_body_turn_notes(&mut self, index: usize, notes: BodyTurnNotes) {
+        let (died, morale_note, burn_note, acc_recover, regen_note) = notes;
+        if let Some((gain, morale)) = morale_note {
+            self.note_trace(
+                "morale",
+                None,
+                Some(index),
+                format!("delta={gain} morale={morale}"),
+            );
+        }
+        if let Some((amount, hp)) = burn_note {
+            self.note_trace(
+                "turn_burn",
+                None,
+                Some(index),
+                format!("periodic={amount} hp={hp}"),
+            );
+        }
+        // Хвост шага 2 — телеметрия. Клампы/событие 0xF писателя `sub_518C80` недостижимы ([`PopulationPlacement::effective_accuracy`]).
+        if let Some(recover) = acc_recover {
+            let debt = self.body(index).run_accuracy_debt;
+            self.note_trace(
+                "turn_accuracy_recover",
+                None,
+                Some(index),
+                format!("recover={recover} debt={debt}"),
+            );
+        }
+        // Хвост шага 7 — порядок буквальный по §1.2: `sub_529C10` (сообщение+эффект) → `sub_526BE0` (rescale каналов, порт их ведёт, [`Self::wound_channels_after_health_change`]) →
+        // `sub_526B50(H, -actual)` (раны, знак оригинала: лечение с минусом, [`StatPenalties::after_health_change`] разворачивает).
+        if let Some((actual, at, health)) = regen_note {
+            self.announce_healing(at);
+            if let Some(placement) = self.try_body_mut(index) {
+                placement.stat_penalties.after_health_change(actual, health);
+            }
+            // Лечение возвращает каналы той же долей (`sub_526BE0`, +Δ).
+            self.wound_channels_after_health_change(index, actual, health);
+            self.note_trace(
+                "turn_regen",
+                None,
+                Some(index),
+                format!("healed={actual} hp={}", health.current),
+            );
+        }
+        if died {
+            // `[ДИЗ 0x530917..0x53091b]` `sub_518BC0(тело, 0)` — «die(X)» без убийцы: досрочный return из обработчика тела (ret 4, не break), шаги 4-6 и LABEL_19 тела пропускаются; остальные тела обход продолжает.
+            self.retire_dead_body(index, false, None);
+        }
+    }
+
+    /// Сброс кэша оверлея и баннер начала хода.
+    fn announce_turn_start(&mut self, started: turn::Side, refilled: usize, restored_total: i64) {
         // Пополненный якорь делает кэш оверлея дальности устаревшим (построен по балансу до пополнения), не двигая гекс: кэш сбрасывается руками ([`Self::grid_overlay_layers`], «when `front` is rebuilt»).
         self.overlay.invalidate();
         // ЖИВЫХ: строка не должна заявлять 21 врага там, где несколько уже мертвы.
@@ -561,13 +600,8 @@ impl GameScene {
         eprintln!(
             "\n================ TURN {:>3}  |  {started:?}  |  {side_body_count} bodies, \
              {} refilled ({restored_total} MP)  |  combat_mode={} ================",
-            self.turn.counter,
-            restored.len(),
-            self.world.combat.current,
+            self.turn.counter, refilled, self.world.combat.current,
         );
-        if started == turn::Side::Player {
-            self.open_player_turn_walk();
-        }
     }
 
     /// Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг
