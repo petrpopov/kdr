@@ -17,12 +17,15 @@ pub use ai::{
     ai_bot, ai_bus, ai_car, ai_civil, ai_inv, ai_node, ai_table, ai_turn, checkpoints, panic,
 };
 pub mod alignment;
-pub mod bring;
+mod gear;
+pub use gear::{
+    bring, carried, inventory, item_sets, items, loadout, params, slot_drag, slot_view, slots,
+    things, trade,
+};
 pub mod camera_focus;
 pub mod camera_input;
 pub mod camera_take;
 pub mod campaign;
-pub mod carried;
 pub mod carrier;
 pub mod credits;
 pub mod cursor;
@@ -44,14 +47,10 @@ pub mod hotline;
 pub mod idle;
 pub mod implants;
 pub mod interface;
-pub mod inventory;
-pub mod item_sets;
-pub mod items;
 pub mod kills;
 pub mod levels;
 pub mod levels_dat;
 pub mod levelup;
-pub mod loadout;
 pub mod logic_sounds;
 pub mod movement;
 pub mod movepoints;
@@ -60,7 +59,6 @@ pub mod music;
 pub mod objects;
 pub mod observers;
 pub mod options;
-pub mod params;
 pub mod path;
 pub mod people;
 pub mod pick;
@@ -73,16 +71,11 @@ pub mod saves;
 pub mod say;
 pub mod screens;
 pub mod script_scene;
-pub mod slot_drag;
-pub mod slot_view;
-pub mod slots;
 pub mod sound;
 pub mod spawn;
 pub mod spawn_runtime;
 pub mod squad;
-pub mod things;
 pub mod tips;
-pub mod trade;
 pub mod transitions;
 pub mod turn;
 pub mod turn_ring;
