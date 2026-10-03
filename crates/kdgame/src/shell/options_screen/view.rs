@@ -3,14 +3,11 @@
 use super::*;
 
 impl OptionsScreenView {
-    /// Read the five tables and their art, and stage every record's current position.
+    /// Читает пять таблиц и их арт и ставит текущую позицию каждой записи.
     ///
-    /// Returns `None` when `OptionsScreen.txt` is not there or does not parse — the caller then
-    /// simply shows no dialog, which is what a stock install without the data pack looks like.
+    /// Возвращает `None`, когда `OptionsScreen.txt` нет или он не разбирается — вызывающий тогда просто не показывает диалог, как выглядит стоковая установка без пака данных.
     ///
-    /// ⚠️ **[ВЫВОД ПОРТА]** the centring. `sub_45CAF0` centres the child dialog inside its parent;
-    /// this port computes `(800 - 471) / 2` and `(600 - 420) / 2` with integer division, i.e. an odd
-    /// remainder biases up/left. The original's rounding of that remainder was not read.
+    /// [ВЫВОД ПОРТА] центрирование. `sub_45CAF0` центрирует дочерний диалог внутри родителя; порт считает `(800 - 471) / 2` и `(600 - 420) / 2` целочисленным делением, то есть нечётный остаток смещает вверх/влево. Округление этого остатка у оригинала не прочитано.
     #[must_use]
     pub fn open(assets: &Assets, mode: OptionsMode, config: &SystemConfig) -> Option<Self> {
         let screen = load_screen(assets, "OptionsScreen")?;
@@ -51,9 +48,7 @@ impl OptionsScreenView {
                         pressed: load_tga(assets, &images[2]),
                         disabled: None,
                     },
-                    // skin_ui's wav-path contract stays unused here: the menu's widget sounds
-                    // are .seng BLOCK NAMES played through muffle (W2, `WidgetSoundPlayer`),
-                    // which is what the table actually names.
+                    // Контракт wav-путей `skin_ui` здесь не используется: звуки виджетов меню — ИМЕНА БЛОКОВ `.seng`, играемые через muffle (`WidgetSoundPlayer`), что таблица и называет на самом деле.
                     HotspotSounds::default(),
                     (),
                 ),
@@ -82,9 +77,7 @@ impl OptionsScreenView {
                     continue;
                 };
                 let (art, logicals) = match spec.control {
-                    // The state pictures come off the ENGINE model, not off the projection: the
-                    // projection filters empty paths out, and `static_image0` being empty is
-                    // exactly the fact that makes an unchecked box draw nothing.
+                    // Картинки состояний берутся с модели ДВИЖКА, а не с проекции: проекция отфильтровывает пустые пути, а пустое `static_image0` — ровно тот факт, из-за которого невыбранный флажок ничего не рисует.
                     Control::Check => {
                         let images = match page.model.widget(spec.widget).map(|w| &w.body) {
                             Some(Body::Static(art)) => art.images.clone(),
@@ -137,13 +130,7 @@ impl OptionsScreenView {
             }
         }
 
-        // Панель сейвов (`Scripts/interface/SaveLoad.txt`). Таблица
-        // объявляет подложку `save.tga` (лист 53,77,415,365 — в той же системе координат, что
-        // вкладки: их виджеты лежат в координатах диалога без сдвига на угол листа, см.
-        // [`ControlView`]), ОДНУ строку-шаблон `slot` и `selection`-маркер того же размера.
-        // Список рисуется кодом оригинала (`sub_47D1A0`: восемь строк, шаг «высота + 5px»
-        // через [`SAVE_LOAD_ROW_GAP`] — снято хвостами KDR-147); все строки влезают в
-        // панель, прокрутки в оригинале нет.
+        // Панель сейвов (`Scripts/interface/SaveLoad.txt`). Таблица объявляет подложку `save.tga` (лист 53,77,415,365 — в той же системе координат, что вкладки: их виджеты лежат в координатах диалога без сдвига на угол листа, см. [`ControlView`]), ОДНУ строку-шаблон `slot` и `selection`-маркер того же размера. Список рисуется кодом оригинала (`sub_47D1A0`: восемь строк, шаг «высота + 5px» через [`SAVE_LOAD_ROW_GAP`]); все строки влезают в панель, прокрутки в оригинале нет.
         let save_load_table = load_screen(assets, "SaveLoad");
         let save_load_origin = save_load_table
             .as_ref()
@@ -187,9 +174,7 @@ impl OptionsScreenView {
                 _ => String::new(),
             })
             .unwrap_or_default();
-        // Гарнитура/цвет подписей — из тела поля правки (`edit_font msg_b`,
-        // `edit_color 16768375` = тёплый жёлтый `0xFFD777`, тот же, что у строки статуса
-        // экрана загрузки). Нет таблицы/поля — подписи рисуются умолчанием.
+        // Гарнитура/цвет подписей — из тела поля правки (`edit_font msg_b`, `edit_color 16768375` = тёплый жёлтый `0xFFD777`, тот же, что у строки статуса экрана загрузки). Нет таблицы/поля — подписи рисуются умолчанием.
         let (save_load_face, save_load_color) = save_load_table
             .as_ref()
             .and_then(|table| table.model.widget("edit"))
@@ -202,8 +187,7 @@ impl OptionsScreenView {
             .map_or((String::from("msg_b"), 0xFFD7_77), |(font, color)| {
                 (font, color)
             });
-        // Ресурсы CPU-пути: картинки панели и гарнитура подписей. Всё промахом —
-        // панель просто рисует меньше, как и у «нет таблицы».
+        // Ресурсы CPU-пути: картинки панели и гарнитура подписей. Всё промахом — панель просто рисует меньше, как и при «нет таблицы».
         let mut save_load_resources = UiResources::new();
         for logical in [&backdrop_logical, &selection_logical] {
             if logical.is_empty() {
@@ -221,11 +205,9 @@ impl OptionsScreenView {
                 }
             }
         }
-        // Подписи строк панель получает от хоста ([`Self::refresh_save_slots`]); при открытии
-        // каталог ещё не читался — пустой список, панель рисует подложку и всё.
+        // Подписи строк панель получает от хоста ([`Self::refresh_save_slots`]); при открытии каталог ещё не читался — пустой список, панель рисует подложку и всё.
         let save_load = SaveLoadPanel::new(
-            // Режим 2 («загрузись или уходи») открывается СРАЗУ на панели в стратегии
-            // загрузки; режим 1 приходит на неё кнопкой `save`/`load`.
+            // Режим 2 («загрузись или уходи») открывается СРАЗУ на панели в стратегии загрузки; режим 1 приходит на неё кнопкой `save`/`load`.
             if mode == OptionsMode::LoadOnly {
                 SaveLoadStrategy::Load
             } else {
@@ -265,17 +247,11 @@ impl OptionsScreenView {
         Some(view)
     }
 
-    /// Re-centre the dialog for a canvas of `(width, height)`.
+    /// Заново центрирует диалог для холста `(width, height)`.
     ///
-    /// ⚠️ **[ВЫВОД ПОРТА]**, and a different one from [`Self::open`]'s rounding. `sub_45CAF0`
-    /// centres the child dialog in its PARENT — 800×600 for `OptionsMenu`, but the HUD's own
-    /// `GameScreen.txt` sheet is `0,0,640,480`, so the level's instance would be centred in a
-    /// 640×480 box. This port has no fixed interface resolution at all: `apply_anchors` and
-    /// `Hud::layout` stretch every in-game sheet to the LIVE window, and every in-game hit test is
-    /// in window pixels. Centring in the window is the consistent choice — the alternative would
-    /// put the dialog in the top-left quadrant of a 1280×720 window.
+    /// [ВЫВОД ПОРТА], и другой, нежели округление в [`Self::open`]. `sub_45CAF0` центрирует дочерний диалог в РОДИТЕЛЕ — 800×600 для `OptionsMenu`, но лист HUD `GameScreen.txt` — `0,0,640,480`, так что экземпляр уровня центрировался бы в коробке 640×480. У порта вообще нет фиксированного разрешения интерфейса: `apply_anchors` и `Hud::layout` растягивают каждый внутриигровой лист на ЖИВОЕ окно, а каждый внутриигровой hit-test идёт в пикселях окна. Центрирование в окне согласованно; иначе диалог оказался бы в левом верхнем квадранте окна 1280×720.
     ///
-    /// Cheap enough to call every frame: it is a compare and, at most, one shift per rectangle.
+    /// Дёшево звать каждый кадр: сравнение и самое большее один сдвиг на прямоугольник.
     pub fn layout(&mut self, width: i32, height: i32) {
         let offset = ((width - self.sheet.0) / 2, (height - self.sheet.1) / 2);
         if offset == self.offset {
@@ -309,19 +285,13 @@ impl OptionsScreenView {
         self.offset = offset;
     }
 
-    /// Шов headless-прогона: вшитый при [`Self::open`] режим диалога
-    /// ([`GameScene::debug_options_mode`] различает окно игрока и окно конца игры).
+    /// Шов headless-прогона: вшитый при [`Self::open`] режим диалога ([`GameScene::debug_options_mode`] различает окно игрока и окно конца игры).
     #[must_use]
     pub fn mode(&self) -> OptionsMode {
         self.mode
     }
 
-    /// Шов headless-прогона: прямоугольник ВИДИМОЙ кнопки по имени, в пикселях кадра
-    /// (после [`Self::layout`]). `None` — такой кнопки нет или она невидима в текущем режиме и
-    /// на текущей панели ([`button_visible`]): клик по спрятанной кнопке — то же «никуда», что у
-    /// оригинала, где спрятанный виджет не получает событий. От существующего
-    /// [`Self::button_rect`] отличается дважды: тот не фильтрует по видимости и не перекладывает
-    /// диалог.
+    /// Шов headless-прогона: прямоугольник ВИДИМОЙ кнопки по имени, в пикселях кадра (после [`Self::layout`]). `None` — такой кнопки нет или она невидима в текущем режиме и на текущей панели ([`button_visible`]): клик по спрятанной кнопке — то же «никуда», что у оригинала, где спрятанный виджет не получает событий. От [`Self::button_rect`] отличается дважды: тот не фильтрует по видимости и не перекладывает диалог.
     pub fn visible_button_rect(&mut self, name: &str, width: i32, height: i32) -> Option<[i32; 4]> {
         self.layout(width, height);
         let button = self.buttons.iter().find(|button| {
@@ -331,10 +301,7 @@ impl OptionsScreenView {
         Some([rect.l, rect.t, rect.r, rect.b])
     }
 
-    /// Сток-волна, шов headless-прогона: ВСЕ живые кнопки диалога в текущем режиме/панели,
-    /// в пикселях кадра — то, что [`crate::shell::scenes::MenuScene::buttons`] добавляет к
-    /// хотспотам формы: диалог модален НАД формой, его кнопки — единственный путь из
-    /// `OptionsMenu`, и без этого шва `click ui cancel` снаружи не видит цели.
+    /// Шов headless-прогона: ВСЕ живые кнопки диалога в текущем режиме/панели, в пикселях кадра — то, что [`crate::shell::scenes::MenuScene::buttons`] добавляет к хотспотам формы: диалог модален НАД формой, его кнопки — единственный путь из `OptionsMenu`, и без этого шва `click ui cancel` снаружи не видит цели.
     #[doc(hidden)]
     pub fn visible_buttons(&mut self, width: i32, height: i32) -> Vec<(String, [i32; 4])> {
         BUTTON_NAMES
@@ -346,22 +313,16 @@ impl OptionsScreenView {
             .collect()
     }
 
-    /// The four tab constructors' resynchronization (`sub_47FFE0` Video, `sub_47FCD0` Audio,
-    /// `sub_47FED0` System, `sub_47FDB0` Camera): re-read every drawn position out of the registry.
-    /// Run once on open, and again after `cancel`.
+    /// Пересинхронизация четырёх конструкторов вкладок (`sub_47FFE0` Video, `sub_47FCD0` Audio, `sub_47FED0` System, `sub_47FDB0` Camera): перечитывает каждую рисуемую позицию из реестра. Запускается раз при открытии и снова после `cancel`.
     pub(super) fn resync(&mut self, config: &SystemConfig) {
         for rec in 0..self.values.len() {
             self.values[rec] = options::from_config(rec, config);
         }
     }
 
-    /// The screen rectangle one record's widget occupies, or `None` if the shipped page carries no
-    /// such widget.
+    /// Экранный прямоугольник виджета одной записи или `None`, если на поставочной странице такого виджета нет.
     ///
-    /// Exists for [`crate::shell::scenes`]'s own test, which drives this dialog from the OUTSIDE
-    /// (through `MenuScene`, as a player does) and therefore has no other way to aim a click at a
-    /// checkbox — the alternative is a hard-coded pair of pixels that silently stops meaning
-    /// anything the day the table changes.
+    /// Нужна собственному тесту [`crate::shell::scenes`], который ведёт этот диалог СНАРУЖИ (через `MenuScene`, как игрок) и иного способа прицелить клик в флажок не имеет — альтернатива, зашитая пара пикселей, молча перестаёт что-либо значить в день, когда таблица изменится.
     #[cfg(test)]
     pub(crate) fn control_rect(&self, rec: usize) -> Option<Rect> {
         self.controls
@@ -370,17 +331,14 @@ impl OptionsScreenView {
             .map(|control| control.rect)
     }
 
-    /// One record's DRAWN position, in slider units — what [`Self::values`] holds. For the tests
-    /// that need to prove a staged-but-unapplied edit survived something, which is invisible from
-    /// the registry by construction (a setter never writes it).
+    /// РИСУЕМАЯ позиция одной записи в единицах ползунка — то, что держит [`Self::values`]. Для тестов, которым надо доказать, что поставленная, но не применённая правка пережила что-то, чего из реестра не видно по построению (сеттер его не пишет).
     #[cfg(test)]
     #[must_use]
     pub(crate) fn staged_value(&self, rec: usize) -> f32 {
         self.values[rec]
     }
 
-    /// The screen rectangle of one named button, for the same outside-in tests as
-    /// [`Self::control_rect`].
+    /// Экранный прямоугольник одной именованной кнопки — для тех же тестов снаружи внутрь, что у [`Self::control_rect`].
     #[cfg(test)]
     pub(crate) fn button_rect(&self, name: &str) -> Option<Rect> {
         self.buttons
@@ -389,12 +347,9 @@ impl OptionsScreenView {
             .map(|button| button.hotspot.rect)
     }
 
-    /// The page currently open, and whether any button is drawn HELD.
+    /// Открытая страница и нарисована ли какая-нибудь кнопка УДЕРЖИВАЕМОЙ.
     ///
-    /// Both exist for the click tests the hosts ([`crate::shell::scenes`],
-    /// [`crate::level::scene`]) drive from the outside, as a player does: from there the outcome of
-    /// a tab click is invisible, and so is a button left stuck in its pressed picture after an
-    /// Alt-Tab.
+    /// Обе нужны кликовым тестам, которые хосты ([`crate::shell::scenes`], [`crate::level::scene`]) ведут снаружи, как игрок: оттуда не видно ни исхода клика по вкладке, ни кнопки, оставшейся в нажатой картинке после Alt-Tab.
     #[cfg(test)]
     pub(crate) fn panel(&self) -> Panel {
         self.active

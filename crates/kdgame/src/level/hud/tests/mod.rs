@@ -56,7 +56,7 @@ maxhealth\ttext\t83,30,107,42\tleft_top\t\t\t\t\toskar\t16746632\t100\tleft|vcen
 movepoints\ttext\t50,12,78,24\tleft_top\t\t\t\t\toskar\t65280\t0\tright|vcenter\r\n\
 maxmovepoints\ttext\t83,12,107,24\tleft_top\t\t\t\t\toskar\t65280\t0\tleft|vcenter\r\n";
 
-/// п.15: строка монитора с произвольными битами ламп.
+/// Строка монитора с произвольными битами ламп.
 fn lamp_row(levelup: bool, in_panic: bool, in_movement: bool) -> MonitorRow {
     MonitorRow {
         body: 0,
@@ -82,8 +82,7 @@ fn lamp_visible(hud: &Hud, name: &str) -> Option<bool> {
         .map(|widget| widget.visible)
 }
 
-/// п.15 (§A9) ≙ [ПСК sub_4682A0]: биты 1/2/3 слова статуса зажигают `inmovement`/
-/// `levelup`/`inpanic`; нулевые биты гасят. `levelup` проверяется отдельным миганием.
+/// ≙ [ПСК sub_4682A0]: биты 1/2/3 слова статуса зажигают `inmovement`/`levelup`/`inpanic`; нулевые биты гасят. `levelup` проверяется отдельным миганием.
 #[test]
 fn the_panic_and_movement_lamps_follow_their_status_bits() {
     let mut hud = hud();
@@ -117,9 +116,7 @@ fn the_panic_and_movement_lamps_follow_their_status_bits() {
     );
 }
 
-/// п.15 ≙ [ПСК sub_4682A0 + sub_467800]: лампа `levelup` загорается в момент бита,
-/// ставит штамп и МИГАЕТ с полупериодом 0.5 по глобальному `dword_70D960` (порт подаёт
-/// `clock_seconds`); снятый бит гасит лампу.
+/// ≙ [ПСК sub_4682A0 + sub_467800]: лампа `levelup` загорается в момент бита, ставит штамп и МИГАЕТ с полупериодом 0.5 по глобальному `dword_70D960` (порт подаёт `clock_seconds`); снятый бит гасит лампу.
 #[test]
 fn the_levelup_lamp_lights_and_blinks_on_the_half_period_stamp() {
     let mut hud = hud();
@@ -171,9 +168,7 @@ message_scroll_down\tstatic\t246,293,261,315\tright_bottom\t\t0\t\t\t\t\t\t\t\t\
 message_scroll_up\tstatic\t246,270,261,292\tright_bottom\t\t0\t\t\t\t\t\t\t\t\t\r\n\
 message_box\ttextbox\t270,240,595,470\tright_bottom\t\t\t\t\t\t\t\tsmallest\t16746632\t\tleft|top\r\n";
 
-/// W5c: шипнутая раскладка `VehicleMonitor.txt` — фон `car.tga` 154×66 `right_top`,
-/// тексты `health`/`movepoints` шрифтом `msg_s`, `icon`-статик с двумя состояниями
-/// (картинка состояния 1 — `car_push.tga`).
+/// Поставочная раскладка `VehicleMonitor.txt`: фон `car.tga` 154×66 `right_top`, тексты `health`/`movepoints` шрифтом `msg_s`, `icon`-статик с двумя состояниями (картинка состояния 1 — `car_push.tga`).
 const VEHICLE_MONITOR: &str = "name\ttype\tregion\tlink\timage\tstatic_states\tstatic_image0\t\
 static_image1\ttext_font\ttext_color\ttext_text\ttext_align\r\n\
 \t\t485,0,639,66\tright_top\tcar.tga\t\t\t\t\t\t\t\r\n\
@@ -221,7 +216,7 @@ fn text_of(screen: &Screen, name: &str) -> String {
 
 #[test]
 fn the_fourteen_pairs_are_the_originals_own_index_order() {
-    // `k = (offset - 168) / 8`, and both halves of a pair exist on the shipped sheet.
+    // `k = (offset - 168) / 8`, и обе половины пары есть на поставочном листе.
     assert_eq!(BUTTONS.len(), 14);
     assert_eq!(BUTTONS[0], ("run", "run_hot"));
     assert_eq!(BUTTONS[7], ("endturn", "endturn_hot"));
@@ -236,10 +231,10 @@ fn the_fourteen_pairs_are_the_originals_own_index_order() {
 
 #[test]
 fn a_wound_counter_becomes_one_of_the_four_thresholds() {
-    // Disassembled boundaries: 1, 5, 15.
+    // Дизассемблированные границы: 1, 5, 15.
     assert_eq!(body_state([0, 1, 2, 5], 0)[0..4], [1, 1, 2, 2]);
     assert_eq!(body_state([6, 15, 16, 99], 0)[0..4], [3, 3, 4, 4]);
-    // The mask travels through untouched.
+    // Маска проходит нетронутой.
     assert_eq!(body_state([0; 4], 0b101)[4], 0b101);
 }
 
@@ -258,8 +253,7 @@ fn the_body_state_lands_on_the_four_silhouettes_and_the_three_lamps() {
 
 #[test]
 fn state_four_is_refused_and_the_widget_keeps_what_it_had() {
-    // `static_states = 4` means indices 0..3; the counter's own top step is 4 and has nowhere
-    // to go. The original's `Static::SetState` bounds check is what makes this a no-op.
+    // `static_states = 4` значит индексы 0..3; верхний шаг самого счётчика — 4, и деваться ему некуда. Проверка границ в `Static::SetState` оригинала и делает это пустой операцией.
     let mut hud = hud();
     hud.set_body_state([3, 3, 3, 3, 0]);
     hud.set_body_state([4, 4, 4, 4, 0]);
@@ -268,8 +262,7 @@ fn state_four_is_refused_and_the_widget_keeps_what_it_had() {
 
 #[test]
 fn a_toggle_writes_the_base_widget_and_not_the_hot_one() {
-    // The correction in the module doc, pinned: `run_hot` has zero pictures, so a port that
-    // wrote the state there would light nothing at all.
+    // Поправка из дока модуля, закреплённая: у `run_hot` нет картинок, поэтому порт, писавший туда состояние, не зажёг бы ничего.
     let mut hud = hud();
     hud.set_toggle(0, true);
     assert_eq!(state_of(&hud, "run"), 1);
@@ -308,20 +301,16 @@ fn every_button_index_maps_to_its_own_action() {
     assert_eq!(repeat_action(0), Some(HudAction::Reload));
 }
 
-/// F5 review fix 1: WHICH arrow goes which way, pinned by widget NAME rather than by index,
-/// so the mutation "swap repeats 1 and 2" cannot survive.
+/// КАКАЯ стрелка куда идёт, закреплено по ИМЕНИ виджета, а не по индексу, чтобы мутация «поменять повторы 1 и 2» не выжила.
 ///
-/// `sub_56DE20`'s case `1` passes `sub_56EFF0(hero, 0)` = next, and `REPEATS[1]` is the
-/// constructor's `this+280` = `up_arrow` (`recon-screens.md` line 250). So the UP arrow is
-/// NEXT. Counter-intuitive, and written down in [`repeat_action`]'s own doc together with the
-/// recon pass that says the opposite.
+/// Case `1` в `sub_56DE20` передаёт `sub_56EFF0(hero, 0)` = следующий, а `REPEATS[1]` — `this+280` конструктора = `up_arrow`. Значит стрелка ВВЕРХ — СЛЕДУЮЩИЙ. Контринтуитивно, и записано в доке [`repeat_action`] вместе с разведкой, говорящей обратное.
 #[test]
 fn the_up_arrow_is_next_and_the_down_arrow_is_previous() {
     assert_eq!(REPEATS[1], "up_arrow");
     assert_eq!(REPEATS[2], "down_arrow");
     assert_eq!(repeat_action(1), Some(HudAction::NextItem));
     assert_eq!(repeat_action(2), Some(HudAction::PreviousItem));
-    // ...and through the real name lookup a click walks, which is the path the game uses.
+    // ...и через настоящий поиск по имени, которым идёт клик, — путь игры.
     let mut hud = hud();
     assert_eq!(
         hud.on_static_event("up_arrow", WidgetEvent::Click),
@@ -349,7 +338,7 @@ fn a_repeatable_button_lights_on_press_and_acts_on_release() {
         Some(HudAction::Reload)
     );
     assert_eq!(state_of(&hud, "reload"), 0);
-    // Hover lights it, leaving puts it back -- and neither does anything.
+    // Наведение зажигает, уход возвращает — и ни то ни другое ничего не делает.
     assert_eq!(hud.on_static_event("reload", WidgetEvent::Enter), None);
     assert_eq!(state_of(&hud, "reload"), 1);
     assert_eq!(hud.on_static_event("reload", WidgetEvent::Leave), None);
@@ -359,9 +348,7 @@ fn a_repeatable_button_lights_on_press_and_acts_on_release() {
 #[test]
 fn the_right_column_walks_the_extent_and_the_pane_arrows_scroll_a_line() {
     let mut hud = hud();
-    // `sub_4657B0`: the upper zone of the right-hand column inlines `sub_464BA0` — one
-    // half-step towards FULLY DRAWN — and lights the column's own picture (state 2 →
-    // `message_up.tga`).
+    // `sub_4657B0`: верхняя зона правой колонки встраивает `sub_464BA0` — один полушаг к ПОЛНОСТЬЮ ОТКРЫТОЙ — и зажигает собственную картинку колонки (состояние 2 → `message_up.tga`).
     assert_eq!(
         hud.on_static_event("message_up", WidgetEvent::Press),
         Some(HudAction::ExpandMessages)
@@ -369,7 +356,7 @@ fn the_right_column_walks_the_extent_and_the_pane_arrows_scroll_a_line() {
     assert_eq!(state_of(&hud, "message_control"), 2);
     assert_eq!(hud.on_static_event("message_up", WidgetEvent::Leave), None);
     assert_eq!(state_of(&hud, "message_control"), 0);
-    // The lower zone inlines `sub_4647A0` — one half-step towards SUNK.
+    // Нижняя зона встраивает `sub_4647A0` — один полушаг к ОПУЩЕННОЙ.
     assert_eq!(
         hud.on_static_event("message_down", WidgetEvent::Press),
         Some(HudAction::CollapseMessages)
@@ -386,9 +373,7 @@ fn the_right_column_walks_the_extent_and_the_pane_arrows_scroll_a_line() {
 #[test]
 fn the_panes_own_arrows_scroll_one_line_and_light_their_column() {
     let mut hud = hud();
-    // `sub_465BD0`: Press on the pane's own left-hand arrows scrolls the textbox ONE line
-    // (`+220`, step 1) and lights `message_scroll` — state 2 for the up arrow
-    // (`message_scroll_up.tga`), state 1 for the down one.
+    // `sub_465BD0`: Press на левых стрелках самой панели прокручивает текстбокс на ОДНУ строку (`+220`, шаг 1) и зажигает `message_scroll` — состояние 2 у стрелки вверх (`message_scroll_up.tga`), 1 у стрелки вниз.
     assert_eq!(
         hud.on_static_event("message_scroll_up", WidgetEvent::Press),
         Some(HudAction::ScrollMessagesUp)
@@ -414,17 +399,14 @@ fn the_panes_own_arrows_scroll_one_line_and_light_their_column() {
 #[test]
 fn the_textbox_does_not_ride_the_sheet() {
     let mut hud = hud();
-    // Half-drawn keeps the pane up with something to say.
+    // Полуоткрытая держит панель поднятой, есть что сказать.
     hud.sync(&HudState {
         messages: vec!["строка".to_owned()],
         message_extent_px: 132,
         ..HudState::default()
     });
     assert!(hud.message_visible);
-    // The sheet's own `message_box` never draws — the textbox is re-regioned in the
-    // original (`sub_467620`) — and the overlay that replaces it pins the lines to the
-    // box's bottom (the textbox's own scroll-to-end). The slide itself (the arrows riding
-    // with the sheet) is proven against the SHIPPED sheets in `interface_corpus`.
+    // Собственный `message_box` листа не рисуется — текстбокс у оригинала получает новую область (`sub_467620`), — а заменяющий его оверлей прижимает строки к низу коробки (прокрутка текстбокса в конец). Сам сдвиг (стрелки едут вместе с листом) доказан на ПОСТАВОЧНЫХ листах в `interface_corpus`.
     assert!(
         !hud.message_window
             .widget("message_box")
@@ -470,7 +452,7 @@ fn a_price_the_body_cannot_pay_turns_red_but_only_in_combat() {
     assert_eq!(costs[0], ("12".to_owned(), COST_TOO_DEAR));
     assert_eq!(costs[1], ("6".to_owned(), COST_AFFORDABLE));
     assert_eq!(costs[2], (String::new(), COST_AFFORDABLE));
-    // Out of combat nothing is billed at all, so everything is green.
+    // Вне боя ничего не списывается, так что всё зелёное.
     let peace = shot_cost_texts([Some(12), Some(6), None], 0, false);
     assert_eq!(peace[0].1, COST_AFFORDABLE);
 }
@@ -543,11 +525,9 @@ fn a_selected_body_lights_the_whole_panel() {
     assert_eq!(hud.live_monitors, 1);
 }
 
-/// ≙ `PersonMonitor::update` (`sub_4682A0`, развилка `0x468323..0x468355`): вне боя ОБА поля
-/// очков действия монитора показывают литерал `"--"`, а в бою — числа.
+/// ≙ `PersonMonitor::update` (`sub_4682A0`, развилка `0x468323..0x468355`): вне боя ОБА поля очков действия монитора показывают литерал `"--"`, а в бою — числа.
 ///
-/// Идёт настоящим путём HUD — через [`Hud::sync`] с живым [`HudState`], а не вызовом
-/// форматтера: именно так эти два виджета заполняет игра.
+/// Идёт настоящим путём HUD — через [`Hud::sync`] с живым [`HudState`], а не вызовом форматтера: именно так эти два виджета заполняет игра.
 #[test]
 fn out_of_combat_the_monitor_masks_both_movepoint_fields() {
     let row = MonitorRow {
@@ -597,10 +577,7 @@ fn out_of_combat_the_monitor_masks_both_movepoint_fields() {
     assert_eq!(text_of(&hud.monitors[0], "maxmovepoints"), "50");
 }
 
-/// ⛔ Сторож: ветки `health` (`test byte [edi],1`) и `maxhealth` (`test byte [edi],0x40`) в
-/// `sub_4682A0` режим боя НЕ проверяют вовсе — здоровье остаётся числом в ОБОИХ режимах.
-///
-/// Тест существует ровно затем, чтобы следующая правка не «причесала» HP заодно с ОД.
+/// Сторож: ветки `health` (`test byte [edi],1`) и `maxhealth` (`test byte [edi],0x40`) в `sub_4682A0` режим боя НЕ проверяют вовсе — здоровье остаётся числом в ОБОИХ режимах. Тест существует затем, чтобы следующая правка не «причесала» HP заодно с ОД.
 #[test]
 fn the_health_pair_stays_numeric_in_both_modes() {
     let row = MonitorRow {
@@ -637,10 +614,9 @@ fn the_health_pair_stays_numeric_in_both_modes() {
     }
 }
 
-/// ≙ блок `move` в `sub_46D580`: экран героя маскирует только ТЕКУЩИЕ очки, максимум
-/// остаётся, и оба числа идут через `%0.3d` — три цифры с ведущими нулями.
+/// ≙ блок `move` в `sub_46D580`: экран героя маскирует только ТЕКУЩИЕ очки, максимум остаётся, и оба числа идут через `%0.3d` — три цифры с ведущими нулями.
 ///
-/// ⚠️ Расхождение с монитором (там маскируются оба) — настоящее и воспроизводится как есть.
+/// Расхождение с монитором (там маскируются оба) настоящее и воспроизводится как есть.
 #[test]
 fn the_hero_screen_masks_only_the_current_movepoints_and_pads_to_three_digits() {
     assert_eq!(hero_move_text(17, 50, false), "---/050");
@@ -653,10 +629,9 @@ fn the_hero_screen_masks_only_the_current_movepoints_and_pads_to_three_digits() 
     assert_eq!(hero_move_text(-5, 50, true), "-005/050");
 }
 
-/// F5 ≙ `GameFormDetail::QuickSlotSelector` (`sub_572D00`): ONE flag drives widget `13`'s
-/// pressed picture and the two arrows' enable, and it is not "is the body armed".
+/// ≙ `GameFormDetail::QuickSlotSelector` (`sub_572D00`): ОДИН флаг ведёт нажатую картинку виджета `13` и включение двух стрелок, и это не «вооружено ли тело».
 ///
-/// Both sides are asserted, because the mutant that survives a one-sided test is the constant.
+/// Проверены обе стороны: мутант, переживающий одностороннюю проверку, — константа.
 #[test]
 fn the_quick_slot_flag_drives_button_13_and_both_arrows() {
     let armed_body = |fast_access: bool| SelectedBody {
@@ -669,8 +644,7 @@ fn the_quick_slot_flag_drives_button_13_and_both_arrows() {
         sticky_use: false,
         sticky_hack: false,
         fast_access,
-        // Armed on BOTH sides on purpose: if the arrows still followed the weapon, the two
-        // halves of this test could not disagree at all.
+        // Вооружено на ОБЕИХ сторонах намеренно: если бы стрелки всё ещё следовали за оружием, две половины теста вообще не могли бы разойтись.
         weapon_icon: Some("weapons/maca".to_owned()),
         ammo_text: "9x19".to_owned(),
         shot_costs: [Some(10), Some(5), None],
@@ -710,13 +684,9 @@ fn the_quick_slot_flag_drives_button_13_and_both_arrows() {
     assert_eq!(state_of(&hud, "down_arrow"), 0);
 }
 
-/// 2026-08-14 ≙ `WeaponSelector`'s class branch: the three fire-mode buttons belong to the
-/// WEAPON arm (`sub_56F860`) alone, so an active item that is not a weapon leaves them grey
-/// **even though it has an icon of its own**.
+/// ≙ ветка класса `WeaponSelector`: три кнопки режима огня принадлежат ветке ОРУЖИЯ (`sub_56F860`) и только ей, так что активный предмет не-оружие оставляет их серыми, ДАЖЕ ЕСЛИ у него есть собственная иконка.
 ///
-/// The prices are left `Some` on the non-weapon side on purpose: that is the mutant this test
-/// exists for. A gate written as `weapon_icon.is_some() && shot_costs[i].is_some()` — which is
-/// what this file had until 2026-08-14 — lights all three here.
+/// Цены на стороне не-оружия намеренно оставлены `Some`: ради этого мутанта тест и существует. Условие `weapon_icon.is_some() && shot_costs[i].is_some()` зажгло бы здесь все три.
 #[test]
 fn the_fire_mode_buttons_follow_the_active_items_class_not_its_icon() {
     let body = |active_is_weapon: bool| SelectedBody {
@@ -729,7 +699,7 @@ fn the_fire_mode_buttons_follow_the_active_items_class_not_its_icon() {
         sticky_use: false,
         sticky_hack: false,
         fast_access: true,
-        // An icon on BOTH sides: a grenade under the quick-access cursor really is drawn.
+        // Иконка на ОБЕИХ сторонах: граната под курсором быстрого доступа действительно рисуется.
         weapon_icon: Some("things/granate".to_owned()),
         ammo_text: String::new(),
         shot_costs: [Some(10), Some(5), Some(7)],
@@ -766,7 +736,7 @@ fn the_fire_mode_buttons_follow_the_active_items_class_not_its_icon() {
     );
 }
 
-/// F5: widget `13` is the fast-access toggle, and nothing on the panel opens the inventory.
+/// Виджет `13` — переключатель быстрого доступа, и ничто на панели не открывает инвентарь.
 #[test]
 fn button_13_is_the_fast_access_toggle_and_no_button_opens_the_inventory() {
     assert_eq!(button_action(13), Some(HudAction::ToggleFastAccess));
@@ -800,24 +770,22 @@ fn a_click_on_the_hud_is_reported_and_a_click_on_the_world_is_not() {
         messages: vec!["x".to_owned()],
         ..HudState::default()
     });
-    // At 640x480 nothing moves. `run_hot` covers 43,319..70,348 and lies over `run`.
+    // При 640×480 ничего не сдвигается. `run_hot` покрывает 43,319..70,348 и лежит поверх `run`.
     assert_eq!(
         hud.hit_test(50, 330),
         Some(HudHit::Widget("run_hot".to_owned()))
     );
-    // The monitor is a panel of its own, on top of everything.
+    // Монитор — самостоятельная панель, поверх всего.
     assert_eq!(hud.hit_test(30, 25), Some(HudHit::Monitor(0)));
-    // The middle of the map is not the interface.
+    // Середина карты — не интерфейс.
     assert_eq!(hud.hit_test(400, 100), None);
-    // `metal` is a `widget` row, born disabled: the click still lands ON the interface (the
-    // frame is opaque) but the widget may not act on it.
+    // `metal` — строка `widget`, рождённая выключенной: клик всё равно попадает В интерфейс (рамка непрозрачна), но виджет действовать по нему не может.
     assert_eq!(
         hud.hit_test(200, 470),
         Some(HudHit::Widget("metal".to_owned()))
     );
     assert!(!hud.accepts_input("metal"));
-    // ...and with nothing selected the action buttons are off too, so a stray click on one
-    // does nothing at all.
+    // ...и без выбранного бойца кнопки действий тоже выключены, так что случайный клик по ним не делает вообще ничего.
     assert!(!hud.accepts_input("run_hot"));
     assert_eq!(hud.act("run_hot", WidgetEvent::Press), None);
 }
@@ -825,14 +793,14 @@ fn a_click_on_the_hud_is_reported_and_a_click_on_the_world_is_not() {
 #[test]
 fn the_panels_follow_their_own_anchors_when_the_window_grows() {
     let hud = hud();
-    // `PersonMonitor.txt` is `left_top` throughout: the stack never moves.
+    // `PersonMonitor.txt` — `left_top` целиком: стопка не двигается.
     assert_eq!(
         Hud::panel_offset(Hud::panel_link(&hud.monitors[0]), 1280, 720),
         (0, 0)
     );
-    // ...and the second monitor sits one panel height plus two pixels below the first.
+    // ...а второй монитор стоит на высоту панели плюс два пикселя ниже первого.
     assert_eq!(hud.monitor_offset(1), (0, 58));
-    // `MessageWindow.txt` is `right_bottom`.
+    // `MessageWindow.txt` — `right_bottom`.
     assert_eq!(
         Hud::panel_offset(Hud::panel_link(&hud.message_window), 1280, 720),
         (640, 240)
@@ -854,7 +822,7 @@ fn portrait_path_matches_the_three_shipped_suffixes() {
         "pictures/interface/portraits/Anna_dead.tga"
     );
     assert_eq!(portrait_path("", PortraitState::Normal), "");
-    // Codes must stay the same as the original's.
+    // Коды должны остаться теми же, что у оригинала.
     assert_eq!(PortraitState::Gray as i32, 0);
     assert_eq!(PortraitState::Normal as i32, 1);
     assert_eq!(PortraitState::Dead as i32, 2);
@@ -887,7 +855,7 @@ fn a_monitor_takes_the_portrait_of_the_body_it_shows() {
         other => panic!("expected Body::Static, got {other:?}"),
     }
 
-    // With Dead state the path changes.
+    // В состоянии Dead путь меняется.
     let row_dead = MonitorRow {
         portrait: PortraitState::Dead,
         ..row
@@ -906,12 +874,9 @@ fn a_monitor_takes_the_portrait_of_the_body_it_shows() {
     }
 }
 
-/// A monitor with no portrait must lose the PICTURE and keep the WIDGET.
+/// Монитор без портрета теряет КАРТИНКУ и сохраняет ВИДЖЕТ.
 ///
-/// The first version of this hid the widget, and the shipped-geometry test caught it:
-/// `icon`'s `16,11,50,45` is most of a `0,0,108,56` panel and `Screen::hit_test` skips an
-/// invisible widget, so a portrait-less monitor could not be clicked at all. The original never
-/// touches `icon`'s visibility either.
+/// Первая версия прятала виджет, и это поймал тест поставочной геометрии: `icon` с `16,11,50,45` занимает большую часть панели `0,0,108,56`, а `Screen::hit_test` пропускает невидимый виджет, так что монитор без портрета вообще нельзя было кликнуть. Оригинал видимость `icon` тоже не трогает.
 #[test]
 fn a_monitor_without_a_sys_name_clears_its_portrait_but_keeps_the_widget() {
     let mut hud = hud();
@@ -936,10 +901,10 @@ fn a_monitor_without_a_sys_name_clears_its_portrait_but_keeps_the_widget() {
         Body::Static(art) => assert!(art.images.is_empty(), "{:?}", art.images),
         other => panic!("expected Body::Static, got {other:?}"),
     }
-    // ...and it still answers a click, which is the whole reason the widget stays.
+    // ...и он по-прежнему отвечает на клик — в этом весь смысл того, что виджет остаётся.
     assert!(hud.monitors[0].hit_test(30, 25).is_some());
 
-    // Going from a portrait BACK to none clears it, rather than leaving the last one up.
+    // Возврат С портрета на отсутствие его очищает, а не оставляет последний висеть.
     let row_ok = MonitorRow {
         sys_name: "Anna".into(),
         ..row.clone()

@@ -2,9 +2,7 @@
 
 use super::*;
 
-/// One layer of the selection ring. Stateless beyond its parameters and its centre: the whole ring
-/// is a function of `(centre, now)`, which is why it needs no per-particle storage the way fire and
-/// smoke do.
+/// Один слой кольца выбора. Кроме параметров и центра состояния нет: всё кольцо — функция `(centre, now)`, поэтому по-частичного хранилища, как у огня и дыма, ему не нужно.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SelectionSystem {
     pub(super) params: SelectionParams,
@@ -17,17 +15,12 @@ impl SelectionSystem {
         Self { params, origin }
     }
 
-    /// Override the ring's radius. The original's `SetEffect` (slot 24, `sub_449A90`)
-    /// sizes the ring off the ENTITY — `max(0.5, 0.4·extent)` — rather than off the table row, so
-    /// a vehicle's ring is visibly larger than a person's and clears its hull. The table's
-    /// `Radius=0.5` is the person-sized floor; a caller that knows the owner's footprint calls
-    /// this after `from_def`.
+    /// Переопределяет радиус кольца. `SetEffect` оригинала (слот 24, `sub_449A90`) задаёт размер кольца по СУЩНОСТИ — `max(0.5, 0.4·extent)`, а не по строке таблицы, так что кольцо техники заметно больше, чем у человека, и обходит корпус. `Radius=0.5` таблицы — пол для размера человека; вызывающий, знающий габарит владельца, зовёт это после `from_def`.
     pub const fn set_radius(&mut self, radius: f32) {
         self.params.radius = radius;
     }
 
-    /// Move the ring — the original's ring is attached to the entity (slot 24), so it travels with
-    /// the body rather than being respawned at each new position.
+    /// Двигает кольцо: кольцо оригинала привязано к сущности (слот 24), поэтому едет с телом, а не пересоздаётся на каждой новой позиции.
     pub const fn set_origin(&mut self, origin: [f32; 3]) {
         self.origin = origin;
     }
@@ -43,8 +36,7 @@ impl SelectionSystem {
         if count == 0 || !now.is_finite() {
             return Vec::new();
         }
-        // `4*pi/N`: the dots go round TWICE, so index `i` and index `i + N/2` land on the same base
-        // angle and are told apart only by `AngDelta`. See the type's own doc -- this is the [ВЫВ].
+        // `4*pi/N`: точки обходят круг ДВАЖДЫ, так что индекс `i` и индекс `i + N/2` ложатся на один базовый угол и различаются только `AngDelta`. См. док типа — это [ВЫВ].
         let step = 2.0 * std::f32::consts::TAU / (count as f32);
         (0..count)
             .map(|index| {
@@ -54,25 +46,21 @@ impl SelectionSystem {
                 } else {
                     0.0
                 };
-                // `fmod((sinf(phase) * 0.37 + t) * AngVel, 2*pi)` -- the `sin` term is what keeps the
-                // dots from turning as one rigid wheel.
+                // `fmod((sinf(phase) * 0.37 + t) * AngVel, 2*pi)` — слагаемое `sin` не даёт точкам вращаться как одному жёсткому колесу.
                 let angle = (phase + delta + ((phase.sin() * 0.37 + now) * self.params.ang_vel))
                     .rem_euclid(std::f32::consts::TAU);
-                // `(int)(sinf(phase) * 55.0 + 200.0)` into all three channels -- grey, and the orange
-                // is the texture's.
+                // `(int)(sinf(phase) * 55.0 + 200.0)` во все три канала — серый, а оранжевый берётся из текстуры.
                 let level = ((angle.sin() * 55.0 + 200.0) as u32).min(255) as f32 / 255.0;
                 ParticleSprite {
                     position: [
                         self.origin[0] + angle.cos() * self.params.radius,
                         self.origin[1] + angle.sin() * self.params.radius,
-                        // The ring is HORIZONTAL: the rotation axis is `(0, 0, 1)` and the centre
-                        // sits half a unit above the body's own point.
+                        // Кольцо ГОРИЗОНТАЛЬНО: ось вращения `(0, 0, 1)`, а центр стоит на полметра выше собственной точки тела.
                         self.origin[2] + 0.5,
                     ],
                     size: self.params.small_size.max(self.params.large_size),
                     color: [level, level, level, 1.0],
-                    // A single sprite, not a 2x2 atlas: the shipped textures are 16x16 with one dot
-                    // in them ([ДАН] `ReadyEffects/Selection/selection.tga`).
+                    // Один спрайт, а не атлас 2×2: поставочные текстуры 16×16 с одной точкой ([ДАН] `ReadyEffects/Selection/selection.tga`).
                     uv: [0.0, 0.0, 1.0, 1.0],
                     orientation: SpriteOrientation::Billboard,
                 }
@@ -81,7 +69,7 @@ impl SelectionSystem {
     }
 }
 
-/// `FireEffect`, the only warm effect in the shipped set.
+/// `FireEffect` — единственный тёплый эффект в поставке.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FireSystem {
     pub(super) params: FireParams,
@@ -91,10 +79,9 @@ pub struct FireSystem {
 }
 
 impl FireSystem {
-    /// Creates and immediately populates the system, matching the original's `start()`: without
-    /// it the particles carry no UV rectangle at all.
+    /// Создаёт систему и сразу её наполняет, как `start()` оригинала: без этого у частиц вообще нет прямоугольника UV.
     ///
-    /// `density` is the engine's global effect-quality multiplier; `now` is the level clock.
+    /// `density` — глобальный множитель качества эффектов движка; `now` — часы уровня.
     #[must_use]
     pub fn new(params: FireParams, origin: [f32; 3], density: f32, seed: u32, now: f32) -> Self {
         let count = particle_count(50.0, density, 10.0);
@@ -105,8 +92,7 @@ impl FireSystem {
             rng: Rng::new(seed),
         };
         for _ in 0..count {
-            // `start()` spreads the initial lifetimes over almost the whole range (factor 0.01..1)
-            // so the system does not pulse in lockstep; a rebirth uses 0.3..1 instead.
+            // `start()` разбрасывает начальные времена жизни почти по всему диапазону (множитель 0.01..1), чтобы система не пульсировала синхронно; перерождение берёт 0.3..1.
             let uv = atlas_quadrant(&mut system.rng);
             let particle = system.spawn(now, 0.99, uv);
             system.particles.push(particle);
@@ -114,8 +100,7 @@ impl FireSystem {
         system
     }
 
-    /// `sub_4D7420`. `spread` is the original's `k`: the lifetime and upward speed come out as
-    /// `k*rand01 + (1-k)` times their parameter.
+    /// `sub_4D7420`. `spread` — `k` оригинала: время жизни и скорость вверх получаются как `k*rand01 + (1-k)` от своего параметра.
     pub(super) fn spawn(&mut self, now: f32, spread: f32, uv: [f32; 4]) -> Particle {
         let size_at_birth = self
             .params
@@ -134,7 +119,7 @@ impl FireSystem {
         }
     }
 
-    /// `sub_4D71E0`. Advances every particle to `now`, reborn in place when its life runs out.
+    /// `sub_4D71E0`. Продвигает каждую частицу до `now`, перерождая на месте, когда жизнь вышла.
     pub fn update(&mut self, now: f32) {
         for index in 0..self.particles.len() {
             let mut age = now - self.particles[index].birth;
@@ -147,21 +132,20 @@ impl FireSystem {
         }
     }
 
-    /// The sprites to draw, in buffer order -- the original does not sort, and its additive blend
-    /// makes order irrelevant.
+    /// Спрайты для рисования в порядке буфера: оригинал не сортирует, а его аддитивное смешивание делает порядок безразличным.
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         self.particles
             .iter()
             .map(|particle| {
                 let age = (now - particle.birth).max(0.0);
-                // Position: origin + v*age. Fire has no acceleration term at all.
+                // Позиция: origin + v*age. Ускорения у огня нет вовсе.
                 let position = [
                     particle.velocity[0].mul_add(age, self.origin[0]),
                     particle.velocity[1].mul_add(age, self.origin[1]),
                     particle.velocity[2].mul_add(age, self.origin[2]),
                 ];
-                // Brightness falls linearly from full to nothing over the particle's own life.
+                // Яркость линейно падает от полной до нуля за собственную жизнь частицы.
                 let fade = if particle.life > 0.0 {
                     ((particle.life - age) / particle.life).clamp(0.0, 1.0)
                 } else {
@@ -169,11 +153,9 @@ impl FireSystem {
                 };
                 ParticleSprite {
                     position,
-                    // The update rewrites size from the effect's fields every frame, so the
-                    // random birth size only ever survives one frame -- reproduced, not fixed.
+                    // Обновление переписывает размер из полей эффекта каждый кадр, так что случайный размер при рождении живёт лишь один кадр — воспроизведено, не исправлено.
                     size: self.params.size_range.mul_add(age, self.params.size_begin),
-                    // The one warm colour: R = a, G = 0.7a, B = 0.5a, alpha = a. The material is
-                    // `src_alpha one`, so this fades twice over and reads as a hot core.
+                    // Единственный тёплый цвет: R = a, G = 0.7a, B = 0.5a, alpha = a. Материал `src_alpha one`, так что гаснет дважды и читается как горячее ядро.
                     color: [fade, fade * 0.7, fade * 0.5, fade],
                     uv: particle.uv,
                     orientation: SpriteOrientation::Billboard,
@@ -195,7 +177,7 @@ impl FireSystem {
     }
 }
 
-/// `SmokeEffect` and `HeavySmokeEffect`.
+/// `SmokeEffect` и `HeavySmokeEffect`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SmokeSystem {
     pub(super) params: SmokeParams,
@@ -222,8 +204,7 @@ impl SmokeSystem {
         system
     }
 
-    /// `sub_4D4EA0` / `sub_4D4CA0`. The birth jitter is computed and stored exactly as the original
-    /// does, and is then overwritten by the first update -- see this module's header.
+    /// `sub_4D4EA0` / `sub_4D4CA0`. Разброс при рождении считается и сохраняется точно как у оригинала, а затем перезаписывается первым обновлением — см. заголовок модуля.
     pub(super) fn spawn(&mut self, now: f32, spread: f32, uv: [f32; 4]) -> Particle {
         let _jitter = [
             self.rng.signed_unit() * self.params.birth_range,
@@ -235,7 +216,7 @@ impl SmokeSystem {
             .size_rnd
             .mul_add(self.rng.unit(), self.params.size_begin);
         let angle = self.rng.angle();
-        // 0.8..1.0 of `Vel.x` -- and `Vel.y` really is never read.
+        // 0.8..1.0 от `Vel.x` — а `Vel.y` действительно не читается никогда.
         let radial = self.rng.unit().mul_add(0.2, 0.8) * self.params.velocity[0];
         let up = self.rng.unit().mul_add(spread, 1.0 - spread) * self.params.velocity[2];
         let life = self.rng.unit().mul_add(spread, 1.0 - spread) * self.params.life_time;
@@ -264,8 +245,7 @@ impl SmokeSystem {
             .map(|particle| {
                 let age = (now - particle.birth).max(0.0);
                 let half_square = 0.5 * age * age;
-                // Analytic ballistics: p0 + v*t + a*t^2/2, evaluated from the ORIGIN every frame,
-                // which is why the birth jitter never shows.
+                // Аналитическая баллистика: p0 + v*t + a*t^2/2, считается от НАЧАЛА каждый кадр, поэтому разброс при рождении не виден.
                 let position = [
                     self.params.acceleration[0].mul_add(
                         half_square,
@@ -296,7 +276,7 @@ impl SmokeSystem {
                         .params
                         .size_range
                         .mul_add(growth, self.params.size_begin),
-                    // Flat grey: every channel and the alpha carry the same value.
+                    // Ровный серый: каждый канал и альфа несут одно значение.
                     color: [fade, fade, fade, fade],
                     uv: particle.uv,
                     orientation: SpriteOrientation::Billboard,
@@ -311,7 +291,7 @@ impl SmokeSystem {
     }
 }
 
-/// One firefly: three angles turning at three rates, and the radius they share.
+/// Один светлячок: три угла, вращающиеся с тремя скоростями, и общий радиус.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Firefly {
     pub(super) angles: [f32; 3],
@@ -320,7 +300,7 @@ pub(super) struct Firefly {
     pub(super) size: f32,
 }
 
-/// `FlyEffect` -- `firefly`. No births, no deaths, no colour change.
+/// `FlyEffect` — `firefly`. Ни рождений, ни смертей, ни смены цвета.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlySystem {
     pub(super) origin: [f32; 3],
@@ -338,8 +318,7 @@ impl FlySystem {
                 let size = params.size_rnd.mul_add(rng.unit(), params.size);
                 let radius = params.radius_range.mul_add(rng.unit(), params.min_radius);
                 let angles = [rng.angle(), rng.angle(), rng.angle()];
-                // Each rate is its floor plus up to 2 rad/s, then given a random sign roughly half
-                // the time -- so a swarm turns both ways.
+                // Каждая скорость — её пол плюс до 2 рад/с, затем примерно в половине случаев случайный знак — рой вращается в обе стороны.
                 let rate = |floor: f32, rng: &mut Rng| {
                     let magnitude = (rng.unit() * 2.0) + floor;
                     if rng.next_u15() > 0x4000 {
@@ -368,8 +347,7 @@ impl FlySystem {
         }
     }
 
-    /// `sub_4D4740`. Integrates the three angles by the frame delta and wraps them, exactly as the
-    /// original's `fmodf(angle + rate*dt, 2*pi)` does.
+    /// `sub_4D4740`. Интегрирует три угла по дельте кадра и заворачивает, как `fmodf(angle + rate*dt, 2*pi)` оригинала.
     pub fn update(&mut self, now: f32) {
         let dt = now - self.last_update;
         self.last_update = now;
@@ -385,9 +363,7 @@ impl FlySystem {
         }
     }
 
-    /// The swarm. Note the radius is `R * sin(az)`, which is SIGNED: it passes through zero and
-    /// goes negative, so a firefly crosses the centre rather than orbiting it. That, plus the
-    /// additive material, is the whole of the "twinkle" -- the original never varies the colour.
+    /// Рой. Радиус — `R * sin(az)`, он ЗНАКОВЫЙ: проходит через ноль и уходит в минус, так что светлячок пересекает центр, а не облетает его. Вместе с аддитивным материалом это и есть всё «мерцание»: цвет оригинал не меняет никогда.
     #[must_use]
     pub fn sprites(&self) -> Vec<ParticleSprite> {
         self.flies
@@ -402,7 +378,7 @@ impl FlySystem {
                     ],
                     size: fly.size,
                     color: [1.0, 1.0, 1.0, 1.0],
-                    // Fireflies use the whole texture, not an atlas quadrant.
+                    // Светлячки используют всю текстуру, а не квадрант атласа.
                     uv: [0.0, 0.0, 1.0, 1.0],
                     orientation: SpriteOrientation::Billboard,
                 }
@@ -416,19 +392,9 @@ impl FlySystem {
     }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// KDR-48, шаг 3: классы боевых эффектов (`docs/audit/2026-09-09-kdr48-effect-classes-and-tech-
-// death.md` §2). Восемь новых законов движения + трассер-линия + декаль; все -- РАЗОВЫЕ эффекты,
-// в отличие от четырёх статических классов выше: у каждого есть `duration` (колонка `LifeTime`),
-// по исчерпании которого [`super::effects::ParticleEffect`] объявляет эффект законченным.
-//
-// Разбираются позиционно тем же правилом, что и старые классы: параметры таблицы ложатся на
-// фиксированные слоты ctor'а (слот `k` таблицы = поле `a5[7+k]` парсера `sub_4CAFC0` -- строка
-// материала занимает первые семь dword'ов).
-// ═══════════════════════════════════════════════════════════════════════════════════════════
+// Классы боевых эффектов: восемь законов движения + трассер-линия + декаль; все РАЗОВЫЕ, в отличие от четырёх статических классов выше: у каждого есть `duration` (колонка `LifeTime`), по исчерпании которой [`super::effects::ParticleEffect`] объявляет эффект законченным. Разбираются позиционно, как старые классы: параметры таблицы ложатся на фиксированные слоты ctor'а (слот `k` таблицы = поле `a5[7+k]` парсера `sub_4CAFC0`; строка материала занимает первые семь dword'ов).
 
-/// Одна баллистическая частица: `p(t) = origin + v*t + a*t²/2`, размер растёт линейно.
-/// В отличие от [`Particle`] выше несёт ускорение и не перерождается.
+/// Одна баллистическая частица: `p(t) = origin + v*t + a*t²/2`, размер растёт линейно. В отличие от [`Particle`] выше несёт ускорение и не перерождается.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Ballistic {
     pub(super) birth: f32,
@@ -441,26 +407,16 @@ pub(super) struct Ballistic {
     pub(super) uv: [f32; 4],
 }
 
-/// Сколько частиц заводит класс. `SparkleEffect`/`BombSparkles` называют точное `PartNum`
-/// ([ДИЗ] `sub_4D8520`/`sub_4DA210`: `v7 = a5[17]`, массив частиц ровно `v7` штук, density НЕ
-/// множит); `GrenadeEffect` и `ExplosionSmokeEffect` колонки `PartNum` не имеют и считают из
-/// глобального density: `a2*8.0 + 1.0` (`sub_4D8240`) и `a2*4.0 + 1.0` (`sub_4D7D00`).
+/// Сколько частиц заводит класс. `SparkleEffect`/`BombSparkles` называют точное `PartNum` ([ДИЗ] `sub_4D8520`/`sub_4DA210`: `v7 = a5[17]`, массив частиц ровно `v7` штук, density НЕ множит); у `GrenadeEffect` и `ExplosionSmokeEffect` колонки `PartNum` нет, и они считают из глобального density: `a2*8.0 + 1.0` (`sub_4D8240`) и `a2*4.0 + 1.0` (`sub_4D7D00`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SparkleCount {
     Fixed(f32),
     PerDensity { per: f32, base: f32 },
 }
 
-/// Параметры искрового класса. Колонки (`sub_4D8520`): `Vel Accel SizeBegin SizeRnd SizeRange
-/// LifeTime [PartNum] [bFull]` -- один и тот же набор у `SparkleEffect` (4), `BombSparkles` (3),
-/// `GrenadeEffect` (2) и `ExplosionSmokeEffect` (12); четыре ctor'а отличаются только тем, откуда
-/// берётся число частиц (см. [`SparkleCount`]) и z-сдвигом фабрики (+0.2 у `GrenadeEffect`,
-/// +0.8 у `ExplosionSmokeEffect` -- сдвиг делает [`super::effects::EffectManager`]).
+/// Параметры искрового класса. Колонки (`sub_4D8520`): `Vel Accel SizeBegin SizeRnd SizeRange LifeTime [PartNum] [bFull]` — один набор у `SparkleEffect` (4), `BombSparkles` (3), `GrenadeEffect` (2) и `ExplosionSmokeEffect` (12); четыре ctor'а различаются лишь тем, откуда берётся число частиц (см. [`SparkleCount`]), и z-сдвигом фабрики (+0.2 у `GrenadeEffect`, +0.8 у `ExplosionSmokeEffect` — сдвиг делает [`super::effects::EffectManager`]).
 ///
-/// ⚠️ [ВЫВ] Закон движения. Тела update'ов этих классов не прочитаны по байтам; порт честно
-/// следует СТРУКТУРЕ данных -- векторные `Vel`/`Accel` (`Vel=60, 60, 60` при `Accel=-8, -8, -10`
-/// в `hit_huge_g_explosion` -- это амплитуды разлёта и торможение, а не направления) -- и
-/// аналитическую баллистику, общую для всего семейства. `bFull` не читается вовсе: UNRESOLVED.
+/// [ВЫВ] Закон движения. Тела update'ов этих классов не прочитаны по байтам; порт следует СТРУКТУРЕ данных — векторные `Vel`/`Accel` (`Vel=60, 60, 60` при `Accel=-8, -8, -10` в `hit_huge_g_explosion` — амплитуды разлёта и торможение, а не направления) — и аналитической баллистике, общей для семейства. `bFull` не читается вовсе: не решено.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SparkleParams {
     pub velocity: [f32; 3],
@@ -486,14 +442,14 @@ impl SparkleParams {
     }
 }
 
-/// Искры, осколки и дымовой шар взрыва -- один закон для четырёх id (см. [`SparkleParams`]).
+/// Искры, осколки и дымовой шар взрыва — один закон для четырёх id (см. [`SparkleParams`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SparkleSystem {
     pub(super) params: SparkleParams,
     pub(super) origin: [f32; 3],
     pub(super) particles: Vec<Ballistic>,
     pub(super) rng: Rng,
-    /// Длительность эффекта = колонка `LifeTime` -- по её исчерпании эффект закончился.
+    /// Длительность эффекта = колонка `LifeTime`; по её исчерпании эффект закончен.
     pub(super) duration: f32,
 }
 
@@ -519,8 +475,7 @@ impl SparkleSystem {
         system
     }
 
-    /// [ВЫВ] разлёт: скорость каждой оси -- знаковый рандом на амплитуде колонки, ускорение --
-    /// точно колонка, жизнь -- доля `LifeTime` (тот же спред `k`, что у огня/дыма).
+    /// [ВЫВ] разлёт: скорость каждой оси — знаковый рандом на амплитуде колонки, ускорение — точно колонка, жизнь — доля `LifeTime` (тот же разброс `k`, что у огня/дыма).
     pub(super) fn spawn(&mut self, now: f32, spread: f32, uv: [f32; 4]) -> Ballistic {
         let velocity = [
             self.rng.signed_unit() * self.params.velocity[0],
@@ -568,8 +523,7 @@ impl SparkleSystem {
                             + particle.acceleration[2] * half_square,
                     ],
                     size: particle.size_at_birth + self.params.size_range * age,
-                    // [ВЫВ] серое затухание, как у дыма: искровые материалы аддитивные, так что
-                    // затухание читается как остывание.
+                    // [ВЫВ] серое затухание, как у дыма: искровые материалы аддитивные, так что затухание читается как остывание.
                     color: [fade, fade, fade, fade],
                     uv: particle.uv,
                     orientation: SpriteOrientation::Billboard,

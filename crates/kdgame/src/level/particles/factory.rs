@@ -3,13 +3,9 @@
 use super::*;
 
 impl ParticleSystem {
-    /// Whether [`Self::from_def`] models this effect class at all, without building anything.
+    /// Моделирует ли [`Self::from_def`] этот класс эффекта вообще, ничего не строя.
     ///
-    /// The effect table uses this to tell a particle row apart from the ~60 other classes in
-    /// `3DEffects.txt` before it has a placement to build one at. It is deliberately the class test
-    /// ALONE: a row of a modelled class whose parameters do not parse still counts as a particle
-    /// row, so [`Self::from_def`] returning `None` for it is reported as broken data rather than as
-    /// "not implemented".
+    /// Таблица эффектов по нему отличает строку частиц от ~60 других классов `3DEffects.txt` ещё до того, как есть размещение, где её строить. Это именно проверка ТОЛЬКО класса: строка моделируемого класса с непарсящимися параметрами всё равно считается строкой частиц, поэтому `None` от [`Self::from_def`] по ней сообщается как битые данные, а не «не реализовано».
     #[must_use]
     pub fn implements_class(class: &str) -> bool {
         matches!(
@@ -19,7 +15,7 @@ impl ParticleSystem {
                 | "HeavySmokeEffect"
                 | "FlyEffect"
                 | "SelectionEffect"
-                // Шаг 3: классы боевых эффектов.
+                // Классы боевых эффектов.
                 | "SparkleEffect"
                 | "BombSparkles"
                 | "GrenadeEffect"
@@ -35,49 +31,45 @@ impl ParticleSystem {
                 | "ShootSmokeEffect"
                 | "MeatEffect"
                 | "LineEffect"
-                // W3.1: хвост пули.
+                // Хвост пули.
                 | "TailEffect"
-                // W3.2/W3.3: свет-пятно и динамический свет трассера.
+                // Свет-пятно и динамический свет трассера.
                 | "ShineSpotEffect"
                 | "LineDLightEffect"
-                // W3.4: вращающееся пятно обычных выстрелов.
+                // Вращающееся пятно обычных выстрелов.
                 | "RotateSpotEffect"
-                // W3.8: искры взрывных трассеров.
+                // Искры взрывных трассеров.
                 | "SpangleEffect"
-                // W3.10: блик трассера.
+                // Блик трассера.
                 | "LensFlareEffect"
-                // W3.11: вращающееся пятно точечного декора.
+                // Вращающееся пятно точечного декора.
                 | "RotateSpotEffect2"
-                // W3.11: щит-вспышка попадания по щиту.
+                // Щит-вспышка попадания по щиту.
                 | "ShieldEffect"
-                // W3.11: шары электрической линии.
+                // Шары электрической линии.
                 | "LineBallEffect"
-                // W3.11: летающий цилиндр щита.
+                // Летающий цилиндр щита.
                 | "FlyCylinderEffect"
-                // W3.11: молния электровинтовки.
+                // Молния электровинтовки.
                 | "LightningEffect"
-                // W3.11: плазменный луч.
+                // Плазменный луч.
                 | "PlasmaBeamEffect"
-                // W3.11: направленный взрыв.
+                // Направленный взрыв.
                 | "DirectExplosion"
-                // W3.7: круговой хвост (колонки ≙ TailEffect).
+                // Круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
-                // W3.6: хвост гранаты по дуге (Tail + Gravitation).
+                // Хвост гранаты по дуге (Tail + Gravitation).
                 | "TailParabolaEffect"
-                // W3.5/W3.6: модельные трассеры (линейный и баллистический).
+                // Модельные трассеры (линейный и баллистический).
                 | "TracerLineModel"
                 | "TracerParabolaModel"
                 | "MarkEffect"
         )
     }
 
-    /// Builds the system an effect definition describes, or `None` when the class is not one of
-    /// the classes the port draws. An unsupported class stays unresolved and gets counted, rather
-    /// than being silently drawn as something it is not.
+    /// Строит систему, которую описывает определение эффекта, или `None`, когда класс не из тех, что рисует порт. Неподдерживаемый класс остаётся неразрешённым и считается, а не рисуется молча как нечто иное.
     ///
-    /// `to` — вторая точка для ДВУХТОЧЕЧНЫХ классов: `LineEffect` получает ОБЕ точки,
-    /// `DirectSparkles`/`ShootSmokeEffect` — нормализованную разность ([ДИЗ] `sub_49CE60` case 20).
-    /// Одноточечные вызовы передают `to == from`, что даёт нулевое направление.
+    /// `to` — вторая точка для ДВУХТОЧЕЧНЫХ классов: `LineEffect` получает ОБЕ точки, `DirectSparkles`/`ShootSmokeEffect` — нормализованную разность ([ДИЗ] `sub_49CE60` case 20). Одноточечные вызовы передают `to == from`, что даёт нулевое направление.
     #[must_use]
     pub fn from_def(
         def: &EffectDef,
@@ -121,14 +113,11 @@ impl ParticleSystem {
                 seed,
                 now,
             ))),
-            // ⛔ Density does NOT scale this one. Every other class multiplies `MaxPartNum` by the
-            // effects-quality global; the selection ring names an exact `PartNum` and is an
-            // interface marker, not scenery, so a low quality setting must not thin it out.
+            // Плотность это НЕ масштабирует. Все остальные классы умножают `MaxPartNum` на глобал качества эффектов; кольцо выбора называет точное `PartNum` и является маркером интерфейса, а не декорацией, поэтому низкое качество не должно его прореживать.
             "SelectionEffect" => Some(Self::Selection(SelectionSystem::new(
                 SelectionParams::from_def(def)?,
                 origin,
             ))),
-            // ─── KDR-48, шаг 3 ───
             // id 4 (SparkleEffect) и 3 (BombSparkles): точное `PartNum` из колонки 7.
             "SparkleEffect" | "BombSparkles" => Some(Self::Sparkle(SparkleSystem::new(
                 SparkleParams::from_def(def, SparkleCount::Fixed(def.param(6).unwrap_or(1.0)))?,
@@ -151,8 +140,7 @@ impl ParticleSystem {
                 seed,
                 now,
             ))),
-            // id 12 (ExplosionSmokeEffect): `density*4 + 1` частиц (`sub_4D7D00`), z+0.8 делает
-            // фабрика.
+            // id 12 (ExplosionSmokeEffect): `density*4 + 1` частиц (`sub_4D7D00`), z+0.8 делает фабрика.
             "ExplosionSmokeEffect" => Some(Self::Sparkle(SparkleSystem::new(
                 SparkleParams::from_def(
                     def,
@@ -203,8 +191,7 @@ impl ParticleSystem {
                 origin,
                 def.class == "MultiTexFlashEffect",
             ))),
-            // id 20: направление -- нормализованная разность точек, считает менеджер
-            // ([ДИЗ] `sub_49CE60` case 20).
+            // id 20: направление — нормализованная разность точек, считает менеджер ([ДИЗ] `sub_49CE60` case 20).
             "DirectSparkles" => Some(Self::DirectSparkles(DirectSparklesSystem::new(
                 direction,
                 def.param(0).unwrap_or(1.0).max(1.0) as u32,
@@ -214,9 +201,7 @@ impl ParticleSystem {
                 seed,
                 now,
             ))),
-            // id 26: фонтан, двухточечный ctor `sub_4EB700`. Индексы -- ЯЧЕЕЧНЫЕ (вектор
-            // занимает одну ячейку таблицы): 0 PartNum, 1 StartSize, 2 SlowSizeVel, 3 FastSizeVel,
-            // 4 SlowVel, 5 FastVel, 6 Accel, 7 LifeTime.
+            // id 26: фонтан, двухточечный ctor `sub_4EB700`. Индексы — ЯЧЕЕЧНЫЕ (вектор занимает одну ячейку таблицы): 0 PartNum, 1 StartSize, 2 SlowSizeVel, 3 FastSizeVel, 4 SlowVel, 5 FastVel, 6 Accel, 7 LifeTime.
             "ShootSmokeEffect" => Some(Self::ShootSmoke(ShootSmokeSystem::new(
                 def.param(0).unwrap_or(1.0).max(0.0) as u32,
                 def.param(1)?,
@@ -231,8 +216,7 @@ impl ParticleSystem {
                 seed,
                 now,
             ))),
-            // id 43: кровавый след. `direction` не читается -- у оригинала источники привязаны
-            // к костям тела, у порта один источник в точке спавна (см. тип).
+            // id 43: кровавый след. `direction` не читается: у оригинала источники привязаны к костям тела, у порта один источник в точке спавна (см. тип).
             "MeatEffect" => Some(Self::Meat(MeatSystem::new(
                 def.param(0)?,
                 def.param(1)?,
@@ -240,9 +224,7 @@ impl ParticleSystem {
                 def.param(3)?,
                 origin,
             ))),
-            // id 1: трассер между двумя точками -- ctor получает ОБЕ (`sub_49BF30`-семантика).
-            // birth = now: у оригинала штрих стартует первым апдейтом после спавна
-            // (`sub_4DEB20` пишет время в +84); здесь спавн и есть этот момент.
+            // id 1: трассер между двумя точками — ctor получает ОБЕ (семантика `sub_49BF30`). birth = now: у оригинала штрих стартует первым апдейтом после спавна (`sub_4DEB20` пишет время в +84); здесь спавн и есть этот момент.
             "LineEffect" => Some(Self::Line(LineSystem::new(
                 def.param(0)?,
                 def.param(1)?,
@@ -252,9 +234,7 @@ impl ParticleSystem {
                 to,
                 now,
             ))),
-            // W3.1 id 9: хвост пули -- двухточечный ctor `sub_4E4A10`. `now` и `density`
-            // не читаются: старт -- первый тик (слот 10), счёт затяжек -- `Frequency·полёт`
-            // без множителя качества.
+            // id 9: хвост пули — двухточечный ctor `sub_4E4A10`. `now` и `density` не читаются: старт — первый тик (слот 10), счёт затяжек — `Frequency·полёт` без множителя качества.
             "TailEffect" => Some(Self::Tail(TailSystem::new(
                 def.param(0)?,
                 def.param(1)?,
@@ -265,18 +245,14 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
-            // W3.2 id 7: свет-пятно -- двухточечный ctor `sub_4DF5B0` (базовый SpotEffect,
-            // vftable перезаписывает фабрика case 7). Колонки: `Size VelFactor`; `now`,
-            // `density` и `seed` не читаются -- класс без частиц и без случайности, кадр
-            // пятна детерминирован счётчиком тиков.
+            // id 7: свет-пятно — двухточечный ctor `sub_4DF5B0` (базовый SpotEffect, vftable перезаписывает фабрика case 7). Колонки: `Size VelFactor`; `now`, `density` и `seed` не читаются — класс без частиц и без случайности, кадр пятна детерминирован счётчиком тиков.
             "ShineSpotEffect" => Some(Self::ShineSpot(ShineSpotSystem::new(
                 def.param(0)?,
                 def.param(1)?,
                 origin,
                 to,
             ))),
-            // W3.3 id 25: динамический свет -- двухточечный ctor `sub_4EA3F0`; парсер
-            // case 25 пакует колонки `Radius R G B VelFactor` (цвет с верхним клампом 255).
+            // id 25: динамический свет — двухточечный ctor `sub_4EA3F0`; парсер case 25 пакует колонки `Radius R G B VelFactor` (цвет с верхним клампом 255).
             "LineDLightEffect" => Some(Self::LineDLight(LineDLightSystem::new(
                 def.param(0)?,
                 def.param(1)?,
@@ -286,10 +262,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // W3.4 id 11: вращающееся пятно -- ctor `sub_4DF240`; парсер case 11:
-            // `SizeFirst SizeLast SequenceNumber Radiuses_start&end VelFactor AngVel
-            // SequenceSize Delta Disp` (радиусы -- пара из одной ячейки, Disp -- байт;
-            // слот 10 жеребит множители кольца семенем системы).
+            // id 11: вращающееся пятно — ctor `sub_4DF240`; парсер case 11: `SizeFirst SizeLast SequenceNumber Radiuses_start&end VelFactor AngVel SequenceSize Delta Disp` (радиусы — пара из одной ячейки, Disp — байт; слот 10 жеребит множители кольца семенем системы).
             "RotateSpotEffect" => {
                 let radius_cell = def.params.get(3)?;
                 let mut values = radius_cell.split(',').map(|p| p.trim().parse::<f32>());
@@ -312,8 +285,7 @@ impl ParticleSystem {
                     seed,
                 )))
             }
-            // W3.8 id 8: искры -- ctor `sub_4E33D0`; колонки `Size VelFactor LifeTime`;
-            // счёт `(int)(30·density + 5)`.
+            // id 8: искры — ctor `sub_4E33D0`; колонки `Size VelFactor LifeTime`; счёт `(int)(30·density + 5)`.
             "SpangleEffect" => Some(Self::Spangle(SpangleSystem::new(
                 def.param(0)?,
                 def.param(1)?,
@@ -323,9 +295,7 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
-            // W3.5/W3.6 id 38/39: модель-трассер -- колонки материала несут skel/skin
-            // (`item.skel` / `what_is.skin`), параметры -- `VelFactor` (+ `Gravitation`
-            // у параболы). Меш -- [ВЫВ] (см. доку класса), семантика полная.
+            // id 38/39: модель-трассер — колонки материала несут skel/skin (`item.skel` / `what_is.skin`), параметры — `VelFactor` (+ `Gravitation` у параболы). Меш — [ВЫВ] (см. доку класса), семантика полная.
             "TracerLineModel" => Some(Self::ModelTracer(ModelTracerSystem::new(
                 &def.material,
                 &def.sound,
@@ -342,9 +312,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // W3.6 id 10: хвост гранаты -- колонки `SizeBegin SizeEnd VelFactor
-            // Gravitation LifeTime Frequency` (парсер case 10: case 9 + Gravitation);
-            // баллистическая дуга приходит в to.z к прилёту.
+            // id 10: хвост гранаты — колонки `SizeBegin SizeEnd VelFactor Gravitation LifeTime Frequency` (парсер case 10: case 9 + Gravitation); баллистическая дуга приходит в to.z к прилёту.
             "TailParabolaEffect" => Some(Self::Tail(TailSystem::new_parabola(
                 def.param(0)?,
                 def.param(1)?,
@@ -356,8 +324,7 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
-            // W3.7 id 28: круговой хвост -- колонки ТЕ ЖЕ пять (парсер case 28 ≙ case 9),
-            // ctor `sub_4E4A10` общий; фабрики пишут vtable `0x689BD0` -- драу дисками.
+            // id 28: круговой хвост — колонки ТЕ ЖЕ пять (парсер case 28 ≙ case 9), ctor `sub_4E4A10` общий; фабрики пишут vtable `0x689BD0` — рисуется дисками.
             "TailCircleEffect" => Some(Self::Tail(TailSystem::new_circle(
                 def.param(0)?,
                 def.param(1)?,
@@ -368,17 +335,14 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
-            // W3.10 id 17: блик -- ctor `sub_4E7180`; колонки `Size Distance VelFactor`
-            // (Distance экранного зеркала в мировую модель не входит -- [ВЫВ]).
+            // id 17: блик — ctor `sub_4E7180`; колонки `Size Distance VelFactor` (Distance экранного зеркала в мировую модель не входит — [ВЫВ]).
             "LensFlareEffect" => Some(Self::LensFlare(LensFlareSystem::new(
                 def.param(0)?,
                 def.param(2)?,
                 origin,
                 to,
             ))),
-            // W3.11 id 33: пятно декора -- ctor `sub_4DEEA0`; колонки `Size Number
-            // Radiuses AngVel Velocity LifeTime` (радиусы -- пара одной ячейки,
-            // Velocity -- вектор одной ячейки; полёта нет, точка дрейфует колонкой).
+            // id 33: пятно декора — ctor `sub_4DEEA0`; колонки `Size Number Radiuses AngVel Velocity LifeTime` (радиусы — пара одной ячейки, Velocity — вектор одной ячейки; полёта нет, точка дрейфует колонкой).
             "RotateSpotEffect2" => {
                 let radius_cell = def.params.get(2)?;
                 let mut values = radius_cell.split(',').map(|p| p.trim().parse::<f32>());
@@ -396,9 +360,7 @@ impl ParticleSystem {
                     origin,
                 )))
             }
-            // W3.11 id 40: щит-вспышка -- ctor `sub_4ED8A0`; колонки `PointsNum
-            // CirclesNum DX ParabolaFactor LifeTime`; ось купола -- вторая точка
-            // фабрики (GROUND/DESTRUCT передают пару).
+            // id 40: щит-вспышка — ctor `sub_4ED8A0`; колонки `PointsNum CirclesNum DX ParabolaFactor LifeTime`; ось купола — вторая точка фабрики (GROUND/DESTRUCT передают пару).
             "ShieldEffect" => Some(Self::Shield(ShieldSystem::new(
                 def.param(0).unwrap_or(1.0).max(1.0) as usize,
                 def.param(1).unwrap_or(1.0).max(1.0) as usize,
@@ -408,8 +370,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // W3.11 id 27: шары линии -- ctor `sub_4E3060`; колонки `Length Width
-            // PartLifeTime VelFactor`; счёт `(int)(density·40 + 4)`.
+            // id 27: шары линии — ctor `sub_4E3060`; колонки `Length Width PartLifeTime VelFactor`; счёт `(int)(density·40 + 4)`.
             "LineBallEffect" => Some(Self::LineBall(LineBallSystem::new(
                 def.param(0)?,
                 def.param(1)?,
@@ -420,9 +381,7 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
-            // W3.11 id 44: летающий цилиндр -- ctor `sub_4D2A50`; колонки
-            // `Radius Height MaxPartNum TailPartNum PartSize VelH VelAlpha
-            // PartDeltat Color`; счёт `(int)(density·MaxPartNum + 5)`.
+            // id 44: летающий цилиндр — ctor `sub_4D2A50`; колонки `Radius Height MaxPartNum TailPartNum PartSize VelH VelAlpha PartDeltat Color`; счёт `(int)(density·MaxPartNum + 5)`.
             "FlyCylinderEffect" => Some(Self::FlyCylinder(FlyCylinderSystem::new(
                 def.param(0)?,
                 def.param(1)?,
@@ -437,8 +396,7 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
-            // W3.11 id 37: молния -- ctor `sub_4DC780`; колонки `BranchNum
-            // SegmentLength Width LifeTime`; счёт сегментов (int)(dist/SegmentLength).
+            // id 37: молния — ctor `sub_4DC780`; колонки `BranchNum SegmentLength Width LifeTime`; счёт сегментов (int)(dist/SegmentLength).
             "LightningEffect" => Some(Self::Lightning(LightningSystem::new(
                 def.param(0).unwrap_or(1.0).max(1.0) as usize,
                 def.param(1)?,
@@ -448,8 +406,7 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
-            // W3.11 id 36: плазменный луч -- ctor `sub_4DCEE0`; колонки
-            // `WidthSource WidthTarget LifeTime`.
+            // id 36: плазменный луч — ctor `sub_4DCEE0`; колонки `WidthSource WidthTarget LifeTime`.
             "PlasmaBeamEffect" => Some(Self::PlasmaBeam(PlasmaBeamSystem::new(
                 def.param(0)?,
                 def.param(1)?,
@@ -457,9 +414,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // W3.11 id 35: направленный взрыв -- фабрика GROUND case 0x23 передаёт
-            // dir = normalize(цель − точка); колонки `PartNum Size SizeRnd VelDisp
-            // VelFactor Accel LifeTime` (векторы -- ячейками).
+            // id 35: направленный взрыв — фабрика GROUND case 0x23 передаёт dir = normalize(цель − точка); колонки `PartNum Size SizeRnd VelDisp VelFactor Accel LifeTime` (векторы — ячейками).
             "DirectExplosion" => Some(Self::DirectExplosion(DirectExplosionSystem::new(
                 def.param(0).unwrap_or(1.0).max(0.0) as usize,
                 def.param(1)?,
@@ -472,8 +427,7 @@ impl ParticleSystem {
                 direction,
                 seed,
             ))),
-            // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
-            // жизнь -- `params[3]` (опциональна).
+            // id 31: декаль. kind — СТРОКА-параметр `params[1]`, цвет — вектор `params[2]`, жизнь — `params[3]` (опциональна).
             "MarkEffect" => {
                 let kind_cell = def.params.get(1)?;
                 let kind = MarkKind::parse(kind_cell)?;

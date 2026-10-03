@@ -1,9 +1,8 @@
-//! `.mlf` bitmap fonts — the format every screen of the original's interface draws through.
+//! Растровые шрифты `.mlf` — формат, которым рисуется каждый экран интерфейса оригинала.
 //!
-//! Recon: notes `0x4B9E40` (the reader), `0x4B9580` (the pen) and `0x4B9B00` (the correction
-//! below). Ten font files ship; nine are `.mlf` and this module reads all nine.
+//! Разведка: `0x4B9E40` (читатель), `0x4B9580` (перо) и `0x4B9B00` (поправка ниже). Поставляется десять файлов шрифтов, девять из них `.mlf`, и модуль читает все девять.
 //!
-//! # The file
+//! Файл:
 //!
 //! ```text
 //! 0x00  u32       offset of the block, 24 on every shipped file
@@ -20,26 +19,11 @@
 //!          u8[width * height]    the atlas, ONE BYTE PER PIXEL, no header, no palette
 //! ```
 //!
-//! The tail length is not stored anywhere: the original just reads to the end. That it is exactly
-//! `width * height` is a MEASUREMENT over all nine shipped files, and it is what proves the pixel
-//! is one byte — see the corpus test.
+//! Длина хвоста нигде не хранится: оригинал просто читает до конца. Что она ровно `width * height`, — ЗАМЕР по всем девяти поставочным файлам, и он доказывает, что пиксель — один байт (корпусный тест).
 //!
-//! # Two things that would be guesses if they were not measured
+//! Две вещи, которые были бы догадками, если бы не измерение. (1) Байт — и цвет, и альфа: `sub_4B9B00` разворачивает каждый исходный байт как `*dst++ = 16843009 * b`, где `16843009` — `0x01010101`: байт ложится во все четыре канала 32-битной поверхности. Глиф белый, модулированный интенсивностью: собственного цвета у шрифта нет, и красит его тот, кто рисует. (2) Атлас НЕ хранится вверх ногами, хотя цикл `sub_4B9B00` заполняет поверхность назначения с последней строки вверх: прямоугольники глифов адресуют строки файла напрямую. Это считано с ДАННЫХ, не с псевдокода: `A` из `biggest.mlf` (прямоугольник `34,164,28,40`) прямо из файла рисует безупречную заглавную A, а перевёрнутая — шум. Первая версия разведки `0x4B9E40` утверждала обратное и была снята в тот же час — опровержение записано в разведке `0x4B9B00`.
 //!
-//! * **The byte is both the colour and the alpha.** `sub_4B9B00` expands each source byte with
-//!   `*dst++ = 16843009 * b`, and `16843009` is `0x01010101`: the byte lands in all four channels
-//!   of a 32-bit surface. So a glyph is white, modulated by intensity — the font carries no colour
-//!   of its own and whatever tints it does so at draw time.
-//! * **The atlas is NOT stored upside down**, even though the loop in `sub_4B9B00` fills its
-//!   destination surface from the last row upwards. The glyph rectangles address the file's rows
-//!   directly. Read off the DATA, not the pseudocode: taking `biggest.mlf`'s `A` (rect
-//!   `34,164,28,40`) straight out of the file draws a flawless capital A, and flipping it draws
-//!   noise. The first version of recon note `0x4B9E40` claimed the opposite and was withdrawn the
-//!   same hour — recon note `0x4B9B00` records the refutation.
-//!
-//! # The pen
-//!
-//! `sub_4B9580` draws one glyph and reports where the next one starts:
+//! Перо: `sub_4B9580` рисует один глиф и сообщает, где начинается следующий:
 //!
 //! ```text
 //! blit source = the glyph's whole rectangle
@@ -47,68 +31,58 @@
 //! next pen_x  = pen_x + a + b + c
 //! ```
 //!
-//! so the three metrics are (left bearing, ink width, right bearing) and their sum is the advance.
-//! On 2258 of the 2304 shipped glyphs that sum equals the rectangle's own width; the 46 that
-//! differ are authored spacing, not a misread table — the disassembly adds all three regardless.
+//! Три метрики — (левый отступ, ширина чернил, правый отступ), их сумма — продвижение. У 2258 из 2304 поставочных глифов сумма равна ширине прямоугольника; 46 различающихся — авторский интервал, а не неверно прочитанная таблица: дизассемблер складывает все три в любом случае. Перенос строки двигает на собственную высоту строки файла (`sub_4B9F50`: `y += *(this + 3)`).
 //!
-//! A line break advances by the file's own line height (`sub_4B9F50`: `y += *(this + 3)`).
-//!
-//! # What this module deliberately does not do
-//!
-//! Word wrapping and word spacing. `sub_4B9F50` draws a paragraph that is ALREADY laid out —
-//! lines of 28 bytes holding words of 12 — and inserts a `0x20` between words itself. Whoever
-//! builds that layout is `sub_48DB70`'s widget, which is the interface engine and not read yet.
-//! This module lays out a single line, which is what its one consumer needs.
+//! Чего модуль намеренно не делает: переноса слов и интервала между словами. `sub_4B9F50` рисует абзац, УЖЕ разложенный (строки по 28 байт со словами по 12), и сам вставляет `0x20` между словами; раскладывает виджет `sub_48DB70`, то есть движок интерфейса, и он пока не прочитан. Модуль раскладывает одну строку, чего и хватает его единственному потребителю.
 
 use mll_core::text::encode_cp1251;
 
-/// Glyphs in a `.mlf` table — the engine indexes it by CP1251 byte, so it is always 256.
+/// Глифов в таблице `.mlf` — движок индексирует её байтом CP1251, поэтому всегда 256.
 pub const GLYPHS: usize = 256;
 
-/// `sub_4B9E40` reads exactly this many bytes for the block, in one call.
+/// Столько байт `sub_4B9E40` читает на блок, одним вызовом.
 pub const BLOCK_LEN: usize = 0x1C10;
 
-/// The magic that follows the leading offset.
+/// Магия, следующая за ведущим смещением.
 pub const MAGIC: &[u8] = b"MiST land Font\0";
 
-/// One glyph: where it lives in the atlas and how far the pen moves over it.
+/// Один глиф: где он лежит в атласе и на сколько двигается перо над ним.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Glyph {
-    /// Atlas rectangle, from the `+8` table. In atlas pixels, origin top-left.
+    /// Прямоугольник в атласе из таблицы `+8`. В пикселях атласа, начало слева сверху.
     pub x: i32,
     pub y: i32,
     pub width: i32,
     pub height: i32,
-    /// `+4104`'s first int — the glyph is blitted at `pen + left`.
+    /// Первое целое из `+4104` — глиф блитится в `pen + left`.
     pub left: i32,
-    /// Its second.
+    /// Второе.
     pub ink: i32,
-    /// Its third.
+    /// Третье.
     pub right: i32,
 }
 
 impl Glyph {
-    /// How far the pen moves: `left + ink + right`, the sum `sub_4B9580` writes back through its
-    /// out-parameter (`v36 + *(this + 12*ch + 4120) + *(this + 12*ch + 4116)`).
+    /// На сколько двигается перо: `left + ink + right`, сумма, которую `sub_4B9580` возвращает через выходной параметр (`v36 + *(this + 12*ch + 4120) + *(this + 12*ch + 4116)`).
     #[must_use]
     pub fn advance(self) -> i32 {
         self.left + self.ink + self.right
     }
 }
 
-/// One loaded `.mlf`.
+/// Один загруженный `.mlf`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Font {
-    /// `+4` of the block, and the amount `sub_4B9F50` adds to `y` per line.
+    /// `+4` блока, и столько `sub_4B9F50` добавляет к `y` на строку.
     pub line_height: u32,
     pub glyphs: Vec<Glyph>,
     pub atlas_width: u32,
     pub atlas_height: u32,
-    /// `atlas_width * atlas_height` bytes, row-major from the TOP — see the module doc.
+    /// `atlas_width * atlas_height` байт, по строкам СВЕРХУ — см. док модуля.
     pub atlas: Vec<u8>,
 }
 
-/// Why a `.mlf` did not load.
+/// Почему `.mlf` не загрузился.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontError {
     pub file: String,
@@ -123,21 +97,20 @@ impl std::fmt::Display for FontError {
 
 impl std::error::Error for FontError {}
 
-/// One glyph, placed: where to read from the atlas and where to put it on screen.
+/// Один размещённый глиф: откуда читать из атласа и куда класть на экран.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlacedGlyph {
     pub glyph: Glyph,
-    /// Screen position of the glyph's own rectangle — `pen + left`, per `sub_4B9580`.
+    /// Экранная позиция собственного прямоугольника глифа — `pen + left`, по `sub_4B9580`.
     pub screen_x: i32,
     pub screen_y: i32,
 }
 
 impl Font {
-    /// ≙ `sub_4B9E40` (`0x4B9E40`): read a whole `.mlf`.
+    /// ≙ `sub_4B9E40` (`0x4B9E40`): читает весь `.mlf`.
     ///
     /// # Errors
-    /// Short file, wrong magic, a block that does not say `7184`, or an atlas whose declared size
-    /// does not match the bytes left in the file.
+    /// Короткий файл, неверная магия, блок, не говорящий `7184`, или атлас, чей заявленный размер не совпадает с оставшимися в файле байтами.
     pub fn parse(file: &str, bytes: &[u8]) -> Result<Font, FontError> {
         let fail = |reason: String| FontError {
             file: file.to_owned(),
@@ -209,14 +182,13 @@ impl Font {
         })
     }
 
-    /// The glyph a character maps to. `None` for a codepoint CP1251 cannot hold — the engine's
-    /// table is 256 entries indexed by BYTE, so there is nothing to fall back to.
+    /// Глиф, в который отображается символ. `None` для кодовой точки, которую CP1251 не вмещает: таблица движка — 256 записей, индексируемых БАЙТОМ, откатываться не на что.
     #[must_use]
     pub fn glyph(&self, c: char) -> Option<Glyph> {
         encode_cp1251(c).and_then(|byte| self.glyphs.get(byte as usize).copied())
     }
 
-    /// How wide one line comes out — the pen's total travel, `sub_4B9580`'s advance summed.
+    /// Сколько занимает строка по ширине — полный ход пера, сумма продвижений `sub_4B9580`.
     #[must_use]
     pub fn measure(&self, text: &str) -> i32 {
         text.chars()
@@ -225,9 +197,7 @@ impl Font {
             .sum()
     }
 
-    /// Lay one line out at `(x, y)`, dropping characters CP1251 has no byte for and glyphs with
-    /// nothing to draw. The pen advances over a dropped-because-blank glyph exactly as the
-    /// original's does — `sub_4B9580` writes its out-parameter on every call, blit or no blit.
+    /// Раскладывает одну строку в `(x, y)`, отбрасывая символы, для которых у CP1251 нет байта, и глифы, которым нечего рисовать. Перо над отброшенным-как-пустым глифом продвигается ровно как у оригинала: `sub_4B9580` пишет выходной параметр в каждом вызове, был блит или нет.
     pub fn layout_line(&self, text: &str, x: i32, y: i32) -> Vec<PlacedGlyph> {
         let mut pen = x;
         let mut placed = Vec::new();
@@ -252,7 +222,7 @@ impl Font {
 mod tests {
     use super::*;
 
-    /// A minimal well-formed file, built the way the reader expects to find one.
+    /// Минимальный корректный файл, собранный так, как читатель ожидает его найти.
     fn synthetic() -> Vec<u8> {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&24u32.to_le_bytes());
@@ -306,12 +276,12 @@ mod tests {
     #[test]
     fn the_pen_moves_by_the_sum_of_the_three_metrics_not_by_the_rectangle() {
         let font = Font::parse("synthetic.mlf", &synthetic()).expect("parse");
-        // 1 + 2 + 1 = 4, while the rectangle is 3 wide. `sub_4B9580` adds all three.
+        // 1 + 2 + 1 = 4, при ширине прямоугольника 3. `sub_4B9580` складывает все три.
         assert_eq!(font.glyphs[65].advance(), 4);
         assert_eq!(font.measure("AAA"), 12);
         let placed = font.layout_line("AA", 100, 50);
         assert_eq!(placed.len(), 2);
-        // Each glyph sits at pen + left, and the pen moved by the advance, not by the width.
+        // Каждый глиф стоит в pen + left, а перо сдвигается на продвижение, а не на ширину.
         assert_eq!((placed[0].screen_x, placed[0].screen_y), (101, 50));
         assert_eq!((placed[1].screen_x, placed[1].screen_y), (105, 50));
     }
@@ -319,9 +289,9 @@ mod tests {
     #[test]
     fn a_cyrillic_character_indexes_the_table_by_its_cp1251_byte() {
         let font = Font::parse("synthetic.mlf", &synthetic()).expect("parse");
-        // 'Д' is 0xC4 in CP1251, and the table is addressed by that byte -- not by U+0414.
+        // 'Д' — это 0xC4 в CP1251, и таблица адресуется этим байтом, а не U+0414.
         assert_eq!(font.glyph('Д'), Some(font.glyphs[0xC4]));
-        // A codepoint CP1251 cannot hold has no glyph at all, and the pen does not move over it.
+        // Кодовая точка, которую CP1251 не вмещает, глифа не имеет вовсе, и перо над ней не двигается.
         assert_eq!(font.glyph('中'), None);
         assert_eq!(font.measure("中"), 0);
     }
