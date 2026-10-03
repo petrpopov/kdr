@@ -64,7 +64,7 @@ pub struct SlotItem {
     pub rect: [i32; 4],
     /// The logical picture path — [`icon_path`], or [`WRONG_IMAGE`] when that answers `None`.
     pub icon: String,
-    /// ⭐ KDR-120: цифра-подпись количества на иконке — [`count_label`]'s answer, rebuilt with the
+    /// цифра-подпись количества на иконке — [`count_label`]'s answer, rebuilt with the
     /// layout every frame. Empty for every class the original's switch does not name.
     pub count: String,
 }
@@ -348,7 +348,7 @@ impl SlotLayout {
                 match landed {
                     Some(cell) => {
                         one_item_taken = true;
-                        // ⭐ sub_485260 (ветка `+44 == 1`): в one_item-слоте бокс предмета
+                        // sub_485260 (ветка `+44 == 1`): в one_item-слоте бокс предмета
                         // ЦЕНТРИРУЕТСЯ в прямоугольнике группы — SetPos((W − 10·cells_w)/2,
                         // (H − 10·cells_h)/2) — а не ставится в её угол. Пистолет 5×3 в
                         // «руках» 16×4 иначе уезжал на 55 px влево (живой баг владельца);
@@ -403,7 +403,7 @@ impl SlotLayout {
                 continue;
             }
             let (cell_x, cell_y) = Grid::pixel_to_cell(x, y, left, top, (0, 0));
-            // ⭐ sub_485260-хвост: у one_item-слота вид предмета ЦЕНТРИРОВАН в группе, а
+            // sub_485260-хвост: у one_item-слота вид предмета ЦЕНТРИРОВАН в группе, а
             // логическая клетка — (0,0); клик по видимой иконке обязан попадать в предмет,
             // поэтому one_item-предмет накрывает ВЕСЬ регион слота. Для Normal/Unlimited
             // проверка по rect эквивалентна клеточной (rect — те же клетки в пикселях).
@@ -473,7 +473,7 @@ pub fn item_rect(origin: (i32, i32), cell: Placed, footprint: (i32, i32)) -> [i3
     ]
 }
 
-/// ⭐ ≙ `sub_485260`, ветка one_item (`+44 == 1`): бокс предмета центрируется в
+/// ≙ `sub_485260`, ветка one_item (`+44 == 1`): бокс предмета центрируется в
 /// прямоугольнике СЛОТА — `SetPos((groupW − 10·w)/2, (groupH − 10·h)/2)` (усечение к нулю,
 /// как `idiv`). Возвращает готовый экранный прямоугольник от региона группы.
 pub fn one_item_rect(group_region: [i32; 4], footprint: (i32, i32)) -> [i32; 4] {
@@ -497,7 +497,7 @@ pub fn one_item_rect(group_region: [i32; 4], footprint: (i32, i32)) -> [i32; 4] 
 /// example (`amc4`) where `item_model` happens to resolve and `item_shader` happens not to. A
 /// whole-corpus measurement against the KDR overlay (not the stock `datavz` the old doc was read
 /// against) says the opposite: of 182 shipped items, `item_shader` resolves for 181 and
-/// ⭐ KDR-120: цифра-подпись количества на иконке предмета ≙ `sub_52C1F0` (`0x52C1F0`).
+/// цифра-подпись количества на иконке предмета ≙ `sub_52C1F0` (`0x52C1F0`).
 ///
 /// [ДИЗ] Вида предмета (`SEItemView::ctor sub_4834C0`) создаёт ДОЧЕРНИЙ `Text`-виджет `"text"`
 /// (`SEItemView+0x70`): шрифт `"oskar"`, цвет `56576`, прямоугольник — нижние 20 пикселей иконки,
@@ -540,7 +540,7 @@ pub fn count_label(item: &Carried) -> String {
 /// all, or when its `item_shader` cell is empty; a caller draws [`WRONG_IMAGE`] then.
 #[must_use]
 pub fn icon_path(item: &Carried, tables: &ItemTables) -> Option<String> {
-    // ⭐ KDR-93: у денег в ресурсах КДР есть своя иконка
+    // У денег в ресурсах КДР есть своя иконка
     // `Pictures/Interface/Inventory/equipment/money.tga` [ДАН] (рядом — родственная
     // `moneycase.tga`); строки `equipment/` в `kdgame.exe` нет — стем приходит из
     // ThingInfo, чьё построение для денег корпусом не прочитано, поэтому стем порта
@@ -549,7 +549,7 @@ pub fn icon_path(item: &Carried, tables: &ItemTables) -> Option<String> {
     if matches!(item, Carried::Money(_)) {
         return Some("pictures/interface/inventory/equipment/money.tga".to_owned());
     }
-    // ⭐ KDR-101: стем иконки ключа -- колонка `item_shader` ЕГО строки `equipment.txt`,
+    // Стем иконки ключа -- колонка `item_shader` ЕГО строки `equipment.txt`,
     // не имя ключа. У оригинала путь вида строится из строки записи ThingInfo
     // (`SEItemView`, [аннотация 0x4834C0]: путь получает строку записи -- то, что вернул
     // `sub_537FC0` = запись+0x40 [ДИЗ 0x537FC0: `return this + 64`], заполненную
@@ -587,11 +587,9 @@ pub fn icon_path(item: &Carried, tables: &ItemTables) -> Option<String> {
     Some(format!("pictures/interface/inventory/{stem}.tga"))
 }
 
-// ---------------------------------------------------------------------------------------------
-// ⭐ Блок F: подсветка «патрон подходит стволу»
-// ---------------------------------------------------------------------------------------------
+// Блок F: подсветка «патрон подходит стволу»
 
-/// ⭐ Блок F: какой из ЧЕТЫРЁХ готовых растров иконки показан.
+/// Блок F: какой из ЧЕТЫРЁХ готовых растров иконки показан.
 ///
 /// У объекта вида предмета четыре текстуры, построенные ОДИН раз при его создании
 /// (`0x484A70`/`0x484B50`/`0x484C30` — синтез, [`crate::level::ui::tint_icon_variant`]);
@@ -718,7 +716,7 @@ pub fn ammo_fits(a: &Carried, b: &Carried, tables: &ItemTables) -> bool {
     slots::ammo_fits_weapon(a_kind, a_caliber, b_kind, b_caliber)
 }
 
-/// ⭐ `sub_486360` (`0x486360`) — какой из четырёх растров показать для `item`.
+/// `sub_486360` (`0x486360`) — какой из четырёх растров показать для `item`.
 ///
 /// ПОРЯДОК ОБЯЗАТЕЛЕН и доказан исполнением байтов
 /// (`crates/kdgame/oracle/gold/icon_variant_index.tsv`): функция обнуляет индекс, затем
@@ -757,7 +755,7 @@ pub fn icon_variant(
 /// Сравнение СТРОГОЕ (`ja`), поэтому ровно две секунды ещё не считаются.
 pub const HIGHLIGHT_HOVER_SECONDS: f32 = 2.0;
 
-/// ⭐ Блок F: «над чем висит курсор и как давно» — вход подсветки, которая пересчитывается
+/// Блок F: «над чем висит курсор и как давно» — вход подсветки, которая пересчитывается
 /// СОБЫТИЯМИ, а не каждым кадром.
 ///
 /// События ровно три, и все три у оригинала: курсор провисел над предметом дольше
@@ -825,7 +823,7 @@ mod tests {
         );
     }
 
-    /// ⭐ KDR-93: у денег в ресурсах КДР есть собственная иконка -- полка окна банкомата
+    /// У денег в ресурсах КДР есть собственная иконка -- полка окна банкомата
     /// рисует её, а не теряет предмет.
     #[test]
     fn money_icons_from_the_shipped_equipment_picture() {
@@ -836,7 +834,7 @@ mod tests {
         );
     }
 
-    /// ⭐ KDR-101: стем иконки ключа -- колонка `item_shader` ЕГО строки `equipment.txt`.
+    /// Стем иконки ключа -- колонка `item_shader` ЕГО строки `equipment.txt`.
     /// [ДАН] ключи делят иконки: `activity_key_1`/`activity_key_2` несут
     /// `equipment/crystall_key_1`, `gann_key`/`troy_key`/`cybercenter_pass` --
     /// `equipment/keylock`; имя ключа и стем совпадают только иногда (`picklock`).
@@ -940,7 +938,7 @@ mod tests {
         );
     }
 
-    /// ⭐ Блок A: [`CellMemory`]'s own contract -- запись, чтение, гашение, `Fill`. Точные
+    /// Блок A: [`CellMemory`]'s own contract -- запись, чтение, гашение, `Fill`. Точные
     /// значения, обе стороны каждой границы (есть запись / нет записи), и отвергнутая гипотеза
     /// `assert_ne!`: ключ -- ПАРА, а не слот.
     #[test]
@@ -984,7 +982,7 @@ mod tests {
         assert_eq!(memory.cell(3, 9), None);
     }
 
-    /// ⭐ Блок F: два ствола и два патрона к ним, чтобы проверять [`icon_variant`] на настоящей
+    /// Блок F: два ствола и два патрона к ним, чтобы проверять [`icon_variant`] на настоящей
     /// паре калибров, а не на выдуманной.
     fn caliber_tables() -> ItemTables {
         let mut tables = ItemTables::default();
@@ -1079,7 +1077,7 @@ mod tests {
         );
     }
 
-    /// ⭐ Порядок `sub_486360`: `_grayed` (бит `0x04`) перебивает `_hl` (бит `0x02`), а не
+    /// Порядок `sub_486360`: `_grayed` (бит `0x04`) перебивает `_hl` (бит `0x02`), а не
     /// наоборот. Отвергнутая гипотеза проверена явно.
     #[test]
     fn icon_variant_lets_grayed_win_over_highlight() {

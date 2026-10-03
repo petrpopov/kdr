@@ -1,4 +1,4 @@
-//! M6.5 tail: what a body's belongings do when the body dies -- `HumanDeathStrategy`'s slot 3
+//! tail: what a body's belongings do when the body dies -- `HumanDeathStrategy`'s slot 3
 //! (`sub_582180`), and the slot bookkeeping it drives.
 //!
 //! [`super::health::Health::is_dead`] answers WHETHER a body is dead. This module answers what
@@ -308,7 +308,7 @@ impl std::fmt::Display for GroupFull {
 /// Generic over the item, because nothing here reads one. The original's passes are pure slot
 /// bookkeeping -- what an item IS only ever matters to the type mask, which this module does not
 /// model (see the module doc).
-/// ⭐ KDR-147 P9 волна 2: serde — склад тела едет в сейве целиком (проект
+/// Serde — склад тела едет в сейве целиком (проект
 /// `2026-09-20-saves-design.md` §2.3); generic-вывод требует `T: Serialize`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inventory<T> {
@@ -436,7 +436,7 @@ impl<T> Inventory<T> {
 
     /// Walk every occupied slot OUTSIDE `group`, in index order.
     ///
-    /// ⭐ **KDR-147 (баг 1, живой прогон 17.09).** What the bring tract's Finder/Taker scan reads.
+    /// **(баг 1, живой прогон 17.09).** What the bring tract's Finder/Taker scan reads.
     /// A thing in its socket is part of the body, not a carried thing: the group-6 sockets are
     /// "destroyed with the body rather than dropped" ([`strip_on_death`]), and the game has no
     /// verb to take an implant out. The port therefore narrows the scan to the loose slots --
@@ -484,7 +484,7 @@ pub fn strip_on_death<T>(inventory: &mut Inventory<T>) -> Spoils<T> {
     Spoils { destroyed, dropped }
 }
 
-/// ⭐ **`R4c`: КТО решает, уходит ли запись сущности, когда тело гибнет.**
+/// **`R4c`: КТО решает, уходит ли запись сущности, когда тело гибнет.**
 ///
 /// ⛔ Правило не «всегда удалять», а **«спросить стратегию гибели»**.
 /// `[ДИЗ 0x518C04..0x518C16]` — `sub_518BC0` («сущность выбывает») берёт объект по полю
@@ -506,7 +506,6 @@ pub fn strip_on_death<T>(inventory: &mut Inventory<T>) -> Spoils<T> {
 /// # Четыре стратегии и их ответы
 ///
 /// Слоты 3 всех четырёх таблиц прочитаны до `ret`
-/// (`docs/audit/2026-08-23-registry-04-death.md` §6.1):
 ///
 /// | стратегия | слот 3 | ответ | доказательство |
 /// |---|---|---|---|
@@ -529,7 +528,7 @@ pub fn strip_on_death<T>(inventory: &mut Inventory<T>) -> Spoils<T> {
 /// ([`super::spawn_runtime::entity_word_for`]), поэтому и здесь стратегия берётся от секции
 /// расстановки: [`super::spawn_runtime::death_strategy_for`].
 ///
-/// ⭐ **`R4e`: соответствие «фабрика → стратегия» снято дизассемблером у ВСЕХ ТРЁХ.**
+/// **`R4e`: соответствие «фабрика → стратегия» снято дизассемблером у ВСЕХ ТРЁХ.**
 /// `[ДИЗ 0x514F03: push 0]` человек (`sub_514E90`), `[ДИЗ 0x5156F2: push 1]` торговец
 /// (`sub_5156A0`), `[ДИЗ 0x515864: push 2]` техника (`sub_5157D0`) — и у каждого следом
 /// `call 0x5806C0`. Сама фабрика — таблица переходов: `[ДИЗ 0x5806C6: cmp eax, 3]`,
@@ -551,7 +550,6 @@ pub fn strip_on_death<T>(inventory: &mut Inventory<T>) -> Spoils<T> {
 /// назначения; проверять надо по данным уровней» (§Сомнения 5). Выбрать писателя здесь значило бы
 /// решить за разведку (запрет 2 регламента), поэтому порт стратегию заводит, ответ её переносит,
 /// а раздаёт её только шов проверок. Расхождение записано в
-/// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DeathStrategy {
     /// `StrategyDetail::HumanDeathStrategy`, таблица `0x694764`.
@@ -597,7 +595,7 @@ pub const fn corpse_fate(entity_flags: u32) -> CorpseFate {
     }
 }
 
-/// ⭐ **`R4b`: у трупа появляется свой дом, потому что запись сущности его не переживёт.**
+/// **`R4b`: у трупа появляется свой дом, потому что запись сущности его не переживёт.**
 ///
 /// `[ДИЗ 0x518C5B..0x518C63]` на пути смерти между `push dword [esi+0x1c]` и `call 0x51f590` нет
 /// НИ ОДНОЙ инструкции: узел показа со сцены не снимается. У двух других путей удаления
@@ -611,7 +609,6 @@ pub const fn corpse_fate(entity_flags: u32) -> CorpseFate {
 /// ⇒ **труп у оригинала — не сущность, а осиротевший узел показа**: сама сущность уничтожена
 /// (`sub_51F590` обнуляет слот и зовёт удаляющий деструктор), а объект показа остаётся жить в
 /// складе сцены сам по себе, застыв на движении смерти. Разбор целиком —
-/// `docs/audit/2026-08-23-registry-04-death.md` §3.2.
 ///
 /// # Что дом несёт, и почему ровно это
 ///
@@ -784,7 +781,7 @@ pub struct GroundItem<T> {
 /// A vector with holes rather than a compacting list: removing an item leaves its entry free, and
 /// the next drop REUSES the earliest free entry before the vector is allowed to grow. That is what
 /// makes the returned index meaningful, and the original writes it back into the item itself.
-/// ⭐ KDR-147 P9 волна 2: serde — разбросанное по полу (дроп с трупа/с рук) едет в сейве
+/// Serde — разбросанное по полу (дроп с трупа/с рук) едет в сейве
 /// целиком, ВМЕСТЕ С ДЫРКАМИ: записи с `None` держат индексы повторных дропов (`add`
 /// переиспользует ближайшую дырку — lossy-восстановление сдвинуло бы индексы).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1154,7 +1151,7 @@ mod tests {
         assert_eq!(inventory.slot_count(), FIXED_SLOTS);
     }
 
-    /// ⭐ **`R4c`: ответ стратегии гибели — ЛОГИЧЕСКИЙ, а не правило.**
+    /// **`R4c`: ответ стратегии гибели — ЛОГИЧЕСКИЙ, а не правило.**
     ///
     /// Красная и на «всегда удалять» (тогда `FeralCar` отвечает `true`), и на «никогда не
     /// удалять» (тогда три остальные отвечают `false`). Обе мутации ловятся здесь, а не только на
@@ -1356,7 +1353,7 @@ mod tests {
         assert_eq!(rng.next_f32(), mirror.next_f32());
     }
 
-    /// ⭐ `R4b`: труп ложится в дом со своим прежним номером, и номер этот — память, а не ключ.
+    /// `R4b`: труп ложится в дом со своим прежним номером, и номер этот — память, а не ключ.
     #[test]
     fn a_corpse_remembers_the_number_it_had_while_alive() {
         let mut corpses: Corpses<&str> = Corpses::new();
@@ -1372,7 +1369,7 @@ mod tests {
         assert_eq!(laid, vec![(7, "hacker"), (3, "gaper")]);
     }
 
-    /// ⭐ `R4b`, тест 4: труп ПЕРЕЖИВАЕТ выдачу его прежнего номера новому телу.
+    /// `R4b`, тест 4: труп ПЕРЕЖИВАЕТ выдачу его прежнего номера новому телу.
     ///
     /// Реализация, которая держала бы дом отображением «номер → труп», здесь красная двумя
     /// способами: второй труп под номером `7` затёр бы первого, а живое тело, получившее `7`,

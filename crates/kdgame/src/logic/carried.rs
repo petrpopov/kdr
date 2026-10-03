@@ -1,4 +1,4 @@
-//! M7.8: what a body actually CARRIES at runtime -- an owning mirror of
+//! What a body actually CARRIES at runtime -- an owning mirror of
 //! [`super::inventory::ItemInstance`].
 //!
 //! [`super::loadout::equip`] resolves a spawn row's seven name columns into
@@ -25,7 +25,7 @@ use super::loadout::Loadout;
 use super::slots;
 use super::things::InfoCategory;
 
-/// ⭐ Класс предмета — `*(ThingInfo + 0x14)`, геттер `sub_4FB390` (`0x4FB390`:
+/// Класс предмета — `*(ThingInfo + 0x14)`, геттер `sub_4FB390` (`0x4FB390`:
 /// `mov eax,[ecx+0x14]; ret`), и МАСКИ, которыми его спрашивают.
 ///
 /// Класс однобитный, битов ровно одиннадцать, и все одиннадцать сняты дизассемблером с
@@ -91,7 +91,7 @@ pub mod class {
 ///
 /// Mirrors [`ItemInstance`] variant for variant; where that holds `&'a XInfo`, this holds the
 /// record's own `sys_name`.
-/// ⭐ KDR-147 P9 волна 2: serde — предмет едет в сейве как имя записи + состояние
+/// Serde — предмет едет в сейве как имя записи + состояние
 /// (обойма/заряд/количество), проект `2026-09-20-saves-design.md` §2.3.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Carried {
@@ -336,7 +336,7 @@ impl Carried {
         }
     }
 
-    /// ⭐ Класс этого предмета — то, что вернул бы `sub_4FB390` для его `ThingInfo`.
+    /// Класс этого предмета — то, что вернул бы `sub_4FB390` для его `ThingInfo`.
     ///
     /// Соответствие «вариант [`Carried`] → бит» прямое, потому что варианты порта и подклассы
     /// `*Info` оригинала — один и тот же список: одиннадцать классов [`class`] против
@@ -371,7 +371,7 @@ impl Carried {
     }
 }
 
-/// ⭐ ≙ `sub_52D0E0(вещь, 3)` — «эту вещь можно ДЕРЖАТЬ В РУКАХ», предикат, который решает, что
+/// ≙ `sub_52D0E0(вещь, 3)` — «эту вещь можно ДЕРЖАТЬ В РУКАХ», предикат, который решает, что
 /// участвует в переборе быстрого доступа.
 ///
 /// Белый список группы 3 — шесть сравнений подряд по `0x52D12D` [ДИЗ]:
@@ -674,7 +674,7 @@ pub fn reload_blocker(
 /// as `capacity` would refuse one that may be empty. No shipped `item_sets.txt` row spells a weapon
 /// that way (89 of the 92 weapon calls give all three arguments, the rest give only the name).
 ///
-/// ⭐ 2026-08-14: the weapon is named by SLOT instead of being looked for in the hands. Step 1 of
+/// The weapon is named by SLOT instead of being looked for in the hands. Step 1 of
 /// the original is `sub_516A10(storage, 1)` — the ACTIVE item filtered by the weapon class, which
 /// is the hands only while the quick-access flag is down
 /// ([`crate::level::scene::GameScene::active_item_slot`]). A slot holding anything but a weapon, or
@@ -729,7 +729,7 @@ pub fn can_reload(inventory: &Inventory<Carried>, tables: &ItemTables, slot: usi
 /// table no longer carries, holds an untracked magazine, or nothing compatible is there to draw
 /// from.
 ///
-/// ⭐ 2026-08-14: `weapon_slot` is the ACTIVE item's slot ([`can_reload`]'s own note), not a hands
+/// `weapon_slot` is the ACTIVE item's slot ([`can_reload`]'s own note), not a hands
 /// scan.
 pub fn reload(
     inventory: &mut Inventory<Carried>,
@@ -908,7 +908,7 @@ pub fn medikit_slot(inventory: &Inventory<Carried>) -> Option<(usize, Option<i32
         })
 }
 
-/// KDR-147/D6, аудит §2.4 (`docs/audit/2026-09-12-ai-inventory-finish.md`):
+/// Аудит §2.4:
 /// `sub_516A10(info, 32)` — АКТИВНЫЙ предмет по маске 32, как `(slot, заряд)`.
 ///
 /// Ветка быстрого доступа (`+72 == 1`, курсор `UsualFastAccessStrategy`) у порта не
@@ -1473,7 +1473,7 @@ mod tests {
         assert_eq!(carried.sys_name(), None);
     }
 
-    /// ⭐ 2026-08-14: the reload names its weapon by SLOT, so the gun the quick-access cursor is
+    /// The reload names its weapon by SLOT, so the gun the quick-access cursor is
     /// on reloads even when it is in the BACKPACK — `sub_566AD0` opens with
     /// `sub_516A10(storage, 1)`, the active item, not with a scan of the hands.
     #[test]
@@ -1513,11 +1513,11 @@ mod tests {
         assert_eq!(reload(&mut inventory, &tables, 3), None, "nothing in hand");
     }
 
-    /// ⭐ 2026-08-14: the eleven classes, each pinned to its EXACT value.
+    /// The eleven classes, each pinned to its EXACT value.
     ///
     /// Not "distinct" and not "a power of two": the numbers themselves, because a mask is a
     /// bitwise AND and a permuted table would still be one-to-one. The bits are the disassembled
-    /// `push <imm>` of each `*Info` constructor (`docs/audit/recon-fast-access-mask.md` §2).
+    /// `push <imm>` of each `*Info` constructor.
     #[test]
     fn every_carried_variant_reports_its_own_class_bit() {
         let cases: [(Carried, i32); 12] = [
@@ -1588,7 +1588,7 @@ mod tests {
         assert!(!cases[10].0.matches_class(class::THROWN));
     }
 
-    /// ⭐ 2026-08-14 ≙ `sub_52D0E0` case 3: six classes fit in the hands and five do not.
+    /// 2026-08-14 ≙ `sub_52D0E0` case 3: six classes fit in the hands and five do not.
     ///
     /// The five refusals are the whole point -- they are what keeps cartridges, keys, armour,
     /// implants and money out of the quick-access ring.
@@ -1738,14 +1738,12 @@ mod tests {
         assert_eq!(spend_rounds(&mut inv, 999, 1), None);
     }
 
-    // ---------------------------------------------------------------------------------------
     // Reload -- `sub_566AD0` (the predicate) and `sub_568A90` (the action).
     //
     // The fixtures are the SHIPPED numbers, so every expected value below comes from
     // `Scripts/Logic/*.txt` rather than from this port: `du` is a 0.4 pistol whose magazine holds
     // 5 (`basic_quality`), `standart_shell` is a 0.4 cartridge that stacks 30 to the box, and
     // `standart_police_shell` is the 0.6 cartridge no 0.4 weapon can take.
-    // ---------------------------------------------------------------------------------------
 
     fn gun(sys_name: &str, caliber: f32, capacity: i32, mp_to_reload: i32) -> WeaponInfo {
         let mut weapon = weapon_info(sys_name, 0);
@@ -2117,7 +2115,7 @@ mod tests {
         assert!(reload(&mut no_magazine, &tables, 3).is_some());
     }
 
-    /// ⭐ Живой баг «трофейный ствол с чужим пустым журналом»: `du` (0.4) с журналом
+    /// Живой баг «трофейный ствол с чужим пустым журналом»: `du` (0.4) с журналом
     /// `standart_police_shell` (0.6, пустой) и стопка 0.4 в рюкзаке. `can_reload` отвечал
     /// голым `false` — E молчал; `reload_blocker` называет ForeignMagazine и подсказку
     /// «сначала разряди». Разрядка развязывает узел: пустой журнал сменяется стопкой.

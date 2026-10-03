@@ -122,7 +122,7 @@
 //! [`mp_per_hex`] and `level::scene` of [`route_cost`]/[`set_gait`]/[`set_stance`]; the rest waits
 //! for whichever milestone adds live facing state. [`Gait::Run`] LEFT this list in M5.8 (see
 //! [`set_gait`]) and [`Stance::Crouch`]/[`stance_change_cost`]/[`can_crouch`] in M5.9 (see
-//! [`set_stance`]). ⭐ [`Stance::GuardStand`] LEFT it in `R7`: живое поле `GraphHuman+52` у порта
+//! [`set_stance`]). [`Stance::GuardStand`] LEFT it in `R7`: живое поле `GraphHuman+52` у порта
 //! теперь есть (`crate::level::scene::PopulationPlacement::alert`), а пишет его пересчёт боевой
 //! стойки последним шагом загрузки уровня
 //! (`crate::level::scene::GameScene::recompute_alert_stances`).
@@ -323,7 +323,7 @@ fn worn_armor_suit<'a>(name: &str, items: &'a ItemTables, sets: &ItemSets) -> Op
 ///   clip-count term alone would let it run, and the class term is what keeps this port and
 ///   `sub_514A70` agreeing. `police_dept` record 42 (`bik14`, `white_wolf_normal`) is a real
 ///   shipped body that exercises exactly this.
-/// * `big_rat.txt`'s `Guard Stand` block blanks only `Rocket`, for the same reason. ⭐ `R7`: живая
+/// * `big_rat.txt`'s `Guard Stand` block blanks only `Rocket`, for the same reason. `R7`: живая
 ///   поза `GuardStand` появилась (`crate::level::scene::GameScene::recompute_alert_stances`), так
 ///   что этот случай перестал быть недостижимым.
 /// * `mortimer.txt`'s `Sit` block, whose `Run` row is filled ONLY under `Grenade` — live since
@@ -338,7 +338,6 @@ fn worn_armor_suit<'a>(name: &str, items: &'a ItemTables, sets: &ItemSets) -> Op
 /// the other nine do. All nine of the rest have an equally blank `Walk` row: they are decorative
 /// bodies (an armchair, a bar drinker, a sleeper, a stripper) that never walk anywhere, which is
 /// why this divergence is unobservable rather than merely rare — see
-/// `oracle/KNOWN_DIVERGENCES.md`.
 ///
 /// # Measured over the whole shipped corpus (`tests/logic_movepoints.rs`)
 ///
@@ -349,7 +348,7 @@ fn worn_armor_suit<'a>(name: &str, items: &'a ItemTables, sets: &ItemSets) -> Op
 /// **Those 6 are refused twice over**: every scuba-wearing body shipped is a `spacemarine`, whose
 /// species `space.txt` has no `Simple Stand` `Run` clip in ANY column. So the scuba term changes no
 /// verdict on real data at all — deleting it fails only this module's own unit tests, never the
-/// corpus gate (verified by mutation, M5.8). It stays because `sub_514A70` tests it FIRST and
+/// corpus gate (verified by mutation). It stays because `sub_514A70` tests it FIRST and
 /// because `canCrouch` (`sub_514AF0`) is nothing but that same test.
 #[must_use]
 pub fn can_run(wears_scuba: bool, class: WeaponClass, run_clip_count: usize) -> bool {
@@ -396,7 +395,7 @@ pub struct GaitChange {
 /// bottom-panel buttons are each exactly two field writes: `Switch2Run` (`sub_5731D0`) is
 /// `gait = 1, stance = 2`, `Switch2Sit` (`sub_573240`) is `gait = 2, stance = 1`, `Switch2Stand`
 /// (`sub_5732F0`) is `gait = 2, stance = 2`. This function is the first of that pair and
-/// [`set_stance`] (M5.9) is the second; the three are assembled in
+/// [`set_stance`] is the second; the three are assembled in
 /// `crate::level::scene::GameScene::switch_to_run`/`switch_to_sit`/`switch_to_stand`. This one
 /// deliberately still knows nothing about stance.
 #[must_use]
@@ -947,7 +946,7 @@ pub fn set_stance(
 /// A [`PlacedCharacter`]'s movement facts, computed once — see [`character_movement`]'s own doc for
 /// exactly when and from what. Deliberately a load-time SNAPSHOT, not a live per-turn balance: see
 /// the module doc's "what this module does NOT track" section.
-/// ⭐ KDR-147 P9 волна 2: serde — снимок формул движения едет в сейве внутри тела
+/// Serde — снимок формул движения едет в сейве внутри тела
 /// (проект `2026-09-20-saves-design.md` §2.3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CharacterMovement {
@@ -1034,7 +1033,7 @@ pub struct CharacterMovement {
 /// every current caller ([`super::spawn_runtime`]'s own callers in `level::scene`) passes
 /// [`Stance::SimpleStand`] + [`Gait::Walk`], the posture a freshly constructed `GraphHuman`
 /// behaves as ([`Stance`]'s own doc on what `sub_545720` literally writes).
-/// A body's gait (M5.8) and stance (M5.9) both DO change afterwards
+/// A body's gait and stance both DO change afterwards
 /// (`crate::level::scene::PopulationPlacement::gait`/`stance`), and the one field of
 /// [`CharacterMovement`] that depends on either — [`CharacterMovement::mp_per_hex`] — is recomputed
 /// through [`mp_per_hex`] at that moment (`GameScene::set_gait`/`set_stance`, both reproducing
@@ -1137,7 +1136,7 @@ pub fn vehicle_movement(sys_name: &str, people: &PeopleTables) -> Option<Charact
 /// Falls back to a direct [`ItemTables::kind_of`] lookup only when `name` is not an `item_sets.txt`
 /// key at all (a raw `sys_name` — see this function's own doc for how rare that is on real data).
 ///
-/// ⭐ п.24 аудита (§D-хвост): `pub` ради ЖИВОГО пересчёта веса — снаряжение меняется и
+/// п.24 аудита (§D-хвост): `pub` ради ЖИВОГО пересчёта веса — снаряжение меняется и
 /// после загрузки (подбор, торговля, drag&drop), а таблицы предметов у сцены живут весь
 /// уровень ([`CharacterMovement`]'s own stale-snapshot note).
 pub fn weigh_equipment_cell(
@@ -1277,9 +1276,7 @@ mod tests {
         }
     }
 
-    // -----------------------------------------------------------------------------------------
     // mp_per_hex -- the task brief's own worked examples
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn dexterity_zero_costs_twelve_mp_walking_upright() {
@@ -1492,9 +1489,7 @@ mod tests {
         assert_ne!(a, b);
     }
 
-    // -----------------------------------------------------------------------------------------
     // turn_start_mp
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn player_hacker_strength_forty_no_weight_starts_at_sixty_mp() {
@@ -1518,7 +1513,6 @@ mod tests {
         assert_eq!(turn_start_mp(1, 0, 1000.0, &shipped()), 0);
     }
 
-    // -----------------------------------------------------------------------------------------
     // M9: vehicles -- `sub_57F2C0` / `sub_581B00`
 
     /// `4 - dexterity / 25`, INTEGER division, clamped at ONE. The shipped `tech.txt` dexterities
@@ -1607,9 +1601,7 @@ mod tests {
         assert!(!row(12, 0, 0.0).is_armed());
     }
 
-    // -----------------------------------------------------------------------------------------
     // max_weight / is_overloaded
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn max_weight_divides_strength_by_the_factor() {
@@ -1647,9 +1639,7 @@ mod tests {
         assert!(is_overloaded(16.01, 40, 0, &inv));
     }
 
-    // -----------------------------------------------------------------------------------------
     // hex_budget
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn hex_budget_floors_rather_than_rounds() {
@@ -1681,9 +1671,7 @@ mod tests {
         assert_eq!(hex_budget(999, 1, true), 0);
     }
 
-    // -----------------------------------------------------------------------------------------
     // spend_mp -- `sub_518DF0`
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn spend_mp_subtracts_the_price_from_the_live_balance() {
@@ -1717,9 +1705,7 @@ mod tests {
         assert_eq!(spend_mp(after_turn, 3, true), 10, "a `use` costs 3 MP");
     }
 
-    // -----------------------------------------------------------------------------------------
     // route_cost
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn route_cost_is_hexes_times_mp_per_hex_when_affordable() {
@@ -1751,10 +1737,8 @@ mod tests {
         assert_eq!(route_cost(3, 4, 12, true, false), 12);
     }
 
-    // -----------------------------------------------------------------------------------------
     // turn_cost -- derived from the formula, NOT copied from unverified example numbers (see the
     // M5.5a task report for the numeric mismatch this caught in the task brief's own examples)
-    // -----------------------------------------------------------------------------------------
 
     fn deg(degrees: f32) -> f32 {
         degrees.to_radians()
@@ -1824,9 +1808,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // stance_change_cost
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn simple_stand_to_guard_stand_is_free() {
@@ -1860,9 +1842,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // set_stance / can_crouch -- `sub_545FC0` with its `sub_527F40` pre-check
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn crouching_from_standing_bills_exactly_mps_for_pose_change() {
@@ -2047,9 +2027,7 @@ mod tests {
         assert_eq!(change.refused, None);
     }
 
-    // -----------------------------------------------------------------------------------------
     // character_movement
-    // -----------------------------------------------------------------------------------------
 
     fn person(sys_name: &str, strength: i32, dexterity: i32) -> super::super::people::PersonInfo {
         use super::super::people::PersonRole;
@@ -2323,9 +2301,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // can_run / set_gait / wears_scuba -- `sub_514A70` and `sub_545F70`
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn a_body_with_a_run_clip_and_no_scuba_may_run() {

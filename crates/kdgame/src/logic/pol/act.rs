@@ -45,11 +45,11 @@
 //! | verb | here | later |
 //! |---|---|---|
 //! | `wait(N)` | real, N seconds | — |
-//! | `camfocus` | real, 0.5 s, ⭐ D2: the target lookup and the flight ([`super::act_cam`]) | — |
-//! | `camfollow` | real, never finishes and never counts; ⭐ D2: it really aims, every frame | — |
+//! | `camfocus` | real, 0.5 s, D2: the target lookup and the flight ([`super::act_cam`]) | — |
+//! | `camfollow` | real, never finishes and never counts; D2: it really aims, every frame | — |
 //! | `sscene` | real decorator: runs its inner act, one event per mode change | S8 adds curtains, `anispeed`, muting |
-//! | `open`/`close` | ⭐ C2: real — the DOOR hands `start` the duration ([`super::act_entity`]) | the duration itself, once a door can animate |
-//! | `walk`/`run`/`crawl`(`z`) | ⭐ D1: real — lasts exactly as long as the WALK does ([`super::act_move`]) | — |
+//! | `open`/`close` | C2: real — the DOOR hands `start` the duration ([`super::act_entity`]) | the duration itself, once a door can animate |
+//! | `walk`/`run`/`crawl`(`z`) | D1: real — lasts exactly as long as the WALK does ([`super::act_move`]) | — |
 //! | `movie`/… | stub, finishes in its first `update` | later sessions make them last as long as the world takes |
 //! | everything instant (`say`, `spawnz`, `exp`, …) | faithful timing already | C1–C3 hang the real effect on the same call |
 //!
@@ -67,13 +67,13 @@
 //! * D1 — [`super::act_move`]: `walk`, `run`, `crawl`, `walkz`, `runz`, `crawlz`. Unlike all of the
 //!   above these are LASTING, and both halves of the original's own shape are here: `start` asks
 //!   the world for a walk, `update` asks it whether that walk is over.
-//! * ⭐ D2 — [`super::act_cam`]: `camfocus`, `camfollow` — the only two verbs whose work is split
+//! * D2 — [`super::act_cam`]: `camfocus`, `camfollow` — the only two verbs whose work is split
 //!   across `start` AND `update`, which is why they are hooked from [`Timing`] rather than from the
 //!   `perform` line.
 //!
 //! Everything else in the table above is still exactly the stub it describes.
 //!
-//! ⭐ **The one deliberate divergence in `camfocus` is gone as of task D2.** The original resolves
+//! **The one deliberate divergence in `camfocus` is gone as of task D2.** The original resolves
 //! its target three ways and, when all three miss, back-dates the start by 0.5 s so the act ends on
 //! its first `update`. Task A4 had no world to look in, so a faithful port of that branch would
 //! have made `camfocus` instant ALWAYS and silently shortened every scene in the campaign; the stub
@@ -109,9 +109,7 @@ pub const CAMFOLLOW_SMOOTHING: f32 = 0.2;
 /// would recurse until the stack ran out; a cycle is a data error, and the port would rather log it.
 pub const MAX_REF_DEPTH: usize = 32;
 
-// ---------------------------------------------------------------------------
 // the log
-// ---------------------------------------------------------------------------
 
 /// One act firing: which verb, spelled the way the script spells it, and when.
 #[derive(Debug, Clone, PartialEq)]
@@ -202,12 +200,12 @@ pub struct ActCtx<'a> {
     pub time: f32,
     log: &'a mut ActLog,
     world: &'a mut dyn ScriptWorld,
-    /// ⭐ **KDR-91.** The open reward reports, oldest first, back = LAST — the port's stand-in
+    /// The open reward reports, oldest first, back = LAST — the port's stand-in
     /// for the original's global list `dword_7115C4`. The queue owns it and lends it here: the
     /// reward verbs sum into the back entry (≙ every original writer hits the LAST record),
     /// [`ReportAct`] pushes and pops its own ends.
     reports: &'a mut Vec<super::report::QuestReport>,
-    /// ⭐ **E1.** Whether the act that just ran is INSIDE a blocking call of the original — the
+    /// **E1.** Whether the act that just ran is INSIDE a blocking call of the original — the
     /// port's stand-in for the nested game loop `PoL::SayAct::update` never returns from until the
     /// player closes the window (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Raised by
     /// [`Self::hold_queue`], read by [`super::sched::ActQueue::tick`], cleared every frame.
@@ -245,7 +243,7 @@ impl<'a> ActCtx<'a> {
         }
     }
 
-    /// ⭐ **E1.** «Этот `update` в оригинале ещё не вернулся»: пока флаг поднят, планировщик не
+    /// **E1.** «Этот `update` в оригинале ещё не вернулся»: пока флаг поднят, планировщик не
     /// двигает ни очередь, ни свои часы — ≙ реентрантный замок `+8` синглтона `dword_7112C0`,
     /// который держит `sub_5C27D0` на всё время вложенного цикла (`[ДИЗ]` `0x5C27FD`,
     /// `0x46BAD2`). Поднимает только [`super::act_say`]; см.
@@ -273,12 +271,12 @@ impl<'a> ActCtx<'a> {
         self.world.scene_gate_open()
     }
 
-    // -- KDR-91: the reward report -------------------------------------------
+    // the reward report -------------------------------------------
     //
     // Five helpers over the report list. The original's writers all hit the LAST entry of the
     // global list `dword_7115C4` and silently ignore an empty one; the push/pop pair belongs to
     // `ReportAct`, whose start opens a report and whose tick closes it the frame the wrapped act
-    // is done (recon `docs/audit/2026-09-05-kdr91-quest-reward-reporters.md`).
+    // is done.
 
     /// ≙ `sub_624540`: a fresh `{0, 0, 0}` report at the BACK of the list.
     pub fn open_quest_report(&mut self) {
@@ -335,9 +333,7 @@ impl<'a> ActCtx<'a> {
     }
 }
 
-// ---------------------------------------------------------------------------
 // the interface
-// ---------------------------------------------------------------------------
 
 /// The seven meaningful slots of the original's ten-slot act vtable.
 ///
@@ -377,9 +373,7 @@ pub trait Act: std::fmt::Debug {
     fn name(&self) -> &'static str;
 }
 
-// ---------------------------------------------------------------------------
 // leaf acts
-// ---------------------------------------------------------------------------
 
 /// How a leaf act spends time. Everything not listed here is instant: one `update`, done.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -403,7 +397,7 @@ enum Timing {
     /// down. `update` (`0x630040`) then subtracts `dt` exactly as `wait` does. See
     /// [`super::act_entity`]'s module doc.
     Door { remaining: f32 },
-    /// ⭐ D1: `walk`/`run`/`crawl` and their `z` forms — `PoL::MovePersonAct`. The FIRST verb whose
+    /// D1: `walk`/`run`/`crawl` and their `z` forms — `PoL::MovePersonAct`. The FIRST verb whose
     /// end is decided by the world rather than by a clock: `start` (`0x633810`) either creates a
     /// move activity or does not, and `update` (`0x633AB0`) asks that activity whether it is still
     /// running, with **no timeout at all**. `None` is every one of `start`'s five silent give-ups,
@@ -412,19 +406,19 @@ enum Timing {
     Move {
         started: Option<super::world::ScriptMove>,
     },
-    /// ⭐ TD-Q06: `shoot(A,B)`/`kill(A,B)`/`die(X)` — `PoL::ShootDieAct` (`630D40`):
+    /// `shoot(A,B)`/`kill(A,B)`/`die(X)` — `PoL::ShootDieAct` (`630D40`):
     /// `start` создаёт активность выстрела, `update` ждёт её окончания и применяет
     /// kill-режим (смерть цели с виновником). См. [`super::act_shoot`].
     ShootDie {
         state: super::act_shoot::ShootDieState,
     },
-    /// ⭐ **E1: `say` — единственный акт, который ждёт ИГРОКА.** `PoL::SayAct::update`
+    /// **E1: `say` — единственный акт, который ждёт ИГРОКА.** `PoL::SayAct::update`
     /// (`0x62FCD0`) ставит `+9 = 1` безусловно, то есть завершается за один вызов; но этот вызов
     /// не возвращается, пока открыто модальное окно (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Порт
     /// разворачивает один вызов в состояние [`super::act_say::SayState`] и на всё время показа
     /// ЗАМОРАЖИВАЕТ очередь ([`ActCtx::hold_queue`]) — см. [`super::act_say`].
     Say { state: super::act_say::SayState },
-    /// ⭐ **V1b: `add_hero` — второй акт, который ждёт ИГРОКА.** Вступление (`sub_5C62E0`) на пути
+    /// **V1b: `add_hero` — второй акт, который ждёт ИГРОКА.** Вступление (`sub_5C62E0`) на пути
     /// без `force_` показывает окно `gqs_add_hero` «Взять %s в команду?», и `sub_5C71E0` не
     /// возвращается, пока игрок не ответил. Порт разворачивает этот один вызов в состояние
     /// [`super::act_entity::RecruitState`] и на всё время показа замораживает очередь, ровно как
@@ -479,12 +473,12 @@ impl LeafAct {
             ActVerbKind::Say => Timing::Say {
                 state: super::act_say::SayState::NotShown,
             },
-            // ⭐ TD-Q06: конструктор `630D40` ничего не создаёт — вся работа в
+            // Конструктор `630D40` ничего не создаёт — вся работа в
             // `start`/`update`, как у MovePersonAct.
             ActVerbKind::Shoot | ActVerbKind::Kill | ActVerbKind::Die => Timing::ShootDie {
                 state: super::act_shoot::ShootDieState::AwaitingShot,
             },
-            // ⭐ V1b. ТОЛЬКО без `force_`: `force_add_hero` берёт молча, это и есть смысл приставки.
+            // V1b. ТОЛЬКО без `force_`: `force_add_hero` берёт молча, это и есть смысл приставки.
             ActVerbKind::AddHero => Timing::Recruit {
                 state: super::act_entity::RecruitState::NotAsked,
             },
@@ -514,7 +508,7 @@ impl Act for LeafAct {
     fn start(&mut self, ctx: &mut ActCtx<'_>) {
         self.started = true;
         match &mut self.timing {
-            // ⭐ D2: `CameraFocusAct::start` 0x633E20 resolves the target, stamps the clock and asks
+            // D2: `CameraFocusAct::start` 0x633E20 resolves the target, stamps the clock and asks
             // the camera to fly -- OR, when all three lookups miss, stamps the clock half a second
             // in the PAST so the act is over on its first `update` (`0x633F02`). See
             // [`super::act_cam::focus_start`].
@@ -526,7 +520,7 @@ impl Act for LeafAct {
                     ctx.time - CAMFOCUS_SECONDS
                 };
             }
-            // ⭐ D2: `CamFollowAct::start` 0x631E70 finds the body ONCE and remembers whether it
+            // D2: `CamFollowAct::start` 0x631E70 finds the body ONCE and remembers whether it
             // was there; the aiming itself happens in every `update` below.
             Timing::CamFollow { attached } => {
                 *attached = super::act_cam::follow_start(&self.args, ctx);
@@ -536,7 +530,7 @@ impl Act for LeafAct {
                 let seconds = super::act_entity::door_start(self.verb, &self.args, ctx);
                 self.timing = Timing::Door { remaining: seconds };
             }
-            // ⭐ D1: `PoL::MovePersonAct::start` 0x633810 finds the body, resolves the target,
+            // D1: `PoL::MovePersonAct::start` 0x633810 finds the body, resolves the target,
             // builds the path and creates the move activity -- or gives up, silently.
             Timing::Move { .. } => {
                 let started = super::act_move::move_start(self.verb, &self.args, ctx);
@@ -546,7 +540,7 @@ impl Act for LeafAct {
             // thing it does lives in slot 6. So does this.
             Timing::Instant | Timing::Wait { .. } | Timing::Say { .. } | Timing::Recruit { .. } => {
             }
-            // ⭐ TD-Q06 `630F10`: создать выстрел (или сразу перейти к смерти у die).
+            // `630F10`: создать выстрел (или сразу перейти к смерти у die).
             Timing::ShootDie { .. } => {
                 let state_now = super::act_shoot::start(self.verb, &self.args, ctx);
                 self.timing = Timing::ShootDie { state: state_now };
@@ -583,7 +577,7 @@ impl Act for LeafAct {
                     self.done = true;
                 }
             }
-            // ⭐ D2: `CamFollowAct::update` 0x631EA0 re-aims EVERY frame and never sets `done` --
+            // D2: `CamFollowAct::update` 0x631EA0 re-aims EVERY frame and never sets `done` --
             // the slot has no completion test in it at all.
             Timing::CamFollow { attached } => {
                 super::act_cam::follow_update(&self.args, *attached, ctx);
@@ -596,14 +590,14 @@ impl Act for LeafAct {
                     self.done = true;
                 }
             }
-            // ⭐ D1: `PoL::MovePersonAct::update` 0x633AB0 -- ask the activity whether it is still
+            // D1: `PoL::MovePersonAct::update` 0x633AB0 -- ask the activity whether it is still
             // running, and on the frame it is not, put the saved movement parameters back and
             // finish. `dt` takes no part: a walk is measured by the walk, not by the clock.
             Timing::Move { started } => {
                 let started = *started;
                 self.done = super::act_move::move_update(started, ctx);
             }
-            // ⭐ E1: показать окно и держать очередь, пока игрок его не закроет. Единственный
+            // E1: показать окно и держать очередь, пока игрок его не закроет. Единственный
             // `match`-рукав, который может НЕ завершиться в первом же `update` и при этом не
             // тратить `dt`: время показа копится в планировщике для следующего акта.
             Timing::Say { state } => {
@@ -611,13 +605,13 @@ impl Act for LeafAct {
                 self.done = super::act_say::update(&self.args, &mut state_now, ctx);
                 self.timing = Timing::Say { state: state_now };
             }
-            // ⭐ V1b: тот же приём, что у реплики — спросить, держать очередь, вступить по ответу.
+            // V1b: тот же приём, что у реплики — спросить, держать очередь, вступить по ответу.
             Timing::Recruit { state } => {
                 let mut state_now = *state;
                 self.done = super::act_entity::recruit_update(&self.args, &mut state_now, ctx);
                 self.timing = Timing::Recruit { state: state_now };
             }
-            // ⭐ TD-Q06 `631170`: ждать активность; по завершении — смерть в kill-режиме.
+            // `631170`: ждать активность; по завершении — смерть в kill-режиме.
             Timing::ShootDie { state } => {
                 let mut state_now = *state;
                 self.done = super::act_shoot::update(self.verb, &self.args, &mut state_now, ctx);
@@ -695,9 +689,7 @@ impl Act for UnresolvedRefAct {
     }
 }
 
-// ---------------------------------------------------------------------------
 // composites
-// ---------------------------------------------------------------------------
 
 /// `&` — `PoL::SequentialAct`, vtable 0x69A39C.
 ///
@@ -819,7 +811,7 @@ impl Act for SequentialAct {
 /// stop   0x631990: (*p)->stop() for p in [begin, partition)
 /// ```
 ///
-/// ⭐ **`total` is fixed in the constructor and counts only terminating children.** That single
+/// **`total` is fixed in the constructor and counts only terminating children.** That single
 /// fact is what makes `camfollow` free: it is updated for as long as the group lives, it is never
 /// counted, and the group ends when the last child that CAN end does. A `|` all of whose children
 /// are non-terminating has `total == 0` and therefore never finishes at all.
@@ -910,12 +902,12 @@ impl Act for ParallelAct {
 /// stop   0x6342E0: inner->stop(); started = 0;
 /// ```
 ///
-/// ⭐ **D3: the mode is real.** The lock is [`ScriptWorld::enter_scene_mode`] /
+/// **D3: the mode is real.** The lock is [`ScriptWorld::enter_scene_mode`] /
 /// [`ScriptWorld::leave_scene_mode`] — the counter `dword_711688` and everything its `0 -> 1`
 /// transition takes away, which lives in [`crate::logic::script_scene`]. The two log events stay,
 /// because the ORDER of entering and leaving is what the scheduler tests measure.
 ///
-/// ⭐ **The gate is real too.** `gate_open` was a stub returning `true` «until S8 has widgets»;
+/// **The gate is real too.** `gate_open` was a stub returning `true` «until S8 has widgets»;
 /// it now asks the world, i.e. `sub_6341B0` (`0x6341B0`) — «is the `LoadingScreen` gone».
 ///
 /// ⚠️ Note the `done = 1` sits in the SAME `update` that finished the inner act: the scene leaves
@@ -1015,7 +1007,7 @@ impl Act for SceneAct {
     }
 }
 
-/// `report(...)` — the reward reporter. ⭐ **KDR-91:** the same class the quest machinery wraps
+/// `report(...)` — the reward reporter. the same class the quest machinery wraps
 /// EVERY handler act in (`PoL::QuestReportAct`, vtable `0x699ED4`; the verb's factory is
 /// `sub_62AA10`, verb code 215 of the table at `sub_5F9910`). No shipped `.act` file spells the
 /// verb (measured: zero occurrences across all 53 files), but the quest hooks reach it on every
@@ -1108,7 +1100,7 @@ impl Act for ReportAct {
     }
 }
 
-/// ⭐ **TD-Q02 (KDR-147).** Обёртка pre_success-акта с ЖЕТОНОМ завершения — общим
+/// Обёртка pre_success-акта с ЖЕТОНОМ завершения — общим
 /// `Rc<Cell<bool>>`, который взводится в тот кадр, когда планировщик впервые видит
 /// `isDone() == true` у этого конкретного акта.
 ///
@@ -1178,9 +1170,7 @@ impl Act for PreSuccessMark {
     }
 }
 
-// ---------------------------------------------------------------------------
 // building acts out of the syntax tree
-// ---------------------------------------------------------------------------
 
 /// Where [`build`] looks up `REF_ACT` names.
 ///
@@ -1314,9 +1304,7 @@ fn nested(call: &ActVerb) -> Option<&ActExpr> {
     })
 }
 
-// ---------------------------------------------------------------------------
 // spelling
-// ---------------------------------------------------------------------------
 
 /// The call as the script writes it: `disappear(controller)`, `run(specops_2,28,36)`, `wingame`.
 #[must_use]

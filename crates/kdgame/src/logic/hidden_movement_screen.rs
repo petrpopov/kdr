@@ -6,7 +6,7 @@
 //! **covers the picture of the world completely** and shows a full-screen backdrop with a progress
 //! bar. The two meet only in that both live inside somebody else's turn.
 //!
-//! # ⭐ The player does not see the world at all
+//! # The player does not see the world at all
 //!
 //! `HiddenMovementScreen`'s render slot (slot 15, `sub_474CC0`, `0x474CC0`) is disassembled at
 //! `0x474CC0..0x474D10` and its first act — before anything is drawn — is a device `Clear`:
@@ -62,7 +62,6 @@
 //!   The constructor seed of `true` stands and is correct — `on_enter` zeroes `next_time`, so the
 //!   first tick of a turn must RE-ASSERT the curtain rather than cancel it. Only the window before
 //!   the first camera take reads genuine heap garbage in the original
-//!   (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`).
 
 use super::interface::{Body, Region, Screen};
 use super::screens::{apply_anchors, set_static_state, GameScreenState, Screens};
@@ -109,9 +108,7 @@ pub fn backdrop_index(half: usize, draw: u32, upper_half: bool) -> Option<usize>
     Some(if upper_half { index + half } else { index })
 }
 
-// ---------------------------------------------------------------------------------------------
 // the screen
-// ---------------------------------------------------------------------------------------------
 
 /// ≙ `HiddenMovementScreen` (vtable `0x687484`), as its constructor `sub_473E10` (`0x473E10`)
 /// leaves it: build the screen from `HiddenMovementScreen.txt`, pull the `progress` row out of the
@@ -204,7 +201,7 @@ impl HiddenMovementScreen {
     /// `oracle/gold/hm_backdrop_index.tsv` diffs against the original's own bytes; here it is
     /// wrapped in the draw and the `Static::SetState` (`sub_4BC060`) the original hands it to.
     ///
-    /// ⭐ **2026-08-21: жребий тот же, что у оригинала.** `sub_474D10` зовёт CRT'шный `rand()`
+    /// **Жребий тот же, что у оригинала.** `sub_474D10` зовёт CRT'шный `rand()`
     /// через IAT `0x681248`, и порт теперь зовёт ОБЩИЙ `rand()`
     /// ([`crate::logic::rng::crt_rand_below`]) вместо собственного потока [`Lehmer`]. Число сходится
     /// с оригиналом, а не только арифметика над ним.
@@ -329,9 +326,7 @@ impl HiddenMovementScreen {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // the forms
-// ---------------------------------------------------------------------------------------------
 
 /// ≙ `HMForm` (vtable `0x692B50`), the whole 16-byte object.
 ///
@@ -575,7 +570,7 @@ impl FormMgr {
     /// [`crate::logic::screens::CURTAIN_SOUND_GROUPS`], so a curtain going UP silences all three;
     /// `sub_522560(x)` writes `byte_70BC94 = x`, i.e. the INVERSE of the curtain.
     ///
-    /// ⭐ Both globals now live in [`Screens::gates`] rather than in a second copy here, because
+    /// Both globals now live in [`Screens::gates`] rather than in a second copy here, because
     /// the original writes ONE global from two places: this tick, and the session opener
     /// `sub_5502B0`. Two copies would drift the first time the curtain blinked.
     ///

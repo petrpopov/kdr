@@ -141,7 +141,7 @@ pub struct Hit {
     pub distance: f32,
     /// The world-space point the ray reached.
     pub point: [f32; 3],
-    /// ⭐ KDR-49: единичная нормаль треугольника, в который пришли (`cross(e1, e2)`
+    /// Единичная нормаль треугольника, в который пришли (`cross(e1, e2)`
     /// нормализованный, двусторонний — как и сам трейс). Нужна отскоку параболы гранаты
     /// (`sub_40DA40` читает нормаль попадания из своего шаг-рейкаста `sub_40DF10`); остальные
     /// потребители [`WorldTrace::cast`] поле просто не читают.
@@ -277,7 +277,7 @@ impl WorldTrace {
         // a SEARCH CUTOFF (often a level's whole far plane), not the true length of a purpose-built
         // segment, so a fraction of it would be a wildly oversized dead zone right at the origin.
         const NEAR_EPSILON: f32 = 1e-5;
-        // ⭐ KDR-49: best carries the triangle with it, so the hit comes back with a normal.
+        // Best carries the triangle with it, so the hit comes back with a normal.
         let mut best: Option<(f32, [[f32; 3]; 3])> = None;
         let mut stack = vec![0usize];
         while let Some(index) = stack.pop() {
@@ -498,9 +498,7 @@ mod tests {
         assert!(!geometry.occluded([201.5, 0.2, -1.0], [201.5, 0.2, 1.0]));
     }
 
-    // -----------------------------------------------------------------------------------------
     // cast -- WorldTrace's own nearest-hit query, added for M5.4/M5.6's real ray trace
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn cast_reports_the_nearest_of_two_triangles_along_the_ray() {
@@ -561,10 +559,8 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // intersects_segment -- the degenerate `0 * inf == NaN` case found by the M5-tactical
     // followup's own real-wall vision test, not merely theorized (see that method's own doc)
-    // -----------------------------------------------------------------------------------------
 
     /// A vertical wall quad standing at world `x = 2`, `y` in `-1..=1`, `z` in `0..=5` -- its own
     /// AABB is zero-width on `x` (every vertex has `x == 2` exactly), matching what every wall/

@@ -52,7 +52,6 @@
 //! The original also clears a per-body "action locked" flag (`this + 596`) on the `Stay -> Lazy`
 //! transition specifically; this crate has no analogous lock anywhere yet (nothing currently
 //! prevents an idle body's action from being pre-empted), so there is nothing to clear -- see
-//! `oracle/KNOWN_DIVERGENCES.md`.
 //!
 //! # `Person::update`'s own throttle (`sub_44AF50`)
 //!
@@ -114,7 +113,7 @@ pub const UPDATE_THROTTLE_SECONDS: f32 = 0.333_333;
 
 /// `sub_44AF50`'s per-body throttle-jitter divisor field (`this + 592`, read as `k` in the module
 /// doc's formula) -- the original reads it per body; this port has not traced where it is set, so
-/// every body uses the shipped default of `1.0` (`oracle/KNOWN_DIVERGENCES.md`).
+/// every body uses the shipped default of `1.0`.
 const PERSON_K: f32 = 1.0;
 
 /// What [`dispatch`] decided a body's finished clip should do next -- see the module doc's
@@ -134,7 +133,7 @@ pub enum DispatchOutcome {
     Freeze,
 }
 
-/// ⭐ `R4d`: which of `sub_443880`'s THREE groups an action's bit falls in — the classification
+/// `R4d`: which of `sub_443880`'s THREE groups an action's bit falls in — the classification
 /// [`dispatch`] itself branches on, named separately so a caller that needs only the group (and has
 /// no clip to finish and no `rng` to draw from) can ask for it without pretending a clip ended.
 ///

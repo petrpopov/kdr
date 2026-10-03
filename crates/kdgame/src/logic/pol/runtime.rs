@@ -6,7 +6,7 @@
 //! 2026-08-16-script-engine-plan.md`, task A5. Spec: `docs/superpowers/specs/
 //! 2026-08-16-script-engine.md`.
 //!
-//! # ⭐ The load happens BEFORE the game announces a level, and that is not a preference
+//! # The load happens BEFORE the game announces a level, and that is not a preference
 //!
 //! A signal is an impulse and a condition only notifies its trigger **on a change**
 //! ([`super::cond`]'s `cond_set_internal`). The graph's own build pass settles every node quietly
@@ -47,13 +47,13 @@
 //! from one that never ran at all, and "cannot be told apart" is precisely the defect this task
 //! exists to close. So [`PolRuntime::tick`] reads the new [`ActEvent`]s back and applies the five
 //! COUNTER verbs (`apply_counter_verb`), the three JOURNAL verbs (`apply_journal_verb`), the three
-//! HERO verbs (`apply_hero_verb`, ⭐ сцена спасения Томаса) and
+//! HERO verbs (`apply_hero_verb`, сцена спасения Томаса) and
 //! `qsend` ([`Registry::quest_apply_act_log`]). Every other verb stays a stub.
 //!
 //! This is a seam, not a design: sessions C and D hand the acts a world, and when they do, this
 //! function goes away with them.
 //!
-//! # ⭐ The journal's texts are resolved HERE, by the act, not by the journal
+//! # The journal's texts are resolved HERE, by the act, not by the journal
 //!
 //! `[ДИЗ]` `sub_630A00` — `PoL::JournalAct`'s add path — calls `sub_6300E0` twice (`0x630a31`,
 //! `0x630a47`), each of which is `sub_5C6100()` → `sub_5C5A20(out, key)`, and only then pushes
@@ -93,9 +93,8 @@ use std::cell::{Cell, RefCell};
 /// is already sorted, and [`RegistryBuilder::build`] sorts again regardless.
 pub const ACTS_DIRECTORY: &str = "Scripts/acts";
 
-/// ⭐ **N5.** How far one bring delivery has got. ≙ the two halves of `sub_629260`/`sub_629330`
+/// **N5.** How far one bring delivery has got. ≙ the two halves of `sub_629260`/`sub_629330`
 /// that the original runs inside the talk signal's notify walk; recon
-/// `docs/audit/recon-bring-tract.md` §3, §5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BringStage {
     /// Поднимаем половину «нашёл» — `sub_629260`: импульс `BringSignal`, который ставит акт
@@ -108,7 +107,7 @@ enum BringStage {
     Ask,
 }
 
-/// ⭐ **N5.** One queued `bring(item, who)` delivery. The original asks for every bring task in
+/// **N5.** One queued `bring(item, who)` delivery. The original asks for every bring task in
 /// turn, one modal question after another (samlee carries three such quests at once), so the
 /// deliveries queue instead of one field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,7 +187,7 @@ pub struct PolRuntime {
     level: Option<String>,
     /// ≙ `DiaryManagerImp` (`0x70FC04`) + the key map `dword_711340`.
     journal: QuestLog,
-    /// ⭐ **KDR-81** ≙ `dword_710F24`: the "the diary changed" counter. `Diary::Add`
+    /// ≙ `dword_710F24`: the "the diary changed" counter. `Diary::Add`
     /// (`sub_52C780`) ends in the notification + `sub_57CBF0()` — `++dword_710F24` — and one
     /// `addrec` makes exactly two `Add`s (`sub_5CB7C0`), so a fired `addrec` moves this by 2;
     /// `Diary::Remove` (`sub_529770`) carries no increment, so `eraserec` leaves it alone. The
@@ -201,11 +200,11 @@ pub struct PolRuntime {
     news: NewsPool,
     /// ≙ the three dictionaries the verbs above read. Empty until [`PolRuntime::load_data`] runs.
     data: ScriptData,
-    /// ⭐ **E2:** сколько разговоров начато — ≙ счётчику `QuestServer+148` (`[ДИЗ]` `0x5D0551
+    /// **E2:** сколько разговоров начато — ≙ счётчику `QuestServer+148` (`[ДИЗ]` `0x5D0551
     /// inc dword ptr [ebx+0x94]`). Что оригинал делает с этим числом, разведка не установила;
     /// здесь оно — наблюдаемый выход тракта [`PolRuntime::talk`].
     talks: u64,
-    /// ⭐ **N5:** bring-выдачи в порядке очереди — вторая половина тракта разговора. Пустеет
+    /// **N5:** bring-выдачи в порядке очереди — вторая половина тракта разговора. Пустеет
     /// только через ответы мира; см. [`PolRuntime::pump_bring_deliveries`].
     bring_pending: Vec<BringDelivery>,
 }
@@ -333,7 +332,7 @@ impl PolRuntime {
         &self.journal
     }
 
-    /// ⭐ KDR-118: показ темы и её записи ГАСИТ бит 0 «непрочитано» у обеих записей.
+    /// Показ темы и её записи ГАСИТ бит 0 «непрочитано» у обеих записей.
     ///
     /// ≙ `[ДИЗ]` гашение стоит в показывателях листа дневника: `0x591DA3` (`sub_591CE0`,
     /// показ записи) и `0x593250` (`sub_593180`, показ темы) — оба
@@ -346,7 +345,7 @@ impl PolRuntime {
         diary.mark_shown(entry_id);
     }
 
-    /// ⭐ **KDR-81** ≙ reading `dword_710F24`: how many `Diary::Add`s have happened. The snapshot
+    /// ≙ reading `dword_710F24`: how many `Diary::Add`s have happened. The snapshot
     /// is the reader's business — in the original `sub_57CC60` writes the level form's own
     /// `dword_710F20`, and here the scene keeps its copy of this number.
     #[must_use]
@@ -368,13 +367,13 @@ impl PolRuntime {
         &self.news
     }
 
-    /// ⭐ TD-J03: показанная новость становится прочитанной — шов листа новостей
+    /// Показанная новость становится прочитанной — шов листа новостей
     /// журнала (маркер стоит в показывателе, как гашение бита дневника выше).
     pub fn news_mark_shown(&mut self, index: usize) {
         self.news.mark_shown(index);
     }
 
-    /// ⭐ KDR-147 J1 ≙ `sub_52E960` — перечитать пул новостей из `news.txt` по фильтру
+    /// ≙ `sub_52E960` — перечитать пул новостей из `news.txt` по фильтру
     /// (episode, phase). Разведдок: `docs/audit/2026-09-19-journal-full-recon.md` §2 —
     /// это ПЕРВЫЙ из трёх путей наполнения пула в оригинале (наблюдатель спавнера,
     /// события 1 «вход на уровень» и 2 «смена фазы»); порт до сих пор знал только
@@ -401,18 +400,18 @@ impl PolRuntime {
         );
     }
 
-    /// ⭐ TD-Q05b (мост TD-F03): спавн тела группы на текущем уровне — добавить
+    /// (мост TD-F03): спавн тела группы на текущем уровне — добавить
     /// наблюдаемого в каждый eliminate. Вызывает сцена при входе и спавнах.
     pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str) {
         self.registry.eliminate_spawn(sys_name, group);
     }
 
-    /// ⭐ TD-Q05b (мост TD-F03): деструкция сущности (не on_dead — другой словарь!).
+    /// (мост TD-F03): деструкция сущности (не on_dead — другой словарь!).
     pub fn eliminate_destroy(&mut self, sys_name: &str) {
         self.registry.eliminate_destroy(sys_name);
     }
 
-    /// ⭐ TD-J03 test seam: завести новость в пул тем же путём, что акт `add_news`
+    /// Test seam: завести новость в пул тем же путём, что акт `add_news`
     /// (таблица + локаль — те же поля данных кампании).
     #[doc(hidden)]
     pub fn debug_add_news(&mut self, sys_name: &str) -> bool {
@@ -422,7 +421,7 @@ impl PolRuntime {
         self.news.add(&table, &self.data.locale2, sys_name).is_ok()
     }
 
-    /// ⭐ KDR-147 P9 волна 1, тестовый шов: подложить таблицу `news.txt` тем же полем
+    /// Тестовый шов: подложить таблицу `news.txt` тем же полем
     /// [`ScriptData::news`], каким [`PolRuntime::load_data`] кладёт настоящую, — чтобы
     /// parity-тест сейва мог наполнить пул новостей `debug_add_news` без игрового каталога.
     #[doc(hidden)]
@@ -438,9 +437,7 @@ impl PolRuntime {
         self.news.len()
     }
 
-    // -----------------------------------------------------------------------
-    // ⭐ TD-J06: пользовательский дневник — команды 5/6 контроллера `sub_58ED90`.
-    // -----------------------------------------------------------------------
+    // Пользовательский дневник — команды 5/6 контроллера `sub_58ED90`.
 
     /// ≙ `sub_58ED90` команда 5 (принять заголовок): запись с `parent = 0` и **flag = 0**
     /// (`[ДИЗ]` `v31 = 0` / `v36 = 0` в декомпиляте — стековая запись пользователя несёт
@@ -517,7 +514,7 @@ impl PolRuntime {
         );
     }
 
-    /// ⭐ **KDR-147 P9 волна 1** — снять живое состояние кампании в сериализуемый снимок
+    /// Снять живое состояние кампании в сериализуемый снимок
     /// [`super::saves::SavePol`]. ≙ Persistent-половина кусков §1.1 проекта сейвов:
     /// `logic_news` + `logic_diary` напрямую и носитель «PoL::Persistent» (Trigger.fired,
     /// Counter.value, Cond-узлы, Quest, Task, eliminate-наблюдаемые, зеркала мира).
@@ -607,7 +604,7 @@ impl PolRuntime {
         }
     }
 
-    /// ⭐ **KDR-147 P9 волна 1** — перезаписать живое состояние кампании из снимка.
+    /// Перезаписать живое состояние кампании из снимка.
     /// Решение (а) проекта §5: лоад = пересборка реестра обычным путём + перезапись
     /// живых полей; этот метод — вторая половина, вызывает его [`runtime::restore`]
     /// (модульный вход) поверх РАНЕЕ пересобранного реестра. `reset` здесь не живёт:
@@ -716,7 +713,7 @@ impl PolRuntime {
         self.registry.set_context(level, phase);
         self.level = Some(level.to_ascii_lowercase());
         self.pump();
-        // ⭐ TD-Q05b ≙ `62CBF0/62CED0`: eliminate-задачи живут только на своём уровне.
+        // ≙ `62CBF0/62CED0`: eliminate-задачи живут только на своём уровне.
         self.registry.eliminate_level(level);
     }
 
@@ -732,7 +729,7 @@ impl PolRuntime {
         self.pump();
     }
 
-    /// ⭐ Волна 4: доиграть мгновенные акты очереди — те, что завершаются при нулевом
+    /// Доиграть мгновенные акты очереди — те, что завершаются при нулевом
     /// времени (`Timing::Instant`: сбросы счётчиков, `addrec`, новости). Сцена зовёт это
     /// на УХОДЕ с карты, сразу после [`Self::leave_level`] и ДО постройки сцены
     /// назначения: акты сигнала ухода (`clear_nturns_a` = `on_leave_level(china_town) … :
@@ -740,14 +737,14 @@ impl PolRuntime {
     /// `context` — иначе составное условие `_doors.act` вида `context(L) & nturns = 1 &
     /// c > 0` перевзводится на входе устаревшей единицей (счётчик ещё держит `1`
     /// прошлого визита) и дверь переигрывает анимацию: по два акта `open(door_08)` на
-    /// каждый вход (живой прогон, волна 4; у оригинала `nturns = 1` даёт ОДИН акт на
+    /// каждый вход (живой прогон; у оригинала `nturns = 1` даёт ОДИН акт на
     /// визит).
     ///
     /// Останавливается на первом акте, которому нужно реальное время (окно реплики, сцена,
     /// ожидание) — его доигрывает обычный [`Self::tick`]; `NoWorld`-мир здесь безопасен,
     /// потому что мгновенные акты мир не трогают.
     ///
-    /// ⭐ **Волна 4-хвост: только СВОИ акты.** Флеш играет весь мгновенный префикс очереди,
+    /// **Только СВОИ акты.** Флеш играет весь мгновенный префикс очереди,
     /// включая чужие — так он схлопывал транзиент `1 -> 2 -> 0` счётчика `nturns` в один
     /// синхронный вызов: ставший позади стартовой сцены `inc(nturns)` закончившегося хода
     /// и сигналный `reset(nturns)` уходили в счётчик в ОДНОМ кадре, и ни один наблюдатель
@@ -791,7 +788,7 @@ impl PolRuntime {
         self.queue.prepend(prefix);
     }
 
-    /// ⭐ Волна 4-хвост: сигнал ухода и доигрывание ТОЛЬКО его собственных актов — один
+    /// Сигнал ухода и доигрывание ТОЛЬКО его собственных актов — один
     /// вызов, чтобы границу чужого префикса нельзя было снять не вовремя. Сцена зовёт это
     /// на УХОДЕ с карты, ДО постройки сцены назначения: актам сигнала (`clear_nturns_a` =
     /// `on_leave_level(china_town) … : reset(nturns)`) флеш ещё доступен до context-края
@@ -880,7 +877,7 @@ impl PolRuntime {
     /// other people's kills on the player. Recon: `docs/audit/
     /// recon-script-08-death-and-turn-signals.md` §1, §2.2, §2.4.
     ///
-    /// ⭐ **`died_at` is not decoration — it is a third thing this one emitter does.** Before either
+    /// **`died_at` is not decoration — it is a third thing this one emitter does.** Before either
     /// signal goes out, `sub_5D0020` writes `{victim sys_id → the victim's position}` into the bus's
     /// fourth hash map (`[ДИЗ]` `0x5D0143 lea ecx, [ebx + 0x3c]`, `0x5D0146 call 0x5cf8d0`), and
     /// that map is what `camfocus`'s SECOND resolution step reads for a body the entity registry no
@@ -907,7 +904,7 @@ impl PolRuntime {
         self.pump();
     }
 
-    /// ⭐ **E2.** Боец заговорил с кем-то. ≙ `QuestServer::onTalk` (`sub_5D04B0`, `0x5D04B0`) —
+    /// **E2.** Боец заговорил с кем-то. ≙ `QuestServer::onTalk` (`sub_5D04B0`, `0x5D04B0`) —
     /// вид сигнала **3**, ключ — `sys_name` СОБЕСЕДНИКА.
     ///
     /// `[ДИЗ]` 0x5D0529…0x5D0575, весь стык:
@@ -929,7 +926,6 @@ impl PolRuntime {
     /// **Момент — по завершении ПОДХОДА**, до всякого экрана: событие 7 — первый оператор тела
     /// обоих визиторов `EntityUseManager` (`sub_5723F0` для обычного NPC, `sub_572110` для
     /// торговца), и у торговца прилавок открывается только ПОСЛЕ него
-    /// (`docs/audit/recon-script-05-dialogs.md` §2.4, §2.8).
     ///
     /// ⛔ **Двух вещей, которые оригинал делает следом, здесь нет, и обе названы:**
     ///
@@ -946,7 +942,7 @@ impl PolRuntime {
     /// Показывает её вызывающий, потому что показ — это уровень
     /// ([`crate::level::scene::GameScene`]'s `play_random_phrase`).
     ///
-    /// ⭐ **KDR-104.** `carried` — флаг Finder-акта для набора (деньги — «сумма <= кошелёк»,
+    /// `carried` — флаг Finder-акта для набора (деньги — «сумма <= кошелёк»,
     /// вещь — скан хранилищ, [`crate::logic::bring`]). Оригиналу он нужен ВНУТРИ обхода:
     /// подписчик BringSignal стоит в списке раньше remind-подписчика, и его импульс (через
     /// `sub_625B20`) записывает в `Quest+100` номер ЭТОЙ рассылки, чем подавляет remind этого же
@@ -961,18 +957,18 @@ impl PolRuntime {
         // ≙ `sub_5D04B0`: флаг «идёт рассылка» (+144) и счётчик рассылок (+148) живут, пока
         // обходит подписчиков; гейт remind (`sub_625CF0`) читает оба.
         self.registry.talk_context = Some(self.talks);
-        // ⭐ Половина «нашёл» — по позиции подписчика BringSignal: раньше триггера remind.
+        // Половина «нашёл» — по позиции подписчика BringSignal: раньше триггера remind.
         self.registry.note_bring_finder(target_sys_name, carried);
         self.registry.signal(SignalKind::Talk, target_sys_name);
         self.pump();
-        // ⭐ KDR-136/137-хвост (живой прогон 21.09): обход выдач доливается ДО конца
+        // KDR-136/137-хвост (живой прогон 21.09): обход выдач доливается ДО конца
         // разговора — непронесённые и неживые заявки снимаются здесь, внутри импульса
         // (≙ гейтам Finder/`sub_629330` у оригинала), и в очереди выдач остаются только
         // вопросы, которые действительно встанут. Без этого гейт прилавка и болтовни видит
         // голову-«не несём» и разрешает торговлю/фразу, а вопрос следующей bring встаёт
         // поверх открытого прилавка. См. [`super::task::Registry::settle_bring_claims`].
         self.registry.settle_bring_claims(carried);
-        // ⭐ KDR-136/137-хвост, волна 2 (живой прогон 21.09, выдача «формой Б» —
+        // KDR-136/137-хвост, волна 2 (живой прогон 21.09, выдача «формой Б» —
         // `start_task : talk(holder)` + `on start` квестов samlee___1/2/3/9, bartolomiu_2-5):
         // хвост settle — это [`super::task::Registry::bring_resume_walk`], и он ЗАВЕРШАЕТ
         // задачи — переход квеста `NotStarted -> Started` гонит хук `on start` в
@@ -984,13 +980,13 @@ impl PolRuntime {
         // изнутри обхода) — здесь ровно та же модальность, одним pump.
         self.pump();
         self.registry.talk_context = None;
-        // ⭐ N5: вторая половина тракта разговора. У оригинала подписки `bring` висят на том же
+        // N5: вторая половина тракта разговора. У оригинала подписки `bring` висят на том же
         // сигнале `on_talk(<who>)` (`sub_628740` → `sub_5CED20(…, who, 3)`), и их обработчик
         // `sub_629330` спрашивает игрока модально ПРЯМО ВНУТРИ обхода подписчиков. Заявка не
         // снимается здесь: прокачка `sub_625B20` играет акты ранних подписчиков (начальная сцена
         // с её `inc`) ДО гейтов `sub_629330`, поэтому заявки снимает
         // [`Self::pump_bring_deliveries`] — когда очередь разговора опустела.
-        // ⭐ KDR-104: болтовня молчит и когда этот разговор заведёт реплику выдачи/вопрос
+        // Болтовня молчит и когда этот разговор заведёт реплику выдачи/вопрос
         // (заявка есть, предмет несем) — ≙ множеству «уже говорил» `QuestServer+152`
         // (`sub_62FCD0` → `sub_5CECF0` вставляет say-акт, `sub_5CF9F0` читает, `sub_473D30`
         // чистит в конце `sub_5D04B0`): без этого болтовня открывала окно реплики, и фраза
@@ -1001,7 +997,7 @@ impl PolRuntime {
     /// ≙ `sub_5C2060()` — «в очереди планировщика есть хотя бы один акт», прикладной смысл:
     /// **скрипт сейчас ведёт игру**.
     ///
-    /// Шесть потребителей у оригинала (`docs/audit/recon-script-10-say-and-modality.md` §2.4); в
+    /// Шесть потребителей у оригинала; в
     /// порту первыми появились два: `TradeScreen` не открывается, пока это истинно
     /// (`sub_572110`, шаг 2), и болтовня `random_phrases.txt` не звучит (`sub_5D04B0`).
     ///
@@ -1012,7 +1008,7 @@ impl PolRuntime {
         !self.queue.is_empty()
     }
 
-    /// ⭐ **KDR-136/баг26.** Есть ли среди заявок ЭТОГО разговора живая bring-задача, по которой
+    /// **/баг26.** Есть ли среди заявок ЭТОГО разговора живая bring-задача, по которой
     /// вопрос «Вы желаете отдать предметы?» стоит задать: задача включена и не решена
     /// (`super::task::Registry::bring_claim_alive`) и флаг Finder-акта предмет находит
     /// (`carried` — [`crate::logic::bring`]).
@@ -1029,7 +1025,7 @@ impl PolRuntime {
         self.registry.bring_claim_will_ask(carried)
     }
 
-    /// ⭐ **KDR-136/баг26.** Очередь выдач [`Self::pump_bring_deliveries`] пуста: ни вопроса
+    /// **/баг26.** Очередь выдач [`Self::pump_bring_deliveries`] пуста: ни вопроса
     /// «отдать?», ни отложенного ответа мир сейчас не ждёт. Вторая половина условия «разговор
     /// доигран», на которую опирается отложенное открытие прилавка.
     #[must_use]
@@ -1065,7 +1061,7 @@ impl PolRuntime {
         self.pump();
         self.drain_pre_success(dt, world);
         self.pump_bring_deliveries(world);
-        // ⭐ KDR-136/137-хвост, волна 2 (живой прогон 21.09): выдачи «предмета нет» /
+        // KDR-136/137-хвост, волна 2 (живой прогон 21.09): выдачи «предмета нет» /
         // «задача вне игры» / «мертва» / «нечем спросить» доигрывают
         // [`super::task::Registry::bring_resume_walk`] БЕЗ своего pump (он стоит только
         // в ветке ответа «да/нет»), и хук `on start` квеста, выданного этим хвостом,
@@ -1095,7 +1091,7 @@ impl PolRuntime {
         }
     }
 
-    /// ⭐ **N5.** Довести выдачи «принеси предмет» до конца. ≙ два обработчика одного импульса
+    /// **N5.** Довести выдачи «принеси предмет» до конца. ≙ два обработчика одного импульса
     /// `on_talk(<who>)`:
     ///
     /// * половина «нашёл» (`sub_629260`): предмет разрешён по `item_sets.txt` — импульс
@@ -1119,7 +1115,7 @@ impl PolRuntime {
                 }
                 self.enqueue_bring_claims(claims);
             }
-            // ⭐ KDR-123. Вопрос не ждёт ОЧЕРЕДИ целиком: у оригинала он задаётся на позиции
+            // Вопрос не ждёт ОЧЕРЕДИ целиком: у оригинала он задаётся на позиции
             // обхода, а её хвост (условия после парковой bring — при обратном обходе это
             // стартовые сцены) играет уже ПОСЛЕ модального ответа. Ждать остаётся только
             // открытое окно реплики — двух модальных окон друг на друге не бывает.
@@ -1186,7 +1182,7 @@ impl PolRuntime {
                                 "kdr pol: bring {item} -> {who} -- изымать нечего (как в оригинале)"
                             );
                         }
-                        // ⭐ TD-Q01 (`629330` меняет поля ТОЛЬКО СВОЕГО this): завершается
+                        // (`629330` меняет поля ТОЛЬКО СВОЕГО this): завершается
                         // одна задача — та, чья заявка подняла вопрос. Прежний массовый
                         // `task_bring_taken(item, who)` закрывал ВСЕ задачи пары: второй
                         // независимый bring с теми же item/who умирал чужим «да»
@@ -1204,10 +1200,10 @@ impl PolRuntime {
                 }
             }
             // Сюда попадаем только из `Found`/`FoundWait` с опустевшим pre_success: пора спросить.
-            // ⭐ KDR-137/баг27. Открывающий гейт `sub_629330` перечитан НА МОМЕНТ ВОПРОСА
+            // /баг27. Открывающий гейт `sub_629330` перечитан НА МОМЕНТ ВОПРОСА
             // (`if (байт 24 == 0 || dword 16 != 0) return;` — выключенная или решённая задача
             // молча пропускается, обход идёт дальше). Позиция обхода паркуется независимо от
-            // enabled (KDR-104), а гейт туда просто не доходит: прокачка акта выдачи квеста
+            // enabled, а гейт туда просто не доходит: прокачка акта выдачи квеста
             // (`inc`) играет РАНЬШЕ pump_bring_deliveries, поэтому «мёртвая на обходе» задача
             // к моменту вопроса могла и не ожить — спрашивать по ней нельзя, иначе окно
             // «отдать?» всплывает по квесту, которого нет (баг27: Тору, деньги в кошельке).
@@ -1261,7 +1257,7 @@ impl PolRuntime {
                     Some(id) => {
                         let body = self.registry.act(id).body.clone();
                         let resolver = RegistryActs(&self.registry);
-                        // ⭐ **KDR-91.** Хук-акт квеста (`trigger: None` — таких в `pending`
+                        // Хук-акт квеста (`trigger: None` — таких в `pending`
                         // только `quest_queue_act`) ставится в очередь ВНУТРИ репортёра
                         // награды: `[ДИЗ 0x625870]` все семь обработчиков переходов квеста
                         // (`0x625A10`/`AC0`/`B20`/`C00`/`C40`/`CF0`/`D40`) гоняют хвост через
@@ -1273,7 +1269,7 @@ impl PolRuntime {
                             let act = super::act::build(&body, &resolver);
                             let reported: Box<dyn super::act::Act> =
                                 Box::new(super::act::ReportAct::new(act));
-                            // ⭐ **TD-Q02 (KDR-147).** У pre_success-акта — свой жетон
+                            // У pre_success-акта — свой жетон
                             // завершения: `sub_625B20` ждёт `isFinished()` КОНКРЕТНОГО
                             // обёрнутого акта, поэтому обёртка с жетоном ставится СНАРУЖИ
                             // репортёра (у оригинала ждут акт, возвращённый `sub_625870`,
@@ -1313,7 +1309,7 @@ impl PolRuntime {
         for event in &events {
             eprintln!("kdr pol: act {}", event.text);
             apply_counter_verb(&mut self.registry, event.verb, &event.args);
-            // ⭐ Сцена спасения Томаса: hero-состояние следует за глаголами отряда.
+            // Сцена спасения Томаса: hero-состояние следует за глаголами отряда.
             // Идёт ПЕРЕД хвостовым pump() в [`Self::tick`], так что пересчитанные
             // hero-листья взводят `moru_disappear`/`tomas_disappear` тем же кадром.
             apply_hero_verb(&mut self.registry, event.verb, &event.args);
@@ -1347,13 +1343,13 @@ impl PolRuntime {
     /// [`Registry::quest_pre_success_pending`] and this — the only object that owns both — is what
     /// drains them.
     ///
-    /// ⭐ **TD-Q02 (KDR-147).** «Дождаться» значит «жетон МОЕГО акта взведён», а не «очередь
+    /// «Дождаться» значит «жетон МОЕГО акта взведён», а не «очередь
     /// пуста»: у оригинала ожидание спрашивает `isFinished()` у конкретного акта, и независимый
     /// долгий акт, вставший в очередь ПОСЛЕ pre_success-акта (здесь — поднятый вложенными
     /// `inc`/`qsend` из самого pre_success-акта), выдачу не отодвигает. Взводит жетон обёртка
     /// [`super::act::PreSuccessMark`] из тика очереди; здесь жетоны только читаются.
     ///
-    /// ⭐ **KDR-104.** The original's pump has NO cap: the say act of a `pre_success` field runs
+    /// The original's pump has NO cap: the say act of a `pre_success` field runs
     /// its own modal loop (`sub_45D720`) and finishes when the player closes the phrase window —
     /// the walk waits as long as the reader needs. The port has no modal loop, so the wait spreads
     /// over frames: one act-manager step per frame (≙ the frame's own step, `[ДИЗ sub_46B900]:
@@ -1404,7 +1400,7 @@ fn apply_counter_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) 
     }
 }
 
-/// ⭐ **Сцена спасения Томаса (`__sys.act:121-137`).** Три глагола отряда из `PoL::HeroAct`
+/// **Сцена спасения Томаса (`__sys.act:121-137`).** Три глагола отряда из `PoL::HeroAct`
 /// (`0x5D11E0`), читающих/пишущих hero-состояние реестра — то, что `hero(X)`/`nohero(X)`
 /// задают условием ([`Registry::set_hero`]). До этого applier'а состояние синхронизировалось
 /// ТОЛЬКО при входе на уровень ([`PolRuntime::enter_level`]): скриптовые глаголы писали
@@ -1443,7 +1439,7 @@ fn apply_hero_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) {
 /// The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`
 /// (`sub_630AD0`, vtable `0x69A860`) and `PoL::AddNewsAct::Do` (`sub_6308C0`).
 ///
-/// ⭐ **The locale is asked HERE, twice, and the journal is handed TEXT** — see this module's own
+/// **The locale is asked HERE, twice, and the journal is handed TEXT** — see this module's own
 /// doc and `[ДИЗ]` `sub_630A00` `0x630a31`/`0x630a47`. Getting that boundary wrong is invisible in
 /// a unit test of either half and glaring on screen.
 ///
@@ -1539,9 +1535,7 @@ fn file_name(logical: &str) -> String {
         .to_ascii_lowercase()
 }
 
-// ---------------------------------------------------------------------------
 // the singleton
-// ---------------------------------------------------------------------------
 
 thread_local! {
     /// ≙ `dword_711328` + `dword_7112C0`. See this module's doc for why per-thread.
@@ -1550,7 +1544,7 @@ thread_local! {
 
 /// Load the campaign now. ≙ the script load in the `Shell` constructor.
 ///
-/// ⭐ Called from [`crate::shell::app::run`] before any route is built, i.e. before the game can
+/// Called from [`crate::shell::app::run`] before any route is built, i.e. before the game can
 /// possibly announce a level. Loading a SECOND time would throw away every counter and every
 /// `strigger` mark, so this is a one-shot: a runtime that already exists is left alone.
 pub fn init(assets: &Assets) {
@@ -1584,7 +1578,7 @@ pub fn with<R>(assets: &Assets, body: impl FnOnce(&mut PolRuntime) -> R) -> R {
         });
         let result = body(runtime);
         drop(slot);
-        // ⭐ Исполняем отложенный refresh новостей (см. `refresh_news_if_loaded`):
+        // Исполняем отложенный refresh новостей (см. `refresh_news_if_loaded`):
         // сейчас borrow свободен, а эпизод/фаза уже досчитаны телом вызова.
         flush_pending_news_refresh();
         result
@@ -1597,14 +1591,14 @@ pub fn peek<R>(body: impl FnOnce(&PolRuntime) -> R) -> Option<R> {
     RUNTIME.with(|cell| cell.borrow().as_ref().map(body))
 }
 
-/// ⭐ KDR-147 J1: перечитать пул новостей по (episode, phase) кампании — если кампания УЖЕ
+/// Перечитать пул новостей по (episode, phase) кампании — если кампания УЖЕ
 /// загружена. ≙ нотификация наблюдателя спавнера `sub_52E960`: в оригинале её отправитель —
 /// события 1 (вход на уровень, `UsualLevelEnter` `sub_5107C0`) и 2 (смена фазы, слот 3
 /// `sub_54BFD0`) существующего спавнера `dword_70FD74`; эпизод и фаза читаются из него же
 /// (слоты 2 и 4). Если скриптовая кампания ещё не поднята, нотификации нет и здесь делать
 /// нечего — лениво создавать рантайм ради очистки пустого пула было бы выдумкой.
 pub fn refresh_news_if_loaded() {
-    // ⭐ Re-entrancy: акт `phase` (act_campaign) зовёт нас ИЗНУТРИ исполняемых актов,
+    // Re-entrancy: акт `phase` (act_campaign) зовёт нас ИЗНУТРИ исполняемых актов,
     // пока `with` держит `borrow_mut` — прямой вызов здесь паниковал «RefCell already
     // borrowed» (краш живой игры при смерти Стрим: dead_stream → phase → refresh).
     // Если borrow занят — запоминаем просьбу, её исполняет хвост `with` уже со
@@ -1641,7 +1635,7 @@ fn flush_pending_news_refresh() {
     }
 }
 
-/// ⭐ **KDR-147 P9 волна 1** (решение (а) проекта §5): загрузить состояние кампании из
+/// (решение (а) проекта §5): загрузить состояние кампании из
 /// сейва в живой рантайм. Реестр пересобирается ОБЫЧНЫМ ПУТЁМ — ленивой загрузкой [`with`]
 /// из исходников `Scripts/acts/` — и затем живые поля перезаписываются из `save`
 /// ([`PolRuntime::apply_save`]). `reset` здесь не живёт никогда: сброс живой игры означал бы

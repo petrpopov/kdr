@@ -1,4 +1,4 @@
-//! M5.5b: a body's physical walk along an already-found hex path (`PassField::path_to`'s own
+//! b: a body's physical walk along an already-found hex path (`PassField::path_to`'s own
 //! output) -- the mover the ctor at `sub_44E1C0` sets up, ticked by `sub_4501A0`, whose spline is
 //! built by `sub_4504F0`. Pure logic: nothing here touches a GPU resource, an [`Assets`] handle, or
 //! wgpu -- `crate::level::scene::GameScene` is the only intended caller, and it is expected to feed
@@ -32,7 +32,7 @@
 //! pool" mechanism, and the original's own formula only ever looks at ONE clip too (the one the
 //! mover is constructed against).
 //!
-//! **M5.8: this is measured per GAIT, not once per body.** There is no run-speed constant either --
+//! **This is measured per GAIT, not once per body.** There is no run-speed constant either --
 //! running is faster purely because the `Run` row's clip carries the root further per second than the
 //! `Walk` row's does (`human.txt`/`Pistol`: `p_st_walk` `2.70 u/s` against `p_st_run` `5.14 u/s` at
 //! the shipped `anispeed = 1.5`). `crate::level::scene` therefore measures BOTH rows at load
@@ -483,7 +483,7 @@ pub struct MovingBody {
     /// call site so BOTH the first-step gate and the per-step re-ask see it, exactly as the original
     /// re-runs the same strategy method for both.
     overloaded: bool,
-    /// ⭐ D1: whether this order carries a movement-point LIMITER at all
+    /// D1: whether this order carries a movement-point LIMITER at all
     /// ([`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`]) — `false` switches off both the
     /// first-step gate in [`Self::start`] and the per-step re-ask in [`Self::advance`].
     ///
@@ -537,7 +537,7 @@ impl MovingBody {
     /// reactor/roby_soul       turn_start_mp=0   mp_per_hex=12  overloaded=false
     /// ```
     ///
-    /// ⭐ **Task D1: `mp_limited` switches that gate — and the per-step re-ask — off entirely.**
+    /// **Task D1: `mp_limited` switches that gate — and the per-step re-ask — off entirely.**
     /// Both are `StepLimitDrv`/`MPLimitDrv` behaviour, and both are DECORATORS the order's own flag
     /// word decides ([`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`], each constant carrying the
     /// `test bl, N` that gates it). Every order this port issued before D1 carries one of the two,
@@ -647,7 +647,7 @@ impl MovingBody {
                 // asked in EVERY mode, exactly as `sub_5C03E0`/`sub_581A90` are (neither consults
                 // `sub_5C3800`); out of combat the answer simply never changes, because `spend_mp`'s
                 // own gate deducted nothing and the balance that passed `Self::start`'s gate is
-                // still there. ⭐ D1: unless the order carries no limiter at all, in which case
+                // still there. D1: unless the order carries no limiter at all, in which case
                 // there is nobody in the chain to ask (`Self::mp_limited`).
                 if self.mp_limited
                     && movepoints::hex_budget(self.mp, self.mp_per_hex, self.overloaded) == 0
@@ -824,9 +824,9 @@ pub fn action_for(progress: Progress, gait: Gait) -> Action {
 /// four STANCE BLOCKS to read that row's `class` column from
 /// ([`crate::model::species::Species::clips`]'s own positional lookup).
 ///
-/// BOTH arguments are live per body since M5.9: `gait` is
-/// `crate::level::scene::PopulationPlacement::gait` (M5.8) and `stance` is
-/// `…::stance` (M5.9, the original's `GraphHuman+48`), so a crouched body really does play its
+/// BOTH arguments are live per body since `gait` is
+/// `crate::level::scene::PopulationPlacement::gait` and `stance` is
+/// `…::stance` (the original's `GraphHuman+48`), so a crouched body really does play its
 /// species' `Sit` block here.
 ///
 /// **A previous revision of this doc claimed the `Sit` block's `Run` cell "resolves to the IDENTICAL
@@ -869,9 +869,7 @@ mod tests {
     use crate::model::skel::{Bone, PositionKey, RotationKey, Skel, Track};
     use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-    // -----------------------------------------------------------------------------------------
     // walking_speed
-    // -----------------------------------------------------------------------------------------
 
     fn root_motion_clip(duration: f32, displacement: Vec3) -> Clip {
         let skel = Skel {
@@ -941,9 +939,7 @@ mod tests {
         assert_eq!(walking_speed(&zero_duration, 2.0), 0.0);
     }
 
-    // -----------------------------------------------------------------------------------------
     // Spline
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn control_points_are_midpoints_for_every_hex_but_the_last_which_is_exact() {
@@ -1043,9 +1039,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // step_turn
-    // -----------------------------------------------------------------------------------------
 
     /// Mutation coverage: comparing against a LITERAL (`24 deg` in radians), not
     /// `TURN_RATE_RADIANS_PER_SEC * 0.1` -- computing the expected value from the very constant
@@ -1124,9 +1118,7 @@ mod tests {
         assert_eq!(heading, normalize_angle(0.03));
     }
 
-    // -----------------------------------------------------------------------------------------
     // MovingBody -- progression, budget, snapping
-    // -----------------------------------------------------------------------------------------
 
     /// A 5-hex straight line, one world unit apart, starting one unit before hex 0 -- every
     /// midpoint control point lands on a clean half-integer, and pre-aligning `facing` to the
@@ -1429,7 +1421,7 @@ mod tests {
         );
     }
 
-    /// ⭐ **Task D1: an order with no movement-point limiter in its chain is refused by nobody.**
+    /// **Task D1: an order with no movement-point limiter in its chain is refused by nobody.**
     ///
     /// `PoL::MovePersonAct::start` (`0x633810`) hands `sub_5AD870` the word `0x80020`, which carries
     /// neither `StepLimitDrv` (`0x8`) nor `MPLimitDrv` (`0x4`) nor `UpdateMPDrv` (`0x1`) — see
@@ -1529,9 +1521,7 @@ mod tests {
         assert!(body.position().distance(start) > 0.0);
     }
 
-    // -----------------------------------------------------------------------------------------
     // The facing convention (`crate::logic::facing`) as this module actually stores it
-    // -----------------------------------------------------------------------------------------
 
     /// A body physically walking along `+X` must store `pi/2`, and [`facing::forward`] of what it
     /// stores must point back along `+X` -- i.e. the angle this module hands to
@@ -1590,9 +1580,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // action_for
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn action_for_matches_the_measured_table() {
@@ -1604,12 +1592,10 @@ mod tests {
         assert_eq!(action_for(Progress::Arrived, Gait::Run), Action::Stay);
     }
 
-    // -----------------------------------------------------------------------------------------
     // walking_clip_pool -- real `species/*.txt` data, same "skip when the corpus is not mounted"
     // convention `level/scene.rs`'s own real-corpus tests use (that module's `game_dir`/`real_level`
     // helpers), rather than hand-building a 4-block/15-row synthetic fixture just to exercise a
     // lookup `crate::model::species::Species::clips` itself already tests exhaustively.
-    // -----------------------------------------------------------------------------------------
 
     fn load_dwarf_species() -> Option<Species> {
         let base = std::env::var_os("KDR_GAME_DIR")

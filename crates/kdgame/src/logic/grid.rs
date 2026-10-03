@@ -241,7 +241,7 @@ impl Grid {
         regions
     }
 
-    /// ⭐ Task D1: the grid coordinates a SCRIPT means when it writes a name instead of a pair of
+    /// Task D1: the grid coordinates a SCRIPT means when it writes a name instead of a pair of
     /// numbers — `runz(player,hacker_leave)`, `walkz(max,max_stepaside)`.
     ///
     /// `[ПСК]` `sub_633720`, `PoL::MovePersonAct`'s own zone resolver, walks the level's cell array
@@ -736,7 +736,7 @@ SubjName:\r
         assert_eq!(regions.len(), 1, "unnamed blocks are not zones");
     }
 
-    /// ⭐ D1: `sub_633720` takes the first cell in the ORIGINAL's storage order (`x + y*width`),
+    /// D1: `sub_633720` takes the first cell in the ORIGINAL's storage order (`x + y*width`),
     /// which on an x-major FILE is not the first record of the file.
     ///
     /// The grid below is 2 wide and 2 tall, and the zone covers `(1, 0)` and `(0, 1)`. In file

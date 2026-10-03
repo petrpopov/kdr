@@ -1,4 +1,4 @@
-//! M7.5: factions -- `Scripts/Logic/alignment.txt` and the "is this one my enemy?" question.
+//! Factions -- `Scripts/Logic/alignment.txt` and the "is this one my enemy?" question.
 //!
 //! # Two files that look alike and are not
 //!
@@ -63,7 +63,7 @@ use super::table::{Table, TableError};
 /// `enemies[ id["player"] ]`, and the literal `"player"` is pushed right there in the function
 /// body ([ДИЗ] `0x576A80`, string in `EnemyDetector::sub_575330` too).
 ///
-/// ⭐ It is the FIRST row of the shipped `alignment.txt`, and that is why the id counter matters:
+/// It is the FIRST row of the shipped `alignment.txt`, and that is why the id counter matters:
 /// [ДИЗ] `0x576360` is `mov dword ptr [ecx+0x40], 1` before the loader runs, so ids start at ONE.
 /// Had they started at zero, `player` would have got `0` and `sub_576A80`'s own `pid == 0` guard
 /// would have switched combat mode off for the whole game.
@@ -245,7 +245,7 @@ impl Alignment {
     /// it back as ENEMY. The two disagree only on data no shipped row produces; they are kept
     /// apart because they are two different functions of the original.
     ///
-    /// ⭐ Public since the relation-line listener (`GameLogicDetail::PrintForceRelationChange`,
+    /// Public since the relation-line listener (`GameLogicDetail::PrintForceRelationChange`,
     /// `sub_510CB0`) joined the port: the scene must ask the SAME reader the writer gates on
     /// ([ДИЗ 0x577DFD `cmp esi, [ebp+0x10]` / je]) to know whether a direction actually changed —
     /// `crate::level::scene::GameScene::set_alignment` diffs it across
@@ -275,11 +275,9 @@ pub fn split_list(cell: &str) -> Vec<String> {
     cell.split_whitespace().map(|s| s.to_owned()).collect()
 }
 
-// ---------------------------------------------------------------------------
-// ⭐ Движковый писатель «убил члена фракции → вся фракция враг» (`sub_575330`)
-// ---------------------------------------------------------------------------
+// Движковый писатель «убил члена фракции → вся фракция враг» (`sub_575330`)
 
-/// ⭐ **Кто убил и кого убили** — резолв типа сущности и имени, как его делает слот 1
+/// **Кто убил и кого убили** — резолв типа сущности и имени, как его делает слот 1
 /// `EnemyDetector` `sub_575330` (синглтон `dword_710E5C`, подписан кодом `3` шины менеджера
 /// ctor'ом `sub_573B50`). Тип — байт стороны `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ:
 /// тип `4` — литерал [`PLAYER_FACTION`], типы `2`/`8` — слот 3 контекста подкоманды
@@ -333,7 +331,7 @@ pub enum KillOutcome {
     },
 }
 
-/// ⭐ **Рантайм-контейнеры `EnemyDetector`, которые растут от УБИЙСТВ** (`sub_575330`), —
+/// **Рантайм-контейнеры `EnemyDetector`, которые растут от УБИЙСТВ** (`sub_575330`), —
 /// вторые руки менеджера фракций рядом со статической таблицей [`Alignment`].
 ///
 /// Ключевой факт владельца, подтверждённый байтами (диз `sub_575330`, 2026-09): смерть члена
@@ -725,7 +723,7 @@ mod tests {
         assert_ne!(a.relation("x", "y"), Relation::Friend);
     }
 
-    // ---- ⭐ RuntimeEnemies: движковый писатель sub_575330 -------------------------------
+    // RuntimeEnemies: движковый писатель sub_575330 -------------------------------
 
     use KillSide::{Named, Player, Subteam};
 

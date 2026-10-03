@@ -16,10 +16,10 @@
 //! | `spawnz(X)` | `PoL::SpawnAct` | `0x630730` | instant |
 //! | `disappear(X)` | `PoL::DisappearAct` | `0x633460` | instant |
 //! | `destruct(X)` | `PoL::DestructAct` | `0x630D10` | instant |
-//! | `open(X)` / `close(X)` | `PoL::DoorAct` | `0x62FFA0` / `0x630040` | ⭐ **lasting** |
+//! | `open(X)` / `close(X)` | `PoL::DoorAct` | `0x62FFA0` / `0x630040` | **lasting** |
 //! | `add_hero` / `force_add_hero` / `remove_hero` | `PoL::HeroAct` | `0x5D11E0` | instant |
 //!
-//! # ⭐ The doors are the only lasting acts of session C, and they are why the seam looks like this
+//! # The doors are the only lasting acts of session C, and they are why the seam looks like this
 //!
 //! `[ПСК]` `PoL::DoorAct::start` `0x62FFA0` finds the level object (`sub_4315D0(objects, name)`),
 //! checks that it carries the door property (`*(obj + 384) != 0`), and then takes its DURATION from
@@ -85,7 +85,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         ActVerbKind::SpawnZ => {
             let placed = ctx.world().spawn_by_sys_id(name);
             eprintln!("kdr pol: spawnz({name}) -> {placed} body(ies)");
-            // ⭐ Обиды забываются на скриптовом спавн-акте: акт (`sub_630350` в цепочке
+            // Обиды забываются на скриптовом спавн-акте: акт (`sub_630350` в цепочке
             // эмиттеров; его `execute` — 0x630730) зовёт эмиттер произвольного кода
             // спавнера `sub_54B1B0`, и уведомление `sub_5752B0` стирает контейнеры обид
             // (`sub_575CD0`) — как построение уровня и SetPhase. Спавн-актов в живой
@@ -102,7 +102,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
             let removed = ctx.world().disappear(name);
             eprintln!("kdr pol: disappear({name}) -> {removed} body(ies)");
         }
-        // `PoL::DestructAct` `0x630D10`, see `DESTRUCT_DAMAGE`. ⭐ KDR-145: мир принял глагол
+        // `PoL::DestructAct` `0x630D10`, see `DESTRUCT_DAMAGE`. мир принял глагол
         // (`ScriptWorld::destruct` -> `GameScene::destroy_object`); урон в диагностике
         // потому и «декоративен», что радиус дескриптора нулевой -- разрушение
         // безусловное, число никуда не идёт.
@@ -112,7 +112,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
                 "kdr pol: destruct({name}) -- radius 0: безусловно, {DESTRUCT_DAMAGE} damage декоративен"
             );
         }
-        // ⭐ `PoL::HeroAct` `0x5D11E0` — ONE class behind all three verbs, and the roster write is
+        // `PoL::HeroAct` `0x5D11E0` — ONE class behind all three verbs, and the roster write is
         // NOT what the `force_` prefix selects.
         //
         // `[ДИЗ]` the write is gated on field `+9`, and `+9` is `1` in both factories of the class:
@@ -142,7 +142,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
             let joined = ctx.world().squad_add(name);
             eprintln!("kdr pol: force_add_hero({name}) -> joined={joined}");
         }
-        // ⭐ V1b: `add_hero` больше НЕ мгновенный — он спрашивает игрока и потому живёт в
+        // V1b: `add_hero` больше НЕ мгновенный — он спрашивает игрока и потому живёт в
         // [`recruit_update`], под `Timing::Recruit`. Сюда он не доходит.
         ActVerbKind::AddHero => {}
         // The remove branch is symmetric and carries the SAME `+9` gate, so it decrements the same
@@ -160,7 +160,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
     }
 }
 
-/// ⭐ `PoL::DoorAct::start` `0x62FFA0` — ask the door to move and take its duration back, in
+/// `PoL::DoorAct::start` `0x62FFA0` — ask the door to move and take its duration back, in
 /// SECONDS. Called from [`super::act::LeafAct::start`], i.e. in a frame of its own, one before the
 /// first `update` that will start counting it down.
 ///
@@ -187,7 +187,7 @@ pub fn door_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> f32 
     seconds
 }
 
-/// ⭐ **V1b.** Состояние акта `add_hero`, пока он ждёт ответа игрока.
+/// **V1b.** Состояние акта `add_hero`, пока он ждёт ответа игрока.
 ///
 /// Ровно та же форма, что у [`super::act_say::SayState`], и по той же причине: у оригинала это
 /// ОДИН вызов (`sub_5C62E0`), который внутри себя показывает окно и не возвращается, пока игрок не

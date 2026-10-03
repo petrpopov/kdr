@@ -511,11 +511,9 @@ SideName:\r\nBirthFlags:0x0\r\nSubjName:\r\nSubjName:\r\nSubjName:\r\nSubjName:\
         );
     }
 
-    // ---------------------------------------------------------------------------------------------
     // shared_joint_mask -- `sub_566740`'s accumulator, both rejections and the AND itself. A mutant
     // that swapped `&=` for `|=` has to die here: `[0x1, 0x2]` is the discriminating pair (AND `0`,
     // OR `0x3`), and so is `[0x1, 0x0]` (AND `0`, OR `0x1`).
-    // ---------------------------------------------------------------------------------------------
 
     #[test]
     fn one_body_on_a_crossing_hex_names_that_crossing() {
@@ -541,9 +539,7 @@ SideName:\r\nBirthFlags:0x0\r\nSubjName:\r\nSubjName:\r\nSubjName:\r\nSubjName:\
         assert_eq!(shared_joint_mask([u32::MAX, u32::MAX]), None);
     }
 
-    // ---------------------------------------------------------------------------------------------
     // slots_of_mask -- bit N-1 is slot N, and nothing above SLOTS is a slot at all.
-    // ---------------------------------------------------------------------------------------------
 
     #[test]
     fn a_bit_maps_to_its_one_based_slot() {

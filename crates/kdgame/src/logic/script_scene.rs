@@ -1,4 +1,4 @@
-//! ⭐ D3 — `sscene(...)` as a MODE: the two black curtains, the forced `game.anispeed`, the HUD
+//! D3 — `sscene(...)` as a MODE: the two black curtains, the forced `game.anispeed`, the HUD
 //! hidden by name, and the nesting counter that makes nested scenes one mode rather than several.
 //!
 //! Recon: `docs/audit/recon-script-04-acts.md` §Q7 for the shape;
@@ -18,7 +18,7 @@
 //! | `0x474BF0` | the curtain's own fill: `Blt(DDBLT_COLORFILL, dwFillColor = 0)` | [`CURTAIN_COLOR`] |
 //! | `0x6341B0` | the gate: may a scene start yet | [`ScriptSceneMode::gate_open`] |
 //!
-//! # ⭐ Три поправки к §Q7, каждая по дизассемблеру
+//! # Три поправки к §Q7, каждая по дизассемблеру
 //!
 //! §Q7 was written off Hex-Rays and reads three of the four widget descriptors as generic
 //! «менеджеры». They are not generic: each `off_*` is a pointer to a NAME, and the names were read
@@ -99,9 +99,7 @@ pub const CURTAIN_SCREEN: &str = "HiddenMovementScreen";
 /// `[ДИЗ]` `off_6F27E0 -> 0x687384 -> "LoadingScreen"`: the gate `sub_6341B0` asks about.
 pub const GATE_SCREEN: &str = "LoadingScreen";
 
-// ---------------------------------------------------------------------------------------------
 // the screen
-// ---------------------------------------------------------------------------------------------
 
 /// ≙ `ScriptSceneScreen` (vtable `0x6875E4`) as `sub_4748A0` (`0x4748A0`) leaves it: a dialog the
 /// size of the device, with two `Curtain` children and nothing else.
@@ -219,9 +217,7 @@ impl ScriptSceneScreen {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // the mode
-// ---------------------------------------------------------------------------------------------
 
 /// What [`ScriptSceneMode`] needs a hand on while it enters or leaves: the `GameScreen` sheet whose
 /// rows it hides, and the child-screen state machine.
@@ -272,7 +268,7 @@ struct SavedStage {
 /// ≙ the counter `dword_711688` plus the state its `0 -> 1` transition takes away and its
 /// `1 -> 0` transition gives back.
 ///
-/// ⭐ **The counter is why nested `sscene` does not break the mode.** `sub_634B80` increments and
+/// **The counter is why nested `sscene` does not break the mode.** `sub_634B80` increments and
 /// enters only on `0 -> 1`; `sub_634BB0` decrements and leaves only on `1 -> 0`. A scene inside a
 /// scene therefore raises the curtains once and drops them once — and, just as important, the
 /// inner scene does not restore the HUD out from under the outer one.
@@ -600,7 +596,7 @@ DialogScreen\twidget\t0,0,640,200\r\n";
         assert_eq!(after, before, "every row is back exactly as it was found");
     }
 
-    /// ⭐ The restore is BY NAME and BY VALUE: a row the game had already hidden for its own
+    /// The restore is BY NAME and BY VALUE: a row the game had already hidden for its own
     /// reasons stays hidden afterwards. A restore that simply switched everything on would light
     /// up half the HUD the first time a scene ran during a computer turn.
     #[test]
@@ -626,7 +622,7 @@ DialogScreen\twidget\t0,0,640,200\r\n";
         );
     }
 
-    /// ⭐ `dword_711688`: nested scenes are ONE mode. The inner lock must not restore the HUD.
+    /// `dword_711688`: nested scenes are ONE mode. The inner lock must not restore the HUD.
     #[test]
     fn nested_scenes_enter_once_and_leave_once() {
         let (mut sheet, mut screens) = (hud(), Screens::new());

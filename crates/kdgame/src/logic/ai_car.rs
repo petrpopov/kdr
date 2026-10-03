@@ -1,4 +1,4 @@
-//! KDR-131 волна D: `FeralCarNode` -- dispatcher `sub_59A8E0`, jump table `0x59A99C`.
+//! `FeralCarNode` -- dispatcher `sub_59A8E0`, jump table `0x59A99C`.
 //!
 //! ⚠️ **The class has NO row in the shipped data**: `Scripts/Spawn/ai.txt` contains no
 //! `car(...)` line, so no placement can ever ask for this node (see

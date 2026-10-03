@@ -1,4 +1,4 @@
-//! M5.4 screen-to-world picking: what the tactical cursor's single ray actually hits.
+//! screen-to-world picking: what the tactical cursor's single ray actually hits.
 //!
 //! `kdgame.exe:sub_570DA0` rebuilds a `CursorDeviceImp` every frame and, when the cursor is not
 //! over the GUI, unprojects the mouse into a world-space ray (`sub_494840`,
@@ -9,7 +9,7 @@
 //! (kind 3, no hex computed at all) and hitting STATIC LEVEL GEOMETRY (kind 2, hex read off the
 //! hit point's `(x, y)`, `z` ignored, [`crate::logic::hex::world_to_hex_coords`]'s own domain
 //! note) -- plus the "hit nothing" fallback (kind 1, `point = origin + dir * `[`MISS_DISTANCE`]).
-//! ⭐ Волна 4: kind 4 (NAMED OBJECT) больше не «out of scope» — [`Pick::Named`] ловит луч
+//! Kind 4 (NAMED OBJECT) больше не «out of scope» — [`Pick::Named`] ловит луч
 //! против [`ObjectCandidate`] (AABB размещения, тот же, что у пули с KDR-145), а point
 //! sprites (kind 5, masked off for the cursor per the task brief) остаются вне области.
 //!
@@ -106,7 +106,7 @@ pub const BODY_PICK_RADIUS: f32 = 0.5;
 /// human-scale upper bound so a click anywhere on a standing body's visible silhouette hits the
 /// cylinder rather than sailing over its head.
 ///
-/// **M5.9: a CROUCHED body keeps this same cylinder, and that is not the mistake it looks like.**
+/// **A CROUCHED body keeps this same cylinder, and that is not the mistake it looks like.**
 /// Recon's exhaustive sweep of all seven readers of the original's own stance flag
 /// (`*(sub_5164E0(x) + 48) == 1`, recon note `0x527930`) found that the hit/pick volume is not one
 /// of them: the original never consults a body's posture when sizing what a ray can hit, so this
@@ -118,7 +118,7 @@ pub const BODY_PICK_RADIUS: f32 = 0.5;
 pub const BODY_PICK_HEIGHT: f32 = 1.9;
 
 /// One candidate NAMED OBJECT (`kind 4` of `sub_570DA0`'s outcome table) the cursor ray can hit --
-/// ⭐ волна 4, the first kind-4 producer this port has had. The original traces the ray against
+/// волна 4, the first kind-4 producer this port has had. The original traces the ray against
 /// each placed object's MESH and reports the nearest; this port traces the same axis-aligned
 /// [`crate::logic::objects::LevelObject::box_aabb`] the bullet path already uses (KDR-145's own
 /// approximation of the posed mesh), so a terminal front face, an ATM wall recess or a hanging
@@ -179,7 +179,7 @@ pub enum Pick {
     /// Kind 1: nothing within [`MISS_DISTANCE`] -- `point` is `origin + direction * MISS_DISTANCE`
     /// verbatim, the original's own fallback.
     Miss { point: [f32; 3] },
-    /// ⭐ Волна 4, kind 4: a NAMED OBJECT's pick AABB was hit nearest -- the outcome the module
+    /// Kind 4: a NAMED OBJECT's pick AABB was hit nearest -- the outcome the module
     /// doc used to call "out of scope". `id` is the caller's own
     /// [`ObjectCandidate::id`] (a placement index, in practice); like kind 3, no hex is
     /// reported -- the caller that wants "the hex under the object" asks for it separately
@@ -223,7 +223,7 @@ impl Pick {
         }
     }
 
-    /// ⭐ Волна 4: the named-object id this pick resolved, if any -- `Some` only for
+    /// The named-object id this pick resolved, if any -- `Some` only for
     /// [`Pick::Named`].
     #[must_use]
     pub fn named(&self) -> Option<u32> {
@@ -275,7 +275,7 @@ pub fn pick_ray(
 /// case this module must not panic or silently return `Pick::Miss` for when the coarser
 /// approximation could still answer.
 ///
-/// ⭐ Волна 4: `objects` -- the kind-4 candidates ([`ObjectCandidate`]); each is traced by its
+/// `objects` -- the kind-4 candidates ([`ObjectCandidate`]); each is traced by its
 /// axis-aligned box and the NEAREST of {body, object, ground} wins (module doc, "Priority is
 /// nearest-hit"). Pass `&[]` to reproduce the pre-wave behaviour exactly.
 ///
@@ -332,7 +332,7 @@ fn pick_ray_impl(
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
 
-    // ⭐ Волна 4: kind 4 -- nearest named-object AABB hit inside the search cutoff. Same
+    // Kind 4 -- nearest named-object AABB hit inside the search cutoff. Same
     // nearest-hit discipline as the body above: an object whose box is genuinely farther than the
     // ground it stands against must not shadow that ground.
     let object_hit = objects
@@ -442,7 +442,7 @@ pub fn ray_vs_aabb(origin: Vec3, direction: Vec3, low: [f32; 3], high: [f32; 3])
 /// belonging to geometry the grid does not cover, e.g. scenery outside the tactical area) -- a
 /// "hit but no hex" outcome [`ground_hit`] cannot even produce, since it only ever samples points
 /// already known to be over a real hex.
-/// ⭐ Волна 4 (баг 18, lift): порог «летящего попадания» — насколько точка попадания луча
+/// (баг 18, lift): порог «летящего попадания» — насколько точка попадания луча
 /// может возвышаться над полом гекса, в который она резолвится, чтобы считаться землёй.
 /// Выше — это НАВЕС (мост/этаж над улицей lift): его треугольник горизонтален
 /// (нормаль по Z) и висит над ходовым гексом, и клик по земле под ним обязан проходить
@@ -458,7 +458,7 @@ pub const OVERHANG_CLEARANCE: f32 = 1.0;
 /// "hit but no hex" outcome [`ground_hit`] cannot even produce, since it only ever samples points
 /// already known to be over a real hex.
 ///
-/// ⭐ Волна 4 (баг 18, карта lift): попадание с ГОРИЗОНТАЛЬНОЙ нормалью (|n.z| ≥ 0.7),
+/// (баг 18, карта lift): попадание с ГОРИЗОНТАЛЬНОЙ нормалью (|n.z| ≥ 0.7),
 /// висящее выше [`OVERHANG_CLEARANCE`] над полом своего гекса, — навес, и трасса
 /// проскальзывает под него и ищет следующее пересечение. Замер зонда владельца: вертикальный
 /// луч над ходовым гексом 605 lift (пол z=0, рёбра проходимы) встречал мост на z≈5.87 и
@@ -635,9 +635,7 @@ mod tests {
     /// must never be silently reunified.
     const TEST_MAX_DISTANCE: f32 = 50.0;
 
-    // -----------------------------------------------------------------------------------------
     // ground_hit
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn straight_down_ray_hits_the_hex_directly_beneath_it() {
@@ -671,9 +669,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // ray_vs_vertical_cylinder
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn a_ray_straight_at_the_cylinders_side_hits_it() {
@@ -745,9 +741,7 @@ mod tests {
         assert!((distance - 1.0).abs() < 1e-4, "{distance}");
     }
 
-    // -----------------------------------------------------------------------------------------
     // ground_hit -- non-finite inputs
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn ground_hit_rejects_non_finite_or_non_positive_step_and_max_distance() {
@@ -770,9 +764,7 @@ mod tests {
         }
     }
 
-    // -----------------------------------------------------------------------------------------
     // pick_ray -- priority and the miss fallback
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn a_body_standing_between_the_camera_and_the_floor_wins_over_the_hex_beneath_it() {
@@ -904,9 +896,7 @@ mod tests {
         assert_eq!(pick.body(), None);
     }
 
-    // -----------------------------------------------------------------------------------------
     // pick_ray_world / geometry_hit -- the real-triangle-trace replacement for the height field
-    // -----------------------------------------------------------------------------------------
 
     /// A vertical wall quad standing at world `x = 2`, spanning `y` in `-1..=1` and `z` in `0..=5`
     /// -- tall and wide enough that a shallow, forward-and-down cursor ray aimed at row `y = 0`
@@ -1011,9 +1001,7 @@ mod tests {
         assert_eq!(pick.body(), Some(3), "{pick:?}");
     }
 
-    // -----------------------------------------------------------------------------------------
-    // ⭐ Волна 4: kind 4 (named objects) и проскок навесов
-    // -----------------------------------------------------------------------------------------
+    // Kind 4 (named objects) и проскок навесов
 
     /// AABB терминала у стены: фронт нависает над гексом (12,3), кадр камеры смотрит на
     /// фронт, а не на пол под ним — kind 4 ловится любым пикселем фронта.

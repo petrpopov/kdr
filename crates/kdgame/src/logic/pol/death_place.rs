@@ -1,4 +1,4 @@
-//! ⭐ Where each named body DIED — `PoL::TaskDatabase`'s fourth hash map, at `+0x3C`.
+//! Where each named body DIED — `PoL::TaskDatabase`'s fourth hash map, at `+0x3C`.
 //!
 //! # What this closes
 //!
@@ -26,7 +26,7 @@
 //! `[ПСК]` fills in the shape around those instructions: the node is 28 bytes
 //! (`sub_5CEBE0`: `allocate(28)` = `next` + a 12-byte `basic_string` key + three floats), the key
 //! is the record's third string — the VICTIM's `sys_id`, the same key both `on_kill` and `on_dead`
-//! are raised under (`docs/audit/recon-script-08-death-and-turn-signals.md` §1) — and the position
+//! are raised under — and the position
 //! is `sub_546990` of the victim's entity.
 //!
 //! ⇒ **`camfocus(motty)` after `motty` is dead flies the camera to the spot he fell on.** That is

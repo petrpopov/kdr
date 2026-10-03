@@ -1,6 +1,6 @@
 //! `PoL::Task` and its subclasses — the completion criteria a quest is built out of.
 //!
-//! Recon: `docs/audit/recon-script-03-quests.md` §2.3, §2.4. Plan task B2.
+//! Plan task B2.
 //!
 //! # A task is not a predicate, it is a latch fed by a signal
 //!
@@ -20,7 +20,7 @@
 //! `state[` and `+16` under `internal-state[`, out of the local table
 //! `{"not completed", "completed", "failed"}` — which is where [`TaskState`] comes from too.
 //!
-//! # ⭐ Completion is recorded only while ENABLED; failure is recorded always
+//! # Completion is recorded only while ENABLED; failure is recorded always
 //!
 //! The asymmetry is two functions and it decides how every quest with `start_task == end_task`
 //! behaves. `[ПСК]` `0x628340`, the "completed" callback, is a single `if` around the whole body:
@@ -59,11 +59,11 @@
 //! | task | objects built | driven by |
 //! |---|---|---|
 //! | `talk(X)` | 181 | [`SignalKind::Talk`] keyed on `X` |
-//! | `dead(X)` | 48 | [`SignalKind::Dead`] keyed on `X` — `KillTask` flag=1, named-1 ONLY (`6279B0`, TD-Q07) |
+//! | `dead(X)` | 48 | [`SignalKind::Dead`] keyed on `X` — `KillTask` flag=1, named-1 ONLY (`6279B0`) |
 //! | a multi-part field | 2 | its members, aggregated |
 //! | `bring(item, who)` | 28 | [`SignalKind::Talk`] keyed on `who`, through the delivery walk of [`Registry::walk_bus`] — N5; recon `docs/audit/recon-bring-tract.md` |
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
-//! | `kill(X)` as a TASK | 1 | [`SignalKind::Kill`] → Completed / [`SignalKind::Dead`] → Failed, keyed on `X` — named victim, not a faction (TD-Q07) |
+//! | `kill(X)` as a TASK | 1 | [`SignalKind::Kill`] → Completed / [`SignalKind::Dead`] → Failed, keyed on `X` — named victim, not a faction |
 //! | `eliminate(faction, level)` | **0** | ⚠️ inert, and never built at all — see [`TaskKind::Eliminate`] |
 //! | `talk2` / `bring2` / `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
 //!
@@ -85,7 +85,7 @@ pub const MAX_TASK_REF_DEPTH: usize = 16;
 /// The three values a task can hold. ≙ the table `PoL::Task::dump` (`sub_622000`) prints from:
 /// `{"not completed", "completed", "failed"}`, i.e. `0`, `1`, `2` in that order.
 ///
-/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: `internal`/`published` идут в сейв
+/// `Serialize`/`Deserialize` — `internal`/`published` идут в сейв
 /// (проект §2.1, поле `Task`; `code()` — то, что сериализует оригинал).
 #[derive(
     Debug,
@@ -157,7 +157,7 @@ pub enum TaskKind {
     /// `kill(X)` **as a task** — ≙ `PoL::KillTask 6279B0` with flag `+28 = 0`: X is a NAMED
     /// VICTIM key in TaskDatabase, not a faction.
     ///
-    /// ⭐ TD-Q07 (audit 2026-09-12 §8, `627D40`/`627CD0` `[ДИЗ]`): subscriptions are
+    /// (audit 2026-09-12 §8, `627D40`/`627CD0` `[ДИЗ]`): subscriptions are
     /// named-0 (the kill signal) → **Completed**, and named-1 (any death) → **Failed**
     /// unless already Completed — the successful kill must not turn into a fail from the
     /// dead signal that follows it. The internal state is written even while the task is
@@ -184,7 +184,7 @@ pub enum TaskKind {
     /// takes the semantics no further. [`Registry::task_eliminate_done`] is the seam the recon round
     /// that settles it will call.
     ///
-    /// ⭐ [ДАН] And it costs the live campaign NOTHING, which is measured rather than hoped:
+    /// [ДАН] And it costs the live campaign NOTHING, which is measured rather than hoped:
     /// `eliminate(...)` appears 15 times in the campaign text, but every live one of them sits
     /// inside a `completed(...)` / `notcompleted(...)` condition. The only four real
     /// `task : eliminate(...)` fields are in `beyker.act`, and that entire file is one `/* … */`
@@ -232,10 +232,10 @@ pub struct TaskNode {
     enabled: bool,
     /// `+12`, in subscription order.
     subscribers: Vec<TaskSubscriber>,
-    /// ⭐ TD-Q05a: построен ли объект УСЛОВИЕМ (`completed(...)` над выражением), а не
+    /// Построен ли объект УСЛОВИЕМ (`completed(...)` над выражением), а не
     /// полем `task :` квеста — критерий тот же, владелец другой.
     pub(super) condition_owned: bool,
-    /// ⭐ TD-Q05b: список наблюдаемых тел EliminateTask (`62C070+60`). Пуст и не тронут
+    /// Список наблюдаемых тел EliminateTask (`62C070+60`). Пуст и не тронут
     /// у всех прочих видов; «никогда никого не добавляли» ≠ «всех убрали» — счётчик
     /// живёт самим списком, и 1→0 происходит только из непустого.
     pub(super) watched: Vec<String>,
@@ -252,7 +252,7 @@ impl TaskNode {
             // is what lets that first call do anything at all.
             enabled: false,
             subscribers: Vec::new(),
-            // ⭐ TD-Q05a: объекты, построенные УСЛОВИЕМ (`completed(...)`/`notcompleted(...)`),
+            // Объекты, построенные УСЛОВИЕМ (`completed(...)`/`notcompleted(...)`),
             // а не полем `task :` квеста. Критерий тот же, владелец другой: квест их не
             // включает (рождаются включёнными) и в их счёт cobertura покрытия полей не входит.
             condition_owned: false,
@@ -266,13 +266,13 @@ impl TaskNode {
         self.internal
     }
 
-    /// ⭐ TD-Q05a: объект условия, а не поле `task :` квеста.
+    /// Объект условия, а не поле `task :` квеста.
     #[must_use]
     pub fn condition_owned(&self) -> bool {
         self.condition_owned
     }
 
-    /// ⭐ TD-Q05b: наблюдаемые тела EliminateTask (`+60`) — читает parity-тест сейва:
+    /// Наблюдаемые тела EliminateTask (`+60`) — читает parity-тест сейва:
     /// список и есть счётчик задачи, восстановление списка = восстановление задачи.
     #[must_use]
     pub fn watched(&self) -> &[String] {
@@ -291,7 +291,7 @@ impl TaskNode {
         self.enabled
     }
 
-    /// ⭐ KDR-147 P9 волна 1: тихая перезапись живого состояния из сейва — все три поля
+    /// Тихая перезапись живого состояния из сейва — все три поля
     /// базового класса (`internal +16 / published +20 / enabled +24`) разом, БЕЗ публикации
     /// и нотификации: лоад не имеет права поднять граф и переиграть квестовые переходы
     /// (проект §2.1 «перезапись состояния», §6 тест-приёмка 2). `watched` и
@@ -331,7 +331,7 @@ impl Registry {
     }
 
     /// Can this criterion ever complete on its own? `false` for `stub` (by design) and
-    /// for [`TaskKind::Unmapped`]. ⭐ TD-Q05b: `eliminate` движим событиями спавна/
+    /// for [`TaskKind::Unmapped`]. `eliminate` движим событиями спавна/
     /// деструкции через мост TD-F03.
     #[must_use]
     pub fn task_is_driven(&self, id: TaskNodeId) -> bool {
@@ -441,11 +441,11 @@ impl Registry {
         let id = TaskNodeId(self.task_nodes.len() as u32);
         let signals: &[SignalKind] = match &kind {
             TaskKind::Talk { .. } => &[SignalKind::Talk],
-            // ⭐ N5: `bring(item, who)` слушает ТОТ ЖЕ сигнал разговора, что и `talk(X)` —
+            // N5: `bring(item, who)` слушает ТОТ ЖЕ сигнал разговора, что и `talk(X)` —
             // только ключом ему служит второй аргумент (`sub_628740` подписывает `sub_629330`
             // на сигнал с именем `who`, [ДИЗ]).
             TaskKind::Bring { .. } => &[SignalKind::Talk],
-            // ⭐ TD-Q07 (`6279B0` flag +28): `dead(X)` подписан ТОЛЬКО на dead-сигнал
+            // (`6279B0` flag +28): `dead(X)` подписан ТОЛЬКО на dead-сигнал
             // (named-1) — kill-сигнал его не завершает; `kill(X)` подписан на ОБА:
             // kill → Completed (`627D40`), dead → Failed, если ещё не Completed
             // (`627CD0`).
@@ -453,7 +453,7 @@ impl Registry {
             TaskKind::Kill { .. } => &[SignalKind::Kill, SignalKind::Dead],
             _ => &[],
         };
-        // ⭐ KDR-123: подписка задачи — узел ТОЙ ЖЕ шины, что у условий; регистрация в одном
+        // Подписка задачи — узел ТОЙ ЖЕ шины, что у условий; регистрация в одном
         // журнале с [`super::registry`]'s `push_cond` даёт порядок подписки, в котором
         // разбирался каталог.
         for _ in signals {
@@ -549,7 +549,7 @@ impl Registry {
     }
 
     /// A matching signal reached this task leaf — react per KIND, because the death tasks
-    /// do NOT follow TalkTask's rules. ⭐ TD-Q07 (`6279B0` flags):
+    /// do NOT follow TalkTask's rules. TD-Q07 (`6279B0` flags):
     ///
     /// * `kill(X)` + the KILL signal → completed (`627D40`), **banked** even while the
     ///   task is disabled;
@@ -646,7 +646,7 @@ impl Registry {
                 TaskSubscriber::List(parent) => self.task_recompute_list(parent),
             }
         }
-        // ⭐ TD-Q05a ≙ `62D840`: задача опубликовала состояние — все условия, держащие
+        // ≙ `62D840`: задача опубликовала состояние — все условия, держащие
         // ЕЁ объект, пересчитываются и публикуют изменение родителям (триггерам/квестам).
         let cond_leaves = self
             .task_pred_leaves
@@ -669,7 +669,7 @@ impl Registry {
     /// after the task has already published, and `qsend` is idempotent on a state the task has
     /// already reached (`0x626060` writes `Completed` only over a non-`Failed` slot).
     ///
-    /// # ⭐ N5: a `bring` claim SUSPENDS the walk at its position
+    /// # N5: a `bring` claim SUSPENDS the walk at its position
     ///
     /// In the original every task holds one connection to the signal and the signal's notify walk
     /// (`sub_6295B0`) reaches them in subscription order; a `BringTask`'s connection handler is
@@ -683,12 +683,12 @@ impl Registry {
     /// The port cannot block its walk on a question, so it does explicitly what the original does
     /// implicitly: the walk stops at the first claim, and
     /// [`Registry::bring_resume_walk`] runs the rest of the listener list the moment the delivery
-    /// is answered. Recon: `docs/audit/recon-bring-tract.md` §3.2, §5.
+    /// is answered.
     /// Does this task leaf listen for this signal under this key? The same matching the
     /// per-kind map used to do ([`super::signal`]'s impulse), read off the task's own kind.
     pub(super) fn task_leaf_matches(&self, id: TaskNodeId, kind: SignalKind, key: &str) -> bool {
         let kind_of = |who: &str| who.eq_ignore_ascii_case(key);
-        // `talk(X)` hangs off kind 3 only. ⭐ TD-Q07: `dead(X)` hangs off the DEAD signal
+        // `talk(X)` hangs off kind 3 only. `dead(X)` hangs off the DEAD signal
         // alone (`6279B0` flag=1, named-1 only); `kill(X)` hangs off BOTH death kinds with
         // different reactions per kind — see [`Self::task_react`].
         match (&self.task_nodes[id.index()].kind, kind) {
@@ -711,7 +711,7 @@ impl Registry {
     /// Park the walk on this unsolved bring: the claim goes to the delivery tract and the
     /// leaves after it — IN WALK ORDER — wait for the answer. `true` when the walk parked.
     ///
-    /// ⭐ KDR-104: the parking ignores the task's enabled flag, exactly as the refined impulse
+    /// The parking ignores the task's enabled flag, exactly as the refined impulse
     /// side did — the enable gate belongs to the question, not to the walk position.
     pub(super) fn task_park_bring(
         &mut self,
@@ -741,18 +741,17 @@ impl Registry {
         true
     }
 
-    /// ⭐ The give-tract claims: the `bring` handlers the original would have run on a talk
+    /// The give-tract claims: the `bring` handlers the original would have run on a talk
     /// impulse, in walk order. Emitted by [`Registry::walk_bus`] (and by
     /// [`Registry::bring_resume_walk`] for the brings that follow a delivered one) and drained by
     /// the owner of the frame — `PolRuntime::talk` — because everything after the claim (the
     /// carried-item scan, the give question, the removal) is the world's half. ≙ the modal
     /// give-tract of `sub_629330` blocking the signal walk; recon
-    /// `docs/audit/recon-bring-tract.md` §3.2, §5.
     pub(super) fn take_bring_claims(&mut self) -> Vec<BringClaim> {
         std::mem::take(&mut self.bring_claims)
     }
 
-    /// ⭐ **KDR-104.** По хотя бы одной из заявок отряд НЕСЁТ предмет — значит, этот разговор ещё
+    /// По хотя бы одной из заявок отряд НЕСЁТ предмет — значит, этот разговор ещё
     /// заведёт реплику `on pre_success` или вопрос выдачи, и болтовне места нет.
     ///
     /// ≙ гейт болтовни `sub_5D04B0`: `sub_5CF9F0(target)` — «уже говорил в этом событии».
@@ -766,7 +765,7 @@ impl Registry {
         self.bring_claims.iter().any(|claim| carried(&claim.item))
     }
 
-    /// ⭐ **KDR-136/баг26.** Гейт прилавка: живая заявка (включена и не решена,
+    /// **/баг26.** Гейт прилавка: живая заявка (включена и не решена,
     /// [`Self::bring_claim_alive`]) И предмет несем — этот разговор ещё заведёт вопрос
     /// «отдать?» и, на «да», акты `on success`. У оригинала вопрос модален внутри обхода
     /// `sub_629330`, поэтому гейту `sub_5C2060` (шаг 2 `sub_572110`) его исход уже виден в
@@ -780,13 +779,13 @@ impl Registry {
             .any(|claim| carried(&claim.item) && self.bring_claim_alive(claim.task))
     }
 
-    /// ⭐ **KDR-136/137-хвост** (живой прогон владельца 21.09, сдача `samlee___0`). Долежать
+    /// **KDR-136/137-хвост** (живой прогон владельца 21.09, сдача `samlee___0`). Долежать
     /// обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки.
     ///
     /// У оригинала обход `on_talk` не останавливается на bring, чьего предмета у отряда нет:
     /// гейт Finder-акта в `sub_629260`/`sub_629330` (`0x6292fb`/`0x6293e8`) выводит обработчик
     /// молча, и подписчики ПОСЛЕ неё опрашиваются этим же импульсом. Порт же паркует обход на
-    /// ПЕРВОЙ незавершённой bring независимо от предмета (KDR-104), а ответ «несём/не несём»
+    /// ПЕРВОЙ незавершённой bring независимо от предмета, а ответ «несём/не несём»
     /// переносит в [`super::runtime::PolRuntime::pump_bring_deliveries`] кадрами позже. Пока
     /// голова очереди — непронесённая заявка, гейт прилавка
     /// ([`Self::bring_claim_will_ask`]) и гейт болтовни ([`Self::bring_claim_carried`])
@@ -817,7 +816,7 @@ impl Registry {
         }
     }
 
-    /// ⭐ **KDR-104.** The finder half of the talk walk, at the position the original gives it:
+    /// The finder half of the talk walk, at the position the original gives it:
     /// the `BringSignal` subscriber (`sub_629260`) is connected by the task-field constructor
     /// BEFORE the remind condition is built, so for every `bring(item, <who>)` of this recipient
     /// the finder flag is scanned before the remind subscriber can fire.
@@ -881,7 +880,7 @@ impl Registry {
     /// `false` ≙ «нет» или «неспросить» — the handler returns without completing, and the
     /// walk goes on exactly as it does in the original.
     ///
-    /// ⭐ **KDR-104:** the walk stops at the NEXT alive bring the same way the original's does —
+    /// The walk stops at the NEXT alive bring the same way the original's does —
     /// its handler becomes the new suspension point with its own tail, and the listeners BETWEEN
     /// (в частности `end_task` сданного квеста) завершаются СЕЙЧАС, на позиции обхода, а не
     /// когда-нибудь потом. Без этого `samlee_notebook` (вторая bring после `samlee___0`) стоял
@@ -919,7 +918,7 @@ impl Registry {
                     });
                     return;
                 }
-                // ⭐ Гейт `sub_629330` (`байт 24 == 0 || dword 16 != 0 → выйти молча`)
+                // Гейт `sub_629330` (`байт 24 == 0 || dword 16 != 0 → выйти молча`)
                 // стоит ДО его хвоста — выключенная/решённая bring НЕ завершается и НЕ
                 // банится, обход просто идёт дальше (владелец импульса — обработчик
                 // выдачи, а не общий `0x628340`).
@@ -929,8 +928,8 @@ impl Registry {
         }
     }
 
-    // -- ⭐ TD-Q05b: EliminateTask как событийный автомат (62C070) --------------------------
-    // Словарь TaskDatabase (TD-F03), НЕ entity-шина: спавн неп-player-тела группы на
+    // EliminateTask как событийный автомат (62C070) --------------------------
+    // Словарь TaskDatabase, НЕ entity-шина: спавн неп-player-тела группы на
     // уровне добавляет наблюдаемого, деструкция снимает; смена уровня включает/
     // выключает задачу. on_dead идёт ДРУГИМ путём и сюда не приходит.
 
@@ -1027,7 +1026,7 @@ impl Registry {
         }
     }
 
-    /// Все eliminate-узлы реестра — и поля `task :`, и объекты-условия (TD-Q05a).
+    /// Все eliminate-узлы реестра — и поля `task :`, и объекты-условия.
     fn eliminate_nodes(&self) -> Vec<TaskNodeId> {
         self.task_nodes
             .iter()
@@ -1054,7 +1053,7 @@ fn task_kind(verb: &TaskVerb) -> TaskKind {
         .to_ascii_lowercase();
     match verb.kind {
         TaskVerbKind::Talk => TaskKind::Talk { who: first },
-        // ⭐ TD-Q07: `dead(X)` и `kill(X)` — ОДИН класс оригинала (`KillTask 6279B0`) с
+        // `dead(X)` и `kill(X)` — ОДИН класс оригинала (`KillTask 6279B0`) с
         // разными флагами +28. `kill(X)` называет ЖЕРТВУ по имени, не фракцию; прежний
         // вывод «аргумент — фракция» опровергнут аудитом (в конструкторе нет ни Alignment,
         // ни обхода членов). Аргумент единственного живого употребления
@@ -1078,7 +1077,7 @@ fn task_kind(verb: &TaskVerb) -> TaskKind {
     }
 }
 
-/// ⭐ N5. One give-tract claim: the `bring` task the talk walk stopped on, plus the item and the
+/// N5. One give-tract claim: the `bring` task the talk walk stopped on, plus the item and the
 /// receiver its `sub_629330` handler would act on. See
 /// [`Registry::take_bring_claims`](Registry::take_bring_claims).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1091,7 +1090,7 @@ pub(super) struct BringClaim {
     pub who: String,
 }
 
-/// ⭐ N5. The walk a claim suspended: the listeners the original's notify walk would only reach
+/// N5. The walk a claim suspended: the listeners the original's notify walk would only reach
 /// once the give-question had been answered. See [`Registry::bring_resume_walk`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SuspendedBring {
@@ -1099,6 +1098,6 @@ pub(super) struct SuspendedBring {
     pub task: TaskNodeId,
     /// The first argument of `bring(item, who)`.
     pub item: String,
-    /// The subscribers after the claim, in walk order — conditions and tasks both (⭐ KDR-123).
+    /// The subscribers after the claim, in walk order — conditions and tasks both.
     pub remaining: Vec<BusLeaf>,
 }

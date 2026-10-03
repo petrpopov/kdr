@@ -1,7 +1,7 @@
 //! `PoL::QuestReporterDetails::QuestReport` — the reward report a quest hook opens, and the
 //! one line it prints into the message pane when it closes.
 //!
-//! Recon: `docs/audit/2026-09-05-kdr91-quest-reward-reporters.md`. Spec:
+//! Spec:
 //! `docs/superpowers/specs/2026-09-05-kdr91-quest-reward-feed.md`.
 //!
 //! # The original mechanism, in four [ДИЗ] facts

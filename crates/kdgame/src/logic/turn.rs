@@ -1,4 +1,4 @@
-//! M5.6: whose turn it is, and what happens the instant a side's turn begins -- `sub_557150` (the
+//! Whose turn it is, and what happens the instant a side's turn begins -- `sub_557150` (the
 //! turn-passing "crutch", **Hex-Rays pseudocode only**, faction codes confirmed by the debug
 //! manager's own strings) and `sub_530710` (the start-of-turn handler). `sub_557150` has not been
 //! walked instruction-by-instruction; its reading is as literal a reproduction of the decompiled
@@ -286,7 +286,7 @@ impl TurnManager {
     }
 }
 
-/// ⭐ `R5.5`/`R7`: пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода
+/// `R5.5`/`R7`: пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода
 /// реестра**; отбора по строке команды у этого модуля больше нет вовсе.
 ///
 /// # Вызывающий ПРИСВАИВАЕТ это значение, а не прибавляет (`sub_51FCC0`)
@@ -337,9 +337,7 @@ where
 mod tests {
     use super::*;
 
-    // -----------------------------------------------------------------------------------------
     // Side / side_of_team
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn side_codes_match_sub_557150s_own_literals() {
@@ -368,9 +366,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // TurnManager -- order, sentinel, skip-the-empty-slots wraparound
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn a_fresh_manager_reports_no_turn_has_begun_yet() {
@@ -426,9 +422,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // mp_restore на смене боевого режима -- sub_5C39D0, вызывающий GameScene::restore_mp_on_combat_flip
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn a_combat_flip_refills_every_side_not_just_the_one_whose_turn_it_is() {

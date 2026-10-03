@@ -1,4 +1,4 @@
-//! M7.2: a computer side's TURN -- one behaviour-tree node per body, ticked every frame.
+//! A computer side's TURN -- one behaviour-tree node per body, ticked every frame.
 //!
 //! [`super::ai_node`] recovered the leaf: a state machine that answers "what state am I in" from a
 //! set of world questions. It answers nothing about WHO asks them, whose bodies they concern, or
@@ -11,7 +11,7 @@
 //! fraction that tick returns is the numerator of the progress bar (`sub_557040`'s own quotient,
 //! recon note; a leaf weighs `1.0`, a `SubteamNode` the sum of its children).
 //!
-//! KDR-131 волна F1: корень воспроизведён как **`CompoundNode`** (`sub_596870`, тело целиком):
+//! Корень воспроизведён как **`CompoundNode`** (`sub_596870`, тело целиком):
 //!
 //! * [`AiSide::order`] — список детей (`this+1`): по листу на тело стороны, порядок
 //!   ВСТАВКИ (первое появление тела в `side_bodies`, ≙ спавн);
@@ -32,7 +32,6 @@
 //! `ai.txt` (`subteam`), и точная связка «контекст → узел дерева» в корпусе не собрана:
 //! у порта плоский список «лист на тело», архитектура order/cursor/completed_weight готова
 //! к рекурсивному обобщению, когда связка будет дочитана. Записано в
-//! `oracle/KNOWN_DIVERGENCES.md`.
 //!
 //! ⚠️ **The state BODIES are not recovered at all** -- recon note `0x59CCE0` reads the dispatcher
 //! and the transitions, and every handler's body (0.6-2.7 KB each) is unread. So what a node in
@@ -85,7 +84,7 @@ pub const MAX_FRAMES_PER_TURN: u32 = 900;
 
 /// The same bound for a side that is waiting on an activity it can SEE playing.
 ///
-/// M8.1 split this out of [`MAX_FRAMES_PER_TURN`]. Once an unwatched AI walk stopped being
+/// Split this out of [`MAX_FRAMES_PER_TURN`]. Once an unwatched AI walk stopped being
 /// fast-forwarded (`GameScene::start_ai_move`), a perfectly healthy turn started spending hundreds
 /// of consecutive frames with nothing to report: one body is walking, the rest are held off by
 /// `previous_action_busy`, so no body plays out and no action is performed. Those frames are not
@@ -100,7 +99,7 @@ pub const MAX_FRAMES_WHILE_ACTION_PLAYS: u32 = 5400;
 // compile time, because a test asserting it would be asserting on two constants.
 const _: () = assert!(MAX_FRAMES_WHILE_ACTION_PLAYS > MAX_FRAMES_PER_TURN);
 
-/// M7.3: what PANIC has done to a body, in the terms the AI turn acts on.
+/// What PANIC has done to a body, in the terms the AI turn acts on.
 ///
 /// [`super::panic`] recovers the four states and what each one does (its own module doc, from the
 /// `*Behaviour` vtables). This is that result as the turn sees it -- a body whose mood is anything
@@ -138,7 +137,7 @@ pub struct Sensed {
     /// one field stands in for two of the original's, and a `false` here also declares the turn
     /// played out.
     pub can_act: bool,
-    /// KDR-147/D6, аудит §2.1: `sub_5B60F0` — ЧЕЛОВЕК ЛИ И СИДИТ ЛИ (`GraphHuman+48 == 1`, у
+    /// Аудит §2.1: `sub_5B60F0` — ЧЕЛОВЕК ЛИ И СИДИТ ЛИ (`GraphHuman+48 == 1`, у
     /// порта [`super::movepoints::Stance::Crouch`]), НЕ запас MP. Техника («это не человек»)
     /// отвечает `false` всегда. Потребитель — `FixedEnemyNode::tick_attack` после исчерпания
     /// ignore-набора: сидит → встать (`sub_5B6D80`, [`Act::StandUp`]) и повторить попытку;
@@ -147,19 +146,19 @@ pub struct Sensed {
     pub has_usable_weapon: bool,
     /// The body this one would attack, by the caller's own body index.
     pub target: Option<usize>,
-    /// KDR-131: the NEXT visible target with this node's ignore list subtracted --
+    /// The NEXT visible target with this node's ignore list subtracted --
     /// `thinkAttack`'s difference set (`sub_5B7F10`). Filled by [`AiSide::tick`] from
     /// [`AiWorld::visible_targets`]; a `Some` here is what makes interrupt `1`
     /// ("нет линии огня") a RETARGET instead of a give-up.
     pub next_target: Option<usize>,
-    /// KDR-131: a shot landed on this body or within `5.0` of it this turn -- the event-`6`
+    /// A shot landed on this body or within `5.0` of it this turn -- the event-`6`
     /// handler `sub_59CDC0`, which writes `2` into the idle counter and makes the next
     /// `thinkBase` sweep at once. See [`crate::logic::ai_node::Inputs::shot_fired_nearby`].
     pub shot_fired_nearby: bool,
-    /// KDR-131: the item cell `thinkMedkitTake` walks to -- `thinkBase`'s `sub_5B8840(this+64)`
+    /// The item cell `thinkMedkitTake` walks to -- `thinkBase`'s `sub_5B8840(this+64)`
     /// arm. See [`crate::logic::ai_node::Inputs::kit_site`].
     pub kit_site: Option<usize>,
-    /// KDR-131 волна A: клетка ближайшего лежащего на земле оружия/патронов/гранаты —
+    /// Клетка ближайшего лежащего на земле оружия/патронов/гранаты —
     /// `sub_5B59A0(body, &cell)` «предмет рядом» (`thinkWeaponSearch`'s own question, маска
     /// классов 1|2|4, запрос БЕЗ ограничения радиуса — ближайший по планарной дистанции).
     /// `None`, пока мир не отвечает; потребитель — парковка клетки на узле перед состояниями
@@ -167,7 +166,7 @@ pub struct Sensed {
     pub weapon_site: Option<usize>,
     /// The target can be fired at right now -- line of fire clear and the shot affordable.
     pub aimed_at_target: bool,
-    /// M8.3: the body is TURNED onto its target closely enough to shoot -- the engine's own
+    /// The body is TURNED onto its target closely enough to shoot -- the engine's own
     /// `AIM_EPSILON` test (`crate::logic::activity::is_turned_onto`, 6 degrees, quirk included).
     ///
     /// Separate from [`Self::aimed_at_target`] on purpose: `thinkAttack` checks the angle FIRST and
@@ -178,9 +177,9 @@ pub struct Sensed {
     pub route_to_target: bool,
     /// The body is where it belongs when it has nothing to attack.
     pub at_home: bool,
-    /// M7.3: what panic has made of this body -- see [`Mood`].
+    /// What panic has made of this body -- see [`Mood`].
     pub mood: Mood,
-    /// M7.7: this body patrols when it has nothing to attack -- its `ai.txt` row says `patrol` or
+    /// This body patrols when it has nothing to attack -- its `ai.txt` row says `patrol` or
     /// `patroltech`.
     pub patrols: bool,
     /// M9: this body is driven by a CIVILIAN node rather than a combat leaf -- `None` for every
@@ -195,7 +194,7 @@ pub struct Sensed {
     /// It selects a different CLASS, not a flag inside the fixed leaf: nine states against six, two
     /// pursuit triggers the fixed class has none of, and no return-to-post state anywhere.
     pub assault: bool,
-    /// KDR-131 хвост: `ai.txt`-тип `assaulttech` — тот же класс узла
+    /// хвост: `ai.txt`-тип `assaulttech` — тот же класс узла
     /// ([`super::ai_node::AssaultNode`], диспетчер `5AAEC0`), но его attack-ветка — СВОЁ
     /// тело `sub_5AB170`, а не `sub_5A5B10`: у него НЕТ ни гранатного гейта `5B7900`+
     /// `5B4310`, ни осанки по здоровью (callers `5B6D80`/`5B6D30`: только `59CEB0`, `5A5B10`,
@@ -226,7 +225,7 @@ pub struct Sensed {
     /// engine's body is: the weapon must be loaded; its effective range after the spread penalty
     /// (`sub_527130` against `ai[+416]`) must cover the distance; and the hit chance
     /// (`sub_527930`) must reach `ai[+420]`. The last two are the same unread machinery as
-    /// `AssaultHexComparator`'s K2/K3 (`docs/audit/recon-hex-comparators.md` §14), so what is
+    /// `AssaultHexComparator`'s K2/K3, so what is
     /// carried here is the RANGE test alone -- `range >= dist(me, him)`, with `range` the very
     /// number the comparators gate on ([`crate::logic::ai_node::HexComparator::effective_range`]).
     ///
@@ -234,27 +233,27 @@ pub struct Sensed {
     /// plus affordability) sent every armed guard on `h_house` walking eleven hexes at the player
     /// instead of shooting him, and the full test suite caught it where the unit tests could not.
     pub target_in_weapon_range: bool,
-    /// KDR-7 (N3): **«моя команда засекла врага»** — `sub_5B4AC0` (the GROUP's visible-enemy
+    /// (N3): **«моя команда засекла врага»** — `sub_5B4AC0` (the GROUP's visible-enemy
     /// set) answered non-empty for this body's subteam. Asked only when the body's own vision
     /// found nothing (`thinkBase`'s branch order), and its answer then FEEDS the target:
     /// [`Self::target`] carries the group's report and [`Self::group_spotted_enemy`] says whose
     /// report it was -- the split `FixedEnemyNode::thinkBase` itself builds its comparator
     /// branch on (own set -> `Assault`, group set -> `Fixed`).
     pub group_spotted_enemy: bool,
-    /// KDR-131 волна C: граната в запасе (`sub_5B7900`-вопрос без переключения) — вторая
+    /// Граната в запасе (`sub_5B7900`-вопрос без переключения) — вторая
     /// половина гейта вооружённости патруля. Техника и остальные классы не читают.
     pub has_grenade: bool,
-    /// KDR-131 волна C: живая аптечка в запасе (`sub_5B5B70`, чистый запрос) — читают
+    /// Живая аптечка в запасе (`sub_5B5B70`, чистый запрос) — читают
     /// «нужно лечить» и снятие пациента `thinkCure`.
     pub has_medikit: bool,
-    /// KDR-131 волна C: ближайший раненый союзник (`sub_5B5100 < 50.0`, не сам проситель).
+    /// Ближайший раненый союзник (`sub_5B5100 < 50.0`, не сам проситель).
     /// Писателя поля-пациента `+56` в корпусе не прочитано — мир отвечает кандидатом
     /// ([`Inputs::wounded_ally`]).
     pub wounded_ally: Option<usize>,
-    /// KDR-131 волна C: клетка ближайшего лежащего предмета классов 35
+    /// Клетка ближайшего лежащего предмета классов 35
     /// (`sub_5B57C0(me, &cell, 35)`) — вход в `thinkThingTake`.
     pub item_site: Option<usize>,
-    /// KDR-131 волна C: тело снова смотрит на курс расстановки (разница < 6°,
+    /// Тело снова смотрит на курс расстановки (разница < 6°,
     /// `dword_7088D0`) — выход `sub_5A8910`, возврат направления FixedTech.
     pub at_spawn_heading: bool,
 }
@@ -304,7 +303,7 @@ pub enum CivilianBehaviour {
     /// Walks to points drawn in a square of `+-spread` around where it was placed --
     /// [`crate::logic::checkpoints::CirclePoints`].
     Wanders { spread: i32 },
-    /// KDR-131 волна D: `IndifferentNode` (`sub_59AA50`) — паника-подготовка/ожидание/
+    /// `IndifferentNode` (`sub_59AA50`) — паника-подготовка/ожидание/
     /// завершение. Раз в ход тело отдаётся `PanicPlayerImp` (`sub_5AD060`), кадр держится,
     /// пока реакция играет (`sub_5AD010`), затем ход сдаётся. Поиска оружия у класса НЕТ
     /// (recon-contracts §7.1) — в боевую машину он не попадает никогда.
@@ -345,21 +344,21 @@ pub enum Act {
         body: usize,
         target: usize,
     },
-    /// M7.3: a panicking body running away from what it can see.
+    /// A panicking body running away from what it can see.
     Flee {
         body: usize,
         from: usize,
     },
-    /// M7.3: a body in shock, which loses the rest of its turn where it stands.
+    /// A body in shock, which loses the rest of its turn where it stands.
     Frozen {
         body: usize,
     },
-    /// M8.3: a body turning on the spot to face its target before it can shoot.
+    /// A body turning on the spot to face its target before it can shoot.
     Turn {
         body: usize,
         target: usize,
     },
-    /// KDR-131: a body with no line of fire to its current target put that target into the node's
+    /// A body with no line of fire to its current target put that target into the node's
     /// ignore list and re-focused on the next visible one -- `thinkAttack`'s interrupt-`1` branch
     /// ("нет линии огня - добавляем врага в список игнорирования"). Its own report and NOT
     /// [`Act::GaveUp`], because the node stays in [`State::Attack`] and fires on a later frame.
@@ -367,33 +366,33 @@ pub enum Act {
         body: usize,
         ignored: usize,
     },
-    /// KDR-131: `thinkMedkitTake`'s arrival line -- "мы подошли к аптечке - возьмем, если сможем"
+    /// `thinkMedkitTake`'s arrival line -- "мы подошли к аптечке - возьмем, если сможем"
     /// (`sub_5B64B0`). The node moves on to `Return2Base` either way; the report says whether the
     /// pickup happened.
     TakeKit {
         body: usize,
         taken: bool,
     },
-    /// KDR-147/D6: «встать» — `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после
+    /// «встать» — `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после
     /// исчерпания ignore-набора (аудит §2.1: тот предикат — «человек и сидит», не MP). Узел при
     /// этом уже очистил ignore и держит `phase = 2`: встав, кадр спустя тело перерешает с полным
     /// набором — у стоящего линия огня может открыться.
     StandUp {
         body: usize,
     },
-    /// KDR-131 хвост (B6): «сесть» — `sub_5B6D30`, не-да ветка `sub_5B60F0` в
+    /// Хвост (B6): «сесть» — `sub_5B6D30`, не-да ветка `sub_5B60F0` в
     /// `Fixed::thinkAttack`: игнор-набор исчерпан, боец не сидит — сесть и сдать ход
     /// (`phase = 3`). Узел при этом уже поставил `phase = TurnPhase::Spent`; мир отказал
     /// по MP или нет — ход всё равно сдан, отчёт только фиксирует попытку.
     SitDown {
         body: usize,
     },
-    /// M8.5: a body turning through one leg of its look-round sweep.
+    /// A body turning through one leg of its look-round sweep.
     Sweep {
         body: usize,
         leg: u32,
     },
-    /// M7.7: a patrolling body walking to a point near itself, having nothing to attack.
+    /// A patrolling body walking to a point near itself, having nothing to attack.
     ///
     /// M12 (P1-12): also a CIVILIAN walking -- states `3`, `4` and `8` of `CivilianNode` all queue
     /// the same `MoveActivity` mask (`0x27`), and the three are told apart by the node's state, not
@@ -431,7 +430,7 @@ pub enum Act {
     GaveUp {
         body: usize,
     },
-    /// KDR-131 волна A: тело добралось до клетки предмета и выполнило хвост `sub_5B8460`
+    /// Тело добралось до клетки предмета и выполнило хвост `sub_5B8460`
     /// (подбор в радиусе 1.5, граната/экипировка компаратором, нормализация ≤2). `taken`
     /// говорит, удалось ли что-то подобрать; узел в любом случае уходит из `WeaponTake`
     /// (фиксированный лист — к `Return2Base`, штурмовой — в `thinkFixed`).
@@ -439,20 +438,20 @@ pub enum Act {
         body: usize,
         taken: bool,
     },
-    /// KDR-131 волна C: хвост `thinkThingTake` на точке сбора — тройня подбора
+    /// Хвост `thinkThingTake` на точке сбора — тройня подбора
     /// (`sub_5B6320`/`sub_5B64B0`/`sub_5B6640`) и нормализация ≤2 стволов (`sub_5B4510`);
     /// `taken` — подобралось ли что-нибудь. Узел в любом случае уходит в `thinkPatrol`.
     TakeThings {
         body: usize,
         taken: bool,
     },
-    /// KDR-131 волна C: `sub_5B4490(healer, patient)` — хиллер переключил аптечку и полечил
+    /// `sub_5B4490(healer, patient)` — хиллер переключил аптечку и полечил
     /// раненого союзника (`sub_5A0BB0`'s ≤1.5-ветка).
     Cure {
         body: usize,
         patient: usize,
     },
-    /// KDR-131 волна C: `sub_5AE170(entity, heading, 0x87)` — доворот НАПРАВЛЕНИЯ на исходный
+    /// `sub_5AE170(entity, heading, 0x87)` — доворот НАПРАВЛЕНИЯ на исходный
     /// курс (FixedTech `thinkReturn2Base`): машина возвращается к курсу расстановки, а не
     /// к клетке.
     ReturnHeading {
@@ -469,7 +468,7 @@ pub trait AiWorld {
     fn side_bodies(&self, side_code: i32) -> Vec<usize>;
     /// One body's world questions.
     fn sense(&self, body: usize) -> Sensed;
-    /// KDR-131: every enemy this body can see RIGHT NOW -- `thinkAttack`'s visible set
+    /// Every enemy this body can see RIGHT NOW -- `thinkAttack`'s visible set
     /// (`sub_5B4950`, the body's own; the group's `sub_5B4AC0` answer belongs here too, because
     /// `thinkBase` feeds the body a group report as a target). The ignore list is NOT subtracted
     /// here: [`AiSide::tick`] does that against the node's own list, the way the engine's
@@ -481,13 +480,13 @@ pub trait AiWorld {
     fn visible_targets(&mut self, _body: usize) -> Vec<usize> {
         Vec::new()
     }
-    /// KDR-131: can this body fire at that target right now -- the per-target half of
+    /// Can this body fire at that target right now -- the per-target half of
     /// [`Sensed::aimed_at_target`], asked again when the node's focus moves off the target
     /// `sense` was built around. Default `false` (the conservative end: the node will not fire).
     fn aimed_at(&self, _body: usize, _target: usize) -> bool {
         false
     }
-    /// KDR-131: is this body turned onto that target -- the per-target half of
+    /// Is this body turned onto that target -- the per-target half of
     /// [`Sensed::turned_onto_target`]. Default `true` so a world that does not answer never holds
     /// a turn open on the angle.
     fn turned_onto(&self, _body: usize, _target: usize) -> bool {
@@ -496,7 +495,7 @@ pub trait AiWorld {
     /// Fire at the target. `false` when the shot did not happen (rejected outright).
     fn fire(&mut self, body: usize, target: usize) -> bool;
 
-    /// KDR-131 волна D: гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`). Шов меняет
+    /// Гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`). Шов меняет
     /// РУКИ и отвечает, пора ли бросать: `true` — граната уже в руках и гейт прошёл
     /// (`sub_5B7900` && (`sub_5B77E0(AssaultWC) == 0` || `sub_5B4310`)), бросок делает
     /// следующий [`AiWorld::fire`] (руки с гранатой ≙ активный предмет у ИИ-тела).
@@ -550,7 +549,7 @@ pub trait AiWorld {
     fn reposition(&mut self, _body: usize, _target: usize, _kind: HexComparatorKind) -> bool {
         false
     }
-    /// M7.3: start walking AWAY from `from`. `false` when there is nowhere to run.
+    /// Start walking AWAY from `from`. `false` when there is nowhere to run.
     fn flee(&mut self, body: usize, from: usize) -> bool;
     /// Which hex `body` stands on, so the node can tell "дошел до заданной точки" from "идем в
     /// заданную точку". `None` for a body that is not on the grid at all.
@@ -650,7 +649,7 @@ pub trait AiWorld {
     fn civilian_interest_cell(&mut self, _body: usize) -> Option<usize> {
         None
     }
-    /// KDR-131 волна D: охота state `9` мирного — первый достижимый лежащий ствол В РУКИ
+    /// Охота state `9` мирного — первый достижимый лежащий ствол В РУКИ
     /// (`sub_599EA0`, else-ветка). `false` — оружия в пределах досягаемости нет.
     fn civilian_take_ground_weapon(&mut self, _body: usize) -> bool {
         false
@@ -689,7 +688,7 @@ pub trait AiWorld {
         false
     }
     /// `sub_55CC20(target)` + `sub_55CAA0(target)` -- the free cell beside the target the wave
-    /// recorded when it bumped into it (KDR-51: [`crate::logic::path::PassField`]'s own blocker
+    /// recorded when it bumped into it ([`crate::logic::path::PassField`]'s own blocker
     /// table), `None` for the engine's «к цели нельзя подойти» (`0x6956B0`).
     fn bot_approach_cell(&mut self, _body: usize, _target: usize) -> Option<usize> {
         None
@@ -752,7 +751,7 @@ pub trait AiWorld {
     /// is its writer.
     fn force_shock(&mut self, _body: usize) {}
 
-    /// ⭐ KDR-35: `sub_5AD060`'s own first half -- evaluate the body's panic selector (morale
+    /// `sub_5AD060`'s own first half -- evaluate the body's panic selector (morale
     /// against `panic.txt`, the `+36` flag consumed first) and return the state the singleton
     /// parks. Called ONLY at a node's turn start, by [`AiSide::panic_gate`] with `assign`.
     ///
@@ -778,18 +777,18 @@ pub trait AiWorld {
     /// body stands rather than ending the turn.
     fn patrol_walk(&mut self, body: usize, target: usize) -> bool;
 
-    /// KDR-131: the cell of an item this body's node wants (`thinkBase`'s `sub_5B8840(this+64)`
+    /// The cell of an item this body's node wants (`thinkBase`'s `sub_5B8840(this+64)`
     /// arm). `None` until a world feeds item cells to the tree -- the same honesty as
     /// [`AiWorld::civilian_weapon_nearby`].
     fn kit_site(&mut self, _body: usize) -> Option<usize> {
         None
     }
-    /// KDR-131 волна A: `sub_5B64B0` -- "мы подошли к аптечке - возьмем, если сможем". `false` when the
+    /// `sub_5B64B0` -- "мы подошли к аптечке - возьмем, если сможем". `false` when the
     /// pickup did not happen; either way the node moves on to `Return2Base`, as the helper does.
     fn take_kit(&mut self, _body: usize, _cell: usize) -> bool {
         false
     }
-    /// KDR-131 волна B1: `sub_5B85B0` — самолечение раненого узла активной аптечкой
+    /// `sub_5B85B0` — самолечение раненого узла активной аптечкой
     /// (`sub_5B5100` ранен? → `sub_5B5B70` запас? → `sub_5B79E0` аптечку в руки →
     /// `sub_5B4490(healer, healer)`). НЕ таймер регенерации (`A[19]`, `sub_530710`).
     /// Движок зовёт его в самом верху `thinkBase`/`thinkPatrol`/`thinkWeaponSearch`;
@@ -797,14 +796,14 @@ pub trait AiWorld {
     fn self_heal(&mut self, _body: usize) -> bool {
         false
     }
-    /// KDR-131 волна A: спавн-клетка тела — `thinkReturn2Base`'s home (`+44/+48` узла,
+    /// спавн-клетка тела — `thinkReturn2Base`'s home (`+44/+48` узла,
     /// записанный конструктором класса из клетки старта; у порта это
     /// `PopulationPlacement::spawn_hex`). `None` = «дома нет», и состояние честно отвечает
     /// «доигран» вместо вечной ходьбы в никуда.
     fn spawn_hex(&self, _body: usize) -> Option<usize> {
         None
     }
-    /// KDR-131 волна A: `sub_5B59A0(body, &cell)` — «предмет рядом»: клетка ближайшего
+    /// `sub_5B59A0(body, &cell)` — «предмет рядом»: клетка ближайшего
     /// лежащего на земле предмета классов 1|2|4 (оружие/патроны/граната), БЕЗ ограничения
     /// радиуса — тело идёт к нему, пока хватает очков хода. Питает `weapon_site_known`
     /// состояний `WeaponSearch`/`WeaponTake`; `None` — мир ничего не отвечает, и безоружное
@@ -812,7 +811,7 @@ pub trait AiWorld {
     fn weapon_site(&mut self, _body: usize) -> Option<usize> {
         None
     }
-    /// KDR-131 волна A: `sub_5B8460(&cell, &comparator)` — хвост `thinkWeaponTake` НА КЛЕТКЕ:
+    /// `sub_5B8460(&cell, &comparator)` — хвост `thinkWeaponTake` НА КЛЕТКЕ:
     /// подбор в радиусе 1.5 (`sub_5B6320`), граната/экипировка компаратором (`sub_5B7900`/
     /// `sub_5B77E0`), догоняющий подбор с земли (`sub_5B67D0`) и нормализация ≤2 стволов
     /// (`sub_5B4510`). `false` — тело ещё не на клетке; `true` — прибытие состоялось, узел
@@ -821,7 +820,7 @@ pub trait AiWorld {
     fn take_weapon_at(&mut self, _body: usize, _cell: usize) -> bool {
         false
     }
-    /// KDR-131 волна A: `sub_5A5730`'s центр — выбрать клетку обстрела: резерв очков хода
+    /// `sub_5A5730`'s центр — выбрать клетку обстрела: резерв очков хода
     /// под выстрел/полный поворот (лестница режимов `sub_5B55B0` {0→2→1},
     /// [`crate::logic::ai_node::walk_candidate_radius`]), диск вокруг СЕБЯ этим радиусом
     /// (`sub_5B47D0`), достижимые (`sub_5B54F0`), лучший компаратором AssaultHex/
@@ -831,10 +830,10 @@ pub trait AiWorld {
     fn firing_cell(&mut self, _body: usize, _target: usize) -> Option<usize> {
         None
     }
-    /// M8.3: turn `body` on the spot to face `target` -- the `RotateActivity` `thinkAttack` queues
+    /// Turn `body` on the spot to face `target` -- the `RotateActivity` `thinkAttack` queues
     /// in place of a shot when the angle test fails. `false` when no turn can be started.
     fn turn_toward(&mut self, body: usize, target: usize) -> bool;
-    /// M8.5: turn `body` through one LEG of the look-round sweep -- the `RotateActivity`
+    /// Turn `body` through one LEG of the look-round sweep -- the `RotateActivity`
     /// `thinkLookRound` queues (`sub_59E110`, mask `0x187`).
     ///
     /// `leg` is the node's own counter (`+0x14`), and the three legs are the engine's own:
@@ -881,7 +880,7 @@ pub trait AiWorld {
     /// on the frames where the engine would never have raised it.
     fn forget_being_shot_at(&mut self, _body: usize) {}
 
-    /// KDR-131 хвост (2026-09-21): событие 3 шины группового менеджера (`sub_52B9D0`) —
+    /// хвост: событие 3 шины группового менеджера (`sub_52B9D0`) —
     /// «тело умерло», payload `{жертва, убийца, 0}` (`sub_518BC0`). Подписаны РОВНО Patrol
     /// и Assault (конструкторы `59F2A0`/`5A35C0` регистрируют слушателей с кодами 6 и 3;
     /// Fixed — только 6); обработчики: `59FA50` (Patrol: жертва == цель `+44` → снять,
@@ -897,11 +896,11 @@ pub trait AiWorld {
     fn body_gone(&self, _body: usize, _other: usize) -> bool {
         false
     }
-    /// KDR-131 хвост: см. [`Self::body_gone`] — assault-половина события 3 (`5A4650`):
+    /// хвост: см. [`Self::body_gone`] — assault-половина события 3 (`5A4650`):
     /// репортёр `+48` умер → его доклад снят (`+48 = 0`, заодно и его клетка).
     fn forget_dead_report(&mut self, _body: usize) {}
 
-    /// ⭐ KDR-113: take ONE walk-interrupt sighting of `body`'s -- the engine's `OpponentViewDrv`
+    /// Take ONE walk-interrupt sighting of `body`'s -- the engine's `OpponentViewDrv`
     /// half of the per-hex walk chain (`sub_5C0F20`: for each newly seen hostile,
     /// `sub_5AEB10(5, &enemy)` -- interrupt code 5 -- and the activity is closed; see
     /// [`crate::logic::activity::Interrupt`]). `Some(enemy)` is the sighting, consumed so the same
@@ -944,37 +943,37 @@ pub trait AiWorld {
         false
     }
 
-    /// KDR-131 волна C: хвост `sub_5A2330` НА ТОЧКЕ СБОРА — тройня подбора в радиусе 1.5
+    /// Хвост `sub_5A2330` НА ТОЧКЕ СБОРА — тройня подбора в радиусе 1.5
     /// (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый с
     /// ценой MP) и нормализация ≤2 стволов (`sub_5B4510`, лишние на землю). `false` —
     /// ничего не подобралось; узел в любом случае уходит в `thinkPatrol`.
     fn take_things_at(&mut self, _body: usize, _cell: usize) -> bool {
         false
     }
-    /// KDR-131 волна C: `sub_5B4490(healer, patient)` в полном обрамлении `sub_5A0BB0`'s
+    /// `sub_5B4490(healer, patient)` в полном обрамлении `sub_5A0BB0`'s
     /// ≤1.5-ветки: `sub_5B79E0` (аптечку в руки), лечение, `sub_5B7900`/`sub_5B77E0`
     /// (вернуться к оружию). `false` — лечение не состоялось.
     fn cure_ally(&mut self, _body: usize, _patient: usize) -> bool {
         false
     }
-    /// KDR-131 волна C: планарная дистанция между телами — `sub_5B59FAD0`, вопрос
+    /// Планарная дистанция между телами — `sub_5B59FAD0`, вопрос
     /// «пациент в досягаемости 1.5?». `None` читается «в досягаемости»: мир, который не
     /// отвечает, завершает машину вместо вечной ходьбы к пациенту.
     fn bodies_distance(&self, _a: usize, _b: usize) -> Option<f32> {
         None
     }
-    /// KDR-131 волна C: курс расстановки тела (`sub_5A8910`'s `+40`, у порта —
+    /// Курс расстановки тела (`sub_5A8910`'s `+40`, у порта —
     /// [`crate::level::PopulationPlacement::spawn_facing_degrees`]), в радианах.
     /// `None` — «домашнего курса нет»: узел честно доигрывает ход.
     fn spawn_facing(&self, _body: usize) -> Option<f32> {
         None
     }
-    /// KDR-131 волна C: `sub_5AE170(entity, heading, 0x87)` — доворот на заданный курс
+    /// `sub_5AE170(entity, heading, 0x87)` — доворот на заданный курс
     /// (маска AIM `0x87`, биллинг по `sub_527830`). `false` — поворот не состоялся.
     fn turn_to_heading(&mut self, _body: usize, _heading: f32) -> bool {
         false
     }
-    /// KDR-147/D6: «встать» — `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после
+    /// «встать» — `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после
     /// исчерпания ignore-набора (аудит §2.1). Тело должно сменить стойку на стоячую
     /// (`GraphHuman+48` из `1` наружу); `false` — мир не смог (нет тела/таблиц, отказ цены),
     /// и кадр тогда рапортует [`Act::GaveUp`], а не крутится на месте.
@@ -985,7 +984,7 @@ pub trait AiWorld {
         false
     }
 
-    /// KDR-131 хвост (2026-09-21): «сесть» — `sub_5B6D30`, гейт-обёртка над `sub_545FC0(…, 1)`:
+    /// хвост: «сесть» — `sub_5B6D30`, гейт-обёртка над `sub_545FC0(…, 1)`:
     /// действие только если тело ещё НЕ сидит (`GraphHuman+48 != 1`), иначе no-op без цены.
     /// Два места вызова у движка, оба в `Fixed::thinkAttack` (`sub_59CEB0`): сесть перед
     /// выстрелом (после пройденной проверки угла, перед `sub_5B6CA0`) и в не-да ветке
@@ -996,7 +995,7 @@ pub trait AiWorld {
         false
     }
 
-    /// KDR-131 хвост: осанка штурмовика по ЗДОРОВЬЮ — `sub_5A5B10`, `[ДИЗ 0x5A627F]`:
+    /// хвост: осанка штурмовика по ЗДОРОВЬЮ — `sub_5A5B10`, `[ДИЗ 0x5A627F]`:
     /// `comiss 0.6` против результата `sub_510BE0` (доля здоровья 0..1), **не RNG-ролл** —
     /// спека волны E3 читала его как «ролл 0.6», дизасм опроверг. Здоров (`>= 0.6`) →
     /// `sub_5B6D80` (встать, если сидит), ранен → `sub_5B6D30` (сесть, если стоит); уже в
@@ -1024,13 +1023,13 @@ pub struct SideTick {
     pub acted: Option<Act>,
     /// The turn was ended by [`MAX_FRAMES_PER_TURN`] rather than by the bodies playing out.
     pub exhausted: bool,
-    /// M8.3: how many bodies were still holding the turn at the END of this frame.
+    /// How many bodies were still holding the turn at the END of this frame.
     ///
     /// Exists because the budget's own message says "this is a bug" without saying whose: a live
     /// run stalled a side of 21 after eleven of them had walked, and nothing in the log named the
     /// ones that never finished.
     pub holding: usize,
-    /// M7.6 diagnostics, counted over the bodies ticked THIS frame (a body that has already played
+    /// Diagnostics, counted over the bodies ticked THIS frame (a body that has already played
     /// out is not asked again). Exists because a live run showed a side of 21 firing twice, and
     /// nothing in the log said whether the other 19 saw nobody, could not shoot, or were broken.
     pub census: Census,
@@ -1071,7 +1070,7 @@ pub enum Node {
     Bus(BusNode),
     /// M12 (P1-14): `AlarmistNode` (`sub_59C6C0`).
     Alarmist(AlarmistNode),
-    /// KDR-131 волна C: `PatrolEnemyNode` (`sub_59F910`, vtable `0x6960B8`).
+    /// `PatrolEnemyNode` (`sub_59F910`, vtable `0x6960B8`).
     Patrol(PatrolNode),
 }
 
@@ -1098,7 +1097,7 @@ impl Node {
         match self {
             Self::Fixed(node) => node.stop(),
             Self::Assault(node) => node.stop(),
-            // KDR-131 волна C: у патруля СВОИ слоты стопа (`sub_59FAC0` пишет 7 — шестёрка
+            // У патруля СВОИ слоты стопа (`sub_59FAC0` пишет 7 — шестёрка
             // занята thinkPursuit), механика та же.
             Self::Patrol(node) => node.stop(),
             // ...and `CivilianNode`'s own slot 8 (`sub_59ADE0`) writes `11`, a value its own
@@ -1150,7 +1149,7 @@ impl Node {
 pub enum NodeState {
     Fixed(State),
     Assault(AssaultState),
-    /// KDR-131 волна C: see [`PatrolState`].
+    /// See [`PatrolState`].
     Patrol(PatrolState),
     /// M12 (P1-12): see [`CivilianState`].
     Civilian(CivilianState),
@@ -1164,7 +1163,7 @@ pub enum NodeState {
 
 /// One computer side's turn: a leaf per body, plus who has already played out.
 ///
-/// KDR-131 волна F1.2: это [`AiSide`]'s own reading of the engine's **`CompoundNode`**
+/// Это [`AiSide`]'s own reading of the engine's **`CompoundNode`**
 /// (`sub_596870`) — список детей `this+1`, курсор `this+2`, накопитель веса `this+12`.
 /// Каждую сторону обходит ровно ОДИН курсорный ребёнок; остальные обслуживаются
 /// ([`Self::service`], `sub_5969D0`). Подкоманды (`SubteamNode`) не воспроизводимы — см.
@@ -1199,11 +1198,11 @@ pub struct AiSide {
     /// at that delivery: a retaken turn may choose its firing cell again. Code 4 (the reaction
     /// shot, `sub_5C0030` -> `sub_5BFE50`) still has no writer in this port.
     repositioned: BTreeSet<usize>,
-    /// KDR-131 волна D: кому `IndifferentNode` (`sub_59AA50`) уже отдался в этом ходу.
+    /// Кому `IndifferentNode` (`sub_59AA50`) уже отдался в этом ходу.
     /// Фаза диспетчера сбрасывается его `a2 == nullptr`-вызовом (`AiSide::begin_turn`), и
     /// `sub_5AD060` (здесь — [`AiSide::panic_gate`] с `assign`) звучит РАЗ В ХОД, не раз в кадр.
     indifferent_gated: BTreeSet<usize>,
-    /// ⭐ KDR-113: bodies whose walk was stopped by a SIGHTING (`OpponentViewDrv`, interrupt
+    /// Bodies whose walk was stopped by a SIGHTING (`OpponentViewDrv`, interrupt
     /// code 5) and whose turn has not been retaken yet. Mirrors the engine's interrupt field
     /// `+9`/`+36`: it PERSISTS until the node's own `thinkAttack` consumes it -- `AiSide::tick`
     /// delivers it on the node's first tick at the Attack state and clears it there, exactly where
@@ -1220,7 +1219,7 @@ pub struct AiSide {
     /// Чистятся в [`Self::begin_turn`]: новый ход = очки восстановлены, устаревший «нет
     /// очков» смысла не имеет.
     move_points_events: BTreeSet<usize>,
-    /// ⭐ KDR-113: тела, чей выстрел этот ход уже ОТКАЗАЛ мир (`AiWorld::fire` == false при
+    /// Тела, чей выстрел этот ход уже ОТКАЗАЛ мир (`AiWorld::fire` == false при
     /// пройденном [`Sensed::aimed_at_target`]). У оригинала после доворота фабрика
     /// `sub_5B71A0` отказывает только по цене/патронам — и повторная попытка в том же ходу
     /// тем же исходом; держать кадр до бюджета сторожа — порт-изобретение. Второй отказ
@@ -1290,7 +1289,7 @@ impl AiSide {
         self.nodes.get(&body).copied()
     }
 
-    /// ⭐ **`R4a2b`: тело с этим номером УНИЧТОЖЕНО — вся память о нём стирается.**
+    /// **`R4a2b`: тело с этим номером УНИЧТОЖЕНО — вся память о нём стирается.**
     ///
     /// `[ДИЗ 0x51F5C2..0x51F5CD]` удаление из реестра обнуляет слот и тут же зовёт удаляющий
     /// деструктор: `mov dword [eax+edx*4], 0` / `mov eax,[ecx]; push 1; call [eax]`. То есть у
@@ -1339,7 +1338,7 @@ impl AiSide {
         }
     }
 
-    /// ⭐ `R4a2b`: номера тел, за которыми эта сторона держит лист — включая уже отходивших.
+    /// `R4a2b`: номера тел, за которыми эта сторона держит лист — включая уже отходивших.
     ///
     /// Не то же, что [`Self::still_holding`]: там отходившие отфильтрованы, а унаследовать чужой
     /// лист новый жилец слота может как раз через них — «уже отходил» и есть второй из двух
@@ -1370,7 +1369,7 @@ impl AiSide {
         self.completed_weight
     }
 
-    /// M8.3: the bodies still holding the turn, with the state each is parked in -- what the frame
+    /// The bodies still holding the turn, with the state each is parked in -- what the frame
     /// budget's "this is a bug" line needs in order to name names.
     ///
     /// F1.2: «кто держит ход» — курсорная истина (`order[cursor..]`), не фильтр по `spent`:
@@ -1397,7 +1396,6 @@ impl AiSide {
     /// `this+12 = 0`). ⚠️ Механизм сброса курсора у движка НЕ найден (вероятно, observer
     /// `{side, 0}` — событие «ход стороны начался», на которое подписан корень); порт
     /// сбрасывает его здесь, в [`SidePlayer::begin_turn`] — записано в
-    /// `oracle/KNOWN_DIVERGENCES.md`.
     pub fn begin_turn(&mut self) {
         self.spent.clear();
         self.frames = 0;
@@ -1415,13 +1413,13 @@ impl AiSide {
                 bot.begin_turn();
             }
         }
-        // KDR-131 волна D: тот же вызов у `IndifferentNode` (`sub_59AA50`) -- см.
+        // Тот же вызов у `IndifferentNode` (`sub_59AA50`) -- см.
         // [`Self::indifferent_gated`].
         self.indifferent_gated.clear();
         // F2.1: непоставленные события «нет очков» сгорают на границе хода — очки
         // восстановлены, доставлять некуда (см. доку поля).
         self.move_points_events.clear();
-        // KDR-113: отказ выстрела — пер-ходное состояние, новый ход пробует снова.
+        // Отказ выстрела — пер-ходное состояние, новый ход пробует снова.
         self.fire_refused.clear();
     }
 
@@ -1453,7 +1451,7 @@ impl AiSide {
         self.service(world, &bodies);
 
         // F1.3: догоняющее завершение. Ходьба очередью отмечает тело «отходившим» РАНЬШЕ,
-        // чем играет его активность (M7.7: одна нога = ход); движок в такой момент держит
+        // чем играет его активность (одна нога = ход); движок в такой момент держит
         // ходящего ребёнка КУРСОРНЫМ, пока его слот `+0x10` занят (пре-гейт BUSY). Порт
         // повторяет это наблюдаемое: курсор стоит на сыгравшем теле, пока его активность
         // играет, — и завершает ребёнка тем же кадром, как только слот свободен.
@@ -1466,7 +1464,7 @@ impl AiSide {
         }
 
         let mut census = Census::default();
-        // M8.1: an activity playing IS progress (see the constants' own docs). F1.2: как и у
+        // An activity playing IS progress (see the constants' own docs). F1.2: как и у
         // движка, кадр держит только активность КУРСОРНОГО ребёнка — чужие ходьбы его не
         // замораживают, но и его собственная ждёт в том числе в этом флаге.
         let mut any_action_playing = false;
@@ -1492,7 +1490,7 @@ impl AiSide {
             };
         };
         for &body in std::iter::once(&cursor_body) {
-            // ⭐ KDR-113: the sighting that stopped this body's walk (`sub_5C0F20`'s code 5)
+            // The sighting that stopped this body's walk (`sub_5C0F20`'s code 5)
             // is delivered in `service` for EVERY body now -- the engine's walk interrupt does
             // not ask whether the body had finished its turn, it retakes the turn. The CODE
             // itself is delivered to the node at its next Attack-state tick, where the handlers
@@ -1503,7 +1501,7 @@ impl AiSide {
                 any_action_playing = true;
                 continue;
             }
-            // KDR-131: `mut` because the ignore-list re-focus below may move the node's target
+            // `mut` because the ignore-list re-focus below may move the node's target
             // onto the next visible enemy, with its own angle/line answers re-asked per target.
             let mut sensed = world.sense(body);
             if sensed.previous_action_busy {
@@ -1539,7 +1537,7 @@ impl AiSide {
                 census.spent_points += 1;
             }
 
-            // M7.3: a panicking body does NOT think. In the original panic replaces whoever drives
+            // A panicking body does NOT think. In the original panic replaces whoever drives
             // the body (`PanicPlayerImp`) instead of feeding its tree, so the leaf is left exactly
             // as it was and the mood decides the frame.
             //
@@ -1586,7 +1584,7 @@ impl AiSide {
                 match civilian {
                     // `IndifferentNode` (`sub_59AA50`) — «подготовка паники»: в ПЕРВОМ кадре хода
                     // (`phase == 0`, сбрасываемый `begin_turn`) тело отдаётся `PanicPlayerImp`
-                    // ([`Self::panic_gate`] с `assign`; KDR-35: на выдаче состояние переснимается),
+                    // ([`Self::panic_gate`] с `assign`; на выдаче состояние переснимается),
                     // байт ожидания `+12 = 1`; пока реакция играет (`sub_5AD010`), кадр держится
                     // (`*a2 = 0`, 0.0), затем ход сдаётся (`*a2 = 1`, 1.0). `sub_5C3800`-гейт
                     // оригинал ставит ПЕРЕД выдачей — вне боя ход сдаётся сразу. ПОИСКА ОРУЖИЯ
@@ -1709,7 +1707,7 @@ impl AiSide {
             // M11 seams the world has to be told about AFTER the node has thought; collected here
             // because the node entry holds a mutable borrow while it does.
             let mut drop_shot_at = false;
-            // KDR-131 волна C: «я увидел врага!» уезжает в мир с РАДИУСОМ своего класса —
+            // «я увидел врага!» уезжает в мир с РАДИУСОМ своего класса —
             // 34.0 у гвардии (`0x697c20`), 22.0 у штурмовика и патруля (`0x697c3c`/`0x697c30`).
             let mut alert_about: Option<(usize, f32)> = None;
             let mut consume_trigger: Option<PursuitTrigger> = None;
@@ -1718,14 +1716,14 @@ impl AiSide {
                 if assault {
                     Node::Assault(AssaultNode::new())
                 } else if sensed.patrols && !sensed.tech {
-                    // KDR-131 волна C: `patrol` — ОТДЕЛЬНЫЙ класс (7 состояний, свой
+                    // `patrol` — ОТДЕЛЬНЫЙ класс (7 состояний, свой
                     // диспетчер `sub_59F910`); `patroltech` остаётся на листе — у техники
                     // из трёх состояний нет ни лечения, ни сбора, ни охоты за оружием.
                     Node::Patrol(PatrolNode::new())
                 } else {
                     Node::Fixed(LeafNode::new())
                 }
-            }); // KDR-131: re-focus the node through its own ignore list -- the engine's
+            }); // re-focus the node through its own ignore list -- the engine's
                 // `sub_5B7F10(visible, ignore, &rest)` difference, run against the NODE's set. The
                 // first surviving target becomes the focus this frame; the second is `next_target`,
                 // what interrupt `1` ("нет линии огня") hands the node when it drops the current one.
@@ -1770,7 +1768,7 @@ impl AiSide {
             // two this frame is: `thinkBase` handing the node over to `thinkAttack`, or
             // `thinkAttack` opening a turn it was already in.
             let mut left_base = false;
-            // KDR-131: the engine's thinkAttack ORDER is "pick the firing cell FIRST
+            // The engine's thinkAttack ORDER is "pick the firing cell FIRST
             // (`*(this+12) == 1`), switch on the interrupt AFTER" -- the phase-1 reposition block
             // falls into the interrupt switch only when the winner is the body's own cell. So on
             // the pass whose cell choice is still AHEAD of the node, code `1` ("нет линии огня")
@@ -1783,13 +1781,13 @@ impl AiSide {
             let ticked = match entry {
                 Node::Fixed(node) => {
                     let mut ins = inputs_from(in_combat, &sensed);
-                    // KDR-131: the kit cell lives ON the node (`+64/+68`), like the chase cell on
+                    // The kit cell lives ON the node (`+64/+68`), like the chase cell on
                     // the assault class -- once `thinkBase` has parked the node in `KitTake`, the
                     // world's fresh answer no longer decides where it walks.
                     if node.state() == State::KitTake {
                         ins.kit_site = node.kit_target();
                     }
-                    // KDR-131 волна A: у состояний охоты за оружием тот же слот `+64/+68`
+                    // У состояний охоты за оружием тот же слот `+64/+68`
                     // несёт клетку ПРЕДМЕТА. Тело `sub_59EC80` зовёт `sub_5B59A0` внутри
                     // `thinkWeaponSearch` — свежим ответом мира на каждом проходе, а
                     // `thinkWeaponTake` судит «предмет пропал» по ЗАПАСЁННОЙ клетке.
@@ -1813,14 +1811,14 @@ impl AiSide {
                         // (`act`): «route есть, пока тело способно идти».
                         ins.route_available = ins.can_act;
                     }
-                    // KDR-131 волна A1: `route_available` у `thinkReturn2Base` — про МАРШРУТ
+                    // `route_available` у `thinkReturn2Base` — про МАРШРУТ
                     // ДОМОЙ, а не к цели (`sense` отвечает целевой достижимостью): дом есть
                     // и тело способно идти → шаг делается в `act`, пустой маршрут честно
                     // доигрывает ход.
                     if node.state() == State::Return2Base {
                         ins.route_available = ins.can_act && world.spawn_hex(body).is_some();
                     }
-                    // KDR-131 волна B1: `sub_59D950`/`sub_5A13D0` зовут `sub_5B85B0` в самом
+                    // `sub_59D950`/`sub_5A13D0` зовут `sub_5B85B0` в самом
                     // верху thinkBase/thinkPatrol — вопрос мира обязан звучать ДО решения
                     // обработчика, поэтому он здесь, в тике, а не в `act`. Один раз на кадр
                     // МЫШЛЕНИЯ: пока играет активность, обработчик не запускается вовсе.
@@ -1839,7 +1837,7 @@ impl AiSide {
                         ins.interrupt = Interrupt::OutOfMovePoints;
                     }
                     let before = node.state();
-                    // KDR-113 (merge поверх дерева KDR-131): the sighting's CODE is the engine's
+                    // (merge поверх дерева KDR-131): the sighting's CODE is the engine's
                     // `*(this+9)`, consumed by `thinkAttack` itself -- so it is delivered on the
                     // node's first tick that reaches `tick_attack` (the state is entered one pass
                     // earlier, by `tick_base`'s "target found" branch, which reads no interrupt),
@@ -1866,7 +1864,7 @@ impl AiSide {
                         // reason); the field does not outlive it.
                         self.new_enemy_interrupts.remove(&body);
                     }
-                    // KDR-131 волна C: `sub_59D950`'s ветка СВОЕЙ цели (`sub_5B4950` нашёл,
+                    // `sub_59D950`'s ветка СВОЕЙ цели (`sub_5B4950` нашёл,
                     // не доклад группы) печатает «я увидел врага!» и рассылает его СВОИМ с
                     // радиусом 34.0 — дальше, чем слышат штурмовики/патруль: гвардия стоит
                     // на посту и держит большую связь. Ветка группы (`sub_5B4AC0`) не
@@ -1880,16 +1878,16 @@ impl AiSide {
                 }
                 Node::Assault(node) => {
                     let mut ins = inputs_from(in_combat, &sensed);
-                    // KDR-131 хвост: событие 3 (смерть) assault-половина — `sub_5A4650`:
+                    // хвост: событие 3 (смерть) assault-половина — `sub_5A4650`:
                     // репортёр доклада умер → доклад снят целиком, «сообщили» больше не
                     // открывает погоню.
                     world.forget_dead_report(body);
-                    // KDR-131 волна B1: `sub_5A6650` (thinkFixed) зовёт `sub_5B85B0` в своём
+                    // `sub_5A6650` (thinkFixed) зовёт `sub_5B85B0` в своём
                     // верху — та же проводка, что у стационарного листа выше.
                     if node.state() == AssaultState::Fixed && !sensed.previous_action_busy {
                         world.self_heal(body);
                     }
-                    // KDR-131 волна A: охота за оружием штурмового класса живёт на chase-паре
+                    // Охота за оружием штурмового класса живёт на chase-паре
                     // (`+72/+76`, порт-сжатие из доки `AssaultNode::tick_weapon_search`).
                     // В `WeaponSearch` клетка перечитывается из мира КАЖДЫЙ кадр (тело
                     // `sub_5A7480` зовёт `sub_5B59A0` на каждом проходе); безоружность —
@@ -1906,7 +1904,7 @@ impl AiSide {
                     ins.remembered_enemy_position = node.remembered_enemy().is_some();
                     ins.at_remembered_position =
                         node.remembered_enemy().is_some() && node.remembered_enemy() == here;
-                    // KDR-131 волна C: `sub_5A6F40` (state 7) зовёт общий ходячий помощник
+                    // `sub_5A6F40` (state 7) зовёт общий ходячий помощник
                     // `sub_5B8230(this+72)`; его «0» (прибытие/пустой маршрут) пишет
                     // `state = 0`. У порта помощника выполняет `act` (ходьба + хвост подбора),
                     // поэтому честное значение здесь — «ещё не ответило» (`false`): кадр
@@ -1914,7 +1912,7 @@ impl AiSide {
                     // константа `true` заставляла WaitMove проваливаться в thinkFixed без
                     // единого шага к погоне — тело в `act` возвращало `None` и рапортовало
                     // `GaveUp` на месте.
-                    // KDR-131: same order argument as the fixed arm -- `sub_5A5B10` runs its
+                    // Same order argument as the fixed arm -- `sub_5A5B10` runs its
                     // `sub_5A5730` cell choice on phase 1 BEFORE the interrupt switch. The assault
                     // class always has a cell choice on the retake (`sub_5A5730`), so the
                     // suppression is unconditional here.
@@ -1956,11 +1954,11 @@ impl AiSide {
                     }
                     ticked
                 }
-                // KDR-131 волна C: `PatrolEnemyNode` (`sub_59F910`) — свой набор входных
+                // `PatrolEnemyNode` (`sub_59F910`) — свой набор входных
                 // правок, по тем же правилам, что у двух других классов.
                 Node::Patrol(node) => {
                     let mut ins = inputs_from(in_combat, &sensed);
-                    // KDR-131 хвост: событие 3 (смерть), patrol-половина `sub_59FA50`:
+                    // хвост: событие 3 (смерть), patrol-половина `sub_59FA50`:
                     // пациент `+56` умер → поле снято, лечение мёртвого не планируется.
                     // (Вторая половина — цель `+44` — у порта не хранится: цель перечитывается
                     // из мира каждый кадр, и мёртвое тело в выборку не попадает.)
@@ -2064,7 +2062,7 @@ impl AiSide {
                 if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
                     node.set_remembered_enemy(cell);
                 }
-                // KDR-131 волна C: у патруля клетка триггера пишется в ТО ЖЕ поле, что и
+                // У патруля клетка триггера пишется в ТО ЖЕ поле, что и
                 // точка патруля (`+80/+84`), — погоня и маршрут живут на одной паре.
                 if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
                     node.set_patrol_target(cell);
@@ -2075,7 +2073,7 @@ impl AiSide {
                 .get(&body)
                 .map_or(NodeState::Fixed(State::Base), |node| node.state());
             if ticked.turn_spent {
-                // M7.7: `thinkPatrol` is state 0 of `PatrolEnemyNode` the way `thinkBase` is state
+                // `thinkPatrol` is state 0 of `PatrolEnemyNode` the way `thinkBase` is state
                 // 0 of `FixedEnemyNode` -- a patrolling body with nothing to attack does not stand
                 // still, it walks to a point near itself and THAT is its turn. This port models one
                 // leaf shape for both, so the patrol leg happens here, after the node has reported
@@ -2101,7 +2099,7 @@ impl AiSide {
                     }
                     continue;
                 }
-                // KDR-131 хвост (B6): не-да ветка `sub_5B6D30` (`sub_59CEB0`, после
+                // Хвост (B6): не-да ветка `sub_5B6D30` (`sub_59CEB0`, после
                 // `sub_5B60F0 == 0`) — у движка сесть происходит ВНУТРИ того же прохода
                 // обработчика, где ход сдан; у порта отходившее тело акт не получает, поэтому
                 // присед играется здесь, до пометки «отходил». Отказ мира (`527F40`) ход уже
@@ -2161,7 +2159,7 @@ impl AiSide {
         } else {
             self.frames += 1;
         }
-        // M8.1: waiting on an activity that is visibly playing is not the stall this net catches --
+        // Waiting on an activity that is visibly playing is not the stall this net catches --
         // it gets its own, much larger ceiling. See `MAX_FRAMES_WHILE_ACTION_PLAYS`.
         let budget = if any_action_playing {
             MAX_FRAMES_WHILE_ACTION_PLAYS
@@ -2214,7 +2212,7 @@ impl AiSide {
     ///   ⚠️ Прежняя остановка «на месте» (state 6 с сохранением узла) ушла: reep движка
     ///   удаляет ребёнка, а узел привязан к сущности, которой больше нет — новый жилец
     ///   номера получает свежий лист (тот же ответ, что [`Self::forget_body`]).
-    /// * **доставка прерываний ходьбы** — ⭐ KDR-113, для КАЖДОГО тела (прежде — в цикле
+    /// * **доставка прерываний ходьбы** — KDR-113, для КАЖДОГО тела (прежде — в цикле
     ///   тика, до проверки «отходил»): sighting снимает «отходил» и возвращает ход; курсор,
     ///   уже прошедший тело, возвращается к нему — у движка ходящее тело и не перестаёт
     ///   быть курсорным.
@@ -2320,7 +2318,7 @@ impl AiSide {
             .or_insert_with(|| Node::Fixed(LeafNode::new()))
         {
             Node::Fixed(node) => node.patrol_target(),
-            // KDR-131 волна C: у `PatrolEnemyNode` та же пара `+80/+84` — и она же его
+            // У `PatrolEnemyNode` та же пара `+80/+84` — и она же его
             // точка сбора/погони; ходячую ногу оба класса делят здесь.
             Node::Patrol(node) => node.patrol_target(),
             Node::Assault(_)
@@ -2352,7 +2350,7 @@ impl AiSide {
                 // into `+80/+84`, which is exactly "arrived", so the next pass draws again.
                 node.set_patrol_target(walked.then_some(target));
             }
-            // KDR-131 волна C: у патруля тот же контракт той же пары `+80/+84`.
+            // У патруля тот же контракт той же пары `+80/+84`.
             Some(Node::Patrol(node)) => node.set_patrol_target(walked.then_some(target)),
             Some(Node::Assault(_))
             | Some(Node::Civilian(_))
@@ -2404,7 +2402,7 @@ impl AiSide {
             CivilianAct::Walk => Act::Patrol { body },
             CivilianAct::Turn => Act::CivilianTurn { body },
             CivilianAct::Shoot(target) => Act::Fire { body, target },
-            // KDR-131 волна D: ствол в руки — мировой эффект уже случился в шве.
+            // Ствол в руки — мировой эффект уже случился в шве.
             CivilianAct::TakeWeapon => Act::TakeWeapon { body, taken: true },
         })
     }
@@ -2419,7 +2417,7 @@ impl AiSide {
     /// `assign` says whether this frame is the turn's first one; the engine only calls
     /// `sub_5AD060` then, and calls `sub_5AD010` on every frame of the wait.
     ///
-    /// ⭐ KDR-35: on `assign` the STATE ITSELF is re-rolled here, through
+    /// On `assign` the STATE ITSELF is re-rolled here, through
     /// [`AiWorld::refresh_panic`] -- that is what `sub_5AD060` does (`sub_5AD200` evaluates the
     /// body's own selector before parking it in the singleton). The port's former second door --
     /// rolling panic on a hit, «Блок F-b» -- is gone by the owner's decision of 2026-09-09:
@@ -2608,7 +2606,7 @@ impl AiSide {
     /// [`Sensed::target_in_weapon_range`] here, whose own doc records how much less it asks than
     /// the engine does.
     ///
-    /// # KDR-108: the walking classes are asked WITHOUT the `sub_5B6130` gate
+    /// # the walking classes are asked WITHOUT the `sub_5B6130` gate
     ///
     /// Until this task the patrol branch answered `None` for a body that could already shoot --
     /// the gate applied "because this port runs ONE leaf machine". `PatrolEnemyNode`'s own machine
@@ -2659,7 +2657,7 @@ impl AiSide {
     /// (`attack_chain` returns early otherwise) and the split is exactly "me or the group".
     #[must_use]
     fn comparator_for(sensed: &Sensed, from_base: bool) -> Option<HexComparatorKind> {
-        // KDR-108. The two walking classes come first because they are decided by the BODY, not by
+        // The two walking classes come first because they are decided by the BODY, not by
         // which of the stationary leaf's two sites is asking -- and because the engine's patrol
         // path has no in-range gate anywhere on it (the three `sub_59FD00` call sites above).
         if sensed.patrols {
@@ -2683,7 +2681,7 @@ impl AiSide {
             // `sub_5B6130` said yes -- no cell is chosen at all this turn.
             return None;
         }
-        // KDR-7 (N3): the two sets of `sub_59D950`'s branch, see this method's doc.
+        // (N3): the two sets of `sub_59D950`'s branch, see this method's doc.
         Some(LeafNode::comparator_kind(!sensed.group_spotted_enemy))
     }
 
@@ -2703,7 +2701,7 @@ impl AiSide {
         // M12 (P1-11): WHICH comparator does the choosing is the difference between the classes --
         // see `comparator_for`. `None` is `FixedTechEnemyNode`, which never chooses at all.
         let kind = if sensed.assault {
-            // KDR-131 волна A: у штурмового класса выбор клетки делает `sub_5A5730` —
+            // У штурмового класса выбор клетки делает `sub_5A5730` —
             // [`AiWorld::firing_cell`] ниже; через `reposition` он не ходит.
             None
         } else {
@@ -2720,7 +2718,7 @@ impl AiSide {
             }
         }
 
-        // KDR-131 волна A: `sub_5A5730` — «взять цель» штурмового класса. Тело функции:
+        // `sub_5A5730` — «взять цель» штурмового класса. Тело функции:
         // state=2/phase=2 в САМОМ ВЕРХУ (это делает `tick_fixed`), затем резерв очков хода
         // (лестница {0→2→1} внутри [`AiWorld::firing_cell`]), диск вокруг СЕБЯ, редукция,
         // лучший AssaultHex-компаратором. ПОБЕДИТЕЛЬ ПИШЕТСЯ В ПАРУ CHASE-ПОЛЕЙ `+72/+76`
@@ -2738,14 +2736,14 @@ impl AiSide {
             }
         }
 
-        // M8.3: THE ANGLE COMES FIRST. `thinkAttack` tests `fabs(wanted - facing)` against
+        // THE ANGLE COMES FIRST. `thinkAttack` tests `fabs(wanted - facing)` against
         // `AIM_EPSILON` before anything else and, when it fails, queues a `RotateActivity` rather
         // than a shot (`sub_59CEB0`'s `sub_5B81F0(..., 0x87)` branch). Before this the port fired
         // regardless of where the body was looking.
         if !sensed.turned_onto_target && world.turn_toward(body, target) {
             return Some(Act::Turn { body, target });
         }
-        // KDR-131 хвост: осанка штурмовика по ЗДОРОВЬЮ (`sub_5A5B10`, `[ДИЗ 0x5A627F]`) —
+        // хвост: осанка штурмовика по ЗДОРОВЬЮ (`sub_5A5B10`, `[ДИЗ 0x5A627F]`) —
         // `sub_510BE0` (доля здоровья) против 0.6: здоров → `sub_5B6D80` (встать, если
         // сидит), ранен → `sub_5B6D30` (сесть, если стоит); no-op в нужной стойке, отказ
         // цены решением не мешает (возвращаемое значение движок игнорирует). Стоит ПОСЛЕ
@@ -2756,7 +2754,7 @@ impl AiSide {
         if sensed.assault && !sensed.assault_tech && sensed.aimed_at_target {
             let _ = world.stance_by_health(body);
         }
-        // KDR-131 волна D: гранатная ветка thinkAttack (`5A5B10:375-475`) — между доворотом
+        // Гранатная ветка thinkAttack (`5A5B10:375-475`) — между доворотом
         // и выстрелом, в порядке тела. Гейт с побочками (`sub_5B7900` ПЕРЕКЛЮЧАЕТ руки,
         // `sub_5B77E0(AssaultWC)` ставит штурмовое оружие) живёт в шве; `true` — бросаем:
         // следующий `fire` уходит в ThrowActivity через активный предмет. Отказ броска
@@ -2773,7 +2771,7 @@ impl AiSide {
             self.spent.insert(body);
             return Some(Act::GaveUp { body });
         }
-        // KDR-131 хвост (B6): `Fixed::thinkAttack` (`sub_59CEB0`, default-ветка) САДИТСЯ перед
+        // Хвост (B6): `Fixed::thinkAttack` (`sub_59CEB0`, default-ветка) САДИТСЯ перед
         // выстрелом — `sub_5B6D30` сразу после пройденной проверки угла, перед `sub_5B6CA0`/
         // `sub_5B71A0`. «Стреляет сидя» — штатное поведение класса; no-op, если уже сидит;
         // отказ по MP выстрелу не мешает. У Patrol (`sub_5A00D0`) и техники этих вызовов нет.
@@ -2783,7 +2781,7 @@ impl AiSide {
         if sensed.aimed_at_target && world.fire(body, target) {
             return Some(Act::Fire { body, target });
         }
-        // ⭐ KDR-113 (b): отказ ВЫСТРЕЛА. У оригинала доживший до фабрики выстрел не
+        // (b): отказ ВЫСТРЕЛА. У оригинала доживший до фабрики выстрел не
         // отказывает (см. доку [`Sensed::aimed_at_target`] в scene); здесь мир ещё может —
         // чужое не-враждебное тело на линии, соревновавшийся расход очков. Прежнее падение
         // к `None` крутило кадр впустую до сторожа бюджета, а ход за ходом складывалось в
@@ -2793,7 +2791,7 @@ impl AiSide {
             self.spent.insert(body);
             return Some(Act::GaveUp { body });
         }
-        // KDR-131 волна C: «подойдем поближе» с half-route (`sub_530FD0`) — у ШТУРМОВИКА и
+        // «подойдем поближе» с half-route (`sub_530FD0`) — у ШТУРМОВИКА и
         // ПАТРУЛЯ (callers `sub_530FD0`: `5A5B10`, `5A00D0`, `5A9000`, `5AB170`); фиксированный
         // лист маршрута в коде 1 не строит вовсе.
         if (sensed.assault || sensed.patrols)
@@ -2802,7 +2800,7 @@ impl AiSide {
         {
             return Some(Act::Approach { body, target });
         }
-        // KDR-131: "нет линии огня - добавляем врага в список игнорирования". THIS is where the
+        // "нет линии огня - добавляем врага в список игнорирования". THIS is where the
         // target goes into the node's ignore list -- the engine's `sub_576700` pushes the ENTITY,
         // and only this function knows it as a number -- and `tick_attack`'s interrupt-`1` arm
         // has already confirmed a next target exists (`Inputs::next_target`). The frame reports a
@@ -2819,7 +2817,7 @@ impl AiSide {
                 ignored: target,
             });
         }
-        // KDR-147/D6: да-ветка `sub_5B60F0` (аудит §2.1) — узел решил «сидит: встать и
+        // да-ветка `sub_5B60F0` (аудит §2.1) — узел решил «сидит: встать и
         // повторить попытку», очистил ignore и держит `phase = 2`; мир выполняет само вставание
         // (`sub_5B6D80`) действием кадра. Отказ мира — честный [`Act::GaveUp`] через `None`
         // ниже, чтобы сидячее тело не крутило кадр впустую.
@@ -2831,7 +2829,7 @@ impl AiSide {
                 return None;
             }
         }
-        // ⭐ KDR-113 (b): подход недоступен (маршрут пуст или тело уже вплотную), ретаргета
+        // (b): подход недоступен (маршрут пуст или тело уже вплотную), ретаргета
         // нет — прежний `None` держал `phase = Working` до сторожа бюджета кадра и складывал
         // ход за ходом в живой цикл «топчется туда-сюда». Честный конец: узел переиграет
         // попытку со свежего хода.
@@ -2857,7 +2855,7 @@ impl AiSide {
             return self.alarmist_step(body, world);
         }
 
-        // M7.3: the mood comes first, because in the original it is a different driver entirely.
+        // The mood comes first, because in the original it is a different driver entirely.
         match sensed.mood {
             Mood::Frozen => return Some(Act::Frozen { body }),
             Mood::Fleeing => {
@@ -2887,7 +2885,7 @@ impl AiSide {
             Some(CivilianBehaviour::Bus) => return self.bus_step(body, world),
             // Handled above, ahead of the mood dispatch.
             Some(CivilianBehaviour::Alarmist) => return self.alarmist_step(body, world),
-            // KDR-131 волна D: `Indifferent` свой ход сдаёт В ТИКЕ (panic-гейт `sub_59AA50`),
+            // `Indifferent` свой ход сдаёт В ТИКЕ (panic-гейт `sub_59AA50`),
             // актора он не становится; ветка — страховка на случай будущей проводки.
             Some(CivilianBehaviour::Indifferent) => {
                 self.spent.insert(body);
@@ -2896,7 +2894,7 @@ impl AiSide {
             Some(CivilianBehaviour::Still) | None => {}
         }
 
-        // M8.5: the look-round sweep is THREE RotateActivity legs, not an idle counter.
+        // The look-round sweep is THREE RotateActivity legs, not an idle counter.
         //
         // Before this, `LookRound` fell into the give-up arm and returned `None` without marking
         // the body spent, so a body that entered the sweep just sat there: its counter only moved
@@ -2913,7 +2911,7 @@ impl AiSide {
             let leg = match self.nodes.get(&body) {
                 Some(Node::Fixed(node)) => node.look_step(),
                 Some(Node::Assault(node)) => node.look_step(),
-                // KDR-131 волна C: у `PatrolEnemyNode` look-round нет вовсе — сюда он не
+                // У `PatrolEnemyNode` look-round нет вовсе — сюда он не
                 // доходит по построению (guards выше), счётчик читать не у кого.
                 Some(Node::Patrol(_)) => 0,
                 // No civilian node has a look-round state at all -- the guard above cannot select
@@ -2932,7 +2930,7 @@ impl AiSide {
         let acted = match state {
             NodeState::Fixed(state) => match state {
                 State::Attack => self.attack_chain(world, body, sensed, from_base),
-                // KDR-131: `sub_5B8230`, the shared item walk. Arrival calls `sub_5B64B0`
+                // `sub_5B8230`, the shared item walk. Arrival calls `sub_5B64B0`
                 // ("возьмем, если сможем") and moves the node on to `Return2Base` either way --
                 // exactly what the helper's dispatcher does on its `return 0`.
                 State::KitTake => {
@@ -2966,7 +2964,7 @@ impl AiSide {
                         None => None,
                     }
                 }
-                // M7.7: a patrolling body walks a leg of its patrol; anything else in these states
+                // A patrolling body walks a leg of its patrol; anything else in these states
                 // ends on its own (`tick_base`'s retry branch, `tick_look_round`'s step counter).
                 State::Base if sensed.patrols && sensed.target.is_none() => {
                     let walked = self.patrol_step(body, world);
@@ -2975,13 +2973,13 @@ impl AiSide {
                     self.spent.insert(body);
                     return walked.then_some(Act::Patrol { body });
                 }
-                // KDR-131 волна A: `thinkReturn2Base` ожив — спавн-клетка приходит из мира
+                // `thinkReturn2Base` ожив — спавн-клетка приходит из мира
                 // ([`AiWorld::spawn_hex`], `PopulationPlacement::spawn_hex`), ходьба домой —
                 // тот же маршрут+MoveActivity (`0x227`), каким ходит патруль. «Маршрут пуст»
                 // — тело доигрывает ход; random-из-диска базы (`sub_5B54A0`) не
                 // воспроизводим и остаётся задокументированной разницей.
                 //
-                // KDR-131 волна C: у ТЕХНИКИ тот же state 2 — `sub_5A8910`, возврат
+                // У ТЕХНИКИ тот же state 2 — `sub_5A8910`, возврат
                 // НАПРАВЛЕНИЯ: доворот на курс расстановки, а не путь на клетку. Тело не
                 // ходит, поэтому `at_home` у него всегда true — раньше состояние мгновенно
                 // сваливалось в Base и разворот не играл вовсе.
@@ -3015,7 +3013,7 @@ impl AiSide {
                     Some(Act::GaveUp { body })
                 }
                 State::Base => return None,
-                // KDR-131 волна A: ходьба к запасённой клетке предмета и `sub_5B8460` на ней.
+                // Ходьба к запасённой клетке предмета и `sub_5B8460` на ней.
                 // Без запаса (мир не ответил `weapon_site`) тело по-прежнему доигрывает ход —
                 // но теперь это случай «оружия нигде нет», а не вечная дыра.
                 State::WeaponSearch | State::WeaponTake => {
@@ -3073,7 +3071,7 @@ impl AiSide {
                 // `thinkFixed` decided on its own (idle, sweep entry, weapon hunt) and reported the
                 // turn through the phase, exactly like `thinkBase`.
                 AssaultState::Fixed => return None,
-                // KDR-131 волна A: тела `sub_5A7480`/`sub_5A7860` прочитаны (аудит round2 §2):
+                // Тела `sub_5A7480`/`sub_5A7860` прочитаны (аудит round2 §2):
                 // ходьба к chase-паре и подбор `sub_5B8460` на ней; единственный выход обоих —
                 // `state = 0` (thinkFixed), взял или нет.
                 AssaultState::WeaponSearch | AssaultState::WeaponTake => {
@@ -3106,7 +3104,7 @@ impl AiSide {
                         None => None,
                     }
                 }
-                // KDR-131 волна C: `sub_5A6F40` — общий ходячий помощник `sub_5B8230(this+72)`
+                // `sub_5A6F40` — общий ходячий помощник `sub_5B8230(this+72)`
                 // над chase-парой: ходьба к запомненной клетке, на прибытии — подбор
                 // (`sub_5B64B0`, хвост помощника) и `state = 0`; пустой маршрут — тот же
                 // «0» без подбора. Раньше состояние возвращало `None` и тело рапортовало
@@ -3149,7 +3147,7 @@ impl AiSide {
                 // Handled above, before the class dispatch.
                 AssaultState::LookRound => None,
             },
-            // KDR-131 волна C: `PatrolEnemyNode`'s own acts. Ноги ходьбы у него те же, что у
+            // `PatrolEnemyNode`'s own acts. Ноги ходьбы у него те же, что у
             // фиксированного листа (patrol_step / patrol_walk), но состояния — свои семь.
             NodeState::Patrol(state) => match state {
                 PatrolState::Attack => self.attack_chain(world, body, sensed, from_base),
@@ -3480,17 +3478,17 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         in_combat,
         previous_action_busy: sensed.previous_action_busy,
         can_act: sensed.can_act,
-        // KDR-147/D6: `sub_5B60F0` — «человек и сидит», не «есть MP»; см. [`Sensed::is_sitting`].
+        // `sub_5B60F0` — «человек и сидит», не «есть MP»; см. [`Sensed::is_sitting`].
         is_sitting: sensed.is_sitting,
         has_usable_weapon: sensed.has_usable_weapon,
         target_found: sensed.target.is_some(),
-        // KDR-131: this field feeds ONLY the assault class's `WaitMove` arm (`AiSide::tick`
+        // This field feeds ONLY the assault class's `WaitMove` arm (`AiSide::tick`
         // overwrites it from the node's chase cell). The fixed class's state `7` is `KitTake`,
         // driven by `kit_site` -- the old reading ("PursueLastSeen", remembered enemy position)
         // was a guess the disassembler has retired.
         remembered_enemy_position: false,
         aimed_at_target: sensed.aimed_at_target,
-        // M8.1: the interrupt field (`+0x24`) carries the original's codes now. F2.1 (G5):
+        // The interrupt field (`+0x24`) carries the original's codes now. F2.1 (G5):
         // код `7` («закончились мувпоинты») сюда НЕ выводится из `can_act == false` — он
         // приходит СОБЫТИЕМ канала ([`AiWorld::take_move_points_interrupt`], писатель — мир
         // при завершении движения с mp == 0) и доставляется в arms'ах [`AiSide::tick`].
@@ -3498,7 +3496,7 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // → ход сдан) — честный конец хода на пустом бюджете БЕЗ всякого события; код 7 —
         // событие ДОИГРАВШЕГО ДВИЖЕНИЯ, и свитч `thinkAttack` разбирает его ДО хвоста.
         // Тело с пустым бюджетом и не начатым движением код 7 не получает вовсе.
-        // Code `5` ("увидел нового врага", KDR-113) reaches the Fixed node through
+        // Code `5` ("увидел нового врага") reaches the Fixed node through
         // `AiSide::new_enemy_interrupts` in the Fixed arm of `tick` -- not through `Sensed`.
         //
         // M11: code `1` DOES have a writer for an assault body. "Нет линии огня" is exactly what
@@ -3507,7 +3505,7 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // class is fed it: `FixedEnemyNode`'s own code-`1` branch has no routing call at all, so
         // handing the fixed leaf this code would invent an approach the engine does not make.
         //
-        // KDR-131: BOTH classes are fed code `1` now, and for a turned body only -- the engine's
+        // BOTH classes are fed code `1` now, and for a turned body only -- the engine's
         // writer is the SHOOT activity's own failure (`thinkAttack` subscribes the node to event
         // `1` right after `sub_5B71A0` succeeds), which is "aimed and still cannot fire", not
         // "still swinging around". The fixed leaf's handler does not route on it (its answer is
@@ -3522,13 +3520,13 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         } else {
             Interrupt::None
         },
-        // KDR-131: see `Sensed::next_target` -- filled by `AiSide::tick` from the node's own
+        // See `Sensed::next_target` -- filled by `AiSide::tick` from the node's own
         // ignore list; left `None` here so a caller that never runs the re-focus stays honest.
         next_target: sensed.next_target,
-        // KDR-131: the assault class does NOT read this (its event-`6` handler raises the shot-at
+        // The assault class does NOT read this (its event-`6` handler raises the shot-at
         // flag instead), so it is gated to the fixed leaf.
         shot_fired_nearby: sensed.shot_fired_nearby && !sensed.assault,
-        // KDR-131: see `Sensed::kit_site`. `AiSide::tick` overwrites this from the node's stored
+        // See `Sensed::kit_site`. `AiSide::tick` overwrites this from the node's stored
         // point once the node is IN `KitTake` -- the engine keeps the cell on the node (`+64/+68`),
         // not in the world.
         kit_site: sensed.kit_site,
@@ -3557,7 +3555,7 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // `sub_5A5730` never queues a repositioning walk in this port -- the hex comparators are
         // not ported. See `Inputs::repositioning`.
         repositioning: false,
-        // KDR-131 волна C: входы патрульного класса. `patient_in_reach` заполняет тик
+        // Входы патрульного класса. `patient_in_reach` заполняет тик
         // из узла (чей пациент) и мира (сколько до него) — здесь честный `false`.
         has_grenade: sensed.has_grenade,
         has_medikit: sensed.has_medikit,
@@ -3595,7 +3593,7 @@ mod tests {
         /// M12: every `reposition` call, refused or not -- so a test can tell "was not asked" from
         /// "was asked and stayed put".
         reposition_calls: Vec<(usize, usize)>,
-        /// KDR-113: sightings the world still owes the side -- what
+        /// Sightings the world still owes the side -- what
         /// [`AiWorld::take_walk_interrupt`] drains.
         walk_interrupts: BTreeMap<usize, usize>,
         /// F2.1 (G5): события «кончились мувпоинты» (код `7`), которые мир ещё должен
@@ -3648,29 +3646,29 @@ mod tests {
         triggers_taken: Vec<(usize, PursuitTrigger)>,
         /// M11: `sub_596A40`'s broadcasts.
         alerted: Vec<(usize, usize)>,
-        /// KDR-131 волна C: радиус каждого broadcast — 22.0 у штурмовика/патруля, 34.0 у гвардии.
+        /// Радиус каждого broadcast — 22.0 у штурмовика/патруля, 34.0 у гвардии.
         alert_ranges: Vec<f32>,
-        /// KDR-131 волна C: вызовы хвоста точки сбора и его ответ.
+        /// Вызовы хвоста точки сбора и его ответ.
         things_taken: Vec<(usize, usize)>,
         take_things_ok: bool,
-        /// KDR-131 волна C: вызовы лечения союзника и его ответ.
+        /// Вызовы лечения союзника и его ответ.
         cures: Vec<(usize, usize)>,
         cure_ok: bool,
-        /// KDR-131 волна C: ответ `bodies_distance` — `None` значит «мир молчит», что
+        /// Ответ `bodies_distance` — `None` значит «мир молчит», что
         /// читается «в досягаемости» (машина завершается, а не ходит вечно).
         distance_answer: Option<f32>,
-        /// KDR-131 волна C: выключать ли телу `can_act` после выстрела — мини-модель
+        /// Выключать ли телу `can_act` после выстрела — мини-модель
         /// биллинга MP (у фейка очки не убывают, и ход из вооружённых тел не кончился бы).
         fire_ends_turn: bool,
-        /// KDR-131 волна D: ходьба списывает ход — мини-модель биллинга MP для пробы
+        /// Ходьба списывает ход — мини-модель биллинга MP для пробы
         /// «мирная сторона доигрывает без предохранителя» (мгновенные маршруты фейка
         /// иначе крутят бота/мирного на месте вечно).
         walk_ends_turn: bool,
-        /// KDR-131 волна D: `sub_5AD010` -- «реакция паники ещё играет».
+        /// `sub_5AD010` -- «реакция паники ещё играет».
         panic_playing: bool,
-        /// KDR-131 волна D: ответ `sub_5AD200` на выдаче (`None` = normal).
+        /// Ответ `sub_5AD200` на выдаче (`None` = normal).
         panic_state: Option<crate::logic::panic::PanicState>,
-        /// KDR-131 волна C: курсы расстановки и журнал доворотов на курс.
+        /// Курсы расстановки и журнал доворотов на курс.
         spawn_facings: BTreeMap<usize, f32>,
         heading_turns: Vec<(usize, f32)>,
         /// M11: bodies whose shot-at flag was dropped by the state gate.
@@ -3690,52 +3688,52 @@ mod tests {
         forced_shocks: Vec<usize>,
         /// M12 wave 2: every `sub_545F70` a civilian node made, in order.
         gaits: Vec<(usize, Gait)>,
-        /// KDR-131: what `visible_targets` hands a combat node. Empty by default, which
+        /// What `visible_targets` hands a combat node. Empty by default, which
         /// `AiSide::tick` reads as "the one target `sense` named is all there is".
         visible: Vec<usize>,
-        /// KDR-131: targets `aimed_at` answers `true` for. Empty by default -- the conservative
+        /// Targets `aimed_at` answers `true` for. Empty by default -- the conservative
         /// end, where a re-focused node will not fire.
         aimed_bodies: BTreeSet<usize>,
-        /// KDR-131: whether `take_kit` succeeds. `true` by default.
+        /// Whether `take_kit` succeeds. `true` by default.
         take_kit_ok: bool,
-        /// KDR-131: every `take_kit` call.
+        /// Every `take_kit` call.
         kits_taken: Vec<(usize, usize)>,
-        /// KDR-147/D6: every `stand_up` call.
+        /// Every `stand_up` call.
         stood_up: Vec<usize>,
         /// Whether `stand_up` succeeds. `false` by default, like `take_kit_ok` -- a test that
         /// wants the stand-up to succeed sets it, and the fake world then also flips the body's
         /// own `is_sitting` off, so a stood-up body reads as standing on the next frame exactly
         /// like `GameScene`'s does.
         stand_up_ok: bool,
-        /// KDR-131 волна A: the cell `weapon_site` hands each body (`sub_5B59A0`).
+        /// The cell `weapon_site` hands each body (`sub_5B59A0`).
         weapon_sites: BTreeMap<usize, usize>,
-        /// KDR-131 волна A: every `weapon_site` question, in order.
+        /// Every `weapon_site` question, in order.
         weapon_site_asked: Vec<usize>,
-        /// KDR-131 волна B2: every `take_weapon_at` arrival, refused or not.
+        /// Every `take_weapon_at` arrival, refused or not.
         weapons_taken: Vec<(usize, usize)>,
-        /// KDR-131 волна A1: each body's home (`thinkReturn2Base`'s walk target).
+        /// Each body's home (`thinkReturn2Base`'s walk target).
         spawn_hexes: BTreeMap<usize, usize>,
-        /// KDR-131 волна A4: the winner `firing_cell` hands each body; absent = `None`
+        /// The winner `firing_cell` hands each body; absent = `None`
         /// («резерв исчерпан / диск пуст»).
         firing_cells: BTreeMap<usize, usize>,
-        /// KDR-131 волна A4: every `firing_cell` question.
+        /// Every `firing_cell` question.
         firing_cells_asked: Vec<usize>,
-        /// KDR-131 волна B1: every `self_heal` question.
+        /// Every `self_heal` question.
         healed: Vec<usize>,
         /// Whether `self_heal` succeeds.
         self_heal_ok: bool,
-        /// KDR-131 волна D: every `arm_grenade` question, in order.
+        /// Every `arm_grenade` question, in order.
         grenade_asked: Vec<usize>,
-        /// KDR-131 волна D: bodies whose `arm_grenade` answers `true` — «граната в руках,
+        /// Bodies whose `arm_grenade` answers `true` — «граната в руках,
         /// гейт `5B7900`+`5B4310` прошёл, бросай».
         grenade_armed: BTreeSet<usize>,
-        /// KDR-131 хвост: сущности, умершие с точки зрения события 3 (`body_gone`).
+        /// хвост: сущности, умершие с точки зрения события 3 (`body_gone`).
         gone_bodies: BTreeSet<usize>,
-        /// KDR-131 хвост: тела, у которых `forget_dead_report` был спрошен.
+        /// хвост: тела, у которых `forget_dead_report` был спрошен.
         dead_reports: Vec<usize>,
-        /// KDR-131 хвост (B6): every `sit_down` call.
+        /// Хвост (B6): every `sit_down` call.
         sat_down: Vec<usize>,
-        /// KDR-131 хвост (B6): every `stance_by_health` call.
+        /// Хвост (B6): every `stance_by_health` call.
         health_stanced: Vec<usize>,
         /// F1.1/F1.3 (G3): whose body's activity is playing right now — шов
         /// [`AiWorld::activity_owner`]. `None` по умолчанию: фейк без активностей не
@@ -3800,17 +3798,17 @@ mod tests {
                         // from where it stands -- `sub_5B6130`'s own answer, so `thinkBase` hands
                         // it straight to `thinkAttack` without choosing a cell.
                         target_in_weapon_range: true,
-                        // The tests below write their own targets: the group question (KDR-7) is
+                        // The tests below write their own targets: the group question is
                         // the scene's, not the fake world's.
                         group_spotted_enemy: false,
-                        // KDR-131: the re-focus seams. Tests that need a second visible target or
+                        // The re-focus seams. Tests that need a second visible target or
                         // a shot reaction write their own.
                         next_target: None,
                         shot_fired_nearby: false,
                         kit_site: None,
-                        // KDR-131 волна A: no ground weapon anywhere, unless a test drops one.
+                        // No ground weapon anywhere, unless a test drops one.
                         weapon_site: None,
-                        // KDR-131 волна C: патрульные входы — по умолчанию «мир молчит»
+                        // Патрульные входы — по умолчанию «мир молчит»
                         // (ни гранат, ни аптечек, ни раненых, ни предметов на земле).
                         has_grenade: false,
                         has_medikit: false,
@@ -4137,7 +4135,7 @@ mod tests {
     /// Out of combat a side plays out without acting at all -- the combat gate of
     /// `sub_59CCE0`, which is what a computer side did before any tree existed.
     ///
-    /// KDR-131 волна F1.2: «один кадр» стало «по кадру на ребёнка»: полный кадр получает
+    /// «один кадр» стало «по кадру на ребёнка»: полный кадр получает
     /// только курсорный ребёнок (`sub_596870`), и каждый из трёх сдаёт ход своим тиком.
     #[test]
     fn out_of_combat_a_side_plays_out_in_one_frame_without_acting() {
@@ -4180,7 +4178,7 @@ mod tests {
 
     /// In combat exactly ONE body acts per frame, and the bodies take their turns in order.
     ///
-    /// KDR-131 волна F1.2: «кто действует» решает КУРСОР (`sub_596870`), а не «первое
+    /// «кто действует» решает КУРСОР (`sub_596870`), а не «первое
     /// несыгравшее тело»: кадр отдаётся `order[cursor]`, и следующий ребёнок получает кадр
     /// только после того, как курсорный сообщил «отходил». Поэтому кадр, на котором тело 4
     /// доигрывает (кончились очки), кадра телу 7 уже не приносит — оно играет следующим.
@@ -4223,7 +4221,7 @@ mod tests {
         assert_eq!(side.still_holding(), vec![]);
     }
 
-    /// M8.5: a body with nothing to attack sweeps -- three `RotateActivity` legs -- and THEN its
+    /// A body with nothing to attack sweeps -- three `RotateActivity` legs -- and THEN its
     /// turn is over. Before this it sat in `LookRound` without acting and without playing out,
     /// which is what stalled a live run's enemy side into the frame budget.
     #[test]
@@ -4298,7 +4296,7 @@ mod tests {
         assert!(world.swept.is_empty());
     }
 
-    /// M8.3: the angle gate. A body with a clear line of fire that is LOOKING THE WRONG WAY turns
+    /// The angle gate. A body with a clear line of fire that is LOOKING THE WRONG WAY turns
     /// first -- `thinkAttack` queues a `RotateActivity` instead of the shot.
     #[test]
     fn a_body_not_turned_onto_its_target_turns_before_it_fires() {
@@ -4370,7 +4368,7 @@ mod tests {
         assert_eq!(world.approached, vec![(1, 5)]);
     }
 
-    /// ⭐ KDR-113 (b): ОТКАЗ выстрела при живом маршруте — то же «подойдем поближе»: первый
+    /// (b): ОТКАЗ выстрела при живом маршруте — то же «подойдем поближе»: первый
     /// отказ честно падает к подходу, ход не сдаётся.
     #[test]
     fn a_first_refused_shot_still_approaches_instead_of_giving_up() {
@@ -4388,7 +4386,7 @@ mod tests {
         assert_eq!(world.approached, vec![(1, 5)]);
     }
 
-    /// ⭐ KDR-113 (b): повторный отказ выстрела В ТОМ ЖЕ ХОДУ — ход сдан. Прежнее падение к
+    /// (b): повторный отказ выстрела В ТОМ ЖЕ ХОДУ — ход сдан. Прежнее падение к
     /// `None` держало кадр до сторожа бюджета и складывало ходы в живой цикл «топчется
     /// туда-сюда» (Лорис на h_house).
     #[test]
@@ -4439,7 +4437,7 @@ mod tests {
         assert!(world.approached.is_empty());
     }
 
-    /// KDR-131 волна D: гранатная ветка thinkAttack штурмовика (`5A5B10:375-381`) — гейт прошёл
+    /// Гранатная ветка thinkAttack штурмовика (`5A5B10:375-381`) — гейт прошёл
     /// (`sub_5B7900` && (`v79 == 0` || `sub_5B4310`)) → бросок, а не выстрел и не сближение.
     #[test]
     fn an_assault_grenadier_throws_when_the_gate_passes() {
@@ -4686,7 +4684,7 @@ mod tests {
         }
     }
 
-    /// ⭐ The check recon asked for, at the seam rather than in the formula: a patrol body and a
+    /// The check recon asked for, at the seam rather than in the formula: a patrol body and a
     /// stationary one sensing the same enemy from the same distance must NOT come out of this the
     /// same way. They differ in one `Sensed` field, so nothing but the class can account for it.
     ///
@@ -4723,7 +4721,7 @@ mod tests {
         );
     }
 
-    /// KDR-131, Этап 1: "нет линии огня - добавляем врага в список игнорирования"
+    /// "нет линии огня - добавляем врага в список игнорирования"
     /// (`sub_59CEB0`'s interrupt-`1` branch). A body that cannot fire at the first visible enemy
     /// puts it into the node's ignore list and RE-FOCUSES on the next one instead of giving the
     /// turn up -- the frame reports [`Act::Retarget`], the node stays in `Attack`, and the shot
@@ -4785,8 +4783,8 @@ mod tests {
         );
     }
 
-    /// KDR-131: the same branch with NO next target. ⚠️ KDR-147/D6 ОБНОВЛЁН по аудиту §2.1
-    /// (`docs/audit/2026-09-12-ai-inventory-finish.md`): `sub_5B60F0` — «человек и сидит», а не
+    /// The same branch with NO next target. ⚠️ KDR-147/D6 ОБНОВЛЁН по аудиту §2.1
+    /// `sub_5B60F0` — «человек и сидит», а не
     /// «есть MP». СТОЯЩЕЕ тело (кадр 1 уводит фокус на второго врага, кадр 2 исчерпывает
     /// ignore-набор) попадает в ветку завершения: ход сыгран, список НЕ чистится — её чистит
     /// только да-ветка (сидит) и ретейк.
@@ -4831,7 +4829,7 @@ mod tests {
         }
     }
 
-    /// KDR-147/D6, приёмка аудита §2.1: одинаковые оружие/цель/MP, разная стойка — разные
+    /// Приёмка аудита §2.1: одинаковые оружие/цель/MP, разная стойка — разные
     /// выходы. Исчерпанный ignore-набор (кадр 1 — retarget, кадр 2 — набор пуст): СИДЯЩЕЕ тело
     /// встаёт (`sub_5B6D80`), чистит ignore и повторяет попытку; СТОЯЩЕЕ — завершает ход с
     /// сохранённым списком. `can_act` у обоих одинаков и роли не играет.
@@ -4907,7 +4905,7 @@ mod tests {
         assert!(world.stood_up.is_empty());
     }
 
-    /// KDR-131 хвост (B6): не-да ветка `sub_5B60F0` — `sub_5B6D30`: игнор-набор исчерпан,
+    /// Хвост (B6): не-да ветка `sub_5B60F0` — `sub_5B6D30`: игнор-набор исчерпан,
     /// боец НЕ сидит → сесть и сдать ход (`phase = 3`, [`Act::SitDown`]). Вставания нет,
     /// список не чищается — как и прежде; садится тот же кадр.
     #[test]
@@ -4944,7 +4942,7 @@ mod tests {
         );
     }
 
-    /// KDR-131 хвост (B6): `Fixed::thinkAttack` садится ПЕРЕД выстрелом (`sub_5B6D30`
+    /// Хвост (B6): `Fixed::thinkAttack` садится ПЕРЕД выстрелом (`sub_5B6D30`
     /// после пройденной проверки угла, перед `sub_5B6CA0`/`sub_5B71A0`) — «стреляет сидя».
     #[test]
     fn a_fixed_guard_sits_before_firing() {
@@ -4965,7 +4963,7 @@ mod tests {
         assert!(!world.fired.is_empty());
     }
 
-    /// KDR-131 хвост: осанка штурмовика по здоровью (`sub_5A5B10`, `[ДИЗ]`) — вопрос миру
+    /// хвост: осанка штурмовика по здоровью (`sub_5A5B10`, `[ДИЗ]`) — вопрос миру
     /// звучит на прицелившемся проходе, ПОСЛЕ доворота и до гранатной ветки/выстрела.
     #[test]
     fn an_assault_picks_its_stance_by_health_before_arming() {
@@ -4973,7 +4971,7 @@ mod tests {
         world.sensed.entry(1).and_modify(|s| s.assault = true);
         let mut side = AiSide::new(2);
         // Кадр 1: thinkFixed ставит узел в thinkAttack (тот же паттерн, что у гранатных
-        // тестов волны D: begin_turn + второй кадр — attack_chain штурмовика).
+        // тестов begin_turn + второй кадр — attack_chain штурмовика).
         side.tick(&mut world);
         side.begin_turn();
         let second = side.tick(&mut world);
@@ -4983,7 +4981,7 @@ mod tests {
         assert_eq!(world.fired, vec![(1, 9)]);
     }
 
-    /// KDR-131 хвост: у `assaulttech` атаки — тело `sub_5AB170`, а не `sub_5A5B10`: ни
+    /// хвост: у `assaulttech` атаки — тело `sub_5AB170`, а не `sub_5A5B10`: ни
     /// осанки по здоровью, ни гранатного гейта. Узел тот же (`AssaultEnemyNode`).
     #[test]
     fn assaulttech_neither_stances_by_health_nor_arms_grenades() {
@@ -5004,7 +5002,7 @@ mod tests {
         assert!(!world.fired.is_empty(), "стреляет без обеих веток");
     }
 
-    /// KDR-147/D6: мир, который отказал во вставании, не крутит кадр впустую — тело доигрывает
+    /// Мир, который отказал во вставании, не крутит кадр впустую — тело доигрывает
     /// ход ([`Act::GaveUp`]), как у всякого отказа мира.
     #[test]
     fn a_world_that_refuses_the_stand_up_ends_the_turn() {
@@ -5037,7 +5035,7 @@ mod tests {
         );
     }
 
-    /// KDR-131, Этап 2: the event-`6` handler `sub_59CDC0` -- a shot ON the body or within 5.0 of
+    /// The event-`6` handler `sub_59CDC0` -- a shot ON the body or within 5.0 of
     /// it writes `2` into the idle counter, so the very next `thinkBase` reaches `++counter >= 3`
     /// and sweeps AT ONCE instead of after its two quiet turns. An assault body does NOT do this:
     /// its own event-`6` handler raises the shot-at flag instead.
@@ -5061,7 +5059,7 @@ mod tests {
         );
     }
 
-    /// KDR-131, Этап 2: the codes `4`/`5` handler -- "сработала реакция или увидел нового врага"
+    /// The codes `4`/`5` handler -- "сработала реакция или увидел нового врага"
     /// runs `sub_473D30(this+22)` BEFORE the retake, so a list built in this turn does not
     /// survive a reaction.
     #[test]
@@ -5113,7 +5111,7 @@ mod tests {
         );
     }
 
-    /// KDR-131, Этап 3: `thinkMedkitTake` -- `thinkBase`'s `sub_5B8840(this+64)` arm parks the
+    /// `thinkMedkitTake` -- `thinkBase`'s `sub_5B8840(this+64)` arm parks the
     /// node in state `7` with the item cell on it, the shared helper walks the body there, and
     /// the arrival calls `sub_5B64B0` ("возьмем, если сможем") before the node moves on to
     /// `Return2Base`. The case used to be named "PursueLastSeen"; the handler's own strings say
@@ -5160,7 +5158,7 @@ mod tests {
         );
     }
 
-    /// KDR-131 волна C: state `7` штурмовика (`sub_5A6F40`) — общий ходячий помощник
+    /// State `7` штурмовика (`sub_5A6F40`) — общий ходячий помощник
     /// `sub_5B8230(this+72)`: узел ДЕРЖИТ кадр, пока `act` ведёт тело к chase-клетке, на
     /// прибытии — подбор (`sub_5B64B0`) и выход в thinkFixed. Прежняя проводка отвечала за
     /// помощника константой «уже закончил», и тело рапортовало `GaveUp`, ни разу не шагнув.
@@ -5212,7 +5210,7 @@ mod tests {
         );
     }
 
-    /// KDR-131 волна C: радиус «я увидел врага!» — аргумент КЛАССА: гвардия (`thinkBase`,
+    /// Радиус «я увидел врага!» — аргумент КЛАССА: гвардия (`thinkBase`,
     /// своя цель) кричит на 34.0 (`0x697c20`), штурмовик (`thinkFixed`) — на 22.0
     /// (`0x697c3c`). Приёмка спеки §2.1: «радиусы 34.0/22.0 — тестами на константы».
     #[test]
@@ -5242,7 +5240,7 @@ mod tests {
         );
     }
 
-    /// KDR-131 волна C: доклад ГРУППЫ (`sub_5B4AC0` нашёл, не своё зрение) не рассылается
+    /// Доклад ГРУППЫ (`sub_5B4AC0` нашёл, не своё зрение) не рассылается
     /// повторно — врага увидел кто-то другой, его «я увидел» уже разошлось; гвардия лишь
     /// берёт цель на прицел (`|F|thinkBase: моя команда засекла врага!`).
     #[test]
@@ -5258,7 +5256,7 @@ mod tests {
         assert_eq!(side.state_of(1), Some(State::Attack), "но цель взята");
     }
 
-    /// KDR-108: an IN-RANGE patrol body is asked all the same, and on EVERY turn.
+    /// An IN-RANGE patrol body is asked all the same, and on EVERY turn.
     ///
     /// This is the exact spot where the port used to diverge from the engine: `comparator_for`
     /// answered `None` for a patrol body that could already shoot, so the body stood and shot
@@ -5355,7 +5353,7 @@ mod tests {
     /// While a body is walking, nothing acts: the node is still ticked but the machine is not
     /// entered (`previous_action_busy`), so the frame passes without a shot.
     ///
-    /// KDR-131 волна F1.1 (G3): busy — пер-тельный вопрос (`sub_5B8750` читает слот `+0x10`
+    /// (G3): busy — пер-тельный вопрос (`sub_5B8750` читает слот `+0x10`
     /// КОНКРЕТНОГО узла; у настоящего мира — [`AiWorld::activity_owner`] `== Some(body)`),
     /// не свойство мира. Здесь заняты оба ребёнка, поэтому кадр пуст.
     #[test]
@@ -5375,7 +5373,7 @@ mod tests {
         assert!(world.approached.is_empty());
     }
 
-    /// KDR-131 волна F1.1 (G3): ходьба ОДНОГО тела не замораживает решения другого.
+    /// (G3): ходьба ОДНОГО тела не замораживает решения другого.
     /// Тело 1 сыграло, его ходьба ещё играет (`activity_owner == Some(1)`); курсор стоит
     /// на теле 2, чей собственный слот пуст, — машина тела 2 вводится и тело действует.
     /// Прежний глобальный ответ (`activity_in_flight()`) морозил узел тела 2 из-за ходьбы
@@ -5401,7 +5399,7 @@ mod tests {
         assert_eq!(world.fired, vec![(2, 9)]);
     }
 
-    /// KDR-131 волна F1.2 (G2): курсор не откатывается за сыгравших детей. Тело 1 сыграло;
+    /// (G2): курсор не откатывается за сыгравших детей. Тело 1 сыграло;
     /// кадр курсорного тела 2 держит ЕГО собственная активность — тело 1 при этом не
     /// спрашивается вовсе (sense не зовётся: оно позади курсора), и решение остаётся за
     /// курсорным ребёнком, сколько бы кадров ни прошло.
@@ -5443,7 +5441,7 @@ mod tests {
         );
     }
 
-    /// KDR-131 волна F1.2 (G2): порядок детей — порядок ВСТАВКИ (первое появление в
+    /// (G2): порядок детей — порядок ВСТАВКИ (первое появление в
     /// `side_bodies`, ≙ спавн), не порядок номеров. У движка список строит конструктор;
     /// переиспользованный номер встаёт как новый ребёнок, и «сортировка по номерам» дала бы
     /// другой порядок решений. Красная проба: тела приходят `[5, 2]`, и первым играет 5.
@@ -5472,7 +5470,7 @@ mod tests {
         );
     }
 
-    /// KDR-131 волна F1.2/F1.3: нога, закортавшая ходьбу, держит курсор на ребёнке, ПОКА
+    /// Нога, закортавшая ходьбу, держит курсор на ребёнке, ПОКА
     /// играет его активность, — как у движка, где ходящий ребёнок и остаётся курсорным
     /// (пре-гейт `sub_5B8750` видит его занятый слот `+0x10`). Когда активность доиграла,
     /// тот же ребёнок завершается БЕЗ нового решения, и курсор уходит дальше.
@@ -5518,7 +5516,7 @@ mod tests {
         assert_eq!(world.walked_to, vec![(1, 42)]);
     }
 
-    /// KDR-131 волна F1.3 (G1): reep с фиксапом курсора. Индекс снимаемого ребёнка МЕНЬШЕ
+    /// (G1): reep с фиксапом курсора. Индекс снимаемого ребёнка МЕНЬШЕ
     /// курсора — курсор сдвигается влево, и следующий кадр достаётся следующему живому
     /// ребёнку, а не перескакивает через него.
     #[test]
@@ -5585,7 +5583,7 @@ mod tests {
             .entry(1)
             .and_modify(|s| s.previous_action_busy = true);
         let mut side = AiSide::new(2);
-        // M8.1: a side held off by an activity that IS playing gets the larger ceiling, so the
+        // A side held off by an activity that IS playing gets the larger ceiling, so the
         // fifteen-second one must NOT fire anywhere along the way.
         for frame in 1..MAX_FRAMES_WHILE_ACTION_PLAYS {
             let tick = side.tick(&mut world);
@@ -5597,7 +5595,7 @@ mod tests {
         assert!(last.exhausted, "the budget must announce itself");
     }
 
-    /// M8.1's split, stated as its own fact: the two ceilings are different numbers, and the larger
+    /// 's split, stated as its own fact: the two ceilings are different numbers, and the larger
     /// one is the one a waiting side gets.
     ///
     /// The opposite case -- a stall with NOTHING playing, cut at [`MAX_FRAMES_PER_TURN`] -- has no
@@ -5668,7 +5666,7 @@ mod tests {
         );
     }
 
-    /// KDR-131 волна F2.2 (G4), красная проба: reep уменьшает ЗНАМЕНАТЕЛЬ — «остановленный
+    /// (G4), красная проба: reep уменьшает ЗНАМЕНАТЕЛЬ — «остановленный
     /// ребёнок исчезает из slot4» (`sub_5969D0` вычёркивает его из списка детей, а
     /// `sub_557040` делит на вес корня). Накопитель `this+12` при этом не уменьшается:
     /// у движка из него никто не вычитает. Три ребёнка, один доиграл (1/3), один умер —
@@ -5709,7 +5707,7 @@ mod tests {
         assert_eq!(second.fraction, 1.0);
     }
 
-    /// M7.7: a patrolling body with nothing to attack WALKS -- that is its turn. A `fixed` body in
+    /// A patrolling body with nothing to attack WALKS -- that is its turn. A `fixed` body in
     /// the same position stands still, which is the difference the two behaviours are named for.
     #[test]
     fn a_patrolling_body_walks_when_it_has_nothing_to_attack() {
@@ -5796,7 +5794,7 @@ mod tests {
         assert_eq!(world.walked_to, vec![(1, 77)]);
     }
 
-    /// ⭐ KDR-113: a walk interrupt on a SIGHTING retakes the played-out turn. The patrol leg
+    /// A walk interrupt on a SIGHTING retakes the played-out turn. The patrol leg
     /// marks its body played out the moment the walk is queued; the engine's `OpponentViewDrv`
     /// (`sub_5C0F20` -> code 5) then stops that walk mid-route and the node RETAKES the turn
     /// (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: codes 4/5 -> фаза 1]) -- chooses the target afresh and
@@ -6043,7 +6041,7 @@ mod tests {
         assert!(!tick.exhausted);
     }
 
-    /// M7.3: a body in SHOCK loses the rest of its turn where it stands, and its tree is left
+    /// A body in SHOCK loses the rest of its turn where it stands, and its tree is left
     /// untouched -- panic replaces the driver in the original, it does not feed the tree.
     #[test]
     fn a_body_in_shock_loses_its_turn_without_thinking() {
@@ -6096,9 +6094,7 @@ mod tests {
         assert!(world.fled.is_empty(), "berserk is not flight");
     }
 
-    // -----------------------------------------------------------------------
     // M11: an assault body in a running turn
-    // -----------------------------------------------------------------------
 
     /// An `assault` side, armed and looking at a target it cannot shoot.
     fn assault_world(bodies: &[usize], target: usize) -> FakeWorld {
@@ -6263,7 +6259,7 @@ mod tests {
     /// "Я увидел врага!" broadcasts -- that is what raises the report on everybody else, and it is
     /// the only writer of the second trigger.
     ///
-    /// KDR-131 волна C: радиус — свой у каждого класса (гвардия 34.0, штурмовик 22.0); прежняя
+    /// Радиус — свой у каждого класса (гвардия 34.0, штурмовик 22.0); прежняя
     /// редакция этого теста закрепляла «гвардия не рассылает», что дизасемблер `sub_59D950`
     /// опроверг (`0x697c20` = 34.0 в её собственной ветке «я увидел врага!»).
     #[test]
@@ -6363,12 +6359,12 @@ mod tests {
         );
     }
 
-    /// Vtable slot 8 (`sub_5A4B90`) and reep (`sub_5969D0`), волна F1.3: тело, покинувшее
+    /// Vtable slot 8 (`sub_5A4B90`) and reep (`sub_5969D0`), тело, покинувшее
     /// сторону (убито, удалено), снимается с ДЕРЕВА ЦЕЛИКОМ — из узлов и из списка детей,
     /// с фиксапом курсора. Прежняя остановка «на месте» (state 6 с сохранением узла) —
     /// порт-решение времён «все дети тикаются», reep движка удаляет ребёнка; узел привязан
     /// к сущности, которой больше нет, поэтому вернувшийся НОМЕР получает свежий лист —
-    /// тот же ответ, что у [`Self::forget_body`] (⭐ R4a2b). Юнит-семантика слотов 8/7
+    /// тот же ответ, что у [`Self::forget_body`] (R4a2b). Юнит-семантика слотов 8/7
     /// ([`Node::stop`]/[`Node::is_stopped`]) остаётся в тестах `ai_node`.
     #[test]
     fn a_body_that_leaves_the_side_is_reaped_from_the_tree() {
@@ -6582,7 +6578,7 @@ mod tests {
         assert!(!tick.done, "следующий ход снова ждёт свою реакцию");
     }
 
-    /// KDR-131 волна D, интеграционная: МИРНАЯ СТОРОНА целиком — семь классов фабрики
+    /// интеграционная: МИРНАЯ СТОРОНА целиком — семь классов фабрики
     /// (`randomNPC`, `a_bot`, `r_bot`, `bus`, `alarmist`, `indifferent`, `fixednpc`) — три
     /// полных хода, каждый доигрывается БЕЗ ПРЕДОХРАНИТЕЛЯ (`exhausted == false`, «this is
     /// a bug» молчит), все тела spent. Indifferent сдает ход через СВОЙ panic-гейт
@@ -6713,7 +6709,7 @@ mod tests {
         );
     }
 
-    /// KDR-131 волна F2.1 (G5), красная проба «хвост vs код 7»: у тела с ПУСТЫМ бюджетом
+    /// (G5), красная проба «хвост vs код 7»: у тела с ПУСТЫМ бюджетом
     /// и НЕ НАЧАТЫМ движением кода 7 нет — ход сдаёт ХВОСТ диспетчера (`sub_5B8160`, mp == 0),
     /// и свитч `thinkAttack` отрабатывает свой настоящий код. Здесь код `1`
     /// («нет линии огня»; у fixedtech подавление не гасит — компаратора у техники нет):
@@ -6842,11 +6838,9 @@ mod tests {
         }
     }
 
-    // -----------------------------------------------------------------------
-    // KDR-131 волна A: входы мира
-    // -----------------------------------------------------------------------
+    // Входы мира
 
-    /// Волна A2, приёмка спеки: безоружный враг рядом с лежащим оружием идёт в
+    /// Приёмка спеки: безоружный враг рядом с лежащим оружием идёт в
     /// `thinkWeaponSearch` -> `thinkWeaponTake` (клетка предмета паркуется на узле),
     /// ходит к ней и на прибытии выполняет `sub_5B8460` — после чего уходит домой
     /// (`Return2Base`), а не крутится на месте.
@@ -6905,7 +6899,7 @@ mod tests {
         );
     }
 
-    /// Волна A1: `thinkReturn2Base` ходит ДОМОЙ на спавн-клетку, и по прибытии
+    /// `thinkReturn2Base` ходит ДОМОЙ на спавн-клетку, и по прибытии
     /// (`at_home` из мира) узел снимается в `Base` — состояние живёт, а не
     /// сваливается мгновенно, как при прежней константе `at_home == true`.
     #[test]
@@ -6939,7 +6933,7 @@ mod tests {
         assert_eq!(side.state_of(1), Some(State::Base));
     }
 
-    /// Волна A4, приёмка спеки (§5.3): штурмовой ВСТАЁТ на клетку AssaultHex, а не
+    /// Приёмка спеки (§5.3): штурмовой ВСТАЁТ на клетку AssaultHex, а не
     /// подходит вплотную: `firing_cell` даёт победителя, он пишется В ПАРУ CHASE-ПОЛЕЙ
     /// (`+72/+76`, `remembered_enemy`), ходьба — к ПОБЕДИТЕЛЮ, не к цели.
     #[test]
@@ -6978,7 +6972,7 @@ mod tests {
         assert_eq!(tick.acted, Some(Act::Reposition { body: 1, target: 9 }));
     }
 
-    /// Волна A4: победитель == своя клетка — ходьбы нет, кадр падает к повороту-выстрелу
+    /// Победитель == своя клетка — ходьбы нет, кадр падает к повороту-выстрелу
     /// тем же проходом («caller падает к триггерам тем же кадром»), клетка в полях.
     #[test]
     fn a_firing_cell_equal_to_the_body_cell_falls_through_to_the_shot() {
@@ -7005,7 +6999,7 @@ mod tests {
         );
     }
 
-    /// Волна A4: резерв исчерпан — `firing_cell` отвечает `None`, узел не получает
+    /// Резерв исчерпан — `firing_cell` отвечает `None`, узел не получает
     /// клетку и кадр падает к выстрелу: прежнее «обычное сближение» штурмовика отменено.
     #[test]
     fn no_firing_cell_means_no_chase_write_and_no_walk() {
@@ -7030,11 +7024,9 @@ mod tests {
         assert_eq!(world.fired, vec![(1, 9)]);
     }
 
-    // -----------------------------------------------------------------------
-    // KDR-131 волна B: помощники с побочными эффектами
-    // -----------------------------------------------------------------------
+    // Помощники с побочными эффектами
 
-    /// Волна B1, приёмка: раненый с аптечкой лечится — `self_heal` спрашивается в верху
+    /// приёмка: раненый с аптечкой лечится — `self_heal` спрашивается в верху
     /// `thinkBase` один раз за ход, и ход после этого честно доигрывается.
     #[test]
     fn a_wounded_body_at_base_self_heals_once_per_turn() {
@@ -7057,7 +7049,7 @@ mod tests {
         assert_eq!(world.healed.len(), 2);
     }
 
-    /// Волна B2: мир не отвечает `weapon_site` — безоружное тело по-прежнему доигрывает
+    /// Мир не отвечает `weapon_site` — безоружное тело по-прежнему доигрывает
     /// ход (прежняя честная дыра «оружия нигде нет», а не зависание в WeaponSearch).
     #[test]
     fn an_unarmed_body_with_no_weapon_site_gives_the_turn_up() {
@@ -7074,7 +7066,7 @@ mod tests {
         assert!(world.walked_to.is_empty() && world.weapons_taken.is_empty());
     }
 
-    // -- KDR-131 волна C: PatrolEnemyNode как ОТДЕЛЬНЫЙ класс ---------------------------------
+    // PatrolEnemyNode как ОТДЕЛЬНЫЙ класс ---------------------------------
 
     /// Приёмка спеки §2.2: патруль ведётся собственной машиной (`Node::Patrol`), а «патрульtech»
     /// остаётся на листе — у техники из трёх состояний нет лечения, сбора и охоты за оружием.
@@ -7162,7 +7154,7 @@ mod tests {
         assert!(world.cures.len() == 1, "повторного лечения нет");
     }
 
-    /// KDR-131 хвост: событие 3 (смерть, `sub_518BC0` → подписчики Patrol/Assault).
+    /// хвост: событие 3 (смерть, `sub_518BC0` → подписчики Patrol/Assault).
     /// Patrol-половина `sub_59FA50`: пациент `+56` умер — поле снято ДО машины, даже если
     /// мир в том же кадре всё ещё называет его раненым: `thinkCure` не держит Cure и
     /// мёртвого не лечит.
@@ -7201,7 +7193,7 @@ mod tests {
         assert!(world.cures.is_empty(), "мёртвого не лечат");
     }
 
-    /// KDR-131 хвост: assault-половина события 3 (`sub_5A4650`) спрашивается у мира в каждом
+    /// хвост: assault-половина события 3 (`sub_5A4650`) спрашивается у мира в каждом
     /// кадре тика штурмового узла — «репортёр доклада умер? снимай доклад».
     #[test]
     fn the_assault_arm_asks_the_world_to_drop_dead_reporters() {
@@ -7373,7 +7365,7 @@ mod tests {
         assert_eq!(world.walked_to, vec![(1, HOME_HEX)], "домой = спавн-клетка");
     }
 
-    // -- KDR-131 волна C: интеграционная приёмка ----------------------------------------------
+    // интеграционная приёмка ----------------------------------------------
 
     /// Приёмка спеки (интеграционная): ПОЛНЫЙ ход смешанной ИИ-стороны — гвардия, патруль,
     /// штурмовик, patroltech, безоружный — доигрывается без предохранителя
@@ -7439,7 +7431,7 @@ mod tests {
         );
     }
 
-    // -- KDR-131 волна C: техника --------------------------------------------------------------
+    // техника --------------------------------------------------------------
 
     /// Приёмка спеки §2.4: FixedTech state 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: после боя
     /// машина доворачивается на КУРС расстановки (`sub_5AE170(.., 0x87)`), а не идёт на

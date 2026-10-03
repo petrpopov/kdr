@@ -65,9 +65,7 @@ pub const BASE_WIDTH: i32 = 640;
 /// See [`BASE_WIDTH`].
 pub const BASE_HEIGHT: i32 = 480;
 
-// ---------------------------------------------------------------------------------------------
 // errors
-// ---------------------------------------------------------------------------------------------
 
 /// Why a file did not become a screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,9 +121,7 @@ impl fmt::Display for InterfaceError {
 
 impl std::error::Error for InterfaceError {}
 
-// ---------------------------------------------------------------------------------------------
 // the table
-// ---------------------------------------------------------------------------------------------
 
 /// ≙ `sub_4AB860` + `sub_4B7620` + `sub_4B73D0`: a tab-separated table addressed by column name.
 ///
@@ -213,9 +209,7 @@ impl Table {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // geometry
-// ---------------------------------------------------------------------------------------------
 
 /// A `VRegion`: the point list plus the bounding box the original caches beside it (`+4` points,
 /// `+8..+0x14` box, `+0x18` count).
@@ -378,9 +372,7 @@ impl Region {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // enums off the columns
-// ---------------------------------------------------------------------------------------------
 
 /// ≙ `sub_48C370` (`0x48C370`): the nine class names the engine knows, in the order it compares
 /// them. The codes matter — `Dialog::OnChildEvent` (`sub_45CE40`) routes on `2` and `3`.
@@ -575,15 +567,13 @@ pub fn parse_color(value: &str) -> u32 {
     (if negative { -accumulated } else { accumulated }) as u32
 }
 
-// ---------------------------------------------------------------------------------------------
 // widgets
-// ---------------------------------------------------------------------------------------------
 
 /// Which picture/sound slot a button state uses. The COLUMN order is normal/selected/pushed but
 /// the SLOT order is normal/pushed/selected — `sub_48AF60` calls `sub_4BD660(state, image)` with
 /// `selected → 2` and `pushed → 1`.
 ///
-/// ⭐ Это ровно те три значения, которые оригинал держит в `Button+0x40` и по которым выбирает
+/// Это ровно те три значения, которые оригинал держит в `Button+0x40` и по которым выбирает
 /// картинку `Button+0x18`: `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`) пишет `0`/`1`/`2` и рядом кладёт
 /// `+0x44`/`+0x48`/`+0x4C` — три картинки в том же порядке.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -601,7 +591,7 @@ pub struct Button {
     pub images: [String; 3],
     /// Same indexing.
     pub sounds: [String; 3],
-    /// ⭐ **Живое состояние кнопки** ≙ `Button+0x40`, которое ведёт `[ДИЗ]` `sub_4BD3E0`:
+    /// **Живое состояние кнопки** ≙ `Button+0x40`, которое ведёт `[ДИЗ]` `sub_4BD3E0`:
     /// наведение → `Selected`, нажатие → `Pushed`, отпускание → снова `Selected` И действие;
     /// уход курсора (`sub_4BD5F0`, `0x4BD5F0`) → `Normal`.
     ///
@@ -667,14 +657,14 @@ pub struct TextBox {
     /// alignment — `normal = 0`, `console = 1`.
     pub console_mode: bool,
     pub scroll: Option<Scroll>,
-    /// ⭐ **L8 (переделка):** сколько знаков уже НАБРАНО и где курсор — то, что `mode=console`
+    /// **L8 (переделка):** сколько знаков уже НАБРАНО и где курсор — то, что `mode=console`
     /// держит в своей стратегии (`TextBox::ConsoleStrategy+0x8` и виджет `caret`), а не в тексте.
     ///
     /// `None` — обычный текстбокс: рисуется вся строка, курсора нет.
     pub reveal: Option<ConsoleReveal>,
 }
 
-/// ⭐ **L8 (переделка)** ≙ живое состояние `TextBox::ConsoleStrategy`: сколько знаков уже
+/// **L8 (переделка)** ≙ живое состояние `TextBox::ConsoleStrategy`: сколько знаков уже
 /// показано и виден ли сейчас курсор.
 ///
 /// ⛔ **Строка при этом ЦЕЛАЯ.** `[ДИЗ]` `sub_4BE3E0` (`0x4BE487`..`0x4BE4EC`) получает раскладку
@@ -772,9 +762,7 @@ impl Widget {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // the screen
-// ---------------------------------------------------------------------------------------------
 
 /// ≙ `Dialog` as the loader leaves it: the sheet from record 1, the widgets from records 2.., and
 /// the anchor registrations.

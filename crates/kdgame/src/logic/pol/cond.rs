@@ -1,7 +1,5 @@
 //! `PoL::Condition` and its subclasses: the nodes of the subscription graph.
 //!
-//! Recon: `docs/audit/recon-script-02-triggers.md` §2.2, §2.4, §2.6.
-//!
 //! # The one decision this module exists to enforce: there is no tick
 //!
 //! `PoL::Trigger` has 8 v-table slots, `PoL::Condition` 10, `PoL::Counter` 13, and **not one of
@@ -86,7 +84,7 @@ pub enum QuestPred {
 }
 
 /// Which task predicate. `completed`/`notcompleted`/`failed` над ВЫРАЖЕНИЕМ задачи —
-/// объект задачи строит само условие (⭐ TD-Q05a, `62D5D0`).
+/// объект задачи строит само условие (`62D5D0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TaskPred {
     /// `completed(<task>)` — token 89.
@@ -129,7 +127,7 @@ pub enum CondKind {
     Episode { number: i32 },
     /// `hero(X)` / `nohero(X)` — ≙ `PoL::HeroCondition`, one class with an inversion flag.
     ///
-    /// ⭐ W6-1 (разведка закрыла UNRESOLVED-5): оба ключевых слова строят один класс — правило
+    /// W6-1 (разведка закрыла UNRESOLVED-5): оба ключевых слова строят один класс — правило
     /// `sub_5E31A0` (токен 85) → фабрика `sub_620BE0` и правило `sub_5E5BF0` (токен 86) → фабрика
     /// `sub_620F60` зовут ctor `sub_62D110(имя, флаг)` с флагом `+32`: 1 = `hero`, 0 = `nohero`;
     /// начальное значение задаёт ctor базы `sub_62F650` как `флаг == 0` — `hero` рождается
@@ -167,7 +165,7 @@ pub enum CondKind {
     /// `62D5D0` строит и держит НАСТОЯЩИЙ объект задачи (той же фабрикой, что `task :` поля
     /// квестов), подписывается на смену его состояния и сравнивает published-state с кодом
     /// предиката; callback `62D840` повторяет сравнение при каждой публикации задачи.
-    /// ⭐ TD-Q05a: `node` — построенный объект (`None` = пустое выражение: нет объекта —
+    /// `node` — построенный объект (`None` = пустое выражение: нет объекта —
     /// нет завершения, `notcompleted` читается истинным). До этого условие было вечным
     /// `None`/false и блокировало финал (`we_wiiiiin`), вербовку Тони и транспорт.
     Task {
@@ -259,7 +257,7 @@ impl Registry {
     /// Work out what this node's value should be right now.
     ///
     /// `None` means "the node's value is not derivable here": a signal, whose value is only ever
-    /// driven by an impulse. Task predicates ARE derivable (⭐ TD-Q05a): they read the published
+    /// driven by an impulse. Task predicates ARE derivable: they read the published
     /// state of the task object the condition owns. Both cases leave the node exactly where it
     /// was — never silently false.
     #[must_use]
@@ -286,7 +284,7 @@ impl Registry {
             CondKind::Ref { target } => Some(target.is_some_and(|id| self.cond_internal(id))),
             CondKind::Const(value) => Some(*value),
             CondKind::Quest { pred, quest } => Some(self.quest_predicate(*pred, quest)),
-            // ⭐ TD-Q05a ≙ `62D5D0`: сравнение PUBLISHED-состояния (_enabled гейтит
+            // ≙ `62D5D0`: сравнение PUBLISHED-состояния (_enabled гейтит
             // публикацию — забанкованный при выключенной задаче факт виден условию только
             // после включения, как у оригинала).
             CondKind::Task { pred, node, .. } => Some(match pred {
@@ -435,7 +433,7 @@ impl Registry {
     /// Everyone is alive until told otherwise: nothing in a script can name an entity that never
     /// existed, and `dead(stream)` has to be false at the start of the game.
     ///
-    /// ⭐ W6-1: смерть ОДНОВРЕМЕННО роняет `hero(X)`. У оригинала `PoL::HeroCondition` подписан
+    /// W6-1: смерть ОДНОВРЕМЕННО роняет `hero(X)`. У оригинала `PoL::HeroCondition` подписан
     /// на ту же эмиссию kind 1, что и зеркало живости, — третьей подпиской своего ctor'а
     /// `sub_62D110` (ключ = имя X), а его обработчик `sub_62D4E0` кладёт `hero := false` /
     /// `nohero := true` без перечитывания мира. Поэтому рон героя живёт здесь, в той же записи

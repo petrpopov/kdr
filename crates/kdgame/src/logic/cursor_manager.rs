@@ -4,7 +4,7 @@
 //! made six of the thirteen unreachable until now: `UsualCursorAdviser`, which is **five keyboard
 //! modifiers**, not a heuristic.
 //!
-//! Recon: `docs/audit/m8/recon-cursor-managers.md`. Everything below was re-read off the image
+//! Everything below was re-read off the image
 //! with `tools/pe_disasm.py` before being written (`0x56ED30`, `0x573360`, `0x573620`, and all six
 //! adviser predicates) — the report's Hex-Rays agreed with the instructions on every branch, and
 //! the two places it did NOT are called out in the doc comments that follow.
@@ -56,7 +56,7 @@
 //!   ([`crate::logic::squad::side_of`]); every non-player team reads as `Other`. The hostile
 //!   branch does NOT need it: its predicate is the pair relation the recon cites at
 //!   [`EntityTarget::hostile`], which the one call site answers from the port's own
-//!   `alignment.txt` reproduction ([`crate::level::scene`]'s `hostile_between`, ⭐ KDR-130) —
+//!   `alignment.txt` reproduction ([`crate::level::scene`]'s `hostile_between`) —
 //!   so hovering a hostile gives the Attack cursor exactly as the original does, without Ctrl.
 //! * [`EntityTarget::carrier`] — `e->vtable[7]` ("who is riding / what is inside"), the branch that
 //!   produces [`CursorManager::Shipment`]. This port models no vehicle occupancy, so callers pass
@@ -198,7 +198,6 @@ impl CursorManager {
     ///
     /// Only the silent refusers are modelled here. The other ten managers write
     /// [`Self::refused_kind`] when they say no, which this port still does not distinguish — see
-    /// `oracle/KNOWN_DIVERGENCES.md`.
     #[must_use]
     pub fn written_kind(self, target: CursorTarget) -> Option<CursorKind> {
         match self {
@@ -217,7 +216,7 @@ impl CursorManager {
         }
     }
 
-    /// ⭐ **Пишет ли `test` этого менеджера ПЕРВОЙ строкой подсказки имя цели.**
+    /// **Пишет ли `test` этого менеджера ПЕРВОЙ строкой подсказки имя цели.**
     ///
     /// Замер владельца 2026-08-20: «имя рисуется для любого персонажа, с которым можно хоть
     /// как-то повзаимодействовать». Так и есть — перебор `sub_52B5B0` (отображаемое имя,
@@ -234,7 +233,7 @@ impl CursorManager {
     /// | [`CursorManager::Shipment`] | `sub_564520` |
     ///
     /// Остальные шесть (`Null`, `Menu`, `Move`, `Rotate`, `Landing`, `Debug`) не зовут `sub_52B5B0`
-    /// вовсе. Разбор — `docs/audit/recon-voice-on-weapon-and-highlight.md` §2.3.
+    /// вовсе.
     #[must_use]
     pub fn writes_target_name(self) -> bool {
         matches!(
@@ -263,7 +262,7 @@ impl CursorManager {
     }
 }
 
-/// ⭐ `UsualCursorAdviser` (vtable `0x6941B4`) — **the keyboard modifiers**, and the single reason
+/// `UsualCursorAdviser` (vtable `0x6941B4`) — **the keyboard modifiers**, and the single reason
 /// this port could not produce seven of the thirteen managers.
 ///
 /// Each predicate is `held(key) || sticky(bit)`. The held half reads
@@ -423,11 +422,11 @@ pub struct EntityTarget {
     pub side: TargetSide,
     /// `sub_5767A0(sub_576080(sel, e))` — "is `e` an enemy OF `sel`". A relation between the two,
     /// not a property of `e`: the one call site feeds it the same predicate the port already
-    /// reproduces ([`crate::level::scene::GameScene`]'s `hostile_between`, ⭐ R7), so hovering a
+    /// reproduces ([`crate::level::scene::GameScene`]'s `hostile_between`, R7), so hovering a
     /// hostile gives the Attack cursor exactly as the original does — without Ctrl.
     pub hostile: bool,
     /// `e->vtable[7]` — see [`CarrierTarget`]. `None` when the entity is not in the registry at
-    /// all; ⭐ `N2` filled it in, so both branches below are reachable now (before that this port
+    /// all; `N2` filled it in, so both branches below are reachable now (before that this port
     /// passed a literal `None` and neither was).
     pub carrier: Option<CarrierTarget>,
 }
@@ -455,7 +454,7 @@ pub enum CursorTarget {
     Entity(EntityTarget),
 }
 
-/// ⭐ `UsualCursorSelector::select` (`sub_56ED30`) — the three top-level gates, then the visitor.
+/// `UsualCursorSelector::select` (`sub_56ED30`) — the three top-level gates, then the visitor.
 ///
 /// ```text
 /// 0x56ED43  call [eax+0x14]        ; device->widget(0)  -> 2 Menu
@@ -779,7 +778,7 @@ mod tests {
         }
     }
 
-    /// ⭐ The regression this whole block exists for: with the modifiers modelled, all five of the
+    /// The regression this whole block exists for: with the modifiers modelled, all five of the
     /// managers a modifier selects are reachable, and each beats the target classification.
     #[test]
     fn each_modifier_wins_over_whatever_the_cursor_is_on() {
@@ -1006,7 +1005,7 @@ mod tests {
         );
     }
 
-    /// ⭐ Портовая добавка (НЕ оригинал): Cmd/Win — второй физический источник `use_`.
+    /// Портовая добавка (НЕ оригинал): Cmd/Win — второй физический источник `use_`.
     /// Оригинал читает только Alt (`sub_56DCE0`); Wine на macOS доставляет владельцу Cmd
     /// как `VK_MENU`, поэтому «Cmd+клик = использовать» обязан работать и в нативном порту.
     #[test]

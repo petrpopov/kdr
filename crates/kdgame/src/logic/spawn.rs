@@ -134,7 +134,7 @@ pub const ITEM_COLUMNS: [&str; 7] = [
 /// Which of the three groups a [`SpawnEntry`] belongs to, and therefore which table its `people`
 /// name is a `sys_name` into. See the module docs' "Three sections, not one table".
 ///
-/// ⭐ KDR-147 P9 волна 2: serde — кусок `logic_entities` сейва несёт тела целиком
+/// Serde — кусок `logic_entities` сейва несёт тела целиком
 /// ([`crate::level::scene::PopulationPlacement`], проект `2026-09-20-saves-design.md` §2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Section {

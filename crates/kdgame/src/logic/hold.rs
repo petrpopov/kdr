@@ -47,7 +47,6 @@
 //! `none` on 14 and `-` on 28. `armors.txt`/`ammunition.txt` have no `hold_type` column and no
 //! `hold_model` column at all — nothing is ever held from them, and this module says so by
 //! returning "class unchanged" rather than inventing one. Recorded in
-//! `oracle/KNOWN_DIVERGENCES.md`.
 
 use super::inventory::{instantiate, ItemInstance};
 use super::item_sets::ItemSets;

@@ -1,4 +1,4 @@
-//! M6.6: throwing a grenade -- how far a body can throw it, how wide the throw scatters, and how
+//! Throwing a grenade -- how far a body can throw it, how wide the throw scatters, and how
 //! likely it is to land where it was aimed.
 //!
 //! Three functions in the original, each one line of arithmetic over `Scripts/pol/unit_inv.txt`
@@ -128,7 +128,7 @@
 use super::unit_inv::UnitInv;
 use crate::shell::Assets;
 
-/// ⭐ KDR-49, шаг 1: физика полёта брошенной гранаты — `sub_40DA40` (TracerParabolaModel).
+/// Шаг 1: физика полёта брошенной гранаты — `sub_40DA40` (TracerParabolaModel).
 ///
 /// Интеграция ВПЕРЁД по сегментам постоянной длины: скорость перенормируется к
 /// [`Self::segment_length`], гравитация поворачивает вектор на каждом шаге, шаг проверяется
@@ -184,7 +184,7 @@ pub const SHIPPED: GrenadePhysics = GrenadePhysics {
     reflect_distance: 0.01,
 };
 
-/// ⭐ W5a: дефолты `sub_40D840` — то, что остаётся в `dword_70BE04..0x70BE14`, если файл не
+/// W5a: дефолты `sub_40D840` — то, что остаётся в `dword_70BE04..0x70BE14`, если файл не
 /// открыт, пуст или исчерпался раньше пятой пары. Зашитые слова (декомпиляция `sub_40D840`:
 /// `*this = 1048576000; *(this+1) = 1058642330; *(this+2) = 1074161254; *(this+3) =
 /// 1040187392; *(this+4) = 1008981770`), то есть `0.25 / 0.6 / 2.1 / 0.125 / 0.01`.
@@ -206,7 +206,7 @@ pub const GRENADE_TXT_LOGICAL_PATH: &str = "Scripts/grenade.txt";
 
 /// ≙ `sub_40D840`, хвост после дефолтов: перечитать пять полей из текста файла.
 ///
-/// Семантика снята с декомпиляции (2026-09-25), не угадана: оригинал строит `istringstream` из
+/// Семантика снята с декомпиляции, не угадана: оригинал строит `istringstream` из
 /// ВСЕГО файла и пять раз делает пару `sub_40D6D0(stream, str)` + `istream::operator>>(float&)`,
 /// где `sub_40D6D0` — это `>> std::string`, чтение ОДНОГО whitespace-токена (ключа) с
 /// выбрасыванием. Следствия, которые порт обязан воспроизводить:
@@ -272,7 +272,7 @@ pub const GRAVITY: f32 = 9.81;
 
 /// Жёсткий потолок времени полёта: `sub_40DA40` получает его ПЯТЫМ аргументом — `sub_520FE0`
 /// кладёт туда слово `this+140`, а ctor трейсера `sub_4ECE50` — литерал `10.0f` (в декомпиле
-/// `sub_520FE0` читает `v14 = *(float *)(this + 140)` и передаёт в `sub_40DA40`). Спека KDR-49:
+/// `sub_520FE0` читает `v14 = *(float *)(this + 140)` и передаёт в `sub_40DA40`). Спека
 /// «время > 10.0».
 pub const MAX_FLIGHT_TIME: f32 = 10.0;
 
@@ -303,7 +303,7 @@ pub struct Flight {
 pub type StepTrace<'a> =
     &'a mut dyn FnMut([f32; 3], [f32; 3], f32) -> Option<([f32; 3], [f32; 3], f32)>;
 
-/// ⭐ KDR-49: `sub_40DA40` — парабола с отскоками от геометрии уровня, один прогон при броске.
+/// `sub_40DA40` — парабола с отскоками от геометрии уровня, один прогон при броске.
 ///
 /// Реконструкция по декомпилу `0x40DA40..0x40DF10`, шаг за шагом:
 ///
@@ -793,7 +793,7 @@ mod tests {
         let aim = [10.0_f32, -4.0, 2.5];
         let radius = 3.0_f32;
 
-        // ⭐ 2026-08-21: `with_states`, а не `new` — вещественным потоком зерно не управляет,
+        // `with_states`, а не `new` — вещественным потоком зерно не управляет,
         // `new` всегда ставит его в 1 (`crate::logic::rng`'s module doc). Здесь нужен именно
         // известный ВЕЩЕСТВЕННЫЙ поток: обе величины разброса тянутся из него.
         let mut sampler = super::super::rng::Lehmer::with_states(1, 1234);
@@ -899,7 +899,7 @@ mod tests {
         );
     }
 
-    // ⭐ KDR-49, шаг 1: физика полёта, `sub_40DA40`.
+    // Шаг 1: физика полёта, `sub_40DA40`.
 
     /// Честный бесконечный пол на z=0 в форме шаг-рейкаста [`flight`]: параметрическое
     /// расстояние до плоскости в `direction`-юнитах, нормаль строго вверх, `None` для луча,
@@ -1108,7 +1108,7 @@ mod tests {
         assert_eq!(flight.bounces, 0);
     }
 
-    /// Константы файла `scripts/grenade.txt`, снятые в ШАГЕ 0 (KDR-49): в образе — BSS, значения
+    /// Константы файла `scripts/grenade.txt`, снятые в ШАГЕ 0: в образе — BSS, значения
     /// грузит `sub_40D840` из файла; shipped-слова проверены по данным игры.
     #[test]
     fn the_physics_constants_are_the_grenade_txt_words() {
@@ -1120,7 +1120,7 @@ mod tests {
         assert_eq!(MAX_FLIGHT_TIME, 10.0);
     }
 
-    // ⭐ W5a (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5a): чтение
+    // W5a (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5a): чтение
     // `scripts/grenade.txt` ≙ `sub_40D840`. Текст шипнутого файла снят с данных игры
     // (`Data_unpacked/kdr_scripts/Scripts/grenade.txt`, 2026-09-25).
 

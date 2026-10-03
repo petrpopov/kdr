@@ -66,7 +66,7 @@
 //!   `view_bone` name bones that must appear among that character's OWN skin's bone names
 //!   (`Skin::bone_names`) — the entire reason the three readers in this crate exist together.
 //! * `description` (both) was believed to name a key in `str_res.txt`. **That reading did not
-//!   survive the 2026-08-10 localization recon** (`docs/audit/m8/recon-localization.md`): the text
+//!   survive the 2026-08-10 localization recon**: the text
 //!   a description screen shows comes from `people.<sys_name>.description` in
 //!   `Scripts/pol/locale2.txt`, and the consumers read out of the image never open the table's own
 //!   column at all. The column is `-` on all 225 shipped rows either way, so nothing measured here
@@ -459,7 +459,7 @@ impl TechInfo {
         self.range > 0.0 && (self.basic_damage.amount > 0 || self.additional_damage.amount > 0)
     }
 
-    /// M9.7: this vehicle's built-in gun, as the `weapons.txt` row the shot pipeline expects.
+    /// This vehicle's built-in gun, as the `weapons.txt` row the shot pipeline expects.
     ///
     /// **The engine really does treat the two as interchangeable at the point of use.** A body's
     /// combat numbers are read through TWO vtable slots, not one: slot 5 (`vtable + 20`) is the
@@ -793,7 +793,7 @@ fn malformed(row: &Row<'_>, column: &str, value: &str) -> TableError {
     }
 }
 
-/// ⭐ KDR-119: код колонки `suit` из `armors.txt` — `[ДИЗ sub_535750]`: цепочка точных
+/// Код колонки `suit` из `armors.txt` — `[ДИЗ sub_535750]`: цепочка точных
 /// сравнений `norm`→1, `suit1`→2, `suit2`→3, `suit3`→4, `suit4`→5, `scuba`→6; прочее у
 /// оригинала бросает `CasusImprovisus`, порт даёт [`SuitCode::Norm`] с диагностикой
 /// вызывающего (падать на гнилой строке данных хуже, чем рисовать базовый скин).
@@ -855,7 +855,7 @@ impl SuitCode {
 
 #[cfg(test)]
 mod tests {
-    /// ⭐ KDR-119: таблица suit-кодов -- [ДИЗ sub_535750] байт в байт.
+    /// Таблица suit-кодов -- [ДИЗ sub_535750] байт в байт.
     #[test]
     fn the_suit_column_parses_into_the_originals_six_codes() {
         assert_eq!(SuitCode::parse("norm"), SuitCode::Norm);
@@ -911,7 +911,7 @@ mod tests {
 
     use super::*;
 
-    /// M9.7: a vehicle's `tech.txt` row becomes the weapon the shot pipeline reads, column for
+    /// A vehicle's `tech.txt` row becomes the weapon the shot pipeline reads, column for
     /// column. Pinned on `patrol_drone`'s real numbers, because they are the awkward case: its
     /// whole gun lives in the ADDITIONAL damage pair and its range is fractional.
     #[test]

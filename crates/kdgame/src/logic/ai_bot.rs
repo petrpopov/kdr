@@ -18,7 +18,7 @@
 //! between them in `crates/kdgame/recon/AI-STATE-LOG-STRINGS.md`, each one's address physically
 //! inside the handler that prints it. So the meaning of every branch below is the author's own,
 //! not an inference. What the strings do NOT cover is the field layout and the two counters'
-//! thresholds; those are disassembler-grade instead (`docs/audit/recon-bots-and-buses.md`).
+//! thresholds; those are disassembler-grade instead.
 //!
 //! # The dispatcher (`sub_59A520`, and the other two byte for byte)
 //!
@@ -197,7 +197,7 @@ pub trait BotWorld {
 
     /// `sub_5B4CB0(myId, &out, 256)`, or `sub_5B4E00(myId, &out, 256, zone)` when a zone is given.
     ///
-    /// Audit §7.3 (KDR-147/D6): the mask is `sub_516AC0(entity) & 256` -- the entity's KIND bit
+    /// Audit §7.3: the mask is `sub_516AC0(entity) & 256` -- the entity's KIND bit
     /// "human" (`registry::KIND_PEOPLE`), NOT hostility. `GameScene::bot_visible_targets` filters
     /// by it: a visible peaceful human passes, a visible vehicle does not. The zone argument IS
     /// reproduced: the trading bot's candidate targets must additionally stand on one of its own
@@ -516,7 +516,6 @@ impl BotNode {
         // "идем к цели" (`0x695690`). ⚠️ The pass field is flooded in mode **5** here and in mode
         // **4** in the searching state (`0x59b03b push 5` against `0x59c116 push 4`); this port has
         // one flood and cannot tell the two apart, which is recorded in
-        // `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
         let Some(cell) = world.approach_cell(target) else {
             // "к цели нельзя подойти - на отдых" (`0x6956B0`).
             self.leave_attack();
@@ -922,7 +921,7 @@ mod tests {
         assert_eq!(node.state(), BotState::Rest);
     }
 
-    /// ⭐ KDR-51: «к цели нельзя подойти - на отдых» (`0x6956B0`) — `approach_cell == None`
+    /// «к цели нельзя подойти - на отдых» (`0x6956B0`) — `approach_cell == None`
     /// (цель-«остров», волна в неё ни разу не упёрлась) уводит узел в `Rest` этим же тиком, без
     /// единой попытки маршрута; ход отдан, сторона не виснет.
     #[test]

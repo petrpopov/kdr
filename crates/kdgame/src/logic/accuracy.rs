@@ -1,4 +1,4 @@
-//! M6.4: how likely a shot is to land -- `sub_527930`, the original's shot-accuracy calculation.
+//! How likely a shot is to land -- `sub_527930`, the original's shot-accuracy calculation.
 //!
 //! # The function this reproduces was mis-filed until 2026-08-05
 //!
@@ -63,7 +63,7 @@
 //!   that is `100`, at the outer one it is the formula exactly.
 //! * otherwise -- the formula at the real range, clamped.
 //!
-//! # ⭐ п.26 аудита 28.09: откуда берутся пороги гаранта (и почему НЕ 0.2/0.45)
+//! # п.26 аудита 28.09: откуда берутся пороги гаранта (и почему НЕ 0.2/0.45)
 //!
 //! Сверка пункт-в-пункт (режимы ÷2.0/÷2.5, сидя ×1.25, конусная метрика, рампа) сошлась
 //! на всех четырёх пунктах, а «расхождение 0.2/0.45 vs 0.3/0.6» разрешается в пользу
@@ -115,7 +115,7 @@ pub enum FireMode {
     Autoshot,
 }
 
-/// KDR-147/D6, аудит §7.2 (`docs/audit/2026-09-11-recon-contracts.md`): пары порогов
+/// Аудит §7.2: пары порогов
 /// `sub_5B6CA0` по классам стрелка — константы САМИХ ВЫЗОВОВ, сверены по прочитанному корпусу
 /// (index_src, байты float распакованы):
 ///
@@ -151,7 +151,7 @@ pub const AI_FIRE_BAND_ASSAULT: AiFireBand = AiFireBand {
     snapshot_width: 15.0,
 };
 
-/// KDR-147/D6: `sub_5B6CA0(entity, a2, a3)` — ОДИН бросок `sub_510BE0` (общий генератор)
+/// `sub_5B6CA0(entity, a2, a3)` — ОДИН бросок `sub_510BE0` (общий генератор)
 /// выбирает режим огня и ПИШЕТ его в тело (`sub_489F90`: `GraphHuman+84 = режим`), после чего
 /// выстрел `sub_5B71A0` строится уже в этом режиме. Это не «всем одинаковое Aimed».
 ///
@@ -221,7 +221,6 @@ pub struct ShotInputs {
 /// range is the original's own behaviour, not an oversight to paper over here.
 #[must_use]
 pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
-    // ================================================================================
     //  READ THIS BEFORE "FIXING" THE BRACKETS BELOW.
     //
     //  Two formulas exist for this calculation and they are NOT the same. One is
@@ -275,7 +274,6 @@ pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
     //  computes BOTH readings and fails if they ever agree, so a future session that
     //  "restores" the documented formula has to argue with a red test rather than a
     //  comment.
-    // ================================================================================
     let ranged = (inputs.distance * inv.accuracy_distance_factor).powf(inv.accuracy_distance_power);
     let weapon_term =
         inv.accuracy_weapon_value - inputs.weapon_accuracy / inv.accuracy_weapon_factor;
@@ -311,7 +309,7 @@ pub fn percent_as_int(percent: f32) -> i32 {
 /// The largest percentage the original will report: `100.0f` at VA `0x682AC4`.
 pub const ACCURACY_MAX: f32 = 100.0;
 
-/// ⭐ **KDR-147 (волна 4, D19/P4)**: предел восстановления точности за один ход — PE-глобал
+/// Предел восстановления точности за один ход — PE-глобал
 /// `0x703EF4` = `20` (int), сосед `accuracy_fall_factor` (`0x703EF0`) в том же блоке данных.
 /// Контракт §2.2, шаг 2 `sub_530710`: точность получает `H[65] + min(config_recovery, H[68])`.
 /// В отличие от [`UnitInv::accuracy_fall_factor`] ключа этого в `unit_inv.txt` НЕТ — это
@@ -574,7 +572,7 @@ mod tests {
         assert!((both - plain * 1.25 / 2.5).abs() < 1e-3, "got {both}");
     }
 
-    /// KDR-147/D6, приёмка §7.2: полосы всех трёх классов, включая границы ровно на пороге
+    /// Приёмка §7.2: полосы всех трёх классов, включая границы ровно на пороге
     /// (сравнение СТРОГОЕ `a2 <= draw`: roll*100 == 80 у стража уже НЕ Aimed).
     #[test]
     fn rolled_fire_mode_bands_match_the_call_site_constants() {

@@ -29,7 +29,7 @@ use vis::algebra::Matrix3;
 /// Sound slots a `sounds=` property carries.
 pub const SOUND_SLOTS: usize = 5;
 
-/// ⭐ Баг владельца #7 (2026-09-24): дверные `use`-типы корпуса — значения `str_res.txt`,
+/// Баг владельца #7: дверные `use`-типы корпуса — значения `str_res.txt`,
 /// которые редактор ставит на ПРОХОД (двери и ворота), а не на мебель. Замер по
 /// расстановкам всех карт: 15 видов, 351 размещение. Вторая, «бессловесная» рука
 /// предиката (меш/имя содержит `door`) покрывает декоративные двери вовсе без `use`
@@ -132,7 +132,7 @@ pub struct LevelObject {
 impl LevelObject {
     /// Build from one placement's properties.
     ///
-    /// # B0.2: `usewisdom` is not simply what the map authored
+    /// # `usewisdom` is not simply what the map authored
     ///
     /// The tail of both `ReadVars` twins (`sub_42B440` at `0x42BDC7`, `sub_429E20` at the same
     /// place in its own body) raises the threshold for anything that names a key:
@@ -171,12 +171,12 @@ impl LevelObject {
         let authored_wisdom = property("usewisdom")
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
-        // ⭐ KDR-76 (а): the `storage=` value's own `wisdom(N)` lands in the SAME record field
+        // (а): the `storage=` value's own `wisdom(N)` lands in the SAME record field
         // `usewisdom` writes — `sub_42ADC0` stores it at `[edi+0xb0]` (`0x42AE80`), the exact
         // offset `ReadVars`' `usewisdom` arm writes and whose tail (`0x42BDC7`) then raises to
         // [`KEY_ONLY_WISDOM`] for keyed objects. Every shipped safe/ATM authors its threshold
         // this way; no shipped object carries both keys (measured), so "key wins" is exact.
-        // ⭐ Волна 4: то же для `database=` — второй читатель порога (`sub_42A790`) пишет
+        // То же для `database=` — второй читатель порога (`sub_42A790`) пишет
         // в тот же `+0xb0`; терминалы корпуса порогуют им (`EmergencyBox_01`:
         // `database wisdom(50), items(database_01), experience(50)`).
         let storage = property("storage").map(StorageSpec::parse);
@@ -224,7 +224,7 @@ impl LevelObject {
         self.use_label.is_some()
     }
 
-    /// ⭐ Баг владельца #7 (2026-09-24): размещение — ДВЕРЬ (или ворота), а не мебель.
+    /// Баг владельца #7: размещение — ДВЕРЬ (или ворота), а не мебель.
     ///
     /// Критерий двух рук, обе измерены по расстановкам корпуса:
     /// * `use` — дверной тип из [`DOOR_USE_LABELS`] (`h_house` `edoor`: `uo_maindoor`);
@@ -236,7 +236,7 @@ impl LevelObject {
     /// нефлагированный след ДВЕРИ — открытый проём, который оригинал никогда не
     /// запечатывает (его реестр `sub_532750` берёт только флаг), а запечатка портом
     /// наглухо ломала живые проходы: вход жилого дома `edoor` h_house (run.log
-    /// 2026-09-24: гексы 2026/1949/1952 недостижимы из 1954 — «нельзя зайти в дом»),
+    /// Гексы 2026/1949/1952 недостижимы из 1954 — «нельзя зайти в дом»),
     /// левый коридор штаб-квартиры синдиката `door01` command (гексы 347/348 из 139).
     /// Мебель (баки, мешки, коробки) дверью не отвечает и запечатывается расширением
     /// как раньше.
@@ -259,7 +259,7 @@ impl LevelObject {
 
     /// Whether it can be destroyed.
     ///
-    /// ⭐ KDR-146 — почему здесь НЕ читается бит «разрушаемо взрывом» (бит 2 флагов части,
+    /// Почему здесь НЕ читается бит «разрушаемо взрывом» (бит 2 флагов части,
     /// `+80`; в данные уровня он приходит из флага `0x100` — `desc+72 & 0x100`, а у дверей
     /// тот же бит выглядит как «a blast may not break this» `+401`). Разведка KDR-145/146
     /// уточнила СМЫСЛ этого флага: `desc+72 & 0x100` означает «**hitpoints заданы и
@@ -276,7 +276,7 @@ impl LevelObject {
             && self.hitpoints.is_some_and(|points| points > 0)
     }
 
-    /// ⭐ KDR-145: ось-выровненный габарит размещения — пара углов `low..high`, собранная из
+    /// ось-выровненный габарит размещения — пара углов `low..high`, собранная из
     /// редакторского `box_size` (ПОЛНЫЙ размер) и переноса мировой матрицы (`world.0[12..15]`,
     /// та же конвенция позиции, что у [`Self::usable_on_hex`]). `None` — у записи нет
     /// `box_size`: измерение корпуса (h_house 89/89, china_town 85/85 destructible-записей)
@@ -314,7 +314,7 @@ impl LevelObject {
 #[derive(Debug, Clone, Default)]
 pub struct LevelObjects {
     objects: Vec<LevelObject>,
-    /// ⭐ KDR-145: имена, уже разрушенные в этой сцене — порт-локальный эквивалент байта
+    /// Имена, уже разрушенные в этой сцене — порт-локальный эквивалент байта
     /// `+400` оригинала (`StaticObj`/`DynObject`), который `Entity::ForceOpen`/разрушение
     /// ([ДИЗ] `sub_4368E0`) взводит и проверяет: `byte(base+400) == 0` — единственный гейт
     /// повторного срабатывания. Ключ — имя (в нижнем регистре, как хранит
@@ -347,7 +347,7 @@ impl LevelObjects {
             .filter(move |object| object.name.eq_ignore_ascii_case(name))
     }
 
-    /// ⭐ KDR-76: имя используемого объекта, РАЗМЕЩЕНИЕ которого стоит на гексе `(x, y)`, —
+    /// Имя используемого объекта, РАЗМЕЩЕНИЕ которого стоит на гексе `(x, y)`, —
     /// замена пикинга луча по мешу, которым оригинал находит объекты, не упомянутые в реестре
     /// проходимости `.grid` (банкомат `BMachine` на china_town). Реестр (`DoorCells`) остаётся
     /// первым источником: у зарегистрированных объектов гексы заперты, и волна к ним подводит
@@ -370,7 +370,7 @@ impl LevelObjects {
         self.objects.iter()
     }
 
-    /// ⭐ KDR-76 (б): потребить хранилище объекта — вернуть `(имя набора, опыт)` и опустошить
+    /// (б): потребить хранилище объекта — вернуть `(имя набора, опыт)` и опустошить
     /// его `storage`, чтобы повторное использование ничего не высыпало (у оригинала окно
     /// `sub_5729A0` переоткрывается, но незабранного после полного высыпания нет). `None` —
     /// объект с этим именем не контейнер или уже потреблён.
@@ -387,7 +387,7 @@ impl LevelObjects {
         Some((storage.items, storage.experience))
     }
 
-    /// ⭐ Волна 4: потребить базу данных терминала — вернуть `(имя набора, опыт)` и
+    /// Потребить базу данных терминала — вернуть `(имя набора, опыт)` и
     /// опустошить его `database`, чтобы повторное использование не раскладывало записи
     /// и не давало опыт второй раз. Первая запись имени побеждает — то же правило, что
     /// у [`Self::take_container`].
@@ -407,7 +407,7 @@ impl LevelObjects {
         Some((database.items, database.experience))
     }
 
-    /// ⭐ KDR-145 ≙ `byte(base+400) != 0` оригинала: разрушен ли объект с этим именем.
+    /// ≙ `byte(base+400) != 0` оригинала: разрушен ли объект с этим именем.
     /// Имя — то, по которому оригинал держит сущности (`sub_42D340` ищет «первую запись»),
     /// поэтому состояние здесь ИМЕННОЕ, а не поразмещенческое.
     #[must_use]
@@ -415,7 +415,7 @@ impl LevelObjects {
         self.destroyed.contains(&name.to_ascii_lowercase())
     }
 
-    /// ⭐ KDR-145 ≙ взведение `+400` (`sub_4368E0` пишет его на выходе): отметить имя
+    /// ≙ взведение `+400` (`sub_4368E0` пишет его на выходе): отметить имя
     /// разрушенным. `true` — впервые (флаг только что встал), `false` — уже стоял:
     /// повторное разрушение ничего не делает, ровно как гейт `byte(base+400) == 0`
     /// оригинала.
@@ -423,7 +423,7 @@ impl LevelObjects {
         self.destroyed.insert(name.to_ascii_lowercase())
     }
 
-    /// ⭐ KDR-145 ≙ фильтр фазы 2 `sub_430BD0`: найти запись имени, которая ещё НЕ
+    /// ≙ фильтр фазы 2 `sub_430BD0`: найти запись имени, которая ещё НЕ
     /// разрушена (`+400 == 0`) и разрушаема (`+401 != 0` — бит `0x80` данных уровня; у
     /// порта его отвечает предикат [`LevelObject::is_destructible`], см. там же про бит 2
     /// флагов взрыва) — и разрушить её, взведя флаг. Возврат — ИНДЕКС разрушенной
@@ -446,7 +446,7 @@ impl LevelObjects {
         Some(index)
     }
 
-    /// ⭐ Сцена спасения Томаса — script-ветка `destruct(X)`: радиус-0 дескриптор
+    /// Сцена спасения Томаса — script-ветка `destruct(X)`: радиус-0 дескриптор
     /// `PoL::DestructAct` (`0x630D10` → `ExpMan` слот 6). Сверка по кэшу декомпиляции
     /// (`~/.cache/kdr-recon/kdgame/code/00430BD0_sub_430BD0.c`): ветка
     /// `*(float *)(a3 + 24) <= 0.0` снимает с цели ВСЁ сравнение с прочностью — площадной
@@ -509,7 +509,7 @@ fn parse_vector3(value: &str) -> Option<[f32; 3]> {
 /// Logical path, spelled the way the image spells it (`sub_55E0E0`: `"scripts/pol/sscene_obj.txt"`).
 pub const SSCENE_OBJ_PATH: &str = "scripts/pol/sscene_obj.txt";
 
-/// ⭐ **W5d ≙ `scripts/pol/sscene_obj.txt` — whitelist «скриптовый use-объект уровня»**,
+/// **W5d ≙ `scripts/pol/sscene_obj.txt` — whitelist «скриптовый use-объект уровня»**,
 /// читатель конструктора `GameFormDetail::ObjectUseManager` (`sub_55E0E0`, ленивый
 /// синглтон `0x710C80` через `sub_569380`).
 ///
@@ -524,7 +524,7 @@ pub const SSCENE_OBJ_PATH: &str = "scripts/pol/sscene_obj.txt";
 ///
 /// Все 13 шипных пар — объекты, чьи `on_use`-триггеры кампании запускают катсцены
 /// (`sscene`): консоли `pc01`–`pc03` и супер-двери на `aqua`, `console_02` на
-/// `m_ship`, `du` на `battlemasters_factory` и т.д. Use-тракт порта (KDR-85) сам по
+/// `m_ship`, `du` на `battlemasters_factory` и т.д. Use-тракт порта сам по
 /// себе этот файл НЕ читает: сигнал `on_use` в оригинале шёл своей шиной, а код
 /// действия `0xC083` — слой анимации актёра, которого у порта нет; читатель здесь —
 /// чтобы данные были прочитаны и закреплены корпусом, а не выдумана проводка.
@@ -631,7 +631,7 @@ mod tests {
         assert_eq!(object.box_size, Some([0.064_186_3, 1.299_47, 2.049_88]));
     }
 
-    /// ⭐ Баг владельца #7 (2026-09-24): размещение — ДВЕРЬ, а не мебель. Все четыре
+    /// Баг владельца #7: размещение — ДВЕРЬ, а не мебель. Все четыре
     /// записи — дословно из корпуса: `edoor` h_house (обе руки), `door01` command
     /// (меш, без use), `Door_08` suburbia (меш, без use); бак и шкаф дверью не
     /// отвечают — их расширение запечатывает как раньше.
@@ -715,7 +715,7 @@ mod tests {
 
     #[test]
     fn a_containers_threshold_comes_from_its_storage_wisdom() {
-        // ⭐ KDR-76 (а) — china_town `Safe_06` дословно: use=uo_safe,
+        // (а) — china_town `Safe_06` дословно: use=uo_safe,
         // storage=wisdom(20), items(penta2_normal), weight(100), experience(100).
         let object = LevelObject::from_placement(&placement(&[
             ("Name", "Safe_06"),
@@ -821,7 +821,7 @@ mod tests {
         assert_eq!(object.box_size, None);
     }
 
-    /// ⭐ KDR-145: разрушение одноразово — гейт `byte(+400)` оригинала.
+    /// Разрушение одноразово — гейт `byte(+400)` оригинала.
     #[test]
     fn destruction_is_once_only() {
         let mut objects = LevelObjects {
@@ -897,7 +897,7 @@ mod tests {
         assert!(!objects.is_destroyed("bare"));
     }
 
-    /// ⭐ Волна 4: порог терминала читается из database wisdom(N) (тот же байт +0xb0,
+    /// Порог терминала читается из database wisdom(N) (тот же байт +0xb0,
     /// что у storage), и take_database потребляет спеку одноразово.
     #[test]
     fn a_terminals_threshold_comes_from_its_database_and_is_consumed_once() {
@@ -944,11 +944,9 @@ mod tests {
         assert_eq!(object.box_centre(), None);
     }
 
-    // -----------------------------------------------------------------------
     // W5d: sscene_obj.txt — whitelist «скриптовый use-объект уровня»
-    // -----------------------------------------------------------------------
 
-    /// ⭐ W5d: строки читаются парами (level, object), заголовок пропускается,
+    /// W5d: строки читаются парами (level, object), заголовок пропускается,
     /// совпадение — ТОЧНОЕ по обеим колонкам, как сравнение строк `sub_56CD00`.
     #[test]
     fn sscene_obj_pairs_match_exactly_on_both_columns() {
@@ -967,7 +965,7 @@ mod tests {
         assert!(!objects.is_scripted_use("level", "object"));
     }
 
-    /// ⭐ W5d: корпус-гейт на шипнутый файл -- 13 пар, и среди них ровно те связки,
+    /// W5d: корпус-гейт на шипнутый файл -- 13 пар, и среди них ровно те связки,
     /// чьи `on_use`-триггеры кампании запускают катсцены (`aqua` pc01--pc03 и
     /// супер-двери, `m_ship` console_02, `battlemasters_factory` du).
     #[test]

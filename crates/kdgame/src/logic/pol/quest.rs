@@ -1,6 +1,6 @@
 //! `PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.
 //!
-//! Recon: `docs/audit/recon-script-03-quests.md`. Plan tasks B1 and B3.
+//! Plan tasks B1 and B3.
 //!
 //! # The ten states
 //!
@@ -16,7 +16,7 @@
 //! `Passed`, `Failed` and `Completed` are terminal; `Destroyed` appears in no transition at all (the
 //! jump table at `0x625ED8` covers 0..=8) and nothing in the image was found to set it.
 //!
-//! # ⭐ The machine is a LOOP, not a step
+//! # The machine is a LOOP, not a step
 //!
 //! `[ПСК]` `Quest::recalc` = `sub_625E10`:
 //!
@@ -82,7 +82,7 @@ use super::task::{TaskNodeId, TaskState};
 
 /// The ten states of `PoL::Quest`, in the order the image's own name table holds them.
 ///
-/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: state идёт в сейв как есть
+/// `Serialize`/`Deserialize` — state идёт в сейв как есть
 /// (проект §2.1, поле `Quest.state`, ≙ `Quest+20` — «the number the original stores
 /// in `Quest+20` and serialises»).
 #[derive(
@@ -226,7 +226,7 @@ pub fn transition_hook(from: QuestState, to: QuestState) -> Option<QuestHook> {
 /// How many handler fields a quest has. ⚠️ Seven, not six — `on pre_success` is real.
 pub const QUEST_HOOKS: usize = 7;
 
-/// ⭐ **TD-Q02 (KDR-147).** Жетон завершения pre_success-акта. Оригинал ждёт `isFinished()`
+/// Жетон завершения pre_success-акта. Оригинал ждёт `isFinished()`
 /// КОНКРЕТНОГО обёрнутого акта (`sub_625B20` качает планировщик, пока тот сам не ответит
 /// «да»); в порту ожидающая сторона не владеет очередью, поэтому конкретность ожидания
 /// несёт этот общий флаг: обёртка [`super::act::PreSuccessMark`] взводит его из
@@ -287,7 +287,7 @@ pub struct QuestNode {
     pub acts: [Option<ActId>; QUEST_HOOKS],
     /// `+96` — "a short-circuit handler has run". The one thing that stops a double reward.
     pub short_circuit: bool,
-    /// ⭐ **KDR-104.** `+100` — номер рассылки разговора, в которой импульс «нашёл» последний раз
+    /// `+100` — номер рассылки разговора, в которой импульс «нашёл» последний раз
     /// прошёл. ≙ `Quest+100`: конструктор пишет `-1` (`[ДИЗ sub_6247C0: *(this+25) = -1]`), a
     /// `sub_625B20` при каждом импульсе переписывает его счётчиком рассылок
     /// (`if (byte[singleton+144]) *(this+100) = dword[singleton+148]`). `None` ≙ `-1`.
@@ -345,10 +345,10 @@ impl Registry {
             master: !disabled,
             ..QuestNode::default()
         };
-        // ⭐ **KDR-136/137-хвост** (живой прогон владельца 21.09, сдача `samlee___0`):
+        // **KDR-136/137-хвост** (живой прогон владельца 21.09, сдача `samlee___0`):
         // три задачи квеста строятся — и встают на шину — в ФИКСИРОВАННОМ порядке слотов
         // Start, End, Main, а не в порядке полей текста. Обход шины идёт в ОБРАТНОМ порядке
-        // подписки (KDR-123), и живой bring паркует обход на своей позиции — хвост
+        // подписки, и живой bring паркует обход на своей позиции — хвост
         // `sub_629330` после ответа «да» продолжает обход со СЛЕДУЮЩИХ подписчиков, где
         // обязана стоять `end_task`: главная задача к этому моменту решена, `recalcEnabled`
         // включил end, и его завершение тем же импульсом закрывает квест — реплика
@@ -411,7 +411,7 @@ impl Registry {
         if let Some(cond) = node.remind {
             self.subscribe_cond(cond, super::cond::Subscriber::QuestRemind(id));
         }
-        // ⭐ `on pre_success` subscribes to the sub-object a `BringTask` hands out through slot 8,
+        // `on pre_success` subscribes to the sub-object a `BringTask` hands out through slot 8,
         // not to the task itself (`sub_625B00`, and only when the pointer is non-null) — which is
         // why the field only ever appears on `bring(...)` quests. Nine live occurrences.
         self.set_quest_node(id, node);
@@ -596,7 +596,7 @@ impl Registry {
     /// Put one handler's act on the queue the scheduler drains. ≙ `Quest::runAct` (`sub_625870`) +
     /// `sub_5C2B60`.
     ///
-    /// ⭐ **KDR-91.** The original wraps the act twice on the way — in `QuestContextAct` when the
+    /// The original wraps the act twice on the way — in `QuestContextAct` when the
     /// report flag `sub_5CF9E0()+144` is set (the port has no context object, so that half never
     /// fires, as in `sub_625CF0`'s own gate), and ALWAYS in `QuestReportAct`. The second wrapper is
     /// the reward REPORTER: it opens a report on start, the `exp`/`money`/`give` leaves sum into
@@ -605,7 +605,7 @@ impl Registry {
     /// itself happens where this queue entry is drained — [`super::runtime::PolRuntime::pump`]
     /// recognises a hook by `trigger: None` and decorates it with [`super::act::ReportAct`].
     ///
-    /// ⭐ **TD-Q02:** `token` — жетон завершения, который `pump` повернёт в обёртку акта
+    /// `token` — жетон завершения, который `pump` повернёт в обёртку акта
     /// ([`super::act::PreSuccessMark`]); `None` у всех хуков, кроме `on pre_success`.
     fn quest_queue_act(&mut self, id: QuestId, hook: QuestHook, token: Option<PreSuccessToken>) {
         let Some(act) = self.quest(id).act(hook) else {
@@ -636,7 +636,7 @@ impl Registry {
     /// }
     /// ```
     ///
-    /// ⭐ The `else` branch is easy to miss and it is the whole reason a quest with no `task` closes
+    /// The `else` branch is easy to miss and it is the whole reason a quest with no `task` closes
     /// as soon as its `end_task` does.
     fn quest_recalc_enabled(&mut self, id: QuestId) {
         let node = self.quest(id).clone();
@@ -731,7 +731,7 @@ impl Registry {
     /// The `remind` condition published. ≙ `sub_625CD0`:
     /// `if (value && state(start) == Completed && state(task) == NotCompleted) onRemind()`.
     ///
-    /// ⭐ **KDR-104.** `sub_625CF0` then adds the talk gate:
+    /// `sub_625CF0` then adds the talk gate:
     /// `if (byte[singleton+144] != 0 && Quest+100 == dword[singleton+148]) return;` — «внутри
     /// этой же рассылки импульс „нашёл“ уже прошёл» (`sub_625B20` записал `Quest+100` ЭТОЙ
     /// рассылкой). Правило одного разговора: несём предмет — реплика pre_success и вопрос,
@@ -764,14 +764,14 @@ impl Registry {
     /// the BLOCKING half is what
     /// [`Registry::quest_pre_success_pending`] reports: the delivery seam waits for the queue to
     /// drain and then completes ITS OWN suspended task through
-    /// [`Registry::bring_resume_walk`] (⭐ TD-Q01: только свою — `629330` меняет поля
+    /// [`Registry::bring_resume_walk`] (только свою — `629330` меняет поля
     /// одного `this`, массового закрытия пары item/who у оригинала нет).
     ///
-    /// ⭐ **TD-Q02:** ожидание — ЖЕТОН конкретного акта, а не пустая очередь. Если у квеста
+    /// Ожидание — ЖЕТОН конкретного акта, а не пустая очередь. Если у квеста
     /// поля `on pre_success` нет (`runAct` не создал акт — `sub_625870` выходит, не поставив
     /// ничего), ждать нечего, и заявка в `pending` не попадает вовсе.
     ///
-    /// ⭐ **KDR-104:** the `Quest+100` recording that `sub_625B20` does before the act check lives
+    /// The `Quest+100` recording that `sub_625B20` does before the act check lives
     /// in [`Registry::note_bring_finder`] — in the port the finder half runs at talk time, at the
     /// walk position of the BringSignal subscriber (before the remind subscriber), which is what
     /// makes the recording able to suppress the remind of the SAME talk. This method keeps only
@@ -798,7 +798,7 @@ impl Registry {
     }
 
     /// The quests whose `on pre_success` has been queued and whose delivery must wait for it —
-    /// парой с жетоном завершения их актов (⭐ TD-Q02). Пусто значит: ждать нечего, все СВОИ
+    /// парой с жетоном завершения их актов. Пусто значит: ждать нечего, все СВОИ
     /// pre_success-акты завершились, — даже если в очереди ещё играет ЧУЖОЙ акт.
     ///
     /// The explicit form of the original's stack coroutine: nothing here re-enters the scheduler, so
@@ -813,7 +813,7 @@ impl Registry {
         self.quest_pre_success_pending.clear();
     }
 
-    /// ⭐ **TD-Q02.** Снять с ожидания тех, чей жетон взведён обёрткой акта: их pre_success
+    /// Снять с ожидания тех, чей жетон взведён обёрткой акта: их pre_success
     /// завершился, выдача может идти, пока остальные ещё ждут.
     pub fn quest_pre_success_retain_undone(&mut self) {
         self.quest_pre_success_pending

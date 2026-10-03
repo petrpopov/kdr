@@ -1,7 +1,7 @@
-//! ⭐ Задача E4: `Scripts/pol/random_phrases.txt` — болтовня NPC, которой отвечает тот, про кого
+//! Задача E4: `Scripts/pol/random_phrases.txt` — болтовня NPC, которой отвечает тот, про кого
 //! скрипт промолчал.
 //!
-//! Разведка: `docs/audit/recon-script-05-dialogs.md` §2.7. Контракт:
+//! Контракт:
 //! `docs/superpowers/specs/2026-08-19-script-engine-session-e-say.md`.
 //!
 //! # Что это на самом деле

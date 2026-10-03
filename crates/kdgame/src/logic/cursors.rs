@@ -2,7 +2,7 @@
 //! `~CursorDeviceImp` and the shipped `Scripts/Interface/Cursors.txt` that describes the twelve
 //! pictures themselves.
 //!
-//! Recon: `docs/audit/m8/recon-cursor-managers.md` §5. The split this module reproduces is the one
+//! The split this module reproduces is the one
 //! that surprised the recon: **there is no "draw the cursor" vtable slot.** A manager's `test`
 //! (slot 2) writes a *kind* and up to four coloured hint lines into the frame's `CursorDeviceImp`
 //! snapshot, and the picture is chosen and blitted by the snapshot's DESTRUCTOR (`sub_55F580`),
@@ -27,7 +27,7 @@
 //! **No frame animation.** One `.tga` per row, no frame counter and no timer anywhere in the
 //! 60-byte element (`sub_478430`), so a "cursor animation" would be an invention.
 //!
-//! # ⭐ 2026-08-13: the pictures WERE shipped, and this module is now wired
+//! # 2026-08-13: the pictures WERE shipped, and this module is now wired
 //!
 //! The recon's UNRESOLVED §11.1 («файлы не найдены») looked in the `kdr_pictures` overlay only.
 //! All eleven distinct `.tga` files sit in the `datavz` overlay, in
@@ -59,7 +59,7 @@ pub const PICTURE_PREFIX: &str = "pictures/interface/Cursors/";
 /// exactly twelve 60-byte elements. The shipped file has exactly twelve data rows.
 pub const PICTURES: usize = 12;
 
-/// ⭐ Цвет обычной строки подсказки курсора — `0x00FF00`.
+/// Цвет обычной строки подсказки курсора — `0x00FF00`.
 ///
 /// `[ДИЗ]` В `seg_00560000` (все тринадцать `test`) встречаются РОВНО два цвета: `65280` и
 /// [`HINT_REFUSAL`]. Отображаемое имя цели пишется этим, всегда и у всех семи менеджеров, которые
@@ -151,7 +151,7 @@ impl CursorKind {
     }
 }
 
-/// ⭐ `sub_55F580`'s own switch (`0x55F5CA`..`0x55F640`): cursor **kind** → row of `Cursors.txt`.
+/// `sub_55F580`'s own switch (`0x55F5CA`..`0x55F640`): cursor **kind** → row of `Cursors.txt`.
 ///
 /// Read off the jump table at `0x55F7AC` and the thirteen `mov dword ptr [ebp - 0x64], imm` arms
 /// it points at, then held to executed bytes by `oracle/gold/cursor_kind_image.tsv`.

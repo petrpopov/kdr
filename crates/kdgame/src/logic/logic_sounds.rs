@@ -1,4 +1,4 @@
-//! ⭐ **W1** (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`): cue-плеер
+//! **W1** (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`): cue-плеер
 //! UI-звуков ≙ `SndPlayerImp` `sub_558100` → `sub_558BF0(N)` → таблица cue→файл `dword_705DC8`.
 //!
 //! # Цепочка оригинала
@@ -212,7 +212,7 @@ impl LogicSounds {
     }
 }
 
-/// ⭐ Декоратор взятия ≙ `UsualSoundDecorator::Take` `sub_5B10B0` (`0x6979A4` слот 5):
+/// Декоратор взятия ≙ `UsualSoundDecorator::Take` `sub_5B10B0` (`0x6979A4` слот 5):
 /// сначала внутренний `Take` (порт — [`super::slot_drag::take`]), нулевой ответ — звук
 /// ПЕРЕПРЫГНУТЬ (`[ДИЗ 0x5B10C5..0x5B10CB]: call slot5; test bl,bl; je`); успех — звук пары
 /// `+8` СТРАТЕГИИ ИСТОЧНИКА. Деньги (`TakeOutcome::Money`) — тоже успех: у оригинала ветка
@@ -231,7 +231,7 @@ pub fn take_cue<'s>(
     }
 }
 
-/// ⭐ Декоратор укладки ≙ `UsualSoundDecorator` слот 7 = `sub_5B1840` (`0x6979A4`):
+/// Декоратор укладки ≙ `UsualSoundDecorator` слот 7 = `sub_5B1840` (`0x6979A4`):
 /// симметрично [`take_cue`] — сначала внутренний `Drop` (порт —
 /// [`super::slot_drag::drop_into`]), `== 0` → звук ПЕРЕПРЫГНУТЬ; успех — звук пары `+12`
 /// СТРАТЕГИИ ПРИЁМНИКА.
@@ -282,7 +282,7 @@ pub fn drop_cue<'s>(
     sounds.put_variant(&def)
 }
 
-/// ⭐ Сыграть cue по имени через мост — единая точка «таблица + мост + группа `logic_2d`».
+/// Сыграть cue по имени через мост — единая точка «таблица + мост + группа `logic_2d`».
 /// Нужна как свободная функция: половина сценовых мест вызова держит `self`, разобранный
 /// деструктурой на поля (`let Self { entities, sound, .. } = self`), и метод сцены там
 /// недоступен — а поля `sound`/`logic_sounds` доступны.

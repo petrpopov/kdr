@@ -1,7 +1,7 @@
 //! M8 / block 7 — the trading ECONOMY: what a trader stocks, what a thing is worth, and who is
 //! not allowed to stand behind the counter any more.
 //!
-//! Recon: `docs/audit/m8/recon-trade.md`. **The trading SCREEN is not here** — the widget pass is a
+//! **The trading SCREEN is not here** — the widget pass is a
 //! separate block, and this module deliberately stops at the arithmetic and the data.
 //!
 //! # The one formula the whole block hangs off
@@ -866,7 +866,7 @@ impl Purse {
         }
     }
 
-    /// ⭐ KDR-147 P9 волна 1: снять кошелёк в сериализуемый снимок — кусок `logic_money`
+    /// Снять кошелёк в сериализуемый снимок — кусок `logic_money`
     /// (`sub_52BAD0`): оба поля, `amount` «сырым» (без пересчёта
     /// [`Self::DISABLED_AMOUNT`]), переключатель рядом.
     #[must_use]
@@ -877,7 +877,7 @@ impl Purse {
         }
     }
 
-    /// ⭐ KDR-147 P9 волна 1: перезаписать кошелёк из сейва — тихая запись обоих полей,
+    /// Перезаписать кошелёк из сейва — тихая запись обоих полей,
     /// как кусок лоада оригинала.
     pub fn apply_saved(&mut self, saved: &crate::logic::saves::SavePurse) {
         self.amount = saved.amount;
@@ -964,7 +964,7 @@ pub fn sell_all(
     total
 }
 
-/// ⭐ Блок C: радиус `RadiusHeroScroller` — насколько близко к прилавку надо стоять, чтобы попасть
+/// Блок C: радиус `RadiusHeroScroller` — насколько близко к прилавку надо стоять, чтобы попасть
 /// в список бойцов экрана торговли.
 ///
 /// **[ДАН]** образ несёт `dword_710C18 = 1084227584 = 0x40A00000`, то есть ровно `5.0f`, и визитор
@@ -1669,9 +1669,7 @@ mod tests {
         assert_eq!(DeadTraders::TRADERS_SPAWN_KIND, 1024);
     }
 
-    // ---------------------------------------------------------------------------------------
-    // ⭐ Блок C: RadiusHeroScroller -- радиус 5.0 и листание бойцов экрана торговли.
-    // ---------------------------------------------------------------------------------------
+    // Блок C: RadiusHeroScroller -- радиус 5.0 и листание бойцов экрана торговли.
 
     /// Мутационный тест на само число: `dword_710C18` — это `0x40A00000`, и никакое другое.
     #[test]

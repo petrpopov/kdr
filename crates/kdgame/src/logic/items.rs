@@ -138,7 +138,7 @@ impl ItemCommon {
 
 /// A row of `weapons.txt`.
 ///
-/// ⭐ KDR-147 P9 волна 2: serde — встроенная пушка техники едет в сейве внутри
+/// Serde — встроенная пушка техники едет в сейве внутри
 /// `PopulationPlacement::tech_weapon` (проект `2026-09-20-saves-design.md` §2.3).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct WeaponInfo {

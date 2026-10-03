@@ -1,6 +1,6 @@
 //! The act scheduler: one queue of top-level acts, and only its HEAD runs.
 //!
-//! Recon: `docs/audit/recon-script-04-acts.md` §Q2. Spec §2.3, plan task A4.
+//! Spec §2.3, plan task A4.
 //!
 //! # The whole racer, `sub_5C27D0`
 //!
@@ -53,20 +53,19 @@ pub struct ActQueue {
     frame: u64,
     drained: u64,
     ticking: bool,
-    /// ⭐ **KDR-91.** The open reward reports, back = LAST — the port's stand-in for the
+    /// The open reward reports, back = LAST — the port's stand-in for the
     /// original's own global list `dword_7115C4` (a separate global, which is why it lives beside
     /// the queue rather than inside an act). Lent to the acts through [`ActCtx`] each tick; a
     /// report whose act never finishes (a level change mid-hand-in) stays here shadowed by the
     /// later ones, exactly as the original's unremoved node does.
     reports: Vec<super::report::QuestReport>,
-    /// ⭐ **E1.** Держал ли ПРОШЛЫЙ кадр очередь — то есть сидит ли голова внутри вызова, из
+    /// **E1.** Держал ли ПРОШЛЫЙ кадр очередь — то есть сидит ли голова внутри вызова, из
     /// которого оригинал не возвращается (модальное окно реплики). Пишется из
     /// [`ActCtx::is_held`](super::act::ActCtx::is_held).
     held: bool,
-    /// ⭐ **E1.** Сколько секунд прошло, пока очередь стояла. Это `now − this[+4]` оригинала: там
+    /// **E1.** Сколько секунд прошло, пока очередь стояла. Это `now − this[+4]` оригинала: там
     /// время «прошлого тика» ставится ДО `update`, поэтому весь показ окна попадает в `dt`
     /// СЛЕДУЮЩЕГО акта — и `wait(3)` сразу за репликой обнуляется, если игрок читал ≥ 3 с
-    /// (`docs/audit/recon-script-10-say-and-modality.md` §2.3).
     carry: f32,
 }
 
@@ -101,7 +100,7 @@ impl ActQueue {
             return;
         }
         self.ticking = true;
-        // ⭐ E1. Пока голова держит очередь (открыто окно реплики), кадр планировщика в оригинале
+        // E1. Пока голова держит очередь (открыто окно реплики), кадр планировщика в оригинале
         // ФИЗИЧЕСКИ не наступает: он весь сидит внутри одного `update`. Поэтому здесь не растут ни
         // номер кадра, ни часы, а `dt` уходит в [`Self::carry`] и достаётся следующему акту
         // целиком — это и есть съеденный `wait(3)` из §2.3 отчёта.
@@ -159,20 +158,20 @@ impl ActQueue {
             head.stop(&mut ctx);
         }
         self.queue.clear();
-        // ⭐ E1. Голова ушла вместе с очередью — держать больше некому, и накопленное ею время
+        // E1. Голова ушла вместе с очередью — держать больше некому, и накопленное ею время
         // некому отдать.
         self.held = false;
         self.carry = 0.0;
     }
 
-    /// ⭐ **E1.** Стоит ли очередь на модальном окне прямо сейчас — то самое «скрипт сидит внутри
+    /// **E1.** Стоит ли очередь на модальном окне прямо сейчас — то самое «скрипт сидит внутри
     /// одного `update`». Наблюдаемо снаружи, потому что от этого зависит вся картина кадра.
     #[must_use]
     pub fn is_held(&self) -> bool {
         self.held
     }
 
-    /// ⭐ **E1.** Сколько секунд накопилось, пока очередь стояла: столько получит `dt` первого же
+    /// **E1.** Сколько секунд накопилось, пока очередь стояла: столько получит `dt` первого же
     /// кадра после закрытия окна.
     #[must_use]
     pub fn carried_seconds(&self) -> f32 {
@@ -203,7 +202,7 @@ impl ActQueue {
         self.queue.front().is_some_and(|head| head.is_game_ending())
     }
 
-    /// ⭐ Волна 4-хвост: снять префикс `[0..mark)` с головы, ни разу не запустив его. Это
+    /// Снять префикс `[0..mark)` с головы, ни разу не запустив его. Это
     /// «чужие» акты — вставшие в очередь ДО сигнала ухода (хвост стартовой сцены, отложенный
     /// `inc(nturns)` закончившегося хода): флеш сигнала не имеет права их двигать, они
     /// доигрывают по кадру, как и без всякого флеша. Пара с [`Self::prepend`].
@@ -211,7 +210,7 @@ impl ActQueue {
         self.queue.drain(..mark.min(self.queue.len())).collect()
     }
 
-    /// ⭐ Волна 4-хвост: вернуть снятый [`Self::split_off_prefix`] префикс в голову в исходном
+    /// Вернуть снятый [`Self::split_off_prefix`] префикс в голову в исходном
     /// порядке — чужие акты встают ровно туда, где стояли.
     pub(crate) fn prepend(&mut self, prefix: VecDeque<Box<dyn Act>>) {
         for act in prefix.into_iter().rev() {

@@ -1,4 +1,4 @@
-//! M6.1: a body's live HP pool, and the ONE arithmetic rule the original applies to it --
+//! A body's live HP pool, and the ONE arithmetic rule the original applies to it --
 //! `sub_5142C0`, the ONLY writer of the live-HP dword (recon note `0x5142C0`, disassembled in
 //! full 2026-08-05, `status: understood`).
 //!
@@ -41,7 +41,7 @@
 //! # What this module does NOT do
 //!
 //! No regeneration -- the original has none (M6 recon fact, see `CLAUDE.md`'s M6 section: healing
-//! is `TreatmentManager`/`MedikitThing`-only, M6.7). No damage sources, no status effects, no
+//! is `TreatmentManager`/`MedikitThing`-only). No damage sources, no status effects, no
 //! `HumanDeathStrategy` dispatch, no message bus. This module is the balance and its one clamp
 //! rule; everything that decides WHEN to call [`Health::apply_delta`] and what to do once
 //! [`Health::is_dead`] answers `true` is a later task's job.

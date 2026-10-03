@@ -6,7 +6,7 @@
 //! `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §3.2 for the phase reset.
 //! Task C3 of `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`.
 //!
-//! # ⭐ There is no "level is available" flag. There is a list of FORBIDDEN levels
+//! # There is no "level is available" flag. There is a list of FORBIDDEN levels
 //!
 //! `[ПСК+ДИЗ]` `sub_549CF0` (slot 10, `SetLevelEnabled(name, enabled)`) erases every occurrence of
 //! `name` from a global `std::vector<std::string>` (`dword_70FD80` begin / `dword_70FD84` end /
@@ -97,7 +97,7 @@ pub struct Campaign {
     /// replayed on top of the freshly parsed table; keeping the log here is what makes that
     /// possible. Contract §4. The setter that fills it belongs to task C1 and the replay to C4.
     alignment_overrides: Vec<(String, String, Relation)>,
-    /// ⭐ Рантайм-контейнеры `EnemyDetector` (синглтон `dword_710E5C`, писатель `sub_575330`):
+    /// Рантайм-контейнеры `EnemyDetector` (синглтон `dword_710E5C`, писатель `sub_575330`):
     /// «убил члена фракции → вся фракция враг». У оригинала это СОСТОЯНИЕ ВТОРОГО синглтона
     /// рядом с менеджером фракций — переживает уровень и пишется в сейв отдельным куском
     /// `logic_enemy_detector`; порт держит его здесь по той же причине, что и overrides:
@@ -138,7 +138,7 @@ impl Campaign {
     /// [`crate::logic::pol::runtime::PolRuntime`] on the next fact, so there is no bus to raise it
     /// on yet. C4 owns that re-check.
     ///
-    /// ⭐ **Обиды забываются на этом событии.** Рассылка события 2 доходит до слота 1
+    /// **Обиды забываются на этом событии.** Рассылка события 2 доходит до слота 1
     /// `EnemyDetectionObserver`, чьё тело уведомления `sub_5752B0` стирает все контейнеры
     /// обид (`sub_575CD0`, ≙ [`RuntimeEnemies::clear`]): «убил члена фракции → фракция
     /// враг» держится до смены фазы/захода, а дальше опять правит статическая таблица.
@@ -326,7 +326,7 @@ impl Campaign {
             row.and_then(|entry| entry.exits[slot].clone())
                 .unwrap_or_else(|| NO_EXIT.to_owned())
         });
-        // ⭐ **Обиды забываются на построении уровня.** Слот 11 (`sub_54DD60`) рассылает
+        // **Обиды забываются на построении уровня.** Слот 11 (`sub_54DD60`) рассылает
         // событие 4 (`[ДИЗ 0x54E25B]`, стоит ДО события 1 `UsualLevelEnter` `0x54E274`),
         // и его тело уведомления `sub_5752B0` стирает все контейнеры обид (`sub_575CD0`,
         // ≙ [`RuntimeEnemies::clear`]): «следующее построение уровня прощает» — обида,
@@ -368,7 +368,7 @@ impl Campaign {
         &mut self.enemy_detector
     }
 
-    // -- сейв (KDR-147 P9 волна 1) -------------------------------------------
+    // сейв -------------------------------------------
 
     /// Снять кампанию в сериализуемый снимок [`crate::logic::saves::SaveCampaign`] —
     /// кусок `logic_spawner` (слот 1 `sub_54AE70`) + отношения менеджера фракций.
@@ -445,9 +445,7 @@ impl Campaign {
     }
 }
 
-// ---------------------------------------------------------------------------
 // the singleton
-// ---------------------------------------------------------------------------
 
 thread_local! {
     /// ≙ `dword_70FD74` plus the three globals beside it. Per THREAD rather than per process for
@@ -670,7 +668,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         assert!(Campaign::new().enemy_detector().is_empty());
     }
 
-    /// ⭐ Обиды забываются на спавнер-событиях: построение уровня (слот 11 `sub_54DD60`
+    /// Обиды забываются на спавнер-событиях: построение уровня (слот 11 `sub_54DD60`
     /// → событие 4) и `SetPhase` (слот 3 `sub_54BFD0` → событие 2) доходят до тела
     /// уведомления `sub_5752B0` и стирают контейнеры (`sub_575CD0`). Смысл: «убил члена
     /// фракции → фракция враг ДО КОНЦА ЗАХОДА НА КАРТУ/ФАЗУ».

@@ -20,19 +20,19 @@
 //! | [`act`] | the ten-slot act interface, `&`/`\|`, `sscene`, and a stub per verb | `PoL::*Act`, ~40 classes |
 //! | [`act_world`] | what `exp`/`give`/`money`/`alignment` do TO the level | `PoL::GiveExpAct` &co. |
 //! | [`act_entity`] | what `spawnz`/`disappear`/`destruct`/`open`/`close`/`*_hero` do to the level | `PoL::{Spawn,Disappear,Destruct,Door,Hero}Act` |
-//! | [`act_move`] | ⭐ the six walking verbs — the first LASTING verb whose end the world decides | `PoL::MovePersonAct`, `0x633810`/`0x633AB0` |
-//! | [`act_say`] | ⭐ `say` — the one act that WAITS for the player, and freezes the whole queue while it does | `PoL::SayAct`, `0x62FCD0` |
+//! | [`act_move`] | the six walking verbs — the first LASTING verb whose end the world decides | `PoL::MovePersonAct`, `0x633810`/`0x633AB0` |
+//! | [`act_say`] | `say` — the one act that WAITS for the player, and freezes the whole queue while it does | `PoL::SayAct`, `0x62FCD0` |
 //! | [`act_campaign`] | the six campaign verbs: `enable_level`/`disable_level`, `phase`, `level`, `movie`, `wingame`/`loosegame` | wrappers over the spawner's slots 3/7/8/10 |
 //! | [`sched`] | the queue of top-level acts; only its head runs | `sub_5C27D0`, singleton `dword_7112C0` |
 //! | [`registry`] | one namespace for the campaign, name resolution as a phase | `dword_711328` |
 //! | [`cond`], [`counter`], [`signal`] | the subscription graph and its leaves | `PoL::Condition` &co. |
 //! | [`act_cam`] | what `camfocus`/`camfollow` do to the CAMERA | `PoL::{CameraFocus,CamFollow}Act` |
-//! | [`death_place`] | ⭐ where each named body died — what `camfocus`'s second resolution step reads | `PoL::TaskDatabase + 0x3C` |
+//! | [`death_place`] | where each named body died — what `camfocus`'s second resolution step reads | `PoL::TaskDatabase + 0x3C` |
 //! | [`journal`] | the quest log `addrec`/`eraserec` write | `DiaryManagerImp`, `sub_5CB7C0` |
 //! | [`quest`] | the ten-state machine, its five handler edges and `qsend` | `PoL::Quest`, `sub_625E10` |
 //! | [`task`] | the completion criteria a quest is built out of | `PoL::Task` + 5 subclasses |
-//! | [`runtime`] | ⭐ **the seam into the running game** — load, tick, signals | `sub_5C8420` |
-//! | [`world`] | ⭐ **the seam into the LEVEL** — what an act may touch, handed down to the act body | the globals `sub_5C6A50`, `dword_70FD74`, `sub_576080`, `sub_5CA090`, `dword_70D3F4` |
+//! | [`runtime`] | **the seam into the running game** — load, tick, signals | `sub_5C8420` |
+//! | [`world`] | **the seam into the LEVEL** — what an act may touch, handed down to the act body | the globals `sub_5C6A50`, `dword_70FD74`, `sub_576080`, `sub_5CA090`, `dword_70D3F4` |
 //!
 //! Everything else the milestone needs — the journal, the real acts — is a separate session and
 //! will arrive as separate submodules here.
@@ -52,7 +52,7 @@
 //! namespace, and resolves cross-file references in a separate pass afterwards. Nothing is re-read
 //! per level or on "new game". That is [`runtime`], task A5 — deliberately a task of its own,
 //! because three green merges once produced a silent loading screen for exactly the reason that the
-//! wiring lay BETWEEN the tasks. ⭐ Read [`runtime`]'s own doc before touching the load order: a
+//! wiring lay BETWEEN the tasks. Read [`runtime`]'s own doc before touching the load order: a
 //! condition that is already true when the graph is built never fires, so the scripts have to be
 //! parsed BEFORE the game announces a level, and no automatic check can see it if they are not.
 

@@ -1,4 +1,4 @@
-//! M6.8: what a body's worn equipment adds to its stats -- the SECOND summand of every resistance
+//! What a body's worn equipment adds to its stats -- the SECOND summand of every resistance
 //! and stat the original reads.
 //!
 //! # Why this is combat maths, not inventory decoration
@@ -50,12 +50,12 @@
 
 use super::items::EquipmentInfo;
 
-/// ⭐ **KDR-147 (волна 4) ≙ переключатель `sub_516CD0`** (`0x516CD0`) — живой канал `A`
+/// **≙ переключатель `sub_516CD0`** (`0x516CD0`) — живой канал `A`
 /// персонажа (`H[19]`, действующие параметры), в который пишет тип эффекта импланта.
 /// Соответствие «spellинг `equipment.txt::basic_effect_type` → тип → канал» снято
 /// дизассемблированием писателя (`0x51706B..0x51709E`, байтовые смещения
 /// `68,48,4C,54,58,50,5C,60,64` hex) и контрактом §1
-/// (docs/audit/2026-09-11-recon-contracts.md): 0 = `A.float[26]` зрение, 1 = `A[18]`
+/// 0 = `A.float[26]` зрение, 1 = `A[18]`
 /// интеллект, 2 = `A[19]` регенерация, 3 = `A[21]` сила, 4 = `A[22]` реакция, 5 = `A[20]`
 /// точность, 6/7/8 = `A[23..25]` сопротивления shock/flame/electric.
 ///

@@ -28,7 +28,7 @@
 //! ever performed on this field is the threshold compare above; the wave search itself
 //! (`sub_55A080`) advances every step by a flat `nd = dist + 1`, unconditionally. Whatever gradient
 //! the level editor recorded, the shipped engine throws away at runtime. A future pathfinder
-//! (M5.2) must reproduce that — a graded cost would "fix" data the original never honoured, and
+//! must reproduce that — a graded cost would "fix" data the original never honoured, and
 //! would silently diverge from every faithful replay this port is trying to build. If a future
 //! session is tempted to add `edge_cost()` for a "smarter" pathfinder, this paragraph is why not to.
 //!
@@ -88,7 +88,7 @@
 //! `wx = -0.5` jumps the answer a whole column, something no `0.02` step anywhere inside the domain
 //! ever does). Harmless today — every shipped grid's coordinates are `>= 0`, and
 //! [`Grid::world_to_hex`] returns `None` for anything outside the grid's own bounds regardless — but
-//! [`world_to_hex_coords`] is public and "raw", and a future mouse-picking caller (M5.4) WILL hand it
+//! [`world_to_hex_coords`] is public and "raw", and a future mouse-picking caller WILL hand it
 //! points that miss the map. Callers outside the documented domain get an answer, just not
 //! necessarily the right one.
 use super::grid::{Grid, Hex, EDGES};
@@ -241,7 +241,7 @@ pub fn footprint(x: usize, y: usize, rings: usize) -> Vec<(usize, usize)> {
     cells
 }
 
-/// ⭐ **`N2`: НЕ то же самое, что [`footprint`]** — оболочка, которую перебирает `sub_55C0D0`,
+/// **`N2`: НЕ то же самое, что [`footprint`]** — оболочка, которую перебирает `sub_55C0D0`,
 /// собирая свободные клетки вокруг тела.
 ///
 /// `[ДИЗ 0x55C130..0x55C1AB]` развилка там своя, по тому же полю прототипа `+0x30`, но ветки
@@ -476,9 +476,7 @@ mod tests {
         }
     }
 
-    // -----------------------------------------------------------------------------------------
     // direction table
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn even_row_neighbour_offsets_match_the_spec_table() {
@@ -500,9 +498,7 @@ mod tests {
         assert_eq!(neighbour(5, 5, 5), Some((6, 4)));
     }
 
-    // -----------------------------------------------------------------------------------------
     // M10: the occupancy footprint (`sub_55B580` / `sub_55C680` / `sub_55C730`)
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn a_footprint_is_one_seven_or_nineteen_cells() {
@@ -623,9 +619,7 @@ mod tests {
         assert_eq!(neighbour(5, 4, 7), neighbour(5, 4, 1));
     }
 
-    // -----------------------------------------------------------------------------------------
     // thresholds
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn zero_cost_is_passable_and_a_hundred_is_a_wall() {
@@ -669,9 +663,7 @@ mod tests {
         assert!(edge_passable(&hex([49; EDGES]), 0));
     }
 
-    // -----------------------------------------------------------------------------------------
     // hex <-> world
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn hex_to_world_matches_the_even_and_odd_row_shift() {
@@ -725,9 +717,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // Grid::index / Grid::coords / Grid::hex (x-major layout)
-    // -----------------------------------------------------------------------------------------
 
     fn synthetic_grid(width: usize, height: usize) -> Grid {
         let mut hexes = Vec::with_capacity(width * height);
@@ -779,9 +769,7 @@ mod tests {
         assert_eq!(grid.world_to_hex(1000.0, 1000.0), None);
     }
 
-    // -----------------------------------------------------------------------------------------
     // seal_solid_hexes
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn sealing_blocks_the_neighbours_entrance_but_not_their_other_edges() {
@@ -860,9 +848,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // SealedGrid
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn sealed_grid_applies_the_same_seal_as_the_free_function() {

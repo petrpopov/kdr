@@ -191,7 +191,7 @@ pub struct FiredAct {
     /// lookup.
     pub name: String,
     pub act: Option<ActId>,
-    /// ⭐ **TD-Q02 (KDR-147).** Жетон завершения pre_success-акта: планировщик взводит его
+    /// Жетон завершения pre_success-акта: планировщик взводит его
     /// обёрткой [`super::act::PreSuccessMark`] в кадр, когда акт реально завершился, а
     /// [`super::runtime::PolRuntime::drain_pre_success`] снимает ожидание по взведённым
     /// жетонам — не по пустой очереди. `None` у всех остальных хуков и триггеров.
@@ -334,11 +334,11 @@ enum Body {
 pub struct Registry {
     pub(super) conditions: Vec<CondNode>,
     pub(super) counters: Vec<CounterNode>,
-    /// ⭐ KDR-147 P9 волна 1: `pub(super)` для сейва — `Trigger.fired` перезаписывается
+    /// `pub(super)` для сейва — `Trigger.fired` перезаписывается
     /// тихо, без нотификации (проект §2.1, §3.5: поимённо, по `name`).
     pub(super) triggers: Vec<TriggerNode>,
     acts: Vec<ActBody>,
-    /// ⭐ KDR-147 P9 волна 1: `pub(super)` для сейва — узлы квестов читаются поиндексно
+    /// `pub(super)` для сейва — узлы квестов читаются поиндексно
     /// (проект §2.1: порядок узлов детерминирован `RegistryBuilder::build`).
     pub(super) quests: Vec<QuestSlot>,
     tasks: Vec<TaskSlot>,
@@ -357,10 +357,10 @@ pub struct Registry {
 
     /// Every live task object. ≙ the `PoL::Task` instances the quests own; see [`super::task`].
     pub(super) task_nodes: Vec<TaskNode>,
-    /// ⭐ N5: give-tract claims the task walk stopped on, awaiting the world's half. See
+    /// N5: give-tract claims the task walk stopped on, awaiting the world's half. See
     /// [`super::task::Registry::take_bring_claims`].
     pub(super) bring_claims: Vec<BringClaim>,
-    /// ⭐ N5: the claim the walk is suspended on — the listeners after it wait for the delivery's
+    /// N5: the claim the walk is suspended on — the listeners after it wait for the delivery's
     /// answer, exactly as the original's notify walk waits inside the modal give-question. See
     /// [`super::task::Registry::bring_resume_walk`].
     pub(super) bring_suspended: Option<SuspendedBring>,
@@ -370,10 +370,10 @@ pub struct Registry {
     pub(super) quest_dirty: Vec<QuestId>,
     pub(super) quest_draining: bool,
     /// Quests whose `on pre_success` is queued and whose delivery is meant to wait for it —
-    /// парой с ЖЕТОНОМ завершения их актов (⭐ TD-Q02): ожидание кончается взведённым
+    /// парой с ЖЕТОНОМ завершения их актов: ожидание кончается взведённым
     /// жетоном СВОЕГО акта, а не пустой очереди.
     pub(super) quest_pre_success_pending: Vec<(QuestId, super::quest::PreSuccessToken)>,
-    /// ⭐ **KDR-104.** The talk context, ≙ the pair `TaskDatabase+144` (a raise is walking its
+    /// The talk context, ≙ the pair `TaskDatabase+144` (a raise is walking its
     /// subscribers) / `+148` (the raise counter) of the one singleton `dword_7112C0` == `sub_5CF9E0()`:
     /// `sub_5D04B0` sets `+144 = 1` and increments `+148` before the walk and clears `+144` after;
     /// `sub_625B20` records the counter into `Quest+100` under the flag, `sub_625CF0` compares.
@@ -385,10 +385,10 @@ pub struct Registry {
     quest_pred_leaves: BTreeMap<String, Vec<CondId>>,
     /// `completed(<taskExpr>)` / `notcompleted(...)` / `failed(...)` nodes, by the task object
     /// they watch (arena index). ≙ `TaskCondition`'s own subscription (`62D5D0` через `625610`):
-    /// задача опубликовала состояние — её условия пересчитаны (`62D840`). ⭐ TD-Q05a.
+    /// задача опубликовала состояние — её условия пересчитаны (`62D840`). TD-Q05a.
     pub(super) task_pred_leaves: BTreeMap<u32, Vec<CondId>>,
 
-    /// ⭐ KDR-123: the bus, in subscription order — every signal-driven leaf the scripts built,
+    /// The bus, in subscription order — every signal-driven leaf the scripts built,
     /// conditions and tasks alike, in the order their constructors ran. The walk goes over the
     /// REVERSED list: the original's multimap inserts each new equal key before the lower bound
     /// ([ДИЗ] `sub_5CF650`), so the newest subscriber is dispatched first. See
@@ -399,7 +399,7 @@ pub struct Registry {
     hero_leaves: Vec<CondId>,
     alive_leaves: Vec<CondId>,
 
-    /// ⭐ KDR-147 P9 волна 1: зеркала мира (`level/phase/episode/heroes/corpses`) —
+    /// Зеркала мира (`level/phase/episode/heroes/corpses`) —
     /// `pub(super)` для сейва (проект §2.1 «убитые/живые — целиком»). Лоад пишет их
     /// НАПРЯМУЮ, без `set_context`/`set_hero`/`set_alive`: тихо, чтобы восстановление
     /// состояния не переигрывало триггеры и не просыпало граф (стрiggers с `fired`
@@ -482,7 +482,7 @@ impl RegistryBuilder {
         }
         registry.resolve_act_refs();
         registry.cond_init_all();
-        // ⭐ The quests come LAST and they have to: `Quest::reset` reads its `depends_on`
+        // The quests come LAST and they have to: `Quest::reset` reads its `depends_on`
         // condition's raw value (`sub_625F00`: `enabled = *(cond+17)`), and that value only exists
         // once the whole graph has been settled once, quietly, by `cond_init_all`.
         registry.quest_reset_all();
@@ -1094,7 +1094,7 @@ impl Registry {
                 .entry(quest.to_ascii_lowercase())
                 .or_default()
                 .push(id),
-            // ⭐ TD-Q05a: индекс условий по объекту задачи, который они держат.
+            // Индекс условий по объекту задачи, который они держат.
             CondKind::Task {
                 node: Some(node), ..
             } => self.task_pred_leaves.entry(node.0).or_default().push(id),
@@ -1178,7 +1178,7 @@ impl Registry {
         }
     }
 
-    /// A task predicate node. ⭐ TD-Q05a (`62D5D0`): условие строит и держит НАСТОЯЩИЙ объект
+    /// A task predicate node. TD-Q05a (`62D5D0`): условие строит и держит НАСТОЯЩИЙ объект
     /// задачи — тем же [`Self::build_task`], что `task :` поля квестов. Без него
     /// `completed/notcompleted(...)` навсегда false, и живые триггеры (`we_wiiiiin`, вербовка
     /// Тони, интервалы транспорта) стоят на мёртвом предикате.
@@ -1318,7 +1318,7 @@ fn signal(kind: SignalKind, key: String, who: Option<String>) -> CondKind {
     CondKind::Signal(SignalSpec { kind, key, who })
 }
 
-/// A task predicate node. ⭐ TD-Q05a (`62D5D0`): условие строит и держит НАСТОЯЩИЙ объект
+/// A task predicate node. TD-Q05a (`62D5D0`): условие строит и держит НАСТОЯЩИЙ объект
 /// задачи — тем же [`Self::build_task`], что `task :` поля квестов. Без него
 /// `completed/notcompleted(...)` навсегда false, и живые триггеры (`we_wiiiiin`, вербовка
 /// Тони, интервалы транспорта) стоят на мёртвом предикате.

@@ -171,7 +171,7 @@ pub const fn anim_action(code: u32) -> Option<Action> {
     }
 }
 
-/// ⭐ `R4d`: движение №3 — строка `Death`. `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели человека
+/// `R4d`: движение №3 — строка `Death`. `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели человека
 /// (`sub_582180`) последним делом перед ответом `1` играет именно его: `push 3` в тот же
 /// переводчик кодов, чью таблицу разбирает [`anim_action`]. Зовёт
 /// `crate::level::scene::GameScene::lay_corpse`.
@@ -291,7 +291,7 @@ pub struct PendingHit {
     /// such a record carries is UNRESOLVED -- see `oracle/KNOWN_DIVERGENCES.md` -- so this port
     /// lands the bullet and applies nothing, rather than inventing an outcome.
     pub target: Option<usize>,
-    /// ⭐ KDR-145: точка, куда пуля летит, — мировые координаты прилёта. У выстрела в точку
+    /// Точка, куда пуля летит, — мировые координаты прилёта. У выстрела в точку
     /// это сама точка прицела (`sub_5BA230` трассирует до неё), у выстрела по телу — точка
     /// прицела тела на момент спуска. Читает только прилёт без цели
     /// ([`crate::level::scene::GameScene::apply_bullet_arrival`]): у оригинала исход
@@ -319,12 +319,12 @@ pub struct ShootManager {
     pub interrupted: bool,
     /// `mgr+96`: the doubly linked list of records in flight.
     pub in_flight: Vec<PendingHit>,
-    /// ⭐ P7 (KDR-147) ≙ счётчик записей, который `sub_5BA230` увеличивает на каждой пуле и чей
+    /// P7 ≙ счётчик записей, который `sub_5BA230` увеличивает на каждой пуле и чей
     /// тест `== 1` (`[ДИЗ 0x5BA342 cmp [edi+0x38], 1]`) разводит ветви ПЕРВОЙ и последующих пуль
     /// очереди. «Устойчивый» — в отличие от `in_flight.is_empty()`, которым порт ошибочно мерил
     /// «первую»: насос (`pump`) удаляет прилетевшие записи, и после прилёта первой пули очередь
     /// снова выглядела пустой — следующая пуля заново проходила first-ветку подбора отклонения
-    /// (KDR-28), повторяя случайный подбор направления и расход RNG. Клиренс — при завершении
+    /// повторяя случайный подбор направления и расход RNG. Клиренс — при завершении
     /// очереди ([`ShootActivity::step`]'s `Firing` → `Returning`), плюс свежий менеджер каждой
     /// новой очереди начинается с нуля по построению.
     pub bullets_fired: u32,
@@ -349,7 +349,7 @@ impl ShootManager {
         true
     }
 
-    /// ⭐ P7 (KDR-147): `sub_5BA230`'s own counter increment — the ordinal of the bullet being
+    /// P7: `sub_5BA230`'s own counter increment — the ordinal of the bullet being
     /// recorded, `1` for the first of the queue. This is the test `[ДИЗ 0x5BA342]` makes against
     /// `1` to split the first-bullet branch off, and it counts RECORDS, not records still in the
     /// air: a burst whose first bullet has already landed keeps counting up instead of starting
@@ -587,7 +587,7 @@ impl ShootActivity {
                 self.flags |= FLAG_ENTERED_FIRING;
                 if self.manager.queue_spent() {
                     self.state = ShootState::Returning;
-                    // ⭐ P7 (KDR-147): клиренс счётчика записей при завершении очереди — новая
+                    // P7: клиренс счётчика записей при завершении очереди — новая
                     // очередь начинается с чистым `[edi+0x38]` (и так происходит по построению:
                     // `sub_5AE2E0` строит свежий менеджер на каждое нажатие).
                     self.manager.bullets_fired = 0;
@@ -1029,7 +1029,7 @@ mod tests {
         assert_eq!(RETURN_TOLERANCE.to_bits(), 0x3E4C_CCCD);
     }
 
-    /// ⭐ P7 (KDR-147), приёмка «(а)» на уровне состояния: счётчик записей (`sub_5BA230`'s
+    /// P7, приёмка «(а)» на уровне состояния: счётчик записей (`sub_5BA230`'s
     /// `[edi+0x38]`) переживает удаление прилетевших пуль и чистится при завершении очереди.
     /// Прежний `in_flight.is_empty()` после прилёта первой пули снова называл вторую «первой».
     #[test]

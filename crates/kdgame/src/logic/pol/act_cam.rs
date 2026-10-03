@@ -1,6 +1,6 @@
 //! Task D2: the two verbs that move the CAMERA — `camfocus(X)` and `camfollow(X)`.
 //!
-//! Recon: `docs/audit/recon-script-04-acts.md` §Q9. Seam contract:
+//! Seam contract:
 //! `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`.
 //!
 //! | verb | class | `start` | `update` | shape |
@@ -35,7 +35,7 @@
 //! wait for it: it counts its own half second off the level clock. That one-tenth of overlap is the
 //! original's, not a port artefact.
 //!
-//! # ⭐ The miss branch, and why it could not be written before this task
+//! # The miss branch, and why it could not be written before this task
 //!
 //! `[ДИЗ]` `0x633E20`'s two tails. Target found:
 //!
@@ -66,7 +66,7 @@
 //!
 //! 1. **A body** — `sub_5C6A50(name)` on the entity registry, then `sub_546990` for its position.
 //! 2. **A death place** — `sub_5C6A10(name)`, which is `sub_5CF450` over the map at
-//!    `PoL::TaskDatabase + 0x3C`. ⭐ That map is filled by ONE writer, the death emitter: see
+//!    `PoL::TaskDatabase + 0x3C`. That map is filled by ONE writer, the death emitter: see
 //!    [`super::death_place`], which closes the «источник данных не найден» of
 //!    `docs/audit/recon-script-04-acts.md` §5 item 7. `camfocus(motty)` after `motty` is dead flies
 //!    to the spot he fell on, and that is what step 2 is for — step 1 no longer has him.
@@ -100,7 +100,7 @@ fn subject(args: &[Arg]) -> Option<&str> {
         .filter(|name| !name.is_empty())
 }
 
-/// ⭐ `PoL::CameraFocusAct::start` `0x633E20` — resolve the target three ways, and on a hit ask the
+/// `PoL::CameraFocusAct::start` `0x633E20` — resolve the target three ways, and on a hit ask the
 /// camera to fly there over [`super::act::CAMFOCUS_SECONDS`].
 ///
 /// Answers **whether the target was found**, which is the one bit
@@ -177,7 +177,7 @@ pub fn follow_start(args: &[Arg], ctx: &mut ActCtx<'_>) -> bool {
 /// `attached` is what [`follow_start`] answered; the original's own guard is the stored pointer
 /// (`if (*(this + 24) != nullptr)`), and this is the same test spelled with the name.
 ///
-/// ⭐ **The smoothing constant equals the interval between calls** (0.2 both ways), which is what
+/// **The smoothing constant equals the interval between calls** (0.2 both ways), which is what
 /// makes the follow continuous rather than a series of jerks: each new flight is keyed at the pose
 /// the camera has right now ([`crate::level::camera::Camera::fly_to`]), so it replaces the previous
 /// one mid-air instead of restarting it. The same coincidence already drives

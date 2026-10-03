@@ -1,4 +1,4 @@
-//! M7.1: the turn driver in the original's own shape -- a SEVEN-slot ring of side players ticked
+//! The turn driver in the original's own shape -- a SEVEN-slot ring of side players ticked
 //! EVERY FRAME, `sub_557150`.
 //!
 //! [`super::turn`]'s [`super::turn::TurnManager`] models turn passing as a discrete request ("pass
@@ -97,7 +97,7 @@ pub trait SidePlayer: std::fmt::Debug {
     /// which call. The default is to ignore the command -- only a human-driven side has a button.
     fn end_turn(&mut self) {}
 
-    /// ⭐ **`R4a2b`: тело с этим номером уничтожено — забыть о нём всё.**
+    /// **`R4a2b`: тело с этим номером уничтожено — забыть о нём всё.**
     ///
     /// `[ДИЗ 0x51F5C2..0x51F5CD]` удаление из реестра обнуляет слот и зовёт удаляющий деструктор,
     /// а `[ДИЗ 0x516EB7..0x516ECC]` отдаёт освободившийся номер следующему созданному телу. У
@@ -107,7 +107,7 @@ pub trait SidePlayer: std::fmt::Debug {
     /// Умолчание — ничего не делать: человеческая сторона состояния по телам не держит вовсе.
     fn forget_body(&mut self, _body: usize) {}
 
-    /// ⭐ `R4a2b` test seam: номера тел, за которыми эта сторона ещё держит лист дерева. Пусто у
+    /// `R4a2b` test seam: номера тел, за которыми эта сторона ещё держит лист дерева. Пусто у
     /// человеческой стороны — ей помнить нечего.
     fn bodies_with_nodes(&self) -> Vec<usize> {
         Vec::new()
@@ -155,7 +155,7 @@ impl SidePlayer for HumanPlayer {
 /// A side driven by the computer -- the original's `ComputerPlayer` (vtable `0x693190`) and its two
 /// concrete sides, `EnemyPlayer` (`0x6931E0`) and `CivilianPlayer` (`0x6931B0`).
 ///
-/// M7.2: this now holds the behaviour tree. `sub_557040` makes a computer side's turn exactly one
+/// This now holds the behaviour tree. `sub_557040` makes a computer side's turn exactly one
 /// tick of its tree root, and that is [`AiSide::tick`] here; the fraction it returns is the
 /// progress-bar numerator ([`SidePlayer::progress`]).
 ///
@@ -199,7 +199,7 @@ impl SidePlayer for ComputerPlayer {
             return;
         };
         let ticked = self.ai.tick(world);
-        // M7.6: one census line per turn, on the FIRST frame -- that is the frame every body is
+        // One census line per turn, on the FIRST frame -- that is the frame every body is
         // still holding the turn, so the counts describe the whole side. A live run showed a side
         // of 21 firing twice and the log said nothing about the other 19.
         if self.progress < 0.0 {
@@ -217,7 +217,7 @@ impl SidePlayer for ComputerPlayer {
         }
         self.progress = ticked.fraction;
         if ticked.exhausted {
-            // M8.3: name the bodies that never finished. The budget's own message used to say "this
+            // Name the bodies that never finished. The budget's own message used to say "this
             // is a bug" without saying whose, which cost a live run's worth of guessing.
             let holding = self.ai.still_holding();
             eprintln!(
@@ -298,7 +298,7 @@ impl TurnRing {
         self.current
     }
 
-    /// ⭐ KDR-147 P9 волна 2: чья очередь — единственное живое состояние кольца, которое
+    /// Чья очередь — единственное живое состояние кольца, которое
     /// уходит в сейв (кусок `logic_players`, проект `docs/superpowers/specs/2026-09-20-saves-design.md`
     /// §2.2: сидящие стороны пересобираются входом на уровень, `current` — нет). Шов восстановления
     /// [`crate::level::scene::GameScene::apply_loaded`]: значение из [`super::saves::SaveData`],
@@ -330,7 +330,7 @@ impl TurnRing {
         }
     }
 
-    /// ⭐ **`R4a2b`: номер слота реестра освободился — сказать об этом КАЖДОЙ стороне.**
+    /// **`R4a2b`: номер слота реестра освободился — сказать об этом КАЖДОЙ стороне.**
     ///
     /// Всем семи, а не той, чьё тело ушло: [`SidePlayer::side_code`] у порта отвечает за сторону,
     /// а к какой стороне тело было приписано, здесь уже не спросить — тела нет. Зато дверь
@@ -343,7 +343,7 @@ impl TurnRing {
         }
     }
 
-    /// ⭐ `R4a2b`: за какие номера тел стороны ещё держат листья дерева — шов для проверки.
+    /// `R4a2b`: за какие номера тел стороны ещё держат листья дерева — шов для проверки.
     ///
     /// Наружу иначе не видно ничего: [`ComputerPlayer::ai`] отдаёт дерево, но добраться до него
     /// через `dyn SidePlayer` нельзя, а именно унаследованный лист и есть то, что чинит `R4a2b`.

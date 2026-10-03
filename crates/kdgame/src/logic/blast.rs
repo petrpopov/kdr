@@ -1,4 +1,4 @@
-//! M7.0c: a thrown grenade and the blast it delivers TO LIVING BODIES.
+//! c: a thrown grenade and the blast it delivers TO LIVING BODIES.
 //!
 //! The arithmetic already exists and is not re-implemented here; this module is the wiring, the
 //! same way [`super::attack`] is the wiring for a shot:

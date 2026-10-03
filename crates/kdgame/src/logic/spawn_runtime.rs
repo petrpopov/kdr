@@ -74,7 +74,6 @@
 //! Consequence for the port, and the reason this exists: until 2026-08-08 [`populate_into`] took
 //! `quantity` literally, which put **25 % more enemies on the map than the original at the shipped
 //! default difficulty, and 2.5x more than it puts on the easiest one**. Recon:
-//! `docs/audit/recon-respawn-difficulty.md`.
 //!
 //! # Equipment column mapping
 //!
@@ -227,7 +226,7 @@ pub struct Population {
     /// A trader whose column `traders.txt` does not carry gets no entry at all — see
     /// [`populate_into_with_difficulty`].
     pub trader_stock: BTreeMap<usize, Vec<StockEntry>>,
-    /// ⭐ `R3`: общий список сущностей этого прохода — каждое посаженное тело записью реестра.
+    /// `R3`: общий список сущностей этого прохода — каждое посаженное тело записью реестра.
     ///
     /// `[ДАН, граф вызовов]` у оригинала `sub_516E90` (регистрация) зовут ровно три функции, и
     /// это последний вызов в каждой: `sub_514E90` (человек), `sub_5156A0` (торговец),
@@ -243,7 +242,7 @@ pub struct Population {
     pub registry: Registry<usize>,
 }
 
-/// ⭐ **`R5b`: СТОРОНА, которую тело получает при расстановке** — младший байт слова записи.
+/// **`R5b`: СТОРОНА, которую тело получает при расстановке** — младший байт слова записи.
 ///
 /// `[ДИЗ]` единственный писатель этого байта у оригинала — `sub_51FDF0` («стереть весь младший
 /// байт и записать новый», разбор инструкций — у [`registry::EntityWord::with_team`]). Прямых
@@ -293,7 +292,7 @@ pub fn team_byte_for(section: Section, team: &str) -> u8 {
 /// `sub_511D30` → `0x400` (торговец). Секции таблицы расстановки отвечают этим трём фабрикам
 /// один в один.
 ///
-/// ⭐ **`R5b`: следом слот 5 той же фабрики переписывает младший байт** — [`team_byte_for`]. У
+/// **`R5b`: следом слот 5 той же фабрики переписывает младший байт** — [`team_byte_for`]. У
 /// оригинала это два шага (конструктор кладёт `1`, слот 5 его стирает и пишет сторону), здесь они
 /// сведены в одно выражение: наблюдаемой разницы между «положить `1` и тут же переписать» и
 /// «положить сразу» нет — между этими двумя инструкциями `sub_54C000` слово никому не отдаёт.
@@ -307,7 +306,7 @@ pub fn entity_word_for(section: Section, team: &str) -> EntityWord {
     .with_team(team_byte_for(section, team))
 }
 
-/// ⭐ `R4c`: стратегия гибели, с которой тело секции `section` создаётся.
+/// `R4c`: стратегия гибели, с которой тело секции `section` создаётся.
 ///
 /// Та же развилка и то же обоснование, что у [`entity_word_for`]: `[ДИЗ 0x514F03: push 0;
 /// 0x514F08: call 0x5806C0; 0x514F22: mov [esi+0x2c], ebx]` — фабрика человека `sub_514E90`
@@ -341,7 +340,6 @@ pub fn death_strategy_for(section: Section) -> death::DeathStrategy {
 /// asking for phase `N` never yields an empty-phase row, and asking for `-1` never yields a
 /// phase-`N` one. [ДАН] confirmation over the shipped data: all 94 empty-phase rows in the 33
 /// `Scripts/Spawn/*.txt` tables are targets of a live `spawnz()` in the shipped `.act` files, 94 of
-/// 94. Recon: `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
 #[must_use]
 pub fn phase_matches(entry_phase: &[u32], phase: i32) -> bool {
     if entry_phase.is_empty() {
@@ -490,7 +488,7 @@ impl Occupancy {
 /// return "nobody sits down"
 /// ```
 ///
-/// ⭐ **Оба цикла и расход жребия сняты ИСПОЛНЕНИЕМ байтов** (2026-08-22, задача U2): золотая
+/// **Оба цикла и расход жребия сняты ИСПОЛНЕНИЕМ байтов** (2026-08-22, задача U2): золотая
 /// таблица `crates/kdgame/oracle/gold/spawn_cell_draw.tsv` гоняет `0x515B80` целиком — от пролога
 /// до `ret 0xc`, вместе с настоящим `0x515BA1 call 0x510C20`, — подменяя только проверку «клетка
 /// годится» (слот 9). Ею доказано, что первый цикл делает РОВНО `count` случайных попыток, что
@@ -509,7 +507,7 @@ impl Occupancy {
 /// `r4` live run seated `h_house`'s two `armored_vechicle`s on hexes `1048` and `1049`, adjacent by
 /// construction rather than by chance. The engine scatters them.
 ///
-/// ⭐ **Насколько широко смотрит проверка «клетка свободна» — решает СЕКЦИЯ таблицы, и это снято
+/// **Насколько широко смотрит проверка «клетка свободна» — решает СЕКЦИЯ таблицы, и это снято
 /// дизассемблером 2026-08-21** (прежняя запись «всегда только центр» была неполной и стоила
 /// проекту слипшихся автобусов вступительной сцены).
 ///
@@ -718,7 +716,7 @@ impl Difficulty {
 /// record. Pinned by `the_multiply_rounds_to_f32_before_the_ceiling`.
 ///
 /// `killed` is `RespawnerDeadList`'s count for this record (`sub_578FA0`, reached through
-/// `[eax+0x10]` at `0x50DA6E`). **С 2026-09-02 (KDR-44) аргумент ЖИВОЙ**: счётчик ведёт синглтон
+/// `[eax+0x10]` at `0x50DA6E`). **С 2026-09-02 аргумент ЖИВОЙ**: счётчик ведёт синглтон
 /// [`crate::logic::kills`], его пополняет смерть ([`crate::logic::kills::KillCounters::on_death`],
 /// слот 2 `sub_57A1A0`), а читает расстановка через [`SpawnRules::quantity_for`] — find-or-create
 /// `[ДИЗ 0x579199]`. Персистентность (`saves\levels.dat`) по-прежнему не перенесена, поэтому
@@ -726,7 +724,6 @@ impl Difficulty {
 /// половина формулы инертна — `alive == total >= floor_n` для каждого `frac <= 1.0`. Параметр
 /// изначально был оставлен реальным и покрыт тестами именно затем, чтобы подключение списка
 /// убитых стало сменой АРГУМЕНТА, а не арифметики — так и вышло. Recon and the split into slices:
-/// `docs/audit/recon-respawn-difficulty.md`.
 #[must_use]
 pub fn difficulty_respawner_adjust(difficulty: Difficulty, killed: u32, quantity: u32) -> u32 {
     let (scale, frac) = difficulty.spawn_scale_and_floor();
@@ -755,8 +752,6 @@ pub fn difficulty_respawner_adjust(difficulty: Difficulty, killed: u32, quantity
 /// untouched. So a rule is the pair "does this rule take the record" / "how many bodies then", at
 /// most one rule ever speaks per record — which is why this is one enum with one method rather than
 /// a chain of adjustments.
-///
-/// Recon: `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §1, §4.2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SpawnRules<'a> {
     /// ≙ the five rules `sub_50C4C0` (`GameLogicDetail::UsualLogicFrame`'s constructor) builds
@@ -768,7 +763,7 @@ enum SpawnRules<'a> {
     /// every record the four vetoes ahead of it did not claim. The chain runs here in the
     /// original's order, one branch of [`Self::quantity_for`] per rule:
     ///
-    /// ⭐ **`teammates` — первое правило списка, `DoNotSpawnTeammateRule`.**
+    /// **`teammates` — первое правило списка, `DoNotSpawnTeammateRule`.**
     ///
     /// `[ДИЗ 0x50C4C0:127]` конструктор зовётся как `sub_50BC40(rule, 256, 4)`, то есть маской
     /// «люди (`0x100`) стороны `4`». `[ПСК 0x50BC40]` он обходит реестр этой маской и складывает
@@ -787,7 +782,7 @@ enum SpawnRules<'a> {
     /// с которой можно говорить, но нельзя взять в отряд. Расстановка прогоняется заново каждый
     /// заход (слот 11 безусловен), и без этого правила строка `job` ставит его снова.
     ///
-    /// ⭐ **KDR-44: `dead_heroes` — второе правило, `dead_traders` — третье.** Оба —
+    /// **`dead_heroes` — второе правило, `dead_traders` — третье.** Оба —
     /// `DoNotSpawnKilledEntityRule`: слот 2 (`sub_50E6C0`) сравнивает kind записи с маской правила
     /// и спрашивает у поимённого списка, есть ли имя. Герои — маска 256 и
     /// [`crate::logic::kills::DeadHeroes`], торговцы — 1024 и
@@ -878,7 +873,7 @@ impl SpawnRules<'_> {
                     &entry.label,
                     &entry.zone,
                 );
-                // ⭐ Диагностика живого дефекта «Лор снова жив» (2026-09): вычитание из
+                // Диагностика живого дефекта «Лор снова жив» (2026-09): вычитание из
                 // расстановки. Печатается ТОЛЬКО когда счётчик ненулевой — обычные загрузки
                 // не шумят, а случай «строка снова ставит убитого» в run.log виден тем же
                 // кортежем, каким его писала смерть (`kill counter on_death`).
@@ -904,7 +899,7 @@ impl SpawnRules<'_> {
     }
 }
 
-/// ⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of
+/// The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of
 /// `SpawnDetail::UsualSpawner`, the entry `PoL::SpawnAct::execute` (`sub_630730`) calls and the
 /// only caller that entry has in the whole binary.
 ///
@@ -935,7 +930,7 @@ impl SpawnRules<'_> {
 ///
 /// `occupied` is the LIVE occupancy of the running map, not a fresh set: the original's scripted
 /// spawn runs against the level's own entity registry, so a body cannot sit down where somebody is
-/// already standing. Recon: `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §4, §9.
+/// already standing.
 #[must_use]
 pub fn spawn_by_sys_id(
     table: &SpawnTable,
@@ -1054,7 +1049,7 @@ pub fn populate_into(
 /// remaining difference, and the only reason the player-facing difficulty combo is not yet honoured
 /// end to end.
 ///
-/// ⭐ **KDR-44: `kills` — синглтон [`crate::logic::kills`] целиком.** Формула читает из него
+/// **`kills` — синглтон [`crate::logic::kills`] целиком.** Формула читает из него
 /// killed (слот 4 Count, find-or-create), а вето героев и торговцев (правила 2 и 3 цепочки
 /// `sub_50C4C0`) смотрят в его поимённые множества. Сцена передаёт СВОЙ живой синглтон
 /// ([`crate::logic::kills::with`]), изолированные прогоны — свежий пустой: с пустым синглтоном
@@ -1119,7 +1114,7 @@ pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Sec
 /// two arguments too — [`populate_into_with_difficulty`] (level load, slot 11) and
 /// [`spawn_by_sys_id`] (`spawnz`, slot 12).
 ///
-/// ⭐ **Проход один, но обходов таблицы три** — по одному на секцию, в порядке [`SECTION_ORDER`].
+/// **Проход один, но обходов таблицы три** — по одному на секцию, в порядке [`SECTION_ORDER`].
 /// `sub_549BC0` строит три объекта-загрузчика и зовёт их подряд, каждый со СВОИМ обходом строк.
 ///
 /// `[ДИЗ]` **что доказано байтами: во все три вызова уходят одни и те же ЧЕТЫРЕ значения** —
@@ -1137,7 +1132,7 @@ pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Sec
 /// оригинала глобальный (`dword_702B44`, см. [`crate::logic::rng`]), и общий он не потому, что
 /// его передали аргументом.
 ///
-/// ⭐ **А вот у ПОРТА** общими на все три обхода сделаны именно `occupied`, `rng` и
+/// **А вот у ПОРТА** общими на все три обхода сделаны именно `occupied`, `rng` и
 /// `trader_stock` — это утверждение о нашем коде, оно верное и видно прямо ниже. С байтами оно
 /// совместимо, но ими не доказано.
 ///
@@ -1173,7 +1168,7 @@ fn populate_with_rules(
     let mut placed = Vec::new();
     let mut problems = Vec::new();
     let mut trader_stock = BTreeMap::new();
-    // ⭐ `R3`: реестр этого прохода. Пустой, а не «продолженный»: у оригинала массив один на весь
+    // `R3`: реестр этого прохода. Пустой, а не «продолженный»: у оригинала массив один на весь
     // запуск, но проход расстановки в него только ДОБАВЛЯЕТ, а хозяин массива — уровень
     // (`level::scene::load_population`), и он собирает свой из этого — см. `Population::registry`.
     let mut registry = Registry::new();
@@ -1219,7 +1214,7 @@ fn populate_with_rules(
                 .get(&entry.people)
                 .map_or(0, |tech| tech.size.occupied_rings());
 
-            // ⭐ А вот ширина ПРОВЕРКИ «клетка свободна» -- по СЕКЦИИ: у людей и торговцев
+            // А вот ширина ПРОВЕРКИ «клетка свободна» -- по СЕКЦИИ: у людей и торговцев
             // загрузчик передаёт слоту 8 сентинел `4` (только центр), у техники -- код размера из
             // `tech.txt`, и тогда проверяется весь след. Разбор в `draw_free_hex`.
             //
@@ -1258,20 +1253,19 @@ fn populate_with_rules(
                 if let Some(stock) = stock {
                     trader_stock.insert(placed.len(), stock);
                 }
-                // ⭐ `R3`: тело попадает в общий список СРАЗУ, как у оригинала — регистрация там
+                // `R3`: тело попадает в общий список СРАЗУ, как у оригинала — регистрация там
                 // последний вызов фабрики (`sub_514E90`/`sub_5156A0`/`sub_5157D0` →
                 // `sub_516E90`), а не отдельный поздний проход. Номер выдаёт реестр,
                 // нагрузка — индекс тела в `placed`.
-                // ⭐ `R5b`: вид И СТОРОНА разом — фабрика `EntityBuilder` кладёт вид, а её слот 5
+                // `R5b`: вид И СТОРОНА разом — фабрика `EntityBuilder` кладёт вид, а её слот 5
                 // тут же переписывает младший байт по колонке `team` ([`entity_word_for`]).
-                // ⭐ KDR-144: скриптовый проход (`spawnz`, phase `-1`) у оригинала идёт СЛОТОМ
+                // Скриптовый проход (`spawnz`, phase `-1`) у оригинала идёт СЛОТОМ
                 // спавнера БЕЗ чтения колонки team — техника остаётся «ничьей» (байт `1` от
                 // конструктора `sub_511710`); потому в скриптовый трамвай `city_bus_02`
                 // (строка с `team=enemy`, [ДАН] `_bus_turn.act`) оригинал сажает пассажиром:
                 // маска курсора `0x0D` пускает `1` и не пускает `2`. Табличная загрузка
                 // применяет team как раньше (`sub_549160`, [ДИЗ 0x54ECE0..0x54ECF3]).
                 // Скриптовые ЛЮДИ не трогаются: их скриптовая сторона не разведана —
-                // `docs/audit/2026-09-09-kdr144-vehicle-team-byte.md`.
                 let word = if phase == -1 && entry.section == Section::Vehicles {
                     entity_word_for(entry.section, "none")
                 } else {
@@ -1507,9 +1501,7 @@ mod tests {
         }
     }
 
-    // -----------------------------------------------------------------------------------------
     // phase_matches -- mutation (a): must NOT accept an empty phase at every phase
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn empty_phase_is_accepted_only_by_the_scripted_spawn_selector() {
@@ -1534,9 +1526,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // resolve_direction -- mutation (b): an empty cell must give exactly 0.0 and roll no die
-    // -----------------------------------------------------------------------------------------
 
     /// The "no direction in the data" sentinel, in FINISHED units. `sub_54B1D0` returns a literal
     /// `0.0` for a cell that tokenized to no arc, and by then `sub_54A140` has already converted
@@ -1658,9 +1648,7 @@ mod tests {
         assert!(parse_direction_arcs("").is_empty());
     }
 
-    // -----------------------------------------------------------------------------------------
     // The difficulty rule (`sub_50D980`)
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn game_type_maps_onto_the_four_branches_of_the_compare_chain() {
@@ -1805,9 +1793,7 @@ mod tests {
         assert_eq!(difficulty_respawner_adjust(Difficulty::Full, 7, 10), 10);
     }
 
-    // -----------------------------------------------------------------------------------------
     // The difficulty rule, as wired: `populate_into` must place the ADJUSTED count
-    // -----------------------------------------------------------------------------------------
 
     /// The regression this whole task exists for: the port used to expand `quantity` verbatim.
     /// A record asking for 10 bodies must place 4/6/8/10 by difficulty, not 10 always -- and this
@@ -1912,9 +1898,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // populate: hex occupancy -- mutation (c): two bodies must not land on the same hex
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn two_bodies_from_one_entry_take_two_distinct_hexes() {
@@ -1929,9 +1913,7 @@ mod tests {
         assert_eq!(hexes.len(), 2, "two bodies must occupy two different hexes");
     }
 
-    // -----------------------------------------------------------------------------------------
     // M10: the seat search (`sub_515B80`) -- a draw, not grid order
-    // -----------------------------------------------------------------------------------------
 
     /// The regression this replaced: taking `zone_hexes` in grid order made the FIRST body of an
     /// uncontested zone land on the zone's first hex every single time, whatever the RNG said.
@@ -1996,7 +1978,7 @@ mod tests {
         }
     }
 
-    /// ⭐ **Связывает золотую таблицу с РАБОЧЕЙ функцией.** Дифф-оракл
+    /// **Связывает золотую таблицу с РАБОЧЕЙ функцией.** Дифф-оракл
     /// (`crates/kdgame/tests/oracle_spawn_cell.rs`) сверяет с таблицей шов
     /// [`probe_order_for_tests`], а не [`draw_free_hex`]: шов лежит в этом же файле, но это
     /// ВТОРАЯ реализация того же алгоритма. Без этого теста порча самой [`draw_free_hex`]
@@ -2096,7 +2078,7 @@ mod tests {
         );
     }
 
-    /// ⭐ Проверка «клетка свободна» у ТЕХНИКИ смотрит весь след, а не центр: `sub_54E3B0` передаёт
+    /// Проверка «клетка свободна» у ТЕХНИКИ смотрит весь след, а не центр: `sub_54E3B0` передаёт
     /// слоту 8 код размера из `tech.txt`, и `sub_55CB70` при любом коде, кроме сентинела `4`, зовёт
     /// `sub_55B250` по кольцам. Один и тот же центр с одной и той же занятостью: при `rings = 0`
     /// он годится, при `rings = 2` — нет, потому что занята его СОСЕДКА.
@@ -2126,7 +2108,7 @@ mod tests {
         );
     }
 
-    /// ⭐ Дефект вступительной сцены `h_house`, замер владельца: два бронеавтобуса никогда не
+    /// Дефект вступительной сцены `h_house`, замер владельца: два бронеавтобуса никогда не
     /// стоят рядом. Со следом в проверке второй `large` либо садится так, что его 19 клеток не
     /// пересекаются с чужими, либо не садится вовсе — «рядом» стать нечем.
     #[test]
@@ -2202,10 +2184,8 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // populate_into: shared occupancy across two calls -- mutation (e): a second call sharing the
     // same Occupancy as a first must not repeat a hex the first call already claimed
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn two_populate_into_calls_sharing_one_occupancy_never_repeat_a_hex() {
@@ -2301,9 +2281,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // dont_spawn_if_no_space -- mutation (d): must silence NoSpace/UnknownZone, not the shortfall
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn dont_spawn_if_no_space_silences_the_no_space_diagnostic_but_not_the_shortfall() {
@@ -2355,9 +2333,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // Section-specific identity resolution, and the Traders exemption
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn an_unknown_people_name_is_reported_and_places_nothing() {
@@ -2404,9 +2380,7 @@ mod tests {
         assert!(population.problems.is_empty());
     }
 
-    // -----------------------------------------------------------------------------------------
     // Item resolution
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn every_item_slot_is_reported_even_when_empty() {
@@ -2458,9 +2432,7 @@ mod tests {
         assert!(["a", "b", "c"].contains(&hands[0].as_str()));
     }
 
-    // -----------------------------------------------------------------------------------------
     // Determinism
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn the_same_seed_reproduces_the_same_population_byte_for_byte() {
@@ -2493,9 +2465,7 @@ mod tests {
         assert_eq!(population.placed[0].position, grid.hexes[0].center);
     }
 
-    // -----------------------------------------------------------------------------------------
     // M8 block 7 -- the two trade facts that are wired into placement
-    // -----------------------------------------------------------------------------------------
 
     /// A `PeopleTables` whose trader table carries one column with one certain-to-stock row.
     fn people_tables_with_a_trader() -> PeopleTables {
@@ -2578,9 +2548,7 @@ mod tests {
         })));
     }
 
-    // -----------------------------------------------------------------------------------------
-    // KDR-44: the kill counters and the two named vetoes, as wired through the level load
-    // -----------------------------------------------------------------------------------------
+    // The kill counters and the two named vetoes, as wired through the level load
 
     /// A death between two loads must shrink the placed count: OnDeath bumped the record the
     /// first load created (Count is find-or-create, `[ДИЗ 0x579199]`), and the second load's
@@ -2739,9 +2707,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // C2: `spawn_by_sys_id` -- the scripted spawn, vtable slot 12
-    // -----------------------------------------------------------------------------------------
 
     /// The two filters of `spawnz(X)`, each one able to fail on its own: the row must carry an
     /// EMPTY phase cell AND its `sys_id` must be the one asked for. Three rows, one answer.
@@ -2786,7 +2752,7 @@ mod tests {
         );
     }
 
-    /// ⭐ **The scripted spawn is NOT scaled by difficulty**, because the five standing rules are
+    /// **The scripted spawn is NOT scaled by difficulty**, because the five standing rules are
     /// not in `PoL::SpawnAct`'s one-element list at all. A `quantity 10` row seats 10 bodies here,
     /// where a level load at the shipped default (`Hard`) would seat 8.
     #[test]

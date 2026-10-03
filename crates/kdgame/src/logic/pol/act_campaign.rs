@@ -18,7 +18,7 @@
 //! | `wingame` | `WinGameAct` `0x630BA0` | — | — | `end_game(true)` on the SECOND takt |
 //! | `loosegame` | `LooseGameAct` `0x6332F0` | — | — | `end_game(false)` |
 //!
-//! # ⭐ `enable_level`/`disable_level` are TWO actions, and both are mandatory
+//! # `enable_level`/`disable_level` are TWO actions, and both are mandatory
 //!
 //! `sub_549CF0` edits the global list of forbidden levels AND immediately rewrites the bit mask of
 //! the current map's active exit zones. The port splits them — the list is global, the mask belongs
@@ -120,7 +120,7 @@ fn phase(args: &[Arg]) {
     #[allow(clippy::cast_possible_truncation)]
     let value = value as i32;
     campaign::with(|campaign| campaign.set_phase(value));
-    // ⭐ KDR-147 J1 ≙ событие 2 наблюдателя спавнера (хвост слота 3 `sub_54BFD0` —
+    // ≙ событие 2 наблюдателя спавнера (хвост слота 3 `sub_54BFD0` —
     // `sub_50F660(&dword_70FD78, spawner, 2, 0)`): смена фазы перечитывает пул новостей
     // по новому фильтру (разведдок docs/audit/2026-09-19-journal-full-recon.md §2).
     crate::logic::pol::runtime::refresh_news_if_loaded();
@@ -159,11 +159,11 @@ fn level(args: &[Arg], ctx: &mut ActCtx<'_>) {
 /// else (*(spawner_vt + 28))(spawner, this + 20, from);          // slot 7 = ChangeLevel(to, from)
 /// ```
 ///
-/// ⭐ **The movie's name is passed with no path and no extension** — `sub_46AF10` builds a
+/// **The movie's name is passed with no path and no extension** — `sub_46AF10` builds a
 /// `std::vector<std::string>` of that one string and hands it to the playlist player `sub_46BCE0`.
 /// That is the seam, and the port keeps it: [`ScriptWorld::play_movie`](super::world::ScriptWorld::play_movie) gets the bare name.
 ///
-/// ⭐ **TD-V02: the act HOLDS THE QUEUE while the film plays.** `sub_46BCE0` runs its playback as a
+/// **The act HOLDS THE QUEUE while the film plays.** `sub_46BCE0` runs its playback as a
 /// nested loop INSIDE the start call — no `update` of this act (nor of anything behind it in the
 /// queue) happens until the film is over or legally skipped, and the level change of the tail only
 /// follows the film. The port has no nested loop: `play_movie` raises the player and the act asks
@@ -221,7 +221,7 @@ fn movie(args: &[Arg], state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool 
     false
 }
 
-/// `wingame` — `PoL::WinGameAct` `0x630BA0`. ⭐ **Two takts, the only such act taken apart.**
+/// `wingame` — `PoL::WinGameAct` `0x630BA0`. **Two takts, the only such act taken apart.**
 ///
 /// `[ПСК]`:
 ///

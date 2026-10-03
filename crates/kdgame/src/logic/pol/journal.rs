@@ -83,7 +83,7 @@
 //! [`super::super::locale::Locale::string`] — **the act resolves them, not this module** — and
 //! calls [`QuestLog::add_rec`].
 //!
-//! ⭐ Live proof rather than a claim: entering `h_house` fires `__sys.act`'s
+//! Live proof rather than a claim: entering `h_house` fires `__sys.act`'s
 //! `strigger start_game`, whose act opens with three `addrec(...)` calls, and the boot log prints
 //! `kdr pol: journal + one_manual_q -- РУКОВОДСТВО/СОВЕТЫ по игре`. What is still missing is the
 //! READER: `JournalScreen` / `JF_DiarySheet` are a separate block, so the records exist and nothing
@@ -112,7 +112,7 @@ pub const SCRIPT_FLAG: i32 = 1;
 /// Layout `[ДИЗ]` (§4.1 of the report): `+0` `id`, `+4` `parent`, `+8` `STL::string text`,
 /// `+20` `flag`.
 ///
-/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: это в точности то, что пишет `sub_52D560`
+/// `Serialize`/`Deserialize` — это в точности то, что пишет `sub_52D560`
 /// (`{id, parent, string, flag}` per record) и читает его парный лоадер; модуль-док
 /// («It does not serialize») закрыт волной сейвов.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -218,7 +218,7 @@ impl Diary {
         &self.records
     }
 
-    /// ⭐ KDR-118: запись показана — бит 0 `flag` («непрочитано») гасится.
+    /// Запись показана — бит 0 `flag` («непрочитано») гасится.
     ///
     /// ≙ [ДИЗ] `0x593250` в `sub_593180` (показ темы) и `0x591DA3` в `sub_591CE0` (показ
     /// записи): `and dword ptr [eax + 0x14], 0FFFFFFFEh`. Бит ставит `addrec` единицей;
@@ -231,7 +231,7 @@ impl Diary {
     }
 
     /// Есть ли запись с непогашенным битом 0 — предикат индикатора `journal_update`
-    /// (⭐ KDR-118 ≙ `sub_58D960`: обход дневника до первой записи с `flag & 1 != 0`).
+    /// (KDR-118 ≙ `sub_58D960`: обход дневника до первой записи с `flag & 1 != 0`).
     #[must_use]
     pub fn has_unread(&self) -> bool {
         self.records.iter().any(|record| record.flag & 1 != 0)
@@ -379,7 +379,7 @@ impl QuestLog {
         &self.diary
     }
 
-    /// The records, on write — [`Diary::mark_shown`] lives here (⭐ KDR-118).
+    /// The records, on write — [`Diary::mark_shown`] lives here.
     pub fn diary_mut(&mut self) -> &mut Diary {
         &mut self.diary
     }
@@ -396,7 +396,7 @@ impl QuestLog {
         self.keys.is_empty()
     }
 
-    /// ⭐ KDR-147 P9 волна 1: перезапись живого состояния из сейва — `last_id`, записи
+    /// Перезапись живого состояния из сейва — `last_id`, записи
     /// и ключевой индекс ЦЕЛИКОМ. ≙ парный лоадер `sub_52D560` (слот 3 `DiaryManagerImp`):
     /// `last_id`, затем счётчик и `{id, parent, string, flag}` на запись; ключевой индекс
     /// `dword_711340` читает его же парный кусок. Тихая запись: ни `Diary::Add`, ни
@@ -409,9 +409,7 @@ impl QuestLog {
     }
 }
 
-// ---------------------------------------------------------------------------
 // the news pool -- `add_news(...)`, the JournalScreen's fourth sheet
-// ---------------------------------------------------------------------------
 
 /// The `Scripts/Logic/` table `add_news` reads. Loaded through
 /// [`super::super::tables::load_logic_table`].
@@ -449,9 +447,9 @@ pub fn filter_matches(cell: &str, current: i32) -> bool {
 /// The original's object is 52 bytes: a vptr and four `STL::string`s. The four are exactly these
 /// fields — `sub_52F270` writes `+4`, `+16`, `+28`, `+40` and nothing else.
 ///
-/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: пул новостей идёт в сейв целиком
+/// `Serialize`/`Deserialize` — пул новостей идёт в сейв целиком
 /// (проект §2.1 «новости | pol::journal::NewsPool.items — целиком»), вместе с
-/// ⭐ TD-J03-признаком прочтённости `shown`.
+/// TD-J03-признаком прочтённости `shown`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NewsInfo {
     /// `+4` — the row's own key, the name `add_news(...)` was called with.
@@ -462,7 +460,7 @@ pub struct NewsInfo {
     pub image: String,
     /// `+40` — the channel caption, already Russian in the table (`Канал: RT16`), not a key.
     pub channel: String,
-    /// ⭐ TD-J03: показана ли игроку. Оригинал гасит «непрочитано» ПОКАЗОМ записи
+    /// Показана ли игроку. Оригинал гасит «непрочитано» ПОКАЗОМ записи
     /// (`58CF40`'s `has_unread` стоит на этом бите); порт отмечает показанную новость.
     pub shown: bool,
 }
@@ -566,7 +564,7 @@ impl NewsPool {
         Ok(self.items.last().expect("just pushed"))
     }
 
-    /// ⭐ KDR-147 J1 ≙ `sub_52E960` → `sub_52EC30` (`0x52EC30`): the pool refill the original's
+    /// ≙ `sub_52E960` → `sub_52EC30` (`0x52EC30`): the pool refill the original's
     /// spawner observer runs on the level-enter and phase-change events (observer ids 1 and 2 of
     /// `Observer<Spawner*, int, void*>`, vtable `0x6910DC`).
     ///
@@ -623,14 +621,14 @@ impl NewsPool {
         &self.items
     }
 
-    /// ⭐ TD-J03 ≙ `58CF40`'s половина: есть ли непоказанная новость. Вход новостей
+    /// ≙ `58CF40`'s половина: есть ли непоказанная новость. Вход новостей
     /// (`591A70`, показ листа с кодом 4) живёт ровно на этом предикате.
     #[must_use]
     pub fn has_unread(&self) -> bool {
         self.items.iter().any(|item| !item.shown)
     }
 
-    /// ⭐ TD-J03: показанная новость становится прочитанной — только ДЕЙСТВИТЕЛЬНО
+    /// Показанная новость становится прочитанной — только ДЕЙСТВИТЕЛЬНО
     /// показанная (приёмка TD-J02), не весь пул разом.
     pub fn mark_shown(&mut self, index: usize) {
         if let Some(item) = self.items.get_mut(index) {
@@ -649,7 +647,7 @@ impl NewsPool {
         self.items.is_empty()
     }
 
-    /// ⭐ KDR-147 P9 волна 1: перезапись пула из сейва — в порядке, в котором кампания
+    /// Перезапись пула из сейва — в порядке, в котором кампания
     /// выдавал новости, с сохранённой прочтённостью. ≙ парный лоадер куска `logic_news`
     /// (`sub_52BB00`): счётчик, затем элементы в порядке записи. Тихая запись: `add`/`fill`
     /// при лоаде не зовутся — ни таблица, ни локаль лоадеру не нужны.
@@ -788,11 +786,9 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------
-    // ⭐ KDR-147 J1: Refresh пула по (episode, phase) — sub_52E960/52EC30/52CD60.
+    // Refresh пула по (episode, phase) — sub_52E960/52EC30/52CD60.
     // Разведдок: docs/audit/2026-09-19-journal-full-recon.md §2 (симптом «J пустой
     // на старте» — порт не наполнял пул ничем, кроме add_news).
-    // -----------------------------------------------------------------------
 
     /// Три строки в форме оригинала: два эпизода, фазы-списки разной длины — как в shipped
     /// `news.txt` (`0`, `0.1`, `2.3`, `0.1.2.3`).

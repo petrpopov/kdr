@@ -1,4 +1,4 @@
-//! M7.6: panic -- `Scripts/Logic/panic.txt`, and the one roll that picks a body's mental state.
+//! Panic -- `Scripts/Logic/panic.txt`, and the one roll that picks a body's mental state.
 //!
 //! # The table
 //!
@@ -212,7 +212,7 @@ pub enum PanicState {
 /// How many evaluations a chosen `Panic` survives before it is rolled again.
 pub const PANIC_ENDURANCE: u32 = 4;
 
-/// ⭐ KDR-35: ключи строки, которую `sub_550B40` кладёт в ленту сообщений при состоянии с
+/// Ключи строки, которую `sub_550B40` кладёт в ленту сообщений при состоянии с
 /// поведением. Формат — `%s <текст>`, `%s` = отображаемое имя бойца (`sub_52B5B0`), текст берётся
 /// из `str_res.txt`: «%s в шоке» / «%s в панике» / «%s в ярости». Для `normal` строки НЕТ —
 /// сообщений не бывает вовсе. Никакого экрана паники этот путь не открывает (в поставке КДР
@@ -328,7 +328,7 @@ impl PanicTable {
 pub struct PanicSelector {
     state: PanicState,
     endurance: u32,
-    /// ⭐ KDR-35: ≙ байт `+36` тела, единственный писатель которого — `sub_59C6C0` (узел
+    /// ≙ байт `+36` тела, единственный писатель которого — `sub_59C6C0` (узел
     /// тревожного гражданского шокирует сам себя), а читатель — ПЕРВАЯ ветка `sub_5834E0`
     /// («флаг отвечает шоком без броска»). Порт хранит флаг здесь и читает его однократно:
     /// взяв, [`Self::take_forced_shock`] сбрасывает. У оригинала сброс флага не разведан, а

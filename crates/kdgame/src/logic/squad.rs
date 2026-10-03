@@ -44,7 +44,7 @@ use std::collections::BTreeMap;
 /// faction constant `4`).
 pub const PLAYER_TEAM: &str = "player";
 
-/// M5.4: whether a body on `team` can be SELECTED by the tactical cursor -- `sub_56ED30`'s cursor
+/// Whether a body on `team` can be SELECTED by the tactical cursor -- `sub_56ED30`'s cursor
 /// choice and `SelectCursorMgr::test` (`level/scene.rs`'s task brief) each independently gate this
 /// on `team == 4` (i.e. `team == `[`PLAYER_TEAM`]); `possess_any` is the M5.4 debug flag
 /// (`-possess-any` / live `KeyP`, `crate::core::cli::LaunchOptions::possess_any`) the
@@ -60,7 +60,7 @@ pub fn can_select(team: &str, possess_any: bool) -> bool {
     possess_any || team == PLAYER_TEAM
 }
 
-/// ⭐ KDR-144: та же дверь, но по СТОРОНЕ СЛОВА записи реестра (младший байт, `sub_516670`) —
+/// Та же дверь, но по СТОРОНЕ СЛОВА записи реестра (младший байт, `sub_516670`) —
 /// выделение носителя обязано видеть сторону, которую ему написала посадка, а она живёт в
 /// слове, не в строке расстановки. Байт `4` — отряд игрока
 /// ([`crate::logic::registry::TEAM_PLAYER_SQUAD`]).
@@ -69,7 +69,7 @@ pub fn can_select_byte(team_byte: u8, possess_any: bool) -> bool {
     possess_any || team_byte == crate::logic::registry::TEAM_PLAYER_SQUAD
 }
 
-/// M5.4: the coarse [`TargetSide`] a raw spawn-table `team` string resolves to --
+/// The coarse [`TargetSide`] a raw spawn-table `team` string resolves to --
 /// `crate::logic::cursor_manager::choose_cursor_manager`'s chain branches on this. Lives HERE,
 /// beside [`can_select`] (the other half of the same "what does this team string mean" question),
 /// rather than in `level::scene` where an earlier revision kept it -- `crate::logic::cursor_manager`'s
@@ -89,7 +89,7 @@ pub fn side_of(team: &str) -> TargetSide {
     }
 }
 
-/// ⭐ KDR-144 (живой прогон 09.09 вечер-4): та же грубая сторона, но по СЛОВУ записи
+/// (живой прогон 09.09 вечер-4): та же грубая сторона, но по СЛОВУ записи
 /// (`sub_516670` = `byte [entity+8]`) — той, которую правят посадка (`sub_515A30`/`sub_518F80`:
 /// ничейный носитель принимает сторону севшего) и приём в отряд. Строка [`side_of`] — второй
 /// хозяин, и у машины, принявшей сторону отряда, он остаётся «none»/«enemy»: селектор курсора,
@@ -142,7 +142,7 @@ pub struct SquadMember {
     /// ⚠️ Стоит **7 MP** на смену (`dword_703EA4`), так что потерянная при переходе стойка — это
     /// ещё и потерянные очки хода.
     pub stance: Stance,
-    /// ⭐ **`R4a2`: НОМЕР СУЩНОСТИ тела этого бойца на ТЕКУЩЕЙ карте**, `None` — тела здесь нет.
+    /// **`R4a2`: НОМЕР СУЩНОСТИ тела этого бойца на ТЕКУЩЕЙ карте**, `None` — тела здесь нет.
     ///
     /// `[ДИЗ 0x516F35: mov [ecx+4], eax]` у оригинала боец отряда — это сама сущность: список
     /// `members` там не существует вовсе, отряд задан младшим байтом `0x04` слова записи
@@ -255,7 +255,7 @@ impl Squad {
         self.members.is_empty()
     }
 
-    /// ⭐ KDR-147 P9 волна 2: отряд целиком в кусок `logic_players` сейва
+    /// Отряд целиком в кусок `logic_players` сейва
     /// ([`crate::logic::saves::SaveSquad`]; проект
     /// `docs/superpowers/specs/2026-09-20-saves-design.md` §2.2, приёмка 3 §6 — вербовка
     /// переживает сейв/лоад). Все поля члены уже носят на себе, кроме ключей колонок
@@ -321,7 +321,7 @@ impl Squad {
 /// [`crate::level::scene::GameScene`]'s `join_refusal` for the full note.
 pub const SQUAD_LIMIT: usize = 8;
 
-/// ⭐ Второй, ТЕСНЫЙ предел того же `sub_5C64B0`: не больше стольких тел ОДНОЙ категории.
+/// Второй, ТЕСНЫЙ предел того же `sub_5C64B0`: не больше стольких тел ОДНОЙ категории.
 /// `[ДИЗ]` `0x5C6572 mov edx, 5` / `0x5C6577 cmovne ecx, edx`.
 ///
 /// Категория — байт `+108`, то есть отрицание колонки `cannot_dismiss`
@@ -331,15 +331,13 @@ pub const SQUAD_LIMIT: usize = 8;
 /// порог `SQUAD_LIMIT` при этом не срабатывает никогда.
 pub const SQUAD_KIND_LIMIT: usize = 5;
 
-// ---------------------------------------------------------------------------
 // C2: the roster of characters allowed to join
-// ---------------------------------------------------------------------------
 
 /// ≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that
 /// are ALLOWED into the squad. It is not the squad: a name can sit here for a whole episode before
 /// its owner joins.
 ///
-/// # ⭐ It is a COUNTER table, not a set
+/// # It is a COUNTER table, not a set
 ///
 /// `[ДИЗ]` the reader `sub_5CA0A0` looks the name up and compares the node's own counter, so
 /// "admitted" means **strictly positive**, not "present":
@@ -378,7 +376,6 @@ pub const SQUAD_KIND_LIMIT: usize = 5;
 /// and `add_hero` fills it itself. While the old reading stood, **none of the campaign's twelve
 /// recruitable heroes could ever join**. Разбор:
 /// `docs/history/2026-08-20-seven-priorities-recon.md`, отчёт
-/// `docs/audit/recon-hero-recruit-and-npc-talk.md` §1.3.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeroRoster {
     /// `sys_id` → the node counter of `QuestServer + 0x8C`. A name is admitted while its counter is
@@ -816,9 +813,7 @@ mod tests {
         }
     }
 
-    // -----------------------------------------------------------------------------------------
     // is_member / form -- mutation: must key on team, not on section or anything else
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn is_member_is_exactly_the_player_team_string() {
@@ -832,11 +827,9 @@ mod tests {
         assert!(!Squad::is_member(&placed("hero", "", Section::People)));
     }
 
-    // -----------------------------------------------------------------------------------------
     // can_select -- M5.4's selection gate, the direct user requirement this is a regression test
     // for: a non-player body must not be selectable by default, and MUST become selectable the
     // moment the debug flag is on.
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn a_non_player_team_cannot_be_selected_by_default() {
@@ -871,9 +864,7 @@ mod tests {
         assert!(can_select(PLAYER_TEAM, true));
     }
 
-    // -----------------------------------------------------------------------------------------
     // side_of
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn side_of_the_player_team_is_player() {
@@ -939,7 +930,7 @@ mod tests {
         assert_eq!(squad.members[0].stance, Stance::SimpleStand);
     }
 
-    /// ⭐ То, ради чего поля вообще заведены: живая поза снимается с тел и уезжает с отрядом.
+    /// То, ради чего поля вообще заведены: живая поза снимается с тел и уезжает с отрядом.
     /// Обе оси, точными значениями, и адресно — сдвиг на соседа тест не переживёт.
     #[test]
     fn adopt_poses_takes_both_axes_in_member_order() {
@@ -995,7 +986,7 @@ mod tests {
         );
     }
 
-    /// ⭐ **`R4a2`: поза уезжает по НОМЕРУ тела, а не по месту бойца в списке.**
+    /// **`R4a2`: поза уезжает по НОМЕРУ тела, а не по месту бойца в списке.**
     ///
     /// `[ДИЗ 0x516EB7..0x516ECC]` добавление отдаёт первый свободный слот, поэтому завербованный
     /// может занять номер МЕНЬШЕ, чем у стартового бойца, — а в [`Squad::members`] он всё равно
@@ -1047,9 +1038,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // land -- mutation: N members must take N DISTINCT hexes, in squad order
-    // -----------------------------------------------------------------------------------------
 
     /// Отряд, чьи бойцы связаны с телами номерами `1, 2, 3, …` — то есть порядок и номера
     /// СОВПАДАЮТ. Ровно тот случай, на котором сшивка по порядку выглядит рабочей.
@@ -1248,11 +1237,9 @@ mod tests {
         assert_eq!(first, second);
     }
 
-    // -----------------------------------------------------------------------------------------
     // land + shared Occupancy -- mutation: a squad must not sit down on a hex an ordinary spawned
     // body already claimed, and must mark the hexes it DOES take, so a later caller sharing the
     // same Occupancy sees them as taken too.
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn a_squad_skips_a_landing_hex_an_earlier_populate_pass_already_claimed() {
@@ -1290,11 +1277,9 @@ mod tests {
         }
     }
 
-    // -----------------------------------------------------------------------------------------
     // C2: the roster (`sub_5CA090()`)
-    // -----------------------------------------------------------------------------------------
 
-    /// ⭐ The starting state, stated out loud rather than left implicit: **empty**, because what
+    /// The starting state, stated out loud rather than left implicit: **empty**, because what
     /// seeds it in the original was never established. The moment recon finds the writer, this
     /// test is the one that has to change, and it is here so that the change is deliberate.
     #[test]
@@ -1350,11 +1335,9 @@ mod tests {
         assert!(!roster::peek(|roster| roster.allows("loris")));
     }
 
-    // -----------------------------------------------------------------------------------------
     // U5: клетка и угол приехавшего тела — ЖРЕБИЙ (`[ДИЗ 0x51096F…0x5109F6]`, разбор в доке
     // [`land`]). Три проверки: клетка зависит от генератора, угол зависит от генератора и лежит
     // в круге, и порядок жребиев на одно тело — сначала клетка, потом угол.
-    // -----------------------------------------------------------------------------------------
 
     /// Порядковая выдача («голова списка свободных») дала бы на всех состояниях генератора ОДНУ
     /// и ту же клетку. Жребий обязан давать разные.

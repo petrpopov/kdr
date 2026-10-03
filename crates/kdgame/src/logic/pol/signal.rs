@@ -1,7 +1,7 @@
 //! Signals: the six places the game pokes the script graph, and the one property that makes them
 //! unlike every other condition — **a signal is an IMPULSE, not a latch**.
 //!
-//! Recon: `docs/audit/recon-script-02-triggers.md` §2.3; confirmed by the coordinator with a
+//! confirmed by the coordinator with a
 //! disassembler at `0x62E2A0`, where one handler does all four steps in a row:
 //!
 //! ```text
@@ -46,7 +46,7 @@ use super::task::TaskNodeId;
 pub enum SignalKind {
     /// `on_start_turn` → `ONSTURN_SIGNAL` (122). No argument.
     ///
-    /// ⭐ W6-3 (разведка R8 §2.5 закрыла UNRESOLVED-3): это ход ИГРОКА и только его.
+    /// W6-3 (разведка R8 §2.5 закрыла UNRESOLVED-3): это ход ИГРОКА и только его.
     /// Наблюдатель скриптового слоя `sub_556210` на сообщении 2 `{сторона, фаза}`
     /// открывается гейтом `[ДИЗ]` `0x5563CA cmp dword ptr [eax], 4` — стороны 2 (враг) и
     /// 8 (нейтралы) отбрасываются ДО возникновения сигнала; фаза 0 → `sub_5C25D0` →
@@ -69,7 +69,7 @@ pub enum SignalKind {
     Kill,
     /// `on_dead(<who>)` → `ONDEAD_SIGNAL` (119).
     ///
-    /// ⭐ W6-2 (разведка закрыла UNRESOLVED-4): оба сигнала живут в ОДНОМ эмиттере смерти
+    /// W6-2 (разведка закрыла UNRESOLVED-4): оба сигнала живут в ОДНОМ эмиттере смерти
     /// `sub_5D0020` — kind 0 (`on_kill`) УСЛОВНО, kind 1 (`on_dead`) ВСЕГДА, порядок
     /// `[ДИЗ]` `0x5D01B1` (kill) перед `0x5D01BB` (dead); ключ ОБЕИХ эмиссий — sys_id
     /// ЖЕРТВЫ (`edi = запись+0x20`), убийца в ключ не попадает никогда. Условие kind 0 —
@@ -97,7 +97,7 @@ pub struct SignalSpec {
     pub key: String,
     /// The second argument of `on_use(<what>, <who>)`, lower-cased.
     ///
-    /// ⭐ W6-4 (разведка закрыла вопрос): парсер `sub_5E83D0` передаёт строителю `sub_621B80`
+    /// W6-4 (разведка закрыла вопрос): парсер `sub_5E83D0` передаёт строителю `sub_621B80`
     /// аргументы в порядке (who, what). Пустой `who` строит `PoL::OnTaskDbSignal` (`sub_62E470`)
     /// с ключом шины `(kind 2, what)` — фильтрует только карта. Непустой `who` строит
     /// `PoL::OnSmbUseSignal` (`sub_62E060`), подписанный ТЕМ ЖЕ ключом `(2, what)`
@@ -151,7 +151,7 @@ impl Registry {
 
     /// [`Self::signal`] with the subject the second argument of `on_use` names.
     ///
-    /// # ⭐ KDR-123: the walk order is the REVERSE of the subscription order
+    /// # the walk order is the REVERSE of the subscription order
     ///
     /// The original keeps every subscriber of one (kind, key) in one multimap
     /// (`bus+80`), and its insert-with-hint lands a new EQUAL key immediately BEFORE the
@@ -174,7 +174,7 @@ impl Registry {
     }
 
     /// One pass over the bus. Two layers, each walked in the reverse subscription order
-    /// (⭐ KDR-123, see [`Self::signal_about`]): first the matching CONDITION leaves, then
+    /// (see [`Self::signal_about`]): first the matching CONDITION leaves, then
     /// the matching TASK leaves — the port's own layering, kept since the A5 wiring.
     ///
     /// A live `bring` claim parks the task walk at its position ([`super::task`]'s N5
@@ -208,7 +208,7 @@ impl Registry {
             if !self.task_leaf_matches(id, kind, key) {
                 continue;
             }
-            // ⭐ N5/KDR-104: the walk stops at the first UNSOLVED bring, whatever its
+            // The walk stops at the first UNSOLVED bring, whatever its
             // enabled state — the gate (`bring_claim_alive`) is re-read when the delivery
             // reaches the question. An already-parked walk (a nested impulse the original
             // cannot produce) lets this impulse pass without a second claim and without
@@ -230,7 +230,7 @@ impl Registry {
             if self.task_leaf_is_unsolved_bring(id, kind) {
                 continue;
             }
-            // ⭐ TD-Q07: реакция на сигнал — ПО ВИДУ задачи: kill/dead завершаются
+            // Реакция на сигнал — ПО ВИДУ задачи: kill/dead завершаются
             // «забанкованным» фактом и при выключенной задаче, а dead-сигнал у kill(X)
             // фейлит (`627D40`/`627CD0`); talk/bring остаются на правиле `628340`.
             self.task_react(id, kind);

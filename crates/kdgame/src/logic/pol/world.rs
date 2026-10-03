@@ -12,7 +12,7 @@
 //! for INSTANT verbs and for nothing else: `open`/`close` are acts with a DURATION, and the duration
 //! is handed to them by the door in the frame they start. `[ПСК]` `PoL::DoorAct::start` `0x62FFA0`
 //! takes `t = sub_4367F0(obj, …)` and stores `remaining = t − now`; a door that is not there yields
-//! `0.0` and the act finishes on its first `update` (`docs/audit/recon-script-04-acts.md` §Q6).
+//! `0.0` and the act finishes on its first `update`.
 //! A post-hoc walk over the log physically cannot put that number back inside the act. The original
 //! calls the world from the act body, so the port hands the act body a world.
 //!
@@ -28,11 +28,11 @@
 use crate::logic::alignment::Relation;
 use crate::logic::movepoints::{Gait, Stance};
 
-/// ⭐ **Task D1.** Where a scripted walk is sent — the two forms the language has for saying it.
+/// **Task D1.** Where a scripted walk is sent — the two forms the language has for saying it.
 ///
 /// `[ПСК]` `PoL::MovePersonAct` keeps both in the same object: `+24`/`+28` are the coordinates,
 /// `+36` the zone name, and `+50` the flag that says which of the two `start` should believe
-/// (`docs/audit/recon-script-04-acts.md` §Q5, step 2). The port makes the flag the discriminant
+/// The port makes the flag the discriminant
 /// instead of carrying three fields and a boolean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveTarget<'a> {
@@ -45,7 +45,7 @@ pub enum MoveTarget<'a> {
     Zone(&'a str),
 }
 
-/// ⭐ **Task D1.** Which of the three gaits the verb asks for — the index `PoL::MovePersonAct`
+/// **Task D1.** Which of the three gaits the verb asks for — the index `PoL::MovePersonAct`
 /// keeps in `+32` and uses as `3 * gait` into the movement-parameter table.
 ///
 /// **The table itself has now been read out of the image** (`[ДАН]` bytes at VA `0x70AAD8`, 36 of
@@ -88,7 +88,7 @@ impl MoveGait {
     }
 }
 
-/// ⭐ **Task D1.** What [`ScriptWorld::script_move`] hands back when a walk really began — the act's
+/// **Task D1.** What [`ScriptWorld::script_move`] hands back when a walk really began — the act's
 /// own `+64` (the `MoveActivity`) and `+52/+56/+60` (the three parameters it overwrote), rolled
 /// into one value.
 ///
@@ -103,7 +103,7 @@ pub struct ScriptMove {
     /// НОМЕР СУЩНОСТИ этого тела (`R4a1`) — индекс слота
     /// `crate::logic::registry::Registry`, он же ключ `crate::level::scene::GameScene::body`.
     pub body: usize,
-    /// ⭐ **`R4e`: КАКАЯ ИМЕННО прогулка — то, чем порт заменяет указатель `act+68`.**
+    /// **`R4e`: КАКАЯ ИМЕННО прогулка — то, чем порт заменяет указатель `act+68`.**
     ///
     /// `[ДИЗ 0x633A11..0x633A19]` оригинал кладёт в `act+68` указатель на ходока и подписывает свой
     /// `EntityObserver` на его код 6; `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя это поле
@@ -184,7 +184,7 @@ pub trait ScriptWorld {
     /// ≙ `sub_46AF10` — the movie's name, with no path and no extension.
     fn play_movie(&mut self, name: &str);
 
-    /// ⭐ TD-V02 ≙ the nested playback loop of `sub_46BCE0`: `true` while the film raised by
+    /// ≙ the nested playback loop of `sub_46BCE0`: `true` while the film raised by
     /// [`Self::play_movie`] is still on the screen. The original's `MovieAct` (`0x630350`) spends
     /// that loop INSIDE its start call — the act never gets an `update`, and the whole level stands
     /// still, until the film is over or skipped; the port spreads the same stall over frames, and
@@ -233,8 +233,7 @@ pub trait ScriptWorld {
     fn camera_move_to(&mut self, point: [f32; 3], seconds: f32);
     // --- D1: scripted movement ----------------------------------------------
 
-    /// ⭐ **Task D1.** ≙ `PoL::MovePersonAct::start` (`0x633810`), all seven of its steps
-    /// (`docs/audit/recon-script-04-acts.md` §Q5):
+    /// **Task D1.** ≙ `PoL::MovePersonAct::start` (`0x633810`), all seven of its steps
     ///
     /// 1. find the body by `sys_id` (`sub_5C6A50`, a sweep over the level's entities comparing
     ///    `entity->info->sysId`, not a name);
@@ -251,7 +250,7 @@ pub trait ScriptWorld {
     /// the original's own `if (activity == 0) done = 1`. `Some` carries what step 6 saved, for
     /// [`Self::script_move_finish`] to put back.
     ///
-    /// ⭐ **A scripted walk spends no movement points and is limited by none.** The word
+    /// **A scripted walk spends no movement points and is limited by none.** The word
     /// `0x80020` carries neither `UpdateMPDrv` (`0x1`) nor `MPLimitDrv` (`0x4`) nor `StepLimitDrv`
     /// (`0x8`) — see [`crate::logic::activity::MASK_MOVE_SCRIPT`] and its three neighbours for the
     /// `test bl, N` behind each. So a cutscene moves a body that has nothing left, and moves it the
@@ -263,14 +262,14 @@ pub trait ScriptWorld {
         gait: MoveGait,
     ) -> Option<ScriptMove>;
 
-    /// ⭐ **Task D1.** ≙ the question `PoL::MovePersonAct::update` (`0x633AB0`) opens with:
+    /// **Task D1.** ≙ the question `PoL::MovePersonAct::update` (`0x633AB0`) opens with:
     /// `activity->isRunning()`. `true` means the act stays; `false` means this frame is its last.
     ///
     /// ⚠️ **There is no timeout.** The original has none, and an act whose walk never ends holds
     /// the whole queue for ever — which is a property of the data, not a bug to guard against here.
     fn script_move_running(&self, body: usize) -> bool;
 
-    /// ⭐ **Task D1.** ≙ the rest of `PoL::MovePersonAct::update` (`0x633AB0`) once the activity has
+    /// **Task D1.** ≙ the rest of `PoL::MovePersonAct::update` (`0x633AB0`) once the activity has
     /// stopped: put the three saved movement parameters back on the mover
     /// (`sub_545F70`/`sub_545FC0`/`sub_5460C0` with the act's own `+52/+56/+60`) and let the
     /// activity go.
@@ -279,9 +278,9 @@ pub trait ScriptWorld {
     /// answers `false`.
     fn script_move_finish(&mut self, handle: ScriptMove);
 
-    // --- TD-Q06: сценарный выстрел и смерть (ShootDieAct 630D40) ---------------------------
+    // сценарный выстрел и смерть (ShootDieAct 630D40) ---------------------------
 
-    /// ⭐ TD-Q06 ≙ `sub_630F10`: создать НАСТОЯЩУЮ активность выстрела `shooter → target`
+    /// ≙ `sub_630F10`: создать НАСТОЯЩУЮ активность выстрела `shooter → target`
     /// (со временем полёта, уроном и расходом патронов). `false` — пара тел или оружие
     /// не нашлись и активность не создана: акт завершается молча, как `MovePersonAct`'s
     /// «activity == 0 → done = 1».
@@ -289,12 +288,12 @@ pub trait ScriptWorld {
         false
     }
 
-    /// ⭐ TD-Q06 ≙ `sub_631170`'s «активность ещё идёт»: летят ли ещё пули этого стрелка.
+    /// ≙ `sub_631170`'s «активность ещё идёт»: летят ли ещё пули этого стрелка.
     fn script_shot_running(&self, _shooter: &str) -> bool {
         false
     }
 
-    /// ⭐ TD-Q06 kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170`: БЕЗУСЛОВНАЯ
+    /// kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170`: БЕЗУСЛОВНАЯ
     /// гибель цели по системному имени — с полным запасом здоровья, с настоящими
     /// последствиями (лента, on_kill/on_dead, вещи, анимация). `perpetrator` — `None`
     /// у `die(X)` (смерть без убийцы), имя стрелка у `kill(A,B)`.
@@ -325,7 +324,7 @@ pub trait ScriptWorld {
     // back. The port has no nested loop (contract §1), so the two halves become two calls and the
     // question in between becomes the third.
 
-    /// ⭐ **E1.** ≙ `PoL::SayAct::update` (`0x62FCD0`) down to `sub_550FB0` (`0x550FB0`), i.e.
+    /// **E1.** ≙ `PoL::SayAct::update` (`0x62FCD0`) down to `sub_550FB0` (`0x550FB0`), i.e.
     /// everything up to the blocking call:
     ///
     /// 1. find the entity by `sys_name` (`sub_5C6A50`, a sweep over the level's entities);
@@ -340,19 +339,19 @@ pub trait ScriptWorld {
     /// `true` when a window really opened and the act must now wait for the player.
     fn say_show(&mut self, who: &str, phrase_key: &str) -> bool;
 
-    /// ⭐ **E1.** ≙ the loop condition `sub_4AF750` reads — the byte `DialogScreen+92`, raised by a
+    /// **E1.** ≙ the loop condition `sub_4AF750` reads — the byte `DialogScreen+92`, raised by a
     /// click on `back` (`sub_45E870`) or by any of the four keys of
     /// [`crate::logic::say::CLOSING_KEYS`] (`sub_45F6F0`).
     ///
     /// `true` = the player has not closed the window yet, so the act holds the whole queue.
     fn say_window_open(&self) -> bool;
 
-    /// ⭐ **E1.** ≙ the tail of `sub_45D720` plus the tail of `sub_550FB0`: put the master volume
+    /// **E1.** ≙ the tail of `sub_45D720` plus the tail of `sub_550FB0`: put the master volume
     /// back and restore whatever the show took away. Called exactly once per shown line, in the
     /// frame the window is first found closed.
     fn say_finish(&mut self);
 
-    /// ⭐ **V1b.** ≙ окно `gqs_add_hero` «Взять %s в команду?» внутри `sub_5C62E0`:
+    /// **V1b.** ≙ окно `gqs_add_hero` «Взять %s в команду?» внутри `sub_5C62E0`:
     ///
     /// ```text
     /// msg = format(str_res["gqs_add_hero"], имя);
@@ -375,7 +374,7 @@ pub trait ScriptWorld {
         false
     }
 
-    /// ⭐ **V1b.** Ответ игрока на открытое окно вербовки: `None` — ещё думает, окно висит и очередь
+    /// **V1b.** Ответ игрока на открытое окно вербовки: `None` — ещё думает, окно висит и очередь
     /// стоит; `Some(true)` — «Да»; `Some(false)` — «Нет», и тогда вступления не происходит вовсе.
     ///
     /// Зовётся раз в кадр, пока акт ждёт. Кадр, в котором пришёл ответ, — это возврат из
@@ -391,7 +390,7 @@ pub trait ScriptWorld {
     // вопрос у оригинала МОДАЛЬНЫЙ (`sub_550A90` крутит свой цикл), порт отвечает по кадрам.
     // Форма — `recruit_ask`/`recruit_answer` буквально.
 
-    /// ⭐ **N5/KDR-77.** ≙ скан семи разрядов хранения (`sub_628D50` → `sub_628E90`, фильтр
+    /// ≙ скан семи разрядов хранения (`sub_628D50` → `sub_628E90`, фильтр
     /// стороны `[акт+4] = 4`): несёт ли сторона игрока ПРЕДМЕТ НАБОРА. Имя в `bring(item, who)`
     /// — имя набора `Scripts/Logic/item_sets.txt` (все 28 живых `task : bring(...)` — такие
     /// строки); разрешение имени и семантика проверок — [`crate::logic::bring`]. Сравнение имён
@@ -404,7 +403,7 @@ pub trait ScriptWorld {
         false
     }
 
-    /// ⭐ **N5/KDR-77.** ≙ `ThingsTaker` (`sub_628DF0` → `sub_628FA0`): исполнить набор
+    /// ≙ `ThingsTaker` (`sub_628DF0` → `sub_628FA0`): исполнить набор
     /// БЕЗУСЛОВНО по порядку строки — вещевой токен изымает ОДИН экземпляр из хранилищ стороны
     /// игрока (первое совпадение, слот освобождается, предмет уничтожается), `money(N)` вычитает
     /// сумму из кошелька отряда (изъятие частичное). `false` — изымать нечего: оригинал
@@ -414,7 +413,7 @@ pub trait ScriptWorld {
         false
     }
 
-    /// ⭐ **N5.** ≙ `sub_550A90(sub_5230E0("qqs_want_give_item"))` внутри `sub_629330`: модальный
+    /// **N5.** ≙ `sub_550A90(sub_5230E0("qqs_want_give_item"))` внутри `sub_629330`: модальный
     /// вопрос «Вы желаете отдать предметы?» (`[ДАН] str_res.txt:195`).
     ///
     /// `true` — вопрос действительно поднят, и выдача ждёт [`Self::bring_answer`]; `false` —
@@ -425,14 +424,14 @@ pub trait ScriptWorld {
         false
     }
 
-    /// ⭐ **N5.** Ответ игрока на поднятый вопрос: `None` — ещё думает; `Some(true)` — «да»,
+    /// **N5.** Ответ игрока на поднятый вопрос: `None` — ещё думает; `Some(true)` — «да»,
     /// изъять и завершить; `Some(false)` — «нет», выдача снимается. Зовётся раз в кадр, пока
     /// выдача стоит на стадии вопроса.
     fn bring_answer(&mut self) -> Option<bool> {
         Some(false)
     }
 
-    // --- KDR-91: репортёр наград и лента -------------------------------------
+    // репортёр наград и лента -------------------------------------
     //
     // Два метода вместо одного по той же причине, по которой `camfocus` — три: у оригинала
     // составление строки и показ — два разных чтения глобалов, и составление (`sub_624080`
@@ -440,13 +439,13 @@ pub trait ScriptWorld {
     // составляет строку в акте-репортёре ([`super::report::compose_quest_reward_line`], тот же
     // порядок и те же запятые), а мир даёт только ключи и ленту.
 
-    /// ⭐ **KDR-91.** ≙ `sub_5230E0`: текст строки по имени ключа `str_res.txt`; ключа в
+    /// ≙ `sub_5230E0`: текст строки по имени ключа `str_res.txt`; ключа в
     /// таблице нет — ПУСТАЯ строка (общее поведение промаха, KDR-81 §1).
     fn str_res(&self, _key: &str) -> String {
         String::new()
     }
 
-    /// ⭐ **KDR-91.** ≙ `sub_56E350(строка, 0)`: одна строка в ленту справа (MessageWindow).
+    /// ≙ `sub_56E350(строка, 0)`: одна строка в ленту справа (MessageWindow).
     /// Зовётся репортёром наград в кадр завершения хук-акта квеста — синхронно с тиком, как у
     /// оригинала dispose записи (`0x624440` → `0x624080` → `0x56E350`), поэтому это метод мира,
     /// а не опрос вроде `gf_journal_updated`.

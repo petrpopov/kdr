@@ -1,4 +1,4 @@
-//! KDR-49, шаг 4: `ThrowActivity` — бросок гранаты, размазанный по кадрам.
+//! Шаг 4: `ThrowActivity` — бросок гранаты, размазанный по кадрам.
 //!
 //! Брат [`super::shoot_activity::ShootActivity`], и тот же контракт
 //! [`super::activity::Activity`]: объект, построенный фабрикой (`sub_5AE600` строит
@@ -228,7 +228,7 @@ mod tests {
     }
 
     /// Коды 12/13 — строки `Shoot`/`Shoot Recoil`, НЕ «reload/AimShoot» из гипотезы спеки
-    /// KDR-49 §2: карта `sub_545CF0` снята дизассемблером и уже проверена у выстрела.
+    /// §2: карта `sub_545CF0` снята дизассемблером и уже проверена у выстрела.
     #[test]
     fn throw_anim_codes_are_the_disassembled_rows() {
         assert_eq!(

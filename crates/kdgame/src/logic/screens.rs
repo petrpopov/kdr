@@ -16,11 +16,11 @@
 //! * `Static::SetState` (`sub_4BC060`, `0x4BC060`) — which of a `static`'s pictures is showing.
 //!   [`set_static_state`].
 //!
-//! # ⭐ There is no virtual canvas. Widgets live in absolute device pixels.
+//! # There is no virtual canvas. Widgets live in absolute device pixels.
 //!
 //! This is measured, not assumed: a linear pass over all 10041 decompiled functions for
 //! `/ 800.0`, `/ 600.0`, `/ 640.0` and `/ 480.0` finds **zero** occurrences
-//! (`docs/audit/m8/recon-widget-engine.md` §C.1). The `/ 1024.0` and `/ 768.0` divisions that do
+//! The `/ 1024.0` and `/ 768.0` divisions that do
 //! exist belong to `Lagoon`, a root class outside the `Widget` tree entirely.
 //!
 //! The authored base is **640x480**, hard-coded in `Dialog::Dialog` (`0x45C9AD`:
@@ -115,7 +115,7 @@ impl GameScreenState {
 /// | [`Gates::camera_input`] | `byte_6F1001` | `sub_522510` | `sub_402CF0`, the camera-input tick — **exactly 2 refs in the image**, the write and this read |
 /// | [`Gates::sound_groups`] | — | `sub_522520` | `Muffle::ISound::instance()->vt[13](id, !on)` for ids `3`, `5`, `2` |
 ///
-/// ⭐ **`sub_522510` is NOT a world pause.** `HANDOFF.md` recorded it as "the world under an open
+/// **`sub_522510` is NOT a world pause.** `HANDOFF.md` recorded it as "the world under an open
 /// screen does not stop (`sub_522510(0)` not reproduced)"; the scan says its only reader is the
 /// camera-input tick, so what an open screen actually takes away is the CAMERA, and the world keeps
 /// ticking and drawing. The one thing that does stop the 3-D frame is
@@ -164,7 +164,7 @@ pub const CURTAIN_SOUND_GROUPS: [u8; 3] = [3, 5, 2];
 /// ≙ the `Session` singleton (`dword_70FDE0`, `sub_54F5D0`) as far as screens are concerned: which
 /// in-game screen is up, and what the three [`Gates`] are while it is.
 ///
-/// ⭐ **ONE current screen. There is no stack, and this is now settled rather than assumed.** The
+/// **ONE current screen. There is no stack, and this is now settled rather than assumed.** The
 /// session keeps a cache of six form objects (`session+2` `HMForm`, `+3` `ShopFormImp`, `+4`
 /// `GameFormImp`, `+5` `PanicForm`, `+6` `InventoryFormImp3`, `+8` `JournalForm`) and **one**
 /// current-form pointer at `session+0`. Every opener has the same shape: build-or-reuse its form,
@@ -354,7 +354,7 @@ pub fn apply_anchors(screen: &mut Screen, width: i32, height: i32) {
     }
 }
 
-/// ⭐ **L1** ≙ `sub_45CC10` `case 5` as `GameScreen` applies it to a NESTED SCREEN: put the whole
+/// **L1** ≙ `sub_45CC10` `case 5` as `GameScreen` applies it to a NESTED SCREEN: put the whole
 /// window in the middle of the device and move nothing inside it.
 ///
 /// # Why a nested screen is not anchored like a widget sheet
@@ -435,7 +435,6 @@ pub fn apply_sound_groups(on: bool) {
 /// The original also drops both focuses through the screen (`parent->vt[31]`) when the widget goes
 /// invisible. This port has no focus manager yet — input still goes through
 /// `crate::logic::cursor_manager` — so only the flag moves. Recorded in
-/// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
 pub fn set_visible(widget: &mut Widget, visible: bool) {
     widget.visible = visible;
 }
@@ -699,7 +698,7 @@ lamp\tstatic\t0,0,10,10\t\t2\ta.tga\tb.tga\r\n";
         );
     }
 
-    /// ⭐ **L1.** The 500x300 window of `DialogScreen.txt`, with the two anchors it really carries.
+    /// **L1.** The 500x300 window of `DialogScreen.txt`, with the two anchors it really carries.
     const WINDOW: &str = "name\ttype\tregion\tlink\timage\r\n\
 \t\t0,0,500,300\t\tpictures/interface/DialogScreen/dialog.tga\r\n\
 back\tbutton\t418,263,486,291\tright_bottom\t\r\n\
@@ -710,7 +709,7 @@ portrait\twidget\t5,155,115,284\t\t\r\n";
         Screen::parse("DialogScreen.txt", WINDOW.as_bytes()).expect("parse")
     }
 
-    /// ⭐ **L1.** A nested screen moves as ONE unit: the sheet lands in the middle of the device and
+    /// **L1.** A nested screen moves as ONE unit: the sheet lands in the middle of the device and
     /// every widget keeps its authored place INSIDE the frame.
     #[test]
     fn a_nested_screen_is_centred_whole_and_nothing_inside_it_moves() {

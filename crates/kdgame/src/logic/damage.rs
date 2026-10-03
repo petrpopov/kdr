@@ -1,4 +1,4 @@
-//! M6.5: turning a weapon's damage number into points off a body's HP -- the pipeline
+//! Turning a weapon's damage number into points off a body's HP -- the pipeline
 //! `sub_584D60` runs, one slot at a time, through `sub_584750` and then `sub_5844B0`.
 //!
 //! # The order matters, and it is proven
@@ -31,7 +31,7 @@
 //! shock, 22 on flame and 33 on electric; at the extreme, `motty` reaches `190` electric, a
 //! multiplier of `-0.90`, so an electric hit HEALS that body for nine tenths of what was dealt.
 //! [`resisted`] reproduces this rather than clamping it away -- the port's standing rule is to
-//! behave like the original, not to fix it. The implant side itself is not wired yet (M6.8); this
+//! behave like the original, not to fix it. The implant side itself is not wired yet; this
 //! module takes the already-summed resistance as its input.
 //!
 //! # A shot carries THREE damage slots, and they are not applied alike
@@ -238,7 +238,7 @@ pub fn amount_after_armour_and_range(
         // built-in `base` row instead (`sub_5349E0` into `dword_711028`, once), and `armors.txt`'s
         // `base` row is `type=strike` with columns `1.0 / 0.9 / 0.8 / 1.5` and `rear_amplify 2.0`
         // -- so a bare body takes MORE than the raw figure in the head and from behind, and
-        // exactly the raw figure only in the body. KDR-80: the CALLER now substitutes
+        // exactly the raw figure only in the body. the CALLER now substitutes
         // [`bare_body_armor`] for an empty slot, so this arm stays for callers that pass `None`
         // on purpose (the unit tests) and means "no scaling".
         None => base_damage,
@@ -255,7 +255,7 @@ pub fn resisted(amount: f32, resistance: i32) -> i32 {
     (amount * (1.0 - resistance as f32 * 0.01)).trunc() as i32
 }
 
-/// A body's three resistance columns, already summed with whatever equipment adds (M6.8).
+/// A body's three resistance columns, already summed with whatever equipment adds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Resistances {
     pub shock: i32,
@@ -437,7 +437,7 @@ pub struct BlockOutcome {
 /// pass untouched in slots 2 and 3 -- which is the normal case, since the shipped suits are only
 /// ever `strike` or `energy`.
 ///
-/// The unarmoured fallback is the CALLER's duty since KDR-80: a scene passes
+/// The unarmoured fallback is the CALLER's duty since a scene passes
 /// [`bare_body_armor`] (the `armors.txt` `base` line) for a target without a suit, exactly like
 /// the original's `sub_584750` substitution. `None` here means "no scaling", which is what the
 /// unit tests want.
@@ -551,7 +551,7 @@ pub const EXPLOSION_DAMAGE_FACTOR: f32 = 0.0;
 /// The numbers are the original's own; what each one renders was not read. [`super::death`]'s
 /// `CorpseState` is `3` through the same slot.
 ///
-/// ⭐ Ранения (симптом владельца «фигурка не качается»): код едет в
+/// Ранения (симптом владельца «фигурка не качается»): код едет в
 /// [`attack::BulletResolved::reaction`] и читается `GameScene::apply_bullet_arrival` —
 /// `Light` заказывает жертве строку `Hurt`, `Heavy` — строку `Fall` (переводчик кодов
 /// `sub_545CF0`, см. `shoot_activity::anim_action`).
@@ -1071,9 +1071,7 @@ mod tests {
         );
     }
 
-    // ---------------------------------------------------------------------------------------
     // The type gate (`sub_537790`'s first `cmp`) and what `sub_584750` does with its zero.
-    // ---------------------------------------------------------------------------------------
 
     /// The shipped `armors.txt`, read straight off disk -- the same "skip when the corpus is not
     /// mounted" convention `logic/movement.rs`'s species tests use. The point of reading the real

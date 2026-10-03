@@ -19,7 +19,7 @@
 //!   open.**
 //!
 //! The SECOND trigger — the player clicking the thing — was found on the fourth recon pass
-//! (`docs/audit/recon-doors-open.md`) and is [`Doors::toggle`]. Three earlier passes reported
+//! and is [`Doors::toggle`]. Three earlier passes reported
 //! "`DoorProperty::Toggle` has no callers at all"; that was a GREP ARTEFACT, not a fact about the
 //! binary. Hex-Rays prints the owner's property pointer both as `+ 392)` (bytes) and as
 //! `*(this + 98)` (dword index), and only the second form contains `sub_4370F0`
@@ -47,7 +47,7 @@
 //! What is deliberately NOT here, because recon did not resolve it (see
 //! [`crate::logic::doors::LIMITS`] for the list the port has to answer for):
 //!
-//! * ~~`usekey`/`usewisdom`~~ — **no longer unresolved (B0.2).** `sub_566F50` was read end to end
+//! * ~~`usekey`/`usewisdom`~~ — **no longer unresolved.** `sub_566F50` was read end to end
 //!   and IS the consumer of both; it is reproduced by [`use_permission`], and the reader rule that
 //!   makes it bite is [`crate::logic::objects::KEY_ONLY_WISDOM`]. What is still missing is the
 //!   original's per-use SIDE EFFECTS, which need subsystems this port does not have: the
@@ -66,7 +66,7 @@
 //! block of all 31 shipped grids (`tests/logic_grid.rs`). **Proved by data:** the second registry
 //! is empty on shipped content, so driving only the first is exact rather than simplified.
 //!
-//! ⭐ **Волна 4, вердикт по `sub_532750` и расширенный допуск.** Порог допуска перечитан по
+//! **Вердикт по `sub_532750` и расширенный допуск.** Порог допуска перечитан по
 //! кэшу декомпиляции (`~/.cache/kdr-recon/kdgame/code/00532750_sub_532750.c`, SHA-256 копии
 //! в /tmp совпадает с шипнутым exe): `+16` и `+32` записи свойств — ЭТО И ЕСТЬ две
 //! `DynamicManeurability` (читаются `istream >>`, пишутся байтом `v != 0` на `0x533F..`;
@@ -93,14 +93,13 @@ pub const OPEN_COST: i32 = 0;
 /// wall to the pathfinder in the same breath.
 pub const SHUT_COST: i32 = 100;
 
-/// ⭐ KDR-90: хвост возврата `DoorProperty::Toggle`/`SetOpen` — «пять кадров запаса» после
+/// Хвост возврата `DoorProperty::Toggle`/`SetOpen` — «пять кадров запаса» после
 /// того, как все детали доехали. [ДИЗ] `0x4267DB addss xmm0, [0x6833c0]` в `sub_426740`
 /// (и тот же шаг в `sub_426670`); [ДАН] по адресу `0x6833C0` лежит `cd cc 4c 3e` =
 /// `0.20000000298`. Полный дедлайн = `t + max(длительность_детали × |Δфазы|) + 0.2`
-/// (`docs/audit/recon-door-animation.md` §2.1).
 pub const MOVE_TAIL_SECONDS: f32 = 0.2;
 
-/// Волна 4: потолок «следа имени» расширенного допуска
+/// Потолок «следа имени» расширенного допуска
 /// ([`DoorCells::from_grid_admitting`]) — сколько нефлагированных гексов одного
 /// `ManObjName` на одной карте ещё считается мебелью. Измерено по корпусу: реальная
 /// мебель укладывается в 16 (`WoodBox_04` Freezone — 9, `TechBox_02` — 16, `cartonbox_08`
@@ -182,7 +181,7 @@ pub struct DoorCells {
 }
 
 impl DoorCells {
-    /// ⚠️ Волна 4: СУЖЕННЫЙ (оригинальный) допуск — только флаг
+    /// ⚠️ СУЖЕННЫЙ (оригинальный) допуск — только флаг
     /// `height_dynamic_maneuverability != 0 && maneuver_dynamic_maneuverability == 0`
     /// ([`sub_532750`], вердикт волны 4 см. в doc-комментарии типа). Оригинал admittит
     /// ровно эти блоки; расширенное правило, которым живёт сцена —
@@ -210,7 +209,7 @@ impl DoorCells {
         DoorCells { cells }
     }
 
-    /// Волна 4 без исключений — [`Self::from_grid_admitting_excluding`] с пустым
+    /// Без исключений — [`Self::from_grid_admitting_excluding`] с пустым
     /// множеством дверей (корпусные замеры «до» и тесты волны 4). Живая сцена зовёт
     /// ИСКЛЮЧАЮЩИЙ конструктор.
     #[must_use]
@@ -218,7 +217,7 @@ impl DoorCells {
         Self::from_grid_admitting_excluding(grid, &BTreeSet::new())
     }
 
-    /// Волна 4: расширенный допуск — НЕфлагированный блок с непустым `ManObjName`
+    /// Расширенный допуск — НЕфлагированный блок с непустым `ManObjName`
     /// присоединяется к реестру своего имени при ПЯТИ условиях:
     ///
     /// 1. **блок не лифтовый** (`DynHeight:0` и пустой `HeightObjName`) — лифты остаются
@@ -234,7 +233,7 @@ impl DoorCells {
     ///    (h_house: контейнер у зоны `player` — тело №1 переезжало в чужую зону), а
     ///    расстановка — золотые числа оригинала.
     ///
-    /// 4. ⭐ **4-хвост (2026-09-22): имя не «двойное»** — на этой карте у него НЕТ
+    /// 4. **4-хвост: имя не «двойное»** — на этой карте у него НЕТ
     ///    флагированных блоков (первая рука этого конструктора, правило `sub_532750`).
     ///    Замер по живым прогонам: расширенный след ДВОЙНОГО имени запечатывал живые
     ///    проходы и затыкал игру. china_town: герой kdr83 спавнится на нефлагированном
@@ -251,7 +250,7 @@ impl DoorCells {
     ///    же придумано ради «чистой» мебели без флага вовсе (`GarbageSack01` h_house,
     ///    `TechBox_04`/`WoodBox_07` Freezone — у Freezone двойных имён нет ни одного).
     ///
-    /// 5. ⭐ **5-хвост (2026-09-24, баг владельца #7): имя не ДВЕРНОЕ** — среди
+    /// 5. **5-хвост (2026-09-24, баг владельца #7): имя не ДВЕРНОЕ** — среди
     ///    РАЗМЕЩЕНИЙ этой карты нет двери с таким именем (дверной `use`-тип или
     ///    «door» в мешe/имени — [`crate::logic::objects::LevelObject::is_door`]).
     ///    Обоснование от оригинала: реестр `sub_532750` admittит только флаг
@@ -364,7 +363,7 @@ impl DoorCells {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// ⭐ Баг владельца #6b (2026-09-24): добавить имя-ПСЕВДОНИМ, указывающий на уже
+    /// Баг владельца #6b: добавить имя-ПСЕВДОНИМ, указывающий на уже
     /// существующие клетки реестра — см. [`Doors::alias_cells`]. Пустое множество или уже
     /// занятое имя — холостой вызов (возвращает `false`).
     pub(crate) fn insert_alias(&mut self, name: &str, cells: Vec<(usize, usize)>) -> bool {
@@ -433,7 +432,7 @@ pub fn write_edges(grid: &mut Grid, cells: &[(usize, usize)], open: bool) {
     }
 }
 
-/// ⭐ Волна 4: клетки ЛИФТА — третий реестр загрузчика (`sub_532750`, блоки с флагом
+/// Клетки ЛИФТА — третий реестр загрузчика (`sub_532750`, блоки с флагом
 /// `+17` `DynHeight`, ключ `HeightObjName` на `+36`), параллельный [`DoorCells`]. Лифт НЕ
 /// попадает в реестр дверей (у его блоков `height_dynamic_maneuverability == 0`, так что
 /// правило A их не берёт) и живёт только здесь; правило рёбер у него СВОЁ — не 0/100 по
@@ -520,7 +519,7 @@ impl LiftCells {
 /// этого соединяются проходимым ребром. Значение названо владельцем механизма.
 pub const LIFT_STEP_TOLERANCE: f32 = 0.6;
 
-/// ⭐ 2026-09-23: переставить клетки платформы на другой этаж — «перестановка клеток
+/// Переставить клетки платформы на другой этаж — «перестановка клеток
 /// между этажами» `sub_437A10`: ВЫСОТА клетки платформы меняется вместе с лифтом
 /// (`центр[2] += дельта`), и всё, что считается от высоты клетки — пики, волны пути,
 /// спавн — немедленно видит клетку на новом этаже. У оригинала это единственный
@@ -541,7 +540,7 @@ pub fn move_lift_cells(grid: &mut Grid, cells: &[(usize, usize)], delta: f32) {
 /// клетки, С которой уходит ход, поэтому несимметричная запись сделала бы лифт
 /// односторонним.
 ///
-/// ⭐ 2026-09-23: высоты клеток НЕ читаются со «смещением» — клетку к этому моменту
+/// Высоты клеток НЕ читаются со «смещением» — клетку к этому моменту
 /// обязана переставить [`move_lift_cells`]. Прежняя версия считала «пол = авторская
 /// высота + offset», оставляя САМИ клетки на нижнем этаже: сосед-платформа брался со
 /// старой высотой, замкнутая платформа рассыпалась на изолированные клетки и волна
@@ -579,7 +578,7 @@ pub fn write_lift_edges(grid: &mut Grid, cells: &[(usize, usize)]) {
 /// One usable object's runtime state — the fields of the owner class `off_6836D4` that the door
 /// path actually reads.
 ///
-/// ⭐ KDR-90: без `Eq` — `clip_seconds`/`moving_until` это `f32` (секунды из дорожек и
+/// Без `Eq` — `clip_seconds`/`moving_until` это `f32` (секунды из дорожек и
 /// игровой момент), сравнивать их на точное равенство никто не обязан.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Door {
@@ -590,36 +589,36 @@ pub struct Door {
     /// The owner's `+400`: the persistent "has been forced" flag. `sub_4368E0` refuses to fire
     /// twice by testing it, and sets it on the way out; it is also what a save restores.
     pub forced: bool,
-    /// ⭐ KDR-90: длительность клипа этой двери в секундах — максимум по деталям имени
+    /// Длительность клипа этой двери в секундах — максимум по деталям имени
     /// времени последнего ключа дорожки (`sub_4369A0`); дорожки лежат в записи объекта
     /// `.mllev` ([ДАН], прибавка 2026-09-05 в `docs/audit/recon-door-animation.md`:
     /// `u32 nTrans; nTrans×{t,xyz}; u32 nAngles; nAngles×{t,quat}`; `Door_02` = 3.3333 с).
     /// Пишет сцена при загрузке; `0.0` — данных нет (порт тогда едет только хвостовые
     /// [`MOVE_TAIL_SECONDS`]).
     pub clip_seconds: f32,
-    /// ⭐ KDR-90: игровой момент, до которого дверь «едет» — дедлайн, который оригинал
+    /// Игровой момент, до которого дверь «едет» — дедлайн, который оригинал
     /// возвращает из `DoorProperty::Toggle`/`SetOpen` и кладёт в `UseActivity+0x18`
     /// (`sub_5BB470`, [ДИЗ 0x5BB4CF]) и в `PoL::DoorAct+24` (`0x62FFA0`). `0.0` — дверь не
     /// двигали. Пока часы меньше дедлайна, [`Doors::moving`] отвечает «едет» — ровно как
     /// `UseActivity` отвечает «занят», пока `deadline > game_time`.
     pub moving_until: f32,
-    /// ⭐ KDR-97: фаза, с которой стартовало текущее движение — `+2200` оригинала в момент
+    /// Фаза, с которой стартовало текущее движение — `+2200` оригинала в момент
     /// `SetAnim` (`sub_426BD0`). Вместе с [`Door::target`]/[`Door::move_started`]/[`Door::move_seconds`]
     /// делает фазу ФУНКЦИЕЙ игрового времени ([`Door::phase_at`]) — оригинал доводит её
     /// кадровым `sub_427EE0`, у порта тот же линейный ход свёрнут в формулу.
     pub phase_from: f32,
-    /// ⭐ KDR-97: целевая фаза `+2204` (`sub_426BD0`), `0.0` — закрыто, `1.0` — открыто.
+    /// Целевая фаза `+2204` (`sub_426BD0`), `0.0` — закрыто, `1.0` — открыто.
     pub target: f32,
-    /// ⭐ KDR-97: игровой момент старта движения `+2208` (`sub_426BD0`).
+    /// Игровой момент старта движения `+2208` (`sub_426BD0`).
     pub move_started: f32,
-    /// ⭐ KDR-97: сколько фаза едет РЕАЛЬНЫМ временем — `|Δфазы| × длительность клипа`
+    /// Сколько фаза едет РЕАЛЬНЫМ временем — `|Δфазы| × длительность клипа`
     /// ([ДИЗ `sub_426BD0`: возврат `duration × |target − phase|`]; [ПСК `sub_427EE0`],
     /// подтверждён дизассемблером 0x427F5F..0x427F70: `u = (now − start) / (|Δ|·duration)`).
     pub move_seconds: f32,
 }
 
 impl Door {
-    /// ⭐ KDR-97 ≙ фаза `+2200` такой, какой её доводит кадровый `sub_427EE0` ([ПСК],
+    /// ≙ фаза `+2200` такой, какой её доводит кадровый `sub_427EE0` ([ПСК],
     /// подтверждён дизассемблером 0x427F5F..0x428019): фаза линейно идёт от `phase_from`
     /// к `target` за `move_seconds` игровых секунд и в момент `u ≥ 1` защёлкивается в
     /// цель. Формула — тот же линейный ход без покадровой записи; расхождение меньше
@@ -634,7 +633,7 @@ impl Door {
         }
     }
 
-    /// ⭐ KDR-97 ≙ `DynObject::SetAnim` (`sub_426BD0`): поставить цель фазы с момента
+    /// ≙ `DynObject::SetAnim` (`sub_426BD0`): поставить цель фазы с момента
     /// `now`. Гейты те же: клип короче `0.001` — движения нет (у оригинала такой объект
     /// вообще перестаёт быть дверью, `sub_4364D0`; у порта остаётся хвостовое окно
     /// KDR-90, а фаза встаёт в ноль — `else *(this+2200) = 0`), `|Δфазы| ≤ 0.001` —
@@ -642,7 +641,7 @@ impl Door {
     /// `|Δ| × клип` (тот же возврат, из которого `sub_426740` собирает дедлайн
     /// `t + … + 0.2`).
     ///
-    /// ⭐ Волна 4: `pub(crate)` — та же арифметика нужна ЛИФТУ (`ElevatorProperty::Toggle`
+    /// `pub(crate)` — та же арифметика нужна ЛИФТУ (`ElevatorProperty::Toggle`
     /// `sub_437920` ведёт фазу тем же `SetAnim`, скена `use_lift` зовёт её отсюда), а
     /// второй копии формулы заводить нельзя.
     pub(crate) fn start_move(&mut self, target: f32, now: f32) -> f32 {
@@ -693,7 +692,7 @@ impl Door {
 pub struct Doors {
     cells: DoorCells,
     doors: BTreeMap<String, Door>,
-    /// B0.2 ≙ the global `std::set<string>` behind `sub_57A760` (`dword_710EE8`) — the names of
+    /// ≙ the global `std::set<string>` behind `sub_57A760` (`dword_710EE8`) — the names of
     /// the objects that have already been opened once. See [`Doors::was_used`].
     used: BTreeSet<String>,
 }
@@ -705,7 +704,7 @@ impl Doors {
         Doors::with_cells(cells)
     }
 
-    /// Волна 4 без исключений — [`Self::from_grid_admitting_excluding`] с пустым
+    /// Без исключений — [`Self::from_grid_admitting_excluding`] с пустым
     /// множеством дверей. Живая сцена зовёт исключающий конструктор (баг владельца #7).
     #[must_use]
     pub fn from_grid_admitting(grid: &Grid) -> Self {
@@ -713,7 +712,7 @@ impl Doors {
         Doors::with_cells(cells)
     }
 
-    /// Волна 4 с исключением дверей (баг владельца #7, 2026-09-24):
+    /// С исключением дверей (баг владельца #7, 2026-09-24):
     /// `door_placements` — имена РАЗМЕЩЕНИЙ-дверей этой карты (в нижнем регистре,
     /// как их собирает сцена из [`crate::logic::objects::LevelObject::is_door`]);
     /// расширенная рука таких имён не берёт. Флагированная рука (правило оригинала)
@@ -751,7 +750,7 @@ impl Doors {
         }
     }
 
-    /// ⭐ **Баг владельца #6b (2026-09-24): псевдоним имени размещения.** Реестр оригинала
+    /// **Баг владельца #6b: псевдоним имени размещения.** Реестр оригинала
     /// ключеван ИМЕНЕМ РАЗМЕЩЕНИЯ (`sub_532750` сортирует блок свойств по `ManObjName`, а
     /// употребление ищет сущность по имени размещения, `sub_42D340`) — у `depot01a`
     /// (`use=uo_backdoor, usekey=picklock`) клетки находятся ВСЕГДА, и решётка каморки
@@ -839,7 +838,7 @@ impl Doors {
     pub fn is_empty(&self) -> bool {
         self.doors.is_empty()
     }
-    /// ⭐ KDR-90: запомнить за именем наибольшую из длительностей клипа. Детали одной двери
+    /// Запомнить за именем наибольшую из длительностей клипа. Детали одной двери
     /// — это несколько placements с одним `Name`, у каждой своя дорожка; оригинал берёт
     /// МАКСИМУМ по деталям (`sub_426740`: `cmovbe` в цикле), поэтому и здесь `max`.
     /// Имена вне реестра молча игнорируются: не дверь — не едет.
@@ -849,7 +848,7 @@ impl Doors {
         }
     }
 
-    /// ⭐ KDR-90: «дверь едет» — часы ещё не дошли до дедлайна. Ровно предикат
+    /// «дверь едет» — часы ещё не дошли до дедлайна. Ровно предикат
     /// `UseActivity::Update` (`sub_5BB470`): занят, пока `deadline > game_time`, —
     /// в самый момент дедлайна уже свободен.
     #[must_use]
@@ -871,7 +870,7 @@ impl Doors {
     /// "a blast may break this one". Its source property is unresolved (see [`LIMITS`]), so this
     /// port opens every door it reaches instead of some of them.
     ///
-    /// ⭐ KDR-90: окно движения взрыв не заводит — и это оригинал, а не упрощение:
+    /// Окно движения взрыв не заводит — и это оригинал, а не упрощение:
     /// кадровый обход `Entity::UpdateAnims` пропускает форсированную дверь целиком
     /// ([ДИЗ 0x43712D: `cmp byte ptr [ebx+0x190], 0; jne` — гейт `+400` стоит ДО цикла]),
     /// так что `moving_until` здесь не трогается.
@@ -909,11 +908,11 @@ impl Doors {
     /// Both end in the same [`write_edges`], because `sub_437170` is the only writer of a hex's
     /// stored edge costs in the whole binary (module doc).
     ///
-    /// ⭐ KDR-90: как у оригинала, вызов ВОЗВРАЩАЕТ длительность движения — дедлайн
+    /// Как у оригинала, вызов ВОЗВРАЩАЕТ длительность движения — дедлайн
     /// `t + max(длительность_детали × |Δфазы|) + 0.2` ([ДИЗ 0x4267CF..0x4267E8], хвост
     /// `0.2` — [ДАН 0x6833C0]) — и этот порт теперь его несёт: `moving_until` получает
     /// `now + |Δ|·клип + MOVE_TAIL_SECONDS`, а [`Doors::moving`] отвечает на него до
-    /// истечения. ⭐ KDR-97: Δ теперь НАСТОЯЩАЯ фазовая дистанция — `toggle` ≙
+    /// истечения. Δ теперь НАСТОЯЩАЯ фазовая дистанция — `toggle` ≙
     /// `sub_426B50` (`SetAnim(1 − round(фаза), t)`), так что перезаезд недоезжавшей двери
     /// (фаза 0.5) занимает полклипа, как у оригинала; KDR-90-овская Δ=1 осталась верной
     /// только для хода с края. Потребителя дедлайна на КЛИКЕ нет — `UseActivity` не
@@ -936,7 +935,7 @@ impl Doors {
     /// инвертируется, и возврат — длительность движения в секундах
     /// `|Δфазы| × clip_seconds + MOVE_TAIL_SECONDS`. Так зовёт скрипт: `PoL::DoorAct::start`
     /// (`0x62FFA0`) кладёт `возврат − t` в `+24`, и `Timing::Door` его отсчитывает.
-    /// ⭐ KDR-97: Δ — настоящая фазовая дистанция до цели (`sub_426BD0`), так что вызов
+    /// Δ — настоящая фазовая дистанция до цели (`sub_426BD0`), так что вызов
     /// на полупереезде даёт полклипа.
     ///
     /// `None` — имени нет в реестре (у оригинала `0x62FFA0` тогда не трогает `+24`, и акт
@@ -953,7 +952,7 @@ impl Doors {
         Some(seconds)
     }
 
-    /// ⭐ KDR-97 диагностический шов: фаза двери `0..1` на показание `now` — то, чем
+    /// Диагностический шов: фаза двери `0..1` на показание `now` — то, чем
     /// `sub_427EE0` оригинала двигает дорожку (`время в дорожке = фаза × длительность`,
     /// [ДИЗ 0x428090/0x42805A..0x428069]). Фаза растёт по [`Door::phase_at`]; Consumer
     /// визуальной части — сцена, выбирающая ключи дорожки этим значением.
@@ -988,7 +987,7 @@ impl Doors {
     /// be used again to shut it, which is [`Self::toggle`]'s whole point. Adding it here would
     /// forbid shutting.
     ///
-    /// ⭐⭐ §A1 аудита 2026-09-28: у порта этот конъюнкт больше НИЧЕГО не гейтит — прежде им
+    /// §A1 аудита 2026-09-28: у порта этот конъюнкт больше НИЧЕГО не гейтит — прежде им
     /// гейтись сам курсор (`usable_object_on_hex`/`usable_named_object` прятали ОТКРЫТЫЙ
     /// объект, и повторное вскрытие контейнера/закрытие двери были недостижимы). Подпись
     /// курсора («имя + use-метка») портом пока не рисуется вовсе (см.
@@ -1018,7 +1017,7 @@ impl Doors {
             .is_some_and(|door| !door.open)
     }
 
-    /// B0.2 ≙ `sub_57A7F0(sub_57A760(), name)`: has this object already been opened once?
+    /// ≙ `sub_57A7F0(sub_57A760(), name)`: has this object already been opened once?
     ///
     /// The original keeps a process-global `std::set<string>` (`dword_710EE8`, built lazily by
     /// `sub_57A5D0`) and `sub_566F50` answers "yes, you may" the moment the name is in it, before
@@ -1029,7 +1028,7 @@ impl Doors {
         self.used.contains(&name.to_ascii_lowercase())
     }
 
-    /// B0.2 ≙ `sub_57A960` (insert-if-absent) on that same set.
+    /// ≙ `sub_57A960` (insert-if-absent) on that same set.
     ///
     /// ⚠️ **When the original inserts is UNRESOLVED.** The writer is `sub_56FE80`, a sibling slot
     /// of `sub_567E20` on the same class (same `+92` target name, same `+120` actor), and nothing
@@ -1101,7 +1100,7 @@ impl UseVerdict {
     }
 }
 
-/// B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**
+/// ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**
 ///
 /// The one gate between the click and [`Doors::toggle`]. Its answer does not merely allow or
 /// forbid — it changes the activity mask the caller builds. `sub_567E20`, its only caller,
@@ -1268,7 +1267,7 @@ mod tests {
         }
     }
 
-    /// ⭐ Баг владельца #7: сетка с тремя именами — ФЛАГИРОВАННАЯ дверь `door4`,
+    /// Баг владельца #7: сетка с тремя именами — ФЛАГИРОВАННАЯ дверь `door4`,
     /// НЕфлагированный дверной проём `edoor` (2 клетки, как вход жилого дома h_house)
     /// и НЕфлагированный бак `garbagesack01`. Всё открыто, как их оставил редактор.
     fn grid_with_doorway_and_furniture() -> Grid {
@@ -1311,7 +1310,7 @@ mod tests {
         }
     }
 
-    /// ⭐ Баг владельца #7 (2026-09-24): расширенный допуск НЕ запечатывает дверные
+    /// Баг владельца #7: расширенный допуск НЕ запечатывает дверные
     /// проёмы. `edoor` — нефлагированный след (открытый проём, как вход жилого дома
     /// h_house): без исключения расширение берёт его и `seal_all` делает проём стеной
     /// («нельзя зайти в дом», run.log 2026-09-24); с исключением в реестре его нет, а
@@ -1559,7 +1558,7 @@ mod tests {
         assert_eq!(doors.toggle("no such object", &mut grid, 0.0), None);
     }
 
-    /// ⭐ KDR-90: окно движения. Toggle заводит дедлайн `now + клип + 0.2`
+    /// Окно движения. Toggle заводит дедлайн `now + клип + 0.2`
     /// ([ДИЗ 0x4267CF..0x4267E8], константа [ДАН 0x6833C0]); `moving` отвечает «едет»,
     /// пока часы его не догнали, — предикат занятости `UseActivity` (`sub_5BB470`).
     #[test]
@@ -1591,7 +1590,7 @@ mod tests {
         assert!(!doors.moving("door4", NOW + 100.0), "окно не навсегда");
     }
 
-    /// ⭐ KDR-90 [ДИЗ 0x4267CA — рёбра пишутся ВНУТРИ Toggle, до возврата длительности]:
+    /// [ДИЗ 0x4267CA — рёбра пишутся ВНУТРИ Toggle, до возврата длительности]:
     /// проходимость переключается в момент toggle и НЕ ждёт конца окна. «Открыта» и
     /// «едет» — истины одновременно.
     #[test]
@@ -1618,7 +1617,7 @@ mod tests {
         );
     }
 
-    /// ⭐ KDR-90: `set_open` — слот 4 (`sub_426670`), путь скрипта. Состояние ставится явно,
+    /// `set_open` — слот 4 (`sub_426670`), путь скрипта. Состояние ставится явно,
     /// возврат — секунды `клип × Δ + 0.2`; Δ = 1 на перемену состояния и 0, когда дверь уже
     /// в нём; неизвестное имя — `None`.
     #[test]
@@ -1660,7 +1659,7 @@ mod tests {
         assert!(!doors.moving("door4", 0.0));
     }
 
-    /// ⭐ KDR-97: фаза едет 0→1 за окно движения и защёлкивается в цели — функциональный
+    /// Фаза едет 0→1 за окно движения и защёлкивается в цели — функциональный
     /// эквивалент кадрового `sub_427EE0` (u = (now − start)/(|Δ|·duration); при u ≥ 1
     /// фаза = цель). Перезаезд недоезжавшей двери (фаза 0.5) едет ПОЛКЛИПА — Δ теперь
     /// настоящая, `sub_426B50` (`1 − round(фаза)`).
@@ -1690,7 +1689,7 @@ mod tests {
         assert_eq!(doors.phase("door4", half_open + clip * 0.5), Some(0.0));
     }
 
-    /// ⭐ KDR-97 [ПСК sub_426BD0, подтверждено дизассемблером]: у двери без дорожки
+    /// [ПСК sub_426BD0, подтверждено дизассемблером]: у двери без дорожки
     /// (клип 0) движения нет вовсе — фаза мгновенно в ноль, окно хвостовое.
     #[test]
     fn a_door_without_a_track_never_moves_its_phase() {
@@ -1812,7 +1811,7 @@ mod tests {
         assert_eq!(blocked(&grid, &cells), 0, "a forced door blocks nothing");
     }
 
-    /// B0.2 `sub_566F50`, arm by arm. Slot numbers are this port's own; the original's inventory
+    /// `sub_566F50`, arm by arm. Slot numbers are this port's own; the original's inventory
     /// iterator walks the same list in index order.
     #[test]
     fn the_use_gate_answers_each_of_the_originals_six_arms() {

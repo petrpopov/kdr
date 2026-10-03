@@ -1,4 +1,4 @@
-//! M7.0a: turning a spawned body's SEVEN NAME COLUMNS into a live, slotted inventory.
+//! a: turning a spawned body's SEVEN NAME COLUMNS into a live, slotted inventory.
 //!
 //! The chain this module closes:
 //!

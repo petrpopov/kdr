@@ -3,7 +3,7 @@
 //!
 //! Contract: `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`, decisions 1, 2
 //! and 4. Recon: `docs/audit/recon-script-06-campaign.md` §Вопрос 6. All four verbs are INSTANT
-//! (`docs/audit/recon-script-04-acts.md` §Q3) — they do their whole job inside the single `update`
+//! they do their whole job inside the single `update`
 //! in which [`super::act::LeafAct`] logs them, and nothing here can make an act last longer.
 //!
 //! # Where this is called from
@@ -37,7 +37,7 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         ActVerbKind::Give => perform_give(args, ctx),
         ActVerbKind::Money => perform_money(args, ctx),
         ActVerbKind::Alignment => perform_alignment(args, ctx),
-        // ⭐ TD-L05 ≙ `PoL::PrintAct 630110`: непустая строка → лента (`56E350`);
+        // ≙ `PoL::PrintAct 630110`: непустая строка → лента (`56E350`);
         // ведущий `$` снимается и остаток разрешается через `sub_6300E0`.
         ActVerbKind::Print => perform_print(args, ctx),
         _ => {}
@@ -64,9 +64,7 @@ fn perform_print(args: &[Arg], ctx: &mut ActCtx<'_>) {
     }
 }
 
-// ---------------------------------------------------------------------------
 // exp(N)
-// ---------------------------------------------------------------------------
 
 /// `exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40`, whose body is `sub_526A20(total, 4)` followed by a
 /// statistics counter.
@@ -79,7 +77,7 @@ fn perform_exp(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let squad = ctx.world().squad_size();
     let per_member = split_experience(total, squad);
     ctx.world().grant_experience(&per_member);
-    // ⭐ **KDR-91** — вторая половина `GiveExpAct::Do` (`[ДИЗ 0x630B40]`): raw `N` из скрипта
+    // Вторая половина `GiveExpAct::Do` (`[ДИЗ 0x630B40]`): raw `N` из скрипта
     // в открытый отчёт награды (`sub_6244B0`), поверх разделённой на отряд раздачи. Пустого
     // отчёта молчание — то же, что у оригинала на пустом списке `dword_7115C4`.
     ctx.report_experience(total);
@@ -146,9 +144,7 @@ pub fn split_experience(total: i32, squad: usize) -> Vec<i32> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
 // give(item[, whom])
-// ---------------------------------------------------------------------------
 
 /// `give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`. Two string fields: `+12` is what to
 /// give, `+24` is whom to give it to and may be empty.
@@ -172,15 +168,13 @@ fn perform_give(args: &[Arg], ctx: &mut ActCtx<'_>) {
     };
     let to = args.get(1).and_then(Arg::as_ident);
     ctx.world().give(item, to);
-    // ⭐ **KDR-91** — хвост слотов `ThingsGiver` (`[ДИЗ 0x632A50` и девяти соседей`])`: +1 в
+    // Хвост слотов `ThingsGiver` (`[ДИЗ 0x632A50` и девяти соседей`])`: +1 в
     // снаряжение-счётчик отчёта (`sub_624500`) на каждый исполненный give. Печатается словом
     // «снаряжение», без числа.
     ctx.report_equipment();
 }
 
-// ---------------------------------------------------------------------------
 // money(N)
-// ---------------------------------------------------------------------------
 
 /// `money(N)` — ≙ `PoL::GiveMoneyAct` `0x631A90`: `sub_52C360(n)` adds `n` to the global purse
 /// through the `"money"` catalogue entry, and `sub_624520(n)` moves a statistics counter.
@@ -191,14 +185,12 @@ fn perform_give(args: &[Arg], ctx: &mut ActCtx<'_>) {
 fn perform_money(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let amount = int_arg(args.first());
     ctx.world().give_money(amount);
-    // ⭐ **KDR-91** — вторая половина `GiveMoneyAct::Do` (`[ДИЗ 0x631A90]`): сумма в открытый
+    // Вторая половина `GiveMoneyAct::Do` (`[ДИЗ 0x631A90]`): сумма в открытый
     // отчёт (`sub_624520`), частью строки «%i денег» на закрытии.
     ctx.report_money(amount);
 }
 
-// ---------------------------------------------------------------------------
 // alignment(a, b, relation)
-// ---------------------------------------------------------------------------
 
 /// `alignment(a, b, relation)` — ≙ `PoL::AlignmentAct` `0x631CD0`, whose body fetches the faction
 /// manager (`sub_576080`) and calls the writer `sub_577D30` TWICE, as `(A,B,rel)` and as
@@ -250,9 +242,7 @@ pub fn relation_from_keyword(word: &str) -> Option<Relation> {
     }
 }
 
-// ---------------------------------------------------------------------------
 // shared
-// ---------------------------------------------------------------------------
 
 /// One `INTTYPE` argument as the original's `int` field. `exp` and `money` both declare exactly one
 /// (`parse::ACT_VERBS`), and the parser cannot hand over anything else; the saturation and the `0`

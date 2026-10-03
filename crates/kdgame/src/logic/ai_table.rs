@@ -1,4 +1,4 @@
-//! M7.2: `Scripts/Spawn/ai.txt` -- which behaviour a spawned body gets, and which subteam it
+//! `Scripts/Spawn/ai.txt` -- which behaviour a spawned body gets, and which subteam it
 //! fights in.
 //!
 //! The join is already established (recon, 2026-08-06): the spawn table's own `label` column is the
@@ -22,9 +22,7 @@ use std::collections::BTreeMap;
 
 use super::table::{Table, TableError, TableErrorKind};
 
-// ---------------------------------------------------------------------------
 // Behaviour -- one classified `type` cell
-// ---------------------------------------------------------------------------
 
 /// One `type` cell, already classified. The tokenized forms carry their argument.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,9 +113,7 @@ impl Behaviour {
     }
 }
 
-// ---------------------------------------------------------------------------
 // AiRow -- one row of ai.txt
-// ---------------------------------------------------------------------------
 
 /// One row of `ai.txt`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,9 +124,7 @@ pub struct AiRow {
     pub subteam: String,
 }
 
-// ---------------------------------------------------------------------------
 // AiTable -- the whole table, indexed by label
-// ---------------------------------------------------------------------------
 
 /// The whole table, indexed by `label`.
 #[derive(Debug, Clone, Default)]
@@ -203,9 +197,7 @@ impl AiTable {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Tests
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {

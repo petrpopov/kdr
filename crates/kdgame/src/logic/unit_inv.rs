@@ -121,7 +121,7 @@ pub struct UnitInv {
     pub mps_for_turn_weight_factor: f32,
     pub movepoints_for_use: i32,
 
-    /// KDR-144: цена посадки в технику — глобал `dword_703F4C`, писатель которого — лоадер
+    /// Цена посадки в технику — глобал `dword_703F4C`, писатель которого — лоадер
     /// `sub_531020` по ключу `"movepoints_for_shipment"`
     /// (`[ДИЗ 0x532128: mov dword_703F4C, eax]`; соседи `movepoints_for_use`/`_landing`/`_swap`).
     ///
@@ -130,15 +130,14 @@ pub struct UnitInv {
     /// него фолбэк, а не [`UnitInvError::MissingKey`]: у оригинала глобал лежит в BSS и до
     /// записи лоадером равен нулю, то есть **посадка на шипнутых данных бесплатна**, и
     /// UI-гейт `gf_no_mps` на неё не срабатывает ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]).
-    /// Разведка — `docs/audit/2026-09-09-kdr-vehicle-driving-and-mp.md` §1.
     pub movepoints_for_shipment: i32,
-    /// KDR-144: цена высадки из техники — глобал `dword_703F50`, тот же лоадер
+    /// Цена высадки из техники — глобал `dword_703F50`, тот же лоадер
     /// (`sub_5AD740` кладёт его в `UpdateMPDrv` активности выхода `0x34`). В шипнутом файле
     /// ключа нет — фолбэк ноль по той же BSS-причине, что и у
     /// [`Self::movepoints_for_shipment`] ([`MOVEPOINTS_FOR_LANDING_DEFAULT`]).
     pub movepoints_for_landing: i32,
 
-    // -- Ranged accuracy constants (M6.3/M6.4) -- the shipped file's own comment column spells the
+    // Ranged accuracy constants -- the shipped file's own comment column spells the
     // formula this whole group feeds (`Scripts/pol/unit_inv.txt` row 16): `accuracy =
     // ACF * (AUF * unit_accuracy - AAF * fall_off * (dist*ADF)^ADP) * (AWV - weapon_accuracy/AWF)`.
     // Every field here is proven raw (`sub_41B580` float-parse, bare `movss` store, no arithmetic in
@@ -179,7 +178,7 @@ pub struct UnitInv {
     /// ([`DAMAGE_FALL_OFF_FACTOR_DEFAULT`]), read out of the image, not out of Hex-Rays.
     pub damage_fall_off_factor: f32,
 
-    // -- Grenade throwing constants (M6.6) -- `grenade_throw_factor1..4` feed the shipped comment's
+    // Grenade throwing constants -- `grenade_throw_factor1..4` feed the shipped comment's
     // own formula (row 28): `r = (GTF1 - GTF2*(dexterity-GTF3))*dist/GTF4`. Like the accuracy group,
     // every field here (including the four that look integer-valued in the file) is proven raw by
     // the same exhaustive disassembly grep; see the module doc.
@@ -210,7 +209,7 @@ pub struct UnitInv {
     /// for — out of this struct's scope, since [`UnitInvLoad::unrecognized`] only ever lists names
     /// this reader actually SAW in the file, and that name never appears in the shipped 39 rows.)
     pub explosion_damage_base: f32,
-    /// ⭐ Кровь (контракт разведки `sub_546CC0`): гейт декали смерти `hit_blood_spot` — с
+    /// Кровь (контракт разведки `sub_546CC0`): гейт декали смерти `hit_blood_spot` — с
     /// ненулевым флагом обе человеческие стратегии гибели кладут под телом большое пятно
     /// крови, с нулевым — нет (`crate::level::scene::GameScene::lay_corpse`). Файл шипнет `1`
     /// (строка 38 из 39), тип тот же, что у всех прочих ключей этой группы, кроме названных
@@ -478,7 +477,7 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             "damage_fall_off_factor" => {
                 damage_fall_off_factor = Some(number("damage_fall_off_factor", value)?);
             }
-            // ⭐ Кровь: гейт декали смерти (`sub_546CC0`). Шипнутая строка `blood 1`.
+            // Кровь: гейт декали смерти (`sub_546CC0`). Шипнутая строка `blood 1`.
             "blood" => blood = Some(number("blood", value)?),
             _ => unrecognized.push(name.clone()),
         }
@@ -502,7 +501,7 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             "mps_for_turn_weight_factor",
         )?,
         movepoints_for_use: require(movepoints_for_use, "movepoints_for_use")?,
-        // KDR-144: recognized so a data overlay CAN override them; absent from the shipped file,
+        // Recognized so a data overlay CAN override them; absent from the shipped file,
         // which is why they fall back to the original's own BSS zeroes (see the field docs)
         // rather than to `MissingKey`.
         movepoints_for_shipment: movepoints_for_shipment.unwrap_or(MOVEPOINTS_FOR_SHIPMENT_DEFAULT),
@@ -685,11 +684,11 @@ all_visible_when_moves_unlimited\t1\r\n\
         );
     }
 
-    // -- KDR-144: цены посадки/высадки (`dword_703F4C`/`dword_703F50`) ----------------------
+    // цены посадки/высадки (`dword_703F4C`/`dword_703F50`) ----------------------
 
     /// ⛔ КРАСНЕЕТ на реализации, где отсутствие ключа — `MissingKey`: у оригинала оба глобала
     /// живут в BSS, и лоадер на шипнутых данных их просто не пишет — игра работает с нулями,
-    /// посадка/высадка бесплатны (`docs/audit/2026-09-09-kdr-vehicle-driving-and-mp.md` §1).
+    /// посадка/высадка бесплатны.
     #[test]
     fn the_shipment_and_landing_prices_default_to_zero_when_the_rows_are_absent() {
         // Фикстура — точная копия шипнутого файла: обоих ключей в нём нет.
@@ -735,7 +734,7 @@ all_visible_when_moves_unlimited\t1\r\n\
         );
     }
 
-    /// ⭐ Кровь: ключ `blood` теперь ТИПИЗОВАН (гейт декали смерти `sub_546CC0`), и шипнутое
+    /// Кровь: ключ `blood` теперь ТИПИЗОВАН (гейт декали смерти `sub_546CC0`), и шипнутое
     /// значение `1` доезжает до поля. Оверлей данных при этом может его перекрыть.
     #[test]
     fn the_blood_flag_reads_the_shipped_one_and_takes_an_overlay() {

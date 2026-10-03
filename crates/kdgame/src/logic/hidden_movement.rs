@@ -1,4 +1,4 @@
-//! M7.7: hidden movement -- which of the AI's actions the camera is allowed to show.
+//! Hidden movement -- which of the AI's actions the camera is allowed to show.
 //!
 //! The game menu carries ten checkboxes, `game.hidden_movement.<category>.<move|shoot>` over five
 //! categories, and they light bits `8..17` of a mask the `Cameraman` singleton holds. **Base `255`
@@ -13,7 +13,7 @@
 //! # The matchers, and the shipped bug they expose
 //!
 //! `sub_5284D0` decides whether one particular body may be shown -- KDR-144's second recon pass
-//! (`docs/audit/2026-09-09-kdr144-vehicle-stop-and-camera.md` §2) read it byte-for-byte:
+//! read it byte-for-byte:
 //!
 //! * a body of type `4` is shown unconditionally -- the mask is not consulted at all;
 //! * a body of SIDE `8` (civilian) splits by CLASS, not by crew: the `+0x1C` vtable slot the
@@ -27,7 +27,7 @@
 //!   friend k=2; side 2 to the AI-group class, which the port pins to enemy k=1).
 //!
 //! Those are all `move` bits. The MOVE matcher never reads `0x200`, `0x800` or `0x2000` -- the
-//! three `shoot` bits. ⭐ KDR-84: that resolved the old open question "if slot 4 is the shooting
+//! three `shoot` bits. that resolved the old open question "if slot 4 is the shooting
 //! path, the shoot checkboxes gate nothing" -- slot 4 is NOT the shooting path. The slot-to-factory
 //! mapping is: slot 3 (`sub_52AB50`) ← the move factory `sub_5AD870`; slot 4 (`sub_52AC50`) ← the
 //! ROTATE factory `sub_5ADFC0`; slot 7 (`sub_52AD60`) ← the SHOT factory `sub_5AE2E0`; slot 8
@@ -55,7 +55,7 @@ pub const BASE_MASK: u32 = 255;
 pub const MOVE_SLOT_GATE: u32 = 0x2;
 /// The gate bit the shoot slot tests.
 pub const SHOOT_SLOT_GATE: u32 = 0x10;
-/// ⭐ KDR-84: the gate bit the SHOT camera (CameramanImp slot 7, `sub_52AD60`) tests. Part of
+/// The gate bit the SHOT camera (CameramanImp slot 7, `sub_52AD60`) tests. Part of
 /// [`BASE_MASK`], so a computer turn always admits the question -- what the checkboxes decide is
 /// only the same-team arm (see [`CameraMask::matches_shoot`]).
 pub const SHOT_GATE: u32 = 0x4;
@@ -73,27 +73,27 @@ pub const THROW_GATE: u32 = 0x8;
 ///
 /// Read by [`CameraMask::matches_shoot`] (`sub_5285A0`) -- the SHOT/THROW camera's own matcher.
 pub const ENEMY_MOVE: u32 = 0x100;
-/// ⭐ KDR-84: read by [`CameraMask::matches_shoot`] (slot 7/8). Lit at the shipped data by the
+/// Read by [`CameraMask::matches_shoot`] (slot 7/8). Lit at the shipped data by the
 /// enemy MOVE key -- the duplicated pointer, see [`CHECKBOX_TABLE`].
 pub const ENEMY_SHOOT: u32 = 0x200;
 pub const FRIEND_MOVE: u32 = 0x400;
-/// ⭐ KDR-84: read by [`CameraMask::matches_shoot`].
+/// Read by [`CameraMask::matches_shoot`].
 pub const FRIEND_SHOOT: u32 = 0x800;
 pub const NEUTRAL_MOVE: u32 = 0x1000;
-/// ⭐ KDR-84: read by [`CameraMask::matches_shoot`].
+/// Read by [`CameraMask::matches_shoot`].
 pub const NEUTRAL_SHOOT: u32 = 0x2000;
 /// The bit the matcher reads for a VEHICLE of side 8 (civilian) -- the `civilian_vehicles.move`
 /// checkbox.
 ///
-/// ⭐ KDR-144: the branch is `cmp eax,8` on the SIDE byte (`sub_516670`), then a call through the
+/// The branch is `cmp eax,8` on the SIDE byte (`sub_516670`), then a call through the
 /// entity's own vtable slot `+0x1C` (`0x528572`) -- the constant "am I a vehicle" marker, NOT a
 /// crew probe. `sub_598770`'s crew count is never read here.
 pub const CIVILIAN_VEHICLE_MOVE: u32 = 0x4000;
 /// The bit the matcher reads for a LIVING body of side 8 -- `civilian_humans_traders.move`.
 pub const CIVILIAN_HUMAN_MOVE: u32 = 0x10000;
-/// ⭐ KDR-84: the SHOOT half of the side-8 vehicle pair, read by `sub_5285A0`.
+/// The SHOOT half of the side-8 vehicle pair, read by `sub_5285A0`.
 pub const CIVILIAN_VEHICLE_SHOOT: u32 = 0x8000;
-/// ⭐ KDR-84: the SHOOT half of the side-8 living pair.
+/// The SHOOT half of the side-8 living pair.
 pub const CIVILIAN_HUMAN_SHOOT: u32 = 0x20000;
 
 /// `sub_50DC20`'s checkbox scan, as a table: which settings key lights which bit.
@@ -151,9 +151,9 @@ pub enum Category {
     Enemy,
     /// Category code `2`.
     Friend,
-    /// ⭐ KDR-144: side 8, class VEHICLE -- the side-8 arm of `sub_5284D0` (bit `0x4000`).
+    /// Side 8, class VEHICLE -- the side-8 arm of `sub_5284D0` (bit `0x4000`).
     CivilianVehicle,
-    /// ⭐ KDR-144: side 8, class LIVING -- the side-8 arm of `sub_5284D0` (bit `0x10000`).
+    /// Side 8, class LIVING -- the side-8 arm of `sub_5284D0` (bit `0x10000`).
     CivilianHuman,
     /// Any other code -- never shown.
     Other(i32),
@@ -180,7 +180,7 @@ impl Category {
             Category::Neutral => Some(NEUTRAL_MOVE),
             Category::Enemy => Some(ENEMY_MOVE),
             Category::Friend => Some(FRIEND_MOVE),
-            // ⭐ KDR-144: side 8 splits by CLASS -- a vehicle takes the `civilian_vehicles` bit,
+            // Side 8 splits by CLASS -- a vehicle takes the `civilian_vehicles` bit,
             // a living body the `civilian_humans_traders` one (`sub_5284D0` @0x528565..0x52858D).
             Category::CivilianVehicle => Some(CIVILIAN_VEHICLE_MOVE),
             Category::CivilianHuman => Some(CIVILIAN_HUMAN_MOVE),
@@ -188,7 +188,7 @@ impl Category {
         }
     }
 
-    /// ⭐ KDR-84: the single SHOOT-checkbox bit this category's shot visibility is decided by --
+    /// The single SHOOT-checkbox bit this category's shot visibility is decided by --
     /// `sub_5285A0`'s own ladder, the mirror of [`Self::move_bit`]. `None` for [`Category::Other`].
     #[must_use]
     pub fn shoot_bit(self) -> Option<u32> {
@@ -210,7 +210,7 @@ pub enum Candidate {
     AlwaysShown,
     /// Anything else, classified by side (and, for side 8, by body class).
     ///
-    /// ⭐ KDR-144: the old `Vehicle { crewed }` arm is retired -- the matcher's vehicle bit
+    /// The old `Vehicle { crewed }` arm is retired -- the matcher's vehicle bit
     /// belongs to SIDE 8 only, and every other side's vehicle takes that side's class like any
     /// living body would (the `sub_576130` group class ignores body class outside side 8).
     Body(Category),
@@ -269,7 +269,7 @@ impl CameraMask {
         self.0 & slot.gate_bit() != 0 && self.matches(candidate)
     }
 
-    /// ⭐ KDR-84 — `sub_5285A0`, the SHOOT matcher the port did not model until now: the mirror of
+    /// `sub_5285A0`, the SHOOT matcher the port did not model until now: the mirror of
     /// [`Self::matches`] that reads the SHOOT checkbox bits (`0x200`/`0x800`/`0x2000`, and the
     /// side-8 pair `0x8000`/`0x20000`) instead of the move ones.
     ///
@@ -414,7 +414,7 @@ mod tests {
             .matches_shoot(Candidate::Body(Category::CivilianVehicle)));
     }
 
-    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.5): машина стороны ИГРОКА (носитель, принявший
+    /// (глазной прогон 09.09, пункт 2.5): машина стороны ИГРОКА (носитель, принявший
     /// сторону севшего бойца) — это НЕ «техника с экипажем», а обычный кандидат класса friend:
     /// камера следует за ней по чекбоксу «свои», а не по «техника на уровне».
     #[test]

@@ -1,4 +1,4 @@
-//! M7.0b: ONE shot, end to end -- from "may this body fire at all" to "the target's HP pool after".
+//! b: ONE shot, end to end -- from "may this body fire at all" to "the target's HP pool after".
 //!
 //! Every step of the arithmetic already existed and is NOT re-implemented here. This module is the
 //! ORDER those steps run in, and the branch points between them:
@@ -18,7 +18,7 @@
 //! [`super::pick`] applies to [`super::pick::BodyCandidate`].
 //!
 //! ⚠️ **This module decides nothing about WHO fires at WHOM.** Target choice belongs to the AI
-//! (M7.2) and to the player's cursor; this is the resolver both of them call.
+//! and to the player's cursor; this is the resolver both of them call.
 
 use super::accuracy::{self, FireMode, ShotInputs};
 use super::damage::{self, BlockOutcome, HitReaction, HitZone, Resistances};
@@ -219,7 +219,7 @@ pub struct BulletResolved {
     pub reaction: Option<HitReaction>,
 }
 
-/// ⭐ KDR-28 ≙ хвост трейса первой пули: пуля, чей подобранный `sub_5BDF90`-кандидат упёрся
+/// ≙ хвост трейса первой пули: пуля, чей подобранный `sub_5BDF90`-кандидат упёрся
 /// лучом в тело, попадает в него БЕЗ броска точности — исход пишет сам трейс
 /// (`sub_5BA080`'s switch по `rec+80`), а не `hits`. Зона (шаг 7a) и урон (7b–7e) — обычные,
 /// по ЗАДЕТОМУ: его броня, его сопротивления, дистанция его цилиндра. `roll = None` — броска
@@ -274,7 +274,7 @@ pub struct PullResolved {
     pub health_after: Health,
     /// Whether the pool ran out at any point during the pull.
     pub died: bool,
-    /// ⭐ KDR-113: что шаг «линия огня» нашёл на отрезке «дуло → прицел». `Clear` — чисто;
+    /// Что шаг «линия огня» нашёл на отрезке «дуло → прицел». `Clear` — чисто;
     /// `BlockedByGeometry` — СТЕНА, которая больше НЕ отказывает выстрелу (у оригинала
     /// предпроверки чистой линии перед фабрикой нет, стену разбирает полёт пули), а едет с
     /// очередью как её исход: каждая пуля такой очереди — пуля в стену (`hit == false`,
@@ -354,7 +354,7 @@ pub fn resolve_shot(
 /// block. **The generator therefore advances once per bullet that is not a certainty, plus once
 /// more for every bullet that lands** -- exactly the shape [`hits`] documents for a single shot,
 /// repeated. A port that drew once for a whole burst would leave the stream N-1 draws behind the
-/// original's from that pull on. A bullet on a GEOMETRY-blocked line (KDR-113) draws nothing at
+/// original's from that pull on. A bullet on a GEOMETRY-blocked line draws nothing at
 /// all: its outcome belongs to the trace, not to the accuracy roll.
 ///
 /// # The burst does not stop when the target falls
@@ -380,14 +380,14 @@ pub fn resolve_pull(
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
 ) -> Result<PullResolved, ShotRejected> {
-    // Step 1: the mode's price. ⭐ `sub_537EF0` отвечает ЛЮБОМУ стволу и в режиме очереди
+    // Step 1: the mode's price. `sub_537EF0` отвечает ЛЮБОМУ стволу и в режиме очереди
     // тоже (без проверки `qty_in_auto_shot` — она живёт только на кнопке, `shot::burst_available`),
     // поэтому отказа «режим недоступен» здесь нет и быть не может: прежний
     // `ShotRejected::ModeUnavailable` был портовой лазейкой, через которую однозарядный
     // ствол, поставленный в очередь, отказывал выстрел целиком.
     let needed = shot::mp_cost(shooter.weapon, mode);
 
-    // Step 2: enough move points? ⭐ **п.12 аудита 2026-09-28: гейт БОЕВОЙ.** Гейт фабрики
+    // Step 2: enough move points? **п.12 аудита 2026-09-28: гейт БОЕВОЙ.** Гейт фабрики
     // `sub_528330` отказывает кодом `3` (`gf_no_mps`) РОВНО когда `ОЗ < цены И идёт бой`
     // ([ПСК sub_528330]: допуск `mp >= sub_537EF0(режим) || sub_5C3800() != 0` → код 0; та
     // же пара сравнений — в готовности реакции `sub_528110`, [ДИЗ 0x5281C9..0x5281D8], и в
@@ -402,7 +402,7 @@ pub fn resolve_pull(
         });
     }
 
-    // Step 3: the line of fire. ⭐ **KDR-113: геометрия БОЛЬШЕ НЕ ОТКАЗЫВАЕТ.** У оригинала
+    // Step 3: the line of fire. **геометрия БОЛЬШЕ НЕ ОТКАЗЫВАЕТ.** У оригинала
     // предпроверки чистой линии перед фабрикой нет вовсе: после ценовых гейтов `sub_5B71A0`
     // ставит очередь всегда, а «дойдёт ли пуля» решается ВНУТРИ полёта первой пули широким
     // лучом (`sub_5BA230` → `sub_5B9540`, `sub_51FFD0` с маской `0x3B0000`). Поэтому исход
@@ -445,7 +445,7 @@ pub fn resolve_pull(
     let damage_falloff = damage_falloff(shooter.ammo);
 
     for _ in 0..count {
-        // ⭐ KDR-113: пуля на геометрически блокированной линии умирает в стене ДО всяких
+        // Пуля на геометрически блокированной линии умирает в стене ДО всяких
         // бросков — генератор не трогается (см. шаг 3), урона цели нет.
         if blocked_by_geometry {
             bullets.push(BulletResolved {
@@ -541,7 +541,7 @@ mod tests {
     use super::*;
     use crate::logic::items::{DamageType, ItemCommon};
 
-    /// ⭐ п.12 аудита 2026-09-28: MP-гейт БОЕВОЙ. [ПСК sub_528330] допуск фабрики —
+    /// п.12 аудита 2026-09-28: MP-гейт БОЕВОЙ. [ПСК sub_528330] допуск фабрики —
     /// `ОЗ >= sub_537EF0(режим) || sub_5C3800() != 0` (вне боя): нехватка очков отказывает
     /// выстрел ТОЛЬКО в бою; вне боя выстрел не спрашивает ОЗ вовсе. Та же пара сравнений —
     /// готовность реакции `sub_528110` ([ДИЗ 0x5281C9..0x5281D8]).

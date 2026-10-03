@@ -1,4 +1,4 @@
-//! M6.7: healing, and the stat penalty that healing repairs -- `sub_52E540` (the one heal path) and
+//! Healing, and the stat penalty that healing repairs -- `sub_52E540` (the one heal path) and
 //! `sub_526B50` (the penalty engine both healing and damage drive).
 //!
 //! # One routine wounds the stats and repairs them

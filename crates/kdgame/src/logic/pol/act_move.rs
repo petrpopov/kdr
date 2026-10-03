@@ -18,7 +18,7 @@
 //! | `runz(who,zone)` | 11 | 1 | zone name |
 //! | `crawlz(who,zone)` | 0 | 2 | zone name |
 //!
-//! # ⭐ This is the first LASTING verb of session D, and its criterion is a real one
+//! # This is the first LASTING verb of session D, and its criterion is a real one
 //!
 //! `wait`/`camfocus` count seconds and `open`/`close` count a duration the door hands them; a walk
 //! ends when the WORLD says the walk ended. `[ПСК]` `PoL::MovePersonAct::update` (`0x633AB0`):
@@ -36,7 +36,7 @@
 //! done in the first `update` after the body stopped. **There is no timeout**, and there is no
 //! error path either: every give-up in `start` is silent.
 //!
-//! # ⭐ A scripted walk pays nothing, and that is measured rather than assumed
+//! # A scripted walk pays nothing, and that is measured rather than assumed
 //!
 //! `start` builds the activity with `sub_5AD870(entity, path, 0x80020)`, and that word carries
 //! none of the three movement-point classes: `UpdateMPDrv` (bit `0x1`, the only class in the whole
@@ -78,7 +78,7 @@ pub fn is_move_verb(verb: ActVerbKind) -> bool {
     shape(verb).is_some()
 }
 
-/// ⭐ `PoL::MovePersonAct::start` (`0x633810`) — called from [`super::act::LeafAct::start`], i.e. in
+/// `PoL::MovePersonAct::start` (`0x633810`) — called from [`super::act::LeafAct::start`], i.e. in
 /// a frame of its own, one before the first `update` that will start asking whether the walk is
 /// over.
 ///
@@ -123,7 +123,7 @@ pub fn move_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> Opti
     started
 }
 
-/// ⭐ `PoL::MovePersonAct::update` (`0x633AB0`) — called from [`super::act::LeafAct::update`] every
+/// `PoL::MovePersonAct::update` (`0x633AB0`) — called from [`super::act::LeafAct::update`] every
 /// frame the act lives.
 ///
 /// `true` when the act is finished with this frame. The restore half runs exactly once, in the

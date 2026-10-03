@@ -1,4 +1,4 @@
-//! M5.6: who can see whom -- `sub_5800B0` (the per-point cone test, **disassembled in full**),
+//! Who can see whom -- `sub_5800B0` (the per-point cone test, **disassembled in full**),
 //! `sub_5801B0` (the per-entity "any sample point passes" wrapper, **disassembled in full**), and
 //! `sub_5193A0` (the `people.txt`/`tech.txt` sight-column loader, **disassembled in full**). All
 //! three addresses are settled fact here, not Hex-Rays guesswork -- unlike [`super::path`]'s own
@@ -13,7 +13,7 @@
 //! turn to turn. A "team sees target if ANY member of the team sees it" aggregator exists in the
 //! original as a separate layer on top of this one; this module only reproduces the
 //! observer-to-target primitive, and the one aggregation the port carries lives at its CONSUMER:
-//! `level::scene::GameScene::group_visible_hostiles` (KDR-7, `sub_5B4AC0` -- the AI's own
+//! `level::scene::GameScene::group_visible_hostiles` (`sub_5B4AC0` -- the AI's own
 //! "what does my subteam see"), which loops this primitive over the group's members. No live
 //! fog/cache exists behind either layer, in the port or (as a stored grid) in the original.
 //!
@@ -107,7 +107,7 @@
 //! (bit 1) and `nonsolid` faces (bit 3) all BLOCK vision. That is a DIFFERENT rule from the
 //! halo/cursor masks this port's [`crate::level::gpu::gameplay_trace_geometry`] was built
 //! with, which is why vision could once answer "visible" straight through the `h_house`
-//! ambush house (KDR-107). The vision consumers therefore trace against
+//! ambush house. The vision consumers therefore trace against
 //! [`crate::level::gpu::vision_trace_geometry`] -- everything level-shaped stays in, only the
 //! port's own skybox construction is dropped, and the unresolved bit-0 exception is recorded
 //! as a conservative divergence (that function's own doc).
@@ -189,7 +189,7 @@ const EYE_HEIGHT_STAND: f32 = 1.8;
 /// `sub_5800B0`'s own eye getter (`sub_581870`): a body's eye Z, given its own (ground-level)
 /// `z` and whether it is currently crouched. The FIRST revision of this port read the
 /// pseudocode's two arms as ONE stack -- "`z + 2.0`, plus 1.2 crouched / 1.8 standing" -- and
-/// looked over the house walls of `h_house` at a +2.0-too-high eye (KDR-107); the
+/// looked over the house walls of `h_house` at a +2.0-too-high eye; the
 /// disassembly has the +1.2/+1.8 and +2.0 values as MUTUALLY EXCLUSIVE branches, so a
 /// standing person's eye is `z + 1.8`, not `z + 3.8`.
 #[must_use]
@@ -611,11 +611,9 @@ mod tests {
     use super::*;
     use crate::logic::grid::{Grid, Hex};
 
-    // -----------------------------------------------------------------------------------------
     // eye_height / sample_points
-    // -----------------------------------------------------------------------------------------
 
-    /// KDR-107: the eye constants were re-derived straight off [ДИЗ sub_581870] -- the
+    /// The eye constants were re-derived straight off [ДИЗ sub_581870] -- the
     /// +1.2/+1.8 arms ARE the whole person branch and the +2.0 is the no-proto arm, so a
     /// standing person's eye is `z + 1.8` (the first revision stacked the arms into
     /// `z + 3.8` and looked straight over the `h_house` house walls).
@@ -637,9 +635,7 @@ mod tests {
         assert_eq!(samples[1], [1.0, 2.0, 3.0 + 1.8]);
     }
 
-    // -----------------------------------------------------------------------------------------
     // Spectator::point_in_cone -- geometry only, no grid needed
-    // -----------------------------------------------------------------------------------------
 
     /// Every spectator below is built with a STORED facing (`crate::logic::facing`'s invariant),
     /// so "looking along `+X`" is `pi/2`, not `0` -- this names it once instead of spelling
@@ -803,9 +799,7 @@ mod tests {
         assert!(!spectator.point_in_cone([3.1, 0.0]));
     }
 
-    // -----------------------------------------------------------------------------------------
     // grid_line_of_sight -- needs a small synthetic SealedGrid
-    // -----------------------------------------------------------------------------------------
 
     fn hex(costs: [i32; EDGES]) -> Hex {
         Hex {
@@ -881,9 +875,7 @@ mod tests {
         assert!(!grid_line_of_sight(&grid, 0, 999));
     }
 
-    // -----------------------------------------------------------------------------------------
     // body_visible -- composes point_in_cone with grid_line_of_sight
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn body_visible_is_false_when_the_grid_blocks_line_of_sight_even_if_in_cone() {
@@ -927,9 +919,7 @@ mod tests {
         ));
     }
 
-    // -----------------------------------------------------------------------------------------
     // body_visible with a real WorldTrace -- the M5.6-followup real-ray path
-    // -----------------------------------------------------------------------------------------
 
     /// A vertical wall quad at world `x = 2`, `y` in `-1..=1`, `z` in `0..=5` -- tall and wide
     /// enough to block any ground-level line of sight crossing `x = 2` near `y = 0`.
@@ -1089,9 +1079,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // spectator_for
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn spectator_for_traders_is_always_none() {
@@ -1106,9 +1094,7 @@ mod tests {
         assert!(spectator_for(Section::Vehicles, "nothing", &people, [0.0, 0.0], 0.0).is_none());
     }
 
-    // -----------------------------------------------------------------------------------------
     // hex_line -- the cube-coordinate walk itself
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn hex_line_from_a_hex_to_itself_is_one_element() {

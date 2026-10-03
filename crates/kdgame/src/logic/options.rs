@@ -224,7 +224,7 @@ pub const SETTINGS: [SettingSpec; 25] = [
         immediate: false,
     },
     // ⚠️ ONE checkbox, THREE keys: `0x40A000` pushes all three with the same byte
-    // (`docs/audit/recon-options-tabs-widgets.md` §5.1). The read-back path (`sub_47FED0` via the
+    // The read-back path (`sub_47FED0` via the
     // getter `sub_47E730`) looks at `game.mark_wave_front` only, so a hand-edited file where the
     // three disagree is invisible on screen.
     SettingSpec {
@@ -636,7 +636,7 @@ impl OptionsWrapper {
     /// the same function — which is exactly why `mov word ..., 0x101` is unconditional in all five.
     /// No first-drag guard, and none needed.
     ///
-    /// ⭐ **The engine half is [`poke_engine`], and for gamma it is real.** A `set` on record 7 hands
+    /// **The engine half is [`poke_engine`], and for gamma it is real.** A `set` on record 7 hands
     /// the value to `core::config::set_engine_gamma` (≙ `sub_4ACDA0`) at once, which is what makes
     /// the picture follow the knob while it is being dragged. The other four immediate records have
     /// no target in this port yet, and `poke_engine`'s own doc says which work each is waiting on
@@ -744,7 +744,7 @@ fn write(rec: usize, p: f32, cfg: &mut SystemConfig) {
             Setting::Str(s) => unreachable!("no options record writes a string, got {s:?}"),
         }
     }
-    // ⭐ An `OptionsUpdater` slot has TWO halves, and this function is the first. The second is the
+    // An `OptionsUpdater` slot has TWO halves, and this function is the first. The second is the
     // engine poke, and it is not optional even here: gamma's slot is
     // `sub_409FC0 = { v = a1 * 3.0; sub_48FFC0("system.video.gamma", v); sub_4ACDA0(v); }` — read in
     // the disassembler at `0x409FC8..0x409FF2`, both calls in one body. Without this line `cancel`
@@ -759,7 +759,7 @@ fn write(rec: usize, p: f32, cfg: &mut SystemConfig) {
 /// immediate records (setter → engine only), and [`write`] for every applied record (`ok`/`cancel`
 /// → registry *and* engine).
 ///
-/// ⭐ **KDR-128: the four volumes now have their target.** Each lands in `muffle`'s per-group
+/// **The four volumes now have their target.** Each lands in `muffle`'s per-group
 /// volume (`ISound` slot +40) with the SLIDER value — the original passes the very same `0..1`
 /// number both from the immediate setter (`sub_480520`/`sub_480660`/`sub_480C50`) and from the
 /// applier (`sub_40A2A0`/`sub_409D30`/`sub_409EF0`/`sub_40A0E0`); `*0.01` against the 0..100
@@ -858,7 +858,7 @@ mod tests {
         assert!(SETTINGS[9].immediate && SETTINGS[10].immediate && SETTINGS[11].immediate);
     }
 
-    /// ⭐ **The whole table, all 25 rows, spelled out as literal data.** Nothing else in this module
+    /// **The whole table, all 25 rows, spelled out as literal data.** Nothing else in this module
     /// pins the `rec → (tab, widget, keys)` binding: counts, permutation checks and per-record spot
     /// checks all survive a swap of two rows. And this binding is exactly what the options screen
     /// resolves widget names through, so a silent permutation would wire the wrong slider to the
@@ -1074,7 +1074,7 @@ mod tests {
         assert_eq!(from_config(14, &cfg), 1.0);
     }
 
-    // -- 4. ⭐ The shipped volume bug -------------------------------------------------------------
+    // 4. The shipped volume bug -------------------------------------------------------------
 
     /// ⛔ **This is the test this module exists to keep honest.** In `f32`, `trunc(n * 0.01f *
     /// 100.0f)` is `n - 1` for exactly 22 of the 101 possible volumes, and `n` for the other 79.
@@ -1502,7 +1502,7 @@ mod tests {
         assert_eq!(cfg.float("system.video.gamma"), 1.5);
     }
 
-    // -- 6. ⭐ KDR-128: ползунок громкости доезжает до mixer'а, пока звук играет ---------------
+    // 6. ползунок громкости доезжает до mixer'а, пока звук играет ---------------
     //
     // Оригинал применяет громкости к ДВИЖКУ сразу: немедленные сеттеры зовут
     // `sub_40CD30`/`sub_40CD60`/`sub_40CF50` прямо при перетаскивании (ambient→гр. 5,
@@ -1605,7 +1605,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Ползунок музыки управляет и меню-темой (KDR-126), и level-темой: обе — группа 1
+    /// Ползунок музыки управляет и меню-темой, и level-темой: обе — группа 1
     /// (`sub_40CF50`), перетаскивание применяется немедленно (`sub_480C50`).
     #[test]
     fn dragging_the_music_slider_responds_while_the_theme_plays() {
@@ -1635,7 +1635,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// ⭐ KDR-128: таблица «запись → группа `ISound +40`», номера подтверждены
+    /// Таблица «запись → группа `ISound +40`», номера подтверждены
     /// дизассемблером (`recon/annotations/kdgame-kdr126.jsonl`): voices→2, ambient→5,
     /// effects→3, music→1; все остальные записи — `None`. Перечислением, не диапазоном.
     #[test]

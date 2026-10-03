@@ -1,4 +1,4 @@
-//! TD-Q06: сценарные глаголы выстрела и смерти — `shoot(A,B)`, `kill(A,B)`, `die(X)`.
+//! Сценарные глаголы выстрела и смерти — `shoot(A,B)`, `kill(A,B)`, `die(X)`.
 //!
 //! ≙ `PoL::ShootDieAct` (ctor `sub_630D40`, start `sub_630F10`, update `sub_631170`,
 //! done `sub_630EE0`). Связывание флагов проверено инструкциями: die(X) — kill=1,

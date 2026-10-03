@@ -1,4 +1,4 @@
-//! M6.3: where a shot's ray STARTS, what mask it carries, and what stands in its way -- the
+//! Where a shot's ray STARTS, what mask it carries, and what stands in its way -- the
 //! line-of-fire half of the original's `ShotTracer`.
 //!
 //! # The same tracer as the cursor, with a different mask
@@ -22,8 +22,7 @@
 //! Every one of the shot mask's unpacked booleans is CLEAR: a bullet notices bodies the cursor
 //! deliberately ignores, and ignores the roof the cursor deliberately counts.
 //!
-//! ⭐ **`R6`: две строки этой таблицы были названы НЕВЕРНО, и обе теперь исправлены.**
-//! Разбор — `docs/audit/2026-08-25-registry-09-aim-trace.md` §В2.
+//! **`R6`: две строки этой таблицы были названы НЕВЕРНО, и обе теперь исправлены.**
 //!
 //! * бит `0x02` ([`TracerMask::only_visible_bodies`]) читался как «только тела с ненулевой
 //!   стороной». Это домысел прошлой разведки: сторона живёт в младшем байте слова признаков самой
@@ -218,7 +217,7 @@ pub fn muzzle_world(body_world: Mat4, weapon_bone_local: Mat4, barrel_local: Vec
 ///
 /// # The price answers for ANY weapon in ANY mode
 ///
-/// ⭐ **У функции цены НЕТ отказа «режим недоступен».** `sub_537EF0` (`0x537EF0`-`0x537F34`,
+/// **У функции цены НЕТ отказа «режим недоступен».** `sub_537EF0` (`0x537EF0`-`0x537F34`,
 /// прочитан целиком) делит `mp_to_shot` на `autoshot_mps_factor` для режима `2` БЕЗ всякой
 /// проверки `qty_in_auto_shot` — цена очереди честно называется и однозарядному стволу
 /// (пуль за спуск при этом всё равно `min(qty_in_auto_shot, loaded)` = 1, [`rounds_per_pull`]).
@@ -564,7 +563,7 @@ mod tests {
         assert!(mp_cost(&rifle, FireMode::Aimed) > burst);
     }
 
-    /// ⭐ Цена отвечает ЛЮБОМУ стволу и в очереди тоже — `sub_537EF0` не знает проверки
+    /// Цена отвечает ЛЮБОМУ стволу и в очереди тоже — `sub_537EF0` не знает проверки
     /// `qty_in_auto_shot`. Прежний `None` здесь закреплял живой баг «ModeUnavailable».
     #[test]
     fn mp_cost_prices_autoshot_even_without_a_burst() {

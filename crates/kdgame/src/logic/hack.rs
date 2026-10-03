@@ -1,7 +1,7 @@
 //! M8 / block 8: **hacking a robot** — the heroine's own signature action, from the sticky mode
 //! bit to the line in the message pane.
 //!
-//! Recon: `docs/audit/m8/recon-hack.md`. Two classes carry the whole mechanic:
+//! Two classes carry the whole mechanic:
 //! `GameFormDetail::HackCursorMgr` (vtable `0x694160`) tests the cursor and computes the chance,
 //! `GameFormDetail::EntityHackManager` (vtable `0x693C60`) executes it. `GameScreen::HackVehicleMgr`
 //! is NOT logic — measured, it is 3080 of its 3320 bytes of generic widget, the panel row listing
@@ -104,7 +104,7 @@ pub fn is_robot(kind: TechKind) -> bool {
     kind == TechKind::Robot
 }
 
-/// ⭐ **`N2.5`: `sub_517340` — «это ТЕХНИКА», парная к [`is_robot`] по тому же полю.**
+/// **`N2.5`: `sub_517340` — «это ТЕХНИКА», парная к [`is_robot`] по тому же полю.**
 ///
 /// ```text
 /// 0x517300  xor eax, eax; cmp dword ptr [ecx + 0x34], 1;   sete al; ret   ; sub_517300 «робот»
@@ -130,7 +130,7 @@ pub fn wisdom_gate(wisdom_eff: i32, intelligence: i32) -> bool {
     wisdom_eff >= intelligence
 }
 
-/// ⭐ `sub_527440`: the probability a hack succeeds, `0.0..=1.0`.
+/// `sub_527440`: the probability a hack succeeds, `0.0..=1.0`.
 ///
 /// ```text
 /// 0x52746C  sub  esi, eax                  ; INTEGER difference, wisdom_eff - intelligence
@@ -381,7 +381,7 @@ pub fn toggle_hack_mode(mode: bool) -> bool {
 #[cfg(test)]
 mod tests {
 
-    /// ⭐ `N2.5`: `sub_517300` и `sub_517340` читают ОДНО поле `прототип+0x34` (`== 1` против
+    /// `N2.5`: `sub_517300` и `sub_517340` читают ОДНО поле `прототип+0x34` (`== 1` против
     /// `== 0`) и потому исключают друг друга. Робот не «техника», техника не робот, а неизвестное
     /// слово колонки `type` — ни то ни другое.
     #[test]

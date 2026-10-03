@@ -145,7 +145,7 @@ pub fn instantiate<'a>(script: &ThingScript, tables: &'a ItemTables) -> Instanti
                 if let Some(equipment) =
                     resolve(&tables.equipment, name, "medikit", &mut unresolved)
                 {
-                    // ⭐ KDR-120: вызов без числа (`medikit(advanced_medikit)` в `set_backpack`)
+                    // Вызов без числа (`medikit(advanced_medikit)` в `set_backpack`)
                     // садит аптечку ПОЛНОЙ — зарядом записи. [ДИЗ] сам парсер `sub_53D7B0`
                     // передаёт приёмнику 0 при отсутствии числа, и «полная» аптечка на скрине
                     // владельца — это ёмкость `charge`-колонки, которой недостающее число
@@ -407,7 +407,7 @@ mod tests {
                 effects_visuals: String::new(),
             },
         );
-        // KDR-120: вторая медикитная запись — с НЕнулевой `charge`, как у шипнутого
+        // Вторая медикитная запись — с НЕнулевой `charge`, как у шипнутого
         // `advanced_medikit` (45), чтобы падёж «число в вызове не задано» был виден.
         tables.equipment.insert(
             "advanced_medikit".to_owned(),
@@ -468,7 +468,7 @@ mod tests {
         );
     }
 
-    /// ⭐ KDR-120: вызов `medikit(...)` БЕЗ числа — полный заряд записи, С числом — ровно это
+    /// Вызов `medikit(...)` БЕЗ числа — полный заряд записи, С числом — ровно это
     /// число.
     ///
     /// В `item_sets.txt` рядом живут оба написания: `set_backpack`/`set_medic` дают

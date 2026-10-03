@@ -9,7 +9,7 @@
 //!
 //! Every node carries the original's imaginary-token number in [`Node`] / the `node` column of the
 //! signature tables, so a dump of this tree is directly diffable against the original's numbering
-//! (`off_7097F8`, 264 entries). Recon: `docs/audit/recon-script-01-grammar.md` §2.1, §2.8.
+//! (`off_7097F8`, 264 entries).
 //!
 //! # Two operators, one spelling, two meanings
 //!
@@ -125,9 +125,7 @@ pub enum QuestMsg {
     EndTaskFailed,
 }
 
-// ---------------------------------------------------------------------------
 // action expressions -- the right-hand side of `:`
-// ---------------------------------------------------------------------------
 
 /// An action expression: the right-hand side of a trigger, of an `on <hook>` quest field or of a
 /// named act.
@@ -293,9 +291,7 @@ pub enum ActVerbKind {
     Print,
 }
 
-// ---------------------------------------------------------------------------
 // condition expressions -- the left-hand side of `:`
-// ---------------------------------------------------------------------------
 
 /// A condition (or signal) expression: the left-hand side of a trigger, a `remind`/`depends_on`
 /// quest field, or a counter clause.
@@ -414,9 +410,7 @@ pub enum CondVerbKind {
     OnLeaveLevel,
 }
 
-// ---------------------------------------------------------------------------
 // task expressions -- the completion criterion of a quest
-// ---------------------------------------------------------------------------
 
 /// A task expression. ≙ `sub_61A400` → `sub_61AFF0`.
 ///
@@ -470,9 +464,7 @@ pub enum TaskVerbKind {
     Eliminate,
 }
 
-// ---------------------------------------------------------------------------
 // declarations
-// ---------------------------------------------------------------------------
 
 /// One top-level declaration.
 ///
@@ -639,9 +631,7 @@ pub enum QuestHook {
     PreSuccess,
 }
 
-// ---------------------------------------------------------------------------
 // the parsed file
-// ---------------------------------------------------------------------------
 
 /// One parsed `.act` file: the declarations that survived, and a note per declaration that did not.
 ///

@@ -390,7 +390,7 @@ impl BusNode {
                     // `sub_598770`'s tail writes `4`, not `1`: `[ДИЗ 0x598963: mov dword ptr
                     // [edi + 4], 4]`, then `xor al,al; ret` -- the dispatcher re-enters, the
                     // EndTurn arm writes `3`, and the turn ends WITHOUT marking the route
-                    // (KDR-38: the port used to fall into `Mark` here, marking it in the same
+                    // (the port used to fall into `Mark` here, marking it in the same
                     // tick the passengers land).
                     self.state = BusState::EndTurn;
                     true

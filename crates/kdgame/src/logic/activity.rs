@@ -127,7 +127,7 @@ pub const MASK_MOVE_PLAYER: u32 = 0x8FBB;
 /// carries it as an argument of its own mover construction rather than assuming an answer.
 pub const DRV_PATH_SHOW: u32 = 0x10;
 
-/// ⭐ **KDR-50.** `sub_5AD870`'s decorator bit for `PassDrv` — the driver of walking THROUGH
+/// `sub_5AD870`'s decorator bit for `PassDrv` — the driver of walking THROUGH
 /// dangerous ground. [ДИЗ] `0x5AD95D`: `test bl, 0x20` / `or eax, 6` — the bit puts `PassDrv`
 /// in mode 6, and `PassDrv::ctor` (`sub_5BEF60`) turns mode 6 into bit 4 of its own flag word
 /// (`test al, 4`): «разрешение урона опасной зоны». `PassDrv`'s tick (`sub_5BF2B0`) applies
@@ -139,7 +139,7 @@ pub const DRV_PATH_SHOW: u32 = 0x10;
 /// rotate words (`0x187`, `0x87`) lack it, but they produce no route at all.
 pub const DRV_ZONE_DAMAGE: u32 = 0x20;
 
-/// ⭐ **Task D1.** `sub_5AD870`'s decorator bit for `UpdateMPDrv` — the ONE class in the chain that
+/// **Task D1.** `sub_5AD870`'s decorator bit for `UpdateMPDrv` — the ONE class in the chain that
 /// takes movement points off a body.
 ///
 /// **Disassembled, both halves** ([ДИЗ]): the gate is `0x5AD9D1 test bl, 1` / `je 0x5ADA3E`, and on
@@ -181,7 +181,7 @@ pub const DRV_MP_LIMIT: u32 = 0x4;
 /// instead, and the script's takes neither.
 pub const DRV_STEP_LIMIT: u32 = 0x8;
 
-/// ⭐ **Task D1.** "Is this order limited by movement points at all" — the union of the two
+/// **Task D1.** "Is this order limited by movement points at all" — the union of the two
 /// limiters, and the flag [`crate::logic::movement::MovingBody::start`] actually takes.
 ///
 /// The two classes are NOT the same: [`DRV_STEP_LIMIT`] refuses with reason `6` and has no combat
@@ -196,7 +196,7 @@ pub const DRV_STEP_LIMIT: u32 = 0x8;
 /// them before carries fewer now.
 pub const DRV_MOVE_POINT_LIMITERS: u32 = DRV_MP_LIMIT | DRV_STEP_LIMIT;
 
-/// ⭐ **KDR-83.** `sub_5AD870`'s two decorator bits for the drivers that INTERRUPT a walk the
+/// `sub_5AD870`'s two decorator bits for the drivers that INTERRUPT a walk the
 /// moment a new hostile enters sight — `0x100` builds `OpponentViewDrv` (ctor `sub_5C0CF0`,
 /// `[ДИЗ 0x5AD870: (a3 & 0x100) != 0` → `operator new(0x24)` + `call 0x5C0CF0`]`; subscribed via
 /// `sub_5AD6D0` to the TEAM vismap (`sub_52BB60`) for a team-4 walker and to the walker's own
@@ -214,7 +214,7 @@ pub const DRV_MOVE_POINT_LIMITERS: u32 = DRV_MP_LIMIT | DRV_STEP_LIMIT;
 /// ([`MASK_MOVE_SCRIPT`]) has neither — a cutscene walk is never interrupted.
 pub const DRV_SPOT_INTERRUPT: u32 = 0x100 | 0x200;
 
-/// ⭐ **KDR-83.** `sub_5AD870`'s bit that turns the spotted-enemy MESSAGE on:
+/// `sub_5AD870`'s bit that turns the spotted-enemy MESSAGE on:
 /// `[ДИЗ 0x5AD870: (a3 & 0x100) != 0 && (a3 & 0x8000) != 0 → mode 2]` — the mode word handed to
 /// `OpponentViewDrv`'s ctor — and the driver's vismap handler posts the message only when that
 /// mode carries bit 2 (`[ДИЗ sub_5C0FF0: if ((mode & 2) != 0)]` builds the `"enemy_spotted"`
@@ -227,7 +227,7 @@ pub const DRV_SPOT_INTERRUPT: u32 = 0x100 | 0x200;
 /// with the message.
 pub const DRV_SPOT_MESSAGE: u32 = 0x8000;
 
-/// ⭐ **KDR-147 (волна 4, D19/P4).** `sub_5AD870`'s decorator bit for `DecAccuracyDrv` —
+/// `sub_5AD870`'s decorator bit for `DecAccuracyDrv` —
 /// the driver that charges the RUN penalty for a completed walk.
 ///
 /// The factory gate is THREE conditions at once (контракт
@@ -257,7 +257,7 @@ pub const DRV_ACCURACY_FALL: u32 = 0x800;
 /// flag's absence rather than the latch behind it.
 pub const DRV_FORCED_MOVER: u32 = 0x8_0000;
 
-/// ⭐ **Task D1.** The flag word `PoL::MovePersonAct::start` (`0x633810`) passes to `sub_5AD870`
+/// **Task D1.** The flag word `PoL::MovePersonAct::start` (`0x633810`) passes to `sub_5AD870`
 /// for `walk`/`run`/`crawl` and their `z` forms — the one caller in the whole image whose word
 /// resembles neither the player's nor any AI's.
 ///
@@ -274,7 +274,7 @@ pub const MASK_ROTATE_SWEEP: u32 = 0x187;
 /// The turn onto a target before shooting: `0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_AIM: u32 = 0x87;
 
-/// ⭐ **KDR-125**: the flag word of the Shift+click turn — `EntityRotateManager` slot 3
+/// The flag word of the Shift+click turn — `EntityRotateManager` slot 3
 /// (`sub_568800`) pushes `0x8187` verbatim into `sub_5ADFC0` ([ДИЗ 0x568831]).
 /// `0x187` is the sweep set of decorators ([`MASK_ROTATE_SWEEP`]) plus the `0x8000` bit
 /// whose meaning is UNRESOLVED there (the same bit [`MASK_SHOOT_PLAYER`] carries against
@@ -346,7 +346,7 @@ pub fn is_turned_onto(current_facing: f32, wanted: f32) -> bool {
 
 /// `ShootActivity`'s own aim gate — **three degrees, not six, and not the same test.**
 ///
-/// ⭐ **This closes a long-standing UNRESOLVED of the project.** `sub_547630` is not a comparison at
+/// **This closes a long-standing UNRESOLVED of the project.** `sub_547630` is not a comparison at
 /// all: it is a tail `jmp` into slot 23 (`mov eax,[eax+0x5c]`), and slot 23 is `sub_446EC0`. The
 /// project recorded the threshold as "a field nobody could find", and that was a decompiler
 /// artefact — Hex-Rays dropped the operand of
@@ -527,7 +527,7 @@ pub enum Kind {
     Rotate,
     /// `ShootActivity`, vtable `0x697ED4`.
     Shoot,
-    /// ⭐ KDR-49: `ThrowActivity` (ctor `sub_5BC4A0`; vtable в tsv-разметке GrenadeThrowManager
+    /// `ThrowActivity` (ctor `sub_5BC4A0`; vtable в tsv-разметке GrenadeThrowManager
     /// `0x697FC8` — это МЕНЕДЖЕР, у самой активности своя).
     Throw,
 }
@@ -555,7 +555,7 @@ impl Kind {
             // move-chain builder -- it is built by `sub_5AE2E0`, whose own switch board this word
             // drives -- but it has a mask all the same, and `sub_5B7360`'s is the one the AI uses.
             Self::Shoot => MASK_SHOOT_AI,
-            // ⭐ KDR-49: бросок тоже строится своей фабрикой (`sub_5AE600`), не `sub_5AD870` —
+            // Бросок тоже строится своей фабрикой (`sub_5AE600`), не `sub_5AD870` —
             // слово здесь её маска «метательного» (772 = 4|256|512), ради полноты карты.
             Self::Throw => 772,
         }
@@ -839,7 +839,7 @@ mod tests {
         assert!(shortest < AIM_EPSILON);
     }
 
-    /// ⭐ The shot gate is a DIFFERENT test from the AI gate, and confusing the two is what this
+    /// The shot gate is a DIFFERENT test from the AI gate, and confusing the two is what this
     /// pins: three degrees rather than six, and a dot product rather than a difference of angles.
     #[test]
     fn the_shot_gate_is_three_degrees_and_cannot_wrap() {
@@ -887,7 +887,7 @@ mod tests {
         assert_eq!(MASK_MOVE & !(0x100 | 0x80), MASK_MOVE_REMEMBERED);
     }
 
-    /// ⭐ D1: the scripted walk is the ONE order in the game that pays nothing.
+    /// D1: the scripted walk is the ONE order in the game that pays nothing.
     ///
     /// Everything asserted here is a bit read off `sub_5AD870` with a disassembler (each constant's
     /// own doc carries the instruction). The point of writing it down as a test rather than as
@@ -924,7 +924,7 @@ mod tests {
         assert_eq!(MASK_MOVE_SCRIPT & DRV_FORCED_MOVER, DRV_FORCED_MOVER);
         assert_eq!(MASK_MOVE_PLAYER & DRV_FORCED_MOVER, 0);
         assert_eq!(MASK_MOVE & DRV_FORCED_MOVER, 0);
-        // ⭐ KDR-83: both interrupt drivers ride every walking word EXCEPT the scripted one, and
+        // Both interrupt drivers ride every walking word EXCEPT the scripted one, and
         // the spotted-enemy message is the PLAYER's bit alone ([ДИЗ 0x5AD870, слова из
         // docs/audit/recon-path-preview.md §2.5]).
         assert_eq!(MASK_MOVE_PLAYER & DRV_SPOT_INTERRUPT, DRV_SPOT_INTERRUPT);
@@ -936,7 +936,7 @@ mod tests {
         assert_ne!(MASK_MOVE_PLAYER & DRV_SPOT_MESSAGE, 0);
         assert_eq!(MASK_MOVE & DRV_SPOT_MESSAGE, 0);
         assert_eq!(MASK_MOVE_SCRIPT & DRV_SPOT_MESSAGE, 0);
-        // ⭐ KDR-147/D19: the run-accuracy decorator rides the PLAYER's word alone — AI
+        // The run-accuracy decorator rides the PLAYER's word alone — AI
         // and scripted walks never charge the run penalty, whatever their gait
         // (контракт §2.1: «условия фабрики»).
         assert_eq!(MASK_MOVE_PLAYER & DRV_ACCURACY_FALL, DRV_ACCURACY_FALL);

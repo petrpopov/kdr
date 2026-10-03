@@ -96,7 +96,7 @@ pub enum Side {
 
 /// Узел архива — 24 байта оригинала без указателя `next` (порядок держит `Vec`).
 ///
-/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: справочник идёт в сейв узлами как есть
+/// `Serialize`/`Deserialize` — справочник идёт в сейв узлами как есть
 /// (проект §2.2, куски 15–17 `logic_force/thing/entity_handbook`), ПОРЯДОК вектора значим:
 /// `nodes[0]` — свежайшая запись.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -201,14 +201,14 @@ impl Archive {
         self.nodes.clear();
     }
 
-    /// ⭐ KDR-147 P9 волна 1: узлы в порядке головы-списка — `nodes[0]` свежайшая запись,
+    /// Узлы в порядке головы-списка — `nodes[0]` свежайшая запись,
     /// тот же порядок, в котором сейв их хранит и итератор оригинала читает.
     #[must_use]
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
     }
 
-    /// ⭐ KDR-147 P9 волна 1: перезаписать архив из сейва — ЦЕЛИКОМ, в сохранённом
+    /// Перезаписать архив из сейва — ЦЕЛИКОМ, в сохранённом
     /// порядке (не через `add`: дублей в сейве нет по контракту `add`, а порядок
     /// головы-списка — часть состояния, как у `sub_50E750` лоада).
     pub fn restore(&mut self, nodes: Vec<Node>) {
@@ -272,7 +272,7 @@ impl Handbook {
         self.entities.clear();
     }
 
-    /// ⭐ KDR-147 P9 волна 1: снять справочник в сериализуемый снимок — куски
+    /// Снять справочник в сериализуемый снимок — куски
     /// `logic_force/thing/entity_handbook` (`sub_50E750`), порядок узлов каждого архива
     /// сохраняется (`nodes[0]` — свежайшая запись).
     #[must_use]
@@ -284,7 +284,7 @@ impl Handbook {
         }
     }
 
-    /// ⭐ KDR-147 P9 волна 1: перезаписать три архива из сейва, в сохранённом порядке.
+    /// Перезаписать три архива из сейва, в сохранённом порядке.
     pub fn apply_saved(&mut self, saved: &crate::logic::saves::SaveHandbook) {
         self.forces.restore(saved.forces.clone());
         self.things.restore(saved.things.clone());
@@ -355,7 +355,7 @@ pub struct Unit {
 /// тот же порядок, что строки `DatabaseSheet.txt`).
 pub const UNITS: [Unit; 4] = [
     // Слот 7 `sub_5952E0`: jf_armor(16), jf_weapons(1), jf_ammunition(2), jf_grenades(4),
-    // jf_equipment(1832). ⭐ Ключ 16 подписан строкой `jf_armor` = «Тип брони:» — подписью
+    // jf_equipment(1832). Ключ 16 подписан строкой `jf_armor` = «Тип брони:» — подписью
     // стата, а НЕ `jf_armours` = «Броня»: родная особенность данных, воспроизводится.
     Unit {
         widget: "outfit",

@@ -1,4 +1,4 @@
-//! M7.3: which body part a hit lands on -- `sub_584AF0`, and the armour column it selects.
+//! Which body part a hit lands on -- `sub_584AF0`, and the armour column it selects.
 //!
 //! This is the ONLY randomness a landed shot spends. Damage itself has no spread at all (recon note
 //! `0x5BA9C0`: neither PRNG is called anywhere in the damage path), so the variation an armoured
