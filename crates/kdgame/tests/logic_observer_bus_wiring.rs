@@ -16,6 +16,8 @@
 //!
 //! Карта — `h_house`: её вступительная сцена вербует и увольняет по-настоящему.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::observers::{EntityEvent, EventArg, ManagerEvent, ObserverId};
@@ -26,27 +28,9 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, а там нет Scripts/acts"
-    );
-    there
-}
 
 /// Настоящие кадры уровня: тот же вызов, что делает оконный цикл.
 fn run_frames(scene: &mut GameScene, frames: usize) {

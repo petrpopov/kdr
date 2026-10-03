@@ -335,10 +335,7 @@ mod tests {
     /// (файла данных), а не из кода порта.
     #[test]
     fn every_key_of_the_table_resolves_in_the_shipped_str_res() {
-        let base = std::path::PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        );
+        let base = crate::test_support::paths::game_dir();
         let Some(bytes) = crate::shell::Assets::new(base).read_bytes("scripts/logic/str_res.txt")
         else {
             eprintln!("skip: шипнутый str_res.txt не читается из пака");

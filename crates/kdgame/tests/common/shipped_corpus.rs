@@ -28,10 +28,6 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MODELS: &str =
-    "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Models";
-
 /// 31 грид на 32 карты: у `suburbia_night` есть `.mllev`, но нет `.grid` — ровно как нет и
 /// строки в `levels.txt`.
 pub const SHIPPED_GRIDS: usize = 31;
@@ -59,20 +55,7 @@ const OVERLAY_ROOTS: [&str; 8] = [
 /// теми же числами.
 const KNOWN_SANDBOX_LEVELS: &[&str] = &["h_sandbox"];
 
-/// Корень установки игры (`KDR_GAME_DIR` или дефолт) — та же договорённость, что у корпусных
-/// тестов, которые этот модуль обслуживает.
-pub fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-/// `Data_unpacked/kdr_maps/Models` (`KDR_MODELS` или дефолт) — каталог гридов.
-pub fn models_dir() -> PathBuf {
-    std::env::var_os("KDR_MODELS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MODELS))
-}
+pub use super::paths::{game_dir, models_dir};
 
 /// AppleDouble-двойник macOS: имя файла начинается на `._`.
 ///

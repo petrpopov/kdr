@@ -16,8 +16,8 @@
 //!   completion — and a switched-off task still BANKS a failure and publishes it on enable;
 //! * `passed` is not `completed`, on all three terminal outcomes.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
 use kdgame::logic::pol::act::ActResolver;
 use kdgame::logic::pol::ast::{ActExpr, ActVerbKind};
 use kdgame::logic::pol::parse::{parse, parse_str};

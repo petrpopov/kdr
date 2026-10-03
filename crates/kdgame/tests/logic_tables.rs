@@ -5,14 +5,12 @@
 //! read back out of this port — so a reader regression that drops or invents records fails here
 //! instead of quietly changing what the game contains.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::game_dir;
+use crate::common::shipped_corpus;
 use kdgame::logic::table::Table;
 use kdgame::logic::tables::{load_logic_table, LOGIC_TABLES};
 use kdgame::shell::Assets;
-use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 /// `(table, columns, rows)` — rows exclude the header and the all-blank separator records
 /// (`people.txt` has 4 of those, `tech.txt` 2).
@@ -37,12 +35,6 @@ const SHIPPED_SHAPES: [(&str, usize, usize); 18] = [
     ("traits_desc", 2, 8),
     ("weapons", 34, 49),
 ];
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn assets() -> Option<Assets> {
     let base = game_dir();

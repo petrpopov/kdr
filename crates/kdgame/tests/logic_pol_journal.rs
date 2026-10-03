@@ -13,8 +13,8 @@
 //! The corpus lives outside the repository; with no game directory mounted every corpus test here
 //! degrades to a no-op, like the other real-data gates of this crate.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
 use kdgame::logic::locale::Locale;
 use kdgame::logic::locale2::Locale2;
 use kdgame::logic::pol::ast::{ActExpr, ActVerb, ActVerbKind, Decl, QuestField};

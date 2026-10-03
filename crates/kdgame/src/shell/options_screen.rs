@@ -1524,14 +1524,12 @@ mod tests {
     use crate::core::config::Setting;
     use std::path::PathBuf;
 
-    const GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
     /// The shipped-data harness the neighbouring `shell::scenes` tests use: skip cleanly when the
     /// proprietary tree is not mounted, but do NOT let a present-but-broken tree pass silently.
     fn open_mode(mode: OptionsMode, config: &SystemConfig) -> Option<OptionsScreenView> {
-        let base = PathBuf::from(GAME_DIR);
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
-            eprintln!("skip: {GAME_DIR} is not mounted");
+            eprintln!("skip: {} is not mounted", base.display());
             return None;
         }
         Some(
@@ -2101,7 +2099,7 @@ mod tests {
 
         // 2. The quad path (`render_ui`), whose fill is a narrowed CLIP rectangle rather than a
         // column loop -- so the same number has to be measured on the emitted quad.
-        let assets = Assets::new(PathBuf::from(GAME_DIR));
+        let assets = Assets::new(crate::test_support::paths::game_dir());
         let mut resources = crate::level::ui::UiResources::default();
         for logical in view.assets().pictures {
             if let Ok(image) = assets.texture_rgba(&logical) {

@@ -2,8 +2,8 @@
 //! This is the M5 roadmap gate itself: "путь между двумя проходимыми гексами находится на каждой
 //! карте".
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
 use kdgame::logic::grid::EDGES;
 use kdgame::logic::hex::{self, SealedGrid};
 use kdgame::logic::path::PassField;

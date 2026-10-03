@@ -417,10 +417,7 @@ silent\tdescription\t1\n\
     /// would ever be a `.wav` under `kdr_sounds`.
     #[test]
     fn the_shipped_table_gives_a_real_file_for_the_hit_and_explosion_systems() {
-        let base = std::path::PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        );
+        let base = crate::test_support::paths::game_dir();
         let Some(bytes) =
             crate::shell::Assets::new(base.clone()).read_bytes("scripts/effects/3deffects.txt")
         else {
@@ -616,10 +613,7 @@ silent\tdescription\t1\n\
     /// порви таблицу — порт узнает здесь.
     #[test]
     fn the_shipped_destruct_layers_read_their_named_parameters() {
-        let base = std::path::PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        );
+        let base = crate::test_support::paths::game_dir();
         let Some(bytes) =
             crate::shell::Assets::new(base.clone()).read_bytes("scripts/effects/3deffects.txt")
         else {

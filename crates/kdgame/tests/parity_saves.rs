@@ -14,6 +14,7 @@
 //! [`GameScene::load_saved_debug_with_progress`] (синглтоны до постройки, перезапись
 //! поверх свежей сборки — §2.3/§5). UI-слоты, F5/F9, `-load` — волна 3 (§7 плана).
 
+mod common;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign::{self, Campaign};
@@ -601,11 +602,7 @@ mod world {
 
     /// Реальные ассеты игры — как у parity_campaign_state/parity_new_game_reset.
     fn real_assets() -> Rc<Assets> {
-        Rc::new(Assets::new(
-            std::env::var_os("KDR_GAME_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")),
-        ))
+        Rc::new(Assets::new(crate::common::game_dir()))
     }
 
     /// «Новый процесс»: все синглтоны запуска снесены — то же, что перезапуск у оригинала
@@ -1170,11 +1167,7 @@ mod ui {
 
     /// Реальные ассеты игры — как в `mod world`.
     fn real_assets() -> Rc<Assets> {
-        Rc::new(Assets::new(
-            std::env::var_os("KDR_GAME_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")),
-        ))
+        Rc::new(Assets::new(crate::common::game_dir()))
     }
 
     fn reset_process() {

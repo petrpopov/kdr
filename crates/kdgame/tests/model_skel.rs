@@ -7,21 +7,15 @@
 //! by 51 files whose extension is differently cased (e.g. `*.Skel`), so this uses a
 //! case-insensitive match, matching how the format was measured while pinning it.
 
+mod common;
+use crate::common::data_unpacked_dir;
 use kdgame::model::skel::{Skel, SkelErrorKind};
 use std::path::{Path, PathBuf};
-
-const DEFAULT_DATA_UNPACKED: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked";
 
 /// Measured directly against the shipped corpus: `datavz/Animations/Anims` (1167) +
 /// `kdr_animations/Animations/anims` (1294). See `SKEL-FORMAT.md`'s "Where the corpus lives"
 /// section for how that split was found.
 const SHIPPED_SKEL_FILES: usize = 2461;
-
-fn data_unpacked_dir() -> PathBuf {
-    std::env::var_os("KDR_DATA_UNPACKED")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_UNPACKED))
-}
 
 /// All shipped `.SKEL` files, found case-insensitively (see module doc). Walks the whole
 /// `Data_unpacked` tree rather than a single subdirectory because the corpus is split across two

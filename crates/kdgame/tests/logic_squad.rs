@@ -7,6 +7,8 @@
 //! значит «при том же входе И той же позе генератора», и гейт проверяет это прямо: два вызова с
 //! одинаково заведённым [`Lehmer`] обязаны дать одинаковый ответ.
 
+mod common;
+use crate::common::require_game_dir;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::levels::LevelTable;
 use kdgame::logic::movepoints::{Gait, Stance};
@@ -20,30 +22,8 @@ use kdgame::shell::Assets;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-/// `None` only means "genuinely no install configured or found" (no `KDR_GAME_DIR` and no default
-/// path either). `KDR_GAME_DIR` set to a path that does not exist is a misconfiguration, not "no
-/// install", and panics instead -- matching `tests/model_skin_mesh.rs::game_dir`'s own contract and
-/// rationale exactly.
 fn game_dir() -> Option<PathBuf> {
-    match std::env::var_os("KDR_GAME_DIR") {
-        Some(value) => {
-            let path = PathBuf::from(&value);
-            assert!(
-                path.is_dir(),
-                "KDR_GAME_DIR={} does not exist or is not a directory -- point it at a real \
-                 ParadiseCrackedRemaster install, or unset it to fall back to the default \
-                 ({DEFAULT_GAME_DIR})",
-                path.display()
-            );
-            Some(path)
-        }
-        None => {
-            let default = PathBuf::from(DEFAULT_GAME_DIR);
-            default.is_dir().then_some(default)
-        }
-    }
+    Some(require_game_dir())
 }
 
 /// The stem of every shipped `.mllev` -- identical technique to

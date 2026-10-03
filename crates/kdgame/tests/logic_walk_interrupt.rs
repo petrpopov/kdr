@@ -22,7 +22,8 @@
 //!
 //! CPU-only, как сосед `logic_headless_walk.rs`; молча пропускается без корпуса.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -34,36 +35,6 @@ use kdgame::logic::path::PassField;
 use kdgame::shell::Assets;
 
 const TICK: Duration = Duration::from_millis(1000 / 30);
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 fn load_china_town() -> GameScene {
     // Тот же посев, что у сценария-соседа: расстановка повторяется событие в событие.
@@ -126,7 +97,7 @@ fn walk_until_stopped(scene: &mut GameScene) -> usize {
 
 #[test]
 fn without_a_new_enemy_the_route_is_walked_to_the_end() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -179,7 +150,7 @@ fn without_a_new_enemy_the_route_is_walked_to_the_end() {
 
 #[test]
 fn a_new_enemy_on_the_way_stops_the_walk_at_the_hex_of_detection() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -283,7 +254,7 @@ fn a_new_enemy_on_the_way_stops_the_walk_at_the_hex_of_detection() {
 /// получить значок в кадре.
 #[test]
 fn walking_through_an_open_door_past_an_enemy_still_detects_it() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -567,7 +538,7 @@ fn walking_through_an_open_door_past_an_enemy_still_detects_it() {
 /// следующий гекс, ходок обязан увидеть врага и прерваться.
 #[test]
 fn a_door_opening_midwalk_is_re_read_on_the_next_entered_hex() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

@@ -26,21 +26,9 @@
 //! [`kdgame::logic::implants::Bonuses::resistances`] — единственное место порта, где эта
 //! сумма считается.
 
+mod common;
+use crate::common::gold;
 use kdgame::logic::implants::Bonuses;
-use std::path::Path;
-
-fn gold(name: &str) -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .skip(1) // строка заголовка
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
-}
 
 /// Собрать `Bonuses` с единственным ненулевым вкусом — так, как их собрал бы
 /// [`Bonuses::from_worn`] из одной надетой вещи.

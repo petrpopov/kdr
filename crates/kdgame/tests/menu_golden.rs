@@ -1,13 +1,8 @@
 //! Golden parse of the shipped Milestone-1 interface tables. The tests are env-gated so CI
 //! without the proprietary game data skips cleanly.
+mod common;
+use crate::common::game_dir;
 use kdgame::core::menu::{Region, Screen, WidgetKind};
-use std::path::PathBuf;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
 
 fn load(name: &str) -> Option<Screen> {
     let path = game_dir()

@@ -6,6 +6,8 @@
 //! Контракт: нажатие `new` в GameMenu сбрасывает счётчики/квесты/одноразовые триггеры
 //! кампании; обычный переход карты то же состояние НЕ трогает.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
@@ -15,17 +17,11 @@ use kdgame::shell::{scenes::MenuScene, Assets};
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{rc::Rc, time::Duration};
 
 const PROBE: &str = "counter c; \
                      strigger t = on_talk(npc) : inc(c); \
                      quest q = task: talk(npc); end_task: talk(npc); holder: npc;.";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
 
 fn assets() -> Rc<Assets> {
     Rc::new(Assets::new(game_dir()))

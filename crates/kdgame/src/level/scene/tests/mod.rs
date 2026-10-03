@@ -12,7 +12,6 @@ use crate::logic::registry::{
 };
 use skin_ui::audio::SilentPlayer;
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::PathBuf;
 use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
 use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
 use vis_mesh::RenderPiece;
@@ -47,13 +46,7 @@ fn identity() -> Matrix3 {
 /// (`GameScene::go_through_exit`/`on_event`'s digit-key handling). The decision logic itself
 /// (`resolve_exit`) has its own exhaustive corpus gate in `tests/logic_transitions.rs`; this
 /// only has to prove the scene glue actually calls it and acts on the answer.
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
+use crate::test_support::paths::game_dir;
 
 /// [`real_h_house`], generalized to any shipped level name -- M5.4's own tests use this for
 /// `prison` (multi-member squad) alongside the pre-existing `h_house` corpus gates.

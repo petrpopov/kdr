@@ -16,29 +16,13 @@
 //! [`debug_pump_campaign`], наблюдение — телеметрия трассы (`object_smash`), которую
 //! пишет тот же код, что прячет меш. Пропуск, если корпус не смонтирован.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::Assets;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_maps/Maps/freezone.mllev")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, а там нет Maps/freezone.mllev"
-    );
-    there
-}
 
 /// freezone с probe-кампанией: единственный триггер разрушает решётку склада тем же
 /// глаголом, что и `moru_win_act`.

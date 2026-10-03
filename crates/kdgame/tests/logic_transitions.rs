@@ -8,22 +8,14 @@
 //! `levels.txt` by hand would, and only THEN cross-checks `resolve_exit` against that independent
 //! classification, transition by transition.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::game_dir;
+use crate::common::shipped_corpus;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::levels::LevelTable;
 use kdgame::logic::transitions::{arrival, resolve_exit, CrossingPoints, ExitOutcome};
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 /// The stem of every shipped `.mllev`, i.e. every map name a `resolve_exit` `is_shipped` predicate
 /// should accept. Read straight off the `Maps` directory, independently of `LevelTable`.

@@ -22,7 +22,8 @@
 //! (а) оба заказа принимаются; (б) обе ходьбы идут ОДНОВРЕМЕННО (два живых ходока в
 //! один кадр, оба тела сместились со старта до финиша первого); (в) обе доезжают.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -34,24 +35,6 @@ use kdgame::logic::pol::world::{MoveGait, MoveTarget, ScriptWorld};
 use kdgame::shell::Assets;
 
 const TICK: Duration = Duration::from_millis(1000 / 30);
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let there = base
-        .join("Data_unpacked/kdr_maps/Maps/h_house.mllev")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR points at {base:?}, which holds no h_house"
-    );
-    there
-}
 
 fn load_h_house() -> GameScene {
     kdgame::logic::rng::pin_seed(Some(4242));
@@ -95,7 +78,7 @@ fn farthest_reachable(scene: &GameScene, start: usize) -> usize {
 /// первый.
 #[test]
 fn two_overlapping_script_walks_run_in_parallel_and_both_arrive() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

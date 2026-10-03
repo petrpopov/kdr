@@ -21,34 +21,13 @@
 //!
 //! БезGameData — молчаливый пропуск (конвенция соседних corpus-тестов).
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::shell::Assets;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    if base.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 /// h_house: стартовый уровень — в нём есть и хакер игрока, и шипнутые роботы
 /// (`patrol_drone`/`cyber_spider`), те же вводные, что у сцен-тестов взлома в `scene.rs`.
@@ -109,7 +88,7 @@ fn hack_the_robot(scene: &mut GameScene, hacker: usize, robot: usize) {
 /// робот НЕ появляется (событие 3 шлёт только смена команды) — расхождение F4 закрыто.
 #[test]
 fn hacking_a_robot_seats_it_in_the_vehicle_monitor_with_live_numbers() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -164,7 +143,7 @@ fn hacking_a_robot_seats_it_in_the_vehicle_monitor_with_live_numbers() {
 /// проверки команды (`0x570D69`/`0x570D7B`).
 #[test]
 fn a_dead_robot_leaves_the_monitor_and_a_recruited_human_never_enters() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -209,7 +188,7 @@ fn a_dead_robot_leaves_the_monitor_and_a_recruited_human_never_enters() {
 /// `485..639 × 0..66` на базовой логике 640×480, масштабируемой в размер кадра.
 #[test]
 fn clicking_the_monitor_row_selects_and_double_click_flies_the_camera() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -264,7 +243,7 @@ fn clicking_the_monitor_row_selects_and_double_click_flies_the_camera() {
 /// «новый процесс» → лоад из сейва → список и панель на месте.
 #[test]
 fn the_hacked_roster_survives_save_load() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -321,7 +300,7 @@ fn the_hacked_roster_survives_save_load() {
 /// 154×66 (`485,0,639,66`), якорь `right_top`, `icon` — 2 состояния с `car_push.tga`.
 #[test]
 fn the_shipped_vehicle_monitor_sheet_measures_up() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

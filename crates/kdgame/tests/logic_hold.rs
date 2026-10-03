@@ -11,8 +11,9 @@
 //! These live here rather than in a `#[cfg(test)] mod tests` inside `logic/hold.rs` only because
 //! the lib's unit-test target was being edited concurrently while this was written.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use kdgame::level::scene::GameScene;
@@ -33,27 +34,6 @@ use kdgame::model::skin_mesh::{clip_logical_path, SkinMesh};
 use kdgame::model::skn2::Skin;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
 use kdgame::shell::Assets;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-/// Same convention as `tests/logic_population.rs`: an explicit `KDR_GAME_DIR` that then cannot be
-/// found is a misconfiguration (panic), not "corpus unavailable" (quiet skip).
-fn corpus_available(base: &Path) -> bool {
-    if base.is_dir() {
-        return true;
-    }
-    assert!(
-        std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR was set explicitly to {base:?} but it does not look like a game install"
-    );
-    false
-}
 
 // 1. The `hold_type` -> species column table (no corpus needed)
 

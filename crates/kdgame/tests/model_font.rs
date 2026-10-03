@@ -10,16 +10,10 @@
 //!   by trusting the fill loop in `sub_4B9B00` (whose descending destination pointer made the
 //!   first version of recon note `0x4B9E40` claim the opposite — see note `0x4B9B00`).
 
+mod common;
+use crate::common::game_dir;
 use kdgame::model::font::{Font, GLYPHS};
 use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn fonts() -> Option<Vec<(String, Font)>> {
     let dir = game_dir().join("Data_unpacked/kdr_pictures/fonts");

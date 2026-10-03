@@ -25,23 +25,11 @@
 //! * **Порог наведения 2.0 с** — прочитан дизассемблером (`comiss` с PE `0x682300`), а не снят
 //!   исполнением: функция таймера уходит в системные часы.
 
+mod common;
+use crate::common::gold;
 use kdgame::level::assets::DecodedTexture;
 use kdgame::level::ui::{tint_icon_variant, ICON_COLORKEY};
 use kdgame::logic::slot_view::IconVariant;
-use std::path::Path;
-
-fn gold(name: &str) -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .skip(1) // строка заголовка
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
-}
 
 /// `COLORREF 0x00BBGGRR` → `(R, G, B)`, ровно как читает его GDI.
 fn rgb_of(colorref: u32) -> [u8; 3] {

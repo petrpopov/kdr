@@ -16,7 +16,8 @@
 //! геометрия — публичный снимок контуров сцены (тот же вызов, что кормит рендер).
 //! Сетка гексов проверяется соседним тестом: конусы слои меток не трогают.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -29,16 +30,6 @@ use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use winit::keyboard::KeyCode;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &std::path::Path) -> bool {
-    base.join("Data_unpacked").is_dir() || base.join("Data").is_dir()
-}
 
 /// Чистый уровень без вступительных актов — тот же приём, что у `parity_cursor_hints`.
 fn load(level: &str, seed: u32) -> Option<GameScene> {

@@ -7,6 +7,8 @@
 //! own convention and the reasoning behind it: the original runs on a case-insensitive filesystem,
 //! and the shipped tree really does mix casing (`.SKIN`/`.skin`, `MechanicBot_lazy_01.SKEL`).
 
+mod common;
+use crate::common::game_dir;
 use kdgame::logic::items::DamageType;
 use kdgame::logic::people::{PeopleTables, PersonRole, TechKind, TechSize};
 use kdgame::logic::tables::load_logic_table;
@@ -16,14 +18,6 @@ use kdgame::model::skn2::Skin;
 use kdgame::shell::Assets;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn assets() -> Option<Assets> {
     let base = game_dir();

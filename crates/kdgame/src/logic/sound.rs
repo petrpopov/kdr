@@ -1858,10 +1858,7 @@ mod tests {
         bridge.reap();
         assert_eq!(bridge.parked(), 0);
 
-        let base = std::path::PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        );
+        let base = crate::test_support::paths::game_dir();
         let assets = crate::shell::Assets::new(base);
         // The shipped paks spell the directories `Sounds/...`; the variant spells them
         // `sounds/...`. The whole point of `Assets::file_source` is that the game resolves that

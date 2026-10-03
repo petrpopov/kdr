@@ -8,21 +8,14 @@
 //! script a human has to remember to re-run by hand. Mirrors `logic_vision.rs`'s own style (same
 //! env override, same silent skip when the data volume is unavailable).
 
+mod common;
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hex::hex_is_solid;
 use kdgame::logic::pick::{self, Pick, MISS_DISTANCE};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn assets() -> Option<kdgame::shell::Assets> {
     let base = game_dir();

@@ -13,6 +13,8 @@
 //! `Doors::from_grid` называет клетку решётки `griddoor`; алиас размещения `depot01a`
 //! на неё ставит сцена, баг #6b).
 
+mod common;
+use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::doors::{Doors, OPEN_COST, SHUT_COST};
@@ -20,14 +22,7 @@ use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld;
 use kdgame::logic::saves::SaveData;
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
 
 fn assets() -> Option<Rc<Assets>> {
     let base = game_dir();

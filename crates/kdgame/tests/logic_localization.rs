@@ -6,6 +6,8 @@
 //! DATA" rule, and they are the reason `logic::table` was fixed on 2026-08-10 — synthetic
 //! fixtures did not and could not catch it, because `Scripts/Logic/` has no such record at all.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::logic::credits::Credits;
 use kdgame::logic::flags::Flags;
 use kdgame::logic::hotline::HotLine;
@@ -21,14 +23,6 @@ use kdgame::logic::tips::Tips;
 use kdgame::shell::Assets;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn assets() -> Option<Assets> {
     let base = game_dir();

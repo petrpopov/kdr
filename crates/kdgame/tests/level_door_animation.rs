@@ -13,25 +13,13 @@
 //! `возврат − t`, и `Timing::Door` отсчитывает его — `GameScene::door` обязан
 //! вернуть именно длительность, а не `0.0`.
 
+mod common;
+use crate::common::{corpus_available, game_dir, maps_dir};
 use kdgame::level::document::LevelDocument;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::world::ScriptWorld;
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
-
-fn maps_dir() -> PathBuf {
-    PathBuf::from(
-        std::env::var_os("KDR_GAME_DIR")
-            .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-    )
-    .join("Data_unpacked/kdr_maps/Maps")
-}
-
-fn corpus_available() -> bool {
-    let maps = maps_dir();
-    maps.is_dir() && maps.join("china_town.mllev").is_file()
-}
 
 fn placement_anim_seconds(level: &str, name: &str) -> Option<f32> {
     let bytes = std::fs::read(maps_dir().join(format!("{level}.mllev"))).ok()?;
@@ -54,7 +42,7 @@ fn placement_anim_seconds(level: &str, name: &str) -> Option<f32> {
 /// ровно 100/30; угловые ключи (2 шт.) кончаются тем же моментом и длиннее не бывают.
 #[test]
 fn door_02_on_china_town_carries_a_three_and_a_third_second_clip() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return;
     }
     let seconds = placement_anim_seconds("china_town", "Door_02").expect("Door_02 on the map");
@@ -69,7 +57,7 @@ fn door_02_on_china_town_carries_a_three_and_a_third_second_clip() {
 /// на дорожку) — его длительность обязана быть нулевой, а разбор не обязан падать.
 #[test]
 fn a_static_object_carries_the_empty_key_animation() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return;
     }
     let seconds = placement_anim_seconds("china_town", "Bench_01").expect("Bench_01 on the map");
@@ -80,15 +68,11 @@ fn a_static_object_carries_the_empty_key_animation() {
 /// и в этом окне дверь УЖЕ открыта (рёбра переключаются в момент toggle, [ДИЗ 0x4267CA]).
 #[test]
 fn opening_a_door_starts_a_move_window_lasting_clip_plus_tail() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return;
     }
     let clip = placement_anim_seconds("h_house", "Door05").expect("Door05 on the map");
-    let assets = Rc::new(Assets::new(
-        std::env::var_os("KDR_GAME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")),
-    ));
+    let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         return;
     };
@@ -125,15 +109,11 @@ fn opening_a_door_starts_a_move_window_lasting_clip_plus_tail() {
 /// хвостовые 0.2 (Δфазы = 0). Неизвестное имя — 0.0 (у оригинала `+24` остаётся нулём).
 #[test]
 fn the_script_door_act_takes_the_clip_duration_from_the_world() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return;
     }
     let clip = placement_anim_seconds("h_house", "Door05").expect("Door05 on the map");
-    let assets = Rc::new(Assets::new(
-        std::env::var_os("KDR_GAME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")),
-    ));
+    let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         return;
     };
@@ -242,18 +222,14 @@ fn door_02_keys_are_absolute_and_the_track_is_linear() {
 /// середина отрезка, в конце — последний ключ (защёлкивание, `sub_427EE0`).
 #[test]
 fn the_leaf_rides_its_keys_as_the_phase_advances() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return;
     }
     let Some((tracks, world)) = door_02_track() else {
         return;
     };
     let clip = placement_anim_seconds("china_town", "Door_02").expect("Door_02 on the map");
-    let assets = Rc::new(Assets::new(
-        std::env::var_os("KDR_GAME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")),
-    ));
+    let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "china_town") else {
         return;
     };

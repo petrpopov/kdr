@@ -11,20 +11,13 @@
 //! `ammo (standart_shell, 30)` в рюкзаке (`Spawn/h_house.txt:2`,
 //! `item_sets.txt:10/:142`).
 
+mod common;
+use crate::common::game_dir;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried::{self, Carried};
 use kdgame::logic::death::Group;
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn player_on_h_house() -> Option<(GameScene, usize)> {
     let base = game_dir();

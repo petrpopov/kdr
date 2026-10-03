@@ -8,6 +8,8 @@
 //! CPU-only throughout -- `GameScene::load_from_bytes` never touches a GPU (`level/scene.rs`'s own
 //! doc), and neither does anything `logic::movement`/`logic::path` do.
 
+mod common;
+use crate::common::{corpus_available, game_dir, maps_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::doors::{write_edges, Doors};
@@ -23,41 +25,8 @@ use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
 use kdgame::shell::Assets;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-/// Same "explicit override that can't be found is a misconfiguration, not corpus-unavailable"
-/// convention `level_character.rs`/`logic_movepoints.rs` already use.
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 fn load(level: &str) -> Option<GameScene> {
     let base = game_dir();
@@ -177,7 +146,7 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
 
 #[test]
 fn several_real_maps_walk_a_squad_member_to_completion_with_no_panics() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -215,7 +184,7 @@ fn several_real_maps_walk_a_squad_member_to_completion_with_no_panics() {
 /// nothing -- which is a different behaviour, covered by its own test below.
 #[test]
 fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -295,7 +264,7 @@ fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
 /// same body walks the WHOLE route (however long) and ends the walk on the balance it started with.
 #[test]
 fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -511,7 +480,7 @@ fn an_order_given_during_the_enemy_turn_never_reaches_the_body() {
 /// and a body that spent MP walking must be back at exactly its `turn_start_mp`, never above it.
 #[test]
 fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -614,7 +583,7 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
 /// what stays here is only the property this suite cares about — the flag is not a constant.
 #[test]
 fn combat_mode_is_derived_not_assumed() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -672,7 +641,7 @@ fn combat_mode_is_derived_not_assumed() {
 /// than one hex's price cannot be sent walking again until its side's turn comes round.
 #[test]
 fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -730,7 +699,7 @@ fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
 /// `GameScene`'s real public seams, on a real map.
 #[test]
 fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -829,7 +798,7 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
 /// `0x0A` event.
 #[test]
 fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -911,7 +880,7 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
 /// Тест сторожит и это, чтобы правка кольца не утащила за собой оверлей.
 #[test]
 fn the_selection_ring_travels_with_the_walking_body() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1009,7 +978,7 @@ fn the_selection_ring_travels_with_the_walking_body() {
 /// falling BALANCE, on its own, does not republish the layer.**
 #[test]
 fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1112,7 +1081,7 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
 /// port that dropped the far end instead would still pass a bare length check.
 #[test]
 fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_end() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1213,7 +1182,7 @@ fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_e
 /// field to itself, because nothing at that level is able to write it.
 #[test]
 fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1326,7 +1295,7 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
 /// walked like everybody else.
 #[test]
 fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1552,7 +1521,7 @@ fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, targe
 /// rather than as a movement test that mysteriously stopped moving.
 #[test]
 fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1657,7 +1626,7 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
 /// reported with real numbers rather than a silent fallback either way.
 #[test]
 fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1714,7 +1683,7 @@ fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
 /// `active_movement_transform` already covered before this milestone.
 #[test]
 fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1825,7 +1794,7 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
 /// `anispeed` twice (4.05 u/s), and a species/clip lookup that silently resolves some other clip.
 #[test]
 fn the_shipped_human_pistol_walk_clip_travels_at_the_originals_speed() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1879,7 +1848,7 @@ fn the_shipped_human_pistol_walk_clip_travels_at_the_originals_speed() {
 /// anywhere near the 3.6 u/s the 2.0 default produced.
 #[test]
 fn a_second_shipped_walk_clip_is_measured_too_and_is_nowhere_near_the_old_reading() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1953,7 +1922,7 @@ fn an_in_place_turn_at_the_shipped_anispeed_is_one_full_circle_per_second() {
 /// `1.31`). Driven through `GameScene::set_gait`, the same seam the `KeyB` binding uses.
 #[test]
 fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -2022,7 +1991,7 @@ fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
 /// substituted, never refused (`sub_545F70` writes `2` and reports nothing).
 #[test]
 fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -2119,7 +2088,7 @@ fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
 /// that distinction.
 #[test]
 fn asking_for_the_gait_a_body_is_already_in_is_not_a_change() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -2146,7 +2115,7 @@ fn asking_for_the_gait_a_body_is_already_in_is_not_a_change() {
 /// within that budget.
 #[test]
 fn the_move_range_widens_the_moment_a_body_starts_running() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -2217,7 +2186,7 @@ fn the_move_range_widens_the_moment_a_body_starts_running() {
 /// multiplier anywhere, the difference IS the two clips.
 #[test]
 fn a_real_bodys_run_speed_is_its_run_clips_speed_and_beats_its_walk_clips() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -2289,7 +2258,7 @@ fn a_real_bodys_run_speed_is_its_run_clips_speed_and_beats_its_walk_clips() {
 /// row onto the `Walk` row would report `2.70` here.
 #[test]
 fn the_shipped_human_pistol_run_clip_is_a_different_clip_and_a_faster_one() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -2351,7 +2320,7 @@ fn the_shipped_human_pistol_run_clip_is_a_different_clip_and_a_faster_one() {
 /// `Action::Walk`, one gait over.
 #[test]
 fn a_running_body_reports_action_run_not_action_walk() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -2417,7 +2386,7 @@ fn first_body(
 /// walked either way).
 #[test]
 fn the_same_route_takes_fewer_ticks_running_than_walking() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -2487,7 +2456,7 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
 /// гекса, а не «стало меньше».
 #[test]
 fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_cannot_pay() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -2607,7 +2576,7 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
 /// из `59`), бегал с ним по всей карте и в следующем бою не мог сделать ни шага.
 #[test]
 fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

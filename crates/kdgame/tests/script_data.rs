@@ -4,6 +4,8 @@
 //! корнях (та же схема, что `level/skybox.rs`'s `ShaderFixture`), корпус-гейты на шипнутые файлы
 //! из `KDR_GAME_DIR` (пропуск, если каталога нет — как `tests/camera.rs`'s `corpus_maps`).
 
+mod common;
+use crate::common::game_dir;
 use kdgame::logic::grenade;
 use kdgame::shell::Assets;
 use std::path::PathBuf;
@@ -41,9 +43,7 @@ impl Drop for FixtureRoot {
 }
 
 fn corpus_game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+    game_dir()
 }
 
 // 5a: Scripts/grenade.txt ≙ sub_40D840

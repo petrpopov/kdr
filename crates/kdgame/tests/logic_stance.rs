@@ -8,6 +8,8 @@
 //! overrides, silent skip when the corpus is not mounted. CPU-only throughout --
 //! `GameScene::load_from_bytes` never touches a GPU.
 
+mod common;
+use crate::common::{corpus_available, game_dir, maps_dir};
 use kdgame::level::scene::{GameScene, PopulationPlacement};
 use kdgame::logic::hold;
 use kdgame::logic::movement::walking_speed;
@@ -21,39 +23,8 @@ use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance as SpeciesStance, WeaponClass};
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 fn load(level: &str) -> Option<GameScene> {
     let bytes = std::fs::read(maps_dir().join(format!("{level}.mllev"))).ok()?;
@@ -151,7 +122,7 @@ fn placement(scene: &GameScene, index: usize) -> &PopulationPlacement {
 /// pin against the task brief's worked numbers.
 #[test]
 fn crouching_reprices_the_hex_exactly_as_mp_per_hex_says() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -223,7 +194,7 @@ fn crouching_reprices_the_hex_exactly_as_mp_per_hex_says() {
 /// stance the body is already in takes nothing and is not a change at all.
 #[test]
 fn a_real_flip_costs_seven_mp_and_a_repeat_request_costs_nothing() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -283,7 +254,7 @@ fn a_real_flip_costs_seven_mp_and_a_repeat_request_costs_nothing() {
 /// the refusal carries reason code `3`.
 #[test]
 fn a_body_that_cannot_afford_the_pose_change_stays_standing() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -349,7 +320,7 @@ fn a_body_that_cannot_afford_the_pose_change_stays_standing() {
 /// corpus fact and not a synthetic one.
 #[test]
 fn a_scuba_suited_body_cannot_crouch_on_the_maps_that_ship_one() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -396,7 +367,7 @@ fn a_scuba_suited_body_cannot_crouch_on_the_maps_that_ship_one() {
 /// that number rather than the standing one.
 #[test]
 fn a_crouched_body_walks_on_the_sit_blocks_own_clips_and_speed() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -496,7 +467,7 @@ fn a_crouched_body_walks_on_the_sit_blocks_own_clips_and_speed() {
 /// route and the only difference left is the speed.
 #[test]
 fn the_same_route_takes_a_different_number_of_ticks_crouched() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -587,7 +558,7 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
 /// reported instead of silently disarming the assertion.
 #[test]
 fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -669,7 +640,7 @@ fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
 /// unreachable here.
 #[test]
 fn sitting_forces_a_walk_and_running_forces_standing() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -725,7 +696,7 @@ fn sitting_forces_a_walk_and_running_forces_standing() {
 /// docs call unreachable.
 #[test]
 fn a_gated_posture_button_writes_neither_field() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -857,7 +828,7 @@ fn a_gated_posture_button_writes_neither_field() {
 /// `KeyC` -> `toggle_selected_stance`, `KeyB` -> `toggle_selected_gait`.
 #[test]
 fn the_two_key_toggles_are_mutually_exclusive_the_way_the_buttons_are() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -907,7 +878,7 @@ fn the_two_key_toggles_are_mutually_exclusive_the_way_the_buttons_are() {
 /// which is precisely why `can_run` cannot be a load-time property of the BODY.
 #[test]
 fn mortimer_can_only_run_crouched_with_a_grenade() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -955,7 +926,7 @@ fn mortimer_can_only_run_crouched_with_a_grenade() {
 /// disagrees" is a visible measurement rather than a silently-passing test.
 #[test]
 fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1056,7 +1027,7 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
 /// moved.
 #[test]
 fn crouching_shrinks_the_highlighted_move_range() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -1116,7 +1087,7 @@ fn crouching_shrinks_the_highlighted_move_range() {
 /// actually uses.
 #[test]
 fn can_run_over_the_corpus_counts_resolved_clips_not_spelled_names() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

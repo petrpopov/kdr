@@ -15,8 +15,8 @@
 //! * a counter crossing a comparison's threshold wakes the trigger by itself;
 //! * a name may be used before it is declared, in another file.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
 use kdgame::logic::pol::ast::DeclKind;
 use kdgame::logic::pol::cond::CondKind;
 use kdgame::logic::pol::parse;

@@ -15,7 +15,8 @@
 //! `alignment.txt`), показ — текст виджета листа после настоящего кадра, отказ ходьбы —
 //! кликом тактического курсора. CPU-only, молча пропускается без корпуса.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -27,25 +28,12 @@ use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use winit::keyboard::KeyCode;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 const WIDTH: i32 = 800;
 const HEIGHT: i32 = 600;
 
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn corpus_available() -> bool {
-    game_dir()
-        .join("Data_unpacked/kdr_maps/Maps/h_house.mllev")
-        .is_file()
-}
-
 fn load(seed: u32) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return None;
     }
     kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(

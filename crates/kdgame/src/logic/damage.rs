@@ -1081,7 +1081,7 @@ mod tests {
         let base = std::env::var_os("KDR_GAME_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
-                std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")
+                crate::test_support::paths::game_dir()
             });
         let bytes = crate::shell::Assets::new(base).read_bytes("scripts/logic/armors.txt")?;
         Some(Table::parse("armors.txt", &bytes).expect("armors.txt must parse"))

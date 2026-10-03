@@ -13,26 +13,10 @@
 //! оставшийся кандидат — `sub_57FEE0` (выбор состояния паники): он читает загруженную таблицу
 //! через указатель, поэтому потребует раскладки её памяти вручную; не сделано.
 
+mod common;
+use crate::common::{f32_from_hex, gold};
 use kdgame::logic::attack;
 use kdgame::logic::hit_zone;
-use std::path::Path;
-
-fn gold(name: &str) -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .skip(1) // строка заголовка
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
-}
-
-fn f32_from_hex(text: &str) -> f32 {
-    f32::from_bits(u32::from_str_radix(text, 16).expect("шестнадцатеричный узор f32"))
-}
 
 /// `sub_584AF0`: какой код зоны даёт каждый бросок.
 ///

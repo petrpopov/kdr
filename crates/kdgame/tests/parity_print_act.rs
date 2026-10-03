@@ -5,15 +5,15 @@
 //! Контракт: `print(Текст)` кладёт строку в ленту; `print($ключ)` печатает
 //! локализованную строку ключа; пустой print не печатает ничего.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::Assets;
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{rc::Rc, time::Duration};
 
 fn level(source: &str) -> GameScene {
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
+    let base = game_dir();
     runtime::reset();
     runtime::install(PolRuntime::from_sources(vec![(
         "probe.act".to_owned(),
@@ -23,11 +23,7 @@ fn level(source: &str) -> GameScene {
 }
 
 fn talk_and_settle(scene: &mut GameScene, who: &str) {
-    let assets = Assets::new(
-        std::env::var_os("KDR_GAME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")),
-    );
+    let assets = Assets::new(game_dir());
     runtime::with(&assets, |campaign| {
         campaign.talk(who, &mut |_item| false);
     });

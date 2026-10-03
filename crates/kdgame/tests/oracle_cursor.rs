@@ -20,22 +20,10 @@
 //! На каждый дифф стоит второй тест «сетка входов не вырождена»: таблица, снятая неверно,
 //! выглядит как зелёный оракл (ловушка `gen_gold_m7.py`), и проверять надо её саму.
 
+mod common;
+use crate::common::gold;
 use kdgame::logic::cursor;
 use std::collections::BTreeSet;
-use std::path::Path;
-
-fn gold(name: &str) -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .skip(1) // строка заголовка
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
-}
 
 fn integer(row: &[String], column: usize) -> i32 {
     row[column]

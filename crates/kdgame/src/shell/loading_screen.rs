@@ -934,10 +934,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
     }
 
     fn game_dir() -> Option<PathBuf> {
-        let base = PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        );
+        let base = crate::test_support::paths::game_dir();
         base.exists().then_some(base)
     }
 

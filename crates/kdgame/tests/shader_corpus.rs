@@ -1,8 +1,9 @@
 //! Runtime-only gate for the shipped shader corpus; no proprietary data is kept
 //! in the source tree.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::game_dir;
+use crate::common::shipped_corpus;
 use kdgame::level::shader::{BlendMode, MaterialState, ShaderFile, StageTexture, TcGen};
 
 /// Pinned per-bucket expectations for
@@ -29,7 +30,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 const OVERLAY_ROOTS: [&str; 8] = [
     "Data_unpacked/kdr_scripts",
     "Data_unpacked/kdr_maps",
@@ -50,12 +50,6 @@ struct ShaderPath {
 struct ShaderCorpus {
     physical: BTreeMap<PathBuf, ShaderPath>,
     effective: BTreeMap<String, PathBuf>,
-}
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
 }
 
 fn normalize_logical(path: &Path) -> Option<String> {

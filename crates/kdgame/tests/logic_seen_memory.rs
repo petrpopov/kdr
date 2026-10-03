@@ -23,7 +23,8 @@
 //! соседа 4284 В СТОРОНЕ ОТ маршрута — враг, поставленный туда, не перекрывает маршрут,
 //! и оба прохода идут одним и тем же путём мимо него.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -36,9 +37,6 @@ use kdgame::shell::Assets;
 
 const TICK: Duration = Duration::from_millis(1000 / 30);
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
 /// Коридор маршрута 4938 -> 3536: оба прохода идут через него, сосед 4284 — в стороне.
 const MID_HEX: usize = 4191;
 /// Свободный сосед [`MID_HEX`], не лежащий на маршруте: враг там виден в упор (расстояние
@@ -46,33 +44,6 @@ const MID_HEX: usize = 4191;
 const ENEMY_HEX: usize = 4284;
 /// Старт обоих маршрутов.
 const START_HEX: usize = 4938;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 fn load_china_town() -> GameScene {
     // Тот же посев, что у соседей: расстановка повторяется событие в событие.
@@ -180,7 +151,7 @@ fn first_walk_interrupts(scene: &mut GameScene, extra_police: &[&str]) -> usize 
 
 #[test]
 fn a_second_route_past_the_same_enemy_walks_to_the_end() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -228,7 +199,7 @@ fn a_second_route_past_the_same_enemy_walks_to_the_end() {
 
 #[test]
 fn a_different_enemy_still_stops_the_walk() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -271,7 +242,7 @@ fn a_different_enemy_still_stops_the_walk() {
 
 #[test]
 fn seen_memory_does_not_survive_a_level_reload() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

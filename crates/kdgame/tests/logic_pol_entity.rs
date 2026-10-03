@@ -17,6 +17,8 @@
 //! `spawn_by_sys_id` проверяется на НАСТОЯЩЕЙ таблице `Scripts/Spawn/h_house.txt` из файлов игры,
 //! голдены — из §6.2 отчёта 09.
 
+mod common;
+use crate::common::require_game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::grid::Grid;
@@ -37,27 +39,8 @@ use std::rc::Rc;
 /// Сколько кадров тест готов ждать, прежде чем признать акт зависшим.
 const FRAME_LIMIT: u64 = 4000;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-/// Та же договорённость, что в `tests/logic_spawn_runtime.rs`: `KDR_GAME_DIR` задан и не
-/// существует — жёсткая паника; не задан и умолчания нет — тихий пропуск.
 fn game_dir() -> Option<PathBuf> {
-    match std::env::var_os("KDR_GAME_DIR") {
-        Some(value) => {
-            let path = PathBuf::from(&value);
-            assert!(
-                path.is_dir(),
-                "KDR_GAME_DIR={} не существует или не каталог -- укажи настоящую установку игры \
-                 либо сними переменную (умолчание {DEFAULT_GAME_DIR})",
-                path.display()
-            );
-            Some(path)
-        }
-        None => {
-            let default = PathBuf::from(DEFAULT_GAME_DIR);
-            default.is_dir().then_some(default)
-        }
-    }
+    Some(require_game_dir())
 }
 
 // Мир-шпион

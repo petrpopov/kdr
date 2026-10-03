@@ -11,6 +11,8 @@
 //! точность `A[10]+A[20]`, сила `A[11]+A[21]`, реакция `A[9]+A[22]`, интеллект `A[8]+A[18]`,
 //! зрение `A[14]+A.float[26]`, регенерация `A[19]`, сопротивления `A[15..18]+A[23..25]`.
 
+mod common;
+use crate::common::{game_dir, maps_dir};
 use kdgame::level::scene::{hero_trait_values, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -19,24 +21,8 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
 
 /// Загрузка уровня с ЧИСТОЙ кампанией: вступительные акты не играют, расстановка остаётся
 /// загрузочной (приём `logic_turn_start.rs`/`install_triggerless_campaign`).

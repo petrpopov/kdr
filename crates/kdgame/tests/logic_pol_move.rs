@@ -17,6 +17,8 @@
 //!   который `0x633AB0` кладёт обратно;
 //! * движение по скрипту **не тратит очки хода**: маска `0x80020` не несёт `UpdateMPDrv`.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::movepoints::Gait;
@@ -25,26 +27,8 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, где нет Scripts/acts"
-    );
-    there
-}
 
 /// Кампания ровно из тех объявлений, которые нужны тесту — файлы игры не читаются вовсе.
 fn install_campaign(source: &str) {

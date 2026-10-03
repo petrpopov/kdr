@@ -9,24 +9,14 @@
 //! Тест идёт настоящим кадровым путём: `GameScene::debug_cursor_over_pick` — это
 //! `refresh_cursor_manager`, то есть `sub_570DA0`, а не вторая копия решения.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::cursor_manager::CursorManager;
 use kdgame::logic::cursors::CursorKind;
 use kdgame::logic::doors::Doors;
 use kdgame::shell::Assets;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
-
-fn game_dir() -> PathBuf {
-    PathBuf::from(
-        std::env::var("KDR_GAME_DIR")
-            .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
-    )
-}
-
-fn corpus_available(base: &Path) -> bool {
-    base.join("Data_unpacked").is_dir() || base.join("Data").is_dir()
-}
 
 /// Кадр, каким его видит цепочка курсора: размер окна нужен ей только для гейта «указатель над
 /// панелью», и `h_house` при этих числах панелью не закрыт в интересующих нас точках.

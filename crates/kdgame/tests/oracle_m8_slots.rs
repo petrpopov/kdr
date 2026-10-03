@@ -25,26 +25,10 @@
 //! ветвится, — таблицами выше. Разбор `InventorySlots.txt`/`TradeSlots.txt` (`sub_484E50`) — это
 //! чтение текста, а не арифметика; его держит `tests/logic_slots.rs` на шипнутых файлах.
 
+mod common;
+use crate::common::{f32_from_hex, gold};
 use kdgame::logic::slots::{self, EquipCosts, Merge, Source, StrengthGetters, WisdomGetters};
 use std::collections::BTreeSet;
-use std::path::Path;
-
-fn gold(name: &str) -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .skip(1) // строка заголовка
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
-}
-
-fn f32_from_hex(text: &str) -> f32 {
-    f32::from_bits(u32::from_str_radix(text, 16).expect("шестнадцатеричный узор f32"))
-}
 
 /// Группа приходит из таблицы знаковой, а оригинал сравнивает её `ja`, то есть БЕЗ знака:
 /// `-1` становится `0xFFFFFFFF` и отваливается вместе со всем, что больше восьми.

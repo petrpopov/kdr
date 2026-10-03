@@ -4,28 +4,20 @@
 //! (`logic_grid.rs`'s `Grid`, `logic_items.rs`'s `ItemSets`), never through `logic::people`, which
 //! a parallel M4 task is still writing.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::game_dir;
+use crate::common::shipped_corpus;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::spawn::{load_spawn_table, AiTable, ItemCell, Section, SpawnEntry};
 use kdgame::logic::tables::load_logic_table;
 use kdgame::shell::Assets;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 /// 31 per-level tables ship — `suburbia_night` has a `.mllev` but no `Spawn/<name>.txt`, matching
 /// its absence from `Models/*.grid` (`logic_grid.rs`'s own `SHIPPED_GRIDS`) and from `levels.txt`
 /// (`docs/bugs/2026-07-31-shipped-data-rot.md`).
 const SHIPPED_SPAWN_TABLES: usize = 31;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn assets() -> Option<Assets> {
     let base = game_dir();

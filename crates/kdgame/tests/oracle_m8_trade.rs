@@ -21,26 +21,10 @@
 //! `sub_57D4F0`/`sub_57D790` целиком — поиск по `std::map` через `sub_573A30`. Они проверяются
 //! обычными тестами `kdgame::logic::trade` по шипнутым данным.
 
+mod common;
+use crate::common::{f32_from_hex, gold};
 use kdgame::logic::trade;
 use std::collections::BTreeSet;
-use std::path::Path;
-
-fn gold(name: &str) -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .skip(1) // строка заголовка
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
-}
-
-fn f32_from_hex(text: &str) -> f32 {
-    f32::from_bits(u32::from_str_radix(text, 16).expect("шестнадцатеричный узор f32"))
-}
 
 /// Колонка множителя: либо узор `f32`, либо литерал `miss` — ветка «предмета нет в колонке
 /// торговца». Порт обязан отличать эти два случая, а не подставлять «единицу по умолчанию».

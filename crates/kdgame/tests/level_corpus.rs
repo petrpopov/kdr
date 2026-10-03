@@ -1,8 +1,9 @@
 //! Headless real-data gate for every shipped KDR map.  The proprietary corpus is
 //! discovered at runtime and is never copied into this repository.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
+use crate::common::{game_dir, maps_dir};
 use kdgame::level::document::{LevelDocument, SoundPlacement};
 use kdgame::level::effect_table::EffectTable;
 use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};
@@ -15,21 +16,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use vis_mesh::geometry::transform_point;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
 const CHECKERBOARD_KEY: &str = "__kdr_checkerboard__";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
 
 /// Все `.mllev` ШИПНУТОГО корпуса — «32 карты» ниже меряет именно поставку.
 ///

@@ -15,7 +15,8 @@
 //! `logic_enemy_detector` — их инлайн-покрытие в `logic::alignment::tests`, стирка и
 //! сейв-цикл — в тестах ниже.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -26,23 +27,6 @@ use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::saves;
 use kdgame::shell::Assets;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &std::path::Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, а там нет Scripts/acts"
-    );
-    there
-}
 
 /// Сброс всех синглтонов партии — то же, что у KDR-112-тестов сцены.
 fn reset_party() {

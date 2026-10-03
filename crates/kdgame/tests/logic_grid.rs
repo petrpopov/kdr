@@ -1,8 +1,9 @@
 //! Headless real-data gate for `Models/*.grid`: all 31 shipped tactical grids parse, and the
 //! invariants the reader relies on hold on real data rather than on synthetic fixtures.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::game_dir;
+use crate::common::shipped_corpus;
 use kdgame::logic::grid::Grid;
 use shipped_corpus::{grids, models_dir, retain_shipped_levels, shipped_stems, SHIPPED_GRIDS};
 use std::collections::BTreeSet;
@@ -590,10 +591,7 @@ fn every_shipped_transition_lands_the_party_on_real_hexes() {
 /// Кладезь имён расстановок уровня — то, что сцена передаёт расширенному допуску.
 fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
     use kdgame::level::document::LevelDocument;
-    let base = std::path::PathBuf::from(
-        std::env::var_os("KDR_GAME_DIR")
-            .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-    );
+    let base = game_dir();
     let path = base.join(format!("Data_unpacked/kdr_maps/Maps/{level}.mllev"));
     let Ok(bytes) = std::fs::read(&path) else {
         return std::collections::BTreeSet::new();
@@ -616,10 +614,7 @@ fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
 fn door_placement_names(level: &str) -> std::collections::BTreeSet<String> {
     use kdgame::level::document::LevelDocument;
     use kdgame::logic::objects::LevelObject;
-    let base = std::path::PathBuf::from(
-        std::env::var_os("KDR_GAME_DIR")
-            .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-    );
+    let base = game_dir();
     let path = base.join(format!("Data_unpacked/kdr_maps/Maps/{level}.mllev"));
     let Ok(bytes) = std::fs::read(&path) else {
         return std::collections::BTreeSet::new();
@@ -695,10 +690,7 @@ fn the_widened_registry_adopts_the_placed_furniture_footprints() {
 fn h_house_garbage_sack_and_carton_footprints_are_sealed() {
     use kdgame::logic::doors::Doors;
     use kdgame::logic::hex::{SealedGrid, MOVE_BLOCK_THRESHOLD};
-    let base = std::path::PathBuf::from(
-        std::env::var_os("KDR_GAME_DIR")
-            .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-    );
+    let base = game_dir();
     let Ok(bytes) = std::fs::read(base.join("Data_unpacked/kdr_maps/Models/h_house.grid")) else {
         eprintln!("skip: h_house.grid unavailable");
         return;
@@ -756,10 +748,7 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     use kdgame::logic::path::PassField;
     use kdgame::logic::registry::TEAM_PLAYER_SQUAD;
 
-    let base = std::path::PathBuf::from(
-        std::env::var_os("KDR_GAME_DIR")
-            .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-    );
+    let base = game_dir();
     let Ok(bytes) = std::fs::read(base.join("Data_unpacked/kdr_maps/Models/Freezone.grid")) else {
         eprintln!("skip: Freezone.grid unavailable");
         return;
@@ -896,10 +885,7 @@ fn door_placements_stay_open_ways_not_walls() {
     use kdgame::logic::hex::SealedGrid;
     use kdgame::logic::path::PassField;
 
-    let base = std::path::PathBuf::from(
-        std::env::var_os("KDR_GAME_DIR")
-            .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-    );
+    let base = game_dir();
     // Тот же конвейер, что у сцены на загрузке: parse → seal_solid → реестр
     // (расширенный допуск МИНУС размещения-двери) → seal_all.
     let load = |level: &str| -> Option<(SealedGrid, Doors)> {

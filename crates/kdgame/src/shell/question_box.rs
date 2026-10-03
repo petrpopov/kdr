@@ -319,12 +319,10 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    const GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
     fn shipped() -> Option<QuestionBox> {
-        let base = PathBuf::from(GAME_DIR);
+        let base = crate::test_support::paths::game_dir();
         if !base.is_dir() {
-            eprintln!("skip: {GAME_DIR} is not mounted");
+            eprintln!("skip: {} is not mounted", base.display());
             return None;
         }
         let assets = Assets::new(base.clone());

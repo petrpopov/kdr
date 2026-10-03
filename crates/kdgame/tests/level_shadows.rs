@@ -5,8 +5,9 @@
 //! Skips silently when the shipped corpus is not mounted or no wgpu adapter exists -- the same
 //! convention `level_character.rs` uses, since this is the same kind of real-device gate.
 
+mod common;
+use crate::common::{corpus_available, game_dir, maps_dir};
 use std::fs;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -24,37 +25,7 @@ use kdgame::model::skin_mesh::DeformedMesh;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-/// `level_character.rs`'s own convention: an explicitly-set `KDR_GAME_DIR` that then can't be
-/// found is a misconfiguration (panics), the default path degrades to a quiet skip.
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {base:?} but it does not look like a game install"
-        );
-    }
-    false
-}
 
 fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     pollster::block_on(async {
@@ -171,7 +142,7 @@ fn population_passes<'a>(
 /// silently dropped between `PreparedLevel::characters` and `ShadowPass`).
 #[test]
 fn h_house_shadow_count_matches_the_placed_population() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -244,7 +215,7 @@ fn h_house_shadow_count_matches_the_placed_population() {
 /// `rng.next_below(1) == 0`.
 #[test]
 fn a_real_characters_shadow_extents_match_independently_recomputed_projection() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -406,7 +377,7 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
 /// quad-geometry assertions the tests above make.
 #[test]
 fn every_body_on_every_sampled_map_rasterizes_a_non_empty_silhouette() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -504,7 +475,7 @@ fn every_body_on_every_sampled_map_rasterizes_a_non_empty_silhouette() {
 /// shadowless on screen.
 #[test]
 fn each_bodys_silhouette_lands_in_that_bodys_own_texture_layer() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -619,7 +590,7 @@ fn light_basis_axes_are_not_degenerate() {
 /// горизонтали на каждую единицу подъёма, то есть визуально она исчезает.
 #[test]
 fn a_shadow_follows_the_body_that_climbed_to_another_height() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -680,7 +651,7 @@ fn a_shadow_follows_the_body_that_climbed_to_another_height() {
 /// остальные тени живут; туман сняли — ближайшая пересборка возвращает силуэт.
 #[test]
 fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }

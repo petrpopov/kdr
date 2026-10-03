@@ -10,6 +10,8 @@
 //! is called from it); `render` is where the pixels are, and `tests/gpu_smoke.rs` covers the
 //! `Clear` half separately.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::hidden_movement_screen::Form;
@@ -17,21 +19,12 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 /// `bar` is the level every M8 capture in this milestone used: it has an enemy side (four
 /// `patrol_drone`s) and a civilian one, so both halves of the backdrop set are reachable.
 const LEVEL: &str = "bar";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 struct SilentPlayer;
 

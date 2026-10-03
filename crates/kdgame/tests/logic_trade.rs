@@ -6,6 +6,8 @@
 //! reader that quietly lost a section, misread a quoted cell or dropped the transposition would
 //! change.
 
+mod common;
+use crate::common::require_game_dir;
 use kdgame::logic::carried::Carried;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::items::ItemTables;
@@ -17,18 +19,9 @@ use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::logic::trade::{self, TradeCategory, TraderTable};
 use kdgame::shell::Assets;
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 fn assets() -> Option<Assets> {
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR));
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
+    let base = require_game_dir();
     Some(Assets::new(base))
 }
 

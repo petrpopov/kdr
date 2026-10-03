@@ -14,44 +14,13 @@
 //! shared helper that also filters the developer's `h_sandbox` playground and macOS AppleDouble
 //! metadata out of the corpus, rather than a fourth private copy of the same code.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
+use crate::common::{corpus_available, game_dir, maps_dir};
 use kdgame::level::grid_pass::{build_hex_layer, UV_SCALE};
 use kdgame::shell::Assets;
 use shipped_corpus::{grids, SHIPPED_GRIDS};
-use std::path::PathBuf;
 use std::rc::Rc;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-/// `level_shadows.rs`'s own convention: an explicitly-set `KDR_GAME_DIR` that then can't be found
-/// is a misconfiguration (panics), the default path degrades to a quiet skip.
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {base:?} but it does not look like a game install"
-        );
-    }
-    false
-}
 
 /// Building a layer out of an ENTIRE shipped grid's hex centres (a stress case no live overlay
 /// ever actually requests -- a real `front`/`path`/`joint` list is a small fraction of the map --
@@ -141,7 +110,7 @@ fn an_empty_selection_from_a_real_grid_still_builds_empty_buffers() {
 /// gap. `GpuLevel`/`wgpu` are not needed at all: material resolution is CPU-only.
 #[test]
 fn h_house_resolves_all_four_grid_overlay_materials() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!(
             "skip: KDR game corpus unavailable ({})",
             game_dir().display()

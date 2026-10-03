@@ -12,6 +12,8 @@
 //! `recon/annotations/kdgame-turn26.jsonl`, спека —
 //! `docs/superpowers/specs/2026-09-07-turn-steps-2-6.md`.
 
+mod common;
+use crate::common::{corpus_available, game_dir, maps_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::ai_table::Behaviour;
 use kdgame::logic::campaign;
@@ -21,39 +23,8 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 fn load(level: &str) -> Option<GameScene> {
     let base = game_dir();
@@ -153,7 +124,7 @@ fn pick_stationary_civilian(scene: &GameScene) -> Option<usize> {
 /// потолка не поднимает.
 #[test]
 fn the_turn_start_raises_morale_by_fibre_times_ten_but_never_past_the_ceiling() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -207,7 +178,7 @@ fn the_turn_start_raises_morale_by_fibre_times_ten_but_never_past_the_ceiling() 
 /// (`sub_526B50`, дельта/5, минимум 1). Тело без поля не меняется.
 #[test]
 fn periodic_damage_bites_health_and_grows_the_wound_slots_at_the_turn_start() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -260,7 +231,7 @@ fn periodic_damage_bites_health_and_grows_the_wound_slots_at_the_turn_start() {
 /// трогает — поле дефолтно нулевое, механизм спит, как `person[+0xC4]` оригинала без писателей.
 #[test]
 fn a_body_without_periodic_damage_keeps_its_health_at_the_turn_start() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -301,7 +272,7 @@ fn a_body_without_periodic_damage_keeps_its_health_at_the_turn_start() {
 /// установке поля и не на чужом ходу; кадры поверх трупа не падают и не убивают второй раз.
 #[test]
 fn a_body_burned_past_its_pool_dies_exactly_at_its_own_turn_start() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -339,7 +310,7 @@ fn a_body_burned_past_its_pool_dies_exactly_at_its_own_turn_start() {
 /// гексы): `current_mp == turn_start_mp - correction`, зажим нулём. В бою, где списание работает.
 #[test]
 fn the_turn_start_takes_the_mp_correction_back_out_of_the_fresh_grant() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -372,7 +343,7 @@ fn the_turn_start_takes_the_mp_correction_back_out_of_the_fresh_grant() {
 /// (замораживается только ход игрока), — и их баланс остаётся ровно полным.
 #[test]
 fn out_of_combat_the_mp_correction_does_not_fire() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -405,7 +376,7 @@ fn out_of_combat_the_mp_correction_does_not_fire() {
 /// коррекции МП не доживает (досрочный return всего обработчика тела) — и второй раз не умирает.
 #[test]
 fn a_body_killed_by_periodic_damage_never_reaches_the_mp_correction() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

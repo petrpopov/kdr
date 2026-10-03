@@ -11,8 +11,8 @@
 //! The corpus lives outside the repository. With no game directory mounted every test here degrades
 //! to a no-op, exactly like the other real-data gates of this crate.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
 use kdgame::logic::pol::ast::{
     ActExpr, ActVerbKind, CondExpr, CondVerbKind, Decl, DeclKind, QuestField, QuestHook,
 };

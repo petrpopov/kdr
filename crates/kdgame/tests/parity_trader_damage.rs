@@ -29,7 +29,8 @@
 //! [`GameScene::debug_set_cursor_body`] и выделения теми же швами), граната — через
 //! `debug_throw_between` (та же, что клавиша `V` и ИИ).
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -41,23 +42,6 @@ use kdgame::logic::items::ItemTables;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::str_res::{format1, StringTable};
 use kdgame::shell::Assets;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &std::path::Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_maps/Maps/china_town.mllev")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, а там нет Maps/china_town.mllev"
-    );
-    there
-}
 
 /// Чистый `china_town` с `-possess-any`: настоящий уровень с секцией `traders`;
 /// выделение охранника тестом делается швом [`GameScene::debug_select`], а он спрашивает

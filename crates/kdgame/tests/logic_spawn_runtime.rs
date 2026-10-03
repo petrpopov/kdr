@@ -8,8 +8,9 @@
 //! default install found is a quiet skip, set-but-wrong is a hard panic (never a silently vanishing
 //! test suite).
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::require_game_dir;
+use crate::common::shipped_corpus;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
@@ -18,28 +19,8 @@ use kdgame::logic::spawn_runtime::{difficulty_respawner_adjust, populate, Diffic
 use kdgame::shell::Assets;
 use std::path::PathBuf;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-/// See `tests/model_skin_mesh.rs::game_dir` for why `KDR_GAME_DIR` set-but-missing is a panic
-/// rather than a skip, and unset-and-no-default is the only quiet skip.
 fn game_dir() -> Option<PathBuf> {
-    match std::env::var_os("KDR_GAME_DIR") {
-        Some(value) => {
-            let path = PathBuf::from(&value);
-            assert!(
-                path.is_dir(),
-                "KDR_GAME_DIR={} does not exist or is not a directory -- point it at a real \
-                 ParadiseCrackedRemaster install, or unset it to fall back to the default \
-                 ({DEFAULT_GAME_DIR})",
-                path.display()
-            );
-            Some(path)
-        }
-        None => {
-            let default = PathBuf::from(DEFAULT_GAME_DIR);
-            default.is_dir().then_some(default)
-        }
-    }
+    Some(require_game_dir())
 }
 
 /// Every level a `Scripts/Spawn/<name>.txt` ships for, read off `Models/*.grid` -- the same

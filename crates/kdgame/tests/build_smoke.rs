@@ -1,14 +1,10 @@
 //! Headless wiring gate against the real unpacked game data: the boot-critical MainMenu definition
 //! parses and every image/video used by that visible milestone path resolves without a window.
+mod common;
+use crate::common::game_dir;
 use kdgame::core::menu::{Screen, WidgetKind};
 use kdgame::shell::scenes::Assets;
-use std::path::{Path, PathBuf};
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
+use std::path::Path;
 
 fn assert_asset(path: &Path, screen: &str, widget: &str) {
     assert!(

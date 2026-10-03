@@ -7,6 +7,8 @@
 //! (`armors.txt::type` = шлем, `armors.txt::suit` = скафандр, восемь ключей отказа в
 //! `str_res.txt`).
 
+mod common;
+use crate::common::require_game_dir;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::slots::{
     self, Capacity, CellRect, Expansion, SlotTable, INVENTORY_SLOT_BINDINGS, TRADE_SLOT_BINDINGS,
@@ -15,18 +17,9 @@ use kdgame::logic::str_res::StringTable;
 use kdgame::logic::tables::load_logic_table;
 use kdgame::shell::Assets;
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 fn assets() -> Option<Assets> {
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR));
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
+    let base = require_game_dir();
     Some(Assets::new(base))
 }
 

@@ -7,18 +7,12 @@
 //! this exact algorithm (tokenizer, stance-block detection, cell splitting, `.SKEL` basename
 //! matching) was run over the real corpus before this reader was written, to know what to expect.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::logic::table::Table;
 use kdgame::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 /// Every `Scripts/species/*.txt` file across both overlays, sorted. Both overlay `species/`
 /// directories are flat (measured: neither has a subdirectory), so this does not recurse.

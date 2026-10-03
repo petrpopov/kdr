@@ -2,8 +2,8 @@
 //! Mirrors `logic_grid.rs`'s corpus-gate style (same env override, same silent skip when the data
 //! volume is unavailable).
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
 use kdgame::logic::grid::EDGES;
 use kdgame::logic::hex::{self, SealedGrid, MOVE_BLOCK_THRESHOLD};
 use kdgame::logic::rng::Lehmer;

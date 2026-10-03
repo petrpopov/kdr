@@ -2,8 +2,9 @@
 //! shipped maps resolves through `item_sets.txt` and the five item tables to concrete
 //! [`ItemInstance`]s, and the known data rot along that chain is fixed by exact numbers.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::game_dir;
+use crate::common::shipped_corpus;
 use kdgame::level::document::LevelDocument;
 use kdgame::logic::inventory::{fill_object, ContainerContents, ItemInstance, UnresolvedItem};
 use kdgame::logic::item_sets::ItemSets;
@@ -11,15 +12,6 @@ use kdgame::logic::items::ItemTables;
 use kdgame::logic::objects::LevelObjects;
 use kdgame::shell::Assets;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn assets() -> Option<Assets> {
     let base = game_dir();

@@ -6,6 +6,8 @@
 //! cases (`icon_path` against the shipped `amc4`, and every shipped item's icon resolving through
 //! [`Assets`]) skip when `KDR_GAME_DIR` is not mounted.
 
+mod common;
+use crate::common::require_game_dir;
 use kdgame::logic::carried::Carried;
 use kdgame::logic::death::{Group, Inventory, FIXED_SLOTS};
 use kdgame::logic::items::{
@@ -14,18 +16,9 @@ use kdgame::logic::items::{
 use kdgame::logic::slot_view::{self, CellMemory, SlotHit, SlotLayout};
 use kdgame::logic::slots::{Decorator, Placed, SlotTable};
 use kdgame::shell::Assets;
-use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 fn assets() -> Option<Assets> {
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR));
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
+    let base = require_game_dir();
     Some(Assets::new(base))
 }
 

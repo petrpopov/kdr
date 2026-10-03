@@ -5,6 +5,8 @@
 //! bits 1..=3), and `suburbia_night`, the one shipped map with an `.mllev` but no `.grid`
 //! (`logic/grid.rs`'s doc comment) -- the case where `-entry` has nothing to read at all.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::camera::Camera;
@@ -15,16 +17,7 @@ use kdgame::logic::grid::Grid;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::transitions::CrossingPoints;
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 /// `h_house.grid`, parsed straight off disk (not through `Assets`) so the expected crossing-point
 /// centroids below are computed independently of `GameScene`/`Assets::grid_bytes`.

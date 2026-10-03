@@ -6,6 +6,8 @@
 //! everything else here is CPU-only ([`kdgame::model::pose`]/[`kdgame::model::skin_mesh`] sampling,
 //! or `kdgame::logic::spawn_runtime::populate` directly) and always runs.
 
+mod common;
+use crate::common::{corpus_available, game_dir, maps_dir};
 use kdgame::level::gpu::GpuLevel;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
@@ -22,12 +24,9 @@ use kdgame::model::skn2::Skin;
 use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 use std::fs;
-use std::path::PathBuf;
 use std::rc::Rc;
 use vis_mesh::geometry::Obb3;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// The level the two per-KIND dedup measurements below run on: it has to seat enough REPEATED
@@ -37,36 +36,6 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// and arms 6 of them -- it stopped being a dedup showcase when the loader stopped seating
 /// EMPTY-phase rows, which are `spawnz`'s alone (`level::scene::load_population`'s own doc).
 const DEDUP_LEVEL: &str = "prison";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-/// `KDR_GAME_DIR`/maps must exist if the env var was set explicitly (`model_skin_mesh.rs`'s own
-/// convention: an explicit override that then can't be found is a misconfiguration, not "corpus
-/// unavailable"); the default path degrades to a quiet skip instead.
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     pollster::block_on(async {
@@ -136,7 +105,7 @@ fn hex_center_bits(grid: &Grid) -> std::collections::BTreeSet<[u32; 3]> {
 
 #[test]
 fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -245,7 +214,7 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
 /// `ceil(2 * 0.8)`). It was 30 while the loader also ran the empty-phase pass.
 #[test]
 fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -280,7 +249,7 @@ fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
 
 #[test]
 fn two_samples_of_the_same_clip_at_different_times_produce_different_deformed_positions() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -328,7 +297,7 @@ fn two_samples_of_the_same_clip_at_different_times_produce_different_deformed_po
 
 #[test]
 fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -418,7 +387,7 @@ fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
 /// seating empty-phase rows (`level::scene::load_population`'s own doc).
 #[test]
 fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -477,7 +446,7 @@ fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
 /// would change the shape of the feature, not just its numbers -- hence a test, not a comment.
 #[test]
 fn every_shipped_weapon_prop_is_a_one_bone_bip01_r_hand_mesh() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -586,7 +555,7 @@ fn vehicle_mesh(assets: &Assets, name: &str) -> SkinMesh {
 /// stayed green under exactly that mutation before this test existed.
 #[test]
 fn a_placed_tech_body_draws_the_model_its_species_row_names() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -640,7 +609,7 @@ fn a_placed_tech_body_draws_the_model_its_species_row_names() {
 /// arms 6 bodies, too few for either half to mean anything.
 #[test]
 fn a_shipped_level_arms_its_population_from_deduplicated_prop_kinds() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }

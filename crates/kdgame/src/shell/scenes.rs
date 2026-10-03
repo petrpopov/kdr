@@ -1094,7 +1094,7 @@ impl MenuScene {
     /// `[ВЫВ по псевдокоду 0x4028F0/0x46A720]`. Наблюдаемого поведения у него нет — это «поднять
     /// видеоподсистему, если она ещё не поднята», — и переносить в порт из него нечего.
     ///
-    /// ⚠️ **Дефект данных, а не кода:** `ls /Volumes/T7/Games/ParadiseCrackedRemaster/Video/`
+    /// ⚠️ **Дефект данных, а не кода:** `ls <KDR_GAME_DIR>/Video/`
     /// `[ДАН]` показывает `episode1.bik` (63.7 МБ) и НЕ показывает `episode1.h264` — офлайн
     /// перекодированы только три стартовые заставки. Пока файла нет, эта функция честно уходит на
     /// загрузку без ролика; появится `Video/episode1.h264` — ролик заиграет без правки кода.
@@ -2207,7 +2207,7 @@ mod tests {
 
     #[test]
     fn real_main_menu_button_resolves_across_pack_overlays() {
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             return;
         }
@@ -2716,10 +2716,7 @@ mod tests {
     }
 
     fn shipped_game_dir() -> Option<std::path::PathBuf> {
-        let base = std::path::PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        );
+        let base = crate::test_support::paths::game_dir();
         base.exists().then_some(base)
     }
 
@@ -2932,7 +2929,7 @@ mod tests {
     #[test]
     fn the_shipped_exit_button_quits_after_a_pixel_of_tremor_and_a_yes() {
         let _audio = crate::test_support::audio_singleton();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
             return;
@@ -2980,7 +2977,7 @@ mod tests {
     #[test]
     fn the_options_dialog_on_the_menu_switches_tabs_after_a_tremor() {
         let _audio = crate::test_support::audio_singleton();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
             return;
@@ -3117,7 +3114,7 @@ mod tests {
     #[test]
     fn modifiers_leave_the_open_settings_dialog_alone() {
         let _audio = crate::test_support::audio_singleton();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
             return;
@@ -3190,7 +3187,7 @@ mod tests {
     #[test]
     fn the_shipped_credits_screen_has_no_buttons_at_all() {
         let _audio = crate::test_support::audio_singleton();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             return;
         }
@@ -3822,7 +3819,7 @@ mod tests {
     #[test]
     fn the_options_menu_is_pure_decoration_and_carries_the_settings_dialog() {
         let _audio = crate::test_support::audio_singleton();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
             return;
@@ -3868,7 +3865,7 @@ mod tests {
     fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
         let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
             return;
@@ -3951,7 +3948,7 @@ mod tests {
     fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
         let _audio = crate::test_support::audio_singleton();
         let _registry = lock_registry();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
             return;
@@ -4016,7 +4013,7 @@ mod tests {
     #[test]
     fn real_game_menu_builds_five_buttons_including_the_inert_pair() {
         let _audio = crate::test_support::audio_singleton();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             return;
         }
@@ -4039,7 +4036,7 @@ mod tests {
     #[test]
     fn real_main_menu_builds_five_buttons_and_five_video_decorations() {
         let _audio = crate::test_support::audio_singleton();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             return;
         }
@@ -4066,7 +4063,7 @@ mod tests {
     #[test]
     fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
         let _audio = crate::test_support::audio_singleton();
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             return;
         }
@@ -4850,7 +4847,7 @@ mod tests {
     /// 15, все имена — файлы `sounds/interface/...`. БезGameData — пропуск.
     #[test]
     fn shipped_noise_and_thunder_pools() {
-        let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
+        let base = crate::test_support::paths::game_dir();
         if !base.exists() {
             return;
         }

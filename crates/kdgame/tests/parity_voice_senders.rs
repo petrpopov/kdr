@@ -21,7 +21,8 @@
 //! ([`kdgame::logic::rng::pin_seed`]), поэтому процентные тесты перебирают зерна, как
 //! `parity_voice_lines.rs`.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -32,12 +33,6 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCmd, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
 
 fn corpus_available(base: &std::path::Path, level: &str) -> bool {
     let there = base

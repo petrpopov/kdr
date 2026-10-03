@@ -15,12 +15,12 @@
 //! `28`, not just `>= 0`, so a regression that made *more* clips report zero duration (e.g. a
 //! `track_max_time` that stopped reading one of the two key arrays) wouldn't quietly slip by.
 
+mod common;
+use crate::common::data_unpacked_dir;
 use kdgame::model::pose::Clip;
 use kdgame::model::skel::Skel;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-
-const DEFAULT_DATA_UNPACKED: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked";
 
 /// Same measured total as `tests/model_skel.rs`: `datavz/Animations/Anims` (1167) +
 /// `kdr_animations/Animations/anims` (1294).
@@ -29,12 +29,6 @@ const SHIPPED_SKEL_FILES: usize = 2461;
 /// Measured while pinning `Clip::duration`'s "genuinely static single-pose clip" behavior — see
 /// this file's module doc.
 const SHIPPED_ZERO_DURATION_CLIPS: usize = 28;
-
-fn data_unpacked_dir() -> PathBuf {
-    std::env::var_os("KDR_DATA_UNPACKED")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_UNPACKED))
-}
 
 fn find_skel_files(root: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {

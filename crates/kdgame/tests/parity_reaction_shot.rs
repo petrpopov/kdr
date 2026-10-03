@@ -26,7 +26,8 @@
 //! `mac15c_normal eagle6_normal`, метка `p_p` → подкоманда `police`, враг `player`).
 //! CPU-only; молча пропускается без корпуса.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -44,21 +45,8 @@ use kdgame::shell::Assets;
 
 const TICK: Duration = Duration::from_millis(1000 / 30);
 
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    base.join("Data_unpacked/kdr_maps/Maps/china_town.mllev")
-        .is_file()
-        || std::env::var_os("KDR_GAME_DIR").is_none()
-}
-
 fn load() -> Option<GameScene> {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return None;
     }
     let base = game_dir();

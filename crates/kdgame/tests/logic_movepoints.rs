@@ -3,8 +3,9 @@
 //! `logic_tables.rs`'s own style (same env override, same silent skip when the data volume is
 //! unavailable).
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::game_dir;
+use crate::common::shipped_corpus;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hold;
 use kdgame::logic::item_sets::ItemSets;
@@ -20,15 +21,6 @@ use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance as SpeciesStance, WeaponClass};
 use kdgame::shell::Assets;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn assets() -> Option<Assets> {
     let base = game_dir();

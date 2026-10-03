@@ -28,8 +28,9 @@
 //! names these full corpus sweeps as the real remaining lever on fast-gate time, so a new corpus
 //! measurement joins an existing sweep instead of adding one.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
@@ -40,7 +41,7 @@ use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
 use kdgame::shell::Assets;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 /// The highest campaign `phase` any shipped `Scripts/Spawn/*.txt` column ever names (measured by a
@@ -52,28 +53,6 @@ const MAX_SHIPPED_PHASE: i32 = 5;
 /// Известное зерно, которым этот файл сравнивает «что посадил `populate`» с «что нарисовала
 /// сцена». Число само по себе ничего не значит — важно, что обе половины берут ОДНО.
 const POPULATION_PROBE_SEED: u32 = 0xC0FF_EE42;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-/// Same convention as `tests/model_skin_mesh.rs`: an explicit `KDR_GAME_DIR` override that then
-/// can't be found is a misconfiguration (panic), not "corpus unavailable" (quiet skip).
-fn corpus_available(base: &Path) -> bool {
-    if base.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {base:?} but it does not look like a game install"
-        );
-    }
-    false
-}
 
 /// Every level name with a `Scripts/Spawn/<level>.txt` table, across both overlays -- the same
 /// enumeration `examples/dump_spawn.rs` uses for its own "every shipped level" pass.

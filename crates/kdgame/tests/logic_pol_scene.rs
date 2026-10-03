@@ -18,6 +18,8 @@
 //! Every test skips silently when the game directory is not mounted, like every other test of this
 //! crate that reads shipped data.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -26,7 +28,7 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
@@ -35,23 +37,6 @@ use winit::keyboard::KeyCode;
 /// shipped chain below is about 5.5 s of game time, so this is a wide margin and not a threshold
 /// anything is measured against.
 const FRAME_LIMIT: usize = 600;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR points at {base:?}, which holds no Scripts/acts"
-    );
-    there
-}
 
 /// A campaign of exactly the declarations one test needs — the shipped files are not loaded at all.
 fn install_campaign(source: &str) {

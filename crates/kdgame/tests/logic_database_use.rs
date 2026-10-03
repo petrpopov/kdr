@@ -10,21 +10,15 @@
 //!   `give(...)`, открывает дверь, тратится, а без него мудростью не отпирается
 //!   (KEY_ONLY_WISDOM=150 / authored 100).
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::game_dir;
+use crate::common::shipped_corpus;
 use kdgame::level::document::LevelDocument;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::objects::LevelObjects;
 use kdgame::logic::registry::TEAM_PLAYER_SQUAD;
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
 
 fn assets() -> Option<Rc<Assets>> {
     let base = game_dir();

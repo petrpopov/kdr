@@ -21,6 +21,8 @@
 //! * «нет»: предмет остаётся, квест стоит;
 //! * без предмета вопроса не бывает вовсе (порт-решение из §5 разведки).
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::death::Group;
 use kdgame::logic::pol::quest::QuestState;
@@ -29,21 +31,9 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    base.join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file()
-}
 
 /// Уровень `h_house` с подставленной кампанией и `-possess-any`. `None`, когда файлов игры нет.
 fn level(source: &str) -> Option<GameScene> {

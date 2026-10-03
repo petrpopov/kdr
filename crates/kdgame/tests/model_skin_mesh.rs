@@ -16,6 +16,8 @@
 //!   produces a connected human body with a specific measured bounding box and triangle-edge-length
 //!   distribution.
 
+mod common;
+use crate::common::require_game_dir;
 use std::path::{Path, PathBuf};
 
 use glam::Vec3;
@@ -24,36 +26,8 @@ use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::{DeformedMesh, SkinMesh};
 use kdgame::model::skn2::Skin;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-/// Resolves the game install directory used by every real-data test in this file.
-///
-/// `None` means "genuinely no install configured or found" -- the only case a caller may quietly
-/// skip: `KDR_GAME_DIR` was never set AND the hardcoded default path doesn't exist either (e.g. a
-/// CI runner or a contributor's machine with no `/Volumes/T7`). If `KDR_GAME_DIR` IS set, it is a
-/// deliberate instruction to use that install, so a nonexistent path there is a misconfiguration,
-/// not "no install" -- this panics with a clear message instead of silently returning `None`,
-/// which would otherwise make the whole content-bearing part of this test suite vanish with no
-/// visible signal (measured: `KDR_GAME_DIR=/tmp/definitely_absent cargo test` used to print
-/// `2 passed` here).
 fn game_dir() -> Option<PathBuf> {
-    match std::env::var_os("KDR_GAME_DIR") {
-        Some(value) => {
-            let path = PathBuf::from(&value);
-            assert!(
-                path.is_dir(),
-                "KDR_GAME_DIR={} does not exist or is not a directory -- point it at a real \
-                 ParadiseCrackedRemaster install, or unset it to fall back to the default \
-                 ({DEFAULT_GAME_DIR})",
-                path.display()
-            );
-            Some(path)
-        }
-        None => {
-            let default = PathBuf::from(DEFAULT_GAME_DIR);
-            default.is_dir().then_some(default)
-        }
-    }
+    Some(require_game_dir())
 }
 
 /// Recursively collects every `.SKIN`-suffixed file (case-insensitive — the shipped tree mixes

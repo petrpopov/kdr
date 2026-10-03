@@ -18,16 +18,12 @@
 //!
 //! Env-gated: without the proprietary data the whole file skips.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::logic::interface::{Body, InterfaceError, Link, Screen, Table, WidgetKind};
 use kdgame::logic::str_res::StringTable;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
 
 fn directories() -> Vec<PathBuf> {
     let root = game_dir().join("Data_unpacked");

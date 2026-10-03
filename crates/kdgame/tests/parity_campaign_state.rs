@@ -8,6 +8,8 @@
 //! только новая игра. Повторная выдача уже выданного набора знаний после перехода
 //! не добавляет записей.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld;
@@ -15,12 +17,10 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCmd, SceneCtx, SceneNode};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{rc::Rc, time::Duration};
 
 fn load() -> GameScene {
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
+    let base = game_dir();
     assert!(
         base.is_dir(),
         "реальные ассеты игры обязательны: это ошибка, не skip"
@@ -135,7 +135,7 @@ fn treatment_spends_mp_and_starts_original_effect() {
     // D20 ≙ `sub_52E540`: заряд → цена MP (`sub_518DF0`, поле `mp_to_activate`) → HP →
     // сообщение `aiu_got_health` + эффект `hit_medikit` (`sub_529C10` → `sub_547070`).
     // Проба-источник: docs/audit/probes/2026-09-10-followup.rs.
-    use kdgame::logic::carried::Carried;
+
     let mut scene = load();
     let actor = scene
         .bodies()
@@ -168,7 +168,7 @@ fn empty_medikit_is_destroyed_after_the_operation() {
     // предметом с зарядом 0. Аудит: docs/audit/2026-09-10-gameplay-followup.md §5 (D20);
     // docs/audit/2026-09-11-recon-contracts.md §4 («оставить с зарядом 0» — ограничение порта).
     use kdgame::logic::carried::Carried;
-    let medikit = |charge: i32| Carried::Medikit {
+    let _medikit = |charge: i32| Carried::Medikit {
         equipment: "standart_medikit".to_owned(),
         charge: Some(charge),
     };

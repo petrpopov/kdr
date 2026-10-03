@@ -5,6 +5,8 @@
 //! docs/audit/probes/2026-09-13-bring-isolation.rs (перенесена дословно).
 //! Diagnostic probe of TD-Q01. Synthetic script on real h_house; NOT an original capture.
 //! Helpers adapted from crates/kdgame/tests/logic_pol_bring.rs at 913cb62.
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -12,21 +14,9 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    base.join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file()
-}
 
 /// Уровень `h_house` с подставленной кампанией и `-possess-any`. `None`, когда файлов игры нет.
 fn level(source: &str) -> Option<GameScene> {

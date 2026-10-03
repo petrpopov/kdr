@@ -15,10 +15,20 @@ pub fn run() -> i32 {
     shell::app::run()
 }
 
+/// Один и тот же файл путей у либ-тестов и интеграционных (`tests/common/paths.rs`): подключён
+/// по `#[path]`, чтобы существовать в одном экземпляре.
+#[cfg(test)]
+#[path = "../tests/common/paths.rs"]
+pub(crate) mod test_paths;
+
 /// Тестовая инфраструктура крейта (видна только `cfg(test)`-коду внутри).
 #[cfg(test)]
 pub(crate) mod test_support {
     use std::sync::{Mutex, MutexGuard};
+
+    /// Пути к данным игры и мелкие помощники (`game_dir`, `maps_dir`, `gold`, …) — тот же файл,
+    /// что у интеграционных тестов (`tests/common/paths.rs`, подключён через `test_paths`).
+    pub(crate) use crate::test_paths as paths;
 
     /// Замок аудио-синглтона: `muffle::Sound` процессный, `cargo test` гоняет тесты
     /// параллельно, и второй тест, инициализировавший `Sound` рядом, уронил бы чужой

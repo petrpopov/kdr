@@ -13,48 +13,16 @@
 //!
 //! ⛔ Числа править нельзя. Если порт с ними разошёлся — разошёлся порт.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::{corpus_available, game_dir, gold};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::{Alignment, PLAYER_FACTION};
 use kdgame::logic::tables::load_logic_table;
 use kdgame::logic::turn::{side_of_team, Side};
 use kdgame::shell::Assets;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    if base.is_dir() {
-        return true;
-    }
-    assert!(
-        std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, но это не установка игры"
-    );
-    false
-}
-
-fn gold(name: &str) -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|err| panic!("нет золотой таблицы {path:?}: {err}"));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
-        .skip(1) // заголовок колонок
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
-}
 
 fn alignment_of(base: &Path) -> Alignment {
     let assets = Assets::new(base.to_path_buf());

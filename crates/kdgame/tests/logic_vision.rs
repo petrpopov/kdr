@@ -4,6 +4,8 @@
 //! `logic_movepoints.rs`'s style (same env override, same silent skip when the data volume is
 //! unavailable, same shared-`Occupancy` two-pass population shape).
 
+mod common;
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::facing;
 use kdgame::logic::grid::Grid;
@@ -14,17 +16,8 @@ use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use kdgame::logic::vision::{self, Spectator};
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn assets() -> Option<Assets> {
     let base = game_dir();

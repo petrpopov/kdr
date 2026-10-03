@@ -21,7 +21,8 @@
 //! (команда 4) идёт 4938 -> дальний гекс через коридор 4191; враг `controller` ставится на
 //! соседний 4284, полиция становится враждебной, ход прерывается — враг замечен.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -34,9 +35,6 @@ use kdgame::shell::Assets;
 
 const TICK: Duration = Duration::from_millis(1000 / 30);
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
 /// Коридор маршрута 4938 -> 3536: враг ставится на соседний свободный гекс.
 const MID_HEX: usize = 4191;
 /// Свободный сосед [`MID_HEX`], не лежащий на маршруте.
@@ -45,33 +43,6 @@ const ENEMY_HEX: usize = 4284;
 const START_HEX: usize = 4938;
 /// «Домой» — заведомо дальше радиуса зрения 20 ([ДАН people.txt]) от коридора.
 const HOME_HEX: usize = 475;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 fn load_china_town() -> GameScene {
     kdgame::logic::rng::pin_seed(Some(4242));
@@ -170,7 +141,7 @@ fn spot_enemy_by_walk(scene: &mut GameScene) -> (usize, usize) {
 /// и без повторной видимости (у добавления sub_56C300 слагаемого видимости нет).
 #[test]
 fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

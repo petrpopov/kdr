@@ -9,6 +9,8 @@
 //! `on success` играется до прилавка (владелец: вопрос → «да» → реплика → торговля). Synthetic
 //! campaign on the REAL `china_town`; NOT an original capture. Helpers adapted from
 //! crates/kdgame/tests/logic_trade_screen.rs and parity_bring_isolation.rs.
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -16,21 +18,9 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    base.join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file()
-}
 
 /// Живая структура сдачи из `_samlee.act`: `samlee___0` (500 кредитов) — с `end_task :
 /// talk(samlee)` и полным `on success` (реплика приёмки, стирание записи, награда), стартовый

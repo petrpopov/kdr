@@ -11,6 +11,9 @@
 //! Samples: `tests/logic_slot_view.rs` (real-data skip pattern), `tests/logic_trade.rs`
 //! (`TraderTable`/`assortment` over the shipped corpus).
 
+mod common;
+use crate::common::game_dir;
+use crate::common::require_game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried::Carried;
@@ -23,20 +26,11 @@ use kdgame::logic::slots::{Capacity, Expansion, SlotTable, CELL_PIXELS, TRADE_SL
 use kdgame::logic::spawn::Section;
 use kdgame::logic::trade::{self, BuyRefusal, Purse, TradeCategory, TraderTable};
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
 fn assets() -> Option<Assets> {
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR));
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
+    let base = require_game_dir();
     Some(Assets::new(base))
 }
 
@@ -257,12 +251,6 @@ fn selling_an_empty_counter_yields_zero_and_leaves_the_purse_alone() {
 /// `china_town` — три торговца на одной карте, то есть единственный уровень, на котором вообще
 /// можно отличить «подошёл к ЭТОМУ» от «взял первого посаженного».
 const TRADE_LEVEL: &str = "china_town";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 /// `china_town`, заряженный `-possess-any` и `-sandbox`.
 ///

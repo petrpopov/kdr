@@ -17,19 +17,12 @@
 //! что клавиша огня и ИИ) на настоящей карте и смотрят, КУДА нацелена камера
 //! ([`Camera::flight_target`] — механизм снимков KDR-68).
 
+mod common;
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::hidden_movement;
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn scene() -> Option<GameScene> {
     if !game_dir()

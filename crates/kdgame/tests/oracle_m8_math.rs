@@ -14,29 +14,13 @@
 //! менеджеры — исполнять там нечего, они проверяются тестами `kdgame::logic::hack`. Сам бросок
 //! (`sub_510BE0`) уже покрыт `rng_real_draw.tsv` и новой таблицы не требует.
 
+mod common;
+use crate::common::{f32_from_hex, gold};
 use kdgame::logic::hack;
-use std::path::Path;
-
-fn gold(name: &str) -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .skip(1) // строка заголовка
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
-}
 
 /// Порог «это ещё игровые данные, а не синтетика»: самый большой шипнутый `intelligence` —
 /// `999` (`gem`, `belly2`), самый большой `wisdom` — `110` (`jenny`).
 const SANE: i32 = 1_000_000;
-
-fn f32_from_hex(text: &str) -> f32 {
-    f32::from_bits(u32::from_str_radix(text, 16).expect("шестнадцатеричный узор f32"))
-}
 
 /// `sub_527440`: шанс успеха взлома, бит-в-бит.
 #[test]

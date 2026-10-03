@@ -19,7 +19,8 @@
 //! CPU-only: `GameScene::load_node_debug` не трогает wgpu, ввод и тики — чистая логика.
 //! Молча пропускается без корпуса (`KDR_GAME_DIR`/`KDR_MAPS`), как соседи по `tests/`.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -34,36 +35,6 @@ use winit::keyboard::KeyCode;
 const TICK: Duration = Duration::from_millis(16);
 /// Виртуальная поверхность кадра — та же, что у хоста harness.
 const SURFACE: (u32, u32) = (1280, 720);
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 /// Один тик логики над узлом сцены — тот же вызов, что делает `Host::tick_frame`.
 fn tick(node: &mut SceneNode, ctx: &mut SceneCtx) {
@@ -124,7 +95,7 @@ fn key(node: &mut SceneNode, ctx: &mut SceneCtx, code: KeyCode) {
 
 #[test]
 fn the_humans_trader_approach_walks_to_completion_through_the_real_click_path_headless() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

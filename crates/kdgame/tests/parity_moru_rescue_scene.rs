@@ -24,13 +24,14 @@
 //!
 //! Пропуск, если корпус не смонтирован.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime, ACTS_DIRECTORY};
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -38,26 +39,6 @@ use std::time::Duration;
 /// `wait(1)` и пара `runz` через полкарты; 1200 кадров = минута игрового времени,
 /// с запасом на стартовые сцены freezone.
 const FRAME_LIMIT: usize = 1200;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    let acts = base
-        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file();
-    let map = base
-        .join("Data_unpacked/kdr_maps/Maps/freezone.mllev")
-        .is_file();
-    assert!(
-        (acts && map) || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, а там нет Scripts/acts или Maps/freezone.mllev"
-    );
-    acts && map
-}
 
 /// Шипнутая кампания ЦЕЛИКОМ плюс два probe-триггера предусловий (см. заголовок файла).
 fn shipped_campaign_with_probes(assets: &Assets) -> PolRuntime {

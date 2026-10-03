@@ -15,7 +15,8 @@
 //! sound и соседи), в тестах не выдумано — честная заглушка-таблица стоит в
 //! [`kdgame::logic::sound::UNWIRED_VOICE_LINES`].
 
-use std::path::PathBuf;
+mod common;
+use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -24,12 +25,6 @@ use kdgame::logic::items::ItemTables;
 use kdgame::logic::rng::{crt_rand, crt_srand};
 use kdgame::logic::sound::{parse_cue, SoundBridge};
 use kdgame::shell::Assets;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
 
 fn corpus_available(base: &std::path::Path, level: &str) -> bool {
     let there = base

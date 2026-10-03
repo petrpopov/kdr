@@ -1122,9 +1122,7 @@ mod tests {
             ),
             ("textures/publishes/drone_observer_omni.dds", 64, 128),
         ];
-        let assets = crate::shell::Assets::new(std::path::PathBuf::from(
-            "/Volumes/T7/Games/ParadiseCrackedRemaster",
-        ));
+        let assets = crate::shell::Assets::new(crate::test_support::paths::game_dir());
         for (relative, width, height) in samples {
             let Some(bytes) = assets.read_bytes(relative) else {
                 continue;
@@ -1216,10 +1214,9 @@ mod tests {
         // Env-gated on the real game dir; skips cleanly in CI/sandboxes without the mounted
         // volume. `pd_met_constr_alpha.dds` is the plan's own cited "one shipped file has 10
         // levels" example (BC3/DXT3, 512x512 base).
-        let Some(bytes) = crate::shell::Assets::new(std::path::PathBuf::from(
-            "/Volumes/T7/Games/ParadiseCrackedRemaster",
-        ))
-        .read_bytes("textures/power_of_law/tile/pd_met_constr_alpha.dds") else {
+        let Some(bytes) = crate::shell::Assets::new(crate::test_support::paths::game_dir())
+            .read_bytes("textures/power_of_law/tile/pd_met_constr_alpha.dds")
+        else {
             return;
         };
         let levels = decode_mip_chain(&bytes).expect("valid shipped 10-level DDS");

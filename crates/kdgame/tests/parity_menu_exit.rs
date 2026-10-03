@@ -6,18 +6,18 @@
 //! Контракт: клик `exit` открывает вопрос и НЕ завершает процесс; согласие (Y или кнопка
 //! «да») завершает; отказ возвращает в то же меню, которое продолжает отвечать на ввод.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::shell::{scenes::MenuScene, Assets};
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{Scene, SceneCmd, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::{path::PathBuf, rc::Rc};
+use std::rc::Rc;
 use winit::keyboard::KeyCode;
 
 fn assets() -> Rc<Assets> {
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
+    let base = game_dir();
     assert!(
         base.join("Data_unpacked/kdr_scripts/Scripts/interface/MainMenu.txt")
             .is_file(),

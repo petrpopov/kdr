@@ -6,6 +6,8 @@
 //!
 //! Skips silently when the corpus is not mounted or no wgpu adapter exists.
 
+mod common;
+use crate::common::{game_dir, maps_dir};
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{
     frame_submission_stats, FloorVisibility, GpuLevel, GpuStats, PreparedLevel,
@@ -19,8 +21,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -33,18 +33,6 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// by pre-applying `gamma_to_linear`, and `encode_srgb(gamma_to_linear(x)) == x` (the sRGB transfer
 /// function's own round-trip identity), so the byte landing here is that same `(46, 59, 77)`.
 const CLEAR: [u8; 3] = [46, 59, 77];
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
 
 /// `KDR_CAPTURE_FLOORS=ground` selects the M2.4 "roof off" ground-floor-only view; anything else
 /// (including unset) captures every floor, matching the level scene's own default.

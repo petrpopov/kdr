@@ -17,7 +17,8 @@
 //! Швы ввода — те же, что у волны 4 (`debug_inventory_layout`/`debug_click_inventory_slot`
 //! из `tests/logic_*`): зеркала настоящих обработчиков, без подмены состояния.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -34,8 +35,6 @@ use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use winit::keyboard::KeyCode;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
 /// `china_town` — единственный уровень, где торговцев несколько и прилавок с товаром
 /// (`samlee`: ячейка amc4 «1;0.6;1;1-2», вероятность 1) гарантированно не пуст.
 const TRADE_LEVEL: &str = "china_town";
@@ -47,12 +46,6 @@ const TRADE_SEED: u32 = 12;
 
 const WIDTH: i32 = 1280;
 const HEIGHT: i32 = 720;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn trade_scene() -> Option<GameScene> {
     let dir = game_dir();

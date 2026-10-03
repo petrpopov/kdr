@@ -10,12 +10,13 @@
 //! (сторона enemy), без вступительных актов. Данные строк: `controller` — `experience 32`,
 //! `fibre 0.7`, `morale 80`; `player` — `base_levelup 0`, `levelup_rise 8`.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::experience::Experience;
 use kdgame::logic::experience::LevelThresholds;
 use kdgame::logic::spawn::Section;
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 /// Снимок живого состояния опыта — для сравнения «до/после».
@@ -36,23 +37,6 @@ impl ExperienceState {
             morale: experience.morale,
         }
     }
-}
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &std::path::Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, а там нет Scripts/acts"
-    );
-    there
 }
 
 /// Чистый `h_sandbox`: `player` и `controller`, без вступительных актов.

@@ -1,23 +1,15 @@
 //! Headless real-data gate for the item layer: every shipped `item_sets.txt` record, every
 //! `storage=` container and every `database=` terminal on all 32 maps.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::game_dir;
+use crate::common::shipped_corpus;
 use kdgame::level::document::LevelDocument;
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::params::{DatabaseSpec, StorageSpec};
 use kdgame::logic::tables::load_logic_table;
 use kdgame::shell::Assets;
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn assets() -> Option<Assets> {
     let base = game_dir();

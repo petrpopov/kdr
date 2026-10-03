@@ -23,6 +23,8 @@
 //! * на настоящей карте `camfocus(bartolomiu)` из `_bartolomiu.act` действительно наводит камеру
 //!   на этого персонажа, а `camfocus` по имени убитого — на место, где он упал.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
@@ -38,7 +40,6 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -431,23 +432,6 @@ fn a_camfollow_that_found_nobody_at_start_never_aims() {
 }
 
 // 4. Настоящая карта
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR points at {base:?}, which holds no Scripts/acts"
-    );
-    there
-}
 
 /// Кампания из ровно тех объявлений, которые нужны одному тесту — шипнутые файлы не читаются.
 fn install_campaign(source: &str) {

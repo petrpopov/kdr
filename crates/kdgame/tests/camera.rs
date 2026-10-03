@@ -1,3 +1,5 @@
+mod common;
+use crate::common::game_dir;
 use glam::{Vec3, Vec4};
 use kdgame::core::config::SystemConfig;
 use kdgame::level::camera::{engine_matrix3_to_glam, Camera, CameraInput, CameraPose};
@@ -1291,9 +1293,7 @@ fn focusing_on_a_body_aims_a_metre_above_it_not_at_its_feet() {
 }
 
 fn corpus_game_dir() -> std::path::PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+    game_dir()
 }
 
 fn corpus_maps() -> Option<std::path::PathBuf> {

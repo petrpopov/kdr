@@ -8,7 +8,8 @@
 //! отрисовки), клик — настоящие `UiEvent::CursorPosition` (ФИЗИЧЕСКИЕ координаты окна) +
 //! `UiEvent::MouseButton` через `on_event`, то есть весь делитель физика→логика стоит на пути.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -20,7 +21,6 @@ use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent, UiMouseButton}
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use winit::keyboard::KeyCode;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 /// Логический холст ретины: физика `2560×1600` при масштабе `2`.
 const LOGICAL: (i32, i32) = (1280, 800);
 /// Физическая поверхность retina-окна и её ЦЕЛЫЙ масштаб.
@@ -28,24 +28,6 @@ const PHYSICAL: (u32, u32) = (2560, 1600);
 const SCALE: u32 = 2;
 /// Журнал в авторских пикселях — центр обязан совпасть с фактор-1 раскладкой `LOGICAL`.
 const JOURNAL: (i32, i32) = (713, 574);
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = base.join("Data_unpacked/kdr_maps/Maps");
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!("KDR_GAME_DIR задан, но это не похоже на установку игры: {base:?}");
-    }
-    false
-}
 
 fn load_scaled(width: u32, height: u32, ui_scale: u32) -> GameScene {
     kdgame::logic::rng::pin_seed(Some(4242));
@@ -153,7 +135,7 @@ fn open_journal(scene: &mut GameScene) {
 /// центрируется ровно там же, где при фактор-1 окне `1280×800` — «центр логического холста».
 #[test]
 fn retina_scale_two_centers_the_journal_in_logical_pixels() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: корпус игры не смонтирован");
         return;
     }
@@ -189,7 +171,7 @@ fn retina_scale_two_centers_the_journal_in_logical_pixels() {
 /// делитель физика→логика стоит на настоящем пути ввода.
 #[test]
 fn a_physical_click_hits_the_widget_under_retina_scale() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: корпус игры не смонтирован");
         return;
     }
@@ -215,7 +197,7 @@ fn a_physical_click_hits_the_widget_under_retina_scale() {
 /// поэтому сравниваются две СВЕЖИЕ загрузки.
 #[test]
 fn the_interface_frame_draws_the_same_pictures_at_any_scale() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: корпус игры не смонтирован");
         return;
     }

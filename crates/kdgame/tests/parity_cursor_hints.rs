@@ -12,7 +12,8 @@
 //! `Ctrl` — `on_event(UiEvent::Key)`, клик — `debug_tactical_click`, наведение —
 //! `debug_set_cursor_body`, строки — `debug_cursor_hint_lines` (тот же вызов, что делает кадр).
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -30,16 +31,6 @@ struct SilentPlayer;
 
 impl SoundPlayer for SilentPlayer {
     fn play_oneshot(&self, _path: &std::path::Path) {}
-}
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &std::path::Path) -> bool {
-    base.join("Data_unpacked").is_dir() || base.join("Data").is_dir()
 }
 
 /// Чистый уровень без вступительных актов — тот же приём, что у `parity_voice_lines`.

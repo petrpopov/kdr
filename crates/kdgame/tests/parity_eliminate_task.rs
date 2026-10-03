@@ -7,20 +7,16 @@
 //! completed. Это блокер финала `we_wiiiiin` (context(final) &
 //! completed(eliminate(s_service,final))).
 
+mod common;
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, Scene, SceneCtx};
+use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::{path::PathBuf, rc::Rc, time::Duration};
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
+use std::{rc::Rc, time::Duration};
 
 fn level(source: String) -> GameScene {
     runtime::reset();

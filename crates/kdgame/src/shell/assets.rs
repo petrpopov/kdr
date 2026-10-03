@@ -845,10 +845,7 @@ mod audio_tests {
     use super::*;
 
     fn game_dir() -> Option<PathBuf> {
-        let base = PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        );
+        let base = crate::test_support::paths::game_dir();
         base.join("Data/kdr_sounds.pak").is_file().then_some(base)
     }
 

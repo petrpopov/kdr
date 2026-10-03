@@ -17,6 +17,8 @@
 //! * видеотека возвращает в ТОТ ЖЕ экран (`47B240` не заменяет объекты): выбранная строка
 //!   переживает просмотр, тема меню не перезапускается, заход в титры beforehand не мешает.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::core::config::{init_registry, registry, SystemConfig};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -25,26 +27,11 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn corpus_available() -> bool {
-    let dir = game_dir();
-    dir.join("Data_unpacked/kdr_maps/Maps/h_house.mllev")
-        .exists()
-        && dir.join("Video/episode2.h264").exists()
-}
 
 /// `cargo test` гоняет тесты одного бинаря параллельно, а `muffle::Sound` процессный:
 /// каждый тест файла берёт замок на весь прогон. Замок внутрифайловый — соседние бинари
@@ -127,7 +114,7 @@ fn story_movie_plays_holding_the_act_queue_then_the_tail_and_the_map_change() {
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: корпус игры или перекодированные ролики недоступны");
         return;
     }
@@ -232,7 +219,7 @@ fn a_story_movie_cuts_the_level_theme_and_restores_it_after() {
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: корпус игры или перекодированные ролики недоступны");
         return;
     }
@@ -295,7 +282,7 @@ fn the_story_movies_ogg_track_really_plays_under_a_sound_engine() {
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: корпус игры или перекодированные ролики недоступны");
         return;
     }
@@ -352,7 +339,7 @@ fn the_video_library_returns_to_the_same_screen_with_the_same_row() {
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: корпус игры или перекодированные ролики недоступны");
         return;
     }

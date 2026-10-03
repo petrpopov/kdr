@@ -13,6 +13,8 @@
 //! here is the CONVERSION (counts, structure, reload), not the animation; the posed-with-a-real-
 //! clip path is covered by `posing_with_a_real_clip_moves_the_converted_geometry` below.
 
+mod common;
+use crate::common::game_dir;
 use std::path::{Path, PathBuf};
 
 use kdgame::model::pose::Clip;
@@ -21,17 +23,10 @@ use kdgame::model::skin_mesh::{DeformedMesh, SkinMesh};
 use kdgame::model::skn2::Skin;
 use vis_mesh::mesh::Mesh as VisMesh;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 /// Every `.SKIN` file this reader parses: 540 stamped `SKN2\0` plus — since KDR-102 — the 72
 /// legacy binary `SKIN\0` files whose transcoded skinning section carries the same shape. The
 /// plain-text `"Skin "` skins (2) stay foreign and are skipped.
 const SHIPPED_PARSED_FILES: usize = 612;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {

@@ -628,10 +628,7 @@ mod tests {
     use super::*;
 
     fn shipped_game_dir() -> Option<std::path::PathBuf> {
-        let base = std::path::PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        );
+        let base = crate::test_support::paths::game_dir();
         base.exists().then_some(base)
     }
 

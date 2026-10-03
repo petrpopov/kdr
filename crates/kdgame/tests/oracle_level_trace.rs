@@ -3,11 +3,12 @@
 //! The optional original reference is produced by `oracle/capture_level.js`; it contains no
 //! game bytes or images, only the progress callback's logical event stream.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::level::trace::{LevelTrace, LevelTraceError, LEVEL_LOAD_STAGES};
 use kdgame::shell::Assets;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 fn stage_names(trace: &LevelTrace) -> Vec<&str> {
@@ -57,9 +58,7 @@ fn capture_map_and_agent_use_the_mapped_stl_thiscall_abi() {
 }
 
 fn canonical_assets() -> Option<(Rc<Assets>, Vec<u8>)> {
-    let base = std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
+    let base = game_dir();
     let level = base.join("Data_unpacked/kdr_maps/Maps/h_house.mllev");
     if !base.is_dir() || !level.is_file() {
         return None;

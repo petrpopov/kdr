@@ -15,25 +15,15 @@
 //! * ключ сигнала — собеседник, а не тот, кто подошёл;
 //! * E3: пока скрипт ведёт игру (`sub_5C2060`), прилавок не открывается.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::spawn::Section;
 use kdgame::shell::Assets;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    base.join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file()
-}
 
 /// Уровень с подставленной кампанией и `-possess-any`, чтобы можно было вести любое тело.
 fn level(name: &str, source: &str) -> Option<GameScene> {

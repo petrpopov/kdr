@@ -1761,10 +1761,7 @@ mod tests {
     /// really does open them again.
     #[test]
     fn the_shipped_grid_names_doors_on_real_hexes() {
-        let base = std::path::PathBuf::from(
-            std::env::var_os("KDR_GAME_DIR")
-                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
-        );
+        let base = crate::test_support::paths::game_dir();
         let Some(bytes) = crate::shell::Assets::new(base).read_bytes("models/h_house.grid") else {
             return;
         };

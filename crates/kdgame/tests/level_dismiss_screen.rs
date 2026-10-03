@@ -14,7 +14,9 @@
 //! `Y`/`N` (слот 37 `sub_477370`, как у всех вопросов порта). CPU-only, молча
 //! пропускается без корпуса.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::maps_dir;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -28,42 +30,12 @@ use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use winit::keyboard::KeyCode;
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
 const WIDTH: i32 = 1280;
 const HEIGHT: i32 = 720;
 
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = PathBuf::from(
-        std::env::var_os("KDR_MAPS")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS)),
-    );
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!("KDR_GAME_DIR был задан явно как {base:?}, но это не похоже на установку игры");
-    }
-    false
-}
-
 /// h_house с ЧИСТОЙ кампанией — тот же приём, что у `parity_levelup.rs`.
 fn load() -> Option<GameScene> {
-    let bytes = std::fs::read(
-        std::env::var_os("KDR_MAPS")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-            .join("h_house.mllev"),
-    )
-    .ok()?;
+    let bytes = std::fs::read(maps_dir().join("h_house.mllev")).ok()?;
     runtime::install(PolRuntime::from_sources(Vec::new()));
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -146,7 +118,7 @@ fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
 /// (`sub_589B10`: `sub_46D2B0(экран, 0, гейт && *(описание+108) != 0)`).
 #[test]
 fn the_dismiss_button_of_the_player_himself_is_gated() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return;
     }
     let Some(mut scene) = load() else {
@@ -176,7 +148,7 @@ fn the_dismiss_button_of_the_player_himself_is_gated() {
 /// реплики `dismiss`/`leave` уходят той же рассылкой, что у скриптового увольнения.
 #[test]
 fn answering_yes_removes_the_hero_from_the_squad() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return;
     }
     let Some(mut scene) = load() else {
@@ -224,7 +196,7 @@ fn answering_yes_removes_the_hero_from_the_squad() {
 /// «Нет» не делает ничего: вопрос снят, лист открыт, боец в отряде.
 #[test]
 fn answering_no_keeps_the_hero_in_the_squad() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         return;
     }
     let Some(mut scene) = load() else {

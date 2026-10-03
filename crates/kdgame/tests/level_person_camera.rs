@@ -13,7 +13,8 @@
 //! оконный драйвер), настоящая кнопка панели «глаз» (`HudAction::ToggleEyes`), настоящая кость из
 //! шипнутого скелета. Проверяется НАБЛЮДАЕМОЕ: куда смотрит камера относительно самого тела.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 
 use kdgame::level::scene::GameScene;
@@ -23,7 +24,6 @@ use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
@@ -32,22 +32,6 @@ struct SilentPlayer;
 
 impl SoundPlayer for SilentPlayer {
     fn play_oneshot(&self, _path: &std::path::Path) {}
-}
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn corpus_available() -> bool {
-    if game_dir().is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!("KDR_GAME_DIR points at something that is not a game install");
-    }
-    false
 }
 
 fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -122,7 +106,7 @@ fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queu
 /// то есть курс = `facing − 90°`.
 #[test]
 fn the_eye_view_looks_where_the_body_looks() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
@@ -190,7 +174,7 @@ fn the_eye_view_looks_where_the_body_looks() {
 /// совпадают, ошибка перевода не видна вовсе и тест был бы зелёным при любом коде.
 #[test]
 fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }

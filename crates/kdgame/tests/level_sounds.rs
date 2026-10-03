@@ -8,6 +8,8 @@
 //! Ни одного обращения к внутренностям модуля: только `GameScene::load_debug`, `tick` и
 //! диагностические швы.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::document::SoundPlacement;
 use kdgame::level::scene::{DebugOptions, GameScene};
@@ -15,22 +17,13 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 /// `[ДАН]` у `sewer` 21 источник: один `cycled2d` (`ambient/sewers`) и двадцать случайных —
 /// капли, вода, металл. Это одна из самых «шумных» карт поставки, и обе ветки (зацикленная и
 /// случайная) на ней живые.
 const LEVEL: &str = "sewer";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 struct SilentPlayer;
 

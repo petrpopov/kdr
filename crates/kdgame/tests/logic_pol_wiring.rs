@@ -9,6 +9,8 @@
 //! So: **no test here calls a `pol` function to make something happen.** They load a level, end a
 //! turn, walk through an exit — and then look at what the campaign did.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -18,7 +20,7 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -40,23 +42,6 @@ fn run_level_frames(scene: &mut GameScene, frames: usize) {
 /// One counter of the loaded campaign, by name.
 fn counter(name: &str) -> Option<i32> {
     runtime::peek(|campaign| campaign.counter(name)).flatten()
-}
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR points at {base:?}, which holds no Scripts/acts"
-    );
-    there
 }
 
 /// A campaign of exactly the declarations one test needs. Used only where the shipped data has no

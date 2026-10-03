@@ -17,6 +17,8 @@
 //! `cancel` (`sub_409FC0`). Порт, который провёл бы гамму через реестр, не светлел бы при таскании
 //! и не возвращал бы картинку по `cancel`.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::core::config::{
     engine_gamma, init_registry, registry, set_engine_gamma, SystemConfig, GAMMA_MAX, GAMMA_MIN,
 };
@@ -26,11 +28,8 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 /// Тот же уровень, на котором стоит гейт занавеса (`level_hidden_movement.rs`): у него есть сторона
 /// противника, то есть маска скрытого движения на нём вообще что-то значит.
@@ -39,12 +38,6 @@ const LEVEL: &str = "bar";
 /// `system.video.gamma`, запись 7 — единственная ⚡ запись, у которой в этом порте есть движковая
 /// половина.
 const GAMMA_REC: usize = 7;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 struct SilentPlayer;
 

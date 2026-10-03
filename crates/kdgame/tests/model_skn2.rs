@@ -7,6 +7,8 @@
 //! EOF or rejected as a distinguishable non-`SKN2` magic, with exact counts pinned so a regression in
 //! either direction shows up as a changed number.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::model::skn2::{Skin, SkinErrorKind};
 use std::path::{Path, PathBuf};
 
@@ -504,14 +506,6 @@ fn bone_names_deduplicates_across_vertices_and_skips_empty_slots() {
 }
 
 // Real-data corpus gate
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 /// Recursively collects every `.SKIN`-suffixed file (case-insensitive, as the shipped tree mixes
 /// `.SKIN` and `.skin`) under `root`. No `WalkDir` dependency in this crate, so this is hand-rolled;

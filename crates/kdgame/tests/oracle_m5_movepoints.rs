@@ -30,26 +30,10 @@
 //!    вовсе; порт её не воспроизводит (флага у него нет) — это уже записано в доке
 //!    [`movepoints::spend_mp`], и таблица подтверждает ветку исполнением.
 
+mod common;
+use crate::common::{f32_from_hex, gold};
 use kdgame::logic::movepoints::{self, Gait, Stance};
 use kdgame::logic::unit_inv::UnitInv;
-use std::path::Path;
-
-fn gold(name: &str) -> Vec<Vec<String>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("oracle/gold")
-        .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    text.lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .skip(1) // строка заголовка
-        .map(|line| line.split('\t').map(str::to_owned).collect())
-        .collect()
-}
-
-fn f32_from_hex(text: &str) -> f32 {
-    f32::from_bits(u32::from_str_radix(text, 16).expect("шестнадцатеричный узор f32"))
-}
 
 /// Шипнутый `Scripts/pol/unit_inv.txt` в той части, которая нужна этому файлу; остальные
 /// поля заполнены нулями, потому что ни одна проверяемая здесь функция их не читает.

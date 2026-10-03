@@ -19,6 +19,8 @@
 //! * `level(X)` не проходит ни одной проверки и увозит куда сказано;
 //! * золотая таблица `oracle/gold/level_gates.tsv` — все 59 уровней, все 8 слотов каждого.
 
+mod common;
+use crate::common::{corpus_available, game_dir};
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign::{self, Campaign};
 use kdgame::logic::levels::{LevelTable, SLOTS};
@@ -29,7 +31,7 @@ use kdgame::logic::pol::sched::ActQueue;
 use kdgame::logic::pol::world::ScriptWorld;
 use kdgame::shell::Assets;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Сколько кадров тест готов ждать, прежде чем признать акт зависшим.
 const FRAME_LIMIT: u64 = 4000;
@@ -234,23 +236,6 @@ fn run(source: &str, name: &str) -> (SpyWorld, ActQueue) {
 }
 
 // шипнутые данные
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_scripts/Scripts/levels.txt")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, а там нет Scripts/levels.txt"
-    );
-    there
-}
 
 /// Настоящая `Scripts/levels.txt` игры.
 fn shipped_levels(base: &Path) -> LevelTable {

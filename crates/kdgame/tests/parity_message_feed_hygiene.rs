@@ -17,30 +17,14 @@
 //! * техническое — «на курсоре: {icon}» клика по слоту инвентаря (путь к ресурсу в
 //!   ленте!) и «экран … не загружен» из [`GameScene::open_screen`].
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 
 use kdgame::level::scene::GameScene;
 use kdgame::logic::carried::Carried;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::Assets;
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
-}
-
-fn corpus_available(base: &std::path::Path) -> bool {
-    let there = base
-        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
-        .is_file();
-    assert!(
-        there || std::env::var_os("KDR_GAME_DIR").is_none(),
-        "KDR_GAME_DIR указывает на {base:?}, а там нет Scripts/acts"
-    );
-    there
-}
 
 /// Чистый `h_house`: настоящий уровень, вступительные акты не играют — тот же приём,
 /// что у `parity_message_feed_deaths.rs`.

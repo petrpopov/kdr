@@ -31,7 +31,8 @@
 //!
 //! CPU-only, как сосед `logic_walk_interrupt.rs`; молча пропускается без корпуса.
 
-use std::path::PathBuf;
+mod common;
+use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -56,36 +57,6 @@ const RECOVERY_LIMIT: i32 = 20;
 
 /// people.txt, строка `street_trader`: база канала точности.
 const TRADER_ACCURACY: i32 = 60;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-const DEFAULT_MAPS: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_maps/Maps";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn maps_dir() -> PathBuf {
-    std::env::var_os("KDR_MAPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAPS))
-}
-
-fn corpus_available() -> bool {
-    let base = game_dir();
-    let maps = maps_dir();
-    if base.is_dir() && maps.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!(
-            "KDR_GAME_DIR was set explicitly to {:?} but it does not look like a game install",
-            base
-        );
-    }
-    false
-}
 
 fn load_china_town() -> GameScene {
     // Тот же посев и те же опции, что у соседа logic_walk_interrupt: расстановка
@@ -191,7 +162,7 @@ fn expected_fall(entered_hexes: usize, effective: i32) -> i32 {
 /// конца — вошёл в каждый гекс маршрута), и та же величина осела в долге H[68].
 #[test]
 fn a_completed_run_falls_by_trunc_of_entered_hexes_minus_one() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -234,7 +205,7 @@ fn a_completed_run_falls_by_trunc_of_entered_hexes_minus_one() {
 /// это счётчик вызовов драйвера, а не сам факт бега.
 #[test]
 fn a_single_hex_run_costs_nothing() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -258,7 +229,7 @@ fn a_single_hex_run_costs_nothing() {
 /// пока долг выше лимита; долг уменьшается ровно на восстановленную часть.
 #[test]
 fn the_turn_start_recovers_at_most_the_limit_and_debt_carries_the_rest() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -316,7 +287,7 @@ fn the_turn_start_recovers_at_most_the_limit_and_debt_carries_the_rest() {
 /// ход равен «база − текущий долг».
 #[test]
 fn several_runs_accumulate_the_debt_and_recovery_takes_several_turns() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -382,7 +353,7 @@ fn several_runs_accumulate_the_debt_and_recovery_takes_several_turns() {
 /// завершении движения, а не на кнопке (переключение gait туда-обратно — тоже не штраф).
 #[test]
 fn run_mode_without_movement_leaves_the_channel_alone() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
@@ -420,7 +391,7 @@ fn run_mode_without_movement_leaves_the_channel_alone() {
 /// заводится только при режиме бега (`GraphHuman+44 == 1`).
 #[test]
 fn walking_the_same_route_costs_no_accuracy() {
-    if !corpus_available() {
+    if !corpus_available(&game_dir()) {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }

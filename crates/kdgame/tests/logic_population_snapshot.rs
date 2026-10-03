@@ -11,39 +11,22 @@
 //! Карта, у которой не прочитались данные, в слепок не попадает и говорит об этом в вывод
 //! (`stderr`) — то есть расхождение длины слепка всегда объясняется строкой выше.
 
-mod shipped_corpus;
-
+mod common;
+use crate::common::shipped_corpus;
+use crate::common::{corpus_available, game_dir};
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::shell::Assets;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// То же зерно, что у `tests/logic_population.rs`: число само по себе ничего не значит,
 /// важно, что слепок и его перепроверка берут ОДНО.
 const SNAPSHOT_SEED: u32 = 0xC0FF_EE42;
 const SNAPSHOT_PHASE: i32 = 0;
 const SNAPSHOT_PATH: &str = "oracle/reference/population_snapshot.tsv";
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
-
-fn corpus_available(base: &Path) -> bool {
-    if base.is_dir() {
-        return true;
-    }
-    if std::env::var_os("KDR_GAME_DIR").is_some() {
-        panic!("KDR_GAME_DIR указывает на {base:?}, а это не установка игры");
-    }
-    false
-}
-
 fn shipped_levels(base: &Path) -> Vec<String> {
     let unpacked = base.join("Data_unpacked");
     let mut levels: Vec<String> = Vec::new();

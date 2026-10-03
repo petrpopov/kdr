@@ -12,28 +12,21 @@
 //! смену на 2.0 с при росте и 5.0 с при спаде. Разведка —
 //! `docs/superpowers/specs/2026-09-07-kdr46-music-themes.md`.
 
+mod common;
+use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
-
-const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 /// `h_house` — первая карта кампании: в `Themes.txt` её имени НЕТ, работает запасной ключ —
 /// номер эпизода `0` → `punkzone01/punkzone02/punkzone05`. Кроме того, на ней стоит
 /// патрульный дрон (`tech.txt`, `danger_points = 240`) в зоне `player` — рядом с отрядом.
 const LEVEL: &str = "h_house";
-
-fn game_dir() -> PathBuf {
-    std::env::var_os("KDR_GAME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
-}
 
 struct SilentPlayer;
 
