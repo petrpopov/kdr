@@ -1,98 +1,61 @@
-//! Throwing a grenade -- how far a body can throw it, how wide the throw scatters, and how
-//! likely it is to land where it was aimed.
+//! Бросок гранаты: как далеко тело может бросить, насколько бросок разбрасывает и с какой вероятностью граната ляжет туда, куда целились.
 //!
-//! Three functions in the original, each one line of arithmetic over `Scripts/pol/unit_inv.txt`
-//! constants that [`UnitInv`] already carries:
+//! Три функции оригинала, каждая — строка арифметики над константами `Scripts/pol/unit_inv.txt`, которые уже несёт [`UnitInv`]:
 //!
-//! | original     | this module                | what it answers                    |
+//! | оригинал     | этот модуль                | что отвечает                       |
 //! |--------------|----------------------------|------------------------------------|
-//! | `sub_5273C0` | [`scatter_radius`]         | how far off the aim point it lands |
-//! | `sub_527310` | [`throw_accuracy_percent`] | the hit chance, `0..=100`          |
-//! | `sub_527CC0` | [`max_throw_distance`]     | the longest throw this body has    |
+//! | `sub_5273C0` | [`scatter_radius`]         | на сколько мимо точки прицела ляжет |
+//! | `sub_527310` | [`throw_accuracy_percent`] | шанс попасть, `0..=100`            |
+//! | `sub_527CC0` | [`max_throw_distance`]     | самый дальний бросок этого тела    |
 //!
-//! # The scatter radius, and the one comment in this file that turned out honest
+//! # Радиус разброса: единственный честный комментарий в файле
 //!
 //! ```text
 //! r = (GTF1 - (dexterity - GTF3) * GTF2) * distance / GTF4
 //! r = clamp(r, 0, 1e10)
 //! ```
 //!
-//! That is the shipped comment's own formula, term for term (`r = (GTF1 − GTF2·(ловкость −
-//! GTF3))·дист/GTF4`), and this time the comment is RIGHT -- disassembled at
-//! `0x5273C0..0x527432`, where `GTF1..4` are the globals `0x703F28`, `0x703F2C`, `0x703F30`,
-//! `0x703F34` the `unit_inv.txt` loader writes. Shipped values: `7 / 0.07 / 10 / 10`. At the
-//! shipped numbers a dexterity ABOVE `110` would make the bracket negative -- the clamp's lower
-//! arm -- and no shipped body comes near that, so the clamp is dead in practice and modelled only
-//! because the original has it.
+//! Это формула из комментария данных, член в член (`r = (GTF1 − GTF2·(ловкость − GTF3))·дист/GTF4`), и здесь комментарий ПРАВ: дизассемблировано в `0x5273C0..0x527432`, `GTF1..4` — глобалы `0x703F28`, `0x703F2C`, `0x703F30`, `0x703F34`, которые пишет загрузчик `unit_inv.txt`. Значения: `7 / 0.07 / 10 / 10`.
+//! При них ловкость выше `110` делает скобку отрицательной (нижнее плечо зажима), а такого тела нет, так что зажим мёртв на практике и смоделирован только потому, что есть в оригинале.
 //!
-//! # The accuracy comment is NOT honest, and this is the second lie in this file
+//! # Комментарий про точность НЕ честен
 //!
-//! The shipped comment says `точность броска гранаты равна GAF / dist`. `sub_527310` divides `GAF`
-//! by the **scatter radius**, not by the distance:
+//! Комментарий данных говорит `точность броска гранаты равна GAF / dist`. `sub_527310` делит `GAF` на **радиус разброса**, а не на дистанцию:
 //!
 //! ```text
 //! accuracy = clamp(trunc(ceil(GAF / r)), 0, 100)      // r is scatter_radius, not distance
 //! ```
 //!
-//! Both are proportional to `1/distance`, so the comment is right in SHAPE, which is exactly why it
-//! is easy to believe -- but it drops the dexterity term and the `GTF4` scaling entirely. At the
-//! shipped constants the real accuracy is `GAF * GTF4 / ((GTF1 - (dex - GTF3) * GTF2) * dist)`,
-//! i.e. `900 / ((7 - 0.07*(dex - 10)) * dist)`, so a dexterous thrower is MORE accurate at the same
-//! range -- something the comment's formula cannot express at all.
-//! [`the_accuracy_comment_disagrees_with_the_code`] computes both and fails if they ever agree.
+//! Обе величины пропорциональны `1/дист`, поэтому комментарий верен по ФОРМЕ, оттого ему и легко верить, но он теряет ловкость и масштаб `GTF4`. На данных точность равна `GAF * GTF4 / ((GTF1 - (dex - GTF3) * GTF2) * dist)`, то есть `900 / ((7 - 0.07*(dex - 10)) * dist)`:
+//! ловкий бросающий точнее на той же дистанции, чего формула комментария выразить не может. [`the_accuracy_comment_disagrees_with_the_code`] считает обе и падает, если они совпадут. Та же ловушка в `super::accuracy` для стрельбы: остальные комментарии `unit_inv.txt` считать наводкой, а не фактом.
 //!
-//! This is the same trap `super::accuracy`'s module doc documents for the shooting formula: two of
-//! the formulas written into `unit_inv.txt` by the original developers do not match the code that
-//! reads them. Treat every remaining comment in that file as a lead, not as a fact.
+//! ## Округление и деление на ноль, в которое оригинал идёт сам
 //!
-//! ## Rounding, and the divide-by-zero the original walks into
+//! `ceil` настоящий (вызов CRT через IAT `0x6812B8` на `double`), точность округляется ВВЕРХ; затем `int` — `cvttss2si`, усечение к нулю. Зажим: `test eax,eax / jns` снизу, `cmp eax,100 / cmovg` сверху.
 //!
-//! `ceil` is a real `ceil` (an IAT call to the CRT at `0x6812B8`, on a `double`), so accuracy
-//! rounds UP; the `int` conversion afterwards is `cvttss2si`, truncation toward zero, which on an
-//! already-integral value changes nothing. The clamp is `test eax,eax / jns` for the floor and
-//! `cmp eax,100 / cmovg` for the ceiling.
+//! Радиус ровно ноль (его даёт нижнее плечо зажима при неположительной скобке и `distance == 0`) делает `GAF / r` бесконечностью. `cvttss2si` от бесконечности — «целая неопределённость» `0x80000000`, ОТРИЦАТЕЛЬНАЯ, нижний зажим её ловит, и ответ **`0`, а не `100`**:
+//! идеально положенный бросок даёт ноль. Это арифметика оригинала, а не дыра порта ([`a_zero_radius_scores_zero`]); достижимо в игре, если целиться в гекс, на котором стоишь.
 //!
-//! A scatter radius of exactly zero -- which the clamp's lower arm produces from any non-positive
-//! bracket, and which `distance == 0` produces directly -- makes `GAF / r` infinite. `cvttss2si` of
-//! an infinity is the x86 "integer indefinite" value `0x80000000`, which is NEGATIVE, so the floor
-//! clamp catches it and the answer is **`0`, not `100`**. A perfectly-placed throw scores zero.
-//! That is the original's arithmetic, not a hole in this port ([`a_zero_radius_scores_zero`]), and
-//! it is reachable in play by aiming at the hex you are standing on.
-//!
-//! # The maximum throw
+//! # Максимальный бросок
 //!
 //! ```text
 //! max_distance = strength / GDF          // GDF = grenade_distance_factor = 3.3
 //! ```
 //!
-//! Unclamped, and matching its comment. Strength here is the original's `sub_516760`, which is
-//! `pool[+11] + pool[+21]` -- a base plus a modifier -- while the dexterity the scatter reads
-//! (`sub_581860`) is the bare `pool[+13]` with no modifier at all. This module takes both as plain
-//! numbers, the way [`super::accuracy`] takes the shooter's stats, so which pool word feeds them is
-//! the caller's problem and not a fact this module can get wrong.
+//! Без зажима, совпадает с комментарием. Сила здесь — `sub_516760`, то есть `pool[+11] + pool[+21]` (база плюс модификатор), а ловкость, которую читает разброс (`sub_581860`), — голое `pool[+13]` без модификатора. Модуль принимает оба как простые числа, как [`super::accuracy`] статы стрелка:
+//! какое слово пула их питает — забота вызывающего.
 //!
-//! # Where the grenade actually LANDS -- recovered 2026-08-08, and it is not a hit roll
+//! # Где граната ЛЯЖЕТ: это не бросок на попадание
 //!
-//! The port used to say the landing direction was unrecovered and to model the throw as a
-//! pass/fail roll against [`throw_accuracy_percent`]. Both halves were wrong, and the corpus says
-//! so in two independent places:
+//! Раньше порт считал направление посадки невосстановленным и моделировал бросок как «попал/не попал» против [`throw_accuracy_percent`]. Оба утверждения неверны, и корпус говорит это в двух независимых местах:
 //!
-//! * `sub_5BC750` (the `ThrowActivity` state machine, slot `0xD` -- the frame the hand opens) reads
-//!   the thrower's live position, measures to the aim point, calls `sub_5273C0`
-//!   ([`scatter_radius`]) and then `sub_5BC640(landing, aim, r * (1.0f - p))`, where `p` is the
-//!   activity's `+0x24`. Disassembled at `0x5BC872`: `movss xmm0, [0x68210c]` (the same `1.0f`
-//!   `explosion` reads) / `subss xmm0, [edi+0x24]` / `mulss xmm1, xmm0`.
-//! * `p` is set when the activity is built: `sub_5B6E20` (the AI's attack command) and `sub_567EE0`
-//!   (the player's) both compute `sub_527310(thrower, distance) * 0.01f` -- disassembled at
-//!   `0x5B7114`, `mulss xmm0, [0x6822EC]`, the very constant [`super::attack::hit_probability`]
-//!   already carries -- and hand it to `sub_5AE600`, which stores it at `ThrowActivity + 0x24`
-//!   (`sub_5BC4A0`).
+//! * `sub_5BC750` (автомат `ThrowActivity`, слот `0xD`, кадр, когда раскрывается рука) читает живую позицию бросающего, меряет до точки прицела, зовёт `sub_5273C0` ([`scatter_radius`]), затем `sub_5BC640(landing, aim, r * (1.0f - p))`, где `p` — `+0x24` активности.
+//!   Дизассемблировано в `0x5BC872`: `movss xmm0, [0x68210c]` (то же `1.0f`, что читает `explosion`) / `subss xmm0, [edi+0x24]` / `mulss xmm1, xmm0`.
+//! * `p` ставится при построении активности: `sub_5B6E20` (команда атаки ИИ) и `sub_567EE0` (игрока) считают `sub_527310(thrower, distance) * 0.01f` (`0x5B7114`, `mulss xmm0, [0x6822EC]`, та же константа, что у [`super::attack::hit_probability`]) и отдают в `sub_5AE600`, который кладёт её в `ThrowActivity + 0x24` (`sub_5BC4A0`).
 //!
-//! ⇒ **there is no throw hit roll at all.** Accuracy does not decide pass/fail; it SHRINKS the
-//! scatter circle. A 100% throw lands exactly on the aim point because the radius is multiplied by
-//! zero, and a 0% throw gets the full [`scatter_radius`].
+//! ⇒ **броска на попадание нет вовсе.** Точность не решает пройдено/нет, а СЖИМАЕТ круг разброса: 100% бросок ложится ровно в точку прицела (радиус умножен на ноль), 0% получает полный [`scatter_radius`].
 //!
-//! [`scatter_landing`] is `sub_5BC640` itself, disassembled at `0x5BC640..0x5BC747`:
+//! [`scatter_landing`] — это `sub_5BC640`, дизассемблировано в `0x5BC640..0x5BC747`:
 //!
 //! ```text
 //! offset = SCATTER_BASE * radius        ; [0x708B88] = (1, 0, 0)
@@ -102,51 +65,28 @@
 //! landing = aim + rotate(q, offset)     ; sub_4B07C0, the ordinary quaternion rotation matrix
 //! ```
 //!
-//! **TWO draws per throw, magnitude first**, which is the part a port cannot guess and the part
-//! that keeps the generator in step. Two consequences of the arithmetic are the original's own and
-//! reproduced deliberately: the distribution is uniform in RADIUS and therefore denser near the aim
-//! point than a uniform-in-area scatter would be ([`the_scatter_is_uniform_in_radius_not_in_area`]),
-//! and because `sub_4B0950` is handed the angle as if it were a HALF-angle the actual turn is
-//! `2 * angle`, i.e. the circle is swept twice -- harmless, since the draw is uniform either way,
-//! and kept because the port reproduces the arithmetic rather than its intent.
+//! **ДВА розыгрыша на бросок, сначала величина**: это не угадать, и это держит генератор в шаге. Два следствия арифметики — собственные у оригинала и воспроизведены намеренно: распределение равномерно по РАДИУСУ, то есть плотнее у точки прицела, чем равномерное по площади
+//! ([`the_scatter_is_uniform_in_radius_not_in_area`]); и поскольку `sub_4B0950` получает угол как ПОЛУугол, фактический поворот `2 * angle`, круг заметается дважды. Безвредно, розыгрыш равномерен в любом случае; оставлено, потому что порт воспроизводит арифметику, а не замысел.
+//! Точка посадки сохраняет `z` точки прицела: ось `+Z`, базовый вектор лежит в плоскости XY, вертикальной составляющей у смещения нет.
 //!
-//! The landing point keeps the aim point's own `z`: the axis is `+Z` and the base vector lies in
-//! the XY plane, so the offset never has a vertical component.
+//! # Чего модуль НЕ делает
 //!
-//! # What this module does NOT do
-//!
-//! No trajectory. `grenade_max_bounce` ([`UnitInv::grenade_max_bounce`], shipped `1`) is consumed by
-//! `sub_40DA40`, the parabola-and-bounce builder behind `TracerParabolaModel` -- a geometry routine
-//! about where the projectile visibly travels, not about the outcome. Only the LANDING POINT is
-//! here; nothing models the arc it takes to get there, nor the bounce that may move it further.
-//!
-//! No damage. `grenades.txt` carries `basic_dmg`/`additional_dmg` and their types (note the
-//! abbreviated column names -- they are not `basic_damage`), which go through the ordinary
-//! [`super::damage`] pipeline. The blast RADIUS is no longer unresolved either: it is the `range`
-//! column, and [`super::explosion::Blast::from_grenade`] carries the proof.
+//! Нет траектории: `grenade_max_bounce` ([`UnitInv::grenade_max_bounce`], `1`) потребляет `sub_40DA40`, построитель параболы с отскоками за `TracerParabolaModel`, то есть геометрию видимого пути, а не исход. Здесь только ТОЧКА ПОСАДКИ.
+//! Нет урона: `grenades.txt` несёт `basic_dmg`/`additional_dmg` и их типы (имена сокращены, не `basic_damage`), они идут через обычный конвейер [`super::damage`]. Радиус взрыва — колонка `range`, доказательство в [`super::explosion::Blast::from_grenade`].
 
 use super::unit_inv::UnitInv;
 use crate::shell::Assets;
 
-/// Шаг 1: физика полёта брошенной гранаты — `sub_40DA40` (TracerParabolaModel).
+/// Физика полёта брошенной гранаты: `sub_40DA40` (TracerParabolaModel).
 ///
-/// Интеграция ВПЕРЁД по сегментам постоянной длины: скорость перенормируется к
-/// [`Self::segment_length`], гравитация поворачивает вектор на каждом шаге, шаг проверяется
-/// рейкастом по геометрии уровня, попадание отражает вектор с затуханием. Оригинал считает всю
-/// траекторию ОДНИМ прогоном при броске (вызов [`flight`] из `sub_520FE0`), не
-/// тикается и сущностей не задевает — шаг-рейкаст `sub_40DF10` ходит только по геометрии.
+/// Интеграция ВПЕРЁД по сегментам постоянной длины: скорость перенормируется к [`Self::segment_length`], гравитация поворачивает вектор на каждом шаге, шаг проверяется рейкастом по геометрии уровня, попадание отражает вектор с затуханием. Оригинал считает всю траекторию ОДНИМ прогоном при броске (вызов [`flight`] из `sub_520FE0`),
+/// не тикается и сущностей не задевает: шаг-рейкаст `sub_40DF10` ходит только по геометрии.
 ///
-/// # Откуда константы (ШАГ 0 KDR-49 — писатель найден)
+/// # Откуда константы
 ///
-/// Поля живут по адресам `dword_70BE04..0x70BE14` и заполняются ЛЕНИВЫМ инициализатором при
-/// первом полёте (`sub_40DA40`: `if ((dword_70BE18 & 1) == 0) { dword_70BE18 |= 1;
-/// sub_40D840(&dword_70BE04); }`). `sub_40D840` сначала зашивает дефолты ([`DEFAULTS`] — слова
-/// `0x3E800000 / 0x3F19999A / 0x40066666 / 0x3E000000 / 0x3C23D70A`, то есть `0.25 / 0.6 / 2.1 /
-/// 0.125 / 0.01`), а затем ПЕРЕЗАПИСЫВАЕТ все пять значениями из
-/// **`scripts/grenade.txt`** (пять пар «токен-ключ `>>` float» по порядку — [`parse_physics`];
-/// файл в данных игры: `Data_unpacked/kdr_scripts/Scripts/grenade.txt`). В образе сами адреса —
-/// BSS (raw `.data` кончается на RVA `0x30BE00`), поэтому «прочитать из образа» нельзя — источник
-/// именно файл. Боевой читатель — [`load_physics`].
+/// Поля живут по адресам `dword_70BE04..0x70BE14` и заполняются ЛЕНИВЫМ инициализатором при первом полёте (`sub_40DA40`: `if ((dword_70BE18 & 1) == 0) { dword_70BE18 |= 1; sub_40D840(&dword_70BE04); }`).
+/// `sub_40D840` сперва зашивает дефолты ([`DEFAULTS`]: `0.25 / 0.6 / 2.1 / 0.125 / 0.01`, слова `0x3E800000 / 0x3F19999A / 0x40066666 / 0x3E000000 / 0x3C23D70A`), затем ПЕРЕЗАПИСЫВАЕТ все пять из **`scripts/grenade.txt`** (пять пар «токен-ключ `>>` float» по порядку, [`parse_physics`];
+/// в данных `Data_unpacked/kdr_scripts/Scripts/grenade.txt`). Сами адреса в образе — BSS (raw `.data` кончается на RVA `0x30BE00`), прочитать из образа нельзя, источник именно файл. Боевой читатель — [`load_physics`].
 ///
 /// ```text
 /// segment-length 0.25     ; dword_70BE04 -- длина шага интегрирования (== «скорость»)
@@ -156,26 +96,22 @@ use crate::shell::Assets;
 /// reflect-distance 0.01   ; dword_70BE14 -- выталкивание точки вдоль нормали после отскока
 /// ```
 ///
-/// Роли подтверждены использованием в `sub_40DA40` (см. [`flight`]). Дефолт `minimal-velocity`
-/// в коде — `2.1`, файл грузит `2.0`; [`SHIPPED`] несёт файловые значения.
+/// Роли подтверждены использованием в `sub_40DA40` ([`flight`]). Дефолт `minimal-velocity` в коде `2.1`, файл грузит `2.0`; [`SHIPPED`] несёт файловые значения.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GrenadePhysics {
-    /// `dword_70BE04` (`segment-length`): длина шага интегрирования. В терминах кода это
-    /// «норма скорости»: |v| каждый шаг перенормируется к этому числу.
+    /// `dword_70BE04` (`segment-length`): длина шага интегрирования; |v| каждый шаг перенормируется к ней.
     pub segment_length: f32,
-    /// `dword_70BE08` (`damping-factor`): во что раз отскока садится отражённый вектор.
+    /// `dword_70BE08` (`damping-factor`): во сколько раз садится отражённый вектор после отскока.
     pub damping_factor: f32,
     /// `dword_70BE0C` (`minimal-velocity`): полёт кончается, когда |v| падает до него.
     pub minimal_velocity: f32,
-    /// `dword_70BE10` (`flytime-factor`): время полёта цели `t = dist * flytime_factor`.
+    /// `dword_70BE10` (`flytime-factor`): время полёта до цели `t = dist * flytime_factor`.
     pub flytime_factor: f32,
     /// `dword_70BE14` (`reflect-distance`): выталкивание точки удара вдоль нормали.
     pub reflect_distance: f32,
 }
 
-/// Значения shipped `scripts/grenade.txt` (см. [`GrenadePhysics`]). Боевой путь читает файл
-/// ([`load_physics`]); константа остаётся как зафиксированные шипнутые значения для юнит-тестов
-/// [`flight`], которым не нужен диск.
+/// Значения поставляемого `scripts/grenade.txt` ([`GrenadePhysics`]). Боевой путь читает файл ([`load_physics`]); константа нужна юнит-тестам [`flight`], которым диск не нужен.
 pub const SHIPPED: GrenadePhysics = GrenadePhysics {
     segment_length: 0.25,
     damping_factor: 0.6,
@@ -184,14 +120,9 @@ pub const SHIPPED: GrenadePhysics = GrenadePhysics {
     reflect_distance: 0.01,
 };
 
-/// W5a: дефолты `sub_40D840` — то, что остаётся в `dword_70BE04..0x70BE14`, если файл не
-/// открыт, пуст или исчерпался раньше пятой пары. Зашитые слова (декомпиляция `sub_40D840`:
-/// `*this = 1048576000; *(this+1) = 1058642330; *(this+2) = 1074161254; *(this+3) =
-/// 1040187392; *(this+4) = 1008981770`), то есть `0.25 / 0.6 / 2.1 / 0.125 / 0.01`.
+/// Дефолты `sub_40D840`: то, что остаётся в `dword_70BE04..0x70BE14`, если файл не открыт, пуст или кончился раньше пятой пары. Зашитые слова (декомпиляция `sub_40D840`: `*this = 1048576000; *(this+1) = 1058642330; *(this+2) = 1074161254; *(this+3) = 1040187392; *(this+4) = 1008981770`) дают `0.25 / 0.6 / 2.1 / 0.125 / 0.01`.
 ///
-/// Слово `minimal-velocity` — `0x40066666` = **2.1**: шипнутый файл грузит `2.0` и перекрывает
-/// его, и это единственное место, где код и файл расходятся (ранний комментарий здесь называл
-/// слово `0x4003D70A` — оно не 2.1; правильное слово снято повторной декомпиляцией 2026-09-25).
+/// Слово `minimal-velocity` — `0x40066666` = **2.1**; поставляемый файл грузит `2.0` и перекрывает его, и это единственное место, где код и файл расходятся (слово `0x4003D70A`, которое когда-то называл комментарий, не 2.1).
 pub const DEFAULTS: GrenadePhysics = GrenadePhysics {
     segment_length: 0.25,
     damping_factor: 0.6,
@@ -200,23 +131,16 @@ pub const DEFAULTS: GrenadePhysics = GrenadePhysics {
     reflect_distance: 0.01,
 };
 
-/// Логический путь файла ≙ литералу `"scripts/grenade.txt"` в `sub_40D840` — тот же оверлейный
-/// разбор, что у [`super::unit_inv::UNIT_INV_LOGICAL_PATH`].
+/// Логический путь файла, литерал `"scripts/grenade.txt"` в `sub_40D840`; оверлейный разбор тот же, что у [`super::unit_inv::UNIT_INV_LOGICAL_PATH`].
 pub const GRENADE_TXT_LOGICAL_PATH: &str = "Scripts/grenade.txt";
 
-/// ≙ `sub_40D840`, хвост после дефолтов: перечитать пять полей из текста файла.
+/// Хвост `sub_40D840` после дефолтов: перечитать пять полей из текста файла.
 ///
-/// Семантика снята с декомпиляции, не угадана: оригинал строит `istringstream` из
-/// ВСЕГО файла и пять раз делает пару `sub_40D6D0(stream, str)` + `istream::operator>>(float&)`,
-/// где `sub_40D6D0` — это `>> std::string`, чтение ОДНОГО whitespace-токена (ключа) с
-/// выбрасыванием. Следствия, которые порт обязан воспроизводить:
+/// Оригинал строит `istringstream` из ВСЕГО файла и пять раз делает пару `sub_40D6D0(stream, str)` + `istream::operator>>(float&)`, где `sub_40D6D0` — `>> std::string`, чтение ОДНОГО whitespace-токена (ключа) с выбрасыванием. Порт обязан воспроизводить:
 ///
-/// * имена ключей для парсера — комментарии: важно ПОРЯДКОВОЕ чередование токен/число, а не
-///   совпадение имён (файл из голых чисел читается со сдвигом — первый токен уходит в «ключ»);
-/// * нечисло там, где ждётся `float`, ставит failbit: STLport (до C++11) НЕ пишет в value при
-///   неудаче, и все ПОСЛЕДУЮЩИЕ чтения тоже падают — сколько пар прочитано, столько перекрыто,
-///   остаток живёт дефолтами;
-/// * токены `inf`/`nan` Rust бы распарсил, а `num_get` C++03 — нет: конечность — часть контракта.
+/// * имена ключей для парсера комментарий: важно ПОРЯДКОВОЕ чередование токен/число, а не имена (файл из голых чисел читается со сдвигом: первый токен уходит в «ключ»);
+/// * нечисло там, где ждётся `float`, ставит failbit: STLport (до C++11) НЕ пишет в value при неудаче, и все ПОСЛЕДУЮЩИЕ чтения тоже падают, сколько пар прочитано, столько перекрыто, остаток дефолты;
+/// * `inf`/`nan` Rust бы распарсил, а `num_get` C++03 нет: конечность часть контракта.
 #[must_use]
 pub fn parse_physics(text: &str) -> GrenadePhysics {
     let mut physics = DEFAULTS;
@@ -233,8 +157,7 @@ pub fn parse_physics(text: &str) -> GrenadePhysics {
         if tokens.next().is_none() {
             break;
         }
-        // `>> float`: нечисло/неконечность — failbit, значение не трогается, дальнейшие чтения
-        // падают тоже.
+        // `>> float`: нечисло/неконечность — failbit, значение не трогается, дальнейшие чтения падают тоже.
         let Some(value) = tokens
             .next()
             .and_then(|word| word.parse::<f32>().ok())
@@ -247,13 +170,9 @@ pub fn parse_physics(text: &str) -> GrenadePhysics {
     physics
 }
 
-/// ≙ `sub_40D840` целиком: гейт «файл существует И размер != 0» (`if (v29 != 0 && *(v29 + 28)
-/// != 0)` — иначе дефолты вообще без парсинга) + [`parse_physics`]. Читает через оверлеи
-/// [`crate::shell::Assets`], как [`super::unit_inv::load`].
+/// `sub_40D840` целиком: проверка «файл существует И размер != 0» (`if (v29 != 0 && *(v29 + 28) != 0)`, иначе дефолты вообще без парсинга) + [`parse_physics`]. Читает через оверлеи [`crate::shell::Assets`], как [`super::unit_inv::load`].
 ///
-/// Ленивость вызова — дело вызывающего: у оригинала файл читается при ПЕРВОМ полёте (флаг
-/// `dword_70BE18` в `sub_40DA40`), не при старте; в сцене порта то же делает
-/// `GameScene::grenade_physics`.
+/// Ленивость вызова — дело вызывающего: оригинал читает файл при ПЕРВОМ полёте (флаг `dword_70BE18` в `sub_40DA40`), не при старте; в сцене порта это делает `GameScene::grenade_physics`.
 #[must_use]
 pub fn load_physics(assets: &Assets) -> GrenadePhysics {
     let path = assets.asset(GRENADE_TXT_LOGICAL_PATH);
@@ -266,68 +185,41 @@ pub fn load_physics(assets: &Assets) -> GrenadePhysics {
     parse_physics(&String::from_utf8_lossy(&bytes))
 }
 
-/// Гравитация параболы: константа `-9.8100004` прямо в коде `sub_40DA40` (в обоих местах —
-/// и в начальной скорости, и в шаге). Вертикаль движка — третий компонент (Z вверх).
+/// Гравитация параболы: константа `-9.8100004` прямо в коде `sub_40DA40` (и в начальной скорости, и в шаге). Вертикаль движка — третий компонент (Z вверх).
 pub const GRAVITY: f32 = 9.81;
 
-/// Жёсткий потолок времени полёта: `sub_40DA40` получает его ПЯТЫМ аргументом — `sub_520FE0`
-/// кладёт туда слово `this+140`, а ctor трейсера `sub_4ECE50` — литерал `10.0f` (в декомпиле
-/// `sub_520FE0` читает `v14 = *(float *)(this + 140)` и передаёт в `sub_40DA40`). Спека
-/// «время > 10.0».
+/// Жёсткий потолок времени полёта: `sub_40DA40` получает его ПЯТЫМ аргументом: `sub_520FE0` кладёт слово `this+140`, ctor трейсера `sub_4ECE50` — литерал `10.0f` (`v14 = *(float *)(this + 140)` в декомпиле `sub_520FE0`, дальше в `sub_40DA40`).
 pub const MAX_FLIGHT_TIME: f32 = 10.0;
 
-/// Результат одного полёта: полилиния `sub_40DA40` (узел `sub_4412A0(время, позиция)` на каждый
-/// шаг, начиная с `(0.0, from)`), конечная точка и длительность.
+/// Результат одного полёта: полилиния `sub_40DA40` (узел `sub_4412A0(время, позиция)` на каждый шаг, начиная с `(0.0, from)`), конечная точка и длительность.
 ///
-/// Конечная точка — последняя ЗАПИСАННАЯ позиция: у оригинала `sub_520FE0` сэмплирует её из
-/// полилинии (`sub_440100`) по последнему времени, а не читает поле, поэтому выход по порогу
-/// (`|v| <= minimal_velocity` / `bounces > max_bounce`) оставляет точку предыдущего шага.
+/// Конечная точка — последняя ЗАПИСАННАЯ позиция: `sub_520FE0` сэмплирует её из полилинии (`sub_440100`) по последнему времени, а не читает поле, поэтому выход по порогу (`|v| <= minimal_velocity` / `bounces > max_bounce`) оставляет точку предыдущего шага.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Flight {
-    /// `(время, позиция)` каждого узла. `points[0]` — всегда `(0.0, from)`.
+    /// `(время, позиция)` каждого узла. `nodes[0]` — всегда `(0.0, from)`.
     pub nodes: Vec<(f32, [f32; 3])>,
-    /// Последняя позиция полилинии — сюда встаёт модель и здесь же (после переноса) рвётся
-    /// граната.
+    /// Последняя позиция полилинии: сюда встаёт модель и здесь (после переноса) рвётся граната.
     pub landing: [f32; 3],
-    /// Время последнего узла, в секундах полёта. Это И длительность эффекта полёта, и порог
-    /// отложенной детонации (`GrenadeThrowManager+52`).
+    /// Время последнего узла, секунды. И длительность эффекта полёта, и порог отложенной детонации (`GrenadeThrowManager+52`).
     pub duration: f32,
-    /// Сколько отскоков произошло (для логов и тестов).
+    /// Сколько было отскоков (логи и тесты).
     pub bounces: u32,
 }
 
-/// Один шаг-рейкаст параболы — замыкание, чтобы [`flight`] остался чистой логикой, а сцена
-/// подала ему [`crate::logic::world_trace::WorldTrace::cast`]. Аргументы и ответ — контракт
-/// `sub_40DF10`: отрезок `origin .. origin + direction * max_distance`, ответ — точка, единичная
-/// нормаль поверхности и расстояние в `direction`-юнитах.
+/// Шаг-рейкаст параболы замыканием, чтобы [`flight`] остался чистой логикой, а сцена подала [`crate::logic::world_trace::WorldTrace::cast`]. Контракт `sub_40DF10`: отрезок `origin .. origin + direction * max_distance`, ответ — точка, единичная нормаль и расстояние в `direction`-юнитах.
 pub type StepTrace<'a> =
     &'a mut dyn FnMut([f32; 3], [f32; 3], f32) -> Option<([f32; 3], [f32; 3], f32)>;
 
-/// `sub_40DA40` — парабола с отскоками от геометрии уровня, один прогон при броске.
+/// `sub_40DA40`: парабола с отскоками от геометрии уровня, один прогон при броске. Реконструкция по `0x40DA40..0x40DF10`:
 ///
-/// Реконструкция по декомпилу `0x40DA40..0x40DF10`, шаг за шагом:
-///
-/// 1. `t = |aim - from| * flytime_factor`; начальная скорость
-///    `v = (aim - from) / t`, затем `v.z += GRAVITY * t * 0.5` (в коде
-///    `v.z - (t * -9.81) * 0.5` — вычитание ОТРИЦАТЕЛЬНОЙ гравитации; Хекс-Рейс показывает это
-///    как `v9 * 0.0` в двух компонентах — нулевые слагаемые X/Y). Это обычная баллистическая
-///    поправка `dir - g*t/2` при Z вверх.
-/// 2. Пока `elapsed < MAX_FLIGHT_TIME`: `|v| <= minimal_velocity` или `bounces > max_bounce` —
-///    стоп (декомпил: `v17 <= dword_70BE0C || i > dword_70FC40`, граница НЕВКЛЮЧИТЕЛЬНАЯ, поэтому
-///    `grenade_max_bounce = 1` даёт ДВА отскока — после второго цикл делает ещё один сегмент и
-///    только тогда рвётся; переносим буквально).
+/// 1. `t = |aim - from| * flytime_factor`; `v = (aim - from) / t`, затем `v.z += GRAVITY * t * 0.5` (в коде `v.z - (t * -9.81) * 0.5`, вычитание ОТРИЦАТЕЛЬНОЙ гравитации; Хекс-Рейс показывает `v9 * 0.0` в двух компонентах, нулевые слагаемые X/Y). Обычная поправка `dir - g*t/2` при Z вверх.
+/// 2. Пока `elapsed < MAX_FLIGHT_TIME`: `|v| <= minimal_velocity` или `bounces > max_bounce` — стоп (`v17 <= dword_70BE0C || i > dword_70FC40`, граница НЕВКЛЮЧИТЕЛЬНАЯ: `grenade_max_bounce = 1` даёт ДВА отскока, после второго цикл делает ещё сегмент и только тогда рвётся; переносим буквально).
 /// 3. `scale = segment_length / |v|`; `v.z -= GRAVITY * scale`; сегмент шага = `v * scale`.
-/// 4. Шаг-рейкаст по геометрии ([`StepTrace`]): попали — двигаемся только до точки удара
-///    (`travel = hit.distance`), иначе на весь сегмент; `elapsed += travel`.
-/// 5. Попадание: нормаль инвертируется, если смотрит ПО течению (`n·v > 0`);
-///    `v = (v - 2*(v·n̂)n̂) * damping_factor`; позиция выталкивается на `reflect_distance` вдоль
-///    `n̂`; `bounces += 1`.
-/// 6. Узел `(elapsed, позиция)` пишется в конце КАЖДОЙ итерации, включая ту, что закончилась
-///    отскоком; выход по порогу — без узла.
+/// 4. Шаг-рейкаст ([`StepTrace`]): попали — идём только до точки удара (`travel = hit.distance`), иначе на весь сегмент; `elapsed += travel`.
+/// 5. Попадание: нормаль инвертируется, если смотрит ПО течению (`n·v > 0`); `v = (v - 2*(v·n̂)n̂) * damping_factor`; позиция выталкивается на `reflect_distance` вдоль `n̂`; `bounces += 1`.
+/// 6. Узел `(elapsed, позиция)` пишется в конце КАЖДОЙ итерации, включая закончившуюся отскоком; выход по порогу без узла.
 ///
-/// Вырожденный случай `dist == 0` у оригинала делил бы на ноль (`1.0 / v9`); `sub_5BE6C0` не
-/// пускает туда нулевую длину, а порт отвечает полётом из одного узла с нулевой длительностью —
-/// детонация ближайшим тиком, как у оригинала с невыигранным эффектом (`this+52 = clock`).
+/// `dist == 0` у оригинала делил бы на ноль (`1.0 / v9`), но `sub_5BE6C0` нулевую длину не пускает; порт отвечает полётом из одного узла с нулевой длительностью: детонация ближайшим тиком, как у оригинала с невыигранным эффектом (`this+52 = clock`).
 #[must_use]
 pub fn flight(
     from: [f32; 3],
@@ -341,11 +233,8 @@ pub fn flight(
     let dist = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
     let t = dist * physics.flytime_factor;
     if t <= 0.0 || !t.is_finite() {
-        // Вырожденная (нулевая) дистанция у оригинала недостижима — `sub_5BE6C0` не пускает
-        // нулевую длину в трассер. Порт обязан ответить и на неё (тест встаёт НА клетку цели и
-        // целится под ноги): граната роняется с точки вылета на пол — один вниз-луч, посадка на
-        // первое пересечение, длительность = время свободного падения с высоты `h`. Без этого
-        // взрыв зависал бы на высоте глаз и доставал не тот набор дверей.
+        // Нулевая дистанция у оригинала недостижима (`sub_5BE6C0` не пускает нулевую длину в трассер), но порт обязан ответить и на неё: тест встаёт НА клетку цели и целится под ноги. Граната роняется с точки вылета на пол: один вниз-луч, посадка на первое пересечение, длительность = время свободного падения с высоты `h`.
+        // Без этого взрыв зависал бы на высоте глаз и доставал не тот набор дверей.
         if let Some((point, _, _)) = trace(from, [0.0, 0.0, -1.0], 100.0) {
             let height = (from[2] - point[2]).max(0.0);
             let duration = (2.0 * height / GRAVITY).sqrt();
@@ -382,8 +271,7 @@ pub fn flight(
             break;
         }
         let scale = physics.segment_length / speed;
-        // Гравитация шага: только вертикальная компонента, умноженная на масштаб шага
-        // (декомпил: `v59 = scale * -9.81 + v59`; X/Y получают `scale * 0.0`).
+        // Гравитация шага: только вертикаль, умноженная на масштаб шага (`v59 = scale * -9.81 + v59`; X/Y получают `scale * 0.0`).
         v[2] += scale * -GRAVITY;
         let hit = trace(position, v, scale);
         let travel = hit.as_ref().map_or(scale, |(_, _, distance)| *distance);
@@ -419,20 +307,15 @@ pub fn flight(
     }
 }
 
-/// The upper arm of the clamp both `sub_5273C0` and `sub_527310` apply to the scatter radius --
-/// `1e10`, read from VA `0x683360` and also present as the immediate `0x501502F9` the early-out
-/// returns.
+/// Верхнее плечо зажима радиуса разброса в `sub_5273C0` и `sub_527310`: `1e10`, из VA `0x683360`, а также непосредственное `0x501502F9`, которое возвращает ранний выход.
 pub const RADIUS_CEILING: f32 = 1.0e10;
 
-/// The accuracy clamp's upper arm: `cmp eax, 100 / cmovg`.
+/// Верхнее плечо зажима точности: `cmp eax, 100 / cmovg`.
 pub const ACCURACY_MAX: i32 = 100;
 
-/// `sub_5273C0`: how far from the aim point a thrown grenade may land.
+/// `sub_5273C0`: на сколько мимо точки прицела может лечь брошенная граната.
 ///
-/// `dexterity` is the thrower's stat as an integer (the original converts it with `cvtdq2ps` before
-/// the arithmetic, so it enters the formula exactly); `distance` is to the aim point, in world
-/// units. Clamped into `0..=`[`RADIUS_CEILING`] -- see the module doc for why the lower arm is
-/// unreachable at the shipped constants.
+/// `dexterity` — целое (оригинал переводит его `cvtdq2ps` до арифметики, так что входит в формулу точно); `distance` — до точки прицела, в мировых единицах. Зажим в `0..=`[`RADIUS_CEILING`]; нижнее плечо при данных недостижимо (модуль).
 #[must_use]
 pub fn scatter_radius(inv: &UnitInv, dexterity: i32, distance: f32) -> f32 {
     let radius = (inv.grenade_throw_factor1
@@ -448,20 +331,14 @@ pub fn scatter_radius(inv: &UnitInv, dexterity: i32, distance: f32) -> f32 {
     radius
 }
 
-/// `sub_527310`: the chance a throw lands where it was aimed, as a whole percentage in
-/// `0..=`[`ACCURACY_MAX`].
+/// `sub_527310`: шанс, что бросок ляжет куда целились, целые проценты `0..=`[`ACCURACY_MAX`].
 ///
-/// `GAF` divided by the SCATTER RADIUS, not by the distance -- the shipped comment is wrong, see the
-/// module doc. Rounds UP, then clamps. A zero radius answers `0`, which is the original's own
-/// arithmetic and deliberately reproduced.
+/// `GAF` делится на РАДИУС РАЗБРОСА, а не на дистанцию (комментарий данных неправ, модуль). Округление ВВЕРХ, затем зажим. Нулевой радиус даёт `0`: арифметика оригинала, воспроизведена намеренно.
 #[must_use]
 pub fn throw_accuracy_percent(inv: &UnitInv, dexterity: i32, distance: f32) -> i32 {
     let radius = scatter_radius(inv, dexterity, distance);
     let raw = (inv.grenade_accuracy_factor / radius).ceil();
-    // `cvttss2si` of a non-finite value is `0x80000000`, i.e. `i32::MIN` -- negative, so the floor
-    // clamp below turns it into zero. Rust's own `as` cast saturates instead, which would answer
-    // `i32::MAX` for the same input and clamp to 100: the opposite outcome. The explicit non-finite
-    // branch is what keeps this on the original's side of that difference.
+    // `cvttss2si` от не-конечного даёт `0x80000000` = `i32::MIN`, отрицательное, и нижний зажим делает ноль. `as` в Rust насыщает: дал бы `i32::MAX` и зажим в 100, обратный исход. Явная ветка не-конечного держит нас на стороне оригинала.
     let truncated = if raw.is_finite() {
         raw as i32
     } else {
@@ -470,37 +347,26 @@ pub fn throw_accuracy_percent(inv: &UnitInv, dexterity: i32, distance: f32) -> i
     truncated.clamp(0, ACCURACY_MAX)
 }
 
-/// `sub_527CC0`: the longest distance this body can throw at all, `strength / GDF`. Unclamped.
+/// `sub_527CC0`: самый дальний бросок этого тела, `strength / GDF`. Без зажима.
 #[must_use]
 pub fn max_throw_distance(inv: &UnitInv, strength: i32) -> f32 {
     strength as f32 / inv.grenade_distance_factor
 }
 
-/// The offset direction `sub_5BC640` scales by the radius before rotating it -- read from VA
-/// `0x708B88..0x708B93`, three consecutive words `1.0, 0.0, 0.0`.
-///
-/// It is a plain `+X` unit vector, so the scatter offset starts out lying along `+X` with the
-/// radius as its length and the rotation below does all the direction-choosing.
+/// Направление смещения, которое `sub_5BC640` масштабирует радиусом перед поворотом: VA `0x708B88..0x708B93`, три слова `1.0, 0.0, 0.0`. Это единичный `+X`, смещение начинается вдоль `+X` длиной радиуса, а направление выбирает поворот.
 pub const SCATTER_BASE: [f32; 3] = [1.0, 0.0, 0.0];
 
-/// The axis `sub_5BC640` rotates the offset about -- VA `0x708B94..0x708B9F`, `0.0, 0.0, 1.0`.
-/// Vertical, so a scattered grenade lands at the aim point's own height.
+/// Ось, вокруг которой `sub_5BC640` вращает смещение: VA `0x708B94..0x708B9F`, `0.0, 0.0, 1.0`. Вертикаль, так что разбросанная граната ложится на высоте точки прицела.
 pub const SCATTER_AXIS: [f32; 3] = [0.0, 0.0, 1.0];
 
-/// `[0x684A04]` = `0x40C90FDB`, the single-precision `2*pi` `sub_5BC640` multiplies its second draw
-/// by. Read with `tools/pe_disasm.py` at `0x5BC6D6` (`mulss xmm0, dword ptr [0x684a04]`) and the
-/// word itself out of `.rdata`.
+/// `[0x684A04]` = `0x40C90FDB`, одинарной точности `2*pi`, на которую `sub_5BC640` умножает второй розыгрыш (`tools/pe_disasm.py` в `0x5BC6D6`: `mulss xmm0, dword ptr [0x684a04]`).
 pub const SCATTER_FULL_TURN: f32 = 6.283_185_5;
 
-/// `sub_5BC750` at `0x5BC872`: what the scatter radius is actually multiplied by before the landing
-/// point is drawn -- the raw [`scatter_radius`] shrunk by the throw's accuracy.
+/// `sub_5BC750` в `0x5BC872`: на что реально умножается радиус разброса до розыгрыша точки: сырой [`scatter_radius`], сжатый точностью броска.
 ///
-/// `accuracy_probability` is [`throw_accuracy_percent`] scaled by `0.01f`
-/// ([`super::attack::hit_probability`] is the same `mulss` by `[0x6822EC]`), so it is in `0..=1` and
-/// this is in `0..=`[`scatter_radius`]. A certain throw scatters by nothing at all.
+/// `accuracy_probability` — [`throw_accuracy_percent`] на `0.01f` ([`super::attack::hit_probability`] делает тот же `mulss` на `[0x6822EC]`), то есть `0..=1`, а результат `0..=`[`scatter_radius`]. Верный бросок не разбрасывается вовсе.
 ///
-/// The `1.0f` is `[0x68210c]`, the SAME word [`super::explosion::FALLOFF_UNIT`] names -- the
-/// original reads one constant for both roles.
+/// `1.0f` — `[0x68210c]`, то же слово, что называет [`super::explosion::FALLOFF_UNIT`]: оригинал читает одну константу для обеих ролей.
 #[must_use]
 pub fn effective_scatter_radius(
     inv: &UnitInv,
@@ -511,12 +377,9 @@ pub fn effective_scatter_radius(
     scatter_radius(inv, dexterity, distance) * (1.0 - accuracy_probability)
 }
 
-/// `sub_4B0950` + `sub_4B07C0`: rotate `v` by the quaternion `(w, x, y, z)`.
+/// `sub_4B0950` + `sub_4B07C0`: поворот `v` кватернионом `(w, x, y, z)`.
 ///
-/// Written out in the original's own term order (`sub_4B07C0`, `0x4B07C0..0x4B0948`) rather than
-/// via glam, because this feeds a landing point that a future golden table will diff bit for bit and
-/// f32 addition is not associative. `q` is `[w, x, y, z]`, which is the layout `sub_4B0950` writes:
-/// `this[0] = cos(angle)`, `this[1..3] = axis * sin(angle)`.
+/// Расписан в порядке членов оригинала (`sub_4B07C0`, `0x4B07C0..0x4B0948`), а не через glam: результат питает точку посадки, которую будущая золотая таблица сверит бит в бит, а сложение f32 не ассоциативно. `q = [w, x, y, z]` — раскладка `sub_4B0950`: `this[0] = cos(angle)`, `this[1..3] = axis * sin(angle)`.
 fn rotate_by_quaternion(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     let (w, x, y, z) = (q[0], q[1], q[2], q[3]);
     let x2 = x * 2.0;
@@ -538,13 +401,10 @@ fn rotate_by_quaternion(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// `sub_5BC640`: where the grenade actually lands, given the aim point and the effective scatter
-/// radius.
+/// `sub_5BC640`: куда граната реально ляжет при данной точке прицела и эффективном радиусе.
 ///
-/// **Draws TWICE**, magnitude first and angle second -- see the module doc for the disassembly and
-/// for why the sweep is `2 * angle`. `radius == 0.0` (a certain throw) still spends both draws: the
-/// original has no short circuit here, unlike [`super::attack::hits`], and skipping them would put
-/// the generator two steps ahead of the original's from that throw on.
+/// **ДВА розыгрыша**, сначала величина, потом угол (дизассемблирование и причина `2 * angle` в модуле). `radius == 0.0` (верный бросок) всё равно тратит оба: короткого замыкания у оригинала здесь нет, в отличие от [`super::attack::hits`],
+/// и пропуск поставил бы генератор на два шага впереди оригинала навсегда.
 #[must_use]
 pub fn scatter_landing(aim: [f32; 3], radius: f32, rng: &mut super::rng::Lehmer) -> [f32; 3] {
     let scaled = [
@@ -552,14 +412,14 @@ pub fn scatter_landing(aim: [f32; 3], radius: f32, rng: &mut super::rng::Lehmer)
         SCATTER_BASE[1] * radius,
         SCATTER_BASE[2] * radius,
     ];
-    // Draw 1: how far out inside the circle. Uniform in RADIUS, not in area.
+    // Розыгрыш 1: как далеко от центра внутри круга. Равномерно по РАДИУСУ, не по площади.
     let magnitude = rng.next_f32();
     let offset = [
         scaled[0] * magnitude,
         scaled[1] * magnitude,
         scaled[2] * magnitude,
     ];
-    // Draw 2: the direction.
+    // Розыгрыш 2: направление.
     let angle = rng.next_f32() * SCATTER_FULL_TURN;
     let (sin, cos) = (angle.sin(), angle.cos());
     let quaternion = [
@@ -580,9 +440,7 @@ pub fn scatter_landing(aim: [f32; 3], radius: f32, rng: &mut super::rng::Lehmer)
 mod tests {
     use super::*;
 
-    /// The shipped constants, spelled out the way [`super::super::accuracy`]'s own tests spell them
-    /// -- the file itself is checked by the real-data gate in `tests/logic_movepoints.rs`, so these
-    /// unit tests stay independent of the game directory.
+    /// Поставляемые константы, расписанные как в тестах [`super::super::accuracy`]: сам файл проверяет тест на реальных данных в `tests/logic_movepoints.rs`, поэтому юнит-тесты не зависят от каталога игры.
     fn shipped() -> UnitInv {
         UnitInv {
             hex_cost_factor1: 10.0,
@@ -624,8 +482,7 @@ mod tests {
         }
     }
 
-    /// The radius, computed by hand off the shipped constants at a dexterity in the middle of the
-    /// human range: `(7 - (30 - 10) * 0.07) * 6 / 10 = 3.36`.
+    /// Радиус от руки по поставляемым константам при ловкости в середине человеческого диапазона: `(7 - (30 - 10) * 0.07) * 6 / 10 = 3.36`.
     #[test]
     fn the_scatter_radius_matches_the_hand_computed_value() {
         let inv = shipped();
@@ -633,8 +490,7 @@ mod tests {
         assert!((radius - 3.36).abs() < 1e-5, "expected 3.36, got {radius}");
     }
 
-    /// The radius grows in proportion to the distance and shrinks as dexterity rises -- both terms
-    /// pinned separately, so a mutation that drops either one is caught.
+    /// Радиус растёт пропорционально дистанции и убывает с ловкостью; оба члена закреплены отдельно, чтобы мутант, роняющий любой, упал.
     #[test]
     fn the_radius_grows_with_distance_and_falls_with_dexterity() {
         let inv = shipped();
@@ -647,68 +503,64 @@ mod tests {
         assert!(deft < clumsy, "{deft} should beat {clumsy}");
     }
 
-    /// The lower clamp: a bracket that goes negative answers zero rather than a negative radius.
-    /// Unreachable at the shipped constants (it needs dexterity past 110), so it is exercised on a
-    /// deliberately doctored copy.
+    /// Нижний зажим: отрицательная скобка даёт ноль, а не отрицательный радиус. При данных недостижим (ловкость выше 110), поэтому проверяется на нарочно испорченной копии.
     #[test]
     fn a_negative_bracket_clamps_to_zero() {
         let inv = shipped();
         assert_eq!(scatter_radius(&inv, 200, 6.0), 0.0);
-        // ...and stays zero rather than turning back positive further out.
+        // ...и остаётся нулём, а не становится снова положительным дальше.
         assert_eq!(scatter_radius(&inv, 200, 100.0), 0.0);
     }
 
-    /// The upper clamp, at a distance no level is anywhere near.
+    /// Верхний зажим на дистанции, к которой ни один уровень не приближается.
     #[test]
     fn an_enormous_distance_clamps_to_the_ceiling() {
         let inv = shipped();
         assert_eq!(scatter_radius(&inv, 30, 1e12), RADIUS_CEILING);
     }
 
-    /// Zero distance is zero radius -- the aim point is where you stand.
+    /// Нулевая дистанция — нулевой радиус: точка прицела там, где стоишь.
     #[test]
     fn zero_distance_is_zero_radius() {
         let inv = shipped();
         assert_eq!(scatter_radius(&inv, 30, 0.0), 0.0);
     }
 
-    /// Accuracy off the hand-computed radius: `ceil(90 / 3.36) = ceil(26.79) = 27`.
+    /// Точность по радиусу, посчитанному руками: `ceil(90 / 3.36) = ceil(26.79) = 27`.
     #[test]
     fn accuracy_is_the_factor_over_the_radius_rounded_up() {
         let inv = shipped();
         assert_eq!(throw_accuracy_percent(&inv, 30, 6.0), 27);
     }
 
-    /// Rounding is UP, not to nearest and not truncating: at a radius that divides `90` into a value
-    /// just past an integer the answer is the next integer up.
+    /// Округление ВВЕРХ, не к ближайшему и не усечением: когда радиус делит `90` в значение чуть выше целого, ответ следующее целое.
     #[test]
     fn accuracy_rounds_up_rather_than_truncating() {
         let inv = shipped();
-        // (7 - (30-10)*0.07) * 5 / 10 = 2.8; 90 / 2.8 = 32.142..., which truncates to 32.
+        // (7 - (30-10)*0.07) * 5 / 10 = 2.8; 90 / 2.8 = 32.142..., усечение даёт 32.
         let radius = scatter_radius(&inv, 30, 5.0);
         assert!((radius - 2.8).abs() < 1e-5, "{radius}");
         assert_eq!(throw_accuracy_percent(&inv, 30, 5.0), 33);
     }
 
-    /// The upper clamp: a close throw would score far past 100 and is cut to 100.
+    /// Верхний зажим: близкий бросок набрал бы далеко за 100 и режется до 100.
     #[test]
     fn a_close_throw_clamps_at_a_hundred() {
         let inv = shipped();
         assert_eq!(throw_accuracy_percent(&inv, 30, 0.5), ACCURACY_MAX);
     }
 
-    /// A zero radius divides by zero and the original's `cvttss2si` turns the infinity NEGATIVE, so
-    /// the floor clamp answers zero. Reproduced deliberately -- see the module doc.
+    /// Нулевой радиус делит на ноль, `cvttss2si` оригинала делает бесконечность ОТРИЦАТЕЛЬНОЙ, и нижний зажим даёт ноль. Воспроизведено намеренно (модуль).
     #[test]
     fn a_zero_radius_scores_zero() {
         let inv = shipped();
         assert_eq!(scatter_radius(&inv, 30, 0.0), 0.0);
         assert_eq!(throw_accuracy_percent(&inv, 30, 0.0), 0);
-        // The same hole from the other side: a clamped-to-zero bracket.
+        // Та же дыра с другой стороны: скобка, зажатая в ноль.
         assert_eq!(throw_accuracy_percent(&inv, 200, 6.0), 0);
     }
 
-    /// Accuracy falls off with range and rises with dexterity.
+    /// Точность падает с дистанцией и растёт с ловкостью.
     #[test]
     fn accuracy_falls_with_range_and_rises_with_dexterity() {
         let inv = shipped();
@@ -716,9 +568,7 @@ mod tests {
         assert!(throw_accuracy_percent(&inv, 60, 8.0) > throw_accuracy_percent(&inv, 10, 8.0));
     }
 
-    /// The shipped comment's formula (`GAF / distance`) and the code's (`GAF / radius`) must NOT
-    /// agree -- if a future edit ever makes them agree, the module doc's central claim is wrong and
-    /// this test says so. See [`super::accuracy`]'s equivalent guard for the shooting formula.
+    /// Формула комментария данных (`GAF / distance`) и формула кода (`GAF / radius`) НЕ должны совпасть: если правка когда-нибудь их совпадёт, центральное утверждение модуля неверно, и этот тест говорит это. Тот же сторож у [`super::accuracy`] для стрельбы.
     #[test]
     fn the_accuracy_comment_disagrees_with_the_code() {
         let inv = shipped();
@@ -735,7 +585,7 @@ mod tests {
         }
     }
 
-    /// The maximum throw, hand-computed: `30 / 3.3 = 9.09...`.
+    /// Максимальный бросок руками: `30 / 3.3 = 9.09...`.
     #[test]
     fn the_max_throw_is_strength_over_the_distance_factor() {
         let inv = shipped();
@@ -745,9 +595,7 @@ mod tests {
         assert_eq!(max_throw_distance(&inv, 0), 0.0);
     }
 
-    /// Every shipped grenade's own `range` column sits inside what an ordinary body can throw, so
-    /// the two numbers are at least consistent -- a sanity check on the reading of `GDF`, not a
-    /// claim about what `range` means (see the module doc).
+    /// Колонка `range` каждой поставляемой гранаты лежит внутри того, что бросит обычное тело: числа согласованы. Проверка чтения `GDF`, а не утверждение о смысле `range`.
     #[test]
     fn a_typical_body_can_out_throw_every_shipped_grenade_range() {
         let inv = shipped();
@@ -757,21 +605,17 @@ mod tests {
         }
     }
 
-    /// The three data words `sub_5BC640` reads, spelled out as the bit patterns the PE carries.
-    /// A future edit that "tidies" the base vector into the axis (or vice versa) would turn the
-    /// scatter into a vertical one, and nothing else in the port would notice.
+    /// Три слова данных, читаемые `sub_5BC640`, расписаны битовыми образцами из PE. Правка, «причёсывающая» базовый вектор в ось (или наоборот), сделала бы разброс вертикальным, и больше ничто в порте этого не заметит.
     #[test]
     fn the_scatter_constants_are_the_words_the_binary_carries() {
         assert_eq!(SCATTER_BASE, [1.0, 0.0, 0.0]);
         assert_eq!(SCATTER_AXIS, [0.0, 0.0, 1.0]);
         assert_eq!(SCATTER_FULL_TURN.to_bits(), 0x40c9_0fdb);
-        // ...and the two vectors are NOT the same, which is the whole reason the offset turns at
-        // all: rotating a vector about itself is the identity.
+        // ...и векторы НЕ равны: в этом смысл поворота смещения, вращение вектора вокруг самого себя тождественно.
         assert_ne!(SCATTER_BASE, SCATTER_AXIS);
     }
 
-    /// `1 - p` at both ends and in the middle. `p` comes from `throw_accuracy_percent * 0.01f`, so
-    /// `0..=1` is its whole range.
+    /// `1 - p` на обоих концах и посередине. `p` идёт из `throw_accuracy_percent * 0.01f`, так что `0..=1` — весь диапазон.
     #[test]
     fn the_effective_radius_is_the_raw_one_shrunk_by_the_accuracy() {
         let inv = shipped();
@@ -781,25 +625,21 @@ mod tests {
         assert_eq!(effective_scatter_radius(&inv, 30, 6.0, 1.0), 0.0);
         let half = effective_scatter_radius(&inv, 30, 6.0, 0.5);
         assert!((half - raw * 0.5).abs() < 1e-6, "{half} vs {raw}");
-        // The accuracy SHRINKS, it does not grow: a better throw is never scattered further.
+        // Точность СЖИМАЕТ, а не растит: лучший бросок не разбрасывается дальше.
         assert!(effective_scatter_radius(&inv, 30, 6.0, 0.9) < half);
     }
 
-    /// The landing point, computed from an INDEPENDENT source: the two draws taken off a separate
-    /// generator, and the closed form of the rotation (`2 * angle` about `+Z`, see the module doc)
-    /// rather than the quaternion this module actually runs.
+    /// Точка посадки по НЕЗАВИСИМОМУ источнику: два розыгрыша с отдельного генератора и замкнутая форма поворота (`2 * angle` вокруг `+Z`, модуль), а не кватернион, который реально крутит модуль.
     #[test]
     fn the_landing_matches_the_closed_form_of_the_rotation() {
         let aim = [10.0_f32, -4.0, 2.5];
         let radius = 3.0_f32;
 
-        // `with_states`, а не `new` — вещественным потоком зерно не управляет,
-        // `new` всегда ставит его в 1 (`crate::logic::rng`'s module doc). Здесь нужен именно
-        // известный ВЕЩЕСТВЕННЫЙ поток: обе величины разброса тянутся из него.
+        // `with_states`, а не `new`: вещественным потоком зерно не управляет, `new` всегда ставит 1 (`crate::logic::rng`). Здесь нужен известный ВЕЩЕСТВЕННЫЙ поток: обе величины разброса тянутся из него.
         let mut sampler = super::super::rng::Lehmer::with_states(1, 1234);
         let magnitude = sampler.next_f32();
         let angle = sampler.next_f32() * SCATTER_FULL_TURN;
-        // sub_4B0950 is handed `angle` where a half-angle belongs, so the turn is twice that.
+        // `sub_4B0950` получает `angle` там, где нужен полуугол, так что поворот вдвое больше.
         let turn = 2.0 * angle;
         let expected = [
             aim[0] + radius * magnitude * turn.cos(),
@@ -818,8 +658,7 @@ mod tests {
             );
         }
 
-        // Rejected hypothesis: the turn is `angle`, not `2 * angle`. At this seed the two differ
-        // by more than the tolerance above, so an implementation that halved it would fail here.
+        // Отвергнутая гипотеза: поворот `angle`, не `2 * angle`. На этом зерне они различаются больше допуска, так что реализация с половиной упала бы здесь.
         let single = [
             aim[0] + radius * magnitude * angle.cos(),
             aim[1] + radius * magnitude * angle.sin(),
@@ -830,9 +669,7 @@ mod tests {
         );
     }
 
-    /// The draw ORDER: magnitude first, angle second. Swapping them still produces a point inside
-    /// the circle, so nothing but this test would catch it -- and it would put every later roll in
-    /// the game on a different value.
+    /// ПОРЯДОК розыгрышей: сначала величина, потом угол. Обмен всё равно даёт точку в круге, и поймает его только этот тест, а он сдвинул бы каждый последующий бросок игры на другое значение.
     #[test]
     fn the_first_draw_is_the_magnitude_and_the_second_is_the_angle() {
         let aim = [0.0_f32, 0.0, 0.0];
@@ -841,7 +678,7 @@ mod tests {
         let mut sampler = super::super::rng::Lehmer::new(777);
         let first = sampler.next_f32();
         let second = sampler.next_f32();
-        // The two draws must actually differ, or the test could not tell the orders apart.
+        // Два розыгрыша должны различаться, иначе тест не отличит порядки.
         assert!((first - second).abs() > 1e-3, "{first} vs {second}");
 
         let mut rng = super::super::rng::Lehmer::new(777);
@@ -859,9 +696,7 @@ mod tests {
         );
     }
 
-    /// A zero radius lands on the aim point exactly -- and still spends both draws, because
-    /// `sub_5BC640` has no short circuit. A port that skipped them would run two steps ahead of the
-    /// original's generator from the first certain throw on.
+    /// Нулевой радиус ложится ровно в точку прицела и всё равно тратит оба розыгрыша: у `sub_5BC640` нет короткого замыкания. Порт, пропустивший их, шёл бы на два шага впереди генератора оригинала с первого верного броска.
     #[test]
     fn a_zero_radius_lands_on_aim_and_still_spends_both_draws() {
         let aim = [1.5_f32, -2.5, 3.5];
@@ -874,9 +709,7 @@ mod tests {
         assert_eq!(rng.next_f32().to_bits(), reference.next_f32().to_bits());
     }
 
-    /// The distribution is uniform in RADIUS, which is what `offset * rand()` gives -- so the mean
-    /// miss is `r/2`. A uniform-in-AREA scatter (the one a `sqrt(rand())` would give, and the one a
-    /// well-meaning rewrite reaches for) has a mean of `2r/3`, and this fails against that.
+    /// Распределение равномерно по РАДИУСУ (это даёт `offset * rand()`), так что средний промах `r/2`. Равномерное по ПЛОЩАДИ (то, что даёт `sqrt(rand())` и куда тянется доброжелательная переделка) даёт `2r/3`, и на нём это падает.
     #[test]
     fn the_scatter_is_uniform_in_radius_not_in_area() {
         let aim = [0.0_f32, 0.0, 0.0];
@@ -899,11 +732,9 @@ mod tests {
         );
     }
 
-    // Шаг 1: физика полёта, `sub_40DA40`.
+    // Физика полёта, `sub_40DA40`.
 
-    /// Честный бесконечный пол на z=0 в форме шаг-рейкаста [`flight`]: параметрическое
-    /// расстояние до плоскости в `direction`-юнитах, нормаль строго вверх, `None` для луча,
-    /// уходящего вверх или мимо шага.
+    /// Честный бесконечный пол на z=0 в форме шаг-рейкаста [`flight`]: параметрическое расстояние до плоскости в `direction`-юнитах, нормаль строго вверх, `None` для луча вверх или мимо шага.
     fn floor_trace() -> impl FnMut([f32; 3], [f32; 3], f32) -> Option<([f32; 3], [f32; 3], f32)> {
         |origin, direction, max| {
             if direction[2] >= 0.0 {
@@ -949,9 +780,7 @@ mod tests {
         }
     }
 
-    /// Прямой бросок над ровным полом без препятствий: дуга КАСАЕТСЯ земли примерно на длине
-    /// броска (конечная точка дальше — отскоки, у оригинала их до двух при
-    /// `grenade_max_bounce = 1`).
+    /// Прямой бросок над ровным полом: дуга КАСАЕТСЯ земли примерно на длине броска (дальше отскоки, у оригинала до двух при `grenade_max_bounce = 1`).
     #[test]
     fn the_arc_lands_near_the_throw_distance_on_open_ground() {
         let mut trace = floor_trace();
@@ -979,8 +808,7 @@ mod tests {
         }
     }
 
-    /// Бросок в вертикальную стену: отскок выталкивает точку из стены и возвращает гранату
-    /// назад — вся полилиния остаётся по левую сторону.
+    /// Бросок в вертикальную стену: отскок выталкивает точку из стены и возвращает гранату назад, вся полилиния остаётся слева.
     #[test]
     fn a_throw_at_a_wall_bounces_and_stops() {
         let mut trace = wall_trace();
@@ -998,8 +826,7 @@ mod tests {
         }
     }
 
-    /// Граница счётчика невключительная (`i > grenade_max_bounce`): с `max_bounce = 0`
-    /// происходит РОВНО один отскок, после которого цикл делает ещё один сегмент и рвётся.
+    /// Граница счётчика невключительная (`i > grenade_max_bounce`): при `max_bounce = 0` РОВНО один отскок, после него цикл делает ещё сегмент и рвётся.
     #[test]
     fn the_bounce_count_boundary_is_exclusive() {
         let mut trace = floor_trace();
@@ -1011,8 +838,7 @@ mod tests {
         assert_eq!(two.bounces, 2, "{two:?}");
     }
 
-    /// Вершина дуги выше обеих точек — парабола, а не прямая. Плоский пол на высоте 0, бросок с
-    /// высоты 1 на высоту 1: узлы в середине поднимаются выше 1.0, а путь длиннее хорды.
+    /// Вершина дуги выше обеих точек: парабола, а не прямая. Пол на высоте 0, бросок с высоты 1 на высоту 1: средние узлы поднимаются выше 1.0, путь длиннее хорды.
     #[test]
     fn the_arc_apex_rises_above_both_endpoints() {
         let mut trace = floor_trace();
@@ -1040,8 +866,7 @@ mod tests {
         assert!(path > 6.0, "arc path {path} must exceed the chord");
     }
 
-    /// Длительность растёт с дистанцией: t = dist * 0.125 задаёт начальную скорость, и дальний
-    /// бросок дольше остаётся в воздухе до остановки.
+    /// Длительность растёт с дистанцией: `t = dist * 0.125` задаёт начальную скорость, и дальний бросок дольше остаётся в воздухе до остановки.
     #[test]
     fn the_duration_grows_with_distance() {
         let mut near_trace = floor_trace();
@@ -1068,22 +893,19 @@ mod tests {
         );
     }
 
-    /// Затухание отскока: отразившийся от стены узел лежит ПО нормали от поверхности
-    /// (выталкивание `reflect_distance`), и полилиния не пробивает стену.
+    /// Затухание отскока: отразившийся от стены узел лежит ПО нормали от поверхности (выталкивание `reflect_distance`), полилиния не пробивает стену.
     #[test]
     fn a_bounce_damps_the_velocity_and_pushes_off_the_surface() {
         let mut trace = wall_trace();
         let flight = flight([4.0, 0.0, 2.0], [6.0, 0.0, 2.0], 3, &SHIPPED, &mut trace);
         assert!(flight.bounces >= 1, "{flight:?}");
-        // Точка отскока выталкивается влево от стены (нормаль -x, 0.01) — узел строго левее 5.
+        // Точка отскока выталкивается влево от стены (нормаль -x, 0.01): узел строго левее 5.
         let bounced = flight.nodes.iter().filter(|(_, p)| p[0] < 5.0).count();
         assert!(bounced >= 1, "no node on the thrown-back side: {flight:?}");
         assert!(flight.landing[0] < 5.0, "landing past the wall: {flight:?}");
     }
 
-    /// Потолок времени: пол под ногами в этом трейсере НЕТ, скорость только растёт — цикл рвёт
-    /// `MAX_FLIGHT_TIME` (декомпил: `a5 > v56`; последний узел может выйти за 10.0, как и у
-    /// оригинала — проверка в начале итерации).
+    /// Потолок времени: пола в этом трейсере НЕТ, скорость только растёт, цикл рвёт `MAX_FLIGHT_TIME` (`a5 > v56`; последний узел может выйти за 10.0, как у оригинала: проверка в начале итерации).
     #[test]
     fn the_flight_cuts_off_at_the_ten_second_ceiling() {
         let mut miss = |_: [f32; 3], _: [f32; 3], _: f32| None;
@@ -1096,8 +918,7 @@ mod tests {
         );
     }
 
-    /// Нулевая дистанция — вырожденный случай, который оригинал не пускает до деления: порт
-    /// отвечает одним узлом без длительности, детонация ближайшим тиком.
+    /// Нулевая дистанция: оригинал не пускает её до деления, порт отвечает одним узлом без длительности, детонация ближайшим тиком.
     #[test]
     fn a_zero_distance_flight_is_a_single_zero_duration_node() {
         let mut miss = |_: [f32; 3], _: [f32; 3], _: f32| None;
@@ -1108,8 +929,7 @@ mod tests {
         assert_eq!(flight.bounces, 0);
     }
 
-    /// Константы файла `scripts/grenade.txt`, снятые в ШАГЕ 0: в образе — BSS, значения
-    /// грузит `sub_40D840` из файла; shipped-слова проверены по данным игры.
+    /// Константы `scripts/grenade.txt`: в образе BSS, значения грузит `sub_40D840` из файла; поставляемые слова проверены по данным игры.
     #[test]
     fn the_physics_constants_are_the_grenade_txt_words() {
         assert_eq!(SHIPPED.segment_length.to_bits(), 0x3E80_0000); // 0.25
@@ -1120,16 +940,12 @@ mod tests {
         assert_eq!(MAX_FLIGHT_TIME, 10.0);
     }
 
-    // W5a (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5a): чтение
-    // `scripts/grenade.txt` ≙ `sub_40D840`. Текст шипнутого файла снят с данных игры
-    // (`Data_unpacked/kdr_scripts/Scripts/grenade.txt`, 2026-09-25).
+    // Чтение `scripts/grenade.txt` ≙ `sub_40D840`; текст снят с данных игры (`Data_unpacked/kdr_scripts/Scripts/grenade.txt`).
 
-    /// Текст шипнутого файла — корень тестов загрузчика: парсер обязан дать ровно [`SHIPPED`].
+    /// Текст поставляемого файла — корень тестов загрузчика: парсер обязан дать ровно [`SHIPPED`].
     const SHIPPED_FILE_TEXT: &str = "segment-length 0.25\ndamping-factor 0.6\nminimal-velocity 2.0\nflytime-factor 0.125\nreflect-distance 0.01\n";
 
-    /// Дефолты — ЗАШИТЫЕ В КОДЕ слова `sub_40D840` (декомпиляция: `1048576000 / 1058642330 /
-    /// 1074161254 / 1040187392 / 1008981770`). Слово `minimal-velocity` — `0x40066666` = **2.1**:
-    /// единственное расхождение кода с файлом, файл перекрывает.
+    /// Дефолты — ЗАШИТЫЕ В КОДЕ слова `sub_40D840` (`1048576000 / 1058642330 / 1074161254 / 1040187392 / 1008981770`). `minimal-velocity` = `0x40066666` = **2.1**: единственное расхождение кода с файлом, файл перекрывает.
     #[test]
     fn the_grenade_defaults_are_the_code_words() {
         assert_eq!(DEFAULTS.segment_length.to_bits(), 0x3E80_0000); // 0.25
@@ -1139,7 +955,7 @@ mod tests {
         assert_eq!(DEFAULTS.reflect_distance.to_bits(), 0x3C23_D70A); // 0.01
     }
 
-    /// Шипнутый файл парсится в [`SHIPPED`] — включая перекрытие `2.1 → 2.0`.
+    /// Поставляемый файл парсится в [`SHIPPED`], включая перекрытие `2.1 → 2.0`.
     #[test]
     fn the_shipped_file_parses_to_the_shipped_physics() {
         assert_eq!(parse_physics(SHIPPED_FILE_TEXT), SHIPPED);
@@ -1147,8 +963,7 @@ mod tests {
         assert_eq!(parse_physics(SHIPPED_FILE_TEXT).minimal_velocity, 2.0);
     }
 
-    /// Короткий файл: сколько пар прочитано — столько перекрыто, остаток — дефолты `sub_40D840`
-    /// (istream: чтения после исчерпания падают, значения не трогают).
+    /// Короткий файл: сколько пар прочитано, столько перекрыто, остаток — дефолты `sub_40D840` (чтения после исчерпания падают и значения не трогают).
     #[test]
     fn a_short_file_overrides_only_what_it_read() {
         let parsed = parse_physics("segment-length 0.5\ndamping-factor 0.9\n");
@@ -1159,8 +974,7 @@ mod tests {
         assert_eq!(parsed.reflect_distance, DEFAULTS.reflect_distance);
     }
 
-    /// Нечисло там, где `>> float` ждёт значение, ставит failbit: само поле И ВСЕ ПОСЛЕДУЮЩИЕ
-    /// остаются дефолтными (STLport до C++11 не пишет в value при неудаче).
+    /// Нечисло там, где `>> float` ждёт значение, ставит failbit: само поле И ВСЕ ПОСЛЕДУЮЩИЕ остаются дефолтными (STLport до C++11 не пишет в value при неудаче).
     #[test]
     fn a_nonnumeric_value_fails_the_stream_and_stops_the_override() {
         let parsed =
@@ -1171,9 +985,7 @@ mod tests {
         assert_eq!(parsed.flytime_factor, DEFAULTS.flytime_factor);
     }
 
-    /// `sub_40D6D0` — это `>> std::string`: ключ читается токеном и ВЫБРАСЫВАЕТСЯ. Файл из голых
-    /// чисел читается со сдвигом на один токен — совпадение имён ключей парсер не проверяет:
-    /// пары (0.4→ключ, 0.8→segment), (1.9→ключ, 0.3→damping), (0.02→ключ, 9.9→minimal)…
+    /// `sub_40D6D0` — `>> std::string`: ключ читается токеном и ВЫБРАСЫВАЕТСЯ. Файл из голых чисел читается со сдвигом на токен, имена ключей парсер не проверяет: пары (0.4→ключ, 0.8→segment), (1.9→ключ, 0.3→damping), (0.02→ключ, 9.9→minimal)…
     #[test]
     fn the_key_token_is_skipped_so_bare_numbers_read_shifted() {
         let parsed = parse_physics("0.4 0.8 1.9 0.3 0.02 9.9 7.7 8.8 6.6 5.5");
@@ -1184,16 +996,14 @@ mod tests {
         assert_eq!(parsed.reflect_distance, 5.5);
     }
 
-    /// `inf`/`nan` Rust распарсил бы, а `num_get` C++03 — нет: конечность — часть контракта.
+    /// `inf`/`nan` Rust распарсил бы, а `num_get` C++03 нет: конечность часть контракта.
     #[test]
     fn nonfinite_words_fail_like_a_failed_extraction() {
         let parsed = parse_physics("segment-length inf\ndamping-factor 0.9\n");
         assert_eq!(parsed, DEFAULTS);
     }
 
-    /// RED-тест спеки 5a: нестандартный файл обязан менять ТРАЕКТОРИЮ. Четыре пары кладут
-    /// `flytime-factor` = 0.5 (вчетверо больше шипнутого 0.125) — начальная скорость вчетверо
-    /// ниже, полёт дольше в воздухе.
+    /// Нестандартный файл обязан менять ТРАЕКТОРИЮ. Четыре пары кладут `flytime-factor` = 0.5 (вчетверо больше поставляемого 0.125): начальная скорость вчетверо ниже, полёт дольше в воздухе.
     #[test]
     fn a_doctored_file_changes_the_trajectory() {
         let mut shipped_trace = floor_trace();
@@ -1212,11 +1022,10 @@ mod tests {
             &parse_physics("a 0.25\nb 0.6\nc 2.0\nd 0.5\n"),
             &mut slow_trace,
         );
-        // Файл без имён ложится в те же поля ПО ПОРЯДКУ пар — сначала убедимся в этом.
+        // Файл без имён ложится в те же поля ПО ПОРЯДКУ пар: сначала убедимся в этом.
         let doctored = parse_physics("a 0.25\nb 0.6\nc 2.0\nd 0.5\n");
         assert_eq!(doctored.flytime_factor, 0.5);
-        // Длительность растёт (вчетверо меньшая начальная скорость — дольше до порога
-        // `minimal-velocity`), но не вчетверо: полёт рвёт порог скорости, не время подлёта.
+        // Длительность растёт (вчетверо меньшая начальная скорость, дольше до порога `minimal-velocity`), но не вчетверо: полёт рвёт порог скорости, не время подлёта.
         assert!(
             slow_flight.duration > shipped_flight.duration * 1.1,
             "shipped {:?} vs doctored {:?}",
