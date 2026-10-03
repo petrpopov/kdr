@@ -560,8 +560,8 @@ mod tests {
         ));
     }
 
-    fn placement(properties: &[(&str, &str)]) -> crate::level::document::ObjectPlacement {
-        crate::level::document::ObjectPlacement {
+    fn placement(properties: &[(&str, &str)]) -> crate::data::level::document::ObjectPlacement {
+        crate::data::level::document::ObjectPlacement {
             path: "root/general/floors/floor1/object/Test".to_owned(),
             shared_mesh_index: 0,
             world: vis::algebra::Matrix3([

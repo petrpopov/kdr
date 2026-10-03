@@ -12,7 +12,7 @@ pub struct ObjectPlacement {
     /// Построчная мировая матрица из статического префикса.
     pub world: Matrix3,
     /// ПОЛНЫЕ дорожки ключей детали — перемещение и поворот (`level::keyanim::KeyTracks`). Лежат прямо в записи объекта ПОСЛЕ матрицы ([ДАН]): `u32 nTrans; nTrans × {f32 t; f32 x, y, z}`; `u32 nAngles; nAngles × {f32 t; f32 w, x, y, z}`. Выборка — методы `KeyTracks` (`sub_440100`/`sub_440010`/`sub_4282E0`), длительность — `KeyTracks::duration` (`sub_4369A0`); пустые дорожки дают `0.0`.
-    pub anim: crate::level::keyanim::KeyTracks,
+    pub anim: crate::data::level::keyanim::KeyTracks,
     /// Строки свойств записи в порядке архива. Они делают объект объектом, а не декорацией: `Name` — редакторская идентичность, на которую ссылается тактический `.grid` (`ManObjName:Door4` ↔ `Name=Door4`), `crushtype`/`hitpoints`/`box_size` описывают поведение. Хранятся как есть, с дублями и неизвестными ключами: смысл ключа решает потребитель, а не читатель.
     pub properties: Vec<(String, String)>,
 }

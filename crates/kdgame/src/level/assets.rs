@@ -311,6 +311,21 @@ fn read_logical(assets: &Assets, logical: &str) -> Result<Vec<u8>, AssetError> {
     })
 }
 
+/// Отдача запечённого атласа лайтмапа пути загрузки текстур: читатель атласа живёт в слое `data` и текстур не знает.
+pub trait LightmapAtlasTexture {
+    /// Отдаёт атлас пути загрузки текстур.
+    ///
+    /// # Errors
+    /// Пробрасывает [`AssetError`], если буфер и размеры расходятся, что собственная проверка читателя уже исключает.
+    fn into_texture(self) -> Result<DecodedTexture, AssetError>;
+}
+
+impl LightmapAtlasTexture for crate::data::level::lightmap::LightmapAtlas {
+    fn into_texture(self) -> Result<DecodedTexture, AssetError> {
+        DecodedTexture::new(self.width, self.height, self.rgba)
+    }
+}
+
 fn level_path(name: &str, directory: &str, extension: &str) -> Result<String, AssetError> {
     validate_level_name(name)?;
     Ok(format!("{directory}/{name}.{extension}"))

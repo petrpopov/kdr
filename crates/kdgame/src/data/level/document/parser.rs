@@ -317,7 +317,7 @@ impl<'a> Parser<'a> {
             }
         }
         if path == BASIS_PATH && kind == 0 && child_count == 0 && self.basis.is_none() {
-            self.basis = Some(crate::level::basis::parse(
+            self.basis = Some(crate::data::level::basis::parse(
                 self.cursor.level,
                 &path,
                 payload_start,
@@ -325,7 +325,7 @@ impl<'a> Parser<'a> {
             )?);
         }
         if path == LIGHTMAP_PATH && kind == 0 && child_count == 0 && self.lightmap.is_none() {
-            self.lightmap = Some(crate::level::lightmap::parse(
+            self.lightmap = Some(crate::data::level::lightmap::parse(
                 self.cursor.level,
                 &path,
                 payload_start,

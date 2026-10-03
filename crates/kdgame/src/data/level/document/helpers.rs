@@ -269,8 +269,8 @@ pub(super) fn parse_key_animation(
     level: &str,
     section: &str,
     payload_start: usize,
-) -> Result<crate::level::keyanim::KeyTracks, LevelError> {
-    use crate::level::keyanim::{AngleKey, KeyTracks, TransKey};
+) -> Result<crate::data::level::keyanim::KeyTracks, LevelError> {
+    use crate::data::level::keyanim::{AngleKey, KeyTracks, TransKey};
     // Самый слабый корректный расклад — два нулевых счётчика (8 байт); меньший хвост значит, что перед нами не KeyAnimation, и разбирать нечего.
     let mut tracks = KeyTracks::default();
     if payload.len().saturating_sub(*pos) < 8 {

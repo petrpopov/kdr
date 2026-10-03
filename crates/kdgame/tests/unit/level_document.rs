@@ -1,3 +1,4 @@
+use kdgame::level::assets::LightmapAtlasTexture;
 use kdgame::level::document::{EffectPlacement, LevelDocument, LevelErrorKind, SoundPlacement};
 use mll_core::io::ObinStream;
 use storage::Repository;

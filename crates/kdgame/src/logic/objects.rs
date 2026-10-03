@@ -16,7 +16,7 @@
 //!   порт получил бы контейнеры и очки прочности, которых у оригинала нет.
 
 use super::params::{DatabaseSpec, StorageSpec};
-use crate::level::document::{LevelDocument, ObjectPlacement};
+use crate::data::level::document::{LevelDocument, ObjectPlacement};
 use std::collections::BTreeSet;
 use vis::algebra::Matrix3;
 
