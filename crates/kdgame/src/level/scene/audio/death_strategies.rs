@@ -273,32 +273,12 @@ impl GameScene {
     ) {
         let mut events: Vec<(usize, sound::VoiceLine)> = Vec::new();
         for entity in newly {
-            let memory = self.voices.vis_memory.entry(observer).or_default();
-            if memory.seen.contains(entity) {
+            if !self.voices.first_sighting(observer, *entity) {
                 continue;
             }
-            memory.seen.insert(*entity);
             if self.hostile_between(observer, *entity) {
                 let danger = self.visible_danger_points(observer, visible);
-                let memory = self
-                    .voices
-                    .vis_memory
-                    .get_mut(&observer)
-                    .expect("entry inserted above");
-                if danger <= memory.max_danger {
-                    events.push((observer, two_d_voice(sound::EVENT_ENEMY_SIGHTED)));
-                } else {
-                    memory.max_danger = danger;
-                    let subkey = sound::treatment_subkey(danger);
-                    events.push((
-                        observer,
-                        sound::VoiceLine {
-                            row: sound::EVENT_TREATMENT,
-                            subkey,
-                            flat: true,
-                        },
-                    ));
-                }
+                events.push((observer, self.voices.enemy_sighted_voice(observer, danger)));
             }
             let is_pretty_girl = self.try_body(*entity).is_some_and(|placement| {
                 sound::PRETTY_GIRL_SCHEMES.contains(&placement.sys_name.as_str())
@@ -343,15 +323,7 @@ impl GameScene {
         target: usize,
     ) {
         self.play_bank_voice(target, two_d_voice(sound::EVENT_UNDER_FIRE));
-        // Первая записанная цель — та же ветка «иная цель»: биты чисты, цель записана.
-        let state = self.voices.shoot_state.entry(shooter).or_default();
-        if state.target == Some(target) {
-            state.same_target = true;
-        } else {
-            state.same_target = false;
-            state.hit_target = false;
-            state.target = Some(target);
-        }
+        self.voices.record_shot_target(shooter, target);
     }
 
     /// `StrategyDetail::ShootSndPlayer`, case `1` шины игры (`sub_583240`): взрыв выстрела, груз `{стрелявший, кого догнал, точка, имя эффекта}`.
@@ -363,17 +335,7 @@ impl GameScene {
         effect: &str,
     ) {
         let termoplasma = effect == sound::TERMOPLASMA_EXPLOSION_EFFECT;
-        let mark_hit = hit_target.is_some_and(|target| {
-            self.voices
-                .shoot_state
-                .get(&shooter)
-                .is_some_and(|state| state.target == Some(target))
-        });
-        if let Some(state) = self.voices.shoot_state.get_mut(&shooter) {
-            if mark_hit {
-                state.hit_target = true;
-            }
-        }
+        self.voices.record_explosion_hit(shooter, hit_target);
         if termoplasma {
             self.play_bank_voice(shooter, two_d_voice(sound::EVENT_SAW_TERMOPLASMA));
         }
@@ -436,27 +398,14 @@ impl GameScene {
     /// `ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_other_activity`].
     /// `[ПСК sub_583B20]`: при бите «снова та же цель» и без бита «попал» счётчик промахов растёт, иначе сбрасывается; третий подряд — «critical miss» (ключ `9`) и сброс.
     pub(in crate::level::scene) fn shoot_snd_player_activity_finished(&mut self, shooter: usize) {
-        let Some(state) = self.voices.shoot_state.get_mut(&shooter) else {
-            return;
-        };
-        if state.same_target && !state.hit_target {
-            state.miss_streak += 1;
-        } else {
-            state.miss_streak = 0;
-        }
-        if state.miss_streak == 3 {
-            state.miss_streak = 0;
+        if self.voices.finish_shot(shooter) {
             self.play_bank_voice(shooter, two_d_voice(sound::EVENT_CRITICAL_MISS));
         }
     }
 
     /// Хвост того же `sub_583B20` для не-стрелковых активностей: старт ходьбы кладёт в флаги слово `1` (`*(this+1) = 1` затирает биты «снова»/«попал»), завершение без этих битов сбрасывает счётчик промахов. Между стартом и завершением ходьбы стрелковых событий нет, поэтому порт делает обе правки разом — на старте ходьбы (и броска гранаты).
     pub(in crate::level::scene) fn shoot_voice_other_activity(&mut self, body: usize) {
-        if let Some(state) = self.voices.shoot_state.get_mut(&body) {
-            state.same_target = false;
-            state.hit_target = false;
-            state.miss_streak = 0;
-        }
+        self.voices.reset_shoot_flags(body);
     }
 
     /// Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.

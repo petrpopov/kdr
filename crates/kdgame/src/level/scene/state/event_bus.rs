@@ -24,3 +24,35 @@ pub(in crate::level::scene) struct EventBus {
     /// Тестовый шов: значение [`Self::death_strategies_run`] в миг, когда кампании сказали о смерти; `None` — смертей не было ([`GameScene::campaign_hears_a_death`]).
     pub(in crate::level::scene) death_notice_after_strategies: Option<usize>,
 }
+
+impl EventBus {
+    /// Записать рассылку в шов наблюдения ([`Self::log`]) с ограничением длины.
+    pub(in crate::level::scene) fn note_dispatch(&mut self, dispatch: BusDispatch) {
+        if self.log.len() == BUS_LOG_DEPTH {
+            self.log.pop_front();
+        }
+        self.log.push_back(dispatch);
+    }
+
+    /// Записать событие в шов телеметрии ([`Self::trace`]) с ограничением длины, как у шва рассылок выше; `seconds` — внутриигровые часы на момент события.
+    pub(in crate::level::scene) fn note_trace(
+        &mut self,
+        seconds: f32,
+        kind: &str,
+        actor: Option<usize>,
+        target: Option<usize>,
+        data: String,
+    ) {
+        if self.trace.len() == TRACE_DEPTH {
+            self.trace.pop_front();
+        }
+        self.trace.push_back(TraceEvent {
+            tick: self.trace_tick,
+            seconds,
+            kind: kind.to_owned(),
+            actor,
+            target,
+            data,
+        });
+    }
+}
