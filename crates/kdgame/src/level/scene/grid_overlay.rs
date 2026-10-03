@@ -10,7 +10,7 @@ impl GameScene {
     }
 
     /// [`PopulationPlacement::movement`] ЯКОРЯ оверлея — `None`, когда якоря нет вовсе ИЛИ у стоящего на нём тела снимка не было (нет `unit_inv.txt`, либо якорь `tech.txt`/торговец). Читает [`Self::cursor_route_cost`].
-    /// Быстрый путь: если [`GridOverlay::anchored`] уже закэширован для ЭТОГО якоря, [`AnchoredOverlay::anchor_movement`] берётся прямо с него — без выделений (поле объясняет, зачем: свежее выделение [`Self::occupancy_by_hex`] на каждый `cursor_route_cost` — то двойное выделение, которого [`Self::grid_overlay_layers`] избегает для `front`).
+    /// Быстрый путь: если [`GridOverlay::anchored`] уже закэширован для ЭТОГО якоря, [`AnchoredOverlay::anchor_index`] берётся прямо с него — без выделений (поле объясняет, зачем: свежее выделение [`Self::occupancy_by_hex`] на каждый `cursor_route_cost` — то двойное выделение, которого [`Self::grid_overlay_layers`] избегает для `front`).
     /// Медленный путь: разовый [`Self::occupancy_by_hex`], когда свежего кэша ещё нет (зов до первого [`Self::grid_overlay_layers`] для этого якоря — тесты и вызывающий, которому нужна лишь статистика якоря).
     #[must_use]
     pub(in crate::level::scene) fn overlay_anchor_movement(
@@ -25,10 +25,8 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn overlay_anchor_index(&self) -> Option<usize> {
         let hex = self.overlay_anchor_hex()?;
-        if let Some(anchored) = self.overlay.anchored.as_ref() {
-            if anchored.anchor == hex {
-                return anchored.anchor_index;
-            }
+        if let Some(cached) = self.overlay.cached_anchor_index(hex) {
+            return cached;
         }
         let occupancy = self.occupancy_by_hex();
         let index = occupancy.get(hex).copied().flatten()?;
@@ -42,22 +40,13 @@ impl GameScene {
             .and_then(|placement| placement.current_mp)
     }
 
-    /// Лимит хода В ГЕКСАХ того, кто стоит на якоре оверлея: `sub_581A90` `MP / mp_per_hex` по ЖИВОМУ балансу ([`crate::logic::movepoints::hex_budget`], он же даёт `0` перегруженному).
-    /// Проверка боя — ПЕРВАЯ, до всего про якорь: короткое замыкание `sub_530530` (`sub_5C3800() || cost <= budget + 1`, дизассемблер `0x530550`): вне боя доступны все достижимые гексы — какое бы тело ни было якорем и мог ли порт посчитать настоящий лимит.
-    /// Раньше снимок движения спрашивался первым, и вне боя тело со снимком получало `u32::MAX`, а машина/торговец без него — 6-гексовый отладочный фолбэк: два правила там, где у оригинала одно. [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] — фолбэк «настоящее число недоступно», достижим только в бою.
+    /// Лимит хода в гексах того, кто стоит на якоре оверлея, — см. [`GridOverlay::budget_hexes`].
     #[must_use]
     pub(in crate::level::scene) fn overlay_anchor_budget_hexes(&self) -> u32 {
-        if !self.world.combat.current {
-            return u32::MAX;
-        }
-        let Some(movement) = self.overlay_anchor_movement() else {
-            return GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES;
-        };
-        movepoints::hex_budget(
-            self.overlay_anchor_current_mp().unwrap_or(0),
-            movement.mp_per_hex,
-            movement.overloaded,
-        )
+        let anchor = self
+            .overlay_anchor_index()
+            .and_then(|index| self.try_body(index));
+        GridOverlay::budget_hexes(anchor, self.world.combat.current)
     }
 
     /// Гекс [`World::selected`] или `None`, когда ничего не выбрано (или номер тела освободился — `disappear` его освобождает, поэтому это остаётся поиском, а не предположением).
@@ -77,218 +66,26 @@ impl GameScene {
     }
 
     /// Четыре слоя оверлея гексов для сетки/отряда/выбора/курсора. `&mut self`: ведёт
-    /// [`GridOverlay::anchored`] ([`AnchoredOverlay`]); зовётся без [`Self::render`]/`KeyG`. Молча
-    /// возвращает пусто, когда показать нечего (нет сетки; никто из отряда не расставлен) —
-    /// загрузка уже сообщила (`no population: ...`).
-    /// * `path` — МАРШРУТ ИДУЩЕГО ТЕЛА ([`Self::moving_route_hexes`]), слой `PathShowDrv`:
-    ///   зажигается, когда приказ строит активность ([ДИЗ] `0x5C01F8` заполняет, `0x5C0208`
-    ///   включает, оба в `PathShowDrv::ctor` `0x5C0190`), теряет гекс на шаг ([ДИЗ] слот 2
-    ///   `0x5C0300`: `0x5C032D` перезаполняет, `0x5C033D` включает), гаснет с концом ходьбы ([ДИЗ]
-    ///   dtor `0x5C0271`, слот 1 `0x5C0379`). ⛔ Маршрута до гекса под КУРСОРОМ движок не строит
-    ///   вовсе (класс из одного места, `sub_5AD870` под `test bl,0x10`, фабрика кончается
-    ///   `MoveActivity::ctor`, обработчика мыши нет). Предпросмотр по наведению — отладочная опция
-    ///   [`GridOverlay::path_preview`] (по умолчанию ВЫКЛ): маршрут до [`Self::cursor_target_hex`] в зоне,
-    ///   иначе до ДАЛЬНЕЙШЕГО достижимого гекса (ничьи — к наименьшему индексу); идущая ходьба
-    ///   побеждает;
-    /// * `front`/`joint` — [`AnchoredOverlay::front`]/[`AnchoredOverlay::joint`] (цепочка
-    ///   `sub_5C1E80` → `sub_55C270` → `sub_55D3B0` → `sub_55A080`, почему кэш по якорю — в доке
-    ///   [`AnchoredOverlay`]); `land` всегда пуст. Волновые запросы получают
-    ///   [`Self::occupancy_by_hex`]: поставленное тело блокирует флуд.
-    /// Когда `front` перестраивается: подсветка дальности — слой `1` оригинала (`sub_5478C0(1,
-    /// …)`), публикуют его ровно две функции: `sub_527060(entity)` (флуд `sub_55C270(…, 0, 3)`,
-    /// `push 1` в `0x5270ee` по байтам; Hex-Rays приписывает его `sub_546870` — артефакт, см.
-    /// [`crate::logic::path::PassField::border`]) — вызывающие `sub_572720`/`sub_572760` (выбор),
-    /// `sub_5731D0`/`sub_573240`/`sub_5732F0` (`Switch2Run`/`Sit`/`Stand`); и `sub_5C1E80` — из
-    /// одного места `sub_5C27D0`, на ветке, отцепившей ЗАВЕРШЁННУЮ активность при пустом списке
-    /// (`if (**this == *this) sub_5C1E80();`). То есть при выборе, смене походки/стойки и когда
-    /// очередь ОПУСТЕЛА (конец ходьбы), не на каждый гекс; во время ходьбы сжимается слой `0` —
-    /// линия ПУТИ (`PathShowDrv` `sub_5C0300` снимает точку на шаг).
-    /// Порт так же: кэш по гексу якоря, сброс — `Self::try_select`, `Self::set_gait`,
-    /// `Self::advance_active_movement` по прибытии, плюс [`Self::refresh_combat_mode`] (вне боя
-    /// дальность неограничена); закреплено `tests/logic_movement.rs`
-    /// `the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking`. Слой `1` публикуют
-    /// ровно две функции — ИЗМЕРЕНО: слот — первый стековый аргумент `sub_5478C0`, все шесть мест
-    /// вызова дизассемблированы (`push <slot>` перед `call sub_546870`):
-    /// ```text
-    /// sub_5C0190  slot 0 (path)     sub_527060  slot 1 (FRONT)
-    /// sub_5C0300  slot 0 (path)     sub_5C1E80  slot 1 (FRONT)
-    /// sub_526E50  slot 2 (joint)    sub_526FB0  slot 3 (land)
-    /// ```
-    /// Это подтверждает, что `PathShowDrv` (`sub_5C0300`) трогает слой `0`, и нумерацию
-    /// `SLOT_PATH`/`SLOT_FRONT`/`SLOT_JOINT`/`SLOT_LAND` в `grid_pass`; остальное (КТО зовёт
-    /// `sub_527060`, ветка `sub_5C27D0`, снятие точки за шаг) — только Hex-Rays.
+    /// [`GridOverlay::anchored`]. Зовётся без [`Self::render`]/`KeyG`. Сборка слоёв — [`GridOverlay::layers`];
+    /// здесь только входы, которые знает одна сцена (форма, идущий маршрут, якорь, гекс под курсором).
     #[must_use]
     pub fn grid_overlay_layers(&mut self) -> GridOverlayLayers {
-        let Some(grid) = self.world.grid.as_ref() else {
-            return GridOverlayLayers::default();
-        };
-        // ⛔ `path` и `front` — функции курсора и выбора ИГРОКА, а во время хода компьютера текущая форма не игровая, а `HMForm`: `HMForm::on_enter` (`sub_5502B0`) открывает экран `8` тем же открывателем, что отбирает ввод камеры (`sub_522510(0)`), и механизм этих слоёв выключается у источника.
-        // Следствие видел живой прогон: когда мир стал просвечивать сквозь наблюдаемый ход врага, предпросмотр маршрута игрока всё ещё гонялся за мышью поверх него.
-        // ⚠️ `joint` с ними НЕ гейтится — измерено: слой 2 включается на входе в уровень (`sub_50E610`/`sub_50EC10`) и ни одно из десяти мест вызова `sub_547BB0` его не выключает, зоны выхода горят и на ходу компьютера.
-        if self.ui.forms.current() != crate::logic::hidden_movement_screen::Form::Game {
-            return GridOverlayLayers {
-                joint: Self::joint_hexes(grid),
-                ..GridOverlayLayers::default()
-            };
-        }
-        // Слой `PathShowDrv`, построенный ДО гейта якоря намеренно: у оригинала серый маршрут принадлежит АКТИВНОСТИ, а не выбору ([ДИЗ] `recon-path-preview.md` §3 — от выбора зависят только `front` (`sub_527060`/`sub_52C620`) и `land` (`sub_526FB0`/`sub_52C600`)).
-        // Тело, идущее дальше со сброшенным выбором, сохраняет маршрут зажжённым, как там, а не теряет его из-за раннего возврата.
-        let walking_path: Vec<[f32; 3]> = self
-            .moving_route_hexes()
-            .into_iter()
-            .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
-            .collect();
-        // У ВЫДЕЛЕННОГО СИДЯЩЕГО нет диапазона ходьбы — его «фронт» это круг клеток высадки вокруг НОСИТЕЛЯ ([`crate::logic::carrier::drop_cells`], тот же список, что выбирает клетку клика [`Self::alight_at_cursor`]): «вокруг машины с выделенным персонажем должен быть круг активных точек, куда он может высадиться» (просьба владельца).
-        // Волна от собственной клетки сидящего не строится вовсе: его клетка — точка посадки, давно не его. Поведение оригинала для этого случая не разведано — ОТСТУПЛЕНИЕ.
-        if let Some(selected) = self
-            .world
-            .selected
-            .filter(|&index| self.carrier_of(index).is_some())
-        {
-            let Some(carrier) = self.carrier_of(selected) else {
-                return GridOverlayLayers::default();
-            };
-            let Some(placement) = self.try_body(carrier) else {
-                return GridOverlayLayers::default();
-            };
-            let occupied: Vec<bool> = self
-                .occupancy_by_hex()
-                .iter()
-                .map(Option::is_some)
-                .collect();
-            let landing =
-                carrier::drop_cells(grid, &occupied, placement.hex, placement.footprint_rings)
-                    .into_iter()
-                    .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
-                    .collect();
-            // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёную зону) оригинал рисует ТОЛЬКО в бою — `v3 = sub_5C3800(); if (v3 == 0 && слой включён) рисовать`. Это СЛОТ на отрисовке, не на содержимом, поэтому круг высадки гейтится тем же условием: вне боя слой погашен ЦЕЛИКОМ, какого бы содержимого ни нёс.
-            let front = if self.overlay.marks_wave_front && self.world.combat.current {
-                landing
-            } else {
-                Vec::new()
-            };
-            return GridOverlayLayers {
-                path: if self.overlay.marks_path {
-                    walking_path
-                } else {
-                    Vec::new()
-                },
-                front,
-                joint: Self::joint_hexes(grid),
-                land: Vec::new(),
-            };
-        }
-        let Some(sealed) = self.world.sealed_grid.as_ref() else {
-            return GridOverlayLayers::default();
-        };
-        let Some(anchor_hex) = self.overlay_anchor_hex() else {
-            return GridOverlayLayers {
-                // Тот же гейт `sub_522910` index-0, что у полного пути ниже.
-                path: if self.overlay.marks_path {
-                    walking_path
-                } else {
-                    Vec::new()
-                },
-                joint: Self::joint_hexes(grid),
-                ..GridOverlayLayers::default()
-            };
-        };
-
-        // Кэш устарел, когда якорь СДВИНУЛСЯ, и иначе только когда его явно сбросили — полный набор событий, на которых оригинал перестраивает подсветку, и какие `self.overlay.anchored = None` их воспроизводят, в доке метода. Намеренно НЕ ключуется живым лимитом: так было, и это гоняло весь флуд `PassField::compute` на каждый пройденный гекс
-        // ПЛЮС рисовало каждый флуд от УСТАРЕВШЕГО гекса тела (`placement.hex` пишется лишь по прибытии). Замер на `radar`, одна ходьба в 643 тика с вызовом метода на тик: 87.2 мс при ключе по лимиту против 15.1 мс при ключе по одному якорю.
-        let stale = match self.overlay.anchored.as_ref() {
-            None => true,
-            Some(cached) => cached.anchor != anchor_hex,
-        };
-        if stale {
-            let occupancy = self.occupancy_by_hex();
-            let field = PassField::compute(sealed, anchor_hex, occupant_lookup(&occupancy));
-            // Какое тело занимает гекс якоря — решается ОДИН раз здесь (переиспользуя `occupancy`, уже построенный для `occupant_lookup`) и кэшируется в `AnchoredOverlay`: настоящий лимит `MP / mp_per_hex` ниже И быстрый путь `Self::overlay_anchor_movement` читают одно разрешение, промах кэша платит одно выделение `occupancy_by_hex`, не два-три (`AnchoredOverlay::anchor_index`).
-            let anchor_index = occupancy
-                .get(anchor_hex)
-                .copied()
-                .flatten()
-                .and_then(|index| usize::try_from(index).ok())
-                // Границей номера была длина списка, а у списка с дырами её нет — спрашивается наличие записи.
-                .filter(|&number| self.try_body(number).is_some());
-            self.overlay.anchored = Some(AnchoredOverlay {
-                anchor: anchor_hex,
-                field,
-                front: Vec::new(),
-                joint: Vec::new(),
-                anchor_index,
-            });
-            // Читается ПОСЛЕ того, как запись кэша с индексом на месте, чтобы ответил быстрый путь.
-            let budget_hexes = self.overlay_anchor_budget_hexes();
-            let front = self
-                .overlay
-                .anchored
-                .as_ref()
-                .map(|anchored| {
-                    anchored
-                        .field
-                        .border(sealed, budget_hexes, occupant_lookup(&occupancy))
-                })
-                .unwrap_or_default()
-                .into_iter()
-                .map(|index| grid.hexes[index].center)
-                .collect();
-            let joint = Self::joint_hexes(grid);
-            if let Some(anchored) = self.overlay.anchored.as_mut() {
-                anchored.front = front;
-                anchored.joint = joint;
-            }
-        }
-        // Без `unwrap` по построению: ветка выше только что поставила значение, если его не было или оно устарело, — здесь всегда `Some`.
-        let Some(anchored) = self.overlay.anchored.as_ref() else {
-            debug_assert!(false, "anchored_overlay must be Some right after being set");
-            return GridOverlayLayers::default();
-        };
-
-        // Идущая ходьба владеет слоем 0 целиком; собственный предпросмотр порта по наведению заполняет его, лишь когда нечего показывать и опция просит ([`GridOverlay::path_preview`]).
-        let path: Vec<[f32; 3]> = if !walking_path.is_empty() || !self.overlay.path_preview {
-            walking_path
-        } else {
-            let cursor_target = self
-                .cursor_target_hex()
-                .filter(|&hex| anchored.field.distance(hex).is_some());
-            let target = cursor_target.or_else(|| {
-                // Обходится, только если курсор на вопрос ещё не ответил: раньше за это платили безусловно.
-                (0..grid.hexes.len())
-                    .filter_map(|index| {
-                        anchored
-                            .field
-                            .distance(index)
-                            .map(|distance| (distance, index))
-                    })
-                    .max_by_key(|&(distance, index)| (distance, Reverse(index)))
-                    .map(|(_, index)| index)
-            });
-            target
-                .and_then(|target| anchored.field.path_to(sealed, target))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|index| grid.hexes[index].center)
-                .collect()
-        };
-
-        // ≙ `sub_522910` индексы 0 и 1: единственные два слоя, которые конфиг может заглушить; `joint` (2) и `land` (3) форсируются включёнными до чтения конфига.
-        // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёная зона досягаемости) оригинал рисует ТОЛЬКО в бою — четвёртая, последняя отрисовка стоит за `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, то есть «в бою И слой включён». `sub_5C3800() != 0` = ВНЕ боя (`cmp byte [ecx+0x10], al; sete al`, [`CombatMode::current`]);
-        // прежний «порт рисует front всегда» расходился с оригиналом именно здесь (флаг считали непрочитанным, он прочитан). Гейт на содержимом, не в пассе: [`GridPass`] остаётся чистым растеризатором, вызывающий просто не отдаёт ему гексы — тот же шов, которым `sub_547BB0` гасит слой у оригинала.
-        GridOverlayLayers {
-            path: if self.overlay.marks_path {
-                path
+        let game_form = self.ui.forms.current() == crate::logic::hidden_movement_screen::Form::Game;
+        let inputs = OverlayInputs {
+            game_form,
+            walking_route: if game_form {
+                self.moving_route_hexes()
             } else {
                 Vec::new()
             },
-            front: if self.overlay.marks_wave_front && self.world.combat.current {
-                anchored.front.clone()
+            anchor_hex: if game_form {
+                self.overlay_anchor_hex()
             } else {
-                Vec::new()
+                None
             },
-            joint: anchored.joint.clone(),
-            land: Vec::new(),
-        }
+            cursor_hex: self.cursor_target_hex(),
+        };
+        self.overlay.layers(&self.world, &inputs)
     }
 
     /// ЦЕНА ОД (или нехватка) маршрута, который сейчас предпросматривает слой `path` [`Self::grid_overlay_layers`] — `logic::movepoints::route_cost`, по снимку [`Self::overlay_anchor_movement`] (`mp_per_hex`/`turn_start_mp`/`overloaded`) и числу шагов ЗАКЭШИРОВАННОГО [`PassField`] до [`Self::cursor_target_hex`] (то же поле, по которому `path` спускается, не пересчитывается).
@@ -298,11 +95,10 @@ impl GameScene {
     pub fn cursor_route_cost(&self) -> Option<i32> {
         let current_mp = self.overlay_anchor_current_mp().unwrap_or(0);
         let movement = self.overlay_anchor_movement()?;
-        let anchored = self.overlay.anchored.as_ref()?;
         let target = self
             .cursor_target_hex()
-            .filter(|&hex| anchored.field.distance(hex).is_some())?;
-        let hexes = anchored.field.distance(target)?;
+            .filter(|&hex| self.overlay.route_hexes(hex).is_some())?;
+        let hexes = self.overlay.route_hexes(target)?;
         Some(movepoints::route_cost(
             hexes,
             movement.mp_per_hex,
@@ -311,6 +107,18 @@ impl GameScene {
             movement.overloaded,
         ))
     }
+}
+
+/// Что сцена сообщает [`GridOverlay::layers`]: то, что живёт вне [`World`] (форма экрана, идущая ходьба, курсор) или считается от отряда.
+pub(in crate::level::scene) struct OverlayInputs {
+    /// Текущая форма — игровая (не `HMForm` хода компьютера).
+    pub(in crate::level::scene) game_form: bool,
+    /// Гексы маршрута идущих тел ([`GameScene::moving_route_hexes`]); пуст вне игровой формы.
+    pub(in crate::level::scene) walking_route: Vec<usize>,
+    /// Гекс якоря оверлея ([`GameScene::overlay_anchor_hex`]); `None` вне игровой формы.
+    pub(in crate::level::scene) anchor_hex: Option<usize>,
+    /// Гекс под курсором ([`GameScene::cursor_target_hex`]).
+    pub(in crate::level::scene) cursor_hex: Option<usize>,
 }
 
 /// Ключ кэша [`GridOverlay::cache`]: пересчёт [`GameScene::grid_overlay_layers`] (волна по всей сетке) нужен, лишь когда реально меняется один из входов, а не на каждый вызов render при видимом оверлее. Именованная структура с запасом на рост, а не голый `Option<usize>`.

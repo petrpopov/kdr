@@ -45,3 +45,87 @@ pub(in crate::level::scene) struct TurnState {
     /// Последний залогированный прогресс хода ИИ (печать только при изменении). Частное `sub_557040` оригинал рисует прогресс-баром `HMForm`; у порта номер идёт в лог ([`GameScene::pump_turn_ring`]).
     pub(in crate::level::scene) last_progress_logged: f32,
 }
+
+impl TurnState {
+    /// Маска скрытого движения на начало хода стороны `started`: пустая на ходу игрока, `BASE_MASK | checkboxes` на ходу компьютера ([`Self::camera_mask`]).
+    pub(in crate::level::scene) fn set_camera_mask_for(&mut self, started: turn::Side) {
+        self.camera_mask = if started == turn::Side::Player {
+            hidden_movement::CameraMask::for_player_turn()
+        } else {
+            hidden_movement::CameraMask::for_computer_turn(self.hidden_movement_checkboxes)
+        };
+    }
+
+    /// Сторона, чей сейчас ход ([`Self::ring`]); `None` до sentinel-кадра драйвера и для кода стороны, которого нет в [`turn::Side`].
+    #[must_use]
+    pub(in crate::level::scene) fn current_side(&self) -> Option<turn::Side> {
+        self.ring
+            .current_side_code()
+            .and_then(turn::Side::from_code)
+    }
+
+    /// Ставит пятёрку итератора обхода хода игрока на первую запись `(любой вид, команда игрока, где угодно)` ([`Self::player_walk`]).
+    pub(in crate::level::scene) fn begin_player_walk(
+        &mut self,
+        entities: &registry::Registry<Body>,
+    ) {
+        self.player_walk = entities.begin(
+            registry::ANY_KIND,
+            u32::from(registry::TEAM_PLAYER_SQUAD),
+            registry::ANY_PLACE,
+        );
+    }
+
+    /// Целевой курс отрезка `leg` обзорного разворота тела `body` и учёт исходного курса в [`Self::sweep_origin`]; `current` — живой курс тела в радианах, `None` — тела нет (тогда запись исходного курса снимается и ответ `None`).
+    /// Исходный курс снимается на отрезке `0` и хранится до последнего: отрезки `1` и `2` меряются от того, где тело НАЧАЛО, не от живого.
+    pub(in crate::level::scene) fn sweep_leg_target(
+        &mut self,
+        body: usize,
+        leg: u32,
+        current: Option<f32>,
+    ) -> Option<f32> {
+        let Some(current) = current else {
+            self.sweep_origin.remove(&body);
+            return None;
+        };
+        let origin = if leg == 0 {
+            self.sweep_origin.insert(body, current);
+            current
+        } else {
+            // Нет исходного курса — разворот начался до того, как тело отслеживалось (перезагрузка, узел восстановлен посреди): откат на текущий, а не отказ.
+            *self.sweep_origin.entry(body).or_insert(current)
+        };
+        let target_facing = match leg {
+            0 => activity::normalize_angle(origin + activity::SWEEP_FIRST_LEG),
+            1 => activity::normalize_angle(origin + activity::SWEEP_SECOND_LEG),
+            _ => activity::normalize_angle(origin),
+        };
+        if leg >= 2 {
+            // Последний отрезок: после него исходный курс никто не читает.
+            self.sweep_origin.remove(&body);
+        }
+        Some(target_facing)
+    }
+
+    /// Доля завершения хода ИИ — частное `sub_557040`, которое оригинал рисует прогресс-баром (`HMForm`). Оверлея поверх 3D-кадра у порта нет (`GameScene` реализует `GpuScene`, `render` возвращает GPU-кадр и игнорирует `TextRenderer`;
+    /// наложение текста на `GpuFrame` — задача РЕНДЕРЕРА), поэтому идёт в лог. Печатается при реальном изменении на десятую, не покадрово: ход компьютера — сотни кадров.
+    pub(in crate::level::scene) fn log_progress(&mut self, level_name: &str) {
+        let Some(progress) = self.ring.current_progress() else {
+            return;
+        };
+        if self.ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE) {
+            return;
+        }
+        let step = (progress * 10.0).floor() / 10.0;
+        if (step - self.last_progress_logged).abs() < f32::EPSILON {
+            return;
+        }
+        self.last_progress_logged = step;
+        eprintln!(
+            "kdr level {}: AI turn {:.0}% played out (side code {:?})",
+            level_name,
+            progress * 100.0,
+            self.ring.current_side_code(),
+        );
+    }
+}
