@@ -15,7 +15,7 @@ fn item_common(sys_name: &str) -> ItemCommon {
     }
 }
 
-/// Every damage-carrying column of a weapon row, and NOTHING else the shot reads.
+/// Каждая колонка строки оружия, несущая урон, и НИЧЕГО больше, что читает выстрел.
 fn weapon_row(
     basic_damage: i32,
     basic_damage_type: DamageType,
@@ -76,13 +76,12 @@ fn ammo_row(
     }
 }
 
-/// No armour, no distance -- the block runs on the raw table numbers.
+/// Ни брони, ни дистанции: блок идёт на сырых числах таблицы.
 fn block(slots: [DamageSlot; 3], resistances: Resistances) -> BlockOutcome {
     apply_block(slots, None, HitZone::Body, false, 0.0, 0.0, resistances)
 }
 
-/// The three slots, each from its own pair of columns -- `sub_5BA9C0`. Every number and type is
-/// distinct, so a mutation that swaps two slots or reads the wrong column fails.
+/// Три слота, каждый из своей пары колонок: `sub_5BA9C0`. Каждое число и тип различны, так что мутант, меняющий два слота или читающий не ту колонку, падает.
 #[test]
 fn a_shot_builds_three_slots_and_only_the_base_one_is_a_sum() {
     let w = weapon_row(6, DamageType::Energy, 10, DamageType::Shock);
@@ -110,13 +109,11 @@ fn a_shot_builds_three_slots_and_only_the_base_one_is_a_sum() {
             damage_type: DamageType::Flame
         }
     );
-    // The rejected reading, and the one that had this port dealing no damage at all: the base
-    // slot's type is the CARTRIDGE's, never the weapon's.
+    // Отвергнутое чтение, из-за которого порт не наносил урона вовсе: тип базового слота — патрона, никогда не оружия.
     assert_ne!(slots[0].damage_type, w.basic_damage_type);
 }
 
-/// A weapon whose own `basic_damage_type` is `none` -- 22 of the 49 shipped rows, `k16` among
-/// them -- still deals its cartridge's damage. This is the exact defect the three slots fixed.
+/// Оружие с собственным `basic_damage_type` `none` (22 из 49 поставляемых строк, среди них `k16`) всё равно наносит урон своего патрона. Это ровно тот дефект, что исправили три слота.
 #[test]
 fn a_weapon_typed_none_still_deals_its_cartridges_damage() {
     let w = weapon_row(0, DamageType::None, 0, DamageType::None);
@@ -130,7 +127,7 @@ fn a_weapon_typed_none_still_deals_its_cartridges_damage() {
     assert_ne!(out.health_lost, 0, "the whole point of the fix");
 }
 
-/// With no cartridge the base slot keeps the weapon's amount but has no type, so it is skipped.
+/// Без патрона базовый слот держит величину оружия, но типа не имеет, и потому пропускается.
 #[test]
 fn without_a_cartridge_the_base_slot_has_no_type_and_deals_nothing() {
     let w = weapon_row(30, DamageType::Strike, 0, DamageType::None);
@@ -144,8 +141,7 @@ fn without_a_cartridge_the_base_slot_has_no_type_and_deals_nothing() {
     assert_eq!(block(slots, Resistances::default()).health_lost, 0);
 }
 
-/// The skip test is `amount != 0 && type != 0`, both halves, and `Unknown` counts as type zero
-/// because the original's parser clamps anything unlisted to `0`.
+/// Пропуск проверяется как `amount != 0 && type != 0`, обе половины, и `Unknown` считается типом ноль, потому что парсер оригинала зажимает всё не из списка в `0`.
 #[test]
 fn a_slot_is_skipped_on_a_zero_amount_or_a_zero_type() {
     assert!(DamageSlot {
@@ -168,8 +164,7 @@ fn a_slot_is_skipped_on_a_zero_amount_or_a_zero_type() {
         damage_type: DamageType::Strike
     }
     .is_skipped());
-    // Negative amounts are not zero, so they are NOT skipped -- `sub_584750` cannot produce one
-    // (it clamps at zero), but the test pins the comparison as `!= 0` rather than `<= 0`.
+    // Отрицательные величины не ноль, поэтому НЕ пропускаются: `sub_584750` отрицательной дать не может (зажимает в ноль), но тест закрепляет сравнение как `!= 0`, а не `<= 0`.
     assert!(!DamageSlot {
         amount: -5,
         damage_type: DamageType::Strike
@@ -177,8 +172,7 @@ fn a_slot_is_skipped_on_a_zero_amount_or_a_zero_type() {
     .is_skipped());
 }
 
-/// The skip test runs AFTER armour and falloff, not on the table number: a slot scaled down to
-/// zero is skipped even though its column says 10.
+/// Пропуск проверяется ПОСЛЕ брони и затухания, а не на числе таблицы: слот, уменьшенный до нуля, пропускается, хотя колонка говорит 10.
 #[test]
 fn a_slot_scaled_to_zero_by_range_is_skipped() {
     let slots = [
@@ -195,7 +189,7 @@ fn a_slot_scaled_to_zero_by_range_is_skipped() {
             damage_type: DamageType::None,
         },
     ];
-    // 10 - 200 * 10 / 10 = -190, clamped to 0.
+    // 10 - 200 * 10 / 10 = -190, зажато в 0.
     let out = apply_block(
         slots,
         None,
@@ -211,8 +205,7 @@ fn a_slot_scaled_to_zero_by_range_is_skipped() {
     assert_eq!(out.total, 0);
 }
 
-/// Only the physical flavours reach the block total -- `sub_5844B0` returns zero for the other
-/// three even when they do damage. Exhaustive, so a mutation that adds one more flavour fails.
+/// В итог блока доходят только физические виды: `sub_5844B0` возвращает ноль для остальных трёх, даже когда они наносят урон. Исчерпывающе, чтобы мутант, добавляющий ещё один вид, упал.
 #[test]
 fn only_strike_energy_and_explosive_reach_the_block_total() {
     for flavour in [
@@ -233,8 +226,7 @@ fn only_strike_energy_and_explosive_reach_the_block_total() {
     }
 }
 
-/// The asymmetry that is the whole point of `apply_block`: the SAME flame amount is unresisted
-/// in slot 1 and resisted in slot 3, and slot 1's points reach the total while slot 3's do not.
+/// Асимметрия, ради которой `apply_block` и есть: ТОТ ЖЕ flame-урон не сопротивляется в слоте 1 и сопротивляется в слоте 3, и очки слота 1 доходят до итога, а слота 3 нет.
 #[test]
 fn the_base_slot_bypasses_resistance_while_the_additional_slots_do_not() {
     let resistances = Resistances {
@@ -276,14 +268,12 @@ fn the_base_slot_bypasses_resistance_while_the_additional_slots_do_not() {
     let third = block(in_third, resistances);
     assert_eq!(third.health_lost, 50, "slot 3 is resisted");
     assert_eq!(third.total, 0, "flame never reaches the total");
-    // The rejected symmetric reading: the two slots must NOT agree.
+    // Отвергнутое симметричное чтение: два слота НЕ должны совпасть.
     assert_ne!(base.health_lost, third.health_lost);
     assert_ne!(base.total, third.total);
 }
 
-/// A whole realistic block: `mag31` with a shock cartridge -- strike base, shock from the
-/// weapon, flame from the ammunition. Every pool is hit differently and the total counts only
-/// the base.
+/// Целый реалистичный блок: `mag31` с shock-патроном: ударная база, shock от оружия, flame от боеприпаса. Каждый пул бьётся по-своему, и итог считает только базу.
 #[test]
 fn a_three_flavour_block_splits_between_the_pools() {
     let w = weapon_row(6, DamageType::None, 10, DamageType::Shock);
@@ -295,10 +285,10 @@ fn a_three_flavour_block_splits_between_the_pools() {
     };
     let out = block(shot_slots(&w, Some(&a)), resistances);
 
-    // Slot 1: 6 + 15 = 21 strike, straight off the pool.
+    // Слот 1: 6 + 15 = 21 strike, прямо из пула.
     assert_eq!(out.slots[0].outcome, DamageOutcome::Health(21));
     assert_eq!(out.slots[0].counted, 21);
-    // Slot 2: 10 shock at 50 resistance goes to a pool this port does not model.
+    // Слот 2: 10 shock при сопротивлении 50 уходит в пул, которого порт не моделирует.
     assert_eq!(
         out.slots[1].outcome,
         DamageOutcome::UnmodelledPool {
@@ -307,20 +297,19 @@ fn a_three_flavour_block_splits_between_the_pools() {
         }
     );
     assert_eq!(out.slots[1].counted, 0);
-    // Slot 3: 20 flame at 25 resistance reaches HP.
+    // Слот 3: 20 flame при сопротивлении 25 доходит до HP.
     assert_eq!(out.slots[2].outcome, DamageOutcome::Health(15));
     assert_eq!(out.slots[2].counted, 0);
 
-    // HP loses the base plus the flame, and nothing of the shock.
+    // HP теряет базу плюс flame и ничего от shock.
     assert_eq!(out.health_lost, 36);
     assert_ne!(out.health_lost, 41, "the shock must not reach HP");
-    // The total is the base alone -- so this 36-point hit plays the LIGHT reaction.
+    // Итог — одна база, поэтому это попадание в 36 очков играет ЛЁГКУЮ реакцию.
     assert_eq!(out.total, 21);
     assert_eq!(hit_reaction(out.total), HitReaction::Light);
 }
 
-/// Two physical slots DO add up in the total, which is what makes the tear-apart threshold
-/// reachable at all from a single shot.
+/// Два физических слота СКЛАДЫВАЮТСЯ в итоге: именно это делает порог разрыва достижимым одним выстрелом.
 #[test]
 fn physical_slots_add_up_in_the_total() {
     let slots = [
@@ -343,7 +332,7 @@ fn physical_slots_add_up_in_the_total() {
     assert_eq!(hit_reaction(out.total), HitReaction::Heavy);
 }
 
-/// A `type=strike` suit -- the flavour 9 of the 13 shipped rows spell.
+/// Костюм `type=strike`: вид, который пишут 9 из 13 поставляемых строк.
 fn armor(body: f32, legs: f32, hands: f32, head: f32, rear_amplify: f32) -> ArmorInfo {
     armor_typed("strike", body, legs, hands, head, rear_amplify)
 }
@@ -382,8 +371,7 @@ fn armor_typed(
     }
 }
 
-/// The four zones read four different columns -- a mutation that collapses two of them onto one
-/// field is caught here.
+/// Четыре зоны читают четыре разные колонки: мутант, сводящий две в одно поле, ловится здесь.
 #[test]
 fn each_zone_reads_its_own_column() {
     let a = armor(1.0, 0.9, 0.8, 1.5, 2.0);
@@ -393,8 +381,7 @@ fn each_zone_reads_its_own_column() {
     assert_eq!(HitZone::Head.multiplier(&a), 1.5);
 }
 
-/// `rear_amplify` multiplies the zone value, and only when the shot came from behind. On a
-/// slot the armour IS for, so the type gate is out of the way.
+/// `rear_amplify` умножает значение зоны и только когда выстрел пришёл сзади. На слоте, для которого броня ЕСТЬ, ворота типа не мешают.
 #[test]
 fn a_shot_from_behind_multiplies_by_rear_amplify() {
     let a = armor(1.0, 0.9, 0.8, 1.5, 2.0);
@@ -412,20 +399,16 @@ fn a_shot_from_behind_multiplies_by_rear_amplify() {
     );
 }
 
-// The type gate (`sub_537790`'s first `cmp`) and what `sub_584750` does with its zero.
+// Ворота типа (первый `cmp` `sub_537790`) и что `sub_584750` делает с его нулём.
 
-/// The shipped `armors.txt`, read straight off disk -- the same "skip when the corpus is not
-/// mounted" convention `logic/movement.rs`'s species tests use. The point of reading the real
-/// file is that the expected numbers then come from the game's own data rather than from this
-/// module's idea of it.
+/// Поставляемый `armors.txt`, прочитанный прямо с диска: та же конвенция «пропуск, когда корпус не смонтирован», что у тестов видов `logic/movement.rs`. Смысл чтения настоящего файла: ожидаемые числа берутся из данных игры, а не из представления модуля о них.
 fn shipped_armors() -> Option<Table> {
     let base = crate::test_support::paths::game_dir();
     let bytes = crate::shell::Assets::new(base).read_bytes("scripts/logic/armors.txt")?;
     Some(Table::parse("armors.txt", &bytes).expect("armors.txt must parse"))
 }
 
-/// One row of the real table, in this module's own shape. Only the columns the damage step
-/// reads are carried over; everything else is left at the fixture's neutral values.
+/// Одна строка настоящей таблицы в собственной форме модуля. Переносятся только колонки, которые читает шаг урона; остальное — нейтральные значения фикстуры.
 fn shipped_row(table: &Table, sys_name: &str) -> ArmorInfo {
     let row = table
         .rows()
@@ -448,11 +431,9 @@ fn shipped_row(table: &Table, sys_name: &str) -> ArmorInfo {
     )
 }
 
-/// The required real-data case: `nohomoto_sunset` is an `energy` suit, and against a `strike`
-/// slot `sub_537790` returns exactly `0.0` -- not its `body` column, not `1.0`.
+/// Обязательный случай на настоящих данных: `nohomoto_sunset` — костюм `energy`, и против слота `strike` `sub_537790` возвращает ровно `0.0`: не колонку `body`, не `1.0`.
 ///
-/// Both sides of the boundary are pinned off the SAME row, so the only difference between the
-/// two assertions is the slot's flavour.
+/// Обе стороны границы закреплены на ОДНОЙ строке, так что единственная разница между утверждениями — вид слота.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipped_energy_suit_returns_exactly_zero_against_a_strike_slot() {
@@ -468,14 +449,12 @@ fn a_shipped_energy_suit_returns_exactly_zero_against_a_strike_slot() {
     let matched = armour_multiplier(&sunset, HitZone::Body, false, DamageType::Energy);
     assert_eq!(mismatched, 0.0, "wrong flavour -- `fldz`");
     assert_eq!(matched, 0.2, "right flavour -- the body column");
-    // The rejected reading, and the one this port shipped until now: the zone column applies
-    // whatever the slot's flavour is.
+    // Отвергнутое чтение, с которым порт и шёл до сих пор: колонка зоны применяется какого бы вида ни был слот.
     assert_ne!(mismatched, matched);
     assert_ne!(mismatched, 0.2);
 }
 
-/// And the consequence, which is the opposite of what a `0.0` multiplier looks like: the slot
-/// takes FULL damage, because `sub_584750` keeps its `1.0` when the call returns zero.
+/// И следствие, обратное тому, как выглядит множитель `0.0`: слот получает ПОЛНЫЙ урон, потому что `sub_584750` держит свою `1.0`, когда вызов вернул ноль.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipped_energy_suit_leaves_a_strike_slot_at_full_damage() {
@@ -495,8 +474,7 @@ fn a_shipped_energy_suit_leaves_a_strike_slot_at_full_damage() {
         0.0,
     );
     assert_eq!(through, 100.0, "wrong-flavour armour scales by 1.0");
-    // The two readings this must NOT be: `0.0` (taking the multiplier literally) and `20.0`
-    // (applying the column regardless of type).
+    // Два чтения, которых тут быть НЕ должно: `0.0` (множитель буквально) и `20.0` (колонка применена независимо от типа).
     assert_ne!(through, 0.0);
     assert_ne!(through, 20.0);
 
@@ -512,9 +490,7 @@ fn a_shipped_energy_suit_leaves_a_strike_slot_at_full_damage() {
     assert_eq!(energy, 20.0, "the flavour it IS for is cut to a fifth");
 }
 
-/// The practical weight of the finding, measured on the shipped table rather than argued: NO
-/// row spells any of the other four flavours, so a `shock`, `electric`, `explosive` or `flame`
-/// slot meets nothing in the game that reduces it.
+/// Практический вес находки, измеренный на поставляемой таблице, а не доказанный рассуждением: НИ ОДНА строка не пишет остальные четыре вида, так что слот `shock`, `electric`, `explosive` или `flame` не встречает в игре ничего, что его уменьшает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn no_shipped_row_protects_against_anything_but_strike_or_energy() {
@@ -556,8 +532,7 @@ fn no_shipped_row_protects_against_anything_but_strike_or_energy() {
     assert_eq!((strike, energy), (9, 4), "the shipped flavour split");
 }
 
-/// The gate is checked BEFORE the zone switch and before `rear_amplify`, so a mismatch is zero
-/// on every zone and from either side -- `rear_amplify` cannot revive it.
+/// Ворота проверяются ДО переключателя зон и до `rear_amplify`, так что несовпадение даёт ноль в каждой зоне и с любой стороны: `rear_amplify` его не оживит.
 #[test]
 fn the_type_gate_runs_ahead_of_the_zone_and_of_rear_amplify() {
     let energy_suit = armor_typed("energy", 0.5, 0.6, 0.7, 0.8, 3.0);
@@ -570,18 +545,14 @@ fn the_type_gate_runs_ahead_of_the_zone_and_of_rear_amplify() {
             );
         }
     }
-    // The same suit on its own flavour still reads its columns and still amplifies from
-    // behind, so the zero above is the type gate and not a broken lookup.
+    // Тот же костюм на своём виде всё ещё читает колонки и усиливает сзади, так что ноль выше — ворота типа, а не сломанный поиск.
     assert_eq!(
         armour_multiplier(&energy_suit, HitZone::Head, true, DamageType::Energy),
         2.4
     );
 }
 
-/// `sub_584750` guards on the RETURNED PRODUCT, not on the type comparison: an armour row whose
-/// column is literally `0.0` is discarded the same way and lets the whole hit through. No
-/// shipped row can reach this (the smallest number in those columns is `0.2`), but a data
-/// overlay could, and the guard is reproduced rather than reasoned away.
+/// `sub_584750` проверяет ВОЗВРАЩЁННОЕ ПРОИЗВЕДЕНИЕ, а не сравнение типов: строка брони с колонкой ровно `0.0` отбрасывается так же и пропускает весь удар. Ни одна поставляемая строка сюда не попадает (наименьшее число в этих колонках `0.2`), но оверлей данных мог бы, и защита воспроизведена, а не отрицана рассуждением.
 #[test]
 fn a_zero_column_is_discarded_exactly_like_a_wrong_flavour() {
     let perfect = armor(0.0, 1.0, 1.0, 1.0, 1.0);
@@ -600,7 +571,7 @@ fn a_zero_column_is_discarded_exactly_like_a_wrong_flavour() {
     );
     assert_eq!(through, 100.0, "a 0.0 factor never multiplies");
     assert_ne!(through, 0.0, "the reading that would make the suit perfect");
-    // A `rear_amplify` of zero does the same thing to a row that otherwise protects.
+    // `rear_amplify` ноль делает то же со строкой, что иначе защищает.
     let no_rear = armor(0.5, 0.5, 0.5, 0.5, 0.0);
     assert_eq!(
         armour_multiplier(&no_rear, HitZone::Body, true, DamageType::Strike),
@@ -612,8 +583,7 @@ fn a_zero_column_is_discarded_exactly_like_a_wrong_flavour() {
     );
 }
 
-/// Both loaders fold an unlisted spelling onto `none`'s `0`, so an armour typed with a word the
-/// original's ladder does not list protects against a `none` slot and nothing else.
+/// Оба загрузчика сворачивают невыписанное написание на `0` у `none`, поэтому броня с типом, которого нет в лестнице оригинала, защищает от слота `none` и ни от чего больше.
 #[test]
 fn an_unlisted_armour_spelling_compares_equal_to_none() {
     let odd = armor_typed("plasma", 0.5, 0.5, 0.5, 0.5, 1.0);
@@ -629,7 +599,7 @@ fn an_unlisted_armour_spelling_compares_equal_to_none() {
         armour_multiplier(&odd, HitZone::Body, false, DamageType::Strike),
         0.0
     );
-    // And a `none` suit is the same thing spelled the listed way.
+    // И костюм `none` — то же самое, записанное по-списочному.
     let none = armor_typed("none", 0.5, 0.5, 0.5, 0.5, 1.0);
     assert_eq!(
         armour_multiplier(&none, HitZone::Body, false, DamageType::Unknown),
@@ -637,9 +607,7 @@ fn an_unlisted_armour_spelling_compares_equal_to_none() {
     );
 }
 
-/// The whole point, at block level: ONE shot, one suit, three slots of different flavours, and
-/// only the slot the suit is for gets cut. Every number here is exact, and the pre-fix numbers
-/// are pinned as the rejected reading.
+/// Главное на уровне блока: ОДИН выстрел, один костюм, три слота разных видов, и режется только слот, для которого костюм. Каждое число точное, а числа до исправления закреплены как отвергнутое чтение.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipped_energy_suit_cuts_only_the_energy_slot_of_a_three_slot_shot() {
@@ -681,19 +649,19 @@ fn a_shipped_energy_suit_cuts_only_the_energy_slot_of_a_three_slot_shot() {
     assert_eq!(out.health_lost, 100);
     assert_eq!(out.total, 70, "energy + strike; flame never counts");
     assert!(tears_the_body_apart(out.total, &shipped()));
-    // What the port produced while armour ignored the slot's type: every slot scaled by 0.2.
+    // Что порт давал, пока броня игнорировала тип слота: каждый слот уменьшался на 0.2.
     assert_ne!(out.health_lost, 36);
     assert_ne!(out.total, 30);
 }
 
-/// Falloff subtracts a TENTH of `distance * coefficient`, not the whole product.
+/// Затухание вычитает ДЕСЯТУЮ долю `distance * coefficient`, а не всё произведение.
 #[test]
 fn falloff_divides_the_distance_term_by_ten() {
     assert_eq!(after_falloff(100.0, 20.0, 5.0), 90.0);
     assert_eq!(after_falloff(100.0, 0.0, 5.0), 100.0);
 }
 
-/// The clamp floor is zero: a shot far enough out does no damage, it does not heal.
+/// Нижний зажим — ноль: достаточно далёкий выстрел не наносит урона, а не лечит.
 #[test]
 fn a_shot_beyond_its_range_clamps_to_zero_rather_than_going_negative() {
     let out = amount_after_armour_and_range(
@@ -708,8 +676,7 @@ fn a_shot_beyond_its_range_clamps_to_zero_rather_than_going_negative() {
     assert_eq!(out, 0.0);
 }
 
-/// Order check: armour scales the base BEFORE falloff subtracts, so halving the armour changes
-/// the result by less than the full falloff term would suggest if the order were reversed.
+/// Проверка порядка: броня масштабирует базу ДО того, как затухание вычитает, поэтому вдвое меньшая броня меняет результат меньше, чем намекал бы полный член затухания при обратном порядке.
 #[test]
 fn armour_scales_before_falloff_subtracts() {
     let half = armor(0.5, 0.5, 0.5, 0.5, 1.0);
@@ -722,32 +689,30 @@ fn armour_scales_before_falloff_subtracts() {
         20.0,
         5.0,
     );
-    // Correct order: 100*0.5 = 50, then 50 - 20*5/10 = 40.
+    // Верный порядок: 100*0.5 = 50, затем 50 - 20*5/10 = 40.
     assert_eq!(got, 40.0);
-    // The reversed order would be (100 - 10) * 0.5 = 45, which this must NOT produce.
+    // Обратный порядок дал бы (100 - 10) * 0.5 = 45, и этого быть НЕ должно.
     assert!((got - 45.0).abs() > 1.0);
 }
 
-/// Resistance is a percentage, truncated toward zero.
+/// Сопротивление — процент, усечённый к нулю.
 #[test]
 fn resistance_is_a_percentage_truncated_toward_zero() {
     assert_eq!(resisted(100.0, 0), 100);
     assert_eq!(resisted(100.0, 25), 75);
     assert_eq!(resisted(100.0, 100), 0);
-    // 33% off 10 is 6.7, which truncates to 6 rather than rounding to 7.
+    // 33% от 10 — 6.7, усечение к 6, а не округление к 7.
     assert_eq!(resisted(10.0, 33), 6);
 }
 
-/// The unclamped case the module doc is about: a resistance past 100 turns damage into healing.
-/// Pinned so a future "surely this should be clamped" edit has to argue with a test.
+/// Незажатый случай, о котором док модуля: сопротивление за 100 превращает урон в лечение. Закреплено, чтобы будущей правке «это же надо зажать» пришлось спорить с тестом.
 #[test]
 fn a_resistance_past_one_hundred_heals_instead_of_hurting() {
-    // motty's shipped electric_res of 100 plus electric_implant's +90.
+    // Поставляемое electric_res `motty` 100 плюс +90 `electric_implant`.
     assert_eq!(resisted(50.0, 190), -45);
 }
 
-/// Physical flavours never read a resistance at all -- they share the original's single
-/// unresisted branch.
+/// Физические виды сопротивления не читают вовсе: у них единственная несопротивляемая ветка оригинала.
 #[test]
 fn strike_energy_and_explosive_ignore_every_resistance() {
     let all_resistant = Resistances {
@@ -768,7 +733,7 @@ fn strike_energy_and_explosive_ignore_every_resistance() {
     }
 }
 
-/// Flame is the only resisted flavour that reaches HP.
+/// Flame — единственный сопротивляемый вид, доходящий до HP.
 #[test]
 fn flame_reaches_health_but_is_resisted() {
     let r = Resistances {
@@ -781,8 +746,7 @@ fn flame_reaches_health_but_is_resisted() {
     );
 }
 
-/// Shock and electric are reported as unmodelled rather than folded into health -- the port has
-/// no pool for either.
+/// Shock и electric сообщаются как немоделируемые, а не сливаются в здоровье: пула для них у порта нет.
 #[test]
 fn shock_and_electric_are_reported_as_unmodelled_not_applied_to_health() {
     let r = Resistances {
@@ -806,7 +770,7 @@ fn shock_and_electric_are_reported_as_unmodelled_not_applied_to_health() {
     );
 }
 
-/// `none` and an unlisted spelling do nothing at all.
+/// `none` и невыписанное написание не делают ничего.
 #[test]
 fn none_and_unknown_do_nothing() {
     let r = Resistances::default();
@@ -814,9 +778,7 @@ fn none_and_unknown_do_nothing() {
     assert_eq!(route(100.0, DamageType::Unknown, r), DamageOutcome::Nothing);
 }
 
-/// The shipped constants, matching `unit_inv.rs`'s own value for `explosion_damage_base` (the
-/// file is pinned by the real-data gate in `tests/logic_movepoints.rs`). Only the one field
-/// matters here; the rest are the shipped numbers so nothing reads as arbitrary.
+/// Поставляемые константы, согласованные со значением `explosion_damage_base` в `unit_inv.rs` (файл закреплён тестом на настоящих данных в `tests/logic_movepoints.rs`). Значит только одно поле; остальные — поставляемые числа, чтобы ничто не читалось произвольным.
 fn shipped() -> UnitInv {
     UnitInv {
         hex_cost_factor1: 10.0,
@@ -858,15 +820,13 @@ fn shipped() -> UnitInv {
     }
 }
 
-/// The unshipped second term is zero, so the whole rule is a flat `total >= 70`. Pinned as a
-/// value, because the whole reading of `explosion_damage_base` rests on it.
+/// Непоставляемый второй член нулевой, так что всё правило — плоское `total >= 70`. Закреплено значением, потому что на нём стоит всё чтение `explosion_damage_base`.
 #[test]
 fn the_unshipped_factor_is_zero() {
     assert_eq!(EXPLOSION_DAMAGE_FACTOR, 0.0);
 }
 
-/// The threshold at the shipped constants, on both sides and exactly on it -- the comparison is
-/// `>=`, so 70 itself tears the body apart.
+/// Порог при поставляемых константах по обе стороны и ровно на нём: сравнение `>=`, так что 70 само разрывает тело.
 #[test]
 fn seventy_points_in_one_event_tears_the_body_apart() {
     let inv = shipped();
@@ -876,26 +836,23 @@ fn seventy_points_in_one_event_tears_the_body_apart() {
     assert!(!tears_the_body_apart(0, &inv));
 }
 
-/// Damage that HEALS (the over-100 resistance case above) is a negative total, and a negative
-/// total is nowhere near the threshold.
+/// Урон, что ЛЕЧИТ (случай сопротивления за 100 выше), — отрицательный итог, и он далёк от порога.
 #[test]
 fn a_healing_event_never_tears_the_body_apart() {
     let inv = shipped();
     assert!(!tears_the_body_apart(-90, &inv));
 }
 
-/// The general two-term rule, exercised with a factor the shipped data cannot supply: at
-/// `factor = 0.5` the threshold doubles, because `total >= total/2 + base` is `total >= 2*base`.
+/// Общее двучленное правило с множителем, которого поставляемые данные дать не могут: при `factor = 0.5` порог удваивается, потому что `total >= total/2 + base` значит `total >= 2*base`.
 #[test]
 fn a_nonzero_factor_moves_the_threshold() {
     assert!(!tears_the_body_apart_with(139, 70.0, 0.5));
     assert!(tears_the_body_apart_with(140, 70.0, 0.5));
-    // A factor at or above one makes the rule unsatisfiable for positive damage -- the original
-    // has no guard against that either.
+    // Множитель от единицы и выше делает правило неудовлетворимым для положительного урона: от этого у оригинала тоже нет защиты.
     assert!(!tears_the_body_apart_with(1_000_000, 70.0, 1.0));
 }
 
-/// The reaction split, on both sides of the `cmovg` and exactly on it: 40 is still light.
+/// Разделение реакции по обе стороны `cmovg` и ровно на нём: 40 ещё лёгкая.
 #[test]
 fn over_forty_points_plays_the_heavy_reaction() {
     assert_eq!(hit_reaction(1), HitReaction::Light);
@@ -904,7 +861,7 @@ fn over_forty_points_plays_the_heavy_reaction() {
     assert_eq!(hit_reaction(1000), HitReaction::Heavy);
 }
 
-/// The codes the original pushes, and the fact that they differ from death's own `3`.
+/// Коды, что толкает оригинал, и то, что они отличаются от собственной `3` смерти.
 #[test]
 fn the_reaction_codes_are_the_originals() {
     assert_eq!(HitReaction::Light.code(), 4);
@@ -913,9 +870,7 @@ fn the_reaction_codes_are_the_originals() {
     assert_ne!(HitReaction::Heavy.code(), 3);
 }
 
-/// The bare-body fallback is `armors.txt`'s `base` line, field for field
-/// (`[ДАН]`: strike 1.0/0.9/0.8/1.5, rear 2.0). A port that "simplifies" it to no armour
-/// at all erases the original's bare-head penalty.
+/// Запасной вариант голого тела — строка `base` из `armors.txt` поле в поле (`[ДАН]`: strike 1.0/0.9/0.8/1.5, rear 2.0). Порт, «упрощающий» его до отсутствия брони, стирает штраф оригинала за голую голову.
 #[test]
 fn the_bare_body_row_is_the_shipped_base_line() {
     let bare = bare_body_armor();
@@ -927,9 +882,7 @@ fn the_bare_body_row_is_the_shipped_base_line() {
     assert_eq!(bare.rear_amplify, 2.0);
 }
 
-/// The fallback in action: a bare body takes HALF AGAIN a strike in the head, and double
-/// from behind -- the original's `sub_584750` `base` substitution, which is what makes the
-/// owner's «убивает с первого раза в любую броню» headshots real.
+/// Запасной вариант в деле: голое тело получает ещё ПОЛОВИНУ удара в голову и двойной сзади: подстановка `base` в `sub_584750` оригинала, которая и делает настоящими выстрелы в голову «убивает с первого раза в любую броню» со слов владельца.
 #[test]
 fn a_bare_body_takes_amplified_damage_in_the_head_and_from_behind() {
     let bare = bare_body_armor();
