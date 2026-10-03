@@ -1,20 +1,30 @@
-//! Реестр знаний игрока: три архива, чем живёт вкладка `database` экрана журнала. Разведка: `docs/audit/m8/recon-database-sheet.md` и заметки `recon/annotations/kdgame-journal.jsonl` (маски видов, темы юнитов, писатели).
+//! Реестр знаний игрока: три архива, вкладка `database` журнала
+//! (`docs/audit/m8/recon-database-sheet.md`, `recon/annotations/kdgame-journal.jsonl`).
 //!
 //! # Три архива, один формат узла
 //!
-//! `[ДИЗ 0x56E5C0]` узел — 24 байта `{STL::string sys_name +0, int type_mask +0xC, int flags +0x10, node* next +0x14}`; архива три: силы `0x70F5C4`, вещи `0x70F5C8`, сущности `0x70F5CC`. `Add` ищет по `(type_mask, sys_name)`: **дубль = no-op**, новый узел кладётся ПЕРЕД головой (`push front`),
-//! поэтому итератор идёт от свежих записей к старым. Бит 0 `flags` = «непрочитано», гасится показом записи (`sub_590DB0` и три его брата: `*(_DWORD *)(result + 16) &= ~1u`).
-//! Реестр наполняется только применением записей `info(<вид>, <имя>)` из `item_sets.txt`: скриптовым `give(database_XX)` через акцепторы `ThingsGiver` (`sub_632800/30/A20`, с гейтом «цель — боец») или применением предмета игроком (`HandbookAcceptor`, `sub_5610B0/90/170`).
-//! Чего в узле НЕТ (имени, описания, группы), у фабрики спрашивают при показе (таблицы `people/tech/forces/...` + `locale2`); порт делает то же через [`HandbookCatalog`].
+//! `[ДИЗ 0x56E5C0]` узел 24 байта `{STL::string sys_name +0, int type_mask +0xC, int flags +0x10,
+//! node* next +0x14}`; архивы: силы `0x70F5C4`, вещи `0x70F5C8`, сущности `0x70F5CC`. `Add` ищет по
+//! `(type_mask, sys_name)`: **дубль = no-op**, новый узел — ПЕРЕД головой, итератор идёт от свежих
+//! к старым. Бит 0 `flags` = «непрочитано», гасится показом (`sub_590DB0` и три брата: `*(_DWORD
+//! *)(result + 16) &= ~1u`). Наполняется только `info(<вид>, <имя>)` из `item_sets.txt`:
+//! `give(database_XX)` через `ThingsGiver` (`sub_632800/30/A20`, цель — боец) или применением
+//! предмета игроком (`HandbookAcceptor`, `sub_5610B0/90/170`). Имя/описание/группу спрашивают у
+//! фабрики при показе (`people/tech/forces/...` + `locale2`): [`HandbookCatalog`].
 //!
 //! # Маски видов: таблица переходов `0x53D664`
 //!
-//! Второй токен `info(...)` выбирает архив и маску (`[ДИЗ]` снят pe_disasm, не псевдокодом): вещи `weapon`=1, `ammo`=2, `grenade`=4, `implant`=8, `armor`=16, `medikit`=32, `key`=128, `camera`=256, `shield`=512, `scanner`=1024; сущности `human`=256, `vehicle`=512, `trader`=1024; силы всегда 0 (`sub_4ED350` = `xor eax,eax; ret`).
+//! Второй токен `info(...)` (`[ДИЗ]` pe_disasm): вещи `weapon`=1, `ammo`=2, `grenade`=4,
+//! `implant`=8, `armor`=16, `medikit`=32, `key`=128, `camera`=256, `shield`=512, `scanner`=1024;
+//! сущности `human`=256, `vehicle`=512, `trader`=1024; силы 0 (`sub_4ED350` = `xor eax,eax; ret`).
 //!
-//! # Четыре юнита вкладки database
+//! # Четыре юнита вкладки
 //!
-//! Вкладки `outfit/tech/forces/people` — юниты `JournalDetail::{EquipmentUnit1, VehiclesUnit1, ForcesUnit1, HumansUnit1}`. У каждого свой фильтр итератора (слот 9: `sub_58DA70`→маска 0, `sub_58DAA0`→0x100, `sub_58DAD0`→0x200, `sub_58DA20`→1855 или маска темы) и темы (слот 7): у сил две (`jf_private`/`jf_goverment`, ключ = `type` forces.txt),
-//! у техники две (`jf_tech`/`jf_robot`, ключ = `type` tech.txt), у снаряжения пять (ключ = маска вида; «снаряжение» = 1832 = implant|medikit|camera|shield|scanner), у людей строк-групп нет: каждая запись сама тема (`sub_595800`).
+//! `JournalDetail::{EquipmentUnit1, VehiclesUnit1, ForcesUnit1, HumansUnit1}`: фильтр итератора
+//! (слот 9: `sub_58DA70`→0, `sub_58DAA0`→0x100, `sub_58DAD0`→0x200, `sub_58DA20`→1855 или маска
+//! темы) и темы (слот 7): силы две (`jf_private`/ `jf_goverment`, `type` forces.txt), техника две
+//! (`jf_tech`/`jf_robot`, `type` tech.txt), снаряжение пять (маска вида; «снаряжение» = 1832 =
+//! implant|medikit|camera|shield|scanner), у людей каждая запись сама тема (`sub_595800`).
 
 use crate::logic::items::{DamageType, ItemTables};
 use crate::logic::locale2::Locale2;

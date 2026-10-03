@@ -1,6 +1,7 @@
-//! Что тело держит и что это с ним делает: слот `hands` → запись предмета → класс анимации + `.SKIN` предмета в руке.
+//! Что тело держит и что это с ним делает: слот `hands` → запись предмета → класс анимации +
+//! `.SKIN` предмета в руке.
 //!
-//! Цепочка оригинала, каждый переход доказан по бинарю (`recon/annotations/kdgame.jsonl`, `0x5401D0` и `0x547A50`):
+//! Цепочка оригинала (`recon/annotations/kdgame.jsonl`, `0x5401D0`, `0x547A50`):
 //!
 //! ```text
 //! spawn table `weapons` column  -- an item_sets.txt SET name, not an item name
@@ -9,22 +10,29 @@
 //!     -> sub_537BA0  hold_model (WeaponInfo+0xDC) -> sub_449850 -> "animations/skins/items/…skin"
 //! ```
 //!
-//! Две последние половины идут от ОДНОГО вызова `sub_548020`, поэтому здесь они в одном модуле. Первый переход измерен, а не предположен: из 434 (из 735) расставленных тел `People`, что что-то несут, **0** называют в ячейке `hands` `sys_name` предмета, и все 434 называют запись `item_sets.txt`
-//! (`mag31_normal` -> `weapon (mag31, standart_police_shell, 14)`): [`hands_item_name`], `examples/dump_hold.rs`.
+//! Две последние половины идут от ОДНОГО вызова `sub_548020`. Первый переход измерен: из 434 (из
+//! 735) тел `People`, что что-то несут, **0** называют в `hands` `sys_name` предмета, все 434 —
+//! запись `item_sets.txt` (`mag31_normal` -> `weapon (mag31, standart_police_shell, 14)`):
+//! [`hands_item_name`], `examples/dump_hold.rs`.
 //!
-//! # Какая колонка, и ловушка рядом
+//! # Какая колонка, и ловушка
 //!
-//! Скин предмета — `hold_model`, **не** `item_model`. На корпусе они неразличимы (`hold_model` КДР равен `basename(item_model)` на всех 49 строках `weapons.txt`, и оба разрешаются в поставляемый файл 49/49), поэтому по данным их не разделить, только по раскладке полей `sub_5401D0`: `item_model` стоит рядом с `item_shader`/`item_width`/`item_height`:
-//! это иконка инвентаря и её габарит ([`crate::model::skin_mesh::weapon_skin_logical_path`]). Класс анимации — `hold_type`, и это **номер бита маски**, а не значение enum строки: трёхшаговый вывод и полная таблица в [`WeaponClass::from_hold_type`].
+//! Скин — `hold_model`, **не** `item_model` (на корпусе неразличимы: `hold_model` КДР =
+//! `basename(item_model)` на всех 49 строках `weapons.txt`; различает только раскладка
+//! `sub_5401D0`: `item_model` рядом с `item_shader`/`item_width`/ `item_height` — иконка инвентаря,
+//! [`crate::model::skin_mesh::weapon_skin_logical_path`]). Класс анимации — `hold_type`, **номер
+//! бита маски**, не значение enum: вывод и таблица в [`WeaponClass::from_hold_type`].
 //!
 //! # Не оружие в руках (`sub_548020`)
 //!
-//! `weapons.txt` пишет только пять из восьми классов (измерено: `rifle` 20, `pistol` 12, `autocannon` 8, `cannon` 6, `rocket` 3). Остальные три приходят от *вида* предмета: `sub_548020` ветвится по флагам вида предмета (`4`/`256`/`512` через `sub_537B80`/`sub_537B90`) прямо в маску `0x40` = `Grenade`,
-//! а по виду `1024` (`sub_5165C0`), как и при пустых руках, в маску `0x01` = `Freehands`.
-//!
-//! ОТСТУПЛЕНИЕ (намеренное, измеренное): порт флагов вида предмета не моделирует вовсе, поэтому ветвится по ТАБЛИЦЕ, из которой пришла запись ([`ItemKind`]): [`ItemKind::Grenade`] берёт ветку `Grenade` прямо, а любая другая таблица читает свою колонку `hold_type`. На данных оба правила совпадают везде, где сравнимы:
-//! все 9 строк `grenades.txt` и так пишут `hold_type = grenade` (ветка вида и ветка колонки выбирают одну колонку), а `equipment.txt` пишет `freehands` на 8 строках, `none` на 14 и `-` на 28. У `armors.txt`/`ammunition.txt` нет ни колонки `hold_type`, ни `hold_model`: из них ничего не держат,
-//! и модуль говорит это, возвращая «класс не меняется», а не выдумывая.
+//! `weapons.txt` пишет пять из восьми классов (`rifle` 20, `pistol` 12, `autocannon` 8, `cannon` 6,
+//! `rocket` 3). Остальные приходят от *вида* предмета: `sub_548020` по флагам вида
+//! (`4`/`256`/`512`, `sub_537B80`/`sub_537B90`) в маску `0x40` = `Grenade`, по виду `1024`
+//! (`sub_5165C0`) и при пустых руках в `0x01` = `Freehands`. ОТСТУПЛЕНИЕ (измерено): порт флагов
+//! вида не моделирует, ветвится по ТАБЛИЦЕ записи ([`ItemKind`]): [`ItemKind::Grenade`] — ветка
+//! `Grenade`, остальные читают `hold_type`; на данных совпадает (9 строк `grenades.txt` пишут
+//! `hold_type = grenade`; `equipment.txt` `freehands` 8, `none` 14, `-` 28). У
+//! `armors.txt`/`ammunition.txt` нет `hold_type`/`hold_model`: «класс не меняется».
 
 use super::inventory::{instantiate, ItemInstance};
 use super::item_sets::ItemSets;

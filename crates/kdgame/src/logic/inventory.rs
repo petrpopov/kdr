@@ -1,6 +1,4 @@
-//! Превращение [`ThingScript`] в конкретные предметы и наполнение ими контейнеров и терминалов уровня.
-//!
-//! Последнее звено цепи, которую уже построили другие модули `logic`:
+//! [`ThingScript`] → конкретные предметы и наполнение ими контейнеров и терминалов уровня.
 //!
 //! ```text
 //! LevelObject.storage/database (params.rs)
@@ -9,13 +7,17 @@
 //!             -> one ItemInstance per call -- resolved against ItemTables (items.rs)
 //! ```
 //!
-//! Разрешение читает таблицу, которую называет *сам вызов*, а не [`ItemTables::kind_of`]: скрипт говорит `grenade(fiery_grenade)` или `ammo(fiery_grenade)`, и каждый из них уже знает, в какой из двух таблиц лежит `fiery_grenade` для этого вызова. По всему корпусу `item_sets.txt` (278 вызовов кроме key/money/info) так получается ровно два промаха:
-//! `weapon(henric_specialist)` и `weapon(hustav44)`, те же ошибки авторства, что документируют [`super::item_sets`] и проверка таблиц предметов, и ни одного на других вызовах, включая каждый аргумент патрона `weapon(name, ammo, …)`.
+//! Разрешение читает таблицу, которую называет *сам вызов* (не [`ItemTables::kind_of`]):
+//! `grenade(fiery_grenade)` и `ammo(fiery_grenade)` знают свою таблицу. По `item_sets.txt` (278
+//! вызовов кроме key/money/info) ровно два промаха: `weapon(henric_specialist)` и
+//! `weapon(hustav44)` — ошибки авторства ([`super::item_sets`]). `implant`/`camera`/
+//! `shield`/`scanner`/`medikit` разрешаются в `equipment.txt` (отдельных колонок нет, только
+//! `equipment_type`).
 //!
-//! `implant`/`camera`/`shield`/`scanner`/`medikit` все разрешаются в `equipment.txt`: у таблицы нет отдельных колонок под них, только общее поле `equipment_type`, и делить дальше нечем.
-//!
-//! **Случайности нет.** Каждое количество в скрипте (`money(N)`, `ammo(name, N)`, `weapon(name, ammo, N)`, `medikit(name, N)`) — литеральное целое в поставляемых `item_sets.txt`, `storage=` и `database=`: проверено сканом каждой колонки содержимого и каждого `storage=`/`database=` на числовой диапазон (`\d+\s*-\s*\d+`)
-//! и слова вероятности/`rand`/`chance`, ни одного. У [`ThingScript`] нет синтаксиса для диапазона или процента. Поэтому зерно через модуль пробрасывать не надо: инстанцирование — чистая функция скрипта и таблиц.
+//! **Случайности нет**: каждое количество (`money(N)`, `ammo(name, N)`, `weapon(name, ammo, N)`,
+//! `medikit(name, N)`) — литеральное целое (скан колонок содержимого, `storage=`/`database=` на
+//! `\d+\s*-\s*\d+`, вероятность/`rand`/`chance`: ничего); у [`ThingScript`] нет синтаксиса
+//! диапазона и процента. Зерно не нужно: инстанцирование — чистая функция.
 
 use super::item_sets::ItemSets;
 use super::items::{AmmoInfo, ArmorInfo, EquipmentInfo, GrenadeInfo, ItemTables, WeaponInfo};

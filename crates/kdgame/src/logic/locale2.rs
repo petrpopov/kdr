@@ -1,28 +1,33 @@
 //! `Scripts/pol/locale2.txt`: локализационный ОВЕРЛЕЙ поверх таблиц `Scripts/Logic/`.
 //!
-//! Это не вторая таблица строк рядом с [`super::str_res`], а текст, который ЗАМЕНЯЕТ колонки `name` / `description` / `initials` / `ammo_info` / `LevelName` / `news` / `desc` таблиц, которые порт уже читает. Ключ — `<table>.<sys_name>.<column>` (`weapons.amc4.name`, `people.loris.description`, `levels.h_house.levelname`),
-//! и все 1201 поставляемых ключа имеют ровно такую форму, на 13 префиксах таблиц (`people` 317, `ammunition` 183, `tech` 167, `equipment` 150, `weapons` 147, `news` 64, `armors` 39, `levels` 31, `traders` 30, `grenades` 27, `forces` 24, `alignment` 14, `traits_desc` 8) и 7 суффиксах колонок.
+//! Не вторая таблица рядом с [`super::str_res`], а текст, который ЗАМЕНЯЕТ колонки `name` /
+//! `description` / `initials` / `ammo_info` / `LevelName` / `news` / `desc` читаемых таблиц. Ключ —
+//! `<table>.<sys_name>.<column>` (`weapons.amc4.name`, `people.loris.description`,
+//! `levels.h_house.levelname`); все 1201 ключа такой формы, 13 префиксов (`people` 317,
+//! `ammunition` 183, `tech` 167, `equipment` 150, `weapons` 147, `news` 64, `armors` 39, `levels`
+//! 31, `traders` 30, `grenades` 27, `forces` 24, `alignment` 14, `traits_desc` 8), 7 суффиксов.
 //!
-//! # Находка, из-за которой модуль меняет показываемое игрой
+//! # Собственная колонка таблицы мертва
 //!
-//! **Собственная колонка таблицы мертва.** Каждый потребитель, прочитанный из образа, строит ключ и идёт в locale2 и ТОЛЬКО в него: возврата к одноимённой колонке нет:
-//!
-//! * `sub_58A6B0` открывает `scripts/logic/traits_desc.txt` лишь проверить, что `sys_name` существует, а текст берёт из `traits_desc.<x>.desc`;
-//! * `sub_518FB0` читает `forces.<x>.name` / `forces.<x>.description`;
-//! * `sub_524CC0` читает `helper.<x>.message`.
-//!
-//! И источники действительно расходятся: 5 из 8 строк `traits_desc` различаются в файле и оверлее (`accuracy` 413 байт против 464, `strength` 265 против 328, плюс `dexterity`, `intelligence`, `mechanics`), 101 из 147 отображаемых ячеек `weapons`, 210 из 316 `people`.
-//! Порт, показывающий `weapons.txt::name`, показывает текст, которого оригинал не показывает. Поэтому [`super::items::ItemTables::load`], [`super::people::PeopleTables::load`] и [`super::levels::LevelTable::load`] пропускают отображаемые колонки через [`Locale2::field`] сразу при чтении:
-//! оверлей применяется при загрузке, а не при отрисовке, так что в порту нет пути, который случайно достал бы мёртвую колонку.
-//!
-//! Следствие, воспроизведённое верно: где в оверлее нет ключа, текст **пустой**, а не значение таблицы. Так у четырёх поставляемых строк (`people.speaker`, `people.tom_1` и двух строк `tech` нет ключа `.name`), и оригинал показывает их пустыми.
+//! Каждый потребитель строит ключ и идёт ТОЛЬКО в locale2, возврата к колонке нет: `sub_58A6B0`
+//! открывает `scripts/logic/traits_desc.txt` лишь проверить `sys_name`, текст из
+//! `traits_desc.<x>.desc`; `sub_518FB0` читает `forces.<x>.name`/`.description`; `sub_524CC0` —
+//! `helper.<x>.message`. Источники расходятся: 5 из 8 `traits_desc` (`accuracy` 413 байт против
+//! 464, `strength` 265 против 328, `dexterity`, `intelligence`, `mechanics`), 101 из 147
+//! отображаемых `weapons`, 210 из 316 `people`. Поэтому [`super::items::ItemTables::load`],
+//! [`super::people::PeopleTables::load`], [`super::levels::LevelTable::load`] пропускают
+//! отображаемые колонки через [`Locale2::field`] при чтении (оверлей при загрузке, не при
+//! отрисовке: пути к мёртвой колонке нет). Где в оверлее нет ключа, текст **пустой**, а не значение
+//! таблицы (четыре строки: `people.speaker`, `people.tom_1`, две `tech` без `.name`).
 //!
 //! # Загрузка, `sub_5C2DC0` (0x5C2DC0)
 //!
-//! Две колонки, `sys_id` и `text`, по ИМЕНИ через `sub_5CC950`; обход с записи 1, заголовок пропущен. Ключ приводится `tolower` при вставке: это не косметика, а то, что делает поставляемое имя колонки `LevelName` достижимым из литерала образа `".levelname"`. Все поставляемые ключи чистый ASCII (измерено на всех 1201), поэтому `to_ascii_lowercase` воспроизводит `tolower` точно.
-//! Сам поиск (`sub_5CB3B0`) — побайтовое сравнение хэша без собственного свёртывания регистра, поэтому [`Locale2::get`] по той же причине приводит запрос к нижнему регистру.
-//!
-//! Промах возвращает **пустую строку** (`sub_5C31A0` возвращает `this + 20`, пустую `std::string` его конструктора): тот же молчаливый пробел, что у [`super::str_res::StringTable::get`], и в отличие от [`super::locale::Locale`], печатающего промахи на экран.
+//! Колонки `sys_id` и `text` по ИМЕНИ (`sub_5CC950`), с записи 1. Ключ — `tolower` при вставке: это
+//! делает достижимым `LevelName` из литерала `".levelname"`; ключи чистый ASCII (1201),
+//! `to_ascii_lowercase` точен. Поиск (`sub_5CB3B0`) — побайтовое сравнение хэша без свёртки
+//! регистра, поэтому [`Locale2::get`] приводит запрос к нижнему. Промах — **пустая строка**
+//! (`sub_5C31A0` возвращает `this + 20`): как у [`super::str_res::StringTable::get`], в отличие от
+//! [`super::locale::Locale`].
 
 use super::table::{Table, TableError};
 use super::tables::LogicError;
