@@ -14,4 +14,4 @@ name = "kdr"
 path = "src/main.rs"
 
 [dependencies]
-kdgame = { path = "../kdgame" }
+kdgame = { path = "../kdgame", default-features = false }

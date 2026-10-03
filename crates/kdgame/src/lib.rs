@@ -3,12 +3,30 @@
 //! docs/superpowers/specs/2026-07-24-kdgame-boot-menu-milestone-design.md.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "internals")]
 pub mod core;
+#[cfg(not(feature = "internals"))]
+mod core;
+#[cfg(feature = "internals")]
 pub mod data;
+#[cfg(not(feature = "internals"))]
+mod data;
+#[cfg(feature = "internals")]
 pub mod level;
+#[cfg(not(feature = "internals"))]
+mod level;
+#[cfg(feature = "internals")]
 pub mod logic;
+#[cfg(not(feature = "internals"))]
+mod logic;
+#[cfg(feature = "internals")]
 pub mod model;
+#[cfg(not(feature = "internals"))]
+mod model;
+#[cfg(feature = "internals")]
 pub mod shell;
+#[cfg(not(feature = "internals"))]
+mod shell;
 
 /// Process entry: parse argv, load config, guard single-instance, run the boot→menu flow.
 /// Returns a process exit code.

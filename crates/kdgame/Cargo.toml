@@ -36,6 +36,10 @@ pollster.workspace = true
 png.workspace = true
 
 [features]
+# internals -- слои (core/data/model/logic/level/shell) публичны: нужны тестам, примерам и harness.
+# Без него (так собирает crates/game) крейт запечатан, и dead_code видит недостижимое.
+default = ["internals"]
+internals = []
 # Слои тестов, которым нужны данные игры или GPU (подробности: tests/README.md).
 # По умолчанию выключены: `cargo test -p kdgame` гоняет только то, что не трогает диск игры.
 # scene  -- тесты на настоящем уровне (h_house и т.п.), без перебора всех карт;
