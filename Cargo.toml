@@ -54,6 +54,16 @@ objc2-foundation = { version = "0.2", features = ["NSData", "NSThread"] }
 # отладка -- временно вернуть `debug = true`.
 debug = "line-tables-only"
 
+# Сторонние зависимости (распаковка, PNG, naga/wgpu, glam, звук) собираются с оптимизацией:
+# без неё загрузка уровня и компиляция шейдеров в тестах в разы медленнее. Наши крейты
+# остаются в debug — отладочные проверки и контроль переполнения работают как прежде.
+[profile.dev.package."*"]
+opt-level = 2
+
+# Расшифровка и CRC паков — горячий цикл каждой загрузки уровня.
+[profile.dev.package.mll_fs]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = true
