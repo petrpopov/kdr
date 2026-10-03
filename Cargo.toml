@@ -64,6 +64,24 @@ opt-level = 2
 [profile.dev.package.mll_fs]
 opt-level = 3
 
+# Остальные крейты воркспейса, через которые идёт загрузка уровня: декодирование TGA/DDS
+# (skin_ui), звук (muffle), разбор сцены (vis, vis_mesh, storage, mll_core). Без оптимизации
+# профиль загрузки h_house показал именно их (декодер TGA, копирование сэмплов): 6 с на
+# одну загрузку. kdgame остаётся в debug; overflow-checks и debug_assertions включены
+# по-прежнему (их задаёт профиль, а не opt-level).
+[profile.dev.package.skin_ui]
+opt-level = 3
+[profile.dev.package.muffle]
+opt-level = 3
+[profile.dev.package.vis]
+opt-level = 3
+[profile.dev.package.vis_mesh]
+opt-level = 3
+[profile.dev.package.storage]
+opt-level = 3
+[profile.dev.package.mll_core]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = true
