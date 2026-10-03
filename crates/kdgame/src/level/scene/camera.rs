@@ -3,16 +3,11 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Frames the camera at an exact pose instead of the level bounds. Angles in DEGREES, matching
-    /// what `-pose` accepts and what `KDR_CAPTURE_POSE` already used.
+    /// Ставит камеру в точную позу вместо габаритов уровня. Углы в ГРАДУСАХ, как у `-pose` и `KDR_CAPTURE_POSE`.
     pub fn set_camera_pose(&mut self, pose: [f32; 5]) {
-        // A3: `game.camera_speed` lives in a GLOBAL in the original (`flt_6F1008`), not in the
-        // camera object, so replacing the camera must not silently put the setting back to the
-        // static initializer -- carry it across.
+        // `game.camera_speed` у оригинала в ГЛОБАЛЕ (`flt_6F1008`), а не в объекте камеры: замена камеры не должна молча вернуть настройку к статическому инициализатору — переносим.
         let camera_speed = self.camera.camera_speed();
-        // W5b: клип-плоскости — та же история: у оригинала это глобальная структура
-        // `0x70E784` (`sub_4B12D0`), а не поле объекта камеры — пересоздание камеры не должно
-        // возвращать кодовые дефолты.
+        // Клип-плоскости — та же история: у оригинала глобальная структура `0x70E784` (`sub_4B12D0`), а не поле камеры; пересоздание не должно возвращать дефолты кода.
         let clip_planes = self.camera.clip_planes();
         self.camera = Camera::from_pose(
             &self.prepared.bounds,
@@ -26,18 +21,9 @@ impl GameScene {
         self.camera.set_clip_planes(clip_planes);
     }
 
-    /// Aims the camera at crossing-point slot `point` (1..=8) for `-entry N`
-    /// ([`crate::core::cli::LaunchOptions::entry`]), instead of requiring the exact coordinates
-    /// `-pose` does. The slot's hexes come from `Models/<level>.grid`
-    /// (`logic::transitions::CrossingPoints`), read from [`Self::grid`] -- parsed once at load
-    /// time (M4.6 needs it for population anyway), not re-read/re-parsed here -- and framed the
-    /// same way [`Camera::from_bounds`] frames the whole level at startup, so a missing or
-    /// degenerate patch degrades to the same conservative fallback that gives a level with empty
-    /// bounds.
-    ///
-    /// On any failure — no grid file, a grid that fails to parse, or a level that simply has no
-    /// such slot — this reports why and leaves the camera exactly as `load` set it, rather than
-    /// failing the whole level load over a debug convenience.
+    /// Наводит камеру на слот точки перехода `point` (1..=8) для `-entry N` ([`crate::core::cli::LaunchOptions::entry`]) вместо точных координат `-pose`. Гексы слота — из `Models/<level>.grid` (`logic::transitions::CrossingPoints`), читаются из [`Self::grid`] (разобран один раз при загрузке для населения, не перечитывается),
+    /// кадрируются как [`Camera::from_bounds`] кадрирует уровень при старте: отсутствующий или вырожденный участок деградирует к тому же консервативному запасному варианту, что у уровня с пустыми габаритами.
+    /// При любом сбое (нет `.grid`, не разобрался, нет слота) сообщает причину и оставляет камеру как поставила `load` — отладочное удобство не должно ронять загрузку.
     pub fn aim_camera_at_entry(&mut self, point: u8) -> Result<(), String> {
         let Some(grid) = self.grid.as_ref() else {
             let reason = self
@@ -58,9 +44,9 @@ impl GameScene {
             .iter()
             .map(|&index| Point3(grid.hexes[index].center))
             .collect();
-        // A3: same reasoning as `Self::set_camera_pose` -- the setting outlives the camera object.
+        // То же, что в `Self::set_camera_pose`: настройка переживает объект камеры.
         let camera_speed = self.camera.camera_speed();
-        // W5b: и клип-плоскости тоже (глобальная структура `0x70E784` оригинала).
+        // И клип-плоскости (глобальная структура `0x70E784` оригинала).
         let clip_planes = self.camera.clip_planes();
         self.camera = Camera::from_bounds(&obb_from_points(&centers));
         self.camera.set_camera_speed(camera_speed);
@@ -68,16 +54,8 @@ impl GameScene {
         Ok(())
     }
 
-    /// The hex the anchor of the debug tactical overlay's `front`/`path` layers currently
-    /// stands on -- the FIRST body that is both on the player's
-    /// team and a body ([`Section::People`]) at all, in walk order. Deliberately mirrors
-    /// [`Squad::is_member`] AND [`Squad::form`]'s OWN combined filter (`team == PLAYER_TEAM &&
-    /// section == Section::People`) rather than calling [`Squad::is_member`] alone -- that
-    /// function only checks `team`, and a `team == "player"` row can legitimately be a vehicle or
-    /// a trader (`Squad::form`'s own doc); an earlier revision of this method used
-    /// `Squad::is_member` by itself, which could in principle anchor the overlay on a parked car
-    /// rather than a person. `None` when there is no grid, or nobody on the squad's team was
-    /// placed as a body at all.
+    /// Гекс якоря слоёв `front`/`path` отладочного тактического оверлея — ПЕРВОЕ тело, которое и в команде игрока, и тело ([`Section::People`]), в порядке обхода. Зеркалит комбинированный фильтр [`Squad::is_member`] И [`Squad::form`] (`team == PLAYER_TEAM && section == Section::People`), а не один [`Squad::is_member`]:
+    /// тот проверяет только `team`, а строка `team == "player"` может быть машиной или торговцем (`Squad::form`); с одним `Squad::is_member` оверлей мог бы встать на припаркованную машину, а не на человека. `None` — нет сетки или никто из команды не расставлен телом.
     #[must_use]
     pub(in crate::level::scene) fn squad_anchor_hex(&self) -> Option<usize> {
         self.bodies()
@@ -87,21 +65,11 @@ impl GameScene {
             .map(|(_, placement)| placement.hex)
     }
 
-    /// M8 (camera block, A1): what the camera focuses on when the player asks it to — the
-    /// selection's position, or the squad's own anchor body when nothing is selected.
-    ///
-    /// The fallback is the whole of live-run defect A1: on entering a level this port selects
-    /// nobody, so `Space` aimed at `Self::selected == None` and did **nothing at all**, which is
-    /// how the first M8 camera pass could measure a perfect focus and still ship a dead key — the
-    /// capture harness selected a body first and the game never did (`HANDOFF.md`'s own trap).
-    ///
-    /// ⚠️ Whether the ORIGINAL enters a level with the squad already selected is UNRESOLVED, so this
-    /// deliberately does not invent a selection: it leaves `Self::selected` alone and only answers
-    /// the camera's question. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    /// На чём фокусируется камера по просьбе игрока: позиция выбранного, а без выбора — якорное тело отряда. Запасной вариант — целый дефект живого прогона: на входе порт никого не выбирал, `Space` целился в `Self::selected == None` и ничего не делал, поэтому первый проход камеры измерил идеальный фокус и выпустил мёртвую клавишу
+    /// (харнесс выбирал тело первым, игра — никогда). ⚠️ Входит ли ОРИГИНАЛ на уровень с уже выбранным отрядом — UNRESOLVED, поэтому выбор не выдумывается: `Self::selected` не трогается, отвечаем только на вопрос камеры.
     #[must_use]
     pub(in crate::level::scene) fn focus_subject_position(&self) -> Option<[f32; 3]> {
-        // **L4:** через [`Self::entity_world_position`], а не через размещение — иначе `Пробел`,
-        // нажатый во время ходьбы, наводит камеру на клетку, с которой боец УЖЕ ушёл.
+        // Через [`Self::entity_world_position`], а не размещение: иначе `Пробел` во время ходьбы наводит камеру на клетку, с которой боец УЖЕ ушёл.
         let index = self.selected.or_else(|| {
             self.bodies()
                 .find(|(_, placement)| {
@@ -109,11 +77,7 @@ impl GameScene {
                 })
                 .map(|(number, _)| number)
         })?;
-        // (живой прогон car2.log: «Space сфокусировался на том месте, где я посадил
-        // хакера в трамвай, а не на трамвае»): сидящего камера показывает через его НОСИТЕЛЯ —
-        // «где сидящий» у оригинала решается запросом носителя (разведка
-        // `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §2), и фокус вслед за
-        // кольцом выделения ([`Self::selection_ring_sprites`]) едет с машиной.
+        // Сидящего камера показывает через его НОСИТЕЛЯ («Space сфокусировался на месте, где я посадил хакера в трамвай, а не на трамвае»): «где сидящий» у оригинала решается запросом носителя, и фокус вслед за кольцом выделения ([`Self::selection_ring_sprites`]) едет с машиной.
         let index = self.carrier_of(index).unwrap_or(index);
         self.entity_world_position(index)
     }
@@ -146,21 +110,9 @@ impl GameScene {
         self.cursor_pick_dirty = true;
     }
 
-    /// M8 (A) ≙ `sub_4B84E0`, the strategy's own per-frame slot: put the camera back on the bone
-    /// after the population has been posed for this frame.
-    ///
-    /// Returns `true` when it wrote a pose, so the caller can invalidate whatever a pose change
-    /// invalidates.
-    ///
-    /// ⚠️ **A missing bone matrix is NOT a reason to detach**, and an earlier revision that treated
-    /// it as one was visibly wrong: on the very first frame after the button, the population has
-    /// not been posed yet, `SkinPass::character_bone_world` therefore answers `None`, and the mode
-    /// dropped itself before it ever drew a frame ("вид из глаз: кость пропала" in the capture).
-    /// The original checks the bone ONCE, at attach (`sub_4B7C10`'s `sub_444E70` gate); its
-    /// per-frame slot `sub_4B84E0` simply uses what is there. Here the per-frame answer can also be
-    /// absent for a frame at a clip switch, so an absent matrix leaves the pose where it was and
-    /// the mode alone. The only thing that DOES end the mode by itself is the body leaving the
-    /// population — there is no head left to sit in.
+    /// ≙ `sub_4B84E0`, покадровый слот стратегии: вернуть камеру на кость после того, как популяция позирована в этом кадре. `true`, если поза записана (вызывающий инвалидирует то, что инвалидирует смена позы).
+    /// ⚠️ Отсутствующая матрица кости — НЕ повод отцепляться: в первом кадре после кнопки популяция ещё не позирована, `SkinPass::character_bone_world` отвечает `None`, и режим сбрасывался, не нарисовав кадра («вид из глаз: кость пропала»). Оригинал проверяет кость ОДИН раз при присоединении (гейт `sub_444E70` в `sub_4B7C10`),
+    /// покадровый `sub_4B84E0` берёт то, что есть. У порта покадровый ответ может отсутствовать кадр при переключении клипа: отсутствующая матрица оставляет позу как была, режим — как был. Режим кончается сам только когда тело ушло из популяции: сидеть в голове нечему.
     pub(in crate::level::scene) fn drive_person_camera(&mut self) -> bool {
         let Some(index) = self.camera.attached_body() else {
             return false;
@@ -179,8 +131,7 @@ impl GameScene {
             self.tech_note("вид из глаз: тела больше нет, камера свободна");
             return true;
         };
-        // ⛔ `character_bone_world` индексирует РИСУЕМЫЕ тела, а `attached_body` — тела сцены.
-        // Перевод обязателен (`Self::drawn_body`): без него камера садилась бы в чужую голову.
+        // ⛔ `character_bone_world` индексирует РИСУЕМЫЕ тела, `attached_body` — тела сцены: перевод обязателен (`Self::drawn_body`), иначе камера садилась бы в чужую голову.
         let Some(drawn) = self.drawn_body(index) else {
             return false;
         };
@@ -195,8 +146,7 @@ impl GameScene {
         true
     }
 
-    /// 's floor cycle under the name the HUD's own button gives it — `sub_570080`, the code
-    /// both the `roof` widget and the `Home` key run.
+    /// Цикл этажей под именем кнопки HUD — `sub_570080`, код, который запускают и виджет `roof`, и клавиша `Home`.
     pub(in crate::level::scene) fn toggle_roofs(&mut self) {
         self.floor_visibility = match self.floor_visibility {
             FloorVisibility::All => FloorVisibility::GroundOnly,
@@ -204,28 +154,11 @@ impl GameScene {
         };
     }
 
-    /// L7-в: наведение камеры **на ТЕЛО**, а не на точку — единственное место порта, знающее
-    /// про метр подъёма ([`EntityTake::focus_point`]).
-    ///
-    /// У оригинала это два РАЗНЫХ обращения, и они дают разную точку:
-    ///
-    /// * на СУЩНОСТЬ — `Cameraman` (`sub_52B850`), слот 2 → визитёр `AIUtilsDetail::EntityFocus`
-    ///   (`sub_530660`), и вот он поднимает точку на метр:
-    ///   `[ДИЗ] 0x530684 movss xmm0, [ebp-4]; 0x530689 addss xmm0, [0x68210C] (= 1.0)`, где
-    ///   `[ebp-4]` — ТРЕТЬЯ доля точки, то есть `z`;
-    ///   `[ДИЗ] 0x53067F call 0x546990` кладёт саму точку тела в `[ebp-0xC]`;
-    /// * на ТОЧКУ — устройство камеры (`sub_54F580`), слот 2, без всякой прибавки. Через него идёт
-    ///   скриптовый глагол `camfocus` (`PoL::CameraFocusAct`, `sub_633E20` зовёт `sub_546990` и
-    ///   НИЧЕГО не прибавляет), поэтому [`Self::camera_move_to`] остаётся на «сырой» точке.
-    ///
-    /// Метр меняет не только высоту кадра: поиск стороны (`sub_4939E0`) стреляет шестнадцатью
-    /// лучами ИЗ ЭТОЙ ЖЕ точки ([`Self::focus_clearance`]), и от пола луч упирается совсем не туда,
-    /// куда от груди.
-    ///
-    /// ⚠️ Прибавку порт знал с блока E и применял её ровно в двух местах из девяти — в самом
-    /// «прицепе» камеры. Заход на уровень, `Space`, слот отряда, портрет, реплика и первый кадр
-    /// наводились от ПОЛА. Это ровно тот дефект «написано, доказано, зовётся не отовсюду», ради
-    /// которого заведён `tools/check_wiring.py`.
+    /// Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:
+    /// * на СУЩНОСТЬ — `Cameraman` (`sub_52B850`), слот 2 → визитёр `AIUtilsDetail::EntityFocus` (`sub_530660`), он поднимает точку на метр: `[ДИЗ] 0x530684 movss xmm0, [ebp-4]; 0x530689 addss xmm0, [0x68210C] (= 1.0)`, `[ebp-4]` — ТРЕТЬЯ доля точки (`z`); `[ДИЗ] 0x53067F call 0x546990` кладёт точку тела в `[ebp-0xC]`;
+    /// * на ТОЧКУ — устройство камеры (`sub_54F580`), слот 2, без прибавки. Так идёт скриптовый `camfocus` (`PoL::CameraFocusAct`, `sub_633E20` зовёт `sub_546990` и НИЧЕГО не прибавляет), поэтому [`Self::camera_move_to`] остаётся на «сырой» точке.
+    /// Метр меняет не только высоту кадра: поиск стороны (`sub_4939E0`) стреляет шестнадцатью лучами ИЗ ЭТОЙ ЖЕ точки ([`Self::focus_clearance`]), от пола луч упирается совсем не туда, куда от груди.
+    /// ⚠️ Прибавка применялась в двух местах из девяти — только в «прицепе» камеры; заход на уровень, `Space`, слот отряда, портрет, реплика и первый кадр наводились от ПОЛА: дефект «написано, зовётся не отовсюду», ради которого `tools/check_wiring.py`.
     pub(in crate::level::scene) fn center_camera_on_body(&mut self, position: [f32; 3]) {
         self.center_camera_on_body_over(position, Camera::LOOK_AT_SECONDS);
     }
@@ -239,21 +172,9 @@ impl GameScene {
         self.center_camera_on_over(EntityTake::focus_point(position), seconds);
     }
 
-    /// Puts a single world point in the middle of the view -- `Space` and
-    /// `Self::select_squad_slot`'s "press the same slot twice" behaviour, and the original's
-    /// `Cameraman::MoveTo` (`sub_494300`) through [`Camera::focus_on`].
-    ///
-    /// M8 (camera block) FIX. This used to be
-    /// `self.camera = Camera::from_bounds(&obb_from_points(&[Point3(position)]))` -- a whole camera
-    /// rebuilt from a DEGENERATE one-point OBB, whose `bounds_radius` floors at `1.0` and therefore
-    /// framed the point from `2.2` units away, i.e. INSIDE the soldier, with `yaw` reset to `0` and
-    /// `pitch` to -30°. That is the "не могу нормально приблизить камеру и сфокусироваться на
-    /// хакере" of the 2026-08-11 live run. [`Camera::focus_on`] instead parks the eye
-    /// [`Camera::FOCUS_DISTANCE`] (the original's own `11.0`) away along the CURRENT heading.
-    ///
-    /// `seconds == 0.0` arrives at once, for the capture hooks that have no frame loop to advance a
-    /// flight with. ⛔ Наведение на ТЕЛО идёт не сюда, а в [`Self::center_camera_on_body`] — точка
-    /// тела поднимается на метр, точка скрипта нет.
+    /// Ставит одну мировую точку в середину вида — `Space`, «нажал тот же слот дважды» в `Self::select_squad_slot` и `Cameraman::MoveTo` (`sub_494300`) через [`Camera::focus_on`].
+    /// Раньше это был `self.camera = Camera::from_bounds(&obb_from_points(&[Point3(position)]))` — целая камера из ВЫРОЖДЕННОГО OBB с одной точкой: `bounds_radius` ограничен снизу `1.0` и кадрировал точку с `2.2` — ВНУТРИ бойца, с `yaw = 0` и `pitch = -30°` («не могу нормально приблизить камеру и сфокусироваться на хакере»).
+    /// [`Camera::focus_on`] паркует глаз на [`Camera::FOCUS_DISTANCE`] (родные `11.0`) вдоль ТЕКУЩЕГО курса. `seconds == 0.0` — прилёт сразу, для съёмочных швов без цикла кадров. ⛔ Наведение на ТЕЛО идёт в [`Self::center_camera_on_body`]: точка тела поднимается на метр, точка скрипта нет.
     pub(in crate::level::scene) fn center_camera_on_over(
         &mut self,
         position: [f32; 3],
@@ -262,21 +183,12 @@ impl GameScene {
         let target = glam::Vec3::from_array(position);
         let direction = self.focus_direction_for(target);
         self.camera.focus_on(target, direction, seconds);
-        // CRITICAL FIX: a pose change outside `Self::tick`'s own before/after compare --
-        // see `Self::cursor_pick_dirty`'s own doc for the full list of invalidation sites.
+        // Смена позы вне сравнения до/после в `Self::tick` — см. список инвалидаций в доке `Self::cursor_pick_dirty`.
         self.cursor_pick_dirty = true;
     }
 
-    /// M8 (camera block, A3): which way the camera should look at `target` — this scene's wiring
-    /// of [`crate::logic::camera_focus::choose_focus_direction`], the original's `sub_4939E0`.
-    ///
-    /// The search itself is pure and lives in `logic/`; what this supplies is the one thing it
-    /// cannot know, the clearance measurement ([`Self::focus_clearance`]).
-    ///
-    /// With no world trace loaded there is nothing to be blocked BY, so every candidate ties and the
-    /// search keeps the side the camera is already on — the same answer the old
-    /// keep-the-current-heading code gave, and the reason a trace-less test level does not suddenly
-    /// swing its camera.
+    /// В какую сторону камере смотреть на `target` — проводка [`crate::logic::camera_focus::choose_focus_direction`], `sub_4939E0` оригинала. Сам поиск чист и живёт в `logic/`, здесь то, чего он знать не может, — замер просвета ([`Self::focus_clearance`]).
+    /// Без мирового трейса блокировать нечему, все кандидаты равны, поиск остаётся на стороне, где камера уже стоит — как прежнее «сохранить текущий курс»: тестовый уровень без трейса не раскачивает камеру.
     pub(in crate::level::scene) fn focus_direction_for(&self, target: glam::Vec3) -> glam::Vec3 {
         let eye = self.camera.position();
         camera_focus::choose_focus_direction(eye, target, |candidate| {
@@ -284,40 +196,14 @@ impl GameScene {
         })
     }
 
-    /// L7-в: "how far does a ray from `target` toward `candidate` travel before the level stops
-    /// it" — the clearance `sub_4939E0` scores each of its sixteen candidates by, and the single
-    /// place this scene measures it (the focus search itself and
-    /// [`Self::debug_focus_clearances`] must not answer the question two different ways).
-    ///
-    /// Traced against [`Self::camera_trace`], NOT [`Self::world_trace`]: the original runs this one
-    /// with tracer mask `4`, which skips the roof cap and nothing else, while the cursor's `103` and
-    /// the halo's `23` also drop transparent and `nonsolid` geometry
-    /// ([`camera_clearance_geometry`] carries the disassembly).
-    ///
-    /// The original measures in TWO worlds, not one: the level's own faces (`PoLGameLevel` vtable
-    /// slot 13 -> `sub_424530`) and, separately, every entity in the level's object list
-    /// (`sub_433960`), keeping whichever hit is NEARER. This port has no second world to trace --
-    /// its placed objects are ordinary [`Floor::Unassigned`] draws and are therefore already in
-    /// `camera_trace`'s own triangles — so the min is taken for it by the single cast. What is
-    /// genuinely absent is a hit on a CHARACTER, which the original's object list carries and this
-    /// trace does not; recorded in `oracle/KNOWN_DIVERGENCES.md`.
-    ///
-    /// ⚠️ The `0.01`-step walk wrapped around `sub_433960` (`0x493E0F`..`0x493F85`) is deliberately
-    /// NOT reproduced, and the reason is that it cannot change the answer: each pass measures its
-    /// hit from the FIXED target (`0x493E30 subss xmm2, [esi]`, `esi = a2`) and combines it with
-    /// `cmovbe`, i.e. a MINIMUM, while the walk restarts each pass past the previous hit and so can
-    /// only report GREATER distances. The first hit therefore wins every time, and the walk's `0.75`
-    /// exit (`0x493EFB comiss xmm0, [0x689A28]`) only decides when to stop looking. The earlier
-    /// reading of this function — that the walk is what separates candidates the level trace scores
-    /// identically — was wrong; `docs/audit/recon-l7-scene-start-camera-side.md` §5в has the whole
-    /// correction.
-    /// ⚠️ The ray is NOT capped at [`camera_focus::UNOBSTRUCTED_DISTANCE`], which an earlier
-    /// revision did on the theory that "anything past 150 already scores as unobstructed". It does
-    /// not: `150.0` is what the original substitutes when NOTHING was hit at all, while a hit at
-    /// `300` scores `300` and beats it. The original's own limit is `1.0e10` --
-    /// `[ДИЗ] sub_424530: if (*a4 == -1.0) a4 = 0x501502F9`, and `sub_4939E0` always passes the
-    /// `-1.0` sentinel (`0x493CB0 mov [ebp-0x38], 0xBF800000`). Capping at `150` collapsed every
-    /// far hit onto the same score and manufactured ties the level does not have.
+    /// Как далеко идёт луч от `target` к `candidate`, пока уровень его не остановит — просвет, по которому `sub_4939E0` оценивает каждого из шестнадцати кандидатов; единственное место замера (поиск фокуса и [`Self::debug_focus_clearances`] не отвечают двумя разными способами).
+    /// Трассируется по [`Self::camera_trace`], НЕ [`Self::world_trace`]: оригинал гонит маску трейсера `4`, пропускающую только крышу, а `103` курсора и `23` ореола роняют ещё прозрачную и `nonsolid` геометрию ([`camera_clearance_geometry`], дизассемблер).
+    /// Оригинал меряет в ДВУХ мирах: собственные грани уровня (`PoLGameLevel` vtable слот 13 → `sub_424530`) и отдельно каждая сущность списка объектов (`sub_433960`), берёт БЛИЖАЙШЕЕ. У порта второго мира нет: размещённые объекты — обычные [`Floor::Unassigned`] дроу, уже в треугольниках `camera_trace`, минимум берёт один луч.
+    /// Отсутствует попадание в ПЕРСОНАЖА (список объектов оригинала его несёт, трейс порта нет) — ОТСТУПЛЕНИЕ.
+    /// ⚠️ Обход с шагом `0.01` вокруг `sub_433960` (`0x493E0F`..`0x493F85`) намеренно НЕ воспроизведён — ответ он изменить не может: каждый проход меряет попадание от ФИКСИРОВАННОЙ цели (`0x493E30 subss xmm2, [esi]`, `esi = a2`) и сводит `cmovbe`, то есть МИНИМУМОМ, а обход перезапускается за предыдущим попаданием и может лишь выдавать БОЛЬШИЕ дистанции;
+    /// первое попадание побеждает всегда, а выход обхода на `0.75` (`0x493EFB comiss xmm0, [0x689A28]`) решает лишь, когда перестать искать. Прежнее чтение («обход разделяет кандидатов, которых трейс уровня оценивает одинаково») было неверным (`recon-l7-scene-start-camera-side.md` §5в).
+    /// ⚠️ Луч НЕ ограничен [`camera_focus::UNOBSTRUCTED_DISTANCE`] (раньше так, «всё за 150 уже без препятствий»): `150.0` оригинал подставляет, когда не попало НИЧЕГО, а попадание на `300` оценивается в `300` и побеждает. Собственный предел оригинала — `1.0e10`: `[ДИЗ] sub_424530: if (*a4 == -1.0) a4 = 0x501502F9`,
+    /// `sub_4939E0` всегда передаёт сентинел `-1.0` (`0x493CB0 mov [ebp-0x38], 0xBF800000`). Кэп `150` схлопывал дальние попадания в один счёт и производил ничьи, которых у уровня нет.
     pub(in crate::level::scene) fn focus_clearance(
         &self,
         target: glam::Vec3,
@@ -332,13 +218,7 @@ impl GameScene {
             .map(|hit| hit.distance)
     }
 
-    /// The level's horizontal extent for [`Camera::clamp_to_level`], computed from
-    /// [`Self::grid`]'s hex centres on first use and cached in [`Self::grid_world_extent`].
-    ///
-    /// Hex CENTRES, not a padded box: the original bounds the point 15 units ahead of the eye by the
-    /// grid's own integer dimensions, and a centre-derived box is the closest thing this port's
-    /// parsed grid offers to those. Half a hex of slack either way is far below the 15-unit probe
-    /// distance that dominates the clamp.
+    /// Горизонтальный размах уровня для [`Camera::clamp_to_level`] — из центров гексов [`Self::grid`], при первом использовании, кэш в [`Self::grid_world_extent`]. Центры гексов, а не коробка с запасом: оригинал ограничивает точку в 15 единицах перед глазом ЦЕЛОЧИСЛЕННЫМИ размерами сетки, коробка по центрам — ближайшее, что даёт разобранная сетка; полгекса запаса много меньше пробной дистанции 15.
     pub(in crate::level::scene) fn level_world_extent(&mut self) -> Option<[f32; 4]> {
         if let Some(extent) = self.grid_world_extent {
             return Some(extent);
@@ -362,79 +242,34 @@ impl GameScene {
         Some(extent)
     }
 
-    /// Блок E: the FIRST frame of the camera riding a watched activity — the `LookAt` issued as
-    /// the activity is built, plus the [`EntityTake`] that keeps re-issuing it
-    /// ([`Self::advance_camera_take`]).
-    ///
-    /// ≙ `CameramanImp` slot 3 (`sub_52AB50`), which does not move the camera at all: it BUILDS
-    /// `AIUtilsDetail::EntityTake{period 0.2, target = body}` and hands it to the activity. What
-    /// the camera then does is the take's own tick (`sub_52AA30`) — see
-    /// [`crate::logic::camera_take`] for the whole chain and its disassembly.
-    ///
-    /// So does the SHOT path — slot 7 (`sub_52AD60`) builds the SAME take
-    /// (`sub_524C30(new, watched, 0)`) on the watched body and hands it to the `ShootActivity`
-    /// (`sub_5BBA80`, field `+16`). Only the DECISION differs
-    /// ([`Self::shot_camera_watched`]); the object and its ride are shared, which is why both
-    /// callers come here.
-    ///
-    /// 🔴 **This replaces a doc comment that was wrong in two ways, both corrected 2026-08-13:**
-    ///
-    /// 1. It described `sub_5B8B80` — `ShockBehaviour`'s slot 2 ([ДАН] `vtables.tsv`:
-    ///    `ShockBehaviour 0x697D78 slot 2`), i.e. a body's reaction to being hit, where the
-    ///    `LookAt` really IS latched to fire once ([ДИЗ] `0x5B8BBD mov byte [esi+9], 0`) — and
-    ///    generalized that latch to the whole tactical camera. It does not generalize: shock is one
-    ///    behaviour, and the walk/turn/shot activities get an `EntityTake` instead.
-    /// 2. It read `shows_move_of` as `sub_52AB50`. The "may this be watched" question is
-    ///    `sub_5284D0`'s, the camera-options mask ([`crate::logic::hidden_movement::CameraMask`]);
-    ///    `sub_52AB50` is what ASKS it and then returns either a take or `nullptr`.
-    ///
-    /// The aim point is the body's position **plus one metre of `z`** ([`EntityTake::focus_point`],
-    /// `sub_530660`) — the same point the take will keep aiming at, computed in one place so the
-    /// first frame cannot disagree with the rest.
+    /// ПЕРВЫЙ кадр езды камеры на наблюдаемой активности — `LookAt` в момент построения плюс [`EntityTake`], что его перевыдаёт ([`Self::advance_camera_take`]). ≙ слот 3 `CameramanImp` (`sub_52AB50`): камеру он не двигает, а СТРОИТ `AIUtilsDetail::EntityTake{period 0.2, target = body}` и отдаёт активности;
+    /// что камера делает дальше — тик take (`sub_52AA30`, цепочка и дизассемблер в [`crate::logic::camera_take`]). Путь выстрела — слот 7 (`sub_52AD60`) строит ТОТ ЖЕ take (`sub_524C30(new, watched, 0)`) на наблюдаемом теле и отдаёт `ShootActivity` (`sub_5BBA80`, `+16`); различается только РЕШЕНИЕ ([`Self::shot_camera_watched`]), объект и езда общие.
+    /// Это заменяет док, который был неверен дважды: (1) описывал `sub_5B8B80` — слот 2 `ShockBehaviour` ([ДАН] `vtables.tsv`: `ShockBehaviour 0x697D78 slot 2`), реакцию тела на удар, где `LookAt` действительно один раз (`[ДИЗ] 0x5B8BBD mov byte [esi+9], 0`), и обобщал этот затвор на всю тактическую камеру — не обобщается: у ходьбы/поворота/выстрела `EntityTake`;
+    /// (2) читал `shows_move_of` как `sub_52AB50`: вопрос «можно ли наблюдать» — `sub_5284D0`, маска опций камеры ([`crate::logic::hidden_movement::CameraMask`]), а `sub_52AB50` его ЗАДАЁТ и возвращает take или `nullptr`.
+    /// Точка — позиция тела **плюс метр `z`** ([`EntityTake::focus_point`], `sub_530660`), та же, которую take будет держать: в одном месте, чтобы первый кадр не расходился с остальными.
     pub(in crate::level::scene) fn look_at_shown_activity(&mut self, index: usize) {
         let Some(position) = self.try_body(index).map(|placement| placement.position) else {
             return;
         };
-        // `sub_52AB50` builds the take BEFORE anything is aimed anywhere; the aim below is the
-        // take's own first period, issued by hand because this port arms the timer at `now +
-        // period` rather than at the original's `next_at = 0` (see `camera_take`'s module doc).
+        // `sub_52AB50` строит take ДО того, как что-либо наводится; прицел ниже — первый период take, выданный руками: порт взводит таймер на `now + period`, а не на `next_at = 0` оригинала (`camera_take`).
         self.camera_take = Some(EntityTake::new(index, self.clock_seconds));
-        // `PLAN.md` A5 ≙ `CameraDeviceImp` slot 3 (`sub_54F3C0`) with a non-zero argument: drop the
-        // hidden-movement curtain at once, so there is something to see the take ride.
+        // ≙ `CameraDeviceImp` слот 3 (`sub_54F3C0`) с ненулевым аргументом: занавес скрытого движения падает сразу, чтобы было на что смотреть при езде take.
         self.forms.set_camera_take(true);
         self.center_camera_on_body(position);
     }
 
-    /// Блок E: one frame of `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) — the camera
-    /// RIDING the acting body instead of turning to it once.
-    ///
-    /// Every 0.2 s of level clock, while the activity that built the take is still running, the
-    /// take re-issues `EntityFocus{0.2}.visit(body)` (`sub_530660`) = `CameraDevice::LookAt(body
-    /// position + (0,0,1), 0.2)` = `Cameraman::MoveTo` (`sub_494300`). Because the period equals
-    /// the tween's own duration, the flights overlap end to end and the camera travels continuously
-    /// — [`Camera::fly_to`] keys each new flight at the pose the camera has right now, so a
-    /// replacement never snaps back (there is a test for exactly this in `tests/camera.rs`).
-    ///
-    /// Called from [`GpuScene::tick`] AFTER the three activity ticks, so the position it aims at is
-    /// this frame's, not last frame's — and so a take whose activity ended this frame is dropped
-    /// rather than firing once more at a body that has stopped.
-    ///
-    /// ⚠️ The port's own consequence, worth stating: a walking body's live position lives on
-    /// [`ActiveMovement::body`] and is only written back into its [`PopulationPlacement`] when the
-    /// walk ENDS ([`Self::advance_active_movement`]), so the mid-walk aim point has to come from
-    /// the mover, not from the placement. Aiming at the placement would leave the camera parked on
-    /// the body's starting hex for the whole walk — which is the very defect this block exists to
-    /// remove.
+    /// Один кадр `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) — камера ЕДЕТ за действующим телом, а не оборачивается к нему один раз. Каждые 0.2 с часов уровня, пока идёт активность, построившая take, он перевыдаёт `EntityFocus{0.2}.visit(body)` (`sub_530660`) = `CameraDevice::LookAt(body position + (0,0,1), 0.2)` = `Cameraman::MoveTo` (`sub_494300`).
+    /// Период равен длительности твина, полёты перекрываются встык и камера идёт непрерывно: [`Camera::fly_to`] ключует каждый новый полёт на позе камеры СЕЙЧАС, замена не отскакивает (тест в `tests/camera.rs`).
+    /// Зовётся из [`GpuScene::tick`] ПОСЛЕ трёх тиков активностей: позиция — этого кадра, а take закончившейся в этом кадре активности снимается, а не стреляет ещё раз по остановившемуся телу.
+    /// ⚠️ Следствие порта: живая позиция ходящего тела лежит на [`ActiveMovement::body`] и пишется в [`PopulationPlacement`] лишь по КОНЦУ ходьбы ([`Self::advance_active_movement`]), так что прицел посреди ходьбы берётся с мувера, не с placement (иначе камера стояла бы на стартовом гексе всю ходьбу — дефект, ради устранения которого блок).
     pub(in crate::level::scene) fn advance_camera_take(&mut self) {
         let Some(target) = self.camera_take.map(EntityTake::target) else {
             return;
         };
         let Some(position) = self.followed_body_position(target) else {
-            // The activity is over: `CameramanImp`'s take dies with the activity that owns it.
+            // Активность кончилась: take `CameramanImp` умирает вместе с её владельцем.
             self.camera_take = None;
-            // ≙ `sub_54F3C0` with a ZERO argument: the curtain is armed to come back, but the
-            // timer is deliberately NOT re-armed, so the world stays visible for the rest of the
-            // current three-second period. That trailing window is the original's behaviour.
+            // ≙ `sub_54F3C0` с НУЛЕВЫМ аргументом: занавес готов вернуться, но таймер намеренно НЕ перевзводится — мир остаётся виден до конца текущего трёхсекундного периода (хвостовое окно — поведение оригинала).
             self.forms.set_camera_take(false);
             return;
         };
@@ -445,22 +280,14 @@ impl GameScene {
         if let Some(take) = self.camera_take.as_mut() {
             take.arm(now);
         }
-        // Живой баг 29.09 (катсцена без актёров): кинокамера ПОКАЗЫВАЕТ цель — значит отряд
-        // её «увидел» (у оригинала в занавесе матрицу видимости кормит и сцена). Помечаем
-        // цель take'а увиденной, чтобы враждебные тела не гасились туманом ни под занавесом,
-        // ни сразу после него.
+        // Живой баг (катсцена без актёров): кинокамера ПОКАЗЫВАЕТ цель, значит отряд её «увидел» (у оригинала в занавесе матрицу видимости кормит и сцена). Цель take помечается увиденной, чтобы враждебные тела не гасились туманом ни под занавесом, ни сразу после.
         if self.is_hostile_to_player(target) {
             self.ever_seen_hostiles.insert(target);
         }
         self.center_camera_on_body(position);
     }
 
-    /// Where `body` is RIGHT NOW, if a watched activity of its own is still running — the position
-    /// [`Self::advance_camera_take`] aims at, and `None` as soon as there is nothing left to watch.
-    ///
-    /// The three activities are asked in the order they are ticked. A walk answers from
-    /// [`crate::logic::movement::MovingBody::position`] (the live one); a turn and a shot leave the
-    /// body where it stands, so the placement is its live position for them.
+    /// Где `body` СЕЙЧАС, если ещё идёт наблюдаемая активность его — позиция, на которую целится [`Self::advance_camera_take`]; `None`, когда смотреть не на что. Три активности спрашиваются в порядке тика: ходьба отвечает [`crate::logic::movement::MovingBody::position`] (живой), поворот и выстрел оставляют тело на месте — placement их живая позиция.
     #[must_use]
     pub(in crate::level::scene) fn followed_body_position(&self, body: usize) -> Option<[f32; 3]> {
         let standing = || self.try_body(body).map(|placement| placement.position);
@@ -475,7 +302,7 @@ impl GameScene {
             }
         }
         if let Some(shot) = self.active_shot.as_ref() {
-            // Выстрел едет за WATCHED (обычно цель), не за стрелком -- слот 7.
+            // Выстрел едет за WATCHED (обычно цель), не за стрелком — слот 7.
             if shot.watched == Some(body) {
                 return standing();
             }
@@ -483,48 +310,24 @@ impl GameScene {
         None
     }
 
-    /// Блок E, and **a port decision rather than a reproduction**: the player took the camera, so
-    /// the follow lets go of it until the next activity.
-    ///
-    /// Every manual camera control cancels the flight in progress ([`Camera::cancel_flight`]).
-    /// Without this, [`Self::advance_camera_take`] would hand the camera straight back 0.2 s later
-    /// and the player could not look away from a walking body at all. What the ORIGINAL does with
-    /// the mouse during a watched activity is not disassembled — only the gate that decides whether
-    /// to watch at all is (`sub_5284D0`). Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    /// РЕШЕНИЕ ПОРТА, не воспроизведение: игрок взял камеру, и слежение отпускает её до следующей активности. Каждое ручное управление отменяет текущий полёт ([`Camera::cancel_flight`]); без этого [`Self::advance_camera_take`] вернул бы камеру через 0.2 с и игрок не мог бы отвести взгляд от идущего тела.
+    /// Что делает оригинал с мышью при наблюдаемой активности — не дизассемблировано, только гейт «наблюдать ли вообще» (`sub_5284D0`) (ОТСТУПЛЕНИЕ).
     pub(in crate::level::scene) fn suspend_camera_take(&mut self) {
         if let Some(take) = self.camera_take.as_mut() {
             take.suspend();
         }
     }
 
-    /// Блок F-c ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) внутри
-    /// `sub_402CF0` — ЕДИНСТВЕННОЕ, что мышь делает в виде от бойца.
-    ///
-    /// Три булевы проверки подряд ([ДИЗ] `0x403204`, `0x40320E`, `0x403218`): одна кнопка обязана
-    /// быть зажата, две другие — отпущены. Дальше два независимых `if`, каждый со своим флагом
-    /// команды: горизонтальная дельта идёт флагом `0x12` (18) в `sub_4B8460` (поворот),
-    /// вертикальная — флагом `0x11` (17) в `sub_4B8410` (наклон). Флаги `33`/`34` (орбита) режим
-    /// `2` не читает вовсе, зума у него нет.
-    ///
-    /// Дельта нормализуется РАЗМЕРОМ ОКНА и множится на `game.camera_speed` (`[0x6F1008]`) —
-    /// **ни `dt`, ни `1/30`, ни сглаживания в оригинале нет**.
-    ///
-    /// ⚠️ **Чувствительность поэтому зависит от разрешения**: проход мышью на всю ось даёт ровно
-    /// `1.0` рад = `57.30°` при любом размере окна. Воспроизводится как есть; постоянная
-    /// чувствительность была бы осознанным расхождением, а не починкой.
-    ///
-    /// ⚠️ Курсор НЕ захватывается: [ДАН] `ClipCursor` и `ShowCursor` в образе отсутствуют вовсе.
-    ///
-    /// ⚠️ **Знак вертикали — [ВЫВ], проверять глазами.** Здесь `dy` подан как есть, то есть мышь
-    /// ВНИЗ поднимает взгляд; если в живом запуске это окажется наоборот, менять знак надо ЗДЕСЬ,
-    /// а не в формуле [`Camera::add_person_pitch`].
+    /// ≙ `0x40320E–0x4032F5`, ветка режима `2` (`PersonBoneCameraStrategy`) в `sub_402CF0` — ЕДИНСТВЕННОЕ, что мышь делает в виде от бойца. Три булевы проверки подряд ([ДИЗ] `0x403204`, `0x40320E`, `0x403218`): одна кнопка зажата, две отпущены. Затем два независимых `if`: горизонтальная дельта — флаг `0x12` (18) в `sub_4B8460` (поворот), вертикальная — `0x11` (17) в `sub_4B8410` (наклон);
+    /// флаги `33`/`34` (орбита) режим `2` не читает, зума нет. Дельта нормализуется РАЗМЕРОМ ОКНА и множится на `game.camera_speed` (`[0x6F1008]`) — ни `dt`, ни `1/30`, ни сглаживания у оригинала нет.
+    /// ⚠️ Чувствительность поэтому зависит от разрешения: проход мышью на всю ось даёт ровно `1.0` рад = `57.30°` при любом окне; воспроизводится как есть (постоянная чувствительность была бы осознанным расхождением, а не починкой).
+    /// ⚠️ Курсор НЕ захватывается: [ДАН] `ClipCursor` и `ShowCursor` в образе вовсе нет. ⚠️ Знак вертикали — [ВЫВ], проверять глазами: `dy` подан как есть, мышь ВНИЗ поднимает взгляд; если в живом запуске наоборот, менять знак ЗДЕСЬ, а не в формуле [`Camera::add_person_pitch`].
     pub(in crate::level::scene) fn drive_person_camera_input(&mut self, cursor_delta: (f32, f32)) {
         let (left_down, right_down, middle_down) = self.held_mouse_buttons;
         if !right_down || left_down || middle_down {
             return;
         }
-        // HiDPI: числитель ([`Self::cursor_delta`]) и знаменатель делятся на один и тот же
-        // множитель, так что «проход мышью = 1.0 рад» сохраняется в логическом холсте.
+        // HiDPI: числитель ([`Self::cursor_delta`]) и знаменатель делятся на один множитель — «проход мышью = 1.0 рад» сохраняется в логическом холсте.
         let (width, height) = self.ui_canvas_of_frame();
         let (width, height) = (width as f32, height as f32);
         if width <= 0.0 || height <= 0.0 {
@@ -542,40 +345,22 @@ impl GameScene {
             moved = true;
         }
         if moved {
-            // Та же оговорка, что у свободной камеры: игрок держит камеру сам -- см.
-            // `Self::suspend_camera_take` (решение порта, а не оригинала).
+            // Как у свободной камеры: игрок держит камеру сам ([`Self::suspend_camera_take`], решение порта).
             self.suspend_camera_take();
             self.cursor_pick_dirty = true;
         }
     }
 
-    /// M8 (camera block): one frame of `kdgame.exe:sub_402CF0`, the original's ENTIRE camera
-    /// input — arrows pan, `PageUp`/`PageDown` tilt, `Shift` swaps both for rotation and zoom, the
-    /// cursor scrolls at the screen edge, the middle button drags the scene and the right button
-    /// orbits.
-    ///
-    /// The table lives in [`crate::logic::camera_input`]; this is the half that needs a camera and
-    /// a frame size. Commands are applied in the order the original issues them, each one seeing the
-    /// camera the previous one left — that is why the original does not sum two held arrows into a
-    /// single vector, and neither does this.
-    ///
-    /// ⚠️ `-freelook` keeps this port's own fly-around ([`Camera::update`]) instead: it is a debug
-    /// mode the original has no equivalent of, and giving it the original's ground-locked panning
-    /// would remove the only way to inspect geometry from an arbitrary angle.
+    /// Один кадр `kdgame.exe:sub_402CF0` — ВСЕГО ввода камеры оригинала: стрелки панорамируют, `PageUp`/`PageDown` наклоняют, `Shift` меняет оба на поворот и зум, курсор у края экрана скроллит, средняя кнопка тянет сцену, правая вращает. Таблица — [`crate::logic::camera_input`], здесь половина, которой нужны камера и размер кадра.
+    /// Команды применяются в порядке оригинала, каждая видит камеру после предыдущей — поэтому оригинал не суммирует две зажатые стрелки в один вектор, и порт тоже. ⚠️ `-freelook` оставляет собственный облёт порта ([`Camera::update`]): отладочный режим, аналога которого у оригинала нет, и привязанное к земле панорамирование отняло бы единственный способ осмотреть геометрию под любым углом.
     pub(in crate::level::scene) fn drive_camera_input(&mut self, dt_seconds: f32) {
         let cursor_delta = std::mem::replace(&mut self.cursor_delta, (0.0, 0.0));
-        // `if (byte_6F1001 != 0 && ...)` at `0x402E5F` — the gate the session's screen openers
-        // clear with `sub_522510(0)`. The delta above is consumed either way, exactly as the
-        // original consumes the mouse state before the test.
-        //
-        // Блок F-c: гейт стоит ДО развилки по режиму камеры (`0x402E5F` < `0x403222`), поэтому
-        // открытый экран забирает и мышь режима `2`, а не только свободную камеру. До этого блока
-        // проверка режима шла первой, и режим `2` уходил из функции раньше гейта.
+        // `if (byte_6F1001 != 0 && ...)` в `0x402E5F` — гейт, который открыватели экранов сессии гасят `sub_522510(0)`. Дельта выше потребляется в любом случае, как оригинал потребляет состояние мыши до теста.
+        // Гейт стоит ДО развилки по режиму камеры (`0x402E5F` < `0x403222`): открытый экран забирает и мышь режима `2`, а не только свободную камеру (раньше проверка режима шла первой, и режим `2` уходил раньше гейта).
         if !self.screens.gates().camera_input {
             return;
         }
-        // Блок F-c ≙ `0x403293`: `mode == 2` — своя развилка, у которой нет ни панорамирования,
-        // ни орбиты, ни зума. Только наклон и поворот вокруг кости.
+        // ≙ `0x403293`: `mode == 2` — своя развилка без панорамирования, орбиты и зума; только наклон и поворот вокруг кости.
         if self.camera.attached_body().is_some() {
             self.drive_person_camera_input(cursor_delta);
             return;
@@ -583,27 +368,20 @@ impl GameScene {
         if self.free_look_enabled {
             let input = self.pressed.input();
             if input != CameraInput::default() {
-                // Блок E: `-freelook` is this port's own debug fly-around, but a player using it
-                // is still a player holding the camera -- see `Self::suspend_camera_take`.
+                // `-freelook` — отладочный облёт порта, но играющий им всё равно держит камеру ([`Self::suspend_camera_take`]).
                 self.suspend_camera_take();
             }
             self.camera.update(input, dt_seconds);
             return;
         }
-        // HiDPI: и краевой скролл ([`Self::own_cursor`]), и деление дельты камеры — в
-        // логическом холсте; см. парное место в [`Self::drive_person_camera_input`].
+        // HiDPI: краевой скролл ([`Self::own_cursor`]) и деление дельты камеры — в логическом холсте; парное место в [`Self::drive_person_camera_input`].
         let (width, height) = self.ui_canvas_of_frame();
         let (width, height) = (width as f32, height as f32);
         if width <= 0.0 || height <= 0.0 {
             return;
         }
-        // ⛔ Здесь стоял `self.cursor_screen.unwrap_or((width * 0.5, height * 0.5))` — и это была
-        // ВТОРАЯ половина дефекта «краевой скролл не ловится»: пока позиции не было, каждый кадр
-        // подставлялась середина экрана, то есть скролл активно ГАСИЛСЯ. Теперь позиция есть
-        // всегда: [`Self::own_cursor`] сеет её центром кадра ОДИН раз ([ДИЗ] `sub_4AD640` на
-        // `0x46AE79`), а дальше её двигают счётчики устройства и зажим `[-1, W] × [-1, H]`.
-        // `None` тут недостижим: кадр уже проверен на ненулевой размер строкой выше, а это и есть
-        // единственное условие посева.
+        // ⛔ Здесь стояло `self.cursor_screen.unwrap_or((width * 0.5, height * 0.5))` — вторая половина дефекта «краевой скролл не ловится»: пока позиции не было, каждый кадр подставлялась середина экрана и скролл активно ГАСИЛСЯ.
+        // Позиция есть всегда: [`Self::own_cursor`] сеет её центром кадра ОДИН раз ([ДИЗ] `sub_4AD640` на `0x46AE79`), дальше двигают счётчики устройства и зажим `[-1, W] × [-1, H]`. `None` недостижим: кадр уже проверен на ненулевой размер строкой выше — единственное условие посева.
         let Some(cursor) = self.own_cursor() else {
             return;
         };
@@ -622,8 +400,7 @@ impl GameScene {
             dt_seconds,
             self.camera.camera_speed(),
         );
-        // Блок E: the player is driving the camera this frame, so the follow lets go of it
-        // (`Self::suspend_camera_take`, and it is a port decision, not the original's).
+        // Игрок ведёт камеру в этом кадре: слежение отпускает ([`Self::suspend_camera_take`], решение порта).
         if !commands.is_empty() {
             self.suspend_camera_take();
         }
@@ -644,20 +421,10 @@ impl GameScene {
         }
     }
 
-    /// M8 (camera block, A4/A5): one frame of the two things the original does to the camera after
-    /// the player is finished moving it — re-aim the orbit at whatever the view is pointing at
-    /// (`sub_4C56C0`, through [`Camera::aim_orbit_at`]) and pull the view back inside the level
-    /// (`sub_4C5C40`, through [`Camera::clamp_to_level`]).
-    ///
-    /// `true` when the camera ended up somewhere else than it started, so the caller can invalidate
-    /// the cursor pick.
-    ///
-    /// Order matters and matches the original's: the clamp runs at the END of the camera's own input
-    /// function, after everything that could have moved it.
+    /// Кадр двух вещей, что оригинал делает с камерой после того, как игрок закончил её двигать: перенацелить орбиту на то, куда смотрит вид (`sub_4C56C0`, [`Camera::aim_orbit_at`]) и вернуть вид внутрь уровня (`sub_4C5C40`, [`Camera::clamp_to_level`]).
+    /// `true`, если камера оказалась не там, где начала (вызывающий инвалидирует пик курсора). Порядок как у оригинала: зажим — в КОНЦЕ входной функции камеры, после всего, что могло её двинуть.
     pub(in crate::level::scene) fn settle_camera(&mut self) -> bool {
-        // M8 (A): neither of these two belongs to the bone camera. `sub_4C56C0` re-aims the ORBIT
-        // pivot and `sub_4C5C40` pulls the ORBIT back inside the level; mode `2` has no orbit at
-        // all -- its whole pose comes from `sub_4B84E0`.
+        // Ни то, ни другое не принадлежит камере кости: `sub_4C56C0` перенацеливает центр ОРБИТЫ, `sub_4C5C40` возвращает ОРБИТУ в уровень; у режима `2` орбиты нет вовсе — вся поза из `sub_4B84E0`.
         if self.camera.attached_body().is_some() {
             return false;
         }
@@ -671,10 +438,7 @@ impl GameScene {
         self.camera.pose() != before
     }
 
-    /// How far ahead the thing the camera is looking AT actually is — the measurement
-    /// [`Camera::aim_orbit_at`] wants, traced along the view with the same world trace the cursor
-    /// picker uses. `None` when the view hits nothing at all (looking at the sky), which leaves the
-    /// orbit distance alone rather than inventing a pivot.
+    /// Как далеко то, НА ЧТО смотрит камера, — замер для [`Camera::aim_orbit_at`], по лучу вида тем же мировым трейсом, что у пикера курсора. `None`, когда вид ни во что не упирается (небо): дистанция орбиты остаётся, центр не выдумывается.
     pub(in crate::level::scene) fn distance_to_view_target(&self) -> Option<f32> {
         self.world_trace
             .cast(
