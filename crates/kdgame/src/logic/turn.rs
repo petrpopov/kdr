@@ -1,23 +1,9 @@
-//! Whose turn it is, and what happens the instant a side's turn begins -- `sub_557150` (the
-//! turn-passing "crutch", **Hex-Rays pseudocode only**, faction codes confirmed by the debug
-//! manager's own strings) and `sub_530710` (the start-of-turn handler). `sub_557150` has not been
-//! walked instruction-by-instruction; its reading is as literal a reproduction of the decompiled
-//! pseudocode as this port can manage, same evidence standard [`super::path`]'s own flood carries
-//! for its own Hex-Rays-only stage. **`sub_530710` was walked with the disassembler in full for M6**
-//! (recon note `0x530710`, 2026-08-05) -- its own section below is disassembler-grade, not
-//! Hex-Rays pseudocode.
+//! Чей ход и что происходит в момент начала хода стороны: `sub_557150` (передача хода, «костыль», **только псевдокод Hex-Rays**, коды фракций подтверждены строками отладочного менеджера) и `sub_530710` (обработчик начала хода). `sub_557150` не пройден дизассемблером по инструкциям: чтение — максимально буквальное воспроизведение псевдокода, тот же уровень доказательности, что у потока в [`super::path`]. **`sub_530710` пройден дизассемблером целиком** (заметка `0x530710`) — его раздел ниже на уровне дизассемблера.
 //!
-//! # Three sides, fixed registration order (`sub_557150`)
+//! # Три стороны в фиксированном порядке (`sub_557150`)
 //!
-//! The level-entry code registers EXACTLY three sides, in this order, into a 7-slot container
-//! (`{ current: u32; slots: [BasePlayer*; 7] }`): [`Side::Player`] (faction code `4`),
-//! [`Side::Enemy`] (`2`), [`Side::Civilian`] (`8`) -- [`REGISTERED_SIDES`] is exactly this list,
-//! [`TurnManager::new`] fills slots `0`/`1`/`2` from it and leaves `3..7` empty. `current == 7` (out
-//! of range for a real slot) is the container's own sentinel for "no turn has begun yet" --
-//! [`TurnManager::current_side`] returns `None` for it rather than modeling the sentinel as an
-//! eighth [`Side`] variant.
-//!
-//! The per-frame "crutch" (paraphrased from `sub_557150`'s pseudocode):
+//! Вход на уровень регистрирует РОВНО три стороны в 7-слотовый контейнер (`{ current: u32; slots: [BasePlayer*; 7] }`): [`Side::Player`] (код фракции `4`), [`Side::Enemy`] (`2`), [`Side::Civilian`] (`8`); [`REGISTERED_SIDES`] — этот список, [`TurnManager::new`] заполняет слоты `0`/`1`/`2` и оставляет `3..7` пустыми. `current == 7` (вне диапазона) — часовой контейнера «ход ещё не начинался»; [`TurnManager::current_side`] отвечает для него `None`, а не восьмым вариантом [`Side`].
+//! Покадровый «костыль» (пересказ псевдокода `sub_557150`):
 //!
 //! ```text
 //! if current == 7: current = 0; fire {slot[0].side, phase 0}; return
@@ -32,133 +18,36 @@
 //!     fire {slot[current].side, phase 0}            -- "this side's turn just BEGAN"
 //! ```
 //!
-//! [`TurnManager::advance_turn`] is this port's single entry point for BOTH branches: this crate has
-//! no live "each side ticks every frame and reports when it is finished" simulation (no AI exists
-//! yet -- `docs/roadmap.md`), so nothing here ever calls the `Update(NULL)`/`Update(&finished)` pair
-//! at all; a caller (`level::scene::GameScene`, a live "end turn" keypress) simply asks to pass the
-//! turn, and [`TurnManager::advance_turn`] plays whichever branch applies (self-start from the
-//! sentinel, or hand off to the next filled slot) exactly as the crutch's own pseudocode would for
-//! that call. The `game_new_*_turn` script dispatch is not reproduced -- no script VM exists in this
-//! port at all.
+//! [`TurnManager::advance_turn`] — единственный вход порта для ОБЕИХ веток: «каждая сторона тикает каждый кадр и сообщает о завершении» у порта нет (ИИ нет — `docs/roadmap.md`), поэтому пара `Update(NULL)`/`Update(&finished)` не зовётся; вызывающий (`level::scene::GameScene`, нажатие «конец хода») просит передать ход, и функция играет подходящую ветку (самозапуск от часового или передача следующему заполненному слоту). Рассылка скриптов `game_new_*_turn` не воспроизводится — скриптовой VM у порта нет.
+//! Так как заполнены только слоты `0..3`, «следующий непустой по модулю 7» проходит мимо `3..7` обратно в `0`: Player (0) → Enemy (1) → Civilian (2) → Player (0, четыре пустых пропущены). [`TurnManager::next_filled_slot`] идёт по массиву обобщённо (любое число пустых), как у контейнера, а не зашивает «пропустить ровно четыре».
 //!
-//! Because only slots `0..3` are ever filled, "next non-empty slot mod 7" always walks straight past
-//! `3..7` and back to `0` -- the concrete, observable shape of [`Side::Player`] (slot 0) ->
-//! [`Side::Enemy`] (slot 1) -> [`Side::Civilian`] (slot 2) -> [`Side::Player`] (slot 0, skipping the
-//! four empty slots) -> ... [`TurnManager::next_filled_slot`] walks the array generically (any
-//! number of empty slots, not "skip exactly four"), matching the container's own 7-slot shape rather
-//! than hardcoding a 3-side special case.
+//! # Вне боя (`sub_5C3800`)
 //!
-//! # The out-of-combat special case (`sub_5C3800`)
+//! ВНЕ БОЯ при ТЕКУЩЕЙ стороне [`Side::Player`] ход при попытке передачи не передаётся вовсе — ветка `sub_557150`. [`TurnManager::advance_turn`] берёт это параметром `mp_accounting_enabled: bool` (`false` = вне боя = флаг `sub_5C3800` ВЗВЕДЁН; та же инвертированная конвенция, что у [`super::movepoints::route_cost`]/[`super::movepoints::spend_mp`] и `global` в [`super::path::PassField::accessible`]) и возвращает `None`, не сдвигая `current`.
+//! **Что за флаг** (заметка `0x5C3800`, статус `partial`): `sub_5C3800` возвращает `*(dword_7112EC + 16) == 0`, а этот байт — флаг боевого режима: `1` ровно пока игрок ВИДИТ враждебное тело. `sub_5C3D60`/`sub_5C3A80` (второй подписан на событие видимости) пересчитывают `sub_5C38F0()` и при смене входят в бой (`sub_5C39D0`, заодно пополняет очки каждого тела) или выходят (`sub_5C3AE0`). `crate::level::scene::GameScene` выводит его вживую из зрения порта (`crate::logic::vision`; см. док поля `combat_mode`).
+//! **Доказательность: только Hex-Rays.** Ни одна из четырёх функций не пройдена по инструкциям, а «враждебно И видно» — вывод про `sub_576A80` по контексту, не восстановленная сигнатура.
 //!
-//! When the game is OUT OF COMBAT and the CURRENT side is [`Side::Player`], the turn does not pass at
-//! all when a hand-off is attempted -- `sub_557150`'s own branch. [`TurnManager::advance_turn`] takes
-//! this as its own `mp_accounting_enabled: bool` parameter (`false` = out of combat = the flag
-//! `sub_5C3800` reports SET, the same inverted-naming convention
-//! [`super::movepoints::route_cost`]/[`super::movepoints::spend_mp`] and
-//! [`super::path::PassField::accessible`]'s `global` already use) and returns `None` without moving
-//! `current` when it applies.
+//! # Начало хода (`sub_530710`) — реализованы шаги 1, 2, 3 и 5 из шести
 //!
-//! **What the flag IS** (recon note `0x5C3800`, status `partial`): `sub_5C3800` returns
-//! `*(dword_7112EC + 16) == 0`, and that byte is the combat-mode flag -- `1` exactly while the
-//! player can SEE a hostile body. `sub_5C3D60`/`sub_5C3A80` (the latter subscribed to a visibility
-//! event) recompute `sub_5C38F0()` and, on a change, enter (`sub_5C39D0`, which also refills every
-//! body's MP) or leave (`sub_5C3AE0`) combat. `crate::level::scene::GameScene` derives it live from
-//! this port's own vision (`crate::logic::vision`) -- its `combat_mode` field's own doc.
+//! Уровень дизассемблера (заметка `0x530710`, пройдено с точными адресами в `recon/annotations/kdgame-turn26.jsonl`; индексы полей — подтверждённые байтовые смещения, а не десятичные номера Hex-Rays). Обработчик обходит каждое тело стороны, чей ход начался, и по телу по порядку:
+//! 1. **восстановить очки хода** — `sub_51FCC0`: `stats[+12] = max(0, turn_start_mp)`, ПРИСВАИВАНИЕ: остаток прошлого хода НЕ переносится. Шаг — [`mp_restore`]; вызывающий (`level::scene::GameScene::begin_side_turn`) кладёт результат в живой баланс тела (`PopulationPlacement::current_mp`).
+//! 2. **мораль** — `[0x530765..0x5307b3]` пока `pool[+0x24] < statblock[+8]`, добавить `(int)(fibre * 10.0f)` через `sub_514480` — писатель морали, уже известный (`Experience::apply_morale_delta`): сторож читает тот же `pool[+0x24]`, что пишет писатель, а `fibre` — `[identity+0x70]` (`sub_537F90`) из блока тождества `*(entity+0xC)` (`sub_5B23E0`). Прежняя догадка «не регенерация HP» подтверждена, и это не урон: периодический урон — СЛЕДУЮЩИЙ шаг. Порт — `GameScene::begin_side_turn`.
+//! 3. **периодический урон** — `[0x5307B8..0x530835]`: ненулевой `person[+0xC4]` (`PopulationPlacement::periodic_damage`; в таблице типов урона `6` = огонь, заметка `0x52FB70`) инвертируется и применяется через `sub_5142C0` — тот же единственный писатель живого HP, что отражает [`super::health::Health`] (заметка `0x5142C0`), затем половина штрафа от ран пары пересчёта (`sub_526B50`, [`super::treatment::StatPenalties`]), и строится запись `{amount, type 6}` для рассылки ниже. При пустом пуле HP обработчик РАННЕ выходит через `sub_518BC0` (гибель, убийца `0`, заметка `0x518BC0`) — буквальный `ret 4`, пропуская все шаги ДЛЯ ЭТОГО ТЕЛА; обход идёт дальше. Порт: `begin_side_turn` применяет [`super::health::Health::apply_delta`] + `StatPenalties::apply` (с номиналом до зажима, `sub_526B50`) и зовёт `retire_dead_body(index, false, None)`. Пропорциональная половина пересчёта (`sub_526BE0`) НЕ переносима: она питает каналы точности `pool[+0x28]/[+0x34]`, которых у порта нет.
+//! 4. обновить постоянные модификаторы — **не реализовано и не переносимо без выдумки данных**: писатели (`sub_518C80`/`sub_518CE0`) питают каналы точности `pool[+0x28]` (сообщение 0xF) и `pool[+0x34]` (0x16) с потолком `accuracy_per_turn` (`dword_703EF4`, ключ `unit_inv.txt`) — каналы, которых у порта нет, от снимков полей `person[+0xD0]/[+0xDC]/[+0xF4]`, чьи писатели НЕ РАЗРЕШЕНЫ (строка UNRESOLVED заметки `0x530710`).
+//! 5. **поправка очков хода** — `[0x530881..0x530897]`: ненулевой `person[+0xE8]` (`PopulationPlacement::mp_correction`) инвертируется и применяется через `sub_518DF0` — то же `pool[+0x0C]`, что присвоил шаг 1, той же функцией, что [`super::movepoints::spend_mp`] использует для поклеточного списания (боевой сторож и зажим нуля включены). Безусловно затем `sub_51FED0` сдвигает пятиканальное кольцо истории хода, а `sub_5299B0` рассылает событие вида `aiu_entity_damaged` — оба НЕ портированы: единственные их потребители внутри обработчика — непереносимые каналы шага 4. Порт делает поправку в `begin_side_turn` через [`super::movepoints::spend_mp`]. `person[+0xE8]` НЕ пишет НИКТО (у порта и, насколько видно, у оригинала), поэтому механизм спит на 0; расхождение «выдаёт лишние очки хода» закрыто структурно, будущий писатель встанет без правки проводки.
+//! 6. при сброшенном `sub_515EE0` (флаг `+0x118`): объект-опасность на клетке тела (`cell+44`) срабатывает через слот 2 vtable синглтона `sub_584B60` (`sub_584A50`, маска `15`), затем вторая проверка пустого пула. Проверка смерти воспроизведена (`begin_side_turn`); срабатывание опасности НЕТ — это МЁРТВЫЙ КОД игры: машинный скан всего `.text` (заметка `0x5B54F0`) не нашёл ПИСАТЕЛЯ `cell+44`, поле всегда NULL и ветка не сработает, а в сетке порта поля опасности нет. Заметки `0x584A50`/`0x584B60` описывают сам путь урона (величина = float `source->vtable[1]`, тип 6 огонь).
+//! Второй проход, только для стороны ИГРОКА, обходит тела ДРУГИХ сторон по внутреннему предикату, который разведка не разрешила (догадка: подконтрольные игроку дроны/техника) — **не реализован намеренно**: угаданный предикат рисковал бы пополнить очки телам, которых оригинал на ходу игрока не трогает, и тихо завысил бы воспроизведённое. Хвост `LABEL_19` обработчика (вызов `sub_5142C0` с дельтой `*(*pool[+0x4C])`, смысл не разрешён) тоже не портирован.
 //!
-//! **Evidence level: Hex-Rays only.** None of those four functions has been walked
-//! instruction-by-instruction, and "hostile AND visible" is an inference about `sub_576A80` from
-//! context, not a recovered signature.
+//! # `team` → [`Side`]: выведено из данных, а не восстановлено
 //!
-//! # Start-of-turn (`sub_530710`) -- steps 1, 2, 3 and 5 of six are implemented
-//!
-//! Disassembler-grade (recon note `0x530710`, 2026-08-05, re-walked with exact per-instruction
-//! addresses 2026-09-07 in `recon/annotations/kdgame-turn26.jsonl`; field indices below are
-//! confirmed byte offsets, not Hex-Rays-printed decimal field numbers). The handler walks every
-//! body belonging to the side whose turn just began and, per body, in order:
-//!
-//! 1. **restore movement points** -- `sub_51FCC0`: `stats[+12] = max(0, turn_start_mp)`, an
-//!    ASSIGNMENT, so the previous turn's leftover MP is NOT carried over.
-//!    [`mp_restore`] is this step; the caller (`level::scene::GameScene::begin_side_turn`) stores
-//!    what it returns into each body's own live balance (`PopulationPlacement::current_mp`).
-//! 2. **morale** (the task brief's "step 2a") -- `[0x530765..0x5307b3]` while `pool[+0x24] < statblock[+8]`, add
-//!    `(int)(fibre * 10.0f)` through `sub_514480` -- which is the morale writer KDR-9 already
-//!    identified and this port already carries (`Experience::apply_morale_delta`): the gate reads
-//!    the SAME `pool[+0x24]` the writer writes, and `fibre` is `[identity+0x70]`
-//!    (`sub_537F90`), read off the identity block at `*(entity+0xC)` (`sub_5B23E0`). An earlier
-//!    reading of this call guessed "not HP regen" -- confirmed, and it is not damage either; the
-//!    periodic damage is the NEXT step. The port runs this in `GameScene::begin_side_turn`.
-//! 3. **periodic damage** (the task brief's "step 2b") -- `[0x5307B8..0x530835]`: a non-zero `person[+0xC4]`
-//!    (`PopulationPlacement::periodic_damage`; the game's own damage-type table tags `6` = flame,
-//!    recon note `0x52FB70`) is negated and applied through `sub_5142C0` -- the SAME single writer
-//!    of live HP this module's own health type mirrors ([`super::health::Health`], recon note
-//!    `0x5142C0`) -- then the wound-penalty half of the rescale pair (`sub_526B50`,
-//!    [`super::treatment::StatPenalties`]) runs and a `{amount, type 6}` record is built for the
-//!    broadcast below. If the HP pool is empty afterward, the handler returns immediately through
-//!    `sub_518BC0` (the death/"entity drops out" trampoline, killer `0` -- recon note `0x518BC0`)
-//!    -- an EARLY exit (a literal `ret 4`) that skips every later step FOR THIS BODY; the walk
-//!    continues with the next body. The port: `begin_side_turn` applies
-//!    [`super::health::Health::apply_delta`] + `StatPenalties::apply` (with the pre-clamp
-//!    nominal, `sub_526B50`) and calls
-//!    `retire_dead_body(index, false, None)`. The proportional rescale half (`sub_526BE0`) is NOT
-//!    portable -- it feeds the accuracy channels `pool[+0x28]/[+0x34]` this port does not model.
-//! 4. update standing effect modifiers -- **not implemented, and not portable without inventing
-//!    data**: the writers (`sub_518C80`/`sub_518CE0`) feed the accuracy channels `pool[+0x28]`
-//!    (message 0xF) and `pool[+0x34]` (message 0x16), capped by `accuracy_per_turn`
-//!    (`dword_703EF4`, a `unit_inv.txt` key) -- channels this port does not carry, fed from
-//!    snapshots of live fields `person[+0xD0]/[+0xDC]/[+0xF4]` whose writers are UNRESOLVED
-//!    (recon note `0x530710`'s own "UNRESOLVED" line, re-checked 2026-09-07).
-//! 5. **the movement-point correction** (the task brief's "step 4") -- `[0x530881..0x530897]`: a non-zero `person[+0xE8]`
-//!    (`PopulationPlacement::mp_correction`) is negated and applied through `sub_518DF0` -- the
-//!    SAME `pool[+0x0C]` movement-point field step 1 just assigned, through the identical
-//!    function [`super::movepoints::spend_mp`] already uses for per-hex deduction (combat gate
-//!    and the zero clamp included). Unconditionally afterward `sub_51FED0` shifts a five-channel
-//!    turn-history ring and `sub_5299B0` broadcasts an `aiu_entity_damaged`-shaped event -- both
-//!    NOT ported, their only in-handler consumers being step 3's unportable channels. The port
-//!    runs the correction in `begin_side_turn` through [`super::movepoints::spend_mp`]. NOBODY --
-//!    in the port or, as far as recon can tell, in the original -- writes `person[+0xE8]` yet,
-//!    so the mechanism sleeps at 0; the M5.6 "OVER-GRANTS movement points" divergence is closed
-//!    structurally, and a future writer plugs in without touching this wiring.
-//! 6. gated on `sub_515EE0` (a flag at `+0x118`) being clear: the body's own standing hex's
-//!    hazard object (`cell+44`) fires through the `sub_584B60` singleton's vtable slot 2
-//!    (`sub_584A50`, mask `15`), followed by a second empty-pool death check. The death check is
-//!    reproduced (`begin_side_turn`); the hazard trigger is NOT, because it is DEAD CODE in the
-//!    shipped game: a machine scan of the whole `.text` (recon note `0x5B54F0`, 2026-08-10) found
-//!    NO writer of `cell+44` anywhere, so the field is always NULL and the branch can never fire
-//!    -- and the port's grid does not carry a hazard field to fire on. Recon notes `0x584A50` /
-//!    `0x584B60` document the damage path itself (amount = `source->vtable[1]` float, type 6
-//!    flame) for KDR-50's benefit.
-//!
-//! A second pass, for the PLAYER side only, walks bodies of OTHER sides matching an internal
-//! predicate recon could not resolve (a guess: player-controlled drones/vehicles) -- **not
-//! implemented at all**, deliberately: guessing at an unrecovered predicate's exact shape would
-//! risk restoring MP to bodies the original never touches on a player turn, silently overstating
-//! what this port reproduces. The handler's LABEL_19 tail (a `sub_5142C0` call whose delta is
-//! `*(*pool[+0x4C])`, meaning unresolved) is likewise not ported.
-//!
-//! # `team` -> [`Side`]: derived from data, not a recovered fact
-//!
-//! [`side_of_team`]'s three mapped strings (`"player"`, `"enemy"`, `"civilian"`) are measured
-//! DIRECTLY off the shipped `Scripts/Spawn/*.txt` corpus's own `team` column (`logic::spawn`'s own
-//! module doc already establishes the column's four spellings: `enemy`/`civilian`/`player`/`none`,
-//! plus empty on [`super::spawn::Section::Traders`] rows) -- no recon note anywhere ties a `team`
-//! STRING to one of [`Side`]'s three registered CODES; `"player"` is tied to [`Side::Player`] only
-//! through [`super::squad::PLAYER_TEAM`]'s own already-established fact (`sub_549160`'s faction
-//! encoding). Measured on the real corpus (725 spawn-table data rows, `people`+`vehicles` sections):
-//! `enemy` 437, `civilian` 231, `none` 35 (ALL on `Section::Vehicles` rows), `player` 7, empty 15
-//! (ALL [`super::spawn::Section::Traders`]). [`side_of_team`] returns `None` for `"none"` and empty
-//! -- there is no fourth or fifth registered side for either to join, and nothing in the recon
-//! corpus says an unteamed `tech.txt` body (a turret, an unpowered gate) should be swept into
-//! [`Side::Civilian`] just because both are "not overtly hostile". A future session that recovers a
-//! real mapping only has to change this one function.
+//! Три строки [`side_of_team`] (`"player"`, `"enemy"`, `"civilian"`) измерены ПРЯМО по колонке `team` корпуса `Scripts/Spawn/*.txt` (четыре написания `enemy`/`civilian`/`player`/`none`, плюс пусто у строк [`super::spawn::Section::Traders`]). Ни одна заметка разведки не связывает СТРОКУ `team` с КОДОМ стороны; `"player"` привязан к [`Side::Player`] лишь через установленный факт [`super::squad::PLAYER_TEAM`] (кодировка фракций `sub_549160`). Замер корпуса (725 строк, секции `people`+`vehicles`): `enemy` 437, `civilian` 231, `none` 35 (ВСЕ в `Section::Vehicles`), `player` 7, пусто 15 (ВСЕ [`super::spawn::Section::Traders`]). Для `"none"` и пусто [`side_of_team`] отвечает `None`: присоединиться им не к чему, и ничто в разведке не говорит, что `tech.txt`-тело без команды (турель, обесточенные ворота) надо сваливать в [`Side::Civilian`] лишь потому, что оно «не явно враждебно». Найдётся настоящее соответствие — менять только эту функцию.
 
 use super::squad::PLAYER_TEAM;
 
-/// The number of slots `sub_557150`'s own turn-order container holds -- see the module doc's
-/// "Three sides" section. Only `0..3` are ever filled by [`TurnManager::new`].
+/// Число слотов контейнера порядка ходов `sub_557150` (модульный док); [`TurnManager::new`] заполняет только `0..3`.
 pub const SIDE_SLOTS: usize = 7;
 
-/// A registered turn-taking side, and its faction code (`sub_557150`'s own literals, confirmed by
-/// the debug turn-manager's own strings naming each one).
+/// Зарегистрированная сторона и её код фракции (литералы `sub_557150`, подтверждены строками отладочного менеджера ходов).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Player,
@@ -167,7 +56,7 @@ pub enum Side {
 }
 
 impl Side {
-    /// The faction code `sub_557150` registers this side under.
+    /// Код фракции, под которым `sub_557150` регистрирует сторону.
     #[must_use]
     pub const fn code(self) -> u32 {
         match self {
@@ -177,10 +66,7 @@ impl Side {
         }
     }
 
-    /// The inverse of [`Self::code`]: `None` for any code the original's own `switch` does not
-    /// name (its `default:` branch sends no turn message at all -- see
-    /// [`super::turn_ring`]'s module doc). Signed, because that is the width the ring's own
-    /// [`super::turn_ring::SidePlayer::side_code`] carries.
+    /// Обратное к [`Self::code`]: `None` для кода, которого не называет `switch` оригинала (его `default:` не шлёт сообщения хода — [`super::turn_ring`]). Знаковый, как `side_code` у [`super::turn_ring::SidePlayer`].
     #[must_use]
     pub const fn from_code(code: i32) -> Option<Side> {
         match code {
@@ -192,11 +78,10 @@ impl Side {
     }
 }
 
-/// The fixed registration order `sub_557150` uses at level entry -- see the module doc.
+/// Порядок регистрации `sub_557150` при входе на уровень.
 pub const REGISTERED_SIDES: [Side; 3] = [Side::Player, Side::Enemy, Side::Civilian];
 
-/// `Scripts/Spawn/*.txt`'s `team` column -> [`Side`] -- see the module doc's own "derived from
-/// data, not a recovered fact" section for exactly what is, and is not, established here.
+/// Колонка `team` из `Scripts/Spawn/*.txt` → [`Side`]; что установлено и что нет — раздел «выведено из данных» модульного дока.
 #[must_use]
 pub fn side_of_team(team: &str) -> Option<Side> {
     match team {
@@ -207,14 +92,11 @@ pub fn side_of_team(team: &str) -> Option<Side> {
     }
 }
 
-/// `sub_557150`'s own `{ current: u32; slots: [BasePlayer*; 7] }` container -- see the module doc
-/// for the crutch this reproduces and for why this port's own single [`Self::advance_turn`] plays
-/// both the self-start and hand-off branches of it.
+/// Контейнер `sub_557150` `{ current: u32; slots: [BasePlayer*; 7] }`; единственный [`Self::advance_turn`] играет обе ветки «костыля» (модульный док).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnManager {
     slots: [Option<Side>; SIDE_SLOTS],
-    /// `None` is the container's own `current == 7` sentinel -- "no turn has begun yet". `Some(n)`
-    /// is always a valid index into `slots` whose entry is `Some`.
+    /// `None` — часовой `current == 7` («ход не начинался»). `Some(n)` — всегда допустимый индекс `slots` с `Some`.
     current: Option<usize>,
 }
 
@@ -225,8 +107,7 @@ impl Default for TurnManager {
 }
 
 impl TurnManager {
-    /// Fills slots `0..3` from [`REGISTERED_SIDES`], leaves `3..7` empty, and starts at the
-    /// sentinel (no turn begun yet) -- see [`Self::current_side`].
+    /// Заполняет слоты `0..3` из [`REGISTERED_SIDES`], `3..7` оставляет пустыми и стартует с часового ([`Self::current_side`]).
     #[must_use]
     pub fn new() -> Self {
         let mut slots = [None; SIDE_SLOTS];
@@ -239,18 +120,13 @@ impl TurnManager {
         }
     }
 
-    /// The side whose turn it currently is, or `None` before the very first [`Self::advance_turn`]
-    /// call (the container's own `current == 7` sentinel -- module doc).
+    /// Сторона, чей сейчас ход; `None` до первого [`Self::advance_turn`] (часовой `current == 7`).
     #[must_use]
     pub fn current_side(&self) -> Option<Side> {
         self.current.and_then(|slot| self.slots[slot])
     }
 
-    /// Passes the turn: from the sentinel, self-starts at slot `0` ([`Side::Player`]); otherwise
-    /// hands off to the next filled slot, circularly, UNLESS `mp_accounting_enabled` is `false` and
-    /// the CURRENT side is [`Side::Player`] (the `sub_5C3800` special case -- module doc), in which
-    /// case the turn does not pass and this returns `None` without moving [`Self::current_side`] at
-    /// all. Returns `Some(side)` for the side whose turn just began otherwise.
+    /// Передаёт ход: от часового самозапуск в слот `0` ([`Side::Player`]); иначе передача следующему заполненному слоту по кругу, КРОМЕ случая `mp_accounting_enabled == false` при ТЕКУЩЕЙ [`Side::Player`] (особый случай `sub_5C3800`): ход не передаётся, `None`, [`Self::current_side`] не двигается. Иначе `Some(side)` — сторона, чей ход начался.
     pub fn advance_turn(&mut self, mp_accounting_enabled: bool) -> Option<Side> {
         match self.current {
             None => {
@@ -258,10 +134,8 @@ impl TurnManager {
             }
             Some(slot) => {
                 if !mp_accounting_enabled && self.slots[slot] == Some(Side::Player) {
-                    // `sub_557150`'s own branch. What sets and clears the flag IS established --
-                    // combat mode, "the player can see a hostile body", recomputed by
-                    // `sub_5C3D60`/`sub_5C3A80`; see the module doc's "the out-of-combat special
-                    // case (`sub_5C3800`)" section for the whole chain and its evidence level.
+                    // Ветка `sub_557150`. Что ставит и снимает флаг — установлено (боевой режим, «игрок видит враждебное тело», пересчёт `sub_5C3D60`/`sub_5C3A80`); цепочка и уровень доказательности — раздел «Вне боя» модульного дока.
+                    // Условие — флаг `sub_5C3800` (вне боя).
                     return None;
                 }
                 self.current = Some(self.next_filled_slot(slot));
@@ -270,8 +144,7 @@ impl TurnManager {
         self.current_side()
     }
 
-    /// The next filled slot after `from`, walking circularly mod [`SIDE_SLOTS`] -- generic over how
-    /// many slots happen to be empty, not hardcoded to "skip exactly four" (module doc).
+    /// Следующий заполненный слот после `from` по кругу mod [`SIDE_SLOTS`]; не зашит на «пропустить ровно четыре».
     fn next_filled_slot(&self, from: usize) -> usize {
         for step in 1..=SIDE_SLOTS {
             let candidate = (from + step) % SIDE_SLOTS;
@@ -279,17 +152,14 @@ impl TurnManager {
                 return candidate;
             }
         }
-        // Unreachable on any real TurnManager (REGISTERED_SIDES always fills at least one slot),
-        // kept as a safe fallback rather than a panic for a hypothetical caller that could construct
-        // an all-empty one.
+        // Недостижимо на настоящем `TurnManager` (`REGISTERED_SIDES` всегда заполняет слот); безопасный запасной путь вместо паники для гипотетического пустого.
         from
     }
 }
 
-/// `R5.5`/`R7`: пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода
-/// реестра**; отбора по строке команды у этого модуля больше нет вовсе.
+/// Пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода реестра**; отбора по строке команды у модуля нет.
 ///
-/// # Вызывающий ПРИСВАИВАЕТ это значение, а не прибавляет (`sub_51FCC0`)
+/// # Вызывающий ПРИСВАИВАЕТ значение, а не прибавляет (`sub_51FCC0`)
 ///
 /// ```text
 /// sub_51FCC0(stats, value):  v5 = 0; if (value > 0) v5 = value;
@@ -297,31 +167,11 @@ impl TurnManager {
 ///                            sub_50F660(..., 0xA, 0);   // событие «очки хода изменились»
 /// ```
 ///
-/// То есть остаток прошлого хода не переносится: тело, закончившее ход с `2` очками, начинает
-/// следующий ровно с `turn_start_mp`. Зажим `max(0, …)` стоит и здесь, и на снятии снимка
-/// ([`super::movepoints::turn_start_mp`]) — дёшево, и держит договор функции при любом вызывающем.
-///
-/// **Боевого сторожа у пополнения нет**, в отличие от списания
-/// ([`super::movepoints::spend_mp`] с её досрочным выходом по `sub_5C3800`): заметка корпуса
-/// `0x51FCC0` фиксирует отсутствие прямо.
-///
-/// `turn_start_mp` приходит как `None` для тела, у которого снимка движения нет вовсе
-/// ([`super::movepoints::character_movement`]: техника, торговцы, неудачная загрузка
-/// `unit_inv.txt`), — такое тело пропускается.
-///
-/// `[ДИЗ 0x5573E1..0x5573EF]` первый проход `sub_5573C0` берёт тройку
-/// `(0x700, сторона игрока, 0x3B0000)` и зовёт `sub_527570(e)` каждой выданной записи; никакого
-/// второго отбора внутри цикла нет. То есть «кого пополнять» решает МАСКА, а всё, что остаётся
-/// на долю этой функции, — клампинг `max(0, ...)` из `sub_51FCC0` и пропуск тела без снимка
-/// движения. Отбор и клампинг разведены нарочно: вызывающие отбирают по-разному
-/// ([`level::scene::GameScene::begin_side_turn`] — маской стороны и
-/// `GameScene::restore_mp_on_combat_flip` — маской), а присваивать обязаны одинаково.
-///
-/// ⛔ **`R5f`: второго имени у этой функции больше нет.** До правки рядом стояла
-/// `combat_flip_mp_restore` с той же сигнатурой и телом `mp_restore(bodies)` — две публичные
-/// двери, различимые только по имени, которые нельзя было перепутать заметно. Разбор `sub_5C39D0`
-/// (пополнение на смене боевого режима) переехал целиком в док её единственного вызывающего,
-/// `GameScene::restore_mp_on_combat_flip`: там он и нужен, потому что там же лежит отбор.
+/// Остаток прошлого хода не переносится: тело, закончившее ход с `2` очками, начинает следующий ровно с `turn_start_mp`. Зажим `max(0, …)` стоит и здесь, и на снятии снимка ([`super::movepoints::turn_start_mp`]) — дёшево, и держит договор функции при любом вызывающем.
+/// **Боевого сторожа у пополнения нет**, в отличие от списания ([`super::movepoints::spend_mp`] со сторожем `sub_5C3800`): заметка `0x51FCC0` фиксирует отсутствие прямо.
+/// `turn_start_mp == None` — у тела нет снимка движения ([`super::movepoints::character_movement`]: техника, торговцы, неудачная загрузка `unit_inv.txt`); такое тело пропускается.
+/// `[ДИЗ 0x5573E1..0x5573EF]` первый проход `sub_5573C0` берёт тройку `(0x700, сторона игрока, 0x3B0000)` и зовёт `sub_527570(e)` каждой выданной записи; второго отбора в цикле нет — «кого пополнять» решает МАСКА, а функции остаются клампинг `max(0, ...)` из `sub_51FCC0` и пропуск тела без снимка. Отбор и клампинг разведены намеренно: вызывающие отбирают по-разному ([`level::scene::GameScene::begin_side_turn`] маской стороны, `GameScene::restore_mp_on_combat_flip` маской), а присваивать обязаны одинаково.
+/// ⛔ Второго имени у функции нет: рядом стояла `combat_flip_mp_restore` с той же сигнатурой и телом `mp_restore(bodies)` — две публичные двери, различимые только по имени. Разбор `sub_5C39D0` (пополнение на смене боевого режима) переехал в док её единственного вызывающего `GameScene::restore_mp_on_combat_flip`, где лежит и отбор.
 #[must_use]
 pub fn mp_restore<I>(bodies: I) -> Vec<(usize, i32)>
 where
@@ -339,7 +189,7 @@ mod tests {
 
     // Side / side_of_team
 
-    /// ≙ sub_557150.
+    /// ≙ `sub_557150`.
     #[test]
     fn side_codes_match_the_originals_own_literals() {
         assert_eq!(Side::Player.code(), 4);
@@ -356,8 +206,7 @@ mod tests {
 
     #[test]
     fn side_of_team_none_and_empty_and_traders_do_not_map_to_a_registered_side() {
-        // "none" (35 Section::Vehicles rows) and "" (15 Section::Traders rows) are real, shipped
-        // `team` values with no registered Side to join -- see the module doc's measured counts.
+        // `"none"` (35 строк `Section::Vehicles`) и `""` (15 строк `Section::Traders`) — настоящие значения `team` без зарегистрированной стороны (замеры в модульном доке).
         assert_eq!(side_of_team("none"), None);
         assert_eq!(side_of_team(""), None);
         assert_eq!(
@@ -367,7 +216,7 @@ mod tests {
         );
     }
 
-    // TurnManager -- order, sentinel, skip-the-empty-slots wraparound
+    // TurnManager — порядок, часовой, обход пустых слотов по кругу
 
     #[test]
     fn a_fresh_manager_reports_no_turn_has_begun_yet() {
@@ -423,13 +272,11 @@ mod tests {
         );
     }
 
-    // mp_restore на смене боевого режима -- sub_5C39D0, вызывающий GameScene::restore_mp_on_combat_flip
+    // `mp_restore` на смене боевого режима — `sub_5C39D0`, вызывающий `GameScene::restore_mp_on_combat_flip`
 
     #[test]
     fn a_combat_flip_refills_every_side_not_just_the_one_whose_turn_it_is() {
-        // `sub_5205F0(..., 1792, 255, ...)`: сторона `255` -- «любая», поэтому враг и гражданский
-        // пополняются тем же проходом, что и игрок, в отличие от хода одной стороны
-        // (`sub_5573C0`, маска -- код стороны).
+        // `sub_5205F0(..., 1792, 255, ...)`: сторона `255` — «любая», поэтому враг и гражданский пополняются тем же проходом, что и игрок, в отличие от хода одной стороны (`sub_5573C0`, маска — код стороны).
         let bodies = vec![
             (0usize, Some(59)),
             (1, Some(40)),
@@ -441,16 +288,14 @@ mod tests {
 
     #[test]
     fn a_body_with_no_movement_snapshot_gets_no_balance_out_of_a_combat_flip() {
-        // У техники и торговца снимка нет: `sub_51FCC0` достижима только через
-        // `sub_516680(person)`, а телу без пула характеристик присваивать нечего.
+        // У техники и торговца снимка нет: `sub_51FCC0` достижима только через `sub_516680(person)`, а телу без пула характеристик присваивать нечего.
         let bodies = vec![(0usize, None), (1, Some(59)), (2, None)];
         assert_eq!(mp_restore(bodies), vec![(1, 59)]);
     }
 
     #[test]
     fn the_combat_flip_refill_is_an_assignment_clamped_at_zero_not_an_addition() {
-        // `sub_51FCC0` кладёт `max(0, sub_5165F0(person))` напрямую -- тот же зажим, что и на
-        // снятии снимка, по той же причине.
+        // `sub_51FCC0` кладёт `max(0, sub_5165F0(person))` напрямую — тот же зажим, что и на снятии снимка, по той же причине.
         let bodies = vec![(0usize, Some(-30))];
         assert_eq!(mp_restore(bodies), vec![(0, 0)]);
     }
