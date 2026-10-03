@@ -21,6 +21,37 @@ pub(in crate::level::scene) struct Questions {
     pub(in crate::level::scene) bring: Option<BringQuestion>,
 }
 
+impl Questions {
+    /// Открыт ли какой-нибудь из пяти вопросов (меню, выход, вербовка, выдача, увольнение). Вопрос удаления дневника ([`JournalUi::question`]) сюда НЕ входит.
+    #[must_use]
+    pub(in crate::level::scene) fn any_open(&self) -> bool {
+        self.menu.is_some()
+            || self.exit.is_some()
+            || self.recruit.is_some()
+            || self.bring.is_some()
+            || self.dismiss.is_some()
+    }
+
+    /// Центрирует все открытые вопросы в окне `width`×`height`, как [`crate::level::hud::Hud::layout`] ставит панели HUD. Все пять — одна и та же модальная форма вопроса; вопрос удаления дневника перецентрирует его владелец.
+    pub(in crate::level::scene) fn layout_all(&mut self, width: i32, height: i32) {
+        if let Some(menu) = self.menu.as_mut() {
+            menu.question.layout(width, height);
+        }
+        if let Some(pending) = self.exit.as_mut() {
+            pending.question.layout(width, height);
+        }
+        if let Some(pending) = self.recruit.as_mut() {
+            pending.question.layout(width, height);
+        }
+        if let Some(pending) = self.bring.as_mut() {
+            pending.question.layout(width, height);
+        }
+        if let Some(pending) = self.dismiss.as_mut() {
+            pending.question.layout(width, height);
+        }
+    }
+}
+
 /// Вопрос меню и «чей он»: `resave` — перезапись занятого слота (`mm_resaving`), `None` — вопрос выхода
 /// ([`OptionsOutcome::ConfirmExit`]). Ставятся и гасятся вместе, поэтому живут в одном значении.
 pub(in crate::level::scene) struct MenuQuestion {

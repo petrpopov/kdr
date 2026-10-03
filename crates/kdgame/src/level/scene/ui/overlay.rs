@@ -42,23 +42,7 @@ impl GameScene {
         if let Some(view) = self.shell.options.as_mut() {
             view.layout(width_px, height_px);
         }
-        if let Some(menu) = self.questions.menu.as_mut() {
-            menu.question.layout(width_px, height_px);
-        }
-        if let Some(pending) = self.questions.exit.as_mut() {
-            pending.question.layout(width_px, height_px);
-        }
-        if let Some(pending) = self.questions.recruit.as_mut() {
-            pending.question.layout(width_px, height_px);
-        }
-        // Вопрос выдачи «отдать предметы?» — ТА ЖЕ модальная форма `sub_550A90`, что у «выйти на уровень?» и вербовки (`sub_629330` показывает её внутри обхода подписчиков), раскладка та же; без этого он кормился вводом ([`Self::pump_bring_question`]), но был невидим.
-        if let Some(pending) = self.questions.bring.as_mut() {
-            pending.question.layout(width_px, height_px);
-        }
-        // Вопрос увольнения — та же форма `sub_550A90`, перецентрируется вместе с остальными вопросами.
-        if let Some(pending) = self.questions.dismiss.as_mut() {
-            pending.question.layout(width_px, height_px);
-        }
+        self.questions.layout_all(width_px, height_px);
         // Вопрос удаления дневника — та же форма `sub_550A90`: после ресайза перецентрируется вместе с остальными.
         if let Some((question, _)) = self.journal.question.as_mut() {
             question.layout(width_px, height_px);
