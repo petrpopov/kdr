@@ -179,315 +179,20 @@ impl AiSide {
             return Some(Act::GaveUp { body });
         }
 
-        let acted = match state {
-            NodeState::Fixed(state) => match state {
-                State::Attack => self.attack_chain(world, body, sensed, from_base),
-                // `sub_5B8230`, общая ходьба к предмету: прибытие зовёт `sub_5B64B0` («возьмем, если сможем») и в любом случае переводит узел в `Return2Base`, как диспетчер помощника на `return 0`.
-                State::KitTake => {
-                    let cell = match self.nodes.get(&body) {
-                        Some(Node::Fixed(node)) => node.kit_target(),
-                        _ => None,
-                    };
-                    match cell {
-                        Some(cell) if world.body_hex(body) == Some(cell) => {
-                            let taken = world.take_kit(body, cell);
-                            if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
-                                node.set_state(State::Return2Base);
-                                node.set_kit_target(None);
-                            }
-                            return Some(Act::TakeKit { body, taken });
-                        }
-                        Some(cell) => {
-                            if world.patrol_walk(body, cell) {
-                                return Some(Act::Patrol { body });
-                            }
-                            // Пустой маршрут: помощник оригинала возвращает 0, и ДИСПЕТЧЕР пишет состояние 3 (`Return2Base`) для этого тела; остаться в KitTake значило бы крутить GaveUp вечно, потому что выходит оттуда только `sub_machine_finished`, а порт ведёт его от самого подбора.
-                            if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
-                                node.set_kit_target(None);
-                                node.set_state(State::Return2Base);
-                            }
-                            None
-                        }
-                        None => None,
-                    }
-                }
-                // Патрулирующее тело идёт ногу патруля; остальное в этих состояниях кончается само (ветка повтора `tick_base`, счётчик шага `tick_look_round`).
-                State::Base if sensed.patrols && sensed.target.is_none() => {
-                    let walked = self.patrol_step(body, world);
-                    // В любом случае ход тела кончен: оно или пошло к своей точке, или идти некуда, а переспрашивать каждый кадр держало бы ход открытым.
-                    self.spent.insert(body);
-                    return walked.then_some(Act::Patrol { body });
-                }
-                // `thinkReturn2Base`: спавн-клетка приходит из мира ([`AiWorld::spawn_hex`], `PopulationPlacement::spawn_hex`), ходьба домой тем же маршрутом+MoveActivity (`0x227`), каким ходит патруль. «Маршрут пуст»: тело доигрывает ход; random-из-диска базы (`sub_5B54A0`) не воспроизводим и остаётся задокументированной разницей.
-                //
-                // У ТЕХНИКИ то же state 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: доворот на курс расстановки, а не путь на клетку. Тело не ходит, поэтому `at_home` у него всегда true; иначе состояние мгновенно сваливалось бы в Base и разворот не играл бы вовсе.
-                State::Return2Base if sensed.tech => {
-                    // Ветка принимает обе tech-строки листа: `fixedtech` (контракт §2.4) и `patroltech`, у которого состояния возврата в таблице нет вовсе (§2.5), и разворот на курс для него честнее ходьбы «домой» через карту. Курс восстановлен: Base, дальше патруль.
-                    if sensed.at_spawn_heading {
-                        // Курс восстановлен: тик следующим проходом снимет узел в Base.
-                        return None;
-                    }
-                    let heading = world.spawn_facing(body)?;
-                    if world.turn_to_heading(body, heading) {
-                        return Some(Act::ReturnHeading { body });
-                    }
-                    None
-                }
-                State::Return2Base => {
-                    let home = world.spawn_hex(body)?;
-                    if world.body_hex(body) == Some(home) {
-                        // На месте: `tick_return_to_base` следующим проходом снимет узел в `Base` (at_home из мира).
-                        return None;
-                    }
-                    if world.patrol_walk(body, home) {
-                        return Some(Act::Patrol { body });
-                    }
-                    // Пустой маршрут — «в диске базы» у движка; здесь честный конец хода.
-                    self.spent.insert(body);
-                    Some(Act::GaveUp { body })
-                }
-                State::Base => return None,
-                // Ходьба к запасённой клетке предмета и `sub_5B8460` на ней. Без запаса (мир не ответил `weapon_site`) тело доигрывает ход: случай «оружия нигде нет».
-                State::WeaponSearch | State::WeaponTake => {
-                    let cell = match self.nodes.get(&body) {
-                        Some(Node::Fixed(node)) => node.kit_target(),
-                        _ => None,
-                    };
-                    let Some(cell) = cell else {
-                        // Оружия нигде нет: тело доигрывает ход (мир ответил «предметов нет»).
-                        self.spent.insert(body);
-                        return Some(Act::GaveUp { body });
-                    };
-                    if world.body_hex(body) == Some(cell) {
-                        // Прибытие: полный хвост `sub_5B8460` (подбор 1.5, граната, экипировка, нормализация ≤2) в мире. Его ответ всегда 1 при состоявшемся прибытии; узел идёт домой («взял, домой») независимо от того, прошёл ли ствол компаратору.
-                        let taken = world.take_weapon_at(body, cell);
-                        if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
-                            node.set_state(State::Return2Base);
-                            node.set_kit_target(None);
-                        }
-                        return Some(Act::TakeWeapon { body, taken });
-                    }
-                    if world.patrol_walk(body, cell) {
-                        return Some(Act::Patrol { body });
-                    }
-                    // Маршрута нет: `sub_59F030`/`sub_5A30A0` отвечают «домой» (возврат к `thinkReturn2Base`), клетка предмета сбрасывается.
-                    if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
-                        node.set_kit_target(None);
-                        node.set_state(State::Return2Base);
-                    }
-                    None
-                }
-                // Выключен (`sub_5A4B90`). Остановленный узел ловится в `tick` до того, как его спросят об акте; ветка нужна, чтобы вызывающий, восстанавливающий сохранённый узел, не провалился в чужое поведение.
-                State::Stopped => None,
-                // Обработано выше, до диспетчера класса.
-                State::LookRound => None,
-            },
-            // `AssaultEnemyNode`: состояния С телом в порте — четыре, чьи обработчики движка прочитаны целиком.
-            NodeState::Assault(state) => match state {
-                AssaultState::Attack => self.attack_chain(world, body, sensed, from_base),
-                // «|A|thinkPursuit: идем в заданную точку»: ходьба, которой `FixedEnemyNode` не делает, потому что такого состояния у него нет.
-                AssaultState::Pursuit => {
-                    let walked = self.pursuit_step(body, world);
-                    self.spent.insert(body);
-                    return walked.map(|cell| Act::Pursue { body, cell });
-                }
-                // `thinkFixed` решил сам (простой, вход в обзор, охота за оружием) и сообщил ход через фазу, как `thinkBase`.
-                AssaultState::Fixed => return None,
-                // Тела `sub_5A7480`/`sub_5A7860` прочитаны: ходьба к chase-паре и подбор `sub_5B8460` на ней; единственный выход обоих `state = 0` (thinkFixed), взял или нет.
-                AssaultState::WeaponSearch | AssaultState::WeaponTake => {
-                    let cell = match self.nodes.get(&body) {
-                        Some(Node::Assault(node)) => node.remembered_enemy(),
-                        _ => None,
-                    };
-                    match cell {
-                        Some(cell) if world.body_hex(body) == Some(cell) => {
-                            let taken = world.take_weapon_at(body, cell);
-                            if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
-                                node.set_remembered_enemy(None);
-                                node.set_state(AssaultState::Fixed);
-                            }
-                            return Some(Act::TakeWeapon { body, taken });
-                        }
-                        Some(cell) => {
-                            if world.patrol_walk(body, cell) {
-                                return Some(Act::Patrol { body });
-                            }
-                            // Маршрут пуст: «target_cell = своя клетка, return 1» тела `sub_5A7480`: следующий проход читает «стоим на ней» и завершает через подбор. Здесь сброс клетки, состояние снимет тик тем же способом.
-                            if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
-                                node.set_remembered_enemy(None);
-                            }
-                            None
-                        }
-                        None => None,
-                    }
-                }
-                // `sub_5A6F40`: общий ходячий помощник `sub_5B8230(this+72)` над chase-парой: ходьба к запомненной клетке, на прибытии подбор (`sub_5B64B0`, хвост помощника) и `state = 0`; пустой маршрут — тот же «0» без подбора. Если состояние возвращало бы `None`, тело рапортовало бы `GaveUp`, ни разу не шагнув к погоне.
-                AssaultState::WaitMove => {
-                    let cell = match self.nodes.get(&body) {
-                        Some(Node::Assault(node)) => node.remembered_enemy(),
-                        _ => None,
-                    };
-                    match cell {
-                        Some(cell) if world.body_hex(body) == Some(cell) => {
-                            let taken = world.take_kit(body, cell);
-                            if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
-                                node.set_state(AssaultState::Fixed);
-                            }
-                            return Some(Act::TakeKit { body, taken });
-                        }
-                        Some(cell) => {
-                            if world.patrol_walk(body, cell) {
-                                return Some(Act::Patrol { body });
-                            }
-                            // Пустой маршрут: помощник ответил «0»: в thinkFixed.
-                            if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
-                                node.set_state(AssaultState::Fixed);
-                            }
-                            None
-                        }
-                        None => {
-                            if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
-                                node.set_state(AssaultState::Fixed);
-                            }
-                            None
-                        }
-                    }
-                }
-                // `sub_561140` не делает ничего, а узел в состоянии `6` до `act` и так не доходит: `tick` сперва спрашивает слот 7. `sub_5A7430` возвращает узел в `thinkFixed` внутри самого тика и собственного акта не имеет.
-                AssaultState::Stopped | AssaultState::Interrupted => None,
-                // Обработано выше, до диспетчера класса.
-                AssaultState::LookRound => None,
-            },
-            // Собственные акты `PatrolEnemyNode`: ноги ходьбы те же, что у фиксированного листа (patrol_step / patrol_walk), но состояния свои семь.
-            NodeState::Patrol(state) => match state {
-                PatrolState::Attack => self.attack_chain(world, body, sensed, from_base),
-                // Ходячая нога `thinkPatrol`: тот же `patrol_step`, что у листа: кадр либо ведёт тело к точке, либо доигрывает ход («мне некуда ходить!!!»).
-                PatrolState::Patrol => {
-                    let walked = self.patrol_step(body, world);
-                    self.spent.insert(body);
-                    return walked.then_some(Act::Patrol { body });
-                }
-                // `sub_5A2B60`/`sub_5A30A0`: ходьба к клетке предмета (+80/+84) и хвост `sub_5B8460` на ней; «домой» у патруля — это thinkPatrol, а не Return2Base.
-                PatrolState::WeaponSearch | PatrolState::WeaponTake => {
-                    let cell = match self.nodes.get(&body) {
-                        Some(Node::Patrol(node)) => node.patrol_target(),
-                        _ => None,
-                    };
-                    let Some(cell) = cell else {
-                        // Оружия нигде нет: доигрываем ход.
-                        self.spent.insert(body);
-                        return Some(Act::GaveUp { body });
-                    };
-                    if world.body_hex(body) == Some(cell) {
-                        let taken = world.take_weapon_at(body, cell);
-                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
-                            node.set_patrol_target(None);
-                            node.set_state(PatrolState::Patrol);
-                        }
-                        return Some(Act::TakeWeapon { body, taken });
-                    }
-                    if world.patrol_walk(body, cell) {
-                        return Some(Act::Patrol { body });
-                    }
-                    // Маршрута нет: к патрулю; следующий thinkPatrol переспросит гейт оружия.
-                    if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
-                        node.set_patrol_target(None);
-                        node.set_state(PatrolState::Patrol);
-                    }
-                    None
-                }
-                // `sub_5A2330` на точке сбора: тройня подбора + нормализация, затем thinkPatrol.
-                PatrolState::ThingTake => {
-                    let cell = match self.nodes.get(&body) {
-                        Some(Node::Patrol(node)) => node.patrol_target(),
-                        _ => None,
-                    };
-                    match cell {
-                        Some(cell) if world.body_hex(body) == Some(cell) => {
-                            let taken = world.take_things_at(body, cell);
-                            if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
-                                node.set_patrol_target(None);
-                                node.set_state(PatrolState::Patrol);
-                            }
-                            return Some(Act::TakeThings { body, taken });
-                        }
-                        Some(cell) => {
-                            if world.patrol_walk(body, cell) {
-                                return Some(Act::Patrol { body });
-                            }
-                            if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
-                                node.set_patrol_target(None);
-                                node.set_state(PatrolState::Patrol);
-                            }
-                            None
-                        }
-                        None => None,
-                    }
-                }
-                // `sub_5A0BB0`: в досягаемости `sub_5B4490(healer, patient)`; иначе подход к пациенту. Отказ мира снимает пациента и возвращает тело к патрулю.
-                PatrolState::Cure => {
-                    let patient = self.nodes.get(&body).and_then(|node| match node {
-                        Node::Patrol(node) => node.patient(),
-                        _ => None,
-                    })?;
-                    let in_reach = world
-                        .bodies_distance(body, patient)
-                        .is_none_or(|d| d <= CURE_REACH);
-                    if in_reach {
-                        if world.cure_ally(body, patient) {
-                            if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
-                                node.set_patient(None);
-                                node.set_state(PatrolState::Patrol);
-                            }
-                            return Some(Act::Cure { body, patient });
-                        }
-                        return None;
-                    }
-                    let Some(hex) = world.body_hex(patient) else {
-                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
-                            node.set_patient(None);
-                            node.set_state(PatrolState::Patrol);
-                        }
-                        return None;
-                    };
-                    if world.patrol_walk(body, hex) {
-                        return Some(Act::Patrol { body });
-                    }
-                    // Подхода нет (`55CC20` ложь у движка): пациента снять, к патрулю.
-                    if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
-                        node.set_patient(None);
-                        node.set_state(PatrolState::Patrol);
-                    }
-                    None
-                }
-                // Нога `sub_5A1E80`: та же ходьба, но клетка — общая точка `+80/+84`.
-                PatrolState::Pursuit => {
-                    let cell = match self.nodes.get(&body) {
-                        Some(Node::Patrol(node)) => node.patrol_target(),
-                        _ => None,
-                    };
-                    match cell {
-                        Some(cell) => {
-                            if world.patrol_walk(body, cell) {
-                                return Some(Act::Patrol { body });
-                            }
-                            // Пустой маршрут: точка = своя клетка, следующий проход сдаётся.
-                            if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
-                                node.set_patrol_target(None);
-                            }
-                            None
-                        }
-                        None => None,
-                    }
-                }
-                PatrolState::Stopped => None,
-            },
+        match state {
+            NodeState::Fixed(state) => self.act_fixed(world, body, state, sensed, from_base),
+            NodeState::Assault(state) => self.act_assault(world, body, state, sensed, from_base),
+            NodeState::Patrol(state) => self.act_patrol(world, body, state, sensed, from_base),
             // Обработано выше, до настроения и обзора: весь ход гражданского — `CivilianNode::tick`, он до диспетчера класса не доходит. То же для трёх новых классов, чьи ходы целиком `bot_step`, `bus_step` и `alarmist_step`; достижимо, только когда `sense` передумал про тело между кадром постройки узла и этим.
             NodeState::Civilian(_)
             | NodeState::Bot(_)
             | NodeState::Bus(_)
-            | NodeState::Alarmist => None,
-        };
+            | NodeState::Alarmist => self.finish_act(body, None),
+        }
+    }
+
+    /// Конец `act`: ни одно действие не удалось — тело сдаёт ход ([`Act::GaveUp`]).
+    fn finish_act(&mut self, body: usize, acted: Option<Act>) -> Option<Act> {
         match acted {
             Some(act) => Some(act),
             // Была цель, но ни одно действие не удалось (док модуля).
@@ -496,5 +201,341 @@ impl AiSide {
                 Some(Act::GaveUp { body })
             }
         }
+    }
+
+    /// Состояния стационарного листа.
+    fn act_fixed(
+        &mut self,
+        world: &mut dyn AiWorld,
+        body: usize,
+        state: State,
+        sensed: &Sensed,
+        from_base: bool,
+    ) -> Option<Act> {
+        let acted = match state {
+            State::Attack => self.attack_chain(world, body, sensed, from_base),
+            // `sub_5B8230`, общая ходьба к предмету: прибытие зовёт `sub_5B64B0` («возьмем, если сможем») и в любом случае переводит узел в `Return2Base`, как диспетчер помощника на `return 0`.
+            State::KitTake => {
+                let cell = match self.nodes.get(&body) {
+                    Some(Node::Fixed(node)) => node.kit_target(),
+                    _ => None,
+                };
+                match cell {
+                    Some(cell) if world.body_hex(body) == Some(cell) => {
+                        let taken = world.take_kit(body, cell);
+                        if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
+                            node.set_state(State::Return2Base);
+                            node.set_kit_target(None);
+                        }
+                        return Some(Act::TakeKit { body, taken });
+                    }
+                    Some(cell) => {
+                        if world.patrol_walk(body, cell) {
+                            return Some(Act::Patrol { body });
+                        }
+                        // Пустой маршрут: помощник оригинала возвращает 0, и ДИСПЕТЧЕР пишет состояние 3 (`Return2Base`) для этого тела; остаться в KitTake значило бы крутить GaveUp вечно, потому что выходит оттуда только `sub_machine_finished`, а порт ведёт его от самого подбора.
+                        if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
+                            node.set_kit_target(None);
+                            node.set_state(State::Return2Base);
+                        }
+                        None
+                    }
+                    None => None,
+                }
+            }
+            // Патрулирующее тело идёт ногу патруля; остальное в этих состояниях кончается само (ветка повтора `tick_base`, счётчик шага `tick_look_round`).
+            State::Base if sensed.patrols && sensed.target.is_none() => {
+                let walked = self.patrol_step(body, world);
+                // В любом случае ход тела кончен: оно или пошло к своей точке, или идти некуда, а переспрашивать каждый кадр держало бы ход открытым.
+                self.spent.insert(body);
+                return walked.then_some(Act::Patrol { body });
+            }
+            // `thinkReturn2Base`: спавн-клетка приходит из мира ([`AiWorld::spawn_hex`], `PopulationPlacement::spawn_hex`), ходьба домой тем же маршрутом+MoveActivity (`0x227`), каким ходит патруль. «Маршрут пуст»: тело доигрывает ход; random-из-диска базы (`sub_5B54A0`) не воспроизводим и остаётся задокументированной разницей.
+            //
+            // У ТЕХНИКИ то же state 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: доворот на курс расстановки, а не путь на клетку. Тело не ходит, поэтому `at_home` у него всегда true; иначе состояние мгновенно сваливалось бы в Base и разворот не играл бы вовсе.
+            State::Return2Base if sensed.tech => {
+                // Ветка принимает обе tech-строки листа: `fixedtech` (контракт §2.4) и `patroltech`, у которого состояния возврата в таблице нет вовсе (§2.5), и разворот на курс для него честнее ходьбы «домой» через карту. Курс восстановлен: Base, дальше патруль.
+                if sensed.at_spawn_heading {
+                    // Курс восстановлен: тик следующим проходом снимет узел в Base.
+                    return None;
+                }
+                let heading = world.spawn_facing(body)?;
+                if world.turn_to_heading(body, heading) {
+                    return Some(Act::ReturnHeading { body });
+                }
+                None
+            }
+            State::Return2Base => {
+                let home = world.spawn_hex(body)?;
+                if world.body_hex(body) == Some(home) {
+                    // На месте: `tick_return_to_base` следующим проходом снимет узел в `Base` (at_home из мира).
+                    return None;
+                }
+                if world.patrol_walk(body, home) {
+                    return Some(Act::Patrol { body });
+                }
+                // Пустой маршрут — «в диске базы» у движка; здесь честный конец хода.
+                self.spent.insert(body);
+                Some(Act::GaveUp { body })
+            }
+            State::Base => return None,
+            // Ходьба к запасённой клетке предмета и `sub_5B8460` на ней. Без запаса (мир не ответил `weapon_site`) тело доигрывает ход: случай «оружия нигде нет».
+            State::WeaponSearch | State::WeaponTake => {
+                let cell = match self.nodes.get(&body) {
+                    Some(Node::Fixed(node)) => node.kit_target(),
+                    _ => None,
+                };
+                let Some(cell) = cell else {
+                    // Оружия нигде нет: тело доигрывает ход (мир ответил «предметов нет»).
+                    self.spent.insert(body);
+                    return Some(Act::GaveUp { body });
+                };
+                if world.body_hex(body) == Some(cell) {
+                    // Прибытие: полный хвост `sub_5B8460` (подбор 1.5, граната, экипировка, нормализация ≤2) в мире. Его ответ всегда 1 при состоявшемся прибытии; узел идёт домой («взял, домой») независимо от того, прошёл ли ствол компаратору.
+                    let taken = world.take_weapon_at(body, cell);
+                    if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
+                        node.set_state(State::Return2Base);
+                        node.set_kit_target(None);
+                    }
+                    return Some(Act::TakeWeapon { body, taken });
+                }
+                if world.patrol_walk(body, cell) {
+                    return Some(Act::Patrol { body });
+                }
+                // Маршрута нет: `sub_59F030`/`sub_5A30A0` отвечают «домой» (возврат к `thinkReturn2Base`), клетка предмета сбрасывается.
+                if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
+                    node.set_kit_target(None);
+                    node.set_state(State::Return2Base);
+                }
+                None
+            }
+            // Выключен (`sub_5A4B90`). Остановленный узел ловится в `tick` до того, как его спросят об акте; ветка нужна, чтобы вызывающий, восстанавливающий сохранённый узел, не провалился в чужое поведение.
+            State::Stopped => None,
+            // Обработано выше, до диспетчера класса.
+            State::LookRound => None,
+        };
+        self.finish_act(body, acted)
+    }
+
+    /// Состояния штурмового класса.
+    fn act_assault(
+        &mut self,
+        world: &mut dyn AiWorld,
+        body: usize,
+        state: AssaultState,
+        sensed: &Sensed,
+        from_base: bool,
+    ) -> Option<Act> {
+        let acted = match state {
+            AssaultState::Attack => self.attack_chain(world, body, sensed, from_base),
+            // «|A|thinkPursuit: идем в заданную точку»: ходьба, которой `FixedEnemyNode` не делает, потому что такого состояния у него нет.
+            AssaultState::Pursuit => {
+                let walked = self.pursuit_step(body, world);
+                self.spent.insert(body);
+                return walked.map(|cell| Act::Pursue { body, cell });
+            }
+            // `thinkFixed` решил сам (простой, вход в обзор, охота за оружием) и сообщил ход через фазу, как `thinkBase`.
+            AssaultState::Fixed => return None,
+            // Тела `sub_5A7480`/`sub_5A7860` прочитаны: ходьба к chase-паре и подбор `sub_5B8460` на ней; единственный выход обоих `state = 0` (thinkFixed), взял или нет.
+            AssaultState::WeaponSearch | AssaultState::WeaponTake => {
+                let cell = match self.nodes.get(&body) {
+                    Some(Node::Assault(node)) => node.remembered_enemy(),
+                    _ => None,
+                };
+                match cell {
+                    Some(cell) if world.body_hex(body) == Some(cell) => {
+                        let taken = world.take_weapon_at(body, cell);
+                        if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+                            node.set_remembered_enemy(None);
+                            node.set_state(AssaultState::Fixed);
+                        }
+                        return Some(Act::TakeWeapon { body, taken });
+                    }
+                    Some(cell) => {
+                        if world.patrol_walk(body, cell) {
+                            return Some(Act::Patrol { body });
+                        }
+                        // Маршрут пуст: «target_cell = своя клетка, return 1» тела `sub_5A7480`: следующий проход читает «стоим на ней» и завершает через подбор. Здесь сброс клетки, состояние снимет тик тем же способом.
+                        if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+                            node.set_remembered_enemy(None);
+                        }
+                        None
+                    }
+                    None => None,
+                }
+            }
+            // `sub_5A6F40`: общий ходячий помощник `sub_5B8230(this+72)` над chase-парой: ходьба к запомненной клетке, на прибытии подбор (`sub_5B64B0`, хвост помощника) и `state = 0`; пустой маршрут — тот же «0» без подбора. Если состояние возвращало бы `None`, тело рапортовало бы `GaveUp`, ни разу не шагнув к погоне.
+            AssaultState::WaitMove => {
+                let cell = match self.nodes.get(&body) {
+                    Some(Node::Assault(node)) => node.remembered_enemy(),
+                    _ => None,
+                };
+                match cell {
+                    Some(cell) if world.body_hex(body) == Some(cell) => {
+                        let taken = world.take_kit(body, cell);
+                        if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+                            node.set_state(AssaultState::Fixed);
+                        }
+                        return Some(Act::TakeKit { body, taken });
+                    }
+                    Some(cell) => {
+                        if world.patrol_walk(body, cell) {
+                            return Some(Act::Patrol { body });
+                        }
+                        // Пустой маршрут: помощник ответил «0»: в thinkFixed.
+                        if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+                            node.set_state(AssaultState::Fixed);
+                        }
+                        None
+                    }
+                    None => {
+                        if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+                            node.set_state(AssaultState::Fixed);
+                        }
+                        None
+                    }
+                }
+            }
+            // `sub_561140` не делает ничего, а узел в состоянии `6` до `act` и так не доходит: `tick` сперва спрашивает слот 7. `sub_5A7430` возвращает узел в `thinkFixed` внутри самого тика и собственного акта не имеет.
+            AssaultState::Stopped | AssaultState::Interrupted => None,
+            // Обработано выше, до диспетчера класса.
+            AssaultState::LookRound => None,
+        };
+        self.finish_act(body, acted)
+    }
+
+    /// Состояния патрульного класса.
+    fn act_patrol(
+        &mut self,
+        world: &mut dyn AiWorld,
+        body: usize,
+        state: PatrolState,
+        sensed: &Sensed,
+        from_base: bool,
+    ) -> Option<Act> {
+        let acted = match state {
+            PatrolState::Attack => self.attack_chain(world, body, sensed, from_base),
+            // Ходячая нога `thinkPatrol`: тот же `patrol_step`, что у листа: кадр либо ведёт тело к точке, либо доигрывает ход («мне некуда ходить!!!»).
+            PatrolState::Patrol => {
+                let walked = self.patrol_step(body, world);
+                self.spent.insert(body);
+                return walked.then_some(Act::Patrol { body });
+            }
+            // `sub_5A2B60`/`sub_5A30A0`: ходьба к клетке предмета (+80/+84) и хвост `sub_5B8460` на ней; «домой» у патруля — это thinkPatrol, а не Return2Base.
+            PatrolState::WeaponSearch | PatrolState::WeaponTake => {
+                let cell = match self.nodes.get(&body) {
+                    Some(Node::Patrol(node)) => node.patrol_target(),
+                    _ => None,
+                };
+                let Some(cell) = cell else {
+                    // Оружия нигде нет: доигрываем ход.
+                    self.spent.insert(body);
+                    return Some(Act::GaveUp { body });
+                };
+                if world.body_hex(body) == Some(cell) {
+                    let taken = world.take_weapon_at(body, cell);
+                    if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                        node.set_patrol_target(None);
+                        node.set_state(PatrolState::Patrol);
+                    }
+                    return Some(Act::TakeWeapon { body, taken });
+                }
+                if world.patrol_walk(body, cell) {
+                    return Some(Act::Patrol { body });
+                }
+                // Маршрута нет: к патрулю; следующий thinkPatrol переспросит гейт оружия.
+                if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                    node.set_patrol_target(None);
+                    node.set_state(PatrolState::Patrol);
+                }
+                None
+            }
+            // `sub_5A2330` на точке сбора: тройня подбора + нормализация, затем thinkPatrol.
+            PatrolState::ThingTake => {
+                let cell = match self.nodes.get(&body) {
+                    Some(Node::Patrol(node)) => node.patrol_target(),
+                    _ => None,
+                };
+                match cell {
+                    Some(cell) if world.body_hex(body) == Some(cell) => {
+                        let taken = world.take_things_at(body, cell);
+                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                            node.set_patrol_target(None);
+                            node.set_state(PatrolState::Patrol);
+                        }
+                        return Some(Act::TakeThings { body, taken });
+                    }
+                    Some(cell) => {
+                        if world.patrol_walk(body, cell) {
+                            return Some(Act::Patrol { body });
+                        }
+                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                            node.set_patrol_target(None);
+                            node.set_state(PatrolState::Patrol);
+                        }
+                        None
+                    }
+                    None => None,
+                }
+            }
+            // `sub_5A0BB0`: в досягаемости `sub_5B4490(healer, patient)`; иначе подход к пациенту. Отказ мира снимает пациента и возвращает тело к патрулю.
+            PatrolState::Cure => {
+                let patient = self.nodes.get(&body).and_then(|node| match node {
+                    Node::Patrol(node) => node.patient(),
+                    _ => None,
+                })?;
+                let in_reach = world
+                    .bodies_distance(body, patient)
+                    .is_none_or(|d| d <= CURE_REACH);
+                if in_reach {
+                    if world.cure_ally(body, patient) {
+                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                            node.set_patient(None);
+                            node.set_state(PatrolState::Patrol);
+                        }
+                        return Some(Act::Cure { body, patient });
+                    }
+                    return None;
+                }
+                let Some(hex) = world.body_hex(patient) else {
+                    if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                        node.set_patient(None);
+                        node.set_state(PatrolState::Patrol);
+                    }
+                    return None;
+                };
+                if world.patrol_walk(body, hex) {
+                    return Some(Act::Patrol { body });
+                }
+                // Подхода нет (`55CC20` ложь у движка): пациента снять, к патрулю.
+                if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                    node.set_patient(None);
+                    node.set_state(PatrolState::Patrol);
+                }
+                None
+            }
+            // Нога `sub_5A1E80`: та же ходьба, но клетка — общая точка `+80/+84`.
+            PatrolState::Pursuit => {
+                let cell = match self.nodes.get(&body) {
+                    Some(Node::Patrol(node)) => node.patrol_target(),
+                    _ => None,
+                };
+                match cell {
+                    Some(cell) => {
+                        if world.patrol_walk(body, cell) {
+                            return Some(Act::Patrol { body });
+                        }
+                        // Пустой маршрут: точка = своя клетка, следующий проход сдаётся.
+                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                            node.set_patrol_target(None);
+                        }
+                        None
+                    }
+                    None => None,
+                }
+            }
+            PatrolState::Stopped => None,
+        };
+        self.finish_act(body, acted)
     }
 }
