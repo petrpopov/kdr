@@ -1,7 +1,6 @@
-//! c: a thrown grenade and the blast it delivers TO LIVING BODIES.
+//! Брошенная граната и взрыв, который она наносит ЖИВЫМ ТЕЛАМ.
 //!
-//! The arithmetic already exists and is not re-implemented here; this module is the wiring, the
-//! same way [`super::attack`] is the wiring for a shot:
+//! Арифметика уже есть и здесь не переписывается; модуль — проводка, как [`super::attack`] — проводка для выстрела:
 //!
 //! ```text
 //! grenade::max_throw_distance     -- may this body reach that far at all?
@@ -14,15 +13,10 @@
 //! damage::tears_the_body_apart    -- and whether the body comes apart
 //! ```
 //!
-//! Wired into the running game by `level::scene::GameScene::throw_between`, which the `V` key and
-//! `AiWorld::fire` (through `GameScene::fire_between`, when the hands hold a grenade) both reach.
+//! В игру подключено `level::scene::GameScene::throw_between`, до которого доходят и клавиша `V`, и `AiWorld::fire` (через `GameScene::fire_between`, когда в руках граната).
 //!
-//! ⚠️ **Two different falloff curves exist and they are NOT interchangeable.**
-//! [`super::explosion::falloff`] is the OBJECT curve (a fixed one-metre plateau) and is what
-//! [`super::explosion::Blast::breaks_body`] uses when deciding whether scenery gives way.
-//! [`super::explosion::body_falloff`] is the LIVING-BODY curve (a plateau of one third of the
-//! blast radius, then an inverse cube) and is the only one this module may use. Both were
-//! disassembled separately -- see `explosion`'s own notes.
+//! ⚠️ **Две разные кривые затухания, и они НЕ взаимозаменяемы.** [`super::explosion::falloff`] — кривая для ОБЪЕКТОВ (фиксированное плато в метр), её использует [`super::explosion::Blast::breaks_body`], решая, уступает ли декорация. [`super::explosion::body_falloff`] — кривая для ЖИВЫХ ТЕЛ (плато в треть радиуса взрыва, затем обратный куб),
+//! и только её может брать этот модуль. Обе дизассемблированы по отдельности (заметки `explosion`).
 
 use super::attack;
 use super::damage::{self, DamageOutcome, Resistances};
@@ -33,50 +27,38 @@ use super::items::DamageType;
 use super::rng::Lehmer;
 use super::unit_inv::UnitInv;
 
-/// Why the throw was rejected. None of these branches touch the PRNG.
+/// Почему бросок отклонён. Ни одна из этих веток не трогает ГСЧ.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ThrowRejected {
-    /// The target is beyond the maximum throw distance for this body.
+    /// Цель дальше максимальной дистанции броска для этого тела.
     OutOfRange { max: f32, asked: f32 },
 }
 
-/// The outcome of a resolved throw.
+/// Исход разрешённого броска.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThrowResolved {
-    /// [`grenade::throw_accuracy_percent`], `0..=100`. It does NOT decide hit or miss -- see
-    /// [`resolve_throw`].
+    /// [`grenade::throw_accuracy_percent`], `0..=100`. НЕ решает попал/мимо ([`resolve_throw`]).
     pub accuracy_percent: i32,
-    /// The radius of the circle the landing point was drawn from: [`grenade::scatter_radius`]
-    /// shrunk by `1 - accuracy_percent * 0.01f`. Zero for a certain throw.
+    /// Радиус круга, из которого разыграна точка посадки: [`grenade::scatter_radius`], сжатый на `1 - accuracy_percent * 0.01f`. Для верного броска ноль.
     pub scatter_radius: f32,
-    /// Where the grenade ended up. Equal to the aim point only when `scatter_radius` is zero.
+    /// Где граната оказалась. Равна точке прицела только при нулевом `scatter_radius`.
     pub landing: [f32; 3],
 }
 
-/// Resolve a single grenade throw from intent to landing -- `ThrowActivity` slot `0xD`
-/// (`sub_5BC750` at `0x5BC85B..0x5BC89A`) with `sub_5AE600`'s accuracy term folded in.
+/// Разрешить один бросок гранаты от намерения до посадки: слот `0xD` `ThrowActivity` (`sub_5BC750`, `0x5BC85B..0x5BC89A`) со слагаемым точности `sub_5AE600`.
 ///
-/// # There is no hit roll, and the port used to think there was
+/// # Броска на попадание нет, а порт считал, что есть
 ///
-/// The previous revision of this function rolled [`attack::hits`] against the accuracy percentage
-/// and reported `OnAim` or `Scattered`, marked INFERENCE because nothing proved grenades went
-/// through the shot's comparison. They do not. `sub_527310`'s answer is scaled by `0.01f`
-/// (`0x5B7114`, `mulss xmm0, [0x6822ec]` -- the same constant [`attack::hit_probability`] carries),
-/// stored on the activity, and used to SHRINK the scatter circle:
-/// `radius * (1.0f - p)` at `0x5BC872`. Nothing compares it to a draw.
+/// Прежняя ревизия разыгрывала [`attack::hits`] против процента точности и сообщала `OnAim` или `Scattered`, с пометкой ВЫВОД, потому что ничто не доказывало, что гранаты идут через сравнение выстрела. Не идут. Ответ `sub_527310` масштабируется на `0.01f`
+/// (`0x5B7114`, `mulss xmm0, [0x6822ec]`, та же константа, что у [`attack::hit_probability`]), хранится на активности и СЖИМАЕТ круг разброса: `radius * (1.0f - p)` в `0x5BC872`. Ни с каким розыгрышем не сравнивается.
 ///
-/// ⇒ every throw scatters; a perfect throw scatters by zero. See [`grenade`]'s module doc for the
-/// full disassembly and for both call sites that build the activity.
+/// ⇒ разброс у каждого броска; верный бросок разбрасывается на ноль. Полный дизассемблер и оба места вызова, строящие активность, — в доке [`grenade`].
 ///
-/// # PRNG cost
+/// # Цена ГСЧ
 ///
-/// Exactly **two draws** on a throw that happens, both inside [`grenade::scatter_landing`], and
-/// **none at all** when the throw is rejected for range. That count does not depend on the accuracy:
-/// there is no short circuit for a certain throw, unlike [`attack::hits`].
+/// Ровно **два розыгрыша** на состоявшийся бросок, оба внутри [`grenade::scatter_landing`], и **ни одного**, когда бросок отклонён по дальности. От точности это число не зависит: короткого замыкания для верного броска нет, в отличие от [`attack::hits`].
 ///
-/// `distance` is measured from the THROWER's own position to the aim point -- both `sub_5BC750`
-/// (for the scatter) and `sub_5B6E20`/`sub_567EE0` (for the accuracy) call `sub_546990` on the
-/// throwing entity and measure to the aim, so the two formulas are fed the same number.
+/// `distance` — от позиции БРОСАЮЩЕГО до точки прицела: и `sub_5BC750` (разброс), и `sub_5B6E20`/`sub_567EE0` (точность) зовут `sub_546990` на бросающей сущности и меряют до прицела, так что обе формулы получают одно число.
 pub fn resolve_throw(
     inv: &UnitInv,
     dexterity: i32,
@@ -94,8 +76,7 @@ pub fn resolve_throw(
     }
 
     let accuracy_percent = grenade::throw_accuracy_percent(inv, dexterity, distance);
-    // `sub_527310`'s integer percentage turned into the activity's `+0x24` -- the SAME `* 0.01f`
-    // the shot path uses, which is why it is borrowed rather than written out again.
+    // Целый процент `sub_527310`, превращённый в `+0x24` активности: ТОТ ЖЕ `* 0.01f`, что у пути выстрела, поэтому заимствован, а не выписан заново.
     let probability = attack::hit_probability(accuracy_percent);
     let scatter_radius = grenade::effective_scatter_radius(inv, dexterity, distance, probability);
     let landing = grenade::scatter_landing(aim, scatter_radius, rng);
@@ -107,13 +88,10 @@ pub fn resolve_throw(
     })
 }
 
-/// One living body that a blast might reach.
+/// Одно живое тело, до которого может дойти взрыв.
 ///
-/// ⚠️ **PORT ASSUMPTION: armour is NOT carried here and is NOT applied to blast damage.** The
-/// recon of `sub_401760` (the per-entity blast loop) found the body-falloff and the three
-/// damage entries but no step that reads armour fields. Whether the original applies armour
-/// to explosion damage through some other path is unresolved; this struct deliberately omits
-/// armour so the port does not invent a multiplier it cannot prove.
+/// ⚠️ **ДОПУЩЕНИЕ ПОРТА: броня здесь НЕ несётся и к урону взрыва НЕ применяется.** Разведка `sub_401760` (цикл взрыва по сущностям) нашла затухание тела и три записи урона, но шага, читающего поля брони, нет. Применяет ли оригинал броню к урону взрыва другим путём, не решено;
+/// структура её опускает, чтобы порт не выдумывал множитель, которого не может доказать.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlastTarget {
     pub id: u32,
@@ -122,33 +100,26 @@ pub struct BlastTarget {
     pub health: Health,
 }
 
-/// What the blast did to one body. Bodies outside the blast radius do not appear in the
-/// result at all.
+/// Что взрыв сделал с одним телом. Тела за радиусом взрыва в результате не появляются вовсе.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlastHit {
     pub id: u32,
     pub distance: f32,
-    /// [`explosion::body_falloff`] at this distance.
+    /// [`explosion::body_falloff`] на этой дистанции.
     pub falloff: f32,
-    /// Total health points removed across all delivered damage entries.
+    /// Всего очков здоровья снято по всем доставленным записям урона.
     pub health_lost: i32,
     pub health_after: Health,
     pub died: bool,
     pub torn_apart: bool,
 }
 
-// No "unmodelled pools" field here, deliberately. A blast delivers only the kinds in
-// `explosion::DELIVERED_KINDS` -- `1`, `5`, `6`, i.e. strike, explosive and flame -- and
-// `damage::route` sends ALL THREE to the health pool (flame after resistance, the other two
-// straight). `DamageOutcome::UnmodelledPool` is therefore unreachable down this path, so a field
-// for it could only ever be empty. Shock and electric reach a body some other way, if at all; when
-// that path is found it belongs wherever it is found, not here as an always-empty vector.
+// Поля «немоделируемые пулы» здесь нет намеренно. Взрыв доставляет только виды из `explosion::DELIVERED_KINDS`: `1`, `5`, `6` (strike, explosive, flame), и `damage::route` отправляет ВСЕ ТРИ в пул здоровья (flame после сопротивления, остальные прямо). `DamageOutcome::UnmodelledPool`
+// по этому пути недостижим, и поле под него всегда было бы пустым. Shock и electric доходят до тела другим путём, если вообще; когда он найдётся, место ему там, а не пустой вектор здесь.
 
-/// Map a numeric damage kind code to its [`DamageType`].
+/// Числовой код вида урона в его [`DamageType`].
 ///
-/// The codes come from the documented `damage::route` switch: 1, 3, 5 go to health without
-/// resistance, 6 goes to health with resistance, 2 and 4 go to unmodelled pools. Everything
-/// else, including 0, maps to [`DamageType::None`] or [`DamageType::Unknown`].
+/// Коды из задокументированного переключателя `damage::route`: 1, 3, 5 идут в здоровье без сопротивления, 6 в здоровье с сопротивлением, 2 и 4 в немоделируемые пулы. Всё остальное, включая 0, даёт [`DamageType::None`] или [`DamageType::Unknown`].
 fn damage_type_of_kind(kind: i32) -> DamageType {
     match kind {
         0 => DamageType::None,
@@ -162,22 +133,16 @@ fn damage_type_of_kind(kind: i32) -> DamageType {
     }
 }
 
-/// Deliver a blast to a set of living bodies.
+/// Доставить взрыв набору живых тел.
 ///
-/// Each target is processed independently, in the order given. The distance is measured to the
-/// target's **point** rather than to a bounding box -- whether the original measures to the
-/// point or to the box is unresolved by recon; the `distance_to_box` function is called with
-/// the same `low` and `high` arguments to preserve the original's accumulation order
-/// (`y, x, z`), but the degenerate zero-size box means the result is Euclidean distance to
-/// the point. This is a port assumption, not recovered behaviour.
+/// Каждая цель обрабатывается независимо, в заданном порядке. Дистанция меряется до ТОЧКИ цели, а не до ограничивающего бокса: меряет ли оригинал до точки или до бокса, разведка не решила; `distance_to_box` зовётся с теми же `low` и `high`, чтобы сохранить порядок накопления оригинала (`y, x, z`),
+/// но вырожденный нулевой бокс даёт евклидово расстояние до точки. Это допущение порта, а не восстановленное поведение.
 #[must_use]
 pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<BlastHit> {
     let mut hits = Vec::new();
 
     for target in targets {
-        // PORT ASSUMPTION: measuring to the point, not to a bounding box. The original's
-        // ordering of the y, x, z accumulation is preserved via distance_to_box, but with
-        // low == high the box is degenerate.
+        // ДОПУЩЕНИЕ ПОРТА: меряем до точки, не до бокса. Порядок накопления y, x, z оригинала сохранён через distance_to_box, но при low == high бокс вырожден.
         let distance = explosion::distance_to_box(blast.point, target.position, target.position);
         if !explosion::reaches(distance, blast.radius) {
             continue;
@@ -198,10 +163,7 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
 
             match outcome {
                 DamageOutcome::Health(points) => health_lost += points,
-                // Unreachable on this path -- see the note under `BlastHit`. Matched explicitly
-                // rather than with a wildcard so that widening `DELIVERED_KINDS`, or changing what
-                // `route` does with a delivered kind, makes this arm visible instead of silently
-                // swallowing damage.
+                // Недостижимо на этом пути (заметка у `BlastHit`). Сопоставлено явно, а не подстановкой: расширение `DELIVERED_KINDS` или смена того, что `route` делает с доставленным видом, сделает эту ветку видимой, вместо того чтобы молча глотать урон.
                 DamageOutcome::UnmodelledPool { .. } | DamageOutcome::Nothing => {}
             }
         }

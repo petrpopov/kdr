@@ -1,8 +1,6 @@
-//! M12 (P1-14): `AlarmistNode` -- the `alarmist` row of `ai.txt`, and it is not a state machine.
+//! `AlarmistNode`: строка `alarmist` в `ai.txt`, и это не автомат состояний.
 //!
-//! Six placements in the shipped data (three on `cityhall`, three on `command`), one class, and
-//! `sub_59C6C0` is 144 bytes long. **There is no dispatcher, no state field, no walking, no
-//! observer and no reaction to being hit.** What it does instead is one thing, every single turn:
+//! Шесть размещений в поставляемых данных (три на `cityhall`, три на `command`), один класс, а `sub_59C6C0` длиной 144 байта. **Диспетчера нет, поля состояния нет, ходьбы нет, наблюдателя нет и реакции на попадание нет.** Вместо этого он каждый ход делает одно:
 //!
 //! ```c
 //! double __thiscall sub_59C6C0(int this, _DWORD *a2) {
@@ -27,11 +25,9 @@
 //! }
 //! ```
 //!
-//! # What byte `+36` is -- and this closes an UNRESOLVED of the recon report
+//! # Что такое байт `+36` (закрывает НЕУСТАНОВЛЕННОЕ разведки)
 //!
-//! `docs/audit/recon-bots-and-buses.md` records "не установлено, что означает байт `+36` объекта
-//! данных; он пишется безусловно каждый тик и нигде в разобранном коде не читается". It does have
-//! a reader, and this port already had it written down:
+//! `docs/audit/recon-bots-and-buses.md` пишет «не установлено, что означает байт `+36` объекта данных; он пишется безусловно каждый тик и нигде в разобранном коде не читается». Читатель у него есть, и порт его уже записал:
 //!
 //! ```c
 //! int __thiscall sub_5834E0(int *this, unsigned __int8 *a2) {      // UsualPanicSelector, slot 3
@@ -39,49 +35,33 @@
 //!     return (*(vtbl + 20))(this, a2, 1);                          // 1 == shock, and NO roll
 //! ```
 //!
-//! The two objects are the same one, which is what makes this an identification rather than a
-//! coincidence of offset: `sub_59C6C0` writes `+36` of `entity->slot5()`, `sub_5AD080` stores
-//! `entity->slot5()` as the body it drives, and `sub_5834E0` takes exactly that object -- all three
-//! reach it through `sub_538050`/`sub_516670` accessors that only accept it.
+//! Объекты те же, это и делает находку отождествлением, а не совпадением смещения: `sub_59C6C0` пишет `+36` у `entity->slot5()`, `sub_5AD080` хранит `entity->slot5()` как тело, которым управляет, и `sub_5834E0` берёт именно этот объект: все три добираются до него через аксессоры `sub_538050`/`sub_516670`, принимающие только его.
 //!
-//! ⇒ **an `alarmist` is a body that forces itself into `shock` on every turn of the game, for
-//! ever.** [`crate::logic::panic`]'s own first branch ("a set flag on the body (`+36`) forces
-//! `shock` outright, before the generator is touched") is that write, and until now this port had
-//! the flag with no writer and the writer with no meaning. The class name is literal; the mechanism
-//! is `panic.txt`'s, not a private one.
+//! ⇒ **`alarmist` — тело, которое каждый ход игры, навсегда, вгоняет себя в `shock`.** Первая ветка [`crate::logic::panic`] («выставленный флаг тела (`+36`) вгоняет в `shock` сразу, до генератора») и есть эта запись; до сих пор у порта был флаг без писателя и писатель без смысла.
+//! Имя класса буквальное, механизм — `panic.txt`, а не свой.
 //!
-//! # The two fields, and why there are two
+//! # Два поля, и почему два
 //!
-//! `+9` is "the turn has just started, hand myself over"; `+8` is "I have handed myself over and am
-//! waiting". They are written together as one `mov word [this+8], 1` (`+8 = 1`, `+9 = 0`) and the
-//! tail arms `+9` again -- so the node re-arms ITSELF, unlike the bot classes, whose phase is reset
-//! by the dispatcher's null-argument call. An alarmist has no such call in its own body.
+//! `+9` — «ход только что начался, отдай себя»; `+8` — «отдал и жду». Пишутся вместе одним `mov word [this+8], 1` (`+8 = 1`, `+9 = 0`), а хвост снова взводит `+9`: узел перевзводит СЕБЯ сам, в отличие от классов ботов, чью фазу сбрасывает вызов диспетчера с null-аргументом. У alarmist такого вызова в собственном теле нет.
 //!
-//! ⚠️ **No authorial safety net.** Unlike `|ABOT|`/`|TBOT|`/`|RBOT|`, this class prints nothing at
-//! all: `crates/kdgame/recon/AI-STATE-LOG-STRINGS.md` has zero lines for it. Everything above is
-//! read off the pseudocode with selective disassembler confirmation and nothing to check it
-//! against.
+//! ⚠️ **Авторской страховки нет.** В отличие от `|ABOT|`/`|TBOT|`/`|RBOT|`, этот класс не печатает ничего: в `crates/kdgame/recon/AI-STATE-LOG-STRINGS.md` для него ноль строк. Всё выше прочитано с псевдокода с выборочным подтверждением дизассемблером, сверить не с чем.
 
 use super::ai_node::Ticked;
 
-/// The seams `AlarmistNode` needs from a running level, bound to ONE body.
+/// Швы, нужные `AlarmistNode` от запущенного уровня, привязанные к ОДНОМУ телу.
 pub trait AlarmistWorld {
-    /// `*(entity->slot5() + 36) = 1` -- force this body's panic selector to answer `shock` without
-    /// rolling. See the module doc: this is [`super::panic::PanicSelector::evaluate`]'s
-    /// `forced_shock`, and this node is its writer.
+    /// `*(entity->slot5() + 36) = 1`: заставить селектор паники тела отвечать `shock` без розыгрыша. Док модуля: это `forced_shock` из [`super::panic::PanicSelector::evaluate`], а этот узел — его писатель.
     fn force_shock(&mut self);
 }
 
-/// M12 (P1-14): `AlarmistNode::tick` -- `sub_59C6C0`, vtable slot 2. Two bytes of state, no machine.
+/// `AlarmistNode::tick`: `sub_59C6C0`, vtable slot 2. Два байта состояния, автомата нет.
 ///
-/// The only serialised field is the entity id (`sub_59C670` writes and reads exactly one dword,
-/// `sub_59C750` hands it back as `getEntityId`), which the port's caller already knows -- so this
-/// type carries only the two turn bytes.
+/// Единственное сериализуемое поле — id сущности (`sub_59C670` пишет и читает ровно один dword, `sub_59C750` отдаёт его как `getEntityId`), а вызывающий порта его и так знает, поэтому тип несёт только два байта хода.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AlarmistNode {
-    /// `+9` -- "hand myself to the panic player at the top of this turn".
+    /// `+9`: «отдать себя игроку паники в начале этого хода».
     arm: bool,
-    /// `+8` -- "I have handed myself over and am waiting on the reaction".
+    /// `+8`: «отдал и жду реакции».
     waiting: bool,
 }
 
@@ -92,13 +72,10 @@ impl Default for AlarmistNode {
 }
 
 impl AlarmistNode {
-    /// A fresh node, armed.
+    /// Свежий узел, взведённый.
     ///
-    /// `+9` starts set rather than clear: the constructor zeroes the object, but the FIRST thing
-    /// the engine does with a node it has just built is tick it, and a cleared `+9` would make the
-    /// node skip its own gate on turn one and then arm it in the tail -- an off-by-one turn that
-    /// nothing in the class ever corrects. Said out loud because the constructor was not read; it
-    /// is the port's reading of the tail, not a quotation.
+    /// `+9` стартует выставленным, а не нулём: конструктор зануляет объект, но ПЕРВОЕ, что движок делает с только что построенным узлом, — тикает его, и нулевой `+9` заставил бы узел пропустить собственные ворота на первом ходу и взвести их в хвосте: сдвиг на ход, который ничто в классе не исправит.
+    /// Сказано вслух, потому что конструктор не читался: это чтение хвоста портом, а не цитата.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -119,22 +96,18 @@ impl AlarmistNode {
         self.waiting
     }
 
-    /// One frame -- `sub_59C6C0`, in the order the engine runs it.
+    /// Один кадр: `sub_59C6C0`, в порядке, в котором его гонит движок.
     ///
-    /// `assign` is the caller's `sub_5AD060`: the singleton it writes to is one object for the
-    /// whole game ([`super::panic::PanicPlayer`]) and cannot live on a node, so the node reports
-    /// that it wants the hand-over and the caller performs it. `panic_holds` is `sub_5AD010`.
+    /// `assign` — `sub_5AD060` вызывающего: синглтон, в который она пишет, один на всю игру ([`super::panic::PanicPlayer`]) и на узле жить не может, поэтому узел сообщает, что хочет передачу, а вызывающий её выполняет. `panic_holds` — `sub_5AD010`.
     ///
-    /// Note the shape of the gate: the forced-shock write happens **before** it, unconditionally,
-    /// so an alarmist keeps ticking while it is shocked. A caller that stops ticking shocked bodies
-    /// would freeze the flag in place and turn the class into a one-shot.
+    /// Форма ворот: запись forced-shock идёт **до** них, безусловно, так что alarmist тикает, пока в шоке. Вызывающий, переставший тикать шоковые тела, заморозил бы флаг и превратил класс в одноразовый.
     pub fn tick(
         &mut self,
         world: &mut dyn AlarmistWorld,
         in_combat: bool,
         panic_holds: bool,
     ) -> (Ticked, bool) {
-        // `*(byte)(entity->slot5() + 36) = 1` -- every tick, before anything else.
+        // `*(byte)(entity->slot5() + 36) = 1`: каждый тик, до всего остального.
         world.force_shock();
 
         let mut assign = false;
@@ -144,7 +117,7 @@ impl AlarmistNode {
             self.waiting = true;
         }
         if self.waiting {
-            // The combat gate, same polarity as every other node class in this port.
+            // Проверка боя той же полярности, что у каждого класса узла порта.
             if !in_combat {
                 return (
                     Ticked {
@@ -167,7 +140,7 @@ impl AlarmistNode {
             }
             self.waiting = false;
         }
-        // The tail: the turn is over and the next one is armed.
+        // Хвост: ход кончен, следующий взведён.
         self.arm = true;
         (
             Ticked {
@@ -248,7 +221,7 @@ mod tests {
         let (ticked, assign) = node.tick(&mut world, true, true);
         assert!(!assign, "one hand-over per turn, not one per frame");
         assert!(!ticked.turn_spent);
-        // The reaction ends: the same turn now completes.
+        // Реакция кончается: тот же ход теперь завершается.
         let (ticked, assign) = node.tick(&mut world, true, false);
         assert!(!assign);
         assert!(ticked.turn_spent);
@@ -257,8 +230,7 @@ mod tests {
 
     #[test]
     fn there_is_no_state_machine_to_get_into_a_wrong_state() {
-        // A guard against a future "improvement": the class has two booleans and nothing else, so
-        // whatever the world answers, the node is always in one of four configurations.
+        // Сторож против будущего «улучшения»: у класса два булева и ничего больше, что бы мир ни ответил, узел всегда в одной из четырёх конфигураций.
         let mut node = AlarmistNode::new();
         let mut world = Bench::default();
         for combat in [true, false] {
