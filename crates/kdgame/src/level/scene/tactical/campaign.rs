@@ -2,12 +2,6 @@
 
 use crate::level::scene::*;
 
-/// How often the level form polls the diary for changes, in seconds. ≙
-/// `GameFormImp+85`, written by the form's own constructor as `1051931443` = `0x3EB33333` =
-/// `0.35f32` (`[ДИЗ 0x55DE70]`); the poll itself is the head of `GameFormImp::Do` (`sub_569F30`),
-/// gated on the level clock (`dword_70D960`) passing the next due moment (`this+84`).
-pub(in crate::level::scene) const JOURNAL_POLL_PERIOD: f32 = 0.35;
-
 impl GameScene {
     /// **One frame of the turn driver** (`sub_557150` via
     /// [`crate::logic::turn_ring::TurnRing::frame`]), plus this scene's own reaction to whatever it
@@ -235,3 +229,9 @@ impl GameScene {
         self.post_message(self.strings.get("gf_journal_updated").to_owned());
     }
 }
+
+/// How often the level form polls the diary for changes, in seconds. ≙
+/// `GameFormImp+85`, written by the form's own constructor as `1051931443` = `0x3EB33333` =
+/// `0.35f32` (`[ДИЗ 0x55DE70]`); the poll itself is the head of `GameFormImp::Do` (`sub_569F30`),
+/// gated on the level clock (`dword_70D960`) passing the next due moment (`this+84`).
+pub(in crate::level::scene) const JOURNAL_POLL_PERIOD: f32 = 0.35;

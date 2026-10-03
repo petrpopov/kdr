@@ -2,101 +2,6 @@
 
 use crate::level::scene::*;
 
-/// **/баг28: пул HP торговца секции `traders` — решение порта, у оригинала
-/// величины нет.** Разбор правки:
-///
-/// * Смерть торговца в движке — ШТАТНАЯ: у реестра есть `TraderDeathStrategy`
-///   (`sub_5823E0`, выбирается фабрикой `sub_5806C0` по коду вида 1 — торговец умирает
-///   «исчезновением», без трупа), и квесты требуют убивать торговцев: `_syndicate.act`
-///   `task : dead(motty) dead(dinara)`, `_samlee.act` `samlee___5a_kill = on_kill(toru)`.
-/// * ДАННЫХ на пул у торговца нет нигде: `traders.txt` — транспонированная таблица
-///   товара (name/description/stock/`rank`, ни одной числовой характеристики), в
-///   `people.txt` торговцев нет вовсе, а контекст торговца — `TraderContext`
-///   (`sub_511C60`, ровно `0x44` байта: два имени, указатели, список наблюдателей) БЕЗ
-///   блока характеристик человека (`HumanContext` несёт его на `+76`). Человеческий
-///   дамагер `sub_584D60`, применённый к такому контексту, читал бы `+76` ЗА ГРАНИЦЕЙ
-///   аллокации — то есть оригинал определённого значения не имеет.
-/// * Порт поэтому даёт торговцу фиксированный пул `30` — середина нижнего ряда
-///   «настоящих» людей шипнутого `people.txt` (полоса 15..35, мода 30): торговца можно
-///   и ранить, и убить, что квестам и нужно. Смена величины — правка одной константы.
-pub const TRADER_HEALTH: i32 = 30;
-
-/// M8/B3-3: `TradeScreen`'s five `guns`/`ammo`/`equip`/`gren`/`armor` widgets --
-/// `ShopFormImp::ctor` (`sub_586EA0`), five `UsualSheet`s, each one a filter over
-/// [`crate::logic::trade::TradeCategory`] rather than a sheet swap the way
-/// [`JOURNAL_TABS`] is. Indexed by [`GameScene::screen_page`] the same field
-/// [`JOURNAL_TABS`] itself reuses -- both are "which of a handful of buttons is lit right
-/// now", reset to `0` by every [`GameScene::open_screen`] call, and never live at the same time
-/// (`TradeScreen` and `JournalScreen` cannot both be the current screen).
-///
-/// The five masks the task brief quotes (`1`, `2`, `2024`, `4`, `16`) are
-/// `slots::kind_of(item).bits()` unions; spelled here as [`crate::logic::trade::TradeCategory`]
-/// sets instead, because a [`crate::logic::trade::StockEntry`] already carries its own category
-/// and resolving it to a [`carried::Carried`] first, just to re-derive the SAME category through
-/// [`crate::logic::slots::kind_of`], would throw away information
-/// [`crate::logic::trade::TradeCategory::of_carried`]'s own doc admits that path cannot get back
-/// (camera/shield/scanner/medikit/key all collapse to one `Handheld` bit there). The partition is
-/// the same one either way: `weapons`→`guns`, `ammunition`→`ammo`, `grenades`→`gren`,
-/// `armour`→`armor`, and the other six sections → `equip`.
-pub(in crate::level::scene) const TRADE_TABS: [(&str, &[crate::logic::trade::TradeCategory]); 5] = [
-    ("guns", &[crate::logic::trade::TradeCategory::Weapons]),
-    ("ammo", &[crate::logic::trade::TradeCategory::Ammunition]),
-    (
-        "equip",
-        &[
-            crate::logic::trade::TradeCategory::Implant,
-            crate::logic::trade::TradeCategory::Medikit,
-            crate::logic::trade::TradeCategory::Keys,
-            crate::logic::trade::TradeCategory::Camera,
-            crate::logic::trade::TradeCategory::Shield,
-            crate::logic::trade::TradeCategory::Scanner,
-        ],
-    ),
-    ("gren", &[crate::logic::trade::TradeCategory::Grenades]),
-    ("armor", &[crate::logic::trade::TradeCategory::Armour]),
-];
-
-/// [`PassField::compute`]/[`PassField::border`]'s `occupant` closure, over
-/// [`GameScene::occupancy_by_hex`]'s own output -- a free function returning a fresh closure
-/// rather than a bare closure expression at each of [`GameScene::grid_overlay_layers`]'s two call
-/// sites, since `occupant` is required by BOTH `PassField::compute` and `PassField::border`
-/// (`PassField::border`'s own doc: "must be the SAME predicate") and a closure borrowing
-/// `occupancy` is only trivially `Copy` if the compiler happens to infer a by-reference capture --
-/// spelling the borrow out explicitly here removes any doubt.
-pub(in crate::level::scene) fn occupant_lookup(
-    occupancy: &[Option<u32>],
-) -> impl Fn(usize) -> Option<u32> + '_ {
-    move |hex: usize| occupancy.get(hex).copied().flatten()
-}
-
-/// **Один лот прилавка `S_TRADE`** — настоящий экземпляр предмета
-/// ([`carried::Carried`], с его состоянием: заряд аптечки, патроны в магазине) и номер тела,
-/// который его туда выложил.
-///
-/// Двойка нужна потому, что у прилавка нет собственного хранилища за спиной
-/// (`MarketSlotDecorator` — декоратор без `Inventory`), а контракт закрытия торговли
-/// (`589060`, `docs/audit/2026-09-11-recon-contracts.md` §5.1) возвращает непроданное
-/// «исходные экземпляры исходному владельцу через owner-slot interface» и запрещает
-/// связывать возврат с текущим выделением. Владелец запоминается при выкладывании
-/// ([`Self::click_trade_slot`]) и живёт до закрытия сессии ([`Self::return_unsold_goods`]).
-pub(in crate::level::scene) struct CounterLot {
-    pub(in crate::level::scene) owner: usize,
-    pub(in crate::level::scene) item: carried::Carried,
-}
-
-/// Как предмет называет себя в голове — одна форма для пола
-/// ([`GameScene::debug_ground_descriptions`]) и для полки окна-хранилища
-/// ([`GameScene::debug_storebox_items`]): `money(1000)`, `key(picklock)`,
-/// `sys_name` записи таблиц, `info` для записок.
-pub(in crate::level::scene) fn carried_description(item: &carried::Carried) -> String {
-    match item {
-        carried::Carried::Money(Some(amount)) => format!("money({amount})"),
-        carried::Carried::Money(None) => "money()".to_owned(),
-        carried::Carried::Key(name) => format!("key({name})"),
-        other => other.sys_name().unwrap_or("info").to_owned(),
-    }
-}
-
 impl GameScene {
     pub(in crate::level::scene) fn scroll_trade_hero(&mut self, forward: bool) {
         let heroes = self.trade_heroes_in_radius();
@@ -362,5 +267,100 @@ impl GameScene {
             })
             .map(|(index, _)| index)
             .collect()
+    }
+}
+
+/// **/баг28: пул HP торговца секции `traders` — решение порта, у оригинала
+/// величины нет.** Разбор правки:
+///
+/// * Смерть торговца в движке — ШТАТНАЯ: у реестра есть `TraderDeathStrategy`
+///   (`sub_5823E0`, выбирается фабрикой `sub_5806C0` по коду вида 1 — торговец умирает
+///   «исчезновением», без трупа), и квесты требуют убивать торговцев: `_syndicate.act`
+///   `task : dead(motty) dead(dinara)`, `_samlee.act` `samlee___5a_kill = on_kill(toru)`.
+/// * ДАННЫХ на пул у торговца нет нигде: `traders.txt` — транспонированная таблица
+///   товара (name/description/stock/`rank`, ни одной числовой характеристики), в
+///   `people.txt` торговцев нет вовсе, а контекст торговца — `TraderContext`
+///   (`sub_511C60`, ровно `0x44` байта: два имени, указатели, список наблюдателей) БЕЗ
+///   блока характеристик человека (`HumanContext` несёт его на `+76`). Человеческий
+///   дамагер `sub_584D60`, применённый к такому контексту, читал бы `+76` ЗА ГРАНИЦЕЙ
+///   аллокации — то есть оригинал определённого значения не имеет.
+/// * Порт поэтому даёт торговцу фиксированный пул `30` — середина нижнего ряда
+///   «настоящих» людей шипнутого `people.txt` (полоса 15..35, мода 30): торговца можно
+///   и ранить, и убить, что квестам и нужно. Смена величины — правка одной константы.
+pub const TRADER_HEALTH: i32 = 30;
+
+/// M8/B3-3: `TradeScreen`'s five `guns`/`ammo`/`equip`/`gren`/`armor` widgets --
+/// `ShopFormImp::ctor` (`sub_586EA0`), five `UsualSheet`s, each one a filter over
+/// [`crate::logic::trade::TradeCategory`] rather than a sheet swap the way
+/// [`JOURNAL_TABS`] is. Indexed by [`GameScene::screen_page`] the same field
+/// [`JOURNAL_TABS`] itself reuses -- both are "which of a handful of buttons is lit right
+/// now", reset to `0` by every [`GameScene::open_screen`] call, and never live at the same time
+/// (`TradeScreen` and `JournalScreen` cannot both be the current screen).
+///
+/// The five masks the task brief quotes (`1`, `2`, `2024`, `4`, `16`) are
+/// `slots::kind_of(item).bits()` unions; spelled here as [`crate::logic::trade::TradeCategory`]
+/// sets instead, because a [`crate::logic::trade::StockEntry`] already carries its own category
+/// and resolving it to a [`carried::Carried`] first, just to re-derive the SAME category through
+/// [`crate::logic::slots::kind_of`], would throw away information
+/// [`crate::logic::trade::TradeCategory::of_carried`]'s own doc admits that path cannot get back
+/// (camera/shield/scanner/medikit/key all collapse to one `Handheld` bit there). The partition is
+/// the same one either way: `weapons`→`guns`, `ammunition`→`ammo`, `grenades`→`gren`,
+/// `armour`→`armor`, and the other six sections → `equip`.
+pub(in crate::level::scene) const TRADE_TABS: [(&str, &[crate::logic::trade::TradeCategory]); 5] = [
+    ("guns", &[crate::logic::trade::TradeCategory::Weapons]),
+    ("ammo", &[crate::logic::trade::TradeCategory::Ammunition]),
+    (
+        "equip",
+        &[
+            crate::logic::trade::TradeCategory::Implant,
+            crate::logic::trade::TradeCategory::Medikit,
+            crate::logic::trade::TradeCategory::Keys,
+            crate::logic::trade::TradeCategory::Camera,
+            crate::logic::trade::TradeCategory::Shield,
+            crate::logic::trade::TradeCategory::Scanner,
+        ],
+    ),
+    ("gren", &[crate::logic::trade::TradeCategory::Grenades]),
+    ("armor", &[crate::logic::trade::TradeCategory::Armour]),
+];
+
+/// [`PassField::compute`]/[`PassField::border`]'s `occupant` closure, over
+/// [`GameScene::occupancy_by_hex`]'s own output -- a free function returning a fresh closure
+/// rather than a bare closure expression at each of [`GameScene::grid_overlay_layers`]'s two call
+/// sites, since `occupant` is required by BOTH `PassField::compute` and `PassField::border`
+/// (`PassField::border`'s own doc: "must be the SAME predicate") and a closure borrowing
+/// `occupancy` is only trivially `Copy` if the compiler happens to infer a by-reference capture --
+/// spelling the borrow out explicitly here removes any doubt.
+pub(in crate::level::scene) fn occupant_lookup(
+    occupancy: &[Option<u32>],
+) -> impl Fn(usize) -> Option<u32> + '_ {
+    move |hex: usize| occupancy.get(hex).copied().flatten()
+}
+
+/// **Один лот прилавка `S_TRADE`** — настоящий экземпляр предмета
+/// ([`carried::Carried`], с его состоянием: заряд аптечки, патроны в магазине) и номер тела,
+/// который его туда выложил.
+///
+/// Двойка нужна потому, что у прилавка нет собственного хранилища за спиной
+/// (`MarketSlotDecorator` — декоратор без `Inventory`), а контракт закрытия торговли
+/// (`589060`, `docs/audit/2026-09-11-recon-contracts.md` §5.1) возвращает непроданное
+/// «исходные экземпляры исходному владельцу через owner-slot interface» и запрещает
+/// связывать возврат с текущим выделением. Владелец запоминается при выкладывании
+/// ([`Self::click_trade_slot`]) и живёт до закрытия сессии ([`Self::return_unsold_goods`]).
+pub(in crate::level::scene) struct CounterLot {
+    pub(in crate::level::scene) owner: usize,
+    pub(in crate::level::scene) item: carried::Carried,
+}
+
+/// Как предмет называет себя в голове — одна форма для пола
+/// ([`GameScene::debug_ground_descriptions`]) и для полки окна-хранилища
+/// ([`GameScene::debug_storebox_items`]): `money(1000)`, `key(picklock)`,
+/// `sys_name` записи таблиц, `info` для записок.
+pub(in crate::level::scene) fn carried_description(item: &carried::Carried) -> String {
+    match item {
+        carried::Carried::Money(Some(amount)) => format!("money({amount})"),
+        carried::Carried::Money(None) => "money()".to_owned(),
+        carried::Carried::Key(name) => format!("key({name})"),
+        other => other.sys_name().unwrap_or("info").to_owned(),
     }
 }

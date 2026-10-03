@@ -173,14 +173,6 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
     );
 }
 
-/// The screen rectangles of the mode-1 buttons, straight out of `OptionsScreen.txt` plus the
-/// dialog's own `((800-471)/2, (600-420)/2) = (164, 90)` offset. Written out rather than asked
-/// of the dialog, so a change to either the table or the centring shows up here as a failure
-/// instead of being followed silently.
-const BACK_BUTTON: (i32, i32) = (164 + 163, 90 + 397);
-
-const EXIT_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
-
 /// ⛔ B3 review fix: a camera key held when the menu opens must not stick.
 ///
 /// The overlay swallows both edges of every key (`Self::pump_ingame_menu`), so the `Released`
@@ -347,124 +339,6 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     );
 }
 
-// Конец игры: гейт хода (sub_510260) и модальное окно поражения (режим 2).
-
-/// Прямоугольники кнопок режима 2 — та же таблица `OptionsScreen.txt` и тот же оффсет
-/// `(164, 90)`, что у [`BACK_BUTTON`]/[`EXIT_BUTTON`]: `ok` и `back` делят один регион
-/// `118,378,209,416`, `cancel` и `exit` — `265,378,357,416`. Выписаны отдельно, чтобы правка
-/// таблицы или оффсета вспыхнула здесь, а не молча увела клик.
-const MODE2_OK_BUTTON: (i32, i32) = (164 + 163, 90 + 397);
-
-/// `ok` режима 2 («загрузись или уходи») — это «грузить выбранный
-/// слот» ([`OptionsOutcome::LoadSlot`]): с выбранным слотом уровень СНОСИТСЯ и строится
-/// заново из сейва — смена сцены приходит ПРЯМО из отпускания кнопки (тот же приём, что
-/// у «да» в вопросе выхода). Без выбора — отказ на панели, уровень жив.
-#[test]
-fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
-    crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
-    scene.set_clock_seconds(0.0);
-
-    // Без выбора: `ok` отказывает (≙ `sub_47E850` «пустое имя»), сцены не сменилось.
-    let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
-    assert!(
-        !matches!(command, SceneCmd::Switch(_)),
-        "`ok` без выбранного слота обязан отказать, а не сносить уровень"
-    );
-    let error = scene
-        .options
-        .as_ref()
-        .and_then(crate::shell::options_screen::OptionsScreenView::saveload_error)
-        .expect("отказ обязан остаться на панели");
-    assert_eq!(error, "Слот не выбран.");
-
-    // С выбранным слотом: минимальный (волна-1-стиль, куски сцен — `None`) сейв
-    // `h_house` в save0 → сцена сносится лоадом. Кампания — без триггеров, чтобы
-    // свежая сборка не тащила длинную вступительную сцену.
-    install_triggerless_campaign();
-    let data = crate::logic::saves::SaveData {
-        header: crate::logic::saves::SaveHeader {
-            magic: crate::logic::saves::SAVE_MAGIC,
-            format_version: crate::logic::saves::SAVE_FORMAT_VERSION,
-            level: String::from("h_house"),
-            episode: 0,
-            phase: 0,
-            unix_time: 0,
-        },
-        campaign: None,
-        pol: None,
-        purse: None,
-        handbook: None,
-        levels_visited: None,
-        entities: None,
-        kills: None,
-        doors: None,
-        camera: None,
-        depot: None,
-        turn_current: None,
-        squad: None,
-        rng: None,
-        ground: None,
-        hacked_vehicles: None,
-        door_phases: None,
-    };
-    let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("saves")).expect("saves dir");
-    scene.debug_set_saves_dir(dir.clone());
-    crate::logic::saves::save_to_file(
-        crate::logic::saves::slot_path(&dir, crate::logic::saves::SaveSlot::Zero),
-        &data,
-    )
-    .expect("write save0");
-    if let Some(view) = scene.options.as_mut() {
-        let rows = crate::logic::saves::slot_rows(&dir, &scene.assets);
-        view.refresh_save_slots(rows.to_vec());
-        let [l, t, r, b] = view.slot_row_rect(0, 800, 600).expect("строка save0");
-        click_interface(&mut scene, &mut ctx, (l + r) / 2, (t + b) / 2);
-    }
-    let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
-    assert!(
-        matches!(command, SceneCmd::Switch(_)),
-        "`ok` режима 2 с выбранным слотом обязан снести уровень лоадом"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// `Esc` ПОД окном режима 2 — тот же снос уровня уходом в главное меню
-/// (разведка: «`Esc` → снос `GameScreen` → главное меню»), а не «закрыть и вернуться» —
-/// возвращаться некуда, игра кончена. В режиме 1 `Esc` по-прежнему просто закрывает окно.
-#[test]
-fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
-
-    // Режим 1: `Esc` закрывает меню, уровень живёт (прежнее поведение, не тронуто).
-    scene.open_ingame_menu();
-    let command = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert!(matches!(command, SceneCmd::Redraw));
-    assert!(
-        scene.options.is_none(),
-        "режим 1: `Esc` просто закрывает окно"
-    );
-
-    // Режим 2: `Esc` сносит уровень.
-    crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
-    let command = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert!(
-        matches!(command, SceneCmd::Switch(_)),
-        "режим 2: `Esc` обязан увести в главное меню"
-    );
-}
-
 /// `back` (`+120`) is `controller->slot1()` and nothing else: the level comes back, unchanged.
 #[test]
 fn the_back_button_closes_the_menu_and_returns_to_the_level() {
@@ -627,54 +501,6 @@ fn a_press_dragged_off_the_back_button_closes_nothing() {
         menu_state, "closed",
         "a release off the button must not act"
     );
-}
-
-/// Alt-Tab with the button held, over both overlays: nothing is left pressed, and the release
-/// that arrives with the focus acts on nothing.
-#[test]
-fn losing_the_focus_cancels_a_press_on_both_overlays() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
-    scene.open_ingame_menu();
-    scene.frame_size = (800, 600);
-    let at = |x: i32, y: i32| UiEvent::CursorPosition {
-        physical: (x as f64, y as f64),
-    };
-
-    // 1. The settings dialog.
-    scene.on_event(at(BACK_BUTTON.0, BACK_BUTTON.1), &mut ctx);
-    scene.on_event(mouse_event(true), &mut ctx);
-    assert!(scene.options.as_ref().expect("up").any_button_held());
-    scene.on_event(UiEvent::Focused(false), &mut ctx);
-    assert!(!scene.held_mouse_buttons.0);
-    assert!(
-        !scene.options.as_ref().expect("up").any_button_held(),
-        "the button must leave its pressed picture"
-    );
-    scene.on_event(mouse_event(false), &mut ctx);
-    assert!(
-        scene.options.is_some(),
-        "a press cancelled by Alt-Tab must not close the menu"
-    );
-
-    // 2. The question box, whose press is a widget NAME rather than a hotspot.
-    scene.on_event(at(EXIT_BUTTON.0, EXIT_BUTTON.1), &mut ctx);
-    scene.on_event(mouse_event(true), &mut ctx);
-    scene.on_event(mouse_event(false), &mut ctx);
-    assert!(scene.question.is_some(), "`exit` asks first");
-    scene.on_event(at(YES_BUTTON.0, YES_BUTTON.1), &mut ctx);
-    scene.on_event(mouse_event(true), &mut ctx);
-    scene.on_event(UiEvent::Focused(false), &mut ctx);
-    let command = scene.on_event(mouse_event(false), &mut ctx);
-    assert!(
-        !matches!(command, SceneCmd::Switch(_)),
-        "a «да» cancelled by Alt-Tab must not tear the level down"
-    );
-    assert_eq!(scene.level_name, "h_house");
 }
 
 /// The question box reached through the level, with the same tremor: «нет» still answers.

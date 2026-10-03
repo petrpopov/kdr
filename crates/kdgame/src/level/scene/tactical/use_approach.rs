@@ -2,25 +2,6 @@
 
 use crate::level::scene::*;
 
-/// **E2** (была `PendingTrade`, только про прилавок): отложенное «использовать» — кто к кому
-/// идёт. См. [`GameScene::pending_use`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::level::scene) struct PendingUse {
-    /// Индекс идущего бойца в [`GameScene::bodies`] — тот же, что у
-    /// [`ActiveMovement::index`], пока идёт подход.
-    pub(in crate::level::scene) actor: usize,
-    /// Индекс цели там же. Торговец это или обычный NPC, решается по прибытии — ровно как у
-    /// оригинала решает `Accept` ([`GameScene::finish_use_approach`]).
-    pub(in crate::level::scene) target: usize,
-    /// Клетка, на которую строился маршрут подхода: сама клетка цели, если она свободна
-    /// (торговец), иначе соседняя, с которой волна цель достала
-    /// ([`GameScene::use_approach_goal`]). **в завершении подхода НЕ участвует** —
-    /// `sub_570460` переспрашивает волну ([`GameScene::use_target_adjacent`]), а не сверяет
-    /// клетку; пишется, но не читается, в отличие от [`PendingHack`] (взлом свою клетку
-    /// гейтит честно, `finish_hack_approach`).
-    pub(in crate::level::scene) goal_hex: usize,
-}
-
 impl GameScene {
     /// **E2:** [`Self::start_use_approach_at_cursor`] против названной цели, без камеры и луча
     /// пикинга — тот же раскол, что у [`Self::hack_body`] против [`Self::hack_at_cursor`], и ровно
@@ -305,4 +286,23 @@ impl GameScene {
         }
         self.open_trade_with(pending.target);
     }
+}
+
+/// **E2** (была `PendingTrade`, только про прилавок): отложенное «использовать» — кто к кому
+/// идёт. См. [`GameScene::pending_use`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) struct PendingUse {
+    /// Индекс идущего бойца в [`GameScene::bodies`] — тот же, что у
+    /// [`ActiveMovement::index`], пока идёт подход.
+    pub(in crate::level::scene) actor: usize,
+    /// Индекс цели там же. Торговец это или обычный NPC, решается по прибытии — ровно как у
+    /// оригинала решает `Accept` ([`GameScene::finish_use_approach`]).
+    pub(in crate::level::scene) target: usize,
+    /// Клетка, на которую строился маршрут подхода: сама клетка цели, если она свободна
+    /// (торговец), иначе соседняя, с которой волна цель достала
+    /// ([`GameScene::use_approach_goal`]). **в завершении подхода НЕ участвует** —
+    /// `sub_570460` переспрашивает волну ([`GameScene::use_target_adjacent`]), а не сверяет
+    /// клетку; пишется, но не читается, в отличие от [`PendingHack`] (взлом свою клетку
+    /// гейтит честно, `finish_hack_approach`).
+    pub(in crate::level::scene) goal_hex: usize,
 }

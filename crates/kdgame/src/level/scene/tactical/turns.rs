@@ -2,99 +2,6 @@
 
 use crate::level::scene::*;
 
-/// A body turning ON THE SPOT -- the port's `RotateActivity` (vtable `0x697F50`, tick
-/// `sub_5BCBC0`).
-///
-/// `thinkAttack` queues one of these INSTEAD of a shot whenever the body is not yet turned onto its
-/// target ([`crate::logic::activity::is_turned_onto`], threshold `AIM_EPSILON` = 6 degrees), and
-/// `thinkLookRound` queues one per leg of its three-step sweep. Before M8.3 the port had no such
-/// activity at all: an AI body shot in whatever direction it happened to be facing, and never
-/// turned unless it was walking.
-///
-/// It is separate from [`ActiveMovement`] rather than a zero-hex walk because
-/// [`crate::logic::movement::MovingBody::start`] refuses an empty route by construction -- and
-/// because in the original they ARE two different classes.
-pub(in crate::level::scene) struct ActiveRotation {
-    /// Index into [`GameScene::bodies`].
-    pub(in crate::level::scene) index: usize,
-    /// Where the body is turning to, in the stored facing convention
-    /// ([`crate::logic::facing`]'s module doc).
-    pub(in crate::level::scene) target_facing: f32,
-    /// As [`ActiveMovement::camera_follows`] -- `sub_52AB50`'s answer for this activity.
-    pub(in crate::level::scene) camera_follows: bool,
-    /// `sub_5BC980`'s `+0x2C`: the movement points this turn has left to pay, snapshotted from
-    /// [`crate::logic::movepoints::turn_cost`] (`sub_527830`) when the activity is built and
-    /// drained by [`Self::bill`] as the body swings round.
-    ///
-    /// A RESERVE, not a running total: the original bills the body one point per threshold crossing
-    /// and flushes whatever is left of this the moment the turn lands, so the sum a turn costs is
-    /// always exactly the snapshot.
-    pub(in crate::level::scene) mp_reserve: i32,
-    /// `sub_5BC980`'s `+0x1C`: the heading the last movement point was billed at.
-    ///
-    /// The original leaves this `0` in the constructor and writes the body's live heading into it on
-    /// the activity's FIRST tick; this port writes the same value one step earlier, at construction,
-    /// because nothing can turn the body in between. Either way the first tick's delta is zero.
-    pub(in crate::level::scene) billing_mark: f32,
-    /// `sub_5BC980`'s `+0x24`: how far the body must swing past [`Self::billing_mark`] to owe
-    /// another point. The original snapshots `dword_703F64` here; this port snapshots
-    /// [`crate::logic::unit_inv::UnitInv::turn_threshold_radians`], which is the value the shipped
-    /// `unit_inv.txt` overwrites that global with.
-    ///
-    /// `0.0` when the level has no `unit_inv.txt` at all -- there is no threshold to cross then, and
-    /// [`Self::mp_reserve`] is `0` for the same reason.
-    pub(in crate::level::scene) billing_threshold: f32,
-    /// `sub_5BC980`'s `+0x30`, INVERTED: the original stores `((flags & 1) == 0)`, "billing is
-    /// off", and this stores "billing is on" so the field reads the way the code that tests it does.
-    ///
-    /// Bit `0` of the mask `thinkAttack`/`thinkLookRound` pass is what builds the `UpdateMPDrv` link
-    /// that actually takes the point, and it also gates the end-of-turn flush. Both of this port's
-    /// masks ([`crate::logic::activity::MASK_ROTATE_AIM`],
-    /// [`crate::logic::activity::MASK_ROTATE_SWEEP`]) carry it, so both the aim turn and every leg
-    /// of a look-round are billed; the field exists rather than being assumed because the bit is a
-    /// per-call argument in the original, not a property of the class.
-    pub(in crate::level::scene) billing_enabled: bool,
-}
-
-impl ActiveRotation {
-    /// `sub_5BCBC0` steps 5 and 7: how many movement points this tick takes off the body.
-    ///
-    /// Two separate deductions, and it took the audit two sessions to see that they add up:
-    ///
-    /// * **step 5** -- `|cur - +0x1C| > +0x24 && +0x2C > 0` bills exactly ONE point and re-marks,
-    ///   which is what makes a player watch the points drain while the body swings;
-    /// * **step 7** -- on the tick the turn lands, `sub_5BCB50(unit, -(+0x2C))` bills whatever is
-    ///   LEFT of the reserve. The minus sign fooled the previous session into reading this as a
-    ///   refund; `sub_5BCB50` ADDS its argument, so a negative one is a charge
-    ///
-    /// Hence the invariant this port's tests pin: a completed turn costs exactly
-    /// [`Self::mp_reserve`]'s initial value, i.e. exactly
-    /// [`crate::logic::movepoints::turn_cost`], no matter how coarse or fine the ticks were. A tick
-    /// so long that it swings past several thresholds at once does NOT get the excess free -- it is
-    /// collected by step 7.
-    ///
-    /// The comparison is the original's plain `fabs`, with no shortest-arc fold (`sub_527830` folds,
-    /// this does not). A turn crossing the `0`/`2pi` seam therefore reads one huge delta and bills a
-    /// point early; the TOTAL is unaffected, because the reserve caps step 5 and step 7 makes up any
-    /// shortfall. Folding here would be an invention, so it is not done.
-    pub(in crate::level::scene) fn bill(&mut self, heading: f32, reached: bool) -> i32 {
-        if !self.billing_enabled || self.billing_threshold <= 0.0 {
-            return 0;
-        }
-        let mut spent = 0;
-        if self.mp_reserve > 0 && (heading - self.billing_mark).abs() > self.billing_threshold {
-            self.mp_reserve -= 1;
-            self.billing_mark = heading;
-            spent += 1;
-        }
-        if reached {
-            spent += self.mp_reserve;
-            self.mp_reserve = 0;
-        }
-        spent
-    }
-}
-
 impl GameScene {
     /// **`R7`: `sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки уровня.**
     ///
@@ -1048,5 +955,98 @@ impl GameScene {
         self.turn_ring
             .current_side_code()
             .and_then(turn::Side::from_code)
+    }
+}
+
+/// A body turning ON THE SPOT -- the port's `RotateActivity` (vtable `0x697F50`, tick
+/// `sub_5BCBC0`).
+///
+/// `thinkAttack` queues one of these INSTEAD of a shot whenever the body is not yet turned onto its
+/// target ([`crate::logic::activity::is_turned_onto`], threshold `AIM_EPSILON` = 6 degrees), and
+/// `thinkLookRound` queues one per leg of its three-step sweep. Before M8.3 the port had no such
+/// activity at all: an AI body shot in whatever direction it happened to be facing, and never
+/// turned unless it was walking.
+///
+/// It is separate from [`ActiveMovement`] rather than a zero-hex walk because
+/// [`crate::logic::movement::MovingBody::start`] refuses an empty route by construction -- and
+/// because in the original they ARE two different classes.
+pub(in crate::level::scene) struct ActiveRotation {
+    /// Index into [`GameScene::bodies`].
+    pub(in crate::level::scene) index: usize,
+    /// Where the body is turning to, in the stored facing convention
+    /// ([`crate::logic::facing`]'s module doc).
+    pub(in crate::level::scene) target_facing: f32,
+    /// As [`ActiveMovement::camera_follows`] -- `sub_52AB50`'s answer for this activity.
+    pub(in crate::level::scene) camera_follows: bool,
+    /// `sub_5BC980`'s `+0x2C`: the movement points this turn has left to pay, snapshotted from
+    /// [`crate::logic::movepoints::turn_cost`] (`sub_527830`) when the activity is built and
+    /// drained by [`Self::bill`] as the body swings round.
+    ///
+    /// A RESERVE, not a running total: the original bills the body one point per threshold crossing
+    /// and flushes whatever is left of this the moment the turn lands, so the sum a turn costs is
+    /// always exactly the snapshot.
+    pub(in crate::level::scene) mp_reserve: i32,
+    /// `sub_5BC980`'s `+0x1C`: the heading the last movement point was billed at.
+    ///
+    /// The original leaves this `0` in the constructor and writes the body's live heading into it on
+    /// the activity's FIRST tick; this port writes the same value one step earlier, at construction,
+    /// because nothing can turn the body in between. Either way the first tick's delta is zero.
+    pub(in crate::level::scene) billing_mark: f32,
+    /// `sub_5BC980`'s `+0x24`: how far the body must swing past [`Self::billing_mark`] to owe
+    /// another point. The original snapshots `dword_703F64` here; this port snapshots
+    /// [`crate::logic::unit_inv::UnitInv::turn_threshold_radians`], which is the value the shipped
+    /// `unit_inv.txt` overwrites that global with.
+    ///
+    /// `0.0` when the level has no `unit_inv.txt` at all -- there is no threshold to cross then, and
+    /// [`Self::mp_reserve`] is `0` for the same reason.
+    pub(in crate::level::scene) billing_threshold: f32,
+    /// `sub_5BC980`'s `+0x30`, INVERTED: the original stores `((flags & 1) == 0)`, "billing is
+    /// off", and this stores "billing is on" so the field reads the way the code that tests it does.
+    ///
+    /// Bit `0` of the mask `thinkAttack`/`thinkLookRound` pass is what builds the `UpdateMPDrv` link
+    /// that actually takes the point, and it also gates the end-of-turn flush. Both of this port's
+    /// masks ([`crate::logic::activity::MASK_ROTATE_AIM`],
+    /// [`crate::logic::activity::MASK_ROTATE_SWEEP`]) carry it, so both the aim turn and every leg
+    /// of a look-round are billed; the field exists rather than being assumed because the bit is a
+    /// per-call argument in the original, not a property of the class.
+    pub(in crate::level::scene) billing_enabled: bool,
+}
+
+impl ActiveRotation {
+    /// `sub_5BCBC0` steps 5 and 7: how many movement points this tick takes off the body.
+    ///
+    /// Two separate deductions, and it took the audit two sessions to see that they add up:
+    ///
+    /// * **step 5** -- `|cur - +0x1C| > +0x24 && +0x2C > 0` bills exactly ONE point and re-marks,
+    ///   which is what makes a player watch the points drain while the body swings;
+    /// * **step 7** -- on the tick the turn lands, `sub_5BCB50(unit, -(+0x2C))` bills whatever is
+    ///   LEFT of the reserve. The minus sign fooled the previous session into reading this as a
+    ///   refund; `sub_5BCB50` ADDS its argument, so a negative one is a charge
+    ///
+    /// Hence the invariant this port's tests pin: a completed turn costs exactly
+    /// [`Self::mp_reserve`]'s initial value, i.e. exactly
+    /// [`crate::logic::movepoints::turn_cost`], no matter how coarse or fine the ticks were. A tick
+    /// so long that it swings past several thresholds at once does NOT get the excess free -- it is
+    /// collected by step 7.
+    ///
+    /// The comparison is the original's plain `fabs`, with no shortest-arc fold (`sub_527830` folds,
+    /// this does not). A turn crossing the `0`/`2pi` seam therefore reads one huge delta and bills a
+    /// point early; the TOTAL is unaffected, because the reserve caps step 5 and step 7 makes up any
+    /// shortfall. Folding here would be an invention, so it is not done.
+    pub(in crate::level::scene) fn bill(&mut self, heading: f32, reached: bool) -> i32 {
+        if !self.billing_enabled || self.billing_threshold <= 0.0 {
+            return 0;
+        }
+        let mut spent = 0;
+        if self.mp_reserve > 0 && (heading - self.billing_mark).abs() > self.billing_threshold {
+            self.mp_reserve -= 1;
+            self.billing_mark = heading;
+            spent += 1;
+        }
+        if reached {
+            spent += self.mp_reserve;
+            self.mp_reserve = 0;
+        }
+        spent
     }
 }

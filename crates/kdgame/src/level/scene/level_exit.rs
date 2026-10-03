@@ -2,75 +2,6 @@
 
 use crate::level::scene::*;
 
-/// **[ДАН]** `Scripts/Logic/str_res.txt:105` — «Вы действительно хотите выйти на уровень %s?».
-///
-/// **[ДИЗ]** the key is a string at `0x69425C` with exactly ONE xref in the image, `sub_569F30`
-/// (`python3 tools/recon_query.py --target kdgame strings gf_can_exit_level`), which is what ties
-/// this sentence to the end-of-turn state machine and to nothing else.
-pub const EXIT_LEVEL_QUESTION_KEY: &str = "gf_can_exit_level";
-
-/// **V1b** ключ подписи окна вербовки — `[ПСК]` `sub_5C62E0`:
-/// `msg = format(str_res["gqs_add_hero"], имя)`, один `%s`.
-pub const RECRUIT_QUESTION_KEY: &str = "gqs_add_hero";
-
-/// **N5** ключ вопроса выдачи «принеси предмет» — `[ПСК]` `sub_629330`: строка
-/// `"qqs_want_give_item"` зашита в обработчик задачи и подстановок не несёт;
-/// `[ДАН]` `str_res.txt:195` = «Вы желаете отдать предметы?».
-pub const BRING_QUESTION_KEY: &str = "qqs_want_give_item";
-
-/// The «выйти на уровень %s?» box, plus the answer's payload — see [`GameScene::exit_question`].
-///
-/// The slot is carried ALONGSIDE the box rather than re-derived when the player answers: between
-/// asking and answering, the mouse is over a modal dialog and nothing on the map may move, so
-/// re-reading the party's hexes at `yes` time could only ever produce the same number — or, if
-/// anything ever did move, a DIFFERENT destination from the one the sentence on screen named.
-pub(in crate::level::scene) struct RecruitQuestion {
-    pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
-    /// Кого спрашивают — только для журнала: вступление делает сам акт по ответу.
-    pub(in crate::level::scene) sys_id: String,
-    /// Ответ игрока, снятый в кадре нажатия и ждущий, пока акт его заберёт.
-    /// `None` — окно ещё висит.
-    pub(in crate::level::scene) answer: Option<bool>,
-}
-
-/// п.30 аудита (§D): окно «Вы действительно хотите уволить %s?» — экран героя,
-/// кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера
-/// `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).
-///
-/// Модальная форма — та же `sub_550A90`, что у «выйти на уровень?» и вербовки; ответ
-/// обрабатывается ЗДЕСЬ же (у вербовки его забирает акт, у увольнения акта нет —
-/// `sub_589E10` делает всё синхронно под своим модальным окном).
-pub(in crate::level::scene) struct DismissQuestion {
-    pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
-    /// Кого увольняют — `sys_name` выбранного бойца. «Да» уводит его из отряда ТОЙ ЖЕ
-    /// дверью, что и скриптовый `remove_hero` ([`Self::squad_remove`] ≙ `sub_5C71A0`):
-    /// `sub_589E10` — второй писатель перехода `4 → 8`
-    /// (`[ДИЗ 0x589F93: push 8; 0x589F96: call 0x5287F0]`).
-    pub(in crate::level::scene) sys_id: String,
-}
-
-/// **N5.** Окно «Вы желаете отдать предметы?» — мировая половина тракта «принеси предмет».
-///
-/// Форма [`RecruitQuestion`] буквально: вопрос поднимает кампания из кадра
-/// ([`crate::logic::pol::world::ScriptWorld::bring_ask`]), ответ снимается в кадре нажатия и
-/// ждёт, пока его заберёт [`crate::logic::pol::world::ScriptWorld::bring_answer`].
-pub(in crate::level::scene) struct BringQuestion {
-    pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
-    /// Что и кому несут — только для журнала: оригинал спрашивает одним и тем же ключом
-    /// `qqs_want_give_item` без подстановок (`sub_629330`, [ПСК]).
-    pub(in crate::level::scene) item: String,
-    pub(in crate::level::scene) who: String,
-    /// Ответ игрока, снятый в кадре нажатия. `None` — окно ещё висит.
-    pub(in crate::level::scene) answer: Option<bool>,
-}
-
-/// Окно «Взять %s в команду?» — см. [`GameScene::recruit_question`].
-pub(in crate::level::scene) struct ExitQuestion {
-    pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
-    /// The `1..=8` crossing-point slot [`GameScene::go_through_exit`] is to be handed on `yes`.
-    pub(in crate::level::scene) slot: u8,
-}
-
 impl GameScene {
     /// **`N2.5`: третий и четвёртый проходы `sub_566740`** — маски перехода тех, кто СТОИТ на
     /// клетке. Номер тела и её гекс отдаются вместе с маской, чтобы проверка (и строка
@@ -1005,4 +936,73 @@ impl GameScene {
         }
         Some(next)
     }
+}
+
+/// **[ДАН]** `Scripts/Logic/str_res.txt:105` — «Вы действительно хотите выйти на уровень %s?».
+///
+/// **[ДИЗ]** the key is a string at `0x69425C` with exactly ONE xref in the image, `sub_569F30`
+/// (`python3 tools/recon_query.py --target kdgame strings gf_can_exit_level`), which is what ties
+/// this sentence to the end-of-turn state machine and to nothing else.
+pub const EXIT_LEVEL_QUESTION_KEY: &str = "gf_can_exit_level";
+
+/// **V1b** ключ подписи окна вербовки — `[ПСК]` `sub_5C62E0`:
+/// `msg = format(str_res["gqs_add_hero"], имя)`, один `%s`.
+pub const RECRUIT_QUESTION_KEY: &str = "gqs_add_hero";
+
+/// **N5** ключ вопроса выдачи «принеси предмет» — `[ПСК]` `sub_629330`: строка
+/// `"qqs_want_give_item"` зашита в обработчик задачи и подстановок не несёт;
+/// `[ДАН]` `str_res.txt:195` = «Вы желаете отдать предметы?».
+pub const BRING_QUESTION_KEY: &str = "qqs_want_give_item";
+
+/// The «выйти на уровень %s?» box, plus the answer's payload — see [`GameScene::exit_question`].
+///
+/// The slot is carried ALONGSIDE the box rather than re-derived when the player answers: between
+/// asking and answering, the mouse is over a modal dialog and nothing on the map may move, so
+/// re-reading the party's hexes at `yes` time could only ever produce the same number — or, if
+/// anything ever did move, a DIFFERENT destination from the one the sentence on screen named.
+pub(in crate::level::scene) struct RecruitQuestion {
+    pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
+    /// Кого спрашивают — только для журнала: вступление делает сам акт по ответу.
+    pub(in crate::level::scene) sys_id: String,
+    /// Ответ игрока, снятый в кадре нажатия и ждущий, пока акт его заберёт.
+    /// `None` — окно ещё висит.
+    pub(in crate::level::scene) answer: Option<bool>,
+}
+
+/// п.30 аудита (§D): окно «Вы действительно хотите уволить %s?» — экран героя,
+/// кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера
+/// `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).
+///
+/// Модальная форма — та же `sub_550A90`, что у «выйти на уровень?» и вербовки; ответ
+/// обрабатывается ЗДЕСЬ же (у вербовки его забирает акт, у увольнения акта нет —
+/// `sub_589E10` делает всё синхронно под своим модальным окном).
+pub(in crate::level::scene) struct DismissQuestion {
+    pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
+    /// Кого увольняют — `sys_name` выбранного бойца. «Да» уводит его из отряда ТОЙ ЖЕ
+    /// дверью, что и скриптовый `remove_hero` ([`Self::squad_remove`] ≙ `sub_5C71A0`):
+    /// `sub_589E10` — второй писатель перехода `4 → 8`
+    /// (`[ДИЗ 0x589F93: push 8; 0x589F96: call 0x5287F0]`).
+    pub(in crate::level::scene) sys_id: String,
+}
+
+/// **N5.** Окно «Вы желаете отдать предметы?» — мировая половина тракта «принеси предмет».
+///
+/// Форма [`RecruitQuestion`] буквально: вопрос поднимает кампания из кадра
+/// ([`crate::logic::pol::world::ScriptWorld::bring_ask`]), ответ снимается в кадре нажатия и
+/// ждёт, пока его заберёт [`crate::logic::pol::world::ScriptWorld::bring_answer`].
+pub(in crate::level::scene) struct BringQuestion {
+    pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
+    /// Что и кому несут — только для журнала: оригинал спрашивает одним и тем же ключом
+    /// `qqs_want_give_item` без подстановок (`sub_629330`, [ПСК]).
+    pub(in crate::level::scene) item: String,
+    pub(in crate::level::scene) who: String,
+    /// Ответ игрока, снятый в кадре нажатия. `None` — окно ещё висит.
+    pub(in crate::level::scene) answer: Option<bool>,
+}
+
+/// Окно «Взять %s в команду?» — см. [`GameScene::recruit_question`].
+pub(in crate::level::scene) struct ExitQuestion {
+    pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
+    /// The `1..=8` crossing-point slot [`GameScene::go_through_exit`] is to be handed on `yes`.
+    pub(in crate::level::scene) slot: u8,
 }

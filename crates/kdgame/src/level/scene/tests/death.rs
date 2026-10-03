@@ -2,39 +2,6 @@
 
 use super::*;
 
-/// Количество тел, которое ставит строка `street_trader` (`quantity = 2`,
-/// `Scripts/Spawn/china_town.txt`) на заводской сложности: `total = ceil(2 * 0.8) = 2`
-/// ([`crate::logic::spawn_runtime::Difficulty::Hard`] — умолчание `game.type`).
-fn kdr44_reach_china_town() -> Option<(GameScene, Vec<usize>)> {
-    kdr44_reset();
-    let mut first_house = real_h_house()?;
-    let Some(china) = first_house.arrive_at_named_level("china_town", None) else {
-        panic!("china_town must load as a named-level destination");
-    };
-    let traders: Vec<usize> = china
-        .bodies()
-        .filter(|(_, placement)| placement.sys_name == "street_trader")
-        .map(|(number, _)| number)
-        .collect();
-    assert_eq!(
-        traders.len(),
-        2,
-        "СТЕНД НЕ СОБРАЛСЯ: `street_trader` обязан ставить двух тел на заводской сложности"
-    );
-    Some((china, traders))
-}
-
-/// Уйти на `h_house` и вернуться на `china_town` — полный круг владельца.
-fn kdr44_round_trip(mut china: GameScene) -> GameScene {
-    let Some(mut house) = china.arrive_at_named_level("h_house", None) else {
-        panic!("h_house must load as a named-level destination");
-    };
-    let Some(china_again) = house.arrive_at_named_level("china_town", None) else {
-        panic!("china_town must load as a named-level destination");
-    };
-    china_again
-}
-
 /// Сам дефект: убил ОДНОГО из двух уличных торговцев — на возврате стоит РОВНО ОДИН.
 ///
 /// Ровно один, а не ноль и не два: ноль значил бы поимённое вето (а рядовые держатся
@@ -58,25 +25,6 @@ fn a_killed_street_trader_does_not_resurrect_but_one_still_stands() {
         kdr44_count(&china_again, "street_trader"),
         1,
         "killed = 1 вычтен формулой: alive = 2 - 1, пол `floor(2*0.5)` = 1"
-    );
-}
-
-/// Полное истребление строки возвращает «гарантированный хвост»: на заводской сложности
-/// `floor(2 * 0.5) = 1`, и `max(2 - 2, 1) = 1`. ⛔ Это НЕ баг порта, а буква `sub_50D980`
-/// (`[ДИЗ 0x50DA4C: movss xmm2, [0x68210C]]` — константы frac): не «чинить».
-#[test]
-fn killing_both_street_traders_still_returns_the_guaranteed_tail_of_one() {
-    let Some((mut china, traders)) = kdr44_reach_china_town() else {
-        return;
-    };
-    for trader in traders {
-        china.debug_kill_body(trader, None);
-    }
-    let china_again = kdr44_round_trip(china);
-    assert_eq!(
-        kdr44_count(&china_again, "street_trader"),
-        1,
-        "alive = 0, но floor_n = 1: хвост возвращает одного"
     );
 }
 

@@ -361,54 +361,6 @@ fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower(
     );
 }
 
-/// **`N2.5`, проход ④: техника отряда СЧИТАЕТСЯ, и решает это `sub_517340`.**
-///
-/// `[ДИЗ 0x5668B7]` `(0x200, 4, 0x3B0000)`, `[ДИЗ 0x566920: call 0x517340]`. До задачи порт
-/// исключал технику ссылкой на «нерасшифрованный предикат»; он разобран
-/// ([`crate::logic::hack::is_tech`]), и машина отряда, стоящая не на стыке, теперь запирает
-/// отряд — ровно как у оригинала.
-///
-/// ⛔ КРАСНЕЕТ на прежней реализации (`!placement.is_vehicle`), где машина отряда в накопитель
-/// не входила вовсе.
-#[test]
-fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
-    let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
-        eprintln!("skip: h_house offered no reachable crossing hex");
-        return;
-    };
-    assert_ne!(mask, 0);
-    let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
-    assert_ne!(scene.body(vehicle).hex, hex, "машина стоит не на стыке");
-    scene
-        .entities
-        .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
-
-    // `patrol_drone` — это `robot`, и проход ④ его не берёт: выход открыт.
-    assert!(!scene.body(vehicle).is_tech);
-    assert!(
-        scene.party_exit().is_some(),
-        "робот отряда запер выход: предикат sub_517340 читается наоборот"
-    );
-
-    // А «техника» — берёт, и её нулевая маска гасит накопитель.
-    scene.body_mut(vehicle).is_tech = true;
-    assert!(
-        scene
-            .party_joint_masks()
-            .iter()
-            .any(|&(number, _, _)| number == vehicle),
-        "техника отряда не попала в проход ④"
-    );
-    assert_eq!(
-        scene.party_exit(),
-        None,
-        "машина отряда, стоящая вне стыка, выход не закрыла"
-    );
-}
-
 /// Строка расстановки не ставит того, кто УЖЕ в отряде.
 ///
 /// ≙ `DoNotSpawnTeammateRule`, первое из пяти правил уровневой загрузки
@@ -1032,6 +984,257 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
         slots,
         (1..=arrived.bodies().count()).collect::<Vec<_>>(),
         "номера тел обязаны идти подряд с единицы, без дыр и сдвигов"
+    );
+}
+
+// Конец игры: гейт хода (sub_510260) и модальное окно поражения (режим 2).
+
+/// Прямоугольники кнопок режима 2 — та же таблица `OptionsScreen.txt` и тот же оффсет
+/// `(164, 90)`, что у [`BACK_BUTTON`]/[`EXIT_BUTTON`]: `ok` и `back` делят один регион
+/// `118,378,209,416`, `cancel` и `exit` — `265,378,357,416`. Выписаны отдельно, чтобы правка
+/// таблицы или оффсета вспыхнула здесь, а не молча увела клик.
+const MODE2_OK_BUTTON: (i32, i32) = (164 + 163, 90 + 397);
+
+const MODE2_CANCEL_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
+
+/// ≙ `PoL::LooseGameAct` (`0x6332F0`): флаг «игра кончена»
+/// (`*(sub_5C3960()+18) = 1`), HUD спрятан и открыто модальное окно опций В РЕЖИМЕ 2
+/// (`Screens::show(7)` + `setMode(2)`: видны только `ok`/`cancel`, вкладок нет, панель
+/// `SaveLoad`). Тик под флагом не двигает ни часы, ни кольцо — ветка флага `sub_46B900`
+/// (`0x46bb21: test al,al; jne 0x46bb2c`) кадр уровня не зовёт вовсе.
+#[test]
+fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    use crate::shell::options_screen::OptionsMode;
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let frame = Duration::from_millis(16);
+    scene.set_clock_seconds(0.0);
+
+    crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
+    assert_eq!(
+        scene.debug_game_ended(),
+        Some(false),
+        "флаг «игра кончена» поднят поражением"
+    );
+    assert!(
+        scene.options.is_some(),
+        "поражение открывает модальное окно опций"
+    );
+    assert_eq!(
+        scene.debug_options_mode(),
+        Some(OptionsMode::LoadOnly),
+        "и это режим 2 -- «загрузись или уходи»"
+    );
+
+    // Ввод в уровень мёртв: Enter (сдача хода) под окном не доходит до мира -- как у
+    // оригинала, где под модальным экраном менеджер ввода уровня не тикается.
+    scene.autoturn = true;
+    let frozen_turns = scene.turn_counter;
+    scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+    for _ in 0..4 {
+        assert!(matches!(scene.tick(frame, &mut ctx), SceneCmd::Redraw));
+    }
+    assert_eq!(scene.clock_seconds, 0.0, "часы под флагом стоят");
+    assert_eq!(
+        scene.turn_counter, frozen_turns,
+        "кольцо ходов под флагом стоит"
+    );
+}
+
+/// `cancel` режима 2: окно закрывается, а уровень остаётся замершим -- флаг
+/// «игра кончена» никуда не уходит, часы и кольцо стоят, `M`/`Esc` меню снова не открывают.
+/// ⚠️ Это то место, где наивный порт «окно закрылось -- играем дальше» расходится с
+/// оригиналом: `sub_46B900` читает флаг КАЖДЫЙ кадр независимо от окна.
+#[test]
+fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let frame = Duration::from_millis(16);
+    scene.set_clock_seconds(0.0);
+    crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
+
+    let command = click_interface(
+        &mut scene,
+        &mut ctx,
+        MODE2_CANCEL_BUTTON.0,
+        MODE2_CANCEL_BUTTON.1,
+    );
+    assert!(matches!(command, SceneCmd::Redraw));
+    assert!(scene.options.is_none(), "`cancel` режима 2 закрывает окно");
+    assert_eq!(
+        scene.debug_game_ended(),
+        Some(false),
+        "флаг при закрытии окна НЕ снимается"
+    );
+
+    // Уровень замер: ни часы, ни кольцо.
+    scene.autoturn = true;
+    let frozen_turns = scene.turn_counter;
+    for _ in 0..4 {
+        scene.tick(frame, &mut ctx);
+    }
+    assert_eq!(scene.clock_seconds, 0.0);
+    assert_eq!(scene.turn_counter, frozen_turns);
+
+    // И ввод мёртв по-настоящему: `M` не открывает меню, `Esc` не уводит с уровня.
+    scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
+    assert!(
+        scene.options.is_none(),
+        "после поражения меню не открывается"
+    );
+    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert!(scene.options.is_none());
+    assert_eq!(scene.debug_game_ended(), Some(false));
+}
+
+/// `ok` режима 2 («загрузись или уходи») — это «грузить выбранный
+/// слот» ([`OptionsOutcome::LoadSlot`]): с выбранным слотом уровень СНОСИТСЯ и строится
+/// заново из сейва — смена сцены приходит ПРЯМО из отпускания кнопки (тот же приём, что
+/// у «да» в вопросе выхода). Без выбора — отказ на панели, уровень жив.
+#[test]
+fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
+    scene.set_clock_seconds(0.0);
+
+    // Без выбора: `ok` отказывает (≙ `sub_47E850` «пустое имя»), сцены не сменилось.
+    let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    assert!(
+        !matches!(command, SceneCmd::Switch(_)),
+        "`ok` без выбранного слота обязан отказать, а не сносить уровень"
+    );
+    let error = scene
+        .options
+        .as_ref()
+        .and_then(crate::shell::options_screen::OptionsScreenView::saveload_error)
+        .expect("отказ обязан остаться на панели");
+    assert_eq!(error, "Слот не выбран.");
+
+    // С выбранным слотом: минимальный (волна-1-стиль, куски сцен — `None`) сейв
+    // `h_house` в save0 → сцена сносится лоадом. Кампания — без триггеров, чтобы
+    // свежая сборка не тащила длинную вступительную сцену.
+    install_triggerless_campaign();
+    let data = crate::logic::saves::SaveData {
+        header: crate::logic::saves::SaveHeader {
+            magic: crate::logic::saves::SAVE_MAGIC,
+            format_version: crate::logic::saves::SAVE_FORMAT_VERSION,
+            level: String::from("h_house"),
+            episode: 0,
+            phase: 0,
+            unix_time: 0,
+        },
+        campaign: None,
+        pol: None,
+        purse: None,
+        handbook: None,
+        levels_visited: None,
+        entities: None,
+        kills: None,
+        doors: None,
+        camera: None,
+        depot: None,
+        turn_current: None,
+        squad: None,
+        rng: None,
+        ground: None,
+        hacked_vehicles: None,
+        door_phases: None,
+    };
+    let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("saves")).expect("saves dir");
+    scene.debug_set_saves_dir(dir.clone());
+    crate::logic::saves::save_to_file(
+        crate::logic::saves::slot_path(&dir, crate::logic::saves::SaveSlot::Zero),
+        &data,
+    )
+    .expect("write save0");
+    if let Some(view) = scene.options.as_mut() {
+        let rows = crate::logic::saves::slot_rows(&dir, &scene.assets);
+        view.refresh_save_slots(rows.to_vec());
+        let [l, t, r, b] = view.slot_row_rect(0, 800, 600).expect("строка save0");
+        click_interface(&mut scene, &mut ctx, (l + r) / 2, (t + b) / 2);
+    }
+    let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    assert!(
+        matches!(command, SceneCmd::Switch(_)),
+        "`ok` режима 2 с выбранным слотом обязан снести уровень лоадом"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `Esc` ПОД окном режима 2 — тот же снос уровня уходом в главное меню
+/// (разведка: «`Esc` → снос `GameScreen` → главное меню»), а не «закрыть и вернуться» —
+/// возвращаться некуда, игра кончена. В режиме 1 `Esc` по-прежнему просто закрывает окно.
+#[test]
+fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+
+    // Режим 1: `Esc` закрывает меню, уровень живёт (прежнее поведение, не тронуто).
+    scene.open_ingame_menu();
+    let command = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert!(matches!(command, SceneCmd::Redraw));
+    assert!(
+        scene.options.is_none(),
+        "режим 1: `Esc` просто закрывает окно"
+    );
+
+    // Режим 2: `Esc` сносит уровень.
+    crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
+    let command = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert!(
+        matches!(command, SceneCmd::Switch(_)),
+        "режим 2: `Esc` обязан увести в главное меню"
+    );
+}
+
+/// ≙ `PoL::WinGameAct`, такт 2 (`0x630BCB` флаг + `sub_47B240(…, off_6F28AC)`):
+/// победа поднимает тот же флаг и уводит на `CreditsMenu` -- тоже отложенной сменой сцены,
+/// потому что зовётся изнутри тика очереди актов.
+#[test]
+fn the_win_game_raises_the_flag_and_defers_a_switch_to_the_credits_menu() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    crate::logic::pol::world::ScriptWorld::end_game(&mut scene, true);
+    assert_eq!(
+        scene.debug_game_ended(),
+        Some(true),
+        "флаг «игра кончена» поднят победой"
+    );
+    assert!(
+        scene.options.is_none(),
+        "победа не открывает окно поражения -- она уходит на экран титров"
+    );
+    assert_eq!(
+        scene.debug_pending_menu(),
+        Some("CreditsMenu"),
+        "`off_6F28AC` = `CreditsMenu` (recon-menu-graph)"
+    );
+    let command = scene.tick(Duration::from_millis(16), &mut ctx);
+    assert!(
+        matches!(command, SceneCmd::Switch(_)),
+        "победа обязана сменить сцену в хвосте тика"
     );
 }
 

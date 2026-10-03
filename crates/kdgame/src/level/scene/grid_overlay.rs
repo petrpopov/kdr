@@ -2,102 +2,6 @@
 
 use crate::level::scene::*;
 
-/// What [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
-/// [`GameScene::grid_overlay_layers`] (a wave flood over the whole grid) is only necessary when
-/// one of these inputs actually changes, not on every render call while the overlay is visible.
-/// Deliberately a named struct with room to grow rather than a bare `Option<usize>`: M5.4 added a
-/// cursor-driven route target this way.
-///
-/// **Still no `limit` field, even though MP became a live balance in M5.7.** An earlier revision of
-/// this doc justified the omission with "`MP` is not yet a LIVE, spendable balance in this port",
-/// which stopped being true the moment [`PopulationPlacement::current_mp`] started being deducted
-/// and repriced. The budget is now a live number that the anchor alone does NOT
-/// determine, and keying this struct on it was measured to be the wrong fix: the flood is `O(grid)`
-/// and re-running it whenever the balance ticks cost 87.2 ms against 15.1 ms on `radar`. Every
-/// producer of a budget change therefore drops the cache EXPLICITLY instead --
-/// [`GameScene::invalidate_move_range`] from [`GameScene::set_gait`]/[`GameScene::set_stance`], and
-/// the matching pair of lines on the walk/turn-boundary paths. Adding a `limit` field here would
-/// re-introduce that cost, not fix a staleness bug; the invariant to keep is "every write to a
-/// balance or a per-hex price is followed by an explicit drop", which
-/// `tests/logic_stance.rs::crouching_shrinks_the_highlighted_move_range` pins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::level::scene) struct GridOverlayKey {
-    /// [`GameScene::overlay_anchor_hex`] at the time [`GameScene::grid_overlay`] was last
-    /// computed -- M5.4's selected body when one exists, [`GameScene::squad_anchor_hex`]
-    /// otherwise (that method's own doc).
-    pub(in crate::level::scene) anchor: Option<usize>,
-    /// [`GameScene::cursor_target_hex`] at the time [`GameScene::grid_overlay`] was last
-    /// computed -- the hex the port's own hover preview ([`GameScene::path_preview`]) routes TO.
-    /// `None` whenever the cursor is not over a hex at all (hovering a body, hovering nothing, or
-    /// `Self::tactical_cursor` off), in which case that preview falls back to its
-    /// farthest-reachable-hex form. Kept in the key even with the preview off (its default): the
-    /// field costs one `Option<usize>` comparison a frame, and dropping it would mean the key's
-    /// shape changed with a debug option, which is exactly the kind of conditional caching that
-    /// hides staleness.
-    pub(in crate::level::scene) cursor: Option<usize>,
-    /// The walking body and how many hexes of its route it has already crossed --
-    /// `(index, hexes_traveled)`, `None` when nobody is walking.
-    ///
-    /// This is what makes layer 0 SHORTEN on screen: the original refills it once per step (slot 2,
-    /// [ДИЗ] `0x5C032D`/`0x5C033D`), and a key without this field would compute the whole route once
-    /// at the order and then never look at it again, leaving the grey hexes lit under the body all
-    /// the way to the end of the walk.
-    pub(in crate::level::scene) walk: Option<(usize, u32)>,
-}
-
-/// The part of [`GameScene::grid_overlay_layers`]'s work that depends ONLY on
-/// [`GameScene::overlay_anchor_hex`] (and the grid/occupancy), cached separately from `path` --
-/// the M5.4 review's own finding: hovering a NEW hex under the cursor changes only `path`, but
-/// without this split every mouse move recomputed `CrossingPoints::from_grid` (a full pass over
-/// the grid), [`GameScene::occupancy_by_hex`] (an allocation sized to the grid), and a whole
-/// [`PassField::compute`] flood plus [`PassField::border`] pass -- several full grid passes a
-/// second while the mouse was simply being dragged across a level. [`GameScene::anchored_overlay`]
-/// holds the last one of these built; a cache miss (the anchor itself changed -- a different body
-/// got selected, or the squad anchor moved) is the only thing that rebuilds it. `path` itself is
-/// cheap by comparison (`PassField::path_to`'s own doc: `O(route length)`, a descent over an
-/// ALREADY-FILLED field) and is recomputed on every call regardless, straight off `self.field`.
-pub(in crate::level::scene) struct AnchoredOverlay {
-    /// The [`GameScene::overlay_anchor_hex`] this was built for -- a mismatch is this cache's own
-    /// invalidation signal, mirroring [`GridOverlayKey::anchor`] but WITHOUT `cursor` (that is
-    /// exactly the field this split exists to stop invalidating this half of the cache).
-    pub(in crate::level::scene) anchor: usize,
-    /// The finished wave flood -- kept around (not just its `front`/`path` OUTPUTS) so
-    /// [`PassField::path_to`] can descend it fresh on every call without re-running
-    /// [`PassField::compute`].
-    pub(in crate::level::scene) field: PassField,
-    pub(in crate::level::scene) front: Vec<[f32; 3]>,
-    /// Every crossing-point hex on this level -- grid-only, but recomputed alongside `front` rather
-    /// than given its own cache key, since nothing on a loaded level ever changes what
-    /// [`CrossingPoints::from_grid`] returns; keying it by [`Self::anchor`] anyway costs nothing
-    /// (it is naturally invalidated no more often than `front` already is) and avoids a THIRD cache
-    /// shape for a value this cheap to keep alongside these two.
-    pub(in crate::level::scene) joint: Vec<[f32; 3]>,
-    /// a: which body occupies [`Self::anchor`], resolved
-    /// ONCE alongside `front`/`joint` (reusing the SAME `occupancy` that cache-miss branch already
-    /// built for `occupant_lookup`) so [`GameScene::overlay_anchor_movement`] -- and therefore
-    /// [`GameScene::cursor_route_cost`], the hot path a per-frame HUD would exercise -- does not
-    /// pay for a fresh [`GameScene::occupancy_by_hex`] allocation on every call. A review found the
-    /// pre-cache version doing exactly that: an allocation sized to the whole grid on every single
-    /// `cursor_route_cost` call, right next to a `grid_overlay_layers` that had already gone out of
-    /// its way to avoid the equivalent double-allocation for `front` itself.
-    ///
-    /// Keeps the INDEX rather than a clone of the body's `movement` snapshot: MP is a live
-    /// balance now ([`PopulationPlacement::current_mp`]), and a clone taken at cache-fill time would
-    /// be exactly the stale-snapshot bug this milestone exists to remove. Reading through the index
-    /// costs one bounds-checked `Vec` index and can never disagree with the body itself.
-    pub(in crate::level::scene) anchor_index: Option<usize>,
-}
-
-/// A fixed FALLBACK move budget for the debug `front_grid`/`path_grid` layers, in hexes --
-/// used only when there is no real [`crate::logic::movepoints::CharacterMovement`] to compute one
-/// from (`Self::overlay_anchor_movement`'s own doc: no `unit_inv.txt`, or an anchor that is not a
-/// `people.txt` body). M5.5a replaced the UNCONDITIONAL use this constant used to get with the real
-/// `MP / mp_per_hex` budget (`crate::logic::movepoints::hex_budget`) whenever the anchor body's
-/// movement snapshot is available -- see [`GameScene::grid_overlay_layers`]'s own call site. Chosen
-/// purely to make `front_grid` visible on a typical level without covering the whole map when the
-/// real number cannot be had -- not a measured value.
-pub(in crate::level::scene) const GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES: u32 = 6;
-
 impl GameScene {
     /// The hex [`Self::grid_overlay_layers`]'s `front`/`path` layers anchor from --
     /// [`Self::selected`]'s own hex when something is selected (task brief requirement 5: "оверлей
@@ -539,3 +443,99 @@ impl GameScene {
         ))
     }
 }
+
+/// What [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing
+/// [`GameScene::grid_overlay_layers`] (a wave flood over the whole grid) is only necessary when
+/// one of these inputs actually changes, not on every render call while the overlay is visible.
+/// Deliberately a named struct with room to grow rather than a bare `Option<usize>`: M5.4 added a
+/// cursor-driven route target this way.
+///
+/// **Still no `limit` field, even though MP became a live balance in M5.7.** An earlier revision of
+/// this doc justified the omission with "`MP` is not yet a LIVE, spendable balance in this port",
+/// which stopped being true the moment [`PopulationPlacement::current_mp`] started being deducted
+/// and repriced. The budget is now a live number that the anchor alone does NOT
+/// determine, and keying this struct on it was measured to be the wrong fix: the flood is `O(grid)`
+/// and re-running it whenever the balance ticks cost 87.2 ms against 15.1 ms on `radar`. Every
+/// producer of a budget change therefore drops the cache EXPLICITLY instead --
+/// [`GameScene::invalidate_move_range`] from [`GameScene::set_gait`]/[`GameScene::set_stance`], and
+/// the matching pair of lines on the walk/turn-boundary paths. Adding a `limit` field here would
+/// re-introduce that cost, not fix a staleness bug; the invariant to keep is "every write to a
+/// balance or a per-hex price is followed by an explicit drop", which
+/// `tests/logic_stance.rs::crouching_shrinks_the_highlighted_move_range` pins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) struct GridOverlayKey {
+    /// [`GameScene::overlay_anchor_hex`] at the time [`GameScene::grid_overlay`] was last
+    /// computed -- M5.4's selected body when one exists, [`GameScene::squad_anchor_hex`]
+    /// otherwise (that method's own doc).
+    pub(in crate::level::scene) anchor: Option<usize>,
+    /// [`GameScene::cursor_target_hex`] at the time [`GameScene::grid_overlay`] was last
+    /// computed -- the hex the port's own hover preview ([`GameScene::path_preview`]) routes TO.
+    /// `None` whenever the cursor is not over a hex at all (hovering a body, hovering nothing, or
+    /// `Self::tactical_cursor` off), in which case that preview falls back to its
+    /// farthest-reachable-hex form. Kept in the key even with the preview off (its default): the
+    /// field costs one `Option<usize>` comparison a frame, and dropping it would mean the key's
+    /// shape changed with a debug option, which is exactly the kind of conditional caching that
+    /// hides staleness.
+    pub(in crate::level::scene) cursor: Option<usize>,
+    /// The walking body and how many hexes of its route it has already crossed --
+    /// `(index, hexes_traveled)`, `None` when nobody is walking.
+    ///
+    /// This is what makes layer 0 SHORTEN on screen: the original refills it once per step (slot 2,
+    /// [ДИЗ] `0x5C032D`/`0x5C033D`), and a key without this field would compute the whole route once
+    /// at the order and then never look at it again, leaving the grey hexes lit under the body all
+    /// the way to the end of the walk.
+    pub(in crate::level::scene) walk: Option<(usize, u32)>,
+}
+
+/// The part of [`GameScene::grid_overlay_layers`]'s work that depends ONLY on
+/// [`GameScene::overlay_anchor_hex`] (and the grid/occupancy), cached separately from `path` --
+/// the M5.4 review's own finding: hovering a NEW hex under the cursor changes only `path`, but
+/// without this split every mouse move recomputed `CrossingPoints::from_grid` (a full pass over
+/// the grid), [`GameScene::occupancy_by_hex`] (an allocation sized to the grid), and a whole
+/// [`PassField::compute`] flood plus [`PassField::border`] pass -- several full grid passes a
+/// second while the mouse was simply being dragged across a level. [`GameScene::anchored_overlay`]
+/// holds the last one of these built; a cache miss (the anchor itself changed -- a different body
+/// got selected, or the squad anchor moved) is the only thing that rebuilds it. `path` itself is
+/// cheap by comparison (`PassField::path_to`'s own doc: `O(route length)`, a descent over an
+/// ALREADY-FILLED field) and is recomputed on every call regardless, straight off `self.field`.
+pub(in crate::level::scene) struct AnchoredOverlay {
+    /// The [`GameScene::overlay_anchor_hex`] this was built for -- a mismatch is this cache's own
+    /// invalidation signal, mirroring [`GridOverlayKey::anchor`] but WITHOUT `cursor` (that is
+    /// exactly the field this split exists to stop invalidating this half of the cache).
+    pub(in crate::level::scene) anchor: usize,
+    /// The finished wave flood -- kept around (not just its `front`/`path` OUTPUTS) so
+    /// [`PassField::path_to`] can descend it fresh on every call without re-running
+    /// [`PassField::compute`].
+    pub(in crate::level::scene) field: PassField,
+    pub(in crate::level::scene) front: Vec<[f32; 3]>,
+    /// Every crossing-point hex on this level -- grid-only, but recomputed alongside `front` rather
+    /// than given its own cache key, since nothing on a loaded level ever changes what
+    /// [`CrossingPoints::from_grid`] returns; keying it by [`Self::anchor`] anyway costs nothing
+    /// (it is naturally invalidated no more often than `front` already is) and avoids a THIRD cache
+    /// shape for a value this cheap to keep alongside these two.
+    pub(in crate::level::scene) joint: Vec<[f32; 3]>,
+    /// a: which body occupies [`Self::anchor`], resolved
+    /// ONCE alongside `front`/`joint` (reusing the SAME `occupancy` that cache-miss branch already
+    /// built for `occupant_lookup`) so [`GameScene::overlay_anchor_movement`] -- and therefore
+    /// [`GameScene::cursor_route_cost`], the hot path a per-frame HUD would exercise -- does not
+    /// pay for a fresh [`GameScene::occupancy_by_hex`] allocation on every call. A review found the
+    /// pre-cache version doing exactly that: an allocation sized to the whole grid on every single
+    /// `cursor_route_cost` call, right next to a `grid_overlay_layers` that had already gone out of
+    /// its way to avoid the equivalent double-allocation for `front` itself.
+    ///
+    /// Keeps the INDEX rather than a clone of the body's `movement` snapshot: MP is a live
+    /// balance now ([`PopulationPlacement::current_mp`]), and a clone taken at cache-fill time would
+    /// be exactly the stale-snapshot bug this milestone exists to remove. Reading through the index
+    /// costs one bounds-checked `Vec` index and can never disagree with the body itself.
+    pub(in crate::level::scene) anchor_index: Option<usize>,
+}
+
+/// A fixed FALLBACK move budget for the debug `front_grid`/`path_grid` layers, in hexes --
+/// used only when there is no real [`crate::logic::movepoints::CharacterMovement`] to compute one
+/// from (`Self::overlay_anchor_movement`'s own doc: no `unit_inv.txt`, or an anchor that is not a
+/// `people.txt` body). M5.5a replaced the UNCONDITIONAL use this constant used to get with the real
+/// `MP / mp_per_hex` budget (`crate::logic::movepoints::hex_budget`) whenever the anchor body's
+/// movement snapshot is available -- see [`GameScene::grid_overlay_layers`]'s own call site. Chosen
+/// purely to make `front_grid` visible on a typical level without covering the whole map when the
+/// real number cannot be had -- not a measured value.
+pub(in crate::level::scene) const GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES: u32 = 6;

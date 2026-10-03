@@ -2,193 +2,6 @@
 
 use crate::level::scene::*;
 
-/// The three tabs of `JournalScreen`, in the order their buttons sit on the sheet — the sheet each
-/// one shows, and the `static` whose lit state marks it as current.
-/// Страница листа новостей — без вкладки-кнопки (в `JournalScreen.txt` её
-/// нет; вход — `591A70` при непрочитанных новостях и повторный клик активной вкладки,
-/// код 4 у `4717E0`). За пределами `JOURNAL_TABS`, поэтому ни одна вкладка не подсвечена.
-pub(in crate::level::scene) const JOURNAL_NEWS_PAGE: usize = 3;
-
-pub(in crate::level::scene) const JOURNAL_TABS: [(&str, &str); 3] = [
-    ("database", "DatabaseSheet"),
-    ("journal", "JournalSheet"),
-    ("navigation", "NavigationSheet"),
-];
-
-/// Все ЧЕТЫРЕ листа-ребёнка `JournalScreen` — вкладки и лист новостей без вкладки.
-/// KDR-147-хвост (живой прогон владельца 2026-09-21): их раскладка не центрирует
-/// [`GameScene::layout_in_game_screens`] — у оригинала все четверо дети ЖУРНАЛА
-/// (`sub_46ECB0` кладёт их через `sub_45CDC0`), едут вместе с ним, и рисует их
-/// [`Self::interface_overlay`] со смещением окна журнала. `NewsSheet` попал сюда
-/// последним: центрированный в устройстве, он уезжал с авторского места (140,81) на
-/// центр окна, и текст новости вставал справа-внизу поверх игры, а внутри рамки
-/// журнала оставалась пустота.
-pub(in crate::level::scene) const JOURNAL_SHEETS: [&str; 4] = [
-    "JournalSheet",
-    "DatabaseSheet",
-    "NavigationSheet",
-    "NewsSheet",
-];
-
-/// Лист журнала, показываемый на странице `page`: одна из трёх вкладок или лист новостей.
-/// ЕДИНСТВЕННЫЙ источник выбора активного листа — рисование
-/// ([`GameScene::interface_overlay`]) и клик-тракт ([`GameScene::screen_click`]) обязаны
-/// спрашивать его одинаково, иначе лист новостей рисуется там, где не кликается (и наоборот).
-#[must_use]
-pub(in crate::level::scene) fn journal_active_sheet(page: usize) -> Option<&'static str> {
-    if page == JOURNAL_NEWS_PAGE {
-        Some("NewsSheet")
-    } else {
-        JOURNAL_TABS.get(page).map(|(_, sheet)| *sheet)
-    }
-}
-
-/// Карточка одной записи вкладки `database` — то, что `sub_472150` раскладывает по виджетам
-/// листа: `name` ← имя, `text` ← описание, `left`/`right` ← подписи и значения статов
-/// (строки через `\n`, как ostream оригинала), `banner` — путь баннера `image_place`
-/// (`<каталог><sys_name>.tga`, каталог — `sub_45C260`).
-pub(in crate::level::scene) struct DatabaseCard {
-    pub(in crate::level::scene) name: String,
-    pub(in crate::level::scene) description: String,
-    pub(in crate::level::scene) stats: Vec<(&'static str, String)>,
-    pub(in crate::level::scene) banner: String,
-}
-
-/// Таблица точек карт вкладки navigation — `Scripts/interface/Flags.txt`, колонки
-/// `level color xy hint image description` [ДАН]. ≙ `off_6F2678 = "scripts/interface/Flags.txt"`
-/// в `sub_46E790` (конструктор NavigationSheet).
-pub(in crate::level::scene) const NAVIGATION_FLAG_TABLE: &str = "Flags";
-
-/// Таблица подсказок журнала ≙ `scripts/interface/HotLine.txt` (строка
-/// `0x6869C8`, читается конструктором формы журнала). Колонки после `name` — КЛЮЧИ
-/// контекстов (`news`, `database`, `database.outfit`, …, `default`), строки — имена
-/// виджетов или точечные суффиксы (`NewsSheet.channel`); текст ячейки — подсказка.
-pub(in crate::level::scene) const HOT_LINE_TABLE: &str = "HotLine";
-
-/// Одна строка [`NAVIGATION_FLAG_TABLE`] — точка на карте уровня.
-#[derive(Debug, Clone)]
-pub(in crate::level::scene) struct NavigationFlagRow {
-    /// `level` — sys_name карты (`h_house`, `china_town`, …).
-    pub level: String,
-    /// `color` — цвет маркера: картинка `Levels/Flags/<color>_n.tga`.
-    pub color: String,
-    /// `x` в системе картинки карты [ДАН] (`xy` = «378,254»).
-    pub x: i32,
-    /// `y` там же.
-    pub y: i32,
-    /// `description` — текст `FlagDescScreen` (`sub_46E790` кладёт её в `Flag+17`,
-    /// `sub_471560` передаёт в `sub_45DCF0` → `sub_45EE50` показывает в `content`).
-    pub description: String,
-    /// `image` — базовое имя картинки места `Levels/Places/<image>.tga`
-    /// (тот же `sub_46E790`: `+23`, картинка центрируется в `image_place`).
-    pub image: String,
-}
-
-/// Точка, отобранная для ТЕКУЩЕГО уровня, — то, что рисует кадр.
-#[derive(Debug, Clone)]
-pub(in crate::level::scene) struct NavigationFlag {
-    /// Путь маркера `pictures/interface/JournalScreen/Levels/Flags/<color>_n.tga`.
-    pub picture: String,
-    /// `x` относительно левого края картинки карты.
-    pub x: i32,
-    /// `y` относительно верхнего края.
-    pub y: i32,
-    /// Описание флага для `FlagDescScreen` (см. [`NavigationFlagRow`]).
-    pub description: String,
-    /// Картинка места `Levels/Places/<image>.tga` для того же окна.
-    pub image: String,
-}
-
-/// Какой из двух `edit`-виджетов JournalSheet открыт — аргумент `sub_470CF0`
-/// (0 = заголовок темы, 1 = содержимое записи). Назван словами, чтобы код читался:
-/// `JournalEditorKind::Header` ≙ `sub_470CF0(node, 0, …)`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::level::scene) enum JournalEditorKind {
-    /// `newtheme` → команда 5: заголовок новой темы (`theme_edit`).
-    Header,
-    /// `newentry` → команда 6: текст новой записи под выбранной темой (`content_edit`).
-    Content,
-}
-
-/// Чьё удаление сейчас спрашивают — команды 1/3 `sub_58ED90` с их текстами
-/// вопросов `str_res.txt` (`jf_can_erase_theme` — «Удаление темы приведет к удалению всех
-/// записей темы…», `jf_can_erase_entry` — «После удаления запись нельзя будет
-/// восстановить!»).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::level::scene) enum JournalEraseKind {
-    /// Команда 1 (`deltheme`): унести тему вместе с записями (`Diary::remove`).
-    Theme,
-    /// Команда 3 (`delentry`): убрать одну запись.
-    Entry,
-}
-
-/// Поднятый `FlagDescScreen` — контент и картинка флага (`sub_45EE50`), позиция
-/// относительно журнала (`sub_471560`: `journal + (238, 124)`). Пока висит, ест весь ввод
-/// (`45F7E0`); колесо над окном съедается — «прокрутка текстбокса» в порту не рисуется
-/// нигде.
-pub(in crate::level::scene) struct FlagDescWindow {
-    /// Лист `FlagDescScreen.txt`, разобранный на окно (ok/content/image_place).
-    pub(in crate::level::scene) screen: crate::logic::interface::Screen,
-    /// Сдвиг листа в устройственных координатах ≙ `(journal.left + 238, journal.top + 124)`.
-    pub(in crate::level::scene) offset: (i32, i32),
-    /// Картинка места `Levels/Places/<image>.tga` — рисуется поверх `image_place`
-    /// натуральным размером по центру ([`UiBuilder::picture_centered`] ≙ `sub_45EE50`).
-    pub(in crate::level::scene) image: Option<String>,
-}
-
-/// Карта эпизода — runtime-диалог `MapEpisode<эпизод+1>` (`sub_471FB0`):
-/// фон `map.tga` и по статик-метке на каждый уровень эпизода с картинками `_n`/`_s`
-/// (текущий уровень подсвечивается `_s` — `sub_4728C0`).
-pub(in crate::level::scene) struct EpisodeMap {
-    /// Фон ≙ виджет `background` таблицы: картинка и регион.
-    pub(in crate::level::scene) background: String,
-    pub(in crate::level::scene) background_region: crate::logic::interface::Region,
-    /// Метки уровней: имя виджета ≙ sys_name уровня (`h_house`, `china_town`, …).
-    pub(in crate::level::scene) markers:
-        Vec<(String, crate::logic::interface::Region, String, String)>,
-}
-
-impl EpisodeMap {
-    /// Разобрать `MapEpisode<N>.txt` (N = эпизод + 1, `sprintf "%s%d"` у `sub_471FB0`).
-    /// Нечитаемая таблица — `None`: городская карта молча не показывается, как в оригинале
-    /// без файла (`sub_45C8F0` бросает, и форму убивает — порт тише, но живее).
-    pub(in crate::level::scene) fn load(
-        assets: &crate::shell::Assets,
-        episode: i32,
-    ) -> Option<EpisodeMap> {
-        let path = assets.screen_file(&format!("MapEpisode{}", episode + 1));
-        let bytes = std::fs::read(path).ok()?;
-        let screen = crate::logic::interface::Screen::parse("MapEpisode.txt", &bytes).ok()?;
-        let background = screen.widget("background")?;
-        let background_region = background.region.clone();
-        let background_image = background.image.clone().unwrap_or_default();
-        let markers = screen
-            .widgets
-            .iter()
-            .filter(|widget| widget.name != "background")
-            .map(|widget| {
-                (
-                    widget.name.clone(),
-                    widget.region.clone(),
-                    widget.image.clone().unwrap_or_default(),
-                    // `_s`-картинка — state 1 статики (`static_image1`), подсветка текущего.
-                    match &widget.body {
-                        crate::logic::interface::Body::Static(art) => {
-                            art.images.get(1).cloned().unwrap_or_default()
-                        }
-                        _ => String::new(),
-                    },
-                )
-            })
-            .collect();
-        Some(EpisodeMap {
-            background: background_image,
-            background_region,
-            markers,
-        })
-    }
-}
-
 impl GameScene {
     /// Блок C: `next_hero`/`prev_hero` — переключить, ЧЕЙ инвентарь показан на экране торговли.
     ///
@@ -1181,5 +994,192 @@ impl GameScene {
             1
         };
         states
+    }
+}
+
+/// The three tabs of `JournalScreen`, in the order their buttons sit on the sheet — the sheet each
+/// one shows, and the `static` whose lit state marks it as current.
+/// Страница листа новостей — без вкладки-кнопки (в `JournalScreen.txt` её
+/// нет; вход — `591A70` при непрочитанных новостях и повторный клик активной вкладки,
+/// код 4 у `4717E0`). За пределами `JOURNAL_TABS`, поэтому ни одна вкладка не подсвечена.
+pub(in crate::level::scene) const JOURNAL_NEWS_PAGE: usize = 3;
+
+pub(in crate::level::scene) const JOURNAL_TABS: [(&str, &str); 3] = [
+    ("database", "DatabaseSheet"),
+    ("journal", "JournalSheet"),
+    ("navigation", "NavigationSheet"),
+];
+
+/// Все ЧЕТЫРЕ листа-ребёнка `JournalScreen` — вкладки и лист новостей без вкладки.
+/// KDR-147-хвост (живой прогон владельца 2026-09-21): их раскладка не центрирует
+/// [`GameScene::layout_in_game_screens`] — у оригинала все четверо дети ЖУРНАЛА
+/// (`sub_46ECB0` кладёт их через `sub_45CDC0`), едут вместе с ним, и рисует их
+/// [`Self::interface_overlay`] со смещением окна журнала. `NewsSheet` попал сюда
+/// последним: центрированный в устройстве, он уезжал с авторского места (140,81) на
+/// центр окна, и текст новости вставал справа-внизу поверх игры, а внутри рамки
+/// журнала оставалась пустота.
+pub(in crate::level::scene) const JOURNAL_SHEETS: [&str; 4] = [
+    "JournalSheet",
+    "DatabaseSheet",
+    "NavigationSheet",
+    "NewsSheet",
+];
+
+/// Лист журнала, показываемый на странице `page`: одна из трёх вкладок или лист новостей.
+/// ЕДИНСТВЕННЫЙ источник выбора активного листа — рисование
+/// ([`GameScene::interface_overlay`]) и клик-тракт ([`GameScene::screen_click`]) обязаны
+/// спрашивать его одинаково, иначе лист новостей рисуется там, где не кликается (и наоборот).
+#[must_use]
+pub(in crate::level::scene) fn journal_active_sheet(page: usize) -> Option<&'static str> {
+    if page == JOURNAL_NEWS_PAGE {
+        Some("NewsSheet")
+    } else {
+        JOURNAL_TABS.get(page).map(|(_, sheet)| *sheet)
+    }
+}
+
+/// Карточка одной записи вкладки `database` — то, что `sub_472150` раскладывает по виджетам
+/// листа: `name` ← имя, `text` ← описание, `left`/`right` ← подписи и значения статов
+/// (строки через `\n`, как ostream оригинала), `banner` — путь баннера `image_place`
+/// (`<каталог><sys_name>.tga`, каталог — `sub_45C260`).
+pub(in crate::level::scene) struct DatabaseCard {
+    pub(in crate::level::scene) name: String,
+    pub(in crate::level::scene) description: String,
+    pub(in crate::level::scene) stats: Vec<(&'static str, String)>,
+    pub(in crate::level::scene) banner: String,
+}
+
+/// Таблица точек карт вкладки navigation — `Scripts/interface/Flags.txt`, колонки
+/// `level color xy hint image description` [ДАН]. ≙ `off_6F2678 = "scripts/interface/Flags.txt"`
+/// в `sub_46E790` (конструктор NavigationSheet).
+pub(in crate::level::scene) const NAVIGATION_FLAG_TABLE: &str = "Flags";
+
+/// Таблица подсказок журнала ≙ `scripts/interface/HotLine.txt` (строка
+/// `0x6869C8`, читается конструктором формы журнала). Колонки после `name` — КЛЮЧИ
+/// контекстов (`news`, `database`, `database.outfit`, …, `default`), строки — имена
+/// виджетов или точечные суффиксы (`NewsSheet.channel`); текст ячейки — подсказка.
+pub(in crate::level::scene) const HOT_LINE_TABLE: &str = "HotLine";
+
+/// Одна строка [`NAVIGATION_FLAG_TABLE`] — точка на карте уровня.
+#[derive(Debug, Clone)]
+pub(in crate::level::scene) struct NavigationFlagRow {
+    /// `level` — sys_name карты (`h_house`, `china_town`, …).
+    pub level: String,
+    /// `color` — цвет маркера: картинка `Levels/Flags/<color>_n.tga`.
+    pub color: String,
+    /// `x` в системе картинки карты [ДАН] (`xy` = «378,254»).
+    pub x: i32,
+    /// `y` там же.
+    pub y: i32,
+    /// `description` — текст `FlagDescScreen` (`sub_46E790` кладёт её в `Flag+17`,
+    /// `sub_471560` передаёт в `sub_45DCF0` → `sub_45EE50` показывает в `content`).
+    pub description: String,
+    /// `image` — базовое имя картинки места `Levels/Places/<image>.tga`
+    /// (тот же `sub_46E790`: `+23`, картинка центрируется в `image_place`).
+    pub image: String,
+}
+
+/// Точка, отобранная для ТЕКУЩЕГО уровня, — то, что рисует кадр.
+#[derive(Debug, Clone)]
+pub(in crate::level::scene) struct NavigationFlag {
+    /// Путь маркера `pictures/interface/JournalScreen/Levels/Flags/<color>_n.tga`.
+    pub picture: String,
+    /// `x` относительно левого края картинки карты.
+    pub x: i32,
+    /// `y` относительно верхнего края.
+    pub y: i32,
+    /// Описание флага для `FlagDescScreen` (см. [`NavigationFlagRow`]).
+    pub description: String,
+    /// Картинка места `Levels/Places/<image>.tga` для того же окна.
+    pub image: String,
+}
+
+/// Какой из двух `edit`-виджетов JournalSheet открыт — аргумент `sub_470CF0`
+/// (0 = заголовок темы, 1 = содержимое записи). Назван словами, чтобы код читался:
+/// `JournalEditorKind::Header` ≙ `sub_470CF0(node, 0, …)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) enum JournalEditorKind {
+    /// `newtheme` → команда 5: заголовок новой темы (`theme_edit`).
+    Header,
+    /// `newentry` → команда 6: текст новой записи под выбранной темой (`content_edit`).
+    Content,
+}
+
+/// Чьё удаление сейчас спрашивают — команды 1/3 `sub_58ED90` с их текстами
+/// вопросов `str_res.txt` (`jf_can_erase_theme` — «Удаление темы приведет к удалению всех
+/// записей темы…», `jf_can_erase_entry` — «После удаления запись нельзя будет
+/// восстановить!»).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) enum JournalEraseKind {
+    /// Команда 1 (`deltheme`): унести тему вместе с записями (`Diary::remove`).
+    Theme,
+    /// Команда 3 (`delentry`): убрать одну запись.
+    Entry,
+}
+
+/// Поднятый `FlagDescScreen` — контент и картинка флага (`sub_45EE50`), позиция
+/// относительно журнала (`sub_471560`: `journal + (238, 124)`). Пока висит, ест весь ввод
+/// (`45F7E0`); колесо над окном съедается — «прокрутка текстбокса» в порту не рисуется
+/// нигде.
+pub(in crate::level::scene) struct FlagDescWindow {
+    /// Лист `FlagDescScreen.txt`, разобранный на окно (ok/content/image_place).
+    pub(in crate::level::scene) screen: crate::logic::interface::Screen,
+    /// Сдвиг листа в устройственных координатах ≙ `(journal.left + 238, journal.top + 124)`.
+    pub(in crate::level::scene) offset: (i32, i32),
+    /// Картинка места `Levels/Places/<image>.tga` — рисуется поверх `image_place`
+    /// натуральным размером по центру ([`UiBuilder::picture_centered`] ≙ `sub_45EE50`).
+    pub(in crate::level::scene) image: Option<String>,
+}
+
+/// Карта эпизода — runtime-диалог `MapEpisode<эпизод+1>` (`sub_471FB0`):
+/// фон `map.tga` и по статик-метке на каждый уровень эпизода с картинками `_n`/`_s`
+/// (текущий уровень подсвечивается `_s` — `sub_4728C0`).
+pub(in crate::level::scene) struct EpisodeMap {
+    /// Фон ≙ виджет `background` таблицы: картинка и регион.
+    pub(in crate::level::scene) background: String,
+    pub(in crate::level::scene) background_region: crate::logic::interface::Region,
+    /// Метки уровней: имя виджета ≙ sys_name уровня (`h_house`, `china_town`, …).
+    pub(in crate::level::scene) markers:
+        Vec<(String, crate::logic::interface::Region, String, String)>,
+}
+
+impl EpisodeMap {
+    /// Разобрать `MapEpisode<N>.txt` (N = эпизод + 1, `sprintf "%s%d"` у `sub_471FB0`).
+    /// Нечитаемая таблица — `None`: городская карта молча не показывается, как в оригинале
+    /// без файла (`sub_45C8F0` бросает, и форму убивает — порт тише, но живее).
+    pub(in crate::level::scene) fn load(
+        assets: &crate::shell::Assets,
+        episode: i32,
+    ) -> Option<EpisodeMap> {
+        let path = assets.screen_file(&format!("MapEpisode{}", episode + 1));
+        let bytes = std::fs::read(path).ok()?;
+        let screen = crate::logic::interface::Screen::parse("MapEpisode.txt", &bytes).ok()?;
+        let background = screen.widget("background")?;
+        let background_region = background.region.clone();
+        let background_image = background.image.clone().unwrap_or_default();
+        let markers = screen
+            .widgets
+            .iter()
+            .filter(|widget| widget.name != "background")
+            .map(|widget| {
+                (
+                    widget.name.clone(),
+                    widget.region.clone(),
+                    widget.image.clone().unwrap_or_default(),
+                    // `_s`-картинка — state 1 статики (`static_image1`), подсветка текущего.
+                    match &widget.body {
+                        crate::logic::interface::Body::Static(art) => {
+                            art.images.get(1).cloned().unwrap_or_default()
+                        }
+                        _ => String::new(),
+                    },
+                )
+            })
+            .collect();
+        Some(EpisodeMap {
+            background: background_image,
+            background_region,
+            markers,
+        })
     }
 }

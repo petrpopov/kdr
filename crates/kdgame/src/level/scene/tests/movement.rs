@@ -64,53 +64,6 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
     );
 }
 
-/// Обратная сторона: пассажира нет — сообщение всё равно показывают, а кода `0x33` нет.
-/// И РОБОТ (`sub_517300`) этой ветки не получает вовсе.
-///
-/// ⚠️ Про робота проверка НЕ заявляет «краснеет»: `sub_517300` и `sub_517340` читают одно поле
-/// `прототип+0x34` (`== 1` против `== 0`) и исключают друг друга по построению — снять первый
-/// так, чтобы поведение изменилось, невозможно. Здесь он записан как факт, а не как
-/// доказательство.
-#[test]
-fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
-    let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
-    scene
-        .entities
-        .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
-    scene.debug_pin_combat_mode(Some(false));
-    scene.selected = Some(vehicle);
-    scene.cursor_manager = CursorManager::Move;
-    scene.cursor_pick_dirty = false;
-    let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
-
-    // `patrol_drone` как есть — РОБОТ: `[ДИЗ 0x56BB83]` отсекает его первым.
-    assert!(scene.body(vehicle).is_robot && !scene.body(vehicle).is_tech);
-    let before = scene.messages.len();
-    scene.handle_tactical_click();
-    assert!(
-        !scene.messages[before..].contains(&want),
-        "робот сказал «нет водителя»: предикат sub_517300 не спрошен"
-    );
-
-    // А «техника» без экипажа — говорит, и никакого оповещения при этом не шлёт.
-    scene.body_mut(vehicle).is_tech = true;
-    scene.body_mut(vehicle).is_robot = false;
-    let _ = scene.debug_drain_bus_log();
-    let before = scene.messages.len();
-    scene.handle_tactical_click();
-    assert!(scene.messages[before..].contains(&want));
-    assert!(
-        !scene
-            .debug_drain_bus_log()
-            .into_iter()
-            .any(|entry| entry.code == EntityEvent::ENTRY_FAILED.raw()),
-        "код 0x33 ушёл, хотя в машине никого нет"
-    );
-}
-
 /// ⛔⛔ **Живой дефект 2026-08-16, баг 2: «фигурка хакера осталась на месте, а кружки
 /// переместились и очки действий списались».** Весь путь одним тестом: дойти до стыка,
 /// `Enter`, «да» (тот самый вход, который остался у перехода после удаления `Shift`+цифры),

@@ -2,11 +2,6 @@
 
 use crate::level::scene::*;
 
-/// One of the cutscene's two black bars as [`GameScene::debug_scene_curtains`] hands it out:
-/// `(left, top, right, bottom)` in device pixels, the same shape
-/// [`crate::logic::interface::Region::bounds`] answers in.
-pub type CurtainBox = (i32, i32, i32, i32);
-
 impl GameScene {
     /// The checkbox word this level is running on ([`Self::hidden_movement_checkboxes`]) — the
     /// registry-fed half of [`Self::refresh_live_settings`], readable so a wiring test can prove a
@@ -132,3 +127,8 @@ impl GameScene {
         self.forms.curtain_up(self.screens)
     }
 }
+
+/// One of the cutscene's two black bars as [`GameScene::debug_scene_curtains`] hands it out:
+/// `(left, top, right, bottom)` in device pixels, the same shape
+/// [`crate::logic::interface::Region::bounds`] answers in.
+pub type CurtainBox = (i32, i32, i32, i32);

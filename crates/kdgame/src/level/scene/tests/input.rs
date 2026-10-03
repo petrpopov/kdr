@@ -218,6 +218,69 @@ fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
     );
 }
 
+/// Review fix #1 (Escape ordering): a selection is cleared by the FIRST `Escape`, without
+/// switching the scene or touching `Self::captured`; only a SECOND `Escape` (nothing left to
+/// clear) opens the menu -- the task brief's own "sticky modes first, selection second" order,
+/// which this port's own lack of any other sticky mode collapses into "selection first"
+/// (`Self::deselect`'s own doc).
+///
+/// B3 rewrote the last rung. It used to switch the scene to `MainMenu` outright, which is
+/// this port's own invention: the original's `Esc` cascade ENDS in `sub_56B350`, the in-game
+/// menu, and leaving the level is `exit` plus its yes/no question. So the second `Escape` now
+/// opens the menu and stays on the level, and a THIRD closes it again.
+#[test]
+fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let anchor_hex = scene
+        .squad_anchor_hex()
+        .expect("h_house names exactly one player-team body");
+    assert!(scene.debug_select_by_hex(anchor_hex));
+    assert!(scene.selected().is_some());
+
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    let first = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert!(
+        matches!(first, SceneCmd::Redraw),
+        "the first Escape must only redraw, not switch scenes"
+    );
+    assert_eq!(
+        scene.selected(),
+        None,
+        "the first Escape must clear the selection"
+    );
+    assert_eq!(
+        scene.level_name, "h_house",
+        "the first Escape must not have left the level"
+    );
+    assert!(
+        scene.options.is_none(),
+        "the first Escape must NOT have opened the menu -- the selection came first"
+    );
+
+    let second = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert!(
+        matches!(second, SceneCmd::Redraw),
+        "with nothing left to clear, a second Escape opens the menu -- it does not leave"
+    );
+    assert!(!matches!(second, SceneCmd::Switch(_)));
+    assert!(scene.options.is_some(), "the second Escape opens the menu");
+    assert_eq!(scene.level_name, "h_house");
+
+    // ...and the third closes it again (`sub_54F770`: the overlay's whole per-frame tick is
+    // "is Esc down -> controller->slot1()").
+    let third = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert!(matches!(third, SceneCmd::Redraw));
+    assert!(scene.options.is_none());
+}
+
 // п.13-хвост аудита — отказная картинка ходового курсора (CT_CANNOTMOVE).
 
 /// `sub_563700` пишет код `9` (`CT_CANNOTMOVE`) в снимок курсора ПЕРВЫМ делом — ветки
@@ -273,6 +336,134 @@ fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_o
     );
 }
 
+/// Review fix #3 (`KeyT` + captured mouse deadlock): entering tactical mode while the
+/// mouse is captured must release it immediately, not leave `cursor_mode()` reporting
+/// `Captured` until the player finds `Escape`.
+///
+/// ⚠️ Rewritten 2026-08-11: free-look is no longer the default, so this test has to ASK for
+/// it before it can test the way back out of it. What it guards is unchanged.
+#[test]
+fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    // `-freelook`: without it the mouse cannot be captured at all and there is nothing to
+    // release. See `GameScene::free_look_enabled`.
+    scene.free_look_enabled = true;
+    scene.tactical_cursor = false;
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: UiElementState::Pressed,
+        },
+        &mut ctx,
+    );
+    assert!(scene.captured, "a click under -freelook grabs the camera");
+    assert_eq!(scene.cursor_mode(), CursorMode::Captured);
+    scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
+    // ⚠️ Переписано 2026-08-15: утверждение теперь про ФЛАГ свободного взгляда, а не про
+    // `cursor_mode()`. С собственным курсором порта тактический режим ТОЖЕ отвечает
+    // `Captured` (`Self::cursor_mode`'s own doc: замок указателя — это то, чем порт
+    // заменяет `SetCursorPos` оригинала), поэтому режим больше не отличает «свободный взгляд
+    // держит камеру» от «уровень запер указатель под собственный курсор». Дефект, который
+    // тест сторожит, — именно первое: `KeyT` обязан вернуть мышь игроку.
+    assert!(
+        !scene.captured,
+        "KeyT must release a captured mouse when entering tactical mode"
+    );
+    assert!(scene.tactical_cursor);
+}
+
+/// 2026-08-11, the live defect this default change fixes: with `-freelook` NOT given, a
+/// left click must never grab the camera. The old default did, and a player's first click
+/// span the view instead of selecting a soldier.
+#[test]
+fn without_freelook_a_click_never_grabs_the_camera() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    assert!(
+        scene.tactical_cursor,
+        "a fresh scene starts on the tactical cursor"
+    );
+    assert!(!scene.free_look_enabled);
+    for button in [UiMouseButton::Left, UiMouseButton::Right] {
+        scene.on_event(
+            UiEvent::MouseButton {
+                button,
+                state: UiElementState::Pressed,
+            },
+            &mut ctx,
+        );
+        // ⚠️ См. соседний тест: проверяется ФЛАГ свободного взгляда. `cursor_mode()` с
+        // 2026-08-15 отвечает `Captured` и на тактическом уровне — там заперт указатель под
+        // собственный курсор порта, а не отдана камера.
+        assert!(
+            !scene.captured,
+            "{button:?} must not capture the mouse without -freelook"
+        );
+    }
+    // And `T` is inert, rather than silently handing the player a mode the original has not
+    // got and this build did not ask for.
+    scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
+    assert!(
+        scene.tactical_cursor,
+        "T must not leave the tactical cursor"
+    );
+}
+
+/// Review fix #3 (`!repeat` guards): an OS key-repeat event for `KeyT`/`KeyP`/`Tab` must
+/// NOT re-toggle/re-cycle -- only the first (non-repeat) press does.
+#[test]
+fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    // `T` only toggles when free-look was asked for; start from the free-look side so the
+    // repeat guard is testable at all (2026-08-11 default change).
+    scene.free_look_enabled = true;
+    scene.tactical_cursor = false;
+    let repeat_t = UiEvent::Key {
+        code: KeyCode::KeyT,
+        state: UiElementState::Pressed,
+        repeat: true,
+    };
+    assert!(!scene.tactical_cursor);
+    scene.on_event(repeat_t.clone(), &mut ctx); // a REPEAT event with nothing pressed before it yet
+    assert!(
+        !scene.tactical_cursor,
+        "a repeat event must not toggle tactical_cursor on its own"
+    );
+    scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx); // real, non-repeat press
+    assert!(scene.tactical_cursor);
+    scene.on_event(repeat_t, &mut ctx); // OS auto-repeat while still held
+    assert!(
+        scene.tactical_cursor,
+        "a repeat event must not toggle tactical_cursor back off"
+    );
+}
+
 /// **L3б** (живой прогон 2026-08-19, находка 5): уход фокуса окна снимает `Shift`.
 ///
 /// Владелец выходит из запертого указателя через `Cmd`+`Tab`; отпускание уходит в чужое окно и
@@ -318,70 +509,165 @@ fn losing_the_window_focus_clears_the_held_modifiers_too() {
     );
 }
 
-/// Портовая добавка: `Cmd` (Super) — второй физический источник `use_`
-/// (`HeldKeys::logo`). Оба входа обязаны работать: и ребро клавиши
-/// (`KeyCode::SuperLeft`/`SuperRight`), и полный стейт платформы
-/// (`UiEvent::Modifiers { logo }`), который один не протухает при возврате фокуса.
-/// Владелец привык к `Cmd`+клику из Wine-запусков оригинала (мак-драйвер Wine
-/// доставляет `Cmd` как `VK_MENU`); родной модификатор оригинала — Alt (`sub_56DCE0`).
+/// ⛔ **The defect the 2026-08-15 recon closed: the port drew a route under the cursor and the
+/// engine never does.** Moving the mouse across the level must light NOTHING in layer 0
+/// (`docs/audit/recon-path-preview.md` §1: the layer is filled from `0x5C01F8`/`0x5C032D` and
+/// switched on from `0x5C0208`/`0x5C033D`, all four inside `PathShowDrv`, and that class is
+/// constructed only by `sub_5AD870` under `test bl,0x10` — a factory that always ends in
+/// `MoveActivity::ctor`).
+///
+/// The second half is what makes this test discriminating rather than vacuous: with the port's
+/// own `-path-preview` option on, the SAME mouse moves do fill the layer, and it ends on the
+/// hex under the cursor. So the empty answer above is the option being off, not the picking
+/// being broken.
 #[test]
-fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
-    let Some(mut scene) = real_h_house() else {
+fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back() {
+    let Some(mut scene) = h_house_with_a_mouse() else {
         return;
     };
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
-
-    // Ребро клавиши: платформа лифта ПРОХОДИМА (живой баг «лифт уезжает сам», правка
-    // 2026-09-23 в [`Self::cursor_target`]: `walkable: true` для лифта) — без
-    // модификатора над тем же гексом Move, а юз держится Alt/`Cmd`. Прежняя посылка
-    // «над use-объектом и без Alt — Use» — снятое поведение; тест держит ДОГОВОР
-    // `Cmd`-как-`Alt`, а не старый курсор лифта.
-    scene.debug_set_cursor_hex(scene.debug_lift_placement_hex("lift1"));
-    let (manager, _) = scene.debug_cursor_over_pick(800, 600);
-    assert_eq!(
-        manager,
-        CursorManager::Move,
-        "платформа лифта проходима: без модификатора — Move (клик заходит на платформу)"
+    assert!(
+        !scene.path_preview,
+        "off is the default, and the default is what matches the original"
     );
-    scene.held_keys.logo = true;
-    let (manager, kind) = scene.debug_cursor_over_pick(800, 600);
-    assert_eq!(manager, CursorManager::Use, "Cmd держит Use, как Alt");
-    assert_eq!(kind, Some(crate::logic::cursors::CursorKind::CanUse));
-    scene.held_keys.logo = false;
 
-    // Живое ребро из события: SuperLeft защёлкивается и снимается.
-    scene.on_event(key_event(KeyCode::SuperLeft, true), &mut ctx);
-    assert!(scene.held_keys.logo, "`SuperLeft` down latches");
-    scene.on_event(key_event(KeyCode::SuperLeft, false), &mut ctx);
-    assert!(!scene.held_keys.logo);
+    for ((x, y), expected_hex) in H_HOUSE_HEX_POINTS {
+        move_mouse(&mut scene, &mut ctx, x, y);
+        assert_eq!(
+            scene.cursor_target_hex(),
+            Some(expected_hex),
+            "({x},{y}) must still trace onto hex {expected_hex} -- if the camera or the trace \
+                 moved, this test stopped hovering anything and proves nothing"
+        );
+        assert!(
+            scene.grid_overlay_layers().path.is_empty(),
+            "hovering hex {expected_hex} must light no route: the engine has no hover preview \
+                 at all"
+        );
+    }
 
-    // Полный стейт платформы перебивает защёлку — тот же контракт, что у Alt.
-    scene.on_event(
-        UiEvent::Modifiers {
-            shift: false,
-            ctrl: false,
-            alt: false,
-            logo: true,
-        },
-        &mut ctx,
+    scene.set_path_preview(true);
+    let grid = scene.grid.clone().expect("h_house ships a grid");
+    for ((x, y), expected_hex) in H_HOUSE_HEX_POINTS {
+        move_mouse(&mut scene, &mut ctx, x, y);
+        let path = scene.grid_overlay_layers().path;
+        let last = path
+            .last()
+            .copied()
+            .unwrap_or_else(|| panic!("-path-preview must fill layer 0 over hex {expected_hex}"));
+        assert_eq!(
+            grid.world_to_hex(last[0], last[1]),
+            Some(expected_hex),
+            "-path-preview must end the route on the hovered hex"
+        );
+    }
+}
+
+/// `PathShowDrv::ctor` (`0x5C0190`) reached the way the game reaches it: a left click on a
+/// hex, with the mouse moving between the press and the release.
+///
+/// ⚠️ The jitter is not decoration. A click test with no movement between the two button edges
+/// is a gesture no hand can make, and this project has already shipped 1876 green tests over a
+/// build in which not one button worked, for exactly that reason.
+#[test]
+fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
+    let Some(mut scene) = h_house_with_a_mouse() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    // Out of combat the whole route is walked, so the layer's length is the route's own length
+    // and nothing is truncated by a move budget (`MovingBody::affordable_hexes`).
+    scene.debug_pin_combat_mode(Some(false));
+    let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
+
+    move_mouse(&mut scene, &mut ctx, x, y);
+    assert_eq!(scene.cursor_target_hex(), Some(target_hex));
+    assert!(
+        scene.grid_overlay_layers().path.is_empty(),
+        "before the order there is no route"
+    );
+
+    scene.on_event(mouse_event(true), &mut ctx);
+    move_mouse(&mut scene, &mut ctx, x + 1, y + 1);
+    scene.on_event(mouse_event(false), &mut ctx);
+
+    assert!(
+        scene.is_moving(),
+        "a left click on a reachable hex is `CursorManager::Move` -- the order must have built \
+             a mover"
+    );
+    let path = scene.grid_overlay_layers().path;
+    assert_eq!(
+        path.len(),
+        scene.moving_route_hexes().len(),
+        "layer 0 is the walk's own remaining route, hex for hex"
     );
     assert!(
-        scene.held_keys.logo,
-        "полный стейт платформы тоже пишет logo"
+        !path.is_empty(),
+        "the order lights the route (sub_5478C0(0, path) @ 0x5C01F8)"
     );
-    scene.on_event(
-        UiEvent::Modifiers {
-            shift: false,
-            ctrl: false,
-            alt: false,
-            logo: false,
-        },
-        &mut ctx,
+    let grid = scene.grid.clone().expect("h_house ships a grid");
+    let last = path.last().copied().expect("checked non-empty");
+    assert_eq!(
+        grid.world_to_hex(last[0], last[1]),
+        Some(target_hex),
+        "and it ends on the hex that was clicked"
     );
-    assert!(!scene.held_keys.logo);
+}
+
+/// Значок врага ставится по ТАБЛИЦЕ ОТНОШЕНИЙ, а не по колонке `team`.
+///
+/// ≙ `sub_56C300` → `sub_576130(entity) == 1`, то есть тот же `EnemyDetector`, что и у
+/// боевого режима ([`GameScene::is_hostile_to_player`] ≙ `sub_576A80`).
+///
+/// ⛔ **Замер владельца 2026-08-29**: `Ctrl`+цифра возила камеру к Джобу и к другим НЕ врагам.
+/// Причина в данных: в `Scripts/Spawn/china_town.txt` у `job` стоит `team="enemy"`, а строка
+/// `player` в `Scripts/Logic/alignment.txt` перечисляет врагами только
+/// `police mercenaries army s_service crusader` — ни `syndicate`, ни `trade_coalition`, ни
+/// пустой фракции Джоба там нет.
+///
+/// Мутация: вернуть в `icon_frame` фильтр `side_of_team == Enemy` — проверка краснеет.
+#[test]
+#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
+    let Some(scene) = real_level("china_town") else {
+        return;
+    };
+    // Данные игры: у Джоба `team="enemy"`, фракции нет вовсе.
+    let job = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "job")
+        .map(|(index, _)| index)
+        .expect("china_town ships `job`");
+    assert_eq!(
+        turn::side_of_team(&scene.body(job).team),
+        Some(turn::Side::Enemy),
+        "именно поэтому прежний критерий его и брал"
+    );
+    assert!(
+        !scene.is_hostile_to_player(job),
+        "но врагом игрока Джоб не является -- значка над ним быть не должно"
+    );
+    // ...и то же самое для боевиков синдиката, которых прежний критерий тоже брал.
+    let syndicate = scene
+        .bodies()
+        .find(|(_, placement)| placement.subteam == "syndicate")
+        .map(|(index, _)| index)
+        .expect("china_town ships syndicate bodies");
+    assert!(
+        !scene.is_hostile_to_player(syndicate),
+        "`player` в alignment.txt перечисляет врагами police/mercenaries/army/s_service/\
+             crusader -- синдиката там нет"
+    );
+    assert_eq!(
+        scene.debug_alignment_relation(alignment::PLAYER_FACTION, "police"),
+        alignment::Relation::Enemy,
+        "а полиция -- враг, и вот её значки показывать надо"
+    );
 }
 
 /// Курсор над ЗНАЧКОМ — это курсор над интерфейсом, а не над картой.
@@ -430,6 +716,251 @@ fn a_click_on_an_icon_is_a_click_on_the_interface_not_on_the_map() {
     );
 }
 
+// Одинарный клик против двойного. Словарь снят с `sub_4BBF40` (Static слот 33,
+// писатель поля `+0x50`) и потребителей `sub_4654A0`/`sub_465730`/`sub_4657B0`; спека --
+// `docs/superpowers/specs/2026-09-04-kdr68-icon-click-single-vs-double.md`.
+
+/// Значок врага над полицейским, стоящим вплотную к выбранному бойцу, -- общая заготовка
+/// кликовых проверок KDR-68.
+fn an_enemy_icon_with_a_cursor_over_it(scene: &mut GameScene) -> crate::level::enemy_icons::Icon {
+    let Some((hacker, _robot)) = a_hacker_and_a_robot(scene) else {
+        panic!("h_house ships a player-side body with movement");
+    };
+    scene.debug_pin_combat_mode(Some(false));
+    scene.select(hacker);
+    let police = scene
+        .bodies()
+        .find(|(_, placement)| {
+            placement.subteam == "police" && !placement.is_robot && !placement.is_vehicle
+        })
+        .map(|(index, _)| index)
+        .expect("h_house ships policeman rows (Scripts/Spawn/h_house.txt)");
+    // «В упор» готовым швом: метр по X -- внутри внутреннего радиуса обзора, так что
+    // видимость не зависит ни от конуса взгляда, ни от стен соседнего гекса.
+    assert!(
+        scene.debug_teleport_body_beside(police, hacker),
+        "полицейского обязаны поставить вплотную"
+    );
+    // Клик идёт через `Self::frame_size` -- она должна совпасть с раскладкой,
+    // по которой вычислен курсор.
+    scene.frame_size = (1280, 720);
+    let (width, height) = (1280, 720);
+    let frame = scene.icon_frame(width, height);
+    let icon = frame
+        .enemies
+        .iter()
+        .find(|icon| icon.body == police)
+        .cloned()
+        .expect("полицейский вплотную к бойцу обязан дать значок врага");
+    scene.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
+    icon
+}
+
+/// ≙ `sub_4654A0` (`[ДИЗ 0x4654a6: cmp dword ptr [eax+0x50], 8]`): значок врага
+/// отвечает ТОЛЬКО на код 8 -- двойной клик ЛКМ. Одинарный клик (код 2, фронт нажатия)
+/// значок врага игнорирует целиком: клик съедается интерфейсом, но ни камера, ни выделение
+/// не трогаются.
+///
+/// 🔴 Красная ДО правки: порт вёл камеру уже на одинарный клик.
+#[test]
+fn a_single_click_on_an_enemy_icon_leaves_the_camera_alone() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let _icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.on_event(
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: UiElementState::Pressed,
+        },
+        &mut ctx,
+    );
+    scene.on_event(
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: UiElementState::Released,
+        },
+        &mut ctx,
+    );
+    assert!(
+        !scene.camera().is_flying(),
+        "одинарный клик по значку врага камеру не ведёт -- `sub_4654A0` отвечает только на код 8"
+    );
+}
+
+/// ≙ `sub_4654A0` → `sub_56E030`: двойной клик по значку врага -- плавный полёт
+/// камеры к врагу. Пара по правилам CMouse (`sub_4AD130` case 12): в пределах окна времени
+/// и допуска 2 px, детект на ВТОРОМ нажатии.
+///
+/// ⛔ Мутационный гейт: если реализация вообще перестанет различать двойной клик, обе
+/// половины дадут «камеры нет» -- и эта проверка покраснеет вместе с соседней.
+#[test]
+fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
+    let police = icon.body;
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    for _ in 0..2 {
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Pressed,
+            },
+            &mut ctx,
+        );
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Released,
+            },
+            &mut ctx,
+        );
+    }
+    let destination = scene
+        .camera()
+        .flight_destination()
+        .expect("двойной клик по значку врага обязан запустить полёт камеры")
+        .position;
+    // Пункт назначения -- ГЛАЗ камеры: он обязан стоять ровно на FOCUS_DISTANCE от точки
+    // наведения ([`Camera::focus_on`]: `position = target - direction * FOCUS_DISTANCE`).
+    // Тикать полёт нельзя: значок врага висит у правой кромки, краевой скролл первого же
+    // кадра унесёт камеру и сравнение развалится.
+    let aimed = glam::Vec3::from_array(crate::logic::camera_take::EntityTake::focus_point(
+        scene.body(police).position,
+    ));
+    let gap = destination.distance(aimed);
+    assert!(
+        (gap - crate::level::camera::Camera::FOCUS_DISTANCE).abs() < 0.5,
+        "камера обязана навестись на врага: глаз в {destination:?}, точка наведения {aimed:?},              между ними {gap}"
+    );
+}
+
+/// ≙ `sub_465730` + `sub_56E060`: двойной клик по значку техники -- камера;
+/// выделение к этому моменту уже стоит (первый клик пары дал код 2). Наблюдаемый итог
+/// двойного клика -- «выделено И камера», как и помнит владелец.
+#[test]
+fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+        panic!("h_house ships patrol_drone/cyber_spider rows");
+    };
+    scene.debug_pin_combat_mode(Some(false));
+    scene.select(hacker);
+    scene.body_mut(hacker).wisdom = 500;
+    stand_next_to(&mut scene, hacker, robot);
+    assert!(scene.debug_hack(robot), "нужен значок техники");
+    scene.select(hacker);
+
+    // Клик идёт через `Self::frame_size` -- она должна совпасть с раскладкой,
+    // по которой вычислен курсор.
+    scene.frame_size = (1280, 720);
+    let (width, height) = (1280, 720);
+    let frame = scene.icon_frame(width, height);
+    let icon = frame
+        .vehicles
+        .iter()
+        .find(|icon| icon.body == robot)
+        .cloned()
+        .expect("взломанная машина обязана дать значок");
+    scene.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    // Первый клик пары -- выделение, камеры нет.
+    scene.on_event(
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: UiElementState::Pressed,
+        },
+        &mut ctx,
+    );
+    scene.on_event(
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: UiElementState::Released,
+        },
+        &mut ctx,
+    );
+    assert_eq!(
+        scene.selected(),
+        Some(robot),
+        "первый клик пары выделяет машину"
+    );
+    // Второй клик -- двойной: полёт камеры к машине.
+    scene.on_event(
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: UiElementState::Pressed,
+        },
+        &mut ctx,
+    );
+    scene.on_event(
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: UiElementState::Released,
+        },
+        &mut ctx,
+    );
+    let destination = scene
+        .camera()
+        .flight_destination()
+        .expect("второй клик пары обязан запустить полёт камеры к машине")
+        .position;
+    // Глаз на FOCUS_DISTANCE от точки наведения -- тот же расчёт, что и у врага выше.
+    let aimed = glam::Vec3::from_array(crate::logic::camera_take::EntityTake::focus_point(
+        scene.body(robot).position,
+    ));
+    let gap = destination.distance(aimed);
+    assert!(
+        (gap - crate::level::camera::Camera::FOCUS_DISTANCE).abs() < 0.5,
+        "камера обязана навестись на машину: глаз в {destination:?}, точка наведения              {aimed:?}, между ними {gap}"
+    );
+}
+
+/// Окно двойного клика конечно ≙ `GetDoubleClickTime()` (ctor `sub_4ACF00` →
+/// CMouse+0x68): второй клик ЗА ПРЕДЕЛАМИ окна -- это два одинарных, и значок врага на них
+/// не отвечает вовсе.
+#[test]
+fn two_clicks_far_apart_in_time_are_not_a_double_click() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let _icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    for elapsed in [0.0_f32, 1.0] {
+        scene.set_clock_seconds(elapsed);
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Pressed,
+            },
+            &mut ctx,
+        );
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Released,
+            },
+            &mut ctx,
+        );
+    }
+    assert!(
+        !scene.camera().is_flying(),
+        "секунда между кликами -- не двойной клик; камера стоит"
+    );
+}
+
 /// КУРСОР (красный ДО): над банкоматом без единого модификатора порт обязан предлагать
 /// «можно использовать» — `Use`-менеджер, ≙ `[ДИЗ 0x5663A0]`: объект под курсором
 /// (`vtable+8`) спрашивается ПЕРВЫМ. Дефект порта: `usable_object_on_hex` читала только
@@ -460,6 +991,159 @@ fn hovering_the_atm_offers_use_without_any_modifier() {
         Some(CursorKind::CanUse),
         "`Use`-менеджер пишет картинку «можно использовать» (`sub_561280`-семья)"
     );
+}
+
+/// Блок F-c: мышь в виде от бойца ДОХОДИТ до стратегии — до этого блока
+/// [`GameScene::drive_camera_input`] выходил из функции сразу, и режим `2` был смотровым.
+///
+/// Настоящий уровень, настоящее тело с `view_bone`, настоящий путь ввода. Проверяются три
+/// вещи разом: гейт кнопок (только правая), точная величина шага (`camera_speed * пиксели /
+/// сторона экрана`, БЕЗ `dt`) и то, что орбита при этом не тронута.
+#[test]
+fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let Some(body) = scene.body_numbers().find(|&body| {
+        scene.body(body).team == squad::PLAYER_TEAM && !scene.body(body).view_bone.is_empty()
+    }) else {
+        eprintln!("skip: h_house offered no player body with a view_bone");
+        return;
+    };
+    assert!(scene.debug_select(body));
+    scene.debug_toggle_person_camera();
+    assert_eq!(scene.debug_person_camera_body(), Some(body));
+    scene.frame_size = (800, 600);
+    let orbit_before = scene.camera.orbit_distance();
+
+    // Ни одна кнопка не зажата -- дельта СЪЕДЕНА, но углы не тронуты.
+    scene.cursor_delta = (40.0, 30.0);
+    scene.drive_camera_input(0.016);
+    assert_eq!(scene.camera.person_yaw(), 0.0);
+    assert_eq!(scene.camera.person_pitch(), 0.0);
+    assert_eq!(
+        scene.cursor_delta,
+        (0.0, 0.0),
+        "дельта съедена в любом случае"
+    );
+
+    // Правая ВМЕСТЕ с левой -- тоже отказ ([ДИЗ] `0x40320E`/`0x403218`).
+    scene.held_mouse_buttons = (true, true, false);
+    scene.cursor_delta = (40.0, 30.0);
+    scene.drive_camera_input(0.016);
+    assert_eq!(scene.camera.person_yaw(), 0.0);
+
+    // Только правая -- работает, и величина шага ровно `speed * px / сторона`.
+    scene.held_mouse_buttons = (false, true, false);
+    scene.cursor_delta = (40.0, 30.0);
+    scene.drive_camera_input(0.016);
+    let speed = scene.camera.camera_speed();
+    assert!(
+        (scene.camera.person_yaw() - speed * 40.0 / 800.0).abs() < 1e-6,
+        "{}",
+        scene.camera.person_yaw()
+    );
+    assert!(
+        (scene.camera.person_pitch() - speed * 30.0 / 600.0).abs() < 1e-6,
+        "{}",
+        scene.camera.person_pitch()
+    );
+    // И это НЕ зависит от `dt`: тот же шаг при вчетверо большем кадре.
+    let yaw_after_one = scene.camera.person_yaw();
+    scene.cursor_delta = (40.0, 0.0);
+    scene.drive_camera_input(0.064);
+    assert!(
+        (scene.camera.person_yaw() - 2.0 * yaw_after_one).abs() < 1e-6,
+        "{}",
+        scene.camera.person_yaw()
+    );
+    // Орбиты у режима `2` нет вовсе -- её никто не трогал.
+    assert_eq!(scene.camera.orbit_distance(), orbit_before);
+}
+
+/// **ГЕЙТ КРАЕВОГО СКРОЛЛА.** Жалоба живого прогона: доводишь курсор до края — камера
+/// почти никогда не начинает тянуть уровень; в оригинале курсор ПРИЛИПАЕТ и уровень едет
+/// всегда.
+///
+/// Пороги были ВЕРНЫЕ (`docs/audit/recon-edge-scroll.md`: `x < 2.0` — [ДИЗ] константа
+/// `0x682300`, `x > W - 3` — [ДИЗ] `sub eax, 3` на `0x403094`). Расхождение — в источнике
+/// позиции: у порта не было собственного курсора, он брал ОС-указатель, а тот за кромкой окна
+/// перестаёт слать события, и позиция замирала ВНУТРИ кадра. Хуже: пока позиции не было
+/// вовсе, `drive_camera_input` каждый кадр подставлял середину экрана.
+///
+/// ⛔ **Переписан 2026-08-15 по второму живому прогону, а не подогнан.** Прежняя редакция
+/// гоняла позицию относительными счётчиками — так порт и работал, пока указатель был заперт всё
+/// время уровня. Владелец на это ответил «свободного курсора теперь нет, он приклеен к центру»:
+/// на macOS отвязанный указатель шлёт только `*MouseDragged`, а свободное `MouseMoved` — нет.
+/// Теперь замок живёт лишь на время жеста камеры, а вне жеста позицию кладёт ОС
+/// (`UiEvent::CursorPosition`), и тест ходит ТЕМ ЖЕ путём, что игра.
+///
+/// ⚠️ Насыщения на `-1` в этом режиме не бывает: ОС не выпускает указатель за окно и
+/// останавливает его на `0` / `W - 1`. Полоса от этого не пропадает — `0 < 2.0` слева и
+/// `W - 1 > W - 3` справа, — но становится на пиксель уже, чем у оригинала. Записано в
+/// `KNOWN_DIVERGENCES.md`; сама арифметика зажима покрыта золотыми таблицами
+/// (`tests/oracle_cursor.rs`, 44 625 точек), а не этим тестом.
+#[test]
+fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.frame_size = (800, 600);
+    scene.mouse_sensitivity = 1.7;
+
+    // Середина кадра — заведомо вне полосы: тест не может пройти «просто так».
+    let os_cursor = |x: f64, y: f64| UiEvent::CursorPosition { physical: (x, y) };
+    scene.on_event(os_cursor(400.0, 300.0), &mut ctx);
+    assert_eq!(scene.cursor_screen, Some((400.0, 300.0)));
+
+    // Игрок доводит указатель до левой кромки окна. Дальше ОС его не пустит — это и есть
+    // крайнее значение, которое порт когда-либо увидит.
+    scene.on_event(os_cursor(0.0, 300.0), &mut ctx);
+    assert_eq!(scene.cursor_screen, Some((0.0, 300.0)));
+    let edge = scene.cursor_screen.expect("позиция от ОС").0;
+    assert!(
+        edge < crate::logic::camera_input::edge_scroll_near_margin(scene.frame_size.0 as f32),
+        "кромка окна {edge} обязана лежать ВНУТРИ полосы -- иначе скролл не поймать"
+    );
+
+    // И теперь — то, ради чего всё: камера тянет уровень КАЖДЫЙ кадр, пока курсор упёрт.
+    // Дельта устройства при этом уже вычерпана (её съел предыдущий кадр), так что двигать
+    // ничего не нужно: работает одна лишь позиция.
+    scene.cursor_delta = (0.0, 0.0);
+    let mut previous = scene.camera().position();
+    for frame in 0..4 {
+        scene.tick(Duration::from_millis(16), &mut ctx);
+        let now = scene.camera().position();
+        assert!(
+            (now[0] - previous[0]).abs() > 1e-4 || (now[1] - previous[1]).abs() > 1e-4,
+            "кадр {frame}: краевой скролл обязан двигать камеру, а она стоит на {now:?}"
+        );
+        previous = now;
+    }
+
+    // Симметрично: правая кромка окна -- последний пиксель, `W - 1`.
+    scene.on_event(os_cursor(799.0, 300.0), &mut ctx);
+    assert_eq!(scene.cursor_screen, Some((799.0, 300.0)));
+    let edge = scene.cursor_screen.expect("позиция от ОС").0;
+    assert!(
+        edge > scene.frame_size.0 as f32
+            - crate::logic::camera_input::edge_scroll_far_margin(scene.frame_size.0 as f32),
+        "правая кромка {edge} обязана лежать внутри полосы"
+    );
+    scene.cursor_delta = (0.0, 0.0);
+    let mut previous = scene.camera().position();
+    for frame in 0..4 {
+        scene.tick(Duration::from_millis(16), &mut ctx);
+        let now = scene.camera().position();
+        assert!(
+            (now[0] - previous[0]).abs() > 1e-4 || (now[1] - previous[1]).abs() > 1e-4,
+            "кадр {frame}: у правой кромки скролл обязан двигать камеру, а она стоит на {now:?}"
+        );
+        previous = now;
+    }
 }
 
 /// Свип под соседний гейт орбиты: точки, которые дают ХОДИБЕЛЬНЫЙ гекс и до орбиты, и после

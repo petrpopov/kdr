@@ -2,18 +2,6 @@
 
 use crate::level::scene::*;
 
-/// Всё, что один кадр отдаёт телам в рендер, уже переведённое в индексы РИСУЕМЫХ тел —
-/// см. [`GameScene::take_character_pushes`], который это и собирает (и почему в одном месте).
-#[derive(Default)]
-pub(in crate::level::scene) struct CharacterPushes {
-    pub(in crate::level::scene) transforms: Vec<(usize, [f32; 3], f32)>,
-    /// п. 2: заказы действий несут выбранный на логике ВАРИАНТ клипа (`+0x160`) —
-    /// едут рендеру через `set_character_action_clip_override`, тот же шов, что у клипа смерти.
-    pub(in crate::level::scene) actions: Vec<(usize, Action, Option<usize>)>,
-    pub(in crate::level::scene) stance_pools: Vec<(usize, StancePools)>,
-    pub(in crate::level::scene) held_kinds: Vec<(usize, Option<usize>)>,
-}
-
 impl GameScene {
     /// **The ONE way this port turns a body — logic and picture together.**
     ///
@@ -519,4 +507,16 @@ impl GameScene {
                 .collect(),
         }
     }
+}
+
+/// Всё, что один кадр отдаёт телам в рендер, уже переведённое в индексы РИСУЕМЫХ тел —
+/// см. [`GameScene::take_character_pushes`], который это и собирает (и почему в одном месте).
+#[derive(Default)]
+pub(in crate::level::scene) struct CharacterPushes {
+    pub(in crate::level::scene) transforms: Vec<(usize, [f32; 3], f32)>,
+    /// п. 2: заказы действий несут выбранный на логике ВАРИАНТ клипа (`+0x160`) —
+    /// едут рендеру через `set_character_action_clip_override`, тот же шов, что у клипа смерти.
+    pub(in crate::level::scene) actions: Vec<(usize, Action, Option<usize>)>,
+    pub(in crate::level::scene) stance_pools: Vec<(usize, StancePools)>,
+    pub(in crate::level::scene) held_kinds: Vec<(usize, Option<usize>)>,
 }

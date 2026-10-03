@@ -2,46 +2,6 @@
 
 use crate::level::scene::*;
 
-/// **п.31 аудита (§A8): живая память `StrategyDetail::VisSndPlayer`** — два поля
-/// наблюдателя `sub_57F3B0`/`sub_583BF0`, по записи на тело-наблюдателя.
-///
-/// `[ПСК sub_583BF0]`: карта «уже отреагированных» — единственный гейт повтора: тело
-/// говорит «enemy sighted»/«pretty girl» ТОЛЬКО при первой встрече с номером; максимум
-/// опасности отличает эскалацию (`treatment low/med/high`) от простой строки.
-#[derive(Default)]
-pub(in crate::level::scene) struct VisVoiceMemory {
-    /// Номера тел, на которые этот наблюдатель УЖЕ реагировал (карта `+16`).
-    pub(in crate::level::scene) seen: std::collections::BTreeSet<usize>,
-    /// Максимум суммы `danger_points` видимых врагов (`+8`); растёт только вверх.
-    pub(in crate::level::scene) max_danger: i32,
-}
-
-/// **п.31 аудита (§A8): состояние `StrategyDetail::ShootSndPlayer`** — флаги `+8`,
-/// записанная цель `+16` и счётчик `+12` автомата `sub_583B20` (три промаха подряд).
-///
-/// Биты флагов: `SAME_TARGET` ≙ бит `3` («стреляю повторно по записанной цели», ставит
-/// `sub_5833B0` на событии выстрела), `HIT_TARGET` ≙ бит `2` («взрыв моего выстрела лёг
-/// на записанную цель», ставит `sub_583240` на событии взрыва). Промах = завершённый
-/// выстрел с `SAME_TARGET ∧ ¬HIT_TARGET` (`sub_583B20`: `++counter`; иначе `counter = 0`);
-/// третий подряд — реплика «critical miss» и сброс.
-#[derive(Default)]
-pub(in crate::level::scene) struct ShootVoiceState {
-    pub(in crate::level::scene) same_target: bool,
-    pub(in crate::level::scene) hit_target: bool,
-    pub(in crate::level::scene) miss_streak: u32,
-    pub(in crate::level::scene) target: Option<usize>,
-}
-
-/// Плоская реплика банка одной строкой — локальный брат `sound::` приватных `two_d`
-/// (у crates-границы конструктор непубличен, а реплика нужна без подключа).
-pub(in crate::level::scene) const fn two_d_voice(row: &'static str) -> sound::VoiceLine {
-    sound::VoiceLine {
-        row,
-        subkey: "",
-        flat: true,
-    }
-}
-
 impl GameScene {
     /// Plays one row of a body's `Scripts/species/sounds.txt` scheme at that body — through the
     /// PRIORITY arbitration of `sub_444510` ([`sound::SoundBridge::play_body_cue`]).
@@ -238,5 +198,45 @@ impl GameScene {
         for other in others {
             self.dispatch_entity_event(other, code_others, EventArg::None);
         }
+    }
+}
+
+/// **п.31 аудита (§A8): живая память `StrategyDetail::VisSndPlayer`** — два поля
+/// наблюдателя `sub_57F3B0`/`sub_583BF0`, по записи на тело-наблюдателя.
+///
+/// `[ПСК sub_583BF0]`: карта «уже отреагированных» — единственный гейт повтора: тело
+/// говорит «enemy sighted»/«pretty girl» ТОЛЬКО при первой встрече с номером; максимум
+/// опасности отличает эскалацию (`treatment low/med/high`) от простой строки.
+#[derive(Default)]
+pub(in crate::level::scene) struct VisVoiceMemory {
+    /// Номера тел, на которые этот наблюдатель УЖЕ реагировал (карта `+16`).
+    pub(in crate::level::scene) seen: std::collections::BTreeSet<usize>,
+    /// Максимум суммы `danger_points` видимых врагов (`+8`); растёт только вверх.
+    pub(in crate::level::scene) max_danger: i32,
+}
+
+/// **п.31 аудита (§A8): состояние `StrategyDetail::ShootSndPlayer`** — флаги `+8`,
+/// записанная цель `+16` и счётчик `+12` автомата `sub_583B20` (три промаха подряд).
+///
+/// Биты флагов: `SAME_TARGET` ≙ бит `3` («стреляю повторно по записанной цели», ставит
+/// `sub_5833B0` на событии выстрела), `HIT_TARGET` ≙ бит `2` («взрыв моего выстрела лёг
+/// на записанную цель», ставит `sub_583240` на событии взрыва). Промах = завершённый
+/// выстрел с `SAME_TARGET ∧ ¬HIT_TARGET` (`sub_583B20`: `++counter`; иначе `counter = 0`);
+/// третий подряд — реплика «critical miss» и сброс.
+#[derive(Default)]
+pub(in crate::level::scene) struct ShootVoiceState {
+    pub(in crate::level::scene) same_target: bool,
+    pub(in crate::level::scene) hit_target: bool,
+    pub(in crate::level::scene) miss_streak: u32,
+    pub(in crate::level::scene) target: Option<usize>,
+}
+
+/// Плоская реплика банка одной строкой — локальный брат `sound::` приватных `two_d`
+/// (у crates-границы конструктор непубличен, а реплика нужна без подключа).
+pub(in crate::level::scene) const fn two_d_voice(row: &'static str) -> sound::VoiceLine {
+    sound::VoiceLine {
+        row,
+        subkey: "",
+        flat: true,
     }
 }

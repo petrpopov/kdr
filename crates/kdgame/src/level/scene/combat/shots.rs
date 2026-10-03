@@ -2,191 +2,6 @@
 
 use crate::level::scene::*;
 
-/// M13 (P1-16): a body playing out a trigger pull -- the port's `ShootActivity`, plus the handful
-/// of scene-side facts one pull was priced against.
-///
-/// The state machine itself lives in [`crate::logic::shoot_activity`] and knows nothing about
-/// inventories or item tables; everything the scene has to remember BETWEEN frames of one pull is
-/// here, and it is deliberately a snapshot: the original prices the pull once (the accuracy goes
-/// into the manager's `+0x58` and every bullet compares against that same word) and then spends it.
-pub(in crate::level::scene) struct ActiveShot {
-    /// The machine. `shooter`/`target` live on it, so nothing here can drift out of step with them.
-    pub(in crate::level::scene) activity: shoot_activity::ShootActivity,
-    /// Which inventory slot the magazine to debit is in, `None` for a vehicle whose gun is a
-    /// `tech.txt` row rather than a held item (`carried::armed_slot`'s own contract). One round per
-    /// bullet -- `ShootManagerDetails::AmmoDec`, which fires from inside `sub_5BA800`.
-    pub(in crate::level::scene) weapon_slot: Option<usize>,
-    /// The mode the pull was started in ([`PopulationPlacement::fire_mode`]).
-    pub(in crate::level::scene) fire_mode: accuracy::FireMode,
-    /// The shooter's move-point balance AT THE MOMENT the pull was priced, before the debit.
-    ///
-    /// Every per-bullet [`attack::resolve_pull`] call is handed this rather than the live balance,
-    /// because the price is a property of the PULL: the original charges once and never re-asks, and
-    /// a per-bullet re-check against the already-debited balance would refuse the second round of
-    /// every burst that cost a body its whole budget.
-    pub(in crate::level::scene) mp_at_pull: i32,
-    /// `sub_546900(shooter, ...)`: the cell the shot was fired from, remembered at the factory and
-    /// walked back to in state `1`. Stored as a world position, since that is what
-    /// `sub_546BE0` compares (squared planar distance against `RETURN_TOLERANCE`).
-    pub(in crate::level::scene) home: [f32; 2],
-    /// `ammunition.txt`'s (or the vehicle row's) `hit_effect`, resolved once at the factory --
-    /// `items::hit_effect_at_impact`.
-    pub(in crate::level::scene) hit_effect: String,
-    /// Блок D: `ammunition.txt`'s `trace_effect`, resolved at the SAME factory call.
-    ///
-    /// The original takes both strings at once (`ShootManager::init`, `sub_5BA9C0`, builds its
-    /// `UsualEffectPlayer` with `+4` = `item+140` = `hit_effect` and `+16` = `item+152` =
-    /// `trace_effect`), and their order in the struct is the REVERSE of their column order — which
-    /// is exactly the pair a port can silently swap and then draw a tracer at the impact point.
-    pub(in crate::level::scene) trace_effect: String,
-    /// `weapons.txt`'s `shot_sound`/`autoshot_sound`, picked by [`Self::fire_mode`] at the factory.
-    pub(in crate::level::scene) shot_sound: String,
-    /// Кого смотрит камера, пока идёт выстрел — ответ `CameramanImp` слота 7
-    /// (`sub_52AD60`, [`Self::shot_camera_watched`]). Обычно это ЦЕЛЬ выстрела; `None` — слот
-    /// ответил `nullptr` (гейт маски либо shoot-чекбоксы), и выстрел играется за кадром.
-    /// Старое поле `camera_follows: bool` не различало «камера едет» от «на кого едет» — ровно
-    /// это и было дефектом KDR-84.
-    pub(in crate::level::scene) watched: Option<usize>,
-}
-
-/// ≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый
-/// ПРОМАХ. Функция оригинала не «сыплет» разброс, а ПОДБИРАЕТ отклонение под исход: промах
-/// ищет кандидата, который в цель не бьёт; задеть при этом можно только ВРАЖДЕБНОГО и только
-/// если стреляет не игрок. Алгоритм, снятый дословно:
-///
-/// 1. конус = `tan(max_scatter°·π/180)`, умолчание `10°` (`v79 = 10.0`, чтение `WeaponInfo+0x98`);
-/// 2. случайный перпендикуляр направления прицела — буквальная арифметика движка
-///    (`(y²+z², −x·y, −x·z)`, нормировка; на строго осевом направлении вырождается в ноль —
-///    как и арифметика оригинала), повёрнутый на случайный угол `φ ∈ [0, 2π)` вокруг
-///    направления (матфункции `sub_4B0950`/`sub_4B07C0` не вскрыты — поворот воспроизведён
-///    формулой Родрига, названное отступление);
-/// 3. `full = перпендикуляр · конус · |прицел|`;
-/// 4. восемь долей `{0..7} · 0.125` от `full` в перемешанном порядке — Fisher-Yates вперёд
-///    (`j = rand % (i+1)`); ⚠️ движок крутит `libc rand()`, порт — генератором сцены
-///    (`Lehmer::next_below`), генераторы различаются, устройство совпадает;
-/// 5. кандидат `k`: направление `normalize(прицел + full·frac_k)`, широкий луч по телам
-///    (`sub_51FFD0`, без стрелка). При промахе ГОДЕН: пустой луч (никого) ИЛИ задел
-///    ВРАЖДЕБНОГО (`sub_5767A0` ≙ `hostile_between_in`); НЕ ГОДЕН: бьёт в цель, задел
-///    кого-то при стрелке отряда игрока (`[ДИЗ 0x5BE402 cmp eax,4]`), задел невраждебного;
-/// 6. хвосты: промах без кандидата — исходная случайная дельта (у порта, без визуала
-///    направления, — «мимо всех» ⇒ `None`), попадание без кандидата — отклонение 0, пуля
-///    ровно в прицел (у порта попадание уже в цель — поведение совпадает).
-///
-/// Свободная функция (а не метод сцены) существует ради заимствований `fire_one_bullet`:
-/// тела стрелка и цели уже заняты, и подбор берёт сцену кусками — `&entities`, `&mut rng`,
-/// `&alignment`. Возвращает `(задетый, дистанция до его цилиндра)` — пуля с упавшим в тело
-/// лучом попадает в него БЕЗ броска точности (исход пишет трейс,
-/// [`attack::resolve_certain_hit`]).
-#[allow(clippy::too_many_arguments)]
-pub(in crate::level::scene) fn scatter_first_miss_in(
-    entities: &registry::Registry<Body>,
-    rng: &mut Lehmer,
-    alignment: &alignment::Alignment,
-    shooter_index: usize,
-    target_index: usize,
-    muzzle: Vec3,
-    aim: Vec3,
-    cone_deg: f32,
-) -> Option<(usize, f32)> {
-    let delta = aim - muzzle;
-    let len = delta.length();
-    if len <= f32::EPSILON {
-        return None;
-    }
-    let dir = delta / len;
-    // Перевёрнутый порядок компонент — как в декомпиле (v63[0]=v35, v63[1]=v34, v63[2]=v36);
-    // на строго осевом направлении вырождается в ноль — как арифметика оригинала.
-    let perp0 = Vec3::new(
-        dir.y * dir.y + dir.z * dir.z,
-        -(dir.x * dir.y),
-        -(dir.x * dir.z),
-    );
-    let perp_len = perp0.length();
-    if perp_len <= f32::EPSILON {
-        return None;
-    }
-    let perp = perp0 / perp_len;
-    let phi = rng.next_f32() * std::f32::consts::TAU;
-    // Родриг: dir·perp = 0, третья компонента выпадает.
-    let perp_rot = perp * phi.cos() + dir.cross(perp) * phi.sin();
-    let full = perp_rot * (cone_deg.to_radians().tan() * len);
-    // `{0..7}` в Fisher-Yates-порядке вперёд: j = rand % (i+1).
-    let mut order: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
-    for i in 1..8 {
-        let j = rng.next_below(u32::try_from(i).unwrap() + 1) as usize;
-        order.swap(i, j);
-    }
-    let side_is_player = entities
-        .entry(shooter_index)
-        .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
-    // Кандидаты луча — все тела кроме стрелка (цель НЕ исключена: кандидат, бьющий в цель,
-    // промаху не годен — это отдельный гейт ниже).
-    let candidates: Vec<BodyCandidate> = entities
-        .walk(
-            registry::ANY_KIND,
-            registry::ANY_TEAM,
-            registry::PLACE_ON_MAP,
-        )
-        .filter(|&(number, _)| number != shooter_index)
-        .map(|(number, entry)| BodyCandidate {
-            id: number as u32,
-            base: entry.payload().placement().position,
-        })
-        .collect();
-    for frac_index in order {
-        let frac = frac_index as f32 * 0.125;
-        let cand = delta + full * frac;
-        let clen = cand.length();
-        if clen <= f32::EPSILON {
-            continue;
-        }
-        let dir_k = cand / clen;
-        match shot::line_of_fire(muzzle, muzzle + dir_k * len, None, &candidates) {
-            shot::LineOfFire::BlockedByBody { id, distance, .. } => {
-                let hit = id as usize;
-                if hit == target_index {
-                    continue;
-                }
-                if side_is_player {
-                    continue;
-                }
-                if !hostile_between_in(entities, alignment, shooter_index, hit) {
-                    continue;
-                }
-                return Some((hit, distance));
-            }
-            // Пустой луч — годен: пуля уходит мимо всех.
-            _ => return None,
-        }
-    }
-    None
-}
-
-/// Факты одного прицелившегося выстрела — то, что курсор `Attack` показывает
-/// игроку, и ровно то, чем гейтится клик ([`GameScene::fire_between`] ≙ `sub_5B7360`).
-pub(in crate::level::scene) struct ShotProbe {
-    /// Цена СПУСКА курка (`shot::mp_cost` — за очередь, не за пулю).
-    pub(in crate::level::scene) mp_cost: i32,
-    /// Длина чистой линии огня, мировые единицы (`sub_5B9540`'s distance).
-    pub(in crate::level::scene) distance: f32,
-    /// `accuracy::shot_accuracy` — вероятность попадания в целых процентах.
-    pub(in crate::level::scene) accuracy_percent: i32,
-}
-
-/// Почему [`GameScene::price_shot`] не дал чисел. Отказы, чью строку отказа образ НЕ показывает
-/// подсказкой, схлопнуты в [`ShotProbeRefusal::NothingToDo`] — подсказка молчит так же, как
-/// молчал бы оригинал, у которого для них читаны только голос/лента, а не строка курсора.
-pub(in crate::level::scene) enum ShotProbeRefusal {
-    /// Пустой магазин — красная строка `aiu_no_ammo` «Магазин пуст» (`sub_528330`, код `1`).
-    NoAmmo,
-    /// МП меньше цены режима — красная строка `gf_no_mps` («не хватает ходов!»; тот же
-    /// предикат, что гейт 5 курсора взлома: `mp(actor) >= cost || sub_5C3800()`).
-    NoMovePoints,
-    /// Самострел, мёртвые тела, нет оружия/пула, недоступный режим, перекрытая линия огня —
-    /// строки отказа в образе для них не восстановлено, подсказка не врёт числом.
-    NothingToDo,
-}
-
 impl GameScene {
     /// ≙ шаг 2 `sub_5B9540` (`[ДИЗ 0x5B963D..0x5B9714]`): правило «сквозь кого МОЖНО
     /// стрелять», наложенное на кандидатов линии. У оригинала это гейт первой пули очереди
@@ -1525,4 +1340,189 @@ impl GameScene {
             },
         });
     }
+}
+
+/// M13 (P1-16): a body playing out a trigger pull -- the port's `ShootActivity`, plus the handful
+/// of scene-side facts one pull was priced against.
+///
+/// The state machine itself lives in [`crate::logic::shoot_activity`] and knows nothing about
+/// inventories or item tables; everything the scene has to remember BETWEEN frames of one pull is
+/// here, and it is deliberately a snapshot: the original prices the pull once (the accuracy goes
+/// into the manager's `+0x58` and every bullet compares against that same word) and then spends it.
+pub(in crate::level::scene) struct ActiveShot {
+    /// The machine. `shooter`/`target` live on it, so nothing here can drift out of step with them.
+    pub(in crate::level::scene) activity: shoot_activity::ShootActivity,
+    /// Which inventory slot the magazine to debit is in, `None` for a vehicle whose gun is a
+    /// `tech.txt` row rather than a held item (`carried::armed_slot`'s own contract). One round per
+    /// bullet -- `ShootManagerDetails::AmmoDec`, which fires from inside `sub_5BA800`.
+    pub(in crate::level::scene) weapon_slot: Option<usize>,
+    /// The mode the pull was started in ([`PopulationPlacement::fire_mode`]).
+    pub(in crate::level::scene) fire_mode: accuracy::FireMode,
+    /// The shooter's move-point balance AT THE MOMENT the pull was priced, before the debit.
+    ///
+    /// Every per-bullet [`attack::resolve_pull`] call is handed this rather than the live balance,
+    /// because the price is a property of the PULL: the original charges once and never re-asks, and
+    /// a per-bullet re-check against the already-debited balance would refuse the second round of
+    /// every burst that cost a body its whole budget.
+    pub(in crate::level::scene) mp_at_pull: i32,
+    /// `sub_546900(shooter, ...)`: the cell the shot was fired from, remembered at the factory and
+    /// walked back to in state `1`. Stored as a world position, since that is what
+    /// `sub_546BE0` compares (squared planar distance against `RETURN_TOLERANCE`).
+    pub(in crate::level::scene) home: [f32; 2],
+    /// `ammunition.txt`'s (or the vehicle row's) `hit_effect`, resolved once at the factory --
+    /// `items::hit_effect_at_impact`.
+    pub(in crate::level::scene) hit_effect: String,
+    /// Блок D: `ammunition.txt`'s `trace_effect`, resolved at the SAME factory call.
+    ///
+    /// The original takes both strings at once (`ShootManager::init`, `sub_5BA9C0`, builds its
+    /// `UsualEffectPlayer` with `+4` = `item+140` = `hit_effect` and `+16` = `item+152` =
+    /// `trace_effect`), and their order in the struct is the REVERSE of their column order — which
+    /// is exactly the pair a port can silently swap and then draw a tracer at the impact point.
+    pub(in crate::level::scene) trace_effect: String,
+    /// `weapons.txt`'s `shot_sound`/`autoshot_sound`, picked by [`Self::fire_mode`] at the factory.
+    pub(in crate::level::scene) shot_sound: String,
+    /// Кого смотрит камера, пока идёт выстрел — ответ `CameramanImp` слота 7
+    /// (`sub_52AD60`, [`Self::shot_camera_watched`]). Обычно это ЦЕЛЬ выстрела; `None` — слот
+    /// ответил `nullptr` (гейт маски либо shoot-чекбоксы), и выстрел играется за кадром.
+    /// Старое поле `camera_follows: bool` не различало «камера едет» от «на кого едет» — ровно
+    /// это и было дефектом KDR-84.
+    pub(in crate::level::scene) watched: Option<usize>,
+}
+
+/// ≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый
+/// ПРОМАХ. Функция оригинала не «сыплет» разброс, а ПОДБИРАЕТ отклонение под исход: промах
+/// ищет кандидата, который в цель не бьёт; задеть при этом можно только ВРАЖДЕБНОГО и только
+/// если стреляет не игрок. Алгоритм, снятый дословно:
+///
+/// 1. конус = `tan(max_scatter°·π/180)`, умолчание `10°` (`v79 = 10.0`, чтение `WeaponInfo+0x98`);
+/// 2. случайный перпендикуляр направления прицела — буквальная арифметика движка
+///    (`(y²+z², −x·y, −x·z)`, нормировка; на строго осевом направлении вырождается в ноль —
+///    как и арифметика оригинала), повёрнутый на случайный угол `φ ∈ [0, 2π)` вокруг
+///    направления (матфункции `sub_4B0950`/`sub_4B07C0` не вскрыты — поворот воспроизведён
+///    формулой Родрига, названное отступление);
+/// 3. `full = перпендикуляр · конус · |прицел|`;
+/// 4. восемь долей `{0..7} · 0.125` от `full` в перемешанном порядке — Fisher-Yates вперёд
+///    (`j = rand % (i+1)`); ⚠️ движок крутит `libc rand()`, порт — генератором сцены
+///    (`Lehmer::next_below`), генераторы различаются, устройство совпадает;
+/// 5. кандидат `k`: направление `normalize(прицел + full·frac_k)`, широкий луч по телам
+///    (`sub_51FFD0`, без стрелка). При промахе ГОДЕН: пустой луч (никого) ИЛИ задел
+///    ВРАЖДЕБНОГО (`sub_5767A0` ≙ `hostile_between_in`); НЕ ГОДЕН: бьёт в цель, задел
+///    кого-то при стрелке отряда игрока (`[ДИЗ 0x5BE402 cmp eax,4]`), задел невраждебного;
+/// 6. хвосты: промах без кандидата — исходная случайная дельта (у порта, без визуала
+///    направления, — «мимо всех» ⇒ `None`), попадание без кандидата — отклонение 0, пуля
+///    ровно в прицел (у порта попадание уже в цель — поведение совпадает).
+///
+/// Свободная функция (а не метод сцены) существует ради заимствований `fire_one_bullet`:
+/// тела стрелка и цели уже заняты, и подбор берёт сцену кусками — `&entities`, `&mut rng`,
+/// `&alignment`. Возвращает `(задетый, дистанция до его цилиндра)` — пуля с упавшим в тело
+/// лучом попадает в него БЕЗ броска точности (исход пишет трейс,
+/// [`attack::resolve_certain_hit`]).
+#[allow(clippy::too_many_arguments)]
+pub(in crate::level::scene) fn scatter_first_miss_in(
+    entities: &registry::Registry<Body>,
+    rng: &mut Lehmer,
+    alignment: &alignment::Alignment,
+    shooter_index: usize,
+    target_index: usize,
+    muzzle: Vec3,
+    aim: Vec3,
+    cone_deg: f32,
+) -> Option<(usize, f32)> {
+    let delta = aim - muzzle;
+    let len = delta.length();
+    if len <= f32::EPSILON {
+        return None;
+    }
+    let dir = delta / len;
+    // Перевёрнутый порядок компонент — как в декомпиле (v63[0]=v35, v63[1]=v34, v63[2]=v36);
+    // на строго осевом направлении вырождается в ноль — как арифметика оригинала.
+    let perp0 = Vec3::new(
+        dir.y * dir.y + dir.z * dir.z,
+        -(dir.x * dir.y),
+        -(dir.x * dir.z),
+    );
+    let perp_len = perp0.length();
+    if perp_len <= f32::EPSILON {
+        return None;
+    }
+    let perp = perp0 / perp_len;
+    let phi = rng.next_f32() * std::f32::consts::TAU;
+    // Родриг: dir·perp = 0, третья компонента выпадает.
+    let perp_rot = perp * phi.cos() + dir.cross(perp) * phi.sin();
+    let full = perp_rot * (cone_deg.to_radians().tan() * len);
+    // `{0..7}` в Fisher-Yates-порядке вперёд: j = rand % (i+1).
+    let mut order: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
+    for i in 1..8 {
+        let j = rng.next_below(u32::try_from(i).unwrap() + 1) as usize;
+        order.swap(i, j);
+    }
+    let side_is_player = entities
+        .entry(shooter_index)
+        .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
+    // Кандидаты луча — все тела кроме стрелка (цель НЕ исключена: кандидат, бьющий в цель,
+    // промаху не годен — это отдельный гейт ниже).
+    let candidates: Vec<BodyCandidate> = entities
+        .walk(
+            registry::ANY_KIND,
+            registry::ANY_TEAM,
+            registry::PLACE_ON_MAP,
+        )
+        .filter(|&(number, _)| number != shooter_index)
+        .map(|(number, entry)| BodyCandidate {
+            id: number as u32,
+            base: entry.payload().placement().position,
+        })
+        .collect();
+    for frac_index in order {
+        let frac = frac_index as f32 * 0.125;
+        let cand = delta + full * frac;
+        let clen = cand.length();
+        if clen <= f32::EPSILON {
+            continue;
+        }
+        let dir_k = cand / clen;
+        match shot::line_of_fire(muzzle, muzzle + dir_k * len, None, &candidates) {
+            shot::LineOfFire::BlockedByBody { id, distance, .. } => {
+                let hit = id as usize;
+                if hit == target_index {
+                    continue;
+                }
+                if side_is_player {
+                    continue;
+                }
+                if !hostile_between_in(entities, alignment, shooter_index, hit) {
+                    continue;
+                }
+                return Some((hit, distance));
+            }
+            // Пустой луч — годен: пуля уходит мимо всех.
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Факты одного прицелившегося выстрела — то, что курсор `Attack` показывает
+/// игроку, и ровно то, чем гейтится клик ([`GameScene::fire_between`] ≙ `sub_5B7360`).
+pub(in crate::level::scene) struct ShotProbe {
+    /// Цена СПУСКА курка (`shot::mp_cost` — за очередь, не за пулю).
+    pub(in crate::level::scene) mp_cost: i32,
+    /// Длина чистой линии огня, мировые единицы (`sub_5B9540`'s distance).
+    pub(in crate::level::scene) distance: f32,
+    /// `accuracy::shot_accuracy` — вероятность попадания в целых процентах.
+    pub(in crate::level::scene) accuracy_percent: i32,
+}
+
+/// Почему [`GameScene::price_shot`] не дал чисел. Отказы, чью строку отказа образ НЕ показывает
+/// подсказкой, схлопнуты в [`ShotProbeRefusal::NothingToDo`] — подсказка молчит так же, как
+/// молчал бы оригинал, у которого для них читаны только голос/лента, а не строка курсора.
+pub(in crate::level::scene) enum ShotProbeRefusal {
+    /// Пустой магазин — красная строка `aiu_no_ammo` «Магазин пуст» (`sub_528330`, код `1`).
+    NoAmmo,
+    /// МП меньше цены режима — красная строка `gf_no_mps` («не хватает ходов!»; тот же
+    /// предикат, что гейт 5 курсора взлома: `mp(actor) >= cost || sub_5C3800()`).
+    NoMovePoints,
+    /// Самострел, мёртвые тела, нет оружия/пула, недоступный режим, перекрытая линия огня —
+    /// строки отказа в образе для них не восстановлено, подсказка не врёт числом.
+    NothingToDo,
 }

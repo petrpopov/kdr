@@ -1424,53 +1424,6 @@ fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouche
     );
 }
 
-/// An unresolvable `-give` name must not panic the load, and must not touch anybody's
-/// weapon either -- diagnosed (`load_population`'s own diagnostics set, printed to the same
-/// stderr stream selection/turn diagnostics already use) and then treated exactly like no
-/// `-give` at all. Compares the FULL `held_kind` sequence against a plain load rather than just
-/// a count, so a bug that reshuffled which body holds what (rather than changing how many) would
-/// still fail this.
-#[test]
-fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return;
-    }
-    // Обе загрузки должны получить ОДНУ раскладку. Живая игра сеет генератор
-    // часами (`crate::logic::rng`), значит без закрепления второй заход расставил бы тела
-    // иначе, и сравнение «до и после» сравнивало бы две разные карты.
-    let held_kinds = |assets: Rc<Assets>, give: Option<&str>| -> Vec<Option<usize>> {
-        pin_level_rng("h_house");
-        let scene = GameScene::load_debug(
-            assets,
-            "h_house",
-            &DebugOptions {
-                give: give.map(str::to_owned),
-                ..DebugOptions::default()
-            },
-            &SystemConfig::default(),
-        )
-        .expect("h_house must load even with an unresolvable -give name");
-        scene
-            .prepared()
-            .characters
-            .iter()
-            .map(|character| character.held_kind)
-            .collect()
-    };
-
-    let before = held_kinds(Rc::new(Assets::new(base.clone())), None);
-    let after = held_kinds(
-        Rc::new(Assets::new(base)),
-        Some("this_sys_name_does_not_exist_in_any_item_table"),
-    );
-    assert_eq!(
-        before, after,
-        "an unresolvable -give name must leave every body's own weapon exactly as it was"
-    );
-}
-
 /// The seven spawn columns really do become live inventories on a shipped level.
 ///
 /// Asserted on REAL data rather than a fixture, because the thing that was broken was the
@@ -1793,45 +1746,6 @@ fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
         "death-ячейка Rifle-колонки обязана резолвиться в {rifle_refs:?}, а не в колонку \
              Freehands ({freehands_refs:?})"
     );
-}
-
-/// Свип к предыдущей проверке: сколько ботов `china_town` трогается с места на КАЖДОМ из
-/// нескольких зёрен.
-///
-/// Заведён задачей `U3`, когда порядок секций расстановки пришлось менять на порядок
-/// оригинала. Прошлая попытка той же правки была откачена по одному прогону
-/// «0 из 5», и разобрать это одним прогоном нельзя: счёт ходящих ботов — жребий, который
-/// перещёлкивает ЛЮБОЕ возмущение потока. Мерить надо распределение, а не одно значение.
-/// Замеры задачи `U3` на семействе `зерно уровня + 0..5`, снятые ЭТИМ свипом:
-/// `1, 0, 1, 1, 0, 0` до перестановки секций, `0, 2, 1, 2, 1, 2` после.
-///
-/// С подходной клеткой из волны и НАСТОЯЩЕЙ кампанией распределение
-/// `5, 5, 5, 5, 5, 5` — ходят все пятеро на каждом зерне. Жребий исчез вместе с дефектом
-/// `bot_approach_cell`: больше некому терять ход в атаке.
-///
-/// ⚠️ Есть и более ранний замер того же жребия — «сжечь N чисел вместо посадки тел» даёт
-/// `1, 0, 0, 1, 1, 2, 0, 1` для N = 1..8, — но он ЧУЖОЙ (сессия 2026-08-19,
-/// `docs/bugs/2026-08-19-bot-walks-into-the-occupied-cell.md`, раздел «Почему это всплыло
-/// только сейчас»), снят на другом дереве и задачей `U3` не переснимался. Опираться на него
-/// нельзя — довод про лотерею держится на шести зёрнах выше, воспроизведённых в обе стороны.
-///
-/// ```text
-/// cargo test -p kdgame --lib -- sweep_china_town_bot_walks --ignored --nocapture
-/// ```
-#[test]
-#[ignore = "прибор: печатает распределение, ничего не утверждает"]
-fn sweep_china_town_bot_walks() {
-    let mut moved_total = 0;
-    let mut runs = 0;
-    for seed in (0..6).map(|step| level_population_seed(CIVIL_LEVEL).wrapping_add(step)) {
-        let Some((moved, bots)) = china_town_civilian_turn(seed) else {
-            return;
-        };
-        eprintln!("seed {seed:#x}: {moved} из {} ботов сдвинулись", bots.len());
-        moved_total += moved;
-        runs += 1;
-    }
-    eprintln!("итого {moved_total} сдвигов за {runs} прогонов");
 }
 
 // ───────── тесты формулы выстрела (влиты после KDR-82) ─────────

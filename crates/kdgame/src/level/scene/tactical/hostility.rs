@@ -2,74 +2,6 @@
 
 use crate::level::scene::*;
 
-/// «враждебен ли `other` субъекту» по `alignment.txt` — свободная половина
-/// [`GameScene::hostile_between`], чтобы выстрельные свободные функции ниже могли звать её с
-/// кусками сцены, пока тела заимствованы.
-pub(in crate::level::scene) fn hostile_between_in(
-    entities: &registry::Registry<Body>,
-    alignment: &alignment::Alignment,
-    subject: usize,
-    other: usize,
-) -> bool {
-    let (Some(subject_body), Some(other_body)) = (
-        GameScene::body_of(entities, subject),
-        GameScene::body_of(entities, other),
-    ) else {
-        return false;
-    };
-    // Порт-гарда KDR-144 «давить врагов»: мёртвое тело никому не враг. У `sub_5767A0`
-    // этой проверки НЕТ — она нужна порту для ходоков; слушателям СМЕРТИ (п.31 аудита,
-    // `sub_5832E0` спрашивает враждебность УМИРАЮЩЕЙ жертвы в момент оповещения `3`,
-    // когда ОЗ уже ноль) служит [`hostile_factions_in`] без гейта.
-    if subject_body.is_gone() || other_body.is_gone() {
-        return false;
-    }
-    hostile_factions_in(entities, alignment, subject, other)
-}
-
-/// **п.31 аудита (§A8)**: ядро парного вопроса `sub_5767A0` БЕЗ гейта «жив» — фракции
-/// и таблица отношений, как у оригинала: оповещение `3` шины игры уходит, когда жертва
-/// уже при нулевых ОЗ, и «враг ли она мне» от этого не меняется.
-pub(in crate::level::scene) fn hostile_factions_in(
-    entities: &registry::Registry<Body>,
-    alignment: &alignment::Alignment,
-    subject: usize,
-    other: usize,
-) -> bool {
-    // «давить врагов»: сторона — из СЛОВА записи (`sub_516670`), не из строки
-    // расстановки. Носитель принимает сторону севшего СЛОВОМ (`sub_515A30`/`sub_518F80`), строка
-    // остаётся «none» — и машина со словом «игрок» не считалась враждебной никому. Четвёртый
-    // читатель того же второго хозяина (после `try_select`, `cursor_target`,
-    // `hidden_movement_candidate`).
-    let key = |number: usize| -> Option<String> {
-        let entry = entities.entry(number)?;
-        let placement = entry.payload().placement();
-        match entry.word().team() {
-            registry::TEAM_PLAYER_SQUAD => Some(alignment::PLAYER_FACTION.to_owned()),
-            registry::TEAM_ENEMY | registry::TEAM_CIVILIAN => {
-                (!placement.subteam.is_empty()).then(|| placement.subteam.clone())
-            }
-            _ => None,
-        }
-    };
-    let (Some(subject_key), Some(other_key)) = (key(subject), key(other)) else {
-        return false;
-    };
-    if alignment.is_enemy(&subject_key, &other_key) {
-        return true;
-    }
-    // Фракции-движок: вторая половина парного запроса `sub_5767A0` — рантайм-контейнеры
-    // `EnemyDetector` (`sub_575330`, `this+68`/`this+80`): «убитый член фракции → вся
-    // фракция враг». Кампания — thread-local, сцене для ответа не нужна, поэтому свободная
-    // функция читает её напрямую; без кампании (юнит-стенд) ответа нет — ровно прежний ответ.
-    crate::logic::campaign::peek(|campaign| {
-        campaign
-            .enemy_detector()
-            .is_enemy_pair(&subject_key, &other_key)
-    })
-    .unwrap_or(false)
-}
-
 impl GameScene {
     /// `sub_576A80` -- **is this placement an enemy of the PLAYER'S FACTION**, the one question
     /// combat mode is built out of. Reported by `docs/audit/recon-combat-mode-k1-k3.md` §2.2,
@@ -406,4 +338,72 @@ impl GameScene {
             self.pending_stance_pools.push((index, pools));
         }
     }
+}
+
+/// «враждебен ли `other` субъекту» по `alignment.txt` — свободная половина
+/// [`GameScene::hostile_between`], чтобы выстрельные свободные функции ниже могли звать её с
+/// кусками сцены, пока тела заимствованы.
+pub(in crate::level::scene) fn hostile_between_in(
+    entities: &registry::Registry<Body>,
+    alignment: &alignment::Alignment,
+    subject: usize,
+    other: usize,
+) -> bool {
+    let (Some(subject_body), Some(other_body)) = (
+        GameScene::body_of(entities, subject),
+        GameScene::body_of(entities, other),
+    ) else {
+        return false;
+    };
+    // Порт-гарда KDR-144 «давить врагов»: мёртвое тело никому не враг. У `sub_5767A0`
+    // этой проверки НЕТ — она нужна порту для ходоков; слушателям СМЕРТИ (п.31 аудита,
+    // `sub_5832E0` спрашивает враждебность УМИРАЮЩЕЙ жертвы в момент оповещения `3`,
+    // когда ОЗ уже ноль) служит [`hostile_factions_in`] без гейта.
+    if subject_body.is_gone() || other_body.is_gone() {
+        return false;
+    }
+    hostile_factions_in(entities, alignment, subject, other)
+}
+
+/// **п.31 аудита (§A8)**: ядро парного вопроса `sub_5767A0` БЕЗ гейта «жив» — фракции
+/// и таблица отношений, как у оригинала: оповещение `3` шины игры уходит, когда жертва
+/// уже при нулевых ОЗ, и «враг ли она мне» от этого не меняется.
+pub(in crate::level::scene) fn hostile_factions_in(
+    entities: &registry::Registry<Body>,
+    alignment: &alignment::Alignment,
+    subject: usize,
+    other: usize,
+) -> bool {
+    // «давить врагов»: сторона — из СЛОВА записи (`sub_516670`), не из строки
+    // расстановки. Носитель принимает сторону севшего СЛОВОМ (`sub_515A30`/`sub_518F80`), строка
+    // остаётся «none» — и машина со словом «игрок» не считалась враждебной никому. Четвёртый
+    // читатель того же второго хозяина (после `try_select`, `cursor_target`,
+    // `hidden_movement_candidate`).
+    let key = |number: usize| -> Option<String> {
+        let entry = entities.entry(number)?;
+        let placement = entry.payload().placement();
+        match entry.word().team() {
+            registry::TEAM_PLAYER_SQUAD => Some(alignment::PLAYER_FACTION.to_owned()),
+            registry::TEAM_ENEMY | registry::TEAM_CIVILIAN => {
+                (!placement.subteam.is_empty()).then(|| placement.subteam.clone())
+            }
+            _ => None,
+        }
+    };
+    let (Some(subject_key), Some(other_key)) = (key(subject), key(other)) else {
+        return false;
+    };
+    if alignment.is_enemy(&subject_key, &other_key) {
+        return true;
+    }
+    // Фракции-движок: вторая половина парного запроса `sub_5767A0` — рантайм-контейнеры
+    // `EnemyDetector` (`sub_575330`, `this+68`/`this+80`): «убитый член фракции → вся
+    // фракция враг». Кампания — thread-local, сцене для ответа не нужна, поэтому свободная
+    // функция читает её напрямую; без кампании (юнит-стенд) ответа нет — ровно прежний ответ.
+    crate::logic::campaign::peek(|campaign| {
+        campaign
+            .enemy_detector()
+            .is_enemy_pair(&subject_key, &other_key)
+    })
+    .unwrap_or(false)
 }

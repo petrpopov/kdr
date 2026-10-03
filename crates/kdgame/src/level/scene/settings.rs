@@ -2,45 +2,6 @@
 
 use crate::level::scene::*;
 
-/// The settings a running level watches for CHANGES, ≙ the five values whose consumers exist in
-/// this port (`GameScene::refresh_live_settings`).
-///
-/// This is not "the config" — it is the last value each of these five keys was OBSERVED to hold in
-/// the registry. The scene's own fields are what the level runs on, and they are written only when
-/// the observed value moves, which is what keeps a test's pinned override
-/// ([`GameScene::set_gamma`], [`GameScene::debug_set_hidden_movement`]) from being clobbered a
-/// frame later.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::level::scene) struct LiveSettings {
-    pub(in crate::level::scene) gamma: f32,
-    pub(in crate::level::scene) checkboxes: u32,
-    pub(in crate::level::scene) anispeed: f32,
-    pub(in crate::level::scene) marks_path: bool,
-    pub(in crate::level::scene) marks_wave_front: bool,
-    /// ⚡ `system.input.sensitivity` — an immediate record like gamma (`sub_4AD680`), so a drag of
-    /// its slider must reach the running level, not the next launch.
-    pub(in crate::level::scene) sensitivity: f32,
-}
-
-impl LiveSettings {
-    /// What the five keys say RIGHT NOW: four off the settings registry (≙ `dword_70D90C`) and
-    /// gamma off the engine cell (≙ `dword_6F3640`), because gamma's slider setter pokes the engine
-    /// without writing the registry at all — see [`crate::core::config::set_engine_gamma`].
-    pub(in crate::level::scene) fn observed() -> Self {
-        let config = crate::core::config::registry()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        Self {
-            gamma: crate::core::config::engine_gamma(),
-            checkboxes: hidden_movement::checkboxes(|key| config.flag(key)),
-            anispeed: config.float("game.anispeed"),
-            marks_path: config.flag("game.mark_path"),
-            marks_wave_front: config.flag("game.mark_wave_front"),
-            sensitivity: config.float("system.input.sensitivity"),
-        }
-    }
-}
-
 impl GameScene {
     /// The current level animation clock, in seconds. See [`Self::set_clock_seconds`].
     #[must_use]
@@ -232,5 +193,44 @@ impl GameScene {
     /// does not want one line per selection (`Self::selection_diagnostics`'s own doc).
     pub fn set_selection_diagnostics(&mut self, enabled: bool) {
         self.selection_diagnostics = enabled;
+    }
+}
+
+/// The settings a running level watches for CHANGES, ≙ the five values whose consumers exist in
+/// this port (`GameScene::refresh_live_settings`).
+///
+/// This is not "the config" — it is the last value each of these five keys was OBSERVED to hold in
+/// the registry. The scene's own fields are what the level runs on, and they are written only when
+/// the observed value moves, which is what keeps a test's pinned override
+/// ([`GameScene::set_gamma`], [`GameScene::debug_set_hidden_movement`]) from being clobbered a
+/// frame later.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::level::scene) struct LiveSettings {
+    pub(in crate::level::scene) gamma: f32,
+    pub(in crate::level::scene) checkboxes: u32,
+    pub(in crate::level::scene) anispeed: f32,
+    pub(in crate::level::scene) marks_path: bool,
+    pub(in crate::level::scene) marks_wave_front: bool,
+    /// ⚡ `system.input.sensitivity` — an immediate record like gamma (`sub_4AD680`), so a drag of
+    /// its slider must reach the running level, not the next launch.
+    pub(in crate::level::scene) sensitivity: f32,
+}
+
+impl LiveSettings {
+    /// What the five keys say RIGHT NOW: four off the settings registry (≙ `dword_70D90C`) and
+    /// gamma off the engine cell (≙ `dword_6F3640`), because gamma's slider setter pokes the engine
+    /// without writing the registry at all — see [`crate::core::config::set_engine_gamma`].
+    pub(in crate::level::scene) fn observed() -> Self {
+        let config = crate::core::config::registry()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        Self {
+            gamma: crate::core::config::engine_gamma(),
+            checkboxes: hidden_movement::checkboxes(|key| config.flag(key)),
+            anispeed: config.float("game.anispeed"),
+            marks_path: config.flag("game.mark_path"),
+            marks_wave_front: config.flag("game.mark_wave_front"),
+            sensitivity: config.float("system.input.sensitivity"),
+        }
     }
 }

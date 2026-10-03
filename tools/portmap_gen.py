@@ -130,6 +130,17 @@ def test_spans(lines):
     spans, i, n = [], 0, len(lines)
     while i < n:
         if re.match(r"\s*#\[cfg\(test\)\]", lines[i]):
+            # `#[cfg(test)] mod tests;` / `#[cfg(test)] use ...;` -- the gated item is
+            # one `;`-terminated statement (tests live in a sibling file), not a block.
+            k = i + 1
+            while k < n and re.match(r"\s*#\[", lines[k]):
+                k += 1
+            if k < n and re.match(
+                    r"\s*(?:pub(?:\([^)]*\))?\s+)?(?:mod\s+\w+|use\s[^{]*)\s*;?\s*$", lines[k]) \
+                    and lines[k].rstrip().endswith(";"):
+                spans.append((i, k))
+                i = k + 1
+                continue
             j, depth, started = i, 0, False
             while j < n:
                 depth += lines[j].count("{") - lines[j].count("}")
@@ -144,12 +155,24 @@ def test_spans(lines):
     return spans
 
 
-def rust_files(root):
+def rust_files(root, skip_test_dirs=False):
+    """Every `.rs` under `root`.  With `skip_test_dirs`, a directory named `tests` is
+    not entered: a module split into a directory keeps its unit tests in `<mod>/tests/`
+    (declared `#[cfg(test)] mod tests;`), and those files are test code as a whole."""
+    skip = ("target", ".git") + (("tests",) if skip_test_dirs else ())
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in ("target", ".git")]
+        dirnames[:] = [d for d in dirnames if d not in skip]
         for fn in sorted(filenames):
             if fn.endswith(".rs"):
                 yield os.path.join(dirpath, fn)
+
+
+def src_test_files(src):
+    """The `.rs` files that sit under a `tests/` directory inside `src` (unit tests)."""
+    skipped = set(rust_files(src, skip_test_dirs=True))
+    for path in rust_files(src):
+        if path not in skipped:
+            yield path
 
 
 def prod_text(path):
@@ -206,7 +229,7 @@ def logic_reachability(repo=REPO, crate="kdgame"):
     owner = {os.path.abspath(p): m for m, ps in mod_files.items() for p in ps}
 
     bodies, frontier = {}, []
-    for path in rust_files(src):
+    for path in rust_files(src, skip_test_dirs=True):
         rel = os.path.relpath(path, repo)
         body = prod_text(path)
         m = owner.get(os.path.abspath(path))
@@ -376,7 +399,7 @@ def main():
     unwired_set = {m for m, _ in unwired}
 
     # ---- identifier sets, per file, of production (non-test) code ----------
-    files = list(rust_files(src))
+    files = list(rust_files(src, skip_test_dirs=True))
     prod_idents = {}
     for path in files:
         prod_idents[path] = set(_IDENT.findall(prod_text(path)))
@@ -388,6 +411,9 @@ def main():
             lines = fh.readlines()
         for a, b in test_spans(lines):
             test_idents |= set(_IDENT.findall(strip_comments("".join(lines[a:b + 1]))))
+    for path in src_test_files(src):
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            test_idents |= set(_IDENT.findall(strip_comments(fh.read())))
     gold_idents = set()
     gold_stems = sorted(f[:-4] for f in os.listdir(gold_dir)) if os.path.isdir(gold_dir) else []
     if os.path.isdir(tests_dir):

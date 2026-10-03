@@ -2,105 +2,6 @@
 
 use crate::level::scene::*;
 
-/// How many message lines the pane SHOWS fully drawn — the
-/// VISIBLE window [`Self::hud_state`] feeds the HUD textbox. NOT the model's limit:
-/// `GameScene::messages` keeps the whole accumulated history (the original's textbox stores every
-/// line and scrolls; `sub_56E350` appends and nothing drains).
-///
-/// Measured, not guessed. `MessageWindow.txt`'s own `message_box` is
-/// `270,240,595,470` — 230 px tall — and the shipped `smallest.mlf` puts its line height at 14 px
-/// (`u32 @ block+4`, see `crate::model::font`'s parser): `230 / 14 = 16` lines. The old `8` was
-/// half of that, counted before the font had been read.
-pub(in crate::level::scene) const MESSAGE_WINDOW_LINES: usize = 16;
-
-/// The pane's half-open height, in LINES the reader actually sees. The
-/// original's half-step is half the PANE region's pixels (`(480−215)/2 = 132.5`); with the text
-/// starting at `y = 240` that leaves `132.5 − 25 ≈ 107` px of visible text = `⌊107/14⌋ = 7`
-/// lines — one shy of the arithmetic half, because the pane's own frame eats the first 25 px.
-pub(in crate::level::scene) const MESSAGE_WINDOW_HALF_LINES: usize = 7;
-
-/// The pane's visible height in PIXELS, per [`MessageExtent`] — the clip
-/// `Hud::draw` cuts the `MessageWindow` sheet with. `265 = 480 − 215` is the full region; the
-/// half is the original's own `(max − min) · 0.5`, truncated like C does.
-pub(in crate::level::scene) const MESSAGE_WINDOW_FULL_PX: i32 = 265;
-
-pub(in crate::level::scene) const MESSAGE_WINDOW_HALF_PX: i32 = 132;
-
-/// [ДИЗ] how often a cursor RESTING on a `message_scroll_*` arrow repeats
-/// its one-line scroll, in milliseconds. The original's own repeat cadence lives in the event
-/// pump nobody has disassembled; this is the port's number.
-pub(in crate::level::scene) const MESSAGE_ARROW_REPEAT: f32 = 0.15;
-
-/// The drawer's flight speed — `GameScreen::MessageWindow`'s own
-/// `this+100`, `0x4310F5C3` = `144.96f32` pixels per second, read straight out of
-/// `sub_467620`'s `dt * speed` step.
-pub(in crate::level::scene) const MESSAGE_DRAWER_SPEED: f32 = 144.96;
-
-/// How far the message pane is drawn out — the three rest points of
-/// `GameScreen::MessageWindow`'s own `f24` target (`sub_463200` leaves it sunk, `sub_56E350`
-/// raises a sunk pane one half-step, the arrows/`Num ±` walk it half a window at a time with
-/// clamps at both ends). The original's animation (`sub_467620`) is continuous; the port snaps
-/// between the rest points, as it does everywhere else a state picture changes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(in crate::level::scene) enum MessageExtent {
-    /// `f24 == f22`: the pane is sunk below the screen edge. The constructor's own start.
-    #[default]
-    Hidden,
-    /// One half-step up: the pane's default working size, raised by the first posted line.
-    Half,
-    /// `f24 == f21`: the whole `230..630 × 215..480` sheet is on screen.
-    Open,
-}
-
-impl MessageExtent {
-    /// The lines the pane shows at this extent.
-    pub(in crate::level::scene) fn lines(self) -> usize {
-        match self {
-            Self::Hidden => 0,
-            Self::Half => MESSAGE_WINDOW_HALF_LINES,
-            Self::Open => MESSAGE_WINDOW_LINES,
-        }
-    }
-
-    /// The pane's visible height in pixels — the clip the sheet is drawn under.
-    pub(in crate::level::scene) fn pixels(self) -> i32 {
-        match self {
-            Self::Hidden => 0,
-            Self::Half => MESSAGE_WINDOW_HALF_PX,
-            Self::Open => MESSAGE_WINDOW_FULL_PX,
-        }
-    }
-
-    /// One press of the upper arrow / `Num +`: a half-step towards `Open`
-    /// (`sub_464BA0`, `pos − (max−min)·0.5`, clamped to `f21`).
-    pub(in crate::level::scene) fn expand(self) -> Self {
-        match self {
-            Self::Hidden => Self::Half,
-            Self::Half | Self::Open => Self::Open,
-        }
-    }
-
-    /// One press of the lower arrow / `Num −`: a half-step towards `Hidden`
-    /// (`sub_4647A0`, `pos + (max−min)·0.5`, clamped to `f22`).
-    pub(in crate::level::scene) fn collapse(self) -> Self {
-        match self {
-            Self::Open => Self::Half,
-            Self::Half | Self::Hidden => Self::Hidden,
-        }
-    }
-}
-
-/// Which of the pane's own left-hand arrows the cursor is resting on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::level::scene) enum MessageArrow {
-    Up,
-    Down,
-}
-
-/// The face the message pane draws in — the shipped set's small message font, and the one 51 of
-/// the corpus's 74 `text_font` cells name.
-pub(in crate::level::scene) const MESSAGE_FACE: &str = "msg_s";
-
 impl GameScene {
     /// ≙ `sub_56E350`: post a GAME-EVENT line to the message pane.
     ///
@@ -250,3 +151,102 @@ impl GameScene {
         self.post_message(text);
     }
 }
+
+/// How many message lines the pane SHOWS fully drawn — the
+/// VISIBLE window [`Self::hud_state`] feeds the HUD textbox. NOT the model's limit:
+/// `GameScene::messages` keeps the whole accumulated history (the original's textbox stores every
+/// line and scrolls; `sub_56E350` appends and nothing drains).
+///
+/// Measured, not guessed. `MessageWindow.txt`'s own `message_box` is
+/// `270,240,595,470` — 230 px tall — and the shipped `smallest.mlf` puts its line height at 14 px
+/// (`u32 @ block+4`, see `crate::model::font`'s parser): `230 / 14 = 16` lines. The old `8` was
+/// half of that, counted before the font had been read.
+pub(in crate::level::scene) const MESSAGE_WINDOW_LINES: usize = 16;
+
+/// The pane's half-open height, in LINES the reader actually sees. The
+/// original's half-step is half the PANE region's pixels (`(480−215)/2 = 132.5`); with the text
+/// starting at `y = 240` that leaves `132.5 − 25 ≈ 107` px of visible text = `⌊107/14⌋ = 7`
+/// lines — one shy of the arithmetic half, because the pane's own frame eats the first 25 px.
+pub(in crate::level::scene) const MESSAGE_WINDOW_HALF_LINES: usize = 7;
+
+/// The pane's visible height in PIXELS, per [`MessageExtent`] — the clip
+/// `Hud::draw` cuts the `MessageWindow` sheet with. `265 = 480 − 215` is the full region; the
+/// half is the original's own `(max − min) · 0.5`, truncated like C does.
+pub(in crate::level::scene) const MESSAGE_WINDOW_FULL_PX: i32 = 265;
+
+pub(in crate::level::scene) const MESSAGE_WINDOW_HALF_PX: i32 = 132;
+
+/// [ДИЗ] how often a cursor RESTING on a `message_scroll_*` arrow repeats
+/// its one-line scroll, in milliseconds. The original's own repeat cadence lives in the event
+/// pump nobody has disassembled; this is the port's number.
+pub(in crate::level::scene) const MESSAGE_ARROW_REPEAT: f32 = 0.15;
+
+/// The drawer's flight speed — `GameScreen::MessageWindow`'s own
+/// `this+100`, `0x4310F5C3` = `144.96f32` pixels per second, read straight out of
+/// `sub_467620`'s `dt * speed` step.
+pub(in crate::level::scene) const MESSAGE_DRAWER_SPEED: f32 = 144.96;
+
+/// How far the message pane is drawn out — the three rest points of
+/// `GameScreen::MessageWindow`'s own `f24` target (`sub_463200` leaves it sunk, `sub_56E350`
+/// raises a sunk pane one half-step, the arrows/`Num ±` walk it half a window at a time with
+/// clamps at both ends). The original's animation (`sub_467620`) is continuous; the port snaps
+/// between the rest points, as it does everywhere else a state picture changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(in crate::level::scene) enum MessageExtent {
+    /// `f24 == f22`: the pane is sunk below the screen edge. The constructor's own start.
+    #[default]
+    Hidden,
+    /// One half-step up: the pane's default working size, raised by the first posted line.
+    Half,
+    /// `f24 == f21`: the whole `230..630 × 215..480` sheet is on screen.
+    Open,
+}
+
+impl MessageExtent {
+    /// The lines the pane shows at this extent.
+    pub(in crate::level::scene) fn lines(self) -> usize {
+        match self {
+            Self::Hidden => 0,
+            Self::Half => MESSAGE_WINDOW_HALF_LINES,
+            Self::Open => MESSAGE_WINDOW_LINES,
+        }
+    }
+
+    /// The pane's visible height in pixels — the clip the sheet is drawn under.
+    pub(in crate::level::scene) fn pixels(self) -> i32 {
+        match self {
+            Self::Hidden => 0,
+            Self::Half => MESSAGE_WINDOW_HALF_PX,
+            Self::Open => MESSAGE_WINDOW_FULL_PX,
+        }
+    }
+
+    /// One press of the upper arrow / `Num +`: a half-step towards `Open`
+    /// (`sub_464BA0`, `pos − (max−min)·0.5`, clamped to `f21`).
+    pub(in crate::level::scene) fn expand(self) -> Self {
+        match self {
+            Self::Hidden => Self::Half,
+            Self::Half | Self::Open => Self::Open,
+        }
+    }
+
+    /// One press of the lower arrow / `Num −`: a half-step towards `Hidden`
+    /// (`sub_4647A0`, `pos + (max−min)·0.5`, clamped to `f22`).
+    pub(in crate::level::scene) fn collapse(self) -> Self {
+        match self {
+            Self::Open => Self::Half,
+            Self::Half | Self::Hidden => Self::Hidden,
+        }
+    }
+}
+
+/// Which of the pane's own left-hand arrows the cursor is resting on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) enum MessageArrow {
+    Up,
+    Down,
+}
+
+/// The face the message pane draws in — the shipped set's small message font, and the one 51 of
+/// the corpus's 74 `text_font` cells name.
+pub(in crate::level::scene) const MESSAGE_FACE: &str = "msg_s";

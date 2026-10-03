@@ -247,6 +247,144 @@ fn a_sale_sounds_sell_to_trader_and_an_empty_counter_stays_silent() {
     );
 }
 
+/// **Проверка 5 (KDR-113-редакция). Широкие места НЕ сузились — они переехали целиком.**
+///
+/// `sub_5B9540` шаг 2 ходит вторым лучом `sub_51FFD0`, третья маска
+/// `[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`. ⇒ сидящий в технике для этого
+/// вопроса виден, в отличие от самой пули. KDR-113 снял дверь «дойдёт ли пуля» с
+/// [`GameScene::ai_can_fire`] (у фабрики `sub_5B71A0` её нет): «прицелен» у ИИ теперь
+/// отвечает цена+патроны, а вопрос линии в полном объёме — свойство [`Self::r6_line`]
+/// и кандидатов [`Self::line_bodies_for_shot`], которыми живёт отказ на тело внутри
+/// `attack::resolve_pull`.
+///
+/// ⛔ **КРАСНЕЕТ на реализации, где широкую кандидатку сузили до `0x10000`**: пассажир
+/// перестал бы мешать линии — а он обязан быть виден и пешим, и сидящим в носителе.
+#[test]
+fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
+    let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
+        return;
+    };
+    let enemies = r6_enemy_people(&scene);
+    let (shooter, target) = r6_shooting_pair(&scene, &enemies, &enemies).unwrap_or_else(|| {
+        panic!(
+            "СТЕНД НЕ СОБРАЛСЯ: среди {} врагов h_house не нашлось ни одной пары, \
+                     по которой выстрел проходит. Проверять маску не на чем",
+            enemies.len()
+        )
+    });
+    let blocker = enemies
+        .iter()
+        .copied()
+        .find(|&number| number != shooter && number != target)
+        .expect(
+            "СТЕНД НЕ СОБРАЛСЯ: на h_house нет ТРЕТЬЕГО врага, которого можно поставить \
+                 помехой между стрелком и целью",
+        );
+
+    // «Прицелен» у ИИ — цена и патроны; тела и стены в ответ не входят.
+    assert!(
+        scene.ai_can_fire(shooter, target),
+        "ai_can_fire меряет цену и патроны, линию он больше не спрашивает"
+    );
+    r6_block_the_line(&mut scene, shooter, target, blocker);
+    assert!(
+        scene.ai_can_fire(shooter, target),
+        "тело на линии не должно менять ответ ai_can_fire -- у фабрики такого отказа нет"
+    );
+    assert!(
+        !r6_line(&scene, shooter, target).is_clear(),
+        "пеший посреди линии держит вопрос линии закрытым (широкая кандидатка)"
+    );
+
+    assert!(
+        scene.debug_board_carrier(bus, blocker),
+        "посадка не состоялась -- дальше мерили бы не маску"
+    );
+    assert!(
+        !scene.bodies_on_map().any(|(number, _)| number == blocker),
+        "узкая дверь обязана была потерять пассажира -- иначе проверка ниже ничего не значит"
+    );
+    assert!(
+        !r6_line(&scene, shooter, target).is_clear(),
+        "ИИ перестал замечать сидящего в технике: широкую кандидатку сузили до `0x10000`"
+    );
+}
+
+/// **«пуля в стену».** Выстрел сквозь геометрию уровня СТАРТУЕТ — у фабрики
+/// `sub_5B71A0` двери «дойдёт ли пуля» нет, вопрос линии решает полёт (`sub_5BA230` →
+/// `sub_5B9540`): пуля умирает в стене, патрон израсходован, у цели ОЗ нетронуты. Именно
+/// этого не хватало живому багу «Лорис не стреляет, топчется»: прежний гейт отказывал
+/// очередь на геометрии, и патруль складывал ходы в цикл «отход — подойдем поближе».
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `attack::resolve_pull` отвечал
+/// `BlockedByGeometry`, `fire_between` возвращал `false` — выстрела нет вовсе.
+#[test]
+fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
+    let Some(mut scene) = real_h_house() else {
+        return;
+    };
+    // Лорис в тестовой посадке `real_h_house` не сажается (зона `loris1` вне тестового
+    // набора записей), поэтому её роль исполняет настоящий patroller с настоящим стволом,
+    // поставленный на её гекс 2567 — комната с ОДНОЙ дверью ([ДАН Spawn/h_house.txt: loris
+    // ss_p; tests/logic_grid.rs: hex 2567]), игрок — снаружи.
+    let loris = scene
+        .body_numbers()
+        .find(|&n| {
+            scene.body(n).subteam == "police"
+                && scene.body(n).health.is_some()
+                && !scene.body(n).is_vehicle
+        })
+        .expect("h_house seats a police-subteam patroller");
+    let victim = scene
+        .player_squad_people()
+        .map(|(number, _)| number)
+        .next()
+        .expect("на h_house за игрока стоит Хакер");
+    assert!(
+        scene.debug_teleport_body(loris, 2567),
+        "hex 2567 свободен для посадки -- комната Лорис на месте"
+    );
+    // Стенд-самопроверка: между комнатой Лорис и игроком — геометрия уровня.
+    assert!(
+        matches!(
+            r6_line(&scene, loris, victim),
+            shot::LineOfFire::BlockedByGeometry { .. }
+        ),
+        "стенд: между loris и игроком обязана быть стена -- иначе проверять нечего"
+    );
+    assert!(
+        scene.ai_can_fire(loris, victim),
+        "«прицелен» у ИИ измеряет цену и патроны -- стену он не видит"
+    );
+    scene.body_mut(loris).current_mp = Some(100);
+    // Магазин заряжаем швом стенда R6: у посаженного ряды `(~ mac15c …)` счётчик может
+    // быть не заведён, а «патрон израсходован» обязан быть наблюдаемым.
+    assert!(
+        r6_load_magazine(&mut scene, loris, 14),
+        "СТЕНД НЕ СОБРАЛСЯ: стрелку #{loris} не удалось зарядить магазин"
+    );
+    let mag_before = r6_rounds_left(&scene, loris);
+    let hp_before = scene.body(victim).health.as_ref().map(|h| h.current);
+    assert!(
+        scene.debug_fire_between(loris, victim),
+        "выстрел сквозь стену обязан СТАРТОВАТЬ -- фабрика такой двери не имеет"
+    );
+    assert!(scene.debug_shot_playing(), "очередь пуль не завелась");
+    scene.debug_finish_shot();
+    let mag_after = r6_rounds_left(&scene, loris);
+    assert!(
+        mag_after
+            .zip(mag_before)
+            .is_some_and(|(after, before)| after < before),
+        "пуля израсходована: {mag_before:?} -> {mag_after:?}"
+    );
+    assert_eq!(
+        scene.body(victim).health.as_ref().map(|h| h.current),
+        hp_before,
+        "пуля умерла в стене -- у цели ОЗ нетронуты"
+    );
+}
+
 /// **Замер владельца: «Джоб один раз говорит фразу, когда даёшь ему дробовик».**
 ///
 /// Ведётся настоящим кадром игры ([`GpuScene::tick`]), а не вызовом
@@ -347,6 +485,43 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
     );
 }
 
+/// M11-fix, audit `docs/audit/m6-combat.md` F6: the two conversions
+/// [`GameScene::shot_from_rear`] exists for.
+///
+/// The predicate itself is pinned in `logic::facing`'s own tests; what is checked here is that
+/// the SHOT SITE hands it the right things. Each assertion below fails on a different specific
+/// mistake:
+/// * swapping `muzzle`/`aim` (the direction would run target -> shooter, and every face-on shot
+///   would count as a back shot),
+/// * dropping `.to_radians()` (`120` degrees answers "not from behind", `120` RADIANS answers
+///   the opposite -- `cos(120 deg) = -0.5` against `cos(120 rad) = +0.81`),
+/// * dropping the normalization (the last pair: the same geometry answers differently when the
+///   `z * z` term is fed a world-space delta instead of a unit direction).
+#[test]
+fn the_rear_flag_runs_muzzle_to_aim_in_degrees_and_on_a_unit_direction() {
+    // Facing `0` is `logic::facing`'s sentinel: the body looks along -Y.
+    let target = Vec3::new(0.0, 0.0, 0.0);
+    let from_behind = Vec3::new(0.0, 5.0, 0.0);
+    let from_the_front = Vec3::new(0.0, -5.0, 0.0);
+    assert!(GameScene::shot_from_rear(0.0, from_behind, target));
+    assert!(!GameScene::shot_from_rear(0.0, from_the_front, target));
+
+    // Degrees, not radians.
+    assert!(
+        !GameScene::shot_from_rear(120.0, from_behind, target),
+        "at 120 DEGREES the body has turned away from that line; only reading the number as \
+             radians makes this a back shot"
+    );
+
+    // Unit direction, not a world-space delta: the shooter is 5 units behind and 4 units above.
+    let steeply_behind = Vec3::new(0.0, 5.0, 4.0);
+    assert!(
+        GameScene::shot_from_rear(0.0, steeply_behind, target),
+        "normalized this is dot 0.781 against z*z 0.390 -- a back shot; unnormalized it would \
+             be dot 5 against z*z 16 and answer the opposite"
+    );
+}
+
 /// KI-1: `sub_577A20` -- смена отношения ИГРОКА к группе уходит всем сущностям группы
 /// оповещением `0x23` по их собственным шинам; смена между чужими фракциями не шлёт ничего.
 #[test]
@@ -389,6 +564,131 @@ fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
     );
 }
 
+/// `sub_5A44A0` against a real level: a landing shot raises "в меня стреляли" on its target and
+/// on every body within `NEAR_MISS_RADIUS` of the impact, remembers the SHOOTER's cell, and
+/// never touches the shooter itself.
+#[test]
+fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
+    let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
+        return;
+    };
+    // `R4a1`: номер тела — это номер слота реестра, а первый выдаваемый слот — `1`
+    // (`[ДИЗ 0x516EB7: mov eax, 1]`). Прежде здесь стоял `0`.
+    let shooter = 1_usize;
+    let target = scene
+        .bodies()
+        .find(|(_, placement)| {
+            turn::side_of_team(&placement.team) != turn::side_of_team(&scene.body(shooter).team)
+        })
+        .map(|(number, _)| number)
+        .expect("a shipped level has more than one side");
+    let impact = scene.body(target).position;
+    let shooter_hex = scene.body(shooter).hex;
+
+    scene.note_shot_landed(shooter, impact, Some(target));
+
+    assert_eq!(
+        scene.body(target).shot_at_from,
+        Some(shooter_hex),
+        "the target notices whatever the distance, and remembers WHERE the shot came from"
+    );
+    assert_eq!(
+        scene.body(shooter).shot_at_from,
+        None,
+        "`sub_5B5450(owner) != a2` -- a body never reports itself"
+    );
+    for (index, placement) in scene.bodies() {
+        if index == shooter || index == target {
+            continue;
+        }
+        let near = distance3(placement.position, impact) < NEAR_MISS_RADIUS;
+        assert_eq!(
+            placement.shot_at_from.is_some(),
+            near,
+            "body {index} at {:.2} units from the impact",
+            distance3(placement.position, impact)
+        );
+    }
+    // The radius is the engine's, and it is not "everybody": a shipped level is far wider than
+    // five units, so somebody must have been left out.
+    assert!(
+        scene
+            .bodies()
+            .any(|(_, placement)| placement.shot_at_from.is_none()),
+        "a 5.0-unit radius that caught the whole level would not be a radius"
+    );
+}
+
+/// `sub_596A40` against a real level: spotting an enemy tells the ALLIES within `ALERT_RADIUS`
+/// and nobody else -- not the other side, and not the caller.
+#[test]
+fn spotting_an_enemy_reports_it_to_the_allies_within_the_alert_radius() {
+    let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
+        return;
+    };
+    // The body with the most same-side neighbours nearby, so the broadcast has an audience.
+    let side_of = |scene: &GameScene, body: usize| turn::side_of_team(&scene.body(body).team);
+    let speaker = scene
+        .body_numbers()
+        .max_by_key(|&body| {
+            scene
+                .bodies()
+                .filter(|&(index, placement)| {
+                    index != body
+                        && turn::side_of_team(&placement.team) == side_of(&scene, body)
+                        && distance3(placement.position, scene.body(body).position) <= ALERT_RADIUS
+                })
+                .count()
+        })
+        .expect("a shipped level has bodies");
+    let enemy = scene
+        .bodies()
+        .find(|(_, placement)| turn::side_of_team(&placement.team) != side_of(&scene, speaker))
+        .map(|(number, _)| number)
+        .expect("a shipped level has more than one side");
+    let enemy_hex = scene.body(enemy).hex;
+    let origin = scene.body(speaker).position;
+    let speaker_side = side_of(&scene, speaker);
+
+    scene.alert_allies(speaker, enemy, ALERT_RADIUS);
+
+    let mut told = 0_usize;
+    for (index, placement) in scene.bodies() {
+        if index == speaker {
+            assert_eq!(
+                placement.reported_enemy_at, None,
+                "`v10 != a2` -- the caller is skipped"
+            );
+            continue;
+        }
+        let expected = turn::side_of_team(&placement.team) == speaker_side
+            && !placement.is_gone()
+            && distance3(placement.position, origin) <= ALERT_RADIUS;
+        assert_eq!(
+            placement.reported_enemy_at.is_some(),
+            expected,
+            "body {index} at {:.2} units, side {:?}",
+            distance3(placement.position, origin),
+            turn::side_of_team(&placement.team)
+        );
+        if expected {
+            assert_eq!(placement.reported_enemy_at, Some(enemy_hex));
+            told += 1;
+        }
+    }
+    assert!(
+        told > 0,
+        "the broadcast must reach somebody, or it proves nothing"
+    );
+    // And it is a RADIUS, not a side-wide announcement.
+    assert!(
+        scene.bodies().any(|(index, placement)| index != speaker
+            && turn::side_of_team(&placement.team) == speaker_side
+            && placement.reported_enemy_at.is_none()),
+        "a 22.0-unit radius that reached every ally on a shipped level would not be a radius"
+    );
+}
+
 /// Прочерк — штатное значение колонок эффектов, и он обязан молчать так же, как пустая
 /// колонка. Без этой ветки `"-"` стал бы искомым ключом системы.
 #[test]
@@ -400,6 +700,183 @@ fn a_dashed_effect_column_plays_nothing_through_the_scene() {
     scene.play_body_hit_effect("", [10.0, 10.0, 1.0], [11.0, 10.0, 1.0]);
     scene.play_tracer_effect("-", [0.0; 3], [1.0; 3]);
     assert!(scene.debug_effect_systems().is_empty());
+}
+
+#[test]
+fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
+    let Some(mut scene) = real_level("h_sandbox") else {
+        return;
+    };
+    let fighter = squad_body(&scene);
+    let before = scene
+        .body(fighter)
+        .health
+        .expect("у бойца есть пул ОЗ")
+        .current;
+
+    // Регресс обычного пути: без читов пуля отнимает ОЗ по-настоящему.
+    scene.apply_bullet_arrival(0, cheat_bullet(fighter, 1), "");
+    let wounded = scene.body(fighter).health.expect("боец жив").current;
+    assert_eq!(wounded, before - 1, "без читов урон проходит");
+
+    // `Q`: неуязвимость ВКЛ -- урон считается честно, зажим стоит на итоге.
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.frame_size = (800, 600);
+    scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+    assert!(
+        scene.god_teams.contains(squad::PLAYER_TEAM),
+        "нажатие Q обязано взвести дверь sandbox god"
+    );
+    scene.apply_bullet_arrival(0, cheat_bullet(fighter, before), "");
+    let health = scene.body(fighter).health.expect("бог не снимает тело");
+    assert_eq!(health.current, 1, "защищённое тело не падает ниже 1 ОЗ");
+
+    // `Q` ещё раз: выкл -- снова раним до смерти. Смерть СНИМАЕТ тело из списка
+    // (`R4c`), поэтому наблюдаем её снятием записи, а не чтением пула.
+    scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+    assert!(
+        !scene.god_teams.contains(squad::PLAYER_TEAM),
+        "повторное Q обязано снять неуязвимость"
+    );
+    scene.apply_bullet_arrival(0, cheat_bullet(fighter, 1), "");
+    assert!(
+        scene.is_gone(fighter),
+        "после выключения чита смертельная пуля добивает"
+    );
+}
+
+#[test]
+fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
+    let Some(mut scene) = real_level("h_sandbox") else {
+        return;
+    };
+    let fighter = squad_body(&scene);
+    scene.debug_set_body_health(fighter, 3);
+    let enemy = scene
+        .body_numbers()
+        .find(|&number| {
+            scene
+                .try_body(number)
+                .is_some_and(|body| body.team == "enemy" && body.health.is_some())
+        })
+        .expect("h_sandbox сажает сторону enemy");
+    let enemy_before = scene.body(enemy).health.expect("у врага есть ОЗ");
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.frame_size = (800, 600);
+
+    scene.on_event(key_event(KeyCode::KeyA, true), &mut ctx);
+
+    let health = scene.body(fighter).health.expect("пул на месте");
+    assert_eq!(health.current, CHEAT_HP, "A обязана поставить 999");
+    assert_eq!(
+        health.max, CHEAT_HP,
+        "потолок поднимается вместе с запасом: иначе первая же пуля зажимает 999 обратно к родному максимуму (живой лог 05.09: hp 999 -> 20)"
+    );
+    // Запас держится: пуля честно отнимает и НЕ зажимается к родному потолку.
+    scene.apply_bullet_arrival(0, cheat_bullet(fighter, 9), "");
+    let health = scene.body(fighter).health.expect("боец жив");
+    assert_eq!(
+        health.current,
+        CHEAT_HP - 9,
+        "урон виден на фоне запаса, запас не сгорает"
+    );
+    assert_eq!(
+        scene.body(enemy).health.expect("враг жив"),
+        enemy_before,
+        "чужая сторона не тронута"
+    );
+}
+
+#[test]
+fn the_health_cheat_counts_only_living_squad_bodies_with_a_pool() {
+    let Some(mut scene) = real_level("h_sandbox") else {
+        return;
+    };
+    assert_eq!(
+        scene.debug_cheat_squad_health(CHEAT_HP),
+        scene
+            .body_numbers()
+            .filter(|&number| {
+                scene.try_body(number).is_some_and(|body| {
+                    body.team == squad::PLAYER_TEAM
+                        && !body.is_gone()
+                        && body.health.is_some_and(|health| !health.is_dead())
+                })
+            })
+            .count(),
+        "задеты только живые бойцы отряда с пулом здоровья"
+    );
+}
+
+#[test]
+fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
+    let Some(mut scene) = real_level("h_sandbox") else {
+        return;
+    };
+    let fighter = squad_body(&scene);
+    let native = scene
+        .body(fighter)
+        .movement
+        .as_ref()
+        .map(|movement| movement.turn_start_mp)
+        .expect("у бойца есть снимок хода");
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.frame_size = (800, 600);
+
+    scene.on_event(key_event(KeyCode::KeyO, true), &mut ctx);
+    assert_eq!(
+        scene.body(fighter).current_mp,
+        Some(CHEAT_MP),
+        "O ставит 999"
+    );
+
+    // С 999 очками боец РЕАЛЬНО тратит: штатный подбор вещи списывает свою цену из
+    // читового баланса (та же дверь spend_mp, которой идёт ходьба).
+    let victim = scene
+        .body_numbers()
+        .find(|&number| {
+            number != fighter
+                && scene.try_body(number).is_some_and(|body| {
+                    !body.is_gone()
+                        && body
+                            .inventory
+                            .iter_group(crate::logic::death::Group::Everything)
+                            .count()
+                            > 0
+                })
+        })
+        .expect("h_sandbox сажает кого-то с вещами");
+    let where_it_fell = scene.body(victim).position;
+    scene.retire_dead_body(victim, false, None);
+    scene.body_mut(fighter).position = where_it_fell;
+    let outcome = scene.debug_pick_up_from_ground(fighter);
+    let PickUp::Taken { cost, .. } = outcome else {
+        panic!("вещь под ногами обязана подняться, а не дать {outcome:?}");
+    };
+    assert!(
+        (1..CHEAT_MP).contains(&cost),
+        "цена подъёма -- разумное число очков, а не {cost}"
+    );
+    assert_eq!(
+        scene.body(fighter).current_mp,
+        Some(CHEAT_MP - cost),
+        "ход живёт с 999 очками: цена списана честно"
+    );
+
+    // «На ход»: начало хода стороны переписывает баланс родным снимком.
+    scene.begin_side_turn(turn::Side::Player);
+    assert_eq!(
+        scene.body(fighter).current_mp,
+        Some(native),
+        "следующий ход восстанавливается по-родному, а не оставляет 999"
+    );
+    assert_ne!(native, CHEAT_MP, "родной запас хода не равен читовому");
 }
 
 #[test]
@@ -508,6 +985,77 @@ fn the_items_key_creates_a_template_when_the_file_is_absent() {
     scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
     assert_eq!(backpack_count(&scene), before);
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn the_cheat_keys_are_dead_while_a_screen_is_open() {
+    let Some(mut scene) = real_level("h_sandbox") else {
+        return;
+    };
+    let fighter = squad_body(&scene);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.frame_size = (800, 600);
+    scene.debug_set_body_health(fighter, 3);
+    let health_before = scene.body(fighter).health;
+    let mp_before = scene.body(fighter).current_mp;
+
+    scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
+    assert_eq!(
+        scene.screens.current().screen_name(),
+        Some("InventoryScreen"),
+        "инвентарь открыт"
+    );
+    for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO, KeyCode::KeyD] {
+        scene.on_event(key_event(code, true), &mut ctx);
+    }
+    assert!(
+        scene.god_teams.is_empty(),
+        "под открытым экраном Q не взводит бога"
+    );
+    assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
+    assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
+
+    // Первый Esc закрывает экран, и только после этого мир слышит читы.
+    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert_eq!(scene.screens.current().screen_name(), None);
+    scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+    assert!(scene.god_teams.contains(squad::PLAYER_TEAM));
+}
+
+#[test]
+fn the_cheat_keys_are_dead_while_the_journal_is_open() {
+    let Some(mut scene) = real_level("h_sandbox") else {
+        return;
+    };
+    let fighter = squad_body(&scene);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.frame_size = (800, 600);
+    scene.debug_set_body_health(fighter, 3);
+    let health_before = scene.body(fighter).health;
+    let mp_before = scene.body(fighter).current_mp;
+
+    scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+    assert_eq!(
+        scene.screens.current().screen_name(),
+        Some("JournalScreen"),
+        "журнал открыт"
+    );
+    for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO, KeyCode::KeyD] {
+        scene.on_event(key_event(code, true), &mut ctx);
+    }
+    assert!(scene.god_teams.is_empty(), "под журналом Q не взводит бога");
+    assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
+    assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
+
+    // Esc закрывает журнал, и только после этого мир слышит читы.
+    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert_eq!(scene.screens.current().screen_name(), None);
+    scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+    assert!(scene.god_teams.contains(squad::PLAYER_TEAM));
 }
 
 /// Полка окна банкомата обязана РИСОВАТЬ деньги и отдавать их КЛИКОМ по полке —

@@ -2,57 +2,6 @@
 
 use crate::level::scene::*;
 
-/// M8 блок 3: чем кончилась попытка подобрать предмет с земли
-/// ([`GameScene::pick_up_from_ground`]).
-///
-/// [`PickUp::Refused`] несёт КОД оригинала и его ключ `str_res` — то, что `sub_5B27D0` показал
-/// бы игроку строкой; без этого «не подобралось» было бы неотличимо от «нечего подбирать».
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PickUp {
-    /// Под ногами ничего нет, ход не тот, или предмет некуда положить.
-    Nothing,
-    /// `sub_527F80` отказал.
-    Refused {
-        refusal: crate::logic::slots::Refusal,
-        key: &'static str,
-    },
-    /// Предмет перешёл в рюкзак за `cost` очков хода.
-    Taken { slot: usize, cost: i32 },
-}
-
-/// Чем кончилась разрядка ([`GameScene::unload_selected_weapon`]; оригинальная операция
-/// и её адрес — спека KDR-88 §88.2 и отчёт разведки §2) — журнал, ушедший на курсор
-/// drag&drop.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeaponUnload {
-    /// Слот инвентаря, где лежал ствол (группа рук).
-    pub weapon_slot: usize,
-    /// Патрон вынутого журнала (`sys_name` из `ammunition.txt`).
-    pub ammo: String,
-    /// Сколько патронов было в журнале.
-    pub rounds: i32,
-}
-
-/// Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик
-/// ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`), и что пишет вторую строку
-/// подсказки курсора ([`GameScene::cursor_hint_lines`], `sub_5658F0`'s hint slot). Один вопрос —
-/// один ответ, никаких вторых копий гейтов.
-pub(in crate::level::scene) enum TreatmentVerdict {
-    /// Лечить можно: слот аптечки, её эффект, заряд и цена МП активации.
-    Dose {
-        slot: usize,
-        effect: i32,
-        charge: i32,
-        price: i32,
-    },
-    /// Аптечки нет вовсе — или её строку/эффект/заряд достать не удалось. Клик молчит,
-    /// и подсказка молчит: своей строки отказа у этого случая в образе не читано.
-    NoMedikit,
-    /// В бою МП меньше цены активации — отказ `aiu_no_mps_for_treat` ДО списания заряда
-    /// (`sub_537F40`).
-    OutOfMovePoints,
-}
-
 impl GameScene {
     /// Единая проверка лечения — те же шаги, тем же порядком, что у
     /// [`Self::use_medikit`] (⟲ `sub_569350` → `sub_52E540`): АКТИВНАЯ аптечка
@@ -542,4 +491,55 @@ impl GameScene {
         );
         PickUp::Taken { slot, cost }
     }
+}
+
+/// M8 блок 3: чем кончилась попытка подобрать предмет с земли
+/// ([`GameScene::pick_up_from_ground`]).
+///
+/// [`PickUp::Refused`] несёт КОД оригинала и его ключ `str_res` — то, что `sub_5B27D0` показал
+/// бы игроку строкой; без этого «не подобралось» было бы неотличимо от «нечего подбирать».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickUp {
+    /// Под ногами ничего нет, ход не тот, или предмет некуда положить.
+    Nothing,
+    /// `sub_527F80` отказал.
+    Refused {
+        refusal: crate::logic::slots::Refusal,
+        key: &'static str,
+    },
+    /// Предмет перешёл в рюкзак за `cost` очков хода.
+    Taken { slot: usize, cost: i32 },
+}
+
+/// Чем кончилась разрядка ([`GameScene::unload_selected_weapon`]; оригинальная операция
+/// и её адрес — спека KDR-88 §88.2 и отчёт разведки §2) — журнал, ушедший на курсор
+/// drag&drop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeaponUnload {
+    /// Слот инвентаря, где лежал ствол (группа рук).
+    pub weapon_slot: usize,
+    /// Патрон вынутого журнала (`sys_name` из `ammunition.txt`).
+    pub ammo: String,
+    /// Сколько патронов было в журнале.
+    pub rounds: i32,
+}
+
+/// Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик
+/// ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`), и что пишет вторую строку
+/// подсказки курсора ([`GameScene::cursor_hint_lines`], `sub_5658F0`'s hint slot). Один вопрос —
+/// один ответ, никаких вторых копий гейтов.
+pub(in crate::level::scene) enum TreatmentVerdict {
+    /// Лечить можно: слот аптечки, её эффект, заряд и цена МП активации.
+    Dose {
+        slot: usize,
+        effect: i32,
+        charge: i32,
+        price: i32,
+    },
+    /// Аптечки нет вовсе — или её строку/эффект/заряд достать не удалось. Клик молчит,
+    /// и подсказка молчит: своей строки отказа у этого случая в образе не читано.
+    NoMedikit,
+    /// В бою МП меньше цены активации — отказ `aiu_no_mps_for_treat` ДО списания заряда
+    /// (`sub_537F40`).
+    OutOfMovePoints,
 }

@@ -2,17 +2,6 @@
 
 use crate::level::scene::*;
 
-/// Отложенный ВЗЛОМ: кто к кому идёт, чтобы взломать. Тот же приём, что [`PendingUse`], и по той
-/// же причине — у оригинала подход к цели общий для всех менеджеров действий (`sub_56AE20`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::level::scene) struct PendingHack {
-    pub(in crate::level::scene) actor: usize,
-    pub(in crate::level::scene) target: usize,
-    /// Клетка, записанная волной рядом с целью ([`crate::logic::path::Blocker::from`]). Взлом
-    /// состоится, только если боец дошёл именно до неё.
-    pub(in crate::level::scene) goal_hex: usize,
-}
-
 impl GameScene {
     /// M8 block 8: `sub_56B700` -- toggle the sticky hack mode (`GameForm+40` bit 2), the `H` key.
     ///
@@ -377,4 +366,15 @@ impl GameScene {
         });
         field.accessible(target_index as u32, budget, !self.combat_mode)
     }
+}
+
+/// Отложенный ВЗЛОМ: кто к кому идёт, чтобы взломать. Тот же приём, что [`PendingUse`], и по той
+/// же причине — у оригинала подход к цели общий для всех менеджеров действий (`sub_56AE20`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) struct PendingHack {
+    pub(in crate::level::scene) actor: usize,
+    pub(in crate::level::scene) target: usize,
+    /// Клетка, записанная волной рядом с целью ([`crate::logic::path::Blocker::from`]). Взлом
+    /// состоится, только если боец дошёл именно до неё.
+    pub(in crate::level::scene) goal_hex: usize,
 }

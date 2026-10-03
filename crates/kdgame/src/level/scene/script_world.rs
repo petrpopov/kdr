@@ -2,6 +2,301 @@
 
 use crate::level::scene::*;
 
+/// Хелперы и порт-онли швы bring-тракта методы [`GameScene`] (не [`ScriptWorld`]),
+/// потому что их зовут только сцена и приёмка.
+impl GameScene {
+    /// `spawnz(X)` — ≙ spawner slot 12 `sub_54B490`, the entry `PoL::SpawnAct::execute`
+    /// (`sub_630730`) calls and the only caller it has in the whole binary. Answers how many bodies
+    /// were put on the map.
+    ///
+    /// Every row of all three sections whose `phase` cell is EMPTY and whose `sys_id` equals `sys_id`
+    /// is seated, with the `quantity` the table states — see
+    /// [`crate::logic::spawn_runtime::spawn_by_sys_id`] for both filters and for why no difficulty
+    /// scale and no "killed earlier" veto apply here. `[ДАН]` `h_house` carries `specops` TWICE, so
+    /// `spawnz(specops)` puts SEVEN bodies down in one call.
+    ///
+    /// # What a body has to become before it exists
+    ///
+    /// A `PlacedCharacter` is not yet a body of this port: it needs a
+    /// [`PopulationPlacement`] (every stat, pocket and pool read off `people.txt`/`tech.txt`), a
+    /// drawn [`PlacedCharacterInstance`] with its skin and clips, its stance clip pools, and its
+    /// portrait if it is the player's. All of that is [`load_population`]'s work, done against tables
+    /// that do not outlive it — so rather than a second, divergent copy of that loop, the whole
+    /// function is run again for this one pass ([`ScriptedSpawn`]) and its output APPENDED.
+    ///
+    /// `R4a1`: новые тела не «дописываются в хвост», а получают номера от РЕЕСТРА — первые
+    /// свободные, начиная с единицы (`[ДИЗ 0x516EB7..0x516ECC]`). Номер, освобождённый `disappear`
+    /// этой же сцены, выдаётся заново; прежнего смещения на длину списка здесь больше нет. Номера
+    /// уже стоящих тел при этом не двигаются: слот занят — значит занят.
+    ///
+    /// Новые рисуемые фигуры по-прежнему смещаются на длину списка, в который они попадают:
+    /// `PreparedLevel::characters` — это отдельная нумерация, и перевод в неё делает
+    /// [`Self::drawn_body`].
+    ///
+    /// Dropping [`Self::gpu`] is what puts them on screen: the next [`GpuScene::render`] rebuilds
+    /// the GPU level from the edited [`Self::prepared`]. One rebuild per frame at most, however many
+    /// verbs ran on it.
+    pub(in crate::level::scene) fn script_spawn(&mut self, sys_id: &str) -> usize {
+        let Some(grid) = self.grid.as_ref() else {
+            eprintln!(
+                "kdr level {}: spawnz({sys_id}) -- no grid, nothing can be seated",
+                self.level_name
+            );
+            return 0;
+        };
+        let occupied = self.live_occupancy(grid);
+        // Номера корпусов техники ДО спавна — чтобы после `seat_bodies` опознать
+        // ИМЕННО новый корпус для подбора ждущего экипажа исчезнувшего носителя.
+        let vehicles_before: Vec<usize> = self
+            .entities
+            .walk(
+                registry::KIND_VEHICLE,
+                registry::ANY_TEAM,
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .collect();
+        // Жребий берётся из ТОГО ЖЕ генератора, что и всё остальное — у движка он
+        // один на процесс (`dword_702B40`/`dword_702B44`, `crate::logic::rng`), и отдельного
+        // «зерна на проход» у скриптовой расстановки не существует. Прежняя запись выводила зерно
+        // из имени уровня и числа уже стоящих тел; это была выдумка порта, заведённая, пока
+        // считалось, что поток обязан быть воспроизводимым.
+        let level_name = self.level_name.clone();
+        let assets = Rc::clone(&self.assets);
+        let system_config = self.system_config.clone();
+        let mut rng = self.rng;
+        let mut diagnostics = BTreeSet::new();
+        let population = load_population(
+            &assets,
+            &level_name,
+            grid,
+            // Unused on this path: `spawn_by_sys_id` hands the seating loop the literal `-1`
+            // itself, never the campaign phase.
+            0,
+            None,
+            None,
+            &system_config,
+            Some(ScriptedSpawn { sys_id, occupied }),
+            &mut rng,
+            &mut diagnostics,
+            // `R8`: `incoming` здесь `None`, тела отряда не читаются — реестр передаётся ради
+            // единой подписи.
+            &self.entities,
+            // На этом пути пятого правила в списке нет (`spawnz`), счётчики не
+            // читаются и не пишутся — синглтон передаётся ради единой подписи.
+            &mut crate::logic::kills::Kills::new(),
+            // U7: на скриптовом проходе полосы нет (бар разрушен вместе с конструктором
+            // кадра), счёт не важен — оба аргумента ради единой подписи.
+            0,
+            &mut ignore_load_progress,
+        );
+        self.rng = rng;
+        for diagnostic in diagnostics {
+            eprintln!("kdr level {level_name}: spawnz({sys_id}): {diagnostic}");
+        }
+        let placed = population.placements.len();
+        if placed == 0 {
+            // Not an error, and the original reports none: a `sys_id` this map's table does not
+            // carry — or carries only with a phase cell — places nothing (recon 09 §4.3).
+            eprintln!("kdr level {level_name}: spawnz({sys_id}) -- 0 bodies");
+            return 0;
+        }
+        // The same two offsets the level load applies for the same two reasons -- see the
+        // `kind_offset`/`character_offset` block in `load_from_bytes_with_trace_and_phase_and_incoming`.
+        let kind_offset = self.prepared.character_kinds.len();
+        let character_offset = self.prepared.characters.len();
+        let mut placements: Vec<Option<PopulationPlacement>> =
+            population.placements.into_iter().map(Some).collect();
+        if kind_offset > 0 {
+            for placement in placements.iter_mut().flatten() {
+                placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
+            }
+        }
+        // The scripted pass resolved its own kinds from an empty cache, so a model
+        // the level ALREADY knows comes back with a second, freshly appended index. `or_insert`
+        // keeps the one the scene already hands out: both draw the same `.SKIN`, and the older
+        // index is the one every `drawn_prop_kind` on the map was measured against.
+        for (model, kind) in population.prop_kinds {
+            self.prop_kinds.entry(model).or_insert(kind + kind_offset);
+        }
+        match self
+            .prepared
+            .clone()
+            .with_characters(population.kinds, population.characters)
+        {
+            Ok(prepared) => self.prepared = prepared,
+            Err(error) => {
+                // A skin the GPU layer refuses is not a reason to lose the bodies themselves: they
+                // stand, walk and shoot off their own registry entries, and only the picture is
+                // missing. Diagnosed rather than swallowed.
+                eprintln!(
+                    "kdr level {level_name}: spawnz({sys_id}): the placed bodies cannot be drawn: {error}"
+                );
+            }
+        }
+        let pass_drawn: Vec<Option<usize>> = population
+            .drawn
+            .into_iter()
+            .map(|slot| slot.map(|index| index + character_offset))
+            .collect();
+        load_portraits(
+            &self.assets,
+            placements.iter().flatten(),
+            &mut self.ui_resources,
+        );
+        // R3: скриптовая расстановка кладёт тела в ТОТ ЖЕ общий список, что и загрузка карты —
+        // у оригинала обе идут через фабрики `EntityBuilder`, а те кончаются регистрацией
+        // (`sub_516E90`).
+        //
+        // `R4a1`: номера ей выдаёт тот же реестр, и выдаёт он ПЕРВЫЕ СВОБОДНЫЕ
+        // (`[ДИЗ 0x516EB7..0x516ECC]`). Прежнего «смещения на длину списка» здесь больше нет и быть
+        // не может: `disappear` этой же сцены освобождает номера, и они переиспользуются — ровно
+        // это и меряет `logic_registry_wiring` на вступительной сцене `h_house`.
+        //
+        // `R4a2`: перекладывать четыре хранилища из сцены и обратно больше не нужно — тело
+        // целиком садится в свою запись одним `add`.
+        let mut pass_stock = population.trader_stock;
+        seat_bodies(
+            &mut self.entities,
+            &population.entities,
+            placements,
+            population.stance_pools,
+            &pass_drawn,
+            &mut pass_stock,
+            // `R8`: скриптовая расстановка не возит отряд — предвыделенных слотов нет, всем
+            // телам достаются освободившиеся номера.
+            &population.preassigned,
+        );
+        // Скриптовый проход разбирает свои виды в СВОЁМ кеше — сцена продлевает им
+        // свой, чтобы смена класса на живой карте не перечитывала разобранное.
+        for (key, pool) in population.clip_caches.pools {
+            self.clip_caches.pools.insert(key, pool);
+        }
+        for (key, clip) in population.clip_caches.clips {
+            self.clip_caches.clips.insert(key, clip);
+        }
+        for (key, species) in population.clip_caches.species {
+            self.clip_caches.species.insert(key, species);
+        }
+        // The bodies are on the map; the picture catches up on the next frame.
+        self.gpu = None;
+        // (живой прогон 09.09 вечер-4): если этим же скриптовым прогоном «уехал»
+        // носитель (`disappear` положил его экипаж в [`Self::respawn_crew`]), первый
+        // заспавненный корпус техники ЗАБИРАЕТ ждущих пассажиров — трамвай телепортируется
+        // `disappear(city_bus_02) & spawnz(city_bus_02a)`, и боец «едет» с ним: фигуры остаются
+        // запаркованными, выделение и HUD не меняются. FIFO: порядок `spawnz`-ов в акте совпадает
+        // с порядком `disappear`-ов.
+        if !self.respawn_crew.is_empty() {
+            let new_hull = self
+                .entities
+                .walk(
+                    registry::KIND_VEHICLE,
+                    registry::ANY_TEAM,
+                    registry::ANY_PLACE,
+                )
+                .map(|(number, _)| number)
+                .find(|number| !vehicles_before.contains(number));
+            if let Some(hull) = new_hull {
+                if let Some(waiting) = self.respawn_crew.first().cloned() {
+                    let boarded = waiting.passengers.len();
+                    let mut missed = Vec::new();
+                    for &passenger in &waiting.passengers {
+                        if self.try_body(passenger).is_some() && self.board_carrier(hull, passenger)
+                        {
+                            continue;
+                        }
+                        missed.push(passenger);
+                    }
+                    if missed.is_empty() {
+                        self.respawn_crew.remove(0);
+                    } else {
+                        self.respawn_crew[0].passengers = missed;
+                    }
+                    eprintln!(
+                        "kdr level {}: respawned hull #{hull} picked up {boarded} waiting \
+                         passenger(s) of a vanished carrier ({} still waiting)",
+                        self.level_name,
+                        self.respawn_crew
+                            .iter()
+                            .map(|crew| crew.passengers.len())
+                            .sum::<usize>()
+                    );
+                }
+            }
+        }
+        eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
+        // Телеметрия headless-прогона: СПАВН по имени скриптовой расстановки.
+        self.note_trace("spawn", None, None, format!("sys={sys_id} placed={placed}"));
+        placed
+    }
+
+    /// Contract §4: the relations the script has set, replayed on top of the `alignment.txt` this
+    /// level has just parsed.
+    ///
+    /// **Тихий resync: строк в ленту не пишет.** Ставит отношения напрямую через
+    /// [`alignment::Alignment::set_relation`], минуя [`Self::set_alignment`], — и тем самым
+    /// минуя слушателя строк `sub_510CB0`. Так и у оригинала: менеджер `sub_576080()` глобален
+    /// и просто ДЕРЖИТ отношение, никакой перезаписи при входе на уровень у него нет, печатать
+    /// нечего.
+    ///
+    /// In the original there is nothing to replay — the faction manager `sub_576080()` is itself a
+    /// global and simply keeps what `sub_577D30` wrote (`recon-script-06` §Q5: «отношения переживают
+    /// уровень»). This port re-reads `Scripts/Logic/alignment.txt` on EVERY level load
+    /// ([`load_population`]), which would forget every `alignment(...)` the campaign ever ran the
+    /// moment the party walks through a door; so the campaign keeps the log
+    /// ([`crate::logic::campaign::Campaign::alignment_overrides`]) and this puts it back, in the
+    /// order it was written.
+    pub(in crate::level::scene) fn replay_alignment_overrides(&mut self) {
+        let overrides =
+            crate::logic::campaign::peek(|campaign| campaign.alignment_overrides().to_vec())
+                .unwrap_or_default();
+        if overrides.is_empty() {
+            return;
+        }
+        for (a, b, relation) in &overrides {
+            self.alignment.set_relation(a, b, *relation);
+        }
+        eprintln!(
+            "kdr level {}: {} script-set faction relation(s) replayed over alignment.txt",
+            self.level_name,
+            overrides.len()
+        );
+    }
+
+    /// Изъять ОДИН экземпляр вида+имени (`sub_628FA0`: первое совпадение — слот освобождается,
+    /// предмет уничтожается). Порядок тел — порядок реестра сущностей оригинала.
+    ///
+    /// **(баг 1):** скан тоже идёт по переносимым слотам
+    /// ([`Inventory::iter_items_outside`]): установленное в гнезде (группа 6) — часть тела,
+    /// Тейкер его не трогает никогда.
+    pub(in crate::level::scene) fn take_thing_from_squad(
+        &mut self,
+        wanted: &crate::logic::carried::Carried,
+    ) -> bool {
+        let numbers = self.body_numbers().collect::<Vec<_>>();
+        for number in numbers {
+            let Some(body) = self.try_body(number) else {
+                continue;
+            };
+            if squad::side_of(&body.team) != TargetSide::Player {
+                continue;
+            }
+            let slot = body
+                .inventory
+                .iter_items_outside(crate::logic::death::Group::Implants)
+                .find(|(_, thing)| crate::logic::bring::carried_matches(thing, wanted))
+                .map(|(slot, _)| slot);
+            let Some(slot) = slot else { continue };
+            if let Some(body) = self.try_body_mut(number) {
+                if body.inventory.take(slot).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
 // C4: the ONE real implementation of the script's view of the world
 
 /// **Task C4.** Until this existed the game handed the campaign
@@ -1505,300 +1800,5 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// **E1** ≙ уборка после возврата из вложенного цикла.
     fn say_finish(&mut self) {
         self.finish_say_window();
-    }
-}
-
-/// Хелперы и порт-онли швы bring-тракта методы [`GameScene`] (не [`ScriptWorld`]),
-/// потому что их зовут только сцена и приёмка.
-impl GameScene {
-    /// `spawnz(X)` — ≙ spawner slot 12 `sub_54B490`, the entry `PoL::SpawnAct::execute`
-    /// (`sub_630730`) calls and the only caller it has in the whole binary. Answers how many bodies
-    /// were put on the map.
-    ///
-    /// Every row of all three sections whose `phase` cell is EMPTY and whose `sys_id` equals `sys_id`
-    /// is seated, with the `quantity` the table states — see
-    /// [`crate::logic::spawn_runtime::spawn_by_sys_id`] for both filters and for why no difficulty
-    /// scale and no "killed earlier" veto apply here. `[ДАН]` `h_house` carries `specops` TWICE, so
-    /// `spawnz(specops)` puts SEVEN bodies down in one call.
-    ///
-    /// # What a body has to become before it exists
-    ///
-    /// A `PlacedCharacter` is not yet a body of this port: it needs a
-    /// [`PopulationPlacement`] (every stat, pocket and pool read off `people.txt`/`tech.txt`), a
-    /// drawn [`PlacedCharacterInstance`] with its skin and clips, its stance clip pools, and its
-    /// portrait if it is the player's. All of that is [`load_population`]'s work, done against tables
-    /// that do not outlive it — so rather than a second, divergent copy of that loop, the whole
-    /// function is run again for this one pass ([`ScriptedSpawn`]) and its output APPENDED.
-    ///
-    /// `R4a1`: новые тела не «дописываются в хвост», а получают номера от РЕЕСТРА — первые
-    /// свободные, начиная с единицы (`[ДИЗ 0x516EB7..0x516ECC]`). Номер, освобождённый `disappear`
-    /// этой же сцены, выдаётся заново; прежнего смещения на длину списка здесь больше нет. Номера
-    /// уже стоящих тел при этом не двигаются: слот занят — значит занят.
-    ///
-    /// Новые рисуемые фигуры по-прежнему смещаются на длину списка, в который они попадают:
-    /// `PreparedLevel::characters` — это отдельная нумерация, и перевод в неё делает
-    /// [`Self::drawn_body`].
-    ///
-    /// Dropping [`Self::gpu`] is what puts them on screen: the next [`GpuScene::render`] rebuilds
-    /// the GPU level from the edited [`Self::prepared`]. One rebuild per frame at most, however many
-    /// verbs ran on it.
-    pub(in crate::level::scene) fn script_spawn(&mut self, sys_id: &str) -> usize {
-        let Some(grid) = self.grid.as_ref() else {
-            eprintln!(
-                "kdr level {}: spawnz({sys_id}) -- no grid, nothing can be seated",
-                self.level_name
-            );
-            return 0;
-        };
-        let occupied = self.live_occupancy(grid);
-        // Номера корпусов техники ДО спавна — чтобы после `seat_bodies` опознать
-        // ИМЕННО новый корпус для подбора ждущего экипажа исчезнувшего носителя.
-        let vehicles_before: Vec<usize> = self
-            .entities
-            .walk(
-                registry::KIND_VEHICLE,
-                registry::ANY_TEAM,
-                registry::ANY_PLACE,
-            )
-            .map(|(number, _)| number)
-            .collect();
-        // Жребий берётся из ТОГО ЖЕ генератора, что и всё остальное — у движка он
-        // один на процесс (`dword_702B40`/`dword_702B44`, `crate::logic::rng`), и отдельного
-        // «зерна на проход» у скриптовой расстановки не существует. Прежняя запись выводила зерно
-        // из имени уровня и числа уже стоящих тел; это была выдумка порта, заведённая, пока
-        // считалось, что поток обязан быть воспроизводимым.
-        let level_name = self.level_name.clone();
-        let assets = Rc::clone(&self.assets);
-        let system_config = self.system_config.clone();
-        let mut rng = self.rng;
-        let mut diagnostics = BTreeSet::new();
-        let population = load_population(
-            &assets,
-            &level_name,
-            grid,
-            // Unused on this path: `spawn_by_sys_id` hands the seating loop the literal `-1`
-            // itself, never the campaign phase.
-            0,
-            None,
-            None,
-            &system_config,
-            Some(ScriptedSpawn { sys_id, occupied }),
-            &mut rng,
-            &mut diagnostics,
-            // `R8`: `incoming` здесь `None`, тела отряда не читаются — реестр передаётся ради
-            // единой подписи.
-            &self.entities,
-            // На этом пути пятого правила в списке нет (`spawnz`), счётчики не
-            // читаются и не пишутся — синглтон передаётся ради единой подписи.
-            &mut crate::logic::kills::Kills::new(),
-            // U7: на скриптовом проходе полосы нет (бар разрушен вместе с конструктором
-            // кадра), счёт не важен — оба аргумента ради единой подписи.
-            0,
-            &mut ignore_load_progress,
-        );
-        self.rng = rng;
-        for diagnostic in diagnostics {
-            eprintln!("kdr level {level_name}: spawnz({sys_id}): {diagnostic}");
-        }
-        let placed = population.placements.len();
-        if placed == 0 {
-            // Not an error, and the original reports none: a `sys_id` this map's table does not
-            // carry — or carries only with a phase cell — places nothing (recon 09 §4.3).
-            eprintln!("kdr level {level_name}: spawnz({sys_id}) -- 0 bodies");
-            return 0;
-        }
-        // The same two offsets the level load applies for the same two reasons -- see the
-        // `kind_offset`/`character_offset` block in `load_from_bytes_with_trace_and_phase_and_incoming`.
-        let kind_offset = self.prepared.character_kinds.len();
-        let character_offset = self.prepared.characters.len();
-        let mut placements: Vec<Option<PopulationPlacement>> =
-            population.placements.into_iter().map(Some).collect();
-        if kind_offset > 0 {
-            for placement in placements.iter_mut().flatten() {
-                placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
-            }
-        }
-        // The scripted pass resolved its own kinds from an empty cache, so a model
-        // the level ALREADY knows comes back with a second, freshly appended index. `or_insert`
-        // keeps the one the scene already hands out: both draw the same `.SKIN`, and the older
-        // index is the one every `drawn_prop_kind` on the map was measured against.
-        for (model, kind) in population.prop_kinds {
-            self.prop_kinds.entry(model).or_insert(kind + kind_offset);
-        }
-        match self
-            .prepared
-            .clone()
-            .with_characters(population.kinds, population.characters)
-        {
-            Ok(prepared) => self.prepared = prepared,
-            Err(error) => {
-                // A skin the GPU layer refuses is not a reason to lose the bodies themselves: they
-                // stand, walk and shoot off their own registry entries, and only the picture is
-                // missing. Diagnosed rather than swallowed.
-                eprintln!(
-                    "kdr level {level_name}: spawnz({sys_id}): the placed bodies cannot be drawn: {error}"
-                );
-            }
-        }
-        let pass_drawn: Vec<Option<usize>> = population
-            .drawn
-            .into_iter()
-            .map(|slot| slot.map(|index| index + character_offset))
-            .collect();
-        load_portraits(
-            &self.assets,
-            placements.iter().flatten(),
-            &mut self.ui_resources,
-        );
-        // R3: скриптовая расстановка кладёт тела в ТОТ ЖЕ общий список, что и загрузка карты —
-        // у оригинала обе идут через фабрики `EntityBuilder`, а те кончаются регистрацией
-        // (`sub_516E90`).
-        //
-        // `R4a1`: номера ей выдаёт тот же реестр, и выдаёт он ПЕРВЫЕ СВОБОДНЫЕ
-        // (`[ДИЗ 0x516EB7..0x516ECC]`). Прежнего «смещения на длину списка» здесь больше нет и быть
-        // не может: `disappear` этой же сцены освобождает номера, и они переиспользуются — ровно
-        // это и меряет `logic_registry_wiring` на вступительной сцене `h_house`.
-        //
-        // `R4a2`: перекладывать четыре хранилища из сцены и обратно больше не нужно — тело
-        // целиком садится в свою запись одним `add`.
-        let mut pass_stock = population.trader_stock;
-        seat_bodies(
-            &mut self.entities,
-            &population.entities,
-            placements,
-            population.stance_pools,
-            &pass_drawn,
-            &mut pass_stock,
-            // `R8`: скриптовая расстановка не возит отряд — предвыделенных слотов нет, всем
-            // телам достаются освободившиеся номера.
-            &population.preassigned,
-        );
-        // Скриптовый проход разбирает свои виды в СВОЁМ кеше — сцена продлевает им
-        // свой, чтобы смена класса на живой карте не перечитывала разобранное.
-        for (key, pool) in population.clip_caches.pools {
-            self.clip_caches.pools.insert(key, pool);
-        }
-        for (key, clip) in population.clip_caches.clips {
-            self.clip_caches.clips.insert(key, clip);
-        }
-        for (key, species) in population.clip_caches.species {
-            self.clip_caches.species.insert(key, species);
-        }
-        // The bodies are on the map; the picture catches up on the next frame.
-        self.gpu = None;
-        // (живой прогон 09.09 вечер-4): если этим же скриптовым прогоном «уехал»
-        // носитель (`disappear` положил его экипаж в [`Self::respawn_crew`]), первый
-        // заспавненный корпус техники ЗАБИРАЕТ ждущих пассажиров — трамвай телепортируется
-        // `disappear(city_bus_02) & spawnz(city_bus_02a)`, и боец «едет» с ним: фигуры остаются
-        // запаркованными, выделение и HUD не меняются. FIFO: порядок `spawnz`-ов в акте совпадает
-        // с порядком `disappear`-ов.
-        if !self.respawn_crew.is_empty() {
-            let new_hull = self
-                .entities
-                .walk(
-                    registry::KIND_VEHICLE,
-                    registry::ANY_TEAM,
-                    registry::ANY_PLACE,
-                )
-                .map(|(number, _)| number)
-                .find(|number| !vehicles_before.contains(number));
-            if let Some(hull) = new_hull {
-                if let Some(waiting) = self.respawn_crew.first().cloned() {
-                    let boarded = waiting.passengers.len();
-                    let mut missed = Vec::new();
-                    for &passenger in &waiting.passengers {
-                        if self.try_body(passenger).is_some() && self.board_carrier(hull, passenger)
-                        {
-                            continue;
-                        }
-                        missed.push(passenger);
-                    }
-                    if missed.is_empty() {
-                        self.respawn_crew.remove(0);
-                    } else {
-                        self.respawn_crew[0].passengers = missed;
-                    }
-                    eprintln!(
-                        "kdr level {}: respawned hull #{hull} picked up {boarded} waiting \
-                         passenger(s) of a vanished carrier ({} still waiting)",
-                        self.level_name,
-                        self.respawn_crew
-                            .iter()
-                            .map(|crew| crew.passengers.len())
-                            .sum::<usize>()
-                    );
-                }
-            }
-        }
-        eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
-        // Телеметрия headless-прогона: СПАВН по имени скриптовой расстановки.
-        self.note_trace("spawn", None, None, format!("sys={sys_id} placed={placed}"));
-        placed
-    }
-
-    /// Contract §4: the relations the script has set, replayed on top of the `alignment.txt` this
-    /// level has just parsed.
-    ///
-    /// **Тихий resync: строк в ленту не пишет.** Ставит отношения напрямую через
-    /// [`alignment::Alignment::set_relation`], минуя [`Self::set_alignment`], — и тем самым
-    /// минуя слушателя строк `sub_510CB0`. Так и у оригинала: менеджер `sub_576080()` глобален
-    /// и просто ДЕРЖИТ отношение, никакой перезаписи при входе на уровень у него нет, печатать
-    /// нечего.
-    ///
-    /// In the original there is nothing to replay — the faction manager `sub_576080()` is itself a
-    /// global and simply keeps what `sub_577D30` wrote (`recon-script-06` §Q5: «отношения переживают
-    /// уровень»). This port re-reads `Scripts/Logic/alignment.txt` on EVERY level load
-    /// ([`load_population`]), which would forget every `alignment(...)` the campaign ever ran the
-    /// moment the party walks through a door; so the campaign keeps the log
-    /// ([`crate::logic::campaign::Campaign::alignment_overrides`]) and this puts it back, in the
-    /// order it was written.
-    pub(in crate::level::scene) fn replay_alignment_overrides(&mut self) {
-        let overrides =
-            crate::logic::campaign::peek(|campaign| campaign.alignment_overrides().to_vec())
-                .unwrap_or_default();
-        if overrides.is_empty() {
-            return;
-        }
-        for (a, b, relation) in &overrides {
-            self.alignment.set_relation(a, b, *relation);
-        }
-        eprintln!(
-            "kdr level {}: {} script-set faction relation(s) replayed over alignment.txt",
-            self.level_name,
-            overrides.len()
-        );
-    }
-
-    /// Изъять ОДИН экземпляр вида+имени (`sub_628FA0`: первое совпадение — слот освобождается,
-    /// предмет уничтожается). Порядок тел — порядок реестра сущностей оригинала.
-    ///
-    /// **(баг 1):** скан тоже идёт по переносимым слотам
-    /// ([`Inventory::iter_items_outside`]): установленное в гнезде (группа 6) — часть тела,
-    /// Тейкер его не трогает никогда.
-    pub(in crate::level::scene) fn take_thing_from_squad(
-        &mut self,
-        wanted: &crate::logic::carried::Carried,
-    ) -> bool {
-        let numbers = self.body_numbers().collect::<Vec<_>>();
-        for number in numbers {
-            let Some(body) = self.try_body(number) else {
-                continue;
-            };
-            if squad::side_of(&body.team) != TargetSide::Player {
-                continue;
-            }
-            let slot = body
-                .inventory
-                .iter_items_outside(crate::logic::death::Group::Implants)
-                .find(|(_, thing)| crate::logic::bring::carried_matches(thing, wanted))
-                .map(|(slot, _)| slot);
-            let Some(slot) = slot else { continue };
-            if let Some(body) = self.try_body_mut(number) {
-                if body.inventory.take(slot).is_some() {
-                    return true;
-                }
-            }
-        }
-        false
     }
 }

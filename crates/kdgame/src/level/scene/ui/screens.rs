@@ -2,64 +2,6 @@
 
 use crate::level::scene::*;
 
-/// The HUD's own table, `Scripts/interface/GameScreen.txt`.
-pub(in crate::level::scene) const HUD_SCREEN: &str = "GameScreen";
-
-/// M8 block 4: the person monitor `sub_461C70` news six of (`this+88 .. this+135`).
-pub(in crate::level::scene) const MONITOR_SCREEN: &str = "PersonMonitor";
-
-/// W5c: `Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66,
-/// `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`,
-/// раскладка — литерал `off_6F20FC` [ДИЗ 0x461E06..0x461E4F]). До W5c порт этот лист не
-/// читал вовсе; ширина панели уже была известна раскладке иконок как константа
-/// [`crate::level::enemy_icons::VEHICLE_MONITOR_WIDTH`].
-pub(in crate::level::scene) const VEHICLE_MONITOR_SCREEN: &str = "VehicleMonitor";
-
-/// M8 block 4 ≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): the real message pane, a
-/// nested `Dialog` of its own with a `textbox` and two scroll arrows.
-///
-/// This REPLACES M8.3's stand-in, which drew the lines as bare text in the TOP-LEFT corner
-/// because the bottom-left is `GameScreen/metal`'s. The original's window is bottom-RIGHT
-/// (`230,215,630,480`, `link=right_bottom`) and that is where it is now.
-pub(in crate::level::scene) const MESSAGE_SCREEN: &str = "MessageWindow";
-
-/// M8 block 9 ≙ the curtain's own table, `Scripts/interface/HiddenMovementScreen.txt` — the sheet
-/// `sub_473E10` reads. Deliberately NOT in [`IN_GAME_SCREENS`]: it is not a frame the player opens,
-/// and its two widgets are re-parented by the constructor rather than drawn as authored.
-pub(in crate::level::scene) const HIDDEN_MOVEMENT_SCREEN: &str = "HiddenMovementScreen";
-
-/// M8 block 4, part B: the five in-game screens this milestone builds as frames, by the stem
-/// [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name) hands out.
-///
-/// `JournalScreen`'s three tabs are separate sheets of their own (`JournalSheet.txt`,
-/// `DatabaseSheet.txt`, `NavigationSheet.txt`) and are loaded alongside it — the recon report is
-/// explicit that there are THREE tabs and four sheet files, `NewsSheet` having no tab button at
-/// all (`docs/audit/m8/recon-screens.md` §7.4, refutation 4).
-/// `PanicScreen` is here because the claim that it is missing turned out to be false.
-/// `HANDOFF.md` had `FormMgr::enter_panic` blocked on "there is no `PanicScreen.txt` in the KDR
-/// packs — first find out what KDR replaces it with". There is one:
-/// `Data_unpacked/datavz/Scripts/Interface/PanicScreen.txt`, in the overlay
-/// [`crate::shell::assets`] already mounts under `kdr_scripts`. It is one line long — a single
-/// `content` textbox, `link=center`, font `biggest`, colour `16777215`, text `PANIC` — and
-/// `sub_550B40` overwrites that text with the panicking body's own before showing it.
-/// **E1 добавила сюда `DialogScreen`** — окно реплики. Оно ребёнок `GameScreen` ровно так же,
-/// как остальные (`sub_45D0F0` регистрирует имя `off_6F1F84` из конструктора `GameScreen`
-/// `sub_461C70`), и `sub_4816D0` знает его под кодом 4. До E1 порт его не грузил, и `say` было
-/// нечем показать.
-pub(in crate::level::scene) const IN_GAME_SCREENS: &[&str] = &[
-    "DialogScreen",
-    "InventoryScreen",
-    "HeroInfoScreen",
-    "DescriptionScreen",
-    "JournalScreen",
-    "TradeScreen",
-    "JournalSheet",
-    "DatabaseSheet",
-    "NavigationSheet",
-    "NewsSheet",
-    "PanicScreen",
-];
-
 impl GameScene {
     /// The name a message calls one carried item by: the item card's own `name`
     /// ([`item_common`]), falling back to the `sys_name` for the variants no table backs.
@@ -917,3 +859,61 @@ impl GameScene {
         }
     }
 }
+
+/// The HUD's own table, `Scripts/interface/GameScreen.txt`.
+pub(in crate::level::scene) const HUD_SCREEN: &str = "GameScreen";
+
+/// M8 block 4: the person monitor `sub_461C70` news six of (`this+88 .. this+135`).
+pub(in crate::level::scene) const MONITOR_SCREEN: &str = "PersonMonitor";
+
+/// W5c: `Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66,
+/// `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`,
+/// раскладка — литерал `off_6F20FC` [ДИЗ 0x461E06..0x461E4F]). До W5c порт этот лист не
+/// читал вовсе; ширина панели уже была известна раскладке иконок как константа
+/// [`crate::level::enemy_icons::VEHICLE_MONITOR_WIDTH`].
+pub(in crate::level::scene) const VEHICLE_MONITOR_SCREEN: &str = "VehicleMonitor";
+
+/// M8 block 4 ≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): the real message pane, a
+/// nested `Dialog` of its own with a `textbox` and two scroll arrows.
+///
+/// This REPLACES M8.3's stand-in, which drew the lines as bare text in the TOP-LEFT corner
+/// because the bottom-left is `GameScreen/metal`'s. The original's window is bottom-RIGHT
+/// (`230,215,630,480`, `link=right_bottom`) and that is where it is now.
+pub(in crate::level::scene) const MESSAGE_SCREEN: &str = "MessageWindow";
+
+/// M8 block 9 ≙ the curtain's own table, `Scripts/interface/HiddenMovementScreen.txt` — the sheet
+/// `sub_473E10` reads. Deliberately NOT in [`IN_GAME_SCREENS`]: it is not a frame the player opens,
+/// and its two widgets are re-parented by the constructor rather than drawn as authored.
+pub(in crate::level::scene) const HIDDEN_MOVEMENT_SCREEN: &str = "HiddenMovementScreen";
+
+/// M8 block 4, part B: the five in-game screens this milestone builds as frames, by the stem
+/// [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name) hands out.
+///
+/// `JournalScreen`'s three tabs are separate sheets of their own (`JournalSheet.txt`,
+/// `DatabaseSheet.txt`, `NavigationSheet.txt`) and are loaded alongside it — the recon report is
+/// explicit that there are THREE tabs and four sheet files, `NewsSheet` having no tab button at
+/// all (`docs/audit/m8/recon-screens.md` §7.4, refutation 4).
+/// `PanicScreen` is here because the claim that it is missing turned out to be false.
+/// `HANDOFF.md` had `FormMgr::enter_panic` blocked on "there is no `PanicScreen.txt` in the KDR
+/// packs — first find out what KDR replaces it with". There is one:
+/// `Data_unpacked/datavz/Scripts/Interface/PanicScreen.txt`, in the overlay
+/// [`crate::shell::assets`] already mounts under `kdr_scripts`. It is one line long — a single
+/// `content` textbox, `link=center`, font `biggest`, colour `16777215`, text `PANIC` — and
+/// `sub_550B40` overwrites that text with the panicking body's own before showing it.
+/// **E1 добавила сюда `DialogScreen`** — окно реплики. Оно ребёнок `GameScreen` ровно так же,
+/// как остальные (`sub_45D0F0` регистрирует имя `off_6F1F84` из конструктора `GameScreen`
+/// `sub_461C70`), и `sub_4816D0` знает его под кодом 4. До E1 порт его не грузил, и `say` было
+/// нечем показать.
+pub(in crate::level::scene) const IN_GAME_SCREENS: &[&str] = &[
+    "DialogScreen",
+    "InventoryScreen",
+    "HeroInfoScreen",
+    "DescriptionScreen",
+    "JournalScreen",
+    "TradeScreen",
+    "JournalSheet",
+    "DatabaseSheet",
+    "NavigationSheet",
+    "NewsSheet",
+    "PanicScreen",
+];

@@ -17,7 +17,8 @@ use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
 use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
 use vis_mesh::RenderPiece;
 
-mod ai;
+mod ai_behaviour_a;
+mod ai_behaviour_b;
 mod bodies;
 mod camera;
 mod death;
@@ -228,6 +229,39 @@ fn kdr44_count(scene: &GameScene, sys_name: &str) -> usize {
         .bodies()
         .filter(|(_, placement)| placement.sys_name == sys_name)
         .count()
+}
+
+/// Количество тел, которое ставит строка `street_trader` (`quantity = 2`,
+/// `Scripts/Spawn/china_town.txt`) на заводской сложности: `total = ceil(2 * 0.8) = 2`
+/// ([`crate::logic::spawn_runtime::Difficulty::Hard`] — умолчание `game.type`).
+fn kdr44_reach_china_town() -> Option<(GameScene, Vec<usize>)> {
+    kdr44_reset();
+    let mut first_house = real_h_house()?;
+    let Some(china) = first_house.arrive_at_named_level("china_town", None) else {
+        panic!("china_town must load as a named-level destination");
+    };
+    let traders: Vec<usize> = china
+        .bodies()
+        .filter(|(_, placement)| placement.sys_name == "street_trader")
+        .map(|(number, _)| number)
+        .collect();
+    assert_eq!(
+        traders.len(),
+        2,
+        "СТЕНД НЕ СОБРАЛСЯ: `street_trader` обязан ставить двух тел на заводской сложности"
+    );
+    Some((china, traders))
+}
+
+/// Уйти на `h_house` и вернуться на `china_town` — полный круг владельца.
+fn kdr44_round_trip(mut china: GameScene) -> GameScene {
+    let Some(mut house) = china.arrive_at_named_level("h_house", None) else {
+        panic!("h_house must load as a named-level destination");
+    };
+    let Some(china_again) = house.arrive_at_named_level("china_town", None) else {
+        panic!("china_town must load as a named-level destination");
+    };
+    china_again
 }
 
 // ==================== смерть члена фракции и отношения к игроку ====================
@@ -729,6 +763,14 @@ fn click_interface(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32
     scene.on_event(mouse_event(false), ctx)
 }
 
+/// The screen rectangles of the mode-1 buttons, straight out of `OptionsScreen.txt` plus the
+/// dialog's own `((800-471)/2, (600-420)/2) = (164, 90)` offset. Written out rather than asked
+/// of the dialog, so a change to either the table or the centring shows up here as a failure
+/// instead of being followed silently.
+const BACK_BUTTON: (i32, i32) = (164 + 163, 90 + 397);
+
+const EXIT_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
+
 /// `QuestionBox.txt`: sheet `0,0,313,127` centred at `(243, 236)`, `yes` `40,99,95,123`,
 /// `no` `150,99,205,123`.
 const YES_BUTTON: (i32, i32) = (243 + 67, 236 + 111);
@@ -1190,118 +1232,55 @@ fn seat_assault_grenadier(scene: &mut GameScene) -> (usize, usize, usize) {
     (assault, victim, witness)
 }
 
-/// Тела-боты [`CIVIL_LEVEL`] — `a_bot`/`t_bot`/`r_bot` строки.
-fn bots_of(scene: &GameScene) -> Vec<usize> {
-    scene
-        .body_numbers()
-        .filter(|&body| {
-            matches!(
-                scene.body(body).behaviour,
-                ai_table::Behaviour::AdvertisingBot
-                    | ai_table::Behaviour::TradingBot
-                    | ai_table::Behaviour::RepairBot
-            )
-        })
-        .collect()
-}
+// Отладочные читы оконного режима. Спека --
+// docs/superpowers/specs/2026-09-04-kdr75-window-cheats.md. Клавиши жмутся СОБЫТИЯМИ
+// (тот же ввод, что у окна); швы зовутся напрямую только там, где меряется счётчик.
 
-/// Один целый ход мирной стороны на `china_town`, отыгранный по кадрам: сколько ботов
-/// поменяло клетку и где они стояли. `None` в ответе — файлы игры не подключены.
-///
-/// Зерно ОБЯЗАТЕЛЬНОЕ, и это не придирка: оба вызывающих гоняют карту по нескольким потокам,
-/// потому что на одном счёт сдвинувшихся ботов — жребий (см. `sweep_china_town_bot_walks`).
-/// Удобной ветки «возьми зерно по умолчанию» здесь нет, чтобы её нельзя было позвать случайно.
-fn china_town_civilian_turn(seed: u32) -> Option<(usize, Vec<(usize, usize)>)> {
-    crate::logic::pol::runtime::reset();
-    crate::logic::campaign::reset();
-    crate::logic::squad::roster::reset();
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
-    crate::logic::rng::pin_seed(Some(seed));
-    let assets = Rc::new(Assets::new(base));
-    // Обход «пустая кампания» СНЯТ — рантайм грузит НАСТОЯЩУЮ кампанию, и
-    // `china_train_01_spawn` сажает свою пару трамваев на первом `on_start_turn` (как в
-    // `the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn`). С подходной
-    // клеткой из волны присутствие трамваев ботам больше не мешает: их ~20 клеток из ~1500
-    // ничего не запирают, а ход в атаке теперь строится в СВОБОДНУЮ клетку у цели.
-    crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::load(&assets));
-    let mut scene = GameScene::load(assets, CIVIL_LEVEL)
-        .unwrap_or_else(|error| panic!("{CIVIL_LEVEL} must load: {error}"));
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    let frame = std::time::Duration::from_millis(16);
-
-    // Where every bot stands before the turn, so its walk can be seen afterwards.
-    let bots: Vec<(usize, usize)> = scene
-        .body_numbers()
-        .filter(|&body| {
-            matches!(
-                scene.body(body).behaviour,
-                ai_table::Behaviour::AdvertisingBot
-                    | ai_table::Behaviour::TradingBot
-                    | ai_table::Behaviour::RepairBot
-            )
-        })
-        .map(|body| (body, scene.body(body).hex))
-        .collect();
-    assert!(
-        !bots.is_empty(),
-        "{CIVIL_LEVEL} must carry bot rows, or this test measures nothing"
-    );
-
-    let mut side =
-        ai_turn::AiSide::new(i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"));
-    // PINNED, not poked per frame -- see `a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn`
-    // for why a flag `GameScene::tick` re-derives away every frame is now a combat FLIP every
-    // frame, and what each flip does to every body's move points (`sub_5C39D0`).
-    scene.debug_pin_combat_mode(Some(true));
-    side.begin_turn();
-    let mut frames = 0;
-    loop {
-        let ticked = AiWorld::in_combat(&scene).then(|| side.tick(&mut scene));
-        let ticked = ticked.expect("the gate was just forced open");
-        // Let whatever was queued actually play, exactly as the driver does.
-        scene.tick(frame, &mut ctx);
-        frames += 1;
-        assert!(
-            !ticked.exhausted,
-            "the civilian side stalled after {frames} frames, still holding {:?}",
-            side.still_holding()
-        );
-        if ticked.done {
-            break;
-        }
-        assert!(frames < 24000, "the side never played out");
-    }
-
-    let moved = bots
-        .iter()
-        .filter(|(body, hex)| scene.body(*body).hex != *hex)
-        .count();
-    Some((moved, bots))
-}
-
-/// An [`ActiveRotation`] with nothing but its billing state filled in -- the four tests above
-/// drive [`ActiveRotation::bill`] directly, which needs no body and no level.
-fn billing_fixture(mp_reserve: i32, billing_enabled: bool) -> ActiveRotation {
-    ActiveRotation {
-        index: 0,
-        target_facing: std::f32::consts::PI,
-        camera_follows: false,
-        mp_reserve,
-        billing_mark: 0.0,
-        // The shipped `unit_inv.txt`'s own threshold: `turn_angle_for_1mp = 90` folded through
-        // `pi/360`, i.e. 45 degrees (`UnitInv::turn_threshold_radians`).
-        billing_threshold: std::f32::consts::FRAC_PI_4,
-        billing_enabled,
+/// Пуля, отнимающая ровно `lost` ОЗ, -- тот вход, который читает god-зажим
+/// [`GameScene::apply_bullet_arrival`] (у реальной пули урон собирают слоты блока).
+fn cheat_bullet(target: usize, lost: i32) -> shoot_activity::PendingHit {
+    use crate::logic::damage::{BlockOutcome, SlotOutcome};
+    use crate::logic::items::DamageType;
+    shoot_activity::PendingHit {
+        arrive_at: 0.0,
+        target: Some(target),
+        // Точка прилёта у попадающей пули не читается: тело съедает пулю раньше.
+        point: [0.0; 3],
+        outcome: attack::BulletResolved {
+            roll: None,
+            accuracy_percent: 100,
+            distance: 0.0,
+            hit: true,
+            zone: None,
+            damage: Some(BlockOutcome {
+                slots: [
+                    SlotOutcome {
+                        damage_type: DamageType::Strike,
+                        base: lost,
+                        scaled: lost,
+                        outcome: crate::logic::damage::DamageOutcome::Health(lost),
+                        counted: lost,
+                    },
+                    SlotOutcome {
+                        damage_type: DamageType::None,
+                        base: 0,
+                        scaled: 0,
+                        outcome: crate::logic::damage::DamageOutcome::Health(0),
+                        counted: 0,
+                    },
+                    SlotOutcome {
+                        damage_type: DamageType::None,
+                        base: 0,
+                        scaled: 0,
+                        outcome: crate::logic::damage::DamageOutcome::Health(0),
+                        counted: 0,
+                    },
+                ],
+                health_lost: lost,
+                total: lost,
+            }),
+            reaction: None,
+        },
     }
 }
 

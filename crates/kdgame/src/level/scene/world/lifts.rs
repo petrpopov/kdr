@@ -2,19 +2,6 @@
 
 use crate::level::scene::*;
 
-/// Пассажиры одного едущего лифта — тела на клетках платформы в момент
-/// юза. Живёт ровно окно движения ([`GameScene::carry_lift_riders`]).
-pub(in crate::level::scene) struct LiftRide {
-    /// Имя лифта — ключ [`GameScene::lifts`], у него читается фаза.
-    pub(in crate::level::scene) lift: String,
-    /// Полный ход платформы (верх − низ, из дорожек ключей): им же переписываются рёбра.
-    pub(in crate::level::scene) offset: f32,
-    /// Фаза в момент юза: `Δz = (фаза − phase_from) × offset`.
-    pub(in crate::level::scene) phase_from: f32,
-    /// Пассажиры: номер тела и его Z в момент старта.
-    pub(in crate::level::scene) riders: Vec<(usize, f32)>,
-}
-
 impl GameScene {
     /// Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: гейт (`sub_566F50`), ветка
     /// контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::
@@ -223,4 +210,17 @@ impl GameScene {
         }
         self.lift_riders = keep;
     }
+}
+
+/// Пассажиры одного едущего лифта — тела на клетках платформы в момент
+/// юза. Живёт ровно окно движения ([`GameScene::carry_lift_riders`]).
+pub(in crate::level::scene) struct LiftRide {
+    /// Имя лифта — ключ [`GameScene::lifts`], у него читается фаза.
+    pub(in crate::level::scene) lift: String,
+    /// Полный ход платформы (верх − низ, из дорожек ключей): им же переписываются рёбра.
+    pub(in crate::level::scene) offset: f32,
+    /// Фаза в момент юза: `Δz = (фаза − phase_from) × offset`.
+    pub(in crate::level::scene) phase_from: f32,
+    /// Пассажиры: номер тела и его Z в момент старта.
+    pub(in crate::level::scene) riders: Vec<(usize, f32)>,
 }

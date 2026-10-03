@@ -2,63 +2,6 @@
 
 use crate::level::scene::*;
 
-/// Отложённое «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]:
-/// подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, само вскрытие (слот 2,
-/// `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:
-/// на прибытии объект резолвится ПО ИМЕНИ, курсор мог уехать.
-#[derive(Debug, Clone)]
-pub(in crate::level::scene) struct PendingObjectUse {
-    /// Индекс идущего бойца в [`GameScene::bodies`] — тот же, что у
-    /// [`ActiveMovement::index`], пока идёт подход.
-    pub(in crate::level::scene) actor: usize,
-    /// Имя объекта карты (`.mllev`, нижний регистр) — ключ реестра объектов.
-    pub(in crate::level::scene) name: String,
-    /// Клетка, до которой надо дойти ([`GameScene::object_use_goal`]): соседняя с
-    /// зарегистрированными клетками объекта или собственная клетка размещения
-    /// (незарегистрированный объект). Подход считается состоявшимся, только если боец
-    /// дошёл именно до неё.
-    pub(in crate::level::scene) goal_hex: usize,
-}
-
-/// Отложённая «полка трупа» — близнец [`PendingObjectUse`]: use-клик по
-/// трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна
-/// (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕНТ КЛИКА:
-/// труп никуда не уходит, но окно обязано открыться вокруг ТОГО места, по которому
-/// кликнули, — переводить позицию трупа в гекс на прибытии второй раз значило бы
-/// отвечать на два клика по-разному без причины.
-#[derive(Debug, Clone)]
-pub(in crate::level::scene) struct PendingCorpseUse {
-    /// Индекс идущего бойца в [`GameScene::bodies`] — тот же, что у
-    /// [`ActiveMovement::index`], пока идёт подход.
-    pub(in crate::level::scene) actor: usize,
-    /// Клетка трупа — у оригинала подход ведёт НА неё: запись сущности стёрта
-    /// (`sub_51F590`), клетка проходима, и волна доходит до самого трупа.
-    pub(in crate::level::scene) goal_hex: usize,
-    /// Позиция трупа (узла показа, `sub_546990`) — центр будущей полки.
-    pub(in crate::level::scene) center: [f32; 3],
-}
-
-/// Активное окно полки трупа — порт-состояние того, что у оригинала живёт
-/// в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли
-/// (`UsualGroundItor`, `sub_569660`) окна трупа центрируется на ТРУПЕ, а не на
-/// выделенном бойце, радиусом 2.0 (`0x40000000` — та же константа, что у Z-полки,
-/// 5.0 из `sub_572110` — радиус `RadiusHeroScroller`, не полки).
-pub(in crate::level::scene) struct CorpseShelf {
-    /// Позиция трупа (узла показа) — центр круга полки.
-    pub(in crate::level::scene) center: [f32; 3],
-}
-
-/// Активное окно-хранилище — порт синглтона `StoreBoxGround2`
-/// (`dword_710C3C` оригинала): имя контейнера и остаток его полки. Заводится хвостом
-/// вскрытия (`sub_5729A0`) и гасится закрытием экрана ([`GameScene::open_screen`]);
-/// пока жив, нижняя полка листа персонажа показывает его, а не пол.
-pub(in crate::level::scene) struct StoreBoxState {
-    /// Имя контейнера — тот же ключ, каким [`GameScene::pending_object_use`] его звал.
-    pub(in crate::level::scene) name: String,
-    /// Вещи полки в порядке набора: взятое уходит, остаток живёт здесь.
-    pub(in crate::level::scene) items: Vec<carried::Carried>,
-}
-
 impl GameScene {
     /// The player uses the object under the cursor — the `U` key, and the SECOND runtime door
     /// trigger, the one recon spent four passes finding.
@@ -885,4 +828,61 @@ impl GameScene {
         let grid = self.grid.as_ref()?;
         grid.index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
     }
+}
+
+/// Отложённое «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]:
+/// подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, само вскрытие (слот 2,
+/// `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:
+/// на прибытии объект резолвится ПО ИМЕНИ, курсор мог уехать.
+#[derive(Debug, Clone)]
+pub(in crate::level::scene) struct PendingObjectUse {
+    /// Индекс идущего бойца в [`GameScene::bodies`] — тот же, что у
+    /// [`ActiveMovement::index`], пока идёт подход.
+    pub(in crate::level::scene) actor: usize,
+    /// Имя объекта карты (`.mllev`, нижний регистр) — ключ реестра объектов.
+    pub(in crate::level::scene) name: String,
+    /// Клетка, до которой надо дойти ([`GameScene::object_use_goal`]): соседняя с
+    /// зарегистрированными клетками объекта или собственная клетка размещения
+    /// (незарегистрированный объект). Подход считается состоявшимся, только если боец
+    /// дошёл именно до неё.
+    pub(in crate::level::scene) goal_hex: usize,
+}
+
+/// Отложённая «полка трупа» — близнец [`PendingObjectUse`]: use-клик по
+/// трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна
+/// (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕНТ КЛИКА:
+/// труп никуда не уходит, но окно обязано открыться вокруг ТОГО места, по которому
+/// кликнули, — переводить позицию трупа в гекс на прибытии второй раз значило бы
+/// отвечать на два клика по-разному без причины.
+#[derive(Debug, Clone)]
+pub(in crate::level::scene) struct PendingCorpseUse {
+    /// Индекс идущего бойца в [`GameScene::bodies`] — тот же, что у
+    /// [`ActiveMovement::index`], пока идёт подход.
+    pub(in crate::level::scene) actor: usize,
+    /// Клетка трупа — у оригинала подход ведёт НА неё: запись сущности стёрта
+    /// (`sub_51F590`), клетка проходима, и волна доходит до самого трупа.
+    pub(in crate::level::scene) goal_hex: usize,
+    /// Позиция трупа (узла показа, `sub_546990`) — центр будущей полки.
+    pub(in crate::level::scene) center: [f32; 3],
+}
+
+/// Активное окно полки трупа — порт-состояние того, что у оригинала живёт
+/// в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли
+/// (`UsualGroundItor`, `sub_569660`) окна трупа центрируется на ТРУПЕ, а не на
+/// выделенном бойце, радиусом 2.0 (`0x40000000` — та же константа, что у Z-полки,
+/// 5.0 из `sub_572110` — радиус `RadiusHeroScroller`, не полки).
+pub(in crate::level::scene) struct CorpseShelf {
+    /// Позиция трупа (узла показа) — центр круга полки.
+    pub(in crate::level::scene) center: [f32; 3],
+}
+
+/// Активное окно-хранилище — порт синглтона `StoreBoxGround2`
+/// (`dword_710C3C` оригинала): имя контейнера и остаток его полки. Заводится хвостом
+/// вскрытия (`sub_5729A0`) и гасится закрытием экрана ([`GameScene::open_screen`]);
+/// пока жив, нижняя полка листа персонажа показывает его, а не пол.
+pub(in crate::level::scene) struct StoreBoxState {
+    /// Имя контейнера — тот же ключ, каким [`GameScene::pending_object_use`] его звал.
+    pub(in crate::level::scene) name: String,
+    /// Вещи полки в порядке набора: взятое уходит, остаток живёт здесь.
+    pub(in crate::level::scene) items: Vec<carried::Carried>,
 }

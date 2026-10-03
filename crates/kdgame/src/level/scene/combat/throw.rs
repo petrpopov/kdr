@@ -2,26 +2,6 @@
 
 use crate::level::scene::*;
 
-/// Одна летящая граната — `GrenadeThrowManager` (`sub_5BE4D0`) + `ThrowActivity`
-/// (`sub_5BC4A0`) этой сцены.
-pub(in crate::level::scene) struct ActiveThrow {
-    /// Машина [`throw_activity::ThrowActivity`] — поворот, замах (12), бросок (13).
-    pub(in crate::level::scene) activity: throw_activity::ThrowActivity,
-    /// Строка `grenades.txt` брошенного: урон/эффекты нужны в кадре детонации, а слот к тому
-    /// моменту уже пуст (`sub_5BE6C0` снимает предмет с хранения, `sub_5BE9C0` уничтожает).
-    pub(in crate::level::scene) grenade: crate::logic::items::GrenadeInfo,
-    /// Бросающий — владелец активности (`activity+44`) и хозяин урона взрыва.
-    pub(in crate::level::scene) thrower: usize,
-    /// Слот, из которого предмет снимается в кадре броска (`sub_51F670`).
-    pub(in crate::level::scene) slot: usize,
-    /// Полёт, посчитанный в кадре броска (`sub_40DA40`): полилиния + момент старта на часах
-    /// сцены — для спрайт-маркера полёта. `None`, пока кадр 13 не наступил.
-    pub(in crate::level::scene) flight: Option<(crate::logic::grenade::Flight, f32)>,
-    /// Отложенная детонация: порог `GrenadeThrowManager+52` — длительность проигранного эффекта
-    /// полёта; взрыв, когда часы сцены СТРОГО больше (`sub_5BE9C0`). `None` до кадра броска.
-    pub(in crate::level::scene) detonate_at: Option<f32>,
-}
-
 impl GameScene {
     /// The ring of orange lights under the SELECTED body — `small_selection` of `3DEffects.txt`,
     /// two `SelectionEffect` layers over one centre.
@@ -803,4 +783,24 @@ impl GameScene {
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
     }
+}
+
+/// Одна летящая граната — `GrenadeThrowManager` (`sub_5BE4D0`) + `ThrowActivity`
+/// (`sub_5BC4A0`) этой сцены.
+pub(in crate::level::scene) struct ActiveThrow {
+    /// Машина [`throw_activity::ThrowActivity`] — поворот, замах (12), бросок (13).
+    pub(in crate::level::scene) activity: throw_activity::ThrowActivity,
+    /// Строка `grenades.txt` брошенного: урон/эффекты нужны в кадре детонации, а слот к тому
+    /// моменту уже пуст (`sub_5BE6C0` снимает предмет с хранения, `sub_5BE9C0` уничтожает).
+    pub(in crate::level::scene) grenade: crate::logic::items::GrenadeInfo,
+    /// Бросающий — владелец активности (`activity+44`) и хозяин урона взрыва.
+    pub(in crate::level::scene) thrower: usize,
+    /// Слот, из которого предмет снимается в кадре броска (`sub_51F670`).
+    pub(in crate::level::scene) slot: usize,
+    /// Полёт, посчитанный в кадре броска (`sub_40DA40`): полилиния + момент старта на часах
+    /// сцены — для спрайт-маркера полёта. `None`, пока кадр 13 не наступил.
+    pub(in crate::level::scene) flight: Option<(crate::logic::grenade::Flight, f32)>,
+    /// Отложенная детонация: порог `GrenadeThrowManager+52` — длительность проигранного эффекта
+    /// полёта; взрыв, когда часы сцены СТРОГО больше (`sub_5BE9C0`). `None` до кадра броска.
+    pub(in crate::level::scene) detonate_at: Option<f32>,
 }

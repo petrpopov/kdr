@@ -2,22 +2,6 @@
 
 use crate::level::scene::*;
 
-/// Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`] и по приёму, и по
-/// оригиналу: `HumanShipmentManager` (`0x693E68`) разделяет с ними протокол слотов, и его слот 1
-/// (`sub_5683A0`) — ТОТ ЖЕ построитель подхода, что у use- и hack-менеджеров
-/// Сама посадка (слот 2,
-/// `sub_567DF0` → `ShipmentActivity` → [`GameScene::board_carrier`]) ждёт прибытия.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::level::scene) struct PendingShipment {
-    /// Кто садится — выделенный боец (`this+1` менеджера).
-    pub(in crate::level::scene) passenger: usize,
-    /// В какую технику (`this+2` менеджера).
-    pub(in crate::level::scene) carrier: usize,
-    /// Клетка, записанная волной рядом с машиной ([`crate::logic::path::Blocker::from`] через
-    /// [`GameScene::use_approach_goal`]) — на неё строился маршрут подхода.
-    pub(in crate::level::scene) goal_hex: usize,
-}
-
 impl GameScene {
     // дверь посадки и высадки (HumanShipmentManager / LandingCursorMgr) ----------
 
@@ -303,4 +287,20 @@ impl GameScene {
             self.level_name
         );
     }
+}
+
+/// Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`] и по приёму, и по
+/// оригиналу: `HumanShipmentManager` (`0x693E68`) разделяет с ними протокол слотов, и его слот 1
+/// (`sub_5683A0`) — ТОТ ЖЕ построитель подхода, что у use- и hack-менеджеров
+/// Сама посадка (слот 2,
+/// `sub_567DF0` → `ShipmentActivity` → [`GameScene::board_carrier`]) ждёт прибытия.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) struct PendingShipment {
+    /// Кто садится — выделенный боец (`this+1` менеджера).
+    pub(in crate::level::scene) passenger: usize,
+    /// В какую технику (`this+2` менеджера).
+    pub(in crate::level::scene) carrier: usize,
+    /// Клетка, записанная волной рядом с машиной ([`crate::logic::path::Blocker::from`] через
+    /// [`GameScene::use_approach_goal`]) — на неё строился маршрут подхода.
+    pub(in crate::level::scene) goal_hex: usize,
 }

@@ -64,6 +64,17 @@ def _test_spans(lines):
     spans, i, n = [], 0, len(lines)
     while i < n:
         if re.match(r"\s*#\[cfg\(test\)\]", lines[i]):
+            # `#[cfg(test)] mod tests;` / `#[cfg(test)] use ...;` -- one `;`-terminated
+            # statement (the tests live in a sibling file), not a block.
+            k = i + 1
+            while k < n and re.match(r"\s*#\[", lines[k]):
+                k += 1
+            if k < n and re.match(
+                    r"\s*(?:pub(?:\([^)]*\))?\s+)?(?:mod\s+\w+|use\s[^{]*)\s*;?\s*$", lines[k]) \
+                    and lines[k].rstrip().endswith(";"):
+                spans.append((i, k))
+                i = k + 1
+                continue
             j, depth, started = i, 0, False
             while j < n:
                 depth += lines[j].count("{") - lines[j].count("}")
@@ -225,6 +236,8 @@ def main():
                            if f.endswith(".rs") and f != "mod.rs")
         prod = []
         for path in rust_files([os.path.join(crates, "kdgame", "src")]):
+            if "/tests/" in path:      # unit tests of a split module: test code as a whole
+                continue
             with open(path, encoding="utf-8", errors="replace") as fh:
                 lines = fh.readlines()
             spans = _test_spans(lines)

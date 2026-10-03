@@ -2,114 +2,6 @@
 
 use crate::level::scene::*;
 
-/// [`GameScene::active_movements`]'s payload: which placement is walking, and its live
-/// [`crate::logic::movement::MovingBody`] state.
-///
-/// п.2-бис: очередь `pending_script_moves` из п.2 УДАЛЕНА — её работу выполняет сама
-/// пер-тельность слота: скриптовые ходьбы двух тел идут параллельно, как у оригинала
-/// (`MultiMoveActivity`/`|`-композиция), и ждать освобождения «единственного слота» больше
-/// нечему. Повторный заказ ТОМУ ЖЕ телу заменяет его живую ходьбу — семантика
-/// `sub_449ED0`/`sub_448EA0`, разбор в [`GameScene::start_move_along`].
-pub(in crate::level::scene) struct ActiveMovement {
-    /// Index into [`GameScene::bodies`] -- the SAME identifier
-    /// [`GameScene::occupancy_by_hex`]'s own `occupant` closure uses (that method's own doc).
-    pub(in crate::level::scene) index: usize,
-    pub(in crate::level::scene) body: movement::MovingBody,
-    /// Whether a camera focus was built for this walk -- `CameramanImp`'s slot 3
-    /// (`sub_52AB50`, recon note) returning an object rather than `nullptr`.
-    ///
-    /// It changes NOTHING about the walk itself, and that is the point: the original's mask decides
-    /// whether the camera is pointed at a move, never whether the move is played.
-    ///
-    /// Блок E: the object slot 3 returns is an [`EntityTake`], and as of 2026-08-13 this port
-    /// builds one too ([`GameScene::look_at_shown_activity`]) and rides the walking body with it
-    /// ([`GameScene::advance_camera_take`]). Until then the flag only reached the turn log.
-    pub(in crate::level::scene) camera_follows: bool,
-    /// Whether this walk carries a `PathShowDrv` — i.e. whether the order's own flag word had
-    /// [`crate::logic::activity::DRV_PATH_SHOW`] ([ДИЗ] `test bl,0x10` @ `0x5AD99C`).
-    ///
-    /// `true` only for the PLAYER's own orders ([`crate::logic::activity::MASK_MOVE_PLAYER`]); every
-    /// AI word the recon read lacks the bit, so an enemy crossing the map does not light the grey
-    /// route on the player's screen. It is a per-walk fact, not a scene setting, because in the
-    /// original it is an argument of the factory call and nothing else.
-    pub(in crate::level::scene) path_shown: bool,
-    /// Whether this walk can be interrupted at all by a newly seen hostile — the
-    /// order's own flag word carried `crate::logic::activity::DRV_SPOT_INTERRUPT`
-    /// (`OpponentViewDrv` `0x100` + `ReactionDrv` `0x200`). Both drivers sit in EVERY walking
-    /// word except the scripted `0x80020`, whose walks a cutscene must play to the end.
-    pub(in crate::level::scene) interruptible: bool,
-    /// Whether the spotted-enemy MESSAGE is posted when the walk interrupts — the
-    /// word carried `crate::logic::activity::DRV_SPOT_MESSAGE` (`0x8000`; the player's word
-    /// only). [ДИЗ `sub_5C0FF0`: режим 2 → сообщение `enemy_spotted`].
-    pub(in crate::level::scene) spot_message: bool,
-    /// The hostiles already in sight when the walk STARTED — the analogue of both
-    /// drivers' "already known" set (`ReactionDrv`'s ctor pre-fills one from the marker
-    /// registry `sub_554EF0`; `OpponentViewDrv`'s set starts empty, and a walk never survives
-    /// its own first refusal, so the knowns never grow during one). A hostile in here does not
-    /// trigger the per-hex gate; one OUTSIDE it does.
-    ///
-    /// For a squad walker this is sight-now ∪ [`GameScene::ever_seen_hostiles`]
-    /// — the original's prefill reads the walker's row of the SAME matrix whose keys are
-    /// the ever-spotted enemies ([ДИЗ `sub_5BFA80`]), so «new» means «never seen this
-    /// level», not merely «not in this walk's opening sight».
-    pub(in crate::level::scene) known_hostiles: std::collections::HashSet<usize>,
-    /// How many hexes the per-hex gate has already been asked at — the original asks
-    /// the chain's slot 2 once per ENTERED hex (`sub_5BBA40`'s own order: bill, then ask), not
-    /// every frame, and so does this.
-    pub(in crate::level::scene) gated_hexes: u32,
-    /// Whether this walk carries the «разрешение урона опасной зоны» — the order's
-    /// own flag word had [`crate::logic::activity::DRV_ZONE_DAMAGE`] ([ДИЗ] `test bl, 0x20` @
-    /// `0x5AD95D` → `PassDrv` mode 6 → бит 4 флаг-слова, при котором тик `sub_5BF2B0` наносит
-    /// урон). Every walking word carries the bit; the field exists so the behaviour follows the
-    /// word, not a constant.
-    pub(in crate::level::scene) zone_damage: bool,
-    /// How many hexes the FIRE gate has already billed — the flame damage is due
-    /// once per ENTERED hex (`sub_5BF2B0`'s own «на каждом шаге»), and it must not ride the
-    /// interrupt gate's counter above: a SCRIPTED walk ([`activity::MASK_MOVE_SCRIPT`]) is not
-    /// interruptible, its [`Self::gated_hexes`] never moves, and the frame-rate-granular crush
-    /// check would turn fire steps into fire FRAMES.
-    pub(in crate::level::scene) fire_billed_hexes: u32,
-    /// Создаётся ли для этой ходьбы `DecAccuracyDrv` —
-    /// три условия фабрики `sub_5AD870` разом: бит слова
-    /// [`activity::DRV_ACCURACY_FALL`] (только игрок), ЧЕЛОВЕК и режим бега
-    /// (`GraphHuman+44 == 1` — [`crate::logic::movepoints::Gait::Run`] на момент
-    /// построения активности, как его и читает фабрика). Счётчик слота 2 (`sub_5C0700`)
-    /// отдельным полем не хранится: он тикает один раз за Вошедший гекс и читается один
-    /// раз слотом 1 на завершении — его значение в этот момент и есть
-    /// [`crate::logic::movement::MovingBody::hexes_traveled`].
-    pub(in crate::level::scene) run_accuracy: bool,
-    /// п.2-бис: слово заказа ЦЕЛИКОМ — нужно пер-тельному слоту, чтобы различать
-    /// принуждённую (скриптовую) ходьбу от обычной при ЗАМЕНЕ: лэтч `RealEntity+596`
-    /// оригинала ([ДИЗ `sub_449ED0`/`sub_448EA0`]) держится ровно битом
-    /// [`crate::logic::activity::DRV_FORCED_MOVER`] этого слова (см. [`Self::start_move_along`]).
-    pub(in crate::level::scene) mask: u32,
-}
-
-/// Открытая очередь реакционного выстрела `ReactionDrv`
-/// (`sub_5BFA80`/`sub_5BFE50`), пережившая собственно ходьбу.
-///
-/// В оригинале драйвер живёт В ЦЕПОЧКЕ декораторов активности движения (бит `0x200`
-/// слова заказа, [ДИЗ `sub_5AD870`]: `operator new(0x34)` + `call 0x5BFA80`), а у порта
-/// гейт KDR-83 закрывает активность в тот же кадр, когда открывает очередь, — поэтому
-/// очередь хранится здесь и доигрывается насосом ходьбы ([`Self::advance_walk_reaction`]).
-/// Наблюдаемая последовательность та же, что у оригинала: кадры съедаются выстрелами
-/// по одному, после опустошения декоратор перестаёт есть кадры (`sub_5BFE50` → 0).
-pub(in crate::level::scene) struct WalkReaction {
-    /// Кого стреляют — владелец цепочки `sub_5BFA80` (поле `+48` оригинала).
-    pub(in crate::level::scene) walker: usize,
-    /// Номера тел, готовых стрелять, в ПОРЯДКЕ МНОЖЕСТВА (`std::set` — возрастание
-    /// номера; pop начала = `erase(begin())` в `sub_5BFE50`). Кормление —
-    /// `MarkerObserver sub_5C0100` через вопрос готовности `sub_528110`
-    /// ([`Self::may_react_at`]).
-    pub(in crate::level::scene) queue: std::collections::VecDeque<usize>,
-}
-
-/// `dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`:
-/// `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера
-/// `sub_531020` ([ДАН], золотая таблица в заметке `sub_5275C0`: сосед
-/// `pick_up_mps_per_kg = 1.0`, `snapshot_mps_factor = 2.5` подтверждены дизом).
-pub(in crate::level::scene) const REACT_PRB_FACTOR: f32 = 25.0;
-
 impl GameScene {
     /// Start `index` walking along an already-built route -- the half of
     /// [`Self::start_move_to_cursor`] that has nothing to do with the cursor.
@@ -1420,3 +1312,111 @@ impl GameScene {
         }
     }
 }
+
+/// [`GameScene::active_movements`]'s payload: which placement is walking, and its live
+/// [`crate::logic::movement::MovingBody`] state.
+///
+/// п.2-бис: очередь `pending_script_moves` из п.2 УДАЛЕНА — её работу выполняет сама
+/// пер-тельность слота: скриптовые ходьбы двух тел идут параллельно, как у оригинала
+/// (`MultiMoveActivity`/`|`-композиция), и ждать освобождения «единственного слота» больше
+/// нечему. Повторный заказ ТОМУ ЖЕ телу заменяет его живую ходьбу — семантика
+/// `sub_449ED0`/`sub_448EA0`, разбор в [`GameScene::start_move_along`].
+pub(in crate::level::scene) struct ActiveMovement {
+    /// Index into [`GameScene::bodies`] -- the SAME identifier
+    /// [`GameScene::occupancy_by_hex`]'s own `occupant` closure uses (that method's own doc).
+    pub(in crate::level::scene) index: usize,
+    pub(in crate::level::scene) body: movement::MovingBody,
+    /// Whether a camera focus was built for this walk -- `CameramanImp`'s slot 3
+    /// (`sub_52AB50`, recon note) returning an object rather than `nullptr`.
+    ///
+    /// It changes NOTHING about the walk itself, and that is the point: the original's mask decides
+    /// whether the camera is pointed at a move, never whether the move is played.
+    ///
+    /// Блок E: the object slot 3 returns is an [`EntityTake`], and as of 2026-08-13 this port
+    /// builds one too ([`GameScene::look_at_shown_activity`]) and rides the walking body with it
+    /// ([`GameScene::advance_camera_take`]). Until then the flag only reached the turn log.
+    pub(in crate::level::scene) camera_follows: bool,
+    /// Whether this walk carries a `PathShowDrv` — i.e. whether the order's own flag word had
+    /// [`crate::logic::activity::DRV_PATH_SHOW`] ([ДИЗ] `test bl,0x10` @ `0x5AD99C`).
+    ///
+    /// `true` only for the PLAYER's own orders ([`crate::logic::activity::MASK_MOVE_PLAYER`]); every
+    /// AI word the recon read lacks the bit, so an enemy crossing the map does not light the grey
+    /// route on the player's screen. It is a per-walk fact, not a scene setting, because in the
+    /// original it is an argument of the factory call and nothing else.
+    pub(in crate::level::scene) path_shown: bool,
+    /// Whether this walk can be interrupted at all by a newly seen hostile — the
+    /// order's own flag word carried `crate::logic::activity::DRV_SPOT_INTERRUPT`
+    /// (`OpponentViewDrv` `0x100` + `ReactionDrv` `0x200`). Both drivers sit in EVERY walking
+    /// word except the scripted `0x80020`, whose walks a cutscene must play to the end.
+    pub(in crate::level::scene) interruptible: bool,
+    /// Whether the spotted-enemy MESSAGE is posted when the walk interrupts — the
+    /// word carried `crate::logic::activity::DRV_SPOT_MESSAGE` (`0x8000`; the player's word
+    /// only). [ДИЗ `sub_5C0FF0`: режим 2 → сообщение `enemy_spotted`].
+    pub(in crate::level::scene) spot_message: bool,
+    /// The hostiles already in sight when the walk STARTED — the analogue of both
+    /// drivers' "already known" set (`ReactionDrv`'s ctor pre-fills one from the marker
+    /// registry `sub_554EF0`; `OpponentViewDrv`'s set starts empty, and a walk never survives
+    /// its own first refusal, so the knowns never grow during one). A hostile in here does not
+    /// trigger the per-hex gate; one OUTSIDE it does.
+    ///
+    /// For a squad walker this is sight-now ∪ [`GameScene::ever_seen_hostiles`]
+    /// — the original's prefill reads the walker's row of the SAME matrix whose keys are
+    /// the ever-spotted enemies ([ДИЗ `sub_5BFA80`]), so «new» means «never seen this
+    /// level», not merely «not in this walk's opening sight».
+    pub(in crate::level::scene) known_hostiles: std::collections::HashSet<usize>,
+    /// How many hexes the per-hex gate has already been asked at — the original asks
+    /// the chain's slot 2 once per ENTERED hex (`sub_5BBA40`'s own order: bill, then ask), not
+    /// every frame, and so does this.
+    pub(in crate::level::scene) gated_hexes: u32,
+    /// Whether this walk carries the «разрешение урона опасной зоны» — the order's
+    /// own flag word had [`crate::logic::activity::DRV_ZONE_DAMAGE`] ([ДИЗ] `test bl, 0x20` @
+    /// `0x5AD95D` → `PassDrv` mode 6 → бит 4 флаг-слова, при котором тик `sub_5BF2B0` наносит
+    /// урон). Every walking word carries the bit; the field exists so the behaviour follows the
+    /// word, not a constant.
+    pub(in crate::level::scene) zone_damage: bool,
+    /// How many hexes the FIRE gate has already billed — the flame damage is due
+    /// once per ENTERED hex (`sub_5BF2B0`'s own «на каждом шаге»), and it must not ride the
+    /// interrupt gate's counter above: a SCRIPTED walk ([`activity::MASK_MOVE_SCRIPT`]) is not
+    /// interruptible, its [`Self::gated_hexes`] never moves, and the frame-rate-granular crush
+    /// check would turn fire steps into fire FRAMES.
+    pub(in crate::level::scene) fire_billed_hexes: u32,
+    /// Создаётся ли для этой ходьбы `DecAccuracyDrv` —
+    /// три условия фабрики `sub_5AD870` разом: бит слова
+    /// [`activity::DRV_ACCURACY_FALL`] (только игрок), ЧЕЛОВЕК и режим бега
+    /// (`GraphHuman+44 == 1` — [`crate::logic::movepoints::Gait::Run`] на момент
+    /// построения активности, как его и читает фабрика). Счётчик слота 2 (`sub_5C0700`)
+    /// отдельным полем не хранится: он тикает один раз за Вошедший гекс и читается один
+    /// раз слотом 1 на завершении — его значение в этот момент и есть
+    /// [`crate::logic::movement::MovingBody::hexes_traveled`].
+    pub(in crate::level::scene) run_accuracy: bool,
+    /// п.2-бис: слово заказа ЦЕЛИКОМ — нужно пер-тельному слоту, чтобы различать
+    /// принуждённую (скриптовую) ходьбу от обычной при ЗАМЕНЕ: лэтч `RealEntity+596`
+    /// оригинала ([ДИЗ `sub_449ED0`/`sub_448EA0`]) держится ровно битом
+    /// [`crate::logic::activity::DRV_FORCED_MOVER`] этого слова (см. [`Self::start_move_along`]).
+    pub(in crate::level::scene) mask: u32,
+}
+
+/// Открытая очередь реакционного выстрела `ReactionDrv`
+/// (`sub_5BFA80`/`sub_5BFE50`), пережившая собственно ходьбу.
+///
+/// В оригинале драйвер живёт В ЦЕПОЧКЕ декораторов активности движения (бит `0x200`
+/// слова заказа, [ДИЗ `sub_5AD870`]: `operator new(0x34)` + `call 0x5BFA80`), а у порта
+/// гейт KDR-83 закрывает активность в тот же кадр, когда открывает очередь, — поэтому
+/// очередь хранится здесь и доигрывается насосом ходьбы ([`Self::advance_walk_reaction`]).
+/// Наблюдаемая последовательность та же, что у оригинала: кадры съедаются выстрелами
+/// по одному, после опустошения декоратор перестаёт есть кадры (`sub_5BFE50` → 0).
+pub(in crate::level::scene) struct WalkReaction {
+    /// Кого стреляют — владелец цепочки `sub_5BFA80` (поле `+48` оригинала).
+    pub(in crate::level::scene) walker: usize,
+    /// Номера тел, готовых стрелять, в ПОРЯДКЕ МНОЖЕСТВА (`std::set` — возрастание
+    /// номера; pop начала = `erase(begin())` в `sub_5BFE50`). Кормление —
+    /// `MarkerObserver sub_5C0100` через вопрос готовности `sub_528110`
+    /// ([`Self::may_react_at`]).
+    pub(in crate::level::scene) queue: std::collections::VecDeque<usize>,
+}
+
+/// `dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`:
+/// `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера
+/// `sub_531020` ([ДАН], золотая таблица в заметке `sub_5275C0`: сосед
+/// `pick_up_mps_per_kg = 1.0`, `snapshot_mps_factor = 2.5` подтверждены дизом).
+pub(in crate::level::scene) const REACT_PRB_FACTOR: f32 = 25.0;

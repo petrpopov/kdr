@@ -191,62 +191,6 @@ fn sweep_h_house_hex_points() {
     println!("всего годных точек: {}", hits.len());
 }
 
-/// ⛔ **The defect the 2026-08-15 recon closed: the port drew a route under the cursor and the
-/// engine never does.** Moving the mouse across the level must light NOTHING in layer 0
-/// (`docs/audit/recon-path-preview.md` §1: the layer is filled from `0x5C01F8`/`0x5C032D` and
-/// switched on from `0x5C0208`/`0x5C033D`, all four inside `PathShowDrv`, and that class is
-/// constructed only by `sub_5AD870` under `test bl,0x10` — a factory that always ends in
-/// `MoveActivity::ctor`).
-///
-/// The second half is what makes this test discriminating rather than vacuous: with the port's
-/// own `-path-preview` option on, the SAME mouse moves do fill the layer, and it ends on the
-/// hex under the cursor. So the empty answer above is the option being off, not the picking
-/// being broken.
-#[test]
-fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back() {
-    let Some(mut scene) = h_house_with_a_mouse() else {
-        return;
-    };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
-    assert!(
-        !scene.path_preview,
-        "off is the default, and the default is what matches the original"
-    );
-
-    for ((x, y), expected_hex) in H_HOUSE_HEX_POINTS {
-        move_mouse(&mut scene, &mut ctx, x, y);
-        assert_eq!(
-            scene.cursor_target_hex(),
-            Some(expected_hex),
-            "({x},{y}) must still trace onto hex {expected_hex} -- if the camera or the trace \
-                 moved, this test stopped hovering anything and proves nothing"
-        );
-        assert!(
-            scene.grid_overlay_layers().path.is_empty(),
-            "hovering hex {expected_hex} must light no route: the engine has no hover preview \
-                 at all"
-        );
-    }
-
-    scene.set_path_preview(true);
-    let grid = scene.grid.clone().expect("h_house ships a grid");
-    for ((x, y), expected_hex) in H_HOUSE_HEX_POINTS {
-        move_mouse(&mut scene, &mut ctx, x, y);
-        let path = scene.grid_overlay_layers().path;
-        let last = path
-            .last()
-            .copied()
-            .unwrap_or_else(|| panic!("-path-preview must fill layer 0 over hex {expected_hex}"));
-        assert_eq!(
-            grid.world_to_hex(last[0], last[1]),
-            Some(expected_hex),
-            "-path-preview must end the route on the hovered hex"
-        );
-    }
-}
-
 /// ⛔ **The live-run defect this round closes: «серый путь остаётся после снятия выделения».**
 ///
 /// Дропнуть выделение — это `Esc` ([`GameScene::deselect`] в каскаде `on_event`), поэтому и
@@ -297,60 +241,6 @@ fn dropping_the_selection_leaves_no_grey_route_behind() {
         !scene.grid_overlay_layers().path.is_empty(),
         "with the preview on the route outlives the selection -- if this ever stops holding, \
              the default's own assertion above has stopped discriminating"
-    );
-}
-
-/// `PathShowDrv::ctor` (`0x5C0190`) reached the way the game reaches it: a left click on a
-/// hex, with the mouse moving between the press and the release.
-///
-/// ⚠️ The jitter is not decoration. A click test with no movement between the two button edges
-/// is a gesture no hand can make, and this project has already shipped 1876 green tests over a
-/// build in which not one button worked, for exactly that reason.
-#[test]
-fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
-    let Some(mut scene) = h_house_with_a_mouse() else {
-        return;
-    };
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
-    // Out of combat the whole route is walked, so the layer's length is the route's own length
-    // and nothing is truncated by a move budget (`MovingBody::affordable_hexes`).
-    scene.debug_pin_combat_mode(Some(false));
-    let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
-
-    move_mouse(&mut scene, &mut ctx, x, y);
-    assert_eq!(scene.cursor_target_hex(), Some(target_hex));
-    assert!(
-        scene.grid_overlay_layers().path.is_empty(),
-        "before the order there is no route"
-    );
-
-    scene.on_event(mouse_event(true), &mut ctx);
-    move_mouse(&mut scene, &mut ctx, x + 1, y + 1);
-    scene.on_event(mouse_event(false), &mut ctx);
-
-    assert!(
-        scene.is_moving(),
-        "a left click on a reachable hex is `CursorManager::Move` -- the order must have built \
-             a mover"
-    );
-    let path = scene.grid_overlay_layers().path;
-    assert_eq!(
-        path.len(),
-        scene.moving_route_hexes().len(),
-        "layer 0 is the walk's own remaining route, hex for hex"
-    );
-    assert!(
-        !path.is_empty(),
-        "the order lights the route (sub_5478C0(0, path) @ 0x5C01F8)"
-    );
-    let grid = scene.grid.clone().expect("h_house ships a grid");
-    let last = path.last().copied().expect("checked non-empty");
-    assert_eq!(
-        grid.world_to_hex(last[0], last[1]),
-        Some(target_hex),
-        "and it ends on the hex that was clicked"
     );
 }
 
