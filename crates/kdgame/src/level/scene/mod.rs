@@ -99,7 +99,6 @@ use crate::model::skn2::Skin;
 use crate::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
 use glam::Vec3;
-use serde::{Deserialize, Serialize};
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
     CursorMode, GpuFrame, GpuScene, Presenter, Scene, SceneCmd, SceneCtx, SceneNode,

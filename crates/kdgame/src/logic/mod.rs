@@ -75,6 +75,7 @@ pub mod params;
 pub mod path;
 pub mod people;
 pub mod pick;
+pub mod placement;
 pub mod pol;
 pub mod random_phrases;
 pub mod registry;

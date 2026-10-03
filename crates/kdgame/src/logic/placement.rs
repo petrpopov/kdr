@@ -1,14 +1,18 @@
-//! Загрузка уровня: `PopulationPlacement` — запись о размещённом теле (общий вид для логики и тестов).
+//! Расстановка тел: `PopulationPlacement` — запись о размещённом теле (общий вид для логики и тестов).
 
-use crate::level::scene::*;
+use crate::logic::people::TechDamage;
+use crate::logic::spawn::Section;
+use crate::logic::{accuracy, ai_node, hold, movepoints};
+use crate::model::species::WeaponClass;
+use serde::{Deserialize, Serialize};
 
-/// Тело, расставленное [`load_population`], сведённое к тому, что нужно отладочному оверлею и выбору (поиск по гексу, фильтр по команде/секции); см. [`GameScene::bodies`].
-/// Сверх `hex`/`team`/`section` несёт [`Self::position`], [`Self::sys_name`], [`Self::record`]: диагностика [`GameScene::select`] печатает `sys_name`/`record`/позицию тела, а кандидатам [`crate::logic::pick::pick_ray`] нужна позиция цилиндра —
+/// Тело, расставленное [`crate::level::scene::load_population`], сведённое к тому, что нужно отладочному оверлею и выбору (поиск по гексу, фильтр по команде/секции); см. [`crate::level::scene::GameScene::bodies`].
+/// Сверх `hex`/`team`/`section` несёт [`Self::position`], [`Self::sys_name`], [`Self::record`]: диагностика [`crate::level::scene::GameScene::select`] печатает `sys_name`/`record`/позицию тела, а кандидатам [`crate::logic::pick::pick_ray`] нужна позиция цилиндра —
 /// дешевле нести здесь, чем выводить из [`Self::hex`] или тянуть второй параллельный список.
-/// Serde: размещение ЕСТЬ нагрузка куска `logic_entities` сейва («пишем все живые записи», поля плоские); рендер-кэши и шина лежат на [`Body`] и в файл не идут.
+/// Serde: размещение ЕСТЬ нагрузка куска `logic_entities` сейва («пишем все живые записи», поля плоские); рендер-кэши и шина лежат на [`crate::level::scene::Body`] и в файл не идут.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PopulationPlacement {
-    /// Индекс в [`Grid::hexes`] уровня.
+    /// Индекс в [`crate::logic::grid::Grid::hexes`] уровня.
     pub hex: usize,
     /// `view_bone` тела — кость, на которой едет камера «из глаз» ([`crate::logic::people::PersonInfo::view_bone`]): `Bip01 Head` у 164 из 166 строк `people.txt`, `Bip02 Head` у одной, `Bone09` у одной, пусто у четырёх.
     /// Пусто — камера не цепляется, как у оригинала: `sub_4B7C10` сбрасывает стратегию, когда `sub_444E70(mesh, name)` кости не находит.
@@ -30,7 +34,7 @@ pub struct PopulationPlacement {
     /// `tech.txt`, `death_radius` — радиус того взрыва; `0.0` у человека.
     pub tech_death_radius: f32,
     /// Сколько колец клеток ВОКРУГ [`Self::hex`] тело тоже занимает: [`crate::logic::people::TechSize::occupied_rings`] строки `tech.txt`, `0` у человека (человеческая ветка посетителя занятости размер не ставит, `0x55D210`).
-    /// Питает [`crate::logic::hex::footprint`] везде, где спрашивают «какие клетки заняты»: [`GameScene::occupancy_by_hex`] и занятый набор спавнера (иначе две `large` `armored_vechicle` на соседних гексах прошивали друг друга моделями).
+    /// Питает [`crate::logic::hex::footprint`] везде, где спрашивают «какие клетки заняты»: [`crate::level::scene::GameScene::occupancy_by_hex`] и занятый набор спавнера (иначе две `large` `armored_vechicle` на соседних гексах прошивали друг друга моделями).
     pub footprint_rings: usize,
     /// Гекс, на который тело РАССТАВЛЕНО, при ходьбе не меняется: круг блуждания гражданского рисуется вокруг него (`CircleCheckPoints` снимает позицию один раз в `sub_5221F0`).
     pub spawn_hex: usize,
@@ -40,7 +44,7 @@ pub struct PopulationPlacement {
     pub section: Section,
     /// [`crate::logic::spawn_runtime::PlacedCharacter::position`] (= `Grid::hexes[hex].center`) как есть: покурсорному пикеру ([`crate::logic::pick::pick_ray`]) не нужен `&Grid` ради списка кандидатов.
     pub position: [f32; 3],
-    /// Значение `PlacedCharacterInstance::facing_degrees` этого тела — копия [`crate::logic::spawn_runtime::PlacedCharacter::facing_degrees`], чтобы [`GameScene::start_move_to_cursor`] считал курс разворота перед ходьбой ([`crate::logic::movement::MovingBody::start`]) без пересчёта.
+    /// Значение `PlacedCharacterInstance::facing_degrees` этого тела — копия [`crate::logic::spawn_runtime::PlacedCharacter::facing_degrees`], чтобы [`crate::level::scene::GameScene::start_move_to_cursor`] считал курс разворота перед ходьбой ([`crate::logic::movement::MovingBody::start`]) без пересчёта.
     /// В хранимой конвенции ([`crate::logic::facing`]): `RotZ(facing_degrees)` — мировой трансформ тела, а куда оно СМОТРИТ, даёт [`crate::logic::facing::forward`], не сам угол.
     pub facing_degrees: f32,
     /// [`crate::logic::spawn_runtime::PlacedCharacter::person`] — `sys_name`, из которого создано тело.
@@ -57,11 +61,11 @@ pub struct PopulationPlacement {
     pub wisdom: i32,
     /// Второе слагаемое `sub_516C50`: что надетое добавляет к мудрости ([`crate::logic::implants::Bonuses::wisdom`], строки `basic_effect_type = wisdom` в `equipment.txt`); снимок при загрузке из тех же `worn`-бонусов, что [`Self::resistances`]. `0` у машины и торговца.
     pub wisdom_bonus: i32,
-    /// ≙ `A[20]` — живой бонус точности, `sub_516CD0` type 5 (`A[20] += amount`): второе слагаемое действующего канала (`A[10] + A[20]`), его читают лист персонажа ([`hero_trait_values`]) и выстрел ([`GameScene::fire_between`], `unit_accuracy`).
+    /// ≙ `A[20]` — живой бонус точности, `sub_516CD0` type 5 (`A[20] += amount`): второе слагаемое действующего канала (`A[10] + A[20]`), его читают лист персонажа ([`crate::level::scene::hero_trait_values`]) и выстрел ([`crate::level::scene::GameScene::fire_between`], `unit_accuracy`).
     /// Стартует с надетого (`worn`), растёт при установке импланта.
     pub accuracy_bonus: i32,
     /// ≙ `H[68]` — ДОЛГ точности за бег: слот 1 `DecAccuracyDrv` (`sub_5C0720`) на завершении бегового движения снимает с канала `A[10]` (`sub_518C80`) и кладёт ту же сумму в накопитель восстановления (`sub_514120`, контракт §2.1).
-    /// Штраф живёт В КАНАЛЕ: действующая точность — [`Self::effective_accuracy`] = база + бонус − долг (читают выстрел и лист, [`hero_trait_values`]). Начало хода (`sub_530710`, §2.2 шаг 2) снимает с канала ДО 20 за ход (`accuracy::ACCURACY_RECOVERY_LIMIT`), остаток переходит на следующие ходы.
+    /// Штраф живёт В КАНАЛЕ: действующая точность — [`Self::effective_accuracy`] = база + бонус − долг (читают выстрел и лист, [`crate::level::scene::hero_trait_values`]). Начало хода (`sub_530710`, §2.2 шаг 2) снимает с канала ДО 20 за ход (`accuracy::ACCURACY_RECOVERY_LIMIT`), остаток переходит на следующие ходы.
     /// Один знак вместо «12 очередей по три значения» (`sub_51FED0`): электрическое происхождение очередей (`sub_514350`) не переносилось, долг бега честно описывается одним числом.
     pub run_accuracy_debt: i32,
     /// ≙ `A[21]` — живой бонус силы, `sub_516CD0` type 3; второе слагаемое `sub_516760` (`A[11] + A[21]`), читает лист. Старт с `worn`, рост при установке.
@@ -71,15 +75,15 @@ pub struct PopulationPlacement {
     /// ≙ `A[19]` — НАКОПЛЕННАЯ РЕГЕНЕРАЦИЯ, не «бонус к максимуму HP»: `sub_516CD0` type 2 (`A[19] += amount`); читает конец `sub_530710` — начало хода лечит на это значение через общий кламп (контракт §1.2).
     /// Старт с `worn.health` (метаболизм/авто-аптечка спавна), рост при установке health-импланта.
     pub regeneration: i32,
-    /// ≙ `A.float[26]` — живой бонус зрения, `sub_516CD0` type 0 (единственный float-канал: `A.float[26] += float(amount)`); лист прибавляет к радиусу ([`hero_trait_values`]). Старт с `worn.sight`.
+    /// ≙ `A.float[26]` — живой бонус зрения, `sub_516CD0` type 0 (единственный float-канал: `A.float[26] += float(amount)`); лист прибавляет к радиусу ([`crate::level::scene::hero_trait_values`]). Старт с `worn.sight`.
     pub sight_bonus: f32,
-    /// Применённое распределение очков: восемь сумм, списанных [`GameScene::leveluper_commit`] (`589840`) при закрытии листа или смене героя, в порядке [`crate::logic::levelup`] (сила, ловкость, реакция, точность, интеллект, механика, зрение, HP).
-    /// Ловкость и механика (у оригинала каналы `A[13]`/`A[14]` БЕЗ пары-бонуса, `sub_581860`/`sub_5165A0`) — единственный канал: [`hero_trait_values`] прибавляет их к базе; у остальных сумма лежит в парных бонус-каналах,
+    /// Применённое распределение очков: восемь сумм, списанных [`crate::level::scene::GameScene::leveluper_commit`] (`589840`) при закрытии листа или смене героя, в порядке [`crate::logic::levelup`] (сила, ловкость, реакция, точность, интеллект, механика, зрение, HP).
+    /// Ловкость и механика (у оригинала каналы `A[13]`/`A[14]` БЕЗ пары-бонуса, `sub_581860`/`sub_5165A0`) — единственный канал: [`crate::level::scene::hero_trait_values`] прибавляет их к базе; у остальных сумма лежит в парных бонус-каналах,
     /// а массив остаётся БЛОКОМ B (правая колонка `maxstrength..maxhealth`, `sub_589BE0`): база + применённое, без снаряжения. HP — исключение: применение растит `health.max` напрямую, B(HP) читается оттуда.
     /// Нули при спавне: блоки A и B свежего тела совпадают.
     pub levelup: [i32; crate::logic::levelup::TRAIT_COUNT],
     /// Столбец `rank` из `people.txt`, снимок как [`Self::wisdom`]: сторона ИГРОКА для [`crate::logic::trade::rank_allows`] (`sub_5882C0`: `thing.min_rank <= rank`, ранг читается с сущности `"player"`, `TraderInfo+4`).
-    /// Особой сущности `"player"` у порта нет — ранг берётся с [`GameScene::selected`], чьи кошелёк и рюкзак показывает экран торговли (`buy` в [`GameScene::click_trade_slot`]). `0` у машины и торговца.
+    /// Особой сущности `"player"` у порта нет — ранг берётся с [`crate::level::scene::GameScene::selected`], чьи кошелёк и рюкзак показывает экран торговли (`buy` в [`crate::level::scene::GameScene::click_trade_slot`]). `0` у машины и торговца.
     pub rank: i32,
 
     /// `people.txt`/`tech.txt`, колонка `danger_points` — вес тела в «опасности», которой `EnemyMusicChanger` (`sub_50E110`) ведёт индекс боевой темы. Снимок при загрузке (таблицы не переживают `load_population`).
@@ -105,7 +109,7 @@ pub struct PopulationPlacement {
     /// `[ДАН]` разброс: `20`–`35` у машин, `40`/`800` у городских автобусов, `100` у шагающих; `0` у людей, торговцев и роботов.
     pub driver_skill_required: i32,
     /// Факты очков хода (`logic::movepoints::character_movement`), посчитанные ОДИН раз при загрузке по статам `people.txt` и носимому; `None` у [`Section::Vehicles`]/[`Section::Traders`]
-    /// (формулы `unit_inv.txt` применимы к телам `people.txt`, [`crate::logic::movepoints::character_movement`]) и при незагрузившемся `Scripts/pol/unit_inv.txt` (диагностика в [`load_population`]).
+    /// (формулы `unit_inv.txt` применимы к телам `people.txt`, [`crate::logic::movepoints::character_movement`]) и при незагрузившемся `Scripts/pol/unit_inv.txt` (диагностика в [`crate::level::scene::load_population`]).
     /// Снимок ФОРМУЛ (цена гекса, носимый вес, что дадут в начале хода); живой тратимый баланс — [`Self::current_mp`].
     pub movement: Option<crate::logic::movepoints::CharacterMovement>,
     /// ЖИВОЙ баланс очков движения тела — `int` из `stats[+0x0C]` оригинала (`0x518DF0`), единственное число, которое читают все потребители МП порта. Падает при ходьбе (`crate::logic::movepoints::spend_mp`, по разу на вошедший гекс) и ПРИСВАИВАЕТСЯ — не прибавляется — в начале хода стороны (`crate::logic::turn::mp_restore`, `sub_51FCC0`: остаток прошлого хода не переносится).
@@ -127,10 +131,10 @@ pub struct PopulationPlacement {
     /// `None` при пустом пуле — то же условие, что `false` у [`Self::can_run`]: тело, которое порт переводит в [`crate::logic::movepoints::Gait::Run`], всегда имеет здесь число.
     /// У оригинала нет константы скорости бега: бег быстрее, потому что корневой трек клипа `Run` уносит дальше за секунду (`human.txt`/`Pistol`: `p_st_walk` `2.70 u/s`, `p_st_run` `5.14 u/s` при `anispeed = 1.5`); отсюда два поля, а не множитель.
     pub run_speed: Option<f32>,
-    /// ЖИВАЯ походка тела — `GraphHuman+44` оригинала (`1` бег, `2` шаг; `0x545F70`). Пишется ТОЛЬКО через [`GameScene::set_gait`] (вето `sub_545F70`); при загрузке [`crate::logic::movepoints::Gait::Walk`], как у оригинала.
+    /// ЖИВАЯ походка тела — `GraphHuman+44` оригинала (`1` бег, `2` шаг; `0x545F70`). Пишется ТОЛЬКО через [`crate::level::scene::GameScene::set_gait`] (вето `sub_545F70`); при загрузке [`crate::logic::movepoints::Gait::Walk`], как у оригинала.
     /// Переживает конец хода ([`crate::logic::turn::mp_restore`] её не трогает): оригинал держит флаг между ходами и даже сейвами, перепроверяя через `canRun` (`0x545F70`).
     pub gait: crate::logic::movepoints::Gait,
-    /// ЖИВАЯ стойка тела — `GraphHuman+48` (`1` присед, `2` стоя; `0x545FC0`). Пишется ТОЛЬКО через [`GameScene::set_stance`]: предпроверка ОД `sub_527F40`, вето скафандра `sub_514AF0`, цена `mps_for_pose_change` (`7`).
+    /// ЖИВАЯ стойка тела — `GraphHuman+48` (`1` присед, `2` стоя; `0x545FC0`). Пишется ТОЛЬКО через [`crate::level::scene::GameScene::set_stance`]: предпроверка ОД `sub_527F40`, вето скафандра `sub_514AF0`, цена `mps_for_pose_change` (`7`).
     /// При загрузке [`crate::logic::movepoints::Stance::SimpleStand`]: свежий `GraphHuman` — `sub_545720` пишет литеральный `0` в `+48`, читатели проверяют `== 1` ([`crate::logic::movepoints::Stance`]; единственное место, где `0` не равен `2` — [`crate::logic::movepoints::stance_change_cost`]).
     /// Как [`Self::gait`], переживает конец хода и пишется в сейв.
     /// `GuardStand` достижим: производитель — [`Self::alert`] (`GraphHuman+52`), решает `sub_528D60`.
@@ -139,9 +143,9 @@ pub struct PopulationPlacement {
     /// `[ДИЗ 0x5460C0]` — единственный писатель, семь инструкций: `mov [ecx+0x34], eax`, затем переустановка стойки старым `[ecx+0x30]`. `[ДИЗ 0x546024..0x546032]` — единственный читатель: `cmp [edi+0x34], 2; setne al; inc eax`:
     /// поза `2` ([`crate::logic::movepoints::Stance::GuardStand`]) при подрежиме `1`, поза `1` ([`crate::logic::movepoints::Stance::SimpleStand`]) при `2`.
     /// ⛔ Отдельное поле, как у оригинала (присед в `+48`, подрежим в `+52`, присевшему подрежим тоже пишут — проявится при вставании); [`Self::stance`] слил оба в один тип, поэтому подрежим хранится рядом.
-    /// Пишет [`GameScene::recompute_alert_stances`] ≙ `sub_510000` + `sub_528D60`. При расстановке `false` (`sub_545720` кладёт в `+52` литеральную `2`).
+    /// Пишет [`crate::level::scene::GameScene::recompute_alert_stances`] ≙ `sub_510000` + `sub_528D60`. При расстановке `false` (`sub_545720` кладёт в `+52` литеральную `2`).
     pub alert: bool,
-    /// Единственный вход `sub_514AF0` (`canCrouch`): держит ли слот `body` броню с колонкой `suit` = `scuba` в `armors.txt` ([`crate::logic::movepoints::wears_scuba`]). Снимок: `item_sets.txt`/`armors.txt` закрываются с возвратом [`load_population`].
+    /// Единственный вход `sub_514AF0` (`canCrouch`): держит ли слот `body` броню с колонкой `suit` = `scuba` в `armors.txt` ([`crate::logic::movepoints::wears_scuba`]). Снимок: `item_sets.txt`/`armors.txt` закрываются с возвратом [`crate::level::scene::load_population`].
     /// Одно из трёх слагаемых [`Self::can_run`]: при смене стойки `can_run` пересчитывается без открытия таблиц.
     pub wears_scuba: bool,
     /// Близнец [`Self::walk_speed`] по строке `Walk` блока **`Sit`** — скорость ПРИСЕВШЕГО тела. `None`, если ячейка клипов не даёт (у целых видов, `civilian.txt`, блок `Sit` пуст).
@@ -153,17 +157,17 @@ pub struct PopulationPlacement {
     /// присевший Мортимер с любым оружием кроме гранаты бежать не может, хотя стоя тот же вердикт «может».
     pub run_clips_by_stance: [usize; 2],
     /// Вердикт `sub_514A70`, ОДИН раз при загрузке по трём входам: броня в слоте `body`, класс оружия из `hands`, есть ли у вида/класса клип `Run` ([`crate::logic::movepoints::can_run`]).
-    /// Пересчитывается при каждой смене стойки ([`GameScene::set_stance`]): третье слагаемое читает `Run` ТЕКУЩЕЙ стойки ([`Self::run_clips_by_stance`]).
+    /// Пересчитывается при каждой смене стойки ([`crate::level::scene::GameScene::set_stance`]): третье слагаемое читает `Run` ТЕКУЩЕЙ стойки ([`Self::run_clips_by_stance`]).
     /// Оригинал перепроверяет: `sub_520290` заново вызывает `setGait` после смены снаряжения, а бегущее тело гасится тем же вето. У порта живых смен снаряжения нет (ячейки `hands`/`body` зафиксированы при спавне), поэтому расчёт при загрузке точен;
-    /// когда инвентарь станет изменяемым, поле нужно пересчитывать на этом шве и перезапускать [`GameScene::set_gait`] — потому вето в `pub`-предикате, а не внутри загрузчика.
+    /// когда инвентарь станет изменяемым, поле нужно пересчитывать на этом шве и перезапускать [`crate::level::scene::GameScene::set_gait`] — потому вето в `pub`-предикате, а не внутри загрузчика.
     pub can_run: bool,
     /// В какую КОЛОНКУ `species/*.txt` положил тело слот `hands` (`sub_548020` → `crate::logic::hold::weapon_class_of`): определяется тем же проходом, что пулы клипов, и хранится как один из трёх входов [`Self::can_run`],
-    /// не восстановимый из этой структуры (`PlacedCharacterInstance` держит пулы, а не колонку; `PlacedCharacter` потребляется [`load_population`]). `None` у [`Section::Vehicles`]/[`Section::Traders`] и у тел с неразрешившимся видом/скином.
+    /// не восстановимый из этой структуры (`PlacedCharacterInstance` держит пулы, а не колонку; `PlacedCharacter` потребляется [`crate::level::scene::load_population`]). `None` у [`Section::Vehicles`]/[`Section::Traders`] и у тел с неразрешившимся видом/скином.
     pub weapon_class: Option<WeaponClass>,
-    /// Путь `species/*.txt` тела (колонка `animations` из `people.txt`, у торговца — его колонка), снимок при загрузке: `PeopleTables` сцену не переживает, а переразрешение пулов при смене класса оружия ([`GameScene::reread_weapon_class`]) без пути невозможно.
+    /// Путь `species/*.txt` тела (колонка `animations` из `people.txt`, у торговца — его колонка), снимок при загрузке: `PeopleTables` сцену не переживает, а переразрешение пулов при смене класса оружия ([`crate::level::scene::GameScene::reread_weapon_class`]) без пути невозможно.
     /// Пусто — колонка не разрешилась (класс не меняется: [`Self::weapon_class`] `None`).
     pub animations: String,
-    /// `(sight_radius, sight_angle_degrees_full)` из строки `people.txt`/`tech.txt` — снимок двух колонок, что нужны [`crate::logic::vision::Spectator::new`] (таблицу сцена после [`load_population`] не держит).
+    /// `(sight_radius, sight_angle_degrees_full)` из строки `people.txt`/`tech.txt` — снимок двух колонок, что нужны [`crate::logic::vision::Spectator::new`] (таблицу сцена после [`crate::level::scene::load_population`] не держит).
     /// `None` у [`Section::Traders`] (статов зрения нет) и неразрешённого `sys_name` ([`crate::logic::vision::spectator_for`]).
     pub sight: Option<(f32, f32)>,
     /// ЖИВОЙ пул HP — `pool[+7]` оригинала (`crate::logic::health`, `0x5142C0`: пул —
@@ -192,9 +196,9 @@ pub struct PopulationPlacement {
     /// цепочка ([ВЫВ]). При загрузке `false` (объект хранилища оригинала обнулён).
     pub fast_access: bool,
     /// ≙ курсор `StrategyDetail::UsualFastAccessStrategy` (`*(storage + 71)`): слот, из которого [`Self::fast_access`] `== true` читает активный предмет.
-    /// Двигает `sub_56EFF0(hero, 0/1)` (`[`/`]` и две стрелки HUD), которую `sub_56DE20` не пускает, пока [`Self::fast_access`] опущен. `None` при загрузке — «стратегия ни на что не указывает», порт читает как «нет активного предмета» ([`GameScene::active_item_slot`]).
+    /// Двигает `sub_56EFF0(hero, 0/1)` (`[`/`]` и две стрелки HUD), которую `sub_56DE20` не пускает, пока [`Self::fast_access`] опущен. `None` при загрузке — «стратегия ни на что не указывает», порт читает как «нет активного предмета» ([`crate::level::scene::GameScene::active_item_slot`]).
     pub fast_access_slot: Option<usize>,
-    /// Вид пропа, который рендереру ПОСЛЕДНИМ сказали рисовать у тела — от него разница в [`GameScene::render`] пушит [`crate::level::gpu::GpuLevel::set_character_held_kind_override`]. Стартует с `held_kind` при загрузке: тело с активным предметом, с которым оно появилось, ничего не пушит.
+    /// Вид пропа, который рендереру ПОСЛЕДНИМ сказали рисовать у тела — от него разница в [`crate::level::scene::GameScene::render`] пушит [`crate::level::gpu::GpuLevel::set_character_held_kind_override`]. Стартует с `held_kind` при загрузке: тело с активным предметом, с которым оно появилось, ничего не пушит.
     pub drawn_prop_kind: Option<usize>,
     /// «Эту фразу про оружие тело уже говорило» — четыре бита `sub_5805B0` ([`crate::logic::sound::weapon_voice`]), по одному на калибр.
     /// `[ДИЗ]` `sub_5805B0` взводит бит ПЕРЕД репликой (`this+4 |= маска`) и снимает только вместе с объектом (`HumanSoundStrategy`, наблюдатель озвучки ТЕЛА): «один раз» = на время жизни тела на карте, у порта — жизнь [`PopulationPlacement`] (расстановка пересобирается на каждой загрузке).
@@ -243,11 +247,11 @@ pub struct PopulationPlacement {
     /// sub_5287F0 → sub_51F9E0(e,0)`). Поэтому у тела стороны игрока ПУСТО: все восемь поставочных
     /// строк `team=player` (`h_house`, `cybercenter` ×3, `prison` ×3, `h_sandbox`) стоят с `label
     /// some_label` → `ai.txt none` [ДАН]. Сторона `4` во враждебности — литерал `"player"` со стека
-    /// `sub_5767A0` ([`Self::hostile_between`], [`alignment::PLAYER_FACTION`]); пусто и у
+    /// `sub_5767A0` ([`Self::hostile_between`], [`crate::logic::alignment::PLAYER_FACTION`]); пусто и у
     /// гражданских (`none`) — ничей враг.
     pub subteam: String,
     /// Колонка `type` файла `people.txt` — снимок строки тела, `None` у техники и торговцев (их в `people.txt` нет).
-    /// Читает одно место — [`GameScene::recompute_alert_stances`]: `sub_528D60` начинается со сторожа `прототип+0x1A8 == 3`, тройка — `civilian` (`[ПСК 0x5134B0]`: `none 0`, `hero 1`, `enemy 2`, `civilian 3`, `antihero 4`, `questholder 5`).
+    /// Читает одно место — [`crate::level::scene::GameScene::recompute_alert_stances`]: `sub_528D60` начинается со сторожа `прототип+0x1A8 == 3`, тройка — `civilian` (`[ПСК 0x5134B0]`: `none 0`, `hero 1`, `enemy 2`, `civilian 3`, `antihero 4`, `questholder 5`).
     /// У [`crate::logic::people::PersonRole`] шестого значения (`questholder`) нет: в 166 поставочных строках его нет, уходит в `Unknown`; сторож сравнивает ровно с тройкой, так что ненаблюдаемо.
     pub role: Option<crate::logic::people::PersonRole>,
     /// Поведение из строки `ai.txt` тела (`patrol`, `fixed`, `randomNPC(4)`, …).
@@ -262,31 +266,31 @@ pub struct PopulationPlacement {
     /// а гейт состояния узла (`2 <= state <= 4` отказывает в записи) применяет [`crate::logic::ai_turn::AiSide`]. Читает только узел штурма: `FixedEnemyNode` на обстрел не реагирует.
     pub shot_at_from: Option<usize>,
     /// «Мне сообщили о враге» — клетка, где союзник в пределах `22.0` последним сообщил врага; `AssaultEnemyNode+48` (сущность) плюс `+52/+56` (клетка).
-    /// `sub_5A5460` (слот vtable, которого зовёт тревога) хранит БЛИЖАЙШИЙ доклад: при уже записанном сравнивает `dist(me, stored)` с `dist(me, new)` и заменяет только при более близком ([`GameScene::alert_allies`] повторяет сравнение).
+    /// `sub_5A5460` (слот vtable, которого зовёт тревога) хранит БЛИЖАЙШИЙ доклад: при уже записанном сравнивает `dist(me, stored)` с `dist(me, new)` и заменяет только при более близком ([`crate::level::scene::GameScene::alert_allies`] повторяет сравнение).
     pub reported_enemy_at: Option<usize>,
     /// КТО сообщил — союзник, чей доклад лежит в [`Self::reported_enemy_at`]. У оригинала это само поле `+48` узла: непустой номер = «доклад ждёт» и «вот кто принёс»; пишет `sub_5A5460` (слот 9 — ближайший доклад).
     /// У порта флаг и клетка в [`Self::reported_enemy_at`], репортёр рядом. Нужен событию 3 (`sub_5A4650`): репортёр умер → доклад снят целиком ([`crate::logic::ai_turn::AiWorld::forget_dead_report`]).
     pub reported_enemy_reporter: Option<usize>,
     /// `CheckPoints` узла `CivilianNode` тела — ЕДИНСТВЕННАЯ точка, к которой оно идёт сейчас, с курсом по прибытии.
     /// Оригинал вешает объект на узел (`+28`); у порта на теле, как [`Self::shot_at_from`]: для розыгрыша нужны сетка и генератор уровня, которых у узла нет.
-    /// `None`, пока узел не спросил — «круг ещё не ходили»; [`GameScene::civilian_point`] разыгрывает на месте, а не отказывает.
+    /// `None`, пока узел не спросил — «круг ещё не ходили»; [`crate::level::scene::GameScene::civilian_point`] разыгрывает на месте, а не отказывает.
     pub civilian_point: Option<crate::logic::checkpoints::CheckPoint>,
     /// Событие `5` наблюдателя `CivilianNode` (`sub_59AD60` → `sub_598AB0`) — единственное чувство гражданского, ждущее передачи узлу.
     /// Ничего другого он не замечает (ни смерть соседа, ни проходящего врага, ни тревогу другого узла): `sub_59AD60` декодирует ровно два события, второе (`6`, шум в `10.0`) лишь заставляет ГОВОРИТЬ, подсистемы разговора у порта нет.
     /// Глаза гражданскому не давать.
     pub civilian_hit: Option<ai_node::CivilianAttacker>,
     /// Режим огня СЛЕДУЮЩЕГО выстрела тела — состояние, которое пишут кнопки `GameFormDetail::WeaponSelector` (`Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`) и читает `sub_516640` (`*(this + 21)`) для очереди `sub_537FF0` (`mode == 2`).
-    /// На ТЕЛЕ, как у оригинала: `sub_5BA9C0` читает режим с стреляющей сущности, не с интерфейса. [`accuracy::FireMode::Aimed`] при загрузке: `sub_5B9E60` копирует то, что сущность уже несёт, загрузка режим не пишет, порт стартует с режима своего переключателя.
-    /// Множители быстрого/очереди ([`crate::logic::accuracy::FireMode`]) и их цены ([`crate::logic::shot::mp_cost`]) достижимы только через это поле ([`GameScene::fire_between`]).
+    /// На ТЕЛЕ, как у оригинала: `sub_5BA9C0` читает режим с стреляющей сущности, не с интерфейса. [`crate::logic::accuracy::FireMode::Aimed`] при загрузке: `sub_5B9E60` копирует то, что сущность уже несёт, загрузка режим не пишет, порт стартует с режима своего переключателя.
+    /// Множители быстрого/очереди ([`crate::logic::accuracy::FireMode`]) и их цены ([`crate::logic::shot::mp_cost`]) достижимы только через это поле ([`crate::level::scene::GameScene::fire_between`]).
     pub fire_mode: accuracy::FireMode,
     /// Пять штрафов характеристик от накопленных ран — `pool+23..+27` `sub_526B50`, через [`crate::logic::treatment::StatPenalties::after_health_change`] на КАЖДОЕ изменение [`Self::health`].
     /// ⚠️ Из характеристики пока не вычитается ([`crate::logic::treatment`]): живых характеристик порт нигде не пересчитывает, потребителя нет; штраф существует в живой игре и двигается со здоровьем.
     pub stat_penalties: crate::logic::treatment::StatPenalties,
     /// ≙ счётчик шагов сквозь опасную зону на стратегии тела — `strategy[+88]` ([ДИЗ] `sub_5BF2B0`: `sub_470F70 + 1` → `sub_471FA0`, проверка `counter % 5 == 0`).
-    /// За ВСЮ ЖИЗНЬ тела (не за маршрут): каждый ВОШЕДШИЙ шаг на горящую клетку инкрементирует, КАЖДЫЙ ПЯТЫЙ наносит урон `amount` типом flame ([`GameScene::scorch_walker_on_fire`]).
+    /// За ВСЮ ЖИЗНЬ тела (не за маршрут): каждый ВОШЕДШИЙ шаг на горящую клетку инкрементирует, КАЖДЫЙ ПЯТЫЙ наносит урон `amount` типом flame ([`crate::level::scene::GameScene::scorch_walker_on_fire`]).
     pub fire_steps: u32,
     /// Замыкающая ветка `sub_582180`, когда тело умерло и опустошено — [`crate::logic::death::corpse_fate`]. `None`, пока живо (и навсегда у тела, здоровья которого порт не ведёт).
-    /// Состояние «мёртв и пуст» для [`GameScene::retire_dead_body`]: инвентарь ушёл в [`GameScene::world_drops`], судьба говорит, оставил бы оригинал труп. Одновременно сторож идемпотентности: тело раздевается ровно один раз.
+    /// Состояние «мёртв и пуст» для [`crate::level::scene::GameScene::retire_dead_body`]: инвентарь ушёл в [`crate::level::scene::GameScene::world_drops`], судьба говорит, оставил бы оригинал труп. Одновременно сторож идемпотентности: тело раздевается ровно один раз.
     /// У тела с СОГЛАСИВШЕЙСЯ стратегией гибели поле никто не увидит: смерть снимает запись целиком (`[ДИЗ 0x518C28..0x518C63]`), номер сразу достаётся следующему созданному телу.
     /// Живым сторожем поле остаётся для стратегии, отказавшейся отдавать слот ([`crate::logic::death::DeathStrategy::FeralCar`]): такая сущность лежит в реестре дальше, и второе замечание смерти обязано ничего не делать.
     pub corpse: Option<crate::logic::death::CorpseFate>,
@@ -299,11 +303,11 @@ pub struct PopulationPlacement {
 }
 
 impl PopulationPlacement {
-    /// Тело выбыло из игры — мертво. Единственный предикат всех проверок «может ли тело ещё действовать / может ли что-то действовать на него»; в двух написаниях: это — когда есть размещение, [`GameScene::is_gone`] — когда есть индекс.
+    /// Тело выбыло из игры — мертво. Единственный предикат всех проверок «может ли тело ещё действовать / может ли что-то действовать на него»; в двух написаниях: это — когда есть размещение, [`crate::level::scene::GameScene::is_gone`] — когда есть индекс.
     /// Второй причины нет — перенос, не упрощение: ею было `disappear(X)` с флагом `vanished`, потому что у порта тело лежало во втором хранилище. `[ПСК 0x51F590]` у движка удаление из реестра = уничтожение объекта: слот обнуляется (`[ДИЗ 0x51F5C2]`),
-    /// затем удаляющий деструктор (`[ДИЗ 0x51F5CD: call [eax]]`); «отцепить, но оставить жить» нет. Тело живёт в записи ([`Body`]), исчезновение снимает её целиком.
+    /// затем удаляющий деструктор (`[ДИЗ 0x51F5CD: call [eax]]`); «отцепить, но оставить жить» нет. Тело живёт в записи ([`crate::level::scene::Body`]), исчезновение снимает её целиком.
     /// `false` у тела, здоровья которого порт не ведёт (машина с неразрешившейся строкой `tech.txt`): это ДРУГОЕ утверждение, чем «0 HP» ([`Self::health`]); иначе вся техника выбыла бы из игры.
-    /// Торговец пула не лишён ([`TRADER_HEALTH`]) и «уходит» по общему правилу, как человек.
+    /// Торговец пула не лишён ([`crate::level::scene::TRADER_HEALTH`]) и «уходит» по общему правилу, как человек.
     #[must_use]
     pub fn is_gone(&self) -> bool {
         self.health.is_some_and(|health| health.is_dead())
@@ -311,7 +315,7 @@ impl PopulationPlacement {
 
     /// ≙ `sub_516CD0(A, type, amount)` — писатель канала `A` по типу эффекта импланта: переключатель оригинала, голое `+=` БЕЗ клампа суммы и БЕЗ проверки `status` (контракт: «нет clamp суммы и нет проверки строкового `status == always`»).
     /// Сопротивления — в [`Self::resistances`]: у порта это хранимая СУММА «база + ношеное» (геттеры оригинала читают сумму `A[15]+A[23]`…), дельта ложится поверх.
-    /// ⛔ Вызывается один раз НА УСТАНОВКУ ([`GameScene::apply_implant_writer`] ≙ `sub_516F50`, group = 6, kind = 8): обратного писателя нет (среди прямых вызывающих `sub_516CD0` найден только `sub_516F50`) — снятие/вытеснение бонус НЕ откатывает,
+    /// ⛔ Вызывается один раз НА УСТАНОВКУ ([`crate::level::scene::GameScene::apply_implant_writer`] ≙ `sub_516F50`, group = 6, kind = 8): обратного писателя нет (среди прямых вызывающих `sub_516CD0` найден только `sub_516F50`) — снятие/вытеснение бонус НЕ откатывает,
     /// «пересчитать всё по надетому» поверх живых каналов нельзя.
     pub fn receive_implant_bonus(
         &mut self,
@@ -333,7 +337,7 @@ impl PopulationPlacement {
     }
 
     /// Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` (D19/P4: `sub_518C80` снимает штраф тем же писателем, каким начало хода возвращает).
-    /// Читают лист ([`hero_trait_values`]) и выстрел ([`GameScene::fire_between`], `unit_accuracy`): один канал, не два расчёта. Клампы `sub_518C80` недостижимы и не моделируются:
+    /// Читают лист ([`crate::level::scene::hero_trait_values`]) и выстрел ([`crate::level::scene::GameScene::fire_between`], `unit_accuracy`): один канал, не два расчёта. Клампы `sub_518C80` недостижимы и не моделируются:
     /// штраф зажат действующей точностью при списании (`d = min(..., эффективная_точность)`, слот 1 `sub_5C0720`), восстановление возвращает ровно снятое.
     #[must_use]
     pub fn effective_accuracy(&self) -> f32 {
@@ -348,10 +352,10 @@ impl PopulationPlacement {
     /// дал клип, [`Self::can_run`]).
     /// Откат присед → стоя ДОСТИЖИМ: присед не должен обездвиживать тело. Вид поставки может
     /// оставить пустым блок `Sit` или ячейку `Sit`/`<class>`/`Walk`; тогда
-    /// [`Self::crouch_walk_speed`] `None`, и [`GameScene::start_move_to_cursor`] тело без скорости
+    /// [`Self::crouch_walk_speed`] `None`, и [`crate::level::scene::GameScene::start_move_to_cursor`] тело без скорости
     /// не маршрутизирует. Оригинал так не делает: путь приседа клипа не смотрит
     /// (`crate::logic::movepoints::can_crouch`), ходьба в приседе без гейта (`0x527930`), пустой
-    /// `Sit` — откат РЕНДЕРА, не тактическое вето ([`resolve_stance_pools`]). Откат на скорость
+    /// `Sit` — откат РЕНДЕРА, не тактическое вето ([`crate::level::scene::resolve_stance_pools`]). Откат на скорость
     /// СТОЯЧЕЙ ячейки: тело приседает, платит 7 ОД и двойную цену гекса, идёт со стоячей скоростью
     /// (31 из 718 маршрутизируемых `Section::People` на 32 картах: 25 `prostitute.txt`/`Freehands`,
     /// 6 `space.txt`/`Cannon`). ОТСТУПЛЕНИЕ: такие тела в пути играют стоячий IDLE (пустой пул
@@ -378,9 +382,9 @@ impl PopulationPlacement {
         movepoints::can_crouch(self.wears_scuba)
     }
 
-    /// [`crate::logic::movepoints::can_run`] для `stance`: те же три слагаемых, что при загрузке, клип-слагаемое берётся из [`Self::run_clips_by_stance`] для указанной стойки; результат пишет в [`Self::can_run`] [`GameScene::set_stance`].
+    /// [`crate::logic::movepoints::can_run`] для `stance`: те же три слагаемых, что при загрузке, клип-слагаемое берётся из [`Self::run_clips_by_stance`] для указанной стойки; результат пишет в [`Self::can_run`] [`crate::level::scene::GameScene::set_stance`].
     #[must_use]
-    pub(in crate::level::scene) fn can_run_in(&self, stance: movepoints::Stance) -> bool {
+    pub(crate) fn can_run_in(&self, stance: movepoints::Stance) -> bool {
         let run_clips = self.run_clips_by_stance[usize::from(stance.is_crouching())];
         // `weapon_class` `None` только у тела без разрешённого вида/скина, а у него `run_clips_by_stance` = `[0, 0]`: вердикт `false` в любом случае, откат сам ничего не решает.
         let class = self.weapon_class.unwrap_or(hold::EMPTY_HANDS_CLASS);

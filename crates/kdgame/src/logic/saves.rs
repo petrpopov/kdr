@@ -12,13 +12,13 @@
 //!   `None`. Интерфейс (панель SaveLoad, F5/F9, `-load`) — вне модуля.
 
 use crate::data::Assets;
-use crate::level::scene::PopulationPlacement;
 use crate::logic::carried::Carried;
 use crate::logic::death::{DeathStrategy, WorldDrops};
 use crate::logic::door_memory::Memory as DoorMemory;
 use crate::logic::kills::Kills;
 use crate::logic::levels::SLOTS;
 use crate::logic::movepoints::{Gait, Stance};
+use crate::logic::placement::PopulationPlacement;
 use crate::logic::pol::saves::{PolSaveError, SavePol};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
