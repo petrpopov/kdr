@@ -342,7 +342,7 @@ impl GameScene {
     /// и сразу после ходьбы там пройденный маршрут, а не маршрут до курсора — на этом стояла красная проверка `the_move_range_and_the_cursor_price_both_read_the_live_balance`.
     #[must_use]
     pub fn debug_cursor_route_hexes(&self) -> Option<u32> {
-        let anchored = self.anchored_overlay.as_ref()?;
+        let anchored = self.overlay.anchored.as_ref()?;
         let target = self
             .cursor_target_hex()
             .filter(|&hex| anchored.field.distance(hex).is_some())?;

@@ -260,8 +260,7 @@ impl GameScene {
             // ⛔ Через ту же дверь, что исчезновение: всё, что сцена держит С КЛЮЧОМ-НОМЕРОМ, снимается вместе со слотом. Номер выдаётся заново ПЕРВЫМ СВОБОДНЫМ (`[ДИЗ 0x516EB7..0x516ECC]`), без этого мёртвый номер утащил бы новому жильцу память ИИ, бойца отряда и открытую торговлю ([`Self::forget_body_number`]).
             self.forget_body_number(index);
         }
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.invalidate();
     }
 
     /// ≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:
@@ -369,8 +368,7 @@ impl GameScene {
                 self.retire_dead_body(index, hit.torn_apart, killer);
             }
         }
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.invalidate();
     }
 
     /// Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни

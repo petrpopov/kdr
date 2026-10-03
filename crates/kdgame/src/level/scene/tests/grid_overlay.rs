@@ -22,14 +22,15 @@ fn selecting_a_body_moves_the_overlay_anchor_to_its_own_hex() {
     // `path` якорный гекс вообще не содержит ([`PassField::path_to`]: стартовый гекс не кладётся, как у оригинала), только шаги ОТ него, поэтому `path[0]` — ближайший сосед якоря, на один гекс в сторону. Прямая проверка — ключ `AnchoredOverlay::anchor`, его и строит `grid_overlay_layers`.
     let _ = scene.grid_overlay_layers();
     assert_eq!(
-        scene.anchored_overlay.as_ref().map(|cached| cached.anchor),
+        scene.overlay.anchored.as_ref().map(|cached| cached.anchor),
         Some(other_hex),
         "the overlay must now be anchored on the newly selected body's own hex, not the squad \
              anchor's"
     );
     assert_eq!(
         scene
-            .anchored_overlay
+            .overlay
+            .anchored
             .as_ref()
             .map(|cached| cached.field.start()),
         Some(other_hex),
@@ -38,7 +39,7 @@ fn selecting_a_body_moves_the_overlay_anchor_to_its_own_hex() {
 }
 
 /// ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёная зона досягаемости) оригинал рисует ТОЛЬКО В БОЮ — четвёртая отрисовка стоит за `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, а `sub_5C3800() != 0` означает «вне боя».
-/// Оба прохода идут по ОДНОМУ якорю (кэш [`Self::anchored_overlay`] пином боевого режима не сбрасывается — запрет стоит на выдаче содержимого, не на заливке), поэтому пара различается ровно боевым флагом.
+/// Оба прохода идут по ОДНОМУ якорю (кэш [`GridOverlay::anchored`] пином боевого режима не сбрасывается — запрет стоит на выдаче содержимого, не на заливке), поэтому пара различается ровно боевым флагом.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_front_layer_is_withheld_out_of_combat_and_drawn_in_combat() {
@@ -197,7 +198,7 @@ fn dropping_the_selection_leaves_no_grey_route_behind() {
 
 /// `debug_set_cursor_hex` ведёт `path` ровно на этот гекс, а сброс в `None` возвращает превью «самый дальний достижимый гекс», а не оставляет `path` на последнем названном.
 ///
-/// ⚠️ Тест СОБСТВЕННОГО превью порта под курсором — опции `-path-preview`, по умолчанию выключенной ([`GameScene::path_preview`]); оригинала он не описывает.
+/// ⚠️ Тест СОБСТВЕННОГО превью порта под курсором — опции `-path-preview`, по умолчанию выключенной ([`GridOverlay::path_preview`]); оригинала он не описывает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debug_set_cursor_hex_routes_the_path_and_none_restores_the_farthest_fallback() {
@@ -259,7 +260,8 @@ fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placehold
     let layers = scene.grid_overlay_layers();
     let grid = scene.grid.clone().expect("h_house ships a grid");
     let anchored = scene
-        .anchored_overlay
+        .overlay
+        .anchored
         .as_ref()
         .expect("anchor set after grid_overlay_layers");
     let mut max_distance = None;
@@ -312,7 +314,8 @@ fn cursor_route_cost_matches_the_movepoints_formula_for_a_reachable_hex() {
         .cloned()
         .expect("h_house's squad anchor must resolve a movement snapshot");
     let anchored = scene
-        .anchored_overlay
+        .overlay
+        .anchored
         .as_ref()
         .expect("anchor set after grid_overlay_layers");
     let hexes = anchored

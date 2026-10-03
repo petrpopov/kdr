@@ -857,7 +857,7 @@ impl GpuScene for GameScene {
                     // Четвёртое разовое: подсветка клеток лежит в СОБРАННОМ уровне и уходит только
                     // по флагу «изменилось»; у свежего уровня её нет — без этой строки после
                     // пересборки пропадали бы дальность хода и путь до следующего движения курсора.
-                    self.grid_overlay_dirty = true;
+                    self.overlay.dirty = true;
                 }
                 Err(error) => {
                     self.gpu_failure(error, frame);
@@ -892,9 +892,9 @@ impl GpuScene for GameScene {
                 .first()
                 .map(|active| (active.index, active.body.hexes_traveled())),
         };
-        if self.grid_overlay.as_ref().map(|(key, _)| *key) != Some(current_key) {
-            self.grid_overlay = Some((current_key, self.grid_overlay_layers()));
-            self.grid_overlay_dirty = true;
+        if self.overlay.cache.as_ref().map(|(key, _)| *key) != Some(current_key) {
+            self.overlay.cache = Some((current_key, self.grid_overlay_layers()));
+            self.overlay.dirty = true;
         }
         // Читается до изменяемого займа `self.gpu` ниже (`Self::active_movement_transform`/`Self::active_movement_action`/`Self::take_stopped_movement_action` берут `&self`/`&mut self` и пересеклись бы с `&mut self.gpu`). Точка уже за обоими ранними выходами по ошибке GPU, поэтому `Self::just_stopped_movement` при любом `render`, вернувшемся раньше, остаётся в очереди (не потеряна, не съедена), и следующий шлёт тот единственный `Action::Stay`, что нужен прибывшему телу.
         let character_pushes = self.take_character_pushes();
@@ -938,16 +938,17 @@ impl GpuScene for GameScene {
         let fog_hidden = self.fog_hidden_characters();
         if let Some(gpu) = &mut self.gpu {
             // Пушится только при `Self::grid_overlay_dirty`; `GpuLevel::set_grid_overlay` лишь записывает содержимое, заливает и рисует следующий `GpuLevel::render`.
-            if self.grid_overlay_dirty {
+            if self.overlay.dirty {
                 // Слои меток рисуются ВСЕГДА: у оригинала ни клавиши, ни общего выключателя [ДИЗ] — все 10 мест `sub_547BB0` (вход в уровень/выделение/`PathShowDrv`), `joint` горит с загрузки карты.
                 // Погашение path/front при чужой форме и наполнение каждого слоя — внутри [`Self::grid_overlay_layers`], послойно, как у оригинала.
                 let layers = self
-                    .grid_overlay
+                    .overlay
+                    .cache
                     .as_ref()
                     .map(|(_, layers)| layers.clone())
                     .unwrap_or_default();
                 gpu.set_grid_overlay(layers);
-                self.grid_overlay_dirty = false;
+                self.overlay.dirty = false;
             }
             // Конусы зон видимости заливаются КАЖДЫЙ кадр: своего кэш-ключа нет (тела ходят и поворачивают, гейт OR-ный); дедуп — `GridPass::update_contours` по содержимому.
             // [ДИЗ] `sub_56A420` тоже пересчитывает слой конусов каждый кадр из состояния клавиши и кнопки.

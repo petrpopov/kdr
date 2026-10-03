@@ -266,7 +266,7 @@ impl GameScene {
             ),
         );
         // Слой только что сменил содержимое (пуст → весь маршрут): ключ кадра это покрывает, но вызывающий без рендера (съёмка, тест) заслуживает того же сигнала.
-        self.grid_overlay_dirty = true;
+        self.overlay.dirty = true;
         if camera_follows {
             // Take, который строит `sub_52AB50` для наблюдаемой активности, плюс первый `LookAt` (не «единственный `LookAt` `sub_5B8B80`»: тот — `ShockBehaviour`, класс с по-настоящему одноразовым фокусом, `Self::look_at_shown_activity`).
             // Здесь, а не рядом с `shows_move_of` выше: там ещё жив заём `sealed_grid`.
@@ -450,8 +450,7 @@ impl GameScene {
         self.set_body_facing(index, final_facing);
         // Завершённая ходьба сдвинула гекс якоря: кэшированные волна/фронт/путь оверлея (`Self::anchored_overlay`) устарели независимо от смены значения `Self::overlay_anchor_hex` (якорь — часто то же выбранное тело).
         // Проверка ключа `Self::grid_overlay_layers` сравнивает только ЗНАЧЕНИЯ гексов; кэш сбрасывается вчистую, чтобы тело, вернувшееся на гекс собственного якоря (сегодня недостижимо: цель маршрута не бывает стартом), не читало устаревшее поле.
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.invalidate();
         // Сдвинувшееся тело меняет, кто кого видит: `sub_5C3A80` подписан у оригинала на ровно это событие ([`Self::recompute_combat_mode`]: насколько грубо «в конце ходьбы» это замещает).
         self.refresh_combat_mode();
         // Гейт 4: подход завершён. У оригинала это слот 6 `EntityUseManager` (`sub_56FD70`), висящий на завершении `MoveActivity`. Отложенная торговля снимается, чем бы ни кончился подход (одна цель — один клик),
@@ -1021,8 +1020,7 @@ impl GameScene {
         // Прерванная ходьба носителя — пассажиры остаются там, где он встал.
         self.carry_riders_to(walker, Some(hex), position);
         self.set_body_facing(walker, facing);
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.invalidate();
         self.refresh_combat_mode();
         if self
             .pending_use

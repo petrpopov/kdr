@@ -614,8 +614,7 @@ impl GameScene {
         }
 
         // Оверлей дальности оценён в мире, где эти тела ещё стояли.
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.invalidate();
     }
 }
 

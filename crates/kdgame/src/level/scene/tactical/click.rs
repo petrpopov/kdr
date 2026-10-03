@@ -143,7 +143,7 @@ impl GameScene {
         self.queue_rotation(index, wanted, crate::logic::activity::MASK_ROTATE_CLICK);
     }
 
-    /// Начинает ходьбу [`Self::selected`] по маршруту, который слой `path` в [`Self::grid_overlay_layers`] уже превьюит, к [`Self::cursor_target_hex`] — построение ходока `sub_44E1C0`, воспроизведённое [`crate::logic::movement::MovingBody::start`]. [`PassField`] считается заново (не берётся из [`Self::anchored_overlay`]): клик может прийти до первого `render`, а оверлей может быть выключен.
+    /// Начинает ходьбу [`Self::selected`] по маршруту, который слой `path` в [`Self::grid_overlay_layers`] уже превьюит, к [`Self::cursor_target_hex`] — построение ходока `sub_44E1C0`, воспроизведённое [`crate::logic::movement::MovingBody::start`]. [`PassField`] считается заново (не берётся из [`GridOverlay::anchored`]): клик может прийти до первого `render`, а оверлей может быть выключен.
     /// Тихий (диагностируемый, не паникующий) no-op, когда идти нечему: нет выбора, сетки или гекса курсора; тело уже на целевом гексе; цель недостижима; у тела нет снимка [`PopulationPlacement::movement`]/[`PopulationPlacement::walk_speed`] (машина/торговец, нет `unit_inv.txt` или вид без измеримого клипа `Walk`); доступный бюджет ([`crate::logic::movepoints::hex_budget`]) — ноль гексов (не хватает MP на один гекс или тело перегружено — то и другое отказывает на гейте первого шага `sub_5BB8B0` и в бою, и вне его, [`crate::logic::movement::MovingBody::start`]).
     /// Ходьбы пер-тельные; заказ НЕ трогает чужие ходьбы. ПОВТОРНЫЙ заказ телу с живой ходьбой заменяет её, заказ поверх СКРИПТОВОЙ ходьбы того же тела — отказ (лэтч `RealEntity+596`, [`Self::start_move_along`]).
     pub(in crate::level::scene) fn start_move_to_cursor(&mut self) {

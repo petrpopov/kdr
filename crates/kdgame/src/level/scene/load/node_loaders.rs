@@ -203,7 +203,7 @@ impl GameScene {
                  the tactical cursor"
             );
         }
-        // `-path-preview`: единственное место, где включается собственный предпросмотр маршрута под курсором; без него слой 0 отвечает ровно то, что `PathShowDrv` — маршрут идущего тела и ничего, пока никто не идёт ([`Self::path_preview`]).
+        // `-path-preview`: единственное место, где включается собственный предпросмотр маршрута под курсором; без него слой 0 отвечает ровно то, что `PathShowDrv` — маршрут идущего тела и ничего, пока никто не идёт ([`GridOverlay::path_preview`]).
         if options.path_preview {
             self.set_path_preview(true);
             eprintln!(
@@ -456,7 +456,7 @@ impl GameScene {
                 }
             }
             // Зона хода заливалась против запертого мира — открытие дверей её ломает.
-            self.anchored_overlay = None;
+            self.overlay.anchored = None;
         }
     }
 }

@@ -52,8 +52,7 @@ impl GameScene {
         if self.combat_mode != before {
             // `sub_5C3A80`: пополнение идёт вместе с флагом, в том же обработчике, на обоих рёбрах.
             self.restore_mp_on_combat_flip();
-            self.anchored_overlay = None;
-            self.grid_overlay_dirty = true;
+            self.overlay.invalidate();
             // ≙ события 0x17/0x18 смены боевого режима (`sub_5102B0` слушает 0x17 и взводит пересчёт опасности; 0x18 оригиналом не обрабатывается — намеренная симметрия, см. `crate::logic::music`): пересчитать опасность на следующем опросе плеера.
             self.music.notice_danger_change();
         }

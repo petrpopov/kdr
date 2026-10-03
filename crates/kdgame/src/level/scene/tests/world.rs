@@ -757,7 +757,7 @@ fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
         "рёбра гексов двери открыты в sealed_grid -- ходьба и хексы за дверью есть"
     );
     assert!(
-        scene.grid_overlay_dirty,
+        scene.overlay.dirty,
         "слой проходимости перерисуется -- владелец увидит хексы без перезахода"
     );
 

@@ -187,7 +187,11 @@ impl GameScene {
             doors,
             level_objects,
             sound,
-            grid_overlay_dirty,
+            overlay:
+                GridOverlay {
+                    dirty: grid_overlay_dirty,
+                    ..
+                },
             level_name,
             ..
         } = self
@@ -248,7 +252,7 @@ impl GameScene {
     ///    и [`Self::gpu`]`= None` — как скриптовый спавн; трассы построены на загрузке, пуля ходит
     ///    по [`Destruction::object_traces`] (для разрушенного имени не строится). 3. Освободить гексы —
     ///    [`doors::Doors::force_open`], если объект в [`doors::DoorCells`] (разрушаемая мебель там
-    ///    — «дверь» движка), и [`Self::grid_overlay_dirty`].
+    ///    — «дверь» движка), и [`GridOverlay::dirty`].
     /// 4. Звук + визуал по материалу (`crushtype` ↔ `obj+88`: Glass→1, Metal→2, Wood→3, Stone→4;
     ///    [ДИЗ] switch в `sub_4A03B0`, `default` не даёт ничего): стекло — система
     ///    `"wood_destruct"` ([ДАН] `glass_destruct` в бинаре нет), звук слоя ([ДАН]
@@ -324,7 +328,7 @@ impl GameScene {
             );
         }
         if restored > 0 {
-            self.grid_overlay_dirty = true;
+            self.overlay.dirty = true;
         }
     }
 
@@ -371,7 +375,7 @@ impl GameScene {
         if !self.doors.cells().cells(name).is_empty() {
             if let Some(grid) = self.sealed_grid.as_mut() {
                 if self.doors.force_open(name, grid.door_edges_mut()) {
-                    self.grid_overlay_dirty = true;
+                    self.overlay.dirty = true;
                     eprintln!(
                         "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
                         self.level_name

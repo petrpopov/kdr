@@ -828,17 +828,19 @@ impl GameScene {
             // выделение (`0x52700B..0x52C62B`) и `PathShowDrv` (`0x5C0208..0x5C0379`), ни одного из ввода; `sub_522910` форсит `mark_exit_zone`/`mark_lands` в 1, `joint` включается при входе и не гасится.
             // Поле — липкий бит конусной подсистемы (кнопка 9): на входе L отпущена, кнопка не нажата ⇒ выключен ([ВЫВ]; конусов у порта нет, поле моделирует бит `GameForm+40`).
             visibility_zones_sticky: false,
-            // `game.mark_path` / `game.mark_wave_front` — единственные из четырёх, которые конфиг может заглушить.
-            marks_path: system_config.flag("game.mark_path"),
-            marks_wave_front: system_config.flag("game.mark_wave_front"),
-            // Выключено, как у оригинала (док поля); флаг просит большего.
-            path_preview: false,
+            overlay: GridOverlay {
+                // `game.mark_path` / `game.mark_wave_front` — единственные из четырёх, которые конфиг может заглушить.
+                marks_path: system_config.flag("game.mark_path"),
+                marks_wave_front: system_config.flag("game.mark_wave_front"),
+                // Выключено, как у оригинала (док поля); флаг просит большего.
+                path_preview: false,
+                cache: None,
+                dirty: true,
+                anchored: None,
+            },
             // ⛔ Засеивается из РЕЕСТРА, намеренно не из `system_config` — они обычно различаются: поле — «что реестр сказал последним», не «на чём идёт уровень»; `refresh_live_settings` пишет поле сцены, только когда реестр УХОДИТ от этой базы.
             // Из `system_config` сломало бы всех, кто грузит уровень с явным конфигом (каждая съёмка и тест): первый тик увидел бы различие, которого игрок не вносил, и заменил закреплённые настройки профилем разработчика.
             live_settings: LiveSettings::observed(),
-            grid_overlay: None,
-            grid_overlay_dirty: true,
-            anchored_overlay: None,
             pick_body_scratch: Vec::new(),
             pick_object_scratch: Vec::new(),
             // Тактический курсор — то, с чего стартует тактическая игра; свободная камера просится явно (док поля).

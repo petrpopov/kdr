@@ -435,7 +435,7 @@ fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     assert!(
-        !scene.path_preview,
+        !scene.overlay.path_preview,
         "off is the default, and the default is what matches the original"
     );
 

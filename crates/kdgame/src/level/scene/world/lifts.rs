@@ -71,10 +71,10 @@ impl GameScene {
         }
         if let Some(sealed) = self.sealed_grid.as_mut() {
             doors::write_lift_edges(sealed.door_edges_mut(), &platform);
-            self.grid_overlay_dirty = true;
+            self.overlay.dirty = true;
         }
-        // Якорный кеш оверлея ([`Self::anchored_overlay`]) держит волну и слой гексов от СТАРОЙ геометрии: после перестановки клеток он обязан умереть сразу, а не при смене якоря, иначе игрок видит над платформой пустоту и кликает в клетки за её краем.
-        self.anchored_overlay = None;
+        // Якорный кеш оверлея ([`GridOverlay::anchored`]) держит волну и слой гексов от СТАРОЙ геометрии: после перестановки клеток он обязан умереть сразу, а не при смене якоря, иначе игрок видит над платформой пустоту и кликает в клетки за её краем.
+        self.overlay.anchored = None;
         // Тела на клетках платформы ЕДУТ С НЕЙ: их Z ведёт фаза тем же ходом, что матрицу платформы ([`Self::carry_lift_riders`], каждый кадр окна движения). Сошедшие и исчезнувшие тела вычёркиваются.
         if full_offset.abs() > f32::EPSILON && !platform.is_empty() {
             let platform_set: std::collections::HashSet<(usize, usize)> =

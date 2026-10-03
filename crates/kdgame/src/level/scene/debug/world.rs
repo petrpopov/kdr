@@ -386,8 +386,7 @@ impl GameScene {
         }
         if touched > 0 {
             // Кольцо хода рисуется по кешу против прежнего баланса — гасим, как начало хода, иначе 999 не увидит и сам владелец.
-            self.anchored_overlay = None;
-            self.grid_overlay_dirty = true;
+            self.overlay.invalidate();
         }
         touched
     }
@@ -410,8 +409,7 @@ impl GameScene {
         };
         placement.hex = hex;
         placement.position = center;
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.invalidate();
         self.cursor_pick_dirty = true;
         true
     }
@@ -447,8 +445,7 @@ impl GameScene {
             return false;
         };
         placement.position = [here[0] + 1.0, here[1], here[2]];
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.invalidate();
         self.cursor_pick_dirty = true;
         true
     }

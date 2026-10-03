@@ -358,7 +358,11 @@ impl GameScene {
             doors,
             level_objects,
             sound,
-            grid_overlay_dirty,
+            overlay:
+                GridOverlay {
+                    dirty: grid_overlay_dirty,
+                    ..
+                },
             level_name,
             entities,
             strings,
@@ -613,7 +617,7 @@ impl GameScene {
             sound.emit_at(group, &sound::plain_variant_path(cue), centre);
         }
         // Оверлей дальности залит в мире, где дверь стояла наоборот — та же инвалидация, что на пути броска после взрыва, сдвинувшего стены.
-        self.anchored_overlay = None;
+        self.overlay.anchored = None;
         // Телеметрия headless-прогона — дверь поехала. Дедлайн окна = `клип + 0.2` ([ДИЗ 0x426740..0x4267E8], константа [ДАН 0x6833C0]); держит его UseActivity ([ДИЗ 0x5BB4CF]), здесь только запись. Числа сняты с заёмов заранее: `note_trace` берёт `&mut self` целиком.
         self.note_trace(
             "door",

@@ -403,7 +403,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             let opened_by_name = !self.doors.cells().cells(name).is_empty() && {
                 let opened = self.doors.force_open(name, grid.door_edges_mut());
                 if opened {
-                    self.grid_overlay_dirty = true;
+                    self.overlay.dirty = true;
                     eprintln!(
                         "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
                         self.level_name
@@ -413,7 +413,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             };
             if !opened_by_name && !traced_cells.is_empty() {
                 doors::write_edges(grid.door_edges_mut(), &traced_cells, true);
-                self.grid_overlay_dirty = true;
+                self.overlay.dirty = true;
                 placement_traced = traced_cells.len();
                 eprintln!(
                     "kdr level {}: destruct({name}) -- реестр по имени молчит; запечатка снята \
@@ -451,7 +451,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// [`crate::logic::path::PassField`] («hex N is unreachable»); клик
     /// ([`Self::apply_object_use`]) и взрыв ([`Self::blow_doors_open`]) пишут туда же — запись в
     /// сырую [`Self::grid`] ничего не меняла (`sub_4370A0` у оригинала пишет в единственную
-    /// таблицу, у порта их две). Успех поднимает [`Self::grid_overlay_dirty`]. Память кампании
+    /// таблицу, у порта их две). Успех поднимает [`GridOverlay::dirty`]. Память кампании
     /// ([`crate::logic::door_memory`]) скриптовая дверь НЕ наполняет: дерево 1 `levels.dat` пишет
     /// только `sub_57A960` (единственный вызывающий — клик-употребление `sub_56FE80`), иначе
     /// катсценная дверь ожила бы уже ОТКРЫТОЙ при повторном входе (дверь бара).
@@ -474,7 +474,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return 0.0;
         };
-        self.grid_overlay_dirty = true;
+        self.overlay.dirty = true;
         eprintln!(
             "kdr level {}: {}({name}) -- {} ({seconds:.3}s, sub_4367F0)",
             self.level_name,

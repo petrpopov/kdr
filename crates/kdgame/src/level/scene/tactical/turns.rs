@@ -583,8 +583,7 @@ impl GameScene {
             }
         }
         // Пополненный якорь делает кэш оверлея дальности устаревшим (построен по балансу до пополнения), не двигая гекс: кэш сбрасывается руками ([`Self::grid_overlay_layers`], «when `front` is rebuilt»).
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.invalidate();
         // ЖИВЫХ: строка не должна заявлять 21 врага там, где несколько уже мертвы.
         let side_body_count = self
             .bodies()

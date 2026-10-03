@@ -237,7 +237,7 @@ impl GameScene {
                 placement.position = centre;
             }
         }
-        self.grid_overlay_dirty = true;
+        self.overlay.dirty = true;
     }
 
     /// Навык вождения пассажира = колонка `mechanics` строки `people.txt`. Читатель оригинала — `sub_5165A0` = `mov eax,[ecx+38h]` от объекта `[[пассажир+0x18]+0x4C]`; инициализирует его конструктор статора `sub_511DF0`: `[ДИЗ 0x511EDA] a1[14] = v4[22]`, dword 22 `HumanInfo` = байт `+0x58`, а тот — колонка `mechanics` (смещение сверено с загрузчиком `sub_5193A0`: mechanics → a1+88). Единственный писатель-модификатор — `sub_514430` (перенос базовых статов `sub_5C3770` и бонус костюма `sub_589840`). Навык — [`PopulationPlacement::mechanics`], снятая при загрузке; `None` значит «не человек» (машина, торговец) — «навыка нет».

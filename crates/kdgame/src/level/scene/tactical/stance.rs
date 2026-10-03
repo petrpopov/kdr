@@ -47,7 +47,7 @@ impl GameScene {
     /// ([`movepoints::GaitChange`]), с вето `sub_514A70` ([`PopulationPlacement::can_run`]). Смена,
     /// помимо поля: 1) пересчитывает цену гекса (`sub_583730`, [`movepoints::mp_per_hex`]):
     /// [`crate::logic::movepoints::CharacterMovement::mp_per_hex`] по ловкости и
-    /// [`Self::unit_inv`]; 2) сбрасывает кэш оверлея дальности ([`Self::anchored_overlay`]: ширина
+    /// [`Self::unit_inv`]; 2) сбрасывает кэш оверлея дальности ([`GridOverlay::anchored`]: ширина
     /// `MP / mp_per_hex` изменилась; оригинал подписан на событие `0x15` от `sub_583730`); 3) не
     /// трогает идущий маршрут: `sub_5AD870` снимает цену в `UpdateMPDrv+12` при создании ходока —
     /// со СЛЕДУЮЩЕГО. Смена походки ничего не стоит: `sub_545F70` не трогает MP, в отличие от
@@ -145,10 +145,9 @@ impl GameScene {
         Some(change)
     }
 
-    /// Две строки, которыми кончается любой сеттер позы: кэш заливки дальности ([`Self::anchored_overlay`]) считан при старой цене гекса, поэтому сбрасывается и оверлей помечается к пересборке. Оригинал шлёт `0x15` (`sub_583730`), его оверлей подписан.
+    /// Две строки, которыми кончается любой сеттер позы: кэш заливки дальности ([`GridOverlay::anchored`]) считан при старой цене гекса, поэтому сбрасывается и оверлей помечается к пересборке. Оригинал шлёт `0x15` (`sub_583730`), его оверлей подписан.
     pub(in crate::level::scene) fn invalidate_move_range(&mut self) {
-        self.anchored_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.invalidate();
     }
 
     /// Шаг 6 `PoL::MovePersonAct::start` (`0x633810`): подменить три параметра движения ходока строкой `3 * gait` из `dword_70AAD8/70AADC/70AAE0`, запомнив прежние, чтобы `update` (`0x633AB0`) их вернул.

@@ -55,10 +55,10 @@ impl GameScene {
             self.hidden_movement_checkboxes = live.checkboxes;
         }
         if live.marks_path != self.live_settings.marks_path {
-            self.marks_path = live.marks_path;
+            self.overlay.marks_path = live.marks_path;
         }
         if live.marks_wave_front != self.live_settings.marks_wave_front {
-            self.marks_wave_front = live.marks_wave_front;
+            self.overlay.marks_wave_front = live.marks_wave_front;
         }
         if live.anispeed != self.live_settings.anispeed {
             self.rescale_walk_speeds(self.anispeed, live.anispeed);
@@ -120,17 +120,17 @@ impl GameScene {
         self.possess_any = possess_any;
     }
 
-    /// Собственный предпросмотр маршрута под курсором порта — почему это опция, а не поведение, см. [`Self::path_preview`]. `false` (значение конструктора) совпадает с оригиналом; единственный боевой вызывающий с `true` — [`Self::load_debug`] для `-path-preview`.
+    /// Собственный предпросмотр маршрута под курсором порта — почему это опция, а не поведение, см. [`GridOverlay::path_preview`]. `false` (значение конструктора) совпадает с оригиналом; единственный боевой вызывающий с `true` — [`Self::load_debug`] для `-path-preview`.
     #[must_use]
     pub fn path_preview(&self) -> bool {
-        self.path_preview
+        self.overlay.path_preview
     }
 
-    /// Перекрывает [`Self::path_preview`] — тот же шов «строим обычным, переопределяем после», что у [`Self::set_possess_any`]. Сбрасывает кэш [`Self::grid_overlay`]: ответ для слоя 0 меняется в тот же миг.
+    /// Перекрывает [`GridOverlay::path_preview`] — тот же шов «строим обычным, переопределяем после», что у [`Self::set_possess_any`]. Сбрасывает кэш [`GridOverlay::cache`]: ответ для слоя 0 меняется в тот же миг.
     pub fn set_path_preview(&mut self, enabled: bool) {
-        self.path_preview = enabled;
-        self.grid_overlay = None;
-        self.grid_overlay_dirty = true;
+        self.overlay.path_preview = enabled;
+        self.overlay.cache = None;
+        self.overlay.dirty = true;
     }
 
     /// Перекрывает [`Self::selection_diagnostics`] (по умолчанию `true`): `false` глушит stderr-строку [`Self::select`] для капчуры/теста, выбирающих много тел в цикле.

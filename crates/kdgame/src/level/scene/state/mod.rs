@@ -14,3 +14,5 @@ mod event_bus;
 pub(in crate::level::scene) use self::event_bus::EventBus;
 mod voices;
 pub(in crate::level::scene) use self::voices::Voices;
+mod grid_overlay;
+pub(in crate::level::scene) use self::grid_overlay::GridOverlay;
