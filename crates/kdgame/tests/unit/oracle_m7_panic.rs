@@ -195,8 +195,9 @@ fn beyond_the_closed_roll_range_the_original_falls_through_to_normal() {
         );
     }
 
-    // Бросок же замкнут сверху (`rng::Lehmer::next_f32`: 62 старших состояния дают РОВНО `1.0f`),
-    // поэтому провал сквозь строку случается.
+    // Три из семи шипнутых строк заканчиваются на один ulp ниже `1.0` (`0x3F7FFFFF`), а бросок
+    // замкнут сверху (`rng::Lehmer::next_f32`: 62 старших состояния дают РОВНО `1.0f`), поэтому
+    // провал сквозь строку случается.
     let table = PanicTable::parse(SHIPPED_PANIC_TXT.as_bytes()).expect("шипнутая таблица");
     let short: Vec<i32> = table
         .rows()

@@ -205,7 +205,7 @@ fn a_third_of_all_door_hexes_are_fully_passable_by_edge_cost_alone() {
     );
 }
 
-/// P2-17, the other half of the test above: the shipped grids are not the last word on a door's
+/// The other half of the test above: the shipped grids are not the last word on a door's
 /// edges. `sub_436100`'s tail runs `sub_437170` with the SHUT flag over every door's cells the
 /// moment the level's entities are built, so what the pathfinder sees is the file's costs
 /// overwritten by `Doors::seal_all`.
