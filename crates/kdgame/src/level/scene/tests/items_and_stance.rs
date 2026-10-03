@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// W1 ≙ `sub_514190` `[0x5141EA]`: подъём уровня опытом играет cue 25 (`levelup` →
-/// `interface/levelup`); опыт БЕЗ смены уровня — молчание (give ответил `None`).
+/// ≙ `sub_514190` `[0x5141EA]`: подъём уровня опытом играет cue 25 (`levelup` → `interface/levelup`); опыт БЕЗ смены уровня молчит (give ответил `None`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_levelup_sounds_levelup_and_a_flat_give_stays_silent() {
@@ -30,21 +29,8 @@ fn a_levelup_sounds_levelup_and_a_flat_give_stays_silent() {
     );
 }
 
-/// (замер владельца 2026-09-07: «Джоб бегает с дробовиком как с пистолетом
-/// в одной руке»): колонка матрицы видов приезжающего бойца читается с ТОГО ЖЕ ответа
-/// `sub_516A10` (`sub_548020` кормит ею и класс, и модель — [ДИЗ 0x548098..0x548105]), что и
-/// проп в руке, — а не из колонок таблицы расстановки, которых у вступившего в отряд бойца
-/// нет (`squad_add` приезжает без `items`, известная запись `KNOWN_DIVERGENCES`), а запись
-/// (R8) везёт живой инвентарь.
-///
-/// [ДАН] `china_town.txt`, строка `job`: `hands = -`, `backpack = brooklin_normal`;
-/// `weapons.txt`, строка `brooklin`: `hold_type = rifle`. Лог владельца (`td.log`, финальная
-/// freezone): `classes[… Rifle=1]` — Джоб считался в `Freehands` при живом стволе в
-/// инвентаре, то есть в одной руке.
-///
-/// ⛔ **Мутация:** вернуть класс из `placed.items` (`hold::held_item` в цикле загрузки) —
-/// у Джоба они пусты, и первая половина краснеет (`Freehands`); разрешить класс, оставив
-/// проп кадровому диффу без общего источника, — краснеет вторая.
+/// Колонка матрицы видов приезжающего бойца читается с ТОГО ЖЕ ответа `sub_516A10`, что и проп в руке (`sub_548020` кормит им и класс, и модель — [ДИЗ 0x548098..0x548105]), а не из колонок таблицы расстановки, которых у вступившего в отряд бойца нет (`squad_add` приезжает без `items`), запись же везёт живой инвентарь. [ДАН] `china_town.txt`, строка `job`: `hands = -`, `backpack = brooklin_normal`; `weapons.txt`, `brooklin`: `hold_type = rifle`. Лог владельца: `classes[… Rifle=1]` — Джоб считался в `Freehands` при живом стволе в инвентаре, бегал с дробовиком как с пистолетом.
+/// Мутация: вернуть класс из `placed.items` (`hold::held_item` в цикле загрузки) — у Джоба они пусты, первая половина краснеет (`Freehands`); разрешить класс, оставив проп кадровому диффу без общего источника, — краснеет вторая.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_recruited_fighter_arrives_playing_his_own_weapons_column() {
@@ -57,9 +43,7 @@ fn a_recruited_fighter_arrives_playing_his_own_weapons_column() {
         panic!("china_town seats job at phase 0");
     };
     assert!(china.squad_add("job"), "job joins through the roster gate");
-    // Владелец перекладывает ствол Джобу в руки через экран инвентаря; проверке важен
-    // ЖИВОЙ инвентарь, а не путь клика, поэтому ствол кладётся тем же приёмом, что и
-    // добыча в соседней проверке переезда.
+    // Ствол кладётся тем же приёмом, что добыча в соседней проверке переезда: важен ЖИВОЙ инвентарь, а не путь клика.
     let brooklin = crate::logic::carried::Carried::from_kind(
         "brooklin",
         crate::logic::items::ItemKind::Weapon,
@@ -94,16 +78,7 @@ fn a_recruited_fighter_arrives_playing_his_own_weapons_column() {
     crate::logic::squad::roster::reset();
 }
 
-/// Весь путь игрока до смены карты, СОБЫТИЯМИ: боец уже на стыке, `Enter` поднимает вопрос —
-/// а подтверждение делается внутренним вызовом [`Self::arrive_through_exit`], ТОЙ ЖЕ
-/// функции, которую жмёт «да» (`go_through_exit` — только обёртка над ней).
-///
-/// ⛔ **`R8`: клик по «да» здесь БОЛЬШЕ НЕ ДЕЛАЕТСЯ, и это не отступление.** Клик строит
-/// прибытие прямо в `SceneCmd::Switch`, а тот снаружи непрозрачен — раньше тест выбрасывал
-/// построенную сцену и звал `arrive_through_exit` ещё раз, и при пересоздающихся реестрах
-/// двойная постройка была безразлична. С `R8` реестр переезжает по цепочке, и вторая постройка
-/// означала бы второй переход с ЗАСТЫВШИМ составом отряда (позы снимаются с тел, которых у
-/// сдавшей сцену карты больше нет). Возвращается сцена от ЕДИНСТВЕННОЙ постройки.
+/// Весь путь игрока до смены карты СОБЫТИЯМИ: боец на стыке, `Enter` поднимает вопрос, подтверждение — внутренним вызовом [`Self::arrive_through_exit`], той же функцией, что жмёт «да» (`go_through_exit` — обёртка). Клик по «да» здесь не делается: он строит прибытие прямо в `SceneCmd::Switch`, снаружи непрозрачный; вторая постройка при едущем реестре означала бы второй переход с ЗАСТЫВШИМ составом отряда (позы снимаются с тел, которых у сдавшей сцены уже нет). Возвращается сцена от ЕДИНСТВЕННОЙ постройки.
 fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -120,12 +95,7 @@ fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
         .expect("h_house's exit 1 leads to china_town, which ships a map")
 }
 
-/// ⛔ Сам дефект, стороной БЕГА: включил бег — перешёл — обязан бежать и на новой карте.
-///
-/// Мутанта не переживёт: сверяется ТОЧНОЕ значение `Gait::Run` (а не «не Walk»), обе оси сразу
-/// (стойка обязана остаться `SimpleStand`, а не «тоже что-нибудь»), и цена гекса — та самая,
-/// что `sub_583730` считает для бега. Без пересчёта цены поле бы восстановилось, а подсветка
-/// дальности хода и списание очков на первом же ходу новой карты врали бы по шагу.
+/// Сторона БЕГА: включил бег — перешёл — на новой карте бежит. Сверяется ТОЧНОЕ `Gait::Run` (не «не Walk»), обе оси сразу (стойка `SimpleStand`) и цена гекса, как её считает `sub_583730` для бега: без пересчёта цены поле бы восстановилось, а подсветка дальности и списание очков на первом ходу новой карты врали бы на шаг.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_running_squad_member_is_still_running_after_the_level_transition() {
@@ -136,7 +106,7 @@ fn a_running_squad_member_is_still_running_after_the_level_transition() {
     }
     let player = squad_body(&scene);
     assert!(scene.debug_select(player), "the squad body is selectable");
-    // Бег включается ТЕМ ЖЕ входом, что у игрока (кнопка панели / `KeyB` -> `Switch2Run`).
+    // Бег включается ТЕМ ЖЕ входом, что у игрока (кнопка панели / `KeyB` → `Switch2Run`).
     let change = scene
         .toggle_selected_gait()
         .expect("a selected body must answer the run toggle");
@@ -173,9 +143,7 @@ fn a_running_squad_member_is_still_running_after_the_level_transition() {
         "`sub_583730`: цена гекса обязана быть пересчитана под бег, иначе поле восстановлено, \
              а стоит гекс как при шаге"
     );
-    // Владелец жаловался на ТРИ перехода подряд, а не на один: следующий переезд снимает позу
-    // с ЖИВЫХ тел прибывшей сцены, и она обязана быть уже бегущей. Без этой строки правка
-    // могла бы работать ровно один раз (поза приехала, а уехать со второй карты не смогла).
+    // Три перехода подряд, а не один: следующий переезд снимает позу с ЖИВЫХ тел прибывшей сцены, и она уже должна быть бегущей; иначе правка сработала бы ровно один раз.
     assert_eq!(
         arrived
             .carried_squad()
@@ -188,12 +156,7 @@ fn a_running_squad_member_is_still_running_after_the_level_transition() {
     );
 }
 
-/// ⛔ Тот же дефект, стороной ПРИСЕДА — у стойки судьба та же (`GraphHuman+48` сериализуется
-/// тем же слотом 3, что и походка), и в отличие от походки она стоит **7 MP**
-/// (`dword_703EA4`), так что потерянная стойка это ещё и потерянные очки хода.
-///
-/// Проверяется и РЕНДЕР: приехавший присевшим боец обязан быть собран блоком клипов `Sit`, а
-/// не `SimpleStand`, иначе логика знает про присед, а на экране он стоит.
+/// Сторона ПРИСЕДА: судьба стойки та же (`GraphHuman+48` сериализуется тем же слотом 3, что походка), и она стоит **7 MP** (`dword_703EA4`), так что потерянная стойка — ещё и потерянные очки хода. Проверяется и РЕНДЕР: приехавший присевшим боец собирается блоком клипов `Sit`, а не `SimpleStand`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
@@ -259,8 +222,7 @@ fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
     );
 }
 
-/// F5, requirement 5 ≙ `sub_516A10`: the flag picks the SOURCE of the active item, and both
-/// sides are pinned to an exact slot number.
+/// ≙ `sub_516A10`: флаг выбирает ИСТОЧНИК активного предмета, обе стороны закреплены точным номером слота.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_active_item_comes_from_the_hands_or_from_the_quick_access_cursor() {
@@ -269,8 +231,7 @@ fn the_active_item_comes_from_the_hands_or_from_the_quick_access_cursor() {
 
     let any = carried::class::ANY;
 
-    // Flag down: the HANDS slot, exactly. Not "the first occupied slot" -- slot 1 is occupied
-    // and lower, and it is the head, so a getter reading group 8 here would answer `Some(1)`.
+    // Флаг опущен: слот РУК, точно. Не «первый занятый»: слот 1 (голова) занят и ниже, и геттер, читающий группу 8, ответил бы `Some(1)`.
     assert_eq!(scene.active_item_slot(body, any), Some(3));
     assert_ne!(
         scene.active_item_slot(body, any),
@@ -284,15 +245,13 @@ fn the_active_item_comes_from_the_hands_or_from_the_quick_access_cursor() {
         "with the flag down `sub_516A10` never asks the strategy"
     );
 
-    // Flag up: whatever the cursor points at.
+    // Флаг поднят: то, на что указывает курсор.
     scene.body_mut(body).fast_access = true;
     assert_eq!(scene.active_item_slot(body, any), Some(22));
     scene.body_mut(body).fast_access_slot = Some(24);
     assert_eq!(scene.active_item_slot(body, any), Some(24));
 
-    // 2026-08-14 [ДИЗ `0x516A51 je 0x516A81`]: a cursor pointing at NOTHING falls back to
-    // the hands -- a raised flag does not mean "the backpack only". Both spellings of
-    // "nothing" take that branch: an emptied slot ([ВЫВОД ПОРТА]) and a cursor never stepped.
+    // [ДИЗ `0x516A51 je 0x516A81`]: курсор «в никуда» откатывается на руки — поднятый флаг не значит «только рюкзак». Обе формы «никуда» идут этой веткой: опустошённый слот ([ВЫВОД ПОРТА]) и ни разу не шагнувший курсор.
     scene.body_mut(body).fast_access_slot = Some(23);
     assert_eq!(scene.active_item_slot(body, any), Some(3));
     assert_ne!(
@@ -304,11 +263,7 @@ fn the_active_item_comes_from_the_hands_or_from_the_quick_access_cursor() {
     assert_eq!(scene.active_item_slot(body, any), Some(3));
 }
 
-/// 2026-08-14 ≙ `0x516A94 call 0x4FB390` / `0x516A99 test [ebp+8], eax`: the MASK is the
-/// second argument of `sub_516A10`, and a class that misses it answers `nullptr`.
-///
-/// Both sides of the same border, on the same body: the hands hold a weapon, the cursor is put
-/// on a medikit, and each mask picks out exactly one of the two.
+/// ≙ `0x516A94 call 0x4FB390` / `0x516A99 test [ebp+8], eax`: МАСКА — второй аргумент `sub_516A10`, а класс, который её не проходит, даёт `nullptr`. Обе стороны границы на одном теле: в руках оружие, курсор на аптечке, и каждая маска выбирает ровно один из двух.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_active_item_is_filtered_by_the_class_mask() {
@@ -316,12 +271,12 @@ fn the_active_item_is_filtered_by_the_class_mask() {
     let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
 
-    // Hands: a weapon. The weapon mask finds it; the medikit mask does not.
+    // Руки: оружие. Маска оружия его находит, маска аптечки нет.
     assert_eq!(scene.active_item_slot(body, class::WEAPON), Some(3));
     assert_eq!(scene.active_item_slot(body, class::MEDIKIT), None);
     assert_eq!(scene.active_item_slot(body, class::ANY), Some(3));
 
-    // Cursor on the medikit (slot 26): now it is the other way round.
+    // Курсор на аптечке (слот 26): наоборот.
     scene.body_mut(body).fast_access = true;
     scene.body_mut(body).fast_access_slot = Some(26);
     assert_eq!(scene.active_item_slot(body, class::MEDIKIT), Some(26));
@@ -336,12 +291,12 @@ fn the_active_item_is_filtered_by_the_class_mask() {
         "the hands are not a second chance for a mask the active item missed"
     );
 
-    // The grenade is `4`, so it passes the throw mask `772` and misses the weapon mask.
+    // Граната — `4`: проходит маску броска `772`, маску оружия нет.
     scene.body_mut(body).fast_access_slot = Some(24);
     assert_eq!(scene.active_item_slot(body, class::THROWN), Some(24));
     assert_eq!(scene.active_item_slot(body, class::GRENADE), Some(24));
     assert_eq!(scene.active_item_slot(body, class::WEAPON), None);
-    // ...and the cartridges pass only the ammunition bit.
+    // Патроны проходят только бит боеприпасов.
     scene.body_mut(body).fast_access_slot = Some(22);
     assert_eq!(scene.active_item_slot(body, class::AMMO), Some(22));
     assert_eq!(scene.active_item_slot(body, class::ANY), Some(22));
@@ -349,19 +304,7 @@ fn the_active_item_is_filtered_by_the_class_mask() {
     assert_eq!(scene.active_item_slot(body, class::THROWN), None);
 }
 
-/// **The owner's defect 2 of the round-3 live run, half A: «при выборе `B` рюкзака мы не
-/// должны видеть предметы в руках (ствол), а должны перебирать предметы из основного рюкзака и
-/// карманов».**
-///
-/// ≙ the FOURTH condition of the cursor step, disassembled at `0x583186`..`0x5831D5` (and the
-/// identical one in the backward step at `0x583045`) — see [`GameScene::fast_access_ring`].
-///
-/// Two separate facts, because either alone would pass a wrong implementation:
-///
-/// 1. a full circle in BOTH directions never stops on slot `3`;
-/// 2. the exclusion is of the ITEM IN THE HANDS, not of its TYPE — with the same gun in the
-///    hands and in the pack, the one in the pack is still a stop. (The original compares the
-///    instance id `item+4`; a port that compared `sys_name`s would fail here.)
+/// «При выборе `B` рюкзака мы не должны видеть предметы в руках, а перебирать основной рюкзак и карманы». ≙ ЧЕТВЁРТОЕ условие шага курсора, дизассемблер `0x583186`..`0x5831D5` (и то же в шаге назад `0x583045`), см. [`GameScene::fast_access_ring`]. Два отдельных факта, любого одного хватило бы неверной реализации: (1) полный круг в ОБЕ стороны не останавливается на слоте `3`; (2) исключается ПРЕДМЕТ В РУКАХ, а не его ТИП — при том же стволе в руках и в рюкзаке рюкзачный остаётся остановкой (оригинал сравнивает id экземпляра `item+4`; порт, сравнивающий `sys_name`, провалится).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
@@ -373,8 +316,7 @@ fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
     scene.body_mut(body).fast_access = true;
     scene.body_mut(body).fast_access_slot = None;
 
-    // 1. Two full laps each way. The gun in the hands is hand-holdable and inside group 8, so
-    // nothing but the fourth condition can keep it out.
+    // 1. Два полных круга в каждую сторону. Ствол в руках держится в руках и лежит в группе 8: удержать его вне круга может только четвёртое условие.
     for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
         for _ in 0..2 * GAPPY_OCCUPIED.len() {
             scene.on_event(key_event(key, true), &mut ctx);
@@ -386,7 +328,7 @@ fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
         }
     }
 
-    // 2. The same weapon in both places: `du` in the hands (slot 3) and `du` in the pack.
+    // 2. Одно и то же оружие в обоих местах: `du` в руках (слот 3) и `du` в рюкзаке.
     let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
     storage.grow_to(24);
     let gun = || carried::Carried::Weapon {
@@ -411,12 +353,7 @@ fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
     }
 }
 
-/// **The owner's defect 2, half B: «при выборе рюкзака кнопкой `B` всё равно виден пистолет
-/// в руках».**
-///
-/// ≙ `sub_57F180` taking a full cursor step inside the strategy CONSTRUCTOR
-/// ([`GameScene::seat_fast_access_cursor`], [ВЫВ]): the moment `B` goes up the active item must
-/// already be the first ring entry, with no `[`/`]` press in between.
+/// «При выборе рюкзака кнопкой `B` всё равно виден пистолет в руках»: ≙ `sub_57F180` делает полный шаг курсора внутри КОНСТРУКТОРА стратегии ([`GameScene::seat_fast_access_cursor`], [ВЫВ]) — в момент подъёма `B` активный предмет уже первый элемент круга, без нажатия `[`/`]`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
@@ -449,8 +386,7 @@ fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
         "«при выборе рюкзака кнопкой B всё равно виден пистолет в руках» -- the defect itself"
     );
 
-    // [ВЫВОД ПОРТА] a cursor already seated survives a `B`/`B` round trip (the recon's
-    // UNRESOLVED-5: nothing traced destroys the strategy at `inv+0x11C`).
+    // [ВЫВОД ПОРТА] посаженный курсор переживает круг `B`/`B` (ничего из прослеженного не уничтожает стратегию в `inv+0x11C`).
     scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
     assert_eq!(scene.body(body).fast_access_slot, Some(26));
     scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
@@ -462,9 +398,7 @@ fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
     );
 }
 
-/// ⛔ The branch the seating step must NOT have eaten: `0x516A4F test eax,eax / je 0x516A81` —
-/// with no valid candidate anywhere the active item stays whatever is IN THE HANDS, flag up or
-/// not. That one is disassembled, unlike the constructor step, so it wins where they disagree.
+/// Ветку, которую посадочный шаг не должен съесть: `0x516A4F test eax,eax / je 0x516A81` — без допустимого кандидата активный предмет остаётся тем, что В РУКАХ, флаг поднят или нет. Эта ветка дизассемблирована (в отличие от шага конструктора), поэтому побеждает там, где они расходятся.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
@@ -474,8 +408,7 @@ fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
 
-    // A gun in the hands and CARTRIDGES in the pack -- occupied, but `sub_52D0E0` refuses them,
-    // so the ring is empty.
+    // Оружие в руках и ПАТРОНЫ в рюкзаке: заняты, но `sub_52D0E0` их отвергает — круг пуст.
     let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
     storage.grow_to(24);
     storage.place(
@@ -510,12 +443,7 @@ fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
     );
 }
 
-/// ⛔ **The round-3 rule, paid for by 1876 green tests that missed a dead interface: a click
-/// test must MOVE THE MOUSE between the press and the release.**
-///
-/// HUD button `13` (`backpack`, [`crate::level::hud::BUTTONS`]) driven the way a hand drives
-/// it — `CursorPosition` → press → `CursorPosition` one pixel over → release — and the flag has
-/// to be up exactly ONCE afterwards, with the cursor seated.
+/// Тест клика обязан ДВИГАТЬ МЫШЬ между нажатием и отпусканием (1876 зелёных тестов пропустили мёртвый интерфейс). Кнопка HUD `13` (`backpack`, [`crate::level::hud::BUTTONS`]) ведётся как рукой: `CursorPosition` → нажатие → `CursorPosition` на пиксель → отпускание; флаг поднят ровно ОДИН раз, курсор посажен.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
@@ -544,7 +472,7 @@ fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
     assert!(!scene.body(body).fast_access, "starts down");
     scene.on_event(at(x, y), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
-    // The tremor: one physical pixel, button still down.
+    // Дрожь: один физический пиксель, кнопка зажата.
     scene.on_event(at(x + 1, y), &mut ctx);
     scene.on_event(mouse_event(false), &mut ctx);
 
@@ -564,23 +492,12 @@ fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
     );
 }
 
-/// **The owner's defect 2, half C — the half you SEE: «модель пистолета остаётся нарисованной
-/// на теле».**
-///
-/// ≙ `GraphHuman` slot 9 (`sub_548020`) reading `sub_516A10(inv, 0x305)` — the ACTIVE item —
-/// and feeding its model to `Person::sub_449850` [ДИЗ, `recon-fastaccess-hands.md` §4]. Slot 3
-/// is never read there.
-///
-/// Driven on the real `prison` roster, so the prop kinds are the ones the loader actually
-/// resolved off shipped `.SKIN` files, not fixtures. (It used to be `h_house`'s `loris`, a body
-/// on an empty-phase row that a level load never seats — see
-/// [`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]'s own doc.)
+/// «Модель пистолета остаётся нарисованной на теле»: ≙ `GraphHuman` слот 9 (`sub_548020`) читает `sub_516A10(inv, 0x305)` — АКТИВНЫЙ предмет — и отдаёт его модель `Person::sub_449850` [ДИЗ, `recon-fastaccess-hands.md` §4]; слот 3 там не читается. Идёт на настоящем составе `prison`, виды пропов — те, что загрузчик разрешил по шипнутым `.SKIN`, не заглушки (см. [`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_prop_in_the_hand_follows_the_active_item() {
     let mut scene = real_level("prison");
-    // Somebody carrying a prop-bearing item in the hands AND a different one elsewhere --
-    // `prison`'s `police` rows hold a gun and pack a `shock_grenade`/`electric_grenade`.
+    // Боец с пропом в руках И другим предметом в другом месте: полицейские `prison` держат ствол и носят `shock_grenade`/`electric_grenade`.
     let (body, hands_kind, other_slot, other_kind) = scene
         .body_numbers()
         .find_map(|index| {
@@ -591,8 +508,7 @@ fn the_prop_in_the_hand_follows_the_active_item() {
         })
         .expect("prison arms somebody with a gun in hand and another prop in the pack");
 
-    // Nothing has moved yet, so the renderer must not be told anything at all -- the load-time
-    // prop already IS what the active item resolves to, for every body on the map.
+    // Ничего не двигалось — рендереру не сообщается ничего: проп загрузки уже и есть то, во что разрешается активный предмет, для каждого тела карты.
     assert_eq!(
         scene.take_held_kind_changes(),
         Vec::new(),
@@ -600,7 +516,7 @@ fn the_prop_in_the_hand_follows_the_active_item() {
     );
     assert_eq!(scene.active_prop_kind(body), Some(hands_kind));
 
-    // Quick access up, cursor on the other item: the hand has to change what it draws.
+    // Быстрый доступ поднят, курсор на другом предмете: рука меняет рисуемое.
     scene.body_mut(body).fast_access = true;
     scene.body_mut(body).fast_access_slot = Some(other_slot);
     assert_eq!(
@@ -618,22 +534,20 @@ fn the_prop_in_the_hand_follows_the_active_item() {
         vec![(body, Some(other_kind))],
         "and exactly that one body is pushed to the renderer"
     );
-    // A DIFF, not a per-frame pin: swapping a prop reallocates GPU buffers, so a still frame
-    // must push nothing.
+    // ДИФФ, а не покадровая запись: смена пропа переаллоцирует GPU-буферы, неподвижный кадр не должен пушить ничего.
     assert!(
         scene.take_held_kind_changes().is_empty(),
         "the same state twice must not re-push"
     );
 
-    // Flag back down: `0x516A81` makes the hands the active item again, and the gun comes back.
+    // Флаг опущен: `0x516A81` снова делает руки активным предметом, ствол возвращается.
     scene.body_mut(body).fast_access = false;
     assert_eq!(
         scene.take_held_kind_changes(),
         vec![(body, Some(hands_kind))]
     );
 
-    // An item with no `hold_model` at all (a medikit on the shipped rows) empties the hand,
-    // which is `sub_548020`'s own no-active-item arm -- only asserted where such a slot exists.
+    // Предмет без `hold_model` (аптечка на шипнутых строках) опустошает руку — ветка «нет активного предмета» у `sub_548020`; проверяется, где такой слот есть.
     let drawn_slots = prop_slots(&scene, body);
     let bare = scene
         .body(body)
@@ -648,14 +562,7 @@ fn the_prop_in_the_hand_follows_the_active_item() {
     }
 }
 
-/// **Замер владельца 2026-08-20: «оружие не рисуется в руке после того, как предмет
-/// переложили» (у Джоба дробовик; у хакера работает, потому что оружие лежало в руке с
-/// загрузки).**
-///
-/// Ведётся НАСТОЯЩИМ путём экрана — [`GameScene::click_inventory_slot`], «клик взял, клик
-/// положил» (`sub_5B0FB0` / `sub_5B1530`), по настоящим координатам раскладки. Формула
-/// [`GameScene::active_prop_kind`] проверялась и раньше, а вот путь до неё — нет: карта
-/// «слот → вид» строилась один раз на загрузке, и переложенный предмет из неё выпадал.
+/// «Оружие не рисуется в руке после того, как предмет переложили» (у Джоба дробовик; у хакера работает, потому что оружие лежало в руке с загрузки). Идёт НАСТОЯЩИМ путём экрана — [`GameScene::click_inventory_slot`], «клик взял, клик положил» (`sub_5B0FB0` / `sub_5B1530`), по координатам раскладки. Формулу [`GameScene::active_prop_kind`] проверяли раньше, путь до неё нет: карта «слот → вид» строилась один раз на загрузке, и переложенный предмет из неё выпадал.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn an_item_clicked_into_the_hands_is_the_one_the_hand_draws() {
@@ -672,7 +579,7 @@ fn an_item_clicked_into_the_hands_is_the_one_the_hand_draws() {
 
     scene.selected = Some(body);
     scene.ensure_inventory_slot_table();
-    // Центр прямоугольника предмета — то же место, куда попал бы указатель владельца.
+    // Центр прямоугольника предмета — место, куда попал бы указатель владельца.
     let centre = |scene: &GameScene, slot: usize| -> Option<(i32, i32)> {
         let layout = scene.inventory_layout()?;
         layout.groups.iter().find_map(|group| {
@@ -720,19 +627,7 @@ fn an_item_clicked_into_the_hands_is_the_one_the_hand_draws() {
     );
 }
 
-/// The load half of the same fix: the prop `.SKIN` is resolved for EVERY hand-holdable slot a
-/// body carries, not for its `hands` cell alone — without that map there is nothing for
-/// [`GameScene::active_prop_kind`] to answer with.
-///
-/// Measured on the shipped roster rather than asserted in the abstract: the level has to have
-/// at least one body with more than one prop slot, or the test above is testing a shape the
-/// data never produces.
-///
-/// `prison`, not `h_house`: at phase 0 the latter arms only `player` and five `controller`s,
-/// each holding one gun plus a medikit (whose `.SKIN` is not an SKN2 file, so it resolves no
-/// prop at all) — the two-prop bodies there, `loris` and the `specops` rows, sit on empty-phase
-/// rows that only `spawnz` may place (`load_population`'s own doc). `prison` seats seven police
-/// bodies at phase 0 carrying a gun in the hands AND grenades in a knee slot.
+/// Загрузочная половина: проп `.SKIN` разрешается для КАЖДОГО слота, который тело может держать в руке, а не только для ячейки `hands` — без этой карты [`GameScene::active_prop_kind`] нечем отвечать. Мерится на шипнутом составе: на уровне должно быть тело с несколькими проп-слотами, иначе тест выше проверял бы форму, которой данные не дают. `prison`, не `h_house`: на фазе 0 в `h_house` вооружены лишь `player` и пять `controller` (по стволу и аптечке, чей `.SKIN` не SKN2 и пропа не даёт), а двупроповые тела (`loris`, `specops`) сидят на строках с пустой фазой, которые ставит только `spawnz` (`load_population`); `prison` сажает семь полицейских со стволом в руках И гранатами в слоте колена.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
@@ -754,8 +649,7 @@ fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
         "no body resolved a prop for anything but its hands -- the map would be pointless \
              and `active_prop_kind` could never differ from the load-time `held_kind`"
     );
-    // The load-time prop and the active item agree body for body: nothing here changes what
-    // an untouched level draws.
+    // Проп загрузки и активный предмет согласны по каждому телу: нетронутый уровень рисует то же.
     for (index, placement) in scene.bodies() {
         assert_eq!(
             placement.drawn_prop_kind,
@@ -766,14 +660,7 @@ fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
     }
 }
 
-/// The throwing mask is `772 = 4|256|512`, **not «grenades»**: `ThingThrowManager`
-/// (`sub_5AE600`) and the second step of `AttackCursorMgr` (`sub_571250`) ask for the same
-/// three bits, and the recon could not split them
-/// (`docs/audit/recon-active-item-consumers.md`, `UNRESOLVED-4`).
-///
-/// Пинится именно источник предмета, а не арифметика броска: у порта она есть только для
-/// гранаты (`grenades.txt`), и камера со щитом упираются в неё уже ПОСЛЕ того, как маска их
-/// пропустила.
+/// Маска броска `772 = 4|256|512` — НЕ «гранаты»: `ThingThrowManager` (`sub_5AE600`) и второй шаг `AttackCursorMgr` (`sub_571250`) спрашивают те же три бита, разведка их не разделила (`UNRESOLVED-4`). Пинится источник предмета, а не арифметика броска: она у порта есть только для гранаты (`grenades.txt`), камера и щит упираются в неё уже ПОСЛЕ маски.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_throwing_mask_takes_a_camera_and_a_shield_too() {
@@ -808,8 +695,7 @@ fn the_throwing_mask_takes_a_camera_and_a_shield_too() {
         );
     }
 
-    // The camera is the half of the mask `carried::grenade_slot` never had -- a fix that
-    // renamed the old hands sweep instead of translating the source would answer `None` here.
+    // Камера — половина маски, которой у `carried::grenade_slot` не было: исправление, лишь переименовавшее старый обход рук, ответило бы здесь `None`.
     put(
         &mut scene,
         carried::Carried::Camera("spy_camera".to_owned()),
@@ -821,23 +707,14 @@ fn the_throwing_mask_takes_a_camera_and_a_shield_too() {
     );
 }
 
-/// **`R4a2`: поза уезжает с бойцом ПО НОМЕРУ его тела, а не по месту в списке.**
-///
-/// `[ДИЗ 0x516EB7..0x516ECC]` номер — первый свободный слот, и обход реестра идёт по
-/// возрастанию номера; а список [`Squad::members`] порт держит в порядке ВСТУПЛЕНИЯ. Два
-/// порядка расходятся, как только кто-то ушёл и вернулся, — и `remove_hero` в шипнутой кампании
-/// встречается 35 раз.
-///
-/// ⛔ **КРАСНЕЕТ на сшивке по порядку.** Здесь после трёх настоящих глаголов
-/// (`sub_5C62E0` / `sub_5C71A0` / `sub_5C62E0`) отряд стоит как `[bartolomiu #4, player #3]`,
-/// а обход выдаёт тела в порядке `#3, #4`: `zip` вручил бы позу игрока Бартоломью.
+/// Поза уезжает с бойцом ПО НОМЕРУ его тела, а не по месту в списке: номер — первый свободный слот (`[ДИЗ 0x516EB7..0x516ECC]`), обход реестра идёт по возрастанию номера, а [`Squad::members`] порт держит в порядке ВСТУПЛЕНИЯ; порядки расходятся, как только кто-то ушёл и вернулся (`remove_hero` в шипнутой кампании 35 раз). Краснеет на сшивке по порядку: после трёх настоящих глаголов (`sub_5C62E0` / `sub_5C71A0` / `sub_5C62E0`) отряд `[bartolomiu #4, player #3]`, обход выдаёт `#3, #4`, `zip` вручил бы позу игрока Бартоломью.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_carried_squad_takes_each_members_pose_from_its_own_body() {
     use crate::logic::pol::world::ScriptWorld;
 
     let mut scene = real_h_house();
-    // ≙ `PoL::HeroAct` `0x5D11E0`: пускает в отряд только тех, кого объявили допущенными.
+    // ≙ `PoL::HeroAct` `0x5D11E0`: пускает в отряд только объявленных допущенными.
     crate::logic::squad::roster::with(|roster| {
         roster.allow("bartolomiu");
         roster.allow("player");
@@ -851,15 +728,13 @@ fn the_carried_squad_takes_each_members_pose_from_its_own_body() {
     let [Some(first), Some(second)] = numbers[..] else {
         panic!("отряд обязан состоять ровно из двух бойцов: {numbers:?}");
     };
-    // Без этого проверка была бы вакуумной: сшивка по порядку совпадает с правильной, пока
-    // номера идут по возрастанию вместе со списком бойцов.
+    // Без этого проверка вакуумна: сшивка по порядку совпадает с правильной, пока номера растут вместе со списком.
     assert!(
         first > second,
         "порядок бойцов и порядок номеров совпали ({first}, {second}) -- тест перестал              отличать сшивку по номеру от сшивки по порядку"
     );
 
-    // Позы ставятся тем же входом, что у игрока (кнопка панели -> `Switch2Run`,
-    // `sub_545F70` / `sub_449800`), и РАЗНЫЕ, иначе перепутать их было бы нечем.
+    // Позы ставятся тем же входом, что у игрока (кнопка панели → `Switch2Run`, `sub_545F70` / `sub_449800`), и РАЗНЫЕ, иначе перепутать их нечем.
     scene.set_gait(first, movepoints::Gait::Run);
     scene.set_stance(second, movepoints::Stance::Crouch);
     let expected: Vec<(movepoints::Gait, movepoints::Stance)> = [first, second]
@@ -880,18 +755,7 @@ fn the_carried_squad_takes_each_members_pose_from_its_own_body() {
     );
 }
 
-/// ⛔ **Косяк 3.3 живого прогона 2026-08-15, закрытый с обеих сторон**
-/// (`docs/bugs/2026-08-15-live-run-round7.md`): «снял выделение по `Esc` — серые гексы
-/// продолжают рисоваться, хотя идти уже некем».
-///
-/// Обе половины гоняются событиями, приказ отдаётся кликом:
-///
-/// 1. **выделение снято, боец ИДЁТ — маршрут остаётся.** Это не поблажка, а оригинал: слой
-///    принадлежит активности, а не выделению ([ДИЗ] `docs/audit/recon-path-preview.md` §3 —
-///    по снятию выделения гасятся `front` (`sub_52C620`) и `land` (`sub_52C600`), и только
-///    они);
-/// 2. **ходьба кончилась, выделения нет — слой пуст.** Гасит его завершение активности
-///    ([ДИЗ] dtor `0x5C0271` / слот 1 `0x5C0379`), и «идти уже некем» больше не рисует ничего.
+/// «Снял выделение по `Esc` — серые гексы продолжают рисоваться, хотя идти некем», закрыто с обеих сторон; обе половины событиями, приказ кликом: (1) выделение снято, боец ИДЁТ — маршрут остаётся: слой принадлежит активности, а не выделению (по снятию выделения гасятся только `front` `sub_52C620` и `land` `sub_52C600`, [ДИЗ] `docs/audit/recon-path-preview.md` §3); (2) ходьба кончилась, выделения нет — слой пуст: его гасит завершение активности ([ДИЗ] dtor `0x5C0271` / слот 1 `0x5C0379`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
@@ -934,14 +798,7 @@ fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
     );
 }
 
-/// Блок E, the strongest proof available without a live run: while a watched body WALKS, the
-/// camera does not turn to it once and stop — it re-issues its `LookAt` every 0.2 s
-/// (`AIUtilsDetail::EntityTake::Update`, `sub_52AA30`) and the aim point travels with the body.
-///
-/// A screenshot cannot show this: it takes a moving object and time. What this drives is the
-/// real per-frame call (`GpuScene::tick`), and what it reads back is the flight the camera is
-/// actually on ([`Camera::flight_destination`]), from which the aimed-at world point is
-/// recovered exactly (`destination = point − dir * 11`, `sub_494300`).
+/// Пока наблюдаемое тело ХОДИТ, камера не поворачивается к нему один раз и стоит, а повторяет `LookAt` каждые 0.2 с (`AIUtilsDetail::EntityTake::Update`, `sub_52AA30`), и точка прицела едет с телом. Снимок этого не покажет (нужны движущийся объект и время): тест гоняет покадровый вызов (`GpuScene::tick`) и читает полёт камеры ([`Camera::flight_destination`]), из него точно восстанавливается прицельная точка (`destination = point − dir * 11`, `sub_494300`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
@@ -959,9 +816,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut aims: Vec<(f32, glam::Vec3, glam::Vec3)> = Vec::new();
     let mut previous_arm = scene.camera_take.map(EntityTake::next_at);
-    // Two seconds in 16 ms frames. Half a second would be two re-issues, but a walk opens with
-    // a turn ON THE SPOT (`movement::step_turn`) and a body that has not translated yet proves
-    // nothing about following -- so the window has to outlast the turn.
+    // Две секунды кадрами по 16 мс. Полсекунды дали бы два повтора, но ходьба открывается поворотом НА МЕСТЕ (`movement::step_turn`), а тело, ещё не сдвинувшееся, ничего не доказывает про слежение — окно должно пережить поворот.
     for _ in 0..125 {
         let mut ctx = SceneCtx {
             sound: &sound,
@@ -997,8 +852,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
     );
     let (first_at, first_body, first_destination) = aims[0];
     let (last_at, last_body, last_destination) = *aims.last().unwrap();
-    // The measurement itself, printed: a report that says "the camera follows" should be able
-    // to quote how many LookAts over how long and how far the body got.
+    // Печатается замер: отчёт «камера следует» должен уметь назвать число `LookAt`, время и пройденный путь.
     eprintln!(
         "kdr камера: {} наведений за {:.2} с, тело прошло {:.2} ед., точка наведения уехала \
              на {:.2} ед.",
@@ -1007,7 +861,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
         last_body.distance(first_body),
         last_destination.distance(first_destination),
     );
-    // ...one per period, not one per frame.
+    // По одному на период, не на кадр.
     let periods = ((last_at - first_at) / EntityTake::PERIOD_SECONDS).round() as usize;
     assert!(
         aims.len() <= periods + 2,
@@ -1016,7 +870,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
         last_at - first_at,
         EntityTake::PERIOD_SECONDS
     );
-    // The body really moved between the two aims, and the aim really followed it.
+    // Тело сдвинулось между двумя наведениями, и наведение следовало за ним.
     assert!(
         last_body.distance(first_body) > 0.1,
         "the body did not move between re-issues; this proves nothing"
@@ -1025,8 +879,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
         last_destination.distance(first_destination) > 0.0,
         "the camera was re-aimed at the same place twice"
     );
-    // And the point aimed at is the body's position plus ONE METRE of z (`sub_530660`),
-    // recovered from the flight: the eye parks `FOCUS_DISTANCE` from it.
+    // Точка прицела — позиция тела плюс ОДИН МЕТР по z (`sub_530660`), восстановленная из полёта: глаз паркуется на `FOCUS_DISTANCE` от неё.
     for (at, body, destination) in &aims {
         let aimed = glam::Vec3::from_array(EntityTake::focus_point(body.to_array()));
         assert!(
@@ -1036,8 +889,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
     }
 }
 
-/// KI-3, шов ИИ: `AiWorld::fire` с гранатой в руках задаёт вопрос `sub_5B5E50` и отказывается
-/// от броска, который накрыл бы своих или мирных, -- и бросает, когда вопрос пройден.
+/// Шов ИИ: `AiWorld::fire` с гранатой в руках задаёт вопрос `sub_5B5E50` и отказывается от броска, накрывшего бы своих или мирных; бросает, когда вопрос пройден.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
@@ -1052,9 +904,7 @@ fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
         .map(|(number, _)| number)
         .next()
         .expect("на h_house за игроком стоит боец");
-    // Метатель -- ДРУГОЙ человек, и достаточно сильный, чтобы дальность броска
-    // (сила / 3.3) накрыла 5.0 юнитов до цели: при силе 10 дальность 3.03, и бросок
-    // отменился бы по дальности, а не по безопасности.
+    // Метатель — ДРУГОЙ человек и достаточно сильный, чтобы дальность броска (сила / 3.3) накрыла 5.0 юнитов: при силе 10 дальность 3.03, и бросок отменился бы по дальности, а не по безопасности.
     let thrower = scene
         .bodies()
         .find(|(number, placement)| {
@@ -1076,8 +926,7 @@ fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
         .inventory
         .insert(crate::logic::death::Group::Backpack, grenade)
         .expect("рюкзак принял гранату");
-    // Активный предмет -- курсор быстрого доступа, когда флаг поднят
-    // (`active_item_slot_of`), а не только руки: у бойца в руках оружие.
+    // Активный предмет — курсор быстрого доступа при поднятом флаге (`active_item_slot_of`), а не только руки: у бойца в руках оружие.
     let body = scene.body_mut(thrower);
     body.fast_access = true;
     body.fast_access_slot = Some(slot);
@@ -1089,23 +938,21 @@ fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
     scene.entities.set_team(bystander, registry::TEAM_CIVILIAN);
     clear_the_stage(&mut scene, &[thrower, target, bystander]);
     scene.body_mut(thrower).position = [80.0, 0.0, 0.0];
-    // Цель -- тело ИГРОКА (сторона 4, в обход дефекта не попадает), в 5.0 юнитах -- в дальности
-    // броска. Радиус handy_grenade 4 × 1.2 = 4.8.
+    // Цель — тело ИГРОКА (сторона 4, в обход дефекта не попадает) в 5.0 юнитах, в дальности броска. Радиус handy_grenade 4 × 1.2 = 4.8.
     scene.body_mut(target).position = [85.0, 0.0, 0.0];
-    // Мирный в 0.5 от точки прицеливания -- бросить НЕЛЬЗЯ, и `fire` отказывает до всякой
-    // арифметики броска.
+    // Мирный в 0.5 от точки прицеливания: бросить НЕЛЬЗЯ, `fire` отказывает до всякой арифметики броска.
     scene.body_mut(bystander).position = [84.5, 0.0, 0.0];
     assert!(
         !scene.fire(thrower, target),
         "ИИ бросил гранату под мирного: шов sub_5B5E50 не сработал"
     );
-    // Мирный отведён за радиус (6.0 >= 4.8) -- вопрос пройден, бросок СОСТОЯЛСЯ.
+    // Мирный отведён за радиус (6.0 >= 4.8): вопрос пройден, бросок СОСТОЯЛСЯ.
     scene.body_mut(bystander).position = [79.0, 0.0, 0.0];
     assert!(
         scene.fire(thrower, target),
         "ИИ не бросил гранату там, где вопрос безопасности пройден"
     );
-    // Предмет снимается в кадре броска — доигрываем активность до детонации.
+    // Предмет снимается в кадре броска: доигрываем активность до детонации.
     scene.debug_finish_throw();
     assert!(
         GameScene::throw_item_slot_of(scene.body(thrower)).is_none(),
@@ -1113,13 +960,7 @@ fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
     );
 }
 
-/// M8 блок 3, ПРОВОДКА: то, что упало с убитого, можно поднять обратно — и это стоит
-/// очков хода ровно столько, сколько насчитал `sub_5275C0`.
-///
-/// До этой задачи [`GameScene::world_drops`] был односторонним, и весь блок «предикат приёма
-/// плюс цена подъёма» не исполнялся в игре ни разу. Тест ведёт живую сцену через настоящую
-/// смерть, ставит второе тело на тот же гекс и подбирает — то есть проверяет ИМЕННО шов, а не
-/// формулу (её держит `tests/oracle_m8_slots.rs`).
+/// Упавшее с убитого можно поднять обратно, и это стоит ровно столько очков хода, сколько насчитал `sub_5275C0`. Тест ведёт живую сцену через настоящую смерть, ставит второе тело на тот же гекс и подбирает: проверяется ШОВ, а не формула (её держит `tests/oracle_m8_slots.rs`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn what_a_corpse_drops_can_be_picked_back_up_and_it_costs_move_points() {
@@ -1146,16 +987,14 @@ fn what_a_corpse_drops_can_be_picked_back_up_and_it_costs_move_points() {
         .expect("h_house must place a SECOND person with a move-point balance");
     assert_ne!(victim, taker, "подбирает ДРУГОЕ тело, а не труп");
 
-    // `R4c`: место падения снимается ДО смерти. После неё записи нет вовсе — спрашивать
-    // труп через общий список больше не у кого, и это ровно то, что задача меняет.
+    // Место падения снимается ДО смерти: после неё записи нет, спрашивать труп через общий список больше не у кого.
     let where_it_fell = scene.body(victim).position;
 
     scene.retire_dead_body(victim, false, None);
     let on_the_ground = scene.debug_world_drops().iter().count();
     assert!(on_the_ground > 0, "смерть обязана что-то уронить");
 
-    // Ставим подбирающего на тот же гекс: слот `S_GROUND` оригинала показывает ровно то, что
-    // лежит под ногами.
+    // Подбирающий на том же гексе: слот `S_GROUND` оригинала показывает ровно то, что лежит под ногами.
     scene.body_mut(taker).position = where_it_fell;
     scene.debug_set_current_mp(taker, 200);
     let carried_before = scene
@@ -1189,9 +1028,7 @@ fn what_a_corpse_drops_can_be_picked_back_up_and_it_costs_move_points() {
         "с земли исчезла ровно одна запись"
     );
 
-    // Тело в стороне не поднимает ничего -- и это не «отказ», а «нечего». (
-    // полка пола -- радиус 2.0 от центра гекса, не «свой гекс»; на h_house первое тело
-    // не на гексе дропа стоит ЗА пределами этого радиуса, потому ассерт и остался.)
+    // Тело в стороне не поднимает ничего — это не «отказ», а «нечего». Полка пола — радиус 2.0 от центра гекса, не «свой гекс»; на h_house первое тело не на гексе дропа стоит ЗА этим радиусом, поэтому ассерт остался.
     let far = scene
         .bodies()
         .find(|(_, body)| {
@@ -1203,11 +1040,7 @@ fn what_a_corpse_drops_can_be_picked_back_up_and_it_costs_move_points() {
     assert_eq!(scene.debug_pick_up_from_ground(far), PickUp::Nothing);
 }
 
-/// M8 блок 3: отказ приходит СВОИМ кодом и СВОИМ ключом `str_res`, а не «просто не
-/// получилось» — то, ради чего `sub_527F80` вообще возвращает восемь разных чисел.
-///
-/// Гейт очков хода бьёт **только в бою** (`sub_5C3800`), поэтому боевой режим взводится явно:
-/// иначе тест доказывал бы обратное тому, что написано в `can_take`.
+/// Отказ приходит СВОИМ кодом и СВОИМ ключом `str_res`, а не «просто не получилось» — ради этого `sub_527F80` и возвращает восемь разных чисел. Гейт очков хода бьёт только в бою (`sub_5C3800`), поэтому боевой режим взводится явно (иначе тест доказывал бы обратное написанному в `can_take`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
@@ -1232,7 +1065,7 @@ fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
         })
         .map(|(number, _)| number)
         .expect("h_house must place a SECOND person with a move-point balance");
-    // `R4c`: место падения снимается ДО смерти — записи после неё нет.
+    // Место падения снимается ДО смерти — записи после неё нет.
     let where_it_fell = scene.body(victim).position;
     scene.retire_dead_body(victim, false, None);
     scene.body_mut(taker).position = where_it_fell;
@@ -1257,18 +1090,12 @@ fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
     );
 }
 
-/// F4, the mode: the key cycles all three, skips a burst the weapon does not have, and the
-/// shot is PRICED in whatever mode the body ended up on.
-///
-/// The expected prices come from [`crate::logic::shot::mp_cost`] against the weapon's own
-/// `mp_to_shot`, which is a different source from the scene's spend path -- and they are
-/// asserted as exact numbers, so a wiring that kept passing `FireMode::Aimed` to the resolver
-/// fails on the second shot rather than on the field.
+/// Режим огня: клавиша листает все три, пропускает очередь, которой у оружия нет, а выстрел ОПЛАЧИВАЕТСЯ в том режиме, на котором оказалось тело. Ожидаемые цены берутся из [`crate::logic::shot::mp_cost`] по `mp_to_shot` оружия — источник, отличный от пути списания сцены, — и сверяются точными числами, чтобы проводка, продолжающая слать `FireMode::Aimed` в резолвер, упала на втором выстреле, а не на поле.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
     let mut scene = real_h_house();
-    // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
+    // Перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
@@ -1291,12 +1118,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
         }
     }
     let (shooter, target) = pair.expect("h_house must offer at least one resolvable shot");
-    // P1-19: the search loop above fired for real, and since M13 (P1-16) a shot is an ACTIVITY
-    // that is still playing when the loop breaks. The original reads no player input at all
-    // while one is in flight (`sub_569F30`, `0x56A0FC cmp [edi+0x10], 0; je` -- the branch that
-    // reaches `UsualInputManager` is the zero one), so `toggle_selected_fire_mode` below would
-    // now correctly refuse. Drop the leftover activity: this test is about the PRICE of a mode,
-    // not about the input gate, which `a_second_order_mid_walk_is_ignored` covers on its own.
+    // Цикл поиска выше стрелял по-настоящему, а выстрел — активность, ещё играющая к выходу из цикла. Оригинал не читает ввод игрока, пока активность летит (`sub_569F30`, `0x56A0FC cmp [edi+0x10], 0; je` — ветка к `UsualInputManager` нулевая), поэтому `toggle_selected_fire_mode` ниже отказал бы. Остаток активности сбрасывается: тест про ЦЕНУ режима, а не про гейт ввода (его покрывает `a_second_order_mid_walk_is_ignored`).
     scene.active_shot = None;
     let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
         .expect("a body that fired holds a weapon");
@@ -1328,7 +1150,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
         after_snapshot,
         "a weapon whose `qty_in_auto_shot <= 1` has no burst and must be skipped, not offered"
     );
-    // However long the cycle is, it comes back round to aimed.
+    // Как бы ни был длинен цикл, он возвращается к aimed.
     for _ in 0..3 {
         if scene.body(shooter).fire_mode == accuracy::FireMode::Aimed {
             break;
@@ -1337,7 +1159,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
     }
     assert_eq!(scene.body(shooter).fire_mode, accuracy::FireMode::Aimed);
 
-    // And the price actually follows the field.
+    // Цена следует за полем.
     let mut price_of = |mode: accuracy::FireMode| {
         scene.body_mut(shooter).fire_mode = mode;
         scene.body_mut(shooter).current_mp = Some(5000);
@@ -1353,11 +1175,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
     assert_eq!(price_of(accuracy::FireMode::Snapshot), snapshot);
 }
 
-/// Приёмка аудита §2.4 (`2026-09-12-ai-inventory-finish.md`): «активна не
-/// аптечка, хотя она лежит в рюкзаке → лечебный курсор отказывает».
-/// `sub_516A10(info, 32)` для этого порта — слот рук (быстрый доступ не моделируется):
-/// аптечка в рюкзаке при постороннем предмете в руках даёт [`TreatmentVerdict::NoMedikit`],
-/// та же аптечка в руках — [`TreatmentVerdict::Dose`].
+/// «Активна не аптечка, хотя лежит в рюкзаке → лечебный курсор отказывает»: `sub_516A10(info, 32)` для порта — слот рук (быстрый доступ не моделируется). Аптечка в рюкзаке при постороннем предмете в руках даёт [`TreatmentVerdict::NoMedikit`], та же аптечка в руках — [`TreatmentVerdict::Dose`].
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn treatment_refuses_a_backpack_kit_while_hands_hold_something_else() {
@@ -1378,7 +1196,7 @@ fn treatment_refuses_a_backpack_kit_while_hands_hold_something_else() {
         scene.body_mut(body).inventory.take(slot);
     }
 
-    // В руке — оружие, аптечка за спиной: лечить нечем, хотя аптечка НА ТЕЛЕ.
+    // В руке оружие, аптечка за спиной: лечить нечем, хотя аптечка НА ТЕЛЕ.
     scene
         .body_mut(body)
         .inventory
@@ -1425,7 +1243,7 @@ fn treatment_refuses_a_backpack_kit_while_hands_hold_something_else() {
         "аптечка в рюкзаке не активный предмет: курсор отказывает"
     );
 
-    // Руки освобождены, та же аптечка переложена в них — лечение доступно.
+    // Руки освобождены, та же аптечка переложена в них: лечение доступно.
     scene.body_mut(body).inventory.take(hands_slot);
     scene.body_mut(body).inventory.take(back);
     scene
