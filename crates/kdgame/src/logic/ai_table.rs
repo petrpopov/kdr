@@ -1,33 +1,23 @@
-//! `Scripts/Spawn/ai.txt` -- which behaviour a spawned body gets, and which subteam it
-//! fights in.
+//! `Scripts/Spawn/ai.txt`: какое поведение получает порождённое тело и в какой подкоманде оно воюет.
 //!
-//! The join is already established (recon, 2026-08-06): the spawn table's own `label` column is the
-//! key into this table. Measured on the shipped corpus: of the 52 distinct `label` values across all
-//! `Scripts/Spawn/*.txt`, **51 are present here**; the single miss is the literal string `label`, a
-//! header line re-pasted inside a data file.
+//! Соединение уже установлено (разведка, 2026-08-06): колонка `label` самой таблицы спавна — ключ в эту таблицу. Измерено на поставляемом корпусе: из 52 различных значений `label` во всех `Scripts/Spawn/*.txt` **51 присутствуют здесь**; единственный промах — литеральная строка `label`, заголовок, повторно вставленный внутрь файла данных.
 //!
-//! # Two node factories, two different string rules
+//! # Две фабрики узлов, два разных правила строк
 //!
-//! `sub_552FF0` and `sub_5526E0` turn the `type` string into an `AINode`. For enemies the comparison
-//! is EXACT. For civilians the string is **tokenized**, so `randomNPC(4)` and `bus(train01)` are a
-//! name plus an argument. An unknown string creates no node **silently** -- nothing reaches
-//! `spawnerr.log`. The engine also knows a seventh type, `seeker_<name>`, that no shipped KDR row
-//! uses.
+//! `sub_552FF0` и `sub_5526E0` превращают строку `type` в `AINode`. Для врагов сравнение ТОЧНОЕ. Для гражданских строка **токенизируется**, так что `randomNPC(4)` и `bus(train01)` — имя плюс аргумент. Неизвестная строка **молча** не создаёт узел: в `spawnerr.log` не попадает ничего.
+//! Движок знает ещё седьмой тип, `seeker_<name>`, который не использует ни одна поставляемая строка КДР.
 //!
-//! This module only READS the table and classifies the strings; it builds no nodes and decides no
-//! behaviour. The behaviour tree itself is the next task.
+//! Модуль только ЧИТАЕТ таблицу и классифицирует строки; узлов не строит и поведения не решает. Само дерево поведения — следующая задача.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use super::table::{Table, TableError, TableErrorKind};
 
-// Behaviour -- one classified `type` cell
-
-/// One `type` cell, already classified. The tokenized forms carry their argument.
+/// Одна ячейка `type`, уже классифицированная. Токенизированные формы несут аргумент.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Behaviour {
-    /// No AI at all -- the shipped `none` row.
+    /// Вообще нет ИИ: поставляемая строка `none`.
     None,
     Fixed,
     Patrol,
@@ -37,36 +27,30 @@ pub enum Behaviour {
     AssaultTech,
     Indifferent,
     Alarmist,
-    /// `t_bot` -- trading bot.
+    /// `t_bot`: торговый бот.
     TradingBot,
-    /// `r_bot` -- repair bot.
+    /// `r_bot`: ремонтный бот.
     RepairBot,
-    /// `a_bot` -- advertising bot. Not used by any shipped row; the engine knows the type.
+    /// `a_bot`: рекламный бот. Ни одна поставляемая строка не использует, но движок тип знает.
     AdvertisingBot,
-    /// `randomNPC(<n>)`, tokenized: name plus one integer argument.
+    /// `randomNPC(<n>)`, токенизировано: имя плюс один целый аргумент.
     RandomNpc(i32),
-    /// `bus(<name>)`, tokenized: name plus one string argument.
+    /// `bus(<name>)`, токенизировано: имя плюс один строковый аргумент.
     Bus(String),
-    /// `seeker_<name>` -- the engine knows it, no shipped row uses it.
+    /// `seeker_<name>`: движок знает, ни одна поставляемая строка не использует.
     Seeker(String),
-    /// A string neither factory recognises. The original creates no node for it and says nothing;
-    /// this port keeps the text so a caller can report it.
+    /// Строка, которой не знает ни одна фабрика. Оригинал не создаёт для неё узел и молчит; порт хранит текст, чтобы вызывающий мог сообщить.
     Unknown(String),
 }
 
 impl Behaviour {
-    /// Classify one `type` cell. Never fails -- an unrecognised string becomes
-    /// [`Behaviour::Unknown`], which is what the original does (it creates no node and stays quiet).
+    /// Классифицировать одну ячейку `type`. Не падает: нераспознанная строка становится [`Behaviour::Unknown`], как у оригинала (узел не создаётся, тишина).
     ///
-    /// ⚠️ **One classifier for two factories.** The original has two: the enemy one compares
-    /// strings EXACTLY, the civilian one tokenizes. This applies both rules to every cell, so
-    /// `randomNPC(4)` written on an enemy row classifies here and would have produced no node at
-    /// all in the original. Nothing in the shipped corpus does that, and telling the two apart
-    /// needs a caller that knows which factory it stands in -- which no caller of this module has
-    /// yet.
+    /// ⚠️ **Один классификатор на две фабрики.** У оригинала их две: вражеская сравнивает строки ТОЧНО, гражданская токенизирует. Здесь оба правила применяются к каждой ячейке, поэтому `randomNPC(4)` в строке врага классифицируется здесь, а в оригинале не дало бы узла вовсе. В поставляемом корпусе такого нет,
+    /// а различить их может только вызывающий, знающий, в какой фабрике он стоит: такого вызывающего у модуля пока нет.
     #[must_use]
     pub fn classify(cell: &str) -> Behaviour {
-        // Exact match first -- no case folding.
+        // Сначала точное совпадение: без свёртывания регистра.
         if let Some(exact) = match cell {
             "none" => Some(Behaviour::None),
             "fixed" => Some(Behaviour::Fixed),
@@ -85,7 +69,7 @@ impl Behaviour {
             return exact;
         }
 
-        // Tokenized form: `name(argument)`.
+        // Токенизированная форма: `name(argument)`.
         if let Some(open) = cell.find('(') {
             if cell.ends_with(')') {
                 let name = &cell[..open];
@@ -101,7 +85,7 @@ impl Behaviour {
             }
         }
 
-        // Prefix form: `seeker_<name>`.
+        // Префиксная форма: `seeker_<name>`.
         if let Some(suffix) = cell.strip_prefix("seeker_") {
             if !suffix.is_empty() {
                 return Behaviour::Seeker(suffix.to_owned());
@@ -113,20 +97,16 @@ impl Behaviour {
     }
 }
 
-// AiRow -- one row of ai.txt
-
-/// One row of `ai.txt`.
+/// Одна строка `ai.txt`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiRow {
     pub label: String,
     pub behaviour: Behaviour,
-    /// `subteam` verbatim. `"none"` is a real, shipped value and is NOT turned into `Option::None`.
+    /// `subteam` дословно. `"none"` — настоящее поставляемое значение и НЕ превращается в `Option::None`.
     pub subteam: String,
 }
 
-// AiTable -- the whole table, indexed by label
-
-/// The whole table, indexed by `label`.
+/// Вся таблица, индексированная по `label`.
 #[derive(Debug, Clone, Default)]
 pub struct AiTable {
     rows: Vec<AiRow>,
@@ -134,11 +114,10 @@ pub struct AiTable {
 }
 
 impl AiTable {
-    /// Parse the table out of raw file bytes.
+    /// Разобрать таблицу из сырых байт файла.
     pub fn parse(bytes: &[u8]) -> Result<Self, TableError> {
         let table = Table::parse("ai.txt", bytes)?;
-        // Validate the header once, so a renamed column fails even on a table with no data rows
-        // at all -- `Row::required` alone would never be reached in that case.
+        // Заголовок проверяется один раз, чтобы переименованная колонка падала даже на таблице вовсе без строк данных: до `Row::required` в этом случае не дошло бы.
         for column in ["label", "type", "subteam"] {
             if table.column_index(column).is_none() {
                 return Err(TableError {
@@ -155,14 +134,13 @@ impl AiTable {
         let mut by_label: BTreeMap<String, usize> = BTreeMap::new();
 
         for row in table.rows() {
-            // A short record is an error, not an empty cell -- `super::alignment` reads the same
-            // shipped corpus the same way, and a silently empty `label` would enter the index.
+            // Короткая запись — ошибка, а не пустая ячейка: `super::alignment` читает тот же корпус так же, а молча пустой `label` вошёл бы в индекс.
             let label = row.required("label")?.to_owned();
             let behaviour = Behaviour::classify(row.required("type")?);
             let subteam = row.required("subteam")?.to_owned();
 
             let index = rows.len();
-            // First occurrence wins in the index.
+            // В индексе побеждает первое вхождение.
             by_label.entry(label.clone()).or_insert(index);
 
             rows.push(AiRow {
@@ -175,7 +153,7 @@ impl AiTable {
         Ok(AiTable { rows, by_label })
     }
 
-    /// The row a spawn-table `label` cell selects, or `None` when the table has no such label.
+    /// Строка, которую выбирает ячейка `label` таблицы спавна, или `None`, когда такой метки в таблице нет.
     #[must_use]
     pub fn get(&self, label: &str) -> Option<&AiRow> {
         self.by_label.get(label).map(|&index| &self.rows[index])
@@ -191,26 +169,22 @@ impl AiTable {
         self.rows.is_empty()
     }
 
-    /// Iterate over all rows in file order, including duplicates not reachable via [`get`](Self::get).
+    /// Обход всех строк в порядке файла, включая дубликаты, недостижимые через [`get`](Self::get).
     pub fn rows(&self) -> impl ExactSizeIterator<Item = &AiRow> {
         self.rows.iter()
     }
 }
 
-// Tests
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // Helper: build a minimal ai.txt byte literal.
+    // Помощник: собрать минимальный байтовый литерал ai.txt.
     fn ai_bytes(body: &[u8]) -> Vec<u8> {
         let mut buf = b"label\ttype\tsubteam\r\n".to_vec();
         buf.extend_from_slice(body);
         buf
     }
-
-    // ---- 1. Every exact form maps to its own variant ----
 
     #[test]
     fn classify_exact_none() {
@@ -261,8 +235,6 @@ mod tests {
         assert_eq!(Behaviour::classify("a_bot"), Behaviour::AdvertisingBot);
     }
 
-    // ---- 2. Exactness: no case folding, no prefix matching ----
-
     #[test]
     fn classify_case_sensitive() {
         assert_ne!(Behaviour::classify("Fixed"), Behaviour::Fixed);
@@ -293,8 +265,6 @@ mod tests {
         assert_ne!(Behaviour::classify("fixedtech"), Behaviour::Fixed);
     }
 
-    // ---- 3. randomNPC with valid arguments ----
-
     #[test]
     fn classify_random_npc_zero() {
         assert_eq!(Behaviour::classify("randomNPC(0)"), Behaviour::RandomNpc(0));
@@ -316,8 +286,6 @@ mod tests {
         );
     }
 
-    // ---- 4. randomNPC with bad arguments ----
-
     #[test]
     fn classify_random_npc_abc_is_unknown() {
         let result = Behaviour::classify("randomNPC(abc)");
@@ -331,8 +299,6 @@ mod tests {
         assert!(matches!(result, Behaviour::Unknown(_)));
         assert_ne!(result, Behaviour::RandomNpc(0));
     }
-
-    // ---- 5. bus with name ----
 
     #[test]
     fn classify_bus_train01() {
@@ -350,8 +316,6 @@ mod tests {
         );
     }
 
-    // ---- 6. seeker_ prefix ----
-
     #[test]
     fn classify_seeker_boss() {
         assert_eq!(
@@ -365,8 +329,6 @@ mod tests {
         let result = Behaviour::classify("seeker_");
         assert_eq!(result, Behaviour::Unknown("seeker_".to_owned()));
     }
-
-    // ---- 7. Table parsing ----
 
     #[test]
     fn parse_table_and_lookup() {
@@ -390,8 +352,6 @@ mod tests {
         assert_eq!(ch.subteam, "none");
     }
 
-    // ---- 8. subteam "none" is not Option::None ----
-
     #[test]
     fn subteam_none_is_verbatim_string() {
         let input = ai_bytes(b"some_label\tnone\tnone\r\n");
@@ -400,16 +360,12 @@ mod tests {
         assert_eq!(row.subteam, "none");
     }
 
-    // ---- 9. Unknown label returns None ----
-
     #[test]
     fn unknown_label_returns_none() {
         let input = ai_bytes(b"some_label\tnone\tnone\r\n");
         let table = AiTable::parse(&input).expect("parse");
         assert!(table.get("no such label").is_none());
     }
-
-    // ---- 10. Duplicate label: first wins in index, both in rows ----
 
     #[test]
     fn duplicate_label_first_wins() {
@@ -421,8 +377,6 @@ mod tests {
         assert_eq!(row.subteam, "police");
         assert_eq!(row.behaviour, Behaviour::Fixed);
     }
-
-    // ---- 11. Empty type cell is Unknown, not None ----
 
     #[test]
     fn empty_type_is_unknown_not_none() {

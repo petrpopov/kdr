@@ -1,15 +1,10 @@
-//! Which body part a hit lands on -- `sub_584AF0`, and the armour column it selects.
+//! В какую часть тела попадает удар: `sub_584AF0` и колонка брони, которую она выбирает.
 //!
-//! This is the ONLY randomness a landed shot spends. Damage itself has no spread at all (recon note
-//! `0x5BA9C0`: neither PRNG is called anywhere in the damage path), so the variation an armoured
-//! target shows comes entirely from which of the four armour columns this roll picks.
+//! Это ЕДИНСТВЕННАЯ случайность, которую тратит попавший выстрел. У урона самого по себе разброса нет вовсе (заметка разведки `0x5BA9C0`: ни один ГСЧ в пути урона не вызывается), поэтому вариация, которую показывает бронированная цель, целиком от того, какую из четырёх колонок брони выберет этот бросок.
 //!
-//! # The thresholds are engine defaults, not shipped data
+//! # Пороги — дефолты движка, не поставляемые данные
 //!
-//! `sub_531020` (the `Scripts/pol/unit_inv.txt` reader) can override them through the keys
-//! `head_hit_prb`, `hands_hit_prb`, `legs_hit_prb` and `body_hit_prb` -- but the shipped file has no
-//! `*_hit_prb` row at all (measured: zero matches across its 39 rows), so the values the game
-//! actually runs are the ones sitting in `.data`, read here byte for byte:
+//! `sub_531020` (читатель `Scripts/pol/unit_inv.txt`) может переопределить их ключами `head_hit_prb`, `hands_hit_prb`, `legs_hit_prb` и `body_hit_prb`, но в поставляемом файле строки `*_hit_prb` нет вовсе (измерено: ноль совпадений по его 39 строкам), так что игра реально идёт на значениях из `.data`, прочитанных здесь побайтно:
 //!
 //! | global | VA | bytes | value | key |
 //! |---|---|---|---|---|
@@ -17,13 +12,11 @@
 //! | `dword_703F00` | `0x703F00` | `CD CC 4C 3E` | `0.2` | `hands_hit_prb` |
 //! | `dword_703F04` | `0x703F04` | `9A 99 99 3E` | `0.3` | `legs_hit_prb` |
 //!
-//! `body_hit_prb` exists as a key and fills its own global, but `sub_584AF0` never reads it: the
-//! body is whatever is left over.
+//! `body_hit_prb` существует как ключ и заполняет свой global, но `sub_584AF0` его никогда не читает: тело — то, что осталось.
 //!
-//! # The roll, and the order that is easy to get wrong
+//! # Бросок и порядок, в котором легко ошибиться
 //!
-//! Disassembler-grade (`0x584AF0..0x584B53`). One float draw, then three `comiss`/`jb` tests
-//! against running sums, every boundary NON-strict in favour of the smaller code:
+//! Уровень дизассемблера (`0x584AF0..0x584B53`). Один float-розыгрыш, затем три теста `comiss`/`jb` против накопленных сумм, каждая граница НЕстрогая в пользу меньшего кода:
 //!
 //! ```text
 //! roll <= 0.1              -> 1   head
@@ -32,15 +25,11 @@
 //! roll >  0.6              -> 2   body
 //! ```
 //!
-//! ⚠️ The codes run `1, 3, 4, 2` as the roll rises, NOT `1, 2, 3, 4`. Reading the decompiler's
-//! output naively gives the wrong order; the disassembly is what settles it.
+//! ⚠️ С ростом броска коды идут `1, 3, 4, 2`, а НЕ `1, 2, 3, 4`. Наивное чтение вывода декомпилятора даёт неверный порядок; решает дизассемблер.
 //!
-//! # Code to armour column
+//! # Код → колонка брони
 //!
-//! `sub_537790`'s switch, cross-checked a second, independent way: `armors.txt`'s loader
-//! (`sub_53E580`) reads the record's fields strictly in file order `+108 -> +112 -> +120 -> +116`,
-//! and the shipped header runs `... weight body legs hands head rear_amplify ...`. Both chains
-//! agree.
+//! Переключатель `sub_537790`, сверенный вторым независимым путём: загрузчик `armors.txt` (`sub_53E580`) читает поля записи строго в порядке файла `+108 -> +112 -> +120 -> +116`, а поставляемый заголовок идёт `... weight body legs hands head rear_amplify ...`. Обе цепочки сходятся.
 //!
 //! | code | zone | armour field |
 //! |---|---|---|
@@ -52,14 +41,14 @@
 use super::damage::HitZone;
 use super::rng::Lehmer;
 
-/// `head_hit_prb` -- the engine default, since no shipped row overrides it.
+/// `head_hit_prb`: дефолт движка, так как ни одна поставляемая строка не переопределяет.
 pub const HEAD_PROBABILITY: f32 = 0.1;
 /// `hands_hit_prb`.
 pub const HANDS_PROBABILITY: f32 = 0.2;
 /// `legs_hit_prb`.
 pub const LEGS_PROBABILITY: f32 = 0.3;
 
-/// The original's own zone code for this zone: head `1`, body `2`, hands `3`, legs `4`.
+/// Собственный код зоны оригинала: head `1`, body `2`, hands `3`, legs `4`.
 #[must_use]
 pub fn zone_code(zone: HitZone) -> i32 {
     match zone {
@@ -70,7 +59,7 @@ pub fn zone_code(zone: HitZone) -> i32 {
     }
 }
 
-/// The inverse of [`zone_code`]. `None` for a code the original's own switch does not name.
+/// Обратное к [`zone_code`]. `None` для кода, которого собственный переключатель оригинала не называет.
 #[must_use]
 pub fn zone_of_code(code: i32) -> Option<HitZone> {
     match code {
@@ -82,8 +71,7 @@ pub fn zone_of_code(code: i32) -> Option<HitZone> {
     }
 }
 
-/// Which zone a given roll selects. Split out of [`roll_zone`] so every boundary can be tested at
-/// an exact value.
+/// Какую зону выбирает данный бросок. Вынесено из [`roll_zone`], чтобы каждую границу можно было проверить на точном значении.
 #[must_use]
 pub fn zone_of_roll(roll: f32) -> HitZone {
     let t1 = HEAD_PROBABILITY;
@@ -100,7 +88,7 @@ pub fn zone_of_roll(roll: f32) -> HitZone {
     }
 }
 
-/// Draw once and pick the zone.
+/// Один розыгрыш и выбор зоны.
 pub fn roll_zone(rng: &mut Lehmer) -> HitZone {
     zone_of_roll(rng.next_f32())
 }
@@ -162,7 +150,7 @@ mod tests {
     fn roll_zone_agrees_with_zone_of_roll() {
         let mut rng = Lehmer::new(99);
         for _ in 0..20 {
-            // A copy shows what the next draw WILL be without spending it on the real generator.
+            // Копия показывает, каким БУДЕТ следующий розыгрыш, не тратя его на настоящий генератор.
             let mut lookahead = rng;
             let roll = lookahead.next_f32();
             assert_eq!(roll_zone(&mut rng), zone_of_roll(roll));
