@@ -638,6 +638,7 @@ impl OptionsWrapper {
     /// Тронул ли пользователь запись `rec` с последнего [`Self::apply`]/[`Self::revert`]
     /// (`dirtyNew`, `+12+12*rec`).
     #[must_use]
+    #[cfg(test)]
     pub fn is_dirty(&self, rec: usize) -> bool {
         self.records[rec].dirty_new
     }

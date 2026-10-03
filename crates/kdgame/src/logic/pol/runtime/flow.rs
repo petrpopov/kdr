@@ -44,6 +44,7 @@ impl PolRuntime {
     /// краснел). У оригинала `sub_5C27D0` гоняет только ГОЛОВУ очереди. Сцены зовут
     /// [`Self::leave_level_flushing_signal`], а этот метод (`mark = 0`) — для тестов и заведомо
     /// пустой очереди.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flush_instant(&mut self, world: &mut dyn ScriptWorld) {
         self.flush_instant_since(world, 0);
     }
@@ -250,6 +251,7 @@ impl PolRuntime {
     /// Сколько разговоров начато с загрузки ≙ `QuestServer+148`, который `sub_5D04B0` увеличивает
     /// на каждом входе (выход тракта для тестов).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn talks(&self) -> u64 {
         self.talks
     }

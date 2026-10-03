@@ -83,11 +83,13 @@ pub enum CursorManager {
     /// `11` `SwapCursorMgr`, vtable `0x69403C`; `test` `sub_564D90`, клик `sub_569320`.
     Swap = 11,
     /// `12` `DebugCursorMgr`, vtable `0x69405C`; `test` `sub_561A90`, клик `nullsub_1`. Селектор этот индекс не возвращает (док модуля).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Debug = 12,
 }
 
 impl CursorManager {
     /// Массив, который строит `sub_55E890`, в его порядке.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const ALL: [CursorManager; 13] = [
         CursorManager::Null,
         CursorManager::Use,
@@ -106,12 +108,14 @@ impl CursorManager {
 
     /// Индекс, который `sub_56ED30` возвращает для менеджера: `mov ecx, [esi + eax*4 + 0x18]`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn index(self) -> u8 {
         self as u8
     }
 
     /// Обратное к [`Self::index`]; `None` за тринадцатью элементами массива.
     #[must_use]
+    #[cfg(test)]
     pub fn from_index(index: u8) -> Option<Self> {
         Self::ALL.get(index as usize).copied()
     }

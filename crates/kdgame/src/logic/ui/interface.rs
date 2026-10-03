@@ -141,6 +141,7 @@ impl Table {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn columns(&self) -> &[String] {
         &self.columns
     }
@@ -297,12 +298,14 @@ impl Region {
 
     /// `true`, когда регион задан большим, чем два угла прямоугольника.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_polygon(&self) -> bool {
         self.points.len() != 4
             || Region::rect(self.left, self.top, self.right, self.bottom) != *self
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn points(&self) -> &[(i32, i32)] {
         &self.points
     }
@@ -359,6 +362,7 @@ impl WidgetKind {
 
     /// Имя, которое возвращает `Widget::ClassName` (слот 11).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn name(self) -> &'static str {
         match self {
             WidgetKind::Widget => "widget",
@@ -645,6 +649,7 @@ pub struct Widget {
 impl Widget {
     /// ≙ слот 4 `sub_4BA780`: прямой ребёнок по имени.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn child(&self, name: &str) -> Option<&Widget> {
         self.children.iter().find(|child| child.name == name)
     }

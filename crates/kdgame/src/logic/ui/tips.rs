@@ -57,18 +57,15 @@ impl Tips {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn all(&self) -> &[String] {
         &self.tips
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.tips.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.tips.is_empty()
     }
 }
 

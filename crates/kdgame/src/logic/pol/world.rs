@@ -378,6 +378,7 @@ pub trait ScriptWorld {
 /// оригинал для ненайденной двери),
 /// два поиска за `camfocus` — `None` (оригинальное «не найдено», ветка, кончающая акт на первом `update`).
 #[derive(Debug, Clone, Copy, Default)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct NoWorld;
 
 impl ScriptWorld for NoWorld {

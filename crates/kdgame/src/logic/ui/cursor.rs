@@ -96,6 +96,7 @@ pub fn center(size: (u32, u32)) -> (f32, f32) {
 ///
 /// Порт эту проверку для `SetCursorPos` не использует (`crate::level::scene::GameScene::cursor_mode`: на всех платформах `winit` есть настоящий замок указателя, которого у Win32 не было), но держит её как единственное честное определение «курсор упёрся»: на нём стоит тест насыщения.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn at_edge(position: (f32, f32), size: (f32, f32)) -> bool {
     let (min_x, min_y, max_x, max_y) = bounds(size);
     position.0 == min_x || position.1 == min_y || position.0 == max_x || position.1 == max_y

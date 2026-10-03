@@ -9,6 +9,7 @@ pub trait ActResolver {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct NoActs;
 
 impl ActResolver for NoActs {
@@ -19,26 +20,25 @@ impl ActResolver for NoActs {
 
 /// Простейший реестр: именованные акты в карте.
 #[derive(Debug, Clone, Default)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct ActMap {
     pub(super) by_name: HashMap<String, ActExpr>,
 }
 
 impl ActMap {
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn insert(&mut self, name: &str, action: ActExpr) {
         self.by_name.insert(name.to_lowercase(), action);
     }
 
     #[must_use]
-    pub fn len(&self) -> usize {
-        self.by_name.len()
-    }
-
-    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.by_name.is_empty()
     }

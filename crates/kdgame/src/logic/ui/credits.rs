@@ -85,11 +85,13 @@ impl Credits {
 
     /// Титры, разрезанные по встроенным переводам строк: то, что экран прокручивает построчно.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn lines(&self) -> Vec<&str> {
         self.text.split('\n').collect()
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
@@ -136,11 +138,13 @@ impl CreditsTiles {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.paths.len()
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.paths.is_empty()
     }

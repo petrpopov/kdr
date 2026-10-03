@@ -94,6 +94,7 @@ impl PolRuntime {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn stats(&self) -> &LoadStats {
         &self.stats
     }
@@ -179,17 +180,9 @@ impl PolRuntime {
         self.registry.eliminate_destroy(sys_name);
     }
 
-    /// Тестовый шов: завести новость тем же путём, что акт `add_news`.
-    #[doc(hidden)]
-    pub fn debug_add_news(&mut self, sys_name: &str) -> bool {
-        let Some(table) = self.data.news.clone() else {
-            return false;
-        };
-        self.news.add(&table, &self.data.locale2, sys_name).is_ok()
-    }
-
     /// Тестовый шов: подложить таблицу `news.txt` в [`ScriptData::news`] без игрового каталога.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_news_table(&mut self, table: Table) {
         self.data.news = Some(table);
     }
@@ -197,6 +190,7 @@ impl PolRuntime {
     /// Тестовый шов: размер пула новостей.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_news_len(&self) -> usize {
         self.news.len()
     }
@@ -229,16 +223,13 @@ impl PolRuntime {
     }
 
     #[must_use]
-    pub fn data(&self) -> &ScriptData {
-        &self.data
-    }
-
-    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn fired(&self) -> &[String] {
         &self.fired
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn counter(&self, name: &str) -> Option<i32> {
         self.registry
             .counter_by_name(name)
@@ -246,6 +237,7 @@ impl PolRuntime {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn level(&self) -> Option<&str> {
         self.level.as_deref()
     }

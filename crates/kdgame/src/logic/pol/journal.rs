@@ -119,6 +119,7 @@ pub struct Diary {
 impl Diary {
     /// Пустой дневник — состояние `sub_52B890` после выделения часового.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn new() -> Diary {
         Diary::default()
     }
@@ -151,6 +152,7 @@ impl Diary {
 
     /// ≙ слот 0, `sub_52B180` (`0x52B180`): запись с этим id или ничего.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn find(&self, id: i32) -> Option<&Record> {
         self.records.iter().find(|record| record.id == id)
     }
@@ -210,11 +212,13 @@ impl Diary {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.records.len()
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
     }
@@ -293,6 +297,7 @@ impl QuestLog {
     /// ≙ `sub_5CBCF0` (`0x5CBCF0`): прогнать [`QuestLog::erase_rec`] по всем ключам.
     /// НЕ `Diary::remove(0)`: оригинал чистит по ключам, и `last_id` растёт, как от серии
     /// `eraserec`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn clear(&mut self) {
         let keys: Vec<String> = self.keys.keys().cloned().collect();
         for key in keys {
@@ -308,6 +313,7 @@ impl QuestLog {
 
     /// Есть ли ключ в журнале — предикат, который `addrec` спрашивает до всего.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn contains(&self, key: &str) -> bool {
         self.keys.contains_key(key)
     }
@@ -328,11 +334,13 @@ impl QuestLog {
 
     /// Сколько ключей в журнале: половина числа записей, пока в каждой теме одна запись (так в данных).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.keys.len()
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
@@ -530,13 +538,6 @@ impl NewsPool {
         &self.items
     }
 
-    /// ≙ половина `58CF40`: есть ли непоказанная новость.
-    /// Вход новостей (`591A70`, показ листа с кодом 4) стоит на этом предикате.
-    #[must_use]
-    pub fn has_unread(&self) -> bool {
-        self.items.iter().any(|item| !item.shown)
-    }
-
     /// Показанная новость становится прочитанной — только ДЕЙСТВИТЕЛЬНО показанная, не весь пул разом.
     pub fn mark_shown(&mut self, index: usize) {
         if let Some(item) = self.items.get_mut(index) {
@@ -551,6 +552,7 @@ impl NewsPool {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -582,6 +584,7 @@ impl NewsPool {
 /// функция оригинала, общая для двух подсистем, — с неё начнётся вопрос о формате сейва или порядке
 /// корзин.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn key_hash(key: &[u8]) -> u32 {
     let mut hash: i32 = 0;
     for &byte in key {

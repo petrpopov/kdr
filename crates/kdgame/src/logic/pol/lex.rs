@@ -189,6 +189,7 @@ pub enum TokenKind {
 
 impl TokenKind {
     #[must_use]
+    #[cfg(test)]
     pub fn id(self) -> u16 {
         self as u16
     }

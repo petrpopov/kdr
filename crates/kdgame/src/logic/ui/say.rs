@@ -327,6 +327,7 @@ impl SayWindow {
     /// `caret->MoveTo(x, y)`), и порт рисует его в [`crate::level::ui::UiBuilder::text_box`] на
     /// месте пера.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn visible_line(&self) -> String {
         let typed: String = self.record.line.chars().take(self.revealed).collect();
         if self.caret_visible {
@@ -338,6 +339,7 @@ impl SayWindow {
 
     /// Набран ли текст целиком. Тестовый шов.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn fully_typed(&self) -> bool {
         !self.typing
     }

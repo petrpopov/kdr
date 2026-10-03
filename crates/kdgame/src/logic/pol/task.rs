@@ -95,21 +95,7 @@ pub enum TaskState {
     Failed,
 }
 
-impl TaskState {
-    #[must_use]
-    pub fn code(self) -> u32 {
-        self as u32
-    }
-
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            TaskState::NotCompleted => "not completed",
-            TaskState::Completed => "completed",
-            TaskState::Failed => "failed",
-        }
-    }
-}
+impl TaskState {}
 
 /// Где порт хранит один объект задачи — индекс в арене задач [`Registry`].
 /// ⚠️ Не [`super::registry::TaskId`] (тот — ОБЪЯВЛЕНИЯ `task NAME = …;`, которых в кампании нет):
@@ -230,6 +216,7 @@ impl TaskNode {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn condition_owned(&self) -> bool {
         self.condition_owned
     }
@@ -237,6 +224,7 @@ impl TaskNode {
     /// Наблюдаемые тела EliminateTask (`+60`) — читает parity-тест сейва: список и есть счётчик,
     /// восстановление списка = восстановление задачи.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn watched(&self) -> &[String] {
         &self.watched
     }
@@ -281,36 +269,9 @@ impl Registry {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn task_nodes(&self) -> &[TaskNode] {
         &self.task_nodes
-    }
-
-    /// Может ли критерий завершиться сам: `false` для `stub` (по замыслу) и [`TaskKind::Unmapped`];
-    /// `eliminate` движут события спавна/деструкции (мост TD-F03).
-    #[must_use]
-    pub fn task_is_driven(&self, id: TaskNodeId) -> bool {
-        matches!(
-            self.task_nodes[id.index()].kind,
-            TaskKind::Talk { .. }
-                | TaskKind::Dead { .. }
-                | TaskKind::Kill { .. }
-                | TaskKind::Eliminate { .. }
-                | TaskKind::Bring { .. }
-                | TaskKind::List(_)
-        )
-    }
-
-    /// Все глаголы задач, которые порт не сопоставил классу, в порядке построения — строка лога, не
-    /// дающая [`TaskKind::Unmapped`] быть невидимой дырой.
-    #[must_use]
-    pub fn unmapped_tasks(&self) -> Vec<TaskVerbKind> {
-        self.task_nodes
-            .iter()
-            .filter_map(|node| match node.kind {
-                TaskKind::Unmapped { verb } => Some(verb),
-                _ => None,
-            })
-            .collect()
     }
 
     /// Построить дерево объектов одного поля `task :`/`start_task :`/`end_task :`.

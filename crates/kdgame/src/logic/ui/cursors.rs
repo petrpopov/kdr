@@ -34,6 +34,7 @@ pub const LOGICAL_PATH: &str = "Scripts/Interface/Cursors.txt";
 pub const PICTURE_PREFIX: &str = "pictures/interface/Cursors/";
 
 /// Сколько строк `sub_478430` резервирует: `sub_63FCE6(this+2, 60, 12, …)`, вектор ровно из двенадцати 60-байтных элементов; в данных ровно двенадцать строк.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const PICTURES: usize = 12;
 
 /// Цвет обычной строки подсказки курсора: `0x00FF00`. `[ДИЗ]` В `seg_00560000` (все тринадцать `test`) встречаются РОВНО два цвета: `65280` и [`HINT_REFUSAL`]. Отображаемое имя цели пишется этим всегда и у всех семи менеджеров, которые его пишут (`docs/audit/recon-voice-on-weapon-and-highlight.md` §2.3–2.4).
@@ -64,6 +65,7 @@ pub enum CursorKind {
     /// `4` → картинка 0 `CT_NORMAL`. **Умолчание самого конструктора** (`0x55F5C3` пишет `0` в локал картинки до самого switch; поле вида стартует с `4`): это то, что видит игрок, когда ни один менеджер не принял.
     Normal = 4,
     /// `5` → тоже картинка 10 `CT_PICKUP`. Ничто в образе его не пишет.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     PickupAlt = 5,
     /// `6` → картинка 9 `CT_SPECIAL`. Писателя в образе не найдено.
     Special = 6,
@@ -83,6 +85,7 @@ pub enum CursorKind {
 
 impl CursorKind {
     /// Каждый вид, для которого у таблицы переходов есть ветка, по порядку: область [`cursor_kind_to_image`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const ALL: [CursorKind; 13] = [
         CursorKind::CanUse,
         CursorKind::Pickup,
@@ -238,6 +241,7 @@ impl CursorTable {
 
     /// `this+788`/`this+792`: размер четырёх текстовых виджетов подсказки, общий для всего файла.
     #[must_use]
+    #[cfg(test)]
     pub fn text_size(&self) -> (i32, i32) {
         self.text_size
     }

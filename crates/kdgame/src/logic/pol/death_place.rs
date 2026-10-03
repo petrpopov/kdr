@@ -79,11 +79,13 @@ impl DeathPlaces {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.by_sys_id.len()
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.by_sys_id.is_empty()
     }
@@ -107,11 +109,13 @@ pub fn of(sys_id: &str) -> Option<[f32; 3]> {
 }
 
 /// Прочитать весь реестр — диагностический шов и опора тестов.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn peek<R>(body: impl FnOnce(&DeathPlaces) -> R) -> R {
     PLACES.with(|cell| body(&cell.borrow()))
 }
 
 /// Забыть все места смерти — «новая игра» и старт тестов.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn reset() {
     PLACES.with(|cell| *cell.borrow_mut() = DeathPlaces::new());
 }

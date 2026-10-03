@@ -98,6 +98,7 @@ impl Registry {
 
     /// Значение, к которому возвращает `Init` ≙ слот 12, `0x4FB390`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn counter_initial(&self, id: CounterId) -> i32 {
         self.counters[id.index()].initial
     }
@@ -154,6 +155,7 @@ impl Registry {
     /// `value = initial` БЕЗ уведомления ≙ слот 6, `0x62BEB0`.
     /// Оригинал достигает его только полным сбросом реестра (кто зовёт слот 6, не установлено).
     /// Отдельно от [`Self::counter_reset`], чтобы два чтения не слились.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn counter_init(&mut self, id: CounterId) {
         let node = &mut self.counters[id.index()];
         node.value = node.initial;

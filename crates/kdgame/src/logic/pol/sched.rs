@@ -127,26 +127,6 @@ impl ActQueue {
         self.ticking = false;
     }
 
-    /// Отменить бегущий акт и сбросить всё за ним.
-    /// Не слот оригинала: что бывает с очередью при смене уровня, рекон оставил НЕУСТАНОВЛЕННЫМ;
-    /// это крючок порта под будущее решение, пока никем не зовётся.
-    pub fn clear(&mut self, world: &mut dyn ScriptWorld) {
-        if let Some(head) = self.queue.front_mut() {
-            let mut ctx = ActCtx::new(
-                self.frame,
-                self.time,
-                &mut self.log,
-                world,
-                &mut self.reports,
-            );
-            head.stop(&mut ctx);
-        }
-        self.queue.clear();
-        // Голова ушла вместе с очередью — держать некому, накопленное время отдать некому.
-        self.held = false;
-        self.carry = 0.0;
-    }
-
     /// Стоит ли очередь на модальном окне прямо сейчас («скрипт сидит внутри одного `update`»).
     #[must_use]
     pub fn is_held(&self) -> bool {
@@ -156,6 +136,7 @@ impl ActQueue {
     /// Сколько секунд накопилось, пока очередь стояла: столько получит `dt` первого кадра после
     /// закрытия окна.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn carried_seconds(&self) -> f32 {
         self.carry
     }
@@ -172,12 +153,14 @@ impl ActQueue {
 
     /// `false` между [`push`](Self::push) и следующим тиком.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn head_started(&self) -> bool {
         self.queue.front().is_some_and(|head| head.is_started())
     }
 
     /// Заканчивает ли бегущий акт игру — слот `isGameEnding` головы.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn head_ends_game(&self) -> bool {
         self.queue.front().is_some_and(|head| head.is_game_ending())
     }
@@ -198,17 +181,20 @@ impl ActQueue {
 
     /// Часы планировщика, секунды — замена `dword_70D960`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn time(&self) -> f32 {
         self.time
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn frame(&self) -> u64 {
         self.frame
     }
 
     /// Сколько раз очередь переходила из непустой в пустую — каждый раз это вызов `sub_5C1E80` у оригинала.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn drained_count(&self) -> u64 {
         self.drained
     }
@@ -216,9 +202,5 @@ impl ActQueue {
     #[must_use]
     pub fn log(&self) -> &ActLog {
         &self.log
-    }
-
-    pub fn log_mut(&mut self) -> &mut ActLog {
-        &mut self.log
     }
 }

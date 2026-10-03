@@ -169,11 +169,13 @@ impl ScriptSceneScreen {
 
     /// Собственный ящик экрана.
     #[must_use]
+    #[cfg(test)]
     pub fn sheet(&self) -> (i32, i32, i32, i32) {
         self.sheet.bounds()
     }
 
     /// ≙ slot 17 (`sub_4BB5B0`).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
     }
@@ -259,6 +261,7 @@ impl ScriptSceneMode {
 
     /// `dword_711688` — сколько замков `sscene` живы.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn depth(&self) -> u32 {
         self.depth
     }

@@ -109,14 +109,9 @@ pub enum QuestState {
 }
 
 impl QuestState {
-    /// Число, которое оригинал хранит в `Quest+20` и сериализует.
-    #[must_use]
-    pub fn code(self) -> u32 {
-        self as u32
-    }
-
     /// Имя из таблицы образа по `0x7115D0`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn label(self) -> &'static str {
         match self {
             QuestState::NotStarted => "NotStarted",

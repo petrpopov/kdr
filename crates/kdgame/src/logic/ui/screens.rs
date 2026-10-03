@@ -35,19 +35,24 @@ pub enum GameScreenState {
     Trade = 2,
     Journal = 3,
     Dialog = 4,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     HeroInfo = 5,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Helper = 6,
     /// Also `sub_465160(gameScreen)`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Options = 7,
     /// Ещё `sub_47B860(0)`. Входит `HMForm::on_enter` (`sub_5502B0`) в начале хода компьютерной стороны.
     HiddenMovement = 8,
     /// Also `sub_47B860(0)`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Panic = 9,
     Description = 10,
 }
 
 impl GameScreenState {
     /// Все состояния в порядке кодов — таблица, по которой переключается `sub_4816D0`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const ALL: [GameScreenState; 11] = [
         GameScreenState::None,
         GameScreenState::Inventory,
@@ -66,6 +71,7 @@ impl GameScreenState {
     /// Код вне `0..=10` попадает в `default:` и ничего не меняет — для вызывающего с чужим числом
     /// это `None`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn from_code(code: i32) -> Option<GameScreenState> {
         GameScreenState::ALL
             .into_iter()

@@ -249,6 +249,7 @@ pub struct DuplicateName {
 impl DuplicateName {
     /// Различаются ли виды двух объявлений (три из четырёх коллизий кампании — да).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn cross_kind(&self) -> bool {
         self.kind != self.previous
     }
@@ -448,6 +449,7 @@ fn as_value(value: i64) -> i32 {
 
 impl Registry {
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn files(&self) -> &[String] {
         &self.files
     }
@@ -465,18 +467,21 @@ impl Registry {
 
     /// Сколько объектов объявила кампания ≙ длина T3 и значение счётчика `server[0]`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn object_count(&self) -> usize {
         self.objects.len()
     }
 
     /// Объект по id ≙ чтение T3 по `id & 0xFFFFFF`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn object(&self, id: ObjectId) -> &Object {
         &self.objects[id.index()]
     }
 
     /// Объект, на который указывает имя, вид игнорируется — ПОСЛЕДНЕЕ объявление (политика T2).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn object_by_name(&self, name: &str) -> Option<ObjectId> {
         self.names.get(&key(name))?.last().copied()
     }
@@ -484,12 +489,14 @@ impl Registry {
     /// Все объявления одного имени по порядку; длиннее одного ровно четыре раза в кампании
     /// ([`DuplicateName`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn objects_named(&self, name: &str) -> &[ObjectId] {
         self.names.get(&key(name)).map_or(&[], Vec::as_slice)
     }
 
     /// Вся таблица имён: каждое имя со всеми объектами под ним.
     /// ОДНО пространство, все виды вместе (у двух таблиц оригинала нет поля вида).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn declared_names(&self) -> impl Iterator<Item = (&str, &[ObjectId])> {
         self.names
             .iter()
@@ -584,6 +591,7 @@ impl Registry {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn trigger(&self, id: TriggerId) -> &TriggerNode {
         &self.triggers[id.index()]
     }
@@ -601,11 +609,6 @@ impl Registry {
     #[must_use]
     pub fn tasks(&self) -> &[TaskSlot] {
         &self.tasks
-    }
-
-    #[must_use]
-    pub fn fired(&self) -> &[FiredAct] {
-        &self.pending
     }
 
     /// Забрать акты триггеров, сработавших с прошлого вызова; планировщик разбирает их в том же
@@ -647,10 +650,6 @@ impl Registry {
         self.phase = phase;
     }
 
-    pub(super) fn store_episode(&mut self, episode: i32) {
-        self.episode = episode;
-    }
-
     /// Записать зеркало `hero(X)`.
     /// ⚠️ Ключ идёт через [`key`] обязательно: [`Registry::is_hero`] читает ключ в нижнем регистре,
     /// а [`Registry::build_cond_verb`] приводит имя в листе к нижнему.
@@ -677,10 +676,6 @@ impl Registry {
 
     pub(super) fn context_leaves(&self) -> &[CondId] {
         &self.context_leaves
-    }
-
-    pub(super) fn episode_leaves(&self) -> &[CondId] {
-        &self.episode_leaves
     }
 
     pub(super) fn hero_leaves(&self) -> &[CondId] {

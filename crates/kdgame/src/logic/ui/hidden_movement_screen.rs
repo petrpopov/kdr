@@ -203,12 +203,14 @@ impl HiddenMovementScreen {
 
     /// `this[25]`: сколько картинок держит каждая половина набора фонов.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn half(&self) -> usize {
         self.half
     }
 
     /// `this[24]`: авторская ширина обёртки, знаменатель любого измерения полосы.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn full_width(&self) -> i32 {
         self.full_width
     }
@@ -221,6 +223,7 @@ impl HiddenMovementScreen {
 
     /// Какой фон показан (`this[19]` самого `Static::SetState`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn backdrop_state(&self) -> Option<usize> {
         match self.screen.widget(BACKGROUND).map(|widget| &widget.body) {
             Some(Body::Static(art)) => Some(art.state),
@@ -327,11 +330,13 @@ impl FormMgr {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn screen_mut(&mut self) -> Option<&mut HiddenMovementScreen> {
         self.screen.as_mut()
     }
 
     /// `byte_70D3CA`: рисовать только полосу, мир оставить видимым. У оригинала вызывает консольная команда `hm 0`; консоли у порта нет, шов — отладочный сеттер.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn set_bar_only(&mut self, bar_only: bool) {
         self.bar_only = bar_only;
     }

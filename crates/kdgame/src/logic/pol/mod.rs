@@ -68,5 +68,13 @@ pub mod signal;
 pub mod task;
 pub mod world;
 
+#[cfg_attr(
+    not(feature = "internals"),
+    expect(unused_imports, reason = "публичный путь для тестов и harness")
+)]
 pub use ast::{Decl, DeclKind, Script};
+#[cfg_attr(
+    not(feature = "internals"),
+    expect(unused_imports, reason = "публичный путь для тестов и harness")
+)]
 pub use parse::{parse, parse_str};

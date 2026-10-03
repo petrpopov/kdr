@@ -32,6 +32,7 @@ impl ActLog {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn texts(&self) -> Vec<&str> {
         self.events
             .iter()
@@ -40,6 +41,7 @@ impl ActLog {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn frames(&self) -> Vec<(u64, &str)> {
         self.events
             .iter()
@@ -48,17 +50,15 @@ impl ActLog {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.events.len()
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
-    }
-
-    pub fn clear(&mut self) {
-        self.events.clear();
     }
 }
 
@@ -223,14 +223,17 @@ pub trait Act: std::fmt::Debug {
 
     /// Слот 9, `isGameEnding()` — true только у `wingame`/`loosegame`; составные false (оригинал
     /// слот не переопределяет).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn is_game_ending(&self) -> bool {
         false
     }
 
     /// Слот 3, `stop()` — отмена, не завершение.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn stop(&mut self, ctx: &mut ActCtx<'_>);
 
     /// Имя для диагностики (не слот оригинала).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn name(&self) -> &'static str;
 }
 

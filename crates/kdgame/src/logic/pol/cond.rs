@@ -364,16 +364,6 @@ impl Registry {
         }
     }
 
-    /// Сменить эпизод. ⚠️ У оригинала новый эпизод ОБНУЛЯЕТ фазу; это дело слоя кампании, здесь
-    /// двигается только эпизод.
-    pub fn set_episode(&mut self, episode: i32) {
-        self.store_episode(episode);
-        let nodes = self.episode_leaves().to_vec();
-        for id in nodes {
-            self.cond_recompute(id);
-        }
-    }
-
     /// Добавить/убрать персонажа в то, что проверяет `hero(X)`.
     /// Ключ нормализуется один раз в [`Registry::store_hero`]; нормализация ещё и здесь скрывала,
     /// что само хранилище её не делает.

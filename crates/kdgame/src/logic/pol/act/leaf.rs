@@ -10,6 +10,7 @@ pub struct LeafAct {
     pub(super) text: String,
     pub(super) args: Vec<Arg>,
     pub(super) timing: Timing,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(super) game_ending: bool,
     pub(super) started: bool,
     pub(super) done: bool,
@@ -66,6 +67,7 @@ impl LeafAct {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -219,6 +221,7 @@ impl Act for LeafAct {
 /// порт хранит акт, чтобы промах попал в журнал.
 #[derive(Debug)]
 pub struct UnresolvedRefAct {
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(super) name: String,
     pub(super) started: bool,
     pub(super) done: bool,
@@ -226,6 +229,7 @@ pub struct UnresolvedRefAct {
 
 impl UnresolvedRefAct {
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn missing(&self) -> &str {
         &self.name
     }

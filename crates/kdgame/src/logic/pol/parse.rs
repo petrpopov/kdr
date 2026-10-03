@@ -70,6 +70,7 @@ pub struct ActVerbSig {
     pub token: TokenKind,
     pub kind: ActVerbKind,
     /// Номер мнимого токена оригинала (`off_7097F8` 4..=125).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub node: u16,
     /// Обязательные аргументы по порядку; пусто — скобок нет вовсе.
     pub params: &'static [Param],
@@ -217,6 +218,7 @@ const fn sig(
 pub struct CondVerbSig {
     pub token: TokenKind,
     pub kind: CondVerbKind,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub node: u16,
     pub params: &'static [Param],
     pub tail: Option<Param>,
@@ -309,6 +311,7 @@ const fn cond(
 pub struct TaskVerbSig {
     pub token: TokenKind,
     pub kind: TaskVerbKind,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub node: u16,
     pub arity: usize,
 }
@@ -357,6 +360,7 @@ pub fn parse(bytes: &[u8]) -> Script {
 }
 
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn parse_str(source: &str) -> Script {
     finish(lex_str(source))
 }

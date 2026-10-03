@@ -94,6 +94,7 @@ pub struct Node {
 impl Node {
     /// Запись прочитана? Бит 0 снят.
     #[must_use]
+    #[cfg(test)]
     pub fn is_read(&self) -> bool {
         self.flags & UNREAD == 0
     }
@@ -108,6 +109,7 @@ pub struct Archive {
 impl Archive {
     /// Пустой архив.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn new() -> Archive {
         Archive::default()
     }
@@ -160,17 +162,20 @@ impl Archive {
 
     /// Сколько записей в архиве.
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
 
     /// Пуст ли архив.
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
 
     /// ≙ `sub_50FD40` (новая игра): снести всё.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn clear(&mut self) {
         self.nodes.clear();
     }
@@ -232,6 +237,7 @@ impl Handbook {
     }
 
     /// ≙ `sub_50FD40` ×3: новая игра.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn clear(&mut self) {
         self.forces.clear();
         self.things.clear();

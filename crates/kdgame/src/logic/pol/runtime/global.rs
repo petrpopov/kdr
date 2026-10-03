@@ -103,6 +103,7 @@ pub fn restore(assets: &Assets, save: &SavePol) -> Result<(), PolSaveError> {
 /// на `on_kill`/`on_dead` по ИМЕНИ,
 /// на `on_end_turn` — нигде (0 вхождений в 53 `.act`), так что тест со своим подписчиком иначе не
 /// увидит сигнала. Игра этого не зовёт.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn install(runtime: PolRuntime) {
     RUNTIME.with(|cell| {
         *cell.borrow_mut() = Some(runtime);

@@ -81,6 +81,7 @@ impl Flags {
 
     /// Каждый маркер одного уровня, без учёта регистра, как имена уровней сравниваются везде в крейте (`Cityhall.grid` против `cityhall`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn for_level<'a>(&'a self, level: &str) -> Vec<&'a Flag> {
         self.flags
             .iter()
@@ -94,13 +95,9 @@ impl Flags {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.flags.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.flags.is_empty()
     }
 }
 

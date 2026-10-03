@@ -22,23 +22,7 @@ pub enum Operand {
     Int(i64),
 }
 
-impl Operand {
-    #[must_use]
-    pub fn as_ident(&self) -> Option<&str> {
-        match self {
-            Operand::Ident(name) => Some(name),
-            Operand::Int(_) => None,
-        }
-    }
-
-    #[must_use]
-    pub fn as_int(&self) -> Option<i64> {
-        match self {
-            Operand::Int(value) => Some(*value),
-            Operand::Ident(_) => None,
-        }
-    }
-}
+impl Operand {}
 
 /// Один аргумент глагола.
 /// Лексем аргумента три — `IDENTIFIER`, число, `STRING` — и два места вложенного выражения
@@ -142,11 +126,13 @@ pub struct ActVerb {
 
 impl ActVerb {
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn ident(&self, index: usize) -> Option<&str> {
         self.args.get(index)?.as_ident()
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn int(&self, index: usize) -> Option<i64> {
         self.args.get(index)?.as_int()
     }
@@ -597,11 +583,13 @@ pub struct Script {
 impl Script {
     /// Файл целиком из комментариев и пробелов? Таких 35 из 53.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.decls.is_empty() && self.skipped.is_empty()
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn count(&self, kind: DeclKind) -> usize {
         self.decls.iter().filter(|decl| decl.kind() == kind).count()
     }

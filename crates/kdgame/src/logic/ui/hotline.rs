@@ -75,6 +75,7 @@ impl HotLine {
     ///
     /// Откат диктуют сами данные: каждая строка заполняет `default` и оставляет остальные 14 пустыми, кроме мест, где контекст и правда меняет формулировку, так что буквальное чтение пустой ячейки опустошило бы строку состояния на большинстве экранов.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn caption(&self, control: &str, context: &str) -> &str {
         let Some(captions) = self.rows.get(control) else {
             return "";
@@ -104,13 +105,9 @@ impl HotLine {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.rows.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
     }
 }
 

@@ -157,14 +157,9 @@ impl RandomPhrases {
 
     /// Сколько имён в таблице.
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.rows.len()
-    }
-
-    /// Пуста ли она.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
     }
 }
 
