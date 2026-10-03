@@ -2,9 +2,7 @@
 
 use crate::level::scene::*;
 
-/// Writes `value` into a `text` or a `textbox` widget alike — the two are different `Body`
-/// variants and the shipped screens use both. Silently does nothing if the widget is missing
-/// or is not a text-bearing body.
+/// Пишет `value` в виджет `text` или `textbox` одинаково: это разные варианты `Body`, шипнутые экраны используют оба. Молча ничего не делает, если виджета нет или тело не текстовое.
 pub fn set_widget_text(screen: &mut crate::logic::interface::Screen, widget: &str, value: String) {
     use crate::logic::interface::Body;
     let Some(w) = screen.widget_mut(widget) else {
@@ -13,23 +11,13 @@ pub fn set_widget_text(screen: &mut crate::logic::interface::Screen, widget: &st
     match &mut w.body {
         Body::Text(style) => style.text = value,
         Body::TextBox(tb) => tb.style.text = value,
-        // Буфер ввода живёт в теле `edit`/`multiedit` (`sub_471210` читает его
-        // слотом 168 при принятии) — сеттер обязан уметь и его.
+        // Буфер ввода живёт в теле `edit`/`multiedit` (`sub_471210` читает его слотом 168 при принятии): сеттер обязан уметь и его.
         Body::Edit(edit) | Body::MultiEdit(edit) => edit.style.text = value,
         _ => {}
     }
 }
 
-/// ≙ блок виджета `move` в `sub_46D580` (`0x46D580`) — очки действия на ЭКРАНЕ ГЕРОЯ
-/// (`InventoryScreen.txt`, лист персонажа).
-///
-/// Вне боя пишется `---/NNN` (маскируются только ТЕКУЩИЕ, максимум виден), в бою `NNN/NNN`, оба
-/// числа в формате `%0.3d`. Обе строки формата и оговорка про расхождение с монитором бойца —
-/// [`crate::level::hud::hero_move_text`].
-///
-/// Отдельной функцией, а не строкой внутри [`GameScene::sync_in_game_screens`], по той же причине,
-/// по какой рядом живут [`set_widget_text`] и [`item_card_columns`]: так путь, которым ходит игра,
-/// можно прогнать тестом по НАСТОЯЩЕМУ разобранному экрану.
+/// ≙ блок виджета `move` в `sub_46D580` (`0x46D580`) — очки действия на ЭКРАНЕ ГЕРОЯ (`InventoryScreen.txt`, лист персонажа). Вне боя `---/NNN` (маскируются только ТЕКУЩИЕ), в бою `NNN/NNN`, оба числа `%0.3d`; формат и оговорка про расхождение с монитором бойца — [`crate::level::hud::hero_move_text`]. Отдельной функцией, а не строкой внутри [`GameScene::sync_in_game_screens`], по той же причине, что [`set_widget_text`] и [`item_card_columns`]: путь, которым ходит игра, можно прогнать тестом по НАСТОЯЩЕМУ разобранному экрану.
 pub fn set_hero_move(
     screen: &mut crate::logic::interface::Screen,
     current_mp: i32,
@@ -43,21 +31,11 @@ pub fn set_hero_move(
     );
 }
 
-/// Имя виджета большого портрета листа персонажа — `InventoryScreen.txt`, тип `widget`, регион
-/// `166,62,350,234` (прямо над кнопкой `dismiss`). [ДАН]
+/// Имя виджета большого портрета листа персонажа — `InventoryScreen.txt`, тип `widget`, регион `166,62,350,234` (прямо над кнопкой `dismiss`) [ДАН].
 pub(in crate::level::scene) const HERO_PORTRAIT_WIDGET: &str = "hero_portrait";
 
-/// Восемь виджетов ЛЕВОЙ колонки листа персонажа, в порядке индексов менеджера повышения.
-///
-/// [ДИЗ] `sub_58AD60` (`0x58AD60`) читает у слота 3 менеджера восемь чисел и кладёт их в поля
-/// `a2[6]`..`a2[12]` и `a2[18]`, а `sub_46D580` (`0x46D580`) раздаёт эти поля виджетам по именам —
-/// отсюда и порядок: индекс `0` → `strength`, …, `6` → `sight`, `7` → `health`.
-///
-/// ⚠️ **Уточняет разведку.** `docs/audit/recon-stats-experience-and-events.md` §1.4 оставила
-/// индексы `2` и `7` как «реакция или зрение — не установлено», а `6` назвала здоровьем с пометкой
-/// [ВЫВ]. Порядок присваиваний в `sub_58AD60` снимает вопрос: `2` = реакция, `6` = зрение, `7` =
-/// здоровье. Косвенное подтверждение: у индекса `6` единственный float-геттер (`sub_5164C0`), а
-/// дробная колонка в `people.txt` как раз `sight_radius`.
+/// Восемь виджетов ЛЕВОЙ колонки листа персонажа в порядке индексов менеджера повышения. [ДИЗ] `sub_58AD60` (`0x58AD60`) читает у слота 3 менеджера восемь чисел в поля `a2[6]`..`a2[12]` и `a2[18]`, `sub_46D580` (`0x46D580`) раздаёт их виджетам по именам: индекс `0` → `strength`, …, `6` → `sight`, `7` → `health`.
+/// Уточняет разведку: `docs/audit/recon-stats-experience-and-events.md` §1.4 оставила индексы `2` и `7` как «реакция или зрение — не установлено», а `6` назвала здоровьем с пометкой [ВЫВ]. Порядок присваиваний в `sub_58AD60` снимает вопрос: `2` = реакция, `6` = зрение, `7` = здоровье. Косвенно: у индекса `6` единственный float-геттер (`sub_5164C0`), а дробная колонка в `people.txt` — `sight_radius`.
 pub(in crate::level::scene) const HERO_TRAIT_WIDGETS: [&str; 8] = [
     "strength",
     "dexterity",
@@ -69,11 +47,7 @@ pub(in crate::level::scene) const HERO_TRAIT_WIDGETS: [&str; 8] = [
     "health",
 ];
 
-/// Виджеты ПРАВОЙ колонки листа (`max` + имя левой) — блок B
-/// плюс временная (`sub_589BE0`); имена — из шипнутого `InventoryScreen.txt` [ДАН]. Кнопки
-/// leveluper'а именуются `<имя левой колонки>_flash_plus`/`_flash_minus` и разбираются в
-/// [`Self::handle_screen_widget`] по [`HERO_TRAIT_WIDGETS`], чтобы порядок индексов жил в одном
-/// списке.
+/// Виджеты ПРАВОЙ колонки листа (`max` + имя левой) — блок B плюс временная прибавка (`sub_589BE0`); имена из шипнутого `InventoryScreen.txt` [ДАН]. Кнопки leveluper'а — `<имя левой колонки>_flash_plus`/`_flash_minus`, разбираются в [`Self::handle_screen_widget`] по [`HERO_TRAIT_WIDGETS`], чтобы порядок индексов жил в одном списке.
 pub(in crate::level::scene) const HERO_MAX_TRAIT_WIDGETS: [&str; 8] = [
     "maxstrength",
     "maxdexterity",
@@ -85,20 +59,8 @@ pub(in crate::level::scene) const HERO_MAX_TRAIT_WIDGETS: [&str; 8] = [
     "maxhealth",
 ];
 
-/// Значения под [`HERO_TRAIT_WIDGETS`], в том же порядке; `None` там, где у порта числа нет вовсе
-/// (машина, торговец, нерасшифрованный ряд) — тогда виджет остаётся с авторским плейсхолдером, а
-/// не получает выдуманный ноль.
-///
-/// Правая колонка (`maxstrength`…`maxhealth`) — блок `B` данных персонажа (`sub_515D10`):
-/// `people.txt` колонок максимума не несёт, поэтому она восстанавливается как «база +
-/// применённая прокачка» и живёт в [`hero_max_trait_values`] — KDR-147,
-/// та задача «экран характеристик с распределением очков», под которую здесь стояла оговорка.
-///
-/// **Каждый канал здесь — действующий канал `A` оригинала, то есть БАЗА
-/// ПЛЮС БОНУС снаряжения** (`sub_516C50` ≙ интеллект — пара уже была живой, `sub_516760` ≙ сила,
-/// реакция/точность — та же форма; зрение — `A[14] + A.float[26]`). Публичной функцией сделана
-/// для parity-теста писателя имплантов (`sub_516F50`/`sub_516CD0`): лист обязан читать ТЕ ЖЕ
-/// каналы, что выстрел и взлом, — сравнение идёт через настоящий читатель, не пересчётом в тесте.
+/// Значения под [`HERO_TRAIT_WIDGETS`] в том же порядке; `None` там, где у порта числа нет вовсе (машина, торговец, нерасшифрованный ряд): виджет остаётся с авторским плейсхолдером, а не получает выдуманный ноль. Правая колонка (`maxstrength`…`maxhealth`) — блок `B` данных персонажа (`sub_515D10`): `people.txt` колонок максимума не несёт, она восстанавливается как «база + применённая прокачка» в [`hero_max_trait_values`].
+/// Каждый канал — действующий канал `A` оригинала, то есть БАЗА ПЛЮС БОНУС снаряжения (`sub_516C50` ≙ интеллект, `sub_516760` ≙ сила, реакция/точность той же формы; зрение — `A[14] + A.float[26]`). Функция публична ради parity-теста писателя имплантов (`sub_516F50`/`sub_516CD0`): лист обязан читать ТЕ ЖЕ каналы, что выстрел и взлом, сравнение идёт через настоящий читатель, не пересчётом в тесте.
 #[must_use]
 pub fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
     [
@@ -106,8 +68,7 @@ pub fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
         placement
             .strength
             .map(|value| value + placement.strength_bonus),
-        // Ловкость: канал `A[13]` (`sub_581860`) — БЕЗ пары-бонуса, поэтому применённая
-        // прокачка ([`PopulationPlacement::levelup`], D21/P5) — единственная живая добавка.
+        // Ловкость: канал `A[13]` (`sub_581860`) БЕЗ пары-бонуса, поэтому применённая прокачка ([`PopulationPlacement::levelup`]) — единственная живая добавка.
         placement
             .dexterity
             .map(|value| value + placement.levelup[crate::logic::levelup::DEXTERITY]),
@@ -115,23 +76,17 @@ pub fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
         placement
             .reaction
             .map(|value| value + placement.reaction_bonus),
-        // Точность: канал `A[10] + A[20]`; колонка `people.txt` целая, снимок хранится как
-        // `f32` ради формулы точности ([`Self::effective_accuracy`]) — на экран уходит целая
-        // часть, как её печатает `itoa`. Минус долг за бег `H[68]` (D19/P4): лист читает ТЕМ
-        // ЖЕ каналом, что и выстрел, — штраф обязан быть виден в обоих.
+        // Точность: канал `A[10] + A[20]`; колонка `people.txt` целая, снимок хранится как `f32` ради формулы точности ([`Self::effective_accuracy`]), на экран уходит целая часть, как печатает `itoa`. Минус долг за бег `H[68]`: лист читает ТЕМ ЖЕ каналом, что выстрел, — штраф виден в обоих.
         placement.accuracy.map(|value| {
             (value + placement.accuracy_bonus as f32 - placement.run_accuracy_debt as f32) as i32
         }),
-        // Интеллект: `sub_516C50` = `A[8] + A[18]`, база ПЛЮС модификатор снаряжения — ровно та
-        // пара, что порт уже держит двумя полями.
+        // Интеллект: `sub_516C50` = `A[8] + A[18]`, база ПЛЮС модификатор снаряжения — ровно та пара, что порт держит двумя полями.
         Some(placement.wisdom + placement.wisdom_bonus),
-        // Механика: канал `A[14]` (`sub_5165A0`) — без пары-бонуса, прокачка живёт в
-        // [`PopulationPlacement::levelup`].
+        // Механика: канал `A[14]` (`sub_5165A0`) без пары-бонуса, прокачка живёт в [`PopulationPlacement::levelup`].
         placement
             .mechanics
             .map(|value| value + placement.levelup[crate::logic::levelup::MECHANICS]),
-        // Зрение: `A[14] + A.float[26]` — единственный float-канал писателя; на экран уходит
-        // целая часть радиуса.
+        // Зрение: `A[14] + A.float[26]` — единственный float-канал писателя; на экран уходит целая часть радиуса.
         placement
             .sight
             .map(|(radius, _angle)| (radius + placement.sight_bonus) as i32),
@@ -139,19 +94,7 @@ pub fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
     ]
 }
 
-/// Значения ПРАВОЙ колонки листа персонажа
-/// (`maxstrength..maxhealth`), в порядке [`HERO_TRAIT_WIDGETS`] — блок B оригинала плюс
-/// временная прибавка менеджера повышения (`sub_589BE0`), которую при показе прибавляет
-/// кадровый синк ([`Self::sync_in_game_screens`]), как и у левой колонки.
-///
-/// Блок B — «максимум»: база `people.txt` плюс применённая прокачка
-/// ([`PopulationPlacement::levelup`]), БЕЗ бонусов снаряжения (у оригинала пары `X[n]+X[n+10]`
-/// есть только у блока A) и БЕЗ долга бега. HP — исключение: применение растит `health.max`
-/// напрямую (`sub_589840` → B-сеттер `sub_51FC30`), поэтому B(HP) = `health.max`, а не
-/// база + [`PopulationPlacement::levelup`].
-///
-/// До этой функции правая колонка листа не заполнялась вовсе — источник (блок B) появился
-/// вместе с leveluper'ом; см. прежнюю оговорку в [`hero_trait_values`].
+/// Значения ПРАВОЙ колонки листа персонажа (`maxstrength..maxhealth`) в порядке [`HERO_TRAIT_WIDGETS`] — блок B оригинала плюс временная прибавка менеджера повышения (`sub_589BE0`), которую при показе добавляет кадровый синк ([`Self::sync_in_game_screens`]), как у левой колонки. Блок B — «максимум»: база `people.txt` плюс применённая прокачка ([`PopulationPlacement::levelup`]), БЕЗ бонусов снаряжения (пары `X[n]+X[n+10]` есть только у блока A) и БЕЗ долга бега. HP — исключение: применение растит `health.max` напрямую (`sub_589840` → B-сеттер `sub_51FC30`), поэтому B(HP) = `health.max`, а не база + [`PopulationPlacement::levelup`].
 #[must_use]
 pub fn hero_max_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
     let levelup = &placement.levelup;
@@ -179,30 +122,15 @@ pub fn hero_max_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8
     ]
 }
 
-/// `"%0.2d"` — два знакоместа с ведущим нулём, как их печатает `sub_46C4E0` в `sub_46D580`.
-/// Родственник [`crate::level::hud::hero_move_text`]'s `%0.3d`, и по той же причине повторяется
-/// именно printf, а не `{:02}`: чтобы правка формата не поехала молча.
+/// `"%0.2d"` — два знакоместа с ведущим нулём, как печатает `sub_46C4E0` в `sub_46D580`. Родственник `%0.3d` [`crate::level::hud::hero_move_text`]; повторяется именно printf, а не `{:02}`, чтобы правка формата не поехала молча.
 #[must_use]
 pub(in crate::level::scene) fn printf_0_2d(value: i32) -> String {
     let sign = if value < 0 { "-" } else { "" };
     format!("{sign}{:02}", value.unsigned_abs())
 }
 
-/// M8/B3-3: turn one [`crate::logic::trade::StockEntry`] into the [`carried::Carried`] the trade
-/// screen prices and shows an icon for — the "separate step" `crate::logic::trade::assortment`'s
-/// own doc leaves for a caller that HAS [`ItemTables`] (the spawn path that rolls the entry does
-/// not). Mirrors [`loadout`]'s private `build_direct`, not reused from it: that function is keyed
-/// by [`crate::logic::items::ItemKind`] (five cases), this by
-/// [`crate::logic::trade::TradeCategory`] (ten, because `traders.txt`'s own sections split
-/// `equipment.txt` five ways where a spawn column never needs to).
-///
-/// Every resolved item is built EMPTY, per [`crate::logic::trade::assortment`]'s own doc: an
-/// ammunition entry is a FULL pack (`count = Some(basic_quality)` — NOT `entry.count`, which is
-/// how many SEPARATE packs are for sale, not how many rounds sit in one of them), and a weapon
-/// carries no magazine at all (`ammo: None`). `None` only when the entry's own `sys_name` names no
-/// row of the table its category points at — never observed on the shipped corpus (`traders.txt`'s
-/// item rows are the same names `weapons.txt`/`ammunition.txt`/… carry), but a lookup miss is not
-/// invented into an item.
+/// Превращает одну [`crate::logic::trade::StockEntry`] в [`carried::Carried`], который экран торговли оценивает и для которого показывает иконку — «отдельный шаг», оставленный в доке `crate::logic::trade::assortment` вызывающему, у которого ЕСТЬ [`ItemTables`] (путь спавна, роллящий запись, их не имеет). Повторяет приватный `build_direct` из [`loadout`], не переиспользует: тот ключится по [`crate::logic::items::ItemKind`] (пять случаев), этот по [`crate::logic::trade::TradeCategory`] (десять: секции `traders.txt` делят `equipment.txt` на пять, колонке спавна это не нужно).
+/// Каждый предмет строится ПУСТЫМ ([`crate::logic::trade::assortment`]): запись боеприпасов — ПОЛНАЯ пачка (`count = Some(basic_quality)`, а не `entry.count` — число ОТДЕЛЬНЫХ пачек на продажу), оружие без магазина (`ammo: None`). `None`, только когда `sys_name` записи не называет строку таблицы своей категории — на шипнутом корпусе не встречалось, но промах поиска не превращается в выдуманный предмет.
 #[must_use]
 pub(in crate::level::scene) fn carried_for_stock(
     entry: &crate::logic::trade::StockEntry,
@@ -263,20 +191,12 @@ pub(in crate::level::scene) fn carried_for_stock(
             .equipment
             .contains_key(name)
             .then(|| carried::Carried::Scanner(name.to_owned())),
-        // No table backs a key ([`carried::Carried::sys_name`]'s own doc) -- the name is
-        // everything there is, so this never misses.
+        // Ключ не опирается на таблицу ([`carried::Carried::sys_name`]): имя — это всё, что есть, поэтому промаха нет.
         TradeCategory::Keys => Some(carried::Carried::Key(name.to_owned())),
     }
 }
 
-/// M8/B3-3: an item's own `min_rank` — the gate half of
-/// [`crate::logic::trade::rank_allows`]'s first argument (`ThingInfo+4`).
-///
-/// `ammunition.txt` has no such column at all (`ItemCommon`'s own module doc: "`weight` and
-/// `min_rank` are NOT common"), so a round answers `0` — never a gate — and the two [`Carried`]
-/// variants [`carried_for_stock`] never produces ([`carried::Carried::Money`]/
-/// [`carried::Carried::Key`]) do the same, for the same reason: neither table carries the column
-/// either.
+/// Собственный `min_rank` предмета — вратная половина первого аргумента [`crate::logic::trade::rank_allows`] (`ThingInfo+4`). У `ammunition.txt` такой колонки нет вовсе (`ItemCommon`: «`weight` и `min_rank` НЕ общие»), патрон отвечает `0` — гейта нет; два варианта [`Carried`], которых [`carried_for_stock`] не производит ([`carried::Carried::Money`]/[`carried::Carried::Key`]), — тоже, по той же причине.
 #[must_use]
 pub(in crate::level::scene) fn item_min_rank(item: &carried::Carried, tables: &ItemTables) -> i32 {
     match item {
@@ -310,10 +230,7 @@ pub(in crate::level::scene) fn item_min_rank(item: &carried::Carried, tables: &I
     }
 }
 
-/// M8/B3-3: the `name`/`description` `TradeScreen`'s `commodity`/`description` widgets show for
-/// one item — the SAME per-record dispatch [`crate::logic::slot_view::icon_path`] already uses
-/// (a weapon's own record wins over the cartridge loaded into it, and so on down the chain), just
-/// reading `common` off whichever record answers instead of `common.item_shader`.
+/// `name`/`description`, которые показывают виджеты `commodity`/`description` `TradeScreen` для одного предмета: ТОТ ЖЕ пер-записный диспетч, что у [`crate::logic::slot_view::icon_path`] (собственная запись оружия побеждает загруженный в него патрон и так далее), но читается `common` из ответившей записи, а не `common.item_shader`.
 #[must_use]
 pub(in crate::level::scene) fn item_common<'a>(
     item: &carried::Carried,
@@ -337,10 +254,7 @@ pub(in crate::level::scene) fn item_common<'a>(
     None
 }
 
-/// Builds the two multi-line columns of the item card from label-value pairs.
-///
-/// Both strings are joined with `"\n"` in one pass so the line counts are structurally
-/// identical — a caller that built them separately could silently desynchronise.
+/// Две многострочные колонки карточки предмета из пар «метка — значение». Обе строки склеиваются `"\n"` за один проход, чтобы число строк было структурно одинаково: раздельная сборка могла бы тихо рассинхронизироваться.
 pub fn item_card_columns(pairs: &[(String, String)]) -> (String, String) {
     let mut left = String::new();
     let mut right = String::new();
@@ -355,23 +269,9 @@ pub fn item_card_columns(pairs: &[(String, String)]) -> (String, String) {
     (left, right)
 }
 
-/// Блок B ≙ `sub_47AB80`'s blit: положить картинку курсора последним квадом кадра.
-///
-/// Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала
-/// (`min(screen - mouse, size)`), и он же подаётся как `clip` — [`crate::level::ui::UiBuilder::
-/// picture`] кладёт картинку НАТУРАЛЬНЫМ размером, так что обрезка возможна только через `clip`.
-///
-/// **И четыре строки подсказки ПОВЕРХ картинки** — тот же `sub_47AB80`: сперва блит
-/// (`0x47ADE4`), потом цикл по четырём текстовым виджетам (`0x47AE20`). Порядок его, не наш.
-///
-/// Каждая строка — своё место (`text_xy_i` текущей строки `Cursors.txt`) и свой цвет
-/// (`0x47AD1F push [ecx+eax+0x18]` → слот 160 вместе с именем шрифта). Шрифт один на все четыре
-/// и на все картинки: `MenuMgr+796`, колонка `font`.
-/// Что в строках лежит сегодня — [`GameScene::cursor_hint_lines`].
-///
-/// ⚠️ Обрезающий прямоугольник у строк — весь кадр, а не прямоугольник картинки: подсказка
-/// намеренно вылезает за 32×32 стрелки (у `CT_NORMAL` первая строка стоит на `0,-10`, то есть
-/// ВЫШЕ курсора).
+/// Блит `sub_47AB80`: картинка курсора последним квадом кадра. Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала (`min(screen - mouse, size)`) и подаётся как `clip`: [`crate::level::ui::UiBuilder::picture`] кладёт картинку НАТУРАЛЬНЫМ размером, обрезка возможна только через `clip`.
+/// И четыре строки подсказки ПОВЕРХ картинки — тот же `sub_47AB80`: сперва блит (`0x47ADE4`), потом цикл по четырём текстовым виджетам (`0x47AE20`); порядок его. Каждая строка — своё место (`text_xy_i` текущей строки `Cursors.txt`) и свой цвет (`0x47AD1F push [ecx+eax+0x18]` → слот 160 вместе с именем шрифта); шрифт один на все четыре и на все картинки — `MenuMgr+796`, колонка `font`. Что в строках — [`GameScene::cursor_hint_lines`].
+/// ⚠️ Обрезающий прямоугольник строк — весь кадр, а не прямоугольник картинки: подсказка намеренно вылезает за 32×32 стрелки (у `CT_NORMAL` первая строка на `0,-10`, ВЫШЕ курсора).
 pub(in crate::level::scene) fn draw_cursor(
     builder: &mut crate::level::ui::UiBuilder<'_>,
     quad: Option<&(String, crate::level::ui::Rect)>,
@@ -394,19 +294,8 @@ pub(in crate::level::scene) fn draw_cursor(
     }
 }
 
-/// Блок G ≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер.
-///
-/// [ДИЗ] `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка. Картинка — рект `(0, 0, W, H)` с двумя
-/// текстурами, индекс кадра равен `selected` (`sub_4BC060`); текст — шрифт `"oskar"`, высота 12,
-/// цвет `0xFFFF00`, содержимое `sprintf("%d", n + 1)`. **Полосок здоровья, портрета и чего-либо
-/// ещё нет** — больше ни один дочерний виджет не создаётся.
-///
-/// ⚠️ Hex-Rays напечатал у `SetRect` два аргумента вместо пяти; раскладка ниже считана по `push`,
-/// а не по псевдокоду.
-///
-/// ⛔ Подсказка ([`crate::level::enemy_icons::Icon::tip`]) НЕ рисуется: слоя всплывающих подсказок
-/// в порте нет вообще — `Hud::tip_at` существует и тоже никем не вызван. Пустая рамка была бы
-/// шумом, а строка построена и покрыта тестом.
+/// ≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер. [ДИЗ] `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка: картинка — рект `(0, 0, W, H)` с двумя текстурами, индекс кадра равен `selected` (`sub_4BC060`); текст — шрифт `"oskar"`, высота 12, цвет `0xFFFF00`, `sprintf("%d", n + 1)`. Полосок здоровья, портрета и прочего нет.
+/// ⚠️ Hex-Rays напечатал у `SetRect` два аргумента вместо пяти; раскладка считана по `push`, а не по псевдокоду. Подсказка ([`crate::level::enemy_icons::Icon::tip`]) НЕ рисуется: слоя всплывающих подсказок у порта нет (`Hud::tip_at` существует и тоже никем не вызван); пустая рамка была бы шумом, а строка построена и покрыта тестом.
 pub(in crate::level::scene) fn draw_icons(
     builder: &mut crate::level::ui::UiBuilder<'_>,
     frame: &crate::level::enemy_icons::IconFrame,
@@ -428,34 +317,10 @@ pub(in crate::level::scene) fn draw_icons(
     }
 }
 
-/// M8/B3-1: `InventoryScreen`'s two layers over its own backdrop, drawn once every frame the
-/// screen is up — the hovered group's `selected_image` (its OWN `si_x, si_y`, not the group's
-/// rect: [`crate::logic::slots::SlotDef`] carries the two as separate columns because the
-/// original's highlight picture is not the same size as the slot it decorates), then every
-/// placed item's icon.
-///
-/// M8/B3-2: a THIRD layer, the item on the cursor — [`crate::logic::slot_drag::Held`], drawn
-/// LAST so it sits above every group's own icons (the cursor is always the topmost thing the
-/// original draws over an open inventory). Its box is [`crate::logic::slot_view::item_rect`]'s
-/// own formula, just anchored at `cursor - held.grab` instead of a placed cell's corner — the
-/// same reason [`Held::grab`] exists at all: the box follows the item's OWN top-left, not the
-/// raw pointer.
-///
-/// Icons go through [`crate::level::ui::UiBuilder::picture_centered`], not
-/// [`crate::level::ui::UiBuilder::picture`] — see that method's own doc for the one disassembled
-/// data point ([`crate::level::hud`]'s `weapon_icon`, `sub_466B30`) this reconstruction rests on.
-///
-/// Блок F: `variants` — ответ `sub_486360` (`0x486360`) на каждый предмет, в нумерации
-/// `[группа][предмет]`. Он выбирает ИНДЕКС растра, а не тонирование в кадре: у объекта вида
-/// оригинала четыре готовые текстуры, и подсветка — это `[view+0x5C + 4*idx]`. Пустой срез = всё
-/// на базовом растре, что и есть поведение до этого блока.
-///
-/// **L1:** `origin` — угол, в котором стоит сам экран
-/// ([`crate::logic::screens::center_child_screen`]). Раскладка ячеек приходит из СВОЕЙ таблицы
-/// (`InventorySlots.txt` / `TradeSlots.txt`) в авторских координатах листа, поэтому её приходится
-/// сдвигать здесь; в оригинале за это отвечает матрица переноса родителя (слот 23, `sub_4BABC0`),
-/// через которую рисуются все его дети. Курсор для попадания переводится в ту же авторскую
-/// систему; перетаскиваемый предмет — нет, он висит НА КУРСОРЕ и живёт в координатах устройства.
+/// Два слоя `InventoryScreen` поверх собственной подложки, каждый кадр, пока экран поднят: `selected_image` наведённой группы (со СВОИМИ `si_x, si_y`, не прямоугольник группы: [`crate::logic::slots::SlotDef`] несёт их отдельными колонками, потому что картинка подсветки оригинала не того же размера, что слот), затем иконка каждого размещённого предмета. Третий слой — предмет на курсоре ([`crate::logic::slot_drag::Held`]), рисуется ПОСЛЕДНИМ, выше иконок всех групп (курсор у оригинала всегда самое верхнее над открытым инвентарём); его бокс — формула [`crate::logic::slot_view::item_rect`], но от `cursor - held.grab`, а не от угла ячейки (поэтому [`Held::grab`] и существует: бокс следует за СОБСТВЕННЫМ левым верхним углом предмета, а не за сырым указателем).
+/// Иконки идут через [`crate::level::ui::UiBuilder::picture_centered`], а не [`crate::level::ui::UiBuilder::picture`]: единственная дизассемблированная точка данных — `weapon_icon` [`crate::level::hud`], `sub_466B30` (см. док метода).
+/// `variants` — ответ `sub_486360` (`0x486360`) на каждый предмет, нумерация `[группа][предмет]`: выбирает ИНДЕКС растра, а не тонирование в кадре — у объекта вида оригинала четыре готовые текстуры, подсветка — `[view+0x5C + 4*idx]`. Пустой срез — всё на базовом растре.
+/// `origin` — угол, в котором стоит сам экран ([`crate::logic::screens::center_child_screen`]). Раскладка ячеек приходит из СВОЕЙ таблицы (`InventorySlots.txt` / `TradeSlots.txt`) в авторских координатах листа, её сдвигают здесь; у оригинала за это отвечает матрица переноса родителя (слот 23, `sub_4BABC0`), через которую рисуются все его дети. Курсор для попадания переводится в ту же авторскую систему; перетаскиваемый предмет — нет: он висит НА КУРСОРЕ в координатах устройства.
 pub(in crate::level::scene) fn draw_inventory_slots(
     builder: &mut crate::level::ui::UiBuilder<'_>,
     layout: &crate::logic::slot_view::SlotLayout,
@@ -500,9 +365,7 @@ pub(in crate::level::scene) fn draw_inventory_slots(
                 .unwrap_or_default();
             let icon = crate::logic::slot_view::variant_path(&item.icon, variant);
             builder.picture_centered(&icon, shifted(item.rect), clip);
-            // Полоса подписи — низ ИКОНКИ (своего размера), а не ячейки: у оригинала
-            // `text`-виджет ребёнок `SEItemView` с боксом `(0, H-20, W, H)` в координатах
-            // самой картинки.
+            // Полоса подписи — низ ИКОНКИ (своего размера), а не ячейки: у оригинала `text`-виджет — ребёнок `SEItemView` с боксом `(0, H-20, W, H)` в координатах самой картинки.
             let icon_rect = builder
                 .centered_rect(&icon, shifted(item.rect))
                 .unwrap_or_else(|| shifted(item.rect));
@@ -518,8 +381,7 @@ pub(in crate::level::scene) fn draw_inventory_slots(
             held.footprint,
         );
         builder.picture_centered(&held.icon, rect, clip);
-        // Цифра едет на курсоре вместе с иконкой — у оригинала это тот же объект вида
-        // (`SEItemView` с его `text`-виджетом), что и у лежащего предмета.
+        // Цифра едет на курсоре вместе с иконкой: у оригинала это тот же объект вида (`SEItemView` с `text`-виджетом), что у лежащего предмета.
         let icon_rect = builder
             .centered_rect(&held.icon, rect)
             .unwrap_or_else(|| rect);
@@ -532,10 +394,7 @@ pub(in crate::level::scene) fn draw_inventory_slots(
     }
 }
 
-/// цифра-подпись количества на иконке предмета ≙ дочерний `text`-виджет
-/// `SEItemView::ctor sub_4834C0`: шрифт `"oskar"`, цвет `56576`, бокс — НИЖНИЕ 20 пикселей
-/// иконки, `align = 3` = `BOTTOM|RIGHT`. Содержимое — [`crate::logic::slot_view::count_label`]
-/// (≙ `sub_52C1F0`); пустая строка ничего не рисует, как пустой текст виджета у оригинала.
+/// Цифра-подпись количества на иконке предмета ≙ дочерний `text`-виджет `SEItemView::ctor sub_4834C0`: шрифт `"oskar"`, цвет `56576`, бокс — НИЖНИЕ 20 пикселей иконки, `align = 3` = `BOTTOM|RIGHT`. Содержимое — [`crate::logic::slot_view::count_label`] (≙ `sub_52C1F0`); пустая строка ничего не рисует, как пустой текст виджета.
 pub(in crate::level::scene) fn draw_item_count(
     builder: &mut crate::level::ui::UiBuilder<'_>,
     count: &str,

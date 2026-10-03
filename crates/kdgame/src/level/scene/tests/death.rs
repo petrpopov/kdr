@@ -2,12 +2,7 @@
 
 use super::*;
 
-/// Сам дефект: убил ОДНОГО из двух уличных торговцев — на возврате стоит РОВНО ОДИН.
-///
-/// Ровно один, а не ноль и не два: ноль значил бы поимённое вето (а рядовые держатся
-/// СЧЁТЧИКОМ — `[ДИЗ 0x57A35C]`, OnDeath без имён), два — потерю списка. Это и есть
-/// мутация (г) задачи: замени счётчик поимённым вето — обе строки `street_trader`
-/// (`quantity = 2`) возьмутся именем и карта опустеет.
+/// Убил ОДНОГО из двух уличных торговцев — на возврате стоит РОВНО ОДИН. Не ноль и не два: ноль значил бы поимённое вето (а рядовые держатся СЧЁТЧИКОМ — `[ДИЗ 0x57A35C]`, OnDeath без имён), два — потерю списка. Мутация: заменить счётчик поимённым вето — обе строки `street_trader` (`quantity = 2`) возьмутся именем и карта опустеет.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_killed_street_trader_does_not_resurrect_but_one_still_stands() {
@@ -28,9 +23,7 @@ fn a_killed_street_trader_does_not_resurrect_but_one_still_stands() {
     );
 }
 
-/// Поимённое вето: убитый Сам-Ли (`samlee`, секция `traders`) на возврате НЕ стоит, а Тору и
-/// Доши (`toru`/`doshi`) — живые, в списке убитых не числятся и не исчезают
-/// (pending-eyes.md:23).
+/// Поимённое вето: убитый Сам-Ли (`samlee`, секция `traders`) на возврате НЕ стоит, а Тору и Доши (`toru`/`doshi`) живые, в списке убитых не числятся и не исчезают.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_dead_named_trader_stays_dead_and_his_neighbours_stand() {
@@ -61,10 +54,7 @@ fn a_dead_named_trader_stays_dead_and_his_neighbours_stand() {
     );
 }
 
-/// Свои не считаются: смерть бойца отряда (строки таблицы у него нет,
-/// [`crate::logic::squad::land`] ставит `record = 0`) не трогает счётчики — уличные торговцы
-/// возвращаются в полном составе. Геройский список, наоборот, ловит сторону 4 ПОИМЁННО
-/// ([`crate::logic::kills::DeadHeroes`]) — так у оригинала.
+/// Свои не считаются: смерть бойца отряда (строки таблицы у него нет, [`crate::logic::squad::land`] ставит `record = 0`) счётчики не трогает — уличные торговцы возвращаются в полном составе. Геройский список ловит сторону 4 ПОИМЁННО ([`crate::logic::kills::DeadHeroes`]) — так у оригинала.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_squad_member_is_not_counted() {
@@ -88,8 +78,7 @@ fn a_dead_squad_member_is_not_counted() {
     );
 }
 
-/// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит (`[ДИЗ 0x5d019c] cmp eax,4 / jne`),
-/// отношений не касается никто — стриггер `kill_lor` на сигнал kind 0, а он не вышел.
+/// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит (`[ДИЗ 0x5d019c] cmp eax,4 / jne`), отношений не касается никто — стриггер `kill_lor` на сигнал kind 0, а он не вышел.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn an_enemy_side_kill_of_lor_changes_no_relations() {
@@ -112,7 +101,7 @@ fn an_enemy_side_kill_of_lor_changes_no_relations() {
     );
 }
 
-/// Смерть без убийцы — форма `die(X)` (`[ДИЗ 0x5d0172]`): тоже только `on_dead`.
+/// Смерть без убийцы — форма `die(X)` (`[ДИЗ 0x5d0172]`): только `on_dead`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_ownerless_death_of_lor_changes_no_relations() {
@@ -131,8 +120,7 @@ fn an_ownerless_death_of_lor_changes_no_relations() {
     );
 }
 
-/// ДАЛЁКИЙ банкомат при малой мудрости: подход всё равно случается, а отказ гейта
-/// печатается ПО ПРИБЫТИИ (`sub_566F50` живёт в слоте 2, не в клике).
+/// ДАЛЁКИЙ банкомат при малой мудрости: подход всё равно случается, а отказ гейта печатается ПО ПРИБЫТИИ (`sub_566F50` живёт в слоте 2, не в клике).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_far_container_walks_first_and_refuses_on_arrival() {
@@ -170,10 +158,7 @@ fn a_far_container_walks_first_and_refuses_on_arrival() {
     );
 }
 
-/// КОНТЕЙНЕР ВПЛОТНУЮ: окно-хранилище вместо высыпания — экран инвентаря с полкой
-/// ящика (`sub_5729A0` -> `sub_550850` с `StoreBoxGround2`), забор — в кошелёк
-/// (деньги, `sub_52C360`), повторное вскрытие показывает остаток и не дублирует
-/// опыт (`sub_5C5130`).
+/// КОНТЕЙНЕР ВПЛОТНУЮ: окно-хранилище вместо высыпания — экран инвентаря с полкой ящика (`sub_5729A0` → `sub_550850` с `StoreBoxGround2`), забор — в кошелёк (деньги, `sub_52C360`), повторное вскрытие показывает остаток и не дублирует опыт (`sub_5C5130`).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn an_adjacent_container_opens_the_storebox_window_instead_of_dropping() {
@@ -214,8 +199,7 @@ fn an_adjacent_container_opens_the_storebox_window_instead_of_dropping() {
         "storage experience(100) начислен при открытии, как sub_526650 в хвосте визита"
     );
 
-    // Забор: деньги уходят в кошелёк отряда (тот же `sub_52C360`, что у денег со
-    // слотов: «на курсор не уходят»), полка опустевает.
+    // Забор: деньги уходят в кошелёк отряда (тот же `sub_52C360`, что у денег со слотов: «на курсор не уходят»), полка опустевает.
     assert!(scene.debug_take_from_box(hacker), "предмет поднялся");
     assert!(
         !scene
@@ -232,8 +216,7 @@ fn an_adjacent_container_opens_the_storebox_window_instead_of_dropping() {
     );
     assert!(scene.debug_ground_descriptions().is_empty());
 
-    // Повторное вскрытие: гейт «уже использовано» проходит без броска, окно
-    // открывается с ОСТАТКОМ, опыт не дублируется.
+    // Повторное вскрытие: гейт «уже использовано» проходит без броска, окно открывается с ОСТАТКОМ, опыт не дублируется.
     let atm_hex = scene
         .object_hex("bmachine")
         .expect("BMachine на china_town");
@@ -256,9 +239,7 @@ fn an_adjacent_container_opens_the_storebox_window_instead_of_dropping() {
     assert!(scene.debug_ground_descriptions().is_empty());
 }
 
-/// ЗАРЕГИСТРИРОВАННЫЙ контейнер (`Safe_06`, `.grid` запирает его гексы): кандидаты
-/// подхода — СОСЕДИ его клеток ([ДИЗ 0x430560], ветка `sub_429C70(+44)`), поэтому
-/// боец приходит ВПЛОТНУЮ, но не на сам сейф, и окно показывает penta2_normal.
+/// ЗАРЕГИСТРИРОВАННЫЙ контейнер (`Safe_06`, `.grid` запирает его гексы): кандидаты подхода — СОСЕДИ его клеток ([ДИЗ 0x430560], ветка `sub_429C70(+44)`), боец приходит ВПЛОТНУЮ, но не на сам сейф, окно показывает penta2_normal.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() {
@@ -271,8 +252,7 @@ fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() 
         !safe_cells.is_empty(),
         "Safe_06 зарегистрирован в china_town.grid"
     );
-    // Стартуем с УЛИЧНОЙ клетки у сейфа: первая соседняя клетка его гексов, из
-    // которой волновая сеть карта достижима (комната сейфа связана с коридором).
+    // Стартуем с УЛИЧНОЙ клетки у сейфа: первая соседняя клетка его гексов, из которой волной достижима карта (комната сейфа связана с коридором).
     let near_cell = {
         let sealed = scene.sealed_grid.as_ref().expect("china_town has a grid");
         let mut best: Option<(usize, usize)> = None;
@@ -340,27 +320,16 @@ fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() 
     assert!(scene.debug_ground_descriptions().is_empty(), "пол пуст");
 }
 
-// M11-fix -- audit `docs/audit/m6-combat.md` F3/F4/F7: four modules that were written,
-// proved and never called from the running game.
+// Четыре модуля, написанные, доказанные и ни разу не вызванные из живой игры.
 
-/// F7: dying really runs `sub_582180` -- implants destroyed, everything else on the ground.
-///
-/// The expected drop count comes from counting the body's own slots BEFORE the death, group by
-/// group, rather than from anything [`crate::logic::death::die_over_hex`] returns: implants sit
-/// inside `Group::Everything`, so "dropped == everything minus implants" is a statement about
-/// the shipped inventory that the code under test cannot make true by itself.
-///
-/// **`R4c`: и ЗАПИСЬ ПОСЛЕ ЭТОГО УХОДИТ.** До задачи тест утверждал обратное («номер
-/// остаётся»), и это было правдой ровно про порт: `[ДИЗ 0x518C28..0x518C63]` у оригинала
-/// `sub_518BC0` при согласии стратегии зовёт `sub_51F590` — слот обнуляется. Тела в общем
-/// списке становится на одно меньше, и остальные номера при этом НЕ сдвигаются: слот
-/// обнуляется, а не выкидывается со сдвигом (`[ДИЗ 0x51F5C2]`).
+/// Смерть действительно выполняет `sub_582180`: импланты уничтожены, всё остальное на земле. Ожидаемое число выпавшего считается по слотам тела ДО смерти, группа за группой, а не по ответу [`crate::logic::death::die_over_hex`]: импланты лежат внутри `Group::Everything`, и «выпало == всё минус импланты» — утверждение о шипнутом инвентаре, которое проверяемый код сам истинным не сделает.
+/// И ЗАПИСЬ после этого уходит: `[ДИЗ 0x518C28..0x518C63]` — `sub_518BC0` при согласии стратегии зовёт `sub_51F590`, слот обнуляется. Тел в общем списке на одно меньше, остальные номера НЕ сдвигаются: слот обнуляется, а не выкидывается со сдвигом (`[ДИЗ 0x51F5C2]`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
     let mut scene = real_h_house();
     let before_count = scene.bodies().count();
-    // A body carrying BOTH kinds, so the two passes are told apart rather than assumed equal.
+    // Тело с ОБОИМИ видами вещей: два прохода различаются, а не предполагаются равными.
     let index = scene
         .bodies()
         .find(|(_, body)| {
@@ -411,7 +380,7 @@ fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
         "an implant must be DESTROYED, not dropped -- running the passes the other way round \
              is exactly the bug `strip_on_death`'s order exists to prevent"
     );
-    // `R4c`: склада у трупа нет не потому, что он пуст, а потому, что тела нет вовсе.
+    // Склада у трупа нет не потому, что он пуст, а потому, что тела нет вовсе.
     assert!(
         scene.try_body(index).is_none(),
         "стратегия человека отвечает 1 [ДИЗ 0x5823BB], значит запись обязана уйти"
@@ -426,8 +395,7 @@ fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
         before_count - 1,
         "из общего списка ушла ровно одна запись"
     );
-    // ...и остальные номера при этом НЕ сдвинулись: слот обнуляется, а не выкидывается со
-    // сдвигом (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4], 0]`).
+    // Остальные номера НЕ сдвинулись: слот обнуляется, а не выкидывается со сдвигом (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4], 0]`).
     assert!(
         others_before.iter().all(|&(number, ref name)| scene
             .try_body(number)
@@ -436,7 +404,7 @@ fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
         "снятие записи сдвинуло чужие номера"
     );
 
-    // Idempotent: something noticing the death a second time must not re-drop an empty body.
+    // Идемпотентность: второе замечание смерти не должно ронять вещи пустого тела снова.
     let dropped = scene.debug_world_drops().len();
     scene.retire_dead_body(index, false, None);
     assert_eq!(scene.debug_world_drops().len(), dropped);
@@ -447,20 +415,12 @@ fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
     );
 }
 
-/// **`R4b`, тест 1: смерть на настоящей карте даёт трупу дом, и в доме лежит ВСЁ, что
-/// назвала перепись читателей.**
-///
-/// Каждое поле сверяется с независимо взятым значением — с тем, что сцена отвечает про тело
-/// сама, — а не с константой. Поэтому дом, из которого убрали любое поле (или подставили в
-/// него умолчание), здесь красный: номер рисуемого тела, место и поворот проверяются против
-/// живых ответов до смерти, строка клипов — против [`GameScene::body_pools`], предмет в руке —
-/// против [`GameScene::active_prop_kind`] после смерти.
+/// Смерть на настоящей карте даёт трупу дом, и в доме лежит ВСЁ, что назвала перепись читателей. Каждое поле сверяется с независимо взятым значением — тем, что сцена отвечает про тело сама, а не с константой: дом без любого поля (или с умолчанием) здесь красный. Номер рисуемого тела, место и поворот — против живых ответов до смерти, строка клипов — против [`GameScene::body_pools`], предмет в руке — против [`GameScene::active_prop_kind`] после смерти.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_death_gives_the_corpse_a_home_carrying_every_rebuild_push() {
     let mut scene = real_h_house();
-    // Тело, которое РИСУЕТСЯ и за которым стоит вид: иначе половина полей дома законно пуста
-    // и проверка ничего не сторожит.
+    // Тело, которое РИСУЕТСЯ и за которым стоит вид: иначе половина полей дома законно пуста, и проверка ничего не сторожит.
     let index = scene
         .body_numbers()
         .find(|&number| scene.drawn_body(number).is_some() && scene.body_pools(number).is_some())
@@ -468,8 +428,7 @@ fn a_death_gives_the_corpse_a_home_carrying_every_rebuild_push() {
     let drawn_before = scene.drawn_body(index).expect("тело рисуется");
     let position_before = scene.body(index).position;
     let facing_before = scene.body(index).facing_degrees;
-    // п. 1: вид предмета в руке — последний ответ ДО смерти; после неё склад пуст,
-    // и независимого источника для сверки больше нет.
+    // Вид предмета в руке — последний ответ ДО смерти: после неё склад пуст, независимого источника для сверки нет.
     let held_before = scene.active_prop_kind(index);
     assert!(
         scene.debug_corpse_numbers().is_empty(),
@@ -490,39 +449,24 @@ fn a_death_gives_the_corpse_a_home_carrying_every_rebuild_push() {
     assert_eq!(position, position_before, "место, где труп лежит");
     assert_eq!(facing, facing_before, "поворот");
     assert!(has_pools, "строка матрицы клипов");
-    // Клип смерти выбран и записан в дом при смерти — пересборки обязаны его
-    // переиспользовать; у рисованного тела с пулами death-ячейка непуста.
+    // Клип смерти выбран и записан в дом при смерти (пересборки его переиспользуют); у рисованного тела с пулами death-ячейка непуста.
     assert!(death_clip.is_some(), "клип смерти выбран при смерти");
-    // п. 1: дом несёт и предмет в руке — захваченный ДО раздевания, в точности тот,
-    // что отвечал живой склад; вооружённого при смерти сторожит поимённо
-    // `a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild`.
+    // Дом несёт и предмет в руке — захваченный ДО раздевания, в точности тот, что отвечал живой склад; вооружённого при смерти сторожит поимённо `a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild`.
     assert_eq!(
         held_kind, held_before,
         "дом несёт вид предмета, снятый с тела ДО смерти"
     );
-    // Второе замечание той же смерти дом не удваивает: сторож «раздевается ровно один раз».
+    // Второе замечание той же смерти дом не удваивает: «раздевается ровно один раз».
     scene.retire_dead_body(index, false, None);
     assert_eq!(scene.debug_corpse_numbers(), vec![index]);
 }
 
-/// **п.1: труп, умерший с предметом в руке, доезжает до пересборки С ПРЕДМЕТОМ.**
-///
-/// ≙ оригинал: модель в руке — часть узла показа (`sub_548020`, слот 9 `GraphHuman`,
-/// читает активный предмет `sub_516A10`), и стратегия гибели её не трогает — в диапазоне
-/// `sub_582180..0x5823CE` вызова `0x548020` нет вовсе (сплошной список call-целей), так что
-/// труп остаётся С ОРУЖИЕМ. У порта пересборка есть, а склад к моменту
-/// [`Self::lay_corpse`] уже опустошен (`die_over_hex` идёт раньше), поэтому вид предмета
-/// обязан захватываться ДО раздевания и ехать из дома трупа ([`CorpseDisplay`]).
-///
-/// Тело нарочно взято с ПЕРЕКЛАДЫВАНИЕМ (быстрый доступ на предмет не из руки): у тела,
-/// вооружённого с загрузки, слепок сам держит оружие, и мутация «пушить None как раньше»
-/// видна только там, где захваченный вид отличается от слепочного.
+/// Труп, умерший с предметом в руке, доезжает до пересборки С ПРЕДМЕТОМ. Модель в руке у оригинала — часть узла показа (`sub_548020`, слот 9 `GraphHuman`, читает активный предмет `sub_516A10`), и стратегия гибели её не трогает: в диапазоне `sub_582180..0x5823CE` вызова `0x548020` нет, труп остаётся С ОРУЖИЕМ. У порта склад к моменту [`Self::lay_corpse`] уже опустошен (`die_over_hex` идёт раньше), поэтому вид предмета захватывается ДО раздевания и едет из дома ([`CorpseDisplay`]). Тело взято с ПЕРЕКЛАДЫВАНИЕМ (быстрый доступ на предмет не из руки): у вооружённого с загрузки слепок сам держит оружие, и мутация «пушить None» видна только там, где захваченный вид отличается от слепочного.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
     let mut scene = real_level("prison");
-    // Рисуемое тело с оружием в руке и другим предметом-носителем вида в рюкзаке — та же
-    // раскладка, что у `the_prop_in_the_hand_follows_the_active_item`.
+    // Рисуемое тело с оружием в руке и другим предметом-носителем вида в рюкзаке — раскладка `the_prop_in_the_hand_follows_the_active_item`.
     let (index, _hands_kind, other_slot, other_kind) = scene
         .body_numbers()
         .find_map(|number| {
@@ -534,8 +478,7 @@ fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
         })
         .expect("prison ставит рисуемое тело с оружием в руке и другим предметом в рюкзаке");
     let drawn = scene.drawn_body(index).expect("тело рисуется");
-    // «Взяли в руку» другой предмет — тем же чтением активного предмета (`sub_516A10`),
-    // каким модель в руке выбирает `sub_548020`.
+    // «Взяли в руку» другой предмет — тем же чтением активного предмета (`sub_516A10`), каким модель в руке выбирает `sub_548020`.
     scene.body_mut(index).fast_access = true;
     scene.body_mut(index).fast_access_slot = Some(other_slot);
     assert_eq!(
@@ -546,8 +489,7 @@ fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
 
     scene.retire_dead_body(index, false, None);
 
-    // В доме лежит захваченный ДО раздевания вид — склад к моменту смерти уже пуст, и
-    // вычислить его после было бы нечем.
+    // В доме захваченный ДО раздевания вид: склад к смерти пуст, вычислить его после было бы нечем.
     let laid = scene.debug_corpse_display(index);
     assert_eq!(laid.len(), 1, "ровно один труп");
     assert_eq!(
@@ -555,8 +497,7 @@ fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
         Some(other_kind),
         "дом несёт предмет, который был в руке при смерти"
     );
-    // И пуш пересборки обязан нести ЕГО, а не «пусто»: модель в руке трупа остаётся с
-    // предметом и у оригинала.
+    // Пуш пересборки обязан нести ЕГО, а не «пусто»: модель в руке трупа остаётся с предметом и у оригинала.
     let push = scene
         .all_body_held_kinds()
         .into_iter()
@@ -569,11 +510,7 @@ fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
     );
 }
 
-/// **`R4b`, тест 3: судьба «ни трупа, ни показа» дома НЕ получает.**
-///
-/// `[ДИЗ 0x582399..0x5823B9]` при взведённом `0x200000` смерть зовёт `sub_546430`, то есть
-/// освобождает место в складе сцены; узла показа не остаётся, и класть в дом нечего. Вещи при
-/// этом всё равно падают — соседний тест это и держит.
+/// Судьба «ни трупа, ни показа» дома НЕ получает: `[ДИЗ 0x582399..0x5823B9]` при взведённом `0x200000` смерть зовёт `sub_546430`, то есть освобождает место в складе сцены; узла показа не остаётся, класть в дом нечего. Вещи всё равно падают — держит соседний тест.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_torn_apart_body_gets_no_home_at_all() {
@@ -585,8 +522,7 @@ fn a_torn_apart_body_gets_no_home_at_all() {
 
     scene.retire_dead_body(index, true, None);
 
-    // `R4c`: запись ушла в обеих судьбах — бит `0x200000` решает судьбу УЗЛА ПОКАЗА, а не
-    // записи (`[ДИЗ 0x582399..0x5823B9]` внутри стратегии, `[ДИЗ 0x518C28]` снаружи неё).
+    // Запись ушла в обеих судьбах: бит `0x200000` решает судьбу УЗЛА ПОКАЗА, а не записи (`[ДИЗ 0x582399..0x5823B9]` внутри стратегии, `[ДИЗ 0x518C28]` снаружи).
     assert!(scene.try_body(index).is_none());
     assert!(
         scene.debug_corpse_numbers().is_empty(),
@@ -598,21 +534,12 @@ fn a_torn_apart_body_gets_no_home_at_all() {
     );
 }
 
-/// Живой баг «дроны после уничтожения остаются на карте»: реестр чист (`R4c`), а ФИГУРКА
-/// остаётся — её вечно кормит дом трупов.
-///
-/// ≙ оригинал: `VehicleDeathStrategy` (`sub_5824F0`) после экипажа зовёт `sub_546430` — «тело
-/// исчезает полностью, останков НЕТ»; труп-останок оставляет только человеческая стратегия
-/// `sub_582180` (см. доку [`Self::lay_corpse`]). Порт же клал технику в дом с
-/// `orphaned = true`, и [`Self::orphaned_corpses`] везла её фигуру в каждый пуш пересборки.
-///
-/// После фикса у погибшей техники не остаётся НИ дома, НИ инстанса в плотном списке.
+/// «Дроны после уничтожения остаются на карте»: реестр чист, а ФИГУРКА остаётся — её вечно кормит дом трупов. Оригинал: `VehicleDeathStrategy` (`sub_5824F0`) после экипажа зовёт `sub_546430` — «тело исчезает полностью, останков НЕТ»; труп-останок оставляет только человеческая стратегия `sub_582180` ([`Self::lay_corpse`]). Порт клал технику в дом с `orphaned = true`, и [`Self::orphaned_corpses`] везла её фигуру в каждый пуш пересборки. У погибшей техники нет НИ дома, НИ инстанса в плотном списке.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_drone_gets_no_home_and_no_figure() {
     let mut scene = real_h_house();
-    // Техника h_house — patrol_drone/cyber_spider; отбираем по стратегии гибели, а не по
-    // имени: механизм, под который пишет тест, сидит на поле записи (`Body::death_strategy`).
+    // Техника h_house — patrol_drone/cyber_spider; отбор по стратегии гибели, а не по имени: механизм, под который пишет тест, сидит на поле записи (`Body::death_strategy`).
     let index = scene
         .body_numbers()
         .find(|&number| {
@@ -623,22 +550,20 @@ fn a_dead_drone_gets_no_home_and_no_figure() {
         .expect("h_house ships patrol_drone/cyber_spider rows");
     let drawn = scene.drawn_body(index).expect("дрон рисуется");
     let position = scene.body(index).position;
-    // Взрыв смерти техники (`tech.txt` `death_damage`/`death_radius`) не должен задеть
-    // соседей: остальных отводим за сцену — тот же приём, что у прочих смертей.
+    // Взрыв смерти техники (`tech.txt` `death_damage`/`death_radius`) не должен задеть соседей: остальных отводим за сцену, как у прочих смертей.
     clear_the_stage(&mut scene, &[index]);
     let figures_before = scene.prepared.characters.len();
 
     scene.debug_kill_body(index, None);
 
-    // (а) реестр чист — это и сегодня так (`R4c`): стратегия отвечает 1 [ДИЗ 0x5826AB].
+    // (а) реестр чист: стратегия отвечает 1 [ДИЗ 0x5826AB].
     assert!(scene.try_body(index).is_none());
-    // (б) дома трупов у техники НЕТ — сегодня красное: дом заполнен, и рендер вечно ест.
+    // (б) дома трупов у техники НЕТ.
     assert!(
         !scene.debug_corpse_numbers().contains(&index),
         "техника (sub_5824F0 -> sub_546430) дома трупов не получает"
     );
-    // (в) и ФИГУРЫ нет: слот показа освобождён, инстанс вынут из плотного списка, и ни один
-    // пуш пересборки на место дрона ничего не ставит.
+    // (в) и ФИГУРЫ нет: слот показа освобождён, инстанс вынут из плотного списка, ни один пуш пересборки на место дрона ничего не ставит.
     assert_eq!(
         scene.prepared.characters.len(),
         figures_before - 1,
@@ -653,12 +578,7 @@ fn a_dead_drone_gets_no_home_and_no_figure() {
     );
 }
 
-/// **`R4b`: сдвиг плотного списка рисуемых тел доходит и до трупа.**
-///
-/// Номер рисуемого тела указывает в `PreparedLevel::characters`, а тот плотный: `disappear`
-/// вынимает из него элемент СО СДВИГОМ ([`GameScene::undraw_bodies`]). Без петли по дому труп
-/// после каждого исчезновения получал бы чужой трансформ — а `_bus_turn.act` делает
-/// `disappear` каждый ход.
+/// Сдвиг плотного списка рисуемых тел доходит и до трупа: номер рисуемого тела указывает в плотный `PreparedLevel::characters`, `disappear` вынимает из него элемент СО СДВИГОМ ([`GameScene::undraw_bodies`]). Без петли по дому труп после каждого исчезновения получал бы чужой трансформ, а `_bus_turn.act` делает `disappear` каждый ход.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_corpses_drawn_index_follows_the_shift_of_the_dense_list() {
@@ -681,8 +601,7 @@ fn a_corpses_drawn_index_follows_the_shift_of_the_dense_list() {
     else {
         return;
     };
-    // `R4c`: сдвиг считается по СПИСКУ, снятому до смерти, а не по записи трупа — записи
-    // после смерти нет вовсе, и без дома пересчитать её было бы негде.
+    // Сдвиг считается по СПИСКУ, снятому до смерти, а не по записи трупа: записи после смерти нет, и без дома пересчитать её негде.
     let vanishing_below = drawn_bodies
         .iter()
         .filter(|&&(number, drawn)| {
@@ -714,12 +633,7 @@ fn a_corpses_drawn_index_follows_the_shift_of_the_dense_list() {
     );
 }
 
-/// F7, the branch: the tear-apart bit changes the BODY's fate and nothing about the loot.
-///
-/// This is the assertion that pins the disassembled ORDER of `sub_582180` (both inventory
-/// passes, then `if (bit) sub_546430`) against `logic::death`'s own module doc, which claims a
-/// torn-apart body "leaves neither a corpse nor anything on the ground". The drops happen
-/// first, so they survive the branch.
+/// Бит разрыва меняет судьбу ТЕЛА и ничего не меняет в добыче. Это утверждение закрепляет дизассемблированный ПОРЯДОК `sub_582180` (оба прохода по складу, затем `if (bit) sub_546430`) против дока `logic::death`, где сказано, что разорванное тело «не оставляет ни трупа, ни чего-либо на земле»: выпадение идёт первым и переживает ветку.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes() {
@@ -737,9 +651,7 @@ fn a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes() {
 
     scene.retire_dead_body(index, true, None);
 
-    // `R4c`: судьбу больше не спрашивают у записи — записи нет. Видно её по следствию:
-    // разорванное тело дома не получает (`sub_546430` вместо позы №3), а вещи всё равно на
-    // земле, потому что оба обхода склада стоят ДО развилки по биту.
+    // Судьбу больше не спрашивают у записи — записи нет; видно её по следствию: разорванное тело дома не получает (`sub_546430` вместо позы №3), а вещи всё равно на земле, потому что оба обхода склада стоят ДО развилки по биту.
     assert!(
         scene.try_body(index).is_none(),
         "стратегия человека отвечает 1 -- запись обязана уйти [ДИЗ 0x5823BB]"
@@ -755,12 +667,7 @@ fn a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes() {
     );
 }
 
-/// **(переписано новой разведкой диза): дроп на гексе НЕ даёт курсор `Use`.**
-/// `ScatteredItem` (`[ДИЗ 0x40F350]`) — только визуал: в реестре имён его нет, и
-/// курсорная половина теста `UseCursorMgr` (`sub_567540`, ветка `sub_522080`)
-/// возвращается раньше записи картинки. Курсор над дропом — обычный `Move`.
-/// Красный до правки: прежний фикc KDR-117 отвечал `CursorTarget::Named` (= `Use`)
-/// на гекс с дропом.
+/// Дроп на гексе НЕ даёт курсор `Use`: `ScatteredItem` (`[ДИЗ 0x40F350]`) — только визуал, в реестре имён его нет, курсорная половина `UseCursorMgr` (`sub_567540`, ветка `sub_522080`) возвращается раньше записи картинки. Курсор над дропом — обычный `Move`. Прежнее исправление отвечало `CursorTarget::Named` (= `Use`) на гекс с дропом.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_drop_on_a_hex_reads_as_plain_ground() {
@@ -787,13 +694,7 @@ fn a_drop_on_a_hex_reads_as_plain_ground() {
     assert!(scene.debug_world_drops().get(entry).is_some());
 }
 
-/// **Курсорная половина: над трупом порт обязан предлагать `Use`.**
-/// У оригинала труп — сущность под лучом (запись стёрта `sub_51F590`, узел
-/// показа остаётся), и цепь отвечает за чужую сущность `side_manager(Other)` =
-/// `Use` (`0x573570`), картинка `CanUse`. Красная половина «луч ДОЛЖЕН попадать
-/// в труп» здесь не мерится (пиннинг его заменяет) — её гоняет харнесс-клик
-/// `click world` по настоящему пикингу; до правки трупа не было ни в луче, ни в
-/// цепи вовсе.
+/// Курсорная половина: над трупом порт обязан предлагать `Use`. У оригинала труп — сущность под лучом (запись стёрта `sub_51F590`, узел показа остаётся), и цепь отвечает за чужую сущность `side_manager(Other)` = `Use` (`0x573570`), картинка `CanUse`. Половина «луч ДОЛЖЕН попадать в труп» здесь не мерится (пиннинг заменяет) — её гоняет харнесс-клик `click world` по настоящему пикингу; раньше трупа не было ни в луче, ни в цепи вовсе.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_corpse_offers_the_use_cursor() {
@@ -822,10 +723,7 @@ fn a_corpse_offers_the_use_cursor() {
     );
 }
 
-/// **Клик по ДАЛЁКОМУ трупу — боец идёт сам, полка открывается по
-/// прибытии** (слот 1 `EntityUseManager` `sub_5683A0` → `MakeMoveActivity 0x8FBB`,
-/// слот 6 по завершении `MoveActivity`). Красный до правки: клик по трупу не
-/// строил ни ходьбы, ни отложенного открытия.
+/// Клик по ДАЛЁКОМУ трупу: боец идёт сам, полка открывается по прибытии (слот 1 `EntityUseManager` `sub_5683A0` → `MakeMoveActivity 0x8FBB`, слот 6 по завершении `MoveActivity`); раньше клик по трупу не строил ни ходьбы, ни отложенного открытия.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_far_corpse_is_walked_up_to_before_its_shelf_opens() {
@@ -837,8 +735,7 @@ fn a_far_corpse_is_walked_up_to_before_its_shelf_opens() {
     scene.body_mut(hacker).current_mp = Some(10_000);
     let (victim, victim_hex) = a_dead_victim_with_money_beside(&mut scene, 2652);
 
-    // Боец -- далеко от трупа, но достижимо волной (от открытой 2652, не от
-    // «киоска»).
+    // Боец далеко от трупа, но достижим волной (от открытой 2652, не от «киоска»).
     let far_hex = a_far_reachable_hex(&scene, 2652);
     assert!(scene.debug_teleport_body(hacker, far_hex));
     scene.debug_select(hacker);
@@ -860,10 +757,7 @@ fn a_far_corpse_is_walked_up_to_before_its_shelf_opens() {
         crate::logic::cursor_manager::CursorManager::Use,
         "Use-курсор над трупом -- с ЛЮБОГО расстояния (sub_561280 гейтит клик, не курсор)"
     );
-    // ⚠️ Смерти теперь доходят до ленты (`lgc_death`), а прокачка хода
-    // на china_town приносит посторонние смерти («Штурмовик: Смерть.»). Смысл проверки —
-    // «клик НЕ открывает полку немедленно, ничего не пишет о ней», поэтому сравниваем
-    // ОКНО ленты после клика, а не пустоту всей накопленной истории.
+    // Смерти теперь доходят до ленты (`lgc_death`), а прокачка хода на china_town приносит посторонние смерти («Штурмовик: Смерть.»). Смысл проверки — «клик НЕ открывает полку немедленно, ничего не пишет о ней», поэтому сравнивается ОКНО ленты после клика, а не пустота всей накопленной истории.
     let messages_before_click = scene.debug_messages().len();
     scene.debug_tactical_click();
 
@@ -904,24 +798,14 @@ fn a_far_corpse_is_walked_up_to_before_its_shelf_opens() {
     );
 }
 
-/// **КРАСНЫЙ до правки: смерть ПОСРЕДИ ХОДЬБЫ кладёт труп и лут туда, куда
-/// ходок дошёл** (`[ДИЗ 0x582210..0x58229E]`: непассажира смерть не переносит, лут --
-/// `sub_546900` от ПОЗИЦИИ УЗЛА; `0x58236F`). Порт гасил ходьбу без финализации --
-/// труп и лут уезжали на протухшую позицию/гекс старта маршрута, и на многоуровневой
-/// карте труп оказывался под приподнятой плитой соседнего уровня (скриншот владельца).
-///
-/// ⛔ Ходок — НЕ техника: `VehicleDeathStrategy` (`sub_5824F0` → `sub_546430`) дома трупов
-/// не получает вовсе (`sub_546430` освобождает слот показа, останков НЕТ), и мерить
-/// «позицию трупа в доме» на дроне нечем. Первым телом с маршрутом на `h_house` шёл
-/// `patrol_drone` — теперь отбор берёт тело, оставляющее труп-останок.
+/// Смерть ПОСРЕДИ ХОДЬБЫ кладёт труп и лут туда, куда ходок дошёл (`[ДИЗ 0x582210..0x58229E]`: непассажира смерть не переносит, лут — `sub_546900` от ПОЗИЦИИ УЗЛА; `0x58236F`). Порт гасил ходьбу без финализации: труп и лут уезжали на протухшую позицию/гекс старта маршрута, и на многоуровневой карте труп оказывался под приподнятой плитой соседнего уровня. Ходок — НЕ техника: `VehicleDeathStrategy` (`sub_5824F0` → `sub_546430`) дома трупов не получает вовсе (`sub_546430` освобождает слот показа, останков НЕТ), и «позицию трупа в доме» на дроне мерить нечем; поэтому отбор берёт тело, оставляющее труп-останок (первым телом с маршрутом на `h_house` шёл `patrol_drone`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
     let mut scene = real_level("h_house");
     scene.debug_set_frame_size(1280, 720);
     scene.set_possess_any(true);
-    // Ходок с маршрутом и скоростью -- тот же отбор, что у rebuild-проверок ходьбы, плюс
-    // стратегия гибели, оставляющая труп (не-техника).
+    // Ходок с маршрутом и скоростью — тот же отбор, что у rebuild-проверок ходьбы, плюс стратегия гибели, оставляющая труп (не-техника).
     let (walker, start_hex) = scene
         .bodies()
         .filter(|&(index, _)| {
@@ -940,8 +824,7 @@ fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
         "ключ выдан ходоку"
     );
 
-    // Самая далёкая достижимая клетка -- маршрут на много гексов, смерть заведомо не
-    // «на старте».
+    // Самая далёкая достижимая клетка: маршрут на много гексов, смерть заведомо не «на старте».
     let sealed = scene.debug_sealed_grid().expect("grid").clone();
     let field = crate::logic::path::PassField::compute(&sealed, start_hex, |_| None);
     let target_hex = (0..sealed.hexes.len())
@@ -953,9 +836,7 @@ fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
     scene.debug_start_move();
     assert!(scene.debug_active_walk_position().is_some(), "ходьба пошла");
 
-    // Несколько тактов ходьбы: ходок заведомо ушёл от старта. Два часа секунд -- с
-    // запасом на стартовый разворот (Progress::Turning) и медленную походку 3.3 u/s:
-    // 2 с дают ~6.6 единиц, несколько гексов.
+    // Несколько тактов ходьбы: ходок заведомо ушёл от старта. Два часа секунд (60 тактов ≈ 2 с) с запасом на стартовый разворот (Progress::Turning) и медленную походку 3.3 u/s: ~6.6 единиц, несколько гексов.
     for _ in 0..60 {
         scene.debug_advance_movement(std::time::Duration::from_millis(33));
     }
@@ -967,7 +848,7 @@ fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
     let start_hex = scene.body(walker).hex;
     scene.debug_kill_body(walker, None);
 
-    // Труп -- на ФАКТИЧЕСКОЙ точке сплайна, а не на протухшей стартовой.
+    // Труп — на ФАКТИЧЕСКОЙ точке сплайна, а не на протухшей стартовой.
     let corpses = scene.debug_corpse_display(walker);
     assert!(
         !corpses.is_empty(),
@@ -978,9 +859,7 @@ fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
         "труп стоит там, куда довела ходьба (узел показа смерть не переносит)"
     );
 
-    // Гекс трупа -- гекс фактического места смерти, и лут рассыпан вокруг ЕГО центра
-    // (`sub_546900` по позиции узла -> `sub_40E9F0`): каждая запись лежит в своём гексе
-    // смерти (разброс ±0.45 меньше радиуса гекса 0.5, соседний гекс недостижим).
+    // Гекс трупа — гекс фактического места смерти, и лут рассыпан вокруг ЕГО центра (`sub_546900` по позиции узла → `sub_40E9F0`): каждая запись лежит в своём гексе смерти (разброс ±0.45 меньше радиуса гекса 0.5, соседний гекс недостижим).
     let death_hex = scene
         .debug_grid()
         .expect("grid")
