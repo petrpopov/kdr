@@ -32,14 +32,14 @@ pub mod credits;
 pub mod cursor;
 pub mod cursor_manager;
 pub mod cursors;
-pub mod destroyed_memory;
-pub mod door_memory;
-pub mod doors;
+mod world;
+pub use world::{
+    destroyed_memory, door_memory, doors, grid, hex, objects, pick, transitions, vision,
+    world_trace,
+};
 pub mod experience;
 pub mod flags;
-pub mod grid;
 pub mod handbook;
-pub mod hex;
 pub mod hidden_movement;
 pub mod hidden_movement_screen;
 pub mod hotline;
@@ -52,11 +52,9 @@ pub mod levelup;
 pub mod logic_sounds;
 pub mod movies;
 pub mod music;
-pub mod objects;
 pub mod observers;
 pub mod options;
 pub mod people;
-pub mod pick;
 pub mod placement;
 pub mod pol;
 pub mod random_phrases;
@@ -71,12 +69,9 @@ pub mod spawn;
 pub mod spawn_runtime;
 pub mod squad;
 pub mod tips;
-pub mod transitions;
 pub mod turn;
 pub mod turn_ring;
 pub mod unit_inv;
-pub mod vision;
-pub mod world_trace;
 
 /// Совместимые пути: таблицы и словари переехали в слой `data`.
 pub use crate::data::{locale, locale2, str_res, table, tables};

@@ -1,0 +1,11 @@
+//! Мир: сетка, гексы, двери, объекты, видимость, переходы.
+pub mod destroyed_memory;
+pub mod door_memory;
+pub mod doors;
+pub mod grid;
+pub mod hex;
+pub mod objects;
+pub mod pick;
+pub mod transitions;
+pub mod vision;
+pub mod world_trace;
