@@ -34,7 +34,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from portmap_gen import REPO, logic_reachability   # noqa: E402
+from portmap_gen import REPO, logic_label, logic_reachability   # noqa: E402
 
 WAIVERS = "crates/kdgame/oracle/UNWIRED_WAIVERS.md"
 STALE_DAYS = 90
@@ -43,9 +43,8 @@ _ROW = re.compile(r"^\|\s*`?(?P<mod>[\w]+)`?\s*\|\s*(?P<date>\d{4}-\d{2}-\d{2})\
 
 
 def _label(repo, crate, mod):
-    """`logic/foo.rs` or `logic/foo/` -- a module may be a file or a directory."""
-    d = os.path.join(repo, "crates", crate, "src", "logic", mod)
-    return f"logic/{mod}/" if os.path.isdir(d) else f"logic/{mod}.rs"
+    """`logic/foo.rs` or `logic/foo/` -- a module may be a file, a directory or sit in a group."""
+    return logic_label(repo, crate, mod)
 
 
 def read_waivers(path):

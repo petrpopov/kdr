@@ -237,7 +237,7 @@ def main():
         # lived here listed only top-level `foo.rs` files, so splitting a module into a
         # directory silently dropped its call sites and made its callees look unwired.
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from portmap_gen import logic_reachability
+        from portmap_gen import logic_label, logic_reachability
         _reachable, unwired = logic_reachability(repo, "kdgame")
     with open(os.path.join(out, "unwired_modules.tsv"), "w", encoding="utf-8") as fh:
         fh.write("logic_module\tlines\n")
@@ -346,7 +346,7 @@ def main():
         fh.write(f"- **{len(unwired)}** of the `logic/` modules are named by no "
                  "non-test file outside themselves.\n\n")
         for m, n in sorted(unwired, key=lambda r: -r[1]):
-            fh.write(f"- `logic/{m}.rs` ({n} lines)\n")
+            fh.write(f"- `{logic_label(repo, 'kdgame', m)}` ({n} lines)\n")
         fh.write("\nThis is the gap class the 2026-08-08 audit found seven times over: "
                  "arithmetic recovered from the original, oracle-proven, unit-tested — "
                  "and called by nobody, so the game never runs it and no green gate "

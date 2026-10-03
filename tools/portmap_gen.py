@@ -185,10 +185,43 @@ def prod_text(path):
     return strip_comments(body)
 
 
+def is_group_dir(path):
+    """`logic/<group>/`: каталог, чей `mod.rs` состоит только из `pub mod x;` (и комментариев).
+
+    Группа -- чисто организационный каталог (Stage 5 B): модули в ней остаются доступны по
+    плоскому пути `logic::<лист>` (`mod group; pub use group::{leaf, ...};` в `logic/mod.rs`),
+    поэтому для реестра группа прозрачна: её не видно ни в `ours`, ни в достижимости.
+    """
+    mod_rs = os.path.join(path, "mod.rs")
+    if not os.path.isfile(mod_rs):
+        return False
+    with open(mod_rs, encoding="utf-8", errors="replace") as fh:
+        lines = [l.strip() for l in fh]
+    code = [l for l in lines if l and not l.startswith("//")]
+    return bool(code) and all(re.fullmatch(r"(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*;", l)
+                              for l in code)
+
+
+def logic_label(repo, crate, mod):
+    """Путь модуля `logic/` для сообщений: `logic/foo.rs` или `logic/foo/` (с группой, если есть)."""
+    logic_dir = os.path.join(repo, "crates", crate, "src", "logic")
+    for dirpath, dirnames, filenames in os.walk(logic_dir):
+        rel = os.path.relpath(dirpath, repo)
+        if os.path.basename(dirpath) == mod and "mod.rs" in filenames:
+            return rel + "/"
+        if mod + ".rs" in filenames:
+            return os.path.join(rel, mod + ".rs")
+        dirnames[:] = [d for d in dirnames if d == mod or is_group_dir(os.path.join(dirpath, d))]
+    return f"logic/{mod}.rs"
+
+
 def module_path(repo, path, src_root):
     rel = os.path.relpath(path, src_root)
     rel = rel[:-3]                                   # drop ".rs"
     parts = [p for p in rel.split(os.sep) if p not in ("mod", "lib")]
+    # `logic/<группа>/<лист>` -> `logic::<лист>`: группа прозрачна (is_group_dir)
+    if len(parts) > 2 and parts[0] == "logic" and is_group_dir(os.path.join(src_root, "logic", parts[1])):
+        parts = [parts[0]] + parts[2:]
     return "::".join(parts) if parts else "crate"
 
 
@@ -214,14 +247,23 @@ def logic_reachability(repo=REPO, crate="kdgame"):
     # would not say so. Found by the agent that wrote `logic/pol/`, not by the
     # gate itself, which is the same blind spot the 2026-08-08 audit was about.
     mods, mod_files = [], {}
-    for entry in sorted(os.listdir(logic_dir)):
-        full = os.path.join(logic_dir, entry)
-        if entry.endswith(".rs") and entry != "mod.rs":
-            mods.append(entry[:-3])
-            mod_files[entry[:-3]] = [full]
-        elif os.path.isdir(full) and os.path.exists(os.path.join(full, "mod.rs")):
-            mods.append(entry)
-            mod_files[entry] = sorted(rust_files(full))
+
+    def collect(directory):
+        # Каталог-группа (`mod.rs` только из `pub mod x;`) прозрачен: его модули -- модули `logic/`.
+        for entry in sorted(os.listdir(directory)):
+            full = os.path.join(directory, entry)
+            if entry.endswith(".rs") and entry != "mod.rs":
+                mods.append(entry[:-3])
+                mod_files[entry[:-3]] = [full]
+            elif os.path.isdir(full) and os.path.exists(os.path.join(full, "mod.rs")):
+                if is_group_dir(full):
+                    collect(full)
+                else:
+                    mods.append(entry)
+                    mod_files[entry] = sorted(rust_files(full))
+
+    collect(logic_dir)
+    mods.sort()
     rx = {m: re.compile(r"\b(?:logic::|super::)?" + re.escape(m) + r"::")
           for m in mods}
     # every file under logic/ belongs to exactly one module: a top-level file to
@@ -236,7 +278,9 @@ def logic_reachability(repo=REPO, crate="kdgame"):
         if m is not None:
             bodies[m] = bodies.get(m, "") + "\n" + body
             continue
-        if rel.endswith("/logic/mod.rs"):
+        if rel.endswith("/logic/mod.rs") or (
+                "/logic/" in rel and os.path.basename(path) == "mod.rs"
+                and is_group_dir(os.path.dirname(path))):
             continue          # `pub mod x;` is a declaration, not a call site
         for name in mods:
             if rx[name].search(body):
