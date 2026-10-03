@@ -1,8 +1,6 @@
-//! Exact reader for the outer recursive `.mllev` archive.
+//! Точный читатель внешнего рекурсивного архива `.mllev`.
 //!
-//! `root/general/shared/mesh/<n>` holds reusable asset repositories.  Rendered static geometry
-//! instead comes from the declared `root/transient/floors/*/basis/mesh` payloads; neither class
-//! of repository is discovered by scanning the enclosing level file for a magic tag.
+//! `root/general/shared/mesh/<n>` хранит переиспользуемые репозитории ассетов. Рисуемая статичная геометрия вместо этого приходит из объявленных нагрузок `root/transient/floors/*/basis/mesh`; ни один из классов репозиториев не обнаруживается сканированием охватывающего файла уровня на магический тег.
 
 use super::basis::BasisGeometry;
 use super::lightmap::LightmapAtlas;
@@ -28,98 +26,78 @@ use self::helpers::*;
 use self::parser::*;
 pub use self::placements::*;
 
-/// (сток ВЗ): обе версии внешнего архива, которые несёт стоковая поставка.
-/// 1.0 — пять карт КДР-эры (`c_road44`, `pd_5floor*`); 1.1 — двенадцать карт ВЗ:ПИ
-/// (`academy`, `metro`, …). Разбор probe'а `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`:
-/// фрейминг (имя-CStr, kind, payload, count — рекурсивно) у обеих версий ИДЕНТИЧЕН
-/// (оба представителя проходятся ровно до EOF), внутренний формат `general/basis`
-/// тоже; единственное ФОРМАТНОЕ различие — 1.1 не пишет `root/transient` вовсе.
+/// Обе версии внешнего архива, которые несёт стоковая поставка. 1.0 — пять карт эры КДР (`c_road44`, `pd_5floor*`); 1.1 — двенадцать карт ВЗ:ПИ (`academy`, `metro`, …). Разбор показал: фрейминг (имя-CStr, kind, payload, count — рекурсивно) у обеих версий ИДЕНТИЧЕН (оба представителя проходятся ровно до EOF), внутренний формат `general/basis` тоже; единственное ФОРМАТНОЕ различие — 1.1 не пишет `root/transient` вовсе.
 const ARCHIVE_VERSIONS: [(u32, u32); 2] = [(1, 0), (1, 1)];
 
 const MAX_DEPTH: usize = 256;
 
-/// Corpus maximum is 788 archive nodes/map; 8192 leaves more than tenfold headroom.
+/// Максимум в корпусе — 788 узлов архива на карту; 8192 даёт запас больше чем в десять раз.
 const MAX_ENTRIES: usize = 8_192;
 
-/// Names in shipped maps are short; 4 KiB allows modded names without unbounded allocations.
+/// Имена в поставочных картах коротки; 4 КиБ допускают модифицированные имена без неограниченных аллокаций.
 const MAX_NAME_BYTES: usize = 4 * 1024;
 
-/// Sum of display paths across all SectionRecords; 8 MiB is far above the shipped corpus.
+/// Сумма отображаемых путей по всем SectionRecords; 8 МиБ намного выше поставочного корпуса.
 const MAX_TOTAL_PATH_BYTES: usize = 8 * 1024 * 1024;
 
 const MIN_ENTRY_BYTES: usize = 13; // empty name + kind + payload_size + child_count
 const MAX_OBJECT_PROPERTIES: usize = 4 * 1024;
 
-/// The archive leaf holding the level's primary render geometry (load step 7, `sub_418890`).
+/// Лист архива с основной геометрией рендера уровня (шаг загрузки 7, `sub_418890`).
 const BASIS_PATH: &str = "root/general/basis/dat";
 
-/// The archive leaf holding the baked lightmap atlas (load step 14, `sub_41E040`).
+/// Лист архива с запечённым атласом лайтмапа (шаг загрузки 14, `sub_41E040`).
 const LIGHTMAP_PATH: &str = "root/general/lightmap/dat";
 
-/// The smallest trailing record that can hold the static prefix: `u32` mesh index, a 4x4 matrix,
-/// and the 44 bytes that follow it in the narrowest shipped form. See [`ObjectPlacement`] for the
-/// corpus measurement behind treating this as a MINIMUM rather than an exact size.
+/// Наименьшая хвостовая запись, способная вместить статичный префикс: индекс меша `u32`, матрица 4×4 и 44 байта за ней в самой узкой поставочной форме. Корпусный замер, по которому это МИНИМУМ, а не точный размер, — в доке [`ObjectPlacement`].
 const STATIC_OBJECT_MIN_REMAINDER_BYTES: usize = 112;
 
-/// A parsed named entry, including generic/deferred sections that M2 intentionally does not activate.
+/// Разобранная именованная запись, включая общие/отложенные секции, которые порт намеренно не активирует.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionRecord {
-    /// Lossy display path, rooted at `root`; use `name_bytes` for exact identity.
+    /// Отображаемый путь с потерями, с корнем `root`; для точной идентичности — `name_bytes`.
     pub path: String,
-    /// Exact raw C-string bytes for this entry name (without its NUL terminator).
+    /// Точные сырые байты C-строки имени записи (без завершающего NUL).
     pub name_bytes: Vec<u8>,
-    /// The outer archive version inherited by the entry.
+    /// Версия внешнего архива, унаследованная записью.
     pub version: (u32, u32),
-    /// Declared direct-child count.
+    /// Заявленное число прямых детей.
     pub count: u32,
-    /// Full entry byte range, including its recursively framed children.
+    /// Полный байтовый диапазон записи, включая её рекурсивно обрамлённых детей.
     pub range: Range<usize>,
 }
 
-/// A fully framed `.mllev` document.
+/// Полностью обрамлённый документ `.mllev`.
 #[derive(Debug)]
 pub struct LevelDocument {
-    /// Reusable mesh repositories from `root/general/shared/mesh/<n>`.  M2 retains these for
-    /// future object instancing but deliberately does not render them as level geometry.
+    /// Переиспользуемые репозитории мешей из `root/general/shared/mesh/<n>`. Порт их удерживает для будущего инстансинга объектов, но намеренно не рисует как геометрию уровня.
     pub shared_meshes: Vec<Mesh>,
-    /// Static world geometry from `root/transient/floors/*/basis/mesh`, in archive floor order.
+    /// Статичная мировая геометрия из `root/transient/floors/*/basis/mesh` в порядке этажей архива.
     pub static_meshes: Vec<Mesh>,
-    /// Safe static object instances from `root/general/floors/*/object/*`.
+    /// Безопасные экземпляры статичных объектов из `root/general/floors/*/object/*`.
     pub object_placements: Vec<ObjectPlacement>,
-    /// Effect instances from `root/general/floors/*/effect/*`, in archive order.
+    /// Экземпляры эффектов из `root/general/floors/*/effect/*` в порядке архива.
     pub effect_placements: Vec<EffectPlacement>,
-    /// One entry per `general/floors/*/effect/*` record this port could not read, holding its
-    /// trailing byte count. Reported in the load summary for the same reason
-    /// [`Self::deferred_object_placements`] is: an effect that silently vanishes is light the
-    /// original draws and this port does not.
+    /// По записи на каждую запись `general/floors/*/effect/*`, которую порт прочитать не смог, с числом хвостовых байт. Попадает в сводку загрузки по той же причине, что [`Self::deferred_object_placements`]: бесследно пропавший эффект — свет, который оригинал рисует, а порт нет.
     pub deferred_effect_placements: Vec<usize>,
     /// Источники звука `root/general/floors/*/sound/*`, в порядке архива — вектор уровня `+0x8E0`.
     pub sound_placements: Vec<SoundPlacement>,
-    /// По записи на каждый узел `sound`, который порт прочитать не смог, с числом хвостовых байт.
-    /// Считаются, а не выбрасываются молча, по той же причине, что и
-    /// [`Self::deferred_effect_placements`]: пропавший источник — это тишина там, где у оригинала
-    /// звук.
+    /// По записи на каждый узел `sound`, который порт прочитать не смог, с числом хвостовых байт. Считаются, а не выбрасываются молча, по той же причине, что и [`Self::deferred_effect_placements`]: пропавший источник — это тишина там, где у оригинала звук.
     pub deferred_sound_placements: Vec<usize>,
-    /// The trailing-record size of every `general/floors/*/object/*` entry too short to hold the
-    /// static prefix, one entry per skipped placement. Empty on all 32 shipped maps.
+    /// Размер хвостовой записи каждого `general/floors/*/object/*`, слишком короткой для статичного префикса, по записи на пропущенное размещение. Пусто на всех 32 поставочных картах.
     ///
-    /// Kept because a skipped placement is geometry the original draws and this port does not, and
-    /// that gap used to be invisible: the count is reported in the level load summary rather than
-    /// discarded, so a modded or future map that trips it says so instead of quietly rendering
-    /// less. See [`ObjectPlacement`] for what the old exact-size rule cost.
+    /// Сохраняется, потому что пропущенное размещение — геометрия, которую оригинал рисует, а порт нет, и этот разрыв раньше был невидим: счёт попадает в сводку загрузки уровня, а не отбрасывается, так что модифицированная или будущая карта, которая на это наткнётся, скажет об этом, а не молча нарисует меньше. Во что обошлось прежнее правило точного размера — в доке [`ObjectPlacement`].
     pub deferred_object_placements: Vec<usize>,
-    /// The level's primary render geometry from `root/general/basis/dat` — the only stream that
-    /// carries a second (lightmap) UV set.  `None` when the map declares no such leaf.
+    /// Основная геометрия рендера уровня из `root/general/basis/dat` — единственный поток, несущий второй (лайтмап) набор UV. `None`, когда карта такого листа не объявляет.
     pub basis: Option<BasisGeometry>,
-    /// The level's baked lightmap atlas from `root/general/lightmap/dat`, expanded to RGBA.
-    /// `None` when the map declares no such leaf, in which case it renders base-texture only.
+    /// Запечённый атлас лайтмапа уровня из `root/general/lightmap/dat`, развёрнутый в RGBA. `None`, когда карта такого листа не объявляет, — тогда рисуется только базовой текстурой.
     pub lightmap: Option<LightmapAtlas>,
     pub sections: Vec<SectionRecord>,
     pub consumed: usize,
 }
 
 impl LevelDocument {
-    /// Parse one complete `.mllev` byte buffer, including inactive deferred archive sections.
+    /// Разбирает один полный буфер `.mllev`, включая неактивные отложенные секции архива.
     pub fn parse(level: &str, bytes: &[u8]) -> Result<Self, LevelError> {
         Parser::new(level, bytes).parse()
     }

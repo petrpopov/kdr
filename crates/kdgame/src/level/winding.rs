@@ -1,61 +1,29 @@
-//! Per-asset front-face polarity for placed-object geometry (M2.7 item 1).
+//! Полярность лицевой стороны по ассету для геометрии расставленных объектов.
 //!
-//! `SHADER-RENDER-STATE.md`'s "Object-mesh winding — second measurement round" found the
-//! aggregate 80.4%/19.4% object-triangle split (§"Winding convention") is not per-triangle noise:
-//! it is bimodal **per shared-mesh asset** — 79.84% of connected components agree with their own
-//! stored normals at least 90% of the time, 14.06% disagree at least 90% of the time
-//! (self-consistently, just the other way), and only 6.10% are genuinely mixed. This module votes
-//! that same per-asset polarity, once per [`vis_mesh::RenderPiece`] (`gpu.rs`'s `prepare_geometry`
-//! calls it once per piece at level-prepare time, not per frame), so `gpu.rs` can pick an effective
-//! `wgpu::FrontFace` for that piece's draw instead of the M2.2/M2.6 blanket `CullMode::None` for
-//! every `Floor::Unassigned` draw.
+//! Второй замер навивки по мешам объектов показал, что агрегатное разбиение 80.4%/19.4% треугольников объектов — не шум по треугольникам, а бимодально **по общему мешу-ассету**: у 79.84% связных компонент навивка согласуется с их собственными сохранёнными нормалями минимум в 90% случаев, у 14.06% расходится минимум в 90% (самосогласованно, просто в другую сторону), и лишь 6.10% действительно смешанные. Этот модуль голосует ту же полярность по ассету, один раз на [`vis_mesh::RenderPiece`] (`prepare_geometry` в `gpu.rs` зовёт его раз на кусок при подготовке уровня, а не каждый кадр), чтобы `gpu.rs` мог выбрать для draw'а куска эффективный `wgpu::FrontFace` вместо прежнего сплошного `CullMode::None` на каждый draw `Floor::Unassigned`.
 
 use vis::algebra::{Point3, Vector3};
 
-/// One [`vis_mesh::RenderPiece`]'s majority-vote winding polarity, relative to the convention
-/// `SHADER-RENDER-STATE.md`'s "Winding convention" section already settled for `general/basis`
-/// (`wgpu::FrontFace::Cw` is front-facing there).
+/// Полярность навивки одного [`vis_mesh::RenderPiece`] по большинству голосов относительно конвенции, установленной для `general/basis` (там `wgpu::FrontFace::Cw` — лицевая).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrontFacePolarity {
-    /// `>= 90%` of the piece's own non-degenerate triangles agree with the stored-normal
-    /// convention `general/basis` uses (negative `cross(v1-v0, v2-v0) . mean_normal`):
-    /// `wgpu::FrontFace::Cw` is this piece's front face too.
+    /// `>= 90%` собственных невырожденных треугольников куска согласуются с конвенцией сохранённых нормалей `general/basis` (отрицательное `cross(v1-v0, v2-v0) . mean_normal`): лицевая сторона куска тоже `wgpu::FrontFace::Cw`.
     MatchesBasis,
-    /// `>= 90%` disagree (positive dot): this piece's front face is `wgpu::FrontFace::Ccw`,
-    /// the mirror image of the basis convention.
+    /// `>= 90%` расходятся (положительное скалярное произведение): лицевая сторона куска — `wgpu::FrontFace::Ccw`, зеркало конвенции basis.
     Reversed,
-    /// Neither side reaches 90% (recon's "mixed" bucket, or a piece with no non-degenerate
-    /// triangle to vote with at all): most likely intentionally double-sided geometry (glass,
-    /// foliage cards, decals) where "front" is not a meaningful concept. Callers must keep this
-    /// piece's cull mode `None` regardless of what its material's `cull` directive says.
+    /// Ни одна сторона не достигает 90% («смешанная» корзина разведки или кусок вовсе без невырожденного треугольника для голоса): скорее всего намеренно двусторонняя геометрия (стекло, карточки листвы, декали), где «лицевая» не имеет смысла. Вызывающие обязаны держать режим отсечения этого куска `None` независимо от директивы `cull` материала.
     Ambiguous,
 }
 
-/// The per-component majority threshold `SHADER-RENDER-STATE.md`'s Test 2b already used to
-/// produce the 79.84% / 14.06% / 6.10% split this design cites. This is not a round number picked
-/// for this task: re-using the exact cutoff the measurement itself used is what makes "the ~6%
-/// mixed bucket" the same, reproducible set the recon doc's numbers describe — a different
-/// threshold would silently partition the corpus differently and no longer match the cited
-/// figures or the "~94% of object triangles" expected outcome.
+/// Порог большинства по компонентам, которым уже пользовался замер, давший разбиение 79.84% / 14.06% / 6.10%. Это не круглое число, выбранное для задачи: повторное использование точного порога самого замера и делает «корзину ~6% смешанных» тем же воспроизводимым набором — другой порог молча разбил бы корпус иначе и перестал бы совпадать с цитируемыми цифрами и ожидаемым исходом «~94% треугольников объектов».
 const MAJORITY_THRESHOLD: f32 = 0.90;
 
-/// Degenerate-triangle cutoff on `|cross(v1-v0, v2-v0)|`, identical to every winding measurement
-/// in `SHADER-RENDER-STATE.md` (Fact 1, and the "Object geometry" / "second measurement round"
-/// sections).
+/// Порог вырожденного треугольника по `|cross(v1-v0, v2-v0)|`, одинаковый во всех замерах навивки.
 const DEGENERATE_EPSILON: f32 = 1e-6;
 
-/// Votes [`FrontFacePolarity`] over one piece's own LOCAL-space triangles: `cross(v1-v0, v2-v0)`
-/// dotted against the UNNORMALIZED mean of the triangle's three stored vertex normals (exactly
-/// `SHADER-RENDER-STATE.md`'s method), majority-voted at [`MAJORITY_THRESHOLD`]. A vertex with no
-/// stored normal falls back to `[0, 0, 1]`, the same defensive fallback `gpu.rs::prepare_geometry`
-/// already uses when building [`super::gpu::GpuVertex`] -- the shipped corpus carries a normal for
-/// 100% of its vertices (see that fallback's own doc comment), so this never actually fires on
-/// real data.
+/// Голосует [`FrontFacePolarity`] по ЛОКАЛЬНЫМ треугольникам одного куска: `cross(v1-v0, v2-v0)` скалярно с НЕНОРМИРОВАННЫМ средним трёх сохранённых нормалей вершин треугольника (ровно метод замера), большинством по [`MAJORITY_THRESHOLD`]. Вершина без сохранённой нормали откатывается на `[0, 0, 1]` — тот же защитный откат, что у `gpu.rs::prepare_geometry` при построении [`super::gpu::GpuVertex`]: поставочный корпус несёт нормаль у 100% вершин (док того отката), так что на настоящих данных это не срабатывает.
 ///
-/// Indices are read in triples; a triangle referencing an out-of-range vertex index is skipped
-/// rather than panicking (the same tolerant posture `prepare_geometry`'s own index-range check
-/// enforces one level up, and index validity is re-checked there regardless of what this function
-/// does with it).
+/// Индексы читаются тройками; треугольник со ссылкой на вершину вне диапазона пропускается, а не паникует (та же терпимая установка, что у проверки диапазона индексов в `prepare_geometry` уровнем выше, а валидность индексов там перепроверяется независимо).
 pub(crate) fn vote_front_face_polarity(
     positions: &[Point3],
     normals: &[Vector3],
@@ -93,7 +61,7 @@ pub(crate) fn vote_front_face_polarity(
                 + normal_at(triangle[1] as usize)[2]
                 + normal_at(triangle[2] as usize)[2],
         ];
-        // Keep the recon's binary vote: an exact perpendicular dot joins the non-negative bucket.
+        // Бинарное голосование разведки сохранено: точно перпендикулярное произведение уходит в неотрицательную корзину.
         if dot(n, mean_normal) < 0.0 {
             negative += 1;
         } else {
@@ -139,10 +107,7 @@ fn length(a: [f32; 3]) -> f32 {
 mod tests {
     use super::*;
 
-    /// A single flat-on-the-ground triangle with an explicit `+Y` stored normal on every vertex:
-    /// `cross(v1-v0, v2-v0)` for this `(0, 1, 2)` order is `(0, -1, 0)`, so its dot against the
-    /// `+Y` mean normal is negative -- [`FrontFacePolarity::MatchesBasis`] under this module's
-    /// convention.
+    /// Один плоский на земле треугольник с явной нормалью `+Y` на каждой вершине: `cross(v1-v0, v2-v0)` для порядка `(0, 1, 2)` — `(0, -1, 0)`, поэтому произведение со средней нормалью `+Y` отрицательно — [`FrontFacePolarity::MatchesBasis`] по конвенции этого модуля.
     fn negative_dot_triangle() -> (Vec<Point3>, Vec<Vector3>, Vec<u32>) {
         let positions = vec![
             Point3([0.0, 0.0, 0.0]),
@@ -153,8 +118,7 @@ mod tests {
         (positions, normals, vec![0, 1, 2])
     }
 
-    /// The same triangle with its winding reversed (`v1`/`v2` swapped): the cross product flips
-    /// sign against the SAME `+Y` normal, giving a positive dot ([`FrontFacePolarity::Reversed`]).
+    /// Тот же треугольник с обращённой навивкой (`v1`/`v2` поменяны): векторное произведение меняет знак относительно ТОЙ ЖЕ нормали `+Y`, давая положительное произведение ([`FrontFacePolarity::Reversed`]).
     fn positive_dot_triangle() -> (Vec<Point3>, Vec<Vector3>, Vec<u32>) {
         let positions = vec![
             Point3([0.0, 0.0, 0.0]),
@@ -226,8 +190,7 @@ mod tests {
             Point3([1.0, 0.0, 0.0]),
             Point3([0.0, 1.0, 0.0]),
         ];
-        // No normals at all: falls back to [0, 0, 1] for every vertex, giving a deterministic,
-        // non-ambiguous verdict rather than an all-degenerate/undecidable one.
+        // Нормалей нет вовсе: откат на [0, 0, 1] для каждой вершины даёт детерминированный однозначный вердикт, а не полностью вырожденный/неразрешимый.
         let polarity = vote_front_face_polarity(&positions, &[], &[0, 1, 2]);
         assert_ne!(polarity, FrontFacePolarity::Ambiguous);
     }
@@ -235,8 +198,7 @@ mod tests {
     #[test]
     fn out_of_range_index_triangle_is_skipped_not_panicked() {
         let (positions, normals, _) = negative_dot_triangle();
-        // A bogus trailing triangle referencing vertex 9 (out of range): skipped, so the vote
-        // still resolves from the one valid (negative-dot) triangle alone instead of panicking.
+        // Ложный хвостовой треугольник со ссылкой на вершину 9 (вне диапазона): пропускается, так что голос всё равно решается по единственному корректному (с отрицательным произведением) треугольнику, а не паникует.
         let indices = vec![0, 1, 2, 9, 9, 9];
         assert_eq!(
             vote_front_face_polarity(&positions, &normals, &indices),

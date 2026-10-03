@@ -1,10 +1,6 @@
-//! Throwaway probe (delete when the localized-lighting question is settled): dumps a level's baked
-//! lightmap atlas to PNG and reports whether it contains LOCALIZED bright spots -- the pools of
-//! light under lamps and the separately-lit interiors the reference screenshot shows -- or a flat
-//! wash. Mean brightness alone cannot tell those apart, which is why this reports a coarse-cell
-//! histogram as well as the image.
+//! Одноразовый зонд (удалить, когда вопрос о локализованном освещении решён): сбрасывает запечённый атлас лайтмапа уровня в PNG и сообщает, есть ли в нём ЛОКАЛИЗОВАННЫЕ яркие пятна — лужи света под лампами и отдельно освещённые интерьеры, которые показывает эталонный скриншот, — или ровная заливка. Одна средняя яркость их не различает, поэтому, помимо изображения, зонд печатает гистограмму по крупным ячейкам.
 //!
-//! Usage: `cargo run -p kdgame --example dump_lightmap_atlas --release -- <out_dir> [level ...]`
+//! Использование: `cargo run -p kdgame --example dump_lightmap_atlas --release -- <out_dir> [level ...]`
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -64,11 +60,7 @@ fn main() {
     }
 }
 
-/// The question the atlas image alone cannot answer: does the geometry the port actually DRAWS
-/// receive those pools, and where in the world are the brightest lit surfaces? Reports world
-/// surface area split by whether the draw receives the lightmap at all, then the area-weighted
-/// luminance distribution over the lit part, then the world centroid of the brightest draws (which
-/// is what `KDR_CAPTURE_POSE` needs to aim at).
+/// Вопрос, на который одно изображение атласа ответить не может: получает ли эти лужи геометрия, которую порт реально РИСУЕТ, и где в мире самые яркие освещённые поверхности? Печатает мировую площадь поверхностей с разбивкой по тому, получает ли draw лайтмап вообще, затем распределение яркости с весом по площади по освещённой части, затем мировой центроид самых ярких draw'ов (на него нужно целить `KDR_CAPTURE_POSE`).
 fn report_coverage(
     level: &str,
     prepared: &kdgame::level::gpu::PreparedLevel,
@@ -79,7 +71,7 @@ fn report_coverage(
     use kdgame::level::gpu::StageSource;
 
     let sample = |u: f32, v: f32| -> f32 {
-        // Nearest texel with the same clamp the atlas sampler uses.
+        // Ближайший тексель с тем же clamp, что у сэмплера атласа.
         let x = (u * width as f32).clamp(0.0, (width - 1) as f32) as u32;
         let y = (v * height as f32).clamp(0.0, (height - 1) as f32) as u32;
         let at = ((y * width + x) * 4) as usize;
@@ -89,16 +81,15 @@ fn report_coverage(
     };
 
     let (mut area_lit, mut area_unlit) = (0.0f64, 0.0f64);
-    // (area-weighted luminance, area, world centroid) per lit draw.
+    // (яркость с весом по площади, площадь, мировой центроид) на освещённый draw.
     let mut lit_draws: Vec<(f32, f64, [f32; 3])> = Vec::new();
-    // (area, material name, folded) per draw that receives no lightmap at all.
+    // (площадь, имя материала, свёрнуто ли) на draw, вовсе не получающий лайтмапа.
     let mut unlit_draws: Vec<(f64, String, bool)> = Vec::new();
-    // Area-weighted histogram over face luminance, in 16-unit buckets of the 0..255 range.
+    // Гистограмма с весом по площади по яркости грани, корзины по 16 единиц диапазона 0..255.
     let mut histogram = [0.0f64; 16];
 
     for draw in prepared.draws.iter() {
-        // The skybox cube surrounds the whole level, so its six faces dwarf every real surface in
-        // the map; leaving it in makes every area-weighted percentage below meaningless.
+        // Куб skybox окружает весь уровень, так что его шесть граней затмевают каждую настоящую поверхность карты; оставленный, он делает бессмысленным каждый процент по площади ниже.
         if draw.floor == kdgame::level::gpu::Floor::Sky {
             continue;
         }
@@ -132,9 +123,7 @@ fn report_coverage(
             if !receives_lightmap {
                 continue;
             }
-            // Barycentric interior grid, never the corners: the corners of a large quad sit in a
-            // material's dark vignette and systematically under-report (the methodology note in
-            // HANDOFF.md that turned 1779 "black" faces into 25).
+            // Барицентрическая внутренняя сетка, никогда не углы: углы большого квада лежат в тёмной виньетке материала и систематически занижают (замечание по методике, превратившее 1779 «чёрных» граней в 25).
             let mut luminance = 0.0f32;
             let mut samples = 0u32;
             for i in 1..4u32 {
@@ -212,9 +201,7 @@ fn report_coverage(
     }
 }
 
-/// Luminance of each 16x16 cell, so a compact pool of light shows up as a few very bright cells
-/// against a dark median -- the shape a flat wash cannot produce. Reports the median cell, the
-/// 99th-percentile cell, and their ratio: the higher the ratio, the more localized the atlas is.
+/// Яркость каждой ячейки 16×16, чтобы компактная лужа света проявлялась несколькими очень яркими ячейками на тёмной медиане — форма, которую ровная заливка дать не может. Печатает медианную ячейку, ячейку 99-го перцентиля и их отношение: чем оно выше, тем локализованнее атлас.
 fn report(level: &str, width: u32, height: u32, rgba: &[u8]) {
     const CELL: u32 = 16;
     let mut cells: Vec<f32> = Vec::new();
@@ -225,7 +212,7 @@ fn report(level: &str, width: u32, height: u32, rgba: &[u8]) {
             for y in cell_y * CELL..(cell_y + 1) * CELL {
                 for x in cell_x * CELL..(cell_x + 1) * CELL {
                     let at = ((y * width + x) * 4) as usize;
-                    // Rec.601 luma on the raw gamma bytes, which is what the eye sees here.
+                    // Яркость Rec.601 по сырым гамма-байтам — то, что здесь видит глаз.
                     sum += 0.299 * f32::from(rgba[at])
                         + 0.587 * f32::from(rgba[at + 1])
                         + 0.114 * f32::from(rgba[at + 2]);
@@ -235,8 +222,7 @@ fn report(level: &str, width: u32, height: u32, rgba: &[u8]) {
             cells.push(sum / count as f32);
         }
     }
-    // Channel balance of the atlas's own brightest texels -- the light pools. Compared against the
-    // ORIGINAL's rendered highlights, this decides whether the raw payload is RGB or BGR.
+    // Баланс каналов собственных самых ярких текселей атласа — луж света. Сравнивается с отрисованными бликами ОРИГИНАЛА и решает, RGB или BGR сырая нагрузка.
     {
         let mut lum: Vec<(f32, usize)> = Vec::new();
         for at in (0..rgba.len()).step_by(4) {
@@ -268,8 +254,7 @@ fn report(level: &str, width: u32, height: u32, rgba: &[u8]) {
     }
     cells.sort_by(f32::total_cmp);
     let at = |q: f32| cells[((cells.len() - 1) as f32 * q) as usize];
-    // A cell counts as "lit" when it is well above the atlas's own median -- the definition of a
-    // pool of light is local contrast, not absolute brightness (this is a night map).
+    // Ячейка считается «освещённой», когда заметно выше собственной медианы атласа: определение лужи света — локальный контраст, а не абсолютная яркость (это ночная карта).
     let median = at(0.5);
     let lit = cells.iter().filter(|c| **c > median.max(1.0) * 3.0).count();
     println!(
@@ -298,18 +283,11 @@ fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) {
     println!("wrote {}", path.display());
 }
 
-/// Settles the second UV set's ORIENTATION by counting, not by looking -- the same method that
-/// settled the quaternion component order and the file V origin.
+/// Устанавливает ОРИЕНТАЦИЮ второго набора UV подсчётом, а не на глаз — тем же методом, что порядок компонент кватерниона и начало V файла.
 ///
-/// A baked atlas packs each surface's lighting into one contiguous island. So two triangles that
-/// share a world-space edge AND are coplanar (same normal) are two halves of one continuous
-/// surface, and a correct UV1 makes them sample two ADJACENT atlas texels: the luminance either
-/// side of the shared edge must agree. A transposed or flipped UV1 sends them to unrelated places
-/// in the atlas, and that agreement collapses.
+/// Запечённый атлас упаковывает освещение каждой поверхности в один непрерывный остров. Два треугольника с общим мировым ребром И в одной плоскости (одна нормаль) — две половины одной непрерывной поверхности, и верный UV1 заставляет их сэмплировать два СОСЕДНИХ тексела атласа: яркость по обе стороны общего ребра должна совпадать. Транспонированный или перевёрнутый UV1 уводит их в несвязанные места атласа, и это согласие рушится.
 ///
-/// This measures the mean cross-edge luminance jump for the identity mapping and for every flip /
-/// transpose of it. The correct orientation is the one with the smallest jump; if identity already
-/// wins by a wide margin, the port reads UV1 correctly and the darkness is not an orientation bug.
+/// Меряется средний скачок яркости через ребро для тождественного отображения и каждого переворота/транспонирования. Верная ориентация — с наименьшим скачком; если тождество уже выигрывает с большим запасом, порт читает UV1 верно, и темнота — не ошибка ориентации.
 fn report_uv_orientation(
     level: &str,
     prepared: &kdgame::level::gpu::PreparedLevel,
@@ -317,7 +295,7 @@ fn report_uv_orientation(
     height: u32,
     rgba: &[u8],
 ) {
-    // (u, v) -> the sampled variant's (u, v). Identity first.
+    // (u, v) -> (u, v) выбранного варианта. Сначала тождество.
     type Variant = (&'static str, fn(f32, f32) -> (f32, f32));
     let variants: [Variant; 6] = [
         ("identity", |u, v| (u, v)),
@@ -336,9 +314,7 @@ fn report_uv_orientation(
             + 0.587 * f32::from(rgba[at + 1])
             + 0.114 * f32::from(rgba[at + 2])
     };
-    // A packed atlas leaves unwritten gutter between its islands, and that gutter is exactly zero.
-    // A wrong orientation sends face interiors into it; the right one never does. This is
-    // independent of the continuity metric and cannot be gamed by landing in a dark region.
+    // Упакованный атлас оставляет незаписанный зазор между островами, и он ровно ноль. Неверная ориентация уводит внутренности граней в него, верная — никогда. Это независимо от метрики непрерывности и не обманывается попаданием в тёмную область.
     let is_gutter = |u: f32, v: f32| -> bool {
         let x = (u * width as f32).clamp(0.0, (width - 1) as f32) as u32;
         let y = (v * height as f32).clamp(0.0, (height - 1) as f32) as u32;
@@ -346,7 +322,7 @@ fn report_uv_orientation(
         rgba[at] == 0 && rgba[at + 1] == 0 && rgba[at + 2] == 0
     };
 
-    // One entry per triangle: world positions, world normal, and the three lm UVs.
+    // Одна запись на треугольник: мировые позиции, мировая нормаль и три UV лайтмапа.
     struct Face {
         world: [glam::Vec3; 3],
         normal: glam::Vec3,
@@ -394,7 +370,7 @@ fn report_uv_orientation(
         }
     }
 
-    // Hash edges on quantized world endpoints (1/64 world unit), order-independent.
+    // Рёбра хешируются по квантованным мировым концам (1/64 мировой единицы), независимо от порядка.
     let key = |a: glam::Vec3, b: glam::Vec3| -> ([i32; 3], [i32; 3]) {
         let q = |p: glam::Vec3| {
             [
@@ -420,9 +396,7 @@ fn report_uv_orientation(
         }
     }
 
-    // Sample just INSIDE each triangle, 15% of the way from the shared edge's midpoint toward the
-    // opposite vertex: on the edge itself both triangles would sample the same texel by
-    // construction, which would measure nothing.
+    // Сэмплируем чуть ВНУТРИ каждого треугольника, в 15% пути от середины общего ребра к противоположной вершине: на самом ребре оба треугольника по построению сэмплировали бы один тексель, что ничего не измерило бы.
     let inside = |face: &Face, corner: usize, map: fn(f32, f32) -> (f32, f32)| -> f32 {
         let (a, b, c) = (corner, (corner + 1) % 3, (corner + 2) % 3);
         let u = 0.425 * face.lm[a][0] + 0.425 * face.lm[b][0] + 0.15 * face.lm[c][0];
@@ -434,9 +408,7 @@ fn report_uv_orientation(
     let mut gutter = [0u32; 6];
     let mut gutter_samples = 0u32;
     let mut sums = [0.0f64; 6];
-    // Guard against a false win: a variant that simply lands everything in the atlas's dark
-    // background would score a near-zero jump for a trivial reason. Track each variant's own mean
-    // sampled luminance so the jump can be read RELATIVE to the signal it is measured against.
+    // Защита от ложной победы: вариант, который просто кладёт всё в тёмный фон атласа, получил бы почти нулевой скачок по тривиальной причине. Ведём собственную среднюю сэмплируемую яркость каждого варианта, чтобы скачок читался ОТНОСИТЕЛЬНО сигнала, против которого мерится.
     let mut means = [0.0f64; 6];
     let mut pairs = 0u32;
     for sharing in edges.values() {
@@ -444,8 +416,7 @@ fn report_uv_orientation(
             continue;
         }
         let (left, right) = (sharing[0], sharing[1]);
-        // Coplanar continuation only: across a wall/floor corner a real discontinuity is expected
-        // and would drown the signal. 5 degrees.
+        // Только копланарное продолжение: на стыке стена/пол настоящий разрыв ожидаем и утопил бы сигнал. 5 градусов.
         if faces[left.0].normal.dot(faces[right.0].normal).abs() < 0.996 {
             continue;
         }
@@ -458,7 +429,7 @@ fn report_uv_orientation(
         }
     }
     for face in faces.iter() {
-        // Barycentric interior point, well away from the island's own edge texels.
+        // Барицентрическая внутренняя точка, далеко от краевых текселей собственного острова.
         let (u, v) = (
             (face.lm[0][0] + face.lm[1][0] + face.lm[2][0]) / 3.0,
             (face.lm[0][1] + face.lm[1][1] + face.lm[2][1]) / 3.0,

@@ -1,70 +1,36 @@
-//! Reader for `root/general/lightmap/dat` — the level's baked lightmap atlas.
+//! Читатель `root/general/lightmap/dat` — запечённого атласа лайтмапа уровня.
 //!
-//! `sub_41E040` (call site `0x41FA7A`, progress stage `ld_loadlevellght`) loads this section into a
-//! level-keyed singleton texture, gated by `system.video.lightmaps` (default `1`, `sub_4908A0`).
-//! Layout is a 16-byte header `u32 width, u32 height, u32 bpp, u32 size` followed by
-//! `size = width * height * bpp / 8` raw bytes. No lightmap files exist on disk; every shipped map
-//! embeds one 1024x1024x24bpp RGB atlas.
-//!
-//! **The payload is in the engine's native image layout: rows BOTTOM-UP and channels BGR.** Both
-//! are TGA's own conventions, and the ordinary texture path already accounts for both (`skin_ui`'s
-//! TGA decoder flips a bottom-up image to a top-left canvas and reorders BGR to RGB) — which is
-//! exactly why the *base* UV set measures as top-left origin and why no shipped texture looks
-//! channel-swapped. This section, however, is a headerless raw blob: it carries no descriptor byte
-//! and goes through no decoder, so nothing corrected it. Read as top-down RGB it puts every
-//! surface's lighting on the wrong part of the atlas AND renders every warm light as a cold one.
-//!
-//! Settled by counting over the whole corpus, not by looking at a render (`examples/
-//! dump_lightmap_atlas.rs`): two triangles sharing a world edge and lying in the same plane are
-//! two halves of one continuous surface, so a correct UV1 makes them sample adjacent atlas texels.
-//! Measuring the mean cross-edge luminance jump for the identity mapping and for every flip and
-//! transpose of it, **the identity loses on 32 maps out of 32**; a V flip wins outright on 27 and
-//! is a close second on the remaining 5, cutting the relative discontinuity by roughly 3x
-//! (`h_house` 0.113 -> 0.033, `china_town` 0.157 -> 0.047, `factory` 0.243 -> 0.083). It is not an
-//! artefact of landing in a dark region of the atlas: the V flip simultaneously raises the mean
-//! sampled luminance on every map (`suburbia` 88.9 -> 112.2).
-//!
-//! The channel order was settled against the ORIGINAL running under wine, by measuring the colour
-//! balance of its rendered highlights and comparing with the atlas's own brightest texels. The
-//! original's highlights are WARM: red-over-blue 1.41 in the top luminance percentile of `h_house`
-//! and 1.23 in the bright band of `china_town`. Reading the payload's first channel as red makes
-//! the same texels cold — 0.62 and 0.82 — while reading it as blue gives 1.60 and 1.21, matching
-//! the original. The port rendered every street lamp's pool of light in the wrong hue.
-//!
-//! See `crates/kdgame/recon/LEVEL-FORMAT.md` and `recon/raw/sub_41E040.c`.
+//! `sub_41E040` (место вызова `0x41FA7A`, стадия прогресса `ld_loadlevellght`) грузит эту секцию в синглтон-текстуру с ключом по уровню, под гейтом `system.video.lightmaps` (умолчание `1`, `sub_4908A0`). Раскладка — 16-байтовый заголовок `u32 width, u32 height, u32 bpp, u32 size`, затем `size = width * height * bpp / 8` сырых байт. Файлов лайтмапов на диске нет: каждая поставочная карта встраивает один атлас RGB 1024×1024×24bpp.
+//! Нагрузка — в родной раскладке изображения движка: строки СНИЗУ ВВЕРХ, каналы BGR. Обе — конвенции самого TGA, и обычный путь текстур обе учитывает (декодер TGA `skin_ui` переворачивает изображение снизу вверх в холст с началом слева сверху и переставляет BGR в RGB), поэтому БАЗОВЫЙ набор UV меряется как с началом слева сверху, и ни одна поставочная текстура не выглядит с перепутанными каналами. Эта же секция — безголовый сырой блоб: дескриптора нет, декодер не проходит, и ничто не поправило. Прочитанная как RGB сверху вниз, она кладёт освещение каждой поверхности не на ту часть атласа И делает каждый тёплый свет холодным.
+//! Порядок строк установлен подсчётом по всему корпусу, а не на глаз по рендеру (`examples/dump_lightmap_atlas.rs`): два треугольника с общим мировым ребром в одной плоскости — две половины одной непрерывной поверхности, так что верный UV1 заставляет их сэмплировать соседние тексели атласа. Среднему скачку яркости через ребро для тождественного отображения и каждого переворота/транспонирования: **тождество проигрывает на 32 картах из 32**; переворот по V выигрывает однозначно на 27 и близкий второй на остальных 5, снижая относительный разрыв примерно втрое (`h_house` 0.113 -> 0.033, `china_town` 0.157 -> 0.047, `factory` 0.243 -> 0.083). Это не артефакт попадания в тёмную область атласа: переворот по V одновременно поднимает среднюю сэмплируемую яркость на каждой карте (`suburbia` 88.9 -> 112.2).
+//! Порядок каналов установлен по ОРИГИНАЛУ под wine: замер цветового баланса его отрисованных бликов и сравнение с собственными самыми яркими текселями атласа. Блики оригинала ТЁПЛЫЕ: красное к синему 1.41 в верхнем перцентиле яркости `h_house` и 1.23 в ярком диапазоне `china_town`. Чтение первого канала нагрузки как красного делает те же тексели холодными — 0.62 и 0.82, а как синего даёт 1.60 и 1.21, что совпадает с оригиналом. Порт рисовал лужу света каждого уличного фонаря не тем оттенком. См. `crates/kdgame/recon/LEVEL-FORMAT.md` и `recon/raw/sub_41E040.c`.
 
 use super::assets::DecodedTexture;
 use super::document::{LevelError, LevelErrorKind};
 
-/// The only bit depth the shipped corpus uses, and the only one this reader accepts.
+/// Единственная битность в поставочном корпусе и единственная, которую принимает читатель.
 const SUPPORTED_BPP: u32 = 24;
-/// 1024x1024 RGBA is 4 MiB; the budget matches the shipped atlas with no headroom for a hostile
-/// header to drive a large reservation.
+/// 1024×1024 RGBA — 4 МиБ; бюджет совпадает с поставочным атласом без запаса, чтобы враждебный заголовок не вызвал большое резервирование.
 const MAX_RGBA_BYTES: usize = 4 * 1024 * 1024;
 
-/// A decoded baked lightmap atlas, already expanded to RGBA8 with opaque alpha.
+/// Декодированный запечённый атлас лайтмапа, уже развёрнутый в RGBA8 с непрозрачной альфой.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LightmapAtlas {
     pub width: u32,
     pub height: u32,
-    /// `width * height * 4` bytes; the source RGB with alpha forced to 255.
+    /// `width * height * 4` байт; исходный RGB с альфой, принудительно 255.
     pub rgba: Vec<u8>,
-    /// The header's `size` field when it disagrees with `width * height * bpp / 8`.
+    /// Поле `size` заголовка, когда оно расходится с `width * height * bpp / 8`.
     ///
-    /// `gigamarket` ships `0x17300000` where `0x00300000` is correct — one corrupted high byte —
-    /// while its payload is exactly the right length. The original sizes its image buffer from
-    /// `width`/`height`/`bpp` (`sub_4B4EC0`) but then reads `size` bytes into it (`sub_41E040`),
-    /// so on that map the stock engine reads 389 MB into a 3 MB allocation. The port derives the
-    /// length from the dimensions and records the bogus field here instead.
+    /// `gigamarket` несёт `0x17300000` там, где верно `0x00300000` — один испорченный старший байт, — при том что нагрузка ровно нужной длины. Оригинал размеряет буфер изображения по `width`/`height`/`bpp` (`sub_4B4EC0`), но затем читает в него `size` байт (`sub_41E040`), так что на этой карте стоковый движок читает 389 МБ в аллокацию 3 МБ. Порт выводит длину из размеров и записывает ложное поле здесь.
     pub declared_size_mismatch: Option<u32>,
 }
 
 impl LightmapAtlas {
-    /// Hand the atlas to the texture-upload path.
+    /// Отдаёт атлас пути загрузки текстур.
     ///
     /// # Errors
-    /// Propagates [`super::assets::AssetError`] if the buffer and dimensions disagree, which the
-    /// reader's own validation already rules out.
+    /// Пробрасывает [`super::assets::AssetError`], если буфер и размеры расходятся, что собственная проверка читателя уже исключает.
     pub fn into_texture(self) -> Result<DecodedTexture, super::assets::AssetError> {
         DecodedTexture::new(self.width, self.height, self.rgba)
     }
@@ -79,12 +45,10 @@ fn error(level: &str, section: &str, offset: usize, kind: LevelErrorKind) -> Lev
     }
 }
 
-/// Decode a `root/general/lightmap/dat` payload, expanding RGB to RGBA.
+/// Декодирует нагрузку `root/general/lightmap/dat`, разворачивая RGB в RGBA.
 ///
 /// # Errors
-/// Returns a structured [`LevelError`] — never panics — for a payload shorter than the dimensions
-/// require, an unsupported bit depth, zero dimensions, or an atlas beyond the allocation budget.
-/// A `size` field disagreeing with the dimensions is recorded, not rejected.
+/// Структурированная [`LevelError`] — паники никогда — на нагрузку короче, чем требуют размеры, неподдерживаемую битность, нулевые размеры или атлас сверх бюджета аллокации. Поле `size`, расходящееся с размерами, записывается, а не отвергается.
 pub fn parse(
     level: &str,
     section: &str,
@@ -134,8 +98,7 @@ pub fn parse(
         ));
     }
 
-    // Size the destination before trusting `declared`, so a hostile header is an error rather than
-    // a multi-gigabyte reservation.
+    // Размер приёмника задаётся до доверия `declared`, чтобы враждебный заголовок дал ошибку, а не многогигабайтное резервирование.
     let pixels = u64::from(width)
         .checked_mul(u64::from(height))
         .and_then(|pixels| usize::try_from(pixels).ok())
@@ -165,8 +128,7 @@ pub fn parse(
             )
         })?;
 
-    // The byte count comes from the dimensions, not from `declared`: see
-    // `LightmapAtlas::declared_size_mismatch` for why trusting the field is unsafe.
+    // Число байт берётся из размеров, а не из `declared`: почему доверять полю опасно — `LightmapAtlas::declared_size_mismatch`.
     let expected = pixels * (SUPPORTED_BPP as usize / 8);
     let declared_size_mismatch = (declared as usize != expected).then_some(declared);
     let body = payload
@@ -194,9 +156,7 @@ pub fn parse(
             },
         )
     })?;
-    // Rows are stored BOTTOM-UP and channels BGR -- the engine's native image layout, which is
-    // TGA's; see this module's doc comment for both measurements and for why the base UV set and
-    // the ordinary textures need neither correction.
+    // Строки хранятся СНИЗУ ВВЕРХ, каналы BGR — родная раскладка изображения движка, то есть TGA; оба замера и почему базовому набору UV и обычным текстурам поправки не нужны — в доке модуля.
     let row_bytes = width as usize * 3;
     for row in (0..height as usize).rev() {
         for texel in body[row * row_bytes..(row + 1) * row_bytes].chunks_exact(3) {

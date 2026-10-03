@@ -1,37 +1,21 @@
-//! The `rgbGen`/`alphaGen wave` shape evaluator, transcribed verbatim from the decompiled
-//! `sub_4B4340` (recon `ANIMATION-AND-COLOR.md` Q1). This is pure CPU math with no GPU/parser
-//! dependency so it can be hand-verified in isolation.
+//! Вычислитель формы `rgbGen`/`alphaGen wave`, перенесённый дословно с декомпилированной `sub_4B4340`. Чистая математика на CPU без зависимости от GPU/парсера, чтобы её можно было проверить вручную отдельно.
 //!
-//! Every formula here is copied from the decompile, not "corrected" toward a Quake3-family
-//! convention. In particular:
-//! - `raw = freq * time + phase`, `P = 1 / freq`, `m = raw mod P` (a plain `%`, matching C's
-//!   `fmodf` sign convention -- NOT [`f32::rem_euclid`]).
-//! - [`WaveFunc::Triangle`]'s shape is **not symmetric about zero**: it ramps between `+1.5` and
-//!   `-0.5`, carrying a `+0.5` DC offset baked into the engine's own formula. Do not "fix" this.
-//! - The evaluator applies **no clamping** of its own; a caller that needs a `D3DCOLOR` byte
-//!   clamps and rounds the returned value itself (recon Q1's `sub_4B41E0`, `gpu.rs`'s per-frame
-//!   evaluation).
+//! Каждая формула скопирована с декомпиляции, а не «исправлена» в сторону конвенции семейства Quake3. В частности: `raw = freq * time + phase`, `P = 1 / freq`, `m = raw mod P` (простой `%` с конвенцией знака `fmodf` из C, а НЕ [`f32::rem_euclid`]); форма [`WaveFunc::Triangle`] НЕ симметрична относительно нуля — она ходит между `+1.5` и `-0.5`, неся смещение `+0.5`, зашитое в собственную формулу движка (не «исправлять»); вычислитель сам НЕ зажимает значение — вызывающему, которому нужен байт `D3DCOLOR`, зажимать и округлять возвращённое значение самому (`sub_4B41E0`, покадровая оценка в `gpu.rs`).
 
-/// One wave-shape family the decompiled `sub_4B4340` switch implements. Shipped-corpus usage
-/// (`SHADER-CORPUS-CENSUS.md` §8): `Triangle` 136, `Square` 73, `InvSawtooth` 12, `Sawtooth`/`Sin`
-/// zero occurrences each.
+/// Одно семейство форм волны, которое реализует переключатель декомпилированной `sub_4B4340`. Использование в поставочном корпусе: `Triangle` 136, `Square` 73, `InvSawtooth` 12, `Sawtooth`/`Sin` — по нулю вхождений.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WaveFunc {
     Triangle,
     Square,
     InvSawtooth,
-    /// The un-inverted counterpart of [`Self::InvSawtooth`] (recon: "case 4, `1 - case5`"). Zero
-    /// shipped occurrences.
+    /// Неинвертированный двойник [`Self::InvSawtooth`] («case 4, `1 - case5`»). Ноль поставочных вхождений.
     Sawtooth,
-    /// Recon could not recover this case's exact time-domain argument (Hex-Rays garbled the SSE2
-    /// call site) and it has zero shipped occurrences. [`evaluate`] returns the decompile's own
-    /// `default` value (`1.0`) as a documented stub -- NOT a guessed sine formula.
+    /// Точный аргумент времени у этого case восстановить не удалось (Hex-Rays исказил место вызова SSE2), и вхождений в поставке ноль. [`evaluate`] возвращает собственное значение `default` декомпиляции (`1.0`) как задокументированную заглушку — НЕ угаданную формулу синуса.
     Sin,
 }
 
 impl WaveFunc {
-    /// Recognizes a shipped `.shader` wave-function keyword. Case-insensitive, matching every
-    /// other directive-argument comparison in this crate.
+    /// Распознаёт ключевое слово функции волны поставочного `.shader`. Без учёта регистра, как любое другое сравнение аргументов директив в этом крейте.
     #[must_use]
     pub fn parse(word: &str) -> Option<Self> {
         if word.eq_ignore_ascii_case("triangle") {
@@ -50,8 +34,7 @@ impl WaveFunc {
     }
 }
 
-/// `wave <func> <base> <amp> <phase> <freq>`'s trailing four numeric parameters, in the shipped
-/// argument order (`sub_4B4340`'s `a2 = &{base, amp, phase, freq}`).
+/// Хвостовые четыре числовых параметра `wave <func> <base> <amp> <phase> <freq>` в поставочном порядке аргументов (`a2 = &{base, amp, phase, freq}` у `sub_4B4340`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaveParams {
     pub base: f32,
@@ -60,19 +43,15 @@ pub struct WaveParams {
     pub freq: f32,
 }
 
-/// Transcribed verbatim from `sub_4B4340`: `result = shape(func, phase, freq, time) * amp + base`.
-/// No clamping. `freq == 0.0` produces `P = f32::INFINITY`; every shipped `freq` is `>= 0.01`
-/// (`SHADER-CORPUS-CENSUS.md` §8), so this is not exercised by real data, and `f32` division by
-/// zero yields `inf`/`NaN` rather than panicking.
+/// Перенесено дословно с `sub_4B4340`: `result = shape(func, phase, freq, time) * amp + base`. Без зажима. `freq == 0.0` даёт `P = f32::INFINITY`; каждый поставочный `freq` не меньше `0.01`, так что настоящими данными это не затрагивается, а деление `f32` на ноль даёт `inf`/`NaN`, а не панику.
 #[must_use]
 pub fn evaluate(func: WaveFunc, params: WaveParams, time: f32) -> f32 {
     let period = 1.0 / params.freq;
     let raw = params.freq * time + params.phase;
-    // Plain `%`, matching C's `fmodf` (sign of the dividend, NOT Euclidean) -- this is what the
-    // decompile literally calls.
+    // Простой `%`, как `fmodf` в C (знак делимого, НЕ евклидов) — именно это буквально зовёт декомпиляция.
     let m = raw % period;
     let shape = match func {
-        // "outputs exactly +1 for m <= P/2, -1 otherwise" (recon Q1).
+        // «Ровно +1 при m <= P/2, иначе -1».
         WaveFunc::Square => {
             if m <= period * 0.5 {
                 1.0
@@ -80,14 +59,13 @@ pub fn evaluate(func: WaveFunc, params: WaveParams, time: f32) -> f32 {
                 -1.0
             }
         }
-        // "(|m - P/2| / (P/2)) * 2 - 0.5" -- peak-to-peak amplitude 2, centered at +0.5, NOT 0.
+        // «(|m - P/2| / (P/2)) * 2 - 0.5» — размах 2, центр в +0.5, НЕ в 0.
         WaveFunc::Triangle => ((m - period * 0.5).abs() / (period * 0.5)) * 2.0 - 0.5,
-        // Un-inverted sawtooth: "case 4, `1 - case5`" per recon -- i.e. `m / P`.
+        // Неинвертированная пила: «case 4, `1 - case5`», то есть `m / P`.
         WaveFunc::Sawtooth => m / period,
-        // "outputs 1 - (m/P), a linear ramp from 1 down to 0 once per period".
+        // «Выдаёт 1 - (m/P), линейный спад от 1 до 0 за период».
         WaveFunc::InvSawtooth => 1.0 - m / period,
-        // Recon UNRESOLVED (garbled SSE2 sinf call site, 0 shipped uses): the decompile's own
-        // `default: v3 = 1.0` is reproduced verbatim as a documented stub, not a guessed formula.
+        // Не решено (искажённое место вызова SSE2 sinf, 0 поставочных использований): собственное `default: v3 = 1.0` декомпиляции воспроизведено дословно как задокументированная заглушка, а не угаданная формула.
         WaveFunc::Sin => 1.0,
     };
     shape * params.amp + params.base
@@ -97,14 +75,11 @@ pub fn evaluate(func: WaveFunc, params: WaveParams, time: f32) -> f32 {
 mod tests {
     use super::*;
 
-    // Every expected value below is hand-derived from the formulas in this module's own doc
-    // comment (which are themselves transcribed from `sub_4B4340`), not from running the
-    // implementation and copying its printed output.
+    // Каждое ожидаемое значение ниже выведено вручную по формулам из дока этого модуля (сами перенесены с `sub_4B4340`), а не получено запуском реализации и копированием её вывода.
 
     #[test]
     fn square_steps_between_plus_and_minus_one_at_the_half_period() {
-        // P = 1/freq = 1. raw = freq*time + phase = time (phase=0).
-        // m = raw mod 1. m <= 0.5 -> +1, else -1. result = shape*amp + base = shape*1 + 0.
+        // P = 1/freq = 1. raw = freq*time + phase = time (phase=0). m = raw mod 1. m <= 0.5 -> +1, иначе -1. result = shape*amp + base = shape*1 + 0.
         let params = WaveParams {
             base: 0.0,
             amp: 1.0,
@@ -113,7 +88,7 @@ mod tests {
         };
         // t=0: raw=0, m=0, 0<=0.5 -> shape=+1.
         assert_eq!(evaluate(WaveFunc::Square, params, 0.0), 1.0);
-        // t=0.5: raw=0.5, m=0.5, 0.5<=0.5 -> shape=+1 (boundary is inclusive per the recon's `<=`).
+        // t=0.5: raw=0.5, m=0.5, 0.5<=0.5 -> shape=+1 (граница включительна по `<=` разведки).
         assert_eq!(evaluate(WaveFunc::Square, params, 0.5), 1.0);
         // t=0.6: raw=0.6, m=0.6, 0.6>0.5 -> shape=-1.
         assert_eq!(evaluate(WaveFunc::Square, params, 0.6), -1.0);
@@ -145,13 +120,13 @@ mod tests {
             phase: 0.0,
             freq: 1.0,
         };
-        // t=0: m=0. |0-0.5|/0.5 = 1.0. 1.0*2 - 0.5 = 1.5 (the documented peak, not +1).
+        // t=0: m=0. |0-0.5|/0.5 = 1.0. 1.0*2 - 0.5 = 1.5 (задокументированный пик, не +1).
         assert_eq!(evaluate(WaveFunc::Triangle, params, 0.0), 1.5);
-        // t=0.5: m=0.5. |0.5-0.5|/0.5 = 0. 0*2 - 0.5 = -0.5 (the documented trough).
+        // t=0.5: m=0.5. |0.5-0.5|/0.5 = 0. 0*2 - 0.5 = -0.5 (задокументированная впадина).
         assert_eq!(evaluate(WaveFunc::Triangle, params, 0.5), -0.5);
         // t=0.25: m=0.25. |0.25-0.5|/0.5 = 0.5. 0.5*2 - 0.5 = 0.5.
         assert_eq!(evaluate(WaveFunc::Triangle, params, 0.25), 0.5);
-        // t=1.0 (one full period): fmodf(1.0, 1.0) = 0.0, same as t=0 -> 1.5.
+        // t=1.0 (полный период): fmodf(1.0, 1.0) = 0.0, как t=0 -> 1.5.
         assert_eq!(evaluate(WaveFunc::Triangle, params, 1.0), 1.5);
     }
 
@@ -164,7 +139,7 @@ mod tests {
             phase: 0.0,
             freq: 1.0,
         };
-        // t=0.5 -> shape=-0.5 (from the previous test) -> result = -0.5*2 + 1 = 0.0.
+        // t=0.5 -> shape=-0.5 (из предыдущего теста) -> result = -0.5*2 + 1 = 0.0.
         assert_eq!(evaluate(WaveFunc::Triangle, params, 0.5), 0.0);
         // t=0 -> shape=1.5 -> result = 1.5*2 + 1 = 4.0.
         assert_eq!(evaluate(WaveFunc::Triangle, params, 0.0), 4.0);
@@ -183,13 +158,13 @@ mod tests {
         assert_eq!(evaluate(WaveFunc::InvSawtooth, params, 0.0), 1.0);
         // t=0.3: m=0.3 -> shape=1-0.3=0.7.
         assert!((evaluate(WaveFunc::InvSawtooth, params, 0.3) - 0.7).abs() < 1e-6);
-        // t=1.0: fmodf(1.0,1.0)=0.0 -> shape=1-0=1 (wraps back to the period start).
+        // t=1.0: fmodf(1.0,1.0)=0.0 -> shape=1-0=1 (возврат к началу периода).
         assert_eq!(evaluate(WaveFunc::InvSawtooth, params, 1.0), 1.0);
     }
 
     #[test]
     fn sawtooth_is_the_un_inverted_counterpart() {
-        // shape = m/P = m (P=1). Un-inverted: ramps 0 -> 1, opposite of invsawtooth.
+        // shape = m/P = m (P=1). Неинвертированная: растёт 0 -> 1, противоположно invsawtooth.
         let params = WaveParams {
             base: 0.0,
             amp: 1.0,
@@ -202,8 +177,7 @@ mod tests {
 
     #[test]
     fn sin_is_a_documented_stub_returning_the_decompiles_own_default_value() {
-        // Recon: the argument expression is unrecovered and 0 shipped uses exist; the decompile's
-        // `default: v3 = 1.0` branch is reproduced verbatim, not a guessed sine formula.
+        // Аргумент выражения не восстановлен, поставочных использований 0; ветка `default: v3 = 1.0` декомпиляции воспроизведена дословно, а не угаданная формула синуса.
         let params = WaveParams {
             base: 0.0,
             amp: 1.0,

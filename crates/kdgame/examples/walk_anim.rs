@@ -1,28 +1,10 @@
-//! c: offscreen proof that a walking body's LEGS actually animate, not just its rigid
-//! position/facing (`examples/walk.rs`'s own M5.5b scope, and its doc's explicit caveat that the
-//! clip never switched).
+//! Офлайн-доказательство, что НОГИ идущего тела действительно анимируются, а не только его жёсткая позиция/курс (в `examples/walk.rs` клип не переключался — оговорка его дока).
 //!
-//! Drives the SAME `GameScene::debug_start_move`/`debug_advance_movement` path `walk.rs` already
-//! uses to get a real body moving along a real route, then FREEZES its world position/facing (one
-//! `GpuLevel::set_character_transform_override` call, reused for both captures) so the two output
-//! PNGs differ in EXACTLY one thing: how far into its `Action::Walk` clip
-//! (`GpuLevel::set_character_action_override`) the body's rig has been sampled --
-//! `<out_prefix>_pose_a.png` at a short clip-time offset, `<out_prefix>_pose_b.png` at a longer one.
-//! Isolating position this way means a human (or a future pixel-diff) comparing the two frames is
-//! looking at leg-pose animation alone, not also having to account for the body having physically
-//! walked a few world units between frames.
+//! Ведёт тем же путём `GameScene::debug_start_move`/`debug_advance_movement`, что и `walk.rs`, чтобы настоящее тело шло по настоящему маршруту, затем ЗАМОРАЖИВАЕТ его мировую позицию/курс (один вызов `GpuLevel::set_character_transform_override`, общий для обоих захватов), так что два выходных PNG различаются ровно одним: насколько глубоко в клип `Action::Walk` (`GpuLevel::set_character_action_override`) сэмплирован риг тела — `<out_prefix>_pose_a.png` при коротком смещении по времени клипа, `<out_prefix>_pose_b.png` при длинном. Изоляция позиции такой ценой значит, что человек (или будущий пиксельный diff), сравнивающий два кадра, смотрит только на анимацию позы ног, не учитывая, что тело физически прошло несколько мировых единиц между кадрами.
 //!
-//! Usage:
-//!   cargo run -p kdgame --example walk_anim --release -- <level> <out_prefix> \
-//!       [pose_a_seconds] [pose_b_seconds] [width height]
+//! Использование: `cargo run -p kdgame --example walk_anim --release -- <level> <out_prefix> [pose_a_seconds] [pose_b_seconds] [width height]`
 //!
-//! `<level>` picks its own walking body and target hex automatically (the farthest hex its own
-//! `PassField` can reach from a real `Section::People` placement with a measured `Walk` pool --
-//! `tests/logic_movement.rs::run_one_map`'s own selection, duplicated here rather than imported
-//! since that function lives in an integration test crate this example cannot depend on), then
-//! drives it forward `1.0` simulated second (comfortably past `MovingBody`'s own turn-before-first-
-//! step phase, `crate::logic::movement`'s own module doc) before freezing its transform. The camera
-//! is framed automatically off that frozen position -- no `-pose` argument needed.
+//! `<level>` сам выбирает идущее тело и целевой гекс (самый дальний гекс, достижимый его `PassField` от настоящего размещения `Section::People` с измеренным пулом `Walk` — выбор `tests/logic_movement.rs::run_one_map`, продублированный здесь, потому что эта функция живёт в интеграционном тестовом крейте, от которого пример зависеть не может), затем ведёт его вперёд `1.0` симулированной секунды (с запасом за фазой «повернуться перед первым шагом» `MovingBody`, док `crate::logic::movement`), прежде чем заморозить преобразование. Камера кадрируется автоматически по замороженной позиции — аргумент `-pose` не нужен.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -53,9 +35,7 @@ fn device() -> (wgpu::Device, wgpu::Queue) {
     })
 }
 
-/// Builds a fresh [`GpuLevel`], applies the (frozen) transform override plus an `Action::Walk`
-/// override, renders a short warm-up sequence ending at `clip_clock` seconds (the ONLY thing that
-/// varies between the two captures this example makes), and writes the result as a PNG.
+/// Строит свежий [`GpuLevel`], применяет (замороженное) переопределение преобразования плюс переопределение `Action::Walk`, рисует короткую разогревочную последовательность, кончающуюся на `clip_clock` секундах (ЕДИНСТВЕННОЕ, что различает два захвата этого примера), и пишет результат PNG.
 #[allow(clippy::too_many_arguments)]
 fn capture_pose(
     device: &wgpu::Device,
@@ -101,10 +81,7 @@ fn capture_pose(
     };
     gpu.set_character_transform_override(index, position, facing_degrees);
     gpu.set_character_action_override(index, Action::Walk);
-    // A short ramp toward `clip_clock` rather than one single render call at that clock directly --
-    // matching `examples/shoot.rs`/`examples/walk.rs`'s own "halos fade in over the first 0.5s"
-    // warm-up convention, so this capture is not ALSO exercising a code path (a body's very first
-    // render call ever) neither of those examples exercises.
+    // Короткий разгон к `clip_clock`, а не один вызов рендера сразу на этих часах — по соглашению `examples/shoot.rs`/`examples/walk.rs` «ореолы разгораются за первые 0.5 с»: так захват не задействует ещё и путь кода (самый первый вызов рендера тела), которого те примеры не задействуют.
     let steps = [0.0, clip_clock * 0.5, clip_clock];
     for clock in steps {
         let mut frame = GpuFrame {
@@ -184,10 +161,7 @@ fn capture_pose(
     );
 }
 
-/// `tests/logic_movement.rs::run_one_map`'s own body/target selection, reproduced here (this
-/// example crate cannot depend on the `tests/` integration crate): the first `Section::People`
-/// placement with both a movement snapshot and a measured `Walk` pool, routed to the farthest hex
-/// its own field can reach.
+/// Выбор тела и цели `tests/logic_movement.rs::run_one_map`, воспроизведённый здесь (этот примерный крейт не может зависеть от интеграционного крейта `tests/`): первое размещение `Section::People` с и снимком движения, и измеренным пулом `Walk`, ведомое к самому дальнему гексу, достижимому его полем.
 fn pick_body_and_target(scene: &GameScene) -> Option<(usize, usize, usize)> {
     let grid = scene.debug_grid()?.clone();
     let sealed = SealedGrid::seal(grid.clone());
@@ -231,9 +205,7 @@ fn main() {
 
     let (index, select_hex, target_hex) =
         pick_body_and_target(&scene).expect("no eligible walking body on this level");
-    // ⛔ Индекс тела и индекс РИСУЕМОГО тела -- разные нумерации: карта, где хоть одно тело не
-    // рисуется (торговец, несобравшийся скин), сдвигает вторую относительно первой.
-    // `GameScene::drawn_body` -- единственный переводчик; без него захват двигал бы чужую модель.
+    // Индекс тела и индекс РИСУЕМОГО тела — разные нумерации: карта, где хоть одно тело не рисуется (торговец, несобравшийся скин), сдвигает вторую относительно первой. `GameScene::drawn_body` — единственный переводчик; без него захват двигал бы чужую модель.
     let drawn = scene
         .drawn_body(index)
         .expect("the walking body must be drawn");
@@ -245,10 +217,7 @@ fn main() {
     scene.debug_start_move();
     assert!(scene.is_moving(), "body did not start moving");
 
-    // 1.0 simulated second: comfortably past `MovingBody`'s own turn-before-first-step phase
-    // (`crate::logic::movement`'s own module doc) for every shipped turn rate/speed pair measured
-    // while writing this example, so `active_movement_action` below reads `Action::Walk`, not
-    // `Action::Turn`.
+    // 1.0 симулированной секунды — с запасом за фазой «повернуться перед первым шагом» `MovingBody` (док `crate::logic::movement`) для каждой поставочной пары скорости поворота/хода, измеренной при написании примера, так что `active_movement_action` ниже читает `Action::Walk`, а не `Action::Turn`.
     let tick = Duration::from_secs_f32(1.0 / 30.0);
     let mut elapsed = 0.0f32;
     while scene.is_moving() && elapsed < 1.0 {
@@ -277,9 +246,7 @@ fn main() {
         "frozen at {elapsed:.2}s simulated: position={position:?} facing={facing_degrees:.1}deg"
     );
 
-    // Camera framed automatically off the frozen position: behind (-Y), above (+Z), a little to
-    // the side (+X) so a body facing roughly +Y is seen three-quarter-on rather than dead from
-    // behind, looking back down at it.
+    // Камера кадрируется автоматически по замороженной позиции: сзади (-Y), сверху (+Z), чуть сбоку (+X), чтобы тело, смотрящее примерно в +Y, было видно в три четверти, а не строго со спины, взгляд вниз на него.
     let camera_offset = glam::Vec3::new(1.0, -2.2, 1.3);
     let camera_position = glam::Vec3::from_array(position) + camera_offset;
     let to_body = -camera_offset;
@@ -287,11 +254,7 @@ fn main() {
         .sqrt()
         .max(1.0e-4);
     let yaw_radians = to_body.x.atan2(to_body.y);
-    // `Camera`'s own convention (`camera.rs`'s module doc/`Camera::from_bounds`): forward =
-    // `(sin(yaw)*cos(pitch), cos(yaw)*cos(pitch), sin(pitch))`, so a NEGATIVE pitch is "looking
-    // down" (matches `Camera::INITIAL_PITCH_RADIANS` being negative for an elevated overview) --
-    // `to_body.z` is negative here (camera sits above the frozen body), so `pitch` must be negative
-    // too, not `-to_body.z`'s positive flip.
+    // Конвенция самой `Camera` (док модуля `camera.rs`/`Camera::from_bounds`): вперёд = `(sin(yaw)*cos(pitch), cos(yaw)*cos(pitch), sin(pitch))`, так что ОТРИЦАТЕЛЬНЫЙ pitch — «смотрит вниз» (согласуется с отрицательным `Camera::INITIAL_PITCH_RADIANS` обзорной камеры сверху): `to_body.z` здесь отрицателен (камера над замороженным телом), значит и `pitch` должен быть отрицательным, а не положительным переворотом `-to_body.z`.
     let pitch_radians = (to_body.z / horizontal).atan();
     let camera = Camera::from_pose(
         &scene.prepared().bounds,

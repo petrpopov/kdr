@@ -67,11 +67,7 @@ fn deferred_film_target_is_created_once_only_after_the_final_film() {
     assert_eq!(calls.get(), 1, "final film creates the target exactly once");
 }
 
-/// п.16 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A3): бут-ролики
-/// играют ДО меню. У оригинала `sub_46BCE0` крутится синхронно в конструкторе Shell, а
-/// `MenuMgr`/`External` (единственный стартующий тему MAINMENU ≙ `sub_477860` →
-/// `sub_47A8D0`) создаются лениво из главного цикла — ПОСЛЕ роликов. Маршрут бута обязан
-/// строиться отложенно: пока плёнка идёт, ни `MenuScene`, ни его темы не существует.
+/// Бут-ролики играют ДО меню. У оригинала `sub_46BCE0` крутится синхронно в конструкторе Shell, а `MenuMgr`/`External` (единственный стартующий тему MAINMENU ≙ `sub_477860` → `sub_47A8D0`) создаются лениво из главного цикла — ПОСЛЕ роликов. Маршрут бута обязан строиться отложенно: пока плёнка идёт, ни `MenuScene`, ни его темы не существует.
 #[test]
 fn boot_films_defer_the_main_menu_and_its_theme_until_the_playlist_ends() {
     let _lock = crate::test_support::audio_singleton();
@@ -130,9 +126,7 @@ fn boot_films_defer_the_main_menu_and_its_theme_until_the_playlist_ends() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// п.16 (вторая половина): на время ЛЮБОГО плейлиста оригинал глушит весь ISound
-/// [ДИЗ `sub_46BCE0`: вход `vt[13](0,1)`, выход `vt[13](0,0)`]. Тема при этом НЕ
-/// останавливается — глохнет: по выходу из плейлиста слышна снова без перезапуска.
+/// На время ЛЮБОГО плейлиста оригинал глушит весь ISound [ДИЗ `sub_46BCE0`: вход `vt[13](0,1)`, выход `vt[13](0,0)`]. Тема при этом НЕ останавливается — глохнет: по выходе из плейлиста слышна снова без перезапуска.
 #[test]
 fn a_film_playlist_mutes_isound_for_its_duration_and_restores_it_after() {
     let _lock = crate::test_support::audio_singleton();
@@ -167,9 +161,7 @@ fn a_film_playlist_mutes_isound_for_its_duration_and_restores_it_after() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Весь маршрут меню СОБЫТИЯМИ: открытие главного меню заводит MAINMENU, подформы
-/// её не трогают, титры подменяют её на CREDITS, возврат из титров оставляет тишину
-/// (оригинал MAINMENU после титров не возобновляет), вход в игру тему останавливает.
+/// Весь маршрут меню СОБЫТИЯМИ: открытие главного меню заводит MAINMENU, подформы её не трогают, титры подменяют её на CREDITS, возврат из титров оставляет тишину (оригинал MAINMENU после титров не возобновляет), вход в игру тему останавливает.
 #[test]
 fn the_main_menu_plays_its_theme_credits_swap_it_and_the_game_stops_it() {
     let _lock = crate::test_support::audio_singleton();
@@ -200,8 +192,7 @@ fn the_main_menu_plays_its_theme_credits_swap_it_and_the_game_stops_it() {
         "показ титров играет CREDITS (sub_477050(1))"
     );
 
-    // Возврат из титров: сессия титров уничтожена, MAINMENU не возобновляется —
-    // меню молчит до следующей перестройки оболочки (оригинал, [ВЫВ по ДИЗ]).
+    // Возврат из титров: сессия титров уничтожена, MAINMENU не возобновляется — меню молчит до следующей перестройки оболочки (оригинал, [ВЫВ по ДИЗ]).
     assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
     assert_eq!(menu.active, "MainMenu");
     assert_eq!(
@@ -210,8 +201,7 @@ fn the_main_menu_plays_its_theme_credits_swap_it_and_the_game_stops_it() {
         "после титров тишина: MAINMENU не возобновляется (sub_477050(0))"
     );
 
-    // Вход в игру останавливает тему (≈ sub_630350: пара create/destroy сессии) —
-    // даже если перед этим меню было перестроено и MAINMENU играл.
+    // Вход в игру останавливает тему (≈ sub_630350: пара create/destroy сессии) — даже если перед этим меню было перестроено и MAINMENU играл.
     let mut fresh = MenuScene::open(assets.clone(), "MainMenu", SystemConfig::default());
     assert_eq!(playing_theme(), Some("MAINMENU".to_owned()));
     assert!(matches!(fresh.act(MenuAction::Game), SceneCmd::Redraw));
@@ -246,8 +236,7 @@ fn a_film_clip_plays_its_soundtrack_and_skipping_cuts_it() {
         "дорожка ролика обязана играть сразу после открытия"
     );
 
-    // Скип: Space (46C2CC) режет и картинку, и звук. §A10: мышь ролик больше не
-    // пропускает — цикл оригинала читает только Space/Esc.
+    // Скип: Space (46C2CC) режет и картинку, и звук. Мышь ролик не пропускает: цикл оригинала читает только Space/Esc.
     let held = TestCtx::new();
     let mut ctx = held.ctx();
     assert!(matches!(
@@ -286,7 +275,7 @@ fn a_clip_without_audio_is_silent_by_design() {
     let ctx = held.ctx();
     let cmd = {
         let mut ctx = ctx;
-        // §A10: пропускает только Space — мышь у цикла оригинала не работает.
+        // Пропускает только Space — мышь у цикла оригинала не работает.
         film.on_event(
             UiEvent::Key {
                 code: winit::keyboard::KeyCode::Space,
@@ -309,11 +298,8 @@ fn film_audio_is_the_ogg_beside_the_transcode() {
     assert_eq!(assets.film_audio("episode1"), "video/episode1.ogg");
 }
 
-// -- §A10 (п. R4): карточка ошибки на месте несуществующего ролика -------------------------
 
-/// Карточка ошибки ДЕРЖИТ очередь: кадров нет (`frames_shown` стоит), тик не двигает
-/// очередь (не Switch), мышь не работает (§A10 п. R2), Space идёт дальше, Esc кончает всё.
-/// Оригинал на месте этой карточки бросает `CasusImprovisus` c `mainmenu_no_film`.
+/// Карточка ошибки (на месте несуществующего ролика) ДЕРЖИТ очередь: кадров нет (`frames_shown` стоит), тик не двигает очередь (не Switch), мышь не работает, Space идёт дальше, Esc кончает всё. Оригинал на месте этой карточки бросает `CasusImprovisus` c `mainmenu_no_film`.
 #[test]
 fn a_missing_film_becomes_an_error_card_that_holds_the_queue() {
     let _audio = crate::test_support::audio_singleton();
@@ -346,7 +332,7 @@ fn a_missing_film_becomes_an_error_card_that_holds_the_queue() {
     }
     assert_eq!(film.frames_shown(), 0, "у карточки нет кадров");
 
-    // Мышь карточку не снимает — §A10 п. R2.
+    // Мышь карточку не снимает.
     assert!(matches!(
         film.on_event(UiEvent::MouseDown, &mut ctx),
         SceneCmd::Continue
@@ -371,8 +357,7 @@ fn a_missing_film_becomes_an_error_card_that_holds_the_queue() {
     );
 }
 
-/// Карточка ВИДИМА: с шрифтом из поставки на чёрном холсте появляются негёркие пиксели —
-/// тот же `.mlf`-тракт, что экран загрузки. Корпус-gated (шрифт `mila_s` из игры).
+/// Карточка ВИДИМА: с шрифтом из поставки на чёрном холсте появляются негёркие пиксели — тот же `.mlf`-тракт, что у экрана загрузки. Корпус-gated (шрифт `mila_s` из игры).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_missing_film_error_card_paints_its_message() {
@@ -471,7 +456,7 @@ fn ambient_fires_after_the_delay_and_redraws_it() {
     let fired = ambient_tick(&mut pool, 5.001, &mut rng).expect("интервал вышел");
     assert!(fired == "a.wav" || fired == "b.wav" || fired == "c.wav");
     assert_eq!(pool.next_fire, Some(5.001), "удар переставил часы");
-    // Новый интервал -- rand() % 7 + 10, то есть [10, 17) [ДИЗ 0x47b4b8..0x47b4c9].
+    // Новый интервал — rand() % 7 + 10, то есть [10, 17) [ДИЗ 0x47b4b8..0x47b4c9].
     assert!((10.0..17.0).contains(&pool.delay_secs));
     // И сразу снова тихо: новый интервал не меньше десяти секунд.
     assert_eq!(ambient_tick(&mut pool, 20.0, &mut rng), None);
@@ -521,13 +506,11 @@ fn menu_ambient_plays_noise_then_thunder_into_the_log() {
     ambient.tick(Duration::from_secs(1), &mut player);
     assert!(player.played_log().is_empty());
     ambient.tick(Duration::from_secs(11), &mut player);
-    // Порядок оригинала: noise, затем thunder [ДИЗ 0x47a7c8..0x47a7d3]; журнал ведётся
-    // и без звуковой системы (безголовый тест меряет его, не звук).
+    // Порядок оригинала: noise, затем thunder [ДИЗ 0x47a7c8..0x47a7d3]; журнал ведётся и без звуковой системы (безголовый тест меряет его, не звук).
     assert_eq!(player.played_log(), ["n.wav", "t.wav"]);
 }
 
-/// Корпус-гейт: шипнутые Noise.txt/Thunder.txt — 13 шумов периодом 30 и 3 грома периодом
-/// 15, все имена — файлы `sounds/interface/...`. БезGameData — пропуск.
+/// Корпус-гейт: шипнутые Noise.txt/Thunder.txt — 13 шумов периодом 30 и 3 грома периодом 15, все имена — файлы `sounds/interface/...`. Без игровых данных — пропуск.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn shipped_noise_and_thunder_pools() {

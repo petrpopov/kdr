@@ -27,19 +27,16 @@ pub(super) fn create_pipeline_layout(
     })
 }
 
-/// The compiled modules a [`PipelineKey::shader`] can select (M2.5 §1-§3, §5).
+/// Скомпилированные модули, которые может выбрать [`PipelineKey::shader`].
 pub(super) struct Shaders<'a> {
     pub(super) texture: &'a wgpu::ShaderModule,
     pub(super) folded_lightmap: Option<&'a wgpu::ShaderModule>,
     pub(super) stage_lightmap: Option<&'a wgpu::ShaderModule>,
-    /// Compiled unconditionally (unlike the two above): a `tcGen reflection` material is not
-    /// gated on the level having a lightmap atlas.
+    /// Компилируется безусловно (в отличие от двух выше): материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
     pub(super) reflection: &'a wgpu::ShaderModule,
 }
 
-/// Builds one pipeline per distinct key in `keys`, deduplicating (Task B5). Called once at
-/// [`GpuLevel::create`] -- unlike pre-M2.5, main pipelines never need rebuilding afterward, since
-/// their target format ([`LEVEL_COLOR_FORMAT`]) is constant (design doc's blending-space decision).
+/// Строит по одному конвейеру на каждый различный ключ из `keys`, с дедупликацией. Зовётся один раз в [`GpuLevel::create`]: основные конвейеры потом перестраивать не нужно, потому что их целевой формат ([`LEVEL_COLOR_FORMAT`]) постоянен (решение о пространстве смешивания).
 pub(super) fn build_pipelines(
     device: &wgpu::Device,
     pipeline_layout: &wgpu::PipelineLayout,
@@ -55,14 +52,7 @@ pub(super) fn build_pipelines(
     pipelines
 }
 
-/// One `(shader, blend, cull, front_face, depth_write, depth_compare)` permutation of the level's
-/// main pass (Task B5/M2.5 §1-§3, M2.7 item 1), always targeting the constant
-/// [`LEVEL_COLOR_FORMAT`]. Recon `SHADER-RENDER-STATE.md`'s corpus measurement settles
-/// `front_face: Cw` and the two-sided (`cull_mode: None`) default for `general/basis`; `key.cull`
-/// and `key.front_face` arrive here already resolved per draw by [`effective_cull`]/
-/// [`effective_front_face`] -- see their doc comments for how a `Floor::Unassigned` draw's own
-/// [`FrontFacePolarity`] picks `key.front_face`, and how an ambiguous one still lands on
-/// `CullMode::None` regardless of its material.
+/// Одна перестановка `(shader, blend, cull, front_face, depth_write, depth_compare)` основного прохода уровня, всегда с целью постоянного [`LEVEL_COLOR_FORMAT`]. Корпусный замер устанавливает `front_face: Cw` и двусторонность по умолчанию (`cull_mode: None`) для `general/basis`; `key.cull` и `key.front_face` приходят сюда уже разрешёнными на draw через [`effective_cull`]/[`effective_front_face`] — как собственная [`FrontFacePolarity`] draw'а `Floor::Unassigned` выбирает `key.front_face` и как неоднозначная всё равно садится на `CullMode::None` независимо от материала, см. их доки.
 pub(super) fn create_pipeline_variant(
     device: &wgpu::Device,
     shaders: &Shaders<'_>,
@@ -71,9 +61,7 @@ pub(super) fn create_pipeline_variant(
 ) -> wgpu::RenderPipeline {
     let shader = match key.shader {
         ShaderKind::Texture => shaders.texture,
-        // `Layouts::new`/`shader_kind_for` guarantee these are only ever requested when the level
-        // has an atlas, i.e. exactly when `GpuLevel::create` compiles them -- `expect` documents an
-        // invariant, not a recoverable data-path condition.
+        // `Layouts::new`/`shader_kind_for` гарантируют, что их запрашивают, только когда у уровня есть атлас, то есть ровно когда `GpuLevel::create` их компилирует: `expect` документирует инвариант, а не восстановимое условие пути данных.
         ShaderKind::FoldedLightmap => shaders
             .folded_lightmap
             .expect("folded-lightmap pipeline requested without a lightmapped level"),
@@ -88,15 +76,7 @@ pub(super) fn create_pipeline_variant(
         CullMode::Back => Some(wgpu::Face::Back),
         CullMode::Front => Some(wgpu::Face::Front),
     };
-    // Design doc §2: `LessEqual`, not `Less`. Multiple stages of one draw share identical
-    // fragment depth (same triangle, same interpolated value); every stage after the first has
-    // `ZWRITEENABLE` forced off but still depth-TESTS, so a plain `Less` compare would make it
-    // impossible for any later stage to ever pass against the depth stage 0 just wrote.
-    // Recon-confirmed, not merely a documented assumption: `recon/ANIMATION-AND-COLOR.md` Q5 reads
-    // the shader compiler's own back end (`sub_4B2E00` @ `0x4b2e00`) setting the per-stage
-    // `D3DRENDERSTATE_ZFUNC` field -- `v22 == 0` (depthFunc unspecified, the overwhelmingly common
-    // case) takes `ZFUNC = 4 = D3DCMP_LESSEQUAL` directly, confirming `LessEqual` is the engine's own
-    // default-when-unspecified value, not just a D3D7-device-default guess.
+    // `LessEqual`, а не `Less`. Несколько стадий одного draw делят одинаковую фрагментную глубину (тот же треугольник, то же интерполированное значение); у каждой стадии после первой `ZWRITEENABLE` принудительно выключен, но глубина всё равно ТЕСТИРУЕТСЯ, так что простое сравнение `Less` не дало бы ни одной поздней стадии пройти против глубины, которую только что записала стадия 0. Подтверждено разведкой, а не просто допущение: она читает собственный бэкенд компилятора шейдеров (`sub_4B2E00` @ `0x4b2e00`), задающий покадровое поле `D3DRENDERSTATE_ZFUNC` — `v22 == 0` (depthFunc не задан, подавляющий случай) берёт `ZFUNC = 4 = D3DCMP_LESSEQUAL` напрямую, то есть `LessEqual` — собственное значение движка «по умолчанию, когда не задано», а не просто догадка о умолчании устройства D3D7.
     let depth_compare = if key.depth_equal {
         wgpu::CompareFunction::Equal
     } else {
@@ -127,18 +107,7 @@ pub(super) fn create_pipeline_variant(
         }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
-            // Settled by corpus measurement, not lore: `SHADER-RENDER-STATE.md`'s "Winding
-            // convention" section -- a `general/basis` triangle viewed from its own stored-normal
-            // outward side is clockwise on screen in this port's actual camera/projection pipeline
-            // 99.998% of the time, so `Cw` is front-facing for that geometry, and
-            // `effective_front_face` always resolves `general/basis` (`Floor::Numbered`) draws to
-            // exactly that. Since M2.7 item 1 this is no longer fixed for the whole render pass:
-            // a placed-object (`Floor::Unassigned`) draw's `key.front_face` instead comes from its
-            // own per-asset `FrontFacePolarity` vote (`effective_front_face`'s doc comment) -- the
-            // recon doc's "Object-mesh winding — second measurement round" found the aggregate
-            // 80.4%/19.4% split from `SHADER-RENDER-STATE.md`'s single-pass re-run is actually
-            // bimodal per shared-mesh asset, so a per-draw choice is safe where one global value
-            // was not.
+            // Установлено корпусным замером, а не преданием: треугольник `general/basis`, видимый со своей наружной стороны по сохранённой нормали, по часовой стрелке на экране в настоящем конвейере камеры/проекции порта в 99.998% случаев, так что `Cw` — лицевая сторона этой геометрии, и `effective_front_face` всегда разрешает draw'ы `general/basis` (`Floor::Numbered`) именно так. Теперь это не фиксировано на весь проход: `key.front_face` у draw'а расставленного объекта (`Floor::Unassigned`) берётся из голосования по собственному ассету `FrontFacePolarity` (док `effective_front_face`): второй замер показал, что агрегат 80.4%/19.4% бимодален по общему мешу-ассету, так что выбор на draw безопасен там, где единое глобальное значение не было.
             front_face: key.front_face,
             cull_mode,
             ..Default::default()
@@ -148,8 +117,7 @@ pub(super) fn create_pipeline_variant(
             depth_write_enabled: key.depth_write,
             depth_compare,
             stencil: Default::default(),
-            // `zbias` (recon Q4) -- see `depth_bias_for`'s own doc comment for the mapping
-            // decision.
+            // `zbias` — решение об отображении см. в доке `depth_bias_for`.
             bias: depth_bias_for(key.zbias),
         }),
         multisample: Default::default(),
@@ -158,28 +126,13 @@ pub(super) fn create_pipeline_variant(
     })
 }
 
-/// Rust-side mirror of `present_blit.wgsl`'s `gamma_ramp` (kept for unit testing only -- the
-/// shader is what actually runs on every frame). Recovered from raw disassembly of `sub_4ACDA0`
-/// @ `0x4acda0` (Hex-Rays' SSE2 rendering of this function is unreliable, per recon
-/// `LIGHTING-AND-GAMMA.md` Q2's own caveat): the original's per-entry formula is
-/// `clamp(pow(i/255, 1/gamma_clamped) * 65535 - 1, 0, 65535)`, written identically into all three
-/// (red/green/blue) 256-entry channel arrays of the `SetGammaRamp` LUT. This function evaluates
-/// the same `pow(x, 1/gamma)` shape analytically over a normalized `[0,1]` value instead of
-/// building a 256-entry 16-bit LUT (see the shader comment for why), and drops the recovered
-/// `-1/65535` additive bias -- far below one 8-bit quantization step, and dropping it is what
-/// makes `gamma == 1.0` an exact identity here (the original's own ramp, because of that bias,
-/// is not quite).
+/// Rust-зеркало `gamma_ramp` из `present_blit.wgsl` (только для юнит-тестов — каждый кадр реально идёт шейдер). Восстановлено по сырому дизассемблеру `sub_4ACDA0` @ `0x4acda0` (SSE2-вид Hex-Rays для этой функции ненадёжен): формула оригинала на запись — `clamp(pow(i/255, 1/gamma_clamped) * 65535 - 1, 0, 65535)`, одинаково во все три (красный/зелёный/синий) 256-записных канальных массива LUT `SetGammaRamp`. Функция считает ту же форму `pow(x, 1/gamma)` аналитически над нормированным `[0,1]`, а не строит 256-записный 16-битный LUT (почему — комментарий шейдера), и отбрасывает восстановленное аддитивное смещение `-1/65535` — оно намного меньше одного шага 8-битного квантования, а его отбрасывание и делает `gamma == 1.0` здесь точным тождеством (у собственной рампы оригинала из-за смещения — не совсем).
 #[cfg(test)]
 pub(super) fn gamma_ramp(value: f32, gamma: f32) -> f32 {
     value.clamp(0.0, 1.0).powf(1.0 / gamma).clamp(0.0, 1.0)
 }
 
-/// The present/blit pass's own uniform (design doc's blending-space decision): whether the caller's
-/// real `frame.format` is sRGB, and therefore needs the byte-preserving `gamma_to_linear`
-/// pre-correction `present_blit.wgsl` applies before the hardware's automatic sRGB encode-on-store;
-/// and `gamma`, the original's `system.video.gamma`-driven `SetGammaRamp` tone curve exponent
-/// (recon `LIGHTING-AND-GAMMA.md` Q2, `sub_4ACDA0` @ `0x4acda0` -- see the shader's own file-level
-/// comment for the recovered formula), already clamped by [`VideoConfig::gamma`].
+/// Собственный uniform прохода present/blit: sRGB ли реальный `frame.format` вызывающего, и значит нужна ли байт-сохраняющая пред-коррекция `gamma_to_linear`, которую `present_blit.wgsl` применяет перед автоматическим sRGB-кодированием при записи; и `gamma` — показатель тоновой кривой `SetGammaRamp` оригинала по `system.video.gamma` (`sub_4ACDA0` @ `0x4acda0`, восстановленная формула — файловый комментарий шейдера), уже зажатый [`VideoConfig::gamma`].
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(super) struct BlitUniform {
