@@ -252,7 +252,6 @@ impl Config {
             // sitting exactly on the 6th-decimal boundary the SAME way glibc/macOS libc's
             // printf does (round-half-to-even) -- not a third rounding rule, and still not the
             // original's MSVCR110 round-half-away-from-zero. See
-            // `Options/faithful/tests/golden/Options/KNOWN_DIVERGENCES.md`.
             out.push_str(&format!("{v:.6}"));
             out.push_str("\"\r\n");
         }
