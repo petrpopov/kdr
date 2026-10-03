@@ -3,10 +3,10 @@
 //! with a documented tolerance. Skips cleanly if either the game drive or the reference is absent.
 use startup::{lsf::parse, strres::decode_cp1251};
 
-// Committed once (Phase 3.2). Repo path: crates/startup/tests/fixtures/startup_reference.png.
-// Resolved relative to CARGO_MANIFEST_DIR because cargo runs integration tests with the working
-// directory set to the package root (crates/startup), not the workspace root — a bare relative
-// path would never resolve and the gate would silently never activate.
+// Закоммичено один раз (Phase 3.2); путь `crates/startup/tests/fixtures/startup_reference.png`
+// разрешается от CARGO_MANIFEST_DIR: cargo гонит интеграционные тесты с рабочим каталогом пакета
+// (`crates/startup`), не workspace — голый относительный путь не разрешился бы и гейт молча не
+// включался бы.
 const REF: &str = "tests/fixtures/startup_reference.png";
 const MAX_MEAN_DIFF: f64 = 24.0; // per-channel mean abs diff tolerance (font/AA differ — see KNOWN_DIVERGENCES)
 

@@ -224,17 +224,17 @@ impl MeshState {
         }
     }
 
-    /// Compose a bone's local matrix (`Node::getTransformationPure`, RECON §6b): fold the node's
-    /// static `pre_rotate`/`pre_translate`/`post_transform` with the runtime `(rotation, translation)`.
-    /// Product order PINNED by idalib (`vis.dll` `@0x1000aea0`, RECON §6b), row-vector convention:
+    /// Локальная матрица кости (`Node::getTransformationPure`, RECON §6b): складывает статические
+    /// `pre_rotate`/`pre_translate`/`post_transform` узла с runtime `(rotation, translation)`.
+    /// Порядок произведения ЗАКРЕПЛЁН idalib (`vis.dll` `@0x1000aea0`, RECON §6b), row-vector:
     ///
     /// ```text
     /// local = pre_rotate · R(rotation) · pre_translate · T(translation) · post_transform
     /// ```
     ///
-    /// (`R` = `quat_to_matrix`, `T` = `translation_matrix`.) The binary applies `pre_translate`
-    /// BEFORE the runtime translation `T` (this swap vs the plan's assumed order is the one recon
-    /// correction; all five matrices participate — `post_transform` is included).
+    /// (`R` = `quat_to_matrix`, `T` = `translation_matrix`.) Бинарь применяет `pre_translate` ДО
+    /// runtime-трансляции `T` (эта перестановка против порядка плана — единственная поправка
+    /// разведки; участвуют все пять матриц, `post_transform` включён).
     pub(crate) fn get_transformation_pure(
         &self,
         node_index: usize,

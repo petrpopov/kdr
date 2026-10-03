@@ -1,6 +1,5 @@
-//! The PORT side of the `vis_mesh` differential oracle, plus the shared input generators.
-//!
-//! Three subcommands, all deterministic:
+//! Порт-сторона дифференциального оракла `vis_mesh` плюс общие генераторы входов. Три
+//! детерминированные подкоманды:
 //!
 //! ```text
 //! cargo run -q -p vis_mesh --example oracle_trace -- extract <map.mllev> <n> <out.masce>
@@ -8,13 +7,12 @@
 //! cargo run -q -p vis_mesh --example oracle_trace -- trace   <mesh.masce> <rays.txt> [trace_type]
 //! ```
 //!
-//! `extract` lifts one shipped `MASCEV04` repository out of a `.mllev` map (they live at
-//! `root/general/shared/mesh/<n>`, and are exactly what `kdgame.exe` hands to
-//! `Vis::MeshMgr::embedMesh` — see `tests/masce_corpus.rs`). `rays` writes a ray list sized to the
-//! mesh's own bounding box from a fixed seed, so both sides trace the identical rays and neither
-//! side invents them. `trace` prints `<index> <distance>` per ray in the same format
-//! `oracle/harness/direct_call/trace_oracle.exe` prints from the ORIGINAL `vis_mesh.dll` under
-//! wine; the two streams are then diffed.
+//! `extract` достаёт один шипнутый репозиторий `MASCEV04` из `.mllev`
+//! (`root/general/shared/mesh/<n>` — ровно то, что `kdgame.exe` отдаёт `Vis::MeshMgr::embedMesh`,
+//! `tests/masce_corpus.rs`); `rays` пишет список лучей по габаритам меша с фиксированным зерном —
+//! обе стороны трассируют одинаковые лучи, ни одна их не выдумывает; `trace` печатает `<index>
+//! <distance>` на луч в формате `oracle/harness/direct_call/trace_oracle.exe` оригинального
+//! `vis_mesh.dll` под wine; потоки затем диффятся.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -96,12 +94,10 @@ fn normalize(a: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// Every NON-DEGENERATE triangle of the mesh as its three model-space corners, in piece-then-index
-/// order; the triangle-targeted ray class aims at these.
-///
-/// Zero-area triangles are excluded: shipped meshes carry them (`h_house` mesh 103 has 20), every
-/// barycentric weighting collapses to a bare vertex of a neighbouring triangle, the ray lands in
-/// the crack and the two implementations disagree for a reason unrelated to either.
+/// Каждый НЕВЫРОЖДЕННЫЙ треугольник меша тремя вершинами модели в порядке «кусок, затем индекс»;
+/// класс лучей «в треугольник» целится в них. Нулевой площади исключены: в шипнутых мешах они есть
+/// (`h_house` меш 103 — 20), любое барицентрическое взвешивание схлопывается в голую вершину
+/// соседа, луч попадает в трещину, и реализации расходятся по причине, не связанной ни с одной.
 fn model_triangles(mesh: &Mesh) -> Vec<[[f32; 3]; 3]> {
     let mut out = Vec::new();
     for piece in &mesh.raw_pieces {
@@ -140,24 +136,18 @@ fn model_bounds(mesh: &Mesh) -> ([f32; 3], [f32; 3]) {
     (low, high)
 }
 
-/// Deterministic rays in five classes: head-on through the box, grazing its faces,
-/// **triangle-targeted** (perpendicular onto a named triangle's interior, from either side),
-/// axis-parallel (a slab denominator of exactly zero), and point-blank from inside.
-///
-/// # Why there is no «behind the origin» class
-///
-/// A ray pointing away from the mesh measured nothing: 0 hits on both sides on every mesh, and
-/// deleting the port's `if t < 0.0 { return None }` produced divergences only from the point-blank
-/// class (the differ reads a negative distance as a miss). A negative-`t` bug shows only with
-/// geometry on BOTH sides of the origin, which the triangle-targeted class provides (a ray down a
-/// named triangle's normal from a `radius/4` standoff): hit rate 4160/4160; deleting that guard
-/// gives 28 of 50 sampled mismatches here; adding back-face culling turns 12 of 12 diffed pairs red
-/// (the only class firing at a triangle from behind).
-///
-/// Two variants were rejected on measurement because they scored the configuration's conditioning,
-/// not the port: aiming exactly at a vertex/edge midpoint (the ray falls in the crack, 1402 of
-/// 41600 rays disagree at random) and aiming `1e-3` inside a corner along a random direction (a
-/// grazing hit's distance is amplified by `1/sin(incidence)`).
+/// Детерминированные лучи пяти классов: в лоб через коробку, вскользь по граням, **в треугольник**
+/// (перпендикуляр на внутренность названного треугольника с обеих сторон), параллельные осям
+/// (знаменатель slab ровно ноль), в упор изнутри. Класса «позади начала» нет НАМЕРЕННО: луч от меша
+/// измерял ничего (0 попаданий на обеих сторонах на каждом меше), и удаление `if t < 0.0 { return
+/// None }` порта давало расхождения только у класса в упор (differ читает отрицательную дистанцию
+/// как промах); баг отрицательного `t` виден лишь при геометрии С ОБЕИХ сторон начала, что даёт
+/// класс «в треугольник» (луч вдоль нормали с отступом `radius/4`): hit rate 4160/4160, удаление
+/// гарда даёт 28 из 50 выборочных расхождений, добавление back-face culling краснит 12 из 12
+/// диффнутых пар (единственный класс, бьющий в треугольник сзади). Два варианта отвергнуты замером
+/// — меряли обусловленность конфигурации, не порт: целиться точно в вершину/середину ребра (луч в
+/// трещину, 1402 из 41600 лучей расходятся случайно) и на `1e-3` внутрь угла по случайному
+/// направлению (дистанция скользящего попадания усиливается `1/sin(incidence)`).
 fn generate_rays(mesh: &Mesh, count: usize) -> Vec<Ray3> {
     let (low, high) = model_bounds(mesh);
     let extent = [

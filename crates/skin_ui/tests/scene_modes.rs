@@ -293,12 +293,12 @@ fn input_router_translates_live_input_and_resets_canvas_hit_state_on_switch() {
         "focus loss must stop device relative motion"
     );
     input.focus(true);
-    // ⛔ A GPU scene gets raw device motion in EITHER cursor mode. This used to assert `None` for
-    // `Released`, and that gate is exactly what left the ordinary (uncaptured) camera with no motion
-    // source but the difference between two OS cursor positions — a quantity the OS has already run
-    // through its pointer-acceleration curve, which is why the port's camera read as slow and
-    // inertial next to the original's DirectInput counters (`CMouse::poll`, `0x4AD1AA`).
-    // Whether the motion MEANS anything is the scene's call; delivering it is the window's.
+    // ⛔ GPU-сцена получает сырое движение устройства в ОБОИХ режимах курсора. Раньше тест утверждал
+    // `None` для `Released`, и этот гейт оставлял обычную (незахваченную) камеру без источника
+    // движения, кроме разности двух позиций ОС-курсора — величины после кривой ускорения указателя,
+    // из-за чего камера порта казалась медленной и инерционной рядом с счётчиками DirectInput
+    // оригинала (`CMouse::poll`, `0x4AD1AA`). Значить ли движение что-то — решение сцены, доставка
+    // — окна.
     for mode in [CursorMode::Released, CursorMode::Captured] {
         assert_eq!(
             input.relative(InputTarget::Gpu(mode), (12.5, -3.25)),

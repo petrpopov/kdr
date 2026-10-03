@@ -14,18 +14,17 @@ use skin_ui::widget::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// Whether a `disable = …` mode takes effect for this launch.
-///
-/// Original [ДИЗ sub_41C8A0, tail after each hotspot control is created]:
+/// Действует ли режим `disable = …` в этом запуске. Оригинал [ДИЗ sub_41C8A0, хвост после создания
+/// каждого hotspot-контрола]:
 /// ```text
 /// mode==1 (if_installed)    && !broken(app+0x18==0) && regkey_open(*(app[1]+0x18)!=0) → disable
 /// mode==2 (if_not_installed)&& (broken || !regkey_open)                                → disable
 /// mode==3 (always)                                                                     → disable
 /// ```
-/// "installed" = !broken_install && registry key opened (app+0x18 is set to 1 only in the
-/// catch(launcher_broken_installation) handler at 0x41D128, which then rebuilds the hotspots;
-/// registry+0x18 is the HKEY from `RegOpenKeyA(HKLM, install)`). The port collapses both
-/// signals into [`InstallProbe::is_installed`].
+/// «installed» = !broken_install && ключ реестра открыт (app+0x18 ставится в 1 только в
+/// catch(launcher_broken_installation) на 0x41D128, который затем перестраивает hotspot'ы;
+/// registry+0x18 — HKEY от `RegOpenKeyA(HKLM, install)`); порт сводит оба сигнала в
+/// [`InstallProbe::is_installed`].
 pub fn disable_applies(mode: DisableMode, installed: bool) -> bool {
     match mode {
         DisableMode::None => false,
@@ -159,11 +158,10 @@ pub fn build(
     let strres = StrRes::parse(&decode_cp1251(
         &std::fs::read(base.join(&profile.background.title.file)).unwrap_or_default(),
     ));
-    // An unresolvable strres falls to the literal "<str_res_not_found>" — that is the
-    // original's default string singleton, not a fallback caption [ДИЗ: strres resolver
-    // sub_41E8E0 returns dword_46EB50 on a missed lookup; the singleton is initialized at
-    // 0x459F23..0x459F32 from the .rdata literal at 0x5C365; the title goes straight to
-    // SetWindowTextA in sub_41CEF0].
+    // Неразрешимый strres падает на литерал "<str_res_not_found>" — это строковый синглтон по
+    // умолчанию оригинала, не запасной заголовок [ДИЗ: резолвер strres `sub_41E8E0` возвращает
+    // `dword_46EB50` при промахе; синглтон инициализируется на 0x459F23..0x459F32 из литерала
+    // `.rdata` на 0x5C365; заголовок идёт прямо в SetWindowTextA в `sub_41CEF0`].
     let title = strres
         .resolve(&profile.background.title)
         .unwrap_or("<str_res_not_found>")
@@ -201,10 +199,10 @@ pub fn on_action(
             let r = launch::resolve(exec, &launch::game_root(&base), &aliases);
             if let launch::Resolved::Spawn { program, .. } = &r {
                 if let Err(e) = launch::perform(&r) {
-                    // Original: ShellExecuteA <= 32 ⇒ MessageBoxA("Error", MB_ICONERROR)
-                    // [ДИЗ StartUp.json 0x1A670]. Port decision (cross-platform): no Win32
-                    // message box — the failure goes to stderr and marks the session failed
-                    // (process exits non-zero after the window closes).
+                    // Оригинал: ShellExecuteA <= 32 ⇒ MessageBoxA("Error", MB_ICONERROR) [ДИЗ
+                    // StartUp.json 0x1A670]. Решение порта (кроссплатформенно): без Win32 message
+                    // box — ошибка в stderr, сессия помечается проваленной (процесс выходит ненулём
+                    // после закрытия окна).
                     eprintln!("Error: cannot start {}: {e}", program.display());
                     failed.store(true, std::sync::atomic::Ordering::SeqCst);
                 }

@@ -345,10 +345,9 @@ mod tests {
             .unwrap();
         let mut out = vec![0.0f32; 64];
         m.render(&mut out);
-        // Beyond max the original FREEZES at the max-distance level instead of
-        // going silent (recon/RECON-VOLUME-UNITS.md): both voices at
-        // 10/(10+5*10)=1/6, hard right => left 0, right sums to ~1/3 past the
-        // declick ramp.
+        // За `max` оригинал ЗАМИРАЕТ на уровне максимальной дистанции, не глохнет
+        // (`recon/RECON-VOLUME-UNITS.md`): оба голоса на 10/(10+5*10)=1/6, жёстко вправо ⇒ левый 0,
+        // правый после declick-рампы ≈ 1/3.
         assert_eq!(out[31 * 2], 0.0, "hard right => left channel silent");
         assert!(
             (out[31 * 2 + 1] - 2.0 * (10.0f32 / 60.0)).abs() < 1e-6,

@@ -210,11 +210,12 @@ fn sabotage_is_detected() {
     // Baseline: consume the first repo to learn its byte span.
     let (consumed, _) = restore_and_assert_byte_exact(&bytes, off, &reg, "baseline");
 
-    // (a) flip a byte deep inside the LARGEST object's blob and re-store: the typed model must carry
-    // the flip verbatim -> output differs from the pristine original span. The largest object in a
-    // mesh repo is always a flat-array Channel<T> (geometry), so its interior is pure numeric
-    // payload — no length/tag/count field the strict typed reader would legitimately reject (a byte
-    // flipped into e.g. an invalid OptionSet tag would make restore fail, not carry through).
+    // (a) перевернуть байт глубоко внутри blob'а САМОГО БОЛЬШОГО объекта и сохранить заново:
+    // типизированная модель обязана нести переворот дословно — вывод отличается от исходного
+    // отрезка. Самый большой объект mesh-репо — всегда плоский массив `Channel<T>` (геометрия), его
+    // внутренность — чистая числовая нагрузка без полей длины/тега/счётчика, которые строгий
+    // типизированный читатель законно отверг бы (байт, превращённый, например, в недопустимый тег
+    // OptionSet, дал бы отказ restore, а не прохождение).
     let (blob_off, blob_len) = object_blobs(&bytes, off)
         .into_iter()
         .max_by_key(|&(_, len)| len)

@@ -78,17 +78,13 @@ impl Vector3 {
     }
 }
 
-/// `base_quaternion<float>` (rotation) — 16 bytes.
-///
-/// In memory `[x, y, z, w]` (what `quat_to_matrix` and the animation interpolation expect), but the
-/// STREAM stores `(w, x, y, z)`; the two conversions below are the only place that difference
-/// exists.
-///
-/// Evidence: all 3162 `[Vis.Node]` rest rotations in the 32 maps are `1.0, 0.0, 0.0, 0.0` —
-/// identity as `(w,x,y,z)`, but a 180° turn about X on every mesh as `(x,y,z,w)`. Cross-check:
-/// `transient/floors/*/basis/mesh` vertices equal `general/basis` EXACTLY (`h_house`), i.e. are
-/// already posed, so the rest rotation is identity; the wrong order mirrored the whole world on Y
-/// and Z.
+/// `base_quaternion<float>` (вращение) — 16 байт. В памяти `[x, y, z, w]` (то, что ждут
+/// `quat_to_matrix` и интерполяция анимаций), но СТРИМ хранит `(w, x, y, z)`; два преобразования
+/// ниже — единственное место этой разницы. Доказательство: все 3162 `[Vis.Node]` rest-вращения на
+/// 32 картах — `1.0, 0.0, 0.0, 0.0`: тождество как `(w,x,y,z)`, но поворот 180° вокруг X на каждом
+/// меше как `(x,y,z,w)`; перекрёстно: вершины `transient/floors/*/basis/mesh` ТОЧНО равны
+/// `general/basis` (`h_house`) — уже в позе, значит rest-вращение — тождество; неверный порядок
+/// зеркалил весь мир по Y и Z.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct Quaternion(pub [f32; 4]);

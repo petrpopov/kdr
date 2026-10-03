@@ -1,14 +1,9 @@
-//! Reference round-trip oracle: port of `config_reference_test.cpp`.
-//!
-//! Loads `tests/data/reference_system.cfg` (a genuine default `system.cfg` captured from the
-//! original `Options.exe`, byte-identical to `golden/Options/defaults/case0/`), re-saves it, and
-//! reloads the result -- an order-independent, per-key semantic comparison rather than a
-//! byte-identical file compare (map iteration order and float formatting are expected to differ
-//! and don't indicate a bug on their own).
-//!
-//! The placeholder guard mirrors the C++ test: if the shipped data file is ever reset to a
-//! `TODO` stub instead of genuine captured data, this skips instead of asserting against
-//! fabricated data.
+//! Эталонный round-trip оракл (порт `config_reference_test.cpp`): грузит
+//! `tests/data/reference_system.cfg` (настоящий дефолтный `system.cfg`, снятый с оригинального
+//! `Options.exe`, побайтово равный `golden/Options/defaults/case0/`), пересохраняет, перегружает —
+//! поключевое семантическое сравнение, не побайтовое (порядок обхода карты и форматирование float
+//! могут отличаться и сами по себе не дефект). Страж заглушки как у C++: если файл данных сброшен в
+//! `TODO`-болванку, тест пропускается, а не сверяется с выдуманными данными.
 use options::Config;
 use std::path::Path;
 
