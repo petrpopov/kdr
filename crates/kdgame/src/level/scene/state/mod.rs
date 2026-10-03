@@ -1,5 +1,5 @@
 mod destruction;
-pub(in crate::level::scene) use self::destruction::Destruction;
+pub(in crate::level::scene) use self::destruction::{DebrisBurst, Destruction};
 mod message_log;
 pub(in crate::level::scene) use self::message_log::MessageLog;
 mod say_window;

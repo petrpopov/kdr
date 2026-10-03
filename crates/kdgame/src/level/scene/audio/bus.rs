@@ -38,7 +38,7 @@ impl GameScene {
         {
             body.bus.finish_dispatch(run);
         }
-        self.note_bus_dispatch(BusDispatch {
+        self.bus.note_dispatch(BusDispatch {
             bus: BusKind::Entity,
             sender: Some(entity),
             code: code.raw(),
@@ -61,7 +61,7 @@ impl GameScene {
             self.deliver_manager_event(observer, code, arg);
         }
         self.bus.manager.finish_dispatch(run);
-        self.note_bus_dispatch(BusDispatch {
+        self.bus.note_dispatch(BusDispatch {
             bus: BusKind::Manager,
             sender: None,
             code: code.raw(),
@@ -106,17 +106,9 @@ impl GameScene {
         }
     }
 
-    /// Записать рассылку в шов наблюдения ([`EventBus::log`]) с ограничением длины.
-    pub(in crate::level::scene) fn note_bus_dispatch(&mut self, dispatch: BusDispatch) {
-        if self.bus.log.len() == BUS_LOG_DEPTH {
-            self.bus.log.pop_front();
-        }
-        self.bus.log.push_back(dispatch);
-    }
-
     // Телеметрия headless-прогона (`kdr-harness`): писатели — те же функции, что совершают событие; оконный запуск журнал не читает.
 
-    /// Записать событие в шов телеметрии ([`EventBus::trace`]) с ограничением длины, как у шва рассылок выше.
+    /// Записать событие в шов телеметрии ([`EventBus::trace`]); часы берутся у мира, остальное — [`EventBus::note_trace`].
     pub(in crate::level::scene) fn note_trace(
         &mut self,
         kind: &str,
@@ -124,17 +116,8 @@ impl GameScene {
         target: Option<usize>,
         data: String,
     ) {
-        if self.bus.trace.len() == TRACE_DEPTH {
-            self.bus.trace.pop_front();
-        }
-        self.bus.trace.push_back(TraceEvent {
-            tick: self.bus.trace_tick,
-            seconds: self.world.clock_seconds,
-            kind: kind.to_owned(),
-            actor,
-            target,
-            data,
-        });
+        self.bus
+            .note_trace(self.world.clock_seconds, kind, actor, target, data);
     }
 }
 
