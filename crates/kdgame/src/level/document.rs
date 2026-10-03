@@ -16,7 +16,7 @@ use storage::{Repository, StorageError};
 use vis::algebra::Matrix3;
 use vis_mesh::mesh::{Mesh, MASCE_TAG};
 
-/// Волна 2 (сток ВЗ): обе версии внешнего архива, которые несёт стоковая поставка.
+/// (сток ВЗ): обе версии внешнего архива, которые несёт стоковая поставка.
 /// 1.0 — пять карт КДР-эры (`c_road44`, `pd_5floor*`); 1.1 — двенадцать карт ВЗ:ПИ
 /// (`academy`, `metro`, …). Разбор probe'а `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`:
 /// фрейминг (имя-CStr, kind, payload, count — рекурсивно) у обеих версий ИДЕНТИЧЕН
@@ -77,7 +77,7 @@ pub struct ObjectPlacement {
     pub shared_mesh_index: usize,
     /// Row-vector world transform decoded from the static prefix.
     pub world: Matrix3,
-    /// ⭐ KDR-90/KDR-97: ПОЛНЫЕ дорожки ключей детали — перемещение и поворот
+    /// ПОЛНЫЕ дорожки ключей детали — перемещение и поворот
     /// (`level::keyanim::KeyTracks`). Дорожки лежат прямо в записи объекта ПОСЛЕ матрицы
     /// ([ДАН], прибавка 2026-09-05 в `docs/audit/recon-door-animation.md`):
     /// `u32 nTrans; nTrans × {f32 t; f32 x, y, z}`; `u32 nAngles;
@@ -112,7 +112,7 @@ impl ObjectPlacement {
         self.property("Name")
     }
 
-    /// ⭐ KDR-90: длительность клипа детали — `KeyTracks::duration` (`sub_4369A0`).
+    /// Длительность клипа детали — `KeyTracks::duration` (`sub_4369A0`).
     #[must_use]
     pub fn anim_seconds(&self) -> f32 {
         self.anim.duration()
@@ -196,7 +196,6 @@ impl EffectPlacement {
 /// свойств равен ровно 64 байтам.
 ///
 /// Разбор одной записи — `sub_4387F0` (`0x4387F0`), полный разбор в
-/// `docs/audit/2026-08-22-level-sounds.md`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundPlacement {
     /// Полный путь записи в архиве, включая имя узла.
@@ -869,7 +868,7 @@ fn read_object_u32(
     Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
-/// ⭐ KDR-90/KDR-97: инлайновая `KeyAnimation` записи объекта — ПОЛНЫЕ дорожки ключей.
+/// Инлайновая `KeyAnimation` записи объекта — ПОЛНЫЕ дорожки ключей.
 /// Формат снят с шипнутых `.mllev` ([ДАН], прибавка 2026-09-05 в
 /// `docs/audit/recon-door-animation.md`); СНАЧАЛА идёт дорожка перемещения, у каждой
 /// дорожки свой счётчик:
@@ -1574,9 +1573,9 @@ impl<'a> Parser<'a> {
                 kind: LevelErrorKind::NonFiniteObjectTransform,
             });
         }
-        // ⭐ KDR-90: сразу за матрицей лежит инлайновая `KeyAnimation` детали ([ДАН],
+        // Сразу за матрицей лежит инлайновая `KeyAnimation` детали ([ДАН],
         // прибавка в `docs/audit/recon-door-animation.md`) — две счётчик-дорожки ключей.
-        // ⭐ KDR-97: хранятся ПОЛНЫЕ дорожки (`level::keyanim::KeyTracks`) — интерполяция
+        // Хранятся ПОЛНЫЕ дорожки (`level::keyanim::KeyTracks`) — интерполяция
         // и матрица детали в кадре берут ключи отсюда. Что следует за дорожками, порт
         // не читает.
         let anim = parse_key_animation(payload, &mut pos, self.cursor.level, path, payload_start)?;

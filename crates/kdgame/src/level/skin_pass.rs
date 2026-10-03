@@ -1,4 +1,4 @@
-//! The GPU side of the level's whole population (M4.6): several placed, animated bodies
+//! The GPU side of the level's whole population: several placed, animated bodies
 //! (`crate::level::gpu::PlacedCharacterInstance`), each independently posed and cross-faded, drawn
 //! against shared per-KIND GPU resources rather than per-body ones.
 //!
@@ -29,7 +29,7 @@
 //! `women_army` case), so a binding resolved against the outgoing clip's bone order would silently
 //! misindex the incoming one.
 //!
-//! # Idle dispatch (M4.9, `crate::logic::idle`)
+//! # Idle dispatch (`crate::logic::idle`)
 //!
 //! [`Instance`] no longer just spins one clip pool: it plays [`crate::model::species::Action::Stay`]
 //! by default (species/*.txt's `SimpleStand`/`Freehands`/`Stay` cell -- typically ONE clip,
@@ -85,7 +85,7 @@
 //! with no back-to-front sort, which is not correct blending. It is also not a REGRESSION: BODY
 //! pieces on the same maps already blend under exactly the same rule (measured: **139** of the
 //! **1077** non-prop character `(kind, piece)` slots corpus-wide are non-`Opaque`), so ordering is
-//! a pass-wide question (`oracle/KNOWN_DIVERGENCES.md`), not something the held-prop decision
+//! a pass-wide question, not something the held-prop decision
 //! introduced.
 //!
 //! Because the whole prop moves as
@@ -136,7 +136,7 @@ use crate::model::pose::{Clip, Pose, DEFAULT_ANISPEED};
 use crate::model::skin_mesh::{BoneBinding, DeformedMesh, SkinMesh};
 use crate::model::species::Action;
 
-/// M5.9: the cross-fade a STANCE change plays, in clip seconds — `sub_449800`'s own literal
+/// The cross-fade a STANCE change plays, in clip seconds — `sub_449800`'s own literal
 /// `0x3F000000` (= `0.5f`) fourth argument to `setAnimation`, read straight off the decompilation
 /// (recon note `0x545FC0`). Deliberately NOT [`idle::requested_blend_seconds`]'s per-action table:
 /// the original hardcodes this one constant for every stance change of every action, and there is
@@ -208,7 +208,7 @@ pub struct IdleInstanceSetup {
     /// May be empty (module doc: a species whose `Lazy` cell is blank in the data never actually
     /// enters `Lazy`, falling back to `Stay` instead of picking from nothing).
     pub lazy_pool: Arc<[Arc<Clip>]>,
-    /// M5.5c (`crate::logic::movement`'s own module doc): the body's `(SimpleStand, class, Walk)`
+    /// C (`crate::logic::movement`'s own module doc): the body's `(SimpleStand, class, Walk)`
     /// cell -- what [`Instance::request_action`] switches into while
     /// `crate::level::scene::GameScene`'s one walker (`ActiveMovement`) is in
     /// [`crate::logic::movement::Progress::Walking`]. May be empty; a body sent walking with an
@@ -219,7 +219,7 @@ pub struct IdleInstanceSetup {
     /// itself derived from this SAME pool being non-empty (`crate::level::scene::load_population`'s
     /// own `walk_speed` computation).
     pub walk_pool: Arc<[Arc<Clip>]>,
-    /// M5.8: the body's `(SimpleStand, class, Run)` cell -- the SAME thing `walk_pool` is, one row
+    /// The body's `(SimpleStand, class, Run)` cell -- the SAME thing `walk_pool` is, one row
     /// down the species matrix, entered whenever the walker's own
     /// `crate::level::scene::PopulationPlacement::gait` is `crate::logic::movepoints::Gait::Run`
     /// (`crate::logic::movement::action_for`'s own table; the original picks the row by mask, `8`
@@ -229,7 +229,7 @@ pub struct IdleInstanceSetup {
     /// `crate::logic::movepoints::can_run` vetoes at load time, so the `Stay` fallback below is a
     /// defensive backstop here rather than a reachable path.
     pub run_pool: Arc<[Arc<Clip>]>,
-    /// M5.5c: the body's `(SimpleStand, class, Turn)` cell -- what [`Instance::request_action`]
+    /// c: the body's `(SimpleStand, class, Turn)` cell -- what [`Instance::request_action`]
     /// switches into while the same walker is turning in place before its first step
     /// ([`crate::logic::movement::Progress::Turning`]). May be empty, with the same Stay fallback
     /// as `walk_pool` -- UNLIKE `walk_pool` this one is not gated by anything at the call site, so
@@ -247,16 +247,16 @@ pub struct IdleInstanceSetup {
     /// This is the pool whose absence was the user-visible bug: nothing in the port ever asked for
     /// it, so a body that fired stood perfectly still and the player could not tell who had shot.
     pub shoot_recoil_pool: Arc<[Arc<Clip>]>,
-    /// ⭐ Ранения (anim code `4`, `crate::logic::shoot_activity::anim_action`): строка `Hurt`
+    /// Ранения (anim code `4`, `crate::logic::shoot_activity::anim_action`): строка `Hurt`
     /// матрицы (`st_hurt_f/r/a_01..06` в данных). Клип, который повреждатель (`sub_584D60`)
     /// заказывает жертве ПОВЕРХ текущего движения, — «фигурка качается»
     /// (`GameScene::apply_bullet_arrival`'s hit clip). May be empty: приседные блоки шипнутых
     /// видов несут `-`; пустой пул fallback'ится в `Stay`, как все соседние.
     pub hurt_pool: Arc<[Arc<Clip>]>,
-    /// ⭐ Тяжёлое ранение (anim code `7` → строка `Fall`, `f_st_fall`): тот же повреждатель при
+    /// Тяжёлое ранение (anim code `7` → строка `Fall`, `f_st_fall`): тот же повреждатель при
     /// сумме физ. слотов урона более 40 (`damage::hit_reaction`). May be empty, как сосед.
     pub fall_pool: Arc<[Arc<Clip>]>,
-    /// KDR-41: the body's `(stance, class, Death)` cell -- the row the death strategy plays as the
+    /// The body's `(stance, class, Death)` cell -- the row the death strategy plays as the
     /// body's LAST animation order (`crate::level::scene::GameScene::lay_corpse`'s own doc). May be
     /// empty: the shipped data does leave death cells blank in some stance blocks (the whole `Suit`
     /// block carries an empty `Death` string, measured), and an empty pool falls back to `Stay`
@@ -272,7 +272,7 @@ pub struct IdleInstanceSetup {
     pub held_kind: Option<usize>,
 }
 
-/// M5.9: the five clip pools ONE stance block of a body's `species/*.txt` resolves to — exactly
+/// The five clip pools ONE stance block of a body's `species/*.txt` resolves to — exactly
 /// [`IdleInstanceSetup`]'s own five, extracted so a live stance change
 /// (`crate::level::scene::GameScene::set_stance`, the original's `sub_545FC0` -> `sub_449800`) can
 /// hand a body a whole different matrix ROW without rebuilding the body.
@@ -299,22 +299,22 @@ pub struct StancePools {
     pub shoot: Arc<[Arc<Clip>]>,
     /// M13 (P1-16): the `Shoot Recoil` row -- see [`IdleInstanceSetup::shoot_recoil_pool`].
     pub shoot_recoil: Arc<[Arc<Clip>]>,
-    /// KDR-41: the `Death` row -- see [`IdleInstanceSetup::death_pool`]. The cell the death
+    /// The `Death` row -- see [`IdleInstanceSetup::death_pool`]. The cell the death
     /// strategy's last order plays from; unlike `stay` it MAY be empty (whole stance blocks ship a
     /// blank `Death` string), and an empty row falls back to `Stay` -- see
     /// [`Instance::resolved_next_action`]'s own doc for why that is a recorded degradation rather
     /// than the original's own behaviour.
     pub death: Arc<[Arc<Clip>]>,
-    /// ⭐ Ранения: строка `Hurt` ([`IdleInstanceSetup::hurt_pool`]). May be empty (приседные
+    /// Ранения: строка `Hurt` ([`IdleInstanceSetup::hurt_pool`]). May be empty (приседные
     /// блоки шипнутых видов несут `-`), fallback в `Stay` — записанная деградация.
     pub hurt: Arc<[Arc<Clip>]>,
-    /// ⭐ Тяжёлое ранение: строка `Fall` ([`IdleInstanceSetup::fall_pool`]). May be empty, как
+    /// Тяжёлое ранение: строка `Fall` ([`IdleInstanceSetup::fall_pool`]). May be empty, как
     /// сосед.
     pub fall: Arc<[Arc<Clip>]>,
 }
 
 impl StancePools {
-    /// ⭐ KDR-34 п. 2: ЯЧЕЙКА `[стойка][действие][класс]` этой строки — срез клипов, из которого
+    /// п. 2: ЯЧЕЙКА `[стойка][действие][класс]` этой строки — срез клипов, из которого
     /// `sub_44A000` берёт `аргумент % счёт` (`[ДИЗ 0x44A107: mov edi, [ebx + eax*4 + 0x2b8]]`,
     /// счёт из таблицы по `this+0x2B8`). Читается стороной ЛОГИКИ ([`PlayingAction`]'s writer in
     /// `crate::level::scene::GameScene::note_action_played`), чтобы выбрать вариант ДО пуша кадра
@@ -325,7 +325,7 @@ impl StancePools {
     /// `AimShootRecoil`, а также `Stay` самому) отдаётся `Stay`-срез — ЗЕРКАЛО
     /// защитного плеча [`Instance::pool_for`], чтобы читатели с двух сторон порта не разошлись:
     /// вариант, выбранный здесь, обязан лежать в том же срезе, из которого его играет инстанс.
-    /// ⭐ Ранения (`Hurt`/`Fall`) теперь ячейку ИМЕЮТ (симптом владельца «фигурка не качается»).
+    /// Ранения (`Hurt`/`Fall`) теперь ячейку ИМЕЮТ (симптом владельца «фигурка не качается»).
     #[must_use]
     pub fn cell(&self, action: Action) -> &[Arc<Clip>] {
         match action {
@@ -350,7 +350,7 @@ pub struct SkinPassSetup<'a> {
     pub depth_format: wgpu::TextureFormat,
 }
 
-/// ⭐ KDR-100: то, что нужно для постройки НОВОГО вида лежащего предмета уже ПОСЛЕ `create` —
+/// То, что нужно для постройки НОВОГО вида лежащего предмета уже ПОСЛЕ `create` —
 /// раньше всё это жили локалами конструктора и умирали в нём. Скины предметов заводятся лениво,
 /// во время игры (дроп с трупа рождает `ScatteredItem`, `[ДИЗ 0x40F350]` — там скин грузится
 /// при создании), поэтому конвейер обязан переживать собственный конструктор.
@@ -363,7 +363,7 @@ struct SkinResources {
     depth_format: wgpu::TextureFormat,
 }
 
-/// ⭐ KDR-100: одна нарисованная модель лежащего предмета — буферы под rest-геометрию вида
+/// Одна нарисованная модель лежащего предмета — буферы под rest-геометрию вида
 /// (`Kind::rest`), уже переведённую в мир его матрицей, и сама матрица (`position` ×
 /// поворот вокруг вертикали × масштаб, `[ДИЗ 0x40F350..0x40F632]`: поля `+0x08..+0x18`).
 struct ScatterInstance {
@@ -431,7 +431,7 @@ struct Instance {
     /// The body's `Action::Walk` pool (M5.5c) -- may be empty ([`IdleInstanceSetup::walk_pool`]'s
     /// own doc).
     walk_pool: Arc<[Arc<Clip>]>,
-    /// The body's `Action::Run` pool (M5.8) -- may be empty ([`IdleInstanceSetup::run_pool`]'s own
+    /// The body's `Action::Run` pool -- may be empty ([`IdleInstanceSetup::run_pool`]'s own
     /// doc).
     run_pool: Arc<[Arc<Clip>]>,
     /// The body's `Action::Turn` pool (M5.5c) -- may be empty ([`IdleInstanceSetup::turn_pool`]'s
@@ -441,11 +441,11 @@ struct Instance {
     shoot_pool: Arc<[Arc<Clip>]>,
     /// M13 (P1-16): the body's `Action::ShootRecoil` pool -- may be empty.
     shoot_recoil_pool: Arc<[Arc<Clip>]>,
-    /// ⭐ Ранения: `Action::Hurt` pool -- may be empty ([`IdleInstanceSetup::hurt_pool`]).
+    /// Ранения: `Action::Hurt` pool -- may be empty ([`IdleInstanceSetup::hurt_pool`]).
     hurt_pool: Arc<[Arc<Clip>]>,
-    /// ⭐ Тяжёлое ранение: `Action::Fall` pool -- may be empty ([`IdleInstanceSetup::fall_pool`]).
+    /// Тяжёлое ранение: `Action::Fall` pool -- may be empty ([`IdleInstanceSetup::fall_pool`]).
     fall_pool: Arc<[Arc<Clip>]>,
-    /// KDR-41: the body's `Action::Death` pool -- may be empty
+    /// The body's `Action::Death` pool -- may be empty
     /// ([`IdleInstanceSetup::death_pool`]'s own doc). What a dead body freezes on.
     death_pool: Arc<[Arc<Clip>]>,
     rng: Lehmer,
@@ -519,16 +519,16 @@ pub struct SkinPass {
     kinds: Vec<Kind>,
     /// Parallel to the `instances` slice [`Self::create`] was given.
     instances: Vec<Instance>,
-    /// ⭐ KDR-100: виды лежащих предметов, уже построенные на GPU, по ключу скина. Отдельный
+    /// Виды лежащих предметов, уже построенные на GPU, по ключу скина. Отдельный
     /// список (не `kinds`): индексы `kinds` — нумерация ТЕЛ, на неё опирается вся логика
     /// (`drawn_body` и пуши), и сдвигать её появлением предмета нельзя.
     scatter_kinds: HashMap<String, (Arc<ScatteredItemKind>, Kind)>,
-    /// ⭐ KDR-100: модели лежащих предметов текущего списка ([`Self::scatter_signature`]).
+    /// Модели лежащих предметов текущего списка ([`Self::scatter_signature`]).
     scatter_items: Vec<ScatterInstance>,
-    /// ⭐ KDR-100: список позиций прошлого `set_scattered_items` — кадр с тем же списком
+    /// Список позиций прошлого `set_scattered_items` — кадр с тем же списком
     /// (неподвижный дроп) буферов не перестаивает.
     scatter_signature: Vec<ScatteredItemDraw>,
-    /// ⭐ KDR-100: конвейер для постройки новых видов после `create` ([`SkinResources`]).
+    /// Конвейер для постройки новых видов после `create` ([`SkinResources`]).
     resources: SkinResources,
     /// `game.anispeed` — the live playback multiplier every clip time in this pass is scaled by
     /// ([`Instance::update`]'s `raw_time`), i.e. this port's field-shaped stand-in for the
@@ -566,7 +566,7 @@ impl SkinPass {
             .map(|base| IdleInstanceSetup {
                 base,
                 lazy_pool: Arc::clone(&empty_lazy_pool),
-                // M5.5c: `Self::create`'s own fixtures never walk (this crate's shadow/mutation
+                // c: `Self::create`'s own fixtures never walk (this crate's shadow/mutation
                 // test fixtures, module doc) -- same empty-pool-shared-across-every-body shortcut
                 // `lazy_pool` already took here.
                 walk_pool: Arc::clone(&empty_lazy_pool),
@@ -746,7 +746,7 @@ impl SkinPass {
         }
     }
 
-    /// ⭐ KDR-100: залить модели лежащих предметов этого кадра. Сцена зовёт КАЖДЫЙ кадр, поэтому
+    /// Залить модели лежащих предметов этого кадра. Сцена зовёт КАЖДЫЙ кадр, поэтому
     /// первым делом — сравнение с прошлым списком: неподвижный дроп (общий случай) здесь ровно
     /// ничего не делает, перестройка буферов случается только на появление/изъятие предмета.
     ///
@@ -785,7 +785,7 @@ impl SkinPass {
             let Some(rest) = kind.rest.as_ref() else {
                 continue;
             };
-            // ⭐ KDR-146: обломок в полёте кувыркается по всем трём осям — полный поворот
+            // Обломок в полёте кувыркается по всем трём осям — полный поворот
             // `T·Rz·Ry·Rx·S`; ненулевые тангаж/крен включают его, лежащий предмет (нули)
             // рисуется прежней матрицей `T·Rz·S`. Порядок рысканье→тангаж→крен — тот же, что
             // у оригинальных осколков `Rz(γ)·Ry(β)·Rx(α)` ([ДИЗ sub_4D1570] — порядок
@@ -823,7 +823,7 @@ impl SkinPass {
         self.scatter_signature = items.to_vec();
     }
 
-    /// ⭐ KDR-100: постройка GPU-ресурсов одного НОВОГО вида лежащего предмета — тот же цикл,
+    /// Постройка GPU-ресурсов одного НОВОГО вида лежащего предмета — тот же цикл,
     /// что в [`Self::create_with_idle_pools`] для видов населения, плюс сразу построенный
     /// [`Kind::rest`] (предмет не анимируется, deformed-поз у него нет и не будет).
     fn build_scatter_kind(
@@ -876,7 +876,7 @@ impl SkinPass {
         built
     }
 
-    /// ⭐ KDR-100 диагностический шов: `(моделей в кадре, видов построено)` — оффскрин-прогон
+    /// Диагностический шов: `(моделей в кадре, видов построено)` — оффскрин-прогон
     /// проверяет им, что дроп дошёл до рисованного списка, а не только до реестра.
     #[must_use]
     pub fn scattered_item_stats(&self) -> (usize, usize) {
@@ -910,7 +910,7 @@ impl SkinPass {
         self.instances.len()
     }
 
-    /// ⭐ Где тело `index` стоит ПРЯМО СЕЙЧАС — то, что последним положил
+    /// Где тело `index` стоит ПРЯМО СЕЙЧАС — то, что последним положил
     /// [`Self::set_transform`] (или конструктор, если тело ещё не двигалось).
     ///
     /// Существует ради `level/shadow_pass.rs`: тень проецируется на землю ПОД телом, и брать эту
@@ -922,7 +922,7 @@ impl SkinPass {
         self.instances.get(index).map(|instance| instance.position)
     }
 
-    /// M5.5b: overrides body `index`'s rigid position/facing -- the same two inputs
+    /// b: overrides body `index`'s rigid position/facing -- the same two inputs
     /// [`Instance::create`] takes from [`SkinInstanceSetup::position`]/`facing_degrees` once, at
     /// construction, now settable again afterward for a body a caller (`crate::level::scene`'s own
     /// walking-body mechanism) is moving live. Out of range `index` is a silent no-op: a caller
@@ -940,7 +940,7 @@ impl SkinPass {
         }
     }
 
-    /// M5.5c: requests body `index` switch to `action` right now (`Instance::request_action`'s own
+    /// c: requests body `index` switch to `action` right now (`Instance::request_action`'s own
     /// doc -- `sub_448B40`'s externally-triggered switch, not [`Self::update`]'s own
     /// clip-finished dispatch). `crate::level::scene::GameScene`'s one walker is the real caller,
     /// putting a body into `Action::Walk`/`Action::Run`/`Action::Turn` while it moves and back to `Action::Stay`
@@ -954,7 +954,7 @@ impl SkinPass {
         }
     }
 
-    /// ⭐ KDR-41: то же, что [`Self::set_character_action`], но вариант клипа приносит ВЫЗЫВАЮЩИЙ —
+    /// То же, что [`Self::set_character_action`], но вариант клипа приносит ВЫЗЫВАЮЩИЙ —
     /// сущности `+0x160` оригинала (`[ДИЗ 0x44A107..0x44A10E]`, выбранный клип строки), которую
     /// порт держит на стороне логики. Смерть — единственный живой вызывающий: вариант клипа смерти
     /// выбирается ОДИН РАЗ при гибели и обязан переживать пересборки, иначе труп меняет позу.
@@ -973,12 +973,12 @@ impl SkinPass {
         }
     }
 
-    /// ⭐ `R4d`: восстановить телу `index` движение, которое оно уже играло, начатое `since_clock`
+    /// `R4d`: восстановить телу `index` движение, которое оно уже играло, начатое `since_clock`
     /// ([`Instance::restore_action`] — там же и три отличия от заказа смены). Зовут ровно из ветки
     /// СБОРКИ уровня, из записей реестра; вне её этому методу делать нечего. Индекс за границей —
     /// молчаливое не-действие, та же договорённость, что у [`Self::set_transform`].
     ///
-    /// ⭐ KDR-41: `fixed_clip` — вариант клипа, выбранный на стороне логики; у живых тел `None`
+    /// `fixed_clip` — вариант клипа, выбранный на стороне логики; у живых тел `None`
     /// (их вариант инстанс перебирает сам, долг KDR-34 п. 2), у трупа — индекс клипа смерти из его
     /// дома показа.
     pub fn restore_character_action(
@@ -994,7 +994,7 @@ impl SkinPass {
         }
     }
 
-    /// ⭐ `R4d` диагностический шов: какую строку матрицы клипов тело `index` играет прямо сейчас и
+    /// `R4d` диагностический шов: какую строку матрицы клипов тело `index` играет прямо сейчас и
     /// с какого показания часов — то же «видно применённое, а не поставленное в очередь», что у
     /// [`Self::character_stance_pools`].
     #[must_use]
@@ -1004,7 +1004,7 @@ impl SkinPass {
             .map(|instance| (instance.current_action, instance.clip_start_clock))
     }
 
-    /// ⭐ KDR-41 диагностический шов: какой НАБОР (строка, клип внутри строки) тело `index` играет
+    /// Диагностический шов: какой НАБОР (строка, клип внутри строки) тело `index` играет
     /// прямо сейчас — тот самый `+0x160` оригинала `[ДИЗ 0x44A107..0x44A10E]`, снятый с рендера
     /// после применения. Без него «труп играет клип смерти» и «труп не меняет позу при
     /// пересборке» нечем проверить. `None` — тела нет.
@@ -1015,7 +1015,7 @@ impl SkinPass {
             .map(|instance| (instance.current_action, instance.current_clip))
     }
 
-    /// ⭐ 2026-08-14 (round 3): swaps the PROP body `index` holds in its right hand, live.
+    /// 2026-08-14 (round 3): swaps the PROP body `index` holds in its right hand, live.
     ///
     /// ≙ what `GraphHuman`'s slot 9 (`sub_548020`) does every time it runs: it reads the body's
     /// ACTIVE item (`0x548098 push 0x305` / `0x54809F call 0x516A10`) and feeds the model name to
@@ -1085,7 +1085,7 @@ impl SkinPass {
             .map(|held| held.kind)
     }
 
-    /// M5.9: hands body `index` a different stance block's clip pools ([`StancePools`]) and
+    /// Hands body `index` a different stance block's clip pools ([`StancePools`]) and
     /// re-picks whatever it is currently playing out of the new row, cross-fading over
     /// [`STANCE_BLEND_SECONDS`] — `sub_449800`, which is the ENTIRE animation side of the
     /// original's stance change (`sub_545FC0` calls nothing else). Out of range `index` is a silent
@@ -1142,7 +1142,7 @@ impl SkinPass {
     /// # Panics
     /// If `index >= self.character_count()`. Every caller in this crate drives this with
     /// `0..character_count()`, so this is a programming-error guard, not a data-path condition.
-    /// ⭐ M8 (A): where one named bone of body `index` sits in the world THIS frame — the matrix
+    /// M8 (A): where one named bone of body `index` sits in the world THIS frame — the matrix
     /// the view-from-a-soldier camera (`PersonBoneCameraStrategy`) rides.
     ///
     /// `objectWorld ∘ boneMatrix`, out of the same blended pose [`Self::update`] deformed the body
@@ -1277,13 +1277,13 @@ impl SkinPass {
 
     /// Draws every body's every piece, one indexed draw call each.
     ///
-    /// ⭐ `hidden` is M8 (A): the body the camera is INSIDE, which the original refuses to draw.
+    /// `hidden` is M8 (A): the body the camera is INSIDE, which the original refuses to draw.
     /// `sub_445B70` is one line — `camera mode == 2 && this mesh == dword_70E844` — and
     /// `dword_70E844` is set in exactly one place, `sub_4B7C10`, to the mesh whose bone the camera
     /// was just attached to. Its held prop goes with it: the prop hangs off the same hand, and half
     /// a body filling the screen is worse than none.
     ///
-    /// ⭐ `unseen` (п.32 аудита, туман войны): тела, которые сторона игрока ещё ни разу не видела
+    /// `unseen` (п.32 аудита, туман войны): тела, которые сторона игрока ещё ни разу не видела
     /// на этой карте. У оригинала рендер каждого `RealEntity` стоит за флагом видимости
     /// (`sub_443EA0` гейтит слот 1 на `+584`/`+585`), и значок «замечен» держит только ВИДЕВШИХСЯ;
     /// порт прячет таких врагов ЦЕЛИКОМ — тело, предмет в руке (он висит на том же теле) и, снаружи
@@ -1319,7 +1319,7 @@ impl SkinPass {
                 self.draw_pieces(pass, &self.kinds[held.kind], &held.pieces);
             }
         }
-        // ⭐ KDR-100: модели лежащих предметов — после всех тел, в том же проходе и с теми же
+        // Модели лежащих предметов — после всех тел, в том же проходе и с теми же
         // pipeline'ами (у оригинала скин ScatteredItem грузится тем же `sub_43BF40`, что и проп).
         // Обычная непрозрачная глубино-пишущая геометрия: соседний порядок с телами значения
         // не имеет, глубина всё разрулит.
@@ -1437,7 +1437,7 @@ fn build_pipeline(
         }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
-            // M4.5/M4.6 scope: see the module doc's "cull_mode: None" section.
+            // scope: see the module doc's "cull_mode: None" section.
             cull_mode: None,
             ..Default::default()
         },
@@ -1564,11 +1564,11 @@ impl Instance {
             Action::Turn if !self.turn_pool.is_empty() => &self.turn_pool,
             Action::Shoot if !self.shoot_pool.is_empty() => &self.shoot_pool,
             Action::ShootRecoil if !self.shoot_recoil_pool.is_empty() => &self.shoot_recoil_pool,
-            // ⭐ Ранения: строка `Hurt`/`Fall` матрицы — тот же закон «своя ячейка прежде
+            // Ранения: строка `Hurt`/`Fall` матрицы — тот же закон «своя ячейка прежде
             // защитного `Stay`» (симптом владельца «фигурка не качается при попадании»).
             Action::Hurt if !self.hurt_pool.is_empty() => &self.hurt_pool,
             Action::Fall if !self.fall_pool.is_empty() => &self.fall_pool,
-            // KDR-41: `Death` is action index 7 of the clip matrix -- one of the 17 positional
+            // `Death` is action index 7 of the clip matrix -- one of the 17 positional
             // action rows the cell tokenizer walks (`sub_446FC0`), i.e. bit `0x80` in the action
             // mask. A dead body PLAYS its death row; only an empty cell falls back to `Stay` (the
             // recorded degradation -- `Self::resolved_next_action`'s own doc).
@@ -1584,7 +1584,7 @@ impl Instance {
     /// ([`crate::level::gpu::GpuError::EmptyClipPool`]'s own validation gate), so this always
     /// terminates in one step, never needing to chase a second fallback.
     ///
-    /// KDR-41: `Death` is in the same "own cell first" list, NOT in the defensive `_ => false`
+    /// `Death` is in the same "own cell first" list, NOT in the defensive `_ => false`
     /// arm. That placement is the whole point of the row: a body whose death cell resolved clips
     /// keeps playing them. A genuinely EMPTY death cell resolves to `Stay` here -- the port's
     /// fallback for the original's own empty-cell exit (`sub_44A000` leaves with the clip counter
@@ -1599,7 +1599,7 @@ impl Instance {
             Action::Turn => self.turn_pool.is_empty(),
             Action::Shoot => self.shoot_pool.is_empty(),
             Action::ShootRecoil => self.shoot_recoil_pool.is_empty(),
-            // ⭐ Ранения: свой пул прежде защитного `Stay` ([`Self::pool_for`]).
+            // Ранения: свой пул прежде защитного `Stay` ([`Self::pool_for`]).
             Action::Hurt => self.hurt_pool.is_empty(),
             Action::Fall => self.fall_pool.is_empty(),
             Action::Death => self.death_pool.is_empty(),
@@ -1620,7 +1620,7 @@ impl Instance {
     /// the instant it stops (`crate::logic::movement::action_for`'s own doc) -- nothing else in this
     /// crate ever calls this with `Walk`/`Run`/`Turn` today, so this is also the first live
     /// exerciser of [`idle::should_restart`]/[`idle::requested_blend_seconds`]'s `Walk`/`Run`/`Turn`
-    /// arms. Which of `Walk` and `Run` arrives is the walking body's own live gait (M5.8,
+    /// arms. Which of `Walk` and `Run` arrives is the walking body's own live gait (
     /// `crate::level::scene::PopulationPlacement::gait`).
     ///
     /// A no-op (module doc's `sub_448B40`'s own early exit, [`idle::should_restart`]) when
@@ -1636,7 +1636,7 @@ impl Instance {
     /// yet; sampling the CURRENT instant is the direct generalization of `Self::update`'s own freeze
     /// (which is exactly this, evaluated at `raw_time == duration`).
     ///
-    /// KDR-41: `fixed_clip` carries the clip VARIANT the CALLER already chose, so a re-request of
+    /// `fixed_clip` carries the clip VARIANT the CALLER already chose, so a re-request of
     /// the same action (or a rebuild in between) replays the SAME variant instead of drawing a new
     /// one. `None` keeps the original's own pick -- `rand() % count` off the caller's roll
     /// (`sub_44A000`). An out-of-range index is ignored in favour of the random pick rather than
@@ -1676,7 +1676,7 @@ impl Instance {
         self.binding = kind.mesh.bind_to(&rebind_pose);
     }
 
-    /// ⭐ **`R4d`: поставить тело на движение, которое оно УЖЕ играет, начатое `since_clock`** —
+    /// **`R4d`: поставить тело на движение, которое оно УЖЕ играет, начатое `since_clock`** —
     /// не заказ смены ([`Self::request_action`]), а восстановление проекции после пересборки
     /// уровня.
     ///
@@ -1695,7 +1695,7 @@ impl Instance {
     /// сущности (`sub_44A000`); у порта катает его инстанс, из своего потока
     /// ([`Instance::rng`]) — расхождение записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     ///
-    /// ⭐ **KDR-41, исключение: `fixed_clip` приносит вариант снаружи** — ровно тот `+0x160`
+    /// **исключение: `fixed_clip` приносит вариант снаружи** — ровно тот `+0x160`
     /// оригинала, только носит его у порта сторона ЛОГИКИ (у трупа — дом показа
     /// [`crate::level::scene::GameScene::CorpseDisplay`]). Смерть выбирает клип один раз
     /// (`rand() % счёт` того же `sub_44A000`), и труп обязан застывать на нём через ЛЮБОЕ число
@@ -1968,7 +1968,7 @@ impl Instance {
             debug_assert_eq!(kind_piece.vertex_count, instance_piece.vertices.len());
         }
         self.update_held(queue, held_kind, &final_pose);
-        // ⭐ M8 (A): the SAME blended pose the vertices were deformed with, kept for
+        // M8 (A): the SAME blended pose the vertices were deformed with, kept for
         // [`SkinPass::character_bone_world`]. The view-from-a-soldier camera
         // (`PersonBoneCameraStrategy`) rides a bone of the body's live pose, and re-sampling the
         // clip for it would put the camera one cross-fade away from the head it is supposed to be
@@ -2313,7 +2313,7 @@ mod tests {
                 rng_seed,
             },
             lazy_pool: Arc::from(lazy_pool),
-            // M5.5c: the Stay/Lazy-only tests calling this helper never request `Action::Walk`/
+            // c: the Stay/Lazy-only tests calling this helper never request `Action::Walk`/
             // `Action::Run`/`Action::Turn`, so an empty pool here is inert for them --
             // `build_test_pass_with_idle_pools` below is the richer helper the walk/run/turn tests
             // use instead.
@@ -2342,7 +2342,7 @@ mod tests {
     }
 
     /// Like [`build_test_pass_with_lazy`], but with explicit `walk_pool`/`run_pool`/`turn_pool` too
-    /// (M5.5c, M5.8) -- for the `request_action`/`set_character_action` integration tests below,
+    /// (M5.5c) -- for the `request_action`/`set_character_action` integration tests below,
     /// which need a body that actually HAS something to switch into.
     #[allow(clippy::too_many_arguments)]
     fn build_test_pass_with_idle_pools(
@@ -2452,7 +2452,7 @@ mod tests {
             Arc::new(constant_position_clip(0.0)),
             Arc::new(constant_position_clip(100.0)),
         ];
-        // ⭐ 2026-08-21: зерно 22245, а не 2. Целочисленный жребий движка (`sub_50B8E0`) делит
+        // Зерно 22245, а не 2. Целочисленный жребий движка (`sub_50B8E0`) делит
         // состояние на `0x7FFFFFFE / n` ДО остатка, поэтому при `n = 2` единицу даёт только
         // состояние из верхней половины домена; 22245 — наименьшее зерно с таким первым шагом.
         let Some((_device, queue, mut pass)) =
@@ -2475,7 +2475,7 @@ mod tests {
         );
     }
 
-    /// ⭐ A3: the live `game.anispeed` must reach the SAMPLER, not just be stored on the pass.
+    /// A3: the live `game.anispeed` must reach the SAMPLER, not just be stored on the pass.
     ///
     /// This is the half of the wiring a config-side test cannot see. `crate::level::scene`'s logic
     /// side divides root motion by the same number ([`crate::logic::movement::walking_speed`]), so a
@@ -2711,7 +2711,7 @@ mod tests {
         );
     }
 
-    /// Mutation coverage (M4.9): a mutation that made [`Instance::create`] pick its very first clip
+    /// Mutation coverage: a mutation that made [`Instance::create`] pick its very first clip
     /// from `Action::Lazy` instead of `Action::Stay` (or that swapped which field
     /// [`IdleInstanceSetup`] feeds into `stay_pool`/`lazy_pool`) would read the `Lazy` pool's
     /// distinguishing position (`999`) here instead of `Stay`'s (`100`). Both pools are zero
@@ -2739,7 +2739,7 @@ mod tests {
         );
     }
 
-    /// Mutation coverage (M4.9, task's "троттлинг 1/3с" requirement): a mutation that dropped
+    /// Mutation coverage (task's "троттлинг 1/3с" requirement): a mutation that dropped
     /// `Instance::update`'s throttle guard entirely (running the clip-finished check every frame,
     /// M4.6's shape) would already have switched/restarted the clip by the SECOND assertion below,
     /// changing the sampled position away from the frozen end-of-clip value this test expects.
@@ -2906,7 +2906,7 @@ mod tests {
         );
     }
 
-    /// M5.8: the same switch, one row further down the species matrix. `Action::Run` must play the
+    /// The same switch, one row further down the species matrix. `Action::Run` must play the
     /// body's OWN `Run` pool, not its `Walk` pool and not `Stay` -- the renderer half of "running
     /// picks the `Run` row" (`crate::logic::movement::action_for`). The three pools carry three
     /// distinct positions precisely so a mutation collapsing `Run` onto either neighbour is visible
@@ -2943,7 +2943,7 @@ mod tests {
         );
     }
 
-    /// M5.8's own empty-pool fallback (the same one `Lazy`/`Turn` already have): a body whose `Run`
+    /// 's own empty-pool fallback (the same one `Lazy`/`Turn` already have): a body whose `Run`
     /// cell is blank in the data falls back to `Stay`, never to an empty-pool index panic. Not a
     /// reachable path for a real body -- `crate::logic::movepoints::can_run` refuses to put one into
     /// `Gait::Run` at all when this pool is empty -- but `request_action` itself must not depend on
@@ -3069,7 +3069,7 @@ mod tests {
         );
     }
 
-    /// M5.5c's own empty-pool fallback (mirroring `Lazy`'s, module doc): requesting `Action::Turn`
+    /// C's own empty-pool fallback (mirroring `Lazy`'s, module doc): requesting `Action::Turn`
     /// against a body with no `turn_pool` at all must resolve to `Stay`, never panic or silently
     /// index an empty slice.
     #[test]
@@ -3232,7 +3232,7 @@ mod tests {
         prop_mesh_at(bone, PROP_LOCAL)
     }
 
-    /// ⭐ 2026-08-14 (round 3): [`prop_mesh`] with the local offset parameterized too, so a test can
+    /// 2026-08-14 (round 3): [`prop_mesh`] with the local offset parameterized too, so a test can
     /// build a SECOND prop kind that is distinguishable from the first by where its one vertex
     /// lands — which is what proves [`SkinPass::set_held_kind`] really swapped the geometry rather
     /// than only the index.
@@ -3357,7 +3357,7 @@ mod tests {
                     alpha_test: None,
                 }],
             },
-            // ⭐ 2026-08-14 (round 3): kind 2 -- a SECOND prop nobody holds at construction, so
+            // 2026-08-14 (round 3): kind 2 -- a SECOND prop nobody holds at construction, so
             // its `rest` geometry is deliberately NOT built by `create_with_idle_pools`.
             // `SkinPass::set_held_kind` has to build it on first use, and a body swapped onto it
             // has to draw at `SECOND_PROP_LOCAL` rather than at [`PROP_LOCAL`].
@@ -3510,7 +3510,7 @@ mod tests {
         assert_eq!(pass.stats().0, 1);
     }
 
-    /// ⭐ 2026-08-14 (round 3) — the GPU half of "the model in the hand follows the ACTIVE item"
+    /// 2026-08-14 (round 3) — the GPU half of "the model in the hand follows the ACTIVE item"
     /// (`sub_548020`, [ДИЗ] `0x548098 push 0x305` / `0x54809F call 0x516A10`).
     ///
     /// Three separate facts:
@@ -3586,10 +3586,8 @@ mod tests {
         assert_eq!(HELD_ITEM_BONE_FIXTURE, attachment::HELD_ITEM_BONE);
     }
 
-    // -----------------------------------------------------------------------------------------
-    // KDR-41: the `Death` row. A dead body plays its own death cell, the variant chosen ONCE on
+    // The `Death` row. A dead body plays its own death cell, the variant chosen ONCE on
     // the logic side replays through restorations, and an empty cell degrades to `Stay`.
-    // -----------------------------------------------------------------------------------------
 
     /// One stance row whose `Death` cell carries a distinct pose (bone x=400) against the stay
     /// pool's own (x=0); every other cell is empty, like most shipped rows are.
@@ -3622,7 +3620,7 @@ mod tests {
         Some((device, queue, pass))
     }
 
-    /// KDR-41: the death strategy's last order (`[ДИЗ 0x5823B0..0x5823B9]`, anim code 3) must put
+    /// The death strategy's last order (`[ДИЗ 0x5823B0..0x5823B9]`, anim code 3) must put
     /// a body INTO its death cell, not leave it on the standing idle. The vertex must come out of
     /// the `Death` pool's clip (x=400, +1 bind offset), not `Stay`'s (x=0). A mutation dropping
     /// the `Action::Death` arm from [`Instance::pool_for`] plays `Stay` here and goes red.
@@ -3652,7 +3650,7 @@ mod tests {
         );
     }
 
-    /// KDR-41, fact 6: the original keeps the CHOSEN clip variant on the entity (`+0x160`,
+    /// Fact 6: the original keeps the CHOSEN clip variant on the entity (`+0x160`,
     /// `[ДИЗ 0x44A107..0x44A10E]`), so a rebuild replays it; the port carries it across BOTH
     /// switch seams. The pinned index must win over the instance's own roll even when the roll
     /// would have chosen differently (`rng_seed: 4` rolls clip 0 first on a three-clip pool --

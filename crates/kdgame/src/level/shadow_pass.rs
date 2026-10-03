@@ -148,7 +148,6 @@ const DEGENERATE_CROSS_THRESHOLD: f32 = 0.01;
 /// `width = 1 << quality`, `height = 1 << quality`, `row_shift = quality`, having first thrown
 /// `CasusImprovisus` for anything above `8`. This port does not expose the key (nothing in
 /// `crate::core::config::VideoConfig` parses it), so it is pinned to the shipped default -- see
-/// `oracle/KNOWN_DIVERGENCES.md`.
 const SHADOW_QUALITY: u32 = 6;
 
 /// One silhouette texture's edge, in texels: `1 << SHADOW_QUALITY` = 64 (see [`SHADOW_QUALITY`]).
@@ -592,7 +591,7 @@ pub struct ShadowPass {
     /// never changes after placement (only its POSE does), so there is nothing to refresh here per
     /// frame the way [`SkinPass`] refreshes deformed vertices.
     ///
-    /// ⭐ **Слепок ЗАГРУЗКИ, и он больше не участвует в проекции** — только запасной вариант для
+    /// **Слепок ЗАГРУЗКИ, и он больше не участвует в проекции** — только запасной вариант для
     /// тела, которого в проходе анимации ещё нет ([`Self::rebuild`] спрашивает живое положение у
     /// [`SkinPass::character_position`]).
     ///
@@ -605,7 +604,7 @@ pub struct ShadowPass {
     /// `system.video.shadowrate`'s base period (`crate::core::config::VideoConfig::shadow_rate`,
     /// module doc's "Throttling" section).
     shadow_rate: f32,
-    /// ⭐ п.32 аудита (туман войны): индексы тел (нумерация [`SkinPass`]), чья тень вырождена —
+    /// п.32 аудита (туман войны): индексы тел (нумерация [`SkinPass`]), чья тень вырождена —
     /// ставит [`GpuLevel::render`] из [`Self::set_unseen`] перед [`Self::update`].
     unseen: std::collections::HashSet<usize>,
     /// `sub_43D2E0`'s own projection axes (`light_basis(LIGHT_DIR)`), cached rather than
@@ -812,7 +811,7 @@ impl ShadowPass {
             shadow_rate,
             light_u,
             light_v,
-            // ⭐ п.32: пусто, пока кадр не сказал, кого прятать ([`Self::set_unseen`]).
+            // п.32: пусто, пока кадр не сказал, кого прятать ([`Self::set_unseen`]).
             unseen: std::collections::HashSet::new(),
         }
     }
@@ -917,7 +916,7 @@ impl ShadowPass {
     ///    on `china_town`'s current population, ten times a second at the shipped `shadowrate`),
     ///    which is only harmless while every body happens to rebuild on the same frame -- exactly
     ///    what this port's uniform throttle does today, and what `sub_43D260`'s unmodelled
-    ///    per-owner rate multiplier (see `oracle/KNOWN_DIVERGENCES.md`) would stop doing.
+    ///    per-owner rate multiplier would stop doing.
     /// 2. **Only when the silhouette actually changed** ([`Self::upload_layer`]). Measured over one
     ///    simulated second: 12 % of `china_town`'s rebuilds (9 % of `h_house`'s) re-produce the
     ///    byte-identical image of a pose whose projection did not move, and send nothing. The rest
@@ -933,7 +932,7 @@ impl ShadowPass {
     pub fn update(&mut self, queue: &wgpu::Queue, characters: &SkinPass, now: f32) {
         self.vertices.clear();
         for index in 0..self.states.len() {
-            // ⭐ п.32 аудита (туман войны): тень невидимого врага вырождается в точку — одна
+            // п.32 аудита (туман войны): тень невидимого врага вырождается в точку — одна
             // нулевая площадь, ни одного пикселя, при ТОМ ЖЕ одиночном draw-вызове
             // ([`Self::draw`] рисует весь буфер одним диапазоном). Пересборку силуэта скрытому
             // не делаем: увидели — ближайший срок (`shadow_rate`) вернёт всё как было.
@@ -974,7 +973,7 @@ impl ShadowPass {
         }
     }
 
-    /// ⭐ п.32 аудита (туман войны): тела, чью тень НЕ рисуем — тот же набор, что
+    /// п.32 аудита (туман войны): тела, чью тень НЕ рисуем — тот же набор, что
     /// [`super::skin_pass::SkinPass::draw_with_hidden`] прячет в проходе тел. «Вызывающий кладёт,
     /// [`Self::update`] заливает» — контракт всех проходов; сет читается до вырождения квада.
     pub fn set_unseen(&mut self, unseen: std::collections::HashSet<usize>) {
@@ -988,7 +987,7 @@ impl ShadowPass {
         // cannot also read `self.raster.edge` inside their own arguments.
         let (light_u, light_v, edge) = (self.light_u, self.light_v, self.raster.edge);
         self.states[index].last_update = Some(now);
-        // ⭐⭐ **Живой прогон 2026-08-19, находка 1: «у бегущих спецназовцев пропадают тени».**
+        // **Живой прогон 2026-08-19, находка 1: «у бегущих спецназовцев пропадают тени».**
         // Земля под телом берётся из ЖИВОГО положения инстанса, а не из слепка расстановки
         // ([`Self::ground_positions`] остаётся запасным вариантом для тела, которого в проходе
         // ещё нет). До этой правки тень бегущего проецировалась на высоту той клетки, где тело
@@ -1144,9 +1143,7 @@ mod tests {
         (a - b).abs() < 1e-5
     }
 
-    // -----------------------------------------------------------------------------------------
     // Constants transcribed from the disassembly (module doc)
-    // -----------------------------------------------------------------------------------------
 
     /// `sub_451990`'s empty-light-list fallback is `normalize(0.7, 0.7, -1.0)`, reproduced here at
     /// runtime (the module doc's "disassembly, not pseudocode" section) and compared against the
@@ -1187,9 +1184,7 @@ mod tests {
         assert_eq!(SHADOW_ALPHA.to_bits(), 0.95_f32.to_bits());
     }
 
-    // -----------------------------------------------------------------------------------------
     // sub_43D2E0: the light-perpendicular basis
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn light_basis_is_orthonormal_and_perpendicular_to_the_light_direction() {
@@ -1226,9 +1221,7 @@ mod tests {
         assert!(close(u.dot(v), 0.0));
     }
 
-    // -----------------------------------------------------------------------------------------
     // sub_451F10 / sub_43EA80: the silhouette bound
-    // -----------------------------------------------------------------------------------------
 
     fn measure(vertices: &[Vec3], u: Vec3, v: Vec3) -> SilhouetteBounds {
         SilhouetteBounds::measure(vertices.iter().copied(), u, v).expect("non-empty")
@@ -1280,9 +1273,7 @@ mod tests {
         assert!(SilhouetteBounds::measure(std::iter::empty(), Vec3::X, Vec3::Y).is_none());
     }
 
-    // -----------------------------------------------------------------------------------------
     // Geometry: projecting the light-space bound onto the ground
-    // -----------------------------------------------------------------------------------------
 
     /// Two points on the SAME light ray must project to the same ground point (the property
     /// `quad_corners` relies on when it feeds `a * u + b * v`, dropping the along-light component
@@ -1314,9 +1305,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // Quad construction
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn quad_corners_lie_in_the_ground_plane_and_span_the_measured_bound() {
@@ -1351,9 +1340,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // sub_43EA80 / sub_451500 / sub_43F230: the silhouette rasterizer
-    // -----------------------------------------------------------------------------------------
 
     /// Test-only edge width: small enough to write shapes out by hand, big enough for the
     /// scanline walker's four cases to all occur.
@@ -1731,9 +1718,7 @@ mod tests {
         assert_eq!(silhouette_layer_bytes(), 64 * 64 * 4);
     }
 
-    // -----------------------------------------------------------------------------------------
     // Integration: throttling against a real (synthetic) `SkinPass`
-    // -----------------------------------------------------------------------------------------
 
     fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
         pollster::block_on(async {

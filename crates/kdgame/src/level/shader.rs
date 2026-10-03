@@ -165,11 +165,11 @@ pub struct RenderStage {
     pub no_mipmap: bool,
     /// `nopicmip` (M2.7 item 2): see [`BaseMaterial::no_picmip`] -- parsed, deliberately inert.
     pub no_picmip: bool,
-    /// `rgbGen` (M2.6, recon Q1/Q2).
+    /// `rgbGen` (recon Q1/Q2).
     pub rgb_gen: RgbGen,
-    /// `alphaGen` (M2.6, recon Q1/Q2).
+    /// `alphaGen` (recon Q1/Q2).
     pub alpha_gen: AlphaGen,
-    /// Dynamic `tcMod rotate`/`scroll` entries, in source order (M2.6, recon Q3). Composed onto an
+    /// Dynamic `tcMod rotate`/`scroll` entries, in source order (recon Q3). Composed onto an
     /// identity accumulator via left-multiply in this same order -- i.e. reproducing the engine's
     /// own per-entry "compose onto the accumulator" chain (`sub_4B3C80`) -- by
     /// [`crate::level::gpu`]'s per-frame evaluation. Empty when the stage has no dynamic `tcMod`
@@ -184,7 +184,7 @@ pub struct RenderStage {
 
 impl RenderStage {
     /// Whether this stage carries ANY directive [`MaterialState`]'s legacy single-stage model
-    /// cannot represent at all (M2.6): a `rgbGen`/`alphaGen` other than the pre-M2.6 implicit
+    /// cannot represent at all: a `rgbGen`/`alphaGen` other than the pre-M2.6 implicit
     /// "texture's own color" default, a dynamic `tcMod`, or a `zbias`. `scene.rs`'s material-plan
     /// split routes a stage carrying any of these through the general multipass path even when it
     /// is the material's only stage, since the legacy fast path has nowhere to put this state --
@@ -218,7 +218,7 @@ impl StageList {
     /// per-stage sampler selection (design doc §4), so a `clampmap` base stage falls through to
     /// the general multipass path instead, where clamp addressing is honored.
     ///
-    /// M2.5 Chunk 1 dropped any `tcGen reflection` stage before this check, which let the
+    /// Chunk 1 dropped any `tcGen reflection` stage before this check, which let the
     /// census's 382-definition reflection-then-lightmap pattern (and its smaller siblings, e.g.
     /// the `DST_COLOR ONE`-reflection variant) collapse to this same two-stage shape and take the
     /// fold -- silently skipping the reflection layer instead of drawing it. Chunk 2 renders that
@@ -229,7 +229,7 @@ impl StageList {
     /// to the general per-stage path below, where every stage (including the reflection one)
     /// actually draws. See `oracle/KNOWN_DIVERGENCES.md`'s M2.5 Chunk 1 entry, corrected here.
     ///
-    /// M2.6 extends the same reasoning to any stage carrying dynamic state
+    /// Extends the same reasoning to any stage carrying dynamic state
     /// ([`RenderStage::has_dynamic_state`]): the folded fast path's single [`super::gpu::PreparedStage`]
     /// has nowhere to put a wave/tcMod/zbias evaluation, so a base+lightmap pair where either
     /// stage carries one falls through to the general path too, where it draws (and animates) for
@@ -543,7 +543,7 @@ impl ShaderDef {
                 },
             );
         let (cull, cull_unmodeled) = self.cull();
-        // M2.7 item 2: read directly off the selected stage rather than threading through
+        // Item 2: read directly off the selected stage rather than threading through
         // `StageState` -- `no_mipmap`/`no_picmip` don't interact with blend/alpha/depth
         // resolution, so there is nothing else for a dedicated tuple slot to carry.
         let (no_mipmap, no_picmip) =
@@ -713,7 +713,7 @@ impl ShaderStage {
         })
     }
 
-    /// `rgbGen`'s argument (M2.6, recon Q1/Q2). An unrecognized argument (e.g. the zero-occurrence
+    /// `rgbGen`'s argument (recon Q1/Q2). An unrecognized argument (e.g. the zero-occurrence
     /// `identity`/`entity`/`lightingDiffuse`, or a malformed `wave` missing one of its four numeric
     /// parameters) falls back to [`RgbGen::None`], same as an absent directive.
     fn rgb_gen(&self) -> RgbGen {
@@ -726,7 +726,7 @@ impl ShaderStage {
         )
     }
 
-    /// `alphaGen`'s argument (M2.6, recon Q1/Q2). Structurally identical to [`Self::rgb_gen`]; see
+    /// `alphaGen`'s argument (recon Q1/Q2). Structurally identical to [`Self::rgb_gen`]; see
     /// [`AlphaGen`]'s doc comment for why it is still its own type.
     fn alpha_gen(&self) -> AlphaGen {
         gen_directive(
@@ -738,7 +738,7 @@ impl ShaderStage {
         )
     }
 
-    /// Every `tcMod rotate`/`scroll` directive in this stage, in source order (M2.6, recon Q3).
+    /// Every `tcMod rotate`/`scroll` directive in this stage, in source order (recon Q3).
     /// `tcMod scale` is excluded (handled separately by [`Self::accumulated_uv_scale`]); a
     /// malformed entry (wrong argument count, non-finite value) is skipped rather than rejecting
     /// the whole stage, matching this parser's general "preserve what we can, on a directive we
@@ -770,7 +770,7 @@ impl ShaderStage {
         entries
     }
 
-    /// `zbias`'s literal integer argument, copied verbatim (M2.6, recon Q4). `None` when absent or
+    /// `zbias`'s literal integer argument, copied verbatim (recon Q4). `None` when absent or
     /// unparsable.
     fn zbias(&self) -> Option<i32> {
         self.directives
@@ -1033,7 +1033,7 @@ struct StageState {
     clamp: bool,
 }
 
-/// Shared `rgbGen`/`alphaGen` argument parser (M2.6, recon Q1/Q2): both directives resolve to the
+/// Shared `rgbGen`/`alphaGen` argument parser (recon Q1/Q2): both directives resolve to the
 /// same three shapes (`none`/`wave <func> <base> <amp> <phase> <freq>`/`vertex`), differing only
 /// in which concrete enum they produce. `wave`'s five arguments (the function name plus four
 /// numeric parameters) must all parse and be finite, or the whole directive falls back to `none`.

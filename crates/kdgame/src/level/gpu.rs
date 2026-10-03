@@ -46,7 +46,7 @@ use wgpu::util::DeviceExt;
 /// Самая крупная шипнутая партикль-система взрыва даёт `MaxPartNum=50 * density + 10` = 60
 /// частиц, но одним материалом рисуется не больше нескольких эффектов одновременно. 2048
 /// спрайтов — это 12288 вершин по 36 байт = 442 КБ на материал, а материалов во всей таблице
-/// `3DEffects.txt` ровно 7. ⭐ TD-E03: живых эффектов менеджер больше НЕ ограничивает (как и
+/// `3DEffects.txt` ровно 7. живых эффектов менеджер больше НЕ ограничивает (как и
 /// оригинал), поэтому при насыщенной сцене этот пул — единственный ресурсный предел, и
 /// переполнение обрезает ТОЛЬКО спрайты кадра (`ParticlePass::update`), не роняя ничего и не
 /// трогая логическое время попадания/огня.
@@ -102,7 +102,7 @@ pub struct GpuVertex {
     pub normal: [f32; 3],
 }
 
-/// Which floor a draw's geometry belongs to (M2.4).
+/// Which floor a draw's geometry belongs to.
 ///
 /// `general/basis` tags every face with a floor index in its `+12` field (see `basis.rs`'s
 /// `BasisFace::flags`; real range `{1, 2}` across all 32 shipped maps). Placed static objects and
@@ -146,7 +146,7 @@ pub enum FloorVisibility {
     /// Only the lowest-numbered floor tag present in the level renders, plus every
     /// [`Floor::Unassigned`] draw -- the original's "roof off" ground-floor reveal.
     ///
-    /// ⭐ **The default, and a level really does open this way** (`PLAN.md` F6). The state lives in
+    /// **The default, and a level really does open this way** (`PLAN.md` F6). The state lives in
     /// the global byte `byte_70C048`, which sits in the BSS tail of `.data` and is therefore zeroed
     /// by the PE loader; the level loader's tail (`sub_41EF70` at `0x41FD44`) only READS it, as
     /// `floor_limit = (byte != 0) + 1`. No initialiser exists anywhere — a whole-image scan for the
@@ -200,26 +200,26 @@ pub struct PreparedStage {
     /// underlying texture (a shipped corpus rarity, if it occurs at all), `GpuLevel::create`
     /// resolves it by "any consumer says `nomipmap`" -- see its own texture-upload code.
     pub no_mipmap: bool,
-    /// `rgbGen` (M2.6, recon `ANIMATION-AND-COLOR.md` Q1/Q2). [`RgbGen::Wave`] is evaluated on the
+    /// `rgbGen` (recon `ANIMATION-AND-COLOR.md` Q1/Q2). [`RgbGen::Wave`] is evaluated on the
     /// CPU once per draw per frame ([`GpuLevel::render`]) into [`DrawUniform::color_multiplier`];
     /// [`RgbGen::Vertex`] renders identically to [`RgbGen::None`] (the `+24` `general/basis` field
     /// measurement did not support wiring it to a real per-vertex color -- see
     /// `oracle/KNOWN_DIVERGENCES.md`).
     pub rgb_gen: RgbGen,
-    /// `alphaGen` (M2.6). See [`Self::rgb_gen`]'s doc comment.
+    /// `alphaGen`. See [`Self::rgb_gen`]'s doc comment.
     pub alpha_gen: AlphaGen,
-    /// Dynamic `tcMod rotate`/`scroll` entries, in source order (M2.6, recon Q3). Composed into a
+    /// Dynamic `tcMod rotate`/`scroll` entries, in source order (recon Q3). Composed into a
     /// texture transform matrix on the CPU once per draw per frame; empty (the identity transform)
     /// for a stage with no dynamic `tcMod` at all -- most stages.
     pub tcmod: Vec<TcModEntry>,
-    /// `zbias`'s literal value, copied verbatim (M2.6, recon Q4). Joins [`PipelineKey`] as a depth-
+    /// `zbias`'s literal value, copied verbatim (recon Q4). Joins [`PipelineKey`] as a depth-
     /// bias pipeline state; see [`depth_bias_for`] for the port's documented mapping decision.
     pub zbias: Option<i32>,
 }
 
 impl PreparedStage {
     /// Whether this stage's [`DrawUniform`] needs recomputing every frame from the current game
-    /// clock (M2.6): a wave-driven `rgbGen`/`alphaGen`, or any dynamic `tcMod`. [`RgbGen::Vertex`]/
+    /// clock: a wave-driven `rgbGen`/`alphaGen`, or any dynamic `tcMod`. [`RgbGen::Vertex`]/
     /// [`AlphaGen::Vertex`] and `zbias` do NOT require a per-frame uniform rewrite (vertex color is
     /// static per-vertex GPU data were it wired up, and `zbias` is a pipeline-time depth-bias
     /// state, not a per-draw uniform).
@@ -245,13 +245,13 @@ pub struct StageInput<S: AsRef<str>> {
     pub reflection: bool,
     /// `nomipmap` (M2.7 item 2): see [`PreparedStage::no_mipmap`].
     pub no_mipmap: bool,
-    /// `rgbGen` (M2.6): see [`PreparedStage::rgb_gen`].
+    /// `rgbGen`: see [`PreparedStage::rgb_gen`].
     pub rgb_gen: RgbGen,
-    /// `alphaGen` (M2.6): see [`PreparedStage::alpha_gen`].
+    /// `alphaGen`: see [`PreparedStage::alpha_gen`].
     pub alpha_gen: AlphaGen,
-    /// Dynamic `tcMod` entries (M2.6): see [`PreparedStage::tcmod`].
+    /// Dynamic `tcMod` entries: see [`PreparedStage::tcmod`].
     pub tcmod: Vec<TcModEntry>,
-    /// `zbias` (M2.6): see [`PreparedStage::zbias`].
+    /// `zbias`: see [`PreparedStage::zbias`].
     pub zbias: Option<i32>,
 }
 
@@ -267,7 +267,7 @@ pub enum StageTextureInput<S: AsRef<str>> {
 pub struct PreparedDraw {
     pub name: String,
     pub vertices: Vec<GpuVertex>,
-    /// Волна 3 (сток ВЗ): u32 — `general/basis` pd_5floor несёт 74272 вершины, u16-индекс
+    /// (сток ВЗ): u32 — `general/basis` pd_5floor несёт 74272 вершины, u16-индекс
     /// такие карты не адресует; буфер индексов и `IndexFormat::Uint32` в рендере согласованы.
     pub indices: Vec<u32>,
     /// Legacy single-stage accessor: [`Self::stages`]`[0]`'s texture when that stage samples a
@@ -280,7 +280,7 @@ pub struct PreparedDraw {
     pub model: [f32; 16],
     /// Legacy single-stage accessor: [`Self::stages`]`[0]`'s own `uv_scale`.
     pub uv_scale: [f32; 2],
-    /// The material-level state (M2.2): `cull`/`surfaceparam` flags, consumed by [`GpuLevel`] for
+    /// The material-level state: `cull`/`surfaceparam` flags, consumed by [`GpuLevel`] for
     /// every stage of this draw (design doc §1 -- `MaterialState` is not duplicated per stage).
     /// Its `blend`/`alpha_test`/`depth_*` fields mirror [`Self::stages`]`[0]` for a single-stage
     /// material (the M2/M2.2 selected-stage result); a multi-stage draw's actual per-stage
@@ -290,7 +290,7 @@ pub struct PreparedDraw {
     /// [`GpuLevel::render`] transforms it by `model` every frame to sort the transparent bucket
     /// back-to-front against the current camera position (design doc §6/Task B6).
     pub centroid: [f32; 3],
-    /// Which floor this draw belongs to (M2.4), consumed by [`GpuLevel::render`] to filter draws
+    /// Which floor this draw belongs to, consumed by [`GpuLevel::render`] to filter draws
     /// by [`FloorVisibility`].
     pub floor: Floor,
     /// Every stage this draw executes, in source order, over the SAME [`Self::vertices`]/
@@ -356,14 +356,14 @@ pub struct PreparedLevel {
     /// The materials [`Self::particles`] index into, deduplicated by name. Empty whenever
     /// [`Self::particles`] is.
     pub particle_materials: Arc<[ParticleMaterial]>,
-    /// M4.6: every distinct skin+material set the level's population needs, deduplicated so that
+    /// Every distinct skin+material set the level's population needs, deduplicated so that
     /// several bodies sharing one `.SKIN` (or a `.SKIN` whose own pieces reuse one texture --
     /// `hacker_head_shad`/`hacker_eye_shad` both sampling `head.tga`) share ONE mesh/material set
     /// instead of each body carrying its own copy (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry).
     /// [`Self::characters`] indexes into this. Empty when the level places nobody, or nobody's
     /// data resolved -- tolerated exactly like a missing halo or particle system.
     pub character_kinds: Arc<[CharacterKind]>,
-    /// M4.6: every placed, animated body the level's population resolved
+    /// Every placed, animated body the level's population resolved
     /// (`crate::logic::spawn_runtime::populate`, see `crate::level::scene::load_population`).
     /// Empty under the same conditions as [`Self::character_kinds`].
     pub characters: Arc<[PlacedCharacterInstance]>,
@@ -373,7 +373,7 @@ pub struct PreparedLevel {
     /// not resolve -- a level then renders its population with no shadows rather than failing to
     /// load.
     pub shadow_material: Option<Arc<ShadowMaterial>>,
-    /// M5.3: the level's four tactical hex overlay materials (`level/grid_pass.rs`). Engine-wide
+    /// The level's four tactical hex overlay materials (`level/grid_pass.rs`). Engine-wide
     /// content (`Shaders.sys/effects.shader`), not level-placed, so unlike [`Self::halo_material`]
     /// this is never empty for a level that loaded at all -- but any INDIVIDUAL layer inside it can
     /// still be `None` if that one material or texture failed to resolve.
@@ -396,7 +396,7 @@ pub struct HaloMaterial {
     pub blend: BlendMode,
 }
 
-/// One of the four tactical hex overlay materials (M5.3): `joint_grid`/`path_grid`/`land_grid`/
+/// One of the four tactical hex overlay materials: `joint_grid`/`path_grid`/`land_grid`/
 /// `front_grid`, all defined in the SAME `Shaders.sys/effects.shader` as [`HaloMaterial`] and
 /// [`ParticleMaterial`] (`level/grid_pass.rs`'s own module doc). Every shipped one is `blendfunc
 /// blend` with no `rgbGen`, so `blend` is the only field this reduces to.
@@ -406,7 +406,7 @@ pub struct GridLayerMaterial {
     pub blend: BlendMode,
 }
 
-/// A level's whole tactical hex overlay material set (M5.3) -- one slot per layer, `None` when
+/// A level's whole tactical hex overlay material set -- one slot per layer, `None` when
 /// that layer's material or texture did not resolve (the level still renders, just without that
 /// one layer, the same tolerant contract [`HaloMaterial`]/[`ParticleMaterial`] already have).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -415,7 +415,7 @@ pub struct GridMaterials {
     pub front: Option<GridLayerMaterial>,
     pub joint: Option<GridLayerMaterial>,
     pub land: Option<GridLayerMaterial>,
-    /// ⭐ KDR-147/TD-H03: `purewhite` (`shaders.sys/shaders.shader`, НЕ effects.shader) —
+    /// `purewhite` (`shaders.sys/shaders.shader`, НЕ effects.shader) —
     /// белые контуры зон видимости `sub_443FA0`. Отдельный слот того же пасса меток.
     pub contour: Option<GridLayerMaterial>,
 }
@@ -501,7 +501,6 @@ pub struct ParticleMaterial {
 /// `Shaders.sys/units.shader`) -- this milestone deliberately does not draw a `$lightmap` stage
 /// for a character (it has no lightmap UVs and the level atlas would be the wrong light anyway)
 /// or a `tcGen reflection` stage (`hacker_glass_shad`'s glass panel); see
-/// `oracle/KNOWN_DIVERGENCES.md`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkinPieceMaterial {
     /// Index into [`PreparedLevel::textures`] -- the SAME deduplicated pool the level's own draws
@@ -523,7 +522,7 @@ pub struct SkinPieceMaterial {
     pub alpha_test: Option<f32>,
 }
 
-/// One distinct skin+material set the level's population needs (M4.6). Several
+/// One distinct skin+material set the level's population needs. Several
 /// [`PlacedCharacterInstance`]s index into the SAME [`CharacterKind`] when they share a skin
 /// (`crate::level::scene::load_population` deduplicates by normalized skin path), which is what
 /// lets [`GpuLevel`] build one pipeline/bind-group/index-buffer per KIND rather than per body --
@@ -541,7 +540,7 @@ pub struct CharacterKind {
     pub materials: Vec<SkinPieceMaterial>,
 }
 
-/// ⭐ KDR-100: материал одного куска скина ЛЕЖАЩЕГО ПРЕДМЕТА — то же, что
+/// Материал одного куска скина ЛЕЖАЩЕГО ПРЕДМЕТА — то же, что
 /// [`SkinPieceMaterial`], но текстура несёт СВОИ байты (`Arc`), а не индекс в пуле уровня:
 /// скины предметов заводятся лениво, во время игры (дроп с трупа), в неизменяемый слепок
 /// [`PreparedLevel`] их не положить.
@@ -554,7 +553,7 @@ pub struct ScatteredItemMaterial {
     pub alpha_test: Option<f32>,
 }
 
-/// ⭐ KDR-100: один вид лежащего предмета — скин `Animations/skins/items/<item_model>.skin`
+/// Один вид лежащего предмета — скин `Animations/skins/items/<item_model>.skin`
 /// (`[ДИЗ 0x40F350]`: ScatteredItem::ctor грузит его тем же загрузчиком `sub_43BF40`, что и
 /// проп в руке; скелет `Animations/anims/items/item.skel` общий, промах — fallback
 /// `What_is.skin`). Предметы на shipped-скинах однотонные, так что геометрия — rest-позиции
@@ -584,7 +583,7 @@ impl std::fmt::Debug for ScatteredItemKind {
     }
 }
 
-/// ⭐ KDR-100: ОДНА нарисованная модель лежащего предмета этого кадра — точная копия
+/// ОДНА нарисованная модель лежащего предмета этого кадра — точная копия
 /// оригинального `ScatteredItem` (`+0x08..+0x18`, `[ДИЗ 0x40F350..0x40F632]`): позиция
 /// (z посажен на «пол + 0.1»), случайный поворот `rand01()*100` и случайный масштаб
 /// `1.0 + rand01()` (оба броска — ГПСЧ сцены при первом рисовании предмета; у оригинала
@@ -599,7 +598,7 @@ pub struct ScatteredItemDraw {
     pub kind: String,
     pub position: [f32; 3],
     pub rotation_degrees: f32,
-    /// ⭐ KDR-146: наклон летящего обломка вокруг мировой Y (тангаж) и мировой X (крен),
+    /// Наклон летящего обломка вокруг мировой Y (тангаж) и мировой X (крен),
     /// градусы — как [`Self::rotation_degrees`]. Лежащие предметы несут нули и рисуются
     /// прежней матрицей `T·Rz·S`; обломок в полёте кувыркается по всем трём осям
     /// (`T·Rz·Ry·Rx·S`, [`super::skin_pass::SkinPass::set_scattered_items`]).
@@ -608,13 +607,13 @@ pub struct ScatteredItemDraw {
     pub scale: f32,
 }
 
-/// One placed, animated body (M4.6): one entry of `crate::logic::spawn_runtime::populate`'s
+/// One placed, animated body: one entry of `crate::logic::spawn_runtime::populate`'s
 /// result, resolved to a drawable skin/clip-pool by `crate::level::scene::load_population`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedCharacterInstance {
     /// Index into [`PreparedLevel::character_kinds`].
     pub kind: usize,
-    /// This body's `(SimpleStand, Freehands, Stay)` cell -- the default idle action (M4.9,
+    /// This body's `(SimpleStand, Freehands, Stay)` cell -- the default idle action (
     /// `crate::level::skin_pass`'s module doc's "Idle dispatch" section). One clip is picked
     /// uniformly at random when the body is created, and again every time the currently-playing
     /// one finishes (`sub_44A000`) -- never empty: [`PreparedLevel::validate`] rejects an instance
@@ -626,7 +625,7 @@ pub struct PlacedCharacterInstance {
     /// whose `Lazy` cell is blank in the data); unlike [`Self::clip_pool`] this is never validated
     /// non-empty, since a body that never fidgets is still a fully playable body.
     pub lazy_clip_pool: Arc<[Arc<Clip>]>,
-    /// M5.5c: this body's `(SimpleStand, class, Walk)` cell -- what a live walker (`crate::level::
+    /// c: this body's `(SimpleStand, class, Walk)` cell -- what a live walker (`crate::level::
     /// scene::GameScene`'s `ActiveMovement`) switches into while this body is actually walking a
     /// route (`crate::level::skin_pass::Instance::request_action`). May be empty, same "never
     /// silently invented, just never entered" contract as [`Self::lazy_clip_pool`] -- see
@@ -634,7 +633,7 @@ pub struct PlacedCharacterInstance {
     /// never actually reaches a walking body in practice (`crate::level::scene::load_population`
     /// refuses to start a walk without a non-empty one).
     pub walk_clip_pool: Arc<[Arc<Clip>]>,
-    /// M5.8: this body's `(SimpleStand, class, Run)` cell -- the row a walker plays instead of
+    /// This body's `(SimpleStand, class, Run)` cell -- the row a walker plays instead of
     /// [`Self::walk_clip_pool`] while its own `crate::level::scene::PopulationPlacement::gait` is
     /// `crate::logic::movepoints::Gait::Run`. Frequently empty (10 of the 37 shipped species carry
     /// no `Run` clips at all, and `Autocannon`/`Rocket` columns are blank in almost every species
@@ -642,7 +641,7 @@ pub struct PlacedCharacterInstance {
     /// (`crate::logic::movepoints::can_run`), so this pool being empty and the body running are
     /// mutually exclusive by construction, not by luck.
     pub run_clip_pool: Arc<[Arc<Clip>]>,
-    /// M5.5c: this body's `(SimpleStand, class, Turn)` cell -- what the same live walker switches
+    /// c: this body's `(SimpleStand, class, Turn)` cell -- what the same live walker switches
     /// into while turning in place before its first step. May be empty, same fallback-to-`Stay`
     /// contract as [`Self::walk_clip_pool`].
     pub turn_clip_pool: Arc<[Arc<Clip>]>,
@@ -654,17 +653,17 @@ pub struct PlacedCharacterInstance {
     /// `13`, once per bullet. Nothing in the port asked for it before M13, which is exactly why a
     /// firing body did not move on screen.
     pub shoot_recoil_clip_pool: Arc<[Arc<Clip>]>,
-    /// ⭐ Ранения: this body's `(stance, class, Hurt)` cell -- the row the damager
+    /// Ранения: this body's `(stance, class, Hurt)` cell -- the row the damager
     /// (`sub_584D60`) orders OVER the body's current motion when a bullet lands and the body
     /// survives (anim code `4`, the "фигурка качается" clip). May be empty -- the same "may be
     /// blank, falls back to Stay" contract as every pool above; crouched blocks of the shipped
     /// species carry `-`.
     pub hurt_clip_pool: Arc<[Arc<Clip>]>,
-    /// ⭐ Тяжёлое ранение: `(stance, class, Fall)` cell -- anim code `7`, the same damager's
+    /// Тяжёлое ранение: `(stance, class, Fall)` cell -- anim code `7`, the same damager's
     /// answer when the physical-slot damage total exceeds 40 (`damage::hit_reaction`). May be
     /// empty, like its neighbour.
     pub fall_clip_pool: Arc<[Arc<Clip>]>,
-    /// KDR-41: this body's `(stance, class, Death)` cell -- the row the death strategy plays as
+    /// This body's `(stance, class, Death)` cell -- the row the death strategy plays as
     /// the body's last animation order (anim code `3`, `crate::logic::shoot_activity::ANIM_DEATH`).
     /// May be empty -- the same "may be blank, falls back to Stay" contract as every pool above;
     /// `oracle/KNOWN_DIVERGENCES.md` records what the fallback means for a corpse.
@@ -1194,7 +1193,7 @@ impl PreparedLevel {
         Ok(self)
     }
 
-    /// Attach the level's whole population (M4.6): every distinct skin+material set
+    /// Attach the level's whole population: every distinct skin+material set
     /// (`kinds`, caller-supplied with raw texture keys/bytes still to be deduplicated -- same
     /// contract as [`Self::from_pieces`]'s per-piece texture input) plus every placed body
     /// (`characters`, each naming a 0-based index into `kinds`).
@@ -1272,7 +1271,7 @@ impl PreparedLevel {
         self
     }
 
-    /// Attach the level's four tactical hex overlay materials (M5.3, `level/grid_pass.rs`).
+    /// Attach the level's four tactical hex overlay materials (`level/grid_pass.rs`).
     /// Engine-wide content resolved once per level load, so -- unlike halos/particles/the
     /// population -- there is no placement list alongside it here; [`GpuLevel::update_grid_overlay`]
     /// is what supplies the actual hex lists to draw, every frame, from outside [`PreparedLevel`].
@@ -1353,7 +1352,7 @@ impl PreparedLevel {
             self.particles = other.particles;
             self.particle_materials = other.particle_materials;
         }
-        // The population is placement data too (M4.6), but unlike halos/particles there can be
+        // The population is placement data too, but unlike halos/particles there can be
         // MANY bodies from either half (each level fragment's own spawn resolution), so both
         // halves' populations are combined rather than one "whichever side has one wins" pick.
         // Kind indices point into `textures` transitively (through each kind's own material
@@ -1610,7 +1609,7 @@ fn prepare_draw(
             // legacy single-stage path's one stage is never a reflection stage.
             reflection: false,
             no_mipmap: state.no_mipmap,
-            // M2.6: `scene.rs`'s material-plan split only ever routes a stage with no dynamic
+            // `scene.rs`'s material-plan split only ever routes a stage with no dynamic
             // state ([`super::shader::RenderStage::has_dynamic_state`]) through this legacy path,
             // so these are always the "no animation" defaults here.
             rgb_gen: RgbGen::None,
@@ -1640,7 +1639,7 @@ fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, GpuError> {
     if !model.iter().all(|value| value.is_finite()) {
         return Err(GpuError::NonFiniteTransform { piece: piece.name });
     }
-    // M2.7 item 1: voted once here, in the piece's own LOCAL space (positions/normals BEFORE
+    // Item 1: voted once here, in the piece's own LOCAL space (positions/normals BEFORE
     // `model` is applied) -- exactly the space `SHADER-RENDER-STATE.md`'s winding measurement
     // used. Meaningless for `general/basis` geometry (`Floor::Numbered`, whose own convention is
     // already settled and left untouched), but computed uniformly for every piece since this
@@ -1744,7 +1743,7 @@ fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, GpuError> {
 
 fn validate_texture(key: &str, texture: &DecodedTexture) -> Result<(), GpuError> {
     validate_rgba_dims(key, texture.width, texture.height, texture.rgba.len())?;
-    // M2.7 item 2: a shipped DDS mip chain's extra levels get the same dimension/byte-length
+    // Item 2: a shipped DDS mip chain's extra levels get the same dimension/byte-length
     // check as level 0 -- `Assets::texture_rgba` already validates these at decode time, but
     // `DecodedTexture` is a public type any caller can construct directly, so this is re-checked
     // here too (the same defense-in-depth this function already gave level 0).
@@ -2065,7 +2064,7 @@ struct DrawUniform {
     /// reproduces as exactly `base` (design doc §4 -- a `nolightmap` material without a second
     /// pipeline permutation). Ignored by the non-lightmapped pipeline.
     lightmap_enable: f32,
-    /// M2.6 dynamic `tcMod rotate`/`scroll`, composed into one matrix (recon Q3) and applied to
+    /// Dynamic `tcMod rotate`/`scroll`, composed into one matrix (recon Q3) and applied to
     /// the already-`uv_scale`-scaled UV; the identity matrix for a stage with no dynamic `tcMod`.
     /// Embedded as a full `mat4x4` (matching `model`'s own representation) rather than a WGSL
     /// `mat3x3` purely to avoid that type's std140 column-padding subtleties -- the shader only
@@ -2074,7 +2073,7 @@ struct DrawUniform {
     /// declaration -- which only reads the first four fields -- keeps compiling unchanged against
     /// the same buffer.
     tex_transform: [f32; 16],
-    /// M2.6 `rgbGen`/`alphaGen wave`'s per-draw grayscale-plus-alpha tint (recon Q1), multiplied
+    /// `rgbGen`/`alphaGen wave`'s per-draw grayscale-plus-alpha tint (recon Q1), multiplied
     /// onto the sampled texel in the fragment shader; `[1.0, 1.0, 1.0, 1.0]` (a no-op multiply,
     /// equivalent to the original's `COLOROP/ALPHAOP = SELECTARG1`) for a stage with no wave
     /// `rgbGen`/`alphaGen`.
@@ -2122,7 +2121,7 @@ struct GpuDraw {
     /// material-grouped opaque pass (Task B6): a real alpha blend on ANY stage, or an explicit
     /// `surfaceparam trans`.
     transparent: bool,
-    /// Which floor this draw belongs to (M2.4), filtered against [`FloorVisibility`] every frame.
+    /// Which floor this draw belongs to, filtered against [`FloorVisibility`] every frame.
     floor: Floor,
 }
 /// A decoded texture's two GPU bind-group variants (design doc §4): identical texture view and
@@ -2155,7 +2154,7 @@ enum ShaderKind {
     /// Single-texture pass-through (`base_texture.wgsl`): the untouched M2/M2.2 no-lightmap draw,
     /// and every ordinary named-texture stage of a general M2.5 multipass draw.
     Texture,
-    /// M2.1's folded base+lightmap 2x-overbright multiply (`lightmap.wgsl`) -- the legacy
+    /// 's folded base+lightmap 2x-overbright multiply (`lightmap.wgsl`) -- the legacy
     /// single-stage draw path ([`PreparedDraw::folds_lightmap`]) when the level has an atlas
     /// (design doc §3's fast path).
     FoldedLightmap,
@@ -2178,7 +2177,7 @@ enum ShaderKind {
 /// [`PipelineBlend::Opaque`] since the legacy single-stage path draws it opaque (design doc §2's
 /// deliberate exception). `front_face` (M2.7 item 1) varies per draw's [`FrontFacePolarity`] for
 /// [`Floor::Unassigned`] draws -- unlike every other field here, it is not fixed for the whole
-/// render pass anymore; see [`effective_front_face`]. `zbias` (M2.6) joins the key here rather
+/// render pass anymore; see [`effective_front_face`]. `zbias` joins the key here rather
 /// than as a per-draw uniform, since [`wgpu::DepthStencilState::bias`] is itself a pipeline-time
 /// property in wgpu, matching the original's own `SetRenderState(D3DRENDERSTATE_ZBIAS, ...)` --
 /// see [`depth_bias_for`] for the port's documented mapping decision (recon Q4: the original
@@ -2222,7 +2221,7 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> WorldTrace {
     WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND, &[]))
 }
 
-/// The level's solid geometry for `logic::pick::pick_ray_world`'s own real-ray trace (M5.4 --
+/// The level's solid geometry for `logic::pick::pick_ray_world`'s own real-ray trace (
 /// replaces the height-field ground march that picker previously fell back to;
 /// `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry). **The vision line-of-sight check no longer
 /// traces against this set**: KDR-107 settled the vision query's own face rule
@@ -2288,7 +2287,7 @@ pub fn gameplay_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
 /// `103 = 0x67` and the halo's `23 = 0x17` filter out. That is the whole difference between this
 /// function and [`gameplay_trace_geometry`], and it is why the two cannot share one trace.
 ///
-/// Measured consequence on `h_house` (`docs/audit/recon-l7-scene-start-camera-side.md` §5б): with
+/// Measured consequence on `h_house`: with
 /// the opaque-only trace, six of the search's sixteen candidates hit nothing at all within `150`
 /// and tie at the same score, so the side was decided by the smoothing kernel's tail rather than by
 /// the level.
@@ -2334,7 +2333,7 @@ impl TraceMask {
     };
 }
 
-/// The level's solid geometry for `logic::vision::body_visible`'s own real-ray trace (KDR-107).
+/// The level's solid geometry for `logic::vision::body_visible`'s own real-ray trace.
 /// The gameplay trace the vision consumers used before answered "visible" through the `h_house`
 /// ambush house: [`gameplay_trace_geometry`]'s own exclusions (floor `> 1`,
 /// transparent/nonsolid) are the HALO/CURSOR masks' rules, not the vision query's.
@@ -2364,7 +2363,7 @@ impl TraceMask {
 /// сквозь стены"), never the opposite.
 #[must_use]
 pub fn vision_trace_geometry(prepared: &PreparedLevel, skip_draws: &[usize]) -> WorldTrace {
-    // ⭐ KDR-107-двери: анимируемые детали (створки дверей) в статичный трейс не попадают
+    // KDR-107-двери: анимируемые детали (створки дверей) в статичный трейс не попадают
     // вовсе — [ДИЗ sub_427D40] статичное октодерево оригинала дверей не содержит, их обходит
     // резервный проход по объектам уровня и по ЖИВОЙ матрице (sub_427EE0 → sub_4282E0 пишет
     // +595/+611 из фазы). Живую половину строит сцена
@@ -2533,7 +2532,7 @@ fn pipeline_key_for_stage(
 }
 
 /// `zbias`'s D3D7 `SetRenderState(D3DRENDERSTATE_ZBIAS, ...)` mapped onto wgpu's depth-bias state
-/// (M2.6, recon Q4). **Documented port decision, not a recovered fact**: the original copies the
+/// (recon Q4). **Documented port decision, not a recovered fact**: the original copies the
 /// shader's literal `int` verbatim with no compiler-side remap (every shipped occurrence is
 /// exactly `-1`), and D3D7 documents `ZBIAS` as `0..16` -- a literal `-1` is out of spec, and its
 /// real behavior was whatever the specific 2003-era driver did with it, which recon explicitly
@@ -2556,7 +2555,7 @@ fn depth_bias_for(zbias: Option<i32>) -> wgpu::DepthBiasState {
     }
 }
 
-/// M2.6 per-frame evaluation for one [`PreparedStage`] with
+/// per-frame evaluation for one [`PreparedStage`] with
 /// [`PreparedStage::has_per_frame_animation`] `true`: the CPU-evaluated `tex_transform`/
 /// `color_multiplier` pair `GpuLevel::render` writes into that stage's [`DrawUniform`] every
 /// frame. Evaluating on the CPU once per draw per frame mirrors the original exactly -- one
@@ -2589,7 +2588,7 @@ fn quantize_wave_byte(value: f32) -> f32 {
 }
 
 /// Composes this stage's dynamic `tcMod rotate`/`scroll` chain into one texture-transform matrix,
-/// evaluated at `clock_seconds` (M2.6, recon Q3). Applied to the UV AFTER the static
+/// evaluated at `clock_seconds` (recon Q3). Applied to the UV AFTER the static
 /// [`PreparedStage::uv_scale`] multiply (recon Q3: "the dynamic scroll/rotate matrix applied on
 /// top of those already-scaled UVs every frame") -- see `base_texture.wgsl`/`stage_lightmap.wgsl`
 /// for where the two combine.
@@ -2627,14 +2626,14 @@ fn tex_transform_matrix(tcmod: &[TcModEntry], clock_seconds: f32) -> [f32; 16] {
     acc.to_cols_array()
 }
 
-/// `SHADER-RENDER-STATE.md`'s winding-convention corpus measurement (M2.2 A1) covers only
+/// `SHADER-RENDER-STATE.md`'s winding-convention corpus measurement covers only
 /// `general/basis` triangles -- [`Floor::Numbered`] draws -- and settles `front_face: Cw` there,
 /// decisively (98.46% one-sided). M2.2/M2.6 re-ran the same measurement over placed-object
 /// geometry ([`Floor::Unassigned`]) in aggregate and got 80.4% / 19.4%, short of the plan's 90/10
 /// gate, and forced `CullMode::None` there unconditionally rather than risk rendering 1 in 5
 /// object triangles inside-out under one global `front_face`.
 ///
-/// The recon doc's "Object-mesh winding — second measurement round" (M2.7) found that aggregate
+/// The recon doc's "Object-mesh winding — second measurement round" found that aggregate
 /// figure is not per-triangle noise: it is bimodal **per shared-mesh asset** (99.82% of connected
 /// components have zero internal winding conflicts across their own shared edges), so a per-piece
 /// majority vote is safe where a single global choice was not -- see [`super::winding`]. This
@@ -2732,7 +2731,7 @@ fn draw_is_transparent(state: &MaterialState, stages: &[PreparedStage]) -> bool 
             .any(|stage| matches!(stage.blend, BlendMode::Blend { .. }))
 }
 
-/// ⭐ Волна 4 (баг 18, lift): что для ТРАССЕРОВ лучей «прозрачно». Отличается от
+/// (баг 18, lift): что для ТРАССЕРОВ лучей «прозрачно». Отличается от
 /// [`draw_is_transparent`] (он про порядок отрисовки) одним случаем: мультипасс-модуляция
 /// `DstColor×SrcColor` — это НЕПРОЗРАЧНАЯ геометрия с добивочными проходами (умножение на
 /// уже нарисованный кадр: свет/детализация, `general_multipass`), а не альфа-смесь. Раньше
@@ -2814,7 +2813,7 @@ pub struct GpuLevel {
     camera_bind_group: wgpu::BindGroup,
     draws: Vec<GpuDraw>,
     textures: Vec<GpuTexture>,
-    /// The lowest [`Floor::Numbered`] value present in the level, if any (M2.4). This is what
+    /// The lowest [`Floor::Numbered`] value present in the level, if any. This is what
     /// [`FloorVisibility::GroundOnly`] keeps: precomputed once here rather than every frame,
     /// because the draw set (and therefore the floor tags) never changes for a live [`GpuLevel`].
     ground_floor: Option<u32>,
@@ -2851,7 +2850,7 @@ pub struct GpuLevel {
     event_particle_pass: Option<ParticlePass>,
     /// Имя материала (колонка 4 `3DEffects.txt`) → индекс его группы в [`Self::event_particle_pass`].
     event_material_index: BTreeMap<String, usize>,
-    /// The level's whole population (M4.6). Like [`Self::particle_pass`] this owns mutable
+    /// The level's whole population. Like [`Self::particle_pass`] this owns mutable
     /// per-frame state (every body's sampled/blended pose and deformed mesh), advanced once per
     /// frame from the same `clock_seconds` as everything else. `None` when
     /// [`PreparedLevel::characters`] is empty.
@@ -2867,7 +2866,7 @@ pub struct GpuLevel {
     /// Identity check for [`PreparedLevel::shadow_material`], as for halos/particles/characters
     /// above -- `Arc::ptr_eq` when both sides carry one, otherwise a plain `is_none()` match.
     prepared_shadow_material: Option<Arc<ShadowMaterial>>,
-    /// M5.3: the tactical hex overlay (`level/grid_pass.rs`). `None` when
+    /// The tactical hex overlay (`level/grid_pass.rs`). `None` when
     /// [`PreparedLevel::grid_materials`] resolved no layer at all. Unlike halos/particles/the
     /// population, this pass carries no PLACEMENT data from [`PreparedLevel`] -- its per-frame hex
     /// lists are pushed from OUTSIDE `render` (in practice by `crate::level::scene::GameScene`, via
@@ -2885,12 +2884,12 @@ pub struct GpuLevel {
     /// still uploading through the real GPU handles `render`'s own [`skin_ui::scene::GpuFrame`]
     /// carries.
     pending_grid_overlay: Option<GridOverlayLayers>,
-    /// ⭐ KDR-147/TD-H03: содержимое [`Self::set_visibility_contours`], ожидающее следующего
+    /// Содержимое [`Self::set_visibility_contours`], ожидающее следующего
     /// [`Self::render`] — тот же контракт «вызывающий кладёт, `render` заливает», что у
     /// [`Self::pending_grid_overlay`] выше. Отдельный канал, потому что конусы меняются
     /// независимо от слоёв гексов (у тех свой кэш-ключ в сцене).
     pending_visibility_contours: Option<Vec<ContourStroke>>,
-    /// M8.4: the screen-space interface overlay -- widget pictures AND text, in one pass so their
+    /// The screen-space interface overlay -- widget pictures AND text, in one pass so their
     /// z-order is the widget tree's. Built on the first [`Self::render`], since it needs nothing
     /// but the frame's colour format. Kept beside the level's passes rather than inside
     /// [`PreparedLevel`] because interface art is not level data -- `SurfaceMgr`/`FontMgr` are
@@ -2902,7 +2901,7 @@ pub struct GpuLevel {
     pending_ui: super::ui::UiFrame,
     /// M8 block 9: what [`Self::set_curtain`] queued -- the `Clear` of `sub_474CC0`.
     pending_curtain: bool,
-    /// M5.5b: `(character index, position, facing_degrees)` triples [`Self::set_character_transform_override`]
+    /// b: `(character index, position, facing_degrees)` triples [`Self::set_character_transform_override`]
     /// queued but [`Self::render`] has not yet applied -- same "caller sets, `render` applies using
     /// the real GPU handles it already has in scope" contract as [`Self::pending_grid_overlay`].
     /// Several entries for the SAME index before the next `render` all apply, in order (harmless:
@@ -2910,22 +2909,22 @@ pub struct GpuLevel {
     /// `crate::level::scene::GameScene` only ever queues one entry per frame (at most one body
     /// walks at a time, that scene's own `ActiveMovement` doc).
     pending_character_overrides: Vec<(usize, Vec3, f32)>,
-    /// ⭐ KDR-97: `(индекс дроу, матрица)` пары [`Self::set_draw_model_override`],
+    /// `(индекс дроу, матрица)` пары [`Self::set_draw_model_override`],
     /// поставленные в очередь до следующего [`Self::render`] — тот же контракт «вызывающий
     /// кладёт, `render` заливает», что у [`Self::pending_character_overrides`].
     pending_draw_model_overrides: Vec<(usize, [f32; 16])>,
-    /// ⭐ KDR-97: приживлённые оверрайды матриц дроу (из [`Self::pending_draw_model_overrides`],
+    /// Приживлённые оверрайды матриц дроу (из [`Self::pending_draw_model_overrides`],
     /// слитых на входе [`Self::render`]). Живут до пересоздания [`GpuLevel`]; сцена пушит
     /// анимируемые детали КАЖДЫЙ кадр, так что после пересборки карта восстанавливается
     /// сама, как и персонажные пуши.
     draw_model_overrides: BTreeMap<usize, [f32; 16]>,
-    /// ⭐ KDR-100: `set_scattered_items` положил, [`Self::render`] зальёт в [`SkinPass`] — тот
+    /// `set_scattered_items` положил, [`Self::render`] зальёт в [`SkinPass`] — тот
     /// же контракт «вызывающий кладёт, `render` заливает», что у дверей и подсветки. Виды
     /// едут `Arc`'ами (клонирование дёшево, ресурсы строит только [`SkinPass`]), список —
     /// КАЖДЫЙ кадр: содержимое `[GameScene::world_drops]` — живое состояние игры, слепок
     /// загрузки его не видит.
     pending_scattered_items: Option<(Vec<Arc<ScatteredItemKind>>, Vec<ScatteredItemDraw>)>,
-    /// M5.5c: `(character index, action)` pairs [`Self::set_character_action_override`] queued but
+    /// c: `(character index, action)` pairs [`Self::set_character_action_override`] queued but
     /// [`Self::render`] has not yet applied -- same "caller sets, `render` applies" contract as
     /// [`Self::pending_character_overrides`]. Unlike a transform override (which stays applied
     /// forever once pushed, `SkinPass::set_transform`'s own doc), an action override that is never
@@ -2937,18 +2936,18 @@ pub struct GpuLevel {
     /// stops -- see `crate::level::scene::GameScene::active_movement_action`/
     /// `take_stopped_movement_action`'s own docs for how that scene drives this.
     pending_character_action_overrides: Vec<(usize, Action)>,
-    /// ⭐ KDR-41: те же заказы смены действия, но С ВЫБРАННЫМ на стороне логики вариантом клипа —
+    /// Те же заказы смены действия, но С ВЫБРАННЫМ на стороне логики вариантом клипа —
     /// сущности `+0x160` оригинала. Смерть — единственный живой писатель (пуш из
     /// [`crate::level::scene::GameScene::lay_corpse`]); тот же номер доезжает и до пересборки, так
     /// что труп играет один и тот же клип смерти через любое число пересборок.
     pending_character_action_clip_overrides: Vec<(usize, Action, Option<usize>)>,
-    /// ⭐ `R4d`: `(номер рисуемого тела, строка, с какого показания часов, вариант клипа)` —
+    /// `R4d`: `(номер рисуемого тела, строка, с какого показания часов, вариант клипа)` —
     /// [`Self::restore_character_action_override`] в очереди. Применяется в [`Self::render`] ПЕРЕД
     /// [`Self::pending_character_action_overrides`], потому что это восстановление ПРОШЛОГО
     /// состояния, а заказ того же кадра обязан лечь поверх него. Вариант (`None` у живых тел,
-    /// `Some` у трупа) — KDR-41.
+    /// `Some` у трупа).
     pending_character_action_restores: Vec<(usize, Action, f32, Option<usize>)>,
-    /// M5.9: `(character index, that stance's clip pools)` pairs
+    /// `(character index, that stance's clip pools)` pairs
     /// [`Self::set_character_stance_pools_override`] queued but [`Self::render`] has not yet
     /// applied — same "caller sets, `render` applies" contract as
     /// [`Self::pending_character_action_overrides`]. Like an action override and unlike a transform
@@ -2957,13 +2956,13 @@ pub struct GpuLevel {
     /// `crate::level::scene::GameScene` pushes exactly one entry per actual stance change, not one
     /// per frame.
     pending_character_stance_pools: Vec<(usize, StancePools)>,
-    /// ⭐ 2026-08-14 (round 3): `(character index, the kind to hold)` pairs
+    /// 2026-08-14 (round 3): `(character index, the kind to hold)` pairs
     /// [`Self::set_character_held_kind_override`] queued but [`Self::render`] has not yet applied —
     /// same "caller sets, `render` applies" contract as [`Self::pending_character_stance_pools`],
     /// and the same "one entry per actual change, not one per frame" shape (the scene diffs against
     /// what it last pushed; `SkinPass::set_held_kind` refuses a no-op on its own side too).
     pending_character_held_kinds: Vec<(usize, Option<usize>)>,
-    /// ⭐⭐ Тело, которое НЕ рисуется, потому что из его глаз сейчас смотрят — ≙ `sub_445B70`,
+    /// Тело, которое НЕ рисуется, потому что из его глаз сейчас смотрят — ≙ `sub_445B70`,
     /// чьё тело целиком: «режим камеры `2` И модель равна `dword_70E844`». Проверка стоит в шаге
     /// отрисовки модели `sub_443EA0` и снимает вместе с телом и предмет в его руке.
     ///
@@ -2973,7 +2972,7 @@ pub struct GpuLevel {
     /// оставался на экране — владелец видел изнутри собственную голову. Реестр `REGLAMENT` §6,
     /// дефект того же класса, что и «пуш ушёл по индексу `70`, которого в списке рисуемых нет».
     hidden_character: Option<usize>,
-    /// ⭐ п.32 аудита (туман войны): РИСУЕМЫЕ тела, которых сторона игрока ещё ни разу не видела
+    /// п.32 аудита (туман войны): РИСУЕМЫЕ тела, которых сторона игрока ещё ни разу не видела
     /// на этой карте, — их кадр не рисует ни в проходе тел, ни в тенях. Ставит сцена КАЖДЫЙ кадр
     /// ([`Self::set_unseen_characters`]), как и все «содержимое кадра»-пуши; список читается в
     /// [`Self::render`] на месте, отдельного pending-а ему не нужно — сравнивать не с чем, состав
@@ -3089,7 +3088,7 @@ impl GpuLevel {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
-        // M2.7 item 2: trilinear (linear mag/min, linear between mip levels) -- unlike the
+        // Item 2: trilinear (linear mag/min, linear between mip levels) -- unlike the
         // pre-M2.7 point-sampled default, this now actually matters once a base texture can carry
         // more than one mip level. Nothing here gates on whether THIS PARTICULAR level's textures
         // ended up with more than one level; a single-level texture (`nomipmap`, or a base with no
@@ -3142,7 +3141,7 @@ impl GpuLevel {
             view,
             sampler: &lightmap_sampler,
         });
-        // M2.7 item 2: per-texture `nomipmap` resolution, merged across every stage of every draw
+        // Item 2: per-texture `nomipmap` resolution, merged across every stage of every draw
         // that samples it. "Any consumer says `nomipmap`" wins over "some other consumer of the
         // same texture doesn't": generating a mip chain the original wouldn't have built is a
         // bigger deviation than declining to generate one an ordinary user of the same texture
@@ -3151,7 +3150,7 @@ impl GpuLevel {
         // the whole 3603-definition corpus.
         let no_mipmap_by_texture =
             texture_no_mipmap_flags(&prepared.draws, prepared.textures.len());
-        // M4.7 review (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry previously claimed a character
+        // Review (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry previously claimed a character
         // texture is "never uploaded twice either" -- measured false on `h_house`: 34 of its 121
         // pooled textures are sampled by NO `PreparedDraw` at all, only by
         // `crate::level::skin_pass::SkinPass`'s own separate per-`(kind, piece)` upload, so building
@@ -3448,7 +3447,7 @@ impl GpuLevel {
             )),
             _ => None,
         };
-        // M5.3: built whenever ANY of the four layers resolved a material -- a layer whose own
+        // Built whenever ANY of the four layers resolved a material -- a layer whose own
         // material stayed `None` (missing shader definition, undecodable texture) simply has
         // nothing [`GridPass::draw`] ever draws for it, the same tolerant per-layer contract every
         // other optional pass in this renderer has for the level as a whole.
@@ -3458,7 +3457,7 @@ impl GpuLevel {
             {
                 layers[slot] = grid_layer_setup(material, name);
             }
-            // ⭐ KDR-147/TD-H03: пятый слот — `purewhite`, материал из shaders.shader,
+            // Пятый слот — `purewhite`, материал из shaders.shader,
             // четырёхслойному соответствию `slots()` не принадлежит.
             layers[SLOT_CONTOUR] = grid_layer_setup(&prepared.grid_materials.contour, "purewhite");
             GridPass::create(
@@ -3536,7 +3535,7 @@ impl GpuLevel {
         })
     }
 
-    /// `clock_seconds` is the port's own level clock (M2.6, recon `ANIMATION-AND-COLOR.md`'s
+    /// `clock_seconds` is the port's own level clock (recon `ANIMATION-AND-COLOR.md`'s
     /// `dword_70D960`): a monotonically increasing seconds value, threaded in explicitly by the
     /// caller rather than read from a hidden global default -- this is what lets a capture/test
     /// pin animation to an exact, reproducible value (`level_capture.rs`'s two-pinned-clock
@@ -3565,7 +3564,7 @@ impl GpuLevel {
 
     /// Блок D: сколько спрайтов СОБЫТИЙНЫХ эффектов попало в последний нарисованный кадр.
     ///
-    /// ⭐ Это и есть число, которым проверяется, что выстрел или взрыв дошли до экрана: гейт на
+    /// Это и есть число, которым проверяется, что выстрел или взрыв дошли до экрана: гейт на
     /// логике менеджера зелен и тогда, когда рендер её не читает. `None` — у уровня нет прохода
     /// событийных эффектов вовсе.
     #[must_use]
@@ -3598,7 +3597,7 @@ impl GpuLevel {
     }
 
     /// The level's population size and, summed across every body's every piece, the total vertex
-    /// count and total index count (M4.6), for load-summary/test reporting the same way
+    /// count and total index count, for load-summary/test reporting the same way
     /// [`Self::halo_stats`]/[`Self::particle_stats`] report their own passes. `None` when the
     /// level placed nobody. See [`SkinPass::stats`]'s own doc for why the index count is reported
     /// separately from the vertex count.
@@ -3622,7 +3621,7 @@ impl GpuLevel {
         }
     }
 
-    /// ⭐ M8 (A): where body `index`'s named bone sits in the world after the last
+    /// M8 (A): where body `index`'s named bone sits in the world after the last
     /// [`SkinPass::update`] — see [`SkinPass::character_bone_world`] for the exact matrix and for
     /// every reason it can answer `None`.
     ///
@@ -3635,7 +3634,7 @@ impl GpuLevel {
             .character_bone_world(index, bone)
     }
 
-    /// ⭐ Где НАРИСОВАННОЕ тело `index` стоит прямо сейчас — [`SkinPass::character_position`].
+    /// Где НАРИСОВАННОЕ тело `index` стоит прямо сейчас — [`SkinPass::character_position`].
     ///
     /// Существует для проверки того, что расхождение «логическое место против нарисованного» не
     /// вернётся: пересборка уровня строит инстансы из слепка загрузки, и сцена обязана заново
@@ -3725,7 +3724,7 @@ impl GpuLevel {
         //  1. `Floor::Sky` (`Floor::Sky`'s own doc comment): re-centered on the CURRENT camera
         //     position every frame, since the cube's local geometry is built once around the
         //     origin (`level/skybox.rs`).
-        //  2. M2.6: a stage with [`PreparedStage::has_per_frame_animation`] (a wave-driven
+        //  2. a stage with [`PreparedStage::has_per_frame_animation`] (a wave-driven
         //     `rgbGen`/`alphaGen`, or dynamic `tcMod`) needs its `tex_transform`/`color_multiplier`
         //     re-evaluated from `clock_seconds` every frame.
         // A stage can be both at once (recon `MULTIPASS-AND-SKY.md` Q4's skybox cloud-glow layers
@@ -3733,7 +3732,7 @@ impl GpuLevel {
         // race to overwrite each other's write with a stale value -- every other stage's uniform
         // was written once at `create` and is intentionally left alone.
         let sky_model = Mat4::from_translation(camera.position()).to_cols_array();
-        // ⭐ KDR-97: слить очередь оверрайдов матриц ДО цикла юниформ — контракт «вызывающий
+        // Слить очередь оверрайдов матриц ДО цикла юниформ — контракт «вызывающий
         // кладёт, `render` заливает»; повторные пуши одного и того же дроу безвредны
         // (побеждает последний), и сцена пушит каждый кадр только свои анимируемые детали.
         for (draw_index, model) in self.pending_draw_model_overrides.drain(..) {
@@ -3742,7 +3741,7 @@ impl GpuLevel {
         for (draw_index, draw) in self.draws.iter().enumerate() {
             let prepared_draw = &prepared.draws[draw_index];
             let is_sky = draw.floor == Floor::Sky;
-            // ⭐ KDR-97: оверрайд матрицы детали тоже причина писать юниформ в этом кадре.
+            // Оверрайд матрицы детали тоже причина писать юниформ в этом кадре.
             let overridden = self.draw_model_overrides.get(&draw_index);
             for (stage_index, stage) in draw.stages.iter().enumerate() {
                 let prepared_stage = &prepared_draw.stages[stage_index];
@@ -3829,7 +3828,7 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
-        // M5.5b: consumes whatever `Self::set_character_transform_override` queued since the last
+        // b: consumes whatever `Self::set_character_transform_override` queued since the last
         // `render` call, BEFORE the pose/deform update below -- `SkinPass::set_transform` only
         // touches the rigid position/rotation a deformed pose is placed at, so applying it first
         // means this same call's `update` immediately re-deforms and re-uploads the body at its new
@@ -3839,7 +3838,7 @@ impl GpuLevel {
                 characters.set_transform(index, position, facing_degrees);
             }
         }
-        // M5.9: consumes whatever `Self::set_character_stance_pools_override` queued, BEFORE the
+        // Consumes whatever `Self::set_character_stance_pools_override` queued, BEFORE the
         // action overrides below -- a stance swap changes WHICH ROW of the clip matrix every action
         // resolves against (`sub_449800`), so a body that crouches and starts walking in the same
         // frame must have its `Walk` request resolved against the crouch row, not the standing one.
@@ -3851,7 +3850,7 @@ impl GpuLevel {
                 characters.set_character_stance_pools(index, pools, clock_seconds);
             }
         }
-        // ⭐ `R4d`: сперва ВОССТАНОВЛЕНИЕ движения из записей реестра (ветка сборки уровня), и
+        // `R4d`: сперва ВОССТАНОВЛЕНИЕ движения из записей реестра (ветка сборки уровня), и
         // только потом заказы этого кадра ниже — восстановленное состояние прошлое, заказ свежий,
         // и побеждать обязан заказ.
         if let Some(characters) = self.character_pass.as_mut() {
@@ -3861,7 +3860,7 @@ impl GpuLevel {
                 characters.restore_character_action(index, action, since_clock, fixed_clip);
             }
         }
-        // M5.5c: consumes whatever `Self::set_character_action_override` queued since the last
+        // c: consumes whatever `Self::set_character_action_override` queued since the last
         // `render` call -- same "apply before this call's own `update`" ordering as the transform
         // overrides just above, and for the same reason: `SkinPass::set_character_action` only sets
         // up WHICH clip/blend is now playing, `SkinPass::update` (right below) is what actually
@@ -3877,7 +3876,7 @@ impl GpuLevel {
                 characters.set_character_action_clip(index, action, clock_seconds, clip);
             }
         }
-        // ⭐ 2026-08-14 (round 3): whatever `Self::set_character_held_kind_override` queued -- the
+        // 2026-08-14 (round 3): whatever `Self::set_character_held_kind_override` queued -- the
         // prop in a body's right hand following its ACTIVE item (`sub_548020`). Applied here, ahead
         // of the population update below, for exactly the reason every override above is: the same
         // `update` call then places the NEW prop off this frame's own pose, rather than leaving the
@@ -3887,7 +3886,7 @@ impl GpuLevel {
                 characters.set_held_kind(frame.device, index, kind);
             }
         }
-        // ⭐ KDR-100: слить очередь моделей лежащих предметов ДО обновления населения — тот же
+        // Слить очередь моделей лежащих предметов ДО обновления населения — тот же
         // контракт «вызывающий кладёт, `render` заливает», что у оверрайдов выше. Список
         // пересылается целиком каждый кадр, но `SkinPass::set_scattered_items` сам пропускает
         // кадр, в котором ничего не изменилось, так что неподвижный дроп буферов не перестаивает.
@@ -3896,7 +3895,7 @@ impl GpuLevel {
                 characters.set_scattered_items(frame.device, frame.queue, &kinds, &items);
             }
         }
-        // The population (M4.6) advances on the same level clock: a pinned-clock capture gets the
+        // The population advances on the same level clock: a pinned-clock capture gets the
         // same poses every run, the same determinism halos/particles already have.
         if let Some(characters) = self.character_pass.as_mut() {
             characters.update(frame.queue, clock_seconds);
@@ -3906,7 +3905,7 @@ impl GpuLevel {
         // only ever exists alongside a `character_pass` (`Self::create`'s own gating), so this
         // pattern match is defensive rather than a real "one without the other" case.
         //
-        // ⭐ п.32 (туман войны): сет невидимых приходит теням ЗДЕСЬ, до их `update` — вырожденные
+        // п.32 (туман войны): сет невидимых приходит теням ЗДЕСЬ, до их `update` — вырожденные
         // квады строятся в нём же, и отдельного места «применить» тени не имеют.
         if let (Some(shadows), Some(characters)) =
             (self.shadow_pass.as_mut(), self.character_pass.as_ref())
@@ -3914,7 +3913,7 @@ impl GpuLevel {
             shadows.set_unseen(self.unseen_characters.clone());
             shadows.update(frame.queue, characters, clock_seconds);
         }
-        // M5.3: consumes whatever `Self::set_grid_overlay` queued since the last `render` call --
+        // Consumes whatever `Self::set_grid_overlay` queued since the last `render` call --
         // see that method's own doc for the "caller sets, `render` uploads" contract this follows.
         // `take()` so a frame with nothing new pending (the common case: `GameScene` only calls
         // `set_grid_overlay` when its own cached content actually changed) does no work here at
@@ -3925,7 +3924,7 @@ impl GpuLevel {
                 grid.update(frame.device, frame.queue, &layers);
             }
         }
-        // ⭐ KDR-147/TD-H03: тот же контракт для пятого слота — белые контуры зон
+        // Тот же контракт для пятого слота — белые контуры зон
         // видимости; содержимое меняется независимо от четырёх слоёв гексов.
         if let Some(strokes) = self.pending_visibility_contours.take() {
             if let Some(grid) = self.grid_pass.as_mut() {
@@ -3960,7 +3959,7 @@ impl GpuLevel {
             // Task B6: opaque draws first in the existing material-grouped order, then the
             // transparent bucket sorted back-to-front by distance from the camera to the draw's
             // world-space centroid, recomputed every frame since the camera moves. M2.4 filters
-            // both buckets by `floors` first. M4.6: the population draws BETWEEN the two buckets,
+            // both buckets by `floors` first. the population draws BETWEEN the two buckets,
             // not after both (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry) -- it is ordinary opaque,
             // depth-writing geometry (a texture and nothing else, `skin_pass.rs`'s module doc), and
             // the transparent bucket's own stages never write depth, so a body standing behind a
@@ -3983,10 +3982,10 @@ impl GpuLevel {
                     }
                     SubmissionGroup::Population => {
                         if let Some(characters) = self.character_pass.as_ref() {
-                            // ⭐ M8 (A) ≙ `sub_445B70`: the body the camera is inside is not
+                            // M8 (A) ≙ `sub_445B70`: the body the camera is inside is not
                             // drawn. The original reads the camera for exactly this too — that
                             // function's whole body is `camera mode == 2 && mesh == dword_70E844`.
-                            // ⭐ п.32: тем же списком кадр не рисует НЕЗАМЕЧЕННЫХ врагов —
+                            // п.32: тем же списком кадр не рисует НЕЗАМЕЧЕННЫХ врагов —
                             // множество одно на проход тел и теней (`Self::set_unseen_characters`).
                             characters.draw_with_hidden(
                                 &mut pass,
@@ -4005,7 +4004,7 @@ impl GpuLevel {
                         if let Some(shadows) = self.shadow_pass.as_ref() {
                             shadows.draw(&mut pass, &self.camera_bind_group);
                         }
-                        // M5.3: the tactical hex overlay is grouped here, not after the transparent
+                        // The tactical hex overlay is grouped here, not after the transparent
                         // bucket -- the original's own `sub_585D60` draw call is a wholly separate
                         // legacy render pass with no documented interleaving against the 3D world's
                         // transparent geometry, so this port's own choice is to treat it as another
@@ -4044,7 +4043,7 @@ impl GpuLevel {
             }
         }
         {
-            // M8 block 9 ⭐ `HiddenMovementScreen`'s slot 15 (`sub_474CC0`) opens with
+            // M8 block 9 `HiddenMovementScreen`'s slot 15 (`sub_474CC0`) opens with
             // `device->Clear(0, 0, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0)` -- colour ZERO, over the
             // world the engine has just finished drawing. That is what `pending_curtain` is: the
             // present blit still runs its clear, but with black instead of [`CLEAR_COLOR`] and
@@ -4079,7 +4078,7 @@ impl GpuLevel {
                 pass.draw(0..3, 0..1);
             }
         }
-        // M8.4: the interface last, over the finished frame. A separate pass with `LoadOp::Load`
+        // The interface last, over the finished frame. A separate pass with `LoadOp::Load`
         // rather than another draw inside the blit pass above: the blit CLEARS its attachment, so
         // anything drawn before it would be wiped, and the overlay needs alpha blending against
         // whatever the blit just wrote.
@@ -4093,7 +4092,7 @@ impl GpuLevel {
                 &self.pending_ui,
                 frame.width,
                 frame.height,
-                // ⭐ HiDPI: the quad destinations are logical layout pixels and this pass is the
+                // HiDPI: the quad destinations are logical layout pixels and this pass is the
                 // seam that multiplies them back to the physical framebuffer — see
                 // `UiPass::set_frame`'s doc.
                 frame.ui_scale(),
@@ -4123,7 +4122,7 @@ impl GpuLevel {
         Ok(())
     }
 
-    /// M8.4: what [`Self::render`] should draw over the finished frame on its NEXT call. Replaces
+    /// What [`Self::render`] should draw over the finished frame on its NEXT call. Replaces
     /// the previous frame wholesale, the way [`Self::set_grid_overlay`] does -- the caller owns the
     /// whole overlay, not a diff of it.
     ///
@@ -4185,7 +4184,7 @@ impl GpuLevel {
             .map_or(0, super::ui_pass::UiPass::textures_cached)
     }
 
-    /// M5.3: records `layers` as the tactical hex overlay content [`Self::render`] should upload
+    /// Records `layers` as the tactical hex overlay content [`Self::render`] should upload
     /// and draw on its NEXT call -- it does not touch the GPU itself (no `device`/`queue`
     /// parameter at all), matching the "caller sets, `render` uploads" contract every other mutable
     /// pass in this renderer already follows (`SkinPass::update`/`ShadowPass::update`, both called
@@ -4202,7 +4201,7 @@ impl GpuLevel {
         self.pending_grid_overlay = Some(layers);
     }
 
-    /// ⭐ KDR-147/TD-H03: записывает штрихи белых контуров зон видимости (`sub_443FA0`,
+    /// Записывает штрихи белых контуров зон видимости (`sub_443FA0`,
     /// материал `purewhite`), которые следующий [`Self::render`] зальёт в пятый слот пасса
     /// тактических меток — см. [`Self::set_grid_overlay`]'s «caller sets, `render` uploads»
     /// контракт. Пустой список (конусы выключены) — легальная константа: слот просто
@@ -4212,7 +4211,7 @@ impl GpuLevel {
         self.pending_visibility_contours = Some(strokes);
     }
 
-    /// M5.5b: queues a body's OWN world position/facing to override whatever
+    /// b: queues a body's OWN world position/facing to override whatever
     /// [`PreparedLevel::characters`]'s load-time `position`/`facing_degrees` it was drawn with --
     /// [`Self::render`]'s NEXT call applies it (via `SkinPass::set_transform`) before that pass's
     /// own `update`, same "caller sets, `render` applies" contract as [`Self::set_grid_overlay`].
@@ -4241,7 +4240,7 @@ impl GpuLevel {
             .push((index, Vec3::from_array(position), facing_degrees));
     }
 
-    /// ⭐ KDR-97: ставит в очередь матрицу модели для дроу `draw_index` — визуальная
+    /// Ставит в очередь матрицу модели для дроу `draw_index` — визуальная
     /// половина анимации детали уровня (створка двери). Матрица — в представлении
     /// `PreparedDraw::model` (engine `Matrix3`, прогнанный через
     /// [`super::camera::engine_matrix3_to_glam`]). [`Self::render`]'s NEXT call applies it
@@ -4258,7 +4257,7 @@ impl GpuLevel {
         self.pending_draw_model_overrides.push((draw_index, model));
     }
 
-    /// ⭐ KDR-100: модели лежащих предметов ЭТОГО кадра — тот же контракт «вызывающий кладёт,
+    /// Модели лежащих предметов ЭТОГО кадра — тот же контракт «вызывающий кладёт,
     /// [`Self::render`] заливает», что у дверей и подсветки. Сцена зовёт КАЖДЫЙ кадр (содержимое
     /// `[GameScene::world_drops]` — живое состояние), поэтому пересборка уровня ничего не теряет.
     ///
@@ -4274,7 +4273,7 @@ impl GpuLevel {
         self.pending_scattered_items = Some((kinds, items));
     }
 
-    /// ⭐ KDR-100 диагностический шов: сколько моделей лежащих предметов и сколько их видов
+    /// Диагностический шов: сколько моделей лежащих предметов и сколько их видов
     /// вошло в ПОСЛЕДНИЙ нарисованный кадр. `None` — кадр ещё не рисовался.
     #[must_use]
     pub fn scattered_item_stats(&self) -> Option<(usize, usize)> {
@@ -4283,14 +4282,14 @@ impl GpuLevel {
             .map(|characters| characters.scattered_item_stats())
     }
 
-    /// ⭐ KDR-97 диагностический шов: какая матрица сейчас ОВЕРРАЙЖЕНА у дроу
+    /// Диагностический шов: какая матрица сейчас ОВЕРРАЙЖЕНА у дроу
     /// `draw_index` — то, что Applied в прошлом `render`'е, а не поставлено в очередь.
     #[must_use]
     pub fn draw_model_override(&self, draw_index: usize) -> Option<&[f32; 16]> {
         self.draw_model_overrides.get(&draw_index)
     }
 
-    /// M5.5c: queues a request for body `index` to switch to `action` right now
+    /// c: queues a request for body `index` to switch to `action` right now
     /// (`SkinPass::set_character_action`'s own doc -- `sub_448B40`'s externally-triggered switch).
     /// [`Self::render`]'s NEXT call applies it, same "caller sets, `render` applies" contract as
     /// [`Self::set_character_transform_override`] -- and, like that method, does not itself touch
@@ -4300,7 +4299,7 @@ impl GpuLevel {
             .push((index, action));
     }
 
-    /// ⭐ KDR-41: заказ смены действия С ВЫБРАННЫМ вариантом клипа — `+0x160` оригинала
+    /// Заказ смены действия С ВЫБРАННЫМ вариантом клипа — `+0x160` оригинала
     /// (`[ДИЗ 0x44A107..0x44A10E]`), который порт держит на стороне логики. Живой писатель один —
     /// смерть (`crate::level::scene::GameScene::lay_corpse`): вариант клипа смерти выбирается
     /// один раз и обязан доезжать до рендера и в этот кадр, и при каждой пересборке. `None` в
@@ -4317,12 +4316,12 @@ impl GpuLevel {
             .push((index, action, clip));
     }
 
-    /// ⭐ `R4d`: ставит в очередь ВОССТАНОВЛЕНИЕ движения тела `index` — «оно уже играет `action`,
+    /// `R4d`: ставит в очередь ВОССТАНОВЛЕНИЕ движения тела `index` — «оно уже играет `action`,
     /// начатое на `since_clock`». Отличия от [`Self::set_character_action_override`] и почему их
     /// три — `SkinPass::restore_character_action`; кто зовёт —
     /// `crate::level::scene::GameScene::all_body_actions`, из ветки СБОРКИ уровня.
     ///
-    /// ⭐ KDR-41: `fixed_clip` — вариант клипа с той же стороны логики, что и строка; у живых тел
+    /// `fixed_clip` — вариант клипа с той же стороны логики, что и строка; у живых тел
     /// `None` (вариант перебирает инстанс), у трупа — номер клипа смерти из дома показа.
     pub fn restore_character_action_override(
         &mut self,
@@ -4343,14 +4342,14 @@ impl GpuLevel {
         self.character_pass.as_ref()?.character_action(index)
     }
 
-    /// ⭐ KDR-41 диагностический шов: какую пару (строка, клип внутри строки) тело `index` играет
+    /// Диагностический шов: какую пару (строка, клип внутри строки) тело `index` играет
     /// прямо сейчас — тот самый `+0x160` оригинала, снятый с рендера ПОСЛЕ применения пушей.
     #[must_use]
     pub fn character_clip(&self, index: usize) -> Option<(Action, usize)> {
         self.character_pass.as_ref()?.character_clip(index)
     }
 
-    /// M5.9: queues a request for body `index` to switch to a different stance block's clip pools
+    /// Queues a request for body `index` to switch to a different stance block's clip pools
     /// right now (`SkinPass::set_character_stance_pools`'s own doc — `sub_449800`, the whole
     /// animation side of the original's stance change). [`Self::render`]'s NEXT call applies it,
     /// same "caller sets, `render` applies" contract as
@@ -4359,7 +4358,7 @@ impl GpuLevel {
         self.pending_character_stance_pools.push((index, pools));
     }
 
-    /// ⭐ 2026-08-14 (round 3): queues the PROP body `index` holds in its right hand
+    /// 2026-08-14 (round 3): queues the PROP body `index` holds in its right hand
     /// (`SkinPass::set_held_kind`'s own doc — `GraphHuman` slot 9 feeding the model of the ACTIVE
     /// item, not of slot `3`). [`Self::render`]'s NEXT call applies it, same "caller sets, `render`
     /// applies" contract as [`Self::set_character_stance_pools_override`]; `index` is the same index
@@ -4372,7 +4371,7 @@ impl GpuLevel {
         self.pending_character_held_kinds.push((index, kind));
     }
 
-    /// ⭐ Тело, которое рендер не рисует, потому что из его глаз смотрят
+    /// Тело, которое рендер не рисует, потому что из его глаз смотрят
     /// ([`Self::hidden_character`], `sub_445B70`). Индекс — РИСУЕМОГО тела; переводит
     /// `crate::level::scene::GameScene::drawn_body`, и делать это обязан вызывающий.
     pub fn set_hidden_character(&mut self, drawn: Option<usize>) {
@@ -4385,7 +4384,7 @@ impl GpuLevel {
         self.hidden_character
     }
 
-    /// ⭐ п.32 аудита (туман войны): РИСУЕМЫЕ тела, которых кадр НЕ рисует — враги, ещё не
+    /// п.32 аудита (туман войны): РИСУЕМЫЕ тела, которых кадр НЕ рисует — враги, ещё не
     /// замеченные стороной игрока на этой карте. Ставится КАЖДЫЙ кадр (состав — живое состояние
     /// видимости), применяется в [`Self::render`]: проход тел
     /// ([`SkinPass::draw_with_hidden`]) и тени ([`ShadowPass::set_unseen`]) читают одно и то же
@@ -4428,7 +4427,7 @@ impl GpuLevel {
         self.grid_pass.as_ref().map_or([0; 4], GridPass::stats)
     }
 
-    /// ⭐ KDR-147/TD-H03: отрезки белого контура (`purewhite`), залитые последним
+    /// Отрезки белого контура (`purewhite`), залитые последним
     /// [`Self::render`], — диагностический шов пятого слота, как [`Self::grid_stats`].
     #[must_use]
     pub fn contour_stats(&self) -> usize {
@@ -4444,7 +4443,7 @@ impl GpuLevel {
 
     /// Opaque draw indices in their existing material-grouped order, and separately the
     /// transparent bucket's indices sorted farthest-from-camera first (Task B6), after filtering
-    /// both buckets by `floors` (M2.4). Returned as two separate lists (rather than one
+    /// both buckets by `floors`. Returned as two separate lists (rather than one
     /// concatenated list, pre-M4.6) so `render` can submit the population's own draw calls between
     /// them (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry). `prepared.draws` is guaranteed
     /// index-parallel to `self.draws` by the `Arc::ptr_eq` identity check earlier in `render`.
@@ -4491,7 +4490,7 @@ impl GpuLevel {
     ) -> Result<(), GpuError> {
         let draw = &self.draws[index];
         pass.set_vertex_buffer(0, draw.vertex.slice(..));
-        // Волна 3 (сток ВЗ): индексы u32 — basis pd_5floor несёт 74272 вершины.
+        // (сток ВЗ): индексы u32 — basis pd_5floor несёт 74272 вершины.
         pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint32);
         // Design doc §2: one draw call per stage, in order, over the same buffers.
         for (stage_index, stage) in draw.stages.iter().enumerate() {
@@ -4543,7 +4542,7 @@ impl GpuLevel {
     }
 }
 
-/// M2.7 item 3 (batching/culling), measurement side. What one call to [`GpuLevel::render`] would
+/// Item 3 (batching/culling), measurement side. What one call to [`GpuLevel::render`] would
 /// actually submit for a given camera pose and [`FloorVisibility`]: how many `draw_indexed` calls
 /// go out, and how many times consecutive calls in `render`'s own submission order (opaque bucket
 /// in material-grouped order, then the transparent bucket back-to-front) rebind a different
@@ -4666,7 +4665,7 @@ impl Layouts {
             label: Some("level texture layout"),
             entries: &texture_entries,
         });
-        // M2.2: the fragment shader now also reads `draw.alpha_ref`/`draw.lightmap_enable`.
+        // The fragment shader now also reads `draw.alpha_ref`/`draw.lightmap_enable`.
         let draw = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("level draw layout"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
@@ -5034,7 +5033,7 @@ fn create_draw(
                 } else {
                     0.0
                 },
-                // M2.6: the create-time value for BOTH of these is always the non-animated
+                // The create-time value for BOTH of these is always the non-animated
                 // default -- `GpuLevel::render` recomputes and rewrites them every frame for a
                 // [`Floor::Sky`] draw or a stage with [`PreparedStage::has_per_frame_animation`]
                 // BEFORE the first real draw call of any given frame, so what is written here is
@@ -5045,7 +5044,7 @@ fn create_draw(
             }),
             // `COPY_DST` (unused before M2.5's `Floor::Sky` fix) lets `GpuLevel::render` rewrite
             // this uniform every frame -- for a [`Floor::Sky`] draw's `model` field so its cube
-            // stays centered on the current camera position, and (M2.6) for any stage's
+            // stays centered on the current camera position, and for any stage's
             // `tex_transform`/`color_multiplier` if it carries dynamic `rgbGen`/`alphaGen`/`tcMod`
             // state. Every other draw's uniform is written once, here, and never again, so this
             // costs those draws nothing.
@@ -5310,7 +5309,7 @@ fn create_pipeline_variant(
             depth_write_enabled: key.depth_write,
             depth_compare,
             stencil: Default::default(),
-            // M2.6: `zbias` (recon Q4) -- see `depth_bias_for`'s own doc comment for the mapping
+            // `zbias` (recon Q4) -- see `depth_bias_for`'s own doc comment for the mapping
             // decision.
             bias: depth_bias_for(key.zbias),
         }),
@@ -5827,7 +5826,7 @@ mod tests {
         );
     }
 
-    /// M4.7 review (GPU-memory regression, `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry correction):
+    /// Review (GPU-memory regression, `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry correction):
     /// `GpuLevel::create`'s texture-upload loop only skips a pool entry's full GPU upload when
     /// NOTHING in `sampled_by_draws` names it -- this pins the pure helper that decision is built
     /// on, independent of any `wgpu::Device`. One ordinary draw samples texture 0

@@ -19,7 +19,7 @@ pub struct CameraInput {
     pub down: bool,
 }
 
-/// ⭐ W5b (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5b): три
+/// W5b (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5b): три
 /// клип-плоскости из `Scripts/camera.txt` ≙ структура `0x70E784..0x70E78C`, которую заполняет
 /// `sub_4B12D0` ([ДИЗ] декомпиляция 2026-09-25: зашивает дефолты `0.1 / 1.0 / 420.0`, затем, если
 /// файл открыт и непуст, читает его `istream`'ом в карту пар «ключ→значение» (`sub_406E40`) и
@@ -122,7 +122,7 @@ pub struct CameraPose {
 
 /// Bounds-framed free camera using the engine's right-handed `+Z`-up, `+Y`-forward world.
 ///
-/// ⭐ M8 (camera block): the original's camera is an ORBIT camera, not a free one. Its object
+/// M8 (camera block): the original's camera is an ORBIT camera, not a free one. Its object
 /// carries a pivot (`cam+260`) and a distance to that pivot (`cam+272`), and zooming is nothing but
 /// a change of that distance (`sub_4C63D0`). This port keeps its own `yaw`/`pitch` pose — the
 /// eye/basis representation the renderer already uses — and adds the orbit DISTANCE
@@ -143,7 +143,7 @@ pub struct Camera {
     initial_orbit_distance: f32,
     /// The flight in progress, if any — see [`Self::fly_to`].
     flight: Option<CameraFlight>,
-    /// ⭐ M8 (A) — the camera's MODE, not a coefficient: `Some(body)` is the original's mode `2`,
+    /// M8 (A) — the camera's MODE, not a coefficient: `Some(body)` is the original's mode `2`,
     /// `PersonBoneCameraStrategy` riding that body's `view_bone`
     /// ([`crate::logic::people::PersonInfo::view_bone`]).
     ///
@@ -158,17 +158,17 @@ pub struct Camera {
     /// (`sub_4B8410`/`sub_4B8460`) and its `sub_4B84E0` rebuilds the whole basis from the bone every
     /// frame.
     attached_body: Option<usize>,
-    /// ⭐ Блок F-c: наклон, который игрок накрутил мышью в режиме `2` — поле `+0x10C` объекта
+    /// Блок F-c: наклон, который игрок накрутил мышью в режиме `2` — поле `+0x10C` объекта
     /// `PersonBoneCameraStrategy`, единственный писатель `sub_4B8410`
     /// ([`Self::add_person_pitch`]). Обнуляется при входе в режим ([`Self::attach_to_person`]):
     /// объект стратегии оригинал создаёт заново, а поле его конструктора — ноль.
     person_pitch: f32,
-    /// ⭐ Блок F-c: поворот, поле `+0x110`, писатель `sub_4B8460` ([`Self::add_person_yaw`]).
+    /// Блок F-c: поворот, поле `+0x110`, писатель `sub_4B8460` ([`Self::add_person_yaw`]).
     person_yaw: f32,
     /// `game.camera_speed` — the multiplier on EVERY line of `sub_402CF0`. See
     /// [`Self::camera_speed`].
     camera_speed: f32,
-    /// ⭐ W5b: клип-плоскости ≙ структура `0x70E784` (`sub_4B12D0`, [`ClipPlanes`]). Дефолт до
+    /// W5b: клип-плоскости ≙ структура `0x70E784` (`sub_4B12D0`, [`ClipPlanes`]). Дефолт до
     /// применения файла — кодовые дефолты оригинала; сценa применяет файл при загрузке
     /// ([`Self::set_clip_planes`]).
     clip_planes: ClipPlanes,
@@ -197,7 +197,7 @@ impl Camera {
     /// Elevated overview is deliberately independent of the level's local transform: the free
     /// camera still faces engine +Y horizontally and looks down toward the static-bounds center.
     pub const INITIAL_PITCH_RADIANS: f32 = -core::f32::consts::FRAC_PI_6;
-    /// ⭐⭐ **L7: поза, с которой камера ОРИГИНАЛА начинает существовать** — глаз в начале координат
+    /// **L7: поза, с которой камера ОРИГИНАЛА начинает существовать** — глаз в начале координат
     /// мира, взгляд по `+X` и на 45° вниз.
     ///
     /// `[ДИЗ]` `sub_4B0FD0` (`0x4B0FD0`), вызывается из конструктора камеры
@@ -262,7 +262,7 @@ impl Camera {
     /// to both `sinf` and `cosf` when it builds its candidate ray. Inside the orbit corridor
     /// `[35°, 89.9°]`, so a focus never fights [`Self::clamp_pitch_to_orbit_corridor`].
     pub const FOCUS_PITCH_RADIANS: f32 = -crate::logic::camera_focus::ELEVATION_RADIANS;
-    /// ⭐ How far in the PAST the flight's starting keyframe is placed, and therefore how much
+    /// How far in the PAST the flight's starting keyframe is placed, and therefore how much
     /// LONGER every flight lasts than its nominal duration.
     ///
     /// PROVED BY DISASSEMBLER, and it is the fix for the 2026-08-12 live-run complaint «скорость
@@ -287,7 +287,7 @@ impl Camera {
     /// `0.2 + `[`Self::FLIGHT_START_KEY_SECONDS`] — pass it to [`Self::focus_on`], which adds the
     /// lead itself.
     ///
-    /// 🔴 **Блок E (2026-08-13): there used to be a second constant here, `FOLLOW_SECONDS = 0.5`,
+    /// 🔴 **Блок E: there used to be a second constant here, `FOLLOW_SECONDS = 0.5`,
     /// and it was BOTH wrong and unused.** It came from `docs/audit/m8/recon-camera.md` §2.2/§4.5,
     /// which had two `.act` script classes swapped. [ДАН] `vtables.tsv`:
     /// `PoL::CamFollowAct 0x69A9F4 slot 6 = 0x631EA0`, `PoL::CameraFocusAct 0x69ABDC slot 5 =
@@ -324,7 +324,6 @@ impl Camera {
     /// events reach this port with no `dt` in hand (they arrive in `GameScene::on_event`, not
     /// `tick`) and a frame-rate-dependent zoom is a bug rather than a feature, so the port uses one
     /// fixed step, sized so the whole `[7, 40]` corridor is ~16 notches. Recorded in
-    /// `oracle/KNOWN_DIVERGENCES.md`.
     pub const ZOOM_PER_WHEEL_NOTCH: f32 = 2.0;
     /// `game.camera_speed`'s **static initializer** — PROVED BY PE: the four bytes at `0x6F1008`
     /// (`flt_6F1008`) and at `0x6F1004` are both `1.0f`.
@@ -358,7 +357,7 @@ impl Camera {
     /// The other end of [`Self::MIN_CAMERA_SPEED`].
     pub const MAX_CAMERA_SPEED: f32 = 20.0;
 
-    /// ⭐ Блок F-c: рамка наклона в режиме `2` — **ровно ±81.0°**, симметричная.
+    /// Блок F-c: рамка наклона в режиме `2` — **ровно ±81.0°**, симметричная.
     ///
     /// PROVED BY DISASSEMBLER + PE, оба конца прочитаны отдельно и совпали: `sub_4B8410`
     /// сравнивает с `[0x68A374]` и записывает иммедиат `0xBFB4F4AA`, затем сравнивает с
@@ -370,7 +369,7 @@ impl Camera {
     /// НЕ симметричен. У режима `2` своя рамка, и зума у него нет вовсе.
     pub const PERSON_PITCH_LIMIT: f32 = 1.413_716_5;
 
-    /// ⭐ Блок F-c: делитель поворота в режиме `2` — `2π`, но **в том виде, в каком его знает
+    /// Блок F-c: делитель поворота в режиме `2` — `2π`, но **в том виде, в каком его знает
     /// оригинал**: `float`-овое `6.2831853f`, расширенное до `double`.
     ///
     /// PROVED BY PE: восемь байт по `0x6849F8` дают `6.2831854820251465`, а не
@@ -612,7 +611,7 @@ impl Camera {
     /// The original stores it and recomputes it in `sub_4C56C0` (which intersects the view ray with
     /// the level's ground); this port DERIVES it as `eye + forward * distance`, the same point that
     /// intersection would land on for a camera aimed at the ground, and the one the recon note
-    /// (`docs/audit/m8/recon-camera.md` §6.3) proposes precisely so the zoom/orbit arithmetic can be
+    /// proposes precisely so the zoom/orbit arithmetic can be
     /// reproduced without `sub_4C56C0` being fully read.
     #[must_use]
     pub fn pivot(&self) -> Vec3 {
@@ -664,7 +663,7 @@ impl Camera {
     /// rather than deriving it here is what keeps the search's ray-casting out of the renderer's
     /// camera.
     ///
-    /// ⭐ M8 (camera block, second pass). This replaced two live-run defects at once:
+    /// M8 (camera block, second pass). This replaced two live-run defects at once:
     /// * A3 «это какой-то тупой зум, он угол не изменил» — the first pass kept the camera's existing
     ///   `yaw`/`pitch`, so a focus never changed the angle. The original picks one.
     /// * A2 «слишком быстро — в ориге это плавно» — the first pass teleported. The original flies
@@ -705,14 +704,14 @@ impl Camera {
     pub fn attach_to_person(&mut self, body: usize) {
         self.flight = None;
         self.attached_body = Some(body);
-        // ⭐ Блок F-c: `sub_4B7FE0` СОЗДАЁТ объект стратегии заново, а его поля `+0x10C`/`+0x110`
+        // Блок F-c: `sub_4B7FE0` СОЗДАЁТ объект стратегии заново, а его поля `+0x10C`/`+0x110`
         // конструктор оставляет нулями. Значит наклон и поворот, накрученные в прошлый заход,
         // новый заход не наследует.
         self.person_pitch = 0.0;
         self.person_yaw = 0.0;
     }
 
-    /// ⭐ Блок F-c ≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C` — доложить наклон в режиме `2`.
+    /// Блок F-c ≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C` — доложить наклон в режиме `2`.
     ///
     /// Оригинал складывает и КЛАДЁТ сумму, а уже потом зажимает её в
     /// `±`[`Self::PERSON_PITCH_LIMIT`] двумя отдельными сравнениями; наблюдаемо это ровно
@@ -726,7 +725,7 @@ impl Camera {
             (self.person_pitch + delta).clamp(-Self::PERSON_PITCH_LIMIT, Self::PERSON_PITCH_LIMIT);
     }
 
-    /// ⭐ Блок F-c ≙ `sub_4B8460` (`0x4B8460`), поле `+0x110` — доложить поворот в режиме `2`.
+    /// Блок F-c ≙ `sub_4B8460` (`0x4B8460`), поле `+0x110` — доложить поворот в режиме `2`.
     ///
     /// **Пределов НЕТ, круг полный.** Единственное, что делает функция сверх сложения, — `fmod`
     /// на [`Self::PERSON_TWO_PI`], причём в ДВОЙНОЙ точности (`cvtps2pd` → `fmod` → `cvtpd2ps`).
@@ -781,7 +780,7 @@ impl Camera {
     /// own world-forward convention (`yaw = 0` faces `+Y`, [`CameraPose`]), and reads the tilt off
     /// the same vector.
     ///
-    /// ⭐ **Measured, and the measurement is why `+Y` and not a guess.** `examples/hud` with
+    /// **Measured, and the measurement is why `+Y` and not a guess.** `examples/hud` with
     /// `KDR_HUD_EYES=1` on `h_sandbox`, the player's own `Bip01 Head`:
     ///
     /// ```text
@@ -818,7 +817,7 @@ impl Camera {
             return;
         }
         let forward = forward.normalize();
-        // ⭐ Блок F-c: поверх позы кости ложатся наклон и поворот, накрученные мышью
+        // Блок F-c: поверх позы кости ложатся наклон и поворот, накрученные мышью
         // ([`Self::add_person_pitch`]/[`Self::add_person_yaw`]).
         //
         // ⚠️ **[ВЫВ], НЕ прочитано дизассемблером.** `sub_4B84E0` собирает ориентацию
@@ -931,7 +930,7 @@ impl Camera {
 
     /// Where the flight in the air is headed, if there is one.
     ///
-    /// ⭐ Блок E: this is how the camera FOLLOW is observable without a GPU or a live run. A
+    /// Блок E: this is how the camera FOLLOW is observable without a GPU or a live run. A
     /// re-issued `LookAt` ([`crate::logic::camera_take::EntityTake`]) shows up here as a
     /// destination that has moved with the body, and `destination − point` is
     /// [`Self::FOCUS_DISTANCE`] by construction — so a test can recover the exact world point the
@@ -941,7 +940,7 @@ impl Camera {
         self.flight.as_ref().map(|flight| flight.destination)
     }
 
-    /// ⭐ KDR-68: МИРОВАЯ ТОЧКА, на которую камера будет смотреть по прилёте полёта, --
+    /// МИРОВАЯ ТОЧКА, на которую камера будет смотреть по прилёте полёта, --
     /// pivot пункта назначения (`position + forward * FOCUS_DISTANCE`). `flight_destination`
     /// даёт только ГЛАЗ, а глаз отстоит от цели ровно на FOCUS_DISTANCE по ЛЮБОМУ направлению,
     /// поэтому «куда летит» сравнивается с целью именно по этой точке.
@@ -1199,7 +1198,7 @@ impl Camera {
             (self.speed * 2.0_f32.powf(wheel_units)).clamp(Self::MIN_SPEED, Self::MAX_SPEED);
     }
 
-    /// ⭐ **L7**: ставит ТЕКУЩУЮ позу, не трогая ту, к которой возвращает [`Self::reset`].
+    /// **L7**: ставит ТЕКУЩУЮ позу, не трогая ту, к которой возвращает [`Self::reset`].
     ///
     /// Нужно ровно для одного: посадить камеру в [`Self::ENGINE_START_POSE`] на загрузке уровня,
     /// оставив «сброс камеры» (`F`, приём порта) там же, где он был, — на обзорной рамке по
@@ -1234,7 +1233,7 @@ impl Camera {
 
     /// Right-handed, zero-to-one-depth perspective projection for wgpu.
     ///
-    /// ⭐ The original does NOT compute this from the frame it renders into. `sub_4B0FD0` stores a
+    /// The original does NOT compute this from the frame it renders into. `sub_4B0FD0` stores a
     /// fixed aspect factor and `sub_4B1690` multiplies the horizontal scale by it:
     ///
     /// ```text
@@ -1439,9 +1438,7 @@ mod tests {
         )
     }
 
-    // -----------------------------------------------------------------------------------------
     // Camera::up
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn up_is_world_up_at_the_default_pose() {
@@ -1462,9 +1459,7 @@ mod tests {
         assert!((up.length() - 1.0).abs() < 1e-5);
     }
 
-    // -----------------------------------------------------------------------------------------
     // unproject_direction / Camera::cursor_ray -- M5.4's `sub_494840`
-    // -----------------------------------------------------------------------------------------
 
     /// The screen CENTER must always unproject to exactly [`Camera::forward`]: at `u = v = 0.5`
     /// both `ndcX` and `ndcY` are zero regardless of FOV or aspect, so the formula collapses to

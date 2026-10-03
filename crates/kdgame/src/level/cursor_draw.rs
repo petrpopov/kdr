@@ -1,7 +1,7 @@
-//! ⭐ `MenuMgr::ic_MouseCursor::draw` (`sub_47AB80`) — **where the mouse cursor's own picture
+//! `MenuMgr::ic_MouseCursor::draw` (`sub_47AB80`) — **where the mouse cursor's own picture
 //! lands on the frame.**
 //!
-//! Recon: `docs/audit/m8/recon-cursor-managers.md` §5. The original has no "draw the cursor"
+//! The original has no "draw the cursor"
 //! vtable slot: a manager's `test` (slot 2) writes a *kind* into the frame's `CursorDeviceImp`
 //! snapshot, the snapshot's DESTRUCTOR (`0x55F580`) turns that kind into a row index of
 //! `Scripts/Interface/Cursors.txt` (`0x478430` read it), and `sub_47AB80` blits the row's `.tga`.
@@ -33,12 +33,11 @@
 //! `(mouseX + dx_i, mouseY + dy_i)` из колонок `text_xy_1..4` ТЕКУЩЕЙ строки `Cursors.txt`.
 //! Содержимое приходит из `Params` менеджера; кто его наполняет и чем — `crate::logic::
 //! cursor_manager::CursorManager::writes_target_name` и
-//! `docs/audit/recon-voice-on-weapon-and-highlight.md` §2.
 
 use crate::level::ui::Rect;
 use crate::logic::cursors::{CursorPicture, HINT_LINES};
 
-/// ⭐ `sub_47AB80`'s placement: which picture to blit and into which destination rectangle.
+/// `sub_47AB80`'s placement: which picture to blit and into which destination rectangle.
 ///
 /// `cursor` is the mouse position in device pixels, `screen` the frame's size in the same units.
 /// The answer is `(logical texture path, [x0, y0, x1, y1])`; `None` when nothing would be visible
@@ -51,7 +50,7 @@ use crate::logic::cursors::{CursorPicture, HINT_LINES};
 ///
 /// [ДИЗ] `min`/`max` from `sub_47AB80`.
 ///
-/// ⭐ 2026-08-15: **отрицательная координата — рабочий случай, а не теоретический.** Курсор порта
+/// **Отрицательная координата — рабочий случай, а не теоретический.** Курсор порта
 /// стал собственным ([`crate::logic::cursor`]) и ходит по `[-1, W] × [-1, H]` ([ДИЗ] `0x46AE56`:
 /// `sub_4AD600(-1, -1, width, height)`), то есть у левой и верхней кромки он РЕГУЛЯРНО стоит на
 /// `-1` — там же, где включается краевой скролл. Прежняя редакция на `mouse_x < 0` отказывалась
@@ -84,7 +83,7 @@ pub fn cursor_blit(
     ))
 }
 
-/// ⭐ Где стоят четыре строки подсказки — `sub_47AB80`, тот же цикл, что и картинка.
+/// Где стоят четыре строки подсказки — `sub_47AB80`, тот же цикл, что и картинка.
 ///
 /// `[ДИЗ]` `0x47ACF0` / `0x47AD00`:
 ///
@@ -176,7 +175,7 @@ mod tests {
         assert_eq!(cursor_blit(&picture(32, 32), (10, 10), (0, 600)), None);
     }
 
-    /// ⭐ Точка насыщения `-1` — рабочая позиция собственного курсора порта
+    /// Точка насыщения `-1` — рабочая позиция собственного курсора порта
     /// ([`crate::logic::cursor::CURSOR_MIN`]), и это ровно та точка, в которой включается краевой
     /// скролл. Картинка обязана остаться на экране: `max(mouseX, 0)` кладёт её в ноль, а `w'`
     /// оригинал при этом не урезает.
@@ -191,7 +190,7 @@ mod tests {
         assert_eq!(cursor_blit(&picture(32, 32), (800, 300), (800, 600)), None);
     }
 
-    /// ⭐ Строки подсказки едут за мышью на смещениях СВОЕЙ строки таблицы, и позиция мыши для них
+    /// Строки подсказки едут за мышью на смещениях СВОЕЙ строки таблицы, и позиция мыши для них
     /// не зажимается в ноль — в отличие от картинки.
     #[test]
     fn hint_lines_ride_the_mouse_on_their_own_rows_offsets() {

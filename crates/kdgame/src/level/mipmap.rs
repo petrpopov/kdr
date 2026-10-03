@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(sizes, vec![(5, 5), (3, 3), (2, 2)]);
     }
 
-    /// M2.7 quality-regression triage (see `oracle/KNOWN_DIVERGENCES.md`): a fine 1-texel
+    /// quality-regression triage: a fine 1-texel
     /// checkerboard must downsample to a flat mid-grey, not drift toward either extreme -- this is
     /// the textbook box-filter correctness check every mip generator must pass, and it is exactly
     /// the pattern a buggy 2x2 window (e.g. one that samples the same corner twice) would get

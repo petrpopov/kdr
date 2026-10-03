@@ -28,7 +28,7 @@ use super::ui::{UiBlend, UiFrame};
 /// Vertices per quad: two triangles, unindexed, like every other quad in this renderer.
 const VERTICES_PER_QUAD: usize = 6;
 
-/// ⭐ TD-V02: префикс ключей, которые [`UiPass::set_frame`] перезаливает КАЖДЫЙ кадр вместо
+/// Префикс ключей, которые [`UiPass::set_frame`] перезаливает КАЖДЫЙ кадр вместо
 /// кеша «один раз навсегда». Единственный потребитель — кадр сюжетного ролика, который
 /// [`GameScene`](super::scene::GameScene) кладёт в интерфейсный слой, пока фильм играет
 /// поверх уровня: контент у него свой каждый кадр, а слот в кеше — один и тот же.
@@ -78,7 +78,7 @@ pub struct UiPass {
     pictures: usize,
     glyphs: usize,
     viewport: (u32, u32),
-    /// ⭐ Whether the colour attachment this pass was built for encodes sRGB on write.
+    /// Whether the colour attachment this pass was built for encodes sRGB on write.
     ///
     /// **Measured defect, 2026-08-11.** The pass uploaded every interface picture as
     /// [`wgpu::TextureFormat::Rgba8Unorm`] — "gamma-encoded bytes kept raw" — while
@@ -283,7 +283,7 @@ impl UiPass {
     /// `width`/`height` are the framebuffer's (PHYSICAL pixels), and — together with the ortho
     /// projection built from them below — they are the WHOLE coordinate system of the pass.
     ///
-    /// ⭐ HiDPI: `ui_scale` (a WHOLE factor, `skin_ui::scene::GpuFrame::whole_ui_scale`) is the
+    /// HiDPI: `ui_scale` (a WHOLE factor, `skin_ui::scene::GpuFrame::whole_ui_scale`) is the
     /// one knob of the whole story. The widget engine (`super::ui`, the HUD, the in-game screens)
     /// lays out in LOGICAL pixels — `frame.width / ui_scale × frame.height / ui_scale` — because
     /// a 640×480 HUD dropped into a 2560×1600 retina framebuffer 1:1 is the "HUD is incredibly
@@ -294,7 +294,7 @@ impl UiPass {
     /// unevenly — the same reasoning `skin_ui::window::letterbox` snaps its scale with.
     /// `ui_scale == 1` multiplies by `1.0`, which is the identity: byte-for-byte today's quads.
     ///
-    /// ⭐ TD-V02: ключи с префиксом [`EPHEMERAL_KEY_PREFIX`] — кадр фильма — НЕ кешируются:
+    /// Ключи с префиксом [`EPHEMERAL_KEY_PREFIX`] — кадр фильма — НЕ кешируются:
     /// каждый такой ключ перезаливается заново в свой же слот. Обычный кеш «загрузил один
     /// раз навсегда» держал бы первый кадр ролика до конца показа; эфемерный ключ и держит
     /// размер кеша постоянным, и каждый кадр доезжает до GPU.
@@ -359,7 +359,7 @@ impl UiPass {
                 texture.image.width.max(1) as f32,
                 texture.image.height.max(1) as f32,
             );
-            // ⭐ HiDPI: logical layout pixels → physical framebuffer pixels. See this method's
+            // HiDPI: logical layout pixels → physical framebuffer pixels. See this method's
             // doc; `k == 1.0` makes the multiply the identity, so scale-1 hosts are untouched.
             let k = ui_scale.max(1) as f32;
             let (x0, y0) = (quad.dst[0] as f32 * k, quad.dst[1] as f32 * k);
@@ -473,7 +473,7 @@ fn upload(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        // ⭐ The interface's bytes are ALREADY gamma-encoded (they came out of a `.tga` authored
+        // The interface's bytes are ALREADY gamma-encoded (they came out of a `.tga` authored
         // for a DirectDraw surface that never heard of sRGB), so against an sRGB attachment they
         // must be DECODED on sample and re-encoded on write -- a round trip that returns the
         // original byte. Declaring them linear here was a measured double encode; see

@@ -71,12 +71,12 @@ impl Rng {
 
 /// How a particle's quad is oriented in the world.
 ///
-/// ⭐ KDR-48 шаг 3 (декали): у всего, что рисовали четыре старых класса, квад
+/// Шаг 3 (декали): у всего, что рисовали четыре старых класса, квад
 /// билбордный — camera right/up (`0x4D7860` и соседи). `MarkEffect` (id 31) — декаль,
 /// лежащая НА ЗЕМЛЕ: его квад строится из базиса плоскости земли (`right = +X`,
 /// `up = +Y`), а не из камеры.
 ///
-/// ⭐ Тело рендера `LineEffect` ПРОЧИТАНО (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад
+/// Тело рендера `LineEffect` ПРОЧИТАНО (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад
 /// трассера — НЕ билборд: поперечина = `cross(направление, up)` при up ≈ мировой
 /// вертикали — СТРОГО горизонтальна, лента стоит ВЕРТИКАЛЬНО вдоль трассы. Колонки
 /// `LineEffect` — `Length WidthFirst WidthSecond VelFactor` (`sub_4DCBD0`), все ширины —
@@ -101,7 +101,7 @@ pub enum SpriteOrientation {
         width_first: f32,
         width_second: f32,
     },
-    /// ⭐ W3.7: плоский диск ⟂ `axis` (`TailCircleEffect`, слот 11 `sub_4E58D0`):
+    /// W3.7: плоский диск ⟂ `axis` (`TailCircleEffect`, слот 11 `sub_4E58D0`):
     /// базис -- `cross(axis, X)` (фолбэк `cross(axis, мировой up)`) и его ортогональ,
     /// размер -- СЫРОЙ размер пыха, БЕЗ камерного `SPRITE_SCALE`. [ВЫВ]: оригинал
     /// строит шесть вершин поворотами `side` -- гексаграмму из двух треугольников;
@@ -122,7 +122,7 @@ pub struct ParticleSprite {
     /// `(u0, v0, u1, v1)` -- one quadrant of the material's 2x2 atlas, chosen once when the
     /// particle is first created and deliberately NOT re-rolled when it is reborn.
     pub uv: [f32; 4],
-    /// ⭐ KDR-48: базис квада, см. [`SpriteOrientation`]. Билборд по умолчанию — все четыре
+    /// Базис квада, см. [`SpriteOrientation`]. Билборд по умолчанию — все четыре
     /// старых класса и новые спрайтовые системы.
     pub orientation: SpriteOrientation,
 }
@@ -266,7 +266,7 @@ impl SelectionSystem {
         Self { params, origin }
     }
 
-    /// ⭐ KDR-144: override the ring's radius. The original's `SetEffect` (slot 24, `sub_449A90`)
+    /// Override the ring's radius. The original's `SetEffect` (slot 24, `sub_449A90`)
     /// sizes the ring off the ENTITY — `max(0.5, 0.4·extent)` — rather than off the table row, so
     /// a vehicle's ring is visibly larger than a person's and clears its hull. The table's
     /// `Radius=0.5` is the person-sized floor; a caller that knows the owner's footprint calls
@@ -766,7 +766,7 @@ impl FlySystem {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
-// ⭐ KDR-48, шаг 3: классы боевых эффектов (`docs/audit/2026-09-09-kdr48-effect-classes-and-tech-
+// KDR-48, шаг 3: классы боевых эффектов (`docs/audit/2026-09-09-kdr48-effect-classes-and-tech-
 // death.md` §2). Восемь новых законов движения + трассер-линия + декаль; все -- РАЗОВЫЕ эффекты,
 // в отличие от четырёх статических классов выше: у каждого есть `duration` (колонка `LifeTime`),
 // по исчерпании которого [`super::effects::ParticleEffect`] объявляет эффект законченным.
@@ -936,7 +936,7 @@ impl SparkleSystem {
 /// `ExplosionSmokeRing` (id 13) -- расширяющееся кольцо взрыва. Колонки (`sub_4D7FE0`):
 /// `SizeBegin SizeRange LifeTime`.
 ///
-/// ⭐ Глазная доводка 26.09, раунд 2 (тик `sub_4D90A0` прочитан): ЧЕТЫРЕ частицы стоят
+/// Глазная доводка 26.09, раунд 2 (тик `sub_4D90A0` прочитан): ЧЕТЫРЕ частицы стоят
 /// в ЧЕТЫРЁХ СТОРОНАХ СВЕТА от центра -- (+R,0), (0,+R), (−R,0), (0,−R) -- и разлетаются
 /// наружу с радиусом `R(t) = SizeBegin + SizeRange·√t` ([ДИЗ] `fsqrt(v4)·this[29] +
 /// this[28]`, позиция буфера +0/+44/+88/+132); цвет -- серый фейд `0.7·(1 − t/LifeTime)`
@@ -1035,7 +1035,7 @@ impl WaveSpotSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        // ⭐ Глазная доводка 26.09, раунд 2 (тик `sub_4E2680` + bbox-слот `sub_4E09E0`
+        // Глазная доводка 26.09, раунд 2 (тик `sub_4E2680` + bbox-слот `sub_4E09E0`
         // прочитаны): ЧЕТЫРЕ частицы стоят по СТОРОНАМ СВЕТА (±R,0)/(0,±R) и разлетаются
         // наружу, радиус `R = StartSize + SizeVel·t` (ЛИНЕЙНО, не по прогрессу);
         // цвет -- БЕЛЫЙ первые 40% жизни, затем серый фейд `(1 − t/life)·1.667·255/255`
@@ -1118,7 +1118,7 @@ impl UpsizingSpotSystem {
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         let now = now.min(self.life_time);
         let half_square = 0.5 * now * now;
-        // ⭐ Глазная доводка 10.09: затухание `1 - progress` и один квадрант атласа --
+        // Глазная доводка 10.09: затухание `1 - progress` и один квадрант атласа --
         // полная текстура показывала все четыре тайла разом.
         let progress = if self.life_time > 0.0 {
             (now / self.life_time).clamp(0.0, 1.0)
@@ -1196,7 +1196,7 @@ impl FlashSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        // ⭐ Глазная доводка 26.09, раунд 2 (тик `sub_4EAFC0` прочитан): (1) размер
+        // Глазная доводка 26.09, раунд 2 (тик `sub_4EAFC0` прочитан): (1) размер
         // ЛИНЕЙНО сжимается `SizeBegin → SizeEnd` за `SwitchTime` и остаётся SizeEnd
         // (`(SizeEnd−SizeBegin)·t/SwitchTime + SizeBegin`), с компенсацией камерного
         // множителя пасса; (2) цвет БЕЛЫЙ до `SwitchTime`, затем фейд
@@ -1632,7 +1632,7 @@ impl MeatSystem {
 /// копировщик `sub_498E10`): `Length` (+28) `WidthFirst` (+32) `WidthSecond` (+36)
 /// `VelFactor` (+40); ширины — ПОЛУширины (полная ширина квада = 2W).
 ///
-/// ⭐ Тело рендера ПРОЧИТАНО (`classes/LineEffect.c`: ctor — 4 вершины; слот 1 `sub_4DE5C0` —
+/// Тело рендера ПРОЧИТАНО (`classes/LineEffect.c`: ctor — 4 вершины; слот 1 `sub_4DE5C0` —
 /// движение, слот 2 `sub_4DE0F0` — геометрия, слот 10 `sub_4DEB20` — UV/старт): за выстрел
 /// летит ОДИН штрих длиной `Length`, а не цепочка сегментов. Закон движения (`sub_4DE5C0`):
 /// `elapsed = t − birth`; `life = (dist + Length)/VelFactor` (поле +136); голова = старт +
@@ -1774,7 +1774,7 @@ impl LineSystem {
     }
 }
 
-/// ⭐ W3.1: `TailEffect` (id 9) -- «хвост пули»: ДВУХТОЧЕЧНЫЙ класс выстрельного маршрута
+/// W3.1: `TailEffect` (id 9) -- «хвост пули»: ДВУХТОЧЕЧНЫЙ класс выстрельного маршрута
 /// (`sub_49F010` case 9), курящий шлейф вдоль пути from→to, пока пуля летит.
 ///
 /// Разведка (vtable `0x68B6FC`, объект 0xC4 байта):
@@ -1806,7 +1806,6 @@ impl LineSystem {
 /// (`pos += SizeEnd/2 · noise(pos) · dt · 3/LifeTime`, сэмплер `sub_4E6D10` -- трилинейная
 /// интерполяция решётки шумов контекста рендера, таблица в рантайме) -- таблица шума в
 /// бинаре отсутствует, дрейф не переносится: затяжки висят, где родились
-/// (`oracle/KNOWN_DIVERGENCES.md`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TailSystem {
     /// `SizeBegin`·0.5 (ctor +144).
@@ -1830,11 +1829,11 @@ pub struct TailSystem {
     emitted_until: f32,
     puffs: Vec<TailPuff>,
     rng: Rng,
-    /// ⭐ W3.7: `TailCircleEffect` (id 28) -- тот же жизненный цикл затяжек (тик
+    /// W3.7: `TailCircleEffect` (id 28) -- тот же жизненный цикл затяжек (тик
     /// `sub_4E5EC0` и ctor `sub_4E4A10` ОБЩИЕ), но драу -- плоские диски ⟂ траектории
     /// (слот 2 `sub_4E6930` + слот 11 `sub_4E58D0`), не билборды.
     circle: bool,
-    /// ⭐ W3.6: `TailParabolaEffect` (id 10) -- баллистическая дуга вместо прямой
+    /// W3.6: `TailParabolaEffect` (id 10) -- баллистическая дуга вместо прямой
     /// (тик `sub_4E6320`: z = z0 + vz·t + ½·Gravitation·t², vz подобран так, что дуга
     /// приходит в `to.z` к концу полёта: `vz = Δz/T − g·T/2`, ctor `sub_4E4DE0`).
     /// 0.0 -- прямая (`TailEffect`).
@@ -1905,11 +1904,11 @@ impl TailSystem {
         }
     }
 
-    /// ⭐ W3.7: `TailCircleEffect` (id 28) -- «круговой» хвост: колонки и жизненный цикл
+    /// W3.7: `TailCircleEffect` (id 28) -- «круговой» хвост: колонки и жизненный цикл
     /// затяжек ТЕ ЖЕ (парсер case 28 ≙ case 9; ctor `sub_4E4A10` общий, фабрики пишут
     /// `TailCircleEffect::vftable` `0x689BD0` поверх), отлична только отрисовка --
     /// плоские диски ⟂ линии полёта.
-    /// ⭐ W3.6: `TailParabolaEffect` (id 10) -- «хвост гранаты»: колонки `SizeBegin
+    /// W3.6: `TailParabolaEffect` (id 10) -- «хвост гранаты»: колонки `SizeBegin
     /// SizeEnd VelFactor Gravitation LifeTime Frequency` (парсер case 10 ≙ case 9 плюс
     /// `Gravitation`), ctor `sub_4E4DE0` = общий `sub_4E4A10` + vtable `0x68B730` и
     /// баллистическая поправка z-скорости; тик `sub_4E6320` рождает затяжки ВДОЛЬ ДУГИ,
@@ -1937,7 +1936,7 @@ impl TailSystem {
         system
     }
 
-    /// ⭐ W3.7: `TailCircleEffect` (id 28) -- «круговой» хвост: колонки и жизненный цикл
+    /// W3.7: `TailCircleEffect` (id 28) -- «круговой» хвост: колонки и жизненный цикл
     /// затяжек ТЕ ЖЕ (парсер case 28 ≙ case 9; ctor `sub_4E4A10` общий, фабрики пишут
     /// `TailCircleEffect::vftable` `0x689BD0` поверх), отлична только отрисовка --
     /// плоские диски ⟂ линии полёта.
@@ -2041,7 +2040,7 @@ impl TailSystem {
                     color: [brightness; 4],
                     uv: puff.uv,
                     orientation: if self.circle {
-                        // ⭐ W3.7: круг -- плоский диск ⟂ траектории (слот 11
+                        // W3.7: круг -- плоский диск ⟂ траектории (слот 11
                         // `sub_4E58D0`).
                         let (dx, dy, dz) = (
                             self.to[0] - self.from[0],
@@ -2066,7 +2065,7 @@ impl TailSystem {
     }
 }
 
-/// ⭐ W3.2: четыре UV-окна «свет-пятна», цикл счётчика `counter & 3` тика `sub_4E21D0`
+/// W3.2: четыре UV-окна «свет-пятна», цикл счётчика `counter & 3` тика `sub_4E21D0`
 /// (константы 1056964608 = 0.25f, 1065353216 = 1.0f; порядок кейсов switch снят [ДИЗ]).
 const SHINE_SPOT_WINDOWS: [[f32; 4]; 4] = [
     // case 0: u ∈ [0, 0.25], v ∈ [0, 0.25].
@@ -2079,7 +2078,7 @@ const SHINE_SPOT_WINDOWS: [[f32; 4]; 4] = [
     [0.25, 0.25, 1.0, 1.0],
 ];
 
-/// ⭐ W3.2: `ShineSpotEffect` (id 7) -- «свет-пятно вдоль трассера». Вопреки имени это НЕ
+/// W3.2: `ShineSpotEffect` (id 7) -- «свет-пятно вдоль трассера». Вопреки имени это НЕ
 /// свет сцены: draw-слот НЕ сабмитит динамический свет, а строит ОДИН билборд-квад,
 /// летящий с головой пули. Разведка (vtable `0x689B38`, объект 0x9C байт; фабрика --
 /// `sub_49F010` case 7):
@@ -2219,7 +2218,7 @@ impl ShineSpotSystem {
     }
 }
 
-/// ⭐ W3.3: `LineDLightEffect` (id 25) -- «динамический свет выстрела»: ОДНА движущаяся
+/// W3.3: `LineDLightEffect` (id 25) -- «динамический свет выстрела»: ОДНА движущаяся
 /// точка света (не серия). Разведка (vtable `0x68B90C`, объект 0xB8 байт; фабрика --
 /// `sub_49F010` case 0x19):
 ///
@@ -2247,7 +2246,6 @@ impl ShineSpotSystem {
 /// ⚠️ [ВЫВ] Оригинал рисует пятно ПРОЕКЦИЕЙ на геометрию (семейство Mark/Splash/DMark,
 /// `zbias −1`); внутренности проекции не читались. Порт рисует билборд-спрайт материала
 /// `dynlight` в партикль-проходе -- положение/радиус/цвет/время верны, проекция приближена
-/// (`oracle/KNOWN_DIVERGENCES.md`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineDLightSystem {
     /// `Radius` (ctor +112) -- размер Mark-пятна.
@@ -2359,7 +2357,7 @@ impl LineDLightSystem {
             size: self.radius,
             color: self.color,
             uv: [0.0, 0.0, 1.0, 1.0],
-            // ⭐ Глазная доводка 26.09: БИЛБОРД радиуса умножался на камерный
+            // Глазная доводка 26.09: БИЛБОРД радиуса умножался на камерный
             // SPRITE_SCALE -- пятно 2.2 давало 4.8-метровую кляксу в лицо камере.
             // Оригинал ПРОЕЦИРУЕТ свет на геометрию (Mark-узел, zbias −1) --
             // ближайший наблюдаемый эквивалент: горизонтальный диск (Disc), рендер
@@ -2395,7 +2393,7 @@ fn rotate_about_axis(vector: [f32; 3], axis: [f32; 3], angle: f32) -> [f32; 3] {
     ]
 }
 
-/// ⭐ W3.4: `RotateSpotEffect` (id 11) -- «вращающееся пятно» ОБЫЧНОГО выстрела
+/// W3.4: `RotateSpotEffect` (id 11) -- «вращающееся пятно» ОБЫЧНОГО выстрела
 /// (`trace_shot_*`, пушки `trace_cannon_*`). Разведка (vtable `0x68B554`, объект 0xD0
 /// байт; фабрики: SHOT `sub_49F010` case 0xB и GROUND `sub_49CE60` case 0xB с z+1.7):
 ///
@@ -2608,7 +2606,7 @@ impl RotateSpotSystem {
     }
 }
 
-/// ⭐ W3.8: `SpangleEffect` (id 8) -- «искры» взрывных трассеров (`trace_*_explosive`/
+/// W3.8: `SpangleEffect` (id 8) -- «искры» взрывных трассеров (`trace_*_explosive`/
 /// `trace_fiery`/`trace_shock`). Разведка (vtable `0x68B674`, объект 0xB0; фабрика --
 /// `sub_49F010` case 8):
 ///
@@ -2803,7 +2801,7 @@ impl SpangleSystem {
     }
 }
 
-/// ⭐ W3.10: `LensFlareEffect` (id 17) -- «блик» трассера: ОДИН квад, зеркальный голове
+/// W3.10: `LensFlareEffect` (id 17) -- «блик» трассера: ОДИН квад, зеркальный голове
 /// пули через ЦЕНТР ЭКРАНА (классический lens-flare ghost: позиция =
 /// `центр + (центр − экранная_голова)·Distance`; у шипнутых строк Distance = −1.1 --
 /// блик на ПРОТИВОПОЛОЖНОЙ от пули стороне). Разведка (vtable `0x68B6FC`-семейство,
@@ -2824,7 +2822,6 @@ impl SpangleSystem {
 /// ⚠️ [ВЫВ] Экранное зеркалирование портом не воспроизводится (нужен camera-space
 /// проход; мировая позиция блика зависит от камеры). Порт рисует билборд материала
 /// слоя НА ГОЛОВЕ пули: размер/цвет/время/полёт верны, положение приближено
-/// (`oracle/KNOWN_DIVERGENCES.md`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LensFlareSystem {
     /// `Size` (ctor +112).
@@ -2923,7 +2920,7 @@ impl LensFlareSystem {
     }
 }
 
-/// ⭐ W3.11: `RotateSpotEffect2` (id 33) -- «вращающееся пятно» ТОЧЕЧНОГО декора
+/// W3.11: `RotateSpotEffect2` (id 33) -- «вращающееся пятно» ТОЧЕЧНОГО декора
 /// (медикит/сканер/камера; системы `hit_medikit`/`hit_scanner`/`spc_camera2`).
 /// Разведка (ctor `sub_4DEEA0` снят дизассемблером, объект 0xB4; vtable `0x68B584`):
 ///
@@ -3055,7 +3052,7 @@ impl RotateSpot2System {
     }
 }
 
-/// ⭐ W3.11: `ShieldEffect` (id 40) -- «щит-вспышка» попадания по щиту (система
+/// W3.11: `ShieldEffect` (id 40) -- «щит-вспышка» попадания по щиту (система
 /// `hit_shield`). Разведка (ctor `sub_4ED8A0` снят дизассемблером, объект 0xB4;
 /// vtable `0x68BA58`; фабрики GROUND `sub_49CE60` case 0x28 и DESTRUCT
 /// `sub_4A0790` case 0x28):
@@ -3228,7 +3225,7 @@ impl ShieldSystem {
     }
 }
 
-/// ⭐ W3.11: `LineBallEffect` (id 27) -- «шары электрической линии» (системы
+/// W3.11: `LineBallEffect` (id 27) -- «шары электрической линии» (системы
 /// `trace_electric`/`trace_small_electric`). Разведка (ctor `sub_4E3060` и слоты
 /// сняты: ctor -- дизассемблером idalib; vtable `0x68B6A8`; фабрики SHOT
 /// `sub_49F010` case 0x1B, GROUND `sub_49CE60` case 0x21-семейства):
@@ -3442,7 +3439,7 @@ impl LineBallSystem {
     }
 }
 
-/// ⭐ W3.11: `FlyCylinderEffect` (id 44) -- «летающий цилиндр» энергетического щита
+/// W3.11: `FlyCylinderEffect` (id 44) -- «летающий цилиндр» энергетического щита
 /// (системы `spc_shield`/`spc_advanced_shield`; LONG_LIVED -- эффект с handle живёт,
 /// пока владелец его не снимет). Разведка (ctor `sub_4D2A50` и тик `sub_4D4190`
 /// сняты дизассемблером idalib, старт `sub_4D5090` тоже; vtable `0x68B1B0`;
@@ -3644,7 +3641,7 @@ impl FlyCylinderSystem {
     }
 }
 
-/// ⭐ W3.11: `LightningEffect` (id 37) -- «молния» электровинтовки (система
+/// W3.11: `LightningEffect` (id 37) -- «молния» электровинтовки (система
 /// `trace_lightning`). Разведка (ctor `sub_4DC780` снят дизассемблером idalib;
 /// vtable `0x68B47C`; фабрика SHOT `sub_49F010` case 0x25 -- БЕЗ ветки полёта:
 /// выстрельный ответ нулевой, «мгновенный прилёт»):
@@ -3824,7 +3821,7 @@ impl LightningSystem {
     }
 }
 
-/// ⭐ W3.11: `PlasmaBeamEffect` (id 36) -- «плазменный луч» (система
+/// W3.11: `PlasmaBeamEffect` (id 36) -- «плазменный луч» (система
 /// `trace_plasma_beam`). Разведка (ctor `sub_4DCEE0` снят дизассемблером idalib;
 /// vtable `0x68B44C`; фабрика SHOT `sub_49F010` case 0x24 -- БЕЗ ветки полёта:
 /// выстрельный ответ нулевой, «мгновенный прилёт»):
@@ -3934,7 +3931,7 @@ impl PlasmaBeamSystem {
     }
 }
 
-/// ⭐ W3.11: `DirectExplosion` (id 35) -- «направленный взрыв» (система
+/// W3.11: `DirectExplosion` (id 35) -- «направленный взрыв» (система
 /// `hit_small_direct_explosion`; материал `smoke`, звук `explodes/ex06`).
 /// Разведка (ctor `sub_4DB510` декомпилирован -- это БАЗОВЫЙ ctor БЕЗ параметров:
 /// данные расходятся по слотам; vtable `0x68B3EC`; фабрики GROUND `sub_49CE60`
@@ -4053,7 +4050,7 @@ impl DirectExplosionSystem {
     }
 }
 
-/// ⭐ W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
+/// W3.5/W3.6: `TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) --
 /// модель-трассер: по линии выстрела летит 3D-МОДЕЛЬ (колонки материала слоя несут
 /// НЕ текстуру: `item.skel` -- скелет, соседняя колонка -- скин `what_is.skin`).
 /// Разведка (фабрика SHOT `sub_49F010` case 0x26/0x27, после ctor -- `sub_4D2690`
@@ -4264,7 +4261,7 @@ impl MarkSystem {
         Self::frames(material_cell).into_iter().next().unwrap_or("")
     }
 
-    /// ⭐ Кадр под жребий: `frames[roll % count]` по списку ячейки. Симптом владельца
+    /// Кадр под жребий: `frames[roll % count]` по списку ячейки. Симптом владельца
     /// «красные пятна каждый раз ОДИНАКОВЫЕ»: декаль крови называет три кадра
     /// (`blood_spot,blood_spot2,blood_spot3`), и у оригинала каждый вылетает свой
     /// (`sub_546CC0` играет `hit_blood_spot` со случайным кадром списка), тогда как порт
@@ -4308,7 +4305,7 @@ pub enum ParticleSystem {
     /// The ring of lights under the selected body. Unlike the other three it is not scenery: it is
     /// spawned by the selection, not by a map placement.
     Selection(SelectionSystem),
-    /// ⭐ KDR-48: искры/осколки/дымовой шар -- один закон для id 4, 3, 2, 12.
+    /// искры/осколки/дымовой шар -- один закон для id 4, 3, 2, 12.
     Sparkle(SparkleSystem),
     /// id 13: расширяющееся кольцо дыма взрыва.
     SmokeRing(ExplosionSmokeRingSystem),
@@ -4326,35 +4323,35 @@ pub enum ParticleSystem {
     Meat(MeatSystem),
     /// id 1: трассер-линия между двумя точками.
     Line(LineSystem),
-    /// ⭐ W3.1: id 9 -- «хвост пули» (двухточечный, выстрельный маршрут).
+    /// W3.1: id 9 -- «хвост пули» (двухточечный, выстрельный маршрут).
     Tail(TailSystem),
-    /// ⭐ W3.2: id 7 -- «свет-пятно» трассера: билборд-квад, летящий с головой пули.
+    /// W3.2: id 7 -- «свет-пятно» трассера: билборд-квад, летящий с головой пули.
     ShineSpot(ShineSpotSystem),
-    /// ⭐ W3.3: id 25 -- «динамический свет выстрела»: одна движущаяся точка света
+    /// W3.3: id 25 -- «динамический свет выстрела»: одна движущаяся точка света
     /// (материал `dynlight`, радиус/цвет из колонок).
     LineDLight(LineDLightSystem),
-    /// ⭐ W3.4: id 11 -- «вращающееся пятно» обычного выстрела: кольца спрайтов вдоль
+    /// W3.4: id 11 -- «вращающееся пятно» обычного выстрела: кольца спрайтов вдоль
     /// линии полёта.
     RotateSpot(RotateSpotSystem),
-    /// ⭐ W3.8: id 8 -- «искры» взрывных трассеров, рефорн за головой пули.
+    /// W3.8: id 8 -- «искры» взрывных трассеров, рефорн за головой пули.
     Spangle(SpangleSystem),
-    /// ⭐ W3.10: id 17 -- «блик» трассера (экранный ghost).
+    /// W3.10: id 17 -- «блик» трассера (экранный ghost).
     LensFlare(LensFlareSystem),
-    /// ⭐ W3.11: id 33 -- «вращающееся пятно» точечного декора (медикит/камера).
+    /// W3.11: id 33 -- «вращающееся пятно» точечного декора (медикит/камера).
     RotateSpot2(RotateSpot2System),
-    /// ⭐ W3.11: id 40 -- «щит-вспышка» попадания по щиту (параболоид).
+    /// W3.11: id 40 -- «щит-вспышка» попадания по щиту (параболоид).
     Shield(ShieldSystem),
-    /// ⭐ W3.11: id 27 -- «шары электрической линии» (сегмент за головой пули).
+    /// W3.11: id 27 -- «шары электрической линии» (сегмент за головой пули).
     LineBall(LineBallSystem),
-    /// ⭐ W3.11: id 44 -- «летающий цилиндр» щита (LONG_LIVED).
+    /// W3.11: id 44 -- «летающий цилиндр» щита (LONG_LIVED).
     FlyCylinder(FlyCylinderSystem),
-    /// ⭐ W3.11: id 37 -- «молния» электровинтовки (ветви-ломаные).
+    /// W3.11: id 37 -- «молния» электровинтовки (ветви-ломаные).
     Lightning(LightningSystem),
-    /// ⭐ W3.11: id 36 -- «плазменный луч» (лента from→to).
+    /// W3.11: id 36 -- «плазменный луч» (лента from→to).
     PlasmaBeam(PlasmaBeamSystem),
-    /// ⭐ W3.11: id 35 -- «направленный взрыв» (клуб дыма по направлению).
+    /// W3.11: id 35 -- «направленный взрыв» (клуб дыма по направлению).
     DirectExplosion(DirectExplosionSystem),
-    /// ⭐ W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
+    /// W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
     Mark(MarkSystem),
@@ -4377,7 +4374,7 @@ impl ParticleSystem {
                 | "HeavySmokeEffect"
                 | "FlyEffect"
                 | "SelectionEffect"
-                // ⭐ KDR-48, шаг 3: классы боевых эффектов.
+                // Шаг 3: классы боевых эффектов.
                 | "SparkleEffect"
                 | "BombSparkles"
                 | "GrenadeEffect"
@@ -4393,36 +4390,36 @@ impl ParticleSystem {
                 | "ShootSmokeEffect"
                 | "MeatEffect"
                 | "LineEffect"
-                // ⭐ W3.1: хвост пули.
+                // W3.1: хвост пули.
                 | "TailEffect"
-                // ⭐ W3.2/W3.3: свет-пятно и динамический свет трассера.
+                // W3.2/W3.3: свет-пятно и динамический свет трассера.
                 | "ShineSpotEffect"
                 | "LineDLightEffect"
-                // ⭐ W3.4: вращающееся пятно обычных выстрелов.
+                // W3.4: вращающееся пятно обычных выстрелов.
                 | "RotateSpotEffect"
-                // ⭐ W3.8: искры взрывных трассеров.
+                // W3.8: искры взрывных трассеров.
                 | "SpangleEffect"
-                // ⭐ W3.10: блик трассера.
+                // W3.10: блик трассера.
                 | "LensFlareEffect"
-                // ⭐ W3.11: вращающееся пятно точечного декора.
+                // W3.11: вращающееся пятно точечного декора.
                 | "RotateSpotEffect2"
-                // ⭐ W3.11: щит-вспышка попадания по щиту.
+                // W3.11: щит-вспышка попадания по щиту.
                 | "ShieldEffect"
-                // ⭐ W3.11: шары электрической линии.
+                // W3.11: шары электрической линии.
                 | "LineBallEffect"
-                // ⭐ W3.11: летающий цилиндр щита.
+                // W3.11: летающий цилиндр щита.
                 | "FlyCylinderEffect"
-                // ⭐ W3.11: молния электровинтовки.
+                // W3.11: молния электровинтовки.
                 | "LightningEffect"
-                // ⭐ W3.11: плазменный луч.
+                // W3.11: плазменный луч.
                 | "PlasmaBeamEffect"
-                // ⭐ W3.11: направленный взрыв.
+                // W3.11: направленный взрыв.
                 | "DirectExplosion"
-                // ⭐ W3.7: круговой хвост (колонки ≙ TailEffect).
+                // W3.7: круговой хвост (колонки ≙ TailEffect).
                 | "TailCircleEffect"
-                // ⭐ W3.6: хвост гранаты по дуге (Tail + Gravitation).
+                // W3.6: хвост гранаты по дуге (Tail + Gravitation).
                 | "TailParabolaEffect"
-                // ⭐ W3.5/W3.6: модельные трассеры (линейный и баллистический).
+                // W3.5/W3.6: модельные трассеры (линейный и баллистический).
                 | "TracerLineModel"
                 | "TracerParabolaModel"
                 | "MarkEffect"
@@ -4433,7 +4430,7 @@ impl ParticleSystem {
     /// the classes the port draws. An unsupported class stays unresolved and gets counted, rather
     /// than being silently drawn as something it is not.
     ///
-    /// ⭐ KDR-48: `to` — вторая точка для ДВУХТОЧЕЧНЫХ классов: `LineEffect` получает ОБЕ точки,
+    /// `to` — вторая точка для ДВУХТОЧЕЧНЫХ классов: `LineEffect` получает ОБЕ точки,
     /// `DirectSparkles`/`ShootSmokeEffect` — нормализованную разность ([ДИЗ] `sub_49CE60` case 20).
     /// Одноточечные вызовы передают `to == from`, что даёт нулевое направление.
     #[must_use]
@@ -4486,7 +4483,7 @@ impl ParticleSystem {
                 SelectionParams::from_def(def)?,
                 origin,
             ))),
-            // ─── ⭐ KDR-48, шаг 3 ───
+            // ─── KDR-48, шаг 3 ───
             // id 4 (SparkleEffect) и 3 (BombSparkles): точное `PartNum` из колонки 7.
             "SparkleEffect" | "BombSparkles" => Some(Self::Sparkle(SparkleSystem::new(
                 SparkleParams::from_def(def, SparkleCount::Fixed(def.param(6).unwrap_or(1.0)))?,
@@ -4599,7 +4596,7 @@ impl ParticleSystem {
                 origin,
             ))),
             // id 1: трассер между двумя точками -- ctor получает ОБЕ (`sub_49BF30`-семантика).
-            // ⭐ birth = now: у оригинала штрих стартует первым апдейтом после спавна
+            // birth = now: у оригинала штрих стартует первым апдейтом после спавна
             // (`sub_4DEB20` пишет время в +84); здесь спавн и есть этот момент.
             "LineEffect" => Some(Self::Line(LineSystem::new(
                 def.param(0)?,
@@ -4610,7 +4607,7 @@ impl ParticleSystem {
                 to,
                 now,
             ))),
-            // ⭐ W3.1 id 9: хвост пули -- двухточечный ctor `sub_4E4A10`. `now` и `density`
+            // W3.1 id 9: хвост пули -- двухточечный ctor `sub_4E4A10`. `now` и `density`
             // не читаются: старт -- первый тик (слот 10), счёт затяжек -- `Frequency·полёт`
             // без множителя качества.
             "TailEffect" => Some(Self::Tail(TailSystem::new(
@@ -4623,7 +4620,7 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
-            // ⭐ W3.2 id 7: свет-пятно -- двухточечный ctor `sub_4DF5B0` (базовый SpotEffect,
+            // W3.2 id 7: свет-пятно -- двухточечный ctor `sub_4DF5B0` (базовый SpotEffect,
             // vftable перезаписывает фабрика case 7). Колонки: `Size VelFactor`; `now`,
             // `density` и `seed` не читаются -- класс без частиц и без случайности, кадр
             // пятна детерминирован счётчиком тиков.
@@ -4633,7 +4630,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // ⭐ W3.3 id 25: динамический свет -- двухточечный ctor `sub_4EA3F0`; парсер
+            // W3.3 id 25: динамический свет -- двухточечный ctor `sub_4EA3F0`; парсер
             // case 25 пакует колонки `Radius R G B VelFactor` (цвет с верхним клампом 255).
             "LineDLightEffect" => Some(Self::LineDLight(LineDLightSystem::new(
                 def.param(0)?,
@@ -4644,7 +4641,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // ⭐ W3.4 id 11: вращающееся пятно -- ctor `sub_4DF240`; парсер case 11:
+            // W3.4 id 11: вращающееся пятно -- ctor `sub_4DF240`; парсер case 11:
             // `SizeFirst SizeLast SequenceNumber Radiuses_start&end VelFactor AngVel
             // SequenceSize Delta Disp` (радиусы -- пара из одной ячейки, Disp -- байт;
             // слот 10 жеребит множители кольца семенем системы).
@@ -4670,7 +4667,7 @@ impl ParticleSystem {
                     seed,
                 )))
             }
-            // ⭐ W3.8 id 8: искры -- ctor `sub_4E33D0`; колонки `Size VelFactor LifeTime`;
+            // W3.8 id 8: искры -- ctor `sub_4E33D0`; колонки `Size VelFactor LifeTime`;
             // счёт `(int)(30·density + 5)`.
             "SpangleEffect" => Some(Self::Spangle(SpangleSystem::new(
                 def.param(0)?,
@@ -4681,7 +4678,7 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
-            // ⭐ W3.5/W3.6 id 38/39: модель-трассер -- колонки материала несут skel/skin
+            // W3.5/W3.6 id 38/39: модель-трассер -- колонки материала несут skel/skin
             // (`item.skel` / `what_is.skin`), параметры -- `VelFactor` (+ `Gravitation`
             // у параболы). Меш -- [ВЫВ] (см. доку класса), семантика полная.
             "TracerLineModel" => Some(Self::ModelTracer(ModelTracerSystem::new(
@@ -4700,7 +4697,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // ⭐ W3.6 id 10: хвост гранаты -- колонки `SizeBegin SizeEnd VelFactor
+            // W3.6 id 10: хвост гранаты -- колонки `SizeBegin SizeEnd VelFactor
             // Gravitation LifeTime Frequency` (парсер case 10: case 9 + Gravitation);
             // баллистическая дуга приходит в to.z к прилёту.
             "TailParabolaEffect" => Some(Self::Tail(TailSystem::new_parabola(
@@ -4714,7 +4711,7 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
-            // ⭐ W3.7 id 28: круговой хвост -- колонки ТЕ ЖЕ пять (парсер case 28 ≙ case 9),
+            // W3.7 id 28: круговой хвост -- колонки ТЕ ЖЕ пять (парсер case 28 ≙ case 9),
             // ctor `sub_4E4A10` общий; фабрики пишут vtable `0x689BD0` -- драу дисками.
             "TailCircleEffect" => Some(Self::Tail(TailSystem::new_circle(
                 def.param(0)?,
@@ -4726,7 +4723,7 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
-            // ⭐ W3.10 id 17: блик -- ctor `sub_4E7180`; колонки `Size Distance VelFactor`
+            // W3.10 id 17: блик -- ctor `sub_4E7180`; колонки `Size Distance VelFactor`
             // (Distance экранного зеркала в мировую модель не входит -- [ВЫВ]).
             "LensFlareEffect" => Some(Self::LensFlare(LensFlareSystem::new(
                 def.param(0)?,
@@ -4734,7 +4731,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // ⭐ W3.11 id 33: пятно декора -- ctor `sub_4DEEA0`; колонки `Size Number
+            // W3.11 id 33: пятно декора -- ctor `sub_4DEEA0`; колонки `Size Number
             // Radiuses AngVel Velocity LifeTime` (радиусы -- пара одной ячейки,
             // Velocity -- вектор одной ячейки; полёта нет, точка дрейфует колонкой).
             "RotateSpotEffect2" => {
@@ -4754,7 +4751,7 @@ impl ParticleSystem {
                     origin,
                 )))
             }
-            // ⭐ W3.11 id 40: щит-вспышка -- ctor `sub_4ED8A0`; колонки `PointsNum
+            // W3.11 id 40: щит-вспышка -- ctor `sub_4ED8A0`; колонки `PointsNum
             // CirclesNum DX ParabolaFactor LifeTime`; ось купола -- вторая точка
             // фабрики (GROUND/DESTRUCT передают пару).
             "ShieldEffect" => Some(Self::Shield(ShieldSystem::new(
@@ -4766,7 +4763,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // ⭐ W3.11 id 27: шары линии -- ctor `sub_4E3060`; колонки `Length Width
+            // W3.11 id 27: шары линии -- ctor `sub_4E3060`; колонки `Length Width
             // PartLifeTime VelFactor`; счёт `(int)(density·40 + 4)`.
             "LineBallEffect" => Some(Self::LineBall(LineBallSystem::new(
                 def.param(0)?,
@@ -4778,7 +4775,7 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
-            // ⭐ W3.11 id 44: летающий цилиндр -- ctor `sub_4D2A50`; колонки
+            // W3.11 id 44: летающий цилиндр -- ctor `sub_4D2A50`; колонки
             // `Radius Height MaxPartNum TailPartNum PartSize VelH VelAlpha
             // PartDeltat Color`; счёт `(int)(density·MaxPartNum + 5)`.
             "FlyCylinderEffect" => Some(Self::FlyCylinder(FlyCylinderSystem::new(
@@ -4795,7 +4792,7 @@ impl ParticleSystem {
                 density,
                 seed,
             ))),
-            // ⭐ W3.11 id 37: молния -- ctor `sub_4DC780`; колонки `BranchNum
+            // W3.11 id 37: молния -- ctor `sub_4DC780`; колонки `BranchNum
             // SegmentLength Width LifeTime`; счёт сегментов (int)(dist/SegmentLength).
             "LightningEffect" => Some(Self::Lightning(LightningSystem::new(
                 def.param(0).unwrap_or(1.0).max(1.0) as usize,
@@ -4806,7 +4803,7 @@ impl ParticleSystem {
                 to,
                 seed,
             ))),
-            // ⭐ W3.11 id 36: плазменный луч -- ctor `sub_4DCEE0`; колонки
+            // W3.11 id 36: плазменный луч -- ctor `sub_4DCEE0`; колонки
             // `WidthSource WidthTarget LifeTime`.
             "PlasmaBeamEffect" => Some(Self::PlasmaBeam(PlasmaBeamSystem::new(
                 def.param(0)?,
@@ -4815,7 +4812,7 @@ impl ParticleSystem {
                 origin,
                 to,
             ))),
-            // ⭐ W3.11 id 35: направленный взрыв -- фабрика GROUND case 0x23 передаёт
+            // W3.11 id 35: направленный взрыв -- фабрика GROUND case 0x23 передаёт
             // dir = normalize(цель − точка); колонки `PartNum Size SizeRnd VelDisp
             // VelFactor Accel LifeTime` (векторы -- ячейками).
             "DirectExplosion" => Some(Self::DirectExplosion(DirectExplosionSystem::new(
@@ -4926,7 +4923,7 @@ impl ParticleSystem {
         }
     }
 
-    /// ⭐ P7 (KDR-147): концы ДВУХТОЧЕЧНОЙ системы, если класс строится по паре — тестовый шов
+    /// P7: концы ДВУХТОЧЕЧНОЙ системы, если класс строится по паре — тестовый шов
     /// «куда направлен трассер». У порта из боевых классов пара есть только у `LineEffect` (id 1);
     /// остальные отвечают `None`.
     #[must_use]
@@ -4971,7 +4968,7 @@ impl ParticleSystem {
         }
     }
 
-    /// ⭐ KDR-48: колонка `LifeTime` РАЗОВОГО эффекта -- по её исчерпании
+    /// Колонка `LifeTime` РАЗОВОГО эффекта -- по её исчерпании
     /// [`super::effects::ParticleEffect`] объявляет эффект законченным. У оригинала это слот 4
     /// (`isFinished`) каждого класса: `FlashEffect` гаснет за `LifeTime` (`sub_4EA0B0`:
     /// `this+22`), `MeatEffect` кончается, когда время вышло и капли иссякли (`this+184`).
@@ -4990,37 +4987,37 @@ impl ParticleSystem {
             Self::Meat(system) => Some(system.life_time),
             // Жизнь ВИЗУАЛА трассера: (dist + Length)/VelFactor (`sub_4DE5C0`, поле +136).
             Self::Line(system) => Some(system.visual_life()),
-            // ⭐ W3.1: у хвоста НЕТ своей колонки жизни эффекта -- его `LifeTime` это жизнь
+            // W3.1: у хвоста НЕТ своей колонки жизни эффекта -- его `LifeTime` это жизнь
             // ОТДЕЛЬНОЙ затяжки; эффект кончается слотом 4 («затяжки кончились И полёт
             // окончен», `is_exhausted`), а не по таймеру менеджера.
             Self::Tail(_) => None,
-            // ⭐ W3.2/W3.3: у пятна и света тоже НЕТ колонки жизни -- оба кончаются слотом 4
+            // W3.2/W3.3: у пятна и света тоже НЕТ колонки жизни -- оба кончаются слотом 4
             // («elapsed ≥ полёт», байты +148/+132), а не таймером менеджера.
             Self::ShineSpot(_) | Self::LineDLight(_) => None,
-            // ⭐ W3.4: пятно выстрела кончается слотом 4 («последняя точка прилетела»),
+            // W3.4: пятно выстрела кончается слотом 4 («последняя точка прилетела»),
             // колонки жизни нет.
             Self::RotateSpot(_) => None,
-            // ⭐ W3.8: искры кончаются слотом 4 («elapsed ≥ полёт»), колонки жизни
+            // W3.8: искры кончаются слотом 4 («elapsed ≥ полёт»), колонки жизни
             // эффекта нет.
             Self::Spangle(_) => None,
-            // ⭐ W3.10: блик кончается слотом 4 («elapsed ≥ полёт»), колонки жизни нет.
+            // W3.10: блик кончается слотом 4 («elapsed ≥ полёт»), колонки жизни нет.
             Self::LensFlare(_) => None,
-            // ⭐ W3.11: пятно декора живёт LifeTime -- слот 4 взводится тем же порогом.
+            // W3.11: пятно декора живёт LifeTime -- слот 4 взводится тем же порогом.
             Self::RotateSpot2(system) => Some(system.life_time),
-            // ⭐ W3.11: щит-вспышка гаснет за LifeTime (слот 4 -- тот же порог).
+            // W3.11: щит-вспышка гаснет за LifeTime (слот 4 -- тот же порог).
             Self::Shield(system) => Some(system.life_time),
-            // ⭐ W3.11: у линии НЕТ колонки жизни эффекта (`PartLifeTime` -- жизнь
+            // W3.11: у линии НЕТ колонки жизни эффекта (`PartLifeTime` -- жизнь
             // ОТДЕЛЬНОГО шара), эффект кончается слотом 4 по полёту.
             Self::LineBall(_) => None,
-            // ⭐ W3.11: летающий цилиндр -- LONG_LIVED, конца нет (слот 4 -- ноль).
+            // W3.11: летающий цилиндр -- LONG_LIVED, конца нет (слот 4 -- ноль).
             Self::FlyCylinder(_) => None,
-            // ⭐ W3.11: молния живёт LifeTime (слот 4 -- тот же порог).
+            // W3.11: молния живёт LifeTime (слот 4 -- тот же порог).
             Self::Lightning(system) => Some(system.life_time),
-            // ⭐ W3.11: луч горит LifeTime (слот 4 -- тот же порог).
+            // W3.11: луч горит LifeTime (слот 4 -- тот же порог).
             Self::PlasmaBeam(system) => Some(system.life_time),
-            // ⭐ W3.11: взрыв гаснет за LifeTime (слот 4 -- тот же порог).
+            // W3.11: взрыв гаснет за LifeTime (слот 4 -- тот же порог).
             Self::DirectExplosion(system) => Some(system.life_time),
-            // ⭐ W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
+            // W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
             // жизни нет.
             Self::ModelTracer(_) => None,
             // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
@@ -5029,15 +5026,15 @@ impl ParticleSystem {
         }
     }
 
-    /// ⭐ KDR-48: особое правило окончания `MeatEffect` -- «время вышло И список капель пуст»
+    /// Особое правило окончания `MeatEffect` -- «время вышло И список капель пуст»
     /// (`this+184`, `recon-combat-effects.md` §5 п.6). Все остальные классы -- `false`.
     #[must_use]
     pub fn is_exhausted(&self, now: f32) -> bool {
         match self {
             Self::Meat(system) => system.is_exhausted(now),
-            // ⭐ W3.1: слот 4 хвоста -- «список затяжек пуст И полёт окончен» (`sub_4A1FD0`).
+            // W3.1: слот 4 хвоста -- «список затяжек пуст И полёт окончен» (`sub_4A1FD0`).
             Self::Tail(system) => system.is_exhausted(now),
-            // ⭐ W3.2/W3.3: слот 4 пятна/света -- байт «elapsed ≥ полёт» (`sub_4A1FC0`/
+            // W3.2/W3.3: слот 4 пятна/света -- байт «elapsed ≥ полёт» (`sub_4A1FC0`/
             // `sub_4E0B20`): пуля прилетела -- эффект снят.
             Self::ShineSpot(system) => system.is_exhausted(now),
             Self::LineDLight(system) => system.is_exhausted(now),
@@ -5078,7 +5075,7 @@ impl ParticleSystem {
             Self::Smoke(system) => system.params.turns_num,
             // Neither carries the column: `FlyEffect`'s rows stop short of it, and the selection
             // ring lives exactly as long as the selection does — it is ended by a deselect, never by
-            // a turn counter. То же у всех боевых классов KDR-48: их жизнь -- секунды `LifeTime`,
+            // a turn counter. То же у всех боевых классов их жизнь -- секунды `LifeTime`,
             // см. [`Self::life_time`], а не ходы.
             Self::Fly(_)
             | Self::Selection(_)
@@ -5378,7 +5375,7 @@ mod tests {
         assert!((SPRITE_SCALE - 2.199_43).abs() < 1e-4, "{SPRITE_SCALE}");
     }
 
-    /// ⭐ KDR-48: классов боевых эффектов больше НЕ «нет». `GrenadeEffect` теперь рисуется,
+    /// Классов боевых эффектов больше НЕ «нет». `GrenadeEffect` теперь рисуется,
     /// так что вместо него «не реализованным» стоит `SpotEffect` -- [ДИЗ] МЁРТВЫЙ пресет: ветки
     /// нет ни в одной фабрике оригинала.
     #[test]
@@ -5399,7 +5396,7 @@ mod tests {
         // `HeavySmokeEffect` (`heavy_smoke_1`) is the same class as `SmokeEffect` minus three
         // columns, and must be recognised under its own name too.
         assert!(ParticleSystem::implements_class("HeavySmokeEffect"));
-        // ⭐ KDR-48: и весь новый боевой набор, включая три пресета без одноимённого класса.
+        // И весь новый боевой набор, включая три пресета без одноимённого класса.
         for combat in [
             "SparkleEffect",
             "BombSparkles",
@@ -5416,36 +5413,36 @@ mod tests {
             "ShootSmokeEffect",
             "MeatEffect",
             "LineEffect",
-            // ⭐ W3.1: хвост пули.
+            // W3.1: хвост пули.
             "TailEffect",
-            // ⭐ W3.2/W3.3: свет-пятно и динамический свет трассера.
+            // W3.2/W3.3: свет-пятно и динамический свет трассера.
             "ShineSpotEffect",
             "LineDLightEffect",
-            // ⭐ W3.4: вращающееся пятно выстрела.
+            // W3.4: вращающееся пятно выстрела.
             "RotateSpotEffect",
-            // ⭐ W3.8: искры взрывных трассеров.
+            // W3.8: искры взрывных трассеров.
             "SpangleEffect",
-            // ⭐ W3.10: блик трассера.
+            // W3.10: блик трассера.
             "LensFlareEffect",
-            // ⭐ W3.11: вращающееся пятно точечного декора.
+            // W3.11: вращающееся пятно точечного декора.
             "RotateSpotEffect2",
-            // ⭐ W3.11: щит-вспышка попадания по щиту.
+            // W3.11: щит-вспышка попадания по щиту.
             "ShieldEffect",
-            // ⭐ W3.11: шары электрической линии.
+            // W3.11: шары электрической линии.
             "LineBallEffect",
-            // ⭐ W3.11: летающий цилиндр щита.
+            // W3.11: летающий цилиндр щита.
             "FlyCylinderEffect",
-            // ⭐ W3.11: молния электровинтовки.
+            // W3.11: молния электровинтовки.
             "LightningEffect",
-            // ⭐ W3.11: плазменный луч.
+            // W3.11: плазменный луч.
             "PlasmaBeamEffect",
-            // ⭐ W3.11: направленный взрыв.
+            // W3.11: направленный взрыв.
             "DirectExplosion",
-            // ⭐ W3.7: круговой хвост.
+            // W3.7: круговой хвост.
             "TailCircleEffect",
-            // ⭐ W3.6: хвост гранаты по дуге.
+            // W3.6: хвост гранаты по дуге.
             "TailParabolaEffect",
-            // ⭐ W3.5/W3.6: модельные трассеры.
+            // W3.5/W3.6: модельные трассеры.
             "TracerLineModel",
             "TracerParabolaModel",
             "MarkEffect",
@@ -5457,7 +5454,7 @@ mod tests {
         }
     }
 
-    // ─────────────────────────── ⭐ KDR-48, шаг 3 ───────────────────────────
+    // ─────────────────────────── KDR-48, шаг 3 ───────────────────────────
 
     /// Шипнутая строка `hit_small_blood` (verbatim), единственный слой -- `ShootSmokeEffect`.
     fn hit_small_blood() -> EffectDef {
@@ -5578,7 +5575,7 @@ mod tests {
         assert_eq!(full.life_time(), Some(0.9));
     }
 
-    /// ⭐ Глазная доводка 26.09, раунд 2: кольцо взрыва. Шипнутая строка
+    /// Глазная доводка 26.09, кольцо взрыва. Шипнутая строка
     /// `hit_grenade_ring` (verbatim).
     fn grenade_ring_row() -> EffectDef {
         def(
@@ -5769,7 +5766,7 @@ mod tests {
         }
     }
 
-    /// ⭐ Тело рендера прочитано (`sub_4DE5C0`): за выстрел летит ОДИН штрих — не цепочка.
+    /// Тело рендера прочитано (`sub_4DE5C0`): за выстрел летит ОДИН штрих — не цепочка.
     /// Хвост отлипает от старта, голова доезжает до цели и прижимается, хвост догоняет;
     /// жизнь визуала — `(dist + Length)/VelFactor`.
     #[test]
@@ -5865,7 +5862,7 @@ mod tests {
         assert_eq!(system.life_time(), Some(0.12));
     }
 
-    /// ⭐ W3.1: шипнутая строка `trace_small_tail_gray`, слой `TailEffect` (verbatim).
+    /// W3.1: шипнутая строка `trace_small_tail_gray`, слой `TailEffect` (verbatim).
     fn tail_row() -> EffectDef {
         def(
             "TailEffect",
@@ -5874,7 +5871,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.1: хвост пули парсит СВОИ пять колонок -- `SizeBegin SizeEnd VelFactor LifeTime
+    /// W3.1: хвост пули парсит СВОИ пять колонок -- `SizeBegin SizeEnd VelFactor LifeTime
     /// Frequency` -- и считает полёт `dist/VelFactor` (ctor `sub_4E4A10`: +144/+148 -- ПОЛОВИНЫ
     /// обеих колонок размера, +164 -- полёт, +168/+172 -- жизнь/частота).
     #[test]
@@ -5891,7 +5888,7 @@ mod tests {
         assert_eq!(tail.particle_count(), 0);
     }
 
-    /// ⭐ W3.1: рождения идут ВДОЛЬ пути пули с частотой `Frequency`, пока пуля летит:
+    /// W3.1: рождения идут ВДОЛЬ пути пули с частотой `Frequency`, пока пуля летит:
     /// `n = floor(Frequency * (t - последняя эмиссия))`, каждая затяжка рождается в точке,
     /// где ГОЛОВА (`from + vel * (t - старт)`) была в момент её рождения.
     #[test]
@@ -5949,7 +5946,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W3.1: конец хвоста -- слот 4 (`sub_4A1FD0`, байт +192): список затяжек ПУСТ и полёт
+    /// W3.1: конец хвоста -- слот 4 (`sub_4A1FD0`, байт +192): список затяжек ПУСТ и полёт
     /// окончен. Рождения прекращаются с прилётом пули (гейт `flight > elapsed` у `sub_4E5EC0`),
     /// затяжки доживают свой `LifeTime`; сама система НЕ кончается по колонке `LifeTime`
     /// (это жизнь отдельной затяжки, не эффекта).
@@ -5983,12 +5980,12 @@ mod tests {
         assert!(system.sprites(6.81).is_empty());
     }
 
-    /// ⭐ W3.2: шипнутая строка `trace_large_line_fiery`, слой `ShineSpotEffect` (verbatim).
+    /// W3.2: шипнутая строка `trace_large_line_fiery`, слой `ShineSpotEffect` (verbatim).
     fn shine_spot_row() -> EffectDef {
         def("ShineSpotEffect", "tracer_rocket_spot", &["0.04", "80.0"])
     }
 
-    /// ⭐ W3.2: свет-пятно парсит СВОИ две колонки -- `Size VelFactor` (парсер case 7:
+    /// W3.2: свет-пятно парсит СВОИ две колонки -- `Size VelFactor` (парсер case 7:
     /// дескриптор {material, sound, sndmov, p0=Size, p1=VelFactor}) и считает полёт
     /// `dist/VelFactor` (ctor `sub_4DF5B0`: Size→+112 БЕЗ половинания, полёт→+132).
     #[test]
@@ -6010,7 +6007,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W3.2: пятно летит с головой пули (`from + скорость·elapsed`, тик `sub_4E21D0`),
+    /// W3.2: пятно летит с головой пули (`from + скорость·elapsed`, тик `sub_4E21D0`),
     /// кадр UV циклом `counter & 3` из четырёх окон, размер -- сырая колонка `Size`
     /// (draw `sub_4E1080` множит на `dword_70ED80` = SPRITE_SCALE), цвет белый
     /// (слот 10: `this+116 = -1`), конец -- байт +148 при `elapsed ≥ полёт`.
@@ -6046,7 +6043,7 @@ mod tests {
         assert!(system.sprites(1.5).is_empty());
     }
 
-    /// ⭐ W3.3: шипнутая строка `trace_large_line_fiery`, слой `LineDLightEffect`
+    /// W3.3: шипнутая строка `trace_large_line_fiery`, слой `LineDLightEffect`
     /// (verbatim, колонка материала ПУСТА -- свет её игнорирует).
     fn line_dlight_row() -> EffectDef {
         def(
@@ -6056,7 +6053,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.3: динамический свет парсит СВОИ пять колонок `Radius R G B VelFactor`
+    /// W3.3: динамический свет парсит СВОИ пять колонок `Radius R G B VelFactor`
     /// (парсер case 25: цвет пакуется `R<<16|G<<8|B`, каждый канал `> 0xFF → 255`),
     /// полёт `dist/VelFactor` (ctor `sub_4EA3F0` +96), движется головой
     /// `from + скорость·elapsed` (тик `sub_4EB0B0`), кончается байтом +132.
@@ -6104,7 +6101,7 @@ mod tests {
         assert!(system.sprites(1.5).is_empty());
     }
 
-    /// ⭐ W3.3: кламп парсера case 25 -- только ВЕРХНИЙ (`if (v > 0xFF) v = 255`):
+    /// W3.3: кламп парсера case 25 -- только ВЕРХНИЙ (`if (v > 0xFF) v = 255`):
     /// канал 300 насыщается до 255, канал 130 не трогается.
     #[test]
     fn a_line_dlight_clamps_its_color_channels_at_255() {
@@ -6129,7 +6126,7 @@ mod tests {
         assert_eq!(light.color()[0], 0.0);
     }
 
-    /// ⭐ W3.4: шипнутая строка `trace_shot_white`, слой `RotateSpotEffect` (verbatim;
+    /// W3.4: шипнутая строка `trace_shot_white`, слой `RotateSpotEffect` (verbatim;
     /// радиусы -- ОДНА ячейка `0.1, 6.0`, как цвета MarkEffect).
     fn rotate_spot_row() -> EffectDef {
         def(
@@ -6141,7 +6138,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.4: «вращающееся пятно» парсит СВОИ колонки `SizeFirst SizeLast
+    /// W3.4: «вращающееся пятно» парсит СВОИ колонки `SizeFirst SizeLast
     /// SequenceNumber Radiuses_start&end VelFactor AngVel SequenceSize Delta Disp`
     /// (парсер case 11: 12 колонок; радиусы -- пара из одной ячейки) и считает полёт
     /// `dist/VelFactor` (ctor `sub_4DF240`: +43 = sqrt(dist²)/пак[12], параметры с +28).
@@ -6164,7 +6161,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W3.4: та же строка с `Disp=0` -- ровное кольцо (все множители 1) для проверок
+    /// W3.4: та же строка с `Disp=0` -- ровное кольцо (все множители 1) для проверок
     /// геометрии руками.
     fn rotate_spot_flat_row() -> EffectDef {
         def(
@@ -6176,7 +6173,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.4: кольцо из SequenceNumber спрайтов вокруг КАЖДОЙ из SequenceSize точек
+    /// W3.4: кольцо из SequenceNumber спрайтов вокруг КАЖДОЙ из SequenceSize точек
     /// линии (слот 10 `sub_4E28A0`: базис dir/side, случайные множители при Disp;
     /// тик `sub_4E1FD0`: точка i рождена в `i·Delta`, радиус растёт Radiuses_start→end
     /// по возрасту; сабмит `sub_4E0CD0`: размер lerp(SizeFirst→SizeLast) по номеру
@@ -6248,7 +6245,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W3.4: `Disp` -- множители кольца: 1 -> rand()/32768 в [0,1) (слот 10), 0/пусто --
+    /// W3.4: `Disp` -- множители кольца: 1 -> rand/32768 в [0,1) (слот 10), 0/пусто --
     /// все единицы. Жребий детерминирован семенем системы, как у остальных классов порта.
     #[test]
     fn a_rotate_spot_dispersion_rolls_its_ring_multipliers_from_the_seed() {
@@ -6287,7 +6284,7 @@ mod tests {
         assert_eq!(a.sprites(0.1), b.sprites(0.1), "детерминизм семени");
     }
 
-    /// ⭐ W3.8: шипнутая строка `trace_large_explosive`, слой `SpangleEffect` (verbatim).
+    /// W3.8: шипнутая строка `trace_large_explosive`, слой `SpangleEffect` (verbatim).
     fn spangle_row() -> EffectDef {
         def(
             "SpangleEffect",
@@ -6296,7 +6293,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.8: «искры» трассера парсят СВОИ три колонки `Size VelFactor LifeTime`
+    /// W3.8: «искры» трассера парсят СВОИ три колонки `Size VelFactor LifeTime`
     /// (парсер case 8) и считают полёт `dist/VelFactor` (ctor `sub_4E33D0`: +152 =
     /// sqrt(dist²)/пак[32]). Счёт искр -- НЕ колонка: `(int)(30·density + 5)` (тот же
     /// «MaxPartNum·density + база», что у огня/дыма).
@@ -6319,7 +6316,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W3.8: искры летят за головой и РЕФОРНЯТСЯ (слот 10 `sub_4E4460`: каждая --
+    /// W3.8: искры летят за головой и РЕФОРНЯТСЯ (слот 10 `sub_4E4460`: каждая --
     /// размер `(0.4 + 0.6·rand01)·Size`, жизнь `(0.4 + 0.6·rand01)·LifeTime`, скорость
     /// `0.8·dir + «крест» из АБСОЛЮТНЫХ компонент to × [−2,2]` -- так у оригинала,
     /// разброс растёт с дальностью цели; тик `sub_4E3FC0`: позиция = birth_pos +
@@ -6371,7 +6368,7 @@ mod tests {
         assert_eq!(system.particle_count(), 35);
     }
 
-    /// ⭐ W3.5: шипнутая строка `trace_large_tail_gray`, слой `TracerLineModel` (verbatim;
+    /// W3.5: шипнутая строка `trace_large_tail_gray`, слой `TracerLineModel` (verbatim;
     /// колонки материала -- ПАРА skel/skin).
     fn tracer_line_model_row() -> EffectDef {
         let mut row = def("TracerLineModel", "item.skel", &["20.0"]);
@@ -6379,7 +6376,7 @@ mod tests {
         row
     }
 
-    /// ⭐ W3.5: модель-трассер несёт ПАРУ skel/skin из колонок материала (это НЕ текстура)
+    /// W3.5: модель-трассер несёт ПАРУ skel/skin из колонок материала (это НЕ текстура)
     /// и летит `from + скорость·t`; меш -- [ВЫВ] (спрайтового прохода нет), семантика
     /// наблюдаема швами `model()`/`head_at()`. Конец -- слот 4 при `elapsed ≥ полёт`.
     #[test]
@@ -6416,7 +6413,7 @@ mod tests {
         assert_eq!(system.life_time(), None);
     }
 
-    /// ⭐ W3.6: шипнутая строка `trace_parabola_white`, слой `TracerParabolaModel`
+    /// W3.6: шипнутая строка `trace_parabola_white`, слой `TracerParabolaModel`
     /// (verbatim): пара skel/skin + `VelFactor Gravitation`; модель летит по
     /// баллистической дуге (тик `sub_4E66D0`: z = z0 + vz·t + ½·g·t²).
     #[test]
@@ -6445,7 +6442,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W3.6: шипнутая строка `trace_parabola_gray`, слой `TailParabolaEffect` (verbatim;
+    /// W3.6: шипнутая строка `trace_parabola_gray`, слой `TailParabolaEffect` (verbatim;
     /// шестая колонка -- Gravitation).
     fn tail_parabola_row() -> EffectDef {
         def(
@@ -6455,7 +6452,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.6: хвост гранаты парсит ШЕСТЬ колонок `SizeBegin SizeEnd VelFactor Gravitation
+    /// W3.6: хвост гранаты парсит ШЕСТЬ колонок `SizeBegin SizeEnd VelFactor Gravitation
     /// LifeTime Frequency` (парсер case 10: case 9 + Gravitation), полёт `dist/VelFactor`
     /// (общий ctor `sub_4E4A10`), отрисовка -- билборды ТИПА Tail (драу `sub_4E6A20`
     /// общий), но головы и затяжки идут по БАЛЛИСТИЧЕСКОЙ ДУГЕ (тик `sub_4E6320`:
@@ -6498,7 +6495,7 @@ mod tests {
         assert!(system.is_exhausted(9.5), "список пуст И полёт окончен");
     }
 
-    /// ⭐ W3.7: шипнутая строка `flash_small_snow`, слой `TailCircleEffect` (verbatim;
+    /// W3.7: шипнутая строка `flash_small_snow`, слой `TailCircleEffect` (verbatim;
     /// колонки те же пять, что у `TailEffect`).
     fn tail_circle_row() -> EffectDef {
         def(
@@ -6508,7 +6505,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.7: круговой хвост парсит ТЕ ЖЕ пять колонок (парсер case 28 ≙ case 9: материал,
+    /// W3.7: круговой хвост парсит ТЕ ЖЕ пять колонок (парсер case 28 ≙ case 9: материал,
     /// звук, флаг, SizeBegin SizeEnd VelFactor LifeTime Frequency) и разделяет жизненный
     /// цикл затяжек с `TailEffect` (общие ctor `sub_4E4A10` и тик `sub_4E5EC0`); отлична
     /// отрисовка -- плоские диски ⟂ траектории (слот 2 `sub_4E6930` + слот 11
@@ -6545,7 +6542,7 @@ mod tests {
         assert_eq!(system.life_time(), None, "жизнь -- у затяжек, не у эффекта");
     }
 
-    /// ⭐ W3.10: шипнутая строка `trace_small_tail_gray`, слой `LensFlareEffect` (verbatim;
+    /// W3.10: шипнутая строка `trace_small_tail_gray`, слой `LensFlareEffect` (verbatim;
     /// в одной системе до 12 слоёв-бликов с разными материалами).
     fn lens_flare_row() -> EffectDef {
         def(
@@ -6555,7 +6552,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.10: блик парсит СВОИ три колонки `Size Distance VelFactor` (парсер case 17)
+    /// W3.10: блик парсит СВОИ три колонки `Size Distance VelFactor` (парсер case 17)
     /// и считает полёт `dist/VelFactor` (ctor `sub_4E7180`: +136 = sqrt(dist²)/пак[36]).
     #[test]
     fn a_lens_flare_row_parses_its_columns_and_computes_its_flight() {
@@ -6575,7 +6572,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W3.10: блик летит с головой пули и умирает прилётом (тик `sub_4E7860`: голова =
+    /// W3.10: блик летит с головой пули и умирает прилётом (тик `sub_4E7860`: голова =
     /// from + скорость·elapsed; слот 4 `sub_4E75D0`: байт +152 при elapsed ≥ полёт).
     /// Порт рисует билборд НА ГОЛОВЕ -- [ВЫВ]: экранное зеркалирование через центр
     /// (слот 2 `sub_4E7A60` + `sub_4E75E0`: `центр + (центр − голова_камеры)·Distance`)
@@ -6636,7 +6633,7 @@ mod tests {
         assert_eq!(MarkSystem::primary_material("bullet1, bullet2"), "bullet1");
     }
 
-    /// ⭐ Симптом владельца «красные пятна каждый раз ОДИНАКОВЫЕ»: декаль крови
+    /// Симптом владельца «красные пятна каждый раз ОДИНАКОВЫЕ»: декаль крови
     /// (`hit_blood_spot`, [ДАН]) зовёт ТРИ кадра, и у оригинала каждый вылетает свой
     /// (`sub_546CC0` — случайный кадр списка), а не всегда первый. Жребий —
     /// `frames[roll % count]`; ячейка с одним кадром (и `roll: None`) жребия не крутит.
@@ -6666,9 +6663,9 @@ mod tests {
         );
     }
 
-    // ═══════════════════════ ⭐ W3.11: семь точечных классов ═══════════════════════
+    // ═══════════════════════ W3.11: семь точечных классов ═══════════════════════
 
-    /// ⭐ W3.11: шипнутая строка `hit_medikit`, слой `RotateSpotEffect2` (verbatim;
+    /// W3.11: шипнутая строка `hit_medikit`, слой `RotateSpotEffect2` (verbatim;
     /// радиусы -- ОДНА ячейка `0.3, 0.7`, скорость -- вектор одной ячейкой).
     fn rotate_spot2_row() -> EffectDef {
         def(
@@ -6678,7 +6675,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.11: второе «вращающееся пятно» (декор: медикит/сканер/камера) парсит СВОИ
+    /// W3.11: второе «вращающееся пятно» (декор: медикит/сканер/камера) парсит СВОИ
     /// колонки `Size Number Radiuses AngVel Velocity LifeTime` (парсер case 33) и не
     /// имеет полёта: точка дрейфует ПОСТОЯННОЙ скоростью колонки. id 33 -- LONG_LIVED
     /// и GROUND (z+1.7), НЕ выстрельный.
@@ -6711,7 +6708,7 @@ mod tests {
         assert!(system.sprites(0.0).is_empty());
     }
 
-    /// ⭐ W3.11: кольцо `Number` ПЛОСКИХ квартк вокруг вертикали (слот 1 `sub_4E18A0`:
+    /// W3.11: кольцо `Number` ПЛОСКИХ квартк вокруг вертикали (слот 1 `sub_4E18A0`:
     /// угол = 2πj/N + AngVel·t, радиус = lerp(Radiuses_start, end, t/LifeTime), точка =
     /// origin + Velocity·t; вершины -- повороты на π/4+π/2·k, т.е. квад лежит
     /// ГОРИЗОНТАЛЬНО). Конец -- слот 4 при `t ≥ LifeTime` (байт +140).
@@ -6750,7 +6747,7 @@ mod tests {
         assert!(system.sprites(2.0).is_empty());
     }
 
-    /// ⭐ W3.11: шипнутая строка `hit_shield`, слой `ShieldEffect` (verbatim;
+    /// W3.11: шипнутая строка `hit_shield`, слой `ShieldEffect` (verbatim;
     /// звук-колонка пуста).
     fn shield_row() -> EffectDef {
         def(
@@ -6760,7 +6757,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.11: «щит-вспышка» парсит СВОИ колонки `PointsNum CirclesNum DX
+    /// W3.11: «щит-вспышка» парсит СВОИ колонки `PointsNum CirclesNum DX
     /// ParabolaFactor LifeTime` (парсер case 40). id 40 -- GROUND и DESTRUCT,
     /// НЕ выстрельный.
     #[test]
@@ -6786,7 +6783,7 @@ mod tests {
         assert_eq!(system.life_time(), Some(0.6));
     }
 
-    /// ⭐ W3.11: параболоид вдоль оси выстрела (слот 10 `sub_4EE260`: таблица
+    /// W3.11: параболоид вдоль оси выстрела (слот 10 `sub_4EE260`: таблица
     /// направлений -- единичный круг с z=1, кольцо k радиуса DX·k, высота
     /// PF·r²·tz; слот 1 `sub_4EE070`: серый 255−240·k/CirclesNum, вспышка вверх
     /// первые 20% жизни ·(5t/L), затем спад ·(1.25(L−t)/L)). Конец -- слот 4 при
@@ -6833,7 +6830,7 @@ mod tests {
         assert!(system.is_exhausted(1.0));
         assert!(system.sprites(1.0).is_empty());
     }
-    /// ⭐ W3.11: шипнутая строка `trace_small_electric`, слой `LineBallEffect` (verbatim).
+    /// W3.11: шипнутая строка `trace_small_electric`, слой `LineBallEffect` (verbatim).
     fn line_ball_row() -> EffectDef {
         def(
             "LineBallEffect",
@@ -6842,7 +6839,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.11: «шары электрической линии» парсит СВОИ колонки `Length Width
+    /// W3.11: «шары электрической линии» парсит СВОИ колонки `Length Width
     /// PartLifeTime VelFactor` (парсер case 27, пак +1C..+28) и считает счёт
     /// `(int)(density·40 + 4)` (ctor `sub_4E3060` снят дизассемблером: умножение
     /// на dword_68A790=40, прибавление dword_68B1FC=4). id 27 -- SHOT и GROUND,
@@ -6872,7 +6869,7 @@ mod tests {
         assert!(system.life_time().is_none(), "колонки жизни эффекта нет");
     }
 
-    /// ⭐ W3.11: сегмент `Length` за головой (тик `sub_4E3CE0`), частицы рефорнятся
+    /// W3.11: сегмент `Length` за головой (тик `sub_4E3CE0`), частицы рефорнятся
     /// в случайной точке сегмента (слот 10 `sub_4E41D0`: жизнь
     /// `(0.4+0.6·rand01)·PartLifeTime`, скорость `0.8·скорость_полёта +
     /// cross(dir, roll)·Width`; тик: рефорн в `seg_start + dir·(rand01·Length)`,
@@ -6915,7 +6912,7 @@ mod tests {
         assert!(system.is_exhausted(1.0));
         assert!(system.sprites(1.0).is_empty());
     }
-    /// ⭐ W3.11: шипнутая строка `spc_shield`, слой `FlyCylinderEffect` (verbatim;
+    /// W3.11: шипнутая строка `spc_shield`, слой `FlyCylinderEffect` (verbatim;
     /// Color -- ВЕКТОР одной ячейкой).
     fn fly_cylinder_row() -> EffectDef {
         def(
@@ -6935,7 +6932,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.11: «летающий цилиндр» щита парсит СВОИ девять колонок `Radius Height
+    /// W3.11: «летающий цилиндр» щита парсит СВОИ девять колонок `Radius Height
     /// MaxPartNum TailPartNum PartSize VelH VelAlpha PartDeltat Color` (парсер
     /// case 44) и считает счёт эмиттеров `(int)(density·MaxPartNum + 5)` (ctor
     /// `sub_4D2A50` снят дизассемблером). id 44 -- ТОЛЬКО LONG_LIVED, конца нет
@@ -6972,7 +6969,7 @@ mod tests {
         assert_eq!(system.particle_count(), 0);
     }
 
-    /// ⭐ W3.11: искры летают ВНУТРИ цилиндра (слот 10 `sub_4D5090`: угол
+    /// W3.11: искры летают ВНУТРИ цилиндра (слот 10 `sub_4D5090`: угол
     /// rand01·2π, высота rand01·Height, вертикальная скорость
     /// ±(VelH·(1+rand01·0.2)) -- монета, угловая ±(VelAlpha·(1+rand01·0.3));
     /// тик `sub_4D4190`: позиция = origin + (cos·Radius, sin·Radius, height),
@@ -7028,7 +7025,7 @@ mod tests {
         assert!(!system.is_exhausted(3600.0));
         assert!(!system.sprites(3600.0).is_empty());
     }
-    /// ⭐ W3.11: шипнутая строка `trace_lightning`, слой `LightningEffect` (verbatim).
+    /// W3.11: шипнутая строка `trace_lightning`, слой `LightningEffect` (verbatim).
     fn lightning_row() -> EffectDef {
         def(
             "LightningEffect",
@@ -7037,7 +7034,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.11: «молния» парсит СВОИ колонки `BranchNum SegmentLength Width
+    /// W3.11: «молния» парсит СВОИ колонки `BranchNum SegmentLength Width
     /// LifeTime` (парсер case 36... 37; пак +1C..+28) и режет дистанцию на сегменты
     /// `SegmentLength` (ctor `sub_4DC780`: счёт точек = BranchNum·(int)(dist/
     /// SegmentLength)). id 37 -- только SHOT, и фабрика отвечает НУЛЁМ
@@ -7066,7 +7063,7 @@ mod tests {
         assert!(system.sprites(0.0).is_empty(), "до старта пусто");
     }
 
-    /// ⭐ W3.11: ветви-ломаные (слот 10 `sub_4DE830`: ВСЕ ветви стартуют ПРЯМОЙ
+    /// W3.11: ветви-ломаные (слот 10 `sub_4DE830`: ВСЕ ветви стартуют ПРЯМОЙ
     /// from + dir·dist·(j+1)/count; тик `sub_4DE3F0`: каждая точка ежетиково
     /// джиттерится `±0.3` по осям); последний 35% жизни -- серый фейд
     /// `(L−t)/(0.35·L)`; конец -- слот 4 `sub_4A1FD0` при `t ≥ LifeTime`.
@@ -7113,7 +7110,7 @@ mod tests {
         assert!(system.is_exhausted(1.0));
         assert!(system.sprites(1.0).is_empty());
     }
-    /// ⭐ W3.11: шипнутая строка `trace_plasma_beam`, слой `PlasmaBeamEffect` (verbatim).
+    /// W3.11: шипнутая строка `trace_plasma_beam`, слой `PlasmaBeamEffect` (verbatim).
     fn plasma_beam_row() -> EffectDef {
         def(
             "PlasmaBeamEffect",
@@ -7122,7 +7119,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.11: «плазменный луч» парсит СВОИ колонки `WidthSource WidthTarget
+    /// W3.11: «плазменный луч» парсит СВОИ колонки `WidthSource WidthTarget
     /// LifeTime` (парсер case 36; пак +1C..+24). id 36 -- только SHOT, фабрика
     /// (`sub_49F010` case 0x24) отвечает НУЛЁМ («мгновенный прилёт» -- штатно).
     #[test]
@@ -7148,7 +7145,7 @@ mod tests {
         assert_eq!(beam.particle_count(), 0);
     }
 
-    /// ⭐ W3.11: ОДНА лента from→to (драу `sub_4DE270`: поперечина =
+    /// W3.11: ОДНА лента from→to (драу `sub_4DE270`: поперечина =
     /// cross(dir, ось камеры)·ширина -- камера-фейсинг; слот 1 `sub_4DE750`:
     /// байт +176 при `t ≥ LifeTime`). Полуширины концов -- колонки
     /// `WidthSource`/`WidthTarget` (трапеция, как `LineEffect`).
@@ -7201,7 +7198,7 @@ mod tests {
         };
         assert_eq!((width_first, width_second), (0.1, 0.3));
     }
-    /// ⭐ W3.11: шипнутая строка `hit_small_direct_explosion`, слой `DirectExplosion`
+    /// W3.11: шипнутая строка `hit_small_direct_explosion`, слой `DirectExplosion`
     /// (verbatim; VelDisp/Accel -- ВЕКТОРЫ одной ячейкой, материал -- smoke, звук
     /// explodes/ex06).
     fn direct_explosion_row() -> EffectDef {
@@ -7220,7 +7217,7 @@ mod tests {
         )
     }
 
-    /// ⭐ W3.11: «направленный взрыв» парсит СВОИ колонки `PartNum Size SizeRnd
+    /// W3.11: «направленный взрыв» парсит СВОИ колонки `PartNum Size SizeRnd
     /// VelDisp VelFactor Accel LifeTime` (векторы -- ячейками; парсер case 35).
     /// id 35 -- GROUND и DESTRUCT, НЕ выстрельный.
     #[test]
@@ -7251,7 +7248,7 @@ mod tests {
         assert_eq!(system.life_time(), Some(1.0));
     }
 
-    /// ⭐ W3.11: клуб дыма по направлению (GROUND-фабрика case 0x23: dir =
+    /// W3.11: клуб дыма по направлению (GROUND-фабрика case 0x23: dir =
     /// normalize(цель − точка); слот 13 `sub_4DE5C0` ведёт «голову» полёта с
     /// клампами по дистанции). Разлёт частиц -- `dir·VelFactor·жребий +
     /// VelDisp·знаковый рандом`, ускорение -- колонка Accel, баллистика общая с

@@ -48,12 +48,12 @@ struct MaterialUniform {
 /// camera's right and up axes, scale them by the particle's size and the engine-wide
 /// [`SPRITE_SCALE`], and write two triangles straight into the vertex buffer with no index buffer.
 ///
-/// ⭐ KDR-48 (декали `MarkEffect`): спрайт с ориентацией [`SpriteOrientation::GroundFlat`] строит
+/// (декали `MarkEffect`): спрайт с ориентацией [`SpriteOrientation::GroundFlat`] строит
 /// базис из ПЛОСКОСТИ ЗЕМЛИ (`right = +X`, `up = +Y`) — декаль лежит на земле, а не стоит
 /// билбордом. wgsl при этом не меняется вовсе: квад и там и там приходит готовыми мировыми
 /// вершинами.
 ///
-/// ⭐ Тело рендера `LineEffect` ПРОЧИТАНО (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад
+/// Тело рендера `LineEffect` ПРОЧИТАНО (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад
 /// [`SpriteOrientation::Segment`] — трапеция: длинная сторона ВДОЛЬ оси штриха
 /// (`axis * length/2`), поперечина — `normalize(cross(axis, МИРОВОЙ up))` с ПОЛУширинами
 /// концов (`width_first` у ГОЛОВЫ, `width_second` у хвоста; полная ширина = 2W). У оригинала
@@ -82,7 +82,7 @@ pub fn sprite_vertices(
     };
     // Две оси квада, УЖЕ в полуразмерах: длинная `r` и поперечная `u` в мировых единицах.
     let (r, u) = match sprite.orientation {
-        // ⭐ Глазная доводка 10.09: ДЕКАЛЬ (GroundFlat) не умножается на камерный множитель --
+        // Глазная доводка 10.09: ДЕКАЛЬ (GroundFlat) не умножается на камерный множитель --
         // её `Radius` из данных уже мировые единицы (blackmark Radius=1.0 ≈ гекс). Умножение
         // раздувало след взрыва до 4+ клеток «чёрными ромбами».
         SpriteOrientation::GroundFlat => (
@@ -142,7 +142,7 @@ pub fn sprite_vertices(
             let extent = sprite.size * SPRITE_SCALE;
             (scaled(right, extent), scaled(up, extent))
         }
-        // ⭐ W3.7: плоский диск ⟂ траектории (`TailCircleEffect`, слот 11 `sub_4E58D0`):
+        // W3.7: плоский диск ⟂ траектории (`TailCircleEffect`, слот 11 `sub_4E58D0`):
         // базис мировой `cross(axis, X)` (фолбэк `cross(axis, мировой up)` при вырождении)
         // и его ортогональ; размер -- СЫРОЙ размер пыха, БЕЗ камерного множителя (как у
         // декалей): оригинал множит `side` только на размер затяжки.
@@ -718,13 +718,13 @@ mod tests {
         assert_eq!(vertices[5].position, [10.0, 20.0 - extent, 30.0 - extent]);
     }
 
-    /// ⭐ KDR-48: декаль (`MarkEffect`) игнорирует камеру и лежит на ЗЕМЛЕ -- базис квада
+    /// Декаль (`MarkEffect`) игнорирует камеру и лежит на ЗЕМЛЕ -- базис квада
     /// (+X, +Y), z всех вершин равен z центра.
     #[test]
     fn a_ground_flat_sprite_ignores_the_camera_and_lies_on_the_ground_plane() {
         let mut sprite = sprite();
         sprite.orientation = SpriteOrientation::GroundFlat;
-        // ⭐ Глазная доводка 10.09: декаль НЕ умножается на камерный SPRITE_SCALE — её Radius
+        // Глазная доводка 10.09: декаль НЕ умножается на камерный SPRITE_SCALE — её Radius
         // из данных уже мировые единицы (blackmark Radius=1.0 ≈ гекс).
         let extent = 0.5;
         // Камера «повёрнута» -- билборд бы лёг по ней, декаль нет.
@@ -745,7 +745,7 @@ mod tests {
         assert_eq!(vertices[5].position, [10.0 - extent, 20.0 - extent, 30.0]);
     }
 
-    /// ⭐ Тело рендера прочитано (`sub_4DE0F0`): квад `Segment` — трапеция вдоль оси,
+    /// Тело рендера прочитано (`sub_4DE0F0`): квад `Segment` — трапеция вдоль оси,
     /// поперечина = `cross(axis, МИРОВОЙ up)` — строго горизонтальна (y-смещений нет при
     /// горизонтальной оси), ПОЛУширины концов: голова `width_first`, хвост `width_second`
     /// (полная ширина = 2W). Камера в построении не участвует вовсе.

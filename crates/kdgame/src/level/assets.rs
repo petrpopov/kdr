@@ -247,7 +247,7 @@ impl Assets {
         self.asset_bytes(logical)
     }
 
-    /// Reads arbitrary asset bytes by a full logical path, with a real error on a miss (M4.5:
+    /// Reads arbitrary asset bytes by a full logical path, with a real error on a miss (
     /// `species/*.txt`, `.SKIN` and `.SKEL` character data). Deliberately NOT
     /// [`crate::shell::Assets::asset`], which resolves the same index but silently returns a
     /// non-existent path on a miss (`Assets::asset`'s own doc comment) -- a caller reading a
@@ -294,7 +294,7 @@ impl Assets {
         // sibling) fails cleanly here with a typed `TgaError`, since its header will not pass
         // TGA validation — never a panic or silently-decoded garbage.
         if decode_logical.ends_with(".dds") {
-            // M2.7 item 2: reads the file's OWN embedded mip chain (level 0 first) rather than
+            // Item 2: reads the file's OWN embedded mip chain (level 0 first) rather than
             // just level 0 -- "prefer the shipped mips over generated ones where they exist".
             // `dds::decode_mip_chain` always returns at least one level, so `mip_levels` never
             // panics on an empty result.

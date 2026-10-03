@@ -307,7 +307,7 @@ impl GridOverlayLayers {
     /// "two places agree by convention, not by construction" gap
     /// [`tests::grid_overlay_layers_slots_indices_match_the_named_slot_constants`] exists to close.
     ///
-    /// ⭐ KDR-147/TD-H03: пятый слот ([`SLOT_CONTOUR`], `purewhite`) в это соответствие НЕ
+    /// Пятый слот ([`SLOT_CONTOUR`], `purewhite`) в это соответствие НЕ
     /// входит — его содержимое ([`ContourStroke`]) живёт отдельным входом
     /// ([`GridPass::update_contours`]) с собственной проверкой равенства, потому что меняется
     /// независимо от четырёх слоёв гексов.
@@ -357,7 +357,7 @@ pub const SLOT_JOINT: usize = 2;
 pub const SLOT_LAND: usize = 3;
 /// Пятый слой пасса — контуры видимости ([`ContourStroke`]): гек-центров не ест.
 const CONTOUR_LAYER: usize = 4;
-/// ⭐ KDR-147/TD-H03: пятый слот, `purewhite` — белые КОНТУРЫ зон видимости
+/// Пятый слот, `purewhite` — белые КОНТУРЫ зон видимости
 /// (`sub_443FA0`). Отдельный материал того же `Shaders.sys` (текстура
 /// `textures.sys/white.tga`, без `blendfunc` — непрозрачный), отдельный вход содержимого
 /// ([`ContourStroke`], не гексы), но один пасс с четырьмя слоями меток: в оригинале и
@@ -374,7 +374,7 @@ pub const SLOT_CONTOUR: usize = 4;
 /// to them.
 pub const DRAW_ORDER: [usize; 5] = [SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT, SLOT_CONTOUR];
 
-/// ⭐ KDR-147/TD-H03: ширина квадов контура, мировых единиц. ВЫБОР ПОРТА — примитив
+/// Ширина квадов контура, мировых единиц. ВЫБОР ПОРТА — примитив
 /// отрисовки `sub_496860` по корпусу не восстанавливается, а D3D-линиям ширину в
 /// мировых единицах задать нельзя; 0.1 — та же доля гекса (1.0), что и [`ZLIFT`].
 pub const CONTOUR_WIDTH: f32 = 0.1;
@@ -612,7 +612,7 @@ impl GridLayer {
         self.upload_scratch(device, queue);
     }
 
-    /// ⭐ KDR-147/TD-H03: то же для слота контуров — [`build_contour_layer_into`] вместо
+    /// То же для слота контуров — [`build_contour_layer_into`] вместо
     /// [`build_hex_layer_into`], буферы растут по той же схеме.
     fn update_strokes(
         &mut self,
@@ -701,7 +701,7 @@ impl GridLayer {
 }
 
 /// The whole tactical hex overlay for one level: up to four hex [`GridLayer`]s plus the
-/// `purewhite` contour layer (KDR-147/TD-H03), one per slot whose material resolved.
+/// `purewhite` contour layer, one per slot whose material resolved.
 pub struct GridPass {
     layers: [Option<GridLayer>; 5],
     /// The last [`GridOverlayLayers`] actually uploaded, so a caller pushing the SAME content two
@@ -828,7 +828,7 @@ impl GridPass {
         }
     }
 
-    /// ⭐ KDR-147/TD-H03: заливает слот контуров (`purewhite`) из штрихов этого кадра.
+    /// Заливает слот контуров (`purewhite`) из штрихов этого кадра.
     /// Контракт тот же, что у [`Self::update`]: слот без материала — постоянный no-op,
     /// одинаковое содержимое — no-op целиком.
     pub fn update_contours(
@@ -859,7 +859,7 @@ impl GridPass {
         stats
     }
 
-    /// ⭐ KDR-147/TD-H03: сколько ОТРЕЗКОВ контура сейчас в слоте `purewhite` — по 2
+    /// Сколько ОТРЕЗКОВ контура сейчас в слоте `purewhite` — по 2
     /// треугольника на отрезок (`build_contour_layer`), `0` когда материал не разрешился
     /// или конусы выключены. Диагностический шов, как [`Self::stats`].
     #[must_use]
@@ -874,9 +874,7 @@ impl GridPass {
 mod tests {
     use super::*;
 
-    // -----------------------------------------------------------------------------------------
     // hex_corners
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn six_corners_sit_at_the_disassembled_formula() {
@@ -992,9 +990,7 @@ mod tests {
         );
     }
 
-    // -----------------------------------------------------------------------------------------
     // hex_uv
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn uv_at_unit_scale_is_x_and_y_over_sqrt_three() {
@@ -1017,9 +1013,7 @@ mod tests {
         assert!((doubled[1] - unit[1] * 2.0).abs() < 1e-5);
     }
 
-    // -----------------------------------------------------------------------------------------
     // build_hex_layer / quantize
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn an_empty_hex_list_builds_empty_buffers() {
@@ -1125,16 +1119,14 @@ mod tests {
         assert_eq!(std::mem::size_of::<HexVertex>(), 8 * 4);
     }
 
-    // -----------------------------------------------------------------------------------------
     // slot <-> field correspondence
-    // -----------------------------------------------------------------------------------------
 
     #[test]
     fn draw_order_puts_joint_first_and_front_last_matching_sub_585d60() {
         // Literals, deliberately NOT `[SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT]` -- the same
         // "don't derive the expectation from the thing under test" rule as
         // `one_hex_is_six_vertices_and_the_fan_in_original_order`'s own indices. The fifth entry
-        // (KDR-147/TD-H03) is the CONTOUR slot, drawn last: its producer is the visibility-cone
+        // is the CONTOUR slot, drawn last: its producer is the visibility-cone
         // system, not the marker driver, and no shipped frame pins its order.
         assert_eq!(DRAW_ORDER, [2, 0, 3, 1, 4]);
         assert_eq!(
@@ -1161,9 +1153,7 @@ mod tests {
         // between any two slots would fail at least one of the equalities above.
     }
 
-    // -----------------------------------------------------------------------------------------
-    // Contour layer (KDR-147/TD-H03, `purewhite`)
-    // -----------------------------------------------------------------------------------------
+    // Contour layer (`purewhite`)
 
     /// Каждый отрезок полилинии (включая НЕЯВНОЕ замыкание) даёт ровно 4 вершины и
     /// 2 треугольника; нулевые отрезки (дубли вершин в цикле 443FA0) — ни-чего.

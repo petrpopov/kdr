@@ -1,4 +1,4 @@
-//! ⭐ `GameScreen` as a living object: the HUD's widget pointers, its live-data setters, its click
+//! `GameScreen` as a living object: the HUD's widget pointers, its live-data setters, its click
 //! dispatcher and the four nested panels it owns.
 //!
 //! [`crate::logic::interface`] turns `Scripts/interface/GameScreen.txt` into a [`Screen`] and stops
@@ -25,7 +25,7 @@
 //! | `0x4657B0` | `onStaticEvent` — which widget was clicked and what it means | [`Hud::on_static_event`] |
 //! | `0x56DEE0` / `0x56DE20` | button index → action | [`HudAction`] |
 //!
-//! # ⭐ Two corrections to `docs/audit/m8/recon-screens.md`, both disassembled
+//! # Two corrections to `docs/audit/m8/recon-screens.md`, both disassembled
 //!
 //! 1. **`sub_466610` calls `SetState` on `base[k]`, not on `hot[k]`.** §2.3 of the recon report
 //!    reads it as `if (hot[k]->isVisible()) hot[k]->setState(state)`. The bytes at `0x46661A` and
@@ -84,12 +84,12 @@ pub const BUTTONS: [(&str, &str); 14] = [
     ("backpack", "backpack"),
 ];
 
-/// ⭐ B3: the index `sub_56B350` passes to `sub_466610(gameScreen, 8, 1)` when the in-game menu
+/// B3: the index `sub_56B350` passes to `sub_466610(gameScreen, 8, 1)` when the in-game menu
 /// opens, and `GameForm::on_enter` (`sub_56F9F0`) passes with `0` when it closes.
 ///
 /// ⚠️ Recon marked the pairing "index 8 ↔ the `menu`/`menu_hot` rows" as **[ВЫВ]** — it read the
 /// arithmetic (`[gs + 8*idx + 0xA4]`) but not the constructor's fill order
-/// (`docs/audit/recon-ingame-menu.md` §7.1). This port does not have to guess: [`BUTTONS`] is
+/// This port does not have to guess: [`BUTTONS`] is
 /// recovered from that same constructor's offsets, and its slot 8 IS `("menu", "menu_hot")`. So
 /// the inference and the port's own table agree, and this constant is the one place that says so.
 pub const MENU_BUTTON: usize = 8;
@@ -111,7 +111,7 @@ pub const COST_AFFORDABLE: u32 = 65280;
 /// See [`COST_AFFORDABLE`].
 pub const COST_TOO_DEAR: u32 = 16_711_680;
 
-/// ⭐ Что монитор бойца пишет в `movepoints`/`maxmovepoints`, **пока боя нет**.
+/// Что монитор бойца пишет в `movepoints`/`maxmovepoints`, **пока боя нет**.
 ///
 /// [ДИЗ] `PersonMonitor::update` (`sub_4682A0`), развилка `0x468323..0x468355`:
 ///
@@ -131,7 +131,7 @@ pub const COST_TOO_DEAR: u32 = 16_711_680;
 /// ⛔ **Здоровье этой развилки не знает вовсе.** Ветки `test byte [edi],1` (`health`) и
 /// `test byte [edi],0x40` (`maxhealth`) режим не проверяют: HP остаётся числом всегда.
 ///
-/// ⭐ Независимое подтверждение, что режим влияет ровно на эти два поля: [ДИЗ] `sub_467AF0`
+/// Независимое подтверждение, что режим влияет ровно на эти два поля: [ДИЗ] `sub_467AF0`
 /// (`0x467B40..0x467B71`) опрашивает `sub_5C3800` каждый кадр, сравнивает с кешем `byte [0x70d29e]`
 /// и при СМЕНЕ ставит каждому монитору `or dword [ecx+0xc], 0x90` — маска `0x90` это ровно биты
 /// `movepoints` (`0x10`) и `maxmovepoints` (`0x80`). Подписки на событие у интерфейса нет.
@@ -159,7 +159,7 @@ pub const ICON_PREFIX: &str = "pictures/interface/inventory/";
 /// screen — the values `sub_4657B0` switches on.
 ///
 /// ⚠️ **The numbers are the original's; their NAMES are inferred.** Recon looked for the write and
-/// did not find it (`docs/audit/m8/recon-screens.md` §11.2), so what each code means is read off
+/// did not find it, so what each code means is read off
 /// the shape of `sub_4657B0`'s own branches: `2` puts a repeatable button into its pressed picture,
 /// `3` clears it and RUNS the action, `4` lights it on approach, `10` puts it back. `5` appears
 /// only in the `weapon_icon` arm, beside `2`.
@@ -204,7 +204,7 @@ pub enum HudAction {
     OpenMenu,
     /// `k = 9`, `sub_56B670` — переключает липкий бит конусов обзора (`GameForm+40` бит 2).
     ///
-    /// ⭐ KDR-95: этот бит — из КОНУСНОЙ подсистемы (белые контуры, `sub_547CC0(0, …)`), а
+    /// Этот бит — из КОНУСНОЙ подсистемы (белые контуры, `sub_547CC0(0, …)`), а
     /// не из слоёв тактических меток; порт моделирует бит полем, конусов пока нет —
     /// ничего не рисует (`GameScene::visibility_zones_sticky`'s doc).
     ToggleVisibility,
@@ -217,7 +217,7 @@ pub enum HudAction {
     /// `k = 13`, `sub_56B780` — ⚠️ **this button does NOT open the inventory.**
     ///
     /// [ВЫВ, F5] `sub_56B780` runs the same chain the `B` key runs
-    /// (`docs/audit/recon-keyboard-bindings.md` §3.2): `sub_538050` (body → its storage),
+    /// `sub_538050` (body → its storage),
     /// `sub_516C40` (getter of the storage's `+72`), `sub_51FC00(!value)` (setter + notification
     /// `0x1F`).
     ///
@@ -266,7 +266,7 @@ pub enum HudAction {
     ScrollMessagesDown,
     /// A person monitor was clicked: `sub_56E140(idx, mode)` with mode `1`.
     SelectSquadMember(usize),
-    /// ⭐ Правка аудита §D п.22: ОТПУСКАНИЕ ПКМ над панелью бойца — `sub_4654D0` даёт код `2`
+    /// Правка аудита §D п.22: ОТПУСКАНИЕ ПКМ над панелью бойца — `sub_4654D0` даёт код `2`
     /// (`dword_70DA64` = отпускание ПКМ), а `sub_56E0A0` case 2 открывает `sub_550850` —
     /// ИНВЕНТАРЬ ЭТОГО бойца, тот же экран, что клавиша `I` у выделенного. У `vehiclemonitor`
     /// (`sub_56E140`) случая 2 нет — там ПКМ ничего не делает, и этот экшен для него не
@@ -293,16 +293,16 @@ pub struct HudState {
     pub visibility_shown: bool,
     /// The lines the message window shows, oldest first.
     pub messages: Vec<String>,
-    /// ⭐ W5c: строки панелей `VehicleMonitor` — ЧЛЕНСТВО списком-состоянием
+    /// W5c: строки панелей `VehicleMonitor` — ЧЛЕНСТВО списком-состоянием
     /// `HackVehicleMgr` (событийный ростер сцены), а значения — живые, как у
     /// [`Self::monitors`]. Порядок = порядок добавления (порядок взлома).
     pub vehicles: Vec<VehicleRow>,
-    /// ⭐ п.15: показания глобального тактового счётчика ≙ `dword_70D960` — топливо мигания
+    /// п.15: показания глобального тактового счётчика ≙ `dword_70D960` — топливо мигания
     /// `levelup` ([ПСК sub_467800]: переворот фазы, когда `dword_70D960 − штамп > 0.5`).
     /// Порт подаёт сюда [`crate::level::scene::GameScene::clock_seconds`] — свою модель того
-    /// же аккумулятора (M2.6).
+    /// же аккумулятора.
     pub clock_seconds: f32,
-    /// ⭐ TD-L04 (2026-09-23): how far the pane is drawn out, in PIXELS of visible height —
+    /// How far the pane is drawn out, in PIXELS of visible height —
     /// the three rest points of `GameScreen::MessageWindow`'s extent target (`0` sunk, `132`
     /// the half-step `sub_56E350` raises a sunk pane to, `265` the whole sheet). The pane's
     /// sheet is drawn clipped to this height and UNDER `GameScreen`'s own rows, so the
@@ -345,7 +345,7 @@ pub struct SelectedBody {
     /// with no active item, which is `sub_466B30(this, nullptr)` — icon hidden, `ammo_desc`
     /// blanked.
     ///
-    /// ⭐ 2026-08-14: the ACTIVE item, i.e. `sub_516A10(storage, 0x7FF)` as
+    /// The ACTIVE item, i.e. `sub_516A10(storage, 0x7FF)` as
     /// `GameFormDetail::WeaponSelector` (`sub_5736C0`) asks it — not the item in the hands. While
     /// the quick-access flag is down the two are the same thing.
     pub weapon_icon: Option<String>,
@@ -360,7 +360,7 @@ pub struct SelectedBody {
     /// the only one of the four that touches the three fire-mode buttons.
     ///
     /// ⛔ Not the same question as `weapon_icon.is_some()`, which this file asked until
-    /// 2026-08-14: a grenade or a medikit under the quick-access cursor HAS an icon and must still
+    /// A grenade or a medikit under the quick-access cursor HAS an icon and must still
     /// leave `aimshot`/`snapshot`/`autoshot` grey.
     pub active_is_weapon: bool,
     /// Which of the three is selected, as an index into [`SHOT_COST_WIDGETS`].
@@ -387,12 +387,12 @@ pub struct MonitorRow {
     pub sys_name: String,
     /// Which of the three portrait variants to show.
     pub portrait: PortraitState,
-    /// ⭐ KDR-144 ≙ бит 0 слова статуса записи (`sub_4682A0` развилки `0x468323..0x468355`):
+    /// ≙ бит 0 слова статуса записи (`sub_4682A0` развилки `0x468323..0x468355`):
     /// боец сидит в носителе — панель зажигает виджет `invehicle`
     /// (`pictures/interface/GameScreen/invehicle.tga`), и КЛИК по панели выделяет сидящего
     /// (единственный способ: с сетки он снят).
     pub in_vehicle: bool,
-    /// ⭐ п.15 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A9) ≙ бит 2
+    /// п.15 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A9) ≙ бит 2
     /// слова статуса: у бойца есть нерозданные очки уровня — панель зажигает `levelup` и
     /// МИГАЕТ им (мигание — штамп `this+88` против `dword_70D960`, [ПСК sub_467800]).
     pub levelup: bool,
@@ -405,12 +405,12 @@ pub struct MonitorRow {
 /// `sub_461C70` builds exactly six (`"vm0".."vm5"`, `this+88 .. this+135`, stride 8).
 pub const MONITORS: usize = 6;
 
-/// ⭐ п.15: период переворота фазы мигания `levelup` — [ПСК sub_467800]:
+/// п.15: период переворота фазы мигания `levelup` — [ПСК sub_467800]:
 /// `if (*(float*)&dword_70D960 − штамп) > 0.5 → toggle`. Порт подаёт вместо счётчика кадров
 /// свою модель того же аккумулятора — `clock_seconds` в секундах, так что полпериода = 0.5 с.
 pub const LEVELUP_BLINK_PERIOD: f32 = 0.5;
 
-/// ⭐ W5c: одна строка `VehicleMonitor` — содержимое, которое порт кладёт в панель пула
+/// W5c: одна строка `VehicleMonitor` — содержимое, которое порт кладёт в панель пула
 /// `vm0..vm5` для робота из списка взлома. Виджеты листа (`health`, `movepoints`, `icon`)
 /// названы в `Scripts/interface/VehicleMonitor.txt`; писатель их текстов в оригинале не
 /// снят ([ВЫВ], см. [`VEHICLE_MONITORS`]), порт заполняет живыми значениями тела — тем же
@@ -431,7 +431,7 @@ pub struct VehicleRow {
     pub selected: bool,
 }
 
-/// ⭐ W5c: сколько панелей `VehicleMonitor` строит `sub_461C70` — тот же ctor строит их
+/// W5c: сколько панелей `VehicleMonitor` строит `sub_461C70` — тот же ctor строит их
 /// циклом `sprintf("vm%d", i)` из ШЕСТИ (`lea esi, [edi+58h]`, `new(0x6C)` на итерацию,
 /// ctor `sub_4637F0`, раскладка — литерал `off_6F20FC` → `"VehicleMonitor"`,
 /// [ДИЗ 0x461E06..0x461E4F]). Каждая несёт 6 мест `place0..5` (2×3 внутри панели,
@@ -454,10 +454,10 @@ pub const VEHICLE_MONITORS: usize = 6;
 /// The codes are the values of field `a2[1]` of the monitor record in `sub_4682A0`.  The suffixes
 /// are read from the image at pointers `off_6F2100` (`_gray`) and `off_6F2104` (`_dead`).
 ///
-/// ⭐ Раунд 9: селектор кода `0` ПРОЧИТАН — это «жив, но не выделен». [ДИЗ] развилка `0x4683FB`;
+/// Селектор кода `0` ПРОЧИТАН — это «жив, но не выделен». [ДИЗ] развилка `0x4683FB`;
 /// состояние пишет `Icon::setPortrait` (`0x4668C0`) по событию `0x0B` от `ActiveContext::SetActive`
 /// (`0x51F950`), которое поднимают `Selector` (`sub_572F80`) и `Deselector` (`sub_571F50`).
-/// Разбор — `docs/audit/recon-portrait-desaturation.md`. Прежняя редакция этой строки утверждала,
+/// Прежняя редакция этой строки утверждала,
 /// что «селектор кода 0 в оригинале не прочитан», и из-за неё порт не производил `Gray` ни разу.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PortraitState {
@@ -477,7 +477,7 @@ pub enum HudHit {
     Widget(String),
     /// The i-th person monitor.
     Monitor(usize),
-    /// ⭐ W5c: i-я панель `VehicleMonitor` — строка взломанного робота №i списка
+    /// W5c: i-я панель `VehicleMonitor` — строка взломанного робота №i списка
     /// (`hack_vehicle_roster`); клик/двойной клик идут по словарю значка техники
     /// (`sub_465730`: код 2 → выделить, код 8 → камера).
     VehicleMonitor(usize),
@@ -485,7 +485,7 @@ pub enum HudHit {
     MessageWindow,
 }
 
-/// ⭐ `GameScreen` and the panels it owns.
+/// `GameScreen` and the panels it owns.
 ///
 /// The four `.txt` files are separate screens in the original too — `sub_461C70` news a
 /// `MessageWindow` (`0x74` bytes), six `PersonIconMgr::Monitor` (`0x6C`) and one `VehicleMonitor`
@@ -495,7 +495,7 @@ pub struct Hud {
     pub screen: Screen,
     /// Six copies of `PersonMonitor.txt`, stacked down the left edge.
     pub monitors: Vec<Screen>,
-    /// ⭐ W5c: шесть копий `VehicleMonitor.txt` — пул `vm0..vm5` [ДИЗ 0x461E06..0x461E4F],
+    /// W5c: шесть копий `VehicleMonitor.txt` — пул `vm0..vm5` [ДИЗ 0x461E06..0x461E4F],
     /// занятые первыми [`VEHICLE_MONITORS`] роботами событийного списка взлома
     /// (`HackVehicleMgr`, см. [`HudState::vehicles`]). Пустой вектор — лист не читается,
     /// панелей нет (и клика по ним тоже).
@@ -507,7 +507,7 @@ pub struct Hud {
     pub message_window: Screen,
     /// The pane's `message_box`, drawn WITHOUT the slide and pinned to the box's bottom.
     ///
-    /// ⭐ TD-L04 (2026-09-23, live-run fix): the original re-regions the textbox every
+    /// (2026-09-23, live-run fix): the original re-regions the textbox every
     /// animation frame (`sub_467620`'s `vtable+204` call) instead of sliding it with the sheet —
     /// its lines stay at the bottom of the visible pane while the background rides down. A
     /// second one-widget sheet is this port's shape for that: the pane's own `message_box` is
@@ -517,22 +517,22 @@ pub struct Hud {
     pub message_text: Screen,
     /// How many of [`Self::monitors`] carry a body this frame.
     live_monitors: usize,
-    /// ⭐ W5c: сколько панелей [`Self::vehicle_monitors`] заняты строками взлома.
+    /// W5c: сколько панелей [`Self::vehicle_monitors`] заняты строками взлома.
     live_vehicle_monitors: usize,
     /// Whether the message window is up.
     message_visible: bool,
-    /// ⭐ TD-L04 (2026-09-23): how far the pane is drawn out — `HudState::message_extent_px`,
+    /// How far the pane is drawn out — `HudState::message_extent_px`,
     /// the visible height of the pane's sheet.
     message_extent_px: i32,
     /// The device size [`Self::layout`] last saw, which is what places the panels.
     size: (i32, i32),
-    /// ⭐ п.15: флаг мигающей лампы `levelup` n-й панели — ≙ байт `PersonMonitor+84`
+    /// п.15: флаг мигающей лампы `levelup` n-й панели — ≙ байт `PersonMonitor+84`
     /// ([ПСК sub_4682A0]: ставится битом 2 слова статуса, гасится битом же).
     levelup_lamp: [bool; MONITORS],
-    /// ⭐ п.15: текущая фаза мигания (видима ли лампа) — ≙ видимость виджета, которую
+    /// п.15: текущая фаза мигания (видима ли лампа) — ≙ видимость виджета, которую
     /// переворачивает тик монитора.
     levelup_phase: [bool; MONITORS],
-    /// ⭐ п.15: штамп последнего переворота — ≙ `PersonMonitor+88`, против глобального
+    /// п.15: штамп последнего переворота — ≙ `PersonMonitor+88`, против глобального
     /// `dword_70D960` ([ПСК sub_467800]: переворот, когда прошло больше `0.5`).
     levelup_stamp: [f32; MONITORS],
 }
@@ -559,7 +559,7 @@ pub fn portrait_path(sys_name: &str, state: PortraitState) -> String {
     format!("pictures/interface/portraits/{sys_name}{suffix}.tga")
 }
 
-/// ⭐ 2026-08-20: портрет ЛИСТА ПЕРСОНАЖА — большой, не монитора.
+/// Портрет ЛИСТА ПЕРСОНАЖА — большой, не монитора.
 ///
 /// [ДИЗ] `sub_46E0B0` (`0x46E0B0`) строит путь как `off_6F25F8 + sys_name + off_6F25FC` и отдаёт
 /// его виджету `hero_portrait` (`0x46E1C3 push dword ptr [0x6f25fc]`). Указатели в образе:
@@ -612,7 +612,7 @@ impl Hud {
         Hud {
             screen,
             monitors: (0..MONITORS).map(|_| monitor.clone()).collect(),
-            // ⭐ W5c: пул `vm0..vm5` — шесть копий `VehicleMonitor.txt`. Лист — right_top
+            // W5c: пул `vm0..vm5` — шесть копий `VehicleMonitor.txt`. Лист — right_top
             // (`485,0,639,66`), панели рисуются столбиком вниз от правого верхнего угла.
             vehicle_monitors: vehicle_monitor
                 .map(|sheet| (0..VEHICLE_MONITORS).map(|_| sheet.clone()).collect())
@@ -633,7 +633,7 @@ impl Hud {
         }
     }
 
-    /// ⭐ ≙ `Dialog::ApplyAnchors` (slot 40, `sub_45CC10`) on `GameScreen`, plus the placement of
+    /// ≙ `Dialog::ApplyAnchors` (slot 40, `sub_45CC10`) on `GameScreen`, plus the placement of
     /// the three nested panels: everything that depends on the CURRENT video mode and nothing else.
     ///
     /// Call it before [`Self::hit_test`] or [`Self::draw`]; the applier underneath is incremental
@@ -655,7 +655,7 @@ impl Hud {
         (0, index as i32 * (height + MONITOR_GAP))
     }
 
-    /// ⭐ Блок G: абсолютный `rect.top` первой СВОБОДНОЙ панели стопки мониторов — единственное,
+    /// Блок G: абсолютный `rect.top` первой СВОБОДНОЙ панели стопки мониторов — единственное,
     /// что `sub_468060` (`0x468060`) берёт у HUD, чтобы узнать, докуда вверх может расти колонка
     /// иконок врагов ([`crate::level::enemy_icons::EnemyGrid`]).
     ///
@@ -676,7 +676,7 @@ impl Hud {
         py + sy + top
     }
 
-    /// ⭐ Блок G: абсолютный правый край панели мониторов — от него `sub_4681A0` (`0x4681A0`)
+    /// Блок G: абсолютный правый край панели мониторов — от него `sub_4681A0` (`0x4681A0`)
     /// отмеряет `+50` до начала ряда иконок взламываемой техники
     /// ([`crate::level::enemy_icons::HackGrid`]).
     #[must_use]
@@ -696,13 +696,12 @@ impl Hud {
     /// `left_top` throughout, `MessageWindow.txt` `right_bottom`, `VehicleMonitor.txt`
     /// `right_top`.
     ///
-    /// ⭐ **L1 (2026-08-19) закрыл это как факт — раньше здесь стояло «ЭТО ЧТЕНИЕ ПОРТА».**
+    /// **L1 закрыл это как факт — раньше здесь стояло «ЭТО ЧТЕНИЕ ПОРТА».**
     /// `[ДИЗ]` `sub_461C70` регистрирует каждую панель одним вызовом `sub_45CDC0(this, панель,
     /// код)` — `WeaponIcon` `2`, `MessageWindow` `4`, шесть `VehicleMonitor` `3`, — а слот 40
     /// (`sub_45CC10`) зовётся ТОЛЬКО на листе-хозяине: четыре прямых вызывающих во всём образе —
     /// `sub_461C70` и конструкторы трёх меню оболочки. То есть вложенный лист двигается ЦЕЛИКОМ по
     /// одной метке, ровно как здесь, и его собственные строки не переякориваются никогда.
-    /// Разбор — `docs/audit/recon-l1-l2b-dialog-window-and-voice.md` §1.
     /// Метку `center` того же механизма реализует
     /// [`crate::logic::screens::center_child_screen`].
     #[must_use]
@@ -863,11 +862,11 @@ impl Hud {
     /// The old `set_static_state(widget, usize::from(row.selected))` on `icon` was a guaranteed
     /// no-op: `icon` has zero pictures in `PersonMonitor.txt`, and "selected" is drawn elsewhere.
     ///
-    /// ⭐ `in_combat` — тот самый кеш `byte [ebp-0xd]` из `sub_4682A0`: вне боя ОБА поля очков
+    /// `in_combat` — тот самый кеш `byte [ebp-0xd]` из `sub_4682A0`: вне боя ОБА поля очков
     /// действия показывают [`MP_MASKED`], а не число. Здоровье режима не знает (см. [`MP_MASKED`]).
     /// Параметр, а не поле [`MonitorRow`], потому что в оригинале режим тоже не свойство строки: он
     /// опрашивается один раз на весь проход обновления.
-    /// ⭐ п.15: `clock` — показания `dword_70D960` для мигания `levelup`.
+    /// п.15: `clock` — показания `dword_70D960` для мигания `levelup`.
     pub fn set_monitor(
         &mut self,
         index: usize,
@@ -940,10 +939,10 @@ impl Hud {
             }
         }
         // The overlays this port has nothing to drive stay down rather than showing at random.
-        // ⭐ KDR-144: `invehicle` — исключение: сидящий в носителе боец зажигает его
+        // `invehicle` — исключение: сидящий в носителе боец зажигает его
         // (`sub_4682A0`, бит 0 статуса; разведка
         // `docs/audit/2026-09-09-kdr144-vehicle-selection-visual.md` §4).
-        // ⭐ п.15 (§A9): биты 1/2/3 слова статуса — `inmovement`/`levelup`/`inpanic`
+        // п.15 (§A9): биты 1/2/3 слова статуса — `inmovement`/`levelup`/`inpanic`
         // ([ПСК sub_4682A0]: `visible(бит)`, а у `levelup` ещё флаг панели `+84` и штамп
         // `+88 = dword_70D960`; [ПСК sub_467800]: тик монитора переворачивает видимость, когда
         // `dword_70D960 − штамп > 0.5`). `heartbeat` остаётся погашен — его драйвера
@@ -982,7 +981,7 @@ impl Hud {
         }
     }
 
-    /// ⭐ W5c: одна панель пула `vm0..vm5` против одной строки списка взлома. Видна ТЕ,
+    /// W5c: одна панель пула `vm0..vm5` против одной строки списка взлома. Видна ТЕ,
     /// у которой есть строка ([`HudState::vehicles`]); занятость панелей — как у
     /// [`Self::monitors`]: «занято» = `live_vehicle_monitors`.
     ///
@@ -1031,7 +1030,7 @@ impl Hud {
         (0, index as i32 * (height + MONITOR_GAP))
     }
 
-    /// ⭐ The whole HUD against one frame of game state — `sub_571B50` + `sub_571D00` +
+    /// The whole HUD against one frame of game state — `sub_571B50` + `sub_571D00` +
     /// `sub_466B30` + `sub_4668F0` on the selected path, `sub_56BEC0` + `sub_567990` on the empty
     /// one.
     ///
@@ -1046,12 +1045,12 @@ impl Hud {
                 state.clock_seconds,
             );
         }
-        // ⭐ W5c: панели `vm0..vm5` — первыми строками списка взлома.
+        // W5c: панели `vm0..vm5` — первыми строками списка взлома.
         self.live_vehicle_monitors = state.vehicles.len().min(VEHICLE_MONITORS);
         for index in 0..VEHICLE_MONITORS {
             self.set_vehicle_monitor(index, state.vehicles.get(index), state.in_combat);
         }
-        // ⭐ TD-L04: the pane is up while it has lines AND is drawn out at all — the original's
+        // The pane is up while it has lines AND is drawn out at all — the original's
         // sunk pane is off screen (its sheet rides below the window edge, `sub_467620`).
         self.message_visible = !state.messages.is_empty() && state.message_extent_px > 0;
         self.message_extent_px = state.message_extent_px;
@@ -1108,7 +1107,7 @@ impl Hud {
         // toggle overwrites the enable's own picture (see the note on `sub_571D00`'s order below):
         // a mode the weapon cannot fire must be left on the grey `_p` picture the enable put
         // there, which is what `sub_567990` produces for an unarmed body.
-        // 2026-08-14: the gate is "the active item is a WEAPON" (`sub_56F860`'s own arm), not "the
+        // The gate is "the active item is a WEAPON" (`sub_56F860`'s own arm), not "the
         // icon shows something" -- the icon shows a grenade just as readily.
         for (index, button) in [12, 11, 10].into_iter().enumerate() {
             let available = body.active_is_weapon && body.shot_costs[index].is_some();
@@ -1237,7 +1236,7 @@ impl Hud {
         }
     }
 
-    /// ⭐ Whether a device point lands on the interface at all, and on what.
+    /// Whether a device point lands on the interface at all, and on what.
     ///
     /// This is the answer `GameScene::handle_tactical_click` has been passing a literal `false` for
     /// since M5: a click the HUD swallows must never also move a body. The order is the original's
@@ -1246,7 +1245,7 @@ impl Hud {
     #[must_use]
     pub fn hit_test(&self, x: i32, y: i32) -> Option<HudHit> {
         let (width, height) = self.size;
-        // ⭐ TD-L04: `GameScreen`'s own rows are asked FIRST. The pane's sheet is `230..630`
+        // `GameScreen`'s own rows are asked FIRST. The pane's sheet is `230..630`
         // wide and the right-hand `message_control` column starts at `x=614`, so the column
         // OVERLAPS the pane's right edge — and in the original it is the column that wins: the
         // pane is a nested `Dialog` drawn under its parent's rows, and the mouse focus walks the
@@ -1294,7 +1293,7 @@ impl Hud {
                 return Some(HudHit::Monitor(index));
             }
         }
-        // ⭐ W5c: строки `VehicleMonitor` — поверх всего остального (панели пула — дети,
+        // W5c: строки `VehicleMonitor` — поверх всего остального (панели пула — дети,
         // созданные ПОСЛЕ мониторов: тот же z-порядок, что у левой стопки).
         for index in 0..self.live_vehicle_monitors {
             let Some(panel) = self.vehicle_monitors.get(index) else {
@@ -1311,13 +1310,13 @@ impl Hud {
 
     /// Everything the HUD draws this frame, in the original's order.
     ///
-    /// ⭐ TD-L04 (2026-09-23): the pane's own sheet goes FIRST — under `GameScreen`'s rows. The
+    /// The pane's own sheet goes FIRST — under `GameScreen`'s rows. The
     /// shipped sheets overlap on purpose: the pane is `230..630` wide while `metal2` starts at
     /// `592` and the `message_control` column at `614`, and the ORIGINAL shows the column and the
     /// metal on top of the pane's edge (the live-run screenshot of 2026-09-23 has both plainly
     /// visible). This port drew the pane last, which is what put its sheet over the buttons.
     ///
-    /// ⭐ Live-run fix (same day): the pane is glued to the BOTTOM of the screen and grows
+    /// Live-run fix (same day): the pane is glued to the BOTTOM of the screen and grows
     /// UPWARDS — the sheet is drawn shifted DOWN by `height − extent`, so its top edge (the
     /// terminal's header) rides at `215 + shift` and everything below the visible strip is the
     /// sheet's own upper part, never a hole above the screen's bottom edge. The textbox does
@@ -1363,7 +1362,7 @@ impl Hud {
             let (sx, sy) = self.monitor_offset(index);
             builder.screen_at(monitor, px + sx, py + sy, clip);
         }
-        // ⭐ W5c: панели `vm0..vm5` — последними, поверх строк `GameScreen` (вложенные
+        // W5c: панели `vm0..vm5` — последними, поверх строк `GameScreen` (вложенные
         // диалоги рисуются после листа-хозяина; левая стопка выше — тот же порядок).
         for index in 0..self.live_vehicle_monitors {
             let Some(panel) = self.vehicle_monitors.get(index) else {
@@ -1464,7 +1463,7 @@ fn printf_0_3d(value: i32) -> String {
     format!("{sign}{:03}", value.unsigned_abs())
 }
 
-/// ⭐ Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`.
+/// Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`.
 ///
 /// [ДИЗ] `sub_46D580` (`0x46D580`) — обновление листа персонажа. Развилка ровно по `sub_5C3800`
 /// (та же функция «боя НЕТ», что и у монитора), и формат в двух ветках РАЗНЫЙ:
@@ -1601,7 +1600,7 @@ maxhealth\ttext\t83,30,107,42\tleft_top\t\t\t\t\toskar\t16746632\t100\tleft|vcen
 movepoints\ttext\t50,12,78,24\tleft_top\t\t\t\t\toskar\t65280\t0\tright|vcenter\r\n\
 maxmovepoints\ttext\t83,12,107,24\tleft_top\t\t\t\t\toskar\t65280\t0\tleft|vcenter\r\n";
 
-    /// ⭐ п.15: строка монитора с произвольными битами ламп.
+    /// п.15: строка монитора с произвольными битами ламп.
     fn lamp_row(levelup: bool, in_panic: bool, in_movement: bool) -> MonitorRow {
         MonitorRow {
             body: 0,
@@ -1627,7 +1626,7 @@ maxmovepoints\ttext\t83,12,107,24\tleft_top\t\t\t\t\toskar\t65280\t0\tleft|vcent
             .map(|widget| widget.visible)
     }
 
-    /// ⭐ п.15 (§A9) ≙ [ПСК sub_4682A0]: биты 1/2/3 слова статуса зажигают `inmovement`/
+    /// п.15 (§A9) ≙ [ПСК sub_4682A0]: биты 1/2/3 слова статуса зажигают `inmovement`/
     /// `levelup`/`inpanic`; нулевые биты гасят. `levelup` проверяется отдельным миганием.
     #[test]
     fn the_panic_and_movement_lamps_follow_their_status_bits() {
@@ -1662,7 +1661,7 @@ maxmovepoints\ttext\t83,12,107,24\tleft_top\t\t\t\t\toskar\t65280\t0\tleft|vcent
         );
     }
 
-    /// ⭐ п.15 ≙ [ПСК sub_4682A0 + sub_467800]: лампа `levelup` загорается в момент бита,
+    /// п.15 ≙ [ПСК sub_4682A0 + sub_467800]: лампа `levelup` загорается в момент бита,
     /// ставит штамп и МИГАЕТ с полупериодом 0.5 по глобальному `dword_70D960` (порт подаёт
     /// `clock_seconds`); снятый бит гасит лампу.
     #[test]
@@ -1716,7 +1715,7 @@ message_scroll_down\tstatic\t246,293,261,315\tright_bottom\t\t0\t\t\t\t\t\t\t\t\
 message_scroll_up\tstatic\t246,270,261,292\tright_bottom\t\t0\t\t\t\t\t\t\t\t\t\r\n\
 message_box\ttextbox\t270,240,595,470\tright_bottom\t\t\t\t\t\t\t\tsmallest\t16746632\t\tleft|top\r\n";
 
-    /// ⭐ W5c: шипнутая раскладка `VehicleMonitor.txt` — фон `car.tga` 154×66 `right_top`,
+    /// W5c: шипнутая раскладка `VehicleMonitor.txt` — фон `car.tga` 154×66 `right_top`,
     /// тексты `health`/`movepoints` шрифтом `msg_s`, `icon`-статик с двумя состояниями
     /// (картинка состояния 1 — `car_push.tga`).
     const VEHICLE_MONITOR: &str = "name\ttype\tregion\tlink\timage\tstatic_states\tstatic_image0\t\
@@ -1854,7 +1853,7 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
         assert_eq!(repeat_action(0), Some(HudAction::Reload));
     }
 
-    /// ⭐ F5 review fix 1: WHICH arrow goes which way, pinned by widget NAME rather than by index,
+    /// F5 review fix 1: WHICH arrow goes which way, pinned by widget NAME rather than by index,
     /// so the mutation "swap repeats 1 and 2" cannot survive.
     ///
     /// `sub_56DE20`'s case `1` passes `sub_56EFF0(hero, 0)` = next, and `REPEATS[1]` is the
@@ -2089,7 +2088,7 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
         assert_eq!(hud.live_monitors, 1);
     }
 
-    /// ⭐ ≙ `PersonMonitor::update` (`sub_4682A0`, развилка `0x468323..0x468355`): вне боя ОБА поля
+    /// ≙ `PersonMonitor::update` (`sub_4682A0`, развилка `0x468323..0x468355`): вне боя ОБА поля
     /// очков действия монитора показывают литерал `"--"`, а в бою — числа.
     ///
     /// Идёт настоящим путём HUD — через [`Hud::sync`] с живым [`HudState`], а не вызовом
@@ -2183,7 +2182,7 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
         }
     }
 
-    /// ⭐ ≙ блок `move` в `sub_46D580`: экран героя маскирует только ТЕКУЩИЕ очки, максимум
+    /// ≙ блок `move` в `sub_46D580`: экран героя маскирует только ТЕКУЩИЕ очки, максимум
     /// остаётся, и оба числа идут через `%0.3d` — три цифры с ведущими нулями.
     ///
     /// ⚠️ Расхождение с монитором (там маскируются оба) — настоящее и воспроизводится как есть.
@@ -2256,7 +2255,7 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
         assert_eq!(state_of(&hud, "down_arrow"), 0);
     }
 
-    /// ⭐ 2026-08-14 ≙ `WeaponSelector`'s class branch: the three fire-mode buttons belong to the
+    /// 2026-08-14 ≙ `WeaponSelector`'s class branch: the three fire-mode buttons belong to the
     /// WEAPON arm (`sub_56F860`) alone, so an active item that is not a weapon leaves them grey
     /// **even though it has an icon of its own**.
     ///
@@ -2452,7 +2451,7 @@ icon\tstatic\t524,17,595,51\tright_top\t\t2\t\tcar_push.tga\t\t\t\t\r\n";
         }
     }
 
-    /// ⭐ A monitor with no portrait must lose the PICTURE and keep the WIDGET.
+    /// A monitor with no portrait must lose the PICTURE and keep the WIDGET.
     ///
     /// The first version of this hid the widget, and the shipped-geometry test caught it:
     /// `icon`'s `16,11,50,45` is most of a `0,0,108,56` panel and `Screen::hit_test` skips an

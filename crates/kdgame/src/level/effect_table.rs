@@ -44,13 +44,13 @@ pub struct EffectDef {
     /// shot at the point it was created at).
     pub sound_moves: bool,
     pub params: Vec<String>,
-    /// ⭐ KDR-146: имена параметров, параллельно [`Self::params`] — префикс `Key=` каждой
+    /// Имена параметров, параллельно [`Self::params`] — префикс `Key=` каждой
     /// ячейки, пустая строка у флага без `=` (`constmark`). Позиционное чтение
     /// ([`Self::param`]) не тронуто; именованное — [`Self::param_named`] — живёт рядом.
     ///
     /// ⚠️ Это НЕ отказ от «параметры позиционны» (заголовок модуля): конструкторы оригинала
     /// читают блок параметров по СМЕЩЕНИЯМ, и парсер обязан держать порядок. Имена нужны
-    /// только читателю данных — система `wood_destruct` (`GlassDestruct`, KDR-146) несёт
+    /// только читателю данных — система `wood_destruct` (`GlassDestruct`) несёт
     /// восемь именованных чисел, и разбирать их позиционными индексами значило бы
     /// дублировать их список с [ДАН]-комментарием. У шипнутой таблицы имена уникальны
     /// внутри своей строки, поэтому «найти по имени» здесь однозначно.
@@ -64,7 +64,7 @@ impl EffectDef {
         self.params.get(index)?.parse::<f32>().ok()
     }
 
-    /// ⭐ KDR-146: значения именованного параметра — ячейка `Key=v[,v2,v3]`, разбитая по
+    /// Значения именованного параметра — ячейка `Key=v[,v2,v3]`, разбитая по
     /// запятым (`Accel=0, 0, -8` → `[0.0, 0.0, -8.0]`; пробелы после запятой шипнутая
     /// таблица ставит). `None` — параметра с этим именем в строке нет или его значения не
     /// читаются числами; одиночное число вернётся списком из одного.
@@ -125,7 +125,7 @@ impl EffectTable {
                 .get(MATERIAL_COLUMN)
                 .map_or("", |cell| cell.trim())
                 .to_owned();
-            // ⭐ KDR-146: значения и имена снимаются одним проходом, чтобы оба списка были
+            // Значения и имена снимаются одним проходом, чтобы оба списка были
             // параллельны и обрывались на ТОЙ ЖЕ ячейке, что и раньше (первая пустая).
             let mut cells: Vec<(String, String)> = Vec::new();
             for cell in columns.iter().skip(FIRST_PARAM_COLUMN) {
@@ -165,7 +165,7 @@ impl EffectTable {
         self.systems.get(system).map_or(&[], Vec::as_slice)
     }
 
-    /// ⭐ TD-E01: объявлена ли система ВООБЩЕ (парсер регистрирует и открывающую
+    /// Объявлена ли система ВООБЩЕ (парсер регистрирует и открывающую
     /// строку без имён слоёв — `hit_medikit`'s Number=2 при пустой колонке Effect names).
     /// Отличает «система есть, слои фиксированные» от «системы нет».
     #[must_use]
@@ -248,15 +248,15 @@ impl EffectTable {
             if !ParticleSystem::implements_class(&def.class) || def.material.is_empty() {
                 continue;
             }
-            // ⭐ KDR-48: у много-кадровых декалей `MarkEffect` ячейка материала -- СПИСОК кадров
-            // через запятую ([ДАН] `blackmark,blackmark1,...`). ⭐ Жребий кадра: конкретный кадр
+            // У много-кадровых декалей `MarkEffect` ячейка материала -- СПИСОК кадров
+            // через запятую ([ДАН] `blackmark,blackmark1,...`). Жребий кадра: конкретный кадр
             // выбирается при спавне ([`MarkSystem::frame_material`]), так что наперёд
             // разрешаются ВСЕ кадры списка -- иначе выпавший не-первый кадр остался бы без
             // пайплайна и не нарисовался бы вовсе.
             let frames: Vec<&str> = if def.class == "MarkEffect" {
                 super::particles::MarkSystem::frames(&def.material)
             } else if def.class == "LineDLightEffect" {
-                // ⭐ W3.3: материал динамического света -- ЗАШИТАЯ строка `"dynlight"` слота 10
+                // W3.3: материал динамического света -- ЗАШИТАЯ строка `"dynlight"` слота 10
                 // оригинала (`sub_4EB390`), НЕ колонка слоя (у 27 из 28 шипнутых строк она
                 // пуста): разрешается по классу, а не по данным ячейки.
                 vec!["dynlight"]
@@ -329,7 +329,7 @@ fn strip_param_name(cell: &str) -> &str {
     }
 }
 
-/// ⭐ KDR-146: имя `Key=`-префикса ячейки параметра; пустая строка у флага без `=`.
+/// Имя `Key=`-префикса ячейки параметра; пустая строка у флага без `=`.
 fn param_name(cell: &str) -> &str {
     match cell.split_once('=') {
         Some((name, _)) => name.trim(),
@@ -429,7 +429,7 @@ silent\tdescription\t1\n\
         let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
         let assets = crate::shell::Assets::new(base);
         // `standart_shell`'s `hit_effect`, i.e. what the starting weapon plays on a hit, one
-        // grenade explosion system, and (KDR-145) the two destruct systems: wood_destruct is
+        // grenade explosion system, and the two destruct systems: wood_destruct is
         // the glass-crash system a SMASHED GLASS object goes through (no `glass_destruct`
         // string in the binary), model_destruct -- the wood crash of the model_destruct branch.
         for (system, expected) in [
@@ -550,7 +550,7 @@ silent\tdescription\t1\n\
     /// The two resolvers are independent filters over the same rows: a halo row is not a particle
     /// row, and a non-particle row in a system does not suppress the rest.
     ///
-    /// ⭐ KDR-48: `mark` -- декали `MarkEffect` -- теперь ПАРТИКЛЬ-строка (шаг 3); halo нет.
+    /// `mark` -- декали `MarkEffect` -- теперь ПАРТИКЛЬ-строка (шаг 3); halo нет.
     #[test]
     fn halo_and_mark_rows_are_not_particles() {
         let table = EffectTable::parse(TABLE);
@@ -586,7 +586,7 @@ silent\tdescription\t1\n\
         assert!(table.halo_system("halo_broken").is_none());
     }
 
-    /// ⭐ KDR-146: именованное чтение — та же строка, что и позиционное (`mark` несёт и
+    /// Именованное чтение — та же строка, что и позиционное (`mark` несёт и
     /// именованный `Radius=1.0`, и флаг `constmark` без `=`); значение с запятыми читается
     /// списком, промах по имени — `None`, а не ноль.
     #[test]
@@ -610,7 +610,7 @@ silent\tdescription\t1\n\
         assert_eq!(mark.param(0), Some(1.0));
     }
 
-    /// ⭐ KDR-146: ШИПНУТАЯ таблица — восемь именованных чисел слоя `GlassDestruct` системы
+    /// ШИПНУТАЯ таблица — восемь именованных чисел слоя `GlassDestruct` системы
     /// `wood_destruct` (параметры осколков стекла) и три слоя `ModelDestructEffect` системы
     /// `model_destruct` (параметры обломков) читаются по именам. Это тест данных, а не парсера:
     /// порви таблицу — порт узнает здесь.

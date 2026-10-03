@@ -408,11 +408,9 @@ fn read_uint_le(data: &[u8]) -> u64 {
     value
 }
 
-// ---------------------------------------------------------------------------------------------
 // Block-compressed formats (BC1/BC2/BC3): 4x4-texel blocks in row-major block order, clipped to
 // the image bounds at the right/bottom edge (the shipped corpus is always block-aligned, but a
 // well-formed file need not be).
-// ---------------------------------------------------------------------------------------------
 
 /// Decodes one mip level's worth of block-compressed data, returning the number of bytes it
 /// consumed from `data` (M2.7 item 2: the caller advances by this to reach the next mip level in
@@ -645,9 +643,7 @@ fn decode_bc3_block(block: &[u8]) -> [u32; 16] {
     out
 }
 
-// ---------------------------------------------------------------------------------------------
 // Uncompressed, mask-driven pixel formats (16/24/32 bpp).
-// ---------------------------------------------------------------------------------------------
 
 /// Decodes one mip level's worth of uncompressed pixel data, returning the number of bytes it
 /// consumed (see [`decode_bc`]'s doc comment). `declared_pitch` is only ever meaningful for mip

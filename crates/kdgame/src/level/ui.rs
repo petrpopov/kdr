@@ -16,7 +16,7 @@
 //! | one glyph, clipped | `sub_4B9580` |
 //! | the colour key that makes a picture's background vanish | `sub_4BC680` @ `0x4BC80D`, below |
 //!
-//! # ⭐ The colour key is CYAN, and it is disassembled
+//! # The colour key is CYAN, and it is disassembled
 //!
 //! Every shipped interface `.tga` is 24-bit with no alpha channel at all, and 300 of the 774 of
 //! them are more than 15% one single colour. That colour is where the transparency lives, and
@@ -73,7 +73,7 @@ pub enum UiBlend {
 /// but `metal`, whose region is a seven-vertex POLYGON and whose 360x467 picture is therefore five
 /// pixels wider than the polygon's box. Clipped, not squeezed.
 ///
-/// ⭐ HiDPI (2026-09-22, решение порта): `dst` lives in LOGICAL layout pixels — the whole module
+/// HiDPI (2026-09-22, решение порта): `dst` lives in LOGICAL layout pixels — the whole module
 /// lays out in `frame.width / ui_scale × frame.height / ui_scale`, `ui_scale` being the WHOLE
 /// factor from `skin_ui::scene::GpuFrame::whole_ui_scale`. The multiply back to the physical
 /// framebuffer happens in exactly one place, [`super::ui_pass::UiPass::set_frame`], and it is a
@@ -351,7 +351,7 @@ pub fn text_color(rgb: u32) -> [f32; 4] {
 /// White — what a picture blit is modulated by when nothing tints it.
 pub const PLAIN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
-/// ⭐ Блок F: цвет-ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`,
+/// Блок F: цвет-ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`,
 /// `0x484BDE`, `0x484CC7`), то есть `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`.
 ///
 /// **Не выдумка порта, а формат шипнутых данных**: у всех 319 файлов
@@ -362,7 +362,7 @@ pub const ICON_COLORKEY: [u8; 3] = [0, 255, 255];
 /// Тест `the_two_spellings_of_the_colour_key_agree` держит обе записи вместе.
 pub use skin_ui::tga::SOURCE_COLOR_KEY;
 
-/// ⭐ Наложить ключ прозрачности на 2D-картинку интерфейса. Вызывается из
+/// Наложить ключ прозрачности на 2D-картинку интерфейса. Вызывается из
 /// [`UiResources::insert_picture`], то есть на КАЖДУЮ картинку, которую видит игрок: HUD,
 /// инвентарь, портреты, курсоры, экран скрытого хода, синтезированные варианты иконок.
 ///
@@ -401,7 +401,7 @@ fn key_rgba(rgba: &mut [u8]) {
     }
 }
 
-/// ⭐ Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки
+/// Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки
 /// предмета: шахматная заливка `fill` по КОПИИ базовой картинки.
 ///
 /// Три функции оригинала отличаются РОВНО значением `fill` (`push 0xff` красный, `push 0xffff`
@@ -501,7 +501,7 @@ impl<'a> UiBuilder<'a> {
         index
     }
 
-    /// ⭐ D3 ≙ a `DDBLT_COLORFILL` blit — a rectangle of one flat colour, with no picture behind
+    /// D3 ≙ a `DDBLT_COLORFILL` blit — a rectangle of one flat colour, with no picture behind
     /// it.
     ///
     /// The original has exactly this primitive and reaches it through DirectDraw rather than
@@ -635,7 +635,7 @@ impl<'a> UiBuilder<'a> {
         self.paragraph_upto(face, paragraph, box_x, box_y, box_h, color, clip, None);
     }
 
-    /// ⭐ **L8 (переделка)** ≙ `sub_4BE3E0` (`0x4BE3E0`): та же прогулка по раскладке, но с
+    /// **L8 (переделка)** ≙ `sub_4BE3E0` (`0x4BE3E0`): та же прогулка по раскладке, но с
     /// ПОТОЛКОМ по счётчику знаков — `to` в оригинале.
     ///
     /// `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`): рисуется всё.
@@ -722,7 +722,7 @@ impl<'a> UiBuilder<'a> {
         Some(pen_at_stop)
     }
 
-    /// ⭐ KDR-120 ≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и
+    /// ≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и
     /// нарисованная в заданном боксе с явными выравниваниями — тот же путь
     /// `sub_4C0C50` → `sub_4B9F50`, которым оригинал рисует текст ЛЮБОГО виджета, только источник
     /// строки — код, а не таблица `interface`. Выравнивания берутся раздельными
@@ -845,7 +845,7 @@ impl<'a> UiBuilder<'a> {
         }
     }
 
-    /// ⭐ One whole `Dialog`: its backdrop, then every visible widget in file order.
+    /// One whole `Dialog`: its backdrop, then every visible widget in file order.
     ///
     /// Order is the original's and it matters: children are a doubly linked list walked from the
     /// HEAD in every draw slot, so the LAST row of the table lies on top (slot 5, `sub_4BA6F0`,
@@ -909,7 +909,7 @@ impl<'a> UiBuilder<'a> {
             // `sub_48AF60` installs three pictures indexed by STATE, and the constructor leaves
             // the button in `Normal`.
             //
-            // ⭐ **Живой прогон 2026-08-19, находка 2 («кнопка ОК без анимации нажатия»):** тут
+            // **Живой прогон 2026-08-19, находка 2 («кнопка ОК без анимации нажатия»):** тут
             // стояло `images[0]` литералом с припиской «какое состояние показывает живая кнопка —
             // дело блока ввода». Состояние теперь ведёт сама кнопка
             // ([`crate::logic::interface::Button::state`] ≙ `Button+0x40`, `[ДИЗ]` `sub_4BD3E0`),
@@ -931,7 +931,7 @@ impl<'a> UiBuilder<'a> {
             Body::Text(style) => {
                 self.styled_text(&style.font, &style.text, style, region, clip);
             }
-            // ⭐ **L8 (переделка):** у текстбокса СВОЯ раскладка (`sub_4BEDE0`), а не та, что у
+            // **L8 (переделка):** у текстбокса СВОЯ раскладка (`sub_4BEDE0`), а не та, что у
             // `text`-виджета (`sub_4C0C50`), и отличий у неё два: последняя строка не растягивается
             // ([`crate::model::text::drop_last_line_justification`]) и `mode=console` рисует не всю
             // строку, а первые `revealed` знаков, ставя за ними курсор.
@@ -995,7 +995,7 @@ impl<'a> UiBuilder<'a> {
         );
     }
 
-    /// ⭐ **L8 (переделка)** ≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс, для
+    /// **L8 (переделка)** ≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс, для
     /// `mode=console`, кадровый шаг стратегии `sub_4885F0`.
     ///
     /// Два отличия от [`Self::styled_text`], и оба сняты с оригинала:
@@ -1323,7 +1323,7 @@ metal\twidget\t0,0,10,0,50,20,0,20\twide.tga\r\n";
         assert_eq!(frame.counts(), (0, 2), "the third line is past the box");
     }
 
-    /// ⭐ **L8 (переделка 2026-08-19), находка владельца 3:** «буквы летят справа налево, а слева
+    /// **L8 (переделка 2026-08-19), находка владельца 3:** «буквы летят справа налево, а слева
     /// остаётся пробел».
     ///
     /// Замер один и он же приговор: X КАЖДОЙ буквы обязан совпадать с тем, где эта буква стоит в

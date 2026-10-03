@@ -207,7 +207,7 @@ pub fn environment_shader_name(levels_txt: &str, level_name: &str) -> Option<Str
 /// single-stage lightmap model, not a recon fact: every shipped skybox material has exactly ONE
 /// stage (an opaque `clampmap`, no `$lightmap` stage at all), so the original never applies any
 /// ambient-lightmap multiply to it -- the fold/multiply mechanism only exists for a material with
-/// a genuine second `$lightmap` stage (design doc §3). But `MaterialState::lightmapped` (M2.1/M2.2)
+/// a genuine second `$lightmap` stage (design doc §3). But `MaterialState::lightmapped`
 /// defaults to "on" for any single-stage material that does not explicitly say `nolightmap`, on the
 /// (previously always true) assumption that ordinary shipped level materials pair the two
 /// consistently -- measured directly against the mounted corpus: every existing single-stage,
@@ -251,7 +251,7 @@ fn is_nolightmap_directive(directive: &Directive) -> bool {
             .any(|argument| argument.eq_ignore_ascii_case("nolightmap"))
 }
 
-/// ⭐ W5b (спека script-coverage, 5b): полуребро skybox-куба ≙ `sub_413E40` (`LongShot::update`):
+/// W5b (спека script-coverage, 5b): полуребро skybox-куба ≙ `sub_413E40` (`LongShot::update`):
 /// `s = far_clip / sqrt(3) * 0.99` — литерал `0.99f` по `0x682F1C`, `double 3.0` под `sqrtpd` по
 /// `0x682F20`. `far_clip` — `far-clip-plane` из `Scripts/camera.txt` (аксессор `sub_4B1770`;
 /// шипнутый КДР — 600 ⇒ s ≈ 342.946, кодовый дефолт `sub_4B12D0` — 420 ⇒ s ≈ 240.594).
@@ -364,7 +364,7 @@ mod tests {
         );
     }
 
-    /// ⭐ W5b ≙ `sub_413E40`: полуребро = `far/√3·0.99`, оба конца — оригинальные числа
+    /// W5b ≙ `sub_413E40`: полуребро = `far/√3·0.99`, оба конца — оригинальные числа
     /// (шипнутый far 600 ⇒ 342.946…, дефолт `sub_4B12D0` 420 ⇒ 240.594…).
     #[test]
     fn the_half_extent_is_far_over_sqrt3_times_0_99() {
