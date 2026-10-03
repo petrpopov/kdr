@@ -7,11 +7,11 @@
 //! править нельзя: если порт разошёлся — разошёлся порт.
 
 use crate::common::{game_dir, gold};
+use kdgame::data::tables::load_logic_table;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::{Alignment, PLAYER_FACTION};
-use kdgame::logic::tables::load_logic_table;
 use kdgame::logic::turn::{side_of_team, Side};
-use kdgame::shell::Assets;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;

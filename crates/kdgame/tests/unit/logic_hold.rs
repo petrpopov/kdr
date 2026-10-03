@@ -12,6 +12,7 @@ use kdgame::level::assets::LevelAssets;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hold;
@@ -29,7 +30,6 @@ use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::{clip_logical_path, SkinMesh};
 use kdgame::model::skn2::Skin;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
-use kdgame::shell::Assets;
 
 // 1. The `hold_type` -> species column table (no corpus needed)
 

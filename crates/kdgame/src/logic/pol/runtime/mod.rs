@@ -51,11 +51,11 @@ use super::saves::{
 use super::sched::ActQueue;
 use super::signal::SignalKind;
 use super::world::ScriptWorld;
+use crate::data::locale::Locale;
+use crate::data::locale2::Locale2;
+use crate::data::table::Table;
+use crate::data::tables::load_logic_table;
 use crate::data::Assets;
-use crate::logic::locale::Locale;
-use crate::logic::locale2::Locale2;
-use crate::logic::table::Table;
-use crate::logic::tables::load_logic_table;
 use std::cell::{Cell, RefCell};
 
 mod bring;

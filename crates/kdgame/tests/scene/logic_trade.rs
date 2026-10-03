@@ -7,17 +7,17 @@
 //! change.
 
 use crate::common::require_game_dir;
+use kdgame::data::locale2::Locale2;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::carried::Carried;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::items::ItemTables;
-use kdgame::logic::locale2::Locale2;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::logic::trade::{self, TradeCategory, TraderTable};
-use kdgame::shell::Assets;
 use std::collections::BTreeSet;
 
 fn assets() -> Option<Assets> {

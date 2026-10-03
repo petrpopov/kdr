@@ -1,9 +1,7 @@
 //! Загрузка уровня на ЦП и игровая сцена на прямом wgpu.
 
 use super::assets::{AssetError, DecodedTexture};
-use super::basis::{BasisFace, BasisGeometry};
 use super::camera::{engine_matrix3_to_glam, Camera, CameraInput, CameraPose};
-use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
@@ -15,7 +13,6 @@ use super::gpu::{
 };
 use super::grid_pass::{ContourStroke, GridOverlayLayers};
 use super::halo::{HaloCollection, HaloInstance};
-use super::keyanim::KeyTracks;
 use super::load_progress::{LoadStage, LogicStage};
 use super::particles::ParticleSystem;
 use super::shader::{
@@ -27,6 +24,10 @@ use super::sounds::LevelSounds;
 use super::trace::{LevelTrace, LevelTraceError};
 use super::visibility_cone;
 use crate::core::config::SystemConfig;
+use crate::data::level::basis::{BasisFace, BasisGeometry};
+use crate::data::level::document::{LevelDocument, LevelError};
+use crate::data::level::keyanim::KeyTracks;
+use crate::data::str_res;
 use crate::data::Assets;
 use crate::logic::accuracy;
 use crate::logic::activity::{self, Activity};
@@ -81,7 +82,6 @@ use crate::logic::spawn_runtime::{
     PlacedCharacter,
 };
 use crate::logic::squad::{self, Squad};
-use crate::logic::str_res;
 use crate::logic::throw_activity::{self, ThrowOrder};
 use crate::logic::transitions::{self, resolve_exit, CrossingPoints, ExitOutcome};
 use crate::logic::turn;

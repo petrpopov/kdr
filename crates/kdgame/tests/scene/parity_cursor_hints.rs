@@ -10,11 +10,11 @@ use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::cursor_manager::CursorManager;
 use kdgame::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
 use kdgame::logic::items::ItemTables;
-use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

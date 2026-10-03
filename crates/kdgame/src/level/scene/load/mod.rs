@@ -18,6 +18,3 @@ pub use self::options::*;
 pub(in crate::level::scene) use self::population::*;
 pub use self::request::*;
 pub(in crate::level::scene) use self::static_level::*;
-
-/// Расстановка тел переехала в `logic::placement`; старый путь для сцены.
-pub use crate::logic::placement::*;

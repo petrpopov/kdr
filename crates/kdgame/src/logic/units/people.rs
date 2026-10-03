@@ -95,12 +95,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::data::locale2::Locale2;
+use crate::data::table::{Row, Table, TableError, TableErrorKind};
+use crate::data::tables::{load_logic_table, LogicError};
 use crate::data::Assets;
 use crate::logic::items::DamageType;
 use crate::logic::items::{ItemCommon, WeaponInfo};
-use crate::logic::locale2::Locale2;
-use crate::logic::table::{Row, Table, TableError, TableErrorKind};
-use crate::logic::tables::{load_logic_table, LogicError};
 use crate::logic::trade::TraderTable;
 use crate::model::species::VehicleAnim;
 use std::collections::BTreeMap;

@@ -49,14 +49,14 @@
 //! передаёт пустое (нет персистентности уровня); проводка источника позже — смена АРГУМЕНТА, не
 //! логики.
 
+use crate::data::locale2::Locale2;
+use crate::data::table::{Table, TableError};
+use crate::data::tables::{load_logic_table, LogicError};
 use crate::data::Assets;
 use crate::logic::carried::Carried;
 use crate::logic::items::ItemTables;
-use crate::logic::locale2::Locale2;
 use crate::logic::rng::Lehmer;
 use crate::logic::spawn::{Section, SpawnEntry};
-use crate::logic::table::{Table, TableError};
-use crate::logic::tables::{load_logic_table, LogicError};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -278,7 +278,7 @@ impl TraderInfo {
 /// Все столбцы торговцев `Scripts/Logic/traders.txt` по заголовку — набор, из которого
 /// `TraderInfoReader` (`sub_57D900`, `0x57D900`) заполняет по одному [`TraderInfo`]. Файл
 /// ТРАНСПОНИРОВАН (имена свойств вниз по первому столбцу, торговец — столбец),
-/// поэтому читается [`Table::parse_transposed`], куда его уже направляет [`crate::logic::tables::TRANSPOSED`].
+/// поэтому читается [`Table::parse_transposed`], куда его уже направляет [`crate::data::tables::TRANSPOSED`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TraderTable {
     pub traders: BTreeMap<String, TraderInfo>,

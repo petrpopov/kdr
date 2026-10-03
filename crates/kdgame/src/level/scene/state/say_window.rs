@@ -3,8 +3,8 @@ pub(in crate::level::scene) struct SayState {
     /// `Scripts/pol/locale.txt` — текст и озвучка каждой реплики кампании ≙ ленивый синглтон `sub_5C6100`.
     /// На сцене, а не в [`crate::logic::pol::runtime::PolRuntime`] (там своя копия для `addrec`): `say` доходит до уровня через
     /// [`crate::logic::pol::world::ScriptWorld::say_show`] ИЗНУТРИ `runtime::with(...)`, второй заход в тот же `RefCell` невозможен.
-    /// Читается один раз на загрузку уровня; промах ключа показывает игроку `No such phrase: <key>` ([`crate::logic::locale::Locale::say`]).
-    pub(in crate::level::scene) phrases: crate::logic::locale::Locale,
+    /// Читается один раз на загрузку уровня; промах ключа показывает игроку `No such phrase: <key>` ([`crate::data::locale::Locale::say`]).
+    pub(in crate::level::scene) phrases: crate::data::locale::Locale,
     /// `Scripts/pol/random_phrases.txt` — кому какие типовые фразы позволены ≙ ленивый синглтон `dword_71135C` (`sub_5CD4C0`). Пусто — болтовня молчит, как у оригинала без файла.
     pub(in crate::level::scene) random_phrases: crate::logic::random_phrases::RandomPhrases,
     /// Открытое окно реплики ≙ `DialogScreen` в состоянии «жетон `+92` ещё не взведён».

@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 /// строки в `levels.txt`.
 pub const SHIPPED_GRIDS: usize = 31;
 
-/// Оверлеи VFS в том же порядке, в каком их индексирует [`kdgame::shell::Assets`] — нужны, чтобы
+/// Оверлеи VFS в том же порядке, в каком их индексирует [`kdgame::data::Assets`] — нужны, чтобы
 /// найти `Scripts/levels.txt` и его стоковую копию, не поднимая весь индекс ассетов.
 const OVERLAY_ROOTS: [&str; 8] = [
     "Data_unpacked/kdr_scripts",

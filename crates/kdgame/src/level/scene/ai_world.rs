@@ -650,7 +650,7 @@ impl AiWorld for GameScene {
                 panic::PanicState::Berserk => panic::LOG_KEY_BERSERK,
                 panic::PanicState::Normal => unreachable!("has_behaviour отсеял"),
             };
-            let line = crate::logic::str_res::format1(strings.get(key), &placement.display_name);
+            let line = crate::data::str_res::format1(strings.get(key), &placement.display_name);
             messages.lines.push(line);
         }
         self.level.panic_table = table;

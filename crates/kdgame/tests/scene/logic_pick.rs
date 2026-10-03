@@ -13,13 +13,13 @@ use kdgame::logic::pick::{self, Pick, MISS_DISTANCE};
 use std::rc::Rc;
 use std::time::Instant;
 
-fn assets() -> Option<kdgame::shell::Assets> {
+fn assets() -> Option<kdgame::data::Assets> {
     let base = game_dir();
     if !base.is_dir() {
         eprintln!("skip: KDR game dir unavailable ({})", base.display());
         return None;
     }
-    Some(kdgame::shell::Assets::new(base))
+    Some(kdgame::data::Assets::new(base))
 }
 
 /// The same three interior levels as the original measurement.

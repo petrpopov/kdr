@@ -19,10 +19,10 @@
 //! [`QuestionBox::on_event`]): поэтому `QuestionBox` переопределяет слот клавиатуры, одна из двух
 //! форм оболочки с этим.
 
+use crate::data::str_res::StringTable;
+use crate::data::Assets;
 use crate::level::ui::{Rect, UiBlend, UiBuilder, UiResources};
 use crate::logic::interface::Screen;
-use crate::logic::str_res::StringTable;
-use crate::shell::Assets;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{UiElementState, UiEvent};
 use winit::keyboard::KeyCode;

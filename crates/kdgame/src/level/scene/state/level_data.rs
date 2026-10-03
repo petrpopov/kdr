@@ -54,5 +54,5 @@ pub(in crate::level::scene) struct LevelData {
     /// `Scripts/Logic/panic.txt`: распределение «мораль → состояние» для каждого броска паники ([`crate::logic::panic`]); пустая таблица — все спокойны.
     pub(in crate::level::scene) panic_table: panic::PanicTable,
     /// `Scripts/Logic/str_res.txt` — текст за каждым ключом движка; пусто при нечитаемой таблице: сообщение для неизвестного ключа пустое, как у `sub_5230E0`.
-    pub(in crate::level::scene) strings: crate::logic::str_res::StringTable,
+    pub(in crate::level::scene) strings: crate::data::str_res::StringTable,
 }

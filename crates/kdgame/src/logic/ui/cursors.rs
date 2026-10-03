@@ -22,7 +22,7 @@
 //! [`PICTURE_PREFIX`]. `crate::level::cursor_draw` ставит,
 //! `crate::level::scene::GameScene::interface_overlay` рисует.
 
-use crate::logic::table::{Table, TableError};
+use crate::data::table::{Table, TableError};
 
 /// `Scripts/Interface/Cursors.txt`: откуда конструктор `MenuMgr::ic_MouseCursor` (`sub_478430`) читает свои двенадцать строк. **Поставляется только в оверлее `datavz`** (измерено: у `kdr_pictures` копии нет).
 pub const LOGICAL_PATH: &str = "Scripts/Interface/Cursors.txt";

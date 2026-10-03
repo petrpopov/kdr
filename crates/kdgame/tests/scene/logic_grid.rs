@@ -96,7 +96,7 @@ fn maneuver_objects_name_mllev_placements() {
         let Ok(bytes) = std::fs::read(&path) else {
             continue;
         };
-        let document = kdgame::level::document::LevelDocument::parse(level, &bytes)
+        let document = kdgame::data::level::document::LevelDocument::parse(level, &bytes)
             .unwrap_or_else(|error| panic!("{level}.mllev must parse: {error}"));
         let names: BTreeSet<String> = document
             .object_placements
@@ -432,7 +432,7 @@ fn level_table() -> Option<kdgame::logic::levels::LevelTable> {
         return None;
     }
     let mut table =
-        kdgame::logic::levels::LevelTable::load(&kdgame::shell::Assets::new(base)).ok()?;
+        kdgame::logic::levels::LevelTable::load(&kdgame::data::Assets::new(base)).ok()?;
     retain_shipped_levels(&mut table);
     Some(table)
 }
@@ -560,7 +560,7 @@ fn every_shipped_transition_lands_the_party_on_real_hexes() {
 
 /// Кладезь имён расстановок уровня — то, что сцена передаёт расширенному допуску.
 fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
-    use kdgame::level::document::LevelDocument;
+    use kdgame::data::level::document::LevelDocument;
     let base = game_dir();
     let path = base.join(format!("Data_unpacked/kdr_maps/Maps/{level}.mllev"));
     let Ok(bytes) = std::fs::read(&path) else {
@@ -580,7 +580,7 @@ fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
 /// Баг владельца #7: имена РАЗМЕЩЕНИЙ-ДВЕРЕЙ уровня — то, что сцена ПЕРЕДАЁТ расширенному допуску
 /// как исключение ([`kdgame::logic::doors::Doors:: from_grid_admitting_excluding`]).
 fn door_placement_names(level: &str) -> std::collections::BTreeSet<String> {
-    use kdgame::level::document::LevelDocument;
+    use kdgame::data::level::document::LevelDocument;
     use kdgame::logic::objects::LevelObject;
     let base = game_dir();
     let path = base.join(format!("Data_unpacked/kdr_maps/Maps/{level}.mllev"));
@@ -786,7 +786,7 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     // destruct(depot01a): сцена снимает запечатку ПО СЛЕДУ РАЗМЕЩЕНИЯ — AABB → гексы →
     // открытые рёбра (тот же write_edges, что и force_open).
     let documents_path = base.join("Data_unpacked/kdr_maps/Maps/freezone.mllev");
-    let document = kdgame::level::document::LevelDocument::parse(
+    let document = kdgame::data::level::document::LevelDocument::parse(
         "freezone",
         &std::fs::read(&documents_path).expect("freezone.mllev читается"),
     )

@@ -9,6 +9,8 @@
 //!
 //! UI-слоты, F5/F9, `-load`.
 
+use kdgame::data::table::Table;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign::{self, Campaign};
@@ -21,8 +23,6 @@ use kdgame::logic::pol::world::NoWorld;
 use kdgame::logic::saves::{
     self, SaveAlignment, SaveData, SaveError, SaveHandbook, SaveLevels, SavePurse, SaveSlot,
 };
-use kdgame::logic::table::Table;
-use kdgame::shell::Assets;
 use std::path::{Path, PathBuf};
 
 /// Seconds per frame — больше игрового, чтобы мгновенные акты гарантированно доиграли.
@@ -576,6 +576,7 @@ fn alignment_codes_survive_the_snapshot() {
 mod world {
     use super::{probe_runtime, temp_dir};
     use kdgame::core::config::SystemConfig;
+    use kdgame::data::Assets;
     use kdgame::level::scene::entities;
     use kdgame::level::scene::{
         DebugOptions, GameScene, LevelSource, LoadRequest, PickUp, ProgressTick,
@@ -590,7 +591,6 @@ mod world {
     use kdgame::logic::pol::world::ScriptWorld;
     use kdgame::logic::saves::{self, SaveData, SaveSlot};
     use kdgame::logic::squad::{self};
-    use kdgame::shell::Assets;
     use std::path::{Path, PathBuf};
     use std::rc::Rc;
 
@@ -1137,6 +1137,7 @@ mod ui {
     use super::{full_save_data, probe_runtime, temp_dir};
     use kdgame::core::boot::{next_menu, MenuAction, Transition};
     use kdgame::core::config::SystemConfig;
+    use kdgame::data::Assets;
     use kdgame::level::scene::{DebugOptions, GameScene};
     use kdgame::logic::campaign;
     use kdgame::logic::carried::Carried;
@@ -1144,7 +1145,6 @@ mod ui {
     use kdgame::logic::saves::{self, SaveData};
     use kdgame::shell::app::deferred_load_node_from;
     use kdgame::shell::scenes::MenuScene;
-    use kdgame::shell::Assets;
     use skin_ui::audio::SoundPlayer;
     use skin_ui::scene::{
         GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent, UiMouseButton,
@@ -1335,7 +1335,9 @@ mod ui {
     /// Раскладка тел БЕЗ слова записи: бит тревоги пересчитывается входом на уровень
     /// (§2.6 «производное»), поэтому критерий сверяет СОДЕРЖИМОЕ мира —
     /// номера слотов и логическое состояние тел целиком.
-    fn body_content(data: &SaveData) -> Vec<(usize, kdgame::level::scene::PopulationPlacement)> {
+    fn body_content(
+        data: &SaveData,
+    ) -> Vec<(usize, kdgame::logic::placement::PopulationPlacement)> {
         data.entities
             .as_deref()
             .expect("раскладка тел в сейве")

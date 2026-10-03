@@ -1,6 +1,7 @@
 //! Тактика: занятость клеток, следы тел, раздавливание, огонь на клетках.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// Занятость гексов — см. [`World::occupancy_by_hex`].

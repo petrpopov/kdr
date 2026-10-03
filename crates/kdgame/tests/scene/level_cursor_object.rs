@@ -9,11 +9,11 @@
 //! `refresh_cursor_manager`, то есть `sub_570DA0`, а не вторая копия решения.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::cursor_manager::CursorManager;
 use kdgame::logic::cursors::CursorKind;
 use kdgame::logic::doors::Doors;
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 /// Кадр, каким его видит цепочка курсора: размер окна нужен ей только для гейта «указатель над

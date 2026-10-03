@@ -12,8 +12,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{SceneCtx, SceneNode, UiElementState, UiEvent, UiMouseButton};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use kdgame::data::vfs::Assets;
 use kdgame::level::scene::GameScene;
-use kdgame::shell::assets::Assets;
 
 fn main() {
     let mut args = std::env::args().skip(1);

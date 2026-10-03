@@ -20,9 +20,9 @@
 //! (Указатели разыменованы из образа `[ДАН]`.) Список плиток — та же грамматика записей, поэтому
 //! тот же [`split_records`].
 
+use crate::data::table::{split_records, TableError};
+use crate::data::tables::LogicError;
 use crate::data::Assets;
-use crate::logic::table::{split_records, TableError};
-use crate::logic::tables::LogicError;
 
 /// Логический путь, как пишет образ.
 pub const CREDITS_PATH: &str = "Scripts/credits.txt";
@@ -149,7 +149,7 @@ impl CreditsTiles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logic::table::encode_cp1251;
+    use crate::data::table::encode_cp1251;
 
     #[test]
     fn the_whole_roll_is_one_quoted_cell_with_its_own_line_breaks() {

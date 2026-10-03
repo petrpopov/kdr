@@ -9,6 +9,7 @@
 use crate::common::game_dir;
 use crate::common::require_game_dir;
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried::Carried;
 use kdgame::logic::death::{Group, Inventory};
@@ -19,7 +20,6 @@ use kdgame::logic::slot_view::SlotLayout;
 use kdgame::logic::slots::{Capacity, Expansion, SlotTable, CELL_PIXELS, TRADE_SLOT_BINDINGS};
 use kdgame::logic::spawn::Section;
 use kdgame::logic::trade::{self, BuyRefusal, Purse, TradeCategory, TraderTable};
-use kdgame::shell::Assets;
 use std::rc::Rc;
 use std::time::Duration;
 

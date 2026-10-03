@@ -1,4 +1,5 @@
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 /// Инвентарь: рука с предметом, память ячеек, таблица слотов, прибавки лвл-апа, интерес к значкам, ящик и полка трупа.
 pub(in crate::level::scene) struct InventoryUi {

@@ -8,6 +8,7 @@ use kdgame::level::assets::LevelAssets;
 use std::path::PathBuf;
 
 use glam::Vec3;
+use kdgame::data::Assets;
 use kdgame::logic::accuracy::FireMode;
 use kdgame::logic::attack::{self, Shooter, Target};
 use kdgame::logic::carried::{self, Carried};
@@ -23,7 +24,6 @@ use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::logic::unit_inv;
-use kdgame::shell::Assets;
 
 /// Упор в упор, где конусный гейт формулы точности замыкается в 100% — так каждая строка ниже сообщает УРОН, а не кости.
 const DISTANCE: f32 = 2.0;

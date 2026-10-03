@@ -6,7 +6,7 @@
 //!
 //! Место покадрового вызова прочитано по ТЕЛУ кадрового обновления, `[ПСК 0x403810]` (псевдокод, цепочку дизассемблером не переснимали): `sub_403F60()` даёт мир, его слот 32 — текущий уровень, затем `уровень->vt[12]` (слот 3, `sub_4210E0`) с `dword_70D960`. Тот же блок кадра, где ниже стоит `sub_4A2490` — тик менеджера эффектов, ПОСЛЕ него; тот же порядок в [`crate::level::scene`]. Разбор записи и замеры.
 
-use super::document::SoundPlacement;
+use crate::data::level::document::SoundPlacement;
 use crate::logic::rng::{crt_rand, crt_rand_unit};
 use crate::logic::sound::{
     plain_variant_path, SoundBridge, GROUP_LODINAMIC, GROUP_LODINAMIC_CYCLED,

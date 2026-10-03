@@ -12,13 +12,13 @@
 //! Карта — `h_house`: вступительная сцена вербует и увольняет по-настоящему.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::observers::{EntityEvent, EventArg, ManagerEvent, ObserverId};
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::registry::{ANY_KIND, ANY_PLACE, ANY_TEAM};
 use kdgame::logic::spawn::Section;
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

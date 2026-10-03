@@ -8,11 +8,11 @@
 //! scene what it became. The mode is reached the only way the game can reach it: through the verb.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::script_scene::SCENE_ANISPEED;
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

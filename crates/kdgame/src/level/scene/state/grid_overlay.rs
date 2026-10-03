@@ -1,4 +1,5 @@
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 /// Слои сетки: флаги пометок, предпросмотр пути, кэш слоёв и якорный слой.
 pub(in crate::level::scene) struct GridOverlay {

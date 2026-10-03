@@ -252,5 +252,5 @@ fn ambient_table(header: &str, rows: &[&str]) -> Vec<u8> {
         text.push_str(row);
         text.push_str("\r\n");
     }
-    crate::logic::table::encode_cp1251(&text)
+    crate::data::table::encode_cp1251(&text)
 }

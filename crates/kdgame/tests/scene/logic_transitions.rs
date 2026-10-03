@@ -10,10 +10,10 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
+use kdgame::data::Assets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::levels::LevelTable;
 use kdgame::logic::transitions::{arrival, resolve_exit, CrossingPoints, ExitOutcome};
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 /// The stem of every shipped `.mllev`, i.e. every map name a `resolve_exit` `is_shipped` predicate

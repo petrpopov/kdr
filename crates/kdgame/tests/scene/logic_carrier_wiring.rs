@@ -14,6 +14,7 @@
 //! | номер носителя ушёл — пассажиры на карте | `sub_51F590` + `sub_51FAD0(…, 0)` |
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::observers::EntityEvent;
@@ -23,7 +24,6 @@ use kdgame::logic::registry::{
     ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, PLACE_IN_CARRIER, PLACE_ON_MAP, TEAM_ENEMY,
 };
 use kdgame::logic::spawn::Section;
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

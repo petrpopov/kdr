@@ -2,8 +2,8 @@
 //!
 //! Использование: `cargo run -q -p kdgame --example probe_ai_turn -- <level> [rounds]`
 
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
-use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

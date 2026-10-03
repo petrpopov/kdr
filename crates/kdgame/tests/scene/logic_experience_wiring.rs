@@ -7,11 +7,11 @@
 //! `fibre 0.7`, `morale 80`; `player` — `base_levelup 0`, `levelup_rise 8`.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::experience::Experience;
 use kdgame::logic::experience::LevelThresholds;
 use kdgame::logic::spawn::Section;
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 /// Снимок живого состояния опыта — для сравнения «до/после».

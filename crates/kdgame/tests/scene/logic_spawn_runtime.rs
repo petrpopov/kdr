@@ -5,13 +5,13 @@
 
 use crate::common::require_game_dir;
 use crate::common::shipped_corpus;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{difficulty_respawner_adjust, populate, Difficulty};
-use kdgame::shell::Assets;
 use std::path::PathBuf;
 
 fn game_dir() -> Option<PathBuf> {

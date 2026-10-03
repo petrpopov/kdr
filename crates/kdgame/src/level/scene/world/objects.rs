@@ -1,6 +1,7 @@
 //! Мир: использование объектов, трупы, ящики.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост
@@ -895,7 +896,7 @@ struct ObjectUseCtx<'a> {
     actor_name: &'a str,
     level_name: &'a str,
     use_label: Option<&'a str>,
-    strings: &'a crate::logic::str_res::StringTable,
+    strings: &'a crate::data::str_res::StringTable,
     item_sets: &'a ItemSets,
     item_tables: &'a ItemTables,
     thresholds: &'a crate::logic::experience::LevelThresholds,

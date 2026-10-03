@@ -17,14 +17,14 @@ use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::str_res::{format1, StringTable};
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried;
 use kdgame::logic::grid::EDGES;
 use kdgame::logic::hex::neighbour;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use kdgame::logic::str_res::{format1, StringTable};
-use kdgame::shell::Assets;
 
 /// Чистый `china_town` с `-possess-any`: настоящий уровень с секцией `traders`;
 /// выделение охранника тестом делается швом [`GameScene::debug_select`], а он спрашивает

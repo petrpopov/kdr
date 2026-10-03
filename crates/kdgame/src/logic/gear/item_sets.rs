@@ -8,9 +8,9 @@
 //! and `set_knee_left` (`equip` is not a keyword). Both are the hero's starting kit, so he begins
 //! without body armour and knee toolkit.
 
+use crate::data::table::Table;
+use crate::data::tables::{load_logic_table, LogicError};
 use crate::data::Assets;
-use crate::logic::table::Table;
-use crate::logic::tables::{load_logic_table, LogicError};
 use crate::logic::things::{ThingScript, ThingScriptError};
 use std::collections::BTreeMap;
 

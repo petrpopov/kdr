@@ -8,7 +8,7 @@
 //! matching) was run over the real corpus before this reader was written, to know what to expect.
 
 use crate::common::game_dir;
-use kdgame::logic::table::Table;
+use kdgame::data::table::Table;
 use kdgame::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

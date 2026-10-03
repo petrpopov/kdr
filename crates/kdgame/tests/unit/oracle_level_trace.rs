@@ -5,9 +5,9 @@
 
 use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
 use kdgame::level::trace::{LevelTrace, LevelTraceError, LEVEL_LOAD_STAGES};
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 fn stage_names(trace: &LevelTrace) -> Vec<&str> {

@@ -6,11 +6,11 @@
 //! возвращается — это `+60` акта, который `0x633AB0` кладёт обратно.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::movepoints::Gait;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

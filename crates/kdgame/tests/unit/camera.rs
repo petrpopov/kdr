@@ -1154,7 +1154,7 @@ fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_imp
         eprintln!("skip: KDR level corpus unavailable");
         return;
     };
-    let assets = std::rc::Rc::new(kdgame::shell::Assets::new(corpus_game_dir()));
+    let assets = std::rc::Rc::new(kdgame::data::Assets::new(corpus_game_dir()));
     let mut checked = 0_usize;
     for level in ["h_house", "cityhall", "china_town"] {
         let Ok(bytes) = std::fs::read(maps.join(format!("{level}.mllev"))) else {
@@ -1217,7 +1217,7 @@ fn focusing_on_a_body_aims_a_metre_above_it_not_at_its_feet() {
         eprintln!("skip: KDR level corpus unavailable");
         return;
     };
-    let assets = std::rc::Rc::new(kdgame::shell::Assets::new(corpus_game_dir()));
+    let assets = std::rc::Rc::new(kdgame::data::Assets::new(corpus_game_dir()));
     let mut checked = 0_usize;
     for level in ["h_house", "china_town"] {
         let Ok(bytes) = std::fs::read(maps.join(format!("{level}.mllev"))) else {
@@ -1404,7 +1404,7 @@ fn the_shipped_camera_txt_carries_0_1_1_0_600() {
         eprintln!("skip: KDR game corpus unavailable at {}", path.display());
         return;
     };
-    let loaded = ClipPlanes::load(&kdgame::shell::Assets::new(corpus_game_dir()));
+    let loaded = ClipPlanes::load(&kdgame::data::Assets::new(corpus_game_dir()));
     assert_eq!(loaded.near_person, 0.1);
     assert_eq!(loaded.near_free, 1.0);
     assert_eq!(loaded.far, 600.0);

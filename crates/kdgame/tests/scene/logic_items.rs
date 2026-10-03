@@ -3,11 +3,11 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
-use kdgame::level::document::LevelDocument;
+use kdgame::data::level::document::LevelDocument;
+use kdgame::data::tables::load_logic_table;
+use kdgame::data::Assets;
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::params::{DatabaseSpec, StorageSpec};
-use kdgame::logic::tables::load_logic_table;
-use kdgame::shell::Assets;
 use std::collections::BTreeSet;
 
 fn assets() -> Option<Assets> {

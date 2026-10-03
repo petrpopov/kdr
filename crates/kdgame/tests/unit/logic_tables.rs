@@ -7,9 +7,9 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
-use kdgame::logic::table::Table;
-use kdgame::logic::tables::{load_logic_table, LOGIC_TABLES};
-use kdgame::shell::Assets;
+use kdgame::data::table::Table;
+use kdgame::data::tables::{load_logic_table, LOGIC_TABLES};
+use kdgame::data::Assets;
 
 /// `(table, columns, rows)` — rows exclude the header and the all-blank separator records
 /// (`people.txt` has 4 of those, `tech.txt` 2).

@@ -7,10 +7,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use kdgame::data::Assets;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::spawn::{load_spawn_table, AiTable, ItemCell, Section};
 use kdgame::model::species::Species;
-use kdgame::shell::Assets;
 
 /// Каждый файл под `root` с расширением `extension` без учёта регистра: поставочное дерево смешивает `.SKEL` с `.skel` и `.SKIN` с `.skin`, а оригинал разрешает оба на регистронезависимой файловой системе.
 fn collect(root: &Path, extension: &str, out: &mut Vec<PathBuf>) {

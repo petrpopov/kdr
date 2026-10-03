@@ -9,6 +9,7 @@
 //! `oracle/gold/level_gates.tsv` — 59 уровней, 8 слотов каждого.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign::{self, Campaign};
 use kdgame::logic::levels::{LevelTable, SLOTS};
@@ -17,7 +18,6 @@ use kdgame::logic::pol::ast::Decl;
 use kdgame::logic::pol::parse_str;
 use kdgame::logic::pol::sched::ActQueue;
 use kdgame::logic::pol::world::ScriptWorld;
-use kdgame::shell::Assets;
 use std::collections::BTreeMap;
 use std::path::Path;
 

@@ -1,8 +1,8 @@
 //! Тесты сцены: разложены по областям, общие помощники — здесь.
 
 use super::*;
-use crate::level::basis::BasisVertex;
-use crate::level::document::{EffectPlacement, ObjectPlacement};
+use crate::data::level::basis::BasisVertex;
+use crate::data::level::document::{EffectPlacement, ObjectPlacement};
 use crate::level::gpu::StageSource;
 use crate::level::shader::{BlendFactor, BlendMode};
 use crate::logic::grid::{Hex, HexProperty};
@@ -319,14 +319,14 @@ fn kdr112_run_frames(scene: &mut GameScene, frames: usize) {
 // `1 -> lgc_enemies`, `2 -> lgc_friends` ([ДАН str_res.txt:181-183]); оба имени — display-имена
 // таблицы ([ДИЗ 0x510d8c..0x510d93: `sub_576080` + `sub_576100`], шаблон [ДИЗ 0x510da6
 // `sub_5230E0`] + [0x510dd3 `sub_492000`], в ленту [0x510ddf `sub_56E350`]) — у порта
-// [`crate::logic::str_res::format2`] + [`GameScene::post_message`].
+// [`crate::data::str_res::format2`] + [`GameScene::post_message`].
 
 /// Golden-слово из ШИПНУТОГО `str_res.txt` — настоящим парсером порта по настоящим байтам.
 fn kdr112_golden_word(key: &str) -> String {
     let bytes = crate::data::Assets::new(game_dir())
         .read_bytes("scripts/logic/str_res.txt")
         .expect("шипнутый str_res.txt читается из пака");
-    crate::logic::str_res::StringTable::parse("str_res.txt", &bytes)
+    crate::data::str_res::StringTable::parse("str_res.txt", &bytes)
         .expect("шипнутый str_res.txt разбирается")
         .resolve(key)
 }

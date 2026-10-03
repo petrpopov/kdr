@@ -478,12 +478,12 @@ fn a_player_side_kill_of_lor_posts_two_relation_lines_syndicate_first() {
     scene.debug_kill_body(lor, Some(killer));
     kdr112_run_frames(&mut scene, 12);
 
-    let syndicate_line = crate::logic::str_res::format2(
+    let syndicate_line = crate::data::str_res::format2(
         &kdr112_golden_word("lgc_enemies"),
         &kdr112_golden_name("syndicate"),
         &kdr112_golden_name("player"),
     );
-    let bar_guard_line = crate::logic::str_res::format2(
+    let bar_guard_line = crate::data::str_res::format2(
         &kdr112_golden_word("lgc_enemies"),
         &kdr112_golden_name("bar_guard"),
         &kdr112_golden_name("player"),
@@ -568,7 +568,7 @@ fn an_alignment_with_the_player_posts_exactly_one_line_not_two() {
     };
     let before = scene.debug_messages().len();
     scene.debug_set_relation("army", "player", alignment::Relation::Friend);
-    let expected = crate::logic::str_res::format2(
+    let expected = crate::data::str_res::format2(
         &kdr112_golden_word("lgc_friends"),
         &kdr112_golden_name("army"),
         &kdr112_golden_name("player"),
@@ -596,7 +596,7 @@ fn the_relation_line_carries_the_golden_cyrillic_display_name() {
     );
     let before = scene.debug_messages().len();
     scene.debug_set_relation("player", "syndicate", alignment::Relation::Enemy);
-    let expected = crate::logic::str_res::format2(
+    let expected = crate::data::str_res::format2(
         &kdr112_golden_word("lgc_enemies"),
         &expected_name,
         &kdr112_golden_name("player"),

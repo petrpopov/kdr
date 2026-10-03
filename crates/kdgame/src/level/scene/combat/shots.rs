@@ -1,6 +1,7 @@
 //! Бой: выстрелы, цена, трассы пуль.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// ≙ шаг 2 `sub_5B9540` (`[ДИЗ 0x5B963D..0x5B9714]`): правило «сквозь кого МОЖНО стрелять» на кандидатах линии. У оригинала — гейт первой пули очереди (`sub_5BA230 → sub_5BDCA0 → sub_5BDB10 → sub_5B9540`, один вызывающий);

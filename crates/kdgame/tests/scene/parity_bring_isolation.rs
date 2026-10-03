@@ -3,10 +3,10 @@
 //! Synthetic script on real h_house; NOT an original capture. Helpers adapted from
 //! crates/kdgame/tests/logic_pol_bring.rs at 913cb62.
 use crate::common::{corpus_available, game_dir};
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

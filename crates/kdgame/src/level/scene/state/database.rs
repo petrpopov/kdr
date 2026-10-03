@@ -50,7 +50,7 @@ impl Database {
                     }
                 }
             }
-            Err(crate::logic::tables::LogicError::Read { path, .. }) => {
+            Err(crate::data::tables::LogicError::Read { path, .. }) => {
                 eprintln!(
                     "kdr interface: no {} ({}), журнал остаётся без подсказок",
                     HOT_LINE_TABLE,

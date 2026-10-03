@@ -5,10 +5,10 @@
 //! («под курсором будут патроны»), ствол пустеет, очки хода не трогаются.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried::{self, Carried};
 use kdgame::logic::death::Group;
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 fn player_on_h_house() -> Option<(GameScene, usize)> {

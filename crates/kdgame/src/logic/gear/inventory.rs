@@ -57,7 +57,7 @@ pub enum ItemInstance<'a> {
         equipment: &'a EquipmentInfo,
         charge: Option<i32>,
     },
-    /// `info(category, key)`: запись энциклопедии, не носимый предмет. Таблица в `Scripts/Logic/` ключ не подкрепляет (это не одна из 18 [`crate::logic::tables::LOGIC_TABLES`]), поэтому он идёт нерезолвленным по замыслу, а не по недосмотру.
+    /// `info(category, key)`: запись энциклопедии, не носимый предмет. Таблица в `Scripts/Logic/` ключ не подкрепляет (это не одна из 18 [`crate::data::tables::LOGIC_TABLES`]), поэтому он идёт нерезолвленным по замыслу, а не по недосмотру.
     Info {
         category: InfoCategory,
         key: String,
@@ -518,7 +518,7 @@ mod tests {
     #[test]
     fn fill_distinguishes_an_unknown_set_from_an_unparsed_one() {
         let tables = tables();
-        let sets_table = crate::logic::table::Table::parse(
+        let sets_table = crate::data::table::Table::parse(
             "item_sets.txt",
             b"sys_name\tcontent\tcaliber\tdescription\r\nset_knee_left\tequip(medic_toolkit)\t\t\r\n",
         )
@@ -537,7 +537,7 @@ mod tests {
     #[test]
     fn fill_object_reads_storage_before_database_and_neither_when_absent() {
         let tables = tables();
-        let sets_table = crate::logic::table::Table::parse(
+        let sets_table = crate::data::table::Table::parse(
             "item_sets.txt",
             b"sys_name\tcontent\tcaliber\tdescription\r\nset_medic\tmedikit(medic_toolkit)\t\t\r\n",
         )

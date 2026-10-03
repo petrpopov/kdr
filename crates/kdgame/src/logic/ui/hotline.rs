@@ -7,9 +7,9 @@
 //!
 //! Образ обращается к файлу литералом `scripts/interface/HotLine.txt`. Потребитель — строка подсказки `GameScreen`, для которой у порта пока нет движка виджетов, поэтому читатель объявлен в `crates/kdgame/oracle/UNWIRED_WAIVERS.md`.
 
+use crate::data::table::{Table, TableError};
+use crate::data::tables::LogicError;
 use crate::data::Assets;
-use crate::logic::table::{Table, TableError};
-use crate::logic::tables::LogicError;
 use std::collections::BTreeMap;
 
 /// Логический путь, как пишет образ.
@@ -34,7 +34,7 @@ impl HotLine {
     /// Прочитать матрицу.
     ///
     /// # Errors
-    /// Всё, что отвергает [`Table::parse`], плюс [`crate::logic::table::TableErrorKind::NoSuchColumn`], когда в заголовке нет колонки `name`.
+    /// Всё, что отвергает [`Table::parse`], плюс [`crate::data::table::TableErrorKind::NoSuchColumn`], когда в заголовке нет колонки `name`.
     pub fn parse(name: &str, bytes: &[u8]) -> Result<HotLine, TableError> {
         let table = Table::parse(name, bytes)?;
         let contexts: Vec<String> = table
@@ -117,7 +117,7 @@ impl HotLine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logic::table::encode_cp1251;
+    use crate::data::table::encode_cp1251;
 
     fn hotline() -> HotLine {
         HotLine::parse(

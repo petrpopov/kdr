@@ -18,7 +18,7 @@ use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene, TraceEvent};
 use kdgame::shell::loading_screen::LoadingScene;
 use kdgame::shell::scenes::{FilmScene, MenuScene};
-use kdgame::shell::Assets;
+use kdgame::data::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuFrame, SceneCmd, SceneCtx, SceneDriver, SceneNode, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

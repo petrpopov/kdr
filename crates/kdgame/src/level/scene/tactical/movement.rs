@@ -1,6 +1,7 @@
 //! Тактика: ход бойца вдоль маршрута, реакции на врага, остановки.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// Запускает ходьбу `index` по готовому маршруту — часть [`Self::start_move_to_cursor`], не

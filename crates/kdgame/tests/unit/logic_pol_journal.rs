@@ -9,15 +9,15 @@
 //! degrades to a no-op, like the other real-data gates of this crate.
 
 use crate::common::shipped_corpus;
-use kdgame::logic::locale::Locale;
-use kdgame::logic::locale2::Locale2;
+use kdgame::data::locale::Locale;
+use kdgame::data::locale2::Locale2;
+use kdgame::data::table::Table;
 use kdgame::logic::pol::ast::{ActExpr, ActVerb, ActVerbKind, Decl, QuestField};
 use kdgame::logic::pol::journal::{
     key_hash, Diary, NewsPool, QuestEntry, QuestLog, SCRIPT_FLAG, THEME_PARENT,
 };
 use kdgame::logic::pol::parse;
 use kdgame::logic::pol::runtime::PolRuntime;
-use kdgame::logic::table::Table;
 use shipped_corpus::{game_dir, shipped_files};
 use std::path::PathBuf;
 

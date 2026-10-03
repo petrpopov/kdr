@@ -485,12 +485,12 @@ impl ScriptUseObjects {
     /// остаётся сконструированным по умолчанию и не совпадает.
     ///
     /// # Errors
-    /// Всё, что отвергает [`crate::logic::table::split_records`].
+    /// Всё, что отвергает [`crate::data::table::split_records`].
     pub fn parse(
         name: &str,
         bytes: &[u8],
-    ) -> Result<ScriptUseObjects, crate::logic::table::TableError> {
-        let pairs = crate::logic::table::split_records(name, bytes)?
+    ) -> Result<ScriptUseObjects, crate::data::table::TableError> {
+        let pairs = crate::data::table::split_records(name, bytes)?
             .into_iter()
             .skip(1)
             .filter_map(|mut fields| {
@@ -897,7 +897,7 @@ mod tests {
     /// колонкам, как у сравнения строк `sub_56CD00`.
     #[test]
     fn sscene_obj_pairs_match_exactly_on_both_columns() {
-        let bytes = crate::logic::table::encode_cp1251(
+        let bytes = crate::data::table::encode_cp1251(
             "level\tobject\r\naqua\tpc01\r\nm_ship\tconsole_02\r\n",
         );
         let objects = ScriptUseObjects::parse("sscene_obj.txt", &bytes).expect("parse");

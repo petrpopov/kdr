@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::logic::table::{Table, TableError, TableErrorKind};
+use crate::data::table::{Table, TableError, TableErrorKind};
 
 /// Одна ячейка `type`, уже классифицированная. Токенизированные формы несут аргумент.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

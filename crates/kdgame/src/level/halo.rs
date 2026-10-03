@@ -226,7 +226,7 @@ impl HaloVisibility {
 /// Один расставленный ореол: где он, каким цветом красит спрайт и как реагирует на расстояние. Строится один раз при загрузке уровня; позже меняется только [`HaloVisibility`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct HaloInstance {
-    /// Центр редакторского бокса размещения в расчёте `sub_4385F0` (см. [`super::document::EffectPlacement::position`]), а не строка переноса матрицы.
+    /// Центр редакторского бокса размещения в расчёте `sub_4385F0` (см. [`crate::data::level::document::EffectPlacement::position`]), а не строка переноса матрицы.
     pub position: [f32; 3],
     pub color: [f32; 3],
     pub response: HaloResponse,
@@ -246,7 +246,7 @@ impl HaloCollection {
     /// Разрешает все размещения эффектов уровня по таблице эффектов.
     #[must_use]
     pub fn collect(
-        placements: &[super::document::EffectPlacement],
+        placements: &[crate::data::level::document::EffectPlacement],
         table: &super::effect_table::EffectTable,
     ) -> Self {
         let mut collection = Self::default();

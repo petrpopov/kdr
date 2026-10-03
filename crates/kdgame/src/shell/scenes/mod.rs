@@ -2,10 +2,10 @@
 
 use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::config::{registry, registry_snapshot, SystemConfig};
+use crate::data::str_res::StringTable;
+pub use crate::data::vfs::Assets;
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::logic::saves;
-use crate::logic::str_res::StringTable;
-pub use crate::shell::assets::Assets;
 use crate::shell::credits_roll::CreditsRoll;
 use crate::shell::loading_screen::LoadingScene;
 use crate::shell::menu::{Screen, Widget, WidgetKind};

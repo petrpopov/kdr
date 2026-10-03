@@ -198,7 +198,7 @@ fn main() {
             .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
     );
     let maps = base.join("Data_unpacked/kdr_maps/Maps");
-    let assets = Rc::new(kdgame::shell::Assets::new(base));
+    let assets = Rc::new(kdgame::data::Assets::new(base));
     let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
     let mut scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
     scene.set_possess_any(true);

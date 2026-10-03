@@ -9,10 +9,10 @@
 //! `Flags.txt`, `InventorySlots.txt`, `Cursors.txt`, …). 49 are screens.
 
 use crate::common::game_dir;
+use kdgame::data::str_res::StringTable;
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::ui_overlays::HiddenMovementDraw;
 use kdgame::logic::interface::{Body, InterfaceError, Link, Screen, Table, WidgetKind};
-use kdgame::logic::str_res::StringTable;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -642,7 +642,7 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
     );
 
     // Through the real overlay index, so this exercises the path the running game uses.
-    let assets = kdgame::shell::Assets::new(game_dir());
+    let assets = kdgame::data::Assets::new(game_dir());
     let mut resources = UiResources::new();
     for logical in &referenced.pictures {
         let image = assets
@@ -1060,7 +1060,7 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
         assets.fonts.is_empty(),
         "the curtain carries no text at all"
     );
-    let index = kdgame::shell::Assets::new(game_dir());
+    let index = kdgame::data::Assets::new(game_dir());
     let mut resources = kdgame::level::ui::UiResources::new();
     for logical in &assets.pictures {
         let image = index
@@ -1107,7 +1107,7 @@ fn screen_file_resolves_both_interface_overlays_including_the_datavz_only_ones()
         eprintln!("interface_corpus: no game data, skipping");
         return;
     }
-    let assets = kdgame::shell::assets::Assets::new(base.clone());
+    let assets = kdgame::data::vfs::Assets::new(base.clone());
 
     // A `kdr_scripts` name still comes from `kdr_scripts` -- the primary overlay keeps winning.
     assert_eq!(

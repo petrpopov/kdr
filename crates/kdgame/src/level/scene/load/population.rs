@@ -2,6 +2,7 @@
 
 use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 /// Результат [`load_population`]: наборы скин+материал, расставленные тела, строка отчёта загрузки и отряд, с которым кончается эта загрузка (как он решается — в доке поля `squad` у [`GameScene`]).
 pub(in crate::level::scene) struct PopulationAssembly {
@@ -198,7 +199,7 @@ pub(in crate::level::scene) struct PopulationRequest<'a> {
 struct PopulationTables {
     people: PeopleTables,
     level_thresholds: crate::logic::experience::LevelThresholds,
-    locale2: crate::logic::locale2::Locale2,
+    locale2: crate::data::locale2::Locale2,
     table: crate::logic::spawn::SpawnTable,
     units_shader: ShaderFile,
     item_tables: ItemTables,
@@ -248,7 +249,7 @@ impl PopulationTables {
             }
         };
         // Биография для `HeroInfoScreen` живёт в ОВЕРЛЕЕ, а не в таблице: колонка `description` в `people.txt` — `-` во всех 166 строках (замер), настоящий текст — `people.<sys_name>.description` в `Scripts/pol/locale2.txt` (317 ключей `people.*`). `PeopleTables::localize` нарочно не вливает его в `PersonInfo::description` (экрана для него не было); теперь экран есть, и его загрузчик читает оверлей напрямую, как та пометка и предписывала.
-        let locale2 = crate::logic::locale2::Locale2::load_or_empty(assets);
+        let locale2 = crate::data::locale2::Locale2::load_or_empty(assets);
         let table = match load_spawn_table(assets, level_name) {
             Ok(table) => table,
             Err(error) => {
@@ -1253,7 +1254,7 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
 /// Биография тела: оверлей, не таблица.
 fn placement_description(
     people: &PeopleTables,
-    locale2: &crate::logic::locale2::Locale2,
+    locale2: &crate::data::locale2::Locale2,
     body: &PlacedCharacter,
 ) -> String {
     // Оверлей, не таблица

@@ -15,7 +15,7 @@ pub(in crate::level::scene) struct AudioOut {
     pub(in crate::level::scene) effects: effects::EffectManager,
     /// Источники звука самой карты — узлы `general/floors/*/sound/*`, фаза `G` загрузки (`sub_41FED0`, `0x41FED0`); вектор поля уровня `+0x8E0`.
     /// Отдельно от [`Self::sounds`]: активация уровня (`sub_420A50`) читает их уже после полной загрузки.
-    pub(in crate::level::scene) sound_placements: Vec<crate::level::document::SoundPlacement>,
+    pub(in crate::level::scene) sound_placements: Vec<crate::data::level::document::SoundPlacement>,
     /// Те же источники в работе: зацикленные голоса и сроки случайных. Заводит [`GameScene::activate_level_sounds`] ≙ `sub_420A50`,
     /// тикает [`GpuScene::tick`] ≙ `sub_4210E0` (`PoLGameLevel` слот 3).
     pub(in crate::level::scene) sounds: LevelSounds,

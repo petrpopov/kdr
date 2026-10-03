@@ -72,12 +72,12 @@
 //! `ThingInfo`/`EquipmentInfo`, и снаряжение порта резолвится в `equipment.txt` в обоих случаях
 //! ([`Kind::Handheld`]).
 
+use crate::data::table::{Row, Table, TableError};
+use crate::data::tables::{load_table_file, LogicError};
 use crate::data::Assets;
 use crate::logic::carried::Carried;
 use crate::logic::death::Group;
 use crate::logic::items::ItemTables;
-use crate::logic::table::{Row, Table, TableError};
-use crate::logic::tables::{load_table_file, LogicError};
 
 mod grid;
 mod rules;

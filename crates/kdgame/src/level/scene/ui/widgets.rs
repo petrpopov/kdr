@@ -1,6 +1,7 @@
 //! Интерфейс: запись в виджеты, лист героя, карточки предметов, отрисовка слотов.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 /// Пишет `value` в виджет `text` или `textbox` одинаково: это разные варианты `Body`, шипнутые экраны используют оба. Молча ничего не делает, если виджета нет или тело не текстовое.
 pub fn set_widget_text(screen: &mut crate::logic::interface::Screen, widget: &str, value: String) {

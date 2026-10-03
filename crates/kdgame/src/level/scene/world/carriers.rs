@@ -1,6 +1,7 @@
 //! Мир: техника, посадка пассажиров, экипаж.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// ≙ `sub_51FAD0`: переложить тело между «на карте» и «внутри носителя»:

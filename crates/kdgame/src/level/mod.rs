@@ -31,6 +31,3 @@ pub mod ui_pass;
 pub mod visibility_cone;
 pub mod wave;
 pub mod winding;
-
-/// Совместимые пути: читатели документа уровня переехали в слой `data` (`data::level`).
-pub use crate::data::level::{basis, document, keyanim, lightmap};

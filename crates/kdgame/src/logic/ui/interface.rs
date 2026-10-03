@@ -32,16 +32,16 @@
 //! ([`Screen::add_child`], [`Screen::anchors`]) и НЕ двигает: применяет проход отрисовки, знающий
 //! видеорежим.
 //!
-//! # Почему не [`crate::logic::table::Table`]
+//! # Почему не [`crate::data::table::Table`]
 //!
-//! Формат и разбиение общие ([`crate::logic::table::split_records`]), но `Table::parse` отвергает
+//! Формат и разбиение общие ([`crate::data::table::split_records`]), но `Table::parse` отвергает
 //! запись с большим числом полей, чем колонок в заголовке. **33 записи интерфейсного корпуса
 //! такие** (`background` в `MapEpisode2.txt` — 27 полей под 14-колоночным заголовком; остальные в
 //! `datavz`); оригинал адресует поля индексом колонки и лишних не смотрит, поэтому [`Table`]
 //! усекает.
 
-use crate::logic::str_res::StringTable;
-use crate::logic::table::split_records;
+use crate::data::str_res::StringTable;
+use crate::data::table::split_records;
 use crate::model::text::{HAlign, VAlign};
 use std::fmt;
 
@@ -67,7 +67,7 @@ pub enum InterfaceError {
     DuplicateName { file: String, name: String },
     /// Один виджет зарегистрировал якорь дважды: `sub_45CDC0` бросает `CasusImprovisus`.
     DuplicateAnchor { file: String, name: String },
-    /// Байты не разбились на записи вовсе: пересылка из [`crate::logic::table::split_records`], общего читателя.
+    /// Байты не разбились на записи вовсе: пересылка из [`crate::data::table::split_records`], общего читателя.
     Record { file: String, reason: String },
 }
 
@@ -101,7 +101,7 @@ impl fmt::Display for InterfaceError {
 
 impl std::error::Error for InterfaceError {}
 
-/// ≙ `sub_4AB860` + `sub_4B7620` + `sub_4B73D0`: разделённая табами таблица с адресацией по имени колонки. Правила как у [`crate::logic::table::Table`] (CP1251, записи кончаются CRLF, одиночный LF в поле в кавычках остаётся в значении, поле в кавычках только если кавычка первый знак),
+/// ≙ `sub_4AB860` + `sub_4B7620` + `sub_4B73D0`: разделённая табами таблица с адресацией по имени колонки. Правила как у [`crate::data::table::Table`] (CP1251, записи кончаются CRLF, одиночный LF в поле в кавычках остаётся в значении, поле в кавычках только если кавычка первый знак),
 /// с одним намеренным отличием (док модуля): запись ДЛИННЕЕ заголовка усекается, а не отвергается, потому что так устроены 33 записи данных.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {

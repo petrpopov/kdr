@@ -18,17 +18,17 @@ use kdgame::level::assets::LevelAssets;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use kdgame::data::table::Table;
+use kdgame::data::Assets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
-use kdgame::logic::table::Table;
 use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::SkinMesh;
 use kdgame::model::skn2::Skin;
 use kdgame::model::species::VehicleAnim;
-use kdgame::shell::Assets;
 
 /// Собственное зерно `load_population`, скопированное, чтобы набор тел, который сообщает этот дамп, был тем же, что получил бы рендерер.
 fn level_population_seed(level: &str) -> u32 {

@@ -1,6 +1,7 @@
 //! a: end-to-end test for `loadout::equip` -- turning a body's seven name columns
 //! into a live, slotted inventory.
 
+use kdgame::data::table::Table;
 use kdgame::logic::death::Group;
 use kdgame::logic::inventory::ItemInstance;
 use kdgame::logic::item_sets::ItemSets;
@@ -8,7 +9,6 @@ use kdgame::logic::items::{DamageType, ItemCommon, ItemTables, WeaponInfo};
 use kdgame::logic::loadout;
 use kdgame::logic::spawn::Section;
 use kdgame::logic::spawn_runtime::PlacedCharacter;
-use kdgame::logic::table::Table;
 
 fn common(sys_name: &str) -> ItemCommon {
     ItemCommon {

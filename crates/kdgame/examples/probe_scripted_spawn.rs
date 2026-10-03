@@ -2,13 +2,13 @@
 //!
 //! Использование: `cargo run -q -p kdgame --example probe_scripted_spawn -- <level> <sys_id> [seeds]`
 
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::load_spawn_table;
 use kdgame::logic::spawn_runtime::{spawn_by_sys_id, Occupancy};
-use kdgame::shell::Assets;
 use std::path::PathBuf;
 
 fn main() {

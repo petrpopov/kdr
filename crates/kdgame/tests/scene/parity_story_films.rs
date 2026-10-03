@@ -10,10 +10,10 @@
 
 use crate::common::game_dir;
 use kdgame::core::config::{init_registry, registry, SystemConfig};
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::scenes::MenuScene;
-use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

@@ -4,12 +4,12 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
-use kdgame::level::document::LevelDocument;
+use kdgame::data::level::document::LevelDocument;
+use kdgame::data::Assets;
 use kdgame::logic::inventory::{fill_object, ContainerContents, ItemInstance, UnresolvedItem};
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::objects::LevelObjects;
-use kdgame::shell::Assets;
 use std::collections::BTreeMap;
 
 fn assets() -> Option<Assets> {

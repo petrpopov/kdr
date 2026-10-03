@@ -10,6 +10,7 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
@@ -19,7 +20,6 @@ use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
 use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
-use kdgame::shell::Assets;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;

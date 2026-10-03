@@ -8,6 +8,7 @@ use kdgame::level::assets::LevelAssets;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use kdgame::data::Assets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hold;
 use kdgame::logic::item_sets::ItemSets;
@@ -18,7 +19,6 @@ use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
-use kdgame::shell::Assets;
 
 /// Наибольшая фаза кампании, которую называет какой-либо поставочный `Scripts/Spawn/*.txt`, — тот же предел обхода, что у `tests/logic_population.rs`. Этот дамп сообщает фазу 0 (свежая кампания), с которой `GameScene::load` идёт, когда фаза не задана.
 const REPORTED_PHASE: i32 = 0;

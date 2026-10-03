@@ -3,13 +3,13 @@
 
 use crate::common::shipped_corpus;
 use crate::common::{game_dir, maps_dir};
+use kdgame::data::level::document::{LevelDocument, SoundPlacement};
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
-use kdgame::level::document::{LevelDocument, SoundPlacement};
 use kdgame::level::effect_table::EffectTable;
 use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::{AlphaGen, RgbGen};
-use kdgame::shell::Assets;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1174,7 +1174,7 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     let over = |(min, max): &([f32; 3], [f32; 3]), p: [f32; 3]| {
         (0..2).all(|axis| p[axis] >= min[axis] && p[axis] <= max[axis])
     };
-    let translation = |placement: &kdgame::level::document::EffectPlacement| {
+    let translation = |placement: &kdgame::data::level::document::EffectPlacement| {
         let m = placement.world.0;
         [m[12], m[13], m[14]]
     };

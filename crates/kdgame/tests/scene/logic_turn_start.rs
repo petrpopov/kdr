@@ -4,12 +4,12 @@
 //! the wanted side's `TurnEvent::Started` (and `GameScene::begin_side_turn`) fires.
 
 use crate::common::{game_dir, maps_dir};
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::ai_table::Behaviour;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::turn::{side_of_team, Side};
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

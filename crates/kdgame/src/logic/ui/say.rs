@@ -32,7 +32,7 @@
 //!    (`*(this+5) = a4`); хвост `sub_48CE90` зовёт `IEmitter::vt+28` (`setVolume`). Порт применяет
 //!    его ([`SPEECH_VOLUME`]).
 
-use crate::logic::locale::Phrase;
+use crate::data::locale::Phrase;
 
 /// `[ДИЗ]` `0x6F1F88 → 0x685060`: начало пути портрета разговора.
 pub const PORTRAIT_PREFIX: &str = "Pictures/Interface/Portraits/";
@@ -108,7 +108,7 @@ pub struct SayRecord {
     /// `+12`: готовая строка `«Имя: текст»` — уходит в текстбокс `content`.
     pub line: String,
     /// `+24`: путь к WAV из колонки `sound` файла `locale.txt` с приставкой `sounds/`
-    /// ([`crate::logic::locale`]).
+    /// ([`crate::data::locale`]).
     pub sound: String,
 }
 

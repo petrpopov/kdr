@@ -8,6 +8,7 @@
 //! одинаково заведённым [`Lehmer`] обязаны дать одинаковый ответ.
 
 use crate::common::require_game_dir;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::levels::LevelTable;
@@ -18,7 +19,6 @@ use kdgame::logic::spawn::{load_spawn_table, SpawnTable};
 use kdgame::logic::spawn_runtime::{populate, populate_into, Occupancy};
 use kdgame::logic::squad::{self, Squad, SquadMember};
 use kdgame::logic::transitions::{arrival, CrossingPoints};
-use kdgame::shell::Assets;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 

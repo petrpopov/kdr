@@ -1,8 +1,8 @@
 //! `Scripts/pol/unit_inv.txt` — таблица констант движения/хода/точности/гранат, которую
 //! `sub_531020` читает зашитой цепочкой `if (name == "...") ... else if (...)`. **Не** одна из 18
-//! таблиц `Scripts/Logic/*.txt` ([`crate::logic::tables::LOGIC_TABLES`]): другой каталог (`Scripts/pol/`),
+//! таблиц `Scripts/Logic/*.txt` ([`crate::data::tables::LOGIC_TABLES`]): другой каталог (`Scripts/pol/`),
 //! другая форма (три колонки БЕЗ заголовка: `name<TAB>value<TAB>comment`) и свой загрузчик —
-//! поэтому свой читатель, а не [`crate::logic::table::Table`].
+//! поэтому свой читатель, а не [`crate::data::table::Table`].
 //!
 //! # Охват: 33 из 39 строк
 //!
@@ -251,7 +251,7 @@ impl fmt::Display for UnitInvError {
 impl Error for UnitInvError {}
 
 /// Прочитать и разобрать [`UNIT_INV_LOGICAL_PATH`] через оверлеи ресурсов — как
-/// [`crate::logic::tables::load_logic_table`] для `Scripts/Logic/`: то же разрешение оверлеев, своя форма
+/// [`crate::data::tables::load_logic_table`] для `Scripts/Logic/`: то же разрешение оверлеев, своя форма
 /// файла.
 pub fn load(assets: &Assets) -> Result<UnitInvLoad, UnitInvError> {
     let path = assets.asset(UNIT_INV_LOGICAL_PATH);

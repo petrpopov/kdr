@@ -11,9 +11,9 @@
 //! триггера исчезновения — из шипнутого `__sys.act` без правок. Без корпуса пропуск.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime, ACTS_DIRECTORY};
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

@@ -910,7 +910,7 @@ fn fixture_items() -> ItemTables {
 /// патроны/ключи/деньги (невзвешиваемо),
 /// `broken_set` — строка, которую не разбирает и оригинал (`set_body`/`set_knee_left`, `logic::item_sets`).
 fn fixture_sets() -> ItemSets {
-    let table = crate::logic::table::Table::parse(
+    let table = crate::data::table::Table::parse(
         "item_sets.txt",
         "sys_name\tcontent\tcaliber\tdescription\r\n\
              du_set\tweapon(du, du_shell, 10)\t\t\r\n\
@@ -1123,7 +1123,7 @@ fn wears_scuba_reads_the_suit_column_through_the_item_set_expansion() {
         armor
     };
     items.armors.insert("space_armor".to_owned(), scuba);
-    let sets = crate::logic::table::Table::parse(
+    let sets = crate::data::table::Table::parse(
         "item_sets.txt",
         "sys_name\tcontent\tcaliber\tdescription\r\n\
              armor_set\tarmor(light_armor)\t\t\r\n\

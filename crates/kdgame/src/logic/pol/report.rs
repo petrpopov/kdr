@@ -18,7 +18,7 @@
 //! Порт хранит список в [`super::sched::ActQueue`] и отдаёт актам через [`super::act::ActCtx`];
 //! `ReportAct` открывает/закрывает, [`super::act_world`] накапливает.
 
-use crate::logic::str_res::format1;
+use crate::data::str_res::format1;
 
 /// Один открытый отчёт ≙ поля `+4/+8/+12` (`+0` id нужен оригиналу для удаления из общего списка,
 /// порту — нет).

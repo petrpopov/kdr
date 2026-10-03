@@ -12,11 +12,11 @@ use crate::common::maps_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld as _;
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

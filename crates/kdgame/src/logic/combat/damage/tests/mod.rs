@@ -1,6 +1,6 @@
 use super::*;
+use crate::data::table::Table;
 use crate::logic::items::ItemCommon;
-use crate::logic::table::Table;
 
 fn item_common(sys_name: &str) -> ItemCommon {
     ItemCommon {

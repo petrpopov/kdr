@@ -11,6 +11,7 @@ use std::fs;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use kdgame::data::Assets;
 use kdgame::level::assets::DecodedTexture;
 use kdgame::level::gpu::{GpuLevel, PreparedLevel};
 use kdgame::level::scene::GameScene;
@@ -22,7 +23,6 @@ use kdgame::level::skin_pass::{
     SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass, SkinPassSetup,
 };
 use kdgame::model::skin_mesh::DeformedMesh;
-use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;

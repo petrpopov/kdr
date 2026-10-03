@@ -36,7 +36,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::logic::table::{Table, TableError};
+use crate::data::table::{Table, TableError};
 
 /// Единственная фракция, которую движок ищет ПО ИМЕНИ: `sub_576A80` строит ответ из `enemies[ id["player"] ]`, литерал `"player"` пушится прямо в теле ([ДИЗ] `0x576A80`, строка и в `EnemyDetector::sub_575330`).
 /// Это ПЕРВАЯ строка поставляемого `alignment.txt`, поэтому важен счётчик id: [ДИЗ] `0x576360` — `mov dword ptr [ecx+0x40], 1` до загрузчика, id начинаются с ЕДИНИЦЫ. С нуля `player` получил бы `0`, и собственная охрана `sub_576A80` `pid == 0` выключила бы боевой режим на всю игру.

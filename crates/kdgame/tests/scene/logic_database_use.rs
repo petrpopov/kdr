@@ -8,11 +8,11 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
-use kdgame::level::document::LevelDocument;
+use kdgame::data::level::document::LevelDocument;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::objects::LevelObjects;
 use kdgame::logic::registry::TEAM_PLAYER_SQUAD;
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 fn assets() -> Option<Rc<Assets>> {

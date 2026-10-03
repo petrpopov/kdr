@@ -12,9 +12,9 @@ use crate::common::game_dir;
 use crate::common::gpu::test_device;
 use std::rc::Rc;
 
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::world::ScriptWorld;
-use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

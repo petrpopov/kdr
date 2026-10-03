@@ -48,6 +48,3 @@ mod audio;
 pub use audio::{logic_sounds, music, sound};
 pub mod pol;
 pub mod rng;
-
-/// Совместимые пути: таблицы и словари переехали в слой `data`.
-pub use crate::data::{locale, locale2, str_res, table, tables};

@@ -7,12 +7,12 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use kdgame::level::document::LevelDocument;
+use kdgame::data::level::document::LevelDocument;
+use kdgame::data::Assets;
 use kdgame::logic::inventory::{fill_object, ContainerContents, ItemInstance};
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::objects::LevelObjects;
-use kdgame::shell::Assets;
 
 /// Одна строка на предмет, достаточно короткая, чтобы просматривать разом всю карту.
 fn describe(item: &ItemInstance<'_>) -> String {

@@ -9,9 +9,9 @@
 //! * цель СВОЕЙ команды ⇒ shoot-матчер `sub_5285A0` по стрелку (биты `0x200/0x800/0x2000`);
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::hidden_movement;
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 fn scene() -> Option<GameScene> {

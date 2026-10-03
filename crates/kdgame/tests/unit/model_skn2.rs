@@ -997,7 +997,7 @@ fn the_shipped_legacy_item_drop_skins_parse_and_build() {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
-    let assets = kdgame::shell::Assets::new(base);
+    let assets = kdgame::data::Assets::new(base);
     let drop_skins = [
         "animations/skins/items/equipment/money.skin",
         "animations/skins/items/equipment/case.skin",

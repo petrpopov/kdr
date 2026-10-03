@@ -8,10 +8,10 @@
 //! отсчитывает его — `GameScene::door` обязан вернуть длительность, не `0.0`.
 
 use crate::common::{game_dir, maps_dir};
-use kdgame::level::document::LevelDocument;
+use kdgame::data::level::document::LevelDocument;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::world::ScriptWorld;
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 fn placement_anim_seconds(level: &str, name: &str) -> Option<f32> {
@@ -127,7 +127,7 @@ fn the_script_door_act_takes_the_clip_duration_from_the_world() {
 
 /// Эталонная дверь с дорожкой: `( china_town, Door_02 )`, первое размещение
 /// с непустой дорожкой и её мировая трансляция (матрица записи).
-fn door_02_track() -> Option<(kdgame::level::keyanim::KeyTracks, [f32; 3])> {
+fn door_02_track() -> Option<(kdgame::data::level::keyanim::KeyTracks, [f32; 3])> {
     let bytes = std::fs::read(maps_dir().join("china_town.mllev")).ok()?;
     let document = LevelDocument::parse("china_town", &bytes).expect("shipped level parses");
     let placement = document

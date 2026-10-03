@@ -10,13 +10,13 @@
 //! промежуточное округление, переставленные множители), ради которой оракл и заводился.
 
 use crate::common::{f32_from_hex, game_dir, gold};
+use kdgame::data::Assets;
 use kdgame::logic::accuracy::{self, FireMode, ShotInputs};
 use kdgame::logic::damage;
 use kdgame::logic::explosion;
 use kdgame::logic::grenade;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::unit_inv::{self, UnitInv};
-use kdgame::shell::Assets;
 
 /// Шипнутые константы. Оракл снимался с теми же значениями, положенными в глобалы оригинала
 /// явно, поэтому таблицы и порт обязаны стоять на ОДНОМ наборе чисел — иначе диффится не

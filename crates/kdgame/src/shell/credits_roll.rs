@@ -61,12 +61,12 @@
 //! (поставляемая — один пробел) и поднимает байт `+132`, дальше ничего `[ВЫВ по псевдокоду
 //! sub_477230]`.
 
+use crate::data::Assets;
 use crate::logic::credits::{Credits, CreditsTiles};
 use crate::logic::interface::{Body, Screen as InterfaceScreen};
 use crate::model::font::Font;
 use crate::model::text::{layout_paragraph, HAlign, Paragraph, VAlign};
 use crate::shell::loading_screen::{draw_paragraph, load_font};
-use crate::shell::Assets;
 use skin_ui::raster::Canvas;
 use std::collections::HashMap;
 

@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use kdgame::level::document::LevelDocument;
+use kdgame::data::level::document::LevelDocument;
 
 /// Сворачивает `.../floors/3/object/Box12` в `.../floors/#/object/#`, чтобы считались различные формы, а не различные экземпляры.
 fn shape(path: &str) -> String {

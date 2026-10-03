@@ -6,6 +6,7 @@
 //! удаляет и добавляет записи по ходу игры, нет. Без файлов игры тест тихо пропускается.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::{Body, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::death::DeathStrategy;
@@ -19,7 +20,6 @@ use kdgame::logic::spawn::Section;
 use kdgame::logic::squad::PLAYER_TEAM;
 use kdgame::logic::vision::PERSON_INNER_RADIUS;
 use kdgame::model::species::Action;
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

@@ -1,5 +1,7 @@
+use kdgame::data::level::document::{
+    EffectPlacement, LevelDocument, LevelErrorKind, SoundPlacement,
+};
 use kdgame::level::assets::LightmapAtlasTexture;
-use kdgame::level::document::{EffectPlacement, LevelDocument, LevelErrorKind, SoundPlacement};
 use mll_core::io::ObinStream;
 use storage::Repository;
 use vis::algebra::Matrix3;
@@ -990,7 +992,7 @@ fn fixture_with_basis(payload: Vec<u8>) -> Vec<u8> {
     writer.into_bytes()
 }
 
-fn parse_basis(payload: Vec<u8>) -> kdgame::level::basis::BasisGeometry {
+fn parse_basis(payload: Vec<u8>) -> kdgame::data::level::basis::BasisGeometry {
     let bytes = fixture_with_basis(payload);
     let document = LevelDocument::parse("fixture", &bytes).expect("document parses");
     assert_eq!(
@@ -1306,7 +1308,7 @@ fn fixture_with_lightmap(payload: Vec<u8>) -> Vec<u8> {
     writer.into_bytes()
 }
 
-fn parse_lightmap(payload: Vec<u8>) -> kdgame::level::lightmap::LightmapAtlas {
+fn parse_lightmap(payload: Vec<u8>) -> kdgame::data::level::lightmap::LightmapAtlas {
     let bytes = fixture_with_lightmap(payload);
     let document = LevelDocument::parse("fixture", &bytes).expect("document parses");
     assert_eq!(

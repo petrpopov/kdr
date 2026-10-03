@@ -6,9 +6,9 @@
 //! локализованную строку ключа; пустой print не печатает ничего.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use kdgame::shell::Assets;
 use std::{rc::Rc, time::Duration};
 
 fn level(source: &str) -> GameScene {

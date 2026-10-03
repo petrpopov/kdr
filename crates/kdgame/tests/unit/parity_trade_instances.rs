@@ -13,6 +13,7 @@ use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried::Carried;
 use kdgame::logic::items::ItemTables;
@@ -20,7 +21,6 @@ use kdgame::logic::slot_view::SlotLayout;
 use kdgame::logic::slots::CELL_PIXELS;
 use kdgame::logic::spawn::Section;
 use kdgame::logic::trade::{self, TradeCategory, TraderTable};
-use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

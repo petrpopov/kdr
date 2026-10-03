@@ -144,7 +144,7 @@ fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
         "писателя звали дважды: обратное направление тоже"
     );
     // 3) ЛЕНТА: строка движкового писателя — приёмка владельца дословно.
-    let expected = crate::logic::str_res::format2(
+    let expected = crate::data::str_res::format2(
         &kdr112_golden_word("lgc_enemies"),
         &kdr112_golden_name("syndicate"),
         &kdr112_golden_name("player"),

@@ -13,12 +13,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::gpu::{FloorVisibility, GpuLevel, PreparedLevel};
 use kdgame::level::grid_pass::GridOverlayLayers;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::squad;
-use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;

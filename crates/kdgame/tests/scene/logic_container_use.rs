@@ -10,12 +10,12 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
-use kdgame::level::document::LevelDocument;
+use kdgame::data::level::document::LevelDocument;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::hex::world_to_hex_coords;
 use kdgame::logic::objects::LevelObjects;
 use kdgame::logic::registry::TEAM_PLAYER_SQUAD;
-use kdgame::shell::Assets;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -48,7 +48,7 @@ fn documents(assets: &Assets) -> Vec<(String, LevelDocument)> {
 /// Хекс объекта по его мировой позиции — расчёт, независимый от сцены. Индекс НАСТОЯЩИЙ
 /// (X-MAJOR, `x*height+y` — [`kdgame::logic::grid::Grid::index`]), потому что шов
 /// `debug_set_cursor_hex` кладёт его прямо в пик курсора.
-fn placement_hex(placement: &kdgame::level::document::ObjectPlacement) -> usize {
+fn placement_hex(placement: &kdgame::data::level::document::ObjectPlacement) -> usize {
     let (gx, gy) = world_to_hex_coords(placement.world.0[12], placement.world.0[13]);
     let grid = shipped_corpus::grids()
         .into_iter()
@@ -65,7 +65,7 @@ fn placement_hex(placement: &kdgame::level::document::ObjectPlacement) -> usize 
 fn named_placement<'a>(
     document: &'a LevelDocument,
     name: &str,
-) -> Option<&'a kdgame::level::document::ObjectPlacement> {
+) -> Option<&'a kdgame::data::level::document::ObjectPlacement> {
     document.object_placements.iter().find(|placement| {
         placement.properties.iter().any(|(key, value)| {
             key.eq_ignore_ascii_case("Name") && value.eq_ignore_ascii_case(name)

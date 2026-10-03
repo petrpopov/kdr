@@ -10,6 +10,7 @@
 //! на него, `camfocus` по имени убитого — на место падения.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
@@ -21,7 +22,6 @@ use kdgame::logic::pol::parse_str;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::sched::ActQueue;
 use kdgame::logic::pol::world::ScriptWorld;
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

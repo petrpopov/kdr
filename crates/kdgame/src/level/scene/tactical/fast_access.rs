@@ -1,6 +1,7 @@
 //! Тактика: кольцо быстрого доступа и предмет в руках.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// F5: собственная ветка клавиши `B` в `0x56A59D` `GameFormDetail::UsualInputManager::update` —

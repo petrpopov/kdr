@@ -13,11 +13,11 @@ use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::spawn::Section;
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
@@ -90,7 +90,10 @@ fn sighted_hero(scene: &GameScene) -> usize {
         .expect("на уровне стоит человек с нормальным зрением")
 }
 
-fn placement_of(scene: &GameScene, number: usize) -> &kdgame::level::scene::PopulationPlacement {
+fn placement_of(
+    scene: &GameScene,
+    number: usize,
+) -> &kdgame::logic::placement::PopulationPlacement {
     scene
         .bodies()
         .find(|(candidate, _)| *candidate == number)

@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use glam::Vec3;
+use kdgame::data::Assets;
 use kdgame::logic::accuracy::{self, FireMode, ShotInputs};
 use kdgame::logic::attack::{self, Shooter, Target};
 use kdgame::logic::blast::{self, BlastHit, BlastTarget};
@@ -15,7 +16,6 @@ use kdgame::logic::health::Health;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::unit_inv::{self, UnitInv};
-use kdgame::shell::Assets;
 
 const SHOTS_PER_COMBO: u32 = 300;
 const THROWS_PER_COMBO: u32 = 20;

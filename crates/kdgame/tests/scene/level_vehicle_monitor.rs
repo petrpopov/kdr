@@ -12,8 +12,8 @@ use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
-use kdgame::shell::Assets;
 
 /// h_house: стартовый уровень — в нём есть и хакер игрока, и шипнутые роботы
 /// (`patrol_drone`/`cyber_spider`), те же вводные, что у сцен-тестов взлома в `scene.rs`.

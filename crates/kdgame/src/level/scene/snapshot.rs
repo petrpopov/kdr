@@ -1,6 +1,7 @@
 //! Снимки состояния сцены для отладки и тестов: тела, мир, события.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 /// Снимок решения плеера музыки ([`GameScene::debug_theme`]) — что играет,
 /// какая ступень напряжения и чем сцена плеер кормит.

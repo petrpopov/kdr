@@ -3,6 +3,7 @@
 use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 use crate::level::ui_overlays::HiddenMovementDraw;
+use crate::logic::placement::PopulationPlacement;
 
 /// Проекция геометрии мира M2. Переходные меши пола-basis уровня уже в мировых координатах; безопасное подмножество объектов инстанцирует `shared_meshes`, применяя сериализованное построчное размещение в пространстве карты перед корневым трансформом общего ассета. Версия-фолбэк пути [`Self::project_placed_objects`]: статические хранилища плюс размещения. Каждый элемент — [`PlacedMeshes`]: рендер, индекс размещения (нужен сборке для меток дроу) и, для анимируемой детали, локальные матрицы кусков (см. `project_placed_objects`).
 #[derive(Debug)]
@@ -38,7 +39,7 @@ pub(in crate::level::scene) fn project_static_and_placed_meshes(
     renders
 }
 
-/// Только размещённые объекты, без репозиториев пола-basis. Оригинал грузит геометрию мира (`general/basis`, шаг 7) и объекты (шаг 13) из разных секций, поэтому рендер из `general/basis` обязан дорисовать и их; репозитории пола — то, что `general/basis` вытесняет. Каждый элемент несёт индекс размещения в `document.object_placements` и, для размещения с непустой дорожкой ключей (анимируемая деталь, створка двери), ЛОКАЛЬНЫЕ матрицы кусков до наложения матрицы записи: сборка кадра кладёт поверх выбранную из дорожки матрицу ([`super::keyanim::KeyTracks::sample_matrix`]), как оригинал перезаписывает матрицу записи выборкой `phase × duration` ([ДИЗ 0x43290E `call 0x428090`]).
+/// Только размещённые объекты, без репозиториев пола-basis. Оригинал грузит геометрию мира (`general/basis`, шаг 7) и объекты (шаг 13) из разных секций, поэтому рендер из `general/basis` обязан дорисовать и их; репозитории пола — то, что `general/basis` вытесняет. Каждый элемент несёт индекс размещения в `document.object_placements` и, для размещения с непустой дорожкой ключей (анимируемая деталь, створка двери), ЛОКАЛЬНЫЕ матрицы кусков до наложения матрицы записи: сборка кадра кладёт поверх выбранную из дорожки матрицу ([`crate::data::level::keyanim::KeyTracks::sample_matrix`]), как оригинал перезаписывает матрицу записи выборкой `phase × duration` ([ДИЗ 0x43290E `call 0x428090`]).
 pub(in crate::level::scene) fn project_placed_objects(
     document: &LevelDocument,
 ) -> Vec<(usize, RenderMesh, Option<Vec<Matrix3>>)> {
@@ -160,12 +161,12 @@ pub(in crate::level::scene) const BASIS_WORLD: Matrix3 = Matrix3([
 /// `Scripts/Logic/str_res.txt`, текст, через который разрешается каждый ключ сообщения. Нечитаемый файл не фатален, как отсутствующий шрифт: таблица решает лишь, что сообщения ГОВОРЯТ, а `sub_5230E0` сам отвечает пустотой на всё, чего не найдёт.
 pub(in crate::level::scene) fn load_string_table(
     assets: &Assets,
-) -> crate::logic::str_res::StringTable {
-    match crate::logic::tables::load_logic_table(assets, "str_res") {
-        Ok(table) => crate::logic::str_res::StringTable::from_table(&table),
+) -> crate::data::str_res::StringTable {
+    match crate::data::tables::load_logic_table(assets, "str_res") {
+        Ok(table) => crate::data::str_res::StringTable::from_table(&table),
         Err(error) => {
             eprintln!("kdr: no str_res.txt, every message will be blank: {error}");
-            crate::logic::str_res::StringTable::default()
+            crate::data::str_res::StringTable::default()
         }
     }
 }
@@ -190,7 +191,7 @@ pub(in crate::level::scene) fn load_navigation_flag_rows(
                 image: flag.image.trim().to_owned(),
             })
             .collect(),
-        Err(crate::logic::tables::LogicError::Read { path, .. }) => {
+        Err(crate::data::tables::LogicError::Read { path, .. }) => {
             eprintln!(
                 "kdr interface: no {} ({}), navigation maps will have no flag points",
                 NAVIGATION_FLAG_TABLE,
@@ -210,7 +211,7 @@ pub(in crate::level::scene) fn load_navigation_flag_rows(
 
 pub(in crate::level::scene) fn load_interface(
     assets: &Assets,
-    strings: &crate::logic::str_res::StringTable,
+    strings: &crate::data::str_res::StringTable,
 ) -> (
     Option<crate::level::hud::Hud>,
     BTreeMap<String, crate::logic::interface::Screen>,

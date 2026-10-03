@@ -10,8 +10,8 @@
 
 use crate::common::shipped_corpus;
 use crate::common::{game_dir, maps_dir};
+use kdgame::data::Assets;
 use kdgame::level::grid_pass::{build_hex_layer, UV_SCALE};
-use kdgame::shell::Assets;
 use shipped_corpus::{grids, SHIPPED_GRIDS};
 use std::rc::Rc;
 

@@ -1125,12 +1125,12 @@ fn position_is_copied_verbatim_from_the_hex_center() {
 fn people_tables_with_a_trader() -> PeopleTables {
     let traders = crate::logic::trade::TraderTable::parse(
         "traders.txt",
-        &crate::logic::table::encode_cp1251(concat!(
+        &crate::data::table::encode_cp1251(concat!(
             "sys_name\tdoshi\r\n",
             "weapons\t\r\n",
             "amc4\t2;0.6;1;2-3\r\n",
         )),
-        &crate::logic::locale2::Locale2::default(),
+        &crate::data::locale2::Locale2::default(),
     )
     .expect("trader table");
     PeopleTables {

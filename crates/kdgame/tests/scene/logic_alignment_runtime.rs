@@ -13,13 +13,13 @@ use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest, ProgressTick};
 use kdgame::logic::alignment::KillSide;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::saves;
-use kdgame::shell::Assets;
 
 /// Сброс всех синглтонов партии — то же, что у остальных тестов сцены.
 fn reset_party() {

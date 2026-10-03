@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
-use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

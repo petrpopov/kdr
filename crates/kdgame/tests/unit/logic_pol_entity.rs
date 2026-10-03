@@ -7,6 +7,7 @@
 //! настоящей `Scripts/Spawn/h_house.txt`, голдены — `recon-script-09` §6.2.
 
 use crate::common::require_game_dir;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
@@ -21,7 +22,6 @@ use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::load_spawn_table;
 use kdgame::logic::spawn_runtime::{populate_into, spawn_by_sys_id, Occupancy};
 use kdgame::logic::squad::{roster, HeroRoster};
-use kdgame::shell::Assets;
 use std::path::PathBuf;
 use std::rc::Rc;
 

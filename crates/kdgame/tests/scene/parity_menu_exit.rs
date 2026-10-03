@@ -7,7 +7,8 @@
 
 use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
-use kdgame::shell::{scenes::MenuScene, Assets};
+use kdgame::data::Assets;
+use kdgame::shell::scenes::MenuScene;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{Scene, SceneCmd, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

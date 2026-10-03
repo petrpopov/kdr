@@ -1,6 +1,7 @@
 //! Мост к ИИ и гражданским: цели, маршруты, патрули, оружие.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// Враг, в которого стреляло бы тело, — БЛИЖАЙШЕЕ враждебное тело из видимых сейчас.

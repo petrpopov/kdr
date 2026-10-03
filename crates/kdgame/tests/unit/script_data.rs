@@ -1,12 +1,12 @@
 //! Читатели файлов
 //! данных `Scripts/grenade.txt` (≙ `sub_40D840`) и `Scripts/camera.txt` (≙ `sub_4B12D0`),
-//! прогнанные через НАСТОЯЩИЙ оверлейный путь [`kdgame::shell::Assets`] — фикстуры во временных
+//! прогнанные через НАСТОЯЩИЙ оверлейный путь [`kdgame::data::Assets`] — фикстуры во временных
 //! корнях (та же схема, что `level/skybox.rs`'s `ShaderFixture`), корпус-гейты на шипнутые файлы
 //! из `KDR_GAME_DIR` (пропуск, если каталога нет — как `tests/camera.rs`'s `corpus_maps`).
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::logic::grenade;
-use kdgame::shell::Assets;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

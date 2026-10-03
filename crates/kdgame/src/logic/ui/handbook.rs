@@ -26,11 +26,11 @@
 //! (`jf_tech`/`jf_robot`, `type` tech.txt), снаряжение пять (маска вида; «снаряжение» = 1832 =
 //! implant|medikit|camera|shield|scanner), у людей каждая запись сама тема (`sub_595800`).
 
+use crate::data::locale2::Locale2;
+use crate::data::str_res::StringTable;
+use crate::data::tables::load_logic_table;
 use crate::logic::items::{DamageType, ItemTables};
-use crate::logic::locale2::Locale2;
 use crate::logic::people::{PeopleTables, TechKind};
-use crate::logic::str_res::StringTable;
-use crate::logic::tables::load_logic_table;
 use crate::logic::things::InfoCategory;
 use std::collections::BTreeMap;
 
@@ -411,7 +411,7 @@ pub struct HandbookCatalog {
 
 impl HandbookCatalog {
     /// Прочитать `people.txt`/`tech.txt` (`PeopleTables`), `forces.txt` и оверлей `locale2`. # Errors: таблица не читается или не парсится; экран тогда показывает только `sys_name`.
-    pub fn load(assets: &crate::data::Assets) -> Result<Self, crate::logic::tables::LogicError> {
+    pub fn load(assets: &crate::data::Assets) -> Result<Self, crate::data::tables::LogicError> {
         let locale2 = Locale2::load_or_empty(assets);
         let people = PeopleTables::load(assets)?;
         let mut forces = BTreeMap::new();

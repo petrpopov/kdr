@@ -1,6 +1,7 @@
 //! Мост скриптового мира: `impl ScriptWorld for GameScene` и вспомогательные входы.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 /// Порт-онли швы и хелперы bring-тракта: методы [`GameScene`] (не [`ScriptWorld`]), их зовут только сцена и приёмка.
 impl GameScene {

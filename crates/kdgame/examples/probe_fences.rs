@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use glam::{Mat4, Vec3};
+use kdgame::data::vfs::Assets;
 use kdgame::level::assets::DecodedTexture;
 use kdgame::level::gpu::StageSource;
 use kdgame::level::scene::GameScene;
-use kdgame::shell::assets::Assets;
 
 fn luma(rgb: [f32; 3]) -> f32 {
     0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]

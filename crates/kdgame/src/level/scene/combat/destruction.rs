@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Матрицы анимируемых деталей на этот кадр — `(индекс дроу, модель)`. ≙ `DynObject::UpdateAnim`/`RebuildMatrix` ([ПСК `sub_427EE0`], [ДИЗ `0x428090`]): время в дорожке = `фаза × длительность`, матрица детали = выборка ([`super::keyanim::KeyTracks::sample_matrix`] ≙ `sub_4282E0`) поверх локальной матрицы куска.
+    /// Матрицы анимируемых деталей на этот кадр — `(индекс дроу, модель)`. ≙ `DynObject::UpdateAnim`/`RebuildMatrix` ([ПСК `sub_427EE0`], [ДИЗ `0x428090`]): время в дорожке = `фаза × длительность`, матрица детали = выборка ([`crate::data::level::keyanim::KeyTracks::sample_matrix`] ≙ `sub_4282E0`) поверх локальной матрицы куска.
     /// Форсированная дверь не анимируется вовсе: `sub_437120` пропускает её до цикла ([ДИЗ 0x43712D]), пушей нет, остаётся загрузочная матрица.
     pub(in crate::level::scene) fn door_part_pushes(&self) -> Vec<(usize, [f32; 16])> {
         let mut pushes = Vec::new();

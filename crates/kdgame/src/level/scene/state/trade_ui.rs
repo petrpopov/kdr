@@ -1,4 +1,5 @@
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 /// Торговля: память ячеек, таблицы слотов и торговца, прилавок, выбор, партнёр, ожидание и кошелёк.
 pub(in crate::level::scene) struct TradeUi {

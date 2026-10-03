@@ -10,9 +10,9 @@
 //! (`object_smash`), её пишет тот же код, что прячет меш.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use kdgame::shell::Assets;
 use std::rc::Rc;
 use std::time::Duration;
 

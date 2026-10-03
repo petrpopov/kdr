@@ -5,6 +5,7 @@
 //! игры тест молча пропускается, как в `logic_movepoints.rs`.
 
 use crate::common::{game_dir, maps_dir};
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
@@ -19,7 +20,6 @@ use kdgame::model::pose::{Clip, DEFAULT_ANISPEED};
 use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance, WeaponClass};
-use kdgame::shell::Assets;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::Duration;
@@ -1258,7 +1258,7 @@ fn hex_at_distance(scene: &GameScene, from: usize, hops: u32) -> Option<usize> {
 /// (`walker_occupancy`), иначе стартер откажет («unreachable»); свой гекс ходок себя не блокирует.
 fn body_with_the_longest_route(
     scene: &GameScene,
-    predicate: impl Fn(&kdgame::level::scene::PopulationPlacement) -> bool,
+    predicate: impl Fn(&kdgame::logic::placement::PopulationPlacement) -> bool,
 ) -> Option<(usize, usize, usize, u32)> {
     let sealed = scene.debug_sealed_grid()?;
     let occupied: BTreeSet<usize> = scene.bodies().map(|(_, placement)| placement.hex).collect();
@@ -2125,7 +2125,7 @@ fn a_running_body_reports_action_run_not_action_walk() {
 /// The first placed body matching `predicate`, as `(index, hex)`.
 fn first_body(
     scene: &GameScene,
-    predicate: impl Fn(&kdgame::level::scene::PopulationPlacement) -> bool,
+    predicate: impl Fn(&kdgame::logic::placement::PopulationPlacement) -> bool,
 ) -> Option<(usize, usize)> {
     scene
         .bodies()

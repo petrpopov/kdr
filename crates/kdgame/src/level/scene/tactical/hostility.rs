@@ -163,7 +163,7 @@ impl GameScene {
     /// 1. молчание игрока: сырой target сравнивается с литералом `"player"` ([ПСК 0x510CB0, `char_traits::compare`], ДО печати) — направление `(player, …)` строки не даёт, поэтому акт `alignment(A,B,rel)` с игроком печатает один раз, пара без игрока — дважды;
     /// 2. слово по коду ([ДАН str_res.txt:181-183]): `0 -> lgc_neutrals` («%s - %s - нейтральное отношение»), `1 -> lgc_enemies` («…враги»), `2 -> lgc_friends` («…союзники»); ветка «unknown_relation» ([ПСК 0x510CB0]) недостижима — `Relation` ровно из трёх вариантов;
     /// 3. display-имена: оба raw-имени резолвятся в колонку `name` таблицы ([ДИЗ 0x510d8c..0x510d93: `sub_576080` + `sub_576100`, карта `manager+0x68`]), здесь [`alignment::Alignment::get`]; фолбэк на сырой ключ недостижим — направление с незнакомым именем гейт писателя не пропускает;
-    /// 4. сборка и показ: шаблон через `sub_5230E0` ([ДИЗ 0x510da6]), аргументы — display-target, затем display-subject ([ДИЗ 0x510db0..0x510dc8, порядок push]), печать `sub_492000` ([0x510dd3]) → лента `sub_56E350` ([0x510ddf]); здесь [`crate::logic::str_res::format2`] + [`Self::post_message`].
+    /// 4. сборка и показ: шаблон через `sub_5230E0` ([ДИЗ 0x510da6]), аргументы — display-target, затем display-subject ([ДИЗ 0x510db0..0x510dc8, порядок push]), печать `sub_492000` ([0x510dd3]) → лента `sub_56E350` ([0x510ddf]); здесь [`crate::data::str_res::format2`] + [`Self::post_message`].
     pub(in crate::level::scene) fn print_relation_change(
         &mut self,
         target: &str,
@@ -191,7 +191,7 @@ impl GameScene {
             .map(|faction| faction.name.as_str())
             .unwrap_or(subject);
         let template = self.level.strings.get(word);
-        let line = crate::logic::str_res::format2(template, target_name, subject_name);
+        let line = crate::data::str_res::format2(template, target_name, subject_name);
         self.post_message(line);
     }
 

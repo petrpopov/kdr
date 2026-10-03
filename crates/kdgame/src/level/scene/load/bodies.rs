@@ -2,6 +2,7 @@
 
 use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 /// Сносы ЗАХОДА НА КАРТУ — событие 1 спавна, `UsualLevelEnter` `sub_5107C0` (vtable-слот 1;
 /// payload: `+0` смена эпизода, `+4/+8` точки входа). Зовётся конструктором ПЕРЕД расстановкой:
@@ -111,7 +112,7 @@ pub(in crate::level::scene) fn placement_trace_cells(
 pub(in crate::level::scene) fn alias_placement_names(
     level_doors: &mut doors::Doors,
     grid: &SealedGrid,
-    placements: &[crate::level::document::ObjectPlacement],
+    placements: &[crate::data::level::document::ObjectPlacement],
 ) {
     let registered: std::collections::BTreeSet<(usize, usize)> = level_doors
         .cells()

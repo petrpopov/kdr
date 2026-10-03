@@ -13,11 +13,11 @@ use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::rng::{crt_rand, crt_srand};
 use kdgame::logic::sound::{parse_cue, SoundBridge};
-use kdgame::shell::Assets;
 
 fn corpus_available(base: &std::path::Path, level: &str) -> bool {
     let there = base

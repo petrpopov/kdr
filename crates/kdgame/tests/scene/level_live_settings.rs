@@ -11,9 +11,9 @@ use crate::common::game_dir;
 use kdgame::core::config::{
     engine_gamma, init_registry, registry, set_engine_gamma, SystemConfig, GAMMA_MAX, GAMMA_MIN,
 };
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::options::OptionsWrapper;
-use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

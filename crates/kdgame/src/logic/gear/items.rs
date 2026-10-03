@@ -7,10 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::data::locale2::Locale2;
+use crate::data::table::{Row, Table, TableError};
+use crate::data::tables::{load_logic_table, LogicError};
 use crate::data::Assets;
-use crate::logic::locale2::Locale2;
-use crate::logic::table::{Row, Table, TableError};
-use crate::logic::tables::{load_logic_table, LogicError};
 use std::collections::BTreeMap;
 
 /// Вид урона, общий у оружия, патронов и гранат. Варианты и [`DamageType::code`] — собственные оригинала, восстановлены из таблицы «написание → число» `sub_52FB70` (разведка `0x52FB70`, дизассемблирована целиком). Как у таблиц `hold_type` и `suit`, это цепочка ТОЧНЫХ сравнений строк, не префиксов,
@@ -68,7 +68,7 @@ impl DamageType {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ItemCommon {
     pub sys_name: String,
-    /// Отображаемое имя. После [`ItemTables::load`] это ячейка `Scripts/pol/locale2.txt` `<table>.<sys_name>.name`, НЕ собственная колонка `name` таблицы: колонка у оригинала мертва ([`crate::logic::locale2`]), и они расходятся на 101 из 147 поставляемых `weapons`-ячеек.
+    /// Отображаемое имя. После [`ItemTables::load`] это ячейка `Scripts/pol/locale2.txt` `<table>.<sys_name>.name`, НЕ собственная колонка `name` таблицы: колонка у оригинала мертва ([`crate::data::locale2`]), и они расходятся на 101 из 147 поставляемых `weapons`-ячеек.
     /// [`ItemCommon::read`] по-прежнему заполняет её из колонки, так что вызывающий, разбирающий таблицу руками без [`ItemTables::localize`], получает текст самого файла.
     pub name: String,
     pub basic_cost: i32,
@@ -538,7 +538,7 @@ fn percent(row: &Row<'_>, column: &str) -> Result<i32, TableError> {
     digits.parse().map_err(|_| TableError {
         table: String::new(),
         record: Some(row.number()),
-        kind: crate::logic::table::TableErrorKind::NotANumber {
+        kind: crate::data::table::TableErrorKind::NotANumber {
             column: column.to_owned(),
             value: value.to_owned(),
         },

@@ -8,13 +8,13 @@
 //! `str_res.txt`).
 
 use crate::common::require_game_dir;
+use kdgame::data::str_res::StringTable;
+use kdgame::data::tables::load_logic_table;
+use kdgame::data::Assets;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::slots::{
     self, Capacity, CellRect, Expansion, SlotTable, INVENTORY_SLOT_BINDINGS, TRADE_SLOT_BINDINGS,
 };
-use kdgame::logic::str_res::StringTable;
-use kdgame::logic::tables::load_logic_table;
-use kdgame::shell::Assets;
 use std::collections::BTreeSet;
 
 fn assets() -> Option<Assets> {
@@ -46,7 +46,7 @@ const COLUMNS: [&str; 15] = [
 fn both_shipped_slot_tables_have_the_same_sixteen_columns() {
     let Some(assets) = assets() else { return };
     for name in ["InventorySlots", "TradeSlots"] {
-        let table = kdgame::logic::tables::load_table_file(&assets.screen_file(name), name)
+        let table = kdgame::data::tables::load_table_file(&assets.screen_file(name), name)
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         assert_eq!(table.columns().len(), 16, "{name}: колонок");
         for column in COLUMNS {

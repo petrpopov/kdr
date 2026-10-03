@@ -13,9 +13,10 @@ use crate::logic::carried;
 use crate::logic::death::Group;
 use crate::logic::items::ItemTables;
 use crate::logic::path::PassField;
+use crate::logic::placement::PopulationPlacement;
 use crate::logic::slots;
 
-use super::{GameScene, PopulationPlacement, TreatmentVerdict};
+use super::{GameScene, TreatmentVerdict};
 
 /// `sub_5B59A0`: маска запроса «предмет рядом» — ствол, патроны, граната.
 pub(super) const GROUND_CLASS_WEAPONISH: i32 =

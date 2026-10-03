@@ -1,6 +1,7 @@
 //! Отряд игрока: состав, приём и исключение, порядок панели.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// Отряд в том виде, в каком он уезжает на следующую карту: состав из [`World::squad`] плюс ЖИВАЯ поза каждого бойца, снятая с тела ([`Self::squad_body_indices`]).

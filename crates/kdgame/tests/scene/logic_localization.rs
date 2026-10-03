@@ -7,19 +7,19 @@
 //! `Scripts/Logic/` has no such record.
 
 use crate::common::game_dir;
+use kdgame::data::locale::Locale;
+use kdgame::data::locale2::Locale2;
+use kdgame::data::str_res::{self, StringTable};
+use kdgame::data::table::split_records;
+use kdgame::data::tables::load_logic_table;
+use kdgame::data::Assets;
 use kdgame::logic::credits::Credits;
 use kdgame::logic::flags::Flags;
 use kdgame::logic::hotline::HotLine;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::levels::LevelTable;
-use kdgame::logic::locale::Locale;
-use kdgame::logic::locale2::Locale2;
 use kdgame::logic::people::PeopleTables;
-use kdgame::logic::str_res::{self, StringTable};
-use kdgame::logic::table::split_records;
-use kdgame::logic::tables::load_logic_table;
 use kdgame::logic::tips::Tips;
-use kdgame::shell::Assets;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

@@ -1,6 +1,7 @@
 //! Тактика: боевой режим и его переключение.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// `sub_5C38F0` — есть ли на уровне тело, враждебное фракции игрока, то есть включён ли боевой режим ([`CombatMode::current`], что он гейтит — в его доке).

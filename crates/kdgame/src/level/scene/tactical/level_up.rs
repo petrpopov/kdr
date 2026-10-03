@@ -1,6 +1,7 @@
 //! Тактика: повышение уровня героя.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     // StandartLeveluper — распределение очков листа персонажа; чистая половина (потолки, порядок) — [`crate::logic::levelup`].

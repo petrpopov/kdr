@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use kdgame::level::document::LevelDocument;
+use kdgame::data::level::document::LevelDocument;
 
 fn main() {
     let base = PathBuf::from(

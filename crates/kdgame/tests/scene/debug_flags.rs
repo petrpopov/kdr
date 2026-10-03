@@ -8,6 +8,7 @@
 use crate::common::game_dir;
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::camera::Camera;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::camera_take::EntityTake;
@@ -15,7 +16,6 @@ use kdgame::logic::carried;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::transitions::CrossingPoints;
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 /// `h_house.grid`, parsed straight off disk (not through `Assets`) so the expected crossing-point

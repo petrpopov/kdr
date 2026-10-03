@@ -7,6 +7,7 @@
 //! [`Assets`]) skip when `KDR_GAME_DIR` is not mounted.
 
 use crate::common::require_game_dir;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::carried::Carried;
 use kdgame::logic::death::{Group, Inventory, FIXED_SLOTS};
@@ -15,7 +16,6 @@ use kdgame::logic::items::{
 };
 use kdgame::logic::slot_view::{self, CellMemory, SlotHit, SlotLayout};
 use kdgame::logic::slots::{Decorator, Placed, SlotTable};
-use kdgame::shell::Assets;
 
 fn assets() -> Option<Assets> {
     let base = require_game_dir();
@@ -727,7 +727,7 @@ fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
         eprintln!("skip: item tables unavailable");
         return;
     };
-    tables.localize(&kdgame::logic::locale2::Locale2::load(&assets).unwrap_or_default());
+    tables.localize(&kdgame::data::locale2::Locale2::load(&assets).unwrap_or_default());
     let Ok(sets) = kdgame::logic::item_sets::ItemSets::load(&assets) else {
         eprintln!("skip: item_sets.txt unavailable");
         return;

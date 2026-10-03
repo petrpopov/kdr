@@ -3,6 +3,7 @@
 use crate::level::assets::LevelAssets;
 use crate::level::assets::LightmapAtlasTexture;
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 /// Куски геометрии с этажом и меткой анимируемой детали — вход `assemble_static_level`.
 pub(super) type PlacedPieces = Vec<(RenderPiece, Floor, Option<PartTag>)>;
@@ -100,8 +101,8 @@ pub(super) struct CameraStage {
 
 /// Текст, интерфейс и каталог сейвов.
 pub(super) struct InterfaceStage {
-    pub(super) strings: crate::logic::str_res::StringTable,
-    pub(super) phrases: crate::logic::locale::Locale,
+    pub(super) strings: crate::data::str_res::StringTable,
+    pub(super) phrases: crate::data::locale::Locale,
     pub(super) random_phrases: crate::logic::random_phrases::RandomPhrases,
     pub(super) hud: Option<crate::level::hud::Hud>,
     pub(super) in_game_screens: BTreeMap<String, crate::logic::interface::Screen>,
@@ -975,9 +976,9 @@ impl LoadStages<'_> {
         // Читается до переноса `assets` в сцену.
         let strings = load_string_table(assets);
         // Тем же порядком и по той же причине. Нечитаемый файл — не отказ загрузки: каждая реплика покажет `No such phrase:`, как у оригинала с пустой таблицей.
-        let phrases = crate::logic::locale::Locale::load(assets).unwrap_or_else(|error| {
+        let phrases = crate::data::locale::Locale::load(assets).unwrap_or_else(|error| {
             eprintln!("kdr level {level_name}: no locale.txt, every line will be blank: {error}");
-            crate::logic::locale::Locale::default()
+            crate::data::locale::Locale::default()
         });
         // Тем же порядком. Нечитаемый файл — молчащая болтовня, не отказ загрузки.
         let random_phrases = crate::logic::random_phrases::RandomPhrases::load_or_empty(assets);

@@ -8,11 +8,12 @@
 
 use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld;
-use kdgame::shell::{scenes::MenuScene, Assets};
+use kdgame::shell::scenes::MenuScene;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

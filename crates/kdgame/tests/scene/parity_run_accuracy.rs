@@ -17,13 +17,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::movepoints::Gait;
 use kdgame::logic::path::PassField;
 use kdgame::logic::turn::Side;
-use kdgame::shell::Assets;
 
 const TICK: Duration = Duration::from_millis(1000 / 30);
 

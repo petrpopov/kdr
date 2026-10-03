@@ -6,11 +6,11 @@
 //! (`debug_end_turn` + кадры), как в `logic_turn_start.rs`.
 
 use crate::common::{game_dir, maps_dir};
+use kdgame::data::Assets;
 use kdgame::level::scene::{hero_trait_values, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::turn::{side_of_team, Side};
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

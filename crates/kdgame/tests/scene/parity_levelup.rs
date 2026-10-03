@@ -13,10 +13,10 @@ use crate::common::{game_dir, maps_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
+use kdgame::data::Assets;
 use kdgame::level::scene::{hero_max_trait_values, hero_trait_values, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

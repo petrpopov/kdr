@@ -599,7 +599,7 @@ impl GameScene {
 
     /// Начальное состояние группы «реплики».
     fn fresh_say(
-        phrases: crate::logic::locale::Locale,
+        phrases: crate::data::locale::Locale,
         random_phrases: crate::logic::random_phrases::RandomPhrases,
     ) -> SayState {
         SayState {

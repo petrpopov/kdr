@@ -456,7 +456,7 @@ fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
         crate::logic::panic::PanicState::Berserk => crate::logic::panic::LOG_KEY_BERSERK,
         crate::logic::panic::PanicState::Normal => unreachable!("has_behaviour отсеял"),
     };
-    let want = crate::logic::str_res::format1(scene.level.strings.get(key), &name);
+    let want = crate::data::str_res::format1(scene.level.strings.get(key), &name);
     assert!(
         scene.messages.lines.contains(&want),
         "строка не дошла до ленты сообщений: {:?}",

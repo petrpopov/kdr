@@ -8,6 +8,7 @@
 
 use crate::common::gpu::test_device;
 use crate::common::{game_dir, maps_dir};
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::gpu::GpuLevel;
 use kdgame::level::scene::{GameScene, LevelSource, LoadRequest};
@@ -22,7 +23,6 @@ use kdgame::model::skin_mesh::{
     vehicle_skin_logical_path, weapon_skin_logical_path, DeformedMesh, SkinMesh,
 };
 use kdgame::model::skn2::Skin;
-use kdgame::shell::Assets;
 use skin_ui::scene::GpuFrame;
 use std::fs;
 use std::rc::Rc;

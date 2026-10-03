@@ -2,11 +2,11 @@
 use crate::core::boot::{BootPlan, GameRoute, Route};
 use crate::core::cli::LaunchOptions;
 use crate::core::config::SystemConfig;
+use crate::data::Assets;
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::shell::instance::InstanceGuard;
 use crate::shell::loading_screen::LoadingScene;
 use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
-use crate::shell::Assets;
 use skin_ui::scene::SceneNode;
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use skin_ui::window::WindowPolicy;
@@ -270,7 +270,7 @@ pub fn run() -> i32 {
             let strings = std::fs::read(assets.asset("scripts/logic/str_res.txt"))
                 .ok()
                 .and_then(|bytes| {
-                    crate::logic::str_res::StringTable::parse("str_res.txt", &bytes).ok()
+                    crate::data::str_res::StringTable::parse("str_res.txt", &bytes).ok()
                 })
                 .unwrap_or_default();
             FilmClip::error_card(

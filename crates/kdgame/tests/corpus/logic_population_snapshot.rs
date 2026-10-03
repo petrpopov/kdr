@@ -10,13 +10,13 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy};
-use kdgame::shell::Assets;
 use std::path::Path;
 
 /// То же зерно, что у `tests/logic_population.rs`: число само по себе ничего не значит,

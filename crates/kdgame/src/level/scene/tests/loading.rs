@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::level::assets::LevelAssets;
+use crate::logic::placement::PopulationPlacement;
 
 /// (сток ВЗ) basis больше `u16::MAX` вершин проектируется: стоковая pd_5floor несёт 74272 вершины, прежний u16-гвард (`BasisTooManyVertices`) отвергал карту ЦЕЛИКОМ; индексы кусков теперь u32, и таблица из 70000 вершин с гранью, ссылающейся за 65535, читается как раньше.
 #[test]

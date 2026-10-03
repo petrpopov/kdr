@@ -55,11 +55,11 @@
 //! `sub_558740`): [ВЫВ] интерфейсный звук непозиционен, вторая группа `onetime` — 3D-эффекты
 //! (`distance 20/100`).
 
+use crate::data::table::Table;
 use crate::logic::slot_drag::{DropOutcome, TakeOutcome};
 use crate::logic::slot_view::SlotLayout;
 use crate::logic::slots::StrategyDef;
 use crate::logic::sound::variant_path;
-use crate::logic::table::Table;
 
 /// «Продажа состоялась»: прямой cue `sub_588B00` → `sub_558BF0(22)`.
 pub const CUE_SELL_TO_TRADER: &str = "sell_to_trader";
@@ -91,11 +91,11 @@ pub struct LogicSounds {
 }
 
 impl LogicSounds {
-    /// Прочитать `Scripts/Logic/logic_sounds.txt` через оверлеи ассетов. # Errors: [`crate::logic::tables::LogicError`]: файл не читается или не парсится. Уровень без таблицы молчит во всех пяти точках; сцена деградирует диагностикой, как у остальных таблиц.
+    /// Прочитать `Scripts/Logic/logic_sounds.txt` через оверлеи ассетов. # Errors: [`crate::data::tables::LogicError`]: файл не читается или не парсится. Уровень без таблицы молчит во всех пяти точках; сцена деградирует диагностикой, как у остальных таблиц.
     pub fn load(
         assets: &crate::data::Assets,
-    ) -> Result<LogicSounds, crate::logic::tables::LogicError> {
-        Ok(Self::parse(&crate::logic::tables::load_logic_table(
+    ) -> Result<LogicSounds, crate::data::tables::LogicError> {
+        Ok(Self::parse(&crate::data::tables::load_logic_table(
             assets,
             "logic_sounds",
         )?))

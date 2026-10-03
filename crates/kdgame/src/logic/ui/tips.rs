@@ -7,9 +7,9 @@
 //! `OptionsScreen::TipOfTheDay` (`sub_480E70`, не прочитан), поэтому селектора «совета дня» здесь нет.
 //! `crates/startup/src/tips.rs` читает другой файл (`locale/tips.txt` из ресурсов `StartUp.exe`).
 
+use crate::data::table::{split_records, TableError};
+use crate::data::tables::LogicError;
 use crate::data::Assets;
-use crate::logic::table::{split_records, TableError};
-use crate::logic::tables::LogicError;
 
 /// Logical path, spelled as the image spells it.
 pub const TIPS_PATH: &str = "Scripts/interface/Tips.txt";
@@ -75,7 +75,7 @@ impl Tips {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logic::table::encode_cp1251;
+    use crate::data::table::encode_cp1251;
 
     #[test]
     fn one_record_is_one_whole_tip() {

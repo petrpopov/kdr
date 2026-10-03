@@ -173,7 +173,7 @@ pub fn finder_ok(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logic::table::Table;
+    use crate::data::table::Table;
 
     /// Живые строки `item_sets.txt`: столбцы ровно в том виде, как их поставляет игра.
     const SETS: &str = "\

@@ -309,7 +309,7 @@ mod tests {
             eprintln!("skip: шипнутый str_res.txt не читается из пака");
             return;
         };
-        let table = crate::logic::str_res::StringTable::parse("str_res.txt", &bytes)
+        let table = crate::data::str_res::StringTable::parse("str_res.txt", &bytes)
             .expect("шипнутый str_res.txt должен разбираться");
         assert_eq!(table.get("vmi_pub_logo"), "Paradise Team Лого");
         assert_eq!(table.get("vmi_episode1"), "Эпизод 1");

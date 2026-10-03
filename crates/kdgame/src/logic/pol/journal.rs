@@ -47,7 +47,7 @@
 //! * **Не разрешает ключи локали.** `[ДИЗ]` `sub_630A00` (добавление в `PoL::JournalAct`) дважды
 //!   зовёт `sub_6300E0` (`0x630a31`, `0x630a47`) = `sub_5C6100()` → `sub_5C5A20(out, key)` и лишь
 //!   потом кладёт `key`, `header_text`, `entry_text` в `sub_5CB7C0` (`0x630a4f`–`0x630a60`): текст
-//!   уже разрешён АКТОМ ([`super::super::locale::Locale::string`] — этот поиск `sub_5C5A20`).
+//!   уже разрешён АКТОМ ([`crate::data::locale::Locale::string`] — этот поиск `sub_5C5A20`).
 //! * **Не рисует** (`JournalScreen`/`JF_DiarySheet` — отдельный блок).
 //! * **Не сигналит.** `Add` кончается `sub_50F660(&dword_70FB88, …)` + `sub_57CBF0()` —
 //!   нотификацией «дневник менялся», подписчиков которой не читали; выдумать слушателя — способ
@@ -61,13 +61,13 @@
 //! попадают в [`super::act::LeafAct`] (лог + завершение), а `apply_new_effects`
 //! ([`super::runtime::PolRuntime`]) превращает лог в эффект: `apply_journal_verb` читает
 //! [`super::ast::ActVerbKind::AddRec`]/`EraseRec`/`AddNews` из `args`, разрешает два ключа через
-//! [`super::super::locale::Locale::string`] и зовёт [`QuestLog::add_rec`]. Вход в `h_house`
+//! [`crate::data::locale::Locale::string`] и зовёт [`QuestLog::add_rec`]. Вход в `h_house`
 //! запускает `strigger start_game` из `__sys.act` с тремя `addrec(...)`; лог загрузки печатает `kdr
 //! pol: journal + one_manual_q -- РУКОВОДСТВО/СОВЕТЫ по игре`. Сериализация (слот 3, `sub_52D560`:
 //! `last_id`, счётчик, `{id, parent, string, flag}`) — в [`super::saves`].
 
-use super::super::locale2::Locale2;
-use super::super::table::{Row, Table};
+use crate::data::locale2::Locale2;
+use crate::data::table::{Row, Table};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -350,7 +350,7 @@ impl QuestLog {
 }
 
 /// Таблица `Scripts/Logic/`, которую читает `add_news`; грузится через
-/// [`super::super::tables::load_logic_table`].
+/// [`crate::data::tables::load_logic_table`].
 pub const NEWS_TABLE: &str = "news";
 
 /// Колонки, которые `sub_52EDA0` привязывает ПО ИМЕНИ, бросая `CasusImprovisus`, если нет.
@@ -595,7 +595,7 @@ pub fn key_hash(key: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logic::table::encode_cp1251;
+    use crate::data::table::encode_cp1251;
 
     fn news_table() -> Table {
         Table::parse(

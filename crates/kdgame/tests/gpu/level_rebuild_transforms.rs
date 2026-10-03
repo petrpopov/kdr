@@ -13,12 +13,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::movement::walking_speed;
 use kdgame::logic::path::PassField;
 use kdgame::logic::spawn::Section;
 use kdgame::model::species::Action;
-use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

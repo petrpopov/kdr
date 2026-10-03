@@ -1,6 +1,6 @@
+use kdgame::data::Assets;
 use kdgame::level::assets::AssetError;
 use kdgame::level::assets::LevelAssets;
-use kdgame::shell::Assets;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

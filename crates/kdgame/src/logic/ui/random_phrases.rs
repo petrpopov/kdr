@@ -3,7 +3,7 @@
 //!
 //! # Что это на самом деле
 //!
-//! Это **не** второй словарь реплик: тексты и озвучка лежат в `locale.txt` ([`crate::logic::locale`]),
+//! Это **не** второй словарь реплик: тексты и озвучка лежат в `locale.txt` ([`crate::data::locale`]),
 //! здесь только соответствие «кто → какие ключи локали ему позволены, и в каких эпизодах». `[ДАН]`
 //! три колонки, 150 строк данных:
 //!
@@ -35,9 +35,9 @@
 //! берёт «каждую фразу в каждый названный эпизод» и помечает `[ВЫВ]`; тело `sub_5CD4C0`
 //! дизассемблером не читалось. Разницы нет: `rand() % 1 == 0`, выбор детерминирован.
 
+use crate::data::table::{Table, TableError};
+use crate::data::tables::LogicError;
 use crate::data::Assets;
-use crate::logic::table::{Table, TableError};
-use crate::logic::tables::LogicError;
 use std::collections::BTreeMap;
 
 /// Логический путь, как его пишет `sub_5CD4C0`.

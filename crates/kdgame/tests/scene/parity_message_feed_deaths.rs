@@ -12,10 +12,10 @@
 use crate::common::game_dir;
 use std::rc::Rc;
 
+use kdgame::data::str_res::{format1, StringTable};
+use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
-use kdgame::logic::str_res::{format1, StringTable};
-use kdgame::shell::Assets;
 
 /// Чистый `h_house`: настоящий уровень, вступительные акты не играют — тот же приём,
 /// что у `parity_levelup.rs`.

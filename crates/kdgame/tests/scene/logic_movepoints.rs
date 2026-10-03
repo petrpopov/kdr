@@ -5,6 +5,7 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hold;
@@ -19,7 +20,6 @@ use kdgame::logic::unit_inv;
 use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance as SpeciesStance, WeaponClass};
-use kdgame::shell::Assets;
 use std::collections::BTreeMap;
 
 fn assets() -> Option<Assets> {

@@ -8,20 +8,21 @@
 //! overrides, silent skip when the corpus is not mounted.
 
 use crate::common::{game_dir, maps_dir};
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
-use kdgame::level::scene::{GameScene, PopulationPlacement};
+use kdgame::level::scene::GameScene;
 use kdgame::logic::hold;
 use kdgame::logic::movement::walking_speed;
 use kdgame::logic::movepoints::{self, Gait, Stance, StanceRefusal};
 use kdgame::logic::path::PassField;
 use kdgame::logic::people::PeopleTables;
+use kdgame::logic::placement::PopulationPlacement;
 use kdgame::logic::spawn::Section;
 use kdgame::logic::unit_inv::{self, UnitInv};
 use kdgame::model::pose::{Clip, DEFAULT_ANISPEED};
 use kdgame::model::skel::Skel;
 use kdgame::model::skin_mesh::clip_logical_path;
 use kdgame::model::species::{Action, Species, Stance as SpeciesStance, WeaponClass};
-use kdgame::shell::Assets;
 use std::rc::Rc;
 use std::time::Duration;
 

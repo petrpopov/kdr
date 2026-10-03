@@ -1,6 +1,7 @@
 //! Интерфейс: раскладка инвентаря, земли и торговли. Сама раскладка живёт на [`InventoryUi`]/[`TradeUi`]; здесь — тонкие методы сцены, подставляющие им тело, землю и таблицы.
 
 use crate::level::scene::*;
+use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
     /// См. [`InventoryUi::ensure_slot_table`]; диагностику отказа кладёт в ленту здесь.

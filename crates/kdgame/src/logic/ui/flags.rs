@@ -7,9 +7,9 @@
 //!
 //! Образ обращается к файлу литералом `scripts/interface/Flags.txt`. Экран, который его показывает, — `FlagDescScreen` / карта эпизода, ни одного из которых у порта нет, поэтому читатель объявлен в `crates/kdgame/oracle/UNWIRED_WAIVERS.md`.
 
+use crate::data::table::{Table, TableError};
+use crate::data::tables::LogicError;
 use crate::data::Assets;
-use crate::logic::table::{Table, TableError};
-use crate::logic::tables::LogicError;
 
 /// Логический путь, как пишет образ.
 pub const FLAGS_PATH: &str = "Scripts/interface/Flags.txt";
@@ -42,7 +42,7 @@ impl Flags {
     /// Прочитать таблицу.
     ///
     /// # Errors
-    /// Всё, что отвергает [`Table::parse`], плюс [`crate::logic::table::TableErrorKind::NotANumber`], когда `xy` не пара целых `left,top`.
+    /// Всё, что отвергает [`Table::parse`], плюс [`crate::data::table::TableErrorKind::NotANumber`], когда `xy` не пара целых `left,top`.
     pub fn parse(name: &str, bytes: &[u8]) -> Result<Flags, TableError> {
         let table = Table::parse(name, bytes)?;
         let mut flags = Vec::with_capacity(table.len());
@@ -51,7 +51,7 @@ impl Flags {
             let (x, y) = parse_xy(raw).ok_or_else(|| TableError {
                 table: name.to_owned(),
                 record: Some(row.number()),
-                kind: crate::logic::table::TableErrorKind::NotANumber {
+                kind: crate::data::table::TableErrorKind::NotANumber {
                     column: "xy".to_owned(),
                     value: raw.to_owned(),
                 },
@@ -113,7 +113,7 @@ fn parse_xy(raw: &str) -> Option<(i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logic::table::encode_cp1251;
+    use crate::data::table::encode_cp1251;
 
     const HEADER: &str = "level\tcolor\txy\thint\timage\tdescription\r\n";
 
@@ -172,7 +172,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             error.kind,
-            crate::logic::table::TableErrorKind::NotANumber {
+            crate::data::table::TableErrorKind::NotANumber {
                 column: "xy".to_owned(),
                 value: "nope".to_owned()
             }

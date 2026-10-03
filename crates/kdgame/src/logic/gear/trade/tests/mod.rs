@@ -1,6 +1,6 @@
 use super::*;
+use crate::data::table::encode_cp1251;
 use crate::logic::items::{AmmoInfo, DamageType, ItemCommon, WeaponInfo};
-use crate::logic::table::encode_cp1251;
 
 fn table(text: &str) -> TraderTable {
     TraderTable::parse("traders.txt", &encode_cp1251(text), &Locale2::default()).expect("parse")

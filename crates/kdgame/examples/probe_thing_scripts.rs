@@ -5,12 +5,12 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use kdgame::level::document::LevelDocument;
+use kdgame::data::level::document::LevelDocument;
+use kdgame::data::table::Table;
+use kdgame::data::tables::load_logic_table;
+use kdgame::data::Assets;
 use kdgame::logic::params::{DatabaseSpec, StorageSpec};
-use kdgame::logic::table::Table;
-use kdgame::logic::tables::load_logic_table;
 use kdgame::logic::things::ThingScript;
-use kdgame::shell::Assets;
 
 fn names(table: &Table) -> BTreeSet<String> {
     table

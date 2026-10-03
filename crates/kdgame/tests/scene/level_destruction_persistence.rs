@@ -9,12 +9,12 @@
 
 use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
 use kdgame::logic::doors::{Doors, OPEN_COST, SHUT_COST};
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld;
 use kdgame::logic::saves::SaveData;
-use kdgame::shell::Assets;
 use std::rc::Rc;
 
 fn assets() -> Option<Rc<Assets>> {

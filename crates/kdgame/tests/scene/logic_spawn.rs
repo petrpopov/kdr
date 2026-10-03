@@ -6,12 +6,12 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
+use kdgame::data::tables::load_logic_table;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::item_sets::ItemSets;
 use kdgame::logic::spawn::{load_spawn_table, AiTable, ItemCell, Section, SpawnEntry};
-use kdgame::logic::tables::load_logic_table;
-use kdgame::shell::Assets;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// 31 per-level tables ship — `suburbia_night` has a `.mllev` but no `Spawn/<name>.txt`, matching
@@ -276,7 +276,7 @@ fn every_traders_section_name_is_a_trader_column_of_traders_txt() {
     // доктест `parse_transposed` в `logic::table`), НЕ `columns()[1..]` (это 165 ИМЁН свойств — от
     // `sys_name` до последнего торгуемого предмета: 164 записи, не 15 — отсюда соблазнительное, но
     // неверное чтение).
-    let traders = kdgame::logic::table::Table::parse_transposed(
+    let traders = kdgame::data::table::Table::parse_transposed(
         "traders.txt",
         &std::fs::read(assets.asset("Scripts/Logic/traders.txt")).expect("read traders.txt"),
     )

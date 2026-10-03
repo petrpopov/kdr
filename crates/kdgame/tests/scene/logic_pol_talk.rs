@@ -7,11 +7,11 @@
 //! (`sub_5C2060`), прилавок не открывается.
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::spawn::Section;
-use kdgame::shell::Assets;
 use std::rc::Rc;
 use std::time::Duration;
 

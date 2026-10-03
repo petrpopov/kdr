@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use glam::{Mat4, Vec3, Vec4};
+use kdgame::data::vfs::Assets;
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::scene::GameScene;
-use kdgame::shell::assets::Assets;
 
 /// Möller–Trumbore, двусторонний (умолчание устройства в движке — `D3DCULL_NONE`, и выбор не должен промахнуться мимо поверхности лишь потому, что мы смотрим на её изнанку).
 fn ray_triangle(origin: Vec3, dir: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {

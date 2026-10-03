@@ -70,7 +70,7 @@ impl GameScene {
 
     /// Разобранные записи источников звука карты, в порядке архива.
     #[must_use]
-    pub fn sound_placements(&self) -> &[crate::level::document::SoundPlacement] {
+    pub fn sound_placements(&self) -> &[crate::data::level::document::SoundPlacement] {
         &self.audio.sound_placements
     }
 }

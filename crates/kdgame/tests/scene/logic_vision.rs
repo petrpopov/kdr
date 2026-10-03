@@ -5,6 +5,7 @@
 //! unavailable, same shared-`Occupancy` two-pass population shape).
 
 use crate::common::game_dir;
+use kdgame::data::Assets;
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::facing;
@@ -15,7 +16,6 @@ use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, Section};
 use kdgame::logic::spawn_runtime::{populate_into, Occupancy, PlacedCharacter};
 use kdgame::logic::vision::{self, Spectator};
-use kdgame::shell::Assets;
 use std::rc::Rc;
 use std::time::Instant;
 

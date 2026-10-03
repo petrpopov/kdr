@@ -1,9 +1,9 @@
 use kdgame::core::boot::{BootPlan, GameRoute, Route};
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::assets::AssetError;
 use kdgame::level::scene::{DebugOptions, GameLoadError, GameScene, LevelSource, LoadRequest};
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{SceneCtx, SceneNode, UiElementState, UiEvent, UiMouseButton};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};

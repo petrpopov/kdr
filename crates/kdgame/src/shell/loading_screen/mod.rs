@@ -27,6 +27,8 @@
 //! презентуют).
 
 use crate::core::config::SystemConfig;
+use crate::data::str_res::{format1, StringTable};
+use crate::data::Assets;
 use crate::level::load_progress::{
     fill_width, logic_position, LoadProgressError, LoadProgressRanges, LoadStage, LogicStage,
     ProgressRect,
@@ -35,10 +37,8 @@ use crate::level::scene::{
     DebugOptions, GameScene, LevelSource, LoadProgressSink, LoadRequest, ProgressTick,
 };
 use crate::logic::levels::LevelTable;
-use crate::logic::str_res::{format1, StringTable};
 use crate::model::font::Font;
 use crate::model::text::{layout_paragraph, HAlign, Paragraph, VAlign};
-use crate::shell::Assets;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{Presenter, Scene, SceneCmd, SceneCtx, SceneNode};
 use std::any::Any;
@@ -250,7 +250,7 @@ impl LoadingScreen {
         self.set_progress(logic_position(local));
     }
 
-    /// Строка статуса фазы: `str_res[ключ]` с именем уровня. Форматирование — обычный `sprintf` с одним `%s` (`sub_40F1D0`, IAT `[0x6811E8]`); у порта [`crate::logic::str_res::format1`] играет обе роли и на шаблоне без конверсии возвращает его как есть, как `vsprintf`.
+    /// Строка статуса фазы: `str_res[ключ]` с именем уровня. Форматирование — обычный `sprintf` с одним `%s` (`sub_40F1D0`, IAT `[0x6811E8]`); у порта [`crate::data::str_res::format1`] играет обе роли и на шаблоне без конверсии возвращает его как есть, как `vsprintf`.
     #[must_use]
     pub fn status_for(&self, stage: LoadStage) -> String {
         format1(self.strings.get(stage.str_res_key()), &self.level_name)
