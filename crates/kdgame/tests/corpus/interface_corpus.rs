@@ -10,6 +10,7 @@
 
 use crate::common::game_dir;
 use kdgame::level::assets::LevelAssets;
+use kdgame::level::ui_overlays::HiddenMovementDraw;
 use kdgame::logic::interface::{Body, InterfaceError, Link, Screen, Table, WidgetKind};
 use kdgame::logic::str_res::StringTable;
 use std::collections::{BTreeMap, BTreeSet};

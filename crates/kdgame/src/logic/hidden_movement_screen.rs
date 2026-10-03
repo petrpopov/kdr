@@ -51,7 +51,6 @@
 
 use super::interface::{Body, Region, Screen};
 use super::screens::{apply_anchors, set_static_state, GameScreenState, Screens};
-use crate::level::ui::{intersect, screen_assets, Rect, ScreenAssets, UiBuilder};
 
 /// Строка фона `Scripts/interface/HiddenMovementScreen.txt`: `static`, `0,0,640,480`, `link=center`, тринадцать колонок `static_image`.
 pub const BACKGROUND: &str = "background";
@@ -229,9 +228,27 @@ impl HiddenMovementScreen {
         }
     }
 
+    /// Лист экрана (фон без полосы): им кормят загрузчик картинок и отрисовку.
+    #[must_use]
+    pub fn sheet(&self) -> &Screen {
+        &self.screen
+    }
+
+    /// Картинка полосы, если лист её несёт.
+    #[must_use]
+    pub fn bar_image(&self) -> Option<&str> {
+        self.bar_image.as_deref()
+    }
+
+    /// Бокс полосы на листе `(left, top, right, bottom)` до обрезки по доле ([`Self::bar_clip`]).
+    #[must_use]
+    pub fn bar_bounds(&self) -> (i32, i32, i32, i32) {
+        self.bar.bounds()
+    }
+
     /// Где сейчас стоит `background`, на чём висят и полоса, и её обёртка.
     #[must_use]
-    fn background_origin(&self) -> (i32, i32) {
+    pub fn background_origin(&self) -> (i32, i32) {
         let (origin_x, origin_y) = self.screen.origin();
         match self.screen.widget(BACKGROUND) {
             Some(widget) => {
@@ -240,38 +257,6 @@ impl HiddenMovementScreen {
             }
             None => (origin_x, origin_y),
         }
-    }
-
-    /// Все картинки экрана для загрузчика: тринадцать колонок фона и полоса.
-    #[must_use]
-    pub fn assets(&self) -> ScreenAssets {
-        let mut assets = screen_assets(&self.screen);
-        if let Some(image) = self.bar_image.as_deref() {
-            assets.pictures.insert(image.to_owned());
-        }
-        assets
-    }
-
-    /// ≙ слот 15 (`sub_474CC0`, `0x474CC0`) без `Clear`, который вызов УСТРОЙСТВА и принадлежит рендереру ([`crate::level::gpu::GpuLevel::set_curtain`]).
-    /// `bar_only` — `byte_70D3CA`, переключатель консольной команды `hm`: при нём фон и `Clear` пропускаются, поверх живого мира рисуется только полоса. Полоса рисуется на ОБЕИХ дорожках: оригинал проваливается в `.only_bar`.
-    pub fn draw(&self, builder: &mut UiBuilder<'_>, clip: Rect, bar_only: bool) {
-        if !self.visible {
-            return;
-        }
-        if !bar_only {
-            builder.screen(&self.screen, clip);
-        }
-        let Some(image) = self.bar_image.as_deref() else {
-            return;
-        };
-        let (offset_x, offset_y) = self.background_origin();
-        let (cl, ct, cr, cb) = self.clip.bounds();
-        let wrapper = intersect(
-            clip,
-            [cl + offset_x, ct + offset_y, cr + offset_x, cb + offset_y],
-        );
-        let (bar_x, bar_y, _, _) = self.bar.bounds();
-        builder.picture(image, bar_x + offset_x, bar_y + offset_y, wrapper);
     }
 }
 
@@ -497,16 +482,6 @@ impl FormMgr {
         self.curtain_up(screens) && !self.bar_only
     }
 
-    /// ≙ слот 15 (`sub_474CC0`), когда её `Clear` поднят в рендерер.
-    pub fn draw(&self, screens: Screens, builder: &mut UiBuilder<'_>, clip: Rect) {
-        if !self.curtain_up(screens) {
-            return;
-        }
-        if let Some(screen) = self.screen.as_ref() {
-            screen.draw(builder, clip, self.bar_only);
-        }
-    }
-
     /// Привязать занавес к текущему видеорежиму ([`HiddenMovementScreen::layout`]).
     pub fn layout(&mut self, width: i32, height: i32) {
         if let Some(screen) = self.screen.as_mut() {
@@ -518,7 +493,6 @@ impl FormMgr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::level::ui::{UiResources, PLAIN};
     use crate::logic::interface::Screen;
 
     /// Поставляемый лист в миниатюре: те же две строки, регионы, `link` и фон из шести картинок, чтобы `half` был 3 и половины различались по имени.
@@ -618,89 +592,6 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
             HiddenMovementScreen::new(Screen::parse("H.txt", sheet.as_bytes()).expect("parse"));
         assert_eq!(screen.half(), 0);
         assert_eq!(screen.pick_backdrop(true), None);
-    }
-
-    #[test]
-    fn the_bar_travels_with_the_centred_backdrop() {
-        let mut screen = curtain();
-        screen.layout(1280, 720);
-        // `link=center`: (1280 - 640) / 2, (720 - 480) / 2.
-        assert_eq!(
-            screen
-                .screen
-                .widget(BACKGROUND)
-                .expect("bg")
-                .region
-                .bounds(),
-            (320, 120, 960, 600)
-        );
-        let resources = UiResources::new();
-        let mut builder = UiBuilder::new(&resources);
-        screen.draw(&mut builder, [0, 0, 1280, 720], false);
-        // Ничего не загружено и не нарисовано, но обе картинки были ЗАПРОШЕНЫ в местах, куда их ставит вложение.
-        assert_eq!(builder.missing(), ["bar.tga", "c0.tga"]);
-    }
-
-    #[test]
-    fn the_curtain_draws_the_backdrop_then_the_bar_clipped_to_the_fraction() {
-        let mut screen = curtain();
-        screen.layout(1280, 720);
-        screen.set_progress(0.5);
-        let mut resources = UiResources::new();
-        resources.insert_picture("c0.tga", picture(640, 480));
-        resources.insert_picture("bar.tga", picture(453, 15));
-        let mut builder = UiBuilder::new(&resources);
-        screen.draw(&mut builder, [0, 0, 1280, 720], false);
-        let frame = builder.finish();
-        assert_eq!(frame.counts(), (2, 0));
-        // Фон по центру.
-        assert_eq!(frame.quads[0].dst, [320, 120, 960, 600]);
-        assert_eq!(frame.quads[0].color, PLAIN);
-        // Полоса: на 320+172, 120+437, ОБРЕЗАНА до trunc(453 * 0.5) = 226 пикселей ширины...
-        assert_eq!(frame.quads[1].dst, [492, 557, 492 + 226, 572]);
-        // ...и источник двигается вместе с обрезкой: картинка не сжата в обрубок.
-        assert_eq!(frame.quads[1].src, [0, 0, 226, 15]);
-
-        // Пустая полоса не рисует квада вовсе: обёртка — пустой прямоугольник.
-        screen.set_progress(0.0);
-        let mut builder = UiBuilder::new(&resources);
-        screen.draw(&mut builder, [0, 0, 1280, 720], false);
-        assert_eq!(builder.finish().counts(), (1, 0));
-    }
-
-    #[test]
-    fn an_invisible_curtain_draws_nothing_and_bar_only_skips_the_backdrop() {
-        let mut screen = curtain();
-        screen.layout(1280, 720);
-        screen.set_progress(1.0);
-        let mut resources = UiResources::new();
-        resources.insert_picture("c0.tga", picture(640, 480));
-        resources.insert_picture("bar.tga", picture(453, 15));
-
-        let mut builder = UiBuilder::new(&resources);
-        screen.draw(&mut builder, [0, 0, 1280, 720], true);
-        assert_eq!(
-            builder.finish().counts(),
-            (1, 0),
-            "`hm 0` leaves the world visible and draws the bar alone"
-        );
-
-        screen.set_visible(false);
-        let mut builder = UiBuilder::new(&resources);
-        screen.draw(&mut builder, [0, 0, 1280, 720], false);
-        assert!(
-            builder.finish().is_empty(),
-            "slot 15 returns before anything is drawn when the +20 byte is clear"
-        );
-    }
-
-    fn picture(width: u32, height: u32) -> crate::level::assets::DecodedTexture {
-        crate::level::assets::DecodedTexture::new(
-            width,
-            height,
-            vec![0x80; (width * height * 4) as usize],
-        )
-        .expect("texture")
     }
 
     fn manager() -> (FormMgr, Screens) {

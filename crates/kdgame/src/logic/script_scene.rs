@@ -54,7 +54,6 @@
 
 use super::interface::{Region, Screen, BASE_HEIGHT, BASE_WIDTH};
 use super::screens::{set_visible, GameScreenState, Screens};
-use crate::level::ui::{Rect, UiBuilder};
 
 /// `[ДИЗ]` `0x68775C` = `9A 99 19 3E` = `0.15f`: множитель, который `sub_474E50` применяет к высоте
 /// РОДИТЕЛЯ (`mulss xmm0, dword ptr [0x68775c]` на `0x474F0B` после `cvtdq2ps` от `y2 - y1`).
@@ -183,19 +182,6 @@ impl ScriptSceneScreen {
     #[must_use]
     pub fn is_visible(&self) -> bool {
         self.visible
-    }
-
-    /// ≙ `Dialog::render` (слот 15, `sub_4BB4A0`) над двумя детьми: каждая `Curtain` — обычный
-    /// `Widget`, поверхность которого `sub_474BF0` залил нулём, так что в кадр попадают два
-    /// непрозрачных чёрных прямоугольника и больше ничего.
-    pub fn draw(&self, builder: &mut UiBuilder<'_>, clip: Rect) {
-        if !self.visible {
-            return;
-        }
-        for region in [&self.top, &self.bottom] {
-            let (left, top, right, bottom) = region.bounds();
-            builder.fill(CURTAIN_COLOR, [left, top, right, bottom], clip);
-        }
     }
 }
 
@@ -432,19 +418,11 @@ impl ScriptSceneMode {
             screen.layout(width, height);
         }
     }
-
-    /// Две чёрные планки, если сцена идёт.
-    pub fn draw(&self, builder: &mut UiBuilder<'_>, clip: Rect) {
-        if let Some(screen) = self.screen.as_ref() {
-            screen.draw(builder, clip);
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::level::ui::{UiBuilder, UiResources};
     use crate::logic::interface::Screen;
 
     /// Лист HUD в миниатюре: три обычные строки и один ребёнок, который сцена обязана пощадить.
@@ -491,30 +469,6 @@ DialogScreen\twidget\t0,0,640,200\r\n";
                 "height {height}"
             );
         }
-    }
-
-    #[test]
-    fn the_curtains_draw_two_opaque_black_bars_and_nothing_else() {
-        let screen = ScriptSceneScreen::new(800, 600);
-        let resources = UiResources::new();
-        let mut builder = UiBuilder::new(&resources);
-        screen.draw(&mut builder, [0, 0, 800, 600]);
-        let frame = builder.finish();
-        assert_eq!(frame.counts(), (2, 0));
-        assert_eq!(frame.quads[0].dst, [0, 0, 800, 90]);
-        assert_eq!(frame.quads[1].dst, [0, 510, 800, 600]);
-        for quad in &frame.quads {
-            assert_eq!(quad.color, CURTAIN_COLOR);
-        }
-        // Одна общая текстура: у заливки картинки нет.
-        assert_eq!(frame.textures.len(), 1);
-
-        // ...а невидимый экран не рисует ничего, как слот 15 возвращается по байту `+20`.
-        let mut screen = screen;
-        screen.set_visible(false);
-        let mut builder = UiBuilder::new(&resources);
-        screen.draw(&mut builder, [0, 0, 800, 600]);
-        assert!(builder.finish().is_empty());
     }
 
     #[test]
