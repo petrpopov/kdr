@@ -3,6 +3,7 @@
 use super::*;
 
 impl ShaderFile {
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn parse(source: &str) -> Result<Self, ShaderError> {
         Self::parse_bytes(source.as_bytes())
     }
@@ -20,6 +21,7 @@ impl ShaderFile {
     }
 
     /// Возвращает каждое определение с этим именем без учёта регистра ASCII, в порядке источника. Дубликаты определений становятся явными, а не затираются при разборе.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn definitions_named<'a>(
         &'a self,
         name: &'a str,
@@ -30,6 +32,7 @@ impl ShaderFile {
     }
 
     /// Строит нормализованный поиск первого определения в порядке источника для каждого имени. Исходный вектор [`Self::definitions`] по-прежнему хранит дубликаты.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn first_definitions_by_normalized_name(&self) -> BTreeMap<String, &ShaderDef> {
         let mut result = BTreeMap::new();
         for definition in &self.definitions {

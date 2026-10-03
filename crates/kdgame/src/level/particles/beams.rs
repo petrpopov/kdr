@@ -111,6 +111,7 @@ impl FlyCylinderSystem {
 
     /// Счёт эмиттеров `(int)(density·MaxPartNum + 5)` — шов тестов.
     #[must_use]
+    #[cfg(test)]
     pub fn emitter_count(&self) -> usize {
         self.emitters.len()
     }
@@ -255,6 +256,7 @@ impl LightningSystem {
 
     /// Всего точек ветвей `BranchNum·счёт` (ctor +18) — шов тестов.
     #[must_use]
+    #[cfg(test)]
     pub fn point_count(&self) -> usize {
         self.branches * self.segments
     }
@@ -634,18 +636,21 @@ impl ModelTracerSystem {
 
     /// Пара (скелет, скин) — шов для будущей врезки меша.
     #[must_use]
+    #[cfg(test)]
     pub fn model(&self) -> (&str, &str) {
         (&self.skeleton, &self.skin)
     }
 
     /// Полёт `dist/VelFactor` — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x26/0x27: `dist/VelFactor + eps`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
         self.flight_time
     }
 
     /// Позиция модели в момент t (слоты 1): линейно (38) или по дуге (39).
     #[must_use]
+    #[cfg(test)]
     pub fn head_at(&self, now: f32) -> [f32; 3] {
         let elapsed = self.started_at.map_or(0.0, |start| now - start);
         [
@@ -752,6 +757,7 @@ impl MarkSystem {
 
     /// Кадр БЕЗ жребия — первый из списка: случай `frame_material(cell, None)` и одно-кадровой ячейки.
     #[must_use]
+    #[cfg(test)]
     pub fn primary_material(material_cell: &str) -> &str {
         Self::frames(material_cell).into_iter().next().unwrap_or("")
     }

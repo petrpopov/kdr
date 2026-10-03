@@ -157,33 +157,21 @@ impl LevelSounds {
 
     /// Сколько источников несёт карта.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.sources.len()
     }
 
-    /// Есть ли у карты источники звука.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.sources.is_empty()
-    }
-
-    /// Сколько зацикленных голосов реально заведено; без звуковой системы ноль (у оригинала там тоже нет голоса).
-    #[must_use]
-    pub fn live_cycled(&self) -> usize {
-        self.sources
-            .iter()
-            .filter(|source| source.voice.is_some())
-            .count()
-    }
-
     /// Сколько раз что-либо запускалось с активации, включая зацикленные.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn started(&self) -> usize {
         self.started
     }
 
     /// Последние [`LOG_LIMIT`] запусков: `(пресет, путь образца)`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn log(&self) -> &[(String, String)] {
         &self.log
     }

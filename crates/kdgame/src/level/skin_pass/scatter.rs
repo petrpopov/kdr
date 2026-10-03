@@ -120,6 +120,7 @@ impl SkinPass {
 
     /// Диагностический шов: `(моделей в кадре, видов построено)` — офлайн-прогон проверяет им, что дроп дошёл до рисованного списка, а не только до реестра.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn scattered_item_stats(&self) -> (usize, usize) {
         (self.scatter_items.len(), self.scatter_kinds.len())
     }

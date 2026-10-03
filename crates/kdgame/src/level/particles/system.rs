@@ -131,6 +131,7 @@ impl ParticleSystem {
 
     /// Концы ДВУХТОЧЕЧНОЙ системы, если класс строится по паре, — тестовый шов «куда направлен трассер». Из боевых классов пара есть только у `LineEffect` (id 1); остальные отвечают `None`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn two_point_ends(&self) -> Option<([f32; 3], [f32; 3])> {
         match self {
             Self::Line(system) => Some((system.from, system.to)),
@@ -238,13 +239,6 @@ impl ParticleSystem {
             Self::PlasmaBeam(system) => system.is_exhausted(now),
             Self::ModelTracer(system) => system.is_exhausted(now),
             _ => false,
-        }
-    }
-
-    /// Переносит кольцо выбора в новый центр; остальные классы это игнорируют, потому что к ходящему телу привязано только оно.
-    pub fn set_origin(&mut self, origin: [f32; 3]) {
-        if let Self::Selection(system) = self {
-            system.set_origin(origin);
         }
     }
 

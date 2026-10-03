@@ -60,6 +60,10 @@ pub use self::geometry::*;
 pub use self::level::*;
 pub use self::materials::*;
 use self::pipelines::*;
+#[cfg_attr(
+    not(feature = "internals"),
+    expect(unused_imports, reason = "публичный путь для тестов и harness")
+)]
 pub use self::render::*;
 use self::resources::*;
 pub use self::state::*;

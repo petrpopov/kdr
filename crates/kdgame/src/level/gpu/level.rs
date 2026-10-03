@@ -129,6 +129,7 @@ impl GpuLevel {
     /// `gamma` — `system.video.gamma`, уже зажатая в `[GAMMA_MIN, GAMMA_MAX]` (`VideoConfig::gamma`): показатель тон-кривой present/blit (recon `LIGHTING-AND-GAMMA.md` Q2, формула в `present_blit.wgsl`).
     /// Ореолы, вошедшие в последний кадр, и число треугольников их теста окклюзии; `None` без ореолов.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn halo_stats(&self) -> Option<(usize, usize)> {
         self.halo_pass
             .as_ref()
@@ -137,6 +138,7 @@ impl GpuLevel {
 
     /// Системы частиц уровня и спрайты, выданные в последний кадр; `None` без частиц.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn particle_stats(&self) -> Option<(usize, usize)> {
         self.particle_pass
             .as_ref()
@@ -145,6 +147,7 @@ impl GpuLevel {
 
     /// Сколько спрайтов СОБЫТИЙНЫХ эффектов попало в последний кадр — по нему проверяется, что выстрел или взрыв дошли до экрана (гейт на логике менеджера зелёный и когда рендер её не читает). `None` — прохода событийных эффектов нет.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn event_effect_stats(&self) -> Option<usize> {
         self.event_particle_pass
             .as_ref()
@@ -169,6 +172,7 @@ impl GpuLevel {
 
     /// Размер населения и суммарные число вершин и индексов по всем кускам (для сводок и тестов, как [`Self::halo_stats`]/[`Self::particle_stats`]); `None`, если тел нет. Почему индексы отдельно от вершин — [`SkinPass::stats`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_stats(&self) -> Option<(usize, usize, usize)> {
         self.character_pass.as_ref().map(SkinPass::stats)
     }
@@ -190,12 +194,14 @@ impl GpuLevel {
 
     /// Где НАРИСОВАННОЕ тело `index` стоит сейчас ([`SkinPass::character_position`]) — чтобы не вернулось расхождение «логическое место против нарисованного»: пересборка строит инстансы из слепка загрузки, сцена обязана заново сообщить живые места (`GameScene::all_body_transforms`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_position(&self, index: usize) -> Option<glam::Vec3> {
         self.character_pass.as_ref()?.character_position(index)
     }
 
     /// Сколько персонажей с нарисованной тенью (всё население — `ShadowPass` никого не гасит); `None` без прохода теней.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn shadow_stats(&self) -> Option<usize> {
         self.shadow_pass.as_ref().map(ShadowPass::len)
     }
@@ -212,12 +218,14 @@ impl GpuLevel {
 
     /// Просил ли последний [`Self::set_curtain`] чёрный кадр (шов тестов).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn curtain(&self) -> bool {
         self.pending_curtain
     }
 
     /// Сколько квадов глифов нарисовал последний [`Self::render`] — тест убеждается, что текст дошёл до GPU, а не потерян из-за шрифта.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn text_glyphs_drawn(&self) -> usize {
         self.ui_pass
             .as_ref()
@@ -226,6 +234,7 @@ impl GpuLevel {
 
     /// Сколько КАРТИНОЧНЫХ квадов (виджетная половина того же счётчика).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn ui_pictures_drawn(&self) -> usize {
         self.ui_pass
             .as_ref()
@@ -234,6 +243,7 @@ impl GpuLevel {
 
     /// Оба вместе.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn ui_quads_drawn(&self) -> usize {
         self.ui_pass
             .as_ref()
@@ -242,6 +252,7 @@ impl GpuLevel {
 
     /// Сколько различных интерфейсных текстур в кэше оверлея.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn ui_textures_cached(&self) -> usize {
         self.ui_pass
             .as_ref()
@@ -291,19 +302,15 @@ impl GpuLevel {
 
     /// Шов: сколько моделей лежащих предметов и видов вошло в ПОСЛЕДНИЙ кадр; `None` — кадра ещё не было.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn scattered_item_stats(&self) -> Option<(usize, usize)> {
         self.character_pass
             .as_ref()
             .map(|characters| characters.scattered_item_stats())
     }
 
-    /// Шов: какая матрица сейчас ОВЕРРАЙЖЕНА у дроу `draw_index` — применённая прошлым `render`, не поставленная в очередь.
-    #[must_use]
-    pub fn draw_model_override(&self, draw_index: usize) -> Option<&[f32; 16]> {
-        self.draw_model_overrides.get(&draw_index)
-    }
-
     /// Запрос телу `index` переключиться на `action` сейчас (`SkinPass::set_character_action`: внешнее переключение `sub_448B40`); применяет следующий [`Self::render`], GPU не трогается; `index` как у [`Self::set_character_transform_override`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn set_character_action_override(&mut self, index: usize, action: Action) {
         self.pending_character_action_overrides
             .push((index, action));
@@ -334,12 +341,14 @@ impl GpuLevel {
 
     /// Какую строку матрицы клипов тело `index` играет сейчас и с какого показания часов — шов, пара к [`Self::character_stance_pools`]; виден применённый, а не поставленный в очередь.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_action(&self, index: usize) -> Option<(Action, f32)> {
         self.character_pass.as_ref()?.character_action(index)
     }
 
     /// Шов: какую пару (строка, клип в строке) тело `index` играет сейчас — `+0x160` оригинала, снятый с рендера ПОСЛЕ применения пушей.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_clip(&self, index: usize) -> Option<(Action, usize)> {
         self.character_pass.as_ref()?.character_clip(index)
     }
@@ -361,6 +370,7 @@ impl GpuLevel {
 
     /// Что скрыто сейчас ([`Self::set_hidden_character`]) — шов.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn hidden_character(&self) -> Option<usize> {
         self.hidden_character
     }
@@ -370,32 +380,23 @@ impl GpuLevel {
         self.unseen_characters = drawn.iter().copied().collect();
     }
 
-    /// Что в тумане ([`Self::set_unseen_characters`]) — шов: приёмка мерит множество, не пиксели.
-    #[must_use]
-    pub fn unseen_characters(&self) -> &std::collections::HashSet<usize> {
-        &self.unseen_characters
-    }
-
-    /// Какой вид держит тело `index` в руке сейчас; `None` — пустая рука или нет прохода тел. Шов (как [`Self::grid_stats`]); читает состояние, применённое ПОСЛЕДНИМ [`Self::render`], а не поставленное в очередь.
-    #[must_use]
-    pub fn character_held_kind(&self, index: usize) -> Option<usize> {
-        self.character_pass.as_ref()?.held_kind(index)
-    }
-
     /// Какую строку матрицы клипов тело `index` играет сейчас — тот же шов, что [`Self::character_held_kind`], с той же оговоркой про применённое состояние ([`Self::set_character_stance_pools_override`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_stance_pools(&self, index: usize) -> Option<StancePools> {
         self.character_pass.as_ref()?.character_stance_pools(index)
     }
 
     /// Гексов на слот накладки (`[path, front, joint, land]`, порядок [`super::grid_pass::GridOverlayLayers::slots`]); `[0, 0, 0, 0]`, если материал накладки не разрешился. Шов для тестов и диагностики.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn grid_stats(&self) -> [usize; 4] {
         self.grid_pass.as_ref().map_or([0; 4], GridPass::stats)
     }
 
     /// Отрезки белого контура (`purewhite`), залитые последним [`Self::render`] — шов пятого слота, как [`Self::grid_stats`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn contour_stats(&self) -> usize {
         self.grid_pass
             .as_ref()
@@ -403,6 +404,7 @@ impl GpuLevel {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn stats(&self) -> GpuStats {
         self.stats
     }

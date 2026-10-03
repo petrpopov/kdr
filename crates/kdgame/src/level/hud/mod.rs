@@ -53,7 +53,7 @@
 //! ([`crate::logic::items::DamageType`]).
 
 use super::ui::{Rect, UiBuilder};
-use crate::logic::interface::{Body, Link, Screen, Widget};
+use crate::logic::interface::{Body, Link, Screen};
 use crate::logic::screens::{set_static_state, set_visible};
 
 mod actions;
@@ -252,6 +252,7 @@ impl Hud {
 
     /// ≙ `GameScreen::getToggle` (`sub_4649D0`, `0x4649D0`): текущий индекс картинки `base[k]` прямо из `+76` `Static`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn toggle(&self, button: usize) -> usize {
         let Some(&(base, _)) = BUTTONS.get(button) else {
             return 0;
@@ -732,12 +733,5 @@ impl Hud {
             assets.fonts.extend(more.fonts);
         }
         assets
-    }
-
-    /// Виджет под точкой для подсказки; `tip` к этому моменту уже разрешённая строка ([`crate::logic::interface::Screen::resolve_tips`]).
-    #[must_use]
-    pub fn tip_at(&self, x: i32, y: i32) -> Option<&str> {
-        let widget: &Widget = self.screen.hit_test(x, y)?;
-        widget.tip.as_deref().filter(|tip| !tip.is_empty())
     }
 }

@@ -142,6 +142,7 @@ enum PixelLayout {
 }
 
 /// Декодирует mip-уровень 0 в ARGB [`Canvas`] с началом в левом верхнем углу. Поверхности DDS всегда хранятся сверху вниз — бита начала, как у TGA, нет. Собственные шипнутые mip-уровни выше нулевого — [`decode_mip_chain`].
+#[cfg(test)]
 pub fn decode(bytes: &[u8]) -> Result<Canvas, DdsError> {
     // `decode_levels` всегда возвращает минимум один уровень (`mip_count.max(1)`), пустого результата быть не может — `expect` документирует инвариант, а не дублирует путь ошибки `ZeroDimension`.
     Ok(decode_levels(bytes, 1)?.remove(0))

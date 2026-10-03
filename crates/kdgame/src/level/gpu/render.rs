@@ -530,6 +530,7 @@ impl GpuLevel {
 
 /// Измерительная сторона пакетирования/отсечения: что отправил бы один вызов [`GpuLevel::render`] для данной позы камеры и [`FloorVisibility`] — сколько `draw_indexed`, и сколько раз последовательные вызовы в порядке отправки `render` (непрозрачная корзина по материалам, затем прозрачная от дальнего) перепривязывают другой [`PipelineKey`] или другую bind group базовой текстуры. Зеркалит корзины/сортировку `draw_order` и ключ/текстуру по стадиям `create_draw`/`pipeline_key_for_stage`, но требует только [`PreparedLevel`] — без `wgpu::Device` и [`GpuLevel`], чтобы идти в CPU-тесте по настоящему корпусу 32 карт, а не только по нескольким картам GPU-капчуров.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct FrameSubmissionStats {
     /// [`PreparedDraw`], прошедшие фильтр `floors` (непрозрачная и прозрачная корзины вместе).
     pub visible_draws: usize,
@@ -542,6 +543,7 @@ pub struct FrameSubmissionStats {
 }
 
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn frame_submission_stats(
     prepared: &PreparedLevel,
     camera: &Camera,

@@ -118,6 +118,7 @@ pub struct CameraPose {
 pub struct Camera {
     pose: CameraPose,
     initial_pose: CameraPose,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     bounds_radius: f32,
     speed: f32,
     /// Расстояние глаза до точки вращения: `cam+272` (`sub_4C5A90` пересчитывает как `|eye − pivot|`,
@@ -219,6 +220,7 @@ impl Camera {
     /// Восемь байт `0x689A30` = `00 00 00 40 fb 21 e9 3f` = `(double)(float)(π/4)`; `sub_4939E0` отдаёт
     /// этот ОДИН адрес и в `sinf`, и в `cosf`. Внутри коридора `[35°, 89.9°]`
     /// ([`Self::clamp_pitch_to_orbit_corridor`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const FOCUS_PITCH_RADIANS: f32 = -crate::logic::camera_focus::ELEVATION_RADIANS;
     /// Насколько в ПРОШЛОМ стоит стартовый ключ перелёта (каждый перелёт длиннее номинала).
     ///
@@ -369,13 +371,9 @@ impl Camera {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn pitch_radians(&self) -> f32 {
         self.pose.pitch_radians
-    }
-
-    #[must_use]
-    pub const fn vertical_fov_radians(&self) -> f32 {
-        Self::VERTICAL_FOV_RADIANS
     }
 
     /// Near-плоскость — ветка стратегии оригинала: свободная камера идёт на `near-clip-plane-free`
@@ -411,16 +409,19 @@ impl Camera {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn bounds_radius(&self) -> f32 {
         self.bounds_radius
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn speed(&self) -> f32 {
         self.speed
     }
 
     /// Скорость движения; конечные значения зажимаются в границы.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn set_speed(&mut self, speed: f32) {
         if speed.is_finite() {
             self.speed = speed.clamp(Self::MIN_SPEED, Self::MAX_SPEED);
@@ -498,6 +499,7 @@ impl Camera {
 
     /// Расстояние глаза до [`Self::pivot`] (`cam+272`), всегда в `[MIN_ORBIT_DISTANCE, MAX_ORBIT_DISTANCE]`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn orbit_distance(&self) -> f32 {
         self.orbit_distance
     }
@@ -599,11 +601,13 @@ impl Camera {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn person_pitch(&self) -> f32 {
         self.person_pitch
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn person_yaw(&self) -> f32 {
         self.person_yaw
     }
@@ -668,6 +672,7 @@ impl Camera {
     }
 
     /// [`Self::focus_on`] без перелёта — для тестов и оффскрин-захватов, где нет цикла кадров.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn focus_on_now(&mut self, target: Vec3, view_direction: Vec3) {
         self.focus_on(target, view_direction, 0.0);
     }
@@ -737,6 +742,7 @@ impl Camera {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn is_flying(&self) -> bool {
         self.flight.is_some()
     }
@@ -745,6 +751,7 @@ impl Camera {
     /// `LookAt` ([`crate::logic::camera_take::EntityTake`]) даёт цель, ушедшую за телом, а `destination − point`
     /// равно [`Self::FOCUS_DISTANCE`] — тест восстанавливает точку прицеливания.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn flight_destination(&self) -> Option<CameraPose> {
         self.flight.as_ref().map(|flight| flight.destination)
     }
@@ -752,6 +759,7 @@ impl Camera {
     /// МИРОВАЯ ТОЧКА, на которую камера будет смотреть по прилёте (`position + forward * FOCUS_DISTANCE`):
     /// `flight_destination` даёт только глаз, а он отстоит от цели на FOCUS_DISTANCE в ЛЮБОМ направлении.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn flight_target(&self) -> Option<Vec3> {
         let destination = self.flight.as_ref()?.destination;
         let (sin_yaw, cos_yaw) = destination.yaw_radians.sin_cos();
@@ -768,6 +776,7 @@ impl Camera {
     /// Зажимает [`CameraPose::pitch_radians`] в орбитальный коридор `sub_4C5E40` (35°..89.9° вниз). Оригинал
     /// применяет его на каждом шаге орбиты; порт — там, где точно орбита ([`Self::focus_on`]), а отладочный
     /// `-freelook` ([`Self::look`]) не зажимает: режима нет в оригинале, а осмотр геометрии с уровня глаз нужен.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn clamp_pitch_to_orbit_corridor(&mut self) {
         self.pose.pitch_radians = self
             .pose

@@ -325,6 +325,7 @@ impl ParticlePass {
 
     /// Сколько спрайтов последнего [`Self::update`] пришло от событийных эффектов, а не от размещений уровня; шов тестов: это число говорит, что выстрел или взрыв дошёл до экрана.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn event_sprites(&self) -> usize {
         self.groups
             .iter()
@@ -335,17 +336,14 @@ impl ParticlePass {
 
     /// Сколько систем расставил уровень.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.systems.len()
     }
 
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.systems.is_empty()
-    }
-
     /// Сколько спрайтов записал последний [`Self::update`]; тест видит, что симуляции всё ещё рождают частицы, а не тихо опустели.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn drawn_sprites(&self) -> usize {
         self.groups
             .iter()

@@ -184,6 +184,7 @@ fn build_hex_layer_into(
 /// [`GridLayer::update`] зовёт [`build_hex_layer_into`]. Центры с углами ближе допуска [`quantize`]
 /// делят угол; шаг гекса `1.0`: склейка только между СОСЕДНИМИ.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn build_hex_layer(centres: &[[f32; 3]], uv_scale: f32) -> (Vec<HexVertex>, Vec<u32>) {
     let mut vertices = Vec::with_capacity(centres.len() * 2);
     let mut indices = Vec::with_capacity(centres.len() * 12);
@@ -276,6 +277,7 @@ pub struct ContourStroke {
 /// плоскости XY, высота из самих точек (уже на [`ZLIFT`]). Чистый CPU — шов для тестов. UV — [`hex_uv`]
 /// (`purewhite` — один цвет, UV держит формат).
 #[must_use]
+#[cfg(test)]
 pub fn build_contour_layer(strokes: &[ContourStroke]) -> (Vec<HexVertex>, Vec<u32>) {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
@@ -557,6 +559,7 @@ impl GridLayer {
     }
 
     /// Сколько гексов рисуется сейчас (`live_indices / 12`) для [`GridPass::stats`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn hex_count(&self) -> usize {
         self.live_indices as usize / (FAN.len() * 3)
     }
@@ -698,6 +701,7 @@ impl GridPass {
 
     /// Гексов на слот (`[path, front, joint, land]`), `0` для слота без материала; шов для тестов и диагностики.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn stats(&self) -> [usize; 4] {
         let mut stats = [0usize; 4];
         for (slot, layer) in self.layers.iter().enumerate().take(4) {
@@ -708,6 +712,7 @@ impl GridPass {
 
     /// Сколько ОТРЕЗКОВ контура в слоте `purewhite` (по 2 треугольника, `build_contour_layer`); `0` без материала или при выключенных конусах.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn contour_segments(&self) -> usize {
         self.layers[SLOT_CONTOUR]
             .as_ref()

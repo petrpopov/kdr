@@ -107,6 +107,7 @@ impl SpangleSystem {
 
     /// Полёт `dist/VelFactor` (ctor +152) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 8: `dist/VelFactor + eps`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
         self.flight_time
     }
@@ -245,6 +246,7 @@ impl LensFlareSystem {
 
     /// Полёт `dist/VelFactor` (ctor +136) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x11: `dist/VelFactor + eps`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
         self.flight_time
     }
@@ -690,6 +692,7 @@ impl LineBallSystem {
 
     /// Полёт `dist/VelFactor` (ctor +A8) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x1B: `dist/VelFactor + eps`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
         self.flight_time
     }

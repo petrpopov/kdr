@@ -36,10 +36,12 @@ pub enum WidgetEvent {
     /// Отпущена — именно она действует.
     Click = 3,
     /// Указатель пришёл.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Enter = 4,
     /// Второй вид нажатия, только у `weapon_icon`.
     AltPress = 5,
     /// Указатель ушёл.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Leave = 10,
 }
 

@@ -167,6 +167,7 @@ impl HaloVisibility {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub const fn state(&self) -> FadeState {
         self.state
     }
@@ -266,12 +267,6 @@ impl HaloCollection {
             }
         }
         collection
-    }
-
-    /// Сколько размещений пропущено по всем неразрешённым системам.
-    #[must_use]
-    pub fn unresolved_count(&self) -> usize {
-        self.unresolved.values().sum()
     }
 }
 

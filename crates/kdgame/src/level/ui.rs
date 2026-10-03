@@ -87,12 +87,14 @@ pub struct UiFrame {
 
 impl UiFrame {
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.quads.is_empty()
     }
 
     /// Сколько квадов каждого вида — `(картинки, глифы)`; шов диагностики и GPU-смоука.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn counts(&self) -> (usize, usize) {
         let glyphs = self
             .quads
@@ -303,6 +305,10 @@ pub const PLAIN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 pub const ICON_COLORKEY: [u8; 3] = [0, 255, 255];
 
 /// Тот же ключ как `0xAARRGGBB` растрового слоя — единственное определение на порт; `the_two_spellings_of_the_colour_key_agree` держит обе записи вместе.
+#[cfg_attr(
+    not(feature = "internals"),
+    expect(unused_imports, reason = "публичный путь для тестов")
+)]
 pub use skin_ui::tga::SOURCE_COLOR_KEY;
 
 /// Накладывает ключ прозрачности на 2D-картинку интерфейса; вызывается из [`UiResources::insert_picture`], то есть на КАЖДУЮ картинку игрока (HUD, инвентарь, портреты, курсоры, экран скрытого хода, синтезированные иконки). Правила и доказательства — [`skin_ui::tga::apply_source_color_key`]; здесь та же арифметика по RGBA-байтам ([`DecodedTexture`] в RGBA).
@@ -406,6 +412,7 @@ impl<'a> UiBuilder<'a> {
 
     /// Что обход просил и не нашёл, в стабильном порядке.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn missing(&self) -> Vec<String> {
         self.missing.iter().cloned().collect()
     }

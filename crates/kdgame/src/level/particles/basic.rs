@@ -20,11 +20,6 @@ impl SelectionSystem {
         self.params.radius = radius;
     }
 
-    /// Двигает кольцо: кольцо оригинала привязано к сущности (слот 24), поэтому едет с телом, а не пересоздаётся на каждой новой позиции.
-    pub const fn set_origin(&mut self, origin: [f32; 3]) {
-        self.origin = origin;
-    }
-
     #[must_use]
     pub const fn particle_count(&self) -> usize {
         self.params.part_num as usize
@@ -167,13 +162,6 @@ impl FireSystem {
     #[must_use]
     pub fn particle_count(&self) -> usize {
         self.particles.len()
-    }
-
-    #[must_use]
-    pub fn size_at_birth_of_first(&self) -> Option<f32> {
-        self.particles
-            .first()
-            .map(|particle| particle.size_at_birth)
     }
 }
 

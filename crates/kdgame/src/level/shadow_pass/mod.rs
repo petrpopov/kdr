@@ -573,24 +573,22 @@ impl ShadowPass {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.states.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.states.is_empty()
     }
 
     /// Половины размахов по осям `u`/`v` света, последние измеренные [`Self::update`] для персонажа `index`
     /// (шов для тестов и диагностики).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn quad_half_extents(&self, index: usize) -> (f32, f32) {
         self.states[index].half_extents
     }
 
     /// Вершины, которые [`Self::update`] подготовил к загрузке (шов для тестов: например, альфа вершин [`SHADOW_ALPHA`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn vertices(&self) -> &[ShadowVertex] {
         &self.vertices
     }
@@ -599,6 +597,7 @@ impl ShadowPass {
     /// кадр не читает эти байты после загрузки, а копия — второй полный экземпляр массива в памяти хоста
     /// (16 КиБ на тело, `+0.83 МиБ` на `china_town` из 53). Захватываются только силуэты, перестроенные
     /// ПОСЛЕ вызова.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn capture_silhouettes(&mut self, enabled: bool) {
         if enabled {
             self.captured_silhouettes
@@ -615,6 +614,7 @@ impl ShadowPass {
     /// # Panics
     /// Если перед нужным [`Self::update`] не было [`Self::capture_silhouettes`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn silhouette(&self, index: usize) -> &[u8] {
         assert!(
             !self.captured_silhouettes.is_empty(),
@@ -627,6 +627,7 @@ impl ShadowPass {
 
     /// Массив текстур GPU, куда [`Self::update`] грузит слои силуэтов (шов для тестов: считать слой обратно).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn silhouette_texture(&self) -> &wgpu::Texture {
         &self.silhouettes
     }
@@ -634,6 +635,7 @@ impl ShadowPass {
     /// `(однослойных загрузок, байт, перестроений с неизменным силуэтом)` с создания прохода — шов для
     /// контракта «на GPU едут только изменившиеся слои» ([`Self::update`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn silhouette_uploads(&self) -> (u64, u64, u64) {
         (
             self.uploaded_layers,

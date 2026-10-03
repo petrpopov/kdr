@@ -85,6 +85,7 @@ pub const GROUND_PLAY_ARG: f32 = 1.7;
 
 /// Тот же аргумент у смерти техники — [ДИЗ] `sub_5824F0`: `1071225242 = 1.8f` перед `sub_546EA0`;
 /// смысл тот же (z-сдвиг кейсов 11/27/33), значение своё.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const VEHICLE_DEATH_PLAY_ARG: f32 = 1.8;
 
 /// z-сдвиг посадочной точки кейса 31 `MarkEffect` — [ДИЗ] `0x49DC63`: декаль на `grounded.z + 0.1`
@@ -334,6 +335,7 @@ pub trait EventEffect {
     fn material(&self) -> &str;
 
     /// Концы двухточечной системы (`from`, `to`) — тестовый шов «куда смотрит трассер»; по умолчанию `None`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn two_point_ends(&self) -> Option<([f32; 3], [f32; 3])> {
         None
     }
@@ -475,6 +477,7 @@ pub struct EffectHandle(u64);
 struct LiveEffect {
     handle: EffectHandle,
     /// Имя системы (`System Name`) — для диагностики и тестов; оригинал его не хранит.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     system: String,
     effect: Box<dyn EventEffect>,
 }
@@ -541,17 +544,20 @@ impl EffectManager {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.live.is_empty()
     }
 
     /// Имена живых систем в порядке порождения — шов для тестов и диагностики.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn live_systems(&self) -> Vec<&str> {
         self.live.iter().map(|live| live.system.as_str()).collect()
     }
 
     /// Выгрузка уровня: очищает оба механизма вместе с пер-клеточным полем.
+    #[cfg(test)]
     pub fn clear(&mut self) {
         self.live.clear();
         self.ground_fires.clear();
@@ -621,6 +627,7 @@ impl EffectManager {
 
     /// Тестовый шов: концы живых двухточечных систем (`LineEffect`) в порядке порождения; прочие классы не попадают.
     #[must_use]
+    #[cfg(test)]
     pub fn debug_line_ends(&self) -> Vec<([f32; 3], [f32; 3])> {
         self.live
             .iter()
@@ -768,6 +775,7 @@ impl EffectManager {
 
     /// Клетки, горящие сейчас, в порядке заведения (шов для тестов и диагностики).
     #[must_use]
+    #[cfg(test)]
     pub fn burning_cells(&self) -> Vec<usize> {
         self.fire_by_cell.keys().copied().collect()
     }
@@ -843,6 +851,7 @@ impl EffectManager {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn ground_fire_count(&self) -> usize {
         self.ground_fires.len()
     }

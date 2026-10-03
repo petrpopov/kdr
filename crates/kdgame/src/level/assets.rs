@@ -178,6 +178,7 @@ pub trait LevelAssets {
     fn level_shader_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError>;
 
     /// Загружает текст шейдера с детерминированным декодированием с потерями. Комментарии настоящих шейдеров могут быть CP1251; когда важна точная работа с байтами, предпочтителен [`crate::level::shader::ShaderFile::parse_bytes`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn level_shader_text(&self, name: &str) -> Result<String, AssetError>;
 
     /// Байты `Scripts/levels.txt` с декодированием с потерями: порт читает только колонки `level`/`Longshot` (ASCII), которые каждая поставочная строка пишет одинаково независимо от колонки `LevelName` в CP1251.

@@ -61,6 +61,7 @@ pub enum LoadStage {
 
 impl LoadStage {
     /// Все восемь в порядке вызова.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const ALL: [LoadStage; 8] = [
         LoadStage::Level,
         LoadStage::Geometry,
@@ -107,6 +108,7 @@ impl LoadStage {
 
     /// Адрес плиты `sub_41EF70`, ставящей диапазон фазы (для отчётов и тестов); плита всегда одна пятёрка: `movss xmm0,[пара+4]` / `sub esp,8` / `movss [esp+4],xmm0` / `movss xmm0,[пара]` / `movss [esp],xmm0` / `call sub_40F1A0`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn range_slab_va(self) -> u32 {
         match self {
             LoadStage::Level => 0x0041_F17B,
@@ -174,6 +176,7 @@ impl LoadProgressRanges {
 
     /// Шестнадцать чисел глобала в раскладке оригинала.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn table(&self) -> &[f32; 16] {
         &self.table
     }
@@ -329,6 +332,7 @@ pub enum LogicStage {
 
 impl LogicStage {
     /// Все шесть в порядке исполнения.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const ALL: [LogicStage; 6] = [
         LogicStage::Begin,
         LogicStage::PlayersReady,
@@ -361,24 +365,6 @@ impl LogicStage {
             LogicStage::EntitySpawned => Some("lgc_entity_spawned"),
             LogicStage::InitEntities => Some("lgc_init_entities"),
         }
-    }
-
-    /// Локальная доля шага, `None` у шага с переменной долей ([`LogicStage::EntitySpawned`]).
-    #[must_use]
-    pub fn local(self) -> Option<f32> {
-        match self {
-            LogicStage::Begin => Some(0.0),
-            LogicStage::PlayersReady | LogicStage::PrepareSpawn => Some(0.1),
-            LogicStage::EntitySpawned => None,
-            LogicStage::InitEntities => Some(0.91),
-            LogicStage::Done => Some(1.0),
-        }
-    }
-
-    /// Абсолютная позиция полосы, если доля шага постоянна.
-    #[must_use]
-    pub fn position(self) -> Option<f32> {
-        self.local().map(logic_position)
     }
 }
 
@@ -424,12 +410,14 @@ impl SpawnBar {
 
     /// Текущая локальная доля.
     #[must_use]
+    #[cfg(test)]
     pub fn current(&self) -> f32 {
         self.current
     }
 
     /// Шаг на одно существо.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn step(&self) -> f32 {
         self.step
     }

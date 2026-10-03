@@ -7,6 +7,7 @@ use std::fmt;
 use std::path::Path;
 
 /// Ключи прогресса, которые эмитит `kdgame.exe:sub_41EF70`, в порядке вызовов.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const LEVEL_LOAD_STAGES: [&str; 8] = [
     "ld_loadlevel",
     "ld_loadlevelgeom",
@@ -30,18 +31,42 @@ pub struct LevelTrace {
 /// Неверное или контекстно невозможное событие трассы.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LevelTraceError {
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Io(String),
-    MalformedJson { line: usize, message: String },
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    MalformedJson {
+        line: usize,
+        message: String,
+    },
     EmptyLevel,
-    NestedLevel { level: String },
-    StageOutsideLevel { stage: String },
-    DuplicateStage { stage: String },
+    NestedLevel {
+        level: String,
+    },
+    StageOutsideLevel {
+        stage: String,
+    },
+    DuplicateStage {
+        stage: String,
+    },
     LeaveOutsideLevel,
     DuplicateLeave,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     MissingLeave,
-    UnexpectedEvent { line: usize, event: String },
-    MissingField { line: usize, field: &'static str },
-    InvalidField { line: usize, field: &'static str },
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    UnexpectedEvent {
+        line: usize,
+        event: String,
+    },
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    MissingField {
+        line: usize,
+        field: &'static str,
+    },
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    InvalidField {
+        line: usize,
+        field: &'static str,
+    },
 }
 
 impl fmt::Display for LevelTraceError {
@@ -119,19 +144,23 @@ impl LevelTrace {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn level_name(&self) -> Option<&str> {
         self.level.as_deref()
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn stage_names(&self) -> impl Iterator<Item = &str> {
         self.stages.iter().map(String::as_str)
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn leave_ok(&self) -> Option<bool> {
         self.leave_ok
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn read_json_lines(path: impl AsRef<Path>) -> Result<Self, LevelTraceError> {
         let text = std::fs::read_to_string(path)
             .map_err(|error| LevelTraceError::Io(error.to_string()))?;
@@ -141,6 +170,7 @@ impl LevelTrace {
     /// Разбирает намеренно крошечную схему JSONL, которую эмитит `capture_level.js`.
     ///
     /// Произвольный JSON не принимается: неизвестные поля/события и повторяющиеся ключи объекта отвергаются, чтобы случайно изменённый скрипт-хук не стал молчаливым входом оракула.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn parse_json_lines(text: &str) -> Result<Self, LevelTraceError> {
         let mut trace = Self::default();
         for (offset, raw) in text.lines().enumerate() {
@@ -175,11 +205,13 @@ impl LevelTrace {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 enum JsonValue {
     String(String),
     Bool(bool),
 }
 
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 fn string_field(
     fields: &BTreeMap<String, JsonValue>,
     line: usize,
@@ -192,6 +224,7 @@ fn string_field(
     }
 }
 
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 fn bool_field(
     fields: &BTreeMap<String, JsonValue>,
     line: usize,
@@ -204,6 +237,7 @@ fn bool_field(
     }
 }
 
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 fn reject_unknown(
     fields: &BTreeMap<String, JsonValue>,
     line: usize,
@@ -220,17 +254,20 @@ fn reject_unknown(
     Ok(())
 }
 
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 fn parse_object(input: &str) -> Result<BTreeMap<String, JsonValue>, String> {
     let mut parser = JsonObjectParser::new(input);
     parser.object()
 }
 
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 struct JsonObjectParser<'a> {
     input: &'a [u8],
     at: usize,
 }
 
 impl<'a> JsonObjectParser<'a> {
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn new(input: &'a str) -> Self {
         Self {
             input: input.as_bytes(),
@@ -238,6 +275,7 @@ impl<'a> JsonObjectParser<'a> {
         }
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn object(&mut self) -> Result<BTreeMap<String, JsonValue>, String> {
         self.ws();
         self.byte(b'{')?;
@@ -279,6 +317,7 @@ impl<'a> JsonObjectParser<'a> {
         }
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn string(&mut self) -> Result<String, String> {
         self.byte(b'"')?;
         let mut output = String::new();
@@ -332,6 +371,7 @@ impl<'a> JsonObjectParser<'a> {
         }
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn literal(&mut self, literal: &[u8]) -> Result<(), String> {
         if self.input.get(self.at..self.at + literal.len()) == Some(literal) {
             self.at += literal.len();
@@ -341,12 +381,14 @@ impl<'a> JsonObjectParser<'a> {
         }
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn ws(&mut self) {
         while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
             self.at += 1;
         }
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn byte(&mut self, expected: u8) -> Result<(), String> {
         if self.try_byte(expected) {
             Ok(())
@@ -355,6 +397,7 @@ impl<'a> JsonObjectParser<'a> {
         }
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn try_byte(&mut self, expected: u8) -> bool {
         if self.peek() == Some(expected) {
             self.at += 1;
@@ -364,16 +407,19 @@ impl<'a> JsonObjectParser<'a> {
         }
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn peek(&self) -> Option<u8> {
         self.input.get(self.at).copied()
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn next(&mut self) -> Option<u8> {
         let byte = self.peek()?;
         self.at += 1;
         Some(byte)
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn take(&mut self, count: usize) -> Result<&'a [u8], String> {
         let bytes = self
             .input
@@ -384,6 +430,7 @@ impl<'a> JsonObjectParser<'a> {
     }
 }
 
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 fn utf8_width(first: u8) -> Option<usize> {
     match first {
         0xC2..=0xDF => Some(2),

@@ -286,6 +286,7 @@ impl TailSystem {
 
     /// Полёт пули `dist/VelFactor` (ctor +164) — шов тестов; прилёт УРОНА порт считает из той же колонки в [`super::effects`] (`sub_49F010` case 9: `dist/VelFactor + eps`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
         self.flight_time
     }
@@ -454,6 +455,7 @@ impl ShineSpotSystem {
 
     /// Полёт `dist/VelFactor` (ctor +132) — шов тестов; прилёт УРОНА — из той же колонки в [`super::effects`] (`sub_49F010` case 7: `dist/VelFactor + eps`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
         self.flight_time
     }
@@ -588,12 +590,14 @@ impl LineDLightSystem {
 
     /// Полёт `dist/VelFactor` (ctor +96) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x19: `dist/VelFactor + eps`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
         self.flight_time
     }
 
     /// Цвет пятна нормализованными долями — шов тестов упаковки `R<<16|G<<8|B`.
     #[must_use]
+    #[cfg(test)]
     pub fn color(&self) -> [f32; 4] {
         self.color
     }
@@ -788,6 +792,7 @@ impl RotateSpotSystem {
 
     /// Полёт `dist/VelFactor` (ctor +172) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0xB: `dist/VelFactor + eps`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
         self.flight_time
     }

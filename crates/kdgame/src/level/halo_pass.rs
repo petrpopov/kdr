@@ -91,7 +91,7 @@ impl HaloPass {
                 },
             ],
         });
-        let (gpu_texture, view) = upload_sprite_texture(device, queue, texture);
+        let (_gpu_texture, view) = upload_sprite_texture(device, queue, texture);
         // `clampmap`, а не `map`: спрайт — радиальный градиент, и повтор завернул бы противоположный край в углы квада.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("halo sampler"),
@@ -149,25 +149,16 @@ impl HaloPass {
         }
     }
 
-    /// Сколько ореолов расставил этот уровень.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.instances.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.instances.is_empty()
-    }
-
     /// Сколько ореолов вошло в последний [`Self::update`] — то есть не закрыто и не погасло полностью. Диагностика: по ней тест видит, что трасса окклюзии не погасила молча весь уровень.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn visible_count(&self) -> usize {
         self.live_vertices / VERTICES_PER_HALO
     }
 
     /// Треугольников в иерархии окклюзии, для сводки загрузки.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn occluder_triangles(&self) -> usize {
         self.geometry.triangle_count()
     }

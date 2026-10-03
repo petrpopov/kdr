@@ -109,6 +109,7 @@ pub const VEHICLE_MONITOR_WIDTH: i32 = 154;
 pub const NUMBER_FACE: &str = "oskar";
 
 /// [ДИЗ] `sub_4618F0`: высота текстового бокса номера.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const NUMBER_HEIGHT: i32 = 12;
 
 /// [ДИЗ] `sub_4618F0`: `text_color` номера — жёлтый.
@@ -178,18 +179,21 @@ impl EnemyGrid {
 
     /// Сколько иконок в одном столбце.
     #[must_use]
+    #[cfg(test)]
     pub fn rows(&self) -> i32 {
         self.rows
     }
 
     /// Нижняя линия колонки — `screen_h - 170`.
     #[must_use]
+    #[cfg(test)]
     pub fn base_y(&self) -> i32 {
         self.base_y
     }
 
     /// Верхняя граница колонки — `min(первая свободная панель, 350)`.
     #[must_use]
+    #[cfg(test)]
     pub fn limit_y(&self) -> i32 {
         self.limit_y
     }
@@ -242,18 +246,21 @@ impl HackGrid {
 
     /// Сколько иконок в одной строке.
     #[must_use]
+    #[cfg(test)]
     pub fn columns(&self) -> i32 {
         self.columns
     }
 
     /// Левый край ряда.
     #[must_use]
+    #[cfg(test)]
     pub fn start_x(&self) -> i32 {
         self.start_x
     }
 
     /// Правая граница ряда — `screen_w - vm0.width - 50`.
     #[must_use]
+    #[cfg(test)]
     pub fn max_x(&self) -> i32 {
         self.max_x
     }

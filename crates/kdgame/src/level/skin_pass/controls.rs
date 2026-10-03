@@ -5,6 +5,7 @@ use super::*;
 impl SkinPass {
     /// Размер населения и суммарные число вершин и индексов по всем кускам каждого тела ([`crate::level::gpu::GpuLevel::character_stats`]). Сумма индексов ловит индексный буфер, молча усечённый до меньшего числа треугольников, чем у куска исходного `.SKIN`: по одним `vertices` это не видно — длина [`crate::model::skin_mesh::MeshPiece::uvs`] (то, что отдаёт `vertex_count`) при обрезке только СПИСКА индексов не меняется.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn stats(&self) -> (usize, usize, usize) {
         let mut vertices = 0usize;
         let mut indices = 0usize;
@@ -15,12 +16,6 @@ impl SkinPass {
             }
         }
         (self.instances.len(), vertices, indices)
-    }
-
-    /// Сколько тел анимирует проход. `level/shadow_pass.rs` идёт по `0..character_count()` в том же пространстве индексов, что только что заполнил [`Self::update`], не держа своей копии списка населения.
-    #[must_use]
-    pub fn character_count(&self) -> usize {
-        self.instances.len()
     }
 
     /// Где тело `index` стоит ПРЯМО СЕЙЧАС — что последним положил [`Self::set_transform`] (или конструктор, если тело ещё не двигалось). Нужен `level/shadow_pass.rs`: тень проецируется на землю ПОД телом, и землю надо брать здесь, а не из слепка расстановки. `[ДИЗ]` Оригинальный `sub_43F230` (пересборка тени) каждый раз спрашивает высоту у ландшафта под текущей точкой владельца (`sub_40E580(ландшафт, точка)`), слепка времени расстановки у тени нет.
@@ -76,6 +71,7 @@ impl SkinPass {
 
     /// `R4d` диагностический шов: какую строку матрицы клипов тело `index` играет сейчас и с какого показания часов — видно применённое, а не поставленное в очередь (как [`Self::character_stance_pools`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_action(&self, index: usize) -> Option<(Action, f32)> {
         self.instances
             .get(index)
@@ -84,6 +80,7 @@ impl SkinPass {
 
     /// Диагностический шов: какой НАБОР (строка, клип внутри строки) тело `index` играет сейчас — `+0x160` оригинала `[ДИЗ 0x44A107..0x44A10E]`, снятый с рендера после применения. Без него «труп играет клип смерти» и «труп не меняет позу при пересборке» нечем проверить. `None` — тела нет.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn character_clip(&self, index: usize) -> Option<(Action, usize)> {
         self.instances
             .get(index)
@@ -130,6 +127,7 @@ impl SkinPass {
 
     /// Какой вид тело `index` сейчас держит как проп или `None` для пустой руки; шов, чтобы тест видел [`Self::set_held_kind`] без кадрового буфера.
     #[must_use]
+    #[cfg(test)]
     pub fn held_kind(&self, index: usize) -> Option<usize> {
         self.instances
             .get(index)?
@@ -153,6 +151,7 @@ impl SkinPass {
 
     /// Из какой строки матрицы клипов тело `index` играет СЕЙЧАС — ровно те семь пулов, которые ему когда-то отдал [`Self::set_character_stance_pools`] (или конструктор инстанса, если не отдавал никто). Пара к [`Self::held_kind`] и по той же причине: без этого шва «фигура играет приседные клипы» нечем проверить, а именно это и разъехалось у владельца — HUD показывал присед, фигура стояла. `None` — такого тела нет.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_stance_pools(&self, index: usize) -> Option<StancePools> {
         let instance = self.instances.get(index)?;
         Some(StancePools {
@@ -235,6 +234,7 @@ impl SkinPass {
 
     /// Сколько тел несут проп в руке и суммарное число вершин по всем кускам этих пропов («Held item» в модуле). Считается АЛЛОКАЦИЯ, а не видимость этого кадра: тело, чей текущий клип без `Bip01 R Hand`, всё равно владеет staging-буферами пропа и стоит столько, сколько отчёт показывает. Сумма вершин — по ТЕЛУ, а не по виду: это размер покадрового staging, который стоит этой возможности и стоит отчёта, потому что меши, текстуры и индексные буферы пропов делятся по виду и по телу ничего не стоят.
     #[must_use]
+    #[cfg(test)]
     pub fn held_prop_stats(&self) -> (usize, usize) {
         let mut bodies = 0usize;
         let mut vertices = 0usize;
@@ -257,6 +257,7 @@ impl SkinPass {
     ///
     /// # Panics
     /// При `index >= self.character_count()`, как [`Self::character_world_vertices`].
+    #[cfg(test)]
     pub fn held_prop_world_vertices(&self, index: usize) -> impl Iterator<Item = Vec3> + '_ {
         self.instances[index]
             .held

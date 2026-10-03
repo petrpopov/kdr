@@ -153,6 +153,7 @@ impl EffectTable {
 
     /// Сколько систем определяет таблица, ореольных или нет.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn system_count(&self) -> usize {
         self.systems.len()
     }

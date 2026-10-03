@@ -217,20 +217,16 @@ impl UiPass {
         }
     }
 
-    /// Декодирует ли проход свои текстуры при сэмплировании — см. [`UiPass::srgb_target`].
-    #[must_use]
-    pub fn is_srgb_target(&self) -> bool {
-        self.srgb_target
-    }
-
     /// Сколько квадов картинок дал последний [`Self::set_frame`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn pictures_drawn(&self) -> usize {
         self.pictures
     }
 
     /// Сколько квадов глифов он дал. Диагностика: по ней тест видит, что строка действительно стала геометрией, а не пропала из-за отсутствующего шрифта.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn glyphs_drawn(&self) -> usize {
         self.glyphs
     }
@@ -243,6 +239,7 @@ impl UiPass {
 
     /// Сколько различных текстур держит кэш. HUD нужно пара дюжин, и они грузятся один раз на жизнь прохода.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn textures_cached(&self) -> usize {
         self.bind_groups.len()
     }
