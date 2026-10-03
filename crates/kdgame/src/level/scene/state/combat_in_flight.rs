@@ -22,3 +22,16 @@ pub(in crate::level::scene) struct CombatInFlight {
     /// Нужен, чтобы отличить вычисленный флаг от зашитой константы: пишет [`GameScene::fire_between`] на каждом выстреле (включая промах — флаг считается до броска).
     pub(in crate::level::scene) last_shot_from_rear: Option<bool>,
 }
+
+impl CombatInFlight {
+    /// СТРЕЛОК. Цель записи очереди остаётся номером нарочно (док двери [`GameScene::forget_body_number`]).
+    pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        if self
+            .shot
+            .as_ref()
+            .is_some_and(|shot| shot.activity.shooter == number)
+        {
+            self.shot = None;
+        }
+    }
+}

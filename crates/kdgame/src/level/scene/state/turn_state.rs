@@ -128,4 +128,17 @@ impl TurnState {
             self.ring.current_side_code(),
         );
     }
+
+    /// Снятие номера с хода: начало обхода, лист дерева поведения (адресуется НОМЕРОМ, без этого новое тело получало бы чужой узел или «уже отходил») и поворот ([`GameScene::advance_active_rotation`] списывает очки хода тому, чей номер записан, то есть новому жильцу слота).
+    pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        self.sweep_origin.remove(&number);
+        self.ring.forget_body(number);
+        if self
+            .active_rotation
+            .as_ref()
+            .is_some_and(|rotation| rotation.index == number)
+        {
+            self.active_rotation = None;
+        }
+    }
 }

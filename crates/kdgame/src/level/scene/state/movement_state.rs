@@ -30,3 +30,14 @@ pub(in crate::level::scene) struct MovementState {
     /// Источник номерков [`MovementState::script_tickets`]: просто следующий, за запуск уровня не повторяется.
     pub(in crate::level::scene) next_script_ticket: u64,
 }
+
+impl MovementState {
+    /// Снятие номера с движения: непоставленное «кончились мувпоинты» ([`Self::point_interruptions`]), маршрут ходьбы (смерть гасит её у себя, а `disappear` ничем: маршрут прежнего жильца доехал бы новому) и скриптовый номерок ([`Self::script_tickets`]: сохранённое значение лежит в акте ВНЕ сцены, но возвращает его сцена — здесь у неё отбирают это право). `sighting_interrupts` НЕ чистится.
+    pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        self.point_interruptions.remove(&number);
+        if self.active.iter().any(|active| active.index == number) {
+            self.active.retain(|active| active.index != number);
+        }
+        self.script_tickets.remove(&number);
+    }
+}

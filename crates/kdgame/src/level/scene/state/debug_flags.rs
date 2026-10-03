@@ -21,3 +21,10 @@ pub(in crate::level::scene) struct DebugFlags {
     /// Последние значения реестра, виденные [`GameScene::refresh_live_settings`]: правка из экрана опций доходит до уровня, а закреплённое тестом не затирается.
     pub(in crate::level::scene) live_settings: LiveSettings,
 }
+
+impl DebugFlags {
+    /// Снятие номера с отладочных записей: только отказы выбора. `god_bodies` НЕ чистится.
+    pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        self.refused_selection_diagnostics.remove(&number);
+    }
+}

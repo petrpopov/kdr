@@ -203,80 +203,19 @@ impl GameScene {
     /// слота оставил бы её в ЧУЖОМ теле, а [`Self::update_cursor_pick`] (предикат ④) перестал бы
     /// его ловить ⇒ гасится как кнопка «глаза» ([`Camera::detach_from_person`]).
     pub(in crate::level::scene) fn forget_body_number(&mut self, number: usize) {
-        self.outbox.facing.remove(&number);
-        self.debug.refused_selection_diagnostics.remove(&number);
-        self.turn.sweep_origin.remove(&number);
-        // Непоставленное «кончились мувпоинты» прежнего тела не достаётся новому жильцу номера ([`MovementState::point_interruptions`]).
-        self.movement.point_interruptions.remove(&number);
-        // Дерево поведения адресует лист НОМЕРОМ; без этого новое тело получало бы чужой узел (или «уже отходил» и не ходило бы вовсе).
-        self.turn.ring.forget_body(number);
+        self.outbox.forget(number);
+        self.debug.forget(number);
+        self.turn.forget(number);
+        self.movement.forget(number);
         // Боец отряда связан с телом номером, а не порядком ([`crate::logic::squad::SquadMember::body`]); номер без тела снимается здесь же — иначе `Squad::adopt_poses` нашёл бы по нему НОВОГО жильца слота и увёз бы на следующую карту его позу. Сам боец в списке остаётся: отряд `disappear` не распускает, ему просто нечего показывать на этой карте.
         for member in &mut self.world.squad.members {
             if member.body == Some(number) {
                 member.body = None;
             }
         }
-        // Прилавок лежит внутри записи и исчез вместе с ней, а номер партнёра остался бы — открытый экран показывал бы товар нового жильца.
-        if self.trade.with == Some(number) {
-            self.trade.with = None;
-        }
-        // СТРЕЛОК. Цель записи очереди остаётся номером нарочно (док двери).
-        if self
-            .inflight
-            .shot
-            .as_ref()
-            .is_some_and(|shot| shot.activity.shooter == number)
-        {
-            self.inflight.shot = None;
-        }
-        // Разовый пуш той же очереди ([`CharacterOutbox::shot`]) адресован НОМЕРУ, а номер уйдёт. Снимается отдельной проверкой: пуш переживает свою очередь на кадр (потребляет [`Self::render`]), и завязывать одно на другое значило бы держать в голове их порядок.
-        if self.outbox.shot.is_some_and(|order| order.body == number) {
-            self.outbox.shot = None;
-        }
-        // Поворот. `Self::advance_active_rotation` списывает очки хода тому, чей номер записан, — новому жильцу слота.
-        if self
-            .turn
-            .active_rotation
-            .as_ref()
-            .is_some_and(|rotation| rotation.index == number)
-        {
-            self.turn.active_rotation = None;
-        }
-        // Ходьба. Смерть гасит её у себя (там же взводится разовый `Action::Stay`), а `disappear` ничем: маршрут прежнего жильца доехал бы новому.
-        if self
-            .movement
-            .active
-            .iter()
-            .any(|active| active.index == number)
-        {
-            self.movement.active.retain(|active| active.index != number);
-        }
-        // Подход держит ДВА номера, наследование любого открывает прилавок чужого тела.
-        if self
-            .approaches
-            .use_
-            .is_some_and(|pending| pending.actor == number || pending.target == number)
-        {
-            self.approaches.use_ = None;
-        }
-        // Отложенный взлом держит те же два номера и наследуется так же: освободившийся номер иначе взломал бы чужое тело.
-        if self
-            .approaches
-            .hack
-            .is_some_and(|pending| pending.actor == number || pending.target == number)
-        {
-            self.approaches.hack = None;
-        }
-        // Отложенная посадка — то же наследование: освободившийся номер иначе «сел» бы в машину (или ушедший пассажир сел бы заново).
-        if self
-            .approaches
-            .shipment
-            .is_some_and(|pending| pending.passenger == number || pending.carrier == number)
-        {
-            self.approaches.shipment = None;
-        }
-        // Скриптовое движение. Сохранённое значение лежит в акте ВНЕ сцены, но возвращает его сцена — здесь у неё отбирают это право.
-        self.movement.script_tickets.remove(&number);
+        self.trade.forget(number);
+        self.inflight.forget(number);
+        self.approaches.forget(number);
         // Кэш наведения; иначе подсказка над свежим трупом висела бы до первого движения мыши.
         self.cursor.pick_dirty = true;
         // Камера вида из глаз — раздел про `Camera::attached_body` в доке двери.

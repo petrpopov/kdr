@@ -159,4 +159,11 @@ impl TradeUi {
         self.purse.set(before.saturating_add(amount));
         before
     }
+
+    /// Прилавок лежит внутри записи и исчез вместе с ней, а номер партнёра остался бы — открытый экран показывал бы товар нового жильца. `pending` НЕ чистится.
+    pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        if self.with == Some(number) {
+            self.with = None;
+        }
+    }
 }

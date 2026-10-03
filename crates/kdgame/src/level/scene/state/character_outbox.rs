@@ -37,3 +37,13 @@ impl ClipOrder {
         (self.body, self.action, self.clip)
     }
 }
+
+impl CharacterOutbox {
+    /// Снятие номера с пушей: признак «развернуть» и разовый пуш стрелка. Пуш стрелка ([`Self::shot`]) адресован НОМЕРУ, а номер уйдёт; пуш переживает свою очередь на кадр (потребляет [`GameScene::render`]), и завязывать одно на другое значило бы держать в голове их порядок. Бросок, удар и остановки не чистятся (как и раньше).
+    pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        self.facing.remove(&number);
+        if self.shot.is_some_and(|order| order.body == number) {
+            self.shot = None;
+        }
+    }
+}

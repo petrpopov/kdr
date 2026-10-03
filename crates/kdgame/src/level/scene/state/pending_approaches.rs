@@ -15,3 +15,27 @@ pub(in crate::level::scene) struct PendingApproaches {
     /// То же для ТРУПА: «использовать» по трупу строит подход к его клетке, полка земли (`UsualGround`) открывается по прибытии ([`GameScene::use_corpse_at_cursor`]).
     pub(in crate::level::scene) corpse: Option<PendingCorpseUse>,
 }
+
+impl PendingApproaches {
+    /// Снятие номера с подходов: использование, взлом и посадка держат ДВА номера, и наследование любого открыло бы прилавок/взлом/посадку чужого тела. Подходы к объекту и трупу НЕ чистятся.
+    pub(in crate::level::scene) fn forget(&mut self, number: usize) {
+        if self
+            .use_
+            .is_some_and(|pending| pending.actor == number || pending.target == number)
+        {
+            self.use_ = None;
+        }
+        if self
+            .hack
+            .is_some_and(|pending| pending.actor == number || pending.target == number)
+        {
+            self.hack = None;
+        }
+        if self
+            .shipment
+            .is_some_and(|pending| pending.passenger == number || pending.carrier == number)
+        {
+            self.shipment = None;
+        }
+    }
+}
