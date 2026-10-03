@@ -7,7 +7,6 @@
 //! misread instruction would pass all of them.
 //!
 //! Two functions are covered, both named as golden-table candidates by the recon report
-//! (`docs/audit/m8/recon-hidden-movement-screen.md` §4):
 //!
 //! * `sub_475000` — the progress bar's width. Single-precision throughout, multiply before the
 //!   `x1` is added, one truncation toward zero at the end.
@@ -52,7 +51,7 @@ progress\tstatic\t{x1},437,{},452\t1\tbar.tga\r\n",
     screen
 }
 
-/// ⭐ `sub_475000` bit for bit, on 70 points taken by executing `0x475050..0x47506D`.
+/// `sub_475000` bit for bit, on 70 points taken by executing `0x475050..0x47506D`.
 ///
 /// The fraction is carried as a `f32` BIT PATTERN and not as a decimal, because four of the rows
 /// exist purely to tell single precision from double: on `0x3E9F5D3E` with the shipped wrapper the
@@ -99,7 +98,7 @@ fn the_progress_bar_matches_the_originals_own_arithmetic() {
     assert!(widths.contains(&0), "a zero-width wrapper");
 }
 
-/// ⭐ `sub_474D10` on 80 points taken by executing `0x474D10` up to the `call sub_4BC060` in each
+/// `sub_474D10` on 80 points taken by executing `0x474D10` up to the `call sub_4BC060` in each
 /// branch and reading the index off the stack.
 #[test]
 fn the_backdrop_index_matches_the_originals_own_arithmetic() {

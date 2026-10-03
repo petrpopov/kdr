@@ -26,7 +26,7 @@ const HEIGHT: u32 = 480;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// The renderer's clear color, as it lands in this capture's 8-bit sRGB target.
 ///
-/// M2.5 moved the main pass to a non-sRGB intermediate target (`gpu.rs`'s `LEVEL_COLOR_FORMAT`)
+/// Moved the main pass to a non-sRGB intermediate target (`gpu.rs`'s `LEVEL_COLOR_FORMAT`)
 /// holding raw gamma-encoded bytes, `(46, 59, 77)` (`gpu.rs`'s `CLEAR_COLOR`, chosen to reproduce
 /// what this same constant used to store here before that change -- see its own doc comment for
 /// the derivation). The final blit corrects for this sRGB destination's automatic encode-on-store
@@ -91,7 +91,7 @@ fn blend_label(blend: BlendMode) -> String {
 }
 
 /// Task B6: a draw belongs in the back-to-front transparent bucket when ANY of its stages is a
-/// real alpha blend (M2.5: a multi-stage draw's later stage can blend even when its first stage is
+/// real alpha blend (a multi-stage draw's later stage can blend even when its first stage is
 /// opaque, e.g. the dominant folded-adjacent base+lightmap pattern), or it carries
 /// `surfaceparam trans`; everything else (including the modulate-family opaque fallback) renders
 /// in the material-grouped opaque bucket. Mirrors `gpu.rs`'s private `draw_is_transparent` so this
@@ -316,7 +316,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
     if let Some(dir) = &capture_dir {
         fs::create_dir_all(dir).expect("create capture dir");
     }
-    // M2.4: KDR_CAPTURE_FLOORS=ground hides the upper floor, matching the level scene's own `F`
+    // KDR_CAPTURE_FLOORS=ground hides the upper floor, matching the level scene's own `F`
     // key toggle -- the before/after evidence for the per-floor visibility work.
     let floors = capture_floor_visibility();
     let floors_suffix = match floors {
@@ -339,7 +339,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
         let prepared = scene.prepared();
         let camera = match pose {
             Some(pose) => Camera::from_pose(&prepared.bounds, pose),
-            // ⭐ L7: рамка по габаритам, названная явно — см. соседние снимки.
+            // L7: рамка по габаритам, названная явно — см. соседние снимки.
             None => Camera::from_bounds(&prepared.bounds),
         };
         // gamma=1.0: this test measures geometry coverage/pixel stats, not the gamma curve (that
@@ -441,7 +441,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
     );
 }
 
-/// M2.6 determinism gate: the SAME prepared level, rendered twice with only
+/// Determinism gate: the SAME prepared level, rendered twice with only
 /// [`GameScene::set_clock_seconds`] differing, must produce a different image -- proof that
 /// animated materials (`tcMod rotate`/`scroll`, `rgbGen`/`alphaGen wave`) actually change over
 /// time, not just that the plumbing compiles. `china_town` is the level the manual play-test
@@ -472,7 +472,7 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes)
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
-    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
     // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
     // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
     // тесту нужен весь уровень в кадре, а не то, что видит игрок.
@@ -541,7 +541,7 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
     );
 }
 
-/// M2.7 item 3 (batching/culling) measurement: how long `GpuLevel::render` actually takes on real
+/// Item 3 (batching/culling) measurement: how long `GpuLevel::render` actually takes on real
 /// hardware, on the heaviest map in the 32-map corpus by draw-call count
 /// (`level_corpus.rs`'s `max_draw_calls_map`, measured separately as `final`, 854 `draw_indexed`
 /// calls at its own default camera). One `GpuLevel` is created once, then `render` is called
@@ -599,7 +599,7 @@ fn gamma_sweep_on_h_house_moves_mean_luminance_the_recovered_direction() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes)
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
-    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
     // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
     // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
     // тесту нужен весь уровень в кадре, а не то, что видит игрок.
@@ -674,7 +674,7 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes)
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
-    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
     // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
     // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
     // тесту нужен весь уровень в кадре, а не то, что видит игрок.
@@ -829,7 +829,7 @@ fn halos_add_light_to_the_frame_and_never_subtract_it() {
     without_halos.halos = std::sync::Arc::from(Vec::new());
     without_halos.halo_material = None;
 
-    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
     // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
     // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
     // тесту нужен весь уровень в кадре, а не то, что видит игрок.
@@ -902,7 +902,7 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
     let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
     let scene = GameScene::load_from_bytes(assets, level, &bytes).expect("load level");
     let prepared = scene.prepared();
-    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
     // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
     // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
     // тесту нужен весь уровень в кадре, а не то, что видит игрок.
@@ -973,7 +973,7 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
     assert!(visible <= 24);
 }
 
-/// ⭐ KDR-100: убитый роняет вещи, и они ДОХОДЯТ до нарисованного кадра по настоящей цепочке
+/// Убитый роняет вещи, и они ДОХОДЯТ до нарисованного кадра по настоящей цепочке
 /// `GameScene` -> `debug_scattered_frame` -> `GpuLevel::set_scattered_items` -> `render`:
 /// `scattered_item_stats` обязан показать и построенные виды (скины по `item_model`), и
 /// нарисованные модели. Оригинал рисует лежащие вещи тем же скиновым конвейером, что и тела

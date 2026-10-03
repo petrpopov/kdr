@@ -179,7 +179,7 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     // `NoSpace { wanted: 1, placed: 0 }` -- a real shipped-data fact (more candidate occupants than
     // seats), not a port bug, and not silenced by `dont.spawn.if.no_space` (blank on all of them).
     //
-    // ⭐ Пятая жалоба заведена задачей `U3` 2026-08-22, когда расстановка пошла тремя проходами в
+    // Пятая жалоба заведена задачей `U3` 2026-08-22, когда расстановка пошла тремя проходами в
     // порядке ОРИГИНАЛА — техника, люди, торговцы (`spawn_runtime::SECTION_ORDER`, `sub_549BC0`).
     // Это `china_town`, запись 40, зона `china_train2`: её делят три `stormtrooper_*` (секция
     // людей) и один `cyber_spider_2` (секция техники), все с пустой фазой. Проверка «клетка
@@ -188,7 +188,7 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     // третьему бойцу места не остаётся. Флага `dont.spawn.if.no_space` на этой строке нет, потому
     // жалоба и видна.
     //
-    // ⭐ Зеркально к ней ушла потеря БЕЗ жалобы, которая стояла здесь раньше: на `h_house` зону
+    // Зеркально к ней ушла потеря БЕЗ жалобы, которая стояла здесь раньше: на `h_house` зону
     // `cyberspider` делят три `specops` и два `armored_vechicle` (у обеих строк
     // `dont.spawn.if.no_space = yes`). Пока люди шли первыми, они дробили зону и второму автобусу
     // 19 свободных клеток не оставалось; теперь автобусы садятся оба, а три `specops` всё равно

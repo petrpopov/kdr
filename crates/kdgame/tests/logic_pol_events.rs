@@ -58,11 +58,9 @@ fn poll(registry: &mut Registry, trigger: &str) {
     registry.cond_recompute(root);
 }
 
-// ---------------------------------------------------------------------------
 // 1. two signals joined by `&` never coincide
-// ---------------------------------------------------------------------------
 
-/// ⭐ The single most load-bearing fact of the milestone, and it looks like a bug until it is read:
+/// The single most load-bearing fact of the milestone, and it looks like a bug until it is read:
 /// `on_kill(a) & on_kill(b)` can NEVER fire. Each signal is raised and dropped inside its own
 /// emission (`0x62E2A0`), so the two are never true at the same moment — in either order, at any
 /// distance apart, however many times.
@@ -114,9 +112,7 @@ fn a_signal_leaf_is_false_again_the_moment_its_emission_returns() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // 2. the context has to be true BEFORE the signal
-// ---------------------------------------------------------------------------
 
 /// `(context(a) | context(b)) & (on_kill(x) | on_kill(y))` — the shape 21 shipped triggers use.
 /// The level condition holds a state, the signal does not, so the trigger fires only when the level
@@ -173,9 +169,7 @@ fn two_level_conditions_meet_in_either_order() {
     assert_eq!(fired(&mut hero_last), ["start_game"]);
 }
 
-// ---------------------------------------------------------------------------
 // 3. `strigger` once, `trigger` every time
-// ---------------------------------------------------------------------------
 
 /// Token 95 passes 1 to the constructor and token 94 passes 0 (`sub_5F6730`); the flag decides
 /// whether the "has fired" mark blocks the next rising edge.
@@ -219,9 +213,7 @@ fn a_trigger_fires_on_the_rising_edge_only() {
     assert_eq!(fired(&mut registry), ["arrive"]);
 }
 
-// ---------------------------------------------------------------------------
 // 4. a counter crossing a threshold wakes the trigger by itself
-// ---------------------------------------------------------------------------
 
 /// `inc(nturns)` walks up through the comparison to the trigger inside the call that wrote the
 /// counter. No frame is involved, and none is available: `Counter` has no Update slot either.
@@ -301,9 +293,7 @@ fn a_counter_pulse_is_two_waves_and_leaves_the_value_alone() {
     assert_eq!(registry.counter_value(counter), 0);
 }
 
-// ---------------------------------------------------------------------------
 // 5. a name may be used before it is declared, in another file
-// ---------------------------------------------------------------------------
 
 /// The registry is one namespace for the whole campaign, and resolution is a phase of its own that
 /// runs after every file has been parsed. `a_first.act` here refers to a counter and to an act that
@@ -372,11 +362,9 @@ fn a_broken_reference_is_recorded_and_never_fires() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // 6. no poll, proved from the frame's side
-// ---------------------------------------------------------------------------
 
-/// ⭐ The anti-poll test. The signal arrives BETWEEN two frames: it fires the trigger by itself, and
+/// The anti-poll test. The signal arrives BETWEEN two frames: it fires the trigger by itself, and
 /// the frame that follows sees a condition that is already false again.
 ///
 /// A port that fired triggers by re-deriving conditions once a frame would produce the exact
@@ -438,7 +426,7 @@ fn an_argument_less_signal_matches_every_emission() {
 
 /// `alive`/`dead` mirror the world; nobody is dead until the game says so.
 ///
-/// ⭐ And a consequence worth stating out loud, because it decides the order of A5's wiring:
+/// And a consequence worth stating out loud, because it decides the order of A5's wiring:
 /// **a condition that is ALREADY true when the graph is built never fires its trigger.** The
 /// original computes the whole tree once, silently (`Init` passes 0 for "notify"), and the trigger's
 /// callback only ever runs on a CHANGE. So `trigger guarded = alive(husky)` sits there quietly
@@ -471,7 +459,7 @@ fn alive_and_dead_are_a_mirror_the_game_updates() {
     );
 }
 
-/// ⭐ A name written with a capital reaches the mirror it was written into.
+/// A name written with a capital reaches the mirror it was written into.
 ///
 /// `hero(X)` and `alive(X)` are mirrors: the game writes them, the leaves read them. The writer
 /// stored the name as given while the reader looked it up lower-cased, so a name with a capital in
@@ -513,7 +501,7 @@ fn a_capitalised_name_reaches_the_hero_and_alive_mirrors() {
     assert_eq!(fired(&mut registry), ["mourned"]);
 }
 
-/// ⭐ One name, two declarations, in two different files — and both objects are live.
+/// One name, two declarations, in two different files — and both objects are live.
 ///
 /// This is not a hypothetical: `strigger kill_lil` is declared in `__sys.act` AND in
 /// `_trade_co.act`, with different conditions and different acts.
@@ -553,7 +541,7 @@ fn a_name_declared_twice_leaves_both_triggers_alive() {
     );
 }
 
-/// ⭐ A CROSS-KIND collision: a counter and a quest under one name, and neither one is lost.
+/// A CROSS-KIND collision: a counter and a quest under one name, and neither one is lost.
 ///
 /// The original has one namespace for the campaign, not one per kind: neither the name table (a
 /// sorted `string → ptr` vector) nor the live-object vector (dense, indexed by `id & 0xFFFFFF`)
@@ -595,7 +583,7 @@ fn a_counter_and_a_quest_may_share_one_name_and_both_go_on_working() {
     assert_eq!(registry.counter_value(counter), 1);
 }
 
-/// ⭐ Ids are handed out by ONE campaign-wide counter, so no two objects share a number whatever
+/// Ids are handed out by ONE campaign-wide counter, so no two objects share a number whatever
 /// their kinds.
 ///
 /// [ДИЗ] `0x5CABC1 mov edi, [esi]` reads `server[0]`, `0x5CAC2A inc dword ptr [esi]` bumps it, and
@@ -674,9 +662,7 @@ fn a_predicate_naming_no_quest_is_recorded_and_answers_not_started() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // the shipped campaign
-// ---------------------------------------------------------------------------
 
 fn acts_dir() -> PathBuf {
     game_dir().join("Data_unpacked/kdr_scripts/Scripts/acts")
@@ -778,7 +764,7 @@ fn the_shipped_campaign_builds_into_one_namespace() {
     );
 }
 
-/// ⭐ The campaign declares a name twice FOUR times, and three of the four span two kinds.
+/// The campaign declares a name twice FOUR times, and three of the four span two kinds.
 ///
 /// [ДАН] Measured by `tools/gen_gold_act_names.py` straight off the shipped files and frozen in
 /// `crates/kdgame/oracle/gold/act_names.tsv`: 562 declarations, 558 distinct names. A port with one
@@ -852,7 +838,7 @@ fn the_shipped_campaign_declares_four_names_twice() {
     assert_eq!(registry.objects_named("kill_lil").len(), 2);
 }
 
-/// ⭐ The whole namespace, against a table this parser did not produce.
+/// The whole namespace, against a table this parser did not produce.
 ///
 /// `crates/kdgame/oracle/gold/act_names.tsv` is taken off the shipped `.act` files by
 /// `tools/gen_gold_act_names.py`, which strips the comments and walks the declarations itself. It
@@ -891,7 +877,7 @@ fn the_shipped_campaign_matches_the_golden_name_table() {
     assert_eq!(distinct.len(), 558, "558 distinct names, 4 declared twice");
 }
 
-/// ⭐ **Not one name in the whole campaign resolves to nothing** — counters, acts, quests, bare
+/// **Not one name in the whole campaign resolves to nothing** — counters, acts, quests, bare
 /// condition names, all of them.
 ///
 /// Measured, not assumed, and it is the strongest evidence the deferred-resolution design is right:
@@ -914,9 +900,7 @@ fn the_shipped_campaign_has_no_dangling_names_at_all() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// ⭐ «живой кейс владельца» — расследовано до байтов: 35 завёрнутых файлов МЕРТВЫ и в оригинале.
-// ---------------------------------------------------------------------------
+// «живой кейс владельца» — расследовано до байтов: 35 завёрнутых файлов МЕРТВЫ и в оригинале.
 
 /// Дословная копия условия `lower.act:86`: ИЛИ пяти on_kill. Убийство любого из
 /// перечисленных бойцов обязано взводить триггер. Форма условия — из мёртвого файла, но сама

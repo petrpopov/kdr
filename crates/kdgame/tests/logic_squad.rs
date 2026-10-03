@@ -2,7 +2,7 @@
 //! and UNDUPLICATED on a destination's crossing patch, across every shipped transition
 //! (`tests/logic_transitions.rs`'s own 87-transition corpus, reused here by the same technique).
 //!
-//! ⭐ **С `U5` `squad::land` берёт генератор** и разыгрывает им клетку и угол каждому приехавшему
+//! **С `U5` `squad::land` берёт генератор** и разыгрывает им клетку и угол каждому приехавшему
 //! бойцу (`[ДИЗ 0x51096F…0x5109F6]`, разбор — в её собственном доке). Поэтому «повторяемо» здесь
 //! значит «при том же входе И той же позе генератора», и гейт проверяет это прямо: два вызова с
 //! одинаково заведённым [`Lehmer`] обязаны дать одинаковый ответ.

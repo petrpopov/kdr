@@ -105,9 +105,7 @@ fn quest<'a>(script: &'a Script, name: &str) -> &'a kdgame::logic::pol::ast::Que
         .unwrap_or_else(|| panic!("quest {name} must be declared"))
 }
 
-// ---------------------------------------------------------------------------
 // the corpus parses, and parses into what it parsed into
-// ---------------------------------------------------------------------------
 
 #[test]
 fn every_shipped_act_file_parses_and_the_parser_drops_nothing() {
@@ -224,9 +222,7 @@ fn the_corpus_totals_match_the_recon_reports_independent_count() {
     assert_eq!(total(DeclKind::Condition), 0);
 }
 
-// ---------------------------------------------------------------------------
 // precedence: the one thing counts cannot see
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_flipped_precedence_would_produce_a_different_tree_for_a_and_b_or_c_and_d() {
@@ -374,9 +370,7 @@ fn the_campaigns_entry_point_parses_into_the_shape_the_recon_describes() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // the smaller traps, on real data
-// ---------------------------------------------------------------------------
 
 #[test]
 fn both_terminators_really_occur_in_shipped_data() {

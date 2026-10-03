@@ -34,13 +34,11 @@ fn assets() -> Option<Assets> {
     Some(Assets::new(base))
 }
 
-// -------------------------------------------------------------------------------------------
 // Filesystem helpers shared by the cross-reference checks below. These walk the shipped tree
 // directly rather than through `shell::Assets`, matching `tests/model_species.rs` and
 // `tests/model_skn2.rs`: `Assets`'s overlay list does not include `kdr_animations` at all (see
 // `shell/assets.rs::overlay_roots`), which is where 72 of the 614 shipped `.SKIN` files and part
 // of the `species/` corpus actually live.
-// -------------------------------------------------------------------------------------------
 
 /// Every `Scripts/species/*.txt` file across both overlays (mirrors `tests/model_species.rs`).
 fn species_basenames(root: &Path) -> BTreeSet<String> {
@@ -127,9 +125,7 @@ fn bone_names_of(path: &Path) -> Option<BTreeSet<String>> {
     Some(skin.bone_names().into_iter().map(str::to_owned).collect())
 }
 
-// -------------------------------------------------------------------------------------------
 // Gate 1: both tables read to their full, measured shape with no `TableError`.
-// -------------------------------------------------------------------------------------------
 
 #[test]
 fn people_and_tech_read_to_their_measured_record_counts() {
@@ -191,9 +187,7 @@ fn people_role_and_tech_size_kind_cover_the_whole_corpus_with_the_measured_spell
     assert_eq!(kinds.values().sum::<usize>(), 59);
 }
 
-// -------------------------------------------------------------------------------------------
 // Gate 2: `animations` (people.txt only) resolves to a shipped `species/*.txt` file.
-// -------------------------------------------------------------------------------------------
 
 #[test]
 fn every_people_animations_reference_resolves_to_a_shipped_species_file() {
@@ -231,10 +225,8 @@ fn every_people_animations_reference_resolves_to_a_shipped_species_file() {
     );
 }
 
-// -------------------------------------------------------------------------------------------
 // Gate 3: `skin`/`Suit1..4`/`Scuba` (people.txt) resolve to a shipped `.SKIN` file directly;
 // `skin` (tech.txt) is a `vehicle name` KEY that resolves to one through `species/vehicle.txt`.
-// -------------------------------------------------------------------------------------------
 
 #[test]
 fn every_people_skin_reference_resolves_to_a_shipped_skin_file() {
@@ -494,11 +486,9 @@ fn vehicle_action_clips_resolve_except_the_two_measured_rotten_cells() {
     );
 }
 
-// -------------------------------------------------------------------------------------------
 // Gate 4: `description` resolves to a `str_res.txt` key. Both tables ship it empty/`-`
 // everywhere (measured), so this is a corpus-truth assertion as much as a cross-reference check:
 // a reader regression that starts inventing non-empty descriptions would show up here.
-// -------------------------------------------------------------------------------------------
 
 #[test]
 fn no_shipped_people_or_tech_row_actually_authors_a_description() {
@@ -536,11 +526,9 @@ fn no_shipped_people_or_tech_row_actually_authors_a_description() {
     assert!(missing.is_empty(), "unreachable: nothing was authored");
 }
 
-// -------------------------------------------------------------------------------------------
 // Gate 5: `shot_bone`/`view_bone` name bones that exist on that character's OWN skin — the
 // reason this module cross-references `model::skn2` at all. Measured exceptions are named, not
 // swallowed: see `src/logic/people.rs`'s module doc for what each one is.
-// -------------------------------------------------------------------------------------------
 
 #[test]
 fn shot_and_view_bones_are_found_on_the_characters_own_skin_except_the_measured_exceptions() {
@@ -637,11 +625,9 @@ fn tech_shot_and_view_bones_are_found_on_their_own_skin_except_the_measured_exce
     );
 }
 
-// -------------------------------------------------------------------------------------------
 // Gate 6: the fallback the task asked for — every bone name that failed its OWN skin's check
 // (Gates 5 and 5b) is still a real bone somewhere in the whole shipped `.SKIN` corpus, proving
 // the reference is a per-model naming mismatch, not a typo invented by this reader.
-// -------------------------------------------------------------------------------------------
 
 #[test]
 fn every_bone_reference_that_fails_its_own_skin_still_exists_somewhere_in_the_skin_corpus() {
@@ -660,7 +646,7 @@ fn every_bone_reference_that_fails_its_own_skin_still_exists_somewhere_in_the_sk
     }
     assert_eq!(
         whole_corpus_bones.len(),
-        // KDR-102: the reader reads the 72 legacy `SKIN\0` skins too, and `Dron.SKIN`'s records
+        // The reader reads the 72 legacy `SKIN\0` skins too, and `Dron.SKIN`'s records
         // contribute one bone name the SKN2 corpus never carried: `Sentr`. 570 + 1.
         571,
         "distinct bone names across the whole shipped .SKIN corpus"
@@ -702,10 +688,8 @@ fn every_bone_reference_that_fails_its_own_skin_still_exists_somewhere_in_the_sk
     );
 }
 
-// -------------------------------------------------------------------------------------------
 // A worked example, read by hand from the real table — matches `tests/model_species.rs`'s
 // `dwarf_txt_reads_a_few_cells...` convention.
-// -------------------------------------------------------------------------------------------
 
 #[test]
 fn player_reads_a_few_fields_matching_a_manual_read_of_the_file() {

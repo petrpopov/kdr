@@ -524,7 +524,7 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
     }
 }
 
-/// ⭐ W2 спеки script-coverage: звуковые колонки виджетов — корпус-гейт проводки
+/// W2 спеки script-coverage: звуковые колонки виджетов — корпус-гейт проводки
 /// `button_sound_*`/`static_sound_click` в хотспоты меню.
 ///
 /// Все числа — измерения по 43 листам `kdr_scripts/Scripts/interface` (половина `datavz`
@@ -607,7 +607,7 @@ fn widget_sound_columns_come_out_at_their_shipped_counts() {
     assert_eq!(names.len(), 17, "различных звуковых имён в корпусе");
 }
 
-/// ⭐ M8.4: the shipped HUD really becomes a draw list, at a resolution it was not authored for.
+/// The shipped HUD really becomes a draw list, at a resolution it was not authored for.
 ///
 /// This is the corpus gate for the DRAWING half. Everything it asserts is a measurement over
 /// `Scripts/interface/GameScreen.txt` and the real `pictures/interface/GameScreen/*.tga`:
@@ -752,7 +752,7 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
     assert_eq!(frame.counts(), (9, 0), "four more pictures on screen");
 }
 
-/// ⭐ M8 block 4: the four shipped sheets become a LIVING `GameScreen` — `sub_461C70` and every
+/// M8 block 4: the four shipped sheets become a LIVING `GameScreen` — `sub_461C70` and every
 /// setter the running game calls on what it built.
 ///
 /// The previous test proves the HUD becomes pictures. This one proves the pictures MOVE: a body
@@ -873,7 +873,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     assert_eq!(text_of(&hud.monitors[0], "maxmovepoints"), "59");
     assert_eq!(text_of(&hud.monitors[0], "maxhealth"), "20");
 
-    // ⭐ ≙ `sub_4682A0` (`0x468323..0x468355`) на ШИПНУТОМ `PersonMonitor.txt`: боя нет — оба поля
+    // ≙ `sub_4682A0` (`0x468323..0x468355`) на ШИПНУТОМ `PersonMonitor.txt`: боя нет — оба поля
     // очков действия показывают литерал `"--"` (`0x686014` = `2d 2d 00`), а здоровье, чьи ветки
     // режим не проверяют вовсе, остаётся числом.
     let peace = HudState {
@@ -918,7 +918,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     assert_eq!(text_of(&hud.screen, "ammo_desc"), "");
     assert!(!hud.screen.widget("weapon_icon").expect("icon").visible);
 
-    // ⭐ The `over_ui` answer itself, on the SHIPPED geometry at a real window size: dy = 240, so
+    // The `over_ui` answer itself, on the SHIPPED geometry at a real window size: dy = 240, so
     // the frame's polygon covers y 253..720 down the left edge.
     hud.sync(&armed);
     hud.layout(1280, 720);
@@ -929,7 +929,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     // ...and the first person monitor is at the top-left, `left_top` throughout.
     assert_eq!(hud.hit_test(30, 25), Some(HudHit::Monitor(0)));
 
-    // ⭐ TD-L04: the pane's sheet SLIDES — half-drawn shifts it down by `265 − 132 = 133`
+    // The pane's sheet SLIDES — half-drawn shifts it down by `265 − 132 = 133`
     // (`sub_467620`), and its own left-hand arrows ride with it. On the shipped sheet,
     // `message_scroll_down` is `246..261 × 293..315`: shifted that is screen `886..901 ×
     // 666..688` at this window size, and nothing of `GameScreen`'s own covers the spot.
@@ -965,7 +965,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     );
 }
 
-/// ⭐ Экран героя на ШИПНУТОМ `InventoryScreen.txt` ≙ блок виджета `move` в `sub_46D580`.
+/// Экран героя на ШИПНУТОМ `InventoryScreen.txt` ≙ блок виджета `move` в `sub_46D580`.
 ///
 /// Вне боя лист персонажа прячет только ТЕКУЩИЕ очки действия (`---/%0.3d` << max), в бою пишет
 /// оба (`%0.3d/%0.3d`). ⚠️ С монитором бойца это НЕ совпадает — там вне боя маскируются оба — и
@@ -1010,7 +1010,7 @@ fn the_shipped_hero_screen_masks_only_the_current_movepoints_out_of_combat() {
     );
 }
 
-/// ⭐ M8 block 9: the shipped hidden-movement curtain, end to end on the real table and the real
+/// M8 block 9: the shipped hidden-movement curtain, end to end on the real table and the real
 /// `.tga` files.
 ///
 /// Every number here is a measurement of `Scripts/interface/HiddenMovementScreen.txt` and the
@@ -1116,7 +1116,7 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
     }
     assert_eq!(resources.picture_count(), 9);
 
-    // ⭐ The measurement the eye cannot make: at 1280x720 the backdrop centres at (320, 120) and
+    // The measurement the eye cannot make: at 1280x720 the backdrop centres at (320, 120) and
     // the bar is trunc(453 * f) wide, at (320 + 172, 120 + 437), whatever f is.
     curtain.layout(1280, 720);
     for fraction in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
@@ -1144,7 +1144,7 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
     }
 }
 
-/// ⭐ `Assets::screen_file` must reach BOTH interface directories, and this is the test that would
+/// `Assets::screen_file` must reach BOTH interface directories, and this is the test that would
 /// have caught the reason `PanicScreen` looked missing.
 ///
 /// The loader used to join `Data_unpacked/kdr_scripts/Scripts` unconditionally, so the 33 sheets

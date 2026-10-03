@@ -82,7 +82,7 @@ fn variant_of(name: &str) -> IconVariant {
     }
 }
 
-/// ⭐ `0x484A70` / `0x484B50` / `0x484C30`: синтез растра-варианта, пиксель в пиксель.
+/// `0x484A70` / `0x484B50` / `0x484C30`: синтез растра-варианта, пиксель в пиксель.
 #[test]
 fn the_icon_tint_matches_the_original_pixel_for_pixel() {
     let rows = gold("icon_variant_fill.tsv");
@@ -171,7 +171,7 @@ fn the_colourkey_survives_the_tint() {
     assert_eq!(painted.rgba, source.rgba);
 }
 
-/// ⭐ `sub_486360` (`0x486360`): флаги → индекс варианта, включая порядок двух `cmovne`.
+/// `sub_486360` (`0x486360`): флаги → индекс варианта, включая порядок двух `cmovne`.
 #[test]
 fn the_variant_index_matches_the_original_flag_for_flag() {
     let rows = gold("icon_variant_index.tsv");

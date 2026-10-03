@@ -428,7 +428,7 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
     );
 }
 
-/// **KDR-107 acceptance**: the owner's h_house report -- "хакер видит врагов из-за здания;
+/// **acceptance**: the owner's h_house report -- "хакер видит врагов из-за здания;
 /// Лорис стреляла из здания". Positions are the `selected body` entries of that very run
 /// (`nnn.log`, the second h_house load): the player entered the ambush house through
 /// `door05` and stood at hex 2027 (26.5, 21.7, z 0.455); the street west of the house at
@@ -506,7 +506,7 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
     );
 }
 
-/// **KDR-107 control**: a street-level pair with nothing between it stays visible -- the
+/// **control**: a street-level pair with nothing between it stays visible -- the
 /// occlusion fix must never flip the OPEN answer. Both points are south of the ambush
 /// house on open street (verified against the same trace the blocked pair asks).
 #[test]
@@ -555,7 +555,7 @@ fn kdr107_an_open_street_pair_stays_visible() {
     );
 }
 
-/// **KDR-107, двери**: открытая ПОСЛЕ загрузки дверь перестаёт резать луч.
+/// **двери**: открытая ПОСЛЕ загрузки дверь перестаёт резать луч.
 ///
 /// [ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: в оригинале дверей в статичном октодереве нет —
 /// их обходит резервный проход по объектам уровня, трассируя грани детали по ЖИВОЙ матрице

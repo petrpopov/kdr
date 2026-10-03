@@ -44,9 +44,7 @@ fn bytes(assets: &Assets, logical: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
 }
 
-// ---------------------------------------------------------------------------
 // the record grammar, on the two files that actually exercise it
-// ---------------------------------------------------------------------------
 
 /// The whole point of the 2026-08-10 parser fix, measured on shipped bytes.
 ///
@@ -115,9 +113,7 @@ fn the_six_multi_line_unquoted_records_survive_whole() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // locale2 -- the overlay
-// ---------------------------------------------------------------------------
 
 #[test]
 fn locale2_has_its_shipped_shape() {
@@ -250,9 +246,7 @@ fn the_loaders_hand_their_display_columns_through_the_overlay() {
     assert_eq!(h_house.display_name, "Жилая зона");
 }
 
-// ---------------------------------------------------------------------------
 // locale -- the phrases
-// ---------------------------------------------------------------------------
 
 #[test]
 fn locale_has_its_shipped_shape_and_its_sound_paths_are_rewritten() {
@@ -292,9 +286,7 @@ fn a_missing_phrase_is_printed_where_str_res_and_locale2_stay_silent() {
     assert_eq!(strings.get("no_such_phrase_at_all"), "");
 }
 
-// ---------------------------------------------------------------------------
 // str_res -- the `%i` fix
-// ---------------------------------------------------------------------------
 
 /// Five shipped lines carry `%i`; before 2026-08-10 the port printed the token itself.
 #[test]
@@ -340,9 +332,7 @@ fn every_shipped_placeholder_is_filled() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // the four smaller files
-// ---------------------------------------------------------------------------
 
 #[test]
 fn tips_is_headerless_and_holds_every_shipped_hint() {

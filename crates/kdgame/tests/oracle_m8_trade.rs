@@ -48,7 +48,7 @@ fn factor(text: &str) -> Option<f32> {
     (text != "miss").then(|| f32_from_hex(text))
 }
 
-/// ⭐ `AmmoThing::GetCost` (`0x537A20`), бит-в-бит.
+/// `AmmoThing::GetCost` (`0x537A20`), бит-в-бит.
 #[test]
 fn the_ammunition_cost_matches_the_original_bit_for_bit() {
     let rows = gold("ammo_cost.tsv");
@@ -111,7 +111,7 @@ fn the_ammunition_table_covers_truncation_zero_and_the_integer_indefinite() {
     );
 }
 
-/// ⭐ `sub_57D490` (`0x57D490`): цена ПОКУПКИ игроком, обе ветки.
+/// `sub_57D490` (`0x57D490`): цена ПОКУПКИ игроком, обе ветки.
 #[test]
 fn the_buy_factor_matches_the_original_bit_for_bit() {
     let rows = gold("trade_buy_factor.tsv");
@@ -128,7 +128,7 @@ fn the_buy_factor_matches_the_original_bit_for_bit() {
     }
 }
 
-/// ⭐ `sub_57D420` (`0x57D420`): цена ПРОДАЖИ игроком, обе ветки.
+/// `sub_57D420` (`0x57D420`): цена ПРОДАЖИ игроком, обе ветки.
 #[test]
 fn the_sell_factor_matches_the_original_bit_for_bit() {
     let rows = gold("trade_sell_factor.tsv");
@@ -145,7 +145,7 @@ fn the_sell_factor_matches_the_original_bit_for_bit() {
     }
 }
 
-/// ⭐ Главное, ради чего снималась третья таблица: константа `0.7f` доказана ИСПОЛНЕНИЕМ ветки
+/// Главное, ради чего снималась третья таблица: константа `0.7f` доказана ИСПОЛНЕНИЕМ ветки
 /// промаха, а не чтением байтов по `0x684B14`.
 ///
 /// И асимметрия двух промахов — тоже: у покупки инструкции умножения НЕТ ВОВСЕ (`×1.0`), у

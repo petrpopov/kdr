@@ -1,4 +1,4 @@
-//! KDR-76: взлом вещей хакером — банкоматы (`uo_old_bank`/`uo_automat`), сейфы (`uo_safe`)
+//! Взлом вещей хакером — банкоматы (`uo_old_bank`/`uo_automat`), сейфы (`uo_safe`)
 //! и прочие контейнеры (`use` + `storage` объекты `.mllev`).
 //!
 //! Разведка: `docs/superpowers/specs/2026-09-04-kdr76-hackable-containers-atm-safe.md`.
@@ -175,7 +175,7 @@ fn china_towns_bmachine_and_safe_carry_their_authored_thresholds() {
 }
 
 /// T2 (поведение, живая china_town): хакер у банкомата — гейт по wisdom(60), содержимое
-/// money1000 НА ПОЛКЕ ОКНА (KDR-86: пол ничего не получает), опыт +100; вторая попытка
+/// money1000 НА ПОЛКЕ ОКНА (пол ничего не получает), опыт +100; вторая попытка
 /// ничего не добавляет; мудрость ровно 60 (порог не достигнут) — отказ и пусто.
 #[test]
 fn hacking_china_towns_bmachine_yields_its_contents_once() {
@@ -192,7 +192,7 @@ fn hacking_china_towns_bmachine_yields_its_contents_once() {
     // ЛЮДИ china_town с пустой фазой, которых умеет ставить spawnz (spawnz ставит только
     // строки без фазы; homeless-строки карты все с фазой -- потому не годятся).
     //
-    // ⭐ KDR-85: боец встаёт на уличную клетку 2651 ВПЛОТНУЮ к банкомату, а не на его
+    // Боец встаёт на уличную клетку 2651 ВПЛОТНУЮ к банкомату, а не на его
     // гекс: 2744 заперт со всех шести рёбер («киоск», замер в
     // docs/audit/2026-09-05-kdr85-kdr86-container-approach-storebox.md), и подход
     // из кармана невозможен.
@@ -237,7 +237,7 @@ fn hacking_china_towns_bmachine_yields_its_contents_once() {
         "мудрость 61 против порога 60 -- вскрыто"
     );
 
-    // Содержимое: money1000 лежит НА ПОЛКЕ ОКНА (KDR-86), пол пуст.
+    // Содержимое: money1000 лежит НА ПОЛКЕ ОКНА, пол пуст.
     assert_eq!(shelf_money(&scene), 1, "money1000 на полке окна-хранилища");
     assert!(
         scene.debug_ground_descriptions().is_empty(),

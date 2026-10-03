@@ -101,7 +101,7 @@ fn projection_has_a_stable_60_degree_vertical_fov_and_zero_to_one_depth() {
     assert!((far_clip.z / far_clip.w - 1.0).abs() < EPSILON);
 }
 
-/// ⭐ The 4:3 floor. The original hardwires its horizontal scale to `cot(fov/2) * 0.75`
+/// The 4:3 floor. The original hardwires its horizontal scale to `cot(fov/2) * 0.75`
 /// (`0x4B107D mov dword ptr [esi + 0x3c], 0x3f400000`), i.e. it always shows a 4:3 field. This port
 /// derives the field from the frame so widescreen works at all -- but on a frame NARROWER than 4:3
 /// that derivation would start cropping the sides the original showed, so below 4:3 the horizontal
@@ -176,7 +176,7 @@ fn wheel_adjusts_speed_logarithmically_and_obeys_explicit_limits() {
     assert_eq!(camera.speed(), Camera::MIN_SPEED);
 }
 
-/// ⭐ M8 (camera block): `sub_4C63D0`'s corridor, read out of the PE — `[0x684A08] = 7.0` and
+/// M8 (camera block): `sub_4C63D0`'s corridor, read out of the PE — `[0x684A08] = 7.0` and
 /// `[0x68A790] = 40.0`. Zooming past either end must SATURATE, never overshoot, and the eye must
 /// never travel farther than the corridor is wide.
 #[test]
@@ -245,7 +245,7 @@ fn wheel_notches_zoom_in_by_the_documented_step() {
     assert!((before - camera.orbit_distance() - Camera::ZOOM_PER_WHEEL_NOTCH).abs() < EPSILON);
 }
 
-/// ⭐ The 2026-08-11 live-run defect itself: focusing must leave the soldier ELEVEN units away
+/// The 2026-08-11 live-run defect itself: focusing must leave the soldier ELEVEN units away
 /// (`sub_494300`'s `point − dir*11.0`) and centred in the view -- not 2.2 units away with `yaw`
 /// reset, which is what the old `Camera::from_bounds`-around-one-point did.
 #[test]
@@ -273,7 +273,7 @@ fn focus_puts_the_target_eleven_units_ahead_and_dead_centre() {
     );
 }
 
-/// ⭐ Live-run defect A3 «это какой-то тупой зум, он угол не изменил»: a focus lands at EXACTLY 45°
+/// Live-run defect A3 «это какой-то тупой зум, он угол не изменил»: a focus lands at EXACTLY 45°
 /// of downward tilt, whatever the camera was doing beforehand. `sub_4939E0` builds its candidate ray
 /// from the single PE constant at `0x689A30` = `(double)(float)(pi/4)`, so the tilt is not a
 /// carried-over value and not a clamp -- it is that number.
@@ -421,14 +421,12 @@ fn nonfinite_inputs_and_tiny_aspect_fall_back_to_finite_camera_state() {
     assert_eq!(camera.position(), start);
 }
 
-// ---------------------------------------------------------------------------------------------
-// ⭐ M8 camera block, second pass: the flight (A2), the level clamp (A4) and the orbit pivot (A5).
-// ---------------------------------------------------------------------------------------------
+// M8 camera block, second pass: the flight (A2), the level clamp (A4) and the orbit pivot (A5).
 
 /// A2 «слишком быстро -- в ориге это плавно». A focus with a duration must NOT arrive on the frame
 /// it was ordered: it flies.
 ///
-/// ⭐ And it flies for `0.2 + 0.1` seconds, not `0.2`. The `seconds` argument is the destination
+/// And it flies for `0.2 + 0.1` seconds, not `0.2`. The `seconds` argument is the destination
 /// KEYFRAME's time on the original's track, whose clock starts at `-0.1`
 /// (`0x4C6A29 mov dword ptr [edi+0x104], 0xbdcccccd`) with the departure pose keyed there too -- so
 /// the trip is a third longer than its nominal duration. This is the 2026-08-12 live-run complaint
@@ -476,7 +474,7 @@ fn a_focus_with_a_duration_flies_instead_of_teleporting() {
 
 /// The flight durations are the original's, read at their call sites and kept together.
 ///
-/// ⭐ Блок E: a third constant, `Camera::FOLLOW_SECONDS = 0.5`, was asserted here until
+/// Блок E: a third constant, `Camera::FOLLOW_SECONDS = 0.5`, was asserted here until
 /// 2026-08-13. It was wrong (a recon report had `PoL::CamFollowAct` and `PoL::CameraFocusAct`
 /// swapped — the follow's own body `sub_631EA0` loads `0x3E4CCCCD` = `0.2`) AND it had no callers,
 /// so it was deleted rather than corrected. The follow's real period lives on the thing that
@@ -492,7 +490,7 @@ fn the_three_flight_durations_are_the_originals() {
     );
 }
 
-/// ⭐ Блок E, the question the plan demanded be ANSWERED rather than assumed: does re-issuing a
+/// Блок E, the question the plan demanded be ANSWERED rather than assumed: does re-issuing a
 /// `LookAt` every 0.2 s make the camera ride continuously, or does it stutter?
 ///
 /// It rides. [`Camera::fly_to`] keys the flight's start at `self.pose` — the pose the camera has
@@ -713,7 +711,7 @@ fn zooming_after_re_aiming_closes_on_the_pivot() {
     assert!((after - (before - 4.0 * Camera::ZOOM_PER_WHEEL_NOTCH)).abs() < 1e-3);
 }
 
-/// ⭐ `sub_4C5A90`: panning slides along the ground however steeply the camera is tilted, because
+/// `sub_4C5A90`: panning slides along the ground however steeply the camera is tilted, because
 /// the original forces the Z of both basis vectors to zero before using them.
 #[test]
 fn panning_never_changes_height_however_steep_the_tilt_is() {
@@ -752,7 +750,7 @@ fn a_pan_routes_its_third_component_to_the_zoom() {
     );
 }
 
-/// ⭐ `sub_4C6180`: the orbit turns the camera AROUND the pivot, so what it is looking at stays put.
+/// `sub_4C6180`: the orbit turns the camera AROUND the pivot, so what it is looking at stays put.
 #[test]
 fn the_orbit_keeps_its_pivot_and_its_distance() {
     let mut camera = Camera::from_bounds(&bounds());
@@ -809,7 +807,7 @@ fn turning_on_the_spot_leaves_the_eye_where_it_is() {
 /// `game.camera_speed` is its own number, not the `-freelook` fly rate — and it takes TWO steps to
 /// reach its live value, which is the point of this test.
 ///
-/// ⛔ Rewritten by A3 (2026-08-13). This test used to assert `1.0` as the camera's final speed and
+/// ⛔ Rewritten by A3. This test used to assert `1.0` as the camera's final speed and
 /// call it "the original's". `1.0` is only the STATIC INITIALIZER: the four bytes at `0x6F1008` and
 /// `0x6F1004`. `sub_402CF0` @ `0x402CF0` — the camera scroll/rotate routine the level tick calls
 /// every frame — overwrites both of them with the config value the first time it runs, behind a
@@ -875,7 +873,7 @@ fn camera_speed_starts_at_the_static_initializer_and_the_config_overwrites_it() 
     assert_eq!(camera.camera_speed(), Camera::MAX_CAMERA_SPEED);
 }
 
-/// ⭐ M8 (A): the view-from-a-soldier mode is a MODE — while it is on, the bone owns the pose and
+/// M8 (A): the view-from-a-soldier mode is a MODE — while it is on, the bone owns the pose and
 /// nothing else may write it.
 #[test]
 fn the_person_camera_is_a_mode_that_locks_out_every_other_pose_writer() {
@@ -993,7 +991,7 @@ fn leaving_the_person_camera_flies_back_over_the_originals_own_second() {
     assert_vec3_close(camera.position(), home.position);
 }
 
-/// ⭐ Блок F-c ≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C`: наклон в режиме `2` зажат в **ровно
+/// Блок F-c ≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C`: наклон в режиме `2` зажат в **ровно
 /// ±81.0°**, симметрично, и обе стороны рамки — иммедиаты образа.
 #[test]
 fn the_person_camera_tilt_stops_at_the_originals_eighty_one_degrees() {
@@ -1016,7 +1014,7 @@ fn the_person_camera_tilt_stops_at_the_originals_eighty_one_degrees() {
 
     camera.add_person_pitch(10.0);
     assert_eq!(camera.person_pitch(), Camera::PERSON_PITCH_LIMIT);
-    // ⭐ Долга рамка НЕ копит: следующий шаг вниз уходит от предела сразу, а не отрабатывает
+    // Долга рамка НЕ копит: следующий шаг вниз уходит от предела сразу, а не отрабатывает
     // накопленные десять радиан.
     camera.add_person_pitch(-0.25);
     assert!((camera.person_pitch() - (Camera::PERSON_PITCH_LIMIT - 0.25)).abs() < 1e-6);
@@ -1030,7 +1028,7 @@ fn the_person_camera_tilt_stops_at_the_originals_eighty_one_degrees() {
     );
 }
 
-/// ⭐ Блок F-c ≙ `sub_4B8460` (`0x4B8460`), поле `+0x110`: поворот пределов НЕ имеет, только
+/// Блок F-c ≙ `sub_4B8460` (`0x4B8460`), поле `+0x110`: поворот пределов НЕ имеет, только
 /// `fmod` на `float`-овом `2π`, расширенном до `double` — и `fmod` сохраняет знак делимого.
 #[test]
 fn the_person_camera_turn_is_a_full_circle_folded_by_the_originals_two_pi() {
@@ -1038,7 +1036,7 @@ fn the_person_camera_turn_is_a_full_circle_folded_by_the_originals_two_pi() {
     camera.attach_to_person(0);
     assert_eq!(camera.person_yaw(), 0.0);
 
-    // ⭐ Константа образа, а НЕ `std::f64::consts::TAU`: она расширена из `float`.
+    // Константа образа, а НЕ `std::f64::consts::TAU`: она расширена из `float`.
     assert!(
         (Camera::PERSON_TWO_PI - 6.283_185_482_025_146_5).abs() < 1e-15,
         "{}",
@@ -1071,7 +1069,7 @@ fn the_person_camera_turn_is_a_full_circle_folded_by_the_originals_two_pi() {
     assert!(camera.person_yaw() < 0.0);
 }
 
-/// ⭐ Блок F-c: накрученные мышью углы ЛОЖАТСЯ на позу, взятую с кости, и вход в режим их
+/// Блок F-c: накрученные мышью углы ЛОЖАТСЯ на позу, взятую с кости, и вход в режим их
 /// обнуляет (`sub_4B7FE0` создаёт объект стратегии заново).
 #[test]
 fn the_person_camera_angles_ride_on_top_of_the_bone_and_reset_on_entry() {
@@ -1118,9 +1116,7 @@ fn the_person_camera_angles_ride_on_top_of_the_bone_and_reset_on_entry() {
     assert!(camera.pose().yaw_radians.abs() < 1e-4);
 }
 
-// ---------------------------------------------------------------------------------------------
 // L7: поза, с которой камера оригинала начинает существовать
-// ---------------------------------------------------------------------------------------------
 
 /// `[ДИЗ] sub_4B0FD0`: глаз в начале координат, взгляд `(1/√2, 0, −1/√2)` — по `+X` и 45° вниз.
 /// Углы порта проверяются ПОСЛЕДСТВИЕМ (куда смотрит камера), а не своими значениями: конвенция
@@ -1162,7 +1158,7 @@ fn placing_the_camera_cancels_a_flight_in_progress() {
     assert_vec3_close(camera.position(), Vec3::ZERO);
 }
 
-/// ⭐⭐ **L7, приёмка на настоящих картах: с какой стороны камера смотрит при заходе.**
+/// **L7, приёмка на настоящих картах: с какой стороны камера смотрит при заходе.**
 ///
 /// Заход на уровень у оригинала — это `GameFormImp` слот 2 (`sub_569F30`), состояние `0`:
 /// выделить бойца (`sub_56B0E0`) и навести на него камеру за `0.2 с` (`Cameraman` слот 2,
@@ -1225,7 +1221,7 @@ fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_imp
     );
 }
 
-/// ⭐ L7-в: камера, наведённая на ТЕЛО, целится не в ноги, а на метр выше — `sub_530660`.
+/// L7-в: камера, наведённая на ТЕЛО, целится не в ноги, а на метр выше — `sub_530660`.
 ///
 /// Проверяется по-настоящему боевым путём: карта корпуса, камера возвращается в позу захода
 /// движка (`GameScene::debug_place_camera_at_engine_start`, `[ДИЗ] sub_4B0FD0`), затем нажимается
@@ -1307,10 +1303,8 @@ fn corpus_maps() -> Option<std::path::PathBuf> {
     maps.is_dir().then_some(maps)
 }
 
-// ---------------------------------------------------------------------------------------------
-// ⭐ W5b (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5b):
+// W5b (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5b):
 // `Scripts/camera.txt` ≙ `sub_4B12D0` — три ключа клип-плоскостей в структуре `0x70E784`.
-// ---------------------------------------------------------------------------------------------
 
 use kdgame::level::camera::ClipPlanes;
 

@@ -87,7 +87,7 @@ fn dump(grid: &Grid) -> String {
     out
 }
 
-/// ⭐ `sub_485EE0` (`0x485EE0`): пиксель в координаты ячейки, строка за строкой.
+/// `sub_485EE0` (`0x485EE0`): пиксель в координаты ячейки, строка за строкой.
 #[test]
 fn the_pixel_to_cell_matches_the_original_row_for_row() {
     let rows = gold("grid_pixel_to_cell.tsv");
@@ -149,7 +149,7 @@ fn the_pixel_grid_really_separates_truncation_from_flooring() {
     assert_eq!(origins.len(), 9, "девять шипнутых слотов: {origins:?}");
 }
 
-/// ⭐ `sub_485470` (`0x485470`): пиксель -> ячейка -> «пригодна ли», строка за строкой.
+/// `sub_485470` (`0x485470`): пиксель -> ячейка -> «пригодна ли», строка за строкой.
 #[test]
 fn the_cell_predicate_matches_the_original_row_for_row() {
     let rows = gold("grid_cell_is_open.tsv");
@@ -216,7 +216,7 @@ fn the_cell_grid_covers_both_sides_of_every_boundary() {
     assert!(!value(BACKPACK_LEFT + 280, BACKPACK_TOP + 100), "(28, 10)");
 }
 
-/// ⭐ `sub_486080` (`0x486080`): заливка прямоугольника, вся сетка целиком.
+/// `sub_486080` (`0x486080`): заливка прямоугольника, вся сетка целиком.
 #[test]
 fn the_fill_rect_matches_the_original_cell_for_cell() {
     let rows = gold("grid_fill_rect.tsv");
@@ -296,7 +296,7 @@ fn the_fill_grid_contains_the_degenerate_the_inverted_and_the_overflowing() {
     );
 }
 
-/// ⭐ `sub_4860E0` (`0x4860E0`): раскладка полей и пиксельный регион.
+/// `sub_4860E0` (`0x4860E0`): раскладка полей и пиксельный регион.
 ///
 /// Строки с ОТРИЦАТЕЛЬНЫМ размером сюда не попадают — это известное расхождение, оно проверяется
 /// отдельным тестом ниже.

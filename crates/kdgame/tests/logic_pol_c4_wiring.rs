@@ -1,7 +1,6 @@
-//! ⭐ **Task C4: the campaign's acts really change the level the player is looking at.**
+//! **Task C4: the campaign's acts really change the level the player is looking at.**
 //!
 //! Contract: `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`.
-//! Recon: `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §6,
 //! `docs/audit/recon-script-06-campaign.md` §Вопрос 2 and §Вопрос 6.
 //!
 //! # Why these tests are shaped the way they are
@@ -110,7 +109,7 @@ fn run_frames_answering(scene: &mut GameScene, frames: usize, yes: bool) {
 
 /// How many bodies are IN the game right now — a corpse is not one.
 ///
-/// ⭐ `R4a2`: тела, которое `disappear(X)` унёс с карты, в обходе уже НЕТ вовсе — слот реестра
+/// `R4a2`: тела, которое `disappear(X)` унёс с карты, в обходе уже НЕТ вовсе — слот реестра
 /// освобождается вместе с телом. Отсеивать остаётся только труп: он лежит в своей записи
 /// помеченным ([`GameScene::bodies`] его выдаёт, [`PopulationPlacement::is_gone`] отвечает «да»).
 fn standing(scene: &GameScene) -> usize {
@@ -130,11 +129,9 @@ fn hostile(scene: &GameScene) -> usize {
         .count()
 }
 
-// ---------------------------------------------------------------------------
-// 1. ⭐ the acceptance of the whole session: the opening scene of `h_house`
-// ---------------------------------------------------------------------------
+// 1. the acceptance of the whole session: the opening scene of `h_house`
 
-/// ⭐ **The first scene of the game really changes who stands on the map.**
+/// **The first scene of the game really changes who stands on the map.**
 ///
 /// `[ДАН]` `__sys.act:44` — `strigger start_game = context(h_house,0) & hero(player) : … &
 /// first_scene_act.`, and `first_scene_act` opens with
@@ -204,12 +201,12 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
         (22, 12),
         "recon-script-09 §6.2: after `first_scene_act` 22 bodies stand, 12 of them hostile"
     );
-    // ⭐ `R4a1`: здесь проверялось, что снятые тела ПОМЕЧЕНЫ, а не удалены, — «индексы остальных
+    // `R4a1`: здесь проверялось, что снятые тела ПОМЕЧЕНЫ, а не удалены, — «индексы остальных
     // не должны сдвинуться». Свойство никуда не делось, но проверяется теперь прямо: тело
     // адресуется номером слота реестра, `disappear` слот освобождает, и никакой сдвиг соседей
     // при этом невозможен по устройству.
     //
-    // ⭐ `R4a2`: помеченных тел не бывает вовсе — исчезновение снимает запись вместе с телом
+    // `R4a2`: помеченных тел не бывает вовсе — исчезновение снимает запись вместе с телом
     // (`sub_5C6960` → `sub_51F590`, «удаление из реестра ЕСТЬ уничтожение объекта»).
     let doomed_after = scene
         .bodies()
@@ -221,7 +218,7 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
     );
 }
 
-/// ⭐ **`R4b`, тест 4: труп переживает выдачу его прежнего номера новому телу и не путается с ним.**
+/// **`R4b`, тест 4: труп переживает выдачу его прежнего номера новому телу и не путается с ним.**
 ///
 /// Живёт тут, а не в своём файле, потому что нужна ровно эта сцена: `first_scene_act` делает пять
 /// `disappear` и пять `spawnz`, то есть освобождает семь номеров и тут же раздаёт их двенадцати
@@ -306,7 +303,7 @@ fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
     );
 }
 
-/// ⭐ **`R4d`: труп, чей номер уже занят новым жильцом, обязан ЕХАТЬ В ПУШИ ПЕРЕСБОРКИ.**
+/// **`R4d`: труп, чей номер уже занят новым жильцом, обязан ЕХАТЬ В ПУШИ ПЕРЕСБОРКИ.**
 ///
 /// ⛔ Дефект, найденный проверкой `R4c`: отбор трупов для всех сборщиков пересборки спрашивал «пуст
 /// ли слот с этим номером». После `R4c` номер освобождается сразу и достаётся следующему созданному
@@ -388,11 +385,9 @@ fn a_corpse_whose_number_was_retaken_still_travels_in_the_rebuild_pushes() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // 2. `alignment(...)` outlives the map
-// ---------------------------------------------------------------------------
 
-/// ⭐ **Contract §4: a relation the script sets survives a level change.**
+/// **Contract §4: a relation the script sets survives a level change.**
 ///
 /// `recon-script-06` §Q5: in the original the faction manager `sub_576080()` is itself a global and
 /// simply keeps what `sub_577D30` wrote. This port re-parses `Scripts/Logic/alignment.txt` on every
@@ -438,11 +433,9 @@ fn a_relation_the_script_set_survives_a_level_change() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // 3. `level(X)` carries the party off the map
-// ---------------------------------------------------------------------------
 
-/// ⭐ **Contract §6, and the acceptance of task C4's hardest half.**
+/// **Contract §6, and the acceptance of task C4's hardest half.**
 ///
 /// `level(X)` passes no check of any kind (`recon-script-06` §Q2), so a trigger that fires on entry
 /// takes the party off `h_house` at once. Two things are measured, and both are needed: the field
@@ -506,9 +499,7 @@ fn the_verb_level_really_asks_for_another_map() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // 4. `disable_level(X)` really shuts a way out
-// ---------------------------------------------------------------------------
 
 /// Walks the squad onto the nearest crossing patch, through the real pathfinder and the real walk —
 /// the same steps a player makes with a click, and the same helper shape
@@ -552,7 +543,7 @@ fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<usize> {
     Some(scene.body(index).hex)
 }
 
-/// ⭐ **`disable_level(X)` really shuts the way out, and `enable_level(X)` opens it again.**
+/// **`disable_level(X)` really shuts the way out, and `enable_level(X)` opens it again.**
 ///
 /// This is the third test of `sub_5498A0` — the campaign's list of FORBIDDEN levels — reaching the
 /// place it is asked from. Until C4 the port had no script runtime and treated every exit
@@ -618,11 +609,9 @@ fn disable_level_really_shuts_the_way_out_of_h_house() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // 5. `exp(N)` moves the fighters' experience
-// ---------------------------------------------------------------------------
 
-/// ⭐ `exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40` → `sub_526A20(total, 4)` → `sub_514190` per fighter.
+/// `exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40` → `sub_526A20(total, 4)` → `sub_514190` per fighter.
 ///
 /// The split itself has a golden table of its own in `logic::pol::act_world`; what is measured here
 /// is that the number reaches a real body's real pool on a real map. `h_house` starts with a squad
@@ -676,9 +665,7 @@ fn the_verb_exp_really_moves_a_fighters_experience() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 7. ⭐ Вербовка: `add_hero` сам вносит имя в реестр и доводит бойца до отряда
-// ---------------------------------------------------------------------------
+// 7. Вербовка: `add_hero` сам вносит имя в реестр и доводит бойца до отряда
 
 /// Сколько тел стоит сейчас за игрока.
 fn squad_bodies(scene: &GameScene) -> Vec<String> {
@@ -689,7 +676,7 @@ fn squad_bodies(scene: &GameScene) -> Vec<String> {
         .collect()
 }
 
-/// ⭐⭐ **Приёмка правки 2026-08-20, по настоящему пути игры и без единого прямого вызова
+/// **Приёмка правки 2026-08-20, по настоящему пути игры и без единого прямого вызова
 /// `ScriptWorld`.** Уровень загружается, скрипт исполняется кадрами, состав отряда считается до
 /// и после.
 ///
@@ -789,7 +776,7 @@ fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// ⭐ Аватарка бойца, вступившего ПОСЛЕ загрузки уровня.
+/// Аватарка бойца, вступившего ПОСЛЕ загрузки уровня.
 ///
 /// `load_portraits` пробегает расстановку один раз, на загрузке, и берёт только тела, которые уже
 /// в команде игрока. Боец, вступивший позже скриптом, не попадал ни в один список ресурсов — и
@@ -843,7 +830,7 @@ fn a_hero_who_joins_later_gets_his_portrait_loaded() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// ⭐ Окно «Взять %s в команду?» и оба его ответа.
+/// Окно «Взять %s в команду?» и оба его ответа.
 ///
 /// Владелец 2026-08-20: «такое окно появляется у всех персонажей, которых можно взять в команду, и
 /// если нажмёшь Нет — персонаж не присоединяется».
@@ -903,10 +890,10 @@ fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// ⭐ **Замер владельца 2026-08-20: «когда персонаж вступает в отряд, он говорит своё, а
+/// **Замер владельца 2026-08-20: «когда персонаж вступает в отряд, он говорит своё, а
 /// остальные откликаются» — у порта не звучало ничего.**
 ///
-/// Устройство снято с оригинала (`docs/audit/recon-recruit-phrases.md`): это не диалог и не
+/// Устройство снято с оригинала: это не диалог и не
 /// скрипт, а ОЗВУЧКА строки `teammate` таблицы `Scripts/species/sounds.txt`. `sub_5287F0` шлёт
 /// новичку событие `46` (`come:`), затем обходит отряд и шлёт `47` (`new:`) каждому, кроме него;
 /// каждый сам бросает свой кубик на процент из данных, и прошедшие реплики выстраиваются в
@@ -965,14 +952,14 @@ fn a_hero_who_joins_speaks_first_and_the_squad_answers_after_him() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// ⭐ Вторая половина того же замера: **отвечают ОСТАЛЬНЫЕ**, и отвечают откликом `new:`.
+/// Вторая половина того же замера: **отвечают ОСТАЛЬНЫЕ**, и отвечают откликом `new:`.
 ///
 /// `china_town` для этого не годится — отряд туда ПРИХОДИТ, и в расстановке карты своих тел нет,
 /// так что откликаться там некому. На `h_house` в команде игрока стоит `player` (Хакер), у него в
 /// строке `teammate` есть `new: hacker/team_new=70%`, а у вербуемого `bartolomiu` собственной
 /// колонки в `sounds.txt` нет вовсе — значит всё, что прозвучит, это и есть отклик.
 ///
-/// ⭐ Кубик детерминирован: `rand()` MSVC без `srand()` стартует с зерна `1`
+/// Кубик детерминирован: `rand()` MSVC без `srand()` стартует с зерна `1`
 /// ([`kdgame::logic::rng::CrtRand`]), поэтому «выпало или нет» здесь — воспроизводимый факт, а не
 /// случайность. Тест проверяет ПРИРОДУ прозвучавшего, а не само его наличие: при иной раскладке
 /// кубика список окажется пуст, и это тоже верное поведение.
@@ -1014,7 +1001,7 @@ fn the_squad_answers_a_newcomer_with_its_own_line() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// ⭐ Панель и цифровой ряд обязаны идти ОДНИМ порядком.
+/// Панель и цифровой ряд обязаны идти ОДНИМ порядком.
 ///
 /// Владелец 2026-08-20, после первой правки порядка: «в HUD да, а кнопки вызова поменялись
 /// местами: чтобы активировать хакера, пришлось нажать 2, а для Джоба 1, хотя должно быть

@@ -55,9 +55,7 @@ fn corpus_available(base: &Path) -> bool {
     false
 }
 
-// ---------------------------------------------------------------------------------------------
 // 1. The `hold_type` -> species column table (no corpus needed)
-// ---------------------------------------------------------------------------------------------
 
 /// Every shipped spelling, paired with the column the original's `_BitScanForward(mask)` lands
 /// on. Written out per spelling rather than derived, so that reading the enum's own order
@@ -135,9 +133,7 @@ fn hold_type_matching_ignores_case_and_surrounding_space() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
 // 2. Resolution over synthetic tables (no corpus needed)
-// ---------------------------------------------------------------------------------------------
 
 fn common(sys_name: &str) -> ItemCommon {
     ItemCommon {
@@ -376,9 +372,7 @@ fn worn_and_loose_items_hold_nothing_and_change_no_class() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // 3. The shipped corpus
-// ---------------------------------------------------------------------------------------------
 
 /// Rows whose prop `.SKIN` is known-missing or known-unreadable in the shipped data. Empty, and
 /// deliberately so: the corpus gate below asserts it stays empty rather than quietly growing, so
@@ -520,16 +514,14 @@ fn every_shipped_prop_skin_parses_into_a_mesh() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
 // 4. End to end: the class actually reaches clip selection
-// ---------------------------------------------------------------------------------------------
 
 /// `freezone` places `lor` (`people.txt`: `scripts/species/newarmy.txt`) holding
 /// `brooklin_normal`, whose `weapon (brooklin, …)` row spells `hold_type = rifle` — and the row's
 /// phase (`0.1.2.3`) is seated by an ordinary level load, so the column choice is observable in
 /// the loaded scene.
 ///
-/// ⚠️ **Перезаякорено (KDR-129), диагноз прежней привязки стал точным.** Раньше уровень был
+/// ⚠️ **Перезаякорено, диагноз прежней привязки стал точным.** Раньше уровень был
 /// `h_house`: там все стрелки (`specops_*` с `k16/mg32`) стоят в строках с ПУСТОЙ фазой — их
 /// сажает только скрипт (`load_population`'s own doc), и при загрузке уровня rifle-тело не
 /// садилось вовсе, так что тест не мог позеленеть ни при каком правильном классе. `lor` —

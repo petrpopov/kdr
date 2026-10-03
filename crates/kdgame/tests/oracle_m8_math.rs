@@ -38,7 +38,7 @@ fn f32_from_hex(text: &str) -> f32 {
     f32::from_bits(u32::from_str_radix(text, 16).expect("шестнадцатеричный узор f32"))
 }
 
-/// ⭐ `sub_527440`: шанс успеха взлома, бит-в-бит.
+/// `sub_527440`: шанс успеха взлома, бит-в-бит.
 #[test]
 fn the_hack_chance_matches_the_original_bit_for_bit() {
     let rows = gold("hack_chance.tsv");

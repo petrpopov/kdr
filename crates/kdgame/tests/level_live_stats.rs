@@ -147,7 +147,7 @@ fn wound_player_until(scene: &mut GameScene, tables: &ItemTables, shooter: usize
     panic!("40 попаданий в упор не могут не ранить ниже {below}");
 }
 
-/// ⭐ Раны снижают ЖИВЫЕ каналы точности и ловкости — и лист персонажа это показывает
+/// Раны снижают ЖИВЫЕ каналы точности и ловкости — и лист персонажа это показывает
 /// (`sub_46D580` читает канал A[10], не запись).
 #[test]
 fn wounds_lower_the_live_accuracy_and_dexterity_channels() {
@@ -184,7 +184,7 @@ fn wounds_lower_the_live_accuracy_and_dexterity_channels() {
         wounded_dexterity < record_dexterity,
         "ловкость {wounded_dexterity} ниже записи {record_dexterity}"
     );
-    // ⭐ Лист персонажа показывает РАНЕНУЮ точность (канал, не запись).
+    // Лист персонажа показывает РАНЕНУЮ точность (канал, не запись).
     scene.debug_select(player);
     press_key(&mut scene, KeyCode::KeyI);
     tick(&mut scene);
@@ -199,7 +199,7 @@ fn wounds_lower_the_live_accuracy_and_dexterity_channels() {
         (wounded_accuracy as i32 + bonus).max(0),
         "лист показывает канал (плюс бонус ношения, минус долг бега — тот же канал выстрела)"
     );
-    // ⭐ Полное здоровье ставит ровно запись (`sub_526BE0`, ветка 0x526C73).
+    // Полное здоровье ставит ровно запись (`sub_526BE0`, ветка 0x526C73).
     let max = scene.body(player).health.expect("ОЗ").max;
     scene.debug_cheat_squad_health(max);
     assert_eq!(
@@ -210,7 +210,7 @@ fn wounds_lower_the_live_accuracy_and_dexterity_channels() {
     assert_eq!(scene.body(player).dexterity, Some(record_dexterity));
 }
 
-/// ⭐ Бонус силы доходит до ЖИВОЙ проверки веса: лимит растёт с бонусом (лист показывает
+/// Бонус силы доходит до ЖИВОЙ проверки веса: лимит растёт с бонусом (лист показывает
 /// новый максимум), а убитый в ноль лимит ПЕРЕВЕШИВАЕТ и ходьба отказывает — врата
 /// `sub_581A90` читают живую сумму базы и бонуса, не снимок загрузки.
 #[test]

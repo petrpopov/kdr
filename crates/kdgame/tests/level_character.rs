@@ -1,4 +1,4 @@
-//! M4.6: does a level actually place its WHOLE population (not just one hardcoded body), deform
+//! Does a level actually place its WHOLE population (not just one hardcoded body), deform
 //! every one of them to something sane, and carry it all the way through a real `GpuLevel`?
 //!
 //! Skips silently when the shipped corpus is not mounted or no wgpu adapter exists (same

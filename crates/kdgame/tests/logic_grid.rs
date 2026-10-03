@@ -327,7 +327,7 @@ fn every_door_on_every_shipped_grid_is_shut_by_the_post_load_pass() {
     );
 }
 
-/// ⭐ The blocker itself, in numbers: `h_house` is unwalkable until somebody opens `Door05`.
+/// The blocker itself, in numbers: `h_house` is unwalkable until somebody opens `Door05`.
 ///
 /// The load order the scene runs is parse → [`SealedGrid::seal`] →
 /// [`kdgame::logic::doors::Doors::seal_all`] (`sub_436100`'s tail). Measured here from hex `2567`
@@ -347,7 +347,7 @@ fn every_door_on_every_shipped_grid_is_shut_by_the_post_load_pass() {
 /// at a time. That is the port's answer to "why is the level a closet", and its regression guard.
 ///
 /// `Doors::toggle` (`Entity::Toggle`, `sub_4370F0`) is what the player's own use command reaches
-/// (`docs/audit/recon-doors-open.md`), and it must give the map back and then take it away again:
+/// and it must give the map back and then take it away again:
 /// unlike `force_open` it has no once-only latch, so opening and shutting are the same call twice.
 #[test]
 fn a_used_door_gives_h_house_its_map_back() {
@@ -575,8 +575,7 @@ fn every_shipped_transition_lands_the_party_on_real_hexes() {
     );
 }
 
-// =============================================================================================
-// ⭐ Волна 4: РАСШИРЕННЫЙ допуск реестра проходимости.
+// РАСШИРЕННЫЙ допуск реестра проходимости.
 //
 // Вердикт диза `sub_532750` (кэш `~/.cache/kdr-recon/kdgame/code/00532750_sub_532750.c`,
 // SHA-256 копии = шипнутому exe): `+16`/`+32` записи свойств — сами байты двух
@@ -587,7 +586,6 @@ fn every_shipped_transition_lands_the_party_on_real_hexes() {
 // сквозь коробки». Данные — дыра, не движок: сцена строит реестр расширенным допуском
 // [`DoorCells::from_grid_admitting`] (имя в расстановках + не лифт + след ≤ 16 гексов),
 // оригинальное правило живёт в [`Doors::from_grid`] и гейтится тестом выше (1797/7251).
-// =============================================================================================
 
 /// Кладезь имён расстановок уровня — то, что сцена передаёт расширенному допуску.
 fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
@@ -611,7 +609,7 @@ fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// ⭐ Баг владельца #7 (2026-09-24): имена РАЗМЕЩЕНИЙ-ДВЕРЕЙ уровня — то, что сцена
+/// Баг владельца #7: имена РАЗМЕЩЕНИЙ-ДВЕРЕЙ уровня — то, что сцена
 /// ПЕРЕДАЁТ расширенному допуску как исключение ([`kdgame::logic::doors::Doors::
 /// from_grid_admitting_excluding`]). Предикат — [`kdgame::logic::objects::LevelObject::
 /// is_door`]: дверной `use`-тип или «door» в мешe/имени.
@@ -883,7 +881,7 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     let _ = (reachable, MOVE_BLOCK_THRESHOLD, TEAM_PLAYER_SQUAD);
 }
 
-/// ⭐ Баг владельца #7 (2026-09-24): дверные ПРОЁМЫ не запечатываются расширением.
+/// Баг владельца #7: дверные ПРОЁМЫ не запечатываются расширением.
 /// Живые симптомы прогона run.log 2026-09-24: «нельзя зайти в жилой дом» h_house
 /// (гексы 2026/1949/1952 недостижимы из 1954 — вход `edoor`, `use uo_maindoor`,
 /// нефлагированный след из 3 клеток) и «нельзя пройти в левый коридор» штаб-квартиры

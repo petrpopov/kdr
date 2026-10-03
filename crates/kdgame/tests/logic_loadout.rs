@@ -1,4 +1,4 @@
-//! M7.0a: end-to-end test for `loadout::equip` -- turning a body's seven name columns
+//! a: end-to-end test for `loadout::equip` -- turning a body's seven name columns
 //! into a live, slotted inventory.
 
 use kdgame::logic::death::Group;

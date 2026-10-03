@@ -92,7 +92,7 @@ fn tape_has_line(scene: &GameScene, needle_a: &str, needle_b: &str) -> bool {
         .any(|line| line.ends_with("враги") && line.contains(needle_a) && line.contains(needle_b))
 }
 
-/// ⭐ **ГЛАВНЫЙ СЛУЧАЙ на карте**: игрок убивает РЯДОВОГО фракции (freezone `soldier_b`,
+/// **ГЛАВНЫЙ СЛУЧАЙ на карте**: игрок убивает РЯДОВОГО фракции (freezone `soldier_b`,
 /// label `s_a` → `ai.txt` → `syndicate`; сам `syndicate` на старте нейтрален игроку) —
 ///
 /// 1. постоянная запись: `syndicate ↔ player` Enemy в ЖИВОЙ таблице (обе стороны),
@@ -193,7 +193,7 @@ fn a_player_kill_of_a_faction_soldier_enemies_the_whole_faction_forever() {
     );
 }
 
-/// ⭐ **ГЕРОЙ — то же имя фракции**: игрок убивает `lor` (antihero, label `s_a` →
+/// **ГЕРОЙ — то же имя фракции**: игрок убивает `lor` (antihero, label `s_a` →
 /// `syndicate`) — результат тот же, что у рядового: Синдикат враг навсегда. Раньше
 /// (ошибка резолва `Named(sys_name)`) это молчало: «lor» нет в `alignment.txt`.
 #[test]
@@ -223,7 +223,7 @@ fn a_player_kill_of_lor_enemies_the_syndicate_not_just_bar_guard() {
     );
 }
 
-/// ⭐ **ТОРГОВЕЦ + ВЫКУП (сценарий владельца, china_town)**: игрок убивает `toru`
+/// **ТОРГОВЕЦ + ВЫКУП (сценарий владельца, china_town)**: игрок убивает `toru`
 /// (`Section::Traders`, сторона `8`, label `tc_f` → `trade_coalition`) — Коалиция враг;
 /// акт-эквивалент выкупа (`alignment(trade_coalition,player,neutral)` ≙ `samlee___5a`)
 /// снимает вражду обратно. Раньше торговцы отсекались по секции — «отношения не менялись».
@@ -263,7 +263,7 @@ fn killing_toru_the_trader_enemies_the_coalition_and_the_buyback_neutralises_it(
     );
 }
 
-/// ⭐ **Уже враждебная фракция молчит** (h_sandbox `controller`, label `p_p` → `police`;
+/// **Уже враждебная фракция молчит** (h_sandbox `controller`, label `p_p` → `police`;
 /// `police` — враг игроку прямо из `alignment.txt`): гейт фактической смены — ни записи,
 /// ни строки ленты, ни рантайм-пары. Это же — форма для «полицию убивал много раз».
 #[test]
@@ -294,7 +294,7 @@ fn a_kill_of_an_already_hostile_faction_is_silent() {
     );
 }
 
-/// ⭐ **NPC убил NPC**: наёмник (`m_p` → `mercenaries`) убивает Лора (`s_a` →
+/// **NPC убил NPC**: наёмник (`m_p` → `mercenaries`) убивает Лора (`s_a` →
 /// `syndicate`) — имя↔имя, ПОСТОЯННАЯ вражда фракций `syndicate ↔ mercenaries`
 /// + строка ленты. Раньше это писало рантайм-пару «lor→mercenaries», которой ни один
 /// рядовой не спросил бы.
@@ -342,7 +342,7 @@ fn a_subteam_kill_of_a_named_hero_enemies_the_two_factions() {
     );
 }
 
-/// ⭐ **Стирка обид + реплей оверрайдов** (сценарий владельца 2026-09-22 в новой рамке):
+/// **Стирка обид + реплей оверрайдов** (сценарий владельца 2026-09-22 в новой рамке):
 /// рантайм-обиды теперь приносит только сейв-кусок `logic_enemy_detector` (оригинал его
 /// пишет/читает, `sub_5744A0`); засев напрямую — как лоад сейва.
 ///
@@ -403,7 +403,7 @@ fn the_sewer_build_forgives_the_grudge_and_mottis_mercenary_guard_is_no_enemy() 
     );
 }
 
-/// ⭐ Сейв ↔ построение: лоад уровня из файла НЕ теряет рантайм-обиды. Порядок порта —
+/// Сейв ↔ построение: лоад уровня из файла НЕ теряет рантайм-обиды. Порядок порта —
 /// куски ДО построения ([`saves::apply`]), а построение уровня — событие 4 спавнера,
 /// стирающее контейнеры; хвост лоада ([`GameScene::load_saved_debug_with_progress`] →
 /// [`campaign::Campaign::apply_saved_enemy_detector`]) возвращает кусок
@@ -460,7 +460,7 @@ fn a_full_level_load_from_a_save_keeps_the_grudges() {
     );
 }
 
-/// ⭐ п.12-хвост (б) аудита (§A4, гипотеза про Стрима): вражда Стрима на штурме
+/// п.12-хвост (б) аудита (§A4, гипотеза про Стрима): вражда Стрима на штурме
 /// `command` включается ТОЛЬКО квестовым актом — провальные ветки `_syndicate.act`
 /// (`alignment(player,syndicate,enemy)` у syndicate_6/8/9a failure/failons и strigger
 /// `kill_deny`). База ([ДАН] `alignment.txt`): enemies синдиката = `police

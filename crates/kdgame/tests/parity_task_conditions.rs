@@ -1,6 +1,5 @@
-//! TD-Q05a: условия completed/notcompleted/failed над ВЫРАЖЕНИЕМ задачи. Снято с
+//! Условия completed/notcompleted/failed над ВЫРАЖЕНИЕМ задачи. Снято с
 //! 62D5D0/62D840 (стоковый движок 1.64); НЕ запись запуска оригинала. Аудит:
-//! docs/audit/2026-09-12-top-down-parity.md §4 TD-Q05; проба-источник:
 //! docs/audit/probes/2026-09-12-top-down.rs (notcompleted-тест перенесён дословно,
 //! KDR-147 волна 1).
 //!
@@ -81,7 +80,7 @@ fn notcompleted_task_condition_releases_after_the_task_completes() {
 fn notcompleted_eliminate_condition_is_true_while_nothing_was_eliminated() {
     // Живой контур финала: `context(final) & notcompleted(eliminate(s_service,final))`
     // (__sys.act, we_wiiiiin). Пока EliminateTask не построен как событийный автомат
-    // (TD-Q05b, волна 3), его объект в условии существует и не завершён — условие
+    // его объект в условии существует и не завершён — условие
     // истинно, а не мёртво: после проводки автомата этот тест должен остаться зелёным
     // и одновременно определить стартовое состояние eliminate-условия.
     let mut builder = RegistryBuilder::new();

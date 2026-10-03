@@ -1,6 +1,6 @@
 //! Script-разрушение `destruct(X)` — живой глагол кампании на настоящей карте.
 //!
-//! ⭐ Сцена спасения Томаса (`__sys.act:131`, `moru_win_act`): `destruct(depot01a)` —
+//! Сцена спасения Томаса (`__sys.act:131`, `moru_win_act`): `destruct(depot01a)` —
 //! единственный способ выпустить Томаса из-за решётки склада. Цель у глагола особая:
 //! запись `depot01a` в `freezone.mllev` несёт НИ `crushtype`, НИ `hitpoints` (решётчатая
 //! дверь `usekey=picklock`), поэтому предикат прочности [`is_destructible`] её не пускал,
@@ -85,7 +85,7 @@ fn smash_events(scene: &mut GameScene, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// ⭐ **Запись без прочности снимается script-глаголом.** До фикса `destruct(depot01a)`
+/// **Запись без прочности снимается script-глаголом.** До фикса `destruct(depot01a)`
 /// молча отказывал на предикате прочности — решётка стояла, телеметрии не было.
 #[test]
 fn script_destruct_takes_a_strengthless_record_off_the_map() {
@@ -113,7 +113,7 @@ fn script_destruct_takes_a_strengthless_record_off_the_map() {
     );
 }
 
-/// ⭐ **Одноразовость `+400` сохраняется: повторный глагол ничего не ломает заново.**
+/// **Одноразовость `+400` сохраняется: повторный глагол ничего не ломает заново.**
 #[test]
 fn the_script_smash_stays_one_shot() {
     let Some((mut scene, assets)) = freezone_with_destruct_probe() else {

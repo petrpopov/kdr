@@ -1,7 +1,7 @@
 //! The quest log (`kdgame::logic::pol::journal`) against the two behaviours of the original that
 //! nothing else can catch, and against the whole shipped campaign.
 //!
-//! Recon: `docs/audit/m8/recon-journal.md`. The two behaviours are `addrec` on a key that is
+//! The two behaviours are `addrec` on a key that is
 //! already there (a no-op, not an update) and `eraserec` (the whole theme, not one line) — both
 //! read off the disassembler, both invisible to a test that only counts records.
 //!
@@ -27,9 +27,7 @@ use kdgame::logic::table::Table;
 use shipped_corpus::{game_dir, shipped_files};
 use std::path::PathBuf;
 
-// ---------------------------------------------------------------------------
 // the numbers this file measures, stated up front
-// ---------------------------------------------------------------------------
 
 /// `addrec(...)` calls in the live (non-commented) shipped campaign.
 ///
@@ -53,11 +51,9 @@ const LIVE_ADD_NEWS_CALLS: usize = 8;
 /// Distinct news profiles those 8 calls name. `_tom.act` names two of them twice.
 const LIVE_ADD_NEWS_PROFILES: usize = 6;
 
-// ---------------------------------------------------------------------------
 // the two behaviours
-// ---------------------------------------------------------------------------
 
-/// ⭐ `addrec` on a key that is already in the log does **nothing**.
+/// `addrec` on a key that is already in the log does **nothing**.
 ///
 /// `[ДИЗ]` `0x5cb7f2 call 0x5cb3b0` / `0x5cb7f9 jne 0x5cb9a4`: the lookup is the first thing
 /// `sub_5CB7C0` does and a hit jumps past both `Add`s and past the map insert. Not an update of the
@@ -95,7 +91,7 @@ fn a_repeated_addrec_with_the_same_key_changes_nothing() {
     );
 }
 
-/// ⭐ `eraserec` takes the entry AND the theme — and, because `Remove(theme_id)` also drops the
+/// `eraserec` takes the entry AND the theme — and, because `Remove(theme_id)` also drops the
 /// theme's children, the theme WHOLE.
 ///
 /// `[ДИЗ]` `0x5cbcbf` pushes `[esi + 0x14]` (entry) into slot 1, `0x5cbcce` pushes `[esi + 0x10]`
@@ -194,9 +190,7 @@ fn clear_erases_every_key_one_by_one() {
     assert_eq!(log.diary().last_id(), 6, "six records were handed out");
 }
 
-// ---------------------------------------------------------------------------
 // the hash
-// ---------------------------------------------------------------------------
 
 /// The hash both this index and the locale tables use, pinned to values computed by hand from the
 /// instructions.
@@ -223,9 +217,7 @@ fn the_key_hash_follows_the_instruction_sequence() {
     assert_eq!(key_hash(&[0xC0]), (-64i32) as u32);
 }
 
-// ---------------------------------------------------------------------------
 // the shipped campaign
-// ---------------------------------------------------------------------------
 
 fn acts_dir() -> PathBuf {
     game_dir().join("Data_unpacked/kdr_scripts/Scripts/acts")
@@ -344,7 +336,7 @@ fn the_live_campaign_writes_the_journal_this_many_times() {
     }
 }
 
-/// ⭐ Every locale key the campaign's `addrec` calls name resolves to real text.
+/// Every locale key the campaign's `addrec` calls name resolves to real text.
 ///
 /// A miss would be visible to the player as `No such string: <key>` (`[ДИЗ]` `sub_5C5A20`,
 /// `0x5c5a3d push 0x6982f4`), so this is a gate on the shipped DATA as much as on the port.
@@ -380,7 +372,7 @@ fn every_shipped_addrec_resolves_to_real_locale_text() {
     );
 }
 
-/// ⭐ Replaying the campaign's journal writes end to end produces a log with no diagnostic text in
+/// Replaying the campaign's journal writes end to end produces a log with no diagnostic text in
 /// it, and every `eraserec` names a key some `addrec` really makes.
 ///
 /// This is the path test, not the formula test: the keys go through the parser, the text through
@@ -446,7 +438,7 @@ fn replaying_every_shipped_journal_write_leaves_no_diagnostic_text() {
     );
 }
 
-/// ⭐ Every `add_news(...)` of the campaign names a row of the shipped `news.txt`, and every one of
+/// Every `add_news(...)` of the campaign names a row of the shipped `news.txt`, and every one of
 /// those rows has body text in `locale2.txt`.
 ///
 /// A miss here is louder than a journal miss: `[ДИЗ]` `sub_52EA50` throws `CasusImprovisus` rather
@@ -499,9 +491,7 @@ fn every_shipped_add_news_names_a_real_profile_with_real_text() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // the change stamp -- what the message pane's «В журнал добавлена запись» reads
-// ---------------------------------------------------------------------------
 
 /// A campaign of exactly the two verbs one test needs: `give` adds a journal record the way
 /// `_samlee.act`'s `on_talk` does, `take` erases it. Named acts are declared the shipped way,
@@ -521,7 +511,7 @@ fn stamp_campaign() -> PolRuntime {
     )])
 }
 
-/// ⭐ KDR-81: the change counter behind the message pane's «В журнал добавлена запись».
+/// The change counter behind the message pane's «В журнал добавлена запись».
 ///
 /// `[ДИЗ]` the increment (`sub_57CBF0`, `++dword_710F24`) lives at the end of `Diary::Add`
 /// (`sub_52C780`), and one `addrec` makes exactly TWO `Add`s (`sub_5CB7C0`) — so a fired

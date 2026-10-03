@@ -1,4 +1,4 @@
-//! Волна 4: трак `database=` терминалов (DatabaseSpec потребляется) и трак ключей
+//! Трак `database=` терминалов (DatabaseSpec потребляется) и трак ключей
 //! `usekey` → `give(<имя_ключа>)` (troy_key/back_key).
 //!
 //! * Терминал `EmergencyBox_01` freezone: `database wisdom(50), items(database_01),

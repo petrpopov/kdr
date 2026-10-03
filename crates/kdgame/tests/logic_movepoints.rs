@@ -67,7 +67,7 @@ fn the_eleven_known_keys_match_the_shipped_file_exactly() {
 /// file is visible here rather than silently absorbed.
 ///
 /// M6 update: this list shrank from 28 to 7 when `UnitInv` grew the 21 `accuracy_*`/`grenade_*`/
-/// `explosion_damage_base` combat-math keys (M6.3/M6.4/M6.6). It shrank again to 6 when `blood`
+/// `explosion_damage_base` combat-math keys. It shrank again to 6 when `blood`
 /// was typed (the death-decal gate, `sub_546CC0` -- see `unit_inv.rs`'s own module doc).
 #[test]
 fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
@@ -312,7 +312,7 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     // back to the pre-fix `ItemTables::kind_of`-on-the-cell-name-directly approach (which left
     // whole weapons/armour pieces unweighed) fails loudly here, not just in a code review.
     //
-    // 2026-08-08: `735` -> `711`. The difficulty rule is now wired into the spawn factory
+    // `735` -> `711`. The difficulty rule is now wired into the spawn factory
     // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`): the original scales
     // every record's `quantity` by `game.type` before seating anybody, and at the shipped default
     // (`2`, "Сложная") that is `ceil(quantity * 0.8)`. The 24 bodies that vanished were never
@@ -322,7 +322,7 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
         overloaded_count, 1,
         "exactly one shipped body is over its own max_weight, and it is {overloaded_bodies:?}"
     );
-    // M5.7-followup: named, not just counted -- `movepoints::hex_budget` returns `0` for an
+    // -followup: named, not just counted -- `movepoints::hex_budget` returns `0` for an
     // overloaded body (`sub_581A90`'s own first test), so this is the only real-data case
     // `tests/logic_movement.rs`'s own OVERLOAD test can be written against. It is NOT the only body
     // the first-step gate (`sub_5BB8B0`) refuses -- an earlier revision of this comment said it was,
@@ -342,7 +342,7 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     // categories are ever left unweighed.
     // `ammo` moved again on 2026-08-08 (1389 -> 1321) for the same class of reason: 24 fewer bodies
     // are placed at all once the difficulty rule scales the columns, so 24 fewer loadouts are rolled.
-    // ⭐ 2026-08-21 — тот же класс причины в третий раз (`ammo` 1321 -> 1325, `money` 143 -> 133):
+    // 2026-08-21 — тот же класс причины в третий раз (`ammo` 1321 -> 1325, `money` 143 -> 133):
     // проверка «клетка свободна» у ТЕХНИКИ стала смотреть весь её след (`sub_54E3B0` передаёт слоту
     // 8 код размера, см. `spawn_runtime::draw_free_hex`), значит попыток посадки у крупных машин
     // больше, значит каждая ячейка `(~ a b c)` после них читает другую точку того же потока.
@@ -509,7 +509,7 @@ fn the_bodies_the_first_step_gate_refuses_in_both_modes() {
     );
 }
 
-/// M5.8 corpus gate for `sub_514A70`: run [`movepoints::can_run`] over every `Section::People` body
+/// Corpus gate for `sub_514A70`: run [`movepoints::can_run`] over every `Section::People` body
 /// the whole shipped corpus places, with all three of its terms resolved off real data -- worn
 /// armour (`armors.txt`'s `suit` column through `item_sets.txt`), the species-matrix column the
 /// `hands` cell puts the body in (`hold::weapon_class_of`), and whether that column's `Run` cell
@@ -572,7 +572,7 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
                         .ok()
                         .and_then(|bytes| Species::parse(&person.animations, &bytes).ok())
                 });
-            // M5.9 review fix: count the clips that RESOLVE, not the names the cell spells.
+            // Review fix: count the clips that RESOLVE, not the names the cell spells.
             // The live loader's third `can_run` term is `IdlePools::run.len()`, and
             // `level::scene::resolve_clip_pool` silently drops (diagnosed, not fatal) every name
             // whose `.SKEL` does not read or parse -- so counting names here was measuring a

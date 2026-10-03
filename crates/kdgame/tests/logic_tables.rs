@@ -240,7 +240,7 @@ fn every_exit_names_a_level_the_table_knows() {
     assert!(unknown.is_empty(), "exits into unknown levels: {unknown:?}");
 }
 
-/// ⭐ W1 (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`): cue-плеер
+/// W1 (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`): cue-плеер
 /// UI-звуков ≙ `SndPlayerImp` `sub_558100` → `sub_558BF0(N)`. Нумерация cue — СТРОКИ ДАННЫХ
 /// `logic_sounds.txt` 0-based, заголовки секций (`Drag & Drop`, `TradeMenu`, `In Game Sounds`)
 /// НЕ считаются. Доказано парами фабрики `sub_5B0980` (head `(0,1)` … backpack `(16,17)`,

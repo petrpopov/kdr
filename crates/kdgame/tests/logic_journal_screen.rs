@@ -1,4 +1,4 @@
-//! KDR-118: журнал — вкладки кликабельны там, где нарисованы, индикаторы `*_update` гаснут
+//! Журнал — вкладки кликабельны там, где нарисованы, индикаторы `*_update` гаснут
 //! по прочитанности, J открывается на последней просмотренной вкладке, navigation показывает
 //! карту уровня.
 //!
@@ -124,7 +124,7 @@ fn sheet_widget_center(scene: &mut GameScene, sheet: &str, widget: &str) -> (i32
     )
 }
 
-/// Клик по статик-вкладке: ⭐ P2/K-3 — действие статики на ОТПУСКАНИИ (`sub_4717E0`
+/// Клик по статик-вкладке: P2/K-3 — действие статики на ОТПУСКАНИИ (`sub_4717E0`
 /// фаза 3; нажатие только «вдавливает»), поэтому хаживается полная пара нажатие +
 /// отпускание над тем же виджетом ([`Self::click_static`]/`debug_screen_release`).
 fn click_static(scene: &mut GameScene, x: i32, y: i32) {
@@ -180,9 +180,7 @@ fn journal_text(scene: &GameScene, sheet: &str, widget: &str) -> String {
         .unwrap_or_else(|| panic!("{sheet}/{widget} есть"))
 }
 
-// ---------------------------------------------------------------------------
 // (а) вкладки кликабельны там, где нарисованы
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_three_journal_tabs_click_and_light_where_they_are_drawn() {
@@ -227,7 +225,7 @@ fn the_database_subtabs_click_where_they_are_drawn() {
     give(&mut scene, "database_06"); // вещи: оружие -> юнит outfit
     give(&mut scene, "database_02"); // сущности: техника -> юнит tech
     open_journal(&mut scene);
-    // ⭐ KDR-147 J1: вход J теперь показывает лист новостей (пул непрочитан после рефреша
+    // Вход J теперь показывает лист новостей (пул непрочитан после рефреша
     // 52E960), поэтому на database переходим кликом вкладки, как игрок.
     let (x, y) = screen_widget_center(&mut scene, "database");
     click_static(&mut scene, x, y);
@@ -268,13 +266,11 @@ fn the_database_subtabs_click_where_they_are_drawn() {
     assert_eq!(sheet_static(&scene, "outfit"), Some(1));
 }
 
-// ---------------------------------------------------------------------------
 // (в) старт-состояние: J безусловно открывает лист новостей (591A70, код 4)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn reopening_the_journal_shows_the_news_sheet_again() {
-    // ⭐ KDR-147 J1 (разведдок docs/audit/2026-09-19-journal-full-recon.md §1, J-1):
+    // (разведдок docs/audit/2026-09-19-journal-full-recon.md §1, J-1):
     // `sub_591A70` на КАЖДОЕ нажатие J посылает активному листу код 4 БЕЗУСЛОВНО —
     // не «только при непрочитанных». Прежний порт гейтил вход флагом has_unread и после
     // прочитанного пула открывал прежнюю вкладку. Статики-вкладки код 4 не трогает:
@@ -312,10 +308,10 @@ fn reopening_the_journal_shows_the_news_sheet_again() {
     );
 }
 
-/// ⭐ KDR-82, восстановлено 2026-09-21 (живой прогон владельца). Коррекция J-3
+/// Восстановлено 2026-09-21 (живой прогон владельца). Коррекция J-3
 /// (разведдок docs/audit/2026-09-19-journal-full-recon.md §5) переворачивала оси по
 /// байтовому прочтению «коды 0/1 роутятся в `sub_593180` = выводчик ЗАПИСИ» — того же,
-/// что опровергнутый своп текстов (J-2). Направление по виду стрелок (KDR-82)
+/// что опровергнутый своп текстов (J-2). Направление по виду стрелок
 /// подтвердилось: **up = следующая ТЕМА, down = предыдущая тема, left = предыдущая
 /// ЗАПИСЬ, right = следующая запись**; зацикливание в пределах группы.
 #[test]
@@ -332,7 +328,7 @@ fn journal_arrows_follow_the_original_numeric_codes() {
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
 
-    // ⭐ KDR-82: theme_number — счётчик тем, entry_number — счётчик записей.
+    // theme_number — счётчик тем, entry_number — счётчик записей.
     let first = journal_text(&scene, "JournalSheet", "theme_number");
     assert!(first.starts_with("01/"), "старт с первой темы: {first}");
 
@@ -411,7 +407,7 @@ fn the_journal_opens_not_empty() {
 
 #[test]
 fn the_quest_entry_body_shows_in_the_content_window() {
-    // ⭐ KDR-82, восстановлено 2026-09-21 (живой прогон владельца; своп волны J1 снят):
+    // Восстановлено 2026-09-21 (живой прогон владельца; своп волны J1 снят):
     // широкое окно `content` несёт ТЕЛО записи квеста, узкая полоса `theme_name` —
     // короткий заголовок темы. Своп давал обратное — «в квестах остались одни
     // заголовки, текст пропал».
@@ -450,12 +446,10 @@ fn the_quest_entry_body_shows_in_the_content_window() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // (б) индикаторы: зелёные (state 2) — раздел прочитан, тёмные (state 0) — есть непрочитанное
-// ---------------------------------------------------------------------------
 
 /// Пролистать базу данных стрелками журнала с запасом, чтобы каждая запись побывала на экране
-/// (навигация зациклена в пределах группы). ⭐ KDR-82 (восстановлено, живой прогон
+/// (навигация зациклена в пределах группы). KDR-82 (восстановлено, живой прогон
 /// 2026-09-21): записи — left/right, темы — up/down.
 fn leaf_through_database(scene: &mut GameScene) {
     for _ in 0..8 {
@@ -479,7 +473,7 @@ fn the_database_indicator_lights_when_every_record_has_been_seen() {
     give(&mut scene, "database_06");
     give(&mut scene, "database_02");
     open_journal(&mut scene);
-    // ⭐ KDR-147 J1: J открывает новости — на database переходим кликом вкладки.
+    // J открывает новости — на database переходим кликом вкладки.
     let (x, y) = screen_widget_center(&mut scene, "database");
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
@@ -525,7 +519,7 @@ fn the_journal_indicator_lights_when_the_whole_diary_has_been_read() {
         "свежие addrec-ы h_house непрочитаны (flag&1, sub_58D960)"
     );
 
-    // На вкладку journal и листать всё (⭐ KDR-147 J1, J-3: записи — up/down, темы —
+    // На вкладку journal и листать всё (J-3: записи — up/down, темы —
     // left/right). Гашение бита стоит в ПОКАЗЕ (sub_593180/sub_591CE0) — в порте показ
     // это кадр, поэтому кадр после каждого шага: каждая пара тема+запись обязана
     // побывать на экране.
@@ -573,9 +567,7 @@ fn the_navigation_indicator_tracks_a_new_map_until_the_tab_is_opened() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // (г) navigation: карта уровня и точки
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_navigation_sheet_shows_the_current_level_map_with_flag_points() {
@@ -605,7 +597,7 @@ fn the_navigation_sheet_shows_the_current_level_map_with_flag_points() {
     let name = journal_text(&scene, "NavigationSheet", "name");
     assert!(!name.trim().is_empty(), "подпись карты непуста");
 
-    // ⭐ Проводка модуля (29.09): живой читатель Flags.txt — `crate::logic::flags`,
+    // Проводка модуля (29.09): живой читатель Flags.txt — `crate::logic::flags`,
     // сцена берёт маркеры оттуда. Golden по шипнутым данным: у h_house РОВНО 7 точек
     // (замер файла, [ДАН] `flags.rs`); шов пересчитывает те же маркеры, что нарисованы.
     let mut markers = 0usize;
@@ -670,15 +662,13 @@ fn the_live_input_click_switches_the_journal_tab() {
     assert_eq!(static_state(&scene, "journal"), 0);
 }
 
-// ---------------------------------------------------------------------------
-// (д) ⭐ TD-J03: лист новостей — J открывает его первым при непрочитанных
+// (д) лист новостей — J открывает его первым при непрочитанных
 // новостях (591A70, показ листа с кодом 4), повторный клик активной вкладки
 // возвращает к нему (4717E0, код 4), стрелки — каналы/записи (58EAF0).
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_news_pool_is_refilled_by_the_level_entry() {
-    // ⭐ KDR-147 J1 (разведдок docs/audit/2026-09-19-journal-full-recon.md §2, симптом 1
+    // (разведдок docs/audit/2026-09-19-journal-full-recon.md §2, симптом 1
     // «J показывает пустоту»): пул наполняется Refresh'ом наблюдателя спавнера
     // (`sub_52E960`→`sub_52EC30`, событие 1 = вход на уровень) — все строки news.txt,
     // чьи episode/phase проходят фильтр `sub_52CD60`. h_house: episode 0, phase 0.
@@ -703,7 +693,7 @@ fn the_news_pool_is_refilled_by_the_level_entry() {
 
 #[test]
 fn news_sheet_opens_first_and_shows_the_item() {
-    // ⭐ KDR-147 J1: с рефрешом пула на входе (52E960) лист новостей непрочитан уже на
+    // С рефрешом пула на входе (52E960) лист новостей непрочитан уже на
     // старте h_house, поэтому J открывает ЕГО; добавление debug_add_news ложится ПОВЕРХ
     // пула (push_back), как у акта add_news, и первой не является.
     if !corpus_available() {
@@ -727,7 +717,7 @@ fn news_sheet_opens_first_and_shows_the_item() {
 
 #[test]
 fn the_news_sheet_lives_at_its_authored_place_inside_the_journal() {
-    // ⭐ KDR-147-хвост (живой прогон владельца 2026-09-21): NewsSheet — ЧЕТВЁРТЫЙ ребёнок
+    // KDR-147-хвост (живой прогон владельца 2026-09-21): NewsSheet — ЧЕТВЁРТЫЙ ребёнок
     // журнала, раскладка не центрирует его в окне устройства. Бывшее центрирование
     // уводило лист с авторского места (140,81) на центр окна: текст новости вставал
     // справа-внизу поверх игры, внутри рамки журнала оставалась пустота.
@@ -762,7 +752,7 @@ fn repeat_click_on_the_active_tab_returns_to_news() {
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
     assert!(!journal_text(&scene, "DatabaseSheet", "left").is_empty() || true);
-    // ...и повторный клик по ней же возвращает к новостям (код 4, TD-J02).
+    // ...и повторный клик по ней же возвращает к новостям (код 4).
     let (x, y) = screen_widget_center(&mut scene, "database");
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
@@ -775,7 +765,7 @@ fn repeat_click_on_the_active_tab_returns_to_news() {
 
 #[test]
 fn news_arrows_switch_channels_and_entries() {
-    // ⭐ KDR-147 J1: пул после рефреша входа упорядочен как news.txt: RT16, затем UG,
+    // Пул после рефреша входа упорядочен как news.txt: RT16, затем UG,
     // затем PNC; от первой записи RT16 (news_02_rt) каналы листаются теми же кодами
     // 58EAF0, что и раньше.
     if !corpus_available() {
@@ -817,7 +807,7 @@ fn news_arrows_switch_channels_and_entries() {
 
 #[test]
 fn the_journal_editor_widgets_are_hidden_so_clicks_reach_the_text() {
-    // ⭐ KDR-147 J1 (K-1, разведдок §4): `sub_46F210` прячет `theme_edit`/`content_edit`/
+    // (K-1, разведдок §4): `sub_46F210` прячет `theme_edit`/`content_edit`/
     // `ok`/`cancel` при создании журнала; до правки `content_edit` (тот же регион, что у
     // `content`, позже по таблице) крал hit_test — «табы/текст не кликаются» и «первые
     // слова закрыты» (проба docs/audit/probes/2026-09-19-journal-probe.rs).
@@ -842,7 +832,7 @@ fn the_journal_editor_widgets_are_hidden_so_clicks_reach_the_text() {
 
 #[test]
 fn the_news_sheet_draws_the_current_news_picture_in_image_place() {
-    // ⭐ KDR-147 J1 (N-1, разведдок §3): `sub_472560` кладёт картинку текущей новости
+    // (N-1, разведдок §3): `sub_472560` кладёт картинку текущей новости
     // `pictures/interface/JournalScreen/News/<image>.tga` в `image_place` (виджет без
     // картинок в NewsSheet.txt), центрируя по фактическому размеру.
     if !corpus_available() {
@@ -868,9 +858,7 @@ fn the_news_sheet_draws_the_current_news_picture_in_image_place() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// (е) ⭐ TD-J06: пользовательский дневник — редактор (`sub_58ED90`/`sub_470CF0`)
-// ---------------------------------------------------------------------------
+// (е) пользовательский дневник — редактор (`sub_58ED90`/`sub_470CF0`)
 
 /// Печать текстовым событием `UiEvent::Text` — то, что порт с KDR-147 получает из winit
 /// (`KeyEvent.text` / `Ime::Commit`), с учётом раскладки: кириллица входит.
@@ -898,7 +886,7 @@ fn to_journal_sheet(scene: &mut GameScene) {
 
 #[test]
 fn newtheme_opens_the_editor_and_ok_adds_a_user_theme() {
-    // ⭐ TD-J06: `newtheme` → `sub_470CF0(...,0)` — показывается `theme_edit`, спрячутся
+    // `newtheme` → `sub_470CF0(...,0)` — показывается `theme_edit`, спрячутся
     // `theme_name`/`content`, появляются `ok`/`cancel`; принятие (команда 5) добавляет
     // тему с parent=0 и ВЫБИРАЕТ её (`sub_593180`+`sub_5910A0`).
     if !corpus_available() {
@@ -970,7 +958,7 @@ fn newtheme_opens_the_editor_and_ok_adds_a_user_theme() {
 
 #[test]
 fn newentry_adds_an_entry_under_the_selected_theme() {
-    // ⭐ TD-J06 команда 6: запись с parent = id ВЫБРАННОЙ темы, выбранной становится
+    // Команда 6: запись с parent = id ВЫБРАННОЙ темы, выбранной становится
     // новая запись: её текст — в широком окне `content` (раскладка KDR-82,
     // восстановлена живым прогоном 2026-09-21), счётчик записи растёт.
     if !corpus_available() {
@@ -1020,7 +1008,7 @@ fn newentry_adds_an_entry_under_the_selected_theme() {
 
 #[test]
 fn user_records_are_born_read_unlike_script_records() {
-    // ⭐ TD-J06: стековая запись пользователя несёт flag = 0 (`sub_58ED90` команды 5/6:
+    // Стековая запись пользователя несёт flag = 0 (`sub_58ED90` команды 5/6:
     // `v31 = 0`/`v36 = 0`), сценарный addrec пишет единицу — по биту живёт
     // `journal_update`. Отдельных «защит» у сценарных записей нет: флаг и вопрос.
     if !corpus_available() {
@@ -1061,7 +1049,7 @@ fn user_records_are_born_read_unlike_script_records() {
 
 #[test]
 fn esc_cancels_the_editor_and_keeps_the_journal_open() {
-    // ⭐ TD-J06 `sub_471CC0`: Esc из открытого редактора отменяет РЕДАКТОР
+    // `sub_471CC0`: Esc из открытого редактора отменяет РЕДАКТОР
     // (`sub_470830(...,1)`, без команды 5), а не журнал.
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
@@ -1101,9 +1089,9 @@ fn esc_cancels_the_editor_and_keeps_the_journal_open() {
 
 #[test]
 fn j_types_into_the_editor_instead_of_working_as_a_command() {
-    // ⭐ TD-J06: «J не работает как команда при вводе текста» — буква печатается,
+    // «J не работает как команда при вводе текста» — буква печатается,
     // журнал не перезакрывается и не перещёлкивается. Живой путь одной буквы — ДВА
-    // события (KDR-147): `Key{KeyJ}` (семантика клавиши) и `Text{"j"}` (её символ);
+    // события: `Key{KeyJ}` (семантика клавиши) и `Text{"j"}` (её символ);
     // клавиша команду журнала не запускает, символ печатается.
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
@@ -1134,7 +1122,7 @@ fn j_types_into_the_editor_instead_of_working_as_a_command() {
 
 #[test]
 fn ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts() {
-    // ⭐ KDR-147: winit отдаёт вводимый текст с учётом раскладки (`KeyEvent.text` /
+    // Winit отдаёт вводимый текст с учётом раскладки (`KeyEvent.text` /
     // `Ime::Commit` → `UiEvent::Text`), поэтому в редакторе дневника печатается
     // кириллица, а не только EN-метки клавиш. Приёмка ТЗ: newtheme → Text("Привет") →
     // буфер содержит «Привет» → команда 5 (ok) → тема называется «Привет». Плюс
@@ -1208,7 +1196,7 @@ fn ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts() {
 
 #[test]
 fn text_event_ignores_control_characters_and_stays_behind_key() {
-    // ⭐ KDR-147: `KeyEvent.text` несёт и управляющие символы ("\r" Enter,
+    // `KeyEvent.text` несёт и управляющие символы ("\r" Enter,
     // "\x7f" забой, "\x1b" Esc) — их семантика живёт в `UiEvent::Key`, текстовый
     // канал их в буфер не пишет (иначе Enter/Esc/Backspace сработали бы дважды).
     if !corpus_available() {
@@ -1256,7 +1244,7 @@ fn text_event_ignores_control_characters_and_stays_behind_key() {
 
 #[test]
 fn deleting_an_entry_asks_first_y_answers_no_keeps() {
-    // ⭐ TD-J06 команды 1/3: удаление идёт ТОЛЬКО через вопрос
+    // Команды 1/3: удаление идёт ТОЛЬКО через вопрос
     // `jf_can_erase_entry` (`sub_550A90` → модальный QuestionBox); «нет» оставляет
     // запись, «да» удаляет и показывает соседнюю.
     if !corpus_available() {
@@ -1300,11 +1288,9 @@ fn deleting_an_entry_asks_first_y_answers_no_keeps() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// (ж-2) ⭐ Живой баг владельца (2026-09-22): вопрос удаления — модальность, курсор,
+// (ж-2) Живой баг владельца: вопрос удаления — модальность, курсор,
 // сосуществование с редактором. Образец контракта — насос меню-вопроса и
 // `sub_477370` (sentinel −1 @ 0x4773A7 держит бокс до ответа).
-// ---------------------------------------------------------------------------
 
 /// Прямоугольник «нет»-кнопки вопроса на экране харнесса: лист `QuestionBox.txt`
 /// 313×127 центрируется в окне (`sub_45CAF0`-порядок), `no` в нём `150,99..205,123`
@@ -1488,14 +1474,12 @@ fn the_erase_question_answers_a_click_that_follows_a_moved_cursor() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// (ж) ⭐ TD-J04/J07: городская карта, кнопки режима, модальное описание флага
-// ---------------------------------------------------------------------------
+// (ж) городская карта, кнопки режима, модальное описание флага
 
 #[test]
 fn the_citymap_switch_shows_the_episode_map_with_known_levels() {
-    // ⭐ TD-J04 `sub_472980(1)`: citymap — заголовок ЭПИЗОДА (`str_res js_episode0`)
-    // и карта эпизода `MapEpisode1`; ⭐ TD-J04a `sub_4728C0`: рисуются ИЗВЕСТНЫЕ уровни,
+    // `sub_472980(1)`: citymap — заголовок ЭПИЗОДА (`str_res js_episode0`)
+    // и карта эпизода `MapEpisode1`; TD-J04a `sub_4728C0`: рисуются ИЗВЕСТНЫЕ уровни,
     // текущий — подсвеченной картинкой `_s`. localmap возвращает как было.
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
@@ -1558,7 +1542,7 @@ fn the_citymap_switch_shows_the_episode_map_with_known_levels() {
 
 #[test]
 fn clicking_the_lit_mode_button_unlights_it_and_clears_the_map() {
-    // ⭐ TD-J04 `sub_471BB0` case 3: клик по УЖЕ зажатой кнопке режима снимает зажатие и
+    // `sub_471BB0` case 3: клик по УЖЕ зажатой кнопке режима снимает зажатие и
     // контроллер НЕ вызывает — карта гаснет, пока не выбран режим снова.
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
@@ -1590,7 +1574,7 @@ fn clicking_the_lit_mode_button_unlights_it_and_clears_the_map() {
 
 #[test]
 fn a_flag_click_opens_the_modal_description_and_esc_closes_it() {
-    // ⭐ TD-J07 `sub_471560`: клик по маркеру флага на локальной карте поднимает
+    // `sub_471560`: клик по маркеру флага на локальной карте поднимает
     // модальный `FlagDescScreen` на `journal + (238, 124)`; `sub_45EE50` — описание в
     // `content` и картинка места `Levels/Places/<image>.tga` в `image_place`;
     // `sub_45F7E0`: Esc закрывает (и журнал не трогает).
@@ -1634,9 +1618,7 @@ fn a_flag_click_opens_the_modal_description_and_esc_closes_it() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// (з) ⭐ TD-J05: HotLine — подсказка строки `hot_line` по ключам HotLine.txt
-// ---------------------------------------------------------------------------
+// (з) HotLine — подсказка строки `hot_line` по ключам HotLine.txt
 
 /// Живое движение мыши: курсор устройства кормит и раскладку, и кадровый расчёт
 /// подсказки ([`GameScene::sync_hot_line`]).
@@ -1658,7 +1640,7 @@ fn move_cursor(scene: &mut GameScene, x: i32, y: i32) {
 
 #[test]
 fn the_hot_line_shows_the_hint_of_the_widget_under_the_cursor() {
-    // ⭐ TD-J05 `sub_471D80`→`sub_470080`: подсказка строится по иерархии ключей
+    // `sub_471D80`→`sub_470080`: подсказка строится по иерархии ключей
     // HotLine.txt. Стрелка `up` на листе новостей — «Предыдущий канал», на листе
     // дневника — «Предыдущая тема» (контекст меняет АКТИВНЫЙ лист, `sub_470610`).
     if !corpus_available() {
@@ -1707,13 +1689,11 @@ fn the_hot_line_shows_the_hint_of_the_widget_under_the_cursor() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// (и) ⭐ P2 (K-2/K-3): строчки `*_update` — мертвы при непрочитанном, кликабельны после
-// ---------------------------------------------------------------------------
+// (и) P2 (K-2/K-3): строчки `*_update` — мертвы при непрочитанном, кликабельны после
 
 #[test]
 fn the_update_line_is_dead_while_unread_and_navigates_the_news_when_read() {
-    // ⭐ P2/K-2 `[ДИЗ 4717E0]`: клик по `*_update` действует только при погашенном байте
+    // P2/K-2 `[ДИЗ 4717E0]`: клик по `*_update` действует только при погашенном байте
     // включённости (`sub_470010` взводит его ПО НЕПРОЧИТАННОСТИ) и шлёт слот 2
     // АКТИВНОГО листа с индексом кнопки. Для NewsSheet слот 2 = `58EAF0`:
     // journal_update (индекс 1) — предыдущий канал.

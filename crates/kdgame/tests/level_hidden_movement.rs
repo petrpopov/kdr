@@ -1,4 +1,4 @@
-//! ⭐ M8 block 9, the WIRING gate: the hidden-movement curtain really goes up when a computer
+//! M8 block 9, the WIRING gate: the hidden-movement curtain really goes up when a computer
 //! side's turn begins, and really comes down when the turn returns to the player.
 //!
 //! `docs/06-spec-driven-porting.md` exists because five modules of this port were written, proven
@@ -92,7 +92,7 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     assert!(!scene.hidden_movement_curtain_up());
     assert_eq!(scene.current_screen(), None);
 
-    // ⭐ `PLAN.md` A5: with the shipped checkbox defaults every AI move is WATCHED, and a watched
+    // `PLAN.md` A5: with the shipped checkbox defaults every AI move is WATCHED, and a watched
     // activity takes the curtain down through `CameraDeviceImp` slot 3 (`sub_54F3C0`) -- which is
     // the whole point of it. This half of the test is about the curtain machinery itself, so the
     // checkbox word is cleared first and the takes are pinned separately at the bottom.
@@ -127,7 +127,7 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
         .expect("a backdrop is showing");
     assert!(backdrop < 12, "index {backdrop} is inside the loaded set");
 
-    // ⭐ `Esc` must NOT take it down -- nothing in the original can.
+    // `Esc` must NOT take it down -- nothing in the original can.
     assert!(scene.hidden_movement_curtain_up());
 
     // Run the turn out. The bar is driven every frame by `FormMgr::set_progress` (`sub_5511D0`)
@@ -161,7 +161,7 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     assert_eq!(scene.current_screen(), None);
 }
 
-/// ⭐ `PLAN.md` A5, the WIRING gate for the other half: on a shipped install the curtain does NOT
+/// `PLAN.md` A5, the WIRING gate for the other half: on a shipped install the curtain does NOT
 /// stay up for the whole computer turn — a watched activity takes it down so the player can see it.
 ///
 /// This is the defect the 2026-08-13 play-test hit. The port decided `camera=follows` for all

@@ -1,6 +1,6 @@
 //! Quests, driven the way the game drives them: by CONVERSATIONS, DEATHS and FRAMES.
 //!
-//! Session B, tasks B1–B3. Recon: `docs/audit/recon-script-03-quests.md`.
+//! Session B, tasks B1–B3..
 //!
 //! ⚠️ **No test here calls the state machine.** Every one of them emits a signal or runs frames and
 //! then reads the outcome, because the project has twice had a fully green run miss a change that
@@ -220,9 +220,7 @@ impl Campaign {
     }
 }
 
-// ---------------------------------------------------------------------------
 // the shipped `_bartolomiu.act`
-// ---------------------------------------------------------------------------
 
 fn acts_dir() -> PathBuf {
     game_dir().join("Data_unpacked/kdr_scripts/Scripts/acts")
@@ -270,7 +268,7 @@ fn close_bartolomiu_1(campaign: &mut Campaign) {
     );
 }
 
-/// ⭐ **The whole of `bartolomiu_2`, played the normal way, on the shipped file.**
+/// **The whole of `bartolomiu_2`, played the normal way, on the shipped file.**
 ///
 /// Recon §4 branch A, step for step: the quest is dormant until `bartolomiu_1` closes, one
 /// conversation with Bartolomiu hands it out, a conversation with Moru resolves the objective, and a
@@ -360,7 +358,7 @@ fn bartolomiu_2_runs_from_the_first_conversation_to_exp_200() {
     assert!(campaign.enabled("bartolomiu_3"));
 }
 
-/// ⭐ **The short-circuited branch pays 200, not 400.**
+/// **The short-circuited branch pays 200, not 400.**
 ///
 /// Recon §4 branch B: the player talks to Moru BEFORE Bartolomiu, so the quest goes
 /// `NotStarted → ReadyToPass` and the first conversation with Bartolomiu takes it
@@ -407,11 +405,9 @@ fn complons_replaces_on_success_and_is_paid_once() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // the machine itself
-// ---------------------------------------------------------------------------
 
-/// ⭐ **One conversation, two transitions, no frame in between.**
+/// **One conversation, two transitions, no frame in between.**
 ///
 /// `job_join` in `__sys.act` is this shape: no `start_task`, no `end_task`, one objective. Both
 /// missing slots count as `Completed`, so the quest is `Started` from the load, and the single
@@ -449,7 +445,7 @@ fn one_fact_carries_a_quest_through_two_transitions_in_one_call() {
     );
 }
 
-/// ⭐ **An ABSENT task slot resets to `Completed`, not to "not done".**
+/// **An ABSENT task slot resets to `Completed`, not to "not done".**
 ///
 /// `[ПСК]` `sub_625F40`: `*(this+11) = task ? task->published : 1`. Read the other way round, a
 /// one-field quest could never start and could never close, and 36 of the campaign's 105 quests have
@@ -491,7 +487,7 @@ fn reset_gives_an_absent_task_slot_completed() {
     assert_eq!(campaign.state("all_three"), QuestState::NotStarted);
 }
 
-/// ⭐ **`start_task == end_task` takes TWO conversations.**
+/// **`start_task == end_task` takes TWO conversations.**
 ///
 /// The commonest shape in the campaign, and the one a plausible port gets wrong: the two fields are
 /// two INDEPENDENT task objects over the same `talk(x)`, and the `end_task` one is switched off
@@ -534,7 +530,7 @@ fn a_quest_whose_start_and_end_are_the_same_conversation_needs_two_of_them() {
     assert_eq!(campaign.acts_since(hand_in), ["exp(7)"]);
 }
 
-/// ⭐ **A task switched OFF still banks a failure, and publishes it the moment it is switched on.**
+/// **A task switched OFF still banks a failure, and publishes it the moment it is switched on.**
 ///
 /// The other half of `Task::setEnabled` (`sub_624610`), and the half the completion gate does not
 /// cover: `[ПСК]` `0x628310` writes `internal` outside the `enabled` test, so the state survives
@@ -586,11 +582,9 @@ fn a_disabled_task_banks_a_failure_and_publishes_it_on_enable() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // the predicates
-// ---------------------------------------------------------------------------
 
-/// ⭐ **`passed` is not `completed`, and neither of them is the state `Passed`.**
+/// **`passed` is not `completed`, and neither of them is the state `Passed`.**
 ///
 /// Three quests reach the three terminal states, and five triggers are asked about each of them
 /// through a signal — so what is measured is which triggers the graph really fires, not what a
@@ -666,16 +660,14 @@ fn passed_is_not_completed_on_any_of_the_three_outcomes() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // how much of the shipped campaign is actually carried
-// ---------------------------------------------------------------------------
 
 /// What the port really drives, counted off the shipped campaign rather than claimed.
 ///
-/// ⭐ TD-Q07 снял «инертность» kill(X): аргумент — именованная жертва, не фракция, и
+/// Снял «инертность» kill(X): аргумент — именованная жертва, не фракция, и
 /// задача управляется сигналами (kill → Completed, dead → Failed). Остаётся инертным
 /// [`TaskKind::Eliminate`]: его аргументы — фракция и карта, и до проводки его
-/// TaskDatabase-сигналов (TD-Q05b) он не движим. `bring` инертен по другой причине —
+/// TaskDatabase-сигналов он не движим. `bring` инертен по другой причине —
 /// критерий понятен, просто у порта пока нет переносимых предметов, на которых его висить.
 #[test]
 fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
@@ -699,7 +691,7 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
         registry
             .task_nodes()
             .iter()
-            // ⭐ TD-Q05a: объекты, построенные УСЛОВИЯМИ (`completed/notcompleted(...)`),
+            // Объекты, построенные УСЛОВИЯМИ (`completed/notcompleted(...)`),
             // — не поля `task :`: у них другой владелец (их строит и включает само
             // условие), и исторические числа покрытия полей их не считают.
             .filter(|node| !node.condition_owned())
@@ -725,7 +717,7 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
         "the one live `task : kill(<victim>)`, in quest syndicate_1"
     );
 
-    // ⭐ Not a typo. `eliminate(...)` occurs 15 times in the campaign's TEXT and the recon report
+    // Not a typo. `eliminate(...)` occurs 15 times in the campaign's TEXT and the recon report
     // counts it as a task, but every live one of them is inside a `completed(...)` /
     // `notcompleted(...)` CONDITION. The four real `task : eliminate(...)` fields are all in
     // `beyker.act`, and that whole file is one `/* … */` block — one of the 35 dead Power of Law
@@ -750,7 +742,7 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
         quest_owned, 266,
         "поля `task :` без объектов-условий TD-Q05a"
     );
-    // ⭐ TD-Q05a: условия тоже строят объекты (15 живых eliminate-выражений и прочие) —
+    // Условия тоже строят объекты (15 живых eliminate-выражений и прочие) —
     // их счёт отдельный и только растёт над 266.
     assert!(
         registry
@@ -763,9 +755,7 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// ⭐ KDR-123: один сигнал — обход подписчиков в ОБРАТНОМ порядке подписки
-// ---------------------------------------------------------------------------
+// Один сигнал — обход подписчиков в ОБРАТНОМ порядке подписки
 
 /// Синтетическая пара файлов, воспроизводящая сценарий Мору на минимуме: файл `0_sys.act`
 /// разбирается РАНЬШЕ `a_samlee.act` (та же сортировка, что ставит `__sys.act` перед

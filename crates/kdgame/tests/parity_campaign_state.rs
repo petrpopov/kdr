@@ -2,7 +2,7 @@
 //! реальный переход карты. Снято с sub_52BAD0 (кошелёк-синглтон) и 50EC10 (архивы
 //! знаний — часть сохранения); НЕ запись запуска оригинала. Аудит:
 //! docs/audit/2026-09-10-gameplay-followup.md §1–2; пробы-источник:
-//! docs/audit/probes/2026-09-10-followup.rs (перенесены дословно, KDR-147 волна 2).
+//! docs/audit/probes/2026-09-10-followup.rs (перенесены дословно).
 //!
 //! Контракт: обычный переход карты НЕ создаёт кошелёк/справочник заново; сброс —
 //! только новая игра. Повторная выдача уже выданного набора знаний после перехода
@@ -134,7 +134,7 @@ fn two_transitions_and_back_keep_the_wallet() {
 fn treatment_spends_mp_and_starts_original_effect() {
     // D20 ≙ `sub_52E540`: заряд → цена MP (`sub_518DF0`, поле `mp_to_activate`) → HP →
     // сообщение `aiu_got_health` + эффект `hit_medikit` (`sub_529C10` → `sub_547070`).
-    // Проба-источник: docs/audit/probes/2026-09-10-followup.rs (KDR-147 волна 4).
+    // Проба-источник: docs/audit/probes/2026-09-10-followup.rs.
     use kdgame::logic::carried::Carried;
     let mut scene = load();
     let actor = scene

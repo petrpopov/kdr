@@ -1,4 +1,4 @@
-//! M7.0c: end-to-end test for `blast::{resolve_throw, deliver}`.
+//! c: end-to-end test for `blast::{resolve_throw, deliver}`.
 
 use kdgame::logic::blast::{deliver, resolve_throw, BlastTarget, ThrowRejected};
 use kdgame::logic::damage::Resistances;
@@ -57,9 +57,7 @@ fn target_at(id: u32, position: [f32; 3], hp: i32) -> BlastTarget {
     }
 }
 
-// ---------------------------------------------------------------------------
 // resolve_throw tests
-// ---------------------------------------------------------------------------
 
 /// A throw beyond the maximum distance is rejected with exact values, and the PRNG is not
 /// advanced. strength=33, GDF=3.3 -> max = 10.0; distance=10.5 exceeds it.

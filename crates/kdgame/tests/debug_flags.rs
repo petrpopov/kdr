@@ -205,10 +205,10 @@ fn pose_wins_over_entry_when_both_are_given() {
     );
 }
 
-/// `-phase` не имеет СВОЕГО потребителя со стороны камеры: он двигает население (M4.6), и всё, что
+/// `-phase` не имеет СВОЕГО потребителя со стороны камеры: он двигает население, и всё, что
 /// камера от этого чувствует, приходит через ВЫДЕЛЕНИЕ.
 ///
-/// ⭐ L7 (2026-08-19) переписал этот тест. Раньше он требовал буквального равенства поз, и это
+/// L7 переписал этот тест. Раньше он требовал буквального равенства поз, и это
 /// было верно, только пока камера при заходе вставала по габаритам карты — величине, от населения
 /// не зависящей. Теперь заход наводит камеру на выделенного бойца (как `sub_569F30`, состояние
 /// `0`), а на `h_house` при фазе `5` бойцов игрока на карте нет вовсе: выделять некого, наводить
@@ -237,7 +237,7 @@ fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     for (name, scene) in [("без фазы", &without_phase), ("фаза 5", &scene)] {
         match scene.selected() {
             Some(index) => {
-                // ⭐ L7-в (2026-08-20): камера стоит в `FOCUS_DISTANCE` от ТОЧКИ НАВЕДЕНИЯ, а она
+                // L7-в: камера стоит в `FOCUS_DISTANCE` от ТОЧКИ НАВЕДЕНИЯ, а она
                 // на метр выше места тела (`sub_530660`, `EntityTake::focus_point`). До этого тест
                 // мерил до ног и получал `11.73` -- `sqrt(11² + 1² + 2·11·sin45°)`, то есть падал
                 // на правильном порте.
@@ -262,7 +262,7 @@ fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     }
 }
 
-/// M4.7 review: the comment this test used to carry ("`-phase` has no M9 consumer yet") went stale
+/// review: the comment this test used to carry ("`-phase` has no M9 consumer yet") went stale
 /// the moment M4.6 wired `-phase` into [`load_population`]'s `populate` pass, and nothing in
 /// the test suite exercised the flag's actual EFFECT (only that it round-trips onto
 /// [`GameScene::campaign_phase`] and leaves the camera alone, both still true and still checked
@@ -407,7 +407,7 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
     // Тело #1 -- это то самое, чей отказ печатал живой прогон (`body 0 holds no grenade`), и оно
     // же то, которым игрок ходит. Гейт, который его не называет, дефекта бы не поймал.
     //
-    // ⭐ `R4a1`: номер сдвинулся с `0` на `1` — тело адресуется номером слота реестра, а первый
+    // `R4a1`: номер сдвинулся с `0` на `1` — тело адресуется номером слота реестра, а первый
     // выдаваемый слот `1` (`[ДИЗ 0x516EB7: mov eax, 1]`). Живой прогон печатал ещё старый номер.
     assert!(
         grenades_after.contains(&1),
@@ -416,7 +416,7 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
     );
 }
 
-/// ⭐ `-path-preview` end to end: the flag on the command line reaches
+/// `-path-preview` end to end: the flag on the command line reaches
 /// `GameScene::path_preview` through `DebugOptions`, and OFF is the default.
 ///
 /// The default is the point. The original draws no route under the cursor at all — layer `0` is

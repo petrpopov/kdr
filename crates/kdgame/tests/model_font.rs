@@ -140,7 +140,7 @@ fn the_advance_is_the_metric_sum_and_differs_from_the_rectangle_on_46_shipped_gl
     assert_eq!(differing, 46, "authored spacing, corpus-wide");
 }
 
-/// ⭐ The orientation, proved by pixels rather than by the fill loop.
+/// The orientation, proved by pixels rather than by the fill loop.
 ///
 /// `L` is the cleanest test character in a bitmap font: a vertical stem with a foot at the
 /// baseline. Read the right way up, its last inked row is much wider than its first; read upside

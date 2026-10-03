@@ -1,4 +1,4 @@
-//! M4.6 measurement + Part-C regression: how many bodies `crate::logic::spawn_runtime::populate`
+//! Measurement + Part-C regression: how many bodies `crate::logic::spawn_runtime::populate`
 //! actually places at a level load, on `h_house` and across the whole shipped corpus. Also the
 //! "population count matches `populate`, on distinct hexes" gate the M4.6 task brief asks for, run
 //! against every shipped level rather than just `h_house`.
@@ -227,7 +227,7 @@ fn population_across_every_shipped_level() {
 /// printed per level so a real loss would be visible, not silently averaged away.
 ///
 /// Since M4 phase 3 the drawn sections are `Section::People` **and** `Section::Vehicles` (the
-/// `tech.txt` -> `species/vehicle.txt` join, `logic::people`'s module doc). ⭐ С 2026-08-20
+/// `tech.txt` -> `species/vehicle.txt` join, `logic::people`'s module doc). С 2026-08-20
 /// (`9092e745` «Торговцы рисуются») к ним присоединилась и третья — `Section::Traders`: у
 /// торговца есть рисуемая личность, и он стоит в `PreparedLevel::characters` наравне со всеми.
 /// Все три счётчика сравниваются по уровню, а не только их сумма, так что регрессия, потерявшая
@@ -252,7 +252,7 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
         let Some(expected) = population_for(&Assets::new(base.clone()), level, 0) else {
             continue;
         };
-        // ⭐ 2026-08-21: обе половины сравнения должны тянуть числа из ОДНОГО потока. Живая
+        // Обе половины сравнения должны тянуть числа из ОДНОГО потока. Живая
         // загрузка сеет генератор часами, как движок (`kdgame::logic::rng`), а `population_for`
         // выше берёт своё известное зерно — закрепляем его же, иначе тесные зоны раздают клетки
         // по-разному и счётчики расходятся не по существу.
@@ -265,7 +265,7 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
             }
         };
         let rendered = scene.prepared().characters.len();
-        // ⭐ 2026-08-20 (`9092e745` «Торговцы рисуются»): нарисованных секций ТРИ. Прежняя сумма
+        // 2026-08-20 (`9092e745` «Торговцы рисуются»): нарисованных секций ТРИ. Прежняя сумма
         // `people + vehicles` делала этот тест красным на каждой торговой карте ровно на число
         // её торговцев — так он и числился «чужим бейлайном» до 2026-09-21.
         let drawn_sections = expected.people + expected.vehicles + expected.traders;
@@ -296,7 +296,7 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     // `game.type` -- `ceil(quantity * 0.8)` at the shipped default -- so seven of those vehicles
     // were bodies the original never places.
     assert_eq!(
-        // 2026-08-18: 187 -> 156, разница ровно 31 -- столько тел в строках `vehicles` с ПУСТОЙ
+        // 187 -> 156, разница ровно 31 -- столько тел в строках `vehicles` с ПУСТОЙ
         // колонкой фазы во всех 33 таблицах. Здесь техника сошлась БЕЗ ОСТАТКА, в отличие от
         // общего числа: ни одна машина не была потеряна прежними двумя проходами на конкуренции
         // за клетки. Разбор -- `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
@@ -312,7 +312,7 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
 /// The order here is the order the game will run them in: the load pass at the campaign phase
 /// first, then the `-1` selection on top of the SAME [`Occupancy`] -- which is what the original
 /// does too, since `PoL::SpawnAct` spawns into the live map rather than into a fresh one
-/// (`docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §9). Both passes here are still
+/// Both passes here are still
 /// `populate_into` calls, so this stays a pure `logic::spawn_runtime` property; the scripted
 /// entry point itself does not exist yet.
 ///
@@ -475,7 +475,7 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
 /// 30-degree buckets across a level), which is what caught the pre-M4.8 "read the raw cell as
 /// degrees" bug and would catch any future collapse to a constant.
 ///
-/// # M6.1: also the `PopulationPlacement::health` corpus gate
+/// # also the `PopulationPlacement::health` corpus gate
 ///
 /// This function additionally carries the health measurement the M6.1 task brief asked to be
 /// pinned before any code was written, riding the SAME per-level `GameScene::load` +
@@ -528,7 +528,7 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
     let mut checked = 0usize;
     let mut buckets: BTreeSet<i32> = BTreeSet::new();
     let mut any_level = false;
-    // Health accumulators (M6.1) -- `checked` above already counts one per placement here, so it
+    // Health accumulators -- `checked` above already counts one per placement here, so it
     // doubles as the health measurement's own "total placed bodies" without a second counter.
     let (mut health_some, mut health_none_traders, mut health_none_unresolved) =
         (0usize, 0usize, 0usize);
@@ -603,7 +603,7 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
          bodies",
         levels.len()
     );
-    // ⭐ Числа пересняты 2026-08-18, когда загрузка уровня перестала делать второй проход с
+    // Числа пересняты 2026-08-18, когда загрузка уровня перестала делать второй проход с
     // `phase == -1`. Арифметика, сошедшаяся полностью (замер координатора, не рапорт агента):
     //
     //   было 912 = 800 (фаза 0) + 118 (пустая фаза) − 6
@@ -618,7 +618,7 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
         checked, 800,
         "total placed bodies across the shipped corpus"
     );
-    // ⭐ KDR-138 (`eeac2a16`, 2026-09-19): торговцы поражаемы — `Section::Traders` получил пул
+    // (`eeac2a16`, 2026-09-19): торговцы поражаемы — `Section::Traders` получил пул
     // `TRADER_HEALTH` вместо прежнего `None` («у торговца нет HP»). Прежние золотые «785 + 15
     // без пула» пересняты: все 800 посаженных тел, включая 15 торговцев, теперь разрешают живой
     // пул, и ветка `None` пуста по ОБЕИМ причинам.

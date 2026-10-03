@@ -65,11 +65,9 @@ fn campaign(source: &str) -> PolRuntime {
     PolRuntime::from_sources(vec![("test.act".to_owned(), source.as_bytes().to_vec())])
 }
 
-// ---------------------------------------------------------------------------
 // 1. ending a turn moves a counter
-// ---------------------------------------------------------------------------
 
-/// ⭐ The acceptance of the whole task: `__sys.act:28` says
+/// The acceptance of the whole task: `__sys.act:28` says
 /// `trigger inc_nturns = on_start_turn : inc(nturns);`, and ending a turn in the game has to move
 /// `nturns`.
 ///
@@ -130,7 +128,7 @@ fn ending_a_turn_moves_the_shipped_nturns_counter() {
 fn run_until(scene: &mut GameScene, frames: usize, wanted: impl Fn(i32) -> bool) -> Option<i32> {
     for _ in 0..frames {
         run_level_frames(scene, 1);
-        // ⭐ E1: сцена кампании теперь ГОВОРИТ, и каждая реплика ждёт игрока -- `PoL::SayAct` не
+        // E1: сцена кампании теперь ГОВОРИТ, и каждая реплика ждёт игрока -- `PoL::SayAct` не
         // возвращается из своего `update`, пока открыто окно, а `inc(nturns)` стоит в очереди за
         // всей сценой. Без этого нажатия счётчик не дождался бы никогда: это доказательство, что
         // окно работает, а не помеха тесту.
@@ -163,9 +161,7 @@ fn the_turn_counter_is_moved_by_the_trigger_that_declares_it() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // 2. the scripts are loaded BEFORE the level is announced
-// ---------------------------------------------------------------------------
 
 /// ⛔ **The trap this whole task exists around.** A condition notifies its trigger only on a change,
 /// and the graph's build pass settles every node silently. A campaign built while the game already
@@ -259,9 +255,7 @@ fn the_whole_shipped_acts_directory_is_parsed_once() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // 3. entering a level announces the context
-// ---------------------------------------------------------------------------
 
 /// A trigger whose condition is a `context(...)` gets its front from entering the level, in the
 /// game, through `GameScene::load` — not from anybody calling `set_context`.
@@ -338,9 +332,7 @@ fn campaign_named_squad(names: &[&str]) -> PolRuntime {
     runtime
 }
 
-// ---------------------------------------------------------------------------
 // 4. the other signals
-// ---------------------------------------------------------------------------
 
 /// `on_leave_level` reaches the graph from the map transition, and the destination is its second
 /// argument.
@@ -413,11 +405,9 @@ fn death_watch(victim: &str) -> String {
     )
 }
 
-// ---------------------------------------------------------------------------
 // 4a. …and the GAME picks the right one of the two, on real bodies
-// ---------------------------------------------------------------------------
 
-/// ⭐ The point of the whole change, measured on the real map: a body killed by the PLAYER's side
+/// The point of the whole change, measured on the real map: a body killed by the PLAYER's side
 /// raises both signals.
 ///
 /// Nothing here tells the campaign anything. The killer and the victim are chosen out of
@@ -495,7 +485,7 @@ fn a_death_with_no_killer_raises_only_on_dead_in_the_game() {
     assert_eq!(counter("deaded"), Some(1));
 }
 
-/// ⭐ W6-1 спеки script-coverage: смерть бойца роняет `hero(X)` и поднимает `nohero(X)`.
+/// W6-1 спеки script-coverage: смерть бойца роняет `hero(X)` и поднимает `nohero(X)`.
 ///
 /// Оригинал (`/tmp/kdr_w456.exe`): `PoL::HeroCondition` — ОДИН класс для `hero`/`nohero`
 /// (правила `sub_5E31A0`/`sub_5E5BF0` → фабрики `sub_620BE0`/`sub_620F60` → ctor `sub_62D110`
@@ -554,7 +544,7 @@ fn a_heroes_death_drops_the_hero_condition() {
     );
 }
 
-/// ⭐ W6-2 спеки script-coverage: убийство стороной игрока поднимает ОБА сигнала, и `on_kill`
+/// W6-2 спеки script-coverage: убийство стороной игрока поднимает ОБА сигнала, и `on_kill`
 /// приходит РАНЬШЕ `on_dead`.
 ///
 /// Оригинал: одна эмиссия смерти `sub_5D0020` кладёт kind 0 до kind 1 — `[ДИЗ]`
@@ -620,9 +610,7 @@ fn is_an_identifier(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-// ---------------------------------------------------------------------------
 // 4b. the end of the player's turn
-// ---------------------------------------------------------------------------
 
 /// `on_end_turn` reaches the graph when the PLAYER's turn ends — the mirror of `on_start_turn` and
 /// the same filter, `[ДИЗ]` `0x5563ca cmp dword ptr [eax], 4` followed by `0x5563e1 cmp eax, 1`
@@ -661,7 +649,7 @@ fn ending_the_players_turn_signals_on_end_turn() {
     );
 }
 
-/// ⭐ W6-3 спеки script-coverage: `on_start_turn` — это ход ИГРОКА и только его; чужой ход
+/// W6-3 спеки script-coverage: `on_start_turn` — это ход ИГРОКА и только его; чужой ход
 /// сигнала не порождает вовсе.
 ///
 /// Оригинал (разведка R8 §2.5, `/tmp/kdr_w456.exe`): наблюдатель скриптового слоя
@@ -746,7 +734,7 @@ fn using_an_object_signals_the_object() {
     );
 }
 
-/// ⭐ W6-4 спеки script-coverage: второй аргумент `on_use(<what>, <who>)` сужает ПОЛЬЗОВАТЕЛЕМ.
+/// W6-4 спеки script-coverage: второй аргумент `on_use(<what>, <who>)` сужает ПОЛЬЗОВАТЕЛЕМ.
 ///
 /// Оригинал (разведка, `/tmp/kdr_w456.exe`): правило парсера `sub_5E83D0` передаёт строителю
 /// `sub_621B80` аргументы в порядке (who, what); ПУСТОЙ `who` строит `PoL::OnTaskDbSignal`
@@ -790,9 +778,7 @@ fn on_use_second_argument_narrows_by_the_user() {
     assert_eq!(campaign.counter("by_anyone"), Some(2));
 }
 
-// ---------------------------------------------------------------------------
 // 5. the scheduler is driven by frames, and a `strigger` fires once
-// ---------------------------------------------------------------------------
 
 /// The act of a fired trigger runs on the SCHEDULER, one frame at a time — `start` and the first
 /// `update` in different frames, exactly as `sub_5C27D0` does it. A test that expected the counter
@@ -857,9 +843,7 @@ fn run_frames(campaign: &mut PolRuntime, frames: usize) {
     }
 }
 
-// ---------------------------------------------------------------------------
 // 6. a QUEST runs end to end in the game, and its handler acts reach the journal
-// ---------------------------------------------------------------------------
 
 /// The same campaign as [`campaign`], plus the three shipped dictionaries an act reads while it
 /// runs (`Scripts/pol/locale.txt`, `Scripts/pol/locale2.txt`, `Scripts/Logic/news.txt`).
@@ -895,7 +879,7 @@ fn quest_watching(victim: &str) -> String {
 /// The text the shipped `locale.txt` holds for `bartolomiu_2_header`, verbatim.
 const HEADER_TEXT: &str = "Союз обездоленных.";
 
-/// ⭐ **The acceptance of task B5.** A quest declared in a campaign, handed out by the load, and
+/// **The acceptance of task B5.** A quest declared in a campaign, handed out by the load, and
 /// closed by a REAL death on a REAL map — with its `on success` handler actually executing.
 ///
 /// Nothing here calls the quest machine. The death goes through [`GameScene::debug_kill_body`],
@@ -930,7 +914,7 @@ fn a_dead_quest_runs_from_the_load_to_on_success_in_the_game() {
     );
 }
 
-/// ⭐ `addrec` files the TEXT the locale holds, not the key the script wrote.
+/// `addrec` files the TEXT the locale holds, not the key the script wrote.
 ///
 /// `[ДИЗ]` `sub_630A00` resolves both keys through `sub_5C5A20` (`0x630a31`, `0x630a47`) before
 /// `sub_5CB7C0` ever sees them. A port that filed the keys would look identical in every unit test
@@ -1023,7 +1007,7 @@ fn add_news_from_a_live_quest_reaches_the_news_feed() {
     );
 }
 
-/// ⭐ The same three verbs, driven by the SHIPPED campaign on a SHIPPED map — no test campaign
+/// The same three verbs, driven by the SHIPPED campaign on a SHIPPED map — no test campaign
 /// anywhere in this one.
 ///
 /// `__sys.act:165` says `strigger dead_motty = on_dead(motty) : phase(1) & alignment(…) &
@@ -1052,7 +1036,7 @@ fn killing_motty_on_the_sewer_files_the_shipped_news_item() {
         .find(|(_, body)| body.sys_name == "motty")
         .map(|(number, _)| number)
         .expect("`sewer` places `motty`");
-    // ⭐ KDR-147 J1 (событие 1 наблюдателя спавнера, `sub_5107C0`): вход на уровень
+    // (событие 1 наблюдателя спавнера, `sub_5107C0`): вход на уровень
     // ПЕРЕЧИТЫВАЕТ пул новостей по (episode, phase) камеры — на старте sewer это все
     // строки episode 0 с подходящей фазой (замер: 11 штук). Прежний ассерт «feed starts
     // empty» писался до J1 и держался только на прогонах без корпуса (T7 отмонтирован
@@ -1068,7 +1052,7 @@ fn killing_motty_on_the_sewer_files_the_shipped_news_item() {
     run_level_frames(&mut scene, 200);
 
     // `dead_motty` — `phase(1) & alignment(...) & add_news(news_06_ug)` целиком:
-    // phase(1) перечитывает пул по НОВОЙ фазе (⭐ KDR-147 J1, событие 2; прирост
+    // phase(1) перечитывает пул по НОВОЙ фазе (событие 2; прирост
     // фазовых строк — news_02_ug и pnc-хвост), затем add_news кладёт news_06_ug
     // ПОВЕРХ refreshed пула — он в конце. До фикса реентерабельности refresh этот
     // акт в живой игре паниковал «RefCell already borrowed» (смерть Стрим 21.09).
@@ -1126,9 +1110,7 @@ fn news_names() -> Vec<String> {
     .unwrap_or_default()
 }
 
-// ---------------------------------------------------------------------------
-// give: имя в `give(X)` — имя НАБОРА `Scripts/Logic/item_sets.txt` (KDR-103)
-// ---------------------------------------------------------------------------
+// give: имя в `give(X)` — имя НАБОРА `Scripts/Logic/item_sets.txt`
 
 use kdgame::logic::carried::Carried;
 
@@ -1192,7 +1174,7 @@ fn tally(things: &[String], wanted: &str) -> usize {
         .count()
 }
 
-/// ⭐ KDR-103: награды живых квестов. `give(mac15c_normal)`, `give(add_04_normal)` — «Сам Ли,
+/// Награды живых квестов. `give(mac15c_normal)`, `give(add_04_normal)` — «Сам Ли,
 /// money500» (`acts/_samlee.act:21`), `give(database_00)` — «кристалл» Тролля
 /// (`acts/__sys.act:234`), `give(standart_medikit)` — та же строка акта. Все четыре имени —
 /// строки `Scripts/Logic/item_sets.txt`, и ровно ТАМ у оригинала читатель: `PoL::GiveItemsAct`
@@ -1248,7 +1230,7 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
         );
     }
 
-    // `database_00` — пять `info(organization,*)` (item_sets.txt:242). ⭐ [ДИЗ 0x53C890
+    // `database_00` — пять `info(organization,*)` (item_sets.txt:242). [ДИЗ 0x53C890
     // case 11 → 0x53D3F0]: слот приёмщика вещей для info не зовётся — инвентарного предмета
     // «кристалл» не появляется НИ у оригинала, НИ у порта (глобальный реестр знаний
     // dword_70F5C4 порт не моделирует — см. KNOWN_DIVERGENCES). Ни одной новой
@@ -1280,7 +1262,7 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
         "give(info-набора) не меняет инвентарь"
     );
 
-    // `standart_medikit	medikit (standart_medikit)` — item_sets.txt:121. ⭐ D22-экземплярная
+    // `standart_medikit	medikit (standart_medikit)` — item_sets.txt:121. D22-экземплярная
     // модель: выданный через `give` медкит несёт провенанс `spawn` (выдача идёт путём
     // спавна — предмет живёт с зарядом), а не `set` прежней give_set-модели; прежний
     // ассерт «/set» держался только до D22. Суть — медкит ДОБАВЛЯЕТСЯ ровно один.
@@ -1313,11 +1295,9 @@ fn give_with_a_name_item_sets_does_not_carry_gives_nothing() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// одноразовость strigger и вечность trigger (волна 4, 2026-09-22)
-// ---------------------------------------------------------------------------
+// одноразовость strigger и вечность trigger
 
-/// ⭐ `Trigger+29` — «уже сработал»: `strigger` гаснет навсегда после первого фронта, `trigger`
+/// `Trigger+29` — «уже сработал»: `strigger` гаснет навсегда после первого фронта, `trigger`
 /// стреляет на КАЖДОМ. Условие `context(L)` перевзводится каждым возвращением на `L`
 /// (уход сделал его ложным, вход даёт новый фронт), поэтому возврат на карту — живая разница
 /// двух форм. Данные это подтверждают: `__sys.act` держит ОБЕ формы и осознанно —
@@ -1382,7 +1362,7 @@ fn a_strigger_stays_off_after_reentry_while_a_trigger_fires_on_every_edge() {
     );
 }
 
-/// ⭐ Волна 4, живой дефект «дверь канализации переигрывает анимацию» (china_town door_08):
+/// Живой дефект «дверь канализации переигрывает анимацию» (china_town door_08):
 /// состав `__sys.act:28-29` + `_doors.act:23`. `clear_nturns_a` сбрасывает `nturns` ПО
 /// сигналу ухода, но акт сброса стоит в ОЧЕРЕДИ — если дать новому уровню объявить context
 /// раньше, `context(china_town) & nturns = 1 & china_town_door_08 > 0` перевзводится
@@ -1439,7 +1419,7 @@ fn the_leave_flush_lands_the_reset_before_the_next_context_edge() {
     );
 }
 
-/// ⭐ Волна 4-хвост (регресс c0cb1009): флеш сигнала ухода играет ТОЛЬКО акты самого
+/// (регресс c0cb1009): флеш сигнала ухода играет ТОЛЬКО акты самого
 /// сигнала. Чужой акт, вставший в очередь ДО `leave_level` (отложенный `inc(nturns)`
 /// закончившегося хода позади хвоста стартовой сцены), переживает шов нетронутым и
 /// доигрывает по кадру уже после него — у оригинала `sub_5C27D0` гоняет только ГОЛОВУ

@@ -1,4 +1,4 @@
-//! ⭐ **Task D3: `sscene(...)` is a MODE the running level really enters.**
+//! **Task D3: `sscene(...)` is a MODE the running level really enters.**
 //!
 //! Recon: `docs/audit/recon-script-04-acts.md` §Q7 plus the disassembly this task added, all of
 //! which is written down on [`kdgame::logic::script_scene`].
@@ -88,7 +88,7 @@ fn frame(scene: &mut GameScene) {
 
 /// Закрыть окно реплики, если оно открыто, — тем же событием ввода, что и живой игрок.
 ///
-/// ⭐ **E1 сделала это обязательным.** Шипнутая сцена `_bartolomiu.act` содержит две реплики, и
+/// **E1 сделала это обязательным.** Шипнутая сцена `_bartolomiu.act` содержит две реплики, и
 /// каждая из них теперь ЖДЁТ нажатия: `PoL::SayAct::update` не возвращается, пока открыто
 /// модальное окно, а очередь актов стоит на реентрантном замке. Без этого шага сцена не кончилась
 /// бы никогда — что и есть доказательство, что окно работает.
@@ -158,11 +158,9 @@ fn shipped_scene_chain(base: &Path) -> Option<String> {
     None
 }
 
-// ---------------------------------------------------------------------------
-// 1. ⭐ the acceptance: the shipped scene turns the mode on and off by itself
-// ---------------------------------------------------------------------------
+// 1. the acceptance: the shipped scene turns the mode on and off by itself
 
-/// ⭐ **The campaign's own `sscene(...)` really puts the level into the cutscene mode and really
+/// **The campaign's own `sscene(...)` really puts the level into the cutscene mode and really
 /// takes it out again.**
 ///
 /// Nothing here calls a mode method. A `strigger` on `context(h_house,0)` carries the shipped
@@ -247,11 +245,9 @@ fn the_shipped_bartolomiu_scene_turns_the_cutscene_mode_on_and_off() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // 2. the nesting counter
-// ---------------------------------------------------------------------------
 
-/// ⭐ **Nested `sscene` is ONE mode: entered once, left once.**
+/// **Nested `sscene` is ONE mode: entered once, left once.**
 ///
 /// `dword_711688` is why (`sub_634B80` enters only on `0 -> 1`, `sub_634BB0` leaves only on
 /// `1 -> 0`). Without the counter the inner scene's exit would put the HUD back in the middle of
@@ -307,11 +303,9 @@ fn a_nested_scene_does_not_end_the_outer_one() {
     assert_eq!(scene.debug_hud_row_visible("metal"), Some(true));
 }
 
-// ---------------------------------------------------------------------------
 // 3. the level keeps running under the curtains
-// ---------------------------------------------------------------------------
 
-/// ⭐ **A cutscene does NOT pause the level.** §Q7: the clock keeps going (otherwise `wait` could
+/// **A cutscene does NOT pause the level.** §Q7: the clock keeps going (otherwise `wait` could
 /// not tick), bodies keep walking, `dt` keeps flowing. The in-game menu's pause is a different
 /// mechanism and must not be confused with this one.
 ///
@@ -392,11 +386,9 @@ fn the_level_keeps_ticking_while_a_cutscene_runs() {
     assert!(ran < FRAME_LIMIT, "the scene never ended");
 }
 
-// ---------------------------------------------------------------------------
 // 4. the restore is by name and by value
-// ---------------------------------------------------------------------------
 
-/// ⭐ **The HUD goes down for the scene and comes back by NAME.**
+/// **The HUD goes down for the scene and comes back by NAME.**
 ///
 /// The enter pushes each child's name and its two bits (`0x634DFD` onwards); the exit looks each
 /// name up again and writes the saved bit back (`0x635233..0x635376`). What is measured on the real level is
@@ -443,9 +435,7 @@ fn the_hud_goes_down_for_the_scene_and_comes_back_by_name() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // 5. the curtains are measured against the device
-// ---------------------------------------------------------------------------
 
 /// The two bars are 15% of the screen's height each, full width, flush to the top and the bottom
 /// edge — `0x68775C` = `0.15f`, `sub_474E50`. The arithmetic itself has a unit test of its own in

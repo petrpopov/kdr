@@ -147,7 +147,7 @@ fn check_clamp(name: &str, moved_axis: usize) {
         );
         let sensitivity = float(row, 6);
         let raw = integer(row, 7);
-        // ⭐ ровно `xmm1` оригинала: `cvtdq2ps` над счётчиком, затем `mulss` на CMouse+0xC.
+        // ровно `xmm1` оригинала: `cvtdq2ps` над счётчиком, затем `mulss` на CMouse+0xC.
         let scaled = raw as f32 * sensitivity;
         let scaled = if moved_axis == 0 {
             (scaled, 0.0)
@@ -203,7 +203,7 @@ fn the_vertical_counter_accumulates_and_clamps_exactly_as_the_original() {
     check_clamp("cursor_clamp_y.tsv", 1);
 }
 
-/// ⭐ Ради чего всё: точки насыщения оригинала лежат ВНУТРИ полосы краевого скролла, поэтому
+/// Ради чего всё: точки насыщения оригинала лежат ВНУТРИ полосы краевого скролла, поэтому
 /// «увести курсор мимо полосы» физически нельзя. Считается по строкам таблицы, а не по нашей
 /// формуле: берутся только те строки, где оригинал сам вернул границу.
 #[test]

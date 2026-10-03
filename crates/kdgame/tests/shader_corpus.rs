@@ -270,7 +270,7 @@ fn every_effective_shipped_shader_parses_with_explicit_first_definition_policy()
     );
 }
 
-/// M2.2 A3: extracts [`MaterialState`] for every definition in all 45 physically distinct shipped
+/// Extracts [`MaterialState`] for every definition in all 45 physically distinct shipped
 /// `.shader` files (not the VFS-deduplicated "effective" set the base-texture gate above uses —
 /// this is a census over the corpus itself, not over what one particular level actually loads),
 /// asserts no parse failures, and prints a histogram of the resulting states.
@@ -616,7 +616,7 @@ fn stage_list_extraction_matches_the_pinned_corpus_stage_sequence_histogram() {
     }
 }
 
-// --- M2.5: how many definitions take the folded fast path vs. the general N-pass path
+// how many definitions take the folded fast path vs. the general N-pass path
 // (`ShaderDef::stage_list().folds_to_lightmap_pair`, design doc §3) ---
 //
 // Chunk 1 measured this after dropping any `tcGen reflection` stage first, since it did not draw
@@ -678,7 +678,7 @@ fn folded_fast_path_covers_the_dominant_pattern_and_excludes_reflection_bearing_
     // (692 -> 666, losing exactly those materials whose ONLY non-reflection stage previously made
     // them look single-stage).
     //
-    // M2.6 extends `folds_to_lightmap_pair` to also exclude a pair where either stage carries
+    // Extends `folds_to_lightmap_pair` to also exclude a pair where either stage carries
     // dynamic state (`rgbGen`/`alphaGen` wave/vertex, dynamic `tcMod`, `zbias`) -- the folded
     // fast path has nowhere to put a per-frame evaluation. Measured: 11 definitions that used to
     // fold now have dynamic state on one of their two stages (e.g. a `rgbGen wave`/`tcMod
@@ -716,7 +716,7 @@ fn alpha_test_bucket(alpha_test: Option<f32>) -> String {
 
 // --- M2.5 Chunk 1 design doc §3 cross-check: `surfaceparam nolightmap` must never carry a
 // `$lightmap` stage. This is the load-bearing assumption behind splitting the renderer into "the
-// folded fast path (M2.1) draws every lightmapped material" and "a `nolightmap` material never
+// folded fast path draws every lightmapped material" and "a `nolightmap` material never
 // needs a lightmap stage at all" -- if the corpus ever contradicted it, the split in `gpu.rs`/
 // `scene.rs` would silently drop a real lightmap layer for a `nolightmap`-tagged material. Per the
 // task instructions: if this ever finds a violation, it must fail loudly, not proceed quietly.

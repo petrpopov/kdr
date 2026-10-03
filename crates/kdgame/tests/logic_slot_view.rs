@@ -29,10 +29,8 @@ fn assets() -> Option<Assets> {
     Some(Assets::new(base))
 }
 
-// -------------------------------------------------------------------------------------------
 // A hand-written `InventorySlots.txt`-shaped table -- same 16 columns and CP1251 header cell as
 // `slots.rs`'s own embedded fixture, extended with the rows THIS module's tests need.
-// -------------------------------------------------------------------------------------------
 
 const SLOT_FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
 S_BACKPACK\t420\t309\t29\t10\t0\t0\t0\tpictures/interface/InventoryScreen/backpack_s.tga\t420\t308\t\t1\t0,0,21,6\t\t\r\n\
@@ -47,10 +45,8 @@ fn fixture() -> SlotTable {
     SlotTable::parse("InventorySlots.txt", SLOT_FIXTURE).expect("fixture table")
 }
 
-// -------------------------------------------------------------------------------------------
 // Minimal hand-built item records -- only `common` (`item_width`/`item_height`/`item_shader`)
 // matters to any test here; every other column is a harmless default/zero.
-// -------------------------------------------------------------------------------------------
 
 fn common(width: i32, height: i32) -> ItemCommon {
     ItemCommon {
@@ -157,9 +153,7 @@ fn equipment_1x1() -> EquipmentInfo {
     }
 }
 
-// -------------------------------------------------------------------------------------------
 // Exact-value geometry -- no game data needed at all.
-// -------------------------------------------------------------------------------------------
 
 /// The rect formula itself: `4×3` in cell `(2, 1)` of a slot whose own pixel origin is
 /// `(420, 309)` (`S_BACKPACK`'s shipped `x, y`) lands at exactly `[440, 319, 480, 349]`.
@@ -343,13 +337,11 @@ fn firearms_are_offered_to_the_grid_before_grenades() {
     assert_eq!(group.overflow, vec![grenade_slot]);
 }
 
-// -------------------------------------------------------------------------------------------
-// ⭐ Блок A -- память ячеек: раскладка переживает кадр.
+// Блок A -- память ячеек: раскладка переживает кадр.
 //
 // Сетка везде `S_MEM` -- `3×1`, `left_align = 1` (обычный first-fit слева направо), стратегия `9`
 // (`Group::Backpack`). Ожидаемые ячейки посчитаны РУКАМИ по этой геометрии, а не снятием с
 // проверяемого кода.
-// -------------------------------------------------------------------------------------------
 
 const MEM_BINDINGS: &[(&str, u8, Option<Decorator>)] = &[("S_MEM", 9, None)];
 
@@ -388,7 +380,7 @@ fn three_items() -> (ItemTables, Inventory<Carried>, usize, usize, usize) {
     (tables, inventory, weapon, grenade, armor)
 }
 
-/// ⭐ ГЛАВНЫЙ тест блока: два ПОДРЯД вызова [`SlotLayout::build_with_memory`] с одной и той же
+/// ГЛАВНЫЙ тест блока: два ПОДРЯД вызова [`SlotLayout::build_with_memory`] с одной и той же
 /// непустой памятью дают одни и те же ячейки -- то, чего не делал `interface_overlay` до этого
 /// блока, пересобирая раскладку first-fit'ом каждый кадр.
 ///
@@ -654,9 +646,7 @@ fn rebased_shifts_group_numbers_down_and_drops_everything_below_the_offset() {
     );
 }
 
-// -------------------------------------------------------------------------------------------
 // Corpus-shaped -- needs the shipped item tables and pictures, skips without `KDR_GAME_DIR`.
-// -------------------------------------------------------------------------------------------
 
 /// The one example the old (wrong) `hud.rs` doc quoted: `amc4`'s `item_shader` is
 /// `weapons/amcmk4`, and that is what its icon path names -- not `weapons/maca`
@@ -730,7 +720,7 @@ fn every_shipped_item_icon_resolves_through_assets_except_armors_base() {
     );
 }
 
-/// ⭐ Приёмка ЧИСЛАМИ на шипнутом теле, а не на кадре: боец `player` песочницы `h_sandbox`
+/// Приёмка ЧИСЛАМИ на шипнутом теле, а не на кадре: боец `player` песочницы `h_sandbox`
 /// несёт четыре заполненных колонки спавна, и все шесть предметов, в которые они разворачиваются,
 /// обязаны лечь в свои сетки с точными прямоугольниками.
 ///
@@ -809,7 +799,7 @@ fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
     let hands = group("S_HANDS");
     assert_eq!(hands.items.len(), 1, "ствол в руках");
     assert_eq!(hands.items[0].footprint, (4, 3));
-    // ⭐ sub_485260 (ветка one_item): бокс 40x30 центрируется в «руках» 160x40 —
+    // sub_485260 (ветка one_item): бокс 40x30 центрируется в «руках» 160x40 —
     // (160-40)/2=60, (40-30)/2=5 от угла группы; прежний пин лево-верхнего угла был дефектом
     // (живой баг владельца: маленький пистолет сидел смещённо в слоте).
     assert_eq!(hands.items[0].rect, [490, 225, 530, 255]);
@@ -862,15 +852,13 @@ fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
     assert_eq!((placed, dropped), (6, 0));
 }
 
-// -------------------------------------------------------------------------------------------
-// ⭐ KDR-120: `count_label` ≙ `sub_52C1F0` (`0x52C1F0`) — цифра на иконке предмета в инвентаре.
+// `count_label` ≙ `sub_52C1F0` (`0x52C1F0`) — цифра на иконке предмета в инвентаре.
 //
 // [ДИЗ] `SEItemView::ctor sub_4834C0` создаёт у вида предмета ДОЧЕРНИЙ `Text`-виджет `"text"`
 // (поле `+0x70`): шрифт `"oskar"`, цвет `56576`, прямоугольник — нижние 20 пикселей иконки,
 // `align = 3` = `BOTTOM|RIGHT`. Текст ему пишет `DragDropManager` слотом 5 (`sub_5B2E70` ->
 // `sub_4863E0` -> `Text::vt[41]`) строкой, которую построил `sub_52C1F0`: switch по классу
 // предмета (`sub_4FB390` = `Info+0x14`), печать `<< count` — только классы 1/2/32/64.
-// -------------------------------------------------------------------------------------------
 
 fn kdr120_tables() -> ItemTables {
     let mut tables = ItemTables::default();
@@ -1027,7 +1015,7 @@ fn build_carries_the_count_label_of_every_placed_item() {
     );
 }
 
-/// ⭐ sub_485260, ветка one_item (`+44 == 1`): бокс предмета ЦЕНТРИРУЕТСЯ в
+/// sub_485260, ветка one_item (`+44 == 1`): бокс предмета ЦЕНТРИРУЕТСЯ в
 /// прямоугольнике слота — SetPos((W − 10·w)/2, (H − 10·h)/2). Живой баг владельца:
 /// маленький пистолет 5×3 в «руках» 16×4 сидел в левом верхнем углу (55 px влево).
 #[test]

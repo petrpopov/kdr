@@ -41,7 +41,6 @@ const SAMPLE_LEVELS: [&str; 3] = ["h_house", "china_town", "cybercenter"];
 /// A tactical camera above the middle of the map, looking down -- the EXACT construction
 /// `examples/zz_review_pick_probe.rs` used for its own `4800`-ray sweep, reproduced here so this
 /// test's own numbers are directly comparable to the ones already recorded in
-/// `oracle/KNOWN_DIVERGENCES.md`.
 fn tactical_camera(grid: &Grid) -> (glam::Vec3, glam::Vec3, glam::Vec3, glam::Vec3) {
     let mid = grid
         .index(grid.width / 2, grid.height / 2)
@@ -209,7 +208,7 @@ fn real_trace_vs_height_field_pick_divergence_across_a_few_shipped_maps() {
     assert!(any_ran, "no sample level's data was available to measure");
 }
 
-/// ⭐ Волна 4 (баг 18, карта lift): вертикальный луч над КАЖДЫМ ходовым гексом верхнего
+/// (баг 18, карта lift): вертикальный луч над КАЖДЫМ ходовым гексом верхнего
 /// города обязан отвечать ЭТОТ ЖЕ гекс. Прежде луч, встретив горизонтальную конструкцию
 /// над улицей (мост/этаж, z≈5.9 над полом z=0), резолвился в чужой гекс — клики по земле
 /// lift умирали («UpdateAnims клика по земле нет», зонды владельца: гекс 605, центр

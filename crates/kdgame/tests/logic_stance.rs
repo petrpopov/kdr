@@ -1,4 +1,4 @@
-//! M5.9 corpus gate: the LIVE stance axis (`GameScene::set_stance`, the original's `sub_545FC0`
+//! Corpus gate: the LIVE stance axis (`GameScene::set_stance`, the original's `sub_545FC0`
 //! with its `sub_527F40` pre-check) driven through real shipped maps and real
 //! `Scripts/pol/unit_inv.txt` constants -- the crouch price, the per-hex reprice, the shrunken move
 //! range, the `Sit` block's own clips and speed, the two mutually exclusive toggles, and the
@@ -141,9 +141,7 @@ fn placement(scene: &GameScene, index: usize) -> &PopulationPlacement {
     scene.body(index)
 }
 
-// ---------------------------------------------------------------------------------------------
 // The per-hex price -- `sub_583730` re-run with the live stance
-// ---------------------------------------------------------------------------------------------
 
 /// Requirement 1: crouching reprices the body's hex to exactly
 /// `mp_per_hex(dexterity, Crouch, gait, unit_inv)` -- `sub_583730`, whose crouch branch multiplies
@@ -218,9 +216,7 @@ fn crouching_reprices_the_hex_exactly_as_mp_per_hex_says() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
 // The price of the change itself -- `mps_for_pose_change`, billed through `spend_mp`
-// ---------------------------------------------------------------------------------------------
 
 /// Requirement 2: a real standing<->crouching flip takes exactly `mps_for_pose_change` (`7`) off
 /// the LIVE balance, through the one deduction seam (`spend_mp`/`sub_518DF0`); asking for the
@@ -392,9 +388,7 @@ fn a_scuba_suited_body_cannot_crouch_on_the_maps_that_ship_one() {
     eprintln!("crossroad+energy: {suited} scuba-suited bodies, all refused the crouch");
 }
 
-// ---------------------------------------------------------------------------------------------
 // The clips and the speed -- `sub_449800`'s matrix row
-// ---------------------------------------------------------------------------------------------
 
 /// Requirement 5: a crouched body walks on its OWN `Sit` block -- the clip pools handed to the
 /// renderer are the `Sit` ones (checked by measuring the queued `walk` pool's root motion against
@@ -668,9 +662,7 @@ fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
 // The two mutually exclusive toggles -- `Switch2Run` / `Switch2Sit` / `Switch2Stand`
-// ---------------------------------------------------------------------------------------------
 
 /// Requirement 6: `Switch2Sit` (`sub_573240`) forces a WALK and `Switch2Run` (`sub_5731D0`) forces
 /// STANDING -- which is exactly why crouch+run is unreachable from the original's UI, and is
@@ -907,9 +899,7 @@ fn the_two_key_toggles_are_mutually_exclusive_the_way_the_buttons_are() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
 // `can_run` is per stance, not per body
-// ---------------------------------------------------------------------------------------------
 
 /// Requirement 7, at the DATA level: `mortimer.txt` fills its `Sit`/`Run` cell under `Grenade` and
 /// nowhere else, while its `Simple Stand`/`Run` row is filled under `Grenade` and nowhere else
@@ -1056,9 +1046,7 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
 // The move range -- the `0x15` event's own consumer
-// ---------------------------------------------------------------------------------------------
 
 /// Requirement 8: the highlighted move range SHRINKS the moment a body crouches -- both the budget
 /// in hexes and the drawn `front` border layer, which is the thing a player actually sees. The
@@ -1117,11 +1105,9 @@ fn crouching_shrinks_the_highlighted_move_range() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
 // The M5.8 review's own corpus-gate correction
-// ---------------------------------------------------------------------------------------------
 
-/// M5.9 review fix: the M5.8 corpus gate counted `can_run`'s third term as
+/// Review fix: the M5.8 corpus gate counted `can_run`'s third term as
 /// `species.clips(...).len()` -- the number of clip NAMES a cell spells -- while the live loader
 /// counts `IdlePools::run.len()`, the number of names whose `.SKEL` actually opened
 /// (`resolve_clip_pool` drops the rest, diagnosed). This test re-runs the verdict over the whole

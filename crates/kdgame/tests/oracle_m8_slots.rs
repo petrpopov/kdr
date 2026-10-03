@@ -52,7 +52,7 @@ fn group_of(text: &str) -> usize {
     text.parse::<i32>().expect("группа") as u32 as usize
 }
 
-/// ⭐ `sub_52D0E0` (`0x52D0E0`): тип предмета против группы хранилища.
+/// `sub_52D0E0` (`0x52D0E0`): тип предмета против группы хранилища.
 #[test]
 fn the_group_predicate_matches_the_original_row_for_row() {
     let rows = gold("slots_group_kind.tsv");
@@ -71,7 +71,7 @@ fn the_group_predicate_matches_the_original_row_for_row() {
     }
 }
 
-/// ⭐ `sub_52E620` (`0x52E620`): надеваемый ли слот.
+/// `sub_52E620` (`0x52E620`): надеваемый ли слот.
 #[test]
 fn the_worn_predicate_matches_the_original_row_for_row() {
     let rows = gold("slots_group_worn.tsv");
@@ -115,7 +115,7 @@ fn the_group_table_covers_the_money_the_helmet_and_the_overflow() {
     assert!(accepted > 60, "принятых сочетаний всего {accepted}");
 }
 
-/// ⭐ `sub_52CC90` / `sub_52CC20` (`0x52CC90`, `0x52CC20`): требования предмета.
+/// `sub_52CC90` / `sub_52CC20` (`0x52CC90`, `0x52CC20`): требования предмета.
 #[test]
 fn the_requirements_match_the_original_row_for_row() {
     let rows = gold("slots_requirements.tsv");
@@ -194,7 +194,7 @@ fn each_type_reads_its_own_getter() {
     assert_eq!(probe("64", "15"), Some((true, true)), "деньги тоже");
 }
 
-/// ⭐ `sub_5275C0` (`0x5275C0`): цена операции в очках хода, бит-в-бит.
+/// `sub_5275C0` (`0x5275C0`): цена операции в очках хода, бит-в-бит.
 #[test]
 fn the_move_point_cost_matches_the_original_row_for_row() {
     let rows = gold("slots_pickup_mp.tsv");
@@ -295,7 +295,7 @@ fn an_impossible_weight_truncates_the_way_the_hardware_does() {
     );
 }
 
-/// ⭐ `sub_5B2F50` (`0x5B2F50`): слипание стопок, включая частичное.
+/// `sub_5B2F50` (`0x5B2F50`): слипание стопок, включая частичное.
 #[test]
 fn the_stack_merge_matches_the_original_row_for_row() {
     let rows = gold("slots_merge.tsv");

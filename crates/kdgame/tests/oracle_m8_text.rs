@@ -94,9 +94,7 @@ fn words_of(line: &Line) -> String {
         .join("|")
 }
 
-// -------------------------------------------------------------------------------------------
 // geometry
-// -------------------------------------------------------------------------------------------
 
 #[test]
 fn region_construction_matches_the_original_byte_for_byte() {
@@ -210,9 +208,7 @@ fn the_probe_grid_covers_the_shapes_that_make_even_odd_differ_from_a_bounding_bo
     assert_eq!(waist[4], "1");
 }
 
-// -------------------------------------------------------------------------------------------
 // text
-// -------------------------------------------------------------------------------------------
 
 #[test]
 fn wrapping_one_line_matches_the_original_byte_for_byte() {

@@ -602,7 +602,7 @@ fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
     );
 }
 
-// --- M2.4: per-floor visibility ---
+// per-floor visibility ---
 
 #[test]
 fn ground_only_visibility_hides_the_numbered_upper_floor_and_reveals_what_is_behind_it() {
@@ -1536,7 +1536,7 @@ fn buffer_init_allocation_matches_wgpu_alignment_before_limit_checks() {
     ));
 }
 
-// --- M2.1: base texture x lightmap x 2 ---
+// base texture x lightmap x 2 ---
 //
 // The shipped shaders pair an opaque base stage (`blendFunc ONE ZERO`) with a `map $lightmap`
 // stage at `blendFunc DST_COLOR SRC_COLOR`, which resolves to base*light + light*base, i.e. a 2x
@@ -1949,7 +1949,7 @@ fn fixture_with_fire(alpha_test: Option<f32>) -> PreparedLevel {
         // Between the test camera at y=-3 and the fixture triangle at y=0, so the particles are in
         // front of solid geometry rather than behind it.
         [0.0, -1.0, 0.2],
-        // KDR-48: second-point/to argument -- a static placement is single-point, so no direction.
+        // second-point/to argument -- a static placement is single-point, so no direction.
         [0.0, -1.0, 0.2],
         1.0,
         7,
@@ -2125,7 +2125,7 @@ fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
     );
 }
 
-/// M5.3 device gate: `GpuLevel::set_grid_overlay` + `render` actually build and submit the
+/// Device gate: `GpuLevel::set_grid_overlay` + `render` actually build and submit the
 /// tactical hex overlay pass through a real `wgpu` device without a validation error, and
 /// `GpuLevel::grid_stats` reports the hex counts the pushed [`GridOverlayLayers`] describes.
 ///
@@ -2192,7 +2192,7 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
     );
 }
 
-/// ⭐ KDR-147/TD-H03 device gate: пятый слот пасса меток (`purewhite`, контуры зон
+/// Device gate: пятый слот пасса меток (`purewhite`, контуры зон
 /// видимости `sub_443FA0`) реально собирается, заливается через
 /// [`GpuLevel::set_visibility_contours`] + `render` и рисуется без wgpu-ошибок валидации;
 /// [`GpuLevel::contour_stats`] считает отрезки ([`ContourStroke`]). Синтетический
@@ -2267,7 +2267,7 @@ fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_error
     );
 }
 
-/// ⭐ M8.4: the interface overlay really reaches the framebuffer — pictures AND glyphs.
+/// The interface overlay really reaches the framebuffer — pictures AND glyphs.
 ///
 /// This is the pass that puts the widget engine on the screen. The assertion is deliberately
 /// end-to-end rather than a unit test of `UiPass`: the whole point of the pass is that it survives
@@ -2412,7 +2412,7 @@ label\ttext\t0,0,64,8\t\t\tsolid\t16777215\txxxxxxxx\tleft|top\r\n";
     assert_eq!(cleared, before, "an empty overlay draws nothing at all");
 }
 
-/// ⭐ M8 block 9: the hidden-movement curtain really BLACKS THE FRAME.
+/// M8 block 9: the hidden-movement curtain really BLACKS THE FRAME.
 ///
 /// `HiddenMovementScreen`'s render slot opens with `device->Clear(0, 0, D3DCLEAR_TARGET,
 /// dwColor = 0, 1.0f, 0)` (`sub_474CC0`, disassembled in `crate::logic::hidden_movement_screen`),
@@ -2481,7 +2481,7 @@ fn the_curtain_clears_the_whole_frame_to_black() {
     assert_eq!(back, world, "the curtain leaves nothing behind");
 }
 
-/// M8.4: the colour key really removes a picture's background.
+/// The colour key really removes a picture's background.
 ///
 /// `SurfaceMgr::Load` installs `DDCKEY_SRCBLT` with green|blue and no red — pure cyan
 /// (`sub_4BC680` @ `0x4BC80D`, disassembled in `level/ui.rs`), and 300 of the 774 shipped 24-bit

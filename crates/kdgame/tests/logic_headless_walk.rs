@@ -1,4 +1,4 @@
-//! KDR-70: ходьба ЧЕЛОВЕКА в headless-прогоне через НАСТОЯЩИЙ путь игрока.
+//! Ходьба ЧЕЛОВЕКА в headless-прогоне через НАСТОЯЩИЙ путь игрока.
 //!
 //! Приёмка находки «мув человека замирает в headless»: тест загружает реальную
 //! china_town, выделяет street_trader, закрывает стартовый диалог Esc-ом, наводит камеру
@@ -159,7 +159,7 @@ fn the_humans_trader_approach_walks_to_completion_through_the_real_click_path_he
         present: None,
     };
 
-    // Ходок и цель — те же тела, что в находке KDR-70: человек с civilian-скоростями и
+    // Ходок и цель — те же тела, что в находке человек с civilian-скоростями и
     // торговец doshi.
     let (walker, target) = {
         let game = game_mut(&mut node);

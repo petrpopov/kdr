@@ -10,10 +10,8 @@
 use kdgame::model::skn2::{Skin, SkinErrorKind};
 use std::path::{Path, PathBuf};
 
-// ---------------------------------------------------------------------------------------------
 // Byte builder: assembles a well-formed (or deliberately broken) `.SKIN` buffer field by field,
 // mirroring `crates/vis_mesh/recon/SKN2-FORMAT.md` exactly so each test can break exactly one field.
-// ---------------------------------------------------------------------------------------------
 
 fn u32_le(value: u32) -> [u8; 4] {
     value.to_le_bytes()
@@ -148,9 +146,7 @@ fn one_vertex_piece(name: &'static str) -> PieceSpec {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Synthetic-byte tests
-// ---------------------------------------------------------------------------------------------
 
 /// Mutation coverage: reverting `Parser::parse_piece`'s vertex `position`/`normal`/`uv` field order
 /// (e.g. swapping the normal and uv reads) makes this fail, since the values are checked against the
@@ -258,7 +254,7 @@ fn rejects_the_legacy_text_magic_as_a_distinct_outcome() {
 
 /// The `"SKIN\0"` magic shares its first four bytes with `"SKN2\0"`, so a naive 4-byte-only
 /// magic check would read a legacy file through the SKN2 layout and silently produce plausible,
-/// wrong data for the tail (the formats genuinely diverge in the skinning section). KDR-102: the
+/// wrong data for the tail (the formats genuinely diverge in the skinning section). the
 /// reader now READS this magic — through the legacy layout, not the SKN2 one — so this pins the
 /// dispatch two ways: a structurally SKN2-shaped payload (piece "mat", 1 vertex, no indices)
 /// stamped with the `"SKIN\0"` tag parses as legacy (its SKN2 skinning bytes misread as records
@@ -507,9 +503,7 @@ fn bone_names_deduplicates_across_vertices_and_skips_empty_slots() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Real-data corpus gate
-// ---------------------------------------------------------------------------------------------
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
@@ -552,7 +546,7 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 /// one known `"Skin "`-magic file — except the real corpus has TWO such files, not one
 /// (`Vehicles/chmo.SKIN` and `kdr_animations/Animations/anims/items/reactor_small.SKIN`).
 ///
-/// KDR-102 taught the reader the legacy binary layout (same header + pieces, record-based
+/// Taught the reader the legacy binary layout (same header + pieces, record-based
 /// skinning section transcoded into the SKN2 shape), so those 72 files now parse: the split is
 /// 612 parsed / 2 text-magic rejections.
 #[test]
@@ -699,8 +693,7 @@ fn the_two_shipped_legacy_text_files_are_rejected_by_path() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// KDR-102: the legacy binary `"SKIN\0"` format (72 shipped files; 8 `item_model` drop skins +
+// The legacy binary `"SKIN\0"` format (72 shipped files; 8 `item_model` drop skins +
 // the `What_is` fallback among them). Layout pinned by `recon/annotations/kdgame-kdr102.jsonl`
 // ([ДИЗ 0x456280/0x456190/0x456070], transcode [ПСК 0x454B60] + [ДИЗ 0x452450..0x452CD0]) and
 // byte-validated by a follower over all 72 files to exact EOF before this was written.
@@ -709,7 +702,6 @@ fn the_two_shipped_legacy_text_files_are_rejected_by_path() {
 // SKN2, then recordCount × { bone name STRING, entryCount u32, entryCount × 28B entry }.
 // Entry = { exporter-garbage u32 (never read by the original), offset f32[3], weight f32,
 // piece u32, vertex u32 }.
-// ---------------------------------------------------------------------------------------------
 
 struct LegacyEntrySpec {
     /// The opaque first dword: heap pointers in the shipped files, never read by the original
@@ -766,7 +758,7 @@ fn simple_vertex(position: [f32; 3]) -> VertexSpec {
     }
 }
 
-/// KDR-102 red test: the shipped legacy binary magic must parse into the SAME [`Skin`] shape the
+/// Red test: the shipped legacy binary magic must parse into the SAME [`Skin`] shape the
 /// SKN2 reader produces (that is the whole point — every existing consumer keeps working), with
 /// the skinning section transcoded: one influence per 28-byte entry, grouped per (piece, vertex)
 /// into one bind, each influence's weight entry `[x, y, z, weight, 0.0]` (the fifth float is the
@@ -1017,7 +1009,7 @@ fn truncation_inside_the_legacy_skinning_section_is_an_error_not_a_panic() {
     }
 }
 
-/// ⭐ KDR-102: the nine shipped legacy skins the scattered-item path actually loads — the 8
+/// The nine shipped legacy skins the scattered-item path actually loads — the 8
 /// `item_model` skins of droppable items (`weapons.txt`..`equipment.txt` column resolved through
 /// the kdr_animations>datavz overlay, exactly what `resolve_scattered_kind` reads) plus the
 /// `What_is` fallback. Each must parse to exact EOF, build into a mesh, and carry REAL geometry

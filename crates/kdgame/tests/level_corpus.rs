@@ -64,12 +64,12 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         "canonical KDR corpus must contain 32 .mllev maps"
     );
     let assets = Rc::new(Assets::new(base));
-    // M2.6 whole-corpus totals: how many prepared DRAWS (not stages) carry a wave-animated
+    // whole-corpus totals: how many prepared DRAWS (not stages) carry a wave-animated
     // colour, a dynamic UV transform, or a zbias, across all 32 maps.
     let mut total_color_animated_draws = 0usize;
     let mut total_uv_animated_draws = 0usize;
     let mut total_zbias_draws = 0usize;
-    // M2.7 item 3: measurement-first batching/culling numbers (draw calls, pipeline switches,
+    // Item 3: measurement-first batching/culling numbers (draw calls, pipeline switches,
     // bind-group/texture switches) at each map's own default (bounds-framing) camera, summed and
     // maxed across the whole corpus. See the M2.7 report for what this was used to decide.
     let mut total_draw_calls = 0usize;
@@ -149,7 +149,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
                 basis.names.len()
             );
         }
-        // M2.4: the `+12` field is the face's floor index. Real range across the whole shipped
+        // The `+12` field is the face's floor index. Real range across the whole shipped
         // corpus is `{1, 2}` (see `crates/kdgame/recon/ROOFS-AND-FLOORS.md`); a value outside that
         // would mean the "small enum" recon call is wrong and needs revisiting, not silently
         // accepted.
@@ -385,7 +385,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             .map(|draw| draw.indices.len() / 3)
             .sum();
 
-        // M2.7 item 3: measurement-first batching/culling numbers, at this level's own default
+        // Item 3: measurement-first batching/culling numbers, at this level's own default
         // camera (the same bounds-framing pose `level_capture.rs` uses when no `KDR_CAPTURE_POSE`
         // is set), GPU-device-independent (`frame_submission_stats` mirrors `GpuLevel::render`'s
         // own draw order/pipeline-key/texture resolution without needing a `wgpu::Device`).
@@ -405,14 +405,14 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             submission.texture_switches,
         );
 
-        // M2.4: per-floor draw split. `project_basis_geometry` buckets by `(material, floor)`, so
+        // per-floor draw split. `project_basis_geometry` buckets by `(material, floor)`, so
         // a material used on both floors becomes two draws; count that too so a regression that
         // silently folds floors back together (or splits everything unconditionally) shows up as
         // a changed number here, not just a visual difference.
         let mut floor1_draws = 0usize;
         let mut floor2_draws = 0usize;
         let mut unassigned_draws = 0usize;
-        // M2.5 Chunk 2 fix: the level's skybox cube (`Floor::Sky`) is neither a numbered floor nor
+        // Chunk 2 fix: the level's skybox cube (`Floor::Sky`) is neither a numbered floor nor
         // ordinary `Unassigned` placed-object geometry -- counted separately so a regression that
         // silently drops or duplicates the skybox draws shows up here too.
         let mut sky_draws = 0usize;
@@ -452,7 +452,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
              materials_spanning_both_floors={materials_spanning_both_floors}",
         );
 
-        // M2.6: how many prepared draws (not stages) carry a wave-animated colour, a dynamic UV
+        // How many prepared draws (not stages) carry a wave-animated colour, a dynamic UV
         // transform, or a zbias -- a draw counts once if ANY of its stages carries that state.
         let mut color_animated_draws = 0usize;
         let mut uv_animated_draws = 0usize;
@@ -521,7 +521,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         texture_fallbacks.len(),
         texture_fallbacks,
     );
-    // M4.7 review: this used to only be printed, never asserted -- a real texture-resolution
+    // review: this used to only be printed, never asserted -- a real texture-resolution
     // regression (a path this whole 32-map corpus previously resolved silently starting to
     // report `AssetError::Missing`) could have landed unnoticed. Measured `0` across the real
     // corpus (every reference either resolves directly or through the `texture_fallbacks` count
@@ -534,7 +534,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     );
     assert_eq!(
         texture_fallbacks.len(),
-        // M4.6: population resolution now reads a `.tga` reference for every distinct character
+        // Population resolution now reads a `.tga` reference for every distinct character
         // skin material across all 32 maps (`Shaders.sys/units.shader`'s `hacker_*`/`boevik_*`/
         // etc. materials), not just the one M4.5 hardcoded `player` character used to -- most of
         // those resolve through the same `.dds`-sibling fallback level geometry already did,
@@ -544,14 +544,14 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         // `tech.txt` -> `species/vehicle.txt` join), whose materials contribute 3 more `.tga`
         // references resolving through the same `.dds` sibling: 56 -> 59.
         //
-        // ⭐ 2026-08-14 (round 3): the prop `.SKIN` is now resolved for every hand-holdable item a
+        // 2026-08-14 (round 3): the prop `.SKIN` is now resolved for every hand-holdable item a
         // body CARRIES, not for its `hands` cell alone (`PopulationPlacement::prop_kinds` — the
         // model in the hand has to follow the ACTIVE item, `sub_548020`). That reaches exactly one
         // material the corpus never touched before, the grenade prop's
         // `textures/power_of_law/ammunition/grenade.tga`: 59 -> 60. Named rather than counted, so
         // a future change that quietly pulls in a DIFFERENT skin is not absorbed by the number.
         //
-        // ⭐ 2026-08-18: 60 -> 53. Загрузка уровня перестала делать второй проход расстановки с
+        // 60 -> 53. Загрузка уровня перестала делать второй проход расстановки с
         // `phase == -1`, и с карт ушли 118 тел, которые в оригинале выставляет только скрипт
         // (`spawnz`). Вместе с ними ушли и их скины: 36 видов встречаются ИСКЛЮЧИТЕЛЬНО в строках
         // с пустой колонкой фазы (замер по всем 33 `Scripts/Spawn/*.txt`: `specops_2..5`,
@@ -560,9 +560,8 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         // материалы с видами фазы 0 — поэтому различных сносок исчезло семь, а не тридцать шесть.
         // Направление важнее числа: тел стало меньше, значит сносок могло только УБАВИТЬСЯ; рост
         // здесь означал бы, что правка потянула чужой скин. Разбор —
-        // `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
         //
-        // ⭐ 2026-09-22: 53 -> 55. Атрибуция честная, но непарная: полный список сносок с
+        // 53 -> 55. Атрибуция честная, но непарная: полный список сносок с
         // предыдущим значением нигде не зафиксирован, поэтому назвать РОВНО две новые пары
         // ретроспективно нельзя. Невиновность волны 0 (фильтр AppleDouble в индексе) доказана
         // контрольным прогоном с откатанным фильтром — счётчик тот же 55. Источник роста —
@@ -865,7 +864,7 @@ fn cross_edge_discontinuity(
     (jump[0] / mean[0].max(1e-6), jump[1] / mean[1].max(1e-6))
 }
 
-/// Волна 2 (сток ВЗ): 17 стоковых карт ВЗ:ПИ — 5 формата 1.0 и 12 формата 1.1 — читаются
+/// (сток ВЗ): 17 стоковых карт ВЗ:ПИ — 5 формата 1.0 и 12 формата 1.1 — читаются
 /// структурным ридером целиком. Затвор — по файлу `<KDR_GAME_DIR>/maps/academy.mllev`:
 /// у КДР-дерева корневого `maps/` нет, поэтому на своём корпусе тест молчит, а на ВЗ
 /// закрепляет измерения probe'а `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`.
@@ -931,7 +930,7 @@ fn the_vz_stock_maps_read_including_format_1_1() {
     );
 
     // Формат 1.0: transient на месте, статические хранилища читаются, а basis несёт 74272
-    // вершины — тот самый факт, что ломал u16-гварды сборки кадра (волна 3).
+    // вершины — тот самый факт, что ломал u16-гварды сборки кадра.
     let pd_5floor = maps.join("pd_5floor.mllev");
     let bytes = fs::read(&pd_5floor).expect("pd_5floor.mllev");
     let document = LevelDocument::parse("pd_5floor", &bytes)
@@ -1311,7 +1310,7 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     }
 }
 
-/// ⭐ W3.1 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 16 шипнутых систем
+/// W3.1 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 16 шипнутых систем
 /// с `TailEffect`-слоем (id 9, «хвост пули»; перечень снят с поставки awk'ом по колонке
 /// Effect names) обязаны: (а) проходить `implements_class` — иначе строка выпадает из
 /// `particle_effects` и система остаётся немой; (б) собираться `from_def` по обеим точкам
@@ -1377,7 +1376,7 @@ fn every_shipped_tail_tracer_system_gets_its_tail_layer_drawn() {
     );
 }
 
-/// ⭐ W3.2 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 29 шипнутых систем
+/// W3.2 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 29 шипнутых систем
 /// с `ShineSpotEffect`-слоем (id 7, «свет-пятно» билбордом вдоль трассера; перечень снят
 /// с поставки разбором колонки Effect names) обязаны: (а) проходить `implements_class` —
 /// иначе строка выпадает из `particle_effects` и система остаётся немой; (б) собираться
@@ -1460,7 +1459,7 @@ fn every_shipped_shine_spot_tracer_system_gets_its_spot_layer_drawn() {
     );
 }
 
-/// ⭐ W3.3 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 28 шипнутых систем
+/// W3.3 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 28 шипнутых систем
 /// с `LineDLightEffect`-слоем (id 25, «динамический свет выстрела»; перечень снят с поставки
 /// разбором колонки Effect names) обязаны: (а) проходить `implements_class` — иначе строка
 /// выпадает из `particle_effects`; (б) собираться `from_def` по обеим точкам выстрела
@@ -1545,7 +1544,7 @@ fn every_shipped_line_dlight_tracer_system_gets_its_light_layer_drawn() {
     );
 }
 
-/// ⭐ W3.4 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 9 шипнутых систем
+/// W3.4 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 9 шипнутых систем
 /// с `RotateSpotEffect`-слоем (id 11, «вращающееся пятно» обычных выстрелов; перечень снят
 /// с поставки разбором колонки Effect names) обязаны: (а) проходить `implements_class` —
 /// иначе строка выпадает из `particle_effects` и выстрел остаётся немым; (б) собираться
@@ -1611,7 +1610,7 @@ fn every_shipped_rotate_spot_tracer_system_gets_its_ring_layer_drawn() {
     );
 }
 
-/// ⭐ W3.8 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 10 шипнутых систем
+/// W3.8 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 10 шипнутых систем
 /// с `SpangleEffect`-слоем (id 8, «искры» взрывных трассеров; перечень снят с поставки
 /// разбором колонки Effect names) обязаны: (а) проходить `implements_class`; (б) собираться
 /// `from_def` по обеим точкам выстрела (колонки `Size VelFactor LifeTime`). Sabotage: убрать
@@ -1674,7 +1673,7 @@ fn every_shipped_spangle_tracer_system_gets_its_spark_layer_drawn() {
     );
 }
 
-/// ⭐ W3.10 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 5 шипнутых систем
+/// W3.10 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 5 шипнутых систем
 /// с `LensFlareEffect`-слоями (id 17, «блик» трассера; до 12 слоёв-бликов на систему, всего
 /// 60 строк) обязаны: (а) проходить `implements_class`; (б) КАЖДАЯ строка слоя собирается
 /// `from_def` (колонки `Size Distance VelFactor`). Sabotage: убрать `"LensFlareEffect"` из
@@ -1734,7 +1733,7 @@ fn every_shipped_lens_flare_tracer_system_gets_its_flare_layers_drawn() {
     assert_eq!(flares, 60, "шипнуто ровно 60 слоёв-бликов: {flares}");
 }
 
-/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 3 шипнутые
+/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 3 шипнутые
 /// системы с `RotateSpotEffect2`-слоем (id 33, «вращающееся пятно» точечного декора:
 /// медикит, сканер, камера) обязаны: (а) проходить `implements_class`; (б) КАЖДАЯ
 /// строка слоя собирается `from_def` (колонки `Size Number Radiuses AngVel Velocity
@@ -1792,7 +1791,7 @@ fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
     assert_eq!(rings, 3, "шипнуто ровно 3 слоя-кольца: {rings}");
 }
 
-/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
+/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
 /// шипнутая система с `DirectExplosion`-слоем (id 35, «направленный взрыв»)
 /// обязана: (а) проходить `implements_class`; (б) строка слоя собирается
 /// `from_def` (семь колонок `PartNum Size SizeRnd VelDisp VelFactor Accel
@@ -1848,7 +1847,7 @@ fn every_shipped_direct_explosion_system_gets_its_smoke_burst_drawn() {
     assert_eq!(bursts, 1, "шипнут ровно 1 слой-взрыв: {bursts}");
 }
 
-/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
+/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
 /// шипнутая система с `PlasmaBeamEffect`-слоем (id 36, «плазменный луч») обязана:
 /// (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
 /// (колонки `WidthSource WidthTarget LifeTime`). Sabotage: убрать
@@ -1902,7 +1901,7 @@ fn every_shipped_plasma_beam_system_gets_its_ribbon_drawn() {
     assert_eq!(ribbons, 1, "шипнут ровно 1 слой-луч: {ribbons}");
 }
 
-/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
+/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
 /// шипнутая система с `LightningEffect`-слоем (id 37, «молния» электровинтовки)
 /// обязана: (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
 /// (колонки `BranchNum SegmentLength Width LifeTime`). Sabotage: убрать
@@ -1957,7 +1956,7 @@ fn every_shipped_lightning_system_gets_its_bolt_drawn() {
     assert_eq!(bolts, 1, "шипнут ровно 1 слой-молния: {bolts}");
 }
 
-/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Обе шипнутые
+/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Обе шипнутые
 /// системы с `FlyCylinderEffect`-слоем (id 44, «летающий цилиндр» щита; LONG_LIVED)
 /// обязаны: (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
 /// (девять колонок `Radius Height MaxPartNum TailPartNum PartSize VelH VelAlpha
@@ -2015,7 +2014,7 @@ fn every_shipped_fly_cylinder_system_gets_its_shield_sparks_drawn() {
     assert_eq!(sparks, 2, "шипнуто ровно 2 слоя-цилиндра: {sparks}");
 }
 
-/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Обе шипнутые
+/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Обе шипнутые
 /// системы с `LineBallEffect`-слоем (id 27, «шары электрической линии»; выстрельный и
 /// наземный маршруты) обязаны: (а) проходить `implements_class`; (б) строка слоя
 /// собирается `from_def` (колонки `Length Width PartLifeTime VelFactor`).
@@ -2067,7 +2066,7 @@ fn every_shipped_line_ball_system_gets_its_electric_balls_drawn() {
     assert_eq!(balls, 2, "шипнуто ровно 2 слоя-линии: {balls}");
 }
 
-/// ⭐ W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
+/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Единственная
 /// шипнутая система с `ShieldEffect`-слоем (id 40, «щит-вспышка» попадания по щиту)
 /// обязана: (а) проходить `implements_class`; (б) строка слоя собирается `from_def`
 /// (колонки `PointsNum CirclesNum DX ParabolaFactor LifeTime`). Sabotage: убрать
@@ -2119,7 +2118,7 @@ fn every_shipped_shield_system_gets_its_dome_flash_drawn() {
     assert_eq!(domes, 1, "шипнут ровно 1 слой-щит: {domes}");
 }
 
-/// ⭐ W3.7 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 12 шипнутых систем
+/// W3.7 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 12 шипнутых систем
 /// с `TailCircleEffect`-слоем (id 28, круговой хвост/вспышки; перечень снят с поставки)
 /// обязаны: (а) проходить `implements_class`; (б) собираться `from_def` (те же пять
 /// колонок, что у `TailEffect`). Sabotage: убрать `"TailCircleEffect"` из
@@ -2185,7 +2184,7 @@ fn every_shipped_tail_circle_system_gets_its_disc_layer_drawn() {
     );
 }
 
-/// ⭐ W3.6 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 6 шипнутых систем
+/// W3.6 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 6 шипнутых систем
 /// с `TailParabolaEffect`-слоем (id 10, «хвост гранаты» по баллистической дуге; седьмая
 /// система семейства -- `model_parabola` -- несёт только модельный слой
 /// `TracerParabolaModel`, это W3.5) обязаны: (а) проходить `implements_class`;
@@ -2247,7 +2246,7 @@ fn every_shipped_tail_parabola_system_gets_its_arc_layer_drawn() {
     );
 }
 
-/// ⭐ W3.5/W3.6 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 7 систем с
+/// W3.5/W3.6 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Все 7 систем с
 /// `TracerLineModel`-слоем (id 38) и все 7 с `TracerParabolaModel`-слоем (id 39)
 /// (модель-трассер; перечень снят с поставки) обязаны проходить `implements_class` и
 /// собираться `from_def` (колонки материала несут ПАРУ skel/skin, параметры --
@@ -2315,7 +2314,7 @@ fn every_shipped_model_tracer_system_parses_its_skeleton_and_skin() {
     );
 }
 
-/// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
+/// **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 ///
 /// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.
 /// Проверка нужна не ради самих чисел, а ради трёх утверждений, на которых стоит разбор:

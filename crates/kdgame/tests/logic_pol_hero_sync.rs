@@ -1,6 +1,6 @@
 //! Hero-состояние POL-реестра обязано следовать за скриптовыми глаголами отряда.
 //!
-//! ⭐ Сцена спасения Томаса (`__sys.act:121-137`): `moru_win_trigger` снимает Мору с
+//! Сцена спасения Томаса (`__sys.act:121-137`): `moru_win_trigger` снимает Мору с
 //! `remove_hero(moru)`, а исчезновение Мору и Томаса взводят триггеры
 //! `moru_disappear`/`tomas_disappear` на `nohero(moru) & moru_win > 0`. Симптом
 //! владельца: после смерти Лора тела не исчезают никогда.
@@ -163,7 +163,7 @@ strigger moru_win_trigger = context(freezone) & on_dead(lor) & hero(moru) : inc(
 trigger moru_disappear = (context(china_town) | context(freezone) | context(h_house)) & alive(moru) & nohero(moru) & moru_win > 0 : disappear(moru).
 trigger tomas_disappear = context(freezone) & alive(tomas) & nohero(moru) & moru_win > 0 : disappear(tomas).";
 
-/// ⭐ **Красный тест дефекта A: `remove_hero` внутри уровня обязан открыть
+/// **Красный тест дефекта A: `remove_hero` внутри уровня обязан открыть
 /// `nohero(moru)` — в тот же кадр, что и у оригинала.**
 ///
 /// Путь целиком: смерть Лора → `moru_win_trigger` → акт (`inc`, `remove_hero`,
@@ -219,7 +219,7 @@ fn remove_hero_inside_a_level_reopens_the_disappear_triggers() {
     );
 }
 
-/// ⭐ **Тот же класс дыры: `force_add_hero` обязан ОТКРЫТЬ `hero(X)`.**
+/// **Тот же класс дыры: `force_add_hero` обязан ОТКРЫТЬ `hero(X)`.**
 ///
 /// `_rejoining.act` держит «возвращение в отряд» на `hero(...)`; вербовка через
 /// триггер писала ростер и отряд, но не реестр — `hero(katrin)` не открывался,
@@ -260,7 +260,7 @@ fn force_add_hero_inside_a_level_opens_the_hero_fact() {
     );
 }
 
-/// ⭐ **`add_hero` ДАЁТ бит ДО вопроса, и отказ игрока бит НЕ откатывает.**
+/// **`add_hero` ДАЁТ бит ДО вопроса, и отказ игрока бит НЕ откатывает.**
 ///
 /// Порядок оригинала (`PoL::HeroAct` `0x5D11E0`): ростер-счётчик инкрементируется
 /// ДО вопроса `sub_5C71E0`, и отказ вопроса счётчик не откатывает — «допущен

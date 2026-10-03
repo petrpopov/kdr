@@ -842,7 +842,7 @@ fn nomipmap_and_nopicmip_are_recognized_per_stage_in_the_multipass_stage_list() 
     assert!(stages[1].no_picmip);
 }
 
-// --- M2.6: rgbGen/alphaGen wave+vertex, dynamic tcMod, zbias (recon `ANIMATION-AND-COLOR.md`) ---
+// rgbGen/alphaGen wave+vertex, dynamic tcMod, zbias (recon `ANIMATION-AND-COLOR.md`) ---
 
 #[test]
 fn rgbgen_wave_parses_the_five_arguments_in_the_shipped_order() {
@@ -999,7 +999,7 @@ fn has_dynamic_state_is_true_for_any_of_the_four_m26_directives_and_false_otherw
 fn folds_to_lightmap_pair_is_false_when_a_stage_carries_dynamic_state() {
     // A base+lightmap pair where the base stage animates must fall through to the general
     // multipass path -- the folded fast path's single `PreparedStage` has nowhere to put the
-    // per-frame evaluation (M2.6, see `StageList::folds_to_lightmap_pair`'s doc comment).
+    // per-frame evaluation (see `StageList::folds_to_lightmap_pair`'s doc comment).
     let file = parse(
         "animated_fold {\n {\n  map textures/a.tga\n  rgbGen wave triangle 0 1 0 1\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
     );

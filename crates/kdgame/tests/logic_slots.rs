@@ -209,7 +209,7 @@ fn the_shipped_backpack_leaves_exactly_164_free_cells() {
     assert!(backpack.cell_is_open(21, 5));
 }
 
-/// ⭐ Вывод из ДАННЫХ, на котором стоит [`slots::armor_is_helmet`]: шипнутая броня делится на
+/// Вывод из ДАННЫХ, на котором стоит [`slots::armor_is_helmet`]: шипнутая броня делится на
 /// две группы ровно по колонке `type`, и деление совпадает с размерами двух слотов, в которые
 /// броню вообще можно положить.
 ///
@@ -258,7 +258,7 @@ fn the_shipped_armours_split_into_helmets_and_bodies_by_their_footprint() {
     assert_eq!(helmets + bodies, tables.armors.len());
 }
 
-/// ⭐ Второй вывод из данных: скафандр ровно один, и это `mars_dril_m2` — та самая броня, из-за
+/// Второй вывод из данных: скафандр ровно один, и это `mars_dril_m2` — та самая броня, из-за
 /// которой существует отказ `aui_can_not_use_scuba`.
 #[test]
 fn exactly_one_shipped_armour_is_a_spacesuit() {

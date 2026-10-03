@@ -1,4 +1,4 @@
-//! M7.0b: end-to-end test for `attack::resolve_shot` -- one shot, start to finish.
+//! b: end-to-end test for `attack::resolve_shot` -- one shot, start to finish.
 
 use glam::Vec3;
 use kdgame::logic::accuracy::FireMode;
@@ -129,7 +129,7 @@ fn shipped_inv() -> UnitInv {
     }
 }
 
-/// ⭐ Однозарядный ствол (qty_in_auto_shot = 1) в режиме очереди СТРЕЛЯЕТ, а не отказывает:
+/// Однозарядный ствол (qty_in_auto_shot = 1) в режиме очереди СТРЕЛЯЕТ, а не отказывает:
 /// цена та же `trunc(aimed / 1.5)`, что у любого ствола (`sub_537EF0` не знает проверки
 /// `qty_in_auto_shot`), пуля одна ([`rounds_per_pull`] клампит burst к загруженному),
 /// и РНГ двигается. Прежняя редакция теста закрепляла живой баг
@@ -592,7 +592,7 @@ fn a_shot_applies_all_three_damage_slots_with_the_ammo_typing_the_base_one() {
     assert!(result.hit);
     let block = result.damage.expect("a hit carries a damage block");
     // The flame ADDITIONAL type of the cartridge doubles as the damage falloff coefficient
-    // (KDR-80): code 6, so every slot pays `dist * 6 / 10` -- 0.6 at this 1-unit range, and the
+    // code 6, so every slot pays `dist * 6 / 10` -- 0.6 at this 1-unit range, and the
     // per-slot truncation bites before the routing.
     assert_eq!(
         block.slots[0].scaled, 20,
@@ -663,9 +663,7 @@ fn a_hit_that_deals_nothing_still_reports_the_light_reaction() {
     assert_ne!(result.reaction, None, "only death silences the reaction");
 }
 
-// ---------------------------------------------------------------------------
 // M11-fix wave 3: a burst is N shots, not one -- `resolve_pull`
-// ---------------------------------------------------------------------------
 
 /// A five-round burst against a certain-hit target deals FIVE blocks of damage, not one.
 ///

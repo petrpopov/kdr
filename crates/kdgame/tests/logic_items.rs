@@ -402,7 +402,7 @@ fn every_weapon_has_ammunition_of_its_caliber() {
     );
 }
 
-/// ⭐ B0.2 on the shipped corpus: the `usewisdom = 150` rule at the tail of both `ReadVars` twins
+/// On the shipped corpus: the `usewisdom = 150` rule at the tail of both `ReadVars` twins
 /// (`0x42BDC7`..`0x42BDD0`) is what makes a key-locked object key-locked.
 ///
 /// Without it every one of these would carry threshold `0`, and `sub_566F50`'s wisdom arm — which

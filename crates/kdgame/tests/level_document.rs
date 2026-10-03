@@ -206,7 +206,7 @@ fn placement_payload(
     for value in world {
         writer.write_bytes(&value.to_le_bytes());
     }
-    // ⭐ KDR-90: сразу за матрицей в записи лежит инлайновая `KeyAnimation` ([ДАН],
+    // Сразу за матрицей в записи лежит инлайновая `KeyAnimation` ([ДАН],
     // прибавка в docs/audit/recon-door-animation.md); минимальный хвост (44 байта) -- это
     // она пустая (по одному нулевому ключу на дорожку). `tail` -- байты хвоста ВМЕСТЕ с ней;
     // недостающее до 44 -- обрезанная анимация, лишнее -- наполнитель.
@@ -465,7 +465,7 @@ fn fixture_basis_without_transient(major: u32, minor: u32, payload: Vec<u8>) -> 
     writer.into_bytes()
 }
 
-/// Волна 2 (сток ВЗ): формат 1.1 обязан читаться — framing идентичен 1.0, отличается
+/// (сток ВЗ): формат 1.1 обязан читаться — framing идентичен 1.0, отличается
 /// только отсутствием `root/transient`, и потому требование этой секции версионное.
 #[test]
 fn accepts_the_vz_format_1_1_without_root_transient() {
@@ -803,7 +803,7 @@ fn rejects_mesh_child_count_before_attempting_storage_restore() {
     ));
 }
 
-// --- root/general/basis/dat: the 44-byte 2-UV level render geometry (M2.1) ---
+// root/general/basis/dat: the 44-byte 2-UV level render geometry ---
 //
 // Layout per crates/kdgame/recon/LEVEL-FORMAT.md, decompiled from sub_418890 + sub_40EF70 +
 // sub_418330 + sub_4182C0 + sub_419C30 and corpus-verified on all 32 shipped maps. The on-disk
@@ -840,7 +840,7 @@ impl BasisBuilder {
         self.names.push(name.into());
         self
     }
-    /// `i0,i1,i2`, then the floor index at +12 (M2.4; real range `{1, 2}`) and the name-table
+    /// `i0,i1,i2`, then the floor index at +12 (real range `{1, 2}`) and the name-table
     /// index at +16.
     fn face(mut self, indices: [u32; 3], flags: u32, material: u32) -> Self {
         self.faces
@@ -1241,7 +1241,7 @@ fn a_document_without_a_basis_dat_leaf_simply_has_no_basis() {
     assert_eq!(document.consumed, bytes.len());
 }
 
-// --- root/general/lightmap/dat: the baked 1024x1024 RGB atlas (M2.1) ---
+// root/general/lightmap/dat: the baked 1024x1024 RGB atlas ---
 //
 // sub_41E040 (call site 0x41FA7A, stage ld_loadlevellght) reads a 16-byte header
 // `u32 width, height, bpp, size` followed by `size = width*height*bpp/8` raw bytes.
@@ -1518,10 +1518,8 @@ fn the_projective_column_of_a_record_divides_the_effect_position() {
     assert!((p[2] - 0.5).abs() < 1e-6, "{p:?}");
 }
 
-// ---------------------------------------------------------------------------
 // U8: источники звука уровня, `general/floors/*/sound/*` (`sub_41FED0`).
 // Разбор снят дизассемблером в `docs/audit/2026-08-22-level-sounds.md`.
-// ---------------------------------------------------------------------------
 
 /// Тело записи источника звука: свойства, затем ровно 64 байта матрицы.
 /// `[ДИЗ 0x41FED0]` — `operator>>` вынимает свойства, потом `read(поток, буфер, 64)`.
@@ -1705,7 +1703,7 @@ fn a_sound_name_is_cut_by_the_double_hash_and_empty_pieces_are_dropped() {
 /// ⛔ **Эта строка — единственное, что отличает перенос от наивной резки.** Подстановка
 /// `raw.split("##").filter(|piece| !piece.is_empty())` проходит ВСЕ остальные проверки, включая
 /// корпусную (`[ДАН]` на девяти записях поставки с `##` обе резки совпадают), и краснеет только
-/// здесь. Разбор — `docs/audit/2026-08-22-level-sounds.md` §7.
+/// здесь.
 #[test]
 fn the_double_hash_cut_truncates_the_last_name_exactly_as_the_original_does() {
     let placement = only_sound(&[("Sound", "a##bcdefghij"), ("Type", "random")], identity());

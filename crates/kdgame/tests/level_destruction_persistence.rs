@@ -72,7 +72,7 @@ fn return_to_freezone(assets: &Rc<Assets>, save: &SaveData) -> GameScene {
     .expect("пересборка freezone с Incoming")
 }
 
-/// ⭐⭐ Разрушение в ПАМЯТИ процесса: destruct → уйти с карты (снести сцену) → вернуться
+/// Разрушение в ПАМЯТИ процесса: destruct → уйти с карты (снести сцену) → вернуться
 /// (пересборка с `Incoming`) — объект разрушен, клетки свободны, отмычка не нужна.
 #[test]
 fn a_destructed_object_stays_destroyed_across_a_map_return() {
@@ -124,7 +124,7 @@ fn a_destructed_object_stays_destroyed_across_a_map_return() {
     kdgame::logic::door_memory::reset_for_tests();
 }
 
-/// ⭐⭐ Дисковая половина: та же пара «уход/возврат», но через `levels.dat` — память
+/// Дисковая половина: та же пара «уход/возврат», но через `levels.dat` — память
 /// процесса сброшена (перезапуск), файл её восстанавливает при входе.
 #[test]
 fn a_destructed_object_survives_a_process_restart_through_levels_dat() {

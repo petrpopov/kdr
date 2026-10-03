@@ -1,4 +1,4 @@
-//! Headless real-data gates for the tactical hex overlay (M5.3):
+//! Headless real-data gates for the tactical hex overlay:
 //!
 //! * `level::grid_pass::build_hex_layer` against every shipped `.grid`'s FULL hex list -- builds
 //!   without panicking, and the resulting geometry counts are exactly what the pure math promises

@@ -1,4 +1,4 @@
-//! M5.5b corpus gate: on several real shipped maps, pick a real placed body, route it to a real,
+//! B corpus gate: on several real shipped maps, pick a real placed body, route it to a real,
 //! genuinely reachable far hex, and run `logic::movement`'s own [`MovingBody`] to completion
 //! through `GameScene`'s real click-to-move path (`GameScene::debug_start_move`/
 //! `debug_advance_movement` -- the SAME code `CursorManager::Move` drives, not a re-implementation
@@ -64,7 +64,7 @@ fn load(level: &str) -> Option<GameScene> {
     let maps = maps_dir();
     let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).ok()?;
     let assets = Rc::new(Assets::new(base));
-    // ⭐ 2026-08-21: живая игра сеет генератор расстановки часами, как движок
+    // Живая игра сеет генератор расстановки часами, как движок
     // (`kdgame::logic::rng`), то есть каждый запуск ставит тела иначе. Проверке, которая ведёт
     // бойца по КОНКРЕТНОЙ карте, нужна одна и та же раскладка — закрепляем её по имени уровня.
     kdgame::logic::rng::pin_seed(Some(level_seed(level)));
@@ -90,7 +90,7 @@ fn level_seed(level: &str) -> u32 {
 /// clip) -- not a failure, just nothing this map can exercise.
 fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
     let mut scene = load(level)?;
-    // ⭐ Волна 4: обзор нейтрален (см. `neutralize_enemy_review`) — маршрут обязан доиграться,
+    // Обзор нейтрален (см. `neutralize_enemy_review`) — маршрут обязан доиграться,
     // а не оборваться на вскрывшемся патруле.
     neutralize_enemy_review(&mut scene);
     let grid = scene.debug_grid()?.clone();
@@ -117,7 +117,7 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
     // `the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal` for the 2168-vs-46
     // measurement that says why those two grids are not the same grid.
     //
-    // ⭐ Волна 4: с ЗАНЯТОСТЬЮ, как поле самого мовера (`start_move_to_cursor` строит волну через
+    // С ЗАНЯТОСТЬЮ, как поле самого мовера (`start_move_to_cursor` строит волну через
     // `walker_occupancy`). На густонаселённой карте (`bar`, 37 тел) голое поле зовёт дальше всего
     // гекс, чей ЕДИНСТВЕННЫ подход занят стоящим телом, и стартер честно отказывает («unreachable»)
     // -- ассерт-хелпер ниже называет это дефектом мовера, которым он не является. Пешеходу
@@ -205,7 +205,7 @@ fn several_real_maps_walk_a_squad_member_to_completion_with_no_panics() {
     );
 }
 
-/// M5.7 corpus gate, the live MP balance on REAL data: a real body on a real map, sent along a real
+/// Corpus gate, the live MP balance on REAL data: a real body on a real map, sent along a real
 /// route longer than it can afford, must stop after exactly `floor(MP / price)` hexes and keep
 /// `MP mod price` in its own `PopulationPlacement::current_mp` -- the remainder the original leaves
 /// for a turn or a `use` (`sub_5BBA40`'s own consequence (2)).
@@ -414,7 +414,7 @@ fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
     scene.debug_set_cursor_hex(Some(second_target));
     scene.debug_start_move();
 
-    // ⭐ THE assertion of this test. A restart re-prices the route, so if the second order had
+    // THE assertion of this test. A restart re-prices the route, so if the second order had
     // replaced the mover the balance would have moved on this very line -- that is exactly the
     // "points keep draining on every click" the live run showed.
     assert_eq!(
@@ -447,7 +447,7 @@ fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
     // make this test about the budget instead of about the input gate.
 }
 
-/// ⭐ B0.1: an order given DURING A COMPUTER SIDE'S TURN never reaches the body.
+/// An order given DURING A COMPUTER SIDE'S TURN never reaches the body.
 ///
 /// The second gate of the same function the test above is about. `sub_569F30`'s whole body sits
 /// inside `if (a2 != nullptr)` (`0x569F5D`: `mov ebx,[ebp+8]; test ebx,ebx; je epilogue`), and the
@@ -523,11 +523,11 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
     // Pinned ON so the player's own turn actually passes (`sub_557150`: out of combat it does not)
     // and so the walk below really does spend points.
     scene.debug_pin_combat_mode(Some(true));
-    // ⭐ Волна 4: обзор нейтрален (`neutralize_enemy_review`) — после расширенного реестра
+    // Обзор нейтрален (`neutralize_enemy_review`) — после расширенного реестра
     // запечатки ходок идёт мимо запечатанной мебели, и вскрытый на маршруте патруль сбил бы
     // арифметику списаний; этот тест про пополнение очков, не про обзор.
     neutralize_enemy_review(&mut scene);
-    // ⭐ Волна 4: ходок — со стороны ВРАГА. Самый длинный маршрут карты после расширения реестра
+    // Ходок — со стороны ВРАГА. Самый длинный маршрут карты после расширения реестра
     // у мирного тела (`gaper`, team `civilian`), а кольцо ходов в этом каркасе живёт кадрами:
     // между `debug_end_turn` тест не тикает, сторона Civilian приходит только после того, как
     // доиграет ход ИИ (патруль дрона играет кадрами) — цикл из восьми end_turn до неё не доходит
@@ -599,7 +599,7 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
     );
 }
 
-/// M5.7 corpus measurement: combat mode (`sub_5C3800`, `GameScene::combat_mode`) is DERIVED, not
+/// Corpus measurement: combat mode (`sub_5C3800`, `GameScene::combat_mode`) is DERIVED, not
 /// hardcoded -- some shipped maps enter IN combat and some do not.
 ///
 /// ⛔ **Rewritten 2026-08-16 (P1 К1), and the old version was the finding.** It used to assert
@@ -667,7 +667,7 @@ fn combat_mode_is_derived_not_assumed() {
     );
 }
 
-/// M5.7: a SECOND move in the same turn starts from what the first one left, not from a fresh
+/// A SECOND move in the same turn starts from what the first one left, not from a fresh
 /// turn's worth -- the whole point of a live balance. A body that walked its points down to less
 /// than one hex's price cannot be sent walking again until its side's turn comes round.
 #[test]
@@ -722,7 +722,7 @@ fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
     );
 }
 
-/// M5.7: the two things the PLAYER sees must both price against the LIVE balance, not the
+/// The two things the PLAYER sees must both price against the LIVE balance, not the
 /// turn-start snapshot -- the highlighted move range (`sub_530530`/`sub_581A90`) and the cursor's
 /// own route price/shortfall (`sub_572470`). Both are read AFTER the walk, which is also when the
 /// original rebuilds the range (`GameScene::grid_overlay_layers`'s own "when `front` is rebuilt"
@@ -748,7 +748,7 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
     let fresh_turn_mp = movement.turn_start_mp;
 
     scene.set_possess_any(true);
-    // ⚠️ 2026-08-15: `layers.path` below is the hop count this test prices, and layer 0 no longer
+    // ⚠️ `layers.path` below is the hop count this test prices, and layer 0 no longer
     // previews the cursor's route by default -- it belongs to the WALKING body now
     // (`GameScene::grid_overlay_layers`'s own `path` section). The hover preview is the port's own
     // `-path-preview` option, and switching it on here is what keeps this test reading a route to
@@ -815,7 +815,7 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
     );
 }
 
-/// M5.7's actual point, tested where it actually happens: **MID-walk**. Every other MP test in this
+/// 's actual point, tested where it actually happens: **MID-walk**. Every other MP test in this
 /// file reads the balance after `while scene.is_moving()` has already ended, which a port that only
 /// wrote the balance home on ARRIVAL would pass just as happily -- and one revision of
 /// `GameScene::advance_active_movement` did exactly that. This samples
@@ -900,7 +900,7 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
     );
 }
 
-/// ⭐ **L4** (живой прогон 2026-08-19, находка 6): кольцо выделения ЕДЕТ С БОЙЦОМ.
+/// **L4** (живой прогон 2026-08-19, находка 6): кольцо выделения ЕДЕТ С БОЙЦОМ.
 ///
 /// Оно рисовалось от [`PopulationPlacement::position`], а та дописывается только по концу ходьбы,
 /// — кольцо оставалось на клетке, с которой боец ушёл, и прыгало к нему в конце. У оригинала
@@ -1092,7 +1092,7 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
     );
 }
 
-/// ⭐ `PathShowDrv`'s whole life, on a real map and through the real mover: layer `0` (`path_grid`)
+/// `PathShowDrv`'s whole life, on a real map and through the real mover: layer `0` (`path_grid`)
 /// is DARK before the order, lights the moment the order builds the activity, loses exactly one hex
 /// per hex crossed, and goes dark again when the walk ends.
 ///
@@ -1202,7 +1202,7 @@ fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_e
     );
 }
 
-/// M5.8's price SNAPSHOT (`sub_5AD870` writes `mp_per_hex` into `UpdateMPDrv+12` once, when the Drv
+/// 's price SNAPSHOT (`sub_5AD870` writes `mp_per_hex` into `UpdateMPDrv+12` once, when the Drv
 /// chain is built), tested against something that can actually change it: `GameScene::set_gait`,
 /// live since M5.8, reprices a body's hex on the spot (`sub_583730`). Flipping the gait halfway
 /// through a walk must leave the route already under way on its ORIGINAL price and take effect on
@@ -1411,7 +1411,7 @@ fn hex_at_distance(scene: &GameScene, from: usize, hops: u32) -> Option<usize> {
 /// "a route this body cannot afford" or "running widens the range" needs a body with somewhere to
 /// GO, and picking by index no longer delivers one. Scan for it instead of assuming.
 ///
-/// ⭐ Волна 4: поле считается С ЗАНЯТОСТЬЮ -- чужие тела блокируют свои гексы, как у самого
+/// Поле считается С ЗАНЯТОСТЬЮ -- чужие тела блокируют свои гексы, как у самого
 /// мовера (`start_move_to_cursor` строит волну через `walker_occupancy`). Голое поле звало дальше
 /// всего ЗАНЯТЫЙ гекс (на `h_house` маршрут контроллера упирался в гекс `gaper`'а), и стартер
 /// честно отказывал («unreachable»), хотя ассерт-хелпер называл это дефектом мовера. Свой гекс
@@ -1461,7 +1461,7 @@ fn pick_a_long_player_route(scene: &GameScene) -> Option<(usize, usize, usize, u
     })
 }
 
-/// ⭐ Волна 4: обходная мебель волны 4 вскрывает дрона на старом маршруте — для MP-теста обзор
+/// Обходная мебель волны 4 вскрывает дрона на старом маршруте — для MP-теста обзор
 /// нейтрален. Маршруты на `h_house` после расширенного реестра запечатки (`ab2e557e`) идут мимо
 /// запечатанных баков/коробок, и на пути ходока вскрывается патруль (`walk interrupted at hex
 /// 1016: new enemy spotted`), а эти тесты про арифметику очков хода и прогулку, не про обзор.
@@ -1541,7 +1541,7 @@ fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, targe
 ///
 /// ⚠️ **Числа пересняты 2026-09-23 -- после widening + под текущую рассадку.** Прежний старт
 /// `1631` снят, когда рассадка шла людьми вперёд и тело №1 было человеком `player` в зоне
-/// `player`; с `U3` (2026-08-22) рассадка идёт техникой первой, и тело №1 -- первый патрульный
+/// `player`; с `U3` рассадка идёт техникой первой, и тело №1 -- первый патрульный
 /// дрон в зоне `patroldrone`. Расширенный реестр запечатки (`ab2e557e`) добавил в сцену запечатку
 /// нефлагированной мебели, поэтому досяжимое из комнаты старта в сцене сузилось (1785 -> 1734;
 /// после 4-хвоста -- двойные имена больше не admittятся своим следом -- 1747);
@@ -1648,7 +1648,7 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     assert!(!sealed_cells.contains(&START));
 }
 
-/// M5.5c corpus measurement: over several real shipped maps, how many `Section::People` placements
+/// C corpus measurement: over several real shipped maps, how many `Section::People` placements
 /// resolve a non-empty `Walk` clip pool (`PopulationPlacement::walk_speed.is_some()` -- itself
 /// derived from `IdlePools::walk` being non-empty, `level/scene.rs`'s own `load_population` doc) vs
 /// how many do not, broken down by `sys_name` -- a body with `walk_speed == None` can never actually
@@ -1706,7 +1706,7 @@ fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
     );
 }
 
-/// M5.5c end-to-end: driving a real walk through `GameScene`'s own public seams
+/// C end-to-end: driving a real walk through `GameScene`'s own public seams
 /// (`debug_start_move`/`debug_advance_movement`, the same code `CursorManager::Move` uses) must
 /// also flip [`GameScene::active_movement_action`] to `Action::Walk` while under way and
 /// [`GameScene::take_stopped_movement_action`] to `Action::Stay` exactly once the walk ends --
@@ -1945,9 +1945,7 @@ fn an_in_place_turn_at_the_shipped_anispeed_is_one_full_circle_per_second() {
     );
 }
 
-// =================================================================================================
-// M5.8 -- the live gait (`sub_545F70`), its veto (`sub_514A70`) and everything downstream of both
-// =================================================================================================
+// The live gait (`sub_545F70`), its veto (`sub_514A70`) and everything downstream of both
 
 /// Requirement 4: switching a real body to `Gait::Run` must reprice its hex to EXACTLY what
 /// `movepoints::mp_per_hex` says at that gait -- `sub_583730`, which is `sub_57EA80`'s own formula
@@ -2499,7 +2497,7 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
         return;
     };
     scene.debug_pin_combat_mode(Some(true));
-    // ⭐ Волна 4: обзор нейтрален (см. `neutralize_enemy_review`) — трасса списаний ниже обязана
+    // Обзор нейтрален (см. `neutralize_enemy_review`) — трасса списаний ниже обязана
     // дойти до конца маршрута, а не оборваться на вскрывшемся патруле.
     neutralize_enemy_review(&mut scene);
     let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_player_route(&scene) else {
@@ -2507,7 +2505,7 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
         return;
     };
 
-    // ⭐ Бег включается ТЕМ ЖЕ вызовом, что и кнопка/клавиша игрока (`sub_545F70`).
+    // Бег включается ТЕМ ЖЕ вызовом, что и кнопка/клавиша игрока (`sub_545F70`).
     let change = scene
         .set_gait(index, Gait::Run)
         .expect("the picked body exists");
@@ -2619,7 +2617,7 @@ fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
         return;
     };
     scene.debug_pin_combat_mode(Some(true));
-    // ⭐ Волна 4: обзор нейтрален (см. `neutralize_enemy_review`) — прогон ниже обязан дойти до
+    // Обзор нейтрален (см. `neutralize_enemy_review`) — прогон ниже обязан дойти до
     // исчерпания очков, а не оборваться на вскрывшемся патруле.
     neutralize_enemy_review(&mut scene);
     let Some((index, start_hex, target_hex, _)) = pick_a_long_player_route(&scene) else {
