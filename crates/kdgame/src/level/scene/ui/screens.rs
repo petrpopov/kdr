@@ -318,106 +318,14 @@ impl GameScene {
         // `addrec`/`eraserec`; экран читает через `peek`; позицию держит сцена,
         // [`JournalUi::theme`]/[`JournalUi::entry`]). Виджеты ЛИСТА (`JournalSheet`) рисует
         // [`Self::interface_overlay`], тексты обновляются здесь.
-        let journal_line = crate::logic::pol::runtime::peek(|runtime| {
-            let diary = runtime.journal().diary();
-            let themes: Vec<_> = diary.themes().collect();
-            if themes.is_empty() {
-                return (
-                    String::new(),
-                    "00/00".to_owned(),
-                    "00/00".to_owned(),
-                    String::new(),
-                    None,
-                );
-            }
-            let theme_index = self.journal.theme.min(themes.len() - 1);
-            let theme = themes[theme_index];
-            let entries: Vec<_> = diary.entries_of(theme.id).collect();
-            let entry_text = entries
-                .get(self.journal.entry.min(entries.len().saturating_sub(1)))
-                .map_or(String::new(), |entry| entry.text.clone());
-            let entry_counter = if entries.is_empty() {
-                "00/00".to_owned()
-            } else {
-                format!(
-                    "{:02}/{:02}",
-                    self.journal.entry.min(entries.len() - 1) + 1,
-                    entries.len()
-                )
-            };
-            // Пара на экране — для гашения «непрочитано» (ид `None`, когда записей нет).
-            let shown = entries
-                .get(self.journal.entry.min(entries.len().saturating_sub(1)))
-                .map(|entry| (theme.id, entry.id));
-            (
-                theme.text.clone(),
-                format!("{:02}/{:02}", theme_index + 1, themes.len()),
-                entry_counter,
-                entry_text,
-                shown,
-            )
-        })
-        .unwrap_or_else(|| {
-            (
-                String::new(),
-                "00/00".to_owned(),
-                "00/00".to_owned(),
-                String::new(),
-                None,
-            )
-        });
+        let journal_line = self.journal.diary_line();
         if let Some(screen) = self.ui.in_game_screens.get_mut("JournalSheet") {
-            // Заголовок ТЕМЫ — в полосу `theme_name`, ТЕЛО записи — в широкое окно `content`; счётчики при своих текстах (`theme_number` — тема/всего тем, `entry_number` — запись/записей в теме).
-            set_widget_text(screen, "theme_name", journal_line.0);
-            set_widget_text(screen, "theme_number", journal_line.1);
-            set_widget_text(screen, "entry_number", journal_line.2);
-            set_widget_text(screen, "content", journal_line.3);
-            // (`sub_470CF0`/`sub_470830`) видимость пар «показ ↔ ввод». Режим показа: `theme_edit`/`content_edit`/`ok`/`cancel` спрятаны конструктором (`sub_46F210`) — это меряет `debug_screen_widget_visible`.
-            // Режим ввода: показывается ОДИН edit (Header → `theme_edit`, Content → `content_edit`), оба показ-виджета спрятаны, `ok`/`cancel` видны; буфер кладётся в тело edit'а, где его читает `sub_471210`.
-            let editor = self.journal.editor;
-            let buffer = self.journal.editor_text.clone();
-            for widget in ["theme_edit", "content_edit", "ok", "cancel"] {
-                let visible = match (editor, widget) {
-                    (Some(JournalEditorKind::Header), "theme_edit")
-                    | (Some(JournalEditorKind::Content), "content_edit")
-                    | (Some(_), "ok" | "cancel") => true,
-                    _ => false,
-                };
-                if let Some(w) = screen.widget_mut(widget) {
-                    w.visible = visible;
-                }
-            }
-            if let Some(kind) = editor {
-                let edit_widget = match kind {
-                    JournalEditorKind::Header => "theme_edit",
-                    JournalEditorKind::Content => "content_edit",
-                };
-                set_widget_text(screen, edit_widget, buffer);
-            }
-            // Показ-виджеты в режиме ввода спрятаны целиком (`sub_470CF0`), при закрытии редактора возвращаются (`sub_470830`): раньше их прятали, но никто не возвращал — «текст журнала исчезает после закрытия» при любом способе закрытия (ok/Esc/вопрос удаления).
-            for widget in ["theme_name", "content"] {
-                if let Some(w) = screen.widget_mut(widget) {
-                    w.visible = editor.is_none();
-                }
-            }
+            self.journal.fill_sheet(screen, &journal_line);
         }
 
         // Лист новостей — заголовок канала и текст текущей записи (`5918D0`/`591C00` строят список каналов и ставят текущую новость). Показ ГАСИТ «непрочитано» — только действительно показанную запись, как у дневника выше.
         {
-            let news: Option<(String, String, usize, String)> =
-                crate::logic::pol::runtime::peek(|runtime| {
-                    let items = runtime.news().items();
-                    let cursor = self.journal.news_cursor.min(items.len().saturating_sub(1));
-                    items.get(cursor).map(|item| {
-                        (
-                            item.channel.clone(),
-                            item.text.clone(),
-                            cursor,
-                            item.image.clone(),
-                        )
-                    })
-                })
-                .flatten();
+            let news = self.journal.news_line();
             if let Some((channel, text, cursor, image)) = news {
                 if let Some(screen) = self.ui.in_game_screens.get_mut("NewsSheet") {
                     set_widget_text(screen, "channel", channel);
@@ -441,7 +349,7 @@ impl GameScene {
         // Показ темы/записи ГАСИТ бит 0 «непрочитано» — [ДИЗ] `0x593250` (`sub_591CE0`, показ записи) и `0x591DA3` (`sub_593180`, показ темы): `and dword ptr [..], 0FFFFFFFEh`. Им жив индикатор `journal_update` (`sub_58D960` — «есть запись с flag & 1»).
         // Гасится ровно то, что на экране, и только пока вкладка journal открыта: у оригинала гашение в показывателях листа, а не в общем тике.
         if self.ui.screens.current_name() == Some("JournalScreen") && self.ui.screen_page == 1 {
-            if let Some((theme_id, entry_id)) = journal_line.4 {
+            if let Some((theme_id, entry_id)) = journal_line.shown {
                 crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                     campaign.journal_mark_shown(theme_id, entry_id);
                 });
@@ -475,48 +383,8 @@ impl GameScene {
         }
 
         // NavigationSheet: локальная карта уровня + точки Flags.txt ≙ `sub_472980` (ветка localmap: картинка `Levels/<уровень>.tga` в `level_map`, подпись в `name`) + маркеры `Levels/Flags/<цвет>_n.tga` по [ДАН] Flags.txt.
-        self.ensure_navigation_flags();
-        let navigation_map = format!(
-            "pictures/interface/JournalScreen/Levels/{}.tga",
-            self.level.name
-        );
-        self.navigation.map = Some(navigation_map.clone());
-        self.navigation.flags = self
-            .navigation
-            .flag_rows
-            .as_ref()
-            .map(|rows| {
-                rows.iter()
-                    .filter(|row| row.level == self.level.name)
-                    .map(|row| NavigationFlag {
-                        picture: format!(
-                            "pictures/interface/JournalScreen/Levels/Flags/{}_n.tga",
-                            row.color
-                        ),
-                        x: row.x,
-                        y: row.y,
-                        description: row.description.clone(),
-                        image: row.image.clone(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        // `sub_472980`, ветки 0/1: localmap — имя и карта ТЕКУЩЕГО уровня; citymap — заголовок ЭПИЗОДА (`sub_470F80`: ключ `str_res` `js_episode<N>` по эпизоду кампании) и альтернативная карта. После клика по активной кнопке режима (`usize::MAX`) имя гаснет — в байтах ветку «снять зажатие» контроллер не вызывает.
-        let navigation_name: String = match self.navigation.mode {
-            0 => self.level.name.clone(),
-            1 => crate::logic::pol::runtime::peek(|runtime| {
-                let episode = runtime.registry().episode();
-                Some(
-                    self.level
-                        .strings
-                        .get(&format!("js_episode{episode}"))
-                        .to_owned(),
-                )
-            })
-            .flatten()
-            .unwrap_or_default(),
-            _ => String::new(),
-        };
+        let navigation_map = self.navigation.refresh_local_map(&self.level);
+        let navigation_name = self.navigation.sheet_name(&self.level);
         if let Some(screen) = self.ui.in_game_screens.get_mut("NavigationSheet") {
             set_widget_text(screen, "name", navigation_name);
         }
@@ -558,40 +426,16 @@ impl GameScene {
 
         // DatabaseSheet (полный журнал: реестр знаний). Карточка текущей записи активного юнита ≙ слот 8 юнита + `sub_472150`; кнопки под-вкладок ≙ `sub_470E40` (погасить пустую — state 2) + `sub_471260` (зажечь активную — state 1).
         // Виджеты пустого архива: name/text пустые, баннера нет (`sub_472150(sheet, nullptr, ...)` + `sub_472440(sheet, byte_6820FC)`). `section` остаётся пустым: ключ `database.<вкладка>` в поставочных данных НЕ резолвится ни в одной таблице (recon-database-sheet.md §3.5) — повторяем промах str_res (пустая строка), текст не выдумываем.
-        self.ensure_handbook_catalog();
-        let card = self.database_card();
-        let tab_states = self.database_tab_states();
+        self.database.ensure_catalog(&self.level);
+        let card = self.database.current_card(&self.level);
+        let tab_states = self.database.tab_states();
         let banner = card.as_ref().map(|card| card.banner.clone());
         self.database.banner = banner.clone();
         if let Some(banner) = &banner {
             self.ensure_picture(banner);
         }
         if let Some(screen) = self.ui.in_game_screens.get_mut("DatabaseSheet") {
-            for (index, unit) in crate::logic::handbook::UNITS.iter().enumerate() {
-                if let Some(button) = screen.widget_mut(unit.widget) {
-                    button.enabled = tab_states[index] != 2;
-                    crate::logic::screens::set_static_state(button, tab_states[index]);
-                }
-            }
-            let empty = DatabaseCard {
-                name: String::new(),
-                description: String::new(),
-                stats: Vec::new(),
-                banner: String::new(),
-            };
-            let card = card.as_ref().unwrap_or(&empty);
-            set_widget_text(screen, "name", card.name.clone());
-            set_widget_text(screen, "text", card.description.clone());
-            // Двухколоночная карточка: подписи выровнены вправо (left), значения влево (right), обе колонки многострочные; подписи — ключи str_res, промах = пустая строка (sub_5230E0).
-            let labels: Vec<&str> = card
-                .stats
-                .iter()
-                .map(|(key, _)| self.level.strings.get(key))
-                .collect();
-            let values: Vec<&str> = card.stats.iter().map(|(_, value)| value.as_str()).collect();
-            set_widget_text(screen, "left", labels.join("\n"));
-            set_widget_text(screen, "right", values.join("\n"));
-            set_widget_text(screen, "section", String::new());
+            Database::fill_sheet(screen, card.as_ref(), tab_states, &self.level);
         }
 
         // Подсказка `hot_line` — последний шаг кадрового наполнения журнала (читает курсор и активный лист, [`Self::sync_hot_line`]).
@@ -637,10 +481,10 @@ impl GameScene {
                 // Гейт входа флагом непрочитанности был выдумкой против байтов: после прочитанного пула J открывает НОВОСТИ, а не последнюю вкладку. Статики-вкладки код 4 не трогает (зажатие прежней вкладки переживает J).
                 self.ui.screen_page = JOURNAL_NEWS_PAGE;
                 if self.database.activated {
-                    self.database_refresh();
+                    self.database.refresh_page(&self.level);
                 } else {
                     self.database.activated = true;
-                    self.database_activate();
+                    self.database.activate_first_nonempty(&self.level);
                 }
             }
             _ => {}
