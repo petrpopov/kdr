@@ -7,6 +7,7 @@
 //! настоящей `Scripts/Spawn/h_house.txt`, голдены — `recon-script-09` §6.2.
 
 use crate::common::require_game_dir;
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::grid::Grid;

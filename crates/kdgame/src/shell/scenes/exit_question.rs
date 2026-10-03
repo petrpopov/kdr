@@ -1,6 +1,7 @@
 //! Вопрос о выходе в меню: открытие и обработка ответа.
 
 use super::*;
+use crate::level::assets::LevelAssets;
 
 impl MenuScene {
     /// Открыть вопрос выхода `mm_quit` и догрузить его картинки/гарнитуры в [`Self::question_resources`] — тем же догрузом, что `GameScene::ensure_picture`/`ensure_font` для своего вопроса. Нет `QuestionBox.txt` — вопроса нет, и кнопка «выход» не делает ничего: игрока нельзя вывести за спиной у его собственного ответа, если спросить нельзя (та же конвенция, что у выхода `GameScene` и `gf_can_exit_level`).

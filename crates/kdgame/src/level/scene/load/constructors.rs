@@ -1,5 +1,6 @@
 //! Загрузка уровня: конструкторы `GameScene` и главный конструктор `load_from_bytes_with_trace_and_phase_and_incoming`.
 
+use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 
 impl GameScene {

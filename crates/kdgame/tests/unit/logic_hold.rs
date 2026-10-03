@@ -8,6 +8,7 @@
 //!   (`rf_st_stay_01`), а не `Freehands` (`f_st_stay_01`).
 
 use crate::common::game_dir;
+use kdgame::level::assets::LevelAssets;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 

@@ -4,6 +4,7 @@
 //!
 //! Использование: `cargo run -q -p kdgame --release --example dump_hold [level]`: без аргументов — итоги корпуса (гистограмма классов, разрешение скинов предметов, гниль данных); с `level` — то же плюс строка на каждое тело, что-то держащее.
 
+use kdgame::level::assets::LevelAssets;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

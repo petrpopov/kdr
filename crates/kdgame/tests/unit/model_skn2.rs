@@ -8,6 +8,7 @@
 //! either direction shows up as a changed number.
 
 use crate::common::game_dir;
+use kdgame::level::assets::LevelAssets;
 use kdgame::model::skn2::{Skin, SkinErrorKind};
 use std::path::{Path, PathBuf};
 

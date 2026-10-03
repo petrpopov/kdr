@@ -5,6 +5,7 @@
 //! unavailable, same shared-`Occupancy` two-pass population shape).
 
 use crate::common::game_dir;
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::facing;
 use kdgame::logic::grid::Grid;

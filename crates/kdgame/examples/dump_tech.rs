@@ -14,6 +14,7 @@
 //!
 //! Использование: `cargo run -q -p kdgame --example dump_tech --release [phase]` (по умолчанию 0).
 
+use kdgame::level::assets::LevelAssets;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

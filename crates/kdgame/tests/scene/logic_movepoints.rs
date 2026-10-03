@@ -5,6 +5,7 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
+use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hold;
 use kdgame::logic::item_sets::ItemSets;

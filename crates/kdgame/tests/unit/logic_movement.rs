@@ -5,6 +5,7 @@
 //! игры тест молча пропускается, как в `logic_movepoints.rs`.
 
 use crate::common::{game_dir, maps_dir};
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::doors::{write_edges, Doors};

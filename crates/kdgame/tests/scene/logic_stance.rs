@@ -8,6 +8,7 @@
 //! overrides, silent skip when the corpus is not mounted.
 
 use crate::common::{game_dir, maps_dir};
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::{GameScene, PopulationPlacement};
 use kdgame::logic::hold;
 use kdgame::logic::movement::walking_speed;

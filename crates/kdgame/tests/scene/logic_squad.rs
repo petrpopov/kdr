@@ -8,6 +8,7 @@
 //! одинаково заведённым [`Lehmer`] обязаны дать одинаковый ответ.
 
 use crate::common::require_game_dir;
+use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::levels::LevelTable;
 use kdgame::logic::movepoints::{Gait, Stance};

@@ -9,6 +9,7 @@
 //! `Flags.txt`, `InventorySlots.txt`, `Cursors.txt`, …). 49 are screens.
 
 use crate::common::game_dir;
+use kdgame::level::assets::LevelAssets;
 use kdgame::logic::interface::{Body, InterfaceError, Link, Screen, Table, WidgetKind};
 use kdgame::logic::str_res::StringTable;
 use std::collections::{BTreeMap, BTreeSet};

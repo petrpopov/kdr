@@ -1,5 +1,6 @@
 //! Выход отряда и смена уровня: вопросы выхода, найма, роспуска, привода; переходы между уровнями.
 
+use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 
 impl GameScene {

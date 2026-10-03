@@ -5,6 +5,7 @@
 //! `30.4%`/`50.2%`/`66.0%` divergence; here it is a gated `#[test]`.
 
 use crate::common::game_dir;
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::hex::hex_is_solid;

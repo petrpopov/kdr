@@ -2,6 +2,7 @@
 //!
 //! Использование: `cargo run -q -p kdgame --example probe_scripted_spawn -- <level> <sys_id> [seeds]`
 
+use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;

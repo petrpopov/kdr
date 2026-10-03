@@ -1,6 +1,7 @@
 use super::*;
 use crate::core::config::testing::ScratchConfigDir;
 use crate::core::config::Setting;
+use crate::level::assets::LevelAssets;
 use std::path::PathBuf;
 
 /// Стенд с шипнутыми данными, как у соседних тестов `shell::scenes`: чисто пропускается, когда проприетарное дерево не смонтировано, но битое дерево молча не проходит.

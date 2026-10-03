@@ -1,5 +1,6 @@
 //! Загрузка уровня: узловые и отладочные загрузчики, применение сохранённого состояния, снимок сцены.
 
+use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 
 impl GameScene {

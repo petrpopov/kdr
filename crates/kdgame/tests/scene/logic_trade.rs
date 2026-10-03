@@ -7,6 +7,7 @@
 //! change.
 
 use crate::common::require_game_dir;
+use kdgame::level::assets::LevelAssets;
 use kdgame::logic::carried::Carried;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::items::ItemTables;

@@ -4,6 +4,7 @@
 //!
 //! Использование: `cargo run -q -p kdgame --release --example shot_live [level]` (по умолчанию `h_house`)
 
+use kdgame::level::assets::LevelAssets;
 use std::path::PathBuf;
 
 use glam::Vec3;

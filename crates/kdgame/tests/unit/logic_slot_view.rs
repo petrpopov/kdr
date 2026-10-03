@@ -7,6 +7,7 @@
 //! [`Assets`]) skip when `KDR_GAME_DIR` is not mounted.
 
 use crate::common::require_game_dir;
+use kdgame::level::assets::LevelAssets;
 use kdgame::logic::carried::Carried;
 use kdgame::logic::death::{Group, Inventory, FIXED_SLOTS};
 use kdgame::logic::items::{

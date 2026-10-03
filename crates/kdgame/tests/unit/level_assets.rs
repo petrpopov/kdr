@@ -1,4 +1,5 @@
 use kdgame::level::assets::AssetError;
+use kdgame::level::assets::LevelAssets;
 use kdgame::shell::Assets;
 use std::fs;
 use std::path::PathBuf;

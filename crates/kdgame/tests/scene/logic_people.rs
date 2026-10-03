@@ -8,6 +8,7 @@
 //! and the shipped tree really does mix casing (`.SKIN`/`.skin`, `MechanicBot_lazy_01.SKEL`).
 
 use crate::common::game_dir;
+use kdgame::level::assets::LevelAssets;
 use kdgame::logic::items::DamageType;
 use kdgame::logic::people::{PeopleTables, PersonRole, TechKind, TechSize};
 use kdgame::logic::tables::load_logic_table;

@@ -158,12 +158,10 @@ fn canvas_to_rgba(canvas: &Canvas) -> Vec<u8> {
     rgba
 }
 
-impl Assets {
+/// Чтение уровней, шейдеров и текстур поверх оверлеев [`Assets`]: расширение слоя `data` типами уровня (`AssetError`, `DecodedTexture`), поэтому лежит здесь, а не в `data::vfs`.
+pub trait LevelAssets {
     /// Загружает `Maps/<name>.mllev` из первого подходящего оверлея.
-    pub fn level_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
-        let logical = level_path(name, "Maps", "mllev")?;
-        self.read_logical(&logical)
-    }
+    fn level_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError>;
 
     /// Одна ли `Maps/<name>.mllev` из поставочных карт — отвечает по стартовому индексу, не трогая диск.
     ///
@@ -171,56 +169,84 @@ impl Assets {
     ///
     /// Индекс — источник истины о том, что игра поставила. Карта, удалённая после построения индекса, поэтому всё ещё считается присутствующей, и попытка входа в неё падает по собственному пути ошибки загрузки — это и есть правильное место, а не молчаливая переклассификация в уровень, которого игра не поставляла.
     #[must_use]
-    pub fn has_level(&self, name: &str) -> bool {
+    fn has_level(&self, name: &str) -> bool;
+
+    /// Загружает `Models/<name>.grid` из первого подходящего оверлея. Нужна `-entry N` (`GameScene::aim_camera_at_entry`), чтобы найти гексы точки перехода без отдельного пути разрешения ассетов.
+    fn grid_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError>;
+
+    /// Загружает сырые байты шейдера, чтобы парсер шейдеров мог безопасно пропускать комментарии CP1251.
+    fn level_shader_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError>;
+
+    /// Загружает текст шейдера с детерминированным декодированием с потерями. Комментарии настоящих шейдеров могут быть CP1251; когда важна точная работа с байтами, предпочтителен [`crate::level::shader::ShaderFile::parse_bytes`].
+    fn level_shader_text(&self, name: &str) -> Result<String, AssetError>;
+
+    /// Байты `Scripts/levels.txt` с декодированием с потерями: порт читает только колонки `level`/`Longshot` (ASCII), которые каждая поставочная строка пишет одинаково независимо от колонки `LevelName` в CP1251.
+    fn levels_table_text(&self) -> Result<String, AssetError>;
+
+    /// Байты `Scripts/Effects/3DEffects.txt` с декодированием с потерями по той же причине, что у [`Self::levels_table_text`]: порт читает колонки имени системы, класса, шейдера и параметров — ASCII в каждой поставочной строке, — а колонка описания для человека рядом с ними — русский CP1251.
+    fn effects_table_text(&self) -> Result<String, AssetError>;
+
+    /// Загружает байты шейдера по полному логическому пути (уже с `.shader`), для шейдера skybox/окружения, который `Scripts/levels.txt` называет путём, а не именем уровня — в отличие от [`Self::level_shader_bytes`], привязанного к `Shaders/<level>.shader`. Поиск байт в байт тот же, что у [`Self::asset_bytes`] (оба — просто [`Self::read_logical`]); оставлен отдельным методом, потому что вызывающие тянутся к нему с другой ментальной моделью (путь шейдера, а не произвольные символьные данные), а [`Self::asset_bytes`] несёт документ о контракте «без паники при промахе», общем для обоих.
+    fn environment_shader_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError>;
+
+    /// Читает произвольные байты ассета по полному логическому пути, с настоящей ошибкой при промахе (данные персонажей `species/*.txt`, `.SKIN` и `.SKEL`). Намеренно НЕ [`crate::data::Assets::asset`]: тот разрешает тот же индекс, но при промахе молча возвращает несуществующий путь (док `Assets::asset`), и вызывающий, читающий бинарные `.SKIN`/`.SKEL` по такому пути, увидел бы общий `io::Error` вместо собственной [`AssetError::Missing`] крейта.
+    fn asset_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError>;
+
+    /// Читает и проверяет единственное логическое имя уровня в `Scripts/startlevel.txt`.
+    fn start_level(&self) -> Result<String, AssetError>;
+
+    /// Декодирует текстуру (TGA или DDS) в RGBA8. Запрошенный логический путь разрешается через упорядоченный откат в [`Assets::resolve_texture_path`], прежде чем сдаться; отсутствующие и битые ассеты сообщаются вызывающему, а подстановка шахматки намеренно принадлежит сборке материала, а не этому месту.
+    fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError>;
+}
+
+impl LevelAssets for Assets {
+    fn level_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
+        let logical = level_path(name, "Maps", "mllev")?;
+        read_logical(self, &logical)
+    }
+
+    fn has_level(&self, name: &str) -> bool {
         level_path(name, "Maps", "mllev")
             .ok()
             .and_then(|logical| self.indexed_path(&logical))
             .is_some()
     }
 
-    /// Загружает `Models/<name>.grid` из первого подходящего оверлея. Нужна `-entry N` (`GameScene::aim_camera_at_entry`), чтобы найти гексы точки перехода без отдельного пути разрешения ассетов.
-    pub fn grid_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
+    fn grid_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
         let logical = level_path(name, "Models", "grid")?;
-        self.read_logical(&logical)
+        read_logical(self, &logical)
     }
 
-    /// Загружает сырые байты шейдера, чтобы парсер шейдеров мог безопасно пропускать комментарии CP1251.
-    pub fn level_shader_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
+    fn level_shader_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
         let logical = level_path(name, "Shaders", "shader")?;
-        self.read_logical(&logical)
+        read_logical(self, &logical)
     }
 
-    /// Загружает текст шейдера с детерминированным декодированием с потерями. Комментарии настоящих шейдеров могут быть CP1251; когда важна точная работа с байтами, предпочтителен [`crate::level::shader::ShaderFile::parse_bytes`].
-    pub fn level_shader_text(&self, name: &str) -> Result<String, AssetError> {
+    fn level_shader_text(&self, name: &str) -> Result<String, AssetError> {
         Ok(String::from_utf8_lossy(&self.level_shader_bytes(name)?).into_owned())
     }
 
-    /// Байты `Scripts/levels.txt` с декодированием с потерями: порт читает только колонки `level`/`Longshot` (ASCII), которые каждая поставочная строка пишет одинаково независимо от колонки `LevelName` в CP1251.
-    pub fn levels_table_text(&self) -> Result<String, AssetError> {
-        let bytes = self.read_logical("scripts/levels.txt")?;
+    fn levels_table_text(&self) -> Result<String, AssetError> {
+        let bytes = read_logical(self, "scripts/levels.txt")?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
-    /// Байты `Scripts/Effects/3DEffects.txt` с декодированием с потерями по той же причине, что у [`Self::levels_table_text`]: порт читает колонки имени системы, класса, шейдера и параметров — ASCII в каждой поставочной строке, — а колонка описания для человека рядом с ними — русский CP1251.
-    pub fn effects_table_text(&self) -> Result<String, AssetError> {
-        let bytes = self.read_logical("scripts/effects/3deffects.txt")?;
+    fn effects_table_text(&self) -> Result<String, AssetError> {
+        let bytes = read_logical(self, "scripts/effects/3deffects.txt")?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
-    /// Загружает байты шейдера по полному логическому пути (уже с `.shader`), для шейдера skybox/окружения, который `Scripts/levels.txt` называет путём, а не именем уровня — в отличие от [`Self::level_shader_bytes`], привязанного к `Shaders/<level>.shader`. Поиск байт в байт тот же, что у [`Self::asset_bytes`] (оба — просто [`Self::read_logical`]); оставлен отдельным методом, потому что вызывающие тянутся к нему с другой ментальной моделью (путь шейдера, а не произвольные символьные данные), а [`Self::asset_bytes`] несёт документ о контракте «без паники при промахе», общем для обоих.
-    pub fn environment_shader_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
+    fn environment_shader_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
         self.asset_bytes(logical)
     }
 
-    /// Читает произвольные байты ассета по полному логическому пути, с настоящей ошибкой при промахе (данные персонажей `species/*.txt`, `.SKIN` и `.SKEL`). Намеренно НЕ [`crate::data::Assets::asset`]: тот разрешает тот же индекс, но при промахе молча возвращает несуществующий путь (док `Assets::asset`), и вызывающий, читающий бинарные `.SKIN`/`.SKEL` по такому пути, увидел бы общий `io::Error` вместо собственной [`AssetError::Missing`] крейта.
-    pub fn asset_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
-        self.read_logical(logical)
+    fn asset_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
+        read_logical(self, logical)
     }
 
-    /// Читает и проверяет единственное логическое имя уровня в `Scripts/startlevel.txt`.
-    pub fn start_level(&self) -> Result<String, AssetError> {
+    fn start_level(&self) -> Result<String, AssetError> {
         let logical = "scripts/startlevel.txt";
-        let bytes = self.read_logical(logical)?;
+        let bytes = read_logical(self, logical)?;
         let text = std::str::from_utf8(&bytes).map_err(|_| AssetError::InvalidText {
             logical: logical.to_owned(),
             context: "expected UTF-8 level name",
@@ -230,8 +256,7 @@ impl Assets {
         Ok(name.to_owned())
     }
 
-    /// Декодирует текстуру (TGA или DDS) в RGBA8. Запрошенный логический путь разрешается через упорядоченный откат в [`Assets::resolve_texture_path`], прежде чем сдаться; отсутствующие и битые ассеты сообщаются вызывающему, а подстановка шахматки намеренно принадлежит сборке материала, а не этому месту.
-    pub fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError> {
+    fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError> {
         let logical = normalize_logical(logical);
         let Some((path, resolved)) = self.resolve_texture_path(&logical) else {
             self.note_missing_texture(logical.clone());
@@ -270,20 +295,20 @@ impl Assets {
             DecodedTexture::from_canvas(canvas)
         }
     }
+}
 
-    fn read_logical(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
-        let logical = normalize_logical(logical);
-        let path = self
-            .indexed_path(&logical)
-            .ok_or_else(|| AssetError::Missing {
-                logical: logical.clone(),
-            })?;
-        std::fs::read(path).map_err(|source| AssetError::Io {
-            logical,
-            context: "read asset",
-            source,
-        })
-    }
+fn read_logical(assets: &Assets, logical: &str) -> Result<Vec<u8>, AssetError> {
+    let logical = normalize_logical(logical);
+    let path = assets
+        .indexed_path(&logical)
+        .ok_or_else(|| AssetError::Missing {
+            logical: logical.clone(),
+        })?;
+    std::fs::read(path).map_err(|source| AssetError::Io {
+        logical,
+        context: "read asset",
+        source,
+    })
 }
 
 fn level_path(name: &str, directory: &str, extension: &str) -> Result<String, AssetError> {

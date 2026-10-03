@@ -3,6 +3,7 @@
 
 use crate::common::shipped_corpus;
 use crate::common::{game_dir, maps_dir};
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::document::{LevelDocument, SoundPlacement};
 use kdgame::level::effect_table::EffectTable;
 use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};

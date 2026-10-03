@@ -1,6 +1,7 @@
 //! Экран настроек `OptionsScreenView`: открытие, раскладка, кнопки и доступы.
 
 use super::*;
+use crate::level::assets::LevelAssets;
 
 impl OptionsScreenView {
     /// Читает пять таблиц и их арт и ставит текущую позицию каждой записи.

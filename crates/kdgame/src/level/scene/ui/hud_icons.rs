@@ -1,5 +1,6 @@
 //! Интерфейс: значки HUD, картинки и шрифты.
 
+use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 
 impl GameScene {

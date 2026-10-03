@@ -1,5 +1,6 @@
 //! Загрузка уровня: посадка тел, выбор клипов и пулов анимаций для людей и техники.
 
+use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 
 /// Сносы ЗАХОДА НА КАРТУ — событие 1 спавна, `UsualLevelEnter` `sub_5107C0` (vtable-слот 1;

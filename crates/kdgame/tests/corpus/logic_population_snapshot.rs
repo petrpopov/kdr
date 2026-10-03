@@ -10,6 +10,7 @@
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
+use kdgame::level::assets::LevelAssets;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;

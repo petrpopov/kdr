@@ -8,6 +8,7 @@
 
 use crate::common::gpu::test_device;
 use crate::common::{game_dir, maps_dir};
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::gpu::GpuLevel;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
