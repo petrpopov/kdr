@@ -232,48 +232,13 @@ def main():
     unwired = []
     logic_dir = os.path.join(crates, "kdgame", "src", "logic")
     if os.path.isdir(logic_dir):
-        mod_names = sorted(f[:-3] for f in os.listdir(logic_dir)
-                           if f.endswith(".rs") and f != "mod.rs")
-        prod = []
-        for path in rust_files([os.path.join(crates, "kdgame", "src")]):
-            if "/tests/" in path:      # unit tests of a split module: test code as a whole
-                continue
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                lines = fh.readlines()
-            spans = _test_spans(lines)
-            body = "".join(l for i, l in enumerate(lines)
-                           if not any(a <= i <= b for a, b in spans))
-            prod.append((os.path.relpath(path, repo), body))
-        # Reachability, not one-hop: `grenade` and `explosion` are named only by
-        # `blast`, and `blast` is named by nobody, so all three are equally dead.
-        # A one-hop check reports only `blast` and calls the other two wired.
-        rx_of = {m: re.compile(r"\b(?:logic::|super::)?" + re.escape(m) + r"::")
-                 for m in mod_names}
-        reachable, frontier = set(), []
-        for path, body in prod:
-            is_logic_mod = "/logic/" in path and not path.endswith("/logic/mod.rs")
-            for m in mod_names:
-                if is_logic_mod and path.endswith(f"/logic/{m}.rs"):
-                    continue
-                if not is_logic_mod and rx_of[m].search(body):
-                    frontier.append(m)          # named from outside logic/ -- a root
-        bodies = {}
-        for path, body in prod:
-            if "/logic/" in path and not path.endswith("/logic/mod.rs"):
-                bodies[os.path.basename(path)[:-3]] = body
-        while frontier:
-            m = frontier.pop()
-            if m in reachable:
-                continue
-            reachable.add(m)
-            for other in mod_names:
-                if other not in reachable and rx_of[other].search(bodies.get(m, "")):
-                    frontier.append(other)
-        for m in mod_names:
-            if m not in reachable:
-                src = os.path.join(logic_dir, m + ".rs")
-                unwired.append((m, sum(1 for _ in open(src, encoding="utf-8",
-                                                       errors="replace"))))
+        # One implementation of the reachability join, shared with `portmap_gen` and
+        # `check_wiring`: it also knows `logic/foo/mod.rs` directory modules. The copy that
+        # lived here listed only top-level `foo.rs` files, so splitting a module into a
+        # directory silently dropped its call sites and made its callees look unwired.
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from portmap_gen import logic_reachability
+        _reachable, unwired = logic_reachability(repo, "kdgame")
     with open(os.path.join(out, "unwired_modules.tsv"), "w", encoding="utf-8") as fh:
         fh.write("logic_module\tlines\n")
         for m, n in sorted(unwired, key=lambda r: -r[1]):
