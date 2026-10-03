@@ -457,70 +457,7 @@ impl GameScene {
         self.refresh_combat_mode();
         // Гейт 4: подход завершён. У оригинала это слот 6 `EntityUseManager` (`sub_56FD70`), висящий на завершении `MoveActivity`. Отложенная торговля снимается, чем бы ни кончился подход (одна цель — один клик),
         // но только если дошёл ИМЕННО тот боец: пер-тельный слот (`Self::active_movements`), чужие ходьбы хвост не трогает.
-        if self
-            .approaches
-            .use_
-            .is_some_and(|pending| pending.actor == index)
-        {
-            let pending = self.approaches.use_.take().expect("checked above");
-            self.finish_use_approach(pending);
-        }
-        // То же для взлома: `sub_56AE20` состояние `2` → `sub_570460`. Снимается всегда, дошёл боец или нет: один клик — одна попытка.
-        if self
-            .approaches
-            .hack
-            .is_some_and(|pending| pending.actor == index)
-        {
-            let pending = self.approaches.hack.take().expect("checked above");
-            self.finish_hack_approach(pending);
-        }
-        // То же для посадки: `sub_56AE20` состояние `2` → слот 3 (поворот) и слот 2 (`ShipmentActivity`). Снимается всегда.
-        if self
-            .approaches
-            .shipment
-            .is_some_and(|pending| pending.passenger == index)
-        {
-            let pending = self.approaches.shipment.take().expect("checked above");
-            self.finish_shipment_approach(pending);
-        }
-        // То же для вскрытия объекта: `sub_56AE20` состояние `2` → слот 2 `sub_567E20` (`Self::finish_object_use`). Снимается всегда: один клик — одна попытка.
-        if self
-            .approaches
-            .object
-            .as_ref()
-            .is_some_and(|pending| pending.actor == index)
-        {
-            let pending = self.approaches.object.take().expect("checked above");
-            let (landed, storebox_opened) = self.finish_object_use(pending.clone());
-            if storebox_opened {
-                self.open_storebox_window(&pending.name);
-            }
-            if !landed {
-                eprintln!(
-                    "kdr level {}: the object use at hex {} did not land -- the actor never \
-                     reached the goal, slot 2 (sub_567E20) never ran, nothing opens",
-                    self.level.name, pending.goal_hex
-                );
-            }
-        }
-        // То же для полки трупа: `sub_56AE20` состояние `2` → слот 6 (`sub_56FD70`) → `Accept` → визитор `sub_572110`. Дошёл до клетки трупа — окно открыто; подход прервали — тихая отмена, один клик — одна попытка.
-        if self
-            .approaches
-            .corpse
-            .as_ref()
-            .is_some_and(|pending| pending.actor == index)
-        {
-            let pending = self.approaches.corpse.take().expect("checked above");
-            if self.try_body(pending.actor).map(|body| body.hex) == Some(pending.goal_hex) {
-                self.open_corpse_shelf(pending.center);
-            } else {
-                eprintln!(
-                    "kdr level {}: body #{} stopped short of corpse hex {} -- the approach \
-                     was interrupted, Accept never runs, nothing opens (sub_570460)",
-                    self.level.name, pending.actor, pending.goal_hex
-                );
-            }
-        }
+        self.finish_approaches(index, ApproachEnd::Arrived);
     }
 
     /// Гейт по гексам идущей ходьбы — ответ `OpponentViewDrv`/`ReactionDrv` на вопрос слота 2, ОДИН
@@ -1032,39 +969,24 @@ impl GameScene {
         self.set_body_facing(walker, facing);
         self.overlay.invalidate();
         self.refresh_combat_mode();
-        if self
-            .approaches
-            .use_
-            .is_some_and(|pending| pending.actor == walker)
-        {
-            let pending = self.approaches.use_.take().expect("checked above");
+        self.finish_approaches(walker, ApproachEnd::Interrupted);
+    }
+
+    /// Конец подхода `actor`: ходьба доехала ([`ApproachEnd::Arrived`], [`Self::complete_walk`]) или оборвана ([`ApproachEnd::Interrupted`], принудительная остановка). Подходы снимаются ВСЕГДА, дошёл боец или нет (один клик — одна попытка), строго в порядке: использование, взлом, посадка, объект, труп; каждый снимается отдельно ([`PendingApproaches::take_use_for`] и далее), потому что финиш предыдущего мог бы поставить следующий. Различие концов — только полка трупа: на прибытии она открывается у дошедшего до клетки (иначе «остановился не доходя»), при обрыве открыться не может, а недоход — тихая отмена с другим текстом.
+    fn finish_approaches(&mut self, actor: usize, end: ApproachEnd) {
+        if let Some(pending) = self.approaches.take_use_for(actor) {
             self.finish_use_approach(pending);
         }
-        if self
-            .approaches
-            .hack
-            .is_some_and(|pending| pending.actor == walker)
-        {
-            let pending = self.approaches.hack.take().expect("checked above");
+        // Взлом: `sub_56AE20` состояние `2` → `sub_570460`.
+        if let Some(pending) = self.approaches.take_hack_for(actor) {
             self.finish_hack_approach(pending);
         }
-        // То же для посадки — снимается всегда, дошёл пассажир или нет.
-        if self
-            .approaches
-            .shipment
-            .is_some_and(|pending| pending.passenger == walker)
-        {
-            let pending = self.approaches.shipment.take().expect("checked above");
+        // Посадка: `sub_56AE20` состояние `2` → слот 3 (поворот) и слот 2 (`ShipmentActivity`).
+        if let Some(pending) = self.approaches.take_shipment_for(actor) {
             self.finish_shipment_approach(pending);
         }
-        // То же для вскрытия объекта: `sub_56AE20` состояние `2` → слот 2 `sub_567E20` (`Self::finish_object_use`). Снимается всегда: один клик — одна попытка.
-        if self
-            .approaches
-            .object
-            .as_ref()
-            .is_some_and(|pending| pending.actor == walker)
-        {
-            let pending = self.approaches.object.take().expect("checked above");
+        // Вскрытие объекта: `sub_56AE20` состояние `2` → слот 2 `sub_567E20` (`Self::finish_object_use`).
+        if let Some(pending) = self.approaches.take_object_for(actor) {
             let (landed, storebox_opened) = self.finish_object_use(pending.clone());
             if storebox_opened {
                 self.open_storebox_window(&pending.name);
@@ -1077,23 +999,35 @@ impl GameScene {
                 );
             }
         }
-        // То же для полки трупа: снятие всегда, тихая отмена при недоходе.
-        if self
-            .approaches
-            .corpse
-            .as_ref()
-            .is_some_and(|pending| pending.actor == walker)
-        {
-            let pending = self.approaches.corpse.take().expect("checked above");
-            if self.try_body(pending.actor).map(|body| body.hex) != Some(pending.goal_hex) {
-                eprintln!(
+        // Полка трупа: `sub_56AE20` состояние `2` → слот 6 (`sub_56FD70`) → `Accept` → визитор `sub_572110`.
+        if let Some(pending) = self.approaches.take_corpse_for(actor) {
+            let reached =
+                self.try_body(pending.actor).map(|body| body.hex) == Some(pending.goal_hex);
+            match end {
+                ApproachEnd::Arrived if reached => self.open_corpse_shelf(pending.center),
+                ApproachEnd::Arrived => eprintln!(
+                    "kdr level {}: body #{} stopped short of corpse hex {} -- the approach \
+                     was interrupted, Accept never runs, nothing opens (sub_570460)",
+                    self.level.name, pending.actor, pending.goal_hex
+                ),
+                ApproachEnd::Interrupted if !reached => eprintln!(
                     "kdr level {}: walk to the corpse shelf at hex {} interrupted -- the shelf \
                      never opens (one click, one attempt)",
                     self.level.name, pending.goal_hex
-                );
+                ),
+                ApproachEnd::Interrupted => {}
             }
         }
     }
+}
+
+/// Чем кончилась ходьба к цели подхода ([`GameScene::finish_approaches`]).
+#[derive(Clone, Copy)]
+enum ApproachEnd {
+    /// Ходьба доехала до конца маршрута.
+    Arrived,
+    /// Принудительная остановка.
+    Interrupted,
 }
 
 /// Нагрузка [`MovementState::active`]: какое размещение идёт и его живое [`crate::logic::movement::MovingBody`].

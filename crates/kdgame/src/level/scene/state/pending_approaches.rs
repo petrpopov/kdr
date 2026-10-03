@@ -38,4 +38,69 @@ impl PendingApproaches {
             self.shipment = None;
         }
     }
+
+    /// Снимает подход использования, если его исполнитель — `actor`. Пять `take_*_for` зовутся ПО ОДНОМУ в фиксированном порядке ([`GameScene::finish_approaches`]): финиш предыдущего может что-то поставить, и снимок всех пяти заранее поменял бы поведение.
+    pub(in crate::level::scene) fn take_use_for(&mut self, actor: usize) -> Option<PendingUse> {
+        if self.use_.is_some_and(|pending| pending.actor == actor) {
+            self.use_.take()
+        } else {
+            None
+        }
+    }
+
+    /// То же для взлома.
+    pub(in crate::level::scene) fn take_hack_for(&mut self, actor: usize) -> Option<PendingHack> {
+        if self.hack.is_some_and(|pending| pending.actor == actor) {
+            self.hack.take()
+        } else {
+            None
+        }
+    }
+
+    /// То же для посадки (исполнитель — пассажир).
+    pub(in crate::level::scene) fn take_shipment_for(
+        &mut self,
+        passenger: usize,
+    ) -> Option<PendingShipment> {
+        if self
+            .shipment
+            .is_some_and(|pending| pending.passenger == passenger)
+        {
+            self.shipment.take()
+        } else {
+            None
+        }
+    }
+
+    /// То же для вскрытия объекта.
+    pub(in crate::level::scene) fn take_object_for(
+        &mut self,
+        actor: usize,
+    ) -> Option<PendingObjectUse> {
+        if self
+            .object
+            .as_ref()
+            .is_some_and(|pending| pending.actor == actor)
+        {
+            self.object.take()
+        } else {
+            None
+        }
+    }
+
+    /// То же для полки трупа.
+    pub(in crate::level::scene) fn take_corpse_for(
+        &mut self,
+        actor: usize,
+    ) -> Option<PendingCorpseUse> {
+        if self
+            .corpse
+            .as_ref()
+            .is_some_and(|pending| pending.actor == actor)
+        {
+            self.corpse.take()
+        } else {
+            None
+        }
+    }
 }
