@@ -37,9 +37,10 @@
 //!   пробел, а не подставить похожее число.
 
 use crate::logic::carried::Carried;
+use crate::logic::death::Group;
 use crate::logic::death::Inventory;
 use crate::logic::items::{ItemTables, WeaponInfo};
-use crate::logic::slot_view::{SlotHit, SlotLayout};
+use crate::logic::slot_view::{SlotGroupView, SlotHit, SlotLayout};
 use crate::logic::slots::{self, kind, CellRect, Merge, Placed, Refusal, Source, Taker};
 
 /// Предмет «на курсоре» — то, что оригинал держит между `Take` и `Drop`.
@@ -408,52 +409,12 @@ pub fn drop_into(
     let Some(group) = strategy.group else {
         return DropOutcome::NoStorage { group: group_index };
     };
-    // Слот рук перехватывает сброс ПАТРОНОВ на СТВОЛ (`HandsSlotStrategy` слот 7 = `sub_5B1300`,
-    // vtable `0x697AD8`). У остальных стратегий слот 7 свой (vtables.tsv), но пару «патрон + ствол»
-    // пробует только `HandsSlotStrategy`: наполнение `sub_5B1890` зовёт одно место — `sub_5B1300`.
-    // Он сперва пробует пару «патрон (тип 2) на курсоре + ствол (тип 1) в слоте» (`ThingInfo+0x14`,
-    // `logic::slots::kind`) и только при неудаче уходит в общий сброс, поэтому ветка стоит ДО
-    // `facts_for`/`can_take`.
+    // Слот рук перехватывает сброс ПАТРОНОВ на СТВОЛ: пару «патрон + ствол» пробует только `HandsSlotStrategy` (подробности в `try_hands_ammo_load`).
     if strategy.kind == slots::StrategyKind::Hands {
-        if let Some(occupant_index) = occupant {
-            let weapon_slot = view
-                .items
-                .get(occupant_index)
-                .map(|target| target.inventory_slot);
-            let outcome = weapon_slot.and_then(|weapon_slot| {
-                match (inventory.slot(weapon_slot), &held.item) {
-                    (
-                        Some(Carried::Weapon {
-                            weapon: weapon_name,
-                            ..
-                        }),
-                        Carried::Ammo {
-                            ammo: held_ammo,
-                            count: Some(_),
-                        },
-                    ) => {
-                        // Совместимость — `sub_52D030`: равенство калибров и ничего больше
-                        // (`AmmoInfo+0x80` против `WeaponInfo+0x94`, float без эпсилона).
-                        let (weapon_record, ammo_record) = (
-                            tables.weapons.get(weapon_name.as_str())?,
-                            tables.ammunition.get(held_ammo.as_str())?,
-                        );
-                        (weapon_record.caliber == ammo_record.caliber)
-                            .then_some((weapon_slot, weapon_record))
-                    }
-                    _ => None,
-                }
-            });
-            if let Some((weapon_slot, weapon_record)) = outcome {
-                return hands_load(
-                    inventory,
-                    weapon_slot,
-                    weapon_record,
-                    held,
-                    taker,
-                    in_combat,
-                );
-            }
+        if let Some(outcome) =
+            try_hands_ammo_load(view, occupant, inventory, held, tables, taker, in_combat)
+        {
+            return outcome;
         }
     }
     let Some(item_facts) = slots::facts_for(&held.item, tables) else {
@@ -478,110 +439,215 @@ pub fn drop_into(
     );
 
     if let Some(occupant_index) = occupant {
-        let Some(target_item) = view.items.get(occupant_index) else {
-            return DropOutcome::Missed;
-        };
-        let target_slot = target_item.inventory_slot;
+        return drop_onto_occupant(
+            view,
+            occupant_index,
+            group,
+            group_index,
+            held,
+            inventory,
+            tables,
+            mp_spent,
+        );
+    }
+    drop_onto_free_cell(
+        view,
+        group,
+        group_index,
+        (want_x, want_y),
+        held,
+        inventory,
+        mp_spent,
+    )
+}
 
-        // Слипание — только патрон в патрон, только одноимённые (ловушка `slots::merge_stacks`:
-        // частичное слияние возвращает «не слиплось», уже изменив оба предмета).
-        if let (
-            Carried::Ammo {
-                ammo: held_name,
-                count: held_count,
-            },
-            Some(Carried::Ammo {
-                ammo: dest_name,
-                count: dest_count,
-            }),
-        ) = (&held.item, inventory.slot(target_slot))
-        {
-            if held_name == dest_name {
-                if let Some(cap_info) = held.item.ammo(tables) {
-                    let merge = slots::merge_stacks(
-                        kind::AMMO,
-                        kind::AMMO,
-                        true,
-                        cap_info.stack_cap(),
-                        held_count.unwrap_or(0),
-                        dest_count.unwrap_or(0),
-                    );
-                    if merge.changed {
-                        if let Some(Carried::Ammo { count, .. }) = inventory.slot_mut(target_slot) {
-                            *count = Some(merge.dest);
-                        }
-                        return DropOutcome::Merged {
-                            into_slot: target_slot,
-                            group: group_index,
-                            cell: target_item.cell,
-                            merge,
-                            mp_spent,
-                        };
+/// Сброс патронов на ствол в слоте рук (`HandsSlotStrategy`): `Some` — сброс разрешён этой веткой, `None` — идти общим путём.
+#[allow(clippy::too_many_arguments)]
+fn try_hands_ammo_load(
+    view: &SlotGroupView,
+    occupant: Option<usize>,
+    inventory: &mut Inventory<Carried>,
+    held: &Held,
+    tables: &ItemTables,
+    taker: &Taker,
+    in_combat: bool,
+) -> Option<DropOutcome> {
+    // Слот рук перехватывает сброс ПАТРОНОВ на СТВОЛ (`HandsSlotStrategy` слот 7 = `sub_5B1300`,
+    // vtable `0x697AD8`). У остальных стратегий слот 7 свой (vtables.tsv), но пару «патрон + ствол»
+    // пробует только `HandsSlotStrategy`: наполнение `sub_5B1890` зовёт одно место — `sub_5B1300`.
+    // Он сперва пробует пару «патрон (тип 2) на курсоре + ствол (тип 1) в слоте» (`ThingInfo+0x14`,
+    // `logic::slots::kind`) и только при неудаче уходит в общий сброс, поэтому ветка стоит ДО
+    // `facts_for`/`can_take`.
+    let occupant_index = occupant?;
+    let weapon_slot = view
+        .items
+        .get(occupant_index)
+        .map(|target| target.inventory_slot);
+    let outcome = weapon_slot.and_then(|weapon_slot| {
+        match (inventory.slot(weapon_slot), &held.item) {
+            (
+                Some(Carried::Weapon {
+                    weapon: weapon_name,
+                    ..
+                }),
+                Carried::Ammo {
+                    ammo: held_ammo,
+                    count: Some(_),
+                },
+            ) => {
+                // Совместимость — `sub_52D030`: равенство калибров и ничего больше
+                // (`AmmoInfo+0x80` против `WeaponInfo+0x94`, float без эпсилона).
+                let (weapon_record, ammo_record) = (
+                    tables.weapons.get(weapon_name.as_str())?,
+                    tables.ammunition.get(held_ammo.as_str())?,
+                );
+                (weapon_record.caliber == ammo_record.caliber)
+                    .then_some((weapon_slot, weapon_record))
+            }
+            _ => None,
+        }
+    });
+    if let Some((weapon_slot, weapon_record)) = outcome {
+        return Some(hands_load(
+            inventory,
+            weapon_slot,
+            weapon_record,
+            held,
+            taker,
+            in_combat,
+        ));
+    }
+    None
+}
+
+/// Сброс на занятую ячейку: слипание стопок патронов или своп.
+#[allow(clippy::too_many_arguments)]
+fn drop_onto_occupant(
+    view: &SlotGroupView,
+    occupant_index: usize,
+    group: Group,
+    group_index: usize,
+    held: &Held,
+    inventory: &mut Inventory<Carried>,
+    tables: &ItemTables,
+    mp_spent: i32,
+) -> DropOutcome {
+    let Some(target_item) = view.items.get(occupant_index) else {
+        return DropOutcome::Missed;
+    };
+    let target_slot = target_item.inventory_slot;
+
+    // Слипание — только патрон в патрон, только одноимённые (ловушка `slots::merge_stacks`:
+    // частичное слияние возвращает «не слиплось», уже изменив оба предмета).
+    if let (
+        Carried::Ammo {
+            ammo: held_name,
+            count: held_count,
+        },
+        Some(Carried::Ammo {
+            ammo: dest_name,
+            count: dest_count,
+        }),
+    ) = (&held.item, inventory.slot(target_slot))
+    {
+        if held_name == dest_name {
+            if let Some(cap_info) = held.item.ammo(tables) {
+                let merge = slots::merge_stacks(
+                    kind::AMMO,
+                    kind::AMMO,
+                    true,
+                    cap_info.stack_cap(),
+                    held_count.unwrap_or(0),
+                    dest_count.unwrap_or(0),
+                );
+                if merge.changed {
+                    if let Some(Carried::Ammo { count, .. }) = inventory.slot_mut(target_slot) {
+                        *count = Some(merge.dest);
                     }
+                    return DropOutcome::Merged {
+                        into_slot: target_slot,
+                        group: group_index,
+                        cell: target_item.cell,
+                        merge,
+                        mp_spent,
+                    };
                 }
             }
         }
-
-        // Своп (`sub_5B1CF0` -> `sub_484420`): освободить ячейки вытесняемого и положить держимое
-        // ОТ ЕГО ЯЧЕЙКИ (`sub_484100` с желаемой позицией -> `sub_486600`, спираль). Найденная
-        // спиралью ячейка и есть место укладки (`held.pos` оригинала, out-параметр `a2+2`): кладём
-        // в НЕЁ, а не в ячейку вытесняемого.
-        let landed_cell = if view.grid.capacity_mode() == slots::Capacity::OneItem {
-            // Однослотовая сетка: укладка занимает единственную ячейку вытесненного.
-            Some(target_item.cell)
-        } else {
-            let mut probe = view.grid.clone();
-            probe.fill_rect(
-                CellRect {
-                    x0: target_item.cell.x,
-                    y0: target_item.cell.y,
-                    x1: target_item.cell.x + target_item.footprint.0,
-                    y1: target_item.cell.y + target_item.footprint.1,
-                },
-                slots::CELL_FREE,
-            );
-            probe.place_near(
-                target_item.cell.x,
-                target_item.cell.y,
-                held.footprint.0,
-                held.footprint.1,
-            )
-        };
-        if let Some(landed_cell) = landed_cell {
-            let footprint = target_item.footprint;
-            let icon = target_item.icon.clone();
-            let Some(evicted_item) = inventory.take(target_slot) else {
-                return DropOutcome::Missed;
-            };
-            return match inventory.insert(group, held.item.clone()) {
-                Ok(slot) => DropOutcome::Swapped {
-                    evicted: Held {
-                        item: evicted_item,
-                        from_group: group_index,
-                        from_slot: target_slot,
-                        footprint,
-                        icon,
-                        // Точка захвата свопа не измерена, откат в `(0, 0)` (модульный док).
-                        grab: (0, 0),
-                    },
-                    slot,
-                    group: group_index,
-                    cell: landed_cell,
-                    mp_spent,
-                },
-                Err(_full) => {
-                    // Слот только что освобождён в той же группе — сюда дойти не должно; откат
-                    // защищает от молчаливой потери предмета.
-                    inventory.place(target_slot, evicted_item);
-                    DropOutcome::Refused(Refusal::PackIsFull)
-                }
-            };
-        }
-        // Своп не состоялся: `sub_5B1CF0` вернул 0 — это ЕДИНСТВЕННЫЙ гейт занятой цели, запасного
-        // пути «вставить куда-нибудь ещё» у оригинала нет (recon §5.5, шаг 2).
-        return DropOutcome::Refused(Refusal::PackIsFull);
     }
 
+    // Своп (`sub_5B1CF0` -> `sub_484420`): освободить ячейки вытесняемого и положить держимое
+    // ОТ ЕГО ЯЧЕЙКИ (`sub_484100` с желаемой позицией -> `sub_486600`, спираль). Найденная
+    // спиралью ячейка и есть место укладки (`held.pos` оригинала, out-параметр `a2+2`): кладём
+    // в НЕЁ, а не в ячейку вытесняемого.
+    let landed_cell = if view.grid.capacity_mode() == slots::Capacity::OneItem {
+        // Однослотовая сетка: укладка занимает единственную ячейку вытесненного.
+        Some(target_item.cell)
+    } else {
+        let mut probe = view.grid.clone();
+        probe.fill_rect(
+            CellRect {
+                x0: target_item.cell.x,
+                y0: target_item.cell.y,
+                x1: target_item.cell.x + target_item.footprint.0,
+                y1: target_item.cell.y + target_item.footprint.1,
+            },
+            slots::CELL_FREE,
+        );
+        probe.place_near(
+            target_item.cell.x,
+            target_item.cell.y,
+            held.footprint.0,
+            held.footprint.1,
+        )
+    };
+    if let Some(landed_cell) = landed_cell {
+        let footprint = target_item.footprint;
+        let icon = target_item.icon.clone();
+        let Some(evicted_item) = inventory.take(target_slot) else {
+            return DropOutcome::Missed;
+        };
+        return match inventory.insert(group, held.item.clone()) {
+            Ok(slot) => DropOutcome::Swapped {
+                evicted: Held {
+                    item: evicted_item,
+                    from_group: group_index,
+                    from_slot: target_slot,
+                    footprint,
+                    icon,
+                    // Точка захвата свопа не измерена, откат в `(0, 0)` (модульный док).
+                    grab: (0, 0),
+                },
+                slot,
+                group: group_index,
+                cell: landed_cell,
+                mp_spent,
+            },
+            Err(_full) => {
+                // Слот только что освобождён в той же группе — сюда дойти не должно; откат
+                // защищает от молчаливой потери предмета.
+                inventory.place(target_slot, evicted_item);
+                DropOutcome::Refused(Refusal::PackIsFull)
+            }
+        };
+    }
+    // Своп не состоялся: `sub_5B1CF0` вернул 0 — это ЕДИНСТВЕННЫЙ гейт занятой цели, запасного
+    // пути «вставить куда-нибудь ещё» у оригинала нет (recon §5.5, шаг 2).
+    DropOutcome::Refused(Refusal::PackIsFull)
+}
+
+/// Сброс на свободную цель: спираль от желаемой ячейки.
+#[allow(clippy::too_many_arguments)]
+fn drop_onto_free_cell(
+    view: &SlotGroupView,
+    group: Group,
+    group_index: usize,
+    want: (i32, i32),
+    held: &Held,
+    inventory: &mut Inventory<Carried>,
+    mp_spent: i32,
+) -> DropOutcome {
+    let (want_x, want_y) = want;
     // Свободная цель — `sub_5B1BE0`: `sub_484100` с желаемой позицией прыгает в `sub_486600`,
     // спиральный поиск (`slots::Grid::place_near`; ⚠️ поправка к recon-drop-tail §5.2: «в точности
     // в ячейку» тело опровергло). `OneItem` до спирали не доходит: своя ветка `sub_484100` «все

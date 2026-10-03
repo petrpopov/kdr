@@ -152,8 +152,17 @@ pub fn decode_mip_chain(bytes: &[u8]) -> Result<Vec<Canvas>, DdsError> {
     decode_levels(bytes, MAX_MIP_LEVELS)
 }
 
-/// Общая реализация: разбирает заголовок один раз, затем декодирует каждый запрошенный mip-уровень в собственной склеенной раскладке файла (уровень 0 первым, данные каждого следующего сразу за предыдущим — стандартная раскладка DDS, подтверждена точно рассчитанной 10-уровневой цепочкой `pd_met_constr_alpha.dds` в корпусе). `requested_levels` — `1` у [`decode`] или [`MAX_MIP_LEVELS`] у [`decode_mip_chain`]; возвращается `min(requested_levels, собственный dwMipMapCount заголовка, MAX_MIP_LEVELS)`, всегда не меньше 1.
-fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, DdsError> {
+/// Разобранный заголовок DDS: то, что нужно декодеру уровней.
+struct ParsedHeader {
+    header_flags: u32,
+    width: u32,
+    height: u32,
+    pitch_or_linear_size: u32,
+    layout: PixelLayout,
+}
+
+/// Разбирает и проверяет заголовок: сигнатура, размеры, пиксельный формат.
+fn parse_header(bytes: &[u8]) -> Result<ParsedHeader, DdsError> {
     if bytes.len() < HEADER_LEN {
         return Err(DdsError::TooShort);
     }
@@ -241,6 +250,110 @@ fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, Dds
         });
     };
 
+    Ok(ParsedHeader {
+        header_flags,
+        width,
+        height,
+        pitch_or_linear_size,
+        layout,
+    })
+}
+
+/// Декодирует один mip-уровень с начала `level_data`; возвращает холст и число занятых байтов.
+fn decode_level(
+    level_data: &[u8],
+    level: u32,
+    header: &ParsedHeader,
+) -> Result<(Canvas, usize), DdsError> {
+    let ParsedHeader {
+        header_flags,
+        width,
+        height,
+        pitch_or_linear_size,
+        ..
+    } = *header;
+    let level_width = (width >> level).max(1);
+    let level_height = (height >> level).max(1);
+    let pixel_count_u64 = u64::from(level_width)
+        .checked_mul(u64::from(level_height))
+        .ok_or(DdsError::DimensionsOverflow)?;
+    let decoded_bytes_u64 = pixel_count_u64
+        .checked_mul(4)
+        .ok_or(DdsError::DimensionsOverflow)?;
+    if pixel_count_u64 > MAX_DDS_PIXELS as u64 || decoded_bytes_u64 > MAX_DDS_DECODED_BYTES as u64 {
+        return Err(DdsError::TooLarge {
+            width: level_width,
+            height: level_height,
+            max_pixels: MAX_DDS_PIXELS,
+        });
+    }
+    let pixel_count = usize::try_from(pixel_count_u64).map_err(|_| DdsError::DimensionsOverflow)?;
+
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(pixel_count)
+        .map_err(|_| DdsError::AllocationFailed {
+            requested_bytes: pixel_count * 4,
+        })?;
+    pixels.resize(pixel_count, 0u32);
+
+    let consumed = match header.layout {
+        PixelLayout::Bc1 => decode_bc(
+            level_data,
+            level_width,
+            level_height,
+            8,
+            decode_bc1_block,
+            &mut pixels,
+        )?,
+        PixelLayout::Bc2 => decode_bc(
+            level_data,
+            level_width,
+            level_height,
+            16,
+            decode_bc2_block,
+            &mut pixels,
+        )?,
+        PixelLayout::Bc3 => decode_bc(
+            level_data,
+            level_width,
+            level_height,
+            16,
+            decode_bc3_block,
+            &mut pixels,
+        )?,
+        PixelLayout::Masked {
+            bytes_per_pixel,
+            masks,
+        } => {
+            // `dwPitchOrLinearSize` описывает шаг строки уровня 0; каждый следующий уровень всегда берёт СВОЙ естественный (плотный) размер строки (`decode_masked`).
+            let declared_pitch =
+                (level == 0 && header_flags & DDSD_PITCH != 0).then_some(pitch_or_linear_size);
+            decode_masked(
+                level_data,
+                level_width,
+                level_height,
+                bytes_per_pixel,
+                masks,
+                declared_pitch,
+                &mut pixels,
+            )?
+        }
+    };
+    Ok((
+        Canvas {
+            w: level_width,
+            h: level_height,
+            px: pixels,
+        },
+        consumed,
+    ))
+}
+
+/// Общая реализация: разбирает заголовок один раз, затем декодирует каждый запрошенный mip-уровень в собственной склеенной раскладке файла (уровень 0 первым, данные каждого следующего сразу за предыдущим — стандартная раскладка DDS, подтверждена точно рассчитанной 10-уровневой цепочкой `pd_met_constr_alpha.dds` в корпусе). `requested_levels` — `1` у [`decode`] или [`MAX_MIP_LEVELS`] у [`decode_mip_chain`]; возвращается `min(requested_levels, собственный dwMipMapCount заголовка, MAX_MIP_LEVELS)`, всегда не меньше 1.
+fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, DdsError> {
+    let header = parse_header(bytes)?;
+    let header_flags = header.header_flags;
     // `DDSD_MIPMAPCOUNT` не выставлен (или объявленный счёт 0) — «цепочки нет»: один уровень, что бы ни лежало в поле, по конвенции спецификации DDS. Зажимается `MAX_MIP_LEVELS` (защита от враждебного заголовка) и `requested_levels` (`decode` нужен 1, `decode_mip_chain` — все).
     let header_mip_count = if header_flags & DDSD_MIPMAPCOUNT != 0 {
         read_u32(bytes, 28)
@@ -255,84 +368,9 @@ fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, Dds
     let mut canvases = Vec::new();
     let mut offset = 0usize;
     for level in 0..levels {
-        // Стандартная mip-пирамида DDS: каждый уровень вдвое сокращает обе стороны (с округлением вниз), минимум 1, до 1x1.
-        let level_width = (width >> level).max(1);
-        let level_height = (height >> level).max(1);
-        let pixel_count_u64 = u64::from(level_width)
-            .checked_mul(u64::from(level_height))
-            .ok_or(DdsError::DimensionsOverflow)?;
-        let decoded_bytes_u64 = pixel_count_u64
-            .checked_mul(4)
-            .ok_or(DdsError::DimensionsOverflow)?;
-        if pixel_count_u64 > MAX_DDS_PIXELS as u64
-            || decoded_bytes_u64 > MAX_DDS_DECODED_BYTES as u64
-        {
-            return Err(DdsError::TooLarge {
-                width: level_width,
-                height: level_height,
-                max_pixels: MAX_DDS_PIXELS,
-            });
-        }
-        let pixel_count =
-            usize::try_from(pixel_count_u64).map_err(|_| DdsError::DimensionsOverflow)?;
-
-        let mut pixels = Vec::new();
-        pixels
-            .try_reserve_exact(pixel_count)
-            .map_err(|_| DdsError::AllocationFailed {
-                requested_bytes: pixel_count * 4,
-            })?;
-        pixels.resize(pixel_count, 0u32);
-
         let level_data = data.get(offset..).ok_or(DdsError::TruncatedBlockData)?;
-        let consumed = match layout {
-            PixelLayout::Bc1 => decode_bc(
-                level_data,
-                level_width,
-                level_height,
-                8,
-                decode_bc1_block,
-                &mut pixels,
-            )?,
-            PixelLayout::Bc2 => decode_bc(
-                level_data,
-                level_width,
-                level_height,
-                16,
-                decode_bc2_block,
-                &mut pixels,
-            )?,
-            PixelLayout::Bc3 => decode_bc(
-                level_data,
-                level_width,
-                level_height,
-                16,
-                decode_bc3_block,
-                &mut pixels,
-            )?,
-            PixelLayout::Masked {
-                bytes_per_pixel,
-                masks,
-            } => {
-                // `dwPitchOrLinearSize` описывает шаг строки уровня 0; каждый следующий уровень всегда берёт СВОЙ естественный (плотный) размер строки (`decode_masked`).
-                let declared_pitch =
-                    (level == 0 && header_flags & DDSD_PITCH != 0).then_some(pitch_or_linear_size);
-                decode_masked(
-                    level_data,
-                    level_width,
-                    level_height,
-                    bytes_per_pixel,
-                    masks,
-                    declared_pitch,
-                    &mut pixels,
-                )?
-            }
-        };
-        canvases.push(Canvas {
-            w: level_width,
-            h: level_height,
-            px: pixels,
-        });
+        let (canvas, consumed) = decode_level(level_data, level, &header)?;
+        canvases.push(canvas);
         offset = offset
             .checked_add(consumed)
             .ok_or(DdsError::DimensionsOverflow)?;

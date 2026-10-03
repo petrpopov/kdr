@@ -33,6 +33,20 @@ impl GpuLevel {
         let limits = frame.device.limits();
         // Покадровое тождество без коллизий и за O(1): неизменяемые снимки `Arc` обязаны быть теми же аллокациями, а bounds — малое точное значение; полная проверка пакетов — при создании.
         validate_target_limits(frame.width, frame.height, &limits)?;
+        self.check_prepared_identity(prepared)?;
+        self.refresh_targets(frame, &limits)?;
+        self.upload_camera(frame, camera);
+        self.upload_draw_uniforms(frame, prepared, camera, clock_seconds);
+        self.upload_blit_uniform(frame, gamma);
+        self.update_world_passes(frame, camera, clock_seconds);
+        self.encode_main_pass(frame, prepared, camera, floors)?;
+        self.encode_present_pass(frame);
+        self.draw_interface(frame);
+        Ok(())
+    }
+
+    /// Покадровое тождество подготовленных данных с теми, по которым создан уровень.
+    fn check_prepared_identity(&self, prepared: &PreparedLevel) -> Result<(), GpuError> {
         if !Arc::ptr_eq(&self.prepared_draws, &prepared.draws)
             || !Arc::ptr_eq(&self.prepared_textures, &prepared.textures)
             || !Arc::ptr_eq(&self.prepared_texture_keys, &prepared.texture_keys)
@@ -50,9 +64,18 @@ impl GpuLevel {
         {
             return Err(GpuError::ResourceMismatch);
         }
+        Ok(())
+    }
+
+    /// Пересборка целей при смене размера и blit-пайплайна при смене формата.
+    fn refresh_targets(
+        &mut self,
+        frame: &GpuFrame<'_>,
+        limits: &wgpu::Limits,
+    ) -> Result<(), GpuError> {
         if self.depth_size != (frame.width, frame.height) {
-            self.depth = create_depth(frame.device, frame.width, frame.height, &limits)?;
-            self.color = create_color_target(frame.device, frame.width, frame.height, &limits)?;
+            self.depth = create_depth(frame.device, frame.width, frame.height, limits)?;
+            self.color = create_color_target(frame.device, frame.width, frame.height, limits)?;
             self.blit_bind_group = create_blit_bind_group(
                 frame.device,
                 &self.color.view,
@@ -74,6 +97,11 @@ impl GpuLevel {
             self.format = frame.format;
             self.stats.pipeline_generation = self.stats.pipeline_generation.saturating_add(1);
         }
+        Ok(())
+    }
+
+    /// Заливка uniform камеры.
+    fn upload_camera(&self, frame: &GpuFrame<'_>, camera: &Camera) {
         let aspect = frame.width as f32 / frame.height as f32;
         frame.queue.write_buffer(
             &self.camera_buffer,
@@ -85,6 +113,16 @@ impl GpuLevel {
                 _padding: [0.0; 3],
             }),
         );
+    }
+
+    /// Покадровая перезапись uniform стадий (небо, анимация, оверрайды матриц).
+    fn upload_draw_uniforms(
+        &mut self,
+        frame: &GpuFrame<'_>,
+        prepared: &PreparedLevel,
+        camera: &Camera,
+        clock_seconds: f32,
+    ) {
         // Покадровая перезапись uniform покрывает ДВЕ причины, по которым `DrawUniform` стадии не
         // остаётся как при `create`: `Floor::Sky` пере-центрируется на камеру (`level/skybox.rs`);
         // стадия с [`PreparedStage::has_per_frame_animation`] (волновой `rgbGen`/`alphaGen` или
@@ -139,6 +177,10 @@ impl GpuLevel {
                 );
             }
         }
+    }
+
+    /// Uniform present-blit.
+    fn upload_blit_uniform(&self, frame: &GpuFrame<'_>, gamma: f32) {
         // Побайтно точное разрешение (решение о пространстве смешивания): `frame.format.is_srgb()` значит, что железо само кодирует при записи, поэтому blit обязан предварительно декодировать (`gamma_to_linear`) всё, что сэмплирует из уже гамма-кодированной промежуточной цели, возвращая точные байты; не-sRGB `frame.format` поправки не требует.
         frame.queue.write_buffer(
             &self.blit_uniform,
@@ -149,6 +191,10 @@ impl GpuLevel {
                 _padding: [0.0; 2],
             }),
         );
+    }
+
+    /// Обновление спрайтовых проходов, населения, теней и сетки перед основным проходом.
+    fn update_world_passes(&mut self, frame: &GpuFrame<'_>, camera: &Camera, clock_seconds: f32) {
         // Оба спрайтовых прохода делают билборд по тем же двум осям камеры — выводятся один раз.
         let camera_right = camera.right();
         let camera_up = camera_right.cross(camera.forward());
@@ -243,110 +289,125 @@ impl GpuLevel {
                 grid.update_contours(frame.device, frame.queue, &strokes);
             }
         }
-        {
-            let mut pass = frame
-                .encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("level main pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.color.view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(CLEAR_COLOR),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &self.depth.view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
+    }
+
+    /// Основной проход мира: корзины, население, спрайтовые слои.
+    fn encode_main_pass(
+        &self,
+        frame: &mut GpuFrame<'_>,
+        prepared: &PreparedLevel,
+        camera: &Camera,
+        floors: FloorVisibility,
+    ) -> Result<(), GpuError> {
+        let mut pass = frame
+            .encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("level main pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.color.view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(CLEAR_COLOR),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth.view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
                     }),
-                    occlusion_query_set: None,
-                    timestamp_writes: None,
-                });
-            pass.set_bind_group(0, &self.camera_bind_group, &[]);
-            // Сначала непрозрачные draw'ы в порядке по материалам, затем прозрачная корзина от дальнего к ближнему по расстоянию от камеры до мирового центроида draw'а (считается каждый кадр: камера движется); обе корзины сперва фильтруются по `floors`. Население рисуется МЕЖДУ корзинами, а не после обеих: это обычная непрозрачная геометрия с записью глубины (текстура и ничего больше, `skin_pass.rs`), стадии прозрачной корзины глубину не пишут, и тело за прозрачной поверхностью (стеклом) обязано быть в буфере глубины до того, как её фрагментный шейдер решает, что просвечивает.
-            //
-            // Цикл ведёт [`SUBMISSION_ORDER`], а не три блока: перенос группы населения после прозрачной — правка одного литерала массива, которую ловит дешёвый тест без GPU (`tests::submission_order_draws_the_population_between_the_opaque_and_transparent_buckets`), а не живой снимок пикселей, которого тесты не гоняли.
-            let (opaque, transparent) = self.draw_order(prepared, camera, floors);
-            for group in SUBMISSION_ORDER {
-                match group {
-                    SubmissionGroup::Opaque => {
-                        for &index in &opaque {
-                            self.draw_one(&mut pass, prepared, index)?;
-                        }
+                    stencil_ops: None,
+                }),
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+        pass.set_bind_group(0, &self.camera_bind_group, &[]);
+        // Сначала непрозрачные draw'ы в порядке по материалам, затем прозрачная корзина от дальнего к ближнему по расстоянию от камеры до мирового центроида draw'а (считается каждый кадр: камера движется); обе корзины сперва фильтруются по `floors`. Население рисуется МЕЖДУ корзинами, а не после обеих: это обычная непрозрачная геометрия с записью глубины (текстура и ничего больше, `skin_pass.rs`), стадии прозрачной корзины глубину не пишут, и тело за прозрачной поверхностью (стеклом) обязано быть в буфере глубины до того, как её фрагментный шейдер решает, что просвечивает.
+        //
+        // Цикл ведёт [`SUBMISSION_ORDER`], а не три блока: перенос группы населения после прозрачной — правка одного литерала массива, которую ловит дешёвый тест без GPU (`tests::submission_order_draws_the_population_between_the_opaque_and_transparent_buckets`), а не живой снимок пикселей, которого тесты не гоняли.
+        let (opaque, transparent) = self.draw_order(prepared, camera, floors);
+        for group in SUBMISSION_ORDER {
+            match group {
+                SubmissionGroup::Opaque => {
+                    for &index in &opaque {
+                        self.draw_one(&mut pass, prepared, index)?;
                     }
-                    SubmissionGroup::Population => {
-                        if let Some(characters) = self.character_pass.as_ref() {
-                            // ≙ `sub_445B70`: тело, внутри которого камера, не рисуется; у оригинала тело функции — `camera mode == 2 && mesh == dword_70E844`. Тем же списком кадр не рисует НЕЗАМЕЧЕННЫХ врагов (туман войны): множество одно на проход тел и теней (`Self::set_unseen_characters`).
-                            characters.draw_with_hidden(
-                                &mut pass,
-                                &self.camera_bind_group,
-                                self.hidden_character,
-                                &self.unseen_characters,
-                            );
-                        }
-                        // Тени сразу после тел, что их отбрасывают, и до прозрачной корзины (`level/shadow_pass.rs`, «Order in the frame»): смешиваемая наземная декаль читает глубину всего непрозрачного (`depth_write: false` — тень сама ничего не закрывает); здесь она остаётся в группе с твёрдой геометрией, а не с декоративными слоями эффектов уровня.
-                        if let Some(shadows) = self.shadow_pass.as_ref() {
-                            shadows.draw(&mut pass, &self.camera_bind_group);
-                        }
-                        // Тактическая гекс-накладка сгруппирована здесь, а не после прозрачной корзины: `sub_585D60` оригинала — полностью отдельный legacy-проход без документированного чередования с прозрачной 3D-геометрией; выбор порта — ещё одна смешиваемая наземная декаль рядом с тенями (тот же контракт глубины: тест без записи; рисуется поверх пола, на котором лежит тень тела, но под стеклом или иной прозрачной поверхностью, сквозь которую иначе просочилась бы).
-                        if let Some(grid) = self.grid_pass.as_ref() {
-                            grid.draw(&mut pass, &self.camera_bind_group);
-                        }
+                }
+                SubmissionGroup::Population => {
+                    if let Some(characters) = self.character_pass.as_ref() {
+                        // ≙ `sub_445B70`: тело, внутри которого камера, не рисуется; у оригинала тело функции — `camera mode == 2 && mesh == dword_70E844`. Тем же списком кадр не рисует НЕЗАМЕЧЕННЫХ врагов (туман войны): множество одно на проход тел и теней (`Self::set_unseen_characters`).
+                        characters.draw_with_hidden(
+                            &mut pass,
+                            &self.camera_bind_group,
+                            self.hidden_character,
+                            &self.unseen_characters,
+                        );
                     }
-                    SubmissionGroup::Transparent => {
-                        for &index in &transparent {
-                            self.draw_one(&mut pass, prepared, index)?;
-                        }
+                    // Тени сразу после тел, что их отбрасывают, и до прозрачной корзины (`level/shadow_pass.rs`, «Order in the frame»): смешиваемая наземная декаль читает глубину всего непрозрачного (`depth_write: false` — тень сама ничего не закрывает); здесь она остаётся в группе с твёрдой геометрией, а не с декоративными слоями эффектов уровня.
+                    if let Some(shadows) = self.shadow_pass.as_ref() {
+                        shadows.draw(&mut pass, &self.camera_bind_group);
+                    }
+                    // Тактическая гекс-накладка сгруппирована здесь, а не после прозрачной корзины: `sub_585D60` оригинала — полностью отдельный legacy-проход без документированного чередования с прозрачной 3D-геометрией; выбор порта — ещё одна смешиваемая наземная декаль рядом с тенями (тот же контракт глубины: тест без записи; рисуется поверх пола, на котором лежит тень тела, но под стеклом или иной прозрачной поверхностью, сквозь которую иначе просочилась бы).
+                    if let Some(grid) = self.grid_pass.as_ref() {
+                        grid.draw(&mut pass, &self.camera_bind_group);
+                    }
+                }
+                SubmissionGroup::Transparent => {
+                    for &index in &transparent {
+                        self.draw_one(&mut pass, prepared, index)?;
                     }
                 }
             }
-            // Ореолы последними: аддитивные, с тестом глубины без записи, обязаны видеть готовый буфер глубины всего твёрдого перед ними; их вершины перестроены выше, до прохода.
-            if let Some(halos) = self.halo_pass.as_ref() {
-                halos.draw(&mut pass, &self.camera_bind_group);
-            }
-            // Частицы после твёрдой геометрии по той же причине и с теми же правилами глубины: смешиваются, с тестом глубины без записи, поэтому то, что перед ними, уже должно быть в буфере; их вершины перестроены выше.
-            if let Some(particles) = self.particle_pass.as_ref() {
-                particles.draw(&mut pass, &self.camera_bind_group);
-            }
-            // Событийные эффекты — последними из мира: смешиваются и глубину не пишут, как всё спрайтовое; вспышка взрыва обязана лечь ПОВЕРХ дыма уровня, а не под ним.
-            if let Some(events) = self.event_particle_pass.as_ref() {
-                events.draw(&mut pass, &self.camera_bind_group);
-            }
         }
-        {
-            // Слот 15 `HiddenMovementScreen` (`sub_474CC0`) открывается `device->Clear(0, 0, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0)` — цвет НОЛЬ поверх мира, который движок только что дорисовал. Это и есть `pending_curtain`: present-blit всё равно делает очистку, но чёрным вместо [`CLEAR_COLOR`] и БЕЗ самого blit — от уровня до интерфейсного прохода ничего не доживает. Так кадр чёрный при любом размере окна (шипнутая подложка 640x480, всё вне неё — очистка), а не чёрный квад в оверлее.
-            let curtain = self.pending_curtain;
-            let mut pass = frame
-                .encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("level present blit"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: frame.color,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(if curtain {
-                                CURTAIN_COLOR
-                            } else {
-                                CLEAR_COLOR
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    occlusion_query_set: None,
-                    timestamp_writes: None,
-                });
-            if !curtain {
-                pass.set_pipeline(&self.blit_pipeline);
-                pass.set_bind_group(0, &self.blit_bind_group, &[]);
-                pass.draw(0..3, 0..1);
-            }
+        // Ореолы последними: аддитивные, с тестом глубины без записи, обязаны видеть готовый буфер глубины всего твёрдого перед ними; их вершины перестроены выше, до прохода.
+        if let Some(halos) = self.halo_pass.as_ref() {
+            halos.draw(&mut pass, &self.camera_bind_group);
         }
+        // Частицы после твёрдой геометрии по той же причине и с теми же правилами глубины: смешиваются, с тестом глубины без записи, поэтому то, что перед ними, уже должно быть в буфере; их вершины перестроены выше.
+        if let Some(particles) = self.particle_pass.as_ref() {
+            particles.draw(&mut pass, &self.camera_bind_group);
+        }
+        // Событийные эффекты — последними из мира: смешиваются и глубину не пишут, как всё спрайтовое; вспышка взрыва обязана лечь ПОВЕРХ дыма уровня, а не под ним.
+        if let Some(events) = self.event_particle_pass.as_ref() {
+            events.draw(&mut pass, &self.camera_bind_group);
+        }
+        Ok(())
+    }
+
+    /// Проход показа: blit цветовой цели (или занавес).
+    fn encode_present_pass(&self, frame: &mut GpuFrame<'_>) {
+        // Слот 15 `HiddenMovementScreen` (`sub_474CC0`) открывается `device->Clear(0, 0, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0)` — цвет НОЛЬ поверх мира, который движок только что дорисовал. Это и есть `pending_curtain`: present-blit всё равно делает очистку, но чёрным вместо [`CLEAR_COLOR`] и БЕЗ самого blit — от уровня до интерфейсного прохода ничего не доживает. Так кадр чёрный при любом размере окна (шипнутая подложка 640x480, всё вне неё — очистка), а не чёрный квад в оверлее.
+        let curtain = self.pending_curtain;
+        let mut pass = frame
+            .encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("level present blit"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: frame.color,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(if curtain {
+                            CURTAIN_COLOR
+                        } else {
+                            CLEAR_COLOR
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+        if !curtain {
+            pass.set_pipeline(&self.blit_pipeline);
+            pass.set_bind_group(0, &self.blit_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// Интерфейс последним, поверх готового кадра.
+    fn draw_interface(&mut self, frame: &mut GpuFrame<'_>) {
         // Интерфейс последним, поверх готового кадра: отдельный проход с `LoadOp::Load`, а не ещё один draw внутри blit-прохода выше — blit ОЧИЩАЕТ вложение, и нарисованное до него стёрлось бы, а оверлею нужно альфа-смешивание с тем, что blit только что записал.
         {
             let ui = self.ui_pass.get_or_insert_with(|| {
@@ -383,7 +444,6 @@ impl GpuLevel {
                 ui.draw(&mut pass);
             }
         }
-        Ok(())
     }
 
     /// Индексы непрозрачных draw'ов в прежнем порядке по материалам и отдельно индексы прозрачной корзины от дальнего к ближнему (после фильтра обеих по `floors`). Два списка, а не один склеенный, чтобы `render` отправлял вызовы населения МЕЖДУ ними. `prepared.draws` индекс-параллелен `self.draws` по проверке тождества `Arc::ptr_eq` выше в `render`.

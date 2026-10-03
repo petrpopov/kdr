@@ -507,47 +507,8 @@ impl ShadowPass {
         });
         // Слой на персонажа, но не ноль: `wgpu` отвергает нулевую текстуру; пустой проход не рисуется (`Self::draw`).
         let layers = ground_positions.len().max(1) as u32;
-        let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("shadow silhouettes"),
-            size: wgpu::Extent3d {
-                width: SILHOUETTE_EDGE,
-                height: SILHOUETTE_EDGE,
-                depth_or_array_layers: layers,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            // Гамма-байты как есть, как у всех текстур рендера; в силуэте только `0x00` или `SILHOUETTE_ALPHA`,
-            // важно, чтобы альфа дошла до смешивания неизменной.
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            // `COPY_SRC` нужен тесту, чтобы считать слой с устройства и доказать, что `Self::upload_layer` кладёт
-            // тексели тела в его слой (`tests/level_shadows.rs`); при рисовании ничего не стоит.
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = gpu_texture.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("shadow silhouettes"),
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        // Адресация `clampmap`, как у [`super::halo_pass::HaloPass`]: силуэт занимает весь слой,
-        // заворачивание подмешало бы противоположный край. ОТСТУПЛЕНИЕ: `Linear` — выбор порта
-        // (сэмплер D3D7 для `ComplexShadow` не восстановлен, в стадии нет директивы фильтра): альфа
-        // силуэта жёсткая (`0x00` или `SILHOUETTE_ALPHA`), линейная выборка на контуре даёт
-        // промежуточные альфы, `alphafunc gt0` (`shadow.wgsl`) пропускает: мягкий край ~1/64
-        // четырёхугольника.
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("shadow sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
+        let (gpu_texture, view) = create_silhouette_texture(device, layers);
+        let sampler = create_silhouette_sampler(device);
         let texture_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow texture"),
             layout: &texture_layout,
@@ -567,51 +528,14 @@ impl ShadowPass {
             bind_group_layouts: &[camera_layout, &texture_layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: "vs_main",
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<ShadowVertex>() as wgpu::BufferAddress,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3,
-                        1 => Float32x2,
-                        2 => Float32x4,
-                        3 => Uint32,
-                    ],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: "fs_main",
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                // У плоской наземной декали нет единой «лицевой» стороны с любого угла свободной камеры (например, снизу от плоскости гексов).
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::LessEqual,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+        let pipeline = create_shadow_pipeline(
+            device,
+            &shader,
+            &pipeline_layout,
+            color_format,
+            depth_format,
+            blend,
+        );
         let capacity = ground_positions.len() * VERTICES_PER_SHADOW;
         let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("shadow vertices"),
@@ -878,6 +802,115 @@ impl ShadowPass {
         pass.set_vertex_buffer(0, self.vertex.slice(..bytes));
         pass.draw(0..live_vertices as u32, 0..1);
     }
+}
+
+/// Массив силуэтов: слой на персонажа.
+fn create_silhouette_texture(
+    device: &wgpu::Device,
+    layers: u32,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("shadow silhouettes"),
+        size: wgpu::Extent3d {
+            width: SILHOUETTE_EDGE,
+            height: SILHOUETTE_EDGE,
+            depth_or_array_layers: layers,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        // Гамма-байты как есть, как у всех текстур рендера; в силуэте только `0x00` или `SILHOUETTE_ALPHA`,
+        // важно, чтобы альфа дошла до смешивания неизменной.
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        // `COPY_SRC` нужен тесту, чтобы считать слой с устройства и доказать, что `Self::upload_layer` кладёт
+        // тексели тела в его слой (`tests/level_shadows.rs`); при рисовании ничего не стоит.
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = gpu_texture.create_view(&wgpu::TextureViewDescriptor {
+        label: Some("shadow silhouettes"),
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    (gpu_texture, view)
+}
+
+/// Сэмплер силуэтов.
+fn create_silhouette_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+    // Адресация `clampmap`, как у [`super::halo_pass::HaloPass`]: силуэт занимает весь слой,
+    // заворачивание подмешало бы противоположный край. ОТСТУПЛЕНИЕ: `Linear` — выбор порта
+    // (сэмплер D3D7 для `ComplexShadow` не восстановлен, в стадии нет директивы фильтра): альфа
+    // силуэта жёсткая (`0x00` или `SILHOUETTE_ALPHA`), линейная выборка на контуре даёт
+    // промежуточные альфы, `alphafunc gt0` (`shadow.wgsl`) пропускает: мягкий край ~1/64
+    // четырёхугольника.
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("shadow sampler"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        address_mode_w: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::FilterMode::Nearest,
+        ..Default::default()
+    })
+}
+
+/// Конвейер теней: смешиваемая декаль, глубина тестируется, но не пишется.
+fn create_shadow_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    pipeline_layout: &wgpu::PipelineLayout,
+    color_format: wgpu::TextureFormat,
+    depth_format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("shadow pipeline"),
+        layout: Some(pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: "vs_main",
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<ShadowVertex>() as wgpu::BufferAddress,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x3,
+                    1 => Float32x2,
+                    2 => Float32x4,
+                    3 => Uint32,
+                ],
+            }],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: "fs_main",
+            targets: &[Some(wgpu::ColorTargetState {
+                format: color_format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            // У плоской наземной декали нет единой «лицевой» стороны с любого угла свободной камеры (например, снизу от плоскости гексов).
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth_format,
+            depth_write_enabled: false,
+            depth_compare: wgpu::CompareFunction::LessEqual,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
 }
 
 /// Байт в слое силуэта: `SILHOUETTE_EDGE`² `RGBA8` (16 КиБ при `shadowquality == 6`), плюс ОДИН такой же

@@ -91,40 +91,58 @@ impl ParticleSystem {
                 *axis *= inverse;
             }
         }
+        let ctx = SpawnCtx {
+            origin,
+            to,
+            density,
+            seed,
+            now,
+            direction,
+        };
+        Self::from_def_emitters(def, ctx)
+            .or_else(|| Self::from_def_spots(def, ctx))
+            .or_else(|| Self::from_def_tracers(def, ctx))
+            .or_else(|| Self::from_def_lights(def, ctx))
+            .or_else(|| Self::from_def_tails_and_decor(def, ctx))
+            .or_else(|| Self::from_def_volumes(def, ctx))
+    }
+
+    /// Эмиттеры частиц: огонь, дым, мухи, кольцо выбора, искры.
+    fn from_def_emitters(def: &EffectDef, ctx: SpawnCtx) -> Option<Self> {
         match def.class.as_str() {
             "FireEffect" => Some(Self::Fire(FireSystem::new(
                 FireParams::from_def(def)?,
-                origin,
-                density,
-                seed,
-                now,
+                ctx.origin,
+                ctx.density,
+                ctx.seed,
+                ctx.now,
             ))),
             "SmokeEffect" | "HeavySmokeEffect" => Some(Self::Smoke(SmokeSystem::new(
                 SmokeParams::from_def(def)?,
-                origin,
-                density,
-                seed,
-                now,
+                ctx.origin,
+                ctx.density,
+                ctx.seed,
+                ctx.now,
             ))),
             "FlyEffect" => Some(Self::Fly(FlySystem::new(
                 FlyParams::from_def(def)?,
-                origin,
-                density,
-                seed,
-                now,
+                ctx.origin,
+                ctx.density,
+                ctx.seed,
+                ctx.now,
             ))),
             // Плотность это НЕ масштабирует. Все остальные классы умножают `MaxPartNum` на глобал качества эффектов; кольцо выбора называет точное `PartNum` и является маркером интерфейса, а не декорацией, поэтому низкое качество не должно его прореживать.
             "SelectionEffect" => Some(Self::Selection(SelectionSystem::new(
                 SelectionParams::from_def(def)?,
-                origin,
+                ctx.origin,
             ))),
             // id 4 (SparkleEffect) и 3 (BombSparkles): точное `PartNum` из колонки 7.
             "SparkleEffect" | "BombSparkles" => Some(Self::Sparkle(SparkleSystem::new(
                 SparkleParams::from_def(def, SparkleCount::Fixed(def.param(6).unwrap_or(1.0)))?,
-                origin,
-                density,
-                seed,
-                now,
+                ctx.origin,
+                ctx.density,
+                ctx.seed,
+                ctx.now,
             ))),
             // id 2 (GrenadeEffect): `density*8 + 1` частиц (`sub_4D8240`), z+0.2 делает фабрика.
             "GrenadeEffect" => Some(Self::Sparkle(SparkleSystem::new(
@@ -135,10 +153,10 @@ impl ParticleSystem {
                         base: 1.0,
                     },
                 )?,
-                origin,
-                density,
-                seed,
-                now,
+                ctx.origin,
+                ctx.density,
+                ctx.seed,
+                ctx.now,
             ))),
             // id 12 (ExplosionSmokeEffect): `density*4 + 1` частиц (`sub_4D7D00`), z+0.8 делает фабрика.
             "ExplosionSmokeEffect" => Some(Self::Sparkle(SparkleSystem::new(
@@ -149,28 +167,35 @@ impl ParticleSystem {
                         base: 1.0,
                     },
                 )?,
-                origin,
-                density,
-                seed,
-                now,
+                ctx.origin,
+                ctx.density,
+                ctx.seed,
+                ctx.now,
             ))),
+            _ => None,
+        }
+    }
+
+    /// Кольцо дыма, пятна и вспышка.
+    fn from_def_spots(def: &EffectDef, ctx: SpawnCtx) -> Option<Self> {
+        match def.class.as_str() {
             // id 13: `SizeBegin SizeRange LifeTime`, 4 частицы.
             "ExplosionSmokeRing" => Some(Self::SmokeRing(ExplosionSmokeRingSystem::new(
                 def.param(0)?,
                 def.param(1)?,
                 def.param(2)?,
-                origin,
+                ctx.origin,
             ))),
             // id 6 и 42: `StartSize SizeVel LifeTime`, один ctor у `WaveSpot2`.
             "WaveSpot" | "WaveSpot2" => Some(Self::WaveSpot(WaveSpotSystem::new(
                 def.param(0)?,
                 def.param(1)?,
                 def.param(2)?,
-                origin,
+                ctx.origin,
             ))),
             // id 18 и 19: один ctor `sub_4DF850` на оба пресета.
             "OneUpsizingSpot" | "TwoUpsizingSpot" => {
-                let mut frame_rng = Rng::new(seed ^ 0x5EED_0003);
+                let mut frame_rng = Rng::new(ctx.seed ^ 0x5EED_0003);
                 let uv = atlas_quadrant(&mut frame_rng);
                 Some(Self::UpsizingSpot(UpsizingSpotSystem::new(
                     def.param(0)?,
@@ -178,7 +203,7 @@ impl ParticleSystem {
                     def.param(2)?,
                     def.param(4)?,
                     def.param(5)?,
-                    origin,
+                    ctx.origin,
                     uv,
                 )))
             }
@@ -188,18 +213,25 @@ impl ParticleSystem {
                 def.param(1)?,
                 def.param(2)?,
                 def.param(3)?,
-                origin,
+                ctx.origin,
                 def.class == "MultiTexFlashEffect",
             ))),
+            _ => None,
+        }
+    }
+
+    /// Направленные искры, фонтан, кровавый след, линия, хвост пули.
+    fn from_def_tracers(def: &EffectDef, ctx: SpawnCtx) -> Option<Self> {
+        match def.class.as_str() {
             // id 20: направление — нормализованная разность точек, считает менеджер ([ДИЗ] `sub_49CE60` case 20).
             "DirectSparkles" => Some(Self::DirectSparkles(DirectSparklesSystem::new(
-                direction,
+                ctx.direction,
                 def.param(0).unwrap_or(1.0).max(1.0) as u32,
                 def.param(1).unwrap_or(1.0).max(0.0) as u32,
                 vector_param(def, 2)?,
-                origin,
-                seed,
-                now,
+                ctx.origin,
+                ctx.seed,
+                ctx.now,
             ))),
             // id 26: фонтан, двухточечный ctor `sub_4EB700`. Индексы — ЯЧЕЕЧНЫЕ (вектор занимает одну ячейку таблицы): 0 PartNum, 1 StartSize, 2 SlowSizeVel, 3 FastSizeVel, 4 SlowVel, 5 FastVel, 6 Accel, 7 LifeTime.
             "ShootSmokeEffect" => Some(Self::ShootSmoke(ShootSmokeSystem::new(
@@ -211,10 +243,10 @@ impl ParticleSystem {
                 vector_param(def, 5)?,
                 vector_param(def, 6)?,
                 def.param(7)?,
-                origin,
-                to,
-                seed,
-                now,
+                ctx.origin,
+                ctx.to,
+                ctx.seed,
+                ctx.now,
             ))),
             // id 43: кровавый след. `direction` не читается: у оригинала источники привязаны к костям тела, у порта один источник в точке спавна (см. тип).
             "MeatEffect" => Some(Self::Meat(MeatSystem::new(
@@ -222,7 +254,7 @@ impl ParticleSystem {
                 def.param(1)?,
                 def.param(2)?,
                 def.param(3)?,
-                origin,
+                ctx.origin,
             ))),
             // id 1: трассер между двумя точками — ctor получает ОБЕ (семантика `sub_49BF30`). birth = now: у оригинала штрих стартует первым апдейтом после спавна (`sub_4DEB20` пишет время в +84); здесь спавн и есть этот момент.
             "LineEffect" => Some(Self::Line(LineSystem::new(
@@ -230,9 +262,9 @@ impl ParticleSystem {
                 def.param(1)?,
                 def.param(2)?,
                 def.param(3)?,
-                origin,
-                to,
-                now,
+                ctx.origin,
+                ctx.to,
+                ctx.now,
             ))),
             // id 9: хвост пули — двухточечный ctor `sub_4E4A10`. `now` и `density` не читаются: старт — первый тик (слот 10), счёт затяжек — `Frequency·полёт` без множителя качества.
             "TailEffect" => Some(Self::Tail(TailSystem::new(
@@ -241,16 +273,23 @@ impl ParticleSystem {
                 def.param(2)?,
                 def.param(3)?,
                 def.param(4)?,
-                origin,
-                to,
-                seed,
+                ctx.origin,
+                ctx.to,
+                ctx.seed,
             ))),
+            _ => None,
+        }
+    }
+
+    /// Свет-пятна, динамический свет, вращающееся пятно, искры, модельные трассеры.
+    fn from_def_lights(def: &EffectDef, ctx: SpawnCtx) -> Option<Self> {
+        match def.class.as_str() {
             // id 7: свет-пятно — двухточечный ctor `sub_4DF5B0` (базовый SpotEffect, vftable перезаписывает фабрика case 7). Колонки: `Size VelFactor`; `now`, `density` и `seed` не читаются — класс без частиц и без случайности, кадр пятна детерминирован счётчиком тиков.
             "ShineSpotEffect" => Some(Self::ShineSpot(ShineSpotSystem::new(
                 def.param(0)?,
                 def.param(1)?,
-                origin,
-                to,
+                ctx.origin,
+                ctx.to,
             ))),
             // id 25: динамический свет — двухточечный ctor `sub_4EA3F0`; парсер case 25 пакует колонки `Radius R G B VelFactor` (цвет с верхним клампом 255).
             "LineDLightEffect" => Some(Self::LineDLight(LineDLightSystem::new(
@@ -259,8 +298,8 @@ impl ParticleSystem {
                 def.param(2)?,
                 def.param(3)?,
                 def.param(4)?,
-                origin,
-                to,
+                ctx.origin,
+                ctx.to,
             ))),
             // id 11: вращающееся пятно — ctor `sub_4DF240`; парсер case 11: `SizeFirst SizeLast SequenceNumber Radiuses_start&end VelFactor AngVel SequenceSize Delta Disp` (радиусы — пара из одной ячейки, Disp — байт; слот 10 жеребит множители кольца семенем системы).
             "RotateSpotEffect" => {
@@ -280,9 +319,9 @@ impl ParticleSystem {
                     def.param(6)? as usize,
                     def.param(7)?,
                     def.param(8).map(|v| v != 0.0).unwrap_or(false),
-                    origin,
-                    to,
-                    seed,
+                    ctx.origin,
+                    ctx.to,
+                    ctx.seed,
                 )))
             }
             // id 8: искры — ctor `sub_4E33D0`; колонки `Size VelFactor LifeTime`; счёт `(int)(30·density + 5)`.
@@ -290,10 +329,10 @@ impl ParticleSystem {
                 def.param(0)?,
                 def.param(1)?,
                 def.param(2)?,
-                origin,
-                to,
-                density,
-                seed,
+                ctx.origin,
+                ctx.to,
+                ctx.density,
+                ctx.seed,
             ))),
             // id 38/39: модель-трассер — колонки материала несут skel/skin (`item.skel` / `what_is.skin`), параметры — `VelFactor` (+ `Gravitation` у параболы). Меш — [ВЫВ] (см. доку класса), семантика полная.
             "TracerLineModel" => Some(Self::ModelTracer(ModelTracerSystem::new(
@@ -301,17 +340,24 @@ impl ParticleSystem {
                 &def.sound,
                 def.param(0)?,
                 0.0,
-                origin,
-                to,
+                ctx.origin,
+                ctx.to,
             ))),
             "TracerParabolaModel" => Some(Self::ModelTracer(ModelTracerSystem::new(
                 &def.material,
                 &def.sound,
                 def.param(0)?,
                 def.param(1).unwrap_or(0.0),
-                origin,
-                to,
+                ctx.origin,
+                ctx.to,
             ))),
+            _ => None,
+        }
+    }
+
+    /// Хвосты гранаты, блик, пятно декора.
+    fn from_def_tails_and_decor(def: &EffectDef, ctx: SpawnCtx) -> Option<Self> {
+        match def.class.as_str() {
             // id 10: хвост гранаты — колонки `SizeBegin SizeEnd VelFactor Gravitation LifeTime Frequency` (парсер case 10: case 9 + Gravitation); баллистическая дуга приходит в to.z к прилёту.
             "TailParabolaEffect" => Some(Self::Tail(TailSystem::new_parabola(
                 def.param(0)?,
@@ -320,9 +366,9 @@ impl ParticleSystem {
                 def.param(3)?,
                 def.param(4)?,
                 def.param(5)?,
-                origin,
-                to,
-                seed,
+                ctx.origin,
+                ctx.to,
+                ctx.seed,
             ))),
             // id 28: круговой хвост — колонки ТЕ ЖЕ пять (парсер case 28 ≙ case 9), ctor `sub_4E4A10` общий; фабрики пишут vtable `0x689BD0` — рисуется дисками.
             "TailCircleEffect" => Some(Self::Tail(TailSystem::new_circle(
@@ -331,16 +377,16 @@ impl ParticleSystem {
                 def.param(2)?,
                 def.param(3)?,
                 def.param(4)?,
-                origin,
-                to,
-                seed,
+                ctx.origin,
+                ctx.to,
+                ctx.seed,
             ))),
             // id 17: блик — ctor `sub_4E7180`; колонки `Size Distance VelFactor` (Distance экранного зеркала в мировую модель не входит — [ВЫВ]).
             "LensFlareEffect" => Some(Self::LensFlare(LensFlareSystem::new(
                 def.param(0)?,
                 def.param(2)?,
-                origin,
-                to,
+                ctx.origin,
+                ctx.to,
             ))),
             // id 33: пятно декора — ctor `sub_4DEEA0`; колонки `Size Number Radiuses AngVel Velocity LifeTime` (радиусы — пара одной ячейки, Velocity — вектор одной ячейки; полёта нет, точка дрейфует колонкой).
             "RotateSpotEffect2" => {
@@ -357,9 +403,16 @@ impl ParticleSystem {
                     def.param(3)?,
                     vector_param(def, 4)?,
                     def.param(5)?,
-                    origin,
+                    ctx.origin,
                 )))
             }
+            _ => None,
+        }
+    }
+
+    /// Щит, шары линии, цилиндр, молния, луч, направленный взрыв, декаль.
+    fn from_def_volumes(def: &EffectDef, ctx: SpawnCtx) -> Option<Self> {
+        match def.class.as_str() {
             // id 40: щит-вспышка — ctor `sub_4ED8A0`; колонки `PointsNum CirclesNum DX ParabolaFactor LifeTime`; ось купола — вторая точка фабрики (GROUND/DESTRUCT передают пару).
             "ShieldEffect" => Some(Self::Shield(ShieldSystem::new(
                 def.param(0).unwrap_or(1.0).max(1.0) as usize,
@@ -367,8 +420,8 @@ impl ParticleSystem {
                 def.param(2)?,
                 def.param(3)?,
                 def.param(4)?,
-                origin,
-                to,
+                ctx.origin,
+                ctx.to,
             ))),
             // id 27: шары линии — ctor `sub_4E3060`; колонки `Length Width PartLifeTime VelFactor`; счёт `(int)(density·40 + 4)`.
             "LineBallEffect" => Some(Self::LineBall(LineBallSystem::new(
@@ -376,10 +429,10 @@ impl ParticleSystem {
                 def.param(1)?,
                 def.param(2)?,
                 def.param(3)?,
-                origin,
-                to,
-                density,
-                seed,
+                ctx.origin,
+                ctx.to,
+                ctx.density,
+                ctx.seed,
             ))),
             // id 44: летающий цилиндр — ctor `sub_4D2A50`; колонки `Radius Height MaxPartNum TailPartNum PartSize VelH VelAlpha PartDeltat Color`; счёт `(int)(density·MaxPartNum + 5)`.
             "FlyCylinderEffect" => Some(Self::FlyCylinder(FlyCylinderSystem::new(
@@ -392,9 +445,9 @@ impl ParticleSystem {
                 def.param(6)?,
                 def.param(7)?,
                 vector_param(def, 8)?,
-                origin,
-                density,
-                seed,
+                ctx.origin,
+                ctx.density,
+                ctx.seed,
             ))),
             // id 37: молния — ctor `sub_4DC780`; колонки `BranchNum SegmentLength Width LifeTime`; счёт сегментов (int)(dist/SegmentLength).
             "LightningEffect" => Some(Self::Lightning(LightningSystem::new(
@@ -402,17 +455,17 @@ impl ParticleSystem {
                 def.param(1)?,
                 def.param(2)?,
                 def.param(3)?,
-                origin,
-                to,
-                seed,
+                ctx.origin,
+                ctx.to,
+                ctx.seed,
             ))),
             // id 36: плазменный луч — ctor `sub_4DCEE0`; колонки `WidthSource WidthTarget LifeTime`.
             "PlasmaBeamEffect" => Some(Self::PlasmaBeam(PlasmaBeamSystem::new(
                 def.param(0)?,
                 def.param(1)?,
                 def.param(2)?,
-                origin,
-                to,
+                ctx.origin,
+                ctx.to,
             ))),
             // id 35: направленный взрыв — фабрика GROUND case 0x23 передаёт dir = normalize(цель − точка); колонки `PartNum Size SizeRnd VelDisp VelFactor Accel LifeTime` (векторы — ячейками).
             "DirectExplosion" => Some(Self::DirectExplosion(DirectExplosionSystem::new(
@@ -423,9 +476,9 @@ impl ParticleSystem {
                 def.param(4)?,
                 vector_param(def, 5)?,
                 def.param(6)?,
-                origin,
-                direction,
-                seed,
+                ctx.origin,
+                ctx.direction,
+                ctx.seed,
             ))),
             // id 31: декаль. kind — СТРОКА-параметр `params[1]`, цвет — вектор `params[2]`, жизнь — `params[3]` (опциональна).
             "MarkEffect" => {
@@ -447,10 +500,21 @@ impl ParticleSystem {
                     kind,
                     color,
                     def.param(3),
-                    origin,
+                    ctx.origin,
                 )))
             }
             _ => None,
         }
     }
+}
+
+/// Общие входы построения системы по определению.
+#[derive(Clone, Copy)]
+struct SpawnCtx {
+    origin: [f32; 3],
+    to: [f32; 3],
+    density: f32,
+    seed: u32,
+    now: f32,
+    direction: [f32; 3],
 }
