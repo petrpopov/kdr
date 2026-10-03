@@ -3,10 +3,10 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Слово чекбоксов, на котором идёт этот уровень ([`Self::hidden_movement_checkboxes`]): половина [`Self::refresh_live_settings`] из реестра. Читаемо, чтобы тест проводки доказал: изменение в окне опций дошло до уровня, а не только до файла.
+    /// Слово чекбоксов, на котором идёт этот уровень ([`TurnState::hidden_movement_checkboxes`]): половина [`Self::refresh_live_settings`] из реестра. Читаемо, чтобы тест проводки доказал: изменение в окне опций дошло до уровня, а не только до файла.
     #[must_use]
     pub fn hidden_movement_word(&self) -> u32 {
-        self.hidden_movement_checkboxes
+        self.turn.hidden_movement_checkboxes
     }
 
     /// Что видит матчер скрытого движения, глядя на это тело. Классификация идёт по СТОРОНЕ СЛОВА записи (`sub_516670` = `byte [entity+8]`), а не по строке расстановки: носитель, принявший сторону севшего бойца словом (`sub_515A30`/`sub_518F80`), для камеры «свой». Сторона 8 делится по КЛАССУ тела: техника → бит `civilian_vehicles` (`0x4000`), живые → `civilian_humans_traders` (`0x10000`); ветка `+0x1C` в `sub_5284D0` — vtable-маркер «я техника», экипаж там не читается. Сторона 1 («ничья», скриптовый трамвай до посадки) — нейтралы; сторона 2 закреплена за классом врага (оригинал берёт её из AI-групп `sub_576130`, порт пинит k=1).
@@ -42,7 +42,7 @@ impl GameScene {
     /// Можно ли СМОТРЕТЬ ход этого тела или он идёт за кадром.
     #[must_use]
     pub(in crate::level::scene) fn shows_move_of(&self, body: usize) -> bool {
-        self.camera_mask.shows(
+        self.turn.camera_mask.shows(
             hidden_movement::Slot::Move,
             self.hidden_movement_candidate(body),
         )
@@ -88,7 +88,7 @@ impl GameScene {
         if shooter_always_shown {
             return Some(shooter);
         }
-        if self.camera_mask.0 & hidden_movement::SHOT_GATE == 0 {
+        if self.turn.camera_mask.0 & hidden_movement::SHOT_GATE == 0 {
             return None;
         }
         let watched = watched?;
@@ -99,7 +99,8 @@ impl GameScene {
         if !same_team {
             return Some(watched);
         }
-        self.camera_mask
+        self.turn
+            .camera_mask
             .matches_shoot(self.hidden_movement_candidate(shooter))
             .then_some(watched)
     }

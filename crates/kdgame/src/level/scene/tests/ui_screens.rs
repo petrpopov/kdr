@@ -527,11 +527,11 @@ fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends
         busy,
         "у h_house сразу после загрузки играет вступительная сцена"
     );
-    scene.autoturn = true;
-    let frozen = scene.turn_counter;
+    scene.turn.autoturn = true;
+    let frozen = scene.turn.counter;
     idle_ticks(&mut scene, &mut ctx);
     assert_eq!(
-        scene.turn_counter, frozen,
+        scene.turn.counter, frozen,
         "непустая очередь актов обязана держать кольцо ходов (sub_510260)"
     );
 
@@ -551,10 +551,10 @@ fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends
         crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty()).unwrap_or(true),
         "вступительная сцена h_house не доиграла за 4000 кадров -- замер уехал"
     );
-    let released = scene.turn_counter;
+    let released = scene.turn.counter;
     idle_ticks(&mut scene, &mut ctx);
     assert!(
-        scene.turn_counter > released,
+        scene.turn.counter > released,
         "после опустошения очереди кольцо ходов обязано тикать снова"
     );
 }

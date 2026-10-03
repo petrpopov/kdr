@@ -139,16 +139,16 @@ fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.input.frame_size = (800, 600);
-    let before = scene.turn_counter;
+    let before = scene.turn.counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert!(scene.questions.exit.is_none(), "nothing to ask about");
     for _ in 0..8 {
         scene.pump_turn_ring();
     }
     assert!(
-        scene.turn_counter > before,
+        scene.turn.counter > before,
         "off a crossing point `Enter` must still end the turn ({before} -> {})",
-        scene.turn_counter
+        scene.turn.counter
     );
 }
 
@@ -853,15 +853,15 @@ fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
     );
 
     // Ввод в уровень мёртв: Enter (сдача хода) до мира не доходит — под модальным экраном менеджер ввода уровня не тикается.
-    scene.autoturn = true;
-    let frozen_turns = scene.turn_counter;
+    scene.turn.autoturn = true;
+    let frozen_turns = scene.turn.counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     for _ in 0..4 {
         assert!(matches!(scene.tick(frame, &mut ctx), SceneCmd::Redraw));
     }
     assert_eq!(scene.clock_seconds, 0.0, "часы под флагом стоят");
     assert_eq!(
-        scene.turn_counter, frozen_turns,
+        scene.turn.counter, frozen_turns,
         "кольцо ходов под флагом стоит"
     );
 }
@@ -896,13 +896,13 @@ fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
     );
 
     // Уровень замер: ни часы, ни кольцо.
-    scene.autoturn = true;
-    let frozen_turns = scene.turn_counter;
+    scene.turn.autoturn = true;
+    let frozen_turns = scene.turn.counter;
     for _ in 0..4 {
         scene.tick(frame, &mut ctx);
     }
     assert_eq!(scene.clock_seconds, 0.0);
-    assert_eq!(scene.turn_counter, frozen_turns);
+    assert_eq!(scene.turn.counter, frozen_turns);
 
     // Ввод мёртв по-настоящему: `M` не открывает меню, `Esc` не уводит с уровня.
     scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);

@@ -6,7 +6,7 @@ impl GameScene {
     /// `a2 != nullptr` в `0x569F5D`: то ли место игрока, которому кольцо ходов (`sub_557150`) сейчас отдаёт свой out-параметр `done`? Вынесено из [`Self::player_input_locked`], чтобы тест мог назвать две половины раздельно, а вопрос «могу ли я действовать вообще» имел один ответ на всю сцену.
     #[must_use]
     pub fn player_side_has_the_turn(&self) -> bool {
-        self.turn_ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE)
+        self.turn.ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE)
     }
 
     /// Клик тактического курсора (`MouseButton` в `Self::on_event`): разрешает [`crate::logic::cursor_manager::choose_cursor_manager`] над [`Self::cursor_target`] и [`Self::selected`] — той же цепочкой, что у `sub_56ED30` оригинала, — и диспетчеризует. [`CursorManager::Select`]/[`CursorManager::Use`] выбирают тело под курсором ([`Self::try_select`]); [`CursorManager::Move`] начинает ходьбу ([`Self::start_move_to_cursor`]); [`CursorManager::Attack`] — явный `TODO` (бой — более поздняя веха).
@@ -78,7 +78,7 @@ impl GameScene {
                     .as_ref()
                     .is_some_and(|exp| exp.free_points > 0),
                 // ≙ бит 3: тело в панике — `PanicPlayer` держит его ровно на время назначенного состояния (Normal поведением не обладает и не назначается).
-                in_panic: self.panic_player.assigned() == Some(index),
+                in_panic: self.turn.panic_player.assigned() == Some(index),
                 // ≙ бит 1: тело сейчас идёт — своя активность движения сцены.
                 in_movement: self
                     .active_movements

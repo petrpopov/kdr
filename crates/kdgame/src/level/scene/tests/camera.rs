@@ -447,7 +447,7 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
     // Собственный ход игрока ставит ПУСТУЮ маску: сквозь неё не показывается ничего.
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
     assert_eq!(
-        scene.camera_mask,
+        scene.turn.camera_mask,
         hidden_movement::CameraMask::for_player_turn()
     );
     assert!(!scene.shows_move_of(enemy));
@@ -456,18 +456,18 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
     scene.debug_end_turn();
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
     assert_eq!(
-        scene.camera_mask,
+        scene.turn.camera_mask,
         hidden_movement::CameraMask::for_computer_turn(0x3FF00),
         "the shipped registry defaults light every checkbox"
     );
     assert!(scene.shows_move_of(enemy));
 
     // Сброс слова — то, что делают чекбоксы экрана настроек; тогда не показывается ничего, потому что один `BASE_MASK` не несёт ни бита категории.
-    scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(0);
+    scene.turn.camera_mask = hidden_movement::CameraMask::for_computer_turn(0);
     assert!(!scene.shows_move_of(enemy));
 
     // Одних битов ХОДА достаточно: сопоставитель бит выстрела не читает никогда.
-    scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
+    scene.turn.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
     assert!(scene.shows_move_of(enemy));
 }
 
@@ -601,14 +601,14 @@ fn a_carrier_is_camera_classified_by_its_word_side() {
     let jeep = the_jeep(&scene);
 
     // До посадки: слово «ничей» (1) — нейтральный класс.
-    scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(
+    scene.turn.camera_mask = hidden_movement::CameraMask::for_computer_turn(
         hidden_movement::NEUTRAL_MOVE | hidden_movement::CIVILIAN_VEHICLE_MOVE,
     );
     assert!(
         scene.shows_move_of(jeep),
         "пустая машина стороны 1 показывается по чекбоксу нейтралов"
     );
-    scene.camera_mask =
+    scene.turn.camera_mask =
         hidden_movement::CameraMask::for_computer_turn(hidden_movement::CIVILIAN_VEHICLE_MOVE);
     assert!(
         !scene.shows_move_of(jeep),
@@ -619,13 +619,13 @@ fn a_carrier_is_camera_classified_by_its_word_side() {
     let beside = a_free_cell_beside(&scene, jeep, 0);
     let moru = a_player_mechanic(&mut scene, beside);
     assert!(scene.debug_board_carrier(jeep, moru));
-    scene.camera_mask =
+    scene.turn.camera_mask =
         hidden_movement::CameraMask::for_computer_turn(hidden_movement::FRIEND_MOVE);
     assert!(
         scene.shows_move_of(jeep),
         "носитель со стороной отряда показывается по чекбоксу «свои»"
     );
-    scene.camera_mask =
+    scene.turn.camera_mask =
         hidden_movement::CameraMask::for_computer_turn(hidden_movement::CIVILIAN_VEHICLE_MOVE);
     assert!(
         !scene.shows_move_of(jeep),

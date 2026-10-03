@@ -65,7 +65,7 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn activity_in_flight(&self) -> bool {
         !self.active_movements.is_empty()
-            || self.active_rotation.is_some()
+            || self.turn.active_rotation.is_some()
             || self.active_shot.is_some()
     }
 
@@ -76,7 +76,12 @@ impl GameScene {
         self.active_movements
             .first()
             .map(|active| active.index)
-            .or_else(|| self.active_rotation.as_ref().map(|active| active.index))
+            .or_else(|| {
+                self.turn
+                    .active_rotation
+                    .as_ref()
+                    .map(|active| active.index)
+            })
             .or_else(|| self.active_shot.as_ref().map(|shot| shot.activity.shooter))
     }
 
@@ -87,6 +92,7 @@ impl GameScene {
             .iter()
             .any(|active| active.index == body)
             || self
+                .turn
                 .active_rotation
                 .as_ref()
                 .is_some_and(|active| active.index == body)

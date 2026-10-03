@@ -25,7 +25,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
         Some(turn::Side::Player),
         "the player must be up"
     );
-    let before = scene.turn_counter;
+    let before = scene.turn.counter;
 
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -46,7 +46,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
         scene.pump_turn_ring();
     }
     assert_eq!(
-        scene.turn_counter, before,
+        scene.turn.counter, before,
         "the exit REPLACES the turn pass (`sub_569F30` writes state 2 over the 4)"
     );
 }
@@ -214,7 +214,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
     scene.input.frame_size = (800, 600);
 
     // 1. «нет»
-    let before = scene.turn_counter;
+    let before = scene.turn.counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert!(scene.questions.exit.is_some());
     let command = click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
@@ -225,7 +225,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
         scene.pump_turn_ring();
     }
     assert!(
-        scene.turn_counter > before,
+        scene.turn.counter > before,
         "«нет» still ends the turn -- `this[6] = 4` was written BEFORE the question"
     );
 
@@ -256,7 +256,7 @@ fn the_level_transition_question_answers_to_y_and_n() {
     scene.input.frame_size = (800, 600);
 
     // 1. «нет» с клавиатуры: карта та же, ход передан (`this[6] = 4` уже записано).
-    let before = scene.turn_counter;
+    let before = scene.turn.counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert!(scene.questions.exit.is_some());
     // Сторож против «добавил удобство от себя»: в теле `sub_477370` ровно ДВА `cmp byte ptr` по массиву клавиатуры, поэтому ни `Enter` (клавиша, поднявшая вопрос), ни `Esc`, ни `Space` не отвечают — модальный вопрос их проглатывает.
@@ -285,7 +285,7 @@ fn the_level_transition_question_answers_to_y_and_n() {
         scene.pump_turn_ring();
     }
     assert!(
-        scene.turn_counter > before,
+        scene.turn.counter > before,
         "«нет» с клавиатуры обязано вести себя как «нет» мышью: ход передан"
     );
 
@@ -671,7 +671,7 @@ fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
 
     assert!(scene.queue_rotation(body, std::f32::consts::PI, activity::MASK_ROTATE_AIM));
 
-    let rotation = scene.active_rotation.as_ref().expect("queued");
+    let rotation = scene.turn.active_rotation.as_ref().expect("queued");
     assert!(rotation.billing_enabled, "MASK_ROTATE_AIM carries bit 0");
     assert_eq!(
         rotation.mp_reserve,

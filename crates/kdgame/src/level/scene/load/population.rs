@@ -78,7 +78,7 @@ pub(in crate::level::scene) const SEED_DRAW_RANGE: u32 = 1_000_000_000;
 
 /// Все MOVE-галочки маски скрытого движения включены: для [`GameScene::debug_set_hidden_movement`], чтобы СМОТРЕТЬ ход ИИ, а не получать его мгновенно.
 #[allow(dead_code)]
-/// Выбор дефолта — [`GameScene::hidden_movement_checkboxes`]. SHOOT-биты намеренно отсутствуют: сопоставитель их не читает (`crate::logic::hidden_movement`, это дефект поставки, а не пропуск).
+/// Выбор дефолта — [`TurnState::hidden_movement_checkboxes`]. SHOOT-биты намеренно отсутствуют: сопоставитель их не читает (`crate::logic::hidden_movement`, это дефект поставки, а не пропуск).
 pub(in crate::level::scene) const ALL_MOVES_SHOWN: u32 = hidden_movement::ENEMY_MOVE
     | hidden_movement::FRIEND_MOVE
     | hidden_movement::NEUTRAL_MOVE

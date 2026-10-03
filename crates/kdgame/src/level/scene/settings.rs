@@ -52,7 +52,7 @@ impl GameScene {
             self.gamma = live.gamma;
         }
         if live.checkboxes != self.live_settings.checkboxes {
-            self.hidden_movement_checkboxes = live.checkboxes;
+            self.turn.hidden_movement_checkboxes = live.checkboxes;
         }
         if live.marks_path != self.live_settings.marks_path {
             self.overlay.marks_path = live.marks_path;

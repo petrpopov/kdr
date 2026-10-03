@@ -849,8 +849,20 @@ impl GameScene {
             entities,
             // Реестр при сцене, в держатель не сдавался ([`super::entities`]).
             entities_lent_out: false,
-            // До первого хода игрока обходить нечего — пятёрка на конце.
-            player_turn_walk: registry::Cursor::end(),
+            turn: TurnState {
+                // До первого хода игрока обходить нечего — пятёрка на конце.
+                player_walk: registry::Cursor::end(),
+                active_rotation: None,
+                sweep_origin: BTreeMap::new(),
+                counter: 0,
+                autoturn: false,
+                ring: Self::seat_registered_sides(),
+                panic_player: panic::PanicPlayer::new(),
+                // Первым кольцо паркуется на ходе игрока, его маска пуста.
+                camera_mask: hidden_movement::CameraMask::for_player_turn(),
+                hidden_movement_checkboxes,
+                last_progress_logged: -1.0,
+            },
             pending_stance_pools: Vec::new(),
             unit_inv,
             // Общего гейта тактических слоёв («сетки хексов») нет — она рисуется ВСЕГДА. [ДИЗ] У оригинала ни клавиши, ни выключателя: все 10 мест записи флагов слоёв (`sub_547BB0`) — вход в уровень (`0x50E61B`, `0x50F5E4`),
@@ -923,7 +935,6 @@ impl GameScene {
             god_bodies: HashSet::new(),
             cheats_path: None,
             active_movements: Vec::new(),
-            active_rotation: None,
             active_shot: None,
             pending_shot_action: None,
             active_throws: Vec::new(),
@@ -933,9 +944,6 @@ impl GameScene {
             debug_last_blast: None,
             scatter_picks: 0,
             debug_last_flight: None,
-            sweep_origin: BTreeMap::new(),
-            turn_counter: 0,
-            autoturn: false,
             just_stopped_movements: Vec::new(),
             walk_sighting_interrupts: BTreeMap::new(),
             move_point_interruptions: BTreeSet::new(),
@@ -954,7 +962,6 @@ impl GameScene {
             enemy_icon_roster: Vec::new(),
             // Список взломанной техники пуст на каждую загрузку: чистит то же событие спавнера 4 (`sub_570D30` → `sub_4646D0`), восстанавливает ТОЛЬКО сейв (`sub_56D630`); на новом уровне роботов «игрока» нет (событие 3 шлёт только смена команды).
             hack_vehicle_roster: Vec::new(),
-            turn_ring: Self::seat_registered_sides(),
             item_tables,
             item_sets,
             level_thresholds,
@@ -988,12 +995,7 @@ impl GameScene {
             level_objects: objects::LevelObjects::from_document(&document),
             alignment: alignment_graph,
             panic_table,
-            panic_player: panic::PanicPlayer::new(),
-            // Первым кольцо паркуется на ходе игрока, его маска пуста.
-            camera_mask: hidden_movement::CameraMask::for_player_turn(),
-            hidden_movement_checkboxes,
             anispeed,
-            last_progress_logged: -1.0,
             fonts,
             hud,
             ui_resources,

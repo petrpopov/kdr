@@ -872,7 +872,7 @@ fn start_a_long_watched_walk(scene: &mut GameScene) -> Option<usize> {
         return None;
     }
     // Все MOVE-галочки включены: ход этого тела игрок должен СМОТРЕТЬ — единственный случай, где `sub_52AB50` строит `EntityTake`.
-    scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
+    scene.turn.camera_mask = hidden_movement::CameraMask::for_computer_turn(ALL_MOVES_SHOWN);
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
     scene.debug_set_cursor_hex(Some(target_hex));

@@ -10,10 +10,10 @@ impl GameScene {
         self.sound.voice_current(scheme)
     }
 
-    /// Тестовый шов: слот, на котором стоит пятёрка обхода хода ([`Self::player_turn_walk`]); `None` — обход исчерпан. Шов, не поле: курсор — значение, отданный целиком, он шагал бы по чужому реестру.
+    /// Тестовый шов: слот, на котором стоит пятёрка обхода хода ([`TurnState::player_walk`]); `None` — обход исчерпан. Шов, не поле: курсор — значение, отданный целиком, он шагал бы по чужому реестру.
     #[must_use]
     pub fn debug_player_turn_walk(&self) -> Option<usize> {
-        self.player_turn_walk.slot()
+        self.turn.player_walk.slot()
     }
 
     /// Тестовый шов: текущее содержимое ленты сообщений, старейшее первым.
@@ -920,14 +920,14 @@ impl GameScene {
     /// Чтобы добраться до нужной стороны, зовут многократно: сторона компьютера отыгрывается своим кадром (`turn_ring::ComputerPlayer`), один вызов двигает ход на сторону, а не до следующего хода игрока.
     /// ⚠️ Только половина КОЛЬЦА: проверку выхода [`Self::request_end_turn`] не гоняет — парковка отряда на стыке не заменит карту под съёмкой. Выход — клавишей `Enter` (`ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn`).
     pub fn debug_end_turn(&mut self) {
-        self.turn_ring.end_turn_current();
+        self.turn.ring.end_turn_current();
         self.pump_turn_ring();
     }
 
     /// Тестовый шов: номера тел, за которыми компьютерные стороны держат листья дерева поведения — [`turn_ring::TurnRing::bodies_with_ai_nodes`]. Иначе не видно: дерево внутри сиденья кольца, а унаследованный новым жильцом слота лист и есть этот дефект.
     #[must_use]
     pub fn debug_bodies_with_ai_nodes(&self) -> Vec<usize> {
-        self.turn_ring.bodies_with_ai_nodes()
+        self.turn.ring.bodies_with_ai_nodes()
     }
 
     /// Порт-онли: сколько предметов набора `item` несёт сторона игрока — шов приёмки bring-тракта: у ключей и денег `sys_name` нет ([`crate::logic::carried::Carried::sys_name`]), «сосчитать по имени» нельзя, а видеть нужно и ключ, и деньги набора.

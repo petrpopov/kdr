@@ -585,15 +585,15 @@ impl GameScene {
         self.combat_mode = in_combat;
     }
 
-    /// Шов: выбрать, ходы КАКИХ категорий СМОТРЯТ на этом уровне ([`GameScene::hidden_movement_checkboxes`]). Действует со следующей смены хода, как конфигуратор оригинала (висит на событии начала хода).
+    /// Шов: выбрать, ходы КАКИХ категорий СМОТРЯТ на этом уровне ([`TurnState::hidden_movement_checkboxes`]). Действует со следующей смены хода, как конфигуратор оригинала (висит на событии начала хода).
     pub fn debug_set_hidden_movement(&mut self, checkboxes: u32) {
-        self.hidden_movement_checkboxes = checkboxes;
+        self.turn.hidden_movement_checkboxes = checkboxes;
     }
 
     /// Шов: поставить МАСКУ КАМЕРЫ (`this+4` камермена) немедленно. Настоящий писатель маски — конфигуратор скрытых перемещений — работает только на смене хода (компьютер: слово чекбоксов, база 255; игрок: 0); проверке слота 7 нужна маска чужого хода БЕЗ прокрутки хода,
     /// иначе первым выстрелом оказался бы чей-то из обхода ИИ. Адресов нет нарочно: стоят у конфигуратора и [`Self::pump_turn_ring`].
     pub fn debug_set_camera_mask(&mut self, mask: hidden_movement::CameraMask) {
-        self.camera_mask = mask;
+        self.turn.camera_mask = mask;
     }
 
     /// Шов: завести настоящий поворот через [`Self::queue_rotation`] тем же путём, что ИИ перед выстрелом, — без подбора цели и хода стороны. Как [`Self::debug_fire_between`]: нужна ДЛИННАЯ деятельность на настоящих кадрах, а «сдать ход и ждать, пока сторона ИИ захочет повернуть именно это тело» — к делу не относится и от карты к карте разное.
@@ -605,7 +605,10 @@ impl GameScene {
     /// Шов: КОГО крутит поворот, идущий сейчас.
     #[must_use]
     pub fn debug_turning_body(&self) -> Option<usize> {
-        self.active_rotation.as_ref().map(|rotation| rotation.index)
+        self.turn
+            .active_rotation
+            .as_ref()
+            .map(|rotation| rotation.index)
     }
 
     /// Шов: кто к кому идёт — оба номера [`Self::pending_use`].

@@ -307,7 +307,7 @@ impl GameScene {
                 return Some(active.body.position().to_array());
             }
         }
-        if let Some(rotation) = self.active_rotation.as_ref() {
+        if let Some(rotation) = self.turn.active_rotation.as_ref() {
             if rotation.index == body && rotation.camera_follows {
                 return standing();
             }

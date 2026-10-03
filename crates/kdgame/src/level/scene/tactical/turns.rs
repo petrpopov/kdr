@@ -46,15 +46,15 @@ impl GameScene {
 
     pub(in crate::level::scene) fn pump_turn_ring(&mut self) {
         // `-autoturn`: сразу вернуть ход игрока, как нажатие `N`. Спрашивается КАЖДЫЙ кадр, а не по `Started`: первый ход игрока начинается при загрузке, до того как `load_debug` ставит флаг (иначе прогон вечно сидел бы на ходу игрока). Только отладка, `Self::autoturn`.
-        if self.autoturn && self.current_turn_side() == Some(turn::Side::Player) {
-            self.turn_ring.end_turn_current();
+        if self.turn.autoturn && self.current_turn_side() == Some(turn::Side::Player) {
+            self.turn.ring.end_turn_current();
         }
         self.refresh_combat_mode();
         // Кольцо вынимается из сцены на кадр: сторона компьютера думает С сценой (`SidePlayer::tick` берёт `&mut dyn AiWorld`, мир — `GameScene`). Драйвер `turn_ring` не трогает, подмена невидима — цена borrow checker за устройство оригинала (дерево достаёт мир через глобалы).
-        let mut ring = std::mem::take(&mut self.turn_ring);
+        let mut ring = std::mem::take(&mut self.turn.ring);
         let out_of_combat = !self.combat_mode;
         let events = ring.frame(self, out_of_combat);
-        self.turn_ring = ring;
+        self.turn.ring = ring;
         for event in events {
             match event {
                 TurnEvent::Started { side } => match turn::Side::from_code(side) {
@@ -62,11 +62,11 @@ impl GameScene {
                         // Телеметрия headless-прогона: ход ПЕРЕШЁЛ к стороне.
                         self.note_trace("turn_start", None, None, format!("side={started:?}"));
                         // `HiddenMovementConfigurator` (`sub_5104A0`) висит ровно на этом событии: маска ставится, когда начинается ход стороны; ход игрока ставит пустую.
-                        self.camera_mask = if started == turn::Side::Player {
+                        self.turn.camera_mask = if started == turn::Side::Player {
                             hidden_movement::CameraMask::for_player_turn()
                         } else {
                             hidden_movement::CameraMask::for_computer_turn(
-                                self.hidden_movement_checkboxes,
+                                self.turn.hidden_movement_checkboxes,
                             )
                         };
                         // Тем же событием оригинал вешает занавес:
@@ -79,11 +79,11 @@ impl GameScene {
                         // 0x5570F1..0x5570FA]` в `sub_557090`, и в `sub_556CA0` для «отряда нет
                         // вовсе»); обе двери порта ведут в [`Self::visit_player_turn_walk`],
                         // занавес поднимается там же (на поставочных данных тот же кадр: реакций
-                        // паники нет, обход в один тик, [`Self::player_turn_walk`]).
+                        // паники нет, обход в один тик, [`TurnState::player_walk`]).
                         if started != turn::Side::Player {
                             self.forms.enter_hm(side, &mut self.screens);
                         }
-                        self.last_progress_logged = -1.0;
+                        self.turn.last_progress_logged = -1.0;
                         self.begin_side_turn(started);
                         // `on_start_turn`: ходом считается только ход ИГРОКА — фильтр оригинала: скриптовый наблюдатель `sub_556210` отбрасывает все стороны кроме 4 до рождения сигнала (`[ДИЗ]` `0x5563ca cmp dword ptr [eax], 4`, `crate::logic::pol::runtime::PolRuntime::start_turn`).
                         // ПОСЛЕ `begin_side_turn`: скрипт, читающий мир, видит ход уже начатым.
@@ -131,10 +131,10 @@ impl GameScene {
         }
         // Вторая половина проводки занавеса: полоса и трёхсекундное переутверждение. `FormMgr::set_progress` (`sub_5511D0`) зовёт `ComputerPlayer::tick` (`sub_557040`) с `done / total` по дереву поведения —
         // это и возвращает [`crate::logic::turn_ring::SidePlayer::progress`]. `FormMgr::pump` (`sub_54F6E0`) — раз-в-кадр тик форм, у оригинала от обновления приложения, здесь от того же покадрового вызова.
-        if let Some(progress) = self.turn_ring.current_progress() {
+        if let Some(progress) = self.turn.ring.current_progress() {
             self.forms.set_progress(progress);
         }
-        // ≙ `HumanPlayer::tick` (`sub_557090`, слот 2 таблицы `0x693164`), которого `sub_557150` дёргает КАЖДЫЙ кадр у каждого места кольца. Между ходами игрока пятёрка на конце ([`Self::player_turn_walk`]), тик ничего не делает — как у оригинала (выход на вершине цикла).
+        // ≙ `HumanPlayer::tick` (`sub_557090`, слот 2 таблицы `0x693164`), которого `sub_557150` дёргает КАЖДЫЙ кадр у каждого места кольца. Между ходами игрока пятёрка на конце ([`TurnState::player_walk`]), тик ничего не делает — как у оригинала (выход на вершине цикла).
         // Прямо перед [`Self::forms`]`.pump`; основание только порядковое: `[ДИЗ 0x557138..0x557142]` `sub_54F6E0` — хвост того же `sub_557090`, за выходом из цикла. Что она делает, разведка не читала ([`Self::advance_player_turn_walk`]);
         // отождествление с насосом форм пришло из вехи `M8` и на месте вызова не держится.
         self.advance_player_turn_walk();
@@ -145,22 +145,22 @@ impl GameScene {
     /// Доля завершения хода ИИ — частное `sub_557040`, которое оригинал рисует прогресс-баром (`HMForm`). Оверлея поверх 3D-кадра у порта нет (`GameScene` реализует `GpuScene`, `render` возвращает GPU-кадр и игнорирует `TextRenderer`;
     /// наложение текста на `GpuFrame` — задача РЕНДЕРЕРА), поэтому идёт в лог. Печатается при реальном изменении на десятую, не покадрово: ход компьютера — сотни кадров.
     pub(in crate::level::scene) fn log_turn_progress(&mut self) {
-        let Some(progress) = self.turn_ring.current_progress() else {
+        let Some(progress) = self.turn.ring.current_progress() else {
             return;
         };
-        if self.turn_ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE) {
+        if self.turn.ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE) {
             return;
         }
         let step = (progress * 10.0).floor() / 10.0;
-        if (step - self.last_progress_logged).abs() < f32::EPSILON {
+        if (step - self.turn.last_progress_logged).abs() < f32::EPSILON {
             return;
         }
-        self.last_progress_logged = step;
+        self.turn.last_progress_logged = step;
         eprintln!(
             "kdr level {}: AI turn {:.0}% played out (side code {:?})",
             self.level_name,
             progress * 100.0,
-            self.turn_ring.current_side_code(),
+            self.turn.ring.current_side_code(),
         );
     }
 
@@ -212,7 +212,7 @@ impl GameScene {
         if camera_follows {
             self.look_at_shown_activity(body);
         }
-        self.active_rotation = Some(ActiveRotation {
+        self.turn.active_rotation = Some(ActiveRotation {
             index: body,
             target_facing,
             camera_follows,
@@ -263,21 +263,21 @@ impl GameScene {
     /// | `1` | ЗАПОМНЕННЫЙ курс + 4pi/3 | `4.1887903` |
     /// | `2` | сам запомненный курс | — |
     ///
-    /// Исходный курс снимается на отрезке `0` и хранится в [`Self::sweep_origin`] до конца: отрезки
+    /// Исходный курс снимается на отрезке `0` и хранится в [`TurnState::sweep_origin`] до конца: отрезки
     /// `1` и `2` меряются от того, где тело НАЧАЛО, не от живого (иначе круг). `false`, если тела
     /// нет.
     pub(in crate::level::scene) fn start_sweep_leg(&mut self, body: usize, leg: u32) -> bool {
         let Some(placement) = self.try_body(body) else {
-            self.sweep_origin.remove(&body);
+            self.turn.sweep_origin.remove(&body);
             return false;
         };
         let current = placement.facing_degrees.to_radians();
         let origin = if leg == 0 {
-            self.sweep_origin.insert(body, current);
+            self.turn.sweep_origin.insert(body, current);
             current
         } else {
             // Нет исходного курса — разворот начался до того, как тело отслеживалось (перезагрузка, узел восстановлен посреди): откат на текущий, а не отказ.
-            *self.sweep_origin.entry(body).or_insert(current)
+            *self.turn.sweep_origin.entry(body).or_insert(current)
         };
         let target_facing = match leg {
             0 => activity::normalize_angle(origin + activity::SWEEP_FIRST_LEG),
@@ -286,18 +286,18 @@ impl GameScene {
         };
         if leg >= 2 {
             // Последний отрезок: после него исходный курс никто не читает.
-            self.sweep_origin.remove(&body);
+            self.turn.sweep_origin.remove(&body);
         }
         self.queue_rotation(body, target_facing, activity::MASK_ROTATE_SWEEP)
     }
 
-    /// Один кадр [`Self::active_rotation`] — тик `RotateActivity` (`sub_5BCBC0`, vtable `0x697F50` слот 1). Поворот идёт тем же [`crate::logic::movement::step_turn`], что у отрезка поворота на месте при ходьбе, ИИ-тело поворачивается с той же скоростью;
+    /// Один кадр [`TurnState::active_rotation`] — тик `RotateActivity` (`sub_5BCBC0`, vtable `0x697F50` слот 1). Поворот идёт тем же [`crate::logic::movement::step_turn`], что у отрезка поворота на месте при ходьбе, ИИ-тело поворачивается с той же скоростью;
     /// по завершении активность снимается, узел свободен на следующем кадре.
     /// Поворот ПЛАТИТСЯ здесь: цена ([`movepoints::turn_cost`]) и активность не были знакомы (функция без вызывающих вне тестов) — тот самый дефект «написано, доказано, не подключено».
     /// Обе половины биллинга `sub_5BCBC0` в [`ActiveRotation::bill`]: по очку за пересечение порога во время взмаха (звено `UpdateMPDrv`, `sub_5BF9F0`) и непотраченный остаток резерва на тике завершения (`sub_5BCB50` с отрицательным аргументом).
     /// Списание — через [`movepoints::spend_mp`] (единственный шов: зажим нулём и гейт `sub_5C3800` «учёт ОД выключен»). Итог завершённого поворота ровно [`movepoints::turn_cost`], зажим не даёт платить больше, чем есть.
     pub(in crate::level::scene) fn advance_active_rotation(&mut self, dt: f32) {
-        let Some(rotation) = self.active_rotation.as_ref() else {
+        let Some(rotation) = self.turn.active_rotation.as_ref() else {
             return;
         };
         let index = rotation.index;
@@ -305,7 +305,7 @@ impl GameScene {
         let camera_follows = rotation.camera_follows;
         let Some(placement) = self.try_body(index) else {
             // Тело покинуло уровень посреди поворота: активности нечего вести.
-            self.active_rotation = None;
+            self.turn.active_rotation = None;
             return;
         };
         let current = placement.facing_degrees.to_radians();
@@ -314,6 +314,7 @@ impl GameScene {
         self.set_body_facing(index, next);
         // `sub_5BCBC0` читает курс тела обратно из сущности и платит по нему: платится угол, которого тело РЕАЛЬНО достигло на этом тике, не цель.
         let spent = self
+            .turn
             .active_rotation
             .as_mut()
             .map_or(0, |rotation| rotation.bill(next, reached));
@@ -340,7 +341,7 @@ impl GameScene {
                 next.to_degrees(),
                 if camera_follows { "follows" } else { "hidden" },
             );
-            self.active_rotation = None;
+            self.turn.active_rotation = None;
         }
     }
 
@@ -592,11 +593,11 @@ impl GameScene {
             })
             .count();
         // Один громкий баннер на ход: иначе лог живого прогона — сотни строк ходьбы без границ между ходами.
-        self.turn_counter += 1;
+        self.turn.counter += 1;
         eprintln!(
             "\n================ TURN {:>3}  |  {started:?}  |  {side_body_count} bodies, \
              {} refilled ({restored_total} MP)  |  combat_mode={} ================",
-            self.turn_counter,
+            self.turn.counter,
             restored.len(),
             self.combat_mode,
         );
@@ -620,7 +621,7 @@ impl GameScene {
     /// (`объект+4` у `HumanPlayer` — команда игрока); вид `0x700`, не `0x100`: обход хода берёт и
     /// технику отряда.
     pub(in crate::level::scene) fn open_player_turn_walk(&mut self) {
-        self.player_turn_walk = self.entities.begin(
+        self.turn.player_walk = self.entities.begin(
             registry::ANY_KIND,
             u32::from(registry::TEAM_PLAYER_SQUAD),
             registry::ANY_PLACE,
@@ -640,21 +641,21 @@ impl GameScene {
     ///   иначе                    { тело шага;        jmp вершина }   ; 0x557133
     /// ```
     /// ⛔ Оба хвоста возвращаются на вершину: «одна запись за кадр» — неверное чтение
-    /// ([`Self::player_turn_walk`]); «занято» спрашивается ДО шага, конец — дважды. ⚠️ Хвост
+    /// ([`TurnState::player_walk`]); «занято» спрашивается ДО шага, конец — дважды. ⚠️ Хвост
     /// `sub_54F6E0` — разведка установила одно: он хвост `sub_557090` (`[ДИЗ 0x557138..0x557142]`
     /// `sub_54F6E0(sub_54F5D0(), аргумент_тика)`), чем является — не прочитано; насос форм (веха
     /// `M8`, [ДИЗ] «занят `+4` — гоняем его, иначе `current->tick(out)`») — [`Self::forms`]`.pump`,
     /// строкой в [`Self::pump_turn_ring`].
     pub(in crate::level::scene) fn advance_player_turn_walk(&mut self) {
         loop {
-            if self.player_turn_walk.is_end() {
+            if self.turn.player_walk.is_end() {
                 return;
             }
             // `sub_5AD010` — и вопрос, и отцепление: без играющей реакции она отписывается от тела и обнуляет своё поле ([`panic::PanicPlayer::busy`]).
-            if self.panic_player.busy(false) {
+            if self.turn.panic_player.busy(false) {
                 return;
             }
-            self.player_turn_walk.step(&self.entities);
+            self.turn.player_walk.step(&self.entities);
             self.visit_player_turn_walk();
         }
     }
@@ -676,22 +677,23 @@ impl GameScene {
     /// поставке недостижимо (`PanicScreen` грузится, проверено на `h_house`), у модификации без
     /// файла строка пойдёт потоком.
     pub(in crate::level::scene) fn visit_player_turn_walk(&mut self) {
-        let Some(number) = self.player_turn_walk.slot() else {
+        let Some(number) = self.turn.player_walk.slot() else {
             // `sub_550490(FormMgr, 1)` — обход кончился, занавес поднят, ход у игрока.
             self.forms.enter_game(&mut self.screens);
             return;
         };
         // `sub_556CA0` целиком: `sub_5AD060` (оценка селектора + assign), при поведении — `sub_550B40` (СТРОКА В ЛЕНТУ, не экран), затем `sub_5AD010`. Оценка и строка — в [`Self::refresh_panic`]; `None` (нет морали/таблицы/тела) читается как `Normal`, как у `AiSide::panic_gate`.
         let state = AiWorld::refresh_panic(self, number).unwrap_or(panic::PanicState::Normal);
-        self.panic_player.assign(number, state);
+        self.turn.panic_player.assign(number, state);
         // `sub_5AD010()` последней строкой шага — то самое отцепление.
-        self.panic_player.busy(false);
+        self.turn.panic_player.busy(false);
     }
 
-    /// Сторона, чей сейчас ход ([`Self::turn_ring`]): для проверок порядка хода без [`Self::on_event`]. `None` до sentinel-кадра драйвера и для кода стороны, которого нет в [`turn::Side`].
+    /// Сторона, чей сейчас ход ([`TurnState::ring`]): для проверок порядка хода без [`Self::on_event`]. `None` до sentinel-кадра драйвера и для кода стороны, которого нет в [`turn::Side`].
     #[must_use]
     pub fn current_turn_side(&self) -> Option<turn::Side> {
-        self.turn_ring
+        self.turn
+            .ring
             .current_side_code()
             .and_then(turn::Side::from_code)
     }

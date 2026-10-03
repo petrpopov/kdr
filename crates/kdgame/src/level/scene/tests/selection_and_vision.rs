@@ -383,10 +383,10 @@ fn a_shift_click_turns_the_selected_body_toward_the_point() {
     );
 
     // Клик: тело начинает разворот на месте К ТОЧКЕ, с МП-ценой (бит 0 слова 0x8187).
-    let before = scene.active_rotation.is_some();
+    let before = scene.turn.active_rotation.is_some();
     scene.on_event(mouse_event(true), &mut ctx);
     scene.on_event(mouse_event(false), &mut ctx);
-    let Some(rotation) = scene.active_rotation.as_ref() else {
+    let Some(rotation) = scene.turn.active_rotation.as_ref() else {
         panic!("поворот не начался (был до клика: {before})");
     };
     assert_eq!(rotation.index, body);

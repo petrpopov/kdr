@@ -224,7 +224,7 @@ impl GameScene {
             self.pin_seen_danger(Some(danger));
         }
         if options.autoturn {
-            self.autoturn = true;
+            self.turn.autoturn = true;
             eprintln!(
                 "kdr level {level_name}: -autoturn: the player's turn is handed straight back to \
                  the ring, so the AI sides play on their own"
@@ -329,7 +329,7 @@ impl GameScene {
                 name: state.name.clone(),
                 items: state.items.clone(),
             }),
-            turn_current: Some(self.turn_ring.current()),
+            turn_current: Some(self.turn.ring.current()),
             squad: Some(self.squad.saved()),
             rng: Some(SaveRng {
                 integer_state,
@@ -434,7 +434,7 @@ impl GameScene {
         }
         self.inventory.storebox_open = false;
         if let Some(turn_current) = save.turn_current {
-            self.turn_ring.restore_current(turn_current);
+            self.turn.ring.restore_current(turn_current);
         }
         if let Some(pol) = &save.pol {
             // `dword_710F24` ОДИН: `journal_stamp` — он же штамп справочника сцены ([`Database::stamp`]; опрос позже перечитает его же).

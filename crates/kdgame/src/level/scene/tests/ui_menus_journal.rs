@@ -245,7 +245,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     );
 }
 
-/// Пауза на двух независимых счётчиках и с обеих сторон: [`GameScene::clock_seconds`] ≙ `dword_70D960` (накопитель, по которому сэмплируются все анимации, эффекты и ореолы) и [`GameScene::turn_counter`] (растёт на каждый `TurnEvent::Started`, то есть на каждый отданный кольцом ход). С `autoturn` ход игрока возвращается каждый кадр, бегущий уровень гоняет ходы со скоростью тика, а на паузе не может вовсе — это и есть `*out = 0` у `FormMgr::pump`, «ход не завершён».
+/// Пауза на двух независимых счётчиках и с обеих сторон: [`GameScene::clock_seconds`] ≙ `dword_70D960` (накопитель, по которому сэмплируются все анимации, эффекты и ореолы) и [`TurnState::counter`] (растёт на каждый `TurnEvent::Started`, то есть на каждый отданный кольцом ход). С `autoturn` ход игрока возвращается каждый кадр, бегущий уровень гоняет ходы со скоростью тика, а на паузе не может вовсе — это и есть `*out = 0` у `FormMgr::pump`, «ход не завершён».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
@@ -259,8 +259,8 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     // Открывается ДО включения `autoturn` нарочно: `autoturn` отдаёт ход игрока компьютерной стороне, а компьютерный ход поднимает занавес скрытого движения, над которым `open_ingame_menu` не открывается вовсе.
     scene.open_ingame_menu();
     assert!(scene.shell.options.is_some());
-    scene.autoturn = true;
-    let frozen_turns = scene.turn_counter;
+    scene.turn.autoturn = true;
+    let frozen_turns = scene.turn.counter;
 
     // Пауза: ни один счётчик не движется, сколько бы кадров ни прошло, а сцена всё равно просит перерисовку — мир вокруг рамки 471×420 продолжает рендериться.
     for _ in 0..4 {
@@ -271,7 +271,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     }
     assert_eq!(scene.clock_seconds, 0.0);
     assert_ne!(scene.clock_seconds, 1.0, "four 250 ms frames went nowhere");
-    assert_eq!(scene.turn_counter, frozen_turns);
+    assert_eq!(scene.turn.counter, frozen_turns);
 
     // Закрытие запускает оба снова ровно с того места, где они стояли.
     scene.close_ingame_menu();
@@ -281,7 +281,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     ));
     assert_eq!(scene.clock_seconds, 0.25);
     assert!(
-        scene.turn_counter > frozen_turns,
+        scene.turn.counter > frozen_turns,
         "a running level with `autoturn` hands the turn on every frame"
     );
 }

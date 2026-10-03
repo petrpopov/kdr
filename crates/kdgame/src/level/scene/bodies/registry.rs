@@ -168,9 +168,9 @@ impl GameScene {
     /// двух новых). Список ПОЛНЫЙ: заводя хранилище с ключом-номером, дописывай сюда — иначе новое
     /// тело получит чужую точку патруля, врага, бойца отряда или прилавок.
     /// Чистятся: [`Self::facing_pushes`], [`Self::refused_selection_diagnostics`],
-    /// [`Self::sweep_origin`], [`turn_ring::TurnRing::forget_body`],
+    /// [`TurnState::sweep_origin`], [`turn_ring::TurnRing::forget_body`],
     /// [`crate::logic::squad::SquadMember::body`], [`TradeUi::with`], [`Self::active_shot`],
-    /// [`Self::pending_shot_action`], [`Self::active_rotation`], [`Self::active_movement`],
+    /// [`Self::pending_shot_action`], [`TurnState::active_rotation`], [`Self::active_movement`],
     /// [`Self::pending_use`], [`Self::script_move_tickets`], [`CursorState::pick_dirty`],
     /// [`Camera::attached_body`]; [`Self::selected`] — у вызывающего ([`GameScene::disappear`]).
     /// Стрелок ([`Self::active_shot`]) у оригинала УКАЗАТЕЛЬ: `[ДИЗ 0x5BA702..0x5BA712]` очередь
@@ -186,7 +186,7 @@ impl GameScene {
     /// из очереди кампании [`crate::logic::pol::runtime`], повторный `runtime::with` роняет игру):
     /// гашение — в [`Self::script_move_tickets`], [`Self::script_restore_gait`] права вернуть
     /// походку лишена.
-    /// [`Self::pending_use`]/[`Self::active_rotation`] — порт-сторонние;
+    /// [`Self::pending_use`]/[`TurnState::active_rotation`] — порт-сторонние;
     /// [`CursorState::pick_dirty`] — кэш (оригинал ходит по реестру без кэша, `[ДИЗ 0x5208F0]`):
     /// без сброса подсказка висела бы над исчезнувшим телом. Камера вида из глаз держит НОМЕР
     /// ([`Camera::attached_body`], проверка [`Self::drive_person_camera`] каждый кадр): новый жилец
@@ -195,11 +195,11 @@ impl GameScene {
     pub(in crate::level::scene) fn forget_body_number(&mut self, number: usize) {
         self.facing_pushes.remove(&number);
         self.refused_selection_diagnostics.remove(&number);
-        self.sweep_origin.remove(&number);
+        self.turn.sweep_origin.remove(&number);
         // Непоставленное «кончились мувпоинты» прежнего тела не достаётся новому жильцу номера ([`Self::move_point_interruptions`]).
         self.move_point_interruptions.remove(&number);
         // Дерево поведения адресует лист НОМЕРОМ; без этого новое тело получало бы чужой узел (или «уже отходил» и не ходило бы вовсе).
-        self.turn_ring.forget_body(number);
+        self.turn.ring.forget_body(number);
         // Боец отряда связан с телом номером, а не порядком ([`crate::logic::squad::SquadMember::body`]); номер без тела снимается здесь же — иначе `Squad::adopt_poses` нашёл бы по нему НОВОГО жильца слота и увёз бы на следующую карту его позу. Сам боец в списке остаётся: отряд `disappear` не распускает, ему просто нечего показывать на этой карте.
         for member in &mut self.squad.members {
             if member.body == Some(number) {
@@ -227,11 +227,12 @@ impl GameScene {
         }
         // Поворот. `Self::advance_active_rotation` списывает очки хода тому, чей номер записан, — новому жильцу слота.
         if self
+            .turn
             .active_rotation
             .as_ref()
             .is_some_and(|rotation| rotation.index == number)
         {
-            self.active_rotation = None;
+            self.turn.active_rotation = None;
         }
         // Ходьба. Смерть гасит её у себя (там же взводится разовый `Action::Stay`), а `disappear` ничем: маршрут прежнего жильца доехал бы новому.
         if self

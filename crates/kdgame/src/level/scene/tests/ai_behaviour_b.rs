@@ -997,6 +997,7 @@ fn a_sweep_leg_bills_the_body_exactly_turn_costs_movement_points() {
         "the sweep leg must be queued"
     );
     let rotation = scene
+        .turn
         .active_rotation
         .as_ref()
         .expect("start_sweep_leg queues the activity");
@@ -1021,7 +1022,7 @@ fn a_sweep_leg_bills_the_body_exactly_turn_costs_movement_points() {
     );
 
     let mut ticks = 0;
-    while scene.active_rotation.is_some() {
+    while scene.turn.active_rotation.is_some() {
         scene.advance_active_rotation(1.0 / 60.0);
         ticks += 1;
         assert!(ticks < 10_000, "the turn must finish, not spin forever");
@@ -1058,11 +1059,11 @@ fn a_turn_bills_while_the_body_swings_not_only_when_it_lands() {
     assert!(scene.start_sweep_leg(body, 0));
     let mut billed_mid_turn = false;
     let mut ticks = 0;
-    while scene.active_rotation.is_some() {
+    while scene.turn.active_rotation.is_some() {
         scene.advance_active_rotation(1.0 / 60.0);
         ticks += 1;
         assert!(ticks < 10_000, "the turn must finish, not spin forever");
-        if scene.active_rotation.is_some() && scene.body(body).current_mp < Some(before) {
+        if scene.turn.active_rotation.is_some() && scene.body(body).current_mp < Some(before) {
             billed_mid_turn = true;
         }
     }
