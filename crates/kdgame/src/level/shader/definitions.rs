@@ -7,25 +7,19 @@ impl ShaderFile {
         Self::parse_bytes(source.as_bytes())
     }
 
-    /// Parses raw shader-file bytes. `//` and `/* ... */` comments are skipped
-    /// before decoding, allowing the original CP1251 comments to be read safely.
-    /// Non-comment tokens use deterministic UTF-8 lossy decoding (`U+FFFD` for
-    /// invalid byte sequences); shipped directives and asset paths are ASCII.
+    /// Разбирает сырые байты файла шейдеров. Комментарии `//` и `/* ... */` пропускаются до декодирования, так что исходные комментарии CP1251 читаются безопасно. Не-комментарные токены декодируются детерминированно в UTF-8 с потерями (`U+FFFD` для неверных последовательностей); поставочные директивы и пути ассетов — ASCII.
     pub fn parse_bytes(source: &[u8]) -> Result<Self, ShaderError> {
         Parser::new(tokenize(source)?).parse_file()
     }
 
-    /// Returns the first matching definition in source order. Duplicates are not
-    /// discarded; inspect all of them with [`Self::definitions_named`].
+    /// Возвращает первое подходящее определение в порядке источника. Дубликаты не отбрасываются; осмотреть все — [`Self::definitions_named`].
     pub fn definition(&self, name: &str) -> Option<&ShaderDef> {
         self.definitions
             .iter()
             .find(|definition| definition.name.eq_ignore_ascii_case(name))
     }
 
-    /// Returns every definition with this ASCII-case-insensitive name, in source
-    /// order. This makes duplicate definitions explicit rather than overwriting
-    /// one during parsing.
+    /// Возвращает каждое определение с этим именем без учёта регистра ASCII, в порядке источника. Дубликаты определений становятся явными, а не затираются при разборе.
     pub fn definitions_named<'a>(
         &'a self,
         name: &'a str,
@@ -35,8 +29,7 @@ impl ShaderFile {
             .filter(move |definition| definition.name.eq_ignore_ascii_case(name))
     }
 
-    /// Produces a normalized lookup of the first source-order definition for each
-    /// name. The original [`Self::definitions`] vector still retains duplicates.
+    /// Строит нормализованный поиск первого определения в порядке источника для каждого имени. Исходный вектор [`Self::definitions`] по-прежнему хранит дубликаты.
     pub fn first_definitions_by_normalized_name(&self) -> BTreeMap<String, &ShaderDef> {
         let mut result = BTreeMap::new();
         for definition in &self.definitions {
@@ -49,17 +42,12 @@ impl ShaderFile {
 }
 
 impl ShaderDef {
-    /// Chooses a usable base texture without attempting to emulate every legacy
-    /// shader directive. Ties deliberately retain first-in-file ordering.
+    /// Выбирает пригодную базовую текстуру, не пытаясь эмулировать каждую унаследованную директиву шейдера. Равные оценки намеренно сохраняют порядок «первый в файле».
     pub fn base_material(&self) -> Option<BaseMaterial> {
         self.selected_base_stage().map(|(_, material)| material)
     }
 
-    /// Every renderable stage, in source order (design doc §1). The M2.5 multipass renderer draws
-    /// one draw per entry, over the same geometry, instead of the single stage
-    /// [`Self::base_material`]/[`Self::material_state`] select. A definition with no renderable
-    /// stage at all (no `map`/`clampmap`/`animmap` in any stage block) produces an empty list; the
-    /// caller falls back to [`Self::base_material`]'s conservative single-stage/no-stage handling.
+    /// Каждая рисуемая стадия в порядке источника. Многопроходный рендерер рисует по одному draw на запись над той же геометрией, а не единственную стадию, которую выбирают [`Self::base_material`]/[`Self::material_state`]. Определение вовсе без рисуемой стадии (нет `map`/`clampmap`/`animmap` ни в одном блоке стадии) даёт пустой список; вызывающий откатывается на консервативную обработку «одна стадия/нет стадии» из [`Self::base_material`].
     #[must_use]
     pub fn stage_list(&self) -> StageList {
         StageList {
@@ -71,11 +59,7 @@ impl ShaderDef {
         }
     }
 
-    /// The full per-draw render state: material-level `cull`/`surfaceparam` directives, plus the
-    /// blend/alpha-test/depth fields of the same stage [`Self::base_material`] selects. A
-    /// definition with no usable base stage at all (e.g. lightmap-only or reflection-only, see
-    /// [`ShaderStage::base_material`]) still gets a well-defined, conservative state: opaque, no
-    /// alpha test, depth-write on.
+    /// Полное состояние рендера на draw: директивы уровня материала `cull`/`surfaceparam` плюс поля смешивания/альфа-теста/глубины той же стадии, которую выбирает [`Self::base_material`]. Определение вовсе без пригодной базовой стадии (например, только лайтмап или только отражение, см. [`ShaderStage::base_material`]) всё равно получает определённое консервативное состояние: непрозрачное, без альфа-теста, с записью глубины.
     #[must_use]
     pub fn material_state(&self) -> MaterialState {
         let stage_state = self.selected_base_stage().map(|(stage, _)| stage.state());
@@ -106,9 +90,7 @@ impl ShaderDef {
                 },
             );
         let (cull, cull_unmodeled) = self.cull();
-        // Item 2: read directly off the selected stage rather than threading through
-        // `StageState` -- `no_mipmap`/`no_picmip` don't interact with blend/alpha/depth
-        // resolution, so there is nothing else for a dedicated tuple slot to carry.
+        // Читается прямо с выбранной стадии, а не тянется через `StageState`: `no_mipmap`/`no_picmip` не взаимодействуют с разрешением смешивания/альфы/глубины, так что отдельному слоту кортежа нечего больше нести.
         let (no_mipmap, no_picmip) =
             self.selected_base_stage()
                 .map_or((false, false), |(stage, _)| {
@@ -136,8 +118,7 @@ impl ShaderDef {
         }
     }
 
-    /// The stage `base_material`/`material_state` agree on, ranked by [`ShaderStage::base_score`].
-    /// Ties deliberately retain first-in-file ordering.
+    /// Стадия, о которой согласны `base_material`/`material_state`, ранжированная по [`ShaderStage::base_score`]. Равные оценки намеренно сохраняют порядок «первый в файле».
     pub(super) fn selected_base_stage(&self) -> Option<(&ShaderStage, BaseMaterial)> {
         let mut best: Option<(u8, &ShaderStage, BaseMaterial)> = None;
         for stage in &self.stages {
@@ -154,11 +135,7 @@ impl ShaderDef {
         best.map(|(_, stage, material)| (stage, material))
     }
 
-    /// Material-level `cull`; the shipped corpus has only `back`/`none` arguments, `front` is
-    /// modeled for completeness (recon `SHADER-RENDER-STATE.md` §1's token table). An unrecognized
-    /// argument (or a `cull` directive with none at all) still resolves to the device's own default
-    /// [`CullMode::None`] (§3), same as an absent directive, but is reported via the returned `bool`
-    /// so the corpus census can tell the two apart.
+    /// `cull` уровня материала; в поставочном корпусе только аргументы `back`/`none`, `front` смоделирован для полноты (таблица токенов). Нераспознанный аргумент (или директива `cull` вовсе без него) всё равно разрешается в умолчание самого устройства [`CullMode::None`], как отсутствующая директива, но сообщается через возвращаемый `bool`, чтобы корпусная перепись могла их различить.
     pub(super) fn cull(&self) -> (CullMode, bool) {
         self.directives
             .iter()
@@ -173,9 +150,7 @@ impl ShaderDef {
             })
     }
 
-    /// Whether any material-level `surfaceparam` directive names `flag` among its arguments. The
-    /// shipped corpus writes one flag per directive (`surfaceparam nolightmap`), but this also
-    /// tolerates several on one line.
+    /// Называет ли какая-нибудь директива `surfaceparam` уровня материала `flag` среди своих аргументов. Поставочный корпус пишет по одному флагу на директиву (`surfaceparam nolightmap`), но допускается и несколько на строке.
     pub(super) fn has_surfaceparam(&self, flag: &str) -> bool {
         self.directives.iter().any(|directive| {
             is_word(&directive.name, "surfaceparam")

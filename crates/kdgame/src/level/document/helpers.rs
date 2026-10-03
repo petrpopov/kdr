@@ -136,8 +136,7 @@ pub(super) fn is_static_object_path(path: &str) -> bool {
     )
 }
 
-/// Узел источника звука: `root/general/floors/<этаж>/sound/<имя>`. Брат [`is_effect_path`] —
-/// `[ПСК 0x41FED0]` ищет в дереве узел `general` -> `floors`, затем у каждого этажа `sound`.
+/// Узел источника звука: `root/general/floors/<этаж>/sound/<имя>`. Брат [`is_effect_path`] — `[ПСК 0x41FED0]` ищет в дереве узел `general` -> `floors`, затем у каждого этажа `sound`.
 pub(super) fn is_sound_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("root/general/floors/") else {
         return false;
@@ -160,20 +159,11 @@ pub(super) fn is_effect_path(path: &str) -> bool {
     )
 }
 
-/// The engine's point-through-matrix transform, `sub_41A4B0` (`0x41A4B0`).
+/// Преобразование точки через матрицу в движке, `sub_41A4B0` (`0x41A4B0`).
 ///
-/// The matrix is row-vector 4x4: the 3x3 basis sits in rows 0..2, the translation in row 3
-/// (`m[12..14]`), and the projective column is `m[3]`, `m[7]`, `m[11]`, `m[15]`. The original
-/// takes the reciprocal of the resulting `w` once and multiplies by it, unguarded — reproduced
-/// here rather than "cleaned up", because a `w` of zero is a broken record either way and the
-/// port should not quietly place such an effect somewhere the original would not.
-/// ([`vis_mesh::geometry::transform_point`] is the same transform in the mesh DLL, but it clamps
-/// `w == 0` to one, so it is deliberately not reused here.)
+/// Матрица 4×4 с векторами-строками: базис 3×3 в строках 0..2, перенос в строке 3 (`m[12..14]`), проективный столбец — `m[3]`, `m[7]`, `m[11]`, `m[15]`. Оригинал берёт обратное получившегося `w` один раз и умножает на него без защиты — воспроизведено, а не «почищено»: `w` ноль в любом случае означает битую запись, и порт не должен молча ставить такой эффект туда, куда оригинал бы не поставил. ([`vis_mesh::geometry::transform_point`] — то же преобразование в DLL мешей, но он зажимает `w == 0` в единицу, поэтому здесь намеренно не используется.)
 ///
-/// Used for effect placements only; the mesh loader deliberately does NOT go through here. Recon
-/// enumerated all six callers of `sub_41A4B0` (lights, effects, sounds, a bbox transform and two
-/// render helpers) and the `object/Mesh_*` loader is not among them: meshes use their matrix as a
-/// plain world transform, with no box centre.
+/// Только для размещений эффектов; загрузчик мешей намеренно НЕ идёт через это. Разведка перечислила все шесть вызывающих `sub_41A4B0` (источники света, эффекты, звуки, преобразование bbox и два помощника рендера), и загрузчика `object/Mesh_*` среди них нет: меши используют свою матрицу как обычное мировое преобразование, без центра бокса.
 pub(super) fn transform_point(matrix: &Matrix3, point: [f32; 3]) -> [f32; 3] {
     let m = &matrix.0;
     let [x, y, z] = point;
@@ -185,11 +175,9 @@ pub(super) fn transform_point(matrix: &Matrix3, point: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// Decodes a `color` property spelled `vector3(r,g,b)` with components in 0..255, as
-/// `sub_4385F0` reads it, into 0..1 floats.
+/// Декодирует свойство `color`, записанное как `vector3(r,g,b)` с компонентами 0..255, так, как читает `sub_4385F0`, в числа 0..1.
 ///
-/// Returns `None` for anything that does not parse, which the caller turns into the original's
-/// own `255,255,255` default rather than into a failed level load.
+/// Возвращает `None` на всё неразбираемое, что вызывающий превращает в собственное умолчание оригинала `255,255,255`, а не в провал загрузки уровня.
 pub(super) fn parse_vector3_color(value: &str) -> Option<[f32; 3]> {
     let inner = value
         .trim()
@@ -265,19 +253,14 @@ pub(super) fn read_object_u32(
     Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
-/// Инлайновая `KeyAnimation` записи объекта — ПОЛНЫЕ дорожки ключей.
-/// Формат снят с шипнутых `.mllev` ([ДАН], прибавка 2026-09-05 в
-/// `docs/audit/recon-door-animation.md`); СНАЧАЛА идёт дорожка перемещения, у каждой
-/// дорожки свой счётчик:
+/// Инлайновая `KeyAnimation` записи объекта — ПОЛНЫЕ дорожки ключей. Формат снят с шипнутых `.mllev` ([ДАН]); СНАЧАЛА идёт дорожка перемещения, у каждой дорожки свой счётчик:
 ///
 /// ```text
 /// u32 nTrans;   nTrans × { f32 t; f32 x, y, z; }      // TransKey, 16 байт
 /// u32 nAngles;  nAngles × { f32 t; f32 w, x, y, z; }  // AngleKey,  20 байт
 /// ```
 ///
-/// (`sub_426800` ctor `DynObject`: вектор TransKey по 2172/2176, AngleKey по 2184/2188 —
-/// те же векторы, которые читают `sub_426BD0`/`sub_427EE0`.) Значения `t` вне диапазона
-/// конечных чисел — порча данных, ошибка.
+/// (`sub_426800` ctor `DynObject`: вектор TransKey по 2172/2176, AngleKey по 2184/2188 — те же векторы, которые читают `sub_426BD0`/`sub_427EE0`.) Значения `t` вне диапазона конечных чисел — порча данных, ошибка.
 pub(super) fn parse_key_animation(
     payload: &[u8],
     pos: &mut usize,
@@ -286,8 +269,7 @@ pub(super) fn parse_key_animation(
     payload_start: usize,
 ) -> Result<crate::level::keyanim::KeyTracks, LevelError> {
     use crate::level::keyanim::{AngleKey, KeyTracks, TransKey};
-    // Самый слабый корректный расклад — два нулевых счётчика (8 байт); меньший хвост
-    // значит, что перед нами не KeyAnimation, и разбирать нечего.
+    // Самый слабый корректный расклад — два нулевых счётчика (8 байт); меньший хвост значит, что перед нами не KeyAnimation, и разбирать нечего.
     let mut tracks = KeyTracks::default();
     if payload.len().saturating_sub(*pos) < 8 {
         return Ok(tracks);
@@ -310,8 +292,7 @@ pub(super) fn parse_key_animation(
     };
     let read_track = |pos: &mut usize, key_len: usize| -> Result<Vec<Vec<f32>>, LevelError> {
         let count = read_object_u32(payload, pos, level, section, payload_start)?;
-        // Счётчик обязан помещаться в остаток записи: инлайновая дорожка не может
-        // ссылаться дальше собственного хвоста.
+        // Счётчик обязан помещаться в остаток записи: инлайновая дорожка не может ссылаться дальше собственного хвоста.
         if count as usize > (payload.len().saturating_sub(*pos)) / key_len {
             return Err(LevelError {
                 level: level.into(),
@@ -346,10 +327,9 @@ pub(super) fn parse_key_animation(
     Ok(tracks)
 }
 
-/// Advances past one NUL-terminated property string, returning its bytes without the terminator.
+/// Проходит одну NUL-терминированную строку свойства, возвращая её байты без терминатора.
 ///
-/// The object reader discards the return value (its properties carry no meaning it uses); the
-/// effect reader keeps it, because for effects the properties ARE the record.
+/// Читатель объекта возвращаемое значение отбрасывает (смысла для него свойства не несут); читатель эффекта оставляет, потому что для эффектов свойства И ЕСТЬ запись.
 pub(super) fn read_object_cstr<'a>(
     payload: &'a [u8],
     pos: &mut usize,

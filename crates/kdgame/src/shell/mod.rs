@@ -1,4 +1,4 @@
-//! OS/present layer — builds on skin_ui. (Filled in Phase 7.)
+//! Слой ОС и вывода на экран — строится поверх skin_ui.
 pub mod app;
 pub mod assets;
 pub mod credits_roll;

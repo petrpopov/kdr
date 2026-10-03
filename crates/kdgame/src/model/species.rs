@@ -1,58 +1,23 @@
-//! `Scripts/species/*.txt` — the animation state machine: which `.SKEL` clip a character plays
-//! for a given stance, weapon class and action. Without this table the ~2400 shipped clips have
-//! no wiring: nothing says a dwarf holding a rifle and walking should play
-//! `dwarf_rf_st_lazy_01` rather than `dwarf_f_st_lazy_01`.
+//! `Scripts/species/*.txt` — автомат анимации: какой клип `.SKEL` играет персонаж для стойки, класса оружия и действия. Без таблицы ~2400 шипнутых клипов ни с чем не связаны (гном с винтовкой, идущий, играет `dwarf_rf_st_lazy_01`, а не `dwarf_f_st_lazy_01`).
 //!
-//! # The corpus is three different shapes, not one
+//! # Три формы корпуса
 //!
-//! 37 files live under `Scripts/species/` across the two overlays (`kdr_scripts`, `datavz`).
-//! Measured directly (`ls` + eyeballing every file), they split cleanly into three shapes:
+//! 37 файлов в `Scripts/species/` двух оверлеев (`kdr_scripts`, `datavz`), замер (`ls` + просмотр каждого файла):
 //!
-//! * **34 bipedal files** (`dwarf.txt`, `human.txt`, `dancer1.txt`, ...) — the actual state
-//!   machine, handled by [`Species::parse`] below.
-//! * **2 vehicle files** (`vehicle.txt`, 55 rows; `small_rat.txt`, 1 row) — one row per
-//!   vehicle/robot, columns are actions directly (no weapon-class dimension: a turret has one
-//!   gun, not eight). Same clip-list cell syntax, so [`VehicleAnim::from_table`] reuses
-//!   [`crate::logic::table::Table`] directly — this shape fits that reader's one-header-per-file
-//!   model with no adjustment. Both are of this SHAPE, but only `vehicle.txt` is ever joined to
-//!   `tech.txt`: the original's record loader opens that one path and nothing else, and no shipped
-//!   `tech.txt` row names `small_rat` (`crate::logic::people::VEHICLE_SPECIES_FILES`).
-//! * **1 sound-scheme file** (`sounds.txt`) — a character-name × sound-category grid of *audio*
-//!   references (`"2d: hacker/rs_01, hacker/rs_02 =600"`), not animation clips at all. It also
-//!   fits [`crate::logic::table::Table`] as-is (114 columns, one header, no oversized record —
-//!   measured with the same script used for the other 36 files). Nothing in this module wraps it
-//!   specifically: a caller reads it with `Table::parse` like any `Scripts/Logic/*.txt` table.
-//!   The corpus gate (`tests/model_species.rs`) still parses it, to cover all 37 files, but does
-//!   not run the `.SKEL`-existence check against it — its cells name sounds, not clips.
+//! * 34 двуногих файла (`dwarf.txt`, `human.txt`, `dancer1.txt`, ...) — сам автомат, [`Species::parse`].
+//! * 2 файла техники (`vehicle.txt`, 55 строк; `small_rat.txt`, 1 строка) — строка на технику/робота, колонки — сами действия (без измерения класса оружия: у башни одна пушка, не восемь). Тот же синтаксис ячеек со списком клипов, поэтому [`VehicleAnim::from_table`] берёт [`crate::logic::table::Table`] как есть. Форма одна, но к `tech.txt` присоединяется только `vehicle.txt`: загрузчик записи оригинала открывает один этот путь, и ни одна шипнутая строка `tech.txt` не называет `small_rat` (`crate::logic::people::VEHICLE_SPECIES_FILES`).
+//! * 1 файл звуковой схемы (`sounds.txt`) — сетка имя персонажа × категория звука со ссылками на ЗВУК (`"2d: hacker/rs_01, hacker/rs_02 =600"`), не клипы. Тоже укладывается в [`crate::logic::table::Table`] (114 колонок, один заголовок, без широких записей); модуль её не оборачивает: вызывающий читает `Table::parse`, как любую `Scripts/Logic/*.txt`. Корпусный гейт (`tests/model_species.rs`) её разбирает (все 37 файлов), но проверку существования `.SKEL` не гоняет — ячейки называют звуки.
 //!
-//! # Why the bipedal shape needs its own reader, not `Table`
+//! # Почему двуногой форме нужен свой читатель, а не `Table`
 //!
-//! [`crate::logic::table::Table`] assumes ONE header record naming the columns, and its
-//! `push_record` hard-errors (`TooManyFields`) on any record wider than that header — a rule
-//! that holds for every other shipped table (`logic/table.rs`'s own doc comment: "no record in
-//! the corpus is longer than its header"). A bipedal species file breaks both assumptions:
+//! [`crate::logic::table::Table`] предполагает ОДНУ запись-заголовок, а `push_record` жёстко падает (`TooManyFields`) на записи шире заголовка (в корпусе других таблиц такого нет). Двуногий файл ломает оба допущения:
 //!
-//! * It carries **four headers**, one per stance block (`Simple Stand:` / `Guard Stand:` / `Sit:`
-//!   / `Suit:`), each renaming the same 8 weapon-class columns. There is no single column schema
-//!   for the file.
-//! * Four shipped files (`homeless.txt`, `art_master.txt`, `big_rat.txt`, `mortimer.txt`,
-//!   measured directly) have `Suit:`-block rows carrying MORE tab-separated fields than the
-//!   file's own title line — but the extra fields are always blank (copy-paste padding from a
-//!   wider template, not real data). `Table::parse` would reject these as `TooManyFields`; this
-//!   reader tolerates trailing blank fields on any row.
+//! * ЧЕТЫРЕ заголовка, по одному на блок стойки (`Simple Stand:` / `Guard Stand:` / `Sit:` / `Suit:`), каждый переименовывает те же 8 колонок классов оружия; единой схемы колонок нет;
+//! * в четырёх файлах (`homeless.txt`, `art_master.txt`, `big_rat.txt`, `mortimer.txt`) строки блока `Suit:` несут БОЛЬШЕ полей, чем титульная строка, но лишние всегда пусты (набивка от более широкого шаблона): `Table::parse` отверг бы их, этот читатель терпит хвостовые пустые поля.
 //!
-//! The underlying byte dialect is otherwise identical to `logic/table.rs`'s (CRLF-terminated
-//! records, CP1251, a quote is quoting syntax only at a field's first character, `""` inside a
-//! quoted field is one literal quote, an all-blank record is a section separator). Since
-//! `logic::table`'s tokenizer is a private function of that module and the two padding rules
-//! diverge as above, [`split_records`] below duplicates that dialect rather than adjusting the
-//! shared one — `logic/table.rs` is out of scope for this module (two other readers, `skn2.rs`
-//! and `skel.rs`, are being written against it in parallel). In practice the divergent
-//! quote-handling path is inert on this corpus: zero of the 34 bipedal files contain a `"`
-//! character (measured with `grep -c '"'` over the whole directory), so it is kept only for
-//! faithfulness to the documented dialect, not because this corpus exercises it.
+//! Байтовый диалект тот же, что у `logic/table.rs` (записи CRLF, CP1251, кавычка — синтаксис только на первом символе поля, `""` внутри — одна литеральная кавычка, полностью пустая запись — разделитель секций). Токенайзер `logic::table` приватный, а правила набивки расходятся, поэтому [`split_records`] дублирует диалект, а не правит общий (`logic/table.rs` вне объёма модуля). Ветка кавычек на корпусе инертна: ни в одном из 34 файлов нет `"` (`grep -c '"'`), она оставлена ради верности диалекту.
 //!
-//! # Layout of a bipedal file, as measured (not assumed)
+//! # Раскладка двуногого файла (замер)
 //!
 //! ```text
 //! record 0: "Animations for dwarf."                      <- description, field 0 only
@@ -68,47 +33,22 @@
 //! (trailing all-blank records: file padding, dropped as separators)
 //! ```
 //!
-//! Every one of the 34 files has exactly 4 stance blocks in exactly this order, and every block
-//! has exactly 15 action rows in exactly this order — measured across the whole corpus before
-//! writing this reader (see `tests/model_species.rs`'s corpus test for the assertions). That
-//! regularity is what makes **positional** indexing the right design, not name lookup:
+//! Все 34 файла содержат ровно 4 блока стойки в этом порядке и по 15 строк действий в каждом (замер по корпусу, `tests/model_species.rs`). Поэтому верна ПОЗИЦИОННАЯ индексация, а не поиск по имени:
 //!
-//! * The 14th action is spelled `AimShoot` in the `Simple Stand:` block but `ShootAim` in the
-//!   other three (measured on all 34 files) — same slot, inconsistent label. Matching by name
-//!   would need to know both spellings; matching by position does not care.
-//! * `destroyer.txt`'s `Sit:` block header names weapon-class column 6 `` ` `` instead of
-//!   `Special` (a shipped typo — see `docs/bugs/2026-07-31-shipped-data-rot.md`). Position-based
-//!   reading is unaffected; a reader that looked up "the Special column by name" would silently
-//!   drop that column for that one stance.
-//! * `homeless.txt`'s `Suit:` block spells the 7th action row `Shoot` instead of `Shoot Recoil` —
-//!   colliding with the 6th row's real `Shoot` label. Position-based reading again sidesteps it.
+//! * 14-е действие названо `AimShoot` в `Simple Stand:` и `ShootAim` в остальных трёх (все 34 файла) — тот же слот, разные подписи;
+//! * в `destroyer.txt` заголовок блока `Sit:` называет колонку 6 `` ` `` вместо `Special` (опечатка в данных): поиск колонки `Special` по имени тихо потерял бы её для этой стойки;
+//! * в `homeless.txt` блок `Suit:` называет 7-ю строку `Shoot` вместо `Shoot Recoil`, сталкиваясь с настоящей `Shoot` 6-й строки.
 //!
-//! So [`Species`] never matches a row or column by its label text; [`Action`], [`WeaponClass`]
-//! and [`Stance`] are fixed-position enums whose order IS the schema, and the shipped label text
-//! is not retained (the three anomalies above are read correctly here, but by construction, not
-//! because this module double-checked the label — the label mismatches are undetectable outside
-//! disassembling the original loader, and the project's data-rot policy is to reproduce shipped
-//! quirks rather than "fix" them).
+//! [`Species`] никогда не сопоставляет строку/колонку по тексту подписи; [`Action`], [`WeaponClass`] и [`Stance`] — перечисления с фиксированными позициями, порядок которых И ЕСТЬ схема, подпись не хранится (три аномалии читаются верно по построению: несовпадение подписей не выявить без дизассемблера загрузчика оригинала, а политика проекта — воспроизводить шипнутые странности, не «чинить»).
 //!
-//! # The two extra columns
+//! # Две дополнительные колонки
 //!
-//! Only the `Simple Stand:` block carries two more columns past the 8 weapon classes, at field
-//! positions 9 and 10, and only two of its 16 records use them (measured: every other cell in
-//! columns 9/10, across the whole block and across `Guard Stand:`/`Sit:`/`Suit:` entirely, is
-//! blank):
+//! Только блок `Simple Stand:` несёт ещё две колонки за 8 классами (поля 9 и 10), и лишь две его записи из 16 их используют (все прочие ячейки 9/10, включая блоки `Guard Stand:`/`Sit:`/`Suit:`, пусты):
 //!
-//! * The **header** record (`Simple Stand:`) itself: field 9 is the literal label `Special:`
-//!   (present on 31 of 34 files; blank on `art_master.txt`/`big_rat.txt`/`mortimer.txt`), field
-//!   10 is a single clip name or `-` — a species-wide "special idle" clip (a smoking loop, a
-//!   dance loop, ...). Read into [`Species::special_clip`].
-//! * The **`Lazy` action row**: field 9 is the literal label `fear` (present on 24 of 34 files),
-//!   field 10 is a single clip name or `-` — the species' fear-reaction clip. Read into
-//!   [`Species::fear_clip`]. It shares a text row with the `Lazy`/`Freehands` cell purely by
-//!   spreadsheet layout, not because "fear" is a `Lazy`-stance thing.
+//! * запись-ЗАГОЛОВОК (`Simple Stand:`): поле 9 — метка `Special:` (31 из 34 файлов; пусто у `art_master.txt`/`big_rat.txt`/`mortimer.txt`), поле 10 — один клип или `-` — «особый покой» вида (куренье, танец, ...) → [`Species::special_clip`];
+//! * строка действия `Lazy`: поле 9 — метка `fear` (24 из 34), поле 10 — один клип или `-` — клип реакции страха → [`Species::fear_clip`]. С ячейкой `Lazy`/`Freehands` делит строку лишь раскладкой таблицы, к стойке `Lazy` страх не относится.
 //!
-//! Both labels are checked (loosely — blank is accepted, since three files omit the column
-//! outright) and the parse fails loudly if a stance file ever puts something else there; that
-//! has not happened on the shipped corpus.
+//! Метки проверяются нестрого (пусто допустимо — три файла опускают колонку), разбор падает громко, если там окажется иное; на шипнутом корпусе не бывало.
 
 use mll_core::text::decode_cp1251;
 use serde::{Deserialize, Serialize};
@@ -117,8 +57,7 @@ use std::fmt;
 
 use crate::logic::table::Table;
 
-/// The four postures the state machine keys on, in the order every shipped file lists its four
-/// blocks. `Stance::ALL[i]` is the block whose header text is [`STANCE_LABELS`]`[i]`.
+/// Четыре позы, по которым ключуется автомат, в порядке блоков каждого шипнутого файла; `Stance::ALL[i]` — блок с заголовком [`STANCE_LABELS`]`[i]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Stance {
     SimpleStand,
@@ -136,21 +75,9 @@ impl Stance {
     ];
 }
 
-/// Bridges to [`crate::logic::movepoints::Stance`] — a SEPARATE, narrower enum (three variants,
-/// not this one's four) for the one bit [`crate::logic::movepoints::mp_per_hex`]'s cost formula
-/// actually reads: is the body crouched. The two are not merged into one type because this one is
-/// an ANIMATION state-machine key (one clip-selection block per variant, including `Suit`, which
-/// has no counterpart in `unit_inv.txt`'s crouch/run formula at all) and `logic::movepoints` has no
-/// business depending on the species/clip system just to ask "is this crouching" — nor could it:
-/// `model` already depends on `logic` (this very file imports `crate::logic::table::Table`), so a
-/// `logic::movepoints` type depending back on `model::species::Stance` would cycle. This module
-/// depends on `logic` already, so the conversions live here rather than in `logic::movepoints`.
+/// Мост к [`crate::logic::movepoints::Stance`] — ОТДЕЛЬНОМУ, более узкому перечислению (три варианта) для единственного бита, который читает формула [`crate::logic::movepoints::mp_per_hex`]: пригнуто ли тело. Не объединены: этот тип — ключ АНИМАЦИОННОГО автомата (блок выбора клипа на вариант, включая `Suit`, у которого в формуле присядки/бега `unit_inv.txt` пары нет), и `logic::movepoints` не должен зависеть от системы видов/клипов; да и не может — `model` уже зависит от `logic` (этот файл импортирует `crate::logic::table::Table`), обратная зависимость дала бы цикл; поэтому преобразования здесь.
 ///
-/// Lossless both ways: `SimpleStand`<->`SimpleStand`, `GuardStand`<->`GuardStand`, `Sit`<->`Crouch`;
-/// `Suit` (scuba gear) has no movement-cost equivalent, so it is billed as standing — matching
-/// `mp_per_hex`'s own formula, which only ever reads a binary crouch/not-crouch flag, never a
-/// four-way posture. The reverse direction (`movepoints::Stance -> Stance`) never needs to produce
-/// `Suit` for the same reason: nothing about a movement-cost `Stance` implies scuba gear.
+/// Без потерь в обе стороны: `SimpleStand`<->`SimpleStand`, `GuardStand`<->`GuardStand`, `Sit`<->`Crouch`; `Suit` (акваланг) эквивалента в стоимости движения не имеет и считается как стоя — формула `mp_per_hex` читает только бит присядки. Обратное направление `Suit` не порождает.
 impl From<Stance> for crate::logic::movepoints::Stance {
     fn from(stance: Stance) -> Self {
         match stance {
@@ -162,8 +89,7 @@ impl From<Stance> for crate::logic::movepoints::Stance {
     }
 }
 
-/// The reverse of [`From<Stance> for crate::logic::movepoints::Stance`] — see that impl's own doc
-/// for why the two types stay separate and how the (lossless, both ways) mapping was chosen.
+/// Обратное к [`From<Stance> for crate::logic::movepoints::Stance`] (почему типы раздельны — там).
 impl From<crate::logic::movepoints::Stance> for Stance {
     fn from(stance: crate::logic::movepoints::Stance) -> Self {
         use crate::logic::movepoints::Stance as MovementStance;
@@ -204,18 +130,10 @@ mod stance_bridge_tests {
     }
 }
 
-/// The literal block-header text for each [`Stance`], in [`Stance::ALL`] order. Used only to
-/// locate the four blocks while parsing; never used again afterwards (see the module doc for why
-/// class/action labels are not retained either).
+/// Буквальный текст заголовка блока для каждой [`Stance`] в порядке [`Stance::ALL`]; нужен только чтобы найти четыре блока при разборе.
 const STANCE_LABELS: [&str; 4] = ["Simple Stand:", "Guard Stand:", "Sit:", "Suit:"];
 
-/// The 8 weapon classes a stance block lists as columns, in shipped column order. Read
-/// positionally (column `1 + index`), never by matching the header text — see the module doc's
-/// `destroyer.txt` backtick example.
-// `Ord` follows [`WeaponClass::ALL`] (= the shipped column order), so a `BTreeMap` keyed by class
-// iterates left to right across a stance block rather than alphabetically.
-/// Serde — колонка `hold_type` едет в сейве внутри
-/// `PopulationPlacement::weapon_class` (проект §2.3).
+/// 8 классов оружия — колонки блока стойки в шипнутом порядке; читаются позиционно (колонка `1 + index`), не по тексту заголовка (пример с обратной кавычкой в `destroyer.txt`, модуль). `Ord` следует [`WeaponClass::ALL`] (шипнутый порядок колонок), так что `BTreeMap` по классу обходит блок слева направо, а не по алфавиту. Serde — колонка `hold_type` едет в сейве внутри `PopulationPlacement::weapon_class` (проект §2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum WeaponClass {
     Freehands,
@@ -240,21 +158,15 @@ impl WeaponClass {
         WeaponClass::Cannon,
     ];
 
-    /// Which stance-block column an item's `hold_type` cell selects
-    /// (`weapons.txt`/`grenades.txt`/`equipment.txt` all carry the column).
+    /// Какую колонку блока стойки выбирает ячейка `hold_type` предмета (колонка есть у `weapons.txt`/`grenades.txt`/`equipment.txt`).
     ///
-    /// **The column is the BIT NUMBER of a mask, not the value of the string's enum.** The
-    /// original walks three hops, and only the third one names a column:
+    /// Колонка — НОМЕР БИТА маски, не значение enum строки. Оригинал идёт тремя шагами, колонку называет третий:
     ///
-    /// 1. `sub_535B70` — string to a 9-valued enum: `none=0 rifle=1 pistol=2 cannon=3
-    ///    autocannon=4 rocket=5 special=6 grenade=7 freehands=8`;
-    /// 2. `sub_547A50` — `switch` on that enum, passing a one-bit MASK on to `sub_449850`;
-    /// 3. `sub_449850` — `_BitScanForward(mask)`, storing the resulting bit number at `this+85`.
+    /// 1. `sub_535B70` — строка в 9-значный enum: `none=0 rifle=1 pistol=2 cannon=3 autocannon=4 rocket=5 special=6 grenade=7 freehands=8`;
+    /// 2. `sub_547A50` — `switch` по enum, передаёт `sub_449850` однобитную МАСКУ;
+    /// 3. `sub_449850` — `_BitScanForward(mask)`, номер бита пишется в `this+85`.
     ///
-    /// That bit number indexes [`WeaponClass::ALL`] (= the shipped column order of every
-    /// `species/*.txt` stance block, read positionally). The enum's own numbering is NOT the
-    /// column order and must not be substituted for it — `cannon` is enum 3 but mask `0x80`,
-    /// i.e. column 7, the LAST column, and that reshuffle is exactly what the mask exists for:
+    /// Номер бита индексирует [`WeaponClass::ALL`] (шипнутый порядок колонок блоков `species/*.txt`, позиционно); нумерация enum НЕ порядок колонок: `cannon` — enum 3, но маска `0x80`, колонка 7 (последняя).
     ///
     /// | `hold_type` | enum (`0x535B70`) | mask (`0x547A50`) | bit = column |
     /// |-------------|-------------------|-------------------|--------------|
@@ -267,16 +179,10 @@ impl WeaponClass {
     /// | `grenade`   | 7                 | `0x40`            | 6 `Grenade`  |
     /// | `cannon`    | 3                 | `0x80`            | 7 `Cannon`   |
     ///
-    /// `None` means **the class does not change**, not "Freehands": `sub_547A50`'s `switch` has
-    /// no `case 0`, so a `none`/blank cell (and, since `sub_535B70` maps anything it does not
-    /// recognise to `0`, any unknown spelling) never reaches `sub_449850` at all and the holder
-    /// keeps whatever class it already had. The caller decides what a fresh body starts as —
-    /// see [`crate::logic::hold::weapon_class_of`], which starts bodies at `Freehands` because
-    /// `sub_548020` gives empty hands mask `0x01`.
+    /// `None` — класс НЕ меняется, а не «Freehands»: у `switch` `sub_547A50` нет `case 0`, ячейка `none`/пустая (и любое написание, которое `sub_535B70` не знает, — оно даёт `0`) до `sub_449850` не доходит, держатель сохраняет прежний класс. Чем начинается свежее тело — решает вызывающий ([`crate::logic::hold::weapon_class_of`]: `Freehands`, потому что `sub_548020` даёт пустым рукам маску `0x01`).
     #[must_use]
     pub fn from_hold_type(hold_type: &str) -> Option<WeaponClass> {
-        // `sub_547A50`'s switch, written as the mask it passes on rather than as a column index,
-        // so the "bit number, not enum value" step above stays visible in the code.
+        // `switch` `sub_547A50` записан как передаваемая маска, а не индекс колонки: шаг «номер бита, не enum» виден в коде.
         let mask: u8 = match hold_type.trim().to_ascii_lowercase().as_str() {
             "freehands" => 0x01,
             "pistol" => 0x02,
@@ -286,23 +192,17 @@ impl WeaponClass {
             "special" => 0x20,
             "grenade" => 0x40,
             "cannon" => 0x80,
-            // `none`, blank (`items.rs` normalises the table's `-` to an empty string), and any
-            // spelling `sub_535B70` does not know all land on enum 0 — no `sub_449850` call.
+            // `none`, пусто (`items.rs` нормализует `-` в пустую строку) и любое неизвестное `sub_535B70` написание дают enum 0 — вызова `sub_449850` нет.
             _ => return None,
         };
-        // `sub_449850`'s `_BitScanForward`.
+        // `_BitScanForward` у `sub_449850`.
         WeaponClass::ALL
             .get(mask.trailing_zeros() as usize)
             .copied()
     }
 }
 
-/// The 15 actions every stance block lists as rows, in shipped row order. Read positionally
-/// (row index within the block), never by matching the row label — see the module doc's
-/// `AimShoot`/`ShootAim` and `homeless.txt` `Shoot`/`Shoot Recoil` examples. `Reload` corresponds
-/// to the shipped label `reload` (lower-case, unlike its neighbours — data, not normalized away;
-/// see `docs/bugs/2026-07-31-shipped-data-rot.md`), also read by position, so the case wrinkle
-/// never has to be matched at all.
+/// 15 действий, которые перечисляет каждый блок стойки как строки, в шипнутом порядке; читаются позиционно (индекс строки в блоке), не по подписи (`AimShoot`/`ShootAim`, `Shoot`/`Shoot Recoil` у `homeless.txt`, модуль). `Reload` — шипнутая подпись `reload` в нижнем регистре, в отличие от соседей (данные, не нормализуется), тоже по позиции — регистр сопоставлять не приходится.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     Lazy,
@@ -345,23 +245,21 @@ impl Action {
 const CLASS_COUNT: usize = WeaponClass::ALL.len();
 const ACTION_COUNT: usize = Action::ALL.len();
 
-/// A parsed bipedal `species/*.txt` file: the stance × weapon-class × action → clip matrix, plus
-/// the two species-wide extra clips (see the module doc).
+/// Разобранный двуногий `species/*.txt`: матрица стойка × класс оружия × действие → клип плюс два клипа вида (модуль).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Species {
     name: String,
-    /// Record 0, field 0 verbatim (e.g. `"Animations for dwarf."`).
+    /// Запись 0, поле 0 как есть (`"Animations for dwarf."`).
     description: String,
-    /// `Simple Stand:` header row, field 10 — species-wide "special idle" clip. Empty when the
-    /// cell reads `-` or the column is absent (`art_master.txt`/`big_rat.txt`/`mortimer.txt`).
+    /// Заголовок `Simple Stand:`, поле 10 — «особый покой» вида; пусто при `-` или без колонки (`art_master.txt`/`big_rat.txt`/`mortimer.txt`).
     special_clip: Vec<String>,
-    /// `Lazy` action row, field 10 — species-wide fear-reaction clip. Empty under the same rules.
+    /// Строка `Lazy`, поле 10 — клип реакции страха; пусто по тем же правилам.
     fear_clip: Vec<String>,
-    /// Flat `[Stance][WeaponClass][Action]` cells; index via [`cell_index`].
+    /// Плоские ячейки `[Stance][WeaponClass][Action]`; индекс — [`cell_index`].
     cells: Vec<Vec<String>>,
 }
 
-/// Why a `species/*.txt` file did not parse.
+/// Почему `species/*.txt` не разобрался.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpeciesError {
     pub species: String,
@@ -370,21 +268,19 @@ pub struct SpeciesError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpeciesErrorKind {
-    /// The file holds no records at all.
     Empty,
-    /// A quoted field never closed before end of file.
+    /// Кавычка поля не закрылась до конца файла.
     UnterminatedQuote,
-    /// Something other than exactly 4 stance-block headers was found.
+    /// Найдено не ровно 4 заголовка блоков стойки.
     WrongStanceBlockCount { found: usize },
-    /// A stance block was found out of the expected `Simple Stand:` / `Guard Stand:` / `Sit:` /
-    /// `Suit:` order.
+    /// Блок стойки не в порядке `Simple Stand:` / `Guard Stand:` / `Sit:` / `Suit:`.
     StanceOutOfOrder {
         expected: &'static str,
         found: String,
     },
-    /// A stance block did not have exactly 15 action rows.
+    /// У блока стойки не ровно 15 строк действий.
     WrongActionCount { stance: &'static str, found: usize },
-    /// The `Special:`/`fear` marker column held neither the expected literal label nor blank.
+    /// Колонка меток `Special:`/`fear` несла не ожидаемую метку и не пусто.
     UnexpectedLabel { row: &'static str, found: String },
 }
 
@@ -419,8 +315,7 @@ fn cell_index(stance: Stance, class: WeaponClass, action: Action) -> usize {
 }
 
 impl Species {
-    /// Parse a bipedal `species/*.txt` file. `name` is the caller's identity for it (the file
-    /// stem, e.g. `"dwarf"`), used only in error messages.
+    /// Разбирает двуногий `species/*.txt`; `name` — идентичность вызывающего (имя файла, `"dwarf"`), только для сообщений об ошибках.
     pub fn parse(name: &str, bytes: &[u8]) -> Result<Self, SpeciesError> {
         let text = decode_cp1251(bytes);
         let records = split_records(name, &text)?;
@@ -552,16 +447,13 @@ impl Species {
         &self.fear_clip
     }
 
-    /// The clip-name list the engine picks from for this stance/class/action, in file order.
-    /// Empty when the shipped cell reads `-`.
+    /// Список клипов, из которого движок выбирает для стойки/класса/действия, в порядке файла; пусто, если ячейка `-`.
     #[must_use]
     pub fn clips(&self, stance: Stance, class: WeaponClass, action: Action) -> &[String] {
         &self.cells[cell_index(stance, class, action)]
     }
 
-    /// Every clip name this file references, main matrix plus the two extra columns, for a
-    /// caller to cross-check against the shipped `.SKEL` corpus. Duplicates are not removed —
-    /// callers that want unique names collect into a set.
+    /// Все клипы, на которые ссылается файл (матрица и две доп. колонки) — для сверки с шипнутым корпусом `.SKEL`; дубли не убираются.
     pub fn clip_references(&self) -> impl Iterator<Item = &str> {
         self.cells
             .iter()
@@ -571,12 +463,7 @@ impl Species {
     }
 }
 
-/// One row of `vehicle.txt`/`small_rat.txt`: a vehicle or robot's animation set. No weapon-class
-/// dimension (a vehicle has one gun, not eight), so this is flat action → clip-list, unlike
-/// [`Species`]. Column names quoted below are the exact shipped header text, case included —
-/// looked up by name through [`Table`] rather than by position, since (unlike the bipedal shape)
-/// this table has exactly one header for the whole file and fits `Table`'s model with no
-/// adjustment.
+/// Строка `vehicle.txt`/`small_rat.txt`: набор анимаций техники или робота. Измерения класса оружия нет (у техники одна пушка, не восемь), поэтому плоско действие → список клипов, в отличие от [`Species`]. Имена колонок — точный шипнутый текст с регистром, ищутся по имени через [`Table`], а не по позиции: у этой таблицы ровно один заголовок на файл, и `Table` ей подходит без правок.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VehicleAnim {
     pub name: String,
@@ -588,7 +475,7 @@ pub struct VehicleAnim {
     pub turn: Vec<String>,
     pub shoot: Vec<String>,
     pub shoot_recoil: Vec<String>,
-    /// `"x;y;z;"`-style offset text, not parsed here — out of this module's scope (clip wiring).
+    /// Текст смещения вида `"x;y;z;"`, здесь не разбирается — вне объёма модуля (проводка клипов).
     pub barrel_one: String,
     pub bone_one: String,
     pub barrel_two: String,
@@ -601,8 +488,7 @@ pub struct VehicleAnim {
 }
 
 impl VehicleAnim {
-    /// Build every row of an already-parsed `vehicle.txt`/`small_rat.txt` (`Table::parse` reads
-    /// either directly — see the module doc for why this shape needs no dedicated tokenizer).
+    /// Строит все строки уже разобранного `vehicle.txt`/`small_rat.txt` (`Table::parse` читает оба напрямую, модуль).
     #[must_use]
     pub fn from_table(table: &Table) -> Vec<VehicleAnim> {
         table
@@ -630,8 +516,7 @@ impl VehicleAnim {
             .collect()
     }
 
-    /// Every clip name this row references, across its 7 action columns (duplicates kept, same
-    /// contract as [`Species::clip_references`]).
+    /// Все клипы строки по 7 колонкам действий (дубли остаются, контракт как у [`Species::clip_references`]).
     pub fn clip_references(&self) -> impl Iterator<Item = &str> {
         [
             &self.lazy,
@@ -647,47 +532,20 @@ impl VehicleAnim {
     }
 }
 
-/// The delimiter set both of the original's clip-cell tokenizers are initialized with, byte for
-/// byte: comma, SPACE, DOT, semicolon and tab (`sub_446FC0` @ `0x446FC0` for the bipedal matrix,
-/// `sub_447200` @ `0x447200` for the vehicle rows — both build the same `", .;\t"` string into
-/// their own lazily-initialized `_STL::basic_string` global, `unk_70C44C` and `unk_70C474`, and
-/// walk the cell with `find_first_of`/`find_first_not_of` over it).
-///
-/// **Proven by disassembly, not inferred**: the port used to split on `,` alone, which is what
-/// merged `bardrinker.txt`'s `drinker_lazy_03.drinker_lazy_04` into one unresolvable name — see
-/// [`parse_cell`].
+/// Набор разделителей, которым инициализированы ОБА токенайзера клип-ячеек оригинала, байт в байт: запятая, ПРОБЕЛ, ТОЧКА, точка с запятой и табуляция (`sub_446FC0` @ `0x446FC0` для двуногой матрицы, `sub_447200` @ `0x447200` для строк техники — оба строят одну строку `", .;\t"` в своём лениво инициализируемом `_STL::basic_string`-глобале, `unk_70C44C` и `unk_70C474`, и обходят ячейку `find_first_of`/`find_first_not_of`). Доказано дизассемблером: порт резал только по `,` и слил `drinker_lazy_03.drinker_lazy_04` из `bardrinker.txt` в одно неразрешимое имя ([`parse_cell`]).
 const CLIP_CELL_DELIMITERS: [char; 5] = [',', ' ', '.', ';', '\t'];
 
-/// Splits one clip-list cell into clip names exactly the way the original's two tokenizers do
-/// (`sub_446FC0` / `sub_447200`, whose bodies are identical apart from the path prefix global they
-/// build afterwards):
+/// Режет клип-ячейку на имена так же, как два токенайзера оригинала (`sub_446FC0` / `sub_447200`, тела идентичны с точностью до глобала префикса пути):
 ///
-/// * cut on any of [`CLIP_CELL_DELIMITERS`], collapsing runs of them (`find_first_not_of`);
-/// * drop an empty piece, and drop any piece whose FIRST byte is `-` (`0x2D`) — the original tests
-///   `token[0] != 45`, so `-` and `-anything` are both skipped, and a name is never trimmed to a
-///   bare `-` first;
-/// * everything else is a clip name.
+/// * по любому из [`CLIP_CELL_DELIMITERS`], серии разделителей схлопываются (`find_first_not_of`);
+/// * пустой кусок и кусок с ПЕРВЫМ байтом `-` (`0x2D`) отбрасываются (`token[0] != 45`: и `-`, и `-что-угодно`; имя до голого `-` не подрезается);
+/// * остальное — имя клипа.
 ///
-/// The original's third rule — stop after 9 SUCCESSFULLY LOADED clips (`while (… && v4 < 9)`,
-/// where `v4` only advances when the resource handle came back non-null) — cannot live here: this
-/// function does not load anything. It is reproduced at the one place that does know whether a
-/// clip loaded, `crate::level::scene::resolve_clip_pool` (`MAX_CLIPS_PER_CELL`).
+/// Третье правило оригинала — остановка после 9 УСПЕШНО ЗАГРУЖЕННЫХ клипов (`while (… && v4 < 9)`, `v4` растёт, когда хендл ресурса не нулевой) — здесь жить не может (функция ничего не грузит); воспроизведено там, где известно, загрузился ли клип: `crate::level::scene::resolve_clip_pool` (`MAX_CLIPS_PER_CELL`).
 ///
-/// Whitespace is no longer trimmed separately because a space IS a delimiter here; a clip name may
-/// still be a relative path (`"dwarf/rl_st_lazy_01"`,
-/// `Animations/Anims/characters/dwarf/rl_st_lazy_01.SKEL` on disk) — `/` is not a delimiter, so
-/// such a name is still kept whole, and a caller checking `.SKEL` existence is the one that decides
-/// how to resolve it (see `tests/model_species.rs`).
+/// Пробелы отдельно не обрезаются: пробел — разделитель; имя клипа может быть относительным путём (`"dwarf/rl_st_lazy_01"`, на диске `Animations/Anims/characters/dwarf/rl_st_lazy_01.SKEL`): `/` не разделитель, имя остаётся целым, а как его разрешать при проверке существования `.SKEL`, решает вызывающий (`tests/model_species.rs`).
 ///
-/// **What this changes on the shipped corpus, measured over all 37 files and all 16 388 bipedal
-/// cells + 392 vehicle cells:** exactly FOUR cells tokenize differently, all of them
-/// `bardrinker.txt`'s `Lazy` cell under `Freehands`/`Pistol` in the `Simple Stand:` and
-/// `Guard Stand:` blocks, where a shipped `.` in place of a `,` used to merge `drinker_lazy_03`
-/// and `drinker_lazy_04` into one name that resolves to nothing. No shipped token starts with `-`
-/// (0), and no cell reaches 9 clips (max 8 bipedal, 6 vehicle) — so the other two rules are inert
-/// on this data and exist for faithfulness, not for effect. See
-/// `docs/bugs/2026-07-31-shipped-data-rot.md` §11 (retracted: that entry was this port's defect,
-/// not shipped rot).
+/// Эффект на корпусе (все 37 файлов, 16 388 двуногих + 392 ячейки техники): иначе токенизируются ровно ЧЕТЫРЕ ячейки — `Lazy` у `bardrinker.txt` под `Freehands`/`Pistol` в блоках `Simple Stand:` и `Guard Stand:`, где шипнутая `.` вместо `,` склеивала `drinker_lazy_03` и `drinker_lazy_04` в имя, не разрешающееся никуда. Токенов с `-` в начале нет (0), ячеек до 9 клипов нет (макс. 8 двуногих, 6 техники): остальные два правила инертны, оставлены ради верности. (Версия «гниль данных» отозвана: это был дефект порта.)
 fn parse_cell(raw: &str) -> Vec<String> {
     raw.split(CLIP_CELL_DELIMITERS)
         .filter(|clip| !clip.is_empty() && !clip.starts_with('-'))
@@ -695,13 +553,7 @@ fn parse_cell(raw: &str) -> Vec<String> {
         .collect()
 }
 
-/// Tokenizes CP1251-decoded text into CRLF-terminated records of tab-separated fields. Same
-/// dialect as `logic::table::split_records` (quote is quoting syntax only at a field's first
-/// character, `""` inside a quoted field is one literal quote, a bare LF also ends a record as a
-/// fallback) — duplicated rather than shared; see the module doc for why. Unlike that function,
-/// this one does not enforce a maximum record width against any header, since the bipedal shape
-/// has no single header (see the module doc's `homeless.txt` example of a real record wider than
-/// the file's title line).
+/// Токенизирует декодированный CP1251 текст в записи с CRLF из полей через табуляцию. Диалект `logic::table::split_records` (кавычка — синтаксис только на первом символе поля, `""` внутри — одна литеральная кавычка, голый LF тоже кончает запись) — продублирован, а не разделён (модуль). В отличие от неё максимальную ширину записи против заголовка не проверяет: у двуногой формы единого заголовка нет (запись `homeless.txt` шире титульной строки).
 fn split_records(name: &str, text: &str) -> Result<Vec<Vec<String>>, SpeciesError> {
     let mut records: Vec<Vec<String>> = Vec::new();
     let mut fields: Vec<String> = Vec::new();
@@ -761,10 +613,7 @@ fn split_records(name: &str, text: &str) -> Result<Vec<Vec<String>>, SpeciesErro
 mod tests {
     use super::*;
 
-    /// Builds a fully-populated, valid bipedal file: 4 stance blocks, 8 classes, 15 actions, one
-    /// predictable clip name per cell (`"{stance}_{class}_{action}"`), plus a special/fear clip on
-    /// the `Simple Stand:` block. `edit` runs over the raw record grid before serializing, so a
-    /// test can corrupt exactly one cell/label without rebuilding the whole fixture by hand.
+    /// Строит полностью заполненный валидный двуногий файл: 4 блока стойки, 8 классов, 15 действий, по предсказуемому клипу на ячейку (`"{stance}_{class}_{action}"`), плюс special/fear на `Simple Stand:`; `edit` правит сырую сетку записей до сериализации — тест портит ровно одну ячейку/метку.
     fn sample(edit: impl FnOnce(&mut Vec<Vec<String>>)) -> Vec<u8> {
         const CLASS_NAMES: [&str; CLASS_COUNT] = [
             "Freehands",
@@ -776,8 +625,7 @@ mod tests {
             "Grenade",
             "Cannon",
         ];
-        // The 14th action is spelled differently on the first block than the other three — a real
-        // shipped quirk (see the module doc), reproduced here so tests exercise it by default.
+        // 14-е действие в первом блоке названо иначе, чем в трёх остальных — шипнутая странность (модуль), воспроизведена, чтобы тесты по умолчанию её задевали.
         let action_names = |block_index: usize| -> [&'static str; ACTION_COUNT] {
             [
                 "Lazy",
@@ -850,10 +698,7 @@ mod tests {
         text.into_bytes()
     }
 
-    /// The fixture's per-cell clip name. Spaces in an action LABEL (`"Shoot Recoil"`) collapse to
-    /// `_` here: a space is a real cell delimiter for the original's tokenizer
-    /// ([`CLIP_CELL_DELIMITERS`]), so a fixture name containing one would be two clips, not one --
-    /// and no shipped clip name contains a space either (measured over all 37 files).
+    /// Имя клипа ячейки фикстуры. Пробелы в ПОДПИСИ действия (`"Shoot Recoil"`) схлопываются в `_`: пробел — настоящий разделитель токенайзера оригинала ([`CLIP_CELL_DELIMITERS`]), имя с ним было бы двумя клипами; ни одно шипнутое имя клипа пробела не содержит (все 37 файлов).
     fn expected_cell(stance_key: &str, class_key: &str, action_label: &str) -> String {
         format!(
             "{stance_key}_{class_key}_{}",
@@ -878,7 +723,7 @@ mod tests {
     #[test]
     fn a_dash_cell_reads_as_no_clips() {
         let bytes = sample(|grid| {
-            // Simple Stand: header is record 3, Lazy row is record 4, Freehands column is field 1.
+            // Заголовок `Simple Stand:` — запись 3, строка `Lazy` — запись 4, колонка `Freehands` — поле 1.
             grid[4][1] = "-".to_owned();
         });
         let species = Species::parse("sample", &bytes).expect("parse");
@@ -899,11 +744,7 @@ mod tests {
         );
     }
 
-    /// The original cuts a clip cell on ALL of `", .;\t"`, not on the comma alone
-    /// (`sub_446FC0`/`sub_447200`, see [`CLIP_CELL_DELIMITERS`]). The `.` is the one that matters
-    /// on shipped data: `bardrinker.txt` writes a dot between two clip names, and a comma-only
-    /// split turns those two shipped clips into one name that resolves to nothing
-    /// (`docs/bugs/2026-07-31-shipped-data-rot.md` §11, retracted).
+    /// Оригинал режет клип-ячейку по ВСЕМУ `", .;\t"`, не только по запятой (`sub_446FC0`/`sub_447200`, [`CLIP_CELL_DELIMITERS`]). Важна `.`: `bardrinker.txt` пишет точку между двумя клипами, и разрезание по запятой делает из них одно имя, не разрешающееся никуда.
     #[test]
     fn a_cell_splits_on_every_delimiter_the_original_uses_not_just_the_comma() {
         assert_eq!(
@@ -934,10 +775,7 @@ mod tests {
         );
     }
 
-    /// `sub_446FC0`/`sub_447200` skip a token whose FIRST byte is `-` (`token[0] != 45`), which is
-    /// wider than the port's old "the token is exactly `-`" test. No shipped cell exercises the
-    /// difference (measured: 0 tokens start with `-` across all 37 files), so this is a
-    /// faithfulness guard, not a fix.
+    /// `sub_446FC0`/`sub_447200` пропускают токен с ПЕРВЫМ байтом `-` (`token[0] != 45`), шире прежнего «токен ровно `-`». Шипнутые ячейки разницы не задевают (0 токенов с `-` в 37 файлах): страж верности, не починка.
     #[test]
     fn a_clip_token_starting_with_a_dash_is_skipped_whole() {
         assert!(parse_cell("-").is_empty());
@@ -954,7 +792,7 @@ mod tests {
 
     #[test]
     fn special_and_fear_columns_are_optional() {
-        // art_master.txt/big_rat.txt/mortimer.txt ship neither column at all.
+        // У `art_master.txt`/`big_rat.txt`/`mortimer.txt` нет обеих колонок.
         let bytes = sample(|grid| {
             grid[3].truncate(9); // drop "Special:" + its value from the header
             grid[4].truncate(9); // drop "fear" + its value from the Lazy row
@@ -966,7 +804,7 @@ mod tests {
 
     #[test]
     fn a_weapon_class_header_typo_does_not_affect_positional_reading() {
-        // destroyer.txt's Sit: block names column 6 "`" instead of "Special" — reproduced here.
+        // В блоке `Sit:` `destroyer.txt` колонка 6 названа "`" вместо "Special" — воспроизведено.
         let bytes = sample(|grid| {
             let sit_header = 3 + 16 * 2; // 3 header rows + two 16-row blocks (Simple, Guard) before Sit:
             grid[sit_header][6] = "`".to_owned();
@@ -980,8 +818,7 @@ mod tests {
 
     #[test]
     fn a_duplicated_action_row_label_does_not_affect_positional_reading() {
-        // homeless.txt's Suit: block spells its 7th row "Shoot" instead of "Shoot Recoil",
-        // colliding with the 6th row's real "Shoot" — reproduced here.
+        // В блоке `Suit:` `homeless.txt` 7-я строка названа "Shoot" вместо "Shoot Recoil", сталкиваясь с настоящей "Shoot" 6-й — воспроизведено.
         let bytes = sample(|grid| {
             let suit_header = 3 + 16 * 3; // three 16-row blocks (Simple, Guard, Sit) before Suit:
             let shoot_recoil_row = suit_header + 7; // header + 6 rows (Lazy..Shoot) lands on row 7
@@ -1038,9 +875,7 @@ mod tests {
 
     #[test]
     fn a_stance_block_out_of_order_is_an_error() {
-        // Swap only the two header labels (not their rows), so block_starts still finds exactly
-        // 4 blocks, in file order, but the first one now reads "Guard Stand:" where "Simple
-        // Stand:" was expected.
+        // Меняются только две подписи заголовков (не строки): `block_starts` по-прежнему находит ровно 4 блока по порядку файла, но первый читается как "Guard Stand:" вместо "Simple Stand:".
         let bytes = sample(|grid| {
             grid[3][0] = "Guard Stand:".to_owned();
             grid[19][0] = "Simple Stand:".to_owned();
@@ -1058,7 +893,7 @@ mod tests {
     #[test]
     fn a_short_stance_block_is_an_error() {
         let bytes = sample(|grid| {
-            // Remove the last action row of Simple Stand: (record 18), leaving 14.
+            // Убрать последнюю строку действия `Simple Stand:` (запись 18): остаётся 14.
             grid.remove(18);
         });
         let error = Species::parse("sample", &bytes).unwrap_err();
@@ -1075,7 +910,7 @@ mod tests {
     fn clip_references_covers_the_matrix_and_the_two_extra_columns() {
         let species = Species::parse("sample", &sample(|_| {})).expect("parse");
         let references: Vec<&str> = species.clip_references().collect();
-        // 4 stances * 8 classes * 15 actions main cells + special_clip + fear_clip, one clip each.
+        // 4 стойки * 8 классов * 15 действий основных ячеек + special_clip + fear_clip, по одному клипу.
         assert_eq!(references.len(), 4 * CLASS_COUNT * ACTION_COUNT + 2);
         assert!(references.contains(&"special_clip"));
         assert!(references.contains(&"fear_clip"));
@@ -1095,8 +930,7 @@ mod tests {
 
     #[test]
     fn a_doubled_quote_is_one_literal_quote() {
-        // No shipped species file actually contains a quote (measured), but the dialect is
-        // shared with logic::table so it is exercised here regardless.
+        // В шипнутых species-файлах кавычек нет (замер), но диалект общий с logic::table, поэтому проверяется здесь.
         let bytes = sample(|grid| {
             grid[4][1] = "\"a\"\"b\"".to_owned();
         });

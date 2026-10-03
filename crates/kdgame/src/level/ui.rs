@@ -1,11 +1,9 @@
-//! The drawing half of the widget engine: a [`Screen`] becomes a flat list of clipped blits.
+//! Рисующая половина движка виджетов: [`Screen`] превращается в плоский список обрезанных blit'ов.
 //!
-//! Everything here is integer pixel arithmetic and knows nothing about wgpu — [`super::ui_pass`]
-//! turns the list into quads, exactly as [`super::halo`]/[`super::halo_pass`] are split. The
-//! original has no such split (it blits straight to a DirectDraw surface), so the seam is this
-//! port's; the arithmetic on either side of it is the original's.
+//! Целочисленная арифметика пикселей без wgpu — [`super::ui_pass`] превращает список в квады (как
+//! [`super::halo`]/[`super::halo_pass`]). Оригинал блитит прямо в поверхность DirectDraw; шов — порта, арифметика по обе стороны — оригинала.
 //!
-//! # The original, in the order this module reproduces it
+//! # Оригинал в порядке воспроизведения
 //!
 //! | what | where |
 //! |---|---|
@@ -16,11 +14,10 @@
 //! | one glyph, clipped | `sub_4B9580` |
 //! | the colour key that makes a picture's background vanish | `sub_4BC680` @ `0x4BC80D`, below |
 //!
-//! # The colour key is CYAN, and it is disassembled
+//! # Ключ цвета — ГОЛУБОЙ (дизассемблер)
 //!
-//! Every shipped interface `.tga` is 24-bit with no alpha channel at all, and 300 of the 774 of
-//! them are more than 15% one single colour. That colour is where the transparency lives, and
-//! `SurfaceMgr::Load` (`sub_4BC680`) is what installs it — disassembled at `0x4BC7EA..0x4BC82F`:
+//! Все шипнутые интерфейсные `.tga` — 24-бит без альфа-канала, и 300 из 774 более чем на 15 % одного цвета:
+//! там и живёт прозрачность; ключ ставит `SurfaceMgr::Load` (`sub_4BC680`), `0x4BC7EA..0x4BC82F`:
 //!
 //! ```text
 //! [ebp-0x30] = DDPIXELFORMAT{dwSize = 0x20}
@@ -33,14 +30,12 @@
 //! call [ecx+0x74]                   ; slot 29 = SetColorKey
 //! ```
 //!
-//! Green | blue with red left out — **pure cyan**, whatever the bit depth: `0x0000FFFF` at 32 bpp,
-//! `0x07FF` in 565. And the shipped art agrees independently: the dominant colour of those 300
-//! files is the byte triple `FF FF 00`, which is TGA's B,G,R order for R=0, G=255, B=255.
+//! Зелёный | синий без красного — чистый голубой при любой глубине: `0x0000FFFF` на 32 bpp, `0x07FF` в 565. Данные
+//! согласны независимо: доминирующий цвет тех 300 файлов — байты `FF FF 00` (порядок B,G,R у TGA для R=0, G=255, B=255).
 //!
-//! # What this module does NOT do
+//! # Чего модуль НЕ делает
 //!
-//! Input. Hit testing already lives in [`Screen::hit_test`], and the focus/event machinery
-//! (`sub_4BB100`, `sub_4BAD60`, `WidgetMouseFocus`) is a separate block of M8.
+//! Ввод: hit-test — [`Screen::hit_test`], фокус и события (`sub_4BB100`, `sub_4BAD60`, `WidgetMouseFocus`) — отдельный блок.
 
 use super::assets::DecodedTexture;
 use crate::logic::interface::{Body, Screen, Widget};
@@ -49,59 +44,42 @@ use crate::model::text::{layout_paragraph, Paragraph};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// `left, top, right, bottom` in absolute device pixels, half-open on the right and bottom — the
-/// same convention [`crate::logic::interface::Region`] uses, and the same one `sub_4763E0` stores.
+/// `left, top, right, bottom` в абсолютных пикселях устройства, справа и снизу полуоткрыто — как [`crate::logic::interface::Region`] и `sub_4763E0`.
 pub type Rect = [i32; 4];
 
-/// How a quad's texels reach the frame.
+/// Как тексели квада попадают в кадр.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiBlend {
-    /// A picture blit with the source colour key of the module header: a texel equal to cyan is
-    /// not written at all, everything else is written opaque and modulated by the quad's colour.
+    /// Blit картинки с ключом источника из шапки модуля: тексель цвета голубого не пишется, остальные пишутся непрозрачно и умножаются на цвет квада.
     Picture = 0,
-    /// A `.mlf` glyph. The atlas byte is coverage AND brightness at once (`sub_4B9B00` expands it
-    /// with `*dst = 0x01010101 * b`), so the colour comes wholly from the quad and the texel only
-    /// says how much of it lands.
+    /// Глиф `.mlf`: байт атласа — и покрытие, и яркость (`sub_4B9B00` разворачивает `*dst = 0x01010101 * b`), цвет целиком от квада.
     Glyph = 1,
 }
 
-/// One blit: a source rectangle of one texture onto a destination rectangle of the frame, 1:1.
+/// Один blit: прямоугольник текстуры в прямоугольник кадра, 1:1. Никогда не масштабируется: оригинал блитит `RECT` в `RECT` через DirectDraw, арт нарисован под размер (из 41 виджета `GameScreen.txt` с картинкой все точно по размеру региона, кроме `metal` — его регион семивершинный ПОЛИГОН, а картинка 360x467 на пять пикселей шире его коробки). Обрезается, не сжимается.
 ///
-/// Never scaled — the blit itself maps texel `src` onto the same pixel count of `dst`, and the
-/// original blits `RECT` to `RECT` through DirectDraw with the shipped art authored to fit: of the
-/// 41 `GameScreen.txt` widgets that carry a picture, every single one is exactly its region's size
-/// but `metal`, whose region is a seven-vertex POLYGON and whose 360x467 picture is therefore five
-/// pixels wider than the polygon's box. Clipped, not squeezed.
-///
-/// HiDPI (2026-09-22, решение порта): `dst` lives in LOGICAL layout pixels — the whole module
-/// lays out in `frame.width / ui_scale × frame.height / ui_scale`, `ui_scale` being the WHOLE
-/// factor from `skin_ui::scene::GpuFrame::whole_ui_scale`. The multiply back to the physical
-/// framebuffer happens in exactly one place, [`super::ui_pass::UiPass::set_frame`], and it is a
-/// whole factor so no quad is ever resampled. At factor 1 the two spaces coincide and nothing in
-/// this module knows the difference.
+/// HiDPI (решение порта): `dst` в ЛОГИЧЕСКИХ пикселях — раскладка идёт в `frame.width / ui_scale × frame.height / ui_scale`, `ui_scale` — ЦЕЛЫЙ множитель `skin_ui::scene::GpuFrame::whole_ui_scale`. Умножение до физического буфера в одном месте — [`super::ui_pass::UiPass::set_frame`], целым множителем, так что ни один квад не пересэмплируется.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UiQuad {
-    /// Index into [`UiFrame::textures`].
+    /// Индекс в [`UiFrame::textures`].
     pub texture: usize,
-    /// Where on the frame, absolute pixels.
+    /// Куда на кадре, абсолютные пиксели.
     pub dst: Rect,
-    /// Where in the texture, texels.
+    /// Откуда в текстуре, тексели.
     pub src: Rect,
-    /// Straight RGBA multiplier. For [`UiBlend::Picture`] this is white for everything the shipped
-    /// data draws; for [`UiBlend::Glyph`] it is the widget's `text_color`.
+    /// RGBA-множитель. У [`UiBlend::Picture`] белый для всего шипнутого; у [`UiBlend::Glyph`] — `text_color` виджета.
     pub color: [f32; 4],
     pub blend: UiBlend,
 }
 
-/// A texture the frame's quads index, with the key it is cached under (a logical asset path for a
-/// picture, `font:<face>` for a glyph atlas).
+/// Текстура, на которую ссылаются квады кадра, с ключом кэша (логический путь картинки, `font:<face>` для атласа глифов).
 #[derive(Debug, Clone)]
 pub struct UiTexture {
     pub key: String,
     pub image: Arc<DecodedTexture>,
 }
 
-/// One frame of the interface overlay, in draw order.
+/// Один кадр интерфейсного оверлея в порядке отрисовки.
 #[derive(Debug, Clone, Default)]
 pub struct UiFrame {
     pub textures: Vec<UiTexture>,
@@ -114,8 +92,7 @@ impl UiFrame {
         self.quads.is_empty()
     }
 
-    /// How many quads of each kind — `(pictures, glyphs)`. Diagnostic, and what the GPU smoke test
-    /// asserts against.
+    /// Сколько квадов каждого вида — `(картинки, глифы)`; шов диагностики и GPU-смоука.
     #[must_use]
     pub fn counts(&self) -> (usize, usize) {
         let glyphs = self
@@ -127,18 +104,14 @@ impl UiFrame {
     }
 }
 
-/// One loaded face plus its atlas as a texture.
+/// Одна загруженная гарнитура с атласом как текстурой.
 #[derive(Debug)]
 pub struct UiFont {
     pub font: Font,
     pub atlas: Arc<DecodedTexture>,
 }
 
-/// Expands a `.mlf` atlas into the RGBA the GPU wants.
-///
-/// Not an invention: `sub_4B9B00` writes each source byte into a 32-bit surface as
-/// `*dst++ = 16843009 * b`, and `16843009` is `0x01010101` — the byte in all four channels. This
-/// is that multiply, done once at load instead of once per blit.
+/// Разворачивает атлас `.mlf` в RGBA для GPU. `sub_4B9B00` пишет каждый байт источника в 32-битную поверхность как `*dst++ = 16843009 * b` (`16843009` = `0x01010101`, байт во все четыре канала); здесь тот же множитель, один раз при загрузке, а не на каждый blit.
 #[must_use]
 pub fn font_atlas_texture(font: &Font) -> Option<DecodedTexture> {
     if font.atlas_width == 0 || font.atlas_height == 0 {
@@ -151,22 +124,16 @@ pub fn font_atlas_texture(font: &Font) -> Option<DecodedTexture> {
     DecodedTexture::new(font.atlas_width, font.atlas_height, rgba).ok()
 }
 
-/// The pictures and faces a screen names, so a caller can load them before the first frame — the
-/// original loads them in the widget constructors (`DXImage::Load` through `sub_4BCAF0`), which is
-/// likewise before anything is drawn.
+/// Картинки и гарнитуры, которые называет экран, — чтобы вызывающий загрузил их до первого кадра (оригинал грузит в конструкторах виджетов, `DXImage::Load` через `sub_4BCAF0`).
 #[derive(Debug, Clone, Default)]
 pub struct ScreenAssets {
-    /// Logical paths, deduplicated and in a stable order.
+    /// Логические пути без дублей в стабильном порядке.
     pub pictures: BTreeSet<String>,
-    /// Face names for `text_font`/`textbox_font`/`edit_font`/`multiedit_font`.
+    /// Имена гарнитур для `text_font`/`textbox_font`/`edit_font`/`multiedit_font`.
     pub fonts: BTreeSet<String>,
 }
 
-/// Extensions this port's texture decoder understands. Anything else a picture column names is
-/// skipped rather than offered to the loader — `GameScreen.txt`'s `journal` widget genuinely lists
-/// `binks-kdr/sign.bik` as one of its three states, and handing that to
-/// [`crate::shell::Assets::texture_rgba`] would let the extension fallback quietly substitute the
-/// unrelated `sign.tga` that lives beside it.
+/// Расширения, которые понимает декодер текстур порта; прочее из колонки картинки пропускается: виджет `journal` в `GameScreen.txt` перечисляет `binks-kdr/sign.bik` третьим состоянием, и [`crate::shell::Assets::texture_rgba`] тихо подставил бы по fallback расширения чужой `sign.tga` рядом.
 const PICTURE_EXTENSIONS: [&str; 2] = [".tga", ".dds"];
 
 fn is_picture(path: &str) -> bool {
@@ -176,7 +143,7 @@ fn is_picture(path: &str) -> bool {
         .any(|extension| lower.ends_with(extension))
 }
 
-/// Everything [`draw_screen`] will ask [`UiResources`] for.
+/// Всё, что [`draw_screen`] запросит у [`UiResources`].
 #[must_use]
 pub fn screen_assets(screen: &Screen) -> ScreenAssets {
     let mut assets = ScreenAssets::default();
@@ -230,11 +197,7 @@ pub fn screen_assets(screen: &Screen) -> ScreenAssets {
     assets
 }
 
-/// The decoded pictures and faces the overlay draws from, keyed the way the screen names them.
-///
-/// Deliberately a plain cache the CALLER fills: `model/` and `level/ui.rs` do no file I/O, so a
-/// mod's own art keeps winning through the one overlay index the rest of the port reads
-/// (`shell::Assets`).
+/// Декодированные картинки и гарнитуры оверлея по именам экрана. Простой кэш, который наполняет ВЫЗЫВАЮЩИЙ: `model/` и `level/ui.rs` файлового ввода-вывода не делают, чтобы арт мода побеждал через единый индекс оверлеев (`shell::Assets`).
 #[derive(Debug, Default)]
 pub struct UiResources {
     pictures: BTreeMap<String, Arc<DecodedTexture>>,
@@ -247,22 +210,13 @@ impl UiResources {
         UiResources::default()
     }
 
-    /// Кладёт картинку в кэш, НАЛОЖИВ ключ прозрачности ([`apply_picture_color_key`]).
-    ///
-    /// Это и есть «поверхность-картинка» оригинала: `SurfaceMgr::Load` (`sub_4BC680`, разбор в
-    /// шапке модуля) вешает `DDCKEY_SRCBLT` ровно на то, что попадает в этот кэш, и ни на что
-    /// другое. Мировые текстуры идут мимо — они приезжают из того же
-    /// [`crate::level::assets::Assets::texture_rgba`], но в [`UiResources`] не ложатся, и ключа у
-    /// них в оригинале тоже нет.
-    ///
-    /// Наложение идёт ЗДЕСЬ, а не в загрузчике, именно потому, что загрузчик один на 2D и 3D.
+    /// Кладёт картинку в кэш, НАЛОЖИВ ключ прозрачности ([`apply_picture_color_key`]): `SurfaceMgr::Load` (`sub_4BC680`, шапка модуля) вешает `DDCKEY_SRCBLT` ровно на то, что попадает в этот кэш. Мировые текстуры идут из того же [`crate::level::assets::Assets::texture_rgba`], но сюда не ложатся — ключа у них нет. Наложение здесь, а не в загрузчике, потому что загрузчик один на 2D и 3D.
     pub fn insert_picture(&mut self, logical: &str, mut image: DecodedTexture) {
         apply_picture_color_key(&mut image);
         self.pictures.insert(logical.to_owned(), Arc::new(image));
     }
 
-    /// Records a face. A face whose atlas is empty is dropped: it can draw nothing, and keeping it
-    /// would make every glyph look up a zero-sized texture.
+    /// Записывает гарнитуру; с пустым атласом отбрасывается (рисовать нечем, глиф искал бы нулевую текстуру).
     pub fn insert_font(&mut self, name: &str, font: Font) {
         let Some(atlas) = font_atlas_texture(&font) else {
             return;
@@ -297,8 +251,7 @@ impl UiResources {
     }
 }
 
-/// ≙ `sub_4763E0`'s component-wise rectangle intersection, which is how `Widget::RecalcAbsolute`
-/// (`sub_4BAE00`) narrows a clip: `max` of the lefts/tops, `min` of the rights/bottoms.
+/// ≙ покомпонентное пересечение прямоугольников `sub_4763E0`, которым `Widget::RecalcAbsolute` (`sub_4BAE00`) сужает обрезку: `max` левых/верхних, `min` правых/нижних.
 #[must_use]
 pub fn intersect(a: Rect, b: Rect) -> Rect {
     [
@@ -309,14 +262,13 @@ pub fn intersect(a: Rect, b: Rect) -> Rect {
     ]
 }
 
-/// Half-open: a rectangle whose right is not past its left covers nothing.
+/// Полуоткрыто: прямоугольник, чей right не правее left, не покрывает ничего.
 #[must_use]
 pub fn is_empty_rect(rect: Rect) -> bool {
     rect[2] <= rect[0] || rect[3] <= rect[1]
 }
 
-/// ≙ the `dst`/`src` pair `sub_4B9580` builds: the destination is clamped into the clip rectangle
-/// and the source is moved by exactly the same amounts, so the blit stays 1:1.
+/// ≙ пара `dst`/`src` из `sub_4B9580`: приёмник зажимается в обрезку, источник сдвигается ровно на столько же, blit остаётся 1:1.
 #[must_use]
 pub fn clip_blit(dst: Rect, src: Rect, clip: Rect) -> Option<(Rect, Rect)> {
     let out = intersect(dst, clip);
@@ -332,12 +284,9 @@ pub fn clip_blit(dst: Rect, src: Rect, clip: Rect) -> Option<(Rect, Rect)> {
     Some((out, moved))
 }
 
-/// `0x00RRGGBB` as the shader wants it.
+/// `0x00RRGGBB` как нужно шейдеру.
 ///
-/// ⚠️ The original stores this colour in the four vertices' DIFFUSE with an **alpha of zero**
-/// (`sub_48D3B0`/`sub_48D700`, and the default is `-1` = `0xFFFFFFFF`). Taken here as fully opaque
-/// instead: a zero alpha would make every string in the game invisible, so the original's blend
-/// state plainly does not read it. Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+/// ОТСТУПЛЕНИЕ: оригинал кладёт цвет в DIFFUSE четырёх вершин с альфой НОЛЬ (`sub_48D3B0`/`sub_48D700`, умолчание `-1` = `0xFFFFFFFF`); порт берёт полностью непрозрачным — нулевая альфа сделала бы невидимой каждую строку игры, значит blend оригинала её не читает.
 #[must_use]
 pub fn text_color(rgb: u32) -> [f32; 4] {
     [
@@ -348,32 +297,18 @@ pub fn text_color(rgb: u32) -> [f32; 4] {
     ]
 }
 
-/// White — what a picture blit is modulated by when nothing tints it.
+/// Белый — чем модулируется blit картинки без тонировки.
 pub const PLAIN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
-/// Блок F: цвет-ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`,
-/// `0x484BDE`, `0x484CC7`), то есть `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`.
-///
-/// **Не выдумка порта, а формат шипнутых данных**: у всех 319 файлов
-/// `Pictures/Interface/Inventory/**/*.tga` самый частый цвет — ровно этот.
+/// Ключ прозрачности иконки предмета — `cmp eax, 0xffff00` (`0x484AFE`, `0x484BDE`, `0x484CC7`): `COLORREF 0x00BBGGRR` = голубой `RGB(0, 255, 255)`. Формат шипнутых данных: у всех 319 файлов `Pictures/Interface/Inventory/**/*.tga` самый частый цвет — этот.
 pub const ICON_COLORKEY: [u8; 3] = [0, 255, 255];
 
-/// Тот же ключ, но в виде `0xAARRGGBB` растрового слоя — единственное определение на весь порт.
-/// Тест `the_two_spellings_of_the_colour_key_agree` держит обе записи вместе.
+/// Тот же ключ как `0xAARRGGBB` растрового слоя — единственное определение на порт; `the_two_spellings_of_the_colour_key_agree` держит обе записи вместе.
 pub use skin_ui::tga::SOURCE_COLOR_KEY;
 
-/// Наложить ключ прозрачности на 2D-картинку интерфейса. Вызывается из
-/// [`UiResources::insert_picture`], то есть на КАЖДУЮ картинку, которую видит игрок: HUD,
-/// инвентарь, портреты, курсоры, экран скрытого хода, синтезированные варианты иконок.
+/// Накладывает ключ прозрачности на 2D-картинку интерфейса; вызывается из [`UiResources::insert_picture`], то есть на КАЖДУЮ картинку игрока (HUD, инвентарь, портреты, курсоры, экран скрытого хода, синтезированные иконки). Правила и доказательства — [`skin_ui::tga::apply_source_color_key`]; здесь та же арифметика по RGBA-байтам ([`DecodedTexture`] в RGBA).
 ///
-/// Правила и доказательства — [`skin_ui::tga::apply_source_color_key`]; здесь та же арифметика по
-/// RGBA-байтам, потому что [`DecodedTexture`] живёт в RGBA, а не в `0xAARRGGBB`.
-///
-/// ⚠️ Одно исключение, которого нет у оригинала: **однотонная полностью прозрачная картинка не
-/// трогается**. Такую не рисует ни один шипнутый файл (у всех 75 картинок интерфейса с нулевой
-/// альфой минимум два разных цвета), зато её строит сам порт — заглушка `1×1` на месте
-/// непрогрузившейся картинки (`scene.rs`, `DecodedTexture::new(1, 1, vec![0; 4])`). Правило
-/// «нулевой альфа-слой считай отсутствующим» сделало бы её чёрной точкой.
+/// ОТСТУПЛЕНИЕ: однотонная полностью прозрачная картинка не трогается. Ни один шипнутый файл такой не даёт (у всех 75 интерфейсных картинок с нулевой альфой минимум два цвета), зато её строит порт — заглушка `1×1` вместо непрогрузившейся (`scene.rs`, `DecodedTexture::new(1, 1, vec![0; 4])`); правило «нулевой альфа-слой считай отсутствующим» сделало бы её чёрной точкой.
 pub fn apply_picture_color_key(image: &mut DecodedTexture) {
     key_rgba(&mut image.rgba);
     for mip in &mut image.shipped_mips {
@@ -401,11 +336,7 @@ fn key_rgba(rgba: &mut [u8]) {
     }
 }
 
-/// Блок F ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез одного дополнительного растра иконки
-/// предмета: шахматная заливка `fill` по КОПИИ базовой картинки.
-///
-/// Три функции оригинала отличаются РОВНО значением `fill` (`push 0xff` красный, `push 0xffff`
-/// жёлтый, `push 0xffffff` белый); всё остальное у них одно и то же, инструкция в инструкцию:
+/// ≙ `0x484A70` / `0x484B50` / `0x484C30` — синтез дополнительного растра иконки предмета: шахматная заливка `fill` по КОПИИ базовой картинки. Три функции различаются ТОЛЬКО `fill` (`push 0xff` красный, `push 0xffff` жёлтый, `push 0xffffff` белый), остальное инструкция в инструкцию:
 ///
 /// ```text
 /// for y in 0..dwHeight { for x in 0..dwWidth {          // [ebp-0x78], [ebp-0x74]
@@ -415,18 +346,11 @@ fn key_rgba(rgba: &mut [u8]) {
 /// } }
 /// ```
 ///
-/// Красится **ровно половина растра, включая `(0, 0)`** — предикат истинен при чётной сумме
-/// координат. Порядок двух проверок у третьей функции обратный (сначала чётность, потом ключ), но
-/// результат от этого не меняется, и золотая таблица это показывает.
+/// Красится ровно половина растра, включая `(0, 0)` (чётная сумма координат). У третьей функции порядок двух проверок обратный (чётность, потом ключ) — результат тот же (золотая таблица).
 ///
-/// ДОКАЗАНО ИСПОЛНЕНИЕМ БАЙТОВ: `crates/kdgame/oracle/gold/icon_variant_fill.tsv`,
-/// `tools/gen_gold_m8_icon.py` — три цикла прогнаны в эмуляторе целиком, заглушены только два
-/// вызова GDI на итерацию (импортов в образе нет).
+/// ДОКАЗАНО ИСПОЛНЕНИЕМ БАЙТОВ: `crates/kdgame/oracle/gold/icon_variant_fill.tsv`, `tools/gen_gold_m8_icon.py` — три цикла прогнаны в эмуляторе целиком, заглушены два вызова GDI на итерацию (импортов в образе нет).
 ///
-/// ⚠️ **Альфа не трогается.** У оригинала её нет вовсе: он работает по 24-битной поверхности
-/// DirectDraw, а прозрачность у него и есть [`ICON_COLORKEY`]. Этот порт держит иконку в RGBA,
-/// поэтому ключевой пиксель пропускается по своим трём каналам, а альфа перекладывается как есть —
-/// прозрачные места остаются прозрачными.
+/// Альфа не трогается: у оригинала её нет (24-битная поверхность, прозрачность — [`ICON_COLORKEY`]); порт держит иконку в RGBA, ключевой пиксель пропускается по трём каналам, альфа переносится как есть.
 #[must_use]
 pub fn tint_icon_variant(source: &DecodedTexture, fill: [u8; 3]) -> DecodedTexture {
     let mut rgba = source.rgba.clone();
@@ -449,20 +373,17 @@ pub fn tint_icon_variant(source: &DecodedTexture, fill: [u8; 3]) -> DecodedTextu
         width: source.width,
         height: source.height,
         rgba,
-        // Мип-цепочка исходника сюда не переносится: она описывает ДРУГИЕ пиксели, а пересчитать
-        // её шахматкой значит выдумать фильтрацию, которой у оригинала нет. Загрузка текстуры
-        // построит цепочку сама (`gpu.rs`), как и для любого TGA.
+        // Мип-цепочка источника не переносится: она описывает ДРУГИЕ пиксели, пересчёт шахматкой — выдуманная фильтрация. Загрузка текстуры строит цепочку сама (`gpu.rs`).
         shipped_mips: Vec::new(),
     }
 }
 
-/// Builds one [`UiFrame`], interning textures as the walk needs them.
+/// Строит один [`UiFrame`], вводя текстуры по мере обхода.
 pub struct UiBuilder<'a> {
     resources: &'a UiResources,
     frame: UiFrame,
     slots: BTreeMap<String, usize>,
-    /// Pictures and faces a widget asked for and the cache did not have, so a caller can report
-    /// them once instead of drawing nothing and saying nothing.
+    /// Картинки и гарнитуры, которых виджет просил, а в кэше не было — чтобы вызывающий сообщил один раз, а не рисовал молча ничего.
     missing: BTreeSet<String>,
 }
 
@@ -482,7 +403,7 @@ impl<'a> UiBuilder<'a> {
         self.frame
     }
 
-    /// What the walk asked for and did not find, in a stable order.
+    /// Что обход просил и не нашёл, в стабильном порядке.
     #[must_use]
     pub fn missing(&self) -> Vec<String> {
         self.missing.iter().cloned().collect()
@@ -501,23 +422,14 @@ impl<'a> UiBuilder<'a> {
         index
     }
 
-    /// D3 ≙ a `DDBLT_COLORFILL` blit — a rectangle of one flat colour, with no picture behind
-    /// it.
-    ///
-    /// The original has exactly this primitive and reaches it through DirectDraw rather than
-    /// through a widget: `sub_474BF0` (`0x474BF0`), the fill of `ScriptSceneScreen::Curtain`, is
-    /// disassembled at `0x474C28..0x474C64` as
+    /// ≙ blit `DDBLT_COLORFILL` — прямоугольник плоского цвета без картинки. Оригинал достаёт его через DirectDraw, а не виджет: `sub_474BF0` (`0x474BF0`), заливка `ScriptSceneScreen::Curtain`, дизассемблирована `0x474C28..0x474C64`:
     ///
     /// ```text
     /// memset(&fx, 0, 0x64); fx.dwSize = 0x64; fx.dwFillColor = 0   ; [ebp-0x94] = fx + 80
     /// surface->vt[5](0, 0, 0, 0x400 /* DDBLT_COLORFILL */, &fx)
     /// ```
     ///
-    /// So the seam is this port's (a quad list instead of a surface), and the pixels are the
-    /// original's. Implemented with a 1x1 opaque-white texel that the quad's colour modulates,
-    /// which is the only quad shape [`super::ui_pass`] knows; it is the one place in this module
-    /// where a source rectangle is STRETCHED rather than blitted 1:1, and it is safe precisely
-    /// because the source is uniform.
+    /// Шов — порта (список квадов вместо поверхности), пиксели — оригинала. Реализовано 1x1 непрозрачным белым текселем, который модулируется цветом квада — единственная форма квада [`super::ui_pass`]; здесь источник РАСТЯГИВАЕТСЯ, а не блитится 1:1, безопасно, потому что однотонный.
     pub fn fill(&mut self, color: [f32; 4], dst: Rect, clip: Rect) {
         let out = intersect(dst, clip);
         if is_empty_rect(out) {
@@ -533,8 +445,7 @@ impl<'a> UiBuilder<'a> {
         });
     }
 
-    /// The 1x1 white texel every [`Self::fill`] of one frame shares. Keyed under a name no asset
-    /// path can collide with, since a logical path always carries an extension.
+    /// 1x1 белый тексель, общий для всех [`Self::fill`] кадра; ключ — имя, с которым не столкнётся путь ассета (у логического пути всегда есть расширение).
     fn solid_slot(&mut self) -> usize {
         const SOLID: &str = "#solid";
         if let Some(index) = self.slots.get(SOLID) {
@@ -546,9 +457,7 @@ impl<'a> UiBuilder<'a> {
         self.slot(SOLID, &image)
     }
 
-    /// One picture at `(x, y)`, its own size, clipped. Silently draws nothing for a picture the
-    /// cache does not hold, which is exactly what an unloaded `WidgetImage` does in the original
-    /// (`sub_460320` answers `0` for a null surface).
+    /// Одна картинка в `(x, y)` своего размера, обрезанная. Незагруженная молча ничего не рисует — как незагруженный `WidgetImage` оригинала (`sub_460320` отвечает `0` для нулевой поверхности).
     pub fn picture(&mut self, logical: &str, x: i32, y: i32, clip: Rect) {
         let Some(image) = self.resources.picture(logical) else {
             if !logical.is_empty() {
@@ -573,16 +482,7 @@ impl<'a> UiBuilder<'a> {
         });
     }
 
-    /// ≙ the placement `sub_466B30` computes for `weapon_icon`: the picture keeps its own size and
-    /// is CENTRED in the box, rather than being drawn from its top-left corner.
-    ///
-    /// The original does it by shrinking the widget's region to the picture
-    /// (`v24 = x + (right - w - x) / 2`, then `sub_4BA8C0(l, t, r, b)`); here the region stays as
-    /// authored — it is what the anchor pass moves — and the offset is applied at draw time. Same
-    /// pixels, and the widget survives a resize.
-    ///
-    /// The division is C's, truncating toward zero, which for a picture WIDER than its box biases
-    /// the overflow to the right by one pixel exactly as the original's does.
+    /// ≙ размещение `sub_466B30` для `weapon_icon`: картинка сохраняет свой размер и ЦЕНТРИРУЕТСЯ в коробке, а не от левого верхнего угла. Оригинал сужает регион виджета до картинки (`v24 = x + (right - w - x) / 2`, `sub_4BA8C0(l, t, r, b)`); здесь регион остаётся авторским (его двигает проход якорей), смещение — при рисовании: те же пиксели, виджет переживает ресайз. Деление — как в C (к нулю): картинку ШИРЕ коробки переполнение смещает вправо на пиксель, как у оригинала.
     pub fn picture_centered(&mut self, logical: &str, region: Rect, clip: Rect) {
         let Some(image) = self.resources.picture(logical) else {
             if !logical.is_empty() {
@@ -596,10 +496,7 @@ impl<'a> UiBuilder<'a> {
         self.picture(logical, x, y, clip);
     }
 
-    /// Where [`Self::picture_centered`] would actually put the picture — the picture's OWN box
-    /// inside `region`, `None` when the picture is not loaded. KDR-120's count label hangs off the
-    /// ICON's own bottom band (`SEItemView`'s `text` child is `(0, H-20, W, H)` in the ICON's
-    /// coordinates, `sub_4834C0`), not off the grid cell's.
+    /// Где [`Self::picture_centered`] реально поставит картинку — её СОБСТВЕННАЯ коробка в `region`, `None`, если не загружена. Метка счёта висит на нижней полосе иконки (`text` у `SEItemView` — `(0, H-20, W, H)` в координатах ИКОНКИ, `sub_4834C0`), а не ячейки сетки.
     #[must_use]
     pub fn centered_rect(&self, logical: &str, region: Rect) -> Option<Rect> {
         let image = self.resources.picture(logical)?;
@@ -612,15 +509,7 @@ impl<'a> UiBuilder<'a> {
         ])
     }
 
-    /// ≙ `sub_4B9F50` (`0x4B9F50`): draw an already-laid-out paragraph inside the box whose
-    /// top-left is `(box_x, box_y)` and whose size is `(box_w, box_h)`.
-    ///
-    /// The vertical walk is the original's, including both of its guards: a line whose top has
-    /// reached the box's bottom ENDS the paragraph (`if y >= clipH break`), while a line still
-    /// above the box's top is skipped but still advances `y`.
-    ///
-    /// The argument list is `sub_4B9F50`'s own — font, surface, paragraph, `y0`, `clipW`, `clipH`
-    /// — plus the box corner and the colour this port carries per quad instead of in device state.
+    /// ≙ `sub_4B9F50` (`0x4B9F50`): рисует уже уложенный абзац в коробке с левым верхним `(box_x, box_y)` и размером `(box_w, box_h)`. Вертикальный обход — оригинала с обоими стражами: строка, чей верх достиг низа коробки, ЗАКАНЧИВАЕТ абзац (`if y >= clipH break`), строка выше верха пропускается, но двигает `y`. Список аргументов — `sub_4B9F50` (шрифт, поверхность, абзац, `y0`, `clipW`, `clipH`) плюс угол коробки и цвет, который порт несёт на квад, а не в состоянии устройства.
     #[allow(clippy::too_many_arguments)]
     pub fn paragraph(
         &mut self,
@@ -635,17 +524,8 @@ impl<'a> UiBuilder<'a> {
         self.paragraph_upto(face, paragraph, box_x, box_y, box_h, color, clip, None);
     }
 
-    /// **L8 (переделка)** ≙ `sub_4BE3E0` (`0x4BE3E0`): та же прогулка по раскладке, но с
-    /// ПОТОЛКОМ по счётчику знаков — `to` в оригинале.
-    ///
-    /// `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`): рисуется всё.
-    /// `limit = Some(n)` — знаки с номерами `>= n` не рисуются, и прогулка обрывается ровно там,
-    /// `[ДИЗ]` `0x4BE4F0`: `cmp esi, [ebp+0x20]; jge` — то есть Y остаётся на строке, где набор
-    /// остановился, и туда же встаёт курсор.
-    ///
-    /// Возвращает положение пера в момент остановки — `[ДИЗ]` `0x4BE5F2`..`0x4BE5FF` кладёт ровно
-    /// эту пару в выходные аргументы, а стратегия отдаёт её виджету `caret` (`vt[96]`).
-    /// Счётчик знаков включает пробелы между словами (`0x4BE58B`).
+    /// ≙ `sub_4BE3E0` (`0x4BE3E0`): тот же обход раскладки с ПОТОЛКОМ по счётчику знаков (`to` в оригинале). `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`); `limit = Some(n)` — знаки `>= n` не рисуются, обход обрывается там же `[ДИЗ]` `0x4BE4F0`: `cmp esi, [ebp+0x20]; jge` (Y остаётся на строке остановки, туда же встаёт курсор).
+    /// Возвращает положение пера в момент остановки — `[ДИЗ]` `0x4BE5F2`..`0x4BE5FF` кладёт эту пару в выходные аргументы, стратегия отдаёт её виджету `caret` (`vt[96]`). Счётчик знаков включает пробелы между словами (`0x4BE58B`).
     #[allow(clippy::too_many_arguments)]
     pub fn paragraph_upto(
         &mut self,
@@ -669,7 +549,7 @@ impl<'a> UiBuilder<'a> {
         let texture = self.slot(&key, &font.atlas);
         let line_height = font.font.line_height as i32;
         let mut y = paragraph.y_offset;
-        // ≙ `esi` в `sub_4BE3E0`: сколько знаков уже пройдено, считая пробелы между словами.
+        // ≙ `esi` в `sub_4BE3E0`: сколько знаков пройдено, считая пробелы между словами.
         let mut drawn = 0usize;
         let mut pen_at_stop = (0, y);
         for line in &paragraph.lines {
@@ -701,8 +581,7 @@ impl<'a> UiBuilder<'a> {
                         stopped = true;
                         break;
                     }
-                    // `sub_4B9F50` draws the separating space itself; it is not stored in the
-                    // line's words.
+                    // `sub_4B9F50` сам рисует разделяющий пробел; в словах строки он не хранится.
                     pen = if visible_row {
                         self.glyph(&font, texture, b' ', box_x, box_y, pen, y, color, clip)
                     } else {
@@ -710,7 +589,7 @@ impl<'a> UiBuilder<'a> {
                     };
                     drawn += 1;
                 }
-                // Justification (`wide`) spreads the slack after every word.
+                // Выключка (`wide`) раздаёт остаток после каждого слова.
                 pen += line.extra;
             }
             pen_at_stop = (pen, y);
@@ -722,12 +601,7 @@ impl<'a> UiBuilder<'a> {
         Some(pen_at_stop)
     }
 
-    /// ≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и
-    /// нарисованная в заданном боксе с явными выравниваниями — тот же путь
-    /// `sub_4C0C50` → `sub_4B9F50`, которым оригинал рисует текст ЛЮБОГО виджета, только источник
-    /// строки — код, а не таблица `interface`. Выравнивания берутся раздельными
-    /// [`HAlign`]/[`VAlign`], потому что именно в эту пару `vt[188]` раскладывает единый флаг
-    /// виджета (`crate::logic::interface::Align::horizontal`/`vertical`).
+    /// ≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки — код, а не таблица `interface`. [`HAlign`]/[`VAlign`] раздельны, потому что в эту пару `vt[188]` раскладывает единый флаг виджета (`crate::logic::interface::Align::horizontal`/`vertical`).
     #[allow(clippy::too_many_arguments)]
     pub fn text_in_box(
         &mut self,
@@ -763,10 +637,7 @@ impl<'a> UiBuilder<'a> {
         self.paragraph(face, &paragraph, left, top, height, color, clip);
     }
 
-    /// ≙ `sub_4B9580` (`0x4B9580`): blit one glyph and answer where the next one starts.
-    ///
-    /// The pen moves by the SUM of the three metrics whether or not anything was drawn — the
-    /// original writes its out-parameter on every call, blit or no blit.
+    /// ≙ `sub_4B9580` (`0x4B9580`): blit одного глифа и ответ, где начинается следующий. Перо двигается на СУММУ трёх метрик, рисовалось что-то или нет — оригинал пишет выходной аргумент на каждом вызове.
     #[allow(clippy::too_many_arguments)]
     fn glyph(
         &mut self,
@@ -806,8 +677,7 @@ impl<'a> UiBuilder<'a> {
         pen + glyph.advance()
     }
 
-    /// One line of text at an absolute position, laid out by [`Font::layout_line`] rather than by
-    /// the paragraph machinery — for callers that have no widget, only a string and a corner.
+    /// Одна строка текста в абсолютной позиции, уложенная [`Font::layout_line`] без механики абзаца — для вызывающих без виджета.
     pub fn line(&mut self, face: &str, text: &str, x: i32, y: i32, color: [f32; 4], clip: Rect) {
         let Some(font) = self.resources.font(face) else {
             if !face.is_empty() {
@@ -845,27 +715,12 @@ impl<'a> UiBuilder<'a> {
         }
     }
 
-    /// One whole `Dialog`: its backdrop, then every visible widget in file order.
-    ///
-    /// Order is the original's and it matters: children are a doubly linked list walked from the
-    /// HEAD in every draw slot, so the LAST row of the table lies on top (slot 5, `sub_4BA6F0`,
-    /// "raise" is a move to the tail). Hit testing walks the same list backwards, which
-    /// [`Screen::hit_test`] already does.
-    ///
-    /// `clip` is the rectangle the screen itself is confined to — the window, in practice. Each
-    /// widget's own clip is `own region ∩ that`, which is what `sub_4BAE00` computes for a widget
-    /// whose clipper flag is clear.
+    /// Целый `Dialog`: подложка, затем каждый видимый виджет в порядке файла. Порядок оригинала и он важен: дети — двусвязный список, обходимый с ГОЛОВЫ в каждом слоте рисования, поэтому ПОСЛЕДНЯЯ строка таблицы лежит сверху (слот 5, `sub_4BA6F0`, «raise» = перенос в хвост); hit-test идёт тем же списком назад ([`Screen::hit_test`]). `clip` — прямоугольник, которым ограничен сам экран (окно); обрезка виджета = его регион ∩ `clip` (`sub_4BAE00` при сброшенном флаге clipper).
     pub fn screen(&mut self, screen: &Screen, clip: Rect) {
         self.screen_at(screen, 0, 0, clip);
     }
 
-    /// [`Self::screen`] with the whole sheet shifted by `(offset_x, offset_y)` device pixels.
-    ///
-    /// This is how a NESTED `Dialog` reaches the frame — `GameScreen::MessageWindow`,
-    /// `PersonIconMgr::Monitor` and `VehicleMonitor` are all full screens of their own
-    /// (`MessageWindow.txt`, `PersonMonitor.txt`, `VehicleMonitor.txt`) that the HUD owns and
-    /// places. `Widget::RecalcAbsolute` (slot 38, `sub_4BAE00`) does exactly this in the original:
-    /// a child's absolute position is its own region plus its parent's accumulated offset.
+    /// [`Self::screen`] со сдвигом листа на `(offset_x, offset_y)` пикселей — так до кадра доходит ВЛОЖЕННЫЙ `Dialog`: `GameScreen::MessageWindow`, `PersonIconMgr::Monitor` и `VehicleMonitor` — полноэкранные таблицы (`MessageWindow.txt`, `PersonMonitor.txt`, `VehicleMonitor.txt`), которые HUD владеет и размещает. `Widget::RecalcAbsolute` (слот 38, `sub_4BAE00`): абсолютная позиция ребёнка = его регион + накопленный сдвиг родителя.
     pub fn screen_at(&mut self, screen: &Screen, offset_x: i32, offset_y: i32, clip: Rect) {
         let (origin_x, origin_y) = screen.origin();
         let (origin_x, origin_y) = (origin_x + offset_x, origin_y + offset_y);
@@ -900,29 +755,18 @@ impl<'a> UiBuilder<'a> {
     fn widget(&mut self, widget: &Widget, region: Rect, clip: Rect) {
         let (x, y) = (region[0], region[1]);
         match &widget.body {
-            // `sub_48C1E0`: a `widget` row is the only kind whose `image` column is read.
+            // `sub_48C1E0`: колонка `image` читается только у строки `widget`.
             Body::Container => {
                 if let Some(image) = widget.image.clone() {
                     self.picture(&image, x, y, clip);
                 }
             }
-            // `sub_48AF60` installs three pictures indexed by STATE, and the constructor leaves
-            // the button in `Normal`.
-            //
-            // **Живой прогон 2026-08-19, находка 2 («кнопка ОК без анимации нажатия»):** тут
-            // стояло `images[0]` литералом с припиской «какое состояние показывает живая кнопка —
-            // дело блока ввода». Состояние теперь ведёт сама кнопка
-            // ([`crate::logic::interface::Button::state`] ≙ `Button+0x40`, `[ДИЗ]` `sub_4BD3E0`),
-            // и картинка выбирается по нему — иначе нажатие не видно НИКОГДА, а у кнопки `back`
-            // окна реплики нажатие — единственная картинка, которая у неё вообще есть.
+            // `sub_48AF60` ставит три картинки по СОСТОЯНИЮ, конструктор оставляет кнопку в `Normal`. Картинка выбирается состоянием самой кнопки ([`crate::logic::interface::Button::state`] ≙ `Button+0x40`, `[ДИЗ]` `sub_4BD3E0`): иначе нажатие не видно НИКОГДА, а у `back` окна реплики оно — единственная её картинка.
             Body::Button(button) => {
                 let image = button.image(button.state).to_owned();
                 self.picture(&image, x, y, clip);
             }
-            // `sub_48BA10` + `sub_4BC060`: `static_states` pictures, the current one showing.
-            // A state whose column is EMPTY draws nothing, and that is the shipped default: 20 of
-            // the 35 `GameScreen.txt` statics leave `static_image0` blank, so the HUD's buttons
-            // are invisible until the game selects a soldier and calls `SetState`.
+            // `sub_48BA10` + `sub_4BC060`: картинки `static_states`, текущая показана. Состояние с ПУСТОЙ колонкой ничего не рисует — шипнутое умолчание: 20 из 35 статиков `GameScreen.txt` оставляют `static_image0` пустой, кнопки HUD невидимы, пока игра не выберет бойца и не вызовет `SetState`.
             Body::Static(art) => {
                 if let Some(image) = art.images.get(art.state).cloned() {
                     self.picture(&image, x, y, clip);
@@ -931,10 +775,7 @@ impl<'a> UiBuilder<'a> {
             Body::Text(style) => {
                 self.styled_text(&style.font, &style.text, style, region, clip);
             }
-            // **L8 (переделка):** у текстбокса СВОЯ раскладка (`sub_4BEDE0`), а не та, что у
-            // `text`-виджета (`sub_4C0C50`), и отличий у неё два: последняя строка не растягивается
-            // ([`crate::model::text::drop_last_line_justification`]) и `mode=console` рисует не всю
-            // строку, а первые `revealed` знаков, ставя за ними курсор.
+            // У текстбокса СВОЯ раскладка (`sub_4BEDE0`), не `text`-виджета (`sub_4C0C50`), отличий два: последняя строка не растягивается ([`crate::model::text::drop_last_line_justification`]) и `mode=console` рисует первые `revealed` знаков, ставя за ними курсор.
             Body::TextBox(box_) => {
                 self.text_box(box_, region, clip);
             }
@@ -947,7 +788,7 @@ impl<'a> UiBuilder<'a> {
                     clip,
                 );
             }
-            // `sub_48B910` was not disassembled and no shipped `GameScreen` widget is one.
+            // `sub_48B910` не дизассемблирован, ни одного такого виджета в шипнутом `GameScreen` нет.
             Body::Slider(_) => {}
         }
     }
@@ -971,9 +812,7 @@ impl<'a> UiBuilder<'a> {
         if width <= 0 || height <= 0 {
             return;
         }
-        // `sub_48BBD0` hands the region's BOX to the text widget verbatim, and `sub_48DA20` lays
-        // the paragraph out inside it. The tab size is the paragraph's own field (`+32`); nothing
-        // in the shipped interface tables sets it, so it stays zero.
+        // `sub_48BBD0` отдаёт БОКС региона текстовому виджету как есть, `sub_48DA20` раскладывает абзац в нём. Размер табуляции — поле абзаца (`+32`), в шипнутых таблицах не задаётся, остаётся нулём.
         let bytes = cp1251_bytes(text);
         let paragraph = layout_paragraph(
             &font.font,
@@ -995,17 +834,10 @@ impl<'a> UiBuilder<'a> {
         );
     }
 
-    /// **L8 (переделка)** ≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс, для
-    /// `mode=console`, кадровый шаг стратегии `sub_4885F0`.
+    /// ≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс для `mode=console` кадровый шаг стратегии `sub_4885F0`. Отличия от [`Self::styled_text`]:
     ///
-    /// Два отличия от [`Self::styled_text`], и оба сняты с оригинала:
-    ///
-    /// 1. `[ДИЗ]` `0x4BEF30`: при `align=wide` последней строке снимается растяжка
-    ///    ([`crate::model::text::drop_last_line_justification`]);
-    /// 2. `[ДИЗ]` `0x4BE3E0`: набор — это ПОТОЛОК по счётчику знаков над раскладкой ВСЕГО текста,
-    ///    поэтому строка кладётся в раскладку целиком, а рисуются первые `revealed` знаков. Курсор
-    ///    (`"_"`, `[ДИЗ]` `0x68903C`) встаёт туда, где остановилось перо — отдельным виджетом
-    ///    `caret`, а не знаком в строке.
+    /// 1. `[ДИЗ]` `0x4BEF30`: при `align=wide` последней строке снимается растяжка ([`crate::model::text::drop_last_line_justification`]);
+    /// 2. `[ДИЗ]` `0x4BE3E0`: набор — ПОТОЛОК по счётчику знаков над раскладкой ВСЕГО текста: строка кладётся целиком, рисуются первые `revealed` знаков. Курсор (`"_"`, `[ДИЗ]` `0x68903C`) — отдельный виджет `caret` там, где остановилось перо.
     fn text_box(&mut self, box_: &crate::logic::interface::TextBox, region: Rect, clip: Rect) {
         let style = &box_.style;
         let face = style.font.as_str();
@@ -1042,7 +874,7 @@ impl<'a> UiBuilder<'a> {
             clip,
             box_.reveal.map(|reveal| reveal.revealed),
         );
-        // Курсор рисуется только у консольного текстбокса и только когда он виден.
+        // Курсор — только у консольного текстбокса и только когда виден.
         if let (Some(reveal), Some((pen_x, pen_y))) = (box_.reveal, pen) {
             if reveal.caret {
                 for byte in cp1251_bytes(crate::logic::say::CARET_TEXT) {
@@ -1052,8 +884,7 @@ impl<'a> UiBuilder<'a> {
         }
     }
 
-    /// One glyph by face name — [`Self::glyph`] for callers that hold a face rather than a
-    /// [`UiFont`]. Returns nothing: the caret is one glyph and nothing follows it.
+    /// Один глиф по имени гарнитуры ([`Self::glyph`] для держащих гарнитуру, а не [`UiFont`]); ничего не возвращает: курсор — один глиф.
     #[allow(clippy::too_many_arguments)]
     fn glyph_at(
         &mut self,
@@ -1075,18 +906,13 @@ impl<'a> UiBuilder<'a> {
     }
 }
 
-/// How a face is keyed among the frame's textures — distinct from any logical picture path.
+/// Ключ гарнитуры среди текстур кадра — отличный от любого логического пути картинки.
 #[must_use]
 pub fn font_key(face: &str) -> String {
     format!("font:{face}")
 }
 
-/// Back to the bytes the engine's own text pipeline works in.
-///
-/// Every string in this port arrives already CP1251-DECODED (`Table::parse` does it at load), but
-/// [`crate::model::text`] and [`Font`] are byte machines — the glyph table is 256 entries indexed
-/// by CP1251 byte and the wrap arithmetic counts bytes. A character CP1251 cannot hold is dropped,
-/// which is exactly what `Font::glyph` does with one anyway: the pen does not move over it.
+/// Обратно в байты, на которых работает текстовый конвейер движка: строки порта уже декодированы из CP1251 (`Table::parse`), а [`crate::model::text`] и [`Font`] — байтовые машины (таблица глифов на 256 по байту CP1251, перенос считает байты). Символ вне CP1251 отбрасывается — как `Font::glyph`: перо над ним не двигается.
 #[must_use]
 fn cp1251_bytes(text: &str) -> Vec<u8> {
     text.chars()
@@ -1100,7 +926,7 @@ mod tests {
     use crate::logic::interface::Screen;
     use crate::model::font::{Glyph, GLYPHS};
 
-    /// A face whose every glyph is a solid 4x6 block at the atlas origin, advancing by 4.
+    /// Гарнитура, где каждый глиф — сплошной блок 4x6 в начале атласа с шагом 4.
     fn block_font() -> Font {
         Font {
             line_height: 6,
@@ -1191,8 +1017,7 @@ label\ttext\t200,200,260,212\t\t\t\t\t\tmsg_s\t65280\tab\tleft|top\r\n";
 
     #[test]
     fn the_ports_own_blank_stand_in_stays_invisible() {
-        // `scene.rs` кладёт `DecodedTexture::new(1, 1, vec![0; 4])` на месте непрогрузившейся
-        // картинки. Правило «нулевой альфа-слой считай отсутствующим» сделало бы её чёрной точкой.
+        // Заглушка `scene.rs` `DecodedTexture::new(1, 1, vec![0; 4])` на месте непрогрузившейся картинки не должна стать чёрной точкой.
         let mut resources = UiResources::new();
         resources.insert_picture("missing.tga", from_texels(&[[0, 0, 0, 0]]));
         assert_eq!(
@@ -1214,8 +1039,7 @@ label\ttext\t200,200,260,212\t\t\t\t\t\tmsg_s\t65280\tab\tleft|top\r\n";
 
     #[test]
     fn keying_an_already_keyed_picture_changes_nothing() {
-        // `insert_picture` зовётся и на синтезированные варианты иконок, построенные из уже
-        // ключёванной базы, — второй проход обязан быть тождественным.
+        // `insert_picture` зовётся и на синтезированные иконки из уже ключёванной базы — второй проход тождественен.
         let once = {
             let mut resources = UiResources::new();
             resources.insert_picture("a.tga", from_texels(&[[0, 255, 255, 255], [7, 8, 9, 255]]));
@@ -1235,8 +1059,7 @@ label\ttext\t200,200,260,212\t\t\t\t\t\tmsg_s\t65280\tab\tleft|top\r\n";
         let mut builder = UiBuilder::new(&resources);
         builder.screen(&sheet(), [0, 0, 640, 480]);
         let frame = builder.finish();
-        // Backdrop + frame picture + two glyphs. `lamp` is on state 0, whose column is EMPTY, so
-        // it draws nothing at all -- the shipped HUD default.
+        // Подложка + рамка + два глифа; `lamp` в состоянии 0 с ПУСТОЙ колонкой ничего не рисует — шипнутое умолчание HUD.
         let (pictures, glyphs) = frame.counts();
         assert_eq!((pictures, glyphs), (2, 2));
         assert_eq!(frame.quads[0].dst, [0, 0, 640, 480]);
@@ -1245,7 +1068,7 @@ label\ttext\t200,200,260,212\t\t\t\t\t\tmsg_s\t65280\tab\tleft|top\r\n";
         assert_eq!(frame.quads[3].dst, [204, 200, 208, 206]);
         assert_eq!(frame.quads[2].color, [0.0, 1.0, 0.0, 1.0], "65280 is green");
         assert_eq!(frame.quads[2].blend, UiBlend::Glyph);
-        // Two pictures and one atlas.
+        // Две картинки и один атлас.
         assert_eq!(frame.textures.len(), 3);
         assert_eq!(frame.textures[2].key, "font:msg_s");
     }
@@ -1269,15 +1092,15 @@ label\ttext\t200,200,260,212\t\t\t\t\t\tmsg_s\t65280\tab\tleft|top\r\n";
 
     #[test]
     fn a_blit_is_clipped_and_the_source_moves_with_it() {
-        // A 40x20 picture at (0,0), clipped to a box that cuts ten pixels off the left.
+        // Картинка 40x20 в (0,0), обрезка срезает десять пикселей слева.
         let clipped = clip_blit([0, 0, 40, 20], [0, 0, 40, 20], [10, 5, 30, 20]);
         assert_eq!(clipped, Some(([10, 5, 30, 20], [10, 5, 30, 20])));
-        // Fully outside: nothing at all.
+        // Целиком снаружи: ничего.
         assert_eq!(
             clip_blit([0, 0, 10, 10], [0, 0, 10, 10], [50, 50, 60, 60]),
             None
         );
-        // A rectangle that only touches the clip's edge is empty, since both are half-open.
+        // Прямоугольник, лишь касающийся края обрезки, пуст (оба полуоткрыты).
         assert_eq!(
             clip_blit([0, 0, 10, 10], [0, 0, 10, 10], [10, 0, 20, 10]),
             None
@@ -1286,7 +1109,7 @@ label\ttext\t200,200,260,212\t\t\t\t\t\tmsg_s\t65280\tab\tleft|top\r\n";
 
     #[test]
     fn a_picture_wider_than_its_region_is_clipped_and_never_squeezed() {
-        // `GameScreen/metal` in miniature: the polygon's box is narrower than the art.
+        // `GameScreen/metal` в миниатюре: коробка полигона уже арта.
         let mut resources = UiResources::new();
         resources.insert_picture("wide.tga", picture(60, 20));
         let table = "name\ttype\tregion\timage\r\n\t\t0,0,640,480\t\r\n\
@@ -1297,7 +1120,7 @@ metal\twidget\t0,0,10,0,50,20,0,20\twide.tga\r\n";
         builder.screen(&screen, [0, 0, 640, 480]);
         let frame = builder.finish();
         assert_eq!(frame.quads.len(), 1);
-        // The box is 50 wide, the picture 60: clipped to 50, and the source clipped with it.
+        // Коробка 50, картинка 60: обрезка до 50 и источник вместе с ней.
         assert_eq!(frame.quads[0].dst, [0, 0, 50, 20]);
         assert_eq!(frame.quads[0].src, [0, 0, 50, 20]);
     }
@@ -1307,7 +1130,7 @@ metal\twidget\t0,0,10,0,50,20,0,20\twide.tga\r\n";
         let resources = resources();
         let mut builder = UiBuilder::new(&resources);
         let font = block_font();
-        // Three lines of one glyph in a box only two lines tall.
+        // Три строки одного глифа в коробке высотой в две.
         let paragraph = layout_paragraph(
             &font,
             b"a\nb\nc",
@@ -1323,19 +1146,12 @@ metal\twidget\t0,0,10,0,50,20,0,20\twide.tga\r\n";
         assert_eq!(frame.counts(), (0, 2), "the third line is past the box");
     }
 
-    /// **L8 (переделка 2026-08-19), находка владельца 3:** «буквы летят справа налево, а слева
-    /// остаётся пробел».
-    ///
-    /// Замер один и он же приговор: X КАЖДОЙ буквы обязан совпадать с тем, где эта буква стоит в
-    /// набранной до конца строке. Порт до правки резал строку ДО раскладки, и при `align=wide`
-    /// растяжка между словами пересчитывалась на каждый знак — слова ползли влево.
-    /// `[ДИЗ]` `sub_4BE3E0`: набор — диапазон по раскладке ВСЕГО текста.
+    /// X КАЖДОЙ буквы обязан совпадать с положением этой буквы в набранной до конца строке: прежний порт резал строку ДО раскладки, и при `align=wide` растяжка пересчитывалась на каждый знак — слова ползли влево. `[ДИЗ]` `sub_4BE3E0`: набор — диапазон по раскладке ВСЕГО текста.
     #[test]
     fn a_console_text_box_types_left_to_right_without_moving_a_single_letter() {
         use crate::logic::interface::{Body, ConsoleReveal};
 
-        // `wide|top` и `console` — ровно как у `content` в `DialogScreen.txt`; рамка заметно шире
-        // строки, иначе растягивать было бы нечего.
+        // `wide|top` и `console`, как у `content` в `DialogScreen.txt`; рамка шире строки, иначе растягивать нечего.
         let table = "name\ttype\tregion\ttextbox_font\ttextbox_color\ttextbox_text\t\
 textbox_align\ttextbox_mode\r\n\t\t0,0,640,480\t\t\t\t\t\r\n\
 content\ttextbox\t0,0,400,60\tmsg_s\t65280\tab cd ef\twide|top\tconsole\r\n";
@@ -1361,8 +1177,7 @@ content\ttextbox\t0,0,400,60\tmsg_s\t65280\tab cd ef\twide|top\tconsole\r\n";
                 .collect()
         };
 
-        // Восемь знаков: `ab cd ef` -- шесть букв и два пробела; пробелы шрифт `block_font` рисует
-        // тоже (у него все 256 глифов -- квадратики), так что в кадр попадают все восемь.
+        // `ab cd ef` — шесть букв и два пробела; `block_font` рисует и пробелы (все 256 глифов — квадратики), в кадр попадают все восемь.
         let full = glyph_xs(Some(8));
         assert_eq!(full.len(), 8, "строка набрана целиком");
         for shown in 0..=8 {
@@ -1374,16 +1189,13 @@ content\ttextbox\t0,0,400,60\tmsg_s\t65280\tab cd ef\twide|top\tconsole\r\n";
                 "при {shown} знаках буквы стоят не там, где встанут в готовой строке"
             );
         }
-        // Первая буква стоит у ЛЕВОГО края рамки с самого первого знака -- «слева пробел» не
-        // остаётся.
+        // Первая буква у ЛЕВОГО края рамки с первого знака.
         assert_eq!(glyph_xs(Some(1)), vec![0]);
-        // Обычный (не консольный) текстбокс рисует всё и ведёт себя так же -- последней строке
-        // растяжка снята (`[ДИЗ]` 0x4BEF30), поэтому позиции те же.
+        // Обычный текстбокс рисует всё; последней строке растяжка снята (`[ДИЗ]` 0x4BEF30), позиции те же.
         assert_eq!(glyph_xs(None), full);
     }
 
-    /// Курсор `"_"` встаёт ровно за последним набранным знаком, а не в конце строки, и гаснет,
-    /// когда стратегия говорит «не виден».
+    /// Курсор `"_"` встаёт за последним набранным знаком, а не в конце строки, и гаснет, когда стратегия говорит «не виден».
     #[test]
     fn the_caret_stands_where_the_pen_stopped() {
         use crate::logic::interface::{Body, ConsoleReveal};
@@ -1409,10 +1221,10 @@ content\ttextbox\t0,0,400,60\tmsg_s\t65280\tabcd\twide|top\tconsole\r\n";
                 .map(|quad| quad.dst[0])
                 .collect()
         };
-        // Глиф шрифта теста шириной 4: два знака набрано -> курсор на X = 8.
+        // Глиф теста шириной 4: набрано два знака — курсор на X = 8.
         assert_eq!(draw(2, true), vec![0, 4, 8]);
         assert_eq!(draw(2, false), vec![0, 4], "погасший курсор не рисуется");
-        // Набрано всё -> курсор за последней буквой, на той же строке.
+        // Набрано всё — курсор за последней буквой на той же строке.
         assert_eq!(draw(4, true), vec![0, 4, 8, 12, 16]);
     }
 
@@ -1475,8 +1287,7 @@ journal\tstatic\t0,0,10,10\t2\tsign.tga\tbinks-kdr/sign.bik\r\n";
     fn colours_arrive_as_the_data_writes_them() {
         assert_eq!(text_color(0x00FF_0000), [1.0, 0.0, 0.0, 1.0]);
         assert_eq!(text_color(65280), [0.0, 1.0, 0.0, 1.0]);
-        // The interface's most frequent colour is genuinely pink-magenta, see the module doc of
-        // `crate::logic::interface`.
+        // Самый частый цвет интерфейса — розово-пурпурный (модуль `crate::logic::interface`).
         let pink = text_color(16_666_600);
         assert!(pink[0] > 0.9 && pink[1] < 0.4 && pink[2] > 0.8, "{pink:?}");
     }

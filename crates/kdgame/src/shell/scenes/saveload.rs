@@ -3,9 +3,7 @@
 use super::*;
 
 impl MenuScene {
-    /// Один вход окна, пока открыт экран списка сейвов
-    /// ([`Self::saveload`], порт-эквивалент формы `LoadingMenu`). Модален над активной
-    /// формой — её живые кнопки ввод не получают; `Esc` — возврат в `GameMenu`.
+    /// Один вход окна, пока открыт экран списка сейвов ([`Self::saveload`], порт-эквивалент формы `LoadingMenu`). Модален над активной формой — её живые кнопки ввод не получают; `Esc` — возврат в `GameMenu`.
     pub(super) fn pump_saveload(&mut self, event: UiEvent) -> Option<SceneCmd> {
         // `Esc` ≙ `47A4F0`-возврат: экран закрыт, активной осталась `GameMenu`.
         if let UiEvent::Key {
@@ -62,8 +60,7 @@ impl MenuScene {
             }
             // Стратегия записи главному меню недоступна (панель у него открыта в загрузке).
             OptionsOutcome::SaveSlot(_) => SceneCmd::Continue,
-            // `ok` ≙ `47A4F0`-результат: читаем файл; отказ остаётся сообщением на экране,
-            // успех уводит в загрузку уровня.
+            // `ok` ≙ `47A4F0`-результат: читаем файл; отказ остаётся сообщением на экране, успех уводит в загрузку уровня.
             OptionsOutcome::LoadSlot(slot) => self.load_from_slot(slot),
             OptionsOutcome::Redraw => SceneCmd::Redraw,
             OptionsOutcome::Idle | OptionsOutcome::ConfirmExit | OptionsOutcome::Load => {
@@ -72,8 +69,7 @@ impl MenuScene {
         })
     }
 
-    /// Перечитать строки слотов в открытый экран. Отдельная функция — её зовут и при
-    /// открытии ([`Self::act`]), и при возврате на панель после чужих операций.
+    /// Перечитать строки слотов в открытый экран. Отдельная функция — её зовут и при открытии ([`Self::act`]), и при возврате на панель после чужих операций.
     pub(super) fn refresh_saveload_rows(&mut self) {
         if let Some(view) = self.saveload.as_mut() {
             let rows = saves::slot_rows(&self.saves_dir, &self.assets);
@@ -81,9 +77,7 @@ impl MenuScene {
         }
     }
 
-    /// Загрузить выбранный слот: файл читается ЗДЕСЬ, чтобы отказ (`Wrong save version`-класс,
-    /// мусор, пустой слот) остался СООБЩЕНИЕМ на экране загрузки — процесс жив, менеджер
-    /// «различает результат/возврат» (`47A4F0`). Успех — смена сцены на [`LoadingScene`].
+    /// Загрузить выбранный слот: файл читается ЗДЕСЬ, чтобы отказ (`Wrong save version`-класс, мусор, пустой слот) остался СООБЩЕНИЕМ на экране загрузки — процесс жив, менеджер «различает результат/возврат» (`47A4F0`). Успех — смена сцены на [`LoadingScene`].
     pub(super) fn load_from_slot(&mut self, slot: saves::SaveSlot) -> SceneCmd {
         let path = saves::slot_path(&self.saves_dir, slot);
         match saves::load_from_file(&path) {
@@ -105,8 +99,7 @@ impl MenuScene {
         }
     }
 
-    /// Шов headless-прогона: подменить каталог сейвов, из которого
-    /// экран списка читает строки. Тестам — чтобы не писать в настоящий профиль игры.
+    /// Шов headless-прогона: подменить каталог сейвов, из которого экран списка читает строки. Тестам — чтобы не писать в настоящий профиль игры.
     #[doc(hidden)]
     pub fn set_saves_dir(&mut self, dir: PathBuf) {
         self.saves_dir = dir;
@@ -119,8 +112,7 @@ impl MenuScene {
         self.saveload.is_some()
     }
 
-    /// Шов headless-прогона: прямоугольник строки слота на открытом экране списка
-    /// (холст 800×600) — то, куда рисуется `selection` и куда кликает игрок.
+    /// Шов headless-прогона: прямоугольник строки слота на открытом экране списка (холст 800×600) — то, куда рисуется `selection` и куда кликает игрок.
     #[doc(hidden)]
     pub fn save_slot_rect(&mut self, index: usize) -> Option<[i32; 4]> {
         self.saveload.as_mut()?.slot_row_rect(index, 800, 600)
@@ -132,8 +124,7 @@ impl MenuScene {
         self.saveload.as_mut()?.visible_button_rect(name, 800, 600)
     }
 
-    /// Шов headless-прогона: отказ последней операции на экране списка — то «сообщение»,
-    /// которое обязан оставить битый файл или чужая версия.
+    /// Шов headless-прогона: отказ последней операции на экране списка — то «сообщение», которое обязан оставить битый файл или чужая версия.
     #[doc(hidden)]
     #[must_use]
     pub fn saveload_error(&self) -> Option<&str> {

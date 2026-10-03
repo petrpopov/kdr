@@ -1,4 +1,4 @@
-//! Platform-free game-host logic — no windowing, GPU, or codec deps. Oracle-tested on macOS.
+//! Логика игрового хоста без платформы: ни окон, ни GPU, ни кодеков. Проверяется оракулом на macOS.
 #![forbid(unsafe_code)]
 
 pub mod boot;

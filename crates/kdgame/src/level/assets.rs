@@ -1,4 +1,4 @@
-//! Typed level, shader, and texture access over the shared game-data overlays.
+//! Типизированный доступ к уровням, шейдерам и текстурам поверх общих оверлеев игровых данных.
 use crate::level::dds;
 use crate::shell::assets::normalize_logical;
 use crate::shell::Assets;
@@ -80,23 +80,17 @@ impl std::error::Error for AssetError {
     }
 }
 
-/// A renderer-neutral RGBA8 texture, tightly packed in top-left row order.
+/// Нейтральная к рендереру текстура RGBA8, плотно упакованная, строки сверху вниз.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedTexture {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
-    /// This texture's own shipped mip levels beyond level 0, in order, decoded verbatim from the
-    /// source DDS file's embedded chain -- NEVER resampled by this port (M2.7 item 2: "prefer the
-    /// shipped mips over generated ones where they exist"). Always empty for a TGA-sourced
-    /// texture, the checkerboard fallback, or a DDS file that ships only one level;
-    /// `gpu.rs`'s texture upload generates its own chain by hand only when this is empty (and the
-    /// material does not say `nomipmap`).
+    /// Собственные поставочные mip-уровни этой текстуры сверх уровня 0, по порядку, декодированные как есть из встроенной цепочки исходного DDS — порт их НИКОГДА не пересэмплирует (поставочные mip-уровни предпочтительнее сгенерированных там, где они есть). Всегда пусто для текстуры из TGA, шахматного отката и DDS с единственным уровнем; загрузка текстуры в `gpu.rs` генерирует собственную цепочку вручную только когда это поле пусто (и материал не говорит `nomipmap`).
     pub shipped_mips: Vec<MipLevel>,
 }
 
-/// One shipped DDS mip level beyond a [`DecodedTexture`]'s own level 0. See
-/// [`DecodedTexture::shipped_mips`].
+/// Один поставочный mip-уровень DDS сверх уровня 0 у [`DecodedTexture`]. См. [`DecodedTexture::shipped_mips`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MipLevel {
     pub width: u32,
@@ -115,16 +109,14 @@ impl DecodedTexture {
         })
     }
 
-    /// Attaches this texture's own shipped DDS mip levels (M2.7 item 2), replacing whatever was
-    /// there before (there never is anything before this is called -- every constructor starts
-    /// with an empty [`Self::shipped_mips`]).
+    /// Прикрепляет собственные поставочные mip-уровни DDS этой текстуры, заменяя всё, что было (раньше ничего не было: каждый конструктор стартует с пустым [`Self::shipped_mips`]).
     #[must_use]
     pub fn with_shipped_mips(mut self, shipped_mips: Vec<MipLevel>) -> Self {
         self.shipped_mips = shipped_mips;
         self
     }
 
-    /// The material-layer fallback: 2×2 magenta/black alternating RGBA8 pixels.
+    /// Откат на уровне материала: пиксели RGBA8 2×2, чередующиеся пурпурный/чёрный.
     pub fn checkerboard() -> Self {
         Self {
             width: 2,
@@ -141,8 +133,7 @@ impl DecodedTexture {
     }
 }
 
-/// Checked RGBA8 byte-length validation shared by [`DecodedTexture::new`] and [`MipLevel`]
-/// construction (`Assets::texture_rgba`'s DDS mip-chain path).
+/// Проверка длины байтов RGBA8, общая для [`DecodedTexture::new`] и построения [`MipLevel`] (путь цепочки mip-уровней DDS в `Assets::texture_rgba`).
 fn validate_rgba_dimensions(width: u32, height: u32, rgba_len: usize) -> Result<(), AssetError> {
     let expected = usize::try_from(u64::from(width) * u64::from(height))
         .ok()
@@ -157,10 +148,7 @@ fn validate_rgba_dimensions(width: u32, height: u32, rgba_len: usize) -> Result<
     Ok(())
 }
 
-/// The engine's `0xAARRGGBB` [`Canvas`] pixels, repacked to tightly-packed top-left-row-order
-/// RGBA8 bytes -- the same conversion [`DecodedTexture::from_canvas`] always applied, factored out
-/// so a DDS file's shipped mip levels (M2.7 item 2) can reuse it without going through a whole
-/// second [`DecodedTexture`].
+/// Пиксели [`Canvas`] движка `0xAARRGGBB`, переупакованные в плотные байты RGBA8 по строкам сверху вниз — то же преобразование, что всегда применял [`DecodedTexture::from_canvas`], вынесенное, чтобы поставочные mip-уровни DDS могли его переиспользовать без целой второй [`DecodedTexture`].
 fn canvas_to_rgba(canvas: &Canvas) -> Vec<u8> {
     let mut rgba = Vec::with_capacity(canvas.px.len().saturating_mul(4));
     for &pixel in &canvas.px {
@@ -171,25 +159,17 @@ fn canvas_to_rgba(canvas: &Canvas) -> Vec<u8> {
 }
 
 impl Assets {
-    /// Loads `Maps/<name>.mllev` from the first matching overlay.
+    /// Загружает `Maps/<name>.mllev` из первого подходящего оверлея.
     pub fn level_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
         let logical = level_path(name, "Maps", "mllev")?;
         self.read_logical(&logical)
     }
 
-    /// Whether `Maps/<name>.mllev` is one of the shipped maps, answered from the startup index
-    /// without touching the disk.
+    /// Одна ли `Maps/<name>.mllev` из поставочных карт — отвечает по стартовому индексу, не трогая диск.
     ///
-    /// Exists because the map-change wiring (`crate::level::scene::GameScene::go_through_exit`)
-    /// has to ask this of a transition's destination on every key press, and the shipped maps run
-    /// to 5.6 MB (`stone_park.mllev`): answering it as `level_bytes(name).is_ok()` reads the whole
-    /// map into a buffer only to drop it, and then reads the same file a second time on the load
-    /// that immediately follows.
+    /// Нужна потому, что проводка смены карты (`crate::level::scene::GameScene::go_through_exit`) обязана спрашивать это о цели перехода на каждое нажатие клавиши, а поставочные карты достигают 5.6 МБ (`stone_park.mllev`): ответ через `level_bytes(name).is_ok()` читает всю карту в буфер, чтобы тут же выбросить, а затем читает тот же файл второй раз при загрузке, которая сразу следует.
     ///
-    /// The index is the source of truth for what the game shipped. A map deleted after the index
-    /// was built therefore still reports as present, and the attempt to enter it fails through the
-    /// load's own error path -- which is the right place for it, rather than being silently
-    /// reclassified as a level the game never shipped.
+    /// Индекс — источник истины о том, что игра поставила. Карта, удалённая после построения индекса, поэтому всё ещё считается присутствующей, и попытка входа в неё падает по собственному пути ошибки загрузки — это и есть правильное место, а не молчаливая переклассификация в уровень, которого игра не поставляла.
     #[must_use]
     pub fn has_level(&self, name: &str) -> bool {
         level_path(name, "Maps", "mllev")
@@ -198,66 +178,46 @@ impl Assets {
             .is_some()
     }
 
-    /// Loads `Models/<name>.grid` from the first matching overlay. Used by `-entry N`
-    /// (`GameScene::aim_camera_at_entry`) to locate a crossing point's hexes without a separate
-    /// asset-resolution path of its own.
+    /// Загружает `Models/<name>.grid` из первого подходящего оверлея. Нужна `-entry N` (`GameScene::aim_camera_at_entry`), чтобы найти гексы точки перехода без отдельного пути разрешения ассетов.
     pub fn grid_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
         let logical = level_path(name, "Models", "grid")?;
         self.read_logical(&logical)
     }
 
-    /// Loads raw shader bytes so the shader parser can skip CP1251 comments safely.
+    /// Загружает сырые байты шейдера, чтобы парсер шейдеров мог безопасно пропускать комментарии CP1251.
     pub fn level_shader_bytes(&self, name: &str) -> Result<Vec<u8>, AssetError> {
         let logical = level_path(name, "Shaders", "shader")?;
         self.read_logical(&logical)
     }
 
-    /// Loads shader text with deterministic lossy decoding. Real shader comments can
-    /// be CP1251; [`crate::level::shader::ShaderFile::parse_bytes`] is preferred when
-    /// exact byte handling matters.
+    /// Загружает текст шейдера с детерминированным декодированием с потерями. Комментарии настоящих шейдеров могут быть CP1251; когда важна точная работа с байтами, предпочтителен [`crate::level::shader::ShaderFile::parse_bytes`].
     pub fn level_shader_text(&self, name: &str) -> Result<String, AssetError> {
         Ok(String::from_utf8_lossy(&self.level_shader_bytes(name)?).into_owned())
     }
 
-    /// `Scripts/levels.txt` bytes, lossily decoded (M2.5 Task 7/design doc §6): the port only
-    /// reads its `level`/`Longshot` columns (ASCII), which every shipped row spells identically
-    /// regardless of the file's CP1251 `LevelName` column.
+    /// Байты `Scripts/levels.txt` с декодированием с потерями: порт читает только колонки `level`/`Longshot` (ASCII), которые каждая поставочная строка пишет одинаково независимо от колонки `LevelName` в CP1251.
     pub fn levels_table_text(&self) -> Result<String, AssetError> {
         let bytes = self.read_logical("scripts/levels.txt")?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
-    /// `Scripts/Effects/3DEffects.txt` bytes, lossily decoded for the same reason
-    /// [`Self::levels_table_text`] is: the port reads the system-name, class, shader and parameter
-    /// columns, all ASCII in every shipped row, while the human-readable description column next
-    /// to them is CP1251 Russian.
+    /// Байты `Scripts/Effects/3DEffects.txt` с декодированием с потерями по той же причине, что у [`Self::levels_table_text`]: порт читает колонки имени системы, класса, шейдера и параметров — ASCII в каждой поставочной строке, — а колонка описания для человека рядом с ними — русский CP1251.
     pub fn effects_table_text(&self) -> Result<String, AssetError> {
         let bytes = self.read_logical("scripts/effects/3deffects.txt")?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
-    /// Loads shader bytes by a full logical path (already including `.shader`), used for the
-    /// skybox/environment shader `Scripts/levels.txt` names by path rather than by level name --
-    /// unlike [`Self::level_shader_bytes`], which is keyed to `Shaders/<level>.shader`. Byte-for-
-    /// byte the same lookup as [`Self::asset_bytes`] (both are just [`Self::read_logical`]); kept
-    /// as its own named method since callers reach for it by a different mental model (a shader
-    /// path, not arbitrary character data), and [`Self::asset_bytes`] is the one with the doc
-    /// comment explaining the non-panicking-on-miss contract both share.
+    /// Загружает байты шейдера по полному логическому пути (уже с `.shader`), для шейдера skybox/окружения, который `Scripts/levels.txt` называет путём, а не именем уровня — в отличие от [`Self::level_shader_bytes`], привязанного к `Shaders/<level>.shader`. Поиск байт в байт тот же, что у [`Self::asset_bytes`] (оба — просто [`Self::read_logical`]); оставлен отдельным методом, потому что вызывающие тянутся к нему с другой ментальной моделью (путь шейдера, а не произвольные символьные данные), а [`Self::asset_bytes`] несёт документ о контракте «без паники при промахе», общем для обоих.
     pub fn environment_shader_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
         self.asset_bytes(logical)
     }
 
-    /// Reads arbitrary asset bytes by a full logical path, with a real error on a miss (
-    /// `species/*.txt`, `.SKIN` and `.SKEL` character data). Deliberately NOT
-    /// [`crate::shell::Assets::asset`], which resolves the same index but silently returns a
-    /// non-existent path on a miss (`Assets::asset`'s own doc comment) -- a caller reading a
-    /// binary `.SKIN`/`.SKEL` off that path would see a generic `io::Error` instead of this
-    /// crate's own [`AssetError::Missing`].
+    /// Читает произвольные байты ассета по полному логическому пути, с настоящей ошибкой при промахе (данные персонажей `species/*.txt`, `.SKIN` и `.SKEL`). Намеренно НЕ [`crate::shell::Assets::asset`]: тот разрешает тот же индекс, но при промахе молча возвращает несуществующий путь (док `Assets::asset`), и вызывающий, читающий бинарные `.SKIN`/`.SKEL` по такому пути, увидел бы общий `io::Error` вместо собственной [`AssetError::Missing`] крейта.
     pub fn asset_bytes(&self, logical: &str) -> Result<Vec<u8>, AssetError> {
         self.read_logical(logical)
     }
 
-    /// Reads and validates the single logical level name in `Scripts/startlevel.txt`.
+    /// Читает и проверяет единственное логическое имя уровня в `Scripts/startlevel.txt`.
     pub fn start_level(&self) -> Result<String, AssetError> {
         let logical = "scripts/startlevel.txt";
         let bytes = self.read_logical(logical)?;
@@ -270,34 +230,23 @@ impl Assets {
         Ok(name.to_owned())
     }
 
-    /// Decodes a texture (TGA or DDS) to RGBA8. The requested logical path is resolved
-    /// through the ordered fallback in [`Assets::resolve_texture_path`] before giving up;
-    /// missing and malformed assets are reported to the caller, and checkerboard
-    /// substitution intentionally belongs to material assembly, not here.
+    /// Декодирует текстуру (TGA или DDS) в RGBA8. Запрошенный логический путь разрешается через упорядоченный откат в [`Assets::resolve_texture_path`], прежде чем сдаться; отсутствующие и битые ассеты сообщаются вызывающему, а подстановка шахматки намеренно принадлежит сборке материала, а не этому месту.
     pub fn texture_rgba(&self, logical: &str) -> Result<DecodedTexture, AssetError> {
         let logical = normalize_logical(logical);
         let Some((path, resolved)) = self.resolve_texture_path(&logical) else {
             self.note_missing_texture(logical.clone());
             return Err(AssetError::Missing { logical });
         };
-        // Decode using the extension actually found on disk (a fallback hit can change it,
-        // e.g. a `.tga` reference resolving to a shipped `.dds` sibling).
+        // Декодируем по расширению, реально найденному на диске (попадание отката может его изменить, например ссылка `.tga`, разрешившаяся в поставочного соседа `.dds`).
         let decode_logical = resolved.unwrap_or_else(|| logical.clone());
         let bytes = std::fs::read(path).map_err(|source| AssetError::Io {
             logical: logical.clone(),
             context: "read texture",
             source,
         })?;
-        // `.dds` gets the DDS decoder; every other extension (in practice always `.tga`,
-        // which is the only other format this decoder understands) goes through TGA. An
-        // unrelated format resolved by the fallback (e.g. an unsupported `.jpg`/`.bmp`/`.pcx`
-        // sibling) fails cleanly here with a typed `TgaError`, since its header will not pass
-        // TGA validation — never a panic or silently-decoded garbage.
+        // `.dds` получает декодер DDS; любое другое расширение (на практике всегда `.tga`, единственный другой формат, который понимает этот декодер) идёт через TGA. Несвязанный формат, разрешённый откатом (например, неподдерживаемый сосед `.jpg`/`.bmp`/`.pcx`), здесь чисто падает с типизированной `TgaError`, так как его заголовок не пройдёт проверку TGA, — никогда не паника и не молча декодированный мусор.
         if decode_logical.ends_with(".dds") {
-            // Item 2: reads the file's OWN embedded mip chain (level 0 first) rather than
-            // just level 0 -- "prefer the shipped mips over generated ones where they exist".
-            // `dds::decode_mip_chain` always returns at least one level, so `mip_levels` never
-            // panics on an empty result.
+            // Читает СОБСТВЕННУЮ встроенную mip-цепочку файла (сначала уровень 0), а не только уровень 0: поставочные mip-уровни предпочтительнее сгенерированных там, где они есть. `dds::decode_mip_chain` всегда возвращает хотя бы один уровень, так что `mip_levels` не паникует на пустом результате.
             let mut mip_levels = dds::decode_mip_chain(&bytes)
                 .map_err(|source| AssetError::DecodeDds { logical, source })?;
             let base = mip_levels.remove(0);

@@ -3,12 +3,7 @@
 use super::*;
 
 impl SkinPass {
-    /// The population size and, summed across every body's every piece, the total vertex count
-    /// and total index count (`crate::level::gpu::GpuLevel::character_stats`'s own doc). The
-    /// index-count total is what a test can use to catch an index buffer silently truncated to
-    /// fewer triangles than the source `.SKIN` piece actually has: `vertices` alone cannot, since
-    /// [`crate::model::skin_mesh::MeshPiece::uvs`]'s length (what `vertex_count` reports) never
-    /// changes when only the INDEX list is cut short.
+    /// Размер населения и суммарные число вершин и индексов по всем кускам каждого тела ([`crate::level::gpu::GpuLevel::character_stats`]). Сумма индексов ловит индексный буфер, молча усечённый до меньшего числа треугольников, чем у куска исходного `.SKIN`: по одним `vertices` это не видно — длина [`crate::model::skin_mesh::MeshPiece::uvs`] (то, что отдаёт `vertex_count`) при обрезке только СПИСКА индексов не меняется.
     #[must_use]
     pub fn stats(&self) -> (usize, usize, usize) {
         let mut vertices = 0usize;
@@ -22,36 +17,19 @@ impl SkinPass {
         (self.instances.len(), vertices, indices)
     }
 
-    /// How many bodies this pass is animating. `level/shadow_pass.rs` iterates `0..character_count()`
-    /// to walk the SAME index space `Self::update` just populated, without needing its own copy of
-    /// the population list.
+    /// Сколько тел анимирует проход. `level/shadow_pass.rs` идёт по `0..character_count()` в том же пространстве индексов, что только что заполнил [`Self::update`], не держа своей копии списка населения.
     #[must_use]
     pub fn character_count(&self) -> usize {
         self.instances.len()
     }
 
-    /// Где тело `index` стоит ПРЯМО СЕЙЧАС — то, что последним положил
-    /// [`Self::set_transform`] (или конструктор, если тело ещё не двигалось).
-    ///
-    /// Существует ради `level/shadow_pass.rs`: тень проецируется на землю ПОД телом, и брать эту
-    /// землю надо здесь, а не из слепка расстановки. `[ДИЗ]` В оригинале `sub_43F230` (пересборка
-    /// тени) каждый раз спрашивает высоту у ландшафта под текущей точкой владельца
-    /// (`sub_40E580(ландшафт, точка)`), никакого слепка времени расстановки у тени нет вовсе.
+    /// Где тело `index` стоит ПРЯМО СЕЙЧАС — что последним положил [`Self::set_transform`] (или конструктор, если тело ещё не двигалось). Нужен `level/shadow_pass.rs`: тень проецируется на землю ПОД телом, и землю надо брать здесь, а не из слепка расстановки. `[ДИЗ]` Оригинальный `sub_43F230` (пересборка тени) каждый раз спрашивает высоту у ландшафта под текущей точкой владельца (`sub_40E580(ландшафт, точка)`), слепка времени расстановки у тени нет.
     #[must_use]
     pub fn character_position(&self, index: usize) -> Option<Vec3> {
         self.instances.get(index).map(|instance| instance.position)
     }
 
-    /// b: overrides body `index`'s rigid position/facing -- the same two inputs
-    /// [`Instance::create`] takes from [`SkinInstanceSetup::position`]/`facing_degrees` once, at
-    /// construction, now settable again afterward for a body a caller (`crate::level::scene`'s own
-    /// walking-body mechanism) is moving live. Out of range `index` is a silent no-op: a caller
-    /// racing a body's own removal is not a case this crate's population ever produces (bodies are
-    /// never removed after load), but this must not panic if it somehow did.
-    ///
-    /// Only the RIGID placement changes -- [`Instance::update`]'s own clip/pose state (which action
-    /// is playing) is untouched, matching `crate::level::gpu::GpuLevel::set_character_transform_override`'s
-    /// own doc on what this deliberately does not do.
+    /// Переопределяет жёсткое положение/курс тела `index` — те же два входа, что [`Instance::create`] берёт из [`SkinInstanceSetup::position`]/`facing_degrees` один раз при создании, теперь задаваемые снова для тела, которое вызывающий (механизм ходящего тела `crate::level::scene`) двигает вживую. Индекс вне диапазона — молчаливый no-op: гонка с удалением тела населением крейта не порождается (тела после загрузки не удаляются), но паниковать не должно. Меняется только ЖЁСТКОЕ размещение — состояние клипа/позы `Instance::update` (какое действие играет) нетронуто, как сказано в `crate::level::gpu::GpuLevel::set_character_transform_override`.
     pub fn set_transform(&mut self, index: usize, position: Vec3, facing_degrees: f32) {
         if let Some(instance) = self.instances.get_mut(index) {
             instance.position = position;
@@ -60,13 +38,7 @@ impl SkinPass {
         }
     }
 
-    /// c: requests body `index` switch to `action` right now (`Instance::request_action`'s own
-    /// doc -- `sub_448B40`'s externally-triggered switch, not [`Self::update`]'s own
-    /// clip-finished dispatch). `crate::level::scene::GameScene`'s one walker is the real caller,
-    /// putting a body into `Action::Walk`/`Action::Run`/`Action::Turn` while it moves and back to `Action::Stay`
-    /// the instant it stops. Out of range `index` is a silent no-op, same convention as
-    /// [`Self::set_transform`]. The clip VARIANT is this body's own pick (`rand() % count`,
-    /// `sub_44A000`) -- [`Self::set_character_action_clip`] is the variant-pinned form.
+    /// Просит тело `index` переключиться на `action` СЕЙЧАС (`Instance::request_action`: внешнее переключение `sub_448B40`, а не диспетчеризация [`Self::update`] по окончании клипа). Настоящий вызывающий — единственный ходок `crate::level::scene::GameScene`: ставит тело в `Action::Walk`/`Action::Run`/`Action::Turn` пока движется и возвращает в `Action::Stay` в момент остановки. Индекс вне диапазона — молчаливый no-op, как у [`Self::set_transform`]. Вариант клипа — собственный выбор тела (`rand() % count`, `sub_44A000`); с закреплённым вариантом — [`Self::set_character_action_clip`].
     pub fn set_character_action(&mut self, index: usize, action: Action, clock_seconds: f32) {
         if let Some(instance) = self.instances.get_mut(index) {
             let kind = &self.kinds[instance.kind];
@@ -74,12 +46,7 @@ impl SkinPass {
         }
     }
 
-    /// То же, что [`Self::set_character_action`], но вариант клипа приносит ВЫЗЫВАЮЩИЙ —
-    /// сущности `+0x160` оригинала (`[ДИЗ 0x44A107..0x44A10E]`, выбранный клип строки), которую
-    /// порт держит на стороне логики. Смерть — единственный живой вызывающий: вариант клипа смерти
-    /// выбирается ОДИН РАЗ при гибели и обязан переживать пересборки, иначе труп меняет позу.
-    /// Индекс за границей пула инстанс игнорирует и бросает свой жребий
-    /// ([`Instance::request_action`]). Индекс за границей списка тел — молчаливое не-действие.
+    /// То же, что [`Self::set_character_action`], но вариант клипа приносит ВЫЗЫВАЮЩИЙ — `+0x160` сущности оригинала (`[ДИЗ 0x44A107..0x44A10E]`, выбранный клип строки), которую порт держит на стороне логики. Смерть — единственный живой вызывающий: вариант клипа смерти выбирается ОДИН РАЗ при гибели и обязан переживать пересборки, иначе труп меняет позу. Индекс за границей пула инстанс игнорирует и бросает свой жребий ([`Instance::request_action`]); индекс за границей списка тел — молчаливое не-действие.
     pub fn set_character_action_clip(
         &mut self,
         index: usize,
@@ -93,14 +60,7 @@ impl SkinPass {
         }
     }
 
-    /// `R4d`: восстановить телу `index` движение, которое оно уже играло, начатое `since_clock`
-    /// ([`Instance::restore_action`] — там же и три отличия от заказа смены). Зовут ровно из ветки
-    /// СБОРКИ уровня, из записей реестра; вне её этому методу делать нечего. Индекс за границей —
-    /// молчаливое не-действие, та же договорённость, что у [`Self::set_transform`].
-    ///
-    /// `fixed_clip` — вариант клипа, выбранный на стороне логики; у живых тел `None`
-    /// (их вариант инстанс перебирает сам, долг KDR-34 п. 2), у трупа — индекс клипа смерти из его
-    /// дома показа.
+    /// `R4d`: восстановить телу `index` движение, которое оно уже играло, начатое `since_clock` ([`Instance::restore_action`], там же три отличия от заказа смены). Зовут ровно из ветки СБОРКИ уровня, из записей реестра. Индекс за границей — молчаливое не-действие, как у [`Self::set_transform`]. `fixed_clip` — вариант клипа со стороны логики; у живых тел `None` (инстанс перебирает сам, записанный долг), у трупа — индекс клипа смерти из его дома показа.
     pub fn restore_character_action(
         &mut self,
         index: usize,
@@ -114,9 +74,7 @@ impl SkinPass {
         }
     }
 
-    /// `R4d` диагностический шов: какую строку матрицы клипов тело `index` играет прямо сейчас и
-    /// с какого показания часов — то же «видно применённое, а не поставленное в очередь», что у
-    /// [`Self::character_stance_pools`].
+    /// `R4d` диагностический шов: какую строку матрицы клипов тело `index` играет сейчас и с какого показания часов — видно применённое, а не поставленное в очередь (как [`Self::character_stance_pools`]).
     #[must_use]
     pub fn character_action(&self, index: usize) -> Option<(Action, f32)> {
         self.instances
@@ -124,10 +82,7 @@ impl SkinPass {
             .map(|instance| (instance.current_action, instance.clip_start_clock))
     }
 
-    /// Диагностический шов: какой НАБОР (строка, клип внутри строки) тело `index` играет
-    /// прямо сейчас — тот самый `+0x160` оригинала `[ДИЗ 0x44A107..0x44A10E]`, снятый с рендера
-    /// после применения. Без него «труп играет клип смерти» и «труп не меняет позу при
-    /// пересборке» нечем проверить. `None` — тела нет.
+    /// Диагностический шов: какой НАБОР (строка, клип внутри строки) тело `index` играет сейчас — `+0x160` оригинала `[ДИЗ 0x44A107..0x44A10E]`, снятый с рендера после применения. Без него «труп играет клип смерти» и «труп не меняет позу при пересборке» нечем проверить. `None` — тела нет.
     #[must_use]
     pub fn character_clip(&self, index: usize) -> Option<(Action, usize)> {
         self.instances
@@ -135,29 +90,11 @@ impl SkinPass {
             .map(|instance| (instance.current_action, instance.current_clip))
     }
 
-    /// 2026-08-14 (round 3): swaps the PROP body `index` holds in its right hand, live.
+    /// Живая смена ПРОПА в правой руке тела `index`. ≙ слот 9 `GraphHuman` (`sub_548020`): каждый раз читает АКТИВНЫЙ предмет тела (`0x548098 push 0x305` / `0x54809F call 0x516A10`) и отдаёт имя модели `Person::sub_449850` (`0x548105`) [ДИЗ]. Слот `3` (руки) там не читается вовсе — «что нарисовано в руке» и «что активно» у оригинала по построению одно понятие. Раньше порт запекал проп при загрузке, и оружие оставалось нарисованным, куда бы ни указывал курсор быстрого доступа.
     ///
-    /// ≙ what `GraphHuman`'s slot 9 (`sub_548020`) does every time it runs: it reads the body's
-    /// ACTIVE item (`0x548098 push 0x305` / `0x54809F call 0x516A10`) and feeds the model name to
-    /// `Person::sub_449850` (`0x548105`) [ДИЗ, `docs/audit/recon-fastaccess-hands.md` §4]. Slot `3`
-    /// (the hands) is never read there at all — "what is drawn in the hand" and "what is active"
-    /// are one notion in the original by construction. Until this method the port baked the prop at
-    /// load and the gun stayed drawn on the body no matter what the quick-access cursor pointed at.
+    /// Меняется только ИСТОЧНИК пропа: `sub_548020` ещё выбирает КЛАСС ХВАТА по типу прототипа (`0x40` против `1`, `ThingInfo+0x14`) — recon оставил это как `UNRESOLVED-4`, ничего из этого не воспроизводится, колонка анимации тела остаётся загрузочной ([`crate::level::scene::PopulationPlacement::weapon_class`]).
     ///
-    /// ⛔ **Only the SOURCE of the prop changes here.** `sub_548020` also picks a HOLDING CLASS off
-    /// the prototype type (`0x40` against `1`, `ThingInfo+0x14`), which the recon left as its
-    /// `UNRESOLVED-4`; nothing of that is reproduced, and the body's animation column stays the
-    /// load-time one ([`crate::level::scene::PopulationPlacement::weapon_class`]).
-    ///
-    /// `kind` indexes the SAME kind list [`SkinInstanceSetup::kind`] does. `None` means "empty
-    /// hand": the prop stops being drawn, which is `sub_548020`'s own no-active-item arm. A kind
-    /// with no piece geometry, and an out-of-range `index`, are silent no-ops — same convention as
-    /// [`Self::set_transform`].
-    ///
-    /// Allocates only when the prop actually CHANGES: the per-piece staging buffers are sized by
-    /// the new kind's mesh, so they cannot be reused across kinds, but a call that names the kind
-    /// already held returns without touching the GPU. That matters because the scene calls this
-    /// from its per-frame diff.
+    /// `kind` индексирует тот же список видов, что [`SkinInstanceSetup::kind`]. `None` — «пустая рука»: проп перестаёт рисоваться (ветка `sub_548020` без активного предмета). Вид без геометрии кусков и индекс вне диапазона — молчаливые no-op (как [`Self::set_transform`]). Аллоцирует только когда проп действительно МЕНЯЕТСЯ: покусковые staging-буферы размерены мешем нового вида и между видами не переиспользуются, но вызов с уже удерживаемым видом GPU не трогает — важно, потому что сцена зовёт это из покадрового сравнения.
     pub fn set_held_kind(&mut self, device: &wgpu::Device, index: usize, kind: Option<usize>) {
         let Some(instance) = self.instances.get(index) else {
             return;
@@ -167,7 +104,7 @@ impl SkinPass {
             return;
         }
         let Some(kind) = kind else {
-            // The empty-handed arm: drop the prop and its buffers.
+            // Ветка пустой руки: сбросить проп и его буферы.
             if let Some(instance) = self.instances.get_mut(index) {
                 instance.held = None;
             }
@@ -176,9 +113,7 @@ impl SkinPass {
         let Some(prop) = self.kinds.get_mut(kind) else {
             return;
         };
-        // `create_with_idle_pools` only builds `rest` for the kinds SOMEBODY held at load; a prop
-        // reached for the first time at runtime builds its own here, once, and every later body
-        // holding it reuses the same geometry.
+        // `create_with_idle_pools` строит `rest` только для видов, которые КТО-ТО держал при загрузке; проп, до которого дошли первый раз во время игры, строит свой здесь один раз, и каждое следующее тело, держащее его, переиспользует ту же геометрию.
         if prop.rest.is_none() {
             prop.rest = Some(rest_vertices(&prop.mesh));
         }
@@ -187,15 +122,13 @@ impl SkinPass {
             instance.held = Some(HeldProp {
                 kind,
                 pieces,
-                // The next `update` decides: it is `false` until a pose with `Bip01 R Hand` places
-                // it, exactly as `Instance::create` leaves a freshly built prop.
+                // Решит следующий `update`: `false`, пока поза с `Bip01 R Hand` его не поставит — как `Instance::create` оставляет свежепостроенный проп.
                 visible: false,
             });
         }
     }
 
-    /// Which kind body `index` is currently holding as a prop, or `None` for an empty hand.
-    /// Exists so a test can see [`Self::set_held_kind`] without a framebuffer.
+    /// Какой вид тело `index` сейчас держит как проп или `None` для пустой руки; шов, чтобы тест видел [`Self::set_held_kind`] без кадрового буфера.
     #[must_use]
     pub fn held_kind(&self, index: usize) -> Option<usize> {
         self.instances
@@ -205,11 +138,7 @@ impl SkinPass {
             .map(|held| held.kind)
     }
 
-    /// Hands body `index` a different stance block's clip pools ([`StancePools`]) and
-    /// re-picks whatever it is currently playing out of the new row, cross-fading over
-    /// [`STANCE_BLEND_SECONDS`] — `sub_449800`, which is the ENTIRE animation side of the
-    /// original's stance change (`sub_545FC0` calls nothing else). Out of range `index` is a silent
-    /// no-op, same convention as [`Self::set_transform`]/[`Self::set_character_action`].
+    /// Отдаёт телу `index` пулы клипов другого блока стойки ([`StancePools`]) и перевыбирает играемое из новой строки, кросс-фейдя за [`STANCE_BLEND_SECONDS`] — `sub_449800`, ВСЯ анимационная сторона смены стойки оригинала (`sub_545FC0` больше ничего не зовёт). Индекс вне диапазона — молчаливый no-op, как у [`Self::set_transform`]/[`Self::set_character_action`].
     pub fn set_character_stance_pools(
         &mut self,
         index: usize,
@@ -222,15 +151,7 @@ impl SkinPass {
         }
     }
 
-    /// Из какой строки матрицы клипов тело `index` играет ПРЯМО СЕЙЧАС — ровно те семь пулов,
-    /// которые ему когда-то отдал [`Self::set_character_stance_pools`] (или конструктор инстанса,
-    /// если не отдавал никто).
-    ///
-    /// Пара к [`Self::held_kind`] и по той же причине: без этого шва «фигура играет приседные
-    /// клипы» нечем проверить, а именно это и разъехалось у владельца 2026-08-19 — HUD показывал
-    /// присед, фигура стояла (`docs/bugs/2026-08-19-crouch-lost-on-rebuild.md`).
-    ///
-    /// `None` — такого тела в проходе нет.
+    /// Из какой строки матрицы клипов тело `index` играет СЕЙЧАС — ровно те семь пулов, которые ему когда-то отдал [`Self::set_character_stance_pools`] (или конструктор инстанса, если не отдавал никто). Пара к [`Self::held_kind`] и по той же причине: без этого шва «фигура играет приседные клипы» нечем проверить, а именно это и разъехалось у владельца — HUD показывал присед, фигура стояла. `None` — такого тела нет.
     #[must_use]
     pub fn character_stance_pools(&self, index: usize) -> Option<StancePools> {
         let instance = self.instances.get(index)?;
@@ -248,31 +169,12 @@ impl SkinPass {
         })
     }
 
-    /// World-space vertex positions of body `index`'s CURRENT pose, across every piece, in
-    /// [`Instance::update`]'s own append order (piece 0's vertices, then piece 1's, ...).
-    ///
-    /// This exists for `level/shadow_pass.rs`'s own silhouette bound (`sub_451F10`): a shadow's
-    /// world-space footprint needs the SAME per-frame deformed positions [`Self::update`] already
-    /// computed and uploaded, so the shadow pass reads them back here rather than deforming the
-    /// body's mesh a second time from its clip/pose state (which `Instance`/`InstancePiece` do not
-    /// expose at all -- only this module drives a body's clip playback). [`SkinVertex::position`]
-    /// is already documented to be world space (rotation and placement both already applied), so no
-    /// further transform is needed here.
+    /// Мировые позиции вершин ТЕКУЩЕЙ позы тела `index` по всем кускам в порядке добавления [`Instance::update`] (вершины куска 0, затем куска 1, ...). Нужно `level/shadow_pass.rs` для габарита силуэта (`sub_451F10`): мировому следу тени нужны ТЕ ЖЕ покадровые деформированные позиции, что [`Self::update`] уже посчитал и загрузил, поэтому проход теней читает их здесь, а не деформирует меш второй раз по клипу/позе (`Instance`/`InstancePiece` их не открывают — клипами тела управляет только этот модуль). [`SkinVertex::position`] уже в мировом пространстве (поворот и размещение применены).
     ///
     /// # Panics
-    /// If `index >= self.character_count()`. Every caller in this crate drives this with
-    /// `0..character_count()`, so this is a programming-error guard, not a data-path condition.
-    /// M8 (A): where one named bone of body `index` sits in the world THIS frame — the matrix
-    /// the view-from-a-soldier camera (`PersonBoneCameraStrategy`) rides.
+    /// При `index >= self.character_count()`; все вызывающие крейта ходят по `0..character_count()`, это защита от ошибки программиста, а не условие на пути данных.
     ///
-    /// `objectWorld ∘ boneMatrix`, out of the same blended pose [`Self::update`] deformed the body
-    /// with, which is the arrangement `sub_444CB0` uses for the held prop and
-    /// [`crate::model::attachment::bone_attachment`] already spells.
-    ///
-    /// `None` when: `index` is not a body; the body has not been updated yet (nothing has posed it,
-    /// so there is no frame to read); or its current clip has no track for `bone`. The last case is
-    /// the original's own gate too — `sub_4B7C10` refuses to attach unless `sub_444E70(mesh, name)`
-    /// finds the bone, and falls back to the free camera when it does not.
+    /// Где в мире именованная кость тела `index` в ЭТОМ кадре — матрица, на которой едет камера «из глаз бойца» (`PersonBoneCameraStrategy`). `objectWorld ∘ boneMatrix` из той же смешанной позы, которой [`Self::update`] деформировал тело, — расклад `sub_444CB0` для пропа в руке и [`crate::model::attachment::bone_attachment`]. `None`, когда: `index` не тело; тело ещё не обновлялось (его никто не позировал, кадра для чтения нет); у текущего клипа нет трека для `bone`. Последнее — гейт самого оригинала: `sub_4B7C10` отказывается крепиться, пока `sub_444E70(mesh, name)` не находит кость, и откатывается на свободную камеру.
     #[must_use]
     pub fn character_bone_world(&self, index: usize, bone: &str) -> Option<Mat4> {
         let instance = self.instances.get(index)?;
@@ -289,29 +191,16 @@ impl SkinPass {
         })
     }
 
-    /// World-space TRIANGLES of body `index`'s current pose: the same deformed positions
-    /// [`Self::character_world_vertices`] yields, but assembled through each piece's own index
-    /// list, so a consumer sees the mesh's actual surface rather than a point cloud.
+    /// Мировые ТРЕУГОЛЬНИКИ текущей позы тела `index`: те же деформированные позиции, что [`Self::character_world_vertices`], но собранные по индексному списку каждого куска — потребитель видит настоящую поверхность меша, а не облако точек. Нужно растеризатору силуэта `ComplexShadow` (`level/shadow_pass.rs`, `sub_43EA80`): ему нужна ТОПОЛОГИЯ поверхности, а не только габарит — его построчная заливка копит дельту намотки по каждому ребру каждого треугольника, и внутренние рёбра гасятся (оставляя контур силуэта), только если треугольники, их делящие, известны.
     ///
-    /// This exists for `level/shadow_pass.rs`'s `ComplexShadow` silhouette rasterizer
-    /// (`sub_43EA80`), which needs the surface's TOPOLOGY, not just its extent: its scanline fill
-    /// accumulates a per-triangle winding delta along every triangle edge, and interior edges only
-    /// cancel out (leaving the silhouette outline) if the triangles that share them are actually
-    /// known.
-    ///
-    /// Yields nothing for a body whose [`Self::update`] has not run yet (an `InstancePiece`'s
-    /// staging vertices start empty), and silently skips any triangle whose indices fall outside
-    /// the piece's current vertex staging -- both are startup-ordering conditions rather than data
-    /// errors, and neither should be a panic in a per-frame render path.
+    /// Для тела, чей [`Self::update`] не шёл (staging-вершины `InstancePiece` стартуют пустыми), ничего не выдаёт и молча пропускает треугольник с индексами за текущим staging куска — оба случая порядок запуска, а не ошибка данных, и паниковать на покадровом пути рендера нельзя.
     ///
     /// # Panics
-    /// If `index >= self.character_count()`, exactly as [`Self::character_world_vertices`] does.
+    /// При `index >= self.character_count()`, как [`Self::character_world_vertices`].
     pub fn character_world_triangles(&self, index: usize) -> impl Iterator<Item = [Vec3; 3]> + '_ {
         let instance = &self.instances[index];
         let mesh = &self.kinds[instance.kind].mesh;
-        // `Kind::pieces` (and therefore `Instance::pieces`) is built by zipping `mesh.pieces()`
-        // with the kind's material list, so it is a PREFIX of `mesh.pieces()` -- zipping here
-        // again re-establishes exactly that pairing without assuming the two are equal length.
+        // `Kind::pieces` (а значит `Instance::pieces`) строится сшиванием `mesh.pieces()` со списком материалов вида, то есть это ПРЕФИКС `mesh.pieces()`; повторное сшивание здесь восстанавливает то же сопоставление без допущения равных длин.
         instance
             .pieces
             .iter()
@@ -332,15 +221,7 @@ impl SkinPass {
             })
     }
 
-    /// How many bodies carry a held prop, and the total vertex count across every one of those
-    /// props' pieces (module doc's "Held item" section).
-    ///
-    /// Counts the ALLOCATION, not this frame's visibility: a body whose current clip has no
-    /// `Bip01 R Hand` still owns its prop's staging buffers, so it still costs what this reports.
-    ///
-    /// The vertex total is per BODY, not per kind: it is the size of the per-body staging this
-    /// feature costs, which is the number worth reporting, since the props' meshes, textures and
-    /// index buffers themselves are shared per kind and cost nothing per body.
+    /// Сколько тел несут проп в руке и суммарное число вершин по всем кускам этих пропов («Held item» в модуле). Считается АЛЛОКАЦИЯ, а не видимость этого кадра: тело, чей текущий клип без `Bip01 R Hand`, всё равно владеет staging-буферами пропа и стоит столько, сколько отчёт показывает. Сумма вершин — по ТЕЛУ, а не по виду: это размер покадрового staging, который стоит этой возможности и стоит отчёта, потому что меши, текстуры и индексные буферы пропов делятся по виду и по телу ничего не стоят.
     #[must_use]
     pub fn held_prop_stats(&self) -> (usize, usize) {
         let mut bodies = 0usize;
@@ -360,15 +241,10 @@ impl SkinPass {
         (bodies, vertices)
     }
 
-    /// World-space vertex positions of body `index`'s HELD PROP, in the same per-piece append
-    /// order [`Self::character_world_vertices`] uses for the body itself. Empty for a body holding
-    /// nothing, and for one whose current clip has no `Bip01 R Hand` (module doc).
-    ///
-    /// Exists so a test can check where a prop actually landed relative to its wielder's hand
-    /// without a framebuffer.
+    /// Мировые позиции вершин ПРОПА тела `index` в том же порядке по кускам, что [`Self::character_world_vertices`] для тела. Пусто для тела с пустой рукой и для тела, чей текущий клип без `Bip01 R Hand` (модуль). Нужно тесту, чтобы проверить, куда проп лёг относительно руки владельца, без кадрового буфера.
     ///
     /// # Panics
-    /// If `index >= self.character_count()`, exactly as [`Self::character_world_vertices`] does.
+    /// При `index >= self.character_count()`, как [`Self::character_world_vertices`].
     pub fn held_prop_world_vertices(&self, index: usize) -> impl Iterator<Item = Vec3> + '_ {
         self.instances[index]
             .held

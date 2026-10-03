@@ -1,41 +1,26 @@
-//! `FontMgr` — the process-wide `.mlf` cache every widget asks for its face **by name**.
+//! `FontMgr` — процессный кэш `.mlf`, у которого каждый виджет просит свою гарнитуру **по имени**.
 //!
-//! [`super::font`] reads one file. This reads the whole set, because that is the shape the
-//! interface needs: `text_font`/`textbox_font` are NAMES in `Scripts/interface/*.txt`
-//! (`msg_s` 51 rows, `mila_s` 8, `oskar` 7, `smallest` 6, `msg_b` 1, `mila_b` 1, `biggest` 1 —
-//! seven of the nine shipped faces), and every consumer resolves them through one singleton.
+//! [`super::font`] читает один файл; это читает весь набор, потому что именно такая форма нужна интерфейсу: `text_font`/`textbox_font` — ИМЕНА в `Scripts/interface/*.txt` (`msg_s` 51 строка, `mila_s` 8, `oskar` 7, `smallest` 6, `msg_b` 1, `mila_b` 1, `biggest` 1 — семь из девяти поставочных гарнитур), и каждый потребитель разрешает их через один синглтон.
 //!
-//! # The original
+//! Оригинал: `FontMgr::FontMgr` (`sub_4B89E0`, `0x4B89E0`) хранит `"fonts/"` в `this+40` и `".mlf"` в `this+44`; `FontMgr::Get` (`sub_4B9130`, `0x4B9130`) клеит их вокруг имени вызывающего и отвечает из собственного кэша. Синглтон — `dword_70E848`, его читают `sub_48DA20` (раскладка `text`-виджета) и `sub_48DB70` (его рисование).
 //!
-//! `FontMgr::FontMgr` (`sub_4B89E0`, `0x4B89E0`) stores `"fonts/"` at `this+40` and `".mlf"` at
-//! `this+44`; `FontMgr::Get` (`sub_4B9130`, `0x4B9130`) concatenates them around the caller's name
-//! and answers out of its own cache. The singleton is `dword_70E848`, read by `sub_48DA20` (the
-//! `text` widget's layout) and `sub_48DB70` (its draw).
-//!
-//! # Why this does not read files itself
-//!
-//! Everything a `.mlf` is reached through in this port goes past `shell::Assets` — the overlay
-//! index, so a mod's own font wins the same way its own texture does. A cache in `model/` that
-//! opened files by path would bypass that. So the caller does the reading and this owns the map;
-//! [`FontMgr::path`] is the one piece of the original's own arithmetic that stays here.
+//! Почему модуль сам файлов не читает: всё, до чего в порте добираются `.mlf`, идёт мимо `shell::Assets` — индекс оверлеев, чтобы шрифт мода побеждал так же, как его собственная текстура. Кэш в `model/`, открывающий файлы по пути, это обошёл бы. Поэтому читает вызывающий, а модуль владеет картой; [`FontMgr::path`] — единственный кусок собственной арифметики оригинала, оставшийся здесь.
 
 use super::font::Font;
 use std::collections::BTreeMap;
 
-/// ≙ `FontMgr` (ctor `sub_4B89E0`, `0x4B89E0`): faces by name, loaded at most once each.
+/// ≙ `FontMgr` (ctor `sub_4B89E0`, `0x4B89E0`): гарнитуры по имени, каждая грузится не более одного раза.
 ///
-/// A face that failed to load is remembered as a failure, not retried: the original's `Get`
-/// likewise caches whatever its loader produced. [`FontMgr::get`] answers `None` for it forever
-/// after, which is what makes a missing font cost one log line rather than one per frame.
+/// Гарнитура, которая не загрузилась, запоминается как провал и не повторяется: `Get` оригинала так же кэширует всё, что выдал загрузчик. [`FontMgr::get`] навсегда отвечает для неё `None`, из-за чего отсутствующий шрифт стоит одной строки лога, а не одной на кадр.
 #[derive(Debug, Clone, Default)]
 pub struct FontMgr {
     faces: BTreeMap<String, Option<Font>>,
 }
 
 impl FontMgr {
-    /// `"fonts/"` and `".mlf"` — both literals of `sub_4B89E0`'s constructor body.
+    /// `"fonts/"` и `".mlf"` — оба литерала тела конструктора `sub_4B89E0`.
     pub const PREFIX: &'static str = "fonts/";
-    /// See [`FontMgr::PREFIX`].
+    /// См. [`FontMgr::PREFIX`].
     pub const SUFFIX: &'static str = ".mlf";
 
     #[must_use]
@@ -43,33 +28,30 @@ impl FontMgr {
         FontMgr::default()
     }
 
-    /// ≙ the concatenation inside `FontMgr::Get` (`sub_4B9130`, `0x4B9130`): `fonts/<name>.mlf`.
+    /// ≙ склейка внутри `FontMgr::Get` (`sub_4B9130`, `0x4B9130`): `fonts/<name>.mlf`.
     #[must_use]
     pub fn path(name: &str) -> String {
         format!("{}{name}{}", FontMgr::PREFIX, FontMgr::SUFFIX)
     }
 
-    /// ≙ `FontMgr::Get` (`sub_4B9130`, `0x4B9130`) — the cached face, or `None` if it was asked
-    /// for and could not be read.
+    /// ≙ `FontMgr::Get` (`sub_4B9130`, `0x4B9130`) — кэшированная гарнитура или `None`, если её просили и прочитать не удалось.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&Font> {
         self.faces.get(name).and_then(Option::as_ref)
     }
 
-    /// Has this name been asked for at all? Distinguishes "never requested" from "requested and
-    /// missing", which is what keeps a caller from re-reading a file that is not there.
+    /// Просили ли это имя вообще? Различает «никогда не запрашивали» и «запрашивали, но нет», что и не даёт вызывающему перечитывать несуществующий файл.
     #[must_use]
     pub fn is_resolved(&self, name: &str) -> bool {
         self.faces.contains_key(name)
     }
 
-    /// Records the outcome of one load attempt. `None` means the file was missing or malformed.
+    /// Записывает исход одной попытки загрузки. `None` — файла нет или он битый.
     pub fn insert(&mut self, name: &str, font: Option<Font>) {
         self.faces.insert(name.to_owned(), font);
     }
 
-    /// Loads `name` through `read` unless it is already resolved, and answers the cached face.
-    /// `read` is handed the logical path [`FontMgr::path`] builds, never a bare name.
+    /// Загружает `name` через `read`, если оно ещё не разрешено, и отвечает кэшированной гарнитурой. `read` получает логический путь, который строит [`FontMgr::path`], а не голое имя.
     pub fn load_with(
         &mut self,
         name: &str,
@@ -82,7 +64,7 @@ impl FontMgr {
         self.get(name)
     }
 
-    /// How many distinct faces have been asked for, loaded or not.
+    /// Сколько различных гарнитур запрашивали, загружены или нет.
     #[must_use]
     pub fn len(&self) -> usize {
         self.faces.len()
@@ -93,7 +75,7 @@ impl FontMgr {
         self.faces.is_empty()
     }
 
-    /// The names that resolved to a real face, in name order.
+    /// Имена, разрешившиеся в настоящую гарнитуру, в порядке имён.
     pub fn loaded(&self) -> impl Iterator<Item = &str> {
         self.faces
             .iter()
@@ -156,7 +138,7 @@ mod tests {
         assert!(manager.is_resolved("nope"));
         assert!(manager.get("nope").is_none());
         assert_eq!(manager.loaded().count(), 0);
-        // ...and a name never asked for is distinguishable from one that failed.
+        // ...а имя, которое не запрашивали, отличимо от провалившегося.
         assert!(!manager.is_resolved("mila_s"));
     }
 

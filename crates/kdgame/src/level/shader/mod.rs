@@ -1,7 +1,6 @@
-//! Parser and conservative base-texture selection for Quake-style shader files.
+//! Разбор и консервативный выбор базовой текстуры для файлов шейдеров в стиле Quake.
 //!
-//! The parser intentionally preserves directives it does not yet interpret.  This
-//! lets later renderer milestones add semantics without re-tokenizing game data.
+//! Парсер намеренно сохраняет директивы, которые пока не интерпретирует: это позволяет позднейшим стадиям рендерера добавлять семантику без повторной токенизации игровых данных.
 
 use super::wave::{WaveFunc, WaveParams};
 use std::collections::BTreeMap;

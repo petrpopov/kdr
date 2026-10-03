@@ -3,7 +3,7 @@
 use super::*;
 
 impl PreparedLevel {
-    /// Validates externally assembled public packets before creating GPU resources.
+    /// Проверяет извне собранные публичные пакеты до создания GPU-ресурсов.
     pub fn validate(&self) -> Result<(), GpuError> {
         if !self
             .bounds
@@ -21,9 +21,7 @@ impl PreparedLevel {
         for (key, texture) in self.texture_keys.iter().zip(self.textures.iter()) {
             validate_texture(key, texture)?;
         }
-        // Checked here rather than only in `with_particles`, because `merge` and struct-update
-        // syntax can both produce a level whose systems and material list came from different
-        // halves -- an out-of-range index would then be an out-of-bounds index in the pass.
+        // Проверяется здесь, а не только в `with_particles`, потому что `merge` и синтаксис struct-update оба могут дать уровень, чьи системы и список материалов пришли из разных половин, — индекс вне диапазона стал бы тогда индексом за границами в проходе.
         for placed in self.particles.iter() {
             if placed.material >= self.particle_materials.len() {
                 return Err(GpuError::ParticleMaterialReference {
@@ -33,9 +31,7 @@ impl PreparedLevel {
                 });
             }
         }
-        // Checked here (not only in `with_characters`) for the same reason as particles above:
-        // `merge`/struct-update syntax can assemble a kind whose mesh and material list came from
-        // different sources, or a character naming a kind index or texture index nothing backs.
+        // Проверяется здесь (не только в `with_characters`) по той же причине, что у частиц выше: `merge`/struct-update могут собрать вид, чья сетка и список материалов пришли из разных источников, или персонажа, называющего индекс вида или текстуры, за которым ничего нет.
         for (kind_index, kind) in self.character_kinds.iter().enumerate() {
             let pieces = kind.mesh.pieces().len();
             if kind.materials.len() != pieces {
@@ -63,8 +59,7 @@ impl PreparedLevel {
                     kinds: self.character_kinds.len(),
                 });
             }
-            // Checked for the same reason `kind` is: a held prop names an entry of the SAME kind
-            // list, and `merge`/struct-update syntax can leave that index pointing past its end.
+            // Проверяется по той же причине, что `kind`: предмет в руке называет запись ТОГО ЖЕ списка видов, и `merge`/struct-update могут оставить этот индекс за его концом.
             if let Some(held) = character.held_kind {
                 if held >= self.character_kinds.len() {
                     return Err(GpuError::CharacterKindReference {
@@ -165,19 +160,11 @@ impl PreparedLevel {
 
 pub(super) fn validate_texture(key: &str, texture: &DecodedTexture) -> Result<(), GpuError> {
     validate_rgba_dims(key, texture.width, texture.height, texture.rgba.len())?;
-    // Item 2: a shipped DDS mip chain's extra levels get the same dimension/byte-length
-    // check as level 0 -- `Assets::texture_rgba` already validates these at decode time, but
-    // `DecodedTexture` is a public type any caller can construct directly, so this is re-checked
-    // here too (the same defense-in-depth this function already gave level 0).
+    // Дополнительные уровни поставочной цепочки DDS получают ту же проверку размеров/длины байт, что и уровень 0: `Assets::texture_rgba` уже проверяет их при декодировании, но `DecodedTexture` — публичный тип, который любой вызывающий может построить напрямую, поэтому здесь перепроверяется (та же эшелонированная защита, что эта функция уже давала уровню 0).
     for (index, mip) in texture.shipped_mips.iter().enumerate() {
         let mip_key = format!("{key} (shipped mip {})", index + 1);
         validate_rgba_dims(&mip_key, mip.width, mip.height, mip.rgba.len())?;
-        // Review finding: the check above only ever compared a mip against ITS OWN claimed
-        // dimensions, never against level 0's -- a hand-built `DecodedTexture` (public fields, any
-        // caller can construct one directly) carrying a mip that does not fit the standard
-        // "halve, floor at 1" pyramid would pass this function and then panic inside
-        // `wgpu::Queue::write_texture`, which expects exactly this shape. `shipped_mips[index]` is
-        // mip level `index + 1` (level 0 is `texture.width`/`texture.height` themselves).
+        // Проверка выше сравнивала mip только с ЕГО ЖЕ заявленными размерами, но не с уровнем 0: собранная вручную `DecodedTexture` (публичные поля, любой вызывающий строит её напрямую) с mip, не ложащимся в стандартную пирамиду «половина, пол в 1», прошла бы эту функцию и запаниковала внутри `wgpu::Queue::write_texture`, ожидающей ровно такую форму. `shipped_mips[index]` — mip-уровень `index + 1` (уровень 0 — сами `texture.width`/`texture.height`).
         let shift = u32::try_from(index + 1).unwrap_or(u32::MAX);
         let expected_width = texture.width.checked_shr(shift).unwrap_or(0).max(1);
         let expected_height = texture.height.checked_shr(shift).unwrap_or(0).max(1);
@@ -215,8 +202,7 @@ pub(super) fn validate_rgba_dims(
     Ok(())
 }
 
-/// Performs every device-limit and checked-size check before GPU resource creation/upload.
-/// It is public so tests and future callers can reject invalid data without a GPU device.
+/// Выполняет каждую проверку пределов устройства и размеров до создания/загрузки GPU-ресурсов. Публична, чтобы тесты и будущие вызывающие могли отвергать неверные данные без GPU-устройства.
 pub fn validate_gpu_requirements(
     prepared: &PreparedLevel,
     width: u32,
@@ -353,15 +339,14 @@ pub(super) fn checked_bytes(
         .ok_or(GpuError::ArithmeticOverflow { resource })
 }
 
-/// Checked RGBA8 upload stride, exposed for allocation-free validation of hostile dimensions.
+/// Проверенный шаг строки загрузки RGBA8, открытый для проверки враждебных размеров без аллокаций.
 pub fn rgba8_bytes_per_row(width: u32) -> Result<u32, GpuError> {
     width.checked_mul(4).ok_or(GpuError::ArithmeticOverflow {
         resource: "RGBA bytes per row",
     })
 }
 
-/// Exact allocation size of wgpu 22's `create_buffer_init`: zero remains zero; nonzero contents
-/// are rounded up to `COPY_BUFFER_ALIGNMENT` and therefore allocate at least four bytes.
+/// Точный размер аллокации `create_buffer_init` в wgpu 22: ноль остаётся нулём; ненулевое содержимое округляется вверх до `COPY_BUFFER_ALIGNMENT` и потому занимает минимум четыре байта.
 pub fn buffer_init_allocation_size(raw_bytes: u64) -> Result<u64, GpuError> {
     if raw_bytes == 0 {
         return Ok(0);

@@ -1,46 +1,12 @@
-//! Skybox loading and placement (M2.5 Task 7, design doc §6; camera-centering/orientation fix
-//! M2.5 Chunk 2 follow-up / M2.7).
+//! Загрузка и размещение skybox.
 //!
-//! Recon `MULTIPASS-AND-SKY.md` Q4: `kdgame.exe` has no sky subsystem at all -- no sky-specific
-//! code, no `T_SKY` grammar token. Skies are ordinary six-quad geometry with materials
-//! `env/front|left|back|right|up|down`, drawn through the exact same per-material pipeline as
-//! everything else. Q4 originally left OPEN how a level references this geometry at all (a
-//! level-file section this crate does not read, vs. something the engine builds itself); a bounded
-//! follow-up IDA pass for this fix settled it: `kdgame.exe`'s `PoLGameLevel` constructor (both
-//! overloads, `sub_41BE60`/`sub_41C090`) unconditionally embeds one `LongShot` member
-//! (`sub_4133C0`, RTTI-confirmed class name), which itself constructs exactly six `SimpleTexturedObject`
-//! instances named `env/down`, `env/up`, `env/right`, `env/left`, `env/front`, `env/back` --
-//! literal string construction in the decompiled constructor, not something read from any
-//! `.mllev` section. **So the six faces were never level-file data the port could have missed --
-//! they are an engine-synthesized, always-present per-level object, gated only by a
-//! `game.environment` config check (`sub_48F550`) in the same constructor.** This module's
-//! resolution of `Scripts/levels.txt`'s `Longshot` column onto a `.shader` file (below) is this
-//! port's own equivalent of that same wiring, using the level-data half the recon DID confirm.
-//! **The per-frame half of that was later recovered**, which the earlier text here gave up on:
-//! `sub_413E40` @ `0x413E40`, reached through `PoLGameLevel` vtable slot 15 (`sub_41E260`),
-//! rewrites all 36 vertex positions every frame and adds the camera position to each one — so the
-//! cube IS camera-centered, and this port's convention was right. Its half-extent is
-//! `far_clip / sqrt(3) * 0.99` (the `0.99` is the literal at `0x682F1C`, the `3.0` under `sqrtpd`
-//! at `0x682F20`), with `far_clip` read by `sub_4B12D0` from `Scripts/camera.txt`'s
-//! `far-clip-plane` — 600.0 in KDR, 420.0 by engine default. That makes it a finite cube inscribed
-//! in the frustum rather than an infinite backdrop; since W5b (spec `2026-09-24-script-coverage`,
-//! 5b) the port reads the SAME file through `crate::level::camera::ClipPlanes` and sizes the cube
-//! with [`half_extent`] — the earlier "derive it from this port's own bounds-sized far plane"
-//! workaround (kept visible in `oracle/KNOWN_DIVERGENCES.md`'s history) is gone, and the cube
-//! tracks the original's far on every map, large or small.
-//! Still **not** recovered, and recorded as such in `oracle/KNOWN_DIVERGENCES.md`: where in
-//! the frame the six faces are drawn and what depth state they use — the original treats them as
-//! ordinary world geometry with an ordinary depth test, while this port forces depth-write off.
-//! See [`Face`] for the face orientations, which were recovered in the same pass.
+//! Recon `MULTIPASS-AND-SKY.md` Q4: у `kdgame.exe` нет подсистемы неба вовсе — ни кода неба, ни токена грамматики `T_SKY`. Небо — обычная геометрия из шести квадов с материалами `env/front|left|back|right|up|down`, рисуемая тем же пайплайном по материалам, что всё остальное. Как уровень ссылается на эту геометрию, Q4 оставил ОТКРЫТЫМ (секция файла уровня, которую крейт не читает, или то, что движок строит сам); ограниченный проход IDA решил: конструктор `PoLGameLevel` (обе перегрузки, `sub_41BE60`/`sub_41C090`) безусловно встраивает один член `LongShot` (`sub_4133C0`, имя класса подтверждено RTTI), который конструирует ровно шесть `SimpleTexturedObject` с именами `env/down`, `env/up`, `env/right`, `env/left`, `env/front`, `env/back` — литералами в декомпилированном конструкторе, не из секции `.mllev`. Шесть граней никогда не были данными файла уровня, которые порт мог пропустить: это порождаемый движком, всегда присутствующий объект уровня, гейтимый только проверкой конфига `game.environment` (`sub_48F550`) в том же конструкторе. Разрешение колонки `Longshot` из `Scripts/levels.txt` в `.shader` (ниже) — собственный аналог порта той же проводки по подтверждённой recon половине данных уровня.
 //!
-//! `Scripts/levels.txt` has one `Longshot` column per level row naming the `.shader` file
-//! (relative to `kdr_textures/`, no extension) that defines that level's six faces, e.g.
-//! `shaders.sys/environment_new/down_city`. Measured against the 32 shipped maps: 31 resolve to a
-//! real, fully-textured `.shader` file this way; `suburbia_night` has no row in `levels.txt` at
-//! all and gets no skybox (see `oracle/KNOWN_DIVERGENCES.md`'s M2.5 Chunk 2 entry for the count).
-//! Every failure mode this module can hit (`levels.txt` unreadable, no row, a blank/`none` cell, a
-//! `.shader` file that doesn't parse) is tolerated by returning `None`/a decodable error the
-//! caller logs and skips -- design doc §6 requires the level to still load without a skybox.
+//! Покадровая половина восстановлена: `sub_413E40` @ `0x413E40` через слот 15 vtable `PoLGameLevel` (`sub_41E260`) каждый кадр переписывает все 36 позиций вершин, прибавляя к каждой позицию камеры, — куб ЦЕНТРИРОВАН на камере, и конвенция порта была верна. Его полуребро — `far_clip / sqrt(3) * 0.99` (`0.99` — литерал по `0x682F1C`, `3.0` под `sqrtpd` по `0x682F20`), `far_clip` читает `sub_4B12D0` из `far-clip-plane` в `Scripts/camera.txt` — 600.0 в КДР, 420.0 по умолчанию движка. Это конечный куб, вписанный во фрустум, а не бесконечный фон; порт читает ТОТ ЖЕ файл через `crate::level::camera::ClipPlanes` и размеряет куб [`half_extent`]: куб следует far оригинала на любой карте. Прежнее «вывести из собственной far порта по габаритам» ушло.
+//!
+//! Всё ещё не восстановлено, записано в `oracle/KNOWN_DIVERGENCES.md`: где в кадре рисуются шесть граней и какое состояние глубины они используют — оригинал считает их обычной геометрией мира с обычным тестом глубины, порт принудительно выключает запись глубины. Ориентации граней, восстановленные тем же проходом, — [`Face`].
+//!
+//! У `Scripts/levels.txt` по колонке `Longshot` на строку уровня, называющей `.shader` (относительно `kdr_textures/`, без расширения), который задаёт шесть граней уровня, например `shaders.sys/environment_new/down_city`. Замер по 32 шипнутым картам: 31 разрешается в настоящий полностью текстурированный `.shader`; у `suburbia_night` в `levels.txt` строки нет вовсе, и неба у неё нет. Каждый сбой модуля (`levels.txt` не читается, нет строки, пустая/`none` ячейка, `.shader` не разбирается) терпится: `None`/декодируемая ошибка, которую вызывающий логирует и пропускает — уровень обязан грузиться без неба.
 
 use super::assets::AssetError;
 use super::shader::{Directive, ShaderError, ShaderFile};
@@ -49,23 +15,14 @@ use std::fmt;
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
 use vis_mesh::RenderPiece;
 
-/// Row-major identity: skybox quads are generated directly in world space, so every piece's
-/// transform is a no-op (mirrors `scene.rs`'s `BASIS_WORLD` for the same reason).
+/// Построчное тождество: квады неба порождаются прямо в мировом пространстве, трансформ каждого куска — no-op (как `BASIS_WORLD` в `scene.rs` по той же причине).
 const IDENTITY: Matrix3 = Matrix3([
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ]);
 
-/// One cube face: its shipped material-name suffix (`env/<suffix>`), the world direction it faces
-/// (`view`, the outward normal), and the (`right`, `up`) basis its image is authored in.
+/// Одна грань куба: шипнутый суффикс имени материала (`env/<suffix>`), мировое направление, куда она смотрит (`view`, внешняя нормаль), и базис (`right`, `up`), в котором нарисовано её изображение.
 ///
-/// **Recovered from the original, not reconstructed.** The per-frame update `sub_413E40` @
-/// `0x413E40` writes all 36 vertex positions and the constructor `sub_4133C0` writes the UV table
-/// at `0x70BF28..0x70C044`; both were read out with a disassembler rather than Hex-Rays, since
-/// component order is exactly where this project has been misled before. 108 position constants
-/// and 72 UVs came out consistent on their own terms: every face has exactly one constant
-/// coordinate, opposite faces mirror, and all four side faces share `v = (1 - Z) / 2`.
-///
-/// The mapping, with `s` the half-extent:
+/// Восстановлено из оригинала, а не реконструировано. Покадровый `sub_413E40` @ `0x413E40` пишет все 36 позиций вершин, конструктор `sub_4133C0` — таблицу UV `0x70BF28..0x70C044`; обе прочитаны дизассемблером, а не Hex-Rays: порядок компонент — ровно то место, где проект уже обманывался. 108 констант позиций и 72 UV сошлись сами с собой: у каждой грани ровно одна постоянная координата, противоположные грани зеркальны, у всех четырёх боковых `v = (1 - Z) / 2`. Отображение при полуребре `s`:
 ///
 /// | name | plane | u | v |
 /// |---|---|---|---|
@@ -76,18 +33,7 @@ const IDENTITY: Matrix3 = Matrix3([
 /// | `env/front` | `X = -s` | `(1 + Y) / 2` | `(1 - Z) / 2` |
 /// | `env/back`  | `X = +s` | `(1 - Y) / 2` | `(1 - Z) / 2` |
 ///
-/// Two consequences the port had wrong. First, **the whole panorama sat 90 degrees off**: looking
-/// along `+Y` (yaw zero) the original shows `env/left`, and its `env/front` lies on `-X`, to the
-/// player's left. The four side faces were already right geometrically and in their UVs — only
-/// which NAME went on which axis was wrong, which is why a specific painted landmark could be
-/// found by turning the camera left rather than where the original puts it. Second, `up` and
-/// `down` really are rotated relative to the sides — `up` by 90 degrees, `down` by 180 — so the
-/// port's assumption that every face shares the same authoring convention was wrong too.
-///
-/// All four side faces do share `up = +Z`, so the horizon stays level and continuous across
-/// `front`/`right`/`back`/`left`; that part of the earlier reconstruction survived contact with
-/// the original. Winding is outward-facing triangle lists, visible from inside under `cull back`
-/// with a `Cw` front face, matching the port's convention.
+/// Два следствия, которые порт держал неверно. Вся панорама стояла на 90° не там: по `+Y` (yaw ноль) оригинал показывает `env/left`, а его `env/front` лежит на `-X`, слева от игрока; четыре боковые грани были верны геометрией и UV — не так стояло ИМЯ на оси (поэтому конкретный нарисованный ориентир находился поворотом камеры влево, а не там, где его ставит оригинал). И `up`/`down` действительно повёрнуты относительно боковых (`up` на 90°, `down` на 180°) — допущение порта, что все грани делят одну конвенцию, тоже было неверно. У всех четырёх боковых `up = +Z`, поэтому горизонт ровный и непрерывный на `front`/`right`/`back`/`left` — эта часть прежней реконструкции пережила встречу с оригиналом. Обход — списки треугольников, обращённые наружу, видны изнутри при `cull back` с лицевой `Cw` (конвенция порта).
 struct Face {
     suffix: &'static str,
     view: [f32; 3],
@@ -120,8 +66,7 @@ const FACES: [Face; 6] = [
         right: [-1.0, 0.0, 0.0],
         up: [0.0, 0.0, 1.0],
     },
-    // The two poles do NOT share the sides' authoring convention: `up` is turned 90 degrees
-    // against them and `down` 180, straight out of the original's own UV table.
+    // Два полюса НЕ делят авторскую конвенцию боковых: `up` повёрнут на 90° против них, `down` на 180° — прямо из таблицы UV оригинала.
     Face {
         suffix: "up",
         view: [0.0, 0.0, 1.0],
@@ -136,8 +81,7 @@ const FACES: [Face; 6] = [
     },
 ];
 
-/// A tolerated failure to load a resolved skybox reference (design doc §6): the caller logs this
-/// and renders the level without a skybox rather than failing the load.
+/// Терпимый сбой загрузки разрешённой ссылки на skybox: вызывающий логирует и рисует уровень без неба, а не валит загрузку.
 #[derive(Debug)]
 pub enum SkyboxError {
     Asset(AssetError),
@@ -162,14 +106,7 @@ impl std::error::Error for SkyboxError {
     }
 }
 
-/// Looks up `level_name`'s skybox `.shader` reference from an already-read `Scripts/levels.txt`
-/// (the `Longshot` column, matched by the `level` column's header name rather than a hardcoded
-/// index, so a reordered TSV does not silently misread a different column).
-///
-/// Returns `None` for every way the census found this reference legitimately absent (design doc
-/// §6): no row at all for this level (`suburbia_night`, the one shipped map with none), or a row
-/// whose `Longshot` cell is blank or spelled `none`. The caller must treat `None` as "no skybox
-/// this level", not an error.
+/// Ищет ссылку на `.shader` неба для `level_name` в уже прочитанном `Scripts/levels.txt` (колонка `Longshot`, по имени заголовка колонки `level`, а не по зашитому индексу, чтобы переупорядоченный TSV не прочитал молча другую колонку). `None` для каждого случая, где перепись нашла ссылку законно отсутствующей: нет строки для уровня (`suburbia_night`, единственная такая шипнутая карта) или `Longshot` пуст либо `none`; вызывающий считает `None` «у уровня нет неба», а не ошибкой.
 #[must_use]
 pub fn environment_shader_name(levels_txt: &str, level_name: &str) -> Option<String> {
     let mut lines = levels_txt.lines().filter(|line| !line.trim().is_empty());
@@ -199,29 +136,12 @@ pub fn environment_shader_name(levels_txt: &str, level_name: &str) -> Option<Str
     None
 }
 
-/// Loads and parses the skybox `.shader` file `environment` names (e.g.
-/// `shaders.sys/environment_new/down_city` -- `Scripts/levels.txt`'s own spelling, no extension).
+/// Загружает и разбирает `.shader` неба, названный `environment` (например `shaders.sys/environment_new/down_city`, написание из `Scripts/levels.txt`, без расширения).
 ///
-/// Marks every definition `surfaceParam nolightmap` first, unless it already says so. This is a
-/// deliberate, documented correction for a mismatch between the shipped data and this port's
-/// single-stage lightmap model, not a recon fact: every shipped skybox material has exactly ONE
-/// stage (an opaque `clampmap`, no `$lightmap` stage at all), so the original never applies any
-/// ambient-lightmap multiply to it -- the fold/multiply mechanism only exists for a material with
-/// a genuine second `$lightmap` stage (design doc §3). But `MaterialState::lightmapped`
-/// defaults to "on" for any single-stage material that does not explicitly say `nolightmap`, on the
-/// (previously always true) assumption that ordinary shipped level materials pair the two
-/// consistently -- measured directly against the mounted corpus: every existing single-stage,
-/// no-`$lightmap` material in the 32 shipped levels already carries `nolightmap` explicitly (e.g.
-/// `h_house.shader`'s `STLLamp_1Shad`), so this gap never fired before. Skybox `.shader` files are
-/// the first data this port loads that violates that pairing (they have no reason to specify a
-/// flag that only matters for a lightmap-bearing material), so without this correction every
-/// skybox face on a lightmapped level would sample the level's lightmap atlas at UV (0,0) (the sky
-/// piece's lightmap UV fallback, since it carries none) and multiply it into the sky texture --
-/// visibly wrong. See `oracle/KNOWN_DIVERGENCES.md`'s M2.5 Chunk 2 entry.
+/// Сперва ставит `surfaceParam nolightmap` каждому определению, если его там нет: сознательная задокументированная поправка к несоответствию шипнутых данных и одностадийной модели лайтмапа порта, а не факт recon. Каждый шипнутый материал неба — ОДНА стадия (непрозрачный `clampmap`, стадии `$lightmap` нет), поэтому оригинал не умножает на ambient-лайтмап — механизм fold/умножения есть только у материала с настоящей второй стадией `$lightmap`. Но `MaterialState::lightmapped` по умолчанию «вкл.» для любого одностадийного материала без явного `nolightmap` (допущение «обычные шипнутые материалы уровня сочетают их согласованно» было всегда верным: замер по смонтированному корпусу — каждый одностадийный материал без `$lightmap` в 32 картах уже несёт `nolightmap`, например `STLLamp_1Shad` в `h_house.shader`). Файлы неба — первые данные, нарушающие это (у них нет причины задавать флаг, важный только материалу с лайтмапом), и без поправки каждая грань неба на карте с лайтмапом сэмплировала бы атлас лайтмапов в UV (0,0) (запасной UV куска неба) и умножала его в текстуру неба — заметно неверно.
 ///
 /// # Errors
-/// [`SkyboxError`] if the referenced `.shader` file cannot be read or fails to parse. Design doc
-/// §6 requires the CALLER to treat this as tolerable (log and skip), not a level-load failure.
+/// [`SkyboxError`], если `.shader` не читается или не разбирается; ВЫЗЫВАЮЩИЙ обязан считать это терпимым (залогировать и пропустить), а не сбоем загрузки уровня.
 pub fn load_environment_shader(
     assets: &Assets,
     environment: &str,
@@ -251,31 +171,13 @@ fn is_nolightmap_directive(directive: &Directive) -> bool {
             .any(|argument| argument.eq_ignore_ascii_case("nolightmap"))
 }
 
-/// W5b (спека script-coverage, 5b): полуребро skybox-куба ≙ `sub_413E40` (`LongShot::update`):
-/// `s = far_clip / sqrt(3) * 0.99` — литерал `0.99f` по `0x682F1C`, `double 3.0` под `sqrtpd` по
-/// `0x682F20`. `far_clip` — `far-clip-plane` из `Scripts/camera.txt` (аксессор `sub_4B1770`;
-/// шипнутый КДР — 600 ⇒ s ≈ 342.946, кодовый дефолт `sub_4B12D0` — 420 ⇒ s ≈ 240.594).
-///
-/// Диагональ куба `s*sqrt(3) = far*0.99` — куб вписан во фрустум с запасом 1%. Раньше порт
-/// выводил то же число из СВОЕЙ far по габаритам уровня (`(bounds*4).max(600)`); с W5b оба
-/// конца — оригинальные: файл даёт far, эта функция даёт ребро.
+/// Полуребро skybox-куба ≙ `sub_413E40` (`LongShot::update`): `s = far_clip / sqrt(3) * 0.99` — литерал `0.99f` по `0x682F1C`, `double 3.0` под `sqrtpd` по `0x682F20`. `far_clip` — `far-clip-plane` из `Scripts/camera.txt` (аксессор `sub_4B1770`; шипнутый КДР — 600 ⇒ s ≈ 342.946, кодовый дефолт `sub_4B12D0` — 420 ⇒ s ≈ 240.594). Диагональ куба `s*sqrt(3) = far*0.99`: куб вписан во фрустум с запасом 1 %. Прежде порт выводил то же число из СВОЕЙ far по габаритам уровня (`(bounds*4).max(600)`); теперь оба конца оригинальные: файл даёт far, функция — ребро (спека script-coverage, 5b).
 #[must_use]
 pub fn half_extent(far_clip: f32) -> f32 {
     far_clip / 3.0_f32.sqrt() * 0.99
 }
 
-/// Builds the six cube-face pieces of a skybox centered at `center` with half-extent
-/// `half_extent`, one [`RenderPiece`] per face, material-named `env/<suffix>` to match the shipped
-/// `.shader` convention. The caller is expected to place these at [`super::gpu::Floor::Sky`]
-/// (design doc §6 -- a skybox is not tied to either building floor and must never hide behind the
-/// per-floor visibility toggle; `Floor::Sky` additionally re-centers `center` on the camera every
-/// frame, so a caller building the level's permanent, camera-following skybox should pass
-/// `[0.0, 0.0, 0.0]` here and let the renderer translate it -- see `scene.rs`'s `load_skybox`).
-///
-/// Every face's normal points inward (toward `center`): the camera is meant to sit inside the
-/// cube, and both `Floor::Unassigned` and `Floor::Sky` geometry always render two-sided regardless
-/// (`gpu.rs`'s `effective_cull`), so this choice is cosmetic/for-completeness, not
-/// visibility-critical.
+/// Строит шесть кусков-граней куба неба с центром `center` и полуребром `half_extent`, по [`RenderPiece`] на грань с материалом `env/<suffix>` по шипнутой конвенции `.shader`. Вызывающий ставит их в [`super::gpu::Floor::Sky`] (небо не привязано к этажу и не должно прятаться за переключателем этажей; `Floor::Sky` ещё и пере-центрирует `center` на камеру каждый кадр, поэтому для постоянного следующего за камерой неба уровня передавать `[0.0, 0.0, 0.0]` и дать рендереру сдвинуть, `load_skybox` в `scene.rs`). Нормаль каждой грани внутрь (к `center`): камера внутри куба, а геометрия `Floor::Unassigned` и `Floor::Sky` рисуется двусторонне независимо (`effective_cull` в `gpu.rs`), так что выбор косметический.
 #[must_use]
 pub fn skybox_pieces(center: [f32; 3], half_extent: f32) -> Vec<RenderPiece> {
     FACES
@@ -289,11 +191,7 @@ fn face_piece(center: [f32; 3], half_extent: f32, face: &Face) -> RenderPiece {
     let mut normals = Vec::with_capacity(4);
     let mut tex_coords = Vec::with_capacity(4);
     let normal = [-face.view[0], -face.view[1], -face.view[2]];
-    // Corner order fixes the UV mapping (0,0)-(1,0)-(1,1)-(0,1): `u` runs along `face.right`
-    // (0=left edge, 1=right edge) and `v` runs along `-face.up` (0=top edge, 1=bottom edge, since
-    // synthetic geometry has no "file V origin" to match -- contrast `gpu.rs`'s module doc comment
-    // for `general/basis` -- so top-to-bottom-with-increasing-V is this module's own choice, kept
-    // internally consistent across all six faces by `Face`'s shared derivation).
+    // Порядок углов задаёт UV (0,0)-(1,0)-(1,1)-(0,1): `u` идёт вдоль `face.right` (0 — левый край, 1 — правый), `v` вдоль `-face.up` (0 — верх, 1 — низ; у синтетической геометрии нет «начала V файла», в отличие от `general/basis` в `gpu.rs`, поэтому сверху вниз с ростом V — выбор модуля, согласованный на всех шести гранях общим выводом `Face`).
     for (u, v) in [(0.0_f32, 0.0_f32), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
         let s = u * 2.0 - 1.0;
         let t = 1.0 - v * 2.0;
@@ -327,10 +225,7 @@ mod tests {
 
     static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
 
-    /// A throwaway `Assets` overlay root carrying exactly one real file: the shader text
-    /// [`load_environment_shader`] itself reads through `Assets::environment_shader_bytes`
-    /// (unlike the rest of this module's tests, this one must exercise the real asset-reading
-    /// path, not just the in-memory directive logic, per the review finding below).
+    /// Одноразовый корень оверлея `Assets` ровно с одним настоящим файлом — текстом шейдера, который [`load_environment_shader`] читает через `Assets::environment_shader_bytes` (в отличие от остальных тестов модуля, этот обязан пройти настоящий путь чтения ассета, а не только логику директив в памяти — вывод ревью).
     struct ShaderFixture {
         base: std::path::PathBuf,
     }
@@ -364,16 +259,14 @@ mod tests {
         );
     }
 
-    /// W5b ≙ `sub_413E40`: полуребро = `far/√3·0.99`, оба конца — оригинальные числа
-    /// (шипнутый far 600 ⇒ 342.946…, дефолт `sub_4B12D0` 420 ⇒ 240.594…).
+    /// ≙ `sub_413E40`: полуребро = `far/√3·0.99`, оба конца — оригинальные числа (шипнутый far 600 ⇒ 342.946…, дефолт `sub_4B12D0` 420 ⇒ 240.594…).
     #[test]
     fn the_half_extent_is_far_over_sqrt3_times_0_99() {
         assert!((half_extent(600.0) - 342.946_42).abs() < 1.0e-3);
         assert!((half_extent(420.0) - 240.062_24).abs() < 1.0e-3);
-        // Диагональ куба = far·0.99 — «вписан во фрустум с запасом 1%».
+        // Диагональ куба = far·0.99 — «вписан во фрустум с запасом 1 %».
         assert!((half_extent(600.0) * 3.0_f32.sqrt() - 594.0).abs() < 1.0e-2);
-        // Прежняя схема порта (far из габаритов уровня) дала бы ДРУГОЕ число на большой карте —
-        // теперь far может прийти только из файла.
+        // Прежняя схема порта (far из габаритов уровня) дала бы ДРУГОЕ число на большой карте; теперь far приходит только из файла.
         assert!((half_extent(1200.0) - 2.0 * half_extent(600.0)).abs() < 1.0e-3);
     }
 
@@ -433,17 +326,13 @@ mod tests {
             .unwrap_or_else(|| panic!("no env/{suffix} piece"))
     }
 
-    /// The bug this fix targets: the port's four side faces (`front`/`back`/`left`/`right`) must
-    /// all share the SAME "up" reference (world `+Z`), so the horizon reads level and continuous
-    /// across every one of them -- not rotated or mirrored relative to its neighbours (the manual
-    /// play-test capture's "some faces are rotated or flipped" observation).
+    /// Четыре боковые грани (`front`/`back`/`left`/`right`) обязаны делить ОДНУ опору «вверх» (мировой `+Z`), чтобы горизонт читался ровным и непрерывным по всем, а не повёрнутым или зеркальным относительно соседей (наблюдение ручного плейтеста «некоторые грани повёрнуты или перевёрнуты»).
     #[test]
     fn all_four_side_faces_share_a_level_horizon() {
         let pieces = skybox_pieces([0.0, 0.0, 0.0], 5.0);
         for suffix in ["front", "back", "left", "right"] {
             let piece = piece_by_suffix(&pieces, suffix);
-            // Corner order is (u,v) = (0,0),(1,0),(1,1),(0,1): indices 0/1 are the top edge
-            // (v=0), indices 2/3 are the bottom edge (v=1).
+            // Порядок углов (u,v) = (0,0),(1,0),(1,1),(0,1): индексы 0/1 — верхний край (v=0), 2/3 — нижний (v=1).
             for &top in &[0, 1] {
                 assert_eq!(
                     piece.positions[top].0[2], 5.0,
@@ -459,16 +348,11 @@ mod tests {
         }
     }
 
-    /// Pins the mapping recovered from the original with a disassembler ([`Face`]'s doc comment:
-    /// positions from `sub_413E40` @ `0x413E40`, UV table from `sub_4133C0` @ `0x70BF28`). Every
-    /// generated corner must satisfy the original's own formula for its face, which is what fixes
-    /// the port's 90-degree-rotated panorama and its wrongly-oriented poles. Written as the
-    /// formula rather than as corner indices so a change to the corner ORDER cannot quietly
-    /// satisfy it while moving the image.
+    /// Закрепляет отображение, восстановленное из оригинала дизассемблером ([`Face`]: позиции из `sub_413E40` @ `0x413E40`, таблица UV из `sub_4133C0` @ `0x70BF28`): каждый сгенерированный угол обязан удовлетворять формуле оригинала для своей грани — это чинит повёрнутую на 90° панораму и неверно ориентированные полюса. Записано формулой, а не индексами углов, чтобы смена ПОРЯДКА углов не удовлетворила её молча, сдвинув картинку.
     #[test]
     fn every_face_reproduces_the_originals_uv_table() {
         let pieces = skybox_pieces([0.0, 0.0, 0.0], 1.0);
-        // (suffix, expected u, expected v) as functions of the corner's world position.
+        // (суффикс, ожидаемые u, v) как функции мировой позиции угла.
         type UvRule = (&'static str, fn([f32; 3]) -> f32, fn([f32; 3]) -> f32);
         let table: [UvRule; 6] = [
             ("down", |p| (1.0 + p[0]) / 2.0, |p| (1.0 - p[1]) / 2.0),
@@ -492,11 +376,7 @@ mod tests {
         }
     }
 
-    /// Geometric seam continuity, stated the only way that survives the poles being rotated
-    /// against the sides: two faces that share a physical cube edge must produce the SAME pair of
-    /// endpoints for it. Comparing corner indices instead (as this test's earlier version did)
-    /// encodes an assumption the original turns out not to hold -- `up` is turned 90 degrees
-    /// against `front` -- while the cube itself is still gapless.
+    /// Геометрическая непрерывность швов — единственным способом, переживающим поворот полюсов относительно боковых: две грани с общим физическим ребром обязаны дать для него ОДНУ пару концов. Сравнение индексов углов (как прежняя версия теста) закладывает допущение, которого у оригинала нет (`up` повёрнут на 90° против `front`), хотя куб без зазоров.
     #[test]
     fn adjacent_faces_share_their_cube_edge_without_a_gap() {
         let pieces = skybox_pieces([0.0, 0.0, 0.0], 5.0);
@@ -506,8 +386,7 @@ mod tests {
                 .positions
                 .iter()
                 .filter(|position| {
-                    // A corner lies on the neighbour's plane when it is at the extreme along the
-                    // neighbour's outward normal.
+                    // Угол лежит на плоскости соседа, когда он крайний вдоль внешней нормали соседа.
                     (0..3)
                         .map(|axis| position.0[axis] * other.view[axis])
                         .sum::<f32>()
@@ -524,7 +403,7 @@ mod tests {
             shared.sort();
             shared
         };
-        // Every ordered pair of non-opposite faces shares exactly one edge, i.e. two corners.
+        // Каждая упорядоченная пара не-противоположных граней делит ровно одно ребро, то есть два угла.
         for a in FACES.iter() {
             for b in FACES.iter() {
                 let opposite: f32 = (0..3).map(|axis| a.view[axis] * b.view[axis]).sum();
@@ -545,10 +424,7 @@ mod tests {
 
     #[test]
     fn load_environment_shader_adds_nolightmap_only_when_absent() {
-        // Review finding: this test used to re-implement `load_environment_shader`'s
-        // directive-injection loop inline against a hand-built `ShaderFile`, so it could not fail
-        // if the real function regressed. Exercise the real function end to end instead, through a
-        // real `Assets` overlay carrying exactly the shader text it reads.
+        // Вывод ревью: тест повторял цикл вставки директив `load_environment_shader` по месту на вручную собранном `ShaderFile` и не мог упасть при регрессии настоящей функции; теперь прогоняется настоящая функция целиком через настоящий оверлей `Assets` с ровно тем текстом шейдера, который она читает.
         let environment = "shaders.sys/environment_new/fixture_test";
         let fixture = ShaderFixture::new(
             environment,

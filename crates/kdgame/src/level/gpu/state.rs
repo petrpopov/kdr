@@ -2,9 +2,7 @@
 
 use super::*;
 
-/// The wgpu blend state one [`PipelineBlend`] asks for. Shared by the per-stage pipelines, the
-/// halo pass, and `crate::level::skin_pass::SkinPass` (M4.6's own per-`BlendMode` pipeline
-/// dedup), so all three read `blendfunc` the same way.
+/// Состояние смешивания wgpu, которого просит один [`PipelineBlend`]. Общее для конвейеров по стадиям, прохода ореолов и `crate::level::skin_pass::SkinPass` (дедупликация конвейеров по `BlendMode`), чтобы все трое читали `blendfunc` одинаково.
 pub(crate) fn blend_state(blend: PipelineBlend) -> Option<wgpu::BlendState> {
     match blend {
         PipelineBlend::Opaque => Some(wgpu::BlendState::REPLACE),
@@ -38,12 +36,7 @@ pub(crate) fn pipeline_blend(mode: BlendMode) -> PipelineBlend {
     }
 }
 
-/// Which compiled shader a stage renders with (design doc §3): [`PreparedDraw::folds_lightmap`]
-/// draws use the level-wide fold/no-fold choice unchanged from M2.1/M2.2 (independent of
-/// [`StageSource`], since the legacy path's one stage always carries [`StageSource::Texture`] and
-/// is never a reflection stage -- `prepare_draw` always sets `reflection: false`); every other
-/// stage picks [`ShaderKind::Reflection`] when it carries `tcGen reflection` (Task 6/§5), otherwise
-/// by its own [`StageSource`].
+/// Каким скомпилированным шейдером рисуется стадия: draw'ы [`PreparedDraw::folds_lightmap`] берут общий для уровня выбор «свёрнуто/не свёрнуто» без изменений (он не зависит от [`StageSource`]: единственная стадия унаследованного пути всегда несёт [`StageSource::Texture`] и никогда не отражение — `prepare_draw` всегда ставит `reflection: false`); любая другая стадия берёт [`ShaderKind::Reflection`], если несёт `tcGen reflection`, иначе — по своему [`StageSource`].
 pub(super) fn shader_kind_for(
     folds_lightmap: bool,
     lightmap_present: bool,
@@ -66,11 +59,7 @@ pub(super) fn shader_kind_for(
     }
 }
 
-/// [`Floor::Sky`] never writes depth regardless of what its `.shader` resolved (design note in
-/// `Floor::Sky`'s own doc comment): it is re-centered on the camera every frame, so its own
-/// clip-space depth is meaningless for occluding anything else, and forcing the write off means
-/// real level geometry always occludes it correctly no matter which order the opaque bucket
-/// happens to draw them in (`gpu.rs`'s `draw_order` does not sort the opaque bucket at all).
+/// [`Floor::Sky`] никогда не пишет глубину, что бы ни разрешил его `.shader`: небо каждый кадр переносится на камеру, и его собственная глубина в clip-space ничего не говорит об окклюзии; с выключенной записью настоящая геометрия уровня всегда его перекрывает, в каком бы порядке непрозрачная корзина ни рисовалась (`draw_order` в `gpu.rs` непрозрачную корзину не сортирует вовсе).
 pub(super) fn pipeline_key_for_stage(
     stage: &PreparedStage,
     folds_lightmap: bool,
@@ -95,19 +84,7 @@ pub(super) fn pipeline_key_for_stage(
     }
 }
 
-/// `zbias`'s D3D7 `SetRenderState(D3DRENDERSTATE_ZBIAS, ...)` mapped onto wgpu's depth-bias state
-/// (recon Q4). **Documented port decision, not a recovered fact**: the original copies the
-/// shader's literal `int` verbatim with no compiler-side remap (every shipped occurrence is
-/// exactly `-1`), and D3D7 documents `ZBIAS` as `0..16` -- a literal `-1` is out of spec, and its
-/// real behavior was whatever the specific 2003-era driver did with it, which recon explicitly
-/// could not recover from `kdgame.exe`'s own code (a driver/runtime question, not an engine-code
-/// one). This port reads `zbias`'s presence as "pull this stage's depth slightly toward the
-/// viewer" -- the only reading that makes visual sense for the decal/effect materials that use it
-/// (all 38 shipped occurrences are stage-0 tracer/muzzle-flash/hit-spark decals in
-/// `Shaders.sys/effects.shader`) -- and scales the constant bias by the literal value so a
-/// different literal (never shipped, but parseable) still produces a proportionally different
-/// bias rather than an arbitrary fixed one. See `oracle/KNOWN_DIVERGENCES.md` for this decision
-/// recorded as an explicit choice.
+/// `zbias` (D3D7 `SetRenderState(D3DRENDERSTATE_ZBIAS, ...)`) в состояние смещения глубины wgpu. РЕШЕНИЕ ПОРТА, а не восстановленный факт: оригинал копирует литерал `int` шейдера как есть без пересчёта компилятором (все поставочные случаи — ровно `-1`), D3D7 документирует `ZBIAS` как `0..16`, так что `-1` вне спецификации, а его настоящее поведение определял конкретный драйвер 2003 года — из кода `kdgame.exe` это не восстановить (вопрос драйвера, не кода движка). Порт читает наличие `zbias` как «подтянуть глубину стадии чуть к зрителю» — единственное чтение, имеющее зрительный смысл для декалей/эффектов, которые его используют (все 38 поставочных случаев — стадия 0 трассеров, вспышек и искр в `Shaders.sys/effects.shader`), — и масштабирует константу смещения на литерал, чтобы иной литерал (не поставлялся, но разбирается) давал пропорционально иное смещение, а не произвольное фиксированное.
 pub(super) fn depth_bias_for(zbias: Option<i32>) -> wgpu::DepthBiasState {
     match zbias {
         Some(value) => wgpu::DepthBiasState {
@@ -119,19 +96,14 @@ pub(super) fn depth_bias_for(zbias: Option<i32>) -> wgpu::DepthBiasState {
     }
 }
 
-/// per-frame evaluation for one [`PreparedStage`] with
-/// [`PreparedStage::has_per_frame_animation`] `true`: the CPU-evaluated `tex_transform`/
-/// `color_multiplier` pair `GpuLevel::render` writes into that stage's [`DrawUniform`] every
-/// frame. Evaluating on the CPU once per draw per frame mirrors the original exactly -- one
-/// `SetRenderState`/`SetTransform` call per stage per draw (recon Q1/Q3), not a per-vertex or
-/// per-fragment GPU computation.
+/// Покадровая оценка одной [`PreparedStage`] с [`PreparedStage::has_per_frame_animation`] `true`: пара `tex_transform`/`color_multiplier`, считаемая на CPU, которую `GpuLevel::render` пишет в [`DrawUniform`] стадии каждый кадр. Один расчёт на CPU на draw на кадр повторяет оригинал — один вызов `SetRenderState`/`SetTransform` на стадию на draw, а не расчёт по вершине или фрагменту на GPU.
 pub(super) fn evaluate_stage_animation(
     stage: &PreparedStage,
     clock_seconds: f32,
 ) -> ([f32; 16], [f32; 4]) {
     let mut color_multiplier = [1.0_f32, 1.0, 1.0, 1.0];
     if let RgbGen::Wave(spec) = stage.rgb_gen {
-        // Recon Q1 (`sub_4B41E0`): "packed as a GRAYSCALE RGB (R=G=B=byte)".
+        // `sub_4B41E0`: «упаковывается СЕРЫМ RGB (R=G=B=байт)».
         let grey = quantize_wave_byte(wave::evaluate(spec.func, spec.params, clock_seconds));
         color_multiplier[0] = grey;
         color_multiplier[1] = grey;
@@ -147,40 +119,27 @@ pub(super) fn evaluate_stage_animation(
     )
 }
 
-/// `clamp_round(value * 255.0, 0, 255)`, reproduced as a `[0.0, 1.0]` fraction of 255 (recon Q1's
-/// `sub_4B41E0` byte quantization) so the CPU-evaluated multiplier matches the original's
-/// byte-precision `D3DCOLOR`, rather than passing the raw unclamped wave value straight through.
+/// `clamp_round(value * 255.0, 0, 255)`, воспроизведено долей `[0.0, 1.0]` от 255 (байтовое квантование `sub_4B41E0`), чтобы множитель с CPU совпадал с байтовой точностью `D3DCOLOR` оригинала, а не пропускал сырое незажатое значение волны.
 pub(super) fn quantize_wave_byte(value: f32) -> f32 {
     f32::from((value * 255.0).round().clamp(0.0, 255.0) as u8) / 255.0
 }
 
-/// Composes this stage's dynamic `tcMod rotate`/`scroll` chain into one texture-transform matrix,
-/// evaluated at `clock_seconds` (recon Q3). Applied to the UV AFTER the static
-/// [`PreparedStage::uv_scale`] multiply (recon Q3: "the dynamic scroll/rotate matrix applied on
-/// top of those already-scaled UVs every frame") -- see `base_texture.wgsl`/`stage_lightmap.wgsl`
-/// for where the two combine.
+/// Складывает динамическую цепочку `tcMod rotate`/`scroll` стадии в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`. Применяется к UV ПОСЛЕ статического умножения [`PreparedStage::uv_scale`] («динамическая матрица scroll/rotate поверх уже масштабированных UV каждый кадр») — где они сходятся, см. `base_texture.wgsl`/`stage_lightmap.wgsl`.
 ///
-/// Composition order: each entry is composed onto the accumulator via LEFT-multiply, in the
-/// stage's own source order (`acc = step * acc`), reproducing the engine's own per-entry
-/// "compose onto the accumulator" chain (recon Q3's `sub_4B3C80`) rather than assuming a fixed
-/// rotate-then-scroll priority. Verified against the real shipped corpus (not just the two
-/// recon examples): 29 stages combine `rotate` and `scroll` on one stage, and the source order is
-/// NOT always rotate-then-scroll (e.g. `Shaders/club_out.shader`'s `COClub_CrystalShad` writes
-/// `scroll` before `rotate`) -- so this function must not special-case either directive's
-/// priority, only its own source position.
+/// Порядок композиции: каждая запись накладывается на накопитель ЛЕВЫМ умножением в исходном порядке стадии (`acc = step * acc`), повторяя собственную цепочку «наложить на накопитель» движка (`sub_4B3C80`), а не предполагая фиксированный приоритет rotate-затем-scroll. Проверено на настоящем поставочном корпусе: 29 стадий совмещают `rotate` и `scroll`, и исходный порядок НЕ всегда rotate-затем-scroll (например, `COClub_CrystalShad` в `Shaders/club_out.shader` пишет `scroll` до `rotate`), поэтому функция не должна выделять приоритет директивы — только её позицию в источнике.
 pub(super) fn tex_transform_matrix(tcmod: &[TcModEntry], clock_seconds: f32) -> [f32; 16] {
     let mut acc = Mat4::IDENTITY;
     for entry in tcmod {
         let step = match *entry {
             TcModEntry::Rotate { degrees_per_second } => {
-                // angle = speed * time * pi/180 (recon Q3), rotated around the UV center (0.5,0.5).
+                // angle = speed * time * pi/180, вращение вокруг центра UV (0.5,0.5).
                 let angle = degrees_per_second * clock_seconds * std::f32::consts::PI / 180.0;
                 Mat4::from_translation(Vec3::new(0.5, 0.5, 0.0))
                     * Mat4::from_rotation_z(angle)
                     * Mat4::from_translation(Vec3::new(-0.5, -0.5, 0.0))
             }
             TcModEntry::Scroll { speed_uv } => {
-                // offset = speed * time (recon Q3), written into the translation row directly.
+                // offset = speed * time, пишется прямо в строку переноса.
                 Mat4::from_translation(Vec3::new(
                     speed_uv[0] * clock_seconds,
                     speed_uv[1] * clock_seconds,
@@ -193,24 +152,9 @@ pub(super) fn tex_transform_matrix(tcmod: &[TcModEntry], clock_seconds: f32) -> 
     acc.to_cols_array()
 }
 
-/// `SHADER-RENDER-STATE.md`'s winding-convention corpus measurement covers only
-/// `general/basis` triangles -- [`Floor::Numbered`] draws -- and settles `front_face: Cw` there,
-/// decisively (98.46% one-sided). M2.2/M2.6 re-ran the same measurement over placed-object
-/// geometry ([`Floor::Unassigned`]) in aggregate and got 80.4% / 19.4%, short of the plan's 90/10
-/// gate, and forced `CullMode::None` there unconditionally rather than risk rendering 1 in 5
-/// object triangles inside-out under one global `front_face`.
+/// Замер конвенции навивки по корпусу охватывает лишь треугольники `general/basis` ([`Floor::Numbered`]) и там однозначно даёт `front_face: Cw` (98.46% односторонних). Тот же замер по геометрии расставленных объектов ([`Floor::Unassigned`]) в целом дал 80.4% / 19.4% — ниже планки 90/10, и там принудительно стоит `CullMode::None`, чтобы не рисовать каждый пятый треугольник объекта наизнанку при одном глобальном `front_face`.
 ///
-/// The recon doc's "Object-mesh winding — second measurement round" found that aggregate
-/// figure is not per-triangle noise: it is bimodal **per shared-mesh asset** (99.82% of connected
-/// components have zero internal winding conflicts across their own shared edges), so a per-piece
-/// majority vote is safe where a single global choice was not -- see [`super::winding`]. This
-/// resolves `cull` per draw using that vote ([`PreparedDraw::polarity`], computed once at prepare
-/// time by [`prepare_geometry`]): a majority-polarity [`Floor::Unassigned`] piece now honors its
-/// material's `cull` exactly like `general/basis` does; a [`FrontFacePolarity::Ambiguous`] piece
-/// (the recon doc's ~6.10% mixed bucket -- plausibly intentionally double-sided glass/foliage/decal
-/// geometry) still forces `CullMode::None`, unchanged from M2.2/M2.6. [`Floor::Sky`] is also always
-/// two-sided (its own doc comment): the camera-following cube's winding was never measured and
-/// does not need culling to look right.
+/// Второй замер показал, что это агрегат не шумит по треугольникам, а бимодален ПО ОБЩЕМУ МЕШ-АССЕТУ (у 99.82% связных компонент нет внутренних конфликтов навивки вдоль общих рёбер), поэтому голосование большинства по куску безопасно там, где единый глобальный выбор нет — см. [`super::winding`]. Отсюда `cull` разрешается на draw по этому голосу ([`PreparedDraw::polarity`], считается один раз при подготовке в [`prepare_geometry`]): кусок [`Floor::Unassigned`] с большинством уважает `cull` материала так же, как `general/basis`; кусок [`FrontFacePolarity::Ambiguous`] (~6.10% смешанных, вероятно намеренно двусторонние стекло/листва/декали) по-прежнему принудительно получает `CullMode::None`. [`Floor::Sky`] всегда двусторонний: навивка куба, следующего за камерой, не измерялась и отсечения для вида не требует.
 pub(super) fn effective_cull(
     cull: CullMode,
     floor: Floor,
@@ -226,18 +170,7 @@ pub(super) fn effective_cull(
     }
 }
 
-/// The [`wgpu::FrontFace`] that pairs with [`effective_cull`]'s decision for the same draw.
-/// `general/basis` (`Floor::Numbered`) and [`Floor::Sky`] keep the single `Cw` convention
-/// `SHADER-RENDER-STATE.md`'s "Winding convention" section settled (Sky is always two-sided, so
-/// its front face is a don't-care, fixed at `Cw` only to avoid an extra, meaningless pipeline
-/// permutation). A [`Floor::Unassigned`] piece uses its own [`FrontFacePolarity`]: `MatchesBasis`
-/// means this piece's stored winding agrees with the basis convention (`Cw` is its front face
-/// too); `Reversed` means it consistently disagrees, so `Ccw` is its front face instead --
-/// [`super::winding`]'s own doc comment notes this port cannot tell whether the ~14% "Reversed"
-/// minority's winding or its normals were the original authoring mistake, but it does not need to:
-/// a per-asset polarity flag is enough to choose which of `Cw`/`Ccw` this asset's `cull back`
-/// should mean. `Ambiguous` is paired with `CullMode::None` by [`effective_cull`], so its front
-/// face is a don't-care too -- fixed at `Cw` for the same reason as Sky.
+/// [`wgpu::FrontFace`], парный к решению [`effective_cull`] для того же draw. `general/basis` ([`Floor::Numbered`]) и [`Floor::Sky`] держат единую конвенцию `Cw`, установленную замером навивки (небо всегда двустороннее, его лицевая сторона безразлична и зафиксирована в `Cw` лишь чтобы не плодить бессмысленную перестановку конвейера). Кусок [`Floor::Unassigned`] берёт собственную [`FrontFacePolarity`]: `MatchesBasis` — навивка куска согласуется с конвенцией basis (`Cw` и его лицевая сторона); `Reversed` — устойчиво расходится, и лицевая — `Ccw`. [`super::winding`] отмечает, что порт не знает, ошибкой авторов были навивка или нормали ~14% «Reversed», но ему и не нужно: флага полярности ассета достаточно, чтобы выбрать, что `cull back` значит для него. `Ambiguous` парится с `CullMode::None` в [`effective_cull`], поэтому лицевая сторона безразлична и фиксирована в `Cw`, как у неба.
 pub(super) fn effective_front_face(floor: Floor, polarity: FrontFacePolarity) -> wgpu::FrontFace {
     match floor {
         Floor::Numbered(_) | Floor::Sky => wgpu::FrontFace::Cw,
@@ -248,12 +181,7 @@ pub(super) fn effective_front_face(floor: Floor, polarity: FrontFacePolarity) ->
     }
 }
 
-/// Per-texture `nomipmap` resolution (M2.7 item 2): `true` at index `i` when ANY stage of ANY
-/// draw that samples `prepared.textures[i]` carries [`PreparedStage::no_mipmap`]. See
-/// [`GpuLevel::create`]'s own call site for why "any consumer says `nomipmap`" is the merge rule.
-/// Indexes defensively (`Vec::get_mut`) rather than assuming every stage's texture index is in
-/// range -- true today ([`PreparedLevel::validate`] already enforces it before this runs), but
-/// this crate stays panic-free on data paths regardless.
+/// Разрешение `nomipmap` по текстурам: `true` по индексу `i`, когда ЛЮБАЯ стадия ЛЮБОГО draw, сэмплирующего `prepared.textures[i]`, несёт [`PreparedStage::no_mipmap`]. Почему правило слияния «любой потребитель говорит `nomipmap`» — см. место вызова в [`GpuLevel::create`]. Индексирует защитно (`Vec::get_mut`), не предполагая, что индекс текстуры каждой стадии в диапазоне: сегодня это так ([`PreparedLevel::validate`] проверяет до этого), но крейт на путях данных обходится без паник.
 pub(super) fn texture_no_mipmap_flags(draws: &[PreparedDraw], texture_count: usize) -> Vec<bool> {
     let mut flags = vec![false; texture_count];
     for draw in draws {
@@ -270,13 +198,7 @@ pub(super) fn texture_no_mipmap_flags(draws: &[PreparedDraw], texture_count: usi
     flags
 }
 
-/// Which [`PreparedLevel::textures`] indices [`GpuLevel::render`]'s `draw_one` (`self.textures[stage.texture]`)
-/// can ever look up -- every [`StageSource::Texture`] any [`PreparedDraw`]'s any stage carries,
-/// nothing else. (M4.7 review: [`PreparedLevel::with_characters`] folds a body's skin textures
-/// into this SAME pool by normalized key -- `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry -- so a
-/// character-only texture (sampled only by `crate::level::skin_pass::SkinPass`'s own, separate GPU
-/// upload, never by a level draw) still occupies a slot here; see the texture-creation loop in
-/// [`GpuLevel::create`] for what this set is used to skip.)
+/// Какие индексы [`PreparedLevel::textures`] может когда-либо запросить `draw_one` у [`GpuLevel::render`] (`self.textures[stage.texture]`): каждый [`StageSource::Texture`] любой стадии любого [`PreparedDraw`], и ничего больше. [`PreparedLevel::with_characters`] сворачивает текстуры скинов тел в ЭТОТ ЖЕ пул по нормализованному ключу, поэтому текстура только персонажа (её сэмплирует лишь отдельная GPU-загрузка `crate::level::skin_pass::SkinPass`, но не draw уровня) всё равно занимает здесь слот; что этим набором пропускается — цикл создания текстур в [`GpuLevel::create`].
 pub(super) fn texture_indices_sampled_by_draws(
     draws: &[PreparedDraw],
 ) -> std::collections::HashSet<usize> {
@@ -291,12 +213,7 @@ pub(super) fn texture_indices_sampled_by_draws(
         .collect()
 }
 
-/// Task B6: the transparent (back-to-front) bucket is a real alpha blend on ANY of the draw's
-/// stages, or an explicit `surfaceparam trans`; [`BlendMode::ModulateOpaqueFallback`] renders opaque
-/// this milestone and does not by itself move a draw into the transparent bucket. A multi-stage
-/// draw whose first stage is opaque but a LATER stage blends (e.g. the dominant folded-adjacent
-/// pattern, base + lightmap) still needs back-to-front placement: it draws its own opaque base as
-/// part of the same draw, immediately followed by its blended stage(s).
+/// Прозрачная корзина (от дальнего к ближнему) — настоящее альфа-смешивание на ЛЮБОЙ стадии draw или явный `surfaceparam trans`; [`BlendMode::ModulateOpaqueFallback`] пока рисуется непрозрачным и сам по себе draw в прозрачную корзину не переводит. Многостадийный draw с непрозрачной первой стадией, но смешивающейся ПОЗДНЕЙ (например, преобладающий свёрнутый смежный случай «база + лайтмап») всё равно требует размещения от дальнего к ближнему: свою непрозрачную базу он рисует в том же draw, сразу за ней — смешиваемые стадии.
 pub(super) fn draw_is_transparent(state: &MaterialState, stages: &[PreparedStage]) -> bool {
     state.trans
         || stages
@@ -304,14 +221,7 @@ pub(super) fn draw_is_transparent(state: &MaterialState, stages: &[PreparedStage
             .any(|stage| matches!(stage.blend, BlendMode::Blend { .. }))
 }
 
-/// (баг 18, lift): что для ТРАССЕРОВ лучей «прозрачно». Отличается от
-/// [`draw_is_transparent`] (он про порядок отрисовки) одним случаем: мультипасс-модуляция
-/// `DstColor×SrcColor` — это НЕПРОЗРАЧНАЯ геометрия с добивочными проходами (умножение на
-/// уже нарисованный кадр: свет/детализация, `general_multipass`), а не альфа-смесь. Раньше
-/// такие дроу целиком выпадали из трасс (`opaque_triangles`), и улица верхнего города lift
-/// исчезала из gameplay-трейса: 1272 из 1276 вертикальных лучей над ходовыми гексами
-/// ловили Miss, клики по земле умирали. Рендер (4545/5038) продолжает сортировать такие
-/// дроу прозрачной очередью — трогаем только трассеры.
+/// Что для ТРАССЕРОВ лучей «прозрачно». Отличается от [`draw_is_transparent`] (порядок отрисовки) одним случаем: мультипроходная модуляция `DstColor×SrcColor` — это НЕПРОЗРАЧНАЯ геометрия с добивочными проходами (умножение на уже нарисованный кадр: свет/детализация, `general_multipass`), а не альфа-смесь. Иначе такие draw'ы целиком выпадали из трасс (`opaque_triangles`): улица верхнего города lift исчезала из игровой трассы, 1272 из 1276 вертикальных лучей над ходовыми гексами давали Miss, и клики по земле умирали. Рендер (4545/5038) по-прежнему сортирует такие draw'ы прозрачной очередью — трогаются только трассеры.
 pub(super) fn trace_blocks(state: &MaterialState, stages: &[PreparedStage]) -> bool {
     !state.trans
         && stages.iter().any(|stage| match &stage.blend {
@@ -340,23 +250,14 @@ pub(super) fn wgpu_blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
     }
 }
 
-/// Observable IDs used by the hermetic recreation smoke test.
+/// Наблюдаемые идентификаторы для герметичного дымового теста пересоздания.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GpuStats {
     pub buffers_generation: u64,
     pub textures_generation: u64,
     pub depth_generation: u64,
-    /// Counts whole-cache invalidations (surface format changes), not individual pipelines --
-    /// mirrors the pre-M2.2 single-slot semantics this stat had before the cache existed.
+    /// Считает целиком сбросы кэша (смена формата поверхности), а не отдельные конвейеры; семантика прежнего одного слота, когда кэша ещё не было.
     pub pipeline_generation: u64,
-    /// Distinct `(shader, blend, cull, front_face, depth_write, depth_compare)` main-pass
-    /// permutations currently built for this level (Task B5). Recon `SHADER-RENDER-STATE.md`
-    /// predicts well under a dozen for the pre-M2.5 single-stage model; M2.5 multipass grows this
-    /// modestly since each stage of a general draw is its own permutation, and M2.7 item 1 grows it
-    /// again by up to 2x for levels with both `FrontFacePolarity::MatchesBasis` and `::Reversed`
-    /// placed-object materials (a real map need not hit that worst case -- see the M2.7 report for
-    /// the measured corpus count). Does not include the one small present/blit pipeline (design
-    /// doc's blending-space decision), which is keyed only by `frame.format` and is not a
-    /// per-material permutation.
+    /// Различные перестановки `(shader, blend, cull, front_face, depth_write, depth_compare)` основного прохода, построенные сейчас для этого уровня. Для одностадийной модели ожидалось заметно меньше дюжины; многопроход растит число умеренно (каждая стадия общего draw — своя перестановка), и оно может вырасти ещё до 2 раз на уровнях, где есть материалы расставленных объектов и с `FrontFacePolarity::MatchesBasis`, и с `::Reversed` (настоящей карте худший случай не обязателен). Не включает один маленький конвейер present/blit (он ключуется только `frame.format` и не является перестановкой материала).
     pub live_pipelines: u64,
 }

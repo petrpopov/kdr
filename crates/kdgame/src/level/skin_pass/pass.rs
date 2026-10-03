@@ -2,50 +2,32 @@
 
 use super::*;
 
-/// Everything needed to draw the level's whole population.
+/// Всё нужное, чтобы нарисовать всё население уровня.
 pub struct SkinPass {
-    /// One [`wgpu::RenderPipeline`] per distinct [`BlendMode`] any kind's any piece resolved to --
-    /// see the module doc's "Kind-level GPU resource sharing" section. Never empty when
-    /// `instances` is not (every piece has a material, every material has a `BlendMode`).
+    /// Один [`wgpu::RenderPipeline`] на каждый различный [`BlendMode`], к которому свёлся любой кусок любого вида (раздел дока модуля об общих на вид ресурсах). Не пуст, когда не пуст `instances`: у каждого куска есть материал, у каждого материала — `BlendMode`.
     pub(super) pipelines: HashMap<BlendMode, wgpu::RenderPipeline>,
-    /// Parallel to the `kinds` slice [`Self::create`] was given.
+    /// Параллельно срезу `kinds`, переданному в [`Self::create`].
     pub(super) kinds: Vec<Kind>,
-    /// Parallel to the `instances` slice [`Self::create`] was given.
+    /// Параллельно срезу `instances`, переданному в [`Self::create`].
     pub(super) instances: Vec<Instance>,
-    /// Виды лежащих предметов, уже построенные на GPU, по ключу скина. Отдельный
-    /// список (не `kinds`): индексы `kinds` — нумерация ТЕЛ, на неё опирается вся логика
-    /// (`drawn_body` и пуши), и сдвигать её появлением предмета нельзя.
+    /// Виды лежащих предметов, уже построенные на GPU, по ключу скина. Отдельный список, а не `kinds`: индексы `kinds` — нумерация ТЕЛ, на неё опирается вся логика (`drawn_body` и пуши), и сдвигать её появлением предмета нельзя.
     pub(super) scatter_kinds: HashMap<String, (Arc<ScatteredItemKind>, Kind)>,
     /// Модели лежащих предметов текущего списка ([`Self::scatter_signature`]).
     pub(super) scatter_items: Vec<ScatterInstance>,
-    /// Список позиций прошлого `set_scattered_items` — кадр с тем же списком
-    /// (неподвижный дроп) буферов не перестаивает.
+    /// Список позиций прошлого `set_scattered_items`: кадр с тем же списком (неподвижный дроп) буферов не перестраивает.
     pub(super) scatter_signature: Vec<ScatteredItemDraw>,
     /// Конвейер для постройки новых видов после `create` ([`SkinResources`]).
     pub(super) resources: SkinResources,
-    /// `game.anispeed` — the live playback multiplier every clip time in this pass is scaled by
-    /// ([`Instance::update`]'s `raw_time`), i.e. this port's field-shaped stand-in for the
-    /// original's `[0x6F1EAC]` global.
+    /// `game.anispeed` — живой множитель воспроизведения, на который масштабируется время каждого клипа в этом проходе ([`Instance::update`], `raw_time`); полевая замена глобала `[0x6F1EAC]` оригинала.
     ///
-    /// In `kdgame.exe` this is not a per-pass value at all: every `Person`/`Vehicle` ctor
-    /// (`0x441FE4`, `0x4423B0`) re-reads `game.anispeed` into `dword_70C378` and copies it into
-    /// `dword_6F1EAC`, which is what the sampler (`sub_455920`) and the clip-end computation
-    /// (`sub_4566E0`, `endTime = startTime + clipLen/anispeed`) both read. Every body in a level
-    /// therefore runs at ONE value, so one field on the pass reproduces it exactly.
+    /// В `kdgame.exe` это вообще не значение прохода: каждый ctor `Person`/`Vehicle` (`0x441FE4`, `0x4423B0`) перечитывает `game.anispeed` в `dword_70C378` и копирует в `dword_6F1EAC`, который читают и сэмплер (`sub_455920`), и расчёт конца клипа (`sub_4566E0`, `endTime = startTime + clipLen/anispeed`). Все тела уровня идут на ОДНОМ значении, поэтому одно поле прохода воспроизводит это точно.
     ///
-    /// Starts at [`DEFAULT_ANISPEED`] (the registry default a fixture with no config gets) and is
-    /// overwritten by [`Self::set_anispeed`] — `crate::level::gpu::GpuLevel::set_anispeed`, driven
-    /// by `crate::level::scene::GameScene`'s own config read.
+    /// Стартует с [`DEFAULT_ANISPEED`] (умолчание реестра для фикстуры без конфига) и перезаписывается [`Self::set_anispeed`] — `crate::level::gpu::GpuLevel::set_anispeed`, по собственному чтению конфига `crate::level::scene::GameScene`.
     pub(super) anispeed: f32,
 }
 
 impl SkinPass {
-    /// Builds the pass for the level's whole population, with every body's `Lazy` pool empty
-    /// (module doc: `crate::logic::idle::dispatch`'s `Stay -> Lazy` roll then always falls back to
-    /// `Stay`, so a body built through this constructor just spins its one pool, unchanged from
-    /// M4.6's shape). Kept at exactly this signature for this crate's shadow/mutation test
-    /// fixtures, which call it directly; the real population path is
-    /// [`Self::create_with_idle_pools`].
+    /// Строит проход для всего населения уровня с ПУСТЫМ пулом `Lazy` у каждого тела (док модуля: бросок `Stay -> Lazy` из `crate::logic::idle::dispatch` тогда всегда падает в `Stay`, и тело, построенное этим конструктором, крутит свой единственный пул). Сигнатура сохранена для фикстур теней и мутаций крейта, которые зовут его напрямую; настоящий путь населения — [`Self::create_with_idle_pools`].
     pub fn create(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -59,9 +41,7 @@ impl SkinPass {
             .map(|base| IdleInstanceSetup {
                 base,
                 lazy_pool: Arc::clone(&empty_lazy_pool),
-                // c: `Self::create`'s own fixtures never walk (this crate's shadow/mutation
-                // test fixtures, module doc) -- same empty-pool-shared-across-every-body shortcut
-                // `lazy_pool` already took here.
+                // Фикстуры `Self::create` (теневые и мутационные тесты крейта, док модуля) никогда не ходят — тот же общий на все тела пустой пул, что уже взял `lazy_pool`.
                 walk_pool: Arc::clone(&empty_lazy_pool),
                 run_pool: Arc::clone(&empty_lazy_pool),
                 turn_pool: Arc::clone(&empty_lazy_pool),
@@ -76,12 +56,9 @@ impl SkinPass {
         Self::create_with_idle_pools(device, queue, setup, kinds, instances)
     }
 
-    /// Builds the pass for the level's whole population (module doc's "Idle dispatch" section):
-    /// each [`IdleInstanceSetup`] carries both idle pools a body needs.
+    /// Строит проход для всего населения уровня (раздел дока модуля о диспетчере простоя): каждый [`IdleInstanceSetup`] несёт оба пула простоя, нужных телу.
     ///
-    /// Depth is tested AND written: unlike halos/particles this is ordinary opaque geometry (see
-    /// the module doc), so later opaque draws must be occluded by it and it must be occluded by
-    /// them, in whichever order the level main pass submits them.
+    /// Глубина и тестируется, И пишется: в отличие от ореолов/частиц, это обычная непрозрачная геометрия (док модуля), так что поздние непрозрачные draw'ы обязаны перекрываться ею, а она ими — в каком бы порядке основной проход уровня их ни отправлял.
     pub fn create_with_idle_pools(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -129,11 +106,7 @@ impl SkinPass {
                 },
             ],
         });
-        // Repeat addressing, matching the level's own base-texture convention
-        // (`base_texture.wgsl`'s sampler): a `.SKIN` piece samples its whole own texture, not a
-        // shared atlas patch, so there is no cross-patch bleed risk that would call for clamping
-        // (unlike the particle/halo sprite atlases, which clamp for exactly that reason). Built
-        // ONCE per pass (module doc), not once per kind or per body.
+        // Адресация repeat, как у конвенции базовой текстуры уровня (сэмплер `base_texture.wgsl`): кусок `.SKIN` сэмплирует всю свою текстуру, а не заплатку общего атласа, так что риска перетекания между заплатками, требующего clamp, нет (в отличие от атласов спрайтов частиц/ореолов, которые clamp'ятся именно из-за этого). Строится ОДИН раз на проход (док модуля), а не на вид или тело.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("skin sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -182,9 +155,7 @@ impl SkinPass {
             });
         }
 
-        // Every kind somebody HOLDS gets its unposed, bone-local geometry built once, here, rather
-        // than once per body (module doc's "Held item" section). A kind nobody holds keeps `None`
-        // and pays nothing.
+        // Каждый вид, который кто-то ДЕРЖИТ, получает свою бес-позную геометрию в пространстве кости один раз здесь, а не на каждое тело (раздел дока модуля «Предмет в руке»). Вид, который никто не держит, остаётся `None` и ничего не стоит.
         for instance in &instances {
             if let Some(held) = instance.held_kind {
                 if gpu_kinds[held].rest.is_none() {
@@ -226,21 +197,16 @@ impl SkinPass {
         }
     }
 
-    /// Sets the live `game.anispeed` every clip time in this pass is scaled by
-    /// ([`Self::anispeed`]'s own field doc for why one value covers the whole population).
+    /// Задаёт живой `game.anispeed`, на который масштабируется время каждого клипа в проходе ([`Self::anispeed`]: почему одно значение покрывает всё население).
     ///
-    /// A non-finite or non-positive value is ignored rather than stored: `raw_time` would stop
-    /// advancing (or run backwards) and every body would freeze mid-clip. The original has no such
-    /// guard because its value comes from a slider clamped to `0.5..=5.0` (`sub_409D70`,
-    /// `x*4.5 + 0.5`); this one exists only so a hand-edited `system.cfg` cannot stop the animation.
+    /// Нечисловое или неположительное значение игнорируется, а не сохраняется: `raw_time` перестал бы идти (или пошёл назад), и каждое тело замерло бы посреди клипа. У оригинала такой охраны нет, потому что значение идёт от ползунка, зажатого в `0.5..=5.0` (`sub_409D70`, `x*4.5 + 0.5`); здесь она нужна лишь затем, чтобы вручную правленый `system.cfg` не остановил анимацию.
     pub fn set_anispeed(&mut self, anispeed: f32) {
         if anispeed.is_finite() && anispeed > 0.0 {
             self.anispeed = anispeed;
         }
     }
 
-    /// Advances every body's clip-switch/cross-fade state to `clock_seconds`, re-deforms it, and
-    /// uploads the result.
+    /// Продвигает состояние смены клипа/перекрёстного затухания каждого тела до `clock_seconds`, заново деформирует его и загружает результат.
     pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
         for instance in &mut self.instances {
             let kind = &self.kinds[instance.kind];
@@ -249,19 +215,11 @@ impl SkinPass {
         }
     }
 
-    /// Draws every body's every piece, one indexed draw call each.
+    /// Рисует каждый кусок каждого тела одним индексированным draw-вызовом.
     ///
-    /// `hidden` is M8 (A): the body the camera is INSIDE, which the original refuses to draw.
-    /// `sub_445B70` is one line — `camera mode == 2 && this mesh == dword_70E844` — and
-    /// `dword_70E844` is set in exactly one place, `sub_4B7C10`, to the mesh whose bone the camera
-    /// was just attached to. Its held prop goes with it: the prop hangs off the same hand, and half
-    /// a body filling the screen is worse than none.
+    /// `hidden` — тело, ИЗНУТРИ которого смотрит камера, и оригинал отказывается его рисовать. `sub_445B70` — одна строка: `camera mode == 2 && this mesh == dword_70E844`, а `dword_70E844` ставится ровно в одном месте, `sub_4B7C10`, в сетку, к чьей кости только что прикрепили камеру. Предмет в его руке уходит вместе с ним: он висит на той же руке, а половина тела, заполняющая экран, хуже его отсутствия.
     ///
-    /// `unseen` (п.32 аудита, туман войны): тела, которые сторона игрока ещё ни разу не видела
-    /// на этой карте. У оригинала рендер каждого `RealEntity` стоит за флагом видимости
-    /// (`sub_443EA0` гейтит слот 1 на `+584`/`+585`), и значок «замечен» держит только ВИДЕВШИХСЯ;
-    /// порт прячет таких врагов ЦЕЛИКОМ — тело, предмет в руке (он висит на том же теле) и, снаружи
-    /// этого прохода, тень. «Чёрных клеток» тумана НЕТ — только гейт сущностей, как у оригинала.
+    /// `unseen` (туман войны): тела, которых сторона игрока на этой карте ещё ни разу не видела. У оригинала рендер каждого `RealEntity` стоит за флагом видимости (`sub_443EA0` гейтит слот 1 на `+584`/`+585`), а значок «замечен» держит только ВИДЕВШИХСЯ; порт прячет таких врагов ЦЕЛИКОМ — тело, предмет в руке (он висит на том же теле) и, снаружи этого прохода, тень. «Чёрных клеток» тумана НЕТ — только гейт сущностей, как у оригинала.
     pub fn draw<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
@@ -271,8 +229,7 @@ impl SkinPass {
         self.draw_with_hidden(pass, camera_bind_group, hidden, &Default::default());
     }
 
-    /// [`Self::draw`] с набором невидимых тел: та же обёртка «старая сигнатура остаётся, новая
-    /// несёт фог» — единственный потребитель обеих это `GpuLevel::render`.
+    /// [`Self::draw`] с набором невидимых тел: та же обёртка «старая сигнатура остаётся, новая несёт туман» — единственный потребитель обеих `GpuLevel::render`.
     pub fn draw_with_hidden<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
@@ -287,16 +244,12 @@ impl SkinPass {
             }
             let kind = &self.kinds[instance.kind];
             self.draw_pieces(pass, kind, &instance.pieces);
-            // Immediately after its holder (module doc's "Held item" section) -- same pipelines,
-            // same depth state, so the ordering is only a matter of locality.
+            // Сразу за держащим телом (раздел дока модуля «Предмет в руке») — те же конвейеры, то же состояние глубины, так что порядок — лишь вопрос локальности.
             if let Some(held) = instance.held.as_ref().filter(|held| held.visible) {
                 self.draw_pieces(pass, &self.kinds[held.kind], &held.pieces);
             }
         }
-        // Модели лежащих предметов — после всех тел, в том же проходе и с теми же
-        // pipeline'ами (у оригинала скин ScatteredItem грузится тем же `sub_43BF40`, что и проп).
-        // Обычная непрозрачная глубино-пишущая геометрия: соседний порядок с телами значения
-        // не имеет, глубина всё разрулит.
+        // Модели лежащих предметов — после всех тел, в том же проходе и теми же конвейерами (у оригинала скин ScatteredItem грузится тем же `sub_43BF40`, что и проп). Обычная непрозрачная геометрия с записью глубины: порядок относительно тел значения не имеет, глубина всё разрулит.
         for scatter in &self.scatter_items {
             let Some((_, kind)) = self.scatter_kinds.get(&scatter.kind_key) else {
                 continue;
@@ -305,8 +258,7 @@ impl SkinPass {
         }
     }
 
-    /// One kind's pieces drawn against one set of already-uploaded per-body vertex buffers -- the
-    /// body's own or its held prop's; nothing below this point can tell the two apart.
+    /// Куски одного вида, нарисованные по одному набору уже загруженных по-телесных вершинных буферов — самого тела или его предмета в руке; ниже этой точки их не отличить.
     pub(super) fn draw_pieces<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
@@ -315,9 +267,7 @@ impl SkinPass {
     ) {
         for (kind_piece, instance_piece) in kind.pieces.iter().zip(pieces.iter()) {
             let Some(pipeline) = self.pipelines.get(&kind_piece.pipeline_key) else {
-                // Every `BlendMode` a kind's piece carries was inserted into `pipelines` at
-                // `create` time (the same loop that built `kind_piece` itself); unreachable in
-                // practice, but this stays panic-free on data paths rather than `.expect`ing.
+                // Каждый `BlendMode` куска вида вставлялся в `pipelines` при `create` (тем же циклом, что строил сам `kind_piece`); на практике недостижимо, но на путях данных обходимся без паники вместо `.expect`.
                 continue;
             };
             pass.set_pipeline(pipeline);
@@ -329,9 +279,7 @@ impl SkinPass {
     }
 }
 
-/// One empty, GPU-resident staging vertex buffer per piece of `mesh`, sized to that piece's vertex
-/// count. Shared by a body's own deformed pieces and by its held prop's rigidly-placed ones -- both
-/// upload the same [`SkinVertex`] layout every frame, only the transform differs.
+/// Один пустой, лежащий в GPU промежуточный вершинный буфер на кусок `mesh`, размером под число вершин куска. Общий для деформированных кусков тела и жёстко размещённых кусков его предмета: оба каждый кадр грузят одну раскладку [`SkinVertex`], различается лишь преобразование.
 pub(super) fn staging_pieces(
     device: &wgpu::Device,
     mesh: &SkinMesh,
@@ -354,11 +302,9 @@ pub(super) fn staging_pieces(
         .collect()
 }
 
-/// One kind's unposed, bone-local vertices, per piece -- [`Kind::rest`]'s content.
+/// Бес-позные вершины одного вида в пространстве кости, по кускам — содержимое [`Kind::rest`].
 ///
-/// Position comes from [`SkinMesh::rest_positions`] (every bone taken as identity), uv straight
-/// off the piece. Held props are the only consumer: their vertices are already authored in the
-/// wielder's hand-bone space, so this plus one matrix is the whole placement (module doc).
+/// Позиция — из [`SkinMesh::rest_positions`] (каждая кость — единичная), uv прямо с куска. Единственный потребитель — предметы в руке: их вершины уже заданы в пространстве кости руки владельца, так что это плюс одна матрица и есть всё размещение (док модуля).
 pub(super) fn rest_vertices(mesh: &SkinMesh) -> Vec<Vec<SkinVertex>> {
     let mut deformed = DeformedMesh::for_mesh(mesh);
     mesh.rest_positions(&mut deformed);
@@ -415,7 +361,7 @@ pub(super) fn build_pipeline(
         }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
-            // scope: see the module doc's "cull_mode: None" section.
+            // Область действия: раздел дока модуля о `cull_mode: None`.
             cull_mode: None,
             ..Default::default()
         },

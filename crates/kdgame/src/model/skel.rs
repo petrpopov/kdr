@@ -1,50 +1,31 @@
-//! `.SKEL` reader — `kdgame.exe`'s own animation-clip format, not `vis_mesh.dll`'s. Full recon
-//! writeup: `crates/kdgame/recon/SKEL-FORMAT.md` (read it for the byte layout table, the function
-//! addresses each field was pinned from, and what is deliberately left UNRESOLVED).
+//! Читатель `.SKEL` — собственного формата клипов анимации `kdgame.exe`, а не `vis_mesh.dll`.
 //!
-//! Despite the name, a `.SKEL` is **not** a bind-pose skeleton with a parent hierarchy: it is an
-//! animation clip — one unnamed "root" track plus a named track per bone, each track a pair of
-//! independently-timestamped keyframe arrays (rotation, position). Bone hierarchy and bind pose
-//! live in the companion `.SKIN` (`crates/vis_mesh/recon/SKN2-FORMAT.md`); the two share bones
-//! only by name, not by index.
+//! Несмотря на имя, `.SKEL` — НЕ скелет позы привязки с иерархией родителей, а клип анимации: одна безымянная «корневая» дорожка плюс именованная дорожка на кость, каждая — пара независимо привязанных ко времени массивов ключей (поворот, позиция). Иерархия костей и поза привязки живут в парном `.SKIN` (формат — `crates/vis_mesh/recon/SKN2-FORMAT.md`); они делят кости только по имени, а не по индексу.
 //!
-//! Reader call tree pinned from `kdgame.exe` (VAs, image base `0x400000`):
-//! `sub_43BB80` (dispatcher, magic check) -> `sub_455D50` (★ the binary parser this module
-//! mirrors) -> `sub_440200` (★ per-track reader, called once for the root track and once per
-//! named bone). `sub_43CD60`/`sub_454A40` inside `sub_455D50` only pre-size runtime containers —
-//! neither takes a stream argument, so neither consumes a single file byte.
+//! Дерево вызовов читателя, снятое с `kdgame.exe` (VA, база образа `0x400000`): `sub_43BB80` (диспетчер, проверка магии) -> `sub_455D50` (бинарный разборщик, который зеркалит этот модуль) -> `sub_440200` (читатель дорожки: один раз для корневой и по разу на каждую именованную кость). `sub_43CD60`/`sub_454A40` внутри `sub_455D50` только заранее выделяют контейнеры рантайма — ни один не принимает поток, так что ни один не потребляет ни байта файла.
 //!
-//! Byte-validated: all 2461 shipped `.SKEL` files (`datavz/Animations/Anims` +
-//! `kdr_animations/Animations/anims`) parse to the exact end of file. See `tests/model_skel.rs`.
+//! Проверено побайтово: все 2461 поставочный `.SKEL` (`datavz/Animations/Anims` + `kdr_animations/Animations/anims`) разбираются точно до конца файла (`tests/model_skel.rs`).
 
 use std::error::Error;
 use std::fmt;
 
-/// `"SKEL\0"` — 5 bytes, NUL-terminated like the sibling `SKN2`/`SKIN` magics (`sub_43BB80`
-/// `fwrite`s exactly this on the write-back path; the read path `strcmp`s a 5-byte read against
-/// the 4-char literal `"SKEL"`, which only works because the 5th byte is the terminating NUL).
+/// `"SKEL\0"` — 5 байт, оканчивается NUL, как у родственных магий `SKN2`/`SKIN` (`sub_43BB80` пишет ровно это в `fwrite` на обратном пути; путь чтения `strcmp`-ит 5-байтовое чтение с 4-символьным литералом `"SKEL"`, что работает лишь потому, что пятый байт — завершающий NUL).
 const MAGIC: [u8; 5] = *b"SKEL\0";
-/// `sub_455D50` gates all parsing on this value (`0x8001` = 32769); every one of the 2461 shipped
-/// files carries it, and the 0-magic "legacy" fallback (`sub_43BB80`'s other branch) is
-/// unexercised by the shipped corpus. See `SKEL-FORMAT.md`'s UNRESOLVED section.
+/// `sub_455D50` проверяет по этому значению весь разбор (`0x8001` = 32769); оно в каждом из 2461 поставочных файлов, а запасная ветка «наследия» с нулевой магией (другая ветка `sub_43BB80`) на поставочном корпусе не встречается.
 const VERSION: u32 = 0x8001;
-/// Size of one on-disk rotation keyframe: `f32 time` + 4 × `f32` (quaternion components, on-disk
-/// order `x, y, z, w`; see [`RotationKey`] and `SKEL-FORMAT.md`'s "Component order" note).
+/// Размер одного дискового ключа поворота: `f32 time` + 4 × `f32` (компоненты кватерниона, порядок на диске `x, y, z, w`; см. [`RotationKey`]).
 const ROT_KEY_BYTES: usize = 20;
-/// Size of one on-disk position keyframe: `f32 time` + `f32 x, y, z`.
+/// Размер одного дискового ключа позиции: `f32 time` + `f32 x, y, z`.
 const POS_KEY_BYTES: usize = 16;
-/// Smallest possible bone record: a zero-length name and two zero counts (`u32` × 3).
+/// Наименьшая возможная запись кости: имя нулевой длины и два нулевых счётчика (`u32` × 3).
 const MIN_BONE_RECORD_BYTES: usize = 12;
 
-/// One rotation keyframe, exactly as stored on disk.
+/// Один ключ поворота, как хранится на диске.
 ///
-/// `kdgame.exe`'s `sub_440200` performs a confirmed but NOT-reproduced-here reorder of `x, y, z, w`
-/// to `w, x, y, z` immediately after loading each array of these (see `SKEL-FORMAT.md`). This type
-/// keeps the on-disk order so it stays a faithful transcription of the bytes; a consumer wanting
-/// the engine's in-memory order applies that rotation itself.
+/// `sub_440200` в `kdgame.exe` сразу после загрузки каждого массива таких ключей делает подтверждённую, но ЗДЕСЬ НЕ воспроизведённую перестановку `x, y, z, w` в `w, x, y, z`. Тип хранит порядок диска, чтобы оставаться точной транскрипцией байтов; потребитель, которому нужен порядок движка в памяти, применяет её сам.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RotationKey {
-    /// Seconds. Non-decreasing within a track on every sampled key in the shipped corpus.
+    /// Секунды. В поставочном корпусе не убывает внутри дорожки ни на одном проверенном ключе.
     pub time: f32,
     pub x: f32,
     pub y: f32,
@@ -52,48 +33,44 @@ pub struct RotationKey {
     pub w: f32,
 }
 
-/// One position keyframe, exactly as stored on disk.
+/// Один ключ позиции, как хранится на диске.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PositionKey {
-    /// Seconds, same convention as [`RotationKey::time`].
+    /// Секунды, та же конвенция, что у [`RotationKey::time`].
     pub time: f32,
     pub x: f32,
     pub y: f32,
     pub z: f32,
 }
 
-/// One animation track: independently-sized rotation and position keyframe arrays. The two counts
-/// are read and kept separately because they disagree on 4.9% of the shipped corpus's per-bone
-/// tracks — nothing here assumes `rotation.len() == position.len()`.
+/// Одна дорожка анимации: массивы ключей поворота и позиции независимых размеров. Два счётчика читаются и хранятся раздельно, потому что на 4.9% поставочных покостных дорожек они расходятся — ничто здесь не предполагает `rotation.len() == position.len()`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Track {
     pub rotation: Vec<RotationKey>,
     pub position: Vec<PositionKey>,
 }
 
-/// One named bone's track.
+/// Дорожка одной именованной кости.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bone {
-    /// Bone identifier, e.g. `"Bip01 L Forearm"`. ASCII on every shipped file; decoded lossily so
-    /// a modded name with non-ASCII bytes still parses instead of hard-failing.
+    /// Имя кости, например `"Bip01 L Forearm"`. ASCII в каждом поставочном файле; декодируется с потерями, чтобы модифицированное имя с не-ASCII байтами всё равно разбиралось, а не падало.
     pub name: String,
     pub track: Track,
 }
 
-/// A parsed `.SKEL` animation clip.
+/// Разобранный клип анимации `.SKEL`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skel {
-    /// Always `0x8001` for a parsed [`Skel`] — [`SkelError`] rejects anything else, matching
-    /// `sub_455D50`.
+    /// Для разобранного [`Skel`] всегда `0x8001` — [`SkelError`] отвергает всё остальное, как `sub_455D50`.
     pub version: u32,
-    /// The unnamed track read once before the named bones (`sub_440200`'s first call).
+    /// Безымянная дорожка, читаемая один раз перед именованными костями (первый вызов `sub_440200`).
     pub root: Track,
-    /// One entry per bone, in file order.
+    /// По записи на кость, в порядке файла.
     pub bones: Vec<Bone>,
 }
 
 impl Skel {
-    /// Parse one `.SKEL` file. `name` is used only for error messages.
+    /// Разбирает один файл `.SKEL`. `name` нужен только для сообщений об ошибках.
     pub fn parse(name: &str, bytes: &[u8]) -> Result<Self, SkelError> {
         let mut cursor = Cursor {
             name,
@@ -183,16 +160,14 @@ impl<'a> Cursor<'a> {
         Ok(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
-    /// `u32 length` + raw bytes, no NUL — the `SKN2`-family string convention.
+    /// `u32 length` + сырые байты, без NUL — строковая конвенция семейства `SKN2`.
     fn string(&mut self) -> Result<String, SkelError> {
         let len = self.u32()? as usize;
         let bytes = self.take(len)?;
         Ok(String::from_utf8_lossy(bytes).into_owned())
     }
 
-    /// Fail fast, before allocating, when a declared element count could not possibly be backed
-    /// by the bytes actually remaining — turns a corrupt/truncated count into a clean
-    /// [`SkelErrorKind::Truncated`] instead of an oversized allocation attempt.
+    /// Падает быстро, до выделения памяти, когда заявленное число элементов не может быть подкреплено реально оставшимися байтами: превращает битый/усечённый счётчик в чистый [`SkelErrorKind::Truncated`], а не попытку огромной аллокации.
     fn reserve(&self, count: usize, element_bytes: usize) -> Result<(), SkelError> {
         let need = count.checked_mul(element_bytes).ok_or_else(|| {
             self.error(SkelErrorKind::Truncated {
@@ -230,7 +205,7 @@ impl<'a> Cursor<'a> {
         })
     }
 
-    /// `sub_440200`: 2 × `u32` count, then that many rotation keys, then that many position keys.
+    /// `sub_440200`: 2 × `u32` счётчика, затем столько ключей поворота, затем столько ключей позиции.
     fn track(&mut self) -> Result<Track, SkelError> {
         let rot_count = self.u32()? as usize;
         let pos_count = self.u32()? as usize;
@@ -256,7 +231,7 @@ impl<'a> Cursor<'a> {
     }
 }
 
-/// The reason a `.SKEL` file could not be read faithfully.
+/// Причина, по которой файл `.SKEL` не удалось прочитать точно.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SkelErrorKind {
     BadMagic { found: [u8; 5] },
@@ -266,7 +241,7 @@ pub enum SkelErrorKind {
     TrailingBytes { at: usize, total: usize },
 }
 
-/// A contextual `.SKEL` reader failure.
+/// Контекстная ошибка читателя `.SKEL`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkelError {
     pub name: String,
@@ -306,13 +281,11 @@ impl Error for SkelError {}
 mod tests {
     use super::*;
 
-    /// Builds a minimal well-formed `.SKEL`: an empty root track, then `bones`, each with an
-    /// empty track. Header fields (`payloadSize`) are computed from the assembled body so tests
-    /// can mutate individual pieces without hand-recomputing byte counts.
+    /// Собирает минимальный корректный `.SKEL`: пустая корневая дорожка, затем `bones`, у каждой пустая дорожка. Поля заголовка (`payloadSize`) считаются по собранному телу, чтобы тесты могли менять отдельные части, не пересчитывая байты вручную.
     fn build(bones: &[&str]) -> Vec<u8> {
         let mut body = Vec::new();
         body.extend_from_slice(&(bones.len() as u32).to_le_bytes());
-        // Empty root track: rotCount=0, posCount=0.
+        // Пустая корневая дорожка: rotCount=0, posCount=0.
         body.extend_from_slice(&0u32.to_le_bytes());
         body.extend_from_slice(&0u32.to_le_bytes());
         for name in bones {
@@ -352,25 +325,23 @@ mod tests {
 
     #[test]
     fn reads_rotation_and_position_keys_in_on_disk_field_order() {
-        // Hand-built single-bone file with one rotation key and one position key, values chosen
-        // so a field-order mutation (e.g. swapping x and y) is visible in the assertion.
+        // Собранный вручную файл из одной кости с одним ключом поворота и одним ключом позиции, значения подобраны так, чтобы перестановка полей (например, x и y) была видна в проверке.
         let mut body = Vec::new();
         body.extend_from_slice(&1u32.to_le_bytes()); // boneCount
-                                                     // root track: empty
+                                                     // корневая дорожка: пустая
         body.extend_from_slice(&0u32.to_le_bytes());
         body.extend_from_slice(&0u32.to_le_bytes());
-        // bone name
+        // имя кости
         let name = b"Bip01 L Foot";
         body.extend_from_slice(&(name.len() as u32).to_le_bytes());
         body.extend_from_slice(name);
-        // one rotation key: time=0.5, x=1.0, y=2.0, z=3.0, w=4.0
+        // один ключ поворота: time=0.5, x=1.0, y=2.0, z=3.0, w=4.0
         body.extend_from_slice(&1u32.to_le_bytes());
         body.extend_from_slice(&0u32.to_le_bytes());
         for value in [0.5f32, 1.0, 2.0, 3.0, 4.0] {
             body.extend_from_slice(&value.to_le_bytes());
         }
-        // no position keys (posCount already written as part of the pair above — fix header)
-        // NOTE: header pair above was (rotCount=1, posCount=0), already correct.
+        // ключей позиции нет: пара выше — (rotCount=1, posCount=0), уже верна.
 
         let mut file = Vec::new();
         file.extend_from_slice(&MAGIC);
@@ -440,16 +411,13 @@ mod tests {
     #[test]
     fn a_wrong_version_is_an_error() {
         let mut bytes = build(&[]);
-        // version field is at offset 9..13
+        // поле версии — по смещению 9..13
         bytes[9..13].copy_from_slice(&1u32.to_le_bytes());
         let error = Skel::parse("test", &bytes).unwrap_err();
         assert_eq!(error.kind, SkelErrorKind::UnsupportedVersion { found: 1 });
     }
 
-    /// Rewrites the `payloadSize` field (offset 5..9) to match `bytes`' actual length, the way
-    /// every one of the 2461 shipped files is already internally consistent. Tests that mutate a
-    /// file's length past this point use it so the failure they're after (truncation, trailing
-    /// bytes) is the first one `Skel::parse` hits, rather than an incidental payload-size mismatch.
+    /// Переписывает поле `payloadSize` (смещение 5..9) под реальную длину `bytes`, как внутренне согласован каждый из 2461 поставочных файлов. Тесты, меняющие длину файла после этой точки, используют её, чтобы искомый ими отказ (усечение, лишние байты) был первым, на который наткнётся `Skel::parse`, а не случайное несовпадение размера нагрузки.
     fn fix_payload_size(bytes: &mut [u8]) {
         let payload_size = (bytes.len() - 9) as u32;
         bytes[5..9].copy_from_slice(&payload_size.to_le_bytes());
@@ -458,7 +426,7 @@ mod tests {
     #[test]
     fn a_wrong_payload_size_is_an_error() {
         let mut bytes = build(&[]);
-        // payloadSize field is at offset 5..9
+        // поле payloadSize — по смещению 5..9
         bytes[5..9].copy_from_slice(&999u32.to_le_bytes());
         let error = Skel::parse("test", &bytes).unwrap_err();
         assert_eq!(
@@ -481,8 +449,7 @@ mod tests {
 
     #[test]
     fn a_declared_count_past_the_end_of_the_file_is_truncated_not_an_oversized_allocation() {
-        // rotCount claims far more keys than the file could possibly hold; must fail cleanly
-        // rather than attempt to allocate gigabytes.
+        // rotCount заявляет гораздо больше ключей, чем файл мог бы вместить; должно падать чисто, а не пытаться аллоцировать гигабайты.
         let mut body = Vec::new();
         body.extend_from_slice(&0u32.to_le_bytes()); // boneCount
         body.extend_from_slice(&u32::MAX.to_le_bytes()); // root rotCount: absurd

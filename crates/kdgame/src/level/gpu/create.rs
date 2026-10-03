@@ -13,8 +13,7 @@ impl GpuLevel {
             lightmapped.then(|| create_shader_module(frame.device, "lightmap.wgsl"));
         let stage_lightmap_shader =
             lightmapped.then(|| create_shader_module(frame.device, "stage_lightmap.wgsl"));
-        // Compiled unconditionally: a `tcGen reflection` material is not gated on the level having
-        // a lightmap atlas (Task 6/§5).
+        // Компилируется безусловно: материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
         let reflection_shader = create_shader_module(frame.device, "reflection.wgsl");
         let pipeline_layout = create_pipeline_layout(frame.device, &layouts);
         let shaders = Shaders {
@@ -50,12 +49,7 @@ impl GpuLevel {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
-        // Item 2: trilinear (linear mag/min, linear between mip levels) -- unlike the
-        // pre-M2.7 point-sampled default, this now actually matters once a base texture can carry
-        // more than one mip level. Nothing here gates on whether THIS PARTICULAR level's textures
-        // ended up with more than one level; a single-level texture (`nomipmap`, or a base with no
-        // mips at all) samples its one level identically whether the descriptor says
-        // `mipmap_filter: Linear` or not, so one sampler pair covers both cases.
+        // Трилинейный (linear mag/min, linear между mip-уровнями) — в отличие от прежнего точечного умолчания, теперь это важно, раз базовая текстура может нести больше одного mip-уровня. Ничто здесь не зависит от того, получили ли текстуры ИМЕННО ЭТОГО уровня больше одного уровня: одноуровневая текстура (`nomipmap` или база без mip-уровней) сэмплирует свой единственный уровень одинаково при любом `mipmap_filter`, так что одна пара сэмплеров покрывает оба случая.
         let sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("level repeat sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -66,8 +60,7 @@ impl GpuLevel {
             mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        // Design doc §4: the same texture, addressed with the clamp-to-edge sampler instead of
-        // repeat, for `clampmap` stages -- a bind-group choice, not a pipeline permutation.
+        // Та же текстура, адресуемая сэмплером clamp-to-edge вместо repeat для стадий `clampmap` — выбор bind group, а не перестановка конвейера.
         let clamp_sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("level clamp sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -78,9 +71,7 @@ impl GpuLevel {
             mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        // The atlas is one packed sheet of per-surface patches, so it must clamp rather than
-        // repeat (a wrapped sample would bleed in an unrelated patch) and filter linearly, since
-        // its texels are far larger on screen than a base texture's.
+        // Атлас — один упакованный лист заплаток по поверхностям, поэтому он обязан clamp'ить, а не повторяться (завёрнутый сэмпл затёк бы в чужую заплатку), и фильтроваться линейно, так как его тексели на экране намного крупнее текселей базовой текстуры.
         let lightmap_sampler = frame.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("level lightmap sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -103,25 +94,10 @@ impl GpuLevel {
             view,
             sampler: &lightmap_sampler,
         });
-        // Item 2: per-texture `nomipmap` resolution, merged across every stage of every draw
-        // that samples it. "Any consumer says `nomipmap`" wins over "some other consumer of the
-        // same texture doesn't": generating a mip chain the original wouldn't have built is a
-        // bigger deviation than declining to generate one an ordinary user of the same texture
-        // would have been happy to receive anyway. In practice this merge almost never has more
-        // than one voter -- `SHADER-CORPUS-CENSUS.md` counts only 40 `nomipmap` occurrences across
-        // the whole 3603-definition corpus.
+        // Разрешение `nomipmap` по текстурам, слитое по каждой стадии каждого draw, который её сэмплирует. «Любой потребитель говорит `nomipmap`» побеждает «какой-то другой потребитель той же текстуры не говорит»: генерировать mip-цепочку, которой оригинал не строил, — большее отклонение, чем отказаться генерировать ту, которую обычный потребитель той же текстуры принял бы и так. На практике у этого слияния почти не бывает больше одного голоса: во всём корпусе из 3603 определений всего 40 вхождений `nomipmap`.
         let no_mipmap_by_texture =
             texture_no_mipmap_flags(&prepared.draws, prepared.textures.len());
-        // Review (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry previously claimed a character
-        // texture is "never uploaded twice either" -- measured false on `h_house`: 34 of its 121
-        // pooled textures are sampled by NO `PreparedDraw` at all, only by
-        // `crate::level::skin_pass::SkinPass`'s own separate per-`(kind, piece)` upload, so building
-        // a full mip-chained GPU texture and two bind groups for them here was a second, never-
-        // sampled residency of the same bytes -- ~62.1 MB of it on that one map). Those indices
-        // still need a slot (`self.textures[stage.texture]` in `draw_one` indexes this `Vec`
-        // parallel to `prepared.textures`), but a slot no draw will ever look up costs nothing to
-        // fill with the tiny checkerboard placeholder instead of the real (possibly large,
-        // possibly mip-chained) decoded bytes.
+        // Замер на `h_house`: 34 из 121 текстур пула НЕ сэмплирует ни один `PreparedDraw`, только собственная отдельная загрузка `crate::level::skin_pass::SkinPass` по `(вид, кусок)`, так что построение полной GPU-текстуры с mip-цепочкой и двух bind group для них здесь было второй, никогда не сэмплируемой резидентностью тех же байтов — ~62.1 МБ на одной этой карте. Эти индексы всё равно нуждаются в слоте (`self.textures[stage.texture]` в `draw_one` индексирует этот `Vec` параллельно `prepared.textures`), но слот, который не будет искать ни один draw, ничего не стоит заполнить крошечной шахматкой-заглушкой вместо настоящих (возможно, больших, возможно, с mip-цепочкой) декодированных байтов.
         let sampled_by_draws = texture_indices_sampled_by_draws(&prepared.draws);
         let placeholder = DecodedTexture::checkerboard();
         let textures = prepared
@@ -226,8 +202,7 @@ impl GpuLevel {
             &blit_uniform,
             &blit_bind_group_layout,
         );
-        // Built only when the level actually placed halos AND its material resolved: a level whose
-        // effect table or sprite texture is missing renders exactly as it did before, without one.
+        // Строится, только когда уровень действительно расставил ореолы И его материал разрешился: уровень, у которого нет таблицы эффектов или текстуры спрайта, рисуется как раньше, без него.
         let halo_pass = match (prepared.halos.is_empty(), prepared.halo_material.as_ref()) {
             (false, Some(material)) => Some(HaloPass::create(
                 frame.device,
@@ -244,9 +219,7 @@ impl GpuLevel {
             )),
             _ => None,
         };
-        // Same rule as halos: built only when the level placed systems AND their materials
-        // resolved. The blend of each material goes through the shared `blend_state`, so a
-        // particle material's `blendfunc` is read exactly the way a level stage's is.
+        // То же правило, что у ореолов: строится, только когда уровень расставил системы И их материалы разрешились. Смешивание каждого материала идёт через общий `blend_state`, так что `blendfunc` материала частиц читается ровно так же, как у стадии уровня.
         let particle_pass = (!prepared.particles.is_empty()).then(|| {
             let materials: Vec<ParticleMaterialSetup<'_>> = prepared
                 .particle_materials
@@ -266,7 +239,7 @@ impl GpuLevel {
                     color_format: LEVEL_COLOR_FORMAT,
                     depth_format: wgpu::TextureFormat::Depth32Float,
                     materials: &materials,
-                    // The placed systems' buffers stay exactly as static as they were.
+                    // Буферы расставленных систем остаются ровно такими же статичными, как были.
                     dynamic_reserve: 0,
                 },
                 prepared
@@ -279,11 +252,7 @@ impl GpuLevel {
                     .collect(),
             )
         });
-        // Блок D: второй партикль-проход, у которого НЕТ ни одной своей системы — только
-        // зарезервированный пул под событийные эффекты. Отдельный проход, а не расширение
-        // предыдущего: у того состав материалов диктует карта, а этот обязан уметь нарисовать
-        // любой материал таблицы, даже когда карта не разместила ни одного партикля (в шипнутом
-        // корпусе это 21 карта из 32).
+        // Второй партикль-проход, у которого НЕТ ни одной своей системы — только зарезервированный пул под событийные эффекты. Отдельный проход, а не расширение предыдущего: у того состав материалов диктует карта, а этот обязан уметь нарисовать любой материал таблицы, даже когда карта не разместила ни одного партикля (в шипнутом корпусе это 21 карта из 32).
         let event_particle_pass = (!prepared.event_particle_materials.is_empty()).then(|| {
             let materials: Vec<ParticleMaterialSetup<'_>> = prepared
                 .event_particle_materials
@@ -308,20 +277,14 @@ impl GpuLevel {
                 Vec::new(),
             )
         });
-        // Имя материала -> индекс его группы в проходе выше. Менеджер эффектов знает про материал
-        // только его имя из колонки 4 `3DEffects.txt`, а проход адресуется индексом.
+        // Имя материала -> индекс его группы в проходе выше. Менеджер эффектов знает про материал только его имя из колонки 4 `3DEffects.txt`, а проход адресуется индексом.
         let event_material_index: BTreeMap<String, usize> = prepared
             .event_particle_materials
             .iter()
             .enumerate()
             .map(|(index, material)| (material.name.clone(), index))
             .collect();
-        // Same rule as halos/particles: built only when the level actually placed a population.
-        // Each kind's material list is parallel to its own mesh's pieces, and every character's
-        // `kind`/`clip_pool` are validated in range/non-empty -- all checked by
-        // `PreparedLevel::validate` before a `GpuLevel` is ever created from it. `SkinPass::create`
-        // itself does the kind-level dedup (one pipeline/bind-group/index-buffer per kind, not per
-        // body) described in `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry.
+        // То же правило, что у ореолов/частиц: строится, только когда уровень действительно расставил население. Список материалов каждого вида параллелен кускам его собственной сетки, а `kind`/`clip_pool` каждого персонажа проверены на диапазон/непустоту — всё это проверяет `PreparedLevel::validate` до создания `GpuLevel`. Дедупликацию на уровне вида (один конвейер/bind group/индексный буфер на вид, а не на тело) делает сам `SkinPass::create`.
         let character_pass = (!prepared.characters.is_empty()).then(|| {
             let kinds: Vec<SkinKindSetup<'_>> = prepared
                 .character_kinds
@@ -380,13 +343,7 @@ impl GpuLevel {
                 instances,
             )
         });
-        // Same rule as halos/particles/the character pass itself: built only when the level placed
-        // a population AND its shadow material resolved. `ground_positions` is every character's
-        // OWN placement (`PlacedCharacterInstance::position`, already established to be exactly the
-        // owner's feet height in world space -- `skin_pass.rs`'s own module doc), in the SAME order
-        // `character_pass` above indexes its instances, since `ShadowPass::update` reads the
-        // deformed vertices back out of that same [`SkinPass`] by index (`level/shadow_pass.rs`'s
-        // own doc on `Self::update`).
+        // То же правило, что у ореолов/частиц/самого прохода персонажей: строится, только когда уровень расставил население И разрешился материал тени. `ground_positions` — собственное размещение каждого персонажа (`PlacedCharacterInstance::position`, уже установлено как высота ног владельца в мире — док модуля `skin_pass.rs`), в ТОМ ЖЕ порядке, которым `character_pass` выше индексирует экземпляры, поскольку `ShadowPass::update` читает деформированные вершины обратно из того же [`SkinPass`] по индексу (док `Self::update` в `level/shadow_pass.rs`).
         let shadow_pass = match (
             prepared.characters.is_empty(),
             prepared.shadow_material.as_ref(),
@@ -409,18 +366,14 @@ impl GpuLevel {
             )),
             _ => None,
         };
-        // Built whenever ANY of the four layers resolved a material -- a layer whose own
-        // material stayed `None` (missing shader definition, undecodable texture) simply has
-        // nothing [`GridPass::draw`] ever draws for it, the same tolerant per-layer contract every
-        // other optional pass in this renderer has for the level as a whole.
+        // Строится, когда разрешился материал ХОТЯ БЫ ОДНОГО из четырёх слоёв: слой, чей материал остался `None` (нет определения шейдера, недекодируемая текстура), просто ничего не получает от [`GridPass::draw`] — та же терпимая контрактом схема по слоям, что у любого другого необязательного прохода этого рендерера для уровня в целом.
         let grid_pass = (!prepared.grid_materials.is_empty()).then(|| {
             let mut layers: [Option<GridLayerSetup<'_>>; 5] = [None, None, None, None, None];
             for (slot, (material, name)) in prepared.grid_materials.slots().into_iter().enumerate()
             {
                 layers[slot] = grid_layer_setup(material, name);
             }
-            // Пятый слот — `purewhite`, материал из shaders.shader,
-            // четырёхслойному соответствию `slots()` не принадлежит.
+            // Пятый слот — `purewhite`, материал из shaders.shader, четырёхслойному соответствию `slots()` не принадлежит.
             layers[SLOT_CONTOUR] = grid_layer_setup(&prepared.grid_materials.contour, "purewhite");
             GridPass::create(
                 frame.device,

@@ -1,13 +1,8 @@
-//! Who stands on a level, and does everything they need actually exist?
+//! Кто стоит на уровне, и существует ли всё, что им нужно?
 //!
-//! M4's data layer is invisible: nothing renders a character yet, so the only way to look at it is
-//! to print it. This walks a level's `Scripts/Spawn/<level>.txt` and, for every spawn record,
-//! resolves the whole chain the way the game would -- name to `people.txt`/`tech.txt`, skin to a
-//! shipped `.SKIN`, animation table to a `species/*.txt`, and every referenced clip to a `.SKEL`.
+//! Слой данных невидим: пока ничто не рисует персонажа, единственный способ на него посмотреть — напечатать. Дамп обходит `Scripts/Spawn/<level>.txt` уровня и для каждой записи спавна разрешает всю цепочку так, как это сделала бы игра: имя → `people.txt`/`tech.txt`, скин → поставочный `.SKIN`, таблица анимаций → `species/*.txt` и каждый упомянутый клип → `.SKEL`.
 //!
-//! Usage: `cargo run -q -p kdgame --example dump_spawn [level]`
-//!   no arguments — one summary line per shipped level, then corpus totals
-//!   level         — every spawn record on that level with its resolved chain
+//! Использование: `cargo run -q -p kdgame --example dump_spawn [level]`: без аргументов — одна сводная строка на поставочный уровень, затем итоги корпуса; с `level` — каждая запись спавна этого уровня с разрешённой цепочкой.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -17,9 +12,7 @@ use kdgame::logic::spawn::{load_spawn_table, AiTable, ItemCell, Section};
 use kdgame::model::species::Species;
 use kdgame::shell::Assets;
 
-/// Every file under `root` whose extension matches `extension`, case-insensitively -- the shipped
-/// tree mixes `.SKEL` with `.skel` and `.SKIN` with `.skin`, and the original resolves both on a
-/// case-insensitive filesystem.
+/// Каждый файл под `root` с расширением `extension` без учёта регистра: поставочное дерево смешивает `.SKEL` с `.skel` и `.SKIN` с `.skin`, а оригинал разрешает оба на регистронезависимой файловой системе.
 fn collect(root: &Path, extension: &str, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
@@ -37,7 +30,7 @@ fn collect(root: &Path, extension: &str, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Lower-cased file stems, which is how every name in the shipped tables has to be compared.
+/// Имена файлов без расширения в нижнем регистре — так надо сравнивать каждое имя в поставочных таблицах.
 fn stems(root: &Path, extension: &str) -> BTreeSet<String> {
     let mut files = Vec::new();
     collect(root, extension, &mut files);
@@ -52,7 +45,7 @@ fn cell(name: &str, cell: &ItemCell) -> Option<String> {
     match cell {
         ItemCell::Empty => None,
         ItemCell::Fixed(item) => Some(format!("{name}={item}")),
-        // `None` is the literal keyword `none`: a slot in the draw that hands out nothing.
+        // `None` — литеральное ключевое слово `none`: слот в розыгрыше, ничего не выдающий.
         ItemCell::Choice(options) => {
             let options: Vec<&str> = options
                 .iter()
@@ -123,8 +116,7 @@ fn main() {
             };
             *sections.entry(section).or_default() += 1;
 
-            // The chain, resolved exactly as the gates check it: name, then skin, then the
-            // animation table, then that table's clips.
+            // Цепочка разрешается ровно так, как её проверяют гейты: имя, затем скин, затем таблица анимаций, затем клипы этой таблицы.
             let mut chain: Vec<String> = Vec::new();
             let person = people.people.get(&entry.people);
             match (entry.section, person, people.tech.get(&entry.people)) {
@@ -161,8 +153,7 @@ fn main() {
                                 Err(error) => chain.push(format!("{name}: unreadable ({error})")),
                             }
                         }
-                        // vehicle.txt-shaped tables and the sound grid live here too; they are a
-                        // different shape and this dump does not try to read them as a matrix.
+                        // Таблицы формы vehicle.txt и звуковая сетка живут здесь же; у них другая форма, и дамп не пытается читать их как матрицу.
                         Err(_) => chain.push(format!("{} (not read here)", person.animations)),
                     }
                 }

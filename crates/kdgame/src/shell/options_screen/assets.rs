@@ -2,50 +2,35 @@
 
 use super::*;
 
-/// ⚠️ **[ВЫВОД ПОРТА, не доказано]** WHICH of the 22 shipped hints the panel shows.
+/// [ВЫВОД ПОРТА, не доказано] КАКУЮ из 22 поставочных подсказок показывает панель.
 ///
-/// The selector is `OptionsScreen::TipOfTheDay` slot 17 (`sub_480E70`, 775 bytes), which recon
-/// never read — so "first? random? a counter in the registry?" is genuinely open
-/// (`crates/kdgame/src/logic/tips.rs`'s own module doc says the same). This port takes the FIRST
-/// tip, deterministically: a random one would make every screenshot and every test unrepeatable,
-/// and a counter would need a persistence slot the config has no key for.
+/// Селектор — `OptionsScreen::TipOfTheDay` слот 17 (`sub_480E70`, 775 байт), который разведка не читала, так что «первая? случайная? счётчик в реестре?» действительно открыто (то же говорит док модуля `crates/kdgame/src/logic/tips.rs`). Порт берёт ПЕРВУЮ подсказку детерминированно: случайная сделала бы каждый скриншот и каждый тест невоспроизводимым, а счётчику нужен слот постоянства, для которого у конфига нет ключа.
 pub(super) const TIP_INDEX: usize = 0;
 
-/// `Scripts/interface/TipOfTheDay.txt` with its single `tip` widget carrying the hint.
+/// `Scripts/interface/TipOfTheDay.txt` с единственным виджетом `tip`, несущим подсказку.
 ///
-/// The sheet is `55,78,417,366` — the same box the four settings pages use — and its one widget is
-/// a `text` at `65,78,407,366`, face `mila_s`, colour `65280`, `hcenter|vcenter`. All of that is
-/// the DATA's; the only thing written here is the string, exactly as `sub_480E70` would.
+/// Лист — `55,78,417,366`, тот же бокс, что у четырёх страниц настроек, а его единственный виджет — `text` в `65,78,407,366`, гарнитура `mila_s`, цвет `65280`, `hcenter|vcenter`. Всё это — ДАННЫЕ; написана здесь только строка, ровно как сделал бы `sub_480E70`.
 pub(super) fn load_tip_panel(assets: &Assets) -> Option<crate::logic::interface::Screen> {
     let bytes = std::fs::read(assets.screen_file("TipOfTheDay")).ok()?;
     let mut screen = crate::logic::interface::Screen::parse("TipOfTheDay.txt", &bytes).ok()?;
     let tips = crate::logic::tips::Tips::load(assets).ok()?;
-    // The authored `text_text` is the placeholder `tip of the day`; leaving it up would print
-    // English scaffolding at the player, so a table with no usable hint clears it instead.
+    // Написанный `text_text` — заглушка `tip of the day`; оставленная, она печатала бы игроку английские леса, поэтому таблица без пригодной подсказки очищает её.
     let text = tips.get(TIP_INDEX).unwrap_or_default().to_owned();
     crate::level::scene::set_widget_text(&mut screen, "tip", text);
     Some(screen)
 }
 
-/// The tables are CP1251; reading them as UTF-8 fails outright on every screen carrying Cyrillic.
+/// Таблицы в CP1251; чтение их как UTF-8 падает целиком на каждом экране с кириллицей.
 pub(super) fn load_screen(assets: &Assets, name: &str) -> Option<Screen> {
     let bytes = std::fs::read(assets.screen_file(name)).ok()?;
     Screen::parse_bytes(&format!("{name}.txt"), &bytes).ok()
 }
 
-/// `decode_picture`, never the raw `decode` — this dialog's own art carries the source colour
-/// key like every other 2D picture does, and it was the last loader in the shell still missing it.
+/// `decode_picture`, а не сырой `decode` — арт этого диалога несёт исходный цветовой ключ, как любая другая 2D-картинка, и это был последний загрузчик в оболочке, который его пропускал.
 ///
-/// **[ДИЗ]** the key is `RGB(0,255,255)` and the original sets it on the SURFACE
-/// (`0x4BCA70`: `GetPixelFormat` → `dwGBitMask | dwBBitMask` → `SetColorKey(DDCKEY_SRCBLT)`), so
-/// it applies to whatever a 2D blit reads — including these files. **[ДАН]** `frame.tga` carries
-/// 1298 key pixels, `cancel_n.tga` 91, `ok_n.tga` 76; before this call they were painted as solid
-/// cyan, which is what the owner photographed on 2026-08-14 along the frame's edge and around the
-/// `ОК`/`ОТМЕНА` buttons.
+/// **[ДИЗ]** ключ — `RGB(0,255,255)`, и оригинал ставит его на ПОВЕРХНОСТЬ (`0x4BCA70`: `GetPixelFormat` → `dwGBitMask | dwBBitMask` → `SetColorKey(DDCKEY_SRCBLT)`), так что он применяется ко всему, что читает 2D-блит, включая эти файлы. **[ДАН]** `frame.tga` несёт 1298 ключевых пикселей, `cancel_n.tga` 91, `ok_n.tga` 76; до этого вызова они рисовались сплошным голубым, что владелец и сфотографировал по краю рамки и вокруг кнопок `ОК`/`ОТМЕНА`.
 ///
-/// ⚠️ Found by MERGING, not by testing: `shell::scenes`'s loader was keyed in the same round and
-/// its own end-to-end test asserts a cyan-free frame — but the assertion only reached this dialog
-/// once both branches sat in one tree. A per-branch gate cannot see a seam it does not span.
+/// Найдено СЛИЯНИЕМ, а не тестами: загрузчик `shell::scenes` ключевали в тот же раунд, и его сквозной тест проверяет кадр без голубого, — но проверка достигла этого диалога лишь когда обе ветки оказались в одном дереве. Проверка на ветку не видит шва, который не охватывает.
 pub(super) fn load_tga(assets: &Assets, rel: &str) -> Option<Canvas> {
     skin_ui::tga::decode_picture(&std::fs::read(assets.asset(rel)).ok()?).ok()
 }

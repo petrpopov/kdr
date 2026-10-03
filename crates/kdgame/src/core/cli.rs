@@ -1,13 +1,6 @@
-//! Command-line parsing → `LaunchOptions`.
+//! Разбор командной строки в `LaunchOptions`.
 //!
-//! Аудит §B (docs/archive/audit/2026-09-28-port-vs-original-audit.md): в стоковом 1.64
-//! CLI-флаги МЕРТВЫ — `sub_43D2D0` = `xor al,al; ret` [ДИЗ 0x43D2D0], любой вопрос «есть ли
-//! флаг?» получает от оригинала «нет»: всегда играются все ролики и всегда открывается меню.
-//! «Оживлённые» `-nointro`/`-nofilms`/`-fs`/`-level`/`-load`/`-config`/`-console` —
-//! ОСОЗНАННОЕ УДОБСТВО ПОРТА, а не верность оригиналу (решение владельца 2026-09-28:
-//! поведение оставляем как есть); `-windowed` в оригинале не существует вовсе. Значимые
-//! флаги (`-level`/`-load`/`-config`) берут следующий токен. Неизвестные аргументы
-//! игнорируются.
+//! Аудит §B: в стоковом 1.64 CLI-флаги МЕРТВЫ — `sub_43D2D0` = `xor al,al; ret` [ДИЗ 0x43D2D0], любой вопрос «есть ли флаг?» получает от оригинала «нет»: всегда играются все ролики и всегда открывается меню. «Оживлённые» `-nointro`/`-nofilms`/`-fs`/`-level`/`-load`/`-config`/`-console` — ОСОЗНАННОЕ УДОБСТВО ПОРТА, а не верность оригиналу (решение владельца); `-windowed` в оригинале нет вовсе. Значимые флаги (`-level`/`-load`/`-config`) берут следующий токен; неизвестные аргументы игнорируются.
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LaunchOptions {
@@ -18,162 +11,46 @@ pub struct LaunchOptions {
     pub load: Option<String>,
     pub config: Option<String>,
     pub console: bool,
-    /// `-pose x,y,z,yawDeg,pitchDeg` — pins the level camera to an exact pose.
-    ///
-    /// NOT a flag of the original. It exists so a frame of the port can be reproduced exactly,
-    /// which is what comparing against a screenshot of the original requires: without it the only
-    /// way to line the two up is to fly the free camera by hand to "about the same place", and a
-    /// whole round of window-brightness analysis was wasted on measuring different surfaces in the
-    /// two images. Held as raw numbers rather than a `level::camera::CameraPose` to keep `core`
-    /// independent of `level`; degrees, because that is what a human types.
+    /// `-pose x,y,z,yawDeg,pitchDeg` — фиксирует камеру уровня в точной позе. НЕ флаг оригинала: нужен, чтобы кадр порта воспроизводился точно (сравнение со скриншотом оригинала): без него совместить два кадра можно только летая свободной камерой «примерно туда же», и целый раунд анализа яркости окна ушёл на измерение РАЗНЫХ поверхностей. Сырые числа, а не `level::camera::CameraPose`, чтобы `core` не зависел от `level`; градусы — потому что их набирает человек.
     pub pose: Option<[f32; 5]>,
-    /// `-entry N` — starts the level camera aimed at crossing-point slot `N` (1..=8) instead of
-    /// the default whole-level overview.
-    ///
-    /// NOT a flag of the original, and NOT `entry_N` from `Scripts/levels.txt` (that names a
-    /// *level*, this names a *slot*). It exists so a crossing point can be inspected directly:
-    /// without it, reaching one means walking the whole level as the original party would, which
-    /// defeats the point of a debug flag. `u8` because a slot is a 1-based `.grid` `Joint` bitmask
-    /// position (`logic::transitions::CrossingPoints`), which is 8 wide in every shipped map;
-    /// there is no level with a ninth slot to bound this against, so the range is asserted here
-    /// rather than imported from `logic`, keeping `core` independent of it the same way `pose`
-    /// keeps it independent of `level`. `-pose` wins if both are given, since it is the flag that
-    /// guarantees an exact reproducible frame.
+    /// `-entry N` — стартует камеру уровня, нацеленную на слот точки перехода `N` (1..=8), вместо обзора всего уровня по умолчанию. НЕ флаг оригинала и НЕ `entry_N` из `Scripts/levels.txt` (тот называет *уровень*, этот — *слот*). Нужен, чтобы осмотреть точку перехода напрямую, а не идти весь уровень, как оригинальный отряд. `u8`: слот — 1-based позиция битовой маски `Joint` в `.grid` (`logic::transitions::CrossingPoints`), на всех шипнутых картах ширина 8, девятого слота нет, поэтому диапазон утверждается здесь, а не импортируется из `logic` (`core` не зависит от него, как от `level` у `pose`). `-pose` побеждает, если даны оба: он гарантирует точный воспроизводимый кадр.
     pub entry: Option<u8>,
-    /// `-phase N` — the campaign phase to start the level in.
-    ///
-    /// NOT a flag of the original. Parsed and carried through to the level scene so it is not
-    /// silently dropped, but M3 has no consumer for it: campaign phases (`context(level, phase)`,
-    /// `PhaseAct`) are M9 work (see `docs/roadmap.md`). `u32` because nothing in the shipped data
-    /// bounds a phase number the way a crossing-point slot is bounded, so no range is enforced.
+    /// `-phase N` — фаза кампании, в которой стартует уровень. НЕ флаг оригинала. Разбирается и доносится до сцены уровня, чтобы не терялся молча, но потребителя пока нет: фазы кампании (`context(level, phase)`, `PhaseAct`) — работа скриптового движка. `u32`: в шипнутых данных ничто не ограничивает номер фазы, как слот перехода, поэтому диапазон не проверяется.
     pub phase: Option<u32>,
-    /// `-possess-any` — the M5.4 debug flag the 2026-08-01 overlapping-characters investigation
-    /// asked for: lets the tactical cursor select ANY placed body (`team != "player"` included),
-    /// not just squad members. NOT a flag of the original — `sub_56ED30`/`SelectCursorMgr::test`
-    /// gate selection on `team == 4` (PLAYER) unconditionally; this flag is exactly what removes
-    /// those two checks (`crate::logic::squad::can_select`'s own doc). Also toggleable live with
-    /// `KeyP` (`level::scene::GameScene::on_event`), so a session does not have to restart with
-    /// the flag just to inspect one more body — this only sets the STARTING state.
+    /// `-possess-any` — отладочный флаг M5.4: тактический курсор выбирает ЛЮБОЕ расставленное тело (включая `team != "player"`), а не только отряд. НЕ флаг оригинала: `sub_56ED30`/`SelectCursorMgr::test` безусловно гейтят выбор по `team == 4` (PLAYER); флаг и снимает эти две проверки (`crate::logic::squad::can_select`). Переключается и вживую `KeyP` (`level::scene::GameScene::on_event`), чтобы осмотр ещё одного тела не требовал перезапуска; здесь задаётся только СТАРТОВОЕ состояние.
     pub possess_any: bool,
-    /// `-give <sys_name>` -- deferred out of M4 into M5.7. Names an item `sys_name` (a
-    /// `weapons.txt`/`grenades.txt`/`equipment.txt` row, e.g. `mag31`), NOT an `item_sets.txt`
-    /// set name -- unlike a spawn table's `hands` cell, this is the bare item the population
-    /// resolver itself already knows how to look up directly
-    /// (`crate::logic::hold::resolve_holdable`'s own doc explains the difference, and why the
-    /// three tables are tried in turn instead of asked which one owns the name).
+    /// `-give <sys_name>` — имя предмета `sys_name` (строка `weapons.txt`/`grenades.txt`/`equipment.txt`, например `mag31`), НЕ имя набора из `item_sets.txt`: в отличие от ячейки `hands` таблицы спавна, это голый предмет, который резолвер населения умеет искать напрямую (`crate::logic::hold::resolve_holdable` объясняет разницу и почему три таблицы пробуются по очереди, а не спрашивается владелец имени).
     ///
-    /// NOT a flag of the original — kdgame.exe has nothing like it. It exists so every one of
-    /// the 49 shipped weapon models can be toured in a single launch instead of hunted for one
-    /// campaign level at a time: every body a level ALREADY arms gets this item in its hands
-    /// instead of whatever its spawn table named, so a level with a variety of armed NPCs
-    /// becomes a gallery of one weapon.
+    /// НЕ флаг оригинала — у kdgame.exe такого нет. Нужен, чтобы осмотреть все 49 шипнутых моделей оружия за один запуск, а не искать по одному на уровне кампании: каждое УЖЕ вооружённое уровнем тело получает этот предмет в руки вместо названного его таблицей спавна.
     ///
-    /// ⛔ И в ИНВЕНТАРЬ тоже, в `Group::Hands`, а не только в модель — до этой правки
-    /// `-give fiery_grenade` давал гранату в руке на экране и `body 0 holds no grenade` на
-    /// бросок. Так что флаг годен для проверки боя руками, с одной оговоркой: выданное оружие
-    /// ПУСТОЕ (`crate::logic::carried::Carried::from_kind`). Bodies with empty hands are left
-    /// alone — see
-    /// `crate::level::scene::DebugOptions::give`'s own doc for exactly which bodies that is and
-    /// why. An unresolvable name is diagnosed (not silently ignored) and the level loads with
-    /// every body's original weapon, same as if the flag had not been given at all.
+    /// Предмет выдаётся и в ИНВЕНТАРЬ, в `Group::Hands`, а не только в модель: прежний `-give fiery_grenade` давал гранату в руке на экране и `body 0 holds no grenade` на бросок. Флаг годен для проверки боя руками, с оговоркой: выданное оружие ПУСТОЕ (`crate::logic::carried::Carried::from_kind`). Тела с пустыми руками не трогаются (какие именно и почему — `crate::level::scene::DebugOptions::give`). Не разрешённое имя диагностируется (не игнорируется молча), уровень грузится с оригинальным оружием каждого тела, как без флага.
     pub give: Option<String>,
-    /// `-sandbox` -- M7.0d: pins the level OUT of combat mode for the whole session, so a body can
-    /// be driven around and (once M7 wires shooting to a key) fired repeatedly without the turn
-    /// structure getting in the way.
-    ///
-    /// NOT a flag of the original, but NOT an invented game state either: out-of-combat is a mode
-    /// the engine really has. `sub_5C3800` returns "MP accounting off", `sub_557150` keeps the turn
-    /// with side 4 instead of passing it, and this port already models both
-    /// (`level::scene::GameScene::combat_mode`). The flag only takes the decision away from vision
-    /// and pins the answer, exactly as `GameScene::debug_pin_combat_mode` already lets a test do --
-    /// it does not add a rule the engine lacks.
-    ///
-    /// Deliberately a PIN and not a toggle: an experiment that wants three hundred shots must not
-    /// have the mode flip under it the moment an enemy walks into view.
+    /// `-sandbox` — закрепляет уровень ВНЕ боевого режима на всю сессию, чтобы тело можно было водить и (когда стрельба привязана к клавише) стрелять многократно без структуры ходов. НЕ флаг оригинала, но и не выдуманное состояние: вне боя — настоящий режим движка (`sub_5C3800` возвращает «учёт ОД выключен», `sub_557150` оставляет ход за стороной 4, а не передаёт), порт уже моделирует оба (`level::scene::GameScene::combat_mode`). Флаг только отнимает решение у видимости и закрепляет ответ, как `GameScene::debug_pin_combat_mode` для теста, — правила, которого у движка нет, не добавляет. Именно PIN, а не переключатель: эксперимент на триста выстрелов не должен терять режим, когда враг входит в поле зрения.
     pub sandbox: bool,
-    /// `-seedanger N` -- pin the MUSIC player's danger input (`sub_50E110`'s sum of
-    /// `danger_points` over the enemies the squad sees) to a fixed number for the session.
-    ///
-    /// NOT a flag of the original and NOT an invented game state either: the sum is a real
-    /// input the engine really computes (see `crate::logic::music`). Live measurement requires
-    /// walking a soldier into an enemy's line of sight, which a headless capture cannot
-    /// choreograph; the flag takes that measurement away from vision and pins the answer --
-    /// exactly what `-sandbox` does for the combat flag. `0` is a legitimate pin (an empty
-    /// sight picture), `110` is Loris's shipped weight on `h_house`.
+    /// `-seedanger N` — закрепляет на сессию вход «опасность» МУЗЫКАЛЬНОГО плеера (`sub_50E110`: сумма `danger_points` по врагам, которых видит отряд). НЕ флаг оригинала и не выдуманное состояние: сумма — настоящий вход, который движок считает (`crate::logic::music`). Живой замер требует вести бойца в линию видимости врага, чего headless-капчур не может срежиссировать; флаг отнимает замер у видимости и закрепляет ответ (как `-sandbox` для боя). `0` — законный pin (пустая картина видимости), `110` — шипнутый вес Лорис на `h_house`.
     pub seen_danger: Option<i32>,
-    /// `-rngseed N` — ⚠️ отладочный шов ПОРТА: подменить посев генератора часами известным
-    /// числом, чтобы запуск можно было ПОВТОРИТЬ.
-    ///
-    /// У движка такого флага нет и быть не может: целочисленный поток он сеет `time64(NULL)` в
-    /// таблице статической инициализации (`crate::logic::rng`'s module doc), то есть каждый
-    /// запуск игры даёт другую расстановку. Флаг нужен снимкам, проверкам и разбору жалоб —
-    /// всему, что должно повториться дважды подряд. Равен переменной окружения
-    /// [`crate::logic::rng::SEED_ENV`], и флаг выигрывает у неё.
+    /// `-rngseed N` — отладочный шов ПОРТА: подменить посев генератора часами известным числом, чтобы запуск можно было ПОВТОРИТЬ. У движка такого флага нет и быть не может: целочисленный поток он сеет `time64(NULL)` в таблице статической инициализации (`crate::logic::rng`), то есть каждый запуск даёт другую расстановку. Нужен снимкам, проверкам и разбору жалоб — всему, что обязано повториться дважды подряд. Равен переменной окружения [`crate::logic::rng::SEED_ENV`], флаг выигрывает.
     pub rng_seed: Option<u32>,
-    /// `-autoturn` -- end the player's turn automatically the moment it begins, so a run
-    /// with no keyboard shows the AI sides playing theirs.
-    ///
-    /// Purely a DEBUG seam, like `-sandbox` and `-possess-any` next to it: the milestone's whole
-    /// visible result is that AI bodies now walk and turn on screen at normal speed, and there was
-    /// no way to watch that without holding `N` by hand.
+    /// `-autoturn` — завершать ход игрока автоматически в момент его начала, чтобы запуск без клавиатуры показывал ход сторон ИИ. Чисто ОТЛАДОЧНЫЙ шов, как `-sandbox` и `-possess-any`: весь видимый результат этапа — тела ИИ ходят и поворачиваются на экране с нормальной скоростью, а смотреть это можно было, только вручную держа `N`.
     pub autoturn: bool,
-    /// `-freelook` -- let the mouse grab and spin the camera (the scene's M2 inspection mode), and
-    /// make `T` toggle it.
-    ///
-    /// **Off by default, and that default is the fix for a live defect** (user report,
-    /// 2026-08-11): the scene used to start in free-look, so the first left click span the view
-    /// instead of selecting a soldier, and nothing said `T` was the way out. The original engine
-    /// has no free-look at all -- its camera cannot be aimed with the mouse -- so this is purely a
-    /// debug seam for inspecting geometry, on the same standing as `-possess-any`.
+    /// `-freelook` — мышь захватывает и вращает камеру (режим осмотра сцены), `T` его переключает. По умолчанию ВЫКЛ, и умолчание — починка живого дефекта (отчёт пользователя): сцена стартовала в free-look, первый левый клик вращал вид вместо выбора бойца, а о `T` как выходе ничто не говорило. У оригинала free-look нет вовсе (камеру нельзя навести мышью), это чисто отладочный шов осмотра геометрии, на одном уровне с `-possess-any`.
     pub free_look: bool,
-    /// `-path-preview` — draw the route to the hex under the CURSOR in the grey `path_grid` layer,
-    /// before any order is given.
+    /// `-path-preview` — рисовать маршрут до гекса под КУРСОРОМ серым слоем `path_grid` до любого приказа. По умолчанию ВЫКЛ, и умолчание — починка живого дефекта (отчёт владельца, «серый путь остаётся после снятия выделения»): у оригинала превью по наведению нет вовсе — слой `0` принадлежит одному `PathShowDrv`, который строит `sub_5AD870` под `test bl,0x10` (`0x5AD99C`) и потому существует только вместе с `MoveActivity` (вся цепочка). Порт рисовал то, чего движок не рисует, и оставлял на экране после снятия выделения, потому что якорь накладки падал обратно на отряд.
     ///
-    /// **Off by default, and that default is the fix for a live defect** (owner's report,
-    /// «серый путь остаётся после снятия выделения»). The original has no hover preview
-    /// at all: layer `0` belongs to `PathShowDrv` alone, which is built by `sub_5AD870` under
-    /// `test bl,0x10` (`0x5AD99C`) and therefore only ever exists alongside a `MoveActivity` —
-    /// `docs/audit/recon-path-preview.md` walks the whole chain. So the port used to draw something
-    /// the engine never draws, and to leave it on screen after the selection was dropped, because
-    /// the overlay anchor simply fell back to the squad.
+    /// Оставлен флагом, а не удалён, по прямому указанию владельца — «если выдумка — не удалять, а сделать дополнительной опцией»: превью маршрута полезно при осмотре поиска пути. Чисто ОТЛАДОЧНЫЙ шов, как `-freelook` и `-possess-any`.
     ///
-    /// It is kept as a flag rather than deleted on the owner's own direction — «если выдумка — не
-    /// удалять, а сделать дополнительной опцией» — because previewing a route is genuinely useful
-    /// while inspecting pathfinding. Purely a DEBUG seam, on the same standing as `-freelook` and
-    /// `-possess-any`.
-    ///
-    /// ⛔ Deliberately NOT a `system.cfg`/registry key: `sub_4908A0` writes 56 defaults and this is
-    /// not one of them (`crate::core::config`'s own registry reproduces that list), so an invented
-    /// key there would be a lie about the shipped data. `game.mark_path` — the key that DOES exist
-    /// (index `0`, default `1`, [ДИЗ] `0x490AC4`) — governs whether layer `0` is drawn at all, and
-    /// is a separate question from what fills it.
+    /// Намеренно НЕ ключ `system.cfg`/реестра: `sub_4908A0` пишет 56 умолчаний, этого среди них нет (реестр `crate::core::config` воспроизводит этот список), выдуманный там ключ врал бы о шипнутых данных. `game.mark_path` — ключ, который СУЩЕСТВУЕТ (индекс `0`, умолчание `1`, [ДИЗ] `0x490AC4`) — решает, рисуется ли слой `0` вообще, и это отдельный вопрос от того, чем он заполняется.
     pub path_preview: bool,
-    /// `-scenario <путь>` — файл сценария для headless-прогонщика (`kdr-harness`,
-    /// крейт `kdr-harness` в workspace). NOT a flag of the original.
-    ///
-    /// ⛔ Оконный запуск (`shell::app::run`) этот флаг НЕ читает: он разобран и перенесён
-    /// ради полноты CLI, а потребляет его только harness — свой цикл вместо winit.
-    /// Сам парсер живёт в harness-крейте; здесь только «был ли назван файл».
+    /// `-scenario <путь>` — файл сценария для headless-прогонщика (`kdr-harness`). НЕ флаг оригинала. Оконный запуск (`shell::app::run`) его НЕ читает: разобран и перенесён ради полноты CLI, потребляет только harness со своим циклом вместо winit; сам парсер — в harness-крейте, здесь только «назван ли файл».
     pub scenario: Option<String>,
-    /// `-headless` — работать без окна. Заполняется harness'ом сам при прогоне сценария
-    /// (и принимается прямо из argv для симметрии с остальными флагами). Оконный запуск
-    /// флаг игнорирует — ровно как `-pose` и `-entry`, которые живут для отдельных
-    /// инструментов. NOT a flag of the original.
+    /// `-headless` — работать без окна. Заполняется harness'ом при прогоне сценария (и принимается из argv для симметрии). Оконный запуск флаг игнорирует — как `-pose` и `-entry`, живущие для отдельных инструментов. НЕ флаг оригинала.
     pub headless: bool,
-    /// `-notriggers` — заменить кампанию пустой (`PolRuntime::from_sources(Vec::new())`):
-    /// ни триггеров, ни квестов, ни вступительных сцен — уровень живёт без сюжета.
-    ///
-    /// NOT a flag of the original, и оконный запуск его не читает: потребляет его
-    /// harness ([`kdr_harness`]'ов `Host::boot`), для которого «живой бой без катсцен» —
-    /// легитимный стенд. Мотивация: вступительная цепочка h_house держит очередь
-    /// актов и заканчивается `level(china_town)`, так что скриптовая засада Лорис и вообще
-    /// ход ИИ на свежем запуске не доигрываются — проверке стрельбы нужен уровень без
-    /// сюжетной обвязки, а не пустая карта.
+    /// `-notriggers` — заменить кампанию пустой (`PolRuntime::from_sources(Vec::new())`): ни триггеров, ни квестов, ни вступительных сцен — уровень живёт без сюжета. НЕ флаг оригинала, оконный запуск его не читает: потребляет harness (`Host::boot` в [`kdr_harness`]), для которого «живой бой без катсцен» — легитимный стенд. Вступительная цепочка h_house держит очередь актов и кончается `level(china_town)`, поэтому скриптовая засада Лорис и вообще ход ИИ на свежем запуске не доигрываются; проверке стрельбы нужен уровень без сюжетной обвязки, а не пустая карта.
     pub no_triggers: bool,
 }
 
 impl LaunchOptions {
-    /// Parse from an iterator of argument strings (excluding argv[0]).
+    /// Разбирает итератор строк аргументов (без argv[0]).
     pub fn from_args<I: IntoIterator<Item = String>>(args: I) -> Self {
         let args: Vec<String> = args.into_iter().collect();
         let mut o = LaunchOptions::default();
@@ -224,16 +101,13 @@ impl LaunchOptions {
         o
     }
 
-    /// Convenience for `main`: parse the process args (skipping argv[0]).
+    /// Удобство для `main`: разбирает аргументы процесса (пропуская argv[0]).
     pub fn from_env() -> Self {
         Self::from_args(std::env::args().skip(1))
     }
 }
 
-/// `x,y,z,yawDeg,pitchDeg` → five finite numbers, or nothing.
-///
-/// All-or-nothing on purpose: a pose that is silently half-applied would defeat the flag's only
-/// job, which is that two runs framed the same way really are framed the same way.
+/// `x,y,z,yawDeg,pitchDeg` → пять конечных чисел или ничего. Всё или ничего намеренно: молча применённая наполовину поза свела бы на нет единственную задачу флага — два запуска, кадрированных одинаково, действительно кадрированы одинаково.
 fn parse_pose(spec: &str) -> Option<[f32; 5]> {
     let mut out = [0.0_f32; 5];
     let mut count = 0usize;
@@ -248,18 +122,13 @@ fn parse_pose(spec: &str) -> Option<[f32; 5]> {
     (count == 5).then_some(out)
 }
 
-/// `-entry N` → a crossing-point slot 1..=8, or nothing.
-///
-/// All-or-nothing like `parse_pose`: a slot number the shipped `.grid` format cannot express is
-/// not a nearby *different* slot, it is not a slot at all, so refusing it outright beats clamping
-/// or defaulting to a slot the caller never asked for.
+/// `-entry N` → слот точки перехода 1..=8 или ничего. Всё или ничего, как `parse_pose`: номер слота, которого шипнутый формат `.grid` выразить не может, — не соседний *другой* слот, а вообще не слот, и отказ лучше, чем зажим или умолчание на слот, о котором не просили.
 fn parse_entry(spec: &str) -> Option<u8> {
     let value: u8 = spec.trim().parse().ok()?;
     (1..=8).contains(&value).then_some(value)
 }
 
-/// `-phase N` → a campaign phase number, or nothing. No range check: unlike a crossing-point
-/// slot, nothing in the shipped data bounds how many phases a campaign can have.
+/// `-phase N` → номер фазы кампании или ничего. Диапазон не проверяется: в отличие от слота перехода, ничто в шипнутых данных не ограничивает число фаз кампании.
 fn parse_phase(spec: &str) -> Option<u32> {
     spec.trim().parse().ok()
 }
@@ -317,10 +186,10 @@ mod tests {
     fn possess_any_defaults_off_and_is_a_bare_presence_flag() {
         assert!(!parse(&[]).possess_any);
         assert!(parse(&["-possess-any"]).possess_any);
-        // `-sandbox` is off unless asked for, and asking for it does not disturb its neighbours.
+        // `-sandbox` выключен, пока не попросят, и просьба не задевает соседей.
         assert!(!parse(&["-level", "h_house"]).sandbox);
         assert!(parse(&["-sandbox"]).sandbox);
-        // ...and the same for `-autoturn`, including that the two are independent of each other.
+        // ...то же для `-autoturn`, и оба независимы друг от друга.
         assert!(!parse(&["-level", "h_house"]).autoturn);
         assert!(parse(&["-autoturn"]).autoturn);
         assert!(!parse(&["-autoturn"]).sandbox);
@@ -334,9 +203,7 @@ mod tests {
         assert!(parse(&["-level", "h_house", "-possess-any"]).possess_any);
     }
 
-    /// `-path-preview` is a bare presence flag like its neighbours, it is OFF unless asked for
-    /// (that default is what matches the original — see the field's own doc), and it neither
-    /// swallows the next argument nor disturbs the flags either side of it.
+    /// `-path-preview` — голый флаг присутствия, как соседи: ВЫКЛ, пока не попросят (что совпадает с оригиналом, см. поле), не глотает следующий аргумент и не задевает флаги по обе стороны.
     #[test]
     fn path_preview_defaults_off_and_is_a_bare_presence_flag() {
         assert!(!parse(&[]).path_preview);
@@ -371,8 +238,7 @@ mod tests {
         );
     }
 
-    /// A malformed pose must not silently become a *different* pose: the whole point of the flag is
-    /// that a frame is reproducible, so anything but five finite numbers is refused outright.
+    /// Битая поза не должна молча стать *другой* позой: смысл флага — воспроизводимый кадр, поэтому всё, кроме пяти конечных чисел, отвергается целиком.
     #[test]
     fn a_malformed_pose_is_refused_rather_than_partially_applied() {
         for spec in [
@@ -395,8 +261,7 @@ mod tests {
         assert_eq!(parse(&["-entry", "4"]).entry, Some(4));
     }
 
-    /// Out-of-range or non-numeric input must not become a different, nearby entry point: the
-    /// whole point of the flag is to name one exact crossing-point slot.
+    /// Выход за диапазон или нечисло не должны стать другой, соседней точкой входа: смысл флага — назвать один точный слот перехода.
     #[test]
     fn entry_rejects_anything_outside_the_slot_range() {
         for spec in [
@@ -443,9 +308,7 @@ mod tests {
         assert_eq!(o.phase, Some(5));
     }
 
-    /// `-scenario`/`-headless` — флаги headless-прогонщика: разбираются здесь, чтобы
-    /// harness мог переиспользовать [`LaunchOptions`] как есть, а оконный запуск их
-    /// молча пропускает (как и любой неизвестный флаг оригинала).
+    /// `-scenario`/`-headless` — флаги headless-прогонщика: разбираются здесь, чтобы harness переиспользовал [`LaunchOptions`] как есть, а оконный запуск их молча пропускает (как любой неизвестный флаг оригинала).
     #[test]
     fn scenario_and_headless_are_carried_for_the_harness() {
         assert_eq!(

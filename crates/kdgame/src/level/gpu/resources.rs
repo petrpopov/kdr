@@ -9,13 +9,11 @@ pub(super) struct Layouts {
 }
 
 impl Layouts {
-    /// `lightmapped` adds the atlas texture + sampler to the per-base-texture group, so the
-    /// multiply shader reaches both maps without a fourth bind group.
+    /// `lightmapped` добавляет атлас-текстуру и сэмплер в группу на базовую текстуру, чтобы шейдер умножения достигал обеих карт без четвёртой bind group.
     pub(super) fn new(device: &wgpu::Device, lightmapped: bool) -> Self {
         let camera = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("level camera layout"),
-            // Fragment-visible too: the `KDR_DEBUG_LIGHTMAP_ONLY` diagnostic
-            // ([`LightmapDebug`]) rides in this uniform and is read in the fragment stage.
+            // Виден и фрагментному: диагностика `KDR_DEBUG_LIGHTMAP_ONLY` ([`LightmapDebug`]) едет в этом uniform и читается во фрагментной стадии.
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         let mut texture_entries = vec![texture_entry(0), sampler_entry(1)];
@@ -27,7 +25,7 @@ impl Layouts {
             label: Some("level texture layout"),
             entries: &texture_entries,
         });
-        // The fragment shader now also reads `draw.alpha_ref`/`draw.lightmap_enable`.
+        // Фрагментный шейдер теперь читает ещё `draw.alpha_ref`/`draw.lightmap_enable`.
         let draw = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("level draw layout"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
@@ -78,27 +76,20 @@ pub(super) fn uniform_entry(
     }
 }
 
-/// The atlas view + sampler appended to every base-texture bind group when lightmaps are active.
+/// View атласа + сэмплер, добавляемые в каждую bind group базовой текстуры, когда лайтмапы активны.
 pub(super) struct LightmapBinding<'a> {
     pub(super) view: &'a wgpu::TextureView,
     pub(super) sampler: &'a wgpu::Sampler,
 }
 
-/// One additional mip level ready to upload: dimensions plus tightly-packed RGBA8 bytes,
-/// regardless of whether it came from a shipped DDS chain or this port's own generated one (M2.7
-/// item 2 -- [`mip_upload_levels`] is what makes the two sources look identical from here on).
+/// Один дополнительный mip-уровень, готовый к загрузке: размеры плюс плотно упакованные байты RGBA8, независимо от того, из поставочной цепочки DDS он или из собственной сгенерированной (после [`mip_upload_levels`] два источника отсюда неотличимы).
 pub(super) struct MipUploadLevel {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) rgba: Vec<u8>,
 }
 
-/// Resolves level 0's mip chain (M2.7 item 2): `nomipmap` uploads a single level; otherwise
-/// prefers `decoded`'s own shipped DDS mip levels over a generated chain where they exist ("prefer
-/// the shipped mips over generated ones where they exist" -- that is what the original loaded);
-/// only generates a chain by hand when there is nothing shipped to use instead. Returns the levels
-/// AFTER level 0 -- `decoded.rgba`/`width`/`height` remain level 0 itself, uploaded separately by
-/// the caller.
+/// Разрешает mip-цепочку уровня 0: `nomipmap` грузит один уровень; иначе предпочитает собственные поставочные mip-уровни DDS из `decoded` сгенерированной цепочке, где они есть (оригинал грузил именно их); вручную цепочку генерирует, только когда поставочных нет. Возвращает уровни ПОСЛЕ уровня 0 — `decoded.rgba`/`width`/`height` остаются самим уровнем 0, его вызывающий грузит отдельно.
 pub(super) fn mip_upload_levels(decoded: &DecodedTexture, no_mipmap: bool) -> Vec<MipUploadLevel> {
     if no_mipmap {
         return Vec::new();
@@ -117,15 +108,7 @@ pub(super) fn mip_upload_levels(decoded: &DecodedTexture, no_mipmap: bool) -> Ve
     crate::level::mipmap::generate_mip_chain(decoded.width, decoded.height, &decoded.rgba)
         .into_iter()
         .enumerate()
-        // The generated chain halves by rounding UP, because that is what the original's own
-        // generator does (`sub_4F5870` @ `0x4F5870`); wgpu, like every modern API, defines mip
-        // level N of a texture as `max(1, base >> N)` -- rounding DOWN -- and rejects a
-        // `write_texture` whose extent does not match. The two agree for every power-of-two
-        // texture (which is all the original's D3D7 hardware could sample anyway), and diverge
-        // from the first odd dimension onward for anything else. Rather than resample the
-        // original's levels into wgpu's sizes (which would upload data the original never
-        // produced), stop the chain at that first divergence: the base level is always uploaded,
-        // and a non-power-of-two texture simply gets a shorter chain here.
+        // Сгенерированная цепочка делит с округлением ВВЕРХ — так делает собственный генератор оригинала (`sub_4F5870` @ `0x4F5870`); wgpu, как любое современное API, определяет mip-уровень N как `max(1, base >> N)` — округление ВНИЗ — и отвергает `write_texture` с несовпадающим размером. Для любой текстуры со степенью двойки (только такие и могло сэмплировать D3D7-железо оригинала) они сходятся, а для остальных расходятся с первого нечётного размера. Пересэмплировать уровни оригинала под размеры wgpu значило бы грузить данные, которых оригинал не порождал, поэтому цепочка обрывается на первом расхождении: базовый уровень грузится всегда, а текстура не-степени двойки просто получает здесь более короткую цепочку.
         .take_while(|(index, mip)| {
             let shift = u32::try_from(*index + 1).unwrap_or(u32::BITS);
             let expected = |size: u32| size.checked_shr(shift).unwrap_or(0).max(1);
@@ -139,21 +122,9 @@ pub(super) fn mip_upload_levels(decoded: &DecodedTexture, no_mipmap: bool) -> Ve
         .collect()
 }
 
-/// Bounds a texture's total mip level count (1 base level + `extra_levels`) to what wgpu will
-/// actually accept for a `width`x`height` base level: `floor(log2(max(width, height))) + 1`, the
-/// point at which repeated halving reaches 1x1 and there is nothing smaller left to mip into
-/// (matches `wgpu::TextureDescriptor::mip_level_count`'s own validation).
+/// Ограничивает полное число mip-уровней текстуры (1 базовый + `extra_levels`) тем, что wgpu реально примет для базового уровня `width`×`height`: `floor(log2(max(width, height))) + 1` — точка, где повторное деление достигает 1×1 и мельче делить нечего (совпадает с собственной проверкой `wgpu::TextureDescriptor::mip_level_count`).
 ///
-/// Review finding: nothing bounded `1 + extra_levels.len()` against this before -- a malformed or
-/// hostile shipped DDS `dwMipMapCount` (e.g. `15` declared over a 512x512 base, whose valid chain
-/// is only 10 levels; `dds.rs` clamps the declared count to `[1, 32]`, not to what these
-/// dimensions actually support) could request more levels than wgpu allows. wgpu then returns
-/// `CreateTextureError::InvalidMipLevelCount` to its uncaptured-error handler, and since the
-/// production render path (`GameScene::render` -> `GpuLevel::create`) never pushes an error scope
-/// around texture creation, that **panics the process** on untrusted shipped data -- which this
-/// crate is documented not to do. Returns the bounded count and, when it had to truncate, a
-/// diagnostic describing what was requested vs used (this crate's "diagnostics rather than silent
-/// fallbacks/panics" convention).
+/// Раньше `1 + extra_levels.len()` ничем не ограничивалось: битый или враждебный `dwMipMapCount` поставочного DDS (например, `15` над базой 512×512, чья допустимая цепочка — только 10 уровней; `dds.rs` зажимает заявленное число в `[1, 32]`, а не по тому, что поддерживают эти размеры) мог запросить больше уровней, чем разрешает wgpu. Тогда wgpu отдаёт `CreateTextureError::InvalidMipLevelCount` обработчику неперехваченных ошибок, а поскольку боевой путь рендера (`GameScene::render` -> `GpuLevel::create`) не ставит error scope вокруг создания текстур, это **роняет процесс** на недоверенных поставочных данных — чего этот крейт делать не должен. Возвращает ограниченное число и, при усечении, диагностику «запрошено против использовано» (конвенция крейта: диагностики вместо молчаливых откатов и паник).
 pub(super) fn bounded_mip_level_count(
     width: u32,
     height: u32,
@@ -168,9 +139,7 @@ pub(super) fn bounded_mip_level_count(
         .ok_or(GpuError::ArithmeticOverflow {
             resource: "mip level count",
         })?;
-    // `max_dim.max(1)` keeps this well-defined for the (already-rejected-elsewhere) zero-dimension
-    // case rather than computing `leading_zeros()` of `0`, which would otherwise claim 32 valid
-    // levels for a texture that has none.
+    // `max_dim.max(1)` держит определённость для случая нулевого размера (его отвергают в другом месте), а не считает `leading_zeros()` от `0`, что иначе объявило бы 32 допустимых уровня у текстуры, у которой их нет.
     let max_dim = width.max(height).max(1);
     let max_allowed = u32::BITS - max_dim.leading_zeros();
     if requested > max_allowed {
@@ -206,8 +175,7 @@ pub(super) fn create_texture(
     if let Some(message) = truncation_diagnostic {
         eprintln!("kdr gpu texture {key:?}: {message}");
     }
-    // `mip_level_count` only ever DECREASES `1 + extra_levels.len()` above (never increases it),
-    // so `mip_level_count - 1` never exceeds `extra_levels.len()`.
+    // `mip_level_count` только УМЕНЬШАЕТ `1 + extra_levels.len()` выше (никогда не увеличивает), так что `mip_level_count - 1` не превышает `extra_levels.len()`.
     extra_levels.truncate((mip_level_count - 1) as usize);
     let bytes_per_row = rgba8_bytes_per_row(decoded.width)?;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -220,12 +188,7 @@ pub(super) fn create_texture(
         mip_level_count,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        // Gamma-encoded 8-bit bytes, kept raw all the way to the (also non-sRGB) intermediate
-        // render target -- the blending-space decision this milestone made: the original is a
-        // fixed-function device blending 8-bit gamma-encoded framebuffer bytes directly. Every
-        // additional mip level (M2.7 item 2) is uploaded the same way: raw gamma-encoded bytes,
-        // never linearized -- `super::mipmap`'s own doc comment explains why generated levels are
-        // averaged in gamma space, and a shipped DDS level is whatever the file already had.
+        // Гамма-кодированные 8-битные байты, сырыми до самой (тоже не-sRGB) промежуточной цели рендера — решение о пространстве смешивания: оригинал — устройство с фиксированным конвейером, смешивающее 8-битные гамма-кодированные байты кадра напрямую. Каждый дополнительный mip-уровень грузится так же: сырые гамма-кодированные байты, без линеаризации (почему сгенерированные уровни усредняются в гамма-пространстве — `super::mipmap`), а поставочный уровень DDS — то, что уже было в файле.
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
@@ -250,9 +213,7 @@ pub(super) fn create_texture(
         },
     );
     for (index, level) in extra_levels.iter().enumerate() {
-        // `index + 1` never approaches `u32::MAX` in practice (bounded by `mip_level_count`
-        // above, itself bounded by `MAX_MIP_LEVELS`/a generated chain's `log2` depth), but this
-        // keeps the crate's panic-free-on-data-paths posture instead of an unchecked cast.
+        // `index + 1` на практике не приближается к `u32::MAX` (ограничен `mip_level_count` выше, а тот — `MAX_MIP_LEVELS`/глубиной `log2` сгенерированной цепочки), но это держит установку крейта «без паник на путях данных» вместо непроверенного приведения.
         let mip_level = u32::try_from(index + 1).map_err(|_| GpuError::ArithmeticOverflow {
             resource: "mip level index",
         })?;
@@ -277,9 +238,7 @@ pub(super) fn create_texture(
             },
         );
     }
-    // The default view descriptor covers every uploaded mip level (`base_mip_level: 0`,
-    // `mip_level_count: None` = "all remaining"), so the trilinear samplers above can actually
-    // sample across them.
+    // Дескриптор view по умолчанию покрывает каждый загруженный mip-уровень (`base_mip_level: 0`, `mip_level_count: None` = «все оставшиеся»), поэтому трилинейные сэмплеры выше действительно могут сэмплировать по ним.
     let view = texture.create_view(&Default::default());
     let build_bind_group = |label: &str, base_sampler: &wgpu::Sampler| {
         let mut entries = vec![
@@ -317,8 +276,7 @@ pub(super) fn create_texture(
     })
 }
 
-/// Upload a decoded texture with no bind group of its own; the atlas is referenced by every
-/// base-texture bind group instead.
+/// Загружает декодированную текстуру без собственной bind group; атлас упомянут в каждой bind group базовой текстуры.
 pub(super) fn create_plain_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -337,7 +295,7 @@ pub(super) fn create_plain_texture(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        // Same blending-space decision as the base texture above: raw gamma-encoded bytes.
+        // То же решение о пространстве смешивания, что у базовой текстуры выше: сырые гамма-кодированные байты.
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
@@ -391,32 +349,19 @@ pub(super) fn create_draw(
             contents: bytemuck::bytes_of(&DrawUniform {
                 model: draw.model,
                 uv_scale: stage.uv_scale,
-                // Design doc §3: no alphaFunc, or an unmodeled spelling, disables the discard.
+                // Нет alphaFunc или неразобранное написание отключает отбрасывание.
                 alpha_ref: stage.alpha_test.unwrap_or(-1.0),
-                // Design doc §4: `nolightmap` feeds the neutral gamma-space value instead of
-                // adding a second pipeline permutation -- only meaningful for the folded pipeline;
-                // every other shader ignores this field. `draw.folds_lightmap` is true for exactly
-                // the single [`PreparedStage`] a legacy draw carries.
+                // `nolightmap` подаёт нейтральное гамма-значение вместо второй перестановки конвейера — осмысленно только для свёрнутого конвейера, остальные шейдеры поле игнорируют. `draw.folds_lightmap` истинно ровно для единственной [`PreparedStage`], которую несёт унаследованный draw.
                 lightmap_enable: if !draw.folds_lightmap || draw.state.lightmapped {
                     1.0
                 } else {
                     0.0
                 },
-                // The create-time value for BOTH of these is always the non-animated
-                // default -- `GpuLevel::render` recomputes and rewrites them every frame for a
-                // [`Floor::Sky`] draw or a stage with [`PreparedStage::has_per_frame_animation`]
-                // BEFORE the first real draw call of any given frame, so what is written here is
-                // never actually sampled for those stages; it only stays live, as-is, for the
-                // (overwhelmingly common) stages that are neither.
+                // Значение при создании у ОБОИХ — всегда неанимированное по умолчанию: `GpuLevel::render` пересчитывает и переписывает их каждый кадр для draw'а [`Floor::Sky`] или стадии с [`PreparedStage::has_per_frame_animation`] ДО первого настоящего draw-вызова любого кадра, так что записанное здесь для таких стадий никогда не сэмплируется; живым как есть оно остаётся лишь у (подавляющего большинства) стадий, которые ни то ни другое.
                 tex_transform: IDENTITY_MAT4,
                 color_multiplier: [1.0, 1.0, 1.0, 1.0],
             }),
-            // `COPY_DST` (unused before M2.5's `Floor::Sky` fix) lets `GpuLevel::render` rewrite
-            // this uniform every frame -- for a [`Floor::Sky`] draw's `model` field so its cube
-            // stays centered on the current camera position, and for any stage's
-            // `tex_transform`/`color_multiplier` if it carries dynamic `rgbGen`/`alphaGen`/`tcMod`
-            // state. Every other draw's uniform is written once, here, and never again, so this
-            // costs those draws nothing.
+            // `COPY_DST` позволяет `GpuLevel::render` переписывать этот uniform каждый кадр — поле `model` draw'а [`Floor::Sky`], чтобы куб оставался центрированным на текущей позиции камеры, и `tex_transform`/`color_multiplier` любой стадии с динамическим состоянием `rgbGen`/`alphaGen`/`tcMod`. Uniform любого другого draw пишется один раз здесь и больше не трогается, так что им это ничего не стоит.
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -429,10 +374,7 @@ pub(super) fn create_draw(
         });
         let texture = match stage.source {
             StageSource::Texture(index) => index,
-            // Design doc §3: an ordinary `$lightmap` stage of a general multipass draw has no
-            // named texture of its own -- its bind group only needs the atlas (bindings 2/3),
-            // present in every texture's bind group for a lightmapped level, so any valid texture
-            // index works. Reuse the draw's own primary texture rather than picking arbitrarily.
+            // Обычная стадия `$lightmap` общего многопроходного draw собственной именованной текстуры не имеет: её bind group нужен только атлас (привязки 2/3), он есть в bind group каждой текстуры лайтмапленного уровня, так что подходит любой допустимый индекс текстуры. Берётся собственная основная текстура draw'а, а не произвольная.
             StageSource::Lightmap => draw.texture,
         };
         stages.push(GpuStageDraw {
@@ -497,8 +439,7 @@ pub(super) fn create_depth(
     })
 }
 
-/// The level's own intermediate render target (design doc's blending-space decision): always
-/// [`LEVEL_COLOR_FORMAT`], resized alongside [`create_depth`].
+/// Собственная промежуточная цель рендера уровня: всегда [`LEVEL_COLOR_FORMAT`], меняет размер вместе с [`create_depth`].
 pub(super) fn create_color_target(
     device: &wgpu::Device,
     width: u32,

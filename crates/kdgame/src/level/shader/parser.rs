@@ -77,8 +77,7 @@ pub(super) fn tokenize(source: &[u8]) -> Result<Tokenized, ShaderError> {
                 column += 2;
                 loop {
                     if index == source.len() {
-                        // Deliberately report the opening delimiter: it is the
-                        // actionable location for a comment that never closes.
+                        // Намеренно сообщается открывающий разделитель: он — пригодное для действия место комментария, который так и не закрывается.
                         return Err(error(
                             comment_line,
                             comment_column,
@@ -460,10 +459,7 @@ impl Parser {
     }
 
     pub(super) fn is_recoverable_definition_header(&self, after_stage: bool) -> bool {
-        // Shipped data has one missing definition-closing brace. Recover only
-        // after a complete stage, at a new line's material-header-shaped word
-        // followed directly (allowing newlines) by `{`; all other EOF/braces
-        // remain fatal so malformed input is not silently accepted broadly.
+        // В поставочных данных одна пропущенная закрывающая скобка определения. Восстанавливаемся только после полной стадии, на слове формы заголовка материала с новой строки, за которым прямо (допуская переводы строк) идёт `{`; весь остальной EOF/скобки остаются фатальными, чтобы битый ввод не принимался молча широко.
         if !after_stage || !matches!(self.current_kind(), Some(TokenKind::Word(_))) {
             return false;
         }

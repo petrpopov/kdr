@@ -1,39 +1,14 @@
-//! `.SKIN` (`SKN2`) reader — kdgame's own binary skin format.
+//! Читатель `.SKIN` (`SKN2`) — собственного бинарного формата скина kdgame. Это формат `kdgame.exe`, а не `vis_mesh.dll`: движок грузит меши как `MASCEV04` `Storage::Repository` (`/meshes/<name>.masce`, не шипнуты вовсе), а `.SKIN` игра разбирает сама до передачи геометрии движку. Полный вывод, побайтовая валидация и дерево вызовов (`sub_43BFEA` → `sub_455D00` → `sub_4B2140`/`sub_4B1E80`/`sub_455950`) — `crates/vis_mesh/recon/SKN2-FORMAT.md`; модуль — прямая транскрипция закреплённой раскладки.
 //!
-//! This is `kdgame.exe`'s format, not `vis_mesh.dll`'s: the engine loads meshes as `MASCEV04`
-//! `Storage::Repository`s (`/meshes/<name>.masce`, not shipped at all), while `.SKIN` is what the
-//! game itself parses before handing geometry to the engine. Full derivation, byte-for-byte
-//! validation and the decompiled call tree (`sub_43BFEA` → `sub_455D00` → `sub_4B2140`/
-//! `sub_4B1E80`/`sub_455950`) live in `crates/vis_mesh/recon/SKN2-FORMAT.md`; this module is a
-//! direct transcription of the pinned layout, not a fresh reconstruction.
+//! # Чего в файле НЕТ
 //!
-//! # What the file is NOT
+//! `.SKIN` не несёт преобразований костей и иерархии родителей — только различные имена костей из bind-записей вершин (`SKN2-FORMAT.md`, «Bone / node set»). Скелет (преобразования + иерархия) — в парном `.SKEL`, читаемом соседним модулем (`crates/kdgame/src/model/skel.rs`); преобразований здесь не выдумывать.
 //!
-//! A `.SKIN` carries **no bone transforms and no parent hierarchy** — only the distinct bone names
-//! referenced by its per-vertex bind records (`SKN2-FORMAT.md`'s "Bone / node set"). The actual
-//! skeleton (transforms + hierarchy) lives in a companion `.SKEL` file, read by a sibling module
-//! (`crates/kdgame/src/model/skel.rs`). Don't invent transforms here.
+//! # Диспетчер по magic
 //!
-//! # Magic dispatch
+//! `sub_43BF40` различает три формата по первым пяти байтам ([ДИЗ 0x43BF40, копия `/tmp/kdgame_kdr102.exe`): закреплённый `SKN2\0`, старый бинарный `SKIN\0` (`strcmp(buf, "SKIN")` — тот же заголовок и тот же читатель кусков `sub_4B2140`, другая секция скининга, читаемая `sub_456190`/`sub_456070` и транскодируемая в SKN2-форму `sub_454B60`) и текстовый `"Skin "` со своим третьим загрузчиком (`sub_458FB0`/`sub_459C30`), который этот читатель не реализует. Документ формата, ограниченный 203 шипнутыми файлами `datavz/**/Skins/`, нашёл ровно один файл со старым magic (`Vehicles/chmo.SKIN`, байты `"Skin "`). Обход ВСЕГО корпуса из 614 `.SKIN` дал 72 файла с `"SKIN\0"` (без пробела) в `kdr_animations/**` — восемь из них `item_model` выпадающих предметов (money, case, moneycase, notebook, old_key, old_weapon, sapper_armor, reactor_small) и запасной `What_is`; поэтому читатель научили старой бинарной раскладке: куски разбираются тем же кодом, секция скининга по записям транскодируется в ту же форму [`Skinning`] ([ДАН] byte-follower проверил раскладку на всех 72 файлах до точного EOF и закрепил семантику записей — цель `(piece, vertex)`, веса вершины в сумме 1.0 — по всему корпусу). Текстовый `"Skin "` остаётся [`SkinErrorKind::UnrecognizedMagic`].
 //!
-//! `sub_43BF40` distinguishes three formats by the first five bytes ([ДИЗ 0x43BF40, copy
-//! `/tmp/kdgame_kdr102.exe`): the pinned `SKN2\0` layout, the older binary `SKIN\0` layout
-//! (`strcmp(buf, "SKIN")` — same header and the same per-piece reader `sub_4B2140`, a different
-//! skinning section, read by `sub_456190`/`sub_456070` and transcoded into the SKN2 runtime
-//! shape by `sub_454B60`), and a plain-text `"Skin "` format with its own third loader
-//! (`sub_458FB0`/`sub_459C30`) this reader does not implement. The format document, scoped to
-//! the 203 shipped files under `datavz/**/Skins/`, found exactly one shipped file using a legacy
-//! magic (`Vehicles/chmo.SKIN`, literal bytes `"Skin "`). Sweeping the **full** 614-file `.SKIN`
-//! corpus turns up 72 files stamped `"SKIN\0"` (no trailing space) under `kdr_animations/**` —
-//! eight of them are the `item_model` skins of droppable items (money, case, moneycase,
-//! notebook, old_key, old_weapon, sapper_armor, reactor_small) plus the `What_is` fallback, so
-//! KDR-102 taught this reader the legacy binary layout: the pieces parse with the same code and
-//! the record-based skinning section is transcoded into the same [`Skinning`] shape ([ДАН]
-//! byte-follower validated the layout against all 72 shipped files to exact EOF, and pinned the
-//! entry semantics — `(piece, vertex)` target, per-vertex weights summing to 1.0 — against the
-//! whole corpus). The text `"Skin "` magic stays [`SkinErrorKind::UnrecognizedMagic`].
-//!
-//! # Format layout (little-endian, from `SKN2-FORMAT.md`)
+//! # Раскладка формата (little-endian, `SKN2-FORMAT.md`)
 //!
 //! ```text
 //! magic "SKN2\0" (5B) | payloadSize:u32 | version:u32 (must be 0x8001) | pieceCount:u32
@@ -51,55 +26,43 @@
 //! -- EOF: cursor must equal the byte length exactly --
 //! ```
 //!
-//! Strings throughout are `u32` length + raw bytes, with **no NUL terminator** — unlike the
-//! archive readers elsewhere in this crate (`level/document.rs`), which read NUL-terminated
-//! C-strings. Don't cross the conventions.
+//! Строки везде — `u32` длина + сырые байты БЕЗ NUL, в отличие от читателей архивов этого крейта (`level/document.rs`), читающих C-строки с NUL: конвенции не смешивать.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 
-/// `sub_43BFEA`'s pinned tag: 4 letters + an explicit NUL (`fwrites 5 bytes`), not a NUL-terminated
-/// C-string read.
+/// Закреплённый тег `sub_43BFEA`: 4 буквы + явный NUL (`fwrites 5 bytes`), а не чтение C-строки с NUL.
 const SKN2_MAGIC: [u8; 5] = *b"SKN2\0";
-/// The legacy binary tag: `sub_43BF40`'s second `strcmp` compares the same 5-byte read against
-/// `"SKIN"` (the NUL byte making it a C string). Same header and per-piece layout as `SKN2`, a
-/// different skinning section — see [`Skin::parse`].
+/// Старый бинарный тег: второй `strcmp` `sub_43BF40` сравнивает те же 5 прочитанных байт с `"SKIN"` (NUL делает её C-строкой). Заголовок и кусок как у `SKN2`, другая секция скининга ([`Skin::parse`]).
 const LEGACY_MAGIC: [u8; 5] = *b"SKIN\0";
-/// The only version `sub_455D00` reads geometry for; every one of the 540 shipped `SKN2`-tagged
-/// files (across both `.SKIN` trees) carries exactly this value.
+/// Единственная версия, для которой `sub_455D00` читает геометрию; все 540 шипнутых `SKN2` (оба дерева `.SKIN`) несут именно её.
 const VERSION: u32 = 0x8001;
-/// Bytes per on-disk vertex: `position:f32[3]` + `normal:f32[3]` + `uv:f32[2]`.
+/// Байт на вершину на диске: `position:f32[3]` + `normal:f32[3]` + `uv:f32[2]`.
 const VERTEX_BYTES: usize = 32;
-/// Influence-count buckets: vertices skinned to 1..5 bones.
+/// Корзины числа влияний: вершины со скинингом на 1..5 костей.
 const INFLUENCE_BUCKETS: usize = 5;
-/// Bone name slots per per-vertex bind record.
+/// Слотов имён костей в bind-записи вершины.
 const BONE_SLOTS: usize = 5;
-/// One legacy skinning entry: 7 dwords — exporter-garbage `u32`, `offset:f32[3]`, `weight:f32`,
-/// then the `(piece, vertex)` target ([ДАН] measured on the whole shipped legacy corpus).
+/// Одна старая запись скининга: 7 dword — мусор экспортёра `u32`, `offset:f32[3]`, `weight:f32`, затем цель `(piece, vertex)` ([ДАН] замер по всему шипнутому старому корпусу).
 const LEGACY_ENTRY_BYTES: usize = 28;
-/// Where the entry's target piece sits inside one 28-byte entry.
+/// Где цель-кусок записи в 28-байтовой записи.
 const LEGACY_ENTRY_PIECE_OFFSET: usize = 20;
-/// Where the entry's target vertex sits inside one 28-byte entry.
+/// Где цель-вершина записи в 28-байтовой записи.
 const LEGACY_ENTRY_VERTEX_OFFSET: usize = 24;
 
-/// Corpus maximum is 18 pieces (`bik14.SKIN` alone has 1); wide headroom for modded content without
-/// letting a corrupt count drive an unbounded reservation before anything is validated.
+/// Максимум корпуса — 18 кусков (`bik14.SKIN` один имеет 1); большой запас для модов, но битый счётчик не вызывает неограниченного резервирования до всякой валидации.
 const MAX_PIECES: usize = 4_096;
-/// Corpus maximum is 14 779 vertices in one piece.
+/// Максимум корпуса — 14 779 вершин в куске.
 const MAX_VERTICES_PER_PIECE: usize = 1_000_000;
-/// Corpus maximum is 55 575 indices in one piece (a multiple of 3, checked separately).
+/// Максимум корпуса — 55 575 индексов в куске (кратно 3, проверяется отдельно).
 const MAX_INDICES_PER_PIECE: usize = 3_000_000;
-/// Corpus maximum name (piece material name or bone slot name) is 31 bytes.
+/// Максимум корпуса для имени (куска-материала или кости) — 31 байт.
 const MAX_NAME_BYTES: usize = 4 * 1024;
-/// `bindCount` equals the total vertex count across every piece; corpus maximum is 15 761.
+/// `bindCount` равен общему числу вершин по всем кускам; максимум корпуса 15 761.
 const MAX_BIND_COUNT: usize = 1_000_000;
 
-/// One on-disk vertex: renderer-neutral position/normal/uv, exactly as stored.
-///
-/// The engine renormalizes `normal` at load time (`fsqrt`); this reader stores it raw, matching
-/// [`crate::model`]'s convention of keeping readers a faithful transcription rather than a partial
-/// engine reimplementation.
+/// Одна вершина на диске: нейтральные к рендеру position/normal/uv как хранятся. Движок перенормирует `normal` при загрузке (`fsqrt`), читатель хранит как есть — по конвенции [`crate::model`]: читатель — верная транскрипция, а не частичная реализация движка.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SkinVertex {
     pub position: [f32; 3],
@@ -107,59 +70,47 @@ pub struct SkinVertex {
     pub uv: [f32; 2],
 }
 
-/// One piece: `sub_4B1E80`'s per-piece geometry. The piece's `name` doubles as its material name —
-/// `SKN2` carries no separate material list (see the module doc's "what the file does not contain").
+/// Кусок: геометрия `sub_4B1E80`. Имя куска — и имя материала: `SKN2` отдельного списка материалов не несёт (модуль, «Чего в файле НЕТ»).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkinPiece {
     pub name: String,
-    /// Empty on some shipped pieces (`Vehicles/drone.SKIN`) — valid data, not an error; see the
-    /// module doc.
+    /// Пусто у некоторых шипнутых кусков (`Vehicles/drone.SKIN`) — допустимые данные, не ошибка.
     pub vertices: Vec<SkinVertex>,
-    /// Triangle list; `len() % 3 == 0` and every index is `< vertices.len()`, both enforced while
-    /// reading.
+    /// Список треугольников; `len() % 3 == 0` и каждый индекс `< vertices.len()` — оба проверяются при чтении.
     pub indices: Vec<u16>,
 }
 
-/// One `bucketCounts[k]` vertex's raw skin-weight entry: `5 * (k + 1)` floats, 5 per bone influence.
-///
-/// `SKN2-FORMAT.md` documents the block's existence and per-entry width but not what the 5 floats
-/// *within* one influence individually mean ("not needed to parse" only covers `blockB`/`aux`, but
-/// nothing pins the weight floats' sub-structure either) — so they are kept as an undifferentiated
-/// group rather than guessed apart into named fields.
+/// Сырая запись весов вершины корзины `bucketCounts[k]`: `5 * (k + 1)` float, по 5 на влияние кости. `SKN2-FORMAT.md` документирует существование блока и ширину записи, но не смысл 5 float ВНУТРИ одного влияния («не нужно для разбора» относится лишь к `blockB`/`aux`; подструктура весов тоже нигде не закреплена) — поэтому группа хранится недифференцированной, а не разгадана по полям.
 pub type SkinWeightEntry = Vec<f32>;
 
-/// One `bindCount` per-vertex bind record: which bones (by name) a vertex is skinned to.
-///
-/// **Carries no weight itself** — the weight lives in the separate bucket the vertex's influence
-/// count places it in (`Skinning::weight_blocks`); this record is purely the name lookup.
+/// Bind-запись вершины: на какие кости (по имени) она заскинена. САМА веса не несёт: вес лежит в отдельной корзине, куда число влияний вершины её помещает (`Skinning::weight_blocks`); запись — чистый поиск по имени.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoneBind {
-    /// Up to 5 bone name slots; an empty string marks an unused slot (fewer than 5 influences).
+    /// До 5 слотов имён костей; пустая строка — неиспользуемый слот (влияний меньше 5).
     pub bone_slots: [String; BONE_SLOTS],
     pub pad0: u32,
     pub pad1: u32,
 }
 
-/// The skinning section (`sub_455950`), once per file, after every piece.
+/// Секция скининга (`sub_455950`), один раз на файл, после всех кусков.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skinning {
-    /// `bucket_counts[k]` = number of vertices skinned to `k + 1` bones. `Σ == bind_count`.
+    /// `bucket_counts[k]` — число вершин на `k + 1` костей; `Σ == bind_count`.
     pub bucket_counts: [u32; INFLUENCE_BUCKETS],
-    /// Auxiliary offset/stride table `sub_455950` rebuilds at runtime; kept verbatim, uninterpreted
-    /// (per the format document, "not needed to parse").
+    /// Вспомогательная таблица смещений/шагов, которую `sub_455950` пересобирает в рантайме; хранится как есть, без истолкования (формат: «не нужно для разбора»).
     pub block_b: [u32; INFLUENCE_BUCKETS],
-    /// `sub_455950`'s local `v50`; kept verbatim, uninterpreted.
+    /// Локальная `v50` из `sub_455950`; как есть, без истолкования.
     pub aux: u32,
-    /// `weight_blocks[k]` holds `bucket_counts[k]` entries, one per vertex in that influence bucket.
+    /// `weight_blocks[k]` — `bucket_counts[k]` записей, по одной на вершину корзины.
     pub weight_blocks: [Vec<SkinWeightEntry>; INFLUENCE_BUCKETS],
-    /// One record per vertex across the whole file (`bind_count` of them, `Σ bucket_counts` too).
+    /// По записи на вершину всего файла (`bind_count`, она же `Σ bucket_counts`).
     pub binds: Vec<BoneBind>,
 }
 
-/// A fully parsed `.SKIN` file.
+/// Целиком разобранный `.SKIN`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skin {
-    /// `fileSize - 9`, read from the file and checked against the real remaining length.
+    /// `fileSize - 9` из файла, сверяется с настоящей оставшейся длиной.
     pub payload_size: u32,
     pub version: u32,
     pub pieces: Vec<SkinPiece>,
@@ -167,20 +118,9 @@ pub struct Skin {
 }
 
 impl Skin {
-    /// Parses one complete `.SKIN` byte buffer. `name` is a caller-supplied label (a path or file
-    /// stem) carried into every error for context, matching [`crate::logic::grid::Grid::parse`]'s
-    /// convention.
-    ///
-    /// Both shipped binary formats are read: the pinned `SKN2\0` layout and the older binary
-    /// `SKIN\0` layout, whose pieces parse identically and whose record-based skinning section is
-    /// transcoded into the same [`Skinning`] shape (see the module doc's "Magic
-    /// dispatch"). The plain-text `"Skin "` format has its own third loader in the original
-    /// ([ДИЗ 0x43BF40]'s `sub_458FB0`/`sub_459C30` branch) and stays
-    /// [`SkinErrorKind::UnrecognizedMagic`].
+    /// Разбирает один целый буфер `.SKIN`; `name` — подпись вызывающего (путь или stem) в каждой ошибке ради контекста (как [`crate::logic::grid::Grid::parse`]). Читаются оба шипнутых бинарных формата: закреплённый `SKN2\0` и старый `SKIN\0`, куски которого разбираются так же, а секция по записям транскодируется в [`Skinning`] («Диспетчер по magic»). Текстовый `"Skin "` — третий загрузчик оригинала ([ДИЗ 0x43BF40], ветка `sub_458FB0`/`sub_459C30`) — остаётся [`SkinErrorKind::UnrecognizedMagic`].
     pub fn parse(name: &str, bytes: &[u8]) -> Result<Self, SkinError> {
-        // Fewer than the magic's own 5 bytes is a truncation, whichever format follows — the
-        // SKN2 reader always rejected it through `Cursor::take` and both corpus gates rely on
-        // that outcome for sub-magic-length cuts.
+        // Короче собственных 5 байт magic — усечение при любом формате: читатель SKN2 всегда отвергал его через `Cursor::take`, на этом исходе держатся оба корпусных гейта для обрезаний короче magic.
         if bytes.len() < SKN2_MAGIC.len() {
             return Err(Parser {
                 cursor: Cursor::new(name, bytes),
@@ -211,15 +151,13 @@ impl Skin {
         }
     }
 
-    /// Sum of every piece's vertex count — what `skinning`'s `bind_count` (and the sum of its
-    /// bucket counts) must equal, checked while parsing.
+    /// Сумма вершин всех кусков — чему обязаны равняться `bind_count` скининга и сумма счётчиков корзин, проверяется при разборе.
     #[must_use]
     pub fn vertex_count(&self) -> usize {
         self.pieces.iter().map(|piece| piece.vertices.len()).sum()
     }
 
-    /// Distinct non-empty bone names referenced by any bind record — the "node set" this format
-    /// carries. **No transform and no parent is known from a `.SKIN` alone**; see the module doc.
+    /// Различные непустые имена костей из bind-записей — «набор узлов» формата. Преобразований и родителей по одному `.SKIN` НЕ известно (модуль).
     #[must_use]
     pub fn bone_names(&self) -> BTreeSet<&str> {
         self.skinning
@@ -232,7 +170,7 @@ impl Skin {
     }
 }
 
-/// A contextual `.SKIN` reader failure.
+/// Ошибка контекстного читателя `.SKIN`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkinError {
     pub name: String,
@@ -242,49 +180,38 @@ pub struct SkinError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SkinErrorKind {
-    /// Fewer bytes remain than the named field needs.
+    /// Осталось меньше байт, чем нужно названному полю.
     Truncated {
         field: &'static str,
         needed: usize,
         remaining: usize,
     },
-    /// The first 5 bytes are neither the pinned `SKN2\0` tag nor the legacy binary `SKIN\0` tag
-    /// this reader reads. The remaining shipped format — the plain-text `"Skin "`
-    /// variant, 2 files — has its own third loader in the original ([ДИЗ 0x43BF40]) and stays a
-    /// distinguishable `Err` rather than a guess.
+    /// Первые 5 байт — не закреплённый `SKN2\0` и не старый бинарный `SKIN\0`. Оставшийся шипнутый формат — текстовый `"Skin "`, 2 файла — имеет в оригинале третий загрузчик ([ДИЗ 0x43BF40]) и остаётся различимой `Err`, а не догадкой.
     UnrecognizedMagic { got: [u8; 5] },
-    /// `sub_455D00` only reads geometry when `version == 0x8001`; every shipped `SKN2`-tagged file
-    /// carries that value, so any other is treated as unsupported rather than silently read as
-    /// empty.
+    /// `sub_455D00` читает геометрию только при `version == 0x8001`; все шипнутые `SKN2` несут его, любое иное — неподдерживаемое, а не молча пустое.
     UnsupportedVersion { got: u32 },
-    /// `payloadSize` (declared at offset `0x05`) must equal `fileSize - 9`.
+    /// `payloadSize` (по смещению `0x05`) обязан равняться `fileSize - 9`.
     PayloadSizeMismatch { expected: usize, got: u32 },
-    /// A piece's `indexCount` is not a multiple of 3 (not a triangle list).
+    /// `indexCount` куска не кратен 3 (не список треугольников).
     IndexCountNotAMultipleOfThree { piece: usize, got: u32 },
-    /// A piece's index addresses a vertex that piece does not have.
+    /// Индекс куска адресует вершину, которой у куска нет.
     IndexOutOfRange {
         piece: usize,
         index: u16,
         vertex_count: u32,
     },
-    /// A legacy skinning entry targets a `(piece, vertex)` that does not exist. The original
-    /// throws `std::out_of_range` at the same spot ([ДИЗ 0x452450]'s
-    /// `__stl_throw_out_of_range("vector")`); a corrupt file is refused, not approximated.
+    /// Старая запись скининга целит в несуществующий `(piece, vertex)`. Оригинал бросает `std::out_of_range` там же ([ДИЗ 0x452450], `__stl_throw_out_of_range("vector")`); битый файл отвергается, а не приближается.
     InfluenceTargetOutOfRange {
         piece: u32,
         vertex: u32,
         piece_count: usize,
         vertex_count: u32,
     },
-    /// `bindCount` must equal `Σ bucketCounts` (and, transitively, the total vertex count); see
-    /// [`Skin::vertex_count`].
+    /// `bindCount` обязан равняться `Σ bucketCounts` (и транзитивно общему числу вершин, [`Skin::vertex_count`]).
     BindCountMismatch { bucket_sum: u32, got: u32 },
-    /// Bytes remain after every documented field has been read — the strongest evidence the format
-    /// is understood exactly, not approximately: the corpus gate requires this to be zero everywhere
-    /// a file is accepted at all.
+    /// Остались байты после всех документированных полей — сильнейшее свидетельство, что формат понят точно, а не приблизительно: корпусный гейт требует нуля везде, где файл принят.
     TrailingBytes { remaining: usize },
-    /// A declared count exceeds this reader's sanity ceiling, refused before it drives an
-    /// allocation. See the `MAX_*` constants for the corpus measurements each is sized against.
+    /// Объявленный счётчик превышает разумный потолок читателя; отвергается до выделения памяти (размеры потолков — `MAX_*` по замерам корпуса).
     ResourceLimit {
         resource: &'static str,
         limit: usize,
@@ -410,8 +337,7 @@ impl<'a> Cursor<'a> {
         Ok(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     }
 
-    /// `u32` length + raw bytes, no NUL — the string convention this format uses throughout
-    /// (distinct from the archive readers' NUL-terminated C-strings).
+    /// `u32` длина + сырые байты, без NUL — строковая конвенция формата (в отличие от C-строк с NUL читателей архивов).
     fn read_string(&mut self, field: &'static str) -> Result<String, SkinError> {
         let start = self.pos;
         let len = self.read_u32(field)? as usize;
@@ -425,8 +351,7 @@ impl<'a> Cursor<'a> {
             ));
         }
         let bytes = self.take(field, len)?;
-        // Shipped names are ASCII (material names, Biped bone identifiers); lossy UTF-8 keeps a
-        // modded non-ASCII name readable instead of failing the whole file over it.
+        // Шипнутые имена — ASCII (имена материалов, идентификаторы костей Biped); lossy UTF-8 оставляет читаемым не-ASCII имя мода вместо отказа всего файла.
         Ok(String::from_utf8_lossy(bytes).into_owned())
     }
 }
@@ -435,9 +360,7 @@ struct Parser<'a> {
     cursor: Cursor<'a>,
 }
 
-/// One legacy 28-byte skinning entry, decoded: the bone comes from the entry's record, the
-/// target `(piece, vertex)` and the weight from the entry itself. The first dword (exporter
-/// heap-pointer garbage, never read by the original loader) is dropped at decode time.
+/// Одна старая 28-байтовая запись скининга после разбора: кость — из записи-хозяина, цель `(piece, vertex)` и вес — из самой записи; первый dword (мусор указателя кучи экспортёра, оригинал его не читает) отбрасывается при разборе.
 struct LegacyInfluence {
     bone: String,
     offset: [f32; 3],
@@ -445,8 +368,7 @@ struct LegacyInfluence {
 }
 
 impl Parser<'_> {
-    /// The SKN2 path: magic already dispatched, parse the pinned layout ([`Skin::parse`]'s
-    /// documented behavior, unchanged).
+    /// Путь SKN2: magic уже разобран, читается закреплённая раскладка ([`Skin::parse`], поведение без изменений).
     fn parse_skn2(mut self) -> Result<Skin, SkinError> {
         self.cursor.take("magic", 5)?;
         let (payload_size, version) = self.parse_header()?;
@@ -455,10 +377,7 @@ impl Parser<'_> {
         self.finish(payload_size, version, pieces, skinning)
     }
 
-    /// The legacy binary path: same header and per-piece layout — the original reads
-    /// the pieces through the SAME `sub_4B2140` call in both branches ([ДИЗ 0x456280]) — then
-    /// the record-based skinning section, transcoded into the SKN2 runtime shape the way the
-    /// original's own transcode ([ПСК 0x454B60] + [ДИЗ 0x452450..0x452CD0]) builds it.
+    /// Путь старого бинарного: заголовок и раскладка кусков те же — оригинал читает куски ТЕМ ЖЕ вызовом `sub_4B2140` в обеих ветках ([ДИЗ 0x456280]), затем секция скининга по записям транскодируется в SKN2-форму, как собственный транскод оригинала ([ПСК 0x454B60] + [ДИЗ 0x452450..0x452CD0]).
     fn parse_legacy(mut self) -> Result<Skin, SkinError> {
         self.cursor.take("magic", 5)?;
         let (payload_size, version) = self.parse_header()?;
@@ -467,8 +386,7 @@ impl Parser<'_> {
         self.finish(payload_size, version, pieces, skinning)
     }
 
-    /// The two fields both formats share after the magic: `payloadSize` (validated against the
-    /// real remaining length) and the version both readers gate geometry on.
+    /// Два поля, общие для форматов после magic: `payloadSize` (сверяется с реальной оставшейся длиной) и версия, по которой оба читателя гейтят геометрию.
     fn parse_header(&mut self) -> Result<(u32, u32), SkinError> {
         let payload_size_offset = self.cursor.pos;
         let payload_size = self.cursor.read_u32("payloadSize")?;
@@ -494,7 +412,7 @@ impl Parser<'_> {
         Ok((payload_size, version))
     }
 
-    /// Both formats' piece section: `sub_4B2140`'s loop, byte-identical on disk.
+    /// Секция кусков обоих форматов: цикл `sub_4B2140`, на диске байт-в-байт одинаков.
     fn parse_pieces(&mut self) -> Result<Vec<SkinPiece>, SkinError> {
         let piece_count = self.read_bounded_count("pieceCount", MAX_PIECES)?;
         let mut pieces = Vec::with_capacity(piece_count);
@@ -504,7 +422,7 @@ impl Parser<'_> {
         Ok(pieces)
     }
 
-    /// The shared tail: EOF exactness, then the assembled [`Skin`].
+    /// Общий хвост: точность EOF, затем собранный [`Skin`].
     fn finish(
         self,
         payload_size: u32,
@@ -529,27 +447,12 @@ impl Parser<'_> {
         })
     }
 
-    /// The legacy skinning section (`sub_456190`/`sub_456070`): `u32 recordCount`, then records
-    /// of one bone name plus raw 28-byte entries. Each entry carries its own `(piece, vertex)`
-    /// target ([ДАН]: per-vertex weights sum to 1.0 across the whole shipped legacy corpus), so
-    /// the transcoded [`Skinning`] groups entries per vertex into one bind with as many slots as
-    /// the vertex has influences, in file order — mirroring the original's bucket builders
-    /// ([ПСК 0x454B60], [ДИЗ 0x452450..0x452CD0]).
+    /// Старая секция скининга (`sub_456190`/`sub_456070`): `u32 recordCount`, затем записи из имени кости и сырых 28-байтовых записей. Каждая запись несёт СВОЮ цель `(piece, vertex)` ([ДАН]: веса вершины в сумме 1.0 по всему шипнутому старому корпусу), поэтому транскодированный [`Skinning`] группирует записи по вершине в один bind с числом слотов, равным числу влияний вершины, в порядке файла — как построители корзин оригинала ([ПСК 0x454B60], [ДИЗ 0x452450..0x452CD0]).
     ///
-    /// Two measured corpus facts are pinned as behavior, not error: a vertex with MORE than five
-    /// influences gets no bind at all (the original has bucket builders only for k = 1..5, so it
-    /// leaves exactly such vertices unbound and renders them at the origin — one shipped vertex
-    /// in `businesswoman.SKIN` is the corpus's only instance), and `blockB` comes out as the
-    /// per-bucket offset table (exclusive prefix sums of the bucket counts) the transcode writes
-    /// next to the bucket counts; `aux` has no legacy source and stays zero. Both fields stay
-    /// uninterpreted by everything downstream. The 28-byte entries' first dword is exporter
-    /// garbage (heap pointers in the shipped files) the original never reads; it is dropped.
+    /// Два замеренных факта корпуса закреплены как поведение, не ошибка: вершина с БОЛЕЕ чем пятью влияниями не получает bind вовсе (у оригинала построители корзин только для k = 1..5, такие вершины остаются непривязанными и рисуются в origin — единственная в корпусе одна вершина `businesswoman.SKIN`); `blockB` выходит таблицей смещений корзин (исключающие префиксные суммы счётчиков), которую транскод пишет рядом со счётчиками; `aux` источника в старом формате не имеет и остаётся нулём; оба поля дальше не истолковываются. Первый dword 28-байтовой записи — мусор экспортёра (указатели кучи в шипнутых файлах), оригинал его не читает, он отбрасывается.
     fn parse_legacy_skinning(&mut self, pieces: &[SkinPiece]) -> Result<Skinning, SkinError> {
         let record_count = self.read_bounded_count("legacy.recordCount", MAX_BIND_COUNT)?;
-        // BTreeMap so the transcoded binds come out in a deterministic ascending (piece, vertex)
-        // order. The original's bind order differs (bucket-major, file order within a bucket);
-        // rendering accumulates each vertex independently, so the order carries no behavior
-        // ([ВЫВ] — `SkinMesh::build` maps each bind to its own vertex).
+        // BTreeMap: транскодированные bind выходят детерминированно по возрастанию (piece, vertex). Порядок оригинала иной (по корзинам, внутри — порядок файла); рендер копит каждую вершину независимо, порядок поведения не несёт ([ВЫВ]: `SkinMesh::build` отображает каждый bind на свою вершину).
         let mut grouped: BTreeMap<(u32, u32), Vec<LegacyInfluence>> = BTreeMap::new();
         for _ in 0..record_count {
             let bone = self.cursor.read_string("legacy.bone")?;
@@ -565,8 +468,7 @@ impl Parser<'_> {
                 let piece = read_u32(LEGACY_ENTRY_PIECE_OFFSET);
                 let vertex = read_u32(LEGACY_ENTRY_VERTEX_OFFSET);
                 let vertex_count = pieces.get(piece as usize).map_or(
-                    // A target naming a piece that does not exist has no vertex count to report;
-                    // surface the piece index itself through the same error.
+                    // Цель-кусок, которого нет, не имеет числа вершин для отчёта; через ту же ошибку выводится сам индекс куска.
                     0,
                     |piece| piece.vertices.len(),
                 );
@@ -597,9 +499,7 @@ impl Parser<'_> {
         let mut binds = Vec::new();
         for ((piece, vertex), influences) in grouped {
             let influence_count = influences.len();
-            // `SkinMesh::build` reads the bone slots as a prefix: k filled slots select the k-
-            // influence weight bucket. The original's transcode has builders for k = 1..5 only
-            // and leaves vertices beyond that unbound — reproduced here by skipping them.
+            // `SkinMesh::build` читает слоты костей префиксом: k заполненных слотов выбирают корзину весов k-влияний. У транскода оригинала построители только для k = 1..5, вершины сверх остаются непривязанными — воспроизведено пропуском.
             if influence_count == 0 || influence_count > INFLUENCE_BUCKETS {
                 continue;
             }
@@ -613,9 +513,7 @@ impl Parser<'_> {
                     influence.offset[1],
                     influence.offset[2],
                     influence.weight,
-                    // The fifth float: the original's builder writes an explicit zero here
-                    // ([ДИЗ 0x452450] `*(a5 + 4*v20 + 16) = 0`), bit-exact zero on the whole
-                    // shipped SKN2 corpus too.
+                    // Пятый float: построитель оригинала пишет явный ноль ([ДИЗ 0x452450] `*(a5 + 4*v20 + 16) = 0`), и на всём шипнутом корпусе SKN2 он тоже побитово ноль.
                     0.0,
                 ]);
             }
@@ -627,8 +525,7 @@ impl Parser<'_> {
             });
         }
 
-        // `blockB` as the transcode builds it: running offsets ahead of each bucket
-        // ([ПСК 0x454B60] writes the cumulative sums following the bucket counts).
+        // `blockB`, как строит транскод: бегущие смещения перед каждой корзиной ([ПСК 0x454B60] пишет кумулятивные суммы вслед за счётчиками корзин).
         let mut block_b = [0u32; INFLUENCE_BUCKETS];
         let mut running_total = 0u32;
         for (slot, count) in block_b.iter_mut().zip(bucket_counts) {
@@ -639,14 +536,14 @@ impl Parser<'_> {
         Ok(Skinning {
             bucket_counts,
             block_b,
-            // No legacy field feeds `aux`; nothing downstream reads it.
+            // В `aux` не идёт ни одно поле старого формата; дальше его никто не читает.
             aux: 0,
             weight_blocks,
             binds,
         })
     }
 
-    /// Reads a `u32` count and rejects it (before it drives any allocation) if it exceeds `limit`.
+    /// Читает `u32`-счётчик и отвергает его (до любого выделения памяти), если он выше `limit`.
     fn read_bounded_count(
         &mut self,
         field: &'static str,
@@ -729,7 +626,7 @@ impl Parser<'_> {
         }
         let aux = self.cursor.read_u32("skinning.aux")?;
 
-        // Default::default() on an array of Vecs needs a manual build (Vec is not Copy).
+        // `Default::default()` для массива `Vec` нужен ручной сборкой (`Vec` не `Copy`).
         let mut weight_blocks: [Vec<SkinWeightEntry>; INFLUENCE_BUCKETS] = Default::default();
         for (influence_index, block) in weight_blocks.iter_mut().enumerate() {
             let count = bucket_counts[influence_index] as usize;
@@ -754,12 +651,7 @@ impl Parser<'_> {
             *block = entries;
         }
 
-        // `SKN2-FORMAT.md` pins TWO equalities that the corpus measurement (all 540 shipped `SKN2`
-        // files, including the 241 with more than one piece) found always hold together:
-        // `bindCount == Σ bucketCounts` and both `== ` the total vertex count summed across every
-        // piece. Checked as one condition rather than two separate ones: on real data the two
-        // right-hand sides are themselves always equal, so testing them one at a time would let a
-        // broken check on either side hide behind the other still catching the same bad input.
+        // `SKN2-FORMAT.md` закрепляет ДВА равенства, которые замер корпуса (все 540 шипнутых `SKN2`, включая 241 с более чем одним куском) нашёл выполняющимися вместе: `bindCount == Σ bucketCounts` и оба `==` общему числу вершин по всем кускам. Проверка — одним условием: на реальных данных правые части сами всегда равны, и раздельные проверки позволили бы сломанной проверке одной стороны скрыться за другой, ловящей тот же плохой вход.
         let bind_count_offset = self.cursor.pos;
         let bind_count = self.read_bounded_count("skinning.bindCount", MAX_BIND_COUNT)?;
         let bucket_sum: u32 = bucket_counts.iter().sum();

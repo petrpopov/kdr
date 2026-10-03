@@ -3,25 +3,13 @@
 use super::*;
 
 impl OptionsScreenView {
-    /// Move the mouse, with `down` telling whether the left button is HELD right now.
+    /// Двигает мышь; `down` говорит, ДЕРЖИТСЯ ли левая кнопка прямо сейчас.
     ///
-    /// ⛔ `down` is not a convenience: it is the difference between a button that clicks and one
-    /// that cannot. `Hotspot::on_mouse` recomputes the whole state from `(inside, down)`, so a move
-    /// reported as "button up" drops a pressed button back to `Hover` and the following release
-    /// fires nothing. A real mouse always jitters a pixel or two between press and release, so a
-    /// hard-coded `false` here made EVERY button in this dialog dead in the live game while every
-    /// test — which presses and releases without moving — stayed green.
+    /// `down` — не удобство, а разница между кнопкой, которая кликает, и той, что не может. `Hotspot::on_mouse` пересчитывает всё состояние из `(inside, down)`, так что движение, сообщённое как «кнопка отпущена», роняет нажатую кнопку обратно в `Hover`, и следующее отпускание ничего не запускает. Настоящая мышь всегда дрожит на пиксель-два между нажатием и отпусканием, поэтому зашитое `false` убило бы КАЖДУЮ кнопку диалога в живой игре, пока все тесты — нажимающие и отпускающие без движения — оставались зелёными.
     ///
-    /// An intermediate drag position goes through [`Self::set_value`], exactly like the press and
-    /// the release — the original's setter is called on EVERY widget event, and for the five ⚡
-    /// records that setter also hands the value to the engine, which is why a player dragging the
-    /// gamma slider there watches the screen brighten continuously rather than in one step when the
-    /// button comes up.
+    /// Промежуточная позиция перетаскивания идёт через [`Self::set_value`], как нажатие и отпускание: сеттер оригинала зовётся на КАЖДОЕ событие виджета, и для пяти записей ⚡ он заодно отдаёт значение движку — поэтому игрок, тянущий ползунок гаммы, видит, как экран светлеет непрерывно, а не одним шагом при отпускании кнопки.
     ///
-    /// ⛔ This is why the method takes a registry at all. It used to move the DRAWN knob only, and
-    /// the omission was documented here as unobservable — true only for as long as the port had no
-    /// engine half to poke. It has one now (`logic::options::poke_engine`), so staging on the press
-    /// and the release alone would show up on screen as gamma that jumps when the mouse is released.
+    /// Поэтому метод вообще берёт реестр. Раньше он двигал только РИСУЕМУЮ рукоять, и это было записано как ненаблюдаемое — верно лишь пока у порта не было движковой половины, которую нужно дёргать. Теперь она есть (`logic::options::poke_engine`), и подача только на нажатии и отпускании выглядела бы на экране гаммой, прыгающей при отпускании мыши.
     pub fn on_mouse_move(
         &mut self,
         x: i32,
@@ -43,7 +31,7 @@ impl OptionsScreenView {
             let previous = self.buttons[index].hotspot.state;
             let inside = self.buttons[index].hotspot.rect.contains(x, y);
             redraw |= self.buttons[index].hotspot.on_mouse(x, y, down).redraw;
-            // W2 ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (маппинг — у `scenes`).
+            // ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (отображение — у `scenes`).
             for name in widget_mouse_sounds(&self.buttons[index].sounds, previous, inside, down) {
                 self.widget_sounds.play(name);
             }
@@ -55,37 +43,29 @@ impl OptionsScreenView {
         }
     }
 
-    /// The window lost focus while the button was held: end any drag and let every button leave its
-    /// pressed picture, exactly as a move with the button up would.
+    /// Окно потеряло фокус при зажатой кнопке: заканчивает любое перетаскивание и даёт каждой кнопке покинуть нажатую картинку — как движение с отпущенной кнопкой.
     ///
-    /// Without this an Alt-Tab in mid-click leaves the widget drawn pressed forever — the release
-    /// that would have cleared it is delivered to whatever window took the focus. The drag is
-    /// dropped rather than committed: the value staged on the press stays, and no position the
-    /// player never released on is written.
+    /// Без этого Alt-Tab посреди клика оставляет виджет нарисованным нажатым навсегда: отпускание, которое сняло бы его, достаётся окну, взявшему фокус. Перетаскивание отбрасывается, а не фиксируется: значение, заданное на нажатии, остаётся, а позиция, на которой игрок не отпускал, не пишется.
     pub fn on_focus_lost(&mut self, x: i32, y: i32, config: &SystemConfig) -> OptionsOutcome {
         self.dragging = None;
         self.on_mouse_move(x, y, false, config)
     }
 
-    /// W2, диагностический шов: последние блоки `interface.seng`, запущенные кнопками
-    /// диалога, в порядке запуска — тот же договор, что у `GameScene::debug_ui_log` (W1).
+    /// Диагностический шов: последние блоки `interface.seng`, запущенные кнопками диалога, в порядке запуска — тот же договор, что у `GameScene::debug_ui_log`.
     #[must_use]
     pub fn debug_widget_sounds_log(&self) -> &[String] {
         self.widget_sounds.played_log()
     }
 
-    /// Press the mouse: a control under the cursor wins over a button (they never overlap in the
-    /// shipped tables, and the controls belong to the page drawn on top of the frame).
+    /// Нажатие мыши: контрол под курсором побеждает кнопку (в поставочных таблицах они не перекрываются, а контролы принадлежат странице, нарисованной поверх кадра).
     ///
-    /// ⚠️ **[ВЫВОД ПОРТА]** a checkbox flips HERE, on the press. The recon read the handler
-    /// (`sub_47F930` & co.: `setState(state == 0)` then push the new state into the wrapper) but not
-    /// which mouse edge raises the widget event.
+    /// [ВЫВ ПОРТА] флажок переключается ЗДЕСЬ, на нажатии. Разведка прочла обработчик (`sub_47F930` и соседи: `setState(state == 0)`, затем новое состояние уходит в обёртку), но не прочла, какой край мыши поднимает событие виджета.
     pub fn on_mouse_down(&mut self, x: i32, y: i32, config: &mut SystemConfig) -> OptionsOutcome {
         if let Some(index) = self.hit_control(x, y) {
             let rec = self.controls[index].rec;
             match SETTINGS[rec].control {
                 Control::Check => {
-                    // `setState(*(widget+76) == 0)` -- a plain inversion of the current state.
+                    // `setState(*(widget+76) == 0)` — простое обращение текущего состояния.
                     let flipped = if self.values[rec] == 0.0 { 1.0 } else { 0.0 };
                     self.set_value(rec, flipped, &*config);
                 }
@@ -97,8 +77,7 @@ impl OptionsScreenView {
             }
             return OptionsOutcome::Redraw;
         }
-        // Строка списка сейвов — выбор слота (и снятие отказа).
-        // Срабатывает только при ОТЖАТОЙ кнопке мыши — выбор, а не перетаскивание.
+        // Строка списка сейвов — выбор слота (и снятие отказа). Срабатывает только при ОТЖАТОЙ кнопке мыши: выбор, а не перетаскивание.
         if self.active == Panel::SaveLoad {
             if let Some(index) = self.save_load.hit_row(x, y) {
                 self.save_load.selected = Some(SAVE_SLOTS[index]);
@@ -126,12 +105,11 @@ impl OptionsScreenView {
         }
     }
 
-    /// Release the mouse: ends a drag, and fires at most one button.
+    /// Отпускание мыши: заканчивает перетаскивание и запускает не более одной кнопки.
     pub fn on_mouse_up(&mut self, x: i32, y: i32, config: &mut SystemConfig) -> OptionsOutcome {
         let dragged = self.dragging.take();
         if let Some(index) = dragged {
-            // Commit the release position through the wrapper: the drag itself only moved the
-            // drawn knob (see `on_mouse_move`).
+            // Позиция отпускания фиксируется через обёртку: само перетаскивание двигало только рисуемую рукоять (см. `on_mouse_move`).
             let rec = self.controls[index].rec;
             let value = self.pixel_to_value(index, x);
             self.set_value(rec, value, &*config);
@@ -142,14 +120,12 @@ impl OptionsScreenView {
             if !button_visible(self.mode, self.active, self.buttons[index].name) {
                 continue;
             }
-            // `Hotspot::on_release` raises `redraw` unconditionally, so a real change is measured
-            // from the state itself -- otherwise every release anywhere on screen would repaint.
+            // `Hotspot::on_release` поднимает `redraw` безусловно, поэтому настоящее изменение меряется по самому состоянию — иначе каждое отпускание где угодно перерисовывало бы экран.
             let before = self.buttons[index].hotspot.state;
             let effects = self.buttons[index].hotspot.on_release(x, y);
             redraw |= self.buttons[index].hotspot.state != before;
             if effects.play_click {
-                // W2 ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у шипнутых опций
-                // колонка пуста — тишина, это данные).
+                // ≙ ветка C `sub_4BD3E0`: клик играет слот normal (у поставочных опций колонка пуста — тишина, это данные).
                 if let Some(name) = widget_release_sound(&self.buttons[index].sounds, true) {
                     self.widget_sounds.play(name);
                 }
@@ -165,16 +141,14 @@ impl OptionsScreenView {
         }
     }
 
-    /// `OptionsScreen::onWidget` (`sub_47EFE0`, slot 41), restricted to the buttons this port draws.
+    /// `OptionsScreen::onWidget` (`sub_47EFE0`, слот 41), ограниченный кнопками, которые рисует порт.
     pub(super) fn activate(
         &mut self,
         name: &'static str,
         config: &mut SystemConfig,
     ) -> OptionsOutcome {
         match name {
-            // `ok` панели сейвов ≙ `sub_47FA60` — исполнить стратегию
-            // с выбранным слотом. Выбора нет — отказ (≙ `sub_47E850`, «пустое имя → отказ»;
-            // текст его отказа не снят, порт пишет свой и рисует его на панели).
+            // `ok` панели сейвов ≙ `sub_47FA60` — исполнить стратегию с выбранным слотом. Выбора нет — отказ (≙ `sub_47E850`, «пустое имя → отказ»; текст его отказа не снят, порт пишет свой и рисует его на панели).
             "ok" if self.active == Panel::SaveLoad => {
                 return match self.save_load.selected {
                     None => {
@@ -187,22 +161,16 @@ impl OptionsScreenView {
                     },
                 };
             }
-            // `sub_4811A0` = Apply, ending in `sub_48F120(1)`: the WHOLE registry goes to the file,
-            // every registered key, not only the touched ones. A write failure is reported and
-            // swallowed -- a read-only profile directory must not kill the game.
+            // `sub_4811A0` = Apply, кончающийся `sub_48F120(1)`: в файл уходит ВЕСЬ реестр, каждый зарегистрированный ключ, а не только тронутые. Отказ записи сообщается и глушится — каталог профиля только для чтения не должен убивать игру.
             "ok" => {
-                // ⛔ Режим 2 сюда не доходит: его активная панель — всегда `SaveLoad`, и `ok`
-                // уходит в первый рычаг этого match (выбор слота → [`OptionsOutcome::LoadSlot`]),
-                // как и вело KDR-71 «ok режима 2 грузит». Реестр настроек на панели сейвов
-                // не применяется и не пишется.
+                // Режим 2 сюда не доходит: его активная панель — всегда `SaveLoad`, и `ok` уходит в первый рычаг этого match (выбор слота → [`OptionsOutcome::LoadSlot`]): «ok режима 2 грузит». Реестр настроек на панели сейвов не применяется и не пишется.
                 self.wrapper.apply(config);
                 if let Err(error) = config.save() {
                     eprintln!("kdr: could not write system.cfg ({error})");
                 }
                 match self.mode {
                     OptionsMode::Options => OptionsOutcome::Close,
-                    // §5.3: in mode 1 `ok` applies and drops back to the tip page.
-                    // (Режим 2 вышел выше — применять ему нечего.)
+                    // В режиме 1 `ok` применяет и возвращает на страницу подсказки. (Режим 2 вышел выше — применять ему нечего.)
                     OptionsMode::InGame => {
                         self.active = Panel::Tip;
                         OptionsOutcome::Redraw
@@ -211,10 +179,7 @@ impl OptionsScreenView {
                     OptionsMode::LoadOnly => OptionsOutcome::Redraw,
                 }
             }
-            // `save`/`load` (коды +124/+128 ≙ `sub_4809B0`
-            // `setStrategy(1)`/`(2)`) открывают панель `SaveLoad` в своей стратегии. Хост на
-            // исходе [`OptionsOutcome::SaveLoadOpened`] перечитывает строки слотов — файлы
-            // могли измениться с прошлого показа.
+            // `save`/`load` (коды +124/+128 ≙ `sub_4809B0` `setStrategy(1)`/`(2)`) открывают панель `SaveLoad` в своей стратегии. Хост на исходе [`OptionsOutcome::SaveLoadOpened`] перечитывает строки слотов — файлы могли измениться с прошлого показа.
             "save" if self.mode == OptionsMode::InGame => {
                 self.active = Panel::SaveLoad;
                 self.save_load.strategy = SaveLoadStrategy::Save;
@@ -227,8 +192,7 @@ impl OptionsScreenView {
                 self.save_load.error = None;
                 OptionsOutcome::SaveLoadOpened
             }
-            // `sub_4800C0` = Revert, then the four tab resynchronizations. NO file write: the
-            // reverted values sit in the registry and ride out on the next write.
+            // `sub_4800C0` = Revert, затем четыре пересинхронизации вкладок. БЕЗ записи файла: возвращённые значения лежат в реестре и уедут при следующей записи.
             "cancel" => {
                 self.wrapper.revert(config);
                 match self.mode {
@@ -241,8 +205,7 @@ impl OptionsScreenView {
                         self.active = Panel::Tip;
                         OptionsOutcome::Redraw
                     }
-                    // §4: mode 2 closes WITHOUT resynchronizing -- there is no tab on screen to
-                    // resynchronize.
+                    // Режим 2 закрывается БЕЗ пересинхронизации: на экране нет вкладки, которую синхронизировать.
                     OptionsMode::LoadOnly => OptionsOutcome::Close,
                 }
             }
@@ -255,37 +218,26 @@ impl OptionsScreenView {
                 };
                 OptionsOutcome::Redraw
             }
-            // `back` (+120) is `controller->slot1()` outright (§5.1) -- the dialog is done.
+            // `back` (+120) — это сразу `controller->slot1()`: диалог закончен.
             "back" => OptionsOutcome::Close,
-            // `exit` (+116): ask `mm_exitfromgame` first (`sub_47A9C0`), and only a yes writes
-            // `OptionsScreen+160 = 1` and tears the level down (§5.2). The question is the HOST's
-            // to run -- it cannot block here.
+            // `exit` (+116): сначала спросить `mm_exitfromgame` (`sub_47A9C0`), и только «да» пишет `OptionsScreen+160 = 1` и сносит уровень. Вопрос — дело ХОСТА: здесь блокировать нельзя.
             "exit" => OptionsOutcome::ConfirmExit,
-            // `save`/`load` need the `SaveLoad` panel and save games, and this port has neither.
-            // They stay VISIBLE (mode 1 shows them, and hiding them would be a second divergence)
-            // and inert; answering `Close` would silently turn them into `back`.
+            // `save`/`load` нужны панель `SaveLoad` и сейвы, а у порта нет ни того, ни другого. Они остаются ВИДИМЫМИ (режим 1 их показывает, а скрытие было бы вторым расхождением) и инертными; ответ `Close` молча превратил бы их в `back`.
             _ => OptionsOutcome::Idle,
         }
     }
 
-    /// Stage a record and mirror the value the WIDGET ends up holding into [`Self::values`] --
-    /// `OptionsWrapper::set` quantizes, so the drawn position is the quantized one.
+    /// Записывает запись и отражает в [`Self::values`] значение, которым ВИДЖЕТ в итоге владеет: `OptionsWrapper::set` квантует, поэтому рисуемая позиция — квантованная.
     ///
-    /// ⛔ `config` is SHARED here on purpose: a widget setter reads the registry (for the ⚡
-    /// records' backup) and never writes it. Only `ok`/`cancel` write. Keeping the reference
-    /// shared makes that a compiler-checked fact on this side of the call too.
+    /// `config` здесь ОБЩИЙ намеренно: сеттер виджета читает реестр (для резервной копии записей ⚡) и никогда его не пишет; пишут только `ok`/`cancel`. Общая ссылка делает это проверяемым компилятором фактом и с этой стороны вызова.
     pub(super) fn set_value(&mut self, rec: usize, value: f32, config: &SystemConfig) {
         self.wrapper.set(rec, value, config);
         self.values[rec] = self.wrapper.value(rec);
     }
 
-    /// ⚠️ **[ВЫВОД ПОРТА, не доказано]** pixel → slider value.
+    /// [ВЫВОД ПОРТА, не доказано] пиксель → значение ползунка.
     ///
-    /// The recon read the other direction out of the disassembler (`0x4BDA1E mulss xmm0,[edi+0x40];
-    /// cvttss2si` — the knob's pixel offset is `trunc(width * value)`) and marked the INVERSE
-    /// UNRESOLVED. This is the port's guess at it: a linear map of the rectangle onto `[0,1]`,
-    /// clamped, then snapped by the record's own step (`sub_4BD980`, whose step is the hard-coded
-    /// one in [`SETTINGS`] and NOT the dead `slide_step` column of the `.txt`).
+    /// Разведка прочла обратное направление с дизассемблера (`0x4BDA1E mulss xmm0,[edi+0x40]; cvttss2si` — пиксельное смещение рукояти равно `trunc(width * value)`), а ОБРАТНОЕ отметила как нерешённое. Здесь догадка порта: линейное отображение прямоугольника на `[0,1]`, с зажимом, затем привязка к шагу самой записи (`sub_4BD980`; шаг — зашитый в [`SETTINGS`], а НЕ мёртвая колонка `slide_step` из `.txt`).
     pub(super) fn pixel_to_value(&self, index: usize, x: i32) -> f32 {
         let rect = self.controls[index].rect;
         let width = rect.w();
@@ -297,8 +249,7 @@ impl OptionsScreenView {
         options::quantize(clamped, SETTINGS[self.controls[index].rec].step())
     }
 
-    /// `true` while some button's hotspot sits in [`HotspotState::Pressed`]. The active tab is NOT
-    /// counted: it only DRAWS pressed ([`Self::draw_state`]), its hotspot is not.
+    /// `true`, пока хотспот какой-нибудь кнопки в [`HotspotState::Pressed`]. Активная вкладка НЕ считается: она лишь РИСУЕТСЯ нажатой ([`Self::draw_state`]), её хотспот — нет.
     #[cfg(test)]
     pub(crate) fn any_button_held(&self) -> bool {
         self.buttons
@@ -306,7 +257,7 @@ impl OptionsScreenView {
             .any(|button| button.hotspot.state == HotspotState::Pressed)
     }
 
-    /// The control under the cursor, searched only on the page that is actually visible.
+    /// Контрол под курсором, ищется только на реально видимой странице.
     pub(super) fn hit_control(&self, x: i32, y: i32) -> Option<usize> {
         let tab = self.active.tab()?;
         self.controls
@@ -315,8 +266,7 @@ impl OptionsScreenView {
     }
 }
 
-/// [`Hotspot::image`]'s picker, spelled out so [`OptionsScreenView::draw_state`] can override the
-/// state for the active tab without mutating the hotspot.
+/// Выбор картинки [`Hotspot::image`], вынесенный, чтобы [`OptionsScreenView::draw_state`] мог переопределить состояние активной вкладки, не мутируя хотспот.
 pub(super) fn pick(images: &HotspotImages, state: HotspotState) -> Option<&Canvas> {
     match state {
         HotspotState::Normal => images.normal.as_ref(),

@@ -15,8 +15,7 @@ impl ShaderStage {
         })?;
 
         let uv_scale = self.accumulated_uv_scale();
-        // Parsing rejects scale directives whose accumulated value would be
-        // non-finite, so this is a defensive assertion of that invariant.
+        // Разбор отвергает директивы масштаба, чьё накопленное значение было бы нечисловым, так что это защитная проверка того же инварианта.
         if !uv_scale.iter().all(|value| value.is_finite()) {
             return None;
         }
@@ -28,11 +27,7 @@ impl ShaderStage {
         })
     }
 
-    /// Every renderable stage carries a texture (`map`/`clampmap`, or the `$lightmap` marker), a
-    /// `blendfunc`/alpha-test/depth state independent of any other stage's, whether it addresses
-    /// `clampmap` (clamp) rather than `map` (repeat), and its `tcGen` argument (design doc §1). A
-    /// stage with neither `map` nor `clampmap` at all (e.g. an empty `{ }` block) has nothing to
-    /// draw and is skipped, mirroring [`Self::base_material`]'s own requirement.
+    /// Каждая рисуемая стадия несёт текстуру (`map`/`clampmap` или маркер `$lightmap`), состояние `blendfunc`/альфа-теста/глубины, независимое от любой другой стадии, признак адресации `clampmap` (clamp), а не `map` (repeat), и аргумент `tcGen`. Стадия вовсе без `map` и `clampmap` (например, пустой блок `{ }`) рисовать нечего, она пропускается — как и требование [`Self::base_material`].
     pub(super) fn render_stage(&self) -> Option<RenderStage> {
         let (texture_directive, clamp) = self.directives.iter().find_map(|directive| {
             if is_word(&directive.name, "map") {
@@ -53,11 +48,7 @@ impl ShaderStage {
         if !uv_scale.iter().all(|value| value.is_finite()) {
             return None;
         }
-        // Deliberately NOT `Self::blend_mode`/`Self::state`: those apply the M2.2 single-selected-
-        // stage `ModulateOpaqueFallback` approximation ("no earlier opaque stage was drawn, so
-        // render this dst_color stage opaque instead"), which does not apply here -- the multipass
-        // stage list draws every earlier stage for real, so a `dst_color` stage here is a genuine
-        // blend against what stage 0 already wrote, not a stand-in for it.
+        // Намеренно НЕ `Self::blend_mode`/`Self::state`: те применяют приближение `ModulateOpaqueFallback` для одной выбранной стадии («ранней непрозрачной стадии не рисовалось, поэтому рисуем эту dst_color-стадию непрозрачной»), а здесь оно неприменимо: многопроходный список стадий рисует каждую раннюю стадию по-настоящему, поэтому стадия `dst_color` здесь — настоящее смешивание с тем, что уже записала стадия 0, а не её замена.
         let blend = self.literal_blend_mode();
         let (alpha_test, _) = self.alpha_test();
         let (depth_equal, _) = self.depthfunc_equal();
@@ -65,9 +56,7 @@ impl ShaderStage {
             .directives
             .iter()
             .any(|directive| is_word(&directive.name, "depthwrite"));
-        // This stage's own depthwrite resolution (design doc §5); the renderer additionally forces
-        // this off for every stage after the first (design doc §2), which needs this stage's
-        // position in the list and so is applied by the caller, not here.
+        // Собственное разрешение depthwrite этой стадии; рендерер дополнительно принудительно выключает его для каждой стадии после первой, а это требует позиции стадии в списке и потому применяется вызывающим, а не здесь.
         let depth_write = explicit_depth_write || matches!(blend, BlendMode::Opaque);
         Some(RenderStage {
             texture,
@@ -91,9 +80,7 @@ impl ShaderStage {
         })
     }
 
-    /// `rgbGen`'s argument (recon Q1/Q2). An unrecognized argument (e.g. the zero-occurrence
-    /// `identity`/`entity`/`lightingDiffuse`, or a malformed `wave` missing one of its four numeric
-    /// parameters) falls back to [`RgbGen::None`], same as an absent directive.
+    /// Аргумент `rgbGen`. Нераспознанный аргумент (например, ни разу не встретившиеся `identity`/`entity`/`lightingDiffuse` или битый `wave` без одного из четырёх числовых параметров) откатывается на [`RgbGen::None`], как отсутствующая директива.
     pub(super) fn rgb_gen(&self) -> RgbGen {
         gen_directive(
             &self.directives,
@@ -104,8 +91,7 @@ impl ShaderStage {
         )
     }
 
-    /// `alphaGen`'s argument (recon Q1/Q2). Structurally identical to [`Self::rgb_gen`]; see
-    /// [`AlphaGen`]'s doc comment for why it is still its own type.
+    /// Аргумент `alphaGen`. Структурно тождествен [`Self::rgb_gen`]; почему это всё же отдельный тип — док [`AlphaGen`].
     pub(super) fn alpha_gen(&self) -> AlphaGen {
         gen_directive(
             &self.directives,
@@ -116,11 +102,7 @@ impl ShaderStage {
         )
     }
 
-    /// Every `tcMod rotate`/`scroll` directive in this stage, in source order (recon Q3).
-    /// `tcMod scale` is excluded (handled separately by [`Self::accumulated_uv_scale`]); a
-    /// malformed entry (wrong argument count, non-finite value) is skipped rather than rejecting
-    /// the whole stage, matching this parser's general "preserve what we can, on a directive we
-    /// choose not to model faithfully" posture.
+    /// Каждая директива `tcMod rotate`/`scroll` этой стадии в исходном порядке. `tcMod scale` исключён (его отдельно обрабатывает [`Self::accumulated_uv_scale`]); битая запись (неверное число аргументов, нечисловое значение) пропускается, а не отвергает всю стадию — по общей установке парсера «сохранить что можно по директиве, которую мы решили не моделировать точно».
     pub(super) fn dynamic_tcmod(&self) -> Vec<TcModEntry> {
         let mut entries = Vec::new();
         for directive in &self.directives {
@@ -148,8 +130,7 @@ impl ShaderStage {
         entries
     }
 
-    /// `zbias`'s literal integer argument, copied verbatim (recon Q4). `None` when absent or
-    /// unparsable.
+    /// Буквальный целый аргумент `zbias`, скопированный как есть. `None`, когда отсутствует или не разбирается.
     pub(super) fn zbias(&self) -> Option<i32> {
         self.directives
             .iter()
@@ -158,10 +139,7 @@ impl ShaderStage {
             .and_then(|argument| argument.parse::<i32>().ok())
     }
 
-    /// The product of every `tcMod scale` directive in this stage, `[1.0, 1.0]` if none. Shared by
-    /// [`Self::base_material`] and [`Self::render_stage`]; parsing already rejects a non-finite
-    /// accumulated product (`Parser::validate_scale_product`), so callers only need to re-check it
-    /// defensively.
+    /// Произведение всех директив `tcMod scale` этой стадии, `[1.0, 1.0]`, если их нет. Общее для [`Self::base_material`] и [`Self::render_stage`]; разбор уже отвергает нечисловое накопленное произведение (`Parser::validate_scale_product`), так что вызывающим достаточно лишь защитно перепроверить.
     pub(super) fn accumulated_uv_scale(&self) -> [f32; 2] {
         let mut uv_scale = [1.0_f32, 1.0_f32];
         for directive in &self.directives {
@@ -194,13 +172,7 @@ impl ShaderStage {
         }
     }
 
-    /// Whether this stage carries a zero-argument directive named `name` (`nomipmap`/`nopicmip`,
-    /// M2.7 item 2 -- both shipped as bare keywords, no arguments, per
-    /// `SHADER-CORPUS-CENSUS.md`'s §"per-stage directives" and the shipped `.shader` corpus
-    /// itself). Tolerates a stray trailing argument on an otherwise-recognized keyword rather than
-    /// rejecting the whole stage over it -- the shipped corpus never has one, but the parser
-    /// preserves whatever arguments were written verbatim (this module's own doc comment), so a
-    /// malformed/modded file with one should still count.
+    /// Несёт ли эта стадия директиву без аргументов с именем `name` (`nomipmap`/`nopicmip`: обе в поставке — голые ключевые слова без аргументов, по поставочному корпусу `.shader`). Терпит случайный хвостовой аргумент у распознанного слова, а не отвергает ради него всю стадию: в поставочном корпусе такого нет, но парсер сохраняет все написанные аргументы как есть (док самого модуля), так что битый/модифицированный файл с таким аргументом всё равно должен засчитаться.
     pub(super) fn has_bare_directive(&self, name: &str) -> bool {
         self.directives
             .iter()
@@ -236,9 +208,7 @@ impl ShaderStage {
         })
     }
 
-    /// Everything [`ShaderDef::material_state`] reads from the selected base stage's own
-    /// directives (design doc §1/§2/§3/§5), plus which of them fell back to a default because the
-    /// directive was present but unrecognized rather than absent.
+    /// Всё, что [`ShaderDef::material_state`] читает из собственных директив выбранной базовой стадии, плюс какие из них откатились на умолчание, потому что директива была, но не распознана, а не отсутствовала.
     pub(super) fn state(&self) -> StageState {
         let (blend, blend_unmodeled) = self.blend_mode();
         let (alpha_test, alpha_test_unmodeled) = self.alpha_test();
@@ -247,9 +217,7 @@ impl ShaderStage {
             .directives
             .iter()
             .any(|directive| is_word(&directive.name, "depthwrite"));
-        // Design doc §5: default on for an opaque selected stage (including the modulate-family
-        // opaque fallback, since that is what actually gets drawn this milestone), off otherwise;
-        // an explicit `depthwrite` always forces it on.
+        // По умолчанию включено для непрозрачной выбранной стадии (включая откат семейства modulate, поскольку именно он реально рисуется), иначе выключено; явный `depthwrite` всегда включает.
         let depth_write = explicit_depth_write
             || matches!(
                 blend,
@@ -267,10 +235,7 @@ impl ShaderStage {
         }
     }
 
-    /// Whether this stage's own texture directive is `clampmap` (clamp-to-edge) rather than `map`
-    /// (repeat) -- the same per-stage detection [`Self::render_stage`] uses, extracted here so
-    /// [`Self::state`] can carry it into [`MaterialState::clamp`] for the legacy single-stage path
-    /// (review finding: that path previously had no field to carry this at all).
+    /// Является ли директива текстуры этой стадии `clampmap` (clamp-to-edge), а не `map` (repeat) — то же определение по стадии, что использует [`Self::render_stage`], вынесенное, чтобы [`Self::state`] мог нести его в [`MaterialState::clamp`] для унаследованного одностадийного пути (у того пути раньше не было поля, чтобы это нести).
     pub(super) fn is_clampmap(&self) -> bool {
         self.directives
             .iter()
@@ -286,8 +251,7 @@ impl ShaderStage {
             .unwrap_or(false)
     }
 
-    /// `depthfunc equal` -> `true` (design doc §5), plus whether a `depthfunc` directive was
-    /// present with an argument other than `equal` (e.g. the shipped `TipLayer`'s `always`).
+    /// `depthfunc equal` -> `true`, плюс была ли директива `depthfunc` с аргументом, отличным от `equal` (например, `always` у поставочного `TipLayer`).
     pub(super) fn depthfunc_equal(&self) -> (bool, bool) {
         self.directives
             .iter()
@@ -300,11 +264,7 @@ impl ShaderStage {
             })
     }
 
-    /// Literal `blendfunc` factor classification for one stage in a [`StageList`] (design doc §2):
-    /// `one zero` (or an absent/unrecognized `blendfunc`) is opaque, everything else is a faithful
-    /// two-factor [`BlendMode::Blend`] -- unlike [`Self::blend_mode`]/[`classify_blend`], a
-    /// `dst_color` source is never downgraded to [`BlendMode::ModulateOpaqueFallback`] here (see
-    /// [`Self::render_stage`]'s doc comment for why that approximation does not apply per-stage).
+    /// Классификация буквальных множителей `blendfunc` одной стадии в [`StageList`]: `one zero` (или отсутствующий/нераспознанный `blendfunc`) непрозрачен, всё остальное — точное двухмножительное [`BlendMode::Blend`]. В отличие от [`Self::blend_mode`]/[`classify_blend`], источник `dst_color` здесь никогда не понижается до [`BlendMode::ModulateOpaqueFallback`] (почему это приближение не применяется по стадиям — док [`Self::render_stage`]).
     pub(super) fn literal_blend_mode(&self) -> BlendMode {
         let Some(directive) = self
             .directives
@@ -335,12 +295,7 @@ impl ShaderStage {
         }
     }
 
-    /// Faithful `blendfunc` factor mapping plus the two observed shorthands (design doc §2), plus
-    /// whether a `blendfunc` directive was present but not classified. `filter`/`modulate2x` are
-    /// grammar-level shorthands (recon `SHADER-RENDER-STATE.md` §1) with zero occurrences in the
-    /// shipped corpus; not modeled, falls through to [`BlendMode::Opaque`] like any other
-    /// unrecognized spelling or argument count rather than guessing their expansion — but unlike a
-    /// genuinely absent directive or a literal `one zero`, this is reported as unmodeled.
+    /// Точное отображение множителей `blendfunc` плюс две встреченные сокращённые формы, плюс была ли директива `blendfunc`, но не классифицирована. `filter`/`modulate2x` — сокращения уровня грамматики с нулём вхождений в поставочном корпусе; не моделируются, падают в [`BlendMode::Opaque`] как любое другое нераспознанное написание или число аргументов, а не гадают их раскрытие, — но в отличие от действительно отсутствующей директивы или буквального `one zero`, это сообщается как немоделируемое.
     pub(super) fn blend_mode(&self) -> (BlendMode, bool) {
         let Some(directive) = self
             .directives
@@ -376,9 +331,7 @@ impl ShaderStage {
         }
     }
 
-    /// `alphaFunc` -> discard threshold (design doc §3), plus whether an `alphaFunc` directive was
-    /// present but not one of the two spellings observed in the shipped corpus; see
-    /// [`MaterialState::alpha_test`].
+    /// `alphaFunc` -> порог отбрасывания, плюс была ли директива `alphaFunc`, но не из двух написаний, встреченных в поставочном корпусе; см. [`MaterialState::alpha_test`].
     pub(super) fn alpha_test(&self) -> (Option<f32>, bool) {
         let Some(directive) = self
             .directives
@@ -390,16 +343,13 @@ impl ShaderStage {
         match directive.arguments.first() {
             Some(argument) if is_word(argument, "gt0") => (Some(0.0), false),
             Some(argument) if is_word(argument, "ge128") => (Some(127.5 / 255.0), false),
-            // `lt128` (grammar-level, recon §1) is never used in the shipped corpus, and its
-            // "keep if LESS than" sense does not fit the single-threshold "discard when alpha <=
-            // alpha_test" model this milestone uses; not modeled rather than guessed, but flagged.
+            // `lt128` (уровень грамматики) в поставочном корпусе не используется, а его смысл «оставить, если МЕНЬШЕ» не вписывается в однопороговую модель «отбросить при alpha <= alpha_test», которой пользуется порт; не моделируется, а не угадывается, но помечается.
             _ => (None, true),
         }
     }
 }
 
-/// Everything [`ShaderStage::state`] reads off a stage, plus one unmodeled flag per field that can
-/// silently default (see [`UnmodeledDirectives`]).
+/// Всё, что [`ShaderStage::state`] считывает со стадии, плюс один флаг «не моделируется» на каждое поле, способное молча откатиться на умолчание (см. [`UnmodeledDirectives`]).
 pub(super) struct StageState {
     pub(super) blend: BlendMode,
     pub(super) blend_unmodeled: bool,
@@ -411,10 +361,7 @@ pub(super) struct StageState {
     pub(super) clamp: bool,
 }
 
-/// Shared `rgbGen`/`alphaGen` argument parser (recon Q1/Q2): both directives resolve to the
-/// same three shapes (`none`/`wave <func> <base> <amp> <phase> <freq>`/`vertex`), differing only
-/// in which concrete enum they produce. `wave`'s five arguments (the function name plus four
-/// numeric parameters) must all parse and be finite, or the whole directive falls back to `none`.
+/// Общий разбор аргумента `rgbGen`/`alphaGen`: обе директивы разрешаются в три одинаковые формы (`none`/`wave <func> <base> <amp> <phase> <freq>`/`vertex`), различаясь лишь тем, какой конкретный enum дают. Пять аргументов `wave` (имя функции и четыре числовых параметра) все должны разобраться и быть конечными, иначе вся директива откатывается на `none`.
 pub(super) fn gen_directive<T: Copy>(
     directives: &[Directive],
     name: &str,
@@ -480,9 +427,7 @@ pub(super) fn parse_blend_factor(word: &str) -> Option<BlendFactor> {
     }
 }
 
-/// `one zero` (or a stage with no `blendfunc`, handled by the caller) is opaque; a `dst_color`
-/// source with no earlier opaque stage selected is the modulate-family fallback exception (design
-/// doc §2); everything else is a faithful two-factor blend.
+/// `one zero` (или стадия без `blendfunc`, обрабатываемая вызывающим) непрозрачна; источник `dst_color` без выбранной ранней непрозрачной стадии — исключение отката семейства modulate; всё остальное — точное двухмножительное смешивание.
 pub(super) fn classify_blend(source: BlendFactor, destination: BlendFactor) -> BlendMode {
     if matches!(source, BlendFactor::One) && matches!(destination, BlendFactor::Zero) {
         BlendMode::Opaque

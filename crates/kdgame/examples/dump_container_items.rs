@@ -1,13 +1,8 @@
-//! What does a container actually hand out? The end of the item chain, printed.
+//! Что на самом деле выдаёт контейнер? Конец цепочки предметов, напечатанный.
 //!
-//! `logic::inventory` resolves `storage=`/`database=` through `item_sets.txt` and the five item
-//! tables into concrete [`ItemInstance`]s, but nothing shows them yet -- the inventory screen is
-//! M8 work. This exists so the spawn layer can be checked by eye against the shipped data instead
-//! of only through the corpus gate.
+//! `logic::inventory` разрешает `storage=`/`database=` через `item_sets.txt` и пять таблиц предметов в конкретные [`ItemInstance`], но ничто их пока не показывает — экран инвентаря ещё не сделан. Дамп нужен, чтобы слой спавна можно было проверить на глаз по поставочным данным, а не только через корпусный гейт.
 //!
-//! Usage: `cargo run -q -p kdgame --example dump_container_items [level]`
-//!   no arguments — one summary line per shipped map, then the corpus totals
-//!   level         — every container and terminal on that map with its resolved contents
+//! Использование: `cargo run -q -p kdgame --example dump_container_items [level]`: без аргументов — одна сводная строка на поставочную карту, затем итоги корпуса; с `level` — каждый контейнер и терминал на этой карте с разрешённым содержимым.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -19,7 +14,7 @@ use kdgame::logic::items::ItemTables;
 use kdgame::logic::objects::LevelObjects;
 use kdgame::shell::Assets;
 
-/// One line per item, short enough to scan a whole map's worth at once.
+/// Одна строка на предмет, достаточно короткая, чтобы просматривать разом всю карту.
 fn describe(item: &ItemInstance<'_>) -> String {
     match item {
         ItemInstance::Weapon {

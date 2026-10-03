@@ -3,7 +3,7 @@
 use super::*;
 
 impl OptionsScreenView {
-    /// Paint the frame, the active page and every button the mode keeps visible.
+    /// Рисует кадр, активную страницу и каждую кнопку, которую режим оставляет видимой.
     pub fn render(&self, canvas: &mut Canvas) {
         if let Some(frame) = &self.frame {
             canvas.blit_alpha(frame, self.offset.0, self.offset.1);
@@ -18,9 +18,7 @@ impl OptionsScreenView {
                 self.draw_control(canvas, control);
             }
         } else if self.active == Panel::SaveLoad {
-            // Панель сейвов — единственная панель, которую CPU-путь
-            // рисует (модуль-док): главное меню — CPU-хост, подписи слотов обязаны быть
-            // читаемы и там.
+            // Панель сейвов — единственная панель, которую рисует CPU-путь (док модуля): главное меню — CPU-хост, и подписи слотов обязаны быть читаемы и там.
             self.render_save_load_cpu(canvas);
         }
         for index in 0..self.buttons.len() {
@@ -34,17 +32,11 @@ impl OptionsScreenView {
         }
     }
 
-    /// The SAME dialog, emitted as interface quads instead of raster blits — the path the level
-    /// draws through (`crate::level::ui::UiBuilder`), where every picture is addressed by its
-    /// logical path out of `UiResources` rather than decoded here.
+    /// ТОТ ЖЕ диалог, но как интерфейсные квады, а не растровые блиты, — путь, которым рисует уровень (`crate::level::ui::UiBuilder`): каждая картинка адресуется своим логическим путём из `UiResources`, а не декодируется здесь.
     ///
-    /// Two drawing paths exist because the two hosts are different machines: the menu is a CPU
-    /// [`Canvas`] scene and the level is a GPU quad pipeline. The GEOMETRY and the state are shared
-    /// — both read the same rectangles and the same [`Self::values`] — so only the emit differs.
+    /// Путей рисования два, потому что хосты — разные машины: меню — CPU-сцена на [`Canvas`], уровень — GPU-конвейер квадов. ГЕОМЕТРИЯ и состояние общие (оба читают те же прямоугольники и те же [`Self::values`]), отличается лишь эмиссия.
     ///
-    /// The slider fill is the one place the two are not literally the same call: here the bar is
-    /// clipped by shrinking the CLIP rectangle to `trunc(width * value)` columns, which is the
-    /// quad pipeline's own way of saying what [`blit_clipped`] says with a column loop.
+    /// Заливка ползунка — единственное место, где два пути не буквально один вызов: здесь полоса обрезается сужением прямоугольника CLIP до `trunc(width * value)` столбцов — собственный способ квадового конвейера сказать то, что [`blit_clipped`] говорит циклом по столбцам.
     pub fn render_ui(
         &self,
         builder: &mut crate::level::ui::UiBuilder<'_>,
@@ -86,17 +78,14 @@ impl OptionsScreenView {
                     }
                 }
             }
-            // Mode 1 starts here: the tip panel, one `text` widget laid out by the very
-            // machinery every other in-game screen's text goes through (`UiBuilder::screen_at` ->
-            // `styled_text` -> `layout_paragraph` -> `sub_4B9F50`).
+            // Режим 1 начинается здесь: панель подсказки, один виджет `text`, разложенный той же машинерией, через которую идёт текст каждого внутриигрового экрана (`UiBuilder::screen_at` -> `styled_text` -> `layout_paragraph` -> `sub_4B9F50`).
             None => {
                 if self.active == Panel::Tip {
                     if let Some(tip) = &self.tip {
                         builder.screen_at(tip, self.offset.0, self.offset.1, clip);
                     }
                 } else if self.active == Panel::SaveLoad {
-                    // Панель сейвов — та же эмиссия, что у CPU-пути
-                    // ([`Self::render_save_load_cpu`]).
+                    // Панель сейвов — та же эмиссия, что у CPU-пути ([`Self::render_save_load_cpu`]).
                     self.render_save_load(builder, clip);
                 }
             }
@@ -120,9 +109,7 @@ impl OptionsScreenView {
         }
     }
 
-    /// Every logical picture path this dialog can draw, plus every face its tip panel names — a
-    /// host that preloads its interface art (the level does) needs both before the first frame, or
-    /// `UiBuilder` records them as missing and draws nothing.
+    /// Каждый логический путь картинки, который может нарисовать этот диалог, плюс каждая гарнитура, которую называет его панель подсказки: хост, предзагружающий интерфейсный арт (уровень), нуждается в обоих до первого кадра, иначе `UiBuilder` запишет их как отсутствующие и ничего не нарисует.
     #[must_use]
     pub fn assets(&self) -> crate::level::ui::ScreenAssets {
         let mut assets = crate::level::ui::ScreenAssets::default();
@@ -135,8 +122,7 @@ impl OptionsScreenView {
         for panel in &self.panels {
             add(&panel.background_logical);
         }
-        // Арт панели сейвов + гарнитура подписей — хост, предзагружающий интерфейс,
-        // обязан знать и их.
+        // Арт панели сейвов + гарнитура подписей — хост, предзагружающий интерфейс, обязан знать и их.
         add(&self.save_load_backdrop_logical);
         add(&self.save_load_selection_logical);
         if !self.save_load_face.is_empty() {
@@ -164,8 +150,7 @@ impl OptionsScreenView {
         let value = self.values[control.rec];
         match &control.art {
             ControlArt::Check { states } => {
-                // `sub_4BC060` stores a plain int state index; for `static_states = 2` the record's
-                // float is only ever 0.0 or 1.0, so the index is the flag.
+                // `sub_4BC060` хранит простой целый индекс состояния; для `static_states = 2` float записи бывает только 0.0 или 1.0, так что индекс и есть флаг.
                 let state = usize::from(value != 0.0);
                 if let Some(Some(image)) = states.get(state) {
                     canvas.blit_alpha(image, control.rect.l, control.rect.t);
@@ -179,12 +164,9 @@ impl OptionsScreenView {
         }
     }
 
-    /// Which of the three button pictures a button draws with.
+    /// С какой из трёх картинок кнопки рисуется кнопка.
     ///
-    /// The active tab draws with the **pushed** picture. That is what the data forces: a tab's
-    /// `button_image_normal` and `button_image_selected` name the SAME file (`*_n.tga`) and only
-    /// `button_image_pushed` differs (`*_s.tga`), so "pushed" is the only art that can mark the
-    /// open page.
+    /// Активная вкладка рисуется **нажатой** картинкой — этого требуют данные: `button_image_normal` и `button_image_selected` вкладки называют ОДИН файл (`*_n.tga`), и различается только `button_image_pushed` (`*_s.tga`), так что «нажатая» — единственный арт, который может отметить открытую страницу.
     pub(super) fn draw_state(&self, index: usize) -> HotspotState {
         let button = &self.buttons[index];
         let is_active_tab = matches!(
@@ -202,7 +184,7 @@ impl OptionsScreenView {
     }
 }
 
-/// Blit only the leftmost `width` columns of `src` — the progress bar's fill.
+/// Блитит только левые `width` столбцов `src` — заливку полосы прогресса.
 pub(super) fn blit_clipped(canvas: &mut Canvas, src: &Canvas, x: i32, y: i32, width: i32) {
     if width <= 0 {
         return;

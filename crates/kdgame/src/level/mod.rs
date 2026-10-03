@@ -1,4 +1,4 @@
-//! Level-document loading for the exact recursive `.mllev` outer archive.
+//! Загрузка документа уровня для точного рекурсивного внешнего архива `.mllev`.
 
 pub mod assets;
 pub mod banners;

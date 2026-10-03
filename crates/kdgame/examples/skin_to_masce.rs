@@ -1,16 +1,10 @@
-//! Converts a shipped `.SKIN` (`SKN2`) into the `MASCEV04` byte stream the ORIGINAL
-//! `vis_mesh.dll` accepts through `Vis::MeshMgr::embedMesh` — the input generator for the
-//! `vis_mesh` differential oracle's skinned-mesh case
-//! (`crates/vis_mesh/oracle/harness/direct_call/`).
+//! Превращает поставочный `.SKIN` (`SKN2`) в байтовый поток `MASCEV04`, который ОРИГИНАЛЬНЫЙ `vis_mesh.dll` принимает через `Vis::MeshMgr::embedMesh` — генератор входов для случая скиннингового меша в дифф-оракуле `vis_mesh` (`crates/vis_mesh/oracle/harness/direct_call/`).
 //!
 //! ```text
 //! cargo run -q -p kdgame --example skin_to_masce -- <in.SKIN> <out.masce> [clip.SKEL] [time]
 //! ```
 //!
-//! A `.SKIN` has no unposed geometry (every shipped vertex position is bit-exact zero — see
-//! `SkinMesh::to_vis_mesh`'s doc), so the conversion is always OF A POSE. With a `clip.SKEL` the
-//! pose is that clip sampled at `time` (default 0); without one, the pose is empty, which leaves
-//! every influence at its bone-local offset.
+//! У `.SKIN` нет непозированной геометрии (каждая поставочная позиция вершины — ровно ноль бит в бит, см. док `SkinMesh::to_vis_mesh`), поэтому преобразование всегда ИЗ ПОЗЫ. С `clip.SKEL` поза — этот клип, взятый в `time` (по умолчанию 0); без него поза пуста, что оставляет каждое влияние на его локальном смещении кости.
 
 use std::path::PathBuf;
 

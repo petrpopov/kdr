@@ -1,13 +1,8 @@
-//! Reconnaissance: what properties do `.mllev` object placements carry, corpus-wide?
+//! Разведка: какие свойства несут размещения объектов `.mllev` по всему корпусу?
 //!
-//! M2 read past them; M3 needs them, because they are the level's *behaviour* — `Name` is the
-//! identity the tactical `.grid` addresses, and the rest describes doors, containers and
-//! destructibles.
+//! Раньше их читали мимо; теперь они нужны, потому что это ПОВЕДЕНИЕ уровня: `Name` — идентичность, по которой адресуется тактический `.grid`, а остальное описывает двери, контейнеры и разрушаемое.
 //!
-//! Usage: `cargo run -q -p kdgame --example dump_object_properties [level] [key]`
-//!   no arguments  — key histogram over every shipped map
-//!   level         — key histogram plus per-key value samples for that map
-//!   level + key   — every placement on that map carrying `key`, with its value
+//! Использование: `cargo run -q -p kdgame --example dump_object_properties [level] [key]`: без аргументов — гистограмма ключей по всем поставочным картам; `level` — гистограмма ключей плюс примеры значений по ключам для этой карты; `level key` — каждое размещение на карте, несущее `key`, с его значением.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -38,7 +33,7 @@ fn main() {
         levels.retain(|level| level == one);
     }
 
-    // key -> (placements carrying it, maps carrying it, up to 6 distinct sample values)
+    // ключ -> (размещений с ним, карт с ним, до 6 различных примеров значений)
     let mut keys: BTreeMap<String, (usize, usize, Vec<String>)> = BTreeMap::new();
     let mut placements = 0usize;
     let mut named = 0usize;

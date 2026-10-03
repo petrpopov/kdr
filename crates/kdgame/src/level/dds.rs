@@ -1,61 +1,39 @@
-//! Minimal DDS decoder → ARGB [`Canvas`]. [`decode`] reads mip level 0 only (the pre-M2.7
-//! contract every existing caller depends on); [`decode_mip_chain`] (M2.7 item 2) reads a file's
-//! own embedded chain, level 0 first, so a caller that wants shipped mips instead of a generated
-//! chain has somewhere to get them.
+//! Минимальный декодер DDS → ARGB [`Canvas`]. [`decode`] читает только уровень mip 0 (контракт, на котором держатся все прежние вызывающие); [`decode_mip_chain`] читает встроенную цепочку файла, уровень 0 первым, чтобы тому, кому нужны шипнутые mip, а не сгенерированная цепочка, было откуда их взять.
 //!
-//! Covers exactly what the shipped KDR corpus uses (measured over the 201 `.dds` files under
-//! `Data_unpacked/{kdr_textures,datavz}`): BC1/DXT1 (150), BC3/DXT5 (43), an uncompressed
-//! `A8R8G8B8` variant (7, pixel-format flags `0x41`, masks `00FF0000/0000FF00/000000FF/FF000000`),
-//! and BC2/DXT3 (1). The generic mask-driven uncompressed path also covers any other well-formed
-//! 16/24/32-bpp format so an unobserved-but-valid file still loads instead of being rejected.
+//! Покрывает ровно то, что использует шипнутый корпус КДР (замер по 201 `.dds` под `Data_unpacked/{kdr_textures,datavz}`): BC1/DXT1 (150), BC3/DXT5 (43), несжатый `A8R8G8B8` (7, флаги формата `0x41`, маски `00FF0000/0000FF00/000000FF/FF000000`) и BC2/DXT3 (1). Общий путь по маскам покрывает и любой другой корректный 16/24/32-bpp формат, чтобы ненаблюдаемый, но валидный файл грузился, а не отвергался.
 //!
-//! Cube maps, volume textures, and the DX10 extended header are rejected with a typed error —
-//! none are present in the shipped corpus, so guessing their layout would be unverifiable.
+//! Cube map, объёмные текстуры и расширенный заголовок DX10 отвергаются типизированной ошибкой: их в корпусе нет, угадывать раскладку непроверяемо.
 //!
-//! The uncompressed mask-driven path honours `DDS_HEADER.dwPitchOrLinearSize` when
-//! `DDSD_PITCH` is set (falling back to the natural `width * bytes_per_pixel` row size
-//! otherwise, or when the declared pitch is too small to hold one row), so a well-formed file
-//! with a padded/aligned row pitch decodes correctly, not just the tightly packed layout the
-//! shipped corpus happens to use. Channel masks must be a single contiguous run of bits — a
-//! legal-but-unobserved non-contiguous mask is rejected with a typed error rather than silently
-//! misdecoded.
+//! Несжатый путь по маскам учитывает `DDS_HEADER.dwPitchOrLinearSize` при `DDSD_PITCH` (иначе или при шаге, слишком малом для строки, — естественный размер строки `width * bytes_per_pixel`), поэтому корректный файл с выровненным шагом строки декодируется верно, а не только плотная упаковка, которой случайно пользуется корпус. Маски каналов обязаны быть одной непрерывной серией бит; допустимая, но ненаблюдаемая прерывистая маска отвергается типизированной ошибкой, а не молча декодируется неверно.
 use skin_ui::raster::Canvas;
 use std::fmt;
 
-/// `DDS ` magic (4 bytes) + the fixed-size `DDS_HEADER` that follows it (124 bytes, always
-/// present regardless of pixel format).
+/// Magic `DDS ` (4 байта) + фиксированный `DDS_HEADER` (124 байта, есть всегда, при любом формате пикселей).
 const HEADER_LEN: usize = 4 + 124;
 
-/// `DDS_PIXELFORMAT.dwFourCC` values this decoder understands (or rejects by name).
+/// Значения `DDS_PIXELFORMAT.dwFourCC`, которые декодер понимает (или отвергает по имени).
 const FOURCC_DXT1: u32 = fourcc(b"DXT1");
 const FOURCC_DXT3: u32 = fourcc(b"DXT3");
 const FOURCC_DXT5: u32 = fourcc(b"DXT5");
 const FOURCC_DX10: u32 = fourcc(b"DX10");
 
-/// `DDS_HEADER.dwFlags` bits this decoder consults.
+/// Биты `DDS_HEADER.dwFlags`, которые читает декодер.
 const DDSD_PITCH: u32 = 0x8;
-/// Set when `DDS_HEADER.dwMipMapCount` (offset 28: right after `dwDepth`, before the 44-byte
-/// `dwReserved1` block -- see [`decode_mip_chain`]'s offset comment) is meaningful; unset means
-/// "no mip chain", read as level count 1 regardless of whatever garbage the field itself holds.
+/// Выставлен, когда `DDS_HEADER.dwMipMapCount` (смещение 28: сразу за `dwDepth`, перед 44-байтовым `dwReserved1`; см. комментарий смещений [`decode_mip_chain`]) осмыслен; без него «цепочки нет» — число уровней 1, что бы ни лежало в самом поле.
 const DDSD_MIPMAPCOUNT: u32 = 0x2_0000;
-/// Upper bound on mip levels a well-formed pyramid over any `u32`-sized image could ever need
-/// (every level halves at least one dimension until both reach 1, and no `u32` dimension needs
-/// more than 32 halvings) -- guards against a hostile/bogus `dwMipMapCount` driving an unbounded
-/// per-level loop, the same defensive posture as this module's other size guards. The shipped
-/// corpus's deepest chain is 10 (`pd_met_constr_alpha.dds`, 512x512), far under this.
+/// Верхняя граница числа mip-уровней корректной пирамиды над образом любого `u32`-размера (каждый уровень вдвое сокращает хотя бы одно измерение до 1, и больше 32 делений не нужно) — защита от враждебного/ложного `dwMipMapCount`, пускающего неограниченный цикл по уровням (та же оборонительная поза, что у остальных проверок размера). Глубочайшая цепочка корпуса — 10 (`pd_met_constr_alpha.dds`, 512x512).
 const MAX_MIP_LEVELS: u32 = 32;
 
-/// `DDS_PIXELFORMAT.dwFlags` bits this decoder consults.
+/// Биты `DDS_PIXELFORMAT.dwFlags`, которые читает декодер.
 const DDPF_ALPHAPIXELS: u32 = 0x1;
 const DDPF_FOURCC: u32 = 0x4;
 const DDPF_RGB: u32 = 0x40;
 
-/// `DDS_HEADER.dwCaps2` bits identifying multi-surface layouts this decoder does not support.
+/// Биты `DDS_HEADER.dwCaps2`, указывающие многоповерхностные раскладки, которые декодер не поддерживает.
 const DDSCAPS2_CUBEMAP: u32 = 0x200;
 const DDSCAPS2_VOLUME: u32 = 0x200000;
 
-/// Hard upper bound for decoded DDS dimensions, mirroring [`skin_ui::tga::MAX_TGA_PIXELS`]'s
-/// rationale: bound the decoded RGBA buffer before any allocation happens.
+/// Жёсткий верхний предел размера декодируемого DDS по тем же соображениям, что [`skin_ui::tga::MAX_TGA_PIXELS`]: ограничить буфер RGBA до любого выделения.
 pub const MAX_DDS_PIXELS: usize = 24 * 1024 * 1024;
 pub const MAX_DDS_DECODED_BYTES: usize = MAX_DDS_PIXELS * 4;
 
@@ -163,30 +141,18 @@ enum PixelLayout {
     },
 }
 
-/// Decodes mip level 0 of a DDS file to a top-left-origin ARGB [`Canvas`]. DDS surfaces are
-/// always stored top-down, so — unlike TGA — there is no origin bit to apply. See
-/// [`decode_mip_chain`] for a DDS file's own shipped mip levels beyond 0 (M2.7 item 2).
+/// Декодирует mip-уровень 0 в ARGB [`Canvas`] с началом в левом верхнем углу. Поверхности DDS всегда хранятся сверху вниз — бита начала, как у TGA, нет. Собственные шипнутые mip-уровни выше нулевого — [`decode_mip_chain`].
 pub fn decode(bytes: &[u8]) -> Result<Canvas, DdsError> {
-    // `decode_levels` always returns at least one level (`mip_count.max(1)`), so this can never
-    // actually see an empty result -- `expect` documents that invariant rather than duplicating
-    // `ZeroDimension`'s already-covered error path.
+    // `decode_levels` всегда возвращает минимум один уровень (`mip_count.max(1)`), пустого результата быть не может — `expect` документирует инвариант, а не дублирует путь ошибки `ZeroDimension`.
     Ok(decode_levels(bytes, 1)?.remove(0))
 }
 
-/// Decodes a DDS file's own embedded mip chain (M2.7 item 2), level 0 first, exactly as shipped --
-/// never resampled or otherwise altered by this port. A file with no `DDSD_MIPMAPCOUNT` flag (or
-/// a declared count of 0/1) returns a single-element result, identical to [`decode`]'s level 0.
+/// Декодирует собственную встроенную mip-цепочку файла, уровень 0 первым, как шипнута — не пересэмплируется и никак не изменяется портом. Файл без `DDSD_MIPMAPCOUNT` (или с объявленным 0/1) даёт один элемент, тот же, что уровень 0 у [`decode`].
 pub fn decode_mip_chain(bytes: &[u8]) -> Result<Vec<Canvas>, DdsError> {
     decode_levels(bytes, MAX_MIP_LEVELS)
 }
 
-/// Shared implementation: parses the header once, then decodes every requested mip level in the
-/// file's own concatenated layout (level 0 first, each subsequent level's compressed/pixel data
-/// immediately following the previous one -- standard DDS layout, and exactly what
-/// `pd_met_constr_alpha.dds`'s 10-level, byte-exact-sized chain confirms on the shipped corpus).
-/// `requested_levels` is [`decode`]'s `1` or [`decode_mip_chain`]'s [`MAX_MIP_LEVELS`]; the actual
-/// count returned is `min(requested_levels, header's own dwMipMapCount, MAX_MIP_LEVELS)`, always
-/// at least 1.
+/// Общая реализация: разбирает заголовок один раз, затем декодирует каждый запрошенный mip-уровень в собственной склеенной раскладке файла (уровень 0 первым, данные каждого следующего сразу за предыдущим — стандартная раскладка DDS, подтверждена точно рассчитанной 10-уровневой цепочкой `pd_met_constr_alpha.dds` в корпусе). `requested_levels` — `1` у [`decode`] или [`MAX_MIP_LEVELS`] у [`decode_mip_chain`]; возвращается `min(requested_levels, собственный dwMipMapCount заголовка, MAX_MIP_LEVELS)`, всегда не меньше 1.
 fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, DdsError> {
     if bytes.len() < HEADER_LEN {
         return Err(DdsError::TooShort);
@@ -204,16 +170,12 @@ fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, Dds
     let height = read_u32(bytes, 12);
     let width = read_u32(bytes, 16);
     let pitch_or_linear_size = read_u32(bytes, 20);
-    // A zero side turns `width * height` (the only quantity `TooLarge` below gates on) into 0
-    // regardless of how large the other side is, so an all-ones `height` alongside `width == 0`
-    // would otherwise sail through the size check and then drive an unbounded per-row/per-pixel
-    // loop in `decode_masked`/`decode_bc`. Reject both zero sides up front instead.
+    // Нулевая сторона обращает `width * height` (единственную величину, по которой гейтит `TooLarge`) в 0 независимо от другой стороны, и `height` из одних единиц при `width == 0` прошёл бы проверку размера и пустил бы неограниченный цикл по строкам/пикселям в `decode_masked`/`decode_bc`; обе нулевые стороны отвергаются заранее.
     if width == 0 || height == 0 {
         return Err(DdsError::ZeroDimension { width, height });
     }
 
-    // DDS_PIXELFORMAT starts right after DDS_HEADER's dwReserved1[11] block: 4 (magic) +
-    // 8 (dwSize/dwFlags) + 4*2 (height/width) + 4*3 (pitch/depth/mipmaps) + 44 (reserved) = 76.
+    // DDS_PIXELFORMAT идёт сразу за блоком `dwReserved1[11]` DDS_HEADER: 4 (magic) + 8 (dwSize/dwFlags) + 4*2 (height/width) + 4*3 (pitch/depth/mipmaps) + 44 (reserved) = 76.
     let pf_size = read_u32(bytes, 76);
     if pf_size != 32 {
         return Err(DdsError::BadPixelFormatSize { declared: pf_size });
@@ -279,10 +241,7 @@ fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, Dds
         });
     };
 
-    // `DDSD_MIPMAPCOUNT` unset (or a declared count of 0) means "no chain": read as a single
-    // level regardless of whatever the field itself holds, same convention the DDS spec uses.
-    // Clamped to `MAX_MIP_LEVELS` (hostile-header DoS guard) and to `requested_levels` (the
-    // caller only wants 1 for `decode`, or every level for `decode_mip_chain`).
+    // `DDSD_MIPMAPCOUNT` не выставлен (или объявленный счёт 0) — «цепочки нет»: один уровень, что бы ни лежало в поле, по конвенции спецификации DDS. Зажимается `MAX_MIP_LEVELS` (защита от враждебного заголовка) и `requested_levels` (`decode` нужен 1, `decode_mip_chain` — все).
     let header_mip_count = if header_flags & DDSD_MIPMAPCOUNT != 0 {
         read_u32(bytes, 28)
     } else {
@@ -296,8 +255,7 @@ fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, Dds
     let mut canvases = Vec::new();
     let mut offset = 0usize;
     for level in 0..levels {
-        // Standard DDS mip pyramid: each level halves both sides (rounding down), floored at 1,
-        // until the smallest level is 1x1.
+        // Стандартная mip-пирамида DDS: каждый уровень вдвое сокращает обе стороны (с округлением вниз), минимум 1, до 1x1.
         let level_width = (width >> level).max(1);
         let level_height = (height >> level).max(1);
         let pixel_count_u64 = u64::from(level_width)
@@ -356,9 +314,7 @@ fn decode_levels(bytes: &[u8], requested_levels: u32) -> Result<Vec<Canvas>, Dds
                 bytes_per_pixel,
                 masks,
             } => {
-                // `dwPitchOrLinearSize` documents mip level 0's own row pitch; every later level
-                // always uses its own natural (tightly packed) row size (`decode_masked`'s doc
-                // comment).
+                // `dwPitchOrLinearSize` описывает шаг строки уровня 0; каждый следующий уровень всегда берёт СВОЙ естественный (плотный) размер строки (`decode_masked`).
                 let declared_pitch =
                     (level == 0 && header_flags & DDSD_PITCH != 0).then_some(pitch_or_linear_size);
                 decode_masked(
@@ -397,9 +353,7 @@ fn argb(a: u8, r: u8, g: u8, b: u8) -> u32 {
     (u32::from(a) << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
 }
 
-/// Reads up to the first 8 bytes of `data` as a little-endian integer, zero-extending a short
-/// slice. Callers only ever pass fixed-size block slices, so a short read never happens in
-/// practice; the zero-extension keeps this total instead of panicking regardless.
+/// Читает до первых 8 байт `data` как little-endian целое, дополняя короткий срез нулями. Вызывающие передают блоки фиксированного размера, поэтому короткого чтения на практике нет; дополнение нулями делает функцию тотальной, а не паникующей.
 fn read_uint_le(data: &[u8]) -> u64 {
     let mut value = 0u64;
     for (index, &byte) in data.iter().enumerate().take(8) {
@@ -408,13 +362,9 @@ fn read_uint_le(data: &[u8]) -> u64 {
     value
 }
 
-// Block-compressed formats (BC1/BC2/BC3): 4x4-texel blocks in row-major block order, clipped to
-// the image bounds at the right/bottom edge (the shipped corpus is always block-aligned, but a
-// well-formed file need not be).
+// Блочно-сжатые форматы (BC1/BC2/BC3): блоки 4x4 тексела в построчном порядке блоков, обрезаются по границе образа справа/снизу (корпус всегда выровнен по блокам, но корректному файлу не обязан).
 
-/// Decodes one mip level's worth of block-compressed data, returning the number of bytes it
-/// consumed from `data` (M2.7 item 2: the caller advances by this to reach the next mip level in
-/// the same concatenated stream -- `decode_mip_chain`'s only use for it beyond level 0).
+/// Декодирует данные одного mip-уровня блочного сжатия и возвращает число потреблённых из `data` байт — вызывающий сдвигается на него к следующему уровню склеенного потока (единственное использование `decode_mip_chain` сверх уровня 0).
 fn decode_bc(
     data: &[u8],
     width: u32,
@@ -458,12 +408,12 @@ fn decode_bc(
     Ok(needed)
 }
 
-/// Expands a 5-bit channel to 8 bits, matching [`skin_ui::tga`]'s RGB555 expansion.
+/// Расширяет 5-битный канал до 8 бит как RGB555 в [`skin_ui::tga`].
 fn expand5(value: u16) -> u8 {
     (((value << 3) | (value >> 2)) & 0xFF) as u8
 }
 
-/// Expands a 6-bit channel to 8 bits.
+/// Расширяет 6-битный канал до 8 бит.
 fn expand6(value: u16) -> u8 {
     (((value << 2) | (value >> 4)) & 0xFF) as u8
 }
@@ -475,21 +425,19 @@ fn rgb565_to_rgb888(word: u16) -> (u8, u8, u8) {
     (expand5(r5), expand6(g6), expand5(b5))
 }
 
-/// `(2/3)*a + (1/3)*b` (`weight_b == 1`) or `(1/3)*a + (2/3)*b` (`weight_b == 2`), truncating.
-/// The unit tests below only exercise inputs whose exact fraction has no remainder, so this is
-/// not a hidden rounding-mode assumption — truncating and round-to-nearest agree on them.
+/// `(2/3)*a + (1/3)*b` (`weight_b == 1`) или `(1/3)*a + (2/3)*b` (`weight_b == 2`), с усечением. Юнит-тесты ниже берут входы, чья точная дробь без остатка, поэтому скрытого допущения режима округления нет — усечение и округление к ближайшему на них совпадают.
 fn lerp_third(a: u8, b: u8, weight_b: u32) -> u8 {
     let a = u32::from(a);
     let b = u32::from(b);
     (((3 - weight_b) * a + weight_b * b) / 3) as u8
 }
 
-/// `(a + b) / 2`, truncating (see [`lerp_third`] for the rounding-mode note).
+/// `(a + b) / 2` с усечением (режим округления — см. [`lerp_third`]).
 fn lerp_half(a: u8, b: u8) -> u8 {
     ((u32::from(a) + u32::from(b)) / 2) as u8
 }
 
-/// Decodes the 4-byte, 2-bit-per-texel BC1 index block into row-major texel order.
+/// Раскладывает 4-байтовый блок индексов BC1 по 2 бита на тексел в построчный порядок текселов.
 fn bc_indices_2bit(bits: u32) -> [usize; 16] {
     let mut out = [0usize; 16];
     for (index, slot) in out.iter_mut().enumerate() {
@@ -498,11 +446,7 @@ fn bc_indices_2bit(bits: u32) -> [usize; 16] {
     out
 }
 
-/// BC1/DXT1: 8-byte block = two RGB565 colors + 16 2-bit palette indices.
-///
-/// Per the standard BC1 rule: if `color0 > color1` (as raw `u16`), the palette is 4 fully
-/// opaque colors (`c0`, `c1`, `2/3 c0 + 1/3 c1`, `1/3 c0 + 2/3 c1`); otherwise it is 3 opaque
-/// colors (`c0`, `c1`, the average) plus a fully transparent 4th entry.
+/// BC1/DXT1: 8-байтовый блок = два цвета RGB565 + 16 2-битных индексов палитры. По стандартному правилу BC1: при `color0 > color1` (как сырые `u16`) палитра — 4 полностью непрозрачных цвета (`c0`, `c1`, `2/3 c0 + 1/3 c1`, `1/3 c0 + 2/3 c1`), иначе — 3 непрозрачных (`c0`, `c1`, среднее) и полностью прозрачная четвёртая запись.
 fn decode_bc1_block(block: &[u8]) -> [u32; 16] {
     let c0 = read_uint_le(&block[0..2]) as u16;
     let c1 = read_uint_le(&block[2..4]) as u16;
@@ -542,9 +486,7 @@ fn decode_bc1_block(block: &[u8]) -> [u32; 16] {
     out
 }
 
-/// The color half of a BC2/BC3 block (bytes 8..16): same 8-byte layout as a BC1 block, but
-/// always 4-color-interpolated regardless of the `color0`/`color1` ordering (alpha for BC2/BC3
-/// is carried entirely by the block's first 8 bytes, decoded separately).
+/// Цветовая половина блока BC2/BC3 (байты 8..16): та же раскладка, что у блока BC1, но ВСЕГДА с интерполяцией 4 цветов независимо от порядка `color0`/`color1` (альфа BC2/BC3 целиком в первых 8 байтах блока, декодируется отдельно).
 fn decode_bc23_color_block(block: &[u8]) -> [(u8, u8, u8); 16] {
     let c0 = read_uint_le(&block[0..2]) as u16;
     let c1 = read_uint_le(&block[2..4]) as u16;
@@ -572,8 +514,7 @@ fn decode_bc23_color_block(block: &[u8]) -> [(u8, u8, u8); 16] {
     out
 }
 
-/// BC2/DXT3: 16-byte block = 8 bytes of explicit 4-bit-per-texel alpha, then an 8-byte color
-/// block (see [`decode_bc23_color_block`]).
+/// BC2/DXT3: 16-байтовый блок = 8 байт явной 4-битной альфы на тексел, затем 8-байтовый цветовой блок ([`decode_bc23_color_block`]).
 fn decode_bc2_block(block: &[u8]) -> [u32; 16] {
     let alpha_bits = read_uint_le(&block[0..8]);
     let color = decode_bc23_color_block(&block[8..16]);
@@ -587,18 +528,17 @@ fn decode_bc2_block(block: &[u8]) -> [u32; 16] {
     out
 }
 
-/// `(6/7)*a0 + (1/7)*a1` down to `(1/7)*a0 + (6/7)*a1`, truncating — see [`lerp_third`]'s note.
+/// От `(6/7)*a0 + (1/7)*a1` до `(1/7)*a0 + (6/7)*a1` с усечением — см. [`lerp_third`].
 fn lerp_sevenths(a0: u32, a1: u32, weight_a1: u32) -> u8 {
     (((7 - weight_a1) * a0 + weight_a1 * a1) / 7) as u8
 }
 
-/// `(4/5)*a0 + (1/5)*a1` down to `(1/5)*a0 + (4/5)*a1`, truncating — see [`lerp_third`]'s note.
+/// От `(4/5)*a0 + (1/5)*a1` до `(1/5)*a0 + (4/5)*a1` с усечением — см. [`lerp_third`].
 fn lerp_fifths(a0: u32, a1: u32, weight_a1: u32) -> u8 {
     (((5 - weight_a1) * a0 + weight_a1 * a1) / 5) as u8
 }
 
-/// The 8-entry BC3 alpha palette. If `a0 > a1`, all 8 entries interpolate between them in
-/// sevenths; otherwise only 6 interpolate in fifths and the last two are fixed 0/255.
+/// 8-записевая альфа-палитра BC3: при `a0 > a1` все 8 записей интерполируются между ними седьмыми, иначе интерполируются лишь 6 пятыми, а последние две — фиксированные 0/255.
 fn bc3_alpha_palette(a0: u8, a1: u8) -> [u8; 8] {
     let (a0u, a1u) = (u32::from(a0), u32::from(a1));
     if a0 > a1 {
@@ -626,8 +566,7 @@ fn bc3_alpha_palette(a0: u8, a1: u8) -> [u8; 8] {
     }
 }
 
-/// BC3/DXT5: 16-byte block = 2 alpha endpoints + 16 3-bit-per-texel alpha indices (6 bytes),
-/// then an 8-byte color block (see [`decode_bc23_color_block`]).
+/// BC3/DXT5: 16-байтовый блок = 2 альфа-конца + 16 3-битных индексов альфы на тексел (6 байт), затем 8-байтовый цветовой блок ([`decode_bc23_color_block`]).
 fn decode_bc3_block(block: &[u8]) -> [u32; 16] {
     let a0 = block[0];
     let a1 = block[1];
@@ -643,13 +582,8 @@ fn decode_bc3_block(block: &[u8]) -> [u32; 16] {
     out
 }
 
-// Uncompressed, mask-driven pixel formats (16/24/32 bpp).
 
-/// Decodes one mip level's worth of uncompressed pixel data, returning the number of bytes it
-/// consumed (see [`decode_bc`]'s doc comment). `declared_pitch` is only ever meaningful for mip
-/// level 0 -- `DDS_HEADER.dwPitchOrLinearSize` documents the FIRST level's own row pitch, not a
-/// per-level value, so every other level always uses its own natural (tightly packed) row size;
-/// [`decode_mip_chain`] enforces this by only ever passing `Some` for level 0.
+/// Декодирует данные одного mip-уровня несжатого формата и возвращает число потреблённых байт (см. [`decode_bc`]). `declared_pitch` осмыслен только для уровня 0: `dwPitchOrLinearSize` описывает шаг строки ПЕРВОГО уровня, а не покадровое значение, остальные уровни всегда берут свой естественный плотный размер строки; [`decode_mip_chain`] передаёт `Some` только для уровня 0.
 fn decode_masked(
     data: &[u8],
     width: u32,
@@ -664,11 +598,7 @@ fn decode_masked(
     let natural_row_bytes = width
         .checked_mul(bytes_per_pixel)
         .ok_or(DdsError::DimensionsOverflow)?;
-    // Honour `DDS_HEADER.dwPitchOrLinearSize` when `DDSD_PITCH` says it is meaningful, e.g. a
-    // 24bpp row padded to a 4-byte boundary. A declared pitch narrower than one tightly packed
-    // row cannot hold a full row (and would make the per-pixel slice below run past the row), so
-    // that case is treated as a malformed header field and ignored in favor of the natural size,
-    // exactly as if `DDSD_PITCH` had not been set.
+    // Учитываем `dwPitchOrLinearSize`, когда `DDSD_PITCH` говорит, что оно осмысленно (например 24 bpp, строка выровнена до 4 байт). Объявленный шаг уже одной плотной строки не вмещает строку (и срез на пиксель ниже вышел бы за строку), поэтому это считается битым полем заголовка и игнорируется в пользу естественного размера — как будто `DDSD_PITCH` не выставлен.
     let row_bytes = match declared_pitch {
         Some(pitch) if pitch as usize >= natural_row_bytes => pitch as usize,
         _ => natural_row_bytes,
@@ -695,15 +625,9 @@ fn decode_masked(
     Ok(needed)
 }
 
-/// Extracts and rescales an arbitrary-width channel from `raw` using `mask`. A zero mask (no
-/// channel present, e.g. no alpha plane) returns `default`. Bit widths above 8 keep only the
-/// most-significant 8 bits; the shipped corpus never exceeds 8 bits per channel.
+/// Извлекает и масштабирует канал произвольной ширины из `raw` по `mask`. Нулевая маска (канала нет, например нет альфа-плоскости) даёт `default`. Ширины выше 8 бит сохраняют только 8 старших; корпус не превышает 8 бит на канал.
 ///
-/// Precondition: a non-zero `mask` must be a single contiguous run of set bits (`shift` is
-/// derived from `trailing_zeros()` and the field width from `count_ones()`, which only agree
-/// with the mask's actual layout when the bits are contiguous). [`decode`] enforces this by
-/// rejecting a non-contiguous mask with [`DdsError::NonContiguousMask`] before this function
-/// is ever called, so it does not re-validate here.
+/// Предусловие: ненулевая `mask` — одна непрерывная серия бит (`shift` берётся из `trailing_zeros()`, ширина поля из `count_ones()`, согласующихся с настоящей раскладкой маски только при непрерывных битах). [`decode`] обеспечивает это, отвергая прерывистую маску ошибкой [`DdsError::NonContiguousMask`] до вызова, поэтому здесь повторной проверки нет.
 fn extract_channel(raw: u32, mask: u32, default: u8) -> u8 {
     if mask == 0 {
         return default;
@@ -719,12 +643,7 @@ fn extract_channel(raw: u32, mask: u32, default: u8) -> u8 {
     }
 }
 
-/// True when a non-zero `mask`'s set bits form a single contiguous run (a valid bitfield mask),
-/// e.g. `0x0000FF00`. Rejects a legal-but-non-contiguous mask like `0x0000FF0F`, which
-/// [`extract_channel`]'s `trailing_zeros`/`count_ones`-derived shift and width would otherwise
-/// silently misinterpret. Callers must not pass `mask == 0` (shifting a 32-bit value by its
-/// 32 trailing zeros overflows); `mask == 0` ("no channel") is handled separately by every
-/// caller.
+/// Истина, когда биты ненулевой `mask` образуют одну непрерывную серию (допустимая битовая маска), например `0x0000FF00`. Отвергает допустимую, но прерывистую `0x0000FF0F`, которую `trailing_zeros`/`count_ones`-сдвиг и ширина [`extract_channel`] молча истолковали бы неверно. Вызывающие не передают `mask == 0` (сдвиг 32-битного значения на его 32 хвостовых нуля переполняется); `mask == 0` («нет канала») каждый вызывающий обрабатывает отдельно.
 fn mask_is_contiguous(mask: u32) -> bool {
     debug_assert_ne!(mask, 0);
     let shifted = mask >> mask.trailing_zeros();
@@ -735,8 +654,7 @@ fn mask_is_contiguous(mask: u32) -> bool {
 mod tests {
     use super::*;
 
-    /// Builds a minimal 128-byte DDS header (no DX10 extension) around a pixel format and
-    /// dimensions, ready to have block/pixel payload appended.
+    /// Собирает минимальный 128-байтовый заголовок DDS (без расширения DX10) вокруг формата пикселей и размеров, готовый к дописыванию данных блоков/пикселей.
     fn header(
         width: u32,
         height: u32,
@@ -814,7 +732,7 @@ mod tests {
             Err(DdsError::UnsupportedPixelFormat { .. })
         ));
 
-        // Neither DDPF_FOURCC nor DDPF_RGB set: nothing this decoder can interpret.
+        // Ни DDPF_FOURCC, ни DDPF_RGB: декодеру нечего истолковать.
         let unknown_format = header(4, 4, 0, 0, 0, [0; 4]);
         assert!(matches!(
             decode(&unknown_format),
@@ -828,10 +746,7 @@ mod tests {
         assert!(matches!(decode(&bytes), Err(DdsError::TooLarge { .. })));
     }
 
-    /// Regression for the zero-dimension DoS: `width = 0, height = u32::MAX` makes the
-    /// `width * height` product `TooLarge` gates on come out as 0, so it used to sail through
-    /// that check and then loop `height` (4294967295) times in `decode_masked`, measured at
-    /// 1.087s on a 128-byte input. `decode` must reject it outright, and quickly.
+    /// Регрессия DoS нулевого измерения: `width = 0, height = u32::MAX` обращает произведение `width * height`, по которому гейтит `TooLarge`, в 0, оно проходило эту проверку и гоняло цикл `height` (4294967295) раз в `decode_masked`, замер 1.087 с на 128-байтовом входе. `decode` обязан отвергнуть это сразу и быстро.
     #[test]
     fn rejects_zero_width_promptly() {
         let masks = [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000];
@@ -867,26 +782,21 @@ mod tests {
         );
     }
 
-    /// Regression: `dwPitchOrLinearSize` was silently ignored, so a well-formed file with a
-    /// padded row pitch (e.g. 24bpp at an odd width, aligned to 4 bytes) decoded the second row
-    /// from the wrong offset. Uses a 3x2 24bpp image whose natural row is 9 bytes, padded to a
-    /// declared pitch of 12.
+    /// Регрессия: `dwPitchOrLinearSize` молча игнорировался, и корректный файл с выровненным шагом строки (24 bpp при нечётной ширине, выравнивание на 4 байта) декодировал вторую строку с неверного смещения. Образ 3x2 24 bpp: естественная строка 9 байт, объявленный шаг 12.
     #[test]
     fn honors_declared_row_pitch_for_padded_rows() {
         let masks = [0xFF_0000, 0x00FF00, 0x0000FF, 0];
         let mut bytes = header(3, 2, DDPF_RGB, 0, 24, masks);
         bytes[8..12].copy_from_slice(&DDSD_PITCH.to_le_bytes());
         bytes[20..24].copy_from_slice(&12u32.to_le_bytes());
-        // Row 0: 3 BGR pixels (9 bytes) + 3 bytes of padding to reach the declared 12-byte pitch.
+        // Строка 0: 3 BGR-пикселя (9 байт) + 3 байта набивки до объявленного шага 12.
         bytes.extend_from_slice(&[
             0x01, 0x02, 0x03, // pixel (0,0): B,G,R
             0x04, 0x05, 0x06, // pixel (1,0)
             0x07, 0x08, 0x09, // pixel (2,0)
             0xAA, 0xAA, 0xAA, // padding — must be skipped, not read as pixel data
         ]);
-        // Row 1: another 3 BGR pixels, starting at byte offset 12 (the declared pitch), not 9
-        // (the natural row size), plus the same trailing padding (the surface size is
-        // `pitch * height`, including after the last row).
+        // Строка 1: ещё 3 BGR-пикселя, начиная со смещения 12 (объявленный шаг), а не 9 (естественная строка), плюс та же хвостовая набивка (размер поверхности — `pitch * height`, включая после последней строки).
         bytes.extend_from_slice(&[
             0x10, 0x20, 0x30, // pixel (0,1)
             0x40, 0x50, 0x60, // pixel (1,1)
@@ -903,10 +813,7 @@ mod tests {
         assert_eq!(canvas.get(2, 1), argb(255, 0x90, 0x80, 0x70));
     }
 
-    /// A declared pitch narrower than the natural row size cannot hold one full row (and would
-    /// make the per-pixel slicing in `decode_masked` run past the row), so it must be treated as
-    /// a malformed header field and ignored in favor of the natural `width * bytes_per_pixel`
-    /// row size, not honored verbatim.
+    /// Объявленный шаг уже естественной строки не вмещает строку (и срез на пиксель в `decode_masked` вышел бы за строку), поэтому он считается битым полем заголовка и игнорируется в пользу естественного `width * bytes_per_pixel`, а не берётся как есть.
     #[test]
     fn ignores_a_declared_pitch_narrower_than_one_row() {
         let masks = [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000];
@@ -920,8 +827,7 @@ mod tests {
 
     #[test]
     fn rejects_non_contiguous_channel_mask() {
-        // 0x0000FF0F: bits 0-3 and 8-15 set, with bits 4-7 unset in between -- a legal u32 but
-        // not a contiguous bitfield.
+        // 0x0000FF0F: биты 0-3 и 8-15 при невыставленных 4-7 между ними — допустимый u32, но не непрерывное битовое поле.
         let masks = [0x0000_FF0F, 0, 0, 0];
         let bytes = header(1, 1, DDPF_RGB, 0, 16, masks);
         assert!(matches!(
@@ -937,20 +843,16 @@ mod tests {
         assert!(matches!(decode(&bytes), Err(DdsError::TruncatedBlockData)));
     }
 
-    // --- BC1/DXT1 -------------------------------------------------------------------------
 
     #[test]
     fn decodes_bc1_four_color_opaque_block() {
-        // color0 = white (0xFFFF as a 565 word), color1 = black (0x0000): color0 > color1, so
-        // the 4-color opaque branch is taken. 2/3 white + 1/3 black = 170 exactly (255*2/3);
-        // 1/3 white + 2/3 black = 85 exactly (255/3) — no remainder, so truncation vs.
-        // round-to-nearest cannot disagree here.
+        // color0 = белый (слово 565 `0xFFFF`), color1 = чёрный (`0x0000`): color0 > color1, ветка 4 непрозрачных цветов. 2/3 белого + 1/3 чёрного = 170 ровно (255*2/3); 1/3 белого + 2/3 чёрного = 85 ровно (255/3) — без остатка, усечение и округление к ближайшему не расходятся.
         let white = word565(0x1F, 0x3F, 0x1F);
         let black = word565(0, 0, 0);
         let mut block = Vec::new();
         block.extend_from_slice(&white.to_le_bytes());
         block.extend_from_slice(&black.to_le_bytes());
-        // Indices 0,1,2,3 for texels 0..4, then repeat, so all four palette entries appear.
+        // Индексы 0,1,2,3 для текселов 0..4, затем повтор, чтобы появились все четыре записи палитры.
         block.extend_from_slice(
             &0b_11_10_01_00_11_10_01_00_11_10_01_00_11_10_01_00u32.to_le_bytes(),
         );
@@ -966,8 +868,7 @@ mod tests {
 
     #[test]
     fn decodes_bc1_three_color_transparent_block() {
-        // color0 (0x0000, black) <= color1 (a mid-gray 565 word chosen so every channel's 8-bit
-        // expansion is even, making the /2 average exact): 3-color + transparent branch.
+        // color0 (0x0000, чёрный) <= color1 (средний серый, слово 565 с чётным 8-битным расширением каждого канала, так что /2 точно): ветка 3 цвета + прозрачный.
         let black = word565(0, 0, 0);
         let gray = word565(16, 32, 16); // expands to (132, 130, 132), all even.
         assert_eq!(rgb565_to_rgb888(gray), (132, 130, 132));
@@ -988,8 +889,7 @@ mod tests {
 
     #[test]
     fn decodes_bc1_over_two_by_two_blocks_and_clips_a_partial_block() {
-        // A 5x5 image needs 2x2 = 4 blocks (ceil(5/4) = 2 per axis); the extra column/row of
-        // each edge block must be clipped, not read out of bounds or written past the canvas.
+        // Образу 5x5 нужно 2x2 = 4 блока (ceil(5/4) = 2 на ось); лишний столбец/строка краевых блоков должны обрезаться, а не читаться за границей или писаться за холстом.
         let white = word565(0x1F, 0x3F, 0x1F);
         let black = word565(0, 0, 0);
         let mut solid_white_block = Vec::new();
@@ -1005,13 +905,10 @@ mod tests {
         assert!(canvas.px.iter().all(|&pixel| pixel == 0xFF_FF_FF_FF));
     }
 
-    // --- BC2/DXT3 --------------------------------------------------------------------------
 
     #[test]
     fn decodes_bc2_explicit_alpha_nibbles() {
-        // Explicit per-texel 4-bit alpha: nibble 0xA -> (0xA<<4)|0xA = 0xAA; nibble 0x3 -> 0x33.
-        // Color block: white/black opaque-mode palette (values checked separately by BC1 test),
-        // texel 0 selects index0 (white), texel 1 selects index1 (black).
+        // Явная 4-битная альфа на тексел: nibble 0xA → (0xA<<4)|0xA = 0xAA; nibble 0x3 → 0x33. Цветовой блок: палитра белый/чёрный в непрозрачном режиме (значения проверяет тест BC1), тексел 0 берёт index0 (белый), тексел 1 — index1 (чёрный).
         let alpha_bits: u64 = 0xA | (0x3 << 4); // texel0 nibble=0xA, texel1 nibble=0x3
         let white = word565(0x1F, 0x3F, 0x1F);
         let black = word565(0, 0, 0);
@@ -1019,8 +916,7 @@ mod tests {
         block.extend_from_slice(&alpha_bits.to_le_bytes());
         block.extend_from_slice(&white.to_le_bytes());
         block.extend_from_slice(&black.to_le_bytes());
-        // 2 bits per texel, LSB-first: texel0 bits[1:0]=00 (index0/white), texel1
-        // bits[3:2]=01 (index1/black), remaining texels default to index0.
+        // 2 бита на тексел, LSB-first: тексел0 bits[1:0]=00 (index0/белый), тексел1 bits[3:2]=01 (index1/чёрный), остальные по умолчанию index0.
         block.extend_from_slice(&(1u32 << 2).to_le_bytes());
         let mut bytes = header(4, 4, DDPF_FOURCC, FOURCC_DXT3, 0, [0; 4]);
         bytes.extend_from_slice(&block);
@@ -1029,12 +925,10 @@ mod tests {
         assert_eq!(canvas.get(1, 0), argb(0x33, 0, 0, 0));
     }
 
-    // --- BC3/DXT5 --------------------------------------------------------------------------
 
     #[test]
     fn decodes_bc3_eight_alpha_interpolated_mode() {
-        // a0=224 > a1=0: 8-value interpolated mode. 224/7 = 32 exactly, so every interpolated
-        // step lands on a whole number regardless of rounding: 192,160,128,96,64,32.
+        // a0=224 > a1=0: режим 8 интерполированных значений. 224/7 = 32 ровно, поэтому каждый шаг ложится на целое при любом округлении: 192,160,128,96,64,32.
         let a0 = 224u8;
         let a1 = 0u8;
         assert_eq!(
@@ -1045,10 +939,7 @@ mod tests {
 
     #[test]
     fn decodes_bc3_six_alpha_interpolated_mode() {
-        // a0=0 <= a1=200: 6-value interpolated mode. Per spec, alpha2=(4*a0+1*a1)/5,
-        // alpha3=(3*a0+2*a1)/5, alpha4=(2*a0+3*a1)/5, alpha5=(1*a0+4*a1)/5 — i.e. the palette
-        // moves from mostly-a0 (index 2) to mostly-a1 (index 5). With a0=0, a1=200 and
-        // 200/5 = 40 exact: 40,80,120,160. Indices 6/7 are fixed at 0/255.
+        // a0=0 <= a1=200: режим 6 интерполированных значений. По спецификации alpha2=(4*a0+1*a1)/5, alpha3=(3*a0+2*a1)/5, alpha4=(2*a0+3*a1)/5, alpha5=(1*a0+4*a1)/5 — палитра идёт от почти-a0 (индекс 2) к почти-a1 (индекс 5). При a0=0, a1=200 и 200/5 = 40 ровно: 40,80,120,160; индексы 6/7 фиксированы 0/255.
         assert_eq!(
             bc3_alpha_palette(0, 200),
             [0, 200, 40, 80, 120, 160, 0, 255]
@@ -1068,7 +959,7 @@ mod tests {
         block.extend_from_slice(&alpha_indices.to_le_bytes()[0..6]);
         block.extend_from_slice(&white.to_le_bytes());
         block.extend_from_slice(&black.to_le_bytes());
-        // Same LSB-first 2-bit convention as the BC2 test above.
+        // Та же LSB-first 2-битная конвенция, что в тесте BC2 выше.
         block.extend_from_slice(&(1u32 << 2).to_le_bytes());
         let mut bytes = header(4, 4, DDPF_FOURCC, FOURCC_DXT5, 0, [0; 4]);
         bytes.extend_from_slice(&block);
@@ -1077,12 +968,10 @@ mod tests {
         assert_eq!(canvas.get(1, 0), argb(0, 0, 0, 0));
     }
 
-    // --- Uncompressed / masked ---------------------------------------------------------------
 
     #[test]
     fn decodes_a8r8g8b8_uncompressed() {
-        // Matches the shipped variant exactly: masks R=00FF0000, G=0000FF00, B=000000FF,
-        // A=FF000000, little-endian bytes in memory order B,G,R,A.
+        // Точно шипнутый вариант: маски R=00FF0000, G=0000FF00, B=000000FF, A=FF000000, little-endian байты в памяти B,G,R,A.
         let masks = [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000];
         let mut bytes = header(1, 1, DDPF_RGB | DDPF_ALPHAPIXELS, 0, 32, masks);
         bytes.extend_from_slice(&[0x33, 0x22, 0x11, 0x80]); // B,G,R,A
@@ -1111,8 +1000,7 @@ mod tests {
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn decodes_real_shipped_dds_files() {
-        // Env-gated on the real game dir; skips cleanly in CI/sandboxes without the mounted
-        // volume. Spot-checks one shipped file of each of the four observed variants.
+        // Зависит от настоящей папки игры; чисто пропускается в CI/песочницах без смонтированного тома. Точечно проверяет по одному шипнутому файлу каждого из четырёх наблюдаемых вариантов.
         let samples: &[(&str, u32, u32)] = &[
             ("textures/art/graffity_1.dds", 256, 128),
             ("textures/floor/bigfloor_11.dds", 512, 512),
@@ -1135,9 +1023,8 @@ mod tests {
         }
     }
 
-    // --- M2.7 item 2: `decode_mip_chain` ------------------------------------------------------
 
-    /// A solid BC1 block encoding one flat color (4-color opaque mode, every texel index 0).
+    /// Сплошной блок BC1 одного плоского цвета (режим 4 непрозрачных цветов, каждый индекс тексела 0).
     fn solid_bc1_block(word: u16) -> Vec<u8> {
         let mut block = Vec::new();
         block.extend_from_slice(&word.to_le_bytes()); // color0
@@ -1148,8 +1035,7 @@ mod tests {
 
     #[test]
     fn decode_mip_chain_reads_every_shipped_level_in_the_files_own_concatenated_layout() {
-        // 8x8 BC1 base (2x2 = 4 blocks, solid white) + one 4x4 mip level (1 block, solid red),
-        // `DDSD_MIPMAPCOUNT` set with `dwMipMapCount = 2`.
+        // База BC1 8x8 (2x2 = 4 блока, сплошной белый) + один mip-уровень 4x4 (1 блок, сплошной красный), `DDSD_MIPMAPCOUNT` выставлен, `dwMipMapCount = 2`.
         let mut bytes = dxt1_header(8, 8);
         bytes[8..12].copy_from_slice(&DDSD_MIPMAPCOUNT.to_le_bytes());
         bytes[28..32].copy_from_slice(&2u32.to_le_bytes());
@@ -1170,9 +1056,7 @@ mod tests {
             .iter()
             .all(|&pixel| pixel == argb(255, 255, 0, 0)));
 
-        // `decode` (level 0 only) must still agree with `decode_mip_chain`'s own level 0 -- the
-        // pre-M2.7 contract this port's callers already depend on. `Canvas` has no `PartialEq`,
-        // so the fields are compared directly.
+        // `decode` (только уровень 0) обязан совпасть с уровнем 0 у `decode_mip_chain` — контракт, на котором держатся прежние вызывающие. У `Canvas` нет `PartialEq`, поля сравниваются напрямую.
         let level0_only = decode(&bytes).expect("decode still reads level 0 alone");
         assert_eq!((level0_only.w, level0_only.h), (levels[0].w, levels[0].h));
         assert_eq!(level0_only.px, levels[0].px);
@@ -1190,15 +1074,12 @@ mod tests {
 
     #[test]
     fn a_bogus_huge_mipmapcount_is_capped_not_trusted() {
-        // A hostile/corrupt `dwMipMapCount` must not drive an unbounded per-level loop -- capped
-        // at `MAX_MIP_LEVELS`, and then further bounded by how many levels the actual pixel
-        // pyramid has before both sides reach 1 (a 4x4 base has exactly 3: 4x4, 2x2, 1x1).
+        // Враждебный/битый `dwMipMapCount` не должен пускать неограниченный цикл по уровням: зажим `MAX_MIP_LEVELS`, затем число уровней настоящей пирамиды до 1 по обеим сторонам (у базы 4x4 ровно 3: 4x4, 2x2, 1x1).
         let mut bytes = dxt1_header(4, 4);
         bytes[8..12].copy_from_slice(&DDSD_MIPMAPCOUNT.to_le_bytes());
         bytes[28..32].copy_from_slice(&u32::MAX.to_le_bytes());
         let started = std::time::Instant::now();
-        // Only one real block's worth of data is present (level 0's), so decoding level 1 (the
-        // pyramid's 2x2 level) must fail on truncated data rather than hang.
+        // Данных на один настоящий блок (уровня 0): декодирование уровня 1 (2x2 пирамиды) обязано упасть на усечённых данных, а не повиснуть.
         bytes.extend_from_slice(&solid_bc1_block(word565(0x1F, 0x3F, 0x1F)));
         assert!(matches!(
             decode_mip_chain(&bytes),
@@ -1213,9 +1094,7 @@ mod tests {
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn decode_mip_chain_reads_every_level_of_the_real_10_level_shipped_file() {
-        // Env-gated on the real game dir; skips cleanly in CI/sandboxes without the mounted
-        // volume. `pd_met_constr_alpha.dds` is the plan's own cited "one shipped file has 10
-        // levels" example (BC3/DXT3, 512x512 base).
+        // Зависит от настоящей папки игры; чисто пропускается в CI/песочницах без смонтированного тома. `pd_met_constr_alpha.dds` — пример «один шипнутый файл с 10 уровнями» из плана (BC3/DXT3, база 512x512).
         let Some(bytes) = crate::shell::Assets::new(crate::test_support::paths::game_dir())
             .read_bytes("textures/power_of_law/tile/pd_met_constr_alpha.dds")
         else {

@@ -2,25 +2,10 @@
 
 use super::*;
 
-/// Блок D: сколько спрайтов на КАЖДЫЙ материал резервирует проход событийных эффектов.
-///
-/// Самая крупная шипнутая партикль-система взрыва даёт `MaxPartNum=50 * density + 10` = 60
-/// частиц, но одним материалом рисуется не больше нескольких эффектов одновременно. 2048
-/// спрайтов — это 12288 вершин по 36 байт = 442 КБ на материал, а материалов во всей таблице
-/// `3DEffects.txt` ровно 7. живых эффектов менеджер больше НЕ ограничивает (как и
-/// оригинал), поэтому при насыщенной сцене этот пул — единственный ресурсный предел, и
-/// переполнение обрезает ТОЛЬКО спрайты кадра (`ParticlePass::update`), не роняя ничего и не
-/// трогая логическое время попадания/огня.
+/// Сколько спрайтов на КАЖДЫЙ материал резервирует проход событийных эффектов. Крупнейшая шипнутая система взрыва — `MaxPartNum=50 * density + 10` = 60 частиц; 2048 спрайтов = 12288 вершин по 36 байт = 442 КБ на материал (в `3DEffects.txt` ровно 7 материалов). Живых эффектов менеджер НЕ ограничивает (как оригинал), поэтому при насыщенной сцене пул — единственный ресурсный предел, переполнение обрезает ТОЛЬКО спрайты кадра (`ParticlePass::update`), не трогая логическое время попадания/огня.
 pub(super) const EVENT_SPRITE_RESERVE: usize = 2048;
 
-/// Dark navy background clear. Before this milestone the main pass wrote directly into an
-/// `Rgba8UnormSrgb` target, so `wgpu::LoadOp::Clear`'s components were interpreted as LINEAR and
-/// hardware-encoded to gamma on store; `7/11/19` there stored gamma bytes of roughly `46/59/77`
-/// (`x -> 1.055*x^(1/2.4)-0.055` applied to `7/255` etc.). The main pass now writes directly into
-/// gamma-encoded bytes ([`LEVEL_COLOR_FORMAT`] is non-sRGB, design doc's blending-space decision),
-/// so the clear value IS the stored byte -- these are that same previously-implicit gamma byte
-/// triple, spelled out explicitly, so the visible background does not shift as an unplanned side
-/// effect of the format change.
+/// Тёмно-синий фон очистки. Раньше основной проход писал в `Rgba8UnormSrgb`, и компоненты `wgpu::LoadOp::Clear` читались как ЛИНЕЙНЫЕ и кодировались в гамму при записи: `7/11/19` давали байты гаммы ~`46/59/77`. Теперь проход пишет сразу в гамма-кодированные байты ([`LEVEL_COLOR_FORMAT`] не sRGB, решение о пространстве смешивания), значение очистки — и есть сохранённый байт; здесь та же ранее неявная тройка, чтобы фон не сдвинулся побочным эффектом смены формата.
 pub(super) const CLEAR_COLOR: wgpu::Color = wgpu::Color {
     r: 46.0 / 255.0,
     g: 59.0 / 255.0,
@@ -28,11 +13,7 @@ pub(super) const CLEAR_COLOR: wgpu::Color = wgpu::Color {
     a: 1.0,
 };
 
-/// M8 block 9: the colour `HiddenMovementScreen`'s slot 15 clears the device with — `dwColor = 0`
-/// (`sub_474CC0`, disassembled in `crate::logic::hidden_movement_screen`'s module doc). Black is
-/// black in either encoding, so unlike [`CLEAR_COLOR`] this needs no gamma bookkeeping; the alpha
-/// is `1.0` because this port presents the level frame OPAQUE
-/// (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`, the M2 opaque-window entry).
+/// Цвет очистки устройства слотом 15 `HiddenMovementScreen`: `dwColor = 0` (`sub_474CC0`, `crate::logic::hidden_movement_screen`). Чёрный одинаков в обеих кодировках (в отличие от [`CLEAR_COLOR`]); альфа `1.0` — порт показывает кадр уровня НЕПРОЗРАЧНЫМ.
 pub(super) const CURTAIN_COLOR: wgpu::Color = wgpu::Color {
     r: 0.0,
     g: 0.0,
@@ -40,104 +21,54 @@ pub(super) const CURTAIN_COLOR: wgpu::Color = wgpu::Color {
     a: 1.0,
 };
 
-/// The level's own fixed intermediate render-target format (design doc's blending-space decision):
-/// non-sRGB, gamma-encoded colour throughout, matching the original's 8-bit D3D7 fixed-function
-/// blending. Every main-pass pipeline targets this constant regardless of the caller's real surface
-/// format (`frame.format`); [`GpuLevel::render`] resolves the difference with a final blit.
+/// Формат промежуточной цели уровня: не sRGB, гамма-кодированный цвет, как 8-битное смешивание D3D7 оригинала. Все пайплайны основного прохода целят в него независимо от `frame.format`; разницу снимает финальный blit [`GpuLevel::render`].
 pub(super) const LEVEL_COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-/// Interleaved geometry accepted by the opaque base-texture pipeline.
+/// Чередующаяся геометрия непрозрачного пайплайна базовой текстуры.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct GpuVertex {
     pub position: [f32; 3],
     pub uv: [f32; 2],
-    /// The lightmap UV set. Zeroed when the source piece carries none.
+    /// Набор UV лайтмапы; нули, если у куска его нет.
     pub lm_uv: [f32; 2],
-    /// Object-space vertex normal (M2.5 Task 6/§5), consumed only by `reflection.wgsl`'s
-    /// `tcGen reflection` UV derivation -- every other pipeline ignores this attribute. Both
-    /// `general/basis` (`basis.rs`'s `BasisVertex::normal`) and every shipped `MASCEV04` mesh piece
-    /// carry one for 100% of their vertices (measured against the full 32-map corpus: 5750/5750
-    /// shared-mesh pieces, 1574/1574 static-mesh pieces, no length mismatches), so the `[0, 0, 1]`
-    /// fallback below is defensive rather than something the shipped corpus ever exercises.
+    /// Объектная нормаль вершины; нужна только `tcGen reflection` (`reflection.wgsl`). И `general/basis` (`basis.rs` `BasisVertex::normal`), и каждый кусок `MASCEV04` несут её для 100 % вершин (замер по 32 картам: 5750/5750 shared-mesh, 1574/1574 static-mesh), запасное `[0, 0, 1]` — защитное.
     pub normal: [f32; 3],
 }
 
-/// Which floor a draw's geometry belongs to.
-///
-/// `general/basis` tags every face with a floor index in its `+12` field (see `basis.rs`'s
-/// `BasisFace::flags`; real range `{1, 2}` across all 32 shipped maps). Placed static objects and
-/// shared-mesh instances carry no such tag at all -- the original loads them from a separate
-/// per-floor `object` subtree it never reads a floor number back out of for drawing purposes --
-/// so they get `Unassigned` here rather than a silent default floor, and always render regardless
-/// of [`FloorVisibility`].
+/// К какому этажу относится геометрия draw'а. `general/basis` метит грани индексом этажа в поле `+12` (`basis.rs` `BasisFace::flags`; реально `{1, 2}` на 32 картах). Расставленные статические объекты и shared-mesh экземпляры метки не несут (оригинал грузит их из отдельного поэтажного поддерева, номер этажа для рисования не читает), поэтому `Unassigned`, а не молчаливый этаж по умолчанию: рисуются всегда, независимо от [`FloorVisibility`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Floor {
-    /// A `general/basis` face's raw `+12` value, verbatim. Not a closed `{1, 2}` enum: modded data
-    /// could ship a different value, and it still gets its own bucket and its own toggle-eligible
-    /// draw rather than being folded into an existing floor.
+    /// Сырое `+12` грани `general/basis`, как есть. Не замкнутый `{1, 2}`: моды могут нести иное, оно получает свою корзину и свой переключаемый draw.
     Numbered(u32),
-    /// No floor tag (placed objects, shared-mesh instances, and the `transient/floors` fallback
-    /// path taken when a level has no `general/basis` section at all).
+    /// Нет метки этажа (расставленные объекты, shared-mesh экземпляры и запасной путь `transient/floors` при уровне без секции `general/basis`).
     Unassigned,
-    /// The level's skybox cube (M2.5 Chunk 2/M2.7 fix, `level/skybox.rs`): like [`Self::Unassigned`]
-    /// it always renders and is never culled, but [`GpuLevel`] additionally re-centers it on the
-    /// CURRENT camera position every frame (instead of the [`PreparedDraw::model`] baked once at
-    /// prepare time) and never lets it write depth -- see [`GpuLevel::render`]'s per-frame model
-    /// rewrite and [`pipeline_key_for_stage`]. Recon (`recon/MULTIPASS-AND-SKY.md` Q4, extended
-    /// during this fix) confirms the six faces are not level-file data at all: `kdgame.exe`
-    /// unconditionally constructs a `LongShot` member (`env/front|back|left|right|up|down`) inside
-    /// every `PoLGameLevel`, so there was never a level-file section for the port to have missed --
-    /// this variant's own camera-following behavior is this port's reconstruction of the "classic"
-    /// distant-background convention, not a recovered original render path (bounded recon could not
-    /// pin down the original's exact centering/extent/depth behavior; see
-    /// `oracle/KNOWN_DIVERGENCES.md`).
+    /// Skybox-куб уровня (`level/skybox.rs`): как [`Self::Unassigned`] рисуется всегда, но [`GpuLevel`] каждый кадр пере-центрирует его на ТЕКУЩУЮ камеру (а не берёт [`PreparedDraw::model`], запечённую при подготовке) и не даёт писать глубину ([`GpuLevel::render`], [`pipeline_key_for_stage`]). Recon (`recon/MULTIPASS-AND-SKY.md` Q4): шесть граней — не данные файла уровня: `kdgame.exe` безусловно конструирует `LongShot` (`env/front|back|left|right|up|down`) внутри каждого `PoLGameLevel`. ОТСТУПЛЕНИЕ: следование за камерой — реконструкция порта по «классической» конвенции дальнего фона, не восстановленный путь оригинала (точное центрирование/протяжённость/глубина не выяснены).
     Sky,
 }
 
-/// Runtime floor visibility (M2.4 scope item 2): which [`Floor::Numbered`] draws
-/// [`GpuLevel::render`] submits this frame. [`Floor::Unassigned`] draws always render. Cycled by a
-/// key binding in the level scene (`crates/kdgame/src/level/scene.rs`); the port does not
-/// reproduce the original's zoom-gated roof reveal (product decision,
-/// `docs/superpowers/plans/2026-07-28-kdgame-m2.4-floors-and-roofs.md`).
+/// Видимость этажей во время работы: какие [`Floor::Numbered`] отправляет [`GpuLevel::render`] в кадр ([`Floor::Unassigned`] рисуются всегда). Переключается клавишей в сцене (`crates/kdgame/src/level/scene.rs`); показ крыши по зуму у оригинала порт не воспроизводит (решение по продукту).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FloorVisibility {
-    /// Every floor renders — what `Home` switches TO.
+    /// Рисуются все этажи — то, на что переключает `Home`.
     All,
-    /// Only the lowest-numbered floor tag present in the level renders, plus every
-    /// [`Floor::Unassigned`] draw -- the original's "roof off" ground-floor reveal.
+    /// Рисуется только наименьший этаж уровня плюс все [`Floor::Unassigned`] — «крыша снята» оригинала.
     ///
-    /// **The default, and a level really does open this way** (`PLAN.md` F6). The state lives in
-    /// the global byte `byte_70C048`, which sits in the BSS tail of `.data` and is therefore zeroed
-    /// by the PE loader; the level loader's tail (`sub_41EF70` at `0x41FD44`) only READS it, as
-    /// `floor_limit = (byte != 0) + 1`. No initialiser exists anywhere — a whole-image scan for the
-    /// literal finds six references and the only direct writer is `sub_420A40`, reachable solely
-    /// from the `Home` key. So zero is the shipped starting state, and zero means ground floor
-    /// only. See `docs/audit/recon-roof-initial-state.md`.
+    /// Это умолчание, уровень и правда так открывается: состояние — глобальный байт `byte_70C048` в BSS-хвосте `.data`, обнуляемый загрузчиком PE; хвост загрузчика уровня (`sub_41EF70` на `0x41FD44`) только ЧИТАЕТ: `floor_limit = (byte != 0) + 1`. Инициализатора нет: скан образа по литералу даёт шесть ссылок, единственный прямой писатель — `sub_420A40`, достижимый только с клавиши `Home`. Ноль — стартовое состояние, ноль = только нижний этаж.
     ///
-    /// ⚠️ Known divergence: in the original that byte is per-PROCESS and survives a level change,
-    /// while this port rebuilds the scene per level and therefore resets to this default each time.
+    /// ОТСТУПЛЕНИЕ: у оригинала байт — на ПРОЦЕСС и переживает смену уровня, порт пересобирает сцену на уровень и сбрасывает к умолчанию.
     #[default]
     GroundOnly,
 }
 
-/// What one [`PreparedStage`] samples: a named texture (indexes [`PreparedLevel::textures`]), or
-/// the level's shared baked lightmap atlas (design doc §3 -- `$lightmap` is an ordinary stage, not
-/// a bespoke pipeline). Every texture's GPU bind group carries the atlas view/sampler regardless
-/// of which base texture it is, so a [`Self::Lightmap`] stage can reuse any valid texture index for
-/// its bind group (`GpuLevel` picks the draw's own primary texture).
+/// Что сэмплирует один [`PreparedStage`]: именованную текстуру (индекс [`PreparedLevel::textures`]) или общий запечённый атлас лайтмапов (`$lightmap` — обычная стадия, не особый пайплайн). Bind group каждой текстуры несёт view/sampler атласа независимо от текстуры, поэтому стадия [`Self::Lightmap`] берёт любой валидный индекс (`GpuLevel` берёт первичную текстуру draw'а).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StageSource {
     Texture(usize),
     Lightmap,
 }
 
-/// One resolved, drawable stage of a [`PreparedDraw`] (M2.5 design doc §1-§4): everything
-/// [`GpuLevel`] needs to key its per-stage pipeline and derive its per-stage uniform. Mirrors
-/// [`crate::level::shader::RenderStage`] with its texture reference resolved to [`StageSource`]
-/// and, for every stage after the first, `depth_write` already forced off (design doc §2's
-/// multi-stage rule -- baked in at prepare time since it only needs this stage's position in the
-/// list, which is fixed once, not a per-frame GPU decision).
+/// Одна разрешённая рисуемая стадия [`PreparedDraw`]: всё, что нужно [`GpuLevel`] для ключа пайплайна и покадрового uniform. Отражает [`crate::level::shader::RenderStage`] с текстурой, разрешённой в [`StageSource`], и для каждой стадии после первой с уже выключенным `depth_write` (правило многопроходности: нужна позиция стадии в списке, фиксированная один раз, а не покадровое решение GPU).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreparedStage {
     pub source: StageSource,
@@ -146,44 +77,24 @@ pub struct PreparedStage {
     pub alpha_test: Option<f32>,
     pub depth_write: bool,
     pub depth_equal: bool,
-    /// `clampmap` (clamp-to-edge) rather than `map` (repeat); design doc §4. Meaningless (and
-    /// always `false`) for a [`StageSource::Lightmap`] stage, which always uses the atlas's own
-    /// dedicated clamp sampler.
+    /// `clampmap` (clamp-to-edge) вместо `map` (repeat); для стадии [`StageSource::Lightmap`] не значима (всегда `false`: у атласа свой clamp-сэмплер).
     pub clamp: bool,
-    /// `tcGen reflection` (design doc §5, Task 6): this stage samples a view-space reflection UV
-    /// (`reflection.wgsl`) instead of its stored vertex UV. Never `true` together with
-    /// [`StageSource::Lightmap`] in the shipped corpus (`$lightmap` and `tcGen reflection` never
-    /// co-occur in one stage, `SHADER-CORPUS-CENSUS.md` §4/§5) or with `clamp`.
+    /// `tcGen reflection`: стадия сэмплирует view-space UV отражения (`reflection.wgsl`) вместо вершинного. В шипнутом корпусе не бывает вместе с [`StageSource::Lightmap`] (`SHADER-CORPUS-CENSUS.md` §4/§5) или `clamp`.
     pub reflection: bool,
-    /// `nomipmap` (M2.7 item 2): upload a single mip level for [`Self::source`]'s texture instead
-    /// of a chain. Meaningless for a [`StageSource::Lightmap`] stage (the atlas is always a single
-    /// level, no material drives it). When two stages of a level disagree on this for the SAME
-    /// underlying texture (a shipped corpus rarity, if it occurs at all), `GpuLevel::create`
-    /// resolves it by "any consumer says `nomipmap`" -- see its own texture-upload code.
+    /// `nomipmap`: грузить один уровень mip вместо цепочки для текстуры [`Self::source`]; для [`StageSource::Lightmap`] не значима (атлас всегда один уровень). Если две стадии уровня расходятся по этому полю для ОДНОЙ текстуры, `GpuLevel::create` решает «любой потребитель говорит `nomipmap`» (код загрузки текстур).
     pub no_mipmap: bool,
-    /// `rgbGen` (recon `ANIMATION-AND-COLOR.md` Q1/Q2). [`RgbGen::Wave`] is evaluated on the
-    /// CPU once per draw per frame ([`GpuLevel::render`]) into [`DrawUniform::color_multiplier`];
-    /// [`RgbGen::Vertex`] renders identically to [`RgbGen::None`] (the `+24` `general/basis` field
-    /// measurement did not support wiring it to a real per-vertex color -- see
-    /// `oracle/KNOWN_DIVERGENCES.md`).
+    /// `rgbGen` (recon `ANIMATION-AND-COLOR.md` Q1/Q2). [`RgbGen::Wave`] считается на CPU раз на draw на кадр ([`GpuLevel::render`]) в [`DrawUniform::color_multiplier`]; [`RgbGen::Vertex`] рисуется как [`RgbGen::None`] (замер поля `+24` `general/basis` не подтвердил подключение к настоящему вершинному цвету).
     pub rgb_gen: RgbGen,
-    /// `alphaGen`. See [`Self::rgb_gen`]'s doc comment.
+    /// `alphaGen`; см. [`Self::rgb_gen`].
     pub alpha_gen: AlphaGen,
-    /// Dynamic `tcMod rotate`/`scroll` entries, in source order (recon Q3). Composed into a
-    /// texture transform matrix on the CPU once per draw per frame; empty (the identity transform)
-    /// for a stage with no dynamic `tcMod` at all -- most stages.
+    /// Динамические `tcMod rotate`/`scroll` по порядку источника (recon Q3); на CPU раз на draw на кадр собираются в матрицу преобразования текстуры; пусто (тождество) у стадии без динамического `tcMod`.
     pub tcmod: Vec<TcModEntry>,
-    /// `zbias`'s literal value, copied verbatim (recon Q4). Joins [`PipelineKey`] as a depth-
-    /// bias pipeline state; see [`depth_bias_for`] for the port's documented mapping decision.
+    /// Литерал `zbias` как есть (recon Q4); входит в [`PipelineKey`] как состояние depth-bias; отображение порта — [`depth_bias_for`].
     pub zbias: Option<i32>,
 }
 
 impl PreparedStage {
-    /// Whether this stage's [`DrawUniform`] needs recomputing every frame from the current game
-    /// clock: a wave-driven `rgbGen`/`alphaGen`, or any dynamic `tcMod`. [`RgbGen::Vertex`]/
-    /// [`AlphaGen::Vertex`] and `zbias` do NOT require a per-frame uniform rewrite (vertex color is
-    /// static per-vertex GPU data were it wired up, and `zbias` is a pipeline-time depth-bias
-    /// state, not a per-draw uniform).
+    /// Нужен ли [`DrawUniform`] стадии покадровый пересчёт от игровых часов: волновой `rgbGen`/`alphaGen` или любой динамический `tcMod`. [`RgbGen::Vertex`]/[`AlphaGen::Vertex`] и `zbias` покадровой записи НЕ требуют (вершинный цвет статичен в GPU-данных, `zbias` — состояние depth-bias пайплайна).
     pub(super) fn has_per_frame_animation(&self) -> bool {
         matches!(self.rgb_gen, RgbGen::Wave(_))
             || matches!(self.alpha_gen, AlphaGen::Wave(_))
@@ -191,9 +102,7 @@ impl PreparedStage {
     }
 }
 
-/// One resolved multipass stage input to [`PreparedLevel::from_multistage_pieces`]. Texture
-/// resolution (turning a [`StageTexture::Map`] name into a real [`DecodedTexture`]) is the
-/// caller's job, same as [`PreparedLevel::from_pieces`] already requires for its one stage.
+/// Один разрешённый вход многопроходной стадии для [`PreparedLevel::from_multistage_pieces`]; разрешение текстуры ([`StageTexture::Map`] → [`DecodedTexture`]) — дело вызывающего, как у [`PreparedLevel::from_pieces`].
 pub struct StageInput<S: AsRef<str>> {
     pub texture: StageTextureInput<S>,
     pub blend: BlendMode,
@@ -202,150 +111,81 @@ pub struct StageInput<S: AsRef<str>> {
     pub depth_write: bool,
     pub depth_equal: bool,
     pub clamp: bool,
-    /// `tcGen reflection` (design doc §5, Task 6): see [`PreparedStage::reflection`].
+    /// `tcGen reflection`: [`PreparedStage::reflection`].
     pub reflection: bool,
-    /// `nomipmap` (M2.7 item 2): see [`PreparedStage::no_mipmap`].
+    /// `nomipmap`: [`PreparedStage::no_mipmap`].
     pub no_mipmap: bool,
-    /// `rgbGen`: see [`PreparedStage::rgb_gen`].
+    /// `rgbGen`: [`PreparedStage::rgb_gen`].
     pub rgb_gen: RgbGen,
-    /// `alphaGen`: see [`PreparedStage::alpha_gen`].
+    /// `alphaGen`: [`PreparedStage::alpha_gen`].
     pub alpha_gen: AlphaGen,
-    /// Dynamic `tcMod` entries: see [`PreparedStage::tcmod`].
+    /// Динамические `tcMod`: [`PreparedStage::tcmod`].
     pub tcmod: Vec<TcModEntry>,
-    /// `zbias`: see [`PreparedStage::zbias`].
+    /// `zbias`: [`PreparedStage::zbias`].
     pub zbias: Option<i32>,
 }
 
-/// The texture half of a [`StageInput`].
+/// Текстурная половина [`StageInput`].
 pub enum StageTextureInput<S: AsRef<str>> {
     Map { key: S, texture: DecodedTexture },
     Lightmap,
 }
 
-/// CPU-only draw packet: one material's worth of shared geometry, drawn once per
-/// [`Self::stages`] entry (M2.5 multipass, design doc §2 -- "Do not duplicate geometry").
+/// Пакет draw'а только для CPU: геометрия одного материала, рисуется по разу на каждую запись [`Self::stages`] (многопроходность: геометрию не дублировать).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreparedDraw {
     pub name: String,
     pub vertices: Vec<GpuVertex>,
-    /// (сток ВЗ): u32 — `general/basis` pd_5floor несёт 74272 вершины, u16-индекс
-    /// такие карты не адресует; буфер индексов и `IndexFormat::Uint32` в рендере согласованы.
+    /// `u32`: `general/basis` `pd_5floor` несёт 74272 вершины, `u16`-индекс такие карты не адресует; буфер индексов и `IndexFormat::Uint32` в рендере согласованы.
     pub indices: Vec<u32>,
-    /// Legacy single-stage accessor: [`Self::stages`]`[0]`'s texture when that stage samples a
-    /// named texture, otherwise an arbitrary valid index (see [`Self::stages`]'s doc comment for
-    /// when that can happen). Kept for callers that only ever produced one stage (every
-    /// [`PreparedLevel::from_pieces`] caller, pre-M2.5) and for [`GpuError`]/diagnostic reporting;
-    /// [`GpuLevel::render`] itself draws from [`Self::stages`], not this field.
+    /// Унаследованный доступ для одной стадии: текстура [`Self::stages`]`[0]`, если она сэмплирует именованную текстуру, иначе произвольный валидный индекс. Для вызывающих, выпускающих одну стадию ([`PreparedLevel::from_pieces`]), и для диагностики [`GpuError`]; [`GpuLevel::render`] рисует из [`Self::stages`].
     pub texture: usize,
-    /// Engine row-matrix transformed numerically into glam's column-matrix array.
+    /// Построчная матрица движка, численно преобразованная в столбцовый массив glam.
     pub model: [f32; 16],
-    /// Legacy single-stage accessor: [`Self::stages`]`[0]`'s own `uv_scale`.
+    /// Унаследованный доступ: `uv_scale` стадии [`Self::stages`]`[0]`.
     pub uv_scale: [f32; 2],
-    /// The material-level state: `cull`/`surfaceparam` flags, consumed by [`GpuLevel`] for
-    /// every stage of this draw (design doc §1 -- `MaterialState` is not duplicated per stage).
-    /// Its `blend`/`alpha_test`/`depth_*` fields mirror [`Self::stages`]`[0]` for a single-stage
-    /// material (the M2/M2.2 selected-stage result); a multi-stage draw's actual per-stage
-    /// blend/alpha/depth state lives in [`Self::stages`], not here.
+    /// Состояние уровня материала: флаги `cull`/`surfaceparam` для каждой стадии draw'а (`MaterialState` не дублируется по стадиям). Поля `blend`/`alpha_test`/`depth_*` у одностадийного материала зеркалят [`Self::stages`]`[0]`; фактическое покадровое blend/alpha/depth многостадийного draw'а — в [`Self::stages`].
     pub state: MaterialState,
-    /// Mean of the piece's local-space (pre-`model`) vertex positions, computed once here.
-    /// [`GpuLevel::render`] transforms it by `model` every frame to sort the transparent bucket
-    /// back-to-front against the current camera position (design doc §6/Task B6).
+    /// Среднее локальных (до `model`) позиций вершин куска, считается один раз; [`GpuLevel::render`] переводит его `model` каждый кадр, чтобы сортировать прозрачную корзину от дальнего к ближнему относительно камеры.
     pub centroid: [f32; 3],
-    /// Which floor this draw belongs to, consumed by [`GpuLevel::render`] to filter draws
-    /// by [`FloorVisibility`].
+    /// Этаж draw'а — для фильтра [`FloorVisibility`] в [`GpuLevel::render`].
     pub floor: Floor,
-    /// Every stage this draw executes, in source order, over the SAME [`Self::vertices`]/
-    /// [`Self::indices`] (M2.5 design doc §1-§4). Always has at least one entry:
-    /// [`PreparedLevel::from_pieces`] synthesizes a single entry from its one
-    /// `(texture, uv_scale, MaterialState)` input;
-    /// [`PreparedLevel::from_multistage_pieces`] builds the full list from a
-    /// [`crate::level::shader::ShaderDef::stage_list`] result.
+    /// Все стадии draw'а по порядку источника над ОДНИМИ [`Self::vertices`]/[`Self::indices`]; всегда минимум одна: [`PreparedLevel::from_pieces`] синтезирует одну из своего `(texture, uv_scale, MaterialState)`, [`PreparedLevel::from_multistage_pieces`] строит полный список из [`crate::level::shader::ShaderDef::stage_list`].
     pub stages: Vec<PreparedStage>,
-    /// Whether [`Self::stages`] (always exactly one entry when this is `true`) is M2.1's folded
-    /// base+lightmap fast path (design doc §3): `true` for every [`PreparedLevel::from_pieces`]
-    /// draw (the untouched M2/M2.2 legacy single-stage model, which already renders through
-    /// `lightmap.wgsl`'s two-stage multitexture fold whenever the level has an atlas), `false` for
-    /// every [`PreparedLevel::from_multistage_pieces`] draw (the general per-stage path, where a
-    /// `$lightmap` stage is drawn as its own ordinary blended pass instead). [`GpuLevel`] uses this
-    /// to pick which compiled shader a draw's stage(s) render with.
+    /// Является ли [`Self::stages`] (при `true` ровно одна запись) быстрым путём со сложенными база+лайтмап: `true` для каждого draw'а [`PreparedLevel::from_pieces`] (унаследованная одностадийная модель, при атласе рисуется через двухстадийный multitexture-fold `lightmap.wgsl`), `false` для [`PreparedLevel::from_multistage_pieces`] (общий поэтапный путь: стадия `$lightmap` — отдельный обычный смешиваемый проход). По нему [`GpuLevel`] выбирает скомпилированный шейдер.
     pub folds_lightmap: bool,
-    /// This draw's own [`FrontFacePolarity`] (M2.7 item 1), majority-voted once here over the
-    /// piece's own LOCAL-space triangles (`prepare_geometry`, before `model` is applied -- same
-    /// space `SHADER-RENDER-STATE.md`'s winding measurement used). Meaningful only for
-    /// [`Floor::Unassigned`] draws; [`effective_cull`]/[`effective_front_face`] ignore it for
-    /// [`Floor::Numbered`]/[`Floor::Sky`], which have their own settled/don't-care conventions.
-    /// Computed once per piece at prepare time (not per frame); recomputed once per placement
-    /// instance of a shared-mesh asset rather than cached across placements -- a deliberate
-    /// simplification, since every placement of the same shared-mesh asset carries byte-identical
-    /// LOCAL-space geometry (`scene.rs`'s `project_placed_objects` only ever rewrites `piece.world`,
-    /// never `positions`/`normals`/`indices`), so the vote is idempotent across placements and the
-    /// whole shipped corpus (134774 object triangles) is cheap enough to vote over at prepare time
-    /// without a cross-placement cache.
+    /// [`FrontFacePolarity`] этого draw'а, один раз выбранная большинством по ЛОКАЛЬНЫМ (до `model`) треугольникам куска (`prepare_geometry`; то же пространство, что замер обхода `SHADER-RENDER-STATE.md`). Значима только для [`Floor::Unassigned`]: [`effective_cull`]/[`effective_front_face`] игнорируют её для [`Floor::Numbered`]/[`Floor::Sky`] (у них свои установленные/безразличные конвенции). Считается при подготовке, не покадрово; для shared-mesh заново на каждое размещение, без кэша между ними: геометрия в локальном пространстве у всех размещений байт-в-байт одна (`scene.rs` `project_placed_objects` переписывает только `piece.world`), голосование идемпотентно, а весь шипнутый корпус (134774 треугольника объектов) дёшев.
     pub polarity: FrontFacePolarity,
 }
 
-/// GPU-independent level data, safe to prepare before a device exists.
+/// Не зависящие от GPU данные уровня; безопасно готовить до появления устройства.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreparedLevel {
-    /// Immutable draw packets. `Arc::make_mut` creates a new identity which invalidates an existing
-    /// [`GpuLevel`] rather than allowing it to render stale buffers.
+    /// Неизменяемые пакеты draw'ов: `Arc::make_mut` создаёт новое тождество и инвалидирует существующий [`GpuLevel`], а не даёт рисовать устаревшие буферы.
     pub draws: Arc<[PreparedDraw]>,
-    /// Immutable decoded textures retained for lazy GPU creation.
+    /// Неизменяемые декодированные текстуры для ленивого создания на GPU.
     pub textures: Arc<[DecodedTexture]>,
     pub bounds: Obb3,
-    /// Normalized texture identities parallel to `textures`; used for deterministic deduplication.
+    /// Нормализованные ключи текстур параллельно `textures` — детерминированная дедупликация.
     pub texture_keys: Arc<[String]>,
-    /// The level's baked lightmap atlas. `None` selects the base-only pipeline, which is byte
-    /// identical to M2: a map with no atlas, a disabled `system.video.lightmaps`, or geometry with
-    /// no second UV set all land here.
+    /// Запечённый атлас лайтмапов уровня. `None` — пайплайн только с базой, байт в байт как раньше: карта без атласа, выключенный `system.video.lightmaps` или геометрия без второго набора UV.
     pub lightmap: Option<Arc<DecodedTexture>>,
-    /// The level's placed halo sprites (`recon/HALO-EFFECTS.md`), empty when the map places none
-    /// or the effect table could not be read. Unlike every other field here these are NOT draw
-    /// packets: halos are rebuilt each frame by [`super::halo_pass::HaloPass`], so what is stored
-    /// is their placement data, not geometry.
+    /// Расставленные ореолы уровня (`recon/HALO-EFFECTS.md`); пусто, если карта их не ставит или таблицу эффектов не прочитать. Не пакеты draw'ов: ореолы пересобирает каждый кадр [`super::halo_pass::HaloPass`], хранятся данные размещения.
     pub halos: Arc<[HaloInstance]>,
-    /// The `halo` material resolved out of `Shaders.sys/effects.shader`: the sprite texture and
-    /// the blend its `blendfunc` asks for. `None` whenever [`Self::halos`] is empty.
+    /// Материал `halo` из `Shaders.sys/effects.shader`: текстура спрайта и blend из его `blendfunc`; `None`, когда [`Self::halos`] пуст.
     pub halo_material: Option<Arc<HaloMaterial>>,
-    /// The level's placed particle systems (`crate::level::particles`), empty when the map places
-    /// none. Like [`Self::halos`] these are not draw packets but live simulations: the renderer
-    /// advances each one and rebuilds its sprites every frame.
-    ///
-    /// Unlike halos, particles do NOT all share one material: the five shipped systems name five
-    /// different ones, so each system carries an index into [`Self::particle_materials`].
+    /// Расставленные системы частиц (`crate::level::particles`); пусто, если карта их не ставит. Как [`Self::halos`], не пакеты draw'ов, а живые симуляции: рендер продвигает каждую и пересобирает спрайты каждый кадр. В отличие от ореолов материалы у них разные (пять шипнутых систем называют пять), у каждой индекс в [`Self::particle_materials`].
     pub particles: Arc<[PlacedParticles]>,
-    /// The materials [`Self::particles`] index into, deduplicated by name. Empty whenever
-    /// [`Self::particles`] is.
+    /// Материалы, на которые индексирует [`Self::particles`], без дублей по имени; пусто, когда пуст [`Self::particles`].
     pub particle_materials: Arc<[ParticleMaterial]>,
-    /// Every distinct skin+material set the level's population needs, deduplicated so that
-    /// several bodies sharing one `.SKIN` (or a `.SKIN` whose own pieces reuse one texture --
-    /// `hacker_head_shad`/`hacker_eye_shad` both sampling `head.tga`) share ONE mesh/material set
-    /// instead of each body carrying its own copy (`oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry).
-    /// [`Self::characters`] indexes into this. Empty when the level places nobody, or nobody's
-    /// data resolved -- tolerated exactly like a missing halo or particle system.
+    /// Все различные наборы skin+материал, нужные населению уровня, без дублей: несколько тел с одним `.SKIN` (или `.SKIN`, чьи куски делят текстуру — `hacker_head_shad`/`hacker_eye_shad` на `head.tga`) делят ОДИН набор меш/материал, а не копию на тело. Индексирует [`Self::characters`]; пусто, если уровень никого не ставит или данные не разрешились (терпимо, как нехватка ореола или системы частиц).
     pub character_kinds: Arc<[CharacterKind]>,
-    /// Every placed, animated body the level's population resolved
-    /// (`crate::logic::spawn_runtime::populate`, see `crate::level::scene::load_population`).
-    /// Empty under the same conditions as [`Self::character_kinds`].
+    /// Все расставленные анимированные тела населения (`crate::logic::spawn_runtime::populate`, `crate::level::scene::load_population`); пусто при тех же условиях, что [`Self::character_kinds`].
     pub characters: Arc<[PlacedCharacterInstance]>,
-    /// The `person_simple_shadow` material (`Shaders.sys/shaders.shader`) every placed character's
-    /// shadow draws with (`level/shadow_pass.rs`). Like [`Self::halo_material`], `None` whenever
-    /// there is nothing to attach it to (an empty [`Self::characters`]) or the material/texture did
-    /// not resolve -- a level then renders its population with no shadows rather than failing to
-    /// load.
+    /// Материал `person_simple_shadow` (`Shaders.sys/shaders.shader`), которым рисуются тени всех персонажей (`level/shadow_pass.rs`). Как [`Self::halo_material`], `None`, если крепить не к чему (пустой [`Self::characters`]) или материал/текстура не разрешились: население рисуется без теней, а не не грузится.
     pub shadow_material: Option<Arc<ShadowMaterial>>,
-    /// The level's four tactical hex overlay materials (`level/grid_pass.rs`). Engine-wide
-    /// content (`Shaders.sys/effects.shader`), not level-placed, so unlike [`Self::halo_material`]
-    /// this is never empty for a level that loaded at all -- but any INDIVIDUAL layer inside it can
-    /// still be `None` if that one material or texture failed to resolve.
+    /// Четыре материала тактической гекс-накладки (`level/grid_pass.rs`): движковое содержимое (`Shaders.sys/effects.shader`), а не расставленное, поэтому у загруженного уровня не пусто; отдельный слой может быть `None`, если его материал или текстура не разрешились.
     pub grid_materials: Arc<GridMaterials>,
-    /// Блок D: материалы, которыми рисуются СОБЫТИЙНЫЕ эффекты (`level/effects.rs`) — выстрел,
-    /// попадание, взрыв, горящая земля.
-    ///
-    /// Отдельный список, а не расширение [`Self::particle_materials`], по двум причинам. Во-первых,
-    /// там лежат материалы того, что уровень РАЗМЕСТИЛ, и корпусный тест проверяет этот список
-    /// именно как «что разместила карта». Во-вторых, эти материалы — движковое содержимое: их
-    /// разрешают один раз по всей таблице `3DEffects.txt` (во всём шипнутом файле их ровно 7 на
-    /// 25 систем), независимо от того, что стоит на карте. Пусто, когда таблицы эффектов нет.
+    /// Материалы СОБЫТИЙНЫХ эффектов (`level/effects.rs`): выстрел, попадание, взрыв, горящая земля. Отдельный список, а не часть [`Self::particle_materials`]: там материалы того, что уровень РАЗМЕСТИЛ (корпусный тест проверяет «что разместила карта»), а эти — движковое содержимое, разрешается один раз по всей `3DEffects.txt` (в шипнутом файле их 7 на 25 систем) независимо от карты. Пусто, когда таблицы эффектов нет.
     pub event_particle_materials: Arc<[ParticleMaterial]>,
 }

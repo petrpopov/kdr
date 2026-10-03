@@ -1,44 +1,13 @@
-//! Offscreen single-frame capture at an arbitrary pose and resolution.
+//! Офлайн-захват одного кадра в произвольной позе и разрешении.
 //!
-//! The corpus capture test is fixed at 640x480 and renders a whole map list; comparing against the
-//! original wants ONE frame at 800x600 -- the original's hardcoded resolution (`sub_46BCE0`) -- so
-//! crops line up one-to-one with no rescaling.
+//! Корпусный тест захвата зафиксирован на 640×480 и рисует целый список карт; сравнение с оригиналом требует ОДНОГО кадра 800×600 — зашитого разрешения оригинала (`sub_46BCE0`), — чтобы фрагменты совпадали один к одному без масштабирования. Рисует несколько кадров через один `GpuLevel`, потому что спрайты ореолов разгораются за 0.5 с: один кадр не показывает их вовсе.
 //!
-//! Renders several frames through one `GpuLevel` because halo sprites fade in over 0.5 s: a single
-//! frame shows none of them.
+//! Использование: `cargo run -p kdgame --example shoot --release -- <level> <x,y,z,yawDeg,pitchDeg> <out.png> [width height] [all|ground] [gamma] [clock] [grid] [select=HEX] [cursor=HEX] [possess] [give=SYS_NAME] [effect=SYSTEM] [at=X,Y,Z]`
 //!
-//! Usage:
-//!   cargo run -p kdgame --example shoot --release -- <level> <x,y,z,yawDeg,pitchDeg> <out.png> \
-//!       [width height] [all|ground] [gamma] [clock] [grid] [select=HEX] [cursor=HEX] [possess] \
-//!       [give=SYS_NAME] [effect=SYSTEM] [at=X,Y,Z]
-//!
-//! The trailing `grid` flag builds and pushes the M5.3 tactical hex overlay
-//! (`level/grid_pass.rs`) content for this capture directly into `GpuLevel` -- the example
-//! never goes through `GameScene::render`, which is what pushes the layers in the live game
-//! (since KDR-95 they are drawn ALWAYS there; no visibility gate). A dedicated `shoot_grid`
-//! example used to carry this instead;
-//! it was ~85% identical to this file (device setup, readback, PNG encode, pose parsing), so a
-//! review folded it into one optional flag here rather than keeping two near-duplicate examples.
-//!
-//! `select=HEX`/`cursor=HEX`/`possess` are M5.4's own debug-capture hooks
-//! (`GameScene::debug_select_by_hex`/`debug_set_cursor_hex`/`set_possess_any`) -- there is no
-//! window here to click through, so this is how a reproducible screenshot of "a body selected,
-//! its move zone drawn" gets made at all. `select=HEX` selects whoever stands on that hex (subject
-//! to `crate::logic::squad::can_select` unless `possess` is also given); `cursor=HEX` pins the
-//! `path` layer's route target the way a hovering mouse would. Either implies `grid` (there is no
-//! point selecting a body without also asking to see the overlay it drives).
-//!
-//! `give=SYS_NAME` is M5.7's own debug flag (`crate::core::cli::LaunchOptions::give`/
-//! `crate::level::scene::DebugOptions::give`) -- puts the named item in the hands of every body
-//! this level already arms, so a screenshot can show off any one of the 49 shipped weapon models
-//! without hunting for a campaign level that happens to carry it.
-//!
-//! `effect=SYSTEM` (блок D) играет названную систему `3DEffects.txt` через тот же
-//! `GameScene::play_hit_effect`, каким её играет попадание — с посадкой на землю. Точка берётся
-//! из `at=X,Y,Z`, а без него — позиция первого бойца игрока. Без этого флага у капчура нет
-//! способа показать боевой эффект глазами вообще: он рисует напрямую через `GpuLevel`, минуя
-//! `GameScene::render`, где живая игра отдаёт спрайты рендеру каждый кадр.
-//! Пример: `... h_sandbox "44,22,8,8,-20" /tmp/f.png 800 600 all 1.0 1.2 effect=ground_flame`.
+//! Хвостовой флаг `grid` строит и кладёт содержимое тактической гекс-накладки (`level/grid_pass.rs`) для этого захвата прямо в `GpuLevel` — пример никогда не идёт через `GameScene::render`, который кладёт слои в живой игре (там они рисуются ВСЕГДА, без гейта видимости). Отдельный пример `shoot_grid` раньше нёс это; он был на ~85% идентичен этому файлу (настройка устройства, чтение обратно, кодирование PNG, разбор позы), поэтому ревью свело его в один необязательный флаг вместо двух почти одинаковых примеров.
+//! `select=HEX`/`cursor=HEX`/`possess` — отладочные крючки захвата (`GameScene::debug_select_by_hex`/`debug_set_cursor_hex`/`set_possess_any`): окна, где кликать, здесь нет, так воспроизводимый скриншот «тело выбрано, зона хода нарисована» вообще получается. `select=HEX` выбирает того, кто стоит на этом гексе (с учётом `crate::logic::squad::can_select`, если не задан `possess`); `cursor=HEX` закрепляет цель маршрута слоя `path`, как это делает наведённая мышь. Любой из них подразумевает `grid` (выбирать тело, не прося показать накладку, которой оно управляет, незачем).
+//! `give=SYS_NAME` — отладочный флаг (`crate::core::cli::LaunchOptions::give`/`crate::level::scene::DebugOptions::give`): кладёт названный предмет в руки каждому телу, которое уровень уже вооружает, чтобы скриншот мог показать любую из 49 поставочных моделей оружия, не ища кампанейский уровень, где она оказалась бы.
+//! `effect=SYSTEM` играет названную систему `3DEffects.txt` через тот же `GameScene::play_hit_effect`, каким её играет попадание — с посадкой на землю. Точка берётся из `at=X,Y,Z`, а без него — позиция первого бойца игрока. Без этого флага у захвата нет способа показать боевой эффект глазами вообще: он рисует напрямую через `GpuLevel`, минуя `GameScene::render`, где живая игра отдаёт спрайты рендеру каждый кадр. Пример: `... h_sandbox "44,22,8,8,-20" /tmp/f.png 800 600 all 1.0 1.2 effect=ground_flame`.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -111,15 +80,11 @@ fn render(
         };
         GpuLevel::create(&frame, prepared).expect("create GPU level")
     };
-    // Pushed once, before the first `render` call: `GpuLevel::set_grid_overlay`'s own doc --
-    // `render` uploads/consumes it on its NEXT call and the pass keeps drawing it on every call
-    // after that, so there is nothing to repeat here per frame.
+    // Кладётся один раз перед первым вызовом `render`: док `GpuLevel::set_grid_overlay` — `render` загружает и потребляет его на СЛЕДУЮЩЕМ вызове, а проход продолжает рисовать на каждом вызове после, так что повторять по кадру здесь нечего.
     if let Some(overlay) = grid_overlay {
         gpu.set_grid_overlay(overlay.clone());
     }
-    // Блок D: спрайты событийных эффектов, снятые со сцены ДО того, как `prepared` забрал её
-    // взаймы. Как и оверлей сетки, отправляются один раз: пул рисует их на каждом кадре, пока не
-    // придёт следующий список.
+    // Спрайты событийных эффектов, снятые со сцены ДО того, как `prepared` забрал её взаймы. Как и оверлей сетки, отправляются один раз: пул рисует их на каждом кадре, пока не придёт следующий список.
     if !event_sprites.is_empty() {
         gpu.set_event_effect_sprites(event_sprites.to_vec());
     }
@@ -200,11 +165,9 @@ fn main() {
         _ => FloorVisibility::All,
     };
     let gamma: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-    // The final clock value. Particles animate, so the same pose at two clocks is two different
-    // frames; a measurement has to know how much of its number is that.
+    // Финальное значение часов. Частицы анимируются, так что одна поза на двух часах — два разных кадра; замер должен знать, сколько в его числе от этого.
     let clock: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(0.6);
-    // Remaining tokens can appear in any order/combination -- see this file's own module doc for
-    // what each means.
+    // Остальные токены могут идти в любом порядке/сочетании — что каждый значит, см. док модуля файла.
     let rest: Vec<String> = args.collect();
     let possess_any = rest.iter().any(|token| token == "possess");
     let select_hex: Option<usize> = rest
@@ -229,10 +192,7 @@ fn main() {
             .unwrap_or_else(|_| "/Volumes/T7/Games/ParadiseCrackedRemaster".to_owned()),
     );
     let assets = Rc::new(Assets::new(base));
-    // `load_debug` rather than `load_from_bytes` + a separate `set_possess_any` call: `give`
-    // has to reach `load_population` itself (`DebugOptions::give`'s own doc), which only
-    // this entry point does -- and it folds `possess` in too, one fewer divergence from a real
-    // `-possess-any`/`-give` session to keep in sync by hand.
+    // `load_debug`, а не `load_from_bytes` + отдельный `set_possess_any`: `give` должен дойти до самой `load_population` (док `DebugOptions::give`), что делает только эта точка входа, — и она заодно сворачивает `possess`, одним расхождением меньше с настоящей сессией `-possess-any`/`-give`, которое пришлось бы синхронизировать вручную.
     let mut scene = GameScene::load_debug(
         assets,
         &level,
@@ -259,9 +219,7 @@ fn main() {
         scene.debug_set_cursor_hex(Some(hex));
     }
     if select_hex.is_none() {
-        // A discovery aid, not required output -- `select=HEX` needs SOME hex to name, and this
-        // is the cheapest way to find one that actually has a body on it without a window to
-        // click through.
+        // Помощь в поиске, не обязательный вывод: `select=HEX` нужно назвать КАКОЙ-НИБУДЬ гекс, и это самый дешёвый способ найти тот, на котором действительно стоит тело, без окна для кликов.
         if let Some((_, first_player)) = scene
             .bodies()
             .find(|(_, placement)| placement.team == squad::PLAYER_TEAM)
@@ -275,10 +233,7 @@ fn main() {
             );
         }
     }
-    // Блок D: `effect=СИСТЕМА` играет названную систему `3DEffects.txt` — с посадкой на землю,
-    // тем же путём, каким её играет попадание. Точку берёт `at=X,Y,Z`, а без неё — позиция первого
-    // бойца игрока: без этого флага у капчура нет способа показать боевой эффект глазами вообще
-    // (он рисует мимо `GameScene::render`, напрямую через `GpuLevel`).
+    // `effect=СИСТЕМА` играет названную систему `3DEffects.txt` — с посадкой на землю, тем же путём, каким её играет попадание. Точку берёт `at=X,Y,Z`, а без неё — позиция первого бойца игрока: без этого флага у захвата нет способа показать боевой эффект глазами вообще (он рисует мимо `GameScene::render`, напрямую через `GpuLevel`).
     let effect_system: Option<String> = rest
         .iter()
         .find_map(|token| token.strip_prefix("effect="))
@@ -308,8 +263,7 @@ fn main() {
                     "effect={system} at {at:?}: live systems {:?}",
                     scene.debug_effect_systems()
                 );
-                // Один тик на тех же часах, что и кадр: без него у частиц нет ни одного шага и
-                // `FlySystem` вообще не двигается.
+                // Один тик на тех же часах, что и кадр: без него у частиц нет ни одного шага и `FlySystem` вообще не двигается.
                 scene.debug_tick_effects(clock);
                 event_sprites = scene.debug_effect_sprites(clock);
                 eprintln!(
@@ -343,8 +297,7 @@ fn main() {
         },
     );
     let (device, queue) = device();
-    // 0.0 observes the halos (starting their fade-in), 0.6 is past the 0.5 s fade; anything the
-    // caller asks for beyond that advances the particle systems to that instant.
+    // 0.0 наблюдает ореолы (запускает их разгорание), 0.6 — за 0.5 с разгорания; всё, что вызывающий просит сверх этого, продвигает системы частиц до того момента.
     let mut clocks = vec![0.0, 0.3, 0.6];
     if clock > 0.6 {
         clocks.push(clock);

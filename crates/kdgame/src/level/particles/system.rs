@@ -2,16 +2,15 @@
 
 use super::*;
 
-/// A placed particle system, resolved from the effect table and ready to run.
+/// Расставленная система частиц, разрешённая из таблицы эффектов и готовая к работе.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParticleSystem {
     Fire(FireSystem),
     Smoke(SmokeSystem),
     Fly(FlySystem),
-    /// The ring of lights under the selected body. Unlike the other three it is not scenery: it is
-    /// spawned by the selection, not by a map placement.
+    /// Кольцо огней под выбранным телом. В отличие от остальных трёх это не декорация: его порождает выбор, а не размещение на карте.
     Selection(SelectionSystem),
-    /// искры/осколки/дымовой шар -- один закон для id 4, 3, 2, 12.
+    /// Искры/осколки/дымовой шар — один закон для id 4, 3, 2, 12.
     Sparkle(SparkleSystem),
     /// id 13: расширяющееся кольцо дыма взрыва.
     SmokeRing(ExplosionSmokeRingSystem),
@@ -29,35 +28,33 @@ pub enum ParticleSystem {
     Meat(MeatSystem),
     /// id 1: трассер-линия между двумя точками.
     Line(LineSystem),
-    /// W3.1: id 9 -- «хвост пули» (двухточечный, выстрельный маршрут).
+    /// id 9 — «хвост пули» (двухточечный, выстрельный маршрут).
     Tail(TailSystem),
-    /// W3.2: id 7 -- «свет-пятно» трассера: билборд-квад, летящий с головой пули.
+    /// id 7 — «свет-пятно» трассера: билборд-квад, летящий с головой пули.
     ShineSpot(ShineSpotSystem),
-    /// W3.3: id 25 -- «динамический свет выстрела»: одна движущаяся точка света
-    /// (материал `dynlight`, радиус/цвет из колонок).
+    /// id 25 — «динамический свет выстрела»: одна движущаяся точка света (материал `dynlight`, радиус/цвет из колонок).
     LineDLight(LineDLightSystem),
-    /// W3.4: id 11 -- «вращающееся пятно» обычного выстрела: кольца спрайтов вдоль
-    /// линии полёта.
+    /// id 11 — «вращающееся пятно» обычного выстрела: кольца спрайтов вдоль линии полёта.
     RotateSpot(RotateSpotSystem),
-    /// W3.8: id 8 -- «искры» взрывных трассеров, рефорн за головой пули.
+    /// id 8 — «искры» взрывных трассеров, перерождение за головой пули.
     Spangle(SpangleSystem),
-    /// W3.10: id 17 -- «блик» трассера (экранный ghost).
+    /// id 17 — «блик» трассера (экранный ghost).
     LensFlare(LensFlareSystem),
-    /// W3.11: id 33 -- «вращающееся пятно» точечного декора (медикит/камера).
+    /// id 33 — «вращающееся пятно» точечного декора (медикит/камера).
     RotateSpot2(RotateSpot2System),
-    /// W3.11: id 40 -- «щит-вспышка» попадания по щиту (параболоид).
+    /// id 40 — «щит-вспышка» попадания по щиту (параболоид).
     Shield(ShieldSystem),
-    /// W3.11: id 27 -- «шары электрической линии» (сегмент за головой пули).
+    /// id 27 — «шары электрической линии» (сегмент за головой пули).
     LineBall(LineBallSystem),
-    /// W3.11: id 44 -- «летающий цилиндр» щита (LONG_LIVED).
+    /// id 44 — «летающий цилиндр» щита (LONG_LIVED).
     FlyCylinder(FlyCylinderSystem),
-    /// W3.11: id 37 -- «молния» электровинтовки (ветви-ломаные).
+    /// id 37 — «молния» электровинтовки (ветви-ломаные).
     Lightning(LightningSystem),
-    /// W3.11: id 36 -- «плазменный луч» (лента from→to).
+    /// id 36 — «плазменный луч» (лента from→to).
     PlasmaBeam(PlasmaBeamSystem),
-    /// W3.11: id 35 -- «направленный взрыв» (клуб дыма по направлению).
+    /// id 35 — «направленный взрыв» (клуб дыма по направлению).
     DirectExplosion(DirectExplosionSystem),
-    /// W3.5/W3.6: id 38/39 -- модель-трассер (меш -- [ВЫВ], семантика полная).
+    /// id 38/39 — модель-трассер (меш — [ВЫВ], семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
     Mark(MarkSystem),
@@ -69,7 +66,7 @@ impl ParticleSystem {
             Self::Fire(system) => system.update(now),
             Self::Smoke(system) => system.update(now),
             Self::Fly(system) => system.update(now),
-            // The ring is a pure function of its centre and the clock -- nothing to step.
+            // Кольцо — чистая функция своего центра и часов, шагать нечему.
             Self::Selection(_) => {}
             Self::Sparkle(system) => system.update(now),
             Self::SmokeRing(system) => system.update(now),
@@ -132,9 +129,7 @@ impl ParticleSystem {
         }
     }
 
-    /// P7: концы ДВУХТОЧЕЧНОЙ системы, если класс строится по паре — тестовый шов
-    /// «куда направлен трассер». У порта из боевых классов пара есть только у `LineEffect` (id 1);
-    /// остальные отвечают `None`.
+    /// Концы ДВУХТОЧЕЧНОЙ системы, если класс строится по паре, — тестовый шов «куда направлен трассер». Из боевых классов пара есть только у `LineEffect` (id 1); остальные отвечают `None`.
     #[must_use]
     pub fn two_point_ends(&self) -> Option<([f32; 3], [f32; 3])> {
         match self {
@@ -177,11 +172,7 @@ impl ParticleSystem {
         }
     }
 
-    /// Колонка `LifeTime` РАЗОВОГО эффекта -- по её исчерпании
-    /// [`super::effects::ParticleEffect`] объявляет эффект законченным. У оригинала это слот 4
-    /// (`isFinished`) каждого класса: `FlashEffect` гаснет за `LifeTime` (`sub_4EA0B0`:
-    /// `this+22`), `MeatEffect` кончается, когда время вышло и капли иссякли (`this+184`).
-    /// Статические классы (огонь, дым, светлячки, кольцо выделения) `None`: они не кончаются сами.
+    /// Колонка `LifeTime` РАЗОВОГО эффекта: по её исчерпании [`super::effects::ParticleEffect`] объявляет эффект законченным. У оригинала это слот 4 (`isFinished`) каждого класса: `FlashEffect` гаснет за `LifeTime` (`sub_4EA0B0`: `this+22`), `MeatEffect` кончается, когда время вышло и капли иссякли (`this+184`). Статические классы (огонь, дым, светлячки, кольцо выделения) — `None`: сами они не кончаются.
     #[must_use]
     pub fn life_time(&self) -> Option<f32> {
         match self {
@@ -196,55 +187,45 @@ impl ParticleSystem {
             Self::Meat(system) => Some(system.life_time),
             // Жизнь ВИЗУАЛА трассера: (dist + Length)/VelFactor (`sub_4DE5C0`, поле +136).
             Self::Line(system) => Some(system.visual_life()),
-            // W3.1: у хвоста НЕТ своей колонки жизни эффекта -- его `LifeTime` это жизнь
-            // ОТДЕЛЬНОЙ затяжки; эффект кончается слотом 4 («затяжки кончились И полёт
-            // окончен», `is_exhausted`), а не по таймеру менеджера.
+            // У хвоста НЕТ своей колонки жизни эффекта: его `LifeTime` — жизнь ОТДЕЛЬНОЙ затяжки; эффект кончается слотом 4 («затяжки кончились И полёт окончен», `is_exhausted`), а не по таймеру менеджера.
             Self::Tail(_) => None,
-            // W3.2/W3.3: у пятна и света тоже НЕТ колонки жизни -- оба кончаются слотом 4
-            // («elapsed ≥ полёт», байты +148/+132), а не таймером менеджера.
+            // У пятна и света тоже НЕТ колонки жизни: оба кончаются слотом 4 («elapsed ≥ полёт», байты +148/+132), а не таймером менеджера.
             Self::ShineSpot(_) | Self::LineDLight(_) => None,
-            // W3.4: пятно выстрела кончается слотом 4 («последняя точка прилетела»),
-            // колонки жизни нет.
+            // Пятно выстрела кончается слотом 4 («последняя точка прилетела»), колонки жизни нет.
             Self::RotateSpot(_) => None,
-            // W3.8: искры кончаются слотом 4 («elapsed ≥ полёт»), колонки жизни
-            // эффекта нет.
+            // Искры кончаются слотом 4 («elapsed ≥ полёт»), колонки жизни эффекта нет.
             Self::Spangle(_) => None,
-            // W3.10: блик кончается слотом 4 («elapsed ≥ полёт»), колонки жизни нет.
+            // Блик кончается слотом 4 («elapsed ≥ полёт»), колонки жизни нет.
             Self::LensFlare(_) => None,
-            // W3.11: пятно декора живёт LifeTime -- слот 4 взводится тем же порогом.
+            // Пятно декора живёт LifeTime — слот 4 взводится тем же порогом.
             Self::RotateSpot2(system) => Some(system.life_time),
-            // W3.11: щит-вспышка гаснет за LifeTime (слот 4 -- тот же порог).
+            // Щит-вспышка гаснет за LifeTime (слот 4 — тот же порог).
             Self::Shield(system) => Some(system.life_time),
-            // W3.11: у линии НЕТ колонки жизни эффекта (`PartLifeTime` -- жизнь
-            // ОТДЕЛЬНОГО шара), эффект кончается слотом 4 по полёту.
+            // У линии НЕТ колонки жизни эффекта (`PartLifeTime` — жизнь ОТДЕЛЬНОГО шара), эффект кончается слотом 4 по полёту.
             Self::LineBall(_) => None,
-            // W3.11: летающий цилиндр -- LONG_LIVED, конца нет (слот 4 -- ноль).
+            // Летающий цилиндр — LONG_LIVED, конца нет (слот 4 — ноль).
             Self::FlyCylinder(_) => None,
-            // W3.11: молния живёт LifeTime (слот 4 -- тот же порог).
+            // Молния живёт LifeTime (слот 4 — тот же порог).
             Self::Lightning(system) => Some(system.life_time),
-            // W3.11: луч горит LifeTime (слот 4 -- тот же порог).
+            // Луч горит LifeTime (слот 4 — тот же порог).
             Self::PlasmaBeam(system) => Some(system.life_time),
-            // W3.11: взрыв гаснет за LifeTime (слот 4 -- тот же порог).
+            // Взрыв гаснет за LifeTime (слот 4 — тот же порог).
             Self::DirectExplosion(system) => Some(system.life_time),
-            // W3.5/W3.6: модель кончается слотом 4 («elapsed ≥ полёт»), колонки
-            // жизни нет.
+            // Модель кончается слотом 4 («elapsed ≥ полёт»), колонки жизни нет.
             Self::ModelTracer(_) => None,
-            // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
-            // (`hit_small_sparks`' `dmark` вечен).
+            // Декаль с колонкой `LifeTime` кончается, без неё живёт до вытеснения (`dmark` у `hit_small_sparks` вечен).
             Self::Mark(system) => system.life_time,
         }
     }
 
-    /// Особое правило окончания `MeatEffect` -- «время вышло И список капель пуст»
-    /// (`this+184`, `recon-combat-effects.md` §5 п.6). Все остальные классы -- `false`.
+    /// Особое правило окончания `MeatEffect` — «время вышло И список капель пуст» (`this+184`). Все остальные классы — `false`.
     #[must_use]
     pub fn is_exhausted(&self, now: f32) -> bool {
         match self {
             Self::Meat(system) => system.is_exhausted(now),
-            // W3.1: слот 4 хвоста -- «список затяжек пуст И полёт окончен» (`sub_4A1FD0`).
+            // Слот 4 хвоста — «список затяжек пуст И полёт окончен» (`sub_4A1FD0`).
             Self::Tail(system) => system.is_exhausted(now),
-            // W3.2/W3.3: слот 4 пятна/света -- байт «elapsed ≥ полёт» (`sub_4A1FC0`/
-            // `sub_4E0B20`): пуля прилетела -- эффект снят.
+            // Слот 4 пятна/света — байт «elapsed ≥ полёт» (`sub_4A1FC0`/`sub_4E0B20`): пуля прилетела — эффект снят.
             Self::ShineSpot(system) => system.is_exhausted(now),
             Self::LineDLight(system) => system.is_exhausted(now),
             Self::RotateSpot(system) => system.is_exhausted(now),
@@ -260,32 +241,24 @@ impl ParticleSystem {
         }
     }
 
-    /// Move a selection ring onto a new centre; every other class ignores it, because only this one
-    /// is attached to a body that walks.
+    /// Переносит кольцо выбора в новый центр; остальные классы это игнорируют, потому что к ходящему телу привязано только оно.
     pub fn set_origin(&mut self, origin: [f32; 3]) {
         if let Self::Selection(system) = self {
             system.set_origin(origin);
         }
     }
 
-    /// The row's `TurnsNum`, field `this[21]` — the counter the turn tick decrements
-    /// (`sub_4D71D0`, slot 6) and whose reaching ZERO arms the effect's fade.
+    /// `TurnsNum` строки, поле `this[21]` — счётчик, который убавляет тик хода (`sub_4D71D0`, слот 6) и чьё достижение НУЛЯ взводит затухание эффекта.
     ///
-    /// `None` for a class or a row that has no such column at all (`FlyEffect`, and every
-    /// `HeavySmokeEffect` row shipped): such an effect never fades and never finishes by itself.
-    /// `Some(-1)` is the shipped "burns forever" value — the decrement only fires while the
-    /// counter is non-zero, so `-1` walks away from zero rather than toward it.
+    /// `None` у класса или строки без такой колонки вовсе (`FlyEffect` и каждая поставочная строка `HeavySmokeEffect`): такой эффект не гаснет и сам не кончается. `Some(-1)` — поставочное «горит вечно»: уменьшение срабатывает только при ненулевом счётчике, поэтому `-1` уходит от нуля, а не к нему.
     ///
-    /// See [`super::effects::ParticleEffect`] for the whole ending rule and for what it is read off.
+    /// Всё правило окончания и откуда оно считано — [`super::effects::ParticleEffect`].
     #[must_use]
     pub fn turns_num(&self) -> Option<i32> {
         match self {
             Self::Fire(system) => system.params.turns_num,
             Self::Smoke(system) => system.params.turns_num,
-            // Neither carries the column: `FlyEffect`'s rows stop short of it, and the selection
-            // ring lives exactly as long as the selection does — it is ended by a deselect, never by
-            // a turn counter. То же у всех боевых классов их жизнь -- секунды `LifeTime`,
-            // см. [`Self::life_time`], а не ходы.
+            // Колонки нет ни у кого: строки `FlyEffect` обрываются раньше неё, а кольцо выделения живёт ровно пока длится выбор — его кончает снятие выбора, а не счётчик ходов. То же у всех боевых классов: их жизнь — секунды `LifeTime` (см. [`Self::life_time`]), а не ходы.
             Self::Fly(_)
             | Self::Selection(_)
             | Self::Sparkle(_)
@@ -315,8 +288,7 @@ impl ParticleSystem {
         }
     }
 
-    /// The row's `ReduceTime`, field `this[24]`: how long the effect takes to fade out once its
-    /// turn counter has run out. `None` when the row carries no such column.
+    /// `ReduceTime` строки, поле `this[24]`: сколько эффект гаснет после того, как счётчик ходов вышел. `None`, когда в строке такой колонки нет.
     #[must_use]
     pub fn reduce_time(&self) -> Option<f32> {
         match self {

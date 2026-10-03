@@ -1,8 +1,6 @@
-//! Runs the `ThingScript` parser over every script the shipped data contains — `item_sets.txt`
-//! content, plus the `storage=` and `database=` properties of all 32 maps — and reports what
-//! fails and which referenced names have no item table entry.
+//! Прогоняет парсер `ThingScript` по каждому скрипту, который содержат поставочные данные — содержимое `item_sets.txt` плюс свойства `storage=` и `database=` всех 32 карт — и сообщает, что не разбирается и какие названные имена не имеют записи в таблице предметов.
 //!
-//! Usage: `cargo run -q -p kdgame --example probe_thing_scripts --release`
+//! Использование: `cargo run -q -p kdgame --example probe_thing_scripts --release`
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

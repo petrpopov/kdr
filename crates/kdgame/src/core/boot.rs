@@ -1,18 +1,12 @@
-//! The boot plan and menu-transition rules — pure logic for the port's boot branching.
+//! План загрузки и правила переходов меню — чистая логика ветвления запуска порта.
 //!
-//! Аудит §B (docs/archive/audit/2026-09-28-port-vs-original-audit.md): у оригинала ветвление
-//! бута НЕ ЧИТАЕТ флаги — их проверка `sub_43D2D0` = `xor al,al; ret` [ДИЗ 0x43D2D0] всегда
-//! отвечает «нет», так что `sub_46B020` ВСЕГДА играет [pub_logo, mist_logo, intro] и ВСЕГДА
-//! уходит в меню. Уважение `-nointro`/`-nofilms`/`-level`/`-load` здесь — осознанное удобство
-//! порта (решение владельца 2026-09-28), а не верность оригиналу. Kept side-effect-free so it
-//! is unit- and oracle-testable.
+//! У оригинала ветвление запуска НЕ ЧИТАЕТ флаги: их проверка `sub_43D2D0` = `xor al,al; ret` [ДИЗ 0x43D2D0] всегда отвечает «нет», так что `sub_46B020` ВСЕГДА играет [pub_logo, mist_logo, intro] и ВСЕГДА уходит в меню. Уважение `-nointro`/`-nofilms`/`-level`/`-load` здесь — осознанное удобство порта (решение владельца), а не верность оригиналу. Модуль без побочных эффектов, чтобы его можно было проверять юнит- и оракул-тестами.
 use crate::core::cli::LaunchOptions;
 
-/// Faithful film sequence (logical names; the shell maps name → transcoded file).
+/// Верная последовательность роликов (логические имена; оболочка отображает имя в перекодированный файл).
 pub const FILM_SEQUENCE: [&str; 3] = ["pub_logo", "mist_logo", "intro"];
 
-/// The requested game-entry target.  Save-game restoration remains deliberately distinct from a
-/// normal direct level: M8 owns its implementation and must never be mistaken for a loaded map.
+/// Запрошенная цель входа в игру. Восстановление из сейва остаётся намеренно отдельным от обычного прямого уровня: его реализация принадлежит отдельному механизму сейвов, и его нельзя принять за загруженную карту.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GameRoute {
     DirectLevel(String),
@@ -59,25 +53,20 @@ impl BootPlan {
     }
 }
 
-/// Actions a menu button can fire (bound by widget `name` in the shell).
+/// Действия, которые может запустить кнопка меню (привязываются по `name` виджета в оболочке).
 ///
-/// In the original these are not actions but small ints: a form's slot 41 maps the pressed
-/// button's NAME to a code `1..5` stored at form `+84`, and the menu-state handler maps that code
-/// to the name of the next form.  `MainMenu`'s slot 41 `sub_476B40` is disassembled, down to the
-/// `strcmp` literal each code compares against, and feeds `sub_47A5E0`; `GameMenu`'s slot 41
-/// `sub_4769C0` feeding `sub_47A1F0` is recon's INFERENCE from the same shape, not disassembled.
-/// See `docs/audit/recon-menu-graph.md` §1.1, §2.2.
+/// У оригинала это не действия, а малые целые: слот 41 формы отображает ИМЯ нажатой кнопки в код `1..5`, сохраняемый в форме по `+84`, а обработчик состояния меню отображает этот код в имя следующей формы. Слот 41 `MainMenu` `sub_476B40` дизассемблирован вплоть до литерала `strcmp`, с которым сравнивается каждый код, и питает `sub_47A5E0`; слот 41 `GameMenu` `sub_4769C0`, питающий `sub_47A1F0`, — ВЫВОД разведки из той же формы, не дизассемблирован.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuAction {
-    /// `MainMenu`'s `game` button (code 1) — opens the `GameMenu` form, it does NOT start a level.
+    /// Кнопка `game` у `MainMenu` (код 1) — открывает форму `GameMenu`, уровень НЕ запускает.
     Game,
-    /// `GameMenu`'s `new` button (code 1) — the one that actually starts a game.
+    /// Кнопка `new` у `GameMenu` (код 1) — единственная, которая реально запускает игру.
     NewGame,
-    /// `GameMenu`'s `load` button (code 2).
+    /// Кнопка `load` у `GameMenu` (код 2).
     Load,
-    /// `GameMenu`'s `multiplayer` button (code 3).
+    /// Кнопка `multiplayer` у `GameMenu` (код 3).
     Multiplayer,
-    /// `GameMenu`'s `training` button (code 4).
+    /// Кнопка `training` у `GameMenu` (код 4).
     Training,
     Options,
     Cinematic,
@@ -86,45 +75,25 @@ pub enum MenuAction {
     Back,
 }
 
-/// What the menu scene does with an action given the currently-active screen.
+/// Что сцена меню делает с действием при данном активном экране.
 ///
-/// Forms are child widgets of `MenuMgr`, and switching between them is `MenuMgr::SetActiveForm`
-/// (`sub_47B240`), always by name.  What IS disassembled is `mov ecx, [ecx+4]` before each of the
-/// five calls in `sub_47A5E0` -- i.e. the receiver and the call sites; that `sub_47B240`'s body
-/// merely selects one active child, and therefore that no form STACK exists at all, is recon's
-/// INFERENCE. `Goto` models that call, which is why
-/// "back" here is not a pop but just another `Goto`.
+/// Формы — дочерние виджеты `MenuMgr`, и переключение между ними — `MenuMgr::SetActiveForm` (`sub_47B240`), всегда по имени. Дизассемблировано `mov ecx, [ecx+4]` перед каждым из пяти вызовов в `sub_47A5E0` — то есть получатель и места вызова; что тело `sub_47B240` лишь выбирает один активный дочерний элемент, а значит, СТЕКА форм нет вовсе, — ВЫВОД разведки. `Goto` моделирует этот вызов, поэтому «назад» здесь — не pop, а просто ещё один `Goto`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transition {
-    /// Make the form with this name active (`MenuMgr::SetActiveForm`).  The name doubles as the
-    /// base name of the form's `Scripts/interface/<name>.txt` table.
+    /// Сделать активной форму с этим именем (`MenuMgr::SetActiveForm`). Имя служит и базовым именем таблицы формы `Scripts/interface/<name>.txt`.
     Goto(&'static str),
     IntoGame,
-    /// `GameMenu`'s `load` (code 2) opens the SAVE SLOT LIST —
-    /// the `LoadingMenu` form (`47A1F0` code-2 branch). Not a `Goto`: the shipped tree has NO
-    /// `LoadingMenu.txt` (the form is built in code, per recon's INFERENCE reusing
-    /// `OptionsScreen`'s constructor `sub_47CCC0` — `sub_475660`), so there is no table for
-    /// [`crate::shell::scenes::MenuScene`]'s data-driven loader to read. The host scene opens
-    /// its code-built slot list over the still-active `GameMenu` form instead — which is also
-    /// what `47A4F0`'s "return" half needs: a refusal (empty slot, `Wrong save version`) lands
-    /// back in `GameMenu`, not in `MainMenu`.
+    /// `load` у `GameMenu` (код 2) открывает СПИСОК СЛОТОВ СОХРАНЕНИЯ — форму `LoadingMenu` (ветка кода 2 в `47A1F0`). Не `Goto`: в поставляемом дереве НЕТ `LoadingMenu.txt` (форма строится в коде, по ВЫВОДУ разведки — повторным использованием конструктора `OptionsScreen` `sub_47CCC0` — `sub_475660`), так что таблицы для data-driven загрузчика [`crate::shell::scenes::MenuScene`] нет. Хост-сцена вместо этого открывает свой построенный в коде список слотов поверх ещё активной формы `GameMenu` — чего требует и половина «возврата» у `47A4F0`: отказ (пустой слот, `Wrong save version`) приземляется обратно в `GameMenu`, а не в `MainMenu`.
     LoadMenu,
     Quit,
     None,
 }
 
-/// The original's menu graph, keyed by the PAIR (active form, pressed button).
+/// Граф меню оригинала, ключ — ПАРА (активная форма, нажатая кнопка).
 ///
-/// * `MainMenu` — `sub_47A5E0`, jump table `0x47A64C`: game/options/cinematic/credits become
-///   `GameMenu`/`OptionsMenu`/`VideoMenu`/`CreditsMenu`.  `exit` calls `sub_4799F0`, which recon
-///   read only by call site -- its body was never looked at, so "quit, not a form" is how it is
-///   USED, not what it was proven to do.
-/// * `GameMenu` — `sub_47A1F0`, which decodes ONLY codes 1, 2 and 5.
-/// * `VideoMenu`/`CreditsMenu`/`OptionsMenu` — `sub_479E10`, the "which form finished" router.
-///   That its `strcmp` table gives these three no exit logic of their own, so that whatever ends
-///   them returns to `MainMenu`, is recon's INFERENCE rather than a disassembled branch.
-///
-/// Recon: `docs/audit/recon-menu-graph.md` (§1.5, §2.1, §2.2, and §3 for what stayed open).
+/// * `MainMenu` — `sub_47A5E0`, таблица переходов `0x47A64C`: game/options/cinematic/credits становятся `GameMenu`/`OptionsMenu`/`VideoMenu`/`CreditsMenu`. `exit` зовёт `sub_4799F0`, который разведка прочла только по месту вызова, тело не смотрела, поэтому «выход, а не форма» — то, как он ИСПОЛЬЗУЕТСЯ, а не то, что доказано.
+/// * `GameMenu` — `sub_47A1F0`, декодирующий ТОЛЬКО коды 1, 2 и 5.
+/// * `VideoMenu`/`CreditsMenu`/`OptionsMenu` — `sub_479E10`, маршрутизатор «какая форма закончила». Что его таблица `strcmp` не даёт этим трём собственной логики выхода, так что всё, что их завершает, возвращает в `MainMenu`, — ВЫВОД разведки, а не дизассемблированная ветка.
 pub fn next_menu(current: &str, action: MenuAction) -> Transition {
     match (current, action) {
         ("MainMenu", MenuAction::Game) => Transition::Goto("GameMenu"),
@@ -134,18 +103,9 @@ pub fn next_menu(current: &str, action: MenuAction) -> Transition {
         ("MainMenu", MenuAction::Exit) => Transition::Quit,
 
         ("GameMenu", MenuAction::NewGame) => Transition::IntoGame,
-        // Code 2 opens the save-slot list — the `LoadingMenu` form
-        // (`47A1F0`'s code-2 branch). The shipped tree ships no `LoadingMenu.txt`; the form is
-        // built in code (recon's INFERENCE: it reuses `OptionsScreen`'s constructor
-        // `sub_47CCC0` — `sub_475660`), so the host scene raises its own code-built slot list
-        // over `GameMenu` — see [`Transition::LoadMenu`] and `shell::scenes`. WHICH panel and
-        // load strategy the original's own list shows stays UNRESOLVED (`sub_47A4F0`'s branch
-        // was never examined, `recon-menu-graph.md` §1.3/§3); the port shows the load list,
-        // which is what the button says.
+        // Код 2 открывает список слотов — форму `LoadingMenu` (ветка кода 2 в `47A1F0`). Поставляемое дерево `LoadingMenu.txt` не содержит; форма строится в коде (ВЫВОД разведки: переиспользует конструктор `OptionsScreen` `sub_47CCC0` — `sub_475660`), поэтому хост-сцена поднимает свой построенный в коде список слотов поверх `GameMenu` — см. [`Transition::LoadMenu`] и `shell::scenes`. КАКУЮ панель и стратегию загрузки показывает список оригинала — не решено (ветку `sub_47A4F0` никто не разбирал); порт показывает список загрузки, чего и просит кнопка.
         ("GameMenu", MenuAction::Load) => Transition::LoadMenu,
-        // Codes 3 and 4 fall through `sub_47A1F0`'s `sub eax,3 / jne` into an empty return: the
-        // ORIGINAL does nothing for these two either, so this `None` is faithful and not a port
-        // shortcut.  Both must stay real buttons -- see `shell::scenes::action_for`.
+        // Коды 3 и 4 проваливаются через `sub eax,3 / jne` в `sub_47A1F0` в пустой возврат: ОРИГИНАЛ для этих двух тоже ничего не делает, так что этот `None` верен, а не упрощение порта. Обе остаются настоящими кнопками — см. `shell::scenes::action_for`.
         ("GameMenu", MenuAction::Multiplayer | MenuAction::Training) => Transition::None,
         ("GameMenu", MenuAction::Back) => Transition::Goto("MainMenu"),
 
@@ -201,7 +161,7 @@ mod tests {
     fn default_routes_to_menu() {
         assert_eq!(BootPlan::from(&opts()).route, Route::MainMenu);
     }
-    /// `sub_47A5E0`'s jump table `0x47A64C`, all five codes.
+    /// Таблица переходов `0x47A64C` у `sub_47A5E0`, все пять кодов.
     #[test]
     fn main_menu_maps_all_five_codes() {
         assert_eq!(
@@ -223,7 +183,7 @@ mod tests {
         assert_eq!(next_menu("MainMenu", MenuAction::Exit), Transition::Quit);
     }
 
-    /// `sub_47A1F0` decodes codes 1, 2 and 5 only; 3 and 4 hit `sub eax,3 / jne` and return.
+    /// `sub_47A1F0` декодирует только коды 1, 2 и 5; 3 и 4 попадают в `sub eax,3 / jne` и возвращаются.
     #[test]
     fn game_menu_starts_a_game_loads_and_leaves_three_buttons_inert() {
         assert_eq!(
@@ -234,7 +194,7 @@ mod tests {
             next_menu("GameMenu", MenuAction::Back),
             Transition::Goto("MainMenu")
         );
-        // Code 2 is the save-slot list, not `None` any more.
+        // Код 2 теперь — список слотов сохранения, а не `None`.
         assert_eq!(
             next_menu("GameMenu", MenuAction::Load),
             Transition::LoadMenu
@@ -247,14 +207,14 @@ mod tests {
             next_menu("GameMenu", MenuAction::Training),
             Transition::None
         );
-        // Rejected hypothesis: "multiplayer must lead somewhere, probably into a game".
+        // Отвергнутая гипотеза: «multiplayer должен куда-то вести, вероятно, в игру».
         assert_ne!(
             next_menu("GameMenu", MenuAction::Multiplayer),
             Transition::IntoGame
         );
     }
 
-    /// `sub_479E10`: these three forms have no exit logic of their own.
+    /// `sub_479E10`: у этих трёх форм нет собственной логики выхода.
     #[test]
     fn leaf_forms_all_return_to_main_menu() {
         assert_eq!(
@@ -273,15 +233,14 @@ mod tests {
 
     #[test]
     fn the_active_form_decides_not_the_action_alone() {
-        // `game` exists only on MainMenu; on GameMenu the same action means nothing.
+        // `game` существует только на MainMenu; на GameMenu то же действие ничего не значит.
         assert_eq!(next_menu("GameMenu", MenuAction::Game), Transition::None);
-        // ...and on MainMenu it opens a form rather than starting a level, which is the whole
-        // point of GameMenu existing (the port used to route `game` straight into the game).
+        // ...а на MainMenu оно открывает форму, а не запускает уровень — в этом весь смысл существования GameMenu (раньше порт вёл `game` прямо в игру).
         assert_ne!(
             next_menu("MainMenu", MenuAction::Game),
             Transition::IntoGame
         );
-        // Symmetrically, `new` belongs to GameMenu only.
+        // Симметрично, `new` принадлежит только GameMenu.
         assert_eq!(next_menu("MainMenu", MenuAction::NewGame), Transition::None);
     }
 

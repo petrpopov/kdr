@@ -1,32 +1,8 @@
-//! The four particle systems the shipped maps actually place, reconstructed from the original
-//! (`recon/annotations/kdgame.jsonl` @ `0x4D71E0`, `0x4D7860`, `0x4D4AA0`, `0x4D4910`, `0x4D4740`).
+//! Четыре системы частиц, которые поставочные карты реально расставляют, реконструированные по оригиналу (`0x4D71E0`, `0x4D7860`, `0x4D4AA0`, `0x4D4910`, `0x4D4740`).
 //!
-//! This module is pure arithmetic: it owns spawning, integration, colour, size and the sprite
-//! rectangle each particle occupies, and nothing about the GPU. The renderer turns
-//! [`ParticleSprite`]s into billboards exactly as it already does for halos.
-//!
-//! **Four classes, four genuinely different laws.** They are NOT variations of one particle:
-//! * [`SelectionSystem`] (`SelectionEffect`, `small_selection`) — the odd one out: not scenery at
-//!   all but the interface's own ring of lights under the SELECTED body, spawned by a selection
-//!   rather than by a map placement, and a pure function of `(centre, clock)` with no per-particle
-//!   state. See its own doc for what is measured and what is inferred.
-//! * [`FireSystem`] (`FireEffect`, `small_flame`) — radial XY speed plus an upward speed, no
-//!   acceleration at all, and the only WARM colour in the set (`R:G:B = 1 : 0.7 : 0.5`).
-//! * [`SmokeSystem`] (`SmokeEffect` = `vapour_1`/`vapour_2`, `HeavySmokeEffect` = `heavy_smoke_1`)
-//!   — analytic ballistics `p0 + v*t + a*t^2/2`, flat grey colour. `HeavySmokeEffect` is the same
-//!   class minus three options, so both are this one type (recon @ `0x4D4910`).
-//! * [`FlySystem`] (`FlyEffect`, `firefly`) — no birth and no death at all: three unsynchronised
-//!   sines whose radius pulses through zero, and a colour that never changes.
-//!
-//! **Deliberately faithful oddities**, each measured rather than assumed — do not "fix" them:
-//! * `BirthRange` has no visible effect on smoke: the update rewrites the position analytically
-//!   from the effect's origin in the same frame the particle is born, so the jitter never shows.
-//! * `SizeRnd` likewise survives exactly one frame, because the update rewrites size from the
-//!   effect's fields.
-//! * `Vel.y` is never read: the radial XY speed comes from `Vel.x` for both axes.
-//! * No system sorts its particles. For fire and fireflies the blend is additive and commutative,
-//!   so it cannot matter; for smoke it is an ordinary alpha blend and the original simply does not
-//!   care. Reproducing that is the point.
+//! Модуль — чистая арифметика: он владеет рождением, интегрированием, цветом, размером и прямоугольником спрайта каждой частицы и ничем про GPU. Рендерер превращает [`ParticleSprite`] в билборды так же, как уже делает для ореолов.
+//! Четыре класса — четыре действительно разных закона; это НЕ вариации одной частицы. [`SelectionSystem`] (`SelectionEffect`, `small_selection`) — особняк: не декорация, а собственное кольцо огней интерфейса под ВЫБРАННЫМ телом, порождаемое выбором, а не размещением на карте, и чистая функция `(centre, clock)` без состояния по частицам (что измерено, а что выведено, — в его доке). [`FireSystem`] (`FireEffect`, `small_flame`) — радиальная скорость XY плюс скорость вверх, вообще без ускорения и единственный ТЁПЛЫЙ цвет набора (`R:G:B = 1 : 0.7 : 0.5`). [`SmokeSystem`] (`SmokeEffect` = `vapour_1`/`vapour_2`, `HeavySmokeEffect` = `heavy_smoke_1`) — аналитическая баллистика `p0 + v*t + a*t^2/2`, ровный серый; `HeavySmokeEffect` — тот же класс минус три опции, так что оба — этот один тип (`0x4D4910`). [`FlySystem`] (`FlyEffect`, `firefly`) — ни рождения, ни смерти: три несинхронных синуса, радиус которых проходит через ноль, и цвет, который не меняется никогда.
+//! Намеренно сохранённые странности, каждая измерена, а не допущена — не «чинить»: `BirthRange` на дыме не виден (обновление переписывает позицию аналитически от начала эффекта в тот же кадр, когда частица родилась, так что разброс не показывается); `SizeRnd` аналогично живёт ровно один кадр, потому что обновление переписывает размер из полей эффекта; `Vel.y` не читается никогда (радиальная скорость XY берётся из `Vel.x` для обеих осей); ни одна система не сортирует частицы — у огня и светлячков смешивание аддитивное и коммутативное, так что не важно, а у дыма это обычное альфа-смешивание, и оригиналу просто всё равно; воспроизвести это — смысл.
 
 use super::effect_table::EffectDef;
 

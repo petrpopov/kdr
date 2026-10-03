@@ -54,17 +54,7 @@ fn auto_repeat(code: KeyCode) -> UiEvent {
     }
 }
 
-// -- The click that a jittering hand used to kill -----------------------------------------
-//
-// ⛔ P0, found by playing rather than by testing: in the shipped build NO menu button did
-// anything, `exit` included. They lit up on hover and drew pressed, and the click was lost.
-// `MenuScene::on_event` passed a hard-coded `false` for "is the button down" on every
-// `MouseMove`, and `Hotspot::on_mouse` recomputes its whole state from `(inside, down)` — so the
-// pixel of tremor every real hand produces between press and release put the button back into
-// `Hover`, and `on_release` fires only out of `Pressed`.
-//
-// 1876 green tests missed it because every one of them clicks the way no human can: `MouseDown`
-// immediately followed by `MouseUp`, with no move in between. The tests below always move.
+// Клик, который убивала дрожащая рука. Найдено игрой, а не тестами: в поставочной сборке НЕ работала ни одна кнопка меню, включая `exit`: они загорались при наведении и рисовались нажатыми, а клик терялся. `MenuScene::on_event` передавал зашитое `false` для «кнопка нажата» на каждом `MouseMove`, а `Hotspot::on_mouse` пересчитывает всё состояние из `(inside, down)`, так что пиксель дрожи, который даёт любая настоящая рука между нажатием и отпусканием, возвращал кнопку в `Hover`, а `on_release` срабатывает только из `Pressed`. 1876 зелёных тестов это пропустили, потому что каждый кликал так, как не может человек: `MouseDown` сразу за `MouseUp` без движения. Тесты ниже движение делают всегда.
 
 struct TestCtx {
     sound: skin_ui::audio::SilentPlayer,
@@ -87,11 +77,7 @@ impl TestCtx {
     }
 }
 
-/// A menu carrying exactly one button, `options`, at `100,100 .. 200,140`. Synthetic on
-/// purpose: the defect is in the event plumbing, so these tests must run whether or not the
-/// game tree is mounted. The action is `Options` (not `exit`) since a synthetic tree
-/// cannot build the exit QUESTION, so an `exit` button fires nothing observable here — while
-/// `Options` switches the active form, which is the same fire/no-fire edge these tests chase.
+/// Меню ровно с одной кнопкой `options` в `100,100 .. 200,140`. Синтетическое намеренно: дефект в проводке событий, поэтому тесты обязаны идти независимо от смонтированного дерева игры. Действие — `Options`, а не `exit`: синтетическое дерево не может построить ВОПРОС выхода, так что кнопка `exit` здесь ничего наблюдаемого не запускает, а `Options` переключает активную форму — тот же край «сработало/не сработало», который ловят тесты.
 fn menu_with_one_options_button() -> MenuScene {
     let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
     let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
@@ -107,8 +93,7 @@ fn menu_with_one_options_button() -> MenuScene {
 
 /// Приёмник ручного Present'а: считает кадры и берёт с каждого дешёвый отпечаток.
 ///
-/// Отпечаток, а не сам холст: 800×600×4 байта на кадр × десять кадров — 19 МБ ради ответа
-/// «а кадры вообще разные?». Сумма пикселей на этот вопрос отвечает, а весит восемь байт.
+/// Отпечаток, а не сам холст: 800×600×4 байта на кадр × десять кадров — 19 МБ ради ответа «а кадры вообще разные?». Сумма пикселей на этот вопрос отвечает, а весит восемь байт.
 struct Recorder {
     frames: Vec<FramePrint>,
 }
@@ -137,13 +122,9 @@ fn shipped_game_dir() -> Option<std::path::PathBuf> {
     base.exists().then_some(base)
 }
 
-/// ⛔ Реестр настроек ПРОЦЕССНЫЙ (у оригинала `dword_70D90C` — тоже один на процесс), а
-/// `cargo test` гоняет тесты параллельно в ОДНОМ процессе. Каждый тест, который его засевает,
-/// обязан держать этот замок.
+/// Реестр настроек ПРОЦЕССНЫЙ (у оригинала `dword_70D90C` — тоже один на процесс), а `cargo test` гоняет тесты параллельно в ОДНОМ процессе. Каждый тест, который его засевает, обязан держать этот замок.
 ///
-/// Поймано на живом дереве, а не выведено: `the_film_lists_own_keys_…` увидел пустой список
-/// при маске `255`, потому что сосед успел переставить реестр на умолчания между засевом и
-/// постройкой сцены.
+/// Поймано на живом дереве, а не выведено: `the_film_lists_own_keys_…` увидел пустой список при маске `255`, потому что сосед успел переставить реестр на умолчания между засевом и постройкой сцены.
 static REGISTRY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn lock_registry() -> std::sync::MutexGuard<'static, ()> {
@@ -152,12 +133,9 @@ fn lock_registry() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Прогнать маску `game.movies` через процессный реестр — единственный источник, из которого
-/// [`MenuScene::load_active`] её читает.
+/// Прогнать маску `game.movies` через процессный реестр — единственный источник, из которого [`MenuScene::load_active`] её читает.
 ///
-/// ⛔ Порядок как у соседнего теста настроек: сперва ТРОНУТЬ реестр, потом засеять. Иначе
-/// `init_registry` уходит в ветку `OnceLock::set` и молча роняет значение, если гонку выиграл
-/// первый `registry()` соседа.
+/// Порядок как у соседнего теста настроек: сперва ТРОНУТЬ реестр, потом засеять. Иначе `init_registry` уходит в ветку `OnceLock::set` и молча роняет значение, если гонку выиграл первый `registry()` соседа.
 fn with_movie_mask(mask: i64) -> SystemConfig {
     let _ = registry();
     let config = SystemConfig::parse(&format!("game.movies \"{mask}\"\r\n"));
@@ -165,9 +143,7 @@ fn with_movie_mask(mask: i64) -> SystemConfig {
     config
 }
 
-/// Рендерить захват, пока в смеси не появится звук (команды применяются в render).
-/// Пауза между блоками — стриминг-поток темы наполняет буфер асинхронно
-/// (`sync_channel(4)`), без паус рендер обгоняет наполнение и даёт ложную тишину.
+/// Рендерить захват, пока в смеси не появится звук (команды применяются в render). Пауза между блоками нужна: стриминг-поток темы наполняет буфер асинхронно (`sync_channel(4)`), без пауз рендер обгоняет наполнение и даёт ложную тишину.
 fn capture_audible(capture: &muffle::CaptureHandle) -> bool {
     for _ in 0..600 {
         std::thread::sleep(Duration::from_millis(4));
@@ -182,9 +158,7 @@ fn capture_audible(capture: &muffle::CaptureHandle) -> bool {
     false
 }
 
-/// Рендерить захват после мьюта: сперва прогнать очередь команд (мьют применяется в
-/// render, не мгновенно), затем окно проверки. Живость потока доказана ЗАРАНЕЕ —
-/// `capture_audible` прямо перед этим; молчать смесь может только от мьюта.
+/// Рендерить захват после мьюта: сперва прогнать очередь команд (мьют применяется в render, не мгновенно), затем окно проверки. Живость потока доказана ЗАРАНЕЕ — `capture_audible` прямо перед этим; молчать смесь может только от мьюта.
 fn capture_silent(capture: &muffle::CaptureHandle) -> bool {
     for _ in 0..12 {
         std::thread::sleep(Duration::from_millis(4));
@@ -199,19 +173,9 @@ fn capture_silent(capture: &muffle::CaptureHandle) -> bool {
     })
 }
 
-// музыка главного меню и титров ----------------------------------------------
-//
-// Оригинал: конструктор оболочки меню (`sub_477860`) зовёт `sub_47A8D0` — создать
-// `IThemeSession` и сыграть блок `"MAINMENU"` из `interface.seng` (nightcity.ogg,
-// `repeat`). Подформы (`GameMenu`/`OptionsMenu`/`VideoMenu`) тему не трогают. Показ
-// титров (`sub_477050(1)`) играет `"CREDITS"` (title01.ogg), уход с титров
-// (`sub_477050(0)`) сессию уничтожает — MAINMENU после титров НЕ возобновляется
-// (поле `MenuMgr+0x60` внутри жизни меню никем не обнуляется). Вход в игру
-// (`sub_630350`) останавливает тему парой create/destroy сессии. Разведка —
-// `recon/annotations/kdgame-kdr126.jsonl`.
+// Музыка главного меню и титров. Оригинал: конструктор оболочки меню (`sub_477860`) зовёт `sub_47A8D0` — создать `IThemeSession` и сыграть блок `"MAINMENU"` из `interface.seng` (nightcity.ogg, `repeat`). Подформы (`GameMenu`/`OptionsMenu`/`VideoMenu`) тему не трогают. Показ титров (`sub_477050(1)`) играет `"CREDITS"` (title01.ogg), уход с титров (`sub_477050(0)`) сессию уничтожает — MAINMENU после титров НЕ возобновляется (поле `MenuMgr+0x60` внутри жизни меню никем не обнуляется). Вход в игру (`sub_630350`) останавливает тему парой create/destroy сессии.
 
-/// Аудио-риг для меню-тестов: temp dir + оба меню-блока. Синглтон процессный —
-/// под общим замком [`crate::test_support::audio_singleton`].
+/// Аудио-риг для меню-тестов: temp dir + оба меню-блока. Синглтон процессный — под общим замком [`crate::test_support::audio_singleton`].
 fn menu_theme_rig() -> (std::path::PathBuf, muffle::CaptureHandle) {
     let dir = std::env::temp_dir().join(format!(
         "kdgame-menu-theme-{}-{}",
@@ -251,12 +215,7 @@ fn playing_theme() -> Option<String> {
     muffle::Sound::with(|s| s.debug_theme_name()).flatten()
 }
 
-// звук роликов ---------------------------------------------------------------
-//
-// У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, МИМО ISound —
-// поэтому в порту дорожка `<stem>.ogg` идёт корневой группой 0 и стопится вместе с
-// роликом (финал или скип). `[ДАН]`: у всех 8 Video/*.bik дорожка 1 и рядом лежит
-// .ogg; у binks-kdr/*.bik дорожек 0 — петли меню идут через WidgetKind::Video, немые.
+// Звук роликов: у оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, МИМО ISound — поэтому в порту дорожка `<stem>.ogg` идёт корневой группой 0 и стопится вместе с роликом (финал или скип). `[ДАН]`: у всех 8 Video/*.bik дорожка 1 и рядом лежит .ogg; у binks-kdr/*.bik дорожек 0 — петли меню идут через WidgetKind::Video, немые.
 
 fn film_audio_rig() -> (std::path::PathBuf, muffle::CaptureHandle) {
     let dir = std::env::temp_dir().join(format!(
@@ -286,10 +245,8 @@ fn film_audio_rig() -> (std::path::PathBuf, muffle::CaptureHandle) {
     (dir, capture)
 }
 
-// -- W5g: амбиент главного меню (noise.txt / thunder.txt) -----------------------------------
 
-/// CP1251-фикстура того же граммата, что шипнутые файлы: заголовок, сэмплы с висячим
-/// TAB, обрыв на пустом имени.
+/// CP1251-фикстура того же вида, что шипнутые файлы: заголовок, сэмплы с висячим TAB, обрыв на пустом имени.
 fn ambient_table(header: &str, rows: &[&str]) -> Vec<u8> {
     let mut text = format!("{header}\r\n");
     for row in rows {

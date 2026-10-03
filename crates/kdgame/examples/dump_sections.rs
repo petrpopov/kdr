@@ -1,18 +1,15 @@
-//! Reconnaissance: what section paths does the `.mllev` archive actually contain, corpus-wide?
+//! Разведка: какие пути секций реально содержит архив `.mllev` по всему корпусу?
 //!
-//! M2 only ever activated `general/basis`, `general/lightmap`, `general/shared/mesh/*` and the
-//! `general/floors/*/{object,effect}/*` placements. M3 needs the zones the spawn tables address by
-//! name, so the first question is which archive paths exist at all.
+//! Раньше активировались только `general/basis`, `general/lightmap`, `general/shared/mesh/*` и размещения `general/floors/*/{object,effect}/*`. Теперь нужны зоны, которые таблицы спавна адресуют по имени, так что первый вопрос — какие пути архива вообще существуют.
 //!
-//! Usage: `cargo run -q -p kdgame --example dump_sections [level]`  (no level = every shipped map)
+//! Использование: `cargo run -q -p kdgame --example dump_sections [level]` (без level — каждая поставочная карта)
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kdgame::level::document::LevelDocument;
 
-/// Collapse `.../floors/3/object/Box12` into `.../floors/#/object/#` so distinct shapes, not
-/// distinct instances, are what gets counted.
+/// Сворачивает `.../floors/3/object/Box12` в `.../floors/#/object/#`, чтобы считались различные формы, а не различные экземпляры.
 fn shape(path: &str) -> String {
     path.split('/')
         .map(|part| {

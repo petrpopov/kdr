@@ -1,60 +1,14 @@
-//! `OptionsScreen` — the settings dialog itself: four tabs, fifteen checkboxes, ten sliders and
-//! the `ok`/`cancel` pair, drawn on the CPU raster.
+//! `OptionsScreen` — сам диалог настроек: четыре вкладки, пятнадцать флажков, десять ползунков и пара `ok`/`cancel`, рисуемые на CPU-растре.
 //!
-//! Recon: `docs/audit/recon-ingame-menu.md` (§3.1 the field map of `OptionsScreen`, §3.2 the three
-//! modes read straight out of `sub_4807E0`, §3.4 the layout cross-checked against the shipped
-//! tables, §5 what every button does), `docs/audit/recon-options-screen-apply.md` (§3 `ok`, §4
-//! `cancel`), `docs/audit/recon-options-tabs-widgets.md` (§3 what the widgets store),
-//! `docs/audit/recon-menu-graph.md` §1.3 (`OptionsScreen` is a CHILD dialog inside `OptionsMenu`,
-//! not a form of its own — which is why `OptionsMenu.txt` is nothing but a backdrop).
-//!
-//! The arithmetic of the settings themselves is NOT here: it is [`crate::logic::options`], which
-//! owns the 25-record `OptionsWrapper`, both conversion directions and the quantizer. This module
-//! is the VIEW — geometry, art, hit testing — plus the three buttons' side effects.
-//!
-//! # The shape of the thing
-//!
-//! `Scripts/interface/OptionsScreen.txt` is one sheet `0,0,471,420` with a `frame.tga` backdrop and
-//! **ten** buttons; the four tab pages are separate tables (`Video`, `Audio`, `System`, `Camera`),
-//! each a sheet `55,78,417,366` with its own backdrop and its own controls. Both levels are
-//! authored in the SAME coordinate system, so a control's authored rectangle plus the dialog's
-//! offset is its screen rectangle — no per-page origin shift is needed.
-//!
-//! ⚠️ Two pairs of buttons are laid **on top of each other**: `ok` and `back` share
-//! `118,378,209,416`, `cancel` and `exit` share `265,378,357,416`. Which pair is live is decided by
-//! the mode, so hit testing must walk only the VISIBLE buttons — see [`button_visible`].
-//!
-//! # What the port invents, stated up front
-//!
-//! **Five** things below have no proof in the binary. Each is marked `[ВЫВОД ПОРТА]` at its own
-//! definition, and this list is the whole of them — if a sixth appears, it belongs here too:
-//!
-//! 1. **the pixel → slider-value formula** ([`OptionsScreenView::pixel_to_value`]). The recon read
-//!    the value → pixel direction out of `0x4BDA1E` and honestly left the inverse UNRESOLVED;
-//! 2. **the rounding rule of the dialog's centring** ([`OptionsScreenView::open`]). `sub_45CAF0`
-//!    centres the child, but the exact rounding of an odd remainder is not read;
-//! 3. **what the dialog is centred IN** ([`OptionsScreenView::layout`]) — the live window, where
-//!    `sub_45CAF0` centres a child in its PARENT sheet. A different invention from 2, and the one
-//!    that decides where the dialog actually lands in a window that is not 800×600;
-//! 4. **the moment a checkbox flips** — on mouse DOWN here ([`OptionsScreenView::on_mouse_down`];
-//!    `sub_47F930` & co. are widget-event handlers, and which mouse edge raises that event is not
-//!    read);
-//! 5. **which of the 22 shipped hints the tip panel shows** ([`TIP_INDEX`]) — the first one,
-//!    deterministically; the selector `sub_480E70` was never read.
-//!
-//! # What is deliberately NOT drawn
-//!
-//! Nothing any more: KDR-147 P9 волна 3 started drawing the `SaveLoad` panel (`+104`,
-//! `sub_47D1A0`) — the save-slot list (the shipped `Scripts/interface/SaveLoad.txt` names its
-//! backdrop `save.tga`, one `slot` row and a `selection` marker). A missing table still draws
-//! nothing — no placeholder text, no panic.
-//!
-//! Mode 1's `TipOfTheDay` **is** drawn, by the quad path ([`OptionsScreenView::render_ui`]) — which
-//! is the host mode 1 actually runs under. Only the CPU path ([`OptionsScreenView::render`]) leaves
-//! it blank, having no text machinery. An earlier revision of this doc called the tip undrawn
-//! outright, and stayed that way after the panel was implemented and tested. The `SaveLoad` panel
-//! is the one panel BOTH paths draw: the main-menu slot list ([`crate::shell::scenes::MenuScene`])
-//! is a CPU host and the slot captions have to be readable there.
+//! Арифметика самих настроек ЗДЕСЬ НЕ живёт: она в [`crate::logic::options`], который владеет 25-записным `OptionsWrapper`, обоими направлениями преобразования и квантователем. Этот модуль — ВИД: геометрия, арт, hit-test — плюс побочные эффекты трёх кнопок. `OptionsScreen` — ДОЧЕРНИЙ диалог внутри `OptionsMenu`, а не форма сама по себе, поэтому `OptionsMenu.txt` — не более чем подложка. Три режима прочитаны прямо из `sub_4807E0`.
+//! Устройство: `Scripts/interface/OptionsScreen.txt` — один лист `0,0,471,420` с подложкой `frame.tga` и **десятью** кнопками; четыре страницы вкладок — отдельные таблицы (`Video`, `Audio`, `System`, `Camera`), каждая — лист `55,78,417,366` со своей подложкой и своими контролами. Оба уровня написаны в ОДНОЙ системе координат, так что написанный прямоугольник контрола плюс сдвиг диалога — его экранный прямоугольник: сдвига по странице не нужно. Две пары кнопок лежат НАЛОЖЕННЫМИ друг на друга: `ok` и `back` делят `118,378,209,416`, `cancel` и `exit` — `265,378,357,416`. Какая пара жива, решает режим, поэтому hit-test обходит только ВИДИМЫЕ кнопки — см. [`button_visible`].
+//! Что порт придумывает, заявлено заранее: **пять** мест ниже не имеют доказательства в бинаре; каждое помечено `[ВЫВОД ПОРТА]` у своего определения, и этот список — все они (появится шестое — оно тоже сюда).
+//! (1) формула «пиксель → значение ползунка» ([`OptionsScreenView::pixel_to_value`]): разведка прочла направление «значение → пиксель» из `0x4BDA1E` и честно оставила обратное нерешённым;
+//! (2) правило округления центрирования диалога ([`OptionsScreenView::open`]): `sub_45CAF0` центрирует ребёнка, но точное округление нечётного остатка не прочитано;
+//! (3) ВО ЧЁМ центрируется диалог ([`OptionsScreenView::layout`]): в живом окне, тогда как `sub_45CAF0` центрирует ребёнка в листе-РОДИТЕЛЕ. Другая выдумка, нежели 2, и она решает, где диалог окажется в окне не 800×600;
+//! (4) момент переключения флажка — здесь на нажатии мыши ([`OptionsScreenView::on_mouse_down`]; `sub_47F930` и соседи — обработчики событий виджета, а какой край мыши поднимает событие, не прочитано);
+//! (5) какую из 22 поставочных подсказок показывает панель — первую, детерминированно ([`TIP_INDEX`]); селектор `sub_480E70` не читали.
+//! Не нарисовано намеренно больше ничего: панель `SaveLoad` (`+104`, `sub_47D1A0`) — список слотов сохранения (поставочный `Scripts/interface/SaveLoad.txt` называет подложку `save.tga`, одну строку `slot` и маркер `selection`) — рисуется; отсутствующая таблица по-прежнему ничего не рисует — ни текста-заглушки, ни паники. `TipOfTheDay` режима 1 рисуется квадовым путём ([`OptionsScreenView::render_ui`]) — хостом, под которым режим 1 реально идёт; CPU-путь ([`OptionsScreenView::render`]) оставляет его пустым, не имея текстовой машинерии. Панель `SaveLoad` — единственная, которую рисуют ОБА пути: список слотов главного меню ([`crate::shell::scenes::MenuScene`]) — CPU-хост, и подписи слотов там должны читаться.
 
 use crate::core::config::SystemConfig;
 use crate::core::menu::{Screen, WidgetKind};

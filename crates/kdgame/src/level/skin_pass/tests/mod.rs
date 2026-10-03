@@ -4,8 +4,7 @@ use crate::level::shader::BlendMode;
 use crate::model::skel::{Bone as SkelBone, PositionKey, RotationKey, Skel, Track};
 use crate::model::skn2::{BoneBind, Skin, SkinPiece, SkinVertex as SknVertex, Skinning};
 
-/// The vertex struct is what the pipeline's `array_stride` and `vertex_attr_array` claim it
-/// is; a padded or reordered struct would silently shear every triangle.
+/// Вершинная структура совпадает с `array_stride` и `vertex_attr_array` пайплайна; дополненная или переставленная перекосила бы каждый треугольник.
 #[test]
 fn the_vertex_layout_is_tightly_packed() {
     assert_eq!(std::mem::size_of::<SkinVertex>(), 5 * 4);
@@ -37,10 +36,7 @@ fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     })
 }
 
-/// One piece, one vertex, bound entirely (weight `1.0`) to a bone named `"bone"` with a local
-/// offset of `(1, 0, 0)` -- just enough for [`update_moves_the_deformed_vertex_when_the_clock_advances`]
-/// to tell two different sampled times apart. The index list is a degenerate single (0,0,0)
-/// "triangle" -- fine for this fixture, which only exercises deformation, never a real draw.
+/// Один кусок, одна вершина, целиком (вес `1.0`) на кость `"bone"` со смещением `(1, 0, 0)` — хватает, чтобы [`update_moves_the_deformed_vertex_when_the_clock_advances`] различил два момента; индекс — вырожденный треугольник (0,0,0): фикстура проверяет только деформацию.
 fn one_bone_one_vertex_mesh() -> SkinMesh {
     let piece = SkinPiece {
         name: "test_material".to_owned(),
@@ -80,9 +76,7 @@ fn one_bone_one_vertex_mesh() -> SkinMesh {
     SkinMesh::build(&skin).expect("valid fixture mesh")
 }
 
-/// A clip whose one bone (`"bone"`) moves in a straight line from `(0,0,0)` at `t=0` to
-/// `(20,0,0)` at `t=10` (identity rotation throughout) -- a visibly different position at any
-/// two distinct sample times in `[0, 10]`.
+/// Клип: кость `"bone"` идёт прямо от `(0,0,0)` при `t=0` до `(20,0,0)` при `t=10` (тождественный поворот).
 fn moving_clip() -> Clip {
     let skel = Skel {
         version: 0x8001,
@@ -117,12 +111,7 @@ fn moving_clip() -> Clip {
     Clip::from_skel(skel)
 }
 
-/// A clip whose one bone (`"bone"`) never moves: an empty track samples to `(0,0,0)`/identity
-/// at any time (`crate::model::pose::sample_position`/`sample_rotation`'s own doc), so this
-/// clip's DURATION is also `0.0` -- `Instance::update`'s loop breaks on `duration <= 0.0`
-/// before ever trying to switch, which is exactly the point: a single-clip pool built from this
-/// never re-picks or blends, so a test using it isolates whatever else `update` is doing (the
-/// placement/rotation transform) from clip-switch/cross-fade behavior entirely.
+/// Клип: кость `"bone"` не движется; пустой трек даёт `(0,0,0)`/тождество в любой момент (`crate::model::pose::sample_position`/`sample_rotation`), поэтому длительность `0.0` — цикл `Instance::update` прерывается на `duration <= 0.0`, пул из одного такого клипа не переключается и не смешивается, и тест изолирует остальное в `update` (трансформ размещения/поворота).
 fn static_clip() -> Clip {
     let skel = Skel {
         version: 0x8001,
@@ -135,9 +124,7 @@ fn static_clip() -> Clip {
     Clip::from_skel(skel)
 }
 
-/// A clip whose one bone (`"bone"`) sits at the fixed `(x, 0, 0)` for its whole (zero) duration
-/// -- like [`static_clip`] but at a caller-chosen, non-zero position, so two clips built from
-/// this with different `x` are trivially distinguishable by which one a test observes played.
+/// Клип: кость в фиксированной `(x, 0, 0)` всю (нулевую) длительность — как [`static_clip`], но с позицией по выбору, чтобы два клипа различались.
 fn constant_position_clip(x: f32) -> Clip {
     let skel = Skel {
         version: 0x8001,
@@ -164,12 +151,7 @@ fn constant_position_clip(x: f32) -> Clip {
     Clip::from_skel(skel)
 }
 
-/// A clip whose one bone (`"bone"`) sits at the fixed `(x, 0, 0)` for its whole NON-zero
-/// `duration` (two identical-position keys, one at `t = 0` and one at `t = duration`) -- unlike
-/// [`constant_position_clip`], this one DOES finish and dispatch (`Instance::update`'s loop
-/// only ever breaks on `duration <= 0.0`, module doc), while still sampling to the same trivial
-/// constant position throughout its whole life, so a test using it can reason about WHEN a
-/// switch happens without also having to hand-compute a moving position at that instant.
+/// Клип: кость в фиксированной `(x, 0, 0)` всю НЕнулевую `duration` (два одинаковых ключа, `t = 0` и `t = duration`): в отличие от [`constant_position_clip`] этот ЗАКАНЧИВАЕТСЯ и диспетчеризуется (цикл `Instance::update` прерывается только на `duration <= 0.0`), но позиция постоянна, так что КОГДА происходит переключение, считать не нужно.
 fn finishing_clip(x: f32, duration: f32) -> Clip {
     let skel = Skel {
         version: 0x8001,
@@ -204,10 +186,7 @@ fn finishing_clip(x: f32, duration: f32) -> Clip {
     Clip::from_skel(skel)
 }
 
-/// A clip whose one bone (`"bone"`) moves in a straight line from `(0,0,0)` at `t=0` to
-/// `(end_x,0,0)` at `t=duration` -- like [`moving_clip`] but with a caller-chosen, short
-/// `duration` so a test can make it finish quickly without waiting out `moving_clip`'s own
-/// 10-unit (5 real second) length.
+/// Клип: кость идёт от `(0,0,0)` при `t=0` до `(end_x,0,0)` при `t=duration`; короткая `duration` позволяет закончить быстро.
 fn moving_clip_of_duration(end_x: f32, duration: f32) -> Clip {
     let skel = Skel {
         version: 0x8001,
@@ -242,9 +221,7 @@ fn moving_clip_of_duration(end_x: f32, duration: f32) -> Clip {
     Clip::from_skel(skel)
 }
 
-/// Builds a one-kind, one-instance [`SkinPass`] over [`one_bone_one_vertex_mesh`], for the
-/// mutation-coverage tests below that only vary `clip_pool`/`position`/`facing_degrees`/
-/// `rng_seed`. Returns `None` (caller should skip) exactly like [`test_device`] itself.
+/// Строит [`SkinPass`] из одного вида и одного экземпляра над [`one_bone_one_vertex_mesh`] для тестов, варьирующих `clip_pool`/`position`/`facing_degrees`/`rng_seed`; `None` (пропуск) как у [`test_device`].
 fn build_test_pass(
     clip_pool: Vec<Arc<Clip>>,
     position: [f32; 3],
@@ -254,8 +231,7 @@ fn build_test_pass(
     build_test_pass_with_lazy(clip_pool, Vec::new(), position, facing_degrees, rng_seed)
 }
 
-/// Like [`build_test_pass`], but through [`SkinPass::create_with_idle_pools`] with an
-/// explicit, possibly non-empty, `lazy_pool` -- for the idle-dispatch integration tests below.
+/// Как [`build_test_pass`], но через [`SkinPass::create_with_idle_pools`] с явным `lazy_pool` — для тестов диспетчеризации покоя.
 fn build_test_pass_with_lazy(
     stay_pool: Vec<Arc<Clip>>,
     lazy_pool: Vec<Arc<Clip>>,
@@ -297,10 +273,7 @@ fn build_test_pass_with_lazy(
             rng_seed,
         },
         lazy_pool: Arc::from(lazy_pool),
-        // c: the Stay/Lazy-only tests calling this helper never request `Action::Walk`/
-        // `Action::Run`/`Action::Turn`, so an empty pool here is inert for them --
-        // `build_test_pass_with_idle_pools` below is the richer helper the walk/run/turn tests
-        // use instead.
+        // Тесты Stay/Lazy действий `Walk`/`Run`/`Turn` не просят, пустой пул им безразличен; ходьба/бег/поворот — [`build_test_pass_with_idle_pools`].
         walk_pool: Arc::from(Vec::new()),
         run_pool: Arc::from(Vec::new()),
         turn_pool: Arc::from(Vec::new()),
@@ -325,9 +298,7 @@ fn build_test_pass_with_lazy(
     Some((device, queue, pass))
 }
 
-/// Like [`build_test_pass_with_lazy`], but with explicit `walk_pool`/`run_pool`/`turn_pool` too
-/// (M5.5c) -- for the `request_action`/`set_character_action` integration tests below,
-/// which need a body that actually HAS something to switch into.
+/// Как [`build_test_pass_with_lazy`], с явными `walk_pool`/`run_pool`/`turn_pool` — для тестов `request_action`/`set_character_action`, где телу есть во что переключаться.
 #[allow(clippy::too_many_arguments)]
 fn build_test_pass_with_idle_pools(
     stay_pool: Vec<Arc<Clip>>,
@@ -397,11 +368,7 @@ fn build_test_pass_with_idle_pools(
     Some((device, queue, pass))
 }
 
-/// Mutation coverage (M4.7 review, part 5(c) of the follow-up task): a mutation hardcoding
-/// `Instance::create`'s `rotation` to [`Quat::IDENTITY`] (ignoring `facing_degrees` entirely)
-/// leaves every EXISTING test green -- none of them used a nonzero facing with an offset bind
-/// pose that would visibly rotate. [`one_bone_one_vertex_mesh`]'s fixed local-space offset
-/// `(1, 0, 0)` rotated 90 degrees about `+Z` must land at `(0, 1, 0)`, not stay at `(1, 0, 0)`.
+/// `Instance::create` не должен игнорировать `facing_degrees` (жёсткий [`Quat::IDENTITY`] оставлял бы все прочие тесты зелёными — ни один не брал ненулевой курс со смещённой bind-позой): смещение `(1, 0, 0)` [`one_bone_one_vertex_mesh`] при повороте на 90° вокруг `+Z` обязано лечь в `(0, 1, 0)`.
 #[test]
 fn instance_create_applies_facing_degrees_as_a_real_rotation_about_z() {
     let Some((_device, queue, mut pass)) =
@@ -423,22 +390,14 @@ fn instance_create_applies_facing_degrees_as_a_real_rotation_about_z() {
     );
 }
 
-/// Mutation coverage (M4.7 review, part 5(b) of the follow-up task): a mutation that replaces
-/// `Instance::create`'s `rng.next_below(clip_count)` with a hardcoded `0` (always playing
-/// `clip_pool[0]`, the M4.5 shape `TODO(M4.5)` marked for replacement) leaves every existing
-/// test green -- all of them either use a length-one pool or don't check WHICH clip played.
-/// `rng_seed: 2` is chosen so `Lehmer::new(2).next_below(2) == 1` (hand-verified against the
-/// generator's own Park-Miller step, `logic::rng`'s own module doc) -- the FIRST draw
-/// `Instance::create` makes picks `clip_pool[1]`, never `clip_pool[0]`.
+/// `Instance::create` не должен жёстко брать `clip_pool[0]` (вместо `rng.next_below(clip_count)`): остальные тесты берут пул из одного клипа или не смотрят, КАКОЙ клип играл. `rng_seed: 2` выбран так, что `Lehmer::new(2).next_below(2) == 1` (сверено шагом Парка–Миллера, `logic::rng`): ПЕРВЫЙ жребий выбирает `clip_pool[1]`.
 #[test]
 fn instance_create_picks_its_first_clip_from_the_rng_not_always_index_zero() {
     let clip_pool = vec![
         Arc::new(constant_position_clip(0.0)),
         Arc::new(constant_position_clip(100.0)),
     ];
-    // Зерно 22245, а не 2. Целочисленный жребий движка (`sub_50B8E0`) делит
-    // состояние на `0x7FFFFFFE / n` ДО остатка, поэтому при `n = 2` единицу даёт только
-    // состояние из верхней половины домена; 22245 — наименьшее зерно с таким первым шагом.
+    // Зерно 22245, а не 2: целочисленный жребий движка (`sub_50B8E0`) делит состояние на `0x7FFFFFFE / n` ДО остатка, поэтому при `n = 2` единицу даёт только состояние верхней половины домена; 22245 — наименьшее зерно с таким первым шагом.
     let Some((_device, queue, mut pass)) = build_test_pass(clip_pool, [0.0, 0.0, 0.0], 0.0, 22245)
     else {
         eprintln!("skip: no wgpu adapter");
@@ -449,8 +408,7 @@ fn instance_create_picks_its_first_clip_from_the_rng_not_always_index_zero() {
         .character_world_vertices(0)
         .next()
         .expect("one instance, one vertex");
-    // The fixture's fixed `(1, 0, 0)` bind offset (module doc) rides along on top of whichever
-    // clip's bone position was picked.
+    // Фиксированное bind-смещение фикстуры `(1, 0, 0)` ложится поверх позиции выбранной кости.
     assert!(
         (vertex.x - 101.0).abs() < 1e-4,
         "первый `next_below(2)` при зерне 22245 равен 1, значит играть должен `clip_pool[1]` \
@@ -458,20 +416,9 @@ fn instance_create_picks_its_first_clip_from_the_rng_not_always_index_zero() {
     );
 }
 
-/// A3: the live `game.anispeed` must reach the SAMPLER, not just be stored on the pass.
+/// Живая `game.anispeed` должна доходить до СЭМПЛЕРА, а не просто храниться в проходе. Сторона логики `crate::level::scene` делит корневое движение на то же число ([`crate::logic::movement::walking_speed`]); принятый и проигнорированный [`SkinPass::set_anispeed`] гнал бы тела по карте со скоростью конфига при ногах на умолчании компиляции — «ноги не совпадают с путём» ([`DEFAULT_ANISPEED`]), которое проверка самого значения конфига не поймает.
 ///
-/// This is the half of the wiring a config-side test cannot see. `crate::level::scene`'s logic
-/// side divides root motion by the same number ([`crate::logic::movement::walking_speed`]), so a
-/// build where [`SkinPass::set_anispeed`] is accepted and then ignored walks bodies across the
-/// map at the config speed while their legs cycle at the compile-time default — the exact
-/// "legs stop matching the travel" failure [`DEFAULT_ANISPEED`]'s own doc warns about, and one
-/// that no assertion about the config value itself would catch.
-///
-/// [`moving_clip`] moves the bone `(0,0,0) -> (20,0,0)` over a `duration()` of `10.0`, so the
-/// sampled position is linear in `raw_time = clock * anispeed`: at `clock = 1.0`, `anispeed
-/// 1.5` samples `3.0` and `anispeed 3.0` (what the original's `Options.exe` writes into
-/// `system.cfg`) samples `6.0`. The fixture's fixed `(1, 0, 0)` bind offset (module doc) is on
-/// top of both.
+/// [`moving_clip`] двигает кость `(0,0,0) -> (20,0,0)` за `duration()` `10.0`, позиция линейна по `raw_time = clock * anispeed`: при `clock = 1.0` `anispeed 1.5` даёт `3.0`, `anispeed 3.0` (что `Options.exe` пишет в `system.cfg`) — `6.0`; bind-смещение `(1, 0, 0)` сверху.
 #[test]
 fn set_anispeed_changes_the_pose_the_sampler_lands_on() {
     let expect_x = |anispeed: Option<f32>, clock: f32| -> Option<f32> {
@@ -503,22 +450,14 @@ fn set_anispeed_changes_the_pose_the_sampler_lands_on() {
         "at anispeed 3.0 the same instant must sample twice as far along the clip \
              (20 * 3.0/10 + 1 = 7.0), got {doubled} -- the value never reached `Clip::sample`"
     );
-    // A value that would freeze or reverse playback is refused, not stored (`set_anispeed`).
+    // Значение, замораживающее или разворачивающее воспроизведение, отвергается, не хранится (`set_anispeed`).
     let guarded = expect_x(Some(0.0), 1.0).expect("the adapter was there a moment ago");
     assert!((guarded - shipped).abs() < 1e-3, "got {guarded}");
     let guarded = expect_x(Some(f32::NAN), 1.0).expect("the adapter was there a moment ago");
     assert!((guarded - shipped).abs() < 1e-3, "got {guarded}");
 }
 
-/// Mutation coverage (M4.7 review, part 5(a) of the follow-up task): a mutation that always
-/// takes `update`'s unblended `pose` (dropping the `previous_pose`/`blend_duration` cross-fade
-/// branch entirely) leaves every existing test green -- none of them samples a point inside an
-/// active cross-fade window. A single-clip pool built from [`moving_clip`] (bone moving `(0,0,0)`
-/// to `(20,0,0)` over a `duration()` of `10.0`, `DEFAULT_ANISPEED = 1.5` so one real playthrough
-/// takes `10.0 / 1.5 = 6.6667` wall-clock seconds) always re-picks the SAME clip on loop (a
-/// length-one pool has nothing else to draw), so `clock_seconds = 6.8` lands `0.2` (scaled) past
-/// a deterministic switch, inside the default `0.5`-scaled blend window `Clip::blend_duration`
-/// caps this clip's request to.
+/// `update` обязан брать смешанную позу в окне активного кросс-фейда (иначе мутация, всегда берущая несмешанную `pose`, оставляла остальные тесты зелёными). Пул из одного клипа [`moving_clip`] (`(0,0,0)` → `(20,0,0)` за `10.0`, `DEFAULT_ANISPEED = 1.5`, проход `10.0 / 1.5 = 6.6667` с) перевыбирает тот же клип на петле, поэтому `clock_seconds = 6.8` лежит на `0.2` (масштабированных) после детерминированного переключения, внутри окна `0.5` `Clip::blend_duration`.
 #[test]
 fn update_blends_the_previous_clips_frozen_pose_into_the_new_one_after_a_switch() {
     let Some((_device, queue, mut pass)) =
@@ -532,16 +471,7 @@ fn update_blends_the_previous_clips_frozen_pose_into_the_new_one_after_a_switch(
         .character_world_vertices(0)
         .next()
         .expect("one instance, one vertex");
-    // Hand-computed expectation (module doc's own numbers): a single `update` jump from
-    // creation straight to `6.8` still clears the idle-dispatch throttle (`6.8 - 0.0 >=
-    // idle::UPDATE_THROTTLE_SECONDS`), so the switch still happens on this one call. The
-    // finished loop's last pose froze at bone position (20, 0, 0); `Stay`'s pool has only this
-    // one clip (a length-one pool, `lazy_pool` empty, so `dispatch`'s `Stay -> Lazy` roll always
-    // falls back to `Stay` too), so the SAME clip restarts: the new loop resumed at
-    // raw_time=0.2 (scaled), sampling bone position (0.4, 0, 0); blend weight = 0.2 / 0.9 =
-    // 2/9, so the blended bone position is `20 * (7/9) + 0.4 * (2/9) = 15.6444...`. The
-    // fixture's fixed `(1, 0, 0)` bind offset (module doc) adds on top: `16.6444...`. An
-    // unblended read would instead land at `0.4 + 1 = 1.4`.
+    // Ожидание руками: один прыжок `update` от создания к `6.8` проходит дроссель покоя (`6.8 - 0.0 >= idle::UPDATE_THROTTLE_SECONDS`), переключение происходит. Закончившаяся петля заморозила кость на (20, 0, 0); пул `Stay` из одного клипа (`lazy_pool` пуст, жребий `Stay -> Lazy` падает обратно в `Stay`) — тот же клип стартует заново: новая петля с raw_time=0.2 даёт кость (0.4, 0, 0); вес смешивания 0.2 / 0.9 = 2/9, смешанная позиция `20 * (7/9) + 0.4 * (2/9) = 15.6444...`, плюс bind `(1, 0, 0)` → `16.6444...`; несмешанное чтение дало бы `0.4 + 1 = 1.4`.
     assert!(
         (vertex.x - 16.6444).abs() < 1e-2,
         "the cross-fade must still be blending in the previous clip's frozen pose at this \
@@ -550,9 +480,7 @@ fn update_blends_the_previous_clips_frozen_pose_into_the_new_one_after_a_switch(
     );
 }
 
-/// Mutation coverage (Part C of the M4.6 task): a mutation that hardcodes `update`'s sampled
-/// `time` to `0.0` (freezing every body's pose) leaves `at_zero == at_one` here; the real
-/// computation (`(clock_seconds - clip_start_clock) * DEFAULT_ANISPEED`) does not.
+/// `time` в `update` не должно быть зашито в `0.0` (замораживало бы позу каждого тела): настоящий расчёт `(clock_seconds - clip_start_clock) * DEFAULT_ANISPEED` даёт разное.
 #[test]
 fn update_moves_the_deformed_vertex_when_the_clock_advances() {
     let Some((device, queue)) = test_device() else {
@@ -615,18 +543,7 @@ fn update_moves_the_deformed_vertex_when_the_clock_advances() {
     );
 }
 
-/// Mutation coverage (M4.7 review, part 2 of the follow-up task): the existing "postured
-/// correctly" tests all validate [`super::gpu::PlacedCharacterInstance::position`] (a CPU
-/// field, unrelated to what actually got written to a vertex buffer), so a mutation that
-/// changes `Instance::update`'s `world = self.rotation * *position + self.position` to just
-/// `self.rotation * *position` (dropping the placement entirely) left every one of them green.
-/// This asserts against `character_world_vertices`'s own UPLOADED output instead: with an
-/// identity rotation (`facing_degrees: 0.0`) and the single fixture bone sitting at its clip's
-/// local origin at `t = 0.0` (`moving_clip`'s own doc), the fixture's one vertex deforms to its
-/// bind offset `(1, 0, 0)` (`one_bone_one_vertex_mesh`'s own doc) in LOCAL space, so the
-/// UPLOADED world vertex must be exactly [`Instance::position`] plus that fixed offset --
-/// [`Instance::position`] alone (`[0.0; 3]` with the offset only) would mean the placement
-/// never made it into the buffer at all.
+/// Размещение должно доходить до ЗАГРУЖЕННОЙ вершины: тесты «поза верна» проверяют CPU-поле [`super::gpu::PlacedCharacterInstance::position`], и замена `world = self.rotation * *position + self.position` на `self.rotation * *position` оставляла их зелёными. Здесь проверяется ЗАГРУЖЕННЫЙ вывод `character_world_vertices`: при тождественном повороте (`facing_degrees: 0.0`) и кости в локальном начале клипа при `t = 0.0` (`moving_clip`) вершина фикстуры деформируется в bind-смещение `(1, 0, 0)` ([`one_bone_one_vertex_mesh`]) в ЛОКАЛЬНОМ пространстве, мировая вершина обязана быть [`Instance::position`] плюс это смещение.
 #[test]
 fn update_applies_the_body_s_world_placement_to_the_uploaded_vertex() {
     let Some((device, queue)) = test_device() else {
@@ -680,9 +597,7 @@ fn update_applies_the_body_s_world_placement_to_the_uploaded_vertex() {
 
     pass.update(&queue, 0.0);
     let world_vertices: Vec<Vec3> = pass.character_world_vertices(0).collect();
-    // `one_bone_one_vertex_mesh`'s own doc: the fixture's bind offset is `(1, 0, 0)`, and the
-    // bone sits at its clip's local origin at `t = 0.0` (`moving_clip`'s own doc), so the
-    // deformed LOCAL vertex is `(1, 0, 0)` -- the body's world placement is added on top of it.
+    // Bind-смещение фикстуры `(1, 0, 0)`, кость в локальном начале клипа при `t = 0.0` (`moving_clip`): локальная вершина `(1, 0, 0)`, мировое размещение — поверх.
     let expected = Vec3::from(placement) + Vec3::new(1.0, 0.0, 0.0);
 
     assert_eq!(
@@ -694,12 +609,7 @@ fn update_applies_the_body_s_world_placement_to_the_uploaded_vertex() {
     );
 }
 
-/// Mutation coverage: a mutation that made [`Instance::create`] pick its very first clip
-/// from `Action::Lazy` instead of `Action::Stay` (or that swapped which field
-/// [`IdleInstanceSetup`] feeds into `stay_pool`/`lazy_pool`) would read the `Lazy` pool's
-/// distinguishing position (`999`) here instead of `Stay`'s (`100`). Both pools are zero
-/// duration (`constant_position_clip`), so nothing ever switches during this test -- it isolates
-/// exactly which pool a fresh body starts on.
+/// Первый клип [`Instance::create`] берётся из `Action::Stay`, а не `Action::Lazy` (и поля [`IdleInstanceSetup`] в `stay_pool`/`lazy_pool` не перепутаны): иначе тест прочёл бы отличительную позицию `Lazy` (`999`) вместо `Stay` (`100`). Оба пула нулевой длительности (`constant_position_clip`) — тест изолирует, на каком пуле стартует свежее тело.
 #[test]
 fn a_fresh_body_defaults_to_the_stay_pool_not_lazy() {
     let stay_pool = vec![Arc::new(constant_position_clip(100.0))];
@@ -722,38 +632,17 @@ fn a_fresh_body_defaults_to_the_stay_pool_not_lazy() {
     );
 }
 
-/// Mutation coverage (task's "троттлинг 1/3с" requirement): a mutation that dropped
-/// `Instance::update`'s throttle guard entirely (running the clip-finished check every frame,
-/// M4.6's shape) would already have switched/restarted the clip by the SECOND assertion below,
-/// changing the sampled position away from the frozen end-of-clip value this test expects.
-///
-/// The fixture's `Stay` clip finishes (real time) at `0.137 / 1.5 = 0.091`s; `idle::
-/// UPDATE_THROTTLE_SECONDS` is `~0.333`, so a call at `clock = 0.3` is well past the clip's own
-/// end but still short of the FIRST time the throttle is even allowed to check for it (module
-/// doc's "own throttle" section) -- the render must simply hold the clip's last frame, not
-/// advance past it or restart.
+/// Дроссель `Instance::update` (1/3 с) нельзя убрать: цикл проверки конца клипа каждый кадр (прежняя форма) уже ко ВТОРОМУ утверждению переключил бы клип и сдвинул позицию с замороженной. `Stay`-клип фикстуры кончается за `0.137 / 1.5 = 0.091` с, `idle::UPDATE_THROTTLE_SECONDS` ≈ `0.333`: вызов при `clock = 0.3` далеко за концом клипа, но до первого момента, когда дроссель вообще пускает проверку — рендер обязан держать последний кадр клипа.
 #[test]
 fn a_finished_clip_freezes_until_the_throttle_allows_a_dispatch_check() {
-    // A MOVING clip, not a constant one (unlike `finishing_clip`/`constant_position_clip`):
-    // restarting it samples a visibly different position than freezing on its last frame does,
-    // which is exactly what lets this test tell "still frozen" apart from "silently switched"
-    // -- a clip that always resamples to the same constant value could not (a mutation dropping
-    // the throttle guard entirely still passed against a constant-position fixture, since
-    // freezing on it and restarting it look identical).
-    // `0.137` (not a round `0.1`): the throttle-catch-up loop below restarts this clip several
-    // times before the final assertion's `clock_seconds`, and a duration that evenly divides
-    // that clock would land the final restart EXACTLY on its own boundary (`raw_time == 0`,
-    // matching the frozen end value by coincidence, the same trap `sub_44AF50`'s real jitter
-    // exists to avoid at the population level -- module doc's "own throttle" section).
+    // ДВИЖУЩИЙСЯ клип, не постоянный: перезапуск даёт заметно иную позицию, чем заморозка на последнем кадре — тест отличает «заморожен» от «тихо переключился» (мутация без дросселя проходила против клипа с постоянной позицией). `0.137`, не круглое `0.1`: цикл догоняния ниже перезапускает клип несколько раз, длительность, делящая часы нацело, посадила бы последний перезапуск ровно на границу (`raw_time == 0`) и совпала бы с замороженным значением случайно (ловушка, от которой у `sub_44AF50` настоящий джиттер — «свой дроссель» в модуле).
     let stay_pool = vec![Arc::new(moving_clip_of_duration(100.0, 0.137))];
     let Some((_device, queue, mut pass)) = build_test_pass(stay_pool, [0.0, 0.0, 0.0], 0.0, 1)
     else {
         eprintln!("skip: no wgpu adapter");
         return;
     };
-    // Past the clip's own end (raw_time = 0.28 * 1.5 = 0.42 > duration 0.137) but the throttle
-    // has NEVER fired yet (0.28 - 0.0 = 0.28 < idle::UPDATE_THROTTLE_SECONDS): the render must
-    // hold the clip's LAST frame (bone x=100, +1 bind offset = 101), not restart it.
+    // За концом клипа (raw_time = 0.28 * 1.5 = 0.42 > 0.137), но дроссель ещё НЕ срабатывал (0.28 < idle::UPDATE_THROTTLE_SECONDS): рендер держит ПОСЛЕДНИЙ кадр (x=100, +1 bind = 101), не перезапускает.
     pass.update(&queue, 0.28);
     let frozen = pass
         .character_world_vertices(0)
@@ -765,11 +654,7 @@ fn a_finished_clip_freezes_until_the_throttle_allows_a_dispatch_check() {
              until the throttle allows a dispatch check: got {frozen:?}"
     );
 
-    // Now past the throttle (0.9 - 0.0 = 0.9 >= idle::UPDATE_THROTTLE_SECONDS): the dispatch
-    // check finally runs (possibly several times, catching up on every cycle the clip
-    // completed while frozen -- module doc's `MAX_CLIP_SWITCHES_PER_UPDATE` bound), landing
-    // partway through a freshly restarted (and still cross-fading) clip rather than pinned to
-    // the frozen end value -- proving the freeze above was not simply a permanently stuck body.
+    // За дросселем (0.9 >= idle::UPDATE_THROTTLE_SECONDS): проверка наконец идёт (возможно несколько раз, догоняя циклы, `MAX_CLIP_SWITCHES_PER_UPDATE`) и садит посреди заново стартовавшего (и ещё смешиваемого) клипа, а не на замороженном конце — заморозка выше не была вечной.
     pass.update(&queue, 0.9);
     let after_dispatch = pass
         .character_world_vertices(0)
@@ -782,22 +667,10 @@ fn a_finished_clip_freezes_until_the_throttle_allows_a_dispatch_check() {
     );
 }
 
-/// Integration coverage for the WIRING between [`Instance`] and `crate::logic::idle` (the
-/// probability itself, and the impossibility of `Lazy -> Lazy`, are covered directly and
-/// statistically in `crate::logic::idle`'s own tests): a body whose `Stay` clip finishes and
-/// whose roll succeeds must actually start playing its DISTINCT `Lazy` pool. Mutation coverage:
-/// a mutation that swapped `Action::Lazy`/`Action::Stay` in [`Instance::pool_for`], or that fed
-/// `idle::dispatch` a stale `current_action`, would read the `Stay` pool's position (`0`) here
-/// instead of `Lazy`'s (`500`).
+/// Проводка между [`Instance`] и `crate::logic::idle` (вероятность и невозможность `Lazy -> Lazy` покрыты статистически в `crate::logic::idle`): тело, чей `Stay`-клип кончился и жребий удался, обязано начать играть ОТДЕЛЬНЫЙ `Lazy`-пул. Подмена `Action::Lazy`/`Action::Stay` в [`Instance::pool_for`] или устаревший `current_action` в `idle::dispatch` дали бы позицию `Stay` (`0`) вместо `Lazy` (`500`).
 #[test]
 fn a_successful_stay_to_lazy_roll_actually_plays_the_distinct_lazy_pool() {
-    // Finds a seed whose FIRST clip-finish roll succeeds -- mirrors exactly the three draws
-    // `Instance` itself makes before reaching that roll: one to pick the very first clip out of
-    // a length-one `Stay` pool (`Instance::create`'s own `rng.next_below(clip_count)`, always
-    // `0` here regardless of its value, so simulated with a throwaway draw of the same shape);
-    // one for the throttle firing's own jitter draw (`Instance::update`'s
-    // `idle::throttle_jitter_seconds` call, BEFORE the dispatch loop even starts); then
-    // `idle::dispatch`'s own `Stay -> Lazy` roll.
+    // Ищем зерно, чьё ПЕРВОЕ вращение жребия конца клипа удаётся, повторяя три розыгрыша `Instance`: один на выбор первого клипа из пула `Stay` в один клип (`rng.next_below(clip_count)`, всегда `0`, имитируется розыгрышем той же формы); один на джиттер срабатывания дросселя (`idle::throttle_jitter_seconds` ДО цикла диспетчера); затем `Stay -> Lazy` у `idle::dispatch`.
     let seed = (1u32..10_000)
         .find(|&seed| {
             let mut rng = Lehmer::new(seed);
@@ -812,11 +685,7 @@ fn a_successful_stay_to_lazy_roll_actually_plays_the_distinct_lazy_pool() {
         })
         .expect("~6.1% of seeds succeed; 10_000 seeds must contain at least one");
 
-    // Duration 0.1 (scaled): finishes in real time at 0.1 / 1.5 = 0.067s, well before the
-    // throttle even allows a check, so the actual switch happens on the FIRST call past
-    // `idle::UPDATE_THROTTLE_SECONDS`. Duration 2.0 (scaled) for `Lazy`: long enough that it has
-    // not ALSO finished (and dispatched back to `Stay`, `Lazy`'s own one-shot rule) by the time
-    // this test samples it.
+    // `Stay` длительностью 0.1 (масштабированных) кончается за 0.1 / 1.5 = 0.067 с, задолго до разрешения дросселя, поэтому переключение идёт на ПЕРВОМ вызове за `idle::UPDATE_THROTTLE_SECONDS`. `Lazy` 2.0 — не успеет кончиться (и вернуться в `Stay`) к моменту выборки.
     let stay_pool = vec![Arc::new(finishing_clip(0.0, 0.1))];
     let lazy_pool = vec![Arc::new(finishing_clip(500.0, 2.0))];
     let Some((_device, queue, mut pass)) =
@@ -825,15 +694,9 @@ fn a_successful_stay_to_lazy_roll_actually_plays_the_distinct_lazy_pool() {
         eprintln!("skip: no wgpu adapter");
         return;
     };
-    // Past the throttle (0.4 - 0.0 = 0.4 >= idle::UPDATE_THROTTLE_SECONDS): the Stay clip has
-    // long finished (raw_time = 0.6 > duration 0.1), so the dispatch check runs, rolls (this
-    // seed's guaranteed success), and switches to Lazy.
+    // За дросселем (0.4 >= idle::UPDATE_THROTTLE_SECONDS): `Stay` давно кончился (raw_time = 0.6 > 0.1), проверка идёт, жребий (зерно гарантирует успех) и переключение на Lazy.
     pass.update(&queue, 0.4);
-    // Past Lazy's own 0.9s blend window (`idle::requested_blend_seconds(Lazy)`, capped by
-    // `Clip::blend_duration` -- `0.9 * 2.0 = 1.8` would be the cap, so the UNCAPPED request of
-    // `0.9` applies directly): the switch left `clip_start_clock` at `0.1 / 1.5 = 0.067`, so
-    // raw_time since it is `(0.7 - 0.067) * 1.5 = 0.95`, past `0.9`, and the blend has fully
-    // settled on Lazy's own pose rather than still averaging in Stay's frozen one.
+    // За собственным окном смешивания Lazy 0.9 с (`idle::requested_blend_seconds(Lazy)`, предел `Clip::blend_duration` `1.8` — применяется несрезанный `0.9`): переключение оставило `clip_start_clock` на `0.067`, raw_time с него `(0.7 - 0.067) * 1.5 = 0.95` больше `0.9`, смешивание целиком села на Lazy, а не усредняет замороженный Stay.
     pass.update(&queue, 0.7);
     let vertex = pass
         .character_world_vertices(0)
@@ -846,16 +709,9 @@ fn a_successful_stay_to_lazy_roll_actually_plays_the_distinct_lazy_pool() {
     );
 }
 
-// --- M5.5c: `set_character_action`/`request_action` (`sub_448B40`) -------------------------
+// `set_character_action`/`request_action` (`sub_448B40`).
 
-/// A fresh body defaults to `Stay` ([`a_fresh_body_defaults_to_the_stay_pool_not_lazy`]); one
-/// `set_character_action(Walk)` request must switch it straight to the DISTINCT `Walk` pool,
-/// with no clip having to finish first (`Instance::update`'s own auto-dispatch never does this
-/// on its own -- `Action::Walk` is not reachable through `crate::logic::idle::dispatch`'s
-/// `ONE_SHOT_MASK` at all). Mutation coverage: a mutation that fed `pool_for`/
-/// `resolved_next_action` the wrong action, or that made `request_action` a no-op regardless of
-/// `should_restart`, would read the `Stay` pool's position (`0`) here instead of `Walk`'s
-/// (`500`).
+/// Свежее тело по умолчанию `Stay` ([`a_fresh_body_defaults_to_the_stay_pool_not_lazy`]); один `set_character_action(Walk)` обязан переключить на ОТДЕЛЬНЫЙ пул `Walk` без ожидания конца клипа (автодиспетчеризация `Instance::update` этого не делает: `Action::Walk` недостижим через `ONE_SHOT_MASK` в `crate::logic::idle::dispatch`). Подмена действия в `pool_for`/`resolved_next_action` или no-op `request_action` независимо от `should_restart` дали бы позицию `Stay` (`0`) вместо `Walk` (`500`).
 #[test]
 fn set_character_action_switches_a_standing_body_straight_into_its_walk_pool() {
     let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
@@ -875,8 +731,7 @@ fn set_character_action_switches_a_standing_body_straight_into_its_walk_pool() {
     };
     pass.update(&queue, 0.0);
     pass.set_character_action(0, Action::Walk, 0.0);
-    // Past `Walk`'s own requested blend (`idle::requested_blend_seconds(Walk)` = 0.5s,
-    // uncapped since the fixture clip is zero-duration): the switch has fully settled.
+    // За собственным смешиванием `Walk` (`idle::requested_blend_seconds(Walk)` = 0.5 с, без среза: клип фикстуры нулевой длительности): переключение села.
     pass.update(&queue, 0.6);
     let vertex = pass
         .character_world_vertices(0)
@@ -889,11 +744,7 @@ fn set_character_action_switches_a_standing_body_straight_into_its_walk_pool() {
     );
 }
 
-/// The same switch, one row further down the species matrix. `Action::Run` must play the
-/// body's OWN `Run` pool, not its `Walk` pool and not `Stay` -- the renderer half of "running
-/// picks the `Run` row" (`crate::logic::movement::action_for`). The three pools carry three
-/// distinct positions precisely so a mutation collapsing `Run` onto either neighbour is visible
-/// as a wrong number rather than as a passing test.
+/// То же переключение строкой ниже по матрице вида: `Action::Run` играет СВОЙ пул `Run`, не `Walk` и не `Stay` — рендерная половина «бег берёт строку `Run`» (`crate::logic::movement::action_for`). Три пула несут три разные позиции, чтобы схлопывание `Run` на соседа было видно неверным числом.
 #[test]
 fn set_character_action_run_plays_the_run_pool_not_the_walk_pool() {
     let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
@@ -926,11 +777,7 @@ fn set_character_action_run_plays_the_run_pool_not_the_walk_pool() {
     );
 }
 
-/// 's own empty-pool fallback (the same one `Lazy`/`Turn` already have): a body whose `Run`
-/// cell is blank in the data falls back to `Stay`, never to an empty-pool index panic. Not a
-/// reachable path for a real body -- `crate::logic::movepoints::can_run` refuses to put one into
-/// `Gait::Run` at all when this pool is empty -- but `request_action` itself must not depend on
-/// that being true.
+/// Свой запасной вариант пустого пула (как у `Lazy`/`Turn`): тело с пустой ячейкой `Run` падает в `Stay`, а не в панику по индексу. Для настоящего тела недостижимо (`crate::logic::movepoints::can_run` не пускает в `Gait::Run` при пустом пуле), но `request_action` от этого зависеть не должен.
 #[test]
 fn requesting_run_with_an_empty_run_pool_falls_back_to_stay() {
     let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
@@ -960,14 +807,7 @@ fn requesting_run_with_an_empty_run_pool_falls_back_to_stay() {
     );
 }
 
-/// Once walking, `Instance::update`'s own LOOPING-group auto-dispatch (`crate::logic::idle::
-/// dispatch`'s `Walk`/`Turn`/`Run` branch) must keep the SAME action, only re-picking a variant
-/// -- this is the "Walk/Turn/Run branches ... get real inputs" wiring the task asks for:
-/// nothing in this crate ever exercised `idle::dispatch(Action::Walk, ..)` live before
-/// `set_character_action` existed to put a body into `Walk` in the first place. A short-duration
-/// `Walk` pool with two DISTINCT positions lets this test see the reroll actually happen (one
-/// clip finishes, `Instance::update` picks -- possibly the other one -- but stays `Action::Walk`
-/// either way) rather than falling back to `Stay`.
+/// Пока тело идёт, автодиспетчеризация ЦИКЛИЧЕСКОЙ группы `Instance::update` (ветка `Walk`/`Turn`/`Run` у `crate::logic::idle::dispatch`) держит то же действие, лишь перевыбирая вариант: до `set_character_action` ничто не гоняло `idle::dispatch(Action::Walk, ..)` вживую. Пул `Walk` с короткой длительностью и двумя РАЗНЫМИ позициями показывает перевыбор (клип кончается, берётся, возможно, другой, но остаётся `Action::Walk`), а не падение в `Stay`.
 #[test]
 fn a_walking_body_rerolls_within_the_walk_pool_instead_of_falling_back_to_stay() {
     let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
@@ -989,9 +829,7 @@ fn a_walking_body_rerolls_within_the_walk_pool_instead_of_falling_back_to_stay()
         return;
     };
     pass.set_character_action(0, Action::Walk, 0.0);
-    // The Walk clip's own duration (real time 0.05s) has long finished by the time the throttle
-    // first allows a dispatch check (~0.333s); a few more `update` calls let
-    // `MAX_CLIP_SWITCHES_PER_UPDATE`'s catch-up loop actually reroll at least once.
+    // Клип `Walk` (реальные 0.05 с) давно кончился к первому разрешению дросселя (~0.333 с); несколько `update` дают циклу догоняния `MAX_CLIP_SWITCHES_PER_UPDATE` хотя бы раз перебросить жребий.
     pass.update(&queue, 0.5);
     pass.update(&queue, 1.0);
     let vertex = pass
@@ -1005,16 +843,11 @@ fn a_walking_body_rerolls_within_the_walk_pool_instead_of_falling_back_to_stay()
     );
 }
 
-/// `should_restart`'s own no-op guard (module doc): requesting the SAME action a body is
-/// already playing must not restart its clip -- observed here as the sampled position staying
-/// on the clip's OWN mid-playback value (not snapped back to its start) after a repeated
-/// `set_character_action(Walk)` call, exactly the way a real walker
-/// (`crate::level::scene::GameScene`) pushes `Action::Walk` every single frame it is moving.
+/// Защита `should_restart` от повтора: тот же запрос действия, что тело уже играет, не перезапускает клип — позиция остаётся на СВОЁМ серединном значении после повторного `set_character_action(Walk)`, как зовёт ходок (`crate::level::scene::GameScene`) каждый кадр движения.
 #[test]
 fn repeating_the_same_action_request_does_not_restart_the_clip() {
     let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
-    // Long enough (6.7s real, at the shipped anispeed 1.5) that it does not finish/reroll within
-    // this test's own timeline, isolating "did the repeated request itself restart it".
+    // Достаточно долгий (6.7 с реальных при anispeed 1.5), чтобы не кончиться и не перебросить жребий в ходе теста — изолирует «перезапустил ли сам повтор».
     let walk_pool = vec![Arc::new(moving_clip_of_duration(100.0, 10.0))];
     let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
         stay_pool,
@@ -1035,9 +868,7 @@ fn repeating_the_same_action_request_does_not_restart_the_clip() {
         .character_world_vertices(0)
         .next()
         .expect("one instance, one vertex");
-    // A repeat request for the action already playing, at a LATER clock -- if this restarted
-    // the clip, the very next sample would jump back toward the clip's OWN start (bone x near
-    // 0) instead of continuing to advance from `mid_playback`.
+    // Повторный запрос уже играющего действия в ПОЗДНИЙ момент: перезапуск откинул бы следующий сэмпл к началу клипа (x около 0), а не продолжил бы с `mid_playback`.
     pass.set_character_action(0, Action::Walk, 2.0);
     pass.update(&queue, 2.1);
     let after_repeat = pass
@@ -1052,9 +883,7 @@ fn repeating_the_same_action_request_does_not_restart_the_clip() {
     );
 }
 
-/// C's own empty-pool fallback (mirroring `Lazy`'s, module doc): requesting `Action::Turn`
-/// against a body with no `turn_pool` at all must resolve to `Stay`, never panic or silently
-/// index an empty slice.
+/// Свой запасной вариант пустого пула (как у `Lazy`): `Action::Turn` для тела без `turn_pool` разрешается в `Stay`, не паникует и не индексирует пустой срез.
 #[test]
 fn requesting_turn_with_an_empty_turn_pool_falls_back_to_stay() {
     let stay_pool = vec![Arc::new(constant_position_clip(100.0))];
@@ -1085,15 +914,7 @@ fn requesting_turn_with_an_empty_turn_pool_falls_back_to_stay() {
     );
 }
 
-/// M13 (P1-16): the LAST link of the chain the user's symptom hangs on -- `Action::Shoot` and
-/// `Action::ShootRecoil` must actually play their OWN pools, not silently fall back to `Stay`.
-///
-/// `crate::level::scene::GameScene::advance_active_shot` pushes these two actions (anim codes
-/// `12` and `13` of the disassembled `sub_545CF0` table); everything upstream of this test only
-/// proves they were ASKED for. This is the one that proves a different pose comes out.
-///
-/// The pools are swapped in through `sub_449800`'s own seam ([`SkinPass::set_character_stance_pools`])
-/// rather than through a wider constructor, so no existing fixture changes shape.
+/// Последнее звено цепочки симптома: `Action::Shoot` и `Action::ShootRecoil` играют СВОИ пулы, а не падают в `Stay`. `GameScene::advance_active_shot` толкает эти два действия (анимкоды `12` и `13` таблицы `sub_545CF0`); всё выше доказывало лишь, что их ПРОСИЛИ — этот тест доказывает другую позу. Пулы подменяются швом `sub_449800` ([`SkinPass::set_character_stance_pools`]), конструктор шире не делается.
 #[test]
 fn requesting_the_shoot_rows_plays_the_shoot_pools_and_not_stay() {
     let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
@@ -1126,7 +947,7 @@ fn requesting_the_shoot_rows_plays_the_shoot_pools_and_not_stay() {
         },
         0.0,
     );
-    // Anim code 12: the weapon comes up.
+    // Анимкод 12: оружие поднимается.
     pass.set_character_action(0, Action::Shoot, 0.0);
     pass.update(&queue, 0.6);
     let vertex = pass
@@ -1138,8 +959,7 @@ fn requesting_the_shoot_rows_plays_the_shoot_pools_and_not_stay() {
         "Action::Shoot must play the Shoot pool (bone x=300, +1 bind offset), not Stay's 1: \
              got {vertex:?}"
     );
-    // Anim code 13: the shot. A DIFFERENT pool again, and it is retriggerable
-    // (`idle::RETRIGGERABLE_MASK`), which is what lets every bullet of a burst replay it.
+    // Анимкод 13: выстрел. Ещё ДРУГОЙ пул, перезапускаемый (`idle::RETRIGGERABLE_MASK`) — поэтому каждая пуля очереди проигрывает его заново.
     pass.set_character_action(0, Action::ShootRecoil, 0.6);
     pass.update(&queue, 1.2);
     let vertex = pass
@@ -1153,11 +973,7 @@ fn requesting_the_shoot_rows_plays_the_shoot_pools_and_not_stay() {
     );
 }
 
-/// The move from `Action::Walk` back to `Action::Stay` (a real walker's own "arrived" moment,
-/// `crate::level::scene::GameScene::take_stopped_movement_action`) must also actually restart
-/// the Stay clip -- `Action::Stay` is in `idle::RETRIGGERABLE_MASK`, so this is the OTHER half
-/// of [`repeating_the_same_action_request_does_not_restart_the_clip`]'s guard: a genuinely
-/// different action always restarts (`idle::should_restart`'s own doc).
+/// Переход `Walk` → `Stay` (момент «пришёл» ходока, `GameScene::take_stopped_movement_action`) тоже перезапускает клип `Stay` (`idle::RETRIGGERABLE_MASK`): ДРУГАЯ половина защиты [`repeating_the_same_action_request_does_not_restart_the_clip`] — иное действие перезапускает всегда (`idle::should_restart`).
 #[test]
 fn stopping_a_walk_switches_back_to_the_distinct_stay_pool() {
     let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
@@ -1190,35 +1006,23 @@ fn stopping_a_walk_switches_back_to_the_distinct_stay_pool() {
     );
 }
 
-// --- held item (M4 phase B, `sub_444CB0`) --------------------------------------------------
+// Удерживаемый предмет (`sub_444CB0`).
 
-/// The prop fixture's one vertex, in `Bip01 R Hand`'s local space -- non-zero on more than one
-/// axis so no axis-dropping mutation can pass by coincidence.
+/// Единственная вершина предмета в локальном пространстве `Bip01 R Hand`; ненулевая более чем по одной оси, чтобы мутация, роняющая ось, не прошла случайно.
 const PROP_LOCAL: Vec3 = Vec3::new(0.5, 0.0, 0.0);
-/// A second prop's local offset — deliberately unequal to [`PROP_LOCAL`] on every axis, so a
-/// live prop swap is visible in the one vertex the fixture draws.
+/// Локальное смещение второго предмета — неравное [`PROP_LOCAL`] по каждой оси: живая смена видна по единственной вершине.
 const SECOND_PROP_LOCAL: Vec3 = Vec3::new(-0.25, 0.75, 0.4);
-/// Where the fixture body's `Bip01 R Hand` sits in model space. Deliberately NOT on the `+Z`
-/// axis: an off-axis bone position is what makes `objWorld ∘ bone` and `bone ∘ objWorld` give
-/// different answers under a rotation about `+Z` (they commute for a purely vertical offset,
-/// which would let a swapped-order mutation slip through).
+/// Где `Bip01 R Hand` тела в пространстве модели. НЕ на оси `+Z`: вне оси `objWorld ∘ bone` и `bone ∘ objWorld` различаются при повороте вокруг `+Z` (на вертикальном смещении коммутируют, перестановка порядка проскочила бы).
 const HAND_BONE_POSITION: Vec3 = Vec3::new(0.3, 0.0, 1.2);
-/// Where the fixture body's OTHER bone sits -- far from [`HAND_BONE_POSITION`], so attaching
-/// the prop to the wrong bone is unmistakable.
+/// Где ДРУГАЯ кость тела — далеко от [`HAND_BONE_POSITION`]: привязка предмета не к той кости очевидна.
 const OTHER_BONE_POSITION: Vec3 = Vec3::new(0.0, 0.0, -7.0);
 
-/// One piece, one vertex, weight `1.0` on a bone the caller names, at local offset
-/// [`PROP_LOCAL`] -- [`one_bone_one_vertex_mesh`] with the bone name and offset parameterized,
-/// which is exactly the shape every shipped weapon `.SKIN` has (one bone, `Bip01 R Hand`, one
-/// influence per vertex, weight 1.0 -- see `SkinMesh::rest_positions`' own doc).
+/// Один кусок, одна вершина, вес `1.0` на названную кость, смещение [`PROP_LOCAL`] — [`one_bone_one_vertex_mesh`] с параметрами кости и смещения; такова форма каждого шипнутого `.SKIN` оружия (одна кость `Bip01 R Hand`, одно влияние на вершину, вес 1.0, `SkinMesh::rest_positions`).
 fn prop_mesh(bone: &str) -> SkinMesh {
     prop_mesh_at(bone, PROP_LOCAL)
 }
 
-/// 2026-08-14 (round 3): [`prop_mesh`] with the local offset parameterized too, so a test can
-/// build a SECOND prop kind that is distinguishable from the first by where its one vertex
-/// lands — which is what proves [`SkinPass::set_held_kind`] really swapped the geometry rather
-/// than only the index.
+/// [`prop_mesh`] с параметром смещения: второй вид предмета, различимый по месту единственной вершины — доказывает, что [`SkinPass::set_held_kind`] сменил геометрию, а не индекс.
 fn prop_mesh_at(bone: &str, local: Vec3) -> SkinMesh {
     let piece = SkinPiece {
         name: "prop_material".to_owned(),
@@ -1257,12 +1061,7 @@ fn prop_mesh_at(bone: &str, local: Vec3) -> SkinMesh {
     SkinMesh::build(&skin).expect("valid prop fixture mesh")
 }
 
-/// A zero-duration clip carrying the body fixture's own bone (`"bone"`, at
-/// [`OTHER_BONE_POSITION`]) plus, when `with_hand` is set, a `Bip01 R Hand` bone at
-/// [`HAND_BONE_POSITION`]. Both have identity rotation, so a bone's `transform_point` is a
-/// plain `local + position` and the expected value below can be written out by hand.
-///
-/// `with_hand: false` is the shipped `mor_*` case (a clip with no hand track at all).
+/// Клип нулевой длительности с костью тела (`"bone"` в [`OTHER_BONE_POSITION`]) и, если `with_hand`, костью `Bip01 R Hand` в [`HAND_BONE_POSITION`]; повороты тождественные, `transform_point` — `local + position`, ожидание считается руками. `with_hand: false` — шипнутый случай `mor_*` (клип без трека руки).
 fn body_clip_with_hand(with_hand: bool) -> Clip {
     let identity_track = |position: Vec3| Track {
         rotation: vec![RotationKey {
@@ -1285,8 +1084,7 @@ fn body_clip_with_hand(with_hand: bool) -> Clip {
     }];
     if with_hand {
         bones.push(SkelBone {
-            // Deliberately not the exact capitalization `HELD_ITEM_BONE` spells: the lookup is
-            // case-insensitive on purpose (`Pose::index_of`), and the shipped corpus needs it.
+            // Нарочно не тот регистр, каким `HELD_ITEM_BONE` пишется: поиск без учёта регистра (`Pose::index_of`), корпусу он нужен.
             name: "BIP01 R HAND".to_owned(),
             track: identity_track(HAND_BONE_POSITION),
         });
@@ -1298,8 +1096,7 @@ fn body_clip_with_hand(with_hand: bool) -> Clip {
     })
 }
 
-/// A two-kind, one-instance [`SkinPass`]: kind 0 is the body ([`one_bone_one_vertex_mesh`]),
-/// kind 1 the prop, held by the single instance.
+/// [`SkinPass`] из двух видов и одного экземпляра: вид 0 — тело ([`one_bone_one_vertex_mesh`]), вид 1 — предмет в руках единственного экземпляра.
 fn build_held_test_pass(
     prop_bone: &str,
     with_hand: bool,
@@ -1340,10 +1137,7 @@ fn build_held_test_pass(
                 alpha_test: None,
             }],
         },
-        // 2026-08-14 (round 3): kind 2 -- a SECOND prop nobody holds at construction, so
-        // its `rest` geometry is deliberately NOT built by `create_with_idle_pools`.
-        // `SkinPass::set_held_kind` has to build it on first use, and a body swapped onto it
-        // has to draw at `SECOND_PROP_LOCAL` rather than at [`PROP_LOCAL`].
+        // Вид 2 — ВТОРОЙ предмет, который при построении никто не держит: его `rest` НЕ строится `create_with_idle_pools`; `SkinPass::set_held_kind` строит его при первом использовании, и тело на нём рисуется в `SECOND_PROP_LOCAL`, а не в [`PROP_LOCAL`].
         SkinKindSetup {
             mesh: Arc::new(prop_mesh_at(prop_bone, SECOND_PROP_LOCAL)),
             materials: vec![SkinMaterialSetup {
@@ -1387,16 +1181,10 @@ fn build_held_test_pass(
     Some((device, queue, pass))
 }
 
-/// `sub_444CB0`'s whole chain, end to end: a held prop's world position is
-/// `objWorld ∘ boneMatrix ∘ localPoint`, with nothing else in it.
-///
-/// Every factor is non-trivial and non-commuting, which is the point -- this one assertion is
-/// what the three mutations in the tests' own names would each break:
-/// * dropping the bone matrix (placing the prop by `objWorld` alone) loses the `1.2` in `z`;
-/// * swapping the composition order (`bone ∘ objWorld`) leaves `x` at `10.3` instead of `10.0`,
-///   because [`HAND_BONE_POSITION`] is off the rotation axis;
-/// * reading the on-disk vertex position instead of the influence offsets loses
-///   [`PROP_LOCAL`], i.e. `0.5` of `y` after the 90-degree facing.
+/// Вся цепочка `sub_444CB0`: мировая позиция удерживаемого предмета = `objWorld ∘ boneMatrix ∘ localPoint`, и ничего больше. Все множители нетривиальны и некоммутируют — один assert ломается тремя мутациями из имён тестов:
+/// * без матрицы кости (размещение одним `objWorld`) теряется `1.2` по `z`;
+/// * перестановка порядка (`bone ∘ objWorld`) оставляет `x` на `10.3` вместо `10.0`, потому что [`HAND_BONE_POSITION`] вне оси поворота;
+/// * чтение позиции вершины с диска вместо смещений влияний теряет [`PROP_LOCAL`], то есть `0.5` по `y` после курса 90°.
 #[test]
 fn a_held_prop_lands_at_objworld_times_bonematrix_times_its_local_offset() {
     let position = [10.0, 20.0, 30.0];
@@ -1409,9 +1197,7 @@ fn a_held_prop_lands_at_objworld_times_bonematrix_times_its_local_offset() {
     };
     pass.update(&queue, 0.0);
 
-    // Written out from the fixture's own numbers rather than by calling the code under test:
-    // identity bone rotation makes `transform_point` a plain add, and the object matrix is a
-    // rotation about `+Z` then a translation.
+    // Выписано из чисел фикстуры, а не вызовом проверяемого кода: тождественный поворот кости делает `transform_point` сложением, матрица объекта — поворот вокруг `+Z`, затем сдвиг.
     let expected = Quat::from_rotation_z(facing_degrees.to_radians())
         * (HAND_BONE_POSITION + PROP_LOCAL)
         + Vec3::from(position);
@@ -1425,11 +1211,7 @@ fn a_held_prop_lands_at_objworld_times_bonematrix_times_its_local_offset() {
     );
 }
 
-/// The bone is `"Bip01 R Hand"` and nothing else. The prop's OWN bone name is irrelevant to
-/// where it lands (`sub_444CB0` hardcodes the wielder's bone; the prop mesh is only ever
-/// unposed geometry here), so naming it something else must not move the result -- a mutation
-/// that "helpfully" bound the prop mesh to the body's pose by name would send this fixture's
-/// prop to [`OTHER_BONE_POSITION`] instead.
+/// Кость — `"Bip01 R Hand"` и никакая другая. Имя СОБСТВЕННОЙ кости предмета на место не влияет (`sub_444CB0` зашивает кость владельца, меш предмета здесь — непозированная геометрия): «услужливая» привязка меша к позе тела по имени послала бы предмет в [`OTHER_BONE_POSITION`].
 #[test]
 fn a_held_props_own_bone_name_does_not_choose_the_attachment_bone() {
     let position = [10.0, 20.0, 30.0];
@@ -1455,8 +1237,7 @@ fn a_held_props_own_bone_name_does_not_choose_the_attachment_bone() {
     );
 }
 
-/// A body whose current clip carries no `Bip01 R Hand` track (the shipped `mor_*` clips) draws
-/// no prop at all, rather than one collapsed onto the body's own origin.
+/// Тело, чей клип не несёт трека `Bip01 R Hand` (шипнутые `mor_*`), не рисует предмет вовсе, а не сваливает его в свой origin.
 #[test]
 fn a_body_whose_clip_has_no_hand_bone_draws_no_prop() {
     let Some((_device, queue, mut pass)) =
@@ -1471,14 +1252,11 @@ fn a_body_whose_clip_has_no_hand_bone_draws_no_prop() {
         0,
         "a clip with no {HELD_ITEM_BONE_FIXTURE:?} must leave the prop undrawn"
     );
-    // The BODY itself still draws -- the missing hand bone is not a reason to drop its owner.
+    // САМО тело рисуется: нет кости руки — не повод ронять владельца.
     assert_eq!(pass.character_world_vertices(0).count(), 1);
 }
 
-/// The prop mesh, textures and index buffers are per KIND, never per body: `held_prop_stats`
-/// counts per-body staging (which is genuinely per body) while `stats` keeps reporting only the
-/// bodies. Guards the "49 models for 434 bodies" budget from a future edit that gave each body
-/// its own copy of the mesh.
+/// Меш, текстуры и индексные буферы предмета — на ВИД, не на тело: `held_prop_stats` считает покадровый буфер (он на тело), `stats` — только тела. Охраняет бюджет «49 моделей на 434 тела» от правки, давшей каждому телу свою копию меша.
 #[test]
 fn held_prop_stats_count_bodies_and_their_prop_vertices() {
     let Some((_device, queue, mut pass)) =
@@ -1489,19 +1267,14 @@ fn held_prop_stats_count_bodies_and_their_prop_vertices() {
     };
     pass.update(&queue, 0.0);
     assert_eq!(pass.held_prop_stats(), (1, 1));
-    // The prop's own kind is NOT an extra body: `stats` counts instances, and there is one.
+    // Вид предмета — не лишнее тело: `stats` считает экземпляры, он один.
     assert_eq!(pass.stats().0, 1);
 }
 
-/// 2026-08-14 (round 3) — the GPU half of "the model in the hand follows the ACTIVE item"
-/// (`sub_548020`, [ДИЗ] `0x548098 push 0x305` / `0x54809F call 0x516A10`).
-///
-/// Three separate facts:
-/// 1. the swap is REAL geometry, not a relabelled index — the one drawn vertex moves from
-///    [`PROP_LOCAL`] to [`SECOND_PROP_LOCAL`], through the same `objWorld ∘ bone` chain;
-/// 2. a prop nobody held at construction (kind 2, whose `rest` was never built) works anyway —
-///    [`SkinPass::set_held_kind`] builds it on first use;
-/// 3. `None` empties the hand outright, which is `sub_548020`'s own no-active-item arm.
+/// GPU-половина «модель в руке следует за АКТИВНЫМ предметом» (`sub_548020`, [ДИЗ] `0x548098 push 0x305` / `0x54809F call 0x516A10`). Три факта:
+/// 1. смена — настоящая геометрия, а не переименованный индекс: единственная вершина уходит из [`PROP_LOCAL`] в [`SECOND_PROP_LOCAL`] через ту же цепочку `objWorld ∘ bone`;
+/// 2. предмет, который никто не держал при построении (вид 2, `rest` не строился), работает: [`SkinPass::set_held_kind`] строит его при первом использовании;
+/// 3. `None` опустошает руку — ветка `sub_548020` без активного предмета.
 #[test]
 fn the_held_prop_can_be_swapped_after_construction() {
     let position = [10.0, 20.0, 30.0];
@@ -1525,7 +1298,7 @@ fn the_held_prop_can_be_swapped_after_construction() {
         .expect("the body holds the one-vertex prop");
     assert!((first - place(PROP_LOCAL)).length() < 1e-4);
 
-    // 1 + 2: onto a kind nobody has ever held.
+    // 1 + 2: на вид, который никто не держал.
     pass.set_held_kind(&device, 0, Some(2));
     assert_eq!(pass.held_kind(0), Some(2));
     pass.update(&queue, 0.0);
@@ -1542,13 +1315,13 @@ fn the_held_prop_can_be_swapped_after_construction() {
         "a swap that changed nothing on screen is the defect, not the fix"
     );
 
-    // 3: the empty hand.
+    // 3: пустая рука.
     pass.set_held_kind(&device, 0, None);
     assert_eq!(pass.held_kind(0), None);
     pass.update(&queue, 0.0);
     assert_eq!(pass.held_prop_world_vertices(0).count(), 0);
 
-    // ...and back again, from nothing, for a body that is currently holding nothing at all.
+    // ...и обратно, из ничего, для тела, не державшего ничего.
     pass.set_held_kind(&device, 0, Some(1));
     pass.update(&queue, 0.0);
     let back = pass
@@ -1558,10 +1331,7 @@ fn the_held_prop_can_be_swapped_after_construction() {
     assert!((back - place(PROP_LOCAL)).length() < 1e-4);
 }
 
-/// Spelled differently from [`crate::model::attachment::HELD_ITEM_BONE`] on purpose: the tests
-/// above assert on the bone the ENGINE hardcodes, and importing the constant would make a
-/// mutation that changed it invisible here. Kept equal by
-/// [`the_fixture_names_the_same_bone_the_engine_hardcodes`].
+/// Написано иначе, чем [`crate::model::attachment::HELD_ITEM_BONE`], нарочно: тесты проверяют кость, которую зашивает ДВИЖОК, а импорт константы скрыл бы её мутацию; равенство держит [`the_fixture_names_the_same_bone_the_engine_hardcodes`].
 const HELD_ITEM_BONE_FIXTURE: &str = "Bip01 R Hand";
 
 #[test]
@@ -1569,11 +1339,9 @@ fn the_fixture_names_the_same_bone_the_engine_hardcodes() {
     assert_eq!(HELD_ITEM_BONE_FIXTURE, attachment::HELD_ITEM_BONE);
 }
 
-// The `Death` row. A dead body plays its own death cell, the variant chosen ONCE on
-// the logic side replays through restorations, and an empty cell degrades to `Stay`.
+// Строка `Death`: мёртвое тело играет свою ячейку смерти, вариант выбран ОДИН раз на стороне логики и переигрывается восстановлениями, пустая ячейка вырождается в `Stay`.
 
-/// One stance row whose `Death` cell carries a distinct pose (bone x=400) against the stay
-/// pool's own (x=0); every other cell is empty, like most shipped rows are.
+/// Одна строка стойки, чья ячейка `Death` несёт отличную позу (кость x=400) против `stay` (x=0); прочие ячейки пусты, как у большинства шипнутых строк.
 fn build_pass_with_death_pool(
     death_pool: Vec<Arc<Clip>>,
     rng_seed: u32,
@@ -1603,10 +1371,7 @@ fn build_pass_with_death_pool(
     Some((device, queue, pass))
 }
 
-/// The death strategy's last order (`[ДИЗ 0x5823B0..0x5823B9]`, anim code 3) must put
-/// a body INTO its death cell, not leave it on the standing idle. The vertex must come out of
-/// the `Death` pool's clip (x=400, +1 bind offset), not `Stay`'s (x=0). A mutation dropping
-/// the `Action::Death` arm from [`Instance::pool_for`] plays `Stay` here and goes red.
+/// Последний приказ стратегии смерти (`[ДИЗ 0x5823B0..0x5823B9]`, анимкод 3) ставит тело В ячейку смерти, а не оставляет на стоячем покое: вершина из клипа `Death` (x=400, +1 bind), не `Stay` (x=0). Выпавшая ветка `Action::Death` в [`Instance::pool_for`] играла бы `Stay`.
 #[test]
 fn a_dead_body_plays_the_death_pool_and_not_stay() {
     let Some((_device, queue, mut pass)) =
@@ -1633,12 +1398,7 @@ fn a_dead_body_plays_the_death_pool_and_not_stay() {
     );
 }
 
-/// Fact 6: the original keeps the CHOSEN clip variant on the entity (`+0x160`,
-/// `[ДИЗ 0x44A107..0x44A10E]`), so a rebuild replays it; the port carries it across BOTH
-/// switch seams. The pinned index must win over the instance's own roll even when the roll
-/// would have chosen differently (`rng_seed: 4` rolls clip 0 first on a three-clip pool --
-/// hand-pinned by the `None` arm's assertion). A request or a restore that ignores
-/// `fixed_clip` re-rolls and lands on clip 0, not the pinned 2: red.
+/// Факт 6: оригинал держит ВЫБРАННЫЙ вариант клипа на сущности (`+0x160`, `[ДИЗ 0x44A107..0x44A10E]`), пересборка его переигрывает; порт несёт его через ОБА шва переключения. Закреплённый индекс побеждает собственный жребий экземпляра даже когда тот выбрал бы иначе (`rng_seed: 4` первым даёт клип 0 на пуле из трёх — закреплено утверждением ветки `None`). Запрос или восстановление, игнорирующие `fixed_clip`, перебросили бы жребий и дали клип 0, не закреплённый 2.
 #[test]
 fn a_pinned_death_clip_wins_over_the_instance_roll_in_both_seams() {
     let death_pool = vec![
@@ -1650,8 +1410,7 @@ fn a_pinned_death_clip_wins_over_the_instance_roll_in_both_seams() {
         eprintln!("skip: no wgpu adapter");
         return;
     };
-    // The death order with the logic side's pinned variant: exactly clip 2, on the FIRST
-    // (cross-faded, `sub_448B40`-shaped) switch.
+    // Приказ смерти с закреплённым логикой вариантом: ровно клип 2 на ПЕРВОМ (с кросс-фейдом, формы `sub_448B40`) переключении.
     pass.set_character_action_clip(0, Action::Death, 0.0, Some(2));
     pass.update(&queue, 0.1);
     assert_eq!(
@@ -1664,7 +1423,7 @@ fn a_pinned_death_clip_wins_over_the_instance_roll_in_both_seams() {
         .next()
         .expect("one instance, one vertex");
     assert!((vertex.x - 601.0).abs() < 1e-2, "got {vertex:?}");
-    // Sanity for the discriminator below: THIS body's own roll (seed 4) lands on clip 0.
+    // Проверка различителя ниже: СОБСТВЕННЫЙ жребий тела (зерно 4) садит на клип 0.
     pass.restore_character_action(0, Action::Death, 1.0, None);
     pass.update(&queue, 1.1);
     assert_eq!(
@@ -1672,7 +1431,7 @@ fn a_pinned_death_clip_wins_over_the_instance_roll_in_both_seams() {
         Some((Action::Death, 0)),
         "the un-pinned roll must differ from the pinned variant, or this proves nothing"
     );
-    // The rebuild-style restore with the pinned variant again: exactly clip 2 again.
+    // Восстановление в стиле пересборки с закреплённым вариантом: снова ровно клип 2.
     pass.restore_character_action(0, Action::Death, 5.0, Some(2));
     pass.update(&queue, 5.1);
     assert_eq!(
@@ -1682,10 +1441,7 @@ fn a_pinned_death_clip_wins_over_the_instance_roll_in_both_seams() {
     );
 }
 
-/// The recorded degradation: an EMPTY death cell (the shipped `Suit` block's blank `Death`
-/// string; the original's `sub_44A000` leaves an empty cell playing nothing) resolves the
-/// death order to `Stay` and freezes there. A pin picked from a NON-EMPTY cell must not
-/// panic the render path when it arrives against the degraded row, either.
+/// Записанное вырождение: ПУСТАЯ ячейка смерти (пустая строка `Death` шипнутого блока `Suit`; `sub_44A000` оставляет пустую ячейку играющей ничего) разрешает приказ смерти в `Stay` и замирает. Закрепление из НЕпустой ячейки не должно ронять путь рендера и против вырожденной строки.
 #[test]
 fn an_empty_death_cell_degrades_to_stay_and_a_foreign_pin_does_not_panic() {
     let Some((_device, queue, mut pass)) = build_pass_with_death_pool(Vec::new(), 1) else {
@@ -1699,8 +1455,7 @@ fn an_empty_death_cell_degrades_to_stay_and_a_foreign_pin_does_not_panic() {
         Some(Action::Stay),
         "пустая death-ячейка обязана отфолбэкаться на Stay (записанная деградация)"
     );
-    // The same order through the restore seam, pin still out of range for the fallback pool:
-    // degradation, not a panic.
+    // Тот же приказ через шов восстановления; закрепление вне диапазона запасного пула: вырождение, не паника.
     pass.restore_character_action(0, Action::Death, 2.0, Some(3));
     pass.update(&queue, 2.1);
     assert_eq!(

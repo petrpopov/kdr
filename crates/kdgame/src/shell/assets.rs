@@ -1,79 +1,51 @@
-//! Game-data source: the engine VFS over the shipped `.pak` set with the original's own
-//! mount priorities, plus a working-directory disk overlay on top.
+//! Источник данных игры: VFS движка над шипнутым набором `.pak` с приоритетами монтирования оригинала плюс дисковый оверлей рабочего каталога сверху.
 //!
-//! The original's filesystem (compiled into kdgame.exe — kdgame does not import mll_fs.dll)
-//! resolves a logical name by priority: a plain file under the working directory wins, then
-//! the pack set by ascending mount priority — `mods/<game.mod>/*.pak` (0) shadows
-//! `polmis/*.pak` (1), which shadows `Data/*.pak` (2) — with names compared lower-case. The
-//! port mounts the same order through [`mll_fs::System`] (later mounts shadow earlier ones):
-//! `Data` paks first, then `polmis`, then the mod's, and the disk overlay ([`mll_fs::HddSubFs`])
-//! last, so disk beats every pack exactly as in the original.
+//! Файловая система оригинала (скомпилирована в kdgame.exe, `mll_fs.dll` kdgame не импортирует) разрешает логическое имя по приоритету: обычный файл в рабочем каталоге побеждает, затем наборы паков по возрастанию приоритета монтирования — `mods/<game.mod>/*.pak` (0) перекрывает `polmis/*.pak` (1), тот — `Data/*.pak` (2), имена сравниваются в нижнем регистре. Порт монтирует тот же порядок через [`mll_fs::System`] (поздние монтирования перекрывают ранние): паки `Data`, затем `polmis`, затем мода и последним дисковый оверлей ([`mll_fs::HddSubFs`]), то есть диск побеждает все паки, как у оригинала.
 //!
-//! ⚠️ `Data_unpacked/` is NOT a source. It is a remaster-era development convenience (a
-//! byte-extract of the packs; the one known divergence is `Scripts/levels.txt`, which the
-//! unpacked tree carries with a developer `h_sandbox` row the packs do not have). Everything
-//! the port reads now comes out of the packs or off the working-directory disk.
+//! `Data_unpacked/` — НЕ источник: это удобство разработки эпохи ремастера (байтовая распаковка паков; единственное известное расхождение — `Scripts/levels.txt` с девелоперской строкой `h_sandbox`, которой в паках нет). Всё, что читает порт, идёт из паков или с диска рабочего каталога.
 //!
-//! Two read shapes live side by side:
-//! * byte reads ([`Assets::read_bytes`], [`Assets::file_source`], [`Assets::sound_scripts`])
-//!   go straight to the VFS — pack bytes are decrypted/inflated in memory and never touch the
-//!   disk;
-//! * the older path-shaped API ([`Assets::asset`], [`Assets::screen_file`], …) materializes a
-//!   pack entry into a cache directory under the game root on first use and hands out that
-//!   path, so the port's hundreds of path-based readers keep working unchanged while their
-//!   bytes still come from the packs. The cache is content-stable (extract-if-missing); it is
-//!   a port artifact, see `oracle/KNOWN_DIVERGENCES.md`.
+//! Два вида чтения рядом:
+//! * байтовые ([`Assets::read_bytes`], [`Assets::file_source`], [`Assets::sound_scripts`]) идут прямо в VFS: байты пака расшифровываются/распаковываются в памяти и диска не касаются;
+//! * прежний путевой API ([`Assets::asset`], [`Assets::screen_file`], …) при первом обращении материализует запись пака в каталог кэша под корнем игры и отдаёт этот путь, чтобы сотни путевых читателей порта работали как были, а байты шли из паков. Кэш контентно-стабилен (извлечь, если нет); это артефакт порта.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// The pack password, one for all eight shipped archives. In the original it is baked into
-/// kdgame.exe (the remaster's only code change — the 64-byte password patch); the install
-/// also carries it verbatim in `Data/password.txt` `[ДАН]`.
+/// Пароль паков, один на все восемь шипнутых архивов. В оригинале зашит в kdgame.exe (единственная правка кода ремастера — 64-байтовый патч пароля); установка также несёт его как есть в `Data/password.txt` `[ДАН]`.
 pub(crate) const PAK_PASSWORD: &str = "[removed]*******************";
 
-/// Where materialized pack entries live under the game root. A dot-directory beside the
-/// engine's own `logs/`/`saves/` — never indexed, never listed.
+/// Куда под корнем игры материализуются записи паков: точечный каталог рядом с `logs/`/`saves/` движка — не индексируется и не перечисляется.
 const CACHE_DIR_NAME: &str = ".kdr_vfs_cache";
 
-/// The remaster's dev extract of the packs. Not a source of the original's VFS (it does not
-/// exist in a stock install), and deliberately not one here either.
+/// Девелоперская распаковка паков ремастера. Не источник VFS оригинала (в стоковой установке её нет) и здесь тоже намеренно не источник.
 const UNPACKED_DIR_NAME: &str = "Data_unpacked";
 
-/// The shipped game-data layout under a ParadiseCrackedRemaster installation.
+/// Шипнутая раскладка данных игры под установкой ParadiseCrackedRemaster.
 pub struct Assets {
     pub base: PathBuf,
-    /// The mounted VFS: `Data` paks < `polmis` paks < mod paks < disk overlay at `base`
-    /// (mounts shadow in order, so the LAST mount — disk — wins, as in the original).
+    /// Смонтированный VFS: паки `Data` < паки `polmis` < паки мода < дисковый оверлей в `base` (поздние монтирования перекрывают, ПОСЛЕДНИЙ — диск — побеждает, как у оригинала).
     system: mll_fs::System,
-    /// Every resolvable logical name and where it lives. Keys are [`normalize_logical`]-spelled.
+    /// Все разрешимые логические имена и где они лежат; ключи в написании [`normalize_logical`].
     index: HashMap<String, Source>,
-    /// Root for materialized pack entries (see the module doc).
+    /// Корень материализованных записей паков (см. модуль).
     cache_dir: PathBuf,
     missing_texture_diagnostics: Mutex<BTreeSet<String>>,
     texture_fallback_diagnostics: Mutex<BTreeMap<String, String>>,
 }
 
-/// Where a logical name resolves to: a real file on disk (overlay or working directory), or
-/// an entry inside the mounted pack set.
+/// Куда разрешается логическое имя: настоящий файл на диске (оверлей или рабочий каталог) или запись смонтированного набора паков.
 #[derive(Clone)]
 enum Source {
     Disk(PathBuf),
     Vfs,
 }
 
-/// Alternate texture extensions tried, in priority order, when the exact logical path a
-/// shader asks for is not in the index. The shader text names the material's original
-/// authoring format; the shipped overlay sometimes only has a re-exported/re-compressed
-/// sibling under a different extension in the same directory (see
-/// `docs/superpowers/plans/2026-07-28-kdgame-m2.3-dds-and-texture-fallback.md`).
+/// Альтернативные расширения текстур, пробуемые по приоритету, когда точного логического пути из шейдера нет в индексе: текст шейдера называет исходный формат материала, а шипнутый оверлей иногда несёт лишь пересохранённого соседа с другим расширением в том же каталоге.
 const TEXTURE_FALLBACK_EXTENSIONS: [&str; 6] = ["tga", "dds", "jpg", "jpeg", "bmp", "pcx"];
 
 impl Assets {
-    /// Builds the VFS the same way the original boots it: the active mod comes from the
-    /// engine config's `game.mod` key (empty = no mod), and the pack directories are mounted
-    /// in the original's priority order with the working-directory disk overlay on top.
+    /// Строит VFS так, как оригинал загружается: активный мод — из ключа `game.mod` конфига движка (пусто = без мода), каталоги паков монтируются в порядке приоритета оригинала, дисковый оверлей рабочего каталога сверху.
     pub fn new(base: PathBuf) -> Self {
         let game_mod = crate::core::config::SystemConfig::load()
             .text("game.mod")
@@ -82,14 +54,12 @@ impl Assets {
         Self::with_mod(base, &game_mod)
     }
 
-    /// [`Assets::new`] with the mod name supplied by the caller (tests pin it instead of
-    /// reading the machine's config).
+    /// [`Assets::new`] с именем мода от вызывающего (тесты фиксируют его, а не читают конфиг машины).
     #[must_use]
     pub fn with_mod(base: PathBuf, game_mod: &str) -> Self {
         let mut system = mll_fs::System::new();
         let mut index = HashMap::new();
-        // Packs in ASCENDING priority — later insertions into the index (and later mounts)
-        // win, so mods shadow polmis, polmis shadows Data.
+        // Паки по ВОЗРАСТАНИЮ приоритета: поздние вставки в индекс (и монтирования) побеждают — моды перекрывают polmis, тот — Data.
         for dir in pack_dirs(&base, game_mod) {
             for pak_path in paks_in(&dir) {
                 let Some(pak_path_str) = pak_path.to_str() else {
@@ -115,8 +85,7 @@ impl Assets {
                 }
             }
         }
-        // The disk overlay LAST: a plain working-directory file beats every pack, as in the
-        // original. Symlinks stay excluded so an unpacked fixture cannot escape the root.
+        // Дисковый оверлей ПОСЛЕДНИМ: обычный файл рабочего каталога побеждает все паки, как у оригинала. Симлинки исключены, чтобы распакованная фикстура не вышла за корень.
         walk_disk_root(&base, &base, &mut index);
         if let Some(base_str) = base.to_str() {
             system.mount(Arc::new(mll_fs::HddSubFs::new(base_str)));
@@ -132,19 +101,14 @@ impl Assets {
         }
     }
 
-    /// Byte read by logical path — the VFS read, no materialization. Resolves exactly the way
-    /// the original's filesystem answers an open: the working-directory disk is asked FIRST
-    /// (dynamically — a file dropped next to the game is seen without a reboot), then the pack
-    /// set by mount priority.
+    /// Байтовое чтение по логическому пути — чтение VFS без материализации. Разрешается так, как отвечает на открытие файловая система оригинала: СНАЧАЛА диск рабочего каталога (динамически — файл, брошенный рядом с игрой, виден без перезагрузки), затем наборы паков по приоритету монтирования.
     pub fn read_bytes(&self, logical: &str) -> Option<Vec<u8>> {
         self.system
             .read(&mll_fs::FsPath::new(&normalize_logical(logical)))
             .ok()
     }
 
-    /// Materializes a pack entry into the cache directory and returns its path. Idempotent
-    /// and benign under concurrency (write beside + rename); returns `None` only when the
-    /// entry cannot be read at all.
+    /// Материализует запись пака в каталог кэша и возвращает путь. Идемпотентно и безопасно при конкуренции (запись рядом + rename); `None` только когда запись не прочитать вовсе.
     fn materialize(&self, normalized: &str) -> Option<PathBuf> {
         let target = self.cache_dir.join(normalized);
         if target.is_file() {
@@ -162,7 +126,7 @@ impl Assets {
             let _ = fs::remove_file(&staging);
             return None;
         }
-        // A concurrent extractor may have won the race; either way the target now exists.
+        // Конкурентный извлекатель мог выиграть гонку; в любом случае цель теперь существует.
         if fs::rename(&staging, &target).is_err() {
             let _ = fs::remove_file(&staging);
             if !target.is_file() {
@@ -172,38 +136,22 @@ impl Assets {
         Some(target)
     }
 
-    /// `scripts/interface/<Name>.txt` screen definition — the path `sub_48A730` builds out of the
-    /// factory's own `"scripts/interface/"` prefix and `".txt"` suffix.
-    ///
-    /// Resolved through the VFS index, not by joining a directory directly: ten of the
-    /// engine's screens are shipped ONLY in the `datavz` pack — `PanicScreen.txt` among them,
-    /// under a capital-`I` `Scripts/Interface/` at that — and a direct join could not see any of
-    /// them. `HANDOFF.md` had `FormMgr::enter_panic` blocked on "`PanicScreen.txt` is not in the
-    /// KDR packs"; it is, and this join was the reason it looked as though it was not.
+    /// Определение экрана `scripts/interface/<Name>.txt` — путь, который `sub_48A730` строит из собственного префикса `"scripts/interface/"` фабрики и суффикса `".txt"`. Разрешается через VFS-индекс, а не прямым соединением каталога: десять экранов движка шипятся ТОЛЬКО в паке `datavz` (среди них `PanicScreen.txt`, к тому же в `Scripts/Interface/` с заглавной `I`), прямое соединение их не видит. Из-за этого `FormMgr::enter_panic` считался заблокированным на «`PanicScreen.txt` нет в паках КДР» — он есть, это соединение и создавало видимость отсутствия.
     pub fn screen_file(&self, name: &str) -> PathBuf {
         let normalized = normalize_logical(&format!("Scripts/interface/{name}.txt"));
         match self.index.get(&normalized).cloned() {
             Some(source) => self.path_of(&normalized, source),
-            // Not indexed (a not-yet-shipped name, or an `Assets` over a root that does not
-            // exist): name the file where the WORKING DIRECTORY would put it — the same
-            // working-directory-relative construction the original's screen factory uses.
+            // Не в индексе (ещё не шипнутое имя или `Assets` над несуществующим корнем): имя там, где его положил бы РАБОЧИЙ КАТАЛОГ — той же построенной от рабочего каталога формой, что у фабрики экранов оригинала.
             None => self.base.join(format!("scripts/interface/{name}.txt")),
         }
     }
 
-    /// `fonts/<name>.mlf`, the path `FontMgr` builds.
-    ///
-    /// Both halves are literals in the manager's own constructor (`sub_4B89E0`, `0x4B89E0`, which
-    /// stores `"fonts/"` at `this+40` and `".mlf"` at `this+44`) and `sub_4B9130` concatenates
-    /// them around the caller's name. Resolved through the VFS index like every other asset,
-    /// so a mod that ships its own font wins the same way it wins for a texture.
+    /// `fonts/<name>.mlf`, путь, который строит `FontMgr`. Обе половины — литералы в конструкторе менеджера (`sub_4B89E0`, `0x4B89E0`, хранит `"fonts/"` в `this+40` и `".mlf"` в `this+44`), `sub_4B9130` склеивает их вокруг имени вызывающего. Через VFS-индекс, как любой ассет: мод со своим шрифтом побеждает так же, как для текстуры.
     pub fn font(&self, name: &str) -> PathBuf {
         self.asset(&format!("fonts/{name}.mlf"))
     }
 
-    /// Resolves a menu asset through the same VFS as level assets.
-    /// The old base-relative fallback remains for callers that intentionally pass a
-    /// not-yet-existing output path.
+    /// Разрешает ассет меню тем же VFS, что ассеты уровня; прежний откат от `base` остаётся для вызывающих, нарочно передающих ещё не существующий выходной путь.
     pub fn asset(&self, rel: &str) -> PathBuf {
         let normalized = normalize_logical(rel);
         match self.index.get(&normalized).cloned() {
@@ -221,21 +169,18 @@ impl Assets {
         }
     }
 
-    /// Logical boot-film name → offline-transcoded H.264 stream beside the original Bink.
+    /// Логическое имя ролика загрузки → офлайн-транскодированный H.264-поток рядом с исходным Bink.
     pub fn film(&self, name: &str) -> PathBuf {
         self.base.join("Video").join(format!("{name}.h264"))
     }
 
-    /// Boot-film logical name → the `.ogg` soundtrack the remaster ships beside the
-    /// original Bink (`[ДАН]`: каждый `Video/*.bik` несёт аудиодорожку, ремастер положил
-    /// `<имя>.ogg` рядом; `binks-kdr/*.bik` немые — их дорожек нет). Логический путь для
-    /// `muffle::Sound::play_stream_once`, разрешается VFS-индексом.
+    /// Логическое имя ролика загрузки → `.ogg`-саундтрек, который ремастер кладёт рядом с исходным Bink (`[ДАН]`: каждый `Video/*.bik` несёт аудиодорожку, ремастер положил `<имя>.ogg` рядом; `binks-kdr/*.bik` немые). Логический путь для `muffle::Sound::play_stream_once`, разрешается VFS-индексом.
     #[must_use]
     pub fn film_audio(&self, name: &str) -> String {
         format!("video/{name}.ogg")
     }
 
-    /// Menu-widget `.bik` reference → its offline-transcoded `.h264` sibling.
+    /// Ссылка `.bik` виджета меню → офлайн-транскодированный соседний `.h264`.
     pub fn clip(&self, rel: &str) -> PathBuf {
         let h264 = rel
             .strip_suffix(".bik")
@@ -254,13 +199,7 @@ impl Assets {
         }
     }
 
-    /// The VFS as a `Send + Sync` file source for the audio engine.
-    ///
-    /// [`Assets`] itself is handed round as an `Rc` and so cannot cross the thread boundary
-    /// `muffle::FileSource` requires (the decode thread reads through it). A clone of the
-    /// mounted [`mll_fs::System`] shares the open pack handles, so sound resolution stays on
-    /// exactly the same priority order — disk overlay first, then mod / polmis / `Data` packs —
-    /// that every other asset uses, with bytes read straight out of the packs.
+    /// VFS как файловый источник `Send + Sync` для аудио-движка. Сам [`Assets`] ходит как `Rc` и не пересекает границу потока, которой требует `muffle::FileSource` (поток декодирования читает через него); клон смонтированного [`mll_fs::System`] делит открытые хендлы паков, поэтому разрешение звука идёт в том же порядке приоритета (диск, затем паки мода / polmis / `Data`), а байты читаются прямо из паков.
     #[must_use]
     pub fn file_source(&self) -> Arc<dyn muffle::FileSource> {
         Arc::new(VfsFiles {
@@ -268,14 +207,7 @@ impl Assets {
         })
     }
 
-    /// Every `.seng` sound script in the VFS, as `(logical path, text)`, in path order.
-    ///
-    /// The original does not name its sound scripts: `sub_4F21C0` walks a directory listing and
-    /// takes every entry whose extension compares equal to `".seng"`. Reproduced here over the
-    /// index, which is the port's directory listing — restricted to `Scripts/Sound/`, which is
-    /// the directory the shipped scripts live in. Without the prefix the disk overlay (the
-    /// working directory itself) would yield every script a SECOND time under its own
-    /// subdirectory spelling, and the engine scans one directory, not a tree.
+    /// Все скрипты звука `.seng` из VFS как `(логический путь, текст)` по порядку путей. Оригинал скрипты звука по имени не называет: `sub_4F21C0` обходит список каталога и берёт каждую запись с расширением `".seng"`. Здесь — по индексу (список каталога порта), ограниченному `Scripts/Sound/`: без префикса дисковый оверлей (сам рабочий каталог) выдал бы каждый скрипт ВТОРОЙ раз под написанием своего подкаталога, а движок сканирует один каталог, не дерево.
     #[must_use]
     pub fn sound_scripts(&self) -> Vec<(String, String)> {
         let mut logical: Vec<&String> = self
@@ -293,18 +225,9 @@ impl Assets {
             .collect()
     }
 
-    /// ≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути.
+    /// ≙ `sub_4AB920` — перечисление ОДНОГО каталога по логическому пути. Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — VFS-индекс, берутся ключи НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги не разворачиваются: движок читает один уровень).
     ///
-    /// Оригинал перебирает каталог настоящим `FindFirstFile`; у порта каталог — это VFS-индекс,
-    /// поэтому берутся ключи, лежащие НЕПОСРЕДСТВЕННО под `prefix` (вложенные подкаталоги
-    /// не разворачиваются: движок читает один уровень, а не дерево).
-    ///
-    /// ⚠️ **Порядок — лексикографический, и это [ВЫВОД ПОРТА]**, а не измеренный порядок
-    /// `FindFirstFile`. У `LoadingScreen` от порядка зависит наблюдаемое поведение: его розыгрыш
-    /// картинки — `rand() % (n - 1)`, то есть ПОСЛЕДНИЙ элемент списка не выпадает никогда
-    /// (`crate::shell::loading_screen::shipped_pick`). NTFS отдаёт имена в порядке своего
-    /// B-дерева, то есть практически по алфавиту, так что сортировка даёт тот же ответ на
-    /// шипнутых данных, — но детерминированность здесь наша, а не оригинала.
+    /// Порядок лексикографический — [ВЫВОД ПОРТА], не измеренный порядок `FindFirstFile`. У `LoadingScreen` от порядка зависит наблюдаемое поведение: розыгрыш картинки `rand() % (n - 1)` не выдаёт ПОСЛЕДНИЙ элемент (`crate::shell::loading_screen::shipped_pick`). NTFS отдаёт имена в порядке B-дерева, практически по алфавиту, поэтому сортировка на шипнутых данных даёт тот же ответ, но детерминированность наша, а не оригинала.
     #[must_use]
     pub fn list_directory(&self, prefix: &str) -> Vec<String> {
         let normalized = normalize_logical(prefix);
@@ -325,19 +248,13 @@ impl Assets {
         paths
     }
 
-    /// Resolves a texture reference against the index, applying the ordered fallback rule
-    /// (first hit wins) when the exact logical path is not shipped:
+    /// Разрешает ссылку на текстуру по индексу с упорядоченным откатом (первый попавший побеждает), когда точный логический путь не шипнут:
     ///
-    /// 1. exact normalized path;
-    /// 2. same stem, alternate extension, tried in [`TEXTURE_FALLBACK_EXTENSIONS`] order
-    ///    (skipping the extension already tried);
-    /// 3. same stem + extension resolved case-insensitively anywhere in the index — this is
-    ///    already subsumed by (1)/(2), because [`normalize_logical`] lower-cases every index
-    ///    key *and* every lookup, so the index is inherently case-insensitive.
+    /// 1. точный нормализованный путь;
+    /// 2. тот же stem, другое расширение в порядке [`TEXTURE_FALLBACK_EXTENSIONS`] (уже пробованное пропускается);
+    /// 3. тот же stem + расширение без учёта регистра где угодно в индексе — уже покрыто (1)/(2): [`normalize_logical`] приводит к нижнему регистру каждый ключ индекса И каждый поиск.
     ///
-    /// `logical` must already be [`normalize_logical`]-normalized (callers hold the original,
-    /// pre-fallback logical path for diagnostics). Returns the resolved path and, when a
-    /// fallback rule fired, the substitute logical path actually found on disk.
+    /// `logical` уже нормализован ([`normalize_logical`]; вызывающие держат исходный путь до отката для диагностики). Возвращает разрешённый путь и, если сработал откат, найденный логический путь подмены.
     pub(crate) fn resolve_texture_path(&self, logical: &str) -> Option<(PathBuf, Option<String>)> {
         if let Some(path) = self.indexed_path(logical) {
             return Some((path, None));
@@ -367,10 +284,7 @@ impl Assets {
         }
     }
 
-    /// Takes recorded (logical, resolved-fallback-path) pairs in stable lexicographic order,
-    /// so a texture-extension fallback firing is auditable rather than silent. Destructive:
-    /// prefer this for a one-shot, whole-session/whole-corpus total (e.g. a test asserting the
-    /// grand total across every level it loads).
+    /// Забирает записанные пары (логический, путь отката) в стабильном лексикографическом порядке, чтобы срабатывание отката расширения текстуры было проверяемо, а не молчаливо. Разрушающе: для разового итога за сессию/весь корпус (например тест, утверждающий общий итог по всем уровням).
     pub fn drain_texture_fallback_diagnostics(&self) -> Vec<(String, String)> {
         let mut diagnostics = match self.texture_fallback_diagnostics.lock() {
             Ok(diagnostics) => diagnostics,
@@ -379,10 +293,7 @@ impl Assets {
         std::mem::take(&mut *diagnostics).into_iter().collect()
     }
 
-    /// Non-destructive snapshot of the same (logical, resolved-fallback-path) pairs, in the
-    /// same stable order. A single game session visits many levels sharing one `Assets`, so a
-    /// per-level reporting site (see `GameScene::load_from_bytes_with_trace`) must not clear the
-    /// record before a later, whole-run consumer (e.g. a corpus test) gets a chance to read it.
+    /// Неразрушающий снимок тех же пар в том же порядке: одна игровая сессия ходит по многим уровням с одним `Assets`, и поуровневое место отчёта (`GameScene::load_from_bytes_with_trace`) не должно очищать запись раньше, чем её прочтёт итоговый потребитель (например корпусный тест).
     pub fn texture_fallback_diagnostics(&self) -> Vec<(String, String)> {
         match self.texture_fallback_diagnostics.lock() {
             Ok(diagnostics) => diagnostics.clone().into_iter().collect(),
@@ -391,8 +302,7 @@ impl Assets {
     }
 
     pub(crate) fn note_missing_texture(&self, logical: String) {
-        // Poisoning only means a previous reporting caller panicked; retaining the
-        // diagnostic is more useful than turning a missing texture into a panic.
+        // Отравление значит лишь, что предыдущий вызывающий отчёта запаниковал; сохранить диагностику полезнее, чем превращать пропавшую текстуру в панику.
         match self.missing_texture_diagnostics.lock() {
             Ok(mut diagnostics) => {
                 diagnostics.insert(logical);
@@ -403,7 +313,7 @@ impl Assets {
         }
     }
 
-    /// Takes normalized missing-texture logical paths in stable lexicographic order.
+    /// Забирает нормализованные логические пути отсутствующих текстур в стабильном лексикографическом порядке.
     pub fn drain_missing_texture_diagnostics(&self) -> Vec<String> {
         let mut diagnostics = match self.missing_texture_diagnostics.lock() {
             Ok(diagnostics) => diagnostics,
@@ -413,7 +323,7 @@ impl Assets {
     }
 }
 
-/// A snapshot of the VFS that reads bytes by logical path. See [`Assets::file_source`].
+/// Снимок VFS, читающий байты по логическому пути ([`Assets::file_source`]).
 struct VfsFiles {
     system: mll_fs::System,
 }
@@ -426,10 +336,7 @@ impl muffle::FileSource for VfsFiles {
     }
 }
 
-/// The pack directories of `base` in ASCENDING mount priority: `Data`, then `polmis` (the
-/// mission-pack overlay of the stock install), then the active mod's directory under `mods/`.
-/// Missing directories simply contribute nothing. Case spellings follow the installs as
-/// shipped: `Data`, `polmis`/`PoLmis`, `mods`/`Mods`.
+/// Каталоги паков `base` по ВОЗРАСТАНИЮ приоритета монтирования: `Data`, затем `polmis` (оверлей миссионных паков стоковой установки), затем каталог активного мода под `mods/`. Отсутствующий каталог ничего не даёт. Регистры — как шипнуты: `Data`, `polmis`/`PoLmis`, `mods`/`Mods`.
 fn pack_dirs(base: &Path, game_mod: &str) -> Vec<PathBuf> {
     let mut dirs = vec![base.join("Data")];
     for name in ["polmis", "PoLmis"] {
@@ -452,10 +359,7 @@ fn pack_dirs(base: &Path, game_mod: &str) -> Vec<PathBuf> {
     dirs
 }
 
-/// The `*.pak` files of one pack directory, sorted by file name — deterministic across
-/// machines and boots. (Two paks of ONE directory rarely ship the same name; the original's
-/// rb-tree does not order same-priority mounts in any way the corpus could observe, so the
-/// port picks file order and records it as its own choice.)
+/// Файлы `*.pak` одного каталога, по имени файла: детерминировано между машинами и запусками. Два пака ОДНОГО каталога редко несут одно имя; rb-дерево оригинала не упорядочивает монтирования одного приоритета так, чтобы корпус мог это наблюдать, порт берёт порядок файлов как собственный выбор.
 fn paks_in(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -474,8 +378,7 @@ fn paks_in(dir: &Path) -> Vec<PathBuf> {
     paks
 }
 
-/// The materialization cache root: `<base>/.kdr_vfs_cache` when the game root is writable,
-/// else a per-machine temp directory (a read-only install still gets a working VFS).
+/// Корень кэша материализации: `<base>/.kdr_vfs_cache`, когда корень игры доступен для записи, иначе временный каталог машины (установка только для чтения всё равно получает работающий VFS).
 fn cache_root_for(base: &Path) -> PathBuf {
     let preferred = base.join(CACHE_DIR_NAME);
     if fs::create_dir_all(&preferred).is_ok() {
@@ -486,13 +389,7 @@ fn cache_root_for(base: &Path) -> PathBuf {
     fallback
 }
 
-/// Indexes every real file under `root` (recursively) as a disk-resolved source, OVERWRITING
-/// any pack resolution of the same logical name — the working-directory overlay wins.
-///
-/// Skipped: symlinks (an unpacked fixture must not escape the root or recurse through a
-/// cycle), macOS copy artifacts (`._*`, `.DS_Store` — the original reads packs, not
-/// directories, and never sees them), the dev-only `Data_unpacked` extract, and this port's
-/// own materialization cache.
+/// Индексирует каждый настоящий файл под `root` (рекурсивно) как дисковый источник, ПЕРЕЗАПИСЫВАЯ разрешение того же имени из паков: оверлей рабочего каталога побеждает. Пропускаются: симлинки (распакованная фикстура не должна выйти за корень или зациклиться), артефакты копирования macOS (`._*`, `.DS_Store` — оригинал читает паки, не каталоги, и их не видит), девелоперская распаковка `Data_unpacked` и собственный кэш материализации порта.
 fn walk_disk_root(base: &Path, root: &Path, index: &mut HashMap<String, Source>) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
@@ -513,7 +410,7 @@ fn walk_disk_root(base: &Path, root: &Path, index: &mut HashMap<String, Source>)
         }
         let path = entry.path();
         if file_type.is_dir() {
-            // Neither a source of the original's VFS nor anything the engine should see.
+            // Не источник VFS оригинала и не то, что должен видеть движок.
             if root == base && (name == UNPACKED_DIR_NAME || name == CACHE_DIR_NAME) {
                 continue;
             }
@@ -530,10 +427,7 @@ fn walk_disk_root(base: &Path, root: &Path, index: &mut HashMap<String, Source>)
     }
 }
 
-/// Splits a normalized logical path into `(stem, extension)`, where stem keeps its
-/// directory prefix and trailing dot-less name, and extension is the final filename's
-/// suffix after the last `.` (lower-case already, since the input is normalized). Returns
-/// `None` for the extension when the filename has no dot.
+/// Делит нормализованный логический путь на `(stem, расширение)`: stem сохраняет префикс каталога, расширение — суффикс после последней `.` имени файла (уже в нижнем регистре); `None`, когда в имени нет точки.
 fn split_stem_extension(logical: &str) -> (&str, Option<&str>) {
     let file_start = logical.rfind('/').map_or(0, |index| index + 1);
     let file_name = &logical[file_start..];
@@ -543,7 +437,7 @@ fn split_stem_extension(logical: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// Converts the Windows archive spelling to a VFS key.
+/// Приводит виндовое написание архива к ключу VFS.
 pub(crate) fn normalize_logical(logical: &str) -> String {
     let path = logical.replace('\\', "/");
     let path = path.trim_start_matches('/');
@@ -559,8 +453,7 @@ pub(crate) fn normalize_logical(logical: &str) -> String {
 mod vfs_order_tests {
     use super::*;
 
-    /// A minimal STORED (method 0, unencrypted) zip image, built by hand — the same layout
-    /// `mll_fs` accepts from the shipped packs, without needing a writer dependency.
+    /// Минимальный STORED-образ zip (метод 0, без шифрования), собранный руками, — раскладка, которую принимает `mll_fs` от шипнутых паков, без зависимости-писателя.
     fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         use std::io::Write as _;
         fn crc_of(data: &[u8]) -> u32 {
@@ -650,8 +543,7 @@ mod vfs_order_tests {
         }
     }
 
-    /// The original's whole resolution order in one shot: a working-directory file beats every
-    /// pack, a mod pack beats polmis, polmis beats `Data`, and names fold to lower case.
+    /// Весь порядок разрешения оригинала разом: файл рабочего каталога бьёт все паки, пак мода бьёт polmis, polmis бьёт `Data`, имена сворачиваются в нижний регистр.
     #[test]
     fn the_originals_priority_order_disk_mod_polmis_data() {
         let root = TempRoot::new("order");
@@ -670,8 +562,7 @@ mod vfs_order_tests {
             &[("scripts/logic/a.txt", b"mod\n")],
         );
 
-        // No mod: polmis beats Data, case folds (upper-case query, backslashes too), and a
-        // polmis-only name resolves.
+        // Без мода: polmis бьёт Data, регистр сворачивается (запрос в верхнем регистре, обратные слэши тоже), имя только из polmis разрешается.
         let plain = Assets::with_mod(root.0.clone(), "");
         assert_eq!(
             plain.read_bytes("scripts/logic/a.txt").unwrap(),
@@ -683,24 +574,23 @@ mod vfs_order_tests {
         );
         assert_eq!(plain.read_bytes("b.txt").unwrap(), b"polmis-only\n");
 
-        // With the mod: the mod's pack beats polmis.
+        // С модом: пак мода бьёт polmis.
         let modded = Assets::with_mod(root.0.clone(), "mymod");
         assert_eq!(modded.read_bytes("scripts/logic/a.txt").unwrap(), b"mod\n");
 
-        // And a plain working-directory file beats them all.
+        // И обычный файл рабочего каталога бьёт все.
         root.file("Scripts/logic/a.txt", b"disk\n");
         let with_disk = Assets::with_mod(root.0.clone(), "mymod");
         assert_eq!(
             with_disk.read_bytes("scripts/logic/a.txt").unwrap(),
             b"disk\n"
         );
-        // A disk file only the disk knows about resolves too (the overlay is the workdir).
+        // Дисковый файл, известный только диску, тоже разрешается (оверлей — рабочий каталог).
         root.file("Video/logo.h264", b"stream");
         assert_eq!(with_disk.read_bytes("video/logo.h264").unwrap(), b"stream");
     }
 
-    /// The path-shaped API must serve PACK bytes: an indexed pack entry materializes into the
-    /// cache once, and every later caller reads that same file.
+    /// Путевой API обслуживает байты ПАКА: проиндексированная запись материализуется в кэш один раз, все следующие вызывающие читают тот же файл.
     #[test]
     fn path_shaped_reads_serve_pack_bytes_through_the_cache() {
         let root = TempRoot::new("cache");
@@ -714,26 +604,25 @@ mod vfs_order_tests {
             path.display()
         );
         assert_eq!(std::fs::read(&path).unwrap(), b"LEVELBYTES");
-        // Second call: same path, no re-extraction churn (the file simply exists).
+        // Второй вызов: тот же путь, без повторного извлечения (файл просто есть).
         assert_eq!(assets.asset("maps/house.mllev"), path);
         assert_eq!(
             assets.read_bytes("maps/house.mllev").unwrap(),
             b"LEVELBYTES"
         );
-        // A disk-resolved name keeps its real path, not a cache copy.
+        // Дисковое имя сохраняет настоящий путь, а не копию в кэше.
         root.file("pictures/interface/button.tga", b"TGA");
         let with_disk_file = Assets::with_mod(root.0.clone(), "");
         assert_eq!(
             with_disk_file.asset("pictures/interface/Button.TGA"),
             root.0.join("pictures/interface/button.tga")
         );
-        // A miss still answers with the working-directory shape and reads as missing.
+        // Промах всё равно отвечает формой рабочего каталога и читается как отсутствующий.
         assert!(assets.asset("sounds/none.wav") == root.0.join("sounds/none.wav"));
         assert!(assets.read_bytes("does/not/exist.txt").is_none());
     }
 
-    /// The sound-script scan and the directory listing run over the VFS: pack contents are
-    /// listed (lower-cased), and the cache directory never leaks into a listing.
+    /// Скан скриптов звука и перечисление каталога идут по VFS: содержимое паков перечисляется (в нижнем регистре), каталог кэша в листинг не протекает.
     #[test]
     fn listings_and_sound_scripts_run_over_the_vfs() {
         let root = TempRoot::new("list");
@@ -770,8 +659,7 @@ mod vfs_order_tests {
                 "scripts/sound/extra.seng",
             ]
         );
-        // Listing the working-directory root offers neither the port's own cache nor the
-        // remaster's dev extract.
+        // Листинг корня рабочего каталога не предлагает ни собственного кэша порта, ни девелоперской распаковки ремастера.
         assert!(!assets
             .list_directory("")
             .contains(&CACHE_DIR_NAME.to_owned()));
@@ -780,11 +668,7 @@ mod vfs_order_tests {
             .contains(&"data_unpacked".to_owned()));
     }
 
-    /// (сток ВЗ): macOS кладёт при любом копировании рядом с файлами AppleDouble-форки
-    /// (`._*`) и `.DS_Store`. Это мусор копирования, а не данные игры — оригинал их не видит,
-    /// потому что читает паки, а рабочий каталог — как есть; disk-индекс порта обязан вести
-    /// себя так же, иначе листинги (`sound_scripts`, `list_directory`, листинг актов
-    /// `pol/runtime.rs`) получают фантомные записи.
+    /// macOS при любом копировании кладёт AppleDouble-форки (`._*`) и `.DS_Store`: мусор копирования, не данные игры; оригинал их не видит (читает паки, рабочий каталог — как есть), и disk-индекс порта обязан так же, иначе листинги (`sound_scripts`, `list_directory`, листинг актов `pol/runtime.rs`) получают фантомные записи.
     #[test]
     fn the_disk_overlay_skips_appledouble_and_finder_files() {
         let root = TempRoot::new("appledouble");
@@ -798,7 +682,7 @@ mod vfs_order_tests {
             assets.read_bytes("scripts/logic/start.txt").unwrap(),
             b"real data"
         );
-        // The protection is in what the engine is OFFERED: listings stay clean...
+        // Защита — в том, что ПРЕДЛАГАЕТСЯ движку: листинги остаются чистыми...
         assert_eq!(
             assets.list_directory("Scripts/Logic"),
             vec!["scripts/logic/start.txt"]
@@ -807,15 +691,10 @@ mod vfs_order_tests {
             .list_directory("")
             .iter()
             .any(|name| { name == ".ds_store" || name.starts_with("._") || name.contains("/._") }));
-        // (A path-shaped lookup of an explicitly named fork falls through to the
-        // working-directory miss shape, exactly as before the VFS switch -- the engine never
-        // asks for one, and the protection that matters is the listing above.)
+        // (Путевой поиск явно названного форка падает в форму промаха рабочего каталога, как до переключения на VFS: движок его не спрашивает, важна защита листинга выше.)
     }
 
-    /// `Data_unpacked` — не источник: даже лежащая в нём одноимённая копия не перекрывает пак
-    /// для ИГРОВОГО логического имени. Замок против соблазна «вернуть оверлей ради тестов».
-    /// (Сам каталог по его собственному имени `data_unpacked/...` диску виден — как и
-    /// оригиналу: это настоящий подкаталог рабочего каталога.)
+    /// `Data_unpacked` — не источник: даже лежащая в нём одноимённая копия не перекрывает пак для ИГРОВОГО логического имени (замок против соблазна «вернуть оверлей ради тестов»). Сам каталог под своим именем `data_unpacked/...` диску виден — как оригиналу: это настоящий подкаталог рабочего каталога.
     #[test]
     fn data_unpacked_is_not_a_source() {
         let root = TempRoot::new("nounpack");
@@ -831,7 +710,7 @@ mod vfs_order_tests {
             b"pack\n",
             "the unpacked copy lives under its own prefix and never shadows the pack"
         );
-        // And the dev extract is not OFFERED anywhere: no listing, no path resolution.
+        // ...и девелоперская распаковка нигде не ПРЕДЛАГАЕТСЯ: ни в листинге, ни при разрешении пути.
         assert!(assets.asset("scripts/logic/a.txt").is_file());
         assert!(assets
             .list_directory("scripts/logic")
@@ -849,10 +728,7 @@ mod audio_tests {
         base.join("Data/kdr_sounds.pak").is_file().then_some(base)
     }
 
-    /// The variant string `sub_558650` builds is LOWER-CASE, and the packed file it names is
-    /// not (`Sounds/weapons/Amc4_s.wav`, capital A). The audio engine therefore cannot resolve
-    /// it by joining paths: it goes through the VFS, which folds case. This test is the one
-    /// that fails if it ever stops doing so.
+    /// Строка варианта, которую строит `sub_558650`, в НИЖНЕМ регистре, а запакованный файл — нет (`Sounds/weapons/Amc4_s.wav`, заглавная A): аудио-движок не разрешит её соединением путей, а только через VFS со сворачиванием регистра; тест падает, если оно прекратится.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_audio_file_source_resolves_a_lower_cased_variant_to_a_packed_file() {
@@ -867,8 +743,7 @@ mod audio_tests {
             .read(&variant)
             .expect("shot sound resolves out of the pak");
         assert_eq!(&bytes[..4], b"RIFF", "and it really is the WAV file");
-        // A character voice and an object slot go through the same source, and the object slot
-        // arrives with a BACKSLASH straight out of the `.mllev` property string.
+        // Голос персонажа и слот объекта идут через один источник, слот объекта приходит с ОБРАТНЫМ СЛЭШЕМ прямо из строки свойства `.mllev`.
         assert!(files
             .read(&crate::logic::sound::unit_variant_path("guard/death_01"))
             .is_some());
@@ -877,13 +752,11 @@ mod audio_tests {
                 "doors\\wood_door_03"
             ))
             .is_some());
-        // ...and a name the data does not ship answers `None` rather than panicking.
+        // ...и имя, которого данные не шипят, отвечает `None`, а не паникует.
         assert!(files.read("sounds/none.wav").is_none());
     }
 
-    /// The engine takes its sound scripts by extension, not by name (`sub_4F21C0`). Reproduced
-    /// here against the shipped set, and against the group names the port emits with: every one
-    /// of them has to be a block some shipped script defines, or the emit would resolve nothing.
+    /// Движок берёт скрипты звука по расширению, а не по имени (`sub_4F21C0`); воспроизведено на шипнутом наборе и на именах групп, с которыми порт эмитит: каждое обязано быть блоком, который определяет какой-то шипнутый скрипт, иначе эмиссия ничего не разрешила бы.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn every_group_the_port_names_is_defined_by_a_shipped_seng_script() {
@@ -928,8 +801,7 @@ mod audio_tests {
                 "group `{group}` is named by the port but by no shipped .seng script"
             );
         }
-        // A name that is NOT a group must not accidentally be one -- this is what would happen if
-        // the port ever passed a FILE where a group belongs.
+        // Имя, НЕ являющееся группой, не должно оказаться ею случайно — так вышло бы, если бы порт передал ФАЙЛ там, где нужна группа.
         assert!(!defined.iter().any(|name| name == "weapons/amc4_s"));
     }
 }

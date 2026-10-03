@@ -1,8 +1,6 @@
-//! CPU draw preparation and the deliberately small base-texture wgpu renderer.
+//! Подготовка draw'ов на CPU и намеренно небольшой wgpu-рендерер базовых текстур.
 //!
-//! File UVs already use a top-left origin, matching both the decoded texture row order and the GPU
-//! convention, so neither [`GpuVertex`] preparation nor the WGSL flips V. See `prepare_draw` for
-//! the corpus measurement behind that.
+//! UV файла уже имеют начало слева сверху, что совпадает и с порядком строк декодированной текстуры, и с конвенцией GPU, поэтому ни подготовка [`GpuVertex`], ни WGSL V не переворачивают. Корпусный замер, на котором это держится, — в `prepare_draw`.
 
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};

@@ -13,11 +13,8 @@ fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-5
 }
 
-// Constants transcribed from the disassembly (module doc)
 
-/// `sub_451990`'s empty-light-list fallback is `normalize(0.7, 0.7, -1.0)`, reproduced here at
-/// runtime (the module doc's "disassembly, not pseudocode" section) and compared against the
-/// literal [`LIGHT_DIR`] constant, which cannot itself call `.normalize()` in a `const` context.
+/// Запасной вариант `sub_451990` при пустом списке источников света — `normalize(0.7, 0.7, -1.0)`; воспроизводится в рантайме (раздел дока модуля «дизассемблер, не псевдокод») и сверяется с литералом [`LIGHT_DIR`], который сам не может звать `.normalize()` в `const`.
 #[test]
 fn the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector() {
     let expected = Vec3::new(0.7, 0.7, -1.0).normalize();
@@ -39,22 +36,16 @@ fn the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector() {
     );
 }
 
-/// `sub_451BB0`'s empty-light-list fallback is the literal `0.94999999`; at `f32` precision
-/// that is bit-identical to `0.95` (both round to the same nearest representable value), so
-/// [`SHADOW_ALPHA`] can be spelled the readable way without silently drifting from the
-/// disassembly.
+/// Запасной вариант `sub_451BB0` при пустом списке источников — литерал `0.94999999`; в точности `f32` он битово равен `0.95` (оба округляются к одному значению), поэтому [`SHADOW_ALPHA`] можно писать читаемо, не отходя от дизассемблера.
 #[test]
 fn shadow_alpha_matches_the_f32_rounding_of_0_95() {
-    // Parsed from a string, not written as an `f32` literal: `clippy::excessive_precision`
-    // would otherwise flag the literal `0.94999999_f32` as indistinguishable from `0.95_f32`
-    // at this precision -- which is exactly the point being tested here, so the disassembly's
-    // own digit string has to survive to runtime unmodified.
+    // Разбирается из строки, а не пишется литералом `f32`: `clippy::excessive_precision` счёл бы `0.94999999_f32` неотличимым от `0.95_f32` — а это и есть проверяемое, поэтому цифры из дизассемблера должны дожить до рантайма без изменений.
     let disassembly_literal: f32 = "0.94999999".parse().expect("valid float literal");
     assert_eq!(SHADOW_ALPHA.to_bits(), disassembly_literal.to_bits());
     assert_eq!(SHADOW_ALPHA.to_bits(), 0.95_f32.to_bits());
 }
 
-// sub_43D2E0: the light-perpendicular basis
+// sub_43D2E0: базис, перпендикулярный свету
 
 #[test]
 fn light_basis_is_orthonormal_and_perpendicular_to_the_light_direction() {
@@ -75,9 +66,7 @@ fn light_basis_is_orthonormal_and_perpendicular_to_the_light_direction() {
     );
 }
 
-/// `sub_43D2E0`'s degenerate branch: when `d` is (nearly) parallel to world `+X`, `cross(d, X)`
-/// is too small to normalize, and the basis crosses against `+Y` instead. `Vec3::X` itself is
-/// the sharpest test of this -- its cross with `+X` is exactly zero.
+/// Вырожденная ветка `sub_43D2E0`: когда `d` (почти) параллелен мировому `+X`, `cross(d, X)` слишком мал для нормализации, и базис строится относительно `+Y`. `Vec3::X` — самая острая проверка: его произведение с `+X` ровно ноль.
 #[test]
 fn light_basis_falls_back_to_the_y_axis_cross_when_direction_is_parallel_to_x() {
     let (u, v) = light_basis(Vec3::X);
@@ -91,7 +80,7 @@ fn light_basis_falls_back_to_the_y_axis_cross_when_direction_is_parallel_to_x() 
     assert!(close(u.dot(v), 0.0));
 }
 
-// sub_451F10 / sub_43EA80: the silhouette bound
+// sub_451F10 / sub_43EA80: граница силуэта
 
 fn measure(vertices: &[Vec3], u: Vec3, v: Vec3) -> SilhouetteBounds {
     SilhouetteBounds::measure(vertices.iter().copied(), u, v).expect("non-empty")
@@ -99,7 +88,7 @@ fn measure(vertices: &[Vec3], u: Vec3, v: Vec3) -> SilhouetteBounds {
 
 #[test]
 fn silhouette_bounds_measures_a_known_axis_aligned_box() {
-    // A 4x6 (u x v) box centred on the origin: half-extents 2.0 and 3.0.
+    // Бокс 4×6 (u × v) с центром в начале координат: полуразмеры 2.0 и 3.0.
     let vertices = [
         Vec3::new(-2.0, -3.0, 0.0),
         Vec3::new(2.0, -3.0, 0.0),
@@ -120,8 +109,7 @@ fn silhouette_bounds_measures_a_known_axis_aligned_box() {
     assert!(close(half_v, 3.0), "{half_v}");
 }
 
-/// Translation invariance of the SIZE (the module doc's own claim): shifting every vertex by
-/// the same offset moves the bounds but must not change the extents at all.
+/// Инвариантность РАЗМЕРА к сдвигу (утверждение дока модуля): сдвиг каждой вершины на одно смещение двигает границы, но размеры не меняет.
 #[test]
 fn silhouette_half_extents_are_translation_invariant() {
     let base = [
@@ -143,11 +131,8 @@ fn silhouette_bounds_of_no_vertices_is_none() {
     assert!(SilhouetteBounds::measure(std::iter::empty(), Vec3::X, Vec3::Y).is_none());
 }
 
-// Geometry: projecting the light-space bound onto the ground
 
-/// Two points on the SAME light ray must project to the same ground point (the property
-/// `quad_corners` relies on when it feeds `a * u + b * v`, dropping the along-light component
-/// entirely), and that point must actually lie in the ground plane.
+/// Две точки на ОДНОМ луче света обязаны проецироваться в одну точку земли (на этом держится `quad_corners`, подающий `a * u + b * v` и отбрасывающий составляющую вдоль света), и эта точка должна лежать в плоскости земли.
 #[test]
 fn project_along_light_collapses_a_whole_ray_onto_one_ground_point() {
     let point = Vec3::new(3.0, -7.0, 12.0);
@@ -162,8 +147,7 @@ fn project_along_light_collapses_a_whole_ray_onto_one_ground_point() {
     );
 }
 
-/// With the shipped light direction the shadow must fall AWAY from the body, not sit centred
-/// under it: a point one unit above the ground projects one `LIGHT_DIR`-horizontal step away.
+/// При поставочном направлении света тень должна падать ПРОЧЬ от тела, а не лежать центрированной под ним: точка на единицу выше земли проецируется на один горизонтальный шаг `LIGHT_DIR`.
 #[test]
 fn project_along_light_offsets_a_raised_point_downwind_of_the_light() {
     let projected = project_along_light(Vec3::new(0.0, 0.0, 1.0), 0.0);
@@ -175,7 +159,6 @@ fn project_along_light_offsets_a_raised_point_downwind_of_the_light() {
     );
 }
 
-// Quad construction
 
 #[test]
 fn quad_corners_lie_in_the_ground_plane_and_span_the_measured_bound() {
@@ -194,15 +177,14 @@ fn quad_corners_lie_in_the_ground_plane_and_span_the_measured_bound() {
             "quad left the ground plane: {corner:?}"
         );
     }
-    // A parallelogram: opposite edges are equal and opposite, whatever the skew.
+    // Параллелограмм: противоположные рёбра равны и противоположны при любом перекосе.
     let edge_a = corners[1] - corners[0];
     let edge_b = corners[2] - corners[3];
     assert!(
         close(edge_a.x, edge_b.x) && close(edge_a.y, edge_b.y),
         "{edge_a:?} vs {edge_b:?}"
     );
-    // The `u` edge spans the whole measured `u` range once projected: its length is the raw
-    // 4.0 span stretched by however much the projection skews `u` into the ground plane.
+    // Ребро `u` после проекции покрывает весь измеренный диапазон `u`: его длина — сырые 4.0, растянутые перекосом `u` в плоскость земли.
     let projected_u = project_along_light(u * 1.0, 0.0) - project_along_light(Vec3::ZERO, 0.0);
     assert!(
         close(edge_a.length(), 4.0 * projected_u.length()),
@@ -210,15 +192,12 @@ fn quad_corners_lie_in_the_ground_plane_and_span_the_measured_bound() {
     );
 }
 
-// sub_43EA80 / sub_451500 / sub_43F230: the silhouette rasterizer
+// sub_43EA80 / sub_451500 / sub_43F230: растеризатор силуэта
 
-/// Test-only edge width: small enough to write shapes out by hand, big enough for the
-/// scanline walker's four cases to all occur.
+/// Ширина ребра только для тестов: достаточно мала, чтобы писать фигуры вручную, и достаточно велика, чтобы встретились все четыре случая строчного обходчика.
 const TEST_EDGE: u32 = 16;
 
-/// A literal transcription of `sub_451500`'s FOUR branches (vertical, diagonal, x-major,
-/// y-major), with `(x, y)` indices where the original walks a `_WORD*`. Used only to hold
-/// [`SilhouetteRaster::add_edge`]'s two-branch simplification to account.
+/// Буквальный перенос ЧЕТЫРЁХ ветвей `sub_451500` (вертикаль, диагональ, x-мажор, y-мажор) с индексами `(x, y)` вместо хождения `_WORD*`. Нужен лишь затем, чтобы держать к ответу двухветочное упрощение [`SilhouetteRaster::add_edge`].
 fn original_scanline(edge: u32, x0: i32, y0: i32, x1: i32, y1: i32, delta: i16) -> Vec<i16> {
     let width = edge as i32;
     let mut buffer = vec![0i16; (edge as usize) * (edge as usize)];
@@ -252,8 +231,7 @@ fn original_scanline(edge: u32, x0: i32, y0: i32, x1: i32, y1: i32, delta: i16) 
         }
     } else if run > rows {
         let mut error = 0i64;
-        // `v19 = 2 * v8` is computed ONCE, before `v8` starts counting down -- so the error
-        // increment keeps using the segment's full height even as rows are consumed.
+        // `v19 = 2 * v8` считается ОДИН раз, до того как `v8` начнёт убывать: приращение ошибки продолжает использовать полную высоту отрезка, даже когда строки уже расходуются.
         let increment = 2 * i64::from(rows);
         let mut remaining = rows;
         loop {
@@ -284,9 +262,7 @@ fn original_scanline(edge: u32, x0: i32, y0: i32, x1: i32, y1: i32, delta: i16) 
     buffer
 }
 
-/// The port's two-branch walker must land on exactly the same texels as the original's
-/// four-branch one, for every segment in a dense sample of the buffer (which covers all four:
-/// vertical, diagonal, shallow and steep, in both x directions).
+/// Двухветочный обходчик порта обязан попасть в те же тексели, что четырёхветочный оригинала, для каждого отрезка плотной выборки буфера (она покрывает все четыре случая: вертикаль, диагональ, пологий и крутой, в обе стороны по x).
 #[test]
 fn the_scanline_walker_matches_the_originals_special_cased_branches() {
     let mut checked = 0usize;
@@ -309,10 +285,7 @@ fn the_scanline_walker_matches_the_originals_special_cased_branches() {
     assert_eq!(checked, 5 * 4 * 5 * 5);
 }
 
-/// `sub_451500` writes ONE texel per scanline and stops before the bottom endpoint's own row
-/// (it steps `|dy|` times from the top row). Both halves matter: one-per-row is what makes the
-/// running-sum fill a crossing count, and the half-open bottom is what stops two edges meeting
-/// at a vertex from scoring that vertex's row twice.
+/// `sub_451500` пишет ОДИН тексель на строку и останавливается перед строкой нижнего конца (шагает `|dy|` раз от верхней). Важны обе половины: «один на строку» превращает бегущую сумму в счётчик пересечений, а полуоткрытый низ не даёт двум рёбрам, сходящимся в вершине, засчитать её строку дважды.
 #[test]
 fn add_edge_scores_one_texel_per_scanline_and_stops_above_the_bottom_endpoint() {
     let mut raster = SilhouetteRaster::new(TEST_EDGE);
@@ -326,8 +299,7 @@ fn add_edge_scores_one_texel_per_scanline_and_stops_above_the_bottom_endpoint() 
     }
 }
 
-/// The cancellation prerequisite: the same undirected segment produces the same texel run
-/// whichever way round it is handed over, so two opposite deltas annihilate exactly.
+/// Предпосылка сокращения: один и тот же неориентированный отрезок даёт один и тот же ряд текселей в любом направлении, поэтому две противоположные дельты гасятся ровно.
 #[test]
 fn an_edge_walked_in_either_direction_scores_the_same_texels() {
     for (x0, y0, x1, y1) in [(2, 1, 13, 9), (13, 9, 2, 1), (4, 12, 4, 2), (0, 0, 15, 15)] {
@@ -341,10 +313,7 @@ fn an_edge_walked_in_either_direction_scores_the_same_texels() {
     }
 }
 
-/// Module doc step 3's whole argument in one test: an edge shared by two consistently wound
-/// triangles scores nothing (interior), while an edge shared by two OPPOSITELY wound ones -- a
-/// surface seen front and back at once, which is what a silhouette edge is -- scores twice, the
-/// `+-2` the original's adjacency pass computes.
+/// Весь довод шага 3 дока модуля в одном тесте: ребро между двумя одинаково навитыми треугольниками не даёт счёта (внутренность), а ребро между двумя ПРОТИВОПОЛОЖНО навитыми — поверхность, видимая одновременно спереди и сзади, то есть ребро силуэта — даёт дважды, те `+-2`, что считает проход смежности оригинала.
 #[test]
 fn interior_edges_cancel_and_silhouette_edges_double() {
     let (a, b, c, d) = ((0, 0), (12, 0), (12, 12), (0, 12));
@@ -359,7 +328,7 @@ fn interior_edges_cancel_and_silhouette_edges_double() {
     single.add_triangle([a, b, c]);
     let mut both_faces = SilhouetteRaster::new(TEST_EDGE);
     both_faces.add_triangle([a, b, c]);
-    // The same triangle wound the other way: its own back face.
+    // Тот же треугольник, навитый в обратную сторону: его собственная задняя грань.
     both_faces.add_triangle([c, b, a]);
     for (one, two) in single.coverage.iter().zip(both_faces.coverage.iter()) {
         assert_eq!(*two, one * 2, "a silhouette edge must score twice");
@@ -367,7 +336,7 @@ fn interior_edges_cancel_and_silhouette_edges_double() {
     assert!(both_faces.coverage.iter().any(|&score| score.abs() == 2));
 }
 
-/// Rasterizes a closed polygon given as a fan of triangles and returns the filled RGBA image.
+/// Растеризует замкнутый многоугольник, заданный веером треугольников, и возвращает заполненное RGBA-изображение.
 fn fill_polygon(triangles: &[[(i32, i32); 3]]) -> Vec<u8> {
     let mut raster = SilhouetteRaster::new(TEST_EDGE);
     for triangle in triangles {
@@ -383,14 +352,10 @@ fn alpha_at(texels: &[u8], x: usize, y: usize) -> u8 {
     texels[(y * TEST_EDGE as usize + x) * SILHOUETTE_BYTES_PER_TEXEL + 3]
 }
 
-/// The nonzero-winding fill must leave the ENCLOSED HOLE of a ring transparent. A "fill the
-/// bounding box" or "fill the convex hull" shortcut passes every other test in this module and
-/// fails this one.
+/// Заливка по ненулевой навивке обязана оставить ЗАМКНУТУЮ ДЫРУ кольца прозрачной. Упрощения «залить габаритный бокс» и «залить выпуклую оболочку» проходят все остальные тесты модуля и падают на этом.
 #[test]
 fn the_fill_leaves_an_enclosed_hole_transparent() {
-    // A square ring: outer 2..14, inner 6..10, cut into four quads (top, bottom, left, right),
-    // two triangles each. Every quad is wound the same way round, so the seams between them
-    // are interior edges and cancel.
+    // Квадратное кольцо: внешнее 2..14, внутреннее 6..10, разрезано на четыре четырёхугольника (верх, низ, лево, право) по два треугольника. Все навиты одинаково, поэтому швы между ними — внутренние рёбра и гасятся.
     let quad = |x0: i32, y0: i32, x1: i32, y1: i32| {
         [
             [(x0, y0), (x1, y0), (x1, y1)],
@@ -419,8 +384,7 @@ fn the_fill_leaves_an_enclosed_hole_transparent() {
     assert_eq!(alpha_at(&texels, 8, 4), SILHOUETTE_ALPHA, "the top bar");
 }
 
-/// The same rule against a concavity that is OPEN at one side -- the gap between a body's two
-/// legs, which is the shape this actually has to get right on real characters.
+/// То же правило против вогнутости, ОТКРЫТОЙ с одной стороны, — просвет между ногами тела; именно эту форму надо получать верно на настоящих персонажах.
 #[test]
 fn the_fill_leaves_the_gap_between_two_legs_transparent() {
     let quad = |x0: i32, y0: i32, x1: i32, y1: i32| {
@@ -449,7 +413,7 @@ fn the_fill_leaves_the_gap_between_two_legs_transparent() {
     );
 }
 
-/// `sub_43F230` writes `0xAF000000`: alpha exactly `0xAF`, every colour channel zero.
+/// `sub_43F230` пишет `0xAF000000`: альфа ровно `0xAF`, все цветовые каналы нули.
 #[test]
 fn filled_texels_are_black_with_the_originals_0xaf_alpha() {
     let texels = fill_polygon(&[[(2, 2), (13, 2), (13, 13)]]);
@@ -463,8 +427,7 @@ fn filled_texels_are_black_with_the_originals_0xaf_alpha() {
     assert_eq!(SILHOUETTE_ALPHA, 0xAF);
 }
 
-/// No contour at all leaves the layer fully transparent -- and, because the fill re-zeroes the
-/// coverage buffer, a rebuild that finds nothing cannot inherit the previous rebuild's outline.
+/// Отсутствие контура оставляет слой полностью прозрачным; и поскольку заливка заново обнуляет буфер покрытия, перестройка, ничего не нашедшая, не наследует контур предыдущей.
 #[test]
 fn an_empty_contour_fills_nothing_and_leaves_no_residue() {
     let mut raster = SilhouetteRaster::new(TEST_EDGE);
@@ -473,7 +436,7 @@ fn an_empty_contour_fills_nothing_and_leaves_no_residue() {
         vec![0u8; (TEST_EDGE as usize) * (TEST_EDGE as usize) * SILHOUETTE_BYTES_PER_TEXEL];
     raster.fill(&mut texels);
     assert!(texels.iter().any(|&byte| byte != 0));
-    // Nothing added this time round: the buffer must have been left clean by the fill above.
+    // В этот раз ничего не добавлено: заливка выше должна была оставить буфер чистым.
     raster.fill(&mut texels);
     assert!(
         texels.iter().all(|&byte| byte == 0),
@@ -481,8 +444,7 @@ fn an_empty_contour_fills_nothing_and_leaves_no_residue() {
     );
 }
 
-/// Out-of-range texel coordinates (only reachable from a `NaN`/degenerate pose, since the
-/// mapping derives from the very bound it scales by) clamp instead of panicking.
+/// Координаты текселя вне диапазона (достижимы только из `NaN`/вырожденной позы, поскольку отображение выводится из той же границы, на которую масштабируется) зажимаются, а не паникуют.
 #[test]
 fn texels_outside_the_buffer_are_clamped_rather_than_panicking() {
     let mut raster = SilhouetteRaster::new(TEST_EDGE);
@@ -494,8 +456,7 @@ fn texels_outside_the_buffer_are_clamped_rather_than_panicking() {
     );
 }
 
-/// `sub_43EA80`'s mapping: the measured bound is stretched over the WHOLE texture, `+u` to the
-/// right and `+v` UP the image (`ty = (h - 1) - ...`).
+/// Отображение `sub_43EA80`: измеренная граница растягивается на ВСЮ текстуру, `+u` вправо и `+v` ВВЕРХ по изображению (`ty = (h - 1) - ...`).
 #[test]
 fn silhouette_texel_stretches_the_bound_over_the_texture_with_v_pointing_up() {
     let bounds = SilhouetteBounds {
@@ -513,8 +474,7 @@ fn silhouette_texel_stretches_the_bound_over_the_texture_with_v_pointing_up() {
     assert_eq!(at(0.0, 15.0), (last / 2, last / 2), "centre is centre");
 }
 
-/// A bound with no extent at all (one vertex, or every vertex coincident once projected)
-/// must not divide by zero.
+/// Граница без протяжённости (одна вершина или все вершины совпали после проекции) не должна делить на ноль.
 #[test]
 fn silhouette_texel_of_a_degenerate_bound_is_the_origin_texel() {
     let bounds = SilhouetteBounds {
@@ -533,17 +493,9 @@ fn silhouette_texel_of_a_degenerate_bound_is_the_origin_texel() {
     assert_eq!(texel, (0, (TEST_EDGE - 1) as i32));
 }
 
-/// The quad's UVs must agree with the texel mapping the silhouette was rasterized under: each
-/// of [`quad_corners`]'s four corners has to sample the CENTRE of the texel `silhouette_texel`
-/// puts that same light-space corner at. Getting this wrong (most easily by dropping
-/// [`SHADOW_TRIANGLE_UVS`]'s `V` flip) mirrors every shadow, which nothing else here would
-/// notice: the texture still fills, the quad is still the right size and in the right place.
+/// UV квада обязаны согласоваться с отображением текселей, под которым растеризован силуэт: каждый из четырёх углов [`quad_corners`] должен сэмплировать ЦЕНТР текселя, в который `silhouette_texel` кладёт тот же угол в пространстве света. Ошибка (проще всего — потеря переворота `V` у [`SHADOW_TRIANGLE_UVS`]) зеркалит каждую тень, чего больше ничто здесь не заметит: текстура всё равно заполняет квад нужного размера на нужном месте.
 ///
-/// The half-texel matters as much as the flip: `silhouette_texel` maps the bound onto texel
-/// INDICES `0 ..= edge - 1`, so a corner drawn at a plain `0.0`/`1.0` samples half a texel
-/// outside the texel it was rasterized into and stretches the whole silhouette by
-/// `edge / (edge - 1)` ([`UV_FIRST_TEXEL_CENTRE`]) -- which is why the expectation below is
-/// `(index + 0.5) / edge` rather than `index / (edge - 1)`.
+/// Полтексела важны не меньше переворота: `silhouette_texel` отображает границу на ИНДЕКСЫ текселей `0 ..= edge - 1`, поэтому угол на голых `0.0`/`1.0` сэмплирует на полтексела вне того, куда растеризован, и растягивает весь силуэт в `edge / (edge - 1)` раз ([`UV_FIRST_TEXEL_CENTRE`]) — потому ожидание ниже `(index + 0.5) / edge`, а не `index / (edge - 1)`.
 #[test]
 fn the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into() {
     let bounds = SilhouetteBounds {
@@ -552,7 +504,7 @@ fn the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into() {
         min_v: 10.0,
         max_v: 20.0,
     };
-    // The same four `(u, v)` pairs, in the same order, `quad_corners` builds its corners from.
+    // Те же четыре пары `(u, v)` в том же порядке, из которого `quad_corners` строит углы.
     let corner_bounds = [
         (bounds.min_u, bounds.min_v),
         (bounds.max_u, bounds.min_v),
@@ -569,8 +521,7 @@ fn the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into() {
             bounds,
             SILHOUETTE_EDGE,
         );
-        // The centre of the texel that corner rasterized into, in `wgpu`'s `[0, 1]` texture
-        // space: `(index + 0.5) / edge`.
+        // Центр текселя, в который растеризовался угол, в пространстве текстуры `wgpu` `[0, 1]`: `(index + 0.5) / edge`.
         let expected = [(x as f32 + 0.5) / edge, (y as f32 + 0.5) / edge];
         assert!(
             close(uv[0], expected[0]) && close(uv[1], expected[1]),
@@ -579,8 +530,7 @@ fn the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into() {
     }
 }
 
-/// The shipped `system.video.shadowquality` of 6 makes every silhouette 64x64 (`sub_43DE80`'s
-/// `1 << quality`), i.e. 16 KiB of texture per placed body.
+/// Поставочное `system.video.shadowquality` = 6 делает каждый силуэт 64×64 (`1 << quality` у `sub_43DE80`), то есть 16 КиБ текстуры на расставленное тело.
 #[test]
 fn the_silhouette_texture_is_the_shipped_64_by_64() {
     assert_eq!(SHADOW_QUALITY, 6);
@@ -588,7 +538,6 @@ fn the_silhouette_texture_is_the_shipped_64_by_64() {
     assert_eq!(silhouette_layer_bytes(), 64 * 64 * 4);
 }
 
-// Integration: throttling against a real (synthetic) `SkinPass`
 
 fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     pollster::block_on(async {
@@ -615,14 +564,7 @@ fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     })
 }
 
-/// Two vertices, one unbound in the CLIP's own skeleton (`"root"`, present in the `.SKIN`'s own
-/// bind records so `SkinMesh::build` accepts it, absent from [`moving_clip`]'s [`Skel`] so
-/// [`crate::model::skin_mesh::SkinMesh::bind_to`] resolves it to `None` and it deforms to its
-/// raw zero offset -- i.e. it never moves) and one bound to `"bone"` (which DOES move, per
-/// [`moving_clip`]). Two vertices moving relative to EACH OTHER, rather than one vertex moving
-/// rigidly, is what lets a translating clip actually change the measured silhouette size: a
-/// single rigid translation of a whole one-vertex mesh (`skin_pass.rs`'s own fixture) changes
-/// nothing about `silhouette_half_extents`, which is translation invariant by construction.
+/// Две вершины: одна не привязана в СОБСТВЕННОМ скелете клипа (`"root"` — есть в собственных записях привязки `.SKIN`, поэтому `SkinMesh::build` принимает её, но нет в [`Skel`] у [`moving_clip`], так что [`crate::model::skin_mesh::SkinMesh::bind_to`] даёт `None`, и она деформируется в сырое нулевое смещение — то есть не движется) и одна привязана к `"bone"` (которая ДВИЖЕТСЯ по [`moving_clip`]). Именно две вершины, движущиеся ДРУГ ОТНОСИТЕЛЬНО ДРУГА, дают измеряемому силуэту поменять размер от клипа: жёсткий сдвиг всей сетки из одной вершины (фикстура `skin_pass.rs`) ничего не меняет в `silhouette_half_extents` — он инвариантен к сдвигу по построению.
 fn two_vertex_one_moving_mesh() -> crate::model::skin_mesh::SkinMesh {
     let piece = SkinPiece {
         name: "test_material".to_owned(),
@@ -677,9 +619,7 @@ fn two_vertex_one_moving_mesh() -> crate::model::skin_mesh::SkinMesh {
     crate::model::skin_mesh::SkinMesh::build(&skin).expect("valid fixture mesh")
 }
 
-/// `"bone"` moves in a straight line from `(0,0,0)` at `t=0` to `(20,0,0)` at `t=10`, identity
-/// rotation throughout -- byte-for-byte `skin_pass.rs`'s own private fixture of the same name
-/// (duplicated here rather than shared, since that one is not part of this crate's public API).
+/// `"bone"` движется по прямой от `(0,0,0)` при `t=0` до `(20,0,0)` при `t=10`, поворот везде единичный — байт в байт приватная фикстура `skin_pass.rs` с тем же именем (дублирована, а не разделена: та не входит в публичный API крейта).
 fn moving_clip() -> Clip {
     let skel = Skel {
         version: 0x8001,
@@ -714,9 +654,7 @@ fn moving_clip() -> Clip {
     Clip::from_skel(skel)
 }
 
-/// The throttle contract (module doc's "Throttling" section): a rebuild happens immediately the
-/// first time, is skipped (frozen geometry) while the configured rate has not elapsed even
-/// though the underlying pose visibly moved, and happens again once it has.
+/// Контракт ограничения частоты (раздел «Throttling» дока модуля): первая перестройка происходит сразу, пока заданный интервал не истёк — пропускается (геометрия заморожена), даже если поза явно сдвинулась, а по истечении происходит снова.
 #[test]
 fn update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses() {
     let Some((device, queue)) = test_device() else {
@@ -785,8 +723,7 @@ fn update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses() {
     shadows.update(&queue, &skin_pass, 0.0);
     let at_zero = shadows.quad_half_extents(0);
 
-    // Not yet due (`0.05 - 0.0 < 0.1`): even though the pose has already moved (the skin pass
-    // was advanced too), the shadow's own geometry must stay exactly what it was at `t=0`.
+    // Ещё не пора (`0.05 - 0.0 < 0.1`): даже если поза уже сдвинулась (скин-проход тоже продвинут), собственная геометрия тени должна остаться ровно как при `t=0`.
     skin_pass.update(&queue, 0.05);
     shadows.update(&queue, &skin_pass, 0.05);
     let at_below_rate = shadows.quad_half_extents(0);
@@ -795,8 +732,7 @@ fn update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses() {
         "a recompute before the shadow rate elapses must keep the frozen geometry"
     );
 
-    // Past the rate (`0.2 - 0.0 >= 0.1`): the pose has visibly moved (`"bone"` is partway from
-    // (0,0,0) to (20,0,0)), so a due recompute must now measure a different silhouette.
+    // Интервал вышел (`0.2 - 0.0 >= 0.1`): поза явно сдвинулась (`"bone"` на полпути от (0,0,0) к (20,0,0)), поэтому пора заново измерить другой силуэт.
     skin_pass.update(&queue, 0.2);
     shadows.update(&queue, &skin_pass, 0.2);
     let at_due = shadows.quad_half_extents(0);
@@ -806,11 +742,7 @@ fn update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses() {
     );
 }
 
-/// The upload contract [`ShadowPass::update`]'s doc states: one single-LAYER `write_texture`
-/// per character actually rebuilt on that call, and none at all on a call the throttle skipped
-/// entirely. The whole-array upload this replaces would carry `character_count * 16 KiB` for
-/// every rebuild, however few characters came due -- countable here as ONE write of two layers'
-/// worth of bytes instead of two writes of one layer each.
+/// Контракт загрузки из дока [`ShadowPass::update`]: один однослойный `write_texture` на персонажа, ДЕЙСТВИТЕЛЬНО перестроенного в этом вызове, и ни одного — в вызове, целиком пропущенном ограничением частоты. Заменённая загрузка всего массива несла бы `character_count * 16 KiB` на каждую перестройку, как бы мало персонажей ни подошло — здесь это видно как ОДНА запись объёма двух слоёв вместо двух записей по слою.
 #[test]
 fn update_uploads_one_layer_per_rebuilt_character_and_nothing_otherwise() {
     let Some((device, queue)) = test_device() else {
@@ -887,7 +819,7 @@ fn update_uploads_one_layer_per_rebuilt_character_and_nothing_otherwise() {
         "both bodies were due, so both layers travel -- one write each"
     );
 
-    // Nothing is due here: a frame that rebuilds nobody must upload nobody's texels.
+    // Здесь никому не пора: кадр, не перестроивший никого, не должен загрузить ничьих текселей.
     skin_pass.update(&queue, 0.05);
     shadows.update(&queue, &skin_pass, 0.05);
     assert_eq!(
@@ -896,19 +828,13 @@ fn update_uploads_one_layer_per_rebuilt_character_and_nothing_otherwise() {
         "a throttled frame must not touch the silhouette array at all"
     );
 
-    // Due again, and both bodies DO rebuild (the throttle test above proves their measured
-    // extents change) -- but this fixture's single triangle is degenerate, so both rebuilds
-    // rasterize the same empty image they rasterized at `t=0` and there is nothing new to
-    // send. A rebuild is not an upload.
+    // Снова пора, и оба тела ПЕРЕСТРАИВАЮТСЯ (тест ограничения выше доказывает, что их измеренные размеры меняются), но единственный треугольник фикстуры вырожден, поэтому обе перестройки растеризуют то же пустое изображение, что при `t=0`, и слать нечего. Перестройка — не загрузка.
     skin_pass.update(&queue, 0.2);
     shadows.update(&queue, &skin_pass, 0.2);
     assert_eq!(shadows.silhouette_uploads(), (2, 2 * layer, 2));
 }
 
-/// The other half of [`ShadowPass::upload_layer`]'s contract, tested on the upload path itself
-/// rather than through a whole population: identical bytes are sent once, changed bytes are
-/// sent again, and the "has it changed" question is asked PER LAYER (a body must not be able to
-/// suppress its neighbour's upload by rasterizing the same silhouette).
+/// Другая половина контракта [`ShadowPass::upload_layer`], проверенная на самом пути загрузки, а не через всё население: одинаковые байты шлются один раз, изменённые — снова, а вопрос «изменилось ли» задаётся ПО СЛОЯМ (тело не должно подавлять загрузку соседа тем, что растеризовало такой же силуэт).
 #[test]
 fn an_unchanged_layer_is_not_sent_to_the_gpu_a_second_time() {
     let Some((device, queue)) = test_device() else {
@@ -966,8 +892,7 @@ fn an_unchanged_layer_is_not_sent_to_the_gpu_a_second_time() {
     );
 }
 
-/// Capture is off by default -- the CPU keeps ONE staging layer for the whole population, not
-/// one per body -- and turning it on retains exactly one image per character.
+/// Захват по умолчанию выключен — CPU держит ОДИН промежуточный слой на всё население, а не по слою на тело, — а включение оставляет ровно одно изображение на персонажа.
 #[test]
 fn silhouettes_are_not_retained_on_the_cpu_unless_capture_is_asked_for() {
     let Some((device, queue)) = test_device() else {
@@ -1016,9 +941,7 @@ fn silhouettes_are_not_retained_on_the_cpu_unless_capture_is_asked_for() {
     );
 }
 
-/// [`SHADOW_ALPHA`] must appear in the uploaded vertex color no matter which frame it came from
-/// -- checked at the level this module actually controls (the `ShadowVertex` this pass builds),
-/// not by re-reading the GPU buffer back.
+/// [`SHADOW_ALPHA`] должен присутствовать в цвете загруженной вершины независимо от кадра, из которого она пришла — проверяется на уровне, который этот модуль реально контролирует (`ShadowVertex`, строимая проходом), а не перечитыванием GPU-буфера.
 #[test]
 fn every_uploaded_vertex_carries_the_fixed_shadow_alpha() {
     let vertex = ShadowVertex {

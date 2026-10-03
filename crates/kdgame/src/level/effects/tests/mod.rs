@@ -1,7 +1,6 @@
 use super::*;
 
-/// Шипнутые строки `3DEffects.txt`, скопированные дословно (описания заменены заглушкой —
-/// колонка CP1251 портом не читается).
+/// Шипнутые строки `3DEffects.txt` дословно (описания заменены заглушкой — колонка CP1251 портом не читается).
 const TABLE: &str = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
 ground_flame\tdesc\t1\n\
 \t\t\tFireEffect\tfire\t\t0\tVelXY=0.05\tVelZ=0.2\tSizeBegin=0.04\tSizeRnd=0.03\tSizeRange=0.008\tLifeTime=3.8\tTurnsNum=-1\tReduceTime=4.0\n\
@@ -47,9 +46,7 @@ fn table() -> EffectTable {
     EffectTable::parse(TABLE)
 }
 
-/// P7: синтетика для порядка слоёв — `LineEffect` (реализованный полётный)
-/// и `LightningEffect` (id 37, ветка нуля), в обоих порядках, плюс голая молния.
-/// Строки-слии шипнутой `trace_lightning`/`trace_long_line_*` скопированы по составу.
+/// Синтетика для порядка слоёв: `LineEffect` (реализованный полётный) и `LightningEffect` (id 37, ветка нуля) в обоих порядках, плюс голая молния; строки по составу шипнутых `trace_lightning`/`trace_long_line_*`.
 const P7_ORDER_TABLE: &str = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
 trace_line_then_lightning\tdesc\t2\n\
 \t\t\tLineEffect\ttracer_red_line\t\t1\tLength=1.0\tWidthFirst=0.05\tWidthSecond=0.08\tVelFactor=50.0\n\
@@ -60,9 +57,7 @@ trace_lightning_then_line\tdesc\t2\n\
 trace_lightning\tdesc\t1\n\
 \t\t\tLightningEffect\ttracer_lightning\t\t0\tBranchNum=3\tSegmentLength=2.0\tWidth=0.3\tLifeTime=1.0\n";
 
-/// P7, контракт §6.1: реализованный трассер отвечает `now + dist/VelFactor`,
-/// и это АБСОЛЮТНОЕ время — приёмник (`sub_5BA230`, поле `+0x4C`) второй раз `now`
-/// не прибавляет.
+/// Контракт §6.1: реализованный трассер отвечает `now + dist/VelFactor` — АБСОЛЮТНОЕ время; приёмник (`sub_5BA230`, поле `+0x4C`) `now` второй раз не прибавляет.
 #[test]
 fn play_shot_returns_now_plus_flight_for_an_implemented_tracer() {
     let mut manager = EffectManager::new(1.0);
@@ -74,15 +69,13 @@ fn play_shot_returns_now_plus_flight_for_an_implemented_tracer() {
         (arrival - expected).abs() < 1e-4,
         "now + distance3d/VelFactor: ждали {expected}, получили {arrival}"
     );
-    // Трассер при этом и РИСУЕТСЯ: «что нарисовано» и «сколько летит» не расходятся.
+    // Трассер и РИСУЕТСЯ: «что нарисовано» и «сколько летит» не расходятся.
     assert_eq!(manager.live_systems(), vec!["trace_small_line_orange"]);
-    // И его концы читаются швом: from → to ровно те, что подали.
+    // Концы читаются швом: from → to ровно те, что поданы.
     assert_eq!(manager.debug_line_ends(), vec![(from, to)]);
 }
 
-/// W3.1: `TailEffect` (id 9) входит ТОЛЬКО в набор выстрельной перегрузки `sub_49F010`
-/// ([`OverloadIds::SHOT`]; в GROUND/TWO_POINT/LONG_LIVED/DESTRUCT его нет) и отвечает свой
-/// полёт `dist/VelFactor` из колонки 2 (case 9 фабрики: `sqrt(dist²)/v130 + eps`).
+/// `TailEffect` (id 9) входит ТОЛЬКО в набор выстрельной перегрузки `sub_49F010` ([`OverloadIds::SHOT`]; в GROUND/TWO_POINT/LONG_LIVED/DESTRUCT его нет) и отвечает полётом `dist/VelFactor` из колонки 2 (case 9 фабрики: `sqrt(dist²)/v130 + eps`).
 #[test]
 fn a_tail_tracer_spawns_only_through_the_shot_route_and_reports_its_flight() {
     let routes: [(&str, &[u32]); 4] = [
@@ -99,8 +92,7 @@ fn a_tail_tracer_spawns_only_through_the_shot_route_and_reports_its_flight() {
     let mut manager = EffectManager::new(1.0);
     let from = [0.0, 0.0, 1.0];
     let to = [30.0, 0.0, 1.0];
-    // Выстрел: слой порождён, прилёт = now + dist/30 (eps `dword_70D960` не переносится,
-    // как и у LineEffect).
+    // Прилёт = now + dist/30 (eps `dword_70D960` не переносится, как у LineEffect).
     let arrival = manager.play_shot(&table(), "trace_small_tail_gray", from, to, 2.0);
     assert!(
         (arrival - (2.0 + 30.0 / 30.0)).abs() < 1e-4,
@@ -123,7 +115,7 @@ fn a_tail_tracer_spawns_only_through_the_shot_route_and_reports_its_flight() {
         "после полёта и жизни затяжек эффект снят слотом 4"
     );
 
-    // «Посадка на землю» (GROUND) и двухточечный (TWO_POINT) маршруты id 9 не порождают:
+    // Маршруты «посадка на землю» (GROUND) и двухточечный (TWO_POINT) id 9 не порождают.
     let mut ground = EffectManager::new(1.0);
     assert!(ground
         .play_ground(&table(), "trace_small_tail_gray", from, to, 0.0, 0.0)
@@ -131,9 +123,7 @@ fn a_tail_tracer_spawns_only_through_the_shot_route_and_reports_its_flight() {
     assert!(ground.is_empty());
 }
 
-/// W3.2: `ShineSpotEffect` (id 7) входит ТОЛЬКО в выстрельную перегрузку `sub_49F010`
-/// ([`OverloadIds::SHOT`]) и отвечает полёт `dist/VelFactor` из колонки 1 (case 7
-/// фабрики: `sqrt(dist²)/дескриптор+32 + eps`).
+/// `ShineSpotEffect` (id 7) входит ТОЛЬКО в выстрельную перегрузку `sub_49F010` ([`OverloadIds::SHOT`]) и отвечает полётом `dist/VelFactor` из колонки 1 (case 7 фабрики: `sqrt(dist²)/дескриптор+32 + eps`).
 #[test]
 fn a_shine_spot_tracer_spawns_only_through_the_shot_route_and_reports_its_flight() {
     for (name, set) in [
@@ -149,14 +139,13 @@ fn a_shine_spot_tracer_spawns_only_through_the_shot_route_and_reports_its_flight
     let mut manager = EffectManager::new(1.0);
     let from = [0.0, 0.0, 1.0];
     let to = [80.0, 0.0, 1.0];
-    // Прилёт = now + dist/80 (eps `dword_70D960` не переносится, как и у case 1).
+    // Прилёт = now + dist/80 (eps `dword_70D960` не переносится, как у case 1).
     let arrival = manager.play_shot(&table(), "trace_large_line_fiery", from, to, 2.0);
     assert!(
         (arrival - (2.0 + 80.0 / 80.0)).abs() < 1e-4,
         "now + dist/VelFactor: {arrival}"
     );
-    // Оба слоя системы живы — по записи на слой (пятно + свет), как у оригинала:
-    // каждый слой = свой объект-эффект в живом списке (`sub_49BF30`).
+    // Оба слоя системы живы — по записи на слой (пятно + свет), как у оригинала: каждый слой — свой объект-эффект в живом списке (`sub_49BF30`).
     assert_eq!(
         manager.live_systems(),
         vec!["trace_large_line_fiery", "trace_large_line_fiery"]
@@ -183,10 +172,7 @@ fn a_shine_spot_tracer_spawns_only_through_the_shot_route_and_reports_its_flight
     assert!(ground.is_empty());
 }
 
-/// W3.3: `LineDLightEffect` (id 25) -- тоже выстрельный (SHOT), полёт `dist/VelFactor`
-/// из колонки 4 (case 0x19: `sqrt(dist²)/карта[25][2] + eps` — за колонками Radius/R/G/B),
-/// а материал слоя -- ЗАШИТАЯ строка `"dynlight"` слота 10 (`sub_4EB390`): пустая колонка
-/// материала 27 из 28 шипнутых строк не мешает свету рисоваться.
+/// `LineDLightEffect` (id 25) — выстрельный (SHOT), полёт `dist/VelFactor` из колонки 4 (case 0x19: `sqrt(dist²)/карта[25][2] + eps`, за колонками Radius/R/G/B); материал слоя — ЗАШИТАЯ строка `"dynlight"` слота 10 (`sub_4EB390`): пустая колонка материала у 27 из 28 шипнутых строк не мешает свету рисоваться.
 #[test]
 fn a_line_dlight_tracer_draws_through_the_hardcoded_dynlight_material() {
     for (name, set) in [
@@ -202,8 +188,7 @@ fn a_line_dlight_tracer_draws_through_the_hardcoded_dynlight_material() {
     let mut manager = EffectManager::new(1.0);
     let from = [0.0, 0.0, 1.0];
     let to = [80.0, 0.0, 1.0];
-    // Оба слоя системы с VelFactor=80: прилёт одинаковый; ПОСЛЕДНИЙ полётный слой
-    // (LineDLight) выигрывает перезапись ответа.
+    // Оба слоя с VelFactor=80: прилёт одинаков; ПОСЛЕДНИЙ полётный слой (LineDLight) выигрывает перезапись ответа.
     let arrival = manager.play_shot(&table(), "trace_large_line_fiery", from, to, 2.0);
     assert!(
         (arrival - 3.0).abs() < 1e-4,
@@ -224,16 +209,14 @@ fn a_line_dlight_tracer_draws_through_the_hardcoded_dynlight_material() {
         sprite.color,
         [200.0 / 255.0, 130.0 / 255.0, 130.0 / 255.0, 1.0]
     );
-    // Группы с ПУСТЫМ именем материала нет и быть не должно.
+    // Группы с ПУСТЫМ именем материала быть не должно.
     assert!(
         sprites.iter().all(|(material, _)| !material.is_empty()),
         "пустой материал не рисуется: {sprites:?}"
     );
 }
 
-/// W3.4: `RotateSpotEffect` (id 11) -- выстрельный И наземный (SHOT + GROUND с
-/// z+1.7), полёт `dist/VelFactor` из колонки 4 (case 0xB фабрики: за парой радиусов),
-/// рисуется материалом слоя кольцами билбордов.
+/// `RotateSpotEffect` (id 11) — выстрельный И наземный (SHOT + GROUND с z+1.7), полёт `dist/VelFactor` из колонки 4 (case 0xB фабрики: за парой радиусов), рисуется материалом слоя кольцами билбордов.
 #[test]
 fn a_rotate_spot_tracer_answers_its_flight_and_draws_both_routes() {
     assert!(OverloadIds::SHOT.contains(&11), "id 11 входит в SHOT");
@@ -242,7 +225,7 @@ fn a_rotate_spot_tracer_answers_its_flight_and_draws_both_routes() {
     let mut manager = EffectManager::new(1.0);
     let from = [0.0, 0.0, 1.0];
     let to = [80.0, 0.0, 1.0];
-    // Прилёт = now + dist/40 (eps `dword_70D960` не переносится, как и у case 1).
+    // Прилёт = now + dist/40 (eps `dword_70D960` не переносится, как у case 1).
     let arrival = manager.play_shot(&table(), "trace_shot_white", from, to, 2.0);
     assert!(
         (arrival - (2.0 + 80.0 / 40.0)).abs() < 1e-4,
@@ -266,7 +249,7 @@ fn a_rotate_spot_tracer_answers_its_flight_and_draws_both_routes() {
         "последняя точка прилетела -- эффект снят"
     );
 
-    // GROUND-маршрут тоже порождает пятно (посадка с z+1.7 -- spawn_with_key).
+    // GROUND-маршрут тоже порождает пятно (посадка с z+1.7 — spawn_with_key).
     let mut ground = EffectManager::new(1.0);
     assert!(ground
         .play_ground(&table(), "trace_shot_white", from, to, 0.0, 0.0)
@@ -274,9 +257,7 @@ fn a_rotate_spot_tracer_answers_its_flight_and_draws_both_routes() {
     assert!(!ground.is_empty());
 }
 
-/// W3.8: `SpangleEffect` (id 8) -- только выстрельный (SHOT), полёт `dist/VelFactor`
-/// из колонки 1 (case 8 фабрики: `sqrt(dist²)/пак[32] + eps`), искры рисуются
-/// материалом слоя.
+/// `SpangleEffect` (id 8) — только выстрельный (SHOT), полёт `dist/VelFactor` из колонки 1 (case 8 фабрики: `sqrt(dist²)/пак[32] + eps`), искры рисуются материалом слоя.
 #[test]
 fn a_spangle_tracer_answers_its_flight_and_sparks_fly() {
     for (name, set) in [
@@ -311,8 +292,7 @@ fn a_spangle_tracer_answers_its_flight_and_sparks_fly() {
     assert!(manager.is_empty());
 }
 
-/// W3.10: `LensFlareEffect` (id 17) -- только выстрельный (SHOT), полёт
-/// `dist/VelFactor` из колонки 2 (за Size/Distance), блик рисуется материалом слоя.
+/// `LensFlareEffect` (id 17) — только выстрельный (SHOT), полёт `dist/VelFactor` из колонки 2 (за Size/Distance), блик рисуется материалом слоя.
 #[test]
 fn a_lens_flare_tracer_answers_its_flight_and_flares() {
     assert!(OverloadIds::SHOT.contains(&17), "id 17 входит в SHOT");
@@ -346,10 +326,7 @@ fn a_lens_flare_tracer_answers_its_flight_and_flares() {
     assert!(manager.is_empty(), "прилёт -- эффект снят");
 }
 
-/// W3.7: `TailCircleEffect` (id 28) -- ЕДИНСТВЕННЫЙ класс всех четырёх наборов
-/// (SHOT+GROUND+TWO_POINT+DESTRUCT); полёт `dist/VelFactor` из колонки 2. Двухточечный
-/// маршрут оригинала (`sub_49BF30` case 0x1C) порождает ДВА метровых объекта
-/// туда-обратно -- у порта вызова нет (набор TWO_POINT записан для полноты).
+/// `TailCircleEffect` (id 28) — ЕДИНСТВЕННЫЙ класс всех четырёх наборов (SHOT+GROUND+TWO_POINT+DESTRUCT); полёт `dist/VelFactor` из колонки 2. Двухточечный маршрут оригинала (`sub_49BF30` case 0x1C) порождает ДВА метровых объекта туда-обратно — у порта вызова нет (набор TWO_POINT записан для полноты).
 #[test]
 fn a_tail_circle_tracer_answers_its_flight_on_every_route() {
     for (name, set) in [
@@ -380,8 +357,7 @@ fn a_tail_circle_tracer_answers_its_flight_on_every_route() {
     );
 }
 
-/// W3.6: `TailParabolaEffect` (id 10) -- выстрельный (SHOT), полёт `dist/VelFactor`
-/// из колонки 2; затяжки дымят по баллистической дуге.
+/// `TailParabolaEffect` (id 10) — выстрельный (SHOT), полёт `dist/VelFactor` из колонки 2; затяжки дымят по баллистической дуге.
 #[test]
 fn a_tail_parabola_tracer_answers_its_flight() {
     assert!(OverloadIds::SHOT.contains(&10), "id 10 входит в SHOT");
@@ -413,9 +389,7 @@ fn a_tail_parabola_tracer_answers_its_flight() {
     );
 }
 
-/// W3.5/W3.6: модельные трассеры (id 38/39) -- выстрельные (SHOT), полёт
-/// `dist/VelFactor` из колонки 0 за парой skel/skin. Меш -- [ВЫВ] (не в спрайтовом
-/// проходе), полёт/конец наблюдаемы менеджером.
+/// Модельные трассеры (id 38/39) — выстрельные (SHOT), полёт `dist/VelFactor` из колонки 0 за парой skel/skin; меш — [ВЫВ] (не в спрайтовом проходе), полёт/конец наблюдаемы менеджером.
 #[test]
 fn a_model_tracer_answers_its_flight_and_finishes() {
     assert!(OverloadIds::SHOT.contains(&38) && OverloadIds::SHOT.contains(&39));
@@ -450,9 +424,7 @@ fn a_model_tracer_answers_its_flight_and_finishes() {
     assert!(manager.is_empty(), "прилёт -- эффект снят слотом 4");
 }
 
-/// W3.11: `LineBallEffect` (id 27) -- выстрельный слой «шаров электрической
-/// линии»: прилёт `now + dist/VelFactor` из колонки 3 (за Length/Width/PartLifeTime),
-/// шары рефорнятся в сегменте за головой и снимаются прилётом.
+/// `LineBallEffect` (id 27) — выстрельный слой «шаров электрической линии»: прилёт `now + dist/VelFactor` из колонки 3 (за Length/Width/PartLifeTime), шары рефорнятся в сегменте за головой и снимаются прилётом.
 #[test]
 fn a_line_ball_tracer_answers_its_flight_and_arrives() {
     assert!(OverloadIds::SHOT.contains(&27), "id 27 входит в SHOT");
@@ -477,15 +449,13 @@ fn a_line_ball_tracer_answers_its_flight_and_arrives() {
     assert!(manager.is_empty(), "прилёт -- эффект снят");
 }
 
-/// P7, контракт §6.1: переменная ответа ПЕРЕЗАПИСЫВАЕТСЯ при проходе слоёв —
-/// последний полётный слой выигрывает, это НЕ максимум; id 36/37 перезаписывают нулём;
-/// нет системы — ноль.
+/// Контракт §6.1: переменная ответа ПЕРЕЗАПИСЫВАЕТСЯ при проходе слоёв — последний полётный слой выигрывает, это НЕ максимум; id 36/37 перезаписывают нулём; нет системы — ноль.
 #[test]
 fn play_shot_overwrites_the_answer_per_layer_and_answers_zero_without_a_system() {
     let mut manager = EffectManager::new(1.0);
     let from = [1.0, 1.0, 1.0];
     let to = [11.0, 1.0, 1.0]; // 10 юнитов, у Line VelFactor=50 → полёт 0.2 c
-                               // Молния ПОСЛЕДНЯЯ: её ноль перезаписывает полёт линии — никакой «максимум».
+                               // Молния ПОСЛЕДНЯЯ: её ноль перезаписывает полёт линии — никакого «максимума».
     assert_eq!(
         manager.play_shot(
             &EffectTable::parse(P7_ORDER_TABLE),
@@ -518,8 +488,7 @@ fn play_shot_overwrites_the_answer_per_layer_and_answers_zero_without_a_system()
     assert_eq!(manager.play_shot(&table, "-", from, to, 7.0), 0.0);
 }
 
-/// Пресеты — это НЕ имена классов: 13 из 44 одноимённого класса не имеют, а неизвестное имя
-/// даёт `0`. Три опорные точки таблицы `sub_4CA8F0` плюс граница.
+/// Пресеты — НЕ имена классов: у 13 из 44 одноимённого класса нет, неизвестное имя даёт `0`. Три опорные точки таблицы `sub_4CA8F0` плюс граница.
 #[test]
 fn preset_names_map_to_the_originals_own_numbering() {
     assert_eq!(preset_id("LineEffect"), 1);
@@ -540,8 +509,7 @@ fn preset_names_map_to_the_originals_own_numbering() {
     assert_eq!(preset_id(""), 0);
 }
 
-/// `sub_5BA3B0`: пустое имя и **прочерк** одинаково значат «не играть». Прочерк — штатное
-/// значение колонок эффектов, и без этой проверки он стал бы искомым ключом.
+/// `sub_5BA3B0`: пустое имя и ПРОЧЕРК одинаково значат «не играть»; прочерк — штатное значение колонок эффектов, без проверки он стал бы искомым ключом.
 #[test]
 fn a_dash_is_as_silent_as_an_empty_column() {
     assert!(!playable(""));
@@ -549,7 +517,7 @@ fn a_dash_is_as_silent_as_an_empty_column() {
     assert!(playable("hit_small_sparks"));
 }
 
-/// Ненайденный ключ — тихий выход, ровно как у `spc_camera` в шипнутых данных.
+/// Ненайденный ключ — тихий выход, как `spc_camera` в шипнутых данных.
 #[test]
 fn an_unknown_system_plays_nothing_and_says_nothing() {
     let mut manager = EffectManager::new(1.0);
@@ -557,7 +525,7 @@ fn an_unknown_system_plays_nothing_and_says_nothing() {
         .play(&table(), "spc_camera", [0.0; 3], [1.0; 3], 0.0)
         .is_none());
     assert!(manager.is_empty());
-    // ...и то же самое для прочерка и пустого имени.
+    // ...то же для прочерка и пустого имени.
     assert!(manager
         .play(&table(), "-", [0.0; 3], [1.0; 3], 0.0)
         .is_none());
@@ -566,9 +534,7 @@ fn an_unknown_system_plays_nothing_and_says_nothing() {
         .is_none());
 }
 
-/// **§1**: система, чьи id не входят в набор вызванной перегрузки, молчит. Ровно
-/// `hit_small_sparks` из пути ПОПАДАНИЯ ([`PlayRoute::Shot`]): `DirectSparkles` (20) и
-/// `MarkEffect` (31) в наборе `sub_49F010` отсутствуют, хотя оба класса портом реализованы.
+/// §1: система, чьи id не входят в набор вызванной перегрузки, молчит. Ровно `hit_small_sparks` из пути ПОПАДАНИЯ ([`PlayRoute::Shot`]): `DirectSparkles` (20) и `MarkEffect` (31) в наборе `sub_49F010` отсутствуют, хотя оба класса реализованы.
 #[test]
 fn a_system_whose_ids_are_outside_the_shot_overload_spawns_nothing() {
     let mut manager = EffectManager::new(1.0);
@@ -577,7 +543,7 @@ fn a_system_whose_ids_are_outside_the_shot_overload_spawns_nothing() {
         .play(&table(), "hit_small_sparks", [0.0; 3], [1.0; 3], 0.0)
         .is_none());
     assert!(manager.is_empty());
-    // ...а через TwoPoint (`sub_49BF30`, набор содержит 20 и 31) -- порождаются.
+    // ...а через TwoPoint (`sub_49BF30`, набор содержит 20 и 31) порождаются.
     let key = EffectHandle(manager.next_key);
     assert!(manager.spawn_with_key(
         PlayRoute::TwoPoint,
@@ -591,9 +557,7 @@ fn a_system_whose_ids_are_outside_the_shot_overload_spawns_nothing() {
     assert_eq!(manager.len(), 2, "DirectSparkles + MarkEffect");
 }
 
-/// **§1, второе правило**: `FlashEffect` (29) НЕ порождается из выстрельного пути
-/// (`sub_49F010`), но порождается из «посадки на землю» (`sub_49CE60`) -- взрыв виден,
-/// попадание вспышки не даёт.
+/// §1, второе правило: `FlashEffect` (29) НЕ порождается из выстрельного пути (`sub_49F010`), но порождается из «посадки на землю» (`sub_49CE60`): взрыв виден, попадание вспышки не даёт.
 #[test]
 fn a_flash_effect_is_silent_from_the_shot_route_and_alive_from_the_ground_route() {
     let flash = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
@@ -624,24 +588,20 @@ flash_system\tdesc\t1\n\
     assert_eq!(ground.len(), 1);
 }
 
-/// `sub_49E780` -- свежее мясо: без набора id, но первый слой обязан быть id 43. Теперь
-/// класс `MeatEffect` реализован, и кровь РИСУЕТСЯ (шаг D3 закрыт).
+/// `sub_49E780` — свежее мясо: без набора id, но первый слой обязан быть id 43. Класс `MeatEffect` реализован, кровь РИСУЕТСЯ.
 #[test]
 fn fresh_meat_plays_through_its_own_route_and_draws_meat_drops() {
     let table = table();
     let mut manager = EffectManager::new(1.0);
-    // Через LongLived-перегрузку (`play_at`) -- 43 не в наборе `sub_49EA10`: молчит.
+    // Через LongLived-перегрузку (`play_at`): 43 не в наборе `sub_49EA10` — молчит.
     manager.play_at(&table, FRESH_MEAT, [0.0; 3], 0.0);
     assert!(manager.is_empty());
-    // Свой маршрут `sub_49E780` -- порождает, и капли с гравитацией уходят вниз. Вызов
-    // двухточечный: from = точка попадания, to = позиция жертвы (z = земля + 1.0, строят
-    // его вызывающие `sub_584C60`/`sub_547130`).
+    // Свой маршрут `sub_49E780` порождает, капли с гравитацией уходят вниз. Вызов двухточечный: from = точка попадания, to = позиция жертвы (z = земля + 1.0, строят вызывающие `sub_584C60`/`sub_547130`).
     assert!(manager
         .play_fresh_meat(&table, [1.0, 2.0, 3.0], [2.0, 2.5, 4.0], 0.0)
         .is_some());
     assert_eq!(manager.live_systems(), vec![FRESH_MEAT]);
-    // Капли рождаются в тике (слот 1, «одноразовый start» §5 п.1): первый тик фиксирует
-    // старт, дальше частота 5/с даёт капли.
+    // Капли рождаются в тике (слот 1, «одноразовый start» §5 п.1): первый тик фиксирует старт, дальше частота 5/с даёт капли.
     manager.tick(0.0);
     manager.tick(0.3);
     let sprites = manager.sprites_by_material(0.3);
@@ -654,18 +614,12 @@ fn fresh_meat_plays_through_its_own_route_and_draws_meat_drops() {
     assert!(manager.is_empty(), "MeatEffect заканчивается сам");
 }
 
-/// Симптом владельца «фонтанов крови нет вовсе»: эффект патрона при попадании в ЖИВОЕ
-/// тело идёт ДВУХТОЧЕЧНЫМ маршрутом `sub_49BF30` ([`PlayRoute::TwoPoint`]), и его набор —
-/// единственный, где живут фонтаны крови (26). Прежний вызов через [`PlayRoute::Shot`]
-/// (`sub_49F010`) 26 не содержит — система `hit_small_blood` молчала целиком. Через
-/// «посадку на землю» ([`PlayRoute::Ground`], набор `sub_49CE60`) фонтан `hit_large_blood`
-/// тоже порождается — это хвост `sub_49E780`.
+/// «Фонтанов крови нет вовсе»: эффект патрона при попадании в ЖИВОЕ тело идёт ДВУХТОЧЕЧНЫМ маршрутом `sub_49BF30` ([`PlayRoute::TwoPoint`]), набор которого — единственный с фонтанами крови (26). Прежний вызов через [`PlayRoute::Shot`] (`sub_49F010`) 26 не содержит — `hit_small_blood` молчала целиком. Через «посадку на землю» ([`PlayRoute::Ground`], набор `sub_49CE60`) фонтан `hit_large_blood` тоже порождается — хвост `sub_49E780`.
 #[test]
 fn a_blood_fountain_spawns_through_the_two_point_route() {
     let table = table();
     let mut manager = EffectManager::new(1.0);
-    // `hit_small_blood` — колонка `hit_effect` кровавого патрона: слой ShootSmokeEffect
-    // (26) в наборе `sub_49BF30` есть, фонтан порождается.
+    // `hit_small_blood` — колонка `hit_effect` кровавого патрона: слой ShootSmokeEffect (26) в наборе `sub_49BF30` есть, фонтан порождается.
     assert!(manager
         .play_two_point(
             &table,
@@ -683,7 +637,7 @@ fn a_blood_fountain_spawns_through_the_two_point_route() {
             .any(|(material, group)| material == "hit_blood2" && !group.is_empty()),
         "фонтан крови рисуется: {sprites:?}"
     );
-    // Хвост `sub_49E780`: `hit_large_blood` через «посадку на землю» — тоже жив.
+    // Хвост `sub_49E780`: `hit_large_blood` через «посадку на землю» тоже жив.
     let mut tail = EffectManager::new(1.0);
     assert!(tail
         .play_ground(
@@ -698,15 +652,13 @@ fn a_blood_fountain_spawns_through_the_two_point_route() {
     assert_eq!(tail.live_systems(), vec![HIT_LARGE_BLOOD]);
 }
 
-/// «Красные пятна каждый раз ОДИНАКОВЫЕ»: каждый спавн много-кадровой декали берёт
-/// СВОЙ кадр списка (`sub_546CC0`), тогда как прежний порт брал всегда первый.
+/// «Красные пятна каждый раз ОДИНАКОВЫЕ»: каждый спавн много-кадровой декали берёт СВОЙ кадр списка (`sub_546CC0`), а не всегда первый.
 #[test]
 fn multi_frame_decals_roll_their_frame_per_spawn() {
     let table = table();
     let mut manager = EffectManager::new(1.0);
     let mut materials = std::collections::BTreeSet::new();
-    // 30 спавнов (а не 12): бросок случайный, и хвост «какое-то значение так и не
-    // выпало» должен быть пренебрежимо редким — 3*(2/3)^30 ~ 7e-6.
+    // 30 спавнов (а не 12): бросок случайный, хвост «значение так и не выпало» пренебрежимо редок — 3*(2/3)^30 ~ 7e-6.
     for _ in 0..30 {
         let handle = manager
             .play_ground(
@@ -734,9 +686,7 @@ fn multi_frame_decals_roll_their_frame_per_spawn() {
     );
 }
 
-/// Многослойная система порождает СВОИ реализованные слои и пропускает остальные — здесь
-/// `hit_huge_g_explosion_fire` даёт дым, искры, след и огонь (все четыре класса KDR-48
-/// реализованы и входят в Ground-набор).
+/// Многослойная система порождает СВОИ реализованные слои и пропускает остальные: `hit_huge_g_explosion_fire` даёт дым, искры, след и огонь (все четыре боевых класса реализованы и входят в Ground-набор).
 #[test]
 fn a_multi_layer_system_spawns_exactly_the_layers_the_port_draws() {
     let table = table();
@@ -776,8 +726,7 @@ fn a_multi_layer_system_spawns_exactly_the_layers_the_port_draws() {
     assert!(manager.is_empty());
 }
 
-/// **Взрыв садится на землю.** Класть его в исходную точку удара — расхождение с оригиналом
-/// (`sub_546EA0`: высота земли ЗАМЕЩАЕТ z).
+/// Взрыв садится на землю: класть его в исходную точку удара — расхождение с оригиналом (`sub_546EA0`: высота земли ЗАМЕЩАЕТ z).
 #[test]
 fn a_ground_played_effect_sits_on_the_ground_not_at_the_impact_point() {
     let table = table();
@@ -795,8 +744,7 @@ fn a_ground_played_effect_sits_on_the_ground_not_at_the_impact_point() {
     for (material, group) in &sprites {
         for sprite in group {
             assert!((sprite.position[0] - 10.0).abs() < 1e-3);
-            // Декаль кейса 31 живёт на посадочной z + 0.1 ([ДИЗ] `0x49DC63`
-            // + `0x682D40`), остальные кейсы — на посадочной z.
+            // Декаль кейса 31 живёт на посадочной z + 0.1 ([ДИЗ] `0x49DC63` + `0x682D40`), остальные кейсы — на посадочной z.
             let expected_z = if material == "blackmark" { 4.1 } else { 4.0 };
             assert!(
                 (sprite.position[2] - expected_z).abs() < 1e-3,
@@ -807,9 +755,7 @@ fn a_ground_played_effect_sits_on_the_ground_not_at_the_impact_point() {
     }
 }
 
-/// Полный аргумент `to` наземной перегрузки — направление
-/// для кейса 20 ([ДИЗ] `0x49D533`: `normalize(to − from)`); шов `play_ground(to)` его
-/// принимает, кейс 31 получает свой +0.1 над посадочной z, кейс 20 — посадочную z.
+/// Полный аргумент `to` наземной перегрузки — направление для кейса 20 ([ДИЗ] `0x49D533`: `normalize(to − from)`); шов `play_ground(to)` его принимает, кейс 31 получает свой +0.1 над посадочной z, кейс 20 — посадочную z.
 #[test]
 fn ground_route_takes_a_direction_and_applies_the_mark_lift() {
     let table = table();
@@ -829,8 +775,7 @@ fn ground_route_takes_a_direction_and_applies_the_mark_lift() {
     );
     let sprites = manager.sprites_by_material(0.0);
     assert_eq!(sprites.len(), 2, "искры и декаль — разные материалы");
-    // Кейс 20: спавн в посадочной точке БЕЗ сдвига (сдвиги кейсов 2/12/11/27/33/31
-    // его не касаются).
+    // Кейс 20: спавн в посадочной точке БЕЗ сдвига (сдвиги кейсов 2/12/11/27/33/31 его не касаются).
     let spark_z = sprites[0]
         .1
         .iter()
@@ -852,13 +797,10 @@ fn ground_route_takes_a_direction_and_applies_the_mark_lift() {
     );
 }
 
-/// Маршрут разрушения — набор `sub_4A0790` (`+30`/`+41`), точка — центр
-/// AABB БЕЗ приземления и БЕЗ z-сдвигов кейсов 2/12. `ModelDestructEffect` (41) в
-/// наборе есть, но класс портом не рисуется — слой молча не порождается.
+/// Маршрут разрушения — набор `sub_4A0790` (`+30`/`+41`), точка — центр AABB БЕЗ приземления и БЕЗ z-сдвигов кейсов 2/12. `ModelDestructEffect` (41) в наборе есть, но класс не рисуется — слой молча не порождается.
 #[test]
 fn a_destruct_play_sits_at_the_given_point_and_spawns_the_implemented_layers() {
-    // Строки model_destruct -- ДОСЛОВНО из шипнутого `3DEffects.txt` (включая
-    // `Accel=--0.1`): параметры позиционные, усечённый ряд систему не соберёт.
+    // Строки model_destruct — ДОСЛОВНО из шипнутого `3DEffects.txt` (включая `Accel=--0.1`): параметры позиционные, усечённый ряд систему не соберёт.
     let destruct = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
 model_destruct\tразрушение объектов через модели\t9\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\n\
 \t\t\tModelDestructEffect\t\t\t\tMinVelFactor=0.5\tMaxVelFactor=1\tExplVelFactor=1.0\tAccel=0, 0, -3\tMaxAngleVel=1.0\tDensity=50.0\tScaleFactor=6\tLifeTime=10\t\t\t\n\
@@ -868,7 +810,7 @@ model_destruct\tразрушение объектов через модели\t9
 \t\t\tGrenadeEffect\tsmoke\tcrush/wood_crash_01\t0\tVel=0.1, 0.1, 0.6\tAccel=-0.2, -0.2, -0.2\tSizeBegin=0.2\tSizeRnd=0.1\tSizeRange=0.5\tLifeTime=0.9\t\t\t\t\t\n";
     let table = EffectTable::parse(destruct);
     let mut manager = EffectManager::new(1.0);
-    // Центр AABB: z = 7 -- никакой посадки на землю и никаких +0.2/+0.8.
+    // Центр AABB: z = 7 — никакой посадки на землю и никаких +0.2/+0.8.
     assert!(manager
         .play_destruct(&table, "model_destruct", [3.0, 4.0, 7.0], 0.0)
         .is_some());
@@ -878,8 +820,7 @@ model_destruct\tразрушение объектов через модели\t9
         "SparkleEffect + ExplosionSmokeEffect + DirectSparkles + GrenadeEffect; \
              ModelDestructEffect (41) не рисуется -- «нет класса, нет слоя»"
     );
-    // До первого тика все спрайты сидят в точке вызова: z = 7 — ни приземления,
-    // ни сдвигов кейсов 2/12 «посадки на землю».
+    // До первого тика все спрайты сидят в точке вызова: z = 7 — ни приземления, ни сдвигов кейсов 2/12.
     for (_, group) in manager.sprites_by_material(0.0) {
         for sprite in group {
             assert!(
@@ -889,9 +830,7 @@ model_destruct\tразрушение объектов через модели\t9
             );
         }
     }
-    // GlassDestruct (30) в наборе есть, но класс портом не рисуется: единственный слой
-    // wood_destruct молча не порождается — стекло в волне 1 немо и видно только
-    // исчезновением меша и звуком (GameScene::destroy_object).
+    // GlassDestruct (30) в наборе есть, но класс не рисуется: единственный слой wood_destruct молча не порождается — стекло немо и видно только исчезновением меша и звуком (GameScene::destroy_object).
     let glass = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
 wood_destruct\tdesc\t1\n\
 \t\t\tGlassDestruct\t\tcrush/glass_crash_04\t0\tMinVelFactor=0.1\tMaxVelFactor=2\n";
@@ -902,10 +841,7 @@ wood_destruct\tdesc\t1\n\
     assert!(manager.is_empty());
 }
 
-/// `TurnsNum=0` + `ReduceTime`: эффект гаснет за `ReduceTime` секунд и только ТОГДА объявляет
-/// себя законченным (слот 4), а тик (слот 1) всё это время продолжает работать. Разовые
-/// классы KDR-48 живут по СВОЕЙ `LifeTime`: искры (`LifeTime=0.2`) умирают первыми, декаль
-/// (`LifeTime=200`) переживает всех.
+/// `TurnsNum=0` + `ReduceTime`: эффект гаснет за `ReduceTime` секунд и только ТОГДА объявляет себя законченным (слот 4), а тик (слот 1) всё это время работает. Разовые боевые классы живут по СВОЕЙ `LifeTime`: искры (`LifeTime=0.2`) умирают первыми, декаль (`LifeTime=200`) переживает всех.
 #[test]
 fn an_event_effect_fades_over_reduce_time_and_then_reports_finished() {
     let table = table();
@@ -919,7 +855,7 @@ fn an_event_effect_fades_over_reduce_time_and_then_reports_finished() {
         0.0,
     );
     assert_eq!(manager.len(), 4);
-    // Искры: LifeTime=0.2 -- мертвы к 0.3; дым: ReduceTime=2.0; огонь: 3.0; след: 200.
+    // Искры: LifeTime=0.2 — мертвы к 0.3; дым: ReduceTime=2.0; огонь: 3.0; след: 200.
     manager.tick(0.0);
     assert_eq!(manager.len(), 4, "гашение взводится, но не убивает сразу");
     manager.tick(0.3);
@@ -947,8 +883,7 @@ fn total_alpha(manager: &EffectManager, now: f32) -> f32 {
         .sum()
 }
 
-/// `TurnsNum=-1` не гаснет НИКОГДА сам: кадровый тик его не убивает, походовый счётчик до нуля
-/// не доходит. Гасит только `stop`, и это единственный способ.
+/// `TurnsNum=-1` не гаснет НИКОГДА сам: кадровый тик не убивает, походовый счётчик до нуля не доходит. Гасит только `stop` — единственный способ.
 #[test]
 fn a_turns_minus_one_effect_outlives_every_frame_and_every_turn() {
     let table = table();
@@ -982,7 +917,7 @@ fn ground_fire_burns_for_exactly_three_turns() {
     assert!(lit > 0, "плоская сетка радиуса 2 обязана дать клинья");
     assert_eq!(manager.ground_fire_count(), lit);
     assert_eq!(manager.len(), lit, "по одному эффекту ground_flame на клин");
-    // Кадровые тики его не трогают — жизнь считается в ХОДАХ.
+    // Кадровые тики не трогают: жизнь считается в ХОДАХ.
     for step in 0..100 {
         manager.tick(step as f32 * 0.1);
     }
@@ -999,9 +934,7 @@ fn ground_fire_burns_for_exactly_three_turns() {
     );
 }
 
-/// Огонь — ДИСК клиньев, а не один очаг. Радиус 3 плоской сетки даёт ровно
-/// `budget = (int)(3·0.8 + 1) = 3` клиньев, у каждого ровно три клетки, и все выбранные
-/// клетки лежат внутри радиуса от семени (евклидов предикат `sub_55AB90`).
+/// Огонь — ДИСК клиньев, а не один очаг: радиус 3 плоской сетки даёт `budget = (int)(3·0.8 + 1) = 3` клиньев, у каждого три клетки, и все выбранные клетки внутри радиуса от семени (евклидов предикат `sub_55AB90`).
 #[test]
 fn a_fiery_blast_lights_a_disc_of_wedges_not_one_hearth() {
     let table = table();
@@ -1048,8 +981,7 @@ fn a_fiery_blast_lights_a_disc_of_wedges_not_one_hearth() {
     );
 }
 
-/// Смерть сайта чистит пер-клеточное поле ВСЕХ ТРЁХ клеток (`sub_526480`
-/// обнуляет `cell+0x2C` по RiskSiteImp+0x10/0x14/0x18), эффект снимается мгновенно.
+/// Смерть сайта чистит пер-клеточное поле ВСЕХ ТРЁХ клеток (`sub_526480` обнуляет `cell+0x2C` по RiskSiteImp+0x10/0x14/0x18), эффект снимается мгновенно.
 #[test]
 fn a_dead_site_clears_the_fire_field_of_all_its_three_cells() {
     let table = table();
@@ -1086,14 +1018,10 @@ fn a_dead_site_clears_the_fire_field_of_all_its_three_cells() {
     );
 }
 
-/// Высотные гейты предиката диска — [ДИЗ] `0x55C08B`: клетка выше семени на
-/// 3.0 и больше не принимается, подъём за один шаг от 1.5 не принимается. Вниз огонь
-/// стелется без ограничения. (Гейт ребра < 80 — это [`hex::edge_passable`], свой тест у
-/// `logic_hex.rs`.)
+/// Высотные гейты предиката диска — [ДИЗ] `0x55C08B`: клетка выше семени на 3.0 и больше не принимается, подъём за один шаг от 1.5 не принимается; вниз огонь стелется без ограничения. (Гейт ребра < 80 — [`hex::edge_passable`], свой тест в `logic_hex.rs`.)
 #[test]
 fn the_disc_predicate_carries_both_height_gates() {
-    // Гейт «подъём за шаг» в изоляции: единственная неровность — (5,4) в 1.6 над всеми
-    // соседями; любой подход даёт шаг 1.6 >= 1.5, «лесенки» из ступеней по < 1.5 нет.
+    // Гейт «подъём за шаг» в изоляции: единственная неровность — (5,4) в 1.6 над всеми соседями; любой подход даёт шаг 1.6 >= 1.5, «лесенки» ступенями по < 1.5 нет.
     let mut grid = flat_grid(12, 12);
     let step_rise = grid.index(5, 4).expect("клетка");
     let seed = grid.index(4, 4).expect("клетка");
@@ -1135,8 +1063,7 @@ fn the_disc_predicate_carries_both_height_gates() {
         disc.contains_key(&below_seed),
         "вниз огонь стелется без ограничения"
     );
-    // Евклидов гейт: плоская сетка, радиус 2.0 — клетка ровно НА радиусе
-    // (dx = 2.0, dx² = 4.0 не < 4.0) отброшена.
+    // Евклидов гейт: плоская сетка, радиус 2.0 — клетка ровно НА радиусе (dx = 2.0, dx² = 4.0 не < 4.0) отброшена.
     let grid = flat_grid(12, 12);
     let seed = grid.index(4, 4).expect("клетка");
     let on_radius = grid.index(6, 4).expect("клетка");
@@ -1149,8 +1076,7 @@ fn the_disc_predicate_carries_both_height_gates() {
     assert!(disc.contains_key(&inside));
 }
 
-/// Бюджет выборки — [ДИЗ] `sub_529180`: `(int)(radius*0.8 + 1.0)` клиньев,
-/// попыток `(int)(1.5 × число клиньев)`, повторов в выдаче нет.
+/// Бюджет выборки — [ДИЗ] `sub_529180`: `(int)(radius*0.8 + 1.0)` клиньев, попыток `(int)(1.5 × число клиньев)`, повторов в выдаче нет.
 #[test]
 fn the_sample_budget_is_int_of_radius_times_point_eight_plus_one() {
     let mut rng = Lehmer::new(5);
@@ -1171,8 +1097,7 @@ fn the_sample_budget_is_int_of_radius_times_point_eight_plus_one() {
     assert_eq!(chosen.len(), 2, "два клина в пуле — больше двух не выбрать");
 }
 
-/// Точка эффекта клина — центроид тройки с множителем 0.33333334
-/// (`sub_52D1A0`), z — высота земли под центроидом.
+/// Точка эффекта клина — центроид тройки с множителем 0.33333334 (`sub_52D1A0`), z — высота земли под центроидом.
 #[test]
 fn the_wedge_effect_sits_at_the_triplet_centroid() {
     let grid = flat_grid(16, 16);
@@ -1193,15 +1118,12 @@ fn the_wedge_effect_sits_at_the_triplet_centroid() {
     assert_eq!(z, 0.0);
 }
 
-/// Живой список НЕ вытесняет — 60 эффектов (> прежнего порт-лимита 48)
-/// живут одновременно и соседствуют с горящей землёй; походовый тик гасит клинья
-/// по СВОИМ ходам, а не по переполнению пула.
+/// Живой список НЕ вытесняет: 60 эффектов (> прежнего порт-лимита 48) живут одновременно и соседствуют с горящей землёй; походовый тик гасит клинья по СВОИМ ходам, а не по переполнению пула.
 #[test]
 fn the_live_list_grows_without_bound_rather_than_evicting_the_oldest() {
     let table = table();
     let mut manager = EffectManager::new(1.0);
-    // 60 вечных `ground_flame` (TurnsNum=-1): прошлого порт-лимита 48 хватило бы
-    // на вытеснение 12.
+    // 60 вечных `ground_flame` (TurnsNum=-1): прежнего лимита 48 хватило бы на вытеснение 12.
     for index in 0..60 {
         manager.play_at(&table, GROUND_FLAME, [index as f32; 3], 0.0);
     }
@@ -1227,7 +1149,7 @@ fn the_live_list_grows_without_bound_rather_than_evicting_the_oldest() {
     assert_eq!(manager.len(), 60, "разовые эффекты всё ещё живы");
 }
 
-/// Порядок тика = порядок порождения (ключ дерева — монотонный счётчик), и ключи растут.
+/// Порядок тика = порядок порождения (ключ дерева — монотонный счётчик), ключи растут.
 #[test]
 fn handles_are_monotonic_and_one_per_play_call() {
     let table = table();
@@ -1240,9 +1162,7 @@ fn handles_are_monotonic_and_one_per_play_call() {
     assert_eq!(manager.len(), 1, "stop снимает ровно свой ключ");
 }
 
-/// **B.1 + дочитанное тело рендера**: `to` работает. Трассер (`LineEffect`,
-/// id 1 ∈ SHOT), сыгранный `play(from, to)` — ОДИН летящий штрих: стартует от дульного
-/// среза, голова доезжает до цели, после жизни `(dist + Length)/VelFactor` спрайтов нет.
+/// Дочитанное тело рендера: `to` работает. Трассер (`LineEffect`, id 1 ∈ SHOT), сыгранный `play(from, to)` — ОДИН летящий штрих: стартует от дульного среза, голова доезжает до цели, после жизни `(dist + Length)/VelFactor` спрайтов нет.
 #[test]
 fn a_tracer_played_between_two_points_spans_them() {
     let table = table();
@@ -1270,8 +1190,7 @@ fn a_tracer_played_between_two_points_spans_them() {
         "штрих стартует от дула: {:?}",
         first[0].position
     );
-    // Середина разгона (t=0.03: голова на min(50*0.03, 3) = 1.5, хвост на 0.5):
-    // центр между дулом и целью.
+    // Середина разгона (t=0.03: голова на min(50*0.03, 3) = 1.5, хвост на 0.5): центр между дулом и целью.
     let mid = all_sprites(0.03);
     assert_eq!(mid.len(), 1);
     assert!(
@@ -1295,8 +1214,7 @@ fn a_tracer_played_between_two_points_spans_them() {
     assert!((length - 1.0).abs() < 1e-4, "полный штрих Length: {length}");
     assert!((width_first - 0.05).abs() < 1e-6, "{width_first}");
     assert!((width_second - 0.08).abs() < 1e-6, "{width_second}");
-    // ...и линия кончается по жизни ВИЗУАЛА (dist + Length)/VelFactor = 4/50 = 0.08 c,
-    // НЕ по времени прилёта урона 3/50.
+    // Линия кончается по жизни ВИЗУАЛА (dist + Length)/VelFactor = 4/50 = 0.08 с, НЕ по времени прилёта урона 3/50.
     manager.tick(0.0);
     assert_eq!(manager.len(), 1);
     manager.tick(0.07);
@@ -1365,8 +1283,7 @@ fn clear_empties_both_the_live_list_and_the_ground_fires() {
     assert!(manager.burning_cells().is_empty());
 }
 
-/// Плоская тестовая сетка: свободные рёбра, высота 0, центры из
-/// [`hex::hex_to_world`] — тот же отображатель, что у настоящих `.grid`.
+/// Плоская тестовая сетка: свободные рёбра, высота 0, центры из [`hex::hex_to_world`] — тот же отображатель, что у настоящих `.grid`.
 fn flat_grid(width: usize, height: usize) -> Grid {
     let mut hexes = Vec::with_capacity(width * height);
     for x in 0..width {
