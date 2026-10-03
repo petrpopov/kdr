@@ -722,12 +722,12 @@ impl ShadowPass {
     /// [`ShadowState::last_update`], загружает буфер вершин (всегда) и по одному СЛОЮ на
     /// перестроенного.
     ///
-    /// Загрузка мала (замеры, [`Self::silhouette_uploads`]): по слою, не массиву (`character_count
-    /// * 16 КиБ` = `71 * 16 КиБ = 1.11 МиБ` на `china_town`, 10 раз в секунду при `shadowrate`;
-    /// терпимо лишь пока все перестраиваются в один кадр, а `sub_43D260` с множителем на владельца
-    /// это сломал бы) и только если силуэт изменился ([`Self::upload_layer`]): 12 % перестроений
-    /// `china_town` (9 % `h_house`) за секунду дают тот же образ. `characters` — тот же
-    /// [`SkinPass`], с которым строились `ground_positions`
+    /// Загрузка мала (замеры, [`Self::silhouette_uploads`]): по слою, не массиву
+    /// (`character_count*16 КиБ` = `71*16 КиБ = 1.11 МиБ` на `china_town`, 10 раз в секунду при
+    /// `shadowrate`; терпимо лишь пока все перестраиваются в один кадр, а `sub_43D260` с множителем
+    /// на владельца это сломал бы) и только если силуэт изменился ([`Self::upload_layer`]): 12 %
+    /// перестроений `china_town` (9 % `h_house`) за секунду дают тот же образ. `characters` — тот
+    /// же [`SkinPass`], с которым строились `ground_positions`
     /// ([`super::gpu::PreparedLevel::characters`]); `characters.character_count() ==
     /// self.states.len()` не перепроверяется (идентичность снимка — `GpuLevel::render`).
     pub fn update(&mut self, queue: &wgpu::Queue, characters: &SkinPass, now: f32) {

@@ -10,8 +10,8 @@
 //!     -> sub_537BA0  hold_model (WeaponInfo+0xDC) -> sub_449850 -> "animations/skins/items/…skin"
 //! ```
 //!
-//! Две последние половины идут от ОДНОГО вызова `sub_548020`. Первый переход измерен: из 434 (из
-//! 735) тел `People`, что что-то несут, **0** называют в `hands` `sys_name` предмета, все 434 —
+//! Две последние половины идут от ОДНОГО вызова `sub_548020`. Первый переход измерен: из 434 тел
+//! `People` (всего 735), что что-то несут, **0** называют в `hands` `sys_name` предмета, все 434 —
 //! запись `item_sets.txt` (`mag31_normal` -> `weapon (mag31, standart_police_shell, 14)`):
 //! [`hands_item_name`], `examples/dump_hold.rs`.
 //!

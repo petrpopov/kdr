@@ -97,14 +97,14 @@ use crate::shell::Assets;
 ///
 /// # Откуда константы
 ///
-/// Поля `dword_70BE04..0x70BE14`, ЛЕНИВЫЙ инициализатор (`sub_40DA40`: `if ((dword_70BE18 & 1) ==
-/// 0) { dword_70BE18 |= 1; sub_40D840(&dword_70BE04); }`). `sub_40D840` зашивает дефолты
-/// ([`DEFAULTS`]: `0.25 / 0.6 / 2.1 / 0.125 / 0.01`, `0x3E800000 / 0x3F19999A / 0x40066666 /
-/// 0x3E000000 / 0x3C23D70A`) и ПЕРЕЗАПИСЫВАЕТ все пять из **`scripts/grenade.txt`** (пары
-/// «токен-ключ `>>` float` по порядку, [`parse_physics`]; `Data_unpacked/kdr_scripts/
-/// Scripts/grenade.txt`). Адреса — BSS (raw `.data` кончается на RVA `0x30BE00`): источник только
-/// файл ([`load_physics`]). Роли подтверждены использованием в `sub_40DA40` ([`flight`]). Дефолт
-/// `minimal-velocity` `2.1`, файл грузит `2.0`; [`SHIPPED`] несёт файловые.
+/// Поля `dword_70BE04..0x70BE14`, ЛЕНИВЫЙ инициализатор (`sub_40DA40`: `if (!(dword_70BE18 & 1)) {
+/// dword_70BE18 |= 1; sub_40D840(&dword_70BE04); }`). `sub_40D840` зашивает дефолты ([`DEFAULTS`]:
+/// `0.25 / 0.6 / 2.1 / 0.125 / 0.01`, `0x3E800000 / 0x3F19999A / 0x40066666 / 0x3E000000 /
+/// 0x3C23D70A`) и ПЕРЕЗАПИСЫВАЕТ все пять из **`scripts/grenade.txt`** (пары «токен-ключ `>>`
+/// float» по порядку, [`parse_physics`]; `Data_unpacked/kdr_scripts/ Scripts/grenade.txt`). Адреса
+/// — BSS (raw `.data` кончается на RVA `0x30BE00`): источник только файл ([`load_physics`]). Роли
+/// подтверждены использованием в `sub_40DA40` ([`flight`]). Дефолт `minimal-velocity` `2.1`, файл
+/// грузит `2.0`; [`SHIPPED`] несёт файловые.
 ///
 /// ```text
 /// segment-length 0.25     ; dword_70BE04 -- длина шага интегрирования (== «скорость»)

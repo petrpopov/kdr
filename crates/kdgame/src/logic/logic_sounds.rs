@@ -29,9 +29,10 @@
 //!
 //! # Адресация по имени
 //!
-//! `sys_name → wav` через [`super::sound::variant_path`] (`SndPlayerImp`, `sub_558650`): `"sounds/"
-//! + lowercase + ".wav"`; колонка `sound` даёт путь без префикса (`interface/pickup` →
-//! `sounds/interface/pickup.wav`); опечатка «buy_sucseed» — в файле И wav: чинить нельзя.
+//! `sys_name → wav` через [`super::sound::variant_path`] (`SndPlayerImp`, `sub_558650`):
+//! `"sounds/"` плюс lowercase плюс `".wav"`; колонка `sound` даёт путь без префикса
+//! (`interface/pickup` → `sounds/interface/pickup.wav`); опечатка «buy_sucseed» — в файле И wav:
+//! чинить нельзя.
 //!
 //! # Декоратор
 //!
