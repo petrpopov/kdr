@@ -2,23 +2,12 @@
 
 use super::*;
 
-/// **`N2.3`: высаженный встаёт на клетку, которая была СВОБОДНА**, и никогда — в габарит
-/// носителя.
-///
-/// `[ДИЗ 0x55C5E9: cmp dword ptr [eax + 0x30], 0; jne]` — сосед годится, когда поле занятости
-/// РАВНО нулю.
-///
-/// ⛔ **КРАСНЕЕТ на перевёрнутом массиве занятости** — ровно на том дефекте, что здесь и был:
-/// `drop_all_passengers` подавал `Option::is_none` («клетка пуста») туда, где ждут «клетка
-/// занята», и высадка ставила людей исключительно на занятые клетки, начиная с габарита самого
-/// носителя. Интеграционная проверка этого не видела: она сверяла только «гекс ≠ гекс
-/// носителя», а центр габарита при `rings >= 1` в набор и так не попадает.
+/// Высаженный встаёт на клетку, которая была СВОБОДНА, и никогда — в габарит носителя: `[ДИЗ 0x55C5E9: cmp dword ptr [eax + 0x30], 0; jne]` — сосед годится, когда поле занятости РАВНО нулю. Краснеет на перевёрнутом массиве занятости: `drop_all_passengers` подавал `Option::is_none` («клетка пуста») туда, где ждут «клетка занята», и высадка ставила людей только на занятые клетки, начиная с габарита носителя. Интеграционная проверка этого не видела: сверяла «гекс ≠ гекс носителя», а центр габарита при `rings >= 1` в набор и так не попадает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
     let mut scene = real_h_house();
-    // `patrol_drone` — единственная техника при фазе 0; вместимость ей даётся фикстурой (в
-    // `tech.txt` у роботов колонка `capacity` нулевая), сторона у неё уже `enemy`.
+    // `patrol_drone` — единственная техника при фазе 0; вместимость даётся фикстурой (у роботов в `tech.txt` колонка `capacity` нулевая), сторона у неё уже `enemy`.
     let carrier = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene.body_mut(carrier).carrier_capacity = 6;
     let crew: Vec<usize> = scene
@@ -39,8 +28,7 @@ fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
         );
     }
 
-    // Снимок занятости и список законных мест — ДО высадки, теми же дверями, что и сама
-    // высадка.
+    // Снимок занятости и список законных мест — ДО высадки, теми же дверями, что сама высадка.
     let grid = scene.grid.clone().expect("h_house несёт сетку");
     let occupied: Vec<bool> = scene
         .occupancy_by_hex()
@@ -86,15 +74,7 @@ fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
     }
 }
 
-/// **`N2.2`: счётчик бойцов ИГРОКА на узле носителя растёт и убывает** —
-/// `[ДИЗ 0x581F59: mov edx, [esi+0x38]; lea ecx, [edx+1]]` и зеркальное
-/// `[ДИЗ 0x5815F9: dec dword ptr [esi + 0x38]]`.
-///
-/// ⛔ КРАСНЕЕТ на реализации, где счётчик считает ВСЯКОГО севшего: у оригинала он под
-/// условием `[ДИЗ 0x581F54: cmp eax, 4]`, то есть только сторона игрока.
-///
-/// ⚠️ Само оповещение `2`, ради которого счётчик существует, порт не шлёт — у него нет третьей
-/// шины (шины узлов сцены). Записано в `oracle/KNOWN_DIVERGENCES.md`.
+/// Счётчик бойцов ИГРОКА на узле носителя растёт и убывает: `[ДИЗ 0x581F59: mov edx, [esi+0x38]; lea ecx, [edx+1]]` и зеркальное `[ДИЗ 0x5815F9: dec dword ptr [esi + 0x38]]`. Краснеет на реализации, где счётчик считает ВСЯКОГО севшего: у оригинала он под условием `[ДИЗ 0x581F54: cmp eax, 4]`, только сторона игрока. ОТСТУПЛЕНИЕ: оповещение `2`, ради которого счётчик существует, порт не шлёт — третьей шины (шины узлов сцены) у него нет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
@@ -121,8 +101,7 @@ fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
         1,
         "боец отряда не посчитан на узле носителя"
     );
-    // Носитель унаследовал сторону игрока, так что следующим сядет только свой; берём второго
-    // бойца отряда, если он есть, иначе проверяем убывание.
+    // Носитель унаследовал сторону игрока, так что следующим сядет только свой; берём второго бойца отряда, если он есть, иначе проверяем убывание.
     scene.unboard_passenger(carrier, ours);
     assert_eq!(
         scene.debug_player_aboard(carrier),
@@ -130,8 +109,7 @@ fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
         "счётчик не убыл, когда боец вышел"
     );
 
-    // А ЧУЖОЙ в счётчик не попадает вовсе: носитель снова ничейный (экипаж опустел), и враг
-    // садится, но `[ДИЗ 0x581F54]` его не считает.
+    // ЧУЖОЙ в счётчик не попадает: носитель снова ничейный (экипаж опустел), враг садится, но `[ДИЗ 0x581F54]` его не считает.
     let enemy = scene
         .entities
         .walk(
@@ -151,19 +129,14 @@ fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
     );
 }
 
-/// **`R9` (`sub_5AF810`): список отрядных тел — только ПЕШИХ.** Сидящий в носителе боец
-/// проходит маску `(0x100, 4, 0x3B0000)` (бит `0x20000` внутри `0x3B0000`), но отсекается
-/// фильтром носителя `[ДИЗ 0x5AF890: call 0x515ee0; test eax,eax; jne]`.
-///
-/// ⛔ КРАСНЕЕТ на прежнем строковом отборе, который пассажира ВКЛЮЧАЛ.
+/// `sub_5AF810`: список отрядных тел — только ПЕШИХ. Сидящий в носителе боец проходит маску `(0x100, 4, 0x3B0000)` (бит `0x20000` внутри `0x3B0000`), но отсекается фильтром носителя `[ДИЗ 0x5AF890: call 0x515ee0; test eax,eax; jne]`. Краснеет на прежнем строковом отборе, включавшем пассажира.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn squad_body_indices_excludes_a_seated_member() {
     let mut scene = real_h_house();
     let on_foot = a_squad_body_of(&scene);
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
-    // Вместимость даётся фикстурой: в `tech.txt` у роботов колонка `capacity` нулевая
-    // (тот же приём, что в `a_dropped_passenger_never_lands_on_an_occupied_cell`).
+    // Вместимость даётся фикстурой (у роботов в `tech.txt` `capacity` нулевая; тот же приём, что в `a_dropped_passenger_never_lands_on_an_occupied_cell`).
     scene.body_mut(vehicle).carrier_capacity = 6;
     scene
         .entities
@@ -198,11 +171,7 @@ fn squad_body_indices_excludes_a_seated_member() {
     );
 }
 
-/// **Ветка молчит, когда за рулём КТО-ТО ЕСТЬ** — `sub_516360` это слот 8, а не
-/// нерасшифрованный гейт.
-///
-/// ⛔ КРАСНЕЕТ на реализации, где гейт записан в долг и пропущен: «нет водителя» показывалось
-/// бы и на машине с водителем.
+/// Ветка молчит, когда за рулём КТО-ТО ЕСТЬ: `sub_516360` — слот 8, а не нерасшифрованный гейт. Краснеет на реализации, где гейт записан в долг и пропущен: «нет водителя» показывалось бы и на машине с водителем.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
@@ -225,10 +194,7 @@ fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
         .next()
         .expect("на h_house за игрока стоит Хакер");
     assert!(scene.board_carrier(vehicle, ours));
-    // Навык вождения = колонка `mechanics` бойца. У Хакера `mechanics = 0`, у
-    // `patrol_drone` порог `drive = 0`, а сравнение — «порог <= навык» (`sub_581EF6`):
-    // посадка САМА сажает его за руль, ручной `seat_driver` больше не нужен. КРАСНЕЕТ на
-    // прежней заглушке «навык неизвестен» — тогда за руль не садился никто.
+    // Навык вождения = колонка `mechanics` бойца. У Хакера `mechanics = 0`, у `patrol_drone` порог `drive = 0`, сравнение — «порог <= навык» (`sub_581EF6`): посадка САМА сажает его за руль, ручной `seat_driver` не нужен. Краснеет на прежней заглушке «навык неизвестен» — за руль не садился никто.
     assert_eq!(
         scene.driver_of(vehicle),
         Some(ours),
@@ -258,12 +224,7 @@ fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
     );
 }
 
-// ==================== лифт h_house ====================
-//
-// Приёмка лифтового фронта: `debug_use_object("lift1")` на живой h_house → рёбра клеток
-// платформы переключаются по правилу 0.6 (`sub_437A10`), повторный юз возвращает нижнее
-// состояние. Кампания — пустая (`install_triggerless_campaign`): вступительная сцена
-// h_house держит гейт ввода, а юз — игроковой ввод (`P1-17`).
+// Лифт h_house. Приёмка лифтового фронта: `debug_use_object("lift1")` на живой h_house — рёбра клеток платформы переключаются по правилу 0.6 (`sub_437A10`), повторный юз возвращает нижнее состояние. Кампания пустая (`install_triggerless_campaign`): вступительная сцена h_house держит гейт ввода, а юз — игроковой ввод.
 
 /// Рёбра всех платформенных клеток лифта, к сумме которых сводится «переключились ли».
 fn lift_edge_sum(scene: &GameScene, name: &str) -> i32 {
@@ -293,15 +254,13 @@ fn the_h_house_lift_toggles_its_cells_and_back() {
     let before = lift_edge_sum(&scene, "lift1");
     let _ = before; // авторское состояние фиксировалось только для сравнения с возвратом
 
-    // Юз 1: байт лифта перевёрнут, рёбра переписаны под ВЕРХНЯЮЮ высоту дорожек.
+    // Юз 1: байт лифта перевёрнут, рёбра переписаны под ВЕРХНЮЮ высоту дорожек.
     let player = scene
         .bodies()
         .find_map(|(number, placement)| (placement.team == "player").then_some(number))
         .expect("у живой h_house обязан быть игрок");
     assert!(scene.debug_select(player), "игрок обязан выбираться");
-    // Игрок — на СОСЕДНЕЙ с размещением лифта клетке (та же клетка, какую выбирает
-    // подход `object_use_goal`): юз издалека завёл бы поход, а с клетки цели маршрут
-    // пуст и вскрытие срабатывает сразу.
+    // Игрок на СОСЕДНЕЙ с размещением лифта клетке (та же, что выбирает подход `object_use_goal`): юз издалека завёл бы поход, а с клетки цели маршрут пуст и вскрытие срабатывает сразу.
     let placement_hex = scene
         .debug_lift_placement_hex("lift1")
         .expect("lift1 размещён");
@@ -334,8 +293,7 @@ fn the_h_house_lift_toggles_its_cells_and_back() {
         "положения лифта дают РАЗНЫЕ рёбра: правило 0.6 переключилось (sub_437A10)"
     );
 
-    // Юз 3: снова наверх — сумма рёбер совпала с первым верхним состоянием,
-    // т.е. переключение обратимо и детерминировано.
+    // Юз 3: снова наверх — сумма рёбер совпала с первым верхним состоянием: переключение обратимо и детерминировано.
     scene.set_clock_seconds(scene.clock_seconds + 10.0);
     assert!(scene.debug_use_object("lift1"), "третий юз обязан пройти");
     let up_sum2 = lift_edge_sum(&scene, "lift1");
@@ -345,8 +303,7 @@ fn the_h_house_lift_toggles_its_cells_and_back() {
     );
 }
 
-/// «Зажатие» (UNRESOLVED волны 4): юз в окне движения ПРОДОЛЖАЕТ текущую поездку,
-/// а не инвертирует её — байт лифта не трогается до истечения окна `клип + 0.2`.
+/// «Зажатие» (UNRESOLVED): юз в окне движения ПРОДОЛЖАЕТ текущую поездку, а не инвертирует её — байт лифта не трогается до истечения окна `клип + 0.2`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_lift_used_mid_ride_keeps_going_instead_of_inverting() {
@@ -380,10 +337,7 @@ fn a_lift_used_mid_ride_keeps_going_instead_of_inverting() {
     );
 }
 
-/// 2026-09-23, живой баг «платформа проехала сквозь хакера»: тело на клетке
-/// платформы ЕДЕТ с лифтом — Z следует за фазой всё окно движения и приходит на
-/// верхний этаж; обратный юз возвращает. До правки рёбра переключались, матрица
-/// платформы ехала, а тело оставалось на нижней высоте.
+/// Тело на клетке платформы ЕДЕТ с лифтом: Z следует за фазой всё окно движения и приходит на верхний этаж, обратный юз возвращает («платформа проехала сквозь хакера»: рёбра переключались, матрица платформы ехала, тело оставалось на нижней высоте).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_lift_carries_its_riders_up_and_back() {
@@ -395,7 +349,7 @@ fn the_lift_carries_its_riders_up_and_back() {
         .find_map(|(number, placement)| (placement.team == "player").then_some(number))
         .expect("у живой h_house обязан быть игрок");
     assert!(scene.debug_select(player));
-    // Игрок — НА клетке платформы (не рядом): только так проверяется перенос.
+    // Игрок НА клетке платформы (не рядом): только так проверяется перенос.
     let platform_hex = scene
         .debug_lift_platform_cells("lift1")
         .first()
@@ -414,7 +368,7 @@ fn the_lift_carries_its_riders_up_and_back() {
     let mut ctx = silent_ctx(&sound, &text);
     scene.tick(Duration::from_millis(16), &mut ctx);
     let z_mid = scene.try_body(player).expect("игрок на карте").position[2];
-    // Доигрываем окно движения с запасом (клип 3.33 с + хвост 0.2 с).
+    // Окно движения доигрываем с запасом (клип 3.33 с + хвост 0.2 с).
     for _ in 0..260 {
         scene.tick(Duration::from_millis(16), &mut ctx);
     }
@@ -442,11 +396,7 @@ fn the_lift_carries_its_riders_up_and_back() {
     );
 }
 
-/// 2026-09-23, живые баги «хакера не передвинуть после подъёма» и «лифт не
-/// спустить»: перестановка `sub_437A10` обязана менять ВЫСОТЫ клеток платформы, а
-/// не только рёбра — иначе замкнутая платформа рассыпается на изолированные клетки
-/// и волна пути не выходит ни на верхний этаж, ни обратно. До правки все шесть рёбер
-/// клетки платформы стояли в `SHUT_COST`, верхний этаж был достижим 0/152 клеток.
+/// Перестановка `sub_437A10` обязана менять ВЫСОТЫ клеток платформы, а не только рёбра («хакера не передвинуть после подъёма», «лифт не спустить»): иначе замкнутая платформа рассыпается на изолированные клетки, и волна пути не выходит ни на верхний этаж, ни обратно. Раньше все шесть рёбер клетки платформы стояли в `SHUT_COST`, верхний этаж был достижим 0/152 клеток.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_lift_ride_moves_the_cells_and_opens_the_upper_floor() {
@@ -496,18 +446,14 @@ fn the_lift_ride_moves_the_cells_and_opens_the_upper_floor() {
     }
     let sealed = scene.sealed_grid.as_ref().unwrap();
     let field = crate::logic::path::PassField::compute(sealed, 290, |_| None);
-    // 569 — дальняя клетка нижнего этажа (та, с которой юнит-тесты ходят к лифту).
+    // 569 — дальняя клетка нижнего этажа (с неё юнит-тесты ходят к лифту).
     assert!(
         field.distance(569).is_some(),
         "после спуска нижний этаж обязан быть достижим с платформы"
     );
 }
 
-/// Лента смерти Лора (после переснятия 2026-09-23): РОВНО ДВЕ строки-отношения —
-/// «Синдикат - Игрок - враги» (движок `sub_575330`, первой — смерть рассылается раньше
-/// очереди актов) и «Охрана бара - Игрок - враги» (акт `kill_lor`). Обе — золотые из
-/// шипнутых таблиц; симметричные вызовы `(player, X)` молчат (слушатель гасит первое
-/// имя «player»).
+/// Лента смерти Лора: РОВНО ДВЕ строки-отношения — «Синдикат - Игрок - враги» (движок `sub_575330`, первой: смерть рассылается раньше очереди актов) и «Охрана бара - Игрок - враги» (акт `kill_lor`). Обе golden из шипнутых таблиц; симметричные вызовы `(player, X)` молчат (слушатель гасит первое имя «player»).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_player_side_kill_of_lor_posts_two_relation_lines_syndicate_first() {
@@ -546,8 +492,7 @@ fn a_player_side_kill_of_lor_posts_two_relation_lines_syndicate_first() {
     );
 }
 
-/// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит, отношений никто не менял — лента
-/// отношений не растёт и оверрайдов нет.
+/// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит, отношений никто не менял — лента отношений не растёт, оверрайдов нет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_enemy_side_kill_of_lor_keeps_the_relation_feed_silent() {
@@ -569,9 +514,7 @@ fn an_enemy_side_kill_of_lor_keeps_the_relation_feed_silent() {
     assert!(kdr112_overrides().is_empty());
 }
 
-/// no-op-гейт ([ДИЗ 0x577DFD]): запись УЖЕ СТОЯЩЕГО отношения не пишет ни строки —
-/// при любой паре и любом значении; та же запись через ДРУГОЕ значение строку пишет
-/// (контроль, что проверка вообще видит строки).
+/// no-op-гейт ([ДИЗ 0x577DFD]): запись УЖЕ СТОЯЩЕГО отношения не пишет ни строки при любой паре и значении; та же запись через ДРУГОЕ значение строку пишет (контроль, что проверка вообще видит строки).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_noop_alignment_records_no_line_and_a_real_change_records_one() {
@@ -591,8 +534,7 @@ fn a_noop_alignment_records_no_line_and_a_real_change_records_one() {
         "no-op-запись не должна писать строки: {:?}",
         kdr112_relation_lines(&scene.debug_messages()[before..])
     );
-    // Контроль: смена значения — ровно одна строка (симметричный вызов с игроком
-    // гасится), повтор той же записи строки не добавляет.
+    // Контроль: смена значения — ровно одна строка (симметричный вызов с игроком гасится), повтор той же записи строки не добавляет.
     scene.debug_set_relation("police", "player", other);
     assert_eq!(
         kdr112_relation_lines(&scene.debug_messages()[before..]).len(),
@@ -606,9 +548,7 @@ fn a_noop_alignment_records_no_line_and_a_real_change_records_one() {
     );
 }
 
-/// `alignment(X,player,rel)` при `X != player` даёт РОВНО ОДНУ строку «X - Игрок - …»:
-/// печатающий вызов один — `(X,player)`, симметричный `(player,X)` гасится гейтом
-/// «адресат == player», а не тем, что направление не изменилось.
+/// `alignment(X,player,rel)` при `X != player` даёт РОВНО ОДНУ строку «X - Игрок - …»: печатающий вызов один — `(X,player)`, симметричный `(player,X)` гасится гейтом «адресат == player», а не тем, что направление не изменилось.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_alignment_with_the_player_posts_exactly_one_line_not_two() {
@@ -631,9 +571,7 @@ fn an_alignment_with_the_player_posts_exactly_one_line_not_two() {
     assert_eq!(*lines[0], expected);
 }
 
-/// Кириллица: строка для пары syndicate/player несёт НАСТОЯЩЕЕ display-имя синдиката
-/// из шипнутого `alignment.txt` (колонка `name`, cp1251 → UTF-8) и слово «враги» из
-/// `str_res.txt` — те же байты таблицы, что проверяет golden-хелпер.
+/// Кириллица: строка для пары syndicate/player несёт НАСТОЯЩЕЕ display-имя синдиката из шипнутого `alignment.txt` (колонка `name`, cp1251 → UTF-8) и слово «враги» из `str_res.txt` — те же байты таблицы, что проверяет golden-хелпер.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_relation_line_carries_the_golden_cyrillic_display_name() {
@@ -661,21 +599,12 @@ fn the_relation_line_carries_the_golden_cyrillic_display_name() {
     );
 }
 
-/// The SECOND runtime trigger, wired: the player hovers a door's own hex, presses `U`, and the
-/// scene's own passability table changes — `Self::use_object_at_cursor`, i.e. `sub_5242D0`
-/// downwards.
-///
-/// Asserted on `Self::sealed_grid`, the table `start_move_to_cursor` routes on, and on a
-/// shipped door of a shipped map. `Door05` is the one that matters: on `h_house` its single
-/// cell is worth 2084 reachable hexes (`tests/logic_grid.rs::
-/// a_used_door_gives_h_house_its_map_back`).
+/// Второй рантайм-триггер дверей: игрок наводит курсор на гекс двери, жмёт `U`, и проходимость сцены меняется — `Self::use_object_at_cursor`, то есть `sub_5242D0` и ниже. Проверяется на `Self::sealed_grid` (таблица, по которой маршрутит `start_move_to_cursor`) и на шипнутой двери шипнутой карты. `Door05` — главная: на `h_house` её единственная клетка стоит 2084 достижимых гексов (`tests/logic_grid.rs::a_used_door_gives_h_house_its_map_back`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     let mut scene = real_h_house();
-    // `sub_566F50` reads the ACTOR's keys and wisdom, so a use command now needs a body
-    // behind it -- the original bails on the same test (`sub_567E20`: `mov eax,[esi+0x78];
-    // test eax,eax; je`). Any body will do; `-possess-any` is how this port picks one.
+    // `sub_566F50` читает ключи и мудрость АКТЁРА, поэтому команда использования нуждается в теле — оригинал выходит тем же тестом (`sub_567E20`: `mov eax,[esi+0x78]; test eax,eax; je`). Годится любое тело; `-possess-any` — способ порта его выбрать.
     scene.set_possess_any(true);
     let actor = select_a_body_with_wisdom(&mut scene);
     assert!(
@@ -686,12 +615,10 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     let door = "door05";
     let cells = scene.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
-    // Использование -- слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; здесь
-    // боец ставится вплотную (ходьбу меряют далёкие проверки контейнера).
+    // Использование — слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; боец ставится вплотную (ходьбу меряют далёкие проверки контейнера).
     let actor_number = scene.selected.expect("помощник выделил бойца");
     assert!(scene.debug_teleport_body(actor_number, a_hex_beside(&scene, &cells)));
-    // `door05` names no `usekey` and no `usewisdom`, so its threshold is `0` and the gate's
-    // quiet arm (`0x56725E test esi,esi; je`) opens it for anyone with any wisdom at all.
+    // У `door05` нет ни `usekey`, ни `usewisdom`, порог `0`, и тихая ветка гейта (`0x56725E test esi,esi; je`) открывает её кому угодно с любой мудростью.
     assert_eq!(
         scene
             .level_objects
@@ -707,8 +634,7 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
             .next(),
         Some(0)
     );
-    // ...and it carries the `use` property that makes it clickable at all (`sub_436BC0`'s
-    // `+32 & 4`) -- the shipped value is `uo_wooddoor`, «Деревянная дверь».
+    // И у неё есть свойство `use`, делающее её кликабельной (`+32 & 4` в `sub_436BC0`): шипнутое значение `uo_wooddoor`, «Деревянная дверь».
     let label = scene
         .level_objects
         .by_name(door)
@@ -731,12 +657,12 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
         "the post-load pass left every one of the door's hexes a wall"
     );
 
-    // Hovering nothing does nothing at all.
+    // Наведение на пустоту не делает ничего.
     scene.debug_set_cursor_hex(None);
     assert!(!scene.debug_use_at_cursor());
     assert_eq!(blocked(&scene), cells.len());
 
-    // Hover the door's own hex and use it.
+    // Наводим на гекс самой двери и используем.
     let hex = scene
         .sealed_grid
         .as_ref()
@@ -746,17 +672,15 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     assert!(scene.debug_use_at_cursor(), "the use lands");
     assert_eq!(blocked(&scene), 0, "the door is open on the routing table");
     assert_eq!(scene.doors.get(door).map(|state| state.open), Some(true));
-    // `sub_4370F0` never touches `+400`, so a used door is still a door a blast can force.
+    // `sub_4370F0` не трогает `+400`, поэтому использованная дверь остаётся дверью, которую взрыв может форсировать.
     assert_eq!(scene.doors.get(door).map(|state| state.forced), Some(false));
 
-    // ...and again, which is the whole difference from `force_open`.
+    // Повторное использование — в этом вся разница с `force_open`.
     assert!(scene.debug_use_at_cursor());
     assert_eq!(blocked(&scene), cells.len(), "using it again shuts it");
     assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
 
-    // A hex with no registered object on it is not usable, and neither is a registered object
-    // with no `use` property -- `h_house`'s bins and crates are in the same registry as its
-    // doors (`doors::DoorCells`) and must NOT answer to a use command.
+    // Гекс без зарегистрированного объекта не используем, как и зарегистрированный объект без свойства `use`: мусорки и ящики `h_house` лежат в том же реестре, что двери (`doors::DoorCells`), и на команду использования отвечать НЕ должны.
     let scenery = scene
         .doors
         .cells()
@@ -782,14 +706,7 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     );
 }
 
-/// Скриптовый `open(X)` (`PoL::DoorAct::start`, `0x62FFA0` → `Entity::SetOpen`)
-/// открывает проходимость в ТАБЛИЦЕ ПЭЙСФАЙНДЕРА — [`Self::sealed_grid`], той, на которой
-/// `start_move_to_cursor` отвечает «hex N is unreachable». Прямой адрес дефекта из живого
-/// прогона 2026-09-07 (`td.log`): `open(bardoormain) -- moving`, `open(depot_s) -- moving` —
-/// и следом `body #3: hex 1613/1682/1752/1944/1946/1875/1805/1733/1660 is unreachable`,
-/// потому что `sub_4370A0`'s рёбра писались в сырую `.grid`-копию для `-entry N`.
-/// Клик-путь и взрыв пишут в запечатанную ([`Self::apply_object_use`],
-/// [`Self::blow_doors_open`]) — здесь меряется именно скриптовый.
+/// Скриптовый `open(X)` (`PoL::DoorAct::start`, `0x62FFA0` → `Entity::SetOpen`) открывает проходимость в ТАБЛИЦЕ ПЭЙСФАЙНДЕРА — [`Self::sealed_grid`], на которой `start_move_to_cursor` отвечает «hex N is unreachable». Дефект из живого прогона (`td.log`): `open(bardoormain) -- moving`, `open(depot_s) -- moving` — и следом `body #3: hex 1613/1682/… is unreachable`, потому что рёбра `sub_4370A0` писались в сырую `.grid`-копию для `-entry N`. Клик-путь и взрыв пишут в запечатанную ([`Self::apply_object_use`], [`Self::blow_doors_open`]); здесь меряется скриптовый.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
@@ -844,9 +761,7 @@ fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
         "слой проходимости перерисуется -- владелец увидит хексы без перезахода"
     );
 
-    // Спека №1: сырая `.grid`-копия остаётся ПРИ СВОИХ — `door()` больше не пишет в неё
-    // (регрессионный якорь прежнего дефекта KDR-114; сырая сетка сама по себе блок двери
-    // не держит — запечатывает только `seal_all`, — поэтому меряем ДО против ПОСЛЕ).
+    // Сырая `.grid`-копия остаётся ПРИ СВОИХ — `door()` в неё больше не пишет (регрессионный якорь); сама по себе сырая сетка блок двери не держит (запечатывает только `seal_all`), поэтому меряем ДО против ПОСЛЕ.
     if let Some(raw) = scene.grid.as_ref() {
         let raw_blocked_now = cells
             .iter()
@@ -862,10 +777,7 @@ fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
     }
 }
 
-/// **Сам дефект: клик по depot01a с отмычкой вскрывает решётку.** До фикса — красный
-/// (отказ «no use property», run.log:4983). Стенд: настоящий freezone, отряд с `h_house`,
-/// в рюкзак бойца — `picklock` (ключ `usekey` размещения). Клик → подход → вскрытие →
-/// рёбра клетки решётки открыты, отмычка списана (ключ уничтожается, `0x567226`).
+/// Клик по depot01a с отмычкой вскрывает решётку (раньше отказ «no use property»). Стенд: настоящий freezone, отряд с `h_house`, в рюкзаке бойца `picklock` (ключ `usekey` размещения). Клик → подход → вскрытие → рёбра клетки решётки открыты, отмычка списана (ключ уничтожается, `0x567226`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn depot01a_is_clickable_and_pickable() {
@@ -899,7 +811,7 @@ fn depot01a_is_clickable_and_pickable() {
         &mut ignore_load_progress,
     )
     .expect("freezone must load with an incoming squad");
-    // Оракул спеки: клетки алиаса непусты и дверь «используема» со своей подписью.
+    // Клетки алиаса непусты, и дверь «используема» со своей подписью.
     let cells = scene.doors.cells().cells("depot01a").to_vec();
     assert!(
         !cells.is_empty(),
@@ -910,9 +822,7 @@ fn depot01a_is_clickable_and_pickable() {
         "is_usable(depot01a, uo_backdoor) = true -- клик больше не отказывает"
     );
 
-    // Актёр — боец ОТРЯДА (record = 0, сторона игрока) с мудростью не выше порога 150:
-    // у `depot01a` `usekey=picklock usewisdom=150`, и путь вскрытия — именно ключ
-    // (мудрость выше порога открыла бы дверь хакером, `Hacked`, без списания отмычки).
+    // Актёр — боец ОТРЯДА (record = 0, сторона игрока) с мудростью не выше порога 150: у `depot01a` `usekey=picklock usewisdom=150`, и путь вскрытия — именно ключ (мудрость выше порога открыла бы дверь хакером, `Hacked`, без списания отмычки).
     let actor_number = scene
         .bodies()
         .find(|(_, placement)| {
@@ -963,8 +873,7 @@ fn depot01a_is_clickable_and_pickable() {
     );
 }
 
-/// ДАЛЁКИЙ банкомат: клик строит ходьбу и откладывает вскрытие до прибытия
-/// (`sub_568640` слот 1 → `sub_5AD870(0x8FBB)` → `sub_567E20` слот 2).
+/// ДАЛЁКИЙ банкомат: клик строит ходьбу и откладывает вскрытие до прибытия (`sub_568640` слот 1 → `sub_5AD870(0x8FBB)` → `sub_567E20` слот 2).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_far_container_is_walked_up_to_before_it_opens() {
@@ -979,7 +888,7 @@ fn a_far_container_is_walked_up_to_before_it_opens() {
         .object_hex("bmachine")
         .expect("BMachine на china_town");
     {
-        // Соседство 2651 <-> гекс банкомата -- опора замеров этого блока проверок.
+        // Соседство 2651 ↔ гекс банкомата — опора замеров этого блока проверок.
         let sealed = scene.sealed_grid.as_ref().expect("china_town has a grid");
         let (ax, ay) = sealed.coords(atm_hex).expect("банкомат в сетке");
         let neighbours: Vec<usize> = (0..6)
@@ -996,10 +905,7 @@ fn a_far_container_is_walked_up_to_before_it_opens() {
     assert_ne!(scene.body(hacker).hex, atm_hex, "боец вдали от банкомата");
 
     assert!(scene.debug_click_object("bmachine"), "клик съеден");
-    // С момента КЛИКА ничего не печатается — вскрытие отложено до прибытия.
-    // (`neutralize_player_hostiles` выше кладёт в ленту свои строки-отношения:
-    // с 2026-09-22 смена отношения печатает «X - Игрок - …» — слушатель sub_510CB0,
-    // поэтому прежняя проверка «вся лента пуста» мерила уже не клик.)
+    // С момента КЛИКА ничего не печатается: вскрытие отложено до прибытия. `neutralize_player_hostiles` выше кладёт в ленту свои строки-отношения (смена отношения печатает «X - Игрок - …», слушатель `sub_510CB0`), поэтому проверка «вся лента пуста» мерила бы уже не клик.
     let messages_at_click = scene.debug_messages().len();
     assert!(
         scene.debug_messages()[messages_at_click..].is_empty(),
@@ -1047,10 +953,7 @@ fn a_far_container_is_walked_up_to_before_it_opens() {
     );
 }
 
-/// Шаг 2 ≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик по машине строит ПОДХОД
-/// (слот 1, `sub_5683A0` → `0x8FBB`), и по прибытии боец садится (слот 2 →
-/// `ShipmentActivity` → слот 4 `sub_581EC0`). Автобус принял сторону севшего (свойство 2
-/// [`carrier::CrewStrategy`]).
+/// Шаг 2 ≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик по машине строит ПОДХОД (слот 1, `sub_5683A0` → `0x8FBB`), по прибытии боец садится (слот 2 → `ShipmentActivity` → слот 4 `sub_581EC0`). Автобус принял сторону севшего (свойство 2 [`carrier::CrewStrategy`]).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipment_click_walks_the_selected_body_to_the_vehicle_and_seats_him() {
@@ -1058,8 +961,7 @@ fn a_shipment_click_walks_the_selected_body_to_the_vehicle_and_seats_him() {
         return;
     };
     let jeep = the_jeep(&scene);
-    // ДВЕ клетки от габарита: маршрут подхода обязан быть непустым (при клетке вплотную
-    // `sub_5683A0` не строит ходьбы, и посадка идёт сразу).
+    // ДВЕ клетки от габарита: маршрут подхода обязан быть непустым (при клетке вплотную `sub_5683A0` ходьбы не строит, посадка идёт сразу).
     let near = a_free_cell_beside(&scene, jeep, 4);
     let start_hex = {
         let grid = scene.debug_grid().expect("china_town ships a grid");
@@ -1102,7 +1004,7 @@ fn a_shipment_click_walks_the_selected_body_to_the_vehicle_and_seats_him() {
         Some(jeep),
         "севший не в той машине"
     );
-    // Ничейная машина приняла сторону севшего: слово теперь отряд игрока.
+    // Ничейная машина приняла сторону севшего: слово теперь — отряд игрока.
     assert_eq!(
         scene
             .entities()
@@ -1115,13 +1017,7 @@ fn a_shipment_click_walks_the_selected_body_to_the_vehicle_and_seats_him() {
     );
 }
 
-/// Шаг 2, отказ ≙ `sub_564520` [0x564B00-область] → `sub_514A40`: в полной/чужой машине
-/// клик отвечает `gf_full_veh` и посадки нет. Здесь сторона: скриптовый `armored_vechicle`
-/// после KDR-144 (п.4, коммит про трамвай) спавнится «ничьим» — как у оригинала, где
-/// скриптовый путь `spawnz` не читает `team`, — поэтому «чужую» сторону тест выставляет слову
-/// сам (какую до того несла строка расстановки): боец отряда ей не свой ⇒
-/// [`carrier::can_board`] отказывает, и гейт клика (тот же слот 3 стратегии) обязан ответить
-/// ключом оригинала.
+/// Шаг 2, отказ ≙ `sub_564520` [0x564B00-область] → `sub_514A40`: в полной/чужой машине клик отвечает `gf_full_veh`, посадки нет. Скриптовый `armored_vechicle` спавнится «ничьим» — как у оригинала, где скриптовый путь `spawnz` `team` не читает, — поэтому «чужую» сторону тест выставляет слову сам (боец отряда ей не свой ⇒ [`carrier::can_board`] отказывает), и гейт клика (тот же слот 3 стратегии) обязан ответить ключом оригинала.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipment_click_on_a_foreign_full_vehicle_answers_gf_full_veh() {
@@ -1148,8 +1044,7 @@ fn a_shipment_click_on_a_foreign_full_vehicle_answers_gf_full_veh() {
         .map(|(number, _)| number)
         .next()
         .expect("на h_house за игрока стоит Хакер");
-    // Скриптовая техника «ничья» — для проверки чужой стороны переводим её слову в enemy
-    // (тем же швом, каким расстановка задала бы её таблицей).
+    // Скриптовая техника «ничья»: для проверки чужой стороны переводим слово в enemy (тем же швом, каким расстановка задала бы её таблицей).
     scene.entities.set_team(bus, registry::TEAM_ENEMY);
     scene.debug_set_frame_size(1280, 720);
     scene.debug_select(ours);
@@ -1174,9 +1069,7 @@ fn a_shipment_click_on_a_foreign_full_vehicle_answers_gf_full_veh() {
     );
 }
 
-/// Шаг 3 ≙ `LandingCursorMgr::click` (`sub_569020`): сидящий выделенный боец кликает по
-/// земле — выходит из машины на свободную клетку (активность `sub_5AD740`), экипаж теряет
-/// его, а машина теряет и сторону, если он был последним (свойство 2 [`carrier::CrewStrategy`]).
+/// Шаг 3 ≙ `LandingCursorMgr::click` (`sub_569020`): сидящий выделенный боец кликает по земле — выходит из машины на свободную клетку (активность `sub_5AD740`), экипаж его теряет, а машина теряет и сторону, если он был последним (свойство 2 [`carrier::CrewStrategy`]).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landing_click_unboards_the_selected_body_onto_a_free_cell() {
@@ -1222,10 +1115,7 @@ fn a_landing_click_unboards_the_selected_body_onto_a_free_cell() {
     );
 }
 
-/// **§5**: гибель техники = эффект смерти в точке тела + урон по площади
-/// `death_damage` в радиусе `death_radius`, экипаж выбывает, тело исчезает. Снапшоты колонок
-/// `tech.txt` (`patrol_drone`: `hit_small_explosion`, `12,strike`, `2.5`) делаются при
-/// загрузке, так что настоящий дрон проверяется без ручной подмены.
+/// Гибель техники = эффект смерти в точке тела + урон по площади `death_damage` в радиусе `death_radius`, экипаж выбывает, тело исчезает. Снапшоты колонок `tech.txt` (`patrol_drone`: `hit_small_explosion`, `12,strike`, `2.5`) делаются при загрузке, настоящий дрон проверяется без ручной подмены.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew() {
@@ -1264,13 +1154,13 @@ fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew
 
     scene.debug_kill_body(vehicle, Some(killer));
 
-    // 1. Эффект смерти -- имя из `tech.txt` `death_effect`, «посадка на землю».
+    // 1. Эффект смерти — имя из `tech.txt` `death_effect`, «посадка на землю».
     let live = scene.debug_effect_systems();
     assert!(
         live[effects_before..].contains(&"hit_small_explosion"),
         "эффект смерти длона сыгран: {live:?}"
     );
-    // 2. Урон по площади: сосед в радиусе 2.5 получил ровно 12 (спад на нуле -- 1.0).
+    // 2. Урон по площади: сосед в радиусе 2.5 получил ровно 12 (спад на нуле — 1.0).
     let neighbour_health_after = scene
         .try_body(neighbour)
         .and_then(|body| body.health)
@@ -1280,18 +1170,13 @@ fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew
         12,
         "death_damage 12,strike доставлен соседу в death_radius 2.5"
     );
-    // 3. Экипаж выбыл вместе с носителем (уже работавший путь N2.4 не сломан).
+    // 3. Экипаж выбыл вместе с носителем.
     assert!(scene.is_gone(passenger), "пассажир погиб вместе с машиной");
     // 4. Тело машины исчезло из реестра (`sub_546430`: останков НЕТ).
     assert!(scene.is_gone(vehicle));
 }
 
-/// (живой прогон 09.09 вечер-4: «трамвай уехал и просто высадил хакера на том
-/// месте, где он садился»): скриптовый ПЕРЕЕЗД носителя (`disappear`+`spawnz` одним прогоном,
-/// как `_bus_turn.act` возит трамваи) УНОСИТ экипаж с собой — пассажиры ждут новый корпус
-/// ([`RespawnCrew`]) и садятся в него же, оставаясь запаркованными: боец «едет».
-/// Пара трамвая честная: `city_bus_02` → `city_bus_02a`, обе строки china_town с ПУСТОЙ фазой
-/// (spawnz больше никого не пересоздаёт — jeep стоит фазой 0).
+/// Скриптовый ПЕРЕЕЗД носителя (`disappear`+`spawnz` одним прогоном, как `_bus_turn.act` возит трамваи) УНОСИТ экипаж с собой: пассажиры ждут новый корпус ([`RespawnCrew`]) и садятся в него же, оставаясь запаркованными — боец «едет» (раньше трамвай уезжал и высаживал хакера там, где он садился). Пара трамвая честная: `city_bus_02` → `city_bus_02a`, обе строки china_town с ПУСТОЙ фазой (spawnz больше никого не пересоздаёт — jeep стоит фазой 0).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_respawned_carrier_picks_up_the_vanished_crew() {
@@ -1326,12 +1211,10 @@ fn a_respawned_carrier_picks_up_the_vanished_crew() {
     assert!(scene.debug_board_carrier(bus, moru));
     assert_eq!(scene.drawn_body(moru), None, "фигура посаженного скрыта");
 
-    // Скриптовый переезд трамвая: исчез — появился, тем же прогоном (обойдем
-    // стриггер-очередь: оба глагола напрямую, как их исполняет один ParallelAct акта).
+    // Скриптовый переезд трамвая: исчез — появился, тем же прогоном (стриггер-очередь обходим: оба глагола напрямую, как их исполняет один ParallelAct акта).
     use crate::logic::pol::world::ScriptWorld as _;
     assert_eq!(scene.disappear("city_bus_02"), 1);
-    // Разрыв листьев «в разных кадрах» (как живая очередь могла бы разнести start/update):
-    // полсекунды тиков — фолбэк-дедлайн (2 с) ещё НЕ наступил, экипаж обязан ждать.
+    // Разрыв листьев «в разных кадрах» (как живая очередь могла бы разнести start/update): полсекунды тиков — фолбэк-дедлайн (2 с) ещё НЕ наступил, экипаж обязан ждать.
     tick_china_town(&mut scene, 30);
     assert_eq!(
         scene.debug_body_carrier(moru),
@@ -1371,10 +1254,7 @@ fn a_respawned_carrier_picks_up_the_vanished_crew() {
     );
 }
 
-/// (живой прогон 09.09 вечер-4: «даже по самой машине кликнуть — не получается
-/// выделить, просто высаживается»): сторона ЦЕЛИ курсора — СЛОВО записи. Носитель принял
-/// сторону отряда словом при посадке; seated-ветка `sub_573360` (`cmp eax,4` → Select)
-/// обязана видеть свою машину — клик по ней ВЫДЕЛЯЕТ машину, а не высаживает бойца.
+/// Сторона ЦЕЛИ курсора — СЛОВО записи («даже по самой машине кликнуть — не получается выделить, просто высаживается»): носитель принял сторону отряда словом при посадке, seated-ветка `sub_573360` (`cmp eax,4` → Select) обязана видеть свою машину — клик по ней ВЫДЕЛЯЕТ машину, а не высаживает бойца.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_body_selects_his_own_carrier_instead_of_landing() {
@@ -1404,9 +1284,7 @@ fn a_seated_body_selects_his_own_carrier_instead_of_landing() {
     assert_eq!(scene.selected, Some(jeep), "выделение не перешло на машину");
 }
 
-/// (живой прогон 09.09 вечер-4: «высаживается в любом месте карты, даже на другом
-/// конце»): клетка выхода — ТОЛЬКО из круга клеток вокруг габарита носителя. Клик на дальний
-/// конец карты выбирает БЛИЖАЙШУЮ клетку круга, а не сам хекс под курсором.
+/// Клетка выхода — ТОЛЬКО из круга клеток вокруг габарита носителя («высаживается в любом месте карты, даже на другом конце»): клик на дальний конец карты выбирает БЛИЖАЙШУЮ клетку круга, а не гекс под курсором.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landing_click_lands_within_the_carriers_drop_ring_only() {

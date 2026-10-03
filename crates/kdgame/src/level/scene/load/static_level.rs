@@ -2,18 +2,11 @@
 
 use crate::level::scene::*;
 
-/// Projects M2 world geometry.  A level's transient floor-basis meshes are already in world
-/// coordinates; the safe object subset instances `shared_meshes` by applying its serialized
-/// row-vector placement in map space before the shared asset's root transform.
-/// Фолбэк-версия [`Self::project_placed_objects`]-пути: статические хранилища плюс
-/// размещения. Каждый элемент — [`PlacedMeshes`]: рендер, индекс размещения (
-/// нужен сборке для меток дроу) и, для анимируемой детали, локальные матрицы кусков —
-/// см. KDR-97 у `project_placed_objects`.
+/// Проекция геометрии мира M2. Переходные меши пола-basis уровня уже в мировых координатах; безопасное подмножество объектов инстанцирует `shared_meshes`, применяя сериализованное построчное размещение в пространстве карты перед корневым трансформом общего ассета. Версия-фолбэк пути [`Self::project_placed_objects`]: статические хранилища плюс размещения. Каждый элемент — [`PlacedMeshes`]: рендер, индекс размещения (нужен сборке для меток дроу) и, для анимируемой детали, локальные матрицы кусков (см. `project_placed_objects`).
 #[derive(Debug)]
 pub(in crate::level::scene) struct PlacedMeshes {
     pub(in crate::level::scene) render: RenderMesh,
-    /// Индекс размещения в `document.object_placements`; `None` — запись статических
-    /// хранилищ.
+    /// Индекс размещения в `document.object_placements`; `None` — запись статических хранилищ.
     pub(in crate::level::scene) placement: Option<usize>,
     /// Локальные матрицы кусков у размещения с непустой дорожкой ключей.
     pub(in crate::level::scene) local_worlds: Option<Vec<Matrix3>>,
@@ -43,31 +36,17 @@ pub(in crate::level::scene) fn project_static_and_placed_meshes(
     renders
 }
 
-/// Just the placed object instances, without the floor-basis repositories.
-///
-/// The original loads world geometry (`general/basis`, step 7) and objects (step 13) from separate
-/// sections, so rendering from `general/basis` must still draw these on top; the floor-basis
-/// repositories are the part `general/basis` supersedes.
-///
-/// Каждый элемент несёт индекс размещения в `document.object_placements` и — для
-/// размещения с непустой дорожкой ключей (анимируемая деталь, створка двери) — ЛОКАЛЬНЫЕ
-/// матрицы кусков, снятые ДО наложения матрицы записи: сборка кадра кладёт поверх них
-/// матрицу, выбранную из дорожки ([`super::keyanim::KeyTracks::sample_matrix`]), как
-/// оригинал перезаписывает матрицу записи выборкой `phase × duration`
-/// ([ДИЗ 0x43290E `call 0x428090`]).
+/// Только размещённые объекты, без репозиториев пола-basis. Оригинал грузит геометрию мира (`general/basis`, шаг 7) и объекты (шаг 13) из разных секций, поэтому рендер из `general/basis` обязан дорисовать и их; репозитории пола — то, что `general/basis` вытесняет. Каждый элемент несёт индекс размещения в `document.object_placements` и, для размещения с непустой дорожкой ключей (анимируемая деталь, створка двери), ЛОКАЛЬНЫЕ матрицы кусков до наложения матрицы записи: сборка кадра кладёт поверх выбранную из дорожки матрицу ([`super::keyanim::KeyTracks::sample_matrix`]), как оригинал перезаписывает матрицу записи выборкой `phase × duration` ([ДИЗ 0x43290E `call 0x428090`]).
 pub(in crate::level::scene) fn project_placed_objects(
     document: &LevelDocument,
 ) -> Vec<(usize, RenderMesh, Option<Vec<Matrix3>>)> {
     let mut renders = Vec::with_capacity(document.object_placements.len());
     for (placement_index, placement) in document.object_placements.iter().enumerate() {
-        // `LevelDocument` bounds-checks the index while parsing.  Keep this defensive guard so a
-        // manually assembled public document cannot make scene projection panic.
+        // `LevelDocument` проверяет границы индекса при разборе; защитный гвард оставлен, чтобы вручную собранный публичный документ не мог уронить проекцию сцены.
         let Some(mesh) = document.shared_meshes.get(placement.shared_mesh_index) else {
             continue;
         };
-        // Анимируемая деталь: ключи хранит размещение, локальные миры кусков пригодятся
-        // сборке кадра. Непустая дорожка — тот же критерий, что у оригинала: объект с
-        // длительностью <= 0.001 дверью не остаётся (`sub_4364D0`, [ДИЗ]).
+        // Анимируемая деталь: ключи хранит размещение, локальные миры кусков нужны сборке кадра. Критерий оригинала тот же: объект с длительностью <= 0.001 дверью не остаётся (`sub_4364D0`, [ДИЗ]).
         let animated = !placement.anim.is_empty();
         let mut local_worlds = animated.then(Vec::new);
         let mut render = mesh.render_mesh();
@@ -88,26 +67,9 @@ pub(in crate::level::scene) fn project_placed_objects(
     renders
 }
 
-/// Projects the level's `general/basis` geometry into renderer-neutral pieces, one per
-/// `(material, floor)` pair, paired with the floor each piece belongs to.
-///
-/// This is the stream the original renders from (load step 7, `sub_418890`), and unlike the
-/// `MASCEV04` floor repositories it carries a second (lightmap) UV set. Positions are already in
-/// world space, so every piece's transform is the identity.
-///
-/// Faces are grouped by name-table material AND floor: the renderer binds one base texture
-/// per draw, and splitting by floor is what lets [`FloorVisibility`] hide the upper floor without
-/// hiding materials the ground floor also uses. A material used on both floors becomes two draws
-/// instead of one -- see the corpus measurement in `level_corpus.rs` for how often that happens.
-/// Indices are remapped per group.
-///
-/// (сток ВЗ): индексы кусков — u32. Старый гвард «уровень целиком ≤ 65535 вершин,
-/// значит каждая группа влезает в u16» опровергнут стоковой поставкой ВЗ:ПИ: pd_5floor несёт
-/// 74272 вершины basis (probe `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`), и u16-гвард
-/// отвергал карту целиком. Выбор сделан в пользу u32-индексов буфера (`IndexFormat::Uint32`)
-/// — это НЕ-faithful по разбиению draw (оригинал держит пер-дро vertex-base в общей таблице,
-/// порт ремапит индексы по группам), но наблюдаемо эквивалентно; faithful пер-дро vertex-base —
-/// отдельная веха.
+/// Проекция геометрии `general/basis` уровня в нейтральные к рендереру куски — по одному на пару `(материал, этаж)`, с этажом куска. Это поток, из которого рендерит оригинал (шаг загрузки 7, `sub_418890`), и в отличие от репозиториев пола `MASCEV04` он несёт второй (lightmap) набор UV. Позиции уже мировые, трансформ каждого куска — единичный.
+/// Грани группируются по материалу таблицы имён И этажу: рендер биндит одну базовую текстуру на дроу, а деление по этажу позволяет [`FloorVisibility`] скрывать верхний этаж, не скрывая материалы нижнего. Материал на обоих этажах — два дроу вместо одного (частота — замер в `level_corpus.rs`). Индексы ремапятся по группам.
+/// ОТСТУПЛЕНИЕ (сток ВЗ): индексы кусков — u32. Гвард «уровень ≤ 65535 вершин, значит группа влезает в u16» опровергнут стоковой поставкой ВЗ:ПИ: pd_5floor несёт 74272 вершины basis (`docs/audit/probes/2026-09-22-mllev-10-vs-11.py`), u16-гвард отвергал карту целиком. Выбраны u32-индексы буфера (`IndexFormat::Uint32`): оригинал держит пер-дро vertex-base в общей таблице, порт ремапит индексы по группам — наблюдаемо эквивалентно.
 pub(in crate::level::scene) fn project_basis_geometry(
     basis: &BasisGeometry,
 ) -> Result<Vec<(RenderPiece, Floor)>, GameLoadError> {
@@ -119,9 +81,7 @@ pub(in crate::level::scene) fn project_basis_geometry(
             .push(face);
     }
 
-    // One scratch row reused across groups, reset through `touched` so the cost stays proportional
-    // to the group rather than to the level's whole vertex table. сентинел и локальные
-    // индексы u32 — группа может нести больше 65536 вершин (pd_5floor: 74272 в сумме).
+    // Одна временная строка на все группы, сброс через `touched`: стоимость пропорциональна группе, а не всей вершинной таблице уровня. Сентинел и локальные индексы u32: группа может нести больше 65536 вершин (pd_5floor: 74272 в сумме).
     let mut local_of_global = vec![u32::MAX; basis.vertices.len()];
     let mut touched: Vec<u32> = Vec::new();
     let mut pieces = Vec::with_capacity(faces_by_key.len());
@@ -175,9 +135,7 @@ pub(in crate::level::scene) fn project_basis_geometry(
     Ok(pieces)
 }
 
-/// The level's world-space AABB, expressed as the axis-aligned [`Obb3`] the camera framing uses.
-/// `general/basis` geometry needs no per-piece transform, so the section's own derived bounds
-/// (`sub_418890`'s AABB-expand over face vertices) are already in world space.
+/// Мировой AABB уровня как осевой [`Obb3`] для кадрирования камеры. Геометрия `general/basis` не требует трансформа по куску, поэтому собственные границы секции (AABB-расширение `sub_418890` по вершинам граней) уже мировые.
 pub(in crate::level::scene) fn basis_bounds(basis: &BasisGeometry) -> Obb3 {
     let center = [
         (basis.bounds_min[0] + basis.bounds_max[0]) * 0.5,
@@ -192,16 +150,12 @@ pub(in crate::level::scene) fn basis_bounds(basis: &BasisGeometry) -> Obb3 {
     Obb3::aabb(center, half)
 }
 
-/// The engine's row-major identity, used as every basis piece's transform: `general/basis`
-/// positions are already in world space.
+/// Единичная построчная матрица движка — трансформ каждого куска basis: позиции `general/basis` уже мировые.
 pub(in crate::level::scene) const BASIS_WORLD: Matrix3 = Matrix3([
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ]);
 
-/// `Scripts/Logic/str_res.txt`, the text every message key resolves through.
-///
-/// Unreadable is not fatal, for the same reason a missing font is not: the table only decides what
-/// the messages SAY, and `sub_5230E0` itself answers with a blank for anything it cannot find.
+/// `Scripts/Logic/str_res.txt`, текст, через который разрешается каждый ключ сообщения. Нечитаемый файл не фатален, как отсутствующий шрифт: таблица решает лишь, что сообщения ГОВОРЯТ, а `sub_5230E0` сам отвечает пустотой на всё, чего не найдёт.
 pub(in crate::level::scene) fn load_string_table(
     assets: &Assets,
 ) -> crate::logic::str_res::StringTable {
@@ -214,26 +168,12 @@ pub(in crate::level::scene) fn load_string_table(
     }
 }
 
-/// ≙ `WidgetFactory::Load("GameScreen")` (`sub_48B4D0`) plus the picture and font loads the
-/// eight widget constructors do: the HUD, its art, and every face it names.
-///
-/// A missing table, picture or font is NOT a load failure. The original would have no interface at
-/// all without them, but this port drew nothing over the frame for eight milestones and every
-/// other subsystem still works; refusing to open a level because one `.tga` is gone would turn a
-/// cosmetic gap into an unplayable one. Every reason goes to the log and the scene runs bare.
-///
-/// [`MESSAGE_FACE`] is loaded whether or not the HUD names it, because the message pane is this
-/// port's own overlay and has no widget to ask for its font.
-/// Прочитать `Scripts/interface/Flags.txt` — таблицу точек карт вкладки
-/// navigation. ≙ `off_6F2678` («scripts/interface/Flags.txt») в `sub_46E790`; байндер
-/// колонок у оригинала в корпусе не разобран, порт берёт колонки по имени
-/// (`level color xy hint image description` [ДАН]), лишние/недостающие строки молча пропуская.
+/// ≙ `WidgetFactory::Load("GameScreen")` (`sub_48B4D0`) плюс загрузки картинок и шрифтов восьми конструкторов виджетов: HUD, его графика и каждая названная гарнитура. Отсутствие таблицы, картинки или шрифта НЕ отказ загрузки: оригинал без них остался бы вовсе без интерфейса, а порт восемь вех не рисовал ничего поверх кадра, и остальное работает; отказ открыть уровень из-за пропавшего `.tga` превратил бы косметический пробел в неиграбельность. Причины идут в лог, сцена работает «голой». [`MESSAGE_FACE`] грузится, называет ли его HUD или нет: панель сообщений — собственный оверлей порта без виджета, который спросил бы шрифт.
+/// Ниже — док `load_navigation_flag_rows`: прочитать `Scripts/interface/Flags.txt` — таблицу точек карт вкладки navigation, ≙ `off_6F2678` («scripts/interface/Flags.txt») в `sub_46E790`; байндер колонок у оригинала не разобран, порт берёт колонки по имени (`level color xy hint image description` [ДАН]), лишние/недостающие строки молча пропуская.
 pub(in crate::level::scene) fn load_navigation_flag_rows(
     assets: &Assets,
 ) -> Vec<NavigationFlagRow> {
-    // Проводка модуля: парсит [`crate::logic::flags`] — тот же файл, та же грамматика;
-    // байндер колонок у оригинала в корпусе не разобран, порт берёт колонки по имени
-    // (`level color xy hint image description` [ДАН]).
+    // Модуль [`crate::logic::flags`] парсит тот же файл той же грамматикой; колонки берутся по имени (`level color xy hint image description` [ДАН]), байндер оригинала не разобран.
     match crate::logic::flags::Flags::load(assets) {
         Ok(flags) => flags
             .all()
@@ -243,8 +183,7 @@ pub(in crate::level::scene) fn load_navigation_flag_rows(
                 color: flag.color.clone(),
                 x: flag.x,
                 y: flag.y,
-                // Колонки описания и картинки места — их читает `sub_470910`
-                // при создании Flag-виджетов (колонка 5 → `Flag+17`, колонка 4 → `+23`).
+                // Колонки описания и картинки места читает `sub_470910` при создании Flag-виджетов (колонка 5 → `Flag+17`, колонка 4 → `+23`).
                 description: flag.description.trim().to_owned(),
                 image: flag.image.trim().to_owned(),
             })
@@ -289,8 +228,7 @@ pub(in crate::level::scene) fn load_interface(
         if fonts.is_resolved(name) {
             return;
         }
-        // `FontMgr::Get` builds `fonts/<name>.mlf` itself (`sub_4B9130`); resolving it through the
-        // overlay index is what lets a mod ship its own face.
+        // `FontMgr::Get` сам строит `fonts/<name>.mlf` (`sub_4B9130`); разрешение через индекс оверлея позволяет моду поставлять собственную гарнитуру.
         let path = assets.asset(&FontMgr::path(name));
         let font = match std::fs::read(&path) {
             Ok(bytes) => match Font::parse(name, &bytes) {
@@ -317,7 +255,7 @@ pub(in crate::level::scene) fn load_interface(
         match std::fs::read(&path) {
             Ok(bytes) => match Screen::parse(&format!("{stem}.txt"), &bytes) {
                 Ok(mut screen) => {
-                    // `sub_48C2B0`: every `tip` cell is a string-resource KEY, resolved at load.
+                    // `sub_48C2B0`: каждая ячейка `tip` — КЛЮЧ строкового ресурса, разрешается при загрузке.
                     screen.resolve_tips(strings);
                     Some(screen)
                 }
@@ -333,12 +271,7 @@ pub(in crate::level::scene) fn load_interface(
         }
     };
 
-    // ≙ `sub_461C70`: the HUD is FOUR sheets, not one -- `GameScreen.txt` plus the three nested
-    // `Dialog`s its constructor news (`MessageWindow`, six `PersonIconMgr::Monitor`, and the
-    // vehicle monitor this port has no seated body to fill).
-    // W5c: лист `VehicleMonitor.txt` читается тем же `sheet(...)`; его отсутствие — не
-    // отказ HUD (панели просто не строятся), как отсутствие любой другой вложенной панели
-    // не отказывало бы экран.
+    // ≙ `sub_461C70`: HUD — ЧЕТЫРЕ листа, не один: `GameScreen.txt` плюс три вложенных `Dialog` его конструктора (`MessageWindow`, шесть `PersonIconMgr::Monitor` и монитор техники, который порту нечем заполнять без посаженного тела). Лист `VehicleMonitor.txt` читается тем же `sheet(...)`; его отсутствие не отказ HUD (панели просто не строятся), как отсутствие любой вложенной панели.
     let vehicle_monitor_sheet = sheet(VEHICLE_MONITOR_SCREEN);
     let hud = match (
         sheet(HUD_SCREEN),
@@ -362,19 +295,11 @@ pub(in crate::level::scene) fn load_interface(
         }
     };
 
-    // M8 block 4, part B: the five other in-game screens, as frames.
+    // Пять других внутриигровых экранов — как рамки.
     let mut in_game_screens: BTreeMap<String, Screen> = BTreeMap::new();
     for stem in IN_GAME_SCREENS {
         if let Some(mut screen) = sheet(stem) {
-            // ≙ хвост конструктора `sub_46F210` (`[ДИЗ 0046F210_sub:148-152]`,
-            // SetVisible(0) слотом 17): виджеты РЕДАКТОРА дневника (`theme_edit`,
-            // `content_edit`, `ok`, `cancel`) рождаются СКРЫТЫМИ — режим редактора
-            // (`sub_470CF0`) показывает их. Порт грузил их как обычные виджеты, и
-            // `content_edit` (113,134,599,422 — тот же регион, что у `content`) стоял позже
-            // по таблице: `Screen::hit_test` с хвоста отдавал ЕГО — все клики по тексту
-            // квеста уходили в ничем не обрабатываемое имя (проба
-            // `docs/audit/probes/2026-09-19-journal-probe.rs`: hit_test центра content ==
-            // "content_edit"); `theme_edit` так же накрывал `theme_name`.
+            // ≙ хвост конструктора `sub_46F210` (`[ДИЗ 0046F210_sub:148-152]`, SetVisible(0) слотом 17): виджеты РЕДАКТОРА дневника (`theme_edit`, `content_edit`, `ok`, `cancel`) рождаются СКРЫТЫМИ, режим редактора (`sub_470CF0`) показывает их. Порт грузил их как обычные: `content_edit` (113,134,599,422 — тот же регион, что `content`) стоял позже по таблице, `Screen::hit_test` с хвоста отдавал ЕГО, и все клики по тексту квеста уходили в необрабатываемое имя (`docs/audit/probes/2026-09-19-journal-probe.rs`); `theme_edit` так же накрывал `theme_name`.
             if *stem == "JournalSheet" {
                 for name in ["theme_edit", "content_edit", "ok", "cancel"] {
                     if let Some(widget) = screen.widget_mut(name) {
@@ -386,19 +311,13 @@ pub(in crate::level::scene) fn load_interface(
         }
     }
 
-    // M8 block 9 ≙ `sub_461C70`'s call to `sub_473E10`: the level's screen factory builds the
-    // hidden-movement curtain alongside every other in-game screen. It is NOT one of
-    // `IN_GAME_SCREENS` because it is not a frame the player opens -- it is assembled
-    // (`HiddenMovementScreen::new` pulls the bar out of the child list) and driven by the form
-    // machine, not by `Screens::show` alone.
+    // ≙ вызов `sub_473E10` из `sub_461C70`: фабрика экранов уровня строит занавес скрытого движения рядом с остальными внутриигровыми экранами. Он НЕ из `IN_GAME_SCREENS`: это не рамка, которую открывает игрок, а собранный (`HiddenMovementScreen::new` вынимает полосу из списка детей) и ведомый машиной форм экран, не одним `Screens::show`.
     let forms = crate::logic::hidden_movement_screen::FormMgr::new(
         sheet(HIDDEN_MOVEMENT_SCREEN)
             .map(crate::logic::hidden_movement_screen::HiddenMovementScreen::new),
     );
 
-    // Блок B ≙ `MenuMgr::ic_MouseCursor::ctor` (`0x478430`): двенадцать строк курсора читаются
-    // ровно там же, где остальные листы интерфейса. До 2026-08-13 этот файл не читал никто, и в
-    // игре был виден системный курсор.
+    // ≙ `MenuMgr::ic_MouseCursor::ctor` (`0x478430`): двенадцать строк курсора читаются там же, где остальные листы интерфейса (раньше файл не читал никто, и в игре был виден системный курсор).
     let cursor_table = match assets.asset_bytes(crate::logic::cursors::LOGICAL_PATH) {
         Ok(bytes) => match crate::logic::cursors::CursorTable::parse(&bytes) {
             Ok(table) => table,
@@ -453,12 +372,7 @@ pub(in crate::level::scene) fn load_interface(
     (hud, in_game_screens, resources, fonts, forms, cursor_table)
 }
 
-/// Portraits the person monitors will need on this level.
-///
-/// The static census `ui::screen_assets` does not see them: `icon` in `PersonMonitor.txt` has
-/// `static_states = 0`; the runtime (`sub_4682A0`) sets the picture.  The original loads it at the
-/// moment it builds the path; the port loads all of them up front at level load — the same
-/// pictures, just before the first frame, and there are not many.
+/// Портреты, нужные мониторам персонажей этого уровня. Статическая перепись `ui::screen_assets` их не видит: у `icon` в `PersonMonitor.txt` `static_states = 0`, картинку ставит рантайм (`sub_4682A0`). Оригинал грузит её в момент построения пути; порт — все сразу при загрузке уровня, до первого кадра (их немного).
 pub(in crate::level::scene) fn load_portraits<'a>(
     assets: &Assets,
     placements: impl Iterator<Item = &'a PopulationPlacement>,
@@ -472,11 +386,7 @@ pub(in crate::level::scene) fn load_portraits<'a>(
         if placement.team != crate::logic::squad::PLAYER_TEAM || placement.is_vehicle {
             continue;
         }
-        // Состояния ТРИ, а не два. `_gray` («жив, но не выделен») грузится наравне с
-        // остальными — [ДАН] тройка `X.tga`/`X_gray.tga`/`X_dead.tga` шипнута на каждого из 13
-        // героев. ⛔ До раунда 9 здесь было два состояния, и это вторая половина дефекта «портрет не
-        // сереет»: даже с верным выбором состояния картинки не оказалось бы в ресурсах, и портрет
-        // невыделенного бойца просто ИСЧЕЗ бы вместо того, чтобы стать серым.
+        // Состояний ТРИ, а не два: `_gray` («жив, но не выделен») грузится наравне с остальными — [ДАН] тройка `X.tga`/`X_gray.tga`/`X_dead.tga` шипнута на каждого из 13 героев. С двумя состояниями портрет невыделенного бойца не сереет, а ИСЧЕЗАЕТ: картинки не оказалось бы в ресурсах.
         for state in [
             PortraitState::Normal,
             PortraitState::Gray,
@@ -487,9 +397,7 @@ pub(in crate::level::scene) fn load_portraits<'a>(
                 paths.insert(logical);
             }
         }
-        // И большой портрет листа персонажа (`hero_portrait`, `_big.tga`) — тем же
-        // предзагрузчиком и по тому же отбору, иначе экран инвентаря показывал бы пустое место,
-        // как он и показывал до сих пор.
+        // И большой портрет листа персонажа (`hero_portrait`, `_big.tga`) — тем же предзагрузчиком и по тому же отбору, иначе экран инвентаря показывал бы пустое место.
         let big = crate::level::hud::hero_portrait_path(&placement.sys_name);
         if !big.is_empty() {
             paths.insert(big);
@@ -527,16 +435,7 @@ pub(in crate::level::scene) fn load_level_shader_or_fallback(
     }
 }
 
-/// Splits a piece between M2.1's folded single-stage fast path and M2.5's general multipass path
-/// (design doc §3): a material whose [`StageList`](super::shader::StageList) is exactly the folded
-/// base+lightmap pair, or resolves to at most one stage, keeps rendering through the untouched
-/// legacy path -- [`ShaderDef::base_material`]/[`ShaderDef::material_state`] already produce the
-/// right result for both cases (including the 19 divergent reflection-placeholder-then-real-texture
-/// materials the census found, whose selected single stage is never the reflection placeholder
-/// itself -- `ShaderStage::base_material` excludes any stage carrying `tcGen reflection`).
-/// Everything else, INCLUDING every material that carries a `tcGen reflection` stage anywhere
-/// (Chunk 2: `folds_to_lightmap_pair` no longer drops it first, `oracle/KNOWN_DIVERGENCES.md`),
-/// goes through [`PreparedLevel::from_multistage_pieces`], which draws every stage for real.
+/// Делит кусок между быстрым однопроходным путём (свёрнутая пара base+lightmap) и общим многопроходным: материал, чей [`StageList`](super::shader::StageList) — ровно свёрнутая пара base+lightmap либо даёт не больше одного прохода, остаётся на нетронутом legacy-пути — [`ShaderDef::base_material`]/[`ShaderDef::material_state`] уже дают верный результат (включая 19 расходящихся материалов «placeholder отражения, затем настоящая текстура», чей выбранный одиночный проход никогда не placeholder: `ShaderStage::base_material` исключает проход с `tcGen reflection`). Всё остальное, ВКЛЮЧАЯ любой материал с `tcGen reflection` где угодно (`folds_to_lightmap_pair` его больше не отбрасывает первым), идёт через [`PreparedLevel::from_multistage_pieces`], рисующий каждый проход по-настоящему.
 pub(in crate::level::scene) enum PiecePlan {
     Legacy {
         texture_key: String,
@@ -549,25 +448,17 @@ pub(in crate::level::scene) enum PiecePlan {
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Метка куска геометрии, принадлежащего размещению объектов уровня: чьё это
-/// размещение в `document.object_placements` и — только у АНИМИРУЕМОЙ детали (створки
-/// двери) — какая локальная матрица куска была ДО наложения матрицы записи. Сборка
-/// (`assemble_static_level`) по меткам возвращает индексы дроу: анимируемые — в
-/// [`StaticAssembly::anim_draws`] (сцена кладёт на них выборку дорожки), ВСЕ размещённые —
-/// в [`StaticAssembly::object_draws`] (разрушение опустошает их геометрию).
+/// Метка куска геометрии размещения объектов уровня: чьё это размещение в `document.object_placements` и, только у АНИМИРУЕМОЙ детали (створки двери), какая локальная матрица куска была ДО наложения матрицы записи. Сборка (`assemble_static_level`) по меткам возвращает индексы дроу: анимируемые — в [`StaticAssembly::anim_draws`] (сцена кладёт на них выборку дорожки), ВСЕ размещённые — в [`StaticAssembly::object_draws`] (разрушение опустошает их геометрию).
 #[derive(Clone, Copy, Debug)]
 pub(in crate::level::scene) struct PartTag {
     pub(in crate::level::scene) placement: usize,
     pub(in crate::level::scene) local: Option<Matrix3>,
 }
 
-/// Анимируемая деталь уровня — редакторское имя, дорожки ключей размещения и
-/// куски геометрии, которыми она рисуется (`(индекс дроу, локальная матрица куска)`).
-/// `draws` пуст у детали, чья геометрия не дала дроу (текстура не разрешилась): фаза
-/// и выборка продолжают работать, двигать нечего.
+/// Анимируемая деталь уровня — редакторское имя, дорожки ключей размещения и куски геометрии (`(индекс дроу, локальная матрица куска)`). `draws` пуст у детали, чья геометрия не дала дроу (текстура не разрешилась): фаза и выборка продолжают работать, двигать нечего.
 #[derive(Debug)]
 pub(in crate::level::scene) struct AnimatedPart {
-    /// `Name` размещения, приведённый к нижнему регистру — ключ реестра дверей.
+    /// `Name` размещения в нижнем регистре — ключ реестра дверей.
     pub(in crate::level::scene) name: String,
     pub(in crate::level::scene) tracks: KeyTracks,
     pub(in crate::level::scene) draws: Vec<(usize, Matrix3)>,
@@ -585,8 +476,7 @@ where
 {
     let mut legacy_pieces = Vec::new();
     let mut multistage_pieces = Vec::new();
-    // Метки идут ПАРАЛЛЕЛЬНО кускам каждого плана — позиция в векторе станет
-    // индексом дроу этого плана (legacy-пакеты нумеруются первыми, multipass следом).
+    // Метки идут ПАРАЛЛЕЛЬНО кускам каждого плана: позиция в векторе станет индексом дроу этого плана (legacy-пакеты нумеруются первыми, multipass следом).
     let mut legacy_tags: Vec<Option<PartTag>> = Vec::new();
     let mut multistage_tags: Vec<Option<PartTag>> = Vec::new();
     let mut diagnostics = BTreeSet::new();
@@ -601,44 +491,19 @@ where
             .material_name
             .as_deref()
             .and_then(|name| shader.definition(name));
-        // Extracted even when the material has no usable stage at all: a definition that only has
-        // lightmap-only/reflection-only stages still has real material-level `cull`/`surfaceparam`
-        // directives worth keeping, even though its texture falls back to the checkerboard below.
-        // A piece with no resolvable definition at all gets the conservative default.
+        // Извлекается, даже когда у материала нет пригодного прохода: определение лишь с lightmap-only/reflection-only проходами всё равно несёт настоящие директивы `cull`/`surfaceparam` уровня материала, хотя текстура падает на шахматку ниже. Кусок без разрешимого определения получает консервативный дефолт.
         let material_state =
             definition.map_or_else(MaterialState::default, ShaderDef::material_state);
         let stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
-        // What actually decides whether the baked atlas modulates this material is whether it has
-        // a `$lightmap` STAGE -- not `surfaceparam nolightmap`, which is a hint to the offline
-        // baker rather than a render state (`MaterialState::lightmapped` carries the surfaceparam
-        // and is intersected with this). The distinction is invisible for `general/basis` walls
-        // and floors, which nearly all carry the stage, and decisive for placed objects, which
-        // carry NO second UV set at all: every shipped `[Vis.Shape]` owns exactly one `TexCoord2`,
-        // so their `lm_uv` is zeroed and modulating them samples one arbitrary atlas texel,
-        // darkening every prop, sign and crate in the level by a constant. The original cannot do
-        // that -- its `$lightmap` stage reads `TEXCOORDINDEX = 1`, which those meshes do not have.
+        // Модулирует ли запечённый атлас материал, решает наличие `$lightmap` ПРОХОДА, а не `surfaceparam nolightmap` — тот подсказка оффлайн-запекальщику, не состояние рендера (`MaterialState::lightmapped` несёт surfaceparam и пересекается с этим). Различие невидимо для стен и полов `general/basis` (почти все несут проход) и решающе для размещённых объектов, у которых второго набора UV НЕТ: каждый шипнутый `[Vis.Shape]` владеет ровно одним `TexCoord2`, их `lm_uv` занулён, и модуляция брала бы один произвольный тексель атласа, затемняя каждый предмет, вывеску и ящик уровня на константу. Оригинал так не может: его `$lightmap` читает `TEXCOORDINDEX = 1`, которого у этих мешей нет.
         let has_lightmap_stage = stages
             .iter()
             .any(|stage| matches!(stage.texture, StageTexture::Lightmap));
-        // ...and the other half of the same question, settled by recon (annotation on `0x4B3900`):
-        // WHICH geometry the original is even willing to hand the atlas to. It has three stage-draw
-        // drivers and they are not equivalent. `general/basis` reaches `sub_4B4020`, which draws
-        // every stage including type 3 (`$lightmap`). Meshes reach `sub_4B3900`/`sub_4B40D0`, and
-        // both skip a type-3 stage outright AND set the material's `+1836` to `-1`, which is the
-        // flag `sub_4B36B0` reads to also refuse the folded base+lightmap pair. So a placed object
-        // never receives the atlas by either route, however its material happens to be written.
-        // The port has no draw-path split to mirror, but it does not need one: `general/basis` is
-        // the only container carrying a second UV set, so an empty `lightmap_uv` is exactly the
-        // geometry the original would have drawn through a mesh driver.
+        // Вторая половина того же вопроса, снятая разведкой (аннотация на `0x4B3900`): КАКУЮ геометрию оригинал вообще готов отдать атласу. Три драйвера отрисовки проходов не эквивалентны: `general/basis` идёт в `sub_4B4020`, рисующий каждый проход, включая тип 3 (`$lightmap`); меши идут в `sub_4B3900`/`sub_4B40D0`, оба пропускают проход типа 3 целиком И ставят материалу `+1836` в `-1` — флаг, по которому `sub_4B36B0` отказывает и свёрнутой паре base+lightmap. Размещённый объект не получает атлас ни одним путём, как бы ни был записан его материал. Зеркалить раздел драйверов порту не нужно: `general/basis` — единственный контейнер со вторым набором UV, поэтому пустой `lightmap_uv` — ровно геометрия, которую оригинал рисовал бы через драйвер мешей.
         let carries_lightmap_uv = !piece.lightmap_uv.is_empty();
         let folds =
             definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
-        // A stage carrying ANY dynamic state (`rgbGen`/`alphaGen` wave/vertex, dynamic
-        // `tcMod`, `zbias`) forces the general multipass path even when it is the material's ONLY
-        // stage -- the legacy path's `MaterialState` has nowhere to carry that state at all (the
-        // same reasoning M2.5 Chunk 2 already applied to `tcGen reflection`). This is what lets a
-        // single-stage animated material like `china_town.shader`'s `NS_Dragon_signShad` (a
-        // `tcMod rotate`-only rotating sign, one stage) actually animate; see the M2.6 report.
+        // Проход с ЛЮБЫМ динамическим состоянием (`rgbGen`/`alphaGen` wave/vertex, динамический `tcMod`, `zbias`) заставляет идти общим многопроходным путём, даже когда он ЕДИНСТВЕННЫЙ проход: `MaterialState` legacy-пути не может нести это состояние (то же рассуждение, что для `tcGen reflection`). Поэтому одинарный анимированный материал вроде `NS_Dragon_signShad` из `china_town.shader` (вращающаяся вывеска, один проход, только `tcMod rotate`) действительно анимируется.
         let any_dynamic = stages.iter().any(RenderStage::has_dynamic_state);
         let plan = if folds || (stages.len() <= 1 && !any_dynamic) {
             if folds {
@@ -694,10 +559,7 @@ where
                             }
                         }
                     },
-                    // No atlas at this level (disabled, or the map ships none): there is nothing
-                    // for this stage to sample, so it is dropped rather than kept as a dangling
-                    // reference -- the same structural reasoning M2.1 already applies to the
-                    // legacy path's `lightmapped` toggle.
+                    // На уровне нет атласа (выключен или карта его не несёт): стадии не с чем сэмплировать, её отбрасывают, а не оставляют висячей ссылкой — то же структурное рассуждение, что у переключателя `lightmapped` legacy-пути.
                     StageTexture::Lightmap if lightmap.is_none() || !carries_lightmap_uv => {
                         continue;
                     }
@@ -711,10 +573,7 @@ where
                     depth_write: stage.depth_write,
                     depth_equal: stage.depth_equal,
                     clamp: stage.clamp,
-                    // Task 6 (§5): a stage carrying `tcGen reflection` renders a view-space
-                    // reflection UV instead of its stored vertex UV (`gpu.rs`'s
-                    // `ShaderKind::Reflection`); never `true` together with `clamp` in the shipped
-                    // corpus (`SHADER-CORPUS-CENSUS.md` §4).
+                    // Проход с `tcGen reflection` рисует view-space UV отражения вместо вершинного (`gpu.rs`, `ShaderKind::Reflection`); с `clamp` вместе в шипнутом корпусе не встречается (`SHADER-CORPUS-CENSUS.md` §4).
                     reflection: stage.tcgen == TcGen::Reflection,
                     no_mipmap: stage.no_mipmap,
                     rgb_gen: stage.rgb_gen,
@@ -725,10 +584,7 @@ where
             }
             PiecePlan::Multistage { stage_inputs }
         };
-        // Resolved once for both plans so the flag never disagrees with what is actually drawn:
-        // the folded pipeline reads it as its lightmap toggle, and a multipass draw carries it
-        // only as material state, where a stale `true` would misreport a draw whose `$lightmap`
-        // stage was just dropped.
+        // Считается один раз для обоих планов, чтобы флаг не расходился с реально рисуемым: свёрнутый конвейер читает его как переключатель lightmap, а multipass-дро несёт лишь как состояние материала, где устаревшее `true` ложно сообщило бы о дро, чей `$lightmap`-проход только что отброшен.
         let material_state = MaterialState {
             lightmapped: material_state.lightmapped && has_lightmap_stage && carries_lightmap_uv,
             ..material_state
@@ -760,9 +616,7 @@ where
             .with_lightmap(atlas)
             .map_err(GameLoadError::Prepare)?;
     }
-    // Позиция куска в своём плане = индекс его дроу; multipass-пакеты идут
-    // следом за legacy (`merge` дописывает в конец). Мепги с небом/эффектами тоже
-    // дописывают, базовые индексы не трогают.
+    // Позиция куска в своём плане = индекс его дроу; multipass-пакеты идут следом за legacy (`merge` дописывает в конец). Меши неба/эффектов тоже дописывают и базовые индексы не трогают.
     let legacy_draw_count = legacy_tags.len();
     let mut anim_draws: BTreeMap<usize, Vec<(usize, Matrix3)>> = BTreeMap::new();
     // Те же метки для ВСЕХ размещений — с локальной матрицей или без неё.
@@ -803,12 +657,7 @@ where
     })
 }
 
-/// Reads and parses `Models/<level>.grid`, once, into the shape both [`load_population`] and
-/// [`GameScene::aim_camera_at_entry`] need. Every failure is reported through the returned
-/// `String` rather than propagated: a level with no usable grid places nobody and cannot answer
-/// `-entry N`, but still loads (mirrors [`load_effects`]'s own "every gap is diagnosed, none of
-/// them fails the level" contract). The `String` always starts with either `"cannot read grid"`
-/// or `"cannot parse grid"`, matched verbatim by `tests/debug_flags.rs`.
+/// Читает и разбирает `Models/<level>.grid` один раз в форму, нужную и [`load_population`], и [`GameScene::aim_camera_at_entry`]. Любой отказ идёт строкой `String`, а не пробрасывается: уровень без годной сетки никого не расставляет и не отвечает на `-entry N`, но загружается (контракт [`load_effects`]: каждый пробел диагностируется, ни один не роняет уровень). `String` всегда начинается с `"cannot read grid"` или `"cannot parse grid"`, их дословно ждёт `tests/debug_flags.rs`.
 pub(in crate::level::scene) fn load_grid(
     assets: &Assets,
     level_name: &str,
