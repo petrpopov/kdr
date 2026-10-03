@@ -206,611 +206,26 @@ impl GpuScene for GameScene {
         if let Some(film) = self.shell.movie.as_mut() {
             return film.on_event(event, ctx);
         }
-        // Рёбра кнопок мыши защёлкиваются для жестов `sub_402CF0` ДО match: жесты камеры и тактический клик — два прочтения одного события.
-        if let UiEvent::MouseButton { state, button } = &event {
-            let pressed = *state == UiElementState::Pressed;
-            match button {
-                UiMouseButton::Left => self.input.mouse.left = pressed,
-                UiMouseButton::Right => self.input.mouse.right = pressed,
-                UiMouseButton::Middle => self.input.mouse.middle = pressed,
-                _ => {}
-            }
-        }
-        // ⛔ Клавиши-состояния защёлкиваются ЗДЕСЬ, выше оверлеев. Замер (`a_shift_release_under_the_exit_question_does_not_stick`): отпускание `Shift` под модальным вопросом
-        // (`Self::pump_exit_question`, `_ => Some(SceneCmd::Continue)`) съедалось, флаг оставался `true`: стрелки вращали камеру вместо панорамы. То же окно даёт меню (`Self::pump_ingame_menu`).
-        // У оригинала окна нет: `sub_56A420` читает `byte_70DC88[DIK]`, который DirectInput держит сам независимо от формы; порт собирает массив из событий там же, где устройство.
-        if let UiEvent::Key { code, state, .. } = &event {
-            let pressed = *state == UiElementState::Pressed;
-            self.input.pressed.set(*code, pressed);
-            // Пять модификаторов, которые оригинал читает из массива УДЕРЖАНИЯ; `repeat` игнорируется.
-            match code {
-                KeyCode::AltLeft | KeyCode::AltRight => self.input.held_keys.alt = pressed,
-                // Cmd — второй физический источник use_ (`HeldKeys::logo`): на macOS владелец привык к Cmd+клику из Wine-запусков (mac-драйвер шлёт Cmd как VK_MENU). Alt — родной модификатор (sub_56DCE0).
-                KeyCode::SuperLeft | KeyCode::SuperRight => self.input.held_keys.logo = pressed,
-                KeyCode::ControlLeft | KeyCode::ControlRight => self.input.held_keys.ctrl = pressed,
-                KeyCode::ShiftLeft | KeyCode::ShiftRight => self.input.held_keys.shift = pressed,
-                KeyCode::KeyH => self.input.held_keys.hack = pressed,
-                KeyCode::KeyG => self.input.held_keys.swap = pressed,
-                _ => {}
-            }
-        }
-        // `Shift` из рёбер «нажал/отпустил» терял отпускание (`Cmd`+`Tab`, системные комбинации, окно поверх) и флаг `Rotate` (`[ДИЗ]` `sub_56DCB0`: `byte_70DCB2` / `byte_70DCBE`)
-        // залипал: каждый клик по карте становился поворотом. Структурная причина: у оригинала нет рёбер, `sub_56A420` читает массив `byte_70DC88[DIK]`.
-        // Аналог на winit — `WindowEvent::ModifiersChanged` с ПОЛНЫМ состоянием (в том числе при возврате фокуса): три модификатора перезаписываются им, рёбра остаются для `H`/`G`.
-        if let UiEvent::Modifiers {
-            shift,
-            ctrl,
-            alt,
-            logo,
-            ..
-        } = &event
-        {
-            self.input.held_keys.shift = *shift;
-            self.input.held_keys.ctrl = *ctrl;
-            self.input.held_keys.alt = *alt;
-            // Второй источник use_: полное состояние платформы не протухает при возврате фокуса.
-            self.input.held_keys.logo = *logo;
-            // `Self::pressed` держит ту же защёлку `Shift` для камеры (`PressedKeys::shift`); расходиться им нельзя.
-            self.input.pressed.shift = *shift;
-        }
+        self.latch_input(&event);
         // Собственный курсор порта ≙ `CMouse::poll`, выше оверлеев: оригинал опрашивает устройство ниже формы, курсор ходит и под диалогом (иначе «да/нет» недостижимы).
         // Два потребителя произведения `счётчик * чувствительность` ([ДИЗ] `0x4AD1B7`, `xmm1`): дельта КАМЕРЫ (`CMouse+0x18`, `0x4AD1BF`) и позиция курсора (`CMouse+0x10`, `0x4AD1F3`).
         // Дельта камеры под оверлеем не копится: пока форма PENDING, `sub_54F6E0` игровую форму не тикает; её съедает `Self::pump_ingame_menu`.
         if let UiEvent::RelativeMouseMotion { delta } = event {
-            let (x, y) = delta;
-            if x.is_finite() && y.is_finite() {
-                let overlay = self.shell.options.is_some();
-                if self.input.captured {
-                    if !overlay {
-                        // Игрок держит камеру — `Self::suspend_camera_take`.
-                        self.suspend_camera_take();
-                        self.rig
-                            .camera
-                            .look((x as f32) * 0.003, -(y as f32) * 0.003);
-                    }
-                } else {
-                    // HiDPI: шаг курсора и накопитель камеры делятся на [`InputState::ui_scale`]: позиция
-                    // зажимается в ЛОГИЧЕСКОМ холсте ([`Self::advance_own_cursor`]), камера делит
-                    // накопитель на тот же холст ([`Self::drive_camera_input`]) — «проход мышью на
-                    // всю ось» один и тот же поворот при любом DPI.
-                    let k = self.input.ui_scale as f32;
-                    let scaled = (
-                        (x as f32) * self.input.mouse_sensitivity / k,
-                        (y as f32) * self.input.mouse_sensitivity / k,
-                    );
-                    // Позиция зажата в `[-1, W] × [-1, H]` ([ДИЗ] `0x46AE56`): мышь за краем
-                    // насыщает её и остаётся в полосе краевого скролла (`Self::cursor_screen`). При
-                    // зажатой правой/средней кнопке позиция НЕ ДВИГАЕТСЯ ≙ `CMouse+0x64` ([ДИЗ]
-                    // `0x402E4A` пишет байт, `0x4AD1D8 jne` перескакивает зажим): точка вращения
-                    // стоит. ⛔ Накопитель камеры копится всегда: `CMouse+0x18` пишется ДО `jne`
-                    // ([ДИЗ] `0x4AD1BF` против `0x4AD1D8`) — заморозка обездвижила бы орбиту.
-                    // ⚠️ Морозить копию позиции ОС-указателя нельзя (он ехал дальше, клик целился в
-                    // доорбитную точку): на жест указатель ЗАПИРАЕТСЯ (`Self::cursor_mode`),
-                    // единственный писатель — `Self::place_own_cursor` (сторож
-                    // `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now`); вне жеста
-                    // позицию кладёт ОС (иначе курсор едет вдвое), а замок на весь уровень ломал
-                    // macOS (нет свободного `MouseMoved`, курсор прилипал к центру).
-                    let camera_button_held = self.input.mouse.camera_gesture();
-                    let pointer_locked = self.cursor_mode() == CursorMode::Captured;
-                    if pointer_locked && !camera_button_held {
-                        if let Some(position) = self.advance_own_cursor(scaled) {
-                            self.place_own_cursor(position);
-                        }
-                    }
-                    if !overlay {
-                        // Источник движения камеры ≙ `CMouse::poll` ([ДИЗ] `0x4AD1AA..0x4AD1BF`): сырые счётчики устройства, домноженные на чувствительность, в накопитель, который кадровый `sub_402CF0` вычерпывает. Копится независимо от кнопки, как в устройстве.
-                        self.input.cursor_delta.0 += scaled.0;
-                        self.input.cursor_delta.1 += scaled.1;
-                    }
-                }
-            }
-            return SceneCmd::Redraw;
+            return self.on_relative_motion(delta);
         }
-        // Внутриигровое меню — ОТЛОЖЕННАЯ форма (`sub_54F6E0`): пока оно открыто, менеджер ввода уровня не тикает; каждое событие сначала идёт оверлею, до уровня доходят только оконные (размер, фокус, закрытие).
-        if self.shell.options.is_some() {
-            if let Some(command) = self.pump_ingame_menu(&event) {
-                return command;
-            }
-        }
-        // Под флагом конца игры менеджер ввода уровня не тикается: `sub_402CF0` мёртв ([`GpuScene::tick`], ветка флага). Всё, что не событие ОКНА, глотается (ни клавиша, ни клик, ни `Esc`-каскад).
-        // Окно режима 2 обслужено насосом выше; после `cancel` этот же гейт держит замерший уровень, как ветка флага `sub_46B900`.
-        // События окна идут дальше: `Focused(false)` снимает залипшие защёлки (массив held-клавиш строится из событий, у оригинала его держит DirectInput), `Close` — `Quit`, `CursorPosition` ведёт собственный курсор.
-        if self.shell.game_ended.is_some() {
-            match event {
-                UiEvent::Resized { .. }
-                | UiEvent::ScaleFactorChanged { .. }
-                | UiEvent::Focused(_)
-                | UiEvent::Close
-                | UiEvent::CursorPosition { .. } => {}
-                _ => return SceneCmd::Continue,
-            }
-        }
-        // «Вы действительно хотите выйти на уровень %s?» — тот же модальный слой со своим `да`. Ниже меню: вопрос задаётся только при закрытом меню (`Self::request_end_turn` зовётся из мира).
-        if self.questions.exit.is_some() {
-            if let Some(command) = self.pump_exit_question(&event, ctx.present.as_deref_mut()) {
-                return command;
-            }
-        }
-        // «Взять %s в команду?» — тот же модальный слой; рядом с вопросом выхода, а не внутри: «да» у них разные ([`Questions::recruit`]).
-        if self.questions.recruit.is_some() {
-            if let Some(command) = self.pump_recruit_question(&event) {
-                return command;
-            }
-        }
-        // «Вы желаете отдать предметы?» — тот же слой и ответ-в-поле, что у вербовки; ответ забирает кампания в следующем кадре.
-        if self.questions.bring.is_some() {
-            if let Some(command) = self.pump_bring_question(&event) {
-                return command;
-            }
-        }
-        // «Вы действительно хотите уволить %s?» — тот же модальный слой, рядом с вербовкой (экран героя уже закрыт для ввода самим вопросом).
-        if self.questions.dismiss.is_some() {
-            if let Some(command) = self.pump_dismiss_question(&event) {
-                return command;
-            }
-        }
-        // Модальное описание флага поверх журнала: `sub_45DCF0` крутит свой цикл, выпускает ввод только через ok/четыре клавиши. Выше журнала, иначе Esc закрыл бы журнал из-под окна.
-        if self.navigation.flag_desc.is_some() {
-            if let Some(command) = self.pump_flag_desc(&event) {
-                return command;
-            }
-        }
-        // Вопрос удаления дневника — свой модальный слой ([`JournalUi::question`]); клавиатура редактора — `sub_471CC0`: Esc отменяет РЕДАКТОР, не журнал, буквы печатаются.
-        if self.journal.question.is_some() {
-            if let Some(command) = self.pump_journal_question(&event) {
-                return command;
-            }
-        }
-        if self.journal.editor.is_some() {
-            if let Some(command) = self.pump_journal_editor(&event) {
-                return command;
-            }
+        if let Some(command) = self.pump_modals(&event, ctx) {
+            return command;
         }
         match event {
             UiEvent::Key {
                 code,
                 state,
                 repeat,
-            } => {
-                let pressed = state == UiElementState::Pressed;
-                // ⛔ `Self::pressed` и `Self::held_keys` защёлкиваются ВЫШЕ, до модальных оверлеев
-                // (иначе отпускание, съеденное вопросом/меню, залипает модификатор); здесь нельзя —
-                // доходит не всякое событие. ≙ `UsualInputManager::update` (`sub_56A420`,
-                // `0x56A420`): `sub_56A420` индексирует `byte_70DB88[256]` (нажато) и
-                // `byte_70DC88[256]` (удержано) по DIK; таблица сверена с
-                // `Scripts/Logic/str_res.txt` (`gs_tip_*`: «Бежать (R)», «Сидеть (S)»,
-                // «Перезарядить (E)», «Крыши (Home)», «Передать ход (Enter)», «Журнал (J)», «Зоны
-                // видимости (Заж. L)», «Использовать (заж. Alt)», «Оружие в руках (заж. Ctrl)»);
-                // полная — в [`GpuScene::on_event`].
-                // ⚠️ `gs_tip_backpack` «Рюкзак (B)» (виджет 13) — ошибка подсказки: `sub_56B780`
-                // переключает `+72` хранилища и ничего не открывает (группа 8 = рюкзак + надетое);
-                // инвентарь открывает только `I` (DIK 0x17, `sub_56B270` → `sub_550850`).
-                // `alternate-sit-key` (`sub_55D7B0`) поменял бы `S`↔`C`, `/`↔`,`; файла нет, флаг
-                // не моделируется.
-
-                // ⛔ `L` (DIK 0x26) здесь НЕ обрабатывается — чтение оригинала: [ДИЗ] пролог
-                // `sub_56A420` складывает удержание L (`0x70DC88+0x26`) с липким битом кнопки 9
-                // (`GameForm+40` бит 2) и каждый кадр пишет `sub_547CC0(0, …)` — флаг БЕЛЫХ
-                // КОНТУРОВ ОБЗОРА (слот 22 сущности `sub_443FA0`: дуга поля зрения материалом
-                // `purewhite`, «Зоны видимости (Заж. L)», str_res:297). К слоям-меткам («сетка
-                // хексов») L не относится. Состояние — [`PressedKeys::l`] в прологе `on_event`;
-                // рисует [`Self::visibility_cone_contours`], липкая половина —
-                // [`Sighting::zones_sticky`].
-
-                // Пока висит реплика, четыре клавиши закрывают ЕЁ и дальше не идут. `[ПСК]` `sub_45F6F0` гасит сработавший флаг, нажатие «съедается»: иначе `Пробел` увёл бы камеру, а `Enter` сдал бы ход из-под окна.
-                // Перед веткой `Esc` и перед «при открытом экране клавиши мира мертвы»: `DialogScreen` снимает акт, а не игрок ([`Self::handle_screen_widget`]).
-                if pressed && self.say.window.is_some() {
-                    if let Some(dik) = Self::say_closing_key(code) {
-                        eprintln!(
-                            "kdr level {}: реплика закрыта клавишей DIK {dik:#04x}",
-                            self.level.name
-                        );
-                        self.close_say_window();
-                        return SceneCmd::Redraw;
-                    }
-                    // Остальное под открытым окном ничего не делает.
-                    return SceneCmd::Continue;
-                }
-
-                // `Esc`: сначала закрывается открытый экран (`is_tip_back` — «Закрыть (Esc)»), затем сбрасывается выбор, затем отпускается мышь, и лишь четвёртое нажатие выходит с уровня.
-                if pressed && code == KeyCode::Escape {
-                    // Занавес скрытого движения закрыть нельзя: форму меняют только `FormMgr::enter_game`/`enter_panic`, ни одна недостижима с клавиши; иначе игрок смотрел бы ход, который движок скрывает.
-                    if self.ui.forms.curtain_up(self.ui.screens) {
-                        return SceneCmd::Continue;
-                    }
-                    if self.ui.screens.current().screen_name().is_some() {
-                        // (D22/`5B0770`) Esc закрытия торговли (`587BA0`) начинается с того же гейта, что кнопка (`587B70`): `5B0770 != 0` (активный drag) — выход запрещён, каскад отмен не идёт.
-                        if self.ui.screens.current()
-                            == crate::logic::screens::GameScreenState::Trade
-                            && self.inventory.held.is_some()
-                        {
-                            return SceneCmd::Redraw;
-                        }
-                        self.open_screen(crate::logic::screens::GameScreenState::None);
-                        return SceneCmd::Redraw;
-                    }
-                    if self.world.selected.is_some() {
-                        self.deselect();
-                        return SceneCmd::Redraw;
-                    }
-                    let was_captured = self.input.captured;
-                    self.input.captured = false;
-                    self.input.pressed.clear();
-                    if was_captured {
-                        return SceneCmd::Redraw;
-                    }
-                    // Последняя ступень — родная: `Esc` без чего отменять запускает `sub_56B350`, как `M` и кнопка HUD 8 (меню, «`0x01` `Esc` — cascade of cancels, ending in that same menu»).
-                    // Выход с уровня — только `exit` с подтверждением, без безусловного `Switch(MenuScene)`.
-                    self.open_ingame_menu();
-                    return SceneCmd::Redraw;
-                }
-
-                if !pressed {
-                    return SceneCmd::Redraw;
-                }
-
-                // Пока открыт экран, клавиши мира мертвы: оригинал подменяет весь менеджер ввода (`EmptyInputManager`, vtable `0x693D30`), а не проверяет каждую клавишу.
-                // Клавиши КАМЕРЫ гаснут отдельно через `sub_522510(0)` ([`crate::logic::screens::Gates::camera_input`]); мир под экраном идёт.
-                if self.ui.screens.current().screen_name().is_some() {
-                    return SceneCmd::Redraw;
-                }
-
-                match code {
-                    // Родные привязки. `Enter`/`NumpadEnter` (DIK 0x1C / 0x9C, `byte_70DBA4` + `byte_70DC24`): передать ход, пока виден `endturn_hot`.
-                    // Через [`Self::request_end_turn`], не прямо в кольцо: `sub_56A420` тоже поднимает состояние `6`, а передать ход или увести отряд решает `sub_569F30`.
-                    KeyCode::Enter | KeyCode::NumpadEnter if !repeat => {
-                        if !self.player_input_locked() {
-                            self.request_end_turn();
-                        }
-                    }
-                    // `R` (0x13): бег ⇄ стойка — `Switch2Run`/`Switch2Stand`, k = 0 HUD.
-                    KeyCode::KeyR if !repeat => {
-                        if !self.player_input_locked() {
-                            self.run_hud_action(crate::level::hud::HudAction::ToggleRun);
-                        }
-                    }
-                    // `S` (0x1F): присесть ⇄ встать, k = 1 HUD.
-                    KeyCode::KeyS if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::ToggleCrouch);
-                    }
-                    // `W` (0x11): встать БЕЗУСЛОВНО — отдельная клавиша в `sub_56A420`, не тот же переключатель.
-                    KeyCode::KeyW if !repeat => {
-                        if !self.player_input_locked() {
-                            self.stand_selected_up();
-                        }
-                    }
-                    // `E` (0x12): перезарядка — `sub_566AD0` -> `sub_568A90`.
-                    KeyCode::KeyE if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::Reload);
-                    }
-                    // `/` (0x35), `.` (0x34), `,` (0x33): три режима огня; в панели это кнопки, здесь одиночные клавиши.
-                    KeyCode::Slash if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::SelectAimshot);
-                    }
-                    KeyCode::Period if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::SelectSnapshot);
-                    }
-                    KeyCode::Comma if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::SelectAutoshot);
-                    }
-                    // `Home` (0xC7): крыши — `sub_570080`, тот же код, что у виджета `roof`.
-                    KeyCode::Home if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::ToggleRoof);
-                    }
-                    // `Num +` (0x4E, `0x70DBD6`) / `Num −` (0x4A, `0x70DBD2`) — пара `sub_56A420`: размер ЛЕНТЫ, а не этаж и не страничный скролл — обе ветки зовут `sub_464BA0`/`sub_4647A0` (полушаг цели выдвижения окна сообщений).
-                    // Автоповтор не гасится (`sub_56A420` читает флаг кадра, автоповтор DI даёт удержание): удержание ведёт ленту ступень за ступенью.
-                    KeyCode::NumpadAdd => {
-                        self.run_hud_action(crate::level::hud::HudAction::ExpandMessages);
-                    }
-                    KeyCode::NumpadSubtract => {
-                        self.run_hud_action(crate::level::hud::HudAction::CollapseMessages);
-                    }
-                    // `N` (0x31): следующий боец — `GameFormHeroScroller` -> `sub_56B0E0`.
-                    KeyCode::KeyN if !repeat => {
-                        if !self.player_input_locked() {
-                            self.cycle_squad_selection(true);
-                        }
-                    }
-                    // `J` (0x24) журнал, `M` (0x32) меню.
-                    KeyCode::KeyJ if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::OpenJournal);
-                    }
-                    KeyCode::KeyM if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::OpenMenu);
-                    }
-                    // F5 (0x3F, `0x70DBC7`) быстрое сохранение, F9 (0x43, `0x70DBCB`) быстрая загрузка.
-                    // F5 пишет БЕЗ гейта в более старый из `save0`/`save1` (ротация `sub_465200`/`sub_4649F0`), F9 читает более свежий; быстрого слота-файла у оригинала нет.
-                    // F9 сносит уровень и строит заново из сейва — смена сцены прямо из обработчика, как у «да» в вопросах.
-                    KeyCode::F5 if !repeat => {
-                        self.quicksave();
-                    }
-                    KeyCode::F9 if !repeat => {
-                        return self.quickload();
-                    }
-                    // `I` (0x17): инвентарь, единственная клавиша, которая его открывает — `sub_56B270` -> `sub_550850`.
-                    KeyCode::KeyI if !repeat => {
-                        self.open_screen(crate::logic::screens::GameScreenState::Inventory);
-                    }
-                    // `B` (0x30): руки ⇄ быстрый доступ, НЕ инвентарь: ветка `0x56A59D` открывателя не зовёт вовсе [ДИЗ §3.1]; что это та же цепочка, что кнопка HUD `13` (`sub_56B780`) — §3.2 [ВЫВ], см. `Self::toggle_fast_access`.
-                    KeyCode::KeyB if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::ToggleFastAccess);
-                    }
-                    // `[` (0x1A) / `]` (0x1B): предмет быстрого доступа — тот же `sub_56EFF0`, что две стрелки HUD, под тем же гейтом «флаг поднят».
-                    KeyCode::BracketLeft if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::PreviousItem);
-                    }
-                    KeyCode::BracketRight if !repeat => {
-                        self.run_hud_action(crate::level::hud::HudAction::NextItem);
-                    }
-                    // `Space` (0x39): камера к выбранному бойцу за родные 0.2 с (`0x3E4CCCCD`), посадка на `Camera::FOCUS_DISTANCE` = 11 под 45° (`sub_494300` + `sub_4939E0`).
-                    // Без выбора — к отряду (`Self::focus_subject_position`).
-                    KeyCode::Space if !repeat => {
-                        if let Some(position) = self.focus_subject_position() {
-                            self.center_camera_on_body(position);
-                        }
-                    }
-
-                    // Добавки порта. `F`: сброс камеры; перенесён с `R`, где родной бег.
-                    KeyCode::KeyF => {
-                        self.rig.camera.reset();
-                        // Сброс камеры — смена позы, которой сравнение до/после в `Self::tick` не видит (идёт в `on_event`).
-                        self.cursor.pick_dirty = true;
-                    }
-                    // `G` — модификатор курсора `swap` (защёлкнут выше), слоями меток не управляет: у оригинала переключателя нет, метки включены с входа на уровень.
-                    // `T`: свободная камера ⇄ тактический курсор; у оригинала свободной камеры нет, переключатель существует только при `-freelook`, иначе `T` инертна.
-                    KeyCode::KeyT if !repeat && self.rig.free_look_enabled => {
-                        self.rig.tactical_cursor = !self.rig.tactical_cursor;
-                        if self.rig.tactical_cursor {
-                            self.input.captured = false;
-                            self.input.pressed.clear();
-                            self.cursor.pick_dirty = true;
-                            self.refresh_cursor_pick_if_dirty();
-                        } else {
-                            self.cursor.pick = None;
-                            self.cursor.pick_dirty = false;
-                        }
-                    }
-                    // `P`: отладочный флаг `-possess-any`.
-                    KeyCode::KeyP if !repeat => {
-                        self.debug.possess_any = !self.debug.possess_any;
-                        eprintln!(
-                            "kdr level {}: possess_any = {}",
-                            self.level.name, self.debug.possess_any
-                        );
-                    }
-                    // `Y` — вид из глаз, и эта клавиша У ОРИГИНАЛА ЕСТЬ: `[ДИЗ 0x403435: cmp byte ptr [ebp-9], 0]` в хвосте кадра камеры (`sub_402CF0`),
-                    // `[ebp-9]` = `byte_70DA9D` = DIK `0x15` (`0x70DA9D - 0x70DA88`), физическая позиция `Y`. Узел — `Self::toggle_person_camera`.
-                    // Тот же байт читает окно «Взять %s в команду?» как «да» (`shell::question_box`): конфликта нет — вопрос модален и ест ввод, экран вопроса перехватывает событие раньше сцены.
-                    KeyCode::KeyY if !repeat => self.toggle_person_camera(),
-                    // `H`: липкий режим взлома — родной (`gs_tip_special` «Взломать (Заж. H)»).
-                    KeyCode::KeyH if !repeat => self.toggle_hack_mode(),
-                    // `K`: аптечка. У оригинала горячей клавиши нет (это действие инвентаря).
-                    KeyCode::KeyK if !repeat => {
-                        if let Some(index) = self.world.selected {
-                            match self.use_medikit(index) {
-                                Some(done) => eprintln!(
-                                    "kdr level {}: body #{index} treated: +{}",
-                                    self.level.name, done.restored
-                                ),
-                                None => eprintln!(
-                                    "kdr level {}: body #{index} has no usable medikit",
-                                    self.level.name
-                                ),
-                            }
-                        }
-                    }
-                    // `V`: граната. Оставлена, хотя это добавка — единственное исключение из «заменять, а не добавлять»: оригинал бросает с панели прицельным курсором `GrenadeThrowManager`, которого у порта нет, и без клавиши гранаты стали бы недостижимы. `X` (выстрел) такого оправдания не имела и УБРАНА: Ctrl-клик — родной триггер, порт его уже разрешает (`CursorManager::Attack`).
-                    KeyCode::KeyV if !repeat => {
-                        self.throw_at_cursor();
-                    }
-                    // `Z`: подобрать предмет с земли под ногами выбранного бойца. У оригинала это перетаскивание из слота `S_GROUND` экрана инвентаря, экрана у порта пока нет; без клавиши `sub_527F80` и `sub_5275C0` в игре не исполнялись бы ни разу, и всё упавшее с убитого лежало бы на земле навсегда. Буква произвольна: мнемоничные заняты, а `U` НЕЛЬЗЯ — Alt-клик уже разрешает `CursorManager::Use`.
-                    KeyCode::KeyZ if !repeat => {
-                        if let Some(index) = self.world.selected {
-                            self.pick_up_from_ground(index);
-                        }
-                    }
-
-                    // Отладочные читы ПОРТА (у оригинала таких клавиш нет). Буквы владельца `G`/`H`/`M` заняты (`G` — защёлка swap-курсора выше оверлеев, `H` — взлом, `M` — меню), `I` — единственная клавиша инвентаря, поэтому выбраны свободные `Q`/`A`/`O`/`D`. Двери те же, что у sandbox харнесса (`god`/`mp`) и скриптового `give`: одна дверь, два входа. Ветка стоит ПОСЛЕ проверок «реплика», «открытый экран», «модальный вопрос», поэтому в меню, роликах и под окнами клавиши мертвы, как и весь мир.
-                    // `Q` — тумблер неуязвимости отряда (и под чужим ходом: это глобальный флаг, а не приказ).
-                    KeyCode::KeyQ if !repeat => {
-                        let on = self.debug_god_squad_toggle();
-                        eprintln!(
-                            "kdr level {}: god (отряд) = {}",
-                            self.level.name,
-                            if on {
-                                "ВКЛ -- урон пулями зажимается на 1 ОЗ"
-                            } else {
-                                "выкл"
-                            }
-                        );
-                    }
-                    // `A` -- здоровье всех живых бойцов отряда в 999 (родной максимум не
-                    // трогается). Гейт как у аптечки `K`: приём игрока, в чужой ход молчит.
-                    KeyCode::KeyA if !repeat => {
-                        if !self.player_input_locked() {
-                            let touched = self.debug_cheat_squad_health(CHEAT_HP);
-                            eprintln!(
-                                "kdr level {}: здоровье отряда = {CHEAT_HP} у {touched} бойца(ов) \
-                                 (до первой раненой отметки; мёртвые не тронуты)",
-                                self.level.name
-                            );
-                        }
-                    }
-                    // `O` -- очки действия всех живых бойцов отряда в 999, «на ход»:
-                    // следующее начало хода стороны перепишет их по-родному.
-                    KeyCode::KeyO if !repeat => {
-                        if !self.player_input_locked() {
-                            let touched = self.debug_cheat_squad_mp(CHEAT_MP);
-                            eprintln!(
-                                "kdr level {}: очки действия = {CHEAT_MP} у {touched} бойца(ов) \
-                                 (до конца хода)",
-                                self.level.name
-                            );
-                        }
-                    }
-                    // `D` -- выдать предметы из cheats.txt рабочего каталога; файла нет --
-                    // создается шаблон с абсолютным путём в отладочном выводе.
-                    KeyCode::KeyD if !repeat => {
-                        self.cheat_give_items();
-                    }
-                    _ => {}
-                }
-
-                // Цифровой ряд: `1`..`9`, `0` выбирают бойцов отряда, как у оригинала (`sub_569D80` читает `byte_70DB8A..93`, то есть `DIK_1..DIK_0`), и больше НИЧЕГО. Раньше `Shift`+цифра вела СОБСТВЕННЫЙ приём порта — уход с карты через `exit_N` — и он срабатывал на цифре без `Shift` («нажал 1, а перешёл на другой уровень»). Приём удалён целиком: ему есть настоящая замена, конец хода на стыке ([`Self::request_end_turn`] ≙ `sub_569F30` состояние `6`), второго входа в переход быть не должно. Модификатор чинится отдельно (защёлка `GpuScene::on_event`): `Shift` ещё и вращает камеру стрелками.
-                // Выбор `sub_56B8F0` по цифре стоит внутри пропущенного блока `sub_56A420`, поэтому посреди активности тоже не срабатывает.
-                if let Some(slot) = digit_hero_slot(code) {
-                    if !self.player_input_locked() {
-                        let (ctrl, alt) = (self.input.held_keys.ctrl, self.input.held_keys.alt);
-                        if !self.digit_icon_key(slot as usize, ctrl, alt) {
-                            // [ДИЗ 0x56A420]: цифра БЕЗ модификатора идёт в отряд только при `v26 < 8` (`sub_56B8F0`) — клавиши `1`..`8`; `9` и `0` нужны лишь двум спискам значков выше.
-                            if slot <= 8 {
-                                self.select_squad_slot(slot as usize);
-                            }
-                        }
-                    }
-                }
-                SceneCmd::Redraw
-            }
-            UiEvent::MouseButton {
-                state: UiElementState::Pressed,
-                button: UiMouseButton::Left,
-            } if self.rig.tactical_cursor => {
-                // Тактический клик курсора: выбор, мышь не захватывается (смысл режима, `Self::tactical_cursor`).
-                // Интерфейс получает клик первым, как `Widget::OnMouseButton` (слот 28) оригинала, прежде чем `GameForm` о нём узнает; «проглочен ли» питает `over_ui`.
-                let (x, y) = self
-                    .input
-                    .cursor_screen
-                    .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
-                let (width, height) = self.ui_canvas_i32();
-                // Детектор пары ≙ `CMouse`: флаг мыши, не виджета (`sub_4AD130` считает пары на уровне мыши); обновляется на КАЖДОЕ нажатие левой ветки до разбора.
-                let was_double = self.input.double_click.on_left_press(
-                    self.world.clock_seconds,
-                    x as f32,
-                    y as f32,
-                );
-                // Ответ `screen_click` в цепочку не подаётся: «мышь над интерфейсом» спрашивается кадрово (`Self::cursor_over_ui`), как `device->widget` в `sub_56ED30`. Вызов — ради ДЕЙСТВИЯ: нажатия виджета.
-                let _swallowed = self.screen_click(x, y, width, height, was_double);
-                self.handle_tactical_click();
-                SceneCmd::Redraw
-            }
-            // Отпускание левой кнопки — это и есть «нажали кнопку» (`[ДИЗ]` `sub_4BD3E0`): иначе кнопка не покажет нажатую картинку и не отработает по правилам оригинала.
-            UiEvent::MouseButton {
-                state: UiElementState::Released,
-                button: UiMouseButton::Left,
-            } => {
-                let (x, y) = self
-                    .input
-                    .cursor_screen
-                    .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
-                self.screen_release(x, y);
-                SceneCmd::Redraw
-            }
-            // Обе грани ПКМ в тактическом режиме уходят в интерфейс ([`Self::handle_hud_right_click`]): инвентарь бойца по отпущенной ПКМ над его панелью, описание предмета по нажатию над `weapon_icon`.
-            UiEvent::MouseButton {
-                state,
-                button: UiMouseButton::Right,
-            } if self.rig.tactical_cursor => {
-                self.handle_hud_right_click(state == UiElementState::Pressed)
-            }
-            UiEvent::MouseButton {
-                state: UiElementState::Pressed,
-                ..
-            } if self.rig.tactical_cursor => {
-                // Не-левый клик в тактическом режиме ни к чему не привязан и НЕ проваливается в захват свободной камеры (случайный ПКМ не крадёт мышь). ПКМ исключена веткой выше; здесь СКМ и прочие.
-                SceneCmd::Continue
-            }
-            UiEvent::MouseButton {
-                state: UiElementState::Pressed,
-                ..
-            } if self.rig.free_look_enabled => {
-                self.input.captured = true;
-                SceneCmd::Redraw
-            }
-            UiEvent::MouseButton {
-                state: UiElementState::Pressed,
-                ..
-            } => {
-                // Свободная камера выключена (по умолчанию): мышь камеру не захватывает.
-                SceneCmd::Continue
-            }
-            UiEvent::CursorPosition { physical } => {
-                // `skin_ui::window::route_cursor` сообщает это для GPU-сцены независимо от `Self::cursor_mode`; ограничивает пикинг тактическим режимом свободной мыши охрана `tactical_cursor && !captured` в [`Self::refresh_cursor_pick_if_dirty`].
-                // Только метит пикинг ГРЯЗНЫМ, а не пересчитывает сразу: иначе камера под неподвижным курсором оставляла бы устаревший выбор (`Self::cursor_pick_dirty`); обновляет `Self::render` или `Self::handle_tactical_click`.
-                // HiDPI: событие приходит в ФИЗИЧЕСКИХ пикселях (`route_cursor`), [`InputState::cursor_screen`] живёт в ЛОГИЧЕСКОМ холсте ([`Self::ui_canvas`]), поэтому точка делится на [`InputState::ui_scale`]; обратно умножает только луч пикинга ([`Self::update_cursor_pick`]).
-                let position = (
-                    physical.0 as f32 / self.input.ui_scale as f32,
-                    physical.1 as f32 / self.input.ui_scale as f32,
-                );
-                // ⛔ Движение камеры отсюда не берётся ([`InputState::cursor_delta`]): разность позиций ОС
-                // меряет указатель ПОСЛЕ кривой ускорения. РЕЗЕРВНЫЙ вход: позицию своего курсора
-                // копят относительные счётчики (`UiEvent::RelativeMouseMotion`), как `CMouse::poll`
-                // ([ДИЗ] `0x4AD1F3`); под запертым указателем (`Self::cursor_mode`) их нет, нужен
-                // там, где запереть не удалось; зажим `[-1, W]` — [`Self::place_own_cursor`]. ⛔⛔ НЕ
-                // замораживать при зажатой кнопке камеры: оригинал замораживает (`CMouse[0x64]`,
-                // [ДИЗ] `0x402E4A`, poll пропускает позицию, [ДИЗ] `0x4AD1A1`), но курсор там СВОЙ;
-                // у порта это ломало ходьбу.
-                self.place_own_cursor(position);
-                SceneCmd::Redraw
-            }
-            UiEvent::Wheel(delta) => {
-                let units = match delta {
-                    UiWheelDelta::Lines(_, y) => y,
-                    UiWheelDelta::Pixels(_, y) => (y / 120.0) as f32,
-                };
-                // Колесо — ЗУМ, как у оригинала: путь `dword_70DA50` в `sub_402CF0` питает `sub_4C63D0`, двигающий глаз по лучу вида с зажимом дистанции до оси в `[7, 40]`.
-                // Скорость — на `Shift`+колесо (стрелкам нужен регулятор; у оригинала это ползунок настроек, `Scripts/interface/System.txt:6`).
-                if self.input.pressed.shift {
-                    // `Shift`+колесо заменяет ползунок настроек: в `-freelook` масштабирует скорость полёта, иначе `game.camera_speed` (на него умножена каждая строка `sub_402CF0`).
-                    if self.rig.free_look_enabled {
-                        self.rig.camera.adjust_speed_from_wheel(units);
-                    } else {
-                        self.rig.camera.adjust_camera_speed_from_wheel(units);
-                    }
-                } else {
-                    // Зум — тоже ручное управление камерой: слежение отпускает ([`Self::suspend_camera_take`]); ветка `Shift` лишь меняет скорость и не двигает.
-                    self.suspend_camera_take();
-                    self.rig.camera.zoom_from_wheel(units);
-                }
-                // Зум двигает глаз, гекс под неподвижным курсором меняется — та же инвалидация, что в `Self::tick` после `Camera::update`.
-                self.cursor.pick_dirty = true;
-                SceneCmd::Redraw
-            }
-            UiEvent::Focused(false) => {
-                // Alt-Tab с зажатой кнопкой не должен оставить камеру орбитировать вечно.
-                self.input.mouse = MouseButtons {
-                    left: false,
-                    right: false,
-                    middle: false,
-                };
-                self.input.cursor_delta = (0.0, 0.0);
-                self.input.captured = false;
-                self.input.pressed.clear();
-                // И клавиши-состояния: выход из запертого указателя через `Cmd`+`Tab` отправляет отпускание `Shift` в чужое окно, флаг залипал, и каждый клик становился `Rotate`
-                // (`[ДИЗ]` `sub_56DCB0`: поворот выбирается `Shift`ом и ничем иным), а поворот не подключён — боец переставал слушаться мыши.
-                // У оригинала окна нет: `byte_70DC88[DIK]` держит DirectInput и сбрасывает массив при потере фокуса; порт строит массив из событий и обнуляет на том же событии, что остальные защёлки.
-                self.input.held_keys = cursor_manager::HeldKeys::default();
-                // И вдавленная кнопка открытого экрана: отпускание уйдёт в чужое окно, а `sub_4BD5F0` (`0x4BD5F0`) на потерю курсора возвращает кнопку в `Normal` без действия.
-                self.ui.armed_screen_button = None;
-                // ⛔ И оверлеи-диалоги со своим нажатием: `Released` уходит в окно, получившее фокус, и кнопка осталась бы вдавленной. `pump_ingame_menu` пропускает события фокуса сюда намеренно.
-                if let Some((x, y)) = self.input.cursor_screen {
-                    if let Some(view) = self.shell.options.as_mut() {
-                        let config = crate::core::config::registry()
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner());
-                        view.on_focus_lost(x as i32, y as i32, &config);
-                    }
-                }
-                if let Some(menu) = self.questions.menu.as_mut() {
-                    menu.question.on_focus_lost();
-                }
-                if let Some(pending) = self.questions.exit.as_mut() {
-                    pending.question.on_focus_lost();
-                }
-                if let Some(pending) = self.questions.recruit.as_mut() {
-                    pending.question.on_focus_lost();
-                }
-                SceneCmd::Redraw
-            }
+            } => self.on_key(code, state, repeat),
+            UiEvent::MouseButton { state, button } => self.on_mouse_button(state, button),
+            UiEvent::CursorPosition { physical } => self.on_cursor_moved(physical),
+            UiEvent::Wheel(delta) => self.on_wheel(delta),
+            UiEvent::Focused(false) => self.on_focus_lost(),
             // Смена фактора окна (перетащили на другой монитор) приходит раньше кадра, а раскладка по событию ([`Self::layout_overlays`], клик по открытому экрану) идёт в логическом холсте:
             // [`InputState::ui_scale`] обновляется немедленно. Единственный писатель — этот матч; тела swallow-веток (`Self::pump_*`) событий не трогают.
             UiEvent::ScaleFactorChanged { scale_factor, .. } => {
@@ -823,6 +238,87 @@ impl GpuScene for GameScene {
     }
 
     fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
+        let (ui_w, ui_h) = self.sync_frame_geometry(frame);
+        if self.world.gpu_error.is_some() {
+            clear_error_frame(frame);
+            return;
+        }
+        if !self.ensure_gpu(frame) {
+            return;
+        }
+        // Скорость анимации доезжает до рендера СРАЗУ, не с пересборкой: иначе ползунок
+        // ([`Self::set_anispeed`], [`Self::refresh_live_settings`]) менял половину — тело шагало
+        // быстрее, а ноги перебирали по-старому. Сообщение КАЖДЫЙ КАДР ближе к оригиналу:
+        // `anispeed` — два глобала (`dword_70C378`, `dword_6F1EAC`), их перечитывает каждый
+        // `Person`/`Vehicle` (`0x441FE4`, `0x4423B0`) и выборка клипа (`0x455933 mulss xmm0,
+        // [0x6f1eac]`); см. строки таблицы [`PlayingAction`], пункты 6–9.
+        let anispeed = self.world.anispeed;
+        if let Some(gpu) = self.world.gpu.as_mut() {
+            gpu.set_anispeed(anispeed);
+        }
+        let inputs = self.prepare_frame(ctx, ui_w, ui_h);
+        self.encode_passes(frame, inputs);
+    }
+
+    /// Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры
+    /// ([`InputState::cursor_screen`]). Оригинал в ОКОННОМ режиме каждый кадр возвращает указатель на
+    /// край окна — обход `sub_48DE70` ([ДИЗ] `0x48DE79` гейт «не полный экран»,
+    /// `0x48DE96..0x48DEE8` сравнение с `-1.0`/шириной/высотой, `0x48DF4E` — `SetCursorPos`), не
+    /// дизайн: в импортах PE нет `ClipCursor`, `SetCapture`, `ShowCursor` ([ДИЗ]); `sub_48DE70`
+    /// порту не нужен.
+    /// ОТСТУПЛЕНИЕ: настоящий замок — `Captured` → `winit` `CursorGrabMode::Locked` (macOS:
+    /// `CGAssociateMouseAndMouseCursorPosition(false)`), относительные счётчики
+    /// (`DeviceEvent::MouseMotion`) идут. `Window::set_cursor_position` хуже (`winit 0.30.13`,
+    /// `platform_impl/macos/window_delegate.rs:1152`): варп + `associate(true)` на вызов,
+    /// ОС-указатель выходит за окно, и macOS перестаёт слать `MouseMoved`
+    /// (`platform_impl/macos/app.rs:107`). `Locked` есть на macOS, Wayland, X11; на Windows
+    /// `skin_ui::SceneRuntime::apply_cursor` откатывается на `Confined` (`ClipCursor`).
+    /// ⛔⛔ Замок — ТОЛЬКО пока зажата кнопка камеры (орбита, перетаскивание): на весь уровень
+    /// (`!cursor_table.is_empty()`) он приклеивал курсор к центру — на macOS остаются лишь
+    /// `LeftMouseDragged`/`RightMouseDragged`, свободное `MouseMoved` не доходит. Без кнопки
+    /// позицию кладёт ОС (`UiEvent::CursorPosition`), стрелка спрятана (`CursorMode::Hidden`).
+    /// Краевой скролл достижим без замка (`x` до `0` порог `< 2.0`, до `width - 1` порог `> width -
+    /// 3`); теряется лишь насыщение на `-1`/`W` (ОС останавливает указатель на пиксель раньше).
+    fn cursor_mode(&self) -> CursorMode {
+        // Кнопка камеры зажата ⇒ орбита или перетаскивание: указатель под замок, движение приходит как `*MouseDragged`. Это же время заморозки позиции (`CMouse+0x64`).
+        let camera_gesture = self.input.mouse.camera_gesture();
+        if self.input.captured || camera_gesture {
+            CursorMode::Captured
+        } else if self.cursor.table.is_empty() {
+            // Рисовать нечего — остаётся системная стрелка, иначе игрок без курсора вовсе.
+            CursorMode::Released
+        } else {
+            CursorMode::Hidden
+        }
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+/// Всё, что кадр собирает у сцены до займа `GpuLevel` (снимок под борроу-чекер): пуши тел, оверлей, спрайты, контуры.
+struct FrameInputs {
+    character_pushes: CharacterPushes,
+    hidden_character: Option<usize>,
+    interface_overlay: crate::level::ui::UiFrame,
+    curtain: bool,
+    event_sprites: Vec<(String, Vec<crate::level::particles::ParticleSprite>)>,
+    door_part_pushes: Vec<(usize, [f32; 16])>,
+    shard_pushes: Vec<(usize, [f32; 16])>,
+    scattered_kinds: Vec<Arc<crate::level::gpu::ScatteredItemKind>>,
+    scattered_items: Vec<crate::level::gpu::ScatteredItemDraw>,
+    visibility_contours: Vec<ContourStroke>,
+    fog_hidden: Vec<usize>,
+}
+
+impl GameScene {
+    /// Размер и фактор окна кадра; возвращает логический холст интерфейса `(ui_w, ui_h)`.
+    fn sync_frame_geometry(&mut self, frame: &GpuFrame<'_>) -> (u32, u32) {
         // Кэш для [`Self::update_cursor_pick`], которому нужен живой физический размер, а он бывает и из цикла событий без `GpuFrame` ([`InputState::frame_size`]).
         // Обновляется безусловно, даже на ранних выходах по ошибке GPU; смена размера метит пикинг грязным.
         let new_frame_size = (frame.width, frame.height);
@@ -833,11 +329,11 @@ impl GpuScene for GameScene {
         // HiDPI: кадр — источник истины о факторе окна ([`InputState::ui_scale`]); смена множителя двигает физическое место логического курсора, [`Self::set_ui_scale`] метит пикинг грязным.
         // Интерфейс кадра раскладывается в ЛОГИЧЕСКОМ холсте `(ui_w, ui_h)`; обратно умножает [`crate::level::ui_pass::UiPass::set_frame`].
         self.set_ui_scale(frame.scale_factor);
-        let (ui_w, ui_h) = self.ui_canvas_of_frame();
-        if self.world.gpu_error.is_some() {
-            clear_error_frame(frame);
-            return;
-        }
+        self.ui_canvas_of_frame()
+    }
+
+    /// Создаёт `GpuLevel` при первом кадре (и после пересборки); `false` — создание не удалось, кадр прерван.
+    fn ensure_gpu(&mut self, frame: &mut GpuFrame<'_>) -> bool {
         if self.world.gpu.is_none() {
             match GpuLevel::create(frame, &self.world.prepared) {
                 Ok(mut gpu) => {
@@ -874,21 +370,15 @@ impl GpuScene for GameScene {
                 }
                 Err(error) => {
                     self.gpu_failure(error, frame);
-                    return;
+                    return false;
                 }
             }
         }
-        // Скорость анимации доезжает до рендера СРАЗУ, не с пересборкой: иначе ползунок
-        // ([`Self::set_anispeed`], [`Self::refresh_live_settings`]) менял половину — тело шагало
-        // быстрее, а ноги перебирали по-старому. Сообщение КАЖДЫЙ КАДР ближе к оригиналу:
-        // `anispeed` — два глобала (`dword_70C378`, `dword_6F1EAC`), их перечитывает каждый
-        // `Person`/`Vehicle` (`0x441FE4`, `0x4423B0`) и выборка клипа (`0x455933 mulss xmm0,
-        // [0x6f1eac]`); см. строки таблицы [`PlayingAction`], пункты 6–9.
-        let anispeed = self.world.anispeed;
-        if let Some(gpu) = self.world.gpu.as_mut() {
-            gpu.set_anispeed(anispeed);
-        }
-        // ЕДИНСТВЕННАЯ точка обновления выбора под курсором (места, которые его взводят, — в доке `Self::cursor_pick_dirty`): пересчёт только по `UiEvent::CursorPosition` оставлял `Self::cursor_pick` устаревшим при движении камеры. Идёт ДО сборки `GridOverlayKey` ниже, чтобы оверлей кадра отражал свежий выбор, а не прошлого кадра.
+        true
+    }
+
+    /// Сборка кадра на стороне сцены: выбор под курсором, оверлей сетки, пуши тел, интерфейс, спрайты.
+    fn prepare_frame(&mut self, ctx: &mut SceneCtx, ui_w: u32, ui_h: u32) -> FrameInputs {
         self.refresh_cursor_pick_if_dirty();
         // ≙ `sub_4B84E0`: пока камера едет на кости, её поза пересобирается здесь по позе, которую обновление популяции оставило на теле.
         // ОТСТУПЛЕНИЕ: поза на кадр старше — `SkinPass::update` идёт внутри `GpuLevel::render` ниже; второй выбор клипа здесь поставил бы глаз на позу, в которой тело не рисуется (та же ловушка, что у `Instance::update_held` для оружия в руке).
@@ -954,6 +444,36 @@ impl GpuScene for GameScene {
             .collect();
         // Туман войны: враги, которых отряд ещё не видел, считаются ДО мутабельного займа GPU; проход тел и теней читает одно множество ([`GpuLevel::set_unseen_characters`]).
         let fog_hidden = self.fog_hidden_characters();
+        FrameInputs {
+            character_pushes,
+            hidden_character,
+            interface_overlay,
+            curtain,
+            event_sprites,
+            door_part_pushes,
+            shard_pushes,
+            scattered_kinds,
+            scattered_items,
+            visibility_contours,
+            fog_hidden,
+        }
+    }
+
+    /// Пуши собранного кадра в `GpuLevel` и его отрисовка.
+    fn encode_passes(&mut self, frame: &mut GpuFrame<'_>, inputs: FrameInputs) {
+        let FrameInputs {
+            character_pushes,
+            hidden_character,
+            interface_overlay,
+            curtain,
+            event_sprites,
+            door_part_pushes,
+            shard_pushes,
+            scattered_kinds,
+            scattered_items,
+            visibility_contours,
+            fog_hidden,
+        } = inputs;
         if let Some(gpu) = &mut self.world.gpu {
             // Пушится только при `Self::grid_overlay_dirty`; `GpuLevel::set_grid_overlay` лишь записывает содержимое, заливает и рисует следующий `GpuLevel::render`.
             if self.overlay.dirty {
@@ -1017,46 +537,6 @@ impl GpuScene for GameScene {
                 self.gpu_failure(error, frame);
             }
         }
-    }
-
-    /// Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры
-    /// ([`InputState::cursor_screen`]). Оригинал в ОКОННОМ режиме каждый кадр возвращает указатель на
-    /// край окна — обход `sub_48DE70` ([ДИЗ] `0x48DE79` гейт «не полный экран»,
-    /// `0x48DE96..0x48DEE8` сравнение с `-1.0`/шириной/высотой, `0x48DF4E` — `SetCursorPos`), не
-    /// дизайн: в импортах PE нет `ClipCursor`, `SetCapture`, `ShowCursor` ([ДИЗ]); `sub_48DE70`
-    /// порту не нужен.
-    /// ОТСТУПЛЕНИЕ: настоящий замок — `Captured` → `winit` `CursorGrabMode::Locked` (macOS:
-    /// `CGAssociateMouseAndMouseCursorPosition(false)`), относительные счётчики
-    /// (`DeviceEvent::MouseMotion`) идут. `Window::set_cursor_position` хуже (`winit 0.30.13`,
-    /// `platform_impl/macos/window_delegate.rs:1152`): варп + `associate(true)` на вызов,
-    /// ОС-указатель выходит за окно, и macOS перестаёт слать `MouseMoved`
-    /// (`platform_impl/macos/app.rs:107`). `Locked` есть на macOS, Wayland, X11; на Windows
-    /// `skin_ui::SceneRuntime::apply_cursor` откатывается на `Confined` (`ClipCursor`).
-    /// ⛔⛔ Замок — ТОЛЬКО пока зажата кнопка камеры (орбита, перетаскивание): на весь уровень
-    /// (`!cursor_table.is_empty()`) он приклеивал курсор к центру — на macOS остаются лишь
-    /// `LeftMouseDragged`/`RightMouseDragged`, свободное `MouseMoved` не доходит. Без кнопки
-    /// позицию кладёт ОС (`UiEvent::CursorPosition`), стрелка спрятана (`CursorMode::Hidden`).
-    /// Краевой скролл достижим без замка (`x` до `0` порог `< 2.0`, до `width - 1` порог `> width -
-    /// 3`); теряется лишь насыщение на `-1`/`W` (ОС останавливает указатель на пиксель раньше).
-    fn cursor_mode(&self) -> CursorMode {
-        // Кнопка камеры зажата ⇒ орбита или перетаскивание: указатель под замок, движение приходит как `*MouseDragged`. Это же время заморозки позиции (`CMouse+0x64`).
-        let camera_gesture = self.input.mouse.camera_gesture();
-        if self.input.captured || camera_gesture {
-            CursorMode::Captured
-        } else if self.cursor.table.is_empty() {
-            // Рисовать нечего — остаётся системная стрелка, иначе игрок без курсора вовсе.
-            CursorMode::Released
-        } else {
-            CursorMode::Hidden
-        }
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
     }
 }
 
