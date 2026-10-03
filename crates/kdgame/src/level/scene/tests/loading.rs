@@ -1285,9 +1285,10 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
     assert!(!cells05.is_empty(), "h_house names `{door05}` on its grid");
     let actor = select_a_body_with_wisdom(&mut first);
     assert!(actor > 0, "нужен боец, способный открыть незапертую дверь");
-    let actor_number = first.selected.expect("помощник выделил бойца");
+    let actor_number = first.world.selected.expect("помощник выделил бойца");
     assert!(first.debug_teleport_body(actor_number, a_hex_beside(&first, &cells05)));
     let hex05 = first
+        .world
         .sealed_grid
         .as_ref()
         .and_then(|grid| grid.index(cells05[0].0, cells05[0].1))
@@ -1353,6 +1354,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
         .iter()
         .filter(|&&(x, y)| {
             again
+                .world
                 .sealed_grid
                 .as_ref()
                 .expect("h_house has a grid")
@@ -1424,9 +1426,10 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
     );
     let actor = select_a_body_with_wisdom(&mut china);
     assert!(actor > 0, "нужен боец, способный открыть незапертую дверь");
-    let actor_number = china.selected.expect("помощник выделил бойца");
+    let actor_number = china.world.selected.expect("помощник выделил бойца");
     assert!(china.debug_teleport_body(actor_number, a_hex_beside(&china, &cells)));
     let door_hex = china
+        .world
         .sealed_grid
         .as_ref()
         .and_then(|grid| grid.index(cells[0].0, cells[0].1))
@@ -1463,6 +1466,7 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
         "дверь к Сам-Ли заперта каждым заходом -- наблюдение владельца #4 [ВЕЩ]"
     );
     let sealed_solid = again
+        .world
         .sealed_grid
         .as_ref()
         .expect("china_town has a grid")

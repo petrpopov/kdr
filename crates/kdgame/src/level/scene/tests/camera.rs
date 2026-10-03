@@ -251,7 +251,7 @@ fn a_used_door_opens_again_without_its_key() {
     );
     let actor = select_a_body_with_wisdom(&mut china);
     assert!(actor > 0, "нужен боец, способный нести ключ");
-    let actor_number = china.selected.expect("помощник выделил бойца");
+    let actor_number = china.world.selected.expect("помощник выделил бойца");
     let key_slot = china
         .body_mut(actor_number)
         .inventory
@@ -262,6 +262,7 @@ fn a_used_door_opens_again_without_its_key() {
         .expect("the backpack has room");
     assert!(china.debug_teleport_body(actor_number, a_hex_beside(&china, &cells)));
     let door_hex = china
+        .world
         .sealed_grid
         .as_ref()
         .and_then(|grid| grid.index(cells[0].0, cells[0].1))
@@ -301,12 +302,13 @@ fn a_used_door_opens_again_without_its_key() {
         Some(false),
         "перезаход запер дверь (баг #4: открытость не переносится)"
     );
-    let actor_number = again.selected.unwrap_or_else(|| {
+    let actor_number = again.world.selected.unwrap_or_else(|| {
         select_a_body_with_wisdom(&mut again);
-        again.selected.expect("боец отряда выделен")
+        again.world.selected.expect("боец отряда выделен")
     });
     assert!(again.debug_teleport_body(actor_number, a_hex_beside(&again, &cells)));
     let door_hex = again
+        .world
         .sealed_grid
         .as_ref()
         .and_then(|grid| grid.index(cells[0].0, cells[0].1))
@@ -377,11 +379,12 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         .find(|(_, placement)| placement.wisdom > 0 && placement.wisdom <= 60)
         .map(|(number, _)| number)
         .expect("h_house places a body of ordinary wisdom");
-    scene.selected = Some(actor);
+    scene.world.selected = Some(actor);
     // Использование — слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; гейт проверяется вплотную (постановкой на соседнюю клетку), ходьбу меряют далёкие проверки контейнера.
     assert!(scene.debug_teleport_body(actor, a_hex_beside(&scene, &cells)));
     let actor_name = scene.body(actor).sys_name.clone();
     let hex = scene
+        .world
         .sealed_grid
         .as_ref()
         .and_then(|grid| grid.index(cells[0].0, cells[0].1))

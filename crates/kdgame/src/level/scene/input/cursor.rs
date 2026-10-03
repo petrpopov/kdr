@@ -101,7 +101,7 @@ impl GameScene {
     /// Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],
     /// [`InputState::frame_size`], [`Self::bodies`] — ПРОИЗВОДНАЯ, не «обработчик события» (звать через
     /// [`Self::refresh_cursor_pick_if_dirty`]; почему — [`CursorState::pick_dirty`]). No-op (пик →
-    /// `None`), пока нет [`Self::grid`], позиции курсора или кадра `(0, 0)`. `max_distance` =
+    /// `None`), пока нет [`World::grid`], позиции курсора или кадра `(0, 0)`. `max_distance` =
     /// [`Camera::far_plane`]: [`pick::MISS_DISTANCE`] (`50.0`, тактическая камера ОРИГИНАЛА,
     /// `~10..15` над землёй) не годится — дефолтная камера порта кадрирует уровень с `2.2 *
     /// bounds_radius` (на `h_house` дальше `50` от ближайшего гекса), и каждый пик давал
@@ -130,7 +130,7 @@ impl GameScene {
     /// долг: нет читаемого поля ([`shot::TracerMask::only_visible_bodies`]).
     pub(in crate::level::scene) fn update_cursor_pick(&mut self) {
         let (Some(grid), Some((screen_x, screen_y))) =
-            (self.grid.as_ref(), self.input.cursor_screen)
+            (self.world.grid.as_ref(), self.input.cursor_screen)
         else {
             self.cursor.pick = None;
             return;
@@ -221,11 +221,11 @@ impl GameScene {
         match self.cursor.pick {
             Some(Pick::Body { id, .. }) => {
                 let index = id as usize;
-                let is_selected = self.selected == Some(index);
+                let is_selected = self.world.selected == Some(index);
                 // `try_body` == None — ТРУП (запись стёрта смертью, `sub_51F590`, а луч по-прежнему в него попадает, [`Self::update_cursor_pick`]). Ответ цепи — `TargetSide::Other`, то есть `side_manager(Other)` = `Use`: наведение на чужую (не свою, не враждебную) сущность даёт ровно `UseCursorMgr` (`0x573570`: `4*(side==4)+1`), труп — та же развилка, отдельной «трупной» ветки не нужно.
                 // Сторона цели — из СЛОВА записи (`sub_516670` = `byte [entity+8]`), не из строки расстановки: носитель при посадке принимает сторону пассажира СЛОВОМ (`sub_515A30`/`sub_518F80`), строка остаётся «none»/«enemy», и seated-ветка селектора (`cmp eax,4` → Select) не видела свою машину — любой клик уходил в Landing («даже по самой машине кликнуть — её не получается выделить, просто высаживается»).
                 // Тот же второй хозяин стороны, что чинился в [`Self::try_select`] и [`Self::hidden_movement_candidate`]. Труп без записи идёт прежней строкой — слова у него нет.
-                let side = match self.entities.entry(index) {
+                let side = match self.world.entities.entry(index) {
                     Some(entry) => squad::side_of_word(entry.word().team()),
                     None => self
                         .try_body(index)
@@ -238,6 +238,7 @@ impl GameScene {
                     // `sub_5767A0(sub_576080(sel, e))` — ОТНОШЕНИЕ пары «выделенный ↔ под курсором», спрос стоит в `sub_573360` РАНЬШЕ сторон (`0x5734BF`): поэтому наведение на врага само даёт `AttackCursorMgr` без Ctrl, а зажатый Alt (модификаторы проверяются ещё раньше) возвращает разговорный `Use`.
                     // Предикат — [`Self::hostile_between`]; подстановка «`side == TargetSide::Enemy`» не срабатывала ни разу: [`crate::logic::squad::side_of`] отвечает `Player`/`Other` и никогда `Enemy`.
                     hostile: self
+                        .world
                         .selected
                         .is_some_and(|selected| self.hostile_between(selected, index)),
                     // `e->vtable[7]` — «во что можно сесть». Раньше литеральный `None` («у порта нет носителей») делал обе ветки посадки недостижимыми; теперь оба предиката сняты с прототипа: `sub_517300` ([`PopulationPlacement::is_robot`]) и `sub_517340` ([`PopulationPlacement::is_tech`], [`hack::is_tech`]).
@@ -248,6 +249,7 @@ impl GameScene {
                             side,
                             // `sub_516670(v)` сырым числом: маска `test al, 0xD` у `0x573542` применяется к нему, а не к [`TargetSide`].
                             side_code: self
+                                .world
                                 .entities
                                 .entry(index)
                                 .map_or(0, |entry| i32::from(entry.word().team())),
@@ -325,7 +327,7 @@ impl GameScene {
     /// Имя зарегистрированного `use`-объекта, чьи клетки содержат `hex`, — замена порта kind-4 пика оригинала ([`Self::cursor_target`]: обоснование и конъюнкт `sub_436BC0`). Открытость объекта из руки больше НЕ исключает (комментарий в теле).
     /// Делит [`crate::logic::doors::Doors::object_on_cell`] с [`Self::use_object_at_cursor`], а не держит вторую копию поиска: курсор и клик не должны расходиться в том, что под указателем — дефект цепочки менеджеров из `recon-cursor-managers.md` §6 п.8.
     pub(in crate::level::scene) fn usable_object_on_hex(&self, hex: usize) -> Option<String> {
-        let grid = self.sealed_grid.as_ref()?;
+        let grid = self.world.sealed_grid.as_ref()?;
         let (x, y) = grid.coords(hex)?;
         // Клетка ПЛАТФОРМЫ лифта отвечает его именем, как гекс размещения («Alt+клик по краю площадки не юзает лифт»): AABB юза у порта статичен (на нижней высоте), луч над краем площадки попадает в пол верхнего этажа раньше AABB, Named-пик молчит и Alt+клик по периметру отказывал «carries no usable object».
         // У оригинала пик идёт по МЕШУ платформы и едет вместе с ней; гексовая рука по клеткам платформы — тот же ответ «под курсором лифт».

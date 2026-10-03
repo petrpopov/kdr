@@ -26,11 +26,12 @@ impl GameScene {
         passenger: usize,
         carrier: Option<usize>,
     ) {
-        let Some(body) = self.entities.payload_mut(passenger) else {
+        let Some(body) = self.world.entities.payload_mut(passenger) else {
             return;
         };
         body.carrier = carrier;
         let word_changed = self
+            .world
             .entities
             .set_place_in_carrier(passenger, carrier.is_some());
         if word_changed {
@@ -47,8 +48,11 @@ impl GameScene {
         passenger: usize,
     ) -> bool {
         let (Some(carrier_word), Some(passenger_word)) = (
-            self.entities.entry(carrier).map(|entry| entry.word()),
-            self.entities.entry(passenger).map(|entry| entry.word()),
+            self.world.entities.entry(carrier).map(|entry| entry.word()),
+            self.world
+                .entities
+                .entry(passenger)
+                .map(|entry| entry.word()),
         ) else {
             return false;
         };
@@ -71,14 +75,16 @@ impl GameScene {
         // Свойство 2: ничейный носитель принимает сторону севшего ПАРОЙ вызовов, как у оригинала.
         let unowned = carrier_word.team() == registry::TEAM_CREATED;
         if unowned {
-            self.entities
+            self.world
+                .entities
                 .clear_word_bits(carrier, u32::from(registry::TEAM_CREATED));
-            self.entities
+            self.world
+                .entities
                 .set_word_bits(carrier, u32::from(passenger_word.team()));
         }
         // Свойства 3 и 4 — внутри стратегии; она же заводится здесь, первой посадкой.
         let skill = Self::driver_skill_of(self.try_body(passenger));
-        let crew = self.entities.payload_mut(carrier).map(|body| {
+        let crew = self.world.entities.payload_mut(carrier).map(|body| {
             body.crew
                 .get_or_insert_with(carrier::CrewStrategy::new)
                 .board(passenger, unowned, threshold, skill)
@@ -92,7 +98,7 @@ impl GameScene {
         self.park_figure(passenger);
         // `[ДИЗ 0x581F4F..0x581F70]` — счётчик бойцов игрока на узле носителя.
         if passenger_word.team() == registry::TEAM_PLAYER_SQUAD {
-            if let Some(body) = self.entities.payload_mut(carrier) {
+            if let Some(body) = self.world.entities.payload_mut(carrier) {
                 body.player_aboard += 1;
             }
         }
@@ -133,6 +139,7 @@ impl GameScene {
     /// из функции; он перепрыгивает только вызов слота, рассылка — за меткой.
     pub(in crate::level::scene) fn unboard_passenger(&mut self, carrier: usize, passenger: usize) {
         if self
+            .world
             .entities
             .payload(carrier)
             .is_some_and(|body| body.crew.is_some())
@@ -153,7 +160,7 @@ impl GameScene {
     /// ```
     pub(in crate::level::scene) fn unboard_slot5(&mut self, carrier: usize, passenger: usize) {
         // Состояние отцепления — общая функция с высадкой захода ([`unboard_state`], там пошаговый `[ДИЗ]`); здесь остаётся РАССЫЛКА по шине пассажира, которой у захода нет (сцены ещё нет).
-        let word_changed = unboard_state(&mut self.entities, carrier, passenger);
+        let word_changed = unboard_state(&mut self.world.entities, carrier, passenger);
         if word_changed {
             self.dispatch_entity_event(passenger, EntityEvent::PLACE_CHANGED, EventArg::None);
         }
@@ -180,7 +187,7 @@ impl GameScene {
     /// (строка `0x6954D0`, `[ДИЗ 0x59899C]`), отказ уровня; порт прекращает высадку и отвечает
     /// `false` (шов [`crate::logic::ai_bus::BusWorld::drop_passengers`]).
     pub(in crate::level::scene) fn drop_all_passengers(&mut self, carrier: usize) -> bool {
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             return false;
         };
         let Some(placement) = self.try_body(carrier) else {
@@ -201,6 +208,7 @@ impl GameScene {
                 break;
             }
             let Some(passenger) = self
+                .world
                 .entities
                 .walk(
                     registry::KIND_PEOPLE,
@@ -215,7 +223,10 @@ impl GameScene {
             self.unboard_passenger(carrier, passenger);
             // Гибель/уход носителя выбрасывает экипаж ВИДИМЫМ (`sub_5824F0`, [ДИЗ 0x582666]): фигура каждого возвращается на карту.
             self.unpark_figure(passenger);
-            let pick = self.rng.next_below(u32::try_from(cells.len()).unwrap_or(1)) as usize;
+            let pick =
+                self.world
+                    .rng
+                    .next_below(u32::try_from(cells.len()).unwrap_or(1)) as usize;
             let cell = cells.remove(pick.min(cells.len() - 1));
             self.place_body_on_hex(passenger, cell);
             dropped = true;
@@ -227,6 +238,7 @@ impl GameScene {
     /// ⚠️ Отдельного «занять клетку» (`sub_55CD10`) нет и быть не может: занятость у порта не хранится, а ВЫВОДИТСЯ из размещений ([`Self::occupancy_by_hex`]), перестановка тела и есть занятие клетки. Это НЕ значит, что двое не встанут на одну клетку: список мест высадки снимается ОДИН раз до цикла (`[ДИЗ 0x598800]`), повторы в нём законны ([`carrier::drop_cells`]), жребий способен вынуть одну клетку дважды. У оригинала то же: `sub_55CD10` метит клетку занятой, но уже снятый список от этого не перебирается; пересчитывать занятость на каждом шаге значило бы чинить оригинал.
     pub(in crate::level::scene) fn place_body_on_hex(&mut self, body: usize, hex: usize) {
         let centre = self
+            .world
             .grid
             .as_ref()
             .and_then(|grid| grid.hexes.get(hex))
@@ -249,17 +261,20 @@ impl GameScene {
 
     /// В ком сидит это тело — см. [`Body::carrier`].
     pub(in crate::level::scene) fn carrier_of(&self, number: usize) -> Option<usize> {
-        self.entities.payload(number).and_then(Body::carrier)
+        self.world.entities.payload(number).and_then(Body::carrier)
     }
 
     /// Сколько сейчас в экипаже — см. [`Body::crew_count`].
     pub(in crate::level::scene) fn crew_count_of(&self, number: usize) -> u32 {
-        self.entities.payload(number).map_or(0, Body::crew_count)
+        self.world
+            .entities
+            .payload(number)
+            .map_or(0, Body::crew_count)
     }
 
     /// Кто за рулём — см. [`Body::driver`] и [`crate::logic::carrier::CrewStrategy::driver`].
     pub(in crate::level::scene) fn driver_of(&self, number: usize) -> Option<usize> {
-        self.entities.payload(number).and_then(Body::driver)
+        self.world.entities.payload(number).and_then(Body::driver)
     }
 }
 

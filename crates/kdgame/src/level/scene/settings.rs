@@ -6,23 +6,23 @@ impl GameScene {
     /// Текущие часы анимации уровня, секунды. См. [`Self::set_clock_seconds`].
     #[must_use]
     pub fn clock_seconds(&self) -> f32 {
-        self.clock_seconds
+        self.world.clock_seconds
     }
 
     /// Закрепляет часы анимации уровня на точном значении, перекрывая реально прошедшее время, на которое их двинул бы `tick`. Явный API, через который план требует детерминизма: капчура/тест, которому нужны два разных воспроизводимых состояния анимации, зовёт его до рендера, а не полагается на настенные часы или глобальный дефолт.
     pub fn set_clock_seconds(&mut self, seconds: f32) {
-        self.clock_seconds = seconds;
+        self.world.clock_seconds = seconds;
     }
 
     /// Текущий `system.video.gamma`, уже зажатый. См. [`Self::set_gamma`].
     #[must_use]
     pub fn gamma(&self) -> f32 {
-        self.gamma
+        self.world.gamma
     }
 
     /// Перекрывает загруженное `system.video.gamma` (зажато вызывающим или оставлено незажатым, чтобы проверить шейдерное `pow(x, 1/gamma)` с внедиапазонным показателем; сеттер зажим не повторяет, как «вызывающий управляет точно» у [`Self::set_clock_seconds`]). Нужен капчурам/тестам, которым нужно конкретное значение гаммы, а не то, что скажет `system.cfg`.
     pub fn set_gamma(&mut self, gamma: f32) {
-        self.gamma = gamma;
+        self.world.gamma = gamma;
     }
 
     /// Настройки, изменённые ИДУЩИМ уровнем, вступают в силу немедленно (иначе уровень жил бы на
@@ -49,7 +49,7 @@ impl GameScene {
             return;
         }
         if live.gamma != self.debug.live_settings.gamma {
-            self.gamma = live.gamma;
+            self.world.gamma = live.gamma;
         }
         if live.checkboxes != self.debug.live_settings.checkboxes {
             self.turn.hidden_movement_checkboxes = live.checkboxes;
@@ -61,8 +61,8 @@ impl GameScene {
             self.overlay.marks_wave_front = live.marks_wave_front;
         }
         if live.anispeed != self.debug.live_settings.anispeed {
-            self.rescale_walk_speeds(self.anispeed, live.anispeed);
-            self.anispeed = live.anispeed;
+            self.rescale_walk_speeds(self.world.anispeed, live.anispeed);
+            self.world.anispeed = live.anispeed;
         }
         if live.sensitivity != self.debug.live_settings.sensitivity {
             self.input.mouse_sensitivity = live.sensitivity;
@@ -72,14 +72,14 @@ impl GameScene {
 
     /// ≙ пара записей `PoL::ScriptSceneAct` в `dword_70C378` / `dword_6F1EAC` (`0x634CFC`, `0x634D06` на входе; `0x635380`, `0x63538D` на выходе). Те же две строки, что [`Self::refresh_live_settings`] выполняет при движении ПОЛЗУНКА: у смены значения те же следствия, кто бы её ни сделал — поле питает рендерер, а скорости тел измерены при старом. Отдельно, а не внутри того метода, потому что сцена НЕ идёт через реестр настроек: оригинал пишет две движковые ячейки и не трогает ключ реестра — потому и значение игрока остаётся на месте, чтобы его восстановить.
     pub(in crate::level::scene) fn set_anispeed(&mut self, value: f32) {
-        if value == self.anispeed {
+        if value == self.world.anispeed {
             return;
         }
-        self.rescale_walk_speeds(self.anispeed, value);
-        self.anispeed = value;
+        self.rescale_walk_speeds(self.world.anispeed, value);
+        self.world.anispeed = value;
     }
 
-    /// Половина `anispeed` в [`Self::refresh_live_settings`]: скорости корневого движения тел ИЗМЕРЕНЫ при загрузке (`movement::walking_speed(clip, anispeed)`), и одно живое поле оставило бы ноги тела крутиться со скоростью, которой его перемещение не соответствует ([`Self::anispeed`] предупреждает об этом дефекте). Перемасштабирование, а не перемер, точно, не приближение: `walking_speed = displacement / (duration / anispeed)`, строго пропорциональна `anispeed`, поэтому `new = old * (new_anispeed / old_anispeed)` воспроизводит свежий замер с точностью до float, а перемер потребовал бы клипов, которых здесь уже нет.
+    /// Половина `anispeed` в [`Self::refresh_live_settings`]: скорости корневого движения тел ИЗМЕРЕНЫ при загрузке (`movement::walking_speed(clip, anispeed)`), и одно живое поле оставило бы ноги тела крутиться со скоростью, которой его перемещение не соответствует ([`World::anispeed`] предупреждает об этом дефекте). Перемасштабирование, а не перемер, точно, не приближение: `walking_speed = displacement / (duration / anispeed)`, строго пропорциональна `anispeed`, поэтому `new = old * (new_anispeed / old_anispeed)` воспроизводит свежий замер с точностью до float, а перемер потребовал бы клипов, которых здесь уже нет.
     /// Тела, УЖЕ идущие, оставляются нарочно — это поведение самого оригинала, а не упрощение: мувер фиксирует `endTime = startTime + clipLength/anispeed` в момент НАЧАЛА ходьбы (`0x456734 divss`, док модуля `logic/movement.rs`), читая глобал один раз; идущая ходьба держит тайминг, с которым началась, в обеих сборках, новое число получают только начатые после смены.
     /// Обычный ОБХОД, как всё остальное: раньше стоял перебор всего массива хранилища мимо [`Self::bodies`] (обход выдавал только тела на карте, а снятое `disappear` тело лежало в слоте помеченным и вернулось бы на карту рассинхронизированным). Таких тел больше нет — исчезновение снимает запись вместе с телом (`sub_5C6960` → `sub_51F590`) — и второго способа дойти до тела в сцене не осталось.
     pub(in crate::level::scene) fn rescale_walk_speeds(&mut self, old: f32, new: f32) {

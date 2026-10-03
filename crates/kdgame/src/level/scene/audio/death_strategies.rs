@@ -523,7 +523,9 @@ impl GameScene {
             }
             Some(alignment::KillOutcome::NamedPair { victim, killer }) => {
                 // B1: только когда ОБА имени писатель резолвит — гейт `id != 0` ([ДИЗ 0x577D5B/0x577D63]); иначе ни записи, ни строки, ни события.
-                if self.alignment.get(&victim).is_some() && self.alignment.get(&killer).is_some() {
+                if self.world.alignment.get(&victim).is_some()
+                    && self.world.alignment.get(&killer).is_some()
+                {
                     crate::logic::pol::world::ScriptWorld::set_alignment(
                         self,
                         &victim,
@@ -547,7 +549,7 @@ impl GameScene {
         index: usize,
     ) -> Option<alignment::KillSide> {
         let placement = self.try_body(index)?;
-        let side = self.entities.entry(index)?.word().team();
+        let side = self.world.entities.entry(index)?.word().team();
         match side {
             registry::TEAM_PLAYER_SQUAD => Some(alignment::KillSide::Player),
             registry::TEAM_ENEMY | registry::TEAM_CIVILIAN => {

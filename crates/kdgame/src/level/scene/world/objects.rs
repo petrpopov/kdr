@@ -46,9 +46,6 @@ impl GameScene {
             return false;
         };
         let Self {
-            sealed_grid: Some(sealed),
-            entities,
-            selected,
             objects:
                 WorldObjects {
                     doors,
@@ -58,6 +55,13 @@ impl GameScene {
             level: LevelData {
                 name: level_name, ..
             },
+            world:
+                World {
+                    sealed_grid: Some(sealed),
+                    entities,
+                    selected,
+                    ..
+                },
             ..
         } = self
         else {
@@ -133,7 +137,7 @@ impl GameScene {
             self.post_str_res("gf_out_of_rng");
             return true;
         };
-        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+        let route = self.world.sealed_grid.as_ref().and_then(|sealed| {
             let occupancy = self.occupancy_by_hex();
             let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
             field.path_to(sealed, goal)
@@ -196,7 +200,7 @@ impl GameScene {
         }
         let center = corpse.display().position;
         // ОТСТУПЛЕНИЕ: гейт боя `gf_cant_trade` снят по замечанию владельца («в бою торговля запрещена — половина игры в бою проходит, всё разрешено»): он печатался МГНОВЕННО, без подхода — «труп разговаривает на расстоянии». Клик по трупу в бою строит подход и открывает полку, как вне боя; `gf_cant_trade` остаётся только у визитора ЖИВОГО торговца (гейт 6, `sub_5767A0`).
-        let Some(actor) = self.selected else {
+        let Some(actor) = self.world.selected else {
             eprintln!(
                 "kdr level {}: nobody is selected to use the corpse #{number}",
                 self.level.name
@@ -214,7 +218,7 @@ impl GameScene {
             );
             return true;
         };
-        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+        let route = self.world.sealed_grid.as_ref().and_then(|sealed| {
             let occupancy = self.occupancy_by_hex();
             let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
             field.path_to(sealed, goal)
@@ -254,7 +258,7 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn corpse_hex(&self, center: [f32; 3]) -> Option<usize> {
         let (gx, gy) = crate::logic::hex::world_to_hex_coords(center[0], center[1]);
-        let grid = self.grid.as_ref()?;
+        let grid = self.world.grid.as_ref()?;
         grid.index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
     }
 
@@ -294,7 +298,7 @@ impl GameScene {
         actor_hex: usize,
         name: &str,
     ) -> Option<usize> {
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let mut candidates: Vec<usize> = Vec::new();
         // Клетки платформы лифта ПРОХОДИМЫ, поэтому подход юза ведёт НА них — как на клетку трупа ([`Self::use_corpse_at_cursor`]), а не на соседнюю, как у запечатанной двери. Иначе боец стоял бы РЯДОМ, платформа уезжала без него. Боец на платформе получает пустой маршрут и юзает на месте.
         if let Some(group) = self.objects.lift_cells.group(&name.to_ascii_lowercase()) {
@@ -347,7 +351,7 @@ impl GameScene {
             return (false, false);
         }
         // Выделение могло уехать за время ходьбы, а слот 2 читает именно его (`this+120` менеджера) — то же перенавешивание, что у [`Self::finish_hack_approach`].
-        if self.selected != Some(pending.actor) {
+        if self.world.selected != Some(pending.actor) {
             return (false, false);
         }
         let object_hex = self.object_hex(&pending.name).unwrap_or(pending.goal_hex);
@@ -365,13 +369,11 @@ impl GameScene {
             return self.use_lift(name, actor_number);
         }
         let Self {
-            sealed_grid: Some(sealed),
             overlay:
                 GridOverlay {
                     dirty: grid_overlay_dirty,
                     ..
                 },
-            entities,
             objects:
                 WorldObjects {
                     doors,
@@ -386,6 +388,12 @@ impl GameScene {
                     item_sets,
                     item_tables,
                     level_thresholds,
+                    ..
+                },
+            world:
+                World {
+                    sealed_grid: Some(sealed),
+                    entities,
                     ..
                 },
             ..
@@ -599,7 +607,7 @@ impl GameScene {
         crate::logic::door_memory::record_used(name);
         let was_open = doors.get(name).is_some_and(|door| door.open);
         // У объекта БЕЗ регистрации в реестре проходимости (BMachine в china_town.grid нет) флипать нечего — не отказ: вскрытие уже случилось (в его Completion нет бита флипа: маска `0xC0803` против `0x28083` у двери, [ПСК]). Часы идут в toggle третьим аргументом — дедлайн движения, который держит `UseActivity` ([ДИЗ 0x5BB4CF]).
-        let now = self.clock_seconds;
+        let now = self.world.clock_seconds;
         let Some(open) = doors.toggle(name, grid, now) else {
             eprintln!(
                 "kdr level {level_name}: {name:?} has no passage cells -- nothing to flip, the \
@@ -683,7 +691,7 @@ impl GameScene {
         let object = self.objects.level.by_name(name).next()?;
         let position = [object.world.0[12], object.world.0[13], object.world.0[14]];
         let (gx, gy) = crate::logic::hex::world_to_hex_coords(position[0], position[1]);
-        let grid = self.grid.as_ref()?;
+        let grid = self.world.grid.as_ref()?;
         grid.index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
     }
 }

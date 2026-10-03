@@ -11,6 +11,7 @@ fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
     let carrier = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene.body_mut(carrier).carrier_capacity = 6;
     let crew: Vec<usize> = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -29,7 +30,7 @@ fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
     }
 
     // Снимок занятости и список законных мест — ДО высадки, теми же дверями, что сама высадка.
-    let grid = scene.grid.clone().expect("h_house несёт сетку");
+    let grid = scene.world.grid.clone().expect("h_house несёт сетку");
     let occupied: Vec<bool> = scene
         .occupancy_by_hex()
         .iter()
@@ -82,8 +83,12 @@ fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
     let carrier = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene.body_mut(carrier).carrier_capacity = 6;
     // Носитель делаем НИЧЕЙНЫМ: тогда в него сядет и наш, и чужой.
-    scene.entities.set_team(carrier, registry::TEAM_CREATED);
+    scene
+        .world
+        .entities
+        .set_team(carrier, registry::TEAM_CREATED);
     let ours = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -111,6 +116,7 @@ fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
 
     // ЧУЖОЙ в счётчик не попадает: носитель снова ничейный (экипаж опустел), враг садится, но `[ДИЗ 0x581F54]` его не считает.
     let enemy = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -139,9 +145,11 @@ fn squad_body_indices_excludes_a_seated_member() {
     // Вместимость даётся фикстурой (у роботов в `tech.txt` `capacity` нулевая; тот же приём, что в `a_dropped_passenger_never_lands_on_an_occupied_cell`).
     scene.body_mut(vehicle).carrier_capacity = 6;
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     let recruit = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -152,6 +160,7 @@ fn squad_body_indices_excludes_a_seated_member() {
         .next()
         .expect("на h_house стоят враги");
     scene
+        .world
         .entities
         .set_team(recruit, registry::TEAM_PLAYER_SQUAD);
     assert!(
@@ -181,9 +190,11 @@ fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
     scene.body_mut(vehicle).is_robot = false;
     scene.body_mut(vehicle).carrier_capacity = 6;
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     let ours = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -202,7 +213,7 @@ fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
     );
 
     scene.debug_pin_combat_mode(Some(false));
-    scene.selected = Some(vehicle);
+    scene.world.selected = Some(vehicle);
     scene.cursor.manager = CursorManager::Move;
     scene.cursor.pick_dirty = false;
     let before = scene.messages.lines.len();
@@ -280,7 +291,7 @@ fn the_h_house_lift_toggles_its_cells_and_back() {
     let up_sum = lift_edge_sum(&scene, "lift1");
 
     // Юз 2: возврат на нижний этаж — рёбра вернулись к нижнему состоянию.
-    scene.set_clock_seconds(scene.clock_seconds + 10.0);
+    scene.set_clock_seconds(scene.world.clock_seconds + 10.0);
     assert!(
         scene.debug_use_object("lift1"),
         "повторный юз обязан вернуть лифт"
@@ -294,7 +305,7 @@ fn the_h_house_lift_toggles_its_cells_and_back() {
     );
 
     // Юз 3: снова наверх — сумма рёбер совпала с первым верхним состоянием: переключение обратимо и детерминировано.
-    scene.set_clock_seconds(scene.clock_seconds + 10.0);
+    scene.set_clock_seconds(scene.world.clock_seconds + 10.0);
     assert!(scene.debug_use_object("lift1"), "третий юз обязан пройти");
     let up_sum2 = lift_edge_sum(&scene, "lift1");
     assert_eq!(
@@ -353,7 +364,7 @@ fn the_lift_carries_its_riders_up_and_back() {
     let platform_hex = scene
         .debug_lift_platform_cells("lift1")
         .first()
-        .and_then(|&(x, y)| scene.sealed_grid.as_ref()?.index(x, y))
+        .and_then(|&(x, y)| scene.world.sealed_grid.as_ref()?.index(x, y))
         .expect("у платформы lift1 есть клетки");
     assert!(scene.debug_teleport_body(player, platform_hex));
     let z0 = scene.try_body(player).expect("игрок на карте").position[2];
@@ -416,7 +427,7 @@ fn the_lift_ride_moves_the_cells_and_opens_the_upper_floor() {
     for _ in 0..260 {
         scene.tick(Duration::from_millis(16), &mut ctx);
     }
-    let sealed = scene.sealed_grid.as_ref().unwrap();
+    let sealed = scene.world.sealed_grid.as_ref().unwrap();
     let field = crate::logic::path::PassField::compute(sealed, 290, |_| None);
     // Путь наверх открыт: дальняя клетка верхнего этажа достижима с платформы.
     assert!(
@@ -444,7 +455,7 @@ fn the_lift_ride_moves_the_cells_and_opens_the_upper_floor() {
     for _ in 0..260 {
         scene.tick(Duration::from_millis(16), &mut ctx);
     }
-    let sealed = scene.sealed_grid.as_ref().unwrap();
+    let sealed = scene.world.sealed_grid.as_ref().unwrap();
     let field = crate::logic::path::PassField::compute(sealed, 290, |_| None);
     // 569 — дальняя клетка нижнего этажа (с неё юнит-тесты ходят к лифту).
     assert!(
@@ -616,7 +627,7 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     let cells = scene.objects.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
     // Использование — слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; боец ставится вплотную (ходьбу меряют далёкие проверки контейнера).
-    let actor_number = scene.selected.expect("помощник выделил бойца");
+    let actor_number = scene.world.selected.expect("помощник выделил бойца");
     assert!(scene.debug_teleport_body(actor_number, a_hex_beside(&scene, &cells)));
     // У `door05` нет ни `usekey`, ни `usewisdom`, порог `0`, и тихая ветка гейта (`0x56725E test esi,esi; je`) открывает её кому угодно с любой мудростью.
     assert_eq!(
@@ -645,7 +656,11 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     assert_eq!(label.as_deref(), Some("uo_wooddoor"));
 
     let blocked = |scene: &GameScene| {
-        let grid = scene.sealed_grid.as_ref().expect("h_house has a grid");
+        let grid = scene
+            .world
+            .sealed_grid
+            .as_ref()
+            .expect("h_house has a grid");
         cells
             .iter()
             .filter(|&&(x, y)| {
@@ -667,6 +682,7 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
 
     // Наводим на гекс самой двери и используем.
     let hex = scene
+        .world
         .sealed_grid
         .as_ref()
         .and_then(|grid| grid.index(cells[0].0, cells[0].1))
@@ -709,6 +725,7 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
         .expect("h_house registers at least one blocking object with no `use`");
     let scenery_cell = scene.objects.doors.cells().cells(&scenery)[0];
     let scenery_hex = scene
+        .world
         .sealed_grid
         .as_ref()
         .and_then(|grid| grid.index(scenery_cell.0, scenery_cell.1))
@@ -720,7 +737,7 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     );
 }
 
-/// Скриптовый `open(X)` (`PoL::DoorAct::start`, `0x62FFA0` → `Entity::SetOpen`) открывает проходимость в ТАБЛИЦЕ ПЭЙСФАЙНДЕРА — [`Self::sealed_grid`], на которой `start_move_to_cursor` отвечает «hex N is unreachable». Дефект из живого прогона (`td.log`): `open(bardoormain) -- moving`, `open(depot_s) -- moving` — и следом `body #3: hex 1613/1682/… is unreachable`, потому что рёбра `sub_4370A0` писались в сырую `.grid`-копию для `-entry N`. Клик-путь и взрыв пишут в запечатанную ([`Self::apply_object_use`], [`Self::blow_doors_open`]); здесь меряется скриптовый.
+/// Скриптовый `open(X)` (`PoL::DoorAct::start`, `0x62FFA0` → `Entity::SetOpen`) открывает проходимость в ТАБЛИЦЕ ПЭЙСФАЙНДЕРА — [`World::sealed_grid`], на которой `start_move_to_cursor` отвечает «hex N is unreachable». Дефект из живого прогона (`td.log`): `open(bardoormain) -- moving`, `open(depot_s) -- moving` — и следом `body #3: hex 1613/1682/… is unreachable`, потому что рёбра `sub_4370A0` писались в сырую `.grid`-копию для `-entry N`. Клик-путь и взрыв пишут в запечатанную ([`Self::apply_object_use`], [`Self::blow_doors_open`]); здесь меряется скриптовый.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
@@ -730,7 +747,11 @@ fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
     let cells = scene.objects.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
     let blocked = |scene: &GameScene| {
-        let grid = scene.sealed_grid.as_ref().expect("h_house has a grid");
+        let grid = scene
+            .world
+            .sealed_grid
+            .as_ref()
+            .expect("h_house has a grid");
         cells
             .iter()
             .filter(|&&(x, y)| {
@@ -745,6 +766,7 @@ fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
         "перед актом дверь запечатана (`seal_all`)"
     );
     let raw_blocked_before = scene
+        .world
         .grid
         .as_ref()
         .map(|raw| {
@@ -776,7 +798,7 @@ fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
     );
 
     // Сырая `.grid`-копия остаётся ПРИ СВОИХ — `door()` в неё больше не пишет (регрессионный якорь); сама по себе сырая сетка блок двери не держит (запечатывает только `seal_all`), поэтому меряем ДО против ПОСЛЕ.
-    if let Some(raw) = scene.grid.as_ref() {
+    if let Some(raw) = scene.world.grid.as_ref() {
         let raw_blocked_now = cells
             .iter()
             .filter(|&&(x, y)| {
@@ -850,7 +872,7 @@ fn depot01a_is_clickable_and_pickable() {
         })
         .map(|(number, _)| number)
         .expect("СТЕНД НЕ СОБРАЛСЯ: в отряде обязан быть боец обычной мудрости");
-    scene.selected = Some(actor_number);
+    scene.world.selected = Some(actor_number);
     let key_slot = scene
         .body_mut(actor_number)
         .inventory
@@ -874,6 +896,7 @@ fn depot01a_is_clickable_and_pickable() {
         "отмычка списана при вскрытии -- ключ уничтожается (sub_566F50)"
     );
     let open_edges = scene
+        .world
         .sealed_grid
         .as_ref()
         .expect("freezone has a grid")
@@ -906,7 +929,11 @@ fn a_far_container_is_walked_up_to_before_it_opens() {
         .expect("BMachine на china_town");
     {
         // Соседство 2651 ↔ гекс банкомата — опора замеров этого блока проверок.
-        let sealed = scene.sealed_grid.as_ref().expect("china_town has a grid");
+        let sealed = scene
+            .world
+            .sealed_grid
+            .as_ref()
+            .expect("china_town has a grid");
         let (ax, ay) = sealed.coords(atm_hex).expect("банкомат в сетке");
         let neighbours: Vec<usize> = (0..6)
             .filter_map(|d| hex::neighbour(ax, ay, d))
@@ -1062,7 +1089,7 @@ fn a_shipment_click_on_a_foreign_full_vehicle_answers_gf_full_veh() {
         .next()
         .expect("на h_house за игрока стоит Хакер");
     // Скриптовая техника «ничья»: для проверки чужой стороны переводим слово в enemy (тем же швом, каким расстановка задала бы её таблицей).
-    scene.entities.set_team(bus, registry::TEAM_ENEMY);
+    scene.world.entities.set_team(bus, registry::TEAM_ENEMY);
     scene.debug_set_frame_size(1280, 720);
     scene.debug_select(ours);
     scene.debug_set_cursor_body(Some(bus));
@@ -1142,6 +1169,7 @@ fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew
     // Экипаж: фикстура даёт вместимость (у роботов `capacity` нулевая), пассажир — враг.
     scene.body_mut(vehicle).carrier_capacity = 6;
     let passenger = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -1298,7 +1326,11 @@ fn a_seated_body_selects_his_own_carrier_instead_of_landing() {
         Some(jeep),
         "клик по машине ВЫСАДИЛ бойца — это ветка Landing, ей тут не место"
     );
-    assert_eq!(scene.selected, Some(jeep), "выделение не перешло на машину");
+    assert_eq!(
+        scene.world.selected,
+        Some(jeep),
+        "выделение не перешло на машину"
+    );
 }
 
 /// Клетка выхода — ТОЛЬКО из круга клеток вокруг габарита носителя («высаживается в любом месте карты, даже на другом конце»): клик на дальний конец карты выбирает БЛИЖАЙШУЮ клетку круга, а не гекс под курсором.

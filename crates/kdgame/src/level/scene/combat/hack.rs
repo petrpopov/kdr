@@ -5,11 +5,11 @@ use crate::level::scene::*;
 impl GameScene {
     /// `sub_56B700` — переключатель липкого режима взлома (`GameForm+40` бит 2), клавиша `H`. Бит — ЕДИНСТВЕННЫЙ способ выбрать `HackCursorMgr`: цепочка выбора `sub_56ED30` его породить не может (док модуля [`crate::logic::cursor_manager`]).
     pub fn toggle_hack_mode(&mut self) {
-        self.hack_mode = hack::toggle_hack_mode(self.hack_mode);
+        self.world.hack_mode = hack::toggle_hack_mode(self.world.hack_mode);
         eprintln!(
             "kdr level {}: hack mode {} (GameForm+40 bit 2, sub_56B700)",
             self.level.name,
-            if self.hack_mode { "ARMED" } else { "off" }
+            if self.world.hack_mode { "ARMED" } else { "off" }
         );
     }
 
@@ -33,7 +33,7 @@ impl GameScene {
         }
         self.refresh_cursor_pick_if_dirty();
         // `sub_568FB0` опускает бит режима на клике, первым делом и независимо от того, что клик нашёл: одно нажатие — одна попытка.
-        self.hack_mode = false;
+        self.world.hack_mode = false;
         let target = match self.cursor.pick {
             Some(Pick::Body { id, .. }) => Some(id as usize),
             _ => None,
@@ -48,7 +48,7 @@ impl GameScene {
         actor_hex: usize,
         target: usize,
     ) -> Option<crate::logic::path::Blocker> {
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let occupancy = self.occupancy_by_hex();
         let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
         field.blocker(u32::try_from(target).ok()?).copied()
@@ -72,7 +72,7 @@ impl GameScene {
             self.post_str_res("gf_out_of_rng");
             return true;
         };
-        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+        let route = self.world.sealed_grid.as_ref().and_then(|sealed| {
             let occupancy = self.occupancy_by_hex();
             let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
             field.path_to(sealed, goal_hex)
@@ -115,7 +115,7 @@ impl GameScene {
             return;
         }
         // Выделение могло уехать за время ходьбы, а гейт 1 читает именно его.
-        if self.selected != Some(pending.actor) {
+        if self.world.selected != Some(pending.actor) {
             return;
         }
         self.hack_body_inner(Some(pending.target), false);
@@ -134,7 +134,7 @@ impl GameScene {
         target: Option<usize>,
         allow_approach: bool,
     ) -> bool {
-        let actor_index = self.selected;
+        let actor_index = self.world.selected;
         let target_index = target;
         let attempt = self.hack_attempt(actor_index, target_index);
         let chance = match hack::test(&attempt) {
@@ -181,10 +181,10 @@ impl GameScene {
             return self.start_hack_approach(actor_index, target_index, actor_hex, blocker);
         }
         // `sub_510BE0` — тот же генератор, из которого берут все остальные броски порта.
-        let roll = self.rng.next_f32();
+        let roll = self.world.rng.next_f32();
         let outcome = hack::resolve(chance, roll, experience_for_hack);
         // `sub_567AD0`: хвост, в который падают ОБЕ ветки — событие, десять очков хода, одна строка.
-        let combat_mode = self.combat_mode.current;
+        let combat_mode = self.world.combat.current;
         if let Some(actor) = self.try_body_mut(actor_index) {
             if let Some(current_mp) = actor.current_mp.as_mut() {
                 *current_mp = movepoints::spend_mp(*current_mp, outcome.mp_cost, combat_mode);
@@ -260,7 +260,7 @@ impl GameScene {
             },
             reachable: self.hack_reachable(actor, target),
             current_mp: actor_body.and_then(|body| body.current_mp),
-            mp_accounting: self.combat_mode.current,
+            mp_accounting: self.world.combat.current,
             wisdom_eff: actor_body
                 .map_or(0, |body| hack::wisdom_eff(body.wisdom, body.wisdom_bonus)),
             intelligence: target_body.map_or(0, |body| body.intelligence),
@@ -278,7 +278,7 @@ impl GameScene {
         let (Some(actor_index), Some(target_index)) = (actor, target) else {
             return false;
         };
-        let Some(sealed) = self.sealed_grid.as_ref() else {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return false;
         };
         let Some(actor_body) = self.try_body(actor_index) else {
@@ -293,7 +293,7 @@ impl GameScene {
                 movement.overloaded,
             )
         });
-        field.accessible(target_index as u32, budget, !self.combat_mode.current)
+        field.accessible(target_index as u32, budget, !self.world.combat.current)
     }
 }
 

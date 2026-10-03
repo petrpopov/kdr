@@ -51,10 +51,10 @@ impl GameScene {
         ))
     }
 
-    /// Шов: живой `game.anispeed` — принудительный, пока идёт катсцена, и значение игрока в остальное время; адреса — в [`Self::set_anispeed`].
+    /// Шов: живой `game.world.anispeed` — принудительный, пока идёт катсцена, и значение игрока в остальное время; адреса — в [`Self::set_anispeed`].
     #[must_use]
     pub fn debug_anispeed(&self) -> f32 {
-        self.anispeed
+        self.world.anispeed
     }
 
     /// Шов: показывается ли эта строка HUD; `None`, когда у уровня нет интерфейса. Катсцена скрывает каждую строку по имени и возвращает ровно как нашла.
@@ -67,7 +67,7 @@ impl GameScene {
     /// Шов: что таблица фракций уровня говорит сейчас — включая то, что записал в неё `alignment(a,b,rel)` кампании ([`crate::logic::pol::world::ScriptWorld::set_alignment`]) и что [`Self::replay_alignment_overrides`] вернул поверх `alignment.txt` при загрузке. Отношение симметрично, порядок аргументов не важен ([`alignment::Alignment::set_relation`]).
     #[must_use]
     pub fn debug_alignment_relation(&self, a: &str, b: &str) -> alignment::Relation {
-        self.alignment.relation(a, b)
+        self.world.alignment.relation(a, b)
     }
 
     /// Шов: какие слоты точек перехода этой карты сейчас куда-то ведут — [`Self::open_exit_slots`]: собственные зоны карты, пересечённые со списком запрещённых уровней кампании. Что закрывает `disable_level(X)` и что [`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`] объявляет в терминале.
@@ -169,7 +169,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_exit_hexes(&self) -> Vec<(u8, Vec<usize>)> {
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             return Vec::new();
         };
         let points = CrossingPoints::from_grid(grid);
@@ -186,10 +186,10 @@ impl GameScene {
     /// перенос вербовки (цитата завела бы запись без вызывающих).
     #[doc(hidden)]
     pub fn debug_set_body_team(&mut self, number: usize, team: u8) -> bool {
-        if self.entities.entry(number).is_none() {
+        if self.world.entities.entry(number).is_none() {
             return false;
         }
-        self.entities.set_team(number, team);
+        self.world.entities.set_team(number, team);
         // Строка-двойник: значение байта переводится в каноническое имя стороны.
         let name = match team {
             registry::TEAM_PLAYER_SQUAD => crate::logic::squad::PLAYER_TEAM,
@@ -214,7 +214,7 @@ impl GameScene {
             self.leave_any_carrier(number);
         } else {
             // Поля «носитель» нет, а бит места мог пережить переезд — гасим в лоб.
-            self.entities.set_place_in_carrier(number, false);
+            self.world.entities.set_place_in_carrier(number, false);
         }
         true
     }

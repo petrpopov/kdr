@@ -577,7 +577,7 @@ fn an_item_clicked_into_the_hands_is_the_one_the_hand_draws() {
         })
         .expect("prison arms somebody with a gun in hand and another prop in the pack");
 
-    scene.selected = Some(body);
+    scene.world.selected = Some(body);
     scene.ensure_inventory_slot_table();
     // Центр прямоугольника предмета — место, куда попал бы указатель владельца.
     let centre = |scene: &GameScene, slot: usize| -> Option<(i32, i32)> {
@@ -777,7 +777,7 @@ fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
     assert!(!lit.is_empty());
 
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert!(scene.selected.is_none(), "`Esc` drops the selection");
+    assert!(scene.world.selected.is_none(), "`Esc` drops the selection");
     assert_eq!(
         scene.grid_overlay_layers().path,
         lit,
@@ -843,7 +843,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
                 .flight_destination()
                 .expect("a re-issued LookAt is a flight")
                 .position;
-            aims.push((scene.clock_seconds, body, destination));
+            aims.push((scene.world.clock_seconds, body, destination));
         }
     }
 
@@ -897,6 +897,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
 fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
     let mut scene = real_h_house();
     let target = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -938,7 +939,10 @@ fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
         .find(|(number, _)| *number != thrower && *number != target)
         .map(|(number, _)| number)
         .expect("на h_house не два тела");
-    scene.entities.set_team(bystander, registry::TEAM_CIVILIAN);
+    scene
+        .world
+        .entities
+        .set_team(bystander, registry::TEAM_CIVILIAN);
     clear_the_stage(&mut scene, &[thrower, target, bystander]);
     scene.body_mut(thrower).position = [80.0, 0.0, 0.0];
     // Цель — тело ИГРОКА (сторона 4, в обход дефекта не попадает) в 5.0 юнитах, в дальности броска. Радиус handy_grenade 4 × 1.2 = 4.8.
@@ -1074,14 +1078,14 @@ fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
     scene.body_mut(taker).position = where_it_fell;
     scene.debug_set_current_mp(taker, 0);
 
-    scene.combat_mode.current = false;
+    scene.world.combat.current = false;
     assert!(
         matches!(scene.debug_pick_up_from_ground(taker), PickUp::Taken { .. }),
         "вне боя баланс не смотрят вовсе -- это ветка sub_5C3800, а не поблажка порта"
     );
 
     scene.debug_set_current_mp(taker, 0);
-    scene.combat_mode.current = true;
+    scene.world.combat.current = true;
     let outcome = scene.debug_pick_up_from_ground(taker);
     assert_eq!(
         outcome,
@@ -1133,7 +1137,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
         "the two prices must differ, or this test cannot tell the modes apart"
     );
 
-    scene.selected = Some(shooter);
+    scene.world.selected = Some(shooter);
     assert_eq!(
         scene.body(shooter).fire_mode,
         accuracy::FireMode::Aimed,

@@ -30,7 +30,7 @@ impl GameScene {
             else {
                 continue;
             };
-            let t = (self.clock_seconds - started).clamp(0.0, flight.duration);
+            let t = (self.world.clock_seconds - started).clamp(0.0, flight.duration);
             // Линейная интерполяция по полилинии `sub_40DA40`: узлы пишутся на каждом шаге интегрирования, ломаная и есть траектория оригинала.
             let position_at = |t: f32| {
                 flight
@@ -85,7 +85,7 @@ impl GameScene {
         if self.player_input_locked() {
             return false;
         }
-        let Some(thrower_index) = self.selected else {
+        let Some(thrower_index) = self.world.selected else {
             eprintln!(
                 "kdr level {}: no body selected to throw with",
                 self.level.name
@@ -179,7 +179,7 @@ impl GameScene {
             return true;
         }
         // 5. Обход: сосед ближе радиуса от ТОЧКИ и стороны `2`/`8` — отказ. Сравнения имён нет: у оригинала оно сравнивает имя актора с самим собой (дефект, док выше).
-        for (_, entry) in self.entities.walk(
+        for (_, entry) in self.world.entities.walk(
             registry::ANY_KIND,
             u32::from(registry::TEAM_ENEMY | registry::TEAM_CIVILIAN),
             registry::ANY_PLACE,
@@ -227,7 +227,7 @@ impl GameScene {
             );
             return false;
         };
-        // Владеемая копия: взрыв доставляется, пока тела `self.entities` пишутся обратно, и ничто не должно держать `self.level.item_tables` через запись.
+        // Владеемая копия: взрыв доставляется, пока тела `self.world.entities` пишутся обратно, и ничто не должно держать `self.level.item_tables` через запись.
         let Some(grenade) = thrower
             .inventory
             .slot(slot)
@@ -299,7 +299,7 @@ impl GameScene {
         }
         let mut throws = core::mem::take(&mut self.inflight.throws);
         for throw in &mut throws {
-            let clock = self.clock_seconds;
+            let clock = self.world.clock_seconds;
             // Кадр мира: направление и выравнивание на ТОЧКУ прицела (у выстрела — на тело).
             let (heading, turned) =
                 self.try_body(throw.thrower)
@@ -332,7 +332,8 @@ impl GameScene {
                     ThrowOrder::Turn { facing } => {
                         if let Some(placement) = self.try_body(throw.thrower) {
                             let current = placement.facing_degrees.to_radians();
-                            let (next, _) = movement::step_turn(current, facing, dt, self.anispeed);
+                            let (next, _) =
+                                movement::step_turn(current, facing, dt, self.world.anispeed);
                             self.set_body_facing(throw.thrower, next);
                         }
                     }
@@ -348,13 +349,17 @@ impl GameScene {
                             continue;
                         };
                         // Тот же порядок, что у выстрела: жребий варианта один раз на заказ, дедлайн по выбранному клипу, ранний выход гейта даёт clock+0 (ранний выход `sub_448B40`).
-                        let switches = self.entities.payload(throw.thrower).map_or(true, |body| {
-                            let current = body
-                                .playing
-                                .as_ref()
-                                .map_or(SNAPSHOT_ACTION, |playing| playing.action());
-                            crate::logic::idle::should_restart(current, action)
-                        });
+                        let switches =
+                            self.world
+                                .entities
+                                .payload(throw.thrower)
+                                .map_or(true, |body| {
+                                    let current = body
+                                        .playing
+                                        .as_ref()
+                                        .map_or(SNAPSHOT_ACTION, |playing| playing.action());
+                                    crate::logic::idle::should_restart(current, action)
+                                });
                         let clip = self.note_action_played(throw.thrower, action);
                         self.outbox.throw = Some(ClipOrder {
                             body: throw.thrower,
@@ -389,7 +394,7 @@ impl GameScene {
         let mut remaining = Vec::new();
         for throw in core::mem::take(&mut self.inflight.throws) {
             match throw.detonate_at {
-                Some(due) if self.clock_seconds > due => {
+                Some(due) if self.world.clock_seconds > due => {
                     let (thrower, grenade) = (throw.thrower, throw.grenade.clone());
                     let landing = throw
                         .flight
@@ -447,17 +452,23 @@ impl GameScene {
             let (dx, dy, dz) = (aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]);
             (dx * dx + dy * dy + dz * dz).sqrt()
         };
-        let resolved =
-            match blast::resolve_throw(&inv, dexterity, strength, distance, aim, &mut self.rng) {
-                Ok(resolved) => resolved,
-                Err(rejected) => {
-                    eprintln!(
-                        "kdr level {}: grenade {thrower} release rejected: {rejected:?}",
-                        self.level.name
-                    );
-                    return;
-                }
-            };
+        let resolved = match blast::resolve_throw(
+            &inv,
+            dexterity,
+            strength,
+            distance,
+            aim,
+            &mut self.world.rng,
+        ) {
+            Ok(resolved) => resolved,
+            Err(rejected) => {
+                eprintln!(
+                    "kdr level {}: grenade {thrower} release rejected: {rejected:?}",
+                    self.level.name
+                );
+                return;
+            }
+        };
         // Граната покидает руку в кадре броска, что бы ни было дальше — `sub_5BE6C0` снимает её первым делом.
         if let Some(body) = self.try_body_mut(thrower) {
             body.inventory.take(slot);
@@ -471,7 +482,7 @@ impl GameScene {
         {
             aim[2] = aim[2].max(hit.point[2]);
         }
-        let started = self.clock_seconds;
+        let started = self.world.clock_seconds;
         let physics = self.grenade_physics();
         let computed = {
             let trace = &self.level.world_trace;
@@ -539,7 +550,7 @@ impl GameScene {
             || grenade.additional_damage_type == crate::logic::items::DamageType::Flame
         {
             let ground = self.ground_z_at(landing);
-            let clock = self.clock_seconds;
+            let clock = self.world.clock_seconds;
             // Радиус диска = радиус взрыва (`+0x18` блока параметров, `sub_52CA00` считает от него `(int)(radius*0.8+1)` клиньев), amount = СЫРАЯ сумма flame-пары БЕЗ затухания: `sub_430BD0` (строка 199) отдаёт слоту с kind == 6 ровно `a3+28+8i+4` — то, что ляжет в RiskSiteImp+4 и станет уроном КАЖДОГО 5-го шага ([ДИЗ] `sub_584A50`: величина из слота 1 источника, тип 6 захардкожен).
             let flame_kind = crate::logic::items::DamageType::Flame.code();
             let flame_amount = blast
@@ -547,16 +558,15 @@ impl GameScene {
                 .iter()
                 .find_map(|&(kind, amount)| (Some(kind) == flame_kind).then_some(amount))
                 .unwrap_or(0.0);
-            // СТАТИЧЕСКИЙ (`self.grid`), не запечатанный: клетка посадки бывает заперта в запечатанной таблице (мебель/закрытые двери — все рёбра 100), и диск умирал в одной клетке — огонь взрывался «на столе» и не расползался. Расползание огня — статическая геометрия (z-гейты + евклид + базовые рёбра), как у `sub_55AB90`.
+            // СТАТИЧЕСКИЙ (`self.world.grid`), не запечатанный: клетка посадки бывает заперта в запечатанной таблице (мебель/закрытые двери — все рёбра 100), и диск умирал в одной клетке — огонь взрывался «на столе» и не расползался. Расползание огня — статическая геометрия (z-гейты + евклид + базовые рёбра), как у `sub_55AB90`.
             let Self {
-                grid,
-                rng,
                 audio:
                     AudioOut {
                         effects,
                         effect_table,
                         ..
                     },
+                world: World { grid, rng, .. },
                 ..
             } = self;
             let Some(grid) = grid.as_ref() else {

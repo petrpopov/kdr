@@ -21,7 +21,7 @@ pub(in crate::level::scene) struct LevelData {
     pub(in crate::level::scene) load_trace: LevelTrace,
     /// `-phase N`: выбирает записи `Scripts/Spawn/<level>.txt` с этой фазой; `None` — флаг не задан (фаза 0).
     pub(in crate::level::scene) campaign_phase: Option<u32>,
-    /// Почему [`GameScene::grid`] пуст (для отчёта `aim_camera_at_entry`).
+    /// Почему [`World::grid`] пуст (для отчёта `aim_camera_at_entry`).
     pub(in crate::level::scene) grid_diagnostic: Option<String>,
     /// Константы `Scripts/pol/unit_inv.txt`: смена походки заново оценивает гекс (`sub_583730` = формула `sub_57EA80`),
     /// а `mp_per_hex` нужны их коэффициенты. `None`, когда у всех расстановок `movement` пуст.

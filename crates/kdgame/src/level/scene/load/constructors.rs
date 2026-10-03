@@ -70,7 +70,7 @@ impl GameScene {
     }
 
     /// [`Self::load_from_bytes_with_trace`] плюс фаза единственного прохода спавна [`load_population`] — `dword_70FD68` оригинала; `None` — фаза `0`, которую `sub_54DD60` пишет в глобал при входе в новый эпизод.
-    /// Отряд сюда не приносится: [`Self::squad`] формируется из спавн-таблицы ЭТОГО уровня; [`Incoming`] строит только [`Self::go_through_exit`] через приватный [`Self::load_from_bytes_with_trace_and_phase_and_incoming`].
+    /// Отряд сюда не приносится: [`World::squad`] формируется из спавн-таблицы ЭТОГО уровня; [`Incoming`] строит только [`Self::go_through_exit`] через приватный [`Self::load_from_bytes_with_trace_and_phase_and_incoming`].
     /// Своих настроек не несёт (в отличие от [`Self::load_debug`], входа живой игры): поля, зависящие от реестра, разрешаются по [`SystemConfig::default`] (зарегистрированные дефолты `sub_4908A0`, как свежая установка без `system.cfg`).
     pub fn load_from_bytes_with_trace_and_phase(
         assets: Rc<Assets>,
@@ -93,7 +93,7 @@ impl GameScene {
     }
 
     /// Читает байты `level_name` из `assets` и грузит как назначение настоящего перехода (`Self::go_through_exit`, ветка `ExitOutcome::Arrives`): единственный вызывающий, строящий [`Incoming`], а значит единственный путь,
-    /// где [`Self::squad`] переезжает без изменений. `system_config` — всегда [`LevelData::system_config`] СТАРОЙ сцены: переход посреди сессии использует настройки, с которыми она стартовала, а не перечитывает `system.cfg`.
+    /// где [`World::squad`] переезжает без изменений. `system_config` — всегда [`LevelData::system_config`] СТАРОЙ сцены: переход посреди сессии использует настройки, с которыми она стартовала, а не перечитывает `system.cfg`.
     /// `progress` — приёмник загрузочной полосы; на этом пути он живой: `on_event` отдаёт [`Self::go_through_exit`] свой `SceneCtx::present`, тот заворачивает вызов в [`crate::shell::loading_screen::with_loading_screen`], переход показывает тот же экран, что запуск.
     pub(in crate::level::scene) fn load_arriving(
         assets: Rc<Assets>,
@@ -217,7 +217,7 @@ impl GameScene {
         let lightmaps_enabled = video_config.lightmaps;
         // ≙ `sub_50DC20`: слово галочек, из которого строится маска хода компьютера, читается из реестра настроек; все десять по умолчанию `1`.
         let hidden_movement_checkboxes = hidden_movement::checkboxes(|key| system_config.flag(key));
-        // ≙ `game.anispeed` (`0x441FE4`, ctor каждого `Person`/`Vehicle`): читается ОДИН раз и отдаётся обеим половинам (`GameScene::anispeed`).
+        // ≙ `game.world.anispeed` (`0x441FE4`, ctor каждого `Person`/`Vehicle`): читается ОДИН раз и отдаётся обеим половинам (`GameScene::anispeed`).
         let anispeed = system_config.float("game.anispeed");
         let lightmap_summary;
         let mut halo_summary = "none".to_owned();
@@ -809,7 +809,37 @@ impl GameScene {
                 panic_table,
                 strings,
             },
-            prepared: assembly.prepared,
+            world: World {
+                prepared: assembly.prepared,
+                gpu: None,
+                gpu_error: None,
+                floor_visibility: FloorVisibility::default(),
+                clock_seconds: 0.0,
+                gamma: video_config.gamma,
+                grid,
+                sealed_grid,
+                squad,
+                entities,
+                // Реестр при сцене, в держатель не сдавался ([`super::entities`]).
+                entities_lent_out: false,
+                selected: None,
+                squad_introduced: false,
+                alignment: alignment_graph,
+                anispeed,
+                talk_hold: false,
+                respawn_crew: Vec::new(),
+                script_kill_queue: Vec::new(),
+                // Тот же генератор, что отработал расстановку: один поток на весь запуск, не второй объект со своим зерном.
+                rng: engine_rng,
+                combat: CombatMode {
+                    // Пересчитывается из ПОПУЛЯЦИИ `resync_combat_mode_silently` сразу ниже (затем `refresh_combat_mode` на первом тике хода), прежде чем кто-то прочтёт: ctor `sub_5C3240` тоже стартует синглтон В бою (`+16 = 1`), первый пересчёт его успокаивает.
+                    // Условия видимости в предикате НЕТ: `sub_5C38F0` спрашивает «есть ли ЖИВОЙ враг в реестре». «Враг И виден отряду» — другой источник: список значков HUD (`sub_56C300`/`sub_56EF20`, событийный список по vismap `PlayerTeamSpectator`), не этот флаг.
+                    current: true,
+                    pin: None,
+                },
+                // Бит режима стартует вниз: `+40` `GameForm` обнуляет конструктор, поднимает только клавиша.
+                hack_mode: false,
+            },
             rig: CameraRig {
                 trace: camera_trace,
                 camera,
@@ -834,11 +864,6 @@ impl GameScene {
                 // До первого события клавиши ничего не зажато — как `byte_70DC88` после обнуления DirectInput.
                 held_keys: cursor_manager::HeldKeys::default(),
             },
-            gpu: None,
-            gpu_error: None,
-            floor_visibility: FloorVisibility::default(),
-            clock_seconds: 0.0,
-            gamma: video_config.gamma,
             shell: ShellState {
                 // На кадре построения уровня смены уровня никто не просил.
                 pending_level_change: None,
@@ -853,12 +878,6 @@ impl GameScene {
                 pending_menu: None,
                 saves_dir,
             },
-            grid,
-            sealed_grid,
-            squad,
-            entities,
-            // Реестр при сцене, в держатель не сдавался ([`super::entities`]).
-            entities_lent_out: false,
             turn: TurnState {
                 // До первого хода игрока обходить нечего — пятёрка на конце.
                 player_walk: registry::Cursor::end(),
@@ -927,7 +946,6 @@ impl GameScene {
                 // Клик `NullCursorMgr` — `nullsub_1` (док поля).
                 manager: CursorManager::Null,
             },
-            selected: None,
             objects: WorldObjects {
                 lift_riders: Vec::new(),
                 doors: level_doors,
@@ -940,7 +958,6 @@ impl GameScene {
                 // На свежей карте трупов нет; дом живёт одну карту, как сцена.
                 corpses: crate::logic::death::Corpses::new(),
             },
-            squad_introduced: false,
             bus: EventBus {
                 teammate_broadcast: Vec::new(),
                 // `N1`: подписки на шину менеджера — кампания и `RespawnerDeadList`, оба слушают «кто-то погиб». Заводятся здесь, не в пути гибели: у оригинала наблюдатель подписывается один раз, при рождении.
@@ -1016,8 +1033,6 @@ impl GameScene {
                 scattered_looks: BTreeMap::new(),
                 scattered_kinds: BTreeMap::new(),
             },
-            alignment: alignment_graph,
-            anispeed,
             ui: UiRoot {
                 fonts,
                 hud,
@@ -1124,7 +1139,6 @@ impl GameScene {
                 with: None,
                 pending: None,
             },
-            talk_hold: false,
             approaches: PendingApproaches {
                 use_: None,
                 hack: None,
@@ -1133,8 +1147,6 @@ impl GameScene {
                 // Полки трупа и подхода к нему до первого клика нет — то же состояние «открывать не о чем», что у `trade_with`.
                 corpse: None,
             },
-            respawn_crew: Vec::new(),
-            script_kill_queue: Vec::new(),
             say: SayState {
                 phrases,
                 // До первого `say` окна нет: состояние «очередь актов идёт своим ходом».
@@ -1150,16 +1162,6 @@ impl GameScene {
                 extent_anim: 0.0,
                 arrow_hover: None,
             },
-            // Тот же генератор, что отработал расстановку: один поток на весь запуск, не второй объект со своим зерном.
-            rng: engine_rng,
-            combat_mode: CombatMode {
-                // Пересчитывается из ПОПУЛЯЦИИ `resync_combat_mode_silently` сразу ниже (затем `refresh_combat_mode` на первом тике хода), прежде чем кто-то прочтёт: ctor `sub_5C3240` тоже стартует синглтон В бою (`+16 = 1`), первый пересчёт его успокаивает.
-                // Условия видимости в предикате НЕТ: `sub_5C38F0` спрашивает «есть ли ЖИВОЙ враг в реестре». «Враг И виден отряду» — другой источник: список значков HUD (`sub_56C300`/`sub_56EF20`, событийный список по vismap `PlayerTeamSpectator`), не этот флаг.
-                current: true,
-                pin: None,
-            },
-            // Бит режима стартует вниз: `+40` `GameForm` обнуляет конструктор, поднимает только клавиша.
-            hack_mode: false,
         };
         // Sentinel-кадр драйвера: `current == 7` стартует ход слота 0 и никого не тикает (`crate::logic::turn_ring`). У оригинала это первый кадр после входа; здесь прокачивается один раз при загрузке, чтобы очки хода были восстановлены до любого чтения, дальше — `GpuScene::tick`.
         // Ростер печатается один раз до любого хода: иначе живой лог называет тела индексами и не говорит, кто это и откуда стартовал.

@@ -13,7 +13,7 @@ impl GameScene {
         code: EntityEvent,
         arg: EventArg,
     ) {
-        let Some(body) = self.entities.payload_mut(entity) else {
+        let Some(body) = self.world.entities.payload_mut(entity) else {
             // Записи нет — нет и шины (у оригинала невыразимо, у порта номер могли освободить раньше): тихий выход, не паника.
             return;
         };
@@ -21,6 +21,7 @@ impl GameScene {
         let mut delivered = Vec::new();
         // `depth() > 0` — шина та же, на которой началась рассылка. Запись сняли — ушла и шина со счётчиком, как у оригинала; слот занял новый жилец — его шина (счётчик `0`) не трогается.
         while let Some(observer) = self
+            .world
             .entities
             .payload(entity)
             .filter(|body| body.bus.depth() > 0)
@@ -30,6 +31,7 @@ impl GameScene {
             self.deliver_entity_event(observer, entity, code, arg);
         }
         if let Some(body) = self
+            .world
             .entities
             .payload_mut(entity)
             .filter(|body| body.bus.depth() > 0)
@@ -127,7 +129,7 @@ impl GameScene {
         }
         self.bus.trace.push_back(TraceEvent {
             tick: self.bus.trace_tick,
-            seconds: self.clock_seconds,
+            seconds: self.world.clock_seconds,
             kind: kind.to_owned(),
             actor,
             target,
@@ -172,7 +174,7 @@ pub const TRACE_DEPTH: usize = 4096;
 pub struct TraceEvent {
     /// Сколько тиков логики прожила сцена к моменту события.
     pub tick: u64,
-    /// Секунды внутриигровых часов ([`GameScene::clock_seconds`]) на момент события.
+    /// Секунды внутриигровых часов ([`World::clock_seconds`]) на момент события.
     pub seconds: f32,
     /// Вид события: `shot_start` / `shot_hit` / `shot_done` / `walk_start` / `walk_end` / `turn_start` / `turn_end` / `spawn` / `death` / `relation` / `screen`.
     pub kind: String,

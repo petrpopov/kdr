@@ -24,7 +24,7 @@ impl GameScene {
     /// машина иначе заперла бы отряд на карте навсегда.
     #[must_use]
     pub(in crate::level::scene) fn party_joint_masks(&self) -> Vec<(usize, usize, u32)> {
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             return Vec::new();
         };
         let joint_of = |hex: usize| {
@@ -35,6 +35,7 @@ impl GameScene {
         };
         // ③ `(0x100, 4, 0x10000)` — пешие отряда, каждый по клетке под ногами.
         let on_foot = self
+            .world
             .entities
             .walk(
                 registry::KIND_PEOPLE,
@@ -44,6 +45,7 @@ impl GameScene {
             .map(|(number, entry)| (number, entry.payload().placement()));
         // ④ `(0x200, 4, 0x3B0000)` — техника отряда ЛЮБОГО положения, но только «это техника».
         let vehicles = self
+            .world
             .entities
             .walk(
                 registry::KIND_VEHICLE,
@@ -63,7 +65,8 @@ impl GameScene {
     /// ⚠️ Маска вида `0x700`, не `0x100`: техника и торговцы отряда тоже делают «отряд не пуст»; единственный из четырёх проходов с широкой маской вида.
     #[must_use]
     pub(in crate::level::scene) fn party_is_not_empty(&self) -> bool {
-        self.entities
+        self.world
+            .entities
             .walk(
                 registry::ANY_KIND,
                 u32::from(registry::TEAM_PLAYER_SQUAD),
@@ -87,7 +90,8 @@ impl GameScene {
     /// вражеской машине.
     #[must_use]
     pub(in crate::level::scene) fn party_carriers_are_ours(&self) -> bool {
-        self.entities
+        self.world
+            .entities
             .walk(
                 registry::KIND_PEOPLE,
                 u32::from(registry::TEAM_PLAYER_SQUAD),
@@ -98,7 +102,7 @@ impl GameScene {
                 // Достижимо не должно быть ([`Self::leave_any_carrier`] и [`Self::forget_body_number`] закрывают обе стороны), но цена ошибки — «отряд заперт на карте навсегда», страховка дешевле.
                 match entry.payload().carrier() {
                     None => true,
-                    Some(carrier) => match self.entities.entry(carrier) {
+                    Some(carrier) => match self.world.entities.entry(carrier) {
                         None => true,
                         Some(owner) => owner.word().team() == registry::TEAM_PLAYER_SQUAD,
                     },
@@ -173,7 +177,7 @@ impl GameScene {
     /// Зоны — из `.grid` ([`CrossingPoints`]), тест 1 `sub_5498A0`; каждая затем идёт через [`Self::exit_destination`] за тестами 2 и 3.
     #[must_use]
     pub(in crate::level::scene) fn open_exit_slots(&self) -> Vec<u8> {
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             return Vec::new();
         };
         let Ok(table) = LevelTable::load(&self.level.assets) else {
@@ -363,7 +367,7 @@ impl GameScene {
     /// Поднять вопрос увольнения: голова `sub_589E10` до модального окна — `sub_5230E0("if_can_dismiss")` → `sub_492000(шаблон, ИМЯ героя)` (`sub_5B23E0`/`sub_52B5B0` — поле `+16`, отображаемое имя) → `sub_550A90` — показать «да/нет».
     /// `[ДАН]` `str_res.txt:111`: `if_can_dismiss` = «Вы действительно хотите уволить %s?». Второй гейт — боец обязан быть КОМАНДОЙ ИГРОКА: хвост `sub_589E10` зовёт `sub_5287F0(тело, 8)`, а смена стороны отказывает всему, что не сторона `4`.
     pub(in crate::level::scene) fn ask_dismiss_selected_hero(&mut self) {
-        let Some(index) = self.selected else {
+        let Some(index) = self.world.selected else {
             return;
         };
         let Some(placement) = self.try_body(index) else {
@@ -607,13 +611,13 @@ impl GameScene {
                 });
                 // Перенос отряда: тот, с которым кончил уровень (приехавший без изменений или сформированный из спавн-таблицы `from`), едет в `destination` на его участок перехода (для односторонней заглушки без него — центроид сетки, откат `squad::land`).
                 let incoming = Incoming {
-                    // Не `self.squad` как есть: там СОСТАВ отряда, снятый на загрузке, а поза бойца живёт на теле (`PopulationPlacement`) и менялась кнопками бега/приседа (`Self::carried_squad`).
+                    // Не `self.world.squad` как есть: там СОСТАВ отряда, снятый на загрузке, а поза бойца живёт на теле (`PopulationPlacement`) и менялась кнопками бега/приседа (`Self::carried_squad`).
                     squad: self.carried_squad(),
                     landing_point: crossing.map(|point| point.point),
                     // Камера уезжает на новую карту вместе с отрядом.
                     camera_pose: Some(self.rig.camera.pose()),
                     // И генератор — один на весь запуск, как у движка.
-                    rng: Some(self.rng),
+                    rng: Some(self.world.rng),
                     // Реестр карт переезжает вместе с отрядом (sub_52C870).
                     maps: Some((
                         self.navigation.visited_levels.clone(),
@@ -725,7 +729,7 @@ impl GameScene {
             // Та же камера, что на переходе через выход.
             camera_pose: Some(self.rig.camera.pose()),
             // И генератор — один на весь запуск.
-            rng: Some(self.rng),
+            rng: Some(self.world.rng),
             // Реестр карт переезжает вместе с отрядом (sub_52C870).
             maps: Some((
                 self.navigation.visited_levels.clone(),

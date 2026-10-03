@@ -13,9 +13,9 @@ impl GameScene {
                 if door.forced {
                     continue;
                 }
-                door.phase_at(self.clock_seconds)
+                door.phase_at(self.world.clock_seconds)
             } else if let Some(lift) = self.objects.lifts.get(&part.name) {
-                lift.phase_at(self.clock_seconds)
+                lift.phase_at(self.world.clock_seconds)
             } else {
                 continue;
             };
@@ -28,7 +28,7 @@ impl GameScene {
         pushes
     }
 
-    /// Модели лежащих предметов ЭТОГО кадра — список для [`super::gpu::GpuLevel::set_scattered_items`] и источник [`Self::debug_scattered_items`]. Зовётся из [`Self::render`] каждый кадр до `&mut self.gpu` (порядок как у дверей и событийных эффектов); список пушится целиком КАЖДЫЙ кадр, пересборка уровня его не теряет.
+    /// Модели лежащих предметов ЭТОГО кадра — список для [`super::gpu::GpuLevel::set_scattered_items`] и источник [`Self::debug_scattered_items`]. Зовётся из [`Self::render`] каждый кадр до `&mut self.world.gpu` (порядок как у дверей и событийных эффектов); список пушится целиком КАЖДЫЙ кадр, пересборка уровня его не теряет.
     /// `[ДИЗ 0x53DD60]`: запись реестра дропа и модель рождаются ОДНИМ жестом — `sub_546160` создаёт `ScatteredItem` рядом с записью, `[ДИЗ 0x545B60]`/`sub_401720`: подъём стирает модель вместе с записью; здесь то же «реестр — хозяин»: список строится обходом [`WorldObjects::drops`].
     /// `[ДИЗ 0x40F350..0x40F632]`: ScatteredItem несёт позицию (z = земля + 0.1, `sub_40E580` + `[0x682D40]`), случайный поворот `rand01()*100` (`[0x682AC4]`) и случайный масштаб `1.0 + rand01()` (`[0x68210C]`).
     /// Броски — ОДИН раз на предмет, при первом рисовании записи (`[ВЫВ]` решение порта; у оригинала те же формулы в конструкторе, значения случайны и не совпадают бросок в бросок).
@@ -51,8 +51,8 @@ impl GameScene {
             .filter(|index| !self.destruction.scattered_looks.contains_key(index))
             .collect();
         for index in fresh {
-            let rotation_degrees = self.rng.next_f32() * SCATTERED_ROTATION_DEGREES;
-            let scale = 1.0 + self.rng.next_f32();
+            let rotation_degrees = self.world.rng.next_f32() * SCATTERED_ROTATION_DEGREES;
+            let scale = 1.0 + self.world.rng.next_f32();
             self.destruction.scattered_looks.insert(
                 index,
                 ScatteredLook {
@@ -185,7 +185,6 @@ impl GameScene {
     /// ([`PopulationPlacement::corpse`]).
     pub(in crate::level::scene) fn blow_doors_open(&mut self, blast: &explosion::Blast) {
         let Self {
-            sealed_grid: Some(sealed),
             overlay:
                 GridOverlay {
                     dirty: grid_overlay_dirty,
@@ -201,6 +200,11 @@ impl GameScene {
             level: LevelData {
                 name: level_name, ..
             },
+            world:
+                World {
+                    sealed_grid: Some(sealed),
+                    ..
+                },
             ..
         } = self
         else {
@@ -255,9 +259,9 @@ impl GameScene {
     /// [`objects::LevelObjects::smash`]). Порядок оригинала:
     /// 1. Пометить ([`objects::LevelObjects::smash`]) — единственный писатель флага, как
     ///    `sub_4368E0`. 2. Скрыть меш (у оригинала `sub_4368E0` снимает ви-узел): опустошить
-    ///    индексы дроу размещений имени в [`Self::prepared`] ([`WorldObjects::object_draws`]; индекс
+    ///    индексы дроу размещений имени в [`World::prepared`] ([`WorldObjects::object_draws`]; индекс
     ///    размещения == индекс [`WorldObjects::level`], оба из одного `document.object_placements`)
-    ///    и [`Self::gpu`]`= None` — как скриптовый спавн; трассы построены на загрузке, пуля ходит
+    ///    и [`World::gpu`]`= None` — как скриптовый спавн; трассы построены на загрузке, пуля ходит
     ///    по [`Destruction::object_traces`] (для разрушенного имени не строится). 3. Освободить гексы —
     ///    [`doors::Doors::force_open`], если объект в [`doors::DoorCells`] (разрушаемая мебель там
     ///    — «дверь» движка), и [`GridOverlay::dirty`].
@@ -303,7 +307,7 @@ impl GameScene {
                 .copied()
                 .collect();
             if !draw_indices.is_empty() {
-                let draws = std::sync::Arc::make_mut(&mut self.prepared.draws);
+                let draws = std::sync::Arc::make_mut(&mut self.world.prepared.draws);
                 for draw_index in &draw_indices {
                     draws[*draw_index].indices.clear();
                 }
@@ -312,17 +316,18 @@ impl GameScene {
             let object = self.objects.level.get(placement).cloned();
             let registered = !self.objects.doors.cells().cells(&name).is_empty();
             if registered {
-                if let Some(grid) = self.sealed_grid.as_mut() {
+                if let Some(grid) = self.world.sealed_grid.as_mut() {
                     self.objects.doors.force_open(&name, grid.door_edges_mut());
                 }
             } else if let Some(object) = object {
                 let cells = self
+                    .world
                     .sealed_grid
                     .as_ref()
                     .map(|grid| placement_trace_cells(grid, &object))
                     .unwrap_or_default();
                 if !cells.is_empty() {
-                    if let Some(grid) = self.sealed_grid.as_mut() {
+                    if let Some(grid) = self.world.sealed_grid.as_mut() {
                         doors::write_edges(grid.door_edges_mut(), &cells, true);
                     }
                 }
@@ -373,17 +378,17 @@ impl GameScene {
             .collect();
         let mut hidden = 0;
         if !draw_indices.is_empty() {
-            let draws = Arc::make_mut(&mut self.prepared.draws);
+            let draws = Arc::make_mut(&mut self.world.prepared.draws);
             for draw_index in &draw_indices {
                 draws[*draw_index].indices.clear();
                 hidden += 1;
             }
         }
         // Пересборка уровня следующим кадром — механизм скриптового спавна.
-        self.gpu = None;
+        self.world.gpu = None;
         // (3) Освободить гексы, если объект их держит, — `sub_4368E0` + `sub_4370A0`.
         if !self.objects.doors.cells().cells(name).is_empty() {
-            if let Some(grid) = self.sealed_grid.as_mut() {
+            if let Some(grid) = self.world.sealed_grid.as_mut() {
                 if self.objects.doors.force_open(name, grid.door_edges_mut()) {
                     self.overlay.dirty = true;
                     eprintln!(
@@ -427,7 +432,7 @@ impl GameScene {
                 &self.audio.effect_table,
                 "model_destruct",
                 at,
-                self.clock_seconds,
+                self.world.clock_seconds,
             );
         }
         // (4в) Обломки-скины: слои ModelDestructEffect, вылет из объёма части, полёт до LifeTime слоя (sub_4EE760/sub_4EF230).
@@ -552,7 +557,7 @@ impl GameScene {
             .flatten()
             .copied()
         {
-            let Some(draw) = self.prepared.draws.get(draw_index) else {
+            let Some(draw) = self.world.prepared.draws.get(draw_index) else {
                 continue;
             };
             let model = glam::Mat4::from_cols_array(&draw.model);
@@ -603,14 +608,14 @@ impl GameScene {
         ];
         let dir = normalized_dir(centre, hitpoint);
         // 3. Нарезка до MaxSquare: делить на три по двум длинным рёбрам, t ∈ [0.5, 0.75].
-        let pieces = subdivide_into_shards(collected, max_square, SHARD_CAP, &mut self.rng);
+        let pieces = subdivide_into_shards(collected, max_square, SHARD_CAP, &mut self.world.rng);
         let max_area = pieces
             .iter()
             .map(|(triangle, _)| triangle.area())
             .fold(0.0f32, f32::max);
         // 4. Дроу-осколки: клон дроу-источника, вершины ЛОКАЛЬНЫЕ вокруг центроида.
-        let base_draw = self.prepared.draws.len();
-        let mut draws = self.prepared.draws.to_vec();
+        let base_draw = self.world.prepared.draws.len();
+        let mut draws = self.world.prepared.draws.to_vec();
         draws.reserve(pieces.len());
         let mut shards = Vec::with_capacity(pieces.len());
         for (index, (triangle, source)) in pieces.into_iter().enumerate() {
@@ -619,7 +624,7 @@ impl GameScene {
                 (triangle.position[0][1] + triangle.position[1][1] + triangle.position[2][1]) / 3.0,
                 (triangle.position[0][2] + triangle.position[1][2] + triangle.position[2][2]) / 3.0,
             ];
-            let template = &self.prepared.draws[source];
+            let template = &self.world.prepared.draws[source];
             draws.push(PreparedDraw {
                 name: format!("shard:{name}:{index}"),
                 vertices: triangle
@@ -652,10 +657,11 @@ impl GameScene {
                 polarity: template.polarity,
             });
             // 5. Скорость/спин осколка ([ДИЗ] хвост sub_4D0430).
-            let jitter = [0, 1, 2].map(|axis| (1.0 - 2.0 * self.rng.next_f32()) * vel_disp[axis]);
+            let jitter =
+                [0, 1, 2].map(|axis| (1.0 - 2.0 * self.world.rng.next_f32()) * vel_disp[axis]);
             let d = normalized3([dir[0] + jitter[0], dir[1] + jitter[1], dir[2] + jitter[2]]);
-            let speed = min_vel + self.rng.next_f32() * (max_vel - min_vel);
-            let spin = [0, 1, 2].map(|_| (1.0 - 2.0 * self.rng.next_f32()) * max_angle_vel);
+            let speed = min_vel + self.world.rng.next_f32() * (max_vel - min_vel);
+            let spin = [0, 1, 2].map(|_| (1.0 - 2.0 * self.world.rng.next_f32()) * max_angle_vel);
             shards.push(Shard {
                 draw_index: base_draw + index,
                 position: centroid,
@@ -663,12 +669,12 @@ impl GameScene {
                 spin,
                 accel,
                 friction,
-                birth: self.clock_seconds,
+                birth: self.world.clock_seconds,
                 lifetime,
             });
         }
         let spawned = shards.len();
-        self.prepared.draws = Arc::from(draws);
+        self.world.prepared.draws = Arc::from(draws);
         self.destruction.shards.extend(shards);
         eprintln!(
             "kdr level {}: SHARDS {name}: {spawned} осколков, макс area {max_area:.4} \
@@ -756,36 +762,36 @@ impl GameScene {
                     break;
                 }
                 let position = [
-                    low[0] + self.rng.next_f32() * (high[0] - low[0]),
-                    low[1] + self.rng.next_f32() * (high[1] - low[1]),
-                    low[2] + self.rng.next_f32() * (high[2] - low[2]),
+                    low[0] + self.world.rng.next_f32() * (high[0] - low[0]),
+                    low[1] + self.world.rng.next_f32() * (high[1] - low[1]),
+                    low[2] + self.world.rng.next_f32() * (high[2] - low[2]),
                 ];
                 // [ДИЗ 0x4EEC90..0x4EED5B]: X/Y — величина U[min..max] и ОТДЕЛЬНЫЙ бросок знака (`1 − rand/16384` < 0 — минус; порядок и расход те же 5 на обломок: Xmag, Xsign, Ymag, Ysign, Zmag); Z — только положительная величина.
                 let mut scatter = [0.0f32; 3];
                 for axis in 0..2 {
-                    let magnitude = min_vel + self.rng.next_f32() * (max_vel - min_vel);
-                    let sign_draw = 1.0 - 2.0 * self.rng.next_f32();
+                    let magnitude = min_vel + self.world.rng.next_f32() * (max_vel - min_vel);
+                    let sign_draw = 1.0 - 2.0 * self.world.rng.next_f32();
                     scatter[axis] = if sign_draw < 0.0 {
                         -magnitude
                     } else {
                         magnitude
                     };
                 }
-                scatter[2] = min_vel + self.rng.next_f32() * (max_vel - min_vel);
+                scatter[2] = min_vel + self.world.rng.next_f32() * (max_vel - min_vel);
                 let vel = [
                     dir[0] * expl_vel + scatter[0],
                     dir[1] * expl_vel + scatter[1],
                     dir[2] * expl_vel + scatter[2],
                 ];
                 let angvel = [0, 1, 2]
-                    .map(|_| self.rng.next_f32() * max_angle_vel)
+                    .map(|_| self.world.rng.next_f32() * max_angle_vel)
                     .map(f32::to_degrees);
                 // [ДИЗ 0x4EEE45/4EEE6C/4EEE7B]: 0x40C90FDB = 2π, полный оборот.
                 let angles = [0, 1, 2]
-                    .map(|_| self.rng.next_f32() * std::f32::consts::TAU)
+                    .map(|_| self.world.rng.next_f32() * std::f32::consts::TAU)
                     .map(f32::to_degrees);
                 // [ДИЗ 0x4EEF04..0x4EEF5B]: double-арифметика ctor — `((draw·0.8) + (SF·0.2))·r`, затем один `cvtpd2ps`.
-                let draw = self.rng.next_f32() * scale_factor;
+                let draw = self.world.rng.next_f32() * scale_factor;
                 let scale = ((f64::from(draw) * 0.8 + f64::from(scale_factor) * 0.2)
                     * f64::from(volume_root)) as f32;
                 self.destruction.debris.push(Debris {
@@ -796,7 +802,7 @@ impl GameScene {
                     vel,
                     accel: [accel[0], accel[1], accel[2]],
                     scale,
-                    birth: self.clock_seconds,
+                    birth: self.world.clock_seconds,
                     lifetime,
                 });
             }
@@ -823,7 +829,7 @@ impl GameScene {
         if self.destruction.shards.is_empty() && self.destruction.debris.is_empty() {
             return;
         }
-        let now = self.clock_seconds;
+        let now = self.world.clock_seconds;
         for shard in &mut self.destruction.shards {
             for axis in 0..3 {
                 shard.vel[axis] += shard.accel[axis] * dt;
@@ -852,12 +858,12 @@ impl GameScene {
             .map(|(index, _)| index)
             .collect();
         if !expired.is_empty() {
-            let mut draws = self.prepared.draws.to_vec();
+            let mut draws = self.world.prepared.draws.to_vec();
             for index in &expired {
                 draws[self.destruction.shards[*index].draw_index].model = [0.0; 16];
             }
-            self.prepared.draws = Arc::from(draws);
-            self.gpu = None;
+            self.world.prepared.draws = Arc::from(draws);
+            self.world.gpu = None;
             let survivors = expired.len();
             self.destruction
                 .shards
@@ -873,7 +879,7 @@ impl GameScene {
     /// Матрицы осколков этого кадра — `(индекс дроу, модель)` для [`super::gpu::GpuLevel::set_draw_model_override`], механизм дверей: `T(pos)·Rz(γ)·Ry(β)·Rx(α)`, углы = `спин·T`, `T = clock − birth` ([ДИЗ] `sub_4D1570`: три осевых поворота домножаются в порядке x, y, z — итог `Rz·Ry·Rx`; углы НЕ интегрируются, fmod 2π).
     /// Кадровый список — [`Self::render`] пушит его целиком, пересборка уровня ничего не теряет.
     pub(in crate::level::scene) fn shard_pushes(&self) -> Vec<(usize, [f32; 16])> {
-        let now = self.clock_seconds;
+        let now = self.world.clock_seconds;
         self.destruction
             .shards
             .iter()
@@ -904,7 +910,7 @@ impl GameScene {
                     .flatten()
                     .copied()
                 {
-                    let Some(draw) = self.prepared.draws.get(draw_index) else {
+                    let Some(draw) = self.world.prepared.draws.get(draw_index) else {
                         continue;
                     };
                     if draw.indices.is_empty() {

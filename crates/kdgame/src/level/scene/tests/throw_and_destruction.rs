@@ -289,7 +289,11 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
     let cells = scene.objects.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
     let blocked = |scene: &GameScene| {
-        let grid = scene.sealed_grid.as_ref().expect("h_house has a grid");
+        let grid = scene
+            .world
+            .sealed_grid
+            .as_ref()
+            .expect("h_house has a grid");
         cells
             .iter()
             .filter(|&&(x, y)| {
@@ -306,6 +310,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
 
     // Метатель на гексе самой двери, чтобы взрыв заведомо достал, и шипнутая `handy_grenade` (`range 4`) в руки.
     let centre = scene
+        .world
         .sealed_grid
         .as_ref()
         .and_then(|grid| grid.hex(cells[0].0, cells[0].1))
@@ -349,6 +354,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
 
     // Второй взрыв ничего не меняет: `sub_4368E0` выходит рано, когда `+400` уже стоит. Точка второго взрыва — точка РЕАЛЬНОЙ детонации (двери меряются по 3D, посадка параболы по высоте не обязана совпадать с центром гекса).
     let grid = scene
+        .world
         .sealed_grid
         .as_mut()
         .expect("grid")
@@ -363,7 +369,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
     };
     scene.blow_doors_open(&blast);
     assert_eq!(
-        scene.sealed_grid.as_ref().expect("grid").hexes,
+        scene.world.sealed_grid.as_ref().expect("grid").hexes,
         grid.hexes,
         "a door already forced is not written again"
     );
@@ -422,7 +428,10 @@ fn the_ai_throw_safety_reproduces_the_original_defect() {
         .find(|(number, _)| *number != thrower)
         .map(|(number, _)| number)
         .expect("на h_house не одно тело");
-    scene.entities.set_team(civilian, registry::TEAM_CIVILIAN);
+    scene
+        .world
+        .entities
+        .set_team(civilian, registry::TEAM_CIVILIAN);
     scene.body_mut(civilian).subteam = "samlee".to_owned(); // ЧУЖАЯ: «исправленное» сравнение имён её пропустило бы
     clear_the_stage(&mut scene, &[thrower, civilian]);
 
@@ -520,7 +529,7 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
         "взрыв с типом урона flame поджигает землю: {live:?}"
     );
     // Доходит до рендера: спрайты есть, и они на ЗЕМЛЕ. Сверка идёт с землёй под самой частицей, а не под точкой прицела: граната ложится с разбросом (`blast::resolve_throw`), «куда целились» и «куда упало» — разные клетки с разной высотой. Снимок берётся на тех же часах, на которых эффект родился: возраст частиц нулевой, все сидят на источнике.
-    let groups = scene.debug_effect_sprites(scene.clock_seconds);
+    let groups = scene.debug_effect_sprites(scene.world.clock_seconds);
     let drawn: usize = groups.iter().map(|(_, sprites)| sprites.len()).sum();
     assert!(
         drawn > 0,
@@ -782,11 +791,11 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     assert!(!draws.is_empty(), "у ящика есть свои дроу");
     for &draw_index in draws {
         assert!(
-            scene.prepared.draws[draw_index].indices.is_empty(),
+            scene.world.prepared.draws[draw_index].indices.is_empty(),
             "дроу {draw_index} разрушенного ящика не рисуется"
         );
     }
-    assert!(scene.gpu.is_none(), "заказана пересборка уровня");
+    assert!(scene.world.gpu.is_none(), "заказана пересборка уровня");
 
     // Гексы освобождены: ящик — «дверь» глазами движка (DoorCells), force_open прошёл.
     let cells = scene.objects.doors.cells().cells(name).to_vec();
@@ -1064,7 +1073,7 @@ fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
         "unit_inv.txt загружен — гейт `blood` читается из данных"
     );
     scene.debug_kill_body(victim, None);
-    let laid = scene.debug_effect_sprites(scene.clock_seconds);
+    let laid = scene.debug_effect_sprites(scene.world.clock_seconds);
     assert!(
         laid.iter().any(|(material, group)| {
             BLOOD_SPOTS.contains(&material.as_str()) && !group.is_empty()
@@ -1078,7 +1087,7 @@ fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
     inv.blood = 0.0;
     quiet.level.unit_inv = Some(inv);
     quiet.debug_kill_body(victim, None);
-    let laid_quiet = quiet.debug_effect_sprites(quiet.clock_seconds);
+    let laid_quiet = quiet.debug_effect_sprites(quiet.world.clock_seconds);
     assert!(
         laid_quiet
             .iter()

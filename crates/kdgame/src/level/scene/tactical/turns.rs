@@ -23,6 +23,7 @@ impl GameScene {
     /// акт первой сцены), проверка поймает разницу.
     pub(in crate::level::scene) fn refill_every_bodys_move_points(&mut self) {
         let bodies: Vec<(usize, Option<i32>)> = self
+            .world
             .entities
             .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
             .map(|(number, entry)| {
@@ -52,7 +53,7 @@ impl GameScene {
         self.refresh_combat_mode();
         // Кольцо вынимается из сцены на кадр: сторона компьютера думает С сценой (`SidePlayer::tick` берёт `&mut dyn AiWorld`, мир — `GameScene`). Драйвер `turn_ring` не трогает, подмена невидима — цена borrow checker за устройство оригинала (дерево достаёт мир через глобалы).
         let mut ring = std::mem::take(&mut self.turn.ring);
-        let out_of_combat = !self.combat_mode.current;
+        let out_of_combat = !self.world.combat.current;
         let events = ring.frame(self, out_of_combat);
         self.turn.ring = ring;
         for event in events {
@@ -112,7 +113,7 @@ impl GameScene {
                         "kdr level {}: turn ended for side code {side} (combat_mode={}, \
                          {} effect(s) live)",
                         self.level.name,
-                        self.combat_mode.current,
+                        self.world.combat.current,
                         self.audio.effects.len(),
                     );
                     // `on_end_turn` — зеркало `on_start_turn` под тем же гейтом: скриптовый наблюдатель `sub_556210` берёт сообщение `2` и отвергает всё, кроме стороны 4 (`[ДИЗ]` `0x5563ca cmp dword ptr [eax], 4`), затем фазу `1` ведёт в `sub_5C2150` → вид 5 (`[ДИЗ]` `0x5563e1`/`0x5563ea`).
@@ -138,7 +139,9 @@ impl GameScene {
         // Прямо перед [`UiRoot::forms`]`.pump`; основание только порядковое: `[ДИЗ 0x557138..0x557142]` `sub_54F6E0` — хвост того же `sub_557090`, за выходом из цикла. Что она делает, разведка не читала ([`Self::advance_player_turn_walk`]);
         // отождествление с насосом форм пришло из вехи `M8` и на месте вызова не держится.
         self.advance_player_turn_walk();
-        self.ui.forms.pump(self.clock_seconds, &mut self.ui.screens);
+        self.ui
+            .forms
+            .pump(self.world.clock_seconds, &mut self.ui.screens);
         self.log_turn_progress();
     }
 
@@ -309,7 +312,7 @@ impl GameScene {
             return;
         };
         let current = placement.facing_degrees.to_radians();
-        let (next, reached) = movement::step_turn(current, target_facing, dt, self.anispeed);
+        let (next, reached) = movement::step_turn(current, target_facing, dt, self.world.anispeed);
         // ⛔ Через шов, не руками ([`Self::set_body_facing`]): голое присваивание оставило дрона стрелять боком на целую веху.
         self.set_body_facing(index, next);
         // `sub_5BCBC0` читает курс тела обратно из сущности и платит по нему: платится угол, которого тело РЕАЛЬНО достигло на этом тике, не цель.
@@ -319,7 +322,7 @@ impl GameScene {
             .as_mut()
             .map_or(0, |rotation| rotation.bill(next, reached));
         if spent > 0 {
-            let combat_mode = self.combat_mode.current;
+            let combat_mode = self.world.combat.current;
             if let Some(current_mp) = self
                 .try_body_mut(index)
                 .and_then(|placement| placement.current_mp.as_mut())
@@ -381,6 +384,7 @@ impl GameScene {
             // `disappear` или смертью с согласившейся стратегией не доходят — записи нет
             // (`sub_51F590`).
             let bodies = self
+                .world
                 .entities
                 .walk(registry::ANY_KIND, started.code(), registry::ANY_PLACE)
                 .map(|(number, entry)| {
@@ -421,6 +425,7 @@ impl GameScene {
         // очки хода», `sub_51FD00`) не заведён — писателя нет.
         if started == turn::Side::Player {
             let vehicles: Vec<usize> = self
+                .world
                 .entities
                 .walk(
                     registry::KIND_VEHICLE,
@@ -431,13 +436,14 @@ impl GameScene {
                 .collect();
             for number in vehicles {
                 let foreign = self
+                    .world
                     .entities
                     .entry(number)
                     .is_some_and(|entry| entry.word().team() != registry::TEAM_PLAYER_SQUAD);
                 if !foreign {
                     continue;
                 }
-                let Some(payload) = self.entities.payload(number) else {
+                let Some(payload) = self.world.entities.payload(number) else {
                     continue;
                 };
                 if payload.placement().carrier_capacity == 0 {
@@ -455,8 +461,9 @@ impl GameScene {
         }
         // turn26: шаги 2-6 `sub_530710` — тот же обход, в его порядке, по телу на итерацию. Оригинал делает все шаги ОДНОГО тела подряд (`sub_527570` зовёт `sub_530710` на каждое тело); здесь шаг 1 пачкой выше, шаги 2-6 пачкой здесь:
         // ни один шаг не читает чужое тело, разница наблюдаема только внутри тела, а там порядок буквальный.
-        let in_combat = self.combat_mode.current;
+        let in_combat = self.world.combat.current;
         let walked: Vec<usize> = self
+            .world
             .entities
             .walk(registry::ANY_KIND, started.code(), registry::ANY_PLACE)
             .map(|(number, _)| number)
@@ -599,7 +606,7 @@ impl GameScene {
              {} refilled ({restored_total} MP)  |  combat_mode={} ================",
             self.turn.counter,
             restored.len(),
-            self.combat_mode.current,
+            self.world.combat.current,
         );
         if started == turn::Side::Player {
             self.open_player_turn_walk();
@@ -621,7 +628,7 @@ impl GameScene {
     /// (`объект+4` у `HumanPlayer` — команда игрока); вид `0x700`, не `0x100`: обход хода берёт и
     /// технику отряда.
     pub(in crate::level::scene) fn open_player_turn_walk(&mut self) {
-        self.turn.player_walk = self.entities.begin(
+        self.turn.player_walk = self.world.entities.begin(
             registry::ANY_KIND,
             u32::from(registry::TEAM_PLAYER_SQUAD),
             registry::ANY_PLACE,
@@ -655,7 +662,7 @@ impl GameScene {
             if self.turn.panic_player.busy(false) {
                 return;
             }
-            self.turn.player_walk.step(&self.entities);
+            self.turn.player_walk.step(&self.world.entities);
             self.visit_player_turn_walk();
         }
     }

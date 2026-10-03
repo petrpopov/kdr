@@ -245,7 +245,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     );
 }
 
-/// Пауза на двух независимых счётчиках и с обеих сторон: [`GameScene::clock_seconds`] ≙ `dword_70D960` (накопитель, по которому сэмплируются все анимации, эффекты и ореолы) и [`TurnState::counter`] (растёт на каждый `TurnEvent::Started`, то есть на каждый отданный кольцом ход). С `autoturn` ход игрока возвращается каждый кадр, бегущий уровень гоняет ходы со скоростью тика, а на паузе не может вовсе — это и есть `*out = 0` у `FormMgr::pump`, «ход не завершён».
+/// Пауза на двух независимых счётчиках и с обеих сторон: [`World::clock_seconds`] ≙ `dword_70D960` (накопитель, по которому сэмплируются все анимации, эффекты и ореолы) и [`TurnState::counter`] (растёт на каждый `TurnEvent::Started`, то есть на каждый отданный кольцом ход). С `autoturn` ход игрока возвращается каждый кадр, бегущий уровень гоняет ходы со скоростью тика, а на паузе не может вовсе — это и есть `*out = 0` у `FormMgr::pump`, «ход не завершён».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
@@ -269,8 +269,11 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
             SceneCmd::Redraw
         ));
     }
-    assert_eq!(scene.clock_seconds, 0.0);
-    assert_ne!(scene.clock_seconds, 1.0, "four 250 ms frames went nowhere");
+    assert_eq!(scene.world.clock_seconds, 0.0);
+    assert_ne!(
+        scene.world.clock_seconds, 1.0,
+        "four 250 ms frames went nowhere"
+    );
     assert_eq!(scene.turn.counter, frozen_turns);
 
     // Закрытие запускает оба снова ровно с того места, где они стояли.
@@ -279,7 +282,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
         scene.tick(Duration::from_millis(250), &mut ctx),
         SceneCmd::Redraw
     ));
-    assert_eq!(scene.clock_seconds, 0.25);
+    assert_eq!(scene.world.clock_seconds, 0.25);
     assert!(
         scene.turn.counter > frozen_turns,
         "a running level with `autoturn` hands the turn on every frame"

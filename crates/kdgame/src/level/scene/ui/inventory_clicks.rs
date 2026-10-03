@@ -10,7 +10,7 @@ impl GameScene {
         use crate::logic::slot_view::SlotHit;
         use crate::logic::slots::StrategyKind;
 
-        let Some(index) = self.selected else {
+        let Some(index) = self.world.selected else {
             return;
         };
         let Some(layout) = self.inventory_layout() else {
@@ -71,13 +71,17 @@ impl GameScene {
             Some(held) => {
                 // Положить: `sub_5B1530` + `sub_5B0650`. Сцена разбирается на поля: телу правится инвентарь, а рядом читаются таблицы предметов и боевой режим ([`Self::body_of_mut`]).
                 let Self {
-                    entities,
-                    combat_mode:
-                        CombatMode {
-                            current: combat_mode,
+                    level: LevelData { item_tables, .. },
+                    world:
+                        World {
+                            entities,
+                            combat:
+                                CombatMode {
+                                    current: combat_mode,
+                                    ..
+                                },
                             ..
                         },
-                    level: LevelData { item_tables, .. },
                     ..
                 } = self;
                 let combat_mode = *combat_mode;
@@ -288,7 +292,7 @@ impl GameScene {
         use crate::logic::slot_view::SlotHit;
         use crate::logic::slots::StrategyKind;
 
-        let Some(index) = self.selected else {
+        let Some(index) = self.world.selected else {
             return;
         };
         let Some(layout) = self.trade_layout() else {
@@ -351,13 +355,17 @@ impl GameScene {
             Some(held) => {
                 // Заимствование по частям — как у брата-обработчика выше.
                 let Self {
-                    entities,
-                    combat_mode:
-                        CombatMode {
-                            current: combat_mode,
+                    level: LevelData { item_tables, .. },
+                    world:
+                        World {
+                            entities,
+                            combat:
+                                CombatMode {
+                                    current: combat_mode,
+                                    ..
+                                },
                             ..
                         },
-                    level: LevelData { item_tables, .. },
                     ..
                 } = self;
                 let combat_mode = *combat_mode;
@@ -714,7 +722,7 @@ impl GameScene {
             &facts,
             group.code(),
             false,
-            self.combat_mode.current,
+            self.world.combat.current,
         );
         if !refusal.allowed() {
             let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");

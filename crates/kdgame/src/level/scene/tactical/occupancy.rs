@@ -9,7 +9,7 @@ impl GameScene {
     /// [`Section::Traders`] больше НЕ исключается. Исключение стояло здесь и ещё в двух местах ([`Self::update_cursor_pick`], соседний гейт [`Self::use_approach_goal`]) и держалось на «торговец не рисуется вовсе»; торговец теперь рисуется как всякое тело (`load_population`), и замер владельца показал, чем исключение было: Сам-Ли стоит на карте, но игрок проходит сквозь него и не может заговорить. Правило, ради которого оно заводилось, уцелело: маршрут, наведение и отрисовка отвечают про одно тело одинаково — раньше их мирило «торговца нет нигде», теперь «он есть везде».
     #[must_use]
     pub(in crate::level::scene) fn occupancy_by_hex(&self) -> Vec<Option<u32>> {
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             return Vec::new();
         };
         let mut occupancy = vec![None; grid.hexes.len()];
@@ -39,7 +39,7 @@ impl GameScene {
         from: usize,
         dir: usize,
     ) -> Vec<usize> {
-        let Some(grid) = self.sealed_grid.as_ref() else {
+        let Some(grid) = self.world.sealed_grid.as_ref() else {
             return Vec::new();
         };
         let rings = self
@@ -130,11 +130,12 @@ impl GameScene {
         if placement.footprint_rings == 0 {
             return path;
         }
-        let Some(grid) = self.sealed_grid.as_ref() else {
+        let Some(grid) = self.world.sealed_grid.as_ref() else {
             return path;
         };
         let occupancy = self.occupancy_by_hex();
         let walker_is_player_side = self
+            .world
             .entities
             .entry(walker)
             .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
@@ -186,7 +187,7 @@ impl GameScene {
         if placement.footprint_rings == 0 || placement.is_robot {
             return false;
         }
-        let Some(grid) = self.grid.clone() else {
+        let Some(grid) = self.world.grid.clone() else {
             return false;
         };
         let mut hull = placement.clone();
@@ -306,7 +307,7 @@ impl GameScene {
         placement: &PopulationPlacement,
     ) -> Vec<Option<u32>> {
         let mut occupancy = self.occupancy_by_hex();
-        if let Some(sealed) = self.sealed_grid.as_ref() {
+        if let Some(sealed) = self.world.sealed_grid.as_ref() {
             for hex in Self::footprint_hexes(sealed, placement) {
                 if let Some(slot) = occupancy.get_mut(hex) {
                     *slot = None;
@@ -316,6 +317,7 @@ impl GameScene {
         // «Давить врагов» — правило КОРПУСА ТЕХНИКИ, а не пешего потока: освобождение враждебных клеток живёт в хвосте `sub_55C3F0` внутри предиката волны ТЕХНИКИ (`sub_55AD30`: сторона ходока == 4 && оккупант враг по группам `sub_576A80` → клетка ПРОХОДИМА). Пеший поток (`sub_55A080`/`sub_55AC80`) занятые клетки блокирует ВСЕГДА, враждебные тоже — поэтому гейт по габариту `footprint_rings > 0` (техника). Без гейта игрок-пешеход проходил сквозь тела NPC (хвост распространили на всех ходоков). Свои и нейтралы остаются препятствием, как у оригинала.
         let walker_is_player_side = placement.footprint_rings > 0
             && self
+                .world
                 .entities
                 .entry(walker)
                 .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);

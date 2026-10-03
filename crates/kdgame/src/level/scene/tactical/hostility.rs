@@ -34,7 +34,9 @@ impl GameScene {
         }
         // Вторая половина вопроса `sub_576130`: рантайм-контейнер `this+68` (`sub_575330`) — «убитый член его фракции → вся фракция враг». Статическая таблица не тронута (пару пишет только скриптовый акт), поэтому читатель спрашивает ОБА места.
         let subteam = placement.subteam.as_str();
-        self.alignment.is_enemy(alignment::PLAYER_FACTION, subteam)
+        self.world
+            .alignment
+            .is_enemy(alignment::PLAYER_FACTION, subteam)
             || crate::logic::campaign::peek(|campaign| {
                 campaign
                     .enemy_detector()
@@ -54,7 +56,7 @@ impl GameScene {
     /// одностороннее ([`crate::logic::alignment::Alignment::is_enemy`]).
     #[must_use]
     pub(in crate::level::scene) fn hostile_between(&self, subject: usize, other: usize) -> bool {
-        hostile_between_in(&self.entities, &self.alignment, subject, other)
+        hostile_between_in(&self.world.entities, &self.world.alignment, subject, other)
     }
 
     /// Тот же вопрос БЕЗ портового гейта «жив» — для слушателей СМЕРТИ: `sub_5832E0` спрашивает враждебность жертвы в момент оповещения `3`, когда её ОЗ уже ноль, и у `sub_5767A0` это ответа не меняет.
@@ -64,7 +66,7 @@ impl GameScene {
         subject: usize,
         other: usize,
     ) -> bool {
-        hostile_factions_in(&self.entities, &self.alignment, subject, other)
+        hostile_factions_in(&self.world.entities, &self.world.alignment, subject, other)
     }
 
     /// `sub_510000` + `sub_528D60` — боевая стойка последним шагом загрузки. `[ДИЗ
@@ -83,6 +85,7 @@ impl GameScene {
     /// не трогается (`GraphHuman+48`; подрежим в `+52`, [`PopulationPlacement::alert`]).
     pub(in crate::level::scene) fn recompute_alert_stances(&mut self) {
         let watchers: Vec<usize> = self
+            .world
             .entities
             .walk(
                 registry::KIND_PEOPLE,
@@ -108,7 +111,8 @@ impl GameScene {
     /// Мёртвых сверх маски обход не фильтрует, как у оригинала: третья маска `0x3B0000` бит смерти не содержит.
     #[must_use]
     pub(in crate::level::scene) fn subteam_walk(&self, name: &str) -> Vec<usize> {
-        self.entities
+        self.world
+            .entities
             .walk(
                 registry::ANY_KIND,
                 u32::from(registry::TEAM_ENEMY | registry::TEAM_CIVILIAN),
@@ -175,11 +179,13 @@ impl GameScene {
             alignment::Relation::Friend => "lgc_friends",
         };
         let target_name = self
+            .world
             .alignment
             .get(target)
             .map(|faction| faction.name.as_str())
             .unwrap_or(target);
         let subject_name = self
+            .world
             .alignment
             .get(subject)
             .map(|faction| faction.name.as_str())

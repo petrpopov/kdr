@@ -6,7 +6,7 @@ impl GameScene {
     /// `sub_56B3F0`/`sub_56B530`/`sub_56B440`: три кнопки режима огня ЗАДАЮТ режим (у порта собственная клавиша только листала).
     /// Гейт только у кнопки очереди: перед постановкой режима `sub_573180` спрашивает `sub_53BBB0` (`qty_in_auto_shot > 1`, ≙ [`crate::logic::shot::burst_available`]); у Aimshot/Snapshot проверки нет. Без гейта однозарядный ствол попадал в очередь и выстрел целиком отвергался (`ModeUnavailable`). Режим не меняется, причина идёт в диагностику.
     pub(in crate::level::scene) fn set_selected_fire_mode(&mut self, mode: accuracy::FireMode) {
-        let Some(index) = self.selected else {
+        let Some(index) = self.world.selected else {
             return;
         };
         if mode == accuracy::FireMode::Autoshot {
@@ -106,7 +106,7 @@ impl GameScene {
         requested: movepoints::Stance,
     ) -> Option<movepoints::StanceChange> {
         let unit_inv = self.level.unit_inv?;
-        let combat_mode = self.combat_mode.current;
+        let combat_mode = self.world.combat.current;
         let placement = self.try_body_mut(index)?;
         let change = movepoints::set_stance(
             placement.stance,
@@ -355,7 +355,7 @@ impl GameScene {
         if self.player_input_locked() {
             return None;
         }
-        let index = self.selected?;
+        let index = self.world.selected?;
         let crouching = self.try_body(index)?.stance.is_crouching();
         Some(if crouching {
             self.switch_to_stand(index)
@@ -369,7 +369,7 @@ impl GameScene {
         if self.player_input_locked() {
             return None;
         }
-        let index = self.selected?;
+        let index = self.world.selected?;
         self.switch_to_stand(index);
         Some(())
     }
@@ -382,7 +382,7 @@ impl GameScene {
         if self.player_input_locked() {
             return None;
         }
-        let index = self.selected?;
+        let index = self.world.selected?;
         let running = self.try_body(index)?.gait == movepoints::Gait::Run;
         let (_, gait) = if running {
             self.switch_to_stand(index)
@@ -401,7 +401,7 @@ impl GameScene {
         if self.player_input_locked() {
             return None;
         }
-        let index = self.selected?;
+        let index = self.world.selected?;
         let placement = self.try_body(index)?;
         let burst_available = Self::body_weapon(placement, &self.level.item_tables)
             .is_some_and(|(weapon, _ammo)| shot::burst_available(weapon));

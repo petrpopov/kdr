@@ -8,7 +8,7 @@ pub(in crate::level::scene) struct CursorState {
     /// Индекс — позиция записи в [`WorldObjects::level`]; обратно в имя — [`GameScene::object_name_by_index`].
     pub(in crate::level::scene) object_scratch: Vec<crate::logic::pick::ObjectCandidate>,
     /// Результат единого трейса курсора (`crate::logic::pick::pick_ray`), производное от позы камеры, [`InputState::cursor_screen`], [`InputState::frame_size`], [`GameScene::bodies`].
-    /// `None` до первого обновления или без [`GameScene::grid`]; обновление — по [`GameScene::cursor_pick_dirty`].
+    /// `None` до первого обновления или без [`World::grid`]; обновление — по [`GameScene::cursor_pick_dirty`].
     pub(in crate::level::scene) pick: Option<Pick>,
     /// `true`, когда [`GameScene::cursor_pick`] устарел: сменились поза камеры, курсор или размер кадра.
     /// Ставится на каждом таком событии; сбрасывает единственное место [`GameScene::refresh_cursor_pick_if_dirty`]

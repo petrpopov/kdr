@@ -17,7 +17,7 @@ impl GameScene {
     /// Включён ли боевой режим ([`CombatMode::current`]) — для теста/капчуры, которой нужно знать, по какую сторону гейта `sub_5C3800` эта сцена.
     #[must_use]
     pub fn combat_mode(&self) -> bool {
-        self.combat_mode.current
+        self.world.combat.current
     }
 
     /// Подменить суммарную опасность видимых врагов, которую сцена подаёт плееру музыки. Пишется из [`Self::load_debug`] флагом `-seedanger N` ([`crate::core::cli::LaunchOptions::seen_danger`]) — аналог того, как `-sandbox` пишет пин боевого режима: живой замер требует свести бойца с врагом ходьбой, а снимку/проверке проводки важен сам канал «сцена → плеер». `None` возвращает живой замер ([`Self::observe_squad_sight`]). Взводит пересчёт опасности ([`AudioOut::music`]): пин для мира неотличим от смены картины видимости, а changer замечает её только по оповещению (`sub_510340`).
@@ -35,8 +35,9 @@ impl GameScene {
     /// `sub_5C3AC0` — ТИХАЯ пересинхронизация, второй писатель флага у оригинала: записывает свежий флаг и больше ничего — ни раздачи MP, ни события. Единственный вызывающий — `sub_5C2970`, RESET игровой логики, из `sub_5C2A50` (вход на уровень): «тихо сбросить логику, построить уровень, затем громкая версия (`sub_5C3D60(1)`)». Догадка, что он глотает лишние раздачи MP при мерцании, не подтвердилась.
     /// Третий оператор, `[esi+0x12] = 0`, намеренно НЕ воспроизведён: байт — «акт скрипта принудительно включил движок ходов», его пишут только акты `PoL` ([ДИЗ] `0x630BCB`, `0x63331C`), читает только тик логики (`sub_46B900`); интерпретатора актов у порта нет, поле, которое никто не поднимет, не нужно.
     pub fn resync_combat_mode_silently(&mut self) {
-        self.combat_mode.current = self
-            .combat_mode
+        self.world.combat.current = self
+            .world
+            .combat
             .pin
             .unwrap_or_else(|| self.recompute_combat_mode());
     }
@@ -45,12 +46,13 @@ impl GameScene {
     /// Изменившийся флаг сбрасывает кэш оверлея дальности: у порта вне боя дальность безгранична ([`Self::overlay_anchor_budget_hexes`]), и ширина подсветки зависит от флага даже при неподвижном якоре (события, на которых пересобирает ОРИГИНАЛ, — в разделе «when `front` is rebuilt» [`Self::grid_overlay_layers`]; эта добавка — решение порта).
     /// Изменившийся флаг ещё и пополняет очки хода каждого тела: `sub_5C3A80` не просто пишет байт — при входе в бой зовёт `sub_5C39D0`, при выходе `sub_5C3AE0`, и ОБА обходят каждую сущность и присваивают полный запас хода (`sub_51FCC0(stats, sub_5165F0(person))`). [`Self::restore_mp_on_combat_flip`] — эта половина; без неё «очки действий не списывались, а потом мгновенно кончились» (замер — в её доке).
     pub(in crate::level::scene) fn refresh_combat_mode(&mut self) {
-        let before = self.combat_mode.current;
-        self.combat_mode.current = self
-            .combat_mode
+        let before = self.world.combat.current;
+        self.world.combat.current = self
+            .world
+            .combat
             .pin
             .unwrap_or_else(|| self.recompute_combat_mode());
-        if self.combat_mode.current != before {
+        if self.world.combat.current != before {
             // `sub_5C3A80`: пополнение идёт вместе с флагом, в том же обработчике, на обоих рёбрах.
             self.restore_mp_on_combat_flip();
             self.overlay.invalidate();
@@ -93,7 +95,7 @@ impl GameScene {
     /// недостающий вызов — обе половины: с ним тело выходит из боя и входит в следующий на полных
     /// `59`.
     pub(in crate::level::scene) fn restore_mp_on_combat_flip(&mut self) {
-        let walk = if self.combat_mode.current {
+        let walk = if self.world.combat.current {
             self.combat_enter_handout()
         } else {
             self.combat_exit_recalc()
@@ -101,7 +103,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: COMBAT MODE {} -- {} ({} bodies on the level)",
             self.level.name,
-            if self.combat_mode.current {
+            if self.world.combat.current {
                 "ON"
             } else {
                 "OFF"

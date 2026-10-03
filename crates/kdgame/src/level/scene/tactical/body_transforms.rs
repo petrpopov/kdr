@@ -61,7 +61,7 @@ impl GameScene {
                 let placement = self.try_body(index)?;
                 // Блоков три, а не два: боевая стойка играет свой.
                 let wanted = pools.for_stance(placement.stance);
-                let snapshot = self.prepared.characters.get(drawn)?;
+                let snapshot = self.world.prepared.characters.get(drawn)?;
                 if std::sync::Arc::ptr_eq(&snapshot.clip_pool, &wanted.stay) {
                     return None;
                 }
@@ -71,7 +71,7 @@ impl GameScene {
             .chain(self.orphaned_corpses().filter_map(|display| {
                 let drawn = display.drawn?;
                 let wanted = display.stance_pools.as_ref()?;
-                let snapshot = self.prepared.characters.get(drawn)?;
+                let snapshot = self.world.prepared.characters.get(drawn)?;
                 if std::sync::Arc::ptr_eq(&snapshot.clip_pool, &wanted.stay) {
                     return None;
                 }
@@ -86,7 +86,7 @@ impl GameScene {
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
                 let wanted = self.active_prop_kind(index);
-                if self.prepared.characters.get(drawn)?.held_kind == wanted {
+                if self.world.prepared.characters.get(drawn)?.held_kind == wanted {
                     return None;
                 }
                 Some((drawn, wanted))
@@ -96,7 +96,7 @@ impl GameScene {
                 let drawn = display.drawn?;
                 let wanted = display.held_kind;
                 // «Выпадает, у кого слепок и так держит нужный вид» — как у живых тел выше: лишний пуш буферам предмета ни к чему.
-                if self.prepared.characters.get(drawn)?.held_kind == wanted {
+                if self.world.prepared.characters.get(drawn)?.held_kind == wanted {
                     return None;
                 }
                 Some((drawn, wanted))
@@ -113,7 +113,7 @@ impl GameScene {
         index: usize,
         action: Action,
     ) -> Option<usize> {
-        let clock = self.clock_seconds;
+        let clock = self.world.clock_seconds;
         // Счёт ячейки жребия снимается ДО mutable-займа записи: у `body_pools` и `try_body` общий `&self`, а ниже занята запись реестра. Из всей ячейки жребию нужен только счёт.
         let cell_count = match self.try_body(index) {
             Some(placement) => {
@@ -123,7 +123,7 @@ impl GameScene {
             }
             None => 0,
         };
-        let body = self.entities.payload_mut(index)?;
+        let body = self.world.entities.payload_mut(index)?;
         let current = body.playing.map_or(SNAPSHOT_ACTION, PlayingAction::action);
         if !crate::logic::idle::should_restart(current, action) {
             return body.playing.and_then(PlayingAction::clip);
@@ -132,7 +132,7 @@ impl GameScene {
             None
         } else {
             let count = u32::try_from(cell_count).unwrap_or(u32::MAX);
-            Some(self.rng.next_below(count) as usize)
+            Some(self.world.rng.next_below(count) as usize)
         };
         body.playing = Some(PlayingAction {
             action,
@@ -162,7 +162,7 @@ impl GameScene {
         self.body_numbers()
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
-                let playing = self.entities.payload(index)?.playing?;
+                let playing = self.world.entities.payload(index)?.playing?;
                 Some((
                     drawn,
                     playing.action(),
@@ -259,7 +259,7 @@ impl GameScene {
     /// в [`GpuScene::render`] без перевода: без пропущенных тел это работает по совпадению
     /// (`h_house`: 31/31), на `china_town` (71 против 68: три торговца не рисуются) пришедший боец
     /// лежит в `placements[70]` и `characters[67]` — пуш шёл по несуществующему индексу, игрок
-    /// ходил, очки списывались, а фигурка стояла. Берётся (`render` ниже держит `&mut self.gpu`):
+    /// ходил, очки списывались, а фигурка стояла. Берётся (`render` ниже держит `&mut self.world.gpu`):
     /// `transforms` — сперва ПОВЕРНУВШИЕСЯ тела ([`Self::set_body_facing`]), затем живая поза
     /// ходока ([`Self::active_movement_transform`]) — порядок значим: ходок, ещё и
     /// поворачивающийся, кончает на живом значении; `actions` — клип ходока

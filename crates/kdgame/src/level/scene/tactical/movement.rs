@@ -55,7 +55,7 @@ impl GameScene {
         }
         // Вес спрашивается ЗДЕСЬ и ПО ЖИВЫМ данным, как читатели оригинала (`sub_581A90` перевеса, `sub_516B20` предела): снимок загрузки мог протухнуть подбором/торговлей/раной, пересчёт тот же, что у построителя.
         self.refresh_movement_of(index);
-        let Some(sealed) = self.sealed_grid.as_ref() else {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return false;
         };
         let Some(placement) = self.try_body(index) else {
@@ -83,8 +83,9 @@ impl GameScene {
         let start_facing = placement.facing_degrees.to_radians();
         let hex_center = |hex: usize| sealed.hexes[hex].center;
         // Какие декораторы очков хода несёт этот ПРИКАЗ — по его слову флагов. `UpdateMPDrv` (`0x1`) — единственный класс, тратящий очко, и тоже только в бою (гейт `sub_5C3800` в `sub_518DF0`); два ограничителя (`0x4`/`0x8`) отказывают ход и режут маршрут.
-        // Всякий приказ порта до этого нёс по одному, так что выражения равны прежним `self.combat_mode.current` и безусловному гейту для игрока и ИИ; СКРИПТОВАЯ ходьба (`0x80020`) не несёт ни одного из трёх (`crate::logic::activity`).
-        let bills_movement_points = mask & activity::DRV_UPDATE_MP != 0 && self.combat_mode.current;
+        // Всякий приказ порта до этого нёс по одному, так что выражения равны прежним `self.world.combat.current` и безусловному гейту для игрока и ИИ; СКРИПТОВАЯ ходьба (`0x80020`) не несёт ни одного из трёх (`crate::logic::activity`).
+        let bills_movement_points =
+            mask & activity::DRV_UPDATE_MP != 0 && self.world.combat.current;
         let mp_limited = mask & activity::DRV_MOVE_POINT_LIMITERS != 0;
         let Some(body) = movement::MovingBody::start(
             start_position,
@@ -97,7 +98,7 @@ impl GameScene {
             bills_movement_points,
             mp_limited,
             speed,
-            self.anispeed,
+            self.world.anispeed,
         ) else {
             // [ДИЗ sub_572470] Калькулятор цены маршрута при `вес > лимита` печатает в бегущую строку `gf_weight_overload` («Слишком большой вес.», цвет 0xFF00): иначе отказ первого шага выглядит как «сломалась ходьба». Ветка MP сообщения не несёт.
             if movement_snapshot.overloaded {
@@ -146,7 +147,7 @@ impl GameScene {
             body.affordable_hexes(),
             path.len(),
             movement_snapshot.mp_per_hex,
-            self.combat_mode.current,
+            self.world.combat.current,
             if camera_follows { "follows" } else { "hidden" },
         );
         // `PathShowDrv::ctor` (`0x5C0190`): серый маршрут зажигается ЗДЕСЬ, при построении активности — `sub_5478C0(0, path)` @ `0x5C01F8`, затем `sub_547BB0(0, 1)` @ `0x5C0208`. Содержимое слоя читается живьём с мувера (`Self::moving_route_hexes`);
@@ -285,6 +286,7 @@ impl GameScene {
         final_position: Vec3,
     ) {
         let riders: Vec<usize> = self
+            .world
             .entities
             .walk(
                 registry::KIND_PEOPLE,
@@ -648,7 +650,7 @@ impl GameScene {
         let Some((weapon, _ammo)) = Self::body_weapon(placement, &self.level.item_tables) else {
             return false;
         };
-        if self.combat_mode.current {
+        if self.world.combat.current {
             let cost = shot::mp_cost(weapon, placement.fire_mode);
             if placement.current_mp.unwrap_or(0) < cost {
                 return false;
@@ -663,7 +665,7 @@ impl GameScene {
             reason = "the engine's own int reaction stats entering a float comparison"
         )]
         let (reactor_reaction, walker_reaction) = (reactor_reaction as f32, walker_reaction as f32);
-        (reactor_reaction - walker_reaction) / REACT_PRB_FACTOR > self.rng.next_f32()
+        (reactor_reaction - walker_reaction) / REACT_PRB_FACTOR > self.world.rng.next_f32()
     }
 
     /// Один кадр очереди реакции `sub_5BFE50` (тик `ReactionDrv`); `true` — кадр СЪЕДЕН, ходьба не
@@ -723,7 +725,7 @@ impl GameScene {
         live_facing_degrees: f32,
         known: &std::collections::HashSet<usize>,
     ) -> Vec<usize> {
-        let Some(grid) = self.sealed_grid.as_ref() else {
+        let Some(grid) = self.world.sealed_grid.as_ref() else {
             return Vec::new();
         };
         let Some(walker_placement) = self.try_body(walker) else {

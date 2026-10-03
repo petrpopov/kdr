@@ -15,6 +15,7 @@ fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     assert_ne!(scene.body(vehicle).hex, hex, "машина стоит не на стыке");
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
 
@@ -48,10 +49,11 @@ fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
     let mut scene = real_h_house();
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     scene.debug_pin_combat_mode(Some(false));
-    scene.selected = Some(vehicle);
+    scene.world.selected = Some(vehicle);
     scene.cursor.manager = CursorManager::Move;
     scene.cursor.pick_dirty = false;
     let want = scene.level.strings.get(carrier::NO_DRIVER_KEY).to_owned();
@@ -301,7 +303,11 @@ fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
         {
             routed += 1;
             // Путь по гексам может вилять, но не выйдет за диск, из которого взяты кандидаты: победитель — клетка `candidate_disc(current, radius)`, ограничена радиусом чебышёвским смещением от старта.
-            let sealed = scene.sealed_grid.as_ref().expect("h_house has a grid");
+            let sealed = scene
+                .world
+                .sealed_grid
+                .as_ref()
+                .expect("h_house has a grid");
             let start = sealed
                 .coords(scene.body(body).hex)
                 .expect("the body stands on a real cell");
@@ -349,7 +355,7 @@ fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
         .expect("h_house seats patrol-row controllers at load");
 
     // Настоящая клетка в двух-трёх гексах от игрока: внутри радиуса любого дальнобойного и достижима, переставляться есть куда.
-    let sealed = scene.sealed_grid.clone().expect("h_house has a grid");
+    let sealed = scene.world.sealed_grid.clone().expect("h_house has a grid");
     let occupancy = scene.occupancy_by_hex();
     let field = PassField::compute(&sealed, scene.body(player).hex, occupant_lookup(&occupancy));
     let near = (0..sealed.hexes.len())
@@ -364,7 +370,7 @@ fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
     let before = scene.body(enemy).hex;
     assert_eq!(before, near);
 
-    scene.combat_mode.current = true;
+    scene.world.combat.current = true;
     scene.debug_drain_trace();
     scene.debug_end_turn();
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
@@ -538,7 +544,7 @@ fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
         "the hacker is paid tech.txt::expirience_for_hack"
     );
     assert_eq!(
-        scene.selected,
+        scene.world.selected,
         Some(robot),
         "sub_56B0E0 makes the hacked robot the selected unit"
     );
@@ -651,7 +657,7 @@ fn only_robots_on_the_player_side_get_a_hack_panel() {
     assert_eq!(vehicles[0].body, robot, "и это ровно взломанное тело");
     assert_eq!(vehicles[0].number, 1, "номер -- порядковый, с единицы");
     // Подсветка — «это текущее выделенное тело», а не «взломан»: `sub_56B0E0` сделал взломанного робота выделенным, рамка горит.
-    assert_eq!(scene.selected, Some(robot));
+    assert_eq!(scene.world.selected, Some(robot));
     assert!(vehicles[0].selected);
     assert_eq!(
         vehicles[0].picture,
@@ -844,7 +850,7 @@ fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
         let mut scene = real_level(level);
         // Чью видимость меняет присед ЦЕЛИ и чью — НАБЛЮДАТЕЛЯ.
         let (target_pair, observer_pair) = {
-            let Some(grid) = scene.sealed_grid.as_ref() else {
+            let Some(grid) = scene.world.sealed_grid.as_ref() else {
                 continue;
             };
             let trace = Some(&scene.level.world_trace);
@@ -1080,7 +1086,7 @@ fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
     let mut side =
         ai_turn::AiSide::new(i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"));
     let mut point_shots = 0_u32;
-    // `sub_5C3800` — тот же форсируемый гейт, что открывает `a_real_civilian_turn_on_china_town_...`, по той же причине. ЗАКРЕПЛЁН, а не дёргается раз: `refresh_combat_mode` несёт пополнение `sub_5C39D0`, и голое `scene.combat_mode.current = true`, которое `GameScene::tick` перевыводит каждый кадр, — боевой FLIP на каждом кадре, каждый flip выдаёт всем телам новый ход и затёр бы `500`, выданные ботам ниже.
+    // `sub_5C3800` — тот же форсируемый гейт, что открывает `a_real_civilian_turn_on_china_town_...`, по той же причине. ЗАКРЕПЛЁН, а не дёргается раз: `refresh_combat_mode` несёт пополнение `sub_5C39D0`, и голое `scene.world.combat.current = true`, которое `GameScene::tick` перевыводит каждый кадр, — боевой FLIP на каждом кадре, каждый flip выдаёт всем телам новый ход и затёр бы `500`, выданные ботам ниже.
     scene.debug_pin_combat_mode(Some(true));
     for _ in 0..2 {
         for &body in &bots {

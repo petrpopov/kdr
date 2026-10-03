@@ -25,7 +25,7 @@ impl GameScene {
         // Диагностика «молчаливых выходов» (баг lift): что кадровая цепочка выбрала на клик.
         eprintln!(
             "kdr level {}: tactical click: manager={:?} pick={:?} selected={:?}",
-            self.level.name, self.cursor.manager, self.cursor.pick, self.selected
+            self.level.name, self.cursor.manager, self.cursor.pick, self.world.selected
         );
         match self.cursor.manager {
             CursorManager::Menu | CursorManager::Null => {}
@@ -55,7 +55,7 @@ impl GameScene {
                 if let Some(Pick::Body { id, .. }) = self.cursor.pick {
                     let patient = id as usize;
                     // Лекарь — выделенное тело (заряд/МП его), пациент — под курсором (ОЗ его). Без выделения — самолечение пациента.
-                    let healer = self.selected.unwrap_or(patient);
+                    let healer = self.world.selected.unwrap_or(patient);
                     match self.treat(healer, patient) {
                         // Итог лечения в ленту несёт САМ `use_medikit` — оригинальный `aiu_got_health` (`sub_529C10`, [`Self::announce_healing`]); эта строка — порт-дубликат без ключа str_res, диагностика в stderr.
                         Some(treatment) => {
@@ -70,7 +70,7 @@ impl GameScene {
                 self.warn_if_the_move_order_has_no_driver();
                 self.start_move_to_cursor();
                 // Хвост `sub_56BB00` `[ДИЗ 0x56BC96: sub_518BA0(this+5, 0x28, 0)]` — код `40` «принял приказ идти» ВЫДЕЛЕННОЙ сущности, безусловно и ПОСЛЕ наполнения менеджера (даже если путь не построился: оригинал шлёт его в самом хвосте).
-                if let Some(selected) = self.selected {
+                if let Some(selected) = self.world.selected {
                     self.dispatch_entity_event(selected, EntityEvent::from_raw(40), EventArg::None);
                 }
             }
@@ -104,7 +104,7 @@ impl GameScene {
     /// Shift+клик по земле — разворот выделенного на месте к точке курсора. Цепочка оригинала: клик `sub_5691D0` копирует в статический `EntityRotateManager` дельту «курсор − тело» (её пишет тест `sub_563D70`: `device->hex` даёт мировую точку) и выделенную сущность, `sub_56AE20` пускает машину «подойти → повернуться → сделать»: у поворота слот 4 отвечает «подход не нужен», слот 5 «нужен поворот» = (сущность есть), слот 3 `sub_568800` исполняет `sub_5ADFC0(сущность, atan2(dx, -dy), sub_527760(...), 0x8187)` — `RotateActivity` с битом 0 = списание МП ([ДИЗ 0x568800..0x568852]; цена = ceil(|дельта курса| / порог), та же формула, что [`crate::logic::movepoints::turn_cost`]).
     /// Гейты теста `sub_563D70` на клике: нет выделенного или мировой точки под курсором (`device->hex`) — тихий отказ; цена больше МП при включённом учёте (`!sub_5C3800()`) — сообщение `gf_no_mps`, разворота нет. «Сидит в технике» (`gf_in_crew`) у порта недостижим: селектор отдаёт `Rotate` только стоящему человеку ([`Self::cursor_selection`]).
     pub(in crate::level::scene) fn rotate_to_cursor(&mut self) {
-        let Some(index) = self.selected else {
+        let Some(index) = self.world.selected else {
             return;
         };
         // `device->hex` оригинала: мировая точка существует только под курсором на земле ([`Pick::Hex`]); над телом трасса гекс не отдаёт — как у оригинала.
@@ -130,7 +130,7 @@ impl GameScene {
         let mp_reserve =
             movepoints::turn_cost(placement.facing_degrees.to_radians(), wanted, &unit_inv);
         // Гейт МП из `sub_563D70`: `цена > МП && !sub_5C3800()` — вне боя разворот бесплатен.
-        if self.combat_mode.current {
+        if self.world.combat.current {
             let affordable = placement
                 .current_mp
                 .is_none_or(|mp| i64::from(mp) >= i64::from(mp_reserve));
@@ -143,7 +143,7 @@ impl GameScene {
         self.queue_rotation(index, wanted, crate::logic::activity::MASK_ROTATE_CLICK);
     }
 
-    /// Начинает ходьбу [`Self::selected`] по маршруту, который слой `path` в [`Self::grid_overlay_layers`] уже превьюит, к [`Self::cursor_target_hex`] — построение ходока `sub_44E1C0`, воспроизведённое [`crate::logic::movement::MovingBody::start`]. [`PassField`] считается заново (не берётся из [`GridOverlay::anchored`]): клик может прийти до первого `render`, а оверлей может быть выключен.
+    /// Начинает ходьбу [`World::selected`] по маршруту, который слой `path` в [`Self::grid_overlay_layers`] уже превьюит, к [`Self::cursor_target_hex`] — построение ходока `sub_44E1C0`, воспроизведённое [`crate::logic::movement::MovingBody::start`]. [`PassField`] считается заново (не берётся из [`GridOverlay::anchored`]): клик может прийти до первого `render`, а оверлей может быть выключен.
     /// Тихий (диагностируемый, не паникующий) no-op, когда идти нечему: нет выбора, сетки или гекса курсора; тело уже на целевом гексе; цель недостижима; у тела нет снимка [`PopulationPlacement::movement`]/[`PopulationPlacement::walk_speed`] (машина/торговец, нет `unit_inv.txt` или вид без измеримого клипа `Walk`); доступный бюджет ([`crate::logic::movepoints::hex_budget`]) — ноль гексов (не хватает MP на один гекс или тело перегружено — то и другое отказывает на гейте первого шага `sub_5BB8B0` и в бою, и вне его, [`crate::logic::movement::MovingBody::start`]).
     /// Ходьбы пер-тельные; заказ НЕ трогает чужие ходьбы. ПОВТОРНЫЙ заказ телу с живой ходьбой заменяет её, заказ поверх СКРИПТОВОЙ ходьбы того же тела — отказ (лэтч `RealEntity+596`, [`Self::start_move_along`]).
     pub(in crate::level::scene) fn start_move_to_cursor(&mut self) {
@@ -159,14 +159,14 @@ impl GameScene {
             );
             return;
         }
-        let Some(index) = self.selected else {
+        let Some(index) = self.world.selected else {
             eprintln!(
                 "kdr level {}: move order REFUSED: nothing is selected",
                 self.level.name
             );
             return;
         };
-        let Some(sealed) = self.sealed_grid.as_ref() else {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: no sealed grid",
                 self.level.name
@@ -181,7 +181,8 @@ impl GameScene {
                 .as_ref()
                 .map(crate::logic::pick::Pick::point)?;
             let (gx, gy) = crate::logic::hex::world_to_hex_coords(point[0], point[1]);
-            self.grid
+            self.world
+                .grid
                 .as_ref()?
                 .index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
         }) else {
@@ -247,7 +248,7 @@ impl GameScene {
             return None;
         };
         let index = id as usize;
-        if self.selected == Some(index) || self.is_gone(index) {
+        if self.world.selected == Some(index) || self.is_gone(index) {
             return None;
         }
         // «Номер в пределах списка» стало «за номером есть тело».
@@ -315,11 +316,12 @@ impl GameScene {
     /// приказ идти»), маршрут строит вызывающий — поэтому ничего не возвращается.
     pub(in crate::level::scene) fn warn_if_the_move_order_has_no_driver(&mut self) {
         // `[ДИЗ 0x569120]` — ВЫДЕЛЕННАЯ сущность, а не цель курсора.
-        let Some(selected) = self.selected else {
+        let Some(selected) = self.world.selected else {
             return;
         };
         // `[ДИЗ 0x56BB6D: call dword ptr [eax + 0x1c]]` — слот 7 «привести к машине»: у человека и торговца отвечает нулём, ветка отпадает.
         let is_vehicle = self
+            .world
             .entities
             .entry(selected)
             .is_some_and(|entry| entry.word().kind() == registry::KIND_VEHICLE);
@@ -339,6 +341,7 @@ impl GameScene {
         }
         // `[ДИЗ 0x56BBF8]` — обход отряда ЛЮБОГО положения: сидящий в машине боец лежит под третьей маской `0x20000`, стоящий рядом — под `0x10000`, оба сюда попадают.
         let aboard = self
+            .world
             .entities
             .walk(
                 registry::KIND_PEOPLE,

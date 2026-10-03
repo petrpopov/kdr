@@ -10,7 +10,7 @@ impl GameScene {
 
     #[must_use]
     pub fn prepared(&self) -> &PreparedLevel {
-        &self.prepared
+        &self.world.prepared
     }
 
     /// Трасса геометрии уровня для игрового процесса ([`LevelData::world_trace`]) — для вызывающего, которому нужна ТА ЖЕ трасса, что у выбора курсором (на деле — корпусной тест, меряющий, как изменились ответы [`pick::pick_ray_world`]/[`vision::body_visible`] после замены прежних грубых приближений), без повторного [`gameplay_trace_geometry`]. Линия видимости имеет СВОЮ трассу — [`LevelData::vision_world_trace`].
@@ -33,7 +33,7 @@ impl GameScene {
     /// Отряд игрока; чем «свежая» загрузка отличается от «прибытия» — в доке поля `squad` у [`GameScene`].
     #[must_use]
     pub fn squad(&self) -> &Squad {
-        &self.squad
+        &self.world.squad
     }
 
     /// ≙ синглтон `FontMgr` (`dword_70E848`, `sub_4B9130`): каждый `.mlf`-шрифт, которого просил интерфейс, загружается не более одного раза. Публичный, потому что менеджер — модель порта этого синглтона, а вызывающему вне сцены (захват, тест, слой подсказок) нужен тот же ответ, что и движку виджетов: «дай шрифт, названный этой строкой».
@@ -65,7 +65,7 @@ impl GameScene {
         error: GpuError,
         frame: &mut GpuFrame<'_>,
     ) {
-        self.gpu_error = Some(error.to_string());
+        self.world.gpu_error = Some(error.to_string());
         clear_error_frame(frame);
     }
 }

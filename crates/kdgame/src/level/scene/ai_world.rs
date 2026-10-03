@@ -5,7 +5,7 @@ use crate::level::scene::*;
 /// Сцена ТАК, как её видит ИИ — мир, которым думает дерево поведения компьютерной стороны. Всё здесь — чтение или действие, которое у сцены уже было; трейт нужен, чтобы [`crate::logic::ai_turn`] тестировался таблицей чисел, а не уровнем, и чтобы у ИИ не выросли собственные правила стрельбы и ходьбы.
 impl AiWorld for GameScene {
     fn in_combat(&self) -> bool {
-        self.combat_mode.current
+        self.world.combat.current
     }
 
     /// Каждое живое тело стороны в порядке обхода; мёртвому нечего отыгрывать.
@@ -154,7 +154,7 @@ impl AiWorld for GameScene {
             return false;
         }
         // Первый лежащий ствол на этой клетке — в РУКИ (группа 3).
-        let sealed = self.sealed_grid.clone();
+        let sealed = self.world.sealed_grid.clone();
         let taken = self
             .objects
             .drops
@@ -229,7 +229,7 @@ impl AiWorld for GameScene {
             _ => None,
         };
         if let Some(band) = band {
-            let mode = accuracy::rolled_fire_mode(self.rng.next_f32(), band);
+            let mode = accuracy::rolled_fire_mode(self.world.rng.next_f32(), band);
             if let Some(placement) = self.try_body_mut(body) {
                 placement.fire_mode = mode;
             }
@@ -386,11 +386,11 @@ impl AiWorld for GameScene {
     // Швы `CivilianNode`.
 
     fn roll_int(&mut self, n: u32) -> u32 {
-        self.rng.next_below(n)
+        self.world.rng.next_below(n)
     }
 
     fn roll_real(&mut self) -> f32 {
-        self.rng.next_f32()
+        self.world.rng.next_f32()
     }
 
     fn civilian_point(&mut self, body: usize) -> Option<crate::logic::checkpoints::CheckPoint> {
@@ -495,6 +495,7 @@ impl AiWorld for GameScene {
             }
             // `sub_516AC0(entity) & 256` — буквально: бит вида «человек», составные виды (`0x300` и сочетания) бит не теряют.
             let is_human = self
+                .world
                 .entities
                 .entry(other)
                 .is_some_and(|entry| entry.word().kind() & registry::KIND_PEOPLE != 0);
@@ -520,7 +521,7 @@ impl AiWorld for GameScene {
         if budget == 0 {
             return Vec::new();
         }
-        let Some(sealed) = self.sealed_grid.as_ref() else {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return Vec::new();
         };
         let occupancy = self.occupancy_by_hex();
@@ -556,7 +557,7 @@ impl AiWorld for GameScene {
             return None;
         }
         let here = self.body_hex(body)?;
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         // Волна погони (`sub_55A080`, mode 5): занятые клетки блокируют и ПИШУТСЯ в таблицу подходов. Хвост «давить врагов» `sub_55C3F0` не при чём — он ветки ТЕХНИКИ, а боты пешие ([`Self::walker_occupancy`] остаётся при своих вызывающих).
         let occupancy = self.occupancy_by_hex();
         let field = PassField::compute(sealed, here, occupant_lookup(&occupancy));
@@ -595,7 +596,10 @@ impl AiWorld for GameScene {
     fn force_shock(&mut self, body: usize) {
         let table = std::mem::take(&mut self.level.panic_table);
         // Заимствование по частям ([`Self::body_of_mut`]): у тела правится паника, бросок идёт из общего генератора сцены.
-        let Self { entities, rng, .. } = self;
+        let Self {
+            world: World { entities, rng, .. },
+            ..
+        } = self;
         if let Some(placement) = Self::body_of_mut(entities, body) {
             // Флаг `+36` ставится НА СЕЛЕКТОРЕ и живёт до первого чтения (открывающая ветка `sub_5834E0`). Немедленная оценка отвечает Shock по флагу, НЕ съедая его: флаг переживёт её и будет consumed ближайшей оценкой начала хода ([`Self::refresh_panic`]), шок алярмиста держится до его следующего хода.
             placement.panic.force_shock();
@@ -622,10 +626,9 @@ impl AiWorld for GameScene {
         let table = std::mem::take(&mut self.level.panic_table);
         // Заимствование по частям, как у `force_shock`: селектор правится у тела, бросок идёт из общего генератора, строка — из str_res в общую ленту.
         let Self {
-            entities,
-            rng,
             messages,
             level: LevelData { strings, .. },
+            world: World { entities, rng, .. },
             ..
         } = self;
         let placement = Self::body_of_mut(entities, body)?;

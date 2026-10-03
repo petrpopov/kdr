@@ -29,7 +29,7 @@ impl GameScene {
     /// Пока флаг быстрого доступа опущен, `sub_516A10` возвращает сам слот 3 — руки для каждого ИИ-тела и игрока, не нажимавшего `B`, поэтому старое чтение казалось верным.
     /// Активный НЕ-оружие отвечает `None`, `Self::fire_between` отказывает выстрел сразу, как ранний `return` оригинала на нуле — это замысел, не край: у `AttackCursorMgr` (`sub_571250`) третья ветка печатает `gf_not_for_attack` именно для этого состояния.
     /// Орудие машины — её строка `tech.txt` ([`crate::logic::people::TechInfo::as_weapon`]; там дизассемблер: движок читает их разными слотами vtable, ответ машины побеждает). Патроны у машины `None` не пробел: базовый слот урона берёт ТИП из патрона ([`crate::logic::damage::shot_slots`]), а строка `tech.txt` задаёт свой тип в самой ячейке урона (`41,shock`).
-    /// Все боевые пути идут здесь — машина стреляет везде или нигде (свойство, которое прогоны `r4`/`r5` ломали по разу на вызывающем). Ассоциированная функция по двум нужным ПОЛЯМ, а не метод `&self`: вызывающий держит оружие и достаёт `self.rng` — borrow checker делит заимствования полей, не `self` целиком.
+    /// Все боевые пути идут здесь — машина стреляет везде или нигде (свойство, которое прогоны `r4`/`r5` ломали по разу на вызывающем). Ассоциированная функция по двум нужным ПОЛЯМ, а не метод `&self`: вызывающий держит оружие и достаёт `self.world.rng` — borrow checker делит заимствования полей, не `self` целиком.
     #[must_use]
     pub(in crate::level::scene) fn body_weapon<'a>(
         placement: &'a PopulationPlacement,
@@ -128,7 +128,7 @@ impl GameScene {
         target: usize,
         kind: ai_node::HexComparatorKind,
     ) -> Option<Vec<usize>> {
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         let victim = self.try_body(target)?;
         let walking = matches!(
@@ -311,7 +311,7 @@ impl GameScene {
         if budget == 0 {
             return None;
         }
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         let occupancy = self.occupancy_by_hex();
         let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
@@ -322,13 +322,13 @@ impl GameScene {
         if candidates.is_empty() {
             return None;
         }
-        Some(candidates[self.rng.next_below(candidates.len() as u32) as usize])
+        Some(candidates[self.world.rng.next_below(candidates.len() as u32) as usize])
     }
 
     /// Клетки зоны торгового бота — `sub_5B47D0(this + 32, 10, this + 40)`. `sub_598390` раскрывает её ОДИН раз при чтении узла, и бот не покидает результат до конца уровня; [`crate::logic::ai_node::candidate_disc`] — эта функция (уже портирована для диска поста `fixed`: полуоткрытый скан, настоящий `sqrt`), так что здесь вызов, а не вторая реализация.
     #[must_use]
     pub(in crate::level::scene) fn bot_zone_cells(&self, zone: ai_bot::BotZone) -> Vec<usize> {
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             return Vec::new();
         };
         let Some((cx, cy)) = grid.coords(zone.home) else {
@@ -395,7 +395,7 @@ impl GameScene {
             Some(ai_table::Behaviour::RandomNpc(spread)) => *spread,
             _ => return,
         };
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             return;
         };
         let (width, height) = (grid.width, grid.height);
@@ -408,11 +408,15 @@ impl GameScene {
         let drawn = crate::logic::checkpoints::CirclePoints::new(base, spread).draw(
             width,
             height,
-            &mut self.rng,
+            &mut self.world.rng,
         );
         let point = drawn.and_then(|drawn| {
-            // Заимствуется заново, а не держится через розыгрыш: `self.rng` взят мутабельно выше.
-            let cell = self.grid.as_ref()?.index(drawn.cell.0, drawn.cell.1)?;
+            // Заимствуется заново, а не держится через розыгрыш: `self.world.rng` взят мутабельно выше.
+            let cell = self
+                .world
+                .grid
+                .as_ref()?
+                .index(drawn.cell.0, drawn.cell.1)?;
             Some(drawn.as_check_point(cell))
         });
         if let Some(placement) = self.try_body_mut(body) {
@@ -428,7 +432,7 @@ impl GameScene {
         range: i32,
     ) -> Option<usize> {
         let here = self.try_body(body)?.hex;
-        let (x, y) = self.grid.as_ref()?.coords(here)?;
+        let (x, y) = self.world.grid.as_ref()?.coords(here)?;
         let world = crate::logic::hex::hex_to_world(x, y, 0.0);
         #[expect(
             clippy::cast_precision_loss,
@@ -446,7 +450,7 @@ impl GameScene {
         dy: i32,
     ) -> Option<usize> {
         let here = self.try_body(body)?.hex;
-        let grid = self.grid.as_ref()?;
+        let grid = self.world.grid.as_ref()?;
         let (x, y) = grid.coords(here)?;
         let x = usize::try_from(i64::try_from(x).ok()? + i64::from(dx)).ok()?;
         let y = usize::try_from(i64::try_from(y).ok()? + i64::from(dy)).ok()?;
@@ -456,7 +460,7 @@ impl GameScene {
 
     /// Мировая точка, возвращённая в индекс клетки, с теми же отказами, что у движка.
     pub(in crate::level::scene) fn civilian_walkable(&self, wx: f32, wy: f32) -> Option<usize> {
-        let cell = self.sealed_grid.as_ref()?.world_to_hex(wx, wy)?;
+        let cell = self.world.sealed_grid.as_ref()?.world_to_hex(wx, wy)?;
         self.civilian_cell_is_free(cell).then_some(cell)
     }
 
@@ -490,7 +494,7 @@ impl GameScene {
     /// Мировая точка по ИНДЕКСУ гекса — для двух дистанционных тестов входов штурмового узла ([`ALERT_RADIUS`], [`NEAR_MISS_RADIUS`]). `z` = `0.0`: оба теста движка квадрируют три разности, но каждая клетка здесь — пол того же уровня, что тело, а высоты клетки у порта нет. Это упрощение, а не чтение.
     #[must_use]
     pub(in crate::level::scene) fn hex_world_point(&self, hex: usize) -> Option<[f32; 3]> {
-        let (x, y) = self.grid.as_ref()?.coords(hex)?;
+        let (x, y) = self.world.grid.as_ref()?.coords(hex)?;
         Some(crate::logic::hex::hex_to_world(x, y, 0.0))
     }
 
@@ -527,14 +531,14 @@ impl GameScene {
         body: usize,
         target: usize,
     ) -> Option<Vec<usize>> {
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         if mover.hex == target {
             return None;
         }
         let occupancy = self.occupancy_by_hex();
         let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let path = field.path_to(sealed, target)?;
         if path.is_empty() {
             return None;
@@ -545,7 +549,7 @@ impl GameScene {
     /// Лимит хода В ГЕКСАХ произвольного тела — [`Self::overlay_anchor_budget_hexes`] для тела по индексу, а не по якорю оверлея. Вне боя собственное короткое замыкание оригинала делает доступными все достижимые гексы (`sub_530530`), потому проверка боя первая.
     #[must_use]
     pub(in crate::level::scene) fn body_budget_hexes(&self, body: usize) -> u32 {
-        if !self.combat_mode.current {
+        if !self.world.combat.current {
             return u32::MAX;
         }
         let Some(placement) = self.try_body(body) else {
@@ -580,7 +584,7 @@ impl GameScene {
         other: usize,
         toward: bool,
     ) -> Option<(usize, Vec<usize>)> {
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         let anchor = Vec3::from_array(self.try_body(other)?.position);
         let occupancy = self.occupancy_by_hex();

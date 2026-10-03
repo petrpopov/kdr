@@ -49,7 +49,7 @@ impl GameScene {
         placement: &PopulationPlacement,
         mask: i32,
     ) -> Option<usize> {
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let mut best: Option<(f32, usize)> = None;
         for (_entry, ground) in self.objects.drops.iter() {
             if !ground.item.matches_class(mask) {
@@ -79,7 +79,7 @@ impl GameScene {
     /// Честная достижимость клетки — PassField от тела, как у `sub_5B54F0` (`+12 != -1` = «клетка в волне, которую тело только что залило»). Зовётся из `sense` только для тел с целью и живым бюджетом: один флуд на тело-кадр, не на весь мир.
     #[must_use]
     pub(super) fn ai_hex_reachable(&self, body: usize, hex: usize) -> bool {
-        let Some(sealed) = self.sealed_grid.as_ref() else {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return false;
         };
         let Some(mover) = self.try_body(body) else {
@@ -425,7 +425,7 @@ impl GameScene {
         }
     }
 
-    /// Рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000` между записью chase-полей и маршрутом. Тело обеих одинаково: диск `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не тела), редукция до достижимых `sub_5B54F0(…, 1)` полем прохода ТЕЛА (залитым перед этим `sub_55C270(graph, 0, 0, 0)`) и равновероятный случайный элемент `sub_5B54A0` → `sub_510C20(счёт)` — глобальный генератор целых, у порта [`Self::rng`]. Радиусы — [`ai_node::PURSUIT_SCATTER_SHOT_AT`] (3) и [`ai_node::PURSUIT_SCATTER_REPORTED`] (1).
+    /// Рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000` между записью chase-полей и маршрутом. Тело обеих одинаково: диск `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не тела), редукция до достижимых `sub_5B54F0(…, 1)` полем прохода ТЕЛА (залитым перед этим `sub_55C270(graph, 0, 0, 0)`) и равновероятный случайный элемент `sub_5B54A0` → `sub_510C20(счёт)` — глобальный генератор целых, у порта [`World::rng`]. Радиусы — [`ai_node::PURSUIT_SCATTER_SHOT_AT`] (3) и [`ai_node::PURSUIT_SCATTER_REPORTED`] (1).
     /// ОТСТУПЛЕНИЕ: пустой набор — у движка `sub_5B54A0` отвечает `{0, 0}` и погоня сдаётся на первом же кадре; порт отвечает САМОЙ клеткой триггера (прежним «радиусом ноль»). Деградации нет и при отсутствии сетки/тела: шов тогда тоже возвращает клетку как есть.
     #[must_use]
     pub(super) fn ai_scatter_pursuit_cell(
@@ -434,7 +434,7 @@ impl GameScene {
         cell: usize,
         radius: i32,
     ) -> usize {
-        let Some(sealed) = self.sealed_grid.as_ref() else {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return cell;
         };
         let Some(mover) = self.try_body(body) else {
@@ -471,7 +471,7 @@ impl GameScene {
         if candidates.is_empty() {
             return cell;
         }
-        let draw = self.rng.next_below(candidates.len() as u32) as usize;
+        let draw = self.world.rng.next_below(candidates.len() as u32) as usize;
         candidates[draw]
     }
 
@@ -529,7 +529,7 @@ impl GameScene {
     /// Центр `sub_5A5730`/`sub_59FD00` — клетка обстрела. Резерв очков хода с лестницей {0→2→1} ([`ai_node::walk_candidate_radius`], он же `ai_walk_radius`), диск вокруг СЕБЯ этим радиусом (`sub_5B47D0`), достижимые (`sub_5B54F0`), лучший AssaultHex-компаратором (`sub_5B48A0` + `sub_5B30D0`). Возвращает ПОБЕДИТЕЛЯ, даже если это своя клетка («победитель == своя → 0» решает вызывающий); `None` — резерв исчерпан или диск пуст.
     #[must_use]
     pub(super) fn ai_firing_cell(&self, body: usize, target: usize) -> Option<usize> {
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let mover = self.try_body(body)?;
         let victim = self.try_body(target)?;
         let (centre_x, centre_y) = sealed.coords(mover.hex)?;

@@ -263,7 +263,7 @@ impl GameScene {
                 .ok_or(crate::logic::saves::CaptureError::NoCampaign)?;
 
         // ≙ секция `logic_objects_mgr` (`sub_57A810` пишет, `sub_524280` ставит): открытые DynObject-наборы — байтом фазы. Байт = «открыто»: флаг состояния (`Door::open`) ИЛИ фаза за половиной (у `sub_522C10` оригинала читается фаза; флаг добавлен, потому что форс-открытие взрывом у порта фазу не анимирует — иначе снесённую взрывом дверь лоад запер бы обратно). Закрытые не пишутся: свежая сборка строит все двери запертыми.
-        let clock = self.clock_seconds;
+        let clock = self.world.clock_seconds;
         let door_phases: Vec<(String, u8)> = self
             .objects
             .doors
@@ -282,6 +282,7 @@ impl GameScene {
 
         // Кусок `logic_entities`: все живые записи реестра, номер слота — адрес.
         let entities: Vec<SaveBody> = self
+            .world
             .entities
             .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
             .map(|(number, entry)| {
@@ -298,7 +299,7 @@ impl GameScene {
                 }
             })
             .collect();
-        let (integer_state, real_state) = self.rng.states();
+        let (integer_state, real_state) = self.world.rng.states();
         Ok(SaveData {
             header: SaveHeader {
                 magic: SAVE_MAGIC,
@@ -332,7 +333,7 @@ impl GameScene {
                 items: state.items.clone(),
             }),
             turn_current: Some(self.turn.ring.current()),
-            squad: Some(self.squad.saved()),
+            squad: Some(self.world.squad.saved()),
             rng: Some(SaveRng {
                 integer_state,
                 real_state,
@@ -358,17 +359,17 @@ impl GameScene {
             self.navigation.dirty = levels.navigation_dirty;
         }
         if let Some(rng) = &save.rng {
-            self.rng = Lehmer::with_states(rng.integer_state, rng.real_state);
+            self.world.rng = Lehmer::with_states(rng.integer_state, rng.real_state);
         }
         if let Some(squad) = &save.squad {
-            self.squad.apply_saved(squad);
+            self.world.squad.apply_saved(squad);
         }
         if let Some(saved) = &save.entities {
             // Сначала дырки: слоты, которых в сейве нет, а свежая расстановка заполнила.
             let saved_slots: BTreeSet<usize> = saved.iter().map(|body| body.number).collect();
             for slot in 0..registry::SLOTS {
                 if !saved_slots.contains(&slot) {
-                    self.entities.erase_if_occupied(slot);
+                    self.world.entities.erase_if_occupied(slot);
                 }
             }
             // Затем записи — по возрастанию номера, как пишет оригинал.
@@ -376,7 +377,7 @@ impl GameScene {
                 let word = registry::EntityWord::from_raw(body.word);
                 let crew = (body.crew_count > 0)
                     .then(|| crate::logic::carrier::CrewStrategy::restore(body.crew_count));
-                if let Some(live) = self.entities.payload_mut(body.number) {
+                if let Some(live) = self.world.entities.payload_mut(body.number) {
                     // Живая запись: логика — из сейва, рендер/шина — свежие.
                     live.placement = body.placement.clone();
                     live.carrier = body.carrier;
@@ -386,7 +387,7 @@ impl GameScene {
                     live.death_strategy = body.death_strategy;
                     // Слово вида: его живой писатель один (`set_team`), младший байт — он же
                     // сторона; остальное у живой записи не меняется.
-                    self.entities.set_team(body.number, word.team());
+                    self.world.entities.set_team(body.number, word.team());
                 } else {
                     // Свежая расстановка о нём не знает — логика без фигуры.
                     let mut bus = observers::ObserverBus::new();
@@ -408,7 +409,9 @@ impl GameScene {
                         crew,
                         player_aboard: body.player_aboard,
                     };
-                    self.entities.restore_slot(body.number, word, restored);
+                    self.world
+                        .entities
+                        .restore_slot(body.number, word, restored);
                 }
             }
         }
@@ -446,11 +449,11 @@ impl GameScene {
         // ≙ `sub_57A810`/`sub_524280`: сохранённые фазы дверей ставятся на СВЕЖУЮ сборку — она построила все двери запертыми, лоад открывает записанные. `Doors::set_open` — тот же `SetOpen sub_4367F0`, каким ставит фазу оригинал: флаг + фаза + ПЕРЕЗАПИСЬ РЁБЕР (проём становится проходимым). Часы новой сцены не двигались: окно движения двери после лоада живёт хвостом и тут же гаснет.
         if let Some(phases) = &save.door_phases {
             let Self {
-                sealed_grid,
                 objects: WorldObjects { doors, .. },
+                world: World { sealed_grid, .. },
                 ..
             } = self;
-            let now = self.clock_seconds;
+            let now = self.world.clock_seconds;
             if let Some(sealed) = sealed_grid.as_mut() {
                 let grid = sealed.door_edges_mut();
                 for (name, open) in phases {

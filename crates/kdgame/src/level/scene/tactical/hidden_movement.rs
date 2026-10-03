@@ -20,6 +20,7 @@ impl GameScene {
             return hidden_movement::Candidate::Body(Category::Other(-1));
         };
         let word_team = self
+            .world
             .entities
             .entry(body)
             .map_or(0u8, |entry| entry.word().team());

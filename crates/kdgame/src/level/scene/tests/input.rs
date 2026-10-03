@@ -31,7 +31,7 @@ fn whole_ui_scale_rounds_the_os_factor_to_a_whole_number() {
 fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     let mut scene = real_h_house();
     scene.input.frame_size = (800, 600);
-    let selected = scene.selected.expect("вход на карту выделяет бойца");
+    let selected = scene.world.selected.expect("вход на карту выделяет бойца");
     // Не сам выделенный: наведение на СЕБЯ оригинал отдаёт `NullCursorMgr` (`0x5733AE`: одинаковые `sub_59C750` → менеджер не меняется), имени там нет.
     let view_projection = scene.rig.camera.view_projection_matrix(800.0 / 600.0);
     let target = scene
@@ -245,7 +245,7 @@ fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_o
         .expect("h_house has a squad anchor");
     assert!(scene.debug_select_by_hex(anchor));
 
-    let grid = scene.grid.as_ref().expect("h_house builds a grid");
+    let grid = scene.world.grid.as_ref().expect("h_house builds a grid");
     let sealed_hex = (0..grid.hexes.len())
         .find(|&hex| {
             grid.hexes[hex]
@@ -463,7 +463,7 @@ fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back
     }
 
     scene.set_path_preview(true);
-    let grid = scene.grid.clone().expect("h_house ships a grid");
+    let grid = scene.world.grid.clone().expect("h_house ships a grid");
     for ((x, y), expected_hex) in H_HOUSE_HEX_POINTS {
         move_mouse(&mut scene, &mut ctx, x, y);
         let path = scene.grid_overlay_layers().path;
@@ -519,7 +519,7 @@ fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
         !path.is_empty(),
         "the order lights the route (sub_5478C0(0, path) @ 0x5C01F8)"
     );
-    let grid = scene.grid.clone().expect("h_house ships a grid");
+    let grid = scene.world.grid.clone().expect("h_house ships a grid");
     let last = path.last().copied().expect("checked non-empty");
     assert_eq!(
         grid.world_to_hex(last[0], last[1]),

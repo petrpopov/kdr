@@ -21,7 +21,7 @@ impl GameScene {
         &self,
     ) -> Option<crate::logic::slot_view::SlotLayout> {
         let table = self.inventory.slot_table.as_ref()?;
-        let placement = self.try_body(self.selected?)?;
+        let placement = self.try_body(self.world.selected?)?;
         let ground = self.ground_under(placement);
         // С памятью ячеек: иначе каждый кадр раскладывал бы заново first-fit'ом.
         Some(crate::logic::slot_view::SlotLayout::build_with_memory(
@@ -94,7 +94,12 @@ impl GameScene {
     /// Центр гекса бойца для полки пола: у оригинала читается из геометрической таблицы карты (`sub_546900` → гекс владельца → `sub_546BE0` берёт центр из таблицы, stride 56, поля +0/+4). Порт берёт ТАБЛИЧНЫЙ центр из своей копии `.grid` (`Hex::center`); без сетки (уровень без `.grid`, который оригинал вовсе не грузит) — формулу `hex_to_world`, корпусно совпадающую с табличными центрами. `standing` вне карты даёт формульный центр без паники на отрицательных координатах.
     pub(in crate::level::scene) fn standing_hex_center(&self, standing: (i32, i32)) -> [f32; 3] {
         if let (Ok(x), Ok(y)) = (usize::try_from(standing.0), usize::try_from(standing.1)) {
-            if let Some(hex) = self.sealed_grid.as_ref().and_then(|grid| grid.hex(x, y)) {
+            if let Some(hex) = self
+                .world
+                .sealed_grid
+                .as_ref()
+                .and_then(|grid| grid.hex(x, y))
+            {
                 return hex.center;
             }
         }
@@ -190,7 +195,7 @@ impl GameScene {
     ) -> Option<crate::logic::slot_view::SlotLayout> {
         let table = self.trade.slot_table.as_ref()?;
         self.trade_partner()?;
-        let placement = self.try_body(self.selected?)?;
+        let placement = self.try_body(self.world.selected?)?;
         let ground = self.ground_under(placement);
         let empty_inventory: crate::logic::death::Inventory<carried::Carried> =
             crate::logic::death::Inventory::new();

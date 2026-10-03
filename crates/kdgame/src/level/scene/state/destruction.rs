@@ -6,7 +6,7 @@ pub(in crate::level::scene) struct Destruction {
     /// Рисуются как дроп с трупа ([`GameScene::scattered_item_frame`]); полёт — [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230` (слои `ModelDestructEffect`), двигает [`GameScene::advance_destruction`].
     pub(in crate::level::scene) debris: Vec<Debris>,
     /// ОСКОЛКИ стекла — треугольники меша разрушенного объекта ([ДИЗ] ctor `sub_4D0430` + тик `sub_4D1570`, слой `GlassDestruct` системы `wood_destruct`).
-    /// Геометрия — отдельный дроу в [`GameScene::prepared`] (`shard:{obj}:{i}`), матрица пушится каждый кадр ([`GameScene::shard_pushes`] → [`crate::level::gpu::GpuLevel::set_draw_model_override`]); тик — [`GameScene::advance_destruction`].
+    /// Геометрия — отдельный дроу в [`World::prepared`] (`shard:{obj}:{i}`), матрица пушится каждый кадр ([`GameScene::shard_pushes`] → [`crate::level::gpu::GpuLevel::set_draw_model_override`]); тик — [`GameScene::advance_destruction`].
     pub(in crate::level::scene) shards: Vec<Shard>,
     /// Ленивые трейсы мешей destructible-размещений: `индекс размещения → WorldTrace` мировых треугольников его дроу.
     /// Строится по первому запросу пули ([`GameScene::destructible_mesh_hit`]) из [`crate::level::gpu::draw_raw_triangles`]; геометрия статична, кэш не инвалидируется.

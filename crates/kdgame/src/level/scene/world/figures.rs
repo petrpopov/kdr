@@ -24,8 +24,8 @@ impl GameScene {
     /// не про тела: тело адресуется НОМЕРОМ СУЩНОСТИ (слот освобождается на месте, `[ДИЗ 0x51F5C2:
     /// mov dword [eax+edx*4], 0]`), список РИСУЕМЫХ плотный и сдвигается — [`Body::drawn`]
     /// пересчитывается ВСЕМ (иначе телу за снятым уйдёт чужой трансформ). ⛔ Зовётся ДО сноса
-    /// записей: рисуемый индекс лежит в записи. Сброс [`Self::gpu`] пересобирает уровень из
-    /// [`Self::prepared`] ([`GpuScene::render`]) — здесь, чтобы пять тел за кадр стоили одной
+    /// записей: рисуемый индекс лежит в записи. Сброс [`World::gpu`] пересобирает уровень из
+    /// [`World::prepared`] ([`GpuScene::render`]) — здесь, чтобы пять тел за кадр стоили одной
     /// пересборки.
     pub(in crate::level::scene) fn undraw_bodies(&mut self, bodies: &[usize]) {
         let mut drawn: Vec<usize> = bodies
@@ -37,16 +37,16 @@ impl GameScene {
         }
         drawn.sort_unstable();
         drawn.dedup();
-        let mut characters: Vec<PlacedCharacterInstance> = self.prepared.characters.to_vec();
+        let mut characters: Vec<PlacedCharacterInstance> = self.world.prepared.characters.to_vec();
         for &instance in drawn.iter().rev() {
             if instance < characters.len() {
                 characters.remove(instance);
             }
         }
-        self.prepared.characters = std::sync::Arc::from(characters);
+        self.world.prepared.characters = std::sync::Arc::from(characters);
         let numbers: Vec<usize> = self.body_numbers().collect();
         for number in numbers {
-            let Some(body) = self.entities.payload_mut(number) else {
+            let Some(body) = self.world.entities.payload_mut(number) else {
                 continue;
             };
             let Some(instance) = body.drawn else { continue };
@@ -70,7 +70,7 @@ impl GameScene {
             let below = drawn.iter().filter(|&&gone| gone < instance).count();
             display.drawn = Some(instance - below);
         }
-        self.gpu = None;
+        self.world.gpu = None;
     }
 
     /// ≙ цепочка `sub_51FAD0` → `HumanMarker` (notify 7) → `sub_5836C0` → `sub_5ACF50` → слот 6 маркера `sub_581620` → **`sub_548450(graph, 0)`** `[ДИЗ 0x581630]`: посадка в носитель СКРЫВАЕТ фигуру бойца с карты. У порта фигура — инстанс в плотном списке `PreparedLevel::characters`, скрытие — удаление инстанса с ЗАПОМИНАНИЕМ слота: [`Self::unpark_figure`] вернёт его при высадке так же, как возвращает видимость финал `sub_582180` (`[ДИЗ 0x582391]`) и выброс экипажа при гибели носителя (`sub_5824F0`, `[ДИЗ 0x582666]`).
@@ -79,16 +79,16 @@ impl GameScene {
             return;
         };
         let mut characters: Vec<crate::level::gpu::PlacedCharacterInstance> =
-            self.prepared.characters.to_vec();
+            self.world.prepared.characters.to_vec();
         if drawn >= characters.len() {
             return;
         }
         let instance = characters.remove(drawn);
-        self.prepared.characters = std::sync::Arc::from(characters);
+        self.world.prepared.characters = std::sync::Arc::from(characters);
         // Сдвиг индексов тот же, что у [`Self::undraw_bodies`]: у всех позже удалённого слота `drawn` (и трупов) минус один; самому телу — None плюс запись паркинга.
         let numbers: Vec<usize> = self.body_numbers().collect();
         for number in numbers {
-            let Some(body) = self.entities.payload_mut(number) else {
+            let Some(body) = self.world.entities.payload_mut(number) else {
                 continue;
             };
             let Some(slot) = body.drawn else { continue };
@@ -106,12 +106,13 @@ impl GameScene {
                 display.drawn = Some(slot - 1);
             }
         }
-        self.gpu = None;
+        self.world.gpu = None;
     }
 
     /// Обратная сторона [`Self::park_figure`]: высадка возвращает фигуру в тот же слот плотного списка, сдвигая индексы позже стоящих на один вверх.
     pub(in crate::level::scene) fn unpark_figure(&mut self, index: usize) {
         let Some((slot, instance)) = self
+            .world
             .entities
             .payload_mut(index)
             .and_then(|body| body.drawn_parked.take())
@@ -119,13 +120,13 @@ impl GameScene {
             return;
         };
         let mut characters: Vec<crate::level::gpu::PlacedCharacterInstance> =
-            self.prepared.characters.to_vec();
+            self.world.prepared.characters.to_vec();
         let slot = slot.min(characters.len());
         characters.insert(slot, instance);
-        self.prepared.characters = std::sync::Arc::from(characters);
+        self.world.prepared.characters = std::sync::Arc::from(characters);
         let numbers: Vec<usize> = self.body_numbers().collect();
         for number in numbers {
-            let Some(body) = self.entities.payload_mut(number) else {
+            let Some(body) = self.world.entities.payload_mut(number) else {
                 continue;
             };
             let Some(current) = body.drawn else { continue };
@@ -142,9 +143,9 @@ impl GameScene {
                 display.drawn = Some(current + 1);
             }
         }
-        if let Some(body) = self.entities.payload_mut(index) {
+        if let Some(body) = self.world.entities.payload_mut(index) {
             body.drawn = Some(slot);
         }
-        self.gpu = None;
+        self.world.gpu = None;
     }
 }

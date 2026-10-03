@@ -255,7 +255,11 @@ fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() 
     );
     // Стартуем с УЛИЧНОЙ клетки у сейфа: первая соседняя клетка его гексов, из которой волной достижима карта (комната сейфа связана с коридором).
     let near_cell = {
-        let sealed = scene.sealed_grid.as_ref().expect("china_town has a grid");
+        let sealed = scene
+            .world
+            .sealed_grid
+            .as_ref()
+            .expect("china_town has a grid");
         let mut best: Option<(usize, usize)> = None;
         for &(x, y) in &safe_cells {
             for direction in 0..6 {
@@ -296,6 +300,7 @@ fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() 
     assert_eq!(actor, hacker);
     assert_eq!(name, "safe_06");
     let goal_coords = scene
+        .world
         .sealed_grid
         .as_ref()
         .and_then(|sealed| sealed.coords(goal));
@@ -544,7 +549,7 @@ fn a_dead_drone_gets_no_home_and_no_figure() {
     let index = scene
         .body_numbers()
         .find(|&number| {
-            scene.entities.payload(number).is_some_and(|body| {
+            scene.world.entities.payload(number).is_some_and(|body| {
                 body.death_strategy == crate::logic::death::DeathStrategy::Vehicle
             })
         })
@@ -553,7 +558,7 @@ fn a_dead_drone_gets_no_home_and_no_figure() {
     let position = scene.body(index).position;
     // Взрыв смерти техники (`tech.txt` `death_damage`/`death_radius`) не должен задеть соседей: остальных отводим за сцену, как у прочих смертей.
     clear_the_stage(&mut scene, &[index]);
-    let figures_before = scene.prepared.characters.len();
+    let figures_before = scene.world.prepared.characters.len();
 
     scene.debug_kill_body(index, None);
 
@@ -566,7 +571,7 @@ fn a_dead_drone_gets_no_home_and_no_figure() {
     );
     // (в) и ФИГУРЫ нет: слот показа освобождён, инстанс вынут из плотного списка, ни один пуш пересборки на место дрона ничего не ставит.
     assert_eq!(
-        scene.prepared.characters.len(),
+        scene.world.prepared.characters.len(),
         figures_before - 1,
         "инстанс дрона вынут из плотного списка рисуемых тел"
     );
@@ -810,7 +815,7 @@ fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
     let (walker, start_hex) = scene
         .bodies()
         .filter(|&(index, _)| {
-            scene.entities.payload(index).is_some_and(|body| {
+            scene.world.entities.payload(index).is_some_and(|body| {
                 body.death_strategy != crate::logic::death::DeathStrategy::Vehicle
             })
         })

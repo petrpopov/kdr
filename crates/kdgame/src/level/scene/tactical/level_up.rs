@@ -30,7 +30,7 @@ impl GameScene {
     /// ≙ `sub_58A310` под проверкой `sub_58B1B0`: «плюс» — только при остатке > 0 и разрешении пределов; сам mutator оригинала проверок не несёт, они в обработчике событий, поэтому и здесь стоят в обработчике клика. Событие `9` порт не рассылает (подписчиков нет, `crate::logic::experience`) — след оставляет трассе.
     pub(in crate::level::scene) fn leveluper_plus(&mut self, index: usize) {
         use crate::logic::levelup;
-        let Some(number) = self.selected else {
+        let Some(number) = self.world.selected else {
             return;
         };
         let Some(placement) = self.try_body(number) else {
@@ -61,8 +61,8 @@ impl GameScene {
             self.inventory.leveluper_temps[index] -= 1;
             self.note_trace(
                 "levelup_minus",
-                self.selected,
-                self.selected,
+                self.world.selected,
+                self.world.selected,
                 format!("trait={index} temps={:?}", self.inventory.leveluper_temps),
             );
         }
@@ -80,7 +80,7 @@ impl GameScene {
         if spent == 0 {
             return;
         }
-        let Some(number) = self.selected else {
+        let Some(number) = self.world.selected else {
             return;
         };
         let Some(placement) = self.try_body_mut(number) else {

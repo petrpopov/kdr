@@ -68,7 +68,18 @@ def parse_ctor(lines):
     return start, end, [tuple(e) for e in entries]
 
 
+STRING = re.compile(r'("(?:[^"\\\n]|\\.)*")')
+
+
 def rewrite_text(text, mapping, var, group):
+    """Переписывает всё, кроме строковых литералов (ключи конфига вроде "game.anispeed" не трогаем)."""
+    parts = STRING.split(text)
+    for i in range(0, len(parts), 2):
+        parts[i] = rewrite_code(parts[i], mapping, var, group)
+    return "".join(parts)
+
+
+def rewrite_code(text, mapping, var, group):
     fields = sorted(mapping, key=len, reverse=True)
     alt = "|".join(fields)
     recv = "|".join(RECEIVERS)
@@ -317,7 +328,7 @@ def do_fix(args):
             continue
         m = d["message"]
         code = (m.get("code") or {}).get("code")
-        if code not in ("E0609", "E0610"):
+        if code not in ("E0609", "E0610", "E0615"):
             continue
         for sp in m["spans"]:
             if not sp["is_primary"]:
@@ -328,8 +339,8 @@ def do_fix(args):
                 continue
             seen.add(key)
             msg = m["message"]
-            mm = re.match(r"no field `(\w+)` on type `(.*)`", msg)
-            if code == "E0609" and mm and mm.group(1) in mapping and "GameScene" in mm.group(2):
+            mm = re.match(r"(?:no field|attempted to take value of method) `(\w+)` on type `(.*)`", msg)
+            if code in ("E0609", "E0615") and mm and mm.group(1) in mapping and "GameScene" in mm.group(2):
                 edits.setdefault(path, []).append((sp["byte_start"], sp["byte_end"], "%s.%s" % (args.var, mapping[mm.group(1)])))
             elif code == "E0609" and mm and mm.group(1) == args.var and "GameScene" not in mm.group(2):
                 edits.setdefault(path, []).append((sp["byte_start"], sp["byte_end"], "REVERT"))

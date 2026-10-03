@@ -9,7 +9,7 @@ impl GameScene {
             return false;
         }
         // Гейт 1 стоит у селектора курсора; здесь повторён, потому что метод зовут и не через курсор (тестовый шов ниже).
-        let Some(actor) = self.selected else {
+        let Some(actor) = self.world.selected else {
             return false;
         };
         if actor == target {
@@ -32,7 +32,7 @@ impl GameScene {
             self.post_str_res("gf_out_of_rng");
             return true;
         };
-        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+        let route = self.world.sealed_grid.as_ref().and_then(|sealed| {
             let occupancy = self.occupancy_by_hex();
             let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
             field.path_to(sealed, goal_hex)
@@ -76,7 +76,7 @@ impl GameScene {
         target: usize,
         target_hex: usize,
     ) -> Option<usize> {
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let occupancy = self.occupancy_by_hex();
         let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
         if field.path_to(sealed, target_hex).is_some() {
@@ -92,7 +92,7 @@ impl GameScene {
         let Some(actor_hex) = self.try_body(actor).map(|body| body.hex) else {
             return false;
         };
-        let Some(sealed) = self.sealed_grid.as_ref() else {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return false;
         };
         let occupancy = self.occupancy_by_hex();
@@ -158,13 +158,13 @@ impl GameScene {
         if chatter_allowed {
             self.play_random_phrase(&target_name);
         }
-        // Разговор поставил акты — зазор до окна реплики заперт. У оригинала здесь модальность вложенного цикла `SayAct`; порт держит защёлку [`Self::talk_hold`], которую [`Self::pump_campaign`] снимет на опустевшей очереди.
+        // Разговор поставил акты — зазор до окна реплики заперт. У оригинала здесь модальность вложенного цикла `SayAct`; порт держит защёлку [`World::talk_hold`], которую [`Self::pump_campaign`] снимет на опустевшей очереди.
         if crate::logic::pol::runtime::peek(
             crate::logic::pol::runtime::PolRuntime::script_holds_the_game,
         )
         .unwrap_or(false)
         {
-            self.talk_hold = true;
+            self.world.talk_hold = true;
         }
         // Дальше — только ветка торговца (`sub_572110`); у обычного NPC тело визитора кончилось.
         if self.body_stock(pending.target).is_none() {

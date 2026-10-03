@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Гекс, от которого строятся слои `front`/`path` [`Self::grid_overlay_layers`]: гекс [`Self::selected`], когда что-то выбрано («оверлей от выделенного»), иначе [`Self::squad_anchor_hex`] — сессия без выбора сохраняет прежний предпросмотр.
+    /// Гекс, от которого строятся слои `front`/`path` [`Self::grid_overlay_layers`]: гекс [`World::selected`], когда что-то выбрано («оверлей от выделенного»), иначе [`Self::squad_anchor_hex`] — сессия без выбора сохраняет прежний предпросмотр.
     #[must_use]
     pub(in crate::level::scene) fn overlay_anchor_hex(&self) -> Option<usize> {
         self.selected_hex().or_else(|| self.squad_anchor_hex())
@@ -47,7 +47,7 @@ impl GameScene {
     /// Раньше снимок движения спрашивался первым, и вне боя тело со снимком получало `u32::MAX`, а машина/торговец без него — 6-гексовый отладочный фолбэк: два правила там, где у оригинала одно. [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] — фолбэк «настоящее число недоступно», достижим только в бою.
     #[must_use]
     pub(in crate::level::scene) fn overlay_anchor_budget_hexes(&self) -> u32 {
-        if !self.combat_mode.current {
+        if !self.world.combat.current {
             return u32::MAX;
         }
         let Some(movement) = self.overlay_anchor_movement() else {
@@ -60,10 +60,11 @@ impl GameScene {
         )
     }
 
-    /// Гекс [`Self::selected`] или `None`, когда ничего не выбрано (или номер тела освободился — `disappear` его освобождает, поэтому это остаётся поиском, а не предположением).
+    /// Гекс [`World::selected`] или `None`, когда ничего не выбрано (или номер тела освободился — `disappear` его освобождает, поэтому это остаётся поиском, а не предположением).
     #[must_use]
     pub(in crate::level::scene) fn selected_hex(&self) -> Option<usize> {
-        self.selected
+        self.world
+            .selected
             .and_then(|index| self.try_body(index))
             .map(|placement| placement.hex)
     }
@@ -118,7 +119,7 @@ impl GameScene {
     /// `sub_527060`, ветка `sub_5C27D0`, снятие точки за шаг) — только Hex-Rays.
     #[must_use]
     pub fn grid_overlay_layers(&mut self) -> GridOverlayLayers {
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             return GridOverlayLayers::default();
         };
         // ⛔ `path` и `front` — функции курсора и выбора ИГРОКА, а во время хода компьютера текущая форма не игровая, а `HMForm`: `HMForm::on_enter` (`sub_5502B0`) открывает экран `8` тем же открывателем, что отбирает ввод камеры (`sub_522510(0)`), и механизм этих слоёв выключается у источника.
@@ -140,6 +141,7 @@ impl GameScene {
         // У ВЫДЕЛЕННОГО СИДЯЩЕГО нет диапазона ходьбы — его «фронт» это круг клеток высадки вокруг НОСИТЕЛЯ ([`crate::logic::carrier::drop_cells`], тот же список, что выбирает клетку клика [`Self::alight_at_cursor`]): «вокруг машины с выделенным персонажем должен быть круг активных точек, куда он может высадиться» (просьба владельца).
         // Волна от собственной клетки сидящего не строится вовсе: его клетка — точка посадки, давно не его. Поведение оригинала для этого случая не разведано — ОТСТУПЛЕНИЕ.
         if let Some(selected) = self
+            .world
             .selected
             .filter(|&index| self.carrier_of(index).is_some())
         {
@@ -160,7 +162,7 @@ impl GameScene {
                     .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
                     .collect();
             // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёную зону) оригинал рисует ТОЛЬКО в бою — `v3 = sub_5C3800(); if (v3 == 0 && слой включён) рисовать`. Это СЛОТ на отрисовке, не на содержимом, поэтому круг высадки гейтится тем же условием: вне боя слой погашен ЦЕЛИКОМ, какого бы содержимого ни нёс.
-            let front = if self.overlay.marks_wave_front && self.combat_mode.current {
+            let front = if self.overlay.marks_wave_front && self.world.combat.current {
                 landing
             } else {
                 Vec::new()
@@ -176,7 +178,7 @@ impl GameScene {
                 land: Vec::new(),
             };
         }
-        let Some(sealed) = self.sealed_grid.as_ref() else {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return GridOverlayLayers::default();
         };
         let Some(anchor_hex) = self.overlay_anchor_hex() else {
@@ -279,7 +281,7 @@ impl GameScene {
             } else {
                 Vec::new()
             },
-            front: if self.overlay.marks_wave_front && self.combat_mode.current {
+            front: if self.overlay.marks_wave_front && self.world.combat.current {
                 anchored.front.clone()
             } else {
                 Vec::new()
@@ -305,7 +307,7 @@ impl GameScene {
             hexes,
             movement.mp_per_hex,
             current_mp,
-            self.combat_mode.current,
+            self.world.combat.current,
             movement.overloaded,
         ))
     }

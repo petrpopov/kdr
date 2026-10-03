@@ -172,6 +172,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
     scene.body_mut(vehicle).hex = hex;
     scene.body_mut(vehicle).is_tech = true;
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     assert!(scene.party_is_not_empty());
@@ -179,6 +180,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
 
     // Распускаем отряд ЛЮДЕЙ — тем же переходом `4 -> 8`, что делает `sub_589E10`.
     let people: Vec<usize> = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -188,10 +190,16 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
         .map(|(number, _)| number)
         .collect();
     for number in people {
-        scene.entities.set_team(number, registry::TEAM_CIVILIAN);
+        scene
+            .world
+            .entities
+            .set_team(number, registry::TEAM_CIVILIAN);
     }
     // Маска вида прохода ① — `0x700`, не `0x100`: техника отряда сама по себе «отряд не пуст», поэтому машину тоже отпускаем.
-    scene.entities.set_team(vehicle, registry::TEAM_CIVILIAN);
+    scene
+        .world
+        .entities
+        .set_team(vehicle, registry::TEAM_CIVILIAN);
     assert!(!scene.party_is_not_empty());
     assert_eq!(
         scene.party_exit(),
@@ -215,6 +223,7 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
     // Второй боец — враг, принятый в отряд (`sub_5287F0(e, 4)`) и посаженный в машину, ОСТАВШУЮСЯ вражеской.
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     let recruit = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -225,11 +234,13 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
         .next()
         .expect("на h_house стоят враги");
     scene
+        .world
         .entities
         .set_team(recruit, registry::TEAM_PLAYER_SQUAD);
     scene.seat_passenger(recruit, Some(vehicle));
     assert_eq!(
         scene
+            .world
             .entities
             .entry(vehicle)
             .expect("машина в реестре")
@@ -248,6 +259,7 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
 
     // Машина стала нашей — выход снова открыт: тот же проход, другая сторона.
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     scene.body_mut(vehicle).is_tech = false;
@@ -272,10 +284,12 @@ fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower(
     // Носитель НАШ (проход ② доволен) и НЕ «техника» (проход ④ его не берёт), стоит далеко от стыка; пассажир — второй боец, числящийся на клетке без маски перехода.
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     scene.body_mut(vehicle).is_tech = false;
     let recruit = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -287,6 +301,7 @@ fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower(
         .expect("на h_house стоят враги");
     assert_ne!(scene.body(recruit).hex, hex, "враг стоит не на стыке");
     scene
+        .world
         .entities
         .set_team(recruit, registry::TEAM_PLAYER_SQUAD);
     scene.seat_passenger(recruit, Some(vehicle));
@@ -399,7 +414,7 @@ fn the_arrival_kills_non_people_of_any_side_even_the_player_side() {
         "помощник обязан дать технику"
     );
     // Взлом: слово записи переписывается на месте, номер и вид остаются (`Registry::set_team`).
-    scene.entities.set_team(bus, TEAM_PLAYER_SQUAD);
+    scene.world.entities.set_team(bus, TEAM_PLAYER_SQUAD);
     let Some(arrived) = scene.arrive_at_named_level("china_town", None) else {
         panic!("china_town must load as a named-level destination");
     };
@@ -494,7 +509,7 @@ fn a_squad_member_aboard_a_vehicle_alights_before_the_sweeps() {
         return;
     };
     let member = squad_body(&scene);
-    scene.entities.set_team(bus, TEAM_PLAYER_SQUAD);
+    scene.world.entities.set_team(bus, TEAM_PLAYER_SQUAD);
     assert!(
         scene.debug_board_carrier(bus, member),
         "посадка обязана пройти: сторона машины взломана в отряд"
@@ -704,6 +719,7 @@ fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
 
     // Центры гексов точки перехода 3, пересчитанные независимо (как в тесте h_house/china_town в `tests/logic_transitions.rs`).
     let grid = next
+        .world
         .grid
         .as_ref()
         .expect("china_town.grid must have loaded");
@@ -743,7 +759,11 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
     );
 
     // Любая точка перехода, объявленная в сетке h_house первой: спрашиваем у сетки, а не зашиваем (площадке посадки нужна лишь настоящая).
-    let grid = fresh.grid.as_ref().expect("h_house.grid must have loaded");
+    let grid = fresh
+        .world
+        .grid
+        .as_ref()
+        .expect("h_house.grid must have loaded");
     let crossings = CrossingPoints::from_grid(grid);
     let landing_point = (1..=8)
         .find(|&point| !crossings.hexes(point).is_empty())
@@ -859,7 +879,7 @@ fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
     for _ in 0..4 {
         assert!(matches!(scene.tick(frame, &mut ctx), SceneCmd::Redraw));
     }
-    assert_eq!(scene.clock_seconds, 0.0, "часы под флагом стоят");
+    assert_eq!(scene.world.clock_seconds, 0.0, "часы под флагом стоят");
     assert_eq!(
         scene.turn.counter, frozen_turns,
         "кольцо ходов под флагом стоит"
@@ -901,7 +921,7 @@ fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
     for _ in 0..4 {
         scene.tick(frame, &mut ctx);
     }
-    assert_eq!(scene.clock_seconds, 0.0);
+    assert_eq!(scene.world.clock_seconds, 0.0);
     assert_eq!(scene.turn.counter, frozen_turns);
 
     // Ввод мёртв по-настоящему: `M` не открывает меню, `Esc` не уводит с уровня.

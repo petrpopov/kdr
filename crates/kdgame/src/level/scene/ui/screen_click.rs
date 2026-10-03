@@ -143,7 +143,7 @@ impl GameScene {
                     self.toggle_selected_stance();
                 }
             }
-            // `sub_56B700` / `sub_56B7B0`: оба — XOR одного бита `GameForm+0x28`; бит взлома порт уже хранит ([`Self::hack_mode`]).
+            // `sub_56B700` / `sub_56B7B0`: оба — XOR одного бита `GameForm+0x28`; бит взлома порт уже хранит ([`World::hack_mode`]).
             HudAction::ToggleHack => self.toggle_hack_mode(),
             HudAction::ToggleUse => {
                 // Липкого бита USE у порта нет: `cursor_manager::adviser` читает зажатый Alt, ничего не защёлкивая; использовать объект под курсором сразу — тот же итог для одного клика.
@@ -167,7 +167,7 @@ impl GameScene {
             HudAction::SelectSnapshot => self.set_selected_fire_mode(accuracy::FireMode::Snapshot),
             HudAction::SelectAutoshot => self.set_selected_fire_mode(accuracy::FireMode::Autoshot),
             HudAction::Reload => {
-                if let (Some(index), false) = (self.selected, self.player_input_locked()) {
+                if let (Some(index), false) = (self.world.selected, self.player_input_locked()) {
                     self.reload_body(index);
                 }
             }

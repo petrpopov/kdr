@@ -5,7 +5,8 @@ use crate::level::scene::*;
 impl GameScene {
     pub(in crate::level::scene) fn scroll_trade_hero(&mut self, forward: bool) {
         let heroes = self.trade_heroes_in_radius();
-        let Some(next) = crate::logic::trade::scroll_hero(&heroes, self.selected, forward) else {
+        let Some(next) = crate::logic::trade::scroll_hero(&heroes, self.world.selected, forward)
+        else {
             eprintln!(
                 "kdr level {}: RadiusHeroScroller is empty -- nobody within {} of the trader",
                 self.level.name,
@@ -13,7 +14,7 @@ impl GameScene {
             );
             return;
         };
-        if Some(next) == self.selected {
+        if Some(next) == self.world.selected {
             return;
         }
         self.select(next);
@@ -32,7 +33,7 @@ impl GameScene {
         let Some(trader) = self.trade_partner_info().cloned() else {
             return;
         };
-        let Some(buyer_index) = self.selected else {
+        let Some(buyer_index) = self.world.selected else {
             return;
         };
         let min_rank = item_min_rank(&item, &self.level.item_tables);

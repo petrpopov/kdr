@@ -19,7 +19,7 @@ pub(in crate::level::scene) struct WorldObjects {
     /// Свойства поведения размещений `.mllev`; открывающейся двери нужны её слоты `sounds=` ([`crate::logic::objects::LevelObject::sounds`]).
     pub(in crate::level::scene) level: objects::LevelObjects,
     /// Индексы дроу каждого размещения объектов (`индекс в document.object_placements` → дроу), для ВСЕХ размещений ([`StaticAssembly::object_draws`]).
-    /// Скрыть разрушенный объект — опустошить геометрию его дроу в [`GameScene::prepared`] ([`Debris`], [`GameScene::gpu`]).
+    /// Скрыть разрушенный объект — опустошить геометрию его дроу в [`World::prepared`] ([`Debris`], [`World::gpu`]).
     pub(in crate::level::scene) object_draws: BTreeMap<usize, Vec<usize>>,
     /// Всё, что выронили мёртвые на уровне — мировой реестр `sub_53DD60` ([`crate::logic::death::WorldDrops`]), разбросанный по гексам падения.
     /// Отдельный реестр, а не предметы в инвентаре трупа: номер сущности — id тела везде, из [`GameScene::bodies`] ничего не удаляется, а добыча должна покинуть тело;

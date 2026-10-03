@@ -201,7 +201,8 @@ impl GameScene {
                 // ≙ вторая половина `sub_46E0B0`: `hero_portrait` — тип `widget` без картинки, как `portrait` окна реплики выше, рисуется тем же приёмом (без этого портрета не было ни у кого).
                 if name == "InventoryScreen" {
                     if let (Some(sys_name), Some(widget)) = (
-                        self.selected
+                        self.world
+                            .selected
                             .and_then(|index| self.try_body(index))
                             .map(|placement| placement.sys_name.clone()),
                         screen.widget(HERO_PORTRAIT_WIDGET),
@@ -222,7 +223,8 @@ impl GameScene {
                 // Окна `portrait` (HeroInfoScreen) и `trader` (TradeScreen) объявлены `widget` 110×129 — ВЕРТИКАЛЬНЫЕ, и код оригинала кормит их разговорным портретом `<sys>_talk.tga` (ровно 110×129), как `hero_portrait` инвентаря и окно реплики. Порт не рисовал их вовсе (Static-ветка в `sync_in_game_screens` не срабатывает) — аватарки выходили квадратными. Мониторы отряда НЕ трогать: их файлы 2019 года совпадают с оригиналом байт-в-байт.
                 if name == "HeroInfoScreen" {
                     if let (Some(sys_name), Some(widget)) = (
-                        self.selected
+                        self.world
+                            .selected
                             .and_then(|index| self.try_body(index))
                             .map(|placement| placement.sys_name.clone()),
                         screen.widget("portrait"),

@@ -3,12 +3,12 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Отряд в том виде, в каком он уезжает на следующую карту: состав из [`Self::squad`] плюс ЖИВАЯ поза каждого бойца, снятая с тела ([`Self::squad_body_indices`]).
-    /// Поза нужна, потому что кнопки бега/приседа пишут в [`PopulationPlacement::gait`]/`stance`, а [`Self::squad`] пишется один раз на загрузке и полей позы не имеет: без снятия на новой карте поза бралась у конструктора тела («шаг / стоя», `sub_545720`) и бег выключался. В оригинале терять было нечего: `UsualLevelEnter` не пересоздаёт тела, а переставляет.
+    /// Отряд в том виде, в каком он уезжает на следующую карту: состав из [`World::squad`] плюс ЖИВАЯ поза каждого бойца, снятая с тела ([`Self::squad_body_indices`]).
+    /// Поза нужна, потому что кнопки бега/приседа пишут в [`PopulationPlacement::gait`]/`stance`, а [`World::squad`] пишется один раз на загрузке и полей позы не имеет: без снятия на новой карте поза бралась у конструктора тела («шаг / стоя», `sub_545720`) и бег выключался. В оригинале терять было нечего: `UsualLevelEnter` не пересоздаёт тела, а переставляет.
     /// Боец и его тело связаны НОМЕРОМ, а не порядком: номера ПЕРЕИСПОЛЬЗУЮТСЯ (`[ДИЗ 0x516EB7..0x516ECC]`), а [`Self::squad_body_indices`] идёт обходом реестра по возрастанию номера, поэтому парное `zip` двух списков сдвинуло бы позу завербованного с меньшим номером на соседа. Номер — [`crate::logic::squad::SquadMember::body`]; ставит его посадка карты ([`seat_bodies`], `PopulationAssembly::squad_member_bodies`) и вербовка (`ScriptWorld::squad_add`), переживает карту вместе с записью.
     #[must_use]
     pub(in crate::level::scene) fn carried_squad(&self) -> Squad {
-        let mut squad = self.squad.clone();
+        let mut squad = self.world.squad.clone();
         squad.adopt_poses(
             self.squad_body_indices()
                 .map(|number| {
@@ -23,16 +23,16 @@ impl GameScene {
     /// Сдать реестр держателю перед постройкой сцены назначения (протокол — [`super::entities`]). Путь перехода зовёт ПОСЛЕ `carried_squad` (позы снимаются с тел, пока сцена их видит); шов проверок — перед ручным `load_arriving`, который берёт реестр из держателя.
     /// ⛔ Сцена, УЖЕ сдавшая реестр (`entities_lent_out`), второй раз сдавать не должна: её поле — пустая заглушка, и перезапись держателя потеряла бы состояние перехода. На этом держится проверочный путь «переход построили, кадр-переносчик выброшен, переход зовут снова»: вторая аренда берёт реестр ПЕРВОГО прибытия — самое свежее состояние цепочки, как в живой игре, где сдавшая сцена тут же заменяется.
     pub(in crate::level::scene) fn stow_entities_for_arrival(&mut self) {
-        if !self.entities_lent_out {
-            crate::level::scene::entities::stow(&mut self.entities);
-            self.entities_lent_out = true;
+        if !self.world.entities_lent_out {
+            crate::level::scene::entities::stow(&mut self.world.entities);
+            self.world.entities_lent_out = true;
         }
     }
 
     /// Обратная сторона сдачи: неудачная перезагрузка оставляет сцену жить на этой карте, реестр ей нужен обратно.
     pub(in crate::level::scene) fn entities_give_back(&mut self) {
-        self.entities_lent_out = false;
-        crate::level::scene::entities::unstow(&mut self.entities);
+        self.world.entities_lent_out = false;
+        crate::level::scene::entities::unstow(&mut self.world.entities);
     }
 
     /// Индексы отрядных тел слева направо. `carried_bodies`/[`Incoming::carried_bodies`]
@@ -79,7 +79,8 @@ impl GameScene {
     /// al,al]`) и остаётся в реестре, погибший ЧЕЛОВЕК — нет
     /// ([`crate::logic::spawn_runtime::death_strategy_for`]).
     pub fn player_squad_people(&self) -> impl Iterator<Item = (usize, &PopulationPlacement)> + '_ {
-        self.entities
+        self.world
+            .entities
             .walk(
                 registry::KIND_PEOPLE,
                 u32::from(registry::TEAM_PLAYER_SQUAD),
@@ -100,7 +101,9 @@ impl GameScene {
         placement.team = squad::PLAYER_TEAM.to_owned();
         // `[ДИЗ 0x528979] sub_51F9E0(e, 0)` — контекст подкоманды стёрт.
         placement.subteam = String::new();
-        self.entities.set_team(number, registry::TEAM_PLAYER_SQUAD);
+        self.world
+            .entities
+            .set_team(number, registry::TEAM_PLAYER_SQUAD);
         // ≙ `RobotIcons::onSpawnerEvent` (`sub_570D30`, событие 3 из `sub_5287F0` @ `[ДИЗ 0x528AC9]`): смена команды на маску `player` — ЕДИНСТВЕННЫЙ эмиттер списка `HackVehicleMgr`. Три гейта обработчика: `AsVehicle() != NULL` (слот 7, у людей NULL, `sub_4ED350`), `vehicle_size == robot` (`sub_517300`: слот 7 → `sub_5B23E0` → `cmp [ecx+0x34],1`) и маска команды РОВНО 4; люди и `tech` отсеиваются первыми двумя. Проверка «ещё нет в списке» — страховка порта от повторного события (у оригинала повтор невозможен: гейт 3 взлома отвечает «уже наш»).
         if let Some(placement) = self.try_body(number) {
             if placement.is_vehicle
@@ -166,7 +169,7 @@ impl GameScene {
     }
 
     /// Номер сущности `slot`-го (с 1) тела команды игрока в порядке обхода — поиск для [`Self::select_squad_slot`]. `None` при `slot == 0` или слоте за числом таких тел.
-    /// Порядок обхода реестра, а не [`Self::squad`]`.members`: у члена отряда нет собственного гекса (`SquadMember` несёт через переход только то, что в его доке), а список размещений уровня — единственное, что связывает члена отряда с кликабельным телом в мире.
+    /// Порядок обхода реестра, а не [`World::squad`]`.members`: у члена отряда нет собственного гекса (`SquadMember` несёт через переход только то, что в его доке), а список размещений уровня — единственное, что связывает члена отряда с кликабельным телом в мире.
     #[must_use]
     pub(in crate::level::scene) fn squad_member_index(&self, slot: usize) -> Option<usize> {
         if slot == 0 {

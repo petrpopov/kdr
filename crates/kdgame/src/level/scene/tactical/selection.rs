@@ -6,14 +6,14 @@ impl GameScene {
     /// Выбранное тело — номер сущности: для теста/капчуры, которой нужно проверить или вести выбор мимо [`Self::on_event`]. Установить так же — [`Self::debug_select`]; «выбрать того, кто стоит на этом гексе» для капчур (`examples/shoot.rs`) — [`Self::debug_select_by_hex`].
     #[must_use]
     pub fn selected(&self) -> Option<usize> {
-        self.selected
+        self.world.selected
     }
 
     /// ≙ кнопка `eyes`, `sub_56DEE0` case 4 → `sub_56FF10`: переключатель «вид из глаз солдата».
     /// Уже режим `2` (`*(*(cam+76) - 4) == 2`) → `sub_4942B0(cam)` возвращает свободную камеру за
     /// [`Camera::PERSON_CAMERA_EXIT_SECONDS`]; иначе обход реестра за ПЕРВЫМ выделенным телом и
     /// `sub_493980(cam, id)` → `sub_4B7FE0` строит стратегию на кости тела. У порта одно выделение:
-    /// «первое выделенное» — [`Self::selected`]; нет выделенного или `view_bone` — режим не
+    /// «первое выделенное» — [`World::selected`]; нет выделенного или `view_bone` — режим не
     /// меняется (гейт `sub_4B7C10`). ОТСТУПЛЕНИЕ: куда свободная камера возвращается — выбор порта
     /// (оригинал держит предрежимную позу в уничтожаемой стратегии): в позу при входе в режим.
     /// Кого показывает вид — ПЕРВОЕ ВЫДЕЛЕННОЕ тело стороны `4` обходом реестра, не поле «что
@@ -37,8 +37,9 @@ impl GameScene {
     /// выделенного бойца ОТРЯДА.
     #[must_use]
     pub(in crate::level::scene) fn first_selected_squad_body(&self) -> Option<usize> {
-        let selected = self.selected?;
-        self.entities
+        let selected = self.world.selected?;
+        self.world
+            .entities
             .walk(
                 registry::ANY_KIND,
                 u32::from(registry::TEAM_PLAYER_SQUAD),
@@ -70,6 +71,7 @@ impl GameScene {
         }
         // Сторона — из СЛОВА записи, не из строки расстановки: носитель принимает сторону пассажира при посадке именно СЛОВОМ (`sub_515A30`/`sub_518F80` правят слово и больше ничего, [`Self::board_carrier`]), и выделение обязано её видеть: машина со строкой `enemy`, в которую сел боец отряда, выделяется кликом как своя. Строка `team` остаётся вторым хозяином для читателей, не переведённых на маску.
         let word_team = self
+            .world
             .entities
             .entry(index)
             .map_or(0u8, |entry| entry.word().team());
@@ -92,7 +94,7 @@ impl GameScene {
     /// Печатает диагностическую строку, которую просил закрывающий чеклист расследования наложения персонажей (`sys_name`, `record`, индекс гекса, позиция в мире, дистанция до ближайшего ДРУГОГО тела) — в stderr, а не оверлеем: у сцены нет текстового композитинга для прямого-`wgpu` [`GpuScene`] (в отличие от Canvas-основы [`DiagnosticScene`] с совсем другим CPU-растровым путём), и строить его ради одной диагностики сочли вне объёма. Под [`DebugFlags::selection_diagnostics`] (по умолчанию `true`), а не безусловно: цикл `Tab`/`Shift+N` по отряду или капчура с выбором многих тел в цикле иначе спамили бы строкой при обычной игре.
     /// К той же строке добавляется снимок [`PopulationPlacement::movement`] этого тела (`mp_per_hex`/`turn_start_mp`/вес/перегруз). Цена маршрута к цели под курсором НЕ включена: выбор лишь двигает [`Self::overlay_anchor_hex`] на этот вызов, а [`GridOverlay::anchored`] обновит только СЛЕДУЮЩИЙ [`Self::grid_overlay_layers`] (обычно следующий `render`), и [`Self::cursor_route_cost`] изнутри `select` почти всегда читал бы ПРОТУХШЕЕ поле прежнего якоря; метод остаётся публичным для вызывающего, который знает, что `grid_overlay_layers` в этом кадре отработал. Также добавляется, КОГО тело видит сейчас ([`Self::visible_bodies`], `crate::logic::vision`) — на ту же единственную диагностическую строку, не на новый HUD.
     pub(in crate::level::scene) fn select(&mut self, index: usize) {
-        self.selected = Some(index);
+        self.world.selected = Some(index);
         if !self.debug.selection_diagnostics {
             return;
         }
@@ -156,7 +158,7 @@ impl GameScene {
     pub(in crate::level::scene) fn selection_ring_sprites(
         &self,
     ) -> Vec<(String, Vec<crate::level::particles::ParticleSprite>)> {
-        let Some(selected) = self.selected else {
+        let Some(selected) = self.world.selected else {
             return Vec::new();
         };
         // Кольцо сидящего рисуется НЕ на его собственной клетке. У оригинала кольцо — реакция ГРАФА на выделение (`byte [ctx+0x30]` → граф vft[1] case 11 → слот 9 графа: GraphHuman `sub_548020` / GraphVehicle `sub_548410` → `sub_547D10(this,3, активен? 1:2)` → слот 24 `sub_449A90` SetEffect), а у скрытой фигуры эффекты сняты циклом `sub_4444A0`: у посаженного своего кольца НЕТ, зато `Selector` (хвост `sub_572F80`) активирует и НОСИТЕЛЬ, и `sub_548410` рисует кольцо вокруг МАШИНЫ. Здесь то же: центр кольца — носитель выделенного сидящего («кружочки остаются рядом с трамваем»).
@@ -182,20 +184,23 @@ impl GameScene {
                     // Плотность нарочно `1.0`: кольцо — маркер интерфейса, ползунок качества эффектов не должен его разрежать (см. ветку `from_def`).
                     1.0,
                     0,
-                    self.clock_seconds,
+                    self.world.clock_seconds,
                 )?;
                 if let crate::level::particles::ParticleSystem::Selection(ring) = &mut system {
                     ring.set_radius(ring_radius);
                 }
-                Some((def.material.clone(), system.sprites(self.clock_seconds)))
+                Some((
+                    def.material.clone(),
+                    system.sprites(self.world.clock_seconds),
+                ))
             })
             .filter(|(_, sprites)| !sprites.is_empty())
             .collect()
     }
 
-    /// Снимает [`Self::selected`], если что-то выбрано; единственный вызывающий — `Escape` в `Self::on_event`. НЕ зовётся кликом по самому выбранному: ветка [`CursorManager::Null`] в [`Self::handle_tactical_click`] пуста нарочно, не `self.deselect()` — бриф описывает только «target == selected → idx 0 (Null)», no-op менеджер курсора, без поведения «клик снимает выделение» где-либо в цепочке оригинала.
+    /// Снимает [`World::selected`], если что-то выбрано; единственный вызывающий — `Escape` в `Self::on_event`. НЕ зовётся кликом по самому выбранному: ветка [`CursorManager::Null`] в [`Self::handle_tactical_click`] пуста нарочно, не `self.deselect()` — бриф описывает только «target == selected → idx 0 (Null)», no-op менеджер курсора, без поведения «клик снимает выделение» где-либо в цепочке оригинала.
     pub(in crate::level::scene) fn deselect(&mut self) {
-        if self.selected.take().is_some() {
+        if self.world.selected.take().is_some() {
             eprintln!("kdr level {}: selection cleared", self.level.name);
         }
     }
@@ -206,7 +211,7 @@ impl GameScene {
             eprintln!("kdr level {}: squad slot {slot} is empty", self.level.name);
             return;
         };
-        if self.selected == Some(index) {
+        if self.world.selected == Some(index) {
             if let Some(placement) = self.try_body(index) {
                 self.center_camera_on_body(placement.position);
             }
@@ -215,7 +220,7 @@ impl GameScene {
         }
     }
 
-    /// `Tab`: выбирает СЛЕДУЮЩИЙ из шести слотов отряда после [`Self::selected`] по кругу («Tab — следующий по шести слотам»). Когда ничего не выбрано или текущий выбор не член отряда (овладенное не-`player` тело в режиме `possess_any`), берёт первый слот сразу: `Tab` всегда садится НА члена отряда, а не отказывает из-за того, что ТЕКУЩИЙ выбор им не является. `forward`: у кнопок `prev_hero`/`next_hero` листа персонажа два направления (`58A330`), у `N` — одно, поэтому направление — параметр.
+    /// `Tab`: выбирает СЛЕДУЮЩИЙ из шести слотов отряда после [`World::selected`] по кругу («Tab — следующий по шести слотам»). Когда ничего не выбрано или текущий выбор не член отряда (овладенное не-`player` тело в режиме `possess_any`), берёт первый слот сразу: `Tab` всегда садится НА члена отряда, а не отказывает из-за того, что ТЕКУЩИЙ выбор им не является. `forward`: у кнопок `prev_hero`/`next_hero` листа персонажа два направления (`58A330`), у `N` — одно, поэтому направление — параметр.
     pub(in crate::level::scene) fn cycle_squad_selection(&mut self, forward: bool) {
         let members: Vec<usize> = self
             .bodies()
@@ -227,6 +232,7 @@ impl GameScene {
         };
         let len = members.len();
         let next = self
+            .world
             .selected
             .and_then(|current| members.iter().position(|&member| member == current))
             .map_or(first, |position| {

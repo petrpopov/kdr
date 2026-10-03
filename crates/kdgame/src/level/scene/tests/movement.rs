@@ -12,9 +12,11 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
     scene.body_mut(vehicle).is_tech = true;
     scene.body_mut(vehicle).is_robot = false;
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     let ours = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -27,7 +29,7 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
     scene.seat_passenger(ours, Some(vehicle));
 
     scene.debug_pin_combat_mode(Some(false));
-    scene.selected = Some(vehicle);
+    scene.world.selected = Some(vehicle);
     scene.cursor.manager = CursorManager::Move;
     scene.cursor.pick_dirty = false;
     let _ = scene.debug_drain_bus_log();
@@ -137,10 +139,12 @@ fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
     // 4. Ходьба и сверка того, что уходит в рендер.
     let start = arrived.body(player).position;
     let sealed = arrived
+        .world
         .sealed_grid
         .clone()
         .expect("china_town.grid must have sealed");
     let hex_count = arrived
+        .world
         .grid
         .as_ref()
         .expect("china_town.grid must have loaded")
@@ -290,9 +294,10 @@ fn a_rebuild_re_establishes_the_prop_the_hand_is_really_holding() {
 fn only_the_players_own_order_carries_the_path_show_decorator() {
     let mut scene = real_h_house();
     scene.debug_pin_combat_mode(Some(false));
-    let body = scene.selected.expect("h_house enters with a body up");
+    let body = scene.world.selected.expect("h_house enters with a body up");
     let start_hex = scene.body(body).hex;
     let sealed = scene
+        .world
         .sealed_grid
         .clone()
         .expect("h_house ships a walkable grid");
@@ -339,6 +344,7 @@ fn a_player_order_during_another_bodys_script_walk_kills_nothing() {
         panic!("h_house must place two walkable people");
     };
     let sealed = scene
+        .world
         .sealed_grid
         .clone()
         .expect("h_house ships a walkable grid");
@@ -417,6 +423,7 @@ fn an_overloaded_refusal_posts_the_weight_overload_line() {
     };
     let from = scene.body(index).hex;
     let sealed = scene
+        .world
         .sealed_grid
         .clone()
         .expect("h_house ships a walkable grid");
@@ -466,6 +473,7 @@ fn a_default_order_cannot_displace_a_forced_walk_of_the_same_body() {
         .map(|(index, _)| index)
         .expect("h_house places a walkable person");
     let sealed = scene
+        .world
         .sealed_grid
         .clone()
         .expect("h_house ships a walkable grid");
@@ -537,7 +545,7 @@ fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
     );
     scene.handle_tactical_click();
     let actor_name = scene
-        .body(scene.selected.expect("выделен"))
+        .body(scene.world.selected.expect("выделен"))
         .sys_name
         .clone();
     let messages: Vec<String> = scene.debug_messages().to_vec();
@@ -564,7 +572,7 @@ fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
     );
 
     // Успех: мудрость 75 строго больше порога 60 — «вскрыто», деньги, опыт.
-    let hacker = scene.selected.expect("выделен");
+    let hacker = scene.world.selected.expect("выделен");
     let experience_before = scene
         .debug_body_experience(hacker)
         .expect("у человека есть опыт")
@@ -711,7 +719,7 @@ fn an_ordered_action_reaches_the_rebuild_with_its_chosen_clip() {
     );
 
     // Гейт того же заказа: ходок пушит Walk каждый кадр, но заказ того же действия — не-действие (ранний выход `sub_448B40`), запись не трогается, жребий НЕ крутится.
-    let before_rng = scene.rng;
+    let before_rng = scene.world.rng;
     for _ in 0..5 {
         let _ = scene.take_character_pushes();
     }
@@ -721,7 +729,7 @@ fn an_ordered_action_reaches_the_rebuild_with_its_chosen_clip() {
         "повторные заказы того же движения не перевыбирают вариант и не сдвигают отсчёт"
     );
     assert_eq!(
-        scene.rng, before_rng,
+        scene.world.rng, before_rng,
         "генератор сцены за пять кадров заказов не сдвинулся ни разу"
     );
 }
@@ -922,9 +930,11 @@ fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
     scene.body_mut(vehicle).is_tech = true;
     scene.body_mut(vehicle).carrier_capacity = 6;
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     let ours = scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -934,7 +944,7 @@ fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
         .map(|(number, _)| number)
         .next()
         .expect("h_house carries the Hacker");
-    let figures_before = scene.prepared.characters.len();
+    let figures_before = scene.world.prepared.characters.len();
     let drawn_before = scene.drawn_body(ours);
     assert!(scene.board_carrier(vehicle, ours), "посадка состоялась");
     assert_eq!(
@@ -942,10 +952,10 @@ fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
         None,
         "фигура посаженного обязана уйти с карты"
     );
-    assert_eq!(scene.prepared.characters.len(), figures_before - 1);
+    assert_eq!(scene.world.prepared.characters.len(), figures_before - 1);
 
     // Высадка возвращает фигуру: та же длина списка и тот же слот.
-    scene.selected = Some(ours);
+    scene.world.selected = Some(ours);
     scene.cursor.manager = crate::logic::cursor_manager::CursorManager::Landing;
     let grid = scene.debug_grid().expect("grid").clone();
     let free = vec![false; grid.hexes.len()];
@@ -965,7 +975,7 @@ fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
         });
         scene.alight_at_cursor();
     }
-    assert_eq!(scene.prepared.characters.len(), figures_before);
+    assert_eq!(scene.world.prepared.characters.len(), figures_before);
     assert_eq!(scene.drawn_body(ours), drawn_before);
 }
 
@@ -1105,7 +1115,10 @@ fn a_player_side_vehicle_crushes_hostiles_it_drives_over() {
         return;
     };
     let jeep = the_jeep(&scene);
-    scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+    scene
+        .world
+        .entities
+        .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
     let grid = scene.debug_grid().expect("china_town ships a grid").clone();
     let jeep_hex = scene.body(jeep).hex;
     let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
@@ -1134,6 +1147,7 @@ fn a_player_side_vehicle_crushes_hostiles_it_drives_over() {
             placement.section == Section::People
                 && !placement.is_gone()
                 && scene
+                    .world
                     .entities
                     .entry(*number)
                     .is_some_and(|entry| entry.word().team() != registry::TEAM_PLAYER_SQUAD)
@@ -1170,7 +1184,10 @@ fn a_non_hostile_under_the_hull_halts_the_vehicle_alive() {
         return;
     };
     let jeep = the_jeep(&scene);
-    scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+    scene
+        .world
+        .entities
+        .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
     let grid = scene.debug_grid().expect("china_town ships a grid").clone();
     let jeep_hex = scene.body(jeep).hex;
     let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");

@@ -49,6 +49,7 @@ impl GameScene {
             }
         }
         let seen_by_selected: HashSet<usize> = self
+            .world
             .selected
             .filter(|_| !seen_by_squad.is_empty())
             .and_then(|index| {
@@ -88,7 +89,7 @@ impl GameScene {
                 let placement = self.body(index);
                 Some(icons::HackEntry {
                     body: index,
-                    is_selected_body: self.selected == Some(index),
+                    is_selected_body: self.world.selected == Some(index),
                     name: placement.sys_name.clone(),
                     health: placement.health.map_or(0, |health| health.current),
                     max_health: placement.health.map_or(0, |health| health.max),
@@ -168,7 +169,7 @@ impl GameScene {
             self.center_camera_on_icon_body(body);
             return true;
         }
-        if self.selected == Some(body) {
+        if self.world.selected == Some(body) {
             self.center_camera_on_icon_body(body);
         } else {
             self.try_select(body);
@@ -282,13 +283,14 @@ impl GameScene {
     }
 
     /// ≙ `sub_486360` (`0x486360`) по всей раскладке: какой из четырёх растров показать у каждого предмета, и догрузка нужных. Возвращает вариант на каждый [`crate::logic::slot_view::SlotItem`] в нумерации `[группа][предмет]`, как их держит раскладка. Предмет-«интерес», с которым сравниваются остальные, берётся в порядке оригинала: сначала предмет НА КУРСОРЕ (подъём зажигает подсветку на всё время перетаскивания, таймера в ветке нет), иначе тот, над которым курсор провисел дольше [`crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS`].
-    /// ОТСТУПЛЕНИЕ (решение порта): кто такой «боец» для проверки требований — `sub_486360` получает уже готовые биты, а кто их выставил, разведкой не закрыто; здесь это [`Self::selected`] — тело, чей инвентарь показывает экран. Для прилавка торговца товар сереет по силе/интеллекту ПОКУПАТЕЛЯ — единственное осмысленное чтение.
+    /// ОТСТУПЛЕНИЕ (решение порта): кто такой «боец» для проверки требований — `sub_486360` получает уже готовые биты, а кто их выставил, разведкой не закрыто; здесь это [`World::selected`] — тело, чей инвентарь показывает экран. Для прилавка торговца товар сереет по силе/интеллекту ПОКУПАТЕЛЯ — единственное осмысленное чтение.
     pub(in crate::level::scene) fn icon_variants(
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
     ) -> Vec<Vec<crate::logic::slot_view::IconVariant>> {
         use crate::logic::slot_view::{icon_variant, IconVariant};
         let taker = self
+            .world
             .selected
             .and_then(|index| self.try_body(index))
             .map(|placement| crate::logic::slots::Taker {
@@ -310,7 +312,7 @@ impl GameScene {
         let ripe = self
             .inventory
             .icon_interest
-            .update(self.clock_seconds, hovered);
+            .update(self.world.clock_seconds, hovered);
         let interest: Option<crate::logic::carried::Carried> = match self.inventory.held.as_ref() {
             Some(held) => Some(held.item.clone()),
             None => ripe.and_then(|(group, item)| {
@@ -367,7 +369,7 @@ impl GameScene {
     ) -> Option<crate::logic::carried::Carried> {
         let view = layout.groups.get(group)?;
         if view.strategy.group.is_some() {
-            let placement = self.try_body(self.selected?)?;
+            let placement = self.try_body(self.world.selected?)?;
             return placement.inventory.slot(slot).cloned();
         }
         // Группа без хранилища -- земля или прилавок. Их ровно две на весь порт, и различает их
@@ -376,7 +378,7 @@ impl GameScene {
         if view.def.name.trim() == "S_TRADE" {
             return self.trade.counter.get(slot).map(|lot| lot.item.clone());
         }
-        let placement = self.try_body(self.selected?)?;
+        let placement = self.try_body(self.world.selected?)?;
         self.ground_under(placement).get(slot).cloned()
     }
 }

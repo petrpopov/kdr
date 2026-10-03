@@ -26,6 +26,7 @@ fn an_advertising_bot_walks_after_a_peaceful_human() {
             n != bot
                 && scene.body(n).health.is_some()
                 && scene
+                    .world
                     .entities
                     .entry(n)
                     .map(|e| e.word().kind() == registry::KIND_PEOPLE)
@@ -48,6 +49,7 @@ fn an_advertising_bot_walks_after_a_peaceful_human() {
     assert!(
         targets.iter().all(|&t| {
             scene
+                .world
                 .entities
                 .entry(t)
                 .map(|e| e.word().kind() == registry::KIND_PEOPLE)
@@ -244,6 +246,7 @@ fn an_assault_grenadier_throws_at_a_cluster_instead_of_shooting() {
 /// y-центра гекса — для пробы зерна.
 fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {
     scene
+        .world
         .grid
         .as_ref()
         .and_then(|grid| grid.hexes.get(hex))
@@ -291,7 +294,7 @@ fn loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn() {
     // Проба зерна: тот же код расстановки, сцена не тикала, потребление генератора не важно (перед ходом зерно ставится заново). Нога обязана привести Лорис в комнату игрока (южнее стенки), иначе замечания не будет.
     let chosen = (1..=500u32)
         .find(|&seed| {
-            scene.rng = crate::logic::rng::Lehmer::new(seed);
+            scene.world.rng = crate::logic::rng::Lehmer::new(seed);
             let _ = scene.ai_patrol_draw(drone);
             scene
                 .ai_patrol_draw(loris)
@@ -299,7 +302,7 @@ fn loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn() {
                 .is_some_and(|y| y < 19.0)
         })
         .unwrap_or_else(|| panic!("no seed sends her leg into the player's room in 500"));
-    scene.rng = crate::logic::rng::Lehmer::new(chosen);
+    scene.world.rng = crate::logic::rng::Lehmer::new(chosen);
 
     // Никто не видит игрока в начале хода: иначе тест стрелял бы без замечания.
     assert_eq!(
@@ -530,10 +533,10 @@ fn patrol_draw_with_the_same_seed_redraws_the_same_cell() {
 
     let draws: Vec<Option<usize>> = (1..=8)
         .map(|seed| {
-            scene.rng = Lehmer::new(seed);
+            scene.world.rng = Lehmer::new(seed);
             let first = scene.ai_patrol_draw(body);
             // То же зерно заново: ответ совпадает клетка в клетку.
-            scene.rng = Lehmer::new(seed);
+            scene.world.rng = Lehmer::new(seed);
             assert_eq!(
                 scene.ai_patrol_draw(body),
                 first,
@@ -577,7 +580,7 @@ fn a_shipped_trading_bot_gets_a_real_zone_around_where_it_stands() {
         cells.contains(&home),
         "and must contain the cell it is centred on"
     );
-    let total = scene.grid.as_ref().map_or(0, |g| g.width * g.height);
+    let total = scene.world.grid.as_ref().map_or(0, |g| g.width * g.height);
     assert!(
         cells.len() < total,
         "a radius-10 disc is not the whole map ({} of {total})",
@@ -617,7 +620,7 @@ fn a_bots_approach_cell_is_a_free_ring_cell_of_the_target_and_a_route_reaches_it
                 Some(target as u32),
                 "клетка {cell} занята целью"
             );
-            let grid = scene.grid.as_ref().expect("{CIVIL_LEVEL} has a grid");
+            let grid = scene.world.grid.as_ref().expect("{CIVIL_LEVEL} has a grid");
             let (tx, ty) = grid.coords(target_hex).expect("hex of a placed body");
             assert!(
                 (0..crate::logic::grid::EDGES).any(|dir| grid.neighbour(tx, ty, dir) == Some(cell)),
@@ -653,7 +656,11 @@ fn an_unreachable_target_yields_no_approach_cell() {
 
     // Замуровать цель: её исходящие рёбра и все встречные — по 100.
     {
-        let sealed = scene.sealed_grid.as_mut().expect("{CIVIL_LEVEL} grid");
+        let sealed = scene
+            .world
+            .sealed_grid
+            .as_mut()
+            .expect("{CIVIL_LEVEL} grid");
         let grid = sealed.door_edges_mut();
         let (tx, ty) = grid.coords(target_hex).expect("hex of a placed body");
         grid.hexes[target_hex].costs = [100; crate::logic::grid::EDGES];
@@ -687,7 +694,11 @@ fn a_bot_chases_any_visible_human_and_never_a_vehicle() {
 
     // Видимый человек мирен (подкоманды ботов ни с кем не воюют) — и всё же кандидат.
     assert_eq!(
-        scene.entities.entry(passerby).map(|e| e.word().kind()),
+        scene
+            .world
+            .entities
+            .entry(passerby)
+            .map(|e| e.word().kind()),
         Some(registry::KIND_PEOPLE),
         "подопытное тело в {CIVIL_LEVEL} обязано быть человеком"
     );
@@ -699,9 +710,11 @@ fn a_bot_chases_any_visible_human_and_never_a_vehicle() {
 
     // Та же точка обзора, но прохожий переписан в вид «техника» (`sub_516AC0` отвечает `0x200`): маска `256` его не пропускает.
     scene
+        .world
         .entities
         .clear_word_bits(passerby, registry::KIND_PEOPLE);
     scene
+        .world
         .entities
         .set_word_bits(passerby, registry::KIND_VEHICLE);
     let targets = AiWorld::bot_visible_targets(&mut scene, bot, None);
@@ -858,7 +871,7 @@ fn a_pursuit_trigger_is_consumed_exactly_once() {
 #[test]
 fn a_pursuit_trigger_scatters_over_its_disc_around_the_trigger_cell() {
     let mut scene = real_level(ASSAULT_LEVEL);
-    let Some(sealed) = scene.sealed_grid.as_ref() else {
+    let Some(sealed) = scene.world.sealed_grid.as_ref() else {
         return;
     };
     // Клетки 31 и 77 существуют на уровне и различны; вторая подальше первой.
@@ -897,6 +910,7 @@ fn a_pursuit_trigger_scatters_over_its_disc_around_the_trigger_cell() {
         let drawn = AiWorld::take_pursuit_trigger(&mut scene, 1, which)
             .unwrap_or_else(|| panic!("{which:?} must hand a cell over"));
         let xy = scene
+            .world
             .sealed_grid
             .as_ref()
             .and_then(|sealed| sealed.coords(drawn));

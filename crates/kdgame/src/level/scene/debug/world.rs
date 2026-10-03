@@ -160,7 +160,7 @@ impl GameScene {
     /// Тестовый шов: вскрыть дверь взрывным путём `ForceOpen` (`doors::Doors::force_open` ≙ `sub_4368E0`) — тракт, которым destruct открывает `depot01a`: рёбра открыты, створка выбывает из зрения (`forced`), фаза остаётся. `false` — нет имени или уже вскрыта.
     #[doc(hidden)]
     pub fn debug_force_door_open(&mut self, name: &str) -> bool {
-        let Some(grid) = self.sealed_grid.as_mut() else {
+        let Some(grid) = self.world.sealed_grid.as_mut() else {
             return false;
         };
         self.objects.doors.force_open(name, grid.door_edges_mut())
@@ -263,12 +263,14 @@ impl GameScene {
                 .flight_target()
                 .map(|target| target.to_array()),
             camera_hex: self
+                .world
                 .grid
                 .as_ref()
                 .and_then(|grid| grid.world_to_hex(camera[0], camera[1])),
             camera_pivot_hex: {
                 let pivot = self.rig.camera.pivot();
-                self.grid
+                self.world
+                    .grid
                     .as_ref()
                     .and_then(|grid| grid.world_to_hex(pivot.x, pivot.y))
             },
@@ -278,9 +280,9 @@ impl GameScene {
                 turn::Side::Civilian => "civilian",
             }),
             screen: self.current_screen(),
-            selected: self.selected,
+            selected: self.world.selected,
             tick: self.bus.trace_tick,
-            seconds: self.clock_seconds,
+            seconds: self.world.clock_seconds,
         }
     }
 
@@ -410,7 +412,12 @@ impl GameScene {
     /// Шов headless-прогона: телепортировать тело на гекс — позиция из центра гекса той же сетки, [`PopulationPlacement::hex`] перезаписывается вместе с ней; оверлеи на старом месте сбрасываются как концом ходьбы. Содержимое гекса не проверяется: sandbox-шов, не игра.
     #[doc(hidden)]
     pub fn debug_teleport_body(&mut self, number: usize, hex: usize) -> bool {
-        let Some(center) = self.grid.as_ref().and_then(|grid| grid.hexes.get(hex)) else {
+        let Some(center) = self
+            .world
+            .grid
+            .as_ref()
+            .and_then(|grid| grid.hexes.get(hex))
+        else {
             return false;
         };
         let center = center.center;
@@ -472,7 +479,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_relation(&self, a: &str, b: &str) -> alignment::Relation {
-        let static_relation = self.alignment.relation(a, b);
+        let static_relation = self.world.alignment.relation(a, b);
         if static_relation != alignment::Relation::Neutral {
             return static_relation;
         }
@@ -621,20 +628,26 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_entity_bus_depth(&self, number: usize) -> Option<i32> {
-        self.entities.payload(number).map(|body| body.bus.depth())
+        self.world
+            .entities
+            .payload(number)
+            .map(|body| body.bus.depth())
     }
 
     /// `N1` test seam: коды, на которые подписан наблюдатель на шине тела.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_entity_bus_codes(&self, number: usize, observer: ObserverId) -> Vec<u16> {
-        self.entities.payload(number).map_or_else(Vec::new, |body| {
-            body.bus
-                .codes_of(observer)
-                .into_iter()
-                .map(EntityEvent::raw)
-                .collect()
-        })
+        self.world
+            .entities
+            .payload(number)
+            .map_or_else(Vec::new, |body| {
+                body.bus
+                    .codes_of(observer)
+                    .into_iter()
+                    .map(EntityEvent::raw)
+                    .collect()
+            })
     }
 
     /// ⛔ Шов ВМЕСТО живой двери: у порта нет активности перевозки. Поведение и его адреса — в доке [`Self::board_carrier`]; чем порт не располагает (конструктор активности перевозки не найден, не установлено, кто пишет её срок) — отступление.
@@ -671,7 +684,8 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_player_aboard(&self, number: usize) -> u32 {
-        self.entities
+        self.world
+            .entities
             .payload(number)
             .map_or(0, |body| body.player_aboard)
     }
@@ -728,7 +742,7 @@ impl GameScene {
         number: usize,
         strategy: crate::logic::death::DeathStrategy,
     ) {
-        if let Some(body) = self.entities.payload_mut(number) {
+        if let Some(body) = self.world.entities.payload_mut(number) {
             body.death_strategy = strategy;
         }
     }
@@ -1039,6 +1053,6 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_gpu_grid_stats(&self) -> Option<[usize; 4]> {
-        self.gpu.as_ref().map(|gpu| gpu.grid_stats())
+        self.world.gpu.as_ref().map(|gpu| gpu.grid_stats())
     }
 }

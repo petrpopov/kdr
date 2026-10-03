@@ -79,7 +79,7 @@ fn select_a_body_with_wisdom(scene: &mut GameScene) -> i32 {
     else {
         return 0;
     };
-    scene.selected = Some(index);
+    scene.world.selected = Some(index);
     wisdom
 }
 
@@ -89,8 +89,8 @@ fn select_a_body_with_wisdom(scene: &mut GameScene) -> i32 {
 /// Ведёт отряд h_house (одно тело, `tests/logic_squad.rs`) на ближайший достижимый гекс стыка ТЕМ ЖЕ путём, что игрок: выделить, назначить цель, дать ходьбе доиграть. Возвращает гекс и его маску `Joint`.
 /// Бой снимается принудительно ([`GameScene::debug_pin_combat_mode`]): вне боя очки движения не списываются (`logic::movement`), маршрут через полкарты доигрывает целиком и тест не зависит от того, кого видит боец на старте.
 fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<(usize, u32)> {
-    let grid = scene.grid.clone()?;
-    let sealed = scene.sealed_grid.clone()?;
+    let grid = scene.world.grid.clone()?;
+    let sealed = scene.world.sealed_grid.clone()?;
     let (index, start) = scene
         .bodies()
         .find(|(_, placement)| {
@@ -134,6 +134,7 @@ fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<(usize, u32)>
 /// Первая техника карты, которую можно записать в отряд, — на `h_house` `patrol_drone`.
 fn a_vehicle_of(scene: &GameScene) -> Option<usize> {
     scene
+        .world
         .entities
         .walk(
             registry::KIND_VEHICLE,
@@ -149,6 +150,7 @@ fn a_vehicle_of(scene: &GameScene) -> Option<usize> {
 /// Первый боец отряда — САМЫЙ МАЛЕНЬКИЙ номер слота на карте: реестр уровня сажает отряд первым, население после (`load_population`, `[ДИЗ 0x5107C0]`).
 fn a_squad_body_of(scene: &GameScene) -> usize {
     scene
+        .world
         .entities
         .walk(
             registry::KIND_PEOPLE,
@@ -808,7 +810,7 @@ fn neutralize_player_hostiles(scene: &mut GameScene) {
 
 /// Клетка в 12..=30 шагах волной от `from` — далёкая, но достижимая. В маленькой замкнутой комнате (сейф) максимум меньше 12 — берётся самая дальняя: важна сама ходьба, не длина.
 fn a_far_reachable_hex(scene: &GameScene, from: usize) -> usize {
-    let sealed = scene.sealed_grid.as_ref().expect("карта несёт сетку");
+    let sealed = scene.world.sealed_grid.as_ref().expect("карта несёт сетку");
     let occupancy = scene.occupancy_by_hex();
     let field = PassField::compute(sealed, from, occupant_lookup(&occupancy));
     let max_distance = (0..sealed.hexes.len())
@@ -823,7 +825,7 @@ fn a_far_reachable_hex(scene: &GameScene, from: usize) -> usize {
 
 /// Уличная клетка ВПЛОТНУЮ к объекту: первый сосед первой его клетки — туда подход и приводит бойца (цель волны с нулевой дистанцией, маршрут пуст). Ходьбу меряют `a_far_container_is_walked_up_to_before_it_opens` и сценарий kdr85.
 fn a_hex_beside(scene: &GameScene, cells: &[(usize, usize)]) -> usize {
-    let sealed = scene.sealed_grid.as_ref().expect("карта несёт сетку");
+    let sealed = scene.world.sealed_grid.as_ref().expect("карта несёт сетку");
     for &(x, y) in cells {
         for direction in 0..6 {
             if let Some((nx, ny)) = hex::neighbour(x, y, direction) {
@@ -854,7 +856,7 @@ fn start_a_long_watched_walk(scene: &mut GameScene) -> Option<usize> {
     crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
         Vec::new(),
     ));
-    let sealed = scene.sealed_grid.clone()?;
+    let sealed = scene.world.sealed_grid.clone()?;
     let (index, start_hex) = scene
         .bodies()
         .find(|(_, placement)| {
@@ -961,7 +963,10 @@ fn seat_assault_grenadier(scene: &mut GameScene) -> (usize, usize, usize) {
     // Цели — сторона игрока: цели боевого фильтра и не запрет для `sub_5B5E50`. Остальные живые тела — туда же: дефект обходит ВСЕ тела 2/8 у точки, чужой прохожий из соседней комнаты запретил бы бросок.
     let others: Vec<usize> = scene.body_numbers().filter(|&n| n != assault).collect();
     for n in others {
-        scene.entities.set_team(n, registry::TEAM_PLAYER_SQUAD);
+        scene
+            .world
+            .entities
+            .set_team(n, registry::TEAM_PLAYER_SQUAD);
     }
     scene.debug_teleport_body_beside(victim, assault);
     scene.debug_teleport_body_beside(witness, victim);
@@ -1030,6 +1035,7 @@ fn cheat_bullet(target: usize, lost: i32) -> shoot_activity::PendingHit {
 /// Сосед ДОСТИЖИМ с клетки бойца (дистанция волны 1): первые по индексам соседи уличных клеток бывают «киосками» (2745) — заперты со всех шести рёбер, волна не выходит.
 fn a_dead_victim_with_money_beside(scene: &mut GameScene, killer_hex: usize) -> (usize, usize) {
     let sealed = scene
+        .world
         .sealed_grid
         .as_ref()
         .expect("china_town несёт сетку")

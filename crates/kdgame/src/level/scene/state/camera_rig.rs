@@ -15,7 +15,7 @@ pub(in crate::level::scene) struct CameraRig {
     /// Поза свободной камеры на момент входа в режим `eyes`: выход возвращает туда, где игрок был.
     /// Оригинал держит её в уничтожаемом объекте-стратегии (`sub_4942B0`); `None`, пока камера не едет на кости.
     pub(in crate::level::scene) person_return: Option<crate::level::camera::CameraPose>,
-    /// Горизонтальный размах уровня `[min_x, min_y, max_x, max_y]` из центров гексов [`GameScene::grid`], для [`crate::level::camera::Camera::clamp_to_level`].
+    /// Горизонтальный размах уровня `[min_x, min_y, max_x, max_y]` из центров гексов [`World::grid`], для [`crate::level::camera::Camera::clamp_to_level`].
     /// Оригинал берёт целочисленные размеры сетки (`sub_4C5C40`, `dword_70FC4C+4`/`+8`). `None` до первого запроса и без сетки.
     pub(in crate::level::scene) grid_world_extent: Option<[f32; 4]>,
     /// ≙ таймер слота 3 `CameramanImp` из `AIUtilsDetail::EntityTake` (`sub_52AB50`): каждые 0.2 с заново выдаёт `LookAt` камеры, пока идёт наблюдаемая активность

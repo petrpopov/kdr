@@ -15,10 +15,10 @@ impl GameScene {
     /// ([`ScriptedSpawn`]), а результат ДОПИСЫВАЕТСЯ. Номера — первые свободные от единицы (`[ДИЗ
     /// 0x516EB7..0x516ECC]`), освобождённый `disappear` номер выдаётся заново. Рисуемые фигуры
     /// смещаются на длину списка (`PreparedLevel::characters` — своя нумерация,
-    /// [`Self::drawn_body`]); сброс [`Self::gpu`] выводит их на экран: [`GpuScene::render`]
-    /// пересобирает уровень из [`Self::prepared`], не чаще раза за кадр.
+    /// [`Self::drawn_body`]); сброс [`World::gpu`] выводит их на экран: [`GpuScene::render`]
+    /// пересобирает уровень из [`World::prepared`], не чаще раза за кадр.
     pub(in crate::level::scene) fn script_spawn(&mut self, sys_id: &str) -> usize {
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             eprintln!(
                 "kdr level {}: spawnz({sys_id}) -- no grid, nothing can be seated",
                 self.level.name
@@ -28,6 +28,7 @@ impl GameScene {
         let occupied = self.live_occupancy(grid);
         // Номера корпусов техники ДО спавна — чтобы после `seat_bodies` опознать новый корпус для подбора ждущего экипажа исчезнувшего носителя.
         let vehicles_before: Vec<usize> = self
+            .world
             .entities
             .walk(
                 registry::KIND_VEHICLE,
@@ -40,7 +41,7 @@ impl GameScene {
         let level_name = self.level.name.clone();
         let assets = Rc::clone(&self.level.assets);
         let system_config = self.level.system_config.clone();
-        let mut rng = self.rng;
+        let mut rng = self.world.rng;
         let mut diagnostics = BTreeSet::new();
         let population = load_population(
             &assets,
@@ -55,14 +56,14 @@ impl GameScene {
             &mut rng,
             &mut diagnostics,
             // `incoming` здесь `None`, тела отряда не читаются — реестр передаётся ради единой подписи.
-            &self.entities,
+            &self.world.entities,
             // На этом пути пятого правила в списке нет (`spawnz`), счётчики не читаются и не пишутся — синглтон ради единой подписи.
             &mut crate::logic::kills::Kills::new(),
             // На скриптовом проходе полосы нет, счёт не важен — оба аргумента ради единой подписи.
             0,
             &mut ignore_load_progress,
         );
-        self.rng = rng;
+        self.world.rng = rng;
         for diagnostic in diagnostics {
             eprintln!("kdr level {level_name}: spawnz({sys_id}): {diagnostic}");
         }
@@ -73,8 +74,8 @@ impl GameScene {
             return 0;
         }
         // Те же два смещения, что при загрузке уровня (блок `kind_offset`/`character_offset` в `load_from_bytes_with_trace_and_phase_and_incoming`).
-        let kind_offset = self.prepared.character_kinds.len();
-        let character_offset = self.prepared.characters.len();
+        let kind_offset = self.world.prepared.character_kinds.len();
+        let character_offset = self.world.prepared.characters.len();
         let mut placements: Vec<Option<PopulationPlacement>> =
             population.placements.into_iter().map(Some).collect();
         if kind_offset > 0 {
@@ -91,11 +92,12 @@ impl GameScene {
                 .or_insert(kind + kind_offset);
         }
         match self
+            .world
             .prepared
             .clone()
             .with_characters(population.kinds, population.characters)
         {
-            Ok(prepared) => self.prepared = prepared,
+            Ok(prepared) => self.world.prepared = prepared,
             Err(error) => {
                 // Скин, который GPU-слой отверг, — не повод терять тела: они стоят, ходят и стреляют от записей реестра, нет только картинки. Диагностируется.
                 eprintln!(
@@ -118,7 +120,7 @@ impl GameScene {
         // Тело целиком садится в свою запись одним `add`.
         let mut pass_stock = population.trader_stock;
         seat_bodies(
-            &mut self.entities,
+            &mut self.world.entities,
             &population.entities,
             placements,
             population.stance_pools,
@@ -138,11 +140,12 @@ impl GameScene {
             self.level.clip_caches.species.insert(key, species);
         }
         // Тела на карте; картинка догоняет в следующем кадре.
-        self.gpu = None;
-        // Если этим же скриптовым прогоном «уехал» носитель (`disappear` положил экипаж в [`Self::respawn_crew`]), первый заспавненный корпус техники ЗАБИРАЕТ ждущих пассажиров:
+        self.world.gpu = None;
+        // Если этим же скриптовым прогоном «уехал» носитель (`disappear` положил экипаж в [`World::respawn_crew`]), первый заспавненный корпус техники ЗАБИРАЕТ ждущих пассажиров:
         // трамвай телепортируется `disappear(city_bus_02) & spawnz(city_bus_02a)`, боец «едет» с ним (фигуры остаются запаркованными, выделение и HUD не меняются). FIFO: порядок `spawnz` в акте = порядку `disappear`.
-        if !self.respawn_crew.is_empty() {
+        if !self.world.respawn_crew.is_empty() {
             let new_hull = self
+                .world
                 .entities
                 .walk(
                     registry::KIND_VEHICLE,
@@ -152,7 +155,7 @@ impl GameScene {
                 .map(|(number, _)| number)
                 .find(|number| !vehicles_before.contains(number));
             if let Some(hull) = new_hull {
-                if let Some(waiting) = self.respawn_crew.first().cloned() {
+                if let Some(waiting) = self.world.respawn_crew.first().cloned() {
                     let boarded = waiting.passengers.len();
                     let mut missed = Vec::new();
                     for &passenger in &waiting.passengers {
@@ -163,15 +166,16 @@ impl GameScene {
                         missed.push(passenger);
                     }
                     if missed.is_empty() {
-                        self.respawn_crew.remove(0);
+                        self.world.respawn_crew.remove(0);
                     } else {
-                        self.respawn_crew[0].passengers = missed;
+                        self.world.respawn_crew[0].passengers = missed;
                     }
                     eprintln!(
                         "kdr level {}: respawned hull #{hull} picked up {boarded} waiting \
                          passenger(s) of a vanished carrier ({} still waiting)",
                         self.level.name,
-                        self.respawn_crew
+                        self.world
+                            .respawn_crew
                             .iter()
                             .map(|crew| crew.passengers.len())
                             .sum::<usize>()
@@ -197,7 +201,7 @@ impl GameScene {
             return;
         }
         for (a, b, relation) in &overrides {
-            self.alignment.set_relation(a, b, *relation);
+            self.world.alignment.set_relation(a, b, *relation);
         }
         eprintln!(
             "kdr level {}: {} script-set faction relation(s) replayed over alignment.txt",
@@ -278,6 +282,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 (placement.hex, placement.footprint_rings)
             };
             let passengers: Vec<usize> = self
+                .world
                 .entities
                 .walk(
                     registry::KIND_PEOPLE,
@@ -298,7 +303,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 passengers.len()
             );
             // Дедлайн фолбэка: 2 с игрового времени — запас поверх межкадровых разрывов листьев одного акта (обычно 1–2 кадра по 16–50 мс).
-            self.respawn_crew.push(RespawnCrew {
+            self.world.respawn_crew.push(RespawnCrew {
                 hex,
                 rings,
                 passengers,
@@ -310,16 +315,21 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.leave_any_carrier(number);
         }
         let mut cursor =
-            self.entities
+            self.world
+                .entities
                 .begin(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
         while let Some(slot) = cursor.slot() {
             if bodies.contains(&slot) {
-                self.entities.erase(slot);
+                self.world.entities.erase(slot);
             }
-            cursor.step(&self.entities);
+            cursor.step(&self.world.entities);
         }
-        if self.selected.is_some_and(|index| bodies.contains(&index)) {
-            self.selected = None;
+        if self
+            .world
+            .selected
+            .is_some_and(|index| bodies.contains(&index))
+        {
+            self.world.selected = None;
         }
         for &number in &bodies {
             self.forget_body_number(number);
@@ -385,13 +395,13 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .collect();
         let mut hidden = 0;
         if !draw_indices.is_empty() {
-            let draws = Arc::make_mut(&mut self.prepared.draws);
+            let draws = Arc::make_mut(&mut self.world.prepared.draws);
             for draw_index in &draw_indices {
                 draws[*draw_index].indices.clear();
                 hidden += 1;
             }
         }
-        self.gpu = None;
+        self.world.gpu = None;
         // (3) Освободить гексы, если объект в реестре проходимости; когда реестр отвечает мимо
         // (клетка зовётся иначе) — ПО СЛЕДУ РАЗМЕЩЕНИЯ: AABB (или центр+кольцо без `box_size`) →
         // гексы → [`doors::write_edges`] open=true. Кейс `destruct(depot01a)` на freezone: клетка
@@ -401,10 +411,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // открытых рёбер `sub_437170`, как ForceOpen.
         let mut traced_cells: Vec<(usize, usize)> = Vec::new();
         let mut placement_traced = 0usize;
-        if let Some(grid) = self.sealed_grid.as_ref() {
+        if let Some(grid) = self.world.sealed_grid.as_ref() {
             traced_cells = placement_trace_cells(grid, object);
         }
-        if let Some(grid) = self.sealed_grid.as_mut() {
+        if let Some(grid) = self.world.sealed_grid.as_mut() {
             let opened_by_name = !self.objects.doors.cells().cells(name).is_empty() && {
                 let opened = self.objects.doors.force_open(name, grid.door_edges_mut());
                 if opened {
@@ -451,11 +461,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// (`SetOpen`, `sub_426670`), не Toggle: состояние ставится ЯВНО (`фаза > 0.5`), дверь в нужном
     /// состоянии не инвертируется — едет ноль фазы и хвостовые `0.2` (`sub_426BD0` при `|target −
     /// phase| < 0.001` движение не заводит); неизвестное имя — `0.0` (акт кончается на первом
-    /// `update`). Рёбра пишутся в ЗАПЕЧАТАННУЮ таблицу ([`Self::sealed_grid`],
+    /// `update`). Рёбра пишутся в ЗАПЕЧАТАННУЮ таблицу ([`World::sealed_grid`],
     /// `SealedGrid::door_edges_mut`), на которой `start_move_to_cursor` строит
     /// [`crate::logic::path::PassField`] («hex N is unreachable»); клик
     /// ([`Self::apply_object_use`]) и взрыв ([`Self::blow_doors_open`]) пишут туда же — запись в
-    /// сырую [`Self::grid`] ничего не меняла (`sub_4370A0` у оригинала пишет в единственную
+    /// сырую [`World::grid`] ничего не меняла (`sub_4370A0` у оригинала пишет в единственную
     /// таблицу, у порта их две). Успех поднимает [`GridOverlay::dirty`]. Память кампании
     /// ([`crate::logic::door_memory`]) скриптовая дверь НЕ наполняет: дерево 1 `levels.dat` пишет
     /// только `sub_57A960` (единственный вызывающий — клик-употребление `sub_56FE80`), иначе
@@ -463,6 +473,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     fn door(&mut self, name: &str, open: bool) -> f32 {
         let key = name.to_ascii_lowercase();
         let Some(grid) = self
+            .world
             .sealed_grid
             .as_mut()
             .map(crate::logic::hex::SealedGrid::door_edges_mut)
@@ -470,7 +481,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             eprintln!("kdr level {}: {name}: no grid, no doors", self.level.name);
             return 0.0;
         };
-        let now = self.clock_seconds;
+        let now = self.world.clock_seconds;
         let Some(seconds) = self.objects.doors.set_open(&key, grid, open, now) else {
             eprintln!(
                 "kdr level {}: {}({name}) -- no such door on this map",
@@ -688,9 +699,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// нет (подписчиков нет).
     fn set_alignment(&mut self, a: &str, b: &str, relation: alignment::Relation) {
         // Снято ДО записи тем же читателем, каким гейтится писатель ([ДИЗ 0x577DFD]): no-op-направление ничего не печатает и события 9 не шлёт.
-        let changed_ab = self.alignment.writer_relation(a, b) != relation;
-        let changed_ba = self.alignment.writer_relation(b, a) != relation;
-        self.alignment.set_relation(a, b, relation);
+        let changed_ab = self.world.alignment.writer_relation(a, b) != relation;
+        let changed_ba = self.world.alignment.writer_relation(b, a) != relation;
+        self.world.alignment.set_relation(a, b, relation);
         // Телеметрия headless-прогона: ОТНОШЕНИЕ сменилось.
         self.note_trace(
             "relation",
@@ -800,7 +811,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Сторона правится ОДНОЙ дверью — строка тела и младший байт слова записи ([`GameScene::recruit_into_player_squad`], адреса `sub_5287F0` там). Заходит через `sub_5C6780`,
         // который ДО смены стороны спрашивает, был ли отряд пуст, и пустому отряду выделяет новичка ([`GameScene::admit_into_player_squad`]).
         self.admit_into_player_squad(index);
-        self.squad.members.push(member);
+        self.world.squad.members.push(member);
         // ⛔ Портреты грузятся ОДИН РАЗ, на загрузке (`load_portraits`), и только для тел уже в
         // команде игрока: вступивший скриптом боец не попадал ни в один список ресурсов («у Джоба в
         // HUD нет аватарки»). `[ДАН]` тройка `Job.tga` / `Job_gray.tga` / `Job_dead.tga` в поставке
@@ -834,7 +845,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         eprintln!(
             "kdr level {}: add_hero({sys_id}) -- joined, squad is now {}",
             self.level.name,
-            self.squad.len()
+            self.world.squad.len()
         );
         true
     }
@@ -1049,10 +1060,13 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         placement.team = String::new();
         placement.subteam = String::new();
         // И слово записи, `[ДИЗ 0x5C71BF: mov [ebp+0xc], 8]` → `sub_5287F0(тело, 8)`.
-        self.entities.set_team(index, registry::TEAM_CIVILIAN);
-        self.squad.members.retain(|member| member.person != sys_id);
-        if self.selected == Some(index) {
-            self.selected = None;
+        self.world.entities.set_team(index, registry::TEAM_CIVILIAN);
+        self.world
+            .squad
+            .members
+            .retain(|member| member.person != sys_id);
+        if self.world.selected == Some(index) {
+            self.world.selected = None;
         }
         // Реплики об уходе — зеркало пополнения и тоже ПОСЛЕ смены команды: уходящий из команды 4 уже вышел, обход `broadcast_teammate_voices` его не найдёт, а `dismiss` он получает первым аргументом (`recon-recruit-phrases.md` §4, п. 3).
         self.broadcast_teammate_voices(
@@ -1071,7 +1085,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         eprintln!(
             "kdr level {}: remove_hero({sys_id}) -- left, squad is now {}",
             self.level.name,
-            self.squad.len()
+            self.world.squad.len()
         );
         true
     }
@@ -1117,7 +1131,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 self.level.name
             );
             eprintln!("{message}");
-            self.gpu_error = Some(format!("movie {name}: no transcoded .h264 beside the .bik"));
+            self.world.gpu_error =
+                Some(format!("movie {name}: no transcoded .h264 beside the .bik"));
             return;
         };
         // Тема уровня глохнет на время плёнки (`stop_theme`) + знание плеера о перерыве, чтобы после фильма она вернулась.
@@ -1204,7 +1219,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return None;
         };
-        let grid = self.grid.as_ref()?;
+        let grid = self.world.grid.as_ref()?;
         // Шаг 2. Форма зоны: `sub_633720` отвечает ПЕРВОЙ клеткой с этим именем в собственном порядке хранения оригинала (`Grid::named_cell`: не порядок файла).
         let (x, y) = match target {
             MoveTarget::Cell { x, y } => (x, y),
@@ -1248,10 +1263,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         // Шаг 5. Маршрут. Перед `sub_55C2E0` идёт `sub_55C270(entity, 0, 0, 3)` — свежая волна, что и есть пересчёт поля здесь.
         // Занятость walker-ная: скриптовая езда техники (и пеший скрипт) строится той же волной, что приказ игрока (полоса корпуса — [`Self::cut_path_at_swept_blockade`], враги не занимают клетки ТЕХНИКЕ игрока), [`Self::walker_occupancy`].
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let occupancy = self.walker_occupancy(body, self.body(body));
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let path = field.path_to(sealed, target_hex).unwrap_or_default();
         if path.is_empty() {
             eprintln!(
@@ -1316,7 +1331,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// оповещение `3` с виновником, реплика смерти, стратегия гибели, снятие записи.
     fn script_kill_by(&mut self, target: &str, perpetrator: Option<&str>) {
         // Акт держит `runtime::with`, а гибель оповещает кампанию тем же `with`: заявка кладётся в очередь и исполняется кадром ниже.
-        self.script_kill_queue
+        self.world
+            .script_kill_queue
             .push((target.to_owned(), perpetrator.map(str::to_owned)));
     }
 
@@ -1370,10 +1386,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         crate::logic::script_scene::ScriptSceneMode::gate_open(self.ui.screens)
     }
 
-    /// ≙ `SceneLock::SceneLock` (`sub_634B80`): запущена ещё одна `sscene`. `game.anispeed`, которого просит режим, возвращается наружу и ставится через [`Self::set_anispeed`]: живая смена перемасштабирует ЗАМЕРЕННЫЕ скорости корневого движения, это может сцена.
+    /// ≙ `SceneLock::SceneLock` (`sub_634B80`): запущена ещё одна `sscene`. `game.world.anispeed`, которого просит режим, возвращается наружу и ставится через [`Self::set_anispeed`]: живая смена перемасштабирует ЗАМЕРЕННЫЕ скорости корневого движения, это может сцена.
     fn enter_scene_mode(&mut self) {
         let (width, height) = self.ui.scene_mode_size;
-        let anispeed = self.anispeed;
+        let anispeed = self.world.anispeed;
         let stage = crate::logic::script_scene::SceneStage {
             hud: self.ui.hud.as_mut().map(|hud| &mut hud.screen),
             screens: &mut self.ui.screens,

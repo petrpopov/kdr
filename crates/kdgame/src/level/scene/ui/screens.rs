@@ -18,17 +18,17 @@ impl GameScene {
         use crate::logic::interface::Body;
 
         // Данные, заимствующие `&self`, снимаются заранее, чтобы потом взять `&mut self.ui.in_game_screens`.
-        let selected_description = self.selected.and_then(|index| {
+        let selected_description = self.world.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             Some(placement.description.clone())
         });
-        let selected_sys_name = self.selected.and_then(|index| {
+        let selected_sys_name = self.world.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             Some(placement.sys_name.clone())
         });
 
         // Данные карточки оружия.
-        let weapon_card = self.selected.and_then(|index| {
+        let weapon_card = self.world.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             let (weapon, ammo) =
                 carried::weapon_in_hands_with_ammo(&placement.inventory, &self.level.item_tables)?;
@@ -123,7 +123,7 @@ impl GameScene {
         let money = self.trade.purse.amount();
         // Экран героя (`InventoryScreen.txt` — лист персонажа с `move`, `moral`, `weight` и семью характеристиками) ≙ `sub_46D580`: вне боя ТЕКУЩИЕ очки действия маскируются, максимум остаётся ([`crate::level::hud::hero_move_text`]: разбор и обе строки формата).
         // Оба числа — оттуда же, откуда строка монитора ([`Self::hud_state`]): живой баланс `current_mp` и `turn_start_mp` снаряжения.
-        let hero_move = self.selected.and_then(|index| {
+        let hero_move = self.world.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             let max_mp = placement
                 .movement
@@ -131,15 +131,15 @@ impl GameScene {
                 .map_or(0, |movement| movement.turn_start_mp);
             Some((placement.current_mp.unwrap_or(0), max_mp))
         });
-        let in_combat = self.combat_mode.current;
+        let in_combat = self.world.combat.current;
         // Вес листа персонажа — по ЖИВОМУ инвентарю и живым каналам (читатель оригинала ходит по каналу веса, не по снимку): пересчёт до чтения.
-        if let Some(index) = self.selected {
+        if let Some(index) = self.world.selected {
             if self.ui.screens.current_name() == Some("InventoryScreen") {
                 self.refresh_movement_of(index);
             }
         }
         // «Характеристики 0/0, подпись Hero Name» (замер владельца): лист персонажа не наполнялся ничем, кроме денег и очков хода — восемь чисел ЛЕВОЙ колонки, три сопротивления, вес и имя оставались авторскими плейсхолдерами таблицы.
-        let hero_sheet = self.selected.and_then(|index| self.try_body(index));
+        let hero_sheet = self.world.selected.and_then(|index| self.try_body(index));
         let selected_display_name = hero_sheet.map(|placement| placement.display_name.clone());
         let hero_name = selected_display_name.clone();
         let hero_traits = hero_sheet.map(hero_trait_values);
@@ -264,12 +264,12 @@ impl GameScene {
                 })
         });
         // Вес отряда carried/max: пересчитывается по ЖИВОМУ инвентарю перед показом (`refresh_movement_of` — читатель оригинала ходит по каналу веса), покупка не оставляет цифру протухшей.
-        if let Some(index) = self.selected {
+        if let Some(index) = self.world.selected {
             if self.ui.screens.current_name() == Some("TradeScreen") {
                 self.refresh_movement_of(index);
             }
         }
-        let weight_text = self.selected.and_then(|index| {
+        let weight_text = self.world.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             let movement = placement.movement.as_ref()?;
             Some(format!(

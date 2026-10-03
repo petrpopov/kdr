@@ -28,7 +28,7 @@ impl GameScene {
         {
             let phase = match self.objects.doors.get(&part.name) {
                 Some(door) if door.forced => continue,
-                Some(door) => door.phase_at(self.clock_seconds),
+                Some(door) => door.phase_at(self.world.clock_seconds),
                 None => 0.0,
             };
             let sampled = part.tracks.sample_matrix(phase * part.tracks.duration());
@@ -56,11 +56,11 @@ impl GameScene {
     /// [`Self::visible_bodies_matching`] по [`squad::PLAYER_TEAM`]; «техника» —
     /// [`PopulationPlacement::is_vehicle`] и [`PopulationPlacement::is_robot`] (`sub_517300`,
     /// `tech.txt::type == robot`) **и** `team == `[`squad::PLAYER_TEAM`] (иначе один взломанный
-    /// робот зажигал иконки всех); «жёлтая рамка» — `self.selected == Some(index)`
+    /// робот зажигал иконки всех); «жёлтая рамка» — `self.world.selected == Some(index)`
     /// (`sub_572F80`/`sub_571F50` через `ActiveContext::SetActive` `0x51F950` → событие `11` →
     /// `sub_570CE0`), признаком «взломана» быть не может (флаг был бы константой). ⚠️ Подсветка и
     /// наличие в списке — РАЗНЫЕ условия: наличие — с первого замечания до смерти/смены
-    /// враждебности ([`Sighting::enemy_icon_roster`]), рамка — когда врага видит [`Self::selected`]
+    /// враждебности ([`Sighting::enemy_icon_roster`]), рамка — когда врага видит [`World::selected`]
     /// сейчас.
     /// ОТСТУПЛЕНИЕ: мёртвые исключены из ОБОИХ списков (критерии про смерть молчат; оригинал ведёт
     /// списки по СОБЫТИЯМ, порт перебирает — оставил бы иконку на трупе); у врагов колонка из
@@ -249,7 +249,7 @@ impl GameScene {
         }
     }
 
-    /// Номера всех ДРУГИХ сущностей, которых тело `index` видит сейчас ([`crate::logic::vision::body_visible`]) — минимальная проводка «кого видит выбранное тело»; живого тумана/кэша за ней нет (у оригинала тоже, см. `logic::vision`), ответ свежий на каждый вызов. `None`, если [`Self::sealed_grid`] недоступна или [`Self::spectator_of`] даёт `None`. Проходит через [`LevelData::world_trace`], то есть решает по настоящим треугольникам; обход по рёбрам сетки остаётся запасным ([`vision::body_visible`]), когда [`LevelData::world_trace`] пуста (уровень без `general/basis`).
+    /// Номера всех ДРУГИХ сущностей, которых тело `index` видит сейчас ([`crate::logic::vision::body_visible`]) — минимальная проводка «кого видит выбранное тело»; живого тумана/кэша за ней нет (у оригинала тоже, см. `logic::vision`), ответ свежий на каждый вызов. `None`, если [`World::sealed_grid`] недоступна или [`Self::spectator_of`] даёт `None`. Проходит через [`LevelData::world_trace`], то есть решает по настоящим треугольникам; обход по рёбрам сетки остаётся запасным ([`vision::body_visible`]), когда [`LevelData::world_trace`] пуста (уровень без `general/basis`).
     #[must_use]
     pub(in crate::level::scene) fn visible_bodies(&self, index: usize) -> Option<Vec<usize>> {
         self.visible_bodies_matching(index, |_| true)
@@ -283,7 +283,7 @@ impl GameScene {
         index: usize,
         keep: impl Fn(usize) -> bool + 'a,
     ) -> Option<impl Iterator<Item = usize> + 'a> {
-        let grid = self.sealed_grid.as_ref()?;
+        let grid = self.world.sealed_grid.as_ref()?;
         let observer = self.try_body(index)?;
         let spectator = self.spectator_of(index)?;
         let from_hex = observer.hex;

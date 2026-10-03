@@ -92,8 +92,8 @@ impl GameScene {
             // Тот же груз `{жертва, убийца, 0}` слышит и `ShootSndPlayer` каждого тела (`sub_5832E0`, case `3`): разорванную на части враждебную жертву, которую наблюдатель ВИДИТ, — «enemy died 2d:»; собственное убийство в состоянии стрельбы — «enemy died 3d:».
             self.shoot_snd_player_hears_a_death(index, killer, torn_apart);
         }
-        if self.selected == Some(index) {
-            self.selected = None;
+        if self.world.selected == Some(index) {
+            self.world.selected = None;
         }
         if self
             .movement
@@ -114,6 +114,7 @@ impl GameScene {
             let final_position = active.body.position();
             let final_facing = active.body.facing();
             let final_hex = self
+                .world
                 .grid
                 .as_ref()
                 .and_then(|grid| grid.world_to_hex(final_position.x, final_position.y))
@@ -146,9 +147,6 @@ impl GameScene {
         // Остаётся ли у тела ФИГУРА («мёртвые дроны остаются на карте»): труп-останок (`CorpseState`, человеческая/торговая стратегия) её хранит; уходящее целиком — техника (`sub_5824F0` → `sub_546430`) и разорванные тела (бит `0x200000` → `sub_546430`) — освобождает и слот показа (ветка снятия записи ниже).
         let mut keeps_a_figure = false;
         let Self {
-            entities,
-            rng,
-            grid,
             bus: EventBus {
                 death_strategies_run,
                 ..
@@ -159,6 +157,13 @@ impl GameScene {
             level: LevelData {
                 name: level_name, ..
             },
+            world:
+                World {
+                    entities,
+                    rng,
+                    grid,
+                    ..
+                },
             ..
         } = self;
         // `[ДИЗ 0x518C04: mov ecx, [esi + 0x2c]]` — стратегия лежит на самой сущности, берётся из записи, а не из размещения ([`Body::death_strategy`]).
@@ -262,7 +267,7 @@ impl GameScene {
                 // ≙ `sub_546430`: слот показа освобождается ДО стирания записи — рисуемый индекс лежит в записи.
                 self.undraw_bodies(&[index]);
             }
-            self.entities.erase(index);
+            self.world.entities.erase(index);
             // ⛔ Через ту же дверь, что исчезновение: всё, что сцена держит С КЛЮЧОМ-НОМЕРОМ, снимается вместе со слотом. Номер выдаётся заново ПЕРВЫМ СВОБОДНЫМ (`[ДИЗ 0x516EB7..0x516ECC]`), без этого мёртвый номер утащил бы новому жильцу память ИИ, бойца отряда и открытую торговлю ([`Self::forget_body_number`]).
             self.forget_body_number(index);
         }
@@ -288,6 +293,7 @@ impl GameScene {
         killer: Option<usize>,
     ) {
         let crew: Vec<usize> = self
+            .world
             .entities
             .walk(
                 registry::KIND_PEOPLE,
@@ -416,7 +422,7 @@ impl GameScene {
             && effects::playable(effects::HIT_BLOOD_SPOT)
         {
             let ground = self.ground_z_at(position);
-            let clock = self.clock_seconds;
+            let clock = self.world.clock_seconds;
             self.audio.effects.play_ground(
                 &self.audio.effect_table,
                 effects::HIT_BLOOD_SPOT,
@@ -437,14 +443,14 @@ impl GameScene {
         // `rand() % счёт` по клипам death-ячейки — тот же жребий, что крутит `sub_44A000`, но брошенный генератором сцены и записанный в дом. Пустая ячейка — `None`.
         let death_clip = stance_pools.as_ref().and_then(|pools| {
             let count = u32::try_from(pools.death.len()).unwrap_or(u32::MAX);
-            (count > 0).then(|| self.rng.next_below(count) as usize)
+            (count > 0).then(|| self.world.rng.next_below(count) as usize)
         });
         let drawn = self.drawn_body(index);
         // Код движения переводится в строку единственным переводчиком всех кодов деятельности (`sub_545CF0`).
         let playing = drawn.and(shoot_activity::anim_action(shoot_activity::ANIM_DEATH).map(
             |action| PlayingAction {
                 action,
-                since_clock: self.clock_seconds,
+                since_clock: self.world.clock_seconds,
                 clip: death_clip,
             },
         ));
@@ -458,7 +464,7 @@ impl GameScene {
             held_kind,
             orphaned,
         };
-        if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.gpu.as_mut()) {
+        if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.world.gpu.as_mut()) {
             gpu.set_character_action_clip_override(drawn, playing.action(), death_clip);
         }
         self.objects.corpses.lay(index, display);

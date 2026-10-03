@@ -9,6 +9,7 @@ impl GameScene {
     /// Ниже — док `announce_level_to_campaign`: сообщить кампании, на каком уровне она и кто в отряде. ≙ то, на что подписаны `PoL::ContextCondition` и `PoL::HeroCondition`; зовётся раз на вход в уровень из конструктора, ВЫШЕ часового кадра хода (порядок несущий, см. комментарий на месте вызова). Фаза — КАМПАНИИ ([`crate::logic::campaign::Campaign::phase`]), решается при загрузке `Campaign::enter_level`: переживает смену карты внутри эпизода и обнуляется сменой эпизода (раньше была [`LevelData::campaign_phase`] — один флаг `-phase`, и `phase(N)` двигал число, которого никто не читал). [`LevelData::campaign_phase`] остаётся флагом и запасным вариантом для сцены без кампании; оба стартуют с 0, против чего написан `context(h_house,0)` — самый первый триггер игры. Имена отряда — [`crate::logic::squad::SquadMember::person`], то есть `sys_name` из `people.txt` — тот же алфавит, в котором написан `hero(player)`.
     pub(in crate::level::scene) fn announce_level_to_campaign(&mut self) {
         let heroes: Vec<String> = self
+            .world
             .squad
             .members
             .iter()
@@ -52,9 +53,9 @@ impl GameScene {
         crate::logic::pol::runtime::with(&assets, |campaign| {
             // Акты получают ЭТУ СЦЕНУ: всё, что делают `spawnz`/`disappear`/`open`/`exp`/`alignment`/`level`, они делают с уровнем, на который смотрит игрок (`impl ScriptWorld for GameScene`); до этой строки каждый из шестнадцати глаголов уходил в `NoWorld`, то есть в никуда.
             campaign.tick(dt, self);
-            // Зазор «разговор → окно реплики» кончился — очередь пуста, ввод разморожен (защёлка [`Self::talk_hold`]).
+            // Зазор «разговор → окно реплики» кончился — очередь пуста, ввод разморожен (защёлка [`World::talk_hold`]).
             if !campaign.script_holds_the_game() {
-                self.talk_hold = false;
+                self.world.talk_hold = false;
             }
             // Отложенный прилавок открывается, когда разговор доигран: очередь актов пуста И выдача bring разрешена (ни вопроса, ни отложенного ответа). Так реплика «рад, что принёс» играется ДО прилавка, а не поверх него, и вопрос «Вы желаете отдать предметы?» не встаёт над открытым экраном торговли.
             if let Some(trader) = self.trade.pending {
@@ -71,7 +72,7 @@ impl GameScene {
             self.poll_journal(campaign);
         });
         // Сценарные смерти, отложенные актами этого кадра (внутри `with` гибель реентрантна). Полный путь `sub_518BC0`: оповещение `3` с виновником, реплика смерти, стратегия гибели, снятие записи.
-        let pending_kills = std::mem::take(&mut self.script_kill_queue);
+        let pending_kills = std::mem::take(&mut self.world.script_kill_queue);
         for (target, perpetrator) in pending_kills {
             let Some(index) = self.body_by_sys_name(&target) else {
                 eprintln!("kdr pol: kill/die({target}): тела с таким именем нет");
@@ -82,23 +83,25 @@ impl GameScene {
                 .and_then(|name| self.body_by_sys_name(name));
             self.debug_kill_body(index, killer);
         }
-        // Прогон скриптовой очереди кончился, а чей-то экипаж так и НЕ был подобран новым корпусом (носитель исчез без `spawnz`-продолжения — финал маршрута трамвая `china_train_01_move_3`). Остаток выбрасывается видимо на клетки вокруг СТАРОГО места носителя — путь гибели `sub_5824F0` (`[ДИЗ 0x582666]` показать фигуру + `sub_598770` на свободные клетки), тот же, что до заведения [`Self::respawn_crew`].
+        // Прогон скриптовой очереди кончился, а чей-то экипаж так и НЕ был подобран новым корпусом (носитель исчез без `spawnz`-продолжения — финал маршрута трамвая `china_train_01_move_3`). Остаток выбрасывается видимо на клетки вокруг СТАРОГО места носителя — путь гибели `sub_5824F0` (`[ДИЗ 0x582666]` показать фигуру + `sub_598770` на свободные клетки), тот же, что до заведения [`World::respawn_crew`].
         self.drop_stranded_respawn_crews();
     }
 
     /// Фолбэк ожидания пересадки — см. [`GameScene::pump_campaign`] и [`RespawnCrew`]. Выбрасывает только ПРОСРОЧЕННЫЕ записи (дедлайн 2 с): межкадровые разрывы листьев не должны превращать переезд в высадку на месте посадки.
     pub(in crate::level::scene) fn drop_stranded_respawn_crews(&mut self) {
-        if self.respawn_crew.is_empty() {
+        if self.world.respawn_crew.is_empty() {
             return;
         }
         let now = self.bus.trace_tick;
         let stranded: Vec<RespawnCrew> = self
+            .world
             .respawn_crew
             .iter()
             .filter(|crew| now >= crew.due_tick)
             .cloned()
             .collect();
-        self.respawn_crew
+        self.world
+            .respawn_crew
             .retain(|crew| now < crew.due_tick && !crew.passengers.is_empty());
         for crew in stranded {
             let occupied: Vec<bool> = self
@@ -107,6 +110,7 @@ impl GameScene {
                 .map(Option::is_some)
                 .collect();
             let mut cells = self
+                .world
                 .grid
                 .as_ref()
                 .map(|grid| carrier::drop_cells(grid, &occupied, crew.hex, crew.rings))
@@ -135,10 +139,10 @@ impl GameScene {
         &mut self,
         campaign: &crate::logic::pol::runtime::PolRuntime,
     ) {
-        if self.clock_seconds < self.journal.poll_due {
+        if self.world.clock_seconds < self.journal.poll_due {
             return;
         }
-        self.journal.poll_due = self.clock_seconds + JOURNAL_POLL_PERIOD;
+        self.journal.poll_due = self.world.clock_seconds + JOURNAL_POLL_PERIOD;
         // Счётчик один на обе половины (`sub_57CBF0` = `++dword_710F24` зовётся и из `Diary::Add`, и из `Archive::Add`), поэтому «В журнал добавлена запись» честно отвечает и на info-записи реестра знаний.
         if !campaign.journal_changed_since(self.journal.stamp)
             && self.database.stamp == self.database.seen

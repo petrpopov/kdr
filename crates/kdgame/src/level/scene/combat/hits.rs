@@ -69,13 +69,13 @@ impl GameScene {
         };
         // Разбор по полям: телу нужен mutable заём реестра, а весу — таблицы.
         let Self {
-            entities,
             level:
                 LevelData {
                     item_tables,
                     item_sets,
                     ..
                 },
+            world: World { entities, .. },
             ..
         } = self;
         let Some(placement) = Self::body_of_mut(entities, index) else {
@@ -297,7 +297,7 @@ impl GameScene {
                 // значениями. У техники кровавого драйвера нет (смерть — `death_effect` в
                 // `VehicleDeathStrategy`): блок слота 0 `sub_584C60` молчит.
                 let meat_to = [impact[0], impact[1], self.ground_z_at(impact) + 1.0];
-                let clock = self.clock_seconds;
+                let clock = self.world.clock_seconds;
                 let target_is_tech = self
                     .try_body(target_index)
                     .is_some_and(|placement| placement.is_tech || placement.is_robot);
@@ -392,14 +392,14 @@ impl GameScene {
     ) -> f32 {
         self.anim_action_pool(body, action)
             .get(clip)
-            .map_or(0.0, |clip| clip.duration() / self.anispeed)
+            .map_or(0.0, |clip| clip.duration() / self.world.anispeed)
     }
 
     /// Сколько играет клип тела для `action`, в немасштабированных секундах уровня. Эталон «сколько играет действие» — [`Self::anim_seconds_for_clip`] по выбранному варианту; эта функция остаётся для мест без заказа варианта (двери, пустые ячейки) и отвечает первой ячейкой пула по правилу «любой клип пула равнодостоин» (`PopulationPlacement::walk_speed`). ОТСТУПЛЕНИЕ: оригинал возвращает длину реально запущенного клипа.
     pub(in crate::level::scene) fn anim_seconds(&self, body: usize, action: Action) -> f32 {
         self.anim_action_pool(body, action)
             .first()
-            .map_or(0.0, |clip| clip.duration() / self.anispeed)
+            .map_or(0.0, |clip| clip.duration() / self.world.anispeed)
     }
 
     /// Поглощает [`CharacterOutbox::shot`]: `Some((index, action, clip))` ровно на один кадр, когда активность стрельбы запросила клип, иначе `None`. Тот же разовый пуш, что [`Self::take_stopped_movement_action`], в тот же `crate::level::gpu::GpuLevel::set_character_action_clip_override`. На этой строке держится симптом: без неё стреляющее тело играет idle-пул, и игрок не видит, кто стрелял. Вариант клипа едет ВНУТРИ заказа: выбран (и записан в реестр) в момент заказа тем же жребием, каким отмерен дедлайн активности.

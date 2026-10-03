@@ -103,10 +103,9 @@ fn sweep_h_house_hex_points() {
             };
             let layers = scene.grid_overlay_layers();
             // Годной точка считается ТОЛЬКО когда превью довело маршрут ровно до гекса под курсором: иначе слой показывает запасную «самую дальнюю клетку», а сам гекс недосягаем, и клик по нему никуда не отправит.
-            let reaches = layers
-                .path
-                .last()
-                .is_some_and(|tail| *tail == scene.grid.as_ref().expect("grid").hexes[hex].center);
+            let reaches = layers.path.last().is_some_and(|tail| {
+                *tail == scene.world.grid.as_ref().expect("grid").hexes[hex].center
+            });
             if reaches && layers.path.len() >= 3 {
                 hits.push(((x, y), hex, layers.path.len()));
             }
@@ -169,10 +168,13 @@ fn dropping_the_selection_leaves_no_grey_route_behind() {
 
     move_mouse(&mut scene, &mut ctx, x, y);
     assert_eq!(scene.cursor_target_hex(), Some(hovered));
-    assert!(scene.selected.is_some(), "the level enters with a body up");
+    assert!(
+        scene.world.selected.is_some(),
+        "the level enters with a body up"
+    );
 
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert!(scene.selected.is_none(), "`Esc` drops the selection");
+    assert!(scene.world.selected.is_none(), "`Esc` drops the selection");
     // Мышь двигается и после снятия — именно тогда устаревший маршрут и был виден.
     move_mouse(&mut scene, &mut ctx, x + 3, y + 3);
     assert!(
@@ -204,7 +206,7 @@ fn dropping_the_selection_leaves_no_grey_route_behind() {
 fn debug_set_cursor_hex_routes_the_path_and_none_restores_the_farthest_fallback() {
     let mut scene = real_h_house();
     scene.set_path_preview(true);
-    let grid = scene.grid.clone().expect("h_house ships a grid");
+    let grid = scene.world.grid.clone().expect("h_house ships a grid");
     let default_layers = scene.grid_overlay_layers();
     assert!(
         default_layers.path.len() >= 2,
@@ -258,7 +260,7 @@ fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placehold
     );
 
     let layers = scene.grid_overlay_layers();
-    let grid = scene.grid.clone().expect("h_house ships a grid");
+    let grid = scene.world.grid.clone().expect("h_house ships a grid");
     let anchored = scene
         .overlay
         .anchored
@@ -295,7 +297,7 @@ fn cursor_route_cost_matches_the_movepoints_formula_for_a_reachable_hex() {
     let mut scene = real_h_house();
     // Превью нужно лишь назвать достижимый гекс для оценки; сама цена (`cursor_route_cost`) от опции не зависит.
     scene.set_path_preview(true);
-    let grid = scene.grid.clone().expect("h_house ships a grid");
+    let grid = scene.world.grid.clone().expect("h_house ships a grid");
     let default_layers = scene.grid_overlay_layers();
     assert!(
         default_layers.path.len() >= 2,

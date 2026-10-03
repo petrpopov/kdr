@@ -12,6 +12,6 @@ pub(in crate::level::scene) struct CombatMode {
     /// в зоне ВСЕ достижимые гексы), цену/нехватку у курсора (`sub_572470`), передачу хода
     /// (`sub_557150`).
     pub(in crate::level::scene) current: bool,
-    /// Закрепление [`GameScene::combat_mode`] для тестов и съёмки ([`GameScene::debug_pin_combat_mode`]); `None` — флаг по популяции.
+    /// Закрепление [`World::combat`] для тестов и съёмки ([`GameScene::debug_pin_combat_mode`]); `None` — флаг по популяции.
     pub(in crate::level::scene) pin: Option<bool>,
 }

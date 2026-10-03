@@ -10,7 +10,7 @@ impl GameScene {
         // Клип-плоскости — та же история: у оригинала глобальная структура `0x70E784` (`sub_4B12D0`), а не поле камеры; пересоздание не должно возвращать дефолты кода.
         let clip_planes = self.rig.camera.clip_planes();
         self.rig.camera = Camera::from_pose(
-            &self.prepared.bounds,
+            &self.world.prepared.bounds,
             CameraPose {
                 position: glam::Vec3::new(pose[0], pose[1], pose[2]),
                 yaw_radians: pose[3].to_radians(),
@@ -21,11 +21,11 @@ impl GameScene {
         self.rig.camera.set_clip_planes(clip_planes);
     }
 
-    /// Наводит камеру на слот точки перехода `point` (1..=8) для `-entry N` ([`crate::core::cli::LaunchOptions::entry`]) вместо точных координат `-pose`. Гексы слота — из `Models/<level>.grid` (`logic::transitions::CrossingPoints`), читаются из [`Self::grid`] (разобран один раз при загрузке для населения, не перечитывается),
+    /// Наводит камеру на слот точки перехода `point` (1..=8) для `-entry N` ([`crate::core::cli::LaunchOptions::entry`]) вместо точных координат `-pose`. Гексы слота — из `Models/<level>.grid` (`logic::transitions::CrossingPoints`), читаются из [`World::grid`] (разобран один раз при загрузке для населения, не перечитывается),
     /// кадрируются как [`Camera::from_bounds`] кадрирует уровень при старте: отсутствующий или вырожденный участок деградирует к тому же консервативному запасному варианту, что у уровня с пустыми габаритами.
     /// При любом сбое (нет `.grid`, не разобрался, нет слота) сообщает причину и оставляет камеру как поставила `load` — отладочное удобство не должно ронять загрузку.
     pub fn aim_camera_at_entry(&mut self, point: u8) -> Result<(), String> {
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             let reason = self
                 .level
                 .grid_diagnostic
@@ -71,7 +71,7 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn focus_subject_position(&self) -> Option<[f32; 3]> {
         // Через [`Self::entity_world_position`], а не размещение: иначе `Пробел` во время ходьбы наводит камеру на клетку, с которой боец УЖЕ ушёл.
-        let index = self.selected.or_else(|| {
+        let index = self.world.selected.or_else(|| {
             self.bodies()
                 .find(|(_, placement)| {
                     placement.team == squad::PLAYER_TEAM && placement.section == Section::People
@@ -139,6 +139,7 @@ impl GameScene {
             return false;
         };
         let Some(world) = self
+            .world
             .gpu
             .as_ref()
             .and_then(|gpu| gpu.character_bone_world(drawn, &bone))
@@ -151,7 +152,7 @@ impl GameScene {
 
     /// Цикл этажей под именем кнопки HUD — `sub_570080`, код, который запускают и виджет `roof`, и клавиша `Home`.
     pub(in crate::level::scene) fn toggle_roofs(&mut self) {
-        self.floor_visibility = match self.floor_visibility {
+        self.world.floor_visibility = match self.world.floor_visibility {
             FloorVisibility::All => FloorVisibility::GroundOnly,
             FloorVisibility::GroundOnly => FloorVisibility::All,
         };
@@ -230,12 +231,12 @@ impl GameScene {
             .map(|hit| hit.distance)
     }
 
-    /// Горизонтальный размах уровня для [`Camera::clamp_to_level`] — из центров гексов [`Self::grid`], при первом использовании, кэш в [`CameraRig::grid_world_extent`]. Центры гексов, а не коробка с запасом: оригинал ограничивает точку в 15 единицах перед глазом ЦЕЛОЧИСЛЕННЫМИ размерами сетки, коробка по центрам — ближайшее, что даёт разобранная сетка; полгекса запаса много меньше пробной дистанции 15.
+    /// Горизонтальный размах уровня для [`Camera::clamp_to_level`] — из центров гексов [`World::grid`], при первом использовании, кэш в [`CameraRig::grid_world_extent`]. Центры гексов, а не коробка с запасом: оригинал ограничивает точку в 15 единицах перед глазом ЦЕЛОЧИСЛЕННЫМИ размерами сетки, коробка по центрам — ближайшее, что даёт разобранная сетка; полгекса запаса много меньше пробной дистанции 15.
     pub(in crate::level::scene) fn level_world_extent(&mut self) -> Option<[f32; 4]> {
         if let Some(extent) = self.rig.grid_world_extent {
             return Some(extent);
         }
-        let grid = self.grid.as_ref()?;
+        let grid = self.world.grid.as_ref()?;
         let mut extent = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for hex in &grid.hexes {
             let [x, y, _] = hex.center;
@@ -264,7 +265,7 @@ impl GameScene {
             return;
         };
         // `sub_52AB50` строит take ДО того, как что-либо наводится; прицел ниже — первый период take, выданный руками: порт взводит таймер на `now + period`, а не на `next_at = 0` оригинала (`camera_take`).
-        self.rig.take = Some(EntityTake::new(index, self.clock_seconds));
+        self.rig.take = Some(EntityTake::new(index, self.world.clock_seconds));
         // ≙ `CameraDeviceImp` слот 3 (`sub_54F3C0`) с ненулевым аргументом: занавес скрытого движения падает сразу, чтобы было на что смотреть при езде take.
         self.ui.forms.set_camera_take(true);
         self.center_camera_on_body(position);
@@ -285,7 +286,7 @@ impl GameScene {
             self.ui.forms.set_camera_take(false);
             return;
         };
-        let now = self.clock_seconds;
+        let now = self.world.clock_seconds;
         if !self.rig.take.is_some_and(|take| take.due(now)) {
             return;
         }

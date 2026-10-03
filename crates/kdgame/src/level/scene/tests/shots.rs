@@ -202,7 +202,10 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
     // Соседи — «игрок»: цель и оба соседа одной фракции, все враждебны стрелку. И строкой, и СЛОВОМ: враждебность читает слово записи (`hostile_between_in`), строка — второй хозяин для остальных читателей.
     for body in [near_left, near_right] {
         scene.body_mut(body).team = squad::PLAYER_TEAM.to_owned();
-        scene.entities.set_team(body, registry::TEAM_PLAYER_SQUAD);
+        scene
+            .world
+            .entities
+            .set_team(body, registry::TEAM_PLAYER_SQUAD);
     }
     let at = scene.body(enemy).position;
     let sky = at[2] + 50.0;
@@ -219,9 +222,9 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
     let mut strays = 0;
     for _ in 0..200 {
         let stray = scatter_first_miss_in(
-            &scene.entities,
-            &mut scene.rng,
-            &scene.alignment,
+            &scene.world.entities,
+            &mut scene.world.rng,
+            &scene.world.alignment,
             enemy,
             target,
             muzzle,
@@ -255,14 +258,17 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
         scene.body_mut(body).team = "enemy".to_owned();
     }
     scene.body_mut(civ_enemy_side).position = [at[0] - 9.0, at[1] - 3.0, sky];
-    scene.entities.set_team(enemy, registry::TEAM_PLAYER_SQUAD);
+    scene
+        .world
+        .entities
+        .set_team(enemy, registry::TEAM_PLAYER_SQUAD);
     scene.body_mut(enemy).team = squad::PLAYER_TEAM.to_owned();
     for _ in 0..24 {
         assert_eq!(
             scatter_first_miss_in(
-                &scene.entities,
-                &mut scene.rng,
-                &scene.alignment,
+                &scene.world.entities,
+                &mut scene.world.rng,
+                &scene.world.alignment,
                 enemy,
                 near_left,
                 muzzle,
@@ -345,7 +351,7 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
             break;
         };
         let deadline = shot.activity.deadline();
-        scene.clock_seconds = scene.clock_seconds.max(deadline) + 1.0 / 30.0;
+        scene.world.clock_seconds = scene.world.clock_seconds.max(deadline) + 1.0 / 30.0;
         scene.advance_active_shot(1.0 / 30.0);
         scene.take_shot_action();
     }
@@ -410,7 +416,7 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
     scene.body_mut(shooter).subteam = "police".to_owned();
     // Стрелок — «enemy» строкой И словом реестра (враждебность читает оба).
     scene.body_mut(shooter).team = "enemy".to_owned();
-    scene.entities.set_team(shooter, registry::TEAM_ENEMY);
+    scene.world.entities.set_team(shooter, registry::TEAM_ENEMY);
     let target = scene
         .bodies()
         .find(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
@@ -437,7 +443,10 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
         .expect("h_house places a second civilian");
     for body in [near_left, near_right] {
         scene.body_mut(body).team = squad::PLAYER_TEAM.to_owned();
-        scene.entities.set_team(body, registry::TEAM_PLAYER_SQUAD);
+        scene
+            .world
+            .entities
+            .set_team(body, registry::TEAM_PLAYER_SQUAD);
     }
     let at = scene.body(shooter).position;
     let sky = at[2] + 50.0;
@@ -493,7 +502,7 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
                 break;
             };
             let deadline = shot.activity.deadline();
-            scene.clock_seconds = scene.clock_seconds.max(deadline) + 1.0 / 30.0;
+            scene.world.clock_seconds = scene.world.clock_seconds.max(deadline) + 1.0 / 30.0;
             scene.advance_active_shot(1.0 / 30.0);
             scene.take_shot_action();
             let Some(shot) = scene.inflight.shot.as_ref() else {
@@ -609,7 +618,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
             break;
         };
         let deadline = shot.activity.deadline();
-        scene.clock_seconds = scene.clock_seconds.max(deadline) + dt;
+        scene.world.clock_seconds = scene.world.clock_seconds.max(deadline) + dt;
         scene.advance_active_shot(dt);
         scene.take_shot_action();
         let Some(shot) = scene.inflight.shot.as_ref() else {
@@ -617,7 +626,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
         };
         if let Some(pending) = shot.activity.manager.in_flight.first() {
             // Ровно это показание часов прочёл advance: выстрел прозвучал в нём же.
-            fire_clock = scene.clock_seconds;
+            fire_clock = scene.world.clock_seconds;
             record = Some(*pending);
             break;
         }
@@ -707,6 +716,7 @@ fn the_action_timer_measures_the_clip_actually_selected() {
     );
     let two_variants: Arc<[Arc<Clip>]> = Arc::from(vec![short, long]);
     let body = scene
+        .world
         .entities
         .payload_mut(shooter)
         .expect("стрелок в реестре");
@@ -737,8 +747,8 @@ fn the_action_timer_measures_the_clip_actually_selected() {
                 break;
             };
             let deadline = shot.activity.deadline();
-            scene.clock_seconds = scene.clock_seconds.max(deadline) + dt;
-            let clock = scene.clock_seconds;
+            scene.world.clock_seconds = scene.world.clock_seconds.max(deadline) + dt;
+            let clock = scene.world.clock_seconds;
             scene.advance_active_shot(dt);
             if let Some((_index, action, clip)) = scene.take_shot_action() {
                 let playing = scene
@@ -1373,11 +1383,11 @@ fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
 #[test]
 fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
     let mut scene = real_h_house();
-    assert_eq!(scene.clock_seconds, 0.0, "свежая сцена: birth = 0");
+    assert_eq!(scene.world.clock_seconds, 0.0, "свежая сцена: birth = 0");
     // Куб 1×1×1: r = объём^¼ = 1, слои дают int(Density)+3 = 53/153/53 обломков (Density 50/150/50, кап 384 не достигнут).
     let aabb = ([2.0, 2.0, 2.0], [3.0, 3.0, 3.0]);
     // Расход RNG: ровно 15 вещественных бросков на обломок; клон до спавна догоняет состояние за столько шагов, сколько спавн потратил.
-    let mut probe = scene.rng;
+    let mut probe = scene.world.rng;
     let spawned =
         scene.debug_spawn_debris_flight(objects::CrushType::Wood, [2.5, 2.5, 3.5], aabb, None);
     assert_eq!(spawned, 259, "int(Density·1)+3 на каждый из трёх слоёв");
@@ -1385,9 +1395,9 @@ fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
         let _ = probe.next_f32();
     }
     assert_eq!(
-        probe, scene.rng,
+        probe, scene.world.rng,
         "расход вещества != 15·N; probe={probe:?}, rng={:?}",
-        scene.rng
+        scene.world.rng
     );
     let pieces = &scene.destruction.debris;
     let layers = [
@@ -1501,7 +1511,7 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
         .into_iter()
         .flatten()
     {
-        assert!(scene.prepared.draws[draw_index].indices.is_empty());
+        assert!(scene.world.prepared.draws[draw_index].indices.is_empty());
     }
     // Скриптовый destruct БЕЗ точки удара тоже даёт осколки — треугольники меша (dir = 0,0,1), каждый отдельным дроу `shard:{имя}:{i}` в слепке уровня.
     let shards = scene.debug_shard_pushes();
@@ -1511,6 +1521,7 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
     );
     assert!(
         scene
+            .world
             .prepared
             .draws
             .iter()
@@ -1798,7 +1809,7 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
     let mut mark_only = real_level("h_sandbox");
     mark_only.apply_bullet_arrival(shooter, arrival(target), "hit_huge_g_explosion_fire");
     let materials: Vec<String> = mark_only
-        .debug_effect_sprites(mark_only.clock_seconds)
+        .debug_effect_sprites(mark_only.world.clock_seconds)
         .into_iter()
         .map(|(material, _)| material)
         .collect();
@@ -1849,7 +1860,7 @@ fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
     let drone = scene
         .body_numbers()
         .find(|&number| {
-            scene.entities.payload(number).is_some_and(|body| {
+            scene.world.entities.payload(number).is_some_and(|body| {
                 body.death_strategy == crate::logic::death::DeathStrategy::Vehicle
             })
         })

@@ -7,7 +7,10 @@ impl GameScene {
     /// ⚠️ Любой новый вызов `GpuLevel::set_character_*_override` / `character_bone_world` обязан идти сюда: без перевода код МОЛЧА работает на картах без пропущенных тел (`h_house`: 31 = 31) и ломается там, где пропуски есть (`china_town`: 71 против 68) — фигурка стояла на месте, пока очки списывались и кольцо выделения уезжало на новый гекс.
     #[must_use]
     pub fn drawn_body(&self, placement: usize) -> Option<usize> {
-        self.entities.payload(placement).and_then(|body| body.drawn)
+        self.world
+            .entities
+            .payload(placement)
+            .and_then(|body| body.drawn)
     }
 
     /// ЕДИНСТВЕННАЯ дверь к телу — по номеру сущности. `[ДИЗ 0x515C40]` «взять сущность по номеру» у оригинала — одно чтение слота (`mov eax,[edx+ecx*4]`) с проверкой `id == 0 || id >= 0x100`, бросающей исключение. Здесь то же: номер вне массива или пустой слот — паника, а не тихий возврат чужого тела.
@@ -34,12 +37,12 @@ impl GameScene {
     /// Тело по номеру, либо `None` — для номера вне массива и освободившегося слота.
     #[must_use]
     pub fn try_body(&self, number: usize) -> Option<&PopulationPlacement> {
-        Self::body_of(&self.entities, number)
+        Self::body_of(&self.world.entities, number)
     }
 
     /// [`Self::try_body`] на запись.
     pub fn try_body_mut(&mut self, number: usize) -> Option<&mut PopulationPlacement> {
-        Self::body_of_mut(&mut self.entities, number)
+        Self::body_of_mut(&mut self.world.entities, number)
     }
 
     /// Та же дверь для места, которое заимствует сцену ПО ЧАСТЯМ. [`Self::body_mut`] держит всю сцену, а половине правок тела нужны ещё таблицы предметов, генератор, склад выпавшего: такое место разбирает `self` на поля (`let Self { .. } = self`) и приходит сюда с реестром — перевод «номер → тело» остаётся ОДНИМ выражением, а не расходится по десятку `payload_mut(n)`.
@@ -60,21 +63,24 @@ impl GameScene {
 
     /// Наборы клипов обеих стоек этого тела ([`Body::stance_pools`]).
     pub(in crate::level::scene) fn body_pools(&self, number: usize) -> Option<&BodyPools> {
-        self.entities
+        self.world
+            .entities
             .payload(number)
             .and_then(|body| body.stance_pools.as_ref())
     }
 
     /// Что торговец продаёт ([`Body::stock`]); `None` у всех, кто не прилавок, и у номера без тела.
     pub(in crate::level::scene) fn body_stock(&self, number: usize) -> Option<&[carried::Carried]> {
-        self.entities
+        self.world
+            .entities
             .payload(number)
             .and_then(|body| body.stock.as_deref())
     }
 
     /// Номер тела с НАИМЕНЬШИМ номером, у которого есть прилавок, — обходом реестра. Один вызывающий, отладочный ([`Self::debug_open_screen`]): у игры торговец приходит от клика по телу.
     pub(in crate::level::scene) fn first_trader_with_stock(&self) -> Option<usize> {
-        self.entities
+        self.world
+            .entities
             .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
             .find(|(_, entry)| entry.payload().stock.is_some())
             .map(|(number, _)| number)
@@ -85,7 +91,8 @@ impl GameScene {
         &mut self,
         number: usize,
     ) -> Option<&mut Vec<carried::Carried>> {
-        self.entities
+        self.world
+            .entities
             .payload_mut(number)
             .and_then(|body| body.stock.as_mut())
     }
@@ -102,7 +109,8 @@ impl GameScene {
     /// ⛔ Не перебор списка: у реестра дырки от освободившихся номеров, число слотов ничего не значит; «сколько тел» считает этот обход.
     /// Тело берётся ПРЯМО ИЗ ЗАПИСИ, не вторым обращением по номеру: у оригинала шаг `sub_513AF0` уже держит указатель на сущность (`[ДИЗ 0x513B02 test ebx,ebx]`), разыменование итератора его отдаёт. Прежний `expect("реестр выдал номер, за которым нет тела")` был единственным местом сверки двух хозяев — сверять стало нечего.
     pub fn bodies(&self) -> impl Iterator<Item = (usize, &PopulationPlacement)> + '_ {
-        self.entities
+        self.world
+            .entities
             .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
             .map(|(number, entry)| (number, entry.payload().placement()))
     }
@@ -144,7 +152,8 @@ impl GameScene {
     /// поведения не меняет: луч идёт на уровне глаз, цилиндр наведения вдвое ниже — на ровной земле
     /// трассировка не находит никого.
     pub fn bodies_on_map(&self) -> impl Iterator<Item = (usize, &PopulationPlacement)> + '_ {
-        self.entities
+        self.world
+            .entities
             .walk(
                 registry::ANY_KIND,
                 registry::ANY_TEAM,
@@ -155,7 +164,8 @@ impl GameScene {
 
     /// Номера всех тел карты тем же обходом, что [`Self::bodies`] — для места, которому нужен один номер, а тело оно возьмёт потом (в том числе через `&mut self`).
     pub fn body_numbers(&self) -> impl Iterator<Item = usize> + '_ {
-        self.entities
+        self.world
+            .entities
             .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
             .map(|(number, _)| number)
     }
@@ -172,7 +182,7 @@ impl GameScene {
     /// [`crate::logic::squad::SquadMember::body`], [`TradeUi::with`], [`CombatInFlight::shot`],
     /// [`CharacterOutbox::shot`], [`TurnState::active_rotation`], [`Self::active_movement`],
     /// [`PendingApproaches::use_`], [`MovementState::script_tickets`], [`CursorState::pick_dirty`],
-    /// [`Camera::attached_body`]; [`Self::selected`] — у вызывающего ([`GameScene::disappear`]).
+    /// [`Camera::attached_body`]; [`World::selected`] — у вызывающего ([`GameScene::disappear`]).
     /// Стрелок ([`CombatInFlight::shot`]) у оригинала УКАЗАТЕЛЬ: `[ДИЗ 0x5BA702..0x5BA712]` очередь
     /// пуль (`sub_5BA6B0`) спрашивает `call 0x523a40` и при отказе обнуляет исполнителя; `[ДИЗ
     /// 0x523A90]` `sub_523A40` ищет именно указатель — на переиспользованном номере остаток очереди
@@ -201,7 +211,7 @@ impl GameScene {
         // Дерево поведения адресует лист НОМЕРОМ; без этого новое тело получало бы чужой узел (или «уже отходил» и не ходило бы вовсе).
         self.turn.ring.forget_body(number);
         // Боец отряда связан с телом номером, а не порядком ([`crate::logic::squad::SquadMember::body`]); номер без тела снимается здесь же — иначе `Squad::adopt_poses` нашёл бы по нему НОВОГО жильца слота и увёз бы на следующую карту его позу. Сам боец в списке остаётся: отряд `disappear` не распускает, ему просто нечего показывать на этой карте.
-        for member in &mut self.squad.members {
+        for member in &mut self.world.squad.members {
             if member.body == Some(number) {
                 member.body = None;
             }
@@ -280,6 +290,7 @@ impl GameScene {
         }
         // `N2`: и ПАССАЖИРЫ. Поле «носитель» у оригинала — указатель (`sub_515EE0`), у порта номер, и здесь способы расходятся: слот носителя освободится, первый созданный получит тот же номер, и пассажир по номеру «сидел» бы уже в нём. Высадка возвращает им бит `0x10000` — обходам «на карте».
         let orphans: Vec<usize> = self
+            .world
             .entities
             .walk(
                 registry::ANY_KIND,
@@ -294,11 +305,11 @@ impl GameScene {
         }
     }
 
-    /// Общий список сущностей — [`Self::entities`], только на чтение. Реестр живёт в держателе ВЕСЬ ЗАПУСК ([`super::entities`], ≙ ленивый статик `0x516550`), сцена держит его в аренду; через смену карты отряд переживает теми же записями и номерами.
+    /// Общий список сущностей — [`World::entities`], только на чтение. Реестр живёт в держателе ВЕСЬ ЗАПУСК ([`super::entities`], ≙ ленивый статик `0x516550`), сцена держит его в аренду; через смену карты отряд переживает теми же записями и номерами.
     /// Номер слота — номер сущности и номер тела ([`Self::body`]). Отдаётся наружу, иначе проводку реестра нечем проверить: у него пока нет видимого на экране следствия.
     #[must_use]
     pub fn entities(&self) -> &registry::Registry<Body> {
-        &self.entities
+        &self.world.entities
     }
 
     /// Исчерпан ли пул ОЗ тела? `false` у тела, здоровья которого порт не ведёт (машина, торговец): это ДРУГОЕ утверждение, чем «0 ОЗ» ([`PopulationPlacement::health`]), и счёт их мёртвыми вывел бы всю технику из игры.

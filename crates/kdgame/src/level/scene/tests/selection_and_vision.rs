@@ -356,10 +356,10 @@ fn a_shift_click_turns_the_selected_body_toward_the_point() {
         .find(|(_, placement)| placement.sys_name == "player")
         .map(|(number, placement)| (number, placement.position))
         .expect("на h_house стоит Хакер");
-    scene.selected = Some(body);
+    scene.world.selected = Some(body);
 
     // Клетка в стороне от тела: центр гекса — мировая точка, как `device->hex`.
-    let grid = scene.grid.as_ref().expect("h_house has a grid");
+    let grid = scene.world.grid.as_ref().expect("h_house has a grid");
     let (target_hex, target_point) = grid
         .hexes
         .iter()
@@ -508,6 +508,7 @@ fn a_disappeared_body_is_really_gone_and_was_never_dead() {
 fn occupancy_by_hex_marks_each_non_trader_placement_at_its_own_hex() {
     let scene = real_h_house();
     let grid_len = scene
+        .world
         .grid
         .as_ref()
         .expect("h_house ships a grid")
@@ -538,7 +539,7 @@ fn occupancy_by_hex_marks_each_non_trader_placement_at_its_own_hex() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
     let scene = real_level("prison");
-    let grid = scene.grid.as_ref().expect("prison ships a grid");
+    let grid = scene.world.grid.as_ref().expect("prison ships a grid");
     let occupancy = scene.occupancy_by_hex();
     let mut saw_a_ringed_body = false;
     for (index, placement) in scene.bodies() {
@@ -671,7 +672,7 @@ fn a_player_shot_passes_through_bodies_on_the_line() {
 fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
     let mut scene = real_h_house();
     // Уровень входится с УЖЕ выделенным первым бойцом (`select_on_level_entry` ≙ `sub_56EA70`), поэтому «пусто» проверяется явным снятием.
-    scene.selected = None;
+    scene.world.selected = None;
     assert!(
         scene.selection_ring_sprites().is_empty(),
         "без выделения кольца нет"
@@ -730,7 +731,7 @@ fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
     );
 
     // ...и гаснет вместе с выделением.
-    scene.selected = None;
+    scene.world.selected = None;
     assert!(scene.selection_ring_sprites().is_empty());
 }
 
@@ -872,20 +873,21 @@ fn the_subteam_walk_rechecks_the_side_byte_not_just_the_mask() {
     let mut scene = real_h_house();
     let (seed, name) = a_subteam_of(&scene);
     let original = scene
+        .world
         .entities
         .entry(seed)
         .map(|entry| entry.word().team())
         .expect("запись с подкомандой живёт в реестре");
     // Комбинированный байт: маска пропускает, перепроверка нет.
-    scene.entities.set_team(seed, 0x0A);
+    scene.world.entities.set_team(seed, 0x0A);
     assert!(
         !scene.subteam_walk(&name).contains(&seed),
         "байт 0x0A прошёл обход: перепроверки «ровно 2 или ровно 8» нет"
     );
     // Ровно CIVILIAN возвращается, какой бы ни была строка team: проверка читает слово.
-    scene.entities.set_team(seed, registry::TEAM_CIVILIAN);
+    scene.world.entities.set_team(seed, registry::TEAM_CIVILIAN);
     assert!(scene.subteam_walk(&name).contains(&seed));
-    scene.entities.set_team(seed, original);
+    scene.world.entities.set_team(seed, original);
 }
 
 /// `sub_5B4AC0` — «моя команда засекла врага»: один член группы видит врага — группа отвечает; тело БЕЗ своей цели получает цель группы (ветка `Fixed` компаратора, `LeafNode::comparator_kind(false)`), тело со своей — свою (ветка `Assault`).
@@ -986,7 +988,7 @@ fn the_group_answer_filters_out_everybody_nobody_is_hostile_to() {
         pair.expect("на h_house должна найтись пара видящих друг друга тел")
     };
     for number in &pair {
-        scene.entities.set_team(*number, registry::TEAM_ENEMY);
+        scene.world.entities.set_team(*number, registry::TEAM_ENEMY);
         scene.body_mut(*number).subteam = "no_such_faction".to_owned();
     }
     let seen = pair[1];
@@ -1042,13 +1044,14 @@ fn a_vehicle_is_selected_by_its_word_side_not_its_spawn_row() {
     scene.body_mut(vehicle).is_tech = true;
     scene.body_mut(vehicle).carrier_capacity = 6;
     scene
+        .world
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     assert!(
         scene.try_select(vehicle),
         "выделение обязано читать сторону из слова записи"
     );
-    assert_eq!(scene.selected, Some(vehicle));
+    assert_eq!(scene.world.selected, Some(vehicle));
 }
 
 /// «В оригинале врагов можно было ДАВИТЬ»: занятость ТЕХНИКИ стороны игрока ([`GameScene::walker_occupancy`], хвост `sub_55C3F0`) — враждебное тело НЕ занимает клетку (путь идёт сквозь — «давить»), мирное занимает как прежде. Правило КОРПУСНОЕ; фикстура — джип с габаритом; пешеходу враждебные клетки блокированы (`a_pedestrian_player_cannot_path_through_a_hostile_body`).
@@ -1060,7 +1063,10 @@ fn hostile_bodies_do_not_block_a_player_side_vehicle() {
     };
     let jeep = the_jeep(&scene);
     // Джип — сторона отряда (после «посадки» стороны словом; тест — тем же швом).
-    scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+    scene
+        .world
+        .entities
+        .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
     assert!(
         scene.body(jeep).footprint_rings > 0,
         "фикстура: правило «давить врагов» проверяется ТЕХНИКОЙ (корпусное, sub_55C3F0)"
@@ -1116,7 +1122,10 @@ fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
         return;
     };
     let jeep = the_jeep(&scene);
-    scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+    scene
+        .world
+        .entities
+        .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
     let grid = scene.debug_grid().expect("china_town ships a grid").clone();
     let jeep_hex = scene.body(jeep).hex;
     // Ищем направление с СВОБОДНЫМ первым шагом и СВОБОДНОЙ клеткой полосы: вокруг джипа на живой карте людно, хардкод клетки не переживёт чужие расстановки.
@@ -1158,6 +1167,7 @@ fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
                 && placement.section == Section::People
                 && !placement.is_gone()
                 && scene
+                    .world
                     .entities
                     .entry(*number)
                     .is_some_and(|entry| entry.word().team() != registry::TEAM_PLAYER_SQUAD)

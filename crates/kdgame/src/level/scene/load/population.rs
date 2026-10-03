@@ -9,7 +9,7 @@ pub(in crate::level::scene) struct PopulationAssembly {
     pub(in crate::level::scene) characters: Vec<PlacedCharacterInstance>,
     pub(in crate::level::scene) summary: String,
     pub(in crate::level::scene) squad: Squad,
-    /// По одному индексу прохода на члена [`Self::squad`] — где тело бойца лежит в списке, который садит [`seat_bodies`]. Пусто — «привязку не трогать» (деградировавшая загрузка).
+    /// По одному индексу прохода на члена [`World::squad`] — где тело бойца лежит в списке, который садит [`seat_bodies`]. Пусто — «привязку не трогать» (деградировавшая загрузка).
     pub(in crate::level::scene) squad_member_bodies: Vec<Option<usize>>,
     /// Номера, которые тела отряда УЖЕ носят в живом реестре (индекс прохода → номер слота): [`seat_bodies`] обновляет по нему существующую запись, номер сущности переживает карту (`[ДИЗ 0x5107C0]`).
     pub(in crate::level::scene) preassigned: BTreeMap<usize, usize>,
@@ -35,7 +35,7 @@ pub(in crate::level::scene) struct PopulationAssembly {
     /// Каждый `hold_model`, разрешённый в рисуемый вид, по нижнерегистровому логическому пути `.SKIN` ([`LevelData::prop_kinds`]).
     /// На уровень, а не на тело: одинаковое оружие у двух тел — ОДИН вид (кеш `resolve_character_kind`), а копия на тело не отвечала бы за перенесённый предмет.
     pub(in crate::level::scene) prop_kinds: BTreeMap<String, usize>,
-    /// `alignment.txt`: ИИ спрашивает его каждый кадр каждого хода компьютера ([`GameScene::alignment`]).
+    /// `alignment.txt`: ИИ спрашивает его каждый кадр каждого хода компьютера ([`World::alignment`]).
     pub(in crate::level::scene) alignment: alignment::Alignment,
     /// `panic.txt` ([`LevelData::panic_table`]).
     pub(in crate::level::scene) panic_table: panic::PanicTable,
@@ -378,7 +378,7 @@ pub(in crate::level::scene) fn load_population(
     // Читается здесь, чтобы комбо сложности экрана опций доходило до уровня; в поставочном `system.cfg` ключа нет, и стоковые данные дают `DEFAULT_GAME_TYPE` (2 = Hard), как регистрирует оригинал.
     // `SystemConfig::int` (а не `get_int().unwrap_or(...)`) падает в зарегистрированный дефолт `sub_4908A0`; `system_config` — параметр, не чтение с диска посреди загрузки ([`GameScene::load_from_bytes_with_trace_and_phase_and_incoming`]).
     let difficulty = Difficulty::from_config_int(system_config.int("game.type"));
-    // ≙ `game.anispeed` (`0x441FE4`): скорость корневого движения ниже = `длина клипа / anispeed`, число обязано совпадать с `GameScene::anispeed` у рендерера.
+    // ≙ `game.world.anispeed` (`0x441FE4`): скорость корневого движения ниже = `длина клипа / anispeed`, число обязано совпадать с `GameScene::anispeed` у рендерера.
     let anispeed = system_config.float("game.anispeed");
     // Приехавший отряд занимает клетки ДО прохода расстановки. `[ДИЗ]` `sub_54DD60` (слот 11):
     // адреса от `sub_54DD60` говорят только про ПОРЯДОК двух рассылок:

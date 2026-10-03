@@ -14,6 +14,7 @@ impl GameScene {
         exclude: &[usize],
     ) -> Vec<BodyCandidate> {
         let side_is_player = self
+            .world
             .entities
             .entry(shooter)
             .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
@@ -48,8 +49,8 @@ impl GameScene {
             return Err(ShotProbeRefusal::NothingToDo);
         };
         let (Some(shooter_body), Some(target_body)) = (
-            Self::body_of(&self.entities, shooter_index),
-            Self::body_of(&self.entities, target_index),
+            Self::body_of(&self.world.entities, shooter_index),
+            Self::body_of(&self.world.entities, target_index),
         ) else {
             return Err(ShotProbeRefusal::NothingToDo);
         };
@@ -119,10 +120,10 @@ impl GameScene {
             fire_mode,
             0,
             // Гейт ОЗ боевой (`sub_528330`: отказ только при `ОЗ < цены && бой`); подсказка спрашивает тот же предикат, что фабрика.
-            self.combat_mode.current,
+            self.world.combat.current,
             Some(&self.level.world_trace),
             &bystanders,
-            &mut self.rng,
+            &mut self.world.rng,
         ) {
             Err(rejected) => Err(match rejected {
                 attack::ShotRejected::NotEnoughMovePoints { .. } => ShotProbeRefusal::NoMovePoints,
@@ -144,7 +145,7 @@ impl GameScene {
         if self.player_input_locked() {
             return false;
         }
-        let Some(shooter_index) = self.selected else {
+        let Some(shooter_index) = self.world.selected else {
             eprintln!(
                 "kdr level {}: no body selected to fire with",
                 self.level.name
@@ -239,8 +240,8 @@ impl GameScene {
         }
         // Заимствование по частям ([`Self::body_of`]): ниже из той же сцены берутся таблицы предметов, трасса мира и генератор — целиком её занять нельзя.
         let (Some(shooter_body), Some(target_body)) = (
-            Self::body_of(&self.entities, shooter_index),
-            Self::body_of(&self.entities, target_index),
+            Self::body_of(&self.world.entities, shooter_index),
+            Self::body_of(&self.world.entities, target_index),
         ) else {
             return false;
         };
@@ -357,10 +358,10 @@ impl GameScene {
             fire_mode,
             0,
             // Гейт ОЗ боевой (`sub_528330`, `attack::resolve_pull`): вне боя фабрика не спрашивает очки и реакционный выстрел не сгорает на NotEnoughMovePoints.
-            self.combat_mode.current,
+            self.world.combat.current,
             Some(&self.level.world_trace),
             &bystanders,
-            &mut self.rng,
+            &mut self.world.rng,
         );
         let pull = match priced {
             Err(rejected) => {
@@ -377,7 +378,7 @@ impl GameScene {
         // Три данных члена, прописанные в строке SHOOT ниже: число точности, которое владелец не может проследить до оружия и патрона, приходится принимать на веру. Считается здесь, пока записи заимствованы.
         let formula = shot_formula(weapon, ammo);
         // Цена один раз на спуск: `shot::mp_cost` оценивает РЕЖИМ, не пулю. Списание — ТОЛЬКО в бою (гейт `sub_5C3800` в `sub_518DF0` ≙ `mp_accounting_enabled` у [`movepoints::spend_mp`]).
-        let combat_billing = self.combat_mode.current;
+        let combat_billing = self.world.combat.current;
         if let Some(body) = self.try_body_mut(shooter_index) {
             body.current_mp = body
                 .current_mp
@@ -614,7 +615,7 @@ impl GameScene {
             let dy = placement.position[1] - home[1];
             dx * dx + dy * dy < shoot_activity::RETURN_TOLERANCE * shoot_activity::RETURN_TOLERANCE
         });
-        let clock = self.clock_seconds;
+        let clock = self.world.clock_seconds;
         let Some(mut shot) = self.inflight.shot.take() else {
             return;
         };
@@ -631,7 +632,8 @@ impl GameScene {
                 ShootOrder::Turn { facing } => {
                     if let Some(placement) = self.try_body(shooter) {
                         let current = placement.facing_degrees.to_radians();
-                        let (next, _) = movement::step_turn(current, facing, dt, self.anispeed);
+                        let (next, _) =
+                            movement::step_turn(current, facing, dt, self.world.anispeed);
                         // ⛔ Через шов ([`Self::set_body_facing`]): через этого писателя поворачивался дрон, стрелявший, будучи нарисован лицом в другую сторону.
                         self.set_body_facing(shooter, next);
                     }
@@ -649,7 +651,7 @@ impl GameScene {
                     };
                     // Жребий варианта крутится ЗДЕСЬ, один раз на заказ, тем же заходом `note_action_played`, что пишет реестр (+0x160 оригинала). Дедлайн меряется ИМЕННО выбранным клипом: у оригинала слот 6 — один вызов (анимация играет и тем же ответом ставит `+0x58`);
                     // `pool.first()` мерил бы не тот клип, если ячейка держит варианты разной длины. Ранний выход гейта (`idle::should_restart` == false — заказ не сменил движение) у оригинала возвращает ПЕРЕДАННЫЕ ЧАСЫ (`sub_448B40`): дедлайн clock+0, не длина чужого клипа.
-                    let switches = self.entities.payload(shooter).map_or(true, |body| {
+                    let switches = self.world.entities.payload(shooter).map_or(true, |body| {
                         let current = body
                             .playing
                             .as_ref()
@@ -752,8 +754,8 @@ impl GameScene {
         };
         // Заимствование по частям, как у брата-выстрела выше.
         let (Some(shooter_body), Some(target_body)) = (
-            Self::body_of(&self.entities, shooter_index),
-            Self::body_of(&self.entities, target_index),
+            Self::body_of(&self.world.entities, shooter_index),
+            Self::body_of(&self.world.entities, target_index),
         ) else {
             return;
         };
@@ -834,7 +836,7 @@ impl GameScene {
             false,
             Some(&self.level.world_trace),
             &bystanders,
-            &mut self.rng,
+            &mut self.world.rng,
         ) {
             Err(rejected) => {
                 eprintln!(
@@ -887,33 +889,34 @@ impl GameScene {
         // отправляет пулю в ЗАДЕТОГО (`attack::resolve_certain_hit`, без броска точности); пустой
         // кандидат и «все восемь не годны» оставляют пулю мимо всех. Следующие — по посчитанному
         // направлению ([ПСК sub_5BA230]: счётчик 1 — `sub_5BDCA0`, иначе `sub_5BDE90`). ⚠️ Стрелок
-        // строится ЗАНОВО из реестра (старый заём продлил бы borrow `self.entities` за
+        // строится ЗАНОВО из реестра (старый заём продлил бы borrow `self.world.entities` за
         // `play_tracer_effect`/`spend_rounds`). «Первая» — по УСТОЙЧИВОМУ счётчику (`sub_5BA230`
         // `[edi+0x38]`), не по пустоте `in_flight` (насос удаляет прилетевшие — иначе повторный
         // подбор и лишние броски RNG).
         let first_bullet = shot.activity.manager.take_bullet_ordinal() == 1;
         let (bullet, stray_target) = if first_bullet && !bullet.hit {
-            let fresh_shooter = Self::body_of(&self.entities, shooter_index).and_then(|body| {
-                Self::body_weapon(body, &self.level.item_tables).map(|(weapon, ammo)| {
-                    attack::Shooter {
-                        muzzle,
-                        weapon,
-                        ammo,
-                        unit_accuracy: body.effective_accuracy(),
-                        sitting: body.stance == movepoints::Stance::Crouch,
-                        current_mp: shot.mp_at_pull,
-                    }
-                })
-            });
+            let fresh_shooter =
+                Self::body_of(&self.world.entities, shooter_index).and_then(|body| {
+                    Self::body_weapon(body, &self.level.item_tables).map(|(weapon, ammo)| {
+                        attack::Shooter {
+                            muzzle,
+                            weapon,
+                            ammo,
+                            unit_accuracy: body.effective_accuracy(),
+                            sitting: body.stance == movepoints::Stance::Crouch,
+                            current_mp: shot.mp_at_pull,
+                        }
+                    })
+                });
             let cone_deg = fresh_shooter
                 .as_ref()
                 .map_or(10.0, |shooter| attack::cone_angle_degrees(shooter.weapon));
             // Приёмочный шов: сам факт подбора направления; очередь из N пуль с промахами обязана насчитать РОВНО ОДИН такой заход.
             self.inflight.scatter_picks += 1;
             let stray = scatter_first_miss_in(
-                &self.entities,
-                &mut self.rng,
-                &self.alignment,
+                &self.world.entities,
+                &mut self.world.rng,
+                &self.world.alignment,
                 shooter_index,
                 target_index,
                 muzzle,
@@ -925,8 +928,8 @@ impl GameScene {
                     // Target по ЗАДЕТОМУ: его броня/тыл/сопротивления/пул — как у цели выше.
                     let mut resolved = (bullet, None);
                     if let (Some(victim_body), Some(victim_health)) = (
-                        Self::body_of(&self.entities, victim),
-                        Self::body_of(&self.entities, victim).and_then(|body| body.health),
+                        Self::body_of(&self.world.entities, victim),
+                        Self::body_of(&self.world.entities, victim).and_then(|body| body.health),
                     ) {
                         let worn = victim_body
                             .inventory
@@ -965,7 +968,7 @@ impl GameScene {
                                 &victim_target,
                                 bullet.accuracy_percent,
                                 distance,
-                                &mut self.rng,
+                                &mut self.world.rng,
                             ),
                             Some(victim),
                         );

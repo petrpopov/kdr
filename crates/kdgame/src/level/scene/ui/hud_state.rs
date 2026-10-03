@@ -9,16 +9,17 @@ impl GameScene {
         self.turn.ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE)
     }
 
-    /// Клик тактического курсора (`MouseButton` в `Self::on_event`): разрешает [`crate::logic::cursor_manager::choose_cursor_manager`] над [`Self::cursor_target`] и [`Self::selected`] — той же цепочкой, что у `sub_56ED30` оригинала, — и диспетчеризует. [`CursorManager::Select`]/[`CursorManager::Use`] выбирают тело под курсором ([`Self::try_select`]); [`CursorManager::Move`] начинает ходьбу ([`Self::start_move_to_cursor`]); [`CursorManager::Attack`] — явный `TODO` (бой — более поздняя веха).
+    /// Клик тактического курсора (`MouseButton` в `Self::on_event`): разрешает [`crate::logic::cursor_manager::choose_cursor_manager`] над [`Self::cursor_target`] и [`World::selected`] — той же цепочкой, что у `sub_56ED30` оригинала, — и диспетчеризует. [`CursorManager::Select`]/[`CursorManager::Use`] выбирают тело под курсором ([`Self::try_select`]); [`CursorManager::Move`] начинает ходьбу ([`Self::start_move_to_cursor`]); [`CursorManager::Attack`] — явный `TODO` (бой — более поздняя веха).
     /// Сначала обновляется [`CursorState::pick`] ([`Self::refresh_cursor_pick_if_dirty`]): клик действует там, где курсор СЕЙЧАС, а не где был на последнем `render`. ВЕСЬ метод — `sub_570DA0` оригинала, а `sub_570DA0` достижим только из `UsualInputManager::slot1`, поэтому идущая активность его пропускает целиком, выделяющий клик включая ([`Self::player_input_locked`]).
     /// Три вопроса, которые `sub_573360` задаёт о ВЫДЕЛЕННОМ юните до взгляда на курсор: `sub_538050`/`sub_515EE0` для места и `sub_516A10(info, 32)` для предмета в руке. `None` — это `GameForm+0x30 == nullptr` (`0x56ED60`): без выделенного оригинал не может задать ни один и отвечает [`CursorManager::Select`] сразу.
     #[must_use]
     pub(in crate::level::scene) fn cursor_selection(&self) -> Option<cursor_manager::Selection> {
-        let index = self.selected?;
+        let index = self.world.selected?;
         let placement = self.try_body(index)?;
         Some(cursor_manager::Selection {
             // Вид сущности берётся из СЛОВА записи (`sub_516AC0`, группа `0x700`), а не из «у порта все тела люди»: выделить технику порт умеет ([`Self::try_select`]), и визитор машины (`sub_573620`) достижим только пока машина может быть ВЫДЕЛЕННЫМ юнитом (ветка посадки; иначе `sub_573620` недостижим).
             is_human: self
+                .world
                 .entities
                 .entry(index)
                 .is_none_or(|entry| entry.word().kind() == registry::KIND_PEOPLE),
@@ -33,12 +34,12 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn sticky_modes(&self) -> cursor_manager::StickyModes {
         cursor_manager::StickyModes {
-            bits: if self.hack_mode {
+            bits: if self.world.hack_mode {
                 cursor_manager::STICKY_HACK
             } else {
                 0
             },
-            selected_can_act: self.selected.is_some(),
+            selected_can_act: self.world.selected.is_some(),
         }
     }
 
@@ -66,9 +67,10 @@ impl GameScene {
                     .movement
                     .as_ref()
                     .map_or(0, |movement| movement.turn_start_mp),
-                selected: self.selected == Some(index),
+                selected: self.world.selected == Some(index),
                 // Сидящий в носителе — поле `carrier` записи (`HumanContext+0x118`), не строка расстановки.
                 in_vehicle: self
+                    .world
                     .entities
                     .payload(index)
                     .is_some_and(|body| body.carrier().is_some()),
@@ -93,7 +95,7 @@ impl GameScene {
                 portrait: match placement.health {
                     Some(health) if health.current > 0 => {
                         // Никто не выделен ⇒ серые ВСЕ: `Deselector` пишет `0` бывшему выделенному, а состоянию `1` больше неоткуда взяться.
-                        if self.selected == Some(index) {
+                        if self.world.selected == Some(index) {
                             crate::level::hud::PortraitState::Normal
                         } else {
                             crate::level::hud::PortraitState::Gray
@@ -104,7 +106,7 @@ impl GameScene {
             })
             .collect();
 
-        let selected = self.selected.and_then(|index| {
+        let selected = self.world.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             // ≙ `GameFormDetail::WeaponSelector::visit` (`sub_5736C0`) — ЕДИНСТВЕННОЕ, что зовёт `GameScreen::setWeapon` (`sub_466B30`) с данными тела. Открывается `0x5736CB push 0x7ff` / `0x5736D9 call 0x516A10` — АКТИВНЫЙ предмет любого класса — и ветвится по классу: `1` (оружие) → `sub_56F860`: иконка + строка патронов + три кнопки режима; `32` (аптечка) → `sub_56F750`: иконка, без патронов и кнопок; `4|256|512|1024` → `sub_56F640`: то же; nullptr → `sub_56F0A0`: иконка скрыта, строка пуста. Раньше порт брал все три из `carried::weapon_in_hands`: `B` менял активный предмет, а панель продолжала показывать пистолет.
             let active = Self::active_item_slot_of(placement, carried::class::ANY)
@@ -164,8 +166,8 @@ impl GameScene {
         HudState {
             selected,
             monitors,
-            in_combat: self.combat_mode.current,
-            roofs_hidden: self.floor_visibility == FloorVisibility::GroundOnly,
+            in_combat: self.world.combat.current,
+            roofs_hidden: self.world.floor_visibility == FloorVisibility::GroundOnly,
             visibility_shown: self.sighting.zones_sticky,
             messages: self.message_window().to_vec(),
             message_extent_px: self.messages.extent_anim.round() as i32,
@@ -182,13 +184,13 @@ impl GameScene {
                         body: index,
                         health: placement.health.map_or(0, |health| health.current),
                         movepoints: placement.current_mp.unwrap_or(0),
-                        selected: self.selected == Some(index),
+                        selected: self.world.selected == Some(index),
                     })
                 })
                 .take(crate::level::hud::VEHICLE_MONITORS)
                 .collect(),
             // Модель `dword_70D960` — топливо мигания `levelup`.
-            clock_seconds: self.clock_seconds,
+            clock_seconds: self.world.clock_seconds,
         }
     }
 }

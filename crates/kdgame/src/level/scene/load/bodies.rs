@@ -392,7 +392,7 @@ pub(in crate::level::scene) fn resolve_vehicle_body(
     rng: &mut Lehmer,
     characters: &mut Vec<PlacedCharacterInstance>,
     walk_speed_out: &mut Option<f32>,
-    // Живой `game.anispeed`: скорость корневого движения машины меряется тем же числом, что у человека (чтение в `load_population`).
+    // Живой `game.world.anispeed`: скорость корневого движения машины меряется тем же числом, что у человека (чтение в `load_population`).
     anispeed: f32,
     diagnostics: &mut BTreeSet<String>,
 ) -> bool {

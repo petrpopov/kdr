@@ -75,6 +75,7 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
     );
     // Место всё-таки НОВОЕ — иначе тело приехало бы на клетку прошлой карты.
     let grid = next
+        .world
         .grid
         .as_ref()
         .expect("china_town.grid must have loaded");
@@ -374,6 +375,7 @@ fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
         .expect("трамвай на карте");
     assert_eq!(
         scene
+            .world
             .entities
             .entry(tram)
             .map_or(0, |entry| entry.word().team()),

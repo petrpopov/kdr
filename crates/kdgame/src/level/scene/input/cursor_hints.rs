@@ -76,7 +76,7 @@ impl GameScene {
         ) {
             let sealed = self
                 .cursor_target_hex()
-                .zip(self.grid.as_ref())
+                .zip(self.world.grid.as_ref())
                 .is_some_and(|(hex, grid)| {
                     grid.hexes.get(hex).is_some_and(|cell| {
                         cell.costs
@@ -164,11 +164,11 @@ impl GameScene {
         match self.cursor.manager {
             CursorManager::Treatment => {
                 // Активная аптечка — у ЛЕКАРЯ (выделенного тела, `516A10` его хранилища); у пациента под курсором проверяется только HP. Самолечение — healer == target, тот же путь.
-                let healer = self.selected.unwrap_or(target);
+                let healer = self.world.selected.unwrap_or(target);
                 match self.treatment_verdict(healer) {
                     TreatmentVerdict::Dose { price, .. } => {
                         // «Цена с подходом»: форма `0x5625DD` — волна от актёра до пациента.
-                        let price = self.selected.map_or(price, |actor| {
+                        let price = self.world.selected.map_or(price, |actor| {
                             self.action_price_with_approach(actor, target, price)
                         });
                         lines[1] = Some((price.to_string(), HINT_TEXT));
@@ -183,7 +183,7 @@ impl GameScene {
                 }
             }
             CursorManager::Attack => {
-                let Some(shooter) = self.selected else {
+                let Some(shooter) = self.world.selected else {
                     return lines;
                 };
                 match self.price_shot(shooter, target) {
@@ -207,13 +207,13 @@ impl GameScene {
                 }
             }
             CursorManager::Hack => {
-                let attempt = self.hack_attempt(self.selected, Some(target));
+                let attempt = self.hack_attempt(self.world.selected, Some(target));
                 match crate::logic::hack::test(&attempt) {
                     Ok(chance) => {
                         // Обратная дорога `success_chance` к целым процентам — без второй копии формулы: chance = percent * 0.01f (или ровно 1.0).
                         let percent = (chance / crate::logic::hack::PERCENT).round() as i32;
                         lines[1] = Some((format!("{percent}%"), HINT_TEXT));
-                        if let Some(actor) = self.selected {
+                        if let Some(actor) = self.world.selected {
                             let cost =
                                 self.action_price_with_approach(actor, target, hack::MP_COST);
                             lines[2] = Some((cost.to_string(), HINT_TEXT));

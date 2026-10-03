@@ -1,0 +1,69 @@
+use crate::level::scene::*;
+
+/// Общее изменяемое ядро: реестр сущностей, отряд, сетка, генератор, часы, выбор, боевой режим, готовый уровень и GPU.
+pub(in crate::level::scene) struct World {
+    pub(in crate::level::scene) prepared: PreparedLevel,
+    pub(in crate::level::scene) gpu: Option<GpuLevel>,
+    pub(in crate::level::scene) gpu_error: Option<String>,
+    /// Какие этажи рисуются (переключение `KeyF`); по умолчанию все.
+    pub(in crate::level::scene) floor_visibility: FloorVisibility,
+    /// Часы анимации уровня, секунды (`dword_70D960`, монотонный накопитель). `tick` двигает реальным временем,
+    /// [`GameScene::set_clock_seconds`] фиксирует для тестов.
+    pub(in crate::level::scene) clock_seconds: f32,
+    /// `system.video.gamma` (уже ограничена) — показатель тоновой кривой финального прохода; `set_gamma` переопределяет.
+    pub(in crate::level::scene) gamma: f32,
+    /// Защёлка зазора «разговор → окно реплики»: у оригинала `SayAct` модален (`sub_550FB0`/`sub_4AF750`), второго `on_talk` не бывает.
+    /// Порт качает акты кадрами, и в зазоре проваливался второй Use-клик. Ставится в [`GameScene::finish_use_approach`],
+    /// снимается в [`GameScene::pump_campaign`] на пустой очереди; чужие акты (катсцены) ввод не запирают.
+    pub(in crate::level::scene) talk_hold: bool,
+    /// `.grid` уровня, разобранный один раз при загрузке (для `-entry N`); `None` — файла нет или не разобрался (причина в `grid_diagnostic`).
+    pub(in crate::level::scene) grid: Option<Grid>,
+    /// [`Self::grid`] в запечатанном виде ([`SealedGrid::seal`]); печать один раз, потому что клон ~390 КБ на `h_house` недёшев.
+    pub(in crate::level::scene) sealed_grid: Option<SealedGrid>,
+    /// Отряд игрока (`crate::logic::squad`): из строк `team == "player"` спавн-таблицы этого уровня,
+    /// а если загрузка принесла отряд с собой — тот же [`Squad`] без изменений.
+    pub(in crate::level::scene) squad: Squad,
+    /// Общий список сущностей: всё живое на карте, адресуется НОМЕРОМ СЛОТА. `[ДИЗ 0x516550]` —
+    /// статический массив на 256 слотов (`0x70F648`) до конца процесса, индекс = номер сущности;
+    /// `[ДИЗ 0x516E90..0x516F38]` `mov [ecx+4], eax` кладёт номер в сущность, нагрузка записи
+    /// (`[ДИЗ 0x516F38: mov [edx+eax*4], ecx]`) — [`Body`]; доступ — `body`, `body_mut`,
+    /// `try_body`, `try_body_mut`, `bodies`. Реестр [`crate::level::entities`] — держатель на запуск
+    /// (аренда: конструктор берёт, уход сдаёт, `Drop` возвращает); смену карты переживает команда
+    /// `0x04`, чужих сносят [`level_enter_sweep`] и стирка новой игры. Пишут три места, как у
+    /// оригинала: [`load_population`] (`sub_549BC0`), [`GameScene::script_spawn`] (слот 12
+    /// `sub_54B490`), `ScriptWorld::disappear` (`PoL::DisappearAct`, `sub_5C6960` → `sub_51F590`).
+    pub(in crate::level::scene) entities: registry::Registry<Body>,
+    /// Сцена сдала реестр держателю (`crate::level::entities::stow`) и ждёт приёмника: [`Self::entities`] пока пустая заглушка.
+    /// Флаг не даёт `Drop` вернуть заглушку поверх чужого реестра; в живой игре окно не читается (бойцы сняты до сдачи).
+    pub(in crate::level::scene) entities_lent_out: bool,
+    /// Выбранное тело (номер сущности) — аналог единственного поля выбора `GameForm` оригинала (цель `sub_56B0E0`).
+    /// Выбор не пуст с самого начала: слот 11 `UsualSpawner` выбирает бойца при расстановке ([`GameScene::select_on_level_entry`]).
+    pub(in crate::level::scene) selected: Option<usize>,
+    /// Сделан ли уже начальный ход камеры уровня.
+    /// ПСК: у оригинала нет стартовой позы, лишь `LookAt(squad, 0.2)` после расстановки отряда (исключено: `left`/`top` в `levels.txt` — нули на всех 39 уровнях,
+    /// `Scripts/camera.txt`, `sub_4B0FD0`, `sub_4C5540` — `SetCamera` зовёт только сплайновая камера); порт делает это ровно один раз.
+    pub(in crate::level::scene) squad_introduced: bool,
+    /// `Scripts/Logic/alignment.txt`: кто чей враг, по ПОДКОМАНДЕ ([`PopulationPlacement::subteam`]); по нему ИИ ищет цель.
+    /// Пусто, если файл не загрузился: все тела нейтральны.
+    pub(in crate::level::scene) alignment: alignment::Alignment,
+    /// ≙ `game.anispeed`: множитель воспроизведения, прочитанный из реестра настроек при загрузке (вместо [`crate::model::pose::DEFAULT_ANISPEED`]).
+    /// В `kdgame.exe` это не состояние сцены: ctor каждого `Person`/`Vehicle` перечитывает ключ (`0x441FE4`, `0x4423B0`) в `dword_70C378`/`dword_6F1EAC` — одно число на уровень.
+    /// Оно должно дойти до ОБЕИХ половин: рендер масштабирует время клипа (`crate::level::skin_pass::SkinPass::set_anispeed`, из [`GameScene::render`]),
+    /// логика делит на него корневое движение ([`crate::logic::movement::walking_speed`], [`crate::logic::movement::step_turn`], [`GameScene::anim_seconds`]); иначе ноги не совпадут с ходом.
+    /// `1.5` на стоковой установке; `3.0` после первого сохранения `Options.exe`.
+    pub(in crate::level::scene) anispeed: f32,
+    /// Собственный генератор сцены: оригинал держит два глобальных состояния и тянет из них каждое боевое решение.
+    /// Сидится от имени уровня, как генератор населения (воспроизводимость). ПСК: чем сидит оригинал — не выяснено (`0x510BE0`), выбор порта собственный.
+    pub(in crate::level::scene) rng: Lehmer,
+    /// Боевой режим: живое значение и закрепление (тест или съёмка).
+    pub(in crate::level::scene) combat: CombatMode,
+    /// Липкий режим ВЗЛОМА: бит 2 `GameForm+40`, переключается `sub_56B700` (`*(this+10) ^= 4`) клавишей `H`, сбрасывается `HackCursorMgr::onClick` (`sub_568FB0`): одно нажатие = одна попытка.
+    /// Пока поднят, [`crate::logic::cursor_manager::adviser`] отвечает `hack` над чем угодно: бит проверяется ДО цепочки `sub_56ED30`.
+    pub(in crate::level::scene) hack_mode: bool,
+    /// Экипажи исчезнувших носителей, ждущие нового корпуса того же скриптового переезда (`disappear`+`spawnz` одним актом) — [`RespawnCrew`].
+    /// [`GameScene::pump_campaign`] чистит их видимым выбросом, если корпус не пришёл.
+    pub(in crate::level::scene) respawn_crew: Vec<RespawnCrew>,
+    /// Отложенные сценарные смерти (`die(X)`/`kill(A,B)`): акт идёт внутри `runtime::with`, а гибель рассылает оповещение через тот же `with` (реентрантно нельзя),
+    /// поэтому заявка кладётся сюда и выполняется в [`GameScene::pump_campaign`] после прогона очереди.
+    pub(in crate::level::scene) script_kill_queue: Vec<(String, Option<String>)>,
+}

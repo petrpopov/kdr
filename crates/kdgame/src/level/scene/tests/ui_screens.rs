@@ -492,11 +492,11 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
     assert!(scene.shell.options.is_some());
 
     // Съедена и игровая клавиша, которая иначе что-то сделала бы.
-    let roofs_before = scene.floor_visibility;
+    let roofs_before = scene.world.floor_visibility;
     let home = scene.on_event(key_event(KeyCode::Home, true), &mut ctx);
     assert!(matches!(home, SceneCmd::Continue));
     assert_eq!(
-        scene.floor_visibility, roofs_before,
+        scene.world.floor_visibility, roofs_before,
         "`Home` must not toggle the roofs while the menu is up"
     );
 }
@@ -1024,7 +1024,7 @@ fn the_consistency_seam_is_quiet_on_a_shipped_map_and_loud_on_a_torn_state() {
         })
         .map(|(number, _)| number)
         .expect("на h_house есть живое тело стороны игрока");
-    scene.entities.set_team(victim, registry::TEAM_ENEMY);
+    scene.world.entities.set_team(victim, registry::TEAM_ENEMY);
     let violations = scene.debug_consistency_violations();
     assert!(
         violations.iter().any(|line| line.contains("сторона:")),
@@ -1561,6 +1561,7 @@ fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
     // Контрольный дроп далеко от трупа: полка радиусом 2.0 вокруг ТРУПА его не видит, каков бы ни был радиус Z-полки бойца. Волна — от ОТКРЫТОЙ клетки 2652: из «киосковых» соседей она не выходит.
     let far_hex = a_far_reachable_hex(&scene, 2652);
     let far_center = scene
+        .world
         .sealed_grid
         .as_ref()
         .expect("china_town несёт сетку")

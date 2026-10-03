@@ -56,3 +56,5 @@ mod ui_root;
 pub(in crate::level::scene) use self::ui_root::UiRoot;
 mod level_data;
 pub(in crate::level::scene) use self::level_data::LevelData;
+mod world;
+pub(in crate::level::scene) use self::world::World;

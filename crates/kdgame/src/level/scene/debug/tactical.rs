@@ -91,9 +91,10 @@ impl GameScene {
         self.debug_select(number)
     }
 
-    /// Шов камеры: фокус клавиши `Space` ([`Self::center_camera_on_body`] → [`Camera::focus_on`], `sub_494300`) на [`Self::selected`] без события ввода. `false` — ничего не выбрано или у выбранного нет placement.
+    /// Шов камеры: фокус клавиши `Space` ([`Self::center_camera_on_body`] → [`Camera::focus_on`], `sub_494300`) на [`World::selected`] без события ввода. `false` — ничего не выбрано или у выбранного нет placement.
     pub fn debug_focus_camera_on_selected(&mut self) -> bool {
         let Some(position) = self
+            .world
             .selected
             .and_then(|index| self.try_body(index))
             .map(|placement| placement.position)
@@ -159,7 +160,7 @@ impl GameScene {
     /// ⚠️ Не та таблица, по которой сцена маршрутизирует: проходимость — [`Self::debug_sealed_grid`]; `SealedGrid::seal(debug_grid().clone())` молча теряет послезагрузочный проход и отвечает на ДРУГОЙ вопрос (числа h_house — в доке того метода).
     #[must_use]
     pub fn debug_grid(&self) -> Option<&Grid> {
-        self.grid.as_ref()
+        self.world.grid.as_ref()
     }
 
     /// Реестр разрушаемых объектов для `dump objects` харнесса: `(имя, материал, прочность, гекс размещения, разрушен?)` — калибровка сценариев взрыва без угадывания по данным карты.
@@ -172,6 +173,7 @@ impl GameScene {
                 let (gx, gy) =
                     crate::logic::hex::world_to_hex_coords(object.world.0[12], object.world.0[13]);
                 let hex = self
+                    .world
                     .grid
                     .as_ref()
                     .and_then(|grid| {
@@ -195,7 +197,7 @@ impl GameScene {
     /// `None` ровно когда [`Self::debug_grid`].
     #[must_use]
     pub fn debug_sealed_grid(&self) -> Option<&SealedGrid> {
-        self.sealed_grid.as_ref()
+        self.world.sealed_grid.as_ref()
     }
 
     /// Закрепляет [`CursorState::pick`] на гексе, минуя экранную проекцию [`Self::update_cursor_pick`] — для детерминированного оверлея `path`/`front` без окна, позиции курсора и размера кадра. `None` снимает закрепление (как «навели на ничто»).
@@ -203,7 +205,7 @@ impl GameScene {
     pub fn debug_set_cursor_hex(&mut self, hex: Option<usize>) {
         self.cursor.pick_dirty = false;
         self.cursor.pick = hex.and_then(|hex| {
-            let grid = self.grid.as_ref()?;
+            let grid = self.world.grid.as_ref()?;
             let point = grid.hexes.get(hex)?.center;
             Some(Pick::Hex {
                 hex,
@@ -263,7 +265,10 @@ impl GameScene {
             .doors
             .get(&name.to_ascii_lowercase())
             .map(|door| door.open)?;
-        Some((open, self.objects.doors.moving(name, self.clock_seconds)))
+        Some((
+            open,
+            self.objects.doors.moving(name, self.world.clock_seconds),
+        ))
     }
 
     /// Шов: ВИДИМАЯ половина двери — `(фаза, [x, y, z])`: `фаза` — чем движется дорожка ([`crate::logic::doors::Doors::phase`]), тройка — интерполированная трансляция СТВОРКИ на `фаза × длительность` ([`super::keyanim::KeyTracks::sample_translation`]).
@@ -271,7 +276,7 @@ impl GameScene {
     #[must_use]
     pub fn debug_door_part(&self, name: &str) -> Option<(f32, [f32; 3])> {
         let key = name.to_ascii_lowercase();
-        let phase = self.objects.doors.phase(&key, self.clock_seconds)?;
+        let phase = self.objects.doors.phase(&key, self.world.clock_seconds)?;
         let part = self
             .objects
             .anim_parts
@@ -286,7 +291,7 @@ impl GameScene {
     #[must_use]
     pub fn debug_lift_state(&self, name: &str) -> Option<(bool, bool)> {
         let lift = self.objects.lifts.get(&name.to_ascii_lowercase())?;
-        Some((lift.open, self.clock_seconds < lift.moving_until))
+        Some((lift.open, self.world.clock_seconds < lift.moving_until))
     }
 
     /// Шов: клетки платформы лифта ([`doors::LiftGroup::platform`]).
@@ -304,7 +309,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_sealed_edge_costs(&self, x: usize, y: usize) -> Option<[i32; 6]> {
-        let sealed = self.sealed_grid.as_ref()?;
+        let sealed = self.world.sealed_grid.as_ref()?;
         let index = sealed.index(x, y)?;
         Some(sealed.hexes[index].costs)
     }
@@ -313,7 +318,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_sealed_hex_index(&self, x: usize, y: usize) -> Option<usize> {
-        self.sealed_grid.as_ref()?.index(x, y)
+        self.world.sealed_grid.as_ref()?.index(x, y)
     }
 
     /// Шов: гекс размещения лифта — откуда подход берёт соседей ([`Self::object_use_goal`]).
@@ -327,7 +332,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_sealed_neighbours(&self, hex: usize) -> Vec<usize> {
-        let Some(sealed) = self.sealed_grid.as_ref() else {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
             return Vec::new();
         };
         let Some((x, y)) = sealed.coords(hex) else {
@@ -391,10 +396,10 @@ impl GameScene {
     /// Шов: что запись тела `index` считает играющим движением — пара к [`Self::debug_drawn_stance_pools`] со стороны ЛОГИКИ.
     #[must_use]
     pub fn debug_body_playing(&self, index: usize) -> Option<PlayingAction> {
-        self.entities.payload(index)?.playing
+        self.world.entities.payload(index)?.playing
     }
 
-    /// Шов: запускает ходьбу от [`Self::selected`] к [`Self::cursor_target_hex`], как настоящий клик `CursorManager::Move` ([`Self::start_move_to_cursor`], публичный шов): реальный путь, не его копия.
+    /// Шов: запускает ходьбу от [`World::selected`] к [`Self::cursor_target_hex`], как настоящий клик `CursorManager::Move` ([`Self::start_move_to_cursor`], публичный шов): реальный путь, не его копия.
     pub fn debug_start_move(&mut self) {
         self.start_move_to_cursor();
     }
@@ -451,10 +456,10 @@ impl GameScene {
     /// Шов теста/захвата для [`Self::unload_selected_weapon`]: харнесс и юнит-тесты гоняют действие кнопки без попадания по живому виджету (настоящий путь через виджет — `click ui unload` сценария харнесса).
     #[doc(hidden)]
     pub fn debug_unload_weapon(&mut self, index: usize) -> Option<WeaponUnload> {
-        let had_selection = self.selected;
-        self.selected = Some(index);
+        let had_selection = self.world.selected;
+        self.world.selected = Some(index);
         let out = self.unload_selected_weapon();
-        self.selected = had_selection;
+        self.world.selected = had_selection;
         out
     }
 
@@ -544,7 +549,7 @@ impl GameScene {
     /// костей ([`crate::level::gpu::GpuLevel::character_bone_world`]).
     #[must_use]
     pub fn debug_gpu(&self) -> Option<&crate::level::gpu::GpuLevel> {
-        self.gpu.as_ref()
+        self.world.gpu.as_ref()
     }
 
     /// Тестовый шов: ПОСТАВИТЬ подрежим руками — для снимка «как было бы без пересчёта» (игра так не делает: считает [`Self::recompute_alert_stances`]); нужен съёмке кадра, где одно тело показано в обеих стойках.
@@ -572,7 +577,7 @@ impl GameScene {
 
     /// Шов: ЗАКРЕПЛЯЕТ [`CombatMode::current`] (вход задаётся явно, как у [`Self::set_clock_seconds`]). Закрепление держится: [`Self::refresh_combat_mode`] уважает его вместо вопроса к популяции — можно гнать целый цикл хода в выбранном режиме. `None` отдаёт решение обратно.
     pub fn debug_pin_combat_mode(&mut self, in_combat: Option<bool>) {
-        self.combat_mode.pin = in_combat;
+        self.world.combat.pin = in_combat;
         self.refresh_combat_mode();
     }
 
@@ -584,7 +589,7 @@ impl GameScene {
         Some(DebugTheme {
             index,
             file: file.to_owned(),
-            combat_mode: self.combat_mode.current,
+            combat_mode: self.world.combat.current,
             danger_sum: self.effective_seen_danger(),
         })
     }
@@ -592,7 +597,7 @@ impl GameScene {
     /// Шов: пишет [`CombatMode::current`] СЫРЬЁМ — без побочных эффектов [`Self::refresh_combat_mode`] и без [`CombatMode::pin`]. Разница громкого и тихого писателей ([`Self::resync_combat_mode_silently`]) видна, только когда флаг реально МЕНЯЕТСЯ,
     /// а любой другой публичный путь к флагу либо закрепляет override (гасит изменение), либо сам громкий писатель (`tests/oracle_combat_mode.rs`).
     pub fn debug_force_combat_flag(&mut self, in_combat: bool) {
-        self.combat_mode.current = in_combat;
+        self.world.combat.current = in_combat;
     }
 
     /// Шов: выбрать, ходы КАКИХ категорий СМОТРЯТ на этом уровне ([`TurnState::hidden_movement_checkboxes`]). Действует со следующей смены хода, как конфигуратор оригинала (висит на событии начала хода).

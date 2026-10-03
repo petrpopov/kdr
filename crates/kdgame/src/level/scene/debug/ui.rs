@@ -54,7 +54,7 @@ impl GameScene {
 
     /// Шов: заставить следующий кадр СОБРАТЬ УРОВЕНЬ ЗАНОВО — то же, что делают два настоящих писателя `Self::gpu = None`: скриптовый спавн ([`Self::spawn_by_sys_id`]) и снятие тела ([`Self::undraw_bodies`]). Пересборка — единственный момент, когда инстансы рендера строятся из слепка загрузки, там и расходились фигура и кольцо; целый скрипт со спавном ради одного присваивания дороже, а путь после строки настоящий.
     pub fn debug_rebuild_level_next_frame(&mut self) {
-        self.gpu = None;
+        self.world.gpu = None;
     }
 
     /// Шов: номер РИСУЕМОГО тела для размещения `index` — перевод ([`Self::drawn_body`]), который забывали уже трижды; `None` — тело не рисуется.
@@ -66,52 +66,64 @@ impl GameScene {
     /// Шов: какое РИСУЕМОЕ тело рендер не рисует, потому что из его глаз смотрят — то, что положил [`crate::level::gpu::GpuLevel::set_hidden_character`] (там разбор оригинала). `None`, если уровень не собран или режим выключен.
     #[must_use]
     pub fn debug_hidden_character(&self) -> Option<usize> {
-        self.gpu.as_ref()?.hidden_character()
+        self.world.gpu.as_ref()?.hidden_character()
     }
 
     /// Шов: где НАРИСОВАННОЕ тело `index` стоит сейчас — против [`Self::debug_body_world_position`] («где тело по логике»). Разъезжалась именно эта пара: кольцо рисуется по логическому месту, фигура по инстансу рендера, а пересборка возвращала инстансы в места загрузки ([`Self::all_body_transforms`]). `None`, если уровень не собран (не было кадра) или тело не рисуется.
     #[must_use]
     pub fn debug_drawn_body_position(&self, index: usize) -> Option<[f32; 3]> {
         let drawn = self.drawn_body(index)?;
-        Some(self.gpu.as_ref()?.character_position(drawn)?.to_array())
+        Some(
+            self.world
+                .gpu
+                .as_ref()?
+                .character_position(drawn)?
+                .to_array(),
+        )
     }
 
     /// То же место по номеру УЖЕ РИСУЕМОГО тела, без перевода: у ТРУПА записи в реестре нет, [`Self::drawn_body`] по его прежнему номеру отвечает `None`, а фигура на карте есть.
     #[must_use]
     pub fn debug_gpu_body_position(&self, drawn: usize) -> Option<[f32; 3]> {
-        Some(self.gpu.as_ref()?.character_position(drawn)?.to_array())
+        Some(
+            self.world
+                .gpu
+                .as_ref()?
+                .character_position(drawn)?
+                .to_array(),
+        )
     }
 
     /// То же движение по номеру УЖЕ РИСУЕМОГО тела — пара к [`Self::debug_gpu_body_position`], по той же причине (у трупа записи нет, фигура есть).
     #[must_use]
     pub fn debug_gpu_action(&self, drawn: usize) -> Option<(Action, f32)> {
-        self.gpu.as_ref()?.character_action(drawn)
+        self.world.gpu.as_ref()?.character_action(drawn)
     }
 
     /// Какая пара (строка, клип внутри строки) играет на УЖЕ РИСУЕМОМ теле — `+0x160` оригинала, снятый с рендера; пара к [`Self::debug_gpu_action`]: «труп переигрывает ВЫБРАННЫЙ клип смерти через пересборки» проверяется по фигуре.
     #[must_use]
     pub fn debug_gpu_clip(&self, drawn: usize) -> Option<(Action, usize)> {
-        self.gpu.as_ref()?.character_clip(drawn)
+        self.world.gpu.as_ref()?.character_clip(drawn)
     }
 
     /// Строка матрицы клипов УЖЕ РИСУЕМОГО тела — пара к [`Self::debug_drawn_stance_pools`], по той же причине: у трупа записи нет, строку можно спросить только по номеру рисуемого тела.
     #[must_use]
     pub fn debug_gpu_stance_pools(&self, drawn: usize) -> Option<StancePools> {
-        self.gpu.as_ref()?.character_stance_pools(drawn)
+        self.world.gpu.as_ref()?.character_stance_pools(drawn)
     }
 
     /// Из какой строки матрицы клипов НАРИСОВАННОЕ тело `index` играет сейчас — пара к [`Self::debug_drawn_body_position`]: «дошло ли до рендера то, что знает логика». Разъезжалась эта пара: [`PopulationPlacement::stance`] оставался приседным (HUD рисовал «сидит», клетка стоила как в приседе), а инстанс после пересборки играл СТОЯЧУЮ строку из слепка загрузки. `None`, если уровень не собран или тело не рисуется.
     #[must_use]
     pub fn debug_drawn_stance_pools(&self, index: usize) -> Option<StancePools> {
         let drawn = self.drawn_body(index)?;
-        self.gpu.as_ref()?.character_stance_pools(drawn)
+        self.world.gpu.as_ref()?.character_stance_pools(drawn)
     }
 
     /// Какое движение НАРИСОВАННОЕ тело `index` играет сейчас и с какого показания часов — пара к [`Self::debug_body_playing`] («что знает запись»): запись знала про выстрел, а пересобранный инстанс играл стоячий клип из слепка загрузки. `None`, если уровень не собран или тело не рисуется.
     #[must_use]
     pub fn debug_drawn_action(&self, index: usize) -> Option<(Action, f32)> {
         let drawn = self.drawn_body(index)?;
-        self.gpu.as_ref()?.character_action(drawn)
+        self.world.gpu.as_ref()?.character_action(drawn)
     }
 
     /// Шов: клик мышью по интерфейсу в точке устройства. Мимо проходит одно звено настоящего пути — чтение [`InputState::cursor_screen`] и [`InputState::frame_size`], которые пишет только [`Self::render`]; остальное настоящее: экраны расставляются ТЕМ ЖЕ [`Self::layout_in_game_screens`], дальше обычный [`Self::screen_click`]. `true` — клик съеден интерфейсом.
@@ -301,7 +313,8 @@ impl GameScene {
         let slot_item = layout.groups.get(group)?.items.get(item)?;
         let [left, top, right, bottom] = slot_item.rect;
         self.input.cursor_screen = Some(((left + right) as f32 / 2.0, (top + bottom) as f32 / 2.0));
-        let started = self.clock_seconds - crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS - 1.0;
+        let started =
+            self.world.clock_seconds - crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS - 1.0;
         self.inventory
             .icon_interest
             .update(started, Some((group, item)));
@@ -404,7 +417,7 @@ impl GameScene {
     /// Шесть инвариантов целостности: список нарушений человеческим языком, пустой — всё
     /// согласовано. Читает только DSL харнесса (`expect consistent`/`wait until consistent`);
     /// СТОРОЖ РЕГРЕССА, не перенос узла (адреса не цитируются — завели бы записи без вызывающих).
-    /// 1. Панель отряда = живые люди стороны игрока ([`Self::squad`],
+    /// 1. Панель отряда = живые люди стороны игрока ([`World::squad`],
     ///    [`Self::player_squad_people`]); взломанная техника — в ВЕРХНЕЙ панели
     ///    ([`crate::level::enemy_icons`]). 2. Слово стороны ↔ строка команды для тел НА КАРТЕ
     ///    совпадают; исключения: торговец (слово `8`, пустая строка,
@@ -424,11 +437,11 @@ impl GameScene {
 
         // 1. Панель отряда.
         let mut panel: HashSet<usize> = HashSet::new();
-        for member in &self.squad.members {
+        for member in &self.world.squad.members {
             let Some(number) = member.body else {
                 continue;
             };
-            let Some(entry) = self.entities.entry(number) else {
+            let Some(entry) = self.world.entities.entry(number) else {
                 continue;
             };
             if entry.payload().placement().is_gone() {
@@ -462,7 +475,8 @@ impl GameScene {
 
         // 2. Слово стороны ↔ строка команды.
         for (number, entry) in
-            self.entities
+            self.world
+                .entities
                 .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
         {
             let placement = entry.payload().placement();
@@ -515,10 +529,11 @@ impl GameScene {
         let table = read_table_bytes(&self.level.assets, AI_TABLE_LOGICAL_PATH, &mut diagnostics)
             .and_then(|bytes| ai_table::AiTable::parse(&bytes).ok());
         if let Some(table) = table.as_ref() {
-            for (number, entry) in
-                self.entities
-                    .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
-            {
+            for (number, entry) in self.world.entities.walk(
+                registry::ANY_KIND,
+                registry::ANY_TEAM,
+                registry::ANY_PLACE,
+            ) {
                 let placement = entry.payload().placement();
                 let from_ai = table
                     .get(&placement.label)
@@ -559,7 +574,8 @@ impl GameScene {
 
         // 6. Носитель ↔ пассажиры.
         for (number, entry) in
-            self.entities
+            self.world
+                .entities
                 .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
         {
             let carrier = entry.payload().carrier();
@@ -574,7 +590,7 @@ impl GameScene {
                 )),
             }
             if let Some(carrier) = carrier {
-                let carrier_ok = self.entities.entry(carrier).is_some_and(|entry| {
+                let carrier_ok = self.world.entities.entry(carrier).is_some_and(|entry| {
                     let placement = entry.payload().placement();
                     placement.is_vehicle && !placement.is_gone()
                 });

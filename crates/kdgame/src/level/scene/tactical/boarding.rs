@@ -25,7 +25,7 @@ impl GameScene {
         passenger: usize,
         price: i32,
     ) -> bool {
-        if !self.combat_mode.current {
+        if !self.world.combat.current {
             return false;
         }
         self.try_body(passenger)
@@ -51,7 +51,7 @@ impl GameScene {
         let Some(target) = self.body_at_cursor() else {
             return;
         };
-        let Some(passenger) = self.selected else {
+        let Some(passenger) = self.world.selected else {
             return;
         };
         // `gf_no_veh`: транспорт — техника. Селектор не-технику сюда не пускает (ветка `is_shipment`); проверка повторена, потому что метод зовут и не через курсор (как у [`Self::start_use_approach`]).
@@ -90,10 +90,12 @@ impl GameScene {
             .try_body(target)
             .map_or(0, |placement| placement.carrier_capacity);
         let (carrier_team, passenger_team) = (
-            self.entities
+            self.world
+                .entities
                 .entry(target)
                 .map_or(0, |entry| entry.word().team()),
-            self.entities
+            self.world
+                .entities
                 .entry(passenger)
                 .map_or(0, |entry| entry.word().team()),
         );
@@ -118,7 +120,7 @@ impl GameScene {
         actor_hex: usize,
         goal_hex: usize,
     ) {
-        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+        let route = self.world.sealed_grid.as_ref().and_then(|sealed| {
             let occupancy = self.occupancy_by_hex();
             let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
             field.path_to(sealed, goal_hex)
@@ -184,7 +186,7 @@ impl GameScene {
     /// Клетка выхода у порта: свободная под курсором; если её нет (тело) или занята — ближайшая к курсору из свободных вокруг габарита носителя ([`carrier::drop_cells`], тот же список, что у `sub_598770`). Правило выбора клетки у `Landing`-активности не разобрано — расхождение.
     /// Цена — [`Self::the_passenger_cannot_afford`] с [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`]: `gf_no_mps` в бою; в поставляемых данных цена 0, проверка спит.
     pub(in crate::level::scene) fn alight_at_cursor(&mut self) {
-        let Some(passenger) = self.selected else {
+        let Some(passenger) = self.world.selected else {
             return;
         };
         let Some(carrier) = self.carrier_of(passenger) else {
@@ -199,7 +201,7 @@ impl GameScene {
             Some(Pick::Hex { hex, .. }) => Some(hex),
             _ => None,
         };
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(grid) = self.world.grid.as_ref() else {
             return;
         };
         let Some(placement) = self.try_body(carrier) else {

@@ -14,7 +14,7 @@ impl GameScene {
         actor_number: usize,
     ) -> (bool, bool) {
         let key = name.to_ascii_lowercase();
-        let now = self.clock_seconds;
+        let now = self.world.clock_seconds;
         // «Зажатие»: движение ещё идёт — юз продолжается, состояние не трогает.
         if self
             .objects
@@ -66,14 +66,14 @@ impl GameScene {
         // Перестановка клеток НА целевой этаж (`sub_437A10`): высота клеток платформы меняется СРАЗУ в ОБЕИХ сетках — sealed (рёбра/волны пути) и сырой (пики курсора, гекс размещения). Сдвиг только «пола» при сравнении рёбер оставлял клетки внизу: платформа рассыпалась на изолированные клетки, путь наверх закрывался, пик сверху не находил лифт.
         let delta = if moving_up { full_offset } else { -full_offset };
         if delta.abs() > f32::EPSILON {
-            if let Some(sealed) = self.sealed_grid.as_mut() {
+            if let Some(sealed) = self.world.sealed_grid.as_mut() {
                 doors::move_lift_cells(sealed.door_edges_mut(), &platform, delta);
             }
-            if let Some(grid) = self.grid.as_mut() {
+            if let Some(grid) = self.world.grid.as_mut() {
                 doors::move_lift_cells(grid, &platform, delta);
             }
         }
-        if let Some(sealed) = self.sealed_grid.as_mut() {
+        if let Some(sealed) = self.world.sealed_grid.as_mut() {
             doors::write_lift_edges(sealed.door_edges_mut(), &platform);
             self.overlay.dirty = true;
         }
@@ -86,7 +86,8 @@ impl GameScene {
             let riders: Vec<(usize, f32)> = self
                 .bodies()
                 .filter(|(_, placement)| {
-                    self.sealed_grid
+                    self.world
+                        .sealed_grid
                         .as_ref()
                         .and_then(|grid| grid.coords(placement.hex))
                         .is_some_and(|(x, y)| platform_set.contains(&(x, y)))
@@ -107,7 +108,7 @@ impl GameScene {
                 });
             }
         }
-        let actor = Self::body_of(&self.entities, actor_number)
+        let actor = Self::body_of(&self.world.entities, actor_number)
             .map(|body| body.sys_name.clone())
             .unwrap_or_default();
         eprintln!(
@@ -135,7 +136,7 @@ impl GameScene {
 
     /// Один кадр жизни пассажиров едущих лифтов ([`LiftRide`]): Z тела следует за фазой платформы, `z = z_старта + (фаза − phase_from) × ход`. Запись живёт до конца окна движения; тело, СОШЕДШЕЕ с платформы по ходу поездки, довозит свой последний Z до конца — как привязанная к клетке высота оригинала: пока клетка едет, едет и стоящий на ней.
     pub(in crate::level::scene) fn carry_lift_riders(&mut self) {
-        let now = self.clock_seconds;
+        let now = self.world.clock_seconds;
         let mut keep = Vec::with_capacity(self.objects.lift_riders.len());
         for ride in std::mem::take(&mut self.objects.lift_riders) {
             let Some(lift) = self.objects.lifts.get(&ride.lift) else {

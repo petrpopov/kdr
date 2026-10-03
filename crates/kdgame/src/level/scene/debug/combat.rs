@@ -72,7 +72,7 @@ impl GameScene {
                 break;
             };
             let deadline = shot.activity.deadline();
-            self.clock_seconds = self.clock_seconds.max(deadline) + dt;
+            self.world.clock_seconds = self.world.clock_seconds.max(deadline) + dt;
             self.advance_active_shot(dt);
             // Возврат — прежняя пара `(index, action)`: вариант клипа остаётся внутри заказа, тестам важен КОД анимации.
             if let Some((index, action, _clip)) = self.take_shot_action() {
@@ -99,8 +99,8 @@ impl GameScene {
                         .detonate_at
                         .unwrap_or_else(|| throw.activity.deadline())
                 })
-                .fold(self.clock_seconds, f32::max);
-            self.clock_seconds = next + dt;
+                .fold(self.world.clock_seconds, f32::max);
+            self.world.clock_seconds = next + dt;
             self.advance_active_throw(dt);
             // Тот же срез, что у [`Self::debug_finish_shot`]: наружу пара, вариант внутри заказа.
             if let Some((index, action, _clip)) = self.take_throw_action() {
@@ -183,7 +183,7 @@ impl GameScene {
 
     /// Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков ([`Self::advance_destruction`] ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.
     pub fn debug_advance_destruction(&mut self, dt: f32) {
-        self.clock_seconds += dt;
+        self.world.clock_seconds += dt;
         self.advance_destruction(dt);
     }
 
@@ -228,16 +228,17 @@ impl GameScene {
     /// Шов: поджечь землю в точке — тот же вызов, что делает [`Self::detonate_grenade`] для огненного слота взрыва. Возвращает, сколько клиньев зажглось (0 — точка мимо сетки или диск без клиньев).
     pub fn debug_ignite_ground(&mut self, at: [f32; 3], radius: f32, amount: f32) -> usize {
         let ground = self.ground_z_at(at);
-        let clock = self.clock_seconds;
+        let clock = self.world.clock_seconds;
         let Self {
-            sealed_grid,
-            rng,
             audio:
                 AudioOut {
                     effects,
                     effect_table,
                     ..
                 },
+            world: World {
+                sealed_grid, rng, ..
+            },
             ..
         } = self;
         let Some(grid) = sealed_grid.as_deref() else {
@@ -324,7 +325,7 @@ impl GameScene {
     /// Шов: взведён ли липкий режим взлома — для живого HUD/лога и тестов.
     #[must_use]
     pub fn debug_hack_mode(&self) -> bool {
-        self.hack_mode
+        self.world.hack_mode
     }
 
     /// Шов чтения только для порта: шесть входов гейта взлома ([`Self::hack_attempt`]) наружу — parity-тест писателя имплантов сравнивает `wisdom_eff` гейта с тем, что показывает лист персонажа, НАСТОЯЩИМ чтением потребителя (`0x562040`), а не пересчётом формулы в тесте.

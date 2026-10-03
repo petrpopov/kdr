@@ -26,11 +26,13 @@ impl GameScene {
 
     /// Высота земли под точкой — то, что `sub_546EA0` берёт вызовом `call 0x40E580` и чем ЗАМЕЩАЕТ `z` перед взрывом. У порта карта высот — пол гекса (`grid.hexes[hex].center[2]`, как у [`crate::logic::pick::ground_hit`]). Точка вне сетки отдаёт свой `z`: ноль утащил бы эффект под карту.
     pub(in crate::level::scene) fn ground_z_at(&self, at: [f32; 3]) -> f32 {
-        self.sealed_grid
+        self.world
+            .sealed_grid
             .as_ref()
             .and_then(|grid| grid.world_to_hex(at[0], at[1]))
             .and_then(|hex| {
-                self.sealed_grid
+                self.world
+                    .sealed_grid
                     .as_ref()
                     .map(|grid| grid.hexes[hex].center[2])
             })
@@ -47,7 +49,7 @@ impl GameScene {
         from: [f32; 3],
         to: [f32; 3],
     ) {
-        let clock = self.clock_seconds;
+        let clock = self.world.clock_seconds;
         self.audio
             .effects
             .play_two_point(&self.audio.effect_table, system, from, to, clock);
@@ -56,7 +58,7 @@ impl GameScene {
     /// Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только из этого набора.
     pub(in crate::level::scene) fn play_explosion_effect(&mut self, system: &str, at: [f32; 3]) {
         let ground = self.ground_z_at(at);
-        let clock = self.clock_seconds;
+        let clock = self.world.clock_seconds;
         // `to` = `at`: у гранатного менеджера (`0x5BE9C0`, поле +0x10) точка B другая, но её смысл не установлен; направление на поставляемом пути вырождено, шов `play_ground` готов на дочитку.
         self.audio
             .effects
@@ -71,7 +73,7 @@ impl GameScene {
         from: [f32; 3],
         to: [f32; 3],
     ) -> f32 {
-        let clock = self.clock_seconds;
+        let clock = self.world.clock_seconds;
         self.audio
             .effects
             .play_shot(&self.audio.effect_table, system, from, to, clock)

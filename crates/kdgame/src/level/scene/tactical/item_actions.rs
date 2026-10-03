@@ -119,7 +119,7 @@ impl GameScene {
         self.post_message(self.level.strings.get("aiu_got_health").to_owned());
         // Хит-тханк (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка сажается на землю под пациентом. `sub_547070` передаёт позицию пациента и как `to`, и как `from` ([ДИЗ] `0x5470EB..0x5470ED` — три push одного адреса): направление вырождено, декаль MarkEffect живёт на посадочной z + 0.1 ([`effects::MARK_GROUND_LIFT`]).
         let ground = self.ground_z_at(at);
-        let clock = self.clock_seconds;
+        let clock = self.world.clock_seconds;
         self.audio.effects.play_ground(
             &self.audio.effect_table,
             "hit_medikit",
@@ -164,7 +164,7 @@ impl GameScene {
         let (weapon, _ammo) = Self::body_weapon(placement, &self.level.item_tables)?;
         let cost = weapon.mp_to_reload;
         let balance = placement.current_mp.unwrap_or(0);
-        if !carried::reload_affordable(balance, cost, self.combat_mode.current) {
+        if !carried::reload_affordable(balance, cost, self.world.combat.current) {
             eprintln!(
                 "kdr level {}: body #{index} cannot afford a reload (needs {cost} MP, has \
                  {balance}) -- aui_no_movepnts",
@@ -174,8 +174,8 @@ impl GameScene {
         }
         // Заимствование по частям: телу правится инвентарь, таблицы предметов читаются рядом.
         let Self {
-            entities,
             level: LevelData { item_tables, .. },
+            world: World { entities, .. },
             ..
         } = self;
         let placement = Self::body_of_mut(entities, index)?;
@@ -221,7 +221,7 @@ impl GameScene {
             );
             return None;
         }
-        let index = self.selected?;
+        let index = self.world.selected?;
         // Чтение (найти ствол с журналом) отдельно от записи (вынуть журнал): между ними тело не меняется, а таблицы предметов читаются рядом без борьбы за заимствование (приём [`Self::body_of_mut`], см. `reload_body`).
         let magazine = {
             let placement = self.try_body(index)?;
@@ -337,7 +337,7 @@ impl GameScene {
             &facts,
             group.code(),
             false,
-            self.combat_mode.current,
+            self.world.combat.current,
         );
         if !refusal.allowed() {
             let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");

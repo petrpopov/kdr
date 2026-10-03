@@ -3,11 +3,11 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// ≙ `sub_420A50` (`0x420A50`), `PoLGameLevel` слот 4 — активация уровня в части звука: зацикленные источники карты заводятся и начинают звучать, случайным разбрасываются сроки первого проигрывания. Часы те же, что у оригинала: `[ДИЗ 0x420C74]` `movss xmm0, [0x70d960]` — это [`Self::clock_seconds`], на входе в уровень ещё нулевые.
+    /// ≙ `sub_420A50` (`0x420A50`), `PoLGameLevel` слот 4 — активация уровня в части звука: зацикленные источники карты заводятся и начинают звучать, случайным разбрасываются сроки первого проигрывания. Часы те же, что у оригинала: `[ДИЗ 0x420C74]` `movss xmm0, [0x70d960]` — это [`World::clock_seconds`], на входе в уровень ещё нулевые.
     /// ⛔ Стоит в самом конце загрузки не для красоты: и выбор имени зацикленному (`sub_438560`), и разброс старта (`sub_4FAB30`) тратят общий `rand()` ([`crate::logic::rng`]), из которого до этого черпала расстановка. У оригинала порядок тот же: активация — шаг 4 `sub_402990`, загрузка целиком — шаг 1.
     pub(in crate::level::scene) fn activate_level_sounds(&mut self) {
         let placements = std::mem::take(&mut self.audio.sound_placements);
-        self.audio.sounds = LevelSounds::activate(&placements, self.clock_seconds);
+        self.audio.sounds = LevelSounds::activate(&placements, self.world.clock_seconds);
         self.audio.sound_placements = placements;
     }
 
@@ -47,7 +47,7 @@ impl GameScene {
             "kdr music: ступень {} ({}) -- боевой={}, опасность видимых={}",
             cue.index,
             cue.file,
-            self.combat_mode.current,
+            self.world.combat.current,
             self.effective_seen_danger()
         );
         muffle::Sound::with(|sound| {

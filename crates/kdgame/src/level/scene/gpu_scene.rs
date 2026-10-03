@@ -6,7 +6,7 @@ impl GpuScene for GameScene {
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
         // Номер тика растёт на КАЖДЫЙ кадр логики, до ранних выходов: ось времени для событий и снимков.
         self.bus.trace_tick += 1;
-        if let Some(error) = self.gpu_error.take() {
+        if let Some(error) = self.world.gpu_error.take() {
             self.input.captured = false;
             return SceneCmd::Switch(Self::diagnostic_node(
                 self.level.assets.clone(),
@@ -54,10 +54,10 @@ impl GpuScene for GameScene {
         // Один кадр полёта фокуса — 0.2 с `Cameraman::MoveTo`. После `Camera::update`: нажатая `WASDQE` уже отменила полёт, а отменённый не должен получить кадр.
         self.rig.camera.advance_flight(dt.as_secs_f32());
         // Начальный ход камеры, один раз, на первом кадре с отрядом (гипотеза — см. `Self::squad_introduced`).
-        if !self.squad_introduced {
+        if !self.world.squad_introduced {
             if let Some(position) = self.focus_subject_position() {
                 self.center_camera_on_body(position);
-                self.squad_introduced = true;
+                self.world.squad_introduced = true;
             }
         }
         // A4/A5: повернуть орбиту на то, на что смотрит вид, и держать вид внутри карты.
@@ -78,7 +78,7 @@ impl GpuScene for GameScene {
             self.audio.sound.reap();
             return SceneCmd::Redraw;
         }
-        self.clock_seconds += dt.as_secs_f32();
+        self.world.clock_seconds += dt.as_secs_f32();
         // Лифты везут пассажиров сразу за часами, на той же оси, что фаза платформы (`doors::Door::phase_at`).
         self.carry_lift_riders();
         // ≙ `EffectManager::tick` (`0x4A2490`) из кадрового `sub_403810` (рядом
@@ -88,8 +88,8 @@ impl GpuScene for GameScene {
         // слот 32 → уровень, `vt[12]` с `dword_70D960`), порядок до `sub_4A2490` сохранён.
         self.audio
             .sounds
-            .tick(self.clock_seconds, &mut self.audio.sound);
-        self.audio.effects.tick(self.clock_seconds);
+            .tick(self.world.clock_seconds, &mut self.audio.sound);
+        self.audio.effects.tick(self.world.clock_seconds);
         // Полёт осколков стекла и обломков — [ДИЗ] тики `sub_4D1570`/`sub_4EF230` (у оригинала их зовёт тот же `EffectManager::tick`; у порта геометрия в слепке уровня).
         self.advance_destruction(dt.as_secs_f32());
         // Единственный идущий ходок — на том же `dt`, что камера.
@@ -118,8 +118,8 @@ impl GpuScene for GameScene {
             // ≙ хвост `sub_510280`: плеер музыки тикает в том же вызове, что драйвер кольца (`sub_557150`), и не тикает, пока играет катсцена (гейт `sub_510260` выше).
             // Запрос играет через `muffle`; без устройства решение видно в [`Self::debug_theme`].
             if let Some(cue) = self.audio.music.tick(
-                self.clock_seconds,
-                self.combat_mode.current,
+                self.world.clock_seconds,
+                self.world.combat.current,
                 self.effective_seen_danger(),
             ) {
                 self.play_theme_cue(&cue);
@@ -129,7 +129,7 @@ impl GpuScene for GameScene {
         // Внутри паузы, как вся логика уровня: часы оригинала (`dword_70D960`) стоят, пока поднят `byte_70D970`.
         self.pump_campaign(dt.as_secs_f32());
         // ≙ `sub_4885F0`, слот 5 стратегии `console`: набор текста и мигание курсора — ход ВРЕМЕНИ, поэтому в тике, а не в отрисовке ([`crate::logic::say::SayWindow::advance_typing`]).
-        let now = self.clock_seconds;
+        let now = self.world.clock_seconds;
         if let Some(window) = self.say.window.as_mut() {
             window.advance_typing(now);
         }
@@ -429,7 +429,7 @@ impl GpuScene for GameScene {
                         self.open_screen(crate::logic::screens::GameScreenState::None);
                         return SceneCmd::Redraw;
                     }
-                    if self.selected.is_some() {
+                    if self.world.selected.is_some() {
                         self.deselect();
                         return SceneCmd::Redraw;
                     }
@@ -586,7 +586,7 @@ impl GpuScene for GameScene {
                     KeyCode::KeyH if !repeat => self.toggle_hack_mode(),
                     // `K`: аптечка. У оригинала горячей клавиши нет (это действие инвентаря).
                     KeyCode::KeyK if !repeat => {
-                        if let Some(index) = self.selected {
+                        if let Some(index) = self.world.selected {
                             match self.use_medikit(index) {
                                 Some(done) => eprintln!(
                                     "kdr level {}: body #{index} treated: +{}",
@@ -605,7 +605,7 @@ impl GpuScene for GameScene {
                     }
                     // `Z`: подобрать предмет с земли под ногами выбранного бойца. У оригинала это перетаскивание из слота `S_GROUND` экрана инвентаря, экрана у порта пока нет; без клавиши `sub_527F80` и `sub_5275C0` в игре не исполнялись бы ни разу, и всё упавшее с убитого лежало бы на земле навсегда. Буква произвольна: мнемоничные заняты, а `U` НЕЛЬЗЯ — Alt-клик уже разрешает `CursorManager::Use`.
                     KeyCode::KeyZ if !repeat => {
-                        if let Some(index) = self.selected {
+                        if let Some(index) = self.world.selected {
                             self.pick_up_from_ground(index);
                         }
                     }
@@ -683,10 +683,11 @@ impl GpuScene for GameScene {
                     .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
                 let (width, height) = self.ui_canvas_i32();
                 // Детектор пары ≙ `CMouse`: флаг мыши, не виджета (`sub_4AD130` считает пары на уровне мыши); обновляется на КАЖДОЕ нажатие левой ветки до разбора.
-                let was_double =
-                    self.input
-                        .double_click
-                        .on_left_press(self.clock_seconds, x as f32, y as f32);
+                let was_double = self.input.double_click.on_left_press(
+                    self.world.clock_seconds,
+                    x as f32,
+                    y as f32,
+                );
                 // Ответ `screen_click` в цепочку не подаётся: «мышь над интерфейсом» спрашивается кадрово (`Self::cursor_over_ui`), как `device->widget` в `sub_56ED30`. Вызов — ради ДЕЙСТВИЯ: нажатия виджета.
                 let _swallowed = self.screen_click(x, y, width, height, was_double);
                 self.handle_tactical_click();
@@ -833,15 +834,15 @@ impl GpuScene for GameScene {
         // Интерфейс кадра раскладывается в ЛОГИЧЕСКОМ холсте `(ui_w, ui_h)`; обратно умножает [`crate::level::ui_pass::UiPass::set_frame`].
         self.set_ui_scale(frame.scale_factor);
         let (ui_w, ui_h) = self.ui_canvas_of_frame();
-        if self.gpu_error.is_some() {
+        if self.world.gpu_error.is_some() {
             clear_error_frame(frame);
             return;
         }
-        if self.gpu.is_none() {
-            match GpuLevel::create(frame, &self.prepared) {
+        if self.world.gpu.is_none() {
+            match GpuLevel::create(frame, &self.world.prepared) {
                 Ok(mut gpu) => {
-                    // Живой `game.anispeed` сообщается ДО первого `update`, иначе первые кадры сэмплировали бы клип с дефолтом компиляции, пока логика ходит с конфигом (`GameScene::anispeed`).
-                    gpu.set_anispeed(self.anispeed);
+                    // Живой `game.world.anispeed` сообщается ДО первого `update`, иначе первые кадры сэмплировали бы клип с дефолтом компиляции, пока логика ходит с конфигом (`GameScene::anispeed`).
+                    gpu.set_anispeed(self.world.anispeed);
                     // Свежесобранный уровень ставит тела туда, где они стояли при ЗАГРУЗКЕ (`prepared.characters` — слепок), а пересборка идёт при каждом спавне/снятии скриптом:
                     // фигурка уходила в точку высадки, оставив кольцо. Рендеру заново сообщается то, что сцена знает про каждое тело ([`Self::all_body_transforms`]).
                     for (drawn, position, facing) in self.all_body_transforms() {
@@ -865,7 +866,7 @@ impl GpuScene for GameScene {
                             fixed_clip,
                         );
                     }
-                    self.gpu = Some(gpu);
+                    self.world.gpu = Some(gpu);
                     // Четвёртое разовое: подсветка клеток лежит в СОБРАННОМ уровне и уходит только
                     // по флагу «изменилось»; у свежего уровня её нет — без этой строки после
                     // пересборки пропадали бы дальность хода и путь до следующего движения курсора.
@@ -883,8 +884,8 @@ impl GpuScene for GameScene {
         // `anispeed` — два глобала (`dword_70C378`, `dword_6F1EAC`), их перечитывает каждый
         // `Person`/`Vehicle` (`0x441FE4`, `0x4423B0`) и выборка клипа (`0x455933 mulss xmm0,
         // [0x6f1eac]`); см. строки таблицы [`PlayingAction`], пункты 6–9.
-        let anispeed = self.anispeed;
-        if let Some(gpu) = self.gpu.as_mut() {
+        let anispeed = self.world.anispeed;
+        if let Some(gpu) = self.world.gpu.as_mut() {
             gpu.set_anispeed(anispeed);
         }
         // ЕДИНСТВЕННАЯ точка обновления выбора под курсором (места, которые его взводят, — в доке `Self::cursor_pick_dirty`): пересчёт только по `UiEvent::CursorPosition` оставлял `Self::cursor_pick` устаревшим при движении камеры. Идёт ДО сборки `GridOverlayKey` ниже, чтобы оверлей кадра отражал свежий выбор, а не прошлого кадра.
@@ -909,7 +910,7 @@ impl GpuScene for GameScene {
             self.overlay.cache = Some((current_key, self.grid_overlay_layers()));
             self.overlay.dirty = true;
         }
-        // Читается до изменяемого займа `self.gpu` ниже (`Self::active_movement_transform`/`Self::active_movement_action`/`Self::take_stopped_movement_action` берут `&self`/`&mut self` и пересеклись бы с `&mut self.gpu`). Точка уже за обоими ранними выходами по ошибке GPU, поэтому `Self::just_stopped_movement` при любом `render`, вернувшемся раньше, остаётся в очереди (не потеряна, не съедена), и следующий шлёт тот единственный `Action::Stay`, что нужен прибывшему телу.
+        // Читается до изменяемого займа `self.world.gpu` ниже (`Self::active_movement_transform`/`Self::active_movement_action`/`Self::take_stopped_movement_action` берут `&self`/`&mut self` и пересеклись бы с `&mut self.world.gpu`). Точка уже за обоими ранними выходами по ошибке GPU, поэтому `Self::just_stopped_movement` при любом `render`, вернувшемся раньше, остаётся в очереди (не потеряна, не съедена), и следующий шлёт тот единственный `Action::Stay`, что нужен прибывшему телу.
         let character_pushes = self.take_character_pushes();
         // `sub_445B70`: тело, из глаз которого смотрят, не рисуется; снимается ЗДЕСЬ — перевод
         // «размещение → рисуемое» знает только сцена (индекс прямо из камеры прятал постороннего на
@@ -919,7 +920,7 @@ impl GpuScene for GameScene {
             .camera
             .attached_body()
             .and_then(|index| self.drawn_body(index));
-        // Собирается здесь по той же причине заимствования: `&mut self.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
+        // Собирается здесь по той же причине заимствования: `&mut self.world.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
         // Пока играет сюжетный ролик, интерфейсного слоя НЕТ — есть один непрозрачный лист плёнки на весь кадр (≡ рисующий своим кодом Bink оригинала, `sub_46BCE0`). Снимается до займа `&mut self` ниже, из поля оверлея.
         let film_frame = self.shell.movie.as_mut().map(|film| film.render(ctx));
         let interface_overlay = match film_frame {
@@ -930,15 +931,18 @@ impl GpuScene for GameScene {
         // Читается вместе с оверлеем (борроу-чекер). Под плёнкой всегда занавес: кадр уровня под ней выбрасывается, как `sub_474CC0` выбрасывает свой.
         let curtain = self.shell.movie.is_some() || self.ui.forms.clears_the_frame(self.ui.screens);
         // Спрайты живых событийных эффектов на этот кадр (снимок до заимствования GPU); симуляцию двигает `EffectManager::tick` в `Self::tick`.
-        let mut event_sprites = self.audio.effects.sprites_by_material(self.clock_seconds);
+        let mut event_sprites = self
+            .audio
+            .effects
+            .sprites_by_material(self.world.clock_seconds);
         event_sprites.extend(self.selection_ring_sprites());
         // Маркер летящей гранаты — тот же канал, что кольцо выше.
         event_sprites.extend(self.grenade_flight_sprites());
-        // Матрицы анимируемых деталей (створок дверей) на кадр — снимок до `&mut self.gpu`.
+        // Матрицы анимируемых деталей (створок дверей) на кадр — снимок до `&mut self.world.gpu`.
         let door_part_pushes = self.door_part_pushes();
         // Матрицы ЛЕТЯЩИХ осколков стекла — тот же приём и оверрайд-канал, что у дверей.
         let shard_pushes = self.shard_pushes();
-        // Модели лежащих предметов на кадр — до `&mut self.gpu` (построитель берёт `&mut self`: новые скины грузят ресурсы).
+        // Модели лежащих предметов на кадр — до `&mut self.world.gpu` (построитель берёт `&mut self`: новые скины грузят ресурсы).
         let (scattered_kinds, scattered_items) = self.scattered_item_frame();
         // Белые контуры зон видимости (`sub_443FA0`) на кадр. Пустой список при выключенном гейте конусов (кнопка 9 отжата, `L` не держится) — легален: слот `purewhite` перестаёт рисоваться.
         let visibility_contours: Vec<ContourStroke> = self
@@ -950,7 +954,7 @@ impl GpuScene for GameScene {
             .collect();
         // Туман войны: враги, которых отряд ещё не видел, считаются ДО мутабельного займа GPU; проход тел и теней читает одно множество ([`GpuLevel::set_unseen_characters`]).
         let fog_hidden = self.fog_hidden_characters();
-        if let Some(gpu) = &mut self.gpu {
+        if let Some(gpu) = &mut self.world.gpu {
             // Пушится только при `Self::grid_overlay_dirty`; `GpuLevel::set_grid_overlay` лишь записывает содержимое, заливает и рисует следующий `GpuLevel::render`.
             if self.overlay.dirty {
                 // Слои меток рисуются ВСЕГДА: у оригинала ни клавиши, ни общего выключателя [ДИЗ] — все 10 мест `sub_547BB0` (вход в уровень/выделение/`PathShowDrv`), `joint` горит с загрузки карты.
@@ -1004,11 +1008,11 @@ impl GpuScene for GameScene {
             gpu.set_curtain(curtain);
             if let Err(error) = gpu.render(
                 frame,
-                &self.prepared,
+                &self.world.prepared,
                 &self.rig.camera,
-                self.floor_visibility,
-                self.clock_seconds,
-                self.gamma,
+                self.world.floor_visibility,
+                self.world.clock_seconds,
+                self.world.gamma,
             ) {
                 self.gpu_failure(error, frame);
             }

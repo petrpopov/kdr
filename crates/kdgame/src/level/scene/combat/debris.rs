@@ -58,7 +58,7 @@ pub(in crate::level::scene) struct Debris {
     /// Ускорение слоя (гравитационный дрейф оригинала — `Accel=0,0,-N`).
     pub(in crate::level::scene) accel: [f32; 3],
     pub(in crate::level::scene) scale: f32,
-    /// Часы сцены ([`Self::clock_seconds`]) в момент спавна — начало отсчёта `LifeTime`.
+    /// Часы сцены ([`World::clock_seconds`]) в момент спавна — начало отсчёта `LifeTime`.
     pub(in crate::level::scene) birth: f32,
     /// Срок жизни слоя `ModelDestructEffect`, сек.
     pub(in crate::level::scene) lifetime: f32,
@@ -73,7 +73,7 @@ pub(in crate::level::scene) struct Debris {
 /// `T > LifeTime` — удаляется в полёте; земли и столкновений нет.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::level::scene) struct Shard {
-    /// Индекс дроу-осколка в [`Self::prepared`]`::draws` — добавлен при разрушении (`shard:{объект}:{i}`), рисуется с оверрайдом матрицы каждый кадр ([`Self::shard_pushes`] → [`super::gpu::GpuLevel::set_draw_model_override`]).
+    /// Индекс дроу-осколка в [`World::prepared`]`::draws` — добавлен при разрушении (`shard:{объект}:{i}`), рисуется с оверрайдом матрицы каждый кадр ([`Self::shard_pushes`] → [`super::gpu::GpuLevel::set_draw_model_override`]).
     pub(in crate::level::scene) draw_index: usize,
     /// Позиция осколка в мире — центроид треугольника при рождении, дальше двигает тик.
     pub(in crate::level::scene) position: [f32; 3],

@@ -20,7 +20,7 @@ impl GameScene {
     /// флаг САЖАЕТ курсор ([`Self::seat_fast_access_cursor`]): иначе откат `sub_516A10` на пустой
     /// курсор оставлял ствол в руках активным после `B`.
     pub fn toggle_fast_access(&mut self) {
-        let Some(index) = self.selected else {
+        let Some(index) = self.world.selected else {
             return;
         };
         let Some(placement) = self.try_body_mut(index) else {
@@ -238,7 +238,7 @@ impl GameScene {
     /// бы стрелки неотличимо мёртвыми на концах); [ВЫВОД ПОРТА] курсор в никуда входит в кольцо с
     /// того конца, откуда нажатие. Возвращает, сдвинулся ли курсор (для тестов).
     pub(in crate::level::scene) fn cycle_fast_access(&mut self, next: bool) -> bool {
-        let Some(index) = self.selected else {
+        let Some(index) = self.world.selected else {
             return false;
         };
         let Some(placement) = self.try_body(index) else {
@@ -414,7 +414,7 @@ impl GameScene {
             movement.mp_per_hex =
                 movepoints::mp_per_hex(movement.dexterity, stance, gait, &unit_inv);
         }
-        if let Some(body) = self.entities.payload_mut(index) {
+        if let Some(body) = self.world.entities.payload_mut(index) {
             body.stance_pools = Some(pools.clone());
             // Рендеру — блок ТОЙ стойки, в которой тело стоит (тот же пуш, что у `set_stance`).
             self.outbox

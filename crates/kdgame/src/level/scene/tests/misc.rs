@@ -88,7 +88,7 @@ fn a_doshi_counter(scene: &mut GameScene, buyer: usize) {
         !scene.trade_tab_stock().is_empty(),
         "у doshi открыт вкладка с товаром"
     );
-    scene.selected = Some(buyer);
+    scene.world.selected = Some(buyer);
     scene.trade.purse.set(1_000_000);
 }
 
@@ -114,8 +114,14 @@ fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
         .collect();
     assert_eq!(squad.len(), 2, "на china_town стоят люди");
     let (player, chosen) = (squad.remove(0), squad.remove(0));
-    scene.entities.set_team(player, registry::TEAM_PLAYER_SQUAD);
-    scene.entities.set_team(chosen, registry::TEAM_PLAYER_SQUAD);
+    scene
+        .world
+        .entities
+        .set_team(player, registry::TEAM_PLAYER_SQUAD);
+    scene
+        .world
+        .entities
+        .set_team(chosen, registry::TEAM_PLAYER_SQUAD);
     scene.body_mut(player).sys_name = "player".to_owned();
     scene.body_mut(player).rank = 999;
     scene.body_mut(chosen).rank = -1000;
@@ -145,7 +151,10 @@ fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
         .find(|(_, placement)| placement.section == Section::People)
         .map(|(number, _)| number)
         .expect("на china_town стоят люди");
-    scene.entities.set_team(chosen, registry::TEAM_PLAYER_SQUAD);
+    scene
+        .world
+        .entities
+        .set_team(chosen, registry::TEAM_PLAYER_SQUAD);
     scene.body_mut(chosen).rank = -1000;
 
     a_doshi_counter(&mut scene, chosen);
