@@ -2,11 +2,9 @@
 
 use super::*;
 
-/// M12 (P1-12): one body's view of the world, as [`CivilianNode`] wants it.
+/// Вид мира с одного тела, как его хочет [`CivilianNode`].
 ///
-/// The civilian machine asks its questions in the middle of its handlers rather than off a
-/// snapshot ([`CivilianWorld`]'s own doc), so it needs the world itself; this binds the body index
-/// the [`AiWorld`] methods all take.
+/// Гражданский автомат задаёт вопросы посреди обработчиков, а не по снимку (док [`CivilianWorld`]), поэтому ему нужен сам мир; переходник привязывает индекс тела, который берут все методы [`AiWorld`].
 pub(super) struct CivilianBody<'a> {
     pub(super) world: &'a mut dyn AiWorld,
     pub(super) body: usize,
@@ -29,8 +27,7 @@ impl CivilianWorld for CivilianBody<'_> {
         self.world.civilian_next_point(self.body);
     }
     fn walk_to(&mut self, cell: usize) -> bool {
-        // The same `sub_55C2E0` + `MoveActivity` a patrol leg queues -- the engine builds both
-        // with `sub_5AD870(..., 0x27)`, so there is one route-and-walk here and not two.
+        // Те же `sub_55C2E0` + `MoveActivity`, что ставит отрезок патруля: движок строит оба через `sub_5AD870(..., 0x27)`, так что здесь один маршрут-и-ходьба, а не два.
         self.world.patrol_walk(self.body, cell)
     }
     fn turn_to(&mut self, facing: f32) -> bool {
@@ -80,11 +77,9 @@ impl CivilianWorld for CivilianBody<'_> {
     }
 }
 
-/// M12 (P1-14): one body's view of the world, as [`BotNode`] wants it.
+/// Вид мира с одного тела, как его хочет [`BotNode`].
 ///
-/// The zone is NOT a field: it is a property of the NODE (`+40..+48` in the engine, rebuilt from
-/// the home cell here), so the node hands it to each seam that needs it and the two cannot drift
-/// apart.
+/// Зона НЕ поле: это свойство УЗЛА (`+40..+48` в движке, здесь пересобирается из домашней клетки), поэтому узел отдаёт её каждому шву, которому она нужна, и они разойтись не могут.
 pub(super) struct BotBody<'a> {
     pub(super) world: &'a mut dyn AiWorld,
     pub(super) body: usize,
@@ -104,9 +99,7 @@ impl BotWorld for BotBody<'_> {
         self.world.bot_reachable_cells(self.body, zone)
     }
     fn walk_to(&mut self, cell: usize) -> bool {
-        // `sub_55C2E0` + `sub_5AD870(..., 0x47)`. The route half is the same one every other class
-        // builds, so it goes through the same seam; only the activity type differs, and this port's
-        // mover reads no type at all -- see `super::ai_bot::ACTIVITY_BOT`.
+        // `sub_55C2E0` + `sub_5AD870(..., 0x47)`. Половина маршрута та же, что у каждого класса, поэтому идёт через тот же шов; отличается только тип активности, а мувер порта типа не читает вовсе (`super::ai_bot::ACTIVITY_BOT`).
         self.world.patrol_walk(self.body, cell)
     }
     fn can_see(&self, target: usize) -> bool {
@@ -123,7 +116,7 @@ impl BotWorld for BotBody<'_> {
     }
 }
 
-/// M12 (P1-14): one bus's view of the world, as [`BusNode`] wants it.
+/// Вид мира с одного автобуса, как его хочет [`BusNode`].
 pub(super) struct BusBody<'a> {
     pub(super) world: &'a mut dyn AiWorld,
     pub(super) body: usize,
@@ -165,7 +158,7 @@ impl BusWorld for BusBody<'_> {
     }
 }
 
-/// M12 (P1-14): one alarmist's view of the world -- one seam, and it is a write.
+/// Вид мира с одного alarmist: один шов, и он запись.
 pub(super) struct AlarmistBody<'a> {
     pub(super) world: &'a mut dyn AiWorld,
     pub(super) body: usize,
@@ -177,46 +170,27 @@ impl AlarmistWorld for AlarmistBody<'_> {
     }
 }
 
-/// The half of [`Inputs`] this port can answer, and honest defaults for the half it cannot.
+/// Та половина [`Inputs`], на которую порт может ответить, и честные значения по умолчанию для той, на которую не может.
 pub(super) fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
     Inputs {
         in_combat,
         previous_action_busy: sensed.previous_action_busy,
         can_act: sensed.can_act,
-        // `sub_5B60F0` — «человек и сидит», не «есть MP»; см. [`Sensed::is_sitting`].
+        // `sub_5B60F0`: «человек и сидит», не «есть MP» ([`Sensed::is_sitting`]).
         is_sitting: sensed.is_sitting,
         has_usable_weapon: sensed.has_usable_weapon,
         target_found: sensed.target.is_some(),
-        // This field feeds ONLY the assault class's `WaitMove` arm (`AiSide::tick`
-        // overwrites it from the node's chase cell). The fixed class's state `7` is `KitTake`,
-        // driven by `kit_site` -- the old reading ("PursueLastSeen", remembered enemy position)
-        // was a guess the disassembler has retired.
+        // Это поле питает ТОЛЬКО ветку `WaitMove` штурмового класса (`AiSide::tick` перезаписывает его из клетки погони узла). Состояние `7` фиксированного класса — `KitTake`, его ведёт `kit_site`: старое чтение («PursueLastSeen», запомненная позиция врага) было догадкой, которую дизассемблер снял.
         remembered_enemy_position: false,
         aimed_at_target: sensed.aimed_at_target,
-        // The interrupt field (`+0x24`) carries the original's codes now. F2.1 (G5):
-        // код `7` («закончились мувпоинты») сюда НЕ выводится из `can_act == false` — он
-        // приходит СОБЫТИЕМ канала ([`AiWorld::take_move_points_interrupt`], писатель — мир
-        // при завершении движения с mp == 0) и доставляется в arms'ах [`AiSide::tick`].
-        // РАЗЛИЧИЕ «хвост vs код 7»: хвост диспетчера `sub_5B8160` (`phase == 3` ИЛИ mp == 0
-        // → ход сдан) — честный конец хода на пустом бюджете БЕЗ всякого события; код 7 —
-        // событие ДОИГРАВШЕГО ДВИЖЕНИЯ, и свитч `thinkAttack` разбирает его ДО хвоста.
-        // Тело с пустым бюджетом и не начатым движением код 7 не получает вовсе.
-        // Code `5` ("увидел нового врага") reaches the Fixed node through
-        // `AiSide::new_enemy_interrupts` in the Fixed arm of `tick` -- not through `Sensed`.
+        // Поле прерывания (`+0x24`) несёт коды оригинала.
+        // Код `7` («закончились мувпоинты») сюда НЕ выводится из `can_act == false`: он приходит СОБЫТИЕМ канала ([`AiWorld::take_move_points_interrupt`], писатель — мир при завершении движения с mp == 0) и доставляется в ветках [`AiSide::tick`]. Различие «хвост против кода 7»:
+        // хвост диспетчера `sub_5B8160` (`phase == 3` ИЛИ mp == 0 → ход сдан) — честный конец хода на пустом бюджете БЕЗ события; код 7 — событие ДОИГРАВШЕГО ДВИЖЕНИЯ, и свитч `thinkAttack` разбирает его ДО хвоста. Тело с пустым бюджетом и не начатым движением код 7 не получает вовсе.
+        // Код `5` («увидел нового врага») доходит до Fixed-узла через `AiSide::new_enemy_interrupts` в ветке Fixed у `tick`, не через `Sensed`.
         //
-        // M11: code `1` DOES have a writer for an assault body. "Нет линии огня" is exactly what
-        // `Sensed::aimed_at_target == false` means with a target in sight, and `thinkAttack`'s
-        // code-`1` branch is the one that prints "подойдем поближе" and walks. Only the assault
-        // class is fed it: `FixedEnemyNode`'s own code-`1` branch has no routing call at all, so
-        // handing the fixed leaf this code would invent an approach the engine does not make.
-        //
-        // BOTH classes are fed code `1` now, and for a turned body only -- the engine's
-        // writer is the SHOOT activity's own failure (`thinkAttack` subscribes the node to event
-        // `1` right after `sub_5B71A0` succeeds), which is "aimed and still cannot fire", not
-        // "still swinging around". The fixed leaf's handler does not route on it (its answer is
-        // retarget-or-give-up), so nothing invents a walk. `4`/`5` stay writerless: the reaction
-        // subsystem of the engine is its activity layer, which this port resolves inside one
-        // frame -- see `Sensed::shot_fired_nearby` for the one reaction that DOES reach a node.
+        // Код `1` писатель для штурмового тела ИМЕЕТ: «нет линии огня» — ровно `Sensed::aimed_at_target == false` при цели в виду, а ветка кода `1` в `thinkAttack` печатает «подойдем поближе» и идёт. Код получают оба класса, и только повернувшееся тело: писатель движка — собственный отказ активности СТРЕЛЬБЫ
+        // (`thinkAttack` подписывает узел на событие `1` сразу после успеха `sub_5B71A0`), то есть «прицелился и всё равно не может выстрелить», а не «ещё разворачивается». Обработчик фиксированного листа по нему не маршрутизирует (его ответ — сменить цель или сдаться), поэтому ходьбу никто не выдумывает.
+        // `4`/`5` остаются без писателя: подсистема реакции движка — его слой активностей, который порт разрешает внутри одного кадра (`Sensed::shot_fired_nearby` — единственная реакция, доходящая до узла).
         interrupt: if sensed.target.is_some()
             && sensed.turned_onto_target
             && !sensed.aimed_at_target
@@ -225,43 +199,31 @@ pub(super) fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         } else {
             Interrupt::None
         },
-        // See `Sensed::next_target` -- filled by `AiSide::tick` from the node's own
-        // ignore list; left `None` here so a caller that never runs the re-focus stays honest.
+        // См. `Sensed::next_target`: заполняет `AiSide::tick` из собственного списка игнора узла; здесь `None`, чтобы вызывающий, не гоняющий перефокус, оставался честным.
         next_target: sensed.next_target,
-        // The assault class does NOT read this (its event-`6` handler raises the shot-at
-        // flag instead), so it is gated to the fixed leaf.
+        // Штурмовой класс этого НЕ читает (его обработчик события `6` поднимает флаг «в меня стреляли»), поэтому условие только для фиксированного листа.
         shot_fired_nearby: sensed.shot_fired_nearby && !sensed.assault,
-        // See `Sensed::kit_site`. `AiSide::tick` overwrites this from the node's stored
-        // point once the node is IN `KitTake` -- the engine keeps the cell on the node (`+64/+68`),
-        // not in the world.
+        // См. `Sensed::kit_site`. `AiSide::tick` перезаписывает из сохранённой точки узла, когда узел В `KitTake`: движок держит клетку на узле (`+64/+68`), не в мире.
         kit_site: sensed.kit_site,
         at_home: sensed.at_home,
         route_available: sensed.route_to_target,
-        // There are no dropped weapons to look for: `death::corpse_fate` drops loot, but no body
-        // ever picks any up.
+        // Брошенного оружия для поиска нет: `death::corpse_fate` роняет добычу, но подбирать её не станет никто.
         weapon_site_known: false,
         weapon_taken: false,
-        // The sub-machine of state `7` used to be reported finished unconditionally, which made
-        // the state fall straight through. KDR-131 gave the state a body: the walk-and-take is
-        // driven by `AiSide::act` (`State::KitTake`), which is also what moves the node on to
-        // `Return2Base`, so the honest default here is "not finished".
+        // Подавтомат состояния `7` раньше безусловно считался закончившим, и состояние проваливалось насквозь. Теперь у состояния есть тело: ходьбу-и-взятие ведёт `AiSide::act` (`State::KitTake`), он же переводит узел в `Return2Base`, так что честное значение по умолчанию «не закончил».
         sub_machine_finished: false,
-        // M9: which leaf class this body would be -- a patrolling one has no look-round state.
+        // Какого класса был бы лист: у патрульного нет состояния обзора.
         patrols: sensed.patrols,
-        // M9: ...and a tech one has no weapon-search state.
+        // ...а у tech нет состояния поиска оружия.
         tech: sensed.tech,
-        // M11: the assault class's own inputs. `at_remembered_position` and
-        // `remembered_enemy_position` are overwritten by `AiSide::tick` from the NODE, which is
-        // where the chased cell lives; they are left false here rather than guessed.
+        // Собственные входы штурмового класса. `at_remembered_position` и `remembered_enemy_position` `AiSide::tick` перезаписывает из УЗЛА, где живёт клетка погони; здесь они false, а не угаданы.
         shot_at: sensed.shot_at,
         enemy_reported: sensed.enemy_reported,
         at_remembered_position: false,
         target_hex: sensed.target_hex,
-        // `sub_5A5730` never queues a repositioning walk in this port -- the hex comparators are
-        // not ported. See `Inputs::repositioning`.
+        // `sub_5A5730` не ставит ходьбу перепозиционирования в порту: компараторы гексов не портированы (`Inputs::repositioning`).
         repositioning: false,
-        // Входы патрульного класса. `patient_in_reach` заполняет тик
-        // из узла (чей пациент) и мира (сколько до него) — здесь честный `false`.
+        // Входы патрульного класса. `patient_in_reach` заполняет тик из узла (чей пациент) и мира (сколько до него): здесь честный `false`.
         has_grenade: sensed.has_grenade,
         has_medikit: sensed.has_medikit,
         wounded_ally: sensed.wounded_ally,
