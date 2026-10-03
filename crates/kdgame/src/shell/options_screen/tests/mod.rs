@@ -49,7 +49,6 @@ fn centre(rect: Rect) -> (i32, i32) {
     ((rect.l + rect.r) / 2, (rect.t + rect.b) / 2)
 }
 
-
 /// Десять кнопок и ровно 25 контролов, записи `0..25` без пропусков и повторов.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -79,7 +78,6 @@ fn the_shipped_tables_build_ten_buttons_and_all_twenty_five_controls() {
     assert_eq!(control(&view, 4).t, 91 + view.offset.1);
     assert_eq!(control(&view, 3).t, 139 + view.offset.1);
 }
-
 
 /// Звуки кнопок диалога опций. Шипнутый `OptionsScreen.txt` несёт ТОЛЬКО колонку `button_sound_pushed`: наведение и отпускание молчат (слоты selected/normal пусты, у оригинала NULL-слоты), нажатие играет именованный блок — данные, не умолчание кода (ветки A/B/C — `shell::scenes`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -134,7 +132,6 @@ fn the_dialog_is_centred_and_its_ok_button_lands_where_the_table_plus_the_offset
     assert_eq!(control(&view, 7), Rect::new(436, 421, 566, 435));
     assert_eq!(control(&view, 7).w(), 130);
 }
-
 
 /// `ok` и `back` — ОДИН прямоугольник; режим решает, до какой из кнопок дойдёт клик.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -353,7 +350,6 @@ fn a_hidden_button_is_not_clickable() {
     assert_eq!(click(&mut view, x, y, &mut config), OptionsOutcome::Idle);
 }
 
-
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn clicking_a_checkbox_flips_the_drawn_state_but_reaches_the_registry_only_on_ok() {
@@ -387,7 +383,6 @@ fn clicking_a_checkbox_flips_the_drawn_state_but_reaches_the_registry_only_on_ok
     );
     assert_eq!(config.get_str("game.marks_on_walls"), Some("0"));
 }
-
 
 /// Ни один сеттер не пишет реестр настроек — даже у пяти ⚡ записей. В их списках вызываемого (`logic::options`) читатель реестра плюс вызов движка и ни одного `sub_48FC80`/`sub_48FFC0`: «немедленность» — про ДВИЖОК (`sub_4ACDA0` и родня), у порта аналога нет. Перетаскивание ничего не меняет вне экрана, фиксирует `ok`. Остаётся асимметрия пяти и остальных двадцати — РЕЗЕРВНАЯ КОПИЯ, видимая через `cancel`: сеттер гаммы её берёт, `voices` — нет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -450,7 +445,6 @@ fn a_drag_only_stages_and_only_the_immediate_records_take_a_backup() {
     );
 }
 
-
 /// Тестируемая формула — выдумка порта ([`OptionsScreenView::pixel_to_value`]); числа закрепляют, что она считает, а не что измерено у оригинала.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -487,7 +481,6 @@ fn the_pixel_to_value_map_hits_both_ends_and_quantizes_in_between() {
     // Пиксель правее прямоугольника — вообще не попадание.
     assert!(view.hit_control(rect.r, rect.t + 1).is_none());
 }
-
 
 /// `trunc`, не `round`: дизассемблер читает число пикселей рукоятки как `0x4BDA1E mulss xmm0,[edi+0x40]; cvttss2si` — усечение к нулю, и единственное место диалога, где эта инструкция воспроизведена. Закреплены оба пути рисования: хосты считают то же число по-разному. Значение выбрано, чтобы правила РАСХОДИЛИСЬ: пиксель 10 из 130 на сетке гаммы `0.025` — `0.075`, `130 * 0.075 = 9.75` — девять колонок усечением, десять округлением; значение на целом пикселе пропустило бы округление.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -559,7 +552,6 @@ fn the_slider_fill_truncates_the_column_count_it_never_rounds_it() {
     assert_ne!(quad.dst[2] - quad.dst[0], 10);
 }
 
-
 /// `ok` — это `sub_4811A0`, и его последний акт — `sub_48F120(1)`: ВЕСЬ реестр уходит в ФАЙЛ, каждый зарегистрированный ключ, без проверки «менялся ли»; остальные тесты модуля останавливаются на реестре в памяти и не видят `ok`, который не дошёл до диска. [`ScratchConfigDir`] перенаправляет запись в каталог теста.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -609,7 +601,6 @@ fn ok_writes_the_whole_registry_to_the_settings_file() {
     );
 }
 
-
 /// `cancel` обязан обе половины: `sub_4800C0` возвращает реестр, четыре ресинхронизации вкладок возвращают виджеты.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -645,7 +636,6 @@ fn cancel_restores_the_registry_and_the_drawn_slider_position() {
         "the widget did not stay where it was dragged"
     );
 }
-
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -797,7 +787,6 @@ fn losing_the_focus_leaves_no_button_pressed_and_no_drag_running() {
     );
 }
 
-
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn render_paints_the_frame_inside_the_dialog_and_nothing_outside_it() {
@@ -819,7 +808,6 @@ fn render_paints_the_frame_inside_the_dialog_and_nothing_outside_it() {
     assert_eq!(canvas.get((164 + 471) as u32, 300), 0);
     assert_ne!(canvas.get((164 + 470) as u32, 300), 0);
 }
-
 
 /// Колонка Canvas, которую сэмплирует физическая колонка экрана, с точной моделью презентации: полноэкранный треугольник `window.rs` покрывает letterbox-вьюпорт с `uv = 0..1`, сэмплер `FilterMode::Nearest`, поэтому тексель — `floor(uv * size)` в ЦЕНТРЕ пикселя экрана.
 fn sampled_texel(viewport: skin_ui::window::Viewport, x: u32, y: u32) -> (u32, u32) {
@@ -1012,7 +1000,6 @@ fn a_click_in_window_pixels_still_lands_on_ok_at_both_whole_scales() {
         }
     }
 }
-
 
 /// Режимы 1 и 2 выразимы, хотя их панели не рисуются: стартовая панель и набор кнопок — то, что говорит `sub_4807E0`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]

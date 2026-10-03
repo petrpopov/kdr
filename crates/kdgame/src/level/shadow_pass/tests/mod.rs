@@ -13,7 +13,6 @@ fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-5
 }
 
-
 /// Запасной вариант `sub_451990` при пустом списке источников света — `normalize(0.7, 0.7, -1.0)`; воспроизводится в рантайме (раздел дока модуля «дизассемблер, не псевдокод») и сверяется с литералом [`LIGHT_DIR`], который сам не может звать `.normalize()` в `const`.
 #[test]
 fn the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector() {
@@ -131,7 +130,6 @@ fn silhouette_bounds_of_no_vertices_is_none() {
     assert!(SilhouetteBounds::measure(std::iter::empty(), Vec3::X, Vec3::Y).is_none());
 }
 
-
 /// Две точки на ОДНОМ луче света обязаны проецироваться в одну точку земли (на этом держится `quad_corners`, подающий `a * u + b * v` и отбрасывающий составляющую вдоль света), и эта точка должна лежать в плоскости земли.
 #[test]
 fn project_along_light_collapses_a_whole_ray_onto_one_ground_point() {
@@ -158,7 +156,6 @@ fn project_along_light_offsets_a_raised_point_downwind_of_the_light() {
         "a light pointing (+x, +y, down) must throw the shadow towards (+x, +y): {projected:?}"
     );
 }
-
 
 #[test]
 fn quad_corners_lie_in_the_ground_plane_and_span_the_measured_bound() {
@@ -537,7 +534,6 @@ fn the_silhouette_texture_is_the_shipped_64_by_64() {
     assert_eq!(SILHOUETTE_EDGE, 64);
     assert_eq!(silhouette_layer_bytes(), 64 * 64 * 4);
 }
-
 
 fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     pollster::block_on(async {

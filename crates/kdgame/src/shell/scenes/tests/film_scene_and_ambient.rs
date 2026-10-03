@@ -298,7 +298,6 @@ fn film_audio_is_the_ogg_beside_the_transcode() {
     assert_eq!(assets.film_audio("episode1"), "video/episode1.ogg");
 }
 
-
 /// Карточка ошибки (на месте несуществующего ролика) ДЕРЖИТ очередь: кадров нет (`frames_shown` стоит), тик не двигает очередь (не Switch), мышь не работает, Space идёт дальше, Esc кончает всё. Оригинал на месте этой карточки бросает `CasusImprovisus` c `mainmenu_no_film`.
 #[test]
 fn a_missing_film_becomes_an_error_card_that_holds_the_queue() {

@@ -62,7 +62,6 @@ fn game_dir() -> Option<PathBuf> {
     base.exists().then_some(base)
 }
 
-
 /// ⛔ Тот самый `rand() % (n - 1)`: последний файл не выпадает никогда.
 #[test]
 fn the_last_picture_of_a_list_is_never_drawn() {
@@ -103,7 +102,6 @@ fn the_live_draw_stays_inside_the_list_and_off_its_last_entry() {
     assert_eq!(pick_picture(&[]), None);
     assert_eq!(pick_picture(&["one.tga".to_owned()]), Some(0));
 }
-
 
 /// Через ПУТЬ СНАРУЖИ: тот самый вызов, который сделает загрузчик уровня, и кадр как
 /// результат. Не формула в вакууме.
@@ -192,7 +190,6 @@ fn a_negative_position_draws_nothing_instead_of_panicking() {
     assert_eq!(frame.get(713, 400), 0xFFC0_1020);
     assert_eq!(frame.get(714, 400), 0xFF20_3040);
 }
-
 
 /// Все восемь шаблонов, отформатированных именем уровня. `ld_loadlevel` -- голый `%s`.
 #[test]
@@ -294,7 +291,6 @@ fn solid_font() -> Font {
     }
 }
 
-
 /// Кадр заглушки: чёрный, картинка по центру. Без данных проверяется хотя бы чернота и размер.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -328,7 +324,6 @@ fn the_stand_by_frame_is_black_with_the_hourglass_centred() {
         "hourglass.tga должна была лечь в центр"
     );
 }
-
 
 /// Приёмник ручного Present'а: кадры целиком не хранит, берёт с каждого отпечаток.
 struct FrameLog {
@@ -537,7 +532,6 @@ fn the_seam_runs_headless_without_a_presenter() {
     });
     assert_eq!(seen, 8);
 }
-
 
 /// Каталог `Loading` разбирается на 10 фонов и 4 заливки, и последние -- ровно те, что
 /// родной баг делает недостижимыми.

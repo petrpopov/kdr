@@ -582,7 +582,6 @@ fn decode_bc3_block(block: &[u8]) -> [u32; 16] {
     out
 }
 
-
 /// Декодирует данные одного mip-уровня несжатого формата и возвращает число потреблённых байт (см. [`decode_bc`]). `declared_pitch` осмыслен только для уровня 0: `dwPitchOrLinearSize` описывает шаг строки ПЕРВОГО уровня, а не покадровое значение, остальные уровни всегда берут свой естественный плотный размер строки; [`decode_mip_chain`] передаёт `Some` только для уровня 0.
 fn decode_masked(
     data: &[u8],
@@ -843,7 +842,6 @@ mod tests {
         assert!(matches!(decode(&bytes), Err(DdsError::TruncatedBlockData)));
     }
 
-
     #[test]
     fn decodes_bc1_four_color_opaque_block() {
         // color0 = белый (слово 565 `0xFFFF`), color1 = чёрный (`0x0000`): color0 > color1, ветка 4 непрозрачных цветов. 2/3 белого + 1/3 чёрного = 170 ровно (255*2/3); 1/3 белого + 2/3 чёрного = 85 ровно (255/3) — без остатка, усечение и округление к ближайшему не расходятся.
@@ -905,7 +903,6 @@ mod tests {
         assert!(canvas.px.iter().all(|&pixel| pixel == 0xFF_FF_FF_FF));
     }
 
-
     #[test]
     fn decodes_bc2_explicit_alpha_nibbles() {
         // Явная 4-битная альфа на тексел: nibble 0xA → (0xA<<4)|0xA = 0xAA; nibble 0x3 → 0x33. Цветовой блок: палитра белый/чёрный в непрозрачном режиме (значения проверяет тест BC1), тексел 0 берёт index0 (белый), тексел 1 — index1 (чёрный).
@@ -924,7 +921,6 @@ mod tests {
         assert_eq!(canvas.get(0, 0), argb(0xAA, 255, 255, 255));
         assert_eq!(canvas.get(1, 0), argb(0x33, 0, 0, 0));
     }
-
 
     #[test]
     fn decodes_bc3_eight_alpha_interpolated_mode() {
@@ -967,7 +963,6 @@ mod tests {
         assert_eq!(canvas.get(0, 0), argb(224, 255, 255, 255));
         assert_eq!(canvas.get(1, 0), argb(0, 0, 0, 0));
     }
-
 
     #[test]
     fn decodes_a8r8g8b8_uncompressed() {
@@ -1022,7 +1017,6 @@ mod tests {
             assert_eq!((canvas.w, canvas.h), (*width, *height), "{relative}");
         }
     }
-
 
     /// Сплошной блок BC1 одного плоского цвета (режим 4 непрозрачных цветов, каждый индекс тексела 0).
     fn solid_bc1_block(word: u16) -> Vec<u8> {

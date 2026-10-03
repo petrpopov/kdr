@@ -367,7 +367,9 @@ mod tests {
         let mut loudest = 0.0f32;
         for _ in 0..64 {
             let block = capture.render_block(2048);
-            let peak = block.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+            let peak = block
+                .iter()
+                .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
             loudest = loudest.max(peak);
         }
         assert!(

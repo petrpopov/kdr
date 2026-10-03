@@ -277,7 +277,6 @@ impl TaskNode {
 }
 
 impl Registry {
-
     #[must_use]
     pub fn task_node(&self, id: TaskNodeId) -> &TaskNode {
         &self.task_nodes[id.index()]

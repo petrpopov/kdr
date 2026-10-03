@@ -180,7 +180,7 @@ impl GpuScene for GameScene {
     /// | `0x0F`/`0x26` | Tab / `L` (удержание) | оверлеи (`sub_547CC0`) |
     ///
     /// `Num −`/`Num +` (`sub_4647A0`/`sub_464BA0` в `sub_56A420`) ходят по выдвижению панели сообщений (`GameScreen::MessageWindow`), а не по этажам: глосса «этаж вниз/вверх» в разведке — [ВЫВ];
-/// см. `ExpandMessages`/`CollapseMessages` в [`Self::run_hud_action`]. Клавиши этажа у оригинала нет вовсе.
+    /// см. `ExpandMessages`/`CollapseMessages` в [`Self::run_hud_action`]. Клавиши этажа у оригинала нет вовсе.
     ///
     /// # Чего у порта сознательно нет
     ///

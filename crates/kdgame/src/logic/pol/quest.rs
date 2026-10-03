@@ -293,7 +293,6 @@ impl QuestNode {
 }
 
 impl Registry {
-
     #[must_use]
     pub fn quest(&self, id: QuestId) -> &QuestNode {
         &self.quests()[id.index()].node

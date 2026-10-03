@@ -726,7 +726,6 @@ impl GridPass {
 mod tests {
     use super::*;
 
-
     #[test]
     fn six_corners_sit_at_the_disassembled_formula() {
         let centre = [10.0, 20.0, 3.0];
@@ -826,7 +825,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn uv_at_unit_scale_is_x_and_y_over_sqrt_three() {
         let corner = [3.0, 6.0, 0.1];
@@ -847,7 +845,6 @@ mod tests {
         assert!((doubled[0] - unit[0] * 2.0).abs() < 1e-5);
         assert!((doubled[1] - unit[1] * 2.0).abs() < 1e-5);
     }
-
 
     #[test]
     fn an_empty_hex_list_builds_empty_buffers() {
@@ -936,7 +933,6 @@ mod tests {
         assert_eq!(std::mem::size_of::<HexVertex>(), 8 * 4);
     }
 
-
     /// ≙ sub_585d60.
     #[test]
     fn draw_order_puts_joint_first_and_front_last_matching_the_original() {
@@ -965,7 +961,6 @@ mod tests {
         assert_eq!(slots[SLOT_LAND], &layers.land);
         // Все четыре — различимые одноэлементные списки, перестановка двух слотов нарушит хотя бы одно равенство.
     }
-
 
     /// Каждый отрезок полилинии (включая НЕЯВНОЕ замыкание) — ровно 4 вершины и 2 треугольника; нулевые (дубли вершин в цикле 443FA0) — ничего.
     #[test]

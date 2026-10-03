@@ -671,7 +671,6 @@ mod tests {
         Clip::from_skel(skel).sample(0.0)
     }
 
-
     /// Формулу деформации держит `BonePose::transform_point` (с сопряжением): наивное `rotation * offset + position` ломает результат.
     #[test]
     fn deform_applies_the_row_vector_conjugate_bone_formula() {
@@ -872,7 +871,6 @@ mod tests {
         );
     }
 
-
     /// `pad1` — индекс вершины внутри куска `pad0`, а не глобальный: иначе смещения двух кусков поменялись бы местами.
     #[test]
     fn bind_records_place_by_pad0_pad1_not_by_file_order_or_a_global_index() {
@@ -904,7 +902,6 @@ mod tests {
         assert_eq!(mesh.influences(0, 1)[0].offset, Vec3::new(0.0, 200.0, 0.0));
         assert_eq!(mesh.influences(0, 0)[0].offset, Vec3::new(0.0, 0.0, 300.0));
     }
-
 
     /// Число влияний берётся из непустых слотов, а не из `pad0` (здесь `2`): иначе ведро `weight_blocks[2]` пусто.
     #[test]
@@ -966,7 +963,6 @@ mod tests {
         assert_eq!(mesh.influences(0, 1)[1].offset, Vec3::new(0.0, 2.0, 0.0));
     }
 
-
     /// Кость берётся из `bone_slots[i]`, а не из сырого float в слоте 4 (здесь `4.0`; наивный `raw as usize %
     /// len` дал бы индекс `0`, нарочно не совпадающий с верным).
     #[test]
@@ -998,7 +994,6 @@ mod tests {
         assert_eq!(mesh.influences(0, 0)[0].bone, second_bone_index);
         assert_eq!(mesh.influences(0, 0)[0].offset, Vec3::new(5.0, 0.0, 0.0));
     }
-
 
     /// `bind_to` сравнивает без регистра (`Pose::index_of`, `eq_ignore_ascii_case`): `"bip01 spine"` меша
     /// находит `"Bip01 Spine"` позы.
@@ -1046,7 +1041,6 @@ mod tests {
         // Нет кости — тождество — смещение проходит как есть.
         assert_eq!(deformed.piece(0)[0], Vec3::new(3.0, 4.0, 5.0));
     }
-
 
     /// `material` и `uvs` проверяет только этот тест; компоненты UV все различны и ненулевые, чтобы не
     /// проскочили перестановка и обнуление.
@@ -1127,7 +1121,6 @@ mod tests {
         assert_eq!(mesh.bone_names()[mesh.influences(0, 0)[0].bone], "second");
     }
 
-
     #[test]
     fn a_bind_record_naming_zero_bones_is_an_error() {
         let one_piece = piece("mat", 1, vec![]);
@@ -1207,7 +1200,6 @@ mod tests {
             }
         );
     }
-
 
     #[test]
     fn skin_logical_path_always_resolves_under_the_characters_directory() {

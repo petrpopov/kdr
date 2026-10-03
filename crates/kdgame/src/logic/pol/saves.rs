@@ -121,18 +121,9 @@ pub struct SavePol {
 /// save version`); сейв от другой кампании или сборки смешивать нельзя.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolSaveError {
-    Conditions {
-        saved: usize,
-        registry: usize,
-    },
-    Quests {
-        saved: usize,
-        registry: usize,
-    },
-    Tasks {
-        saved: usize,
-        registry: usize,
-    },
+    Conditions { saved: usize, registry: usize },
+    Quests { saved: usize, registry: usize },
+    Tasks { saved: usize, registry: usize },
 }
 
 impl std::fmt::Display for PolSaveError {

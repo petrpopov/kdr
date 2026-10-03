@@ -396,7 +396,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn rotation_key_fields_are_read_as_x_y_z_w_not_reordered() {
         // Поворот на 90° вокруг Z: (x=0, y=0, z=sin45, w=cos45). Чтение дисковых полей с `w` первым дало бы поворот вокруг X и двигало бы совсем другую точку.
@@ -417,7 +416,6 @@ mod tests {
             "expected +X rotated to +Y, got {rotated:?}"
         );
     }
-
 
     /// Независимая транскрипция строчной формулы `sub_4B0EA0` («Конвенция матрицы кости» в модуле), набранная заново, а не вызовом боевой `bone_matrix`: эталон для [`bone_matrix_applies_the_row_vector_formula_from_the_disassembly`], а не тождество с сопряжённым кватернионом (оно совпадает только для ЕДИНИЧНОГО кватерниона, [`BonePose::transform_point`]).
     fn disassembly_rows(q: Quat) -> (Vec3, Vec3, Vec3) {
@@ -462,7 +460,6 @@ mod tests {
         let wrong_naive = position + rotation * local;
         assert!(expected.distance(wrong_naive) > 0.5);
     }
-
 
     #[test]
     fn position_before_the_first_key_clamps_to_it() {
@@ -514,7 +511,6 @@ mod tests {
             Vec3::new(20.0, 0.0, 0.0)
         );
     }
-
 
     #[test]
     fn rotation_slerp_takes_the_shortest_arc_between_a_key_and_its_negation() {
@@ -603,7 +599,6 @@ mod tests {
         assert_eq!(sample_rotation(&keys, f32::NAN), q0);
     }
 
-
     #[test]
     fn rotation_and_position_sample_independently_when_key_counts_differ() {
         let track = Track {
@@ -616,7 +611,6 @@ mod tests {
         assert_eq!(pose.bone(0).position, Vec3::new(4.0, 0.0, 0.0));
         assert_eq!(pose.bone(0).rotation, Quat::IDENTITY);
     }
-
 
     #[test]
     fn duration_is_the_maximum_last_key_time_across_every_track() {
@@ -638,7 +632,6 @@ mod tests {
         let clip = Clip::from_skel(skel);
         assert_eq!(clip.duration(), 20.0);
     }
-
 
     #[test]
     fn blend_duration_returns_the_request_unchanged_when_already_under_the_cap() {
@@ -669,7 +662,6 @@ mod tests {
         let clip = Clip::from_skel(skel);
         assert_eq!(clip.blend_duration(20.0), 9.0);
     }
-
 
     #[test]
     fn root_offset_samples_only_the_root_tracks_position() {
@@ -710,7 +702,6 @@ mod tests {
         assert_eq!(pose.bone(0).position, Vec3::new(1.0, 2.0, 3.0));
     }
 
-
     #[test]
     fn bone_names_are_looked_up_case_insensitively() {
         let skel = one_bone_skel("Bip01 Head", Track::default());
@@ -742,7 +733,6 @@ mod tests {
         let pose = clip.sample(0.0);
         assert_eq!(pose.index_of("BIP01 TAIL1"), Some(0));
     }
-
 
     #[test]
     fn blend_from_weights_self_as_the_new_pose() {

@@ -245,7 +245,6 @@ fn film_audio_rig() -> (std::path::PathBuf, muffle::CaptureHandle) {
     (dir, capture)
 }
 
-
 /// CP1251-фикстура того же вида, что шипнутые файлы: заголовок, сэмплы с висячим TAB, обрыв на пустом имени.
 fn ambient_table(header: &str, rows: &[&str]) -> Vec<u8> {
     let mut text = format!("{header}\r\n");

@@ -272,16 +272,24 @@ pub enum SpeciesErrorKind {
     /// Кавычка поля не закрылась до конца файла.
     UnterminatedQuote,
     /// Найдено не ровно 4 заголовка блоков стойки.
-    WrongStanceBlockCount { found: usize },
+    WrongStanceBlockCount {
+        found: usize,
+    },
     /// Блок стойки не в порядке `Simple Stand:` / `Guard Stand:` / `Sit:` / `Suit:`.
     StanceOutOfOrder {
         expected: &'static str,
         found: String,
     },
     /// У блока стойки не ровно 15 строк действий.
-    WrongActionCount { stance: &'static str, found: usize },
+    WrongActionCount {
+        stance: &'static str,
+        found: usize,
+    },
     /// Колонка меток `Special:`/`fear` несла не ожидаемую метку и не пусто.
-    UnexpectedLabel { row: &'static str, found: String },
+    UnexpectedLabel {
+        row: &'static str,
+        found: String,
+    },
 }
 
 impl fmt::Display for SpeciesError {

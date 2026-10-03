@@ -104,7 +104,6 @@ pub struct ScriptMove {
 /// состав (`sub_5CA090`), менеджер экранов (`dword_70D3F4`). [`NoWorld`] — то, что игра передаёт,
 /// где мира нет.
 pub trait ScriptWorld {
-
     /// ≙ слот 12 спавнера `sub_54B490` плюс правило `SpawnOnlyWithSysId`; возвращает, сколько тел поставлено.
     fn spawn_by_sys_id(&mut self, sys_id: &str) -> usize;
 

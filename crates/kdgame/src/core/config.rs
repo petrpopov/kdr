@@ -336,7 +336,6 @@ pub fn file_path() -> PathBuf {
     config_dir().join("system.cfg")
 }
 
-
 /// ≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,
 /// засевает `sub_4908A0` (56 умолчаний), целиком сбрасывает в файл `sub_48F120`.
 static REGISTRY: OnceLock<Mutex<SystemConfig>> = OnceLock::new();
@@ -371,7 +370,6 @@ pub fn registry_snapshot() -> SystemConfig {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()
 }
-
 
 /// ≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК; это НЕ `system.video.gamma` реестра.
 ///
@@ -846,7 +844,6 @@ system.sound.volume \"100\"\r
         assert_eq!(c.get_int("system.video.bpp"), Some(16));
     }
 
-
     /// `sub_48EFE0` @ `0x48F03D`: токен ключа, упёршийся в конец буфера без завершающего пробела, не восстанавливается.
     /// Это особенность КЛЮЧА, не значения: запись `key "value"` без `\r\n` после закрывающей кавычки
     /// разбирается; теряется файл, чья последняя строка обрезана до голого ключа.
@@ -987,7 +984,6 @@ system.sound.volume \"100\"\r
         assert_eq!(cfg.get_int("system.video.mipmap"), Some(-1));
     }
 
-
     /// [`CONFIG_DIR_OVERRIDE_VAR`] важнее любого умолчания платформы.
     #[test]
     fn config_dir_override_wins_over_the_platform_default() {
@@ -999,7 +995,6 @@ system.sound.volume \"100\"\r
         std::env::remove_var(CONFIG_DIR_OVERRIDE_VAR);
         let _ = std::fs::remove_dir_all(&scratch);
     }
-
 
     /// Писатель пишет ВСЕ ключи, читатель обязан вернуть каждое не-умолчальное значение (по одному ключу
     /// каждого типа `Setting`, чтобы откат к умолчанию не прошёл незаметно).

@@ -467,7 +467,6 @@ fn as_value(value: i64) -> i32 {
 }
 
 impl Registry {
-
     #[must_use]
     pub fn files(&self) -> &[String] {
         &self.files

@@ -274,7 +274,6 @@ fn the_class_predicate_agrees_with_what_from_def_actually_builds() {
     }
 }
 
-
 /// Шипнутая строка `hit_small_blood`, единственный слой — `ShootSmokeEffect`.
 fn hit_small_blood() -> EffectDef {
     def(
@@ -1418,7 +1417,6 @@ fn a_mark_decal_rolls_its_frame_from_the_material_list() {
         vec!["bullet1", "bullet2"]
     );
 }
-
 
 /// Шипнутая строка `hit_medikit`, слой `RotateSpotEffect2` (радиусы — ОДНА ячейка `0.3, 0.7`, скорость — вектор одной ячейкой).
 fn rotate_spot2_row() -> EffectDef {

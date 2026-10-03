@@ -239,22 +239,30 @@ pub trait Act: std::fmt::Debug {
 pub(super) enum Timing {
     Instant,
     /// `wait(N)` — `PoL::WaitAct` 0x62FEF0: `remaining -= dt`, готов при `remaining <= 0`.
-    Wait { remaining: f32 },
+    Wait {
+        remaining: f32,
+    },
     /// `camfocus` — готов, когда часы ушли на [`CAMFOCUS_SECONDS`] от `started_at`.
     /// `started_at` = `now`, если `start` нашёл цель, и
     /// `now − `[`CAMFOCUS_SECONDS`] если нет (`[ДИЗ]` `0x633F02 subss xmm0, [0x682ab4]`): так
     /// промахнувшийся `camfocus` кончается на первом `update`.
-    CamFocus { started_at: f32 },
+    CamFocus {
+        started_at: f32,
+    },
     /// `camfollow` — никогда не готов и не считается.
     /// `attached` — то, что нашёл `start` (`0x631E70`); `update` (`0x631EA0`) проверяет сохранённый
     /// указатель,
     /// а не ищет имя заново: тело, которого не было к началу акта, не преследуется никогда.
-    CamFollow { attached: bool },
+    CamFollow {
+        attached: bool,
+    },
     /// `open(X)`/`close(X)` — `PoL::DoorAct`.
     /// Остаток при построении НЕ известен: `start` (`0x62FFA0`) спрашивает его у двери, затем
     /// `update` (`0x630040`) отсчитывает `dt`, как `wait`
     /// (см. [`super::act_entity`]).
-    Door { remaining: f32 },
+    Door {
+        remaining: f32,
+    },
     /// `walk`/`run`/`crawl` и формы `z` — `PoL::MovePersonAct`.
     /// ПЕРВЫЙ глагол, конец которого решает мир, а не часы: `start` (`0x633810`) создаёт активность
     /// движения или нет,

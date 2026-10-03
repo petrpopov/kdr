@@ -276,8 +276,6 @@ fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
     );
 }
 
-
-
 /// Отображение переходов на слоты звука [ДИЗ 0x4BD3E0/0x4BD5F0] на чистой функции.
 #[test]
 fn widget_sound_mapping_follows_the_original_branches() {
