@@ -83,6 +83,7 @@ impl MenuScene {
 
     /// Шов headless-прогона: открыт ли вопрос выхода — клик по `exit` обязан поднять его ДО какого-либо `Quit`, и харнессу нужен способ это увидеть без окна.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn exit_question_pending(&self) -> bool {
         self.question.is_some()
     }

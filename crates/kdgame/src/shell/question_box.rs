@@ -239,6 +239,7 @@ impl QuestionBox {
 
     /// Что окну сказано: [`Answer::Pending`] ≙ `-1` оригинала — форме закрываться рано (`0x4773A7`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn answer(&self) -> Answer {
         self.answer
     }

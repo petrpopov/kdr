@@ -132,6 +132,7 @@ impl WidgetSoundPlayer {
     }
 
     /// Последние сыгранные имена блоков в порядке запуска — диагностический шов.
+    #[cfg(test)]
     pub(crate) fn played_log(&self) -> &[String] {
         &self.played
     }

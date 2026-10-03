@@ -101,25 +101,21 @@ impl MenuScene {
 
     /// Шов headless-прогона: подменить каталог сейвов, из которого экран списка читает строки. Тестам — чтобы не писать в настоящий профиль игры.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn set_saves_dir(&mut self, dir: PathBuf) {
         self.saves_dir = dir;
     }
 
-    /// Шов headless-прогона: поднят ли экран списка сейвов.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn saveload_open(&self) -> bool {
-        self.saveload.is_some()
-    }
-
     /// Шов headless-прогона: прямоугольник строки слота на открытом экране списка (холст 800×600) — то, куда рисуется `selection` и куда кликает игрок.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn save_slot_rect(&mut self, index: usize) -> Option<[i32; 4]> {
         self.saveload.as_mut()?.slot_row_rect(index, 800, 600)
     }
 
     /// Шов headless-прогона: прямоугольник видимой кнопки экрана списка (`ok`/`cancel`).
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn saveload_button_rect(&mut self, name: &str) -> Option<[i32; 4]> {
         self.saveload.as_mut()?.visible_button_rect(name, 800, 600)
     }
@@ -127,6 +123,7 @@ impl MenuScene {
     /// Шов headless-прогона: отказ последней операции на экране списка — то «сообщение», которое обязан оставить битый файл или чужая версия.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn saveload_error(&self) -> Option<&str> {
         self.saveload
             .as_ref()

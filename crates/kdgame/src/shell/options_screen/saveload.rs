@@ -63,6 +63,7 @@ impl OptionsScreenView {
     /// Шов headless-прогона: отказ последней операции на панели (`None` — панель чиста). То самое «сообщение об ошибке», которое обязан оставить нечитаемый файл.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn saveload_error(&self) -> Option<&str> {
         self.save_load.error.as_deref()
     }
@@ -75,6 +76,7 @@ impl OptionsScreenView {
 
     /// Шов headless-прогона: абсолютный прямоугольник строки слота при окне `width × height` — куда рисуется `selection` и куда кликает игрок.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn slot_row_rect(&mut self, index: usize, width: i32, height: i32) -> Option<[i32; 4]> {
         self.layout(width, height);
         let rect = *self.save_load.row_rects.get(index)?;

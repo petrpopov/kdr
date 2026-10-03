@@ -145,12 +145,6 @@ impl MenuScene {
         scene
     }
 
-    /// Шов: последние блоки `interface.seng`, запущенные кнопками формы, по порядку (как `GameScene::debug_ui_log`); без звука журнал — единственное наблюдаемое.
-    #[must_use]
-    pub fn debug_widget_sounds_log(&self) -> &[String] {
-        self.widget_sounds.played_log()
-    }
-
     pub(super) fn load_active(&mut self) {
         // `previous_active` ещё держит форму ДО переключения — «откуда уходим» для стопа темы титров (`play_theme`/`stop_theme` ниже).
         let leaving_credits = self.previous_active == "CreditsMenu";
@@ -346,6 +340,7 @@ impl MenuScene {
 
     /// Заметки о тихих отказах загрузки формы; пусто, пока ничего не отказало.
     #[must_use]
+    #[cfg(test)]
     pub fn screen_notes(&self) -> &[String] {
         &self.screen_notes
     }
@@ -413,6 +408,7 @@ impl MenuScene {
 
     /// Шов headless-прогона: имя активной формы ([`Self::active`] ≙ активный ребёнок `MenuMgr`); `SceneNode` из [`SceneCmd::Switch`] тип не раскрывает.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn active_form(&self) -> &str {
         &self.active
     }
@@ -420,6 +416,7 @@ impl MenuScene {
     /// Шов headless-прогона: живые кнопки активной формы — `(имя, прямоугольник листа 800×600)`, тот же [`Hotspot`]'овский, по которому срабатывает настоящий клик. Пары из параллельных списков [`Self::hotspots`]/[`Self::hotspot_names`]; лишние имена обрезаются молча (шов диагностический).
     /// Если поверх формы открыт диалог настроек, добавляются и ЕГО кнопки ([`OptionsScreenView::visible_buttons`]): диалог модален, пути из `OptionsMenu`, кроме `cancel`/`ok`, нет (Esc диалог в оригинале не закрывает).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn buttons(&mut self) -> Vec<(String, [i32; 4])> {
         let mut out = self
             .hotspots

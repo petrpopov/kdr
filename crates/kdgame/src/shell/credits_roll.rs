@@ -103,6 +103,7 @@ pub struct CreditsRoll {
     /// ≙ байт `a1+132`: роль доехала и текст подменён на запасную запись.
     finished: bool,
     /// Запасная запись `Credits.txt` (шипнутая — один пробел), которой тик подменяет роль в конце.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     spacer: String,
 }
 
@@ -231,36 +232,42 @@ impl CreditsRoll {
 
     /// `v5` — то, что оригинал подаёт и в сдвиг, и в порог смены плиток.
     #[must_use]
+    #[cfg(test)]
     pub fn advance(&self) -> i32 {
         self.advance
     }
 
     /// ≙ `a1[36]`.
     #[must_use]
+    #[cfg(test)]
     pub fn tile_index(&self) -> usize {
         self.tile
     }
 
     /// ≙ `a1[34]`.
     #[must_use]
+    #[cfg(test)]
     pub fn step(&self) -> f32 {
         self.step
     }
 
     /// ≙ `*(textbox + 108)`.
     #[must_use]
+    #[cfg(test)]
     pub fn total_height(&self) -> i32 {
         self.total_height
     }
 
     /// Пути плиток в порядке файла.
     #[must_use]
+    #[cfg(test)]
     pub fn tiles(&self) -> &[String] {
         &self.tiles
     }
 
     /// Логический путь текущей плитки.
     #[must_use]
+    #[cfg(test)]
     pub fn tile_path(&self) -> Option<&str> {
         self.tiles.get(self.tile).map(String::as_str)
     }
@@ -294,12 +301,14 @@ impl CreditsRoll {
 
     /// Текст, которым оригинал подменяет роль в конце — шипнутая вторая запись `Credits.txt`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn spacer(&self) -> &str {
         &self.spacer
     }
 
     /// Роль доиграна и текст снят с экрана.
     #[must_use]
+    #[cfg(test)]
     pub fn finished(&self) -> bool {
         self.finished
     }

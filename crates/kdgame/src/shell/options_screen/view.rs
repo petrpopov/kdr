@@ -288,11 +288,13 @@ impl OptionsScreenView {
 
     /// Шов headless-прогона: вшитый при [`Self::open`] режим диалога ([`GameScene::debug_options_mode`] различает окно игрока и окно конца игры).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn mode(&self) -> OptionsMode {
         self.mode
     }
 
     /// Шов headless-прогона: прямоугольник ВИДИМОЙ кнопки по имени, в пикселях кадра (после [`Self::layout`]). `None` — такой кнопки нет или она невидима в текущем режиме и на текущей панели ([`button_visible`]): клик по спрятанной кнопке — то же «никуда», что у оригинала, где спрятанный виджет не получает событий. От [`Self::button_rect`] отличается дважды: тот не фильтрует по видимости и не перекладывает диалог.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn visible_button_rect(&mut self, name: &str, width: i32, height: i32) -> Option<[i32; 4]> {
         self.layout(width, height);
         let button = self.buttons.iter().find(|button| {
@@ -304,6 +306,7 @@ impl OptionsScreenView {
 
     /// Шов headless-прогона: ВСЕ живые кнопки диалога в текущем режиме/панели, в пикселях кадра — то, что [`crate::shell::scenes::MenuScene::buttons`] добавляет к хотспотам формы: диалог модален НАД формой, его кнопки — единственный путь из `OptionsMenu`, и без этого шва `click ui cancel` снаружи не видит цели.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn visible_buttons(&mut self, width: i32, height: i32) -> Vec<(String, [i32; 4])> {
         BUTTON_NAMES
             .iter()

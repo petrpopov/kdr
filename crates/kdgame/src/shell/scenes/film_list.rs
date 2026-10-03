@@ -92,12 +92,14 @@ impl MenuScene {
 
     /// Шов headless-прогона: играет ли сейчас полноэкранный ролик видеотеки. Приёмка мерит им, что `ok` поднял оверлей, а не переключил сцену.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn film_playing(&self) -> bool {
         self.film.is_some()
     }
 
     /// Шов headless-прогона: выбранная строка списка роликов — то, что обязано пережить проигрывание и возврат.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn film_list_selection(&self) -> Option<usize> {
         self.video.as_ref().map(VideoMenuImpView::selected)
     }

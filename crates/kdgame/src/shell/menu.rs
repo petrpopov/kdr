@@ -110,6 +110,7 @@ impl Screen {
     ///
     /// # Errors
     /// См. [`Self::parse_bytes`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn parse(text: &str) -> Result<Screen, ParseError> {
         Screen::parse_bytes("menu.txt", text.as_bytes())
     }

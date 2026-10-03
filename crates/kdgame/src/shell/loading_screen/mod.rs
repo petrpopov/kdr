@@ -147,8 +147,10 @@ pub fn stand_by_frame(assets: &Assets) -> Canvas {
 /// ≙ `LoadingScreen` (ctor `sub_474350`, `0x474350`): ровно то, что он рисует. Поля по виджетам оригинала: [`Self::background`] — картинка `background`, [`Self::fill`] — картинка `image` внутри `progress`, [`Self::rect`] — прямоугольник `progress` (и `title`), [`Self::value`] — доля, полученная `sub_475090` последней.
 pub struct LoadingScreen {
     background: Option<Canvas>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "читает только тест"))]
     background_logical: String,
     fill: Option<Canvas>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "читает только тест"))]
     fill_logical: String,
     /// Шрифт `title`; `None` — файла нет, экран рисует полосу и молчит (как `FontMgr::Get`, на промахе отвечающий `None` навсегда).
     font: Option<Font>,
@@ -204,6 +206,7 @@ impl LoadingScreen {
 
     /// Тот же экран из готовых частей — для тестов и вызывающего, читавшего данные сам; картинок и шрифта нет, полоса и текст считаются.
     #[must_use]
+    #[cfg(test)]
     pub fn from_parts(
         ranges: LoadProgressRanges,
         rect: ProgressRect,
@@ -226,11 +229,13 @@ impl LoadingScreen {
     }
 
     /// Подложить картинки в экран из [`LoadingScreen::from_parts`] — тестовый шов (как `UiResources::insert_picture` для проверок уровня).
+    #[cfg(test)]
     pub fn set_pictures(&mut self, background: Option<Canvas>, fill: Option<Canvas>) {
         self.background = background;
         self.fill = fill;
     }
 
+    #[cfg(test)]
     pub fn set_font(&mut self, font: Option<Font>) {
         self.font = font;
     }
@@ -272,28 +277,33 @@ impl LoadingScreen {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn value(&self) -> f32 {
         self.value
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn status(&self) -> &str {
         &self.status
     }
 
     /// Имя уровня, которым форматируются шаблоны `ld_*`.
     #[must_use]
+    #[cfg(test)]
     pub fn level_name(&self) -> &str {
         &self.level_name
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn rect(&self) -> ProgressRect {
         self.rect
     }
 
     /// Какие картинки выпали — для логов и тестов розыгрыша.
     #[must_use]
+    #[cfg(test)]
     pub fn pictures(&self) -> (&str, &str) {
         (&self.background_logical, &self.fill_logical)
     }
@@ -306,6 +316,7 @@ impl LoadingScreen {
 
     /// Готовый кадр 800×600 — фон, заливка, текст.
     #[must_use]
+    #[cfg(test)]
     pub fn render(&self) -> Canvas {
         let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
         self.render_into(&mut canvas);
@@ -510,6 +521,7 @@ impl LoadingScene {
 
     /// Какой уровень сцена соберётся загрузить — для тестов и логов.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn level(&self) -> &str {
         &self.level
     }

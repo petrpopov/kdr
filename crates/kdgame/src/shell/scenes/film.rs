@@ -138,6 +138,7 @@ impl FilmScene {
 
     /// Диагностический шов: играет ли дорожка текущего клипа.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn film_audio_playing(&self) -> bool {
         self.audio
             .as_ref()
@@ -153,6 +154,7 @@ impl FilmScene {
 
     /// Сколько кадров легло в виджет. Приёмка сюжетных роликов мерит «фильм ПОКАЗАН (кадры пошли)» именно этим счётчиком, а не самим фактом конструктора.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn frames_shown(&self) -> u64 {
         self.frames
     }

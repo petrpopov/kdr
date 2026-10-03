@@ -125,8 +125,6 @@ const BUTTON_NAMES: [&str; 2] = ["ok", "cancel"];
 pub struct VideoMenuImpView {
     /// Левый верхний угол листа в холсте ≙ центрирование `sub_45CAF0`.
     offset: (i32, i32),
-    /// Собственный размер листа (`471×420`), чтобы [`Self::layout`] мог переехать.
-    sheet: (i32, i32),
     frame: Option<Canvas>,
     /// Подложка списка (`slots`, `save.tga`) и её угол в экранных координатах.
     slots: Option<(Canvas, i32, i32)>,
@@ -248,7 +246,6 @@ impl VideoMenuImpView {
 
         let mut view = VideoMenuImpView {
             offset,
-            sheet: (sheet_width, sheet_height),
             frame,
             slots,
             selection,
@@ -291,54 +288,30 @@ impl VideoMenuImpView {
         }
     }
 
-    /// Пере-центрирует лист под новый размер холста (как [`crate::shell::options_screen::OptionsScreenView::layout`]).
-    pub fn layout(&mut self, width: i32, height: i32) {
-        let offset = ((width - self.sheet.0) / 2, (height - self.sheet.1) / 2);
-        if offset == self.offset {
-            return;
-        }
-        let (dx, dy) = (offset.0 - self.offset.0, offset.1 - self.offset.1);
-        for button in &mut self.buttons {
-            button.hotspot.rect = shift(button.hotspot.rect, dx, dy);
-        }
-        for row in &mut self.rows {
-            *row = shift(*row, dx, dy);
-        }
-        for highlight in &mut self.highlights {
-            *highlight = shift(*highlight, dx, dy);
-        }
-        if let Some((_, x, y)) = self.slots.as_mut() {
-            *x += dx;
-            *y += dy;
-        }
-        self.offset = offset;
-    }
-
     /// Сколько строк подписано ≙ `(this[22] − this[21]) / 24`.
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
     /// Индексы [`MOVIES`], попавшие в список.
     #[must_use]
+    #[cfg(test)]
     pub fn entries(&self) -> &[usize] {
         &self.entries
     }
 
     /// Подписи строк в порядке экрана.
     #[must_use]
+    #[cfg(test)]
     pub fn labels(&self) -> &[String] {
         &self.labels
     }
 
     /// ≙ `VideoMenuImp+0x88`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn selected(&self) -> usize {
         self.selected
     }
@@ -458,12 +431,6 @@ impl VideoMenuImpView {
         self.on_mouse_move(x, y, false)
     }
 
-    /// Шов: последние блоки `interface.seng`, запущенные кнопками диалога, по порядку (как `GameScene::debug_ui_log`).
-    #[must_use]
-    pub fn debug_widget_sounds_log(&self) -> &[String] {
-        self.widget_sounds.played_log()
-    }
-
     /// ≙ `sub_476E90` (слот 34) — пять клавиш и ни одной больше (таблица адресов — в модуле). Порядок ветвлений сохранён: ↑ первой, сработавшая клавиша гасит остальные.
     pub fn on_key(&mut self, code: winit::keyboard::KeyCode) -> VideoOutcome {
         use winit::keyboard::KeyCode;
@@ -535,10 +502,6 @@ impl VideoMenuImpView {
             }
         }
     }
-}
-
-fn shift(rect: Rect, dx: i32, dy: i32) -> Rect {
-    Rect::new(rect.l + dx, rect.t + dy, rect.r + dx, rect.b + dy)
 }
 
 fn load_screen(assets: &Assets, name: &str) -> Option<Screen> {
