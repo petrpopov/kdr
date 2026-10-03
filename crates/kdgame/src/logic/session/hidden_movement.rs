@@ -40,8 +40,6 @@ pub const MOVE_SLOT_GATE: u32 = 0x2;
 pub const SHOOT_SLOT_GATE: u32 = 0x10;
 /// Бит гейта камеры ВЫСТРЕЛА (слот 7 `CameramanImp`, `sub_52AD60`). Часть [`BASE_MASK`], поэтому ход компьютера всегда пропускает вопрос; флажки решают лишь ветку «та же команда» ([`CameraMask::matches_shoot`]).
 pub const SHOT_GATE: u32 = 0x4;
-/// Бит гейта камеры БРОСКА (слот 8). Порт пока не спрашивает: вопрос камеры фабрики броска — собственный слот 8, той же формы, что слот 7.
-pub const THROW_GATE: u32 = 0x8;
 
 /// Биты флажков, нужные модулю, названные по РОЛИ, которую даёт им матчер. Это НЕ имена config-ключей: `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md` записывает поставляемый дефект: бит `0x200` зажигает ключ *хода врага*, а не стрельбы врага, потому что собственный конфигуратор оригинала повторяет указатель.
 /// Название константы по ключу, которому она «должна» принадлежать, зашило бы дефект в словарь порта; поэтому каждое имя говорит, какой бит МАТЧЕР читает для какого кандидата. Читает [`CameraMask::matches_shoot`] (`sub_5285A0`), собственный матчер камеры ВЫСТРЕЛА/БРОСКА.
@@ -114,6 +112,7 @@ pub enum Category {
 impl Category {
     /// Классифицировать собственный код категории оригинала.
     #[must_use]
+    #[cfg(test)]
     pub fn from_code(code: i32) -> Category {
         match code {
             0 => Category::Neutral,
@@ -155,6 +154,7 @@ impl Category {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Candidate {
     /// Тело типа `4`: показывается безусловно.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     AlwaysShown,
     /// Всё остальное, по стороне (для стороны 8 ещё по классу тела). Прежняя ветка `Vehicle { crewed }` снята: бит техники матчера принадлежит ТОЛЬКО стороне 8, а техника любой другой стороны берёт класс этой стороны, как живое тело (класс группы `sub_576130` вне стороны 8 класс тела игнорирует).
     Body(Category),
@@ -164,6 +164,7 @@ pub enum Candidate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
     Move,
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Shoot,
 }
 

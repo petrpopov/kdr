@@ -36,14 +36,9 @@ pub struct Memory {
 impl Memory {
     /// Пустая память новой партии.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn new() -> Memory {
         Memory::default()
-    }
-
-    /// Ни одного разрушения.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.destroyed.is_empty()
     }
 }
 
@@ -82,6 +77,7 @@ pub fn record_destroyed(level: &str, name: &str) {
 
 /// Разрушен ли объект `name` на карте `level` в этой партии.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn was_destroyed(level: &str, name: &str) -> bool {
     with(|memory| {
         memory
@@ -116,6 +112,7 @@ pub fn reset_for_new_game() {
 }
 
 /// Полный сброс: шов тестов.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn reset_for_tests() {
     DESTROYED_MEMORY.with(|cell| {
         *cell.borrow_mut() = None;

@@ -59,16 +59,6 @@ impl CrossingPoints {
     pub fn numbers(&self) -> impl Iterator<Item = u8> + '_ {
         self.points.keys().copied()
     }
-
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.points.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.points.is_empty()
-    }
 }
 
 /// Куда попадает партия, пришедшая из `from`, и куда она может уйти.
@@ -101,6 +91,7 @@ pub fn arrival(table: &LevelTable, level: &str, from: &str) -> Option<Crossing> 
 
 /// Слот на `level`, который ведёт в `to`.
 #[must_use]
+#[cfg(test)]
 pub fn departure(table: &LevelTable, level: &str, to: &str) -> Option<u8> {
     let source = table.get(level)?;
     source

@@ -438,6 +438,7 @@ pub(crate) fn draw_free_hex(
 /// Нужна диффу: сама [`draw_free_hex`] отдаёт ИТОГ, а расходится с оригиналом прежде всего ПОРЯДОК
 /// опроса и число жребиев.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn probe_order_for_tests(count: usize, free: usize, rng: &mut Lehmer) -> Vec<usize> {
     // Структура та же, что у `draw_free_hex`; отличается предикатом — «годна только `free`» вместо
     // `Occupancy` и следа габарита (в таблице предикат оригинала тоже подменён).
@@ -502,6 +503,7 @@ pub enum Difficulty {
 /// `system.cfg` ключа нет.
 /// [`populate_into`] прогоняет [`Difficulty::from_config_int`] по ЭТОМУ, а не называет
 /// [`Difficulty::Hard`], чтобы вызывающему, прочитавшему `system.cfg`, оставалось подставить целое.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const DEFAULT_GAME_TYPE: i64 = 2;
 
 impl Difficulty {
@@ -730,6 +732,7 @@ pub fn spawn_by_sys_id(
 /// занятость, нужная [`crate::level::scene::load_population`],
 /// чтобы приехавший отряд встал рядом с населением, а не на него, — [`populate_into`].
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn populate(
     table: &SpawnTable,
     grid: &Grid,
@@ -759,6 +762,7 @@ pub fn populate(
 ///   флага). Флаг не меняет число тел, только сообщается ли недобор.
 /// Адреса: sub_515B80 sub_54C000
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn populate_into(
     table: &SpawnTable,
     grid: &Grid,

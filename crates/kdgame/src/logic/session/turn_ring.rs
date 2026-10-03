@@ -96,6 +96,7 @@ pub trait SidePlayer: std::fmt::Debug {
     fn forget_body(&mut self, _body: usize) {}
 
     /// Шов проверки: номера тел, за которыми сторона ещё держит лист дерева. У человеческой пусто.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn bodies_with_nodes(&self) -> Vec<usize> {
         Vec::new()
     }
@@ -159,12 +160,6 @@ impl ComputerPlayer {
             ai: AiSide::new(side),
             progress: 1.0,
         }
-    }
-
-    /// Дерево — для строки лога или теста, которому нужно состояние листа тела.
-    #[must_use]
-    pub fn ai(&self) -> &AiSide {
-        &self.ai
     }
 }
 
@@ -325,6 +320,7 @@ impl TurnRing {
     /// Иначе снаружи не видно: [`ComputerPlayer::ai`] отдаёт дерево, но через `dyn SidePlayer` до
     /// него не добраться, а чинится именно унаследованный лист.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn bodies_with_ai_nodes(&self) -> Vec<usize> {
         let mut bodies: Vec<usize> = self
             .slots

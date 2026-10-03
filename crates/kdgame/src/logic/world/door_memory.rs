@@ -37,12 +37,14 @@ pub struct Memory {
 impl Memory {
     /// Пустая память новой партии.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn new() -> Memory {
         Memory::default()
     }
 
     /// Ни одного употреблённого объекта.
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.used.is_empty()
     }
@@ -80,6 +82,7 @@ pub fn record_used(name: &str) {
 
 /// Употреблён ли объект с этим именем в этой партии ≙ `sub_57A7F0(sub_57A760(), name)`.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn was_used(name: &str) -> bool {
     with(|memory| memory.used.contains(&name.to_ascii_lowercase()))
 }
@@ -103,6 +106,7 @@ pub fn reset_for_new_game() {
 }
 
 /// Полный сброс: шов тестов (как [`crate::logic::kills::reset_for_tests`]).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn reset_for_tests() {
     DOOR_MEMORY.with(|cell| {
         *cell.borrow_mut() = None;

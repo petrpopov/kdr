@@ -72,6 +72,7 @@ pub fn enable(saves_dir: PathBuf) {
 }
 
 /// Выключить файловую половину: шов тестов.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn disable() {
     SAVES_DIR.with(|cell| *cell.borrow_mut() = None);
 }

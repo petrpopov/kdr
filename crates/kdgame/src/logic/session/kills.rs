@@ -200,11 +200,7 @@ impl DeadHeroes {
     }
 
     #[must_use]
-    pub fn len(&self) -> usize {
-        self.names.len()
-    }
-
-    #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }
@@ -263,6 +259,7 @@ pub fn is_started() -> bool {
 }
 
 /// Полный сброс: новая игра и шов тестов.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn reset_for_tests() {
     KILLS.with(|cell| {
         *cell.borrow_mut() = None;

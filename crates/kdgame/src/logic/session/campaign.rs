@@ -111,6 +111,7 @@ impl Campaign {
 
     /// Восемь клеток `exit_N` текущего уровня, как их пишет `levels.txt` (включая `none`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn exits(&self) -> &[String; SLOTS] {
         &self.exits
     }
@@ -146,6 +147,7 @@ impl Campaign {
 
     /// Запрещённые уровни в порядке вставки: то, что кусок сейва пишет после их числа.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn blocked(&self) -> &[String] {
         &self.blocked
     }
@@ -196,6 +198,7 @@ impl Campaign {
 
     /// Уровень, из которого идёт отряд: `unk_70FD8C`, читает спавнер следующего уровня.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn pending_entry(&self) -> Option<&str> {
         self.pending_entry.as_deref()
     }
@@ -333,6 +336,7 @@ thread_local! {
 }
 
 /// Начать кампанию, если её нет: ≙ `sub_549A90`, создающая спавнер по первому требованию. Разовое: существующая не трогается (вторая стёрла бы запрещённые уровни и фазу).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn init() {
     CAMPAIGN.with(|cell| {
         let mut slot = cell.borrow_mut();
@@ -356,6 +360,7 @@ pub fn peek<R>(body: impl FnOnce(&Campaign) -> R) -> Option<R> {
 }
 
 /// Выбросить кампанию: новая игра и старт любого теста.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn reset() {
     CAMPAIGN.with(|cell| {
         *cell.borrow_mut() = None;

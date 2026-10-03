@@ -113,6 +113,7 @@ impl LevelTable {
 
     /// Строки, чья карта действительно поставляется, по набору доступных имён карт.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn playable<'a>(&'a self, available: &'a [String]) -> Vec<&'a LevelEntry> {
         self.levels
             .iter()
@@ -126,6 +127,7 @@ impl LevelTable {
 
     /// `уровень → назначения` по каждому не-`none` `exit_N`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn exit_graph(&self) -> BTreeMap<&str, Vec<&str>> {
         self.levels
             .iter()
@@ -143,6 +145,7 @@ impl LevelTable {
 }
 
 /// Прочитать `Scripts/startlevel.txt`: уровень, с которого начинается новая игра (`h_house` в поставке).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn load_start_level(assets: &Assets) -> Result<String, LogicError> {
     let path = assets.asset("Scripts/startlevel.txt");
     let bytes = std::fs::read(&path).map_err(|error| LogicError::Read { path, error })?;

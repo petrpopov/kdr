@@ -104,17 +104,6 @@ pub const SPAWN_COLUMNS: [&str; 15] = [
     "dont.spawn.if.no_space",
 ];
 
-/// Колонки, чьи ячейки могут нести микроязык `(~ …)` / `(+ …)`.
-pub const ITEM_COLUMNS: [&str; 7] = [
-    "hands",
-    "implants",
-    "backpack",
-    "body",
-    "head",
-    "knee_left",
-    "knee_right",
-];
-
 /// Какой из трёх групп принадлежит [`SpawnEntry`], а значит в какую таблицу его `people` —
 /// `sys_name` (модульный док «Три секции»).
 /// Serde — кусок `logic_entities` сейва несёт тела целиком ([`crate::level::scene::PopulationPlacement`]).
@@ -502,6 +491,7 @@ fn parse_quantity(value: &str, level: &str, record: usize) -> Result<u32, SpawnE
 
 /// Одна строка `Scripts/Spawn/ai.txt` — что значит [`SpawnEntry::label`] для поведения.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct AiLabel {
     pub label: String,
     /// Вид узла ИИ (`fixed`/`patrol`/`assault`, …) или вызов (`randomNPC(4)`, `bus(train01)`).
@@ -513,6 +503,7 @@ pub struct AiLabel {
 
 /// Весь `Scripts/Spawn/ai.txt`.
 #[derive(Debug, Clone, Default)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct AiTable {
     labels: BTreeMap<String, AiLabel>,
 }
@@ -520,6 +511,7 @@ pub struct AiTable {
 impl AiTable {
     /// Построить из уже разобранной `ai.txt`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn from_table(table: &Table) -> Self {
         let mut labels = BTreeMap::new();
         for row in table.rows() {
@@ -539,24 +531,22 @@ impl AiTable {
     }
 
     /// Прочитать и разобрать поставляемую таблицу.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
         let table = load_table_file(&assets.asset("Scripts/Spawn/ai.txt"), "ai")?;
         Ok(Self::from_table(&table))
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn get(&self, label: &str) -> Option<&AiLabel> {
         self.labels.get(label)
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.labels.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.labels.is_empty()
     }
 }
 

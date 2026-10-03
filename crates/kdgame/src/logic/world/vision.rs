@@ -286,10 +286,12 @@ impl Spectator {
 /// `observer_eye` — мировая позиция глаза наблюдателя ([`eye_height`] от его земляной позиции);
 /// нужен только ветви `Some(trace)`.
 #[must_use]
-#[allow(clippy::too_many_arguments)] // one real input per argument (spectator, both bodies' own
-                                     // Позиция/гекс/присед/два источника окклюзии: структура лишь
-                                     // перенесла бы число аргументов, а не сократила; прецедент в
-                                     // крейте — `logic::movepoints::character_movement`.
+#[allow(clippy::too_many_arguments)]
+// one real input per argument (spectator, both bodies' own
+// Позиция/гекс/присед/два источника окклюзии: структура лишь
+// перенесла бы число аргументов, а не сократила; прецедент в
+// крейте — `logic::movepoints::character_movement`.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn body_visible(
     spectator: &Spectator,
     observer_eye: [f32; 3],
@@ -358,6 +360,7 @@ pub fn body_visible_occluders(
 /// (статов обзора у торговца нет — тот же пробел, что записан у `character_movement` для
 /// `unit_inv.txt`) или когда `sys_name` не разрешается в таблице, где его искала бы [`section`].
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn spectator_for(
     section: Section,
     sys_name: &str,

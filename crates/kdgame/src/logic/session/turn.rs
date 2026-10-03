@@ -111,6 +111,7 @@ use crate::logic::squad::PLAYER_TEAM;
 
 /// Число слотов контейнера порядка ходов `sub_557150` (модульный док); [`TurnManager::new`]
 /// заполняет только `0..3`.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const SIDE_SLOTS: usize = 7;
 
 /// Зарегистрированная сторона и её код фракции (литералы `sub_557150`, подтверждены строками
@@ -165,6 +166,7 @@ pub fn side_of_team(team: &str) -> Option<Side> {
 /// Контейнер `sub_557150` `{ current: u32; slots: [BasePlayer*; 7] }`; единственный
 /// [`Self::advance_turn`] играет обе ветки «костыля» (модульный док).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub struct TurnManager {
     slots: [Option<Side>; SIDE_SLOTS],
     /// `None` — часовой `current == 7` («ход не начинался»).
@@ -182,6 +184,7 @@ impl TurnManager {
     /// Заполняет слоты `0..3` из [`REGISTERED_SIDES`], `3..7` оставляет пустыми и стартует с
     /// часового ([`Self::current_side`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn new() -> Self {
         let mut slots = [None; SIDE_SLOTS];
         for (slot, side) in slots.iter_mut().zip(REGISTERED_SIDES) {
@@ -195,6 +198,7 @@ impl TurnManager {
 
     /// Сторона, чей сейчас ход; `None` до первого [`Self::advance_turn`] (часовой `current == 7`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn current_side(&self) -> Option<Side> {
         self.current.and_then(|slot| self.slots[slot])
     }
@@ -203,6 +207,7 @@ impl TurnManager {
     /// следующему заполненному слоту по кругу, КРОМЕ случая `mp_accounting_enabled == false` при
     /// ТЕКУЩЕЙ [`Side::Player`] (особый случай `sub_5C3800`): ход не передаётся, `None`,
     /// [`Self::current_side`] не двигается. Иначе `Some(side)` — сторона, чей ход начался.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn advance_turn(&mut self, mp_accounting_enabled: bool) -> Option<Side> {
         match self.current {
             None => {
@@ -223,6 +228,7 @@ impl TurnManager {
 
     /// Следующий заполненный слот после `from` по кругу mod [`SIDE_SLOTS`]; не зашит на «пропустить
     /// ровно четыре».
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn next_filled_slot(&self, from: usize) -> usize {
         for step in 1..=SIDE_SLOTS {
             let candidate = (from + step) % SIDE_SLOTS;

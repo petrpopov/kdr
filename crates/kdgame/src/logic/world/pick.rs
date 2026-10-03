@@ -162,6 +162,7 @@ impl Pick {
 /// по умолчанию). `Pick::Miss` всегда `origin + direction * `[`MISS_DISTANCE`] (дизассемблированный
 /// факт оригинала).
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn pick_ray(
     origin: Vec3,
     direction: Vec3,

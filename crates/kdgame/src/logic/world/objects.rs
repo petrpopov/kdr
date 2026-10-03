@@ -277,6 +277,7 @@ impl LevelObject {
     /// Центр [`Self::box_aabb`] без пары углов — то, чем оригинал ([ДИЗ] `sub_4A0790`, фабрика
     /// визуала разрушения) кормит эффекты и что `GameScene::destroy_object` возвращает вызывающим.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn box_centre(&self) -> Option<[f32; 3]> {
         self.box_size
             .map(|_| [self.world.0[12], self.world.0[13], self.world.0[14]])
@@ -436,16 +437,6 @@ impl LevelObjects {
     pub fn get(&self, index: usize) -> Option<&LevelObject> {
         self.objects.get(index)
     }
-
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.objects.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.objects.is_empty()
-    }
 }
 
 /// `vector3(x,y,z)` → `[x, y, z]`.
@@ -460,6 +451,7 @@ fn parse_vector3(value: &str) -> Option<[f32; 3]> {
 }
 
 /// Логический путь, как его пишет образ (`sub_55E0E0`: `"scripts/pol/sscene_obj.txt"`).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const SSCENE_OBJ_PATH: &str = "scripts/pol/sscene_obj.txt";
 
 /// `scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель
@@ -475,6 +467,7 @@ pub const SSCENE_OBJ_PATH: &str = "scripts/pol/sscene_obj.txt";
 /// `on_use` у оригинала шёл своей шиной, а код `0xC083` — слой анимации актёра, которого у порта
 /// нет; читатель нужен, чтобы данные были прочитаны и закреплены корпусом, а не выдумана проводка.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub struct ScriptUseObjects {
     pairs: Vec<(String, String)>,
 }
@@ -486,6 +479,7 @@ impl ScriptUseObjects {
     ///
     /// # Errors
     /// Всё, что отвергает [`crate::data::table::split_records`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn parse(
         name: &str,
         bytes: &[u8],
@@ -508,26 +502,17 @@ impl ScriptUseObjects {
     /// `sub_56CD00`: идёт ли use ЭТОГО объекта на ЭТОМ уровне скриптовым путём?
     /// Оба сравнения точные (равенство `std::string`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn is_scripted_use(&self, level: &str, object: &str) -> bool {
         self.pairs
             .iter()
             .any(|(row_level, row_object)| row_level == level && row_object == object)
     }
 
-    /// Шипнутые пары в порядке файла — шов для диагностики и корпусных проверок.
     #[must_use]
-    pub fn pairs(&self) -> &[(String, String)] {
-        &self.pairs
-    }
-
-    #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.pairs.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.pairs.is_empty()
     }
 }
 

@@ -480,6 +480,7 @@ impl std::error::Error for CaptureError {}
 ///
 /// # Errors
 /// [`CaptureError::NoCampaign`] — в этом потоке кампания не поднята.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn capture() -> Result<SaveData, CaptureError> {
     let campaign = crate::logic::campaign::peek(crate::logic::campaign::Campaign::saved);
     let pol = crate::logic::pol::runtime::peek(crate::logic::pol::runtime::PolRuntime::snapshot);

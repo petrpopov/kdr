@@ -75,33 +75,6 @@ pub const MOVE_TAIL_SECONDS: f32 = 0.2;
 /// за неё (`lampstolb27` 72, `weaponbox_01` 380, `msglass_8` 4051).
 pub const WIDENED_MAX_CELLS: usize = 16;
 
-/// Неразобранные части механизма дверей; на них ссылается doc модуля.
-pub const LIMITS: &[&str] = &[
-    "the gate's messages and sounds: use_permission decides exactly as sub_566F50 does, but its \
-     five str_res lines go to the log (no HUD before M8) and events 0x30/0x31 are not played",
-    "when the 'already used' set is written: the original's writer is sub_56FE80 and its single \
-     caller is sub_57A960 (the CLICK open path, [ДИЗ xref 2026-09-07]) -- script and blast doors \
-     are not remembered by the original's levels.dat at all, and the port's session memory \
-     (logic::door_memory) matches since KDR-132: script open() no longer writes it (the earlier \
-     NAMED divergence, audit 2026-09-10 §9), blast never did",
-    "the door's VISUAL half is fed but not yet drawn: KDR-97 tracks the phase (Door::phase_at, \
-     sub_427EE0's linear advance) and the per-part key tracks are stored whole \
-     (ObjectPlacement::anim, sampled by level::keyanim), and the scene pushes the sampled part \
-     matrix into the frame through GpuLevel::set_draw_model_override; what is NOT reproduced is \
-     the mid-move RESTART the way the original freezes it (a forced door's in-flight move is \
-     never advanced: 0x43712D gates UpdateAnims before the loop, the port simply stops pushing \
-     and leaves the load-time closed matrix)",
-    "phase_at covers only the a-to-b advance doors use: sub_427EE0's loop bit (+80 & 1, fmod \
-     with start rebasing) and sub_426BD0's t==0 instant snap are not reproduced -- neither \
-     occurs on any door track of the shipped corpus (two angular keys at most)",
-    "Entity::SetOpen (slot 4) as a SAVE channel is reproduced per-session since KDR-115: \
-     logic::door_memory keeps {door -> open} across level re-entries (the levels.dat loop is \
-     sub_57A810/sub_524280) and replays it through set_open after seal_all; what is still absent \
-     is the DISK half -- no saves exist in this port at all",
-    "the open-path room-id guard in sub_437170 (the parsed .grid has no room id)",
-    "the per-object 'a blast may not break this' bit (+401, from object data byte +24 & 0x80)",
-];
-
 /// Клетки каждого проходо-блокирующего объекта: замена реестра `dword_70FC4C+44`, который
 /// `sub_532750` (`0x532750`) строит при загрузке, с поиском по имени владельца (как `sub_4370A0`),
 /// имена в нижнем регистре, как у `sub_532750`.
@@ -128,6 +101,7 @@ impl DoorCells {
     /// maneuver_dynamic_maneuverability == 0` ([`sub_532750`]). Сцена живёт расширенным правилом
     /// [`Self::from_grid_admitting_excluding`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn from_grid(grid: &Grid) -> Self {
         let mut cells: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
         for y in 0..grid.height {
@@ -152,6 +126,7 @@ impl DoorCells {
 
     /// То же, что [`Self::from_grid_admitting_excluding`] с пустым множеством дверей (для замеров и тестов).
     #[must_use]
+    #[cfg(test)]
     pub fn from_grid_admitting(grid: &Grid) -> Self {
         Self::from_grid_admitting_excluding(grid, &BTreeSet::new())
     }
@@ -275,16 +250,6 @@ impl DoorCells {
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.cells.keys().map(String::as_str)
     }
-
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.cells.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.cells.is_empty()
-    }
 }
 
 /// Переписывает шесть рёбер гекса и встречное ребро соседа: `sub_437170` (`0x437170`).
@@ -380,16 +345,6 @@ impl LiftCells {
     /// Имена лифтов карты.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.lifts.keys().map(String::as_str)
-    }
-
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.lifts.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.lifts.is_empty()
     }
 }
 
@@ -537,15 +492,9 @@ pub struct Doors {
 
 impl Doors {
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn from_grid(grid: &Grid) -> Self {
         let cells = DoorCells::from_grid(grid);
-        Doors::with_cells(cells)
-    }
-
-    /// То же, что [`Self::from_grid_admitting_excluding`] с пустым множеством дверей.
-    #[must_use]
-    pub fn from_grid_admitting(grid: &Grid) -> Self {
-        let cells = DoorCells::from_grid_admitting(grid);
         Doors::with_cells(cells)
     }
 
@@ -647,14 +596,11 @@ impl Doors {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.doors.len()
     }
 
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.doors.is_empty()
-    }
     /// Запомнить за именем наибольшую длительность клипа: деталей у двери несколько (placements с одним
     /// `Name`), оригинал берёт максимум (`sub_426740`: `cmovbe` в цикле). Имена вне реестра игнорируются.
     pub fn max_clip_seconds(&mut self, name: &str, seconds: f32) {
@@ -666,6 +612,7 @@ impl Doors {
     /// «Дверь едет»: часы ещё не дошли до дедлайна; предикат `UseActivity::Update` (`sub_5BB470`):
     /// занят, пока `deadline > game_time`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn moving(&self, name: &str, now: f32) -> bool {
         self.doors
             .get(&name.to_ascii_lowercase())
@@ -771,6 +718,7 @@ impl Doors {
     /// объект курсору больше не предлагается, а клик ([`Self::is_usable`] плюс `use_permission`) работает,
     /// чтобы дверь можно было закрыть. Имя вне реестра не дверь: `false`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn is_closed(&self, name: &str) -> bool {
         self.doors
             .get(&name.to_ascii_lowercase())
