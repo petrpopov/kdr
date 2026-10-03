@@ -125,7 +125,8 @@ pub const SCUBA_SUIT: &str = "scuba";
 /// == 16` (`sub_514A70`); соседний с `crate::logic::hold::HANDS_SLOT`.
 pub const BODY_SLOT: &str = "body";
 
-/// Броневая половина `sub_514A70`: разрешается ли ячейка [`BODY_SLOT`] в броню с колонкой `suit` = [`SCUBA_SUIT`].
+/// Броневая половина `sub_514A70`: разрешается ли ячейка [`BODY_SLOT`] в броню с колонкой `suit` =
+/// [`SCUBA_SUIT`].
 /// Ячейка — ключ `item_sets.txt`, раскрывается через [`inventory::fill`] (как
 /// [`weigh_equipment_cell`]) с запасом прямого [`ItemTables`] для сырого `sys_name`. Решает ПЕРВАЯ
 /// найденная броня (как единственное чтение `slot[+8]`); `body` в данных раскрывается не больше чем
