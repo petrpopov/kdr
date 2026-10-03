@@ -3,41 +3,10 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// **One frame of the turn driver** (`sub_557150` via
-    /// [`crate::logic::turn_ring::TurnRing::frame`]), plus this scene's own reaction to whatever it
-    /// produced. Called from [`GpuScene::tick`] every frame, and once during
-    /// [`Self::load`]/[`Self::load_arriving`] for the driver's sentinel frame.
-    ///
-    /// [`Self::combat_mode`] is recomputed FIRST -- the driver's out-of-combat branch (`sub_5C3800`)
-    /// reads it, and the ring takes it inverted, as "out of combat the player keeps the turn".
-    ///
-    /// ⚠️ **That recompute now runs EVERY FRAME**, where before M7.1 it ran once per turn change,
-    /// and it is a full pass over every player-versus-hostile pair. The original does not do this:
-    /// `sub_5C3800` reads a CACHED byte that `sub_5C3D60`/`sub_5C3A80` refresh on a visibility
-    /// event. Matching that needs a visibility event this port does not raise yet, so the cadence
-    /// is a deliberate, temporary divergence rather than an oversight -- and the first place to
-    /// look if frame time regresses on a crowded map.
-    ///
-    /// A [`TurnEvent::Started`] is what carries `sub_530710`'s step 1: the new side's bodies get
-    /// their movement points restored ([`Self::begin_side_turn`]). [`TurnEvent::Message`] is the
-    /// original's `game_new_*_turn` script call, and this port has no script VM to send it to, so it
-    /// is logged and dropped.
-    /// A5: tell the campaign which level it is on and who is in the squad.
-    ///
-    /// ≙ what `PoL::ContextCondition` and `PoL::HeroCondition` are subscribed to. Called once per
-    /// level entry, from the constructor, ABOVE the sentinel turn frame — see the call site's own
-    /// comment for why that order is not cosmetic.
-    ///
-    /// **C4: the phase is the CAMPAIGN's** ([`crate::logic::campaign::Campaign::phase`]), settled
-    /// at load time by `Campaign::enter_level` — it survives a map change inside one episode and is
-    /// zeroed by a change of episode. Before C4 it was [`Self::campaign_phase`], i.e. the `-phase`
-    /// flag alone, which meant `phase(N)` moved a number nothing ever read back.
-    /// [`Self::campaign_phase`] is still the flag and is still the fallback for a scene built with no
-    /// campaign at all; both start at 0, which is what `context(h_house,0)` — the very first trigger
-    /// of the game — is written against.
-    ///
-    /// The squad names are [`crate::logic::squad::SquadMember::person`], i.e. the `sys_name` of
-    /// `people.txt`, which is the same alphabet `hero(player)` is written in.
+    /// Один кадр драйвера ходов (`sub_557150` через [`crate::logic::turn_ring::TurnRing::frame`]) плюс собственная реакция сцены на его результат. Зовётся из [`GpuScene::tick`] каждый кадр и один раз в [`Self::load`]/[`Self::load_arriving`] для часового кадра драйвера. [`Self::combat_mode`] пересчитывается ПЕРВЫМ: его читает внебоевая ветка драйвера (`sub_5C3800`), и кольцо берёт его инвертированным — «вне боя игрок держит ход».
+    /// ОТСТУПЛЕНИЕ: пересчёт идёт КАЖДЫЙ КАДР (раньше раз на смену хода) и это полный проход по каждой паре игрок-враг. Оригинал так не делает: `sub_5C3800` читает КЭШИРОВАННЫЙ байт, который `sub_5C3D60`/`sub_5C3A80` обновляют по событию видимости; чтобы совпасть, нужно событие видимости, которого порт ещё не поднимает, поэтому каденция — осознанное временное расхождение, и первое место, куда смотреть, если на людной карте просядет время кадра.
+    /// [`TurnEvent::Started`] несёт шаг 1 `sub_530710`: телам новой стороны возвращаются очки хода ([`Self::begin_side_turn`]). [`TurnEvent::Message`] — вызов скрипта `game_new_*_turn` оригинала; скриптовой VM, которой его слать, у порта нет, он логируется и отбрасывается.
+    /// Ниже — док `announce_level_to_campaign`: сообщить кампании, на каком уровне она и кто в отряде. ≙ то, на что подписаны `PoL::ContextCondition` и `PoL::HeroCondition`; зовётся раз на вход в уровень из конструктора, ВЫШЕ часового кадра хода (порядок несущий, см. комментарий на месте вызова). Фаза — КАМПАНИИ ([`crate::logic::campaign::Campaign::phase`]), решается при загрузке `Campaign::enter_level`: переживает смену карты внутри эпизода и обнуляется сменой эпизода (раньше была [`Self::campaign_phase`] — один флаг `-phase`, и `phase(N)` двигал число, которого никто не читал). [`Self::campaign_phase`] остаётся флагом и запасным вариантом для сцены без кампании; оба стартуют с 0, против чего написан `context(h_house,0)` — самый первый триггер игры. Имена отряда — [`crate::logic::squad::SquadMember::person`], то есть `sys_name` из `people.txt` — тот же алфавит, в котором написан `hero(player)`.
     pub(in crate::level::scene) fn announce_level_to_campaign(&mut self) {
         let heroes: Vec<String> = self
             .squad
@@ -55,16 +24,9 @@ impl GameScene {
         crate::logic::pol::runtime::with(&self.assets, |campaign| {
             campaign.enter_level(&level, phase, &heroes);
         });
-        // ≙ событие 1 наблюдателя спавнера (`UsualLevelEnter` `sub_5107C0` —
-        // `[ДИЗ 0x54E267]`): пул новостей перечитывается из news.txt по (episode, phase)
-        // кампании (`sub_52E960`→`sub_52EC30`). Без этого J на старте уровня показывал
-        // пустой лист — порт наполнял пул только актами add_news, которых в стартовых
-        // скриптах нет (разведдок docs/audit/2026-09-19-journal-full-recon.md §2).
+        // ≙ событие 1 наблюдателя спавнера (`UsualLevelEnter` `sub_5107C0`, `[ДИЗ 0x54E267]`): пул новостей перечитывается из news.txt по (episode, phase) кампании (`sub_52E960`→`sub_52EC30`). Без этого J на старте уровня показывал пустой лист — порт наполнял пул только актами add_news, которых в стартовых скриптах нет (`docs/audit/2026-09-19-journal-full-recon.md` §2).
         crate::logic::pol::runtime::refresh_news_if_loaded();
-        // (мост TD-F03): спавн-событие расстановки — каждое живое тело
-        // НЕигрока со своей группой (`subteam`, `554120`-эквивалент) наблюдается всеми
-        // eliminate-задачами этой группы. Сторона игрока отфильтрована (`62CEA0`:
-        // player не добавляется никогда).
+        // Спавн-событие расстановки: каждое живое тело НЕигрока со своей группой (`subteam`, эквивалент `554120`) наблюдается всеми eliminate-задачами этой группы. Сторона игрока отфильтрована (`62CEA0`: player не добавляется никогда).
         let spawns: Vec<(String, String)> = self
             .bodies()
             .filter(|(_, placement)| {
@@ -83,28 +45,18 @@ impl GameScene {
         }
     }
 
-    /// A5: one frame of the campaign's act scheduler. ≙ `sub_5C27D0`, which the original's own
-    /// per-frame update drives; `dt` is the same real-time delta every other activity on this frame
-    /// already took.
+    /// Один кадр планировщика актов кампании ≙ `sub_5C27D0`, который ведёт покадровый апдейт оригинала; `dt` — та же реальная дельта, что взяли остальные активности кадра.
     pub(in crate::level::scene) fn pump_campaign(&mut self, dt: f32) {
-        // `self.assets` is an `Rc`, and the closure below needs `self` free: clone the handle so the
-        // borrow of `self` ends before `with` takes one.
+        // `self.assets` — `Rc`, а замыканию ниже нужен свободный `self`: клонируем ручку, чтобы заём `self` кончился до того, как `with` возьмёт свой.
         let assets = std::rc::Rc::clone(&self.assets);
         crate::logic::pol::runtime::with(&assets, |campaign| {
-            // C4: the acts are handed THIS SCENE. Everything `spawnz`/`disappear`/`open`/`exp`/
-            // `alignment`/`level` do, they do to the level the player is looking at — see
-            // `impl ScriptWorld for GameScene`. Before this line every one of the sixteen verbs went
-            // into `NoWorld`, i.e. nowhere.
+            // Акты получают ЭТУ СЦЕНУ: всё, что делают `spawnz`/`disappear`/`open`/`exp`/`alignment`/`level`, они делают с уровнем, на который смотрит игрок (`impl ScriptWorld for GameScene`); до этой строки каждый из шестнадцати глаголов уходил в `NoWorld`, то есть в никуда.
             campaign.tick(dt, self);
-            // п.28: зазор «разговор -> окно реплики» кончился — очередь пуста, ввод
-            // разморожен (защёлка [`Self::talk_hold`]).
+            // Зазор «разговор → окно реплики» кончился — очередь пуста, ввод разморожен (защёлка [`Self::talk_hold`]).
             if !campaign.script_holds_the_game() {
                 self.talk_hold = false;
             }
-            // /баг26: отложенный прилавок — открывается, когда разговор доигран:
-            // очередь актов пуста И выдача bring resolved (ни вопроса, ни отложенного ответа).
-            // Так реплика «рад, что принёс» играется ДО прилавка, а не поверх него, и вопрос
-            // «Вы желаете отдать предметы?» не встаёт над открытым экраном торговли.
+            // Отложенный прилавок открывается, когда разговор доигран: очередь актов пуста И выдача bring разрешена (ни вопроса, ни отложенного ответа). Так реплика «рад, что принёс» играется ДО прилавка, а не поверх него, и вопрос «Вы желаете отдать предметы?» не встаёт над открытым экраном торговли.
             if let Some(trader) = self.trade_pending {
                 let quiet =
                     !campaign.script_holds_the_game() && campaign.bring_deliveries_settled();
@@ -115,15 +67,10 @@ impl GameScene {
                     }
                 }
             }
-            // The diary poll lives in the same frame — in the original it is the head of
-            // `GameFormImp::Do` (`sub_569F30`), the form whose per-frame update also drives the act
-            // scheduler (`sub_46B900`). The borrow this needs is `&PolRuntime` only, so it sits
-            // inside the same `with`.
+            // Опрос дневника — в том же кадре: у оригинала это голова `GameFormImp::Do` (`sub_569F30`), форма, чей покадровый апдейт ведёт и планировщик актов (`sub_46B900`). Нужен только `&PolRuntime`, поэтому сидит внутри того же `with`.
             self.poll_journal(campaign);
         });
-        // Сценарные смерти, отложенные актами этого кадра (внутри `with`
-        // гибель реентрантна). Полный путь `sub_518BC0`: оповещение `3` с виновником,
-        // реплика смерти, стратегия гибели, снятие записи.
+        // Сценарные смерти, отложенные актами этого кадра (внутри `with` гибель реентрантна). Полный путь `sub_518BC0`: оповещение `3` с виновником, реплика смерти, стратегия гибели, снятие записи.
         let pending_kills = std::mem::take(&mut self.script_kill_queue);
         for (target, perpetrator) in pending_kills {
             let Some(index) = self.body_by_sys_name(&target) else {
@@ -135,17 +82,11 @@ impl GameScene {
                 .and_then(|name| self.body_by_sys_name(name));
             self.debug_kill_body(index, killer);
         }
-        // Прогон скриптовой очереди кончился, а чей-то экипаж так и НЕ был подобран
-        // новым корпусом (носитель исчез без `spawnz`-продолжения — финал маршрута трамвая
-        // `china_train_01_move_3`). Выбрасываем остаток видимо на клетки вокруг СТАРОГО места
-        // носителя — путь гибели `sub_5824F0` (`[ДИЗ 0x582666]` показать фигуру + `sub_598770`
-        // на свободные клетки), тот же, что и до заведения [`Self::respawn_crew`].
+        // Прогон скриптовой очереди кончился, а чей-то экипаж так и НЕ был подобран новым корпусом (носитель исчез без `spawnz`-продолжения — финал маршрута трамвая `china_train_01_move_3`). Остаток выбрасывается видимо на клетки вокруг СТАРОГО места носителя — путь гибели `sub_5824F0` (`[ДИЗ 0x582666]` показать фигуру + `sub_598770` на свободные клетки), тот же, что до заведения [`Self::respawn_crew`].
         self.drop_stranded_respawn_crews();
     }
 
-    /// Фолбэк ожидания пересадки — см. [`GameScene::pump_campaign`] и [`RespawnCrew`].
-    /// Выбрасывает только ПРОСРОЧЕННЫЕ записи (дедлайн 2 с): межкадровые разрывы листьев не
-    /// должны превращать переезд в высадку на месте посадки.
+    /// Фолбэк ожидания пересадки — см. [`GameScene::pump_campaign`] и [`RespawnCrew`]. Выбрасывает только ПРОСРОЧЕННЫЕ записи (дедлайн 2 с): межкадровые разрывы листьев не должны превращать переезд в высадку на месте посадки.
     pub(in crate::level::scene) fn drop_stranded_respawn_crews(&mut self) {
         if self.respawn_crew.is_empty() {
             return;
@@ -185,25 +126,11 @@ impl GameScene {
         }
     }
 
-    /// ≙ the head of `GameFormImp::Do` (`sub_569F30`, vtable `0x693868` slot 2): every
-    /// [`JOURNAL_POLL_PERIOD`] seconds of level clock, ask whether any `addrec` has actually added
-    /// diary records since our last snapshot, and if so post `gf_journal_updated`
-    /// («В журнал добавлена запись», `[ДАН str_res.txt:104]`) to the message pane through
-    /// [`Self::post_message`] (≙ `sub_5230E0` + `sub_56E350`). Recon:
-    ///
-    /// * `eraserec` never reads as a change (`Diary::Remove` carries no increment), so erasing a
-    ///   quest stays silent — the original's own behaviour.
-    /// * The original's second gate — `sub_54F5D0` → `sub_54F640` → slot 5, "the game form is the
-    ///   active one" — holds structurally here: this poll runs inside the level scene, so it cannot
-    ///   fire while another screen owns the frame. When KDR-82's `JournalScreen` lands, its own
-    ///   "don't post while the journal is open" question must be re-checked against that gate.
-    /// * ⚠️ The poll's ORDER against the act scheduler's tick WITHIN one frame is NOT proven: the
-    ///   original polls in the form branch (`sub_569F30`), the acts tick from elsewhere
-    ///   (`sub_510260`), and which of the two runs first in a frame is unestablished. The port
-    ///   ticks first, polls second; a divergence can only move the line by one poll (≤ 0.35 s),
-    ///   never lose it.
-    /// * W1: звук той же головы `sub_569F30` — cue 27 (`journal_was_updated`), играется
-    ///   вместе с постом сообщения (`logic_sounds::CUE_JOURNAL_WAS_UPDATED`).
+    /// ≙ голова `GameFormImp::Do` (`sub_569F30`, vtable `0x693868` слот 2): каждые [`JOURNAL_POLL_PERIOD`] секунд часов уровня спросить, добавил ли какой-нибудь `addrec` записи дневника с последнего снимка, и если да — поставить `gf_journal_updated` («В журнал добавлена запись», [ДАН `str_res.txt:104`]) в панель сообщений через [`Self::post_message`] (≙ `sub_5230E0` + `sub_56E350`). Разведка:
+    /// * `eraserec` изменением не читается (`Diary::Remove` инкремента не несёт), стирание квеста молчит — как у оригинала;
+    /// * второй гейт оригинала — `sub_54F5D0` → `sub_54F640` → слот 5, «форма игры активна» — держится структурно: опрос идёт внутри сцены уровня, пока другой экран владеет кадром, он не сработает; когда поднимется `JournalScreen`, его вопрос «не постить при открытом журнале» надо перепроверить против этого гейта;
+    /// * ⚠️ ПОРЯДОК опроса против тика планировщика актов В ОДНОМ кадре не доказан: оригинал опрашивает в ветке формы (`sub_569F30`), акты тикают из другого места (`sub_510260`), что из них первое в кадре — не установлено. Порт тикает первым, опрашивает вторым; расхождение сдвинет строку максимум на один опрос (≤ 0.35 с), потерять её не может;
+    /// * звук той же головы `sub_569F30` — cue 27 (`journal_was_updated`), играется вместе с постом сообщения (`logic_sounds::CUE_JOURNAL_WAS_UPDATED`).
     pub(in crate::level::scene) fn poll_journal(
         &mut self,
         campaign: &crate::logic::pol::runtime::PolRuntime,
@@ -212,26 +139,20 @@ impl GameScene {
             return;
         }
         self.journal_poll_due = self.clock_seconds + JOURNAL_POLL_PERIOD;
-        // Полный журнал: счётчик один на обе половины (`sub_57CBF0` = `++dword_710F24`
-        // зовётся и из `Diary::Add`, и из `Archive::Add`), поэтому «В журнал добавлена
-        // запись» честно отвечает и на info-записи реестра знаний.
+        // Счётчик один на обе половины (`sub_57CBF0` = `++dword_710F24` зовётся и из `Diary::Add`, и из `Archive::Add`), поэтому «В журнал добавлена запись» честно отвечает и на info-записи реестра знаний.
         if !campaign.journal_changed_since(self.journal_stamp)
             && self.handbook_stamp == self.handbook_seen
         {
             return;
         }
-        // ≙ `sub_57CC60`: take the snapshot, then tell the player.
+        // ≙ `sub_57CC60`: снять снимок, затем сказать игроку.
         self.journal_stamp = campaign.journal_stamp();
         self.handbook_seen = self.handbook_stamp;
-        // W1 ≙ cue 27 из той же головы `sub_569F30` (звук до/после сообщения не различим:
-        // оба в одном кадре).
+        // ≙ cue 27 из той же головы `sub_569F30` (звук до/после сообщения не различим: оба в одном кадре).
         self.play_logic_cue(crate::logic::logic_sounds::CUE_JOURNAL_WAS_UPDATED);
         self.post_message(self.strings.get("gf_journal_updated").to_owned());
     }
 }
 
-/// How often the level form polls the diary for changes, in seconds. ≙
-/// `GameFormImp+85`, written by the form's own constructor as `1051931443` = `0x3EB33333` =
-/// `0.35f32` (`[ДИЗ 0x55DE70]`); the poll itself is the head of `GameFormImp::Do` (`sub_569F30`),
-/// gated on the level clock (`dword_70D960`) passing the next due moment (`this+84`).
+/// Как часто форма уровня опрашивает дневник на изменения, секунды. ≙ `GameFormImp+85`, конструктор формы пишет `1051931443` = `0x3EB33333` = `0.35f32` (`[ДИЗ 0x55DE70]`); сам опрос — голова `GameFormImp::Do` (`sub_569F30`), гейтится прохождением часов уровня (`dword_70D960`) мимо следующего срока (`this+84`).
 pub(in crate::level::scene) const JOURNAL_POLL_PERIOD: f32 = 0.35;
