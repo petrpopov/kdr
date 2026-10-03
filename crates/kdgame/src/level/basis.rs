@@ -1,93 +1,74 @@
-//! Reader for `root/general/basis/dat` — the level's primary render geometry.
+//! Читатель `root/general/basis/dat` — основной геометрии рендера уровня.
 //!
-//! Load step 7 consumes this section with `sub_418890`; it is what the original renders the world
-//! from, and it is the only place a second (lightmap) UV set exists. The `MASCEV04`
-//! `transient/floors/*/basis/mesh` repositories that M2 rendered carry exactly one `TexCoord2` per
-//! `[Vis.Shape]` across the whole shipped corpus, so they cannot supply a lightmap UV.
+//! Седьмой шаг загрузки потребляет эту секцию через `sub_418890`; из неё оригинал рисует мир, и это единственное место, где есть второй (лайтмап) набор UV. Репозитории `MASCEV04` `transient/floors/*/basis/mesh` несут ровно по одному `TexCoord2` на `[Vis.Shape]` во всём поставочном корпусе, поэтому UV лайтмапа дать не могут.
 //!
-//! Layout and corpus evidence: `crates/kdgame/recon/LEVEL-FORMAT.md`; raw dumps
-//! `recon/raw/sub_418890.c`, `sub_40EF70.c`, `sub_418330.c`, `sub_4182C0.c`, `sub_419C30.c`,
-//! `sub_40C280.c`, `sub_40CBF0.c`.
+//! Раскладка и корпусные данные — `crates/kdgame/recon/LEVEL-FORMAT.md`; сырые дампы — `recon/raw/sub_418890.c`, `sub_40EF70.c`, `sub_418330.c`, `sub_4182C0.c`, `sub_419C30.c`, `sub_40C280.c`, `sub_40CBF0.c`.
 //!
-//! The one layout subtlety worth restating: `sub_419C30` resizes a vector of **24-byte** face
-//! elements, but `sub_4182C0` reads only **5 dwords (20 bytes)** per face off the stream and sets
-//! the sixth in-memory dword to `-1`. The on-disk stride is therefore 20, not 24.
+//! Единственная тонкость раскладки: `sub_419C30` изменяет размер вектора **24-байтовых** элементов грани, но `sub_4182C0` читает из потока лишь **5 dword (20 байт)** на грань, а шестой dword в памяти ставит в `-1`. Шаг на диске поэтому 20, а не 24.
 
 use super::document::{LevelError, LevelErrorKind};
 
-/// Bytes per on-disk face record (5 dwords; the sixth in-memory dword is a runtime `-1`).
+/// Байт на дисковую запись грани (5 dword; шестой dword в памяти — рантаймовое `-1`).
 const FACE_BYTES: usize = 20;
-/// Bytes per vertex record, read field-by-field by `sub_40EF70` as `12 + 12 + 4 + 8 + 8`.
+/// Байт на запись вершины, `sub_40EF70` читает её по полям как `12 + 12 + 4 + 8 + 8`.
 const VERTEX_BYTES: usize = 44;
-/// Names in the shipped corpus top out at 82 per map; 64 Ki leaves room for mods without letting a
-/// hostile count drive an unbounded reservation before the payload-bounds check.
+/// Имён в поставочном корпусе не больше 82 на карту; 64 Ki оставляют запас для модов, не давая враждебному счётчику вызвать неограниченное резервирование до проверки границ нагрузки.
 const MAX_NAMES: usize = 64 * 1024;
-/// Corpus maximum material name is short; matches the outer archive's own name budget.
+/// Наибольшее имя материала в корпусе коротко; совпадает с собственным бюджетом имён внешнего архива.
 const MAX_NAME_BYTES: usize = 4 * 1024;
 
-/// One vertex of the level render geometry (44 bytes on disk).
+/// Одна вершина геометрии рендера уровня (44 байта на диске).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BasisVertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
-    /// Packed color / scalar at `+24`; carried verbatim, not interpreted in M2.1.
+    /// Упакованный цвет / скаляр по `+24`; переносится как есть, не интерпретируется.
     pub color: u32,
-    /// `UV0` — the base texture UV. Tiles far outside `[0,1]` in the shipped corpus.
+    /// `UV0` — UV базовой текстуры. В поставочном корпусе тайлится далеко за `[0,1]`.
     pub uv: [f32; 2],
-    /// `UV1` — the lightmap UV. Bounded to the atlas in the shipped corpus.
+    /// `UV1` — UV лайтмапа. В поставочном корпусе ограничен атласом.
     pub lightmap_uv: [f32; 2],
 }
 
-/// One triangle (20 bytes on disk).
+/// Один треугольник (20 байт на диске).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BasisFace {
     pub indices: [u32; 3],
-    /// The face's floor index (M2.4 recon, `crates/kdgame/recon/ROOFS-AND-FLOORS.md`). Real range
-    /// is `{1, 2}` across the whole shipped corpus (never `0`): every map's `root/general/floors`
-    /// container has exactly two named children, `floor1`/`floor2`, and this field is how
-    /// `general/basis` faces are tagged to one of them -- `2` sits a storey above `1` on every
-    /// map. The original's `sub_41DB40` (called at `ld_loadlevelend`) reads it directly:
-    /// `if (face[+12] > 1) flags |= 4`, marking the upper-floor subset the "roof" HUD toggle hides.
+    /// Индекс этажа грани (`crates/kdgame/recon/ROOFS-AND-FLOORS.md`). Реальный диапазон во всём поставочном корпусе — `{1, 2}` (никогда не `0`): контейнер `root/general/floors` каждой карты имеет ровно двух именованных детей, `floor1`/`floor2`, и это поле метит грани `general/basis` одним из них — `2` лежит этажом выше `1` на каждой карте. Собственный `sub_41DB40` оригинала (зовётся на `ld_loadlevelend`) читает его напрямую: `if (face[+12] > 1) flags |= 4`, помечая подмножество верхних этажей, которое прячет кнопка «крыша» в HUD.
     pub flags: u32,
-    /// Index into [`BasisGeometry::names`]. `max` equals `names.len() - 1` on every shipped map.
+    /// Индекс в [`BasisGeometry::names`]. `max` равен `names.len() - 1` на каждой поставочной карте.
     pub material: u32,
 }
 
-/// The decoded `general/basis` section.
+/// Декодированная секция `general/basis`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BasisGeometry {
-    /// `{major, minor}` when the payload opens with the explicit `-1` version marker, else `(0, 0)`.
-    /// Every shipped map is `(0, 0)`.
+    /// `{major, minor}`, когда нагрузка открывается явным маркером версии `-1`, иначе `(0, 0)`. Каждая поставочная карта — `(0, 0)`.
     pub version: (u32, u32),
-    /// Material/shader names; faces index into this table.
+    /// Имена материалов/шейдеров; грани индексируют эту таблицу.
     pub names: Vec<String>,
     pub faces: Vec<BasisFace>,
     pub vertices: Vec<BasisVertex>,
-    /// AABB derived the way `sub_418890` does when `major <= 1`: expand over every face's three
-    /// vertices (`sub_40CBF0`). Both corners are zero when there are no faces.
+    /// AABB, выведенный так, как делает `sub_418890` при `major <= 1`: расширение по трём вершинам каждой грани (`sub_40CBF0`). Оба угла нулевые, когда граней нет.
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
-    /// Size of the trailing `load_helper` octree, which nothing rendered needs. Recorded, not parsed.
+    /// Размер хвостового октодерева `load_helper`, которое ничему рисуемому не нужно. Записывается, не разбирается.
     pub trailer_bytes: usize,
-    /// Vertices whose base UV had a non-finite component and was zeroed. Zero on every shipped map.
+    /// Вершины, чьё базовое UV имело нечисловую компоненту и было обнулено. Ноль на каждой поставочной карте.
     pub sanitized_uvs: usize,
-    /// Vertices whose lightmap UV had a non-finite component and was zeroed.  **Non-zero on 26 of
-    /// the 32 shipped maps** (3 to 354 components per map, out of tens of thousands), so this is
-    /// normal shipped data, not corruption: those vertices simply carry no lightmap assignment.
-    /// The original never validates these fields, so refusing the level would make the port
-    /// strictly weaker than the engine; zeroing keeps NaN out of the vertex buffer instead.
+    /// Вершины, чьё UV лайтмапа имело нечисловую компоненту и было обнулено. **Ненулевое на 26 из 32 поставочных карт** (от 3 до 354 компонент на карту из десятков тысяч), так что это обычные поставочные данные, а не порча: такие вершины просто не несут назначения лайтмапа. Оригинал эти поля никогда не проверяет, поэтому отказ загружать уровень сделал бы порт строго слабее движка; обнуление держит NaN вне вершинного буфера.
     pub sanitized_lightmap_uvs: usize,
 }
 
 impl BasisGeometry {
-    /// The material/shader name a face binds to.
+    /// Имя материала/шейдера, к которому привязана грань.
     #[must_use]
     pub fn material_name(&self, face: &BasisFace) -> Option<&str> {
         self.names.get(face.material as usize).map(String::as_str)
     }
 }
 
-/// Payload-local cursor that reports offsets in outer-document coordinates.
+/// Курсор по нагрузке, сообщающий смещения в координатах внешнего документа.
 struct Reader<'a> {
     payload: &'a [u8],
     pos: usize,
@@ -151,8 +132,7 @@ impl<'a> Reader<'a> {
         self.pos = start + nul + 1;
         Ok(String::from_utf8_lossy(&self.payload[start..start + nul]).into_owned())
     }
-    /// Reject a declared element count that cannot fit in the payload BEFORE reserving for it, so a
-    /// hostile count is a `Truncated` error rather than a multi-gigabyte allocation.
+    /// Отвергает заявленное число элементов, не помещающееся в нагрузку, ДО резервирования под него, так что враждебный счётчик даёт ошибку `Truncated`, а не многогигабайтную аллокацию.
     fn checked_count(&self, count: u32, stride: usize) -> Result<usize, LevelError> {
         let count = count as usize;
         let needed = count.checked_mul(stride).ok_or_else(|| {
@@ -190,12 +170,10 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Decode a `root/general/basis/dat` payload.
+/// Декодирует нагрузку `root/general/basis/dat`.
 ///
 /// # Errors
-/// Returns a structured [`LevelError`] — never panics — for a truncated payload, a count that
-/// overruns it, a face index outside the vertex table (which `sub_418890` throws `out_of_range`
-/// on), a face material outside the name table, or a non-finite vertex position.
+/// Структурированная [`LevelError`] — паники никогда — на усечённую нагрузку, счётчик, выходящий за неё, индекс грани вне таблицы вершин (на что `sub_418890` бросает `out_of_range`), материал грани вне таблицы имён или нечисловую позицию вершины.
 pub fn parse(
     level: &str,
     section: &str,
@@ -210,8 +188,7 @@ pub fn parse(
         payload_start,
     };
 
-    // Field 1: `i32 v`. `-1` introduces an explicit {major, minor}; otherwise `v` IS the name count
-    // and the version is implicitly 0.0 (every shipped map takes this branch).
+    // Поле 1: `i32 v`. `-1` вводит явный {major, minor}; иначе `v` И ЕСТЬ число имён, а версия неявно 0.0 (каждая поставочная карта идёт этой веткой).
     let first = reader.u32()? as i32;
     let (version, name_count) = if first == -1 {
         let major = reader.u32()?;
@@ -221,15 +198,14 @@ pub fn parse(
         ((0, 0), first as u32)
     };
 
-    // Field 2: the material/shader name table. `sub_40C280` resizes to `name_count`, then
-    // `sub_418330` reads one NUL-terminated string per slot.
+    // Поле 2: таблица имён материалов/шейдеров. `sub_40C280` изменяет размер до `name_count`, затем `sub_418330` читает по одной NUL-терминированной строке на слот.
     if name_count as usize > MAX_NAMES {
         return Err(reader.error(LevelErrorKind::ResourceLimit {
             resource: "basis material names",
             limit: MAX_NAMES,
         }));
     }
-    // Each name costs at least its NUL, so the count cannot exceed the bytes left.
+    // Каждое имя стоит минимум своего NUL, так что счётчик не может превышать оставшиеся байты.
     let name_count = reader.checked_count(name_count, 1)?;
     let mut names: Vec<String> = Vec::new();
     reader.reserve(&mut names, name_count, "basis material names")?;
@@ -237,7 +213,7 @@ pub fn parse(
         names.push(reader.cstr()?);
     }
 
-    // Fields 3-4: the face table, 20 bytes on disk per record.
+    // Поля 3-4: таблица граней, 20 байт на запись на диске.
     let declared_faces = reader.u32()?;
     let face_count = reader.checked_count(declared_faces, FACE_BYTES)?;
     let mut faces: Vec<BasisFace> = Vec::new();
@@ -253,7 +229,7 @@ pub fn parse(
         });
     }
 
-    // Fields 5-6: the vertex table, 44 bytes per record (`sub_40EF70`).
+    // Поля 5-6: таблица вершин, 44 байта на запись (`sub_40EF70`).
     let declared_vertices = reader.u32()?;
     let vertex_count = reader.checked_count(declared_vertices, VERTEX_BYTES)?;
     let mut vertices: Vec<BasisVertex> = Vec::new();
@@ -266,10 +242,7 @@ pub fn parse(
         let color = reader.u32()?;
         let mut uv: [f32; 2] = reader.f32s()?;
         let mut lightmap_uv: [f32; 2] = reader.f32s()?;
-        // A non-finite POSITION would poison the derived AABB and the vertex buffer, and no shipped
-        // map has one, so it stays a hard error.  Non-finite UVs are a different matter: they occur
-        // in real shipped lightmap UVs (see `sanitized_lightmap_uvs`), so they are zeroed rather
-        // than rejected.
+        // Нечисловая ПОЗИЦИЯ отравила бы выведенный AABB и вершинный буфер, а ни на одной поставочной карте её нет, поэтому остаётся жёсткой ошибкой. Нечисловые UV — другое дело: они встречаются в настоящих поставочных UV лайтмапа (см. `sanitized_lightmap_uvs`), поэтому обнуляются, а не отвергаются.
         if !position.iter().all(|value| value.is_finite()) {
             return Err(reader.error(LevelErrorKind::NonFiniteBasisVertex));
         }
@@ -290,12 +263,10 @@ pub fn parse(
         });
     }
 
-    // Field 7: the `load_helper` octree. Recorded, not parsed — nothing rendered needs it.
+    // Поле 7: октодерево `load_helper`. Записывается, не разбирается — рисуемому оно не нужно.
     let trailer_bytes = reader.remaining();
 
-    // Validate the cross-references the original relies on. `sub_418890` throws `out_of_range` on
-    // a face index past the vertex table; the material index is not checked there, but the port
-    // indexes `names` with it, and the corpus shows it is always in range.
+    // Проверка перекрёстных ссылок, на которые опирается оригинал. `sub_418890` бросает `out_of_range` на индекс грани за таблицей вершин; индекс материала там не проверяется, но порт индексирует им `names`, и корпус показывает, что он всегда в диапазоне.
     for face in &faces {
         for index in face.indices {
             if index as usize >= vertices.len() {
@@ -313,8 +284,7 @@ pub fn parse(
         }
     }
 
-    // Bounds exactly as `sub_418890` derives them for `major <= 1`: expand over each face's three
-    // vertices. Vertices no face references do not contribute.
+    // Границы ровно так, как их выводит `sub_418890` при `major <= 1`: расширение по трём вершинам каждой грани. Вершины, на которые не ссылается ни одна грань, вклада не дают.
     let mut bounds_min = [0.0f32; 3];
     let mut bounds_max = [0.0f32; 3];
     let mut seen = false;

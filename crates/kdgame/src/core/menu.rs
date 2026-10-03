@@ -1,26 +1,16 @@
-//! The boot menu's view of an interface table.
+//! Взгляд меню запуска на интерфейсную таблицу.
 //!
-//! The parsing, the geometry and the nine widget classes now live in
-//! [`crate::logic::interface`], which is the engine's own `WidgetFactory` (`sub_48B4D0`). This
-//! module is the thin projection the Milestone-1 menu shell consumes: rectangles instead of
-//! polygons, and a small enum that folds the engine's classes into the four things
-//! `shell::scenes::MenuScene` can currently put on screen.
+//! Разбор, геометрия и девять классов виджетов живут в [`crate::logic::interface`] — собственной `WidgetFactory` движка (`sub_48B4D0`). Этот модуль — тонкая проекция, которую потребляет оболочка меню: прямоугольники вместо многоугольников и малое перечисление, сворачивающее классы движка в четыре вещи, которые `shell::scenes::MenuScene` сейчас умеет выводить на экран.
 //!
-//! Two of the variants below have no counterpart in the original and are marked as such:
-//! [`WidgetKind::Video`] and [`WidgetKind::Link`]. KDR's own `MainMenu.txt` hangs `.bik` clips off
-//! the plain `image` column of `widget` rows, and the port plays them; the 1.64 engine has no video
-//! widget at all.
+//! У двух вариантов ниже нет аналога в оригинале, и они помечены так: [`WidgetKind::Video`] и [`WidgetKind::Link`]. Собственный `MainMenu.txt` КДР вешает клипы `.bik` на обычную колонку `image` строк `widget`, и порт их играет; у движка 1.64 видеовиджета нет вовсе.
 //!
-//! Every screen keeps its full engine model in [`Screen::model`] — the polygons, the anchors, the
-//! text styles and the tips are there, whether or not this projection can draw them yet.
+//! Каждый экран хранит полную модель движка в [`Screen::model`]: многоугольники, якоря, стили текста и подсказки там есть, умеет ли проекция их уже рисовать или нет.
 
 use crate::logic::interface::{self, Body, ButtonState, InterfaceError};
 
-/// The bounding box of a widget's region, in the coordinates the table was authored in.
+/// Ограничивающий прямоугольник области виджета, в координатах, в которых писалась таблица.
 ///
-/// The engine stores a POINT LIST, not a rectangle ([`interface::Region`]); this is its box, which
-/// is all the menu shell blits with. Fourteen shipped regions really are polygons — reach for
-/// [`Screen::model`] before assuming a rectangle is the whole truth.
+/// Движок хранит СПИСОК ТОЧЕК, а не прямоугольник ([`interface::Region`]); это его габарит, всё, чем блитит оболочка меню. Четырнадцать поставочных областей действительно многоугольники — прежде чем считать прямоугольник всей правдой, смотри [`Screen::model`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Region {
     pub x0: i32,
@@ -31,8 +21,7 @@ pub struct Region {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WidgetKind {
-    /// Column order — normal, selected, pushed — which is NOT the engine's slot order. See
-    /// [`ButtonState`].
+    /// Порядок колонок — normal, selected, pushed — НЕ совпадает с порядком слотов движка. См. [`ButtonState`].
     Button {
         images: [String; 3],
         sounds: [String; 3],
@@ -40,7 +29,7 @@ pub enum WidgetKind {
     Image {
         image: String,
     },
-    /// Port-only: a `widget` row whose `image` is a film. The original has no video widget.
+    /// Только порт: строка `widget`, чей `image` — фильм. У оригинала видеовиджета нет.
     Video {
         clip: String,
         looping: bool,
@@ -54,16 +43,12 @@ pub enum WidgetKind {
         track: String,
         step: Option<f32>,
     },
-    /// Port-only: a decorative `widget` row that carries an anchor. The anchor is a LAYOUT rule in
-    /// the original (`Dialog::AddChild`'s second argument), never a navigation target; this variant
-    /// exists because the Milestone-1 shell used it as one, and it is kept only so the shell keeps
-    /// compiling.
+    /// Только порт: декоративная строка `widget` с якорем. У оригинала якорь — правило РАСКЛАДКИ (второй аргумент `Dialog::AddChild`), а не цель навигации; вариант существует, потому что оболочка так его использовала, и сохранён только затем, чтобы оболочка продолжала компилироваться.
     Link {
         image: String,
         target: String,
     },
-    /// Everything this projection has no drawing for yet — text, textbox, edit, multiedit, and an
-    /// image-less container.
+    /// Всё, для чего у этой проекции пока нет рисования: текст, текстбокс, поле правки, мультиполе и контейнер без картинки.
     Unknown,
 }
 
@@ -71,26 +56,23 @@ pub enum WidgetKind {
 pub struct Widget {
     pub name: String,
     pub kind: WidgetKind,
-    /// Absolute, i.e. as authored: the engine subtracts the screen's own corner from every child
-    /// and adds it back when it computes absolute positions, and this projection short-circuits
-    /// that round trip.
+    /// Абсолютная, то есть как написана: движок вычитает собственный угол экрана у каждого ребёнка и прибавляет обратно при расчёте абсолютных позиций, а проекция этот круг туда и обратно замыкает накоротко.
     pub region: Region,
-    /// The raw `tip` KEY. Resolving it needs `str_res.txt`, which the menu shell does not load.
+    /// Сырой КЛЮЧ `tip`. Его разрешение требует `str_res.txt`, которого оболочка меню не грузит.
     pub tip: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Screen {
-    /// Record 1's own region. Every screen has a different one — there is no single interface
-    /// resolution, see [`interface::Screen::sheet`].
+    /// Собственная область записи 1. У каждого экрана она своя — единого разрешения интерфейса нет, см. [`interface::Screen::sheet`].
     pub region: Region,
     pub background: Option<String>,
     pub widgets: Vec<Widget>,
-    /// The engine model this was projected from.
+    /// Модель движка, из которой это спроецировано.
     pub model: interface::Screen,
 }
 
-/// Kept as the shell's error type; it wraps whatever [`interface::Screen::parse`] refused.
+/// Сохранён как тип ошибки оболочки; оборачивает всё, от чего отказался [`interface::Screen::parse`].
 #[derive(Debug, PartialEq)]
 pub struct ParseError(pub String);
 
@@ -114,31 +96,27 @@ fn is_video(path: &str) -> bool {
 }
 
 impl Screen {
-    /// Parse an interface table straight off disk. The files are CP1251, so bytes are the honest
-    /// input — `read_to_string` fails outright on every screen that carries Cyrillic.
+    /// Разбирает интерфейсную таблицу прямо с диска. Файлы в CP1251, поэтому честный вход — байты: `read_to_string` падает целиком на каждом экране с кириллицей.
     ///
     /// # Errors
-    /// Whatever [`interface::Screen::parse`] refuses: a table that is not a screen, an unknown
-    /// `type`, a repeated widget name.
+    /// Всё, от чего отказывается [`interface::Screen::parse`]: таблица, не являющаяся экраном, неизвестный `type`, повторное имя виджета.
     pub fn parse_bytes(file: &str, bytes: &[u8]) -> Result<Screen, ParseError> {
         let table = interface::Table::parse(file, bytes)?;
         let model = interface::Screen::from_table(&table)?;
         Ok(Screen::project(model, Some(&table)))
     }
 
-    /// The same for text that is already decoded. Retained for callers holding a `&str`.
+    /// То же для уже декодированного текста. Оставлено для вызывающих с `&str`.
     ///
     /// # Errors
-    /// See [`Self::parse_bytes`].
+    /// См. [`Self::parse_bytes`].
     pub fn parse(text: &str) -> Result<Screen, ParseError> {
         Screen::parse_bytes("menu.txt", text.as_bytes())
     }
 
-    /// Fold the engine model into what the Milestone-1 shell draws.
+    /// Сворачивает модель движка в то, что рисует оболочка.
     ///
-    /// `table` is only used for one port-side rescue, described at [`button_art_of`]: the shipped
-    /// `OptionsMenu.txt` and `VideoMenu.txt` spell their five navigation buttons as `widget` rows
-    /// that carry the button columns anyway.
+    /// `table` нужна лишь для одного спасения на стороне порта, описанного у [`button_art_of`]: поставочные `OptionsMenu.txt` и `VideoMenu.txt` пишут свои пять кнопок навигации как строки `widget`, которые всё равно несут колонки кнопок.
     #[must_use]
     pub fn project(model: interface::Screen, table: Option<&interface::Table>) -> Screen {
         let (origin_x, origin_y) = model.origin();
@@ -179,13 +157,9 @@ impl Screen {
     }
 }
 
-/// The button columns of a row the engine built as a plain `widget`.
+/// Колонки кнопки строки, которую движок построил как обычный `widget`.
 ///
-/// **Port-only rescue, and a deliberate divergence.** `sub_48C1E0` never looks at the button
-/// columns and creates the widget disabled, so in the original these ten rows
-/// (`OptionsMenu.txt` and `VideoMenu.txt`, five each) are dead decoration with no `image` of their
-/// own — the menu would have nothing to draw and nothing to click. The port treats them as buttons
-/// so those two screens work. Returns `(images, sounds)` in COLUMN order.
+/// Спасение только порта и осознанное расхождение: `sub_48C1E0` колонки кнопок не смотрит и создаёт виджет отключённым, так что у оригинала эти десять строк (`OptionsMenu.txt` и `VideoMenu.txt`, по пять) — мёртвая декорация без собственного `image`, и меню нечего было бы рисовать и нечего кликать. Порт считает их кнопками, чтобы эти два экрана работали. Возвращает `(images, sounds)` в порядке КОЛОНОК.
 fn button_art_of(table: &interface::Table, name: &str) -> Option<([String; 3], [String; 3])> {
     let row = (1..table.len()).find(|row| table.cell(*row, "name") == name)?;
     let normal = table.cell(row, "button_image_normal");
@@ -213,7 +187,7 @@ fn kind_of(
 ) -> WidgetKind {
     match &widget.body {
         interface::Body::Button(button) => WidgetKind::Button {
-            // Back into column order: the engine keeps normal/pushed/selected.
+            // Обратно в порядок колонок: движок хранит normal/pushed/selected.
             images: [
                 button.image(ButtonState::Normal).to_owned(),
                 button.image(ButtonState::Selected).to_owned(),
@@ -267,7 +241,7 @@ fn kind_of(
 mod tests {
     use super::*;
 
-    // A minimal MainMenu-shaped table: header row + screen row + one button + one video widget.
+    // Минимальная таблица вида MainMenu: строка заголовка + строка экрана + одна кнопка + один видеовиджет.
     const TSV: &str = concat!(
         "name\ttype\tregion\timage\ttip\tbutton_image_normal\tbutton_image_selected\t",
         "button_image_pushed\tbutton_sound_normal\tbutton_sound_selected\tbutton_sound_pushed\r\n",
@@ -336,7 +310,7 @@ mod tests {
 
     #[test]
     fn missing_columns_tolerated() {
-        // A header with only name/type/region still parses; record 1 is the screen either way.
+        // Заголовок только из name/type/region всё равно разбирается; запись 1 — экран в любом случае.
         let table = "name\ttype\tregion\r\n\t\t0,0,10,10\r\nx\tbutton\t1,2,3,4\r\n";
         let screen = Screen::parse(table).unwrap();
         assert_eq!(
@@ -358,7 +332,7 @@ mod tests {
             screen.model.widget("game").expect("game").kind,
             interface::WidgetKind::Button
         );
-        // The engine's own slot order, pushed before selected -- the projection above flips it.
+        // Собственный порядок слотов движка, pushed перед selected — проекция выше его меняет.
         let Body::Button(button) = &screen.model.widget("game").expect("game").body else {
             panic!("expected a button");
         };
@@ -370,7 +344,7 @@ mod tests {
 
     #[test]
     fn a_screen_whose_corner_is_not_the_origin_projects_back_to_authored_coordinates() {
-        // OptionsScreen and its four pages are authored at 55,78..417,366.
+        // OptionsScreen и его четыре страницы написаны в 55,78..417,366.
         let table = "name\ttype\tregion\r\n\t\t55,78,417,366\r\nx\tbutton\t60,90,100,110\r\n";
         let screen = Screen::parse(table).unwrap();
         assert_eq!(
@@ -382,7 +356,7 @@ mod tests {
                 y1: 110
             }
         );
-        // ...while the engine model holds the shifted region the original computes.
+        // ...а модель движка держит сдвинутую область, которую считает оригинал.
         assert_eq!(
             screen.model.widget("x").expect("x").region.bounds(),
             (5, 12, 45, 32)
@@ -391,7 +365,7 @@ mod tests {
 
     #[test]
     fn a_widget_row_carrying_button_art_is_rescued_into_a_button() {
-        // OptionsMenu.txt and VideoMenu.txt spell all ten of their navigation buttons this way.
+        // OptionsMenu.txt и VideoMenu.txt пишут так все десять кнопок навигации.
         let table = concat!(
             "name\ttype\tregion\timage\tbutton_image_normal\tbutton_image_selected\t",
             "button_image_pushed\r\n",
@@ -405,7 +379,7 @@ mod tests {
             }
             other => panic!("expected the rescued button, got {other:?}"),
         }
-        // The engine model still says what the engine says: a disabled container.
+        // Модель движка всё ещё говорит то, что говорит движок: отключённый контейнер.
         let model = screen.model.widget("exit").expect("exit");
         assert_eq!(model.kind, interface::WidgetKind::Widget);
         assert!(!model.enabled);
