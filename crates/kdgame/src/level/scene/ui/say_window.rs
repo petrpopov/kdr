@@ -6,40 +6,25 @@ impl GameScene {
     /// Строка, которую показывает открытое окно реплики, — `«Имя: текст»` целиком; `None`, когда окна нет. Наблюдаемый выход всей цепочки `say` для тестов и снимков.
     #[must_use]
     pub fn say_line(&self) -> Option<&str> {
-        self.say
-            .window
-            .as_ref()
-            .filter(|window| window.open)
-            .map(|window| window.record.line.as_str())
+        self.say.line()
     }
 
     /// Что стоит в текстбоксе ПРЯМО СЕЙЧАС — набранная часть строки плюс курсор `_`. Наблюдаемый выход [`crate::logic::say::SayWindow::advance_typing`], где и стоит разбор стратегии `console`.
     #[must_use]
     pub fn say_visible_line(&self) -> Option<String> {
-        self.say
-            .window
-            .as_ref()
-            .filter(|window| window.open)
-            .map(crate::logic::say::SayWindow::visible_line)
+        self.say.visible_line()
     }
 
     /// Набралась ли реплика целиком.
     #[must_use]
     pub fn say_fully_typed(&self) -> bool {
-        self.say
-            .window
-            .as_ref()
-            .is_some_and(crate::logic::say::SayWindow::fully_typed)
+        self.say.fully_typed()
     }
 
     /// Путь к портрету открытого окна — `<sys_name>_talk.tga`.
     #[must_use]
     pub fn say_portrait(&self) -> Option<String> {
-        self.say
-            .window
-            .as_ref()
-            .filter(|window| window.open)
-            .map(|window| window.record.portrait_path())
+        self.say.portrait()
     }
 
     /// ≙ `sub_550FB0` (`0x550FB0`) — единственная «покажи реплику» в образе, до блокирующего вызова
@@ -136,36 +121,15 @@ impl GameScene {
             .max(0);
         let episode = usize::try_from(episode).unwrap_or(0);
         // Кубик ОБЩИЙ — `rand()` библиотеки, а не собственный поток порта. [ДИЗ] `sub_5CF490` (`0x5CF490`), хвост выбора фразы: `v9 = (конец - начало) / 12; v10 = rand() % v9`. Никакого `Lehmer` тут нет, это тот же `rand()`, из которого тянут числа звук и экран загрузки. Жребий тратится ДАЖЕ при одном варианте: `rand()` зовётся ДО деления (прежний порт на одном варианте бросок пропускал и сдвигал всё, что читало числа следом).
-        let size = self.say.random_phrases.bucket(sys_name, episode).len();
-        if size == 0 {
-            eprintln!(
-                "kdr level {}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
-                 её корзина для эпизода {episode} пуста",
-                self.level.name
-            );
-            return;
-        }
-        let roll = crate::logic::rng::crt_rand_below(u32::try_from(size).unwrap_or(u32::MAX));
-        let Some(key) = self
-            .say
-            .random_phrases
-            .pick(sys_name, episode, roll)
-            .map(str::to_owned)
-        else {
+        let Some(key) = self.say.pick_chatter(sys_name, episode, &self.level.name) else {
             return;
         };
-        eprintln!(
-            "kdr level {}: болтовня {sys_name} -> {key} (эпизод {episode}, sub_5D0D00)",
-            self.level.name
-        );
         self.show_say_window(sys_name, &key, crate::logic::say::SayOwner::Chatter);
     }
 
     /// Прибрать за окном, у которого нет акта-хозяина. Болтовню оригинал показывает синхронно, и громкость возвращает хвост той же `sub_550FB0`; у порта окно живёт до нажатия, а нажатие приходит кадрами позже, поэтому уборку делает кадр. Окно, открытое `PoL::SayAct`, сюда не попадает: за ним приходит сам акт, и делать это дважды нельзя (второй раз вернул бы громкость поверх уже вернувшейся и снял бы чужой экран).
     pub(in crate::level::scene) fn settle_unowned_line(&mut self) {
-        let unowned = self.say.window.as_ref().is_some_and(|window| {
-            !window.open && window.owner == crate::logic::say::SayOwner::Chatter
-        });
+        let unowned = self.say.has_unowned_line();
         if unowned {
             self.finish_say_window();
         }
@@ -173,18 +137,7 @@ impl GameScene {
 
     /// ≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back` (`sub_45E870`) и четыре клавиши (`sub_45F6F0`), и НИЧТО другое: ни таймер, ни конец звука. Уборку (громкость, экран) делает [`Self::finish_say_window`] в следующем кадре скриптовой очереди — у оригинала она стоит ПОСЛЕ возврата из вложенного цикла, то есть внутри того же `SayAct::update`. `true`, когда закрывать было что.
     pub(in crate::level::scene) fn close_say_window(&mut self) -> bool {
-        let Some(window) = self.say.window.as_mut() else {
-            return false;
-        };
-        if !window.open {
-            return false;
-        }
-        window.open = false;
-        eprintln!(
-            "kdr level {}: окно реплики закрыто игроком",
-            self.level.name
-        );
-        true
+        self.say.close(&self.level.name)
     }
 
     /// Скан-код этой клавиши, если она из тех, которыми оригинал закрывает реплику. Перевод `winit` → DIK стоит здесь, а не в [`crate::logic::say`]: тот модуль знает четыре НОМЕРА оригинала (`sub_45F6F0`), и знать про оконную библиотеку ему незачем.
@@ -206,10 +159,8 @@ impl GameScene {
         self.audio.sound.stop_speech();
         crate::logic::say::set_master_volume(1.0);
         // Отметки «этот произнёс реплику» (`sub_5CECF0` → множество `QuestServer+152`) здесь НЕТ, и это не пропуск. Множество гасит болтовню `random_phrases.txt` для того, кто уже сказал сюжетную фразу ВНУТРИ одного события разговора; но у оригинала реплики попадают в ОЧЕРЕДЬ актов и играются кадрами позже, а проверка стоит внутри `sub_5D04B0`, то есть до того, как хоть одна из них показалась. Работает там третье условие — «очередь актов не пуста» (`sub_5C2060`), оно у порта реализовано ([`crate::logic::pol::runtime`]). Зеркало множества, в которое никто не успевает заглянуть, было бы мёртвым кодом.
-        self.say.window = None;
         // Экран возвращается туда, где был. У оригинала это битовая маска состояний братьев; у порта братьев нет, есть один текущий экран.
-        let before = self.say.screen_before;
-        self.say.screen_before = crate::logic::screens::GameScreenState::None;
+        let before = self.say.take_finished();
         if self.ui.screens.current() == crate::logic::screens::GameScreenState::Dialog {
             self.open_screen(before);
         }

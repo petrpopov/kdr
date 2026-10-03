@@ -14,3 +14,92 @@ pub(in crate::level::scene) struct SayState {
     /// Экран, открытый ДО реплики. `[ПСК]` `sub_45D720` запоминает состояние каждого брата-виджета битовой маской и восстанавливает на выходе; у порта «брат» один — текущий экран ([`crate::logic::screens::Screens`]).
     pub(in crate::level::scene) screen_before: crate::logic::screens::GameScreenState,
 }
+
+impl SayState {
+    /// Строка открытого окна — `«Имя: текст»` целиком; `None`, когда окна нет.
+    pub(in crate::level::scene) fn line(&self) -> Option<&str> {
+        self.window
+            .as_ref()
+            .filter(|window| window.open)
+            .map(|window| window.record.line.as_str())
+    }
+
+    /// Набранная часть строки плюс курсор `_` ([`crate::logic::say::SayWindow::visible_line`]).
+    pub(in crate::level::scene) fn visible_line(&self) -> Option<String> {
+        self.window
+            .as_ref()
+            .filter(|window| window.open)
+            .map(crate::logic::say::SayWindow::visible_line)
+    }
+
+    /// Набралась ли реплика целиком.
+    pub(in crate::level::scene) fn fully_typed(&self) -> bool {
+        self.window
+            .as_ref()
+            .is_some_and(crate::logic::say::SayWindow::fully_typed)
+    }
+
+    /// Путь к портрету открытого окна — `<sys_name>_talk.tga`.
+    pub(in crate::level::scene) fn portrait(&self) -> Option<String> {
+        self.window
+            .as_ref()
+            .filter(|window| window.open)
+            .map(|window| window.record.portrait_path())
+    }
+
+    /// Закрыто ли окно болтовни, за которым нет акта-хозяина (его убирает кадр, см. `GameScene::settle_unowned_line`).
+    pub(in crate::level::scene) fn has_unowned_line(&self) -> bool {
+        self.window.as_ref().is_some_and(|window| {
+            !window.open && window.owner == crate::logic::say::SayOwner::Chatter
+        })
+    }
+
+    /// Взведение жетона `DialogScreen+92` (`GameScene::close_say_window`): окно перестаёт быть открытым. `true`, когда закрывать было что.
+    pub(in crate::level::scene) fn close(&mut self, level_name: &str) -> bool {
+        let Some(window) = self.window.as_mut() else {
+            return false;
+        };
+        if !window.open {
+            return false;
+        }
+        window.open = false;
+        eprintln!("kdr level {level_name}: окно реплики закрыто игроком");
+        true
+    }
+
+    /// Снять окно и забрать экран, бывший ДО реплики (поле сбрасывается в `None`) — состояние, которое меняет хвост закрытия окна.
+    pub(in crate::level::scene) fn take_finished(
+        &mut self,
+    ) -> crate::logic::screens::GameScreenState {
+        self.window = None;
+        let before = self.screen_before;
+        self.screen_before = crate::logic::screens::GameScreenState::None;
+        before
+    }
+
+    /// Выбор фразы болтовни ([`GameScene::play_random_phrase`]): `rand()` общий, жребий тратится ДАЖЕ при одном варианте. `None` — нечего сказать (причина уже в stderr).
+    pub(in crate::level::scene) fn pick_chatter(
+        &self,
+        sys_name: &str,
+        episode: usize,
+        level_name: &str,
+    ) -> Option<String> {
+        let size = self.random_phrases.bucket(sys_name, episode).len();
+        if size == 0 {
+            eprintln!(
+                "kdr level {level_name}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
+                 её корзина для эпизода {episode} пуста"
+            );
+            return None;
+        }
+        let roll = crate::logic::rng::crt_rand_below(u32::try_from(size).unwrap_or(u32::MAX));
+        let key = self
+            .random_phrases
+            .pick(sys_name, episode, roll)
+            .map(str::to_owned)?;
+        eprintln!(
+            "kdr level {level_name}: болтовня {sys_name} -> {key} (эпизод {episode}, sub_5D0D00)"
+        );
+        Some(key)
+    }
+}

@@ -21,3 +21,92 @@ pub(in crate::level::scene) struct MessageLog {
     /// Код `4` у прочих виджетов — приход курсора, однократный; повтор каждые [`MESSAGE_ARROW_REPEAT`] мс — [ДИЗ] допущение порта.
     pub(in crate::level::scene) arrow_hover: Option<(MessageArrow, f32)>,
 }
+
+impl MessageLog {
+    /// Состояние ленты при посте строки ([`GameScene::post_message`]): утопленная лента поднимается на полушаг, показ прижимается к концу, строка дописывается. Сам пост (stderr с именем уровня) остаётся у [`GameScene::post_message`].
+    pub(in crate::level::scene) fn push_line(&mut self, line: String) {
+        if self.extent == MessageExtent::Hidden {
+            self.extent = MessageExtent::Half;
+        }
+        self.scroll = 0;
+        self.lines.push(line);
+    }
+
+    /// Видимое окно ленты: последние `extent.lines()` строк, поднятые на [`MessageLog::scroll`] (≡ построчный скролл текстбокса, `sub_465BD0`). Утопленная лента ничего не показывает.
+    pub(in crate::level::scene) fn window(&self) -> &[String] {
+        let cap = self.extent.lines();
+        let end = self.lines.len() - self.scroll.min(self.lines.len());
+        let start = end.saturating_sub(cap);
+        &self.lines[start..end]
+    }
+
+    /// Полёт выдвижения ≙ `sub_467620`: `f23` летит к `f24` со скоростью `this+100 = 144.96 px/s` (шаг `dt · speed`, кламп до остатка). Рисунок берёт её как видимую высоту окна, окно строк — уже финальную ступень.
+    pub(in crate::level::scene) fn drawer_tick(&mut self, dt: f32) {
+        let target = self.extent.pixels() as f32;
+        let remainder = target - self.extent_anim;
+        let step = MESSAGE_DRAWER_SPEED * dt;
+        if remainder.abs() <= step {
+            self.extent_anim = target;
+        } else {
+            self.extent_anim += remainder.signum() * step;
+        }
+    }
+
+    /// Потолок прокрутки: сколько строк не влезает в окно текущей ступени.
+    fn scroll_ceiling(&self) -> usize {
+        self.lines.len().saturating_sub(self.extent.lines())
+    }
+
+    /// Строка вверх (`message_scroll_up`): не выше потолка.
+    pub(in crate::level::scene) fn scroll_up(&mut self) {
+        let ceiling = self.scroll_ceiling();
+        self.scroll = (self.scroll + 1).min(ceiling);
+    }
+
+    /// Строка вниз (`message_scroll_down`): не ниже свежих строк.
+    pub(in crate::level::scene) fn scroll_down(&mut self) {
+        self.scroll = self.scroll.saturating_sub(1);
+    }
+
+    /// Развернуть на полшага и подрезать прокрутку по новому потолку.
+    pub(in crate::level::scene) fn expand(&mut self) {
+        self.extent = self.extent.expand();
+        let ceiling = self.scroll_ceiling();
+        self.scroll = self.scroll.min(ceiling);
+    }
+
+    /// Свернуть на полшага и подрезать прокрутку по новому потолку.
+    pub(in crate::level::scene) fn collapse(&mut self) {
+        self.extent = self.extent.collapse();
+        let ceiling = self.scroll_ceiling();
+        self.scroll = self.scroll.min(ceiling);
+    }
+
+    /// Hover-повтор левых стрелок: `over` — стрелка под курсором (или `None`), `dt` — кадр. Возвращает стрелку и число шагов скролла, которые кадр обязан выполнить (приход на стрелку скроллит немедленно, дальше — каждые [`MESSAGE_ARROW_REPEAT`]).
+    pub(in crate::level::scene) fn arrow_hover_steps(
+        &mut self,
+        over: Option<MessageArrow>,
+        dt: f32,
+    ) -> Option<(MessageArrow, usize)> {
+        match over {
+            Some(arrow) => {
+                let entry = self.arrow_hover.get_or_insert((arrow, 0.0));
+                if entry.0 != arrow {
+                    // Приход курсора на стрелку (событие `4`) скроллит немедленно.
+                    *entry = (arrow, MESSAGE_ARROW_REPEAT);
+                }
+                entry.1 += dt;
+                let mut steps = 0;
+                while entry.1 >= MESSAGE_ARROW_REPEAT {
+                    entry.1 -= MESSAGE_ARROW_REPEAT;
+                    steps += 1;
+                }
+                Some((arrow, steps))
+            }
+            None => {
+                self.arrow_hover = None;
+                None
+            }
+        }
+    }
+}

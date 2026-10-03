@@ -11,11 +11,7 @@ impl GameScene {
         let line = line.into();
         eprintln!("kdr level {}: {line}", self.level.name);
         // ≙ `sub_56E350` + `sub_464590`: перед добавлением строки утопленная лента поднимается на полушаг (отсюда «уменьшенный размер по умолчанию»), а показ текстбокса тем же вызовом (`+220`, код `3`) ПРИЖИМАЕТСЯ к концу — новое сообщение возвращает читателя к свежим строкам, откуда бы он ни листал.
-        if self.messages.extent == MessageExtent::Hidden {
-            self.messages.extent = MessageExtent::Half;
-        }
-        self.messages.scroll = 0;
-        self.messages.lines.push(line);
+        self.messages.push_line(line);
     }
 
     /// Техническая диагностика — ТОЛЬКО в stderr, не в окно. Зеркало [`Self::post_message`] для строк, которых в окно `sub_56E350` оригинала никто не шлёт: сбои загрузки ресурсов и таблиц (`InventorySlots.txt`, `traders.txt`), отладочное состояние, заглушки порта. Лог их хранит (его читают тесты и записи прогонов), лента игрока — нет.
@@ -23,24 +19,14 @@ impl GameScene {
         eprintln!("kdr level {}: {}", self.level.name, line.into());
     }
 
-    /// Видимое окно ленты: последние `message_extent.lines()` строк, поднятые на [`MessageLog::scroll`] (≡ построчный скролл текстбокса, `sub_465BD0`). Утопленная лента ничего не показывает.
+    /// Видимое окно ленты: см. [`MessageLog::window`].
     pub(in crate::level::scene) fn message_window(&self) -> &[String] {
-        let cap = self.messages.extent.lines();
-        let end = self.messages.lines.len() - self.messages.scroll.min(self.messages.lines.len());
-        let start = end.saturating_sub(cap);
-        &self.messages.lines[start..end]
+        self.messages.window()
     }
 
-    /// Полёт выдвижения ≙ `sub_467620`: `f23` летит к `f24` со скоростью `this+100 = 144.96 px/s` (шаг `dt · speed`, кламп до остатка). Рисунок берёт её как видимую высоту окна, окно строк — уже финальную ступень.
+    /// Полёт выдвижения: см. [`MessageLog::drawer_tick`].
     pub(in crate::level::scene) fn message_drawer_tick(&mut self, dt: f32) {
-        let target = self.messages.extent.pixels() as f32;
-        let remainder = target - self.messages.extent_anim;
-        let step = MESSAGE_DRAWER_SPEED * dt;
-        if remainder.abs() <= step {
-            self.messages.extent_anim = target;
-        } else {
-            self.messages.extent_anim += remainder.signum() * step;
-        }
+        self.messages.drawer_tick(dt);
     }
 
     /// Hover-скролл левых стрелок ленты. `sub_465BD0` крутит текст и на Press (`2`), и на событии `4`; у остальных виджетов код `4` — приход курсора. Повтор — [ДИЗ] допущение порта: пока курсор стоит на стрелке, скролл повторяется каждые [`MESSAGE_ARROW_REPEAT`] (первый — сразу на входе).
@@ -73,28 +59,14 @@ impl GameScene {
         } else {
             None
         };
-        match over_arrow {
-            Some(arrow) => {
-                let entry = self.messages.arrow_hover.get_or_insert((arrow, 0.0));
-                if entry.0 != arrow {
-                    // Приход курсора на стрелку (событие `4`) скроллит немедленно.
-                    *entry = (arrow, MESSAGE_ARROW_REPEAT);
-                }
-                entry.1 += dt;
-                let mut steps = 0;
-                while entry.1 >= MESSAGE_ARROW_REPEAT {
-                    entry.1 -= MESSAGE_ARROW_REPEAT;
-                    steps += 1;
-                }
-                for _ in 0..steps {
-                    let action = match arrow {
-                        MessageArrow::Up => crate::level::hud::HudAction::ScrollMessagesUp,
-                        MessageArrow::Down => crate::level::hud::HudAction::ScrollMessagesDown,
-                    };
-                    self.run_hud_action(action);
-                }
+        if let Some((arrow, steps)) = self.messages.arrow_hover_steps(over_arrow, dt) {
+            for _ in 0..steps {
+                let action = match arrow {
+                    MessageArrow::Up => crate::level::hud::HudAction::ScrollMessagesUp,
+                    MessageArrow::Down => crate::level::hud::HudAction::ScrollMessagesDown,
+                };
+                self.run_hud_action(action);
             }
-            None => self.messages.arrow_hover = None,
         }
     }
 

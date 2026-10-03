@@ -189,31 +189,19 @@ impl GameScene {
             }
             HudAction::ScrollMessagesUp | HudAction::ScrollMessagesDown => {
                 // ≙ `sub_465BD0` (ветки `message_scroll_up`/`message_scroll_down`): скролл ТЕКСТА ленты построчный — textbox-слот `+220` со шагом `1`; стрелки на самом листе `MessageWindow.txt` (левый столбик), повторяются под курсором.
-                let cap = self.messages.extent.lines();
-                let ceiling = self.messages.lines.len().saturating_sub(cap);
                 match action {
-                    HudAction::ScrollMessagesUp => {
-                        self.messages.scroll = (self.messages.scroll + 1).min(ceiling);
-                    }
-                    HudAction::ScrollMessagesDown => {
-                        self.messages.scroll = self.messages.scroll.saturating_sub(1);
-                    }
+                    HudAction::ScrollMessagesUp => self.messages.scroll_up(),
+                    HudAction::ScrollMessagesDown => self.messages.scroll_down(),
                     _ => unreachable!("arm matched above"),
                 }
             }
             HudAction::ExpandMessages => {
                 // ≙ `sub_464BA0`: цель выдвижения (`this+96`) на полшага к `f21` (развёрнуто). Нажатия: верхняя зона правого столбика `message_up` (`sub_4657B0`) и `Num +` (`sub_56A420`, DIK `0x4E`).
-                self.messages.extent = self.messages.extent.expand();
-                let cap = self.messages.extent.lines();
-                let ceiling = self.messages.lines.len().saturating_sub(cap);
-                self.messages.scroll = self.messages.scroll.min(ceiling);
+                self.messages.expand();
             }
             HudAction::CollapseMessages => {
                 // ≙ `sub_4647A0`: цель выдвижения на полшага к `f22` (утоплено). Нажатия: нижняя зона `message_down` и `Num −` (DIK `0x4A`).
-                self.messages.extent = self.messages.extent.collapse();
-                let cap = self.messages.extent.lines();
-                let ceiling = self.messages.lines.len().saturating_sub(cap);
-                self.messages.scroll = self.messages.scroll.min(ceiling);
+                self.messages.collapse();
             }
             HudAction::SelectSquadMember(body) => {
                 // `sub_56E140(idx, 1)` — «выбрать этого бойца» монитора.
@@ -530,7 +518,7 @@ impl GameScene {
                 .iter()
                 .any(|unit| unit.widget == widget)
             {
-                self.database_switch(widget);
+                self.database.switch(widget, &self.level);
                 return;
             }
         }
@@ -563,31 +551,31 @@ impl GameScene {
             // Разведдок J-3 переворачивал оси по байтовому прочтению «коды 0/1 → `sub_593180` = выводчик ЗАПИСИ» (то же, что опровергнуто своп текстов выше): байтовый разбор 593180/591CE0 требует переразбора — ОТСТУПЛЕНИЕ.
             match widget {
                 "up" => match self.ui.screen_page {
-                    0 => self.database_navigate(1, 0),
-                    1 => self.journal_navigate(1, 0),
+                    0 => self.database.navigate(1, 0, &self.level),
+                    1 => self.journal.navigate(1, 0),
                     // `58EAF0`: код 0 — следующий канал (циклично).
-                    crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(0),
+                    crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(0),
                     _ => {}
                 },
                 "down" => match self.ui.screen_page {
-                    0 => self.database_navigate(-1, 0),
-                    1 => self.journal_navigate(-1, 0),
+                    0 => self.database.navigate(-1, 0, &self.level),
+                    1 => self.journal.navigate(-1, 0),
                     // Код 1 — предыдущий канал.
-                    crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(1),
+                    crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(1),
                     _ => {}
                 },
                 "left" => match self.ui.screen_page {
-                    0 => self.database_navigate(0, -1),
-                    1 => self.journal_navigate(0, -1),
+                    0 => self.database.navigate(0, -1, &self.level),
+                    1 => self.journal.navigate(0, -1),
                     // NewsSheet: у 58EAF0 код 2 — своя семантика (предыдущая запись канала).
-                    crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(2),
+                    crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(2),
                     _ => {}
                 },
                 "right" => match self.ui.screen_page {
-                    0 => self.database_navigate(0, 1),
-                    1 => self.journal_navigate(0, 1),
+                    0 => self.database.navigate(0, 1, &self.level),
+                    1 => self.journal.navigate(0, 1),
                     // NewsSheet: код 3 — следующая запись канала.
-                    crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(3),
+                    crate::level::scene::JOURNAL_NEWS_PAGE => self.journal.news_navigate(3),
                     _ => {}
                 },
                 // Три строчки `*_update` кликабельны: клик шлёт слот 2 АКТИВНОГО листа с индексом кнопки 0/1/2 (`[ДИЗ 4717E0]`, вторая половина: `(*(owner+8))(owner, v5)`), НО только при погашенном флаге включённости (`*((this+164)+8*v5) == 0`):
@@ -613,10 +601,10 @@ impl GameScene {
                     match journal_active_sheet(self.ui.screen_page) {
                         // NewsSheet: слот 2 = `58EAF0` — навигация каналами/записями.
                         Some("NewsSheet") => match index {
-                            0 => self.news_navigate(0),
-                            1 => self.news_navigate(1),
+                            0 => self.journal.news_navigate(0),
+                            1 => self.journal.news_navigate(1),
                             // 58EAF0 код 2: предыдущая запись (прыжок по имени — `403F70`; порт сводит его к обходу канала).
-                            _ => self.news_navigate(2),
+                            _ => self.journal.news_navigate(2),
                         },
                         // JournalSheet/DatabaseSheet/NavigationSheet: чья функция стоит за «слотом 2 контроллера» их листов — вопрос того же мультинаследования JF_*, что K-4 (vtable 0x694F70 называет `58ED90` — операции редактора, для строчки «Посмотреть последнее обновление в Дневнике» бессмысленно; ABI дочитан не до конца) — не выдумывать: журнал отвечает только там, где контракт прочитан.
                         _ => {}
