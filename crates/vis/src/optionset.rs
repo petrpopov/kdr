@@ -5,7 +5,7 @@
 //! We preserve WIRE ORDER (an ordered `Vec`), not the original STLport hash-bucket order, so a
 //! restore->store is byte-exact by construction. This is empirically confirmed: all 5750 shipped
 //! `[Vis.Shape]` OptionSets are non-empty and round-trip byte-exact; the value kinds/tags absent
-//! from shipped Shape data are covered by synthetic round-trip only (see KNOWN_DIVERGENCES).
+//! from shipped Shape data are covered by synthetic round-trip only.
 
 use crate::algebra::Vector3;
 use crate::checked_elements;

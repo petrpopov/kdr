@@ -2,7 +2,7 @@
 //! (RECON §5, confirmed by decompiling `AnimTrack::store`): `{u32 major, u32 minor}` header,
 //! node_name(str), originAnim `[u32 n] + n×{u32 time, Point3}`, orientAnim `[u32 n] + n×{u32 time,
 //! Quaternion}`. Version = {0, 1} (vis.dll globals 0x10025050=0 / 0x10025054=1). Map-absent ->
-//! synthetic round-trip only (KNOWN_DIVERGENCES).
+//! synthetic round-trip only.
 
 use crate::algebra::{Point3, Quaternion};
 use crate::checked_elements;

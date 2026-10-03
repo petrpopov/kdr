@@ -1,6 +1,6 @@
 //! `Vis::PolyGroup` (`[Vis.PolyGroup]`) — a named group of polygon ids <-> owning pieces. Wire
 //! (RECON §5): name (lower-cased on read), `[u32 count]`, then `count × { piece_ref(ref), u16 }`.
-//! Map-absent -> synthetic round-trip only (KNOWN_DIVERGENCES).
+//! Map-absent -> synthetic round-trip only.
 
 use crate::checked_elements;
 use std::any::Any;

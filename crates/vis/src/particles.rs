@@ -1,5 +1,5 @@
 //! `Vis::Particles` (`[Vis.Particles]`, : Piece) — a particle-emitter piece. Serialized form ==
-//! `Piece` (zero own fields). Map-absent -> synthetic round-trip only (KNOWN_DIVERGENCES).
+//! `Piece` (zero own fields). Map-absent -> synthetic round-trip only.
 
 use crate::piece::PieceBody;
 use std::any::Any;
