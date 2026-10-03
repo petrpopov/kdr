@@ -62,8 +62,6 @@ pub mod levels;
 pub mod levels_dat;
 pub mod levelup;
 pub mod loadout;
-pub mod locale;
-pub mod locale2;
 pub mod logic_sounds;
 pub mod movement;
 pub mod movepoints;
@@ -94,9 +92,6 @@ pub mod sound;
 pub mod spawn;
 pub mod spawn_runtime;
 pub mod squad;
-pub mod str_res;
-pub mod table;
-pub mod tables;
 pub mod things;
 pub mod throw_activity;
 pub mod tips;
@@ -108,3 +103,6 @@ pub mod turn_ring;
 pub mod unit_inv;
 pub mod vision;
 pub mod world_trace;
+
+/// Совместимые пути: таблицы и словари переехали в слой `data`.
+pub use crate::data::{locale, locale2, str_res, table, tables};

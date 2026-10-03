@@ -132,7 +132,7 @@ impl Locale {
     /// Плохой ключ журнала — `No such string: <key>`, ключ реплики — `No such phrase: <key>`. Точку
     /// входа использует `PoL::JournalAct`: `sub_630A00` зовёт `sub_6300E0` (`0x630a31`, `0x630a47`)
     /// = `sub_5C6100()` → `sub_5C5A20` раз для заголовка и раз для записи, прежде чем отдать ТЕКСТЫ
-    /// в [`super::pol::journal::QuestLog::add_rec`].
+    /// в [`crate::logic::pol::journal::QuestLog::add_rec`].
     #[must_use]
     pub fn string(&self, key: &str) -> String {
         let key = key.to_ascii_lowercase();
@@ -173,7 +173,7 @@ fn sound_path(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logic::table::encode_cp1251;
+    use crate::data::table::encode_cp1251;
 
     fn locale(text: &str) -> Locale {
         Locale::parse("locale.txt", &encode_cp1251(text)).expect("parse")

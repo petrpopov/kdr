@@ -14,8 +14,8 @@
 //! `traits_desc.<x>.desc`; `sub_518FB0` читает `forces.<x>.name`/`.description`; `sub_524CC0` —
 //! `helper.<x>.message`. Источники расходятся: 5 из 8 `traits_desc` (`accuracy` 413 байт против
 //! 464, `strength` 265 против 328, `dexterity`, `intelligence`, `mechanics`), 101 из 147
-//! отображаемых `weapons`, 210 из 316 `people`. Поэтому [`super::items::ItemTables::load`],
-//! [`super::people::PeopleTables::load`], [`super::levels::LevelTable::load`] пропускают
+//! отображаемых `weapons`, 210 из 316 `people`. Поэтому [`crate::logic::items::ItemTables::load`],
+//! [`crate::logic::people::PeopleTables::load`], [`crate::logic::levels::LevelTable::load`] пропускают
 //! отображаемые колонки через [`Locale2::field`] при чтении (оверлей при загрузке, не при
 //! отрисовке: пути к мёртвой колонке нет). Где в оверлее нет ключа, текст **пустой**, а не значение
 //! таблицы (четыре строки: `people.speaker`, `people.tom_1`, две `tech` без `.name`).
@@ -148,7 +148,7 @@ impl Locale2 {
 mod tests {
     use super::*;
 
-    use crate::logic::table::encode_cp1251;
+    use crate::data::table::encode_cp1251;
 
     fn overlay(text: &str) -> Locale2 {
         Locale2::parse("locale2.txt", &encode_cp1251(text)).expect("parse")
