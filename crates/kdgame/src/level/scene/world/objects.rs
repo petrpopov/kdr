@@ -394,6 +394,7 @@ impl GameScene {
                 World {
                     sealed_grid: Some(sealed),
                     entities,
+                    clock_seconds,
                     ..
                 },
             ..
@@ -414,6 +415,113 @@ impl GameScene {
         let Some((x, y)) = grid.coords(hex) else {
             return (false, false);
         };
+        // Строки `str_res` гейта теперь на ЭКРАНЕ: `sub_566F50` постит их через `sub_56E350` с именем актёра первым `%s`; порт постит те же ключи с тем же аргументом, после конца заёма `self`.
+        let actor_name = actor.sys_name.clone();
+        let ctx = ObjectUseCtx {
+            name,
+            actor_number,
+            actor_name: &actor_name,
+            level_name,
+            use_label: use_label.as_deref(),
+            strings,
+            item_sets,
+            item_tables,
+            thresholds: level_thresholds,
+            now: *clock_seconds,
+        };
+        let permit =
+            match Self::check_use_permission(&ctx, doors, level_objects, actor, actor_wisdom) {
+                Ok(permit) => permit,
+                Err(posted) => {
+                    for line in posted {
+                        self.post_message(line);
+                    }
+                    return (false, false);
+                }
+            };
+        let mut posted = permit.posted;
+        Self::announce_key_use(
+            &ctx,
+            entities,
+            permit.verdict,
+            permit.use_key.as_deref(),
+            &mut posted,
+        );
+        let (new_storebox, storebox_opened) = Self::open_container(
+            &ctx,
+            doors,
+            level_objects,
+            entities,
+            sound,
+            &self.voices.logic_sounds,
+            self.inventory.storebox.as_ref(),
+        );
+        Self::open_database(
+            &ctx,
+            level_objects,
+            entities,
+            sound,
+            &self.voices.logic_sounds,
+            &mut self.database,
+        );
+        let Some(toggled) = Self::toggle_door_with_sound(
+            &ctx,
+            doors,
+            grid,
+            level_objects,
+            sound,
+            grid_overlay_dirty,
+            (x, y),
+        ) else {
+            for line in posted {
+                self.post_message(line);
+            }
+            if let Some(state) = new_storebox {
+                self.inventory.storebox = Some(state);
+            }
+            return (true, storebox_opened);
+        };
+        // Оверлей дальности залит в мире, где дверь стояла наоборот — та же инвалидация, что на пути броска после взрыва, сдвинувшего стены.
+        self.overlay.anchored = None;
+        // Телеметрия headless-прогона — дверь поехала. Дедлайн окна = `клип + 0.2` ([ДИЗ 0x426740..0x4267E8], константа [ДАН 0x6833C0]); держит его UseActivity ([ДИЗ 0x5BB4CF]), здесь только запись. Числа сняты с заёмов заранее: `note_trace` берёт `&mut self` целиком.
+        self.note_trace(
+            "door",
+            Some(actor_number),
+            None,
+            format!(
+                "name={name} open={} move_seconds={:.3}",
+                toggled.open, toggled.move_seconds
+            ),
+        );
+        // `on_use(<object>[, <who>])` — здесь, а не в начале функции: каждый ранний возврат выше — использование, которого НЕ было (нет объекта, не используем, замок отказал ключу). Сообщение шины `kind = 2` оригинал шлёт тоже уже после движения.
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
+            campaign.object_used(name, Some(&actor_name));
+        });
+        // Строки успеха гейта постятся после конца заёма.
+        for line in posted {
+            self.post_message(line);
+        }
+        if let Some(state) = new_storebox {
+            self.inventory.storebox = Some(state);
+        }
+        (true, storebox_opened)
+    }
+
+    /// Гейт `sub_566F50` — единственное между кликом и `Entity::Toggle`. Отказ отдаёт строки для экрана (`Err`), успех — вердикт и накопленный выход.
+    fn check_use_permission(
+        ctx: &ObjectUseCtx<'_>,
+        doors: &doors::Doors,
+        level_objects: &objects::LevelObjects,
+        actor: &PopulationPlacement,
+        actor_wisdom: i32,
+    ) -> Result<UsePermit, Vec<String>> {
+        let ObjectUseCtx {
+            name,
+            actor_name,
+            level_name,
+            strings,
+            ..
+        } = *ctx;
         // Гейт `sub_566F50` — единственное между кликом и `Entity::Toggle`. Входы: `usekey` из записи `.mllev` (`+36` вида `sub_4315D0`), `usewisdom` (`+60`), ключи и мудрость актёра. Правило «любое размещение этого имени» то же, что у подписи `use` выше, по той же причине: реестр записей оригинала ключован именем.
         let use_key = level_objects
             .by_name(name)
@@ -438,11 +546,9 @@ impl GameScene {
                 }),
             actor_wisdom,
         );
-        // Строки `str_res` гейта теперь на ЭКРАНЕ: `sub_566F50` постит их через `sub_56E350` с именем актёра первым `%s`; порт постит те же ключи с тем же аргументом, после конца заёма `self`.
-        let actor_name = actor.sys_name.clone();
         let mut posted: Vec<String> = Vec::new();
         let mut say = |key: &str| {
-            posted.push(str_res::format1(strings.get(key), &actor_name));
+            posted.push(str_res::format1(strings.get(key), actor_name));
         };
         if !verdict.opens() {
             match verdict {
@@ -457,11 +563,29 @@ impl GameScene {
                 use_key.as_deref().unwrap_or(""),
                 use_wisdom,
             );
-            for line in posted {
-                self.post_message(line);
-            }
-            return (false, false);
+            return Err(posted);
         }
+        Ok(UsePermit {
+            posted,
+            verdict,
+            use_key,
+        })
+    }
+
+    /// Ключ расходуется, успех объявляется строками: дописывает их в `posted`.
+    fn announce_key_use(
+        ctx: &ObjectUseCtx<'_>,
+        entities: &mut registry::Registry<Body>,
+        verdict: doors::UseVerdict,
+        use_key: Option<&str>,
+        posted: &mut Vec<String>,
+    ) {
+        let ObjectUseCtx {
+            actor_number,
+            actor_name,
+            strings,
+            ..
+        } = *ctx;
         // `0x567213 call 0x51F650` отвязывает ключ от тела, `0x567226 call [eax]` зовёт деструктор: ключ РАСХОДУЕТСЯ, отмычка тоже (25 из 46 замков корпуса хотят `picklock`). Назад не возвращается.
         if let doors::UseVerdict::KeyUsed { slot } = verdict {
             if let Some(actor) = Self::body_of_mut(entities, actor_number) {
@@ -470,14 +594,60 @@ impl GameScene {
             // `gf_key_used` = `%s: использовали: %s` — актёр, затем ключ. Оригинал кладёт ОТОБРАЖАЕМОЕ имя предмета (`prototype+40`); у ключа в порту записи в таблице предметов нет (`ItemInstance::Key`: «имя — это всё, что есть»), показывается его имя.
             posted.push(str_res::format2(
                 strings.get("gf_key_used"),
-                &actor_name,
-                use_key.as_deref().unwrap_or(""),
+                actor_name,
+                use_key.unwrap_or(""),
             ));
-            posted.push(str_res::format1(strings.get("open_success"), &actor_name));
+            posted.push(str_res::format1(strings.get("open_success"), actor_name));
         } else if matches!(verdict, doors::UseVerdict::Hacked) {
             // `0x56725E test esi,esi; je`: порог 0 открывает МОЛЧА, объявляется только настоящий.
-            posted.push(str_res::format1(strings.get("open_success"), &actor_name));
+            posted.push(str_res::format1(strings.get("open_success"), actor_name));
         }
+    }
+
+    /// Опыт за открытие контейнера или терминала — узел `sub_526650`/`Experience::give`; уровень поднялся — cue 25.
+    fn give_open_experience(
+        ctx: &ObjectUseCtx<'_>,
+        entities: &mut registry::Registry<Body>,
+        sound: &mut sound::SoundBridge,
+        logic_sounds: &crate::logic::logic_sounds::LogicSounds,
+        amount: i32,
+    ) {
+        if let Some(placement) = Self::body_of_mut(entities, ctx.actor_number) {
+            let thresholds = ctx.thresholds.clone();
+            let rise = placement.levelup_rise;
+            if let Some(experience) = placement.experience.as_mut() {
+                // ≙ [0x5141EA]: уровень поднялся — cue 25. Свободная функция: деструктура выше держит перечисленные поля `self`.
+                let raised = experience.give(&thresholds, amount, rise);
+                if raised.is_some() {
+                    crate::logic::logic_sounds::play(
+                        sound,
+                        logic_sounds,
+                        crate::logic::logic_sounds::CUE_LEVELUP,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Контейнер: окно-хранилище над набором, опыт записи. Возвращает новое хранилище и «окно открывается».
+    fn open_container(
+        ctx: &ObjectUseCtx<'_>,
+        doors: &doors::Doors,
+        level_objects: &mut objects::LevelObjects,
+        entities: &mut registry::Registry<Body>,
+        sound: &mut sound::SoundBridge,
+        logic_sounds: &crate::logic::logic_sounds::LogicSounds,
+        current_storebox: Option<&StoreBoxState>,
+    ) -> (Option<StoreBoxState>, bool) {
+        let ObjectUseCtx {
+            name,
+            actor_name,
+            level_name,
+            use_label,
+            item_sets,
+            item_tables,
+            ..
+        } = *ctx;
         // (б) + хвост успеха для КОНТЕЙНЕРА ≙ `sub_5729A0` (слот 1 второй vtable `ObjectUseManager`, 0x693B18): событие 7 визитором отдаёт объект `BoxVisitor`, окно-хранилище строится над `storage items(<набор>)` (`sub_537C60` + GetItemSetStr `sub_570160`, полка `StoreBoxGround2` — та же оконная семья, что у торговли: `sub_550850` с парой `SingleHumanScroller`/`GroundBin`), в хвосте `sub_526650` даёт актёру опыт записи (+64, его же пишет парсер `storage experience(N)`, [ДИЗ 0x42AE34]).
         // Пол содержимое НЕ получает (всё сразу на пол не кладётся): остаток живёт в [`InventoryUi::storebox`], повторное вскрытие показывает окно с остатком (чтение хранилища у `sub_5729A0` стоит за множеством «уже использованных», хвост окна — вне его), опыт не дублируется (`sub_5C5130` — [`LevelObjects::take_container`] отдаёт payload один раз).
         let mut new_storebox: Option<StoreBoxState> = None;
@@ -507,7 +677,7 @@ impl GameScene {
                         "kdr level {level_name}: container {name:?} ({}) opened by {actor_name:?} \
                          -- window with {count} item(s) of set {set_name:?} (sub_5729A0: \
                          StoreBoxGround2)",
-                        use_label.as_deref().unwrap_or(""),
+                        use_label.unwrap_or(""),
                     );
                 }
                 None => {
@@ -519,35 +689,42 @@ impl GameScene {
             }
             // Опыт открытия — тот же узел `sub_526650`/`Experience::give`, что у взлома робота.
             if container_experience != 0 {
-                if let Some(placement) = Self::body_of_mut(entities, actor_number) {
-                    let thresholds = level_thresholds.clone();
-                    let rise = placement.levelup_rise;
-                    if let Some(experience) = placement.experience.as_mut() {
-                        // ≙ [0x5141EA]: уровень поднялся — cue 25. Свободная функция: деструктура выше держит перечисленные поля `self`.
-                        let raised = experience.give(&thresholds, container_experience, rise);
-                        if raised.is_some() {
-                            crate::logic::logic_sounds::play(
-                                sound,
-                                &self.voices.logic_sounds,
-                                crate::logic::logic_sounds::CUE_LEVELUP,
-                            );
-                        }
-                    }
-                }
+                Self::give_open_experience(
+                    ctx,
+                    entities,
+                    sound,
+                    logic_sounds,
+                    container_experience,
+                );
             }
-        } else if doors.was_used(name)
-            && self
-                .inventory
-                .storebox
-                .as_ref()
-                .is_some_and(|state| state.name == name)
-        {
+        } else if doors.was_used(name) && current_storebox.is_some_and(|state| state.name == name) {
             storebox_opened = true;
             eprintln!(
                 "kdr level {level_name}: container {name:?} reopened -- the window shows what is \
                  left of its shelf (sub_5729A0 skips the used-set storage, the window tail runs)"
             );
         }
+        (new_storebox, storebox_opened)
+    }
+
+    /// Терминал с базой знаний: записи `info(...)` набора уходят в реестр знаний, опыт — один раз.
+    fn open_database(
+        ctx: &ObjectUseCtx<'_>,
+        level_objects: &mut objects::LevelObjects,
+        entities: &mut registry::Registry<Body>,
+        sound: &mut sound::SoundBridge,
+        logic_sounds: &crate::logic::logic_sounds::LogicSounds,
+        database: &mut Database,
+    ) {
+        let ObjectUseCtx {
+            name,
+            actor_name,
+            level_name,
+            use_label,
+            item_sets,
+            item_tables,
+            ..
+        } = *ctx;
         // Ветка `database=`: терминал раскладывает записи `info(...)` своего набора в РЕЕСТР ЗНАНИЙ и даёт актёру опыт ОДИН РАЗ (`take_database` потребляет спеку, `mark_used` держит «уже использован»). Читатель спеки `sub_42A790` (пара к `storage` — `sub_42ADC0`), потребляют акцепторы `ThingsGiver`/`HandbookAcceptor` ([`crate::logic::handbook`]): `info(...)` выбирает архив и маску таблицей `0x53D664`, дубль гасит сам архив, счётчик изменений (`sub_57CBF0`, [`Database::stamp`]) двигается только на настоящем добавлении. Опыт — тот же узел `sub_526650`, что у контейнера.
         let database_payload = level_objects.take_database(name);
         if let Some((set_name, database_experience)) = database_payload {
@@ -558,8 +735,8 @@ impl GameScene {
                     for instance in &resolved.items {
                         if let inventory::ItemInstance::Info { category, key } = instance {
                             let (side, mask) = crate::logic::handbook::info_slot(*category);
-                            if self.database.handbook.add_info(side, key, mask) {
-                                self.database.stamp += 1;
+                            if database.handbook.add_info(side, key, mask) {
+                                database.stamp += 1;
                                 filed += 1;
                             }
                         }
@@ -567,7 +744,7 @@ impl GameScene {
                     eprintln!(
                         "kdr level {level_name}: database {name:?} ({}) opened by {actor_name:?} \
                          -- set {set_name:?}: {filed} new of {} handbook record(s)",
-                        use_label.as_deref().unwrap_or(""),
+                        use_label.unwrap_or(""),
                         resolved.items.len(),
                     );
                     for unresolved in &resolved.unresolved {
@@ -585,41 +762,40 @@ impl GameScene {
                 }
             }
             if database_experience != 0 {
-                if let Some(placement) = Self::body_of_mut(entities, actor_number) {
-                    let thresholds = level_thresholds.clone();
-                    let rise = placement.levelup_rise;
-                    if let Some(experience) = placement.experience.as_mut() {
-                        // ≙ [0x5141EA]: тот же узел, что у контейнера выше.
-                        let raised = experience.give(&thresholds, database_experience, rise);
-                        if raised.is_some() {
-                            crate::logic::logic_sounds::play(
-                                sound,
-                                &self.voices.logic_sounds,
-                                crate::logic::logic_sounds::CUE_LEVELUP,
-                            );
-                        }
-                    }
-                }
+                // ≙ [0x5141EA]: тот же узел, что у контейнера.
+                Self::give_open_experience(ctx, entities, sound, logic_sounds, database_experience);
             }
         }
+    }
+
+    /// Дверная часть употребления: память «уже употреблено», переключение створки, звук движения. `None` — у объекта нет клеток проходимости.
+    fn toggle_door_with_sound(
+        ctx: &ObjectUseCtx<'_>,
+        doors: &mut doors::Doors,
+        grid: &mut Grid,
+        level_objects: &objects::LevelObjects,
+        sound: &mut sound::SoundBridge,
+        grid_overlay_dirty: &mut bool,
+        (x, y): (usize, usize),
+    ) -> Option<DoorToggled> {
+        let ObjectUseCtx {
+            name,
+            level_name,
+            use_label,
+            now,
+            ..
+        } = *ctx;
         doors.mark_used(name);
         // Употребление пишется в память дверей — ≙ `sub_57A960`, чей ЕДИНСТВЕННЫЙ вызывающий — клик-тракт `sub_56FE80` (дерево 1 `level_objects_data` в `levels.dat`): использованный объект остаётся «уже использованным» после возврата на уровень.
         crate::logic::door_memory::record_used(name);
         let was_open = doors.get(name).is_some_and(|door| door.open);
         // У объекта БЕЗ регистрации в реестре проходимости (BMachine в china_town.grid нет) флипать нечего — не отказ: вскрытие уже случилось (в его Completion нет бита флипа: маска `0xC0803` против `0x28083` у двери, [ПСК]). Часы идут в toggle третьим аргументом — дедлайн движения, который держит `UseActivity` ([ДИЗ 0x5BB4CF]).
-        let now = self.world.clock_seconds;
         let Some(open) = doors.toggle(name, grid, now) else {
             eprintln!(
                 "kdr level {level_name}: {name:?} has no passage cells -- nothing to flip, the \
                  opening itself already happened (KDR-76)"
             );
-            for line in posted {
-                self.post_message(line);
-            }
-            if let Some(state) = new_storebox {
-                self.inventory.storebox = Some(state);
-            }
-            return (true, storebox_opened);
+            return None;
         };
         let move_seconds = doors
             .get(&name.to_ascii_lowercase())
@@ -630,7 +806,7 @@ impl GameScene {
         *grid_overlay_dirty = true;
         eprintln!(
             "kdr level {level_name}: used {name:?} ({}) -- now {} (sub_4370F0)",
-            use_label.as_deref().unwrap_or(""),
+            use_label.unwrap_or(""),
             if open { "OPEN" } else { "SHUT" }
         );
         // Слот 1 `sounds=` объекта, если был открыт, слот 2, если закрыт: пара «начал двигаться» `sub_426BD0`, one-shot в `lodinamic` (`sub_410060`). Тот же вызов, что в `blow_doors_open`, но с реальным состоянием вместо зашитого «был закрыт».
@@ -644,27 +820,7 @@ impl GameScene {
         {
             sound.emit_at(group, &sound::plain_variant_path(cue), centre);
         }
-        // Оверлей дальности залит в мире, где дверь стояла наоборот — та же инвалидация, что на пути броска после взрыва, сдвинувшего стены.
-        self.overlay.anchored = None;
-        // Телеметрия headless-прогона — дверь поехала. Дедлайн окна = `клип + 0.2` ([ДИЗ 0x426740..0x4267E8], константа [ДАН 0x6833C0]); держит его UseActivity ([ДИЗ 0x5BB4CF]), здесь только запись. Числа сняты с заёмов заранее: `note_trace` берёт `&mut self` целиком.
-        self.note_trace(
-            "door",
-            Some(actor_number),
-            None,
-            format!("name={name} open={open} move_seconds={move_seconds:.3}"),
-        );
-        // `on_use(<object>[, <who>])` — здесь, а не в начале функции: каждый ранний возврат выше — использование, которого НЕ было (нет объекта, не используем, замок отказал ключу). Сообщение шины `kind = 2` оригинал шлёт тоже уже после движения.
-        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
-            campaign.object_used(name, Some(&actor_name));
-        });
-        // Строки успеха гейта постятся после конца заёма.
-        for line in posted {
-            self.post_message(line);
-        }
-        if let Some(state) = new_storebox {
-            self.inventory.storebox = Some(state);
-        }
-        (true, storebox_opened)
+        Some(DoorToggled { open, move_seconds })
     }
 
     /// Экран окна — тот же открыватель листа персонажа, что клавиша `I` (`sub_550850`); полка ящика — активный [`InventoryUi::storebox`] (`StoreBoxGround2` вместо `UsualGround`), модальность — только `camera_input = 0`.
@@ -730,4 +886,31 @@ pub(in crate::level::scene) struct StoreBoxState {
     pub(in crate::level::scene) name: String,
     /// Вещи полки в порядке набора: взятое уходит, остаток здесь.
     pub(in crate::level::scene) items: Vec<carried::Carried>,
+}
+
+/// Общие входы шагов [`GameScene::apply_object_use`]: имя, актёр и заёмы таблиц уровня, неизменные за вызов.
+struct ObjectUseCtx<'a> {
+    name: &'a str,
+    actor_number: usize,
+    actor_name: &'a str,
+    level_name: &'a str,
+    use_label: Option<&'a str>,
+    strings: &'a crate::logic::str_res::StringTable,
+    item_sets: &'a ItemSets,
+    item_tables: &'a ItemTables,
+    thresholds: &'a crate::logic::experience::LevelThresholds,
+    now: f32,
+}
+
+/// Исход гейта `sub_566F50` для успешного использования.
+struct UsePermit {
+    posted: Vec<String>,
+    verdict: doors::UseVerdict,
+    use_key: Option<String>,
+}
+
+/// Итог переключения створки: новое состояние и окно движения.
+struct DoorToggled {
+    open: bool,
+    move_seconds: f32,
 }
