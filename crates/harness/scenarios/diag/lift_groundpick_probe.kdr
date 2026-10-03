@@ -1,0 +1,15 @@
+# Зонд 5: пик ЗЕМЛИ на lift — наведение на пустые гексы вокруг путешественника (326).
+launch -level lift -rngseed 7 -nointro -nofilms
+wait screen game timeout 1800
+sandbox team traveller player
+sandbox camera_to 377
+sandbox camera_to 377
+sandbox camera_to 379
+hover world 381
+dump cursor
+sandbox camera_to 424
+hover world 425
+dump cursor
+sandbox camera_to 379
+hover world 381
+dump cursor

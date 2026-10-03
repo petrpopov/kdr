@@ -1,0 +1,19 @@
+# Зонд 3: коробки h_house — решающий тест запечатки флагированных клеток CartonBox_02
+# (markIdx 17, DynM1=1/DynM2=0; клетки 2485/2561/2562/2563 вокруг (33,18)).
+# Камера наведена на коробку (пик не перекрыт стеной), чужая активность отыграна.
+# Если клик в 2485 НЕ рождает walk_start у игрока — клетка запечатана (порт прав).
+launch -level h_house -rngseed 7 -nointro -nofilms
+wait screen game timeout 1800
+sandbox team player player
+sandbox mp 999 player
+sandbox select player
+sandbox freeze_ai on
+sandbox teleport player 2484
+sandbox camera_to 2485
+wait ticks 200
+dump cursor
+hover world 2485
+dump cursor
+click world 2485
+wait until trace has walk_start timeout 400
+dump trace tail 12

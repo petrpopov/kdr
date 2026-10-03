@@ -3,7 +3,7 @@
 A complete, modern, **cross-platform reimplementation** of the stock engine (à la
 DevilutionX) — verified against the original by a differential oracle, **not** an
 ABI-compatible drop-in. Architecture spec:
-`docs/superpowers/specs/2026-07-22-full-port-rust-architecture-and-mll_fs.md`.
+`docs/archive/superpowers/specs/2026-07-22-full-port-rust-architecture-and-mll_fs.md`.
 
 ## Umbrella project = one cargo workspace (like a Maven parent pom)
 
@@ -18,7 +18,7 @@ crates/
   mll_fs/             # engine module: VFS / .pak reader   (child pom)
   mll_core/  storage/  mutual/  muffle/  vis/  vis_mesh/   # (added as ported)
   game/               # final binary: links every module crate into one exe (`kdr`)
-docs/  tools/         # methodology/specs/plans, shared idalib recon tooling
+docs/  tools/         # 00-canonical-module-flow.md (playbook+правила); остальное в docs/archive/
 ```
 
 ### Build & test — everything at once, or one submodule

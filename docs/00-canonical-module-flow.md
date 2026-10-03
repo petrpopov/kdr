@@ -77,7 +77,7 @@ itself (NOT an oracle). Compare **semantically/functionally**, not byte-for-byte
 artifact is expected (see Conventions).
 
 ### Phase 4 — Verify + finish
-All tests green → `superpowers:finishing-a-development-branch` (merge/PR). Update `HANDOFF.md`.
+All tests green → `superpowers:finishing-a-development-branch` (merge/PR). Закрыть задачу в task-master.
 
 ---
 
@@ -108,7 +108,7 @@ All tests green → `superpowers:finishing-a-development-branch` (merge/PR). Upd
   → `ida_auto.auto_wait()` → `ida_hexrays.decompile`. Tools in `tools/`.
 - **mingw-w64** (brew): `i686-w64-mingw32-*` (32-bit), CMake presets, `build.sh`.
 - **Frida** (exe only): module-local `<module>/faithful/oracle/.venv-frida` + matching x86 `frida-server` (guest or wine).
-- Full RE/run/build detail: `docs/01-reconstruction-flow.md`, `02-run-and-debug.md`, `03-build.md`.
+- Full RE/run/build detail: `docs/archive/01-reconstruction-flow.md`, `archive/02-run-and-debug.md`, `archive/03-build.md`.
 
 ## Per-module checklist (copy this for each new module)
 - [ ] Phase 0: recon note (entry points, exports, target fns + ABI) via idalib on a /tmp copy
@@ -119,9 +119,56 @@ All tests green → `superpowers:finishing-a-development-branch` (merge/PR). Upd
 - [ ] Stage 2: capture goldens — **direct-call (DLL, wine) or Frida (exe, guest)**; cross-check vs any byte-exact ground truth
 - [ ] Stage 3: replay CTest green (+ labeled `_selftest`; comparator sabotage-checked)
 - [ ] `KNOWN_DIVERGENCES.md` for any tolerated platform artifact
-- [ ] Phase 4: `finishing-a-development-branch` + update `HANDOFF.md`
+- [ ] Phase 4: `finishing-a-development-branch` + закрыть задачу в task-master
 
 ## Order (bottom-up)
 geometry → `mll_core`/`Storage`/`mll_fs` → `vis`/`vis_mesh` → exe. Pilot = **`mll_fs`** (small,
 self-contained, has byte-exact goldens in `Data_unpacked/`; DLL → direct-call, proves the DLL
 transport with no Frida).
+
+---
+
+## Правила работы (выжимка; полный архив — `docs/archive/REGLAMENT.md`)
+
+Порядок задачи: **разведка → спека → реализация → проводка → проверки → проверка глазами
+владельца**. Задача не закрыта, пока владелец не подтвердил. Очередь работ и задачи —
+**task-master**. Разборы раундов — `docs/archive/history/`.
+
+**Четыре запрета агенту-реализатору:**
+
+1. **Не выдумывать устройство.** Обоснование начинается с оригинала и пометки `[ДИЗ]`
+   (дизассемблер: адрес + инструкции); данные идут ПОСЛЕ, как подтверждение. Формулировок
+   «в данных бывает X, поэтому здесь Y» быть не должно.
+2. **Не решать архитектурные вопросы.** Упёрся в то, чего нет в разведке — остановиться и
+   спросить. «Решение порта» законно только для того, чего в оригинале НЕТ, а не для
+   непрочитанного.
+3. **Не запускать игру.** Проверку глазами делает владелец. Агент отдаёт: интеграционный
+   тест по настоящим путям игры + список «что владелец увидит, какой командой, на какой карте».
+4. **⛔ Не гонять мутации** (отменены владельцем 2026-09-02). Тесты пишутся до кода и обязаны
+   падать на неверном решении сами; вносить порчу кода вручную и гонять прогонами не надо.
+
+**Пометки источника** (обязательны в доке и отчётах): `[ДИЗ]` дизассемблер · `[ПСК]`
+псевдокод Hex-Rays — **гипотеза, не факт** (врал проекту ≥4 раз: константы, пороги, знаки) ·
+`[ДАН]` данные игры · `[ВЫВ]` вывод.
+
+**Проверки перед сдачей:**
+
+```bash
+cargo test -p kdgame --lib                                  # debug, НЕ release
+cargo test -p kdgame --test <бинари по радиусу правки>
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+python3 tools/check_wiring.py                               # exit 0
+python3 tools/portmap_gen.py                                # wired=false не должен расти
+```
+
+- ⛔ не задавать `CARGO_TARGET_DIR` (общий каталог сборки даёт ложно-зелёный прогон);
+- полный прогон по всему дереву — только по слову владельца;
+- **модуль не готов, пока не подключён к рантайму** (`wired == false` — не готов).
+
+**Делегирование:** worktree отпочкован от HEAD ⇒ шаг 0 агенту — `git merge main`;
+⛔ коммитить ПОСЛЕ КАЖДОГО шага, а не в конце (агент может умереть в любой момент);
+двум агентам одно рабочее дерево — только если НИ ОДИН не правит файлы; порождаемые файлы
+(`portmap.generated.json`) конфликтуют всегда — разрешать перегенерацией.
+
+Реестр повторяющихся ошибок (17 классов) и ограничения корпуса — `docs/archive/REGLAMENT.md` §6–7.

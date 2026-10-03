@@ -22,7 +22,7 @@ every row has, by construction, skipped nothing.
 
 Usage:
   python3 tools/port_coverage.py --target kdgame
-  python3 tools/port_coverage.py --target kdgame --crate kdgame --out docs/port-coverage
+  python3 tools/port_coverage.py --target kdgame --crate kdgame --out docs/archive/port-coverage
 """
 import argparse
 import collections
@@ -123,7 +123,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument("--crate", action="append",
                     help="crate dir under crates/ to scan (default: all)")
-    ap.add_argument("--out", default="docs/port-coverage")
+    ap.add_argument("--out", default="docs/archive/port-coverage")
     args = ap.parse_args()
 
     cache = os.path.join(args.cache_root, args.target)

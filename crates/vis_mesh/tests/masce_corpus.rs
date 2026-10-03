@@ -29,7 +29,7 @@ use std::path::PathBuf;
 use mll_core::io::IbinStream;
 use storage::registry::Registry;
 use storage::repository::Repository;
-use vis_mesh::mesh::{MASCE_TAG, Mesh};
+use vis_mesh::mesh::{Mesh, MASCE_TAG};
 
 /// Repositories embedded across the 32 shipped `.mllev` maps, counted independently (a standalone
 /// Python scan of the same tag + framing) before this test was written.

@@ -35,9 +35,10 @@
   что сверено с оригиналом и совпало, что было написано и не подключено, и остаток плана.
   Механическая опора — [`port-coverage/`](port-coverage/) (`tools/port_coverage.py`).
 
-Состояние проекта: [`current.md`](current.md) (карта модулей и вех), [`roadmap.md`](roadmap.md),
-инвентари [`inventory-engine-subsystems.md`](inventory-engine-subsystems.md) и
-[`inventory-game-data.md`](inventory-game-data.md). История и разборы багов — `history/`, `bugs/`.
+Состояние проекта: [`roadmap.md`](roadmap.md), инвентари
+[`inventory-engine-subsystems.md`](inventory-engine-subsystems.md) и
+[`inventory-game-data.md`](inventory-game-data.md). Устаревшие карты состояния —
+[`archive/`](archive/). История и разборы багов — `history/`, `bugs/`.
 
 Каждый инструмент RE лежит в [`../tools/`](../tools/). Пример готового модуля —
 [`../Options/`](../Options/) (см. его `README.md`).

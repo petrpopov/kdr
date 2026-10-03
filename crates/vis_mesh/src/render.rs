@@ -1,9 +1,9 @@
 //! Renderer-neutral projection of a [`crate::mesh::Mesh`]. This preserves the source geometry
 //! channels and pose-derived transforms without coupling `vis_mesh` to a GPU backend.
 
-use crate::geometry::{Obb3, obb_from_points, obb_transform, obb_union};
+use crate::geometry::{obb_from_points, obb_transform, obb_union, Obb3};
 use crate::mesh::Mesh;
-use crate::state::{IDENTITY, rest_pose_worlds};
+use crate::state::{rest_pose_worlds, IDENTITY};
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
 
 /// A mesh view ready for a renderer adapter. All values are owned, so callers need not retain the

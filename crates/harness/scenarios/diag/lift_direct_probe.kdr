@@ -1,0 +1,15 @@
+# Зонд 4: ПРЯМОЙ запуск lift (без перехода) — тот же hover/click, что у зонда 3.
+# Отделяет «после перехода курсор мёртв» от «на lift курсор мёртв всегда».
+launch -level lift -rngseed 7 -nointro -nofilms
+wait screen game timeout 1800
+sandbox team traveller player
+sandbox mp 200 traveller
+dump cursor
+sandbox select traveller
+sandbox camera_to 326
+hover world 327
+dump cursor
+click world 327
+wait until trace has walk_start timeout 900
+expect trace has walk_start
+dump trace tail 10

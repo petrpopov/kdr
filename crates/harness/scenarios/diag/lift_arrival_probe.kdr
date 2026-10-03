@@ -1,0 +1,24 @@
+# Зонд 3: полный переход gigamarket -> lift (выход слота 2 = lift по levels.txt),
+# прибытие слотом 2 зоны lift (гексы 1576..1627), затем попытка приказа движения.
+launch -level gigamarket -rngseed 7 -nointro -nofilms
+wait screen game timeout 1800
+sandbox team businessman player
+sandbox mp 200 businessman
+dump exits
+sandbox teleport_exit businessman 2
+wait until turn player timeout 600
+press Enter
+expect exit_question
+press Y
+wait screen game timeout 1800
+expect level lift
+dump bodies
+dump cursor
+sandbox select businessman
+sandbox camera_to 1623
+hover world 1624
+dump cursor
+click world 1624
+wait until trace has walk_start timeout 900
+expect trace has walk_start
+dump trace tail 10

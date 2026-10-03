@@ -1,0 +1,14 @@
+# Зонд 7: камера СЛЕДУЕТ за выделенным телом (как в живой игре), затем hover по гексам рядом.
+launch -level lift -rngseed 7 -nointro -nofilms
+wait screen game timeout 1800
+sandbox team traveller player
+sandbox mp 200 traveller
+sandbox select traveller
+wait 120 ticks
+dump cursor
+hover world 327
+dump cursor
+sandbox camera_to 326
+wait 30 ticks
+hover world 327
+dump cursor
