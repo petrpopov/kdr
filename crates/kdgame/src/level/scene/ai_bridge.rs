@@ -117,12 +117,12 @@ impl GameScene {
     /// ```
     /// Узел строится с уровнем, поэтому «клетка, на которой стоит тело при создании узла» — клетка расстановки.
     /// `kind` выбирает предикат — единственное, чем различаются страж на посту, патруль, уходящий с него, и машина, подходящая вплотную; всё выше общее для четырёх классов и у движка ([`crate::logic::ai_turn::AiSide::comparator_for`]).
-    /// ХОДЯЩИЕ классы центрируют диск иначе и размер берут сами (P1-17): шаги 2–5 общие, шаг 1 — нет; ошибка здесь держала `Patrol`/`WalkingTech` неподключёнными целую веху.
+    /// ХОДЯЩИЕ классы центрируют диск иначе и размер берут сами: шаги 2–5 общие, шаг 1 — нет; ошибка здесь держала `Patrol`/`WalkingTech` неподключёнными целую веху.
     ///
-    /// | class | centre | radius |
+    /// | класс | центр | радиус |
     /// |---|---|---|
-    /// | `fixed` (`sub_59CEB0`/`sub_59D950`) | the POST, [`PopulationPlacement::spawn_hex`] | [`crate::logic::ai_node::POST_CANDIDATE_RADIUS`] = `10`, a real immediate |
-    /// | `patrol`/`patroltech` (`sub_59FD00`, `sub_5A9000` &co) | the cell the body is standing on, `sub_5B5370` | [`Self::ai_walk_radius`] -- what is LEFT of the move points |
+    /// | `fixed` (`sub_59CEB0`/`sub_59D950`) | ПОСТ, [`PopulationPlacement::spawn_hex`] | [`crate::logic::ai_node::POST_CANDIDATE_RADIUS`] = `10`, настоящая константа в коде |
+    /// | `patrol`/`patroltech` (`sub_59FD00`, `sub_5A9000` и др.) | клетка, на которой стоит тело, `sub_5B5370` | [`Self::ai_walk_radius`] — то, что ОСТАЛОСЬ от очков движения |
     ///
     /// Ходящее тело с неположительным радиусом на этот ход не выбирает клетку — `sub_59FD00` `0x59FE0D je 0x5A00A9`, здесь пустой список кандидатов, а не особый случай.
     #[must_use]
@@ -220,13 +220,13 @@ impl GameScene {
 
     /// Насколько широкий диск ХОДЯЩИЙ боевой класс может выбирать огневую клетку: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/`sub_5B56C0` из `sub_59FD00`, собранная из чисел порта. Арифметика — [`crate::logic::ai_node::walk_candidate_radius`] (дизассемблер в доке), шов решает, ОТКУДА берутся пять входов:
     ///
-    /// | engine | here |
+    /// | движок | здесь |
     /// |---|---|
-    /// | `sub_5B5280` -- the body's move points | [`PopulationPlacement::current_mp`] |
-    /// | `sub_527720(2*pi)` -- a full sweep, priced | [`crate::logic::ai_node::angle_mp`] with [`crate::logic::unit_inv::UnitInv::turn_threshold_radians`] (`8` MP on shipped data) |
+    /// | `sub_5B5280` — очки движения тела | [`PopulationPlacement::current_mp`] |
+    /// | `sub_527720(2*pi)` — полный оборот с ценой | [`crate::logic::ai_node::angle_mp`] и [`crate::logic::unit_inv::UnitInv::turn_threshold_radians`] (`8` МП на поставляемых данных) |
     /// | `dword_703EA4` | [`crate::logic::unit_inv::UnitInv::mps_for_pose_change`] (`7`) |
-    /// | `sub_5B55B0(id, mode)` -- one shot, in three fire modes | [`shot::mp_cost`] |
-    /// | `sub_516510` -- the price of one hex | the body's own `mp_per_hex` snapshot, the same one a walked hex debits |
+    /// | `sub_5B55B0(id, mode)` — один выстрел в трёх режимах огня | [`shot::mp_cost`] |
+    /// | `sub_516510` — цена одного гекса | собственный снимок `mp_per_hex` тела, тот же, что списывает пройденный гекс |
     ///
     /// Девиации нет: `sub_537EF0` (`0x537EF0`-`0x537F34`, прочитана целиком) делит `mp_to_shot` на `autoshot_mps_factor` для режима `2` БЕЗ гейта `qty_in_auto_shot > 1`; прежний [`shot::mp_cost`] этот гейт добавлял (домысел с тултипа), и здесь его приходилось обходить повторным делением; теперь цена отвечает как у движка — один вызов, без ветки.
     /// Без `unit_inv.txt` (тестовая сцена, уровень без ассетов) резерва не вычислить — `0`, собственное «на этот ход клетку не выбирать» движка.

@@ -279,13 +279,9 @@ impl GameScene {
             set_widget_text(screen, "cost", cost.to_string());
             set_widget_text(screen, "description", item_description);
             set_widget_text(screen, "sale_cost", sale_cost.to_string());
-            // `hero_money` — the SQUAD's purse, same single counter `InventoryScreen`'s own
-            // `money` widget already shows (this method's own comment on that field, just above).
+            // `hero_money` — кошелёк ОТРЯДА, тот же единственный счётчик, что уже показывает виджет `money` у `InventoryScreen` (комментарий к этому полю выше).
             set_widget_text(screen, "hero_money", money.to_string());
-            // `hero_name` ≙ `sub_48A330`, и это то же `sub_52B5B0` (поле `+16`), что и у листа
-            // персонажа: ОТОБРАЖАЕМОЕ имя. 2026-08-20: раньше здесь стоял `sys_name` с оговоркой
-            // «локализованного имени порт не переживает загрузку» — с вехи E переживает,
-            // [`PopulationPlacement::display_name`].
+            // `hero_name` ≙ `sub_48A330`, то же `sub_52B5B0` (поле `+16`), что и у листа персонажа: ОТОБРАЖАЕМОЕ имя ([`PopulationPlacement::display_name`]; локализованное имя переживает загрузку).
             set_widget_text(
                 screen,
                 "hero_name",
@@ -294,9 +290,7 @@ impl GameScene {
             if let Some(text) = weight_text {
                 set_widget_text(screen, "weight", text);
             }
-            // `trader` — declared `widget`, not `static`, in `TradeScreen.txt`: same branch,
-            // same caveat as `HeroInfoScreen`'s `portrait` above, and unlikely to fire for the
-            // same reason.
+            // `trader` в `TradeScreen.txt` объявлен `widget`, а не `static`: та же ветка и та же оговорка, что у `portrait` в `HeroInfoScreen` выше, и срабатывать она вряд ли будет по той же причине.
             if let Some(sys_name) = &trade_partner_sys_name {
                 if let Some(widget) = screen.widget_mut("trader") {
                     if let Body::Static(art) = &mut widget.body {
@@ -311,16 +305,8 @@ impl GameScene {
         }
 
         // JournalScreen ---
-        // KDR-82, восстановлено 2026-09-21 (живой прогон владельца). Волна J1
-        // (разведдок docs/audit/2026-09-19-journal-full-recon.md §5, J-2) поменяла тексты
-        // местами по байтовому прочтению `sub_593180`/`sub_591CE0` (выводчик
-        // `sub_4724D0(node, text, code)`: 0 → `theme_name`, 1 → `theme_number`,
-        // 2 → `entry_number`, 3 → `content`): текст ЗАПИСИ → `theme_name`, заголовок
-        // ТЕМЫ → `content`. Живой прогон это чтение ОПРОГВЕРГ: игрок видит ТЕЛО записи
-        // в широком окне `content`, а в узкой полосе `theme_name` (293px) — короткий
-        // заголовок темы (симптом вернулся бы зеркально: «текст квеста пропал, одни
-        // заголовки»). Байтовое прочтение 593180/591CE0 требует переразбора — см.
-        // KNOWN_DIVERGENCES.md, раздел KDR-147-хвост.
+        // Байтовое прочтение `sub_593180`/`sub_591CE0` (выводчик `sub_4724D0(node, text, code)`: 0 → `theme_name`, 1 → `theme_number`, 2 → `entry_number`, 3 → `content`) ставит текст ЗАПИСИ → `theme_name`, заголовок ТЕМЫ → `content`. Живой прогон это ОПРОВЕРГ: игрок видит ТЕЛО записи в широком окне `content`, а в узкой полосе `theme_name` (293px) — короткий заголовок темы (зеркальный симптом: «текст квеста пропал, одни заголовки»).
+        // ОТСТУПЛЕНИЕ: байтовое прочтение 593180/591CE0 требует переразбора.
         // Раскладка порта: заголовок темы → `theme_name`, счётчик «тема/всего
         // тем» → `theme_number`, счётчик «запись/записей в теме» → `entry_number`, тело
         // записи → `content`.
@@ -662,7 +648,7 @@ impl GameScene {
         if !matches!(state, GameScreenState::Journal | GameScreenState::None) {
             self.screen_page = 0;
         }
-        // `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`): ОТКРЫТИЕ экрана раскладывает предметы заново четырьмя проходами по типам, и выровненное руками теряется — воспроизводится, а не «чинится»: координата живёт в объекте вида, который умирает вместе с экраном (разведка `plans/2026-08-13-handoff-queue-plan.md` §«Что разведка ИЗМЕНИЛА», п.1).
+        // `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`): ОТКРЫТИЕ экрана раскладывает предметы заново четырьмя проходами по типам, и выровненное руками теряется — воспроизводится, а не «чинится»: координата живёт в объекте вида, который умирает вместе с экраном.
         // ⚠️ Тело `sub_5B2190` дизассемблером не прочитано — воспроизводится КОНТРАКТ.
         match state {
             GameScreenState::Inventory => self.inventory_cells.clear(),

@@ -279,18 +279,13 @@ fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_o
     );
 }
 
-/// Review fix #3 (`KeyT` + captured mouse deadlock): entering tactical mode while the
-/// mouse is captured must release it immediately, not leave `cursor_mode()` reporting
-/// `Captured` until the player finds `Escape`.
-///
-/// ⚠️ Rewritten 2026-08-11: free-look is no longer the default, so this test has to ASK for
-/// it before it can test the way back out of it. What it guards is unchanged.
+/// Вход в тактический режим при захваченной мыши сразу отпускает её, а не оставляет `cursor_mode()` в `Captured`, пока игрок не найдёт `Escape` (`KeyT` + взаимная блокировка захвата мыши).
+/// ⚠️ Свободный взгляд больше не по умолчанию, поэтому тест сам его включает, чтобы проверить обратный выход; что он охраняет — не изменилось.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
     let mut scene = real_h_house();
-    // `-freelook`: without it the mouse cannot be captured at all and there is nothing to
-    // release. See `GameScene::free_look_enabled`.
+    // `-freelook`: без него мышь захватить нельзя и отпускать нечего (см. `GameScene::free_look_enabled`).
     scene.free_look_enabled = true;
     scene.tactical_cursor = false;
     let sound = SilentPlayer;

@@ -79,7 +79,7 @@ impl GameScene {
     }
 
     /// [`Self::debug_select`] по ГЕКСУ: выбирает тело с НАИМЕНЬШИМ номером на `hex` ([`Self::squad_anchor_hex`]). `false` — на гексе никого или гейт отказал.
-    /// ⚠️ `R4a1b`: «первое» — по номеру, а не по порядку расстановки: [`Self::bodies`] обходит реестр (адреса шага — у [`Self::body_by_sys_name`], повторять нельзя: шов игра не зовёт, и цитата завела бы в реестре соответствий запись без вызывающего). После `disappear` + `spawnz` порядки расходятся; записано в
+    /// ⚠️ «первое» — по номеру, а не по порядку расстановки: [`Self::bodies`] обходит реестр (адреса шага — у [`Self::body_by_sys_name`], повторять нельзя: шов игра не зовёт, и цитата завела бы в реестре соответствий запись без вызывающего). После `disappear` + `spawnz` порядки расходятся; записано в
     pub fn debug_select_by_hex(&mut self, hex: usize) -> bool {
         let Some(number) = self
             .bodies()
@@ -379,7 +379,7 @@ impl GameScene {
             .map(|rx| (rx.walker, rx.queue.iter().copied().collect()))
     }
 
-    /// `R4d` шов: что запись тела `index` считает играющим движением — пара к [`Self::debug_drawn_stance_pools`] со стороны ЛОГИКИ.
+    /// Шов: что запись тела `index` считает играющим движением — пара к [`Self::debug_drawn_stance_pools`] со стороны ЛОГИКИ.
     #[must_use]
     pub fn debug_body_playing(&self, index: usize) -> Option<PlayingAction> {
         self.entities.payload(index)?.playing
@@ -434,16 +434,12 @@ impl GameScene {
         self.close_say_window()
     }
 
-    /// M11-fix wave 4 test/capture seam for `Self::reload_body` — today the ORIGINAL's own key
-    /// `E` reaches it (the input manager reads the DIK 0x12 key, отчёт §1); the seam
-    /// stays for tests that drive the action without the keyboard.
+    /// Шов теста/захвата для `Self::reload_body`: сегодня до него доходит родная клавиша оригинала `E` (менеджер ввода читает DIK 0x12); шов остался для тестов, которые гоняют действие без клавиатуры.
     pub fn debug_reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
         self.reload_body(index)
     }
 
-    /// Test/capture seam for [`Self::unload_selected_weapon`] — the harness and unit tests
-    /// drive the button's action without a live widget hit (the real widget path is the
-    /// harness scenario's `click ui unload`).
+    /// Шов теста/захвата для [`Self::unload_selected_weapon`]: харнесс и юнит-тесты гоняют действие кнопки без попадания по живому виджету (настоящий путь через виджет — `click ui unload` сценария харнесса).
     #[doc(hidden)]
     pub fn debug_unload_weapon(&mut self, index: usize) -> Option<WeaponUnload> {
         let had_selection = self.selected;
@@ -458,7 +454,7 @@ impl GameScene {
         self.pick_up_from_ground(index)
     }
 
-    /// M11-fix test/capture seam: `KeyH` on the selected body ([`Self::use_medikit`]).
+    /// Шов теста/захвата: `KeyH` на выбранном теле ([`Self::use_medikit`]).
     pub fn debug_use_medikit(
         &mut self,
         index: usize,
@@ -466,22 +462,13 @@ impl GameScene {
         self.use_medikit(index)
     }
 
-    /// test/capture seam: what [`Self::set_stance`] has queued for the renderer and
-    /// [`Self::render`] has not yet handed to
-    /// [`GpuLevel::set_character_stance_pools_override`] -- `(entity number, that stance's five
-    /// clip pools)`. Exists so a headless test can assert that a body which just crouched was given
-    /// its `Sit` block's OWN pools (by measuring the queued `walk` pool's root motion and comparing
-    /// it against [`PopulationPlacement::crouch_walk_speed`]) without a GPU in the process.
+    /// Шов теста/захвата: что [`Self::set_stance`] поставил в очередь рендеру и [`Self::render`] ещё не передал [`GpuLevel::set_character_stance_pools_override`] — `(номер сущности, пять пулов клипов этой стойки)`. Нужен, чтобы headless-тест без GPU проверил: присевшему телу выданы СОБСТВЕННЫЕ пулы его блока `Sit` (замером корневого движения пула `walk` против [`PopulationPlacement::crouch_walk_speed`]).
     #[must_use]
     pub fn debug_pending_stance_pools(&self) -> &[(usize, StancePools)] {
         &self.pending_stance_pools
     }
 
-    /// test/capture seam: overwrite body `index`'s live movement-point balance
-    /// ([`PopulationPlacement::current_mp`]) -- the ONE state a test needs to reach the
-    /// `sub_527F40` refusal path deterministically, without walking a body most of the way across a
-    /// map first to drain it. A no-op for a body this port tracks no MP for at all
-    /// (`current_mp == None`, a vehicle/trader), which must not silently GAIN a balance here.
+    /// Шов теста/захвата: перезаписать живой баланс очков движения тела `index` ([`PopulationPlacement::current_mp`]) — единственное состояние, нужное, чтобы детерминированно дойти до ветки отказа `sub_527F40`, не гоняя тело через полкарты. Для тела, у которого порт МП не ведёт (`current_mp == None`, техника/торговец), ничего не делает: баланс там появиться не должен.
     pub fn debug_set_current_mp(&mut self, index: usize, mp: i32) {
         if let Some(placement) = self.try_body_mut(index) {
             if placement.current_mp.is_some() {
@@ -506,21 +493,13 @@ impl GameScene {
         }
     }
 
-    /// The move-range budget IN HEXES of whoever the overlay is anchored on -- what the
-    /// highlighted zone's width actually is ([`Self::overlay_anchor_budget_hexes`]'s public seam),
-    /// so a test can watch it widen when a body starts running instead of inferring it from the
-    /// border polygon's vertex count.
+    /// Бюджет хода В ГЕКСАХ у того, на ком якорится оверлей, — ширина подсвеченной зоны (публичный шов [`Self::overlay_anchor_budget_hexes`]); тест видит, как она расширяется при беге, а не выводит это по числу вершин границы.
     #[must_use]
     pub fn debug_move_budget_hexes(&self) -> u32 {
         self.overlay_anchor_budget_hexes()
     }
 
-    /// Test/capture seam: the per-hex price the walk currently under way was BUILT with
-    /// ([`crate::logic::movement::MovingBody::mp_per_hex`], `sub_5AD870`'s snapshot into
-    /// `UpdateMPDrv+12`), or `None` when nothing is walking. Exists so a test can tell that snapshot
-    /// apart from the body's own live [`crate::logic::movepoints::CharacterMovement::mp_per_hex`],
-    /// which [`Self::set_gait`] can change mid-route -- without it, "the price is a snapshot" can
-    /// only be asserted as `4 == 4` against a field nothing was able to write.
+    /// Шов теста/захвата: цена гекса, с которой ПОСТРОЕНА идущая сейчас ходьба ([`crate::logic::movement::MovingBody::mp_per_hex`], снимок `sub_5AD870` в `UpdateMPDrv+12`), или `None`, если никто не идёт. Тест отличает снимок от живого [`crate::logic::movepoints::CharacterMovement::mp_per_hex`], который [`Self::set_gait`] может сменить посреди маршрута; без шва «цена — снимок» проверялось бы как `4 == 4` по полю, которое некому было записать.
     #[must_use]
     pub fn debug_active_route_price(&self) -> Option<i32> {
         self.active_movements
@@ -528,7 +507,7 @@ impl GameScene {
             .map(|active| active.body.mp_per_hex())
     }
 
-    /// `R7` тестовый шов: прогнать пересчёт боевых стоек ещё раз
+    /// Тестовый шов: прогнать пересчёт боевых стоек ещё раз
     /// ([`Self::recompute_alert_stances`]).
     ///
     /// У оригинала пересчёт стоит один раз, на загрузке, поэтому живого второго вызывающего у него
@@ -538,13 +517,13 @@ impl GameScene {
         self.recompute_alert_stances();
     }
 
-    /// `R7` тестовый шов: отладочная одержимость (`-possess-any`, клавиша `P`) — чтобы проверка
+    /// Тестовый шов: отладочная одержимость (`-possess-any`, клавиша `P`) — чтобы проверка
     /// могла выделить тело не из отряда и убедиться, что маска стороны его всё равно не выдаёт.
     pub fn debug_possess_any(&mut self, on: bool) {
         self.possess_any = on;
     }
 
-    /// `R7` тестовый шов: кто занимает эту клетку сетки ([`Self::occupancy_by_hex`]).
+    /// Тестовый шов: кто занимает эту клетку сетки ([`Self::occupancy_by_hex`]).
     #[must_use]
     pub fn debug_occupant_of_hex(&self, hex: usize) -> Option<usize> {
         self.occupancy_by_hex()
@@ -554,31 +533,31 @@ impl GameScene {
             .map(|number| number as usize)
     }
 
-    /// `R7` тестовый шов: собранный уровень рендера — для съёмки, которой нужно спросить позу
+    /// Тестовый шов: собранный уровень рендера — для съёмки, которой нужно спросить позу
     /// костей ([`crate::level::gpu::GpuLevel::character_bone_world`]).
     #[must_use]
     pub fn debug_gpu(&self) -> Option<&crate::level::gpu::GpuLevel> {
         self.gpu.as_ref()
     }
 
-    /// `R7` тестовый шов: ПОСТАВИТЬ подрежим руками — для снимка «как было бы без пересчёта» (игра так не делает: считает [`Self::recompute_alert_stances`]); нужен съёмке кадра, где одно тело показано в обеих стойках.
+    /// Тестовый шов: ПОСТАВИТЬ подрежим руками — для снимка «как было бы без пересчёта» (игра так не делает: считает [`Self::recompute_alert_stances`]); нужен съёмке кадра, где одно тело показано в обеих стойках.
     pub fn debug_set_alert(&mut self, index: usize, alert: bool) {
         self.set_alert(index, alert);
     }
 
-    /// `R7` тестовый шов: подрежим тела ([`PopulationPlacement::alert`], `GraphHuman+52`).
+    /// Тестовый шов: подрежим тела ([`PopulationPlacement::alert`], `GraphHuman+52`).
     #[must_use]
     pub fn debug_alert(&self, index: usize) -> Option<bool> {
         self.try_body(index).map(|placement| placement.alert)
     }
 
-    /// `R7` тестовый шов: кого тело видит СЕЙЧАС ([`Self::visible_bodies`]). Пересчёт стойки спрашивает «кого вижу я», и отличить это от «кто видит меня» можно, собрав обе стороны отношения снаружи. Адреса оригинала не цитируются: стоят у [`Self::recompute_alert_stances`], повтор завёл бы запись реестра соответствий без вызывающих.
+    /// Тестовый шов: кого тело видит СЕЙЧАС ([`Self::visible_bodies`]). Пересчёт стойки спрашивает «кого вижу я», и отличить это от «кто видит меня» можно, собрав обе стороны отношения снаружи. Адреса оригинала не цитируются: стоят у [`Self::recompute_alert_stances`], повтор завёл бы запись реестра соответствий без вызывающих.
     #[must_use]
     pub fn debug_visible_bodies(&self, index: usize) -> Vec<usize> {
         self.visible_bodies(index).unwrap_or_default()
     }
 
-    /// `R7` тестовый шов: враждебен ли `subject` к `other` ([`Self::hostile_between`] — там адреса и разбор).
+    /// Тестовый шов: враждебен ли `subject` к `other` ([`Self::hostile_between`] — там адреса и разбор).
     #[must_use]
     pub fn debug_hostile_between(&self, subject: usize, other: usize) -> bool {
         self.hostile_between(subject, other)
@@ -620,19 +599,19 @@ impl GameScene {
         self.camera_mask = mask;
     }
 
-    /// `R4e` шов: завести настоящий поворот через [`Self::queue_rotation`] тем же путём, что ИИ перед выстрелом, — без подбора цели и хода стороны. Как [`Self::debug_fire_between`]: нужна ДЛИННАЯ деятельность на настоящих кадрах, а «сдать ход и ждать, пока сторона ИИ захочет повернуть именно это тело» — к делу не относится и от карты к карте разное.
+    /// Шов: завести настоящий поворот через [`Self::queue_rotation`] тем же путём, что ИИ перед выстрелом, — без подбора цели и хода стороны. Как [`Self::debug_fire_between`]: нужна ДЛИННАЯ деятельность на настоящих кадрах, а «сдать ход и ждать, пока сторона ИИ захочет повернуть именно это тело» — к делу не относится и от карты к карте разное.
     /// ⚠️ Адресов нет нарочно: стоят у [`Self::queue_rotation`], повтор завёл бы запись реестра соответствий без вызывающих.
     pub fn debug_turn_body(&mut self, body: usize, target_facing: f32) -> bool {
         self.queue_rotation(body, target_facing, activity::MASK_ROTATE_AIM)
     }
 
-    /// `R4e` шов: КОГО крутит поворот, идущий сейчас.
+    /// Шов: КОГО крутит поворот, идущий сейчас.
     #[must_use]
     pub fn debug_turning_body(&self) -> Option<usize> {
         self.active_rotation.as_ref().map(|rotation| rotation.index)
     }
 
-    /// `R4e` шов: кто к кому идёт — оба номера [`Self::pending_use`].
+    /// Шов: кто к кому идёт — оба номера [`Self::pending_use`].
     #[must_use]
     pub fn debug_pending_use(&self) -> Option<(usize, usize)> {
         self.pending_use

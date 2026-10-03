@@ -241,17 +241,14 @@ impl GameScene {
     ) -> hack::HackAttempt {
         let actor_body = actor.and_then(|index| self.try_body(index));
         let target_body = target.and_then(|index| self.try_body(index));
-        // Gate 1 also refuses a corpse: a dead body is not an actor anywhere else in this scene
-        // either ([`Self::try_select`]'s own gate).
+        // Проверка 1 отказывает и трупу: мёртвое тело нигде в сцене не актёр (та же проверка в [`Self::try_select`]).
         let has_actor = actor_body.is_some() && !actor.is_some_and(|index| self.is_gone(index));
         hack::HackAttempt {
             has_actor,
-            // Gate 2 is `sub_517300(target->data)` -- `tech.txt::type == robot`. A dead robot is
-            // refused here for the same reason a dead actor is refused above.
+            // Проверка 2 — `sub_517300(target->data)`: `tech.txt::type == robot`. Мёртвый робот отказывается по той же причине, что и мёртвый актёр выше.
             target_is_robot: target_body.is_some_and(|body| body.is_robot)
                 && !target.is_some_and(|index| self.is_gone(index)),
-            // Gate 3 is `force(target) != force(actor)`: the same faction code
-            // (`crate::logic::turn::Side::code`) on both sides means "already hacked".
+            // Проверка 3 — `force(target) != force(actor)`: один и тот же код фракции ([`crate::logic::turn::Side::code`]) с обеих сторон значит «уже взломан».
             same_force: match (actor_body, target_body) {
                 (Some(actor), Some(target)) => {
                     turn::side_of_team(&actor.team) == turn::side_of_team(&target.team)
@@ -267,19 +264,8 @@ impl GameScene {
         }
     }
 
-    /// M8 block 8: gate 4 of `sub_562040` -- `sub_52CBC0`
-    /// (`AIUtilsDetail::AccessibilityCalcer`), which this port already carries as
-    /// [`PassField::accessible`] (`sub_530530`).
-    ///
-    /// ⚠️ The ORIGINAL's exact rule is UNRESOLVED (recon §8.3: `sub_52CBC0` builds a visitor on the
-    /// stack and the rule lives inside it, unread). What runs here is this port's own already-ported
-    /// accessibility: flood the tactical field from the actor's hex, and ask whether the wave met
-    /// the robot within the actor's remaining move budget -- out of combat, `global` short-circuits
-    /// the budget entirely, exactly as `sub_530530` does. That is the same class of answer, from
-    /// the same subsystem, and it is stated here rather than presented as recovered.
-    ///
-    /// Before this call site existed, [`PassField::accessible`] was reachable from its own unit
-    /// tests and from nowhere else (`portmap.generated.json`: `no-callers`).
+    /// Проверка 4 из `sub_562040` — `sub_52CBC0` (`AIUtilsDetail::AccessibilityCalcer`), которую порт уже несёт как [`PassField::accessible`] (`sub_530530`).
+    /// ⚠️ Точное правило оригинала не установлено: `sub_52CBC0` строит посетителя на стеке, и правило лежит внутри него, не читанное. Здесь идёт уже портированная доступность порта: заливка тактического поля от гекса актёра и вопрос, встретила ли волна робота в пределах оставшегося бюджета хода; вне боя `global` обходит бюджет целиком, как `sub_530530`. Это ответ того же класса из той же подсистемы, и он так и назван, а не выдан за восстановленный.
     #[must_use]
     pub(in crate::level::scene) fn hack_reachable(
         &self,

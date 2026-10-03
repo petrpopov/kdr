@@ -336,14 +336,12 @@ impl GameScene {
         self.trade_heroes_in_radius()
     }
 
-    /// Блок C test seam: нажать `next_hero`/`prev_hero` экрана торговли —
-    /// [`Self::scroll_trade_hero`]'s own public seam.
+    /// Шов теста: нажать `next_hero`/`prev_hero` экрана торговли — публичный шов [`Self::scroll_trade_hero`].
     pub fn debug_scroll_trade_hero(&mut self, forward: bool) {
         self.scroll_trade_hero(forward);
     }
 
-    /// M8 block 8 test/capture seam: hacks `target` exactly the way a left click in hack mode
-    /// does, without a camera or a picking ray.
+    /// Шов теста/захвата: взломать `target` ровно так, как это делает левый клик в режиме взлома, без камеры и луча выбора.
     pub fn debug_hack(&mut self, target: usize) -> bool {
         self.hack_body(Some(target))
     }

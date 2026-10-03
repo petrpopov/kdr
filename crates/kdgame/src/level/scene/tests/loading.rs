@@ -539,7 +539,7 @@ fn a_missing_effect_table_is_reported_and_leaves_the_level_loadable() {
     );
 }
 
-/// `R8`, новая игра: реестр, оставленный ПРЕДЫДУЩЕЙ партией, стирается целиком — `sub_50E530(0)` при пустом списке точек входа; держатель после `drop` предыдущей сцены отдаёт новой загрузке именно его. Слоты, в которых села партия этой загрузки.
+/// Новая игра: реестр, оставленный ПРЕДЫДУЩЕЙ партией, стирается целиком — `sub_50E530(0)` при пустом списке точек входа; держатель после `drop` предыдущей сцены отдаёт новой загрузке именно его. Слоты, в которых села партия этой загрузки.
 fn squad_slots(scene: &GameScene) -> Vec<Option<usize>> {
     scene
         .squad()
@@ -666,7 +666,7 @@ fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex(
             None,
             &mut rng,
             &mut diagnostics,
-            // `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт, пустого достаточно.
+            // Тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт, пустого достаточно.
             &registry::Registry::new(),
             &mut crate::logic::kills::Kills::new(),
             // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
@@ -790,7 +790,7 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
             None,
             &mut rng,
             &mut diagnostics,
-            // `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт.
+            // Тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт.
             &registry::Registry::new(),
             &mut crate::logic::kills::Kills::new(),
             // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
@@ -1121,7 +1121,7 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
             None,
             &mut rng,
             &mut diagnostics,
-            // `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт.
+            // Тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт.
             &registry::Registry::new(),
             &mut crate::logic::kills::Kills::new(),
             // У тестовых сборок полосы нет — счёт 0, приёмник no-op.

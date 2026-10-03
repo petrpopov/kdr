@@ -9,7 +9,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
     let mut scene = real_level("prison");
-    // `R4a1`: перебор по НОМЕРАМ тел, а не по длине списка с дырами.
+    // Перебор по НОМЕРАМ тел, а не по длине списка с дырами.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     // Тот же поиск, что у других тестов выстрела: любая пара, которую принимает фабрика, от тела с настоящим оружием в инвентаре.
     let mut pair = None;
@@ -867,7 +867,7 @@ fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
         .inventory
         .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
 
-    // `R4c`: запас, которого взрыв не выберет: иначе метатель гибнет, смерть снимает его запись (`[ДИЗ 0x518C28..0x518C63]`), и здоровье после броска спросить не у кого. Меряется ветка «бросок вместо выстрела», не смертельность гранаты.
+    // Запас, которого взрыв не выберет: иначе метатель гибнет, смерть снимает его запись (`[ДИЗ 0x518C28..0x518C63]`), и здоровье после броска спросить не у кого. Меряется ветка «бросок вместо выстрела», не смертельность гранаты.
     scene.body_mut(thrower).health = Some(health::Health::full(100_000));
     let thrower_before = scene
         .body(thrower)
@@ -902,7 +902,7 @@ fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
 #[test]
 fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
     let mut scene = real_h_house();
-    // `R4a1`: перебор по номерам тел.
+    // Перебор по номерам тел.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     // Любая пара, чей выстрел резолвер принимает (линия чиста, оружие в руке); ОД и ОЗ восстанавливаются вокруг каждой пробы, чтобы поиск не исчерпал и не убил никого.
     let mut pair = None;
@@ -967,7 +967,7 @@ fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
 #[test]
 fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     let mut scene = real_h_house();
-    // `R4a1`: перебор по номерам тел.
+    // Перебор по номерам тел.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
@@ -1039,7 +1039,7 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     scene.body_mut(target).health = full;
 }
 
-/// M13 (P1-16): критерий приёмки вехи. Жалоба: «хакера на каком-то ходу застрелили, но непонятно кто, потому что анимации стрельбы нету». Стрелок обязан ЗАПРОСИТЬ строку `Shoot` при подъёме оружия и `Shoot Recoil` **раз на пулю**, на поставочном уровне и данных. Закрепляются три факта (три бага дают неподвижное тело):
+/// M13: критерий приёмки вехи. Жалоба: «хакера на каком-то ходу застрелили, но непонятно кто, потому что анимации стрельбы нету». Стрелок обязан ЗАПРОСИТЬ строку `Shoot` при подъёме оружия и `Shoot Recoil` **раз на пулю**, на поставочном уровне и данных. Закрепляются три факта (три бага дают неподвижное тело):
 /// 1. спуск ПЕРЕЖИВАЕТ вызов, что его начал (`fire_between` — фабрика, не резолвер);
 /// 2. точная последовательность клипов `sub_5BC260`: anim `12` (`Shoot`), затем `13` (`ShootRecoil`) раз на пулю `shot::rounds_per_pull`, затем `1` (`Walk`) и `2` (`Stay`) — коды из таблицы дизассемблированной `sub_545CF0`;
 /// 3. обе строки РАЗРЕШАЮТ клипы в поставочном `species/*.txt` этого тела; без этого зелёный результат доказал бы лишь, что порт просит то, чего в данных может не быть.
@@ -1047,7 +1047,7 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
 #[test]
 fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
     let mut scene = real_h_house();
-    // `R4a1`: перебор по номерам тел.
+    // Перебор по номерам тел.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     // Любая пара, чей выстрел принимает фабрика, от тела с настоящим оружием в инвентаре (магазин, а значит число пуль, под контролем теста).
     let mut pair = None;
@@ -1153,7 +1153,7 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
 #[test]
 fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
     let mut scene = real_h_house();
-    // `R4a1`: перебор по номерам тел.
+    // Перебор по номерам тел.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut wounded = None;
     'search: for shooter in numbers.iter().copied() {

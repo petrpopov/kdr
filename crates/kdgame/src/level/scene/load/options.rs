@@ -64,7 +64,7 @@ pub(in crate::level::scene) struct Incoming {
 }
 
 impl Incoming {
-    /// Собрать [`Incoming`] ИЗ СЕЙВА — вторая точка построения того же struct (`docs/superpowers/specs/2026-09-20-saves-design.md` §5). Всё, что у оригинала переживает лоад как состояние ЗАПУСКА (кошелёк `52BAD0`, архивы `50EC10`, реестр карт `52B920`, камера `52B800` — один объект `GraphPipe+60` на запуск, генератор `0x702B44`), едет отсюда, а не дефолтится первой загрузкой. Точки высадки нет — камеру наводит штатный путь построения `aim_camera_at_entry`.
+    /// Собрать [`Incoming`] ИЗ СЕЙВА — вторая точка построения того же struct. Всё, что у оригинала переживает лоад как состояние ЗАПУСКА (кошелёк `52BAD0`, архивы `50EC10`, реестр карт `52B920`, камера `52B800` — один объект `GraphPipe+60` на запуск, генератор `0x702B44`), едет отсюда, а не дефолтится первой загрузкой. Точки высадки нет — камеру наводит штатный путь построения `aim_camera_at_entry`.
     pub(in crate::level::scene) fn from_save(save: &crate::logic::saves::SaveData) -> Incoming {
         let squad = save.squad.as_ref().map_or_else(Squad::default, |saved| {
             let mut squad = Squad::default();
@@ -184,7 +184,7 @@ impl DebugOptions {
 /// Приёмник прогресса загрузки: `(фаза, доля ВНУТРИ фазы)`. Доля, а не готовая позиция полосы: позицию считает [`LoadProgressRanges::position`](super::load_progress::LoadProgressRanges::position) по диапазону фазы — там же, где живёт шипнутый баг «эффекты берут диапазон кэша»; загрузчик про числа `loadprogress.txt` не знает и знать не должен.
 pub type LoadProgressSink<'a> = &'a mut dyn FnMut(ProgressTick);
 
-/// Один тик загрузочной полосы: первая половина идёт фазами загрузчика ([`LoadStage`], диапазоны из `Scripts/loadprogress.txt`), вторая — шагами свежего уровня ([`LogicStage`], диапазон `[0.5, 1.0]` константой в коде, [ДИЗ 0x50C595]; раскладка — `docs/audit/recon-logic-load-progress.md`, `recon-spawn-progress-bar.md`).
+/// Один тик загрузочной полосы: первая половина идёт фазами загрузчика ([`LoadStage`], диапазоны из `Scripts/loadprogress.txt`), вторая — шагами свежего уровня ([`LogicStage`], диапазон `[0.5, 1.0]` константой в коде, [ДИЗ 0x50C595]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ProgressTick {
     /// Первая половина: `entrant_load_stage` — фаза и доля внутри неё.

@@ -1,4 +1,4 @@
-//! CPU-first level loading and the direct-wgpu game scene.
+//! Загрузка уровня на ЦП и игровая сцена на прямом wgpu.
 
 use super::assets::{AssetError, DecodedTexture};
 use super::basis::{BasisFace, BasisGeometry};
@@ -166,7 +166,7 @@ impl Drop for GameScene {
     }
 }
 
-/// Static-level inspection scene. Loading is CPU-only; [`GpuLevel`] is created only by `render`.
+/// Сцена статического уровня: загрузка только на ЦП, [`GpuLevel`] создаётся лишь в `render`.
 pub struct GameScene {
     assets: Rc<Assets>,
     /// Настройки, с которыми загружена сцена: переиспользуются при переходе между уровнями и возврате в меню
@@ -421,116 +421,30 @@ pub struct GameScene {
     turn_counter: u32,
     /// Куда смотрело тело в начале обзорного разворота (по номеру сущности): второй и третий отрезки меряются от этого, а не от живого курса ([`GameScene::start_sweep_leg`]).
     sweep_origin: BTreeMap<usize, f32>,
-    /// Debug seam (`-autoturn`): end the player's turn as soon as the ring hands it over.
-    ///
-    /// Off by default and never set by gameplay -- see
-    /// [`crate::core::cli::LaunchOptions::autoturn`] for why it exists.
+    /// Отладочный шов (`-autoturn`): закончить ход игрока, как только кольцо его отдало. По умолчанию выключен и игрой не ставится; зачем нужен — в [`crate::core::cli::LaunchOptions::autoturn`].
     autoturn: bool,
-    /// c: which entity number just stopped walking (arrived, or the
-    /// budget ran out) since the last time [`Self::render`] consumed this -- so the render loop can
-    /// push exactly ONE `Action::Stay` request for it (`Self::take_stopped_movement_action`).
-    /// Needed because [`Self::active_movement_transform`]/[`Self::active_movement_action`] both
-    /// return `None` the instant [`Self::advance_active_movement`] clears
-    /// [`Self::active_movement`] on arrival -- without a separate flag, the render loop would never
-    /// learn WHICH body to tell to stop, and that body's `crate::level::skin_pass::Instance` would
-    /// keep replaying `Action::Walk` forever (`crate::logic::idle::dispatch`'s `LOOPING_MASK`
-    /// branch never transitions itself away from `Walk` on its own -- module doc of that crate).
-    /// `None` most of the time, set for exactly one frame each time a walk ends.
-    /// п.2-бис: ВЕКТОР — пер-тельные ходьбы могут закончиться одним кадром (две
-    /// параллельные прибыли разом), и каждое остановившееся тело обязано получить
-    /// свой `Action::Stay`.
+    /// Номера тел, остановившихся с прошлого [`Self::render`] (дошли или кончился бюджет), — чтобы рендер выдал каждому ровно ОДИН `Action::Stay` (`Self::take_stopped_movement_action`). Нужен, потому что [`Self::active_movement_transform`]/[`Self::active_movement_action`] отвечают `None`, едва [`Self::advance_active_movement`] сбросил [`Self::active_movement`] при прибытии: без списка рендер не узнал бы, КАКОМУ телу сказать «стой», и его `crate::level::skin_pass::Instance` крутил бы `Action::Walk` вечно (ветка `LOOPING_MASK` в `crate::logic::idle::dispatch` сама из `Walk` не выходит). Вектор, потому что параллельные ходьбы могут кончиться одним кадром.
     just_stopped_movements: Vec<usize>,
-    /// Ходоки, чью ходьбу остановило замечание врага (`Self::interrupt_walk_at_hex`),
-    /// с номером замеченного — та же пара, которую `sub_5C0F20` кладёт в код 5
-    /// (`sub_5AEB10(5, &enemy)`). Потребляет шов [`AiWorld::take_walk_interrupt`]: сторона ИИ
-    /// снимает телу «отходивший» и переснимает ход (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: коды 4/5 →
-    /// фаза 1]. Запись живёт до Consumption — второй раз одно замечание ход не переснимает.
+    /// Ходоки, чью ходьбу остановило замечание врага (`Self::interrupt_walk_at_hex`), с номером замеченного — та же пара, которую `sub_5C0F20` кладёт в код 5 (`sub_5AEB10(5, &enemy)`). Потребляет шов [`AiWorld::take_walk_interrupt`]: сторона ИИ снимает телу «отходивший» и переснимает ход (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: коды 4/5 → фаза 1]. Запись живёт до потребления — второй раз одно замечание ход не переснимает.
     walk_sighting_interrupts: BTreeMap<usize, usize>,
-    /// (G5): тела, чьё движение доиграло на ПУСТОМ балансе очков —
-    /// код `7` «кончились мувпоинты», `sub_5AD6D0(this+8, 7)`: узел подписан на него тем же
-    /// подписочным механизмом, что и на код `5` выше (см. [`Self::walk_sighting_interrupts`]).
-    /// Потребляет шов [`AiWorld::take_move_points_interrupt`]: сторона ИИ принимает событие
-    /// для КАЖДОГО своего тела (движение могло доиграть, пока его владелец ждал завершения
-    /// курсора), а курсорное тело разбирает код в свитче `thinkAttack` (ветка `7`:
-    /// `phase = 3`, ход сдан на месте — у bots свои шесть обработчиков). Пишется ТОЛЬКО
-    /// компьютерным телам: у ходока-игрока узла нет, а номер после смерти переиспользуется —
-    /// устаревшее событие могло бы достаться чужому компьютерному телу.
+    /// Тела, чьё движение доиграло на ПУСТОМ балансе очков: код `7` «кончились мувпоинты», `sub_5AD6D0(this+8, 7)`; узел подписан на него тем же механизмом, что на код `5` выше ([`Self::walk_sighting_interrupts`]). Потребляет шов [`AiWorld::take_move_points_interrupt`]: сторона ИИ принимает событие для КАЖДОГО своего тела (движение могло доиграть, пока владелец ждал завершения курсора), а курсорное тело разбирает код в свитче `thinkAttack` (ветка `7`: `phase = 3`, ход сдан на месте; у bots свои шесть обработчиков). Пишется ТОЛЬКО компьютерным телам: у ходока-игрока узла нет, а номер после смерти переиспользуется — устаревшее событие досталось бы чужому телу.
     move_point_interruptions: BTreeSet<usize>,
-    /// Открытая очередь реакционного выстрела ([`WalkReaction`]) —
-    /// «вторая половина» момента KDR-83, `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`).
-    /// Открывается там же, где гёт KDR-83 останавливает ходьбу
-    /// ([`Self::interrupt_walk_on_new_enemy`]); доигрывается кадрами насоса ходьбы
-    /// ([`Self::advance_walk_reaction`]).
+    /// Открытая очередь реакционного выстрела ([`WalkReaction`]) — вторая половина остановки ходьбы: `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`). Открывается там же, где замечание врага останавливает ходьбу ([`Self::interrupt_walk_on_new_enemy`]); доигрывается кадрами насоса ходьбы ([`Self::advance_walk_reaction`]).
     walk_reaction: Option<WalkReaction>,
-    /// Body numbers of hostiles the player's squad has EVER spotted since this
-    /// scene was loaded — «уже видели». The original keeps the same memory as the KEYS of
-    /// the visibility matrix (`sub_554EF0`): a target's row/column key is inserted once,
-    /// at its FIRST sighting (`sub_554FE0`'s insert-on-miss), and the per-step purge
-    /// ([ДИЗ 0x555740..0x5557AE] — binary-search the row, then refresh every CELL via
-    /// `sub_5853B0`) never removes keys; the spotted-enemies icon list is rebuilt from
-    /// ALL matrix keys ([ДИЗ `sub_55DD70`]) — "seen at least once", current visibility
-    /// notwithstanding. `ReactionDrv`'s ctor ([ДИЗ `sub_5BFA80`]) pre-fills its
-    /// already-known set by walking the walker's matrix row, so an enemy already in the
-    /// matrix never blocks or re-blocks anything: the walk-interrupt gate's «new» means
-    /// «first sight this level», not «not in this walk's snapshot» (the n.log defect:
-    /// two stops on the same enemy #5, hexes 552 and 1169).
-    ///
-    /// The memory is per-SCENE on purpose: the original resets it exactly when a level
-    /// loads — `sub_555550` (full matrix reset) runs from `sub_50E610`, whose callers are
-    /// the new-game path `sub_50C4C0` and the save-load path `sub_50EC10`, and the matrix
-    /// is not serialized into any `logic_*` chunk. A fresh [`GameScene`] (per load, per
-    /// exit transition) reproduces that without extra plumbing.
-    ///
-    /// Recorded ONLY from the squad's own eyes ([`squad::PLAYER_TEAM`] walkers): the
-    /// original aggregates the team's sight into ONE shared row (the team spectator,
-    /// `sub_52BB60` — "the player team sees what any of its members sees"), while AI
-    /// walkers hold rows of their own; the AI's sightings are not this set's business.
+    /// Номера враждебных, которых отряд игрока КОГДА-ЛИБО видел с загрузки сцены («уже видели»). У оригинала та же память — КЛЮЧИ матрицы видимости (`sub_554EF0`): ключ цели вставляется один раз, при ПЕРВОМ замечании (вставка-при-промахе в `sub_554FE0`), а пошаговая чистка ([ДИЗ 0x555740..0x5557AE] — двоичный поиск строки, затем обновление каждой ЯЧЕЙКИ через `sub_5853B0`) ключей не убирает; список значков замеченных строится из ВСЕХ ключей ([ДИЗ `sub_55DD70`]) — «видели хотя бы раз», что бы ни было с видимостью сейчас. Конструктор `ReactionDrv` ([ДИЗ `sub_5BFA80`]) заранее заполняет свой набор «уже известных» строкой матрицы ходока, поэтому «новый» в проверке прерывания ходьбы значит «первое замечание на уровне», а не «нет в снимке этой ходьбы» (дефект n.log: две остановки на одном враге #5, гексы 552 и 1169).
+    /// Память на уровне СЦЕНЫ нарочно: оригинал сбрасывает её ровно при загрузке уровня — `sub_555550` (полный сброс матрицы) идёт из `sub_50E610`, вызывающие — путь новой игры `sub_50C4C0` и путь загрузки сейва `sub_50EC10`, а в `logic_*`-кусок матрица не сериализуется; свежая [`GameScene`] (на загрузку, на выход) воспроизводит это без обвязки.
+    /// Пишется ТОЛЬКО глазами отряда ([`squad::PLAYER_TEAM`]): оригинал сводит обзор команды в ОДНУ общую строку (наблюдатель команды, `sub_52BB60`: «команда игрока видит то, что видит любой её член»), у ИИ-ходоков строки свои; замечания ИИ этого набора не касаются.
     ever_seen_hostiles: std::collections::HashSet<usize>,
-    /// **п.31 аудита (§A8): память `StrategyDetail::VisSndPlayer`** (композит `sub_57EBA0`
-    /// строит его по `sub_57F3B0` на КАЖДОЕ тело со схемой звука): карта «уже отреагированных»
-    /// номеров (`+16`, чистится `sub_583BC0`) и максимум видимой опасности (`+8`).
-    ///
-    /// Ключ — номер тела-НАБЛЮДАТЕЛЯ; запись умирает вместе с телом (наблюдатель висит на
-    /// сущности) — порт вычищает записи исчезнувших тел в [`Self::observe_squad_sight`].
-    /// См. [`Self::vis_snd_player_notices`] — сам обработчик.
+    /// Память `StrategyDetail::VisSndPlayer` (композит `sub_57EBA0` строит его по `sub_57F3B0` на КАЖДОЕ тело со схемой звука): карта «уже отреагированных» номеров (`+16`, чистится `sub_583BC0`) и максимум видимой опасности (`+8`). Ключ — номер тела-НАБЛЮДАТЕЛЯ; запись умирает вместе с телом (наблюдатель висит на сущности), порт вычищает записи исчезнувших тел в [`Self::observe_squad_sight`]. Обработчик — [`Self::vis_snd_player_notices`].
     vis_voice_memory: std::collections::BTreeMap<usize, VisVoiceMemory>,
-    /// **п.31 аудита (§A8): состояние `StrategyDetail::ShootSndPlayer`** (тот же композит):
-    /// флаги `+8` (бит 3 «снова та же цель», бит 2 «взрыв лёг на записанную цель»), записанная
-    /// цель `+16` и счётчик промахов `+12` ( ветка `sub_583B20`: три ПОДРЯД завершённых
-    /// выстрела по одной цели без попадания → «critical miss»).
-    ///
-    /// Ключ — номер тела-СТРЕЛКА; см. [`Self::shoot_snd_player_*`] — обработчики.
+    /// Состояние `StrategyDetail::ShootSndPlayer` (тот же композит): флаги `+8` (бит 3 «снова та же цель», бит 2 «взрыв лёг на записанную цель»), записанная цель `+16`, счётчик промахов `+12` (ветка `sub_583B20`: три ПОДРЯД завершённых выстрела по одной цели без попадания → «critical miss»). Ключ — номер тела-СТРЕЛКА; обработчики — [`Self::shoot_snd_player_*`].
     shoot_voice_state: std::collections::BTreeMap<usize, ShootVoiceState>,
-    /// п.31 аудита (§A8): чья стрелковая активность обрабатывает ПРИЛЁТЫ ПУЛЬ прямо
-    /// сейчас. `advance_active_shot` вынимает `active_shot` из поля на время кадра, а
-    /// слушателю смерти (`sub_5832E0`, гейт `sub_633800(entity+48)` «стреляю») нужно знать,
-    /// что выстрел ещё ЖИВ, — убийство пулей происходит именно в этом окне.
+    /// Чья стрелковая активность обрабатывает ПРИЛЁТЫ ПУЛЬ прямо сейчас: `advance_active_shot` вынимает `active_shot` из поля на время кадра, а слушателю смерти (`sub_5832E0`, проверка `sub_633800(entity+48)` «стреляю») нужно знать, что выстрел ещё ЖИВ — убийство пулей происходит именно в этом окне.
     shot_arrivals_live: Option<usize>,
-    /// The spotted-enemy ICON LIST as ORDER — the port's rendition of the
-    /// original's linked list on the game form, `GameScreen+148` ([ДИЗ] ctor `sub_55DD70`
-    /// restores it from all visibility-matrix keys; `sub_464BE0` APPENDS a new icon and
-    /// stamps `"%d", len+1` as its on-screen number; `sub_466260` removes a node and
-    /// re-lays the grid; `sub_4646D0` clears it). The order is the spotting order, and it
-    /// is what makes Ctrl+digit stable ("jump to the N-th SPOTTED enemy", `sub_56B830`).
-    ///
-    /// The original's own dimming rules, each proven: an icon is REMOVED when the enemy
-    /// dies/disappears (the matrix drops the dead body's keys — [ДИЗ sub_582180 →
-    /// sub_5553C0/sub_555470], [ДИЗ sub_5C6960]) or stops being hostile ([ДИЗ
-    /// `sub_5738A0`: `sub_576130(entity) != 1` → `sub_56E6F0`); losing LINE OF SIGHT does
-    /// NOT remove it — the cell value ([ДИЗ `sub_585720`]) has no "visible right now"
-    /// term at all, so the "target lost" event cannot fire on a mere LOS break, and the
-    /// owner's nn.log defect («счёт до одного») never happens in the original.
-    ///
-    /// Maintained by [`Self::memorize_sighted`] (append) and [`Self::observe_squad_sight`]
-    /// (append + honest removals); per-scene for the same reason [`Self::ever_seen_hostiles`]
-    /// is. Hostility regained returns the icon WITHOUT a fresh sighting — `sub_56C300` asks
-    /// only "not listed yet" and "hostile", no visibility term ([ДИЗ `0x56C3CA..0x56C3E3`]),
-    /// the relations observer adds on the up-event ([ДИЗ `sub_5738A0`: `0x5738FA` →
-    /// `0x57390C`]) and the form-ctor restore runs over matrix keys ([ДИЗ `sub_55DD70`:
-    /// `0x55DE32..0x55DE53`]) — so the pass keeps "ever seen ∩ hostile ∩ alive". The one
-    /// approximated corner is ordering: a down-and-up hostility flip INSIDE one observation
-    /// gap keeps the old slot, while the original's remove-then-append moved the icon to
-    /// the end.
+    /// Список значков ЗАМЕЧЕННЫХ врагов как ПОРЯДОК — порт связного списка формы игры `GameScreen+148` ([ДИЗ] конструктор `sub_55DD70` восстанавливает его из всех ключей матрицы видимости; `sub_464BE0` ДОБАВЛЯЕТ значок и пишет `"%d", len+1` его номером на экране; `sub_466260` снимает узел и перекладывает сетку; `sub_4646D0` очищает). Порядок — порядок замечаний, на нём держится Ctrl+цифра («к N-му ЗАМЕЧЕННОМУ», `sub_56B830`).
+    /// Снятие значка (каждое правило оригинала доказано): враг умер/исчез (матрица роняет ключи мёртвого — [ДИЗ sub_582180 → sub_5553C0/sub_555470], [ДИЗ sub_5C6960]) или перестал быть враждебным ([ДИЗ `sub_5738A0`: `sub_576130(entity) != 1` → `sub_56E6F0`); потеря ЛИНИИ ОБЗОРА значок НЕ снимает: в значении ячейки ([ДИЗ `sub_585720`]) нет члена «виден сейчас», так что событие «цель потеряна» от одного обрыва обзора не срабатывает (дефект nn.log «счёт до одного» у оригинала невозможен).
+    /// Ведут [`Self::memorize_sighted`] (добавление) и [`Self::observe_squad_sight`] (добавление и честные снятия); на уровне сцены по той же причине, что [`Self::ever_seen_hostiles`]. Вернувшаяся враждебность возвращает значок БЕЗ нового замечания: `sub_56C300` спрашивает только «ещё не в списке» и «враждебен», члена видимости нет ([ДИЗ `0x56C3CA..0x56C3E3`]); наблюдатель отношений добавляет по событию «вверх» ([ДИЗ `sub_5738A0`: `0x5738FA` → `0x57390C`]), восстановление в конструкторе формы идёт по ключам матрицы ([ДИЗ `sub_55DD70`: `0x55DE32..0x55DE53`]) — значит, проход держит «видели ∩ враждебен ∩ жив».
+    /// ОТСТУПЛЕНИЕ: порядок в одном углу приближён — переворот враждебности вниз-и-вверх ВНУТРИ одного промежутка наблюдения оставляет старое место, а оригинал «убрал-потом-добавил» перенёс бы значок в конец.
     enemy_icon_roster: Vec<usize>,
     /// ≙ список `GameScreen::HackVehicleMgr` (`GameScreen+152`): взломанные роботы, добавленные СОБЫТИЕМ смены команды.
     /// Эмиттер — [`Self::recruit_into_player_squad`] (порт `sub_5287F0(тело, 4)`: событие 3 рождается там [ДИЗ 0x528AC9]);
@@ -553,18 +467,13 @@ pub struct GameScene {
     clip_caches: ClipCaches,
     /// Пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60`; читаются при загрузке населения.
     level_thresholds: crate::logic::experience::LevelThresholds,
-    /// ≙ аргумент, который `sub_548020` отдаёт `Person::sub_449850`: имя `hold_model` предмета → индекс в
-    /// [`crate::level::gpu::PreparedLevel::character_kinds`]. Ключ — логический путь `.SKIN` в нижнем регистре (как у кеша [`resolve_character_kind`]).
+    /// ≙ аргумент, который `sub_548020` отдаёт `Person::sub_449850`: имя `hold_model` предмета → индекс в [`crate::level::gpu::PreparedLevel::character_kinds`]. Ключ — логический путь `.SKIN` в нижнем регистре (как у кеша [`resolve_character_kind`]).
     /// ```text
     /// 0x548098  push 0x305                    ; the ACTIVE item, whatever slot it sits in
     /// 0x54809F  call 0x516a10
     /// 0x548105  call 0x449850                 ; Person:: weapon class + MODEL NAME
     /// ```
-    /// [ДИЗ] Проп — функция ПРЕДМЕТА, а не слота: оригинал заново читает запись предмета при каждой пересборке частей тела.
-    /// Заполняется только при ЗАГРУЗКЕ: таблицы предметов, материалы `units.shader` и список видов не переживают `load_population`,
-    /// а вид нельзя добавить в [`crate::level::gpu::PreparedLevel`] после сборки GPU-уровня. Покрывает любую модель, с которой хоть одно тело
-    /// спавнилось (в том числе перенесённый предмет), но не модель, которую не принёс никто. [ВЫВОД ПОРТА]
-    /// Модели нет, если у предмета нет `hold_model` (броня, патроны, ключи, деньги) или `.SKIN` не разрешился: рука ничего не рисует (пустая ветка `sub_548020`).
+    /// [ДИЗ] Проп — функция ПРЕДМЕТА, а не слота: оригинал заново читает запись предмета при каждой пересборке частей тела. Заполняется только при ЗАГРУЗКЕ: таблицы предметов, материалы `units.shader` и список видов не переживают `load_population`, а вид нельзя добавить в [`crate::level::gpu::PreparedLevel`] после сборки GPU-уровня; покрывает любую модель, с которой спавнилось хоть одно тело (и перенесённый предмет), но не модель, которую не принёс никто. [ВЫВОД ПОРТА] Модели нет, если у предмета нет `hold_model` (броня, патроны, ключи, деньги) или `.SKIN` не разрешился: рука ничего не рисует (пустая ветка `sub_548020`).
     prop_kinds: BTreeMap<String, usize>,
     /// Играющая сторона `Muffle::ISound` уровня (`SndPlayerImp` оригинала, [`crate::logic::sound::SoundBridge`]); без звукового движка (все headless-прогоны) ничего не играет.
     sound: sound::SoundBridge,

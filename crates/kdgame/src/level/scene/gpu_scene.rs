@@ -155,29 +155,29 @@ impl GpuScene for GameScene {
     /// Событие ввода сцены; клавиатура оригинала восстановлена дизассемблированием `GameFormDetail::UsualInputManager::update` (`sub_56A420`) по всем 56 байтам состояния клавиш.
     /// Таблица ниже — эталон для ветвей; чего в ней нет — добавка порта и помечена как такая.
     ///
-    /// | DIK | key | the ORIGINAL |
+    /// | DIK | клавиша | ОРИГИНАЛ |
     /// |---|---|---|
-    /// | `0x30` | `B` | hands ⇄ quick access (`sub_56B780`) — **not the inventory** |
-    /// | `0x17` | `I` | the inventory (`sub_56B270` → `sub_550850`) |
-    /// | `0x11` | `W` | `Switch2Stand` |
-    /// | `0x12` | `E` | reload |
-    /// | `0x13` | `R` | run |
-    /// | `0x1F` | `S` | crouch ⇄ stand |
-    /// | `0x2E` | `C` | `sub_56AE20` (meaning NOT worked out) |
-    /// | `0x24` | `J` | the journal |
-    /// | `0x31` | `N` | the next soldier |
-    /// | `0x32` | `M` | the game menu |
-    /// | `0x01` | `Esc` | a cascade of cancels, ending in that same menu |
-    /// | `0x02`–`0x0B` | `1`…`0` | select a soldier; Ctrl+digit → `sub_56B830`, Alt+digit → `sub_56B990` |
-    /// | `0x14` | `T` | `sub_56AE20`, but ONLY under `alternate-sit-key == 1` |
-    /// | `0x1A`/`0x1B` | `[` / `]` | previous / next quick-access item (`sub_56EFF0(e, 1/0)`) |
-    /// | `0x1C`/`0x9C` | Enter / Numpad Enter | end the turn |
-    /// | `0x33`/`0x34`/`0x35` | `,` `.` `/` | autoshot / snapshot / aimed |
-    /// | `0x39` | Space | the camera to the selected body |
-    /// | `0x3F`/`0x43` | F5 / F9 | quick save / quick load |
-    /// | `0x4A`/`0x4E` | Numpad − / + | the MESSAGE PANE one page down / up (`sub_4647A0`/`sub_464BA0`) |
-    /// | `0xC7` | Home | the roofs |
-    /// | `0x0F`/`0x26` | Tab / `L` (held) | the overlays (`sub_547CC0`) |
+    /// | `0x30` | `B` | руки ⇄ быстрый доступ (`sub_56B780`) — **не инвентарь** |
+    /// | `0x17` | `I` | инвентарь (`sub_56B270` → `sub_550850`) |
+    /// | `0x11` | `W` | `Switch2Stand` («встать») |
+    /// | `0x12` | `E` | перезарядка |
+    /// | `0x13` | `R` | бег |
+    /// | `0x1F` | `S` | присесть ⇄ встать |
+    /// | `0x2E` | `C` | `sub_56AE20` (смысл НЕ разобран) |
+    /// | `0x24` | `J` | журнал |
+    /// | `0x31` | `N` | следующий боец |
+    /// | `0x32` | `M` | меню игры |
+    /// | `0x01` | `Esc` | каскад отмен, заканчивающийся тем же меню |
+    /// | `0x02`–`0x0B` | `1`…`0` | выбрать бойца; Ctrl+цифра → `sub_56B830`, Alt+цифра → `sub_56B990` |
+    /// | `0x14` | `T` | `sub_56AE20`, но ТОЛЬКО при `alternate-sit-key == 1` |
+    /// | `0x1A`/`0x1B` | `[` / `]` | предыдущий / следующий предмет быстрого доступа (`sub_56EFF0(e, 1/0)`) |
+    /// | `0x1C`/`0x9C` | Enter / Numpad Enter | конец хода |
+    /// | `0x33`/`0x34`/`0x35` | `,` `.` `/` | очередь / навскидку / прицельный |
+    /// | `0x39` | Space | камера к выбранному телу |
+    /// | `0x3F`/`0x43` | F5 / F9 | быстрое сохранение / загрузка |
+    /// | `0x4A`/`0x4E` | Numpad − / + | панель СООБЩЕНИЙ на страницу вниз / вверх (`sub_4647A0`/`sub_464BA0`) |
+    /// | `0xC7` | Home | крыши |
+    /// | `0x0F`/`0x26` | Tab / `L` (удержание) | оверлеи (`sub_547CC0`) |
     ///
     /// `Num −`/`Num +` (`sub_4647A0`/`sub_464BA0` в `sub_56A420`) ходят по выдвижению панели сообщений (`GameScreen::MessageWindow`), а не по этажам: глосса «этаж вниз/вверх» в разведке — [ВЫВ];
 /// см. `ExpandMessages`/`CollapseMessages` в [`Self::run_hud_action`]. Клавиши этажа у оригинала нет вовсе.
@@ -192,11 +192,10 @@ impl GpuScene for GameScene {
     ///
     /// [ДИЗ] Форма игры вообще не обрабатывает `A D F G H K O P Q U V X Y Z`: исчерпывающий проход по 56 байтам состояния не находит читателя «нажато в этом кадре».
     /// `P`, `V`, `Z`, `K`, `F` лежат на пустом месте, но это ДОБАВКИ порта, помеченные в местах обработки; `H` (`gs_tip_special`) и `G` (модификатор `swap`) читаются из массива УДЕРЖАНИЯ.
-    /// `T` не из этих букв (у неё строка `sub_56AE20`), но свободна по ДАННЫМ [ДАН]: строка срабатывает лишь при `alternate-sit-key == 1`, флаге `sub_55D7B0` из `scripts/version.txt`;
+    /// `T` не из этих букв (у неё строка `sub_56AE20`), но свободна по ДАННЫМ ([ДАН], не [ДИЗ]): строка срабатывает лишь при `alternate-sit-key == 1`, флаге `sub_55D7B0` из `scripts/version.txt`;
     /// такого файла нет ни в одном из восьми `.pak`, ни в распакованном дереве, ни в стоке, так что `byte_710BF0` = 0 и колонка `alternate-sit-key == 1` мертва (так же `C` = `sub_56AE20`, а не приседание, и `,`/`/` не переставлены).
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
-        // Пока играет сюжетный ролик, ввод читает только он (политика TD-V01: Space — следующий клип, Esc — вся очередь, мышь — клип).
-        // Выше защёлок: цикл оригинала уровню управления не отдаёт, защёлкнутое под плёнкой нажатие не должно выстрелить после неё.
+        // Пока играет сюжетный ролик, ввод читает только он (Space — следующий клип, Esc — вся очередь, мышь — клип). Выше защёлок: цикл оригинала уровню управления не отдаёт, защёлкнутое под плёнкой нажатие не должно выстрелить после неё.
         if let Some(film) = self.movie.as_mut() {
             return film.on_event(event, ctx);
         }
@@ -272,36 +271,11 @@ impl GpuScene for GameScene {
                         (x as f32) * self.mouse_sensitivity / k,
                         (y as f32) * self.mouse_sensitivity / k,
                     );
-                    // Отсюда «прилипание»: позиция зажата в `[-1, W] × [-1, H]` ([ДИЗ]
-                    // `0x46AE56`), поэтому игрок, ведущий мышь за край, НАСЫЩАЕТ её на границе и
-                    // остаётся в полосе краевого скролла кадр за кадром (`Self::cursor_screen`).
-                    //
-                    // При зажатой правой или средней кнопке позиция НЕ ДВИГАЕТСЯ ≙
-                    // `CMouse+0x64` ([ДИЗ] `0x402E4A` пишет байт из «правая или средняя зажата»,
-                    // и опрос `0x4AD1D8 jne` тогда перескакивает весь блок зажима позиции). Игрок
-                    // крутит камеру вокруг точки, на которую показывает, и точка стоит.
-                    //
-                    // ⛔ **Накопитель камеры при этом копится обязательно** — в оригинале
-                    // `CMouse+0x18` пишется ДО того `jne` ([ДИЗ] `0x4AD1BF` против `0x4AD1D8`).
-                    // Заморозить его вместе с позицией значило бы обездвижить саму орбиту.
-                    //
-                    // ⚠️ Эта заморозка уже ломала ходьбу однажды (`c9f6571`, отозвана `d739170`), и
-                    // возвращается она только потому, что исчезла причина той поломки. Тогда порт
-                    // морозил СВОЮ копию позиции ОС-указателя, который продолжал ехать: игрок
-                    // отпускал кнопку, кликал не двинув мышь — и пик смотрел в доорбитную точку
-                    // экрана. Теперь на время жеста указатель ЗАПЕРТ (`Self::cursor_mode`), то есть
-                    // ОС-указатель тоже стоит, картинку рисует порт, и `Self::place_own_cursor` —
-                    // единственный писатель: замороженная позиция и нарисованный курсор физически
-                    // одно число. Сторожит это
-                    // `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now`.
-                    //
-                    // ⛔⛔ **Вне жеста позицию кладёт ОС, а не эти счётчики** — иначе курсор поехал
-                    // бы ВДВОЕ: незапертый указатель шлёт и `CursorPosition`, и `MouseMotion`, и оба
-                    // двигали бы одно поле. Живой прогон 2026-08-15 показал и обратную крайность:
-                    // пока замок держался ВСЁ время уровня, macOS переставала слать свободное
-                    // `MouseMoved` (остаётся только `*MouseDragged` при зажатой кнопке), и курсор
-                    // стоял намертво — «приклеен к центру экрана». ⇒ единственный писатель позиции
-                    // выбирается по тому, заперт ли указатель СЕЙЧАС.
+                    // «Прилипание»: позиция зажата в `[-1, W] × [-1, H]` ([ДИЗ] `0x46AE56`), поэтому мышь, уведённая за край, НАСЫЩАЕТ её на границе и остаётся в полосе краевого скролла (`Self::cursor_screen`).
+                    // При зажатой правой или средней кнопке позиция НЕ ДВИГАЕТСЯ ≙ `CMouse+0x64` ([ДИЗ] `0x402E4A` пишет байт «правая или средняя зажата», и опрос `0x4AD1D8 jne` перескакивает весь блок зажима): игрок крутит камеру вокруг точки, на которую показывает, и точка стоит.
+                    // ⛔ Накопитель камеры при этом копится обязательно: `CMouse+0x18` пишется ДО того `jne` ([ДИЗ] `0x4AD1BF` против `0x4AD1D8`); заморозка вместе с позицией обездвижила бы орбиту.
+                    // ⚠️ Заморозка позиции уже ломала ходьбу: порт морозил СВОЮ копию позиции ОС-указателя, а тот продолжал ехать, и клик без движения мыши целился в доорбитную точку. Теперь на время жеста указатель ЗАПЕРТ (`Self::cursor_mode`), картинку рисует порт, и `Self::place_own_cursor` — единственный писатель; сторожит `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now`.
+                    // ⛔ Вне жеста позицию кладёт ОС, а не эти счётчики: иначе курсор поехал бы ВДВОЕ (незапертый указатель шлёт и `CursorPosition`, и `MouseMotion`). Замок на весь уровень тоже ломал: macOS переставала слать свободное `MouseMoved`, и курсор «приклеивался к центру». Писатель выбирается по тому, заперт ли указатель СЕЙЧАС.
                     let camera_button_held = self.held_mouse_buttons.1 || self.held_mouse_buttons.2;
                     let pointer_locked = self.cursor_mode() == CursorMode::Captured;
                     if pointer_locked && !camera_button_held {
@@ -310,10 +284,7 @@ impl GpuScene for GameScene {
                         }
                     }
                     if !overlay {
-                        // Источник движения камеры ≙ `CMouse::poll` ([ДИЗ] `0x4AD1AA..0x4AD1BF`):
-                        // сырые счётчики устройства, домноженные на чувствительность, в накопитель,
-                        // который кадровый `sub_402CF0` вычерпывает. Копится независимо от того,
-                        // зажата ли кнопка, — ровно как в устройстве.
+                        // Источник движения камеры ≙ `CMouse::poll` ([ДИЗ] `0x4AD1AA..0x4AD1BF`): сырые счётчики устройства, домноженные на чувствительность, в накопитель, который кадровый `sub_402CF0` вычерпывает. Копится независимо от кнопки, как в устройстве.
                         self.cursor_delta.0 += scaled.0;
                         self.cursor_delta.1 += scaled.1;
                     }
@@ -321,9 +292,7 @@ impl GpuScene for GameScene {
             }
             return SceneCmd::Redraw;
         }
-        // B3: the in-game menu is a PENDING form (`sub_54F6E0`), so while it is up the level's
-        // own input manager is not ticked -- every event goes to the overlay first, and only the
-        // window-level ones (resize, focus, close) fall through to the level at all.
+        // Внутриигровое меню — ОТЛОЖЕННАЯ форма (`sub_54F6E0`): пока оно открыто, менеджер ввода уровня не тикает; каждое событие сначала идёт оверлею, до уровня доходят только оконные (размер, фокус, закрытие).
         if self.options.is_some() {
             if let Some(command) = self.pump_ingame_menu(&event) {
                 return command;
@@ -592,7 +561,7 @@ impl GpuScene for GameScene {
                     KeyCode::KeyY if !repeat => self.toggle_person_camera(),
                     // `H`: липкий режим взлома — родной (`gs_tip_special` «Взломать (Заж. H)»).
                     KeyCode::KeyH if !repeat => self.toggle_hack_mode(),
-                    // `K`: the medikit. The original has no hotkey (it is an inventory action).
+                    // `K`: аптечка. У оригинала горячей клавиши нет (это действие инвентаря).
                     KeyCode::KeyK if !repeat => {
                         if let Some(index) = self.selected {
                             match self.use_medikit(index) {
@@ -607,44 +576,19 @@ impl GpuScene for GameScene {
                             }
                         }
                     }
-                    // `V`: the grenade. Kept DESPITE being an addition, and this is the one
-                    // deliberate exception to "replace, do not add": the original throws from the
-                    // panel through `GrenadeThrowManager`'s aiming cursor, which this port does not
-                    // have, so removing the key would make grenades unreachable rather than
-                    // faithful. `X` (the shot) had no such excuse and is GONE -- Ctrl-click is the
-                    // original's own trigger and this port already resolves it
-                    // (`CursorManager::Attack`).
+                    // `V`: граната. Оставлена, хотя это добавка — единственное исключение из «заменять, а не добавлять»: оригинал бросает с панели прицельным курсором `GrenadeThrowManager`, которого у порта нет, и без клавиши гранаты стали бы недостижимы. `X` (выстрел) такого оправдания не имела и УБРАНА: Ctrl-клик — родной триггер, порт его уже разрешает (`CursorManager::Attack`).
                     KeyCode::KeyV if !repeat => {
                         self.throw_at_cursor();
                     }
-                    // M8 блок 3, `Z`: подобрать предмет с земли под ногами выбранного бойца.
-                    // В оригинале это перетаскивание из слота `S_GROUND` экрана инвентаря, и
-                    // экрана у порта пока нет -- клавиша стоит на том же основании, что `K`/`V`.
-                    // Без неё `sub_527F80` и `sub_5275C0` не исполнялись бы в игре ни разу, а
-                    // всё, что упало с убитого, оставалось бы на земле навсегда.
-                    //
-                    // Буква произвольна: все мнемоничные заняты, а `U` НЕЛЬЗЯ -- она снята
-                    // намеренно, потому что Alt-клик уже разрешает `CursorManager::Use`
-                    // (`KNOWN_DIVERGENCES.md`, раздел про горячие клавиши).
+                    // `Z`: подобрать предмет с земли под ногами выбранного бойца. У оригинала это перетаскивание из слота `S_GROUND` экрана инвентаря, экрана у порта пока нет; без клавиши `sub_527F80` и `sub_5275C0` в игре не исполнялись бы ни разу, и всё упавшее с убитого лежало бы на земле навсегда. Буква произвольна: мнемоничные заняты, а `U` НЕЛЬЗЯ — Alt-клик уже разрешает `CursorManager::Use`.
                     KeyCode::KeyZ if !repeat => {
                         if let Some(index) = self.selected {
                             self.pick_up_from_ground(index);
                         }
                     }
 
-                    // Отладочные читы ПОРТА для проверки боевой логики глазами.
-                    // У оригинала таких клавиш нет; исходные буквы владельца `G`/`H`/`M`
-                    // заняты (`G` -- защёлка swap-курсора выше оверлеев, `H` -- взлом,
-                    // `M` -- меню), а `I` -- единственная клавиша инвентаря, поэтому
-                    // выбраны свободные `Q`/`A`/`O`/`D`. Выбор и семантика записаны в
-                    // `docs/superpowers/specs/2026-09-04-kdr75-window-cheats.md`; двери те
-                    // же, что у sandbox харнесса (`god`/`mp`) и скриптового `give` --
-                    // одна дверь, два входа. Эта ветка стоит ПОСЛЕ гейтов «реплика»,
-                    // «открытый экран», «модальный вопрос», поэтому в меню, роликах и под
-                    // открытыми окнами клавиши мертвы, как и весь мир.
-                    //
-                    // `Q` -- тумблер неуязвимости отряда (и под чужим ходом тоже: это
-                    // глобальный флаг, а не приказ).
+                    // Отладочные читы ПОРТА (у оригинала таких клавиш нет). Буквы владельца `G`/`H`/`M` заняты (`G` — защёлка swap-курсора выше оверлеев, `H` — взлом, `M` — меню), `I` — единственная клавиша инвентаря, поэтому выбраны свободные `Q`/`A`/`O`/`D`. Двери те же, что у sandbox харнесса (`god`/`mp`) и скриптового `give`: одна дверь, два входа. Ветка стоит ПОСЛЕ проверок «реплика», «открытый экран», «модальный вопрос», поэтому в меню, роликах и под окнами клавиши мертвы, как и весь мир.
+                    // `Q` — тумблер неуязвимости отряда (и под чужим ходом: это глобальный флаг, а не приказ).
                     KeyCode::KeyQ if !repeat => {
                         let on = self.debug_god_squad_toggle();
                         eprintln!(
@@ -689,21 +633,8 @@ impl GpuScene for GameScene {
                     _ => {}
                 }
 
-                // The number row. `1`..`9`, `0` select squad members in the original
-                // (`sub_569D80` reads `byte_70DB8A..93`, i.e. `DIK_1..DIK_0`), and now that is ALL
-                // they do.
-                //
-                // ⛔ Живой прогон 2026-08-16: «я нажал 1, но вместо того чтобы хакер стал активным,
-                // я перешёл на уровень свободная зона». `Shift`+цифра держала здесь СОБСТВЕННЫЙ
-                // приём порта — уход с карты через `exit_N`, — и он выстрелил на цифре без
-                // `Shift`а. Приём удалён целиком, а не починен: у него появилась настоящая замена,
-                // конец хода на стыке ([`Self::request_end_turn`] ≙ `sub_569F30` состояние `6`),
-                // и второй вход в переход существовать не должен. Модификатор при этом всё равно
-                // чинится отдельно (`GpuScene::on_event`'s own latch), потому что `Shift` в этой
-                // игре ещё и вращает камеру стрелками.
-                //
-                // P1-17: the original's `sub_56B8F0` digit selection sits inside the skipped
-                // `sub_56A420` block, so it does not act mid-activity either.
+                // Цифровой ряд: `1`..`9`, `0` выбирают бойцов отряда, как у оригинала (`sub_569D80` читает `byte_70DB8A..93`, то есть `DIK_1..DIK_0`), и больше НИЧЕГО. Раньше `Shift`+цифра вела СОБСТВЕННЫЙ приём порта — уход с карты через `exit_N` — и он срабатывал на цифре без `Shift` («нажал 1, а перешёл на другой уровень»). Приём удалён целиком: ему есть настоящая замена, конец хода на стыке ([`Self::request_end_turn`] ≙ `sub_569F30` состояние `6`), второго входа в переход быть не должно. Модификатор чинится отдельно (защёлка `GpuScene::on_event`): `Shift` ещё и вращает камеру стрелками.
+                // Выбор `sub_56B8F0` по цифре стоит внутри пропущенного блока `sub_56A420`, поэтому посреди активности тоже не срабатывает.
                 if let Some(slot) = digit_hero_slot(code) {
                     if !self.player_input_locked() {
                         let (ctrl, alt) = (self.held_keys.ctrl, self.held_keys.alt);
@@ -929,35 +860,18 @@ impl GpuScene for GameScene {
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.set_anispeed(anispeed);
         }
-        // CRITICAL FIX: the ONE authoritative refresh point -- see
-        // `Self::cursor_pick_dirty`'s own doc for the full list of sites that can set it, and why
-        // an earlier revision (recomputing only from `UiEvent::CursorPosition`) left `Self::cursor_pick`
-        // stale under camera movement. Must run BEFORE `GridOverlayKey` is built below, so this
-        // frame's overlay reflects whatever the pick refresh just found, not last frame's.
+        // ЕДИНСТВЕННАЯ точка обновления выбора под курсором (места, которые его взводят, — в доке `Self::cursor_pick_dirty`): пересчёт только по `UiEvent::CursorPosition` оставлял `Self::cursor_pick` устаревшим при движении камеры. Идёт ДО сборки `GridOverlayKey` ниже, чтобы оверлей кадра отражал свежий выбор, а не прошлого кадра.
         self.refresh_cursor_pick_if_dirty();
-        // M8 (A) ≙ `sub_4B84E0`: while the camera rides a bone, its pose is rebuilt here, from
-        // the pose the population update left on that body.
-        //
-        // ⚠️ **One frame late, and deliberately so.** `SkinPass::update` runs inside
-        // `GpuLevel::render` below, so what this reads is the pose of the PREVIOUS frame. Sampling
-        // the clip a second time here to get today's would put the eye on a pose the body itself is
-        // not drawn in -- the same trap `Instance::update_held` documents for the held prop.
-        // Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+        // ≙ `sub_4B84E0`: пока камера едет на кости, её поза пересобирается здесь по позе, которую обновление популяции оставило на теле.
+        // ОТСТУПЛЕНИЕ: поза на кадр старше — `SkinPass::update` идёт внутри `GpuLevel::render` ниже; второй выбор клипа здесь поставил бы глаз на позу, в которой тело не рисуется (та же ловушка, что у `Instance::update_held` для оружия в руке).
         if self.drive_person_camera() {
             self.cursor_pick_dirty = true;
         }
-        // Recomputed only when the CURRENT key (`Self::overlay_anchor_hex` +
-        // `Self::cursor_target_hex`) disagrees with whatever `Self::grid_overlay` was last cached
-        // under -- see `GridOverlayKey`'s own doc for why this is a named key rather than an
-        // ever-Some-after-the-first-call cache. A key miss also marks the overlay dirty: the
-        // CONTENT changed, so the GPU needs the new content; since KDR-95 the layers are
-        // drawn unconditionally (no visibility gate).
+        // Пересчёт только когда ТЕКУЩИЙ ключ (`Self::overlay_anchor_hex` + `Self::cursor_target_hex`) не совпал с тем, под которым закэширован `Self::grid_overlay` (зачем именованный ключ, а не «всегда Some после первого вызова» — в доке `GridOverlayKey`). Промах ключа взводит и «грязность» оверлея: СОДЕРЖИМОЕ изменилось, GPU нужно новое; слои рисуются безусловно (проверки видимости нет).
         let current_key = GridOverlayKey {
             anchor: self.overlay_anchor_hex(),
             cursor: self.cursor_target_hex(),
-            // п.2-бис: ключ кэша слоя — живая ходьба (первая по старту); ходьб
-            // несколько, но слой маршрута меняет только показанная (`path_shown`)
-            // ходьба игрока, а она в бою одна.
+            // Ключ кэша слоя — живая ходьба (первая по старту): ходьб несколько, но слой маршрута меняет только показанная (`path_shown`) ходьба игрока, а она в бою одна.
             walk: self
                 .active_movements
                 .first()
@@ -967,13 +881,7 @@ impl GpuScene for GameScene {
             self.grid_overlay = Some((current_key, self.grid_overlay_layers()));
             self.grid_overlay_dirty = true;
         }
-        // b/M5.5c: read before `self.gpu` is borrowed mutably below (`Self::active_movement_transform`/
-        // `Self::active_movement_action`/`Self::take_stopped_movement_action` all take `&self`/
-        // `&mut self`, which would otherwise alias the `&mut self.gpu` borrow next). This point is
-        // already past both early-return GPU-error paths above, so `Self::just_stopped_movement`
-        // stays queued (not consumed, not lost) across any `render` call that returns before here --
-        // the NEXT one that reaches this point still finds it and pushes the one `Action::Stay`
-        // request a body that arrived needs.
+        // Читается до изменяемого займа `self.gpu` ниже (`Self::active_movement_transform`/`Self::active_movement_action`/`Self::take_stopped_movement_action` берут `&self`/`&mut self` и пересеклись бы с `&mut self.gpu`). Точка уже за обоими ранними выходами по ошибке GPU, поэтому `Self::just_stopped_movement` при любом `render`, вернувшемся раньше, остаётся в очереди (не потеряна, не съедена), и следующий шлёт тот единственный `Action::Stay`, что нужен прибывшему телу.
         let character_pushes = self.take_character_pushes();
         // `sub_445B70`: тело, из глаз которого смотрят, не рисуется — и снимается оно ЗДЕСЬ,
         // потому что перевод «размещение → рисуемое» знает только сцена. Раньше индекс уходил в
@@ -983,12 +891,8 @@ impl GpuScene for GameScene {
             .camera
             .attached_body()
             .and_then(|index| self.drawn_body(index));
-        // Built here for the same borrow reason as everything above -- `&mut self.gpu`
-        // below holds a mutable borrow of `self` for the rest of the block. `&mut self` because
-        // `apply_anchors` is incremental and records the size it was last applied at.
-        // Пока играет сюжетный ролик, интерфейсного слоя НЕТ — есть один
-        // непрозрачный лист плёнки на весь кадр (≡ рисующий своим кодом Bink оригинала,
-        // `sub_46BCE0`). Снимается до borrow'а `&mut self` ниже, из поля оверлея.
+        // Собирается здесь по той же причине заимствования: `&mut self.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
+        // Пока играет сюжетный ролик, интерфейсного слоя НЕТ — есть один непрозрачный лист плёнки на весь кадр (≡ рисующий своим кодом Bink оригинала, `sub_46BCE0`). Снимается до займа `&mut self` ниже, из поля оверлея.
         let film_frame = self.movie.as_mut().map(|film| film.render(ctx));
         let interface_overlay = match film_frame {
             // HiDPI: оба слоя в логическом холсте; умножение квадов — в ui_pass.

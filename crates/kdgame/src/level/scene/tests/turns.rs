@@ -321,7 +321,7 @@ fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
     scene.debug_kill_body(lor, Some(killer));
     kdr112_run_frames(&mut scene, 12);
 
-    // Движок `sub_575330` пишет syndicate↔player САМ (имя жертвы — «syndicate», слот 3 контекста), скрипт kill_lor добавляет bar_guard↔player. Обе пары ПОСТОЯННЫЕ (`docs/audit/recon-faction-relations-model.md`).
+    // Движок `sub_575330` пишет syndicate↔player САМ (имя жертвы — «syndicate», слот 3 контекста), скрипт kill_lor добавляет bar_guard↔player. Обе пары ПОСТОЯННЫЕ.
     let overrides = kdr112_overrides();
     for faction in ["syndicate", "bar_guard"] {
         assert!(
@@ -684,7 +684,7 @@ fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
     );
 }
 
-/// `disappear` носителя БЕЗ продолжения (`spawnz`): экипаж ждёт новый корпус один прогон скриптовой очереди и, не дождавшись, выбрасывается видимо на клетки вокруг места носителя ([`GameScene::drop_stranded_respawn_crews`] ≙ путь гибели `sub_5824F0` → `sub_598770`). У оригинала пассажиры остаются «в никуда» (`docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §1) — порт с переиспользованием номеров этого себе позволить не может. Раньше трамвай уезжал телепортом (`_bus_turn.act`: `disappear`+`spawnz`), хакер оставался запаркованным навсегда и «бежал от точки посадки одними кружками выделения».
+/// `disappear` носителя БЕЗ продолжения (`spawnz`): экипаж ждёт новый корпус один прогон скриптовой очереди и, не дождавшись, выбрасывается видимо на клетки вокруг места носителя ([`GameScene::drop_stranded_respawn_crews`] ≙ путь гибели `sub_5824F0` → `sub_598770`). У оригинала пассажиры остаются «в никуда» — порт с переиспользованием номеров этого себе позволить не может. Раньше трамвай уезжал телепортом (`_bus_turn.act`: `disappear`+`spawnz`), хакер оставался запаркованным навсегда и «бежал от точки посадки одними кружками выделения».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {

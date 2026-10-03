@@ -242,7 +242,7 @@ fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
     assert!(scene.selected().is_some());
 }
 
-/// Слагаемое снаряжения в сопротивлении действительно доходит до живого тела (`docs/audit/m6-combat.md` F1). Каждое проверяемое число прочитано с ШИПНУТЫХ ТАБЛИЦ вручную, а не получено проверяемым кодом: `science` на фазе 0 спавнит `oilrill` (`Scripts/Spawn/science.txt`: `oilrill ... (+ antishocker thermoregulator thermoregulator thermoregulator metabolism_accelerator ir_filter)` в колонке `implants`), строка `people.txt` — `flame_res 10  electric_res 50  shock_res 25`, импланты `equipment.txt` оценивает как `antishocker shock 45` и `thermoregulator flame 45`:
+/// Слагаемое снаряжения в сопротивлении действительно доходит до живого тела. Каждое проверяемое число прочитано с ШИПНУТЫХ ТАБЛИЦ вручную, а не получено проверяемым кодом: `science` на фазе 0 спавнит `oilrill` (`Scripts/Spawn/science.txt`: `oilrill ... (+ antishocker thermoregulator thermoregulator thermoregulator metabolism_accelerator ir_filter)` в колонке `implants`), строка `people.txt` — `flame_res 10  electric_res 50  shock_res 25`, импланты `equipment.txt` оценивает как `antishocker shock 45` и `thermoregulator flame 45`:
 ///
 /// | ось | база | надето | ожидается |
 /// |---|---|---|---|
@@ -304,7 +304,7 @@ fn a_body_wearing_nothing_of_a_resisted_flavour_keeps_exactly_its_table_resistan
     );
 }
 
-/// Собственный `hit_effect` техники переживает синтез `tech.txt` → [`crate::logic::items::WeaponInfo`], который нести его не может (`docs/audit/m4-characters.md` F6). `science` спавнит `cyber_spider_small` на фазе 0, ячейка `hit_effect` её строки `tech.txt` — `hit_shock_explosion` (читано с шипнутой таблицы, не с порта). Человеческий контроль столь же важен: тело из `people.txt` не должно нести здесь НИЧЕГО — его эффект попадания задан на патроне и ищется вживую, а порт, заполнивший поле всем, дал бы каждому выстрелу человека взрыв техники.
+/// Собственный `hit_effect` техники переживает синтез `tech.txt` → [`crate::logic::items::WeaponInfo`], который нести его не может. `science` спавнит `cyber_spider_small` на фазе 0, ячейка `hit_effect` её строки `tech.txt` — `hit_shock_explosion` (читано с шипнутой таблицы, не с порта). Человеческий контроль столь же важен: тело из `people.txt` не должно нести здесь НИЧЕГО — его эффект попадания задан на патроне и ищется вживую, а порт, заполнивший поле всем, дал бы каждому выстрелу человека взрыв техники.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_vehicles_own_hit_effect_survives_into_the_running_scene() {

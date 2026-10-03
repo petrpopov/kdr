@@ -753,8 +753,7 @@ fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
         "5 of `du`'s magazine and a box of the same calibre in the pack"
     );
 
-    // Flag up, cursor on the GRENADE (slot 24): a different icon, no cartridge line, no prices,
-    // and nothing to reload.
+    // Флаг поднят, курсор на ГРАНАТЕ (слот 24): другой значок, без строки патрона и цен, перезаряжать нечего.
     scene.body_mut(body).fast_access = true;
     scene.body_mut(body).fast_access_slot = Some(24);
     let thrown = panel(&scene);

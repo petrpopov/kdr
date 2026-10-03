@@ -108,21 +108,8 @@ pub struct PopulationPlacement {
     /// (формулы `unit_inv.txt` применимы к телам `people.txt`, [`crate::logic::movepoints::character_movement`]) и при незагрузившемся `Scripts/pol/unit_inv.txt` (диагностика в [`load_population`]).
     /// Снимок ФОРМУЛ (цена гекса, носимый вес, что дадут в начале хода); живой тратимый баланс — [`Self::current_mp`].
     pub movement: Option<crate::logic::movepoints::CharacterMovement>,
-    /// This body's LIVE movement-point balance -- the `int` the original keeps in
-    /// `stats[+0x0C]` (recon note `0x518DF0`), the one number every MP consumer in this port now
-    /// reads. It falls as the body walks (`crate::logic::movepoints::spend_mp`, once per hex
-    /// entered) and is ASSIGNED -- never added to -- at the start of its side's turn
-    /// (`crate::logic::turn::mp_restore`, `sub_51FCC0`: the previous turn's remainder is
-    /// NOT carried over).
-    ///
-    /// `None` exactly when [`Self::movement`] is `None` (a `tech.txt` vehicle -- which has its own
-    /// separate pool at `core[+64]` in the original, not modelled here at all -- a trader, or no
-    /// `unit_inv.txt`): "this port tracks no MP for this body", which is a different statement from
-    /// `Some(0)`, "this body has spent everything it had".
-    ///
-    /// Initialised at load to [`crate::logic::movepoints::CharacterMovement::turn_start_mp`], i.e.
-    /// as if the body's turn had just begun -- the original's own `sub_530710` does exactly that for
-    /// the side that starts, and `GameScene::load` self-starts the player's turn immediately.
+    /// ЖИВОЙ баланс очков движения тела — `int` из `stats[+0x0C]` оригинала (`0x518DF0`), единственное число, которое читают все потребители МП порта. Падает при ходьбе (`crate::logic::movepoints::spend_mp`, по разу на вошедший гекс) и ПРИСВАИВАЕТСЯ — не прибавляется — в начале хода стороны (`crate::logic::turn::mp_restore`, `sub_51FCC0`: остаток прошлого хода не переносится).
+    /// `None` ровно когда [`Self::movement`] — `None` (техника из `tech.txt` с отдельным пулом `core[+64]`, который здесь не моделируется; торговец; нет `unit_inv.txt`): «порт не ведёт МП для этого тела», а не `Some(0)` — «потратил всё». Инициализируется при загрузке [`crate::logic::movepoints::CharacterMovement::turn_start_mp`], как если бы ход только начался: `sub_530710` делает то же для начинающей стороны, а `GameScene::load` сразу сам начинает ход игрока.
     pub current_mp: Option<i32>,
     /// Шаг 4 `sub_530710` `[ДИЗ 0x530881..0x530897]` (turn26): величина, ОТНИМАЕМАЯ в начале хода от только что залитого баланса очков — оригинал читает `person+0xE8` и подаёт с минусом в `sub_518DF0`
     /// (тот же шов [`crate::logic::movepoints::spend_mp`], что списывает гексы: боевой гейт и зажим нулём внутри). Шаг 1 заливает, шаг 4 отнимает: порт с одним шагом 1 перегрантит очки телу с ненулевым полем.
@@ -187,7 +174,7 @@ pub struct PopulationPlacement {
     /// Что тело несёт — разрешается ОДИН раз при загрузке через [`crate::logic::loadout::equip`] и становится владеющим через [`crate::logic::carried::carry`]: иначе семь колонок спавна терялись и стрелять/тратить/раздевать было нечего.
     pub inventory: crate::logic::death::Inventory<crate::logic::carried::Carried>,
     /// ≙ поле `+72` объекта ХРАНИЛИЩА тела: читает `sub_516C40`, пишет `sub_51FC00` (с оповещением `0x1F`); говорит, ОТКУДА берётся активный предмет.
-    /// `sub_516A10` («дай активный предмет») — весь смысл флага [ВЫВ — `docs/audit/recon-keyboard-bindings.md` §3.2 целиком Hex-Rays-псевдокод]:
+    /// `sub_516A10` («дай активный предмет») — весь смысл флага [ВЫВ — целиком Hex-Rays-псевдокод]:
     /// ```text
     /// if ( *(this + 7) + 8 != 4 || *(this + 18) != 1 )   // 18 dwords = +72 bytes
     ///     v3 = slots[3];                                  // slot 3, group 3 = the HANDS
@@ -195,7 +182,7 @@ pub struct PopulationPlacement {
     ///     v3 = FastAccessStrategy(*(this + 71))->current();
     /// ```
     /// `false` = руки, `true` = курсор быстрого доступа ([`Self::fast_access_slot`]), обходящий группу `8` — все слоты кроме `0`: рюкзак и всё надетое ([`crate::logic::death::Group::Everything`]).
-    /// ⛔ Это не флаг «инвентарь открыт»: клавиша `B` переключает именно его и экрана не открывает ([ДИЗ] §3.1), кнопка HUD `13` (`sub_56B780`) читается как та же цепочка ([ВЫВ] §3.2).
+    /// ⛔ Это не флаг «инвентарь открыт»: клавиша `B` переключает именно его и экрана не открывает ([ДИЗ]), кнопка HUD `13` (`sub_56B780`) читается как та же цепочка ([ВЫВ]).
     /// При загрузке `false`: объект хранилища оригинала обнулён, спавн поле не пишет.
     pub fast_access: bool,
     /// ≙ курсор `StrategyDetail::UsualFastAccessStrategy` (`*(storage + 71)`): слот, из которого [`Self::fast_access`] `== true` читает активный предмет.
@@ -223,7 +210,7 @@ pub struct PopulationPlacement {
     pub record_dexterity: i32,
     /// `reaction` и `mechanics` того же ряда `people.txt` — снимок (таблицы не переживают загрузку) под ЛЕВУЮ колонку листа персонажа: `sub_58AD60` берёт восемь чисел у слота 3 менеджера повышения и раскладывает по виджетам
     /// `strength dexterity reaction accuracy wisdom mechanics sight health` [ДИЗ `0x58AD60`, порядок индексов 0..7 = порядок присваиваний в кадре, `sub_46D580` читает их полями `a2[6]`..`a2[12]` и `a2[18]`].
-    /// ⚠️ Уточняет `docs/archive/audit/recon-stats-experience-and-events.md` §1.4, где индексы `2` и `7` были «реакция или зрение — не установлено», а `6` предположительно здоровье [ВЫВ]: экран расставляет однозначно — `2` = реакция,
+    /// ⚠️ Уточняет прежнюю разведку, где индексы `2` и `7` были «реакция или зрение — не установлено», а `6` предположительно здоровье [ВЫВ]: экран расставляет однозначно — `2` = реакция,
     /// `6` = зрение (единственный float-геттер; `sight_radius` в `people.txt` дробный), `7` = здоровье. `None` у машины и торговца.
     pub reaction: Option<i32>,
     /// См. [`Self::reaction`] — колонка `mechanics` (индекс `5`, «вождение»).

@@ -19,7 +19,7 @@ impl GameScene {
         self.select(next);
     }
 
-    /// Кнопка `buy` ≙ `sub_5888C0` (`0x5888C0`) через [`crate::logic::trade::buy`]: гейт ранга, затем денег, затем перенос. ОТСТУПЛЕНИЕ (решение порта): предмет ложится в [`crate::logic::death::Group::Backpack`] покупателя: «переложить предмет игроку» у оригинала не дизассемблировано дальше вызова (`docs/audit/m8/recon-trade.md` §8, строка `0x5888C0`: «⛔ точки вызова в порте НЕТ» — нигде не закреплено, в какой карман ложится), а рюкзак — единственная группа, которую [`crate::logic::death::Inventory::insert`] никогда не отказывает ([`crate::logic::death::Group::insert_target`]): покупка не пропадёт из-за полного кармана, который игрок не выбирал.
+    /// Кнопка `buy` ≙ `sub_5888C0` (`0x5888C0`) через [`crate::logic::trade::buy`]: гейт ранга, затем денег, затем перенос. ОТСТУПЛЕНИЕ (решение порта): предмет ложится в [`crate::logic::death::Group::Backpack`] покупателя: «переложить предмет игроку» у оригинала не дизассемблировано дальше вызова (строка `0x5888C0`: «⛔ точки вызова в порте НЕТ» — нигде не закреплено, в какой карман ложится), а рюкзак — единственная группа, которую [`crate::logic::death::Inventory::insert`] никогда не отказывает ([`crate::logic::death::Group::insert_target`]): покупка не пропадёт из-за полного кармана, который игрок не выбирал.
     pub(in crate::level::scene) fn trade_buy(&mut self) {
         use crate::logic::death::Group;
         let Some(trader_index) = self.trade_partner() else {
@@ -219,7 +219,7 @@ pub(in crate::level::scene) fn occupant_lookup(
     move |hex: usize| occupancy.get(hex).copied().flatten()
 }
 
-/// Один лот прилавка `S_TRADE` — настоящий экземпляр предмета ([`carried::Carried`], с состоянием: заряд аптечки, патроны в магазине) и номер тела, выложившего его. Двойка нужна, потому что у прилавка нет хранилища за спиной (`MarketSlotDecorator` — декоратор без `Inventory`), а контракт закрытия торговли (`589060`, `docs/audit/2026-09-11-recon-contracts.md` §5.1) возвращает непроданное «исходные экземпляры исходному владельцу через owner-slot interface» и запрещает связывать возврат с текущим выделением. Владелец запоминается при выкладывании ([`Self::click_trade_slot`]) и живёт до закрытия сессии ([`Self::return_unsold_goods`]).
+/// Один лот прилавка `S_TRADE` — настоящий экземпляр предмета ([`carried::Carried`], с состоянием: заряд аптечки, патроны в магазине) и номер тела, выложившего его. Двойка нужна, потому что у прилавка нет хранилища за спиной (`MarketSlotDecorator` — декоратор без `Inventory`), а контракт закрытия торговли (`589060`) возвращает непроданное «исходные экземпляры исходному владельцу через owner-slot interface» и запрещает связывать возврат с текущим выделением. Владелец запоминается при выкладывании ([`Self::click_trade_slot`]) и живёт до закрытия сессии ([`Self::return_unsold_goods`]).
 pub(in crate::level::scene) struct CounterLot {
     pub(in crate::level::scene) owner: usize,
     pub(in crate::level::scene) item: carried::Carried,

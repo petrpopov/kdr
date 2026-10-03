@@ -19,7 +19,7 @@ pub(in crate::level::scene) struct PopulationAssembly {
     /// ⛔ `placements` и `characters` — РАЗНЫЕ нумерации: для индекса из [`Self::placements`] здесь индекс в [`Self::characters`] (`None` — тело не рисуется). Заполняется тем же циклом.
     /// Замер (`h_house` → `china_town`, конец хода): `placements=71`, `characters=68` — три торговца (`toru`, `samlee`, `doshi`) не рисуются, отрядный боец стоит в `placements[70]` и `characters[67]`:
     /// пуш `set_character_transform_override(70, …)` уходил в пустоту (логически шёл, фигурка стояла). На `h_house` (31/31, торговцев нет) перекоса нет — баг проявлялся только после перехода.
-    /// Числа — в нумерации ДО `R4a1`. Поле параллельно [`Self::placements`]; номера сущностей раздаёт [`seat_bodies`].
+    /// Числа — в прежней нумерации (до общего реестра). Поле параллельно [`Self::placements`]; номера сущностей раздаёт [`seat_bodies`].
     pub(in crate::level::scene) drawn: Vec<Option<usize>>,
     /// Константы `Scripts/pol/unit_inv.txt` этой загрузки, чтобы [`GameScene::set_gait`] переоценивал гекс тела (`sub_583730`) без перечитывания. `None`, когда файл не загрузился (`Copy`-структура из одиннадцати `f32`, [`crate::logic::unit_inv::UnitInv`]).
     pub(in crate::level::scene) unit_inv: Option<unit_inv::UnitInv>,
@@ -42,7 +42,7 @@ pub(in crate::level::scene) struct PopulationAssembly {
     /// (перекладывается, когда приехавший отряд фильтрует/переупорядочивает население; см. [`load_population`]).
     pub(in crate::level::scene) trader_stock: BTreeMap<usize, Vec<carried::Carried>>,
     /// Общий список сущностей этой загрузки: запись на каждое тело из [`Self::placements`], нагрузка — индекс тела.
-    /// Порядок итогового списка (сначала приехавший отряд, потом население): у движка к проходу расстановки отряд в реестре уже лежит (блок `R3` в [`load_population`]).
+    /// Порядок итогового списка (сначала приехавший отряд, потом население): у движка к проходу расстановки отряд в реестре уже лежит (блок реестра в [`load_population`]).
     pub(in crate::level::scene) entities: registry::Registry<usize>,
 }
 
@@ -86,7 +86,7 @@ pub(in crate::level::scene) const ALL_MOVES_SHOWN: u32 = hidden_movement::ENEMY_
 
 /// Три данные-управляемых члена формулы выстрела, снятые с записей стрелка.
 /// `sub_527930` читает их сам: угол конуса — `WeaponInfo+0x98` (`0x527985 movss xmm0,[eax+0x98]`, колонка `max_scatter`, дефолт `10.0f`), спад точности — `falloff_level` патрона (`ammo+0x7C`, загрузчик `sub_53DE10`),
-/// спад урона — код доп. урона боеприпаса через manager+52 / bullet+52 в коэффициент `sub_584750`. Цепочки и диапазоны — `docs/superpowers/specs/2026-09-05-kdr80-shot-damage-full-tract.md` §2.
+/// спад урона — код доп. урона боеприпаса через manager+52 / bullet+52 в коэффициент `sub_584750`.
 pub(in crate::level::scene) struct ShotFormula {
     pub(in crate::level::scene) cone_angle_degrees: f32,
     pub(in crate::level::scene) accuracy_falloff: f32,
@@ -197,8 +197,7 @@ pub(in crate::level::scene) fn load_population(
         squad,
         placements: Vec::new(),
         drawn: Vec::new(),
-        // No body was placed at all, so there is nothing whose hex price could ever be recomputed
-        // -- see `PopulationAssembly::unit_inv`.
+        // Тел не поставлено вовсе, так что пересчитывать цену гексов некому (см. `PopulationAssembly::unit_inv`).
         unit_inv: None,
         stance_pools: Vec::new(),
         item_tables: ItemTables::default(),
@@ -241,12 +240,7 @@ pub(in crate::level::scene) fn load_population(
             crate::logic::experience::LevelThresholds::parse(b"0").expect("порог 0 читается")
         }
     };
-    // M8 (B2): the biography `HeroInfoScreen` shows lives in the OVERLAY, not in the table.
-    // `people.txt`'s own `description` column reads `-` on all 166 rows (measured), and the real
-    // text is `people.<sys_name>.description` in `Scripts/pol/locale2.txt` (317 `people.*` keys).
-    // `PeopleTables::localize` deliberately does not fold it into `PersonInfo::description` -- its
-    // own doc says so, and says the reason is that no screen existed to show it. One does now, so
-    // the screen's own loader reads the overlay directly, exactly as that note prescribed.
+    // Биография для `HeroInfoScreen` живёт в ОВЕРЛЕЕ, а не в таблице: колонка `description` в `people.txt` — `-` во всех 166 строках (замер), настоящий текст — `people.<sys_name>.description` в `Scripts/pol/locale2.txt` (317 ключей `people.*`). `PeopleTables::localize` нарочно не вливает его в `PersonInfo::description` (экрана для него не было); теперь экран есть, и его загрузчик читает оверлей напрямую, как та пометка и предписывала.
     let locale2 = crate::logic::locale2::Locale2::load_or_empty(assets);
     let table = match load_spawn_table(assets, level_name) {
         Ok(table) => table,
@@ -270,10 +264,7 @@ pub(in crate::level::scene) fn load_population(
         }
     };
 
-    // M4 phase A: what a body holds decides which `species/*.txt` COLUMN its clips come from
-    // (`crate::logic::hold`). A table that will not load is diagnosed and replaced with an empty
-    // one rather than failing the level -- every body then resolves to
-    // `hold::EMPTY_HANDS_CLASS`, exactly the behavior this port had before the class existed.
+    // Что тело держит в руках, решает, из какой КОЛОНКИ `species/*.txt` берутся его клипы (`crate::logic::hold`). Таблица, которая не грузится, диагностируется и заменяется пустой, уровень не падает: тогда каждое тело разрешается в `hold::EMPTY_HANDS_CLASS` — поведение порта до появления класса.
     let item_tables = match ItemTables::load(assets) {
         Ok(tables) => tables,
         Err(error) => {
@@ -285,9 +276,7 @@ pub(in crate::level::scene) fn load_population(
             ItemTables::default()
         }
     };
-    // A spawn table's `hands` cell names an `item_sets.txt` SET, never an item directly
-    // (`crate::logic::hold::hands_item_name`'s own doc measures this) -- without the sets no body
-    // resolves a weapon at all, so an unreadable file is diagnosed the same way.
+    // Ячейка `hands` таблицы спавна называет НАБОР `item_sets.txt`, а не предмет напрямую (замер — в доке `crate::logic::hold::hands_item_name`): без наборов ни одно тело не разрешает оружие, поэтому нечитаемый файл диагностируется так же.
     let item_sets = match ItemSets::load(assets) {
         Ok(sets) => sets,
         Err(error) => {
@@ -299,17 +288,8 @@ pub(in crate::level::scene) fn load_population(
             ItemSets::default()
         }
     };
-    // `-give <sys_name>`: resolved ONCE here, against the SAME `item_tables` every body's
-    // own `hands` slot resolves against, rather than once per body -- see this function's own
-    // "`-give`" doc section above for the substitution rule and
-    // `crate::core::cli::LaunchOptions::give` for why the flag exists at all. `None` either
-    // because `-give` was not given, or because the name it named resolves nowhere -- the two
-    // are told apart below so the second one is diagnosed instead of silently doing nothing.
-    // NOT `hold::resolve`: its `ItemTables::kind_of` hop answers `Ammo` for `fiery_grenade`
-    // (both tables carry it), and `ammunition.txt` has no `hold_model`/`hold_type` column at all
-    // -- so `-give fiery_grenade` used to resolve to "holds nothing, changes no class" and, since
-    // this commit's inventory half, would have put a CARTRIDGE in a hand. `resolve_holdable`
-    // tries exactly the three tables this flag's own diagnostic below already names.
+    // `-give <sys_name>`: разрешается ОДИН раз здесь, по тем же `item_tables`, по которым разрешается слот `hands` каждого тела (правило подстановки — в разделе «`-give`» доки функции, зачем флаг — в `crate::core::cli::LaunchOptions::give`). `None` — флага нет или названное имя не разрешается нигде; их различают ниже, чтобы второе диагностировалось, а не молча ничего не делало.
+    // НЕ `hold::resolve`: его ход через `ItemTables::kind_of` отвечает `Ammo` для `fiery_grenade` (есть в обеих таблицах), а в `ammunition.txt` нет колонок `hold_model`/`hold_type`, и `-give fiery_grenade` положил бы в руку ПАТРОН. `resolve_holdable` пробует ровно три таблицы, названные диагностикой ниже.
     let give_override = give.and_then(|name| hold::resolve_holdable(&item_tables, name));
     if let Some(name) = give {
         if give_override.is_none() {
@@ -455,7 +435,7 @@ pub(in crate::level::scene) fn load_population(
         None => Vec::new(),
     };
     let squad_landed = landed.len();
-    // `R9` (`sub_50BC40`): реестр уровня начинается ДО прохода расстановки, отряд в нём первым; конструктор `DoNotSpawnTeammateRule` снимает имена с ЭТОГО обхода (`begin(0x100, 4, 0x3B0000)` по реестру на момент загрузки).
+    // (`sub_50BC40`): реестр уровня начинается ДО прохода расстановки, отряд в нём первым; конструктор `DoNotSpawnTeammateRule` снимает имена с ЭТОГО обхода (`begin(0x100, 4, 0x3B0000)` по реестру на момент загрузки).
     // Содержимое на поставочных данных то же, что список `landed` (записи `0..squad_landed`), но узел обязан быть «строка → маска».
     let mut entities: registry::Registry<usize> = registry::Registry::new();
     for index in 0..squad_landed {
@@ -506,7 +486,7 @@ pub(in crate::level::scene) fn load_population(
             rng,
             &mut occupied,
             difficulty,
-            // `R9` (`sub_50BC40`, `DoNotSpawnTeammateRule`): имена — ОБХОДОМ РЕЕСТРА. `[ДИЗ 0x50C4C0:127]` `sub_50BC40(rule, 256, 4)`; конструктор правила
+            // (`sub_50BC40`, `DoNotSpawnTeammateRule`): имена — ОБХОДОМ РЕЕСТРА. `[ДИЗ 0x50C4C0:127]` `sub_50BC40(rule, 256, 4)`; конструктор правила
             // (`[ПСК 0x50BC40]`, подтверждён чтением) идёт `begin(256, 4, 0x3B0000)` по реестру на момент загрузки и складывает имена. Реестр заведён выше (отряд первым — `[ДИЗ 0x5107C0]`).
             &teammates,
             // Счётчики убитых и поимённые вето — тот же синглтон, что читает и ДОПОЛНЯЕТ этот проход (Count — find-or-create, `[ДИЗ 0x579199]`).
@@ -550,7 +530,7 @@ pub(in crate::level::scene) fn load_population(
         progress(ProgressTick::Logic(LogicStage::InitEntities, 0.91));
         progress(ProgressTick::Logic(LogicStage::Done, 1.0));
     }
-    // R3: реестр ПРОХОДА — каждое посаженное тело записью, нагрузка = его номер в `all_placed`
+    // Реестр ПРОХОДА — каждое посаженное тело записью, нагрузка = его номер в `all_placed`
     // (`spawn_runtime::Population::registry`). Перенумеровывается в реестр УРОВНЯ ниже, тем же
     // выражением, что и ключи товара.
     let pass_entities: registry::Registry<usize> = this_phase.registry;
@@ -564,7 +544,7 @@ pub(in crate::level::scene) fn load_population(
     // список и ключи собирались двумя отдельными шагами, держался он только тем, что `insert` шёл
     // ровно перед `push`. Так его видно типом.
     //
-    // R3: третьим членом отсюда выходит ПЕРЕНУМЕРАЦИЯ — «тело номер N прохода расстановки
+    // Третьим членом отсюда выходит ПЕРЕНУМЕРАЦИЯ — «тело номер N прохода расстановки
     // стало телом номер M итогового списка, либо не стало никем». Она нужна ровно тому же, чему
     // и пересчёт ключей товара: реестр сущностей ниже держит номер тела в ИТОГОВОМ списке, а
     // проход знает только свои собственные номера.
@@ -576,21 +556,9 @@ pub(in crate::level::scene) fn load_population(
         Vec<Option<usize>>,
     );
     let (placed_bodies, trader_stock, renumbered): SeatedBodies = if incoming.is_some() {
-        // ⚠️ Условие — `incoming.is_some()`, а НЕ `landed.is_empty()`. Приехать может и пустой
-        // отряд (переезд с карты, где он не сформировался), а фильтр строк «свой» ниже обязан
-        // отработать всё равно: без него тела команды игрока из таблицы этой карты нарисуются
-        // вторыми экземплярами.
-        //
-        // U4: приехавшие тела идут ПЕРВЫМИ -- обоснование в блоке `[ДИЗ]` выше, у самой
-        // посадки. Именно поэтому пересчёт ключей `trader_stock_all` обязателен: номера тел
-        // населения сдвигаются на длину отряда, и без пересчёта товар уехал бы не тому торговцу.
-        //
-        // A landing squad is never a trader, so only the squad prefix and the FILTER below can
-        // move a trader's index -- built by hand (not `.filter().collect()`) so each kept body's
-        // NEW index is known at the moment it is known, which is the only way to re-key
-        // `trader_stock_all` without a second, brittle "guess which body this stock belonged to"
-        // pass. `bodies.len()` already counts the squad prefix, so the shift comes out of the same
-        // expression rather than out of a separate offset.
+        // ⚠️ Условие — `incoming.is_some()`, а НЕ `landed.is_empty()`: приехать может и пустой отряд (переезд с карты, где он не сформировался), а фильтр строк «свой» ниже обязан отработать всё равно, иначе тела команды игрока из таблицы этой карты нарисуются вторыми экземплярами.
+        // Приехавшие тела идут ПЕРВЫМИ (обоснование — в блоке `[ДИЗ]` выше, у самой посадки), поэтому пересчёт ключей `trader_stock_all` обязателен: номера тел населения сдвигаются на длину отряда, и без пересчёта товар уехал бы не тому торговцу.
+        // Приезжий отряд торговцем не бывает, поэтому индекс торговца двигают только префикс отряда и ФИЛЬТР ниже; собирается руками (не `.filter().collect()`), чтобы НОВЫЙ индекс каждого оставленного тела был известен сразу, — иначе `trader_stock_all` не перекласть без второго хрупкого прохода «угадай, чьим был склад». `bodies.len()` уже считает префикс отряда, так что сдвиг выходит из того же выражения.
         let mut bodies: Vec<PlacedCharacter> = landed;
         bodies.reserve(all_placed.len());
         let mut stock_by_body: BTreeMap<usize, Vec<carried::Carried>> = BTreeMap::new();
@@ -619,12 +587,8 @@ pub(in crate::level::scene) fn load_population(
         let renumbered = (0..all_placed.len()).map(Some).collect();
         (all_placed, trader_stock_all, renumbered)
     };
-    // ОБЩИЙ СПИСОК СУЩНОСТЕЙ уровня. `[ДИЗ 0x516550]` у движка — статический массив на 256 слотов (`0x70F648`), индекс слота ЕСТЬ номер сущности; тело попадает в него при создании
-    // (`sub_516E90` — последний вызов каждой из трёх фабрик `EntityBuilder`), а к проходу расстановки приехавший отряд в нём уже лежит: заход на карту `sub_5107C0` не пересоздаёт его записи,
-    // а сносит чужие (`sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)`). Поэтому отряд регистрируется ПЕРВЫМ, население — после, в порядке итогового списка.
-    // Нагрузка записи — номер тела в `placed_bodies`, он же номер в `placements`.
-    // Младший байт слова — СТОРОНА, её раздаёт проход расстановки по колонке `team` (`spawn_runtime::team_byte_for`: адреса трёх мест вызова слота 5 `EntityBuilder`, таблица парсера `sub_549160`).
-    // Слово берётся из реестра ПРОХОДА со своей стороной, дописывается одно — `0x04` тем, кто на этой карте вступает в отряд.
+    // ОБЩИЙ СПИСОК СУЩНОСТЕЙ уровня. `[ДИЗ 0x516550]` у движка — статический массив на 256 слотов (`0x70F648`), индекс слота ЕСТЬ номер сущности; тело попадает в него при создании (`sub_516E90` — последний вызов каждой из трёх фабрик `EntityBuilder`), а к проходу расстановки приехавший отряд уже лежит в нём: заход на карту `sub_5107C0` не пересоздаёт его записи, а сносит чужие (`sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)`). Поэтому отряд регистрируется ПЕРВЫМ, население — после, в порядке итогового списка. Нагрузка записи — номер тела в `placed_bodies`, он же номер в `placements`.
+    // Младший байт слова — СТОРОНА из колонки `team` (`spawn_runtime::team_byte_for`: адреса трёх мест вызова слота 5 `EntityBuilder`, таблица парсера `sub_549160`); слово берётся из реестра ПРОХОДА со своей стороной, дописывается одно — `0x04` тем, кто на этой карте вступает в отряд.
     // `[ДИЗ 0x5C6780..0x5C67D8]` `0x04` ставится в момент ВСТУПЛЕНИЯ в отряд, а не при создании тела и не по тому, откуда игрок пришёл. Приём в отряд:
     // ```text
     // 0x5c678d  cmp esi, 4                 ; вступают в отряд игрока?
@@ -640,10 +604,8 @@ pub(in crate::level::scene) fn load_population(
     // 0x528a50  call 0x518f80   ; слово |= новый байт
     // ```
     // Тело СОЗДАЁТСЯ фабрикой со словом `вид | 0x10001` и получает `0x04` отдельным вызовом. У порта вступление на своей карте — [`Squad::form`], её фильтр (`section == People && team == "player"`) повторён дословно.
-    // `[ДАН]` Подтверждение с другой стороны: заход `sub_5107C0` зовёт `sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)` — сносит всех с битом в младшем байте, кроме `0x04`;
-    // оставь порт стартовому отряду умолчание `0x01`, снос вынес бы его при первом переходе: одно тело не может нести разное слово в зависимости от того, как игрок попал на карту.
-    // Регистрация отряда поднята выше, к проходу расстановки (реестр обязан быть к конструктору `DoNotSpawnTeammateRule`). Здесь слова вида берутся из реестра ПРОХОДА, а не выводятся заново из секции —
-    // единственный источник; младший байт дописывается ровно тем телам, что только что вступили в отряд.
+    // `[ДАН]` Подтверждение с другой стороны: заход `sub_5107C0` зовёт `sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)` — сносит всех с битом в младшем байте, кроме `0x04`; оставь порт стартовому отряду умолчание `0x01`, снос вынес бы его при первом переходе (одно тело не может нести разное слово в зависимости от того, как игрок попал на карту).
+    // Регистрация отряда поднята выше, к проходу расстановки (реестр обязан быть к конструктору `DoNotSpawnTeammateRule`). Здесь слова вида берутся из реестра ПРОХОДА, а не выводятся заново из секции — единственный источник; младший байт дописывается ровно тем телам, что только что вступили в отряд.
     for (_, entry) in
         pass_entities.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
     {
@@ -791,7 +753,7 @@ pub(in crate::level::scene) fn load_population(
                         .get(&body.person)
                         .map_or(0, |tech| tech.danger_points)
                 },
-                // Колонка `type`: снимок, потому что таблицы закрываются, а `recompute_alert_stances` спрашивает роль на каждом пересчёте (`R7`).
+                // Колонка `type`: снимок, потому что таблицы закрываются, а `recompute_alert_stances` спрашивает роль на каждом пересчёте.
                 role: people.people.get(&body.person).map(|person| person.role),
                 // См. `PopulationPlacement::cannot_dismiss`. Тело не из `people.txt` (техника, торговец) остаётся `false` («выгнать можно»), в отряд всё равно не вступает.
                 cannot_dismiss: people
@@ -1072,7 +1034,7 @@ pub(in crate::level::scene) fn load_population(
     // Тело приехавшего бойца — ТО ЖЕ САМОЕ, а не собранное заново. `[ДИЗ 0x5107C0]`: `UsualLevelEnter` сущностей не конструирует. Реестр — статический массив на 256 слотов, один на запуск;
     // заход сносит чужих двумя проходами (`sub_50B960(0x700, ~4, 0x3B0000)` и `sub_50B960(~0x100, 0xFF, 0x3B0000)`), остальных ПЕРЕСТАВЛЯЕТ обходом `sub_5205F0(0x700, 0xFF, 0x3B0000)`:
     // слот 8 сажает на точку входа, слот 11 разворачивает на случайный угол. Здоровье, рюкзак, опыт не трогаются.
-    // `R8`: тело берётся ЖИВЫМ из реестра по номеру слота [`SquadMember::body`], пережившему переход в держателе ([`super::entities`]). Из НОВОЙ сборки телу достаётся то, что принадлежит этой карте: место, строка таблицы, кэш рендера.
+    // Тело берётся ЖИВЫМ из реестра по номеру слота [`SquadMember::body`], пережившему переход в держателе ([`super::entities`]). Из НОВОЙ сборки телу достаётся то, что принадлежит этой карте: место, строка таблицы, кэш рендера.
     let carried_from_registry: Vec<Option<PopulationPlacement>> = match incoming {
         Some(value) => value
             .squad
@@ -1126,7 +1088,7 @@ pub(in crate::level::scene) fn load_population(
         entry.stance = stance;
     }
 
-    // `R8`: связка «член отряда → тело» переезжает БЕЗ переприсвоения; вторая половина — в возврате ниже (окончательный номер выдаёт посадка [`seat_bodies`] в конструкторе сцены):
+    // Связка «член отряда → тело» переезжает БЕЗ переприсвоения; вторая половина — в возврате ниже (окончательный номер выдаёт посадка [`seat_bodies`] в конструкторе сцены):
     // * `preassigned` — номера, которые тело УЖЕ носит в живом реестре ([`super::entities`]): посадка обновляет запись в его слоте. `[ДИЗ 0x5107C0]` слот 8/11 ПЕРЕСТАВЛЯЮТ тела, записи не пересоздают;
     // * `squad_member_bodies` — по одному ИНДЕКСУ прохода на члена отряда, в порядке `members`: у приехавшего `0..squad_landed` (посадка `squad::land`); у отряда этой карты — индексы строк `team == "player"` в порядке [`Squad::form`].
     //   По нему и карте посадки конструктор пишет [`SquadMember::body`].
@@ -1294,7 +1256,7 @@ pub(in crate::level::scene) fn load_population(
         };
         // `sub_548020`: АКТИВНЫЙ предмет выбирает колонку матрицы видов И проп в руке — обе половины из ОДНОГО разбора живого инвентаря ([`Self::active_held_item`]; [ДИЗ 0x548098..0x548105]:
         // один вызов `sub_516A10(inv, 0x305)`, `sub_449850` ставит класс + имя модели, слот 3 не читается). Чтение колонок спавна было дефектом: боец, нанятый на другой карте, приезжает с пустым `SquadMember::items`,
-        // а живая запись (R8) несёт оружие — проп шёл за инвентарём, колонка оставалась `Freehands` («дробовик в одной руке»). Для тела из таблицы ответы совпадают ([`crate::logic::loadout::equip`] кладёт руки из тех же ячеек).
+        // а живая запись несёт оружие — проп шёл за инвентарём, колонка оставалась `Freehands` («дробовик в одной руке»). Для тела из таблицы ответы совпадают ([`crate::logic::loadout::equip`] кладёт руки из тех же ячеек).
         // Пустые руки (или предмет, чей `hold_type` ничего не выбирает) — `Freehands`, запасной путь `hold::weapon_class_of`.
         let held_item = placements
             .get(placement_index)

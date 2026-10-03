@@ -189,7 +189,7 @@ impl GameScene {
                 .copied()
                 .flatten()
                 .and_then(|index| usize::try_from(index).ok())
-                // `R4a1`: границей номера была длина списка, а у списка с дырами её нет — спрашивается наличие записи.
+                // Границей номера была длина списка, а у списка с дырами её нет — спрашивается наличие записи.
                 .filter(|&number| self.try_body(number).is_some());
             self.anchored_overlay = Some(AnchoredOverlay {
                 anchor: anchor_hex,

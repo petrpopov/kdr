@@ -49,7 +49,7 @@ impl GameScene {
         if let Some(pending) = self.recruit_question.as_mut() {
             pending.question.layout(width_px, height_px);
         }
-        // Вопрос выдачи «отдать предметы?» — ТА ЖЕ модальная форма `sub_550A90`, что у «выйти на уровень?» и вербовки (`sub_629330` показывает её внутри обхода подписчиков, `docs/audit/recon-bring-tract.md` §3), раскладка та же; без этого он кормился вводом ([`Self::pump_bring_question`]), но был невидим.
+        // Вопрос выдачи «отдать предметы?» — ТА ЖЕ модальная форма `sub_550A90`, что у «выйти на уровень?» и вербовки (`sub_629330` показывает её внутри обхода подписчиков), раскладка та же; без этого он кормился вводом ([`Self::pump_bring_question`]), но был невидим.
         if let Some(pending) = self.bring_question.as_mut() {
             pending.question.layout(width_px, height_px);
         }

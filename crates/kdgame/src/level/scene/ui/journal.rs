@@ -345,7 +345,7 @@ impl GameScene {
     /// Видимый диалог принимает Esc/Enter/Space/NumEnter (DIK 01/1C/39/9C) и съедает их
     /// флаги; `ok` закрывает по отпусканию (фаза 3); колесо передаётся текстбоксу, когда
     /// курсор над `content` — порт колесо только съедает (скролл-смещение текстбокса
-    /// нигде не рисуется, см. KNOWN_DIVERGENCES). Всё остальное — Continue (съедено).
+    /// нигде не рисуется). Всё остальное — Continue (съедено).
     pub(in crate::level::scene) fn pump_flag_desc(&mut self, event: &UiEvent) -> Option<SceneCmd> {
         use winit::keyboard::KeyCode;
         match event {
