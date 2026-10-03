@@ -11,21 +11,9 @@ impl GameScene {
         assets.start_level()
     }
 
-    /// Загружает документ уровня и подготовку к рендеру без wgpu-устройства; население — как без `-phase` ([`Self::load_with_phase`]).
+    /// Загружает документ уровня и подготовку к рендеру без wgpu-устройства; население — как без `-phase`.
     pub fn load(assets: Rc<Assets>, level_name: &str) -> Result<Self, GameLoadError> {
-        Self::load_with_phase(assets, level_name, None)
-    }
-
-    /// [`Self::load`] плюс фаза кампании для населения (`crate::core::cli::LaunchOptions::phase`); `None` — фаза `0` ([`load_population`]).
-    pub fn load_with_phase(
-        assets: Rc<Assets>,
-        level_name: &str,
-        phase: Option<u32>,
-    ) -> Result<Self, GameLoadError> {
-        let level_bytes = assets
-            .level_bytes(level_name)
-            .map_err(GameLoadError::Asset)?;
-        Self::load_from_bytes_with_phase(assets, level_name, &level_bytes, phase)
+        Self::open(assets, LoadRequest::new(LevelSource::Name(level_name)))
     }
 
     /// CPU-данные сцены из переданных байтов уровня: шейдеры и текстуры по-прежнему через `assets` (корпусные вызовы проверяют конкретный смонтированный файл без повторного чтения). Население — как без `-phase`.
@@ -34,96 +22,17 @@ impl GameScene {
         level_name: &str,
         level_bytes: &[u8],
     ) -> Result<Self, GameLoadError> {
-        Self::load_from_bytes_with_phase(assets, level_name, level_bytes, None)
-    }
-
-    /// [`Self::load_from_bytes`] плюс переопределение фазы ([`Self::load_with_phase`]).
-    pub fn load_from_bytes_with_phase(
-        assets: Rc<Assets>,
-        level_name: &str,
-        level_bytes: &[u8],
-        phase: Option<u32>,
-    ) -> Result<Self, GameLoadError> {
-        let mut load_trace = LevelTrace::default();
-        Self::load_from_bytes_with_trace_and_phase(
+        Self::open(
             assets,
-            level_name,
-            level_bytes,
-            &mut load_trace,
-            phase,
+            LoadRequest::new(LevelSource::Bytes {
+                name: level_name,
+                bytes: level_bytes,
+            }),
         )
     }
 
-    /// CPU-данные сцены, с записью фаз прогресса оригинала в точках, которых достигает загрузчик (отложенные секции завершаются сразу). Население — как без `-phase`.
-    pub fn load_from_bytes_with_trace(
-        assets: Rc<Assets>,
-        level_name: &str,
-        level_bytes: &[u8],
-        load_trace: &mut LevelTrace,
-    ) -> Result<Self, GameLoadError> {
-        Self::load_from_bytes_with_trace_and_phase(
-            assets,
-            level_name,
-            level_bytes,
-            load_trace,
-            None,
-        )
-    }
-
-    /// [`Self::load_from_bytes_with_trace`] плюс фаза единственного прохода спавна [`load_population`] — `dword_70FD68` оригинала; `None` — фаза `0`, которую `sub_54DD60` пишет в глобал при входе в новый эпизод.
-    /// Отряд сюда не приносится: [`World::squad`] формируется из спавн-таблицы ЭТОГО уровня; [`Incoming`] строит только [`Self::go_through_exit`] через приватный [`Self::load_from_bytes_with_trace_and_phase_and_incoming`].
-    /// Своих настроек не несёт (в отличие от [`Self::load_debug`], входа живой игры): поля, зависящие от реестра, разрешаются по [`SystemConfig::default`] (зарегистрированные дефолты `sub_4908A0`, как свежая установка без `system.cfg`).
-    pub fn load_from_bytes_with_trace_and_phase(
-        assets: Rc<Assets>,
-        level_name: &str,
-        level_bytes: &[u8],
-        load_trace: &mut LevelTrace,
-        phase: Option<u32>,
-    ) -> Result<Self, GameLoadError> {
-        Self::load_from_bytes_with_trace_and_phase_and_incoming(
-            assets,
-            level_name,
-            level_bytes,
-            load_trace,
-            phase,
-            None,
-            None,
-            &SystemConfig::default(),
-            &mut ignore_load_progress,
-        )
-    }
-
-    /// Читает байты `level_name` из `assets` и грузит как назначение настоящего перехода (`Self::go_through_exit`, ветка `ExitOutcome::Arrives`): единственный вызывающий, строящий [`Incoming`], а значит единственный путь,
-    /// где [`World::squad`] переезжает без изменений. `system_config` — всегда [`LevelData::system_config`] СТАРОЙ сцены: переход посреди сессии использует настройки, с которыми она стартовала, а не перечитывает `system.cfg`.
-    /// `progress` — приёмник загрузочной полосы; на этом пути он живой: `on_event` отдаёт [`Self::go_through_exit`] свой `SceneCtx::present`, тот заворачивает вызов в [`crate::shell::loading_screen::with_loading_screen`], переход показывает тот же экран, что запуск.
-    pub(in crate::level::scene) fn load_arriving(
-        assets: Rc<Assets>,
-        level_name: &str,
-        incoming: Incoming,
-        system_config: &SystemConfig,
-        progress: LoadProgressSink<'_>,
-    ) -> Result<Self, GameLoadError> {
-        let level_bytes = assets
-            .level_bytes(level_name)
-            .map_err(GameLoadError::Asset)?;
-        let mut load_trace = LevelTrace::default();
-        Self::load_from_bytes_with_trace_and_phase_and_incoming(
-            assets,
-            level_name,
-            &level_bytes,
-            &mut load_trace,
-            None,
-            Some(incoming),
-            // Уровень, в который вошли через выход, `-give` не несёт: флаг — инструмент времени загрузки, не состояние кампании.
-            None,
-            system_config,
-            progress,
-        )
-    }
-
-    /// Настоящее тело [`Self::load_from_bytes_with_trace_and_phase`] плюс перенос отряда (остальные
-    /// загрузчики — `None`; `Some` только [`Self::load_arriving`]); `give` — `None` кроме
-    /// [`Self::load_debug`] ([`DebugOptions::give`]). `system_config` — настройки, по которым
+    /// Настоящее тело загрузки ([`Self::open`]) плюс перенос отряда (`Some` только у перехода между
+    /// картами и сейва); `give` — `None` кроме отладочной загрузки ([`DebugOptions::give`]). `system_config` — настройки, по которым
     /// загрузка разрешает поля, зависящие от реестра (лайтмапы, скрытое движение, `anispeed`,
     /// `game.type`, `game.environment`, скорость камеры, флаги меток); передаётся вызывающим: игра
     /// читает `system.cfg` один раз ([`LevelData::system_config`], `crate::shell::app::run`), у

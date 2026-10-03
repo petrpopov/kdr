@@ -47,12 +47,12 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
     };
     // Тело переезжает само: реестр сдаётся держателю и берётся новой картой в аренду; ранение и добыча никуда не пишутся, они живут в записи.
     from.stow_entities_for_arrival();
-    let next = GameScene::load_arriving(
+    let next = GameScene::open(
         from.level.assets.clone(),
-        "china_town",
-        incoming,
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("china_town"))
+            .incoming(incoming)
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load");
 

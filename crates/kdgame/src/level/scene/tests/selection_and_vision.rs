@@ -895,20 +895,20 @@ fn the_subteam_walk_rechecks_the_side_byte_not_just_the_mask() {
 #[test]
 fn the_group_answers_when_one_member_spots_the_enemy() {
     let from = real_h_house();
-    let mut scene = GameScene::load_arriving(
+    let mut scene = GameScene::open(
         Rc::new(Assets::new(game_dir())),
-        "police_dept",
-        Incoming {
-            squad: from.squad().clone(),
-            landing_point: Some(1),
-            camera_pose: None,
-            rng: None,
-            maps: None,
-            purse: None,
-            handbook: None,
-        },
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("police_dept"))
+            .incoming(Incoming {
+                squad: from.squad().clone(),
+                landing_point: Some(1),
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("police_dept must load as an arrival destination");
     // Видимость строим сами: на свежей загрузке просветов к высадке может не быть ни у кого (стрельба `an_enemy_turn_shoots_the_player` начинается после подхода). Тело игрока ставим вплотную к врагу — юнит в сторону, глубоко внутри внутреннего радиуса обзора, где конус и стены не спрашиваются.

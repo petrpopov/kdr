@@ -577,7 +577,9 @@ mod world {
     use super::{probe_runtime, temp_dir};
     use kdgame::core::config::SystemConfig;
     use kdgame::level::scene::entities;
-    use kdgame::level::scene::{DebugOptions, GameScene, PickUp, ProgressTick};
+    use kdgame::level::scene::{
+        DebugOptions, GameScene, LevelSource, LoadRequest, PickUp, ProgressTick,
+    };
     use kdgame::logic::campaign::{self};
     use kdgame::logic::carried::Carried;
     use kdgame::logic::door_memory;
@@ -635,12 +637,12 @@ mod world {
 
     /// Загрузка из сейва: тот же файл, те же опции — детерминированный второй прогон.
     fn load_saved(assets: &Rc<Assets>, data: &SaveData) -> GameScene {
-        GameScene::load_saved_debug_with_progress(
+        GameScene::open(
             Rc::clone(assets),
-            data,
-            &DebugOptions::default(),
-            &SystemConfig::default(),
-            &mut |_tick: ProgressTick| {},
+            LoadRequest::new(LevelSource::Save(data))
+                .debug(&DebugOptions::default())
+                .config(&SystemConfig::default())
+                .progress(&mut |_tick: ProgressTick| {}),
         )
         .expect("лоад из сейва — обычный вход + перезапись")
     }

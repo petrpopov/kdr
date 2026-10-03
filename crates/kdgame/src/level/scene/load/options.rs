@@ -137,7 +137,7 @@ pub(in crate::level::scene) struct StaticAssembly {
     pub(in crate::level::scene) object_draws: BTreeMap<usize, Vec<usize>>,
 }
 
-/// Отладочные переопределения загрузки уровня — `-pose`/`-entry`/`-phase`/`-possess-any` в одной структуре, чтобы [`GameScene::load_debug`]/[`GameScene::load_node_debug`] брали ОДИН новый параметр, сколько бы флагов ни добавилось. Заменила пару-близнецов `load_debug`/`load_debug_with_possession` (и `load_node_debug`/`load_node_debug_with_possession`): у каждой уже шесть позиционных параметров, последний — голый `bool`, по месту вызова не видно, какой позиции он соответствует. `Default` совпадает с поведением «ничего не переопределено» старых вызовов, поэтому [`GameScene::load_node`]/[`GameScene::load_node_posed`] строят такую структуру, а не пробрасывают `None`/`None`/`None`/`false` руками.
+/// Отладочные переопределения загрузки уровня — `-pose`/`-entry`/`-phase`/`-possess-any` в одной структуре, чтобы [`GameScene::load_debug`]/[`GameScene::open_node`] брали ОДИН новый параметр, сколько бы флагов ни добавилось. Заменила пару-близнецов `load_debug`/`load_debug_with_possession` (и `load_node_debug`/`load_node_debug_with_possession`): у каждой уже шесть позиционных параметров, последний — голый `bool`, по месту вызова не видно, какой позиции он соответствует. `Default` совпадает с поведением «ничего не переопределено» старых вызовов, поэтому [`GameScene::open_node`]/[`GameScene::open_node`] строят такую структуру, а не пробрасывают `None`/`None`/`None`/`false` руками.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DebugOptions {
     /// `-pose x,y,z,yawDeg,pitchDeg` — см. [`GameScene::set_camera_pose`].

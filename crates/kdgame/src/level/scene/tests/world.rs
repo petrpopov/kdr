@@ -831,20 +831,20 @@ fn depot01a_is_clickable_and_pickable() {
     assert!(!squad.is_empty(), "h_house даёт отряд для перехода");
     drop(source);
 
-    let mut scene = GameScene::load_arriving(
+    let mut scene = GameScene::open(
         assets,
-        "freezone",
-        Incoming {
-            squad,
-            landing_point: None,
-            camera_pose: None,
-            rng: None,
-            maps: None,
-            purse: None,
-            handbook: None,
-        },
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("freezone"))
+            .incoming(Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("freezone must load with an incoming squad");
     // Клетки алиаса непусты, и дверь «используема» со своей подписью.

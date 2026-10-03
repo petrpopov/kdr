@@ -5,7 +5,7 @@
 
 use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
-use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
 use kdgame::level::trace::{LevelTrace, LevelTraceError, LEVEL_LOAD_STAGES};
 use kdgame::shell::Assets;
 use std::rc::Rc;
@@ -64,8 +64,15 @@ fn canonical_assets() -> Option<(Rc<Assets>, Vec<u8>)> {
 fn load_port_trace() -> Option<LevelTrace> {
     let (assets, bytes) = canonical_assets()?;
     let mut trace = LevelTrace::default();
-    GameScene::load_from_bytes_with_trace(assets, "h_house", &bytes, &mut trace)
-        .expect("canonical h_house loader succeeds");
+    GameScene::open(
+        assets,
+        LoadRequest::new(LevelSource::Bytes {
+            name: "h_house",
+            bytes: &bytes,
+        })
+        .trace(&mut trace),
+    )
+    .expect("canonical h_house loader succeeds");
     Some(trace)
 }
 
@@ -74,7 +81,15 @@ fn load_port_trace() -> Option<LevelTrace> {
 fn loader_records_stages_and_only_leaves_ok_after_success() {
     let empty = Rc::new(Assets::new(std::env::temp_dir()));
     let mut failed = LevelTrace::default();
-    assert!(GameScene::load_from_bytes_with_trace(empty, "broken", &[], &mut failed).is_err());
+    assert!(GameScene::open(
+        empty,
+        LoadRequest::new(LevelSource::Bytes {
+            name: "broken",
+            bytes: &[]
+        })
+        .trace(&mut failed)
+    )
+    .is_err());
     assert_eq!(failed.level_name(), Some("broken"));
     assert_eq!(stage_names(&failed), ["ld_loadlevel"]);
     assert_eq!(

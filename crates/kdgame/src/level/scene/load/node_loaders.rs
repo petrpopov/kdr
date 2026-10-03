@@ -1,6 +1,5 @@
 //! Загрузка уровня: узловые и отладочные загрузчики, применение сохранённого состояния, снимок сцены.
 
-use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 
 impl GameScene {
@@ -17,177 +16,25 @@ impl GameScene {
         }))
     }
 
-    /// Превращает отказ прямой загрузки в обязательную Canvas-сцену ошибки.
-    pub fn load_node(
-        assets: Rc<Assets>,
-        level_name: &str,
-        system_config: &SystemConfig,
-    ) -> SceneNode {
-        Self::load_node_debug(assets, level_name, &DebugOptions::default(), system_config)
-    }
-
-    /// [`Self::load_node`] плюс переопределение командной строки `-pose x,y,z,yawDeg,pitchDeg` ([`crate::core::cli::LaunchOptions::pose`]): живой запуск кадрируется так же, как офскрин-капчура или скриншот оригинала (сравнение «примерно в том же месте» заставило целый раунд анализа яркости окна мерить две разные поверхности).
-    pub fn load_node_posed(
-        assets: Rc<Assets>,
-        level_name: &str,
-        pose: Option<[f32; 5]>,
-        system_config: &SystemConfig,
-    ) -> SceneNode {
-        Self::load_node_debug(
-            assets,
-            level_name,
-            &DebugOptions {
-                pose,
-                ..DebugOptions::default()
-            },
-            system_config,
-        )
-    }
-
-    /// [`Self::load_node_posed`] плюс любое другое переопределение [`DebugOptions`] — тонкая обёртка над [`Self::load_debug`] в `SceneNode`; логика переопределений и способ проверить результат в тестах — у того метода.
-    pub fn load_node_debug(
-        assets: Rc<Assets>,
-        level_name: &str,
-        options: &DebugOptions,
-        system_config: &SystemConfig,
-    ) -> SceneNode {
-        Self::load_node_debug_with_progress(
-            assets,
-            level_name,
-            options,
-            system_config,
-            &mut ignore_load_progress,
-        )
-    }
-
-    /// [`Self::load_node_debug`] с живой загрузочной полосой — точка, через которую экран загрузки подключён к рантайму. Единственный вызывающий — `shell::loading_screen::LoadingScene::tick`, намеренно: экран обязан рисоваться и презентоваться на каждой эмиссии, а поверхность приходит в сцену только внутри `tick`/`on_event` (`skin_ui::scene::Presenter`). Оба пути входа порта — кнопка «Новая» (`shell::scenes`) и флаг `-level` (`shell::app::route_scene`) — переключают на эту сцену, а не зовут загрузчик сами. Отдельная функция, а не параметр [`Self::load_node_debug`], по той же причине, что и [`DebugOptions`]: у четырёх обёрток уже по четыре позиционных аргумента, и пятый `&mut` позволил бы любому вызывающему промахнуться молча. Дефолт — no-op: корпус, оракл и примеры об экране не знают.
-    pub fn load_node_debug_with_progress(
-        assets: Rc<Assets>,
-        level_name: &str,
-        options: &DebugOptions,
-        system_config: &SystemConfig,
-        progress: LoadProgressSink<'_>,
-    ) -> SceneNode {
-        match Self::load_debug_with_progress(
-            assets.clone(),
-            level_name,
-            options,
-            system_config,
-            progress,
-        ) {
-            Ok(scene) => SceneNode::Gpu(Box::new(scene)),
-            Err(error) => Self::diagnostic_node(assets, error.to_string(), system_config.clone()),
-        }
-    }
-
-    /// [`Self::load`] плюс все переопределения [`DebugOptions`] (`-pose`/`-entry`/`-phase`/`-possess-any`); возвращает конкретную сцену, а не непрозрачный `SceneNode`, чтобы вызывающий (на практике тест) мог проверить камеру, [`LevelData::campaign_phase`] и [`DebugFlags::possess_any`] напрямую ([`Self::load_node_debug`] — то же в обёртке для shell).
+    /// [`Self::load`] плюс все переопределения [`DebugOptions`] (`-pose`/`-entry`/`-phase`/`-possess-any`); возвращает конкретную сцену, а не непрозрачный `SceneNode`, чтобы вызывающий (на практике тест) мог проверить камеру, [`LevelData::campaign_phase`] и [`DebugFlags::possess_any`] напрямую.
     /// `options.pose` побеждает `options.entry`: `-pose` гарантирует точный воспроизводимый кадр, `-entry` — лишь приближённый, нацеленный на точку перехода. `options.possess_any` применяется через [`Self::set_possess_any`] сразу после построения (почему post-construction, а не поле конструктора — в доке сеттера).
-    /// Один `&DebugOptions` заменил пару-близнецов `load_debug`/`load_debug_with_possession` (и пару `load_node_debug`): у каждой уже шесть позиционных параметров, последний — голый `bool`, который вызывающий мог передать не в той позиции; следующий флаг отладки добавит поле [`DebugOptions`], а не третью функцию-близнеца.
     /// `system_config` — ОТДЕЛЬНЫЙ параметр, а не поле [`DebugOptions`], нарочно: [`DebugOptions::default`] значит «ничего не переопределено», а [`SystemConfig::default`] — настоящее осмысленное значение (каждый ключ по умолчанию реестра), которое вызывающий должен выбрать сознательно; вложенное в `DebugOptions`, оно позволило бы забыть его молча. Это единственный вход настоящей игры, разрешающий поведение за `system.cfg` по настоящему файлу (`shell::app::route_scene`, значение читает один раз `shell::app::run` при старте).
+    /// Загрузочная полоса, лоад из сейва и узел сцены — через [`Self::open`] и [`Self::open_node`].
     pub fn load_debug(
         assets: Rc<Assets>,
         level_name: &str,
         options: &DebugOptions,
         system_config: &SystemConfig,
     ) -> Result<Self, GameLoadError> {
-        Self::load_debug_with_progress(
+        Self::open(
             assets,
-            level_name,
-            options,
-            system_config,
-            &mut ignore_load_progress,
+            LoadRequest::new(LevelSource::Name(level_name))
+                .debug(options)
+                .config(system_config),
         )
     }
 
-    /// [`Self::load_debug`] с приёмником загрузочной полосы — см. [`LoadProgressSink`] и [`Self::load_node_debug_with_progress`].
-    pub fn load_debug_with_progress(
-        assets: Rc<Assets>,
-        level_name: &str,
-        options: &DebugOptions,
-        system_config: &SystemConfig,
-        progress: LoadProgressSink<'_>,
-    ) -> Result<Self, GameLoadError> {
-        // Не `Self::load_with_phase` (через неё идут все остальные публичные загрузчики): `-give` должен дойти до самой [`load_population`] (почему его нельзя применить post-construction, как `pose`/`entry`/`possess_any` ниже, — в доке [`DebugOptions::give`]), а публичная сигнатура [`load_with_phase`] растить под этот флаг не должна (ловушка функции-близнеца, ради избегания которой существует `DebugOptions`).
-        let level_bytes = assets
-            .level_bytes(level_name)
-            .map_err(GameLoadError::Asset)?;
-        let mut load_trace = LevelTrace::default();
-        let mut scene = Self::load_from_bytes_with_trace_and_phase_and_incoming(
-            assets,
-            level_name,
-            &level_bytes,
-            &mut load_trace,
-            options.phase,
-            None,
-            options.give.as_deref(),
-            system_config,
-            progress,
-        )?;
-        scene.apply_debug_options(level_name, options);
-        Ok(scene)
-    }
-
-    /// Загрузка уровня ИЗ СЕЙВА — аналог тракта `LoadingMenu (47A1F0)`: экран-менеджер сносит уровень целиком и строит ОБЫЧНЫМ входом, затем куски перезаписывают состояние. Три шага, порядок несущий:
-    /// 1. [`crate::logic::saves::apply`] — независимые от сцены синглтоны (кампания, живое PoL, убитые, память дверей) ДО построения: свежая расстановка обязана пройти вето от восстановленных списков убитых и получить восстановленную память дверей (§2.3);
-    /// 2. обычная постройка уровня с [`Incoming`] из сейва (кошелёк/справочник/реестр карт/генератор/камера/отряд) — тот же struct, что везёт их между картами (§5);
-    /// 3. [`Self::apply_loaded`] — перезапись живых состояний поверх свежей сборки (≙ `sub_50FC80`: «прогрузка тел с полосой» идёт за сборкой уровня).
-    /// Уровень — [`SaveData::header`]`::level` (у оригинала лоад продолжается на карте, где сохранялись). Отладочные переопределения те же, что у [`Self::load_debug_with_progress`].
-    pub fn load_saved_debug_with_progress(
-        assets: Rc<Assets>,
-        save: &crate::logic::saves::SaveData,
-        options: &DebugOptions,
-        system_config: &SystemConfig,
-        progress: LoadProgressSink<'_>,
-    ) -> Result<Self, GameLoadError> {
-        crate::logic::saves::apply(save, &assets).map_err(GameLoadError::Save)?;
-        let level_name = save.header.level.clone();
-        let level_bytes = assets
-            .level_bytes(&level_name)
-            .map_err(GameLoadError::Asset)?;
-        let mut load_trace = LevelTrace::default();
-        let mut scene = Self::load_from_bytes_with_trace_and_phase_and_incoming(
-            assets,
-            &level_name,
-            &level_bytes,
-            &mut load_trace,
-            options.phase,
-            Some(Incoming::from_save(save)),
-            options.give.as_deref(),
-            system_config,
-            progress,
-        )?;
-        // Обиды фракций: построение уровня выше — событие 4 спавнера (`[ДИЗ 0x54E25B]`) стёрло рантайм-контейнеры (`sub_575CD0`). Хвост лоада оригинала (`sub_5744A0`) перезаписывает кусок `logic_enemy_detector` ПОВЕРХ этого, и обиды из файла переживают загрузку. Порт применяет куски ДО построения (§2.3 — вето убитых), поэтому на место возвращает только эту половину сразу за построением; кампанию целиком не трогаем, она уже пересчитала эпизод/фазу/выходы из `levels.txt`.
-        if let Some(saved) = &save.campaign {
-            crate::logic::campaign::with(|live| {
-                live.apply_saved_enemy_detector(&saved.enemy_detector);
-            });
-        }
-        scene.apply_loaded(save);
-        scene.apply_debug_options(&level_name, options);
-        Ok(scene)
-    }
-
-    /// [`Self::load_saved_debug_with_progress`] в обёртке [`SceneNode`] — точка, через которую лоад из сейва подключён к экрану загрузки (⟙ [`Self::load_node_debug_with_progress`] для обычного входа). Отказ — диагностический Canvas-экран, не паника: класс «Wrong save version» обязан оставлять процесс живым.
-    pub fn load_saved_node_debug_with_progress(
-        assets: Rc<Assets>,
-        save: &crate::logic::saves::SaveData,
-        options: &DebugOptions,
-        system_config: &SystemConfig,
-        progress: LoadProgressSink<'_>,
-    ) -> SceneNode {
-        match Self::load_saved_debug_with_progress(
-            assets.clone(),
-            save,
-            options,
-            system_config,
-            progress,
-        ) {
-            Ok(scene) => SceneNode::Gpu(Box::new(scene)),
-            Err(error) => Self::diagnostic_node(assets, error.to_string(), system_config.clone()),
-        }
-    }
-
-    /// Хвост [`Self::load_debug_with_progress`] и [`Self::load_saved_debug_with_progress`]: пост-строительные оверрайды `-possess-any`/`-sandbox`/`-seedanger`/`-autoturn`/`-freelook`/`-path-preview` и выбор между `-pose` и `-entry`. Вынесен, чтобы у загрузки из сейва это был ТОТ ЖЕ код, а не копия.
+    /// Хвост [`Self::open`] с отладочными опциями: пост-строительные оверрайды `-possess-any`/`-sandbox`/`-seedanger`/`-autoturn`/`-freelook`/`-path-preview` и выбор между `-pose` и `-entry`. Вынесен, чтобы у загрузки из сейва это был ТОТ ЖЕ код, а не копия.
     pub(in crate::level::scene) fn apply_debug_options(
         &mut self,
         level_name: &str,
@@ -346,7 +193,7 @@ impl GameScene {
         })
     }
 
-    /// Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::load_saved_debug_with_progress`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери) к этому моменту уже в синглтонах ([`crate::logic::saves::apply`] ДО построения). Тела: полная реставрация раскладки 256 слотов — занятый слот получает логику сейва (рендер и шина свежей записи остаются: их в файле нет), пустой в сейве слот освобождается, живой в сейве, но не знакомый свежей расстановке — засеивается (скриптовый спавн, без фигуры, `drawn: None`). Оружие у отсутствующих кусков (`None`) НЕ трогается: файл старой волны обязан грузиться в новую сборку.
+    /// Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери) к этому моменту уже в синглтонах ([`crate::logic::saves::apply`] ДО построения). Тела: полная реставрация раскладки 256 слотов — занятый слот получает логику сейва (рендер и шина свежей записи остаются: их в файле нет), пустой в сейве слот освобождается, живой в сейве, но не знакомый свежей расстановке — засеивается (скриптовый спавн, без фигуры, `drawn: None`). Оружие у отсутствующих кусков (`None`) НЕ трогается: файл старой волны обязан грузиться в новую сборку.
     pub fn apply_loaded(&mut self, save: &crate::logic::saves::SaveData) {
         if let Some(purse) = &save.purse {
             self.trade.purse.apply_saved(purse);

@@ -2,7 +2,7 @@ use kdgame::core::boot::{BootPlan, GameRoute, Route};
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::assets::AssetError;
-use kdgame::level::scene::{GameLoadError, GameScene};
+use kdgame::level::scene::{DebugOptions, GameLoadError, GameScene, LevelSource, LoadRequest};
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{SceneCtx, SceneNode, UiElementState, UiEvent, UiMouseButton};
@@ -107,9 +107,12 @@ fn load_route_is_explicitly_deferred_to_m8() {
 fn load_failure_diagnostic_back_switches_to_fresh_canvas_menu() {
     let fixture = Fixture::new();
     let assets = Rc::new(Assets::new(fixture.base.clone()));
-    let SceneNode::Canvas(mut diagnostic) =
-        GameScene::load_node(assets, "missing", &SystemConfig::default())
-    else {
+    let SceneNode::Canvas(mut diagnostic) = GameScene::open_node(
+        assets,
+        LoadRequest::new(LevelSource::Name("missing"))
+            .debug(&DebugOptions::default())
+            .config(&SystemConfig::default()),
+    ) else {
         panic!("load failure must use a Canvas diagnostic scene");
     };
     let sound = SilentPlayer;
@@ -144,9 +147,12 @@ fn load_failure_diagnostic_back_switches_to_fresh_canvas_menu() {
     ));
 
     let assets = Rc::new(Assets::new(fixture.base.clone()));
-    let SceneNode::Canvas(mut diagnostic) =
-        GameScene::load_node(assets, "missing", &SystemConfig::default())
-    else {
+    let SceneNode::Canvas(mut diagnostic) = GameScene::open_node(
+        assets,
+        LoadRequest::new(LevelSource::Name("missing"))
+            .debug(&DebugOptions::default())
+            .config(&SystemConfig::default()),
+    ) else {
         panic!("load failure must use a Canvas diagnostic scene");
     };
     assert!(matches!(

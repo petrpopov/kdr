@@ -754,7 +754,7 @@ fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex(
 /// `Scripts/Spawn/h_house.txt`, выдумана сетка
 /// ([`an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex`]). Проверка
 /// здесь, не в `crates/kdgame/tests/`: приезд — через закрытые [`Incoming`],
-/// [`GameScene::load_arriving`] (так же
+/// [`GameScene::open`] (так же
 /// `a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -1263,7 +1263,7 @@ fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
     );
 }
 
-/// Баг владельца #4: возврат на карту с отрядом (`load_arriving`, не новая игра) помнит «уже вскрывали», но НЕ «открыта». **[ВЕЩ]** вещдок: восстановление фаз (`sub_524280` → `SetOpen`) исполняется только при попадании чтения скользящей секции `levels.dat` — на нормальных перезаходах его НЕТ,
+/// Баг владельца #4: возврат на карту с отрядом (`open`, не новая игра) помнит «уже вскрывали», но НЕ «открыта». **[ВЕЩ]** вещдок: восстановление фаз (`sub_524280` → `SetOpen`) исполняется только при попадании чтения скользящей секции `levels.dat` — на нормальных перезаходах его НЕТ,
 /// и клик-открытая дверь запирается каждый заход (дверь к Сам-Ли). «Навсегда открытой» дверь делают только триггеры `_doors.act`. Дерево 1 (`sub_57A760`, клик-путь `sub_56FE80`) помнит мемо «already used» — только его порт восстанавливает при входе (`mark_used`). Скриптовые `open()` память не наполняют: катсценные двери переигрываются триггерами.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -1316,20 +1316,20 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
     drop(first);
 
     // Заход №2 — возврат С ОТРЯДОМ: не новая игра, мемо читается.
-    let again = GameScene::load_arriving(
+    let again = GameScene::open(
         assets,
-        "h_house",
-        Incoming {
-            squad,
-            landing_point: None,
-            camera_pose: None,
-            rng: None,
-            maps: None,
-            purse: None,
-            handbook: None,
-        },
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("h_house"))
+            .incoming(Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("h_house must load with an incoming squad");
 
@@ -1383,7 +1383,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
 }
 
 /// Баг #4 вживую: клик-открытая ОБЫЧНАЯ дверь перезахода не переживает. `china_town door_02` (дверь к Сам-Ли, `use uo_maindoor`, без ключа, порог 0): «ушёл на другую карту, вернулся — дверь ОТКРЫТА», а в оригинале закрыта и открывается кликом снова.
-/// Отряд приезжает с `h_house` (`load_arriving`): память не новая игра, мемо читается — и дверь всё равно обязана стоять запертой с запечатанными гексами, `was_used` = true.
+/// Отряд приезжает с `h_house` (`open`): память не новая игра, мемо читается — и дверь всё равно обязана стоять запертой с запечатанными гексами, `was_used` = true.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_opened_plain_door_relocks_on_reentry() {
@@ -1401,20 +1401,20 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
     drop(source);
 
     // Заход №1: клик-открыть door_02 (обычная дверь — порог 0, без ключа).
-    let mut china = GameScene::load_arriving(
+    let mut china = GameScene::open(
         Rc::clone(&assets),
-        "china_town",
-        Incoming {
-            squad,
-            landing_point: None,
-            camera_pose: None,
-            rng: None,
-            maps: None,
-            purse: None,
-            handbook: None,
-        },
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("china_town"))
+            .incoming(Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load with an incoming squad");
     let door = "door_02";
@@ -1444,20 +1444,20 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
     drop(china);
 
     // Заход №2: дверь ЗАПЕРТА, гексы запечатаны, мемо «уже вскрывали» на месте.
-    let again = GameScene::load_arriving(
+    let again = GameScene::open(
         assets,
-        "china_town",
-        Incoming {
-            squad,
-            landing_point: None,
-            camera_pose: None,
-            rng: None,
-            maps: None,
-            purse: None,
-            handbook: None,
-        },
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("china_town"))
+            .incoming(Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load with an incoming squad");
     assert_eq!(

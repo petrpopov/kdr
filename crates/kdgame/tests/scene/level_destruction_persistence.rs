@@ -4,12 +4,12 @@
 //! сцена строилась заново — дверь снова стояла и требовала отмычку. Рёбра — из `debug_sealed_grid`
 //! (реестр `Doors::from_grid` называет клетку решётки `griddoor`, алиас `depot01a` ставит сцена).
 //! «Возврат на карту» — НАСТОЯЩИМ путём, пересборкой с `Incoming`
-//! (`GameScene::load_saved_debug_with_progress`): plain `GameScene::load` без `Incoming` — НОВАЯ
+//! (`GameScene::open`): plain `GameScene::load` без `Incoming` — НОВАЯ
 //! ИГРА, она память обязана чистить.
 
 use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
-use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
 use kdgame::logic::doors::{Doors, OPEN_COST, SHUT_COST};
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::pol::world::ScriptWorld;
@@ -50,12 +50,12 @@ fn griddoor_edge(scene: &GameScene) -> Option<(usize, i32)> {
 /// Пересборка карты «возвратом»: тот же строитель, что у перехода между картами
 /// (`Incoming`), затем перезапись сце́нских кусков из сейва — как `F9`/«загрузить».
 fn return_to_freezone(assets: &Rc<Assets>, save: &SaveData) -> GameScene {
-    GameScene::load_saved_debug_with_progress(
+    GameScene::open(
         Rc::clone(assets),
-        save,
-        &DebugOptions::default(),
-        &SystemConfig::default(),
-        &mut |_tick| {},
+        LoadRequest::new(LevelSource::Save(save))
+            .debug(&DebugOptions::default())
+            .config(&SystemConfig::default())
+            .progress(&mut |_tick| {}),
     )
     .expect("пересборка freezone с Incoming")
 }

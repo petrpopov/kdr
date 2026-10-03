@@ -226,20 +226,20 @@ fn a_used_door_opens_again_without_its_key() {
     drop(source);
 
     // Заход №1: вскрыть door_08 ключом old_key; ключ обязан списаться.
-    let mut china = GameScene::load_arriving(
+    let mut china = GameScene::open(
         Rc::clone(&assets),
-        "china_town",
-        Incoming {
-            squad,
-            landing_point: None,
-            camera_pose: None,
-            rng: None,
-            maps: None,
-            purse: None,
-            handbook: None,
-        },
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("china_town"))
+            .incoming(Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load with an incoming squad");
     let door = "door_08";
@@ -281,20 +281,20 @@ fn a_used_door_opens_again_without_its_key() {
     drop(china);
 
     // Заход №2: ключа нет ни у кого — дверь заперта, но мемо пускает клик БЕЗ ключа.
-    let mut again = GameScene::load_arriving(
+    let mut again = GameScene::open(
         assets,
-        "china_town",
-        Incoming {
-            squad,
-            landing_point: None,
-            camera_pose: None,
-            rng: None,
-            maps: None,
-            purse: None,
-            handbook: None,
-        },
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("china_town"))
+            .incoming(Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load with an incoming squad");
     assert_eq!(

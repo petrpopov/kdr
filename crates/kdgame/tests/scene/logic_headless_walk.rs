@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kdgame::core::config::SystemConfig;
-use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{SceneCtx, SceneNode, UiElementState, UiEvent, UiMouseButton};
@@ -90,13 +90,15 @@ fn the_humans_trader_approach_walks_to_completion_through_the_real_click_path_he
         possess_any: true,
         ..DebugOptions::default()
     };
-    let node = GameScene::load_node_debug(
+    let node = GameScene::open_node(
         Rc::new(Assets::new(game_dir())),
-        "china_town",
-        &options,
-        // Снимок по умолчанию, а не пользовательский конфиг: `game.anispeed` = 1.5,
-        // как на машине без сохранённых настроек.
-        &SystemConfig::default(),
+        LoadRequest::new(LevelSource::Name("china_town"))
+            .debug(&options)
+            .config(
+                // Снимок по умолчанию, а не пользовательский конфиг: `game.anispeed` = 1.5,
+                // как на машине без сохранённых настроек.
+                &SystemConfig::default(),
+            ),
     );
     let mut node = match node {
         scene @ SceneNode::Gpu(_) => scene,

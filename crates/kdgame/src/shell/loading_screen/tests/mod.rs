@@ -1,5 +1,6 @@
 use super::*;
 use crate::level::load_progress::LoadStage;
+use crate::level::scene::{LevelSource, LoadRequest};
 use std::path::PathBuf;
 
 /// Шипнутый `Scripts/loadprogress.txt`, байт в байт.
@@ -343,7 +344,7 @@ impl skin_ui::scene::Presenter for FrameLog {
     }
 }
 
-/// Настоящий загрузчик (`GameScene::load_debug_with_progress` на шипнутом `h_house`) шлёт ВТОРУЮ половину, а не только первую. Проверяется ПУТЬ до приёмника, а не арифметика (её пиннят юнит-тесты `load_progress.rs` и золотая таблица): состав шагов, порядок вокруг первой половины, равные шаги по телам и финальная 1.0.
+/// Настоящий загрузчик (`GameScene::open` на шипнутом `h_house`) шлёт ВТОРУЮ половину, а не только первую. Проверяется ПУТЬ до приёмника, а не арифметика (её пиннят юнит-тесты `load_progress.rs` и золотая таблица): состав шагов, порядок вокруг первой половины, равные шаги по телам и финальная 1.0.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_real_loader_emits_the_logic_half_after_the_first_one() {
@@ -356,12 +357,12 @@ fn the_real_loader_emits_the_logic_half_after_the_first_one() {
     let mut ticks: Vec<ProgressTick> = Vec::new();
     {
         let mut sink = |tick: ProgressTick| ticks.push(tick);
-        let scene = GameScene::load_debug_with_progress(
+        let scene = GameScene::open(
             Rc::new(Assets::new(base)),
-            "h_house",
-            &DebugOptions::default(),
-            &SystemConfig::default(),
-            &mut sink,
+            LoadRequest::new(LevelSource::Name("h_house"))
+                .debug(&DebugOptions::default())
+                .config(&SystemConfig::default())
+                .progress(&mut sink),
         );
         // Тиков «тело расставлено» — ровно по числу поставленных тел сцены: один вызов
         // на тело ([ПСК sub_54BF60], слот 4 билдера).

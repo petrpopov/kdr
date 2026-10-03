@@ -13,7 +13,7 @@ use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
-use kdgame::level::scene::{DebugOptions, GameScene, ProgressTick};
+use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest, ProgressTick};
 use kdgame::logic::alignment::KillSide;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign;
@@ -362,7 +362,7 @@ fn the_sewer_build_forgives_the_grudge_and_mottis_mercenary_guard_is_no_enemy() 
 
 /// Сейв ↔ построение: лоад уровня из файла НЕ теряет рантайм-обиды. Куски ДО построения
 /// ([`saves::apply`]), а построение — событие 4 спавнера, стирающее контейнеры; хвост лоада
-/// ([`GameScene::load_saved_debug_with_progress`] →
+/// ([`GameScene::open`] →
 /// [`campaign::Campaign::apply_saved_enemy_detector`]) возвращает кусок `logic_enemy_detector`
 /// поверх стёрки, как `sub_5744A0` (Load) оригинала — после построения и побеждает его. Обида
 /// засеивается напрямую: фракционные убийства пишут статическую таблицу, этот кусок наполняет
@@ -393,12 +393,12 @@ fn a_full_level_load_from_a_save_keeps_the_grudges() {
     let loaded = saves::load_from_file(&path).expect("свой файл читается");
     let _ = std::fs::remove_file(&path);
 
-    let restored = GameScene::load_saved_debug_with_progress(
+    let restored = GameScene::open(
         Rc::clone(&assets),
-        &loaded,
-        &DebugOptions::default(),
-        &SystemConfig::default(),
-        &mut |_tick: ProgressTick| {},
+        LoadRequest::new(LevelSource::Save(&loaded))
+            .debug(&DebugOptions::default())
+            .config(&SystemConfig::default())
+            .progress(&mut |_tick: ProgressTick| {}),
     )
     .expect("лоад своей партии в сцену");
     assert_eq!(

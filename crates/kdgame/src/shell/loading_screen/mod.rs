@@ -31,7 +31,9 @@ use crate::level::load_progress::{
     fill_width, logic_position, LoadProgressError, LoadProgressRanges, LoadStage, LogicStage,
     ProgressRect,
 };
-use crate::level::scene::{DebugOptions, GameScene, LoadProgressSink, ProgressTick};
+use crate::level::scene::{
+    DebugOptions, GameScene, LevelSource, LoadProgressSink, LoadRequest, ProgressTick,
+};
 use crate::logic::levels::LevelTable;
 use crate::logic::str_res::{format1, StringTable};
 use crate::model::font::Font;
@@ -467,7 +469,7 @@ impl LoadingScene {
         )))
     }
 
-    /// Сцена загрузки УРОВНЯ ИЗ СЕЙВА — тот же занавес для трёх входов (`-load`, слоты главного меню, F9); тракт — [`GameScene::load_saved_debug_with_progress`]: обычная сборка по `header.level` + перезапись кусков из сейва.
+    /// Сцена загрузки УРОВНЯ ИЗ СЕЙВА — тот же занавес для трёх входов (`-load`, слоты главного меню, F9); тракт — [`GameScene::open`]: обычная сборка по `header.level` + перезапись кусков из сейва.
     #[must_use]
     pub fn saved_node(
         assets: Rc<Assets>,
@@ -535,20 +537,20 @@ impl Scene for LoadingScene {
             &self.level,
             ctx.present.as_deref_mut(),
             |progress| match &self_save {
-                // Лоад из сейва — тот же занавес, другой загрузчик ([`GameScene::load_saved_debug_with_progress`]).
-                Some(save) => GameScene::load_saved_node_debug_with_progress(
+                // Лоад из сейва — тот же занавес, другой загрузчик ([`GameScene::open`]).
+                Some(save) => GameScene::open_node(
                     assets,
-                    save,
-                    &options,
-                    &system_config,
-                    progress,
+                    LoadRequest::new(LevelSource::Save(save))
+                        .debug(&options)
+                        .config(&system_config)
+                        .progress(progress),
                 ),
-                None => GameScene::load_node_debug_with_progress(
+                None => GameScene::open_node(
                     assets,
-                    &level,
-                    &options,
-                    &system_config,
-                    progress,
+                    LoadRequest::new(LevelSource::Name(&level))
+                        .debug(&options)
+                        .config(&system_config)
+                        .progress(progress),
                 ),
             },
         );

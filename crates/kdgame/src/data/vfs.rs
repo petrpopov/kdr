@@ -293,7 +293,7 @@ impl Assets {
         std::mem::take(&mut *diagnostics).into_iter().collect()
     }
 
-    /// Неразрушающий снимок тех же пар в том же порядке: одна игровая сессия ходит по многим уровням с одним `Assets`, и поуровневое место отчёта (`GameScene::load_from_bytes_with_trace`) не должно очищать запись раньше, чем её прочтёт итоговый потребитель (например корпусный тест).
+    /// Неразрушающий снимок тех же пар в том же порядке: одна игровая сессия ходит по многим уровням с одним `Assets`, и поуровневое место отчёта (`GameScene::open`) не должно очищать запись раньше, чем её прочтёт итоговый потребитель (например корпусный тест).
     pub fn texture_fallback_diagnostics(&self) -> Vec<(String, String)> {
         match self.texture_fallback_diagnostics.lock() {
             Ok(diagnostics) => diagnostics.clone().into_iter().collect(),

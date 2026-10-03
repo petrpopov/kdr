@@ -20,20 +20,20 @@ fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert
         !squad.is_empty(),
         "h_house must supply a player squad for this test to mean anything"
     );
-    let arrived = GameScene::load_arriving(
+    let arrived = GameScene::open(
         assets,
-        "prison",
-        Incoming {
-            squad,
-            landing_point: None,
-            camera_pose: None,
-            rng: None,
-            maps: None,
-            purse: None,
-            handbook: None,
-        },
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("prison"))
+            .incoming(Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("prison must load with an incoming squad");
 
@@ -350,12 +350,12 @@ fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
     };
     // Тела не возятся: боец приезжает СВОИМ телом из живого реестра, поэтому `from` сдаёт реестр держателю до постройки сцены назначения (как настоящий переход в `arrive_through_exit`).
     from.stow_entities_for_arrival();
-    let next = GameScene::load_arriving(
+    let next = GameScene::open(
         from.level.assets.clone(),
-        "china_town",
-        incoming,
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("china_town"))
+            .incoming(incoming)
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load");
 
@@ -676,7 +676,7 @@ fn replaying_alignment_overrides_on_reentry_keeps_the_relation_feed_empty() {
     );
 }
 
-/// Отряд `real_h_house` (ровно одно тело `player`, `logic::squad` и `tests/logic_squad.rs`) приезжает на точку перехода 3 `china_town`: у её `Scripts/Spawn/china_town.txt` НОЛЬ строк `team == "player"`, так что совпадение позиции — только перевезённый отряд, не совпадение с ростером. Зовётся приватный [`GameScene::load_arriving`] напрямую: `SceneCmd` из `go_through_exit` снаружи непрозрачен (см. `exit_1_switches_the_scene_away_from_h_house`).
+/// Отряд `real_h_house` (ровно одно тело `player`, `logic::squad` и `tests/logic_squad.rs`) приезжает на точку перехода 3 `china_town`: у её `Scripts/Spawn/china_town.txt` НОЛЬ строк `team == "player"`, так что совпадение позиции — только перевезённый отряд, не совпадение с ростером. Зовётся приватный [`GameScene::open`] напрямую: `SceneCmd` из `go_through_exit` снаружи непрозрачен (см. `exit_1_switches_the_scene_away_from_h_house`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
@@ -703,12 +703,12 @@ fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
         purse: None,
         handbook: None,
     };
-    let next = GameScene::load_arriving(
+    let next = GameScene::open(
         from.level.assets.clone(),
-        "china_town",
-        incoming,
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("china_town"))
+            .incoming(incoming)
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load");
     assert_eq!(
@@ -785,12 +785,12 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
         purse: None,
         handbook: None,
     };
-    let arrived = GameScene::load_arriving(
+    let arrived = GameScene::open(
         assets,
-        "h_house",
-        incoming,
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("h_house"))
+            .incoming(incoming)
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("h_house must load as an arrival destination");
 
@@ -801,7 +801,7 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
              (player) -- the two carried/local single bodies must trade places, not add up"
     );
 
-    // Та же развилка глазами ОБЩЕГО СПИСКА СУЩНОСТЕЙ — здесь, потому что приезд отряда единственный путь, на котором младший байт слова становится `0x04` (тело таблицы карты выбрасывается фильтром «свой»), и потому что `load_arriving` — ровно то, что зовёт настоящий переход ([`Self::arrive_through_exit`]).
+    // Та же развилка глазами ОБЩЕГО СПИСКА СУЩНОСТЕЙ — здесь, потому что приезд отряда единственный путь, на котором младший байт слова становится `0x04` (тело таблицы карты выбрасывается фильтром «свой»), и потому что `open` — ровно то, что зовёт настоящий переход ([`Self::arrive_through_exit`]).
     let entries: Vec<(usize, u32)> = arrived
         .entities()
         .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
@@ -1149,12 +1149,12 @@ fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
         purse: None,
         handbook: None,
     };
-    let mut scene = GameScene::load_arriving(
+    let mut scene = GameScene::open(
         Rc::new(Assets::new(base)),
-        "cybercenter",
-        incoming,
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("cybercenter"))
+            .incoming(incoming)
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("cybercenter must load as an arrival destination");
     let member_count = scene

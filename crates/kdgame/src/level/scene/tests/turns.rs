@@ -435,20 +435,20 @@ fn an_enemy_turn_shoots_the_player() {
     install_triggerless_campaign();
     let from = real_h_house();
     let base = game_dir();
-    let mut scene = GameScene::load_arriving(
+    let mut scene = GameScene::open(
         Rc::new(Assets::new(base)),
-        "police_dept",
-        Incoming {
-            squad: from.squad().clone(),
-            landing_point: Some(1),
-            camera_pose: None,
-            rng: None,
-            maps: None,
-            purse: None,
-            handbook: None,
-        },
-        &SystemConfig::default(),
-        &mut ignore_load_progress,
+        LoadRequest::new(LevelSource::Name("police_dept"))
+            .incoming(Incoming {
+                squad: from.squad().clone(),
+                landing_point: Some(1),
+                camera_pose: None,
+                rng: None,
+                maps: None,
+                purse: None,
+                handbook: None,
+            })
+            .config(&SystemConfig::default())
+            .progress(&mut ignore_load_progress),
     )
     .expect("china_town must load as an arrival destination");
     let sound = SilentPlayer;

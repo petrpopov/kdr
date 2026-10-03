@@ -233,7 +233,7 @@ impl Campaign {
                 .unwrap_or_else(|| NO_EXIT.to_owned())
         });
         // Обиды забываются на построении уровня: слот 11 (`sub_54DD60`) рассылает событие 4 (`[ДИЗ 0x54E25B]`, ДО события 1 `UsualLevelEnter` `0x54E274`), его уведомление `sub_5752B0` стирает контейнеры обид (`sub_575CD0`,
-        // ≙ [`RuntimeEnemies::clear`]). Хвост ЛОАДА СЕЙВА возвращает кусок `logic_enemy_detector` поверх стёрки ([`Self::apply_saved_enemy_detector`], зовёт `GameScene::load_saved_debug_with_progress`):
+        // ≙ [`RuntimeEnemies::clear`]). Хвост ЛОАДА СЕЙВА возвращает кусок `logic_enemy_detector` поверх стёрки ([`Self::apply_saved_enemy_detector`], зовёт `GameScene::open`):
         // у оригинала `sub_5744A0` (Load) идёт ПОСЛЕ построения и побеждает его.
         self.enemy_detector.clear();
     }

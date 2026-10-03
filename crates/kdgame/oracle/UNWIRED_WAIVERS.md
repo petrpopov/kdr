@@ -239,6 +239,9 @@ print('\n'.join(sorted({e['ours'] for e in d['entries'] if e.get('unwired_reason
   ручной презентер (`skin_ui::scene::Presenter`) в `tick`/`on_event`, `GameScene::on_event`
   передаёт его в `go_through_exit`, а тот заворачивает `load_arriving` в `with_loading_screen`.
 
+  Рефакторинг, этап 6 S30: все перечисленные `load_*` с приёмником сведены в `GameScene::open` /
+  `GameScene::open_node` (`LoadRequest`); имена выше — историческая запись.
+
 ### Функции без вызывающего, заведённые задачей F5 (активный предмет)
 
 Модуль `level/scene.rs` достижим очевидным образом, поэтому `check_wiring.py` здесь молчит

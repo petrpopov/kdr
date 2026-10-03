@@ -639,12 +639,12 @@ impl GameScene {
                     &destination,
                     present,
                     |progress| {
-                        GameScene::load_arriving(
+                        GameScene::open(
                             assets.clone(),
-                            &destination,
-                            incoming,
-                            &system_config,
-                            progress,
+                            LoadRequest::new(LevelSource::Name(&destination))
+                                .incoming(incoming)
+                                .config(&system_config)
+                                .progress(progress),
                         )
                     },
                 ) {
@@ -750,12 +750,12 @@ impl GameScene {
             destination,
             present,
             |progress| {
-                GameScene::load_arriving(
+                GameScene::open(
                     assets.clone(),
-                    destination,
-                    incoming,
-                    &system_config,
-                    progress,
+                    LoadRequest::new(LevelSource::Name(destination))
+                        .incoming(incoming)
+                        .config(&system_config)
+                        .progress(progress),
                 )
             },
         ) {

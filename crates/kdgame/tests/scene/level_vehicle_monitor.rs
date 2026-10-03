@@ -12,7 +12,7 @@ use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
-use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::level::scene::{DebugOptions, GameScene, LevelSource, LoadRequest};
 use kdgame::shell::Assets;
 
 /// h_house: стартовый уровень — в нём есть и хакер игрока, и шипнутые роботы
@@ -235,7 +235,7 @@ fn the_hacked_roster_survives_save_load() {
 
     // «Новый процесс»: синглтоны снесены, кампания-проба поднята снова (приём parity_saves:
     // пересборка реестра лоадом идёт из УСТАНОВЛЕННОГО рантайма, поиндексные куски обязаны
-    // сойтись), затем лоад из сейва — тот же тракт `GameScene::load_saved_debug_with_progress`.
+    // сойтись), затем лоад из сейва — тот же тракт `GameScene::open`.
     kdgame::logic::pol::runtime::reset();
     kdgame::logic::campaign::reset();
     kdgame::logic::kills::reset_for_tests();
@@ -244,12 +244,12 @@ fn the_hacked_roster_survives_save_load() {
     kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
         vec![("probe.act".to_owned(), b"counter nturns;".to_vec())],
     ));
-    let restored = GameScene::load_saved_debug_with_progress(
+    let restored = GameScene::open(
         Rc::clone(&assets),
-        &data,
-        &DebugOptions::default(),
-        &SystemConfig::default(),
-        &mut |_tick| {},
+        LoadRequest::new(LevelSource::Save(&data))
+            .debug(&DebugOptions::default())
+            .config(&SystemConfig::default())
+            .progress(&mut |_tick| {}),
     )
     .expect("лоад из сейва — обычный вход + перезапись");
 

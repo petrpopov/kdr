@@ -10,7 +10,7 @@ use crate::common::gpu::test_device;
 use crate::common::{game_dir, maps_dir};
 use kdgame::level::assets::LevelAssets;
 use kdgame::level::gpu::GpuLevel;
-use kdgame::level::scene::GameScene;
+use kdgame::level::scene::{GameScene, LevelSource, LoadRequest};
 use kdgame::logic::grid::Grid;
 use kdgame::logic::items::ItemTables;
 use kdgame::logic::people::PeopleTables;
@@ -167,8 +167,11 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
 #[test]
 fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
     let assets = Rc::new(Assets::new(game_dir()));
-    let scene =
-        GameScene::load_with_phase(assets, "h_house", Some(2)).expect("load h_house at phase 2");
+    let scene = GameScene::open(
+        assets,
+        LoadRequest::new(LevelSource::Name("h_house")).phase(Some(2)),
+    )
+    .expect("load h_house at phase 2");
     let prepared = scene.prepared();
     assert_eq!(
         prepared.characters.len(),

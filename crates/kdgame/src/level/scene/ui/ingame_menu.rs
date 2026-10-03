@@ -167,7 +167,7 @@ impl GameScene {
         self.refresh_save_slots();
     }
 
-    /// Загрузить слот из окна игры — `ok` панели в стратегии загрузки. Успех ≙ `OptionsScreen+160 = 2`: уровень СНОСИТСЯ целиком и строится заново из сейва ([`LoadingScene::saved_node`] → [`Self::load_saved_debug_with_progress`]). Отказ чтения (класс `Wrong save version`) остаётся сообщением на панели — процесс жив.
+    /// Загрузить слот из окна игры — `ok` панели в стратегии загрузки. Успех ≙ `OptionsScreen+160 = 2`: уровень СНОСИТСЯ целиком и строится заново из сейва ([`LoadingScene::saved_node`] → [`Self::open`]). Отказ чтения (класс `Wrong save version`) остаётся сообщением на панели — процесс жив.
     pub(in crate::level::scene) fn ui_load_slot(
         &mut self,
         slot: crate::logic::saves::SaveSlot,
