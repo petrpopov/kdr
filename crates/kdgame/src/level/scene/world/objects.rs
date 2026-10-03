@@ -507,7 +507,7 @@ impl GameScene {
         (true, storebox_opened)
     }
 
-    /// Гейт `sub_566F50` — единственное между кликом и `Entity::Toggle`. Отказ отдаёт строки для экрана (`Err`), успех — вердикт и накопленный выход.
+    /// Гейт использования — единственное между кликом и `Entity::Toggle`. Отказ отдаёт строки для экрана (`Err`), успех — вердикт и накопленный выход.
     fn check_use_permission(
         ctx: &ObjectUseCtx<'_>,
         doors: &doors::Doors,
@@ -604,7 +604,7 @@ impl GameScene {
         }
     }
 
-    /// Опыт за открытие контейнера или терминала — узел `sub_526650`/`Experience::give`; уровень поднялся — cue 25.
+    /// Опыт за открытие контейнера или терминала через `Experience::give`; уровень поднялся — cue 25.
     fn give_open_experience(
         ctx: &ObjectUseCtx<'_>,
         entities: &mut registry::Registry<Body>,
@@ -902,7 +902,7 @@ struct ObjectUseCtx<'a> {
     now: f32,
 }
 
-/// Исход гейта `sub_566F50` для успешного использования.
+/// Исход гейта использования для успешного использования.
 struct UsePermit {
     posted: Vec<String>,
     verdict: doors::UseVerdict,
