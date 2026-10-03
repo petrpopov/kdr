@@ -24,7 +24,7 @@ impl GameScene {
     /// ⛔ Сцена, УЖЕ сдавшая реестр (`entities_lent_out`), второй раз сдавать не должна: её поле — пустая заглушка, и перезапись держателя потеряла бы состояние перехода. На этом держится проверочный путь «переход построили, кадр-переносчик выброшен, переход зовут снова»: вторая аренда берёт реестр ПЕРВОГО прибытия — самое свежее состояние цепочки, как в живой игре, где сдавшая сцена тут же заменяется.
     pub(in crate::level::scene) fn stow_entities_for_arrival(&mut self) {
         if !self.entities_lent_out {
-            crate::level::entities::stow(&mut self.entities);
+            crate::level::scene::entities::stow(&mut self.entities);
             self.entities_lent_out = true;
         }
     }
@@ -32,7 +32,7 @@ impl GameScene {
     /// Обратная сторона сдачи: неудачная перезагрузка оставляет сцену жить на этой карте, реестр ей нужен обратно.
     pub(in crate::level::scene) fn entities_give_back(&mut self) {
         self.entities_lent_out = false;
-        crate::level::entities::unstow(&mut self.entities);
+        crate::level::scene::entities::unstow(&mut self.entities);
     }
 
     /// Индексы отрядных тел слева направо. `carried_bodies`/[`Incoming::carried_bodies`]

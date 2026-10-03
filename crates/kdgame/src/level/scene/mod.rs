@@ -125,6 +125,7 @@ mod camera;
 mod cheats;
 mod combat;
 mod debug;
+pub mod entities;
 mod gpu_scene;
 mod grid_overlay;
 mod input;
@@ -159,7 +160,7 @@ pub use self::world::*;
 impl Drop for GameScene {
     fn drop(&mut self) {
         if !self.entities_lent_out {
-            super::entities::absorb(&mut self.entities);
+            entities::absorb(&mut self.entities);
         }
         self.entities_lent_out = true;
     }

@@ -240,7 +240,7 @@ fn the_hacked_roster_survives_save_load() {
     kdgame::logic::campaign::reset();
     kdgame::logic::kills::reset_for_tests();
     kdgame::logic::door_memory::reset_for_tests();
-    kdgame::level::entities::reset_for_tests();
+    kdgame::level::scene::entities::reset_for_tests();
     kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
         vec![("probe.act".to_owned(), b"counter nturns;".to_vec())],
     ));

@@ -576,7 +576,7 @@ fn alignment_codes_survive_the_snapshot() {
 mod world {
     use super::{probe_runtime, temp_dir};
     use kdgame::core::config::SystemConfig;
-    use kdgame::level::entities;
+    use kdgame::level::scene::entities;
     use kdgame::level::scene::{DebugOptions, GameScene, PickUp, ProgressTick};
     use kdgame::logic::campaign::{self};
     use kdgame::logic::carried::Carried;
@@ -1163,7 +1163,7 @@ mod ui {
         campaign::reset();
         kdgame::logic::kills::reset_for_tests();
         kdgame::logic::door_memory::reset_for_tests();
-        kdgame::level::entities::reset_for_tests();
+        kdgame::level::scene::entities::reset_for_tests();
         kdgame::logic::squad::roster::reset();
     }
 
