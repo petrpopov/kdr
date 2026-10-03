@@ -1,5 +1,3 @@
-use crate::level::scene::*;
-
 /// Окно реплики и фразовые таблицы: само окно, экран до него, локаль и случайные фразы.
 pub(in crate::level::scene) struct SayState {
     /// `Scripts/pol/locale.txt` — текст и озвучка каждой реплики кампании ≙ ленивый синглтон `sub_5C6100`.

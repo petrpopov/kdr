@@ -14,7 +14,7 @@ pub(in crate::level::scene) struct MovementState {
     pub(in crate::level::scene) active: Vec<ActiveMovement>,
     /// Ходоки, чью ходьбу остановило замечание врага (`Self::interrupt_walk_at_hex`), с номером замеченного — та же пара, которую `sub_5C0F20` кладёт в код 5 (`sub_5AEB10(5, &enemy)`). Потребляет шов [`AiWorld::take_walk_interrupt`]: сторона ИИ снимает телу «отходивший» и переснимает ход (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: коды 4/5 → фаза 1]. Запись живёт до потребления — второй раз одно замечание ход не переснимает.
     pub(in crate::level::scene) sighting_interrupts: BTreeMap<usize, usize>,
-    /// Тела, чьё движение доиграло на ПУСТОМ балансе очков: код `7` «кончились мувпоинты», `sub_5AD6D0(this+8, 7)`; узел подписан на него тем же механизмом, что на код `5` выше ([`GameScene::walk_sighting_interrupts`]). Потребляет шов [`AiWorld::take_move_points_interrupt`]: сторона ИИ принимает событие для КАЖДОГО своего тела (движение могло доиграть, пока владелец ждал завершения курсора), а курсорное тело разбирает код в свитче `thinkAttack` (ветка `7`: `phase = 3`, ход сдан на месте; у bots свои шесть обработчиков). Пишется ТОЛЬКО компьютерным телам: у ходока-игрока узла нет, а номер после смерти переиспользуется — устаревшее событие досталось бы чужому телу.
+    /// Тела, чьё движение доиграло на ПУСТОМ балансе очков: код `7` «кончились мувпоинты», `sub_5AD6D0(this+8, 7)`; узел подписан на него тем же механизмом, что на код `5` выше ([`MovementState::sighting_interrupts`]). Потребляет шов [`AiWorld::take_move_points_interrupt`]: сторона ИИ принимает событие для КАЖДОГО своего тела (движение могло доиграть, пока владелец ждал завершения курсора), а курсорное тело разбирает код в свитче `thinkAttack` (ветка `7`: `phase = 3`, ход сдан на месте; у bots свои шесть обработчиков). Пишется ТОЛЬКО компьютерным телам: у ходока-игрока узла нет, а номер после смерти переиспользуется — устаревшее событие досталось бы чужому телу.
     pub(in crate::level::scene) point_interruptions: BTreeSet<usize>,
     /// Открытая очередь реакционного выстрела ([`WalkReaction`]) — вторая половина остановки ходьбы: `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`). Открывается там же, где замечание врага останавливает ходьбу ([`GameScene::interrupt_walk_on_new_enemy`]); доигрывается кадрами насоса ходьбы ([`GameScene::advance_walk_reaction`]).
     pub(in crate::level::scene) reaction: Option<WalkReaction>,
@@ -27,6 +27,6 @@ pub(in crate::level::scene) struct MovementState {
     /// нет — походку возвращать некому ([`GameScene::script_restore_gait`]); снимает
     /// [`GameScene::forget_body_number`].
     pub(in crate::level::scene) script_tickets: BTreeMap<usize, u64>,
-    /// Источник номерков [`GameScene::script_move_tickets`]: просто следующий, за запуск уровня не повторяется.
+    /// Источник номерков [`MovementState::script_tickets`]: просто следующий, за запуск уровня не повторяется.
     pub(in crate::level::scene) next_script_ticket: u64,
 }

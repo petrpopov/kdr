@@ -8,7 +8,7 @@ pub(in crate::level::scene) struct TradeUi {
     pub(in crate::level::scene) purse: crate::logic::trade::Purse,
     /// `Scripts/interface/TradeSlots.txt`, читается лениво один раз, как [`InventoryUi::slot_table`] (`dword_7111F0` служит и `InventoryFormImp3::ctor`, и `ShopFormImp::ctor`).
     pub(in crate::level::scene) slot_table: Option<crate::logic::slots::SlotTable>,
-    /// `Scripts/Logic/traders.txt`, лениво один раз, как [`GameScene::trade_slot_table`]. Не тянется из [`load_population`] вместе с [`LevelData::item_tables`] (тот же файл, `PeopleTables::traders`):
+    /// `Scripts/Logic/traders.txt`, лениво один раз, как [`TradeUi::slot_table`]. Не тянется из [`load_population`] вместе с [`LevelData::item_tables`] (тот же файл, `PeopleTables::traders`):
     /// `people` там давно вышел из области видимости, а второе чтение маленького файла дешевле переделки владения.
     pub(in crate::level::scene) trader_table: Option<crate::logic::trade::TraderTable>,
     /// Содержимое `S_TRADE` — предметы, выложенные игроком на продажу в этой сессии. Это область ПРОДАЖИ, не склад торговца ([`crate::logic::slots::TRADE_SLOT_BINDINGS`]):

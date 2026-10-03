@@ -6,7 +6,7 @@ pub(in crate::level::scene) struct JournalUi {
     /// ≙ пара `JF_DiarySheet` в `+28`/`+32`, которую лист СЕРИАЛИЗУЕТ (`sub_58E3C0`; `sub_593180` пишет тему, `sub_591CE0` запись):
     /// выбор переживает закрытие журнала, `screen_page = 0` в [`GameScene::open_screen`] их не трогает.
     pub(in crate::level::scene) theme: usize,
-    /// См. [`GameScene::journal_theme`].
+    /// См. [`JournalUi::theme`].
     pub(in crate::level::scene) entry: usize,
     /// Курсор листа новостей — индекс в [`crate::logic::pol::journal::NewsPool`].
     /// Канал берётся из записи (`NewsInfo::channel`); up/down (`58EAF0` коды 0/1) циклично меняют канал, left/right (2/3) — запись внутри канала.

@@ -8,9 +8,9 @@ pub(in crate::level::scene) struct CursorState {
     /// Индекс — позиция записи в [`WorldObjects::level`]; обратно в имя — [`GameScene::object_name_by_index`].
     pub(in crate::level::scene) object_scratch: Vec<crate::logic::pick::ObjectCandidate>,
     /// Результат единого трейса курсора (`crate::logic::pick::pick_ray`), производное от позы камеры, [`InputState::cursor_screen`], [`InputState::frame_size`], [`GameScene::bodies`].
-    /// `None` до первого обновления или без [`World::grid`]; обновление — по [`GameScene::cursor_pick_dirty`].
+    /// `None` до первого обновления или без [`World::grid`]; обновление — по [`CursorState::pick_dirty`].
     pub(in crate::level::scene) pick: Option<Pick>,
-    /// `true`, когда [`GameScene::cursor_pick`] устарел: сменились поза камеры, курсор или размер кадра.
+    /// `true`, когда [`CursorState::pick`] устарел: сменились поза камеры, курсор или размер кадра.
     /// Ставится на каждом таком событии; сбрасывает единственное место [`GameScene::refresh_cursor_pick_if_dirty`]
     /// (раз за `render` и ещё раз в начале [`GameScene::handle_tactical_click`] — на случай клика в одной пачке с движением).
     /// Обновления только по `CursorPosition` не хватало: камера под неподвижным курсором оставляла выбор на старом гексе,
