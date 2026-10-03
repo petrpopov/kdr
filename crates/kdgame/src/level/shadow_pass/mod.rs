@@ -1,38 +1,27 @@
-//! Character shadows -- the `ComplexShadow` branch of the original's `Shadows::BaseShadow`
-//! hierarchy (recon: `sub_4516E0`/`sub_451270` select which of `NullShadow`/`SimpleShadow`/
-//! `ComplexShadow` an owner builds from `system.video.shadowquality`; `sub_43DE80`/`sub_43E140` are
-//! `ComplexShadow`'s constructors; `sub_43F230` is its per-rebuild entry point; `sub_43EA80`
-//! projects the owner's mesh into texel space and marks its silhouette edges; `sub_43EA30` +
-//! `sub_451500` rasterize those edges into a coverage buffer; `sub_451F10` measures the owner's own
-//! mesh silhouette; `sub_43D2E0` builds the light-perpendicular basis everything is measured in;
-//! `sub_451990` resolves the light direction that basis is built from; `sub_451BB0` resolves the
-//! shadow's opacity; `sub_43D260` gates how often a shadow rebuilds).
+//! Тени персонажей — ветка `ComplexShadow` иерархии `Shadows::BaseShadow` оригинала.
 //!
-//! # Why "not a round blob under the feet"
+//! Адреса: `sub_4516E0`/`sub_451270` выбирают `NullShadow`/`SimpleShadow`/`ComplexShadow` по
+//! `system.video.shadowquality`; `sub_43DE80`/`sub_43E140` — конструкторы `ComplexShadow`;
+//! `sub_43F230` — перестроение; `sub_43EA80` проецирует меш владельца в пространство текселей и
+//! помечает рёбра силуэта; `sub_43EA30` + `sub_451500` растеризуют рёбра в буфер покрытия;
+//! `sub_451F10` меряет силуэт; `sub_43D2E0` строит базис, перпендикулярный свету; `sub_451990` даёт
+//! направление света; `sub_451BB0` — непрозрачность; `sub_43D260` ограничивает частоту перестроений.
 //!
-//! The obvious guess for a cheap shadow -- a fixed-radius circle -- is wrong for this engine. The
-//! original measures the OWNER'S OWN DEFORMED MESH every rebuild (`sub_451F10` for `SimpleShadow`,
-//! `sub_43EA80` for `ComplexShadow`): it walks the owner's shape's vertices, transforms them by the
-//! owner's world matrix, and tracks the min/max projection onto two axes PERPENDICULAR to the light
-//! direction, plus the minimum projection ALONG the light direction (the ray's first contact
-//! point). There is no radius constant, no per-species size table, and no scale derived from the
-//! owner's height anywhere in this code path.
+//! # Почему не круглое пятно
 //!
-//! `ComplexShadow` goes one step further and rasterizes the projected mesh's OUTLINE into a
-//! per-owner dynamic texture -- which is why a body's shadow reproduces its pose (outstretched arms,
-//! a raised weapon, a leaning torso) instead of being an ellipse. This module reproduces that
-//! branch; see "The silhouette texture" below.
+//! Оригинал каждый раз меряет ДЕФОРМИРОВАННЫЙ меш владельца (`sub_451F10` для `SimpleShadow`,
+//! `sub_43EA80` для `ComplexShadow`): вершины в мировую матрицу, min/max проекций на две оси,
+//! перпендикулярные свету, и минимум вдоль света. Констант радиуса, таблиц размеров по видам и
+//! масштаба от роста в этом коде нет. `ComplexShadow` растеризует КОНТУР проекции в динамическую
+//! текстуру владельца, поэтому тень повторяет позу, а не эллипс.
 //!
-//! # Why the light direction is always the same constant
+//! # Направление света — всегда константа (`sub_451990`)
 //!
-//! `sub_451990` walks the engine's global light list (`dword_70C560`) and falls back to a hardcoded
-//! direction when that list is empty. On all 32 shipped maps the list IS always empty: `light(...)`
-//! records in `.mllev` are inert editor leftovers (no node anywhere carries a property literally
-//! named `light`; corpus-verified, see `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`), so
-//! `sub_451990` always takes its fallback branch, and so does the opacity resolver `sub_451BB0`
-//! that shares the same empty-list check. [`LIGHT_DIR`] and [`SHADOW_ALPHA`] are that fallback,
-//! read off the DISASSEMBLY rather than Hex-Rays's pseudocode (this binary's decompiler has been
-//! caught misreading float immediates three times already elsewhere in this project):
+//! `sub_451990` обходит глобальный список света (`dword_70C560`) и при пустом списке берёт зашитое
+//! направление. На всех 32 картах список пуст: записи `light(...)` в `.mllev` — мёртвые остатки
+//! редактора (свойства `light` нет ни у одного узла; корпус, `oracle/KNOWN_DIVERGENCES.md`), тот же
+//! пустой список проверяет `sub_451BB0`. [`LIGHT_DIR`] и [`SHADOW_ALPHA`] сняты с ДИЗАССЕМБЛЕРА, не с
+//! псевдокода Hex-Rays (он трижды путал float-immediate в проекте):
 //!
 //! ```text
 //! sub_451990, empty-light-list fallback:
@@ -41,78 +30,52 @@
 //!   a1[1]  = (1.0 / v19) * 0.69999999;
 //!   a1[2]  = v19 * -1.0;                 (read: (1.0 / v19) * -1.0)
 //! ```
-//! `1.98 == 0.7*0.7 + 0.7*0.7 + 1.0*1.0`, i.e. this is `normalize(0.7, 0.7, -1.0)` computed the
-//! long way -- see [`the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector`] for the exact
-//! reproduction. `sub_451BB0`'s empty-list fallback is simpler: it returns the literal `0.94999999`
-//! (`== 0.95` at `f32` precision -- see [`shadow_alpha_matches_the_f32_rounding_of_0_95`]), which
-//! `sub_4233D0` packs into the shadow vertex color's alpha channel.
+//! Базис `sub_43D2E0` строится из этого направления. `1.98 == 0.7² + 0.7² + 1.0²`: это `normalize(0.7, 0.7, -1.0)`
+//! ([`the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector`]). Запасная непрозрачность
+//! `sub_451BB0` — литерал `0.94999999` (`0.95` в `f32`,
+//! [`shadow_alpha_matches_the_f32_rounding_of_0_95`]); `sub_4233D0` кладёт её в альфу цвета вершины.
 //!
-//! # The silhouette texture (`ComplexShadow`)
+//! # Текстура силуэта
 //!
-//! Every rebuild, `sub_43F230` re-draws the owner's outline into a dynamic texture, in four steps
-//! this module reproduces one for one:
+//! `sub_43F230` перерисовывает контур в 4 шага, порт повторяет их один в один:
 //!
-//! 1. **Size.** Both constructors (`sub_43DE80` @ `0x43DE80`, `sub_43E140` @ `0x43E140`) set
-//!    `width = height = 1 << system.video.shadowquality` and keep `shadowquality` itself as the
-//!    row-shift; anything above `8` throws `CasusImprovisus`. The shipped default is `6`, so every
-//!    shadow in the game is a **64x64** texture -- see [`SILHOUETTE_EDGE`].
-//! 2. **Projection** (`sub_43EA80`). Each mesh vertex is transformed by the light basis
-//!    ([`light_basis`], `sub_43D2E0`'s matrix: its columns are literally `u`, `v`, `d`) and the
-//!    resulting `(u, v)` bounds are mapped so that the mesh's bounding box exactly fills the
-//!    texture: `tx = (int)((pu - min_u) * (w - 1) / (max_u - min_u))`,
-//!    `ty = (int)((h - 1) - (pv - min_v) * (h - 1) / (max_v - min_v))` -- i.e. `+v` points UP the
-//!    image, which is why [`SHADOW_TRIANGLE_UVS`] flips `V`. There is no margin and no padding.
-//! 3. **Outline** (`sub_43EA80`'s edge loop + `sub_43EA30` + `sub_451500`). The original keeps a
-//!    precomputed edge-adjacency table; per rebuild it scores each edge by which side each adjacent
-//!    face's opposite vertex projects to, which leaves `0` on interior edges and `+-2` on silhouette
-//!    edges, then draws only the nonzero ones into an `i16`-per-pixel COVERAGE buffer, adding the
-//!    edge's score to exactly one pixel per scanline (`sub_451500` is a Bresenham that always steps
-//!    from the edge's top endpoint downwards and writes `|dy|` pixels, so the bottom row is
-//!    half-open and adjacent edges never double-count a row).
-//!    [`SilhouetteRaster::add_triangle`] reaches the identical coverage buffer without the
-//!    adjacency table: it flips every projected triangle to a positive signed area and then adds
-//!    `+1`/`-1` per directed edge by whether that edge runs down or up the image. An interior edge
-//!    is walked once in each direction by its two triangles, so its two deltas cancel EXACTLY (both
-//!    walks canonicalize to the same top-down pixel run before writing); a silhouette edge is walked
-//!    the same way twice and lands on `+-2`, which is precisely the score the original's adjacency
-//!    pass computes. See [`interior_edges_cancel_and_silhouette_edges_double`].
-//! 4. **Fill** (`sub_43F230`'s tail). A single linear pass over the whole coverage buffer keeps a
-//!    running `i16` sum and emits a run of `0x00000000` while that sum is zero and a run of
-//!    `0xAF000000` while it is not (the original expresses the alternation as
-//!    `v22 ^= 0xAF000000` on each transition; the seed `v22 = -1358954496 == 0xAF000000` means the
-//!    FIRST run -- the one outside the outline -- is the transparent one). So the fill rule is
-//!    nonzero-winding, not "flood the bounding box", and RGB is 0 with alpha exactly
-//!    [`SILHOUETTE_ALPHA`] = `0xAF`. The buffer is `memset` back to zero afterwards, ready for the
-//!    next rebuild.
+//! 1. Размер: оба конструктора (`sub_43DE80` @ `0x43DE80`, `sub_43E140` @ `0x43E140`) ставят
+//!    `width = height = 1 << system.video.shadowquality`; выше `8` — `CasusImprovisus`. По умолчанию
+//!    `6`: каждая тень — текстура 64x64 ([`SILHOUETTE_EDGE`]).
+//! 2. Проекция (`sub_43EA80`): вершины в базис света ([`light_basis`], столбцы `u`, `v`, `d`), границы
+//!    `(u, v)` растягиваются на текстуру без полей: `tx = (int)((pu - min_u) * (w - 1) / (max_u - min_u))`,
+//!    `ty = (int)((h - 1) - (pv - min_v) * (h - 1) / (max_v - min_v))` — `+v` ВВЕРХ, поэтому
+//!    [`SHADOW_TRIANGLE_UVS`] переворачивает `V`.
+//! 3. Контур (`sub_43EA80` + `sub_43EA30` + `sub_451500`): оригинал держит таблицу смежности рёбер и
+//!    оценивает каждое (`0` у внутренних, `+-2` у силуэтных), рисуя ненулевые в `i16`-буфер ПОКРЫТИЯ по
+//!    одному пикселю на строку (`sub_451500` — Брезенхем от верхнего конца вниз на `|dy|` строк, нижняя
+//!    строка полуоткрыта). [`SilhouetteRaster::add_triangle`] получает тот же буфер без таблицы:
+//!    треугольник разворачивается в положительную площадь, ребро даёт `+1`/`-1` по направлению вниз/вверх;
+//!    внутреннее ребро проходят два треугольника навстречу, дельты гасятся ТОЧНО, силуэтное — `+-2`
+//!    ([`interior_edges_cancel_and_silhouette_edges_double`]).
+//! 4. Заливка (хвост `sub_43F230`): один линейный проход с бегущей `i16`-суммой: пока она нулевая —
+//!    `0x00000000`, иначе `0xAF000000` (`v22 ^= 0xAF000000` на каждом переходе, затравка
+//!    `-1358954496 == 0xAF000000`, первый участок вне контура прозрачный). Правило — ненулевая
+//!    намотка, а не «залить габарит»; RGB = 0, альфа [`SILHOUETTE_ALPHA`] = `0xAF`. Буфер обнуляется.
 //!
-//! The material is `person_complex_shadow` (both constructors' `this + 8` string), whose shipped
-//! stage is `map _absent_ / blendfunc blend / alphagen vertex / alphafunc gt0` -- byte for byte the
-//! same stage as `person_simple_shadow`, so the pipeline state is unchanged from the
-//! `SimpleShadow` port that preceded this one; only the texture's SOURCE changed.
+//! Материал `person_complex_shadow` (`this + 8` обоих конструкторов): стадия `map _absent_ / blendfunc
+//! blend / alphagen vertex / alphafunc gt0` — как у `person_simple_shadow`.
 //!
-//! # Geometry
+//! # Геометрия
 //!
-//! The original builds its shadow's world-space vertices from an unresolved indirect call
-//! (`sub_450F50`'s `mgr->vt[17]`, a vtable slot with no RTTI name) that is almost certainly a decal
-//! clipped against the ground polygons under the owner. This port instead builds ONE flat quad per
-//! shadow: it takes the four corners of the light-space `(u, v)` bounding box `sub_43EA80` measured
-//! (which is the rectangle the silhouette texture covers -- but see [`SHADOW_TRIANGLE_UVS`] for the
-//! half-texel the two mappings have to agree on before the texture lands on it undistorted) and
-//! projects each of them ALONG [`LIGHT_DIR`] onto the horizontal plane at the
-//! owner's own feet height ([`project_along_light`]). That yields a correctly skewed and correctly
-//! offset parallelogram -- the shadow falls away from the body the way a 45-degrees-elevation light
-//! makes it fall -- rather than a rectangle centred under the body. On the mostly-flat hex ground
-//! this is what the original's clipped decal degenerates to; on a slope or a stairway it is not
-//! (a real decal would drape over the steps; this quad does not).
+//! Мировые вершины тени оригинал берёт из неразрешённого косвенного вызова (`sub_450F50`,
+//! `mgr->vt[17]`, слот без RTTI-имени) — вероятно, декаль, обрезанная по полигонам земли. ОТСТУПЛЕНИЕ:
+//! порт строит ОДИН плоский четырёхугольник: углы `(u, v)`-габарита, измеренного `sub_43EA80` (то, что покрывает текстура;
+//! полтексела — см. [`SHADOW_TRIANGLE_UVS`]) проецируются ВДОЛЬ [`LIGHT_DIR`] на плоскость на высоте ног
+//! ([`project_along_light`]) — перекошенный параллелограмм. На ровной гекс-земле это то же, что даёт
+//! декаль оригинала; на склоне и лестнице — нет.
 //!
-//! # Throttling
+//! # Частота перестроений
 //!
-//! `sub_43D260` gates how often a shadow's geometry rebuilds: `system.video.shadowrate` (default
-//! `0.1` s, [`crate::core::config::VideoConfig::shadow_rate`]) is the base period, multiplied by a
-//! per-owner render-state flag this port has no shipped-data source for (see that field's own doc).
-//! [`ShadowPass::update`] reproduces just the base period: [`ShadowState::last_update`] tracks when
-//! character `index`'s quad was last rebuilt, and a call before the period elapses redraws the SAME
-//! cached corners rather than re-scanning the owner's (possibly moved) deformed vertices.
+//! `sub_43D260`: основа — `system.video.shadowrate` (по умолчанию `0.1` с,
+//! [`crate::core::config::VideoConfig::shadow_rate`]), умноженная на флаг рендер-состояния владельца,
+//! источника которого в данных нет. [`ShadowPass::update`] повторяет только основу: до истечения
+//! периода рисуются те же кэшированные углы ([`ShadowState::last_update`]).
 
 use super::skin_pass::SkinPass;
 use bytemuck::{Pod, Zeroable};
@@ -122,60 +85,41 @@ use wgpu::util::DeviceExt;
 #[cfg(test)]
 mod tests;
 
-/// Vertices per shadow quad: two triangles, unindexed, the same convention
-/// [`super::halo_pass::HaloPass`] uses for its own camera-facing quads.
+/// Вершин на тень: два неиндексированных треугольника (как у `halo_pass`).
 const VERTICES_PER_SHADOW: usize = 6;
 
-/// `sub_451BB0`'s empty-light-list fallback, `0.94999999` in the disassembly -- see the module doc.
-/// Baked directly into the vertex color alpha channel (`sub_4233D0`'s `(int)(mag*255.0) << 24`),
-/// not a per-frame uniform: the value never changes while the light list stays empty, which it
-/// does on every shipped map.
+/// Запасная непрозрачность `sub_451BB0` при пустом списке света (`0.94999999` в дизассемблере); запечена
+/// в альфу вершин (`sub_4233D0`: `(int)(mag*255.0) << 24`), не uniform.
 pub const SHADOW_ALPHA: f32 = 0.95;
 
-/// `sub_451990`'s empty-light-list fallback direction, already normalized -- see the module doc for
-/// the disassembly this is transcribed from. `Vec3::new` cannot call `.normalize()` in a `const`
-/// context (it needs a runtime `sqrt`), so the normalized components are written out literally here
-/// and [`the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector`] checks them against a
-/// runtime `Vec3::new(0.7, 0.7, -1.0).normalize()` every test run.
+/// Запасное направление света `sub_451990`, уже нормализованное. `Vec3::new` в `const` не может
+/// `.normalize()`, поэтому компоненты записаны литералами, а
+/// [`the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector`] сверяет их с рантайм-расчётом.
 pub const LIGHT_DIR: Vec3 = Vec3::new(0.497_468_35, 0.497_468_35, -0.710_669_04);
 
-/// Below this raw (pre-normalize) cross-product magnitude, `d` is considered parallel to
-/// world `+X` and [`light_basis`] falls back to crossing against `+Y` instead (`sub_43D2E0`'s own
-/// `0.0099999998` literal). Never exercised by [`LIGHT_DIR`] itself (its cross with `+X` has
-/// magnitude ~0.867), but real code for a hypothetical future non-fallback light direction.
+/// Ниже этой сырой длины векторного произведения `d` считается параллельной `+X`, и [`light_basis`]
+/// берёт произведение с `+Y` (литерал `0.0099999998` в `sub_43D2E0`). [`LIGHT_DIR`] сюда не попадает.
 const DEGENERATE_CROSS_THRESHOLD: f32 = 0.01;
 
-/// `system.video.shadowquality`'s shipped default. Both `ComplexShadow` constructors
-/// (`sub_43DE80` @ `0x43DE80`, `sub_43E140` @ `0x43E140`) read this key three times in a row:
-/// `width = 1 << quality`, `height = 1 << quality`, `row_shift = quality`, having first thrown
-/// `CasusImprovisus` for anything above `8`. This port does not expose the key (nothing in
-/// `crate::core::config::VideoConfig` parses it), so it is pinned to the shipped default -- see
+/// Дефолт `system.video.shadowquality`. Конструкторы `ComplexShadow` (`sub_43DE80` @ `0x43DE80`,
+/// `sub_43E140` @ `0x43E140`) читают ключ трижды (`width = 1 << quality`, `height`, `row_shift`), выше `8`
+/// бросают `CasusImprovisus`. Порт ключ не читает (`crate::core::config::VideoConfig` его не парсит).
 const SHADOW_QUALITY: u32 = 6;
 
-/// One silhouette texture's edge, in texels: `1 << SHADOW_QUALITY` = 64 (see [`SHADOW_QUALITY`]).
-/// Square by construction -- the original sets width and height from the same expression.
+/// Ребро текстуры силуэта в текселях: `1 << SHADOW_QUALITY` = 64; квадрат, как у оригинала.
 pub const SILHOUETTE_EDGE: u32 = 1 << SHADOW_QUALITY;
 
-/// The alpha `sub_43F230`'s fill writes INSIDE the outline: the constant it XORs its run colour
-/// with (`v22 ^= 0xAF000000`, seeded from the literal `-1358954496 == 0xAF000000`). The other three
-/// channels are zero, so a shadow texel is pure "darken by `0xAF / 255` = 0.686", further modulated
-/// by the vertex alpha [`SHADOW_ALPHA`].
+/// Альфа внутри контура: константа, которой `sub_43F230` XOR-ит цвет участка (`v22 ^= 0xAF000000`,
+/// затравка `-1358954496 == 0xAF000000`). Остальные каналы 0: тень затемняет на `0xAF / 255` = 0.686,
+/// далее умножается на альфу вершины [`SHADOW_ALPHA`].
 pub const SILHOUETTE_ALPHA: u8 = 0xAF;
 
-/// Bytes per silhouette texel (`Rgba8Unorm`; the original allocates its dynamic surface as
-/// `sub_4B4EC0(width, height, 32)`, i.e. 32 bits per pixel, and writes whole `DWORD`s through
-/// `memset32`).
+/// Байт на тексель (`Rgba8Unorm`; оригинал: `sub_4B4EC0(width, height, 32)`, пишет `DWORD` через `memset32`).
 const SILHOUETTE_BYTES_PER_TEXEL: usize = 4;
 
-/// `sub_43D2E0`: builds the two axes perpendicular to light direction `d` that `sub_451F10`
-/// projects the owner's mesh onto. Row-vector convention (`v' = v*M`), transcribed as plain vector
-/// math rather than an explicit 3x3 matrix since nothing here needs the matrix form itself --
-/// `dot(v, u)`/`dot(v, v_axis)` is exactly what a `v*M` row-vector multiply produces for the first
-/// two output components.
-///
-/// `direction` is assumed already normalized (as [`LIGHT_DIR`] is); this function does not
-/// re-normalize its input, matching `sub_43D2E0`, which reads `d` off a field the caller already
-/// normalized.
+/// `sub_43D2E0`: две оси, перпендикулярные свету `d`, на которые `sub_451F10` проецирует меш.
+/// Построчная конвенция (`v' = v*M`), записана векторной математикой. `direction` считается
+/// нормализованным (как у [`LIGHT_DIR`]), повторно не нормализуется (`sub_43D2E0` читает `d` из поля, уже нормализованного вызывающим).
 #[must_use]
 pub fn light_basis(direction: Vec3) -> (Vec3, Vec3) {
     let mut u = direction.cross(Vec3::X);
@@ -187,16 +131,9 @@ pub fn light_basis(direction: Vec3) -> (Vec3, Vec3) {
     (u, v)
 }
 
-/// Projects `point` along [`LIGHT_DIR`] onto the horizontal plane `z == ground_z` -- the port's
-/// stand-in for the original's ground decal (module doc's "Geometry"). Because the whole family of
-/// world points that differ only along `LIGHT_DIR` collapses to the same answer, a caller may feed
-/// any representative of a light ray (this module feeds `a * u + b * v`, i.e. the ray whose
-/// along-light coordinate is zero) and still get the point where that ray meets the ground.
-///
-/// A light direction parallel to the ground plane has no such intersection at all; rather than
-/// return an infinity, this falls back to dropping `point` straight down onto the plane. Never
-/// exercised by [`LIGHT_DIR`] (`z == -0.71`), but a defined answer for a hypothetical future light
-/// direction rather than a `NaN` quad.
+/// Проецирует `point` вдоль [`LIGHT_DIR`] на плоскость `z == ground_z` — замена наземной декали
+/// оригинала. Любой представитель светового луча даёт тот же ответ (модуль кормит `a * u + b * v`).
+/// Свет, параллельный земле, пересечения не имеет: точка просто роняется вниз (для [`LIGHT_DIR`] не бывает).
 #[must_use]
 pub fn project_along_light(point: Vec3, ground_z: f32) -> Vec3 {
     if LIGHT_DIR.z.abs() < DEGENERATE_CROSS_THRESHOLD {
@@ -205,16 +142,10 @@ pub fn project_along_light(point: Vec3, ground_z: f32) -> Vec3 {
     point + LIGHT_DIR * ((ground_z - point.z) / LIGHT_DIR.z)
 }
 
-/// The owner's silhouette bounds in the light-perpendicular basis: `(min_u, max_u, min_v, max_v)`
-/// of `dot(vertex, u)` / `dot(vertex, v)` over every world-space vertex.
-///
-/// This is `sub_451F10`'s measurement (and the first half of `sub_43EA80`'s, which recomputes the
-/// same four numbers before it can map the mesh into texel space). World-space vertices -- already
-/// carrying the owner's placement, per [`SkinPass::character_world_vertices`]'s own doc -- go in
-/// directly.
-///
-/// `None` for an empty vertex iterator (an owner whose kind has no mesh pieces at all, or whose
-/// [`SkinPass::update`] has not run yet), rather than a `NaN` from an empty min/max fold.
+/// Габариты силуэта владельца в базисе света: `(min_u, max_u, min_v, max_v)` по `dot(vertex, u)` /
+/// `dot(vertex, v)` для мировых вершин ([`SkinPass::character_world_vertices`]). Это измерение
+/// `sub_451F10` и первая половина `sub_43EA80`. `None` для пустого итератора (нет мешей или
+/// [`SkinPass::update`] ещё не шёл).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct SilhouetteBounds {
     min_u: f32,
@@ -247,8 +178,7 @@ impl SilhouetteBounds {
         bounds
     }
 
-    /// Half the `u`/`v` spans -- what the pre-`ComplexShadow` port sized its quad from, kept as the
-    /// module's diagnostic handle on "how big is this shadow" ([`ShadowPass::quad_half_extents`]).
+    /// Половины размахов `u`/`v` — диагностика размера тени ([`ShadowPass::quad_half_extents`]).
     const fn half_extents(&self) -> (f32, f32) {
         (
             (self.max_u - self.min_u) * 0.5,
@@ -257,17 +187,12 @@ impl SilhouetteBounds {
     }
 }
 
-/// The `i16`-per-texel coverage buffer `ComplexShadow` accumulates its outline into
-/// (`sub_43DE80`'s `sub_63FA50(2 * width * height)` allocation at `this + 216`, `memset` to zero at
-/// construction and again after every fill), plus the scanline rasterizer that writes it
-/// (`sub_451500` @ `0x451500`) and the run fill that reads it (`sub_43F230`'s tail).
-///
-/// ONE of these is shared by the whole population ([`ShadowPass::raster`]): the buffer is scratch
-/// space that never survives a single shadow's rebuild, so `n` characters do not need `n` of them.
+/// Буфер покрытия `i16` на тексель, куда `ComplexShadow` копит контур (`sub_43DE80`:
+/// `sub_63FA50(2 * width * height)` в `this + 216`, `memset` в ноль при создании и после каждой
+/// заливки), вместе с растеризатором (`sub_451500` @ `0x451500`) и заливкой (хвост `sub_43F230`).
+/// ОДИН на всё население ([`ShadowPass::raster`]): буфер не живёт дольше одной перестройки.
 struct SilhouetteRaster {
-    /// Texture edge in texels; the buffer is `edge * edge` (square, per [`SILHOUETTE_EDGE`]).
     edge: u32,
-    /// Row-major, `edge * edge` entries, all zero between rebuilds.
     coverage: Vec<i16>,
 }
 
@@ -280,27 +205,17 @@ impl SilhouetteRaster {
         }
     }
 
-    /// `sub_451500`: add `delta` to exactly ONE texel per scanline along the segment, walking from
-    /// the segment's TOP endpoint downwards for `|dy|` rows -- so the bottom endpoint's own row is
-    /// excluded (half-open), and two edges meeting at a vertex never both score that vertex's row.
-    /// A horizontal segment scores nothing at all (the original returns immediately when
-    /// `y0 == y1`).
+    /// `sub_451500`: добавляет `delta` ровно в ОДИН тексель на строку сегмента, идя от ВЕРХНЕГО конца
+    /// вниз на `|dy|` строк: нижняя строка исключена (полуоткрыто), два ребра в общей вершине не считают её
+    /// строку дважды. Горизонтальный сегмент не даёт ничего (оригинал выходит при `y0 == y1`).
     ///
-    /// Canonicalizing on `y` before stepping is what makes [`Self::add_triangle`]'s interior-edge
-    /// cancellation exact: the same undirected segment produces the same texel run no matter which
-    /// of its two triangles walks it, so the two opposite deltas annihilate.
-    ///
-    /// The original's four branches (`dx == 0`, `|dx| == |dy|`, `|dx| > |dy|`, `|dx| < |dy|`) are
-    /// two here: its first two are unrolled special cases of its fourth (with `dx == 0` the error
-    /// term never reaches zero and `x` never moves; with `|dx| == |dy|` it reaches zero on every
-    /// row and `x` moves on every row), which is checked against a transcription of the original's
-    /// own branches in [`the_scanline_walker_matches_the_originals_special_cased_branches`].
+    /// Канонизация по `y` делает гашение внутренних рёбер в [`Self::add_triangle`] точным. Четыре ветки
+    /// оригинала (`dx == 0`, `|dx| == |dy|`, `|dx| > |dy|`, `|dx| < |dy|`) здесь две: первые две — частные
+    /// случаи четвёртой; сверка с транскрипцией —
+    /// [`the_scanline_walker_matches_the_originals_special_cased_branches`].
     fn add_edge(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, delta: i16) {
-        // Clamped up front, not because the original does (its coordinates always come from the
-        // very bounding box it scaled them by) but because a `NaN` pose saturates
-        // `silhouette_texel`'s cast to `i32::MIN`/`i32::MAX`, and the span between those overflows
-        // `i32` -- and even in `i64` would spin for 2^32 scanlines. Clamping first bounds both the
-        // arithmetic and the loop; for every in-range input it is a no-op.
+        // Зажим заранее: оригиналу он не нужен (координаты из того же габарита), но `NaN`-поза насыщает
+        // `silhouette_texel` до `i32::MIN/MAX`, их разница переполняет `i32` и крутила бы цикл ~2^32 строк.
         let last = self.edge as i32 - 1;
         let (x0, y0) = (x0.clamp(0, last), y0.clamp(0, last));
         let (x1, y1) = (x1.clamp(0, last), y1.clamp(0, last));
@@ -315,7 +230,7 @@ impl SilhouetteRaster {
         let run = (x_end - x).abs();
         let step_x = if x_end >= x { 1 } else { -1 };
         if run > rows {
-            // `sub_451500`'s x-major branch: several columns per row, one write per row.
+            // Ветка `sub_451500` x-major: несколько столбцов на строку, одна запись на строку.
             let mut error = 0i64;
             let mut remaining = rows;
             loop {
@@ -332,7 +247,7 @@ impl SilhouetteRaster {
                 x += step_x;
             }
         } else {
-            // `sub_451500`'s y-major branch (and, degenerately, its vertical and diagonal ones).
+            // Ветка `sub_451500` y-major (и вырожденно вертикальная и диагональная).
             let mut error = -i64::from(rows);
             for _ in 0..rows {
                 self.add(x, y, delta);
@@ -346,14 +261,10 @@ impl SilhouetteRaster {
         }
     }
 
-    /// Adds one projected triangle's three directed edges to the coverage buffer, having first
-    /// flipped the triangle to a positive signed area (module doc step 3: that flip is what turns a
-    /// plain per-triangle winding -- which cancels to nothing on a closed mesh, front against back
-    /// -- into the original's silhouette-edge scoring).
-    ///
-    /// A triangle that projects to zero area contributes nothing, matching the original's own
-    /// scoring pass, which leaves an edge's score untouched when the adjacent face's opposite
-    /// vertex lands exactly on the edge's line (`if ( v54 != 0 )`).
+    /// Добавляет три направленных ребра проецированного треугольника, предварительно развернув его в
+    /// положительную площадь (иначе намотка на замкнутом меше гасится «лицо против изнанки»; разворот
+    /// превращает её в оценку силуэтных рёбер). Нулевая площадь вклада не даёт — как у оригинала
+    /// (`if ( v54 != 0 )`).
     fn add_triangle(&mut self, triangle: [(i32, i32); 3]) {
         let [a, b, c] = triangle;
         let area = i64::from(b.0 - a.0) * i64::from(c.1 - a.1)
@@ -376,11 +287,8 @@ impl SilhouetteRaster {
         }
     }
 
-    /// Scores one texel, clamped into the buffer. The original needs no clamp (its texel
-    /// coordinates come from the very bounding box it scaled them by, and its scanline walker moves
-    /// `x` monotonically between two in-range endpoints, so a stray write would land in the
-    /// neighbouring ROW rather than out of bounds); this clamp is defence against a `NaN` pose or a
-    /// rounding artefact turning into a panic in a per-frame path, not a modelled behaviour.
+    /// Записывает один тексель с зажимом. Оригиналу зажим не нужен; здесь — защита от паники на `NaN`-позе
+    /// или артефакте округления в покадровом пути.
     fn add(&mut self, x: i32, y: i32, delta: i16) {
         let last = self.edge as i32 - 1;
         let x = x.clamp(0, last) as usize;
@@ -389,14 +297,10 @@ impl SilhouetteRaster {
         self.coverage[index] = self.coverage[index].wrapping_add(delta);
     }
 
-    /// `sub_43F230`'s tail: one linear pass over the WHOLE buffer (the original's own loop runs
-    /// from `-2 * width * height` to `0` without ever resetting its accumulator at a row boundary,
-    /// which is safe because every closed outline's deltas cancel out by the end of each row),
-    /// emitting `RGB = 0` with alpha [`SILHOUETTE_ALPHA`] wherever the running sum is nonzero and a
-    /// fully transparent texel wherever it is zero. Leaves the coverage buffer zeroed for the next
-    /// rebuild, as the original's closing `memset` does.
-    ///
-    /// `out` must be `edge * edge * 4` bytes; anything past that is left untouched.
+    /// Хвост `sub_43F230`: линейный проход по ВСЕМУ буферу (цикл оригинала от `-2 * width * height` до `0`
+    /// без сброса суммы на границе строки — безопасно, замкнутые контуры гасятся к концу строки): `RGB = 0`
+    /// и альфа [`SILHOUETTE_ALPHA`] при ненулевой бегущей сумме, прозрачный тексель при нулевой. Оставляет
+    /// буфер обнулённым (как завершающий `memset`). `out` — `edge * edge * 4` байт.
     fn fill(&mut self, out: &mut [u8]) {
         let mut winding: i16 = 0;
         for (texel, coverage) in out
@@ -411,12 +315,8 @@ impl SilhouetteRaster {
     }
 }
 
-/// `sub_43EA80`'s texel mapping: the owner's light-space bounding box is stretched to fill the
-/// texture exactly, `+u` to the right and `+v` UP the image (the original's
-/// `ty = (h - 1) - (pv - min_v) * scale`).
-///
-/// A zero-width or zero-height bound (every vertex at one point, or a mesh with a single vertex)
-/// scales to `0.0` rather than dividing by zero.
+/// Тексельное отображение `sub_43EA80`: свет-габарит растягивается на текстуру точно, `+u` вправо,
+/// `+v` ВВЕРХ (`ty = (h - 1) - (pv - min_v) * scale`). Нулевая ширина/высота даёт масштаб `0.0`, не деление на ноль.
 fn silhouette_texel(
     point: Vec3,
     u: Vec3,
@@ -429,32 +329,23 @@ fn silhouette_texel(
     let span_v = bounds.max_v - bounds.min_v;
     let scale_u = if span_u > 0.0 { last / span_u } else { 0.0 };
     let scale_v = if span_v > 0.0 { last / span_v } else { 0.0 };
-    // `as` on a float is a C-style truncation towards zero, exactly like the original's `(int)`
-    // casts -- and, unlike C's, saturating rather than undefined for out-of-range or `NaN` inputs.
+    // `as` по float — усечение к нулю, как `(int)` оригинала, но с насыщением на `NaN`/выходе за диапазон.
     let x = ((point.dot(u) - bounds.min_u) * scale_u) as i32;
     let y = (last - (point.dot(v) - bounds.min_v) * scale_v) as i32;
     (x, y)
 }
 
-/// How far above the owner's own hex height ([`super::gpu::PlacedCharacterInstance::position`]'s
-/// `z`) the shadow quad is drawn. `depth_write` is off for this pass (module doc / `shadow_pass.rs`
-/// pipeline setup), so this is not needed to defeat z-fighting against the ground's OWN fragments
-/// the way a depth-tested opaque surface would -- it only keeps the quad from being coplanar with
-/// whatever ground triangle it sits on, which some backends still resolve inconsistently at exactly
-/// equal depth. Chosen as a fixed WORLD-SPACE offset rather than a `wgpu::DepthBiasState` value:
-/// device depth-bias units are defined in terms of the depth buffer's own format and the current
-/// projection's non-linear depth range, so the same bias constant reads differently on different
-/// backends/GPUs; a world-space lift means every backend sees the exact same quad.
+/// Подъём тени над гексом владельца ([`super::gpu::PlacedCharacterInstance::position`], `z`). Запись
+/// глубины в проходе выключена; подъём лишь не даёт четырёхугольнику быть копланарным земле, что
+/// некоторые бэкенды решают нестабильно. Фиксированный мировой сдвиг, а не `wgpu::DepthBiasState`:
+/// единицы bias зависят от формата глубины и бэкенда.
 const GROUND_LIFT: f32 = 0.01;
 
-/// The four corners of the shadow quad for a measured silhouette: the light-space bounding box's
-/// own corners (`min_u,min_v` / `max_u,min_v` / `max_u,max_v` / `min_u,max_v`), each projected
-/// along [`LIGHT_DIR`] onto the ground plane at `ground_z` (module doc's "Geometry"). The result is
-/// a parallelogram, not a rectangle -- `u` and `v` do not generally project to perpendicular ground
-/// directions -- which is exactly the footprint the silhouette texture was measured over.
+/// Четыре угла четырёхугольника тени: углы световой рамки (`min_u,min_v` / `max_u,min_v` /
+/// `max_u,max_v` / `min_u,max_v`), каждый спроецирован вдоль [`LIGHT_DIR`] на землю `ground_z`.
+/// Получается параллелограмм: проекции `u` и `v` на землю в общем случае не перпендикулярны.
 fn quad_corners(bounds: SilhouetteBounds, u: Vec3, v: Vec3, ground_z: f32) -> [Vec3; 4] {
-    // Any representative of each corner's light ray does; `a * u + b * v` is the one whose
-    // along-light coordinate is zero (see `project_along_light`).
+    // Годится любой представитель луча; `a * u + b * v` — тот, у кого координата вдоль света нулевая.
     let corner = |a: f32, b: f32| project_along_light(u * a + v * b, ground_z);
     [
         corner(bounds.min_u, bounds.min_v),
@@ -464,33 +355,23 @@ fn quad_corners(bounds: SilhouetteBounds, u: Vec3, v: Vec3, ground_z: f32) -> [V
     ]
 }
 
-/// Where a quad corner samples the silhouette: the CENTRE of the first texel of a row/column
-/// (`0.5 / edge`), not the texture's own `0.0` edge.
+/// Где угол четырёхугольника выбирает силуэт: ЦЕНТР первого текселя (`0.5 / edge`), а не край `0.0`.
 ///
-/// `sub_43EA80` maps the light-space bound onto texel INDICES `0 ..= edge - 1` (`silhouette_texel`,
-/// module doc step 2), so `min_u` is the centre of texel `0` and `max_u` the centre of texel
-/// `edge - 1` -- the bound's own corner is half a texel INSIDE the texture's `0.0`/`1.0` border. A
-/// quad textured with a plain `0.0`/`1.0` therefore stretches the silhouette by `edge / (edge - 1)`
-/// (`+1.6 %` at the shipped 64) and shifts it half a texel, which is the port disagreeing with
-/// ITSELF rather than with the original: the original's own quad comes from the unresolved
-/// `sub_450F50` -> `vt[17]` call (module doc's "Geometry"), so there is nothing to compare this
-/// choice against -- only the port's two mappings to hold to each other, which
-/// [`tests::the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into`] does.
+/// `sub_43EA80` отображает габарит на ИНДЕКСЫ `0 ..= edge - 1`: `min_u` — центр текселя `0`, `max_u` —
+/// центр `edge - 1`, то есть угол габарита на полтексела ВНУТРИ границы текстуры. Обычные `0.0`/`1.0`
+/// растянули бы силуэт в `edge / (edge - 1)` (+1.6 % на 64) и сдвинули на полтексела — это спор порта
+/// с самим собой (четырёхугольник оригинала из неразрешённого `sub_450F50` -> `vt[17]`, сравнить не с
+/// чем); держит их
+/// [`tests::the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into`].
 const UV_FIRST_TEXEL_CENTRE: f32 = 0.5 / SILHOUETTE_EDGE as f32;
 
-/// Where a quad corner samples the LAST texel of a row/column -- see [`UV_FIRST_TEXEL_CENTRE`].
+/// Выборка угла в центре ПОСЛЕДНЕГО текселя; см. [`UV_FIRST_TEXEL_CENTRE`].
 const UV_LAST_TEXEL_CENTRE: f32 = (SILHOUETTE_EDGE as f32 - 0.5) / SILHOUETTE_EDGE as f32;
 
-/// UVs for [`quad_corners`]'s four-corner order, expanded into the six-vertex unindexed pair every
-/// corner-based quad in this renderer uses (`super::halo::QUAD_UVS`'s own convention).
-///
-/// `V` is FLIPPED against the corner order -- corner 0 is `(min_u, min_v)` but gets the LAST row's
-/// `v` -- because `sub_43EA80` writes the silhouette with `+v` pointing UP the image
-/// (`ty = (h - 1) - (pv - min_v) * scale`, module doc step 2) while `wgpu`'s texture space has `v`
-/// pointing down. Unlike the radial sprite the `SimpleShadow` port sampled, this orientation is now
-/// observable: getting it wrong mirrors every shadow about the light's `u` axis.
-///
-/// The extremes are texel CENTRES rather than `0.0`/`1.0`, per [`UV_FIRST_TEXEL_CENTRE`].
+/// UV для четырёх углов [`quad_corners`], развёрнутые в шесть вершин. `V` ПЕРЕВЕРНУТ против порядка
+/// углов (угол 0 `(min_u, min_v)` получает `v` ПОСЛЕДНЕЙ строки): `sub_43EA80` пишет силуэт с `+v` ВВЕРХ
+/// (`ty = (h - 1) - (pv - min_v) * scale`), а в `wgpu` `v` вниз; ошибка зеркалит тень вокруг оси `u`
+/// света. Крайние значения — центры текселей ([`UV_FIRST_TEXEL_CENTRE`]).
 const SHADOW_TRIANGLE_UVS: [[f32; 2]; 6] = [
     [UV_FIRST_TEXEL_CENTRE, UV_LAST_TEXEL_CENTRE],
     [UV_LAST_TEXEL_CENTRE, UV_LAST_TEXEL_CENTRE],
@@ -500,11 +381,9 @@ const SHADOW_TRIANGLE_UVS: [[f32; 2]; 6] = [
     [UV_FIRST_TEXEL_CENTRE, UV_FIRST_TEXEL_CENTRE],
 ];
 
-/// One vertex of a shadow quad. Position is already in world space; color carries [`SHADOW_ALPHA`]
-/// in every vertex's alpha channel (module doc), matching how [`super::halo_pass::HaloVertex`] and
-/// `super::particle_pass`'s own vertex bake their color on the CPU rather than reading it from a
-/// per-frame uniform. `layer` selects this quad's own silhouette in the pass's texture ARRAY (see
-/// [`ShadowPass::silhouettes`]) and is the same for all six of a quad's vertices.
+/// Вершина четырёхугольника тени: позиция мировая, цвет несёт [`SHADOW_ALPHA`] в альфе (запекается на
+/// CPU, как у `halo_pass`/`particle_pass`); `layer` — слой своего силуэта в массиве текстур
+/// ([`ShadowPass::silhouettes`]), одинаков у шести вершин.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct ShadowVertex {
@@ -514,17 +393,13 @@ pub struct ShadowVertex {
     pub layer: u32,
 }
 
-/// One character's cached shadow geometry, rebuilt no more often than [`ShadowPass`]'s own
-/// `shadow_rate` (module doc's "Throttling" section).
+/// Кэш геометрии тени персонажа; перестраивается не чаще `shadow_rate` ([`ShadowPass`]).
 #[derive(Clone, Copy, Debug)]
 struct ShadowState {
-    /// `None` until the first [`ShadowPass::update`] call for this character -- always due
-    /// immediately, matching [`super::halo::HaloVisibility`]'s own "no prior trace" convention.
+    /// `None` до первого [`ShadowPass::update`] персонажа: сразу пора, как «нет прошлой трассы» у `halo`.
     last_update: Option<f32>,
     corners: [Vec3; 4],
-    /// The half-extents [`SilhouetteBounds::half_extents`] last produced -- kept alongside
-    /// `corners` (rather than re-derived from them) so a test/diagnostic can read the exact
-    /// measured size without reconstructing it from the four `Vec3`s by hand.
+    /// Последние [`SilhouetteBounds::half_extents`], отдельно от `corners` — чтобы тест читал размер без пересчёта.
     half_extents: (f32, f32),
 }
 
@@ -538,36 +413,29 @@ impl ShadowState {
     }
 }
 
-/// The GPU-side settings a [`ShadowPass`] is built with, mirroring
-/// [`super::halo_pass::HaloPassSetup`]'s shape.
+/// GPU-настройки [`ShadowPass`] (по образцу [`super::halo_pass::HaloPassSetup`]).
 pub struct ShadowPassSetup<'a> {
     pub camera_layout: &'a wgpu::BindGroupLayout,
     pub color_format: wgpu::TextureFormat,
     pub depth_format: wgpu::TextureFormat,
-    /// From the `person_complex_shadow` material's own `blendfunc blend`
-    /// (`Shaders.sys/shaders.shader`); see [`ShadowPass::create`]. No texture comes with it: the
-    /// shipped stage is `map _absent_`, and `ComplexShadow` rasterizes its own (module doc).
+    /// Из `blendfunc blend` материала `person_complex_shadow` (`Shaders.sys/shaders.shader`,
+    /// [`ShadowPass::create`]). Текстуры нет: стадия `map _absent_`, `ComplexShadow` растеризует свою.
     pub blend: Option<wgpu::BlendState>,
 }
 
-/// Everything needed to draw a level's whole population's shadows.
+/// Всё для рисования теней всего населения уровня.
 pub struct ShadowPass {
     pipeline: wgpu::RenderPipeline,
     texture_bind_group: wgpu::BindGroup,
     vertex: wgpu::Buffer,
-    /// CPU-side staging, reused across frames (`super::halo_pass::HaloPass`'s own "a frame
-    /// allocates nothing" convention).
+    /// CPU-буфер, переиспользуется между кадрами (кадр ничего не аллоцирует).
     vertices: Vec<ShadowVertex>,
-    /// One [`SILHOUETTE_EDGE`]-square `Rgba8Unorm` layer per placed character -- a texture ARRAY
-    /// rather than an atlas so that a linear sample at a quad's edge cannot bleed a NEIGHBOUR's
-    /// silhouette in (the original's outline runs right up against all four texture edges, module
-    /// doc step 2, so an atlas would need a gutter and the UV arithmetic that comes with it).
-    /// 16 KiB per character at the shipped quality.
+    /// Один `Rgba8Unorm`-слой [`SILHOUETTE_EDGE`]² на персонажа — МАССИВ, а не атлас: линейная выборка на
+    /// краю не подмешает соседний силуэт (контур оригинала идёт вплотную к краям, атласу нужны были бы поля).
+    /// 16 КиБ на персонажа.
     silhouettes: wgpu::Texture,
-    /// CPU staging for ONE layer (`edge * edge * 4` = 16 KiB), reused by every rebuild in turn: a
-    /// body's texels are uploaded into its own array layer the moment they are rasterized
-    /// ([`Self::update`]), so nothing has to keep the whole population's images resident on the
-    /// CPU as well as on the GPU.
+    /// CPU-буфер ОДНОГО слоя (16 КиБ), общий для всех перестроений: тексели заливаются в слой массива сразу
+    /// после растеризации ([`Self::update`]).
     silhouette_layer: Vec<u8>,
     /// Diagnostics/tests only ([`Self::capture_silhouettes`]): a retained copy of every body's last
     /// rasterized layer, `character_count * edge * edge * 4` bytes. EMPTY unless a caller asks for
@@ -578,48 +446,33 @@ pub struct ShadowPass {
     /// written. What lets [`Self::upload_layer`] drop a rebuild that produced the same silhouette
     /// as last time -- see its own doc for why a hash rather than a kept copy.
     uploaded_hashes: Vec<Option<u64>>,
-    /// How many single-layer `write_texture` calls [`Self::update`] has issued, how many bytes they
-    /// carried, and how many rebuilds ended in an unchanged silhouette and so sent nothing, since
-    /// this pass was created. Diagnostics/test accessors ([`Self::silhouette_uploads`]) for the
-    /// "only the layers that actually changed travel" contract -- see [`Self::update`].
+    /// Счётчики загрузки в GPU: сколько однослойных `write_texture`, сколько байт, сколько перестроений
+    /// дали неизменный силуэт и ничего не отправили ([`Self::silhouette_uploads`]).
     uploaded_layers: u64,
     uploaded_bytes: u64,
     skipped_layers: u64,
-    /// The scratch coverage buffer every character's rebuild reuses in turn.
+    /// Буфер покрытия, общий для перестроений всех персонажей.
     raster: SilhouetteRaster,
-    /// One entry per placed character, parallel to
-    /// [`super::gpu::PreparedLevel::characters`]/[`SkinPass`]'s own instance list. Ground position
-    /// (`x, y`, plus hex height `z`) copied once at [`Self::create`] time -- a body's OWN position
-    /// never changes after placement (only its POSE does), so there is nothing to refresh here per
-    /// frame the way [`SkinPass`] refreshes deformed vertices.
-    ///
-    /// **Слепок ЗАГРУЗКИ, и он больше не участвует в проекции** — только запасной вариант для
-    /// тела, которого в проходе анимации ещё нет ([`Self::rebuild`] спрашивает живое положение у
-    /// [`SkinPass::character_position`]).
-    ///
-    /// Прежний TODO этого поля предсказал дефект точно: пока тень проецировалась на высоту клетки,
-    /// где тело ЗАСПАВНИЛОСЬ, бегущий по ступеням терял тень из-под ног (~1.4 единицы горизонтали
-    /// на единицу подъёма, `LIGHT_DIR.z`). Владелец увидел это на спецназе, бегущем в дом
-    /// (живой прогон 2026-08-19, находка 1).
+    /// По записи на персонажа, параллельно [`super::gpu::PreparedLevel::characters`]/списку [`SkinPass`].
+    /// Слепок земли (`x, y`, высота гекса `z`) на момент [`Self::create`]. В проекции больше не участвует:
+    /// запасной вариант для тела, которого в проходе анимации ещё нет ([`Self::rebuild`] спрашивает живое
+    /// положение у [`SkinPass::character_position`]). Пока тень шла на высоту клетки, где тело заспавнилось,
+    /// бегущий по ступеням терял тень из-под ног (~1.4 единицы горизонтали на единицу подъёма, `LIGHT_DIR.z`).
     ground_positions: Vec<Vec3>,
     states: Vec<ShadowState>,
-    /// `system.video.shadowrate`'s base period (`crate::core::config::VideoConfig::shadow_rate`,
-    /// module doc's "Throttling" section).
+    /// База `system.video.shadowrate` ([`crate::core::config::VideoConfig::shadow_rate`]).
     shadow_rate: f32,
-    /// п.32 аудита (туман войны): индексы тел (нумерация [`SkinPass`]), чья тень вырождена —
-    /// ставит [`GpuLevel::render`] из [`Self::set_unseen`] перед [`Self::update`].
+    /// Индексы тел ([`SkinPass`]), чья тень вырождена (туман войны); ставит [`GpuLevel::render`] через
+    /// [`Self::set_unseen`] перед [`Self::update`].
     unseen: std::collections::HashSet<usize>,
-    /// `sub_43D2E0`'s own projection axes (`light_basis(LIGHT_DIR)`), cached rather than
-    /// recomputed every rebuild since the light direction is a level-independent constant.
+    /// Оси проекции `sub_43D2E0` (`light_basis(LIGHT_DIR)`), считаются один раз: свет — константа.
     light_u: Vec3,
     light_v: Vec3,
 }
 
 impl ShadowPass {
-    /// Builds the pass for a level's whole population's shadows.
-    ///
-    /// Depth is tested but never written (module doc's `GROUND_LIFT` reasoning): a shadow is a
-    /// blended decal, not solid geometry, so later opaque draws must not be occluded by it.
+    /// Строит проход для теней всего населения уровня. Глубина тестируется, но не пишется (см.
+    /// `GROUND_LIFT`): тень — смешиваемая декаль, не должна закрывать последующие непрозрачные draw'ы.
     pub fn create(
         device: &wgpu::Device,
         _queue: &wgpu::Queue,
@@ -658,8 +511,7 @@ impl ShadowPass {
                 },
             ],
         });
-        // One layer per character, but never zero: `wgpu` rejects a zero-extent texture, and an
-        // empty population still builds a (never drawn) pass -- `Self::draw` returns early for it.
+        // Слой на персонажа, но не ноль: `wgpu` отвергает нулевую текстуру; пустой проход не рисуется (`Self::draw`).
         let layers = ground_positions.len().max(1) as u32;
         let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow silhouettes"),
@@ -671,16 +523,11 @@ impl ShadowPass {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            // Gamma-encoded bytes kept raw, matching every other texture in this renderer. The
-            // silhouette only ever holds `0x00` or `SILHOUETTE_ALPHA` in its alpha channel and zero
-            // in the other three, so the encoding question is moot for its own content -- what
-            // matters is that the alpha reaches the blender unmodified.
+            // Гамма-байты как есть, как у всех текстур рендера; в силуэте только `0x00` или `SILHOUETTE_ALPHA`,
+            // важно, чтобы альфа дошла до смешивания неизменной.
             format: wgpu::TextureFormat::Rgba8Unorm,
-            // `COPY_SRC` is not used by any draw: it is what lets a test copy a LAYER back off the
-            // device and prove that `Self::upload_layer` routed each body's texels into that body's
-            // own layer (`tests/level_shadows.rs`'s
-            // `each_bodys_silhouette_lands_in_that_bodys_own_texture_layer`). A usage flag on a
-            // never-copied texture costs nothing at draw time.
+            // `COPY_SRC` нужен тесту, чтобы считать слой с устройства и доказать, что `Self::upload_layer` кладёт
+            // тексели тела в его слой (`tests/level_shadows.rs`); при рисовании ничего не стоит.
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC,
@@ -691,19 +538,13 @@ impl ShadowPass {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        // `clampmap`-style addressing, matching `super::halo_pass::HaloPass`'s own sampler: the
-        // silhouette fills its whole layer, and a wrapped sample would bleed the opposite edge into
-        // the quad's corners.
+        // Адресация `clampmap`, как у сэмплера `super::halo_pass::HaloPass`: силуэт занимает весь слой, а
+        // заворачивание подмешало бы противоположный край в углы.
         //
-        // `Linear` magnification is this port's own choice, NOT a measured one -- the original's
-        // D3D7 sampler state for the `ComplexShadow` surface was not recovered (the shipped
-        // `person_complex_shadow` stage carries no filter directive of its own, and no recon note
-        // covers the `SetTextureStageState` calls behind it), so this is recorded as a divergence in
-        // `oracle/KNOWN_DIVERGENCES.md`'s M4.7 section rather than passed off as faithful. It
-        // matters more here than on an ordinary texture: the silhouette's alpha is hard `0x00` or
-        // `SILHOUETTE_ALPHA`, so a linear tap across the contour produces intermediate alphas that
-        // `alphafunc gt0` (`shadow.wgsl`) lets through -- a soft edge roughly one 64th of the quad
-        // wide, where `Nearest` would give the original's hard, visibly blocky contour.
+        // ОТСТУПЛЕНИЕ: `Linear` — выбор порта, не замер: состояние сэмплера D3D7 для `ComplexShadow` не
+        // восстановлено (в стадии `person_complex_shadow` нет директивы фильтра). Альфа силуэта жёсткая
+        // (`0x00` или `SILHOUETTE_ALPHA`), линейная выборка на контуре даёт промежуточные альфы, которые
+        // `alphafunc gt0` (`shadow.wgsl`) пропускает: мягкий край ~1/64 четырёхугольника вместо блочного.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("shadow sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -763,9 +604,7 @@ impl ShadowPass {
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
-                // A ground-flat decal has no consistently-winding "front" from every camera angle a
-                // free camera can reach (looking up from below the hex plane, e.g.); see the plan's
-                // own pipeline-state list.
+                // У плоской наземной декали нет единой «лицевой» стороны с любого угла свободной камеры (например, снизу от плоскости гексов).
                 cull_mode: None,
                 ..Default::default()
             },
@@ -798,9 +637,7 @@ impl ShadowPass {
             vertex,
             vertices: Vec::with_capacity(capacity),
             silhouettes: gpu_texture,
-            // The GPU array starts all-zero (`wgpu` zeroes a fresh texture), i.e. every layer fully
-            // transparent: a shadow only becomes visible once its first rebuild has actually
-            // rasterized something into its own layer.
+            // Массив GPU стартует нулевым (все слои прозрачны): тень видна лишь после первой перестройки.
             silhouette_layer: vec![0; silhouette_layer_bytes()],
             captured_silhouettes: Vec::new(),
             uploaded_hashes: vec![None; layers as usize],
@@ -813,12 +650,11 @@ impl ShadowPass {
             shadow_rate,
             light_u,
             light_v,
-            // п.32: пусто, пока кадр не сказал, кого прятать ([`Self::set_unseen`]).
+            // Пусто, пока кадр не сказал, кого прятать ([`Self::set_unseen`]).
             unseen: std::collections::HashSet::new(),
         }
     }
 
-    /// How many characters this level placed (and therefore how many shadows this pass draws).
     #[must_use]
     pub fn len(&self) -> usize {
         self.states.len()
@@ -829,33 +665,23 @@ impl ShadowPass {
         self.states.is_empty()
     }
 
-    /// The half-extents [`Self::update`] last measured for character `index` along the light-basis
-    /// `u`/`v` axes -- a diagnostic/test accessor (`super::halo_pass::HaloPass::visible_count`'s own
-    /// convention), not consulted by [`Self::draw`] itself (which only reads the uploaded vertex
-    /// buffer).
+    /// Половины размахов по осям `u`/`v` света, последние измеренные [`Self::update`] для персонажа `index`
+    /// (шов для тестов и диагностики).
     #[must_use]
     pub fn quad_half_extents(&self, index: usize) -> (f32, f32) {
         self.states[index].half_extents
     }
 
-    /// The vertices [`Self::update`] last staged for upload -- a diagnostic/test accessor (like
-    /// [`Self::quad_half_extents`]) for reading back exactly what [`Self::draw`] will submit
-    /// (e.g. confirming every vertex's alpha channel is [`SHADOW_ALPHA`]) without a GPU buffer
-    /// readback.
+    /// Вершины, которые [`Self::update`] подготовил к загрузке (шов для тестов: например, альфа вершин [`SHADOW_ALPHA`]).
     #[must_use]
     pub fn vertices(&self) -> &[ShadowVertex] {
         &self.vertices
     }
 
-    /// Starts (or stops) retaining a CPU copy of every body's rasterized silhouette for
-    /// [`Self::silhouette`] to read back.
-    ///
-    /// OFF by default: a rendering frame never reads those bytes again once they have been uploaded
-    /// (each layer is written straight out of the one shared staging buffer, [`Self::update`]), and
-    /// retaining them costs a second full copy of the GPU array in host memory -- 16 KiB per body,
-    /// `+0.83 MiB` on `china_town`'s 53. Turning capture ON allocates that copy; turning it off
-    /// frees it. Only silhouettes rebuilt AFTER the call are captured, so a caller that wants a
-    /// body's image must enable capture before the [`Self::update`] that rebuilds it.
+    /// Включает или выключает хранение CPU-копии силуэтов для [`Self::silhouette`]. По умолчанию ВЫКЛ:
+    /// кадр не читает эти байты после загрузки, а копия — второй полный экземпляр массива в памяти хоста
+    /// (16 КиБ на тело, `+0.83 МиБ` на `china_town` из 53). Захватываются только силуэты, перестроенные
+    /// ПОСЛЕ вызова.
     pub fn capture_silhouettes(&mut self, enabled: bool) {
         if enabled {
             self.captured_silhouettes
@@ -865,14 +691,12 @@ impl ShadowPass {
         }
     }
 
-    /// The silhouette texels [`Self::update`] last rasterized for character `index` -- one
-    /// `SILHOUETTE_EDGE`-square `RGBA8` image, row-major from the TOP row (`+v` points up the
-    /// image, module doc step 2). A diagnostic/test accessor like [`Self::quad_half_extents`]:
-    /// exactly the bytes uploaded to that character's texture layer, without a GPU readback.
+    /// Тексели силуэта, которые [`Self::update`] последним растеризовал для персонажа `index`:
+    /// `SILHOUETTE_EDGE`² `RGBA8`, построчно с ВЕРХНЕЙ строки (`+v` вверх). Шов для тестов, ровно те байты,
+    /// что ушли в слой текстуры.
     ///
     /// # Panics
-    /// If [`Self::capture_silhouettes`] was not enabled before the [`Self::update`] in question --
-    /// there is nothing retained to hand back (see that method's own doc for why).
+    /// Если перед нужным [`Self::update`] не было [`Self::capture_silhouettes`].
     #[must_use]
     pub fn silhouette(&self, index: usize) -> &[u8] {
         assert!(
@@ -884,19 +708,14 @@ impl ShadowPass {
         &self.captured_silhouettes[index * bytes..(index + 1) * bytes]
     }
 
-    /// The GPU texture array [`Self::update`] uploads each body's silhouette layer into -- a
-    /// diagnostic/test accessor (like [`Self::silhouette`], but on the device side) so a test can
-    /// copy a layer back and check WHICH body's texels ended up in it. Never needed by a draw:
-    /// [`Self::draw`] reaches the same texture through its own bind group.
+    /// Массив текстур GPU, куда [`Self::update`] грузит слои силуэтов (шов для тестов: считать слой обратно).
     #[must_use]
     pub fn silhouette_texture(&self) -> &wgpu::Texture {
         &self.silhouettes
     }
 
-    /// `(single-layer uploads, bytes uploaded, rebuilds whose silhouette was unchanged and so sent
-    /// nothing)` since this pass was created -- a diagnostic/test accessor (like
-    /// [`Self::quad_half_extents`]) for the "only the layers that actually changed travel to the
-    /// GPU" contract [`Self::update`] holds to.
+    /// `(однослойных загрузок, байт, перестроений с неизменным силуэтом)` с создания прохода — шов для
+    /// контракта «на GPU едут только изменившиеся слои» ([`Self::update`]).
     #[must_use]
     pub fn silhouette_uploads(&self) -> (u64, u64, u64) {
         (
@@ -906,38 +725,27 @@ impl ShadowPass {
         )
     }
 
-    /// Rebuilds every character's shadow quad and silhouette texture whose
-    /// [`ShadowState::last_update`] is due (module doc's "Throttling" section) and re-uploads the
-    /// vertex buffer (always) and one silhouette LAYER per rebuilt character (nothing at all for a
-    /// character the throttle skipped -- its layer is still on the GPU, unchanged).
+    /// Перестраивает четырёхугольник и текстуру силуэта каждого персонажа, чей [`ShadowState::last_update`]
+    /// наступил, и загружает буфер вершин (всегда) и по одному СЛОЮ на перестроенного (пропущенных
+    /// частотой — ничего).
     ///
-    /// Two things keep that upload small, both measured on the shipped maps
-    /// ([`Self::silhouette_uploads`] counts what actually travels):
-    /// 1. **Per LAYER, not per array.** Writing the whole array would carry
-    ///    `character_count * 16 KiB` every time ANY single body came due (`71 * 16 KiB = 1.11 MiB`
-    ///    on `china_town`'s current population, ten times a second at the shipped `shadowrate`),
-    ///    which is only harmless while every body happens to rebuild on the same frame -- exactly
-    ///    what this port's uniform throttle does today, and what `sub_43D260`'s unmodelled
-    ///    per-owner rate multiplier would stop doing.
-    /// 2. **Only when the silhouette actually changed** ([`Self::upload_layer`]). Measured over one
-    ///    simulated second: 12 % of `china_town`'s rebuilds (9 % of `h_house`'s) re-produce the
-    ///    byte-identical image of a pose whose projection did not move, and send nothing. The rest
-    ///    genuinely changed -- an animating body's silhouette usually does in 0.1 s -- so this
-    ///    trims the traffic rather than removing it (`oracle/KNOWN_DIVERGENCES.md`'s own figures).
+    /// Загрузка мала по двум причинам (замеры на картах, [`Self::silhouette_uploads`]):
+    /// 1. По слою, не по массиву: массив целиком — `character_count * 16 КиБ` каждый раз, когда созрело
+    ///    хоть одно тело (`71 * 16 КиБ = 1.11 МиБ` на `china_town`, 10 раз в секунду при `shadowrate`);
+    ///    терпимо лишь пока все перестраиваются в один кадр, а `sub_43D260` с множителем на владельца
+    ///    это сломал бы.
+    /// 2. Только если силуэт изменился ([`Self::upload_layer`]): за секунду 12 % перестроений
+    ///    `china_town` (9 % `h_house`) дают байт-в-байт тот же образ (`oracle/KNOWN_DIVERGENCES.md`).
     ///
-    /// `characters` must be the SAME [`SkinPass`] this pass's `ground_positions` were built
-    /// alongside (`super::gpu::GpuLevel::render`'s own call site: both are built from, and index,
-    /// the same [`super::gpu::PreparedLevel::characters`] list) -- `Self::update` trusts
-    /// `characters.character_count() == self.states.len()` rather than re-validating it every
-    /// frame, matching this crate's existing "prepared-snapshot identity is checked once, at
-    /// `GpuLevel::render`'s entry, not per-pass" convention.
+    /// `characters` — тот же [`SkinPass`], с которым строились `ground_positions` (оба по
+    /// [`super::gpu::PreparedLevel::characters`]); `characters.character_count() == self.states.len()`
+    /// не перепроверяется (идентичность снимка проверяет вход `GpuLevel::render`).
     pub fn update(&mut self, queue: &wgpu::Queue, characters: &SkinPass, now: f32) {
         self.vertices.clear();
         for index in 0..self.states.len() {
-            // п.32 аудита (туман войны): тень невидимого врага вырождается в точку — одна
-            // нулевая площадь, ни одного пикселя, при ТОМ ЖЕ одиночном draw-вызове
-            // ([`Self::draw`] рисует весь буфер одним диапазоном). Пересборку силуэта скрытому
-            // не делаем: увидели — ближайший срок (`shadow_rate`) вернёт всё как было.
+            // Тень невидимого врага (туман войны) вырождается в точку: нулевая площадь при том же одиночном
+            // draw ([`Self::draw`] рисует весь буфер одним диапазоном). Силуэт скрытому не пересобираем:
+            // увидели — ближайший срок (`shadow_rate`) вернёт всё.
             if self.unseen.contains(&index) {
                 let ground = self.states[index].corners[0];
                 self.states[index].corners = [ground; 4];
@@ -975,43 +783,33 @@ impl ShadowPass {
         }
     }
 
-    /// п.32 аудита (туман войны): тела, чью тень НЕ рисуем — тот же набор, что
-    /// [`super::skin_pass::SkinPass::draw_with_hidden`] прячет в проходе тел. «Вызывающий кладёт,
-    /// [`Self::update`] заливает» — контракт всех проходов; сет читается до вырождения квада.
+    /// Тела, чью тень НЕ рисуем (туман войны) — тот же набор, что прячет
+    /// [`super::skin_pass::SkinPass::draw_with_hidden`]. Вызывающий кладёт, [`Self::update`] заливает.
     pub fn set_unseen(&mut self, unseen: std::collections::HashSet<usize>) {
         self.unseen = unseen;
     }
 
-    /// One due character's rebuild (`sub_43F230`): re-measure the bound, re-rasterize the
-    /// silhouette into the shared staging layer, upload THAT layer, and re-project the quad.
+    /// Перестроение одного созревшего персонажа (`sub_43F230`): измерить габарит, растеризовать силуэт в
+    /// общий слой, загрузить ЭТОТ слой, перепроецировать четырёхугольник.
     fn rebuild(&mut self, queue: &wgpu::Queue, characters: &SkinPass, index: usize, now: f32) {
-        // Copied out of `self` up front: the calls below borrow `self.raster` mutably, so they
-        // cannot also read `self.raster.edge` inside their own arguments.
+        // Копия до вызовов, которые заимствуют `self.raster` как изменяемый.
         let (light_u, light_v, edge) = (self.light_u, self.light_v, self.raster.edge);
         self.states[index].last_update = Some(now);
-        // **Живой прогон 2026-08-19, находка 1: «у бегущих спецназовцев пропадают тени».**
         // Земля под телом берётся из ЖИВОГО положения инстанса, а не из слепка расстановки
-        // ([`Self::ground_positions`] остаётся запасным вариантом для тела, которого в проходе
-        // ещё нет). До этой правки тень бегущего проецировалась на высоту той клетки, где тело
-        // ЗАСПАВНИЛОСЬ: пока карта плоская, это незаметно, а стоило спецназу побежать по ступеням в
-        // дом — тень уезжала из-под ног на ~1.4 единицы по горизонтали на каждую единицу подъёма
-        // (`LIGHT_DIR.z`), то есть визуально исчезала.
-        //
-        // `[ДИЗ]` Так и в оригинале: `sub_43F230` каждую пересборку спрашивает высоту у ландшафта
-        // под ТЕКУЩЕЙ точкой владельца (`sub_40E580`), а слепка времени расстановки у тени нет.
-        // Этот же дефект был предсказан TODO у [`Self::ground_positions`] ещё до вехи M5.
+        // ([`Self::ground_positions`] — запасной вариант). `[ДИЗ]` В оригинале так же: `sub_43F230` на каждой
+        // пересборке спрашивает высоту у ландшафта под ТЕКУЩЕЙ точкой владельца (`sub_40E580`), слепка
+        // времени расстановки у тени нет. Иначе бегущая по ступеням тень уезжала бы из-под ног
+        // (~1.4 единицы горизонтали на единицу подъёма, `LIGHT_DIR.z`).
         let ground_position = characters
             .character_position(index)
             .unwrap_or(self.ground_positions[index]);
-        // `sub_43EA80` measures the bound and maps the mesh into texel space in the SAME pass; two
-        // passes here only because the port reads its deformed vertices back out of the skin pass
-        // instead of owning them.
+        // `sub_43EA80` меряет габарит и отображает меш в тексели за один проход; здесь два — порт читает
+        // деформированные вершины из прохода скина, а не владеет ими.
         let bounds =
             SilhouetteBounds::measure(characters.character_world_vertices(index), light_u, light_v);
         let Some(bounds) = bounds else {
-            // A body with no deformed vertices yet (its `SkinPass::update` has not run): no bound
-            // to measure, so upload a fully transparent layer and keep a degenerate quad rather
-            // than inventing a footprint.
+            // Тело без деформированных вершин (`SkinPass::update` ещё не шёл): габарита нет, грузим прозрачный слой
+            // и оставляем вырожденный четырёхугольник.
             self.silhouette_layer.fill(0);
             self.upload_layer(queue, index);
             self.states[index].corners = [ground_position; 4];
@@ -1030,18 +828,12 @@ impl ShadowPass {
         self.states[index].half_extents = bounds.half_extents();
     }
 
-    /// Copies the staged layer into character `index`'s OWN array layer, and nowhere else -- the
-    /// whole point of [`Self::update`]'s per-layer upload. For a 2D-array texture `origin.z` is the
-    /// array layer and `depth_or_array_layers` the layer COUNT, so this writes exactly 16 KiB.
+    /// Копирует подготовленный слой в СВОЙ слой массива персонажа `index` (для 2D-массива `origin.z` —
+    /// слой, `depth_or_array_layers` — их число, пишется ровно 16 КиБ).
     ///
-    /// Skipped entirely when the freshly rasterized layer is byte-identical to the one already in
-    /// that layer -- roughly a tenth of the shipped population's rebuilds, measured
-    /// ([`Self::update`]'s own figures): a pose whose projected outline lands on the same 64x64
-    /// texels as last time has nothing new to send, and re-sending its 16 KiB ten times a second
-    /// sends the same bytes ten times a second. The comparison is by 64-bit FNV-1a over the staged
-    /// bytes rather than by keeping the previous image (which would put the whole `n * 16 KiB` CPU
-    /// copy this pass just got rid of straight back); a hash collision would leave one body wearing
-    /// a stale silhouette for one rebuild, at odds no run of this renderer will ever reach.
+    /// Пропускается, если слой байт-в-байт равен уже загруженному (~десятая часть перестроений,
+    /// [`Self::update`]). Сравнение — 64-битный FNV-1a по байтам, а не хранение прошлого образа (вернуло
+    /// бы CPU-копию `n * 16 КиБ`); коллизия оставит одно тело со старым силуэтом на одно перестроение.
     fn upload_layer(&mut self, queue: &wgpu::Queue, index: usize) {
         if !self.captured_silhouettes.is_empty() {
             let bytes = silhouette_layer_bytes();
@@ -1081,7 +873,6 @@ impl ShadowPass {
         self.uploaded_bytes += silhouette_layer_bytes() as u64;
     }
 
-    /// Draws every character's shadow quad. Nothing is drawn when the level placed nobody.
     pub fn draw<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
@@ -1100,18 +891,14 @@ impl ShadowPass {
     }
 }
 
-/// Bytes in one character's silhouette layer: `SILHOUETTE_EDGE` squared, `RGBA8`. 16 KiB at the
-/// shipped `system.video.shadowquality == 6`, so a 40-body map spends 640 KiB of texture memory on
-/// shadows -- plus exactly ONE more of these on the CPU ([`ShadowPass::silhouette_layer`]), shared
-/// by the whole population, unless a caller turns [`ShadowPass::capture_silhouettes`] on.
+/// Байт в слое силуэта: `SILHOUETTE_EDGE`² `RGBA8` (16 КиБ при `shadowquality == 6`), плюс ОДИН такой же
+/// на CPU ([`ShadowPass::silhouette_layer`]), если не включён [`ShadowPass::capture_silhouettes`].
 const fn silhouette_layer_bytes() -> usize {
     (SILHOUETTE_EDGE as usize) * (SILHOUETTE_EDGE as usize) * SILHOUETTE_BYTES_PER_TEXEL
 }
 
-/// 64-bit FNV-1a over one staged silhouette layer -- [`ShadowPass::upload_layer`]'s "has this
-/// body's silhouette actually changed since its last upload" test. Not a hash of anything the
-/// original computes; a port-side way to keep an unchanged 16 KiB off the bus without keeping a
-/// second copy of it in host memory.
+/// 64-битный FNV-1a слоя силуэта — проверка «изменился ли силуэт» для [`ShadowPass::upload_layer`];
+/// оригинал такого не считает.
 fn fnv1a64(bytes: &[u8]) -> u64 {
     const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -1123,7 +910,5 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// [`quad_corners`]'s four corners, expanded into [`SHADOW_TRIANGLE_UVS`]'s six-vertex order
-/// (corners 0,1,2 then 0,2,3 -- the same "two triangles sharing an edge, unindexed" shape
-/// `super::halo::quad_corners` itself returns already-expanded).
+/// Четыре угла [`quad_corners`] в порядке шести вершин [`SHADOW_TRIANGLE_UVS`] (0,1,2 и 0,2,3).
 const SHADOW_TRIANGLE_CORNERS: [usize; 6] = [0, 1, 2, 0, 2, 3];

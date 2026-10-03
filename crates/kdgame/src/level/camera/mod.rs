@@ -1,7 +1,7 @@
-//! Renderer-facing free-camera math for the grounded KDR world convention.
+//! Математика свободной/орбитальной камеры для мира КДР.
 //!
-//! The original engine stores affine transforms as row-major matrices applied to row vectors.
-//! The port uses glam's column-vector matrices, so conversion is an explicit numerical transpose.
+//! Оригинал хранит аффинные преобразования построчными матрицами для векторов-строк; порт — столбцовые
+//! матрицы `glam`, поэтому конверсия — явное транспонирование.
 
 use crate::shell::Assets;
 use glam::{Mat4, Vec3, Vec4};
@@ -22,16 +22,12 @@ pub struct CameraInput {
     pub down: bool,
 }
 
-/// W5b (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5b): три
-/// клип-плоскости из `Scripts/camera.txt` ≙ структура `0x70E784..0x70E78C`, которую заполняет
-/// `sub_4B12D0` ([ДИЗ] декомпиляция 2026-09-25: зашивает дефолты `0.1 / 1.0 / 420.0`, затем, если
-/// файл открыт и непуст, читает его `istream`'ом в карту пар «ключ→значение» (`sub_406E40`) и
-/// матчит РОВНО ТРИ имени — `near-clip-plane-person` → `[0]`, `near-clip-plane-free` → `[1]`,
-/// `far-clip-plane` → `[2]`; значение — `boost::lexical_cast<float>` (`sub_41B580`); непрочитанный
-/// ключ остаётся дефолтом, повтор ключа перезаписывается — побеждает последний).
+/// Три клип-плоскости из `Scripts/camera.txt` ≙ структура `0x70E784..0x70E78C`, которую заполняет
+/// `sub_4B12D0` ([ДИЗ]): дефолты `0.1 / 1.0 / 420.0`, затем матчатся РОВНО три ключа
+/// (`near-clip-plane-person` → `[0]`, `near-clip-plane-free` → `[1]`, `far-clip-plane` → `[2]`),
+/// пары читаются в карту (`sub_406E40`), значение — `boost::lexical_cast<float>` (`sub_41B580`); повтор ключа — побеждает последний.
 ///
-/// Читатели полей оригинала (все — ленивые аксессоры по одному флагу `0x70E790`, каждый дёргает
-/// `sub_4B12D0` один раз):
+/// Читатели полей — ленивые аксессоры по флагу `0x70E790`, каждый дёргает `sub_4B12D0` один раз:
 ///
 /// | аксессор    | поле              | потребители                                                        |
 /// |-------------|-------------------|--------------------------------------------------------------------|
@@ -39,43 +35,36 @@ pub struct CameraInput {
 /// | `sub_4B17D0`| near-free `[1]`   | `[ДИЗ 0x4C54A0]` — ТОЛЬКО конструктор `FreeCameraStrategy`         |
 /// | `sub_4B1830`| near-person `[0]` | пайплайн `sub_497000` (проекция `sub_494B30`)                     |
 ///
-/// Ветка person/free снята разведкой R5b: база `CameraStrategy` (`sub_4B1630`) зовёт `sub_4B0FD0`,
-/// который ставит near = person-значение и far — НО конструктор камеры `sub_493670` тут же ставит
-/// стратегию `FreeCameraStrategy` (живой режим игры, не мёртвый класс), а её конструктор
-/// `[ДИЗ 0x4C54A0]` ПЕРЕСТРАИВАЕТ проекцию (`sub_4B1690`) с near = near-clip-plane-free. Режим
-/// «глаз» (`PersonBoneCameraStrategy`) near не переопределяет — остаётся person. У порта это
-/// [`Camera::near_plane`]: `attached_body.is_some()` → person, иначе free.
+/// Ветка person/free: конструктор камеры `sub_493670` ставит `FreeCameraStrategy` (живой режим), а
+/// её конструктор `[ДИЗ 0x4C54A0]` перестраивает проекцию (`sub_4B1690`) с near-free. Режим «глаз»
+/// (`PersonBoneCameraStrategy`) near не трогает (база `sub_4B1630` → `sub_4B0FD0`): остаётся person.
+/// У порта это [`Camera::near_plane`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClipPlanes {
     /// `0x70E784`, ключ `near-clip-plane-person` (дефолт 0.1) — near режима «глаз».
     pub near_person: f32,
     /// `0x70E788`, ключ `near-clip-plane-free` (дефолт 1.0) — near свободной камеры.
     pub near_free: f32,
-    /// `0x70E78C`, ключ `far-clip-plane` (дефолт 420.0) — общая far; в шипнутом КДР-файле 600.0.
+    /// `0x70E78C`, ключ `far-clip-plane` (дефолт 420.0) — общая far; в КДР-файле 600.0.
     pub far: f32,
 }
 
 impl ClipPlanes {
-    /// Дефолты `sub_4B12D0` — то, что стоит в структуре, когда файла нет, он пуст или ключа в
-    /// нём нет. В шипнутом КДР файл перекрывает только far: `420 → 600`.
+    /// Дефолты `sub_4B12D0` (файла нет, пуст или без ключа). В КДР файл перекрывает только far: 420 → 600.
     pub const DEFAULTS: Self = Self {
         near_person: 0.1,
         near_free: 1.0,
         far: 420.0,
     };
 
-    /// Логический путь ≙ литералу `"scripts/camera.txt"` в `sub_4B12D0` — тот же оверлейный
-    /// разбор, что у `crate::logic::unit_inv::UNIT_INV_LOGICAL_PATH`.
+    /// Логический путь ≙ литералу `"scripts/camera.txt"` в `sub_4B12D0`.
     pub const CAMERA_TXT_LOGICAL_PATH: &str = "Scripts/camera.txt";
 
-    /// ≙ `sub_4B12D0`, разбор тела файла: пары whitespace-токенов «ключ значение», матчинг по
-    /// ИМЕНИ ключа (не по порядку — в отличие от `crate::logic::grenade::parse_physics`), чужие
+    /// ≙ `sub_4B12D0`, разбор тела файла: пары токенов «ключ значение», матч по ИМЕНИ ключа, чужие
     /// ключи игнорируются, повтор перезаписывает.
     ///
-    /// Расхождение с оригиналом задокументировано: нечисловое значение оригинал бросает
-    /// исключением (`boost::lexical_cast` → `bad_lexical_cast`, `sub_41B580`), порт ключ
-    /// игнорирует — падение игры на опечатке в мод-файле того не стоит, шипнутый файл всегда
-    /// числовой. Нечисло определяется как «не парсится в конечное `f32`».
+    /// ОТСТУПЛЕНИЕ: нечисловое значение оригинал бросает исключением (`bad_lexical_cast`, `sub_41B580`),
+    /// порт ключ игнорирует — падать на опечатке в мод-файле не стоит.
     #[must_use]
     pub fn parse(text: &str) -> Self {
         let mut planes = Self::DEFAULTS;
@@ -97,11 +86,9 @@ impl ClipPlanes {
         planes
     }
 
-    /// ≙ `sub_4B12D0` целиком: гейт «файл существует И размер != 0» (иначе дефолты без
-    /// парсинга) + [`Self::parse`]. Через оверлеи [`Assets`]. Ленивость вызова — дело
-    /// вызывающего: у оригинала чтение висит на флаге `0x70E790` (первое обращение к
-    /// плоскостям, аксессоры `sub_4B1770`/`sub_4B17D0`/`sub_4B1830`); сцена порта применяет
-    /// файл при загрузке — та же схема «прочитано один раз», что у `game.camera_speed`.
+    /// ≙ `sub_4B12D0` целиком: файл существует и размер != 0, иначе дефолты; затем [`Self::parse`].
+    /// У оригинала чтение ленивое (флаг `0x70E790`, аксессоры `sub_4B1770`/`sub_4B17D0`/`sub_4B1830`);
+    /// порт применяет файл при загрузке сцены.
     #[must_use]
     pub fn load(assets: &Assets) -> Self {
         let path = assets.asset(Self::CAMERA_TXT_LOGICAL_PATH);
@@ -123,62 +110,47 @@ pub struct CameraPose {
     pub pitch_radians: f32,
 }
 
-/// Bounds-framed free camera using the engine's right-handed `+Z`-up, `+Y`-forward world.
+/// Камера со свободным полётом в мире `+Z`-вверх, `+Y`-вперёд, нацеленная на габариты уровня.
 ///
-/// M8 (camera block): the original's camera is an ORBIT camera, not a free one. Its object
-/// carries a pivot (`cam+260`) and a distance to that pivot (`cam+272`), and zooming is nothing but
-/// a change of that distance (`sub_4C63D0`). This port keeps its own `yaw`/`pitch` pose — the
-/// eye/basis representation the renderer already uses — and adds the orbit DISTANCE
-/// ([`Self::orbit_distance`]) as the missing piece of state, deriving the pivot from it
-/// ([`Self::pivot`]) rather than storing it: with a pivot that is always `eye + forward*distance`,
-/// [`Self::zoom`] and [`Self::focus_on`] reproduce the original's arithmetic exactly, and no second
-/// source of truth can drift out of sync with the pose.
+/// Камера оригинала ОРБИТАЛЬНАЯ: у неё точка вращения (`cam+260`) и расстояние до неё (`cam+272`),
+/// зум — лишь смена расстояния (`sub_4C63D0`). Порт хранит позу `yaw`/`pitch` и добавляет
+/// [`Self::orbit_distance`]; точка вращения всегда `eye + forward*distance` и выводится
+/// ([`Self::pivot`]), а не хранится — второго источника истины нет.
 #[derive(Debug, Clone)]
 pub struct Camera {
     pose: CameraPose,
     initial_pose: CameraPose,
     bounds_radius: f32,
     speed: f32,
-    /// Distance from the eye to the orbit pivot — the original's `cam+272` (`sub_4C5A90`
-    /// recomputes it as `|eye − pivot|`, `sub_4C63D0` clamps it to `[7, 40]`).
+    /// Расстояние глаза до точки вращения: `cam+272` (`sub_4C5A90` пересчитывает как `|eye − pivot|`,
+    /// `sub_4C63D0` зажимает в `[7, 40]`).
     orbit_distance: f32,
-    /// What [`Self::reset`] restores [`Self::orbit_distance`] to, alongside [`Self::initial_pose`].
+    /// Что [`Self::reset`] возвращает в [`Self::orbit_distance`].
     initial_orbit_distance: f32,
-    /// The flight in progress, if any — see [`Self::fly_to`].
+    /// Текущий перелёт, если есть ([`Self::fly_to`]).
     flight: Option<CameraFlight>,
-    /// M8 (A) — the camera's MODE, not a coefficient: `Some(body)` is the original's mode `2`,
-    /// `PersonBoneCameraStrategy` riding that body's `view_bone`
-    /// ([`crate::logic::people::PersonInfo::view_bone`]).
+    /// РЕЖИМ камеры: `Some(body)` — режим `2` оригинала, `PersonBoneCameraStrategy` на `view_bone`
+    /// этого тела. Оригинал хранит объект стратегии (`cam+264`) и сверяет его вид как
+    /// `*(*(cam+76) - 4) == 2` (`sub_56FF10`, `sub_445B70`); у порта режим — сам индекс тела.
     ///
-    /// The original stores a strategy OBJECT on the camera (`cam+264`) and reads its kind back as
-    /// `*(*(cam+76) - 4) == 2` — the test both the `eyes` toggle (`sub_56FF10`) and the
-    /// hide-my-own-body check (`sub_445B70`) use. This port has no strategy object to store, so the
-    /// mode is the body index itself, which is what every one of those readers actually wants.
-    ///
-    /// While it is `Some`, [`Self::set_person_pose`] is the ONLY thing that may write
-    /// [`Self::pose`]: the ordinary input path and the flight path are both skipped, because the
-    /// original's `sub_402CF0` routes mode `2` into different functions entirely
-    /// (`sub_4B8410`/`sub_4B8460`) and its `sub_4B84E0` rebuilds the whole basis from the bone every
-    /// frame.
+    /// Пока `Some`, позу пишет ТОЛЬКО [`Self::set_person_pose`]: обычный ввод и перелёт пропускаются —
+    /// `sub_402CF0` уводит режим `2` в `sub_4B8410`/`sub_4B8460`, а `sub_4B84E0` каждый кадр
+    /// пересобирает базис из кости.
     attached_body: Option<usize>,
-    /// Блок F-c: наклон, который игрок накрутил мышью в режиме `2` — поле `+0x10C` объекта
-    /// `PersonBoneCameraStrategy`, единственный писатель `sub_4B8410`
-    /// ([`Self::add_person_pitch`]). Обнуляется при входе в режим ([`Self::attach_to_person`]):
-    /// объект стратегии оригинал создаёт заново, а поле его конструктора — ноль.
+    /// Наклон от мыши в режиме `2` — поле `+0x10C` `PersonBoneCameraStrategy`, писатель `sub_4B8410`
+    /// ([`Self::add_person_pitch`]). Обнуляется при входе в режим: объект стратегии создаётся заново.
     person_pitch: f32,
-    /// Блок F-c: поворот, поле `+0x110`, писатель `sub_4B8460` ([`Self::add_person_yaw`]).
+    /// Поворот в режиме `2`, поле `+0x110`, писатель `sub_4B8460` ([`Self::add_person_yaw`]).
     person_yaw: f32,
-    /// `game.camera_speed` — the multiplier on EVERY line of `sub_402CF0`. See
-    /// [`Self::camera_speed`].
+    /// `game.camera_speed` — множитель на каждой строке `sub_402CF0` ([`Self::camera_speed`]).
     camera_speed: f32,
-    /// W5b: клип-плоскости ≙ структура `0x70E784` (`sub_4B12D0`, [`ClipPlanes`]). Дефолт до
-    /// применения файла — кодовые дефолты оригинала; сценa применяет файл при загрузке
-    /// ([`Self::set_clip_planes`]).
+    /// Клип-плоскости ≙ структура `0x70E784` (`sub_4B12D0`, [`ClipPlanes`]); до применения файла —
+    /// дефолты оригинала, сцена применяет файл при загрузке ([`Self::set_clip_planes`]).
     clip_planes: ClipPlanes,
 }
 
-/// A camera in transit between two poses — the original's `Cameraman` keyframe track
-/// (`sub_4C65B0`), reduced to the one segment `Cameraman::MoveTo` actually builds.
+/// Камера в пролёте между двумя позами — трек `Cameraman` (`sub_4C65B0`), сведённый к одному
+/// отрезку, который строит `Cameraman::MoveTo`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct CameraFlight {
     from: CameraPose,
@@ -190,22 +162,21 @@ struct CameraFlight {
 impl Camera {
     pub const WORLD_UP: Vec3 = Vec3::Z;
     pub const VERTICAL_FOV_RADIANS: f32 = core::f32::consts::FRAC_PI_3;
-    /// Значение `near-clip-plane-person` из `Scripts/camera.txt` (см. [`ClipPlanes`]). Боевой
-    /// near — [`Self::near_plane`] с веткой person/free; эта константа остаётся как нижняя
-    /// рамка стартового обзора [`Self::from_bounds`] (`* 4.0`).
+    /// `near-clip-plane-person` из `Scripts/camera.txt` ([`ClipPlanes`]); боевой near — [`Self::near_plane`].
+    /// Здесь остаётся нижней рамкой стартового обзора [`Self::from_bounds`] (`* 4.0`).
     pub const NEAR_PLANE: f32 = 0.1;
     pub const MIN_SPEED: f32 = 0.25;
     pub const MAX_SPEED: f32 = 4_096.0;
     pub const INITIAL_SPEED: f32 = 12.0;
-    /// Elevated overview is deliberately independent of the level's local transform: the free
-    /// camera still faces engine +Y horizontally and looks down toward the static-bounds center.
+    /// Обзор сверху намеренно не зависит от локального преобразования уровня: камера смотрит по `+Y`
+    /// горизонтально и вниз на центр статических габаритов.
     pub const INITIAL_PITCH_RADIANS: f32 = -core::f32::consts::FRAC_PI_6;
-    /// **L7: поза, с которой камера ОРИГИНАЛА начинает существовать** — глаз в начале координат
-    /// мира, взгляд по `+X` и на 45° вниз.
+    /// Поза, с которой камера ОРИГИНАЛА начинает существовать: глаз в начале координат, взгляд по `+X`
+    /// и на 45° вниз.
     ///
     /// `[ДИЗ]` `sub_4B0FD0` (`0x4B0FD0`), вызывается из конструктора камеры
-    /// `[ДИЗ] 0x4936CD lea ecx, [esi + 0x18]; call 0x4B0FD0` — то есть на подобъект позы, чьи первые
-    /// три `float` и есть глаз, который читает `Cameraman::MoveTo` (`sub_494300`, `this+6..8`):
+    /// `[ДИЗ] 0x4936CD lea ecx, [esi + 0x18]; call 0x4B0FD0` на подобъект позы, чьи первые три `float` —
+    /// глаз, который читает `Cameraman::MoveTo` (`sub_494300`, `this+6..8`):
     ///
     /// ```text
     /// 0x4B0FFE  mov dword ptr [esi], 0        ; глаз = (0, 0, 0)
@@ -219,58 +190,47 @@ impl Camera {
     /// 0x4B10E5  movss  [esi + 0x14], xmm0     ; .z = xmm2 * (-1.0) [0x682C7C]
     /// ```
     ///
-    /// ⛔ **Эту позу никто не переустанавливает при заходе на уровень.** У `sub_4B0FD0` ровно два
-    /// вызывающих, и оба — конструкторы (`sub_493670` самой камеры и `sub_4B1630`
-    /// `CameraStrategy`), а сама камера живёт в `GraphPipe+60`, собираемом ОДИН раз на запуск игры
-    /// (`Shell` ctor `sub_4AE070` → `sub_4ADEF0` → `sub_495870`). Значит сторону первого `camfocus`
-    /// решает именно эта поза: заход на уровень у оригинала — это «выделить бойца и навести на него
-    /// камеру за `0.2 с`» (`GameFormImp` слот 2, `sub_569F30`, состояние `0`: `sub_56B0E0` +
-    /// `Cameraman` слот 2 с `0x3E4CCCCD`), а `sub_4939E0` берёт азимут из `цель − глаз`.
+    /// У `sub_4B0FD0` ровно два вызывающих, оба — конструкторы (`sub_493670` камеры и `sub_4B1630`
+    /// `CameraStrategy`), а камера живёт в `GraphPipe+60`, собираемом ОДИН раз на запуск
+    /// (`Shell` ctor `sub_4AE070` → `sub_4ADEF0` → `sub_495870`). Поэтому сторону первого `camfocus`
+    /// решает эта поза: заход на уровень = «выделить бойца и навести камеру за `0.2 с`»
+    /// (`GameFormImp` слот 2, `sub_569F30`, состояние `0`: `sub_56B0E0` + `Cameraman` слот 2 с
+    /// `0x3E4CCCCD`), а `sub_4939E0` берёт азимут из `цель − глаз`.
     ///
-    /// ⚠️ Порт сажает сюда КАЖДЫЙ уровень; оригинал — только первый за запуск, дальше камера
-    /// приходит с позой предыдущей карты. Расхождение записано в `oracle/KNOWN_DIVERGENCES.md`.
-    ///
-    /// В углах порта (`Self::forward` = `(sin yaw·cos pitch, cos yaw·cos pitch, sin pitch)`) это
-    /// `yaw = π/2`, `pitch = −π/4`.
+    /// ОТСТУПЛЕНИЕ: порт сажает сюда КАЖДЫЙ уровень, оригинал — только первый за запуск.
+    /// В углах порта это `yaw = π/2`, `pitch = −π/4`.
     pub const ENGINE_START_POSE: CameraPose = CameraPose {
         position: Vec3::ZERO,
         yaw_radians: core::f32::consts::FRAC_PI_2,
         pitch_radians: -core::f32::consts::FRAC_PI_4,
     };
-    /// Lower projection aspect bound. This is far outside realistic portrait displays while
-    /// preventing `fov_scale / aspect` from overflowing for positive subnormal inputs.
+    /// Нижняя граница аспекта проекции: не даёт `fov_scale / aspect` переполниться на субнормальных входах.
     pub const MIN_ASPECT_RATIO: f32 = 1.0e-3;
-    /// The aspect the original's projection is hardwired to: `1 / 0.75` = 4:3. PROVED BY
-    /// DISASSEMBLER: `0x4B107D mov dword ptr [esi + 0x3c], 0x3f400000`, and `0x3F400000` is
-    /// `0.75f`. See [`Self::projection_matrix`] for why this port does not use it as-is.
+    /// Аспект, к которому жёстко привязана проекция оригинала: `1 / 0.75` = 4:3 (`0x4B107D mov dword ptr
+    /// [esi + 0x3c], 0x3f400000`, `0x3F400000` = `0.75f`). Порт его как есть не использует — см.
+    /// [`Self::projection_matrix`].
     pub const ORIGINAL_ASPECT_RATIO: f32 = 4.0 / 3.0;
     const PITCH_MARGIN: f32 = 0.001;
 
-    /// Closest the eye may come to the orbit pivot — `kdgame.exe:sub_4C63D0`'s own lower clamp.
-    /// PROVED BY DISASSEMBLER + PE: `0x4C6464 movss xmm0, dword ptr [0x684a08]` and the four bytes
-    /// at `0x684A08` are `00 00 e0 40` = `7.0f`.
+    /// Ближний предел орбиты — нижний зажим `sub_4C63D0`: `0x4C6464 movss xmm0, dword ptr [0x684a08]`,
+    /// байты `0x684A08` = `00 00 e0 40` = `7.0f`.
     pub const MIN_ORBIT_DISTANCE: f32 = 7.0;
-    /// Farthest the eye may sit from the orbit pivot — the same function's upper clamp.
-    /// PROVED BY DISASSEMBLER + PE: `0x4C6453 comiss xmm1, dword ptr [0x68a790]`, and the four
-    /// bytes at `0x68A790` are `00 00 20 42` = `40.0f`.
+    /// Дальний предел орбиты — верхний зажим той же функции: `0x4C6453 comiss xmm1, dword ptr
+    /// [0x68a790]`, байты `0x68A790` = `00 00 20 42` = `40.0f`.
     pub const MAX_ORBIT_DISTANCE: f32 = 40.0;
-    /// Where [`Self::focus_on`] parks the eye relative to its target: `kdgame.exe:sub_494300`
-    /// (`Cameraman::MoveTo`) builds `eye = point − dir * 11.0`. Inside `[7, 40]` by construction.
+    /// Куда [`Self::focus_on`] ставит глаз относительно цели: `sub_494300` (`Cameraman::MoveTo`) строит
+    /// `eye = point − dir * 11.0`; внутри `[7, 40]`.
     pub const FOCUS_DISTANCE: f32 = 11.0;
-    /// The tilt every focus arrives at, in THIS port's sign convention (negative looks DOWN):
-    /// **45° down**, always, whatever the camera was doing before.
-    ///
-    /// PROVED BY PE, and it is the whole of live-run defect A3: the eight bytes at `0x689A30` are
-    /// `00 00 00 40 fb 21 e9 3f` = `(double)(float)(π/4)`, and `sub_4939E0` hands that ONE address
-    /// to both `sinf` and `cosf` when it builds its candidate ray. Inside the orbit corridor
-    /// `[35°, 89.9°]`, so a focus never fights [`Self::clamp_pitch_to_orbit_corridor`].
+    /// Наклон, с которым приходит любой фокус, в знаках порта (минус = вниз): всегда 45° вниз.
+    /// Восемь байт `0x689A30` = `00 00 00 40 fb 21 e9 3f` = `(double)(float)(π/4)`; `sub_4939E0` отдаёт
+    /// этот ОДИН адрес и в `sinf`, и в `cosf`. Внутри коридора `[35°, 89.9°]`
+    /// ([`Self::clamp_pitch_to_orbit_corridor`]).
     pub const FOCUS_PITCH_RADIANS: f32 = -crate::logic::camera_focus::ELEVATION_RADIANS;
-    /// How far in the PAST the flight's starting keyframe is placed, and therefore how much
-    /// LONGER every flight lasts than its nominal duration.
+    /// Насколько в ПРОШЛОМ стоит стартовый ключ перелёта, то есть насколько каждый перелёт длиннее
+    /// номинала.
     ///
-    /// PROVED BY DISASSEMBLER, and it is the fix for the 2026-08-12 live-run complaint «скорость
-    /// зума (Space) всё ещё слишком высока» — which was right even though `0.2` was transcribed
-    /// correctly:
+    /// Аргумент `seconds` в `Cameraman::MoveTo` — ВРЕМЯ конечного ключа на треке, а не длина пути: трек
+    /// идёт от `-0.1` до `seconds`, путь = `seconds + 0.1`; `LookAt(point, 0.2)` летит **0.3 с**.
     ///
     /// ```asm
     /// 0x4C66C2  c70424cdccccbd        mov dword ptr [esp], 0xbdcccccd        ; key the CURRENT pose at t = -0.1
@@ -278,65 +238,43 @@ impl Camera {
     /// 0x4C6CFC  f30f588704010000      addss xmm0, dword ptr [edi + 0x104]    ; clock += dt, every frame
     /// 0x4C6D1A  0f2f45fc              comiss xmm0, dword ptr [ebp - 4]       ; fly while clock < last key
     /// ```
-    ///
-    /// The `seconds` argument of `Cameraman::MoveTo` is the destination keyframe's TIME on the
-    /// track, not the length of the trip: the track runs from `-0.1` to `seconds`, so the trip is
-    /// `seconds + 0.1` long. A `LookAt(point, 0.2)` therefore flies for **0.3 s**, and this port
-    /// was flying exactly 50% too fast.
     pub const FLIGHT_START_KEY_SECONDS: f32 = 0.1;
-    /// The keyframe TIME a plain `CameraDevice::LookAt` uses — the engine-wide `0x3E4CCCCD` = `0.2`,
-    /// confirmed at every one of its call sites (`sub_523EA0`, `sub_5500D0`, `sub_52A970`,
-    /// `sub_52E730`, `sub_5B8B80`, `sub_631EA0`). The flight it produces lasts
-    /// `0.2 + `[`Self::FLIGHT_START_KEY_SECONDS`] — pass it to [`Self::focus_on`], which adds the
-    /// lead itself.
+    /// Время ключа обычного `CameraDevice::LookAt` — общий для движка `0x3E4CCCCD` = `0.2`
+    /// (`sub_523EA0`, `sub_5500D0`, `sub_52A970`, `sub_52E730`, `sub_5B8B80`, `sub_631EA0`). Перелёт
+    /// длится `0.2 + `[`Self::FLIGHT_START_KEY_SECONDS`]; передавать в [`Self::focus_on`], он сам
+    /// добавляет запас.
     ///
-    /// 🔴 **Блок E: there used to be a second constant here, `FOLLOW_SECONDS = 0.5`,
-    /// and it was BOTH wrong and unused.** It came from `docs/audit/m8/recon-camera.md` §2.2/§4.5,
-    /// which had two `.act` script classes swapped. [ДАН] `vtables.tsv`:
-    /// `PoL::CamFollowAct 0x69A9F4 slot 6 = 0x631EA0`, `PoL::CameraFocusAct 0x69ABDC slot 5 =
-    /// 0x633E20` — so `0x3F000000` = `0.5` belongs to `CameraFocusAct`, and the FOLLOW runs on this
-    /// same `0.2`. PROVED BY DISASSEMBLER, read here rather than taken on trust:
+    /// Слежение (`PoL::CamFollowAct 0x69A9F4` слот 6 = `0x631EA0`) идёт на том же `0.2`, а `0.5` (`0x3F000000`) —
+    /// у `PoL::CameraFocusAct 0x69ABDC` слот 5 = `0x633E20` [ДАН] `vtables.tsv`; порт ведёт слежение через
+    /// [`crate::logic::camera_take::EntityTake`] (`0x52AA30`) с тем же периодом `0.2`.
     ///
     /// ```asm
     /// 0x631EBE  c70424cdcc4c3e   mov dword ptr [esp], 0x3e4ccccd   ; = 0.2f
     /// 0x631EDC  e81f24e6ff       call 0x494300                     ; Cameraman::MoveTo
     /// ```
-    ///
-    /// The constant is gone rather than corrected because a corrected copy of this number would
-    /// have had no callers either: what actually drives this port's follow is
-    /// [`crate::logic::camera_take::EntityTake`] (`0x52AA30`), whose period is the SAME `0.2` and
-    /// which the scene ticks for real.
     pub const LOOK_AT_SECONDS: f32 = 0.2;
-    /// Leaving the view-from-a-soldier mode (`sub_4942B0`) — `0x3F800000`, a 1.1 s trip. Unused
-    /// until that mode exists in this port; the constant is here because the three were read
-    /// together and splitting them across sessions is how a proven number gets re-derived wrongly.
+    /// Выход из вида «из глаз бойца» (`sub_4942B0`) — `0x3F800000`, путь 1.1 с. Пока не используется:
+    /// режима выхода в порту нет, константа лежит рядом с остальными двумя.
     pub const PERSON_CAMERA_EXIT_SECONDS: f32 = 1.0;
-    /// Steepest orbit tilt, in THIS port's sign convention (negative pitch looks DOWN).
-    /// `kdgame.exe:sub_4C5E40` compares the orbit tilt against `dword_6F3B38`, whose four bytes
-    /// (`aa d6 c8 3f`) are `1.5690510` = 89.9°.
+    /// Самый крутой наклон орбиты в знаках порта (минус = вниз): `sub_4C5E40` сравнивает с
+    /// `dword_6F3B38` (`aa d6 c8 3f`) = `1.5690510` = 89.9°.
     pub const MIN_ORBIT_PITCH_RADIANS: f32 = -1.569_051;
-    /// Shallowest orbit tilt: `sub_4C5E40`'s other bound, `dword_6F3B34` = `aa 61 1c 3f` =
-    /// `0.6108652` = exactly 35°. The original never lets the orbit look flatter than this.
+    /// Самый пологий наклон орбиты: другая граница `sub_4C5E40`, `dword_6F3B34` = `aa 61 1c 3f` =
+    /// `0.6108652` = 35°.
     pub const MAX_ORBIT_PITCH_RADIANS: f32 = -0.610_865_2;
-    /// How much one wheel notch changes [`Self::orbit_distance`].
+    /// Шаг одной «зарубки» колеса для [`Self::orbit_distance`].
     ///
-    /// ⚠️ **A port number, not the original's.** `sub_402CF0` zooms by
-    /// `wheel * 0.2 * camera_speed * dt` with `wheel` being the RAW `WM_MOUSEWHEEL` delta (120 per
-    /// notch) and `dt` the frame time, i.e. 0.4 units per notch at 60 fps and 0.8 at 30 — a
-    /// frame-rate-DEPENDENT step that would need ~50 notches to cross the 33-unit corridor. Wheel
-    /// events reach this port with no `dt` in hand (they arrive in `GameScene::on_event`, not
-    /// `tick`) and a frame-rate-dependent zoom is a bug rather than a feature, so the port uses one
-    /// fixed step, sized so the whole `[7, 40]` corridor is ~16 notches. Recorded in
+    /// ОТСТУПЛЕНИЕ: число порта. Оригинал зумит `wheel * 0.2 * camera_speed * dt` (`sub_402CF0`;
+    /// `wheel` — сырая дельта `WM_MOUSEWHEEL`, 120 на зарубку), то есть шаг зависит от частоты кадров;
+    /// колесо приходит в `GameScene::on_event` без `dt`, поэтому порт берёт фиксированный шаг:
+    /// коридор `[7, 40]` ≈ 16 зарубок.
     pub const ZOOM_PER_WHEEL_NOTCH: f32 = 2.0;
-    /// `game.camera_speed`'s **static initializer** — PROVED BY PE: the four bytes at `0x6F1008`
-    /// (`flt_6F1008`) and at `0x6F1004` are both `1.0f`.
+    /// Статический инициализатор `game.camera_speed`: четыре байта `0x6F1008` (`flt_6F1008`) и
+    /// `0x6F1004` — оба `1.0f`.
     ///
-    /// ⛔ **It is not the value the game runs at, and an earlier revision of this doc had that
-    /// wrong.** It said the key is "not read from a config file, because the shipped one does not
-    /// carry the key". A key the file omits does not stay at the initializer — it resolves to
-    /// `sub_4908A0`'s REGISTERED default, which for this key is `1.5`
-    /// ([`crate::core::config::DEFAULTS`]), and `sub_402CF0` @ `0x402CF0` overwrites both globals
-    /// with it on the first level tick, behind the `byte_6F11BA` one-shot latch:
+    /// Реально игра работает не на нём: ключ, которого нет в файле, берёт ЗАРЕГИСТРИРОВАННЫЙ дефолт
+    /// `sub_4908A0` = `1.5` ([`crate::core::config::DEFAULTS`]), и `sub_402CF0` @ `0x402CF0` на первом
+    /// тике уровня перезаписывает оба глобала под защёлкой `byte_6F11BA`:
     ///
     /// ```text
     /// 0x402CF6  cmp byte ptr [0x6F11BA], 0   ; .data init = 1
@@ -348,47 +286,35 @@ impl Camera {
     /// 0x402D22  mov byte ptr [0x6F11BA], 0   ; never read again
     /// ```
     ///
-    /// So this constant is what a camera built with no config in hand starts at (fixtures,
-    /// offscreen captures), and `crate::level::scene::GameScene`'s load path immediately calls
-    /// [`Self::set_camera_speed`] with the config value on top of it — the wiring that makes a
-    /// stock install steer at `1.5`, not at `1.0`.
+    /// Эта константа — старт камеры без конфига (фикстуры, оффскрин); загрузка `GameScene` сразу ставит
+    /// поверх неё значение конфига ([`Self::set_camera_speed`]).
     pub const CAMERA_SPEED_DEFAULT: f32 = 1.0;
-    /// Bounds [`Self::set_camera_speed`] keeps its value inside. The original has no clamp here at
-    /// all — the value comes from a slider whose range the UI enforces — so these are this port's,
-    /// chosen only to keep a hand-edited config from producing a camera that cannot be steered.
+    /// Границы [`Self::set_camera_speed`]. ОТСТУПЛЕНИЕ: у оригинала зажима нет (диапазон держит ползунок UI);
+    /// порт страхует ручную правку конфига.
     pub const MIN_CAMERA_SPEED: f32 = 0.05;
-    /// The other end of [`Self::MIN_CAMERA_SPEED`].
+    /// Верхняя граница [`Self::MIN_CAMERA_SPEED`].
     pub const MAX_CAMERA_SPEED: f32 = 20.0;
 
-    /// Блок F-c: рамка наклона в режиме `2` — **ровно ±81.0°**, симметричная.
+    /// Рамка наклона в режиме `2` — ровно ±81.0°, симметричная. `sub_4B8410` сравнивает с `[0x68A374]`
+    /// и пишет иммедиат `0xBFB4F4AA`, затем с `[0x68A370]` и `0x3FB4F4AA`; байты по обоим адресам —
+    /// `±1.4137165546417236`.
     ///
-    /// PROVED BY DISASSEMBLER + PE, оба конца прочитаны отдельно и совпали: `sub_4B8410`
-    /// сравнивает с `[0x68A374]` и записывает иммедиат `0xBFB4F4AA`, затем сравнивает с
-    /// `[0x68A370]` и записывает `0x3FB4F4AA`. Четыре байта по обоим адресам дают
-    /// `±1.4137165546417236`, то есть `±80.99999°`.
-    ///
-    /// ⚠️ **Не путать с орбитальной камерой**: её коридор `[35°, 89.9°]`
-    /// ([`Self::MAX_ORBIT_PITCH_RADIANS`]/[`Self::MIN_ORBIT_PITCH_RADIANS`]) — это режим `0`, и он
-    /// НЕ симметричен. У режима `2` своя рамка, и зума у него нет вовсе.
+    /// Не путать с орбитальным коридором `[35°, 89.9°]`
+    /// ([`Self::MAX_ORBIT_PITCH_RADIANS`]/[`Self::MIN_ORBIT_PITCH_RADIANS`]) режима `0`: он несимметричен,
+    /// а у режима `2` зума нет.
     pub const PERSON_PITCH_LIMIT: f32 = 1.413_716_5;
 
-    /// Блок F-c: делитель поворота в режиме `2` — `2π`, но **в том виде, в каком его знает
-    /// оригинал**: `float`-овое `6.2831853f`, расширенное до `double`.
-    ///
-    /// PROVED BY PE: восемь байт по `0x6849F8` дают `6.2831854820251465`, а не
-    /// `std::f64::consts::TAU` (`6.283185307179586`). `sub_4B8460` расширяет сумму до `double`
-    /// (`cvtps2pd`), берёт `fmod` этой константой и сжимает обратно (`cvtpd2ps`) — поэтому и
-    /// делитель здесь `f64`, и порядок преобразований воспроизведён буквально.
+    /// Делитель поворота в режиме `2` — `2π` в виде оригинала: `float` `6.2831853f`, расширенный до
+    /// `double`. Восемь байт `0x6849F8` дают `6.2831854820251465`, а не `TAU`: `sub_4B8460` расширяет
+    /// сумму (`cvtps2pd`), берёт `fmod` и сжимает (`cvtpd2ps`) — порядок преобразований повторён буквально.
     pub const PERSON_TWO_PI: f64 = 6.283_185_482_025_146_5;
 
-    /// Frames `bounds` at startup. Empty, degenerate, or non-finite bounds produce a finite,
-    /// conservative origin-centered camera instead of propagating invalid values to the renderer.
+    /// Наводит камеру на `bounds`; пустые, вырожденные и нефинитные габариты дают конечную камеру в начале координат.
     #[must_use]
     pub fn from_bounds(bounds: &Obb3) -> Self {
         let center = finite_vec3(bounds.center).unwrap_or(Vec3::ZERO);
         let bounds_radius = finite_bounds_radius(bounds, center).unwrap_or(1.0).max(1.0);
-        // A bounding sphere at this distance fits in the vertical 60° field, with a little room
-        // for floating point error and later level geometry that slightly exceeds its OBB.
+        // Сфера габаритов на этом расстоянии влезает в вертикальные 60° с небольшим запасом.
         let distance = (bounds_radius / (Self::VERTICAL_FOV_RADIANS * 0.5).sin() * 1.1)
             .max(Self::NEAR_PLANE * 4.0);
         let initial_forward = Vec3::new(
@@ -401,11 +327,8 @@ impl Camera {
             yaw_radians: 0.0,
             pitch_radians: Self::INITIAL_PITCH_RADIANS,
         };
-        // The level overview sits much farther out than the original's orbit ever goes, so the
-        // orbit distance starts SATURATED at its upper bound rather than at the framing distance.
-        // Nothing teleports because of it: `Self::zoom` moves the eye by the DIFFERENCE between the
-        // old and new distance, so a camera whose stored distance is clamped still zooms smoothly
-        // from wherever the framing put it.
+        // Обзор уровня дальше любой орбиты оригинала, поэтому `orbit_distance` стартует насыщенным у верхней
+        // границы; рывка нет: `Self::zoom` двигает глаз на РАЗНИЦУ расстояний.
         let orbit_distance = distance.clamp(Self::MIN_ORBIT_DISTANCE, Self::MAX_ORBIT_DISTANCE);
         Self {
             pose: initial_pose,
@@ -423,9 +346,7 @@ impl Camera {
         }
     }
 
-    /// Creates a bounds-configured camera with a caller-supplied initial pose.  This keeps
-    /// deterministic render harnesses independent of the interactive elevated startup framing;
-    /// non-finite input conservatively falls back to [`Self::from_bounds`].
+    /// Камера с габаритами и заданной стартовой позой (детерминированные рендер-стенды); нефинитный вход — [`Self::from_bounds`].
     #[must_use]
     pub fn from_pose(bounds: &Obb3, pose: CameraPose) -> Self {
         let mut camera = Self::from_bounds(bounds);
@@ -465,14 +386,10 @@ impl Camera {
         Self::VERTICAL_FOV_RADIANS
     }
 
-    /// Near plane — ветка СТРАТЕГИИ оригинала (разведка R5b, спека 5b): свободная камера бежит
-    /// на `near-clip-plane-free` (`[ДИЗ 0x4C54A0]`: конструктор `FreeCameraStrategy` перестраивает
-    /// проекцию `sub_4B1690` с ним; стратегию ставит сам конструктор камеры `sub_493670`), режим
-    /// «глаз» (`attached_body`, `PersonBoneCameraStrategy`) near не переопределяет — остаётся
-    /// `near-clip-plane-person` (база `sub_4B1630 → sub_4B0FD0`, пайплайн `sub_497000`).
-    ///
-    /// По шипнутому файлу это 1.0 у свободной камеры и 0.1 у «глаза»; прежнее поведение порта —
-    /// всегда 0.1 — было значением person, применённым к обеим веткам.
+    /// Near-плоскость — ветка стратегии оригинала: свободная камера идёт на `near-clip-plane-free`
+    /// (`[ДИЗ 0x4C54A0]`: конструктор `FreeCameraStrategy` перестраивает проекцию `sub_4B1690`; стратегию
+    /// ставит конструктор камеры `sub_493670`), режим «глаз» (`attached_body`) — на `near-clip-plane-person`
+    /// (база `sub_4B1630 → sub_4B0FD0`, пайплайн `sub_497000`). По файлу КДР: 1.0 у свободной, 0.1 у «глаза».
     #[must_use]
     pub fn near_plane(&self) -> f32 {
         if self.attached_body.is_some() {
@@ -482,27 +399,20 @@ impl Camera {
         }
     }
 
-    /// Far plane — из `Scripts/camera.txt` (аксессор `sub_4B1770`, лениво по флагу `0x70E790`):
-    /// шипнутый КДР-файл даёт 600, кодовый дефолт `sub_4B12D0` — 420, отсутствующий файл — тоже.
-    ///
-    /// ⛔ Формула порта `(bounds_radius * 4).max(600)` УДАЛЕНА (W5b): у оригинала far ничем, кроме
-    /// файла, не задаётся, и большой уровень обрезался ровно так же. Потребители: проекция,
-    /// потолок выбора курсора (`scene`'s `update_cursor_pick`), куб skybox `sub_413E40`
-    /// (`level/skybox.rs`'s `half_extent`).
+    /// Far-плоскость из `Scripts/camera.txt` (`sub_4B1770`, лениво по флагу `0x70E790`): в КДР 600,
+    /// дефолт `sub_4B12D0` и отсутствующий файл — 420. Оригинал не масштабирует far по уровню.
+    /// Потребители: проекция, потолок выбора курсора, куб skybox `sub_413E40`.
     #[must_use]
     pub fn far_plane(&self) -> f32 {
         self.clip_planes.far
     }
 
-    /// Применяет клип-плоскости из файла (`ClipPlanes::load`) — точка порта, где срабатывает
-    /// «ленивое» чтение оригинала (флаг `0x70E790`): сцена кладёт файл при загрузке, тот же
-    /// паттерн «один раз за сцену», что у `set_camera_speed`.
+    /// Применяет клип-плоскости из файла (`ClipPlanes::load`) при загрузке сцены; чтение оригинала ленивое (`0x70E790`).
     pub fn set_clip_planes(&mut self, planes: ClipPlanes) {
         self.clip_planes = planes;
     }
 
-    /// Текущие клип-плоскости — переносятся при пересоздании камеры (как `camera_speed`:
-    /// настройка переживает объект камеры, `scene`'s `set_camera_pose`/`aim_camera_at_entry`).
+    /// Текущие клип-плоскости; переживают пересоздание камеры (как `camera_speed`).
     #[must_use]
     pub const fn clip_planes(&self) -> ClipPlanes {
         self.clip_planes
@@ -518,14 +428,13 @@ impl Camera {
         self.speed
     }
 
-    /// Sets movement speed, constraining finite values to the documented wheel limits.
+    /// Скорость движения; конечные значения зажимаются в границы.
     pub fn set_speed(&mut self, speed: f32) {
         if speed.is_finite() {
             self.speed = speed.clamp(Self::MIN_SPEED, Self::MAX_SPEED);
         }
     }
 
-    /// The viewing direction. At the default pose this is engine `+Y`.
     #[must_use]
     pub fn forward(&self) -> Vec3 {
         let (sin_yaw, cos_yaw) = self.pose.yaw_radians.sin_cos();
@@ -533,24 +442,18 @@ impl Camera {
         Vec3::new(sin_yaw * cos_pitch, cos_yaw * cos_pitch, sin_pitch)
     }
 
-    /// The camera's horizontal right direction. At the default pose this is engine `+X`.
     #[must_use]
     pub fn right(&self) -> Vec3 {
         self.forward().cross(Self::WORLD_UP).normalize_or_zero()
     }
 
-    /// The camera's OWN up direction (not [`Self::WORLD_UP`]) — orthogonal to both
-    /// [`Self::forward`] and [`Self::right`], the third basis vector [`Self::cursor_ray`]'s
-    /// `ndcY * up` term needs (M5.4 task brief: `dir = ndcX*right + ndcY*up + forward`, the same
-    /// `sub_494840` formula). At the default pose (`yaw = pitch = 0`, `forward = +Y`,
-    /// `right = +X`) this is exactly [`Self::WORLD_UP`] (`+Z`); it tilts away from `+Z` as
-    /// [`Self::pitch_radians`] moves off zero, same as a real camera's screen-up does.
+    /// Собственный «верх» камеры (не [`Self::WORLD_UP`]), ортогональный [`Self::forward`] и
+    /// [`Self::right`]; нужен [`Self::cursor_ray`] (`dir = ndcX*right + ndcY*up + forward`, `sub_494840`).
     #[must_use]
     pub fn up(&self) -> Vec3 {
         self.right().cross(self.forward()).normalize_or_zero()
     }
 
-    /// Applies relative mouse-look deltas in radians. Non-finite deltas are ignored.
     pub fn look(&mut self, yaw_delta_radians: f32, pitch_delta_radians: f32) {
         self.cancel_flight();
         if yaw_delta_radians.is_finite() {
@@ -564,7 +467,6 @@ impl Camera {
         }
     }
 
-    /// Moves in the grounded world by `speed * dt`, with normalized diagonal movement.
     pub fn update(&mut self, input: CameraInput, dt_seconds: f32) {
         if !dt_seconds.is_finite() || dt_seconds <= 0.0 {
             return;
@@ -602,36 +504,28 @@ impl Camera {
         }
     }
 
-    /// Distance from the eye to the orbit pivot ([`Self::pivot`]) — the original's `cam+272`,
-    /// always inside `[`[`Self::MIN_ORBIT_DISTANCE`]`, `[`Self::MAX_ORBIT_DISTANCE`]`]`.
+    /// Расстояние глаза до [`Self::pivot`] (`cam+272`), всегда в `[MIN_ORBIT_DISTANCE, MAX_ORBIT_DISTANCE]`.
     #[must_use]
     pub const fn orbit_distance(&self) -> f32 {
         self.orbit_distance
     }
 
-    /// The point the orbit turns around and the zoom moves toward — the original's `cam+260`.
-    ///
-    /// The original stores it and recomputes it in `sub_4C56C0` (which intersects the view ray with
-    /// the level's ground); this port DERIVES it as `eye + forward * distance`, the same point that
-    /// intersection would land on for a camera aimed at the ground, and the one the recon note
-    /// proposes precisely so the zoom/orbit arithmetic can be
-    /// reproduced without `sub_4C56C0` being fully read.
+    /// Точка, вокруг которой идут орбита и зум (`cam+260`). Оригинал хранит её и пересчитывает в
+    /// `sub_4C56C0` (пересечение луча взгляда с землёй; не прочитана целиком, `sub_4C56C0`); порт ВЫВОДИТ как `eye + forward * distance`.
     #[must_use]
     pub fn pivot(&self) -> Vec3 {
         self.pose.position + self.forward() * self.orbit_distance
     }
 
-    /// `kdgame.exe:sub_4C63D0` — the original's zoom, and the ONLY thing its mouse wheel does.
+    /// Зум оригинала (`sub_4C63D0`) — единственное, что делает его колесо.
     ///
     /// ```text
     /// dist = clamp(dist − Δ, 7.0, 40.0)          ; [0x684A08] = 7.0, [0x68A790] = 40.0
     /// eye  = pivot − normalize(forward) * dist
     /// ```
     ///
-    /// Substituting this port's derived pivot (`eye + forward*dist_old`) into that second line
-    /// gives `eye += forward * (dist_old − dist_new)`, which is what this computes — identical
-    /// arithmetic, one fewer stored vector. A positive `delta` therefore moves the eye TOWARD the
-    /// pivot (zooms in), exactly as the original's `dist −= Δ` does. Non-finite input is ignored.
+    /// С выводимой точкой это `eye += forward * (dist_old − dist_new)`; положительная `delta`
+    /// приближает. Нефинитный вход игнорируется.
     pub fn zoom(&mut self, delta: f32) {
         if !delta.is_finite() {
             return;
@@ -646,34 +540,21 @@ impl Camera {
         }
     }
 
-    /// One mouse-wheel notch of [`Self::zoom`] — `sub_402CF0`'s `dword_70DA50` path, with this
-    /// port's own fixed step ([`Self::ZOOM_PER_WHEEL_NOTCH`], and see its doc for why).
+    /// Одна зарубка колеса для [`Self::zoom`] (`dword_70DA50` в `sub_402CF0`) с фиксированным шагом порта
+    /// ([`Self::ZOOM_PER_WHEEL_NOTCH`]).
     pub fn zoom_from_wheel(&mut self, wheel_units: f32) {
         self.zoom(wheel_units * Self::ZOOM_PER_WHEEL_NOTCH);
     }
 
-    /// `kdgame.exe:sub_494300` (`Cameraman::MoveTo`) — flies the camera so that `target` sits in the
-    /// middle of the view, [`Self::FOCUS_DISTANCE`] away, looking along `view_direction`, arriving
-    /// after `seconds`:
+    /// `sub_494300` (`Cameraman::MoveTo`): летит так, чтобы `target` был в центре кадра на
+    /// [`Self::FOCUS_DISTANCE`], взгляд вдоль `view_direction`, прибытие через `seconds`:
     ///
     /// ```text
     /// eye_target = point − dir * 11.0            ; dir chosen by sub_4939E0, always 45° down
     /// ```
     ///
-    /// `view_direction` is what the original searches for in `sub_4939E0` — see
-    /// [`crate::logic::camera_focus::choose_focus_direction`], which owns that search, and
-    /// [`Self::FOCUS_PITCH_RADIANS`] for the tilt it always comes back with. Passing the direction in
-    /// rather than deriving it here is what keeps the search's ray-casting out of the renderer's
-    /// camera.
-    ///
-    /// M8 (camera block, second pass). This replaced two live-run defects at once:
-    /// * A3 «это какой-то тупой зум, он угол не изменил» — the first pass kept the camera's existing
-    ///   `yaw`/`pitch`, so a focus never changed the angle. The original picks one.
-    /// * A2 «слишком быстро — в ориге это плавно» — the first pass teleported. The original flies
-    ///   ([`Self::advance_flight`]).
-    ///
-    /// `seconds <= 0` (or non-finite) arrives immediately, which is what a deterministic capture
-    /// harness wants and what [`Self::focus_on_now`] is for.
+    /// Направление выбирает `sub_4939E0` ([`crate::logic::camera_focus::choose_focus_direction`]), поэтому
+    /// трассировка лучей остаётся вне камеры. `seconds <= 0` (или нефинитное) — мгновенно, см. [`Self::focus_on_now`].
     pub fn focus_on(&mut self, target: Vec3, view_direction: Vec3, seconds: f32) {
         if !target.is_finite() {
             return;
@@ -698,141 +579,91 @@ impl Camera {
         self.fly_to(destination, seconds);
     }
 
-    /// ≙ `sub_493980(cam, entityId)` → `sub_4B7FE0`: enter mode `2`, the view from `body`'s
-    /// `view_bone`.
-    ///
-    /// Cancels any flight — the original replaces the whole strategy object, and a flight still
-    /// writing the pose would fight the bone for it. The pose itself does not move until the first
-    /// [`Self::set_person_pose`]; the caller has the bone, this type does not.
+    /// ≙ `sub_493980(cam, entityId)` → `sub_4B7FE0`: вход в режим `2`, вид из `view_bone` тела `body`.
+    /// Отменяет перелёт (оригинал заменяет объект стратегии); поза не двигается до первого [`Self::set_person_pose`].
     pub fn attach_to_person(&mut self, body: usize) {
         self.flight = None;
         self.attached_body = Some(body);
-        // Блок F-c: `sub_4B7FE0` СОЗДАЁТ объект стратегии заново, а его поля `+0x10C`/`+0x110`
-        // конструктор оставляет нулями. Значит наклон и поворот, накрученные в прошлый заход,
-        // новый заход не наследует.
+        // `sub_4B7FE0` создаёт объект стратегии заново, поля `+0x10C`/`+0x110` — нули: прошлый заход не наследуется.
         self.person_pitch = 0.0;
         self.person_yaw = 0.0;
     }
 
-    /// Блок F-c ≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C` — доложить наклон в режиме `2`.
-    ///
-    /// Оригинал складывает и КЛАДЁТ сумму, а уже потом зажимает её в
-    /// `±`[`Self::PERSON_PITCH_LIMIT`] двумя отдельными сравнениями; наблюдаемо это ровно
-    /// `clamp`, и записан именно `clamp` — промежуточная запись за пределы рамки не видна никому,
-    /// функция возвращается сразу за ней.
-    ///
-    /// ⚠️ Дельта приходит УЖЕ нормализованной (`camera_speed * пиксели / сторона экрана`) — ни
-    /// `dt`, ни множителя `1/30`, ни сглаживания в оригинале нет ([ДИЗ] `0x4032DA`).
+    /// ≙ `sub_4B8410` (`0x4B8410`), поле `+0x10C`: добавить наклон в режиме `2`.
+    /// Оригинал кладёт сумму и потом зажимает в `±`[`Self::PERSON_PITCH_LIMIT`]; наблюдаемо это `clamp`.
+    /// Дельта приходит уже нормализованной (`camera_speed * пиксели / сторона экрана`), без `dt` и
+    /// сглаживания ([ДИЗ] `0x4032DA`).
     pub fn add_person_pitch(&mut self, delta: f32) {
         self.person_pitch =
             (self.person_pitch + delta).clamp(-Self::PERSON_PITCH_LIMIT, Self::PERSON_PITCH_LIMIT);
     }
 
-    /// Блок F-c ≙ `sub_4B8460` (`0x4B8460`), поле `+0x110` — доложить поворот в режиме `2`.
-    ///
-    /// **Пределов НЕТ, круг полный.** Единственное, что делает функция сверх сложения, — `fmod`
-    /// на [`Self::PERSON_TWO_PI`], причём в ДВОЙНОЙ точности (`cvtps2pd` → `fmod` → `cvtpd2ps`).
-    ///
-    /// ⚠️ `fmod` сохраняет знак ДЕЛИМОГО, поэтому фактический диапазон поля — `(-2π, +2π)`, а не
-    /// `[0, 2π)`. Это воспроизводится (`f64::rem`, у Rust та же семантика), а не «чинится»
-    /// на `rem_euclid`: разница видна любому читателю поля.
+    /// ≙ `sub_4B8460` (`0x4B8460`), поле `+0x110`: добавить поворот в режиме `2`. Пределов нет, только
+    /// `fmod` на [`Self::PERSON_TWO_PI`] в двойной точности (`cvtps2pd` → `fmod` → `cvtpd2ps`).
+    /// `fmod` сохраняет знак делимого, поэтому диапазон `(-2π, +2π)`; воспроизведено (`f64::rem`), не `rem_euclid`.
     pub fn add_person_yaw(&mut self, delta: f32) {
         self.person_yaw = ((f64::from(self.person_yaw + delta)) % Self::PERSON_TWO_PI) as f32;
     }
 
-    /// Наклон, накрученный мышью в режиме `2` — поле `+0x10C`.
     #[must_use]
     pub const fn person_pitch(&self) -> f32 {
         self.person_pitch
     }
 
-    /// Поворот, накрученный мышью в режиме `2` — поле `+0x110`.
     #[must_use]
     pub const fn person_yaw(&self) -> f32 {
         self.person_yaw
     }
 
-    /// ≙ `sub_4942B0(cam)`: leave mode `2` and fly the free camera back over
-    /// [`Self::PERSON_CAMERA_EXIT_SECONDS`] + [`Self::FLIGHT_START_KEY_SECONDS`].
-    ///
-    /// `destination` is where the free camera should end up. Detaching FIRST is deliberate: the
-    /// flight has to be allowed to write the pose again, and [`Self::advance_flight`] refuses to
-    /// while the camera is still riding a bone.
+    /// ≙ `sub_4942B0(cam)`: выйти из режима `2` и вернуть свободную камеру за
+    /// [`Self::PERSON_CAMERA_EXIT_SECONDS`] + [`Self::FLIGHT_START_KEY_SECONDS`] в `destination`.
+    /// Режим снимается ПЕРВЫМ: [`Self::advance_flight`] не пишет позу, пока камера на кости.
     pub fn detach_from_person(&mut self, destination: CameraPose) {
         self.attached_body = None;
         self.fly_to(destination, Self::PERSON_CAMERA_EXIT_SECONDS);
     }
 
-    /// Which body the camera is riding, if any — the port's spelling of the original's
-    /// `*(*(cam+76) - 4) == 2` test.
     #[must_use]
     pub fn attached_body(&self) -> Option<usize> {
         self.attached_body
     }
 
-    /// ≙ `sub_4B84E0` (slot 1 of `PersonBoneCameraStrategy`): put the eye ON the bone and look
-    /// along it, once per frame.
+    /// ≙ `sub_4B84E0` (кадровый слот `PersonBoneCameraStrategy`): глаз на кость, взгляд вдоль неё.
+    /// `bone_world` = `objectWorld ∘ boneMatrix` ([`crate::level::skin_pass::SkinPass::character_bone_world`]).
     ///
-    /// `bone_world` is `objectWorld ∘ boneMatrix`
-    /// ([`crate::level::skin_pass::SkinPass::character_bone_world`]).
+    /// ОТСТУПЛЕНИЕ: ось — чтение порта, положение — оригинала. Оригинал строит 3x3 из базиса кости,
+    /// переводит в углы (`sub_4B09C0`) и отдаёт `sub_441260`; какая строка — «вперёд», не выяснено.
+    /// Порт берёт локальный `+Y` кости (мировая «вперёд» движка), наклон читает с того же вектора.
     ///
-    /// ⚠️ **The AXIS is this port's reading, the PLACEMENT is the original's.** The original builds
-    /// a 3x3 out of the bone basis, converts it to Euler angles (`sub_4B09C0`) and negates the
-    /// first before handing `(position, angles)` to `sub_441260`; which of its three rows ends up
-    /// as "forward" was not resolved. This port takes the bone's local `+Y`, which is the engine's
-    /// own world-forward convention (`yaw = 0` faces `+Y`, [`CameraPose`]), and reads the tilt off
-    /// the same vector.
-    ///
-    /// **Measured, and the measurement is why `+Y` and not a guess.** `examples/hud` with
-    /// `KDR_HUD_EYES=1` on `h_sandbox`, the player's own `Bip01 Head`:
+    /// Замер (`examples/hud`, `KDR_HUD_EYES=1`, `h_sandbox`, `Bip01 Head` игрока):
     ///
     /// ```text
     /// eye=(20.997, 12.097, 1.651)  yaw=86.5deg  pitch=-17.9deg  body_facing=90deg  body_z=0.15
     /// ```
     ///
-    /// The eye lands **1.50 above the body's own feet** — a head, not a hip or a shoulder — and the
-    /// yaw is within 3.5° of the body's stored facing, the rest being the head's own turn in the
-    /// idle clip it is playing. A wrong axis would miss the facing by 90° or 180°, not by 3.5°.
-    /// Recorded in `oracle/KNOWN_DIVERGENCES.md` as a reading rather than a recovered fact all the
-    /// same: agreeing with the facing does not prove the original picks the same row.
-    ///
-    /// A non-finite or degenerate matrix is ignored rather than propagated to the renderer, exactly
-    /// as [`Self::focus_on`] ignores one.
+    /// Глаз на 1.50 над ногами, курс в пределах 3.5° от курса тела — неверная ось промахнулась бы на
+    /// 90°/180°. Это чтение, а не доказанный факт. Вырожденная матрица игнорируется (как в [`Self::focus_on`]).
     pub fn set_person_pose(&mut self, bone_world: Mat4) {
         if self.attached_body.is_none() {
             return;
         }
         let position = bone_world.w_axis.truncate();
-        // ⚠️ **Ось взгляда — `+Y` кости, и это ЗАМЕР, а не чтение оригинала.**
-        //
-        // `[ДИЗ]` `sub_4B84E0` (кадровый слот `PersonBoneCameraStrategy`) кладёт в поле направления
-        // `M·(0,0,−1)` (`0x4B874B` кладёт `(0,0,1)`, `0x4B8760` зовёт отрицание `0x418C40`,
-        // `0x4B876A` поворачивает вектор, `0x4B8771` пишет результат в `+16`). ⛔ Но `M` там — НЕ
-        // матрица кости: она собирается из мировой матрицы сущности (`+404`), ПОЛОЖЕНИЯ кости и
-        // накрученных мышью углов (`sub_4B7BE0`, `sub_41A0B0`, `sub_4221B0`, `sub_41D5D0`), и
-        // переносить её оси на здешнюю `objectWorld ∘ bone` нельзя. Проверено замером на
-        // `h_house`: у кости `Bip01 Head` вперёд по телу смотрит именно `+Y`
-        // (`(0.950, 0.058, −0.307)` при курсе тела `+X`), а `−Z` уходит вбок.
-        //
-        // Разбор самой композиции `sub_4B84E0` — задача разведки, строка в `PLAN.md`.
+        // Ось взгляда — `+Y` кости, это ЗАМЕР, а не чтение оригинала (`sub_4B84E0`). `[ДИЗ]` `sub_4B84E0` кладёт в поле
+        // направления `M·(0,0,−1)` (`0x4B874B` кладёт `(0,0,1)`, `0x4B8760` зовёт отрицание `0x418C40`,
+        // `0x4B876A` поворачивает вектор, `0x4B8771` пишет в `+16`), но `M` там не матрица кости: она
+        // собирается из мировой матрицы сущности (`+404`), положения кости и углов мыши (`sub_4B7BE0`,
+        // `sub_41A0B0`, `sub_4221B0`, `sub_41D5D0`) — оси на `objectWorld ∘ bone` не переносятся. На
+        // `h_house` у `Bip01 Head` вперёд смотрит `+Y` (`(0.950, 0.058, −0.307)` при курсе тела `+X`).
         let forward = bone_world.y_axis.truncate();
         if !position.is_finite() || !forward.is_finite() || forward.length_squared() <= 0.0 {
             return;
         }
         let forward = forward.normalize();
-        // Блок F-c: поверх позы кости ложатся наклон и поворот, накрученные мышью
-        // ([`Self::add_person_pitch`]/[`Self::add_person_yaw`]).
-        //
-        // ⚠️ **[ВЫВ], НЕ прочитано дизассемблером.** `sub_4B84E0` собирает ориентацию
-        // кватернионами: `q_yaw` вокруг **−Z**, `q_pitch` вокруг **+X**. В эйлеровых углах этого
-        // порта (`yaw = atan2(x, y)`, то есть поворот вокруг −Z; `pitch = asin(z)`, то есть
-        // подъём) это ровно СЛОЖЕНИЕ с обоими углами, и мышь вправо уводит камеру вправо.
-        //
-        // ⚠️ **Порт зажимает СУММУ, у оригинала такого зажима нет.** Он держит ориентацию
-        // кватернионом, которому `pitch` за 90° ничем не мешает; здесь поза — пара эйлеровых
-        // углов, и `pitch` за `±90°` вывернул бы `yaw` наизнанку. Зажим — цена представления, а не
-        // прочитанное правило; сама рамка стратегии (`±81°`) применена ГДЕ НАДО, в
-        // [`Self::add_person_pitch`].
+        // Поверх позы кости ложатся наклон и поворот мыши ([`Self::add_person_pitch`]/[`Self::add_person_yaw`]).
+        // [ВЫВ], не прочитано: `sub_4B84E0` собирает кватернионами `q_yaw` вокруг −Z и `q_pitch` вокруг +X;
+        // в эйлеровых углах порта это сложение с обоими углами.
+        // ОТСТУПЛЕНИЕ: порт зажимает СУММУ (у оригинала кватернион, `pitch` за 90° ему не мешает; у пары
+        // эйлеровых углов `pitch` за `±90°` вывернул бы `yaw`). Рамка стратегии `±81°` — в [`Self::add_person_pitch`].
         let max_pitch = core::f32::consts::FRAC_PI_2 - Self::PITCH_MARGIN;
         self.pose = CameraPose {
             position,
@@ -843,22 +674,15 @@ impl Camera {
         };
     }
 
-    /// [`Self::focus_on`] with no flight — for tests and offscreen captures, which have no frame
-    /// loop to advance one. Named so a report cannot quietly claim it exercised the game's path
-    /// (`HANDOFF.md`'s own lesson from the first M8 camera pass: a helper that prepares state must be
-    /// named in the report).
+    /// [`Self::focus_on`] без перелёта — для тестов и оффскрин-захватов, где нет цикла кадров.
     pub fn focus_on_now(&mut self, target: Vec3, view_direction: Vec3) {
         self.focus_on(target, view_direction, 0.0);
     }
 
-    /// Starts a flight to `destination` lasting `seconds`, replacing any flight already running —
-    /// the original's `sub_523EA0` clears the cameraman's queue before every `MoveTo`, so a second
-    /// focus does not queue behind the first.
-    ///
-    /// `seconds <= 0` or non-finite lands immediately.
+    /// Запускает перелёт в `destination` за `seconds`, заменяя текущий (`sub_523EA0` чистит очередь
+    /// `Cameraman` перед каждым `MoveTo`). `seconds <= 0` или нефинитное — мгновенно.
     pub fn fly_to(&mut self, destination: CameraPose, seconds: f32) {
-        // M8 (A): while the camera rides a bone, the bone owns the pose. `detach_from_person`
-        // clears the mode BEFORE it calls this, so leaving the mode still flies.
+        // Пока камера на кости, позой владеет кость; `detach_from_person` снимает режим ДО вызова.
         if self.attached_body.is_some() {
             return;
         }
@@ -876,24 +700,19 @@ impl Camera {
         self.flight = Some(CameraFlight {
             from: self.pose,
             destination,
-            // The original's own track spans `[-0.1, seconds]` and its clock starts at the former,
-            // so the trip is longer than its nominal duration -- see `FLIGHT_START_KEY_SECONDS`.
+            // Трек оригинала `[-0.1, seconds]` с часами от нижнего конца: путь длиннее номинала (`FLIGHT_START_KEY_SECONDS`).
             duration_seconds: seconds + Self::FLIGHT_START_KEY_SECONDS,
             elapsed_seconds: 0.0,
         });
     }
 
-    /// Advances a flight started by [`Self::fly_to`] by `dt_seconds`, writing the interpolated pose.
-    /// `true` while a flight is still in the air, so a caller can keep whatever it invalidates on a
-    /// pose change ([`crate::level::scene::GameScene::cursor_pick_dirty`]) invalidated.
+    /// Продвигает перелёт [`Self::fly_to`] на `dt_seconds`, пишет интерполированную позу; `true`, пока
+    /// перелёт идёт ([`crate::level::scene::GameScene::cursor_pick_dirty`]).
     ///
-    /// ⚠️ **The CURVE is this port's, the DURATION is the original's.** `sub_4C65B0` puts the
-    /// camera's current pose into a keyframe track at `t = -0.1`
-    /// (`0xBDCCCCCD`) and appends a holding key at `last + 1.0`, which is how a SPLINE's end
-    /// segments get padded — so the original is very likely easing, not interpolating linearly. Its
-    /// evaluator is not read (`recon` note on `0x4C65B0`, status `partial`), and inventing an easing
-    /// curve would be inventing behaviour, so this interpolates linearly over the proven durations
-    /// ([`Self::LOOK_AT_SECONDS`] and friends). Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    /// ОТСТУПЛЕНИЕ: кривая порта, длительность оригинала. `sub_4C65B0` кладёт текущую позу в трек на
+    /// `t = -0.1` (`0xBDCCCCCD`) и добавляет удерживающий ключ на `last + 1.0` (так паддятся концы
+    /// сплайна), то есть оригинал, вероятно, сглаживает; его вычислитель не прочитан (`0x4C65B0`, partial),
+    /// поэтому линейно по доказанным длительностям ([`Self::LOOK_AT_SECONDS`]).
     pub fn advance_flight(&mut self, dt_seconds: f32) -> bool {
         let Some(flight) = self.flight.as_mut() else {
             return false;
@@ -1011,14 +830,10 @@ impl Camera {
         }
     }
 
-    /// `kdgame.exe:sub_4C6180` — ORBIT yaw: turns about the world `Z` through [`Self::pivot`], so
-    /// the point the camera is looking at stays put and the eye swings around it.
-    ///
-    /// The original rotates the whole basis by a quaternion about `+Z` and then rebuilds the eye as
-    /// `pivot + forward_new * dot(eye − pivot, forward_old)` — that dot product is the negated orbit
-    /// distance, so the whole thing is "keep the distance, turn, re-place". This port turns
-    /// [`CameraPose::yaw_radians`] and re-places the eye, which is the same operation on the same
-    /// two numbers.
+    /// ≙ `sub_4C6180`: орбитальный поворот вокруг мировой `Z` через [`Self::pivot`] — точка взгляда
+    /// стоит, глаз обходит её. Оригинал вращает базис кватернионом и пересобирает глаз как
+    /// `pivot + forward_new * dot(eye − pivot, forward_old)` (то есть «сохранить расстояние, повернуть»);
+    /// порт крутит [`CameraPose::yaw_radians`] и переставляет глаз.
     pub fn orbit_yaw(&mut self, delta_radians: f32) {
         if !delta_radians.is_finite() || delta_radians == 0.0 {
             return;
@@ -1030,8 +845,8 @@ impl Camera {
         self.replace_eye_around(pivot);
     }
 
-    /// `kdgame.exe:sub_4C5E40` — ORBIT pitch: tilts about the camera's own right axis through
-    /// [`Self::pivot`], clamped to the corridor the original enforces INSIDE this very function.
+    /// ≙ `sub_4C5E40`: орбитальный наклон вокруг правой оси камеры через [`Self::pivot`], с коридором,
+    /// который оригинал зажимает внутри этой же функции.
     ///
     /// ```text
     /// a3 = -a3                                      ; the input's sign is flipped up front
@@ -1039,9 +854,8 @@ impl Camera {
     /// if (tilt − a3) < 0.6108652:  a3 = tilt − 0.6108652   ; [0x6F3B34] = 35°
     /// ```
     ///
-    /// The clamp is applied to the RESULT, not to the delta, so pushing against either end simply
-    /// stops rather than accumulating a debt that unwinds when the key is released. A positive
-    /// `delta_radians` tilts the view DOWN, toward the 89.9° end — the original's own sign.
+    /// Зажим применяется к РЕЗУЛЬТАТУ, а не к дельте: упор просто останавливает, долг не копится.
+    /// Положительная `delta_radians` наклоняет вид ВНИЗ (знак оригинала).
     pub fn orbit_pitch(&mut self, delta_radians: f32) {
         if !delta_radians.is_finite() || delta_radians == 0.0 {
             return;
@@ -1053,10 +867,8 @@ impl Camera {
         self.replace_eye_around(pivot);
     }
 
-    /// `kdgame.exe:sub_4C62D0` — yaw ON THE SPOT (about the world `Z` through the EYE), the
-    /// `Shift`-modified variant. The original reaches it through `sub_494A50`'s basis code `16`
-    /// instead of `32`; the eye does not move, only the basis turns, and the pivot is recomputed
-    /// afterwards.
+    /// ≙ `sub_4C62D0`: поворот НА МЕСТЕ вокруг мировой `Z` через глаз (вариант с `Shift`; базисный код
+    /// `16` вместо `32` в `sub_494A50`). Глаз стоит, pivot пересчитывается.
     pub fn yaw_in_place(&mut self, delta_radians: f32) {
         if !delta_radians.is_finite() || delta_radians == 0.0 {
             return;
@@ -1066,11 +878,8 @@ impl Camera {
             (self.pose.yaw_radians + delta_radians).rem_euclid(core::f32::consts::TAU);
     }
 
-    /// `kdgame.exe:sub_4C6000` — pitch ON THE SPOT, the other half of the `Shift` modifier.
-    ///
-    /// ⚠️ Unlike [`Self::orbit_pitch`], the original does NOT clamp here (`sub_4C6000` has no
-    /// comparison against `dword_6F3B34`/`38` at all), so neither does this. The corridor belongs to
-    /// the orbit, not to the camera.
+    /// ≙ `sub_4C6000`: наклон НА МЕСТЕ (вторая половина `Shift`). В отличие от [`Self::orbit_pitch`] не
+    /// зажимается: в `sub_4C6000` нет сравнения с `dword_6F3B34`/`38`, коридор принадлежит орбите.
     pub fn pitch_in_place(&mut self, delta_radians: f32) {
         if !delta_radians.is_finite() || delta_radians == 0.0 {
             return;
@@ -1081,9 +890,8 @@ impl Camera {
             (self.pose.pitch_radians - delta_radians).clamp(-max_pitch, max_pitch);
     }
 
-    /// Puts the eye back [`Self::orbit_distance`] behind `pivot` along the CURRENT heading — the
-    /// shared tail of [`Self::orbit_yaw`] and [`Self::orbit_pitch`], and the original's own
-    /// `eye = pivot + forward * dot(eye − pivot, forward)`.
+    /// Возвращает глаз на [`Self::orbit_distance`] позади `pivot` по текущему курсу — общий хвост
+    /// [`Self::orbit_yaw`] и [`Self::orbit_pitch`] (`eye = pivot + forward * dot(eye − pivot, forward)`).
     fn replace_eye_around(&mut self, pivot: Vec3) {
         let position = pivot - self.forward() * self.orbit_distance;
         if position.is_finite() {
@@ -1091,23 +899,15 @@ impl Camera {
         }
     }
 
-    /// Re-aims the orbit at a pivot `distance` units ahead along the view — the original's
-    /// `sub_4C56C0`, which recomputes `cam+260`/`cam+272` by intersecting the view ray with the
-    /// level rather than trusting whatever the last zoom left behind.
+    /// Направляет орбиту на pivot в `distance` впереди по взгляду — `sub_4C56C0` пересчитывает
+    /// `cam+260`/`cam+272` пересечением луча с уровнем. Без этого после [`Self::from_bounds`] pivot
+    /// висит в воздухе, и зум ползёт к точке, которой ничего не соответствует.
     ///
-    /// This is live-run defect A5 «зумом одним к бойцу не подойти»: with the distance left wherever
-    /// [`Self::from_bounds`] saturated it, [`Self::pivot`] hangs in mid-air and zooming crawls toward
-    /// a point that is not on anything. Feeding the measured distance to the ground back in makes
-    /// the pivot land on what is in the middle of the screen, which is what the wheel then walks
-    /// toward.
+    /// Глаз НЕ двигается, меняется только центр орбиты. Зажимается в `[MIN_ORBIT_DISTANCE,
+    /// MAX_ORBIT_DISTANCE]`, нефинитное игнорируется.
     ///
-    /// The eye does NOT move: only which point the orbit considers its centre changes. Clamped to
-    /// `[`[`Self::MIN_ORBIT_DISTANCE`]`, `[`Self::MAX_ORBIT_DISTANCE`]`]`, non-finite ignored.
-    ///
-    /// ⚠️ `sub_4C56C0` (974 bytes) is read only as far as its header; the intersection it performs
-    /// is inferred from the fields it writes. The caller supplies the measurement
-    /// (`crate::level::scene::GameScene` traces it), so what is unproven here is the ray/ground
-    /// question, not the arithmetic.
+    /// Гипотеза: `sub_4C56C0` (974 байта) прочитана до заголовка; пересечение выведено из записываемых полей.
+    /// Замер даёт вызывающий (`crate::level::scene::GameScene`).
     pub fn aim_orbit_at(&mut self, distance: f32) {
         if !distance.is_finite() {
             return;
@@ -1115,26 +915,18 @@ impl Camera {
         self.orbit_distance = distance.clamp(Self::MIN_ORBIT_DISTANCE, Self::MAX_ORBIT_DISTANCE);
     }
 
-    /// How far ahead of the eye the point the original keeps inside the level actually sits —
-    /// `sub_4C5C40` clamps `eye + forward * 15.0`, NOT the eye. The difference is the whole point:
-    /// clamping the eye would let the VIEW leave the map while the camera itself stayed legal, which
-    /// is live-run defect A4 («на зуме хакера не видно из-за чёрной пустоты кадра»).
+    /// Насколько впереди глаза лежит точка, которую оригинал держит внутри уровня: `sub_4C5C40` зажимает
+    /// `eye + forward * 15.0`, НЕ глаз — иначе вид мог бы выйти за карту при легальной камере.
     pub const LEVEL_CLAMP_PROBE_DISTANCE: f32 = 15.0;
 
-    /// `kdgame.exe:sub_4C5C40` — keeps the point [`Self::LEVEL_CLAMP_PROBE_DISTANCE`] ahead of the
-    /// eye inside the level's horizontal extent, shifting the eye by however much that point had to
-    /// move. `true` when the camera was actually pushed.
+    /// ≙ `sub_4C5C40`: держит точку [`Self::LEVEL_CLAMP_PROBE_DISTANCE`] впереди глаза внутри горизонтальных
+    /// границ уровня, сдвигая глаз на то же смещение; `true`, если камеру сдвинули.
     ///
-    /// Only `x`/`y` are bounded: the original's box comes from the level object's grid dimensions
-    /// (`dword_70FC4C`, fields `+4`/`+8` read as INTEGER sizes), which have no vertical extent at
-    /// all. The caller passes the grid's own world extent, so what counts as "the level" is one
-    /// question answered in one place (`crate::level::scene::GameScene::clamp_camera_to_level`).
+    /// Границы только по `x`/`y`: коробка оригинала из размеров сетки (`dword_70FC4C`, `+4`/`+8` как
+    /// ЦЕЛЫЕ) вертикали не имеет. Границы даёт вызывающий (`crate::level::scene::GameScene::clamp_camera_to_level`).
     ///
-    /// ⚠️ Two things about the original's box are NOT reproduced, both recorded in
-    /// `oracle/KNOWN_DIVERGENCES.md`: it multiplies the Y size by a `sin(...)` whose argument
-    /// Hex-Rays lost (the hex grid's own 0.866 shear is the obvious candidate and is NOT proven),
-    /// and it pushes the camera back through `sub_4C5A90` rather than assigning a clamped position.
-    /// The port clamps directly, which cannot overshoot.
+    /// ОТСТУПЛЕНИЕ: оригинал умножает размер Y на `sin(...)` с потерянным Hex-Rays аргументом (кандидат —
+    /// сдвиг гекс-сетки 0.866, не доказан) и возвращает камеру через `sub_4C5A90`; порт зажимает напрямую.
     pub fn clamp_to_level(&mut self, min_x: f32, min_y: f32, max_x: f32, max_y: f32) -> bool {
         if !(min_x.is_finite() && min_y.is_finite() && max_x.is_finite() && max_y.is_finite())
             || min_x > max_x
@@ -1156,43 +948,34 @@ impl Camera {
             return false;
         }
         self.pose.position = position;
-        // A flight whose destination is outside the level would fight this clamp every frame and
-        // win on the last one, so the clamp ends the flight instead of tugging against it.
+        // Перелёт к цели вне уровня каждый кадр боролся бы с зажимом, поэтому зажим его завершает.
         self.flight = None;
         true
     }
 
-    /// `game.camera_speed` (`flt_6F1008`): what every coefficient in
-    /// [`crate::logic::camera_input`] is multiplied by.
-    ///
-    /// Distinct from [`Self::speed`], which is this port's own `-freelook` fly rate in units per
-    /// second and has no original behind it.
+    /// `game.camera_speed` (`flt_6F1008`): множитель всех коэффициентов [`crate::logic::camera_input`].
+    /// Не [`Self::speed`] — тот скорость `-freelook` порта, без оригинала за спиной.
     #[must_use]
     pub const fn camera_speed(&self) -> f32 {
         self.camera_speed
     }
 
-    /// Sets [`Self::camera_speed`], clamping finite values to
-    /// `[`[`Self::MIN_CAMERA_SPEED`]`, `[`Self::MAX_CAMERA_SPEED`]`]`.
+    /// Ставит [`Self::camera_speed`], конечные значения зажимает в `[MIN_CAMERA_SPEED, MAX_CAMERA_SPEED]`.
     pub fn set_camera_speed(&mut self, speed: f32) {
         if speed.is_finite() {
             self.camera_speed = speed.clamp(Self::MIN_CAMERA_SPEED, Self::MAX_CAMERA_SPEED);
         }
     }
 
-    /// Scales [`Self::camera_speed`] in powers of two per wheel unit — this port's `Shift`+wheel,
-    /// standing in for the original's own settings slider.
+    /// Масштабирует [`Self::camera_speed`] степенями двойки на единицу колеса (`Shift`+колесо порта вместо ползунка настроек).
     pub fn adjust_camera_speed_from_wheel(&mut self, wheel_units: f32) {
         if wheel_units.is_finite() {
             self.set_camera_speed(self.camera_speed * 2.0_f32.powf(wheel_units));
         }
     }
 
-    /// Changes speed in powers of two per wheel unit, with finite explicit bounds.
-    ///
-    /// ⚠️ This is a PORT-ONLY control and is no longer on the wheel: the original's wheel is the
-    /// zoom ([`Self::zoom_from_wheel`], `sub_402CF0`), and `game.camera_speed` is a settings slider
-    /// there, not a mouse gesture. `GameScene` keeps it on `Shift`+wheel.
+    /// Меняет скорость степенями двойки на единицу колеса. Только порт: колесо оригинала — зум
+    /// ([`Self::zoom_from_wheel`], `sub_402CF0`), `game.camera_speed` — ползунок настроек.
     pub fn adjust_speed_from_wheel(&mut self, wheel_units: f32) {
         if !wheel_units.is_finite() {
             return;
@@ -1201,15 +984,9 @@ impl Camera {
             (self.speed * 2.0_f32.powf(wheel_units)).clamp(Self::MIN_SPEED, Self::MAX_SPEED);
     }
 
-    /// **L7**: ставит ТЕКУЩУЮ позу, не трогая ту, к которой возвращает [`Self::reset`].
-    ///
-    /// Нужно ровно для одного: посадить камеру в [`Self::ENGINE_START_POSE`] на загрузке уровня,
-    /// оставив «сброс камеры» (`F`, приём порта) там же, где он был, — на обзорной рамке по
-    /// габаритам. `Self::from_pose` для этого не годится: он пишет ОБЕ позы, и `F` уводил бы камеру
-    /// в начало координат карты.
-    ///
-    /// Наклон зажимается тем же коридором, что и всюду ([`Self::look`]); незавершённый перелёт
-    /// отменяется — иначе он дотянул бы камеру до старой цели поверх новой позы.
+    /// Ставит ТЕКУЩУЮ позу, не трогая ту, к которой возвращает [`Self::reset`]: нужна, чтобы посадить
+    /// камеру в [`Self::ENGINE_START_POSE`] на загрузке, оставив «сброс камеры» (`F`) на обзорной рамке
+    /// (`Self::from_pose` пишет обе позы). Наклон зажимается как в [`Self::look`], перелёт отменяется.
     pub fn place_at(&mut self, pose: CameraPose) {
         if !pose.position.is_finite()
             || !pose.yaw_radians.is_finite()
@@ -1226,35 +1003,28 @@ impl Camera {
         };
     }
 
-    /// Restores precisely the bounds-framed startup position and orientation, along with the orbit
-    /// distance that framing implied; speed is preserved.
+    /// Возвращает стартовую позу и орбитальное расстояние обзорной рамки; скорость сохраняется.
     pub fn reset(&mut self) {
         self.flight = None;
         self.pose = self.initial_pose;
         self.orbit_distance = self.initial_orbit_distance;
     }
 
-    /// Right-handed, zero-to-one-depth perspective projection for wgpu.
+    /// Перспективная проекция для wgpu (правосторонняя, глубина 0..1).
     ///
-    /// The original does NOT compute this from the frame it renders into. `sub_4B0FD0` stores a
-    /// fixed aspect factor and `sub_4B1690` multiplies the horizontal scale by it:
+    /// Оригинал считает аспект не от кадра: `sub_4B0FD0` хранит фиксированный множитель, `sub_4B1690`
+    /// умножает на него горизонтальный масштаб:
     ///
     /// ```text
     /// 0x4B107D  c7463c0000403f   mov dword ptr [esi + 0x3c], 0x3f400000  ; = 0.75 = 1/(4:3)
     /// 0x4B171C  mulss xmm1, [edi + 0x3c]                                 ; m00 = cot(fov/2) * 0.75
     /// ```
     ///
-    /// On a 4:3 mode — the only kind the 2002 engine enumerated — `0.75` IS the correct value, so
-    /// the constant carries no information beyond "this game is 4:3". Reproducing it literally on a
-    /// modern frame would stretch the picture horizontally, which is why this port derives the
-    /// factor from the frame instead and keeps [`Self::VERTICAL_FOV_RADIANS`] fixed: a wider frame
-    /// shows MORE at the sides and nothing is squashed. Deliberate, and the only way widescreen can
-    /// work at all — `oracle/KNOWN_DIVERGENCES.md` carries the reasoning.
-    ///
-    /// The one thing that divergence must not do is show LESS than the original. Below
-    /// [`Self::ORIGINAL_ASPECT_RATIO`] a frame-derived vertical-FOV-preserving projection starts
-    /// cropping the sides, so under that ratio the HORIZONTAL field is held at the original's own
-    /// value and the vertical one grows instead.
+    /// ОТСТУПЛЕНИЕ: `0.75` верно только для 4:3 (других режимов движок 2002 года не знал); буквально на
+    /// современном кадре картинка растянулась бы, поэтому порт берёт множитель из кадра при фиксированном
+    /// [`Self::VERTICAL_FOV_RADIANS`]: широкий кадр показывает БОЛЬШЕ по бокам. Но показывать МЕНЬШЕ, чем
+    /// оригинал, нельзя: уже [`Self::ORIGINAL_ASPECT_RATIO`] горизонтальное поле держится на значении
+    /// оригинала, а вертикальное растёт.
     #[must_use]
     pub fn projection_matrix(&self, aspect_ratio: f32) -> Mat4 {
         let aspect_ratio = if aspect_ratio.is_finite() && aspect_ratio > 0.0 {
@@ -1270,14 +1040,10 @@ impl Camera {
         )
     }
 
-    /// The vertical field this port uses on a frame of `aspect_ratio` — [`Self::projection_matrix`]'s
-    /// own rule, exposed because [`Self::cursor_ray`] has to unproject through the SAME field or a
-    /// click lands somewhere the pixel it was on does not.
-    ///
-    /// At or above [`Self::ORIGINAL_ASPECT_RATIO`] this is exactly the original's
-    /// [`Self::VERTICAL_FOV_RADIANS`]. Below it, the vertical field opens up by however much the
-    /// frame narrowed, which holds the horizontal field at the original's `2*atan(tan(30°)*4/3)`
-    /// = 75.2°.
+    /// Вертикальное поле порта для кадра с `aspect_ratio` — правило [`Self::projection_matrix`]; нужно
+    /// [`Self::cursor_ray`], иначе клик падёт не туда, где пиксель. От [`Self::ORIGINAL_ASPECT_RATIO`] и
+    /// шире — [`Self::VERTICAL_FOV_RADIANS`]; уже — вертикальное поле растёт, горизонталь держится на
+    /// `2*atan(tan(30°)*4/3)` = 75.2°.
     #[must_use]
     pub fn vertical_fov_for_aspect(aspect_ratio: f32) -> f32 {
         if !aspect_ratio.is_finite() || aspect_ratio >= Self::ORIGINAL_ASPECT_RATIO {
@@ -1298,17 +1064,9 @@ impl Camera {
         self.projection_matrix(aspect_ratio) * self.view_matrix()
     }
 
-    /// The world-space ray direction (normalized) the cursor at physical pixel `(screen_x,
-    /// screen_y)` looks along, on a `width`x`height` frame — M5.4's `sub_494840` unproject,
-    /// wired to this camera's own basis/projection rather than left as the free
-    /// [`unproject_direction`] function's raw inputs. `(0, 0)` is the top-left pixel, matching
-    /// every other physical-pixel coordinate this renderer already uses
-    /// ([`crate::level::gpu::PreparedLevel`]'s own screen convention).
-    ///
-    /// Degenerate `width`/`height` (zero or non-finite) fall back to [`Self::forward`] rather
-    /// than propagating a NaN ray into a picker that has no graceful way to reject one — this
-    /// mirrors [`Self::projection_matrix`]'s own "finite, conservative" contract for a malformed
-    /// aspect ratio.
+    /// Нормализованное направление луча под курсором в физических пикселях `(screen_x, screen_y)` на
+    /// кадре `width`x`height` — `sub_494840` на базисе и проекции этой камеры; `(0, 0)` — верхний левый.
+    /// Вырожденные `width`/`height` дают [`Self::forward`], а не NaN.
     #[must_use]
     pub fn cursor_ray(&self, screen_x: f32, screen_y: f32, width: f32, height: f32) -> Vec3 {
         if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
@@ -1318,9 +1076,8 @@ impl Camera {
             self.forward(),
             self.right(),
             self.up(),
-            // The SAME field `Self::projection_matrix` used for this frame, not the bare constant:
-            // on a frame narrower than 4:3 those two differ, and a cursor unprojected through the
-            // wrong one picks a hex the pixel under it is not on.
+            // То же поле, что у [`Self::projection_matrix`] для этого кадра: уже 4:3 оно отличается от константы,
+            // и клик через неверное попал бы не в тот гекс.
             Self::vertical_fov_for_aspect(width / height),
             width / height,
             screen_x,
@@ -1331,21 +1088,14 @@ impl Camera {
     }
 }
 
-/// A vector flattened onto the ground and renormalized — the original's own first step in
-/// `sub_4C5A90`, which forces the `Z` of both the right and forward vectors to zero before using
-/// them (`v5 = (1.0 / len) * 0.0`, three times over). A vector pointing straight up flattens to
-/// nothing and pans nowhere, which is what the original's `if (v6 != 0.0)` guard also does.
+/// Вектор, сплющенный на землю и нормализованный: первый шаг `sub_4C5A90` (обнуляет `Z` у right и
+/// forward). Вертикальный вектор вырождается в ноль и никуда не панорамирует (как `if (v6 != 0.0)`).
 fn flatten_to_ground(vector: Vec3) -> Vec3 {
     Vec3::new(vector.x, vector.y, 0.0).normalize_or_zero()
 }
 
-/// The pure per-pixel unproject math behind [`Camera::cursor_ray`] — kept as a free function,
-/// independent of [`Camera`], so a test can vary `fov_y_radians` directly (the M5.4 task brief's
-/// own requirement: "проверь на нескольких... FOV") without a `Camera` construction path that
-/// happens to hardcode [`Camera::VERTICAL_FOV_RADIANS`].
-///
-/// Reproduces `sub_494840` literally (M5.4 task brief, recon on `kdgame.exe:sub_570DA0`'s
-/// per-frame cursor trace):
+/// Чистая математика unproject за [`Camera::cursor_ray`], отдельной функцией, чтобы тест менял
+/// `fov_y_radians` независимо от `Camera`. Повторяет `sub_494840` (покадровая трассировка курсора `sub_570DA0`) буквально:
 ///
 /// ```text
 /// u = sx/width;  v = sy/height
@@ -1355,18 +1105,9 @@ fn flatten_to_ground(vector: Vec3) -> Vec3 {
 /// dir  = normalize(dir)
 /// ```
 ///
-/// `proj_m00`/`proj_m11` are derived here from `fov_y_radians`/`aspect_ratio` directly
-/// (`1/tan(fov/2)` and that divided by `aspect`) rather than by calling
-/// [`Camera::projection_matrix`] and reading `.x_axis.x`/`.y_axis.y` back off it — glam's
-/// `Mat4::perspective_rh` computes the SAME two numbers, but going through a 4x4 matrix just to
-/// read two diagonal scalars back out would make a test that wants to vary `fov_y_radians` alone
-/// (holding `aspect_ratio` fixed) depend on glam's matrix layout for no benefit; the diagonal
-/// terms are the whole content that matters to this formula, so this computes them directly.
-/// This module's own tests cross-check the two derivations agree.
-///
-/// The `y` axis is intentionally flipped by the leading `-` on `ndcY`: physical pixel `y` grows
-/// DOWNWARD (screen convention), but `up` should point toward the TOP of the screen, so the top
-/// row (`v = 0`) must map to a POSITIVE `ndcY`.
+/// `proj_m00`/`proj_m11` считаются прямо из `fov_y_radians`/`aspect_ratio` (`1/tan(fov/2)` и то же,
+/// делённое на аспект), а не читаются из матрицы; тесты сверяют оба вывода. Знак `-` у `ndcY`:
+/// пиксельный `y` растёт вниз, а верхняя строка (`v = 0`) должна дать положительный `ndcY`.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn unproject_direction(
@@ -1391,9 +1132,8 @@ pub fn unproject_direction(
     direction.normalize_or_zero()
 }
 
-/// Numerically transposes the engine's row-vector affine `Matrix3` for glam's column vectors.
-/// This is intentionally not a byte reinterpretation: engine translation `m[12..14]` becomes
-/// glam's final column, without an axis mirror.
+/// Транспонирует построчную аффинную `Matrix3` движка в столбцовый вид `glam`: не побайтовое
+/// переинтерпретирование; перенос `m[12..14]` становится последним столбцом, без зеркала осей.
 #[must_use]
 pub fn engine_matrix3_to_glam(engine: Matrix3) -> Mat4 {
     let m = engine.0;
