@@ -29,7 +29,9 @@ impl GameScene {
             .is_none_or(|mp| mp < price)
     }
 
-    /// ≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой. Цепочка оригинала — `sub_569A30` (синглтон `HumanShipmentManager`) → `sub_56C030` (запись пары «пассажир, транспорт») → `sub_56AE20` (машина состояний «подойти → повернуться → сделать»); здесь те же три фазы:
+    /// ≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над техникой.
+    /// Цепочка: `sub_569A30` (синглтон `HumanShipmentManager`) → `sub_56C030` (пара «пассажир,
+    /// транспорт») → `sub_56AE20` (подойти → повернуться → сделать):
     ///
     /// | фаза | у оригинала | здесь |
     /// |---|---|---|
@@ -38,7 +40,8 @@ impl GameScene {
     /// | повернуться | слот 3 `sub_5687D0` → `TurnActivity` | [`Self::finish_shipment_approach`] |
     /// | сесть | слот 2 `sub_567DF0` → `ShipmentActivity` | [`GameScene::board_carrier`] (та же дверь, что у `sub_516E60` → слот 4 `sub_581EC0`) |
     ///
-    /// ⛔ Порога «не умеешь водить» среди отказов НЕТ — ключа в `str_res.txt` не найдено; провал [`carrier::takes_the_wheel`] молча оставляет бойца пассажиром, как у оригинала.
+    /// ⛔ Порога «не умеешь водить» среди отказов НЕТ (ключа в `str_res.txt` нет): провал
+    /// [`carrier::takes_the_wheel`] молча оставляет бойца пассажиром, как у оригинала.
     pub(in crate::level::scene) fn board_at_cursor(&mut self) {
         // Выделен не сам, цель под курсором: проверка та же, что у use-ветки.
         let Some(target) = self.body_at_cursor() else {
