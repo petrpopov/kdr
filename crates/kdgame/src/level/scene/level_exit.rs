@@ -105,8 +105,8 @@ impl GameScene {
             })
     }
 
-    /// «Может ли отряд уйти с карты сейчас» — слот выхода и `LevelName` назначения. Шаги оригинала:
-    /// 1. [`transitions::shared_joint_mask`] по [`Self::party_joint_masks`] — накопитель
+    /// «Может ли отряд уйти с карты сейчас» — слот выхода и `LevelName` назначения. Шаги
+    /// оригинала: 1. [`transitions::shared_joint_mask`] по [`Self::party_joint_masks`] — накопитель
     /// `sub_566740` `and edi, [property+0xc]`: весь отряд делит один участок перехода; 2.
     /// [`transitions::slots_of_mask`] — побитовый обход `sub_526E50`; 3. [`resolve_exit`] — «ведёт
     /// ли слот куда-то в поставке» (слот `9` `dword_70FD74`, до вопроса `sub_569F30`). Скриптовые

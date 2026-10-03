@@ -1352,8 +1352,8 @@ fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
     );
 }
 
-/// Параметры обломков — формулы ctor `sub_4EE760` до инструкций: масштаб `(random(ScaleFactor)·0.8
-/// + ScaleFactor·0.2)·объём^¼` в double (`0x4EEF04..0x4EEF5B`), НЕ `1+rand`; скорость — X/Y
+/// Параметры обломков — формулы ctor `sub_4EE760` до инструкций: масштаб
+/// `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·объём^¼` в double (`0x4EEF04..0x4EEF5B`), НЕ `1+rand`; скорость — X/Y
 /// величина `U[Min..Max]` с ОТДЕЛЬНЫМ знаком (`0x4EECB8`/`0x4EED02`), Z только положительная
 /// (`0x4EED33`); старт-углы `U[0..2π]` (`0x40C90FDB`); RNG — 15 бросков на обломок (позиция 3,
 /// скорость 5, спин 3, углы 3, масштаб 1); `age >= lifetime` ([ДИЗ] `0x4EF265` `comiss`+`jb`): на

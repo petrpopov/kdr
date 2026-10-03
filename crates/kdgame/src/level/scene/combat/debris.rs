@@ -40,8 +40,8 @@ pub(in crate::level::scene) const WHAT_IS_SKIN_KEY: &str = "animations/skins/ite
 ///   ([ДИЗ] `0x4EEE45/4EEE6C/4EEE7B` = `0x40C90FDB`; чтение как π опровергнуто); тик `vel +=
 ///   Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt`;
 /// * смерть — `age >= LifeTime` СЛОЯ ([ДИЗ] `0x4EF265`; 10/7/12 с): исчезает в полёте, земли нет.
-///   Масштаб — формула ctor `sub_4EE760` (`0x4EEF04..0x4EEF5B`) в DOUBLE: `(random(ScaleFactor)·0.8
-///   + ScaleFactor·0.2)·(dx·dy·dz)^¼`, `cvtpd2ps` (`0x68B1F0` = 0.8, `0x682110` = 0.2).
+///   Масштаб — формула ctor `sub_4EE760` (`0x4EEF04..0x4EEF5B`) в DOUBLE:
+///   `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·(dx·dy·dz)^¼`, `cvtpd2ps` (`0x68B1F0` = 0.8, `0x682110` = 0.2).
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::level::scene) struct Debris {
     /// Разрешаемый логический путь скина (ключ [`Self::scattered_kinds`]).

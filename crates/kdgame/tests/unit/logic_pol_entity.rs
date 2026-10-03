@@ -620,8 +620,8 @@ fn spawnz_of_a_name_whose_row_carries_a_phase_places_nothing_and_says_nothing() 
 }
 
 /// Сцена целиком, числами §6.2: `h_house` при фазе 0 несёт **17** тел, 7 враждебных; пять
-/// `disappear` уносят эти 7, пять `spawnz` ставят **12** — остаётся **22** (1 игрок + 9 гражданских
-/// + 12 враждебных). Уход тел считается арифметикой: `disappear` живёт на стороне уровня
+/// `disappear` уносят эти 7, пять `spawnz` ставят **12** — остаётся **22** (1 игрок + 9
+/// гражданских + 12 враждебных). Уход тел считается арифметикой: `disappear` живёт на стороне уровня
 /// (`ScriptWorld::disappear`), снятие проверяет `crates/kdgame/src/level/scene.rs`
 /// `a_vanished_body_leaves_every_gate_without_ever_being_dead`; здесь — сколько тел ставит скрипт и
 /// куда: в ЖИВУЮ `Occupancy` карты, не свежую.
