@@ -67,8 +67,8 @@ opt-level = 3
 # Остальные крейты воркспейса, через которые идёт загрузка уровня: декодирование TGA/DDS
 # (skin_ui), звук (muffle), разбор сцены (vis, vis_mesh, storage, mll_core). Без оптимизации
 # профиль загрузки h_house показал именно их (декодер TGA, копирование сэмплов): 6 с на
-# одну загрузку. kdgame остаётся в debug; overflow-checks и debug_assertions включены
-# по-прежнему (их задаёт профиль, а не opt-level).
+# одну загрузку. overflow-checks и debug_assertions включены по-прежнему (их задаёт
+# профиль, а не opt-level).
 [profile.dev.package.skin_ui]
 opt-level = 3
 [profile.dev.package.muffle]
@@ -82,6 +82,8 @@ opt-level = 3
 [profile.dev.package.mll_core]
 opt-level = 3
 
+# Сам kdgame — лёгкая оптимизация: загрузка h_house 2,8 с -> 0,9 с. Проверки те же.
+# Для пошаговой отладки в lldb убрать эту секцию.
 [profile.dev.package.kdgame]
 opt-level = 1
 
