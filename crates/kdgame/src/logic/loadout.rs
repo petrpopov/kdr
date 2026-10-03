@@ -1,6 +1,6 @@
-//! a: turning a spawned body's SEVEN NAME COLUMNS into a live, slotted inventory.
+//! Превращение СЕМИ КОЛОНОК ИМЁН порождённого тела в живой инвентарь по слотам.
 //!
-//! The chain this module closes:
+//! Цепь, которую замыкает модуль:
 //!
 //! ```text
 //! PlacedCharacter::items          -- 7 (column, [name]) pairs straight off the spawn table
@@ -10,10 +10,7 @@
 //!   -> Inventory::insert(group, ..) -- the live slot vector every combat consumer reads
 //! ```
 //!
-//! Before this module a placed body carried only NAMES; nothing could be spent, dropped, fired or
-//! stripped on death. `death::Inventory` (the slot container and its group arithmetic) and
-//! `inventory::instantiate` (name -> typed record) both already existed and are NOT re-implemented
-//! here -- this module is only the join between them.
+//! До модуля размещённое тело несло только ИМЕНА: ничего нельзя было потратить, уронить, выстрелить или снять при смерти. `death::Inventory` (контейнер слотов и арифметика групп) и `inventory::instantiate` (имя → типизированная запись) уже существовали и здесь НЕ переписываются: модуль — только соединение между ними.
 
 use super::death::{Group, Inventory};
 use super::inventory::{instantiate, ItemInstance, UnresolvedItem};
@@ -21,30 +18,23 @@ use super::item_sets::ItemSets;
 use super::items::{ItemKind, ItemTables};
 use super::spawn_runtime::PlacedCharacter;
 
-/// The result of resolving every name in a body's seven columns against the item tables.
+/// Результат разрешения каждого имени из семи колонок тела против таблиц предметов.
 ///
-/// Most items land in `inventory`. Items that cannot be placed (unknown names, full groups) are
-/// recorded in the three diagnostic vectors so a caller can log or surface them without aborting
-/// the rest of the equip.
+/// Большинство предметов попадает в `inventory`. Предметы, которые нельзя разместить (неизвестные имена, полные группы), записываются в три диагностических вектора, чтобы вызывающий мог залогировать или показать их, не обрывая остальную экипировку.
 pub struct Loadout<'a> {
     pub inventory: Inventory<ItemInstance<'a>>,
-    /// Items produced by `instantiate` whose script call named a record no table carries.
+    /// Предметы, выданные `instantiate`, чей вызов скрипта назвал запись, которой нет ни в одной таблице.
     pub unresolved: Vec<UnresolvedItem>,
-    /// Column names that neither matched an item set nor resolved as a direct item-table lookup.
+    /// Имена колонок, не совпавшие ни с набором предметов, ни с прямым поиском в таблице предметов.
     pub unknown_names: Vec<String>,
-    /// Items the original would have thrown `CasusImprovisus` for (group full). The port does not
-    /// drop the game, but it does not hide the fact either -- hence a separate field.
+    /// Предметы, на которые оригинал бросил бы `CasusImprovisus` (группа полна). Порт игру не роняет, но и факт не прячет: поэтому отдельное поле.
     pub overflow: Vec<(Group, ItemInstance<'a>)>,
 }
 
-/// Resolve every name in a body's seven spawn columns into a live, slotted inventory.
+/// Разрешить каждое имя из семи колонок спавна тела в живой инвентарь по слотам.
 ///
-/// The seven columns and the pockets they fill come from `sub_54C000` (see
-/// [`super::spawn_runtime`]'s module doc) and `sub_516F50` (see [`super::death`]'s). What is NOT
-/// claimed here: that the original resolves a column's name through `item_sets.txt` at spawn time
-/// the way this does. That link is this port's own reading of the data -- every shipped cell in
-/// those columns is an `item_sets.txt` key -- and no recon note covers the original's own
-/// resolution path. Treat the WALK as recovered and the RESOLUTION as inferred.
+/// Семь колонок и карманы, которые они заполняют, идут от `sub_54C000` (док [`super::spawn_runtime`]) и `sub_516F50` (док [`super::death`]). НЕ утверждается, что оригинал при спавне разрешает имя колонки через `item_sets.txt` так же: эта связь — собственное чтение порта (каждая поставляемая ячейка этих колонок — ключ `item_sets.txt`),
+/// и разведка путь разрешения оригинала не покрывает. Считать ОБХОД восстановленным, а РАЗРЕШЕНИЕ выведенным.
 #[must_use]
 pub fn equip<'a>(sets: &ItemSets, tables: &'a ItemTables, body: &PlacedCharacter) -> Loadout<'a> {
     let mut inventory = Inventory::new();
@@ -85,19 +75,12 @@ pub fn equip<'a>(sets: &ItemSets, tables: &'a ItemTables, body: &PlacedCharacter
     }
 }
 
-/// A column cell that names an item table record DIRECTLY rather than an `item_sets.txt` key.
+/// Ячейка колонки, называющая запись таблицы предметов НАПРЯМУЮ, а не ключ `item_sets.txt`.
 ///
-/// A real fallback, not a path the shipped data takes: every cell in the seven columns of every
-/// shipped `Scripts/Spawn/*.txt` is an `item_sets.txt` key, and nothing in the format forbids
-/// naming an item instead ([`super::hold::resolve_hands`] documents the same fallback for `hands`).
+/// Настоящий запасной вариант, а не путь, которым идут поставляемые данные: каждая ячейка семи колонок каждого поставляемого `Scripts/Spawn/*.txt` — ключ `item_sets.txt`, и формат не запрещает назвать предмет напрямую (тот же запасной вариант для `hands` описывает [`super::hold::resolve_hands`]).
 ///
-/// ⚠️ **Every `equipment.txt` record becomes [`ItemInstance::Implant`] here**, because
-/// [`ItemKind`] has one `Equipment` variant while [`ItemInstance`] has five
-/// (`Implant`/`Camera`/`Shield`/`Scanner`/`Medikit`) and only the script call that produced an
-/// item knows which one was meant -- a bare name does not. A medikit named directly would arrive
-/// as an implant. This costs nothing on the shipped corpus (no cell takes this path at all) and
-/// is left rather than guessed from `equipment.txt`'s `type` column, which this port has not
-/// checked against the original's own dispatch.
+/// ⚠️ **Каждая запись `equipment.txt` здесь становится [`ItemInstance::Implant`]**: у [`ItemKind`] один вариант `Equipment`, а у [`ItemInstance`] пять (`Implant`/`Camera`/`Shield`/`Scanner`/`Medikit`), и какой имелся в виду, знает только вызов скрипта, породивший предмет, а голое имя нет. Аптечка, названная напрямую, пришла бы имплантом.
+/// На поставляемом корпусе это ничего не стоит (ни одна ячейка этим путём не идёт) и оставлено, а не угадано по колонке `type` `equipment.txt`, которую порт не сверял с собственным диспетчем оригинала.
 fn build_direct<'a>(
     tables: &'a ItemTables,
     name: &str,
@@ -119,14 +102,10 @@ fn build_direct<'a>(
     }
 }
 
-/// One insert, with a full group diverted to `overflow` instead of thrown away.
+/// Одна вставка, где полная группа уходит в `overflow`, а не выбрасывается.
 ///
-/// The `clone` is on the SUCCESS path too, which looks wasteful and is deliberate:
-/// [`Inventory::insert`] consumes the item and its [`GroupFull`] error does not hand it back, so
-/// the only way to keep a rejected item is to have kept a copy before the call. Cheap in practice
-/// -- every [`ItemInstance`] variant is a table reference plus at most a `String`. Changing
-/// `insert` to return the item on failure would be the real fix and belongs in [`super::death`],
-/// whose slot arithmetic is byte-checked against the original; it is not worth reopening for this.
+/// `clone` стоит и на ПУТИ УСПЕХА, что выглядит расточительно и сделано намеренно: [`Inventory::insert`] потребляет предмет, а его ошибка [`GroupFull`] не возвращает его, так что сохранить отвергнутый предмет можно, только оставив копию до вызова. Дёшево: каждый вариант [`ItemInstance`] — ссылка на таблицу плюс не более `String`.
+/// Настоящее исправление — чтобы `insert` возвращал предмет при отказе, и место ему в [`super::death`], чья арифметика слотов сверена по байтам с оригиналом; ради этого её не стоит открывать.
 fn insert_or_overflow<'a>(
     inventory: &mut Inventory<ItemInstance<'a>>,
     overflow: &mut Vec<(Group, ItemInstance<'a>)>,
