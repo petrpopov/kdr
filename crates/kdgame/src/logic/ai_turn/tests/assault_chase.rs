@@ -2,12 +2,10 @@
 
 use super::*;
 
-/// The difference the whole class exists for, end to end: with the target gone, an assault body
-/// WALKS to where it last saw it; a fixed body on identical inputs does not walk at all.
+/// Различие, ради которого класс существует, целиком: когда цель пропала, штурмовое тело ХОДИТ туда, где видело её в последний раз; фиксированное на тех же входах не ходит вовсе.
 #[test]
 fn an_assault_body_chases_the_last_known_position_where_a_fixed_body_does_not() {
-    // Turn one takes the target (`thinkFixed` -> state 2 and the rest of the turn spent);
-    // turn two is the first one `thinkAttack` itself runs, and that is what writes `+84/+88`.
+    // Ход один берёт цель (`thinkFixed` -> состояние 2, остаток хода потрачен); ход два — первый, который гонит сам `thinkAttack`, и он пишет `+84/+88`.
     let mut world = assault_world(&[1], 9);
     world.stands_on.insert(9, TARGET_HEX);
     let mut side = AiSide::new(2);
@@ -16,7 +14,7 @@ fn an_assault_body_chases_the_last_known_position_where_a_fixed_body_does_not() 
     side.begin_turn();
     side.tick(&mut world);
 
-    // ...and then the target is gone.
+    // ...а затем цель пропала.
     side.begin_turn();
     world.sensed.entry(1).and_modify(|s| {
         s.target = None;
@@ -39,7 +37,7 @@ fn an_assault_body_chases_the_last_known_position_where_a_fixed_body_does_not() 
     );
     assert_eq!(world.walked_to, vec![(1, TARGET_HEX)]);
 
-    // The control: the same scene with the fixed class walks nowhere at all.
+    // Контроль: та же сцена с фиксированным классом не идёт никуда.
     let mut fixed_world = FakeWorld::armed_and_aimed(&[1], 9);
     fixed_world.stands_on.insert(9, TARGET_HEX);
     let mut fixed_side = AiSide::new(2);
@@ -56,8 +54,7 @@ fn an_assault_body_chases_the_last_known_position_where_a_fixed_body_does_not() 
     assert_ne!(fixed_tick.acted, tick.acted);
 }
 
-/// Being shot at starts the chase, the chase walks to the SHOOTER's cell, and the flag is
-/// consumed so the same shot cannot restart it next turn.
+/// Обстрел начинает погоню, погоня идёт к клетке СТРЕЛКА, а флаг потребляется, чтобы тот же выстрел не запустил её снова в следующий ход.
 #[test]
 fn a_shot_starts_one_chase_and_only_one() {
     let mut world = assault_world(&[1], 9);
@@ -79,8 +76,7 @@ fn a_shot_starts_one_chase_and_only_one() {
     );
     assert_eq!(world.walked_to, vec![(1, 77)]);
 
-    // The world now reports the flag down, as `take_pursuit_trigger` cleared it; the body keeps
-    // walking to the SAME cell instead of asking for another.
+    // Мир теперь сообщает флаг опущенным, как его очистила `take_pursuit_trigger`; тело продолжает идти к ТОЙ ЖЕ клетке, а не просит другую.
     world.sensed.entry(1).and_modify(|s| s.shot_at = false);
     side.begin_turn();
     side.tick(&mut world);
@@ -91,8 +87,7 @@ fn a_shot_starts_one_chase_and_only_one() {
     );
 }
 
-/// A report from an ally starts a chase of the reported cell, and it is the OTHER field: the
-/// two triggers must not be collapsed into one.
+/// Доклад союзника начинает погоню за докладенной клеткой, и это ДРУГОЕ поле: два триггера нельзя сливать в один.
 #[test]
 fn an_allys_report_starts_a_chase_of_the_reported_cell() {
     let mut world = assault_world(&[1], 9);
@@ -112,9 +107,7 @@ fn an_allys_report_starts_a_chase_of_the_reported_cell() {
     assert_ne!(world.triggers_taken, vec![(1, PursuitTrigger::ShotAt)]);
 }
 
-/// `sub_5A44A0`'s state gate, end to end: a body shot at while it is ATTACKING must not
-/// remember it -- the engine refuses the write for states 2, 3 and 4. Held against the same
-/// body in `thinkFixed`, which does remember.
+/// Гейт состояния `sub_5A44A0` целиком: тело, обстрелянное, пока АТАКУЕТ, не должно это запоминать: движок отказывает в записи для состояний 2, 3 и 4. Сверено с тем же телом в `thinkFixed`, которое запоминает.
 #[test]
 fn a_body_shot_at_while_attacking_never_remembers_it() {
     let mut attacking = assault_world(&[1], 9);
@@ -134,7 +127,7 @@ fn a_body_shot_at_while_attacking_never_remembers_it() {
     assert_ne!(side.assault_state_of(1), Some(AssaultState::Pursuit));
     assert!(attacking.triggers_taken.is_empty());
 
-    // The control: the same flag on a body in state 0 does start the chase.
+    // Контроль: тот же флаг на теле в состоянии 0 погоню начинает.
     let mut standing = assault_world(&[1], 9);
     standing.sensed.entry(1).and_modify(|s| {
         s.target = None;
@@ -153,12 +146,7 @@ fn a_body_shot_at_while_attacking_never_remembers_it() {
     assert!(standing.forgotten.is_empty());
 }
 
-/// "Я увидел врага!" broadcasts -- that is what raises the report on everybody else, and it is
-/// the only writer of the second trigger.
-///
-/// Радиус — свой у каждого класса (гвардия 34.0, штурмовик 22.0); прежняя
-/// редакция этого теста закрепляла «гвардия не рассылает», что дизасемблер `sub_59D950`
-/// опроверг (`0x697c20` = 34.0 в её собственной ветке «я увидел врага!»).
+/// «Я увидел врага!» рассылается: это и поднимает доклад у остальных, и единственный писатель второго триггера. Радиус свой у каждого класса (гвардия 34.0, штурмовик 22.0); прежняя редакция теста закрепляла «гвардия не рассылает», что дизассемблер `sub_59D950` опроверг (`0x697c20` = 34.0 в её собственной ветке «я увидел врага!»).
 #[test]
 fn spotting_an_enemy_tells_the_allies() {
     let mut world = assault_world(&[1], 9);
@@ -170,8 +158,7 @@ fn spotting_an_enemy_tells_the_allies() {
         "thinkFixed follows \"я увидел врага!\" with sub_596A40(..., 22.0)"
     );
 
-    // A FIXED body broadcasts TOO -- `sub_59D950`'s own-sight branch -- but at 34.0
-    // (`0x697c20`): гвардия держит дальнюю связь.
+    // ФИКСИРОВАННОЕ тело тоже рассылает (ветка собственного зрения `sub_59D950`), но на 34.0 (`0x697c20`): гвардия держит дальнюю связь.
     let mut fixed_world = FakeWorld::armed_and_aimed(&[1], 9);
     let mut fixed_side = AiSide::new(2);
     fixed_side.tick(&mut fixed_world);
@@ -186,8 +173,7 @@ fn spotting_an_enemy_tells_the_allies() {
     );
 }
 
-/// The chase is one leg per turn, to the same cell, until the body arrives -- and arriving is
-/// what ends it, in `thinkFixed`, on the spot.
+/// Погоня — одна нога за ход к той же клетке, пока тело не прибудет, и прибытие её кончает, в `thinkFixed`, на месте.
 #[test]
 fn a_chase_walks_to_the_same_cell_until_it_arrives_and_then_gives_up_there() {
     let mut world = assault_world(&[1], 9);
@@ -212,7 +198,7 @@ fn a_chase_walks_to_the_same_cell_until_it_arrives_and_then_gives_up_there() {
     );
     assert_eq!(side.assault_state_of(1), Some(AssaultState::Pursuit));
 
-    // Arrived: "никого не догнал - переход стационарное состояние".
+    // Прибыл: «никого не догнал - переход стационарное состояние».
     world.stands_on.insert(1, 42);
     side.begin_turn();
     let tick = side.tick(&mut world);
@@ -221,8 +207,7 @@ fn a_chase_walks_to_the_same_cell_until_it_arrives_and_then_gives_up_there() {
     assert_eq!(world.walked_to.len(), 3);
 }
 
-/// The class a body gets comes from its `ai.txt` row and nothing else: an assault body is never
-/// handed a fixed leaf, and a fixed body never an assault one.
+/// Класс, который получает тело, идёт из его строки `ai.txt` и больше ниоткуда: штурмовое тело никогда не получает фиксированный лист, а фиксированное штурмового.
 #[test]
 fn the_two_classes_never_swap_bodies() {
     let mut world = assault_world(&[1], 9);
@@ -239,8 +224,7 @@ fn the_two_classes_never_swap_bodies() {
     });
     world.bodies = vec![1, 2];
     let mut side = AiSide::new(2);
-    // F1.2: полный кадр получает только курсорный ребёнок. Тело 1 доигрывает своим
-    // кадром, тело 2 получает следующий.
+    // Полный кадр получает только курсорный ребёнок: тело 1 доигрывает своим кадром, тело 2 получает следующий.
     side.tick(&mut world);
     world.sensed.entry(1).and_modify(|s| s.can_act = false);
     side.tick(&mut world);
@@ -256,13 +240,8 @@ fn the_two_classes_never_swap_bodies() {
     );
 }
 
-/// Vtable slot 8 (`sub_5A4B90`) and reep (`sub_5969D0`), тело, покинувшее
-/// сторону (убито, удалено), снимается с ДЕРЕВА ЦЕЛИКОМ — из узлов и из списка детей,
-/// с фиксапом курсора. Прежняя остановка «на месте» (state 6 с сохранением узла) —
-/// порт-решение времён «все дети тикаются», reep движка удаляет ребёнка; узел привязан
-/// к сущности, которой больше нет, поэтому вернувшийся НОМЕР получает свежий лист —
-/// тот же ответ, что у [`Self::forget_body`] (R4a2b). Юнит-семантика слотов 8/7
-/// ([`Node::stop`]/[`Node::is_stopped`]) остаётся в тестах `ai_node`.
+/// Слот 8 vtable (`sub_5A4B90`) и reep (`sub_5969D0`): тело, покинувшее сторону (убито, удалено), снимается с ДЕРЕВА ЦЕЛИКОМ: из узлов и из списка детей, с фиксапом курсора. Прежняя остановка «на месте» (state 6 с сохранением узла) была решением порта времён «все дети тикаются», а reep движка удаляет ребёнка;
+/// узел привязан к сущности, которой больше нет, поэтому вернувшийся НОМЕР получает свежий лист: тот же ответ, что у [`Self::forget_body`]. Юнит-семантика слотов 8/7 ([`Node::stop`]/[`Node::is_stopped`]) остаётся в тестах `ai_node`.
 #[test]
 fn a_body_that_leaves_the_side_is_reaped_from_the_tree() {
     let mut world = assault_world(&[1], 9);
@@ -285,8 +264,7 @@ fn a_body_that_leaves_the_side_is_reaped_from_the_tree() {
     assert!(side.assault_state_of(2).is_some(), "body 2 has a node");
     assert_eq!(side.child_order(), &[1, 2]);
 
-    // Body 2 dies: `side_bodies` stops listing it; the next frame's service pass reaps
-    // it -- узла нет и в списке детей нет, ход сторона не держит.
+    // Тело 2 умирает: `side_bodies` его больше не называет; служебный проход следующего кадра его снимает: узла нет и в списке детей нет, ход сторона не держит.
     world.bodies = vec![1];
     side.begin_turn();
     let tick = side.tick(&mut world);
