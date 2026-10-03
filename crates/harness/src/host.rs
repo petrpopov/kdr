@@ -121,6 +121,7 @@ impl Host {
         }
         let config = SystemConfig::load();
         kdgame::core::config::init_registry(config.clone());
+        kdgame::core::config::install_gamma_sink(skin_ui::window::set_present_gamma);
         kdgame::core::config::set_engine_gamma(config.video().gamma);
         let plan = BootPlan::from(options);
         // Просмотренность стартовых роликов ставится ДО их открытия — та же проводка,

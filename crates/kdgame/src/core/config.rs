@@ -398,7 +398,19 @@ pub fn set_engine_gamma(value: f32) {
     // Это и есть вызов `SetGammaRamp`: кривая оригинала живёт в ДИСПЛЕЕ и покрывает меню, диалог настроек и
     // ролики так же, как 3D-кадр. Порт рисует их разными презентерами, значение должно дойти до обоих:
     // уровень читает его через `GameScene::refresh_live_settings`, сцены-холсты — через blit `skin_ui`.
-    skin_ui::window::set_present_gamma(clamped);
+    if let Some(sink) = GAMMA_SINK.get() {
+        sink(clamped);
+    }
+}
+
+/// Приёмник гаммы движка: слой `core` не знает презентера, поэтому хост (оболочка или стенд)
+/// ставит его один раз ([`install_gamma_sink`]), а [`set_engine_gamma`] отдаёт ему зажатое значение.
+static GAMMA_SINK: std::sync::OnceLock<fn(f32)> = std::sync::OnceLock::new();
+
+/// Поставить приёмник гаммы (повторный вызов ничего не меняет). Хосты зовут его ДО первого
+/// [`set_engine_gamma`], иначе значение осядет только в ячейке движка.
+pub fn install_gamma_sink(sink: fn(f32)) {
+    let _ = GAMMA_SINK.set(sink);
 }
 
 impl SystemConfig {

@@ -253,6 +253,7 @@ pub fn run() -> i32 {
     crate::core::config::init_registry(config.clone());
     start_audio(&assets, &config);
     // ≙ собственный вызов гаммы `sub_4AE070`: Shell-ctor читает `system.video.gamma` и отдаёт в `sub_4ACDA0` БЕЗ масштабирования (в отличие от двух мест экрана настроек, умножающих ползунок `0..1` на `3.0`), то есть сохранённое значение уже в единицах движка. Дальше картинку ведёт ячейка движка, а не реестр; почему это не одно значение — `core::config::ENGINE_GAMMA`.
+    crate::core::config::install_gamma_sink(skin_ui::window::set_present_gamma);
     crate::core::config::set_engine_gamma(config.video().gamma);
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
