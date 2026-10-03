@@ -1,26 +1,15 @@
-//! Who can see whom -- `sub_5800B0` (the per-point cone test, **disassembled in full**),
-//! `sub_5801B0` (the per-entity "any sample point passes" wrapper, **disassembled in full**), and
-//! `sub_5193A0` (the `people.txt`/`tech.txt` sight-column loader, **disassembled in full**). All
-//! three addresses are settled fact here, not Hex-Rays guesswork -- unlike [`super::path`]'s own
-//! flood, nothing in this module rests on an unverified pseudocode reading.
+//! Кто кого видит — `sub_5800B0` (проверка конуса по точке, **дизассемблирована целиком**), `sub_5801B0` (обёртка «пройдена любая точка выборки» по сущности, **целиком**) и `sub_5193A0` (загрузчик столбцов обзора `people.txt`/`tech.txt`, **целиком**).
+//! Все три адреса — установленный факт, а не догадка по Hex-Rays: в отличие от заливки [`super::path`], ничто здесь не держится на непроверенном чтении псевдокода.
 //!
-//! # There is no fog of war (a negative recon fact worth recording before anyone looks for one)
+//! # Тумана войны нет (отрицательный факт рекона, записан, чтобы его не искали)
 //!
-//! Neither a per-tile "have I ever seen this hex" grid nor any other persistent visited-cell memory
-//! exists anywhere in the disassembly. Visibility is a LIVE set of `(observer, target)` pairs,
-//! rebuilt after every step/action a decorator clears and refloods -- see this module's own doc for
-//! why [`body_visible`] is likewise a pure, stateless query rather than something this crate caches
-//! turn to turn. A "team sees target if ANY member of the team sees it" aggregator exists in the
-//! original as a separate layer on top of this one; this module only reproduces the
-//! observer-to-target primitive, and the one aggregation the port carries lives at its CONSUMER:
-//! `level::scene::GameScene::group_visible_hostiles` (`sub_5B4AC0` -- the AI's own
-//! "what does my subteam see"), which loops this primitive over the group's members. No live
-//! fog/cache exists behind either layer, in the port or (as a stored grid) in the original.
+//! Ни сетки «видел ли я этот гекс когда-либо», ни другой постоянной памяти посещённых клеток в дизассемблере нет. Видимость — ЖИВОЕ множество пар `(наблюдатель, цель)`, пересобираемое после каждого шага/действия, которое декоратор очищает и заливает заново;
+//! поэтому [`body_visible`] — чистый запрос без состояния, а не то, что крейт кэширует от хода к ходу. Агрегатор «команда видит цель, если видит ЛЮБОЙ её член» у оригинала — отдельный слой поверх; модуль воспроизводит только примитив наблюдатель→цель,
+//! а единственная агрегация порта живёт у ПОТРЕБИТЕЛЯ: `level::scene::GameScene::group_visible_hostiles` (`sub_5B4AC0` — «что видит моя подкоманда» у ИИ) крутит примитив по членам группы. Живого кэша/тумана нет за обоими слоями — ни в порту, ни (как сохранённой сетки) у оригинала.
 //!
-//! # The order of checks, and why box-reject comes before the real circle
+//! # Порядок проверок и почему сначала бокс, потом настоящий круг
 //!
-//! [`Spectator::point_in_cone`] runs the checks in EXACTLY the order `sub_5800B0` does, because two
-//! of them are observably different tests, not redundant restatements of each other:
+//! [`Spectator::point_in_cone`] идёт ТОЧНО в порядке `sub_5800B0`, потому что две проверки — наблюдаемо разные тесты, а не пересказ одна другой:
 //!
 //! ```text
 //! |dx| > radius        -> NOT VISIBLE      (cheap axis-aligned box reject)
@@ -30,133 +19,54 @@
 //!     sa*dy + ca*dx <= sqrt(d2) * cos(fov*0.5)  -> NOT VISIBLE
 //! ```
 //!
-//! A point in the box corner (e.g. `dx = dy = radius * 0.9`) passes both axis tests
-//! (`0.9*radius <= radius`) but fails the circle (`d2 = 1.62*radius² > radius²`) -- so the box
-//! reject is a genuine EARLY-OUT for the common case, not the same predicate as the circle in a
-//! different shape; [`Spectator::point_in_cone`]'s own tests pin a point that distinguishes the two.
+//! Точка в углу бокса (`dx = dy = radius * 0.9`) проходит обе осевые проверки (`0.9*radius <= radius`), но не круг (`d2 = 1.62*radius² > radius²`): бокс — настоящий ранний выход для частого случая, а не тот же предикат в другой форме
+//! (тесты `point_in_cone` держат точку, различающую их). **Всё здесь двумерное**: `dx`/`dy` — только мировые X/Y; высота цели в `radius`/`inner_radius`/конусе не участвует (прямо по дизассемблеру, не по форме формулы):
+//! цель высоко над наблюдателем при тех же `(x, y)` «в досягаемости» так же, как стоящая рядом.
 //!
-//! **Everything here is 2D.** `dx`/`dy` are world X/Y only; a target's world Z (height) never enters
-//! `radius`/`inner_radius`/the cone test at all -- confirmed straight off the disassembly, not
-//! inferred from the formula's shape. A target floating far above or below the observer, at the
-//! same `(x, y)`, is exactly as "in range" as one standing beside them.
+//! # `inner_radius`: у человека ЗАШИТАЯ константа, а не из `people.txt`
 //!
-//! # `inner_radius`: a person's is a HARDCODED constant, not read from `people.txt`
+//! [`PERSON_INNER_RADIUS`] (`3.0`) и [`TECH_INNER_RADIUS`] (`1.5`) — литералы, которые вызывающий `sub_5800B0` зашивает по виду наблюдателя; в `people.txt`/`tech.txt` колонки `inner_radius` нет.
+//! **Когда зашитый `inner_radius` больше собственного `radius` наблюдателя, `radius` ПОДТЯГИВАЕТСЯ к нему** (не наоборот): `PERSON_INNER_RADIUS` — ещё и пол внешней дальности каждого человека (никто не видит ближе 3 мировых единиц во все стороны, что бы ни писала колонка `sight_radius`);
+//! [`Spectator::new`] делает `radius.max(inner_radius)`. Оптика оружия в особом слоте тела переопределяет ОБА радиуса у оригинала; системы слотов предметов в `logic` пока нет, переопределение не моделируется — [`Spectator`] строится только по базовым числам `people.txt`/`tech.txt`.
 //!
-//! [`PERSON_INNER_RADIUS`] (`3.0`) and [`TECH_INNER_RADIUS`] (`1.5`) are literals `sub_5800B0`'s own
-//! caller bakes in per spectator kind -- `people.txt`/`tech.txt` carry no `inner_radius` column at
-//! all. **When the hardcoded `inner_radius` is larger than the spectator's own `radius`, `radius`
-//! itself is pulled UP to match** (never the other way around) -- so `PERSON_INNER_RADIUS` is also a
-//! floor under every human spectator's outer range: nobody sees less than 3 world units in every
-//! direction regardless of what `people.txt`'s own `sight_radius` column says. [`Spectator::new`]
-//! reproduces this with `radius.max(inner_radius)`. A weapon-optics item in a body's special slot
-//! overrides BOTH radii in the original; no item-slot system reaches this far into `logic` yet, so
-//! that override is not modeled -- every [`Spectator`] this module can build today uses the
-//! `people.txt`/`tech.txt` base numbers only.
+//! # Высота глаза (`sub_581870`, геттер глаза, который зовёт сам `sub_5800B0`)
 //!
-//! # Eye height (`sub_581870`, the eye getter `sub_5800B0` itself calls)
+//! [`eye_height`]: `z + 1.8` стоя, `z + 1.2` в приседе ([ДИЗ `sub_581870`]: плечи +1.2/+1.8 — ВСЯ ветка человека, выбираются полем позы тела `+48 == 1`; `+2.0` — отдельное плечо для тела, чей запрос слота 4 вернул null — [`EYE_HEIGHT_NO_PROTO`]).
+//! Первая версия порта сложила плечи («`z + 2.0` плюс 1.2/1.8» = `z + 3.8` стоя) и смотрела поверх стен дома `h_house` на высоте глаза («видит из-за здания»). Раз все тесты дальности/угла строго двумерны, высота в [`Spectator::point_in_cone`] и [`grid_line_of_sight`] НЕ участвует;
+//! она здесь, потому что [`sample_points`] (глазная точка ЦЕЛИ — одна из двух проверяемых проб) — та же формула к тому, НА КОГО смотрят, и реальной 3D-трассе ниже нужен Z глаза наблюдателя. Живое состояние приседа есть (`PopulationPlacement::stance`).
 //!
-//! [`eye_height`]: `z + 1.8` standing, `z + 1.2` crouched ([ДИЗ `sub_581870`]: the +1.2/+1.8
-//! arms ARE the whole person branch, selected by the body's pose field `+48 == 1`; the `+2.0`
-//! is a separate arm for a body whose slot-4 query returns null -- [`EYE_HEIGHT_NO_PROTO`]).
-//! The FIRST revision of this port stacked the two arms ("`z + 2.0`, plus 1.2/1.8" =
-//! `z + 3.8` standing) and looked straight over the `h_house` house walls at eye height --
-//! the KDR-107 report's "видит из-за здания". Because every range/angle test above is
-//! strictly 2D, this height plays NO part in [`Spectator::point_in_cone`] or
-//! [`grid_line_of_sight`]; it exists here because [`sample_points`] (a TARGET's own eye
-//! position, one of the two samples a caller tests against) is exactly this same formula
-//! applied to the person being looked AT, and because the real 3D trace below needs the
-//! observer's own eye Z too. The live crouch/stance state this needs has existed since M5.9
-//! (`PopulationPlacement::stance`).
+//! # Единицы: `sight_angle` — ПОЛНЫЙ конус в ГРАДУСАХ, `sight_radius` — мировые единицы == гексы
 //!
-//! # Units: `sight_angle` is a FULL cone in DEGREES, `sight_radius` is world units == hexes
+//! `sub_5193A0` (загрузчик столбцов обзора) умножает сырую ячейку `sight_angle` на `pi/180` при загрузке, а тест рантайма потребляет `cos(angle_radians * 0.5)`: число в данных — ПОЛНАЯ ширина конуса, не половина, и порт обязан делить пополам до косинуса.
+//! [`super::people::PersonInfo::sight_angle`]/[`super::people::TechInfo::sight_angle`] остаются `i32` (все 166 строк `people.txt` и 59 `tech.txt` — точные целые, дробных ячеек нет), поэтому читатель `logic::people` не менялся; конверсия `deg.to_radians() * 0.5` → `cos` происходит ЗДЕСЬ, в [`Spectator::new`] —
+//! единственном месте, где модуль даёт построить наблюдателя из сырых данных, так что ниже по потоку сырое число градусов не примут за полуугол или за косинус. `sight_radius` конверсии не требует: шаг гекса в каждом `.grid` — `1.0` (док `logic::hex`), ячейка уже число гексов, напрямую сравнимое с `dx`/`dy` по [`super::grid::Hex::center`].
 //!
-//! `sub_5193A0` (the `people.txt`/`tech.txt` sight-column loader) multiplies the raw `sight_angle`
-//! cell by `pi/180` at load time and the runtime test consumes `cos(angle_radians * 0.5)` -- i.e.
-//! the SHIPPED number is the FULL cone width, not a half-angle, and the port must halve it before
-//! taking a cosine. [`super::people::PersonInfo::sight_angle`]/[`super::people::TechInfo::
-//! sight_angle`] stay typed `i32` (every one of the 166 `people.txt` and 59 `tech.txt` rows carries
-//! an exact integer -- measured directly against the shipped files, no fractional `sight_angle`/
-//! `sight_radius` cell exists anywhere in the corpus), so `logic::people`'s own reader is unchanged;
-//! the `deg.to_radians() * 0.5` -> `cos` conversion happens HERE, at [`Spectator::new`], the one
-//! place this module lets a caller build a spectator from raw data at all -- so nothing downstream
-//! can accidentally consume the raw degree number as if it were already a half-angle or already a
-//! cosine. `sight_radius`'s own unit needs no conversion: every shipped `.grid`'s hex pitch is
-//! `1.0` (`logic::hex`'s own module doc), so a `sight_radius` cell IS a hex count already, directly
-//! comparable to a world-space `dx`/`dy` computed off two [`super::grid::Hex::center`]s.
+//! # Точки выборки: собственный выбор порта, не восстановленный факт (открытое расхождение)
 //!
-//! # Sample points: this port's own choice, not a recovered fact (open divergence)
+//! `sub_5801B0` просит ЦЕЛЬ о «векторе точек выборки» и считает цель видимой, как только ЛЮБАЯ проходит все тесты выше, но рекон не установил, ЧТО это за точки (сколько и где на теле). [`sample_points`] берёт ровно две: наземную позицию цели
+//! (`Grid::hexes[hex].center` — единственная точка, которую несёт [`super::spawn_runtime::PlacedCharacter`]/[`crate::level::scene::PopulationPlacement`]) и ту же [`eye_height`]-точку, из которой считается глаз наблюдателя. Дешёвая правдоподобная замена
+//! («видны ли ноги или голова»), а не реконструкция силуэтной выборки оригинала; `oracle/KNOWN_DIVERGENCES.md`.
 //!
-//! `sub_5801B0` asks the TARGET for "a vector of sample points" and calls the target visible the
-//! instant ANY one of them passes every test above -- but nothing in the recon budget recovered
-//! WHAT those points are (how many, or where on the body). [`sample_points`] uses exactly two: the
-//! target's own ground position (`Grid::hexes[hex].center`, i.e. feet/waist level, the only point
-//! [`super::spawn_runtime::PlacedCharacter`]/[`crate::level::scene::PopulationPlacement`] carries at
-//! all) and the SAME [`eye_height`] point the observer's own eye position is computed from. This is
-//! a deliberately cheap, plausible stand-in -- "can something see this body's feet, or its head" --
-//! not a reconstruction of whatever silhouette-vertex sampling the original actually performs; see
-//! `oracle/KNOWN_DIVERGENCES.md`'s M5.6 entry.
+//! # Трасса мира: у видимости СВОЁ правило граней — и теперь своя трасса
 //!
-//! # The world ray trace: the vision query has its OWN face rule -- and now its own trace
+//! Последняя проверка оригинала трассирует настоящий луч по треугольной геометрии уровня: `sub_581D80`/`sub_581CA0` строят запрос с `kind` = `1` и отдают октодереву уровня, где `sub_425B50` применяет правило граней «грань БЛОКИРУЕТ, когда `flag == 0 || (flag & mask) == 0`»
+//! ([ДИЗ sub_581CA0]/[ДИЗ sub_425B50]). Биты маски называют категории граней, которые луч ИГНОРИРУЕТ; маска `1` игнорирует только грани бита 0 (поле шейдера `+1841`, не расшифровано): верхние этажи и крыши (бит 2), прозрачные (бит 1) и `nonsolid` (бит 3) БЛОКИРУЮТ видимость.
+//! Это ДРУГОЕ правило, чем у масок гало/курсора, с которыми построен [`crate::level::gpu::gameplay_trace_geometry`] — поэтому видимость раньше отвечала «виден» сквозь засадный дом `h_house`. Потребители видимости трассируют по [`crate::level::gpu::vision_trace_geometry`]:
+//! всё в форме уровня остаётся, отбрасывается только собственный скайбокс порта, а нерасшифрованное исключение бита 0 записано как консервативное расхождение (док той функции).
 //!
-//! The original's last check traces a real ray through the level's triangle geometry --
-//! `sub_581D80`/`sub_581CA0` build a request whose `kind` field is `1` and hand it to the
-//! level's octree query, where `sub_425B50` applies the face rule "a face BLOCKS when
-//! `flag == 0 || (flag & mask) == 0`" ([ДИЗ sub_581CA0]/[ДИЗ sub_425B50]). Mask bits name the
-//! face categories the ray IGNORES, and mask `1` ignores only bit-0 faces (shader field
-//! `+1841`, unresolved -- see below): upper floors and roof caps (bit 2), transparent faces
-//! (bit 1) and `nonsolid` faces (bit 3) all BLOCK vision. That is a DIFFERENT rule from the
-//! halo/cursor masks this port's [`crate::level::gpu::gameplay_trace_geometry`] was built
-//! with, which is why vision could once answer "visible" straight through the `h_house`
-//! ambush house. The vision consumers therefore trace against
-//! [`crate::level::gpu::vision_trace_geometry`] -- everything level-shaped stays in, only the
-//! port's own skybox construction is dropped, and the unresolved bit-0 exception is recorded
-//! as a conservative divergence (that function's own doc).
+//! [`body_visible`] трассирует `observer_eye ->` каждую кандидатную пробу [`sample_points`] напрямую (`WorldTrace::occluded`), ПО ПРОБЕ, а не раз на пару: в отличие от [`grid_line_of_sight`], настоящая 3D-трасса видит поверх низкой стены глазную пробу цели,
+//! пока ТА ЖЕ стена блокирует наземную, — слияние в один ответ потеряло бы это различие. `WorldTrace` — CPU-BVH по `general/basis`, уже построенный проходом гало (док [`crate::logic::world_trace`] — «один примитив, три вызывающих»).
+//! **Z глаза наблюдателя — явный параметр (`observer_eye: [f32; 3]`)**: [`Spectator`] НЕ менялся и строго двумерен (инвариант про КОНУС), третье измерение трассы идёт простым аргументом.
 //!
-//! [`body_visible`] traces `observer_eye ->` each candidate [`sample_points`] entry directly
-//! (`WorldTrace::occluded`), CHECKED PER SAMPLE rather than once for the pair -- unlike
-//! [`grid_line_of_sight`] below, a real 3D trace genuinely can see over a low wall to a
-//! target's raised eye sample while the SAME wall blocks its ground sample, so collapsing the
-//! two into one shared answer would throw that real distinction away. `WorldTrace` is the CPU
-//! triangle BVH over `general/basis` the halo pass already built in M2
-//! ([`crate::logic::world_trace`]'s own module doc has the "one primitive, three callers"
-//! reasoning). **The observer's own eye Z is an explicit parameter (`observer_eye: [f32; 3]`)**
-//! -- [`Spectator`] itself is UNCHANGED and stays strictly 2D (module doc, "Everything here is
-//! 2D"; that invariant is about the CONE test specifically, and stays true), so the trace's
-//! own third dimension is threaded through as a plain argument instead.
+//! [`grid_line_of_sight`] ОСТАВЛЕН как запасной путь [`body_visible`], когда [`crate::logic::world_trace::WorldTrace`] не передан или пуст ([`crate::logic::world_trace::WorldTrace::is_empty`]: уровень, чей `general/basis` не загрузился, не имеет треугольников — реальный случай):
+//! шагает по гексам, которые пересекает прямая от гекса наблюдателя к гексу цели ([`hex_line`], Брезенхем в кубических координатах), и требует [`super::hex::edge_passable`] на каждом ребре (порог 80, [`super::hex::MOVE_BLOCK_THRESHOLD`]) — тот же факт «ребро открыто», которому доверяет заливка [`super::path::PassField`].
+//! Измеренные слепые пятна приближения (низкое препятствие, которое редактор не пометил блокирующим ребром, и переход этажей, которого гекс-сетка не моделирует) закрывает настоящая трасса для боевого пути; цену запасного пути меряет корпусный тест модуля, а сколько ответов видимости изменилось
+//! при переходе на настоящую трассу — `oracle/KNOWN_DIVERGENCES.md`. Проверяется только УХОДЯЩЕЕ ребро каждого пройденного гекса (односторонний контракт `edge_passable`, как читает заливка), а не И обеих сторон; почему данные кодируют односторонние рёбра — [`super::hex`].
 //!
-//! [`grid_line_of_sight`] is KEPT, not deleted, as the explicit fallback [`body_visible`] falls
-//! back to whenever no [`crate::logic::world_trace::WorldTrace`] is supplied, or the one supplied
-//! is empty ([`crate::logic::world_trace::WorldTrace::is_empty`]'s own doc: a level whose
-//! `general/basis` failed to load has no triangles to trace against at all, a real case, not a
-//! hypothetical one) -- it steps through the hexes a straight line crosses from the observer's hex
-//! to the target's ([`hex_line`], a cube-coordinate Bresenham walk -- see that function's own doc)
-//! and requires every crossed edge to be [`super::hex::edge_passable`] (threshold 80,
-//! [`super::hex::MOVE_BLOCK_THRESHOLD`]), reusing the SAME "is this edge open" fact
-//! [`super::path::PassField`]'s own flood already trusts for movement. This approximation's own
-//! measured blind spots (a low obstacle the level editor never marked as a movement-blocking edge
-//! is invisible to it; a floor transition the hex grid does not model at all cannot be reasoned
-//! about) are exactly what the real trace above now closes for the production path; see this
-//! module's own corpus test for the measured price the fallback alone would still pay, and
-//! `oracle/KNOWN_DIVERGENCES.md`'s M5.6 entry for the followup measurement of how many actual
-//! visibility answers changed once the real trace became the production path.
+//! # Участники структурно не блокируют свою линию взгляда
 //!
-//! Only the LEAVING edge of each stepped hex is checked (`edge_passable`'s own one-directional
-//! contract, matching how [`super::path::PassField`]'s flood reads it) -- not an AND of both sides;
-//! see [`super::hex`]'s own module doc for why the shipped data genuinely encodes one-way edges.
-//!
-//! # Participants never block their own sight line, structurally
-//!
-//! [`crate::logic::world_trace::WorldTrace`] is built from `general/basis`'s STATIC level geometry
-//! only ([`crate::level::gpu::gameplay_trace_geometry`]'s own doc) -- no placed body's mesh is
-//! EVER part of it (bodies render through a completely separate path, `level::skin_pass`, that
-//! never contributes triangles to any `WorldTrace`). This means "the observer's and target's own
-//! geometry must not block their own sight line to each other" -- the original's own apparent
-//! behaviour, per this module's earlier doc -- holds by CONSTRUCTION here, not by a special-cased
-//! exclusion list this module would otherwise need to maintain: there is nothing belonging to
-//! either body in the trace to begin with. A THIRD body standing directly between them, however,
-//! is likewise never in the trace either -- the original traces `general/basis` only for this
-//! check too (module doc above), so this is not a further simplification beyond what the original
-//! itself does.
+//! [`crate::logic::world_trace::WorldTrace`] строится только из СТАТИЧЕСКОЙ геометрии `general/basis` ([`crate::level::gpu::gameplay_trace_geometry`]): сетка размещённого тела в неё не входит НИКОГДА (тела рендерятся отдельным путём `level::skin_pass`, треугольников в `WorldTrace` не дающим).
+//! Поэтому «собственная геометрия наблюдателя и цели не должна блокировать их линию» — видимое поведение оригинала — верно ПО ПОСТРОЕНИЮ, без списка исключений, который иначе пришлось бы вести. ТРЕТЬЕ тело между ними в трассе тоже нет: оригинал для этой проверки тоже трассирует только `general/basis`, так что это не упрощение сверх оригинала.
 
 use super::facing;
 use super::grid::EDGES;
@@ -165,33 +75,25 @@ use super::people::PeopleTables;
 use super::spawn::Section;
 use super::world_trace::WorldTrace;
 
-/// `sub_5800B0`'s hardcoded `inner_radius` for a `people.txt` spectator -- see the module doc.
+/// Зашитый `inner_radius` `sub_5800B0` для наблюдателя `people.txt` (док модуля).
 pub const PERSON_INNER_RADIUS: f32 = 3.0;
 
-/// `sub_5800B0`'s hardcoded `inner_radius` for a `tech.txt` spectator -- see the module doc.
+/// Зашитый `inner_radius` `sub_5800B0` для наблюдателя `tech.txt` (док модуля).
 pub const TECH_INNER_RADIUS: f32 = 1.5;
 
-/// [`eye_height`]'s own additive constants -- the arms of `sub_581870` itself, kept as
-/// named constants rather than bare literals so a reader does not have to re-derive "why 1.8"
-/// from the formula every time it is read.
+/// Прибавки [`eye_height`] — плечи самого `sub_581870`, именованные константами, чтобы читатель не выводил «почему 1.8» заново.
 ///
 /// ```text
 /// [ДИЗ sub_581870] if (слот4(тело) != 0)  { z += (+48 == 1 ? 1.2 : 1.8); }  // поза тела
 ///                  else                   { z += 2.0; }                     // прототипа нет
 /// ```
 ///
-/// The `+2.0` no-proto arm is deliberately NOT a constant here: no body this crate builds a
-/// spectator for ever takes that arm (each carries its stance/proto), and an unread constant
-/// would be exactly the "written, proved, never called" shape the wiring gate exists for.
+/// Плечо `+2.0` «нет прототипа» здесь намеренно НЕ константа: ни одно тело, для которого крейт строит наблюдателя, его не берёт (у каждого есть стойка/прототип), а непрочитанная константа — ровно форма «написано, доказано, не вызывается», против которой есть проверка проводки.
 const EYE_HEIGHT_CROUCH: f32 = 1.2;
 const EYE_HEIGHT_STAND: f32 = 1.8;
 
-/// `sub_5800B0`'s own eye getter (`sub_581870`): a body's eye Z, given its own (ground-level)
-/// `z` and whether it is currently crouched. The FIRST revision of this port read the
-/// pseudocode's two arms as ONE stack -- "`z + 2.0`, plus 1.2 crouched / 1.8 standing" -- and
-/// looked over the house walls of `h_house` at a +2.0-too-high eye; the
-/// disassembly has the +1.2/+1.8 and +2.0 values as MUTUALLY EXCLUSIVE branches, so a
-/// standing person's eye is `z + 1.8`, not `z + 3.8`.
+/// Геттер глаза `sub_5800B0` (`sub_581870`): Z глаза тела по его (земляному) `z` и приседу. Первая версия читала два плеча псевдокода ОДНОЙ стопкой («`z + 2.0` плюс 1.2 присед / 1.8 стоя») и смотрела поверх стен `h_house` с глазом на +2.0 выше;
+/// в дизассемблере +1.2/+1.8 и +2.0 — ВЗАИМОИСКЛЮЧАЮЩИЕ ветви: глаз стоящего — `z + 1.8`, а не `z + 3.8`.
 #[must_use]
 pub fn eye_height(z: f32, crouching: bool) -> f32 {
     z + if crouching {
@@ -201,9 +103,7 @@ pub fn eye_height(z: f32, crouching: bool) -> f32 {
     }
 }
 
-/// This module's own two-point stand-in for `sub_5801B0`'s "vector of sample points" -- see the
-/// module doc's "Sample points" section for why these two and not a recovered set. Order is not
-/// significant ([`body_visible`] only cares whether ANY sample passes).
+/// Собственная двухточечная замена «вектора точек выборки» `sub_5801B0` (почему эти две, а не восстановленный набор — док модуля). Порядок не важен: [`body_visible`] смотрит, проходит ли ЛЮБАЯ проба.
 #[must_use]
 pub fn sample_points(position: [f32; 3], crouching: bool) -> [[f32; 3]; 2] {
     [
@@ -212,22 +112,15 @@ pub fn sample_points(position: [f32; 3], crouching: bool) -> [[f32; 3]; 2] {
     ]
 }
 
-/// One observer's cached visibility parameters -- `sub_5800B0`'s own object shape (`inner_radius`,
-/// `inner_radius²`, `radius`, `radius²`, `fov`, `cos(fov*0.5)`, a cached facing). `owner` and the
-/// "sees through" flag the original's object also carries are not kept here: nothing in this
-/// module's own two functions ([`Self::point_in_cone`], and this module's [`body_visible`]) reads
-/// either, and a field this crate cannot yet populate from real data is worse than no field at all
-/// (clippy's own `dead_code` lint would immediately flag it besides).
+/// Закэшированные параметры видимости одного наблюдателя — форма объекта `sub_5800B0` (`inner_radius`, `inner_radius²`, `radius`, `radius²`, `fov`, `cos(fov*0.5)`, кэш курса). `owner` и флаг «видит сквозь» объекта оригинала не хранятся:
+/// ни одна из двух функций модуля ([`Self::point_in_cone`], [`body_visible`]) их не читает, а поле, которое крейт пока не может заполнить настоящими данными, хуже отсутствия (его бы сразу поймал `dead_code`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spectator {
-    /// World X/Y only -- see the module doc's "Everything here is 2D" note.
+    /// Только мировые X/Y (см. «всё здесь двумерное» в доке модуля).
     eye_xy: [f32; 2],
-    /// `cos(facing_radians - pi/2)` -- `sub_5800B0`'s own precomputed facing cache (`+0x2C`),
-    /// reproduced literally. The `-pi/2` is not an adjustment this module invents: it is how the
-    /// stored facing scalar is turned into a direction everywhere, see
-    /// [`crate::logic::facing`]/[`Self::new`].
+    /// `cos(facing_radians - pi/2)` — собственный кэш курса `sub_5800B0` (`+0x2C`), воспроизведён буквально. `-pi/2` — не поправка модуля: так хранимый курс всюду превращается в направление ([`crate::logic::facing`]/[`Self::new`]).
     ca: f32,
-    /// `sin(facing_radians - pi/2)`, the same cache's `+0x30`.
+    /// `sin(facing_radians - pi/2)`, `+0x30` того же кэша.
     sa: f32,
     radius: f32,
     radius_sq: f32,
@@ -237,24 +130,10 @@ pub struct Spectator {
 }
 
 impl Spectator {
-    /// Builds a spectator from raw `people.txt`/`tech.txt`-shaped numbers: `sight_radius` in world
-    /// units (== hexes, see the module doc), `sight_angle_degrees_full` the FULL cone width in
-    /// degrees (never a half-angle -- see the module doc's "Units" section for the disassembled
-    /// evidence), `facing_radians` the body's STORED facing in the one convention this port has
-    /// ([`crate::logic::facing`]: `heading + pi/2`, `0` looks along `-Y`), and the hardcoded
-    /// `inner_radius` the caller's spectator KIND uses ([`PERSON_INNER_RADIUS`]/
-    /// [`TECH_INNER_RADIUS`] -- an optics-item override is not modeled, see the module doc).
-    /// `radius` is pulled up to `inner_radius` when the hardcoded constant is larger, matching
-    /// `sub_5800B0`'s own caller (module doc).
-    ///
-    /// The forward vector is `sub_5800B0`'s own literal `(cos(facing - pi/2), sin(facing - pi/2))`,
-    /// obtained here from [`facing::forward`] rather than open-coded -- that `-pi/2` is the whole
-    /// definition of what a stored facing IS, not a per-consumer adjustment. (M5.6 shipped this
-    /// without the shift, to line the cone up with bodies that were themselves being rotated
-    /// wrongly; `docs/bugs/2026-08-04-walking-sideways.md` is what that cost. The rule this file
-    /// now follows: a consumer never compensates, it asks [`crate::logic::facing`].) The cone WIDTH
-    /// (`cos(fov/2)`) and every range check are axis-convention-independent and were always
-    /// reproduced exactly as disassembled -- see
+    /// Строит наблюдателя из сырых чисел формата `people.txt`/`tech.txt`: `sight_radius` в мировых единицах (== гексы), `sight_angle_degrees_full` — ПОЛНАЯ ширина конуса в градусах (не полуугол; дизассемблер — раздел «Единицы»), `facing_radians` — ХРАНИМЫЙ курс
+    /// в единственной конвенции порта ([`crate::logic::facing`]: `heading + pi/2`, `0` смотрит вдоль `-Y`), и зашитый `inner_radius` вида наблюдателя ([`PERSON_INNER_RADIUS`]/[`TECH_INNER_RADIUS`]; оптика не моделируется). `radius` подтягивается к `inner_radius`, когда зашитая константа больше, как у вызывающего `sub_5800B0`.
+    /// Вектор вперёд — литерал `sub_5800B0` `(cos(facing - pi/2), sin(facing - pi/2))`, получаемый из [`facing::forward`], а не расписанный: `-pi/2` — всё определение хранимого курса, а не поправка потребителя (первая версия порта шла без сдвига, подгоняя конус под неверно вращавшиеся тела —
+    /// цена в `docs/bugs/2026-08-04-walking-sideways.md`; правило файла теперь: потребитель не компенсирует, а спрашивает [`crate::logic::facing`]). ШИРИНА конуса (`cos(fov/2)`) и все проверки дальности не зависят от конвенции осей и всегда воспроизводились точно —
     /// `tests::full_angle_not_half_angle_120_degrees_sees_55_but_not_65_off_axis`.
     #[must_use]
     pub fn new(
@@ -279,7 +158,7 @@ impl Spectator {
         }
     }
 
-    /// [`Self::new`] with [`PERSON_INNER_RADIUS`].
+    /// [`Self::new`] с [`PERSON_INNER_RADIUS`].
     #[must_use]
     pub fn for_person(
         eye_xy: [f32; 2],
@@ -296,7 +175,7 @@ impl Spectator {
         )
     }
 
-    /// [`Self::new`] with [`TECH_INNER_RADIUS`].
+    /// [`Self::new`] с [`TECH_INNER_RADIUS`].
     #[must_use]
     pub fn for_tech(
         eye_xy: [f32; 2],
@@ -313,9 +192,7 @@ impl Spectator {
         )
     }
 
-    /// `sub_5800B0`'s own per-point test, exactly in its own check order -- see the module doc's
-    /// "order of checks" section for why the box reject is a real early-out, not a redundant
-    /// restatement of the circle test, and for why height never enters this at all.
+    /// Проверка по точке `sub_5800B0` строго в её порядке (док модуля, «порядок проверок»: бокс — настоящий ранний выход, а не пересказ круга; высота сюда не входит вовсе).
     #[must_use]
     pub fn point_in_cone(&self, target_xy: [f32; 2]) -> bool {
         let dx = target_xy[0] - self.eye_xy[0];
@@ -328,9 +205,7 @@ impl Spectator {
             return false;
         }
         if d2 > self.inner_radius_sq {
-            // Outside inner_radius: the cone actually gets checked. Inside it, EVERY direction is
-            // visible regardless of facing -- `sub_5800B0`'s own short-circuit, reproduced by simply
-            // not running this block at all rather than by widening the angle test to always pass.
+            // Вне inner_radius конус реально проверяется. Внутри ВИДНО во все стороны независимо от курса — короткое замыкание `sub_5800B0`, воспроизведённое тем, что блок не выполняется вовсе, а не расширением угла «всегда проходит».
             let distance = d2.sqrt();
             if self.sa * dy + self.ca * dx <= distance * self.cos_half_fov {
                 return false;
@@ -340,35 +215,15 @@ impl Spectator {
     }
 }
 
-/// `sub_5801B0`: `target` is visible from `spectator` iff the world trace holds between
-/// `observer_eye` and at least one of [`sample_points`] passing [`Spectator::point_in_cone`] --
-/// see the module doc's "world ray trace" and "sample points" sections for the two open
-/// divergences this composes (the two-point sample stand-in is still this port's own invention;
-/// the trace itself is now real when `world_trace` is available).
-///
-/// **Two different shapes depending on `world_trace`**, not a single shared codepath, because the
-/// two occlusion sources answer a genuinely different QUESTION:
-/// - `Some(trace)` (non-empty): a real 3D segment test, `observer_eye -> point`, run PER SAMPLE --
-///   a low wall can plausibly block the ground sample while the raised eye sample still clears it,
-///   and folding that into one shared answer (as the grid fallback below does) would throw a real
-///   distinction away now that this module can actually tell the two apart (module doc).
-/// - `None`, or an EMPTY `world_trace` ([`crate::logic::world_trace::WorldTrace::is_empty`]'s own
-///   doc: "geometry unavailable" is real, not hypothetical): [`grid_line_of_sight`] between
-///   `from_hex`/`to_hex`, checked ONCE outside the per-sample loop exactly as before this module
-///   gained a real trace -- the grid check depends only on which two hexes the bodies occupy, not
-///   on either sample point's own height, so evaluating it per sample would just repeat the same
-///   answer for no reason.
-///
-/// `observer_eye` is the observer's own world-space eye position (typically
-/// [`eye_height`] applied to its ground position, mirroring [`sample_points`]'s own eye sample for
-/// the target) -- a NEW explicit parameter over M5.6's first cut, needed only by the `Some(trace)`
-/// branch; the `None`/grid-fallback branch ignores it entirely, same as it always ignored height.
+/// `sub_5801B0`: `target` виден из `spectator` тогда и только тогда, когда выдерживает трасса мира между `observer_eye` и хотя бы одной из [`sample_points`], проходящей [`Spectator::point_in_cone`] (два открытых расхождения — док модуля: двухточечная выборка — выдумка порта,
+/// трасса настоящая, когда есть `world_trace`).
+/// **Две формы по `world_trace`**, а не один общий путь: источники окклюзии отвечают на разный ВОПРОС:
+/// - `Some(trace)` (непустой): настоящий 3D-отрезок `observer_eye -> point` ПО ПРОБЕ — низкая стена может блокировать наземную пробу при чистой поднятой глазной, а слияние в один ответ (как у сетки ниже) потеряло бы различие, которое теперь модуль умеет видеть;
+/// - `None` или ПУСТОЙ `world_trace` («геометрия недоступна» — реальный случай): [`grid_line_of_sight`] между `from_hex`/`to_hex`, ОДИН раз вне цикла по пробам: сетка зависит только от пары гексов, не от высоты пробы, повтор по пробам дал бы тот же ответ впустую.
+/// `observer_eye` — мировая позиция глаза наблюдателя ([`eye_height`] от его земляной позиции, как глазная проба цели в [`sample_points`]); нужен только ветви `Some(trace)`, ветвь `None`/сетка его игнорирует, как всегда игнорировала высоту.
 #[must_use]
 #[allow(clippy::too_many_arguments)] // one real input per argument (spectator, both bodies' own
-                                     // position/hex/crouch state, the two occlusion sources); a
-                                     // struct would just move the count, not reduce it -- and
-                                     // `logic::movepoints::character_movement` already sets that
-                                     // precedent in this crate.
+                                     // Позиция/гекс/присед/два источника окклюзии: структура лишь перенесла бы число аргументов, а не сократила; прецедент в крейте — `logic::movepoints::character_movement`.
 pub fn body_visible(
     spectator: &Spectator,
     observer_eye: [f32; 3],
@@ -392,16 +247,9 @@ pub fn body_visible(
     )
 }
 
-/// [`body_visible`] с ЖИВЫМ дверным обходом — производство с KDR-107-дверей. В оригинале
-/// статичное октодерево дверей не содержит вовсе: их второй стадией того же запроса обходит
-/// список объектов уровня ([ДИЗ sub_427D40]) по живой матрице детали, и открытая створка
-/// перестаёт резать луч. У порта ту роль играет `extra_occluded` — дверное замыкание сцены
-/// ([`crate::level::scene::GameScene::vision_occluded`]), проверяемое на КАЖДУЮ пробу цели
-/// рядом со статичным трейсом; ответ «виден» требует чистоты ОБОИХ источников.
-///
-/// Порядок — оригинальный и несущий: октодерево/статика спрашивается ПЕРВЫМ, дверное
-/// замыкание — только если статика чиста (в оригинале объектный проход вообще запускается
-/// лишь после чистого октодерева). На булев ответ порядок не влияет, на цену — да.
+/// [`body_visible`] с ЖИВЫМ дверным обходом (двери). У оригинала статичное октодерево дверей не содержит вовсе: вторая стадия того же запроса обходит список объектов уровня ([ДИЗ sub_427D40]) по живой матрице детали, и открытая створка перестаёт резать луч.
+/// У порта эту роль играет `extra_occluded` — дверное замыкание сцены ([`crate::level::scene::GameScene::vision_occluded`]), проверяемое на КАЖДУЮ пробу цели рядом со статичным трейсом; «виден» требует чистоты ОБОИХ источников.
+/// Порядок оригинальный и несущий: октодерево/статика ПЕРВЫМ, дверное замыкание только если статика чиста (объектный проход у оригинала запускается лишь после чистого октодерева): на булев ответ порядок не влияет, на цену — да.
 #[must_use]
 #[allow(clippy::too_many_arguments)] // тот же состав аргументов, что у обёртки выше, плюс один
 pub fn body_visible_occluders(
@@ -434,12 +282,8 @@ pub fn body_visible_occluders(
     }
 }
 
-/// Builds a [`Spectator`] straight off a placed body's own `people.txt`/`tech.txt` row -- the one
-/// place this module resolves a `sys_name` against [`PeopleTables`], mirroring [`super::
-/// movepoints::character_movement`]'s own "look the body up, build the derived value" shape.
-/// `None` when `section` is [`Section::Traders`] (no sight stats back a trader at all -- the same
-/// gap [`super::movepoints::character_movement`]'s own doc records for `unit_inv.txt`) or when
-/// `sys_name` does not resolve in the table [`section`] would have looked it up in.
+/// Строит [`Spectator`] прямо по строке `people.txt`/`tech.txt` размещённого тела — единственное место модуля, разрешающее `sys_name` в [`PeopleTables`] (как [`super::movepoints::character_movement`]). `None` для [`Section::Traders`]
+/// (статов обзора у торговца нет — тот же пробел, что записан у `character_movement` для `unit_inv.txt`) или когда `sys_name` не разрешается в таблице, где его искала бы [`section`].
 #[must_use]
 pub fn spectator_for(
     section: Section,
@@ -471,31 +315,18 @@ pub fn spectator_for(
     }
 }
 
-/// The hexes a straight line from `from` to `to` crosses, in ODD-R OFFSET coordinates (matching
-/// [`super::grid::Grid`]'s own layout, [`super::hex`]'s module doc) -- a cube-coordinate line draw
-/// (the standard technique: convert both ends to cube coordinates, linearly interpolate, round each
-/// interpolated point back to the nearest hex), chosen over walking [`super::hex::
-/// world_to_hex_coords`] pixel-by-pixel because that function's own domain is only verified for
-/// `wx >= -0.5` ([`super::hex`]'s own module doc) and a LOS trace has no such guarantee about either
-/// endpoint's position. **This algorithm's own well-known property is what [`grid_line_of_sight`]
-/// depends on**: consecutive hexes in the returned sequence are always grid neighbours (never a
-/// two-hex jump), so every step has SOME direction connecting it to the next -- [`grid_line_of_sight`]
-/// still treats failing to find one as a conservative "blocked" rather than panicking, in case a
-/// pathological input (e.g. `from == to` given to the general case) ever violates it.
-///
-/// A tiny, fixed epsilon nudge on the FROM endpoint (not on `to`) breaks ties when the straight line
-/// passes exactly along a hex edge or through a shared vertex -- without it, `cube_round` has no
-/// unique answer at that exact point and can jump the whole line onto a neighbouring, ambiguous hex
-/// sequence for reasons that would depend on floating-point rounding alone. This nudge changes which
-/// of two EQUALLY VALID adjacent paths a boundary-grazing line takes; it never changes whether the
-/// two endpoints are connected at all.
+/// Гексы, которые пересекает прямая от `from` до `to`, в ODD-R координатах смещения (как [`super::grid::Grid`], док [`super::hex`]) — рисование линии в кубических координатах (оба конца в кубические, линейная интерполяция, округление каждой точки до ближайшего гекса);
+/// выбрано вместо пошагового хода по [`super::hex::world_to_hex_coords`], потому что область этой функции подтверждена только для `wx >= -0.5`, а у трассы взгляда такой гарантии про концы нет. **От известного свойства алгоритма зависит [`grid_line_of_sight`]**:
+/// соседние гексы результата всегда соседи по сетке (без скачка через два), так что у каждого шага есть направление к следующему; [`grid_line_of_sight`] всё равно считает отсутствие направления консервативным «заблокировано», а не паникует — на случай патологического входа (например `from == to`).
+/// Крошечный фиксированный сдвиг конца FROM (не `to`) разрешает ничьи, когда прямая идёт точно вдоль ребра или через общую вершину: без него `cube_round` не имеет единственного ответа в этой точке и может перебросить линию на соседнюю неоднозначную последовательность лишь из-за округления float.
+/// Сдвиг меняет, какой из двух РАВНОЗНАЧНЫХ соседних путей выберет линия, скользящая по границе; связность концов он никогда не меняет.
 fn hex_line(from: (usize, usize), to: (usize, usize)) -> Vec<(i64, i64)> {
     let (from_cube, to_cube) = (offset_to_cube(from), offset_to_cube(to));
     let steps = cube_distance(from_cube, to_cube);
     if steps == 0 {
         return vec![(from.0 as i64, from.1 as i64)];
     }
-    // Nudge only the FROM end -- see this function's own doc.
+    // Сдвигается только конец FROM (док функции).
     const EPS: f64 = 1e-6;
     let from_f = (
         from_cube.0 as f64 + EPS,
@@ -518,9 +349,7 @@ fn hex_line(from: (usize, usize), to: (usize, usize)) -> Vec<(i64, i64)> {
 
 type Cube = (i64, i64, i64);
 
-/// Odd-r offset -> cube, the standard conversion for the layout [`super::hex`]'s own module doc
-/// describes (odd rows shifted `+0.5` in world X). Grid coordinates are always non-negative
-/// (`usize`), so there is no negative-row rounding subtlety to worry about here.
+/// Odd-r смещение → куб, стандартная конверсия для раскладки из [`super::hex`] (нечётные строки сдвинуты на `+0.5` по мировому X). Координаты сетки неотрицательны (`usize`), тонкостей округления отрицательных строк нет.
 fn offset_to_cube((x, y): (usize, usize)) -> Cube {
     let (x, y) = (x as i64, y as i64);
     let cx = x - (y - (y & 1)) / 2;
@@ -529,7 +358,7 @@ fn offset_to_cube((x, y): (usize, usize)) -> Cube {
     (cx, cy, cz)
 }
 
-/// The inverse of [`offset_to_cube`].
+/// Обратная к [`offset_to_cube`].
 fn cube_to_offset((cx, _cy, cz): Cube) -> (i64, i64) {
     let x = cx + (cz - (cz & 1)) / 2;
     (x, cz)
@@ -541,10 +370,8 @@ fn cube_distance(a: Cube, b: Cube) -> i64 {
         .max((a.2 - b.2).abs())
 }
 
-/// Rounds a fractional cube coordinate to its nearest real hex -- the standard "fix up the
-/// component the naive per-axis rounding broke" technique (cube coordinates always sum to `0`;
-/// independently rounding each axis usually does not, so whichever axis moved furthest from its own
-/// rounded value is recomputed from the other two instead of trusted).
+/// Округляет дробную кубическую координату до ближайшего настоящего гекса — стандартное «починить компоненту, которую сломало пооссевое округление»: кубические координаты в сумме дают `0`, независимое округление осей обычно нет,
+/// поэтому ось, дальше всех ушедшая от своего округлённого значения, пересчитывается из двух других, а не принимается.
 fn cube_round((x, y, z): (f64, f64, f64)) -> Cube {
     let (mut rx, mut ry, mut rz) = (x.round(), y.round(), z.round());
     let (dx, dy, dz) = ((rx - x).abs(), (ry - y).abs(), (rz - z).abs());
@@ -558,13 +385,8 @@ fn cube_round((x, y, z): (f64, f64, f64)) -> Cube {
     (rx as i64, ry as i64, rz as i64)
 }
 
-/// This module's own approximation of the original's real triangle-geometry ray trace -- see the
-/// module doc's "The world ray trace" section for what this stands in for and how it was measured.
-/// `true` when `from_hex == to_hex` (nothing to cross) or every edge [`hex_line`] steps across is
-/// [`super::hex::edge_passable`]; `false` the instant one is not, or the moment the line leaves the
-/// grid entirely (an out-of-range coordinate, or a hex index [`super::grid::Grid::index`] does not
-/// recognise) -- a LOS check has no data to reason about past the edge of a level, so this port
-/// treats "off the grid" as blocked rather than assuming empty space is always open.
+/// Собственное приближение настоящей трассы луча по треугольной геометрии оригинала (что заменяет и как измерено — док модуля, «трасса мира»). `true`, когда `from_hex == to_hex` (пересекать нечего) или каждое ребро, через которое идёт [`hex_line`],
+/// [`super::hex::edge_passable`]; `false` тут же при непроходимом ребре или когда линия выходит за сетку (координата вне диапазона либо индекс, которого [`super::grid::Grid::index`] не знает): за краем уровня данных для рассуждения нет, порт считает «вне сетки» заблокированным, а не открытой пустотой.
 #[must_use]
 pub fn grid_line_of_sight(grid: &SealedGrid, from_hex: usize, to_hex: usize) -> bool {
     if from_hex == to_hex {
@@ -597,8 +419,7 @@ pub fn grid_line_of_sight(grid: &SealedGrid, from_hex: usize, to_hex: usize) -> 
                 break;
             }
         }
-        // Defensive, not expected on real data -- see `hex_line`'s own doc: consecutive hexes it
-        // returns are always neighbours, so `crossed` should always end up `true` here.
+        // Защита, на данных не ожидается (док `hex_line`): соседние гексы всегда соседи, `crossed` должен быть `true`.
         if !crossed {
             return false;
         }
@@ -611,12 +432,7 @@ mod tests {
     use super::*;
     use crate::logic::grid::{Grid, Hex};
 
-    // eye_height / sample_points
-
-    /// The eye constants were re-derived straight off [ДИЗ sub_581870] -- the
-    /// +1.2/+1.8 arms ARE the whole person branch and the +2.0 is the no-proto arm, so a
-    /// standing person's eye is `z + 1.8` (the first revision stacked the arms into
-    /// `z + 3.8` and looked straight over the `h_house` house walls).
+    /// Константы глаза пересняты прямо с [ДИЗ sub_581870]: плечи +1.2/+1.8 — вся ветка человека, +2.0 — ветка «нет прототипа», так что глаз стоящего — `z + 1.8` (первая версия складывала плечи в `z + 3.8` и смотрела поверх стен `h_house`).
     #[test]
     fn standing_eye_height_is_z_plus_one_point_eight() {
         assert_eq!(eye_height(0.0, false), 1.8);
@@ -635,17 +451,12 @@ mod tests {
         assert_eq!(samples[1], [1.0, 2.0, 3.0 + 1.8]);
     }
 
-    // Spectator::point_in_cone -- geometry only, no grid needed
-
-    /// Every spectator below is built with a STORED facing (`crate::logic::facing`'s invariant),
-    /// so "looking along `+X`" is `pi/2`, not `0` -- this names it once instead of spelling
-    /// `FRAC_PI_2` at each call site with a comment explaining it again.
+    /// Каждый наблюдатель ниже строится с ХРАНИМЫМ курсом (инвариант `crate::logic::facing`), и «смотрит вдоль `+X`» — это `pi/2`, а не `0`; имя задано один раз вместо `FRAC_PI_2` с повторным пояснением на каждом вызове.
     const LOOKING_ALONG_PLUS_X: f32 = std::f32::consts::FRAC_PI_2;
 
     #[test]
     fn a_point_inside_inner_radius_is_visible_regardless_of_angle() {
-        // inner_radius 3.0; a point DIRECTLY BEHIND the spectator (-2, 0) is still inside
-        // inner_radius -- the cone must not even be checked.
+        // inner_radius 3.0; точка ПРЯМО ПОЗАДИ наблюдателя (-2, 0) всё ещё внутри inner_radius — конус не должен даже проверяться.
         let spectator = Spectator::new([0.0, 0.0], LOOKING_ALONG_PLUS_X, 20.0, 10.0, 3.0);
         assert!(spectator.point_in_cone([-2.0, 0.0]));
     }
@@ -659,9 +470,7 @@ mod tests {
 
     #[test]
     fn the_box_reject_and_the_circle_are_genuinely_different_tests() {
-        // dx = dy = radius * 0.9 passes both axis-aligned box checks (0.9*r <= r) but fails the
-        // real circular range test (d2 = 1.62 r^2 > r^2) -- this is the case that would go silently
-        // unnoticed if the box reject were mistaken for a redundant restatement of the circle.
+        // dx = dy = radius * 0.9 проходит обе осевые проверки бокса (0.9*r <= r), но не настоящий круг (d2 = 1.62 r^2 > r^2) — случай, который остался бы незамеченным, если принять бокс за пересказ круга.
         let spectator = Spectator::new([0.0, 0.0], 0.0, 10.0, 360.0, 3.0);
         let corner = 9.0; // 0.9 * radius
         assert!(!spectator.point_in_cone([corner, corner]));
@@ -669,11 +478,8 @@ mod tests {
 
     #[test]
     fn full_angle_not_half_angle_120_degrees_sees_55_but_not_65_off_axis() {
-        // The mutation this catches: treating the shipped `sight_angle` as a HALF angle (60 deg)
-        // instead of the full cone (120 deg, i.e. 60 deg either side of facing) would make 55
-        // degrees off-axis invisible too. Both test points are well outside inner_radius so the
-        // cone genuinely gets checked, and both are measured off `+X` -- which is what
-        // `LOOKING_ALONG_PLUS_X` makes this spectator's own axis.
+        // Ловимая мутация: принять `sight_angle` из данных за ПОЛУуголь (60 deg) вместо полного конуса (120 deg, по 60 deg в каждую сторону от курса) сделала бы невидимыми и 55 градусов от оси. Обе точки далеко вне inner_radius, конус реально проверяется,
+        // обе мерятся от `+X` — оси этого наблюдателя по `LOOKING_ALONG_PLUS_X`.
         let spectator = Spectator::for_person([0.0, 0.0], LOOKING_ALONG_PLUS_X, 20.0, 120.0);
         let at_55 = [
             55.0f32.to_radians().cos() * 10.0,
@@ -693,13 +499,8 @@ mod tests {
         );
     }
 
-    /// **The regression test for the M5.6 compensation** that
-    /// `docs/bugs/2026-08-04-walking-sideways.md` traced the defect to: a spectator must see along
-    /// the direction the body it belongs to is WALKING. The facing here is built exactly the way
-    /// `logic::movement` builds one ([`facing::facing_from_heading`]), and the cone is narrow
-    /// enough (`40 deg` full, `20` either side) that a quarter turn either way is decisively
-    /// outside it -- so a cone that dropped, doubled or flipped the sign of `sub_5800B0`'s own
-    /// `-pi/2` fails on every one of these headings instead of passing by symmetry on some.
+    /// Регрессионный тест поправки M5.6, к которой свёл дефект `docs/bugs/2026-08-04-walking-sideways.md`: наблюдатель обязан видеть вдоль направления, в котором ИДЁТ тело. Курс строится так, как строит `logic::movement` ([`facing::facing_from_heading`]),
+    /// а конус узок (`40 deg` полный, по `20` в сторону), так что четверть оборота в любую сторону решительно вне его: конус, потерявший, удвоивший или перевернувший знак `-pi/2` у `sub_5800B0`, падает на каждом из этих курсов, а не проходит по симметрии на некоторых.
     #[test]
     fn the_cone_looks_along_the_direction_its_own_facing_came_from() {
         let diagonal = glam::Vec2::new(1.0, 2.0).normalize();
@@ -731,12 +532,8 @@ mod tests {
 
     #[test]
     fn range_is_two_dimensional_height_never_shortens_it() {
-        // `point_in_cone` only ever sees `[f32; 2]` to begin with -- this pins the CALLER
-        // convention: only x/y are ever passed in, so height cannot participate in `point_in_cone`
-        // itself by construction. `body_visible_ignores_target_height_entirely` (below) is the
-        // real, mutation-catching version of this claim, exercised at the composition
-        // (`sample_points` + `point_in_cone`) level a signature-only guarantee cannot catch on its
-        // own -- see that test's own doc.
+        // `point_in_cone` с самого начала получает только `[f32; 2]`; тест фиксирует конвенцию ВЫЗЫВАЮЩЕГО: передаются только x/y, высота в `point_in_cone` не участвует по построению. Настоящая, ловящая мутации версия — `body_visible_ignores_target_height_entirely` ниже:
+        // она гоняется на уровне композиции (`sample_points` + `point_in_cone`), где гарантия «только сигнатурой» бессильна.
         let spectator = Spectator::new([0.0, 0.0], 0.0, 5.0, 360.0, 3.0);
         assert_eq!(
             spectator.point_in_cone([4.0, 0.0]),
@@ -745,14 +542,8 @@ mod tests {
         );
     }
 
-    /// The real, mutation-catching version of the "2D not 3D" claim: two targets at the SAME
-    /// `(x, y)` but wildly different world `Z` must be EQUALLY visible -- a body 500 units directly
-    /// overhead is exactly as "in range" as one standing beside the observer. A mutation that folds
-    /// height into the range test (`d2 = dx*dx + dy*dy + dz*dz`, the literal "range in 3D instead
-    /// of 2D" mutation) would push the high target's `d2` far past `radius_sq` and make it
-    /// invisible while the ground-level one stays visible -- this test fails the instant that
-    /// happens, unlike `range_is_two_dimensional_height_never_shortens_it` above (whose own
-    /// `point_in_cone` signature makes a 3D mutation impossible to even express at that level).
+    /// Настоящая, ловящая мутации версия «2D, не 3D»: две цели при тех же `(x, y)`, но с резко разным мировым `Z`, обязаны быть ОДИНАКОВО видимы — тело в 500 единицах прямо над головой «в досягаемости» так же, как стоящее рядом. Мутация, свёртывающая высоту в дальность
+    /// (`d2 = dx*dx + dy*dy + dz*dz`, буквально «дальность в 3D вместо 2D»), увела бы `d2` высокой цели далеко за `radius_sq` и сделала её невидимой при видимой наземной; тест падает тут же — в отличие от `range_is_two_dimensional_height_never_shortens_it` выше, чья сигнатура `point_in_cone` не даёт 3D-мутации выразиться.
     #[test]
     fn body_visible_ignores_target_height_entirely() {
         let sealed = SealedGrid::seal(open_grid(3, 3));
@@ -792,14 +583,11 @@ mod tests {
 
     #[test]
     fn inner_radius_pulls_the_outer_radius_up_when_it_is_the_larger_number() {
-        // sight_radius 1.0 (a very short-sighted body), but PERSON_INNER_RADIUS is 3.0 -- radius
-        // must be pulled up to 3.0, not left at 1.0.
+        // sight_radius 1.0 (очень близорукое тело), но PERSON_INNER_RADIUS 3.0: radius обязан подтянуться к 3.0, а не остаться 1.0.
         let spectator = Spectator::for_person([0.0, 0.0], 0.0, 1.0, 360.0);
         assert!(spectator.point_in_cone([2.9, 0.0]));
         assert!(!spectator.point_in_cone([3.1, 0.0]));
     }
-
-    // grid_line_of_sight -- needs a small synthetic SealedGrid
 
     fn hex(costs: [i32; EDGES]) -> Hex {
         Hex {
@@ -842,8 +630,7 @@ mod tests {
 
     #[test]
     fn a_wall_hex_between_observer_and_target_blocks_the_line() {
-        // A 1-row corridor with hex 2 sealed solid (all edges >= MOVE_BLOCK_THRESHOLD) between
-        // observer (hex 0) and target (hex 4).
+        // Коридор из 1 строки с СПЛОШНЫМ гексом 2 (все рёбра >= MOVE_BLOCK_THRESHOLD) между наблюдателем (гекс 0) и целью (гекс 4).
         let mut grid = open_grid(5, 1);
         grid.hexes[2].costs = [100; EDGES];
         let sealed = SealedGrid::seal(grid);
@@ -857,8 +644,7 @@ mod tests {
 
     #[test]
     fn a_passable_side_corridor_around_the_wall_still_sees_through() {
-        // Two parallel rows; row 0 has a wall at x=2, row 1 is entirely open. A line traced along
-        // row 1 must not be blocked by row 0's wall at all.
+        // Две параллельные строки; в строке 0 стена на x=2, строка 1 полностью открыта: линия по строке 1 не должна блокироваться стеной строки 0 вовсе.
         let mut grid = open_grid(5, 2);
         let wall_index = grid.index(2, 0).unwrap();
         grid.hexes[wall_index].costs = [100; EDGES];
@@ -871,11 +657,9 @@ mod tests {
     #[test]
     fn off_grid_coordinates_are_treated_as_blocked_not_a_panic() {
         let grid = SealedGrid::seal(open_grid(3, 3));
-        // Hex index 999 does not exist on a 9-hex grid -- `Grid::coords` returns `None`.
+        // Гекса 999 на сетке из 9 гексов нет — `Grid::coords` возвращает `None`.
         assert!(!grid_line_of_sight(&grid, 0, 999));
     }
-
-    // body_visible -- composes point_in_cone with grid_line_of_sight
 
     #[test]
     fn body_visible_is_false_when_the_grid_blocks_line_of_sight_even_if_in_cone() {
@@ -885,7 +669,7 @@ mod tests {
         let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 360.0, 3.0);
         let from = sealed.index(0, 0).unwrap();
         let to = sealed.index(4, 0).unwrap();
-        // Target world position happens to be far in range/angle -- but the WALL must still win.
+        // Мировая позиция цели случайно далеко по дальности/углу — но СТЕНА всё равно побеждает.
         assert!(!body_visible(
             &spectator,
             [0.0, 0.0, 0.0],
@@ -901,11 +685,8 @@ mod tests {
     #[test]
     fn body_visible_is_true_when_either_sample_point_passes() {
         let sealed = SealedGrid::seal(open_grid(3, 3));
-        // A spectator whose radius only reaches the GROUND sample (z=0) at this range, not any
-        // higher point -- but point_in_cone never even sees z, so both samples land at the SAME
-        // (x, y) here and both trivially pass; this instead exercises that `.any()` is used, not
-        // `.all()`, by using a spectator whose CONE only covers a narrow slice, wide enough to let
-        // one hand-picked point through in a scenario a single-sample caller could get wrong.
+        // Наблюдатель, чей радиус достаёт только НАЗЕМНУЮ пробу (z=0) на этой дистанции: `point_in_cone` z не видит, обе пробы здесь ложатся в ТЕ ЖЕ (x, y) и тривиально проходят; тест проверяет, что используется `.any()`, а не `.all()`: у наблюдателя конус покрывает узкий сектор —
+        // достаточно, чтобы пропустить одну подобранную точку в сценарии, где одно-пробный вызывающий мог бы ошибиться.
         let spectator = Spectator::new([0.0, 0.0], 0.0, 5.0, 360.0, 3.0);
         assert!(body_visible(
             &spectator,
@@ -919,10 +700,7 @@ mod tests {
         ));
     }
 
-    // body_visible with a real WorldTrace -- the M5.6-followup real-ray path
-
-    /// A vertical wall quad at world `x = 2`, `y` in `-1..=1`, `z` in `0..=5` -- tall and wide
-    /// enough to block any ground-level line of sight crossing `x = 2` near `y = 0`.
+    /// Вертикальный квад стены на мировом `x = 2`, `y` в `-1..=1`, `z` в `0..=5` — достаточно высокий и широкий, чтобы блокировать любую наземную линию взгляда через `x = 2` около `y = 0`.
     fn wall_at_x_2() -> Vec<[[f32; 3]; 3]> {
         vec![
             [[2.0, -1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 1.0, 5.0]],
@@ -932,8 +710,7 @@ mod tests {
 
     #[test]
     fn a_real_wall_between_observer_and_target_blocks_sight_even_when_the_grid_would_allow_it() {
-        // An OPEN grid (no sealed edges at all) -- the grid-only fallback would say "visible"; the
-        // real wall must still say "not visible" once a WorldTrace is supplied.
+        // ОТКРЫТАЯ сетка (запечатанных рёбер нет): запасной путь по сетке сказал бы «виден»; настоящая стена обязана сказать «не виден», раз передан WorldTrace.
         let sealed = SealedGrid::seal(open_grid(5, 1));
         let trace = WorldTrace::build(wall_at_x_2());
         let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 360.0, 3.0);
@@ -961,8 +738,7 @@ mod tests {
         let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 360.0, 3.0);
         let from = sealed.index(0, 0).unwrap();
         let to = sealed.index(4, 0).unwrap();
-        // `trace` is EMPTY, so this exercises the "fall back to grid_line_of_sight" branch too --
-        // an open grid, no wall in the (empty) trace: visible either way.
+        // `trace` ПУСТ, поэтому гонится ветвь «запасной `grid_line_of_sight`»: открытая сетка, стены в (пустой) трассе нет — виден при любом пути.
         assert!(body_visible(
             &spectator,
             [0.0, 0.0, 0.0],
@@ -977,8 +753,7 @@ mod tests {
 
     #[test]
     fn a_real_open_corridor_with_geometry_present_but_no_wall_in_it_is_visible() {
-        // A non-empty trace (so the REAL branch runs, not the empty-trace fallback), but its own
-        // geometry sits far from this sight line -- a floor slab well off to the side.
+        // НЕпустая трасса (идёт НАСТОЯЩАЯ ветвь, а не запасная для пустой), но её геометрия далеко от линии взгляда — плита пола в стороне.
         let sealed = SealedGrid::seal(open_grid(5, 1));
         let far_floor = vec![[[50.0, 50.0, 0.0], [51.0, 50.0, 0.0], [51.0, 51.0, 0.0]]];
         let trace = WorldTrace::build(far_floor);
@@ -997,19 +772,13 @@ mod tests {
         ));
     }
 
-    /// The participants' own geometry never blocks their own sight line -- by CONSTRUCTION, not a
-    /// special-cased exclusion (module doc, "Participants never block their own sight line"). Pins
-    /// this with a trace whose ONLY geometry sits exactly on top of the target's own ground
-    /// position: since [`WorldTrace::occluded`] excludes both segment endpoints by its own relative
-    /// epsilon, and the target's eye sample is a different point along the SAME segment entirely,
-    /// this must not read as blocked.
+    /// Собственная геометрия участников не блокирует свою линию взгляда — ПО ПОСТРОЕНИЮ, а не особым исключением (док модуля). Тест держит это трассой, чья ЕДИНСТВЕННАЯ геометрия лежит точно на наземной позиции цели: [`WorldTrace::occluded`] исключает оба конца отрезка
+    /// своим относительным эпсилоном, а глазная проба цели — другая точка того же отрезка, поэтому это не должно читаться блокировкой.
     #[test]
     fn a_targets_own_ground_position_does_not_block_sight_to_its_own_eye_sample() {
         let sealed = SealedGrid::seal(open_grid(3, 1));
         let target_position = [2.0, 0.0, 0.0];
-        // A tiny floor patch flush with the target's own feet -- exactly where a body's own
-        // silhouette would be if bodies contributed geometry to a WorldTrace at all (module doc:
-        // they never do).
+        // Крошечная плита пола вровень со ступнями цели — ровно там, где был бы силуэт тела, если бы тела вносили геометрию в WorldTrace (не вносят).
         let floor_patch = vec![[
             [target_position[0] - 0.5, target_position[1] - 0.5, 0.0],
             [target_position[0] + 0.5, target_position[1] - 0.5, 0.0],
@@ -1031,17 +800,9 @@ mod tests {
         ));
     }
 
-    /// A wall low enough to clear the target's raised EYE sample but not its GROUND sample must
-    /// still report the target visible -- the per-sample trace this module's own doc describes
-    /// ("a low wall can plausibly block the ground sample while the raised eye sample still clears
-    /// it"), which checking the trace once for the whole pair (the way the grid fallback still
-    /// does) could not express at all. The observer's own eye sits near ground level here
-    /// (`observer_eye = [0, 0, 0.2]`, not a recovered fact -- just what makes the two sight lines
-    /// through the SAME `x = 2.5` wall diverge: the low, near-flat line to the target's ground
-    /// sample stays inside the wall's `0..=1` band at the crossing, while the climbing line to the
-    /// target's `z = 1.8` eye sample crosses at `z = 1.2`, above the top edge. (KDR-107 note:
-    /// with the OLD stacked eye `z + 3.8` the crossing was `2.0` and comfortably clear; the
-    /// corrected eye made `x = 2` land EXACTLY on the top edge, so the wall moved instead.)
+    /// Стена, достаточно низкая, чтобы пропустить поднятую ГЛАЗНУЮ пробу цели, но не НАЗЕМНУЮ, всё равно обязана отдать цель видимой — трасса по пробам из дока модуля («низкая стена может блокировать наземную пробу при чистой глазной»), чего проверка трассы раз на пару
+    /// (как у запасной сетки) выразить не могла. Глаз наблюдателя здесь у земли (`observer_eye = [0, 0, 0.2]` — не восстановленный факт, а то, что заставляет две линии через ТУ ЖЕ стену `x = 2.5` расходиться): низкая плоская линия к наземной пробе остаётся в полосе стены `0..=1` на пересечении,
+    /// а поднимающаяся линия к глазной пробе `z = 1.8` пересекает на `z = 1.2`, выше верхней кромки. (При СТАРОМ стопочном глазе `z + 3.8` пересечение было `2.0` и с запасом чисто; исправленный глаз поставил `x = 2` точно на верхнюю кромку, поэтому стену сдвинули.)
     #[test]
     fn a_low_wall_that_clears_the_eye_sample_still_leaves_the_target_visible() {
         let sealed = SealedGrid::seal(open_grid(5, 1));
@@ -1067,8 +828,7 @@ mod tests {
             ),
             "the eye-height sample must still clear a wall that blocks the ground sample"
         );
-        // Sanity: the GROUND sample alone really is blocked by this wall -- otherwise this test
-        // would pass for the wrong reason (the wall not mattering at all).
+        // Контроль: НАЗЕМНАЯ проба одна и вправду блокируется этой стеной — иначе тест прошёл бы по неверной причине (стена вообще не важна).
         assert!(
             trace.occluded(observer_eye, [4.0, 0.0, 0.0]),
             "sanity: the ground-sample segment must actually cross the wall"
@@ -1078,8 +838,6 @@ mod tests {
             "sanity: the eye-sample segment must actually clear the wall"
         );
     }
-
-    // spectator_for
 
     #[test]
     fn spectator_for_traders_is_always_none() {
@@ -1094,8 +852,6 @@ mod tests {
         assert!(spectator_for(Section::Vehicles, "nothing", &people, [0.0, 0.0], 0.0).is_none());
     }
 
-    // hex_line -- the cube-coordinate walk itself
-
     #[test]
     fn hex_line_from_a_hex_to_itself_is_one_element() {
         assert_eq!(hex_line((3, 3), (3, 3)), vec![(3, 3)]);
@@ -1108,16 +864,13 @@ mod tests {
         assert_eq!(*line.last().unwrap(), (5, 3));
     }
 
-    /// `hex.rs`'s own `NEIGHBOUR_OFFSETS` table is private, so this reproduces the same six-offset
-    /// table (verbatim, cited from that module's own doc) over `i64` rather than `usize` -- needed
-    /// because [`hex_line`] can legitimately step through a NEGATIVE offset coordinate (a straight
-    /// hex-grid line near column/row `0` genuinely zigzags into `x == -1`, see the test below this
-    /// one's own comment), which `hex::neighbour` cannot even accept as an argument.
+    /// Таблица `NEIGHBOUR_OFFSETS` в `hex.rs` приватна, поэтому здесь воспроизведены те же шесть смещений (дословно по доку того модуля) над `i64`, а не `usize`: [`hex_line`] законно проходит через ОТРИЦАТЕЛЬНУЮ координату смещения
+    /// (прямая по гекс-сетке около столбца/строки `0` зигзагом уходит в `x == -1`), которую `hex::neighbour` принять аргументом не может.
     fn is_hex_neighbour(from: (i64, i64), to: (i64, i64)) -> bool {
         let offsets: [[(i64, i64); EDGES]; 2] = [
-            // y even
+            // y чётное
             [(1, 0), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1)],
-            // y odd
+            // y нечётное
             [(1, 0), (1, 1), (0, 1), (-1, 0), (0, -1), (1, -1)],
         ];
         let parity = (from.1.rem_euclid(2)) as usize;
@@ -1128,12 +881,8 @@ mod tests {
 
     #[test]
     fn every_consecutive_pair_in_a_hex_line_is_a_real_grid_neighbour() {
-        // The property `grid_line_of_sight` depends on (this function's own doc): no two-hex jumps.
-        // Coordinates are allowed to go negative here -- a hex LINE (as opposed to a bounded
-        // `Grid`) has no edge, and `is_hex_neighbour` is defined over the whole infinite plane; the
-        // finite-grid case (an out-of-range hex has no DATA to test against) is
-        // `grid_line_of_sight`'s own job, covered separately by
-        // `off_grid_coordinates_are_treated_as_blocked_not_a_panic`.
+        // Свойство, на котором стоит `grid_line_of_sight` (док функции): скачков через два гекса нет. Координаты здесь могут быть отрицательными — у ЛИНИИ гексов (в отличие от ограниченной `Grid`) края нет, а `is_hex_neighbour` определён на всей бесконечной плоскости;
+        // случай конечной сетки (вне диапазона данных для теста нет) — дело самой `grid_line_of_sight`, он покрыт `off_grid_coordinates_are_treated_as_blocked_not_a_panic`.
         for (from, to) in [
             ((0usize, 0usize), (10usize, 0usize)),
             ((0, 0), (0, 10)),

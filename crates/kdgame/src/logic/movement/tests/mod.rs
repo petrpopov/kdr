@@ -2,8 +2,6 @@ use super::*;
 use crate::model::skel::{Bone, PositionKey, RotationKey, Skel, Track};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-// walking_speed
-
 fn root_motion_clip(duration: f32, displacement: Vec3) -> Clip {
     let skel = Skel {
         version: 0x8001,
@@ -48,8 +46,7 @@ fn root_motion_clip(duration: f32, displacement: Vec3) -> Clip {
 
 #[test]
 fn walking_speed_matches_the_root_displacement_over_real_elapsed_time() {
-    // duration=4.0 (clip's own time domain), displacement=(0,10,0), anispeed=2.0 -> real
-    // elapsed seconds = 4.0 / 2.0 = 2.0, speed = 10.0 / 2.0 = 5.0.
+    // duration=4.0 (временная область самого клипа), displacement=(0,10,0), anispeed=2.0 → реальные секунды = 4.0 / 2.0 = 2.0, скорость = 10.0 / 2.0 = 5.0.
     let clip = root_motion_clip(4.0, Vec3::new(0.0, 10.0, 0.0));
     let speed = walking_speed(&clip, 2.0);
     assert!((speed - 5.0).abs() < 1.0e-5, "speed={speed}");
@@ -72,8 +69,6 @@ fn walking_speed_is_zero_for_a_non_positive_anispeed_or_duration() {
     assert_eq!(walking_speed(&zero_duration, 2.0), 0.0);
 }
 
-// Spline
-
 #[test]
 fn control_points_are_midpoints_for_every_hex_but_the_last_which_is_exact() {
     let start = Vec3::new(-1.0, 0.0, 0.0);
@@ -84,7 +79,7 @@ fn control_points_are_midpoints_for_every_hex_but_the_last_which_is_exact() {
     ];
     let spline = Spline::build(start, &centers);
     let points = spline.control_points();
-    // start, mid(start,c0), mid(c0,c1), mid(c1,c2), exact c2 -- 5 entries for 3 hexes.
+    // start, mid(start,c0), mid(c0,c1), mid(c1,c2), точный c2 — 5 записей для 3 гексов.
     assert_eq!(points.len(), 5);
     assert_eq!(points[0], start);
     assert_eq!(points[1], midpoint(start, centers[0]));
@@ -94,8 +89,7 @@ fn control_points_are_midpoints_for_every_hex_but_the_last_which_is_exact() {
         points[4], centers[2],
         "the last control point is EXACT, not a midpoint"
     );
-    // Mutation coverage: a mutation that used the exact centre for every hex (not just the
-    // last) would make points[1]/points[2]/points[3] equal centers[0]/[1]/[2] instead.
+    // Мутация «точный центр у каждого гекса, а не только у последнего» дала бы `points[1]`/`[2]`/`[3]` равными `centers[0]`/`[1]`/`[2]`.
     assert_ne!(points[1], centers[0]);
     assert_ne!(points[2], centers[1]);
     assert_ne!(points[3], centers[2]);
@@ -111,10 +105,7 @@ fn a_single_hex_path_has_exactly_three_control_points() {
     assert_eq!(spline.control_points()[2], centers[0]);
 }
 
-/// The test a naive "polyline through hex centres" implementation fails: on an L-shaped path,
-/// the interior hex's own exact centre is never within a real margin of anything the spline
-/// samples. A naive implementation would put a sample EXACTLY on top of it (the sharp corner a
-/// polyline-through-centres necessarily has).
+/// Тест, который проваливает наивная «ломаная через центры гексов»: на L-образном пути точный центр внутреннего гекса ни разу не оказывается рядом ни с одним сэмплом сплайна (у ломаной на нём острый угол, и сэмпл лёг бы точно на центр).
 #[test]
 fn the_spline_never_passes_through_an_interior_hexs_own_centre() {
     let start = Vec3::new(-1.0, 0.0, 0.0);
@@ -150,12 +141,7 @@ fn arc_length_is_monotonic_and_sample_reaches_both_ends_exactly() {
     let mut s = 0.0;
     while s <= spline.length() {
         let distance = spline.sample(s).distance(start);
-        // Not strictly increasing point-to-point (a curve can fold back briefly on a sharp
-        // corner) but the CUMULATIVE progress along the path (arc length itself) is what this
-        // pins -- `s` increasing is definitionally monotonic by construction; this instead
-        // checks the weaker, still-meaningful fact that later samples are never closer to the
-        // very start than the immediately preceding one on this specific (outbound, never
-        // doubling back near the origin) fixture.
+        // Не строго возрастает от точки к точке (кривая может ненадолго сложиться на остром углу); фиксируется более слабый, но содержательный факт — поздние сэмплы не ближе к самому старту, чем предыдущий, на этой фикстуре (уход наружу без возврата к началу).
         assert!(distance >= previous_distance_from_start - 1.0e-4);
         previous_distance_from_start = distance;
         s += 0.05;
@@ -172,14 +158,7 @@ fn sample_clamps_outside_the_zero_to_length_range() {
     );
 }
 
-// step_turn
-
-/// Mutation coverage: comparing against a LITERAL (`24 deg` in radians), not
-/// `TURN_RATE_RADIANS_PER_SEC * 0.1` -- computing the expected value from the very constant
-/// under test would make this tautological (any mutation to the constant would shift both
-/// sides together, always agreeing), exactly the trap `logic::idle`'s own tests already avoid
-/// for the same reason (that module's `stay_to_lazy_roll_matches_...` test doc has the fuller
-/// explanation). `240 deg/s * 0.1s = 24 deg`.
+/// Сравнение с ЛИТЕРАЛОМ (`24 deg` в радианах), а не с `TURN_RATE_RADIANS_PER_SEC * 0.1`: ожидание из самой проверяемой константы тавтологично (мутация константы сдвинула бы обе стороны вместе) — ловушка, которую уже обходят тесты `logic::idle`. `240 deg/s * 0.1s = 24 deg`.
 #[test]
 fn step_turn_moves_at_exactly_the_measured_rate() {
     let (heading, reached) = step_turn(0.0, PI, 0.1, 1.0);
@@ -188,8 +167,7 @@ fn step_turn_moves_at_exactly_the_measured_rate() {
     assert!((heading - expected_24_degrees).abs() < 1.0e-4, "{heading}");
 }
 
-/// Same literal-not-constant discipline as the test above: `240 deg/s * 0.1s * anispeed 2.0 =
-/// 48 deg`.
+/// Та же дисциплина «литерал, не константа»: `240 deg/s * 0.1s * anispeed 2.0 = 48 deg`.
 #[test]
 fn step_turn_scales_with_anispeed() {
     let (heading, _) = step_turn(0.0, PI, 0.1, 2.0);
@@ -214,11 +192,10 @@ fn step_turn_does_not_snap_at_exactly_six_degrees() {
 
 #[test]
 fn step_turn_picks_the_shorter_arc_both_directions() {
-    // Target ahead (positive direction): heading increases.
+    // Цель впереди (положительное направление): курс растёт.
     let (ahead, _) = step_turn(0.0, FRAC_PI_2, 0.01, 1.0);
     assert!(ahead > 0.0 && ahead < FRAC_PI_2);
-    // Target behind (negative direction, the short way): heading decreases (wrapping to near
-    // TAU, i.e. just under a full turn, not increasing toward +pi/2 the long way).
+    // Цель позади (отрицательное, короткий путь): курс убывает (оборачиваясь к TAU, чуть меньше полного оборота), а не растёт к +pi/2 длинным путём.
     let (behind, _) = step_turn(0.0, -FRAC_PI_2, 0.01, 1.0);
     let expected_short_step = -TURN_RATE_RADIANS_PER_SEC * 0.01;
     assert!(
@@ -229,13 +206,11 @@ fn step_turn_picks_the_shorter_arc_both_directions() {
 
 #[test]
 fn step_turn_wraps_the_short_way_across_the_zero_boundary() {
-    // current near 2*pi (just under a full turn), target near 0 -- the short way is FORWARD
-    // (increasing, wrapping past TAU back to near 0), not backward across the whole circle.
+    // Текущий курс около 2*pi, цель около 0 — короткий путь ВПЕРЁД (возрастание с оборотом через TAU к нулю), а не назад по всему кругу.
     let current = TAU - 0.05;
     let target = 0.05;
     let (heading, _) = step_turn(current, target, 0.001, 1.0);
-    // The step must move toward target the SHORT way: the new heading, measured as a signed
-    // delta from `current`, must be positive and small (not a huge negative jump).
+    // Шаг идёт к цели КОРОТКИМ путём: новый курс как знаковая дельта от `current` положителен и мал (не большой отрицательный скачок).
     let delta = signed_delta(current, heading);
     assert!(
         delta > 0.0,
@@ -251,12 +226,7 @@ fn step_turn_reached_reports_target_exactly_not_a_clamped_approach() {
     assert_eq!(heading, normalize_angle(0.03));
 }
 
-// MovingBody -- progression, budget, snapping
-
-/// A 5-hex straight line, one world unit apart, starting one unit before hex 0 -- every
-/// midpoint control point lands on a clean half-integer, and pre-aligning `facing` to the
-/// spline's own first-segment heading skips the turning phase entirely, so these tests can
-/// reason about walking progress in isolation.
+/// Прямая из 5 гексов с шагом в единицу, старт за единицу до гекса 0: каждая средняя контрольная точка — на чистом полуцелом, а предвыравнивание `facing` по курсу первого сегмента пропускает фазу поворота, так что тесты рассуждают о ходьбе в изоляции.
 fn straight_line_centers() -> (Vec3, [Vec3; 5]) {
     let start = Vec3::new(-1.0, 0.0, 0.0);
     let centers = [
@@ -289,10 +259,7 @@ fn start_pre_aligned_with_accounting(
 ) -> MovingBody {
     let path: Vec<usize> = (0..centers.len()).collect();
     let center_of = |hex: usize| centers[hex].to_array();
-    // Every centre lies along +X from `start`, so the first segment's own heading is `+X` --
-    // which is a STORED facing of `pi/2`, not `0` (`crate::logic::facing`'s invariant: stored
-    // is heading plus a quarter turn). Start already facing that, so these tests never enter
-    // the turning phase.
+    // Все центры лежат по +X от `start`, курс первого сегмента — `+X`, т.е. ХРАНИМЫЙ курс `pi/2`, а не `0` (инвариант `crate::logic::facing`: хранимый = курс плюс четверть оборота). Тело стартует уже так повёрнутым и в поворот не входит.
     MovingBody::start(
         start,
         FRAC_PI_2,
@@ -309,7 +276,7 @@ fn start_pre_aligned_with_accounting(
     .expect("valid inputs")
 }
 
-/// Runs a body to a standstill (arrival, or the live balance running out) under a huge `dt`.
+/// Прогоняет тело до остановки (прибытие или кончился живой баланс) под огромным `dt`.
 fn walk_to_a_stop(body: &mut MovingBody) {
     for _ in 0..100 {
         if body.is_arrived() {
@@ -331,9 +298,7 @@ fn a_pre_aligned_body_starts_walking_immediately_not_turning() {
 fn advancing_by_dt_moves_speed_times_dt_of_arc_length_before_the_first_milestone() {
     let (start, centers) = straight_line_centers();
     let mut body = start_pre_aligned(start, &centers, 100, 4, 2.0);
-    // First milestone (hex 0's own midpoint control point) sits 1.0 arc-length unit ahead
-    // (start=-1, midpoint(start,c0)=-0.5, so 0.5 in) -- well past 0.1*2.0=0.2, so this tick
-    // does not cross it.
+    // Первая веха (контрольная середина гекса 0) в 1.0 единицы дуги впереди (start=-1, midpoint(start,c0)=-0.5, внутри 0.5) — далеко за 0.1*2.0=0.2, этот тик её не пересекает.
     body.advance(0.1);
     let moved = body.position().distance(start);
     assert!((moved - 0.2).abs() < 1.0e-4, "moved={moved}");
@@ -344,19 +309,12 @@ fn advancing_by_dt_moves_speed_times_dt_of_arc_length_before_the_first_milestone
 fn nodes_are_crossed_in_order_and_snapped_to_the_exact_hex_centre() {
     let (start, centers) = straight_line_centers();
     let mut body = start_pre_aligned(start, &centers, 100, 4, 4.0);
-    // Speed 4.0, dt 1.0 -> 4.0 arc-length units in one tick, comfortably covering the first
-    // couple of milestones (module doc: "берётся максимум продвижения").
+    // Скорость 4.0, dt 1.0 → 4.0 единицы дуги за тик, с запасом покрывает первые вехи (док модуля: «берётся максимум продвижения»).
     body.advance(1.0);
     assert!(body.hexes_traveled() >= 1);
-    // Whatever hex was most recently crossed this tick, the reported position for that first
-    // crossing (well before this whole 4.0-unit tick completes past it) must have been exactly
-    // that hex's own centre at the instant of crossing -- checked here by re-running with a
-    // tick sized to land EXACTLY on the first milestone.
+    // Какой бы гекс ни пересекли последним за тик, позиция на первом пересечении (задолго до конца 4.0-единичного тика) была точным центром этого гекса — проверяется повтором с тиком, садящимся ровно на первую веху.
     let mut precise = start_pre_aligned(start, &centers, 100, 4, 4.0);
-    // First milestone is at arc length 1.0 (start=-1 -> mid(start,c0)=-0.5 -> that's the
-    // MILESTONE for hex 0? No: milestone for hex 0 is the control point *for* hex 0, i.e.
-    // mid(c0, c1) is hex 1's own milestone. Hex 0's milestone is control point index 1,
-    // mid(start, c0) = -0.5, arc length from start (-1.0) to -0.5 is 0.5.
+    // Веха гекса 0 — контрольная точка индекса 1, mid(start, c0) = -0.5, длина дуги от start (-1.0) до -0.5 — 0.5 (mid(c0, c1) — веха уже гекса 1).
     let first_milestone = 0.5;
     precise.advance(first_milestone / 4.0);
     assert_eq!(precise.hexes_traveled(), 1);
@@ -369,10 +327,7 @@ fn nodes_are_crossed_in_order_and_snapped_to_the_exact_hex_centre() {
 
 #[test]
 fn the_live_balance_runs_out_mid_route_and_the_body_stops_there_with_the_remainder_intact() {
-    // mp=14, mp_per_hex=4: the body enters hex 1 (mp 10), hex 2 (mp 6), hex 3 (mp 2) and is then
-    // refused by StepLimitDrv (`2 / 4 == 0`) -- 3 of the 5 hexes, with `14 mod 4 == 2` MP LEFT
-    // OVER (`sub_5BBA40`'s own consequence (2): the remainder does not burn, it stays available
-    // for a turn or a `use`).
+    // mp=14, mp_per_hex=4: тело входит в гекс 1 (mp 10), 2 (mp 6), 3 (mp 2) и затем отвергается StepLimitDrv (`2 / 4 == 0`) — 3 из 5 гексов, `14 mod 4 == 2` MP ОСТАЁТСЯ (следствие `sub_5BBA40`: остаток не сгорает, остаётся на поворот или `use`).
     let (start, centers) = straight_line_centers();
     let mut body = start_pre_aligned(start, &centers, 14, 4, 100.0);
     assert_eq!(
@@ -396,10 +351,7 @@ fn the_live_balance_runs_out_mid_route_and_the_body_stops_there_with_the_remaind
     );
 }
 
-/// The `sub_5BBA40` order -- deduct for the hex just entered, THEN ask `StepLimitDrv` whether
-/// another one is affordable. With a balance that is an exact multiple of the price, an
-/// implementation that asked one step too early (or too late) lands on 2 or 4 hexes; only the
-/// original's own order gives exactly `mp / price`.
+/// Порядок `sub_5BBA40`: списать за только что вошедший гекс, ЗАТЕМ спросить `StepLimitDrv`, потянет ли ещё. При балансе, кратном цене, реализация, спросившая на шаг раньше или позже, даст 2 или 4 гекса; ровно `mp / price` даёт только порядок оригинала.
 #[test]
 fn a_balance_that_is_an_exact_multiple_of_the_price_buys_exactly_that_many_hexes() {
     let (start, centers) = straight_line_centers();
@@ -410,8 +362,7 @@ fn a_balance_that_is_an_exact_multiple_of_the_price_buys_exactly_that_many_hexes
     assert_eq!(body.mp_remaining(), 0);
 }
 
-/// `sub_518DF0`'s combat gate, carried through the mover: out of combat NOTHING is deducted, so
-/// `StepLimitDrv`'s `MP / price` never falls to zero and the WHOLE route is walked.
+/// Боевой гейт `sub_518DF0` через ходока: вне боя НИЧЕГО не списывается, `MP / price` у `StepLimitDrv` никогда не падает до нуля, проходится ВЕСЬ маршрут.
 #[test]
 fn out_of_combat_the_whole_route_is_walked_and_not_one_point_is_spent() {
     let (start, centers) = straight_line_centers();
@@ -426,10 +377,7 @@ fn out_of_combat_the_whole_route_is_walked_and_not_one_point_is_spent() {
     assert_eq!(body.mp_remaining(), 14, "the balance must be untouched");
 }
 
-/// [`MovingBody::affordable_hexes`]'s out-of-combat branch, which a review read as unreachable
-/// by value. It is not: out of combat the mover walks the whole route however small the
-/// balance, so the number a caller REPORTS has to be the whole remainder -- `hex_budget` alone
-/// would under-report it. `14` MP at `4` MP/hex divides to `3`, and this body walks all `5`.
+/// Ветка [`MovingBody::affordable_hexes`] вне боя, которую ревью принял за недостижимую по значению. Достижима: вне боя ходок проходит весь маршрут при любом балансе, значит число, которое вызывающий СООБЩАЕТ, должно быть всем остатком — одного `hex_budget` недостаточно (недосообщит). `14` MP при `4` MP/гекс делится на `3`, а тело проходит все `5`.
 #[test]
 fn affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance() {
     let (start, centers) = straight_line_centers();
@@ -440,7 +388,7 @@ fn affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance()
         "the arithmetic this branch deliberately does NOT report out of combat"
     );
     assert_eq!(out_of_combat.affordable_hexes(), 5);
-    // ...and the walk it predicts is the walk that actually happens.
+    // ...и предсказанная ходьба — та, что происходит на самом деле.
     walk_to_a_stop(&mut out_of_combat);
     assert_eq!(out_of_combat.hexes_traveled(), 5);
     assert_eq!(
@@ -449,21 +397,14 @@ fn affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance()
         "nothing left of the route"
     );
 
-    // The same body IN combat is the case `hex_budget` answers, and the two must differ here
-    // or this test would pass on a mover that ignored the mode entirely.
+    // То же тело В бою — случай `hex_budget`, и два ответа здесь обязаны различаться, иначе тест прошёл бы на ходоке, вообще игнорирующем режим.
     let in_combat = start_pre_aligned(start, &centers, 14, 4, 100.0);
     assert_eq!(in_combat.affordable_hexes(), 3);
 }
 
-/// Every hex of a route is billed at the ONE price the mover was constructed with (`sub_5AD870`
-/// writes `mp_per_hex` into `UpdateMPDrv+12` once, when the Drv chain is built).
-///
-/// **This test cannot prove the SNAPSHOT half on its own**, and does not pretend to: nothing at
-/// this level is able to write `mp_per_hex` after construction, so asserting it still reads `4`
-/// afterwards would only be comparing a constant to itself. The real test for that lives in
-/// `tests/logic_movement.rs`
-/// (`a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way`), where
-/// `GameScene::set_gait` -- live since M5.8 -- genuinely reprices the body mid-route.
+/// Каждый гекс маршрута оценивается по ОДНОЙ цене, с которой сконструирован ходок (`sub_5AD870` пишет `mp_per_hex` в `UpdateMPDrv+12` один раз при сборке цепочки Drv).
+/// **Этот тест не может доказать половину про СНИМОК и не претендует**: на этом уровне ничто не пишет `mp_per_hex` после построения, и проверка «всё ещё `4`» сравнивала бы константу с самой собой. Настоящий тест — `tests/logic_movement.rs`
+/// (`a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way`), где `GameScene::set_gait` реально переоценивает тело посреди маршрута.
 #[test]
 fn every_hex_of_a_route_is_billed_at_the_price_the_mover_was_built_with() {
     let (start, centers) = straight_line_centers();
@@ -480,12 +421,9 @@ fn every_hex_of_a_route_is_billed_at_the_price_the_mover_was_built_with() {
 
 #[test]
 fn mp_spent_is_proportional_to_hexes_traveled_not_a_flat_one_time_charge() {
-    // Mutation coverage for "MP charged once instead of per hex": if `mp_spent` degenerated to
-    // a flat `mp_per_hex` regardless of `hexes_traveled`, this would see 4, not 8, after 2
-    // hexes.
+    // Мутация «MP списан один раз вместо каждого гекса»: если бы `mp_spent` выродился в плоскую `mp_per_hex` независимо от `hexes_traveled`, после 2 гексов было бы 4, а не 8.
     let (start, centers) = straight_line_centers();
-    // A slow speed and small dt so each tick crosses at most one ~1-unit-spaced milestone --
-    // otherwise a single large tick could jump straight past 2 hexes to more.
+    // Малая скорость и малый dt, чтобы каждый тик пересекал не больше одной вехи с шагом ~1: иначе один большой тик перескочил бы больше двух гексов.
     let mut body = start_pre_aligned(start, &centers, 100, 4, 4.0);
     for _ in 0..1000 {
         if body.hexes_traveled() >= 2 {
@@ -497,10 +435,7 @@ fn mp_spent_is_proportional_to_hexes_traveled_not_a_flat_one_time_charge() {
     assert_eq!(body.mp_spent(), 8);
 }
 
-/// `sub_5BB8B0`'s first-step gate: `head->slot2` is asked BEFORE anything is deducted, and a
-/// `0` answer re-attaches the body to the hex it is standing on -- so a body that cannot afford
-/// one hex walks ZERO hexes, never one "free" one. The gate has no combat term of its own
-/// (`sub_581A90`/`sub_5C03E0` never call `sub_5C3800`), so it applies in both modes.
+/// Гейт первого шага `sub_5BB8B0`: `head->slot2` спрашивается ДО списания, ответ `0` возвращает тело на его гекс — не потянувший гекс проходит НОЛЬ, а не один «бесплатный». Своего боевого члена у гейта нет (`sub_581A90`/`sub_5C03E0` не зовут `sub_5C3800`), он действует в обоих режимах.
 #[test]
 fn a_balance_that_cannot_pay_for_a_single_hex_starts_no_walk_at_all() {
     let (start, centers) = straight_line_centers();
@@ -528,9 +463,7 @@ fn a_balance_that_cannot_pay_for_a_single_hex_starts_no_walk_at_all() {
     );
 }
 
-/// The other half of `sub_581A90`: `carried_weight > max_weight` makes the budget `0` before MP
-/// is even divided, so the same first-step gate refuses an overloaded body outright -- with a
-/// balance that would otherwise buy the whole route many times over.
+/// Другая половина `sub_581A90`: `carried_weight > max_weight` обнуляет бюджет ещё до деления MP, поэтому тот же гейт первого шага отвергает перегруженное тело, даже когда баланса хватило бы на весь маршрут много раз.
 #[test]
 fn an_overloaded_body_starts_no_walk_at_all_however_much_mp_it_holds() {
     let (start, centers) = straight_line_centers();
@@ -553,16 +486,9 @@ fn an_overloaded_body_starts_no_walk_at_all_however_much_mp_it_holds() {
     );
 }
 
-/// **Task D1: an order with no movement-point limiter in its chain is refused by nobody.**
-///
-/// `PoL::MovePersonAct::start` (`0x633810`) hands `sub_5AD870` the word `0x80020`, which carries
-/// neither `StepLimitDrv` (`0x8`) nor `MPLimitDrv` (`0x4`) nor `UpdateMPDrv` (`0x1`) — see
-/// [`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`] for the `test bl, N` behind each. So a
-/// cutscene walks a body with no points left, an overloaded body, and a whole route none of them
-/// could pay for, taking nothing off the balance on the way.
-///
-/// Both refusal cases of the two tests above are re-run here with the limiter off, which is the
-/// only difference between them.
+/// Приказ без ограничителя очков движения в цепочке не отвергает никто. `PoL::MovePersonAct::start` (`0x633810`) отдаёт `sub_5AD870` слово `0x80020`, не несущее ни `StepLimitDrv` (`0x8`), ни `MPLimitDrv` (`0x4`), ни `UpdateMPDrv` (`0x1`)
+/// (см. [`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`], `test bl, N` за каждым): ролик ведёт тело без очков, перегруженное тело и маршрут, который никто не оплатил бы, ничего не снимая с баланса.
+/// Оба отказа двух тестов выше перепрогнаны здесь с выключенным ограничителем — это их единственная разница.
 #[test]
 fn a_scripted_walk_carries_no_limiter_and_is_refused_by_nothing() {
     let (start, centers) = straight_line_centers();
@@ -579,8 +505,7 @@ fn a_scripted_walk_carries_no_limiter_and_is_refused_by_nothing() {
         "overloaded: the same gate, the same absent decorator"
     );
 
-    // ...and the WHOLE route is walked, with the balance untouched, on a route the body could
-    // never afford: 4 MP at 4 MP/hex buys exactly one hex under the player's own word.
+    // ...и проходится ВЕСЬ маршрут с нетронутым балансом на маршруте, недоступном телу: 4 MP при 4 MP/гекс покупают ровно один гекс по слову игрока.
     let mut body = MovingBody::start(
         start, 0.0, &path, center_of, 4, 4, false, false, false, 2.0, 1.0,
     )
@@ -628,8 +553,7 @@ fn a_body_not_already_facing_the_first_step_turns_before_walking() {
     let (start, centers) = straight_line_centers();
     let path: Vec<usize> = (0..centers.len()).collect();
     let center_of = |hex: usize| centers[hex].to_array();
-    // A stored facing of `0` looks along `-Y` (`crate::logic::facing`), 90 deg away from the
-    // `+X` direction the path actually goes -- so this body must turn before it walks.
+    // Хранимый курс `0` смотрит вдоль `-Y` (`crate::logic::facing`), на 90 deg от `+X`, куда идёт путь, — тело обязано повернуться, прежде чем идти.
     let mut body = MovingBody::start(
         start, 0.0, &path, center_of, 100, 4, false, true, true, 2.0, 1.0,
     )
@@ -640,8 +564,7 @@ fn a_body_not_already_facing_the_first_step_turns_before_walking() {
         start,
         "must not move at all while still turning"
     );
-    // Advance long enough (many ticks) to finish the turn, then confirm it actually switches
-    // to walking and starts moving.
+    // Достаточно тиков, чтобы закончить поворот, и убедиться, что оно перешло к ходьбе и двинулось.
     for _ in 0..1000 {
         if body.progress() == Progress::Walking {
             break;
@@ -653,20 +576,13 @@ fn a_body_not_already_facing_the_first_step_turns_before_walking() {
     assert!(body.position().distance(start) > 0.0);
 }
 
-// The facing convention (`crate::logic::facing`) as this module actually stores it
-
-/// A body physically walking along `+X` must store `pi/2`, and [`facing::forward`] of what it
-/// stores must point back along `+X` -- i.e. the angle this module hands to
-/// `skin_pass`/`vision` is `sub_44F260`'s `atan2(dx, -dy)`, not a bare `atan2(dy, dx)`.
-/// **This is the walking-sideways defect's own regression test**
-/// (`docs/bugs/2026-08-04-walking-sideways.md`): before the fix this stored `0`, and the body
-/// was drawn with `RotZ(0)` -- a quarter turn away from where its feet were going.
+/// Тело, идущее по `+X`, хранит `pi/2`, а [`facing::forward`] от хранимого смотрит обратно вдоль `+X`: угол, который модуль отдаёт `skin_pass`/`vision`, — `atan2(dx, -dy)` `sub_44F260`, а не голый `atan2(dy, dx)`.
+/// **Регрессионный тест дефекта «ходит боком»** (`docs/bugs/2026-08-04-walking-sideways.md`): до исправления хранился `0`, тело рисовалось с `RotZ(0)` — на четверть оборота от направления ног.
 #[test]
 fn a_walking_body_stores_its_heading_plus_a_quarter_turn() {
     let (start, centers) = straight_line_centers();
     let mut body = start_pre_aligned(start, &centers, 100, 4, 2.0);
-    // Past `s == 0`, so the facing really comes from the spline tangent (`facing_from_spline`)
-    // rather than being the pre-aligned starting value handed back unchanged.
+    // Дальше `s == 0`, чтобы курс действительно шёл из касательной сплайна (`facing_from_spline`), а не возвращал предвыровненное стартовое значение.
     body.advance(0.3);
     assert_eq!(
         body.progress(),
@@ -685,10 +601,7 @@ fn a_walking_body_stores_its_heading_plus_a_quarter_turn() {
     );
 }
 
-/// The same convention on the OTHER side of the module: the turn-before-walking target
-/// [`MovingBody::start`] computes is in stored units too, so a body that starts out looking
-/// `-Y` (stored `0`) and is sent along `+X` turns through exactly a quarter turn, not a half
-/// one and not none at all.
+/// Та же конвенция на ДРУГОЙ стороне модуля: цель поворота перед ходьбой в [`MovingBody::start`] тоже в хранимых единицах, так что тело, смотрящее `-Y` (хранимый `0`) и посланное по `+X`, поворачивается ровно на четверть оборота, а не на пол-оборота и не нуль.
 #[test]
 fn the_turn_target_is_in_stored_units_too() {
     let (start, centers) = straight_line_centers();
@@ -712,8 +625,6 @@ fn the_turn_target_is_in_stored_units_too() {
     );
 }
 
-// action_for
-
 #[test]
 fn action_for_matches_the_measured_table() {
     assert_eq!(action_for(Progress::Turning, Gait::Walk), Action::Turn);
@@ -724,10 +635,7 @@ fn action_for_matches_the_measured_table() {
     assert_eq!(action_for(Progress::Arrived, Gait::Run), Action::Stay);
 }
 
-// walking_clip_pool -- real `species/*.txt` data, same "skip when the corpus is not mounted"
-// convention `level/scene.rs`'s own real-corpus tests use (that module's `game_dir`/`real_level`
-// helpers), rather than hand-building a 4-block/15-row synthetic fixture just to exercise a
-// lookup `crate::model::species::Species::clips` itself already tests exhaustively.
+// `walking_clip_pool` — на настоящих данных `species/*.txt` с тем же «пропуск, когда корпус не смонтирован», что у реальных тестов `level/scene.rs` (хелперы `game_dir`/`real_level`), а не рукописная фикстура 4 блока/15 строк ради поиска, который `crate::model::species::Species::clips` и так исчерпывающе тестирует.
 
 fn load_dwarf_species() -> Option<Species> {
     let base = crate::test_support::paths::game_dir();
@@ -735,10 +643,7 @@ fn load_dwarf_species() -> Option<Species> {
     Some(Species::parse("dwarf", &bytes).expect("dwarf.txt must parse"))
 }
 
-/// `walking_clip_pool` is nothing but [`action_for`] plus [`Species::clips`] -- this pins that
-/// composition against `dwarf.txt`'s own real `Simple Stand:` rows (measured directly: `Walk` =
-/// `dwarf_f_st_walk`, `Turn` = `dwarf_f_st_turn`, `Stay` = the `dwarf_f_st_stay_*` pool),
-/// exactly the three [`Progress`] states a moving body's rig cycles through.
+/// `walking_clip_pool` — только [`action_for`] плюс [`Species::clips`]; тест фиксирует композицию на настоящих строках `Simple Stand:` у `dwarf.txt` (измерено: `Walk` = `dwarf_f_st_walk`, `Turn` = `dwarf_f_st_turn`, `Stay` = пул `dwarf_f_st_stay_*`) — три состояния [`Progress`], через которые идёт риг.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn walking_clip_pool_reads_walk_turn_and_stay_off_the_real_simple_stand_block() {
@@ -774,11 +679,8 @@ fn walking_clip_pool_reads_walk_turn_and_stay_off_the_real_simple_stand_block() 
     assert!(!arrived.is_empty());
 }
 
-/// The shipped `Sit:` block's own crawl-only quirk (this function's own doc): `Run` and `Walk`
-/// must resolve to the SAME clip list once `stance` is [`Stance::Sit`] -- there is no separate
-/// "crouched run" clip in the data, only `dwarf_f_sit_walk` played either way. Also the mutation
-/// guard for "read `Stance::SimpleStand` no matter what `stance` argument was passed": the Sit
-/// pool must differ from the SimpleStand one measured above.
+/// У `dwarf.txt` блок `Sit:` ползёт всегда: `Run` и `Walk` при [`Stance::Sit`] разрешаются в ОДИН список клипов (отдельного «бега в приседе» в данных нет, играется `dwarf_f_sit_walk`; у других видов это не так, см. док [`action_for`]-пула). Заодно защита от мутации
+/// «читать `Stance::SimpleStand`, что бы ни передали»: пул `Sit` обязан отличаться от пула `SimpleStand`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn walking_clip_pool_crouched_run_equals_crouched_walk_on_real_data() {
