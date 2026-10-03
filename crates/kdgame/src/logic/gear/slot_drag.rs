@@ -461,7 +461,7 @@ pub fn drop_into(
     )
 }
 
-/// Сброс патронов на ствол в слоте рук (`HandsSlotStrategy` слот 7 = `sub_5B1300`): `Some` — сброс разрешён этой веткой, `None` — идти общим путём.
+/// Сброс патронов на ствол в слоте рук (`HandsSlotStrategy`): `Some` — сброс разрешён этой веткой, `None` — идти общим путём.
 #[allow(clippy::too_many_arguments)]
 fn try_hands_ammo_load(
     view: &SlotGroupView,
