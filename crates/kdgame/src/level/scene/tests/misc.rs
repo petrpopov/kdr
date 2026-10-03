@@ -647,7 +647,7 @@ fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
     assert!(
         scene.god_teams.contains(squad::PLAYER_TEAM),
@@ -688,7 +688,7 @@ fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     scene.on_event(key_event(KeyCode::KeyA, true), &mut ctx);
 
@@ -747,7 +747,7 @@ fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     scene.on_event(key_event(KeyCode::KeyO, true), &mut ctx);
     assert_eq!(
@@ -824,7 +824,7 @@ fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
 
     let carried: Vec<&crate::logic::carried::Carried> = scene
@@ -883,7 +883,7 @@ fn the_items_key_creates_a_template_when_the_file_is_absent() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     // Паники быть не должно: файла нет — шаблон создан, рюкзак пуст.
     scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
 
@@ -911,7 +911,7 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     scene.debug_set_body_health(fighter, 3);
     let health_before = scene.body(fighter).health;
     let mp_before = scene.body(fighter).current_mp;
@@ -947,7 +947,7 @@ fn the_cheat_keys_are_dead_while_the_journal_is_open() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     scene.debug_set_body_health(fighter, 3);
     let health_before = scene.body(fighter).health;
     let mp_before = scene.body(fighter).current_mp;

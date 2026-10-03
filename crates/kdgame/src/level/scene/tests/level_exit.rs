@@ -138,7 +138,7 @@ fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let before = scene.turn_counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert!(scene.exit_question.is_none(), "nothing to ask about");
@@ -1063,11 +1063,14 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
-    assert!(scene.pressed.shift, "`Shift` down latches");
-    assert!(scene.held_keys.shift, "...in both arrays the port keeps");
+    assert!(scene.input.pressed.shift, "`Shift` down latches");
+    assert!(
+        scene.input.held_keys.shift,
+        "...in both arrays the port keeps"
+    );
 
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert!(
@@ -1082,16 +1085,16 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
         "the question still swallows the key -- the latch is what moved, not the modality"
     );
     assert!(
-        !scene.pressed.shift,
+        !scene.input.pressed.shift,
         "a release the modal swallowed must still clear the modifier"
     );
-    assert!(!scene.held_keys.shift);
+    assert!(!scene.input.held_keys.shift);
 
     // Вопрос закрыт «нет»: уровень тот же, модификатор не залип.
     click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
     assert!(scene.exit_question.is_none());
     assert_eq!(scene.level_name, "h_house");
-    assert!(!scene.pressed.shift);
+    assert!(!scene.input.pressed.shift);
 }
 
 /// Многочленный отряд (парный тест к [`key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself`]). Отряд ПРИЕЗЖАЕТ, а не формируется таблицей назначения: [ДАН] у двух карт с тремя строками `team == "player"` (`prison`, `cybercenter`, `crate::logic::squad`) все эти строки с ПУСТОЙ ячейкой фазы, уровень не сажает ни одну — это цели `spawnz(player)`/`spawnz(tony)` актов `cybr_tony_act`/`prison_*_act` (`load_population`). Многочленный отряд приходит так, как игра его доставляет, — через [`Incoming`] ([`GameScene::go_through_exit`]); имена — три `cybercenter`, чьи тела на этой карте настоящие.

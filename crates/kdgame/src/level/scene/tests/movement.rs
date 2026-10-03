@@ -63,7 +63,7 @@ fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     // 1. Настоящий путь до перехода: `Enter` → вопрос → «да».
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);

@@ -249,7 +249,7 @@ impl GameScene {
         use crate::shell::question_box::Answer;
 
         self.layout_overlays();
-        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         // Оба входа одного ответа, как в [`Self::pump_ingame_menu`]: мышь (слот 41, `sub_476CC0`) и `Y`/`N` (слот 37, `sub_477370`) пишут один `QuestionBox+0x60`, делят один исход `match` ниже.
         let (answer, slot) = match event {
             UiEvent::MouseButton {
@@ -288,8 +288,8 @@ impl GameScene {
         match answer {
             Answer::Yes => {
                 self.exit_question = None;
-                self.captured = false;
-                self.pressed.clear();
+                self.input.captured = false;
+                self.input.pressed.clear();
                 Some(self.go_through_exit(slot, present))
             }
             // `sub_569F30` оставил `this[6] = 4`: ход проходит, отряд остаётся.
@@ -311,7 +311,7 @@ impl GameScene {
         use crate::shell::question_box::Answer;
 
         self.layout_overlays();
-        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let answer = match event {
             UiEvent::MouseButton {
                 button: UiMouseButton::Left,
@@ -416,7 +416,7 @@ impl GameScene {
         use crate::shell::question_box::Answer;
 
         self.layout_overlays();
-        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let answer = match event {
             UiEvent::MouseButton {
                 button: UiMouseButton::Left,
@@ -476,7 +476,7 @@ impl GameScene {
         use crate::shell::question_box::Answer;
 
         self.layout_overlays();
-        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let answer = match event {
             UiEvent::MouseButton {
                 button: UiMouseButton::Left,
@@ -670,8 +670,8 @@ impl GameScene {
     /// Исполнить отложенную смену сцены на форму меню ([`Self::pending_shell_menu`]), если запрошена: `[ДИЗ]` такт 2 `WinGameAct` делает `sub_47B240(sub_403D20(), off_6F28AC)` — снос уровня уходом на `CreditsMenu`. `None` — запроса нет.
     pub(in crate::level::scene) fn serve_pending_shell_menu(&mut self) -> Option<SceneCmd> {
         let form = self.pending_shell_menu.take()?;
-        self.captured = false;
-        self.pressed.clear();
+        self.input.captured = false;
+        self.input.pressed.clear();
         Some(SceneCmd::Switch(SceneNode::Canvas(Box::new(
             MenuScene::open(
                 self.assets.clone(),

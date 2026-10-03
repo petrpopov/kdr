@@ -191,8 +191,8 @@ pub struct GameScene {
     /// Не делится с [`Self::world_trace`] — маски курсора (`103`) и halo (`23`) режут ещё по четыре бита флагов.
     camera_trace: WorldTrace,
     camera: Camera,
-    pressed: PressedKeys,
-    captured: bool,
+    /// Ввод: нажатые клавиши и кнопки мыши, смещение курсора, захват, двойной щелчок, размер кадра и масштаб интерфейса.
+    input: InputState,
     gpu: Option<GpuLevel>,
     gpu_error: Option<String>,
     load_trace: LevelTrace,
@@ -201,9 +201,6 @@ pub struct GameScene {
     /// Часы анимации уровня, секунды (`dword_70D960`, монотонный накопитель). `tick` двигает реальным временем,
     /// [`Self::set_clock_seconds`] фиксирует для тестов.
     clock_seconds: f32,
-    /// Детектор пары кликов ≙ `CMouse` оригинала ([`crate::level::double_click`]).
-    /// Обновляется на каждое нажатие левой кнопки до разбора: пара живёт на МЫШИ, а не на виджете.
-    double_click: crate::level::double_click::DoubleClick,
     /// `system.video.gamma` (уже ограничена) — показатель тоновой кривой финального прохода; `set_gamma` переопределяет.
     gamma: f32,
     /// `-phase N`: выбирает записи `Scripts/Spawn/<level>.txt` с этой фазой; `None` — флаг не задан (фаза 0).
@@ -290,23 +287,7 @@ pub struct GameScene {
     /// Выбранное тело (номер сущности) — аналог единственного поля выбора `GameForm` оригинала (цель `sub_56B0E0`).
     /// Выбор не пуст с самого начала: слот 11 `UsualSpawner` выбирает бойца при расстановке ([`Self::select_on_level_entry`]).
     selected: Option<usize>,
-    /// Физический размер кадра по последнему [`Self::render`]; нужен [`Self::update_cursor_pick`], который бывает из цикла событий.
-    /// `(0, 0)` до первого кадра = «целиться не во что».
-    frame_size: (u32, u32),
-    /// HiDPI: ЦЕЛЫЙ масштаб интерфейсного слоя ([`skin_ui::scene::GpuFrame::whole_ui_scale`]).
-    /// Раскладка и хит-тест интерфейса идут в логических пикселях «[`Self::frame_size`] ÷ [`Self::ui_scale`]» ([`Self::ui_canvas`]),
-    /// иначе HUD 640×480 на retina был бы мелким. Физическим остаётся кадр; пишется из [`Self::render`] и [`UiEvent::ScaleFactorChanged`]. `1` до первого кадра.
-    ui_scale: u32,
-    /// Собственный курсор порта ≙ `CMouse+0x10`/`+0x14` (снимок `dword_70DA40`/`dword_70DA44`),
-    /// физические пиксели кадра; не позиция ОС-указателя: двигают относительные счётчики
-    /// (`UiEvent::RelativeMouseMotion` → [`Self::advance_own_cursor`], ≙ [ДИЗ] `0x4AD1F3`), зажим
-    /// `[-1, W] × [-1, H]` ([ДИЗ] `0x46AE56`: `sub_4AD600(-1, -1, width, height)`), арифметика —
-    /// [`crate::logic::cursor`]. Нужен полосе краевого скролла (`x < 2.0`, `x > W - 3`, [ДИЗ]
-    /// `0x682300`, `0x403094`): с позицией ОС события за кромкой пропадали. `None` до первого
-    /// кадра, затем [`Self::own_cursor`] сеет центром (`sub_46AE20` → `sub_4AD640(width >> 1,
-    /// height >> 1)`, [ДИЗ] `0x46AE61`).
-    cursor_screen: Option<(f32, f32)>,
-    /// Результат единого трейса курсора (`crate::logic::pick::pick_ray`), производное от позы камеры, [`Self::cursor_screen`], [`Self::frame_size`], [`Self::bodies`].
+    /// Результат единого трейса курсора (`crate::logic::pick::pick_ray`), производное от позы камеры, [`InputState::cursor_screen`], [`InputState::frame_size`], [`Self::bodies`].
     /// `None` до первого обновления или без [`Self::grid`]; обновление — по [`Self::cursor_pick_dirty`].
     cursor_pick: Option<Pick>,
     /// `true`, когда [`Self::cursor_pick`] устарел: сменились поза камеры, курсор или размер кадра.
@@ -318,20 +299,8 @@ pub struct GameScene {
     /// Горизонтальный размах уровня `[min_x, min_y, max_x, max_y]` из центров гексов [`Self::grid`], для [`crate::level::camera::Camera::clamp_to_level`].
     /// Оригинал берёт целочисленные размеры сетки (`sub_4C5C40`, `dword_70FC4C+4`/`+8`). `None` до первого запроса и без сетки.
     grid_world_extent: Option<[f32; 4]>,
-    /// Зажатые кнопки мыши `(left, right, middle)` для жестов камеры (`sub_402CF0`).
-    /// ПСК: какая глобальная оригинала (`dword_70DA68`, `dword_70DA5C`, `dword_70DA74`) какая кнопка — не определено.
-    /// ОТСТУПЛЕНИЕ: орбита — правая кнопка, зум — левая+правая, сдвиг сцены — средняя (левая занята тактическим кликом).
-    held_mouse_buttons: (bool, bool, bool),
-    /// Сдвиг мыши с прошлого тика, уже умноженный на [`Self::mouse_sensitivity`] (`dword_70DA48`/`dword_70DA4C`).
-    /// Копится из `UiEvent::RelativeMouseMotion`, а НЕ из разности `CursorPosition`: оригинал читает относительные счётчики
-    /// DirectInput (`CMouse::poll`, [ДИЗ] `0x4AD1AA`), а позиция ОС уже прошла кривую ускорения. `CursorPosition` ведёт только выбор и краевой скролл.
-    cursor_delta: (f32, f32),
     /// Тела, чей курс изменил [`Self::set_body_facing`]; [`Self::take_facing_changes`] превращает их в пуши трансформов GPU.
     facing_pushes: BTreeSet<usize>,
-    /// `system.input.sensitivity` — `CMouse+0xC`, множитель внутри устройства ([ДИЗ] `0x4AD1AA..0x4AD1BF`: `movss xmm3,[edi+0xC]`; `mulss xmm1,xmm3`; `+= [edi+0x18]`).
-    /// Масштабирует орбиту, сдвиг и зум-перетаскивание, но не колесо. Дефолт `1.7` ([ДИЗ] `sub_4908A0`, `0x3fd9999a`).
-    /// Ползунок настроек действует сразу (`sub_4AD680`): поле обновляет [`Self::refresh_live_settings`].
-    mouse_sensitivity: f32,
     /// Сделан ли уже начальный ход камеры уровня.
     /// ПСК: у оригинала нет стартовой позы, лишь `LookAt(squad, 0.2)` после расстановки отряда (исключено: `left`/`top` в `levels.txt` — нули на всех 39 уровнях,
     /// `Scripts/camera.txt`, `sub_4B0FD0`, `sub_4C5540` — `SetCamera` зовёт только сплайновая камера); порт делает это ровно один раз.
@@ -644,9 +613,6 @@ pub struct GameScene {
     /// Липкий режим ВЗЛОМА: бит 2 `GameForm+40`, переключается `sub_56B700` (`*(this+10) ^= 4`) клавишей `H`, сбрасывается `HackCursorMgr::onClick` (`sub_568FB0`): одно нажатие = одна попытка.
     /// Пока поднят, [`crate::logic::cursor_manager::adviser`] отвечает `hack` над чем угодно: бит проверяется ДО цепочки `sub_56ED30`.
     hack_mode: bool,
-    /// Какие из пяти клавиш-модификаторов зажаты в этом кадре — половина `byte_70DC88[DIK]` каждого предиката `UsualCursorAdviser` (`sub_56DCE0`, `sub_56DA30`, `sub_56D9D0`, `sub_56DCB0`, `sub_56DCD0`).
-    /// Оригинал читает массив DirectInput; winit узнаёт о клавише из события, поэтому состояние защёлкивается. Через него достижимы `Use`, `Attack`, `Treatment`, `Rotate`, `Swap`.
-    held_keys: cursor_manager::HeldKeys,
     /// `Scripts/Interface/Cursors.txt` как его держит `MenuMgr::ic_MouseCursor` (`0x478430`): двенадцать строк, порядок строки = индекс картинки. Читается в [`load_interface`].
     /// Пустая таблица — не ошибка: [`Self::cursor_mode`] оставляет системный курсор видимым.
     cursor_table: crate::logic::cursors::CursorTable,

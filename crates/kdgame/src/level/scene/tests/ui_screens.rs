@@ -78,8 +78,8 @@ fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
         !scene.cursor_table.is_empty(),
         "Scripts/Interface/Cursors.txt must be read at level load"
     );
-    scene.frame_size = (800, 600);
-    scene.cursor_screen = Some((123.0, 234.0));
+    scene.input.frame_size = (800, 600);
+    scene.input.cursor_screen = Some((123.0, 234.0));
     let frame = scene.interface_overlay(800, 600);
     let quad = frame.quads.last().expect("the frame is not empty");
     let key = frame.textures[quad.texture].key.as_str();
@@ -107,7 +107,7 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
     let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     let quiet = scene.interface_overlay(800, 600);
     assert!(
@@ -121,7 +121,10 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
         present: None,
     };
     scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
-    assert!(scene.pressed.tab, "клавиша защёлкнута как УДЕРЖИВАЕМАЯ");
+    assert!(
+        scene.input.pressed.tab,
+        "клавиша защёлкнута как УДЕРЖИВАЕМАЯ"
+    );
 
     let banners = scene.banner_overlays(800, 600);
     assert!(
@@ -200,7 +203,7 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
 
     // Отпускание гасит всё: флаг удерживаемый, не переключатель.
     scene.on_event(key_event(KeyCode::Tab, false), &mut ctx);
-    assert!(!scene.pressed.tab);
+    assert!(!scene.input.pressed.tab);
     assert!(scene.banner_overlays(800, 600).is_empty());
 }
 
@@ -209,8 +212,8 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
 #[test]
 fn the_cursor_survives_the_hidden_movement_curtain() {
     let mut scene = real_h_house();
-    scene.frame_size = (800, 600);
-    scene.cursor_screen = Some((10.0, 20.0));
+    scene.input.frame_size = (800, 600);
+    scene.input.cursor_screen = Some((10.0, 20.0));
     scene.forms.enter_hm(
         crate::logic::hidden_movement_screen::SIDE_ENEMY,
         &mut scene.screens,
@@ -315,8 +318,8 @@ fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
         "weapon_icon",
     )
     .expect("weapon_icon must be visible when armed");
-    scene.frame_size = (800, 600);
-    scene.cursor_screen = Some((x as f32, y as f32));
+    scene.input.frame_size = (800, 600);
+    scene.input.cursor_screen = Some((x as f32, y as f32));
     scene.on_event(right_mouse_event(true), &mut ctx);
 
     assert_eq!(
@@ -347,8 +350,8 @@ fn a_right_click_does_not_close_the_say_window() {
         text: &text,
         present: None,
     };
-    scene.frame_size = (800, 600);
-    scene.cursor_screen = Some((400.0, 300.0));
+    scene.input.frame_size = (800, 600);
+    scene.input.cursor_screen = Some((400.0, 300.0));
     scene.on_event(right_mouse_event(true), &mut ctx);
     scene.on_event(right_mouse_event(false), &mut ctx);
     assert!(
@@ -396,7 +399,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
 
     // Tab зажат, тело в тумане — имени нет. Шрифт подписи рендер догружает лениво (`ensure_font`); тесту нужен раньше.
     scene.ensure_font(crate::level::banners::FONT);
-    scene.pressed.tab = true;
+    scene.input.pressed.tab = true;
     let banners_before: Vec<String> = scene
         .banner_overlays_inner(800, 600, true)
         .into_iter()
@@ -430,8 +433,8 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
             .expect("цель обязана проецироваться в кадр")
     };
     let aim_at_target = |scene: &mut GameScene| {
-        scene.frame_size = (800, 600);
-        scene.cursor_screen = Some(aim);
+        scene.input.frame_size = (800, 600);
+        scene.input.cursor_screen = Some(aim);
         scene.update_cursor_pick();
         scene.cursor_pick.as_ref().is_some_and(|pick| {
             matches!(pick, crate::logic::pick::Pick::Body { id, .. } if *id as usize == target)
@@ -599,7 +602,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
         "у выбранного тела должны быть характеристики, иначе тест ничего не меряет"
     );
 
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let frame = scene.interface_overlay(800, 600);
 
     // Картинка портрета в кадре и загружена: заглушка промаха была бы 1x1 — она стояла бы здесь, не догрузи `load_portraits` большой портрет.
@@ -799,13 +802,13 @@ fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     // Нажатие пришло, отпускание потерялось.
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
-    assert!(scene.held_keys.shift);
+    assert!(scene.input.held_keys.shift);
     assert!(
-        crate::logic::cursor_manager::adviser(scene.held_keys, scene.sticky_modes()).rotate,
+        crate::logic::cursor_manager::adviser(scene.input.held_keys, scene.sticky_modes()).rotate,
         "залипший `Shift` — это и есть `Rotate`: `sub_56DCB0` не смотрит больше ни на что"
     );
 
@@ -820,11 +823,13 @@ fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
         &mut ctx,
     );
     assert!(
-        !scene.held_keys.shift,
+        !scene.input.held_keys.shift,
         "состояние платформы обязано перебивать защёлку — иначе клик по карте так и останется поворотом"
     );
-    assert!(!scene.pressed.shift, "и второй массив порта тоже");
-    assert!(!crate::logic::cursor_manager::adviser(scene.held_keys, scene.sticky_modes()).rotate);
+    assert!(!scene.input.pressed.shift, "и второй массив порта тоже");
+    assert!(
+        !crate::logic::cursor_manager::adviser(scene.input.held_keys, scene.sticky_modes()).rotate
+    );
 
     // Обратная сторона: платформа говорит «зажат» — флаг встаёт, даже без ребра.
     scene.on_event(
@@ -836,8 +841,10 @@ fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
         },
         &mut ctx,
     );
-    assert!(scene.held_keys.shift && scene.held_keys.ctrl && !scene.held_keys.alt);
-    assert!(scene.pressed.shift);
+    assert!(
+        scene.input.held_keys.shift && scene.input.held_keys.ctrl && !scene.input.held_keys.alt
+    );
+    assert!(scene.input.pressed.shift);
 }
 
 /// ≙ `sub_465730` (код 2 → контроллер 1) → `sub_56E060` ветка 1 = `sub_56B0E0`: одинарный клик по значку техники ВЫДЕЛЯЕТ машину, камеру не трогает; камера — только код 3 (двойной клик).
@@ -856,7 +863,7 @@ fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
     scene.select(hacker);
 
     // Клик идёт через `Self::frame_size`: она должна совпасть с раскладкой, по которой вычислен курсор.
-    scene.frame_size = (1280, 720);
+    scene.input.frame_size = (1280, 720);
     let (width, height) = (1280, 720);
     let frame = scene.icon_frame(width, height);
     let icon = frame
@@ -865,7 +872,7 @@ fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
         .find(|icon| icon.body == robot)
         .cloned()
         .expect("взломанная машина обязана дать значок");
-    scene.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
+    scene.input.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);

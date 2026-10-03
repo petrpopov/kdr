@@ -274,23 +274,23 @@ impl GameScene {
         }
     }
 
-    /// Шов headless-прогона: размер кадра БЕЗ настоящей отрисовки. В живом окне [`Self::frame_size`] пишет только [`Self::render`], а клику вне окна нечего анпроецировать; размер поднимается по тому же правилу — «изменилось ⇒ [`Self::cursor_pick_dirty`]». Масштаб интерфейса не трогает (`1`), см. [`Self::debug_set_frame_size_scaled`].
+    /// Шов headless-прогона: размер кадра БЕЗ настоящей отрисовки. В живом окне [`InputState::frame_size`] пишет только [`Self::render`], а клику вне окна нечего анпроецировать; размер поднимается по тому же правилу — «изменилось ⇒ [`Self::cursor_pick_dirty`]». Масштаб интерфейса не трогает (`1`), см. [`Self::debug_set_frame_size_scaled`].
     #[doc(hidden)]
     pub fn debug_set_frame_size(&mut self, width: u32, height: u32) {
         self.debug_set_frame_size_scaled(width, height, 1);
     }
 
-    /// HiDPI-вариант шва: размер ФИЗИЧЕСКОГО кадра плюс ЦЕЛЫЙ масштаб интерфейса ([`Self::ui_scale`]) — вход живого кадра ([`GpuFrame::scale_factor`] → [`skin_ui::scene::GpuFrame::whole_ui_scale`]), но целым, чтобы тест задавал ровно проверяемое. [`Self::ui_canvas`] видит физику ÷ масштаб.
+    /// HiDPI-вариант шва: размер ФИЗИЧЕСКОГО кадра плюс ЦЕЛЫЙ масштаб интерфейса ([`InputState::ui_scale`]) — вход живого кадра ([`GpuFrame::scale_factor`] → [`skin_ui::scene::GpuFrame::whole_ui_scale`]), но целым, чтобы тест задавал ровно проверяемое. [`Self::ui_canvas`] видит физику ÷ масштаб.
     #[doc(hidden)]
     pub fn debug_set_frame_size_scaled(&mut self, width: u32, height: u32, ui_scale: u32) {
         let size = (width, height);
-        if size != self.frame_size {
-            self.frame_size = size;
+        if size != self.input.frame_size {
+            self.input.frame_size = size;
             self.cursor_pick_dirty = true;
         }
         // Тот же инвариант смены множителя, что у [`Self::set_ui_scale`], без входа-дроби: тест задаёт целое.
-        if self.ui_scale != ui_scale.max(1) {
-            self.ui_scale = ui_scale.max(1);
+        if self.input.ui_scale != ui_scale.max(1) {
+            self.input.ui_scale = ui_scale.max(1);
             self.cursor_pick_dirty = true;
         }
     }
@@ -595,8 +595,8 @@ impl GameScene {
              armed={:?}",
             self.player_input_locked(),
             self.player_side_has_the_turn(),
-            self.cursor_screen,
-            self.frame_size,
+            self.input.cursor_screen,
+            self.input.frame_size,
             self.armed_screen_button,
         )
     }

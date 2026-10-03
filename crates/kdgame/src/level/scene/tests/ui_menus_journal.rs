@@ -141,8 +141,8 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
     lay_out_hud_for_clicks(&mut scene);
     let (x, y) = find_monitor_point(scene.hud.as_ref().expect("h_house builds a HUD"), 0)
         .expect("panel 0 must be hit-testable at 800x600");
-    scene.frame_size = (800, 600);
-    scene.cursor_screen = Some((x as f32, y as f32));
+    scene.input.frame_size = (800, 600);
+    scene.input.cursor_screen = Some((x as f32, y as f32));
     scene.on_event(right_mouse_event(true), &mut ctx);
     scene.on_event(right_mouse_event(false), &mut ctx);
 
@@ -166,9 +166,9 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     // Ровно по центру: краевой скролл — второй, независимый способ движения камеры (`camera_input::camera_commands` шаг 3), и мерить нужно не его.
-    scene.cursor_screen = Some((400.0, 300.0));
+    scene.input.cursor_screen = Some((400.0, 300.0));
     let frame = Duration::from_millis(16);
 
     // Открывающее движение камеры (`squad_introduced`) — ПОЛЁТ (`Cameraman::MoveTo`, 0.2 с), на один кадр не садится. Кроме него вид двигает `first_scene_act` из `__sys.act:45` на `h_house` (кампания открывается на этой карте): два `camfocus` по 0.5 с и `camfollow` на ~2.5 с скриптового времени. «Покой» значит «очередь актов пуста И ничего не в воздухе», а не «прошло 40 кадров» (фиксированное число кадров сделало бы тест гонкой с кампанией).
@@ -309,7 +309,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.open_ingame_menu();
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let (x, y) = BACK_BUTTON;
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
         physical: (x as f64, y as f64),
@@ -318,7 +318,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
     scene.on_event(at(x, y), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
     assert!(
-        scene.held_mouse_buttons.0,
+        scene.input.mouse.left,
         "the press has to be latched before the overlay is fed"
     );
     assert!(
@@ -407,7 +407,7 @@ fn a_press_dragged_off_the_back_button_closes_nothing() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.open_ingame_menu();
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
         physical: (x as f64, y as f64),
     };
@@ -436,7 +436,7 @@ fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.open_ingame_menu();
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
         physical: (x as f64, y as f64),
     };
@@ -629,7 +629,7 @@ fn a_shift_release_under_the_ingame_menu_does_not_stick() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     // `M` (DIK `0x32`): меню поверх уровня.
     scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
@@ -637,12 +637,12 @@ fn a_shift_release_under_the_ingame_menu_does_not_stick() {
 
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
     assert!(
-        scene.pressed.shift,
+        scene.input.pressed.shift,
         "a press under the menu latches too -- the device array does not care about forms"
     );
     scene.on_event(key_event(KeyCode::ShiftLeft, false), &mut ctx);
-    assert!(!scene.pressed.shift, "...and so does the release");
-    assert!(!scene.held_keys.shift);
+    assert!(!scene.input.pressed.shift, "...and so does the release");
+    assert!(!scene.input.held_keys.shift);
 }
 
 // Журнал по кнопке J.
@@ -733,7 +733,7 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     assert_eq!(scene.screens.current(), GameScreenState::Journal);
     // Вкладка `journal`: клик по кнопке-вкладке, как у игрока (J сам открывает новости, `591A70`, поэтому вкладку выбирает клик).
     scene.handle_screen_widget("JournalScreen", "journal");
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let _frame = scene.interface_overlay(800, 600);
 
     // Заголовок ТЕМЫ — в полосу `theme_name`, ТЕЛО записи — в широкое окно `content`; счётчик тем — в `theme_number`, записей в теме — в `entry_number`.
@@ -821,7 +821,7 @@ fn an_empty_journal_shows_the_originals_blank_placeholders() {
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     scene.handle_screen_widget("JournalScreen", "journal");
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let _frame = scene.interface_overlay(800, 600);
 
     assert_eq!(screen_text(&scene, "JournalSheet", "theme_name"), "");
@@ -951,7 +951,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     assert_eq!(scene.screens.current(), GameScreenState::Journal);
     // J открывает лист НОВОСТЕЙ (`591A70` код 4 безусловно); database — кликом вкладки, как у игрока.
     scene.handle_screen_widget("JournalScreen", "database");
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let _frame = scene.interface_overlay(800, 600);
     // Первая НЕПУСТАЯ юнит-вкладка — forces (индекс 2); остальные погашены (state 2 = SetState от `sub_470E40` при disable), forces зажата (state 1 = `sub_471260`).
     assert_eq!(
@@ -1082,7 +1082,7 @@ fn the_arrows_navigate_the_active_tab_only() {
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(scene.screens.current(), GameScreenState::Journal);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     // J открывает НОВОСТИ, поэтому right/right уходят в news_navigate; вкладка database не выбрана — ни одна стрелка квестовый лог не двигала.
     scene.handle_screen_widget("JournalScreen", "right");
     scene.handle_screen_widget("JournalScreen", "right");

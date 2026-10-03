@@ -30,7 +30,7 @@ fn whole_ui_scale_rounds_the_os_factor_to_a_whole_number() {
 #[test]
 fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     let mut scene = real_h_house();
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let selected = scene.selected.expect("вход на карту выделяет бойца");
     // Не сам выделенный: наведение на СЕБЯ оригинал отдаёт `NullCursorMgr` (`0x5733AE`: одинаковые `sub_59C750` → менеджер не меняется), имени там нет.
     let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
@@ -55,7 +55,7 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
         return;
     };
 
-    scene.cursor_screen = Some((x, y));
+    scene.input.cursor_screen = Some((x, y));
     scene.cursor_pick_dirty = true;
     let frame = scene.interface_overlay(800, 600);
     let Some(Pick::Body { id, .. }) = scene.cursor_pick else {
@@ -137,11 +137,11 @@ fn a_hostile_body_under_the_cursor_draws_the_attack_cursor_without_ctrl() {
     );
 
     // Зажатый Alt возвращает разговорный курсор: модификатор сильнее классификации.
-    scene.held_keys.alt = true;
+    scene.input.held_keys.alt = true;
     let (manager, kind) = scene.debug_cursor_over_pick(800, 600);
     assert_eq!(manager, CursorManager::Use, "Alt над врагом — разговор");
     assert_eq!(kind, Some(crate::logic::cursors::CursorKind::CanUse));
-    scene.held_keys.alt = false;
+    scene.input.held_keys.alt = false;
 
     // Над СОБОЙ курсор гаснет (результат 0).
     scene.debug_set_cursor_body(Some(player));
@@ -163,8 +163,8 @@ fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
         scene.camera().far_plane(),
         pick::MISS_DISTANCE,
     );
-    scene.frame_size = (800, 600);
-    scene.cursor_screen = Some((400.0, 300.0));
+    scene.input.frame_size = (800, 600);
+    scene.input.cursor_screen = Some((400.0, 300.0));
     scene.tactical_cursor = true;
     scene.update_cursor_pick();
     let pick = scene
@@ -302,12 +302,15 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
         },
         &mut ctx,
     );
-    assert!(scene.captured, "a click under -freelook grabs the camera");
+    assert!(
+        scene.input.captured,
+        "a click under -freelook grabs the camera"
+    );
     assert_eq!(scene.cursor_mode(), CursorMode::Captured);
     scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
     // Утверждение про ФЛАГ свободного взгляда, а не про `cursor_mode()`: с собственным курсором порта тактический режим тоже отвечает `Captured` (замок указателя заменяет `SetCursorPos` оригинала, [`Self::cursor_mode`]), так что режим не отличает «свободный взгляд держит камеру» от «уровень запер указатель под свой курсор». Тест сторожит первое: `KeyT` обязан вернуть мышь игроку.
     assert!(
-        !scene.captured,
+        !scene.input.captured,
         "KeyT must release a captured mouse when entering tactical mode"
     );
     assert!(scene.tactical_cursor);
@@ -340,7 +343,7 @@ fn without_freelook_a_click_never_grabs_the_camera() {
         );
         // Проверяется ФЛАГ свободного взгляда: `cursor_mode()` на тактическом уровне отвечает `Captured` (заперт указатель под курсор порта, камера не отдана).
         assert!(
-            !scene.captured,
+            !scene.input.captured,
             "{button:?} must not capture the mouse without -freelook"
         );
     }
@@ -395,29 +398,29 @@ fn losing_the_window_focus_clears_the_held_modifiers_too() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
     scene.on_event(key_event(KeyCode::ControlLeft, true), &mut ctx);
     scene.on_event(key_event(KeyCode::AltLeft, true), &mut ctx);
     scene.on_event(key_event(KeyCode::KeyH, true), &mut ctx);
     scene.on_event(key_event(KeyCode::KeyG, true), &mut ctx);
-    assert!(scene.held_keys.shift, "`Shift` down latches");
-    assert!(scene.held_keys.ctrl && scene.held_keys.alt);
-    assert!(scene.held_keys.hack && scene.held_keys.swap);
-    assert!(scene.pressed.shift);
+    assert!(scene.input.held_keys.shift, "`Shift` down latches");
+    assert!(scene.input.held_keys.ctrl && scene.input.held_keys.alt);
+    assert!(scene.input.held_keys.hack && scene.input.held_keys.swap);
+    assert!(scene.input.pressed.shift);
 
     // Отпускания НЕТ — окно потеряло фокус, как при `Cmd`+`Tab`.
     scene.on_event(UiEvent::Focused(false), &mut ctx);
     assert!(
-        !scene.held_keys.shift,
+        !scene.input.held_keys.shift,
         "залипший `Shift` превращает каждый клик по карте в поворот курсором"
     );
-    assert!(!scene.held_keys.ctrl && !scene.held_keys.alt);
-    assert!(!scene.held_keys.hack && !scene.held_keys.swap);
-    assert!(!scene.pressed.shift, "и второй массив порта тоже");
+    assert!(!scene.input.held_keys.ctrl && !scene.input.held_keys.alt);
+    assert!(!scene.input.held_keys.hack && !scene.input.held_keys.swap);
+    assert!(!scene.input.pressed.shift, "и второй массив порта тоже");
     assert_eq!(
-        scene.held_keys,
+        scene.input.held_keys,
         crate::logic::cursor_manager::HeldKeys::default(),
         "снимаются ВСЕ пять, а не только те, что перечислены выше"
     );
@@ -582,13 +585,13 @@ fn a_click_on_an_icon_is_a_click_on_the_interface_not_on_the_map() {
         .clone();
     // Точка внутри значка.
     let (x, y) = (icon.x + 2, icon.y + 2);
-    scene.cursor_screen = Some((x as f32, y as f32));
+    scene.input.cursor_screen = Some((x as f32, y as f32));
     assert!(
         scene.cursor_over_ui(width, height),
         "значок обязан считаться интерфейсом, иначе клик по нему уходит приказом идти"
     );
     // Точка вне обеих панелей и значков — по-прежнему карта.
-    scene.cursor_screen = Some(((width / 2) as f32, (height / 2) as f32));
+    scene.input.cursor_screen = Some(((width / 2) as f32, (height / 2) as f32));
     assert!(
         !scene.cursor_over_ui(width, height),
         "середина экрана -- это карта, иначе ходить стало бы нечем"
@@ -617,7 +620,7 @@ fn an_enemy_icon_with_a_cursor_over_it(scene: &mut GameScene) -> crate::level::e
         "полицейского обязаны поставить вплотную"
     );
     // Клик идёт через `Self::frame_size`: она должна совпасть с раскладкой, по которой вычислен курсор.
-    scene.frame_size = (1280, 720);
+    scene.input.frame_size = (1280, 720);
     let (width, height) = (1280, 720);
     let frame = scene.icon_frame(width, height);
     let icon = frame
@@ -626,7 +629,7 @@ fn an_enemy_icon_with_a_cursor_over_it(scene: &mut GameScene) -> crate::level::e
         .find(|icon| icon.body == police)
         .cloned()
         .expect("полицейский вплотную к бойцу обязан дать значок врага");
-    scene.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
+    scene.input.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
     icon
 }
 
@@ -717,7 +720,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
     scene.select(hacker);
 
     // Клик идёт через `Self::frame_size`: она должна совпасть с раскладкой, по которой вычислен курсор.
-    scene.frame_size = (1280, 720);
+    scene.input.frame_size = (1280, 720);
     let (width, height) = (1280, 720);
     let frame = scene.icon_frame(width, height);
     let icon = frame
@@ -726,7 +729,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
         .find(|icon| icon.body == robot)
         .cloned()
         .expect("взломанная машина обязана дать значок");
-    scene.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
+    scene.input.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -852,29 +855,37 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
     assert!(scene.debug_select(body));
     scene.debug_toggle_person_camera();
     assert_eq!(scene.debug_person_camera_body(), Some(body));
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let orbit_before = scene.camera.orbit_distance();
 
     // Ни одна кнопка не зажата: дельта СЪЕДЕНА, углы не тронуты.
-    scene.cursor_delta = (40.0, 30.0);
+    scene.input.cursor_delta = (40.0, 30.0);
     scene.drive_camera_input(0.016);
     assert_eq!(scene.camera.person_yaw(), 0.0);
     assert_eq!(scene.camera.person_pitch(), 0.0);
     assert_eq!(
-        scene.cursor_delta,
+        scene.input.cursor_delta,
         (0.0, 0.0),
         "дельта съедена в любом случае"
     );
 
     // Правая ВМЕСТЕ с левой — тоже отказ ([ДИЗ] `0x40320E`/`0x403218`).
-    scene.held_mouse_buttons = (true, true, false);
-    scene.cursor_delta = (40.0, 30.0);
+    scene.input.mouse = MouseButtons {
+        left: true,
+        right: true,
+        middle: false,
+    };
+    scene.input.cursor_delta = (40.0, 30.0);
     scene.drive_camera_input(0.016);
     assert_eq!(scene.camera.person_yaw(), 0.0);
 
     // Только правая: шаг ровно `speed * px / сторона`.
-    scene.held_mouse_buttons = (false, true, false);
-    scene.cursor_delta = (40.0, 30.0);
+    scene.input.mouse = MouseButtons {
+        left: false,
+        right: true,
+        middle: false,
+    };
+    scene.input.cursor_delta = (40.0, 30.0);
     scene.drive_camera_input(0.016);
     let speed = scene.camera.camera_speed();
     assert!(
@@ -889,7 +900,7 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
     );
     // От `dt` не зависит: тот же шаг при вчетверо большем кадре.
     let yaw_after_one = scene.camera.person_yaw();
-    scene.cursor_delta = (40.0, 0.0);
+    scene.input.cursor_delta = (40.0, 0.0);
     scene.drive_camera_input(0.064);
     assert!(
         (scene.camera.person_yaw() - 2.0 * yaw_after_one).abs() < 1e-6,
@@ -910,27 +921,27 @@ fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
-    scene.mouse_sensitivity = 1.7;
+    scene.input.frame_size = (800, 600);
+    scene.input.mouse_sensitivity = 1.7;
 
     // Середина кадра заведомо вне полосы: тест не пройдёт «просто так».
     let os_cursor = |x: f64, y: f64| UiEvent::CursorPosition { physical: (x, y) };
     scene.on_event(os_cursor(400.0, 300.0), &mut ctx);
-    assert_eq!(scene.cursor_screen, Some((400.0, 300.0)));
+    assert_eq!(scene.input.cursor_screen, Some((400.0, 300.0)));
 
     // Игрок доводит указатель до левой кромки окна; дальше ОС не пустит — это крайнее значение, которое порт увидит.
     scene.on_event(os_cursor(0.0, 300.0), &mut ctx);
-    assert_eq!(scene.cursor_screen, Some((0.0, 300.0)));
-    let edge = scene.cursor_screen.expect("позиция от ОС").0;
+    assert_eq!(scene.input.cursor_screen, Some((0.0, 300.0)));
+    let edge = scene.input.cursor_screen.expect("позиция от ОС").0;
     assert!(
-        edge < crate::logic::camera_input::edge_scroll_near_margin(scene.frame_size.0 as f32),
+        edge < crate::logic::camera_input::edge_scroll_near_margin(scene.input.frame_size.0 as f32),
         "кромка окна {edge} обязана лежать ВНУТРИ полосы -- иначе скролл не поймать"
     );
 
     // И теперь — то, ради чего всё: камера тянет уровень КАЖДЫЙ кадр, пока курсор упёрт.
     // Дельта устройства при этом уже вычерпана (её съел предыдущий кадр), так что двигать
     // ничего не нужно: работает одна лишь позиция.
-    scene.cursor_delta = (0.0, 0.0);
+    scene.input.cursor_delta = (0.0, 0.0);
     let mut previous = scene.camera().position();
     for frame in 0..4 {
         scene.tick(Duration::from_millis(16), &mut ctx);
@@ -944,14 +955,14 @@ fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
 
     // Симметрично: правая кромка окна -- последний пиксель, `W - 1`.
     scene.on_event(os_cursor(799.0, 300.0), &mut ctx);
-    assert_eq!(scene.cursor_screen, Some((799.0, 300.0)));
-    let edge = scene.cursor_screen.expect("позиция от ОС").0;
+    assert_eq!(scene.input.cursor_screen, Some((799.0, 300.0)));
+    let edge = scene.input.cursor_screen.expect("позиция от ОС").0;
     assert!(
-        edge > scene.frame_size.0 as f32
-            - crate::logic::camera_input::edge_scroll_far_margin(scene.frame_size.0 as f32),
+        edge > scene.input.frame_size.0 as f32
+            - crate::logic::camera_input::edge_scroll_far_margin(scene.input.frame_size.0 as f32),
         "правая кромка {edge} обязана лежать внутри полосы"
     );
-    scene.cursor_delta = (0.0, 0.0);
+    scene.input.cursor_delta = (0.0, 0.0);
     let mut previous = scene.camera().position();
     for frame in 0..4 {
         scene.tick(Duration::from_millis(16), &mut ctx);
@@ -975,8 +986,8 @@ fn sweep_orbit_click_point() {
         for x in (60..=740).step_by(40) {
             let mut scene = real_h_house();
             let mut ctx = silent_ctx(&sound, &text);
-            scene.frame_size = (800, 600);
-            scene.mouse_sensitivity = 1.0;
+            scene.input.frame_size = (800, 600);
+            scene.input.mouse_sensitivity = 1.0;
             let Some(anchor) = scene.squad_anchor_hex() else {
                 return;
             };
@@ -1038,9 +1049,9 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     // Чувствительность `1.0`: счётчик читается пикселем, видно, куда уезжает курсор (множитель проверяет соседний тест).
-    scene.mouse_sensitivity = 1.0;
+    scene.input.mouse_sensitivity = 1.0;
     let anchor = scene
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
@@ -1116,8 +1127,8 @@ fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_tu
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
-    scene.mouse_sensitivity = 1.0;
+    scene.input.frame_size = (800, 600);
+    scene.input.mouse_sensitivity = 1.0;
 
     // Свободной мышью курсор ездит, иначе тест не отличил бы заморозку от неподвижности. Вне жеста камеры указатель СВОБОДЕН, позицию кладёт ОС.
     scene.on_event(
@@ -1126,7 +1137,7 @@ fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_tu
         },
         &mut ctx,
     );
-    let free = scene.cursor_screen.expect("позицию положила ОС");
+    let free = scene.input.cursor_screen.expect("позицию положила ОС");
     assert_eq!(free, (430.0, 320.0));
 
     for button in [UiMouseButton::Right, UiMouseButton::Middle] {
@@ -1137,8 +1148,8 @@ fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_tu
             },
             &mut ctx,
         );
-        let held_at = scene.cursor_screen.expect("позиция на месте");
-        scene.cursor_delta = (0.0, 0.0);
+        let held_at = scene.input.cursor_screen.expect("позиция на месте");
+        scene.input.cursor_delta = (0.0, 0.0);
         for _ in 0..5 {
             scene.on_event(
                 UiEvent::RelativeMouseMotion {
@@ -1148,14 +1159,14 @@ fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_tu
             );
         }
         assert_eq!(
-            scene.cursor_screen,
+            scene.input.cursor_screen,
             Some(held_at),
             "при зажатой кнопке камеры позиция курсора обязана СТОЯТЬ ({button:?})"
         );
         assert!(
-            scene.cursor_delta.0 > 0.0 && scene.cursor_delta.1 > 0.0,
+            scene.input.cursor_delta.0 > 0.0 && scene.input.cursor_delta.1 > 0.0,
             "накопитель камеры обязан копиться и во время заморозки ({button:?}): {:?}",
-            scene.cursor_delta
+            scene.input.cursor_delta
         );
         scene.on_event(
             UiEvent::MouseButton {
@@ -1173,6 +1184,6 @@ fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_tu
         },
         &mut ctx,
     );
-    let after = scene.cursor_screen.expect("позиция на месте");
+    let after = scene.input.cursor_screen.expect("позиция на месте");
     assert_ne!(after, free, "после отпускания курсор обязан снова ехать");
 }

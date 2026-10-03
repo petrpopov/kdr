@@ -96,7 +96,7 @@ impl GameScene {
         self.sync_in_game_screens();
         self.layout_in_game_screens(width_px, height_px);
         // Состояние кнопок открытого экрана КАДРОВОЕ, как у оригинала: `sub_4BD3E0` (`0x4BD3E0`) — кадровый обработчик виджета под курсором, а не подписка на «вошёл/вышел». Считается ПОСЛЕ раскладки: до неё лист стоит не там, куда целится игрок ([`Self::refresh_screen_button_states`]).
-        if let Some((x, y)) = self.cursor_screen {
+        if let Some((x, y)) = self.input.cursor_screen {
             self.refresh_screen_button_states(x as i32, y as i32);
         }
         self.forms.layout(width_px, height_px);
@@ -142,7 +142,7 @@ impl GameScene {
             .as_ref()
             .map(|layout| self.icon_variants(layout))
             .unwrap_or_default();
-        let cursor_point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let cursor_point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let mut builder = ui::UiBuilder::new(&self.ui_resources);
         // Занавес забирает весь кадр — ни HUD, ни внутриигрового экрана. `Screens::show(8)` делает `HiddenMovementScreen` активным ребёнком `GameScreen`: оригинал рисует ровно один из них.
         if self.forms.curtain_up(self.screens) {
@@ -521,7 +521,7 @@ impl GameScene {
         width: i32,
         height: i32,
     ) -> Vec<(String, u32, i32, i32)> {
-        self.banner_overlays_inner(width, height, self.pressed.tab)
+        self.banner_overlays_inner(width, height, self.input.pressed.tab)
             .into_iter()
             .map(|(_, name, colour, x, y)| (name, colour, x, y))
             .collect()

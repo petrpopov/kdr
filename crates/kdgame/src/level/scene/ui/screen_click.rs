@@ -91,7 +91,7 @@ impl GameScene {
         if self.player_input_locked() || self.screens.current().screen_name().is_some() {
             return SceneCmd::Continue;
         }
-        let Some((x, y)) = self.cursor_screen.map(|(x, y)| (x as i32, y as i32)) else {
+        let Some((x, y)) = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32)) else {
             return SceneCmd::Continue;
         };
         let (width, height) = self.ui_canvas_i32();

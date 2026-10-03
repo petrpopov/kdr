@@ -55,7 +55,7 @@ impl GameScene {
             || self.recruit_question.is_some()
             || self.bring_question.is_some()
             || self.dismiss_question.is_some();
-        let cursor = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let cursor = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let over_arrow = if gated {
             None
         } else if let Some((x, y)) = cursor {

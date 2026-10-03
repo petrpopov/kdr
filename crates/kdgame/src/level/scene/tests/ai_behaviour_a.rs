@@ -108,7 +108,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.open_ingame_menu();
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     let at = |x: i32, y: i32| UiEvent::CursorPosition {
         physical: (x as f64, y as f64),
     };
@@ -118,7 +118,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
     scene.on_event(mouse_event(true), &mut ctx);
     assert!(scene.options.as_ref().expect("up").any_button_held());
     scene.on_event(UiEvent::Focused(false), &mut ctx);
-    assert!(!scene.held_mouse_buttons.0);
+    assert!(!scene.input.mouse.left);
     assert!(
         !scene.options.as_ref().expect("up").any_button_held(),
         "the button must leave its pressed picture"
@@ -153,7 +153,7 @@ fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     // Ребро клавиши: платформа лифта ПРОХОДИМА ([`Self::cursor_target`]: `walkable: true` для лифта) — без модификатора над тем же гексом Move, а юз держится Alt/`Cmd`. Тест держит ДОГОВОР `Cmd`-как-`Alt`, а не прежний курсор лифта.
     scene.debug_set_cursor_hex(scene.debug_lift_placement_hex("lift1"));
@@ -163,17 +163,17 @@ fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
         CursorManager::Move,
         "платформа лифта проходима: без модификатора — Move (клик заходит на платформу)"
     );
-    scene.held_keys.logo = true;
+    scene.input.held_keys.logo = true;
     let (manager, kind) = scene.debug_cursor_over_pick(800, 600);
     assert_eq!(manager, CursorManager::Use, "Cmd держит Use, как Alt");
     assert_eq!(kind, Some(crate::logic::cursors::CursorKind::CanUse));
-    scene.held_keys.logo = false;
+    scene.input.held_keys.logo = false;
 
     // Живое ребро из события: SuperLeft защёлкивается и снимается.
     scene.on_event(key_event(KeyCode::SuperLeft, true), &mut ctx);
-    assert!(scene.held_keys.logo, "`SuperLeft` down latches");
+    assert!(scene.input.held_keys.logo, "`SuperLeft` down latches");
     scene.on_event(key_event(KeyCode::SuperLeft, false), &mut ctx);
-    assert!(!scene.held_keys.logo);
+    assert!(!scene.input.held_keys.logo);
 
     // Полный стейт платформы перебивает защёлку — тот же контракт, что у Alt.
     scene.on_event(
@@ -186,7 +186,7 @@ fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
         &mut ctx,
     );
     assert!(
-        scene.held_keys.logo,
+        scene.input.held_keys.logo,
         "полный стейт платформы тоже пишет logo"
     );
     scene.on_event(
@@ -198,7 +198,7 @@ fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
         },
         &mut ctx,
     );
-    assert!(!scene.held_keys.logo);
+    assert!(!scene.input.held_keys.logo);
 }
 
 /// Неразрешимое имя `-give` не роняет загрузку и не трогает чужого оружия: диагностика (`load_population`, тот же stderr, что у выбора/ходов) и поведение как без `-give`. Сравнивается ВСЯ последовательность `held_kind` с обычной загрузкой, не только счёт, чтобы ошибка, перетасовавшая кто что держит, тоже провалила тест.

@@ -331,11 +331,15 @@ impl GameScene {
     /// ⚠️ Чувствительность поэтому зависит от разрешения: проход мышью на всю ось даёт ровно `1.0` рад = `57.30°` при любом окне; воспроизводится как есть (постоянная чувствительность была бы осознанным расхождением, а не починкой).
     /// ⚠️ Курсор НЕ захватывается: [ДАН] `ClipCursor` и `ShowCursor` в образе вовсе нет. ⚠️ Знак вертикали — [ВЫВ], проверять глазами: `dy` подан как есть, мышь ВНИЗ поднимает взгляд; если в живом запуске наоборот, менять знак ЗДЕСЬ, а не в формуле [`Camera::add_person_pitch`].
     pub(in crate::level::scene) fn drive_person_camera_input(&mut self, cursor_delta: (f32, f32)) {
-        let (left_down, right_down, middle_down) = self.held_mouse_buttons;
+        let MouseButtons {
+            left: left_down,
+            right: right_down,
+            middle: middle_down,
+        } = self.input.mouse;
         if !right_down || left_down || middle_down {
             return;
         }
-        // HiDPI: числитель ([`Self::cursor_delta`]) и знаменатель делятся на один множитель — «проход мышью = 1.0 рад» сохраняется в логическом холсте.
+        // HiDPI: числитель ([`InputState::cursor_delta`]) и знаменатель делятся на один множитель — «проход мышью = 1.0 рад» сохраняется в логическом холсте.
         let (width, height) = self.ui_canvas_of_frame();
         let (width, height) = (width as f32, height as f32);
         if width <= 0.0 || height <= 0.0 {
@@ -362,7 +366,7 @@ impl GameScene {
     /// Один кадр `kdgame.exe:sub_402CF0` — ВСЕГО ввода камеры оригинала: стрелки панорамируют, `PageUp`/`PageDown` наклоняют, `Shift` меняет оба на поворот и зум, курсор у края экрана скроллит, средняя кнопка тянет сцену, правая вращает. Таблица — [`crate::logic::camera_input`], здесь половина, которой нужны камера и размер кадра.
     /// Команды применяются в порядке оригинала, каждая видит камеру после предыдущей — поэтому оригинал не суммирует две зажатые стрелки в один вектор, и порт тоже. ⚠️ `-freelook` оставляет собственный облёт порта ([`Camera::update`]): отладочный режим, аналога которого у оригинала нет, и привязанное к земле панорамирование отняло бы единственный способ осмотреть геометрию под любым углом.
     pub(in crate::level::scene) fn drive_camera_input(&mut self, dt_seconds: f32) {
-        let cursor_delta = std::mem::replace(&mut self.cursor_delta, (0.0, 0.0));
+        let cursor_delta = std::mem::replace(&mut self.input.cursor_delta, (0.0, 0.0));
         // `if (byte_6F1001 != 0 && ...)` в `0x402E5F` — гейт, который открыватели экранов сессии гасят `sub_522510(0)`. Дельта выше потребляется в любом случае, как оригинал потребляет состояние мыши до теста.
         // Гейт стоит ДО развилки по режиму камеры (`0x402E5F` < `0x403222`): открытый экран забирает и мышь режима `2`, а не только свободную камеру (раньше проверка режима шла первой, и режим `2` уходил раньше гейта).
         if !self.screens.gates().camera_input {
@@ -374,7 +378,7 @@ impl GameScene {
             return;
         }
         if self.free_look_enabled {
-            let input = self.pressed.input();
+            let input = self.input.pressed.input();
             if input != CameraInput::default() {
                 // `-freelook` — отладочный облёт порта, но играющий им всё равно держит камеру ([`Self::suspend_camera_take`]).
                 self.suspend_camera_take();
@@ -388,7 +392,7 @@ impl GameScene {
         if width <= 0.0 || height <= 0.0 {
             return;
         }
-        // ⛔ Здесь стояло `self.cursor_screen.unwrap_or((width * 0.5, height * 0.5))` — вторая половина дефекта «краевой скролл не ловится»: пока позиции не было, каждый кадр подставлялась середина экрана и скролл активно ГАСИЛСЯ.
+        // ⛔ Здесь стояло `self.input.cursor_screen.unwrap_or((width * 0.5, height * 0.5))` — вторая половина дефекта «краевой скролл не ловится»: пока позиции не было, каждый кадр подставлялась середина экрана и скролл активно ГАСИЛСЯ.
         // Позиция есть всегда: [`Self::own_cursor`] сеет её центром кадра ОДИН раз ([ДИЗ] `sub_4AD640` на `0x46AE79`), дальше двигают счётчики устройства и зажим `[-1, W] × [-1, H]`. `None` недостижим: кадр уже проверен на ненулевой размер строкой выше — единственное условие посева.
         let Some(cursor) = self.own_cursor() else {
             return;
@@ -397,12 +401,12 @@ impl GameScene {
             dx_fraction: cursor_delta.0 / width,
             dy_fraction: cursor_delta.1 / height,
             cursor,
-            middle_down: self.held_mouse_buttons.2,
-            orbit_down: self.held_mouse_buttons.1,
-            zoom_drag_down: self.held_mouse_buttons.0,
+            middle_down: self.input.mouse.middle,
+            orbit_down: self.input.mouse.right,
+            zoom_drag_down: self.input.mouse.left,
         };
         let commands = camera_input::camera_commands(
-            self.pressed.camera_keys(),
+            self.input.pressed.camera_keys(),
             mouse,
             (width, height),
             dt_seconds,

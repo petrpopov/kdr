@@ -7,7 +7,7 @@ impl GpuScene for GameScene {
         // Номер тика растёт на КАЖДЫЙ кадр логики, до ранних выходов: ось времени для событий и снимков.
         self.bus.trace_tick += 1;
         if let Some(error) = self.gpu_error.take() {
-            self.captured = false;
+            self.input.captured = false;
             return SceneCmd::Switch(Self::diagnostic_node(
                 self.assets.clone(),
                 format!("level {:?} GPU error: {error}", self.level_name),
@@ -208,9 +208,9 @@ impl GpuScene for GameScene {
         if let UiEvent::MouseButton { state, button } = &event {
             let pressed = *state == UiElementState::Pressed;
             match button {
-                UiMouseButton::Left => self.held_mouse_buttons.0 = pressed,
-                UiMouseButton::Right => self.held_mouse_buttons.1 = pressed,
-                UiMouseButton::Middle => self.held_mouse_buttons.2 = pressed,
+                UiMouseButton::Left => self.input.mouse.left = pressed,
+                UiMouseButton::Right => self.input.mouse.right = pressed,
+                UiMouseButton::Middle => self.input.mouse.middle = pressed,
                 _ => {}
             }
         }
@@ -219,16 +219,16 @@ impl GpuScene for GameScene {
         // У оригинала окна нет: `sub_56A420` читает `byte_70DC88[DIK]`, который DirectInput держит сам независимо от формы; порт собирает массив из событий там же, где устройство.
         if let UiEvent::Key { code, state, .. } = &event {
             let pressed = *state == UiElementState::Pressed;
-            self.pressed.set(*code, pressed);
+            self.input.pressed.set(*code, pressed);
             // Пять модификаторов, которые оригинал читает из массива УДЕРЖАНИЯ; `repeat` игнорируется.
             match code {
-                KeyCode::AltLeft | KeyCode::AltRight => self.held_keys.alt = pressed,
+                KeyCode::AltLeft | KeyCode::AltRight => self.input.held_keys.alt = pressed,
                 // Cmd — второй физический источник use_ (`HeldKeys::logo`): на macOS владелец привык к Cmd+клику из Wine-запусков (mac-драйвер шлёт Cmd как VK_MENU). Alt — родной модификатор (sub_56DCE0).
-                KeyCode::SuperLeft | KeyCode::SuperRight => self.held_keys.logo = pressed,
-                KeyCode::ControlLeft | KeyCode::ControlRight => self.held_keys.ctrl = pressed,
-                KeyCode::ShiftLeft | KeyCode::ShiftRight => self.held_keys.shift = pressed,
-                KeyCode::KeyH => self.held_keys.hack = pressed,
-                KeyCode::KeyG => self.held_keys.swap = pressed,
+                KeyCode::SuperLeft | KeyCode::SuperRight => self.input.held_keys.logo = pressed,
+                KeyCode::ControlLeft | KeyCode::ControlRight => self.input.held_keys.ctrl = pressed,
+                KeyCode::ShiftLeft | KeyCode::ShiftRight => self.input.held_keys.shift = pressed,
+                KeyCode::KeyH => self.input.held_keys.hack = pressed,
+                KeyCode::KeyG => self.input.held_keys.swap = pressed,
                 _ => {}
             }
         }
@@ -243,13 +243,13 @@ impl GpuScene for GameScene {
             ..
         } = &event
         {
-            self.held_keys.shift = *shift;
-            self.held_keys.ctrl = *ctrl;
-            self.held_keys.alt = *alt;
+            self.input.held_keys.shift = *shift;
+            self.input.held_keys.ctrl = *ctrl;
+            self.input.held_keys.alt = *alt;
             // Второй источник use_: полное состояние платформы не протухает при возврате фокуса.
-            self.held_keys.logo = *logo;
+            self.input.held_keys.logo = *logo;
             // `Self::pressed` держит ту же защёлку `Shift` для камеры (`PressedKeys::shift`); расходиться им нельзя.
-            self.pressed.shift = *shift;
+            self.input.pressed.shift = *shift;
         }
         // Собственный курсор порта ≙ `CMouse::poll`, выше оверлеев: оригинал опрашивает устройство ниже формы, курсор ходит и под диалогом (иначе «да/нет» недостижимы).
         // Два потребителя произведения `счётчик * чувствительность` ([ДИЗ] `0x4AD1B7`, `xmm1`): дельта КАМЕРЫ (`CMouse+0x18`, `0x4AD1BF`) и позиция курсора (`CMouse+0x10`, `0x4AD1F3`).
@@ -258,21 +258,21 @@ impl GpuScene for GameScene {
             let (x, y) = delta;
             if x.is_finite() && y.is_finite() {
                 let overlay = self.options.is_some();
-                if self.captured {
+                if self.input.captured {
                     if !overlay {
                         // Игрок держит камеру — `Self::suspend_camera_take`.
                         self.suspend_camera_take();
                         self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
                     }
                 } else {
-                    // HiDPI: шаг курсора и накопитель камеры делятся на [`Self::ui_scale`]: позиция
+                    // HiDPI: шаг курсора и накопитель камеры делятся на [`InputState::ui_scale`]: позиция
                     // зажимается в ЛОГИЧЕСКОМ холсте ([`Self::advance_own_cursor`]), камера делит
                     // накопитель на тот же холст ([`Self::drive_camera_input`]) — «проход мышью на
                     // всю ось» один и тот же поворот при любом DPI.
-                    let k = self.ui_scale as f32;
+                    let k = self.input.ui_scale as f32;
                     let scaled = (
-                        (x as f32) * self.mouse_sensitivity / k,
-                        (y as f32) * self.mouse_sensitivity / k,
+                        (x as f32) * self.input.mouse_sensitivity / k,
+                        (y as f32) * self.input.mouse_sensitivity / k,
                     );
                     // Позиция зажата в `[-1, W] × [-1, H]` ([ДИЗ] `0x46AE56`): мышь за краем
                     // насыщает её и остаётся в полосе краевого скролла (`Self::cursor_screen`). При
@@ -286,7 +286,7 @@ impl GpuScene for GameScene {
                     // `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now`); вне жеста
                     // позицию кладёт ОС (иначе курсор едет вдвое), а замок на весь уровень ломал
                     // macOS (нет свободного `MouseMoved`, курсор прилипал к центру).
-                    let camera_button_held = self.held_mouse_buttons.1 || self.held_mouse_buttons.2;
+                    let camera_button_held = self.input.mouse.camera_gesture();
                     let pointer_locked = self.cursor_mode() == CursorMode::Captured;
                     if pointer_locked && !camera_button_held {
                         if let Some(position) = self.advance_own_cursor(scaled) {
@@ -295,8 +295,8 @@ impl GpuScene for GameScene {
                     }
                     if !overlay {
                         // Источник движения камеры ≙ `CMouse::poll` ([ДИЗ] `0x4AD1AA..0x4AD1BF`): сырые счётчики устройства, домноженные на чувствительность, в накопитель, который кадровый `sub_402CF0` вычерпывает. Копится независимо от кнопки, как в устройстве.
-                        self.cursor_delta.0 += scaled.0;
-                        self.cursor_delta.1 += scaled.1;
+                        self.input.cursor_delta.0 += scaled.0;
+                        self.input.cursor_delta.1 += scaled.1;
                     }
                 }
             }
@@ -428,9 +428,9 @@ impl GpuScene for GameScene {
                         self.deselect();
                         return SceneCmd::Redraw;
                     }
-                    let was_captured = self.captured;
-                    self.captured = false;
-                    self.pressed.clear();
+                    let was_captured = self.input.captured;
+                    self.input.captured = false;
+                    self.input.pressed.clear();
                     if was_captured {
                         return SceneCmd::Redraw;
                     }
@@ -556,8 +556,8 @@ impl GpuScene for GameScene {
                     KeyCode::KeyT if !repeat && self.free_look_enabled => {
                         self.tactical_cursor = !self.tactical_cursor;
                         if self.tactical_cursor {
-                            self.captured = false;
-                            self.pressed.clear();
+                            self.input.captured = false;
+                            self.input.pressed.clear();
                             self.cursor_pick_dirty = true;
                             self.refresh_cursor_pick_if_dirty();
                         } else {
@@ -655,7 +655,7 @@ impl GpuScene for GameScene {
                 // Выбор `sub_56B8F0` по цифре стоит внутри пропущенного блока `sub_56A420`, поэтому посреди активности тоже не срабатывает.
                 if let Some(slot) = digit_hero_slot(code) {
                     if !self.player_input_locked() {
-                        let (ctrl, alt) = (self.held_keys.ctrl, self.held_keys.alt);
+                        let (ctrl, alt) = (self.input.held_keys.ctrl, self.input.held_keys.alt);
                         if !self.digit_icon_key(slot as usize, ctrl, alt) {
                             // [ДИЗ 0x56A420]: цифра БЕЗ модификатора идёт в отряд только при `v26 < 8` (`sub_56B8F0`) — клавиши `1`..`8`; `9` и `0` нужны лишь двум спискам значков выше.
                             if slot <= 8 {
@@ -673,12 +673,14 @@ impl GpuScene for GameScene {
                 // Тактический клик курсора: выбор, мышь не захватывается (смысл режима, `Self::tactical_cursor`).
                 // Интерфейс получает клик первым, как `Widget::OnMouseButton` (слот 28) оригинала, прежде чем `GameForm` о нём узнает; «проглочен ли» питает `over_ui`.
                 let (x, y) = self
+                    .input
                     .cursor_screen
                     .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
                 let (width, height) = self.ui_canvas_i32();
                 // Детектор пары ≙ `CMouse`: флаг мыши, не виджета (`sub_4AD130` считает пары на уровне мыши); обновляется на КАЖДОЕ нажатие левой ветки до разбора.
                 let was_double =
-                    self.double_click
+                    self.input
+                        .double_click
                         .on_left_press(self.clock_seconds, x as f32, y as f32);
                 // Ответ `screen_click` в цепочку не подаётся: «мышь над интерфейсом» спрашивается кадрово (`Self::cursor_over_ui`), как `device->widget` в `sub_56ED30`. Вызов — ради ДЕЙСТВИЯ: нажатия виджета.
                 let _swallowed = self.screen_click(x, y, width, height, was_double);
@@ -691,6 +693,7 @@ impl GpuScene for GameScene {
                 button: UiMouseButton::Left,
             } => {
                 let (x, y) = self
+                    .input
                     .cursor_screen
                     .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
                 self.screen_release(x, y);
@@ -714,7 +717,7 @@ impl GpuScene for GameScene {
                 state: UiElementState::Pressed,
                 ..
             } if self.free_look_enabled => {
-                self.captured = true;
+                self.input.captured = true;
                 SceneCmd::Redraw
             }
             UiEvent::MouseButton {
@@ -727,12 +730,12 @@ impl GpuScene for GameScene {
             UiEvent::CursorPosition { physical } => {
                 // `skin_ui::window::route_cursor` сообщает это для GPU-сцены независимо от `Self::cursor_mode`; ограничивает пикинг тактическим режимом свободной мыши охрана `tactical_cursor && !captured` в [`Self::refresh_cursor_pick_if_dirty`].
                 // Только метит пикинг ГРЯЗНЫМ, а не пересчитывает сразу: иначе камера под неподвижным курсором оставляла бы устаревший выбор (`Self::cursor_pick_dirty`); обновляет `Self::render` или `Self::handle_tactical_click`.
-                // HiDPI: событие приходит в ФИЗИЧЕСКИХ пикселях (`route_cursor`), [`Self::cursor_screen`] живёт в ЛОГИЧЕСКОМ холсте ([`Self::ui_canvas`]), поэтому точка делится на [`Self::ui_scale`]; обратно умножает только луч пикинга ([`Self::update_cursor_pick`]).
+                // HiDPI: событие приходит в ФИЗИЧЕСКИХ пикселях (`route_cursor`), [`InputState::cursor_screen`] живёт в ЛОГИЧЕСКОМ холсте ([`Self::ui_canvas`]), поэтому точка делится на [`InputState::ui_scale`]; обратно умножает только луч пикинга ([`Self::update_cursor_pick`]).
                 let position = (
-                    physical.0 as f32 / self.ui_scale as f32,
-                    physical.1 as f32 / self.ui_scale as f32,
+                    physical.0 as f32 / self.input.ui_scale as f32,
+                    physical.1 as f32 / self.input.ui_scale as f32,
                 );
-                // ⛔ Движение камеры отсюда не берётся ([`Self::cursor_delta`]): разность позиций ОС
+                // ⛔ Движение камеры отсюда не берётся ([`InputState::cursor_delta`]): разность позиций ОС
                 // меряет указатель ПОСЛЕ кривой ускорения. РЕЗЕРВНЫЙ вход: позицию своего курсора
                 // копят относительные счётчики (`UiEvent::RelativeMouseMotion`), как `CMouse::poll`
                 // ([ДИЗ] `0x4AD1F3`); под запертым указателем (`Self::cursor_mode`) их нет, нужен
@@ -750,7 +753,7 @@ impl GpuScene for GameScene {
                 };
                 // Колесо — ЗУМ, как у оригинала: путь `dword_70DA50` в `sub_402CF0` питает `sub_4C63D0`, двигающий глаз по лучу вида с зажимом дистанции до оси в `[7, 40]`.
                 // Скорость — на `Shift`+колесо (стрелкам нужен регулятор; у оригинала это ползунок настроек, `Scripts/interface/System.txt:6`).
-                if self.pressed.shift {
+                if self.input.pressed.shift {
                     // `Shift`+колесо заменяет ползунок настроек: в `-freelook` масштабирует скорость полёта, иначе `game.camera_speed` (на него умножена каждая строка `sub_402CF0`).
                     if self.free_look_enabled {
                         self.camera.adjust_speed_from_wheel(units);
@@ -768,18 +771,22 @@ impl GpuScene for GameScene {
             }
             UiEvent::Focused(false) => {
                 // Alt-Tab с зажатой кнопкой не должен оставить камеру орбитировать вечно.
-                self.held_mouse_buttons = (false, false, false);
-                self.cursor_delta = (0.0, 0.0);
-                self.captured = false;
-                self.pressed.clear();
+                self.input.mouse = MouseButtons {
+                    left: false,
+                    right: false,
+                    middle: false,
+                };
+                self.input.cursor_delta = (0.0, 0.0);
+                self.input.captured = false;
+                self.input.pressed.clear();
                 // И клавиши-состояния: выход из запертого указателя через `Cmd`+`Tab` отправляет отпускание `Shift` в чужое окно, флаг залипал, и каждый клик становился `Rotate`
                 // (`[ДИЗ]` `sub_56DCB0`: поворот выбирается `Shift`ом и ничем иным), а поворот не подключён — боец переставал слушаться мыши.
                 // У оригинала окна нет: `byte_70DC88[DIK]` держит DirectInput и сбрасывает массив при потере фокуса; порт строит массив из событий и обнуляет на том же событии, что остальные защёлки.
-                self.held_keys = cursor_manager::HeldKeys::default();
+                self.input.held_keys = cursor_manager::HeldKeys::default();
                 // И вдавленная кнопка открытого экрана: отпускание уйдёт в чужое окно, а `sub_4BD5F0` (`0x4BD5F0`) на потерю курсора возвращает кнопку в `Normal` без действия.
                 self.armed_screen_button = None;
                 // ⛔ И оверлеи-диалоги со своим нажатием: `Released` уходит в окно, получившее фокус, и кнопка осталась бы вдавленной. `pump_ingame_menu` пропускает события фокуса сюда намеренно.
-                if let Some((x, y)) = self.cursor_screen {
+                if let Some((x, y)) = self.input.cursor_screen {
                     if let Some(view) = self.options.as_mut() {
                         let config = crate::core::config::registry()
                             .lock()
@@ -799,7 +806,7 @@ impl GpuScene for GameScene {
                 SceneCmd::Redraw
             }
             // Смена фактора окна (перетащили на другой монитор) приходит раньше кадра, а раскладка по событию ([`Self::layout_overlays`], клик по открытому экрану) идёт в логическом холсте:
-            // [`Self::ui_scale`] обновляется немедленно. Единственный писатель — этот матч; тела swallow-веток (`Self::pump_*`) событий не трогают.
+            // [`InputState::ui_scale`] обновляется немедленно. Единственный писатель — этот матч; тела swallow-веток (`Self::pump_*`) событий не трогают.
             UiEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.set_ui_scale(scale_factor as f32);
                 SceneCmd::Redraw
@@ -810,14 +817,14 @@ impl GpuScene for GameScene {
     }
 
     fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
-        // Кэш для [`Self::update_cursor_pick`], которому нужен живой физический размер, а он бывает и из цикла событий без `GpuFrame` ([`Self::frame_size`]).
+        // Кэш для [`Self::update_cursor_pick`], которому нужен живой физический размер, а он бывает и из цикла событий без `GpuFrame` ([`InputState::frame_size`]).
         // Обновляется безусловно, даже на ранних выходах по ошибке GPU; смена размера метит пикинг грязным.
         let new_frame_size = (frame.width, frame.height);
-        if new_frame_size != self.frame_size {
-            self.frame_size = new_frame_size;
+        if new_frame_size != self.input.frame_size {
+            self.input.frame_size = new_frame_size;
             self.cursor_pick_dirty = true;
         }
-        // HiDPI: кадр — источник истины о факторе окна ([`Self::ui_scale`]); смена множителя двигает физическое место логического курсора, [`Self::set_ui_scale`] метит пикинг грязным.
+        // HiDPI: кадр — источник истины о факторе окна ([`InputState::ui_scale`]); смена множителя двигает физическое место логического курсора, [`Self::set_ui_scale`] метит пикинг грязным.
         // Интерфейс кадра раскладывается в ЛОГИЧЕСКОМ холсте `(ui_w, ui_h)`; обратно умножает [`crate::level::ui_pass::UiPass::set_frame`].
         self.set_ui_scale(frame.scale_factor);
         let (ui_w, ui_h) = self.ui_canvas_of_frame();
@@ -1002,7 +1009,7 @@ impl GpuScene for GameScene {
     }
 
     /// Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры
-    /// ([`Self::cursor_screen`]). Оригинал в ОКОННОМ режиме каждый кадр возвращает указатель на
+    /// ([`InputState::cursor_screen`]). Оригинал в ОКОННОМ режиме каждый кадр возвращает указатель на
     /// край окна — обход `sub_48DE70` ([ДИЗ] `0x48DE79` гейт «не полный экран»,
     /// `0x48DE96..0x48DEE8` сравнение с `-1.0`/шириной/высотой, `0x48DF4E` — `SetCursorPos`), не
     /// дизайн: в импортах PE нет `ClipCursor`, `SetCapture`, `ShowCursor` ([ДИЗ]); `sub_48DE70`
@@ -1022,8 +1029,8 @@ impl GpuScene for GameScene {
     /// 3`); теряется лишь насыщение на `-1`/`W` (ОС останавливает указатель на пиксель раньше).
     fn cursor_mode(&self) -> CursorMode {
         // Кнопка камеры зажата ⇒ орбита или перетаскивание: указатель под замок, движение приходит как `*MouseDragged`. Это же время заморозки позиции (`CMouse+0x64`).
-        let camera_gesture = self.held_mouse_buttons.1 || self.held_mouse_buttons.2;
-        if self.captured || camera_gesture {
+        let camera_gesture = self.input.mouse.camera_gesture();
+        if self.input.captured || camera_gesture {
             CursorMode::Captured
         } else if self.cursor_table.is_empty() {
             // Рисовать нечего — остаётся системная стрелка, иначе игрок без курсора вовсе.

@@ -65,7 +65,7 @@ impl GameScene {
             self.anispeed = live.anispeed;
         }
         if live.sensitivity != self.live_settings.sensitivity {
-            self.mouse_sensitivity = live.sensitivity;
+            self.input.mouse_sensitivity = live.sensitivity;
         }
         self.live_settings = live;
     }

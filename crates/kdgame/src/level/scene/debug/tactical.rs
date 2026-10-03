@@ -632,11 +632,11 @@ impl GameScene {
 
     /// Шов: ЛКМ в абсолютной точке устройства, предложенный интерфейсу как [`GpuScene::on_event`]. Возвращает, поглощён ли — сам ответ `over_ui`.
     pub fn debug_interface_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
-        // Шов подаёт ОДИНАРНЫЙ клик: пары считает [`Self::double_click`] на живом вводе.
+        // Шов подаёт ОДИНАРНЫЙ клик: пары считает [`InputState::double_click`] на живом вводе.
         self.screen_click(x, y, width, height, false)
     }
 
-    /// Шов: ДВОЙНОЙ клик по абсолютной точке — тот же `screen_click` с флагом пары, который на живом вводе ставит [`Self::double_click`] (`0x70DA78`); для проверки «двойной клик по строке `VehicleMonitor` ведёт камеру».
+    /// Шов: ДВОЙНОЙ клик по абсолютной точке — тот же `screen_click` с флагом пары, который на живом вводе ставит [`InputState::double_click`] (`0x70DA78`); для проверки «двойной клик по строке `VehicleMonitor` ведёт камеру».
     pub fn debug_interface_double_click(
         &mut self,
         x: i32,

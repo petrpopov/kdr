@@ -16,3 +16,5 @@ mod voices;
 pub(in crate::level::scene) use self::voices::Voices;
 mod grid_overlay;
 pub(in crate::level::scene) use self::grid_overlay::GridOverlay;
+mod input_state;
+pub(in crate::level::scene) use self::input_state::{InputState, MouseButtons};

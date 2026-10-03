@@ -27,7 +27,7 @@ fn the_number_row_only_selects_squad_members_with_or_without_shift() {
 
     // С зажатым `Shift` то же самое: раньше эта ветка возвращала `Switch(Gpu)` — уход на `exit_1` = `china_town`.
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
-    assert!(scene.pressed.shift, "the modifier really is latched");
+    assert!(scene.input.pressed.shift, "the modifier really is latched");
     let shifted = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
     assert!(
         matches!(shifted, SceneCmd::Redraw),
@@ -77,11 +77,11 @@ fn a_plain_click_on_the_platform_orders_a_move_and_does_not_use_the_lift() {
         "лифт не юзается сам от приказа зайти на платформу"
     );
     // Тот же гекс с Alt — Use: юз доступен модификатором.
-    scene.held_keys.alt = true;
+    scene.input.held_keys.alt = true;
     let (manager, kind) = scene.debug_cursor_over_pick(800, 600);
     assert_eq!(manager, CursorManager::Use, "Alt над платформой — Use");
     assert_eq!(kind, Some(crate::logic::cursors::CursorKind::CanUse));
-    scene.held_keys.alt = false;
+    scene.input.held_keys.alt = false;
 }
 
 /// Выстрел игрока в бойца охраны Лора (рядовой подкоманды `syndicate`: label `s_a` → `ai.txt` → `subteam syndicate`) объявляет врагом ВСЮ фракцию — без единого `alignment()` в скриптах. Строку «Синдикат — Игрок — враги» на скриншоте оригинала писал не скрипт, а движковый писатель `sub_575330`: лексер оригинала (`sub_5FBDA0`) держит `/* … */`, 35 обёрнутых файлов КДР мертвы и в оригинале, `syndicate_under_attack` (`lower.act:86`) не существует ни для одного движка. Контракт `sub_575330` переносится здесь; четыре наблюдаемых:
@@ -349,7 +349,7 @@ fn a_shift_click_turns_the_selected_body_toward_the_point() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     let (body, body_pos) = scene
         .bodies()
@@ -742,9 +742,9 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
-    scene.mouse_sensitivity = 1.7;
-    scene.cursor_delta = (0.0, 0.0);
+    scene.input.frame_size = (800, 600);
+    scene.input.mouse_sensitivity = 1.7;
+    scene.input.cursor_delta = (0.0, 0.0);
 
     // Раз: сырое движение устройства копится, домноженное на чувствительность.
     scene.on_event(
@@ -752,13 +752,14 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
         &mut ctx,
     );
     assert!(
-        (scene.cursor_delta.0 - 17.0).abs() < 1e-4 && (scene.cursor_delta.1 - 6.8).abs() < 1e-4,
+        (scene.input.cursor_delta.0 - 17.0).abs() < 1e-4
+            && (scene.input.cursor_delta.1 - 6.8).abs() < 1e-4,
         "10 счётчиков при чувствительности 1.7 обязаны дать 17, а не 10: {:?}",
-        scene.cursor_delta
+        scene.input.cursor_delta
     );
 
     // Два: позиция ОС-курсора камеру НЕ двигает — иначе движение зачлось бы дважды и ещё через кривую ускорения ОС.
-    let before = scene.cursor_delta;
+    let before = scene.input.cursor_delta;
     scene.on_event(
         UiEvent::CursorPosition {
             physical: (100.0, 100.0),
@@ -772,12 +773,16 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
         &mut ctx,
     );
     assert_eq!(
-        scene.cursor_delta, before,
+        scene.input.cursor_delta, before,
         "⛔ CursorPosition обязан двигать пикинг и краевой скролл, но не камеру"
     );
 
     // Три: ПОЗИЦИЯ курсора обязана следовать за мышью и ВО ВРЕМЯ вращения. Оригинал свой курсор на это время замораживает (`CMouse[0x64]`, [ДИЗ] `0x402E4A`); порт, повторивший заморозку, не мог ходить: игрок вращал камеру, отпускал кнопку и кликал по гексу, не двинув мышь, а пикинг указывал в ДОорбитную точку экрана, попадавшую после поворота в собственное тело игрока. Заморозка возможна только вместе с собственным курсором порта.
-    scene.held_mouse_buttons = (false, true, false);
+    scene.input.mouse = MouseButtons {
+        left: false,
+        right: true,
+        middle: false,
+    };
     scene.on_event(
         UiEvent::CursorPosition {
             physical: (799.0, 1.0),
@@ -785,7 +790,7 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
         &mut ctx,
     );
     assert_eq!(
-        scene.cursor_screen,
+        scene.input.cursor_screen,
         Some((799.0, 1.0)),
         "⛔ позиция курсора обязана следовать за мышью и во время орбиты"
     );
@@ -799,7 +804,7 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
         &mut ctx,
     );
     assert!(
-        scene.cursor_delta.0 > before.0,
+        scene.input.cursor_delta.0 > before.0,
         "орбита обязана жить и при упёртом указателе"
     );
 }

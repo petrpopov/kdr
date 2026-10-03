@@ -23,8 +23,8 @@ fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
     let position = scene.body(trader).position;
     scene.center_camera_on_body_over(position, 0.0);
     scene.settle_camera();
-    scene.frame_size = (800, 600);
-    scene.cursor_screen = Some((400.0, 300.0));
+    scene.input.frame_size = (800, 600);
+    scene.input.cursor_screen = Some((400.0, 300.0));
     scene.tactical_cursor = true;
     scene.update_cursor_pick();
     let pick = scene
@@ -172,7 +172,7 @@ fn the_body_the_camera_looks_out_of_still_stops_a_bullet() {
     );
 }
 
-/// ПКМ не хватает камеру: захват (`Self::captured`) не ставится ни одной из граней, а защёлка удержания (`Self::held_mouse_buttons.1`, орбита «глазами» `0x70DA68`) живёт как раньше.
+/// ПКМ не хватает камеру: захват (`Self::captured`) не ставится ни одной из граней, а защёлка удержания (`Self::mouse.right`, орбита «глазами» `0x70DA68`) живёт как раньше.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
@@ -190,22 +190,22 @@ fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
         text: &text,
         present: None,
     };
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     // Точка над КАРТОЙ, не над HUD: маршрутизация ответит «не потреблено».
-    scene.cursor_screen = Some((400.0, 300.0));
-    assert!(!scene.captured);
+    scene.input.cursor_screen = Some((400.0, 300.0));
+    assert!(!scene.input.captured);
     scene.on_event(right_mouse_event(true), &mut ctx);
     assert!(
-        scene.held_mouse_buttons.1,
+        scene.input.mouse.right,
         "удержание ПКМ защёлкнуто -- орбита жива"
     );
     assert!(
-        !scene.captured,
+        !scene.input.captured,
         "захват камеры ПКМ в тактическом режиме не ставится"
     );
     scene.on_event(right_mouse_event(false), &mut ctx);
-    assert!(!scene.held_mouse_buttons.1);
-    assert!(!scene.captured);
+    assert!(!scene.input.mouse.right);
+    assert!(!scene.input.captured);
 }
 
 /// Вскрытая С КЛЮЧОМ дверь (`china_town door_08` в канализацию, `usekey=old_key`) на перезаходе открывается кликом БЕЗ ключа: гейт `sub_566F50` коротит по «already used» (`sub_57A7F0`) раньше, чем ищет ключ («дверь в канализацию после первого вскрытия — открыта с первого хода каждого входа»). Ключ при первом вскрытии СПИСАН (`0x567226` — уничтожение предмета).
@@ -478,11 +478,15 @@ fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
-    scene.mouse_sensitivity = 1.7;
+    scene.input.frame_size = (800, 600);
+    scene.input.mouse_sensitivity = 1.7;
     // Правая кнопка = орбита. `Shift` НЕ нажат: с ним ветка другая и коридора у неё нет.
-    scene.held_mouse_buttons = (false, true, false);
-    assert!(!scene.pressed.shift);
+    scene.input.mouse = MouseButtons {
+        left: false,
+        right: true,
+        middle: false,
+    };
+    assert!(!scene.input.pressed.shift);
 
     let mut drag = |scene: &mut GameScene, dy: f64| {
         for _ in 0..200 {
@@ -514,7 +518,7 @@ fn the_pointer_is_free_until_a_camera_button_grabs_it() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     assert_eq!(
         scene.cursor_mode(),
@@ -561,8 +565,8 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
     let armed = scene.camera_take.map(EntityTake::next_at);
 
     // Стрелка `Left`/`Down` — собственный пан `sub_402CF0` через настоящий путь ввода.
-    scene.frame_size = (800, 600);
-    scene.pressed.set(KeyCode::ArrowLeft, true);
+    scene.input.frame_size = (800, 600);
+    scene.input.pressed.set(KeyCode::ArrowLeft, true);
     scene.drive_camera_input(0.016);
     assert!(scene.camera_take.is_some_and(EntityTake::is_suspended));
 

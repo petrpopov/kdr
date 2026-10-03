@@ -42,7 +42,7 @@ impl GameScene {
         }
         self.options = Some(view);
         // Сбросить каждую клавишу, которую сцена считает ЗАЖАТОЙ — как это уже делает каскад `Esc` ступенью раньше. У оригинала такой строки нет и не нужно: `byte_70DC88[DIK]` — массив, который DirectInput держит актуальным, читает его кто-то или нет, и к закрытию меню он уже говорит то, что говорят пальцы игрока. Порт строит этот массив из СОБЫТИЙ (`PressedKeys::set`), а `Self::pump_ingame_menu` глотает события, включая ребро `Released` клавиши, зажатой к открытию меню. Без строки зажатая стрелка + `M` + отпускание стрелки оставляли `pressed` залипшим: `drive_camera_input` идёт ВЫШЕ паузы в `Self::tick`, камера ехала всё время, пока меню открыто, и после закрытия — до повторного нажатия и отпускания клавиши. Мышь ошибке не подвержена: `Self::on_event` защёлкивает `held_mouse_buttons` ДО гейта оверлея; это клавиатурная половина той же защёлки.
-        self.pressed.clear();
+        self.input.pressed.clear();
         // ≙ `sub_466610(gameScreen, 8, 1)`: пара `menu` HUD горит, пока меню поднято.
         if let Some(hud) = self.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, true);
@@ -94,8 +94,8 @@ impl GameScene {
     /// ≙ «снос `GameScreen` → главное меню»: уровень уходит целиком, остаётся форма меню. Тот же хвост, что у «да» в вопросах выхода (`sub_4654D0` → родителя `GameScreen`); зовётся из трёх мест: «да» в вопросе `exit`, `Esc` и `ok` режима 2 ([`Self::pump_ingame_menu`]).
     pub(in crate::level::scene) fn switch_to_main_menu(&mut self) -> SceneCmd {
         self.close_ingame_menu();
-        self.captured = false;
-        self.pressed.clear();
+        self.input.captured = false;
+        self.input.pressed.clear();
         SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
             self.assets.clone(),
             "MainMenu",
@@ -173,8 +173,8 @@ impl GameScene {
         match crate::logic::saves::load_from_file(path) {
             Ok(data) => {
                 self.close_ingame_menu();
-                self.captured = false;
-                self.pressed.clear();
+                self.input.captured = false;
+                self.input.pressed.clear();
                 SceneCmd::Switch(crate::shell::loading_screen::LoadingScene::saved_node(
                     self.assets.clone(),
                     data,
@@ -203,8 +203,8 @@ impl GameScene {
         let path = crate::logic::saves::slot_path(&self.saves_dir, slot);
         match crate::logic::saves::load_from_file(path) {
             Ok(data) => {
-                self.captured = false;
-                self.pressed.clear();
+                self.input.captured = false;
+                self.input.pressed.clear();
                 SceneCmd::Switch(crate::shell::loading_screen::LoadingScene::saved_node(
                     self.assets.clone(),
                     data,
@@ -229,7 +229,7 @@ impl GameScene {
 
         // Пиксели окна, как у `Self::screen_click` и `Hud::hit_test`: фиксированного интерфейсного разрешения у порта нет ([`crate::logic::interface::Screen::sheet`]), каждый внутриигровой лист раскладывается по ЖИВОМУ размеру, оверлей центруется в нём — диалог надо перецентрировать до вопроса о точке.
         self.layout_overlays();
-        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
 
         // Подтверждение модально НАД диалогом настроек: пока оно поднято, мышь больше никто не видит. [ВЫВ] `sub_47A9C0` получает это запуском собственного модального цикла: разведка его не читала, граф вызовов — единственное свидетельство; насколько оно тонкое — в доке модуля [`crate::shell::question_box`].
         if self.question.is_some() {
@@ -289,7 +289,7 @@ impl GameScene {
         }
 
         if let UiEvent::CursorPosition { .. } = event {
-            // Не съедено: [`Self::place_own_cursor`] записывает позицию, грязнит пик и показывает диалог там, где курсор сейчас, — один писатель на все три, чтобы диалог следовал за курсором, который игрок ВИДИТ, а не за ОС-указателем (раньше делалось здесь из `physical`; переехало, когда курсор перестал быть ОС-указателем, см. [`Self::cursor_screen`]).
+            // Не съедено: [`Self::place_own_cursor`] записывает позицию, грязнит пик и показывает диалог там, где курсор сейчас, — один писатель на все три, чтобы диалог следовал за курсором, который игрок ВИДИТ, а не за ОС-указателем (раньше делалось здесь из `physical`; переехало, когда курсор перестал быть ОС-указателем, см. [`InputState::cursor_screen`]).
             return None;
         }
 

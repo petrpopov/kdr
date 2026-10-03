@@ -114,10 +114,10 @@ impl GameScene {
         self.gpu.as_ref()?.character_action(drawn)
     }
 
-    /// Шов: клик мышью по интерфейсу в точке устройства. Мимо проходит одно звено настоящего пути — чтение [`Self::cursor_screen`] и [`Self::frame_size`], которые пишет только [`Self::render`]; остальное настоящее: экраны расставляются ТЕМ ЖЕ [`Self::layout_in_game_screens`], дальше обычный [`Self::screen_click`]. `true` — клик съеден интерфейсом.
+    /// Шов: клик мышью по интерфейсу в точке устройства. Мимо проходит одно звено настоящего пути — чтение [`InputState::cursor_screen`] и [`InputState::frame_size`], которые пишет только [`Self::render`]; остальное настоящее: экраны расставляются ТЕМ ЖЕ [`Self::layout_in_game_screens`], дальше обычный [`Self::screen_click`]. `true` — клик съеден интерфейсом.
     pub fn debug_screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
         self.layout_in_game_screens(width, height);
-        // Шов подаёт ОДИНАРНЫЙ клик: двойные пары считает [`Self::double_click`] на живом вводе (`CMouse` оригинала), а шов — клик без мыши.
+        // Шов подаёт ОДИНАРНЫЙ клик: двойные пары считает [`InputState::double_click`] на живом вводе (`CMouse` оригинала), а шов — клик без мыши.
         self.screen_click(x, y, width, height, false)
     }
 
@@ -297,7 +297,7 @@ impl GameScene {
         let layout = self.inventory_layout()?;
         let slot_item = layout.groups.get(group)?.items.get(item)?;
         let [left, top, right, bottom] = slot_item.rect;
-        self.cursor_screen = Some(((left + right) as f32 / 2.0, (top + bottom) as f32 / 2.0));
+        self.input.cursor_screen = Some(((left + right) as f32 / 2.0, (top + bottom) as f32 / 2.0));
         let started = self.clock_seconds - crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS - 1.0;
         self.icon_interest.update(started, Some((group, item)));
         Some((group, item))

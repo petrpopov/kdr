@@ -83,7 +83,7 @@ fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert_eq!(
         scene.exit_question.as_ref().map(|pending| pending.slot),
@@ -452,7 +452,7 @@ fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     scene.tactical_cursor = true;
 
     let (x, y) = {

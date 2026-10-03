@@ -451,7 +451,7 @@ fn r6_aim_cursor_at(scene: &mut GameScene, body: usize) -> bool {
     let position = scene.body(body).position;
     scene.center_camera_on_body_over(position, 0.0);
     scene.settle_camera();
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     scene.tactical_cursor = true;
     r6_move_mouse_and_pick(scene, (400.0, 300.0)) == Some(body)
 }
@@ -612,8 +612,8 @@ fn mouse_event(pressed: bool) -> UiEvent {
 
 /// Целый клик в точке логического холста интерфейса 800×600. Фиксирует размер кадра, чтобы физ→логическое преобразование [`GameScene::interface_point`] было тождественным.
 fn click_interface(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) -> SceneCmd {
-    scene.frame_size = (800, 600);
-    scene.cursor_screen = Some((x as f32, y as f32));
+    scene.input.frame_size = (800, 600);
+    scene.input.cursor_screen = Some((x as f32, y as f32));
     scene.on_event(mouse_event(true), ctx);
     scene.on_event(mouse_event(false), ctx)
 }
@@ -738,7 +738,7 @@ fn move_mouse(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
 /// `h_house` в кадре 800×600 с мышью по событиям — состояние уровня, когда игрок двигает мышь над ним. Уровень уже входит с выбранным единственным бойцом, выбирать руками нечего.
 fn h_house_with_a_mouse() -> Option<GameScene> {
     let mut scene = real_h_house();
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     Some(scene)
 }
 

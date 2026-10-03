@@ -375,7 +375,7 @@ impl GameScene {
                 let Some(window) = self.navigation.flag_desc.as_ref() else {
                     return Some(SceneCmd::Continue);
                 };
-                let Some(cursor) = self.cursor_screen else {
+                let Some(cursor) = self.input.cursor_screen else {
                     return Some(SceneCmd::Continue);
                 };
                 let (x, y) = (cursor.0 as i32, cursor.1 as i32);
@@ -505,7 +505,7 @@ impl GameScene {
             && self.navigation.flag_desc.is_none()
             && self.journal.question.is_none()
         {
-            if let Some((x, y)) = self.cursor_screen {
+            if let Some((x, y)) = self.input.cursor_screen {
                 let (x, y) = (x as i32, y as i32);
                 if let Some(journal) = self.in_game_screens.get("JournalScreen") {
                     let frame_hit = journal.hit_test(x, y).map(|widget| widget.name.clone());
@@ -675,7 +675,7 @@ impl GameScene {
                 button: UiMouseButton::Left,
                 state,
             } => {
-                let Some(cursor) = self.cursor_screen else {
+                let Some(cursor) = self.input.cursor_screen else {
                     return Some(SceneCmd::Continue);
                 };
                 let (x, y) = (cursor.0 as i32, cursor.1 as i32);

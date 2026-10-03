@@ -9,7 +9,7 @@ impl GameScene {
         if !self.cursor_pick_dirty {
             return;
         }
-        if self.tactical_cursor && !self.captured {
+        if self.tactical_cursor && !self.input.captured {
             self.update_cursor_pick();
         }
         self.cursor_pick_dirty = false;
@@ -17,17 +17,17 @@ impl GameScene {
 
     /// Позиция собственного курсора порта, посеянная центром кадра при первом обращении. Посев — [ДИЗ], а не подстановка: `sub_46AE20` ставит границы (`0x46AE56`) и тут же зовёт `sub_4AD640(width >> 1, height >> 1)` (`0x46AE61..0x46AE79`) — курсор оригинала стартует в середине экрана.
     /// ⛔ ПОСЕВ, а не `unwrap_or`: прежний код подставлял центр кадра КАЖДЫЙ раз при неизвестной позиции и активно ГАСИЛ краевой скролл (`sub_402CF0` получал середину экрана, сколько ни веди мышь); значение сеется один раз и живёт дальше, вплоть до упора в границу. `None` только пока кадра нет (`frame_size == (0, 0)`, до первого [`Self::render`]): зажимать не во что.
-    /// HiDPI: логический холст интерфейса — «[`Self::frame_size`] ÷ `ui_scale`», чистая функция для юнит-теста: `(2560, 1600)` при масштабе `2` — `(1280, 800)`. Деление целочисленное, минимум `1`: нулевую ось не умеют ни раскладка, ни зажим курсора; «полпикселя» на нечётной физике округляется вниз — пиксель периметра меньше цены дробного холста.
+    /// HiDPI: логический холст интерфейса — «[`InputState::frame_size`] ÷ `ui_scale`», чистая функция для юнит-теста: `(2560, 1600)` при масштабе `2` — `(1280, 800)`. Деление целочисленное, минимум `1`: нулевую ось не умеют ни раскладка, ни зажим курсора; «полпикселя» на нечётной физике округляется вниз — пиксель периметра меньше цены дробного холста.
     #[must_use]
     pub(in crate::level::scene) fn ui_canvas(physical: (u32, u32), ui_scale: u32) -> (u32, u32) {
         let k = ui_scale.max(1);
         (physical.0 / k, physical.1 / k)
     }
 
-    /// Логический холст ЭТОГО кадра — [`Self::ui_canvas`], поле [`Self::ui_scale`].
+    /// Логический холст ЭТОГО кадра — [`Self::ui_canvas`], поле [`InputState::ui_scale`].
     #[must_use]
     pub(in crate::level::scene) fn ui_canvas_of_frame(&self) -> (u32, u32) {
-        Self::ui_canvas(self.frame_size, self.ui_scale)
+        Self::ui_canvas(self.input.frame_size, self.input.ui_scale)
     }
 
     /// То же в `i32` — координатный тип всей раскладки интерфейса.
@@ -40,21 +40,21 @@ impl GameScene {
     /// HiDPI: записать новый масштаб интерфейса. Зовётся из [`Self::render`] (кадр — источник истины) и из [`UiEvent::ScaleFactorChanged`] (событие может прийти раньше кадра, а раскладка по событию уже идёт). Смена масштаба двигает ФИЗИЧЕСКОЕ место логического курсора (`логика × k`), поэтому пикинг метится грязным.
     pub(in crate::level::scene) fn set_ui_scale(&mut self, scale_factor: f32) {
         let ui_scale = skin_ui::scene::GpuFrame::whole_ui_scale(scale_factor);
-        if self.ui_scale != ui_scale {
-            self.ui_scale = ui_scale;
+        if self.input.ui_scale != ui_scale {
+            self.input.ui_scale = ui_scale;
             self.cursor_pick_dirty = true;
         }
     }
 
     pub(in crate::level::scene) fn own_cursor(&mut self) -> Option<(f32, f32)> {
-        if self.frame_size.0 == 0 || self.frame_size.1 == 0 {
-            return self.cursor_screen;
+        if self.input.frame_size.0 == 0 || self.input.frame_size.1 == 0 {
+            return self.input.cursor_screen;
         }
         let seed = crate::logic::cursor::center(self.ui_canvas_of_frame());
-        Some(*self.cursor_screen.get_or_insert(seed))
+        Some(*self.input.cursor_screen.get_or_insert(seed))
     }
 
-    /// Один шаг собственного курсора ≙ ветки `0x4AD1A1`/`0x4AD267` опроса устройства: позиция += уже домноженная на чувствительность дельта, затем зажим в `[-1, W] × [-1, H]`. `scaled` — то же произведение (`xmm1`, [ДИЗ] `0x4AD1B7`), которое вызывающий кладёт в [`Self::cursor_delta`] для камеры: у оригинала один регистр на оба потребителя.
+    /// Один шаг собственного курсора ≙ ветки `0x4AD1A1`/`0x4AD267` опроса устройства: позиция += уже домноженная на чувствительность дельта, затем зажим в `[-1, W] × [-1, H]`. `scaled` — то же произведение (`xmm1`, [ДИЗ] `0x4AD1B7`), которое вызывающий кладёт в [`InputState::cursor_delta`] для камеры: у оригинала один регистр на оба потребителя.
     /// Возвращает новую позицию, если кадр уже есть; `None` — зажимать не во что. HiDPI: зажим в ЛОГИЧЕСКОМ холсте ([`Self::ui_canvas_of_frame`]): курсор живёт в тех же координатах, что раскладка интерфейса; пороги краевого скролла (`x < 2.0`, `x > W - 3`) — авторские пиксели 640×480 и в логическом холсте сохраняют смысл при любом DPI.
     pub(in crate::level::scene) fn advance_own_cursor(
         &mut self,
@@ -76,7 +76,7 @@ impl GameScene {
         } else {
             crate::logic::cursor::clamp(position, (canvas.0 as f32, canvas.1 as f32))
         };
-        self.cursor_screen = Some(position);
+        self.input.cursor_screen = Some(position);
         self.cursor_pick_dirty = true;
         self.notify_options_of_cursor(position);
     }
@@ -87,7 +87,7 @@ impl GameScene {
         if self.question.is_some() {
             return;
         }
-        let down = self.held_mouse_buttons.0;
+        let down = self.input.mouse.left;
         let (x, y) = (position.0 as i32, position.1 as i32);
         if let Some(view) = self.options.as_mut() {
             // ⛔ Замок реестра отпускается ВНУТРИ блока, до того как на сцене выполнится что-то ещё, — правило нереентрантности, как у соседних обработчиков мыши.
@@ -98,8 +98,8 @@ impl GameScene {
         }
     }
 
-    /// Пересчитывает [`Self::cursor_pick`] из [`Self::cursor_screen`], [`Self::camera`],
-    /// [`Self::frame_size`], [`Self::bodies`] — ПРОИЗВОДНАЯ, не «обработчик события» (звать через
+    /// Пересчитывает [`Self::cursor_pick`] из [`InputState::cursor_screen`], [`Self::camera`],
+    /// [`InputState::frame_size`], [`Self::bodies`] — ПРОИЗВОДНАЯ, не «обработчик события» (звать через
     /// [`Self::refresh_cursor_pick_if_dirty`]; почему — [`Self::cursor_pick_dirty`]). No-op (пик →
     /// `None`), пока нет [`Self::grid`], позиции курсора или кадра `(0, 0)`. `max_distance` =
     /// [`Camera::far_plane`]: [`pick::MISS_DISTANCE`] (`50.0`, тактическая камера ОРИГИНАЛА,
@@ -129,19 +129,20 @@ impl GameScene {
     /// [`Self::fire_one_bullet`] предикат НЕ применяет. ⚠️ Предикат ③ (бит `0x02`) не применяется —
     /// долг: нет читаемого поля ([`shot::TracerMask::only_visible_bodies`]).
     pub(in crate::level::scene) fn update_cursor_pick(&mut self) {
-        let (Some(grid), Some((screen_x, screen_y))) = (self.grid.as_ref(), self.cursor_screen)
+        let (Some(grid), Some((screen_x, screen_y))) =
+            (self.grid.as_ref(), self.input.cursor_screen)
         else {
             self.cursor_pick = None;
             return;
         };
-        let (width, height) = self.frame_size;
+        let (width, height) = self.input.frame_size;
         if width == 0 || height == 0 {
             self.cursor_pick = None;
             return;
         }
         let origin = self.camera.position();
-        // HiDPI: курсор живёт в ЛОГИЧЕСКИХ пикселях ([`Self::cursor_screen`]), луч анпроецируется против ФИЗИЧЕСКОГО кадра ([`Self::frame_size`], [`Camera::cursor_ray`] нормализует точку в NDC): логическая точка умножается обратно. Отношение «точка ÷ размер» от множителя не зависит — пик одинаков при любом DPI.
-        let k = self.ui_scale as f32;
+        // HiDPI: курсор живёт в ЛОГИЧЕСКИХ пикселях ([`InputState::cursor_screen`]), луч анпроецируется против ФИЗИЧЕСКОГО кадра ([`InputState::frame_size`], [`Camera::cursor_ray`] нормализует точку в NDC): логическая точка умножается обратно. Отношение «точка ÷ размер» от множителя не зависит — пик одинаков при любом DPI.
+        let k = self.input.ui_scale as f32;
         let direction =
             self.camera
                 .cursor_ray(screen_x * k, screen_y * k, width as f32, height as f32);

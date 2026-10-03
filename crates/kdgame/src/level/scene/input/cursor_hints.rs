@@ -8,7 +8,7 @@ impl GameScene {
         if self.screens.current_name().is_some() {
             return true;
         }
-        let Some((x, y)) = self.cursor_screen.map(|(x, y)| (x as i32, y as i32)) else {
+        let Some((x, y)) = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32)) else {
             return false;
         };
         // Якоря применяются до попадания точки в регион — та же оговорка, что у `Self::handle_hud_click`: кадра могло ещё не быть ни одного.
@@ -53,7 +53,7 @@ impl GameScene {
         let manager = cursor_manager::select_manager(
             over_ui,
             self.cursor_selection(),
-            cursor_manager::adviser(self.held_keys, self.sticky_modes()),
+            cursor_manager::adviser(self.input.held_keys, self.sticky_modes()),
             self.cursor_target(),
         );
         self.cursor_manager = manager;
@@ -99,7 +99,7 @@ impl GameScene {
         width: i32,
         height: i32,
     ) -> Option<(String, crate::level::ui::Rect)> {
-        let (x, y) = self.cursor_screen?;
+        let (x, y) = self.input.cursor_screen?;
         let picture = self.cursor_table.for_kind(self.cursor_kind())?;
         crate::level::cursor_draw::cursor_blit(picture, (x as i32, y as i32), (width, height))
     }
@@ -251,7 +251,7 @@ impl GameScene {
     /// Те же строки, расставленные по кадру — `(текст, цвет, x, y)`. Смещения — из строки `Cursors.txt` ТОЙ картинки, что сейчас на курсоре ([`crate::level::cursor_draw::hint_line_positions`]), шрифт общий на весь файл ([`crate::logic::cursors::CursorTable::font`], в поставке `mila_s`).
     #[must_use]
     pub(in crate::level::scene) fn cursor_hint_quads(&mut self) -> Vec<(String, u32, i32, i32)> {
-        let Some((x, y)) = self.cursor_screen else {
+        let Some((x, y)) = self.input.cursor_screen else {
             return Vec::new();
         };
         let Some(picture) = self.cursor_table.for_kind(self.cursor_kind()) else {

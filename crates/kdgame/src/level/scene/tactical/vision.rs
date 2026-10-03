@@ -307,7 +307,7 @@ impl GameScene {
     /// ≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 ([`Self::visibility_zones_sticky`], `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, [`PressedKeys::l`]). Оригинал пересчитывает его КАЖДЫЙ кадр и пишет `sub_547CC0(0, …)`; здесь то же — читатели спрашивают заново.
     #[must_use]
     pub fn visibility_zones_on(&self) -> bool {
-        self.visibility_zones_sticky || self.pressed.l
+        self.visibility_zones_sticky || self.input.pressed.l
     }
 
     /// ≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,

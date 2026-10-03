@@ -30,7 +30,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
 
     assert!(
@@ -211,7 +211,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     // 1. «нет»
     let before = scene.turn_counter;
@@ -253,7 +253,7 @@ fn the_level_transition_question_answers_to_y_and_n() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    scene.frame_size = (800, 600);
+    scene.input.frame_size = (800, 600);
 
     // 1. «нет» с клавиатуры: карта та же, ход передан (`this[6] = 4` уже записано).
     let before = scene.turn_counter;
