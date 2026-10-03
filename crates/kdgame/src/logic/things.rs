@@ -1,8 +1,5 @@
-//! `ThingScriptParser` — the tiny language that describes a pile of items.
-//!
-//! It appears in three places, always with the same syntax: the `content` column of
-//! `item_sets.txt`, the `storage=` property of a `.mllev` container, and the `database=` property
-//! of a readable terminal. A script is a whitespace-separated sequence of calls:
+//! `ThingScriptParser` — крошечный язык, описывающий кучу предметов.
+//! Встречается в трёх местах с одним синтаксисом: колонка `content` в `item_sets.txt`, свойство `storage=` контейнера `.mllev` и свойство `database=` читаемого терминала. Скрипт — последовательность вызовов через пробелы:
 //!
 //! ```text
 //! medikit(advanced_medikit, 500) grenade(handy_grenade)
@@ -11,35 +8,28 @@
 //! info(human, loris) info(vehicle, patrol_drone)
 //! ```
 //!
-//! The lexer is reconstructed from `sub_5385D0` (its throw names the class:
-//! `LexerError_ThingScriptParser`), which maps each word to a token number:
+//! Лексер восстановлен из `sub_5385D0` (его throw называет класс: `LexerError_ThingScriptParser`), который отображает каждое слово в номер токена:
 //!
 //! | 0 `key` | 1 `money` | 2 `implant` | 3 `camera` | 4 `shield` | 5 `weapon` | 6 `ammo` |
-//! | 7 `armor` | 8 `scanner` | 9 `grenade` | 10 `medikit` | 11 `info` | 12 `human` |
-//! | 13 `trader` | 14 `vehicle` | 15 `organization` | 16 `(` | 17 `)` | 18 `,` | 19 number |
-//! | 20 any other identifier | 21 end of input |
+//! |---|---|---|---|---|---|---|
+//! | 7 `armor` | 8 `scanner` | 9 `grenade` | 10 `medikit` | 11 `info` | 12 `human` | 13 `trader` |
+//! | 14 `vehicle` | 15 `organization` | 16 `(` | 17 `)` | 18 `,` | 19 число | 20 любой другой идентификатор |
+//! | 21 конец входа | | | | | | |
 //!
-//! (Token 0's string sits at VA `0x692494`, which Hex-Rays prints as `unk_692494`; reading the PE
-//! at that address gives `key`.)
-//!
-//! **`equip` is NOT a keyword.** `item_sets.txt` uses it once — `set_knee_left` reads
-//! `equip(medic_toolkit)` — and the original's lexer classifies `equip` as a plain identifier
-//! (token 20), so the parser fails there and the failure lands in `itemsets.log` (`sub_5C4A50`
-//! logs `item_sets.xls: line = … pos = …`). This port reproduces that: [`ThingScript::parse`]
-//! returns an error for that record instead of inventing an `equip` item, and the caller records
-//! the diagnostic the same way the original does.
+//! (Строка токена 0 лежит по VA `0x692494`, Hex-Rays показывает её как `unk_692494`; PE по этому адресу даёт `key`.)
+//! **`equip` — НЕ ключевое слово.** `item_sets.txt` использует его один раз — `set_knee_left` читает `equip(medic_toolkit)`, — а лексер оригинала классифицирует `equip` как обычный идентификатор (токен 20), поэтому разбор там падает, и сбой попадает в `itemsets.log` (`sub_5C4A50` пишет `item_sets.xls: line = … pos = …`). Порт повторяет: [`ThingScript::parse`] возвращает ошибку для этой записи, а не выдумывает предмет `equip`, и вызывающий записывает диагностику как оригинал.
 
 use serde::{Deserialize, Serialize};
 
 use std::error::Error;
 use std::fmt;
 
-/// One item, or one encyclopedia record, produced by a script.
+/// Один предмет или одна запись энциклопедии, порождённая скриптом.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ThingSpec {
     /// `key(name)` — a door key or pass.
     Key(String),
-    /// `money(amount)`, or bare `money()` — `sub_53D8F0` treats the number as optional.
+    /// `money(amount)` или голое `money()` — `sub_53D8F0` считает число необязательным.
     Money(Option<i32>),
     /// `implant(name)`.
     Implant(String),
@@ -55,10 +45,7 @@ pub enum ThingSpec {
     },
     /// `ammo(name)` or `ammo(name, count)`.
     Ammo { name: String, count: Option<i32> },
-    /// `armor(name)` — ONE argument. `sub_53CC00` (the rule the dispatcher calls for token 7)
-    /// reads `'(' IDENT ')'` and nothing else, so the shipped `set_body`, which writes
-    /// `armor(nohomoto_mark4, brain_accelarator, vision_amplifier, strength_amplifier)`, is a
-    /// parse error in the original too.
+    /// `armor(name)` — ОДИН аргумент. `sub_53CC00` (правило, которое диспетчер зовёт для токена 7) читает `'(' IDENT ')'` и ничего больше, поэтому шипнутый `set_body` с `armor(nohomoto_mark4, brain_accelarator, vision_amplifier, strength_amplifier)` — ошибка разбора и у оригинала.
     Armor(String),
     /// `scanner(name)`.
     Scanner(String),
@@ -66,16 +53,11 @@ pub enum ThingSpec {
     Grenade(String),
     /// `medikit(name)` or `medikit(name, charge)`.
     Medikit { name: String, charge: Option<i32> },
-    /// `info(category, key)` — an encyclopedia entry, not a carried item.
+    /// `info(category, key)` — запись энциклопедии, а не носимый предмет.
     Info { category: InfoCategory, key: String },
 }
 
-/// An `info(…)` category.
-///
-/// `sub_53D3F0` accepts FOURTEEN of the sixteen keywords here — every one except `money` and
-/// `info` itself — so an encyclopedia entry can be filed under an item kind as readily as under
-/// `human`. The shipped `database_06`/`database_13` use `info(weapon, …)`, which is why this is
-/// not the four-value enum the `human`/`vehicle`/`organization`/`trader` majority suggests.
+/// Категория `info(…)`. `sub_53D3F0` принимает ЧЕТЫРНАДЦАТЬ из шестнадцати ключевых слов — все, кроме `money` и самого `info`, — так что запись энциклопедии подшивается под вид предмета так же легко, как под `human`. Шипнутые `database_06`/`database_13` используют `info(weapon, …)`, поэтому это не четырёхзначный enum, который подсказывает большинство `human`/`vehicle`/`organization`/`trader`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InfoCategory {
     Key,
@@ -94,7 +76,7 @@ pub enum InfoCategory {
     Organization,
 }
 
-/// A parsed script, in source order.
+/// Разобранный скрипт в порядке исходника.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ThingScript {
     pub items: Vec<ThingSpec>,
@@ -102,15 +84,14 @@ pub struct ThingScript {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThingScriptError {
-    /// Byte offset into the script where the parser gave up — the original logs a `pos` too.
+    /// Смещение в байтах, на котором разбор сдался; оригинал тоже пишет `pos`.
     pub position: usize,
     pub kind: ThingScriptErrorKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ThingScriptErrorKind {
-    /// A word that is not one of the 16 keywords stood where an item kind was expected.
-    /// `equip` is the shipped instance.
+    /// Слово, не входящее в 16 ключевых, стоит там, где ждали вид предмета; шипнутый пример — `equip`.
     NotAnItemKind {
         word: String,
     },
@@ -118,14 +99,14 @@ pub enum ThingScriptErrorKind {
         what: &'static str,
         found: String,
     },
-    /// `money(x)` needs a number, everything else needs a name.
+    /// `money(x)` требует число, всё остальное — имя.
     ExpectedNumber {
         found: String,
     },
     ExpectedName {
         found: String,
     },
-    /// More arguments than the call takes.
+    /// Больше аргументов, чем принимает вызов.
     TooManyArguments {
         kind: &'static str,
     },
@@ -156,11 +137,11 @@ impl fmt::Display for ThingScriptError {
 
 impl Error for ThingScriptError {}
 
-/// One lexeme, mirroring `sub_5385D0`'s token numbers.
+/// Одна лексема по номерам токенов `sub_5385D0`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     Keyword(&'static str),
-    /// Any other identifier: an item's `sys_name`, or `equip`.
+    /// Любой другой идентификатор: `sys_name` предмета или `equip`.
     Identifier(String),
     Number(i32),
     Open,
@@ -183,7 +164,7 @@ impl Token {
     }
 }
 
-/// The 16 words the original's lexer recognises, in its own token order.
+/// 16 слов, которые распознаёт лексер оригинала, в его порядке токенов.
 const KEYWORDS: [&str; 16] = [
     "key",
     "money",
@@ -204,11 +185,9 @@ const KEYWORDS: [&str; 16] = [
 ];
 
 impl ThingScript {
-    /// Parse a whole script. An error stops the script — the original logs and moves to the next
-    /// record rather than aborting the load, and callers here do the same.
+    /// Разобрать весь скрипт. Ошибка останавливает скрипт: оригинал пишет в лог и идёт к следующей записи, а не обрывает загрузку; вызывающие здесь так же.
     pub fn parse(text: &str) -> Result<Self, ThingScriptError> {
-        // `sub_53C890` lower-cases the whole script into its stringstream before lexing, so
-        // `Weapon(Wolf2)` and `weapon(wolf2)` are the same script.
+        // `sub_53C890` приводит весь скрипт к нижнему регистру в stringstream до лексера, поэтому `Weapon(Wolf2)` и `weapon(wolf2)` — один скрипт.
         let lowered = text.to_ascii_lowercase();
         let mut lexer = Lexer::new(&lowered);
         let mut items = Vec::new();
@@ -234,8 +213,7 @@ impl ThingScript {
         Ok(ThingScript { items })
     }
 
-    /// Every `sys_name` the script refers to, for cross-checking against the item tables.
-    /// Encyclopedia keys from `info(…)` are NOT items and are excluded.
+    /// Все `sys_name`, на которые ссылается скрипт, — для сверки с таблицами предметов. Ключи энциклопедии из `info(…)` предметами не являются и исключены.
     #[must_use]
     pub fn referenced_names(&self) -> Vec<&str> {
         let mut names = Vec::new();
@@ -326,7 +304,7 @@ fn parse_call(
                 key: lexer.bare_name()?,
             }
         }
-        // Every keyword is handled above; a new one would be a code change, not data.
+        // Каждое ключевое слово обработано выше; новое было бы правкой кода, а не данных.
         other => {
             return Err(ThingScriptError {
                 position,
@@ -396,7 +374,7 @@ impl<'a> Lexer<'a> {
                     self.position += 1;
                 }
                 if start == self.position {
-                    // Anything else is a stray character; consume it so parsing terminates.
+                    // Всё остальное — посторонний символ; съесть, чтобы разбор завершился.
                     self.position += 1;
                     return Token::Identifier(
                         String::from_utf8_lossy(&self.text[start..self.position]).into_owned(),
@@ -434,7 +412,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Closing paren, with a kind-specific message when extra arguments follow.
+    /// Закрывающая скобка; с сообщением по виду, если дальше идут лишние аргументы.
     fn expect_close(&mut self, kind: &'static str) -> Result<(), ThingScriptError> {
         let position = self.position;
         match self.next_token() {
@@ -453,9 +431,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// A `sys_name` argument. Every rule demands token 20 here — a plain identifier — so an item
-    /// literally named `shield` could not be referenced, and a keyword in this position is an
-    /// error rather than a name.
+    /// Аргумент `sys_name`. Каждое правило требует здесь токен 20 — обычный идентификатор, поэтому предмет с именем `shield` сослаться нельзя, а ключевое слово на этом месте — ошибка, а не имя.
     fn name(&mut self) -> Result<String, ThingScriptError> {
         let position = self.position;
         match self.next_token() {
@@ -469,7 +445,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// The `info(category, key)` key, which is a bare word.
+    /// Ключ `info(category, key)` — голое слово.
     fn bare_name(&mut self) -> Result<String, ThingScriptError> {
         self.name()
     }
@@ -487,7 +463,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// `, <name>` when present.
+    /// `, <name>`, если есть.
     fn optional_name(&mut self) -> Result<Option<String>, ThingScriptError> {
         if self.peek_token() != Token::Comma {
             return Ok(None);
@@ -503,7 +479,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// A bare leading number, as `money(500)` has and `money()` does not.
+    /// Голое ведущее число, как у `money(500)` и не у `money()`.
     fn optional_leading_number(&mut self) -> Result<Option<i32>, ThingScriptError> {
         match self.peek_token() {
             Token::Number(_) => self.number().map(Some),
@@ -511,7 +487,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// `, <number>` when present.
+    /// `, <number>`, если есть.
     fn optional_number(&mut self) -> Result<Option<i32>, ThingScriptError> {
         if self.peek_token() != Token::Comma {
             return Ok(None);
@@ -546,7 +522,7 @@ mod tests {
 
     #[test]
     fn a_space_before_the_paren_is_allowed() {
-        // `army_box_2` writes `ammo (standart_shell,30)` in places.
+        // `army_box_2` местами пишет `ammo (standart_shell,30)`.
         let items = parse("ammo (standart_shell,30)");
         assert_eq!(
             items,
@@ -587,9 +563,7 @@ mod tests {
 
     #[test]
     fn the_shipped_set_body_is_a_parse_error_because_armor_takes_no_implants() {
-        // `set_body` writes armor(name, implant, implant, implant), but the rule the dispatcher
-        // calls for `armor` (sub_53CC00) reads `'(' IDENT ')'` — the extra arguments are a parse
-        // error in the original as well, and land in itemsets.log.
+        // `set_body` пишет `armor(name, implant, implant, implant)`, а правило, которое диспетчер зовёт для `armor` (`sub_53CC00`), читает `'(' IDENT ')'`: лишние аргументы — ошибка разбора и у оригинала, и попадают в `itemsets.log`.
         let error =
             ThingScript::parse("armor(nohomoto_mark4, brain_accelarator, vision_amplifier)")
                 .unwrap_err();
@@ -602,7 +576,7 @@ mod tests {
     #[test]
     fn money_takes_an_optional_number_and_never_a_name() {
         assert_eq!(parse("money(500)"), [ThingSpec::Money(Some(500))]);
-        // sub_53D8F0 accepts an empty argument list.
+        // `sub_53D8F0` принимает пустой список аргументов.
         assert_eq!(parse("money()"), [ThingSpec::Money(None)]);
         let error = ThingScript::parse("money(loris)").unwrap_err();
         assert_eq!(
@@ -633,8 +607,7 @@ mod tests {
 
     #[test]
     fn info_accepts_an_item_kind_as_a_category() {
-        // database_06/database_13 file weapons this way, and sub_53D3F0 accepts every keyword
-        // except `money` and `info`.
+        // `database_06`/`database_13` пишут оружие так, а `sub_53D3F0` принимает любое ключевое слово, кроме `money` и `info`.
         assert_eq!(
             parse("info(weapon,mirk26)"),
             [ThingSpec::Info {
@@ -654,7 +627,7 @@ mod tests {
 
     #[test]
     fn a_script_is_lower_cased_before_lexing() {
-        // sub_53C890 tolower()s the whole string first.
+        // `sub_53C890` сначала делает `tolower()` всей строки.
         assert_eq!(
             parse("Weapon(Wolf2)"),
             [ThingSpec::Weapon {
@@ -667,7 +640,7 @@ mod tests {
 
     #[test]
     fn a_keyword_cannot_stand_in_for_an_item_name() {
-        // Every rule demands token 20 for the name.
+        // Каждое правило требует токен 20 на месте имени.
         let error = ThingScript::parse("grenade(shield)").unwrap_err();
         assert_eq!(
             error.kind,
@@ -691,9 +664,7 @@ mod tests {
 
     #[test]
     fn equip_is_not_a_keyword_and_fails_exactly_as_the_original_does() {
-        // `set_knee_left` in the shipped item_sets.txt reads `equip(medic_toolkit)`; the original's
-        // lexer returns "plain identifier" for `equip`, so this record never yields an item and
-        // ends up in itemsets.log instead.
+        // `set_knee_left` в шипнутом `item_sets.txt` читает `equip(medic_toolkit)`; лексер оригинала для `equip` возвращает «обычный идентификатор», поэтому запись не даёт предмета и попадает в `itemsets.log`.
         let error = ThingScript::parse("equip(medic_toolkit)").unwrap_err();
         assert_eq!(
             error.kind,

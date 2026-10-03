@@ -1,11 +1,7 @@
-//! `Scripts/Logic/str_res.txt` — every line of text the game shows, keyed by name.
+//! `Scripts/Logic/str_res.txt` — каждая строка текста, которую показывает игра, по ключу.
+//! Движок не хранит показываемый текст в коде: подпись, отказ или сообщение — КЛЮЧ, и `sub_5230E0` превращает его в строку в момент показа. Поэтому порт мог годами носить ключи (`uo_wooddoor`, `gf_need_key`, `aiu_no_ammo`), не разрешая ни одного, — текст никто не рисовал. Теперь рисуют; это резолвер.
 //!
-//! The engine never holds display text inline: a caption, a refusal or a message is a KEY, and
-//! `sub_5230E0` turns it into a string at the moment it is shown. That is why the port has been
-//! able to carry keys around for eight milestones (`uo_wooddoor`, `gf_need_key`, `aiu_no_ammo`)
-//! without ever resolving one — nothing drew text. M8 changes that, and this is the resolver.
-//!
-//! # `sub_5230E0`, and the one surprise in it
+//! # `sub_5230E0` и одна неожиданность
 //!
 //! ```text
 //! sub_5230E0(out, key):
@@ -13,56 +9,38 @@
 //!     else                       out = byte_6820FC;
 //! ```
 //!
-//! and `byte_6820FC` is a zero byte — **the EMPTY string**. An unknown key does not print itself,
-//! does not print a placeholder and does not warn: the original shows nothing at all. Read out of
-//! the image rather than guessed (`pefile.get_data(0x6820FC)` = `b"\x00..."`).
+//! `byte_6820FC` — нулевой байт, то есть **ПУСТАЯ строка**. Неизвестный ключ не печатает себя, не печатает заглушку и не предупреждает: оригинал не показывает ничего. Прочитано из образа, а не угадано (`pefile.get_data(0x6820FC)` = `b"\x00..."`).
+//! [`StringTable::get`] это воспроизводит, а [`StringTable::resolve`] — тот же поиск с диагностикой порта, для вызывающих, которым ключ в логе нужнее пустой строки.
 //!
-//! [`StringTable::get`] reproduces that, and [`StringTable::resolve`] is the same lookup with the
-//! port's own diagnostic attached, for callers that would rather see the key than a blank line in
-//! a log.
+//! # Форматирование
 //!
-//! # Formatting
-//!
-//! `sub_492000` is `vsprintf` into a `std::string` — plain C formatting, and the arguments are
-//! pushed by whichever site is posting the message. A scan of EVERY shipped file under
-//! `kdr_scripts/Scripts/` and `datavz/Scripts/` (regex `%[-+ #0-9.]*[a-zA-Z]|\{\d+\}|\$\w+|<\w+>`)
-//! found placeholders in exactly one file, this one, and in exactly two spellings: **`%s` ×55 and
-//! `%i` ×5**, never more than two per line. `locale.txt`, `locale2.txt`, `Tips.txt`, `Flags.txt`,
-//! `HotLine.txt`, `credits.txt` and `traits_desc.txt` carry none at all.
-//!
-//! So [`format1`]/[`format2`] substitute the first *conversion* positionally rather than pulling
-//! in a printf implementation. Until 2026-08-10 they replaced the literal text `"%s"`, which left
-//! the five `%i` lines (`aiu_got_health`, `aiu_got_exp`, `team_got_exp`, `gqs_got_money`,
-//! `gqs_got_experience`) printing a bare `%i` on the screen. Both flavours print as text here —
-//! the caller has already turned its integer into a string — so one substitution serves both, and
-//! the conclusion "a real printf is not needed" still holds.
+//! `sub_492000` — `vsprintf` в `std::string`: обычное форматирование C, аргументы кладёт тот, кто ставит сообщение. Скан ВСЕХ шипнутых файлов `kdr_scripts/Scripts/` и `datavz/Scripts/` (regex `%[-+ #0-9.]*[a-zA-Z]|\{\d+\}|\$\w+|<\w+>`) нашёл подстановки ровно в одном файле, этом, и в двух написаниях: **`%s` ×55 и `%i` ×5**, не более двух на строку. `locale.txt`, `locale2.txt`, `Tips.txt`, `Flags.txt`, `HotLine.txt`, `credits.txt` и `traits_desc.txt` их не несут.
+//! Поэтому [`format1`]/[`format2`] подставляют первую *конверсию* позиционно, а не тянут реализацию printf. Раньше они заменяли литерал `"%s"`, и пять строк с `%i` (`aiu_got_health`, `aiu_got_exp`, `team_got_exp`, `gqs_got_money`, `gqs_got_experience`) печатали на экране голый `%i`. Оба вида печатаются здесь текстом (вызывающий уже превратил целое в строку), так что хватает одной подстановки, и вывод «настоящий printf не нужен» остаётся в силе.
 
 use super::table::{Table, TableError};
 use std::collections::BTreeMap;
 
-/// The table's own columns: `sys_name`, `contents`, `description`.
+/// Колонки таблицы: `sys_name`, `contents`, `description`.
 const KEY_COLUMN: &str = "sys_name";
-/// The column holding the text itself.
+/// Колонка с самим текстом.
 const TEXT_COLUMN: &str = "contents";
 
-/// Every `str_res.txt` line, by key.
+/// Каждая строка `str_res.txt` по ключу.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StringTable {
     rows: BTreeMap<String, String>,
 }
 
 impl StringTable {
-    /// Read the table. Rows with no `sys_name` are skipped, the way an unnamed record is skipped
-    /// everywhere else in `Scripts/Logic/`.
+    /// Прочитать таблицу. Строки без `sys_name` пропускаются, как везде в `Scripts/Logic/` пропускается безымянная запись.
     ///
     /// # Errors
-    /// Whatever [`Table::parse`] rejects.
+    /// Всё, что отвергает [`Table::parse`].
     pub fn parse(name: &str, bytes: &[u8]) -> Result<StringTable, TableError> {
         Ok(StringTable::from_table(&Table::parse(name, bytes)?))
     }
 
-    /// The same, over a table somebody else already read (the scene reads all of
-    /// `Scripts/Logic/` through one loader).
+    /// То же над таблицей, уже прочитанной кем-то другим (сцена читает весь `Scripts/Logic/` одним загрузчиком).
     #[must_use]
     pub fn from_table(table: &Table) -> StringTable {
         let mut rows = BTreeMap::new();
@@ -81,16 +59,13 @@ impl StringTable {
         StringTable { rows }
     }
 
-    /// ≙ `sub_5230E0`: the text for `key`, or **the empty string** when the table has no such row.
-    /// See the module doc — that blank is the original's own behaviour, not a fallback this port
-    /// chose.
+    /// ≙ `sub_5230E0`: текст для `key` или **пустая строка**, если строки нет (модульный док: это поведение оригинала, а не запасной вариант порта).
     #[must_use]
     pub fn get(&self, key: &str) -> &str {
         self.rows.get(key).map_or("", String::as_str)
     }
 
-    /// The same lookup, but says so when the key is missing instead of returning a blank. For log
-    /// lines and tests; the SCREEN must go through [`Self::get`].
+    /// Тот же поиск, но при отсутствии ключа говорит об этом, а не возвращает пустоту. Для логов и тестов; ЭКРАН обязан идти через [`Self::get`].
     #[must_use]
     pub fn resolve(&self, key: &str) -> String {
         match self.rows.get(key) {
@@ -110,12 +85,7 @@ impl StringTable {
     }
 }
 
-/// ≙ `sub_492000` with one argument: substitute the first conversion of a `str_res` template.
-///
-/// Not a printf: the shipped templates carry `%s` and `%i` and nothing else (module doc), both of
-/// which this port prints as text, and a real formatter would be a subsystem with no second
-/// caller. A template with no conversion comes back unchanged, exactly as `vsprintf` would leave
-/// it.
+/// ≙ `sub_492000` с одним аргументом: подставить первую конверсию шаблона `str_res`. Не printf: шипнутые шаблоны несут `%s` и `%i` и ничего больше (модульный док), оба печатаются текстом, а настоящий форматтер был бы подсистемой без второго вызывающего. Шаблон без конверсии возвращается неизменным, как оставил бы `vsprintf`.
 #[must_use]
 pub fn format1(template: &str, first: &str) -> String {
     match first_conversion(template) {
@@ -130,19 +100,13 @@ pub fn format1(template: &str, first: &str) -> String {
     }
 }
 
-/// ≙ `sub_492000` with two arguments — `gf_key_used` is `%s: использовали: %s`, `aiu_got_exp` is
-/// `%s получил(а) %i опыта`.
+/// ≙ `sub_492000` с двумя аргументами: `gf_key_used` — `%s: использовали: %s`, `aiu_got_exp` — `%s получил(а) %i опыта`.
 #[must_use]
 pub fn format2(template: &str, first: &str, second: &str) -> String {
     format1(&format1(template, first), second)
 }
 
-/// Byte range of the leftmost `%<letter>` conversion, or `None` when there is none.
-///
-/// Deliberately narrow: `%` followed by one ASCII letter, which is every spelling the shipped
-/// corpus uses. A `%` followed by anything else (including another `%`) is left as data — the
-/// shipped lines contain no `%%`, so widening this would be guesswork with nothing to check it
-/// against.
+/// Диапазон байт самой левой конверсии `%<буква>` или `None`. Намеренно узко: `%` и одна ASCII-буква — все написания корпуса. `%` с чем-то другим (включая второй `%`) остаётся данными: `%%` в шипнутых строках нет, расширение было бы угадыванием без проверки.
 fn first_conversion(template: &str) -> Option<(usize, usize)> {
     let bytes = template.as_bytes();
     bytes.iter().enumerate().find_map(|(at, byte)| {
@@ -166,11 +130,11 @@ mod tests {
     fn a_missing_key_resolves_to_the_empty_string_like_the_original() {
         let table = table();
         assert_eq!(table.get("open_fail"), "%s: shut!");
-        // `byte_6820FC` is a zero byte: the original prints NOTHING for an unknown key.
+        // `byte_6820FC` — нулевой байт: оригинал печатает НИЧЕГО для неизвестного ключа.
         assert_eq!(table.get("no_such_key"), "");
-        // ...while the diagnostic form says which key it was.
+        // ...а диагностическая форма говорит, какой это был ключ.
         assert_eq!(table.resolve("no_such_key"), "<no_such_key?>");
-        // A row with no `sys_name` is not a row.
+        // Строка без `sys_name` не строка.
         assert_eq!(table.len(), 1);
     }
 
@@ -181,15 +145,15 @@ mod tests {
             format2("%s used: %s", "Loris", "picklock"),
             "Loris used: picklock"
         );
-        // No slot, no change -- `vsprintf` would copy the template verbatim too.
+        // Нет слота — нет изменений: `vsprintf` тоже скопировал бы шаблон как есть.
         assert_eq!(format1("plain", "Loris"), "plain");
-        // One slot, two arguments: the second has nowhere to go, and nothing is appended.
+        // Один слот, два аргумента: второму некуда деваться, и ничего не дописывается.
         assert_eq!(format2("%s only", "a", "b"), "a only");
     }
 
     #[test]
     fn percent_i_is_filled_too_the_way_vsprintf_fills_it() {
-        // The five shipped `%i` lines, spelled as `str_res.txt` spells them.
+        // Пять шипнутых строк с `%i`, как их пишет `str_res.txt`.
         assert_eq!(
             format2("%s получил(а) %i опыта", "Лорис", "120"),
             "Лорис получил(а) 120 опыта"
@@ -202,10 +166,10 @@ mod tests {
             format1("Получено %i кредитов", "500"),
             "Получено 500 кредитов"
         );
-        // Leftmost conversion wins regardless of which flavour it is.
+        // Побеждает самая левая конверсия, какого бы она ни была вида.
         assert_eq!(format1("%i then %s", "1"), "1 then %s");
         assert_eq!(format1("%s then %i", "a"), "a then %i");
-        // A `%` that is not a conversion stays data.
+        // `%`, не являющийся конверсией, остаётся данными.
         assert_eq!(format1("100% done", "x"), "100% done");
         assert_eq!(format1("50%% off", "x"), "50%% off");
     }
