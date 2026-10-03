@@ -1,0 +1,66 @@
+//! Слой `unit`: чистая логика и синтетические фикстуры (данных игры не читает). Тесты, которым нужна игра, внутри помечены `ignore` и включаются `--features scene`.
+//! См. `tests/README.md`.
+
+#[path = "../common/mod.rs"]
+mod common;
+
+mod camera;
+mod config_golden;
+mod corpus_filter;
+mod game_route;
+mod level_assets;
+mod level_document;
+mod level_music;
+mod logic_attack;
+mod logic_blast;
+mod logic_hold;
+mod logic_loadout;
+mod logic_movement;
+mod logic_pol_cam;
+mod logic_pol_campaign;
+mod logic_pol_entity;
+mod logic_pol_events;
+mod logic_pol_hero_sync;
+mod logic_pol_journal;
+mod logic_pol_parse;
+mod logic_pol_quest;
+mod logic_pol_sched;
+mod logic_pol_wiring;
+mod logic_pol_world;
+mod logic_slot_drag;
+mod logic_slot_view;
+mod logic_tables;
+mod menu_golden;
+mod model_attachment;
+mod model_pose;
+mod model_skel;
+mod model_skn2;
+mod oracle_cursor;
+mod oracle_level_trace;
+mod oracle_load_progress;
+mod oracle_m5_movepoints;
+mod oracle_m6_implants;
+mod oracle_m6_math;
+mod oracle_m7_math;
+mod oracle_m7_panic;
+mod oracle_m8_grid;
+mod oracle_m8_hidden_movement;
+mod oracle_m8_icon;
+mod oracle_m8_math;
+mod oracle_m8_slots;
+mod oracle_m8_text;
+mod oracle_m8_trade;
+mod oracle_registry;
+mod oracle_spawn_cell;
+mod oracle_spawn_sections;
+mod parity_death_tasks;
+mod parity_film_skip;
+mod parity_pre_success;
+mod parity_saves;
+mod parity_task_conditions;
+mod parity_trade_instances;
+mod parity_voice_lines;
+mod screen_content;
+mod script_data;
+mod shader_parser;
+mod visual_gate;

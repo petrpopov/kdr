@@ -35,7 +35,7 @@
 
     .venv-emu/bin/python tools/gen_gold_cursor.py
 
-Выход — TSV в `crates/kdgame/oracle/gold/`, который читает `crates/kdgame/tests/oracle_cursor.rs`.
+Выход — TSV в `crates/kdgame/oracle/gold/`, который читает `crates/kdgame/tests/unit/oracle_cursor.rs`.
 """
 
 from __future__ import annotations

@@ -23,6 +23,7 @@ use super::*;
 /// conversion moved back downstream would still land its bodies in the legal `[-540, -210]`.
 /// The squad path is the one that tells the two designs apart, which is why the check lives
 /// here, on a real shipped level, going through the private arrival loader.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert() {
     let base = game_dir();
@@ -87,6 +88,7 @@ fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert
     }
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_slot_h_house_does_not_use_stays_on_h_house() {
     let Some(mut scene) = real_h_house() else {
@@ -106,6 +108,7 @@ fn a_slot_h_house_does_not_use_stays_on_h_house() {
     );
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn exit_1_switches_the_scene_away_from_h_house() {
     let Some(mut scene) = real_h_house() else {
@@ -126,6 +129,7 @@ fn exit_1_switches_the_scene_away_from_h_house() {
 /// ends on hex `783`, whose `Joint` is `0x1`, which is crossing point `1`, and `h_house`'s
 /// `exit_1` is `china_town` — «Китайский квартал». Every one of those is read off the shipped
 /// data here rather than asserted from memory.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
     let Some(mut scene) = real_h_house() else {
@@ -155,6 +159,7 @@ fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
 
 /// Обратная сторона границы: тот же `Enter`, тот же боец, но НЕ на стыке — ход обязан
 /// передаться как раньше, и никакого вопроса. Без этого теста «спрашивать всегда» прошло бы.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
     let Some(mut scene) = real_h_house() else {
@@ -192,6 +197,7 @@ fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
 /// остаётся `-1`, [`transitions::shared_joint_mask`] отвечает `None` — и разницы не видно. А
 /// вот когда на стыке остаётся ТЕХНИКА отряда (проход ④ маску даёт), первый проход становится
 /// единственным, что отличает «уйти некому» от «уйти можно».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
     let Some(mut scene) = real_h_house() else {
@@ -248,6 +254,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
 ///
 /// ⛔ КРАСНЕЕТ, если второй проход выкинуть: пассажир под маской `0x10000` не выдаётся вовсе
 /// (третий проход его не видит), и отряд ушёл бы, оставив бойца во вражеской машине.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
     let Some(mut scene) = real_h_house() else {
@@ -315,6 +322,7 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
 ///
 /// ⛔ КРАСНЕЕТ на слитой реализации: та взяла бы у пассажира маску клетки под ним (а он
 /// числится далеко от стыка, маска `0`), накопитель обнулился бы, и выход закрылся.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower() {
     let Some(mut scene) = real_h_house() else {
@@ -372,6 +380,7 @@ fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower(
 /// нельзя взять в отряд.
 ///
 /// Мутация: убрать проверку `teammates` из `quantity_for` — Джобов становится двое.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
     let Some(mut from) = real_h_house() else {
@@ -473,6 +482,7 @@ fn the_arrival_leaves_no_bodies_of_the_map_the_party_left() {
 /// ⛔ **Мутация:** заменить маску на `(0x700, 0xFFFFFFFB, 0x3B0000)` — «взломанная» машина
 /// (сторона переписана в `4`) переедет, а спутник-проверка «отряд жив» не даст объяснить
 /// красноту полной стёркой.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_arrival_kills_non_people_of_any_side_even_the_player_side() {
     let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
@@ -803,6 +813,7 @@ fn replaying_alignment_overrides_on_reentry_keeps_the_relation_feed_empty() {
 /// than through `go_through_exit`'s opaque `SceneCmd`, which -- deliberately, see
 /// `exit_1_switches_the_scene_away_from_h_house`'s own comment -- cannot be inspected from
 /// outside `GameScene` at all.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
     let Some(from) = real_h_house() else {
@@ -885,6 +896,7 @@ fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
 /// leaves `h_house` and its sandbox copy `h_sandbox` as the only maps where a load-time player
 /// row exists to be suppressed. This test used to use `prison`, back when the loader's extra
 /// `phase == -1` pass seated `jerom` at load.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
     let Some(from) = real_h_house() else {
@@ -1002,6 +1014,7 @@ const MODE2_CANCEL_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
 /// (`Screens::show(7)` + `setMode(2)`: видны только `ok`/`cancel`, вкладок нет, панель
 /// `SaveLoad`). Тик под флагом не двигает ни часы, ни кольцо — ветка флага `sub_46B900`
 /// (`0x46bb21: test al,al; jne 0x46bb2c`) кадр уровня не зовёт вовсе.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
     let Some(mut scene) = real_h_house() else {
@@ -1049,6 +1062,7 @@ fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
 /// «игра кончена» никуда не уходит, часы и кольцо стоят, `M`/`Esc` меню снова не открывают.
 /// ⚠️ Это то место, где наивный порт «окно закрылось -- играем дальше» расходится с
 /// оригиналом: `sub_46B900` читает флаг КАЖДЫЙ кадр независимо от окна.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
     let Some(mut scene) = real_h_house() else {
@@ -1099,6 +1113,7 @@ fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
 /// слот» ([`OptionsOutcome::LoadSlot`]): с выбранным слотом уровень СНОСИТСЯ и строится
 /// заново из сейва — смена сцены приходит ПРЯМО из отпускания кнопки (тот же приём, что
 /// у «да» в вопросе выхода). Без выбора — отказ на панели, уровень жив.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
     let Some(mut scene) = real_h_house() else {
@@ -1178,6 +1193,7 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
 /// `Esc` ПОД окном режима 2 — тот же снос уровня уходом в главное меню
 /// (разведка: «`Esc` → снос `GameScreen` → главное меню»), а не «закрыть и вернуться» —
 /// возвращаться некуда, игра кончена. В режиме 1 `Esc` по-прежнему просто закрывает окно.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
     let Some(mut scene) = real_h_house() else {
@@ -1208,6 +1224,7 @@ fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
 /// ≙ `PoL::WinGameAct`, такт 2 (`0x630BCB` флаг + `sub_47B240(…, off_6F28AC)`):
 /// победа поднимает тот же флаг и уводит на `CreditsMenu` -- тоже отложенной сменой сцены,
 /// потому что зовётся изнутри тика очереди актов.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_win_game_raises_the_flag_and_defers_a_switch_to_the_credits_menu() {
     let Some(mut scene) = real_h_house() else {
@@ -1248,6 +1265,7 @@ fn the_win_game_raises_the_flag_and_defers_a_switch_to_the_credits_menu() {
 ///
 /// Обе стороны границы: до отпускания флаг обязан быть `true` (иначе тест доказывал бы
 /// пустоту), после — `false`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shift_release_under_the_exit_question_does_not_stick() {
     let Some(mut scene) = real_h_house() else {
@@ -1302,6 +1320,7 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
 /// squad therefore reaches a map exactly the way the game delivers one: carried in through
 /// [`Incoming`], the same path [`GameScene::go_through_exit`] takes. The names are
 /// `cybercenter`'s own three, so the bodies are the ones that map really holds.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
     let base = game_dir();
@@ -1388,6 +1407,7 @@ fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
 /// ⛔ Второе утверждение — не украшение. Без него тест был бы зелёным и от простого «камера
 /// куда-то делась»: рамка по точке входа, которую L7-б убрал, тоже не совпадала со стартовой
 /// позой.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_camera_rides_to_the_next_map_instead_of_starting_it_over() {
     let Some(mut scene) = real_h_house() else {

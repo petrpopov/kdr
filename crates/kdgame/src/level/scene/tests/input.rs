@@ -36,6 +36,7 @@ fn whole_ui_scale_rounds_the_os_factor_to_a_whole_number() {
 /// Ведётся настоящим путём кадра: указатель ставится в спроецированную точку тела, кадр
 /// собирается [`GameScene::interface_overlay`], а проверяется то, что в нём действительно
 /// появились буквы ЗЕЛЁНОГО цвета рядом с курсором.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     let Some(mut scene) = real_h_house() else {
@@ -133,6 +134,7 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
 /// ⛔ **Мутация:** подавать `hostile` как «`side == TargetSide::Enemy`» (прежняя проводка
 /// [`GameScene::cursor_target`]) — `squad::side_of` никогда не даёт `Enemy`, менеджер
 /// остаётся `Use`, и первая половина краснеет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hostile_body_under_the_cursor_draws_the_attack_cursor_without_ctrl() {
     let Some(mut scene) = real_h_house() else {
@@ -186,6 +188,7 @@ fn a_hostile_body_under_the_cursor_draws_the_attack_cursor_without_ctrl() {
 /// level and a real default camera, not the event plumbing -- that plumbing has its own
 /// coverage in [`the_number_row_only_selects_squad_members_with_or_without_shift`] and
 /// [`escape_clears_selection_before_releasing_the_mouse_or_leaving_the_level`] below.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
     let Some(mut scene) = real_h_house() else {
@@ -228,6 +231,7 @@ fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
 /// this port's own invention: the original's `Esc` cascade ENDS in `sub_56B350`, the in-game
 /// menu, and leaving the level is `exit` plus its yes/no question. So the second `Escape` now
 /// opens the menu and stays on the level, and a THIRD closes it again.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu() {
     let Some(mut scene) = real_h_house() else {
@@ -287,6 +291,7 @@ fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu
 /// приёма перекрывают его кодом `8`. Порт повторяет ровно эту грань: над клеткой без
 /// единого проходимого ребра (рамка карты, запечатанный контейнер) ходовой курсор —
 /// «нельзя»; над открытой — «можно».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_one() {
     let Some(mut scene) = real_h_house() else {
@@ -342,6 +347,7 @@ fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_o
 ///
 /// ⚠️ Rewritten 2026-08-11: free-look is no longer the default, so this test has to ASK for
 /// it before it can test the way back out of it. What it guards is unchanged.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
     let Some(mut scene) = real_h_house() else {
@@ -384,6 +390,7 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
 /// 2026-08-11, the live defect this default change fixes: with `-freelook` NOT given, a
 /// left click must never grab the camera. The old default did, and a player's first click
 /// span the view instead of selecting a soldier.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn without_freelook_a_click_never_grabs_the_camera() {
     let Some(mut scene) = real_h_house() else {
@@ -428,6 +435,7 @@ fn without_freelook_a_click_never_grabs_the_camera() {
 
 /// Review fix #3 (`!repeat` guards): an OS key-repeat event for `KeyT`/`KeyP`/`Tab` must
 /// NOT re-toggle/re-cycle -- only the first (non-repeat) press does.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
     let Some(mut scene) = real_h_house() else {
@@ -473,6 +481,7 @@ fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
 /// подключён» на каждый клик.
 ///
 /// Тест сторожит ОБА массива: мутант, чистящий один из них, его не переживёт.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn losing_the_window_focus_clears_the_held_modifiers_too() {
     let Some(mut scene) = real_h_house() else {
@@ -520,6 +529,7 @@ fn losing_the_window_focus_clears_the_held_modifiers_too() {
 /// own `-path-preview` option on, the SAME mouse moves do fill the layer, and it ends on the
 /// hex under the cursor. So the empty answer above is the option being off, not the picking
 /// being broken.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back() {
     let Some(mut scene) = h_house_with_a_mouse() else {
@@ -571,6 +581,7 @@ fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back
 /// ⚠️ The jitter is not decoration. A click test with no movement between the two button edges
 /// is a gesture no hand can make, and this project has already shipped 1876 green tests over a
 /// build in which not one button worked, for exactly that reason.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
     let Some(mut scene) = h_house_with_a_mouse() else {
@@ -680,6 +691,7 @@ fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
 /// `Widget::HitTest` (слот 8) находит их наравне с кнопками.
 ///
 /// Мутация: убрать из `cursor_over_ui` опрос значков — проверка краснеет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_on_an_icon_is_a_click_on_the_interface_not_on_the_map() {
     let Some(mut scene) = real_h_house() else {
@@ -762,6 +774,7 @@ fn an_enemy_icon_with_a_cursor_over_it(scene: &mut GameScene) -> crate::level::e
 /// не трогаются.
 ///
 /// 🔴 Красная ДО правки: порт вёл камеру уже на одинарный клик.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_single_click_on_an_enemy_icon_leaves_the_camera_alone() {
     let Some(mut scene) = real_h_house() else {
@@ -797,6 +810,7 @@ fn a_single_click_on_an_enemy_icon_leaves_the_camera_alone() {
 ///
 /// ⛔ Мутационный гейт: если реализация вообще перестанет различать двойной клик, обе
 /// половины дадут «камеры нет» -- и эта проверка покраснеет вместе с соседней.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
     let Some(mut scene) = real_h_house() else {
@@ -845,6 +859,7 @@ fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
 /// ≙ `sub_465730` + `sub_56E060`: двойной клик по значку техники -- камера;
 /// выделение к этому моменту уже стоит (первый клик пары дал код 2). Наблюдаемый итог
 /// двойного клика -- «выделено И камера», как и помнит владелец.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
     let Some(mut scene) = real_h_house() else {
@@ -929,6 +944,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
 /// Окно двойного клика конечно ≙ `GetDoubleClickTime()` (ctor `sub_4ACF00` →
 /// CMouse+0x68): второй клик ЗА ПРЕДЕЛАМИ окна -- это два одинарных, и значок врага на них
 /// не отвечает вовсе.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn two_clicks_far_apart_in_time_are_not_a_double_click() {
     let Some(mut scene) = real_h_house() else {
@@ -999,6 +1015,7 @@ fn hovering_the_atm_offers_use_without_any_modifier() {
 /// Настоящий уровень, настоящее тело с `view_bone`, настоящий путь ввода. Проверяются три
 /// вещи разом: гейт кнопок (только правая), точная величина шага (`camera_speed * пиксели /
 /// сторона экрана`, БЕЗ `dt`) и то, что орбита при этом не тронута.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
     let Some(mut scene) = real_h_house() else {
@@ -1083,6 +1100,7 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
 /// `W - 1 > W - 3` справа, — но становится на пиксель уже, чем у оригинала. Записано в
 /// `KNOWN_DIVERGENCES.md`; сама арифметика зажима покрыта золотыми таблицами
 /// (`tests/oracle_cursor.rs`, 44 625 точек), а не этим тестом.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
     let Some(mut scene) = real_h_house() else {
@@ -1222,6 +1240,7 @@ fn sweep_orbit_click_point() {
 ///
 /// Собственный курсор порта сам по себе этого не ломает (он не замораживается), но именно он
 /// делает будущую заморозку возможной — поэтому гейт стоит здесь, а не в той задаче.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
     let Some(mut scene) = real_h_house() else {
@@ -1334,6 +1353,7 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
 /// Тест ведёт обе кнопки СОБЫТИЯМИ и проверяет ровно эту пару утверждений. Соседний
 /// `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now` сторожит вторую половину:
 /// что заморозка не увела пикинг от того, что нарисовано.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_turns() {
     let Some(mut scene) = real_h_house() else {

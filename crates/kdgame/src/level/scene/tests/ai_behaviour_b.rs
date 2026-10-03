@@ -10,6 +10,7 @@ const ALARMIST_LEVEL: &str = "cityhall";
 /// один видимый человек рядом (прочие тела далеко): машина `sub_59A520` обязана взять его
 /// целью (маска вида `5B4CB0`, D6) и ПРОЙТИ кадры сближения — позиция бота меняется.
 /// Техника/враг фильтром отсекаются (D6: `a_bot_chases_any_visible_human_and_never_a_vehicle`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_advertising_bot_walks_after_a_peaceful_human() {
     let Some(mut scene) = real_level(CIVIL_LEVEL) else {
@@ -94,6 +95,7 @@ fn an_advertising_bot_walks_after_a_peaceful_human() {
 
 /// Гранатная половина гейта годности позиции `sub_5B6130`: граната в руках мерит позицию
 /// дальностью броска (`dist <= max(strength/3.3 - 1, 1)`), а не дальностью ствола.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_in_hands_measures_position_by_throw_reach() {
     let Some(mut scene) = real_h_house() else {
@@ -130,6 +132,7 @@ fn a_grenade_in_hands_measures_position_by_throw_reach() {
 /// поставленных данных) мерит позицию ТОЧНОСТЬЮ (`sub_527930` против `ai[+420]` = 70):
 /// вблизи конус мал и шанс ≥ 70 — годна; издалека формула дальности давит шанс — негодна.
 /// Прежняя «половина дальности» с `range = 0` у amc4 отвечала бы «никогда не годна».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_loaded_gun_measures_position_by_accuracy() {
     let Some(mut scene) = real_h_house() else {
@@ -172,6 +175,7 @@ fn a_loaded_gun_measures_position_by_accuracy() {
 /// шанс ~92 на двух юнитах и ~79 на 2.5. Дальше формула дальности честно валит шанс ниже
 /// 70 — гейт отвечает «подойди», и это его контракт (тот же ответ даёт движок на тех же
 /// данных), а не строгость порта: ослаблять нечего.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_real_guard_row_passes_the_accuracy_threshold_at_combat_range() {
     let Some(mut scene) = real_h_house() else {
@@ -216,6 +220,7 @@ fn a_real_guard_row_passes_the_accuracy_threshold_at_combat_range() {
 
 /// хвост: «пустой магазин → 0» (`sub_538050(в_руках) == 0 → return false`) —
 /// ствол в руках без патронного ряда делает позицию негодной на любой дистанции.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_magazine_makes_the_position_unsuitable() {
     let Some(mut scene) = real_h_house() else {
@@ -236,6 +241,7 @@ fn an_empty_magazine_makes_the_position_unsuitable() {
     );
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_assault_grenadier_throws_at_a_cluster_instead_of_shooting() {
     let Some(mut scene) = real_h_house() else {
@@ -300,6 +306,7 @@ fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {
 /// живым, пока нога Лорис играет, — как drone_1 и controller #8 в логе. Зерно подбирается
 /// пробой до хода (одинаковый код `ai_patrol_draw`, сцена ещё не тикает), чтобы её нога
 /// гарантированно зашла в комнату к игроку; после пробы генератор ставится заново.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn() {
     install_triggerless_campaign();
@@ -391,6 +398,7 @@ fn loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn() {
 /// `CivilianBehaviour::Still`, and no unit test of any machine could see it. Held against the
 /// bodies on the SAME level that are none of the five, so a `sense` that answered the same
 /// thing for everybody would fail here.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn shipped_bot_bus_and_alarmist_rows_reach_the_ai_as_their_own_classes() {
     let Some(scene) = real_level(CIVIL_LEVEL) else {
@@ -449,6 +457,7 @@ fn shipped_bot_bus_and_alarmist_rows_reach_the_ai_as_their_own_classes() {
 
 /// `sub_59C6C0`'s only act, on a real body: the forced-shock byte, and what `panic.txt` makes
 /// of it. An alarmist that reached `PanicState::Normal` would mean the write never landed.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipped_alarmist_forces_itself_into_shock() {
     let Some(mut scene) = real_level(ALARMIST_LEVEL) else {
@@ -486,6 +495,7 @@ fn a_shipped_alarmist_forces_itself_into_shock() {
 /// `PanicScreen.txt` и вовсе отсутствует (слово владельца 2026-09-09: «просто в игровом
 /// логе справа внизу пишется»). Оценку вызывает только начало хода узла (`sub_5AD060`);
 /// прежняя портовая дверь «по попаданию» снята тем же решением.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
     let Some(mut scene) = real_h_house() else {
@@ -555,6 +565,7 @@ fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
 
 /// Строка паники пишется и про ЧУЖОЕ тело — у `sub_550B40` гейта «своё/чужое»
 /// нет, сообщение строится по имени бойца любой стороны. Экрана по-прежнему никакого.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_panicking_enemy_writes_the_log_line_too() {
     let Some(mut scene) = real_h_house() else {
@@ -592,6 +603,7 @@ fn a_panicking_enemy_writes_the_log_line_too() {
 /// выбирает ИНДЕКС общим генератором уровня. То же зерно — тот же розыгрыш, и кандидат по
 /// этому индексу один и тот же: кандидаты живут в ПОРЯДКЕ ХРАНЕНИЯ, без HashSet/сортировки,
 /// переставляющих элементы между зерном и выборкой.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn patrol_draw_with_the_same_seed_redraws_the_same_cell() {
     let Some(mut scene) = real_level(CIVIL_LEVEL) else {
@@ -634,6 +646,7 @@ fn patrol_draw_with_the_same_seed_redraws_the_same_cell() {
 
 /// A trading bot's zone is the disc `sub_5B47D0(home, 10)` on a real grid -- non-empty, centred
 /// on where the body stands, and NOT the whole map.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipped_trading_bot_gets_a_real_zone_around_where_it_stands() {
     let Some(scene) = real_level(CIVIL_LEVEL) else {
@@ -675,6 +688,7 @@ fn a_shipped_trading_bot_gets_a_real_zone_around_where_it_stands() {
 /// цели» не имел маршрута никогда, `walk_to` отвечал `false`, узел садился в отдых, ход
 /// пропадал. Замер того раунда: все 15 пар «бот — видимая цель» на этой карте — маршрут в
 /// клетку цели НЕТ, в свободные соседние ЕСТЬ; здесь те же пары меряются швом целиком.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_bots_approach_cell_is_a_free_ring_cell_of_the_target_and_a_route_reaches_it() {
     let Some(mut scene) = real_level(CIVIL_LEVEL) else {
@@ -726,6 +740,7 @@ fn a_bots_approach_cell_is_a_free_ring_cell_of_the_target_and_a_route_reaches_it
 /// `None`, и это гейт «к цели нельзя подойти» (`sub_55CC20`, строка `0x6956B0`), а не паника.
 /// Остров честный для движка: закрытая дверь пишет в рёбра `100` тем же манером
 /// (`sub_437170`, [`crate::logic::hex::SealedGrid::door_edges_mut`] — тот доступ и для этого).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unreachable_target_yields_no_approach_cell() {
     let Some(mut scene) = real_level(CIVIL_LEVEL) else {
@@ -771,6 +786,7 @@ fn an_unreachable_target_yields_no_approach_cell() {
 /// `hostile_between`, которого в `sub_5B4CB0` нет вовсе — боевой фильтр с отношением живёт в
 /// отдельном `sub_5B4950`. Зонная половина `sub_5B4E00` покрыта тестом
 /// `a_shipped_trading_bot_gets_a_real_zone_around_where_it_stands`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_bot_chases_any_visible_human_and_never_a_vehicle() {
     let Some(mut scene) = real_level(CIVIL_LEVEL) else {
@@ -1028,6 +1044,7 @@ fn china_town_civilian_turn(seed: u32) -> Option<(usize, Vec<(usize, usize)>)> {
 /// хвост: ячейка больше не сама клетка триггера, а случайная достижимая из диска
 /// (`sub_5B47D0`/`sub_5B54F0`/`sub_5B54A0`) — поэтому здесь закреплены свойство
 /// одноразовости и принадлежность диску, а не конкретный номер клетки.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_pursuit_trigger_is_consumed_exactly_once() {
     let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
@@ -1059,6 +1076,7 @@ fn a_pursuit_trigger_is_consumed_exactly_once() {
 /// диске своего радиуса вокруг клетки триггера, при обоих триггерах и на реальном
 /// уровне; пустой/недостижимый диск деградирует к самой клетке (документированное
 /// расхождение с `{0, 0}` оригинала).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_pursuit_trigger_scatters_over_its_disc_around_the_trigger_cell() {
     let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
@@ -1116,6 +1134,7 @@ fn a_pursuit_trigger_scatters_over_its_disc_around_the_trigger_cell() {
 /// хвост: assault-половина события 3 (`sub_5A4650`) — репортёр доклада умер,
 /// его доклад снят целиком (`+48 = 0`): «сообщили» больше не открывает погоню.
 /// Смерть живого НЕ репортёра и доклад без репортёра поле не трогают.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_reporter_takes_his_report_back() {
     let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
@@ -1146,6 +1165,7 @@ fn a_dead_reporter_takes_his_report_back() {
 /// доля здоровья `sub_510BE0` против 0.6: сидящий здоровый встаёт, стоящий раненый
 /// садится (по данным species — `can_crouch`; в скафандре не приседают). Ровно 0.6 —
 /// уже здоров (`comiss` + `jbe` читаются как `>=`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_assault_stance_follows_health() {
     let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
@@ -1198,6 +1218,7 @@ fn the_assault_stance_follows_health() {
 /// The expected number is not a literal: it is `turn_cost` re-run against the level's own
 /// `unit_inv.txt` and the angle `start_sweep_leg` actually chose, so the test says "the game
 /// bills the formula", not "the game bills 3".
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_sweep_leg_bills_the_body_exactly_turn_costs_movement_points() {
     let Some(mut scene) = real_h_house() else {
@@ -1270,6 +1291,7 @@ fn a_sweep_leg_bills_the_body_exactly_turn_costs_movement_points() {
 ///
 /// This is the half the closed formula alone would not give: `sub_5BCBC0` bills one point per
 /// crossing of `+0x24` precisely so a player watches the counter drop while the body turns.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_turn_bills_while_the_body_swings_not_only_when_it_lands() {
     let Some(mut scene) = real_h_house() else {
@@ -1376,6 +1398,7 @@ fn billing_fixture(mp_reserve: i32, billing_enabled: bool) -> ActiveRotation {
 /// шаг `UpdateMPDrv` списывает `speed = 4 − dexterity/25` (dex 40 → 3) из пула МАШИНЫ
 /// (`VehicleContext+0x40`), а не водителя; «остаётся» выражается в шагах (`sub_581B00`:
 /// `пул / speed`). Очки водителя при езде НЕ трогаются.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_driven_vehicle_walks_and_bills_its_own_speed_per_hex() {
     let Some(mut scene) = china_town_for_vehicles() else {

@@ -46,7 +46,7 @@
 
     .venv-emu/bin/python tools/gen_gold_load_progress.py
 
-Выход — TSV в `crates/kdgame/oracle/gold/`, читает `crates/kdgame/tests/oracle_load_progress.rs`.
+Выход — TSV в `crates/kdgame/oracle/gold/`, читает `crates/kdgame/tests/unit/oracle_load_progress.rs`.
 """
 
 from __future__ import annotations

@@ -5,6 +5,7 @@ use super::*;
 /// Сам дефект, событиями: боец на стыке + `Enter` ⇒ вопрос «выйти на уровень?», и ход НЕ
 /// передан. До правки этот тест падал на первом же `assert`: `Enter` уходил прямо в кольцо
 /// ходов, вопроса не появлялось, и следующим ходил AI.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn() {
     let Some(mut scene) = real_h_house() else {
@@ -82,6 +83,7 @@ fn a_person_after(scene: &GameScene, after: usize) -> usize {
 /// `return`/`break` ненаблюдаемо (обе ветки уходят в один эпилог `0x5C3A6B`, хвоста у него
 /// нет); итог перечисления несёт ПАРНЫЙ узел (`0x5C3B7A` → мимо хвоста `0x5C3D42`), и
 /// перечисление у порта одно на оба — форма обязана совпадать.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_zero_hp_body_aborts_the_combat_enter_handout() {
     let Some(mut scene) = real_h_house() else {
@@ -126,6 +128,7 @@ fn a_zero_hp_body_aborts_the_combat_enter_handout() {
 ///
 /// ⛔ КРАСНЕЕТ на `continue` (враг после трупа вылечился бы) и на `break` (обход отчитался
 /// бы «дошёл до конца»).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_zero_hp_body_aborts_the_combat_exit_recalc() {
     let Some(mut scene) = real_h_house() else {
@@ -180,6 +183,7 @@ fn a_zero_hp_body_aborts_the_combat_exit_recalc() {
 ///
 /// ⛔ КРАСНЕЕТ на реализации, которая переносит только половину MP (`KNOWN_DIVERGENCES`,
 /// прежняя запись): раненый после боя остался бы раненым, слоты — ненулевыми.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn leaving_combat_heals_to_full_and_resets_the_wound_slots() {
     let Some(mut scene) = real_h_house() else {
@@ -234,6 +238,7 @@ fn leaving_combat_heals_to_full_and_resets_the_wound_slots() {
 
 /// «нет» ≙ `sub_569F30` оставляет уже записанное состояние `4`: карта не меняется, а ход всё
 /// равно передаётся. «да» ≙ состояние `2`: сцена подменяется.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn no_passes_the_turn_and_yes_leaves_the_level() {
     let Some(mut scene) = real_h_house() else {
@@ -284,6 +289,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
 /// Отдельный тест от `the_menu_question_answers_to_y_and_n` намеренно: вопрос
 /// поднимается из ДВУХ мест, и проводка одного из них — ровно тот дефект, за который проект
 /// платил аудитом («сделано, доказано, зовётся не отовсюду»).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_level_transition_question_answers_to_y_and_n() {
     let Some(mut scene) = real_h_house() else {
@@ -421,6 +427,7 @@ fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
 
 // Turn order and vision, wired through the scene.
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_fresh_level_load_self_starts_the_players_turn() {
     let Some(scene) = real_h_house() else {
@@ -438,6 +445,7 @@ fn a_fresh_level_load_self_starts_the_players_turn() {
 /// ([`GameScene::pump_turn_ring`]). Both halves are asserted here, because the gap between them
 /// IS the change: the side must still be the player's immediately after the key, and only the
 /// frame may move it.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn enter_asks_and_the_next_frame_passes_the_turn() {
     // Кольцо меряется на пустой очереди — иначе гейт хода держал бы его, пока
@@ -524,6 +532,7 @@ fn enter_asks_and_the_next_frame_passes_the_turn() {
 /// `china_town`, the map `h_house`'s exit 1 really leads to, is no good either for an unrelated
 /// reason: its syndicate and police rows are hostile to EACH OTHER and spend their turns
 /// shooting each other instead of the arrival.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_enemy_turn_shoots_the_player() {
     // На police_dept вступительный триггер `pol_bus_01_spawn` играет катсцену
@@ -634,6 +643,7 @@ fn an_enemy_turn_shoots_the_player() {
 /// `R5.5`, — и последняя проверка упадёт. Прежняя редакция этой половины сравнивала
 /// `try_body(...).is_none()` до и после `begin_side_turn`, то есть не меряла ничего:
 /// [`Self::bodies`] сам есть обход реестра, а `begin_side_turn` записей не заводит никогда.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_body_is_out_of_the_game() {
     let Some(mut scene) = real_h_house() else {
@@ -726,6 +736,7 @@ fn a_dead_body_is_out_of_the_game() {
 
 /// Review convention (`!repeat`, matching every other single-shot binding in
 /// `Self::on_event`): an OS key-repeat event must not pass several turns for one held key.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_repeat_enter_event_does_not_advance_the_turn() {
     let Some(mut scene) = real_h_house() else {
@@ -754,6 +765,7 @@ fn a_repeat_enter_event_does_not_advance_the_turn() {
     );
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debug_end_turn_matches_the_enter_key() {
     let Some(mut scene) = real_h_house() else {
@@ -773,6 +785,7 @@ fn debug_end_turn_matches_the_enter_key() {
 /// change and must come back agreeing with [`GameScene::recompute_combat_mode`] afterwards; a
 /// `set_stance` that only invalidated the move-range overlay (its shape until this fix) leaves
 /// the falsified value in place and fails here.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
     let Some(mut scene) = real_level("h_house") else {
@@ -806,6 +819,7 @@ fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
 ///
 /// A half turn, so the price is the shipped threshold's maximum (`pi / (pi/4)` = 4 MP) and a
 /// wrong threshold could not hide behind a coincidence.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
     let Some(mut scene) = real_h_house() else {
@@ -842,6 +856,7 @@ fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
 /// номеров себе этого позволить не может. Живой прогон до правки: трамвай уехал телепортом
 /// (`_bus_turn.act`: `disappear`+`spawnz`), хакер остался запаркованным навсегда и «бежал от
 /// точки посадки одними кружками выделения».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -886,6 +901,7 @@ fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {
 
 /// Второй проход `sub_5573C0` `[ДИЗ 0x55743E..0x5574B0]` на ходу игрока —
 /// ЧУЖАЯ техника с вместимостью получает SET очков прототипа.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_player_turn_refills_foreign_cars_with_capacity() {
     // Строки `city_bus_02*` стоят в china_town.txt с ПУСТОЙ фазой — при загрузке их нет,

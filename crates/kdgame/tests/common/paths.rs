@@ -30,8 +30,25 @@ fn env_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Корень установки игры: `KDR_GAME_DIR` или умолчание.
+///
+/// Установки нет — паника с понятным сообщением ([`corpus_available`]): тест, которому нужна
+/// игра, не должен «проходить» без неё. Поэтому тесты без данных `game_dir()` не зовут.
+///
+/// # Panics
+/// Если по этому пути нет распакованных данных игры.
 pub fn game_dir() -> PathBuf {
-    env_path("KDR_GAME_DIR").unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR))
+    let base = env_path("KDR_GAME_DIR").unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR));
+    corpus_available(&base);
+    base
+}
+
+/// [`game_dir`] без паники: `None`, если установки нет (для помощников, которые обязаны
+/// работать и в слое без данных).
+pub fn try_game_dir() -> Option<PathBuf> {
+    let base = env_path("KDR_GAME_DIR").unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR));
+    base.join("Data_unpacked/kdr_maps/Maps")
+        .is_dir()
+        .then_some(base)
 }
 
 /// Корень стока 1.64 (для сравнения с модом): `KDR_STOCK_DIR` или умолчание.
@@ -66,11 +83,9 @@ pub fn corpus_available(base: &Path) -> bool {
     true
 }
 
-/// [`game_dir`], проверенный [`corpus_available`].
+/// То же, что [`game_dir`] (оставлено под прежним именем для мест, где оно уже звучит).
 pub fn require_game_dir() -> PathBuf {
-    let base = game_dir();
-    corpus_available(&base);
-    base
+    game_dir()
 }
 
 /// Золотая таблица оракула `oracle/gold/<name>` как строки-ячейки: комментарии (`#`) и

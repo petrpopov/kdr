@@ -1078,11 +1078,7 @@ mod tests {
     /// file is that the expected numbers then come from the game's own data rather than from this
     /// module's idea of it.
     fn shipped_armors() -> Option<Table> {
-        let base = std::env::var_os("KDR_GAME_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                crate::test_support::paths::game_dir()
-            });
+        let base = crate::test_support::paths::game_dir();
         let bytes = crate::shell::Assets::new(base).read_bytes("scripts/logic/armors.txt")?;
         Some(Table::parse("armors.txt", &bytes).expect("armors.txt must parse"))
     }
@@ -1116,6 +1112,7 @@ mod tests {
     ///
     /// Both sides of the boundary are pinned off the SAME row, so the only difference between the
     /// two assertions is the slot's flavour.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_shipped_energy_suit_returns_exactly_zero_against_a_strike_slot() {
         let Some(table) = shipped_armors() else {
@@ -1138,6 +1135,7 @@ mod tests {
 
     /// And the consequence, which is the opposite of what a `0.0` multiplier looks like: the slot
     /// takes FULL damage, because `sub_584750` keeps its `1.0` when the call returns zero.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_shipped_energy_suit_leaves_a_strike_slot_at_full_damage() {
         let Some(table) = shipped_armors() else {
@@ -1176,6 +1174,7 @@ mod tests {
     /// The practical weight of the finding, measured on the shipped table rather than argued: NO
     /// row spells any of the other four flavours, so a `shock`, `electric`, `explosive` or `flame`
     /// slot meets nothing in the game that reduces it.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn no_shipped_row_protects_against_anything_but_strike_or_energy() {
         let Some(table) = shipped_armors() else {
@@ -1300,6 +1299,7 @@ mod tests {
     /// The whole point, at block level: ONE shot, one suit, three slots of different flavours, and
     /// only the slot the suit is for gets cut. Every number here is exact, and the pre-fix numbers
     /// are pinned as the rejected reading.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_shipped_energy_suit_cuts_only_the_energy_slot_of_a_three_slot_shot() {
         let Some(table) = shipped_armors() else {

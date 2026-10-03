@@ -11,7 +11,7 @@
   плюс бонус имплантов. Три инструкции, поддельное тело кладётся в SCRATCH.
 
 Выход — TSV в `crates/kdgame/oracle/gold/`, который читает
-`crates/kdgame/tests/oracle_m8_math.rs`. Значения `f32` — ШЕСТНАДЦАТЕРИЧНЫМ битовым узором:
+`crates/kdgame/tests/unit/oracle_m8_math.rs`. Значения `f32` — ШЕСТНАДЦАТЕРИЧНЫМ битовым узором:
 эпсилон спрятал бы ровно ту ошибку (`* 0.01f` против `/ 100.0f`), ради которой всё и делается.
 
     .venv-emu/bin/python tools/gen_gold_m8.py

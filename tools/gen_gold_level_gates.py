@@ -24,7 +24,7 @@
     python3 tools/gen_gold_level_gates.py [--game-dir DIR]
 
 Выход — TSV в `crates/kdgame/oracle/gold/level_gates.tsv`, читает
-`crates/kdgame/tests/logic_pol_campaign.rs`.
+`crates/kdgame/tests/unit/logic_pol_campaign.rs`.
 """
 
 from __future__ import annotations

@@ -11,6 +11,7 @@ use super::*;
 ///
 /// ⛔ КРАСНЕЕТ на прежней реализации (`!placement.is_vehicle`), где машина отряда в накопитель
 /// не входила вовсе.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
     let Some(mut scene) = real_h_house() else {
@@ -57,6 +58,7 @@ fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
 /// `прототип+0x34` (`== 1` против `== 0`) и исключают друг друга по построению — снять первый
 /// так, чтобы поведение изменилось, невозможно. Здесь он записан как факт, а не как
 /// доказательство.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
     let Some(mut scene) = real_h_house() else {
@@ -100,6 +102,7 @@ fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
 /// Полное истребление строки возвращает «гарантированный хвост»: на заводской сложности
 /// `floor(2 * 0.5) = 1`, и `max(2 - 2, 1) = 1`. ⛔ Это НЕ баг порта, а буква `sub_50D980`
 /// (`[ДИЗ 0x50DA4C: movss xmm2, [0x68210C]]` — константы frac): не «чинить».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn killing_both_street_traders_still_returns_the_guaranteed_tail_of_one() {
     let Some((mut china, traders)) = kdr44_reach_china_town() else {
@@ -118,6 +121,7 @@ fn killing_both_street_traders_still_returns_the_guaranteed_tail_of_one() {
 
 /// Alt-Tab with the button held, over both overlays: nothing is left pressed, and the release
 /// that arrives with the focus acts on nothing.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn losing_the_focus_cancels_a_press_on_both_overlays() {
     let Some(mut scene) = real_h_house() else {
@@ -170,6 +174,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
 /// (`UiEvent::Modifiers { logo }`), который один не протухает при возврате фокуса.
 /// Владелец привык к `Cmd`+клику из Wine-запусков оригинала (мак-драйвер Wine
 /// доставляет `Cmd` как `VK_MENU`); родной модификатор оригинала — Alt (`sub_56DCE0`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
     let Some(mut scene) = real_h_house() else {
@@ -236,6 +241,7 @@ fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
 /// `-give` at all. Compares the FULL `held_kind` sequence against a plain load rather than just
 /// a count, so a bug that reshuffled which body holds what (rather than changing how many) would
 /// still fail this.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
     let base = game_dir();
@@ -291,6 +297,7 @@ fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
 ///
 /// [`Self::an_enemy_turn_shoots_the_player`](fn@an_enemy_turn_shoots_the_player) is the other
 /// half of the same oracle: it fails the moment a patrol body repositions instead of firing.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
     let Some(scene) = real_h_house() else {
@@ -386,6 +393,7 @@ fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
 /// puts one of them a couple of hexes off the player -- inside his weapon's range by a wide
 /// margin -- and asserts the body's OWN walk (`walk_start` with its actor number, and the hex
 /// really changing) before the side's turn is over.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
     install_triggerless_campaign();
@@ -478,6 +486,7 @@ fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
 ///
 /// Asserted through the trait, not through the inherent methods, because the defect was that
 /// the TRAIT impl was missing while the inherent methods were all there.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
     let Some(mut scene) = real_h_house() else {
@@ -558,6 +567,7 @@ fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
 /// rather than a fixture. The actor's wisdom is raised for the roll alone: at the shipped
 /// `70 vs 60` the chance is exactly `0.5` and the outcome would be a coin flip on the level's
 /// seed, which would make this test say nothing on half the runs.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
     let Some(mut scene) = real_h_house() else {
@@ -660,6 +670,7 @@ fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
 /// Краснеет на предикате по подкомандам: дрон с нестертым/стертым `subteam` там — «своя»
 /// (`is_enemy("police", "police")` ложь), и цель ИИ не назначается никогда; групповое зрение
 /// в [`GameScene::ai_target_for`] не входит.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn police_aim_at_the_hacked_drone_directly_not_only_through_the_group_answer() {
     let Some(mut scene) = real_h_house() else {
@@ -713,6 +724,7 @@ fn police_aim_at_the_hacked_drone_directly_not_only_through_the_group_answer() {
 /// РОВНО `player`. Здесь это проверено на шипнутой карте: `h_house` ставит нескольких живых
 /// роботов, и до взлома панелей быть не должно ВООБЩЕ, а после — ровно одна, того самого
 /// тела, и с жёлтой рамкой (взломанный робот становится выделенным, `sub_56B0E0`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn only_robots_on_the_player_side_get_a_hack_panel() {
     let Some(mut scene) = real_h_house() else {
@@ -793,6 +805,7 @@ fn only_robots_on_the_player_side_get_a_hack_panel() {
 /// Дефект, который тест ловит (найден владельцем на живом запуске 2026-08-13): взломанный
 /// робот получал СВОЮ верхнюю панель и одновременно занимал строку в стопке отряда — с пустой
 /// аватаркой, потому что портрет ему взять неоткуда. Разбор:
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hacked_robot_takes_a_top_panel_but_never_a_squad_row() {
     let Some(mut scene) = real_h_house() else {
@@ -843,6 +856,7 @@ fn a_hacked_robot_takes_a_top_panel_but_never_a_squad_row() {
 ///
 /// Проверено МУТАЦИЕЙ: если `hack_body_inner` вернуть прежний отказ вместо
 /// `start_hack_approach`, первый же `assert` краснеет — робот остаётся чужим и ходьбы нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_far_robot_is_walked_up_to_before_the_roll() {
     let Some(mut scene) = real_h_house() else {
@@ -916,6 +930,7 @@ fn a_far_robot_is_walked_up_to_before_the_roll() {
 
 /// M8 block 8: gate 6 (`0x562769`, `jge`) refuses a robot brighter than the hacker, and says
 /// so on the screen rather than in the log alone.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
     let Some(mut scene) = real_h_house() else {
@@ -951,6 +966,7 @@ fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
 }
 
 /// M8 block 8: a `type = tech` body (a car, a gate) is not hackable at all -- `sub_517300`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vehicle_that_is_not_a_robot_is_refused_outright() {
     let Some(mut scene) = real_h_house() else {
@@ -992,6 +1008,7 @@ fn a_vehicle_that_is_not_a_robot_is_refused_outright() {
 /// The stance is written directly into the placement rather than through
 /// [`GameScene::set_stance`], on purpose: that setter has its own MP and scuba gates and
 /// what is under test here is the visibility read, not the gate.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
     const LEVELS: [&str; 3] = ["h_house", "prison", "science"];
@@ -1098,6 +1115,7 @@ fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
 /// The class a body gets is decided by shipped data and reaches the AI through `sense`. Held
 /// against the bodies on the SAME level that are not assault, so a `sense` that answered `true`
 /// for everybody would fail here.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn shipped_assault_rows_reach_the_ai_as_the_assault_class() {
     let Some(scene) = real_level(ASSAULT_LEVEL) else {
@@ -1163,6 +1181,7 @@ const REPAIR_BOT_LEVELS: &[&str] = &["factory", "service", "science", "radar", "
 ///    round -- which is the only thing a player can SEE of it;
 /// 3. **nobody's health moves.** A point shot that quietly went through the body pipeline would
 ///    pass (1) and (2) and be a fabrication; this is the assertion that says it did not.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipped_repair_bot_really_fires_and_damages_nobody() {
     let mut found = None;
@@ -1310,6 +1329,7 @@ fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
     );
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_assault_grenadier_hits_group_check_sees_the_cluster() {
     let Some(mut scene) = real_h_house() else {
@@ -1334,6 +1354,7 @@ fn an_assault_grenadier_hits_group_check_sees_the_cluster() {
 
 /// Охота state `9` мирного (`sub_599EA0`, else) — безоружный мирный
 /// подбирает лежащий рядом ствол СЕБЕ В РУКИ, без цены MP; предмет уходит с земли.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unarmed_civilian_takes_a_reachable_ground_weapon_into_the_hands() {
     let Some(mut scene) = real_h_house() else {

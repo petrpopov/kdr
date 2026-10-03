@@ -1108,6 +1108,7 @@ mod tests {
         assert!(matches!(decode(&bytes), Err(DdsError::TruncatedBlockData)));
     }
 
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn decodes_real_shipped_dds_files() {
         // Env-gated on the real game dir; skips cleanly in CI/sandboxes without the mounted
@@ -1209,6 +1210,7 @@ mod tests {
         );
     }
 
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn decode_mip_chain_reads_every_level_of_the_real_10_level_shipped_file() {
         // Env-gated on the real game dir; skips cleanly in CI/sandboxes without the mounted

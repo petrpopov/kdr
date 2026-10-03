@@ -648,6 +648,7 @@ mod tests {
     /// Приёмка спеки, ТОЧНЫЕ индексы: при `game.movies == 0` список пуст, при `0b101` в нём
     /// ровно две записи, и это записи 0 и 2 — `pub_logo` и `intro`. Ожидаемое взято из таблицы
     /// оригинала, не из вызова фильтра.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_mask_decides_which_rows_carry_a_caption() {
         let Some(empty) = open(0) else {
@@ -675,6 +676,7 @@ mod tests {
     /// Восемь строк ВСЕГДА, и их коробки — ровно те, что считает конструктор оригинала:
     /// шаг 32, текст `(71, 87+32i, 393, 114+32i)`, подсветка `(66, …, 396, …)`.
     /// Числа — из шипнутой таблицы плюс дизассемблер, а не из кода порта.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_eight_row_boxes_match_the_constructors_arithmetic() {
         let Some(view) = open(0) else {
@@ -707,6 +709,7 @@ mod tests {
 
     /// Клавиатура ≙ `sub_476E90`: ↑/↓ ходят по ВОСЬМИ строкам, обе границы точные, Esc закрывает,
     /// Enter играет. Мутанту, который упрёт ↓ в число записей, тут не выжить.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_arrows_walk_all_eight_rows_and_stop_at_seven() {
         use winit::keyboard::KeyCode;
@@ -743,6 +746,7 @@ mod tests {
     /// W2: кнопки `ok`/`cancel` списка роликов звучат на нажатии — шипнутый
     /// `VideoMenuImp.txt` несёт только `button_sound_pushed`; hover и release молчат
     /// (маппинг веток A/B/C — в `shell::scenes`, разведка R2a).
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn pressing_ok_plays_its_pushed_block_and_hover_stays_silent() {
         let Some(mut view) = open(0b101) else {
@@ -791,6 +795,7 @@ mod tests {
     }
 
     /// Клик по строке выбирает её, и это работает даже на строке без подписи.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_click_selects_the_row_under_the_cursor_even_an_empty_one() {
         let Some(mut view) = open(0b1) else {
@@ -817,6 +822,7 @@ mod tests {
     /// двойной клик приходит в строку 1 (`intro`) — играться обязан `intro.bik`, потому что второй
     /// `if` идёт ПОСЛЕ `sub_476F90`. Мутанту, который сыграет «то, что было выбрано до клика»,
     /// здесь не выжить.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_double_click_plays_the_row_it_landed_on_not_the_one_selected_before() {
         // Биты 0 и 2 -- `pub_logo` и `intro`, то есть строки 0 и 1 списка.
@@ -837,6 +843,7 @@ mod tests {
     /// ⛔ Второй `if` `sub_476F20` не смотрит, где курсор: двойной клик МИМО строк играет всё
     /// равно. Ровно поэтому проверка вынесена отдельным тестом — «играть только по строке» было бы
     /// правдоподобной выдумкой, и без этого теста её было бы не отличить.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_double_click_outside_the_rows_still_plays_the_selected_film() {
         let Some(mut view) = open(0b1) else {
@@ -854,6 +861,7 @@ mod tests {
 
     /// Двойной клик по ПУСТОЙ строке молчит — `selected < count` не выполнено, та же граница, что
     /// у `ОК` и у Enter. Обе стороны границы в одном тесте.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_double_click_on_an_unlabelled_row_plays_nothing() {
         let Some(mut view) = open(0b1) else {

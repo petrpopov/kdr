@@ -35,7 +35,7 @@
 (последняя граница каждой строки ровно `1.0`, а `sub_510BE0` строго меньше единицы), поэтому
 область брошена в отдельную таблицу `panic_state_beyond_roll.tsv`.
 
-Выход — TSV в `crates/kdgame/oracle/gold/`, дифф — `crates/kdgame/tests/oracle_m7_panic.rs`.
+Выход — TSV в `crates/kdgame/oracle/gold/`, дифф — `crates/kdgame/tests/unit/oracle_m7_panic.rs`.
 
     .venv-emu/bin/python tools/gen_gold_panic.py
 """

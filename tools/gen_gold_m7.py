@@ -9,7 +9,7 @@
   замыкание «100% не крутит ГПСЧ» в `attack::hits`.
 
 Выход — TSV в `crates/kdgame/oracle/gold/`, который читает
-`crates/kdgame/tests/oracle_m7_math.rs`.
+`crates/kdgame/tests/unit/oracle_m7_math.rs`.
 
     .venv-emu/bin/python tools/gen_gold_m7.py
 

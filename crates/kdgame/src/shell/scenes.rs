@@ -2205,6 +2205,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn real_main_menu_button_resolves_across_pack_overlays() {
         let base = crate::test_support::paths::game_dir();
@@ -2730,6 +2731,7 @@ mod tests {
     ///
     /// ⚠️ И дрожь между `MouseDown` и `MouseUp` обязательна — урок клик без движения
     /// проверяет то, чего человек сделать не может.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
         let _audio = crate::test_support::audio_singleton();
@@ -2851,6 +2853,7 @@ mod tests {
     /// `interface.seng` — selected, pushed, normal — в порядке веток A/B/C `sub_4BD3E0`.
     /// Колонки читает всё тот же загрузчик листов; звуки едут параллельным списком
     /// [`MenuScene::hotspot_sounds`].
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn clicking_new_on_the_shipped_sheet_plays_all_three_blocks() {
         let _audio = crate::test_support::audio_singleton();
@@ -2926,6 +2929,7 @@ mod tests {
     /// The same gesture on the SHIPPED `MainMenu`, at the real `exit` rectangle — the exact click
     /// the owner made by hand and watched do nothing. этот клик теперь поднимает
     /// вопрос `mm_quit` (4799F0→47A9C0), и завершает процесс только согласие — Y.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_exit_button_quits_after_a_pixel_of_tremor_and_a_yes() {
         let _audio = crate::test_support::audio_singleton();
@@ -2974,6 +2978,7 @@ mod tests {
 
     /// The settings dialog reached through the menu — the child form has the same plumbing, and the
     /// same tremor used to kill its `ok`/`cancel` and every tab.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_options_dialog_on_the_menu_switches_tabs_after_a_tremor() {
         let _audio = crate::test_support::audio_singleton();
@@ -3111,6 +3116,7 @@ mod tests {
     /// settings dialog must survive every modifier. `OptionsScreen`'s own tick is the same no-op
     /// `sub_630B80` (vtable `0x688344` slot 37) [ДИЗ], so no key reaches it either -- there is no
     /// "ESC closes the dialog first, then the form" cascade to reproduce.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn modifiers_leave_the_open_settings_dialog_alone() {
         let _audio = crate::test_support::audio_singleton();
@@ -3184,6 +3190,7 @@ mod tests {
     }
 
     /// The measurement behind the test above: the credits screen really has no way out by mouse.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_credits_screen_has_no_buttons_at_all() {
         let _audio = crate::test_support::audio_singleton();
@@ -3237,6 +3244,7 @@ mod tests {
     /// `VideoMenu` его несёт (`sub_4758F0` строит `VideoMenuImp` в конструкторе), остальные формы
     /// меню — нет, и уход с формы диалог не уничтожает, а паркует: `MenuMgr::SetActiveForm`
     /// (`sub_47B240`) форму по имени НАХОДИТ, а строит только отсутствующую.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn only_the_video_menu_carries_the_film_list_dialog() {
         let _audio = crate::test_support::audio_singleton();
@@ -3267,6 +3275,7 @@ mod tests {
     /// Приёмка задачи B, пункт 2, ТОЧНЫЕ индексы: маска реестра решает, какие строки подписаны.
     /// При `game.movies == 0` список пуст (чистая установка — так у оригинала), при `0b101` в нём
     /// ровно две записи, и это записи **0 и 2** таблицы `0x70BD08`.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_registry_mask_decides_which_films_the_dialog_lists() {
         let _audio = crate::test_support::audio_singleton();
@@ -3309,6 +3318,7 @@ mod tests {
     /// ⛔ Между нажатием и отпусканием ходит мышь — без этого тест слеп: `Hotspot::on_mouse`
     /// пересчитывает состояние из `(inside, down)`, и 1876 зелёных тестов однажды не заметили, что
     /// не работает ни одна кнопка меню.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn cancel_closes_the_film_list_and_ok_on_an_empty_one_does_nothing() {
         let _audio = crate::test_support::audio_singleton();
@@ -3386,6 +3396,7 @@ mod tests {
     /// ⚠️ `Video/episode1.h264` в поставке нет, поэтому сцена ролика не строится и `Switch` уводит
     /// сразу на загрузку. Бит при этом взводится всё равно, и это ОРИГИНАЛ: цикл `sub_46BCE0`
     /// стоит до открытия файлов (`0x46BDB5`), а не после.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn starting_a_new_game_raises_the_episode1_bit_and_grows_the_film_list_by_that_one_row() {
         let _audio = crate::test_support::audio_singleton();
@@ -3446,6 +3457,7 @@ mod tests {
     /// осталась ровно `0b1`: read-modify-write повторного ролика ничего не добавляет и ничего не
     /// теряет. Мутант с `=` вместо `|=` дал бы то же значение — поэтому вторая половина теста
     /// ставит вдобавок бит 2 и требует, чтобы после `ok` по `pub_logo` он УЦЕЛЕЛ.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn ok_on_the_film_list_marks_through_the_same_read_modify_write() {
         let _audio = crate::test_support::audio_singleton();
@@ -3504,6 +3516,7 @@ mod tests {
     ///
     /// Целится в строку 1 (`intro`) при выборе, стоящем на строке 0, — значит проверяется и то,
     /// ЧТО именно заиграло: мутант, играющий «выбранное до клика», отдал бы `pub_logo`.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
         let _audio = crate::test_support::audio_singleton();
@@ -3573,6 +3586,7 @@ mod tests {
     /// ⛔ Два МЕДЛЕННЫХ клика подряд роликом не становятся: детектор двойного клика — не «второй
     /// клик по той же строке». Окно проверяется на самом детекторе (там его можно двигать), а
     /// здесь — что сцена вообще спрашивает детектор, а не играет по любому повторному нажатию.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn two_clicks_outside_the_double_click_window_do_not_play_anything() {
         let _audio = crate::test_support::audio_singleton();
@@ -3616,6 +3630,7 @@ mod tests {
     /// ⛔ На `VideoMenu` без открытого диалога Escape не делает ничего (слот 37 формы —
     /// унаследованный `sub_630B80`), и обратное однажды было портовой выдумкой. Здесь клавишу
     /// ловит РЕБЁНОК, у которого слот 34 свой (`sub_476E90`).
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_film_lists_own_keys_move_the_selection_and_close_it() {
         let _audio = crate::test_support::audio_singleton();
@@ -3658,6 +3673,7 @@ mod tests {
     ///
     /// Обе стороны усечения `cvttss2si` (`0x4772C1`): `0.049 · 20 = 0.98` — ноль, `0.051 · 20 =
     /// 1.02` — единица. Округляющий мутант дал бы `1` и `1`.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_credits_scroll_by_exactly_twenty_pixels_per_second_of_scene_ticks() {
         let _audio = crate::test_support::audio_singleton();
@@ -3693,6 +3709,7 @@ mod tests {
     }
 
     /// Несколько тиков подряд копятся, а не заменяют друг друга: 0.25 + 0.25 + 0.5 = 1.0 с = 20.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn successive_scene_ticks_accumulate_into_one_offset() {
         let _audio = crate::test_support::audio_singleton();
@@ -3716,6 +3733,7 @@ mod tests {
 
     /// ⛔ Прокрутка — свойство ОДНОЙ формы, а не всех: слот 37 переопределяет только `CreditsMenu`.
     /// Обе стороны — на `MainMenu` роли нет вовсе, и уход с титров её уносит.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn no_form_but_the_credits_has_a_roll_at_all() {
         let _audio = crate::test_support::audio_singleton();
@@ -3754,6 +3772,7 @@ mod tests {
     ///
     /// ⛔ И ни одного пикселя ключа прозрачности: плитки грузятся тем же
     /// [`skin_ui::tga::decode_picture`], что и остальной интерфейс.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_credits_frame_carries_a_tile_and_moving_text() {
         let _audio = crate::test_support::audio_singleton();
@@ -3816,6 +3835,7 @@ mod tests {
 
     /// `OptionsMenu` is a backdrop carrying a child dialog, not a menu of buttons: zero hotspots
     /// and a built `OptionsScreen`. Both sides -- `MainMenu` has the buttons and no dialog.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_options_menu_is_pure_decoration_and_carries_the_settings_dialog() {
         let _audio = crate::test_support::audio_singleton();
@@ -3861,6 +3881,7 @@ mod tests {
     ///
     /// Driven the way a player drives it: a real click on a real checkbox of the shipped `Video`
     /// page, then a real click on `ok`.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
         let _audio = crate::test_support::audio_singleton();
@@ -3944,6 +3965,7 @@ mod tests {
     /// `sub_479E10` routing to `MainMenu`, not a teardown. So a value staged but not applied, the
     /// tab the player was on, and the raised `dirtyNew` flag all have to be there on the way back —
     /// and the next `ok` must apply that older edit, which is exactly what a rebuilt dialog lost.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
         let _audio = crate::test_support::audio_singleton();
@@ -4010,6 +4032,7 @@ mod tests {
         crate::core::config::init_registry(SystemConfig::default());
     }
 
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn real_game_menu_builds_five_buttons_including_the_inert_pair() {
         let _audio = crate::test_support::audio_singleton();
@@ -4033,6 +4056,7 @@ mod tests {
             .any(|hotspot| hotspot.action == MenuAction::Training));
     }
 
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn real_main_menu_builds_five_buttons_and_five_video_decorations() {
         let _audio = crate::test_support::audio_singleton();
@@ -4060,6 +4084,7 @@ mod tests {
     /// Голубой — ключ прозрачности ([`skin_ui::tga::SOURCE_COLOR_KEY`]), а не цвет. Проверяем по
     /// шипнутым файлам и на СОБРАННОМ кадре: у исходных растров ключевые пиксели есть, у кадра —
     /// ни одного.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
         let _audio = crate::test_support::audio_singleton();
@@ -4119,6 +4144,7 @@ mod tests {
     /// `decode_picture`, как весь остальной интерфейс); кадр с диалогом отличается от кадра без
     /// него; и подсветка реально ездит — после ↓ меняются пиксели ровно в полосе строки 1
     /// (`87+32 = 119` плюс сдвиг листа `90`), а полоса строки 0 возвращается к подложке.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_film_list_reaches_the_frame_and_its_highlight_moves() {
         let _audio = crate::test_support::audio_singleton();
@@ -4676,6 +4702,7 @@ mod tests {
 
     /// Карточка ВИДИМА: с шрифтом из поставки на чёрном холсте появляются негёркие пиксели —
     /// тот же `.mlf`-тракт, что экран загрузки. Корпус-gated (шрифт `mila_s` из игры).
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_missing_film_error_card_paints_its_message() {
         let _audio = crate::test_support::audio_singleton();
@@ -4845,6 +4872,7 @@ mod tests {
 
     /// Корпус-гейт: шипнутые Noise.txt/Thunder.txt — 13 шумов периодом 30 и 3 грома периодом
     /// 15, все имена — файлы `sounds/interface/...`. БезGameData — пропуск.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn shipped_noise_and_thunder_pools() {
         let base = crate::test_support::paths::game_dir();

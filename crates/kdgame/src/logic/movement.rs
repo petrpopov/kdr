@@ -1598,11 +1598,7 @@ mod tests {
     // lookup `crate::model::species::Species::clips` itself already tests exhaustively.
 
     fn load_dwarf_species() -> Option<Species> {
-        let base = std::env::var_os("KDR_GAME_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                crate::test_support::paths::game_dir()
-            });
+        let base = crate::test_support::paths::game_dir();
         let bytes = crate::shell::Assets::new(base).read_bytes("scripts/species/dwarf.txt")?;
         Some(Species::parse("dwarf", &bytes).expect("dwarf.txt must parse"))
     }
@@ -1611,6 +1607,7 @@ mod tests {
     /// composition against `dwarf.txt`'s own real `Simple Stand:` rows (measured directly: `Walk` =
     /// `dwarf_f_st_walk`, `Turn` = `dwarf_f_st_turn`, `Stay` = the `dwarf_f_st_stay_*` pool),
     /// exactly the three [`Progress`] states a moving body's rig cycles through.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn walking_clip_pool_reads_walk_turn_and_stay_off_the_real_simple_stand_block() {
         let Some(species) = load_dwarf_species() else {
@@ -1650,6 +1647,7 @@ mod tests {
     /// "crouched run" clip in the data, only `dwarf_f_sit_walk` played either way. Also the mutation
     /// guard for "read `Stance::SimpleStand` no matter what `stance` argument was passed": the Sit
     /// pool must differ from the SimpleStand one measured above.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn walking_clip_pool_crouched_run_equals_crouched_walk_on_real_data() {
         let Some(species) = load_dwarf_species() else {

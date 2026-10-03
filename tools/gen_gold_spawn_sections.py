@@ -20,7 +20,7 @@
     .venv-emu/bin/python tools/gen_gold_spawn_sections.py
 
 Выход — `crates/kdgame/oracle/gold/spawn_section_order.tsv`, читает
-`crates/kdgame/tests/oracle_spawn_sections.rs`.
+`crates/kdgame/tests/unit/oracle_spawn_sections.rs`.
 
 Что таблица доказывает, а что нет.
 

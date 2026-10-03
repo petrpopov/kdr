@@ -81,6 +81,7 @@ fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
 ///
 /// Снимком `examples/hud` это не проверяется: тот пример мышь не двигает, и курсора в кадре
 /// нет вовсе.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
     let Some(mut scene) = real_h_house() else {
@@ -117,6 +118,7 @@ fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
 /// `Tab` УДЕРЖИВАЕТСЯ (`sub_547CC0(1, состояние)`), и пока он держится, `sub_401950` зовёт
 /// слот 21 каждой сущности — подпись над головой цветом своей фракции. Тест ведёт клавишу
 /// событием, как и положено вводу, и проверяет кадр целиком.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
     let Some(mut scene) = real_h_house() else {
@@ -228,6 +230,7 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
 /// Блок B: курсор рисуется и поверх занавеса скрытого движения — тот забирает кадр у мира и
 /// Блок B: курсор рисуется и поверх занавеса скрытого движения — тот забирает кадр у мира и
 /// у HUD, но не у мыши.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cursor_survives_the_hidden_movement_curtain() {
     let Some(mut scene) = real_h_house() else {
@@ -263,6 +266,7 @@ fn the_cursor_survives_the_hidden_movement_curtain() {
 /// ⛔ И отдельно проверяется, что картинка серого состояния ЗАГРУЖЕНА. Без этого правка выбора
 /// состояния дала бы не серый портрет, а пустое место: до раунда 9 `load_portraits` знал два
 /// состояния из трёх.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
     let Some(mut scene) = real_h_house() else {
@@ -319,6 +323,7 @@ fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
 
 /// `sub_4657B0` код 5 → `sub_56E1A0` ветка `0x70DA60` → `sub_550410` (`DescDlg`): НАЖАТАЯ
 /// над `weapon_icon` правая кнопка показывает описание предмета в руке.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
     let Some(mut scene) = real_h_house() else {
@@ -369,6 +374,7 @@ fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
 /// ⛔ Замок против «додумки»: ПКМ окно реплики НЕ закрывает. Правка аудита §D п.22: доказательств
 /// нет (`sub_477230` — CreditsMenu; у `DialogScreen` слот 37 = `sub_45F6F0`, мышь там только
 /// ЛКМ-дописывание). Закрытие остаётся за `back` и четырьмя клавишами [`crate::logic::say`].
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_click_does_not_close_the_say_window() {
     let Some(mut scene) = real_h_house() else {
@@ -405,6 +411,7 @@ fn a_right_click_does_not_close_the_say_window() {
 
 /// Подпись и пик: над скрытым нет ни имени (подпись подписывает нарисованное), ни
 /// наведения курсора; увидели — есть оба.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
     let Some(mut scene) = real_h_house() else {
@@ -516,6 +523,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
 /// `M` (DIK `0x32`) opens the menu, and a second `M` while it is up does nothing at all —
 /// in the original because `sub_56A420` is not being ticked, here because the overlay swallows
 /// every key but `Esc`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
     let Some(mut scene) = real_h_house() else {
@@ -560,6 +568,7 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
 /// возвращается сам, и каждый возврат — новый `TurnEvent::Started`), поэтому он и есть
 /// измеритель. h_house сразу после загрузки держит очередь: вступительные акты
 /// (`context(h_house,0) & hero(player)`) идут ~26 с, так что 120 кадров «занято» — с запасом.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends() {
     let Some(mut scene) = real_h_house() else {
@@ -622,6 +631,7 @@ fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends
 
 /// F5, requirement 4: `I` (DIK `0x17`, `sub_56B270` -> `sub_550850`) is still -- and now
 /// solely -- the way into the inventory.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_i_is_the_only_key_that_opens_the_inventory() {
     use crate::logic::screens::GameScreenState;
@@ -649,6 +659,7 @@ fn key_i_is_the_only_key_that_opens_the_inventory() {
 /// `sub_46E0B0`: подпись `hero_name` = ОТОБРАЖАЕМОЕ имя (`sub_52B5B0`, поле `+16`) и картинка
 /// `Pictures/Interface/Portraits/<sys_name>_big.tga` (`+4` плюс два указателя `0x6F25F8` /
 /// `0x6F25FC`), — плюс левая колонка `sub_46D580`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
     use crate::logic::screens::GameScreenState;
@@ -729,6 +740,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
 /// F5, requirement 6 ≙ `sub_56EFF0` under `sub_56DE20`'s gate: `[`/`]` move the cursor over
 /// the OCCUPIED slots of group `8`, skip the empty one, wrap around -- and do nothing at all
 /// while the flag is down.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
     let Some(mut scene) = real_h_house() else {
@@ -790,6 +802,7 @@ fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
 
 /// F5, requirement 7 (the scene half): the flag the panel reads is the BODY's own live one,
 /// not the `false` this port hard-coded while nothing could set it.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hud_state_carries_the_selected_bodys_own_quick_access_flag() {
     let Some(mut scene) = real_h_house() else {
@@ -817,6 +830,7 @@ fn the_hud_state_carries_the_selected_bodys_own_quick_access_flag() {
 /// (`sub_56F640`/`sub_56F750`) draw the icon alone.
 ///
 /// Both sides of the border, and every field the two arms differ in.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
     let Some(mut scene) = real_h_house() else {
@@ -900,6 +914,7 @@ fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
 ///
 /// Тест меряет то, из-за чего владелец не мог ходить: после сообщения платформы «`Shift` не
 /// нажат» клик по карте обязан выбирать менеджер ХОДЬБЫ, а не поворота.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
     let Some(mut scene) = real_h_house() else {
@@ -954,6 +969,7 @@ fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
 /// кода 3 (двойной клик).
 ///
 /// 🔴 Красная ДО правки: порт выделял И вёл камеру одним кликом.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
     let Some(mut scene) = real_h_house() else {
@@ -1018,6 +1034,7 @@ fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
 /// ⛔ Обе половины краснеют на наивной реализации, и это проверено МУТАЦИЕЙ: если убрать
 /// разбор модификаторов и оставить прежнее «любая цифра выделяет бойца отряда», первая
 /// половина выделит человека вместо машины, а вторая уведёт выделение с машины на человека.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone() {
     let Some(mut scene) = real_h_house() else {
@@ -1086,6 +1103,7 @@ fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone(
 ///
 /// Краснеет на наивной реализации «взлом правит только сторону»: первый assert после
 /// `debug_hack` видит `"police"` вместо пустоты.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hacked_drone_drops_its_old_subcommand_like_the_original() {
     let Some(mut scene) = real_h_house() else {
@@ -1124,6 +1142,7 @@ fn a_hacked_drone_drops_its_old_subcommand_like_the_original() {
 /// четвертью шов рвут законным расщеплением двух хозяев стороны (слово правится, строка
 /// остаётся — класс R4a1b) и требуют, чтобы он КРИЧАЛ: шов, который не умеет краснеть, не
 /// сторож.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_consistency_seam_is_quiet_on_a_shipped_map_and_loud_on_a_torn_state() {
     let Some(mut scene) = real_h_house() else {
@@ -1170,6 +1189,7 @@ fn the_consistency_seam_is_quiet_on_a_shipped_map_and_loud_on_a_torn_state() {
 ///
 /// In combat, because that is the only state `sub_518DF0` deducts anything in at all
 /// (`crate::logic::movepoints::spend_mp`'s own doc).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not() {
     let Some(mut scene) = real_h_house() else {
@@ -1206,6 +1226,7 @@ fn a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not() {
 ///
 /// То есть дому трупа склад не нужен, и он его не несёт: `sub_582180` опустошает склад ДО
 /// развилки по биту `0x200000` (`[ДИЗ 0x5822C6..0x58238B]` против `0x582399`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
     let Some(mut scene) = real_h_house() else {

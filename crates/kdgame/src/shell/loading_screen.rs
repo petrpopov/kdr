@@ -1176,6 +1176,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
     // -- заглушка ------------------------------------------------------------------------------
 
     /// Кадр заглушки: чёрный, картинка по центру. Без данных проверяется хотя бы чернота и размер.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_stand_by_frame_is_black_with_the_hourglass_centred() {
         let assets = Assets::new("/nonexistent".into());
@@ -1232,6 +1233,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
     /// `h_house`) шлёт ВТОРУЮ половину — не только первую. Проверяется ПУТЬ до приёмника, а
     /// не арифметика (её пиннят юнит-тесты `load_progress.rs` и золотая таблица): состав
     /// шагов, порядок вокруг первой половины, равные шаги по телам и финальная 1.0.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_real_loader_emits_the_logic_half_after_the_first_one() {
         use std::rc::Rc;
@@ -1349,6 +1351,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
     /// у фаз эффектов и кэша полоса стоит в одной точке (`0.4`, shipped-баг §1.2), и различает их
     /// только строка статуса. Арифметику самой полосы держит
     /// [`tests::the_bar_runs_backwards_on_the_screen_too`], здесь проверяется ДОСТАВКА.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_loading_seam_presents_the_stand_by_frame_every_phase_and_the_level_start_line() {
         let Some(base) = game_dir() else {
@@ -1427,6 +1430,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
 
     /// Каталог `Loading` разбирается на 10 фонов и 4 заливки, и последние -- ровно те, что
     /// родной баг делает недостижимыми.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_loading_directory_splits_into_ten_backgrounds_and_four_fills() {
         let Some(base) = game_dir() else {
@@ -1456,6 +1460,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
 
     /// Экран, собранный из НАСТОЯЩИХ данных: прямоугольник из `progress.txt`, картинки из
     /// каталога, шрифт `mila_s`, имя уровня из `levels.txt` + `locale2`.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_screen_opens_with_the_real_rectangle_pictures_and_level_name() {
         let Some(base) = game_dir() else {
@@ -1496,6 +1501,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
 
     /// Утверждение из док-комментария модуля, проверенное данными: в `LoadingScreen.txt` нет
     /// ничего, кроме `background`, — значит порт ничего не теряет, не читая её.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_sheet_carries_nothing_but_the_background_widget() {
         let Some(base) = game_dir() else {

@@ -25,7 +25,7 @@
 
     .venv-emu/bin/python tools/gen_gold_m8_hidden_movement.py
 
-Читает таблицы `crates/kdgame/tests/oracle_m8_hidden_movement.rs`.
+Читает таблицы `crates/kdgame/tests/unit/oracle_m8_hidden_movement.rs`.
 
 ## Чего эмулятор здесь НЕ исполняет
 

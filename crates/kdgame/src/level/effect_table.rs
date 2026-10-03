@@ -415,6 +415,7 @@ silent\tdescription\t1\n\
     /// resolve to sound files that are really on disk. This is the test that catches an off-by-one
     /// in [`SOUND_COLUMN`] — the neighbouring columns hold a material name and a `0`, and neither
     /// would ever be a `.wav` under `kdr_sounds`.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_table_gives_a_real_file_for_the_hit_and_explosion_systems() {
         let base = crate::test_support::paths::game_dir();
@@ -611,6 +612,7 @@ silent\tdescription\t1\n\
     /// `wood_destruct` (параметры осколков стекла) и три слоя `ModelDestructEffect` системы
     /// `model_destruct` (параметры обломков) читаются по именам. Это тест данных, а не парсера:
     /// порви таблицу — порт узнает здесь.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_destruct_layers_read_their_named_parameters() {
         let base = crate::test_support::paths::game_dir();

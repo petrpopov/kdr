@@ -24,7 +24,7 @@ Hex-Rays. Константы `unit_inv.txt` кладутся в их глоба�
 моделирует, поэтому подменяется ПАРА «`call` + `fstp`»: заглушка кладёт число туда же, куда
 его положил бы `fstp`, и продолжает СРАЗУ ПОСЛЕ него.
 
-Выход -- TSV в `crates/kdgame/oracle/gold/`, дифф -- `crates/kdgame/tests/oracle_m5_movepoints.rs`.
+Выход -- TSV в `crates/kdgame/oracle/gold/`, дифф -- `crates/kdgame/tests/unit/oracle_m5_movepoints.rs`.
 
     .venv-emu/bin/python tools/gen_gold_movepoints.py
 """

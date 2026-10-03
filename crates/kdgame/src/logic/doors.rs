@@ -1759,6 +1759,7 @@ mod tests {
     /// A shipped grid, not a fixture: `h_house` really does name doors on its hexes, the file
     /// really does leave them wide open, [`Doors::seal_all`] really does shut them, and a blast
     /// really does open them again.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_grid_names_doors_on_real_hexes() {
         let base = crate::test_support::paths::game_dir();

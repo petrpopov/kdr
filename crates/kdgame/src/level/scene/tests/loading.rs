@@ -601,6 +601,7 @@ fn squad_slots(scene: &GameScene) -> Vec<Option<usize>> {
 
 /// ⛔ **Мутация:** убрать стёрку новой игры из [`level_enter_sweep`] — прежняя партия
 /// останется в реестре: счётчик вырастет, а отряд новой игры сядет ПОСЛЕ неё, в чужие слоты.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_new_game_starts_from_a_wiped_registry() {
     let Some(first) = real_h_house() else {
@@ -724,6 +725,7 @@ fn arriving_single_member(point: u8) -> Incoming {
 /// целиком занята отрядом, не садится ВООБЩЕ, а не садится куда-нибудь ещё. Общий запрет «два
 /// тела не на одной клетке» с 2026-08-22 сильнее сторожит соседка
 /// [`the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody`].
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex() {
     let base = game_dir();
@@ -881,6 +883,7 @@ fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex(
 /// Открывать их наружу ради теста — правка чужой границы, поэтому все проверки приезда живут в
 /// этом тестовом модуле; следующая, `a_traders_stock_still_belongs_to_the_trader_when_a_squad_
 /// arrives`, здесь по той же причине.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
     let base = game_dir();
@@ -1005,6 +1008,7 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
 /// (техника → люди → торговцы), так что торговец в списке ПОСЛЕДНИЙ, и его номер сдвигается
 /// приездом ровно на длину отряда. Мутация, которую проверка ловит: снять пересчёт ключей и
 /// оставить номера прохода расстановки — тогда ключ укажет на `homeless`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
     let base = game_dir();
@@ -1105,6 +1109,7 @@ fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
 ///
 /// Mutation this catches: dropping the `ignored_vehicle_item_slots` diagnostic (back to
 /// silently ignoring the items), or having it report nothing.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
     let base = game_dir();
@@ -1195,6 +1200,7 @@ fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
 /// [`MAX_CLIPS_PER_CELL`]. No shipped cell is that wide (the widest is 8), so the only way to
 /// exercise the bound is to hand the resolver a cell that is: twelve references to one REAL
 /// shipped clip, which the per-clip cache makes twelve distinct pool entries, not one.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_clip_cell_stops_at_nine_loaded_clips() {
     let base = game_dir();
@@ -1238,6 +1244,7 @@ fn a_clip_cell_stops_at_nine_loaded_clips() {
 /// как это делает соседний тест про занятый гекс: настоящая `h_house.txt`, ручная сетка из
 /// двух гексов, и отрядный боец, которому в слот `body` положен шипнутый скафандровый набор
 /// `armor_5` (`armor (mars_dril_m2)`, `suit = scuba` — `movepoints::SCUBA_SUIT`'s own doc).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
     let base = game_dir();
@@ -1351,6 +1358,7 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
 /// exactly the armed script-only bodies: `loris` (1), `specops_1/2/3` (1 each) and the two
 /// `specops` rows (`ceil(4*0.8) = 4` and `ceil(3*0.8) = 3`). None of them belongs on the map
 /// before `first_scene_act` runs -- see `load_population`'s own doc.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouched() {
     let base = game_dir();
@@ -1429,6 +1437,7 @@ fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouche
 /// Asserted on REAL data rather than a fixture, because the thing that was broken was the
 /// wiring, not the resolver: `equip` was already tested and already correct, and its output was
 /// being thrown away at load. A fixture would have passed the whole time.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
     let Some(scene) = real_h_house() else {
@@ -1463,6 +1472,7 @@ fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
 ///
 /// Скриптовые `open()` память не наполняют: катсценные двери переигрываются
 /// триггерами заново.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
     let base = game_dir();
@@ -1581,6 +1591,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
 ///
 /// Отряд приезжает с `h_house` (`load_arriving`): память не новая игра, мемо читается —
 /// и всё равно дверь обязана стоять запертой с запечатанными гексами, `was_used` = true.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_opened_plain_door_relocks_on_reentry() {
     let base = game_dir();
@@ -1684,6 +1695,7 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
 /// `women_death_01..06`; мутация «death-ветка всегда ходит в `Freehands`» на `army.txt`
 /// невидима (там обе колонки — один и тот же `new_death_01..08`, измерено), а здесь рвёт
 /// равенство пулов с независимо отрезолвленными ссылками `Rifle`-колонки.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
     let base = game_dir();
@@ -1754,6 +1766,7 @@ fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
 /// константами. `k16` несёт `max_scatter 14` и `basic_accuracy 72%`, `standart_army_shell` —
 /// `falloff_level 7`, `fiery_army_shell` — доп-тип `flame` (код 6, он же коэффициент фаллоффа
 /// урона). Красное ДО было `(cone 1.0, falloff 1.0, 0.0)` — порт-константы.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shot_formula_reads_the_weapon_and_cartridge_rows() {
     let Some(scene) = real_h_house() else { return };

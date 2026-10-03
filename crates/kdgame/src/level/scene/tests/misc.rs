@@ -259,6 +259,7 @@ fn a_sale_sounds_sell_to_trader_and_an_empty_counter_stays_silent() {
 ///
 /// ⛔ **КРАСНЕЕТ на реализации, где широкую кандидатку сузили до `0x10000`**: пассажир
 /// перестал бы мешать линии — а он обязан быть виден и пешим, и сидящим в носителе.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
     let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
@@ -318,6 +319,7 @@ fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
 ///
 /// ⛔ **КРАСНЕЕТ на прежнем поведении**: `attack::resolve_pull` отвечал
 /// `BlockedByGeometry`, `fire_between` возвращал `false` — выстрела нет вовсе.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
     let Some(mut scene) = real_h_house() else {
@@ -391,6 +393,7 @@ fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
 /// [`GameScene::check_weapon_voices`] напрямую: проверять надо в том числе то, что кадр её
 /// вообще зовёт. Наблюдаемое без звукового устройства — [`sound::SoundBridge::voice_log`],
 /// хвост запущенных реплик банка.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
     let Some(mut scene) = real_h_house() else {
@@ -524,6 +527,7 @@ fn the_rear_flag_runs_muzzle_to_aim_in_degrees_and_on_a_unit_direction() {
 
 /// KI-1: `sub_577A20` -- смена отношения ИГРОКА к группе уходит всем сущностям группы
 /// оповещением `0x23` по их собственным шинам; смена между чужими фракциями не шлёт ничего.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
     let Some(mut scene) = real_h_house() else {
@@ -567,6 +571,7 @@ fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
 /// `sub_5A44A0` against a real level: a landing shot raises "в меня стреляли" on its target and
 /// on every body within `NEAR_MISS_RADIUS` of the impact, remembers the SHOOTER's cell, and
 /// never touches the shooter itself.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
     let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
@@ -621,6 +626,7 @@ fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
 
 /// `sub_596A40` against a real level: spotting an enemy tells the ALLIES within `ALERT_RADIUS`
 /// and nobody else -- not the other side, and not the caller.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn spotting_an_enemy_reports_it_to_the_allies_within_the_alert_radius() {
     let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
@@ -691,6 +697,7 @@ fn spotting_an_enemy_reports_it_to_the_allies_within_the_alert_radius() {
 
 /// Прочерк — штатное значение колонок эффектов, и он обязан молчать так же, как пустая
 /// колонка. Без этой ветки `"-"` стал бы искомым ключом системы.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dashed_effect_column_plays_nothing_through_the_scene() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -702,6 +709,7 @@ fn a_dashed_effect_column_plays_nothing_through_the_scene() {
     assert!(scene.debug_effect_systems().is_empty());
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -747,6 +755,7 @@ fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
     );
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -791,6 +800,7 @@ fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
     );
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_health_cheat_counts_only_living_squad_bodies_with_a_pool() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -812,6 +822,7 @@ fn the_health_cheat_counts_only_living_squad_bodies_with_a_pool() {
     );
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -879,6 +890,7 @@ fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
     assert_ne!(native, CHEAT_MP, "родной запас хода не равен читовому");
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -946,6 +958,7 @@ fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
     let _ = std::fs::remove_file(&path);
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_items_key_creates_a_template_when_the_file_is_absent() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -987,6 +1000,7 @@ fn the_items_key_creates_a_template_when_the_file_is_absent() {
     let _ = std::fs::remove_file(&path);
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cheat_keys_are_dead_while_a_screen_is_open() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -1024,6 +1038,7 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
     assert!(scene.god_teams.contains(squad::PLAYER_TEAM));
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cheat_keys_are_dead_while_the_journal_is_open() {
     let Some(mut scene) = real_level("h_sandbox") else {

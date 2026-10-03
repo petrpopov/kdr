@@ -355,6 +355,7 @@ mod tests {
 
     /// Приёмка спеки, пункт 1: список плиток разбирается из ШИПНУТОГО файла и содержит ровно 24
     /// записи, где первые пять сдвоены, а четырнадцать последних попарно различны.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_tile_list_is_twenty_four_entries_with_the_first_five_doubled() {
         let Some(base) = shipped_game_dir() else {
@@ -401,6 +402,7 @@ mod tests {
     /// `H = 362 × 18 = 6516` и `шаг = 6516 / 25 = 260` — целочисленно, остаток `16` выбрасывается.
     /// Мутант, поменявший делитель на `len()` вместо `len() + 1`, дал бы `271`, а округляющий —
     /// `261`; оба здесь падают.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_tile_step_is_the_text_height_over_one_more_than_the_tile_count() {
         let Some(roll) = shipped_roll() else {
@@ -422,6 +424,7 @@ mod tests {
 
     /// Обе стороны строгого `comiss xmm1, xmm0 / jbe` (`0x4772EF`): на самом пороге плитка ещё
     /// прежняя, на пиксель дальше — уже следующая.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_first_tile_changes_one_pixel_past_the_step_and_not_on_it() {
         let Some(mut on_the_step) = shipped_roll() else {
@@ -452,6 +455,7 @@ mod tests {
 
     /// Сдвиг доезжает до `H - высота коробки` и встаёт; на этом же кадре роль объявляет конец и
     /// снимает текст. Обе стороны: за кадр до предела текст ещё едет.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_roll_stops_at_the_bottom_of_the_text_and_then_ends() {
         let Some(mut roll) = shipped_roll() else {
@@ -490,6 +494,7 @@ mod tests {
 
     /// Индекс плитки не выходит за край на шипнутых данных: предел сдвига кончается раньше, чем
     /// пороги. 5917 / 260 = 22, значит последняя показанная плитка — 22-я из 24.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_roll_never_reaches_the_last_two_tiles() {
         let Some(mut roll) = shipped_roll() else {

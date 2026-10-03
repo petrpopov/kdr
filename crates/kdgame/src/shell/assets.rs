@@ -853,6 +853,7 @@ mod audio_tests {
     /// not (`Sounds/weapons/Amc4_s.wav`, capital A). The audio engine therefore cannot resolve
     /// it by joining paths: it goes through the VFS, which folds case. This test is the one
     /// that fails if it ever stops doing so.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_audio_file_source_resolves_a_lower_cased_variant_to_a_packed_file() {
         let Some(base) = game_dir() else {
@@ -883,6 +884,7 @@ mod audio_tests {
     /// The engine takes its sound scripts by extension, not by name (`sub_4F21C0`). Reproduced
     /// here against the shipped set, and against the group names the port emits with: every one
     /// of them has to be a block some shipped script defines, or the emit would resolve nothing.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn every_group_the_port_names_is_defined_by_a_shipped_seng_script() {
         use crate::logic::sound as snd;

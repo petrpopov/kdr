@@ -53,8 +53,9 @@ const OVERLAY_ROOTS: [&str; 8] = [
 /// когда `.bak` рядом не оказалось. Ни одно имя отсюда не ОБЯЗАНО существовать: фильтр по
 /// отсутствующему имени — пустая операция, поэтому корпус без песочницы проходит те же тесты с
 /// теми же числами.
-const KNOWN_SANDBOX_LEVELS: &[&str] = &["h_sandbox"];
+pub const KNOWN_SANDBOX_LEVELS: &[&str] = &["h_sandbox"];
 
+#[allow(unused_imports)]
 pub use super::paths::{game_dir, models_dir};
 
 /// AppleDouble-двойник macOS: имя файла начинается на `._`.
@@ -81,15 +82,18 @@ pub fn is_apple_double(path: &Path) -> bool {
 pub fn non_shipped_levels() -> &'static BTreeSet<String> {
     static CACHE: OnceLock<BTreeSet<String>> = OnceLock::new();
     CACHE.get_or_init(|| {
-        let base = game_dir();
         let mut excluded: BTreeSet<String> = KNOWN_SANDBOX_LEVELS
             .iter()
             .map(|name| name.to_ascii_lowercase())
             .collect();
-        if let (Some(live), Some(stock)) = (
-            level_table_names(&base, "Scripts/levels.txt"),
-            level_table_names(&base, "Scripts/levels.txt.bak"),
-        ) {
+        // Без установки (слой без данных) работает один запасной список.
+        let base = super::paths::try_game_dir();
+        if let Some((live, stock)) = base.as_deref().and_then(|base| {
+            Some((
+                level_table_names(base, "Scripts/levels.txt")?,
+                level_table_names(base, "Scripts/levels.txt.bak")?,
+            ))
+        }) {
             excluded.extend(live.difference(&stock).cloned());
         }
         excluded
@@ -97,7 +101,7 @@ pub fn non_shipped_levels() -> &'static BTreeSet<String> {
 }
 
 /// Имена уровней одной таблицы `levels.txt`-формата, найденной по оверлеям, в нижнем регистре.
-fn level_table_names(base: &Path, relative: &str) -> Option<BTreeSet<String>> {
+pub fn level_table_names(base: &Path, relative: &str) -> Option<BTreeSet<String>> {
     let path = OVERLAY_ROOTS
         .iter()
         .map(|root| base.join(root).join(relative))
@@ -194,106 +198,4 @@ pub fn grids() -> Vec<(String, Grid)> {
             (level, grid)
         })
         .collect()
-}
-
-/// Сам фильтр, на синтетических именах — без тома с данными и без песочницы на диске.
-///
-/// Проверяет ровно то, ради чего он написан: AppleDouble уходит всегда, файлы песочницы уходят,
-/// обычные шипнутые имена остаются, и отсутствие песочницы ничего не ломает.
-#[test]
-fn the_filter_drops_apple_double_and_sandbox_but_keeps_shipped_names() {
-    assert!(is_apple_double(Path::new("/data/Maps/._h_sandbox.mllev")));
-    assert!(is_apple_double(Path::new("/data/Maps/._h_house.mllev")));
-    assert!(!is_apple_double(Path::new("/data/Maps/h_house.mllev")));
-    // `._` только в НАЧАЛЕ имени файла; каталог с такой буквой в середине пути ни при чём.
-    assert!(!is_apple_double(Path::new("/data/._maps/h_house.mllev")));
-    assert!(!is_apple_double(Path::new("/data/Maps/foo._bar.mllev")));
-
-    // Шипнутые уровни остаются — включая те два, что шипятся с заглавной буквы.
-    for shipped in [
-        "h_house",
-        "club_out",
-        "suburbia_night",
-        "Cityhall",
-        "Freezone",
-    ] {
-        assert!(
-            is_shipped_level(shipped),
-            "{shipped} must stay in the corpus"
-        );
-    }
-    // Песочница уходит, в любом регистре.
-    assert!(!is_shipped_level("h_sandbox"));
-    assert!(!is_shipped_level("H_Sandbox"));
-
-    let listing = [
-        "/data/Maps/._h_sandbox.mllev",
-        "/data/Maps/._h_house.mllev",
-        "/data/Maps/h_house.mllev",
-        "/data/Maps/h_sandbox.mllev",
-        "/data/Maps/club_out.mllev",
-        "/data/Maps/suburbia_night.mllev",
-    ];
-    let kept: Vec<&str> = listing
-        .iter()
-        .filter(|path| is_shipped_path(Path::new(path)))
-        .copied()
-        .collect();
-    assert_eq!(
-        kept,
-        [
-            "/data/Maps/h_house.mllev",
-            "/data/Maps/club_out.mllev",
-            "/data/Maps/suburbia_night.mllev",
-        ]
-    );
-
-    // Корпус БЕЗ песочницы: те же имена, тот же результат — фильтр не требует, чтобы песочница
-    // существовала, и ничего из поставки не выбрасывает «за компанию».
-    let stock_only = ["/data/Maps/h_house.mllev", "/data/Maps/club_out.mllev"];
-    let kept_stock: Vec<&str> = stock_only
-        .iter()
-        .filter(|path| is_shipped_path(Path::new(path)))
-        .copied()
-        .collect();
-    assert_eq!(kept_stock, stock_only);
-}
-
-/// Работает ли ЧЕСТНЫЙ источник, а не только запасной [`KNOWN_SANDBOX_LEVELS`].
-///
-/// Без этой проверки нельзя отличить «разность `levels.txt` и `levels.txt.bak` посчиталась»
-/// от «`.bak` не распарсился, и всё держится на одном захардкоженном имени». Условия проверки —
-/// именно те, при которых честный ответ ОБЯЗАН существовать: обе таблицы на месте и песочница
-/// действительно лежит на диске. Ни одно из условий не обязательно: чистая установка (нет `.bak`
-/// и/или нет песочницы) тихо пропускает тест, а не роняет его.
-#[test]
-fn the_stock_levels_table_is_what_actually_names_the_sandbox() {
-    let base = game_dir();
-    let (Some(live), Some(stock)) = (
-        level_table_names(&base, "Scripts/levels.txt"),
-        level_table_names(&base, "Scripts/levels.txt.bak"),
-    ) else {
-        eprintln!("skip: Scripts/levels.txt(.bak) unavailable under {base:?}");
-        return;
-    };
-    // Стоковая копия — подмножество живой: песочница СТРОКИ ДОБАВЛЯЕТ, а не убирает. Если это
-    // перестало быть правдой, `.bak` больше не стоковый снимок и как источник негоден.
-    assert!(
-        stock.difference(&live).next().is_none(),
-        "levels.txt.bak has rows levels.txt does not -- it is no longer a stock snapshot"
-    );
-    let derived: BTreeSet<String> = live.difference(&stock).cloned().collect();
-
-    let maps = base.join("Data_unpacked/kdr_maps/Maps");
-    for sandbox in KNOWN_SANDBOX_LEVELS {
-        if !maps.join(format!("{sandbox}.mllev")).is_file() {
-            continue;
-        }
-        assert!(
-            derived.contains(&sandbox.to_ascii_lowercase()),
-            "{sandbox} lies in Maps/ and in levels.txt, but the levels.txt/levels.txt.bak \
-             difference did not name it -- the honest source is broken and only the fallback \
-             list is holding the corpus gates up"
-        );
-    }
 }

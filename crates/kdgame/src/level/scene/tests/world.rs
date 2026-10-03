@@ -13,6 +13,7 @@ use super::*;
 /// занята», и высадка ставила людей исключительно на занятые клетки, начиная с габарита самого
 /// носителя. Интеграционная проверка этого не видела: она сверяла только «гекс ≠ гекс
 /// носителя», а центр габарита при `rings >= 1` в набор и так не попадает.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
     let Some(mut scene) = real_h_house() else {
@@ -96,6 +97,7 @@ fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
 ///
 /// ⚠️ Само оповещение `2`, ради которого счётчик существует, порт не шлёт — у него нет третьей
 /// шины (шины узлов сцены). Записано в `oracle/KNOWN_DIVERGENCES.md`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
     let Some(mut scene) = real_h_house() else {
@@ -158,6 +160,7 @@ fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
 /// фильтром носителя `[ДИЗ 0x5AF890: call 0x515ee0; test eax,eax; jne]`.
 ///
 /// ⛔ КРАСНЕЕТ на прежнем строковом отборе, который пассажира ВКЛЮЧАЛ.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn squad_body_indices_excludes_a_seated_member() {
     let Some(mut scene) = real_h_house() else {
@@ -206,6 +209,7 @@ fn squad_body_indices_excludes_a_seated_member() {
 ///
 /// ⛔ КРАСНЕЕТ на реализации, где гейт записан в долг и пропущен: «нет водителя» показывалось
 /// бы и на машине с водителем.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
     let Some(mut scene) = real_h_house() else {
@@ -279,6 +283,7 @@ fn lift_edge_sum(scene: &GameScene, name: &str) -> i32 {
         .sum()
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_h_house_lift_toggles_its_cells_and_back() {
     kdr44_reset();
@@ -352,6 +357,7 @@ fn the_h_house_lift_toggles_its_cells_and_back() {
 
 /// «Зажатие» (UNRESOLVED волны 4): юз в окне движения ПРОДОЛЖАЕТ текущую поездку,
 /// а не инвертирует её — байт лифта не трогается до истечения окна `клип + 0.2`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_lift_used_mid_ride_keeps_going_instead_of_inverting() {
     kdr44_reset();
@@ -390,6 +396,7 @@ fn a_lift_used_mid_ride_keeps_going_instead_of_inverting() {
 /// платформы ЕДЕТ с лифтом — Z следует за фазой всё окно движения и приходит на
 /// верхний этаж; обратный юз возвращает. До правки рёбра переключались, матрица
 /// платформы ехала, а тело оставалось на нижней высоте.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_lift_carries_its_riders_up_and_back() {
     kdr44_reset();
@@ -454,6 +461,7 @@ fn the_lift_carries_its_riders_up_and_back() {
 /// не только рёбра — иначе замкнутая платформа рассыпается на изолированные клетки
 /// и волна пути не выходит ни на верхний этаж, ни обратно. До правки все шесть рёбер
 /// клетки платформы стояли в `SHUT_COST`, верхний этаж был достижим 0/152 клеток.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_lift_ride_moves_the_cells_and_opens_the_upper_floor() {
     kdr44_reset();
@@ -556,6 +564,7 @@ fn a_player_side_kill_of_lor_posts_two_relation_lines_syndicate_first() {
 
 /// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит, отношений никто не менял — лента
 /// отношений не растёт и оверрайдов нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_enemy_side_kill_of_lor_keeps_the_relation_feed_silent() {
     let Some(mut scene) = kdr112_reach_freezone() else {
@@ -616,6 +625,7 @@ fn a_noop_alignment_records_no_line_and_a_real_change_records_one() {
 /// `alignment(X,player,rel)` при `X != player` даёт РОВНО ОДНУ строку «X - Игрок - …»:
 /// печатающий вызов один — `(X,player)`, симметричный `(player,X)` гасится гейтом
 /// «адресат == player», а не тем, что направление не изменилось.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_alignment_with_the_player_posts_exactly_one_line_not_two() {
     let Some(mut scene) = kdr112_reach_freezone() else {
@@ -640,6 +650,7 @@ fn an_alignment_with_the_player_posts_exactly_one_line_not_two() {
 /// Кириллица: строка для пары syndicate/player несёт НАСТОЯЩЕЕ display-имя синдиката
 /// из шипнутого `alignment.txt` (колонка `name`, cp1251 → UTF-8) и слово «враги» из
 /// `str_res.txt` — те же байты таблицы, что проверяет golden-хелпер.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_relation_line_carries_the_golden_cyrillic_display_name() {
     let Some(mut scene) = kdr112_reach_freezone() else {
@@ -674,6 +685,7 @@ fn the_relation_line_carries_the_golden_cyrillic_display_name() {
 /// shipped door of a shipped map. `Door05` is the one that matters: on `h_house` its single
 /// cell is worth 2084 reachable hexes (`tests/logic_grid.rs::
 /// a_used_door_gives_h_house_its_map_back`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     let Some(mut scene) = real_h_house() else {
@@ -796,6 +808,7 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
 /// потому что `sub_4370A0`'s рёбра писались в сырую `.grid`-копию для `-entry N`.
 /// Клик-путь и взрыв пишут в запечатанную ([`Self::apply_object_use`],
 /// [`Self::blow_doors_open`]) — здесь меряется именно скриптовый.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
     crate::logic::door_memory::reset_for_tests();
@@ -873,6 +886,7 @@ fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
 /// (отказ «no use property», run.log:4983). Стенд: настоящий freezone, отряд с `h_house`,
 /// в рюкзак бойца — `picklock` (ключ `usekey` размещения). Клик → подход → вскрытие →
 /// рёбра клетки решётки открыты, отмычка списана (ключ уничтожается, `0x567226`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn depot01a_is_clickable_and_pickable() {
     let base = game_dir();
@@ -1059,6 +1073,7 @@ fn a_far_container_is_walked_up_to_before_it_opens() {
 /// (слот 1, `sub_5683A0` → `0x8FBB`), и по прибытии боец садится (слот 2 →
 /// `ShipmentActivity` → слот 4 `sub_581EC0`). Автобус принял сторону севшего (свойство 2
 /// [`carrier::CrewStrategy`]).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipment_click_walks_the_selected_body_to_the_vehicle_and_seats_him() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -1129,6 +1144,7 @@ fn a_shipment_click_walks_the_selected_body_to_the_vehicle_and_seats_him() {
 /// сам (какую до того несла строка расстановки): боец отряда ей не свой ⇒
 /// [`carrier::can_board`] отказывает, и гейт клика (тот же слот 3 стратегии) обязан ответить
 /// ключом оригинала.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipment_click_on_a_foreign_full_vehicle_answers_gf_full_veh() {
     crate::logic::pol::runtime::reset();
@@ -1183,6 +1199,7 @@ fn a_shipment_click_on_a_foreign_full_vehicle_answers_gf_full_veh() {
 /// Шаг 3 ≙ `LandingCursorMgr::click` (`sub_569020`): сидящий выделенный боец кликает по
 /// земле — выходит из машины на свободную клетку (активность `sub_5AD740`), экипаж теряет
 /// его, а машина теряет и сторону, если он был последним (свойство 2 [`carrier::CrewStrategy`]).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landing_click_unboards_the_selected_body_onto_a_free_cell() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -1231,6 +1248,7 @@ fn a_landing_click_unboards_the_selected_body_onto_a_free_cell() {
 /// `death_damage` в радиусе `death_radius`, экипаж выбывает, тело исчезает. Снапшоты колонок
 /// `tech.txt` (`patrol_drone`: `hit_small_explosion`, `12,strike`, `2.5`) делаются при
 /// загрузке, так что настоящий дрон проверяется без ручной подмены.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew() {
     let Some(mut scene) = real_h_house() else {
@@ -1298,6 +1316,7 @@ fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew
 /// ([`RespawnCrew`]) и садятся в него же, оставаясь запаркованными: боец «едет».
 /// Пара трамвая честная: `city_bus_02` → `city_bus_02a`, обе строки china_town с ПУСТОЙ фазой
 /// (spawnz больше никого не пересоздаёт — jeep стоит фазой 0).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_respawned_carrier_picks_up_the_vanished_crew() {
     let base = game_dir();
@@ -1380,6 +1399,7 @@ fn a_respawned_carrier_picks_up_the_vanished_crew() {
 /// выделить, просто высаживается»): сторона ЦЕЛИ курсора — СЛОВО записи. Носитель принял
 /// сторону отряда словом при посадке; seated-ветка `sub_573360` (`cmp eax,4` → Select)
 /// обязана видеть свою машину — клик по ней ВЫДЕЛЯЕТ машину, а не высаживает бойца.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_body_selects_his_own_carrier_instead_of_landing() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -1411,6 +1431,7 @@ fn a_seated_body_selects_his_own_carrier_instead_of_landing() {
 /// (живой прогон 09.09 вечер-4: «высаживается в любом месте карты, даже на другом
 /// конце»): клетка выхода — ТОЛЬКО из круга клеток вокруг габарита носителя. Клик на дальний
 /// конец карты выбирает БЛИЖАЙШУЮ клетку круга, а не сам хекс под курсором.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landing_click_lands_within_the_carriers_drop_ring_only() {
     let Some(mut scene) = china_town_for_vehicles() else {

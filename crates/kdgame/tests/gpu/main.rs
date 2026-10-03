@@ -1,0 +1,12 @@
+//! Слой `gpu`: отрисовка через wgpu (внеэкранно). Нужен `--features gpu`, адаптер wgpu и установка игры.
+//! См. `tests/README.md`.
+
+#[path = "../common/mod.rs"]
+mod common;
+
+mod gpu_smoke;
+mod level_capture;
+mod level_character;
+mod level_person_camera;
+mod level_rebuild_transforms;
+mod level_shadows;

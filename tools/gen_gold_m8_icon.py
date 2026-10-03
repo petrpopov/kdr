@@ -37,7 +37,7 @@
     .venv-emu/bin/python tools/gen_gold_m8_icon.py
 
 Выход — TSV в `crates/kdgame/oracle/gold/`, который читает
-`crates/kdgame/tests/oracle_m8_icon.rs`.
+`crates/kdgame/tests/unit/oracle_m8_icon.rs`.
 """
 
 from __future__ import annotations

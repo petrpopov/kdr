@@ -61,6 +61,7 @@ fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
 ///
 /// Ввод настоящий: глагол `disappear(X)` очереди актов — тот самый, которым `_bus_turn.act`
 /// каждый ход снимает автобусы.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_that_disappears_takes_the_person_camera_out_of_its_head() {
     let Some(mut scene) = real_h_house() else {
@@ -183,6 +184,7 @@ fn r6_bullet_run(seat_the_blocker: bool, attach_camera_to_blocker: bool) -> Opti
 ///
 /// ⛔ **КРАСНЕЕТ на маске `0x3B0000` у пули**: сидящий в машине снова встал бы на пути, и
 /// патрон не был бы потрачен.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_body_does_not_stop_a_bullet_but_the_same_body_on_foot_does() {
     // `None` -- ТОЛЬКО «файлов игры нет»; всё, что могло не собраться, уже упало внутри.
@@ -210,6 +212,7 @@ fn a_seated_body_does_not_stop_a_bullet_but_the_same_body_on_foot_does() {
 ///
 /// ⛔ **КРАСНЕЕТ на реализации, где предикат ④ применили к ОБЕИМ маскам**: тело камеры
 /// перестало бы быть помехой, и патрон был бы потрачен.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_body_the_camera_looks_out_of_still_stops_a_bullet() {
     // `None` -- ТОЛЬКО «файлов игры нет»; всё, что могло не собраться, уже упало внутри.
@@ -224,6 +227,7 @@ fn the_body_the_camera_looks_out_of_still_stops_a_bullet() {
 
 /// ПКМ не хватает камеру: захват (`Self::captured`) не ставится ни одной из граней, а защёлка
 /// удержания (`Self::held_mouse_buttons.1`, орбита «глазами» `0x70DA68`) живёт как раньше.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
     let Some(mut scene) = real_h_house() else {
@@ -265,6 +269,7 @@ fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
 /// коротит по «already used» (`sub_57A7F0`) раньше, чем ищет ключ: «дверь в канализацию
 /// после первого вскрытия — открыта с первого хода каждого входа» (владелец, там же).
 /// Ключ при первом вскрытии СПИСАН (`0x567226` — уничтожение предмета).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_used_door_opens_again_without_its_key() {
     let base = game_dir();
@@ -415,6 +420,7 @@ fn aliased_cells_equal_grid_cells() {
 ///
 /// Step 3 is the one that proves the memo has to exist: without it a body could open a door and
 /// then be unable to close the door it just opened.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_locked_shipped_door_wants_its_key_and_spends_it() {
     let Some(mut scene) = real_h_house() else {
@@ -522,6 +528,7 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
 /// ⛔ Rewritten by `PLAN.md` A2. This test used to assert `for_computer_turn(0)` and called
 /// that "the shipped default" -- it was asserting the port's own guess. The registry
 /// (`sub_4908A0`) registers all ten checkboxes as `1`, so a shipped install shows the AI moving.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
     let Some(mut scene) = real_h_house() else {
@@ -566,6 +573,7 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
 /// есть и он оригинала ([ДАН] `0x6F3B34` = 35.0°, `0x6F3B38` = 89.9°), но проверялся он только
 /// вызовом [`Camera::orbit_pitch`] напрямую. Этот тест ведёт орбиту СОБЫТИЯМИ, тем самым путём,
 /// которым её ведёт рука, и упирается в оба конца.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
     let Some(mut scene) = real_h_house() else {
@@ -609,6 +617,7 @@ fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
 /// отняло у него свободное движение целиком: отвязанному указателю система шлёт только
 /// `*MouseDragged`, поэтому камера правой кнопкой крутилась, а курсор стоял намертво. Замок
 /// теперь совпадает по времени с жестом камеры — ровно тогда движение и приходит.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_pointer_is_free_until_a_camera_button_grabs_it() {
     let Some(mut scene) = real_h_house() else {
@@ -654,6 +663,7 @@ fn the_pointer_is_free_until_a_camera_button_grabs_it() {
 
 /// Блок E, and this is the PORT'S decision rather than the original's: a player who grabs the
 /// camera keeps it for the rest of the activity, instead of having it torn back 0.2 s later.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
     let Some(mut scene) = real_h_house() else {
@@ -698,6 +708,7 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
 /// класса «свои» (бит `0x400`); чекбокс «техника на уровне» (`0x4000`) за неё больше не
 /// отвечает. Пустая машина стороны 1 («ничья», скриптовый трамвай до посадки) — класс
 /// нейтралов (`0x1000`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_carrier_is_camera_classified_by_its_word_side() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -741,6 +752,7 @@ fn a_carrier_is_camera_classified_by_its_word_side() {
 /// (живой прогон car2.log: «Space сфокусировался на том месте, где я посадил
 /// хакера в трамвай, а не на трамвае»): фокус камеры по выделенному СИДЯЩЕМУ — позиция
 /// НОСИТЕЛЯ, как и кольцо выделения.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn space_focuses_the_seated_body_through_his_carrier() {
     let Some(mut scene) = china_town_for_vehicles() else {

@@ -339,6 +339,7 @@ mod tests {
     /// Geometry and content, in exact numbers: the sheet is `0,0,313,127`, so a centred box sits at
     /// `((800-313)/2, (600-127)/2)`, and the `text` widget carries the RESOLVED sentence, not the
     /// key.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_table_builds_a_centred_box_carrying_the_localized_question() {
         let Some(box_) = shipped() else {
@@ -373,6 +374,7 @@ mod tests {
     }
 
     /// Both answers, and both ways of NOT answering.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_click_answers_only_when_press_and_release_share_a_button() {
         let Some(mut box_) = shipped() else {
@@ -410,6 +412,7 @@ mod tests {
     /// bug — it keeps the press by widget NAME and is never shown a move at all — but "cannot have"
     /// is a claim, so it is measured. The host's half of the same gesture is
     /// `GameScene`'s own test.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_trembling_hand_still_answers_no() {
         let Some(mut box_) = shipped() else {
@@ -432,6 +435,7 @@ mod tests {
 
     /// Alt-Tab in mid-click: the press is forgotten, so the release that arrives with the focus
     /// answers nothing.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn losing_the_focus_forgets_the_press() {
         let Some(mut box_) = shipped() else {
@@ -457,6 +461,7 @@ mod tests {
 
     /// ⌨️ **[ДИЗ]** `sub_477370`: `Y` (DIK `0x15`) writes `+0x60 = 1`, `N` (DIK `0x31`) writes
     /// `+0x60 = 0`, and only then may the form close.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn y_answers_yes_and_n_answers_no() {
         let Some(mut box_) = shipped() else {
@@ -477,6 +482,7 @@ mod tests {
     /// `cmp byte ptr` against the keyboard array, so exactly two keys answer this box.
     /// `Enter`/`Esc`/`Space` are the three a porter reaches for by reflex, and none of them is
     /// there — nor is any modifier state, nor a `Released` edge, nor auto-repeat.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn no_other_key_and_no_other_edge_answers_the_question() {
         let Some(mut box_) = shipped() else {
@@ -530,6 +536,7 @@ mod tests {
     /// One answer, two inputs (`sub_476CC0` and `sub_477370` write the same `+0x60`): a keyboard
     /// answer must leave the box in exactly the state a click leaves it in, and a half-finished
     /// click must not change what the keyboard says.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_keyboard_and_the_mouse_reach_the_same_answer() {
         let (Some(mut clicked), Some(mut typed)) = (shipped(), shipped()) else {

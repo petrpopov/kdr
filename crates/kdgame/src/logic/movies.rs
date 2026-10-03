@@ -333,6 +333,7 @@ mod tests {
     /// Подписи всех восьми ключей ДЕЙСТВИТЕЛЬНО лежат в шипнутом `str_res.txt`: если бы таблица
     /// была выдумана, восьмой ключ (`mvi_`) не нашёлся бы. Ожидаемое — из независимого источника
     /// (файла данных), а не из кода порта.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn every_key_of_the_table_resolves_in_the_shipped_str_res() {
         let base = crate::test_support::paths::game_dir();

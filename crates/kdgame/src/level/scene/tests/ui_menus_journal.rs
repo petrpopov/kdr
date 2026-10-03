@@ -9,6 +9,7 @@ use super::*;
 /// ПОСТРОЧНО (`sub_465BD0`: `+220`, шаг 1). Новая строка прижимает читателя к свежим
 /// (`sub_464590`: `+220` с кодом 3) — сценарий владельца: после катсцены строка
 /// «Синдикат - Игрок - враги» вытеснялась из окна, стрелки листают её обратно.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_message_pane_draws_out_walks_two_steps_and_scrolls_by_line() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -130,6 +131,7 @@ fn find_monitor_point(hud: &crate::level::hud::Hud, panel: usize) -> Option<(i32
 /// отпущенная над ПАНЕЛЬЮ БОЙЦА правая кнопка открывает инвентарь ЭТОГО бойца. Выделение
 /// порт меняет сам (инвентарь порта привязан к выделенному) — см. док
 /// [`GameScene::handle_hud_right_click`].
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
     let Some(mut scene) = real_h_house() else {
@@ -185,6 +187,7 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
 ///
 /// Both sides are measured: the very same key sequence without a menu really does move the
 /// camera, so a green test here cannot mean "the camera never moves at all".
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     let Some(mut scene) = real_h_house() else {
@@ -294,6 +297,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
 ///   ring hands on. With `autoturn` the player's turn is returned every frame, so a running
 ///   level cycles turns as fast as it ticks — and a paused one cannot cycle at all. That is
 ///   literally what `FormMgr::pump` reports upward as `*out = 0`, «ход не завершён».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     // Пауза меню меряется на пустой очереди — иначе после закрытия меню гейт
@@ -340,6 +344,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
 }
 
 /// `back` (`+120`) is `controller->slot1()` and nothing else: the level comes back, unchanged.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_back_button_closes_the_menu_and_returns_to_the_level() {
     let Some(mut scene) = real_h_house() else {
@@ -367,6 +372,7 @@ fn the_back_button_closes_the_menu_and_returns_to_the_level() {
 /// hard-coded "button up" (`OptionsScreenView::on_mouse_move(x, y)`), which dropped the pressed
 /// button back to `Hover` — and `Hotspot::on_release` fires out of `Pressed` alone. Result: in
 /// the shipped build NOTHING in this menu could be clicked, while every test here stayed green.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
     let Some(mut scene) = real_h_house() else {
@@ -423,6 +429,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
 /// `Revert`, `dirtyNew` still standing. The port used
 /// to drop the whole object on close, so every unapplied edit, the open tab and the chosen tip
 /// of the day died with it.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
     let Some(mut scene) = real_h_house() else {
@@ -474,6 +481,7 @@ fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
 
 /// The other side of the same rule: a press dragged OFF `back` and released elsewhere closes
 /// nothing. The fix must not turn "the mouse left the button" into a click.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_press_dragged_off_the_back_button_closes_nothing() {
     let Some(mut scene) = real_h_house() else {
@@ -504,6 +512,7 @@ fn a_press_dragged_off_the_back_button_closes_nothing() {
 }
 
 /// The question box reached through the level, with the same tremor: «нет» still answers.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
     let Some(mut scene) = real_h_house() else {
@@ -534,6 +543,7 @@ fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
 
 /// `exit` (`+116`) asks first. Three separate checks: the question appears, `no` puts the
 /// player back in the menu with the level intact, `yes` leaves.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_exit_button_asks_before_it_leaves_the_level() {
     let Some(mut scene) = real_h_house() else {
@@ -574,6 +584,7 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
 /// `Y`/`N` ровно так же, как переход на уровень. **[ДИЗ]** `sub_477370`, слот 37 vtable
 /// `0x687C24`: `Y` (DIK `0x15`) пишет `+0x60 = 1`, `N` (DIK `0x31`) — `+0x60 = 0`, и только
 /// затем форма просит закрыться (`0x4773A7 cmp [esi+0x60], -1`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_menu_question_answers_to_y_and_n() {
     let Some(mut scene) = real_h_house() else {
@@ -625,6 +636,7 @@ fn the_menu_question_answers_to_y_and_n() {
 /// ≙ `sub_466610(gameScreen, 8, 1)` on open and `(…, 8, 0)` on close. Index 8 is
 /// [`crate::level::hud::MENU_BUTTON`], and [`crate::level::hud::BUTTONS`]`[8]` really is the
 /// `menu`/`menu_hot` pair.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_huds_menu_button_lights_while_the_menu_is_open() {
     let Some(mut scene) = real_h_house() else {
@@ -657,6 +669,7 @@ fn the_huds_menu_button_lights_while_the_menu_is_open() {
 
 /// The `TipOfTheDay` panel: mode 1 opens on it, its text comes from the shipped `Tips.txt`,
 /// and it really reaches the frame as glyph quads inside its own region.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
     let Some(mut scene) = real_h_house() else {
@@ -718,6 +731,7 @@ fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
 /// То же окно, но у ВТОРОГО модального слоя — внутриигрового меню
 /// ([`GameScene::pump_ingame_menu`]). Один дефект, два входа: без этого теста починка одного
 /// из них выглядела бы достаточной.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shift_release_under_the_ingame_menu_does_not_stick() {
     let Some(mut scene) = real_h_house() else {
@@ -782,6 +796,7 @@ fn quest_log_snapshot() -> (usize, Vec<(String, String)>) {
     .unwrap_or((0, Vec::new()))
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
     use crate::logic::screens::GameScreenState;
@@ -811,6 +826,7 @@ fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
     assert_eq!(scene.screens.current(), GameScreenState::None);
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     use crate::logic::screens::GameScreenState;
@@ -917,6 +933,7 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     );
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_journal_shows_the_originals_blank_placeholders() {
     // Пустой квестовый лог — кампания без триггеров (`install_triggerless_campaign`),
@@ -952,6 +969,7 @@ fn an_empty_journal_shows_the_originals_blank_placeholders() {
 /// (тот же регион, что у `content`, позже по таблице) крал ВСЕ клики по тексту квеста
 /// — проба `docs/audit/probes/2026-09-19-journal-probe.rs` мерила это на живом
 /// JournalSheet; здесь тот же замер на загруженной сцене.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_editor_widgets_are_hidden_and_do_not_steal_clicks() {
     let Some(mut scene) = real_h_house() else {
@@ -1010,6 +1028,7 @@ fn item_count(scene: &GameScene, index: usize) -> usize {
 /// (`[ДИЗ 0x53C890 case 11 → 0x53D3F0]`). Повторный give — дубль, реестр не растёт
 /// (`sub_56E5C0`: `Find` найден -> `jne` мимо вставки). Все записи приходят
 /// непрочитанными (бит 0 флагов = 1), свежая — в голове списка.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn give_with_a_database_set_files_the_knowledge_registry() {
     let Some(mut scene) = real_h_house() else {
@@ -1067,6 +1086,7 @@ fn give_with_a_database_set_files_the_knowledge_registry() {
 /// Бар «Красный глаз» (свежая запись в голове), показ гасит «непрочитано», стрелки
 /// листают темы (left/right) и записи (up/down) с зацикливанием, пустые под-вкладки
 /// погашены и не отвечают на клик.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     use crate::logic::screens::GameScreenState;
@@ -1195,6 +1215,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
 /// Стрелки работают на АКТИВНЫЙ лист: пока открыта вкладка database, они листают реестр
 /// знаний и НЕ двигают выбор квестового лога (до этой правки порт всегда слал их в
 /// квестовый лог — расхождение, заметное сразу: вкладка database открывается первой).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_arrows_navigate_the_active_tab_only() {
     use crate::logic::screens::GameScreenState;
@@ -1240,6 +1261,7 @@ fn the_arrows_navigate_the_active_tab_only() {
 
 /// Инвентарная половина не тронута: give с обычным набором (weapon/ammo) кладёт предметы
 /// в рюкзак и НЕ пишет ничего в реестр знаний.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_thing_give_writes_nothing_into_the_knowledge_registry() {
     let Some(mut scene) = real_h_house() else {

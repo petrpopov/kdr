@@ -193,6 +193,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
 /// не-игрок получает задетого ВРАЖДЕБНОГО (никогда цель, никогда своего), игрок —
 /// всегда «мимо всех» (кандидат, задевший хоть кого-то, стрелку отряда не годен,
 /// `[ДИЗ 0x5BE402 cmp eax,4]`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_the_player() {
     let Some(mut scene) = real_h_house() else {
@@ -325,6 +326,7 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
 /// Точность стрелка заведена глубоко в минус: `shot_accuracy` клампит её в 0, вероятность
 /// `0.0 >= roll` не выполняется никогда (кроме невозможного `roll == 0.0`) — все пули
 /// очереди промахиваются детерминированно.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
     let Some(mut scene) = real_h_house() else {
@@ -417,6 +419,7 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
 /// Первая пуля промахивается и задевает враждебного соседа — трассер обязан смотреть
 /// В СОСЕДА, а не в исходную цель, как рисовало прежнее «дуло → aim до всякого подбора».
 /// Задевание случайно (жребий конуса KDR-28), поэтому стреляем до первого задевания.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_tracer_visual_follows_the_actually_hit_bystander() {
     let Some(mut scene) = real_h_house() else {
@@ -600,6 +603,7 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
 /// (`now + distance3d/VelFactor`, §6.1), а не «следующий продвинувший время тик», каким
 /// оно было при `arrive_at: clock`. Поле записи `+0x4C` получает готовое значение: `now`
 /// второй раз не прибавляется.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_bullets_arrival_is_its_tracer_flight_time() {
     let Some(mut scene) = real_h_house() else {
@@ -718,6 +722,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
 /// перекатывается каждым выстрелом (`Stay` ретриггерится), так что за ограниченное число
 /// выстрелов ненулевой вариант обязан выпасть — и дедлайн обязан совпасть с ИМЕННО его
 /// длительностью.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_action_timer_measures_the_clip_actually_selected() {
     let Some(mut scene) = real_h_house() else {
@@ -842,6 +847,7 @@ fn the_action_timer_measures_the_clip_actually_selected() {
 
 /// Вторая половина правила: НЕ-игрок сквозь ВРАЖДЕБНОГО тела стреляет свободно
 /// (`sub_5767A0` ответил «враг»), а сквозь СВОЕГО / НЕЙТРАЛА — отказ.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_ai_shot_through_a_hostile_body_is_allowed_and_through_a_friend_is_not() {
     let Some(mut scene) = real_h_house() else {
@@ -909,6 +915,7 @@ fn an_ai_shot_through_a_hostile_body_is_allowed_and_through_a_friend_is_not() {
 ///
 /// Asserted on the effect rather than on the call: a shot only touches the target, a blast
 /// touches everyone in radius -- including the thrower, whom a shot can never hurt.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
     let Some(mut scene) = real_h_house() else {
@@ -988,6 +995,7 @@ fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
 /// `false` fails the first assertion, a hardcoded `true` the second, and a version that read
 /// the SHOOTER's facing instead of the target's fails one of them too, since only the target
 /// is turned.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
     let Some(mut scene) = real_h_house() else {
@@ -1063,6 +1071,7 @@ fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
 /// that always debited `1` fails whenever the weapon's `qty_in_aim_shot` is not `1`. The
 /// empty-magazine half cannot be satisfied by a lucky number: it asserts the whole call is
 /// refused.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     let Some(mut scene) = real_h_house() else {
@@ -1158,6 +1167,7 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
 /// 3. that those two rows RESOLVE CLIPS in the shipped `species/*.txt` for this body. Without
 ///    that last check a green result here would only prove the port asks for something the data
 ///    might not have, which `docs/06-spec-driven-porting.md` counts as no proof at all.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
     let Some(mut scene) = real_h_house() else {
@@ -1272,6 +1282,7 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
 /// scene actually lost, not read back out of [`crate::logic::treatment`], so a wiring that
 /// called `apply` with the WRONG SIGN (the confusion `after_health_change` exists to prevent)
 /// fails: it would floor every slot at zero instead.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
     let Some(mut scene) = real_h_house() else {
@@ -1396,6 +1407,7 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
 /// Глазная доводка 10.09 (владелец): «с Ctrl зажатым в оригинале можно кинуть гранату
 /// в рандомное место». Голая земля под Attack-курсором + метательный активный предмет =
 /// бросок В ТОЧКУ курсора, а не отказ «no body under the cursor».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_throw_goes_to_the_bare_ground_point_under_the_cursor() {
     let base = game_dir();
@@ -1440,6 +1452,7 @@ fn a_grenade_throw_goes_to_the_bare_ground_point_under_the_cursor() {
 /// физика оригинала (`scripts/grenade.txt`: затухание 0.6, порог 2.0) и может унести
 /// гранату на ~3 юнита. Прежде логический z клетки был ниже виденного пола, и дуга
 /// «прокусывала» его у порога цели.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
     let base = game_dir();
@@ -1509,6 +1522,7 @@ fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
 ///   скорость 5, спин 3, углы 3, масштаб 1);
 /// * граница жизни — `age >= lifetime` ([ДИЗ] `0x4EF265` `comiss`+`jb`), на
 ///   равенстве обломок исчезает.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debris_pieces_follow_the_ctor_sub_4ee760_formulas_and_rng_budget() {
     let Some(mut scene) = real_h_house() else {
@@ -1896,6 +1910,7 @@ fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
 /// `trace_small_line_orange` (`LineEffect`, 1) из этого пути НЕ порождается — трассером
 /// заведует отдельный вызов `sub_5BA690`. `hit_huge_g_explosion_fire` порождает из своего
 /// состава ТОЛЬКО декаль (31), дым/огонь/вспышки молчат.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -2005,6 +2020,7 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
 /// и мясо — слот 0 `UsualHumanDriver` (`sub_584C60`) — ЖИВОЙ цели; смерть техники --
 /// взрыв `death_effect` (`VehicleDeathStrategy`, уже в порте). Звуковой столбец
 /// техники (`damage_sound`, напр. `tech/patrol_drone_d`) портом не проводится -- долг.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
     let Some(mut scene) = real_level("h_house") else {
@@ -2076,6 +2092,7 @@ fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
 /// и продвинутые часы, без повторения пути наведения): жертва получает заказ клипа
 /// `Hurt` с выбранным жребием вариантом. Стрелок ищется с лёгким ЗАРЯЖЕННЫМ оружием
 /// (сумма физ. слотов ≤ 40), чтобы код был точно `Light` → `Hurt`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_survived_hit_orders_the_victims_hurt_clip() {
     let Some(mut scene) = real_h_house() else {
@@ -2197,6 +2214,7 @@ fn a_survived_hit_orders_the_victims_hurt_clip() {
 /// `reaction: Heavy` (код 7 — сумма физ. слотов более 40) заказывает строку `Fall`, а не
 /// `Hurt`. Прямой заказ [`Self::apply_bullet_arrival`] — та же дверь, которой тест
 /// `a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull` меряет визуал.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_heavy_reaction_orders_the_fall_clip_not_hurt() {
     let Some(mut scene) = real_level("h_sandbox") else {
@@ -2234,6 +2252,7 @@ fn a_heavy_reaction_orders_the_fall_clip_not_hurt() {
 /// число сходится с `accuracy::shot_accuracy` на ТЕХ ЖЕ данных оружия/патрона и дистанции
 /// из трейса. Красное ДО падало: конус-константа 1.0 давала 100% везде ближе 17 юнитов,
 /// формула с `max_scatter`/`falloff_level` — нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
     let Some(mut scene) = real_h_house() else {

@@ -5,7 +5,7 @@
 дизассемблера», а **наш Rust против того, что оригинал реально считает**. Байты берутся из
 `kdgame.exe` и исполняются (`tools/emu_oracle.py`); ни игры, ни wine, ни Parallels.
 
-Выход — TSV в `crates/kdgame/oracle/gold/`, который читает `crates/kdgame/tests/oracle_m6_math.rs`.
+Выход — TSV в `crates/kdgame/oracle/gold/`, который читает `crates/kdgame/tests/unit/oracle_m6_math.rs`.
 
     .venv-emu/bin/python tools/gen_gold_m6.py
 

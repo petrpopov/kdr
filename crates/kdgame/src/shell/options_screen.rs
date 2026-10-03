@@ -1574,6 +1574,7 @@ mod tests {
     // -- 1. The layout ---------------------------------------------------------------------------
 
     /// Ten buttons and exactly 25 controls, whose records are `0..25` with no gap and no repeat.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_tables_build_ten_buttons_and_all_twenty_five_controls() {
         let config = SystemConfig::default();
@@ -1612,6 +1613,7 @@ mod tests {
     /// `button_sound_pushed` — наведение и отпускание молчат (слоты selected/normal пусты, у
     /// оригинала это NULL-слоты), нажатие играет именованный блок. Это данные, а не умолчание
     /// кода: маппинг веток A/B/C — в `shell::scenes` (разведка R2a).
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn widget_sounds_of_the_dialog_follow_the_pushed_column() {
         let config = SystemConfig::default();
@@ -1647,6 +1649,7 @@ mod tests {
         );
     }
 
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_dialog_is_centred_and_its_ok_button_lands_where_the_table_plus_the_offset_says() {
         let config = SystemConfig::default();
@@ -1666,6 +1669,7 @@ mod tests {
     // -- 3. Visibility per mode, both sides -------------------------------------------------------
 
     /// `ok` and `back` are the SAME rectangle; the mode decides which one the click reaches.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shared_rectangle_belongs_to_ok_in_mode_zero_and_to_back_in_mode_one() {
         // This test presses `ok`, and `ok` writes a file -- see [`ScratchConfigDir`].
@@ -1728,6 +1732,7 @@ mod tests {
     /// in-game menu impossible to apply.
     ///
     /// [`the_ingame_bottom_pair_follows_the_panel`]: tests::the_ingame_bottom_pair_follows_the_panel
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn in_the_ingame_mode_the_four_level_buttons_are_live_and_ok_cancel_are_not() {
         let mut config = SystemConfig::default();
@@ -1809,6 +1814,7 @@ mod tests {
     /// checkbox changed mid-level could not be applied by any click that existed — which is exactly
     /// what a live run found. The click path is exercised end to end (tab, checkbox, `ok`) rather
     /// than asking [`button_visible`], because the defect was in what the CLICK reached.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_ingame_bottom_pair_follows_the_panel() {
         // `ok` writes a file -- see [`ScratchConfigDir`].
@@ -1861,6 +1867,7 @@ mod tests {
 
     /// Mode 1 opens on `TipOfTheDay`, and that panel is a real sheet carrying a real shipped hint —
     /// the DRAWING of it is `crate::level::scene`'s, but the content is decided here.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_ingame_mode_opens_on_a_tip_panel_carrying_the_first_shipped_hint() {
         let config = SystemConfig::default();
@@ -1890,6 +1897,7 @@ mod tests {
     }
 
     /// A click on `save`'s rectangle in mode 0 must reach nothing at all — it is hidden.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_hidden_button_is_not_clickable() {
         let mut config = SystemConfig::default();
@@ -1902,6 +1910,7 @@ mod tests {
 
     // -- 4. A checkbox ----------------------------------------------------------------------------
 
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn clicking_a_checkbox_flips_the_drawn_state_but_reaches_the_registry_only_on_ok() {
         let _scratch = ScratchConfigDir::new("checkbox");
@@ -1945,6 +1954,7 @@ mod tests {
     ///
     /// The remaining asymmetry between the five and the other twenty is the BACKUP, and it is
     /// observable through `cancel`: gamma's setter takes one, `voices`' does not.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_drag_only_stages_and_only_the_immediate_records_take_a_backup() {
         let _scratch = ScratchConfigDir::new("drag-stages");
@@ -2010,6 +2020,7 @@ mod tests {
 
     /// ⚠️ The formula under test is the port's invention (see [`OptionsScreenView::pixel_to_value`]);
     /// these numbers pin what it computes, not what the original was measured to compute.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_pixel_to_value_map_hits_both_ends_and_quantizes_in_between() {
         let mut config = SystemConfig::default();
@@ -2058,6 +2069,7 @@ mod tests {
     /// The value is chosen so the two rules DISAGREE: pixel 10 of the 130-px track quantizes to
     /// `0.075` on gamma's `0.025` grid, and `130 * 0.075 = 9.75` — nine columns truncated, ten
     /// rounded. A value that happened to land on a whole pixel would let a rounding version pass.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_slider_fill_truncates_the_column_count_it_never_rounds_it() {
         let mut config = SystemConfig::default();
@@ -2141,6 +2153,7 @@ mod tests {
     /// in-memory registry, so none of them can see an `ok` that never reaches the disk.
     ///
     /// [`ScratchConfigDir`] redirects that write at a directory this test owns.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn ok_writes_the_whole_registry_to_the_settings_file() {
         let scratch = ScratchConfigDir::new("options-ok");
@@ -2192,6 +2205,7 @@ mod tests {
 
     /// `cancel` must do BOTH halves: `sub_4800C0` puts the registry back, and the four tab
     /// resynchronizations put the widgets back.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn cancel_restores_the_registry_and_the_drawn_slider_position() {
         let mut config = SystemConfig::default();
@@ -2232,6 +2246,7 @@ mod tests {
 
     // -- 8. Tabs ----------------------------------------------------------------------------------
 
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn clicking_a_tab_switches_the_page_and_moves_the_pushed_artwork_with_it() {
         let mut config = SystemConfig::default();
@@ -2274,6 +2289,7 @@ mod tests {
     /// `Hover`, and `Hotspot::on_release` fires out of `Pressed` alone. One pixel of tremor was
     /// enough to make every button of this dialog dead in the live game; [`click`] above never
     /// moves, which is exactly why it never saw it.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_tab_switches_even_when_the_mouse_trembles_between_press_and_release() {
         let mut config = SystemConfig::default();
@@ -2310,6 +2326,7 @@ mod tests {
 
     /// The other side, and the reason the fix cannot simply ignore moves: a press dragged OFF the
     /// tab and released outside switches nothing.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_press_dragged_off_a_tab_and_released_outside_switches_nothing() {
         let mut config = SystemConfig::default();
@@ -2343,6 +2360,7 @@ mod tests {
 
     /// Alt-Tab with the button held: the `Released` edge goes to another window, so the dialog has
     /// to drop the press itself or the button stays drawn pressed for good.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn losing_the_focus_leaves_no_button_pressed_and_no_drag_running() {
         let mut config = SystemConfig::default();
@@ -2390,6 +2408,7 @@ mod tests {
 
     // -- 9. The renderer actually puts pixels down ------------------------------------------------
 
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn render_paints_the_frame_inside_the_dialog_and_nothing_outside_it() {
         let config = SystemConfig::default();
@@ -2478,6 +2497,7 @@ mod tests {
     /// So this measures the bar TWICE — in the Canvas and again after the nearest-resample onto the
     /// screen — and requires every screen run to be exactly `k ×` its Canvas run. That can only hold
     /// while `letterbox` snaps to a whole `k`; it fails on the ×1.2 viewport this replaces.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn on_screen_the_slider_bars_are_the_art_multiplied_by_a_whole_scale() {
         use skin_ui::window::letterbox;
@@ -2584,6 +2604,7 @@ mod tests {
     /// not is blind: `Hotspot::on_mouse` recomputes state from `(inside, down)`, and a move reported
     /// as "button up" silently drops the press — which is how 1876 green tests missed that no button
     /// in the live game worked at all.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_click_in_window_pixels_still_lands_on_ok_at_both_whole_scales() {
         use skin_ui::window::{letterbox, surface_to_logical};
@@ -2643,6 +2664,7 @@ mod tests {
 
     /// Modes 1 and 2 are expressible even though their panels are not drawn: the start panel and
     /// the button set are both what `sub_4807E0` says.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn every_mode_starts_on_the_panel_sub_4807e0_selects() {
         let config = SystemConfig::default();

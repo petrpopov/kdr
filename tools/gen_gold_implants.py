@@ -21,7 +21,7 @@
 * ни один из трёх геттеров не насыщает и не обрезает -- отдельная таблица `*_wrap.tsv`
   снимает поведение на переполнении `i32`, где оригинал молча заворачивает.
 
-Выход -- TSV в `crates/kdgame/oracle/gold/`, дифф -- `crates/kdgame/tests/oracle_m6_implants.rs`.
+Выход -- TSV в `crates/kdgame/oracle/gold/`, дифф -- `crates/kdgame/tests/unit/oracle_m6_implants.rs`.
 
     .venv-emu/bin/python tools/gen_gold_implants.py
 """

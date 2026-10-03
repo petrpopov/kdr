@@ -1511,11 +1511,10 @@ mod tests {
 
     /// Шипнутая таблица: приоритеты колонки `Priority` — те самые, с которыми `sub_444510`
     /// сравнивает заявки. Значения снимаются данными, а не зашиваются.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_priority_column_feeds_the_arbitration() {
-        let Some(root) = std::env::var_os("KDR_GAME_DIR") else {
-            return;
-        };
+        let root = crate::test_support::paths::game_dir();
         let bytes = match crate::shell::Assets::new(std::path::PathBuf::from(&root))
             .read_bytes("scripts/species/sounds.txt")
         {
@@ -1539,10 +1538,19 @@ mod tests {
         // (Колонка Priority есть у КАЖДОЙ строки, так что проверка идёт по ней: у части схем
         // клетка строки пуста и через неё строку не достать.)
         for (row, subkey, _flat, _bank, _sender) in UNWIRED_VOICE_LINES {
-            assert!(
-                schemes.cell("priority", row).is_some(),
-                "строки {row} нет в шипнутой таблице"
-            );
+            // «walk/run termoscanner» — сводная метка заглушки: в таблице это две строки,
+            // `walk` и `run` (termoscanner-запись живёт в коде `sub_447440`, а не в файле).
+            let table_rows: &[&str] = if row.starts_with("walk/run") {
+                &["walk", "run"]
+            } else {
+                &[row]
+            };
+            for table_row in table_rows {
+                assert!(
+                    schemes.cell("priority", table_row).is_some(),
+                    "строки {table_row} нет в шипнутой таблице"
+                );
+            }
             let _ = subkey;
         }
     }
@@ -1576,11 +1584,10 @@ mod tests {
 
     /// Строки существуют в шипнутой таблице, и у Джоба они не пустые — тот самый замер владельца
     /// («Джоб один раз говорит фразу, когда даёшь ему дробовик»).
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_table_has_the_four_got_weapon_rows() {
-        let Some(root) = std::env::var_os("KDR_GAME_DIR") else {
-            return;
-        };
+        let root = crate::test_support::paths::game_dir();
         let bytes = match crate::shell::Assets::new(std::path::PathBuf::from(&root))
             .read_bytes("scripts/species/sounds.txt")
         {
@@ -1626,11 +1633,10 @@ mod tests {
 
     /// The shipped table itself: 112 scheme columns, and `guard`'s death cue naming three files
     /// that exist on disk. Independent of every fixture above.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_sounds_table_parses() {
-        let Some(root) = std::env::var_os("KDR_GAME_DIR") else {
-            return;
-        };
+        let root = crate::test_support::paths::game_dir();
         let bytes = match crate::shell::Assets::new(std::path::PathBuf::from(&root))
             .read_bytes("scripts/species/sounds.txt")
         {
@@ -1832,6 +1838,7 @@ mod tests {
     /// shipped `.wav` files on disk, a shot sound emitted at the listener produces audible
     /// samples. This is the only test in the port that proves a game event reaches the mixer:
     /// everything else proves a string.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
         // В крейте теперь несколько тестов поднимают аудио-синглтон — весь

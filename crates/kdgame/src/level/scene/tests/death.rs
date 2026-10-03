@@ -65,6 +65,7 @@ fn a_dead_named_trader_stays_dead_and_his_neighbours_stand() {
 /// [`crate::logic::squad::land`] ставит `record = 0`) не трогает счётчики — уличные торговцы
 /// возвращаются в полном составе. Геройский список, наоборот, ловит сторону 4 ПОИМЁННО
 /// ([`crate::logic::kills::DeadHeroes`]) — так у оригинала.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_squad_member_is_not_counted() {
     let Some((mut china, _)) = kdr44_reach_china_town() else {
@@ -112,6 +113,7 @@ fn an_enemy_side_kill_of_lor_changes_no_relations() {
 }
 
 /// Смерть без убийцы — форма `die(X)` (`[ДИЗ 0x5d0172]`): тоже только `on_dead`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_ownerless_death_of_lor_changes_no_relations() {
     let Some(mut scene) = kdr112_reach_freezone() else {
@@ -359,6 +361,7 @@ fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() 
 /// `sub_518BC0` при согласии стратегии зовёт `sub_51F590` — слот обнуляется. Тела в общем
 /// списке становится на одно меньше, и остальные номера при этом НЕ сдвигаются: слот
 /// обнуляется, а не выкидывается со сдвигом (`[ДИЗ 0x51F5C2]`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
     let Some(mut scene) = real_h_house() else {
@@ -460,6 +463,7 @@ fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
 /// него умолчание), здесь красный: номер рисуемого тела, место и поворот проверяются против
 /// живых ответов до смерти, строка клипов — против [`GameScene::body_pools`], предмет в руке —
 /// против [`GameScene::active_prop_kind`] после смерти.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_death_gives_the_corpse_a_home_carrying_every_rebuild_push() {
     let Some(mut scene) = real_h_house() else {
@@ -582,6 +586,7 @@ fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
 /// `[ДИЗ 0x582399..0x5823B9]` при взведённом `0x200000` смерть зовёт `sub_546430`, то есть
 /// освобождает место в складе сцены; узла показа не остаётся, и класть в дом нечего. Вещи при
 /// этом всё равно падают — соседний тест это и держит.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_torn_apart_body_gets_no_home_at_all() {
     let Some(mut scene) = real_h_house() else {
@@ -616,6 +621,7 @@ fn a_torn_apart_body_gets_no_home_at_all() {
 /// `orphaned = true`, и [`Self::orphaned_corpses`] везла её фигуру в каждый пуш пересборки.
 ///
 /// После фикса у погибшей техники не остаётся НИ дома, НИ инстанса в плотном списке.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_drone_gets_no_home_and_no_figure() {
     let Some(mut scene) = real_h_house() else {
@@ -669,6 +675,7 @@ fn a_dead_drone_gets_no_home_and_no_figure() {
 /// вынимает из него элемент СО СДВИГОМ ([`GameScene::undraw_bodies`]). Без петли по дому труп
 /// после каждого исчезновения получал бы чужой трансформ — а `_bus_turn.act` делает
 /// `disappear` каждый ход.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_corpses_drawn_index_follows_the_shift_of_the_dense_list() {
     use crate::logic::pol::world::ScriptWorld;
@@ -731,6 +738,7 @@ fn a_corpses_drawn_index_follows_the_shift_of_the_dense_list() {
 /// passes, then `if (bit) sub_546430`) against `logic::death`'s own module doc, which claims a
 /// torn-apart body "leaves neither a corpse nor anything on the ground". The drops happen
 /// first, so they survive the branch.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes() {
     let Some(mut scene) = real_h_house() else {
@@ -932,6 +940,7 @@ fn a_far_corpse_is_walked_up_to_before_its_shelf_opens() {
 /// не получает вовсе (`sub_546430` освобождает слот показа, останков НЕТ), и мерить
 /// «позицию трупа в доме» на дроне нечем. Первым телом с маршрутом на `h_house` шёл
 /// `patrol_drone` — теперь отбор берёт тело, оставляющее труп-останок.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
     let Some(mut scene) = real_level("h_house") else {

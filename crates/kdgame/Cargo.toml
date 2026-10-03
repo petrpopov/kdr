@@ -6,6 +6,10 @@ license.workspace = true
 repository.workspace = true
 description = "KDR — cross-platform reimplementation of kdgame.exe (the engine host); Milestone 1: boot → main menu"
 
+[lib]
+# Доктестов в крейте нет (0 штук), а rustdoc на каждый прогон -- лишние секунды.
+doctest = false
+
 [dependencies]
 skin_ui = { path = "../skin_ui" }
 video = { path = "../video" }
@@ -30,3 +34,30 @@ pollster.workspace = true
 # (real-data golden tests read from the game dir)
 # level_capture renders shipped levels offscreen and can dump PNGs for visual inspection.
 png.workspace = true
+
+[features]
+# Слои тестов, которым нужны данные игры или GPU (подробности: tests/README.md).
+# По умолчанию выключены: `cargo test -p kdgame` гоняет только то, что не трогает диск игры.
+# scene  -- тесты на настоящем уровне (h_house и т.п.), без перебора всех карт;
+# corpus -- перебор всей поставки (все карты/гриды/шейдеры);
+# gpu    -- нужен адаптер wgpu.
+scene = []
+corpus = []
+gpu = []
+
+# Слои интеграционных тестов (tests/<слой>/main.rs): один бинарь на слой вместо 75.
+# `unit` собирается всегда; остальные -- только с соответствующим feature.
+[[test]]
+name = "scene"
+path = "tests/scene/main.rs"
+required-features = ["scene"]
+
+[[test]]
+name = "corpus"
+path = "tests/corpus/main.rs"
+required-features = ["corpus"]
+
+[[test]]
+name = "gpu"
+path = "tests/gpu/main.rs"
+required-features = ["gpu"]

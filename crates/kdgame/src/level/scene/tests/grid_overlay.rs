@@ -6,6 +6,7 @@ use super::*;
 /// brief requirement 5, "оверлей от выделенного"), not the squad anchor's -- checked against
 /// `path`'s own first element, since [`PassField::path_to`]'s "movement order" (that method's
 /// own doc) starts AT the anchor.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn selecting_a_body_moves_the_overlay_anchor_to_its_own_hex() {
     let Some(mut scene) = real_h_house() else {
@@ -58,6 +59,7 @@ fn selecting_a_body_moves_the_overlay_anchor_to_its_own_hex() {
 /// Оба прохода делаются по ОДНОМУ якорю (кэш [`Self::anchored_overlay`] не
 /// инвалидируется пином боевого режима — гейт стоит на выдаче содержимого, не на
 /// заливке), поэтому пара отличается ровно одним слагаемым: боевым флагом.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_front_layer_is_withheld_out_of_combat_and_drawn_in_combat() {
     let Some(mut scene) = real_h_house() else {
@@ -202,6 +204,7 @@ fn sweep_h_house_hex_points() {
 /// Вторая половина снова показывает, что тест не пустой: с включённой опцией порта тот же
 /// `Esc` действительно оставляет маршрут на экране (якорь падает на отряд, а не исчезает) —
 /// ровно то, что видел владелец.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dropping_the_selection_leaves_no_grey_route_behind() {
     let Some(mut scene) = h_house_with_a_mouse() else {
@@ -251,6 +254,7 @@ fn dropping_the_selection_leaves_no_grey_route_behind() {
 /// ⚠️ This is a test OF THE PORT'S OWN HOVER PREVIEW, which is now the
 /// `-path-preview` option and is off by default ([`GameScene::path_preview`]) -- hence the
 /// explicit switch. Nothing about it describes the original.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debug_set_cursor_hex_routes_the_path_and_none_restores_the_farthest_fallback() {
     let Some(mut scene) = real_h_house() else {
@@ -289,6 +293,7 @@ fn debug_set_cursor_hex_routes_the_path_and_none_restores_the_farthest_fallback(
 /// [`crate::logic::movepoints::hex_budget`], not the fixed
 /// [`GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES`] placeholder every earlier milestone used
 /// unconditionally.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placeholder() {
     let Some(mut scene) = real_h_house() else {
@@ -353,6 +358,7 @@ fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placehold
 /// a: [`GameScene::cursor_route_cost`] must agree with
 /// [`crate::logic::movepoints::route_cost`] computed by hand from the same anchor movement
 /// snapshot and the same cached [`PassField`]'s own hop count.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cursor_route_cost_matches_the_movepoints_formula_for_a_reachable_hex() {
     let Some(mut scene) = real_h_house() else {
@@ -399,6 +405,7 @@ fn cursor_route_cost_matches_the_movepoints_formula_for_a_reachable_hex() {
 }
 
 /// a: with no cursor target at all, there is no route to price.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cursor_route_cost_is_none_with_no_cursor_target() {
     let Some(mut scene) = real_h_house() else {
@@ -412,6 +419,7 @@ fn cursor_route_cost_is_none_with_no_cursor_target() {
 /// (живой прогон 09.09 вечер-4: «должен быть круг активных точек, куда он может
 /// высадиться»): фронт подсветки выделенного СИДЯЩЕГО — круг клеток высадки вокруг носителя
 /// (`carrier::drop_cells`), а не волна ходьбы от устаревшей точки посадки.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_body_wave_front_is_the_carriers_landing_ring() {
     let Some(mut scene) = china_town_for_vehicles() else {

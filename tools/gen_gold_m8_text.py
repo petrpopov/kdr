@@ -16,7 +16,7 @@
 
     .venv-emu/bin/python tools/gen_gold_m8_text.py
 
-Читает таблицы `crates/kdgame/tests/oracle_m8_text.rs`.
+Читает таблицы `crates/kdgame/tests/unit/oracle_m8_text.rs`.
 
 ## Шрифт в этих прогонах — СИНТЕТИЧЕСКИЙ, и это осознанно
 

@@ -14,6 +14,7 @@ use super::*;
 /// оригинала ветка «нашёл» не выходит из функции, а падает на общий хвост.
 /// ⛔ КРАСНЕЕТ и на прежней проводке этой ветки в [`CursorManager::Use`]: менеджера `Use` над
 /// техникой отбор порта не выдаёт вовсе, и приказ идти сюда бы не дошёл.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passenger() {
     let Some(mut scene) = real_h_house() else {
@@ -81,6 +82,7 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
 ///
 /// Мутанта не переживёт: индекс пуша сверяется точно, и обе стороны границы — он обязан
 /// отличаться от индекса тела и обязан попадать в список рисуемых тел.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
     let Some(mut scene) = real_h_house() else {
@@ -251,6 +253,7 @@ fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
 ///
 /// ⚠️ Место тела посадка НЕ трогает (проверено здесь же), поэтому «луч перестал его находить»
 /// не может объясняться тем, что тело уехало.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_body_drops_out_of_the_cursor_ray_although_it_has_not_moved() {
     let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
@@ -354,6 +357,7 @@ fn a_rebuild_re_establishes_the_prop_the_hand_is_really_holding() {
 ///
 /// Both walks go through the SAME mover, on the same route, from the same body: the flag word
 /// is the only difference, which is exactly the claim.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn only_the_players_own_order_carries_the_path_show_decorator() {
     let Some(mut scene) = real_h_house() else {
@@ -395,6 +399,7 @@ fn only_the_players_own_order_carries_the_path_show_decorator() {
 /// ходьбы тела A НЕ убивает чужую ходьбу — слоты ПЕР-ТЕЛЬНЫЕ, как муверы оригинала
 /// на сущностях ([ДИЗ sub_449ED0]: мувер хранится в `RealEntity+44` КАЖДОГО тела).
 /// До п.2-бис один слот сцены означал: заказ B молча затирал ходьбу A.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_player_order_during_another_bodys_script_walk_kills_nothing() {
     let Some(mut scene) = real_h_house() else {
@@ -476,6 +481,7 @@ fn a_player_order_during_another_bodys_script_walk_kills_nothing() {
 /// перевесила лимит — отказ первого шага молчал. [ДИЗ sub_572470]: калькулятор цены
 /// маршрута оригинала в этом случае печатает `gf_weight_overload` («Слишком большой
 /// вес.», цвет 0xFF00) в бегущую строку. Порт обязан говорить то же.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_overloaded_refusal_posts_the_weight_overload_line() {
     let Some(mut scene) = real_h_house() else {
@@ -533,6 +539,7 @@ fn an_overloaded_refusal_posts_the_weight_overload_line() {
 /// п.2-бис, лэтч `RealEntity+596` ([ДИЗ sub_449ED0/sub_448EA0]): обычный заказ ТОМУ ЖЕ
 /// телу во время его СКРИПТОВОЙ (принуждённой) ходьбы — ОТКАЗ: слот 8 при поднятом лэтче
 /// не создаёт мувер вовсе, катсцену кликом не перебить. Скриптовая ходьба выживает.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_default_order_cannot_displace_a_forced_walk_of_the_same_body() {
     let Some(mut scene) = real_h_house() else {
@@ -707,6 +714,7 @@ fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
 /// доезжало НИЧЕГО. Из трёх писателей `facing_degrees` GPU трогал ровно один, и то случайно:
 /// он сидел на пути ходьбы. `RotateActivity` и `ShootOrder::Turn` писали поле и на этом
 /// заканчивали. Тест поэтому проверяет не поле, а то, ЧТО УЕХАЛО В КАДР.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_that_turns_on_the_spot_pushes_its_new_facing_to_the_renderer() {
     let Some(mut scene) = real_h_house() else {
@@ -772,6 +780,7 @@ fn a_body_that_turns_on_the_spot_pushes_its_new_facing_to_the_renderer() {
 /// пустоту — каждая пересборка перетряхивала варианты заново. Ходьба заказывается
 /// настоящим кликом ([`Self::start_a_long_watched_walk`]), ввод — событием кадра
 /// ([`Self::take_character_pushes`]).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_ordered_action_reaches_the_rebuild_with_its_chosen_clip() {
     let Some(mut scene) = real_h_house() else {
@@ -843,6 +852,7 @@ fn an_ordered_action_reaches_the_rebuild_with_its_chosen_clip() {
 ///
 /// ⛔ Дважды труп при этом не приезжает: живых тел с его номером в списке нет вовсе, так что
 /// «два пуша на один номер рисуемого тела» невозможно по устройству, а не по фильтру.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_death_orphans_the_corpse_and_the_home_feeds_the_rebuild() {
     let Some(mut scene) = real_h_house() else {
@@ -908,6 +918,7 @@ fn a_death_orphans_the_corpse_and_the_home_feeds_the_rebuild() {
 /// то, что убитый держал), а выбранный вариант лежит на сущности `+0x160`
 /// (`[ДИЗ 0x44A107..0x44A10E]`) — потому у оригинала пересборки позу смерти не трогают. У
 /// порта вариант выбирается здесь, при смерти, и едет в доме ([`CorpseDisplay::death_clip`]).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_death_pins_the_death_clip_in_the_home_from_the_bodys_own_row() {
     let Some(mut scene) = real_h_house() else {
@@ -977,6 +988,7 @@ fn a_death_pins_the_death_clip_in_the_home_from_the_bodys_own_row() {
 /// §3: тело, ИДУЩЕЕ по горящим клеткам, получает урон flame КАЖДЫЙ ПЯТЫЙ шаг
 /// (счётчик `strategy[+88]` ≙ [`PopulationPlacement::fire_steps`]); СТОЯЩЕЕ в огне —
 /// ноль (`sub_5BF2B0` не имеет ветки стояния).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn walking_ten_burning_cells_hurts_twice_and_standing_in_fire_hurts_never() {
     let base = game_dir();
@@ -1058,6 +1070,7 @@ fn walking_ten_burning_cells_hurts_twice_and_standing_in_fire_hurts_never() {
 /// (`sub_548450(0)` цепочкой `sub_51FAD0` → `HumanMarker` → `sub_581620`, [ДИЗ 0x581630]),
 /// высадка возвращает её на то же место плотного списка (`sub_582180`-финал, [ДИЗ
 /// 0x582391]). До этого фигура оставалась стоять рядом с машиной, «сливаясь» с ней.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
     let Some(mut scene) = real_h_house() else {
@@ -1117,6 +1130,7 @@ fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
 /// (глазной прогон 09.09, пункт 2.2: «по факту он с трамваем никуда не ехал»):
 /// финал ходьбы носителя перевозит и пассажиров ([`GameScene::carry_riders_to`]) — высадка и
 /// диагностики после езды меряются от машины, а не от точки посадки.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn riders_arrive_with_their_carrier() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -1172,6 +1186,7 @@ fn riders_arrive_with_their_carrier() {
 /// (`sub_55A080`/`sub_55AC80`) блокирует занятые клетки ВСЕГДА, правило «давить врагов» —
 /// корпусное, пешеходу не положено. Живая карта `china_town`, враг — субкоманда «police»
 /// (тест-ловушка пустой subteam не враждебен никому).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_pedestrian_player_cannot_path_through_a_hostile_body() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -1255,6 +1270,7 @@ fn a_pedestrian_player_cannot_path_through_a_hostile_body() {
 
 /// «давить врагов»: проезд корпуса по клетке враждебного тела УБИВАЕТ его
 /// ([`GameScene::crush_enemies_under`]) — гарантированно, вне зависимости от ОЗ.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_player_side_vehicle_crushes_hostiles_it_drives_over() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -1323,6 +1339,7 @@ fn a_player_side_vehicle_crushes_hostiles_it_drives_over() {
 /// только контроллер»): НЕ-давимое тело под стопой корпуса ОСТАНАВЛИВАЕТ машину
 /// (`PassDrv`: «нейтралы — не давятся, остановится»), а не пропускается под колёса сбоку
 /// от полосы. Мирный под габаритом — машина встала, он жив.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_non_hostile_under_the_hull_halts_the_vehicle_alive() {
     let Some(mut scene) = china_town_for_vehicles() else {

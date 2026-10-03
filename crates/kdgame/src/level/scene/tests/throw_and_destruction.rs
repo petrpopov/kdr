@@ -10,6 +10,7 @@ use super::*;
 ///
 /// ⛔ Краснеет на реализации без опроса (записи видны только в логе) и на «пишем каждый
 /// кадр» (второй прогон кадров без новых `addrec` надует ленту дубликатами).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
     let Some(mut scene) = real_h_house() else {
@@ -73,6 +74,7 @@ fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
 ///   and the original would have fired.
 /// * the flag is down and the grenade is in the hands → still thrown. Kills a fix that reads
 ///   only the backpack cursor.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
     let Some(mut scene) = real_h_house() else {
@@ -212,6 +214,7 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
 /// game ever called any of them. It goes through `GameScene::throw_between` -- the same method
 /// the `V` key and the AI's own `fire_between` reach -- on a shipped level, with a shipped
 /// `grenades.txt` row.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
     let Some(mut scene) = real_h_house() else {
@@ -303,6 +306,7 @@ fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
 /// Asserted on the grid the pathfinder reads, on a shipped level, on a shipped door: before
 /// the blast the door's hexes are walled, after it they are not, and the effect is idempotent
 /// (`byte(base+400)`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_next_to_a_shipped_door_blows_it_open() {
     let Some(mut scene) = real_h_house() else {
@@ -408,6 +412,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
 /// ЗАКРЕПЛЕНИЕ отказа (порт уже равен оригиналу): клик в режиме взлома по контейнеру —
 /// «Нельзя взломать», как `[ДИЗ 0x562040]` для любой НЕ-сущности. Бит H кликом снимается
 /// (`sub_568FB0`), хранилище не открывается.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hack_mode_click_on_the_atm_is_refused_like_the_original() {
     let Some(mut scene) = real_level("china_town") else {
@@ -450,6 +455,7 @@ fn a_hack_mode_click_on_the_atm_is_refused_like_the_original() {
 /// был (имя актора сравнивается с самим собой, `[ДИЗ 0x5B6070]`); равенство радиуса и
 /// расстояния бросок разрешает (строгий знак, `[ДИЗ 0x5B5F1C]`); ×1.2 в двойной точности
 /// (`[ДАН 0x697C08]`); пустая подкоманда актора -- сразу «можно»; нечеловек -- радиус 0.0.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ai_throw_safety_reproduces_the_original_defect() {
     let Some(mut scene) = real_h_house() else {
@@ -525,6 +531,7 @@ fn the_ai_throw_safety_reproduces_the_original_defect() {
 /// (единственная связка, у которой реализованы ДВА слоя — `SmokeEffect` и `FireEffect`), а
 /// `additional_dmg_type = flame` — это и есть условие, по которому `ParadiseExpMan` поджигает
 /// землю.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
     let base = game_dir();
@@ -617,6 +624,7 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
 /// Глазная доводка 10.09 («знак вопроса над трупом»): деньги — ТАБЛИЧНАЯ запись
 /// (`equipment.txt: money`, item_model=equipment/money), их дроп обязан резолвиться
 /// настоящим скином, а не фолбэком `What_is.skin` («?» над каждым трупом мирного).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn money_drops_resolve_to_their_real_skin_not_the_question_mark() {
     let base = game_dir();
@@ -657,6 +665,7 @@ fn money_drops_resolve_to_their_real_skin_not_the_question_mark() {
 /// бросок fiery_grenade на настоящей карте обязан зажечь диск. Причина прошлого провала:
 /// диск считался по СИЛЁНОМУ гриду, а клетка посадки бывает заперта в нём целиком (мебель/
 /// закрытые двери -- все рёбра 100) -- огонь взрывался «на столе» и не расползался.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_fiery_grenade_sets_real_ground_fire_on_h_house() {
     let Some(mut scene) = real_h_house() else {
@@ -702,6 +711,7 @@ fn a_fiery_grenade_sets_real_ground_fire_on_h_house() {
 /// самого ящика: меш скрыт из слепка уровня, гексы из реестра дверей освобождены,
 /// пять обломков-скинов лежат на земле, звук `model_destruct` резолвится данными,
 /// трасса несёт `object_smash`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     let Some(mut scene) = real_h_house() else {
@@ -1012,6 +1022,7 @@ fn glass_triangles_are_cut_until_max_square_and_area_is_conserved() {
 /// `blast`-объект (crushtype blast; на h_house их 22) при разрушении НЕ
 /// даёт ни осколков, ни обломков, ни звука таблицы — ТОЛЬКО эффект
 /// `hit_medium_g_explosion` в центре AABB (sub_4A03B0: `obj+96 == 1` → sub_49CE60).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_blast_object_plays_only_the_extra_explosion_effect() {
     let Some(mut scene) = real_h_house() else {
@@ -1052,6 +1063,7 @@ fn a_blast_object_plays_only_the_extra_explosion_effect() {
     // взрыва: у blast ветка звука отсутствует (switch default sub_4A03B0).
 }
 
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
     let base = game_dir();
@@ -1130,6 +1142,7 @@ fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
 /// Декаль смерти `hit_blood_spot` (контракт `sub_546CC0`): обе человеческие стратегии
 /// гибели кладут «большое пятно крови» в позиции тела, пока шипнутый флаг `blood`
 /// (`unit_inv.txt`, строка `blood 1`) включён; с нулевым — пятна нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
     const BLOOD_SPOTS: [&str; 3] = ["blood_spot", "blood_spot2", "blood_spot3"];
@@ -1173,6 +1186,7 @@ fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
 /// носителя обязано выступать за корпус — `SetEffect` (слот 24 `sub_449A90`) меряет радиус по
 /// САМОЙ сущности, `max(0.5, 0.4·габарит)`. Табличный `Radius=0.5` у `large`-корпуса прятал
 /// кольцо внутри машины.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_carriers_selection_ring_clears_its_hull() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -1210,6 +1224,7 @@ fn the_carriers_selection_ring_clears_its_hull() {
 /// У оригинала кольцо — реакция графа на выделение (`sub_548020`/`sub_548410` →
 /// `sub_547D10(this,3,…)`, разведка `…crew-of-vanishing-carrier.md` §3), у скрытой фигуры
 /// эффекты сняты (`sub_4444A0`), а `Selector` (`sub_572F80`-хвост) активирует и носитель.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_selection_ring_of_a_seated_body_is_drawn_around_the_carrier() {
     let Some(mut scene) = china_town_for_vehicles() else {

@@ -29,7 +29,7 @@
     .venv-emu/bin/python tools/gen_gold_spawn_cell.py
 
 Выход — `crates/kdgame/oracle/gold/spawn_cell_draw.tsv`, читает
-`crates/kdgame/tests/oracle_spawn_cell.rs`.
+`crates/kdgame/tests/unit/oracle_spawn_cell.rs`.
 
 Что таблица доказывает, а что нет.
 

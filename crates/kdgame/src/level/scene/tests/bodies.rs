@@ -17,6 +17,7 @@ use super::*;
 /// Проверено МУТАЦИЕЙ (`R8`): убрать сдачу реестра держателю
 /// (`stow_entities_for_arrival`) — прибытие получает пустой реестр, тела собираются заново,
 /// обе половины краснеют (здоровье возвращается к полному, добытая вещь исчезает).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
     let Some(mut from) = real_h_house() else {
@@ -104,6 +105,7 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
 /// F5, requirement 1 + 2 + 3: `B` flips `storage+72` on the SELECTED body and opens NO
 /// screen -- the direct refutation of what this port did until F5, where `B` shared the
 /// inventory key's arm.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_b_flips_the_active_item_source_and_opens_no_screen() {
     use crate::logic::screens::GameScreenState;
@@ -170,6 +172,7 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
 /// Three classes are pinned separately, because "everything but ammunition" would pass a test
 /// that only looked at cartridges: the CARTRIDGES (`2`), the KEY (`128`, which the original
 /// finds through `sub_566F50` instead) and the worn HELMET (`16`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
     let Some(mut scene) = real_h_house() else {
@@ -249,6 +252,7 @@ fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
 /// Review fix #4: [`GameScene::debug_select_by_hex`] must go through the SAME
 /// [`crate::logic::squad::can_select`] gate a real tactical click does -- not just the pure
 /// predicate `tests/logic_squad.rs` already covers, but the actual scene-level call path.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
     let Some(mut scene) = real_h_house() else {
@@ -409,6 +413,7 @@ fn a_vehicles_own_hit_effect_survives_into_the_running_scene() {
 /// ДРУГОЙ подсистемы (исполнение `say`-очереди без ввода), он записан в
 /// `KNOWN_DIVERGENCES.md` и чинится не этой задачей. Сам механизм `disappear` тел
 /// проверен рядом (`a_disappearing_carrier_puts_its_passengers_back_on_the_map`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
     let base = game_dir();

@@ -4,6 +4,7 @@ use super::*;
 
 /// W1 ≙ `sub_514190` `[0x5141EA]`: подъём уровня опытом играет cue 25 (`levelup` →
 /// `interface/levelup`); опыт БЕЗ смены уровня — молчание (give ответил `None`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_levelup_sounds_levelup_and_a_flat_give_stays_silent() {
     let Some(mut scene) = real_h_house() else {
@@ -129,6 +130,7 @@ fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
 /// (стойка обязана остаться `SimpleStand`, а не «тоже что-нибудь»), и цена гекса — та самая,
 /// что `sub_583730` считает для бега. Без пересчёта цены поле бы восстановилось, а подсветка
 /// дальности хода и списание очков на первом же ходу новой карты врали бы по шагу.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_running_squad_member_is_still_running_after_the_level_transition() {
     let Some(mut scene) = real_h_house() else {
@@ -198,6 +200,7 @@ fn a_running_squad_member_is_still_running_after_the_level_transition() {
 ///
 /// Проверяется и РЕНДЕР: приехавший присевшим боец обязан быть собран блоком клипов `Sit`, а
 /// не `SimpleStand`, иначе логика знает про присед, а на экране он стоит.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
     let Some(mut scene) = real_h_house() else {
@@ -266,6 +269,7 @@ fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
 
 /// F5, requirement 5 ≙ `sub_516A10`: the flag picks the SOURCE of the active item, and both
 /// sides are pinned to an exact slot number.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_active_item_comes_from_the_hands_or_from_the_quick_access_cursor() {
     let Some(mut scene) = real_h_house() else {
@@ -315,6 +319,7 @@ fn the_active_item_comes_from_the_hands_or_from_the_quick_access_cursor() {
 ///
 /// Both sides of the same border, on the same body: the hands hold a weapon, the cursor is put
 /// on a medikit, and each mask picks out exactly one of the two.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_active_item_is_filtered_by_the_class_mask() {
     use crate::logic::carried::class;
@@ -369,6 +374,7 @@ fn the_active_item_is_filtered_by_the_class_mask() {
 /// 2. the exclusion is of the ITEM IN THE HANDS, not of its TYPE — with the same gun in the
 ///    hands and in the pack, the one in the pack is still a stop. (The original compares the
 ///    instance id `item+4`; a port that compared `sys_name`s would fail here.)
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
     let Some(mut scene) = real_h_house() else {
@@ -425,6 +431,7 @@ fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
 /// ≙ `sub_57F180` taking a full cursor step inside the strategy CONSTRUCTOR
 /// ([`GameScene::seat_fast_access_cursor`], [ВЫВ]): the moment `B` goes up the active item must
 /// already be the first ring entry, with no `[`/`]` press in between.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
     let Some(mut scene) = real_h_house() else {
@@ -474,6 +481,7 @@ fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
 /// ⛔ The branch the seating step must NOT have eaten: `0x516A4F test eax,eax / je 0x516A81` —
 /// with no valid candidate anywhere the active item stays whatever is IN THE HANDS, flag up or
 /// not. That one is disassembled, unlike the constructor step, so it wins where they disagree.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
     let Some(mut scene) = real_h_house() else {
@@ -526,6 +534,7 @@ fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
 /// HUD button `13` (`backpack`, [`crate::level::hud::BUTTONS`]) driven the way a hand drives
 /// it — `CursorPosition` → press → `CursorPosition` one pixel over → release — and the flag has
 /// to be up exactly ONCE afterwards, with the cursor seated.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
     let Some(mut scene) = real_h_house() else {
@@ -791,6 +800,7 @@ fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
 /// Пинится именно источник предмета, а не арифметика броска: у порта она есть только для
 /// гранаты (`grenades.txt`), и камера со щитом упираются в неё уже ПОСЛЕ того, как маска их
 /// пропустила.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_throwing_mask_takes_a_camera_and_a_shield_too() {
     let Some(mut scene) = real_h_house() else {
@@ -849,6 +859,7 @@ fn the_throwing_mask_takes_a_camera_and_a_shield_too() {
 /// ⛔ **КРАСНЕЕТ на сшивке по порядку.** Здесь после трёх настоящих глаголов
 /// (`sub_5C62E0` / `sub_5C71A0` / `sub_5C62E0`) отряд стоит как `[bartolomiu #4, player #3]`,
 /// а обход выдаёт тела в порядке `#3, #4`: `zip` вручил бы позу игрока Бартоломью.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_carried_squad_takes_each_members_pose_from_its_own_body() {
     use crate::logic::pol::world::ScriptWorld;
@@ -911,6 +922,7 @@ fn the_carried_squad_takes_each_members_pose_from_its_own_body() {
 ///    они);
 /// 2. **ходьба кончилась, выделения нет — слой пуст.** Гасит его завершение активности
 ///    ([ДИЗ] dtor `0x5C0271` / слот 1 `0x5C0379`), и «идти уже некем» больше не рисует ничего.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
     let Some(mut scene) = h_house_with_a_mouse() else {
@@ -960,6 +972,7 @@ fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
 /// real per-frame call (`GpuScene::tick`), and what it reads back is the flight the camera is
 /// actually on ([`Camera::flight_destination`]), from which the aimed-at world point is
 /// recovered exactly (`destination = point − dir * 11`, `sub_494300`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
     let Some(mut scene) = real_h_house() else {
@@ -1057,6 +1070,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
 
 /// KI-3, шов ИИ: `AiWorld::fire` с гранатой в руках задаёт вопрос `sub_5B5E50` и отказывается
 /// от броска, который накрыл бы своих или мирных, -- и бросает, когда вопрос пройден.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
     let Some(mut scene) = real_h_house() else {
@@ -1140,6 +1154,7 @@ fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
 /// плюс цена подъёма» не исполнялся в игре ни разу. Тест ведёт живую сцену через настоящую
 /// смерть, ставит второе тело на тот же гекс и подбирает — то есть проверяет ИМЕННО шов, а не
 /// формулу (её держит `tests/oracle_m8_slots.rs`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn what_a_corpse_drops_can_be_picked_back_up_and_it_costs_move_points() {
     let Some(mut scene) = real_h_house() else {
@@ -1229,6 +1244,7 @@ fn what_a_corpse_drops_can_be_picked_back_up_and_it_costs_move_points() {
 ///
 /// Гейт очков хода бьёт **только в бою** (`sub_5C3800`), поэтому боевой режим взводится явно:
 /// иначе тест доказывал бы обратное тому, что написано в `can_take`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
     let Some(mut scene) = real_h_house() else {
@@ -1286,6 +1302,7 @@ fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
 /// `mp_to_shot`, which is a different source from the scene's spend path -- and they are
 /// asserted as exact numbers, so a wiring that kept passing `FireMode::Aimed` to the resolver
 /// fails on the second shot rather than on the field.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
     let Some(mut scene) = real_h_house() else {
@@ -1381,6 +1398,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
 /// `sub_516A10(info, 32)` для этого порта — слот рук (быстрый доступ не моделируется):
 /// аптечка в рюкзаке при постороннем предмете в руках даёт [`TreatmentVerdict::NoMedikit`],
 /// та же аптечка в руках — [`TreatmentVerdict::Dose`].
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn treatment_refuses_a_backpack_kit_while_hands_hold_something_else() {
     let Some(mut scene) = real_level(CIVIL_LEVEL) else {

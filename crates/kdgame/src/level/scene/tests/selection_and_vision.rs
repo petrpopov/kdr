@@ -12,6 +12,7 @@ use super::*;
 ///
 /// Обе стороны границы: с `Shift`ом и без него результат ОДИН И ТОТ ЖЕ, и это `Redraw` плюс
 /// выделение, а не `Switch`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_number_row_only_selects_squad_members_with_or_without_shift() {
     let Some(mut scene) = real_h_house() else {
@@ -54,6 +55,7 @@ fn the_number_row_only_selects_squad_members_with_or_without_shift() {
 /// приказ идти (`Move`), юза нет. До правки пик платформы давал
 /// `Named { walkable: false }` → менеджер `Use` → подход юза → лифт переключался сам
 /// от приказа «зайти в лифт».
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_plain_click_on_the_platform_orders_a_move_and_does_not_use_the_lift() {
     kdr44_reset();
@@ -217,6 +219,7 @@ fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
 ///
 /// Вход настоящий: кнопка «глаза» ([`GameScene::debug_toggle_person_camera`] ≙
 /// `sub_56DEE0` case 4) на выделенном бойце, потом движение мыши событием.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_body_the_camera_looks_out_of_drops_out_of_the_cursor_ray() {
     let Some(mut scene) = real_h_house() else {
@@ -250,6 +253,7 @@ fn the_body_the_camera_looks_out_of_drops_out_of_the_cursor_ray() {
 
 /// Ядро тумана: враждебное тело, которое отряд ни разу не видел, НЕ попадает в кадр —
 /// [`GameScene::fog_hidden_characters`] отдаёт его РИСУЕМЫЙ индекс; своё тело не скрыто никогда.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unseen_hostile_is_not_in_the_frame_but_a_squad_body_always_is() {
     let Some(mut scene) = real_h_house() else {
@@ -320,6 +324,7 @@ fn an_unseen_hostile_is_not_in_the_frame_but_a_squad_body_always_is() {
 /// Память тумана: «увиденный однажды рисуется и дальше». Увидели (кадр зрения) — скрытие
 /// снято; уведали за стену — НЕ вернулось. Та же память `ever_seen_hostiles`, что держит
 /// значки KDR-94 («потеря видимости значок НЕ снимает»).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
     let Some(mut scene) = real_h_house() else {
@@ -397,6 +402,7 @@ fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
 ///
 /// Тест идёт событийным путём: Shift через `on_event`, менеджер — кадровая цепочка
 /// ([`Self::debug_cursor_over_pick`]), клик — `on_event` левой кнопки.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shift_click_turns_the_selected_body_toward_the_point() {
     let Some(mut scene) = real_h_house() else {
@@ -484,6 +490,7 @@ fn a_shift_click_turns_the_selected_body_toward_the_point() {
 /// у трупа и вещей наблюдаемые: труп ОСТАЛСЯ БЫ нарисован (`sub_582180` переводит узел показа
 /// в состояние 3, а не снимает его — `docs/audit/2026-08-23-registry-04-death.md` §2.2), а
 /// вещи легли бы на землю, в общий склад ([`GameScene::debug_world_drops`], `sub_53DD60`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_disappeared_body_is_really_gone_and_was_never_dead() {
     use crate::logic::pol::world::ScriptWorld;
@@ -591,6 +598,7 @@ fn a_disappeared_body_is_really_gone_and_was_never_dead() {
 /// Review fix #4: [`GameScene::occupancy_by_hex`] must mark every non-trader placement's
 /// OWN hex with its OWN entity number -- the exact `occupant` data
 /// [`PassField::compute`]/[`PassField::border`] consume (task brief requirement 6).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn occupancy_by_hex_marks_each_non_trader_placement_at_its_own_hex() {
     let Some(scene) = real_h_house() else {
@@ -666,6 +674,7 @@ fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
 /// squad's cycle wraps straight back to itself (h_house's own squad is exactly one body,
 /// `tests/logic_squad.rs`'s own corpus fact) -- [`multi_member_squads_key_n_cycle_wraps_after_the_last_one`]
 /// below repeats this on a level with more than one member.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself() {
     let Some(mut scene) = real_h_house() else {
@@ -703,6 +712,7 @@ fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itsel
 /// обязан быть `false`. Прежний глобальный ответ (`activity_in_flight()`) морозил
 /// узел other из-за активности walker — «одна идущая активность замораживает решения
 /// всей стороны», чего у движка нет (`sub_5B8750` читает узел, а не мир).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_walking_body_freezes_only_its_own_node() {
     let Some(mut scene) = real_h_house() else {
@@ -741,6 +751,7 @@ fn a_walking_body_freezes_only_its_own_node() {
 /// широкий луч `sub_51FFD0` по телам: никого не задел или задетый ВРАЖДЕБЕН стрелку
 /// (`sub_5767A0`) — можно; задетый не враждебен — нельзя. Тела стоят высоко над землёй
 /// (`z + 50`), чтобы мерить только правило, а не геометрию уровня.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_player_shot_passes_through_bodies_on_the_line() {
     let Some(mut scene) = real_h_house() else {
@@ -792,6 +803,7 @@ fn a_player_shot_passes_through_bodies_on_the_line() {
 /// `selection_1` (12 точек по 0.007) и `selection` (6 точек по 0.012), оба радиусом 0.5.
 /// Тест ходит по НАСТОЯЩЕЙ таблице настоящего уровня, поэтому он же ловит и переименование
 /// материала, и потерю строки из шипнутых данных.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
     let Some(mut scene) = real_h_house() else {
@@ -877,6 +889,7 @@ fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
 ///
 /// Полный гейт `--lib` прошёл эту правку зелёным до последнего теста — источник дельты не был
 /// покрыт ничем, ровно как кнопка настроек часом раньше. Поэтому тест ходит СОБЫТИЯМИ.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
     let Some(mut scene) = real_h_house() else {
@@ -958,6 +971,7 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
 /// runs end to end (no panic, a real answer) against the level's own [`SealedGrid`] -- the
 /// scene-level plumbing `logic::vision`'s own unit tests cannot see at all (they never touch a
 /// real [`GameScene`]/[`PopulationPlacement`]).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn visible_bodies_resolves_for_a_real_squad_member() {
     let Some(scene) = real_h_house() else {
@@ -980,6 +994,7 @@ fn visible_bodies_resolves_for_a_real_squad_member() {
 }
 
 /// KI-общий: обход выдаёт записи группы по имени, перепроверяя байт стороны.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_subteam_walk_selects_exact_side_bytes_of_the_named_group_only() {
     let Some(scene) = real_h_house() else {
@@ -1019,6 +1034,7 @@ fn the_subteam_walk_selects_exact_side_bytes_of_the_named_group_only() {
 /// (мутация г): точное равенство байта, а не только маска. Комбинированный байт `2|8`
 /// проходит маску `0x0A`, но не равенство; унаследованная при посадке сторона живёт в СЛОВЕ
 /// записи (строка `team` её не отражает, `board_carrier`'s own doc) -- и обход читает слово.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_subteam_walk_rechecks_the_side_byte_not_just_the_mask() {
     let Some(mut scene) = real_h_house() else {
@@ -1045,6 +1061,7 @@ fn the_subteam_walk_rechecks_the_side_byte_not_just_the_mask() {
 /// KI-2: `sub_5B4AC0` -- «моя команда засекла врага». Один член группы видит врага -- группа
 /// отвечает; тело БЕЗ собственной цели получает цель группы (ветка `Fixed` компаратора,
 /// `LeafNode::comparator_kind(false)`), тело со своей -- свою (ветка `Assault`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_group_answers_when_one_member_spots_the_enemy() {
     let Some(from) = real_h_house() else {
@@ -1128,6 +1145,7 @@ fn the_group_answers_when_one_member_spots_the_enemy() {
 
 /// (мутация д) при том же KI-2: группа, НЕ ВРАЖДЕБНАЯ виденному, ничего не докладывает --
 /// без фильтра `sub_5767A0` («враждебна наблюдателю») обход доложил бы первого же видимого.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_group_answer_filters_out_everybody_nobody_is_hostile_to() {
     let Some(mut scene) = real_h_house() else {
@@ -1170,6 +1188,7 @@ fn the_group_answer_filters_out_everybody_nobody_is_hostile_to() {
 ///
 /// ⛔ КРАСНЕЕТ на реализации, где `carrier` у [`cursor_manager::EntityTarget`] снова
 /// литеральный `None`: менеджер ответил бы `Move` (пустая земля) либо `Select`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn hovering_an_unowned_vehicle_with_a_selected_squad_member_offers_the_shipment_cursor() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -1203,6 +1222,7 @@ fn hovering_an_unowned_vehicle_with_a_selected_squad_member_offers_the_shipment_
 /// (пункт 3, вторая половина): сторона выделения — СЛОВО записи. Машина со
 /// строкой `enemy` в расстановке, принявшая сторону отряда словом при посадке, обязана
 /// выделяться кликом — иначе приказ «ехать» ей не построить вовсе.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vehicle_is_selected_by_its_word_side_not_its_spawn_row() {
     let Some(mut scene) = real_h_house() else {
@@ -1228,6 +1248,7 @@ fn a_vehicle_is_selected_by_its_word_side_not_its_spawn_row() {
 /// клетку (путь идёт сквозь — «давить»), мирное занимает как прежде. Правило КОРПУСНОЕ:
 /// фикстура — джип с габаритом; пешеходу враждебные клетки блокированы
 /// (`a_pedestrian_player_cannot_path_through_a_hostile_body`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn hostile_bodies_do_not_block_a_player_side_vehicle() {
     let Some(mut scene) = china_town_for_vehicles() else {
@@ -1289,6 +1310,7 @@ fn hostile_bodies_do_not_block_a_player_side_vehicle() {
 /// полоса корпуса ([`GameScene::cut_path_at_swept_blockade`] ≙ `sub_55AD30`) режет путь на
 /// первом переходе, чья полоса занята МИРНЫМ телом; враждебное тело полосу не блокирует
 /// (его давят).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
     let Some(mut scene) = china_town_for_vehicles() else {

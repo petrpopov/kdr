@@ -22,7 +22,7 @@
 
     python3 tools/gen_gold_combat_mode.py [--game-dir DIR]
 
-Выход — TSV в `crates/kdgame/oracle/gold/`, читает `crates/kdgame/tests/oracle_combat_mode.rs`.
+Выход — TSV в `crates/kdgame/oracle/gold/`, читает `crates/kdgame/tests/scene/oracle_combat_mode.rs`.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ SCRIPTS = Path("Data_unpacked/kdr_scripts/Scripts")
 GOLD = Path(__file__).resolve().parent.parent / "crates/kdgame/oracle/gold"
 
 # Уровни, которых в поставке нет: песочница разработчика. Тот же отсев, что у
-# `crates/kdgame/tests/shipped_corpus/mod.rs`, и по той же причине — иначе золотые числа
+# `crates/kdgame/tests/common/shipped_corpus.rs`, и по той же причине — иначе золотые числа
 # зависели бы от рабочего каталога человека.
 NON_SHIPPED = {"h_sandbox"}
 

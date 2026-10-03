@@ -968,12 +968,10 @@ mod tests {
     /// W5d: корпус-гейт на шипнутый файл -- 13 пар, и среди них ровно те связки,
     /// чьи `on_use`-триггеры кампании запускают катсцены (`aqua` pc01--pc03 и
     /// супер-двери, `m_ship` console_02, `battlemasters_factory` du).
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_sscene_obj_carries_the_cutscene_use_pairs() {
-        let Ok(game_dir) = std::env::var("KDR_GAME_DIR") else {
-            eprintln!("KDR_GAME_DIR не задан -- корпус-гейт sscene_obj пропущен");
-            return;
-        };
+        let game_dir = crate::test_support::paths::game_dir();
         let Some(bytes) = crate::shell::Assets::new(std::path::PathBuf::from(game_dir))
             .read_bytes("scripts/pol/sscene_obj.txt")
         else {
