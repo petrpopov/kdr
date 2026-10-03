@@ -452,7 +452,7 @@ fn r6_aim_cursor_at(scene: &mut GameScene, body: usize) -> bool {
     scene.center_camera_on_body_over(position, 0.0);
     scene.settle_camera();
     scene.input.frame_size = (800, 600);
-    scene.tactical_cursor = true;
+    scene.rig.tactical_cursor = true;
     r6_move_mouse_and_pick(scene, (400.0, 300.0)) == Some(body)
 }
 

@@ -21,7 +21,7 @@ impl GameScene {
 
     #[must_use]
     pub fn camera(&self) -> &Camera {
-        &self.camera
+        &self.rig.camera
     }
 
     /// Значение `-phase N`, с которым стартовала сцена, если есть. Читателей пока нет; зачем поле существует — в его собственной доке.

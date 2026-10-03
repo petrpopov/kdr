@@ -268,12 +268,13 @@ impl GameScene {
         // Кэш наведения; иначе подсказка над свежим трупом висела бы до первого движения мыши.
         self.cursor.pick_dirty = true;
         // Камера вида из глаз — раздел про `Camera::attached_body` в доке двери.
-        if self.camera.attached_body() == Some(number) {
+        if self.rig.camera.attached_body() == Some(number) {
             let destination = self
-                .person_camera_return
+                .rig
+                .person_return
                 .take()
-                .unwrap_or_else(|| self.camera.pose());
-            self.camera.detach_from_person(destination);
+                .unwrap_or_else(|| self.rig.camera.pose());
+            self.rig.camera.detach_from_person(destination);
         }
         // `N2`: и ПАССАЖИРЫ. Поле «носитель» у оригинала — указатель (`sub_515EE0`), у порта номер, и здесь способы расходятся: слот носителя освободится, первый созданный получит тот же номер, и пассажир по номеру «сидел» бы уже в нём. Высадка возвращает им бит `0x10000` — обходам «на карте».
         let orphans: Vec<usize> = self

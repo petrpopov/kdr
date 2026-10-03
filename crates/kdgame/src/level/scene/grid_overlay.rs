@@ -68,8 +68,8 @@ impl GameScene {
             .map(|placement| placement.hex)
     }
 
-    /// Гекс, который сообщает [`CursorState::pick`], или `None`, когда курсор не над гексом (над телом, над ничем, [`Self::tactical_cursor`] выключен с устаревшим/пустым пиком, пик ещё не считался): гекс и сущность взаимоисключающи ([`crate::logic::pick::Pick::hex`]) — `None` и при наведении на реальное тело.
-    /// Читает то, что [`CursorState::pick`] держит СЕЙЧАС, а не выводит из состояния [`Self::tactical_cursor`]: [`Self::debug_set_cursor_hex`] пишет [`CursorState::pick`] напрямую, минуя экранную проекцию [`Self::update_cursor_pick`], поэтому может вернуть `Some` и при `tactical_cursor == false` — на этом стоит хук `cursor=HEX` в `examples/shoot.rs` (предпросмотр маршрута без окна, мыши и тактического режима).
+    /// Гекс, который сообщает [`CursorState::pick`], или `None`, когда курсор не над гексом (над телом, над ничем, [`CameraRig::tactical_cursor`] выключен с устаревшим/пустым пиком, пик ещё не считался): гекс и сущность взаимоисключающи ([`crate::logic::pick::Pick::hex`]) — `None` и при наведении на реальное тело.
+    /// Читает то, что [`CursorState::pick`] держит СЕЙЧАС, а не выводит из состояния [`CameraRig::tactical_cursor`]: [`Self::debug_set_cursor_hex`] пишет [`CursorState::pick`] напрямую, минуя экранную проекцию [`Self::update_cursor_pick`], поэтому может вернуть `Some` и при `tactical_cursor == false` — на этом стоит хук `cursor=HEX` в `examples/shoot.rs` (предпросмотр маршрута без окна, мыши и тактического режима).
     #[must_use]
     pub(in crate::level::scene) fn cursor_target_hex(&self) -> Option<usize> {
         self.cursor.pick.as_ref().and_then(Pick::hex)

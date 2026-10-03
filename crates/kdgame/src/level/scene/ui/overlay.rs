@@ -544,6 +544,7 @@ impl GameScene {
             return Vec::new();
         };
         let view_projection = self
+            .rig
             .camera
             .view_projection_matrix(width as f32 / height as f32);
         let mut out = Vec::new();

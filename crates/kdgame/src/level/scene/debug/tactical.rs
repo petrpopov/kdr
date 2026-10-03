@@ -111,7 +111,7 @@ impl GameScene {
     #[must_use]
     pub fn debug_focus_clearances(&self, position: [f32; 3]) -> Vec<(f32, Option<f32>)> {
         let target = glam::Vec3::from_array(position);
-        let base = camera_focus::base_azimuth_radians(self.camera.position(), target);
+        let base = camera_focus::base_azimuth_radians(self.rig.camera.position(), target);
         (0..camera_focus::CANDIDATE_COUNT)
             .map(|k| {
                 let candidate = camera_focus::candidate_direction(base, k);
@@ -123,13 +123,13 @@ impl GameScene {
 
     /// Вернуть камеру в позу, с которой начинается ВХОД на уровень ([`Camera::ENGINE_START_POSE`]), чтобы измерение спрашивало, что поиск решил ПРИ ВХОДЕ, а не оттуда, куда камеру увёл фокус входа. Иначе каждая таблица просветов после `load` — другой вопрос: шестнадцать кандидатов раскладываются от `atan2(target − eye)`, а глаз уже сдвинулся.
     pub fn debug_place_camera_at_engine_start(&mut self) {
-        self.camera.place_at(Camera::ENGINE_START_POSE);
+        self.rig.camera.place_at(Camera::ENGINE_START_POSE);
         self.cursor.pick_dirty = true;
     }
 
     /// Поставить камеру в ЗАДАННУЮ позу, минуя поиск фокуса — [`Camera::place_at`], как у [`Self::debug_place_camera_at_engine_start`], но с позой от снимающего; для измерений конкретного места мира, а не выбора поиска ([`Self::debug_focus_camera_on_selected`]).
     pub fn debug_place_camera_at(&mut self, pose: crate::level::camera::CameraPose) {
-        self.camera.place_at(pose);
+        self.rig.camera.place_at(pose);
         self.cursor.pick_dirty = true;
     }
 
@@ -140,7 +140,7 @@ impl GameScene {
 
     /// Шов камеры: `wheel_units` щелчков зума колеса ([`Camera::zoom_from_wheel`], `sub_4C63D0`), положительные — приближение.
     pub fn debug_zoom_camera(&mut self, wheel_units: f32) {
-        self.camera.zoom_from_wheel(wheel_units);
+        self.rig.camera.zoom_from_wheel(wheel_units);
         self.cursor.pick_dirty = true;
     }
 
@@ -152,7 +152,7 @@ impl GameScene {
     /// Какое тело везёт камеру — `*(*(cam+76) - 4) == 2` порта.
     #[must_use]
     pub fn debug_person_camera_body(&self) -> Option<usize> {
-        self.camera.attached_body()
+        self.rig.camera.attached_body()
     }
 
     /// Разобранный `.grid` уровня (`Self::grid`), только чтение — для корпусного теста с СЫРЫМ содержимым файла (центры гексов, блоки свойств, `hexes.len()`). `None` без сетки или при провале разбора.

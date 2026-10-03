@@ -181,7 +181,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
         }
         let quiet = crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
             .unwrap_or(true);
-        if quiet && !scene.camera.is_flying() {
+        if quiet && !scene.rig.camera.is_flying() {
             break;
         }
     }
@@ -189,10 +189,10 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
         crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty()).unwrap_or(true),
         "the opening scene never finished -- the measurement below would race it"
     );
-    let idle = scene.camera.pose();
+    let idle = scene.rig.camera.pose();
     scene.tick(frame, &mut ctx);
     assert_eq!(
-        scene.camera.pose(),
+        scene.rig.camera.pose(),
         idle,
         "an idle level must not move its own camera -- otherwise nothing below measures keys"
     );
@@ -200,21 +200,25 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     // Сторона один: без меню клавиша двигает камеру, отпускание останавливает.
     scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
     scene.tick(frame, &mut ctx);
-    let driven = scene.camera.pose();
+    let driven = scene.rig.camera.pose();
     assert_ne!(driven, idle, "`ArrowUp` must pan the camera");
     scene.on_event(key_event(KeyCode::ArrowUp, false), &mut ctx);
     scene.tick(frame, &mut ctx);
-    assert_eq!(scene.camera.pose(), driven, "the release must stop the pan");
+    assert_eq!(
+        scene.rig.camera.pose(),
+        driven,
+        "the release must stop the pan"
+    );
 
     // Сторона два: та же клавиша, зажатая через открытие меню.
     scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
     scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
     assert!(scene.options.is_some(), "`M` opens the menu");
-    let under_menu = scene.camera.pose();
+    let under_menu = scene.rig.camera.pose();
     scene.tick(frame, &mut ctx);
     scene.tick(frame, &mut ctx);
     assert_eq!(
-        scene.camera.pose(),
+        scene.rig.camera.pose(),
         under_menu,
         "the camera must not drive while the menu is up"
     );
@@ -223,11 +227,11 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     scene.on_event(key_event(KeyCode::ArrowUp, false), &mut ctx);
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert!(scene.options.is_none(), "`Esc` closes the menu");
-    let after_close = scene.camera.pose();
+    let after_close = scene.rig.camera.pose();
     scene.tick(frame, &mut ctx);
     scene.tick(frame, &mut ctx);
     assert_eq!(
-        scene.camera.pose(),
+        scene.rig.camera.pose(),
         after_close,
         "...and must not drive after it closes either"
     );
@@ -235,7 +239,7 @@ fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
     scene.on_event(key_event(KeyCode::ArrowUp, true), &mut ctx);
     scene.tick(frame, &mut ctx);
     assert_ne!(
-        scene.camera.pose(),
+        scene.rig.camera.pose(),
         after_close,
         "a key pressed after the menu closed must still drive the camera"
     );

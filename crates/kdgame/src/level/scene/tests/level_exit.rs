@@ -1173,12 +1173,12 @@ fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
 fn the_camera_rides_to_the_next_map_instead_of_starting_it_over() {
     let mut scene = real_h_house();
     // Камеру уводим ЗАМЕТНО в сторону: приехавшую позу нельзя спутать ни со стартовой позой движка, ни с позой захода на `h_house`.
-    scene.camera.place_at(CameraPose {
+    scene.rig.camera.place_at(CameraPose {
         position: glam::Vec3::new(-40.0, 60.0, 25.0),
         yaw_radians: 1.0,
         pitch_radians: -0.5,
     });
-    let left_at = scene.camera.pose();
+    let left_at = scene.rig.camera.pose();
 
     let arrived = scene
         .arrive_through_exit(1, None)

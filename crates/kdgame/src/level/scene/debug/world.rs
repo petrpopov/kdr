@@ -206,7 +206,7 @@ impl GameScene {
         self.bus.trace.drain(..).collect()
     }
 
-    /// Снимок мира для headless-прогона: тела, камера, ход, экран. Иного публичного `&self`-шва нет: [`Self::bodies`] и [`Self::camera`] дают сырьё, словарь «тело → цель ИИ» и гекс под камерой собираются только здесь.
+    /// Снимок мира для headless-прогона: тела, камера, ход, экран. Иного публичного `&self`-шва нет: [`Self::bodies`] и [`CameraRig::camera`] дают сырьё, словарь «тело → цель ИИ» и гекс под камерой собираются только здесь.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_snapshot(&self) -> WorldSnapshot {
@@ -246,18 +246,22 @@ impl GameScene {
                 })
             })
             .collect();
-        let camera = self.camera.position();
+        let camera = self.rig.camera.position();
         WorldSnapshot {
             bodies,
             camera_position: camera.into(),
-            camera_pivot: self.camera.pivot().into(),
-            camera_flight_target: self.camera.flight_target().map(|target| target.to_array()),
+            camera_pivot: self.rig.camera.pivot().into(),
+            camera_flight_target: self
+                .rig
+                .camera
+                .flight_target()
+                .map(|target| target.to_array()),
             camera_hex: self
                 .grid
                 .as_ref()
                 .and_then(|grid| grid.world_to_hex(camera[0], camera[1])),
             camera_pivot_hex: {
-                let pivot = self.camera.pivot();
+                let pivot = self.rig.camera.pivot();
                 self.grid
                     .as_ref()
                     .and_then(|grid| grid.world_to_hex(pivot.x, pivot.y))

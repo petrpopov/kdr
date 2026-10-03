@@ -46,13 +46,13 @@ impl GpuScene for GameScene {
             }
             return SceneCmd::Redraw;
         }
-        let pose_before = self.camera.pose();
+        let pose_before = self.rig.camera.pose();
         self.drive_camera_input(dt.as_secs_f32());
         // Полёт выдвижения ленты (`sub_467620`, 144.96 px/s) и hover-скролл левых стрелок (код `4` в `sub_465BD0`); сразу за вводом камеры.
         self.message_drawer_tick(dt.as_secs_f32());
         self.message_arrow_tick(dt.as_secs_f32());
         // Один кадр полёта фокуса — 0.2 с `Cameraman::MoveTo`. После `Camera::update`: нажатая `WASDQE` уже отменила полёт, а отменённый не должен получить кадр.
-        self.camera.advance_flight(dt.as_secs_f32());
+        self.rig.camera.advance_flight(dt.as_secs_f32());
         // Начальный ход камеры, один раз, на первом кадре с отрядом (гипотеза — см. `Self::squad_introduced`).
         if !self.squad_introduced {
             if let Some(position) = self.focus_subject_position() {
@@ -62,7 +62,7 @@ impl GpuScene for GameScene {
         }
         // A4/A5: повернуть орбиту на то, на что смотрит вид, и держать вид внутри карты.
         self.settle_camera();
-        if self.camera.pose() != pose_before {
+        if self.rig.camera.pose() != pose_before {
             // Камера под неподвижным курсором тоже инвалидирует `Self::cursor_pick` (см. `Self::cursor_pick_dirty`).
             self.cursor.pick_dirty = true;
         }
@@ -262,7 +262,9 @@ impl GpuScene for GameScene {
                     if !overlay {
                         // Игрок держит камеру — `Self::suspend_camera_take`.
                         self.suspend_camera_take();
-                        self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
+                        self.rig
+                            .camera
+                            .look((x as f32) * 0.003, -(y as f32) * 0.003);
                     }
                 } else {
                     // HiDPI: шаг курсора и накопитель камеры делятся на [`InputState::ui_scale`]: позиция
@@ -547,15 +549,15 @@ impl GpuScene for GameScene {
 
                     // Добавки порта. `F`: сброс камеры; перенесён с `R`, где родной бег.
                     KeyCode::KeyF => {
-                        self.camera.reset();
+                        self.rig.camera.reset();
                         // Сброс камеры — смена позы, которой сравнение до/после в `Self::tick` не видит (идёт в `on_event`).
                         self.cursor.pick_dirty = true;
                     }
                     // `G` — модификатор курсора `swap` (защёлкнут выше), слоями меток не управляет: у оригинала переключателя нет, метки включены с входа на уровень.
                     // `T`: свободная камера ⇄ тактический курсор; у оригинала свободной камеры нет, переключатель существует только при `-freelook`, иначе `T` инертна.
-                    KeyCode::KeyT if !repeat && self.free_look_enabled => {
-                        self.tactical_cursor = !self.tactical_cursor;
-                        if self.tactical_cursor {
+                    KeyCode::KeyT if !repeat && self.rig.free_look_enabled => {
+                        self.rig.tactical_cursor = !self.rig.tactical_cursor;
+                        if self.rig.tactical_cursor {
                             self.input.captured = false;
                             self.input.pressed.clear();
                             self.cursor.pick_dirty = true;
@@ -669,7 +671,7 @@ impl GpuScene for GameScene {
             UiEvent::MouseButton {
                 state: UiElementState::Pressed,
                 button: UiMouseButton::Left,
-            } if self.tactical_cursor => {
+            } if self.rig.tactical_cursor => {
                 // Тактический клик курсора: выбор, мышь не захватывается (смысл режима, `Self::tactical_cursor`).
                 // Интерфейс получает клик первым, как `Widget::OnMouseButton` (слот 28) оригинала, прежде чем `GameForm` о нём узнает; «проглочен ли» питает `over_ui`.
                 let (x, y) = self
@@ -703,20 +705,20 @@ impl GpuScene for GameScene {
             UiEvent::MouseButton {
                 state,
                 button: UiMouseButton::Right,
-            } if self.tactical_cursor => {
+            } if self.rig.tactical_cursor => {
                 self.handle_hud_right_click(state == UiElementState::Pressed)
             }
             UiEvent::MouseButton {
                 state: UiElementState::Pressed,
                 ..
-            } if self.tactical_cursor => {
+            } if self.rig.tactical_cursor => {
                 // Не-левый клик в тактическом режиме ни к чему не привязан и НЕ проваливается в захват свободной камеры (случайный ПКМ не крадёт мышь). ПКМ исключена веткой выше; здесь СКМ и прочие.
                 SceneCmd::Continue
             }
             UiEvent::MouseButton {
                 state: UiElementState::Pressed,
                 ..
-            } if self.free_look_enabled => {
+            } if self.rig.free_look_enabled => {
                 self.input.captured = true;
                 SceneCmd::Redraw
             }
@@ -755,15 +757,15 @@ impl GpuScene for GameScene {
                 // Скорость — на `Shift`+колесо (стрелкам нужен регулятор; у оригинала это ползунок настроек, `Scripts/interface/System.txt:6`).
                 if self.input.pressed.shift {
                     // `Shift`+колесо заменяет ползунок настроек: в `-freelook` масштабирует скорость полёта, иначе `game.camera_speed` (на него умножена каждая строка `sub_402CF0`).
-                    if self.free_look_enabled {
-                        self.camera.adjust_speed_from_wheel(units);
+                    if self.rig.free_look_enabled {
+                        self.rig.camera.adjust_speed_from_wheel(units);
                     } else {
-                        self.camera.adjust_camera_speed_from_wheel(units);
+                        self.rig.camera.adjust_camera_speed_from_wheel(units);
                     }
                 } else {
                     // Зум — тоже ручное управление камерой: слежение отпускает ([`Self::suspend_camera_take`]); ветка `Shift` лишь меняет скорость и не двигает.
                     self.suspend_camera_take();
-                    self.camera.zoom_from_wheel(units);
+                    self.rig.camera.zoom_from_wheel(units);
                 }
                 // Зум двигает глаз, гекс под неподвижным курсором меняется — та же инвалидация, что в `Self::tick` после `Camera::update`.
                 self.cursor.pick_dirty = true;
@@ -909,6 +911,7 @@ impl GpuScene for GameScene {
         // «размещение → рисуемое» знает только сцена (индекс прямо из камеры прятал постороннего на
         // `china_town`, а своя голова оставалась перед глазами).
         let hidden_character = self
+            .rig
             .camera
             .attached_body()
             .and_then(|index| self.drawn_body(index));
@@ -998,7 +1001,7 @@ impl GpuScene for GameScene {
             if let Err(error) = gpu.render(
                 frame,
                 &self.prepared,
-                &self.camera,
+                &self.rig.camera,
                 self.floor_visibility,
                 self.clock_seconds,
                 self.gamma,

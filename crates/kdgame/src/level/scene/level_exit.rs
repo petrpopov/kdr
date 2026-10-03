@@ -609,7 +609,7 @@ impl GameScene {
                     squad: self.carried_squad(),
                     landing_point: crossing.map(|point| point.point),
                     // Камера уезжает на новую карту вместе с отрядом.
-                    camera_pose: Some(self.camera.pose()),
+                    camera_pose: Some(self.rig.camera.pose()),
                     // И генератор — один на весь запуск, как у движка.
                     rng: Some(self.rng),
                     // Реестр карт переезжает вместе с отрядом (sub_52C870).
@@ -721,7 +721,7 @@ impl GameScene {
             squad: self.carried_squad(),
             landing_point: crossing.map(|point| point.point),
             // Та же камера, что на переходе через выход.
-            camera_pose: Some(self.camera.pose()),
+            camera_pose: Some(self.rig.camera.pose()),
             // И генератор — один на весь запуск.
             rng: Some(self.rng),
             // Реестр карт переезжает вместе с отрядом (sub_52C870).

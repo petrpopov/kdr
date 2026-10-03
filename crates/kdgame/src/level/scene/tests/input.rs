@@ -33,7 +33,7 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     scene.input.frame_size = (800, 600);
     let selected = scene.selected.expect("вход на карту выделяет бойца");
     // Не сам выделенный: наведение на СЕБЯ оригинал отдаёт `NullCursorMgr` (`0x5733AE`: одинаковые `sub_59C750` → менеджер не меняется), имени там нет.
-    let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
+    let view_projection = scene.rig.camera.view_projection_matrix(800.0 / 600.0);
     let target = scene
         .body_numbers()
         .filter(|index| *index != selected)
@@ -166,7 +166,7 @@ fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
     );
     scene.input.frame_size = (800, 600);
     scene.input.cursor_screen = Some((400.0, 300.0));
-    scene.tactical_cursor = true;
+    scene.rig.tactical_cursor = true;
     scene.update_cursor_pick();
     let pick = scene
         .cursor
@@ -288,8 +288,8 @@ fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_o
 fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
     let mut scene = real_h_house();
     // `-freelook`: без него мышь захватить нельзя и отпускать нечего (см. `GameScene::free_look_enabled`).
-    scene.free_look_enabled = true;
-    scene.tactical_cursor = false;
+    scene.rig.free_look_enabled = true;
+    scene.rig.tactical_cursor = false;
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -315,7 +315,7 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
         !scene.input.captured,
         "KeyT must release a captured mouse when entering tactical mode"
     );
-    assert!(scene.tactical_cursor);
+    assert!(scene.rig.tactical_cursor);
 }
 
 /// Без `-freelook` левый клик не должен захватывать камеру (иначе первый клик игрока вертел вид вместо выбора бойца).
@@ -331,10 +331,10 @@ fn without_freelook_a_click_never_grabs_the_camera() {
         present: None,
     };
     assert!(
-        scene.tactical_cursor,
+        scene.rig.tactical_cursor,
         "a fresh scene starts on the tactical cursor"
     );
-    assert!(!scene.free_look_enabled);
+    assert!(!scene.rig.free_look_enabled);
     for button in [UiMouseButton::Left, UiMouseButton::Right] {
         scene.on_event(
             UiEvent::MouseButton {
@@ -352,7 +352,7 @@ fn without_freelook_a_click_never_grabs_the_camera() {
     // `T` инертна, а не молча отдаёт игроку режим, которого нет в оригинале.
     scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
     assert!(
-        scene.tactical_cursor,
+        scene.rig.tactical_cursor,
         "T must not leave the tactical cursor"
     );
 }
@@ -370,24 +370,24 @@ fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
         present: None,
     };
     // `T` переключает только при `free_look_enabled`; стартуем со стороны свободного взгляда, иначе защиту от повтора не проверить.
-    scene.free_look_enabled = true;
-    scene.tactical_cursor = false;
+    scene.rig.free_look_enabled = true;
+    scene.rig.tactical_cursor = false;
     let repeat_t = UiEvent::Key {
         code: KeyCode::KeyT,
         state: UiElementState::Pressed,
         repeat: true,
     };
-    assert!(!scene.tactical_cursor);
+    assert!(!scene.rig.tactical_cursor);
     scene.on_event(repeat_t.clone(), &mut ctx); // a REPEAT event with nothing pressed before it yet
     assert!(
-        !scene.tactical_cursor,
+        !scene.rig.tactical_cursor,
         "a repeat event must not toggle tactical_cursor on its own"
     );
     scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx); // real, non-repeat press
-    assert!(scene.tactical_cursor);
+    assert!(scene.rig.tactical_cursor);
     scene.on_event(repeat_t, &mut ctx); // OS auto-repeat while still held
     assert!(
-        scene.tactical_cursor,
+        scene.rig.tactical_cursor,
         "a repeat event must not toggle tactical_cursor back off"
     );
 }
@@ -858,13 +858,13 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
     scene.debug_toggle_person_camera();
     assert_eq!(scene.debug_person_camera_body(), Some(body));
     scene.input.frame_size = (800, 600);
-    let orbit_before = scene.camera.orbit_distance();
+    let orbit_before = scene.rig.camera.orbit_distance();
 
     // Ни одна кнопка не зажата: дельта СЪЕДЕНА, углы не тронуты.
     scene.input.cursor_delta = (40.0, 30.0);
     scene.drive_camera_input(0.016);
-    assert_eq!(scene.camera.person_yaw(), 0.0);
-    assert_eq!(scene.camera.person_pitch(), 0.0);
+    assert_eq!(scene.rig.camera.person_yaw(), 0.0);
+    assert_eq!(scene.rig.camera.person_pitch(), 0.0);
     assert_eq!(
         scene.input.cursor_delta,
         (0.0, 0.0),
@@ -879,7 +879,7 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
     };
     scene.input.cursor_delta = (40.0, 30.0);
     scene.drive_camera_input(0.016);
-    assert_eq!(scene.camera.person_yaw(), 0.0);
+    assert_eq!(scene.rig.camera.person_yaw(), 0.0);
 
     // Только правая: шаг ровно `speed * px / сторона`.
     scene.input.mouse = MouseButtons {
@@ -889,28 +889,28 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
     };
     scene.input.cursor_delta = (40.0, 30.0);
     scene.drive_camera_input(0.016);
-    let speed = scene.camera.camera_speed();
+    let speed = scene.rig.camera.camera_speed();
     assert!(
-        (scene.camera.person_yaw() - speed * 40.0 / 800.0).abs() < 1e-6,
+        (scene.rig.camera.person_yaw() - speed * 40.0 / 800.0).abs() < 1e-6,
         "{}",
-        scene.camera.person_yaw()
+        scene.rig.camera.person_yaw()
     );
     assert!(
-        (scene.camera.person_pitch() - speed * 30.0 / 600.0).abs() < 1e-6,
+        (scene.rig.camera.person_pitch() - speed * 30.0 / 600.0).abs() < 1e-6,
         "{}",
-        scene.camera.person_pitch()
+        scene.rig.camera.person_pitch()
     );
     // От `dt` не зависит: тот же шаг при вчетверо большем кадре.
-    let yaw_after_one = scene.camera.person_yaw();
+    let yaw_after_one = scene.rig.camera.person_yaw();
     scene.input.cursor_delta = (40.0, 0.0);
     scene.drive_camera_input(0.064);
     assert!(
-        (scene.camera.person_yaw() - 2.0 * yaw_after_one).abs() < 1e-6,
+        (scene.rig.camera.person_yaw() - 2.0 * yaw_after_one).abs() < 1e-6,
         "{}",
-        scene.camera.person_yaw()
+        scene.rig.camera.person_yaw()
     );
     // Орбиты у режима `2` нет — её никто не трогал.
-    assert_eq!(scene.camera.orbit_distance(), orbit_before);
+    assert_eq!(scene.rig.camera.orbit_distance(), orbit_before);
 }
 
 /// ГЕЙТ КРАЕВОГО СКРОЛЛА: у оригинала курсор ПРИЛИПАЕТ к краю, и уровень едет всегда. Пороги верные: `x < 2.0` — [ДИЗ] константа `0x682300`, `x > W - 3` — [ДИЗ] `sub eax, 3` на `0x403094`. Расхождение было в источнике позиции: у порта не было своего курсора, он брал ОС-указатель, который за кромкой перестаёт слать события, и позиция замирала ВНУТРИ кадра (пока позиции не было вовсе, `drive_camera_input` подставлял середину экрана).

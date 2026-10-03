@@ -25,7 +25,7 @@ fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
     scene.settle_camera();
     scene.input.frame_size = (800, 600);
     scene.input.cursor_screen = Some((400.0, 300.0));
-    scene.tactical_cursor = true;
+    scene.rig.tactical_cursor = true;
     scene.update_cursor_pick();
     let pick = scene
         .cursor
@@ -182,7 +182,7 @@ fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
         .squad_anchor_hex()
         .expect("h_house has a squad anchor");
     assert!(scene.debug_select_by_hex(anchor));
-    assert!(scene.tactical_cursor);
+    assert!(scene.rig.tactical_cursor);
 
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -494,7 +494,7 @@ fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
             scene.on_event(UiEvent::RelativeMouseMotion { delta: (0.0, dy) }, &mut ctx);
             scene.drive_camera_input(0.016);
         }
-        scene.camera.pitch_radians().to_degrees()
+        scene.rig.camera.pitch_radians().to_degrees()
     };
 
     let up = drag(&mut scene, -40.0);
@@ -563,13 +563,13 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
         eprintln!("skip: h_house offered no walkable body/route");
         return;
     };
-    let armed = scene.camera_take.map(EntityTake::next_at);
+    let armed = scene.rig.take.map(EntityTake::next_at);
 
     // Стрелка `Left`/`Down` — собственный пан `sub_402CF0` через настоящий путь ввода.
     scene.input.frame_size = (800, 600);
     scene.input.pressed.set(KeyCode::ArrowLeft, true);
     scene.drive_camera_input(0.016);
-    assert!(scene.camera_take.is_some_and(EntityTake::is_suspended));
+    assert!(scene.rig.take.is_some_and(EntityTake::is_suspended));
 
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -584,7 +584,7 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
             break;
         }
         assert_eq!(
-            scene.camera_take.map(EntityTake::next_at),
+            scene.rig.take.map(EntityTake::next_at),
             armed,
             "a suspended take re-armed itself -- the follow took the camera back"
         );

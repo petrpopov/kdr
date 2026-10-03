@@ -9,7 +9,7 @@ impl GameScene {
         if !self.cursor.pick_dirty {
             return;
         }
-        if self.tactical_cursor && !self.input.captured {
+        if self.rig.tactical_cursor && !self.input.captured {
             self.update_cursor_pick();
         }
         self.cursor.pick_dirty = false;
@@ -98,7 +98,7 @@ impl GameScene {
         }
     }
 
-    /// Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`Self::camera`],
+    /// Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`CameraRig::camera`],
     /// [`InputState::frame_size`], [`Self::bodies`] — ПРОИЗВОДНАЯ, не «обработчик события» (звать через
     /// [`Self::refresh_cursor_pick_if_dirty`]; почему — [`CursorState::pick_dirty`]). No-op (пик →
     /// `None`), пока нет [`Self::grid`], позиции курсора или кадра `(0, 0)`. `max_distance` =
@@ -140,13 +140,14 @@ impl GameScene {
             self.cursor.pick = None;
             return;
         }
-        let origin = self.camera.position();
+        let origin = self.rig.camera.position();
         // HiDPI: курсор живёт в ЛОГИЧЕСКИХ пикселях ([`InputState::cursor_screen`]), луч анпроецируется против ФИЗИЧЕСКОГО кадра ([`InputState::frame_size`], [`Camera::cursor_ray`] нормализует точку в NDC): логическая точка умножается обратно. Отношение «точка ÷ размер» от множителя не зависит — пик одинаков при любом DPI.
         let k = self.input.ui_scale as f32;
         let direction =
-            self.camera
+            self.rig
+                .camera
                 .cursor_ray(screen_x * k, screen_y * k, width as f32, height as f32);
-        let max_distance = self.camera.far_plane();
+        let max_distance = self.rig.camera.far_plane();
         // Торговец ЛОВИТСЯ лучом наравне со всеми. Раньше исключался как «не рисуется вовсе»; фигура есть, и замер владельца показал обратную сторону исключения: курсор над Сам-Ли не менялся, будто игра его не видит. Тот же разворот у [`Self::occupancy_by_hex`]: маршрут и наведение обязаны отвечать про одно тело одинаково.
         // Буфер вынимается из сцены на время заполнения — обход тел держит `&self`, писать в поле сцены нельзя; `mem::take` оставляет тот же буфер, выделения памяти на кадр по-прежнему нет (ради чего поле и заведено).
         let mut scratch = std::mem::take(&mut self.cursor.body_scratch);
@@ -154,7 +155,7 @@ impl GameScene {
         // Предикат ④: спрашиваем МАСКУ курсора, а не «привязана ли камера».
         let camera_body = shot::TracerMask(shot::CURSOR_MASK)
             .skips_camera_body()
-            .then(|| self.camera.attached_body())
+            .then(|| self.rig.camera.attached_body())
             .flatten();
         scratch.extend(
             self.bodies_on_map()

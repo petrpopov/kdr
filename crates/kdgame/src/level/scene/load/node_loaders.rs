@@ -195,9 +195,9 @@ impl GameScene {
     ) {
         self.set_possess_any(options.possess_any);
         // `-freelook`: единственное место, где свободный взгляд включается; без него сцена остаётся на тактическом курсоре всю сессию, и мышь не захватывает камеру.
-        self.free_look_enabled = options.free_look;
+        self.rig.free_look_enabled = options.free_look;
         if options.free_look {
-            self.tactical_cursor = false;
+            self.rig.tactical_cursor = false;
             eprintln!(
                 "kdr level {level_name}: -freelook: mouse grabs the camera, `T` switches back to \
                  the tactical cursor"
@@ -322,8 +322,8 @@ impl GameScene {
             kills: Some(crate::logic::kills::with(|kills| kills.clone())),
             doors: Some(crate::logic::door_memory::with(|memory| memory.clone())),
             camera: Some(SaveCamera {
-                pose: saved_camera_pose(self.camera.pose()),
-                person_return: self.person_camera_return.map(saved_camera_pose),
+                pose: saved_camera_pose(self.rig.camera.pose()),
+                person_return: self.rig.person_return.map(saved_camera_pose),
             }),
             depot: self.storebox.as_ref().map(|state| SaveDepot {
                 name: state.name.clone(),
@@ -422,8 +422,8 @@ impl GameScene {
                 .collect();
         }
         if let Some(camera) = &save.camera {
-            self.camera.place_at(live_camera_pose(camera.pose));
-            self.person_camera_return = camera.person_return.map(live_camera_pose);
+            self.rig.camera.place_at(live_camera_pose(camera.pose));
+            self.rig.person_return = camera.person_return.map(live_camera_pose);
         }
         // Открытость окна — состояние кадра: полка восстанавливается закрытой.
         if let Some(depot) = &save.depot {

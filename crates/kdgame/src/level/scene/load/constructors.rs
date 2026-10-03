@@ -797,8 +797,17 @@ impl GameScene {
             world_trace,
             vision_world_trace,
             door_vision,
-            camera_trace,
-            camera,
+            rig: CameraRig {
+                trace: camera_trace,
+                camera,
+                // Тактический курсор — то, с чего стартует тактическая игра; свободная камера просится явно (док поля).
+                tactical_cursor: true,
+                free_look_enabled: false,
+                person_return: None,
+                grid_world_extent: None,
+                // Ничто пока не действует, `EntityTake` ещё нет.
+                take: None,
+            },
             input: InputState {
                 pressed: PressedKeys::default(),
                 captured: false,
@@ -860,16 +869,11 @@ impl GameScene {
                 // Клик `NullCursorMgr` — `nullsub_1` (док поля).
                 manager: CursorManager::Null,
             },
-            // Тактический курсор — то, с чего стартует тактическая игра; свободная камера просится явно (док поля).
-            tactical_cursor: true,
-            free_look_enabled: false,
-            person_camera_return: None,
             // Стартует `false` независимо от желаемого: `-possess-any` через этот конструктор потребовал бы параметра во все СЕМЬ загрузчиков ради значения, которое есть только у вызывающего [`Self::load_debug`] (`shell::app::route_scene`).
             // [`Self::set_possess_any`] — тот же шов «построить простым, переопределить после», что [`Self::set_clock_seconds`]/[`Self::set_gamma`]; [`Self::load_debug`] зовёт его сразу после построения.
             possess_any: false,
             selected: None,
             lift_riders: Vec::new(),
-            grid_world_extent: None,
             facing_pushes: BTreeSet::new(),
             squad_introduced: false,
             selection_diagnostics: true,
@@ -977,8 +981,6 @@ impl GameScene {
             panic_player: panic::PanicPlayer::new(),
             // Первым кольцо паркуется на ходе игрока, его маска пуста.
             camera_mask: hidden_movement::CameraMask::for_player_turn(),
-            // Ничто пока не действует, `EntityTake` ещё нет.
-            camera_take: None,
             hidden_movement_checkboxes,
             anispeed,
             last_progress_logged: -1.0,

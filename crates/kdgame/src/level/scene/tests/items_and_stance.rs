@@ -453,7 +453,7 @@ fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.input.frame_size = (800, 600);
-    scene.tactical_cursor = true;
+    scene.rig.tactical_cursor = true;
 
     let (x, y) = {
         let hud = scene.hud.as_mut().expect("h_house reads GameScreen.txt");
@@ -808,14 +808,14 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
         return;
     };
     assert!(
-        scene.camera_take.is_some_and(|take| take.target() == index),
+        scene.rig.take.is_some_and(|take| take.target() == index),
         "`sub_52AB50` must have built an EntityTake for the watched walk"
     );
 
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut aims: Vec<(f32, glam::Vec3, glam::Vec3)> = Vec::new();
-    let mut previous_arm = scene.camera_take.map(EntityTake::next_at);
+    let mut previous_arm = scene.rig.take.map(EntityTake::next_at);
     // Две секунды кадрами по 16 мс. Полсекунды дали бы два повтора, но ходьба открывается поворотом НА МЕСТЕ (`movement::step_turn`), а тело, ещё не сдвинувшееся, ничего не доказывает про слежение — окно должно пережить поворот.
     for _ in 0..125 {
         let mut ctx = SceneCtx {
@@ -827,7 +827,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
         if !scene.is_moving() {
             break;
         }
-        let armed = scene.camera_take.map(EntityTake::next_at);
+        let armed = scene.rig.take.map(EntityTake::next_at);
         if armed != previous_arm {
             previous_arm = armed;
             let body = scene
@@ -837,6 +837,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
                 .body
                 .position();
             let destination = scene
+                .rig
                 .camera
                 .flight_destination()
                 .expect("a re-issued LookAt is a flight")

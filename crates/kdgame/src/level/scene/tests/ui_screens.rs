@@ -133,7 +133,7 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
     );
 
     // Зрения в отборе НЕТ: подписывается всё нарисованное в кадре, а незамеченный враг сам не рисуется ([`Self::fog_hides_body`]) и подписи не имеет. Ожидаемый список считается заново, независимо от метода: «на карте, не мёртв, с именем, проецируется, не в тумане».
-    let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
+    let view_projection = scene.rig.camera.view_projection_matrix(800.0 / 600.0);
     let expected: Vec<String> = scene
         .bodies()
         .filter(|(index, placement)| {
@@ -428,7 +428,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
             placement.position[1],
             placement.position[2] + 0.95,
         );
-        let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
+        let view_projection = scene.rig.camera.view_projection_matrix(800.0 / 600.0);
         crate::level::banners::project(&view_projection, point, 800, 600)
             .expect("цель обязана проецироваться в кадр")
     };
