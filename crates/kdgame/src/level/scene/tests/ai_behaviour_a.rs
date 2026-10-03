@@ -2,15 +2,7 @@
 
 use super::*;
 
-/// **`N2.5`, проход ④: техника отряда СЧИТАЕТСЯ, и решает это `sub_517340`.**
-///
-/// `[ДИЗ 0x5668B7]` `(0x200, 4, 0x3B0000)`, `[ДИЗ 0x566920: call 0x517340]`. До задачи порт
-/// исключал технику ссылкой на «нерасшифрованный предикат»; он разобран
-/// ([`crate::logic::hack::is_tech`]), и машина отряда, стоящая не на стыке, теперь запирает
-/// отряд — ровно как у оригинала.
-///
-/// ⛔ КРАСНЕЕТ на прежней реализации (`!placement.is_vehicle`), где машина отряда в накопитель
-/// не входила вовсе.
+/// Проход ④: техника отряда СЧИТАЕТСЯ, решает `sub_517340` — `[ДИЗ 0x5668B7]` `(0x200, 4, 0x3B0000)`, `[ДИЗ 0x566920: call 0x517340]`. Порт исключал технику ссылкой на «нерасшифрованный предикат»; он разобран ([`crate::logic::hack::is_tech`]), и машина отряда не на стыке теперь запирает отряд, как у оригинала. Краснеет на прежней реализации (`!placement.is_vehicle`), где машина в накопитель не входила вовсе.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
@@ -26,14 +18,14 @@ fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
 
-    // `patrol_drone` — это `robot`, и проход ④ его не берёт: выход открыт.
+    // `patrol_drone` — `robot`, проход ④ его не берёт: выход открыт.
     assert!(!scene.body(vehicle).is_tech);
     assert!(
         scene.party_exit().is_some(),
         "робот отряда запер выход: предикат sub_517340 читается наоборот"
     );
 
-    // А «техника» — берёт, и её нулевая маска гасит накопитель.
+    // «Техника» берёт, и её нулевая маска гасит накопитель.
     scene.body_mut(vehicle).is_tech = true;
     assert!(
         scene
@@ -49,13 +41,7 @@ fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
     );
 }
 
-/// Обратная сторона: пассажира нет — сообщение всё равно показывают, а кода `0x33` нет.
-/// И РОБОТ (`sub_517300`) этой ветки не получает вовсе.
-///
-/// ⚠️ Про робота проверка НЕ заявляет «краснеет»: `sub_517300` и `sub_517340` читают одно поле
-/// `прототип+0x34` (`== 1` против `== 0`) и исключают друг друга по построению — снять первый
-/// так, чтобы поведение изменилось, невозможно. Здесь он записан как факт, а не как
-/// доказательство.
+/// Обратная сторона: пассажира нет — сообщение всё равно показывают, а кода `0x33` нет. РОБОТ (`sub_517300`) этой ветки не получает вовсе. Про робота проверка «краснеет» не заявляет: `sub_517300` и `sub_517340` читают одно поле `прототип+0x34` (`== 1` против `== 0`) и исключают друг друга по построению, изменить поведение снятием первого невозможно — это записанный факт, а не доказательство.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
@@ -79,7 +65,7 @@ fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
         "робот сказал «нет водителя»: предикат sub_517300 не спрошен"
     );
 
-    // А «техника» без экипажа — говорит, и никакого оповещения при этом не шлёт.
+    // «Техника» без экипажа говорит и оповещения не шлёт.
     scene.body_mut(vehicle).is_tech = true;
     scene.body_mut(vehicle).is_robot = false;
     let _ = scene.debug_drain_bus_log();
@@ -95,9 +81,7 @@ fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
     );
 }
 
-/// Полное истребление строки возвращает «гарантированный хвост»: на заводской сложности
-/// `floor(2 * 0.5) = 1`, и `max(2 - 2, 1) = 1`. ⛔ Это НЕ баг порта, а буква `sub_50D980`
-/// (`[ДИЗ 0x50DA4C: movss xmm2, [0x68210C]]` — константы frac): не «чинить».
+/// Полное истребление строки возвращает «гарантированный хвост»: на заводской сложности `floor(2 * 0.5) = 1`, `max(2 - 2, 1) = 1`. Это не баг порта, а буква `sub_50D980` (`[ДИЗ 0x50DA4C: movss xmm2, [0x68210C]]` — константы frac): не «чинить».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn killing_both_street_traders_still_returns_the_guaranteed_tail_of_one() {
@@ -115,8 +99,7 @@ fn killing_both_street_traders_still_returns_the_guaranteed_tail_of_one() {
     );
 }
 
-/// Alt-Tab with the button held, over both overlays: nothing is left pressed, and the release
-/// that arrives with the focus acts on nothing.
+/// Alt-Tab с зажатой кнопкой поверх обоих оверлеев: ничего не остаётся нажатым, а отпускание, пришедшее с фокусом, ничего не делает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn losing_the_focus_cancels_a_press_on_both_overlays() {
@@ -130,7 +113,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
         physical: (x as f64, y as f64),
     };
 
-    // 1. The settings dialog.
+    // 1. Диалог настроек.
     scene.on_event(at(BACK_BUTTON.0, BACK_BUTTON.1), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
     assert!(scene.options.as_ref().expect("up").any_button_held());
@@ -146,7 +129,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
         "a press cancelled by Alt-Tab must not close the menu"
     );
 
-    // 2. The question box, whose press is a widget NAME rather than a hotspot.
+    // 2. Вопрос: его нажатие — имя виджета, а не горячая точка.
     scene.on_event(at(EXIT_BUTTON.0, EXIT_BUTTON.1), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
     scene.on_event(mouse_event(false), &mut ctx);
@@ -162,12 +145,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
     assert_eq!(scene.level_name, "h_house");
 }
 
-/// Портовая добавка: `Cmd` (Super) — второй физический источник `use_`
-/// (`HeldKeys::logo`). Оба входа обязаны работать: и ребро клавиши
-/// (`KeyCode::SuperLeft`/`SuperRight`), и полный стейт платформы
-/// (`UiEvent::Modifiers { logo }`), который один не протухает при возврате фокуса.
-/// Владелец привык к `Cmd`+клику из Wine-запусков оригинала (мак-драйвер Wine
-/// доставляет `Cmd` как `VK_MENU`); родной модификатор оригинала — Alt (`sub_56DCE0`).
+/// Добавка порта: `Cmd` (Super) — второй физический источник `use_` (`HeldKeys::logo`). Работают оба входа: ребро клавиши (`KeyCode::SuperLeft`/`SuperRight`) и полный стейт платформы (`UiEvent::Modifiers { logo }`), который один не протухает при возврате фокуса. Владелец привык к `Cmd`+клику из Wine-запусков оригинала (мак-драйвер Wine доставляет `Cmd` как `VK_MENU`); родной модификатор оригинала — Alt (`sub_56DCE0`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
@@ -177,11 +155,7 @@ fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
     let mut ctx = silent_ctx(&sound, &text);
     scene.frame_size = (800, 600);
 
-    // Ребро клавиши: платформа лифта ПРОХОДИМА (живой баг «лифт уезжает сам», правка
-    // 2026-09-23 в [`Self::cursor_target`]: `walkable: true` для лифта) — без
-    // модификатора над тем же гексом Move, а юз держится Alt/`Cmd`. Прежняя посылка
-    // «над use-объектом и без Alt — Use» — снятое поведение; тест держит ДОГОВОР
-    // `Cmd`-как-`Alt`, а не старый курсор лифта.
+    // Ребро клавиши: платформа лифта ПРОХОДИМА ([`Self::cursor_target`]: `walkable: true` для лифта) — без модификатора над тем же гексом Move, а юз держится Alt/`Cmd`. Тест держит ДОГОВОР `Cmd`-как-`Alt`, а не прежний курсор лифта.
     scene.debug_set_cursor_hex(scene.debug_lift_placement_hex("lift1"));
     let (manager, _) = scene.debug_cursor_over_pick(800, 600);
     assert_eq!(
@@ -227,12 +201,7 @@ fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
     assert!(!scene.held_keys.logo);
 }
 
-/// An unresolvable `-give` name must not panic the load, and must not touch anybody's
-/// weapon either -- diagnosed (`load_population`'s own diagnostics set, printed to the same
-/// stderr stream selection/turn diagnostics already use) and then treated exactly like no
-/// `-give` at all. Compares the FULL `held_kind` sequence against a plain load rather than just
-/// a count, so a bug that reshuffled which body holds what (rather than changing how many) would
-/// still fail this.
+/// Неразрешимое имя `-give` не роняет загрузку и не трогает чужого оружия: диагностика (`load_population`, тот же stderr, что у выбора/ходов) и поведение как без `-give`. Сравнивается ВСЯ последовательность `held_kind` с обычной загрузкой, не только счёт, чтобы ошибка, перетасовавшая кто что держит, тоже провалила тест.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
@@ -241,9 +210,7 @@ fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
         eprintln!("skip: KDR game dir unavailable ({})", base.display());
         return;
     }
-    // Обе загрузки должны получить ОДНУ раскладку. Живая игра сеет генератор
-    // часами (`crate::logic::rng`), значит без закрепления второй заход расставил бы тела
-    // иначе, и сравнение «до и после» сравнивало бы две разные карты.
+    // Обе загрузки получают ОДНУ раскладку: живая игра сеет генератор часами (`crate::logic::rng`), без закрепления второй заход расставил бы тела иначе, и сравнение сравнивало бы две разные карты.
     let held_kinds = |assets: Rc<Assets>, give: Option<&str>| -> Vec<Option<usize>> {
         pin_level_rng("h_house");
         let scene = GameScene::load_debug(
@@ -275,20 +242,7 @@ fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
     );
 }
 
-/// M12 (P1-17): the `specops` regression, on the real level that produced it.
-///
-/// `AiSide::comparator_for` used to answer `None` for `patrol`/`patroltech` because the first
-/// attempt to wire them handed the patrol predicate the naive `MP / mp_per_hex` disc, and
-/// `h_house`'s `specops` walked twenty hexes out of the fight. This asserts the two halves of
-/// what closed it, on the shipped data rather than on a fixture:
-///
-/// 1. the reserve really bites -- the walking radius is a small fraction of the move-range
-///    budget the same body's overlay would draw;
-/// 2. the route the patrol comparator picks is inside that radius, so no body can walk out of
-///    the fight through this path however the predicate rates the cells.
-///
-/// [`Self::an_enemy_turn_shoots_the_player`](fn@an_enemy_turn_shoots_the_player) is the other
-/// half of the same oracle: it fails the moment a patrol body repositions instead of firing.
+/// Регрессия `specops` на настоящем уровне. `AiSide::comparator_for` отвечал `None` для `patrol`/`patroltech`, потому что первая проводка отдала патрульному предикату наивный диск `MP / mp_per_hex`, и `specops` `h_house` уходили на двадцать гексов от боя. Проверяются две половины того, что это закрыло, на шипнутых данных: (1) резерв реально кусает — радиус ходьбы малая доля бюджета дальности оверлея того же тела; (2) маршрут патрульного компаратора лежит внутри радиуса, так что ни одно тело не уйдёт из боя этим путём, как бы предикат ни оценивал клетки. [`Self::an_enemy_turn_shoots_the_player`](fn@an_enemy_turn_shoots_the_player) — другая половина того же оракула: падает, как только патрульное тело переставляется вместо стрельбы.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
@@ -325,9 +279,7 @@ fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
             .expect("filtered on `movement.is_some()`")
             .mp_per_hex;
         let unit_inv = scene.unit_inv.expect("a real level loads unit_inv.txt");
-        // The FIXED half of the reserve, which no fire-mode rung can hand back: a full sweep
-        // plus a pose change. `8 + 7` on the shipped file, computed rather than spelled so the
-        // assertion still means the same thing under a data overlay.
+        // ФИКСИРОВАННАЯ половина резерва, которую не вернёт ни одна ступень режима огня: полный разворот плюс смена позы. `8 + 7` на шипнутом файле, вычисляется, а не пишется, чтобы утверждение не менялось при оверлее данных.
         let fixed = ai_node::angle_mp(std::f32::consts::TAU, unit_inv.turn_threshold_radians())
             + unit_inv.mps_for_pose_change;
         assert_eq!(fixed, 15, "the shipped unit_inv.txt reserves 8 + 7");
@@ -345,9 +297,7 @@ fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
             scene.ai_reposition_route(body, target, ai_node::HexComparatorKind::Patrol)
         {
             routed += 1;
-            // A hex path may wind, but it cannot leave the disc the candidates came from: the
-            // winner is a cell of `candidate_disc(current, radius)`, so its Chebyshev offset
-            // from the start is bounded by the radius.
+            // Путь по гексам может вилять, но не выйдет за диск, из которого взяты кандидаты: победитель — клетка `candidate_disc(current, radius)`, ограничена радиусом чебышёвским смещением от старта.
             let sealed = scene.sealed_grid.as_ref().expect("h_house has a grid");
             let start = sealed
                 .coords(scene.body(body).hex)
@@ -369,20 +319,8 @@ fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
     );
 }
 
-/// An enemy `patrol` body IN weapon range of a seen target walks on its turn.
-///
-/// The whole of the owner's `h_house` report: five enemy bodies, every one a `patrol` row
-/// (`h_house.txt`: loris `ss_p`, three controllers `p_p`, the drone `sst_p`), all seeing the
-/// squad and none taking a step -- only TURNED and SHOOT lines. The engine's answer is
-/// `sub_59FD00`, which has no in-range gate (see the unit test
-/// `logic::ai_turn::tests::a_patrol_body_that_already_covers_the_target_repicks_its_cell_every_turn`
-/// for the three disassembler sites); this is the same claim through the REAL scene: real grid,
-/// real weapons, real vision, the enemy's own turn played out by the ring.
-///
-/// Staged, because a fresh `h_house` load parks its five controllers 21+ units out: the test
-/// puts one of them a couple of hexes off the player -- inside his weapon's range by a wide
-/// margin -- and asserts the body's OWN walk (`walk_start` with its actor number, and the hex
-/// really changing) before the side's turn is over.
+/// Враждебный `patrol` В радиусе оружия от увиденной цели ХОДИТ на своём ходу. Весь отчёт владельца по `h_house`: пять врагов, каждый строка `patrol` (loris `ss_p`, три controller `p_p`, дрон `sst_p`), все видят отряд и никто не делает шага — только строки TURNED и SHOOT. Ответ движка — `sub_59FD00`, у него нет гейта «в радиусе» (три места дизассемблера — в юнит-тесте `logic::ai_turn::tests::a_patrol_body_that_already_covers_the_target_repicks_its_cell_every_turn`); здесь то же утверждение через НАСТОЯЩУЮ сцену: сетка, оружие, зрение, ход врага отыгран кольцом.
+/// Стенд: свежая загрузка `h_house` паркует пять controller в 21+ юнитах, поэтому один ставится в паре гексов от игрока (заведомо в радиусе его оружия) и проверяется СОБСТВЕННАЯ ходьба тела (`walk_start` с его номером, гекс действительно меняется) до конца хода стороны.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
@@ -407,8 +345,7 @@ fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
         .map(|(number, _)| number)
         .expect("h_house seats patrol-row controllers at load");
 
-    // A real cell two or three hexes off the player: inside any long arm's range, and
-    // reachable, so the reposition route has something to cross.
+    // Настоящая клетка в двух-трёх гексах от игрока: внутри радиуса любого дальнобойного и достижима, переставляться есть куда.
     let sealed = scene.sealed_grid.clone().expect("h_house has a grid");
     let occupancy = scene.occupancy_by_hex();
     let field = PassField::compute(&sealed, scene.body(player).hex, occupant_lookup(&occupancy));
@@ -464,16 +401,7 @@ fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
     );
 }
 
-/// M12 (P1-17), part C: the three `CivilianNode` seams `8708e88` left on their defaults.
-///
-/// `AiWorld::civilian_set_gait`, `civilian_has_weapon` and `civilian_reload` were defined,
-/// called by the node every frame and NOT overridden here, so in a running level a shot
-/// civilian neither ran nor reloaded. The fourth change is what makes the third reachable:
-/// `civilian_loaded_weapon` used to answer the same question as `civilian_has_weapon`, so the
-/// node's "armed but empty -> reload" arm could not be entered by any body at all.
-///
-/// Asserted through the trait, not through the inherent methods, because the defect was that
-/// the TRAIT impl was missing while the inherent methods were all there.
+/// Три шва `CivilianNode`, остававшиеся на умолчаниях: `AiWorld::civilian_set_gait`, `civilian_has_weapon`, `civilian_reload` определены, зовутся узлом каждый кадр и здесь НЕ переопределены, так что в живом уровне раненый гражданский не бежал и не перезаряжался. Четвёртая правка делает третью достижимой: `civilian_loaded_weapon` отвечал на тот же вопрос, что `civilian_has_weapon`, и ветка узла «вооружён, но пуст → перезарядить» была недостижима для любого тела. Проверка идёт через трейт, а не inherent-методы: дефект был в отсутствующем TRAIT-impl при наличии inherent-методов.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
@@ -491,14 +419,11 @@ fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
     assert!(AiWorld::civilian_has_weapon(&scene, armed));
     assert!(AiWorld::civilian_loaded_weapon(&scene, armed));
 
-    // Empty the magazine: the two questions must now DIFFER, which is the whole point.
+    // Магазин пуст: два вопроса теперь РАЗЛИЧАЮТСЯ — в этом и смысл.
     let slot = carried::armed_slot(&scene.body(armed).inventory, &scene.item_tables)
         .expect("just checked")
         .0;
-    // ⚠️ **Доказано данными: NO shipped `h_house` body carries a spare box of its own
-    // caliber**, so the reload half has to be given one -- otherwise `sub_566AD0` refuses and
-    // the seam would be exercised only through its "no". Measured, not assumed: the search
-    // above was first written to require one and found nothing on the whole level.
+    // Измерено на данных: НИ У ОДНОГО тела `h_house` нет запасной коробки своего калибра, поэтому половине перезарядки её нужно дать — иначе `sub_566AD0` отказывает, и шов проверялся бы только через «нет». Поиск выше писался с требованием коробки и не нашёл ничего на всём уровне.
     let ammo_name = match scene.body(armed).inventory.slot(slot) {
         Some(carried::Carried::Weapon {
             ammo: Some(name), ..
@@ -527,11 +452,11 @@ fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
         "an empty magazine must read as UNLOADED, or the reload arm is unreachable"
     );
 
-    // ...and the reload seam really reloads, through `GameScene::reload_body`.
+    // Шов перезарядки действительно перезаряжает — через `GameScene::reload_body`.
     assert!(AiWorld::civilian_reload(&mut scene, armed));
     assert!(AiWorld::civilian_loaded_weapon(&scene, armed));
 
-    // The gait seam is `GameScene::set_gait`, so it writes the field the mover reads.
+    // Шов походки — `GameScene::set_gait`, пишет поле, которое читает ходок.
     AiWorld::civilian_set_gait(&mut scene, armed, movepoints::Gait::Run);
     assert_eq!(
         scene.body(armed).gait,
@@ -544,15 +469,7 @@ fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
     );
 }
 
-/// M8 block 8, wired end to end on a shipped map: the `H` key arms the mode, the next click
-/// runs `sub_562040`'s gates and `sub_56FBF0`'s roll, and a taken robot is the player's
-/// **forever**.
-///
-/// `h_house` ships three robots (two `patrol_drone`, one `cyber_spider`) against the player's
-/// own `wisdom 70` body, so the whole chain runs against real `tech.txt`/`people.txt` numbers
-/// rather than a fixture. The actor's wisdom is raised for the roll alone: at the shipped
-/// `70 vs 60` the chance is exactly `0.5` and the outcome would be a coin flip on the level's
-/// seed, which would make this test say nothing on half the runs.
+/// Клавиша `H` взводит режим, следующий клик проходит гейты `sub_562040` и бросок `sub_56FBF0`, а взятый робот остаётся игроку НАВСЕГДА. `h_house` несёт три робота (два `patrol_drone`, один `cyber_spider`) против тела игрока `wisdom 70`, цепочка идёт на настоящих числах `tech.txt`/`people.txt`. Мудрость актёра поднята только для броска: при шипнутом `70 vs 60` шанс ровно `0.5`, исход — монетка по зерну уровня, и тест на половине запусков ничего бы не говорил.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
@@ -560,18 +477,16 @@ fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows -- see Scripts/Spawn/h_house.txt");
     };
-    // Out of combat `sub_5C3800` skips gate 5 AND makes `AccessibilityCalcer` ignore the move
-    // budget, which is the state a player hacks in before the shooting starts.
+    // Вне боя `sub_5C3800` пропускает гейт 5 И заставляет `AccessibilityCalcer` игнорировать бюджет хода: игрок взламывает в таком состоянии до перестрелки.
     scene.debug_pin_combat_mode(Some(false));
     scene.select(hacker);
 
-    // The `H` key is the ORIGINAL's binding (`locale.txt`), and the bit is sticky.
+    // `H` — привязка ОРИГИНАЛА (`locale.txt`), бит липкий.
     assert!(!scene.debug_hack_mode());
     scene.toggle_hack_mode();
     assert!(scene.debug_hack_mode(), "sub_56B700 raised the bit");
 
-    // The cursor manager the click will resolve is `3 Hack`, over the whole chain -- with a
-    // selection, without one, over a body or over nothing.
+    // Менеджер курсора, который разрешит клик, — `3 Hack` по всей цепи: с выделением, без, над телом или над пустым.
     assert_eq!(
         cursor_manager::select_manager(
             false,
@@ -590,8 +505,7 @@ fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
     );
     let reward = scene.body(robot).experience_for_hack;
     assert!(reward > 0, "a shipped robot row pays for being hacked");
-    // A certain success: `(500 - intelligence) * 2 + 30` is far past 100, so `sub_527440`
-    // takes its `1.0f` branch and only a `1.0` draw could still fail.
+    // Верный успех: `(500 - intelligence) * 2 + 30` далеко за 100, `sub_527440` идёт веткой `1.0f`, провалить мог бы только draw `1.0`.
     scene.body_mut(hacker).wisdom = 500;
     let experience_before = scene
         .body(hacker)
@@ -630,8 +544,7 @@ fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
         "`gf_hack_succeed` must reach the message pane, not just the log"
     );
 
-    // Irreversible, and visible as such: the robot is now on the actor's own side, so gate 3
-    // (`gf_can_not_hack_teammate`, «Уже взломан.») refuses a second attempt.
+    // Необратимо и видно: робот теперь на стороне актёра, гейт 3 (`gf_can_not_hack_teammate`, «Уже взломан.») отказывает второй попытке.
     scene.select(hacker);
     assert!(!scene.debug_hack(robot), "a teammate cannot be hacked");
     assert_eq!(
@@ -645,15 +558,7 @@ fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
     );
 }
 
-/// **(б): полиция целится во взломанного дрона НАПРЯМУЮ** — вопрос цели ИИ идёт
-/// предикатом `sub_5767A0` (ключ стороны: `4` → литерал `"player"`, `2` → подкоманда), а не
-/// сравнением подкоманд. `[ДАН]` `alignment.txt`: `police` перечисляет `player` во врагах,
-/// поэтому после взлома (сторона 2→4, ключ `player`) бывшие свои видят дрон целью сами, без
-/// группового зрения (`sub_5B4AC0`) — как в журнале владельца: hp 16→4→0 от полиции.
-///
-/// Краснеет на предикате по подкомандам: дрон с нестертым/стертым `subteam` там — «своя»
-/// (`is_enemy("police", "police")` ложь), и цель ИИ не назначается никогда; групповое зрение
-/// в [`GameScene::ai_target_for`] не входит.
+/// Полиция целится во взломанного дрона НАПРЯМУЮ: вопрос цели ИИ идёт предикатом `sub_5767A0` (ключ стороны: `4` → литерал `"player"`, `2` → подкоманда), а не сравнением подкоманд. [ДАН] `alignment.txt`: `police` перечисляет `player` во врагах, поэтому после взлома (сторона 2→4, ключ `player`) бывшие свои видят дрон целью сами, без группового зрения (`sub_5B4AC0`) — как в журнале владельца: hp 16→4→0 от полиции. Краснеет на предикате по подкомандам: дрон с нестёртым/стёртым `subteam` там «своя» (`is_enemy("police", "police")` ложь), цель ИИ не назначается никогда; групповое зрение в [`GameScene::ai_target_for`] не входит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn police_aim_at_the_hacked_drone_directly_not_only_through_the_group_answer() {
@@ -661,7 +566,7 @@ fn police_aim_at_the_hacked_drone_directly_not_only_through_the_group_answer() {
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
-    // Наблюдатель -- другое тело полиции с подкомандой (второй дрон), не сама цель.
+    // Наблюдатель — другое тело полиции с подкомандой (второй дрон), не сама цель.
     let observer = scene
         .bodies()
         .find(|(number, placement)| {
@@ -671,8 +576,7 @@ fn police_aim_at_the_hacked_drone_directly_not_only_through_the_group_answer() {
         })
         .map(|(number, _)| number)
         .expect("h_house ставит нескольких роботов pt_p -> police [ДАН]");
-    // Видимость строим сами, как в проверке группового зрения: юнит в сторону от цели,
-    // глубоко внутри внутреннего радиуса обзора, где конус и стены не спрашиваются.
+    // Видимость строим сами, как в проверке группового зрения: юнит в сторону от цели, глубоко внутри внутреннего радиуса обзора, где конус и стены не спрашиваются.
     let here = scene.body(robot).position;
     scene.body_mut(observer).position = [here[0] + 1.0, here[1], here[2]];
     assert_ne!(
@@ -697,15 +601,7 @@ fn police_aim_at_the_hacked_drone_directly_not_only_through_the_group_answer() {
     );
 }
 
-/// F4: **один взлом — ровно одна панель техники.** Живой лог показал обратное: игрок взял
-/// ОДНОГО робота, а по верху экрана зажглись ТРОЕ, потому что `icon_frame` набирал список
-/// вовсе без команды (`is_vehicle && is_robot && !dead`).
-///
-/// В оригинале список `HackVehicleMgr` пополняет только `sub_570D30`, только по событию `3`
-/// (`ChangeTeam`, `sub_5287F0`), и внутри стоит `cmp eax, 4` / `jne` @ `0x570D8B` — команда
-/// РОВНО `player`. Здесь это проверено на шипнутой карте: `h_house` ставит нескольких живых
-/// роботов, и до взлома панелей быть не должно ВООБЩЕ, а после — ровно одна, того самого
-/// тела, и с жёлтой рамкой (взломанный робот становится выделенным, `sub_56B0E0`).
+/// Один взлом — ровно одна панель техники (раньше взяли ОДНОГО робота, а зажглись ТРОЕ: `icon_frame` набирал список без команды, `is_vehicle && is_robot && !dead`). У оригинала `HackVehicleMgr` пополняет только `sub_570D30`, только по событию `3` (`ChangeTeam`, `sub_5287F0`), и там `cmp eax, 4` / `jne` @ `0x570D8B` — команда РОВНО `player`. Проверено на шипнутой карте: `h_house` ставит нескольких живых роботов, до взлома панелей нет вовсе, после — одна, того самого тела, с жёлтой рамкой (взломанный робот становится выделенным, `sub_56B0E0`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn only_robots_on_the_player_side_get_a_hack_panel() {
@@ -713,8 +609,7 @@ fn only_robots_on_the_player_side_get_a_hack_panel() {
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
-    // Ради самого дефекта: роботов на карте должно быть БОЛЬШЕ одного, иначе «показал троих»
-    // этим тестом не поймать.
+    // Роботов на карте БОЛЬШЕ одного, иначе «показал троих» этим тестом не поймать.
     let live_robots = scene
         .bodies()
         .filter(|(index, placement)| {
@@ -726,7 +621,7 @@ fn only_robots_on_the_player_side_get_a_hack_panel() {
         "h_house ships three robots -- got {live_robots}"
     );
 
-    // До взлома все они чужие ⇒ ряд техники ПУСТ. Старый предикат дал бы здесь `live_robots`.
+    // До взлома все чужие ⇒ ряд техники ПУСТ; старый предикат дал бы `live_robots`.
     assert!(
         scene.icon_frame(1024, 768).vehicles.is_empty(),
         "ни один робот ещё не в команде игрока -- панелей быть не должно"
@@ -752,8 +647,7 @@ fn only_robots_on_the_player_side_get_a_hack_panel() {
     );
     assert_eq!(vehicles[0].body, robot, "и это ровно взломанное тело");
     assert_eq!(vehicles[0].number, 1, "номер -- порядковый, с единицы");
-    // Подсветка -- «это текущее выделенное тело», а не «взломан»: `sub_56B0E0` сделал
-    // взломанного робота выделенным, значит рамка горит.
+    // Подсветка — «это текущее выделенное тело», а не «взломан»: `sub_56B0E0` сделал взломанного робота выделенным, рамка горит.
     assert_eq!(scene.selected, Some(robot));
     assert!(vehicles[0].selected);
     assert_eq!(
@@ -761,8 +655,7 @@ fn only_robots_on_the_player_side_get_a_hack_panel() {
         crate::level::enemy_icons::HACK_PICTURES[1]
     );
 
-    // ...а стоит выделить кого-то другого -- панель остаётся, рамка гаснет. Именно это
-    // отличает «выделен» от «взломан»: список не меняется, кадр иконки меняется.
+    // Выделить другого — панель остаётся, рамка гаснет: так «выделен» отличается от «взломан» (список не меняется, меняется кадр иконки).
     scene.select(hacker);
     let vehicles = scene.icon_frame(1024, 768).vehicles;
     assert_eq!(
@@ -777,14 +670,7 @@ fn only_robots_on_the_player_side_get_a_hack_panel() {
     );
 }
 
-/// [ДИЗ] `HumanIcons::sub_570C70` спрашивает у сущности слот 5 (`AsHuman`) и выходит на
-/// `0x570CA5`, если тот вернул NULL — то есть ЛЕВЫЕ панели отряда не видят технику вовсе,
-/// и проверка команды до неё даже не доходит. У `VehicleEntity` слот 5 — это
-/// `0x4ED350 = xor eax,eax; ret`.
-///
-/// Дефект, который тест ловит (найден владельцем на живом запуске 2026-08-13): взломанный
-/// робот получал СВОЮ верхнюю панель и одновременно занимал строку в стопке отряда — с пустой
-/// аватаркой, потому что портрет ему взять неоткуда. Разбор:
+/// [ДИЗ] `HumanIcons::sub_570C70` спрашивает у сущности слот 5 (`AsHuman`) и выходит на `0x570CA5`, если тот вернул NULL: ЛЕВЫЕ панели отряда техники не видят вовсе, проверка команды до них не доходит (у `VehicleEntity` слот 5 — `0x4ED350 = xor eax,eax; ret`). Дефект: взломанный робот получал СВОЮ верхнюю панель и одновременно занимал строку в стопке отряда — с пустой аватаркой, потому что портрет взять неоткуда.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hacked_robot_takes_a_top_panel_but_never_a_squad_row() {
@@ -802,10 +688,10 @@ fn a_hacked_robot_takes_a_top_panel_but_never_a_squad_row() {
     assert!(scene.debug_hack(robot), "the hack must land");
     assert_eq!(scene.body(robot).team, squad::PLAYER_TEAM);
 
-    // Верхняя панель ему полагается...
+    // Верхняя панель ему полагается…
     assert_eq!(scene.icon_frame(1024, 768).vehicles.len(), 1);
 
-    // ...а строка в отряде -- нет. Ни одной новой, и ни одной без имени.
+    // …а строка в отряде нет: ни одной новой и ни одной без имени.
     let monitors = scene.hud_state().monitors;
     assert_eq!(
         monitors.len(),
@@ -822,18 +708,7 @@ fn a_hacked_robot_takes_a_top_panel_but_never_a_squad_row() {
     );
 }
 
-/// Далёкого робота хакер СНАЧАЛА ОБХОДИТ НОГАМИ, и только дойдя — взламывает.
-///
-/// ≙ `sub_56AE20` состояние `2`: слот 4 (`sub_56DA70`) видит, что цель не вплотную, слот 1
-/// (`sub_5683A0`) строит `MoveActivity` до клетки из таблицы поля проходимости, и по её концу
-/// `sub_570460` доводит действие. Разбор — [`crate::logic::hack::needs_approach`].
-///
-/// ⛔ **Замер владельца на живой игре 2026-08-29** и есть повод этой проверки: «хакер не
-/// подбегает к роботу, стоит на месте, очки тратятся только на взлом». Порт отказывал в
-/// подходе по неверному чтению таблицы `dword_70FFD0`.
-///
-/// Проверено МУТАЦИЕЙ: если `hack_body_inner` вернуть прежний отказ вместо
-/// `start_hack_approach`, первый же `assert` краснеет — робот остаётся чужим и ходьбы нет.
+/// Далёкого робота хакер СНАЧАЛА ОБХОДИТ НОГАМИ, и только дойдя — взламывает. ≙ `sub_56AE20` состояние `2`: слот 4 (`sub_56DA70`) видит, что цель не вплотную, слот 1 (`sub_5683A0`) строит `MoveActivity` до клетки из таблицы поля проходимости, по её концу `sub_570460` доводит действие ([`crate::logic::hack::needs_approach`]). Замер владельца: «хакер не подбегает к роботу, стоит на месте, очки тратятся только на взлом» — порт отказывал в подходе по неверному чтению таблицы `dword_70FFD0`. Мутация: если `hack_body_inner` вернёт прежний отказ вместо `start_hack_approach`, первый же `assert` краснеет (робот чужой, ходьбы нет).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_far_robot_is_walked_up_to_before_the_roll() {
@@ -842,12 +717,7 @@ fn a_far_robot_is_walked_up_to_before_the_roll() {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
     scene.debug_pin_combat_mode(Some(false));
-    // В оригинале подход ходока прерывается на первом же НОВОМ враге в поле
-    // зрения (гейт `OpponentViewDrv`/`ReactionDrv`, спека KDR-83), а полиция h_house
-    // (`controller_w_n`, метка `p_p` → подкоманда `police`) открывается по дороге. Само
-    // прерывание меряют `logic_walk_interrupt.rs` и сценарий
-    // `kdr83_walk_interrupt.kdr`; здесь проверяется механика подхода, поэтому полиция на
-    // время проверки нейтральна и ходьба доходит.
+    // У оригинала подход прерывается на первом НОВОМ враге в поле зрения (гейт `OpponentViewDrv`/`ReactionDrv`), а полиция h_house (`controller_w_n`, метка `p_p` → подкоманда `police`) открывается по дороге. Само прерывание меряют `logic_walk_interrupt.rs` и сценарий `kdr83_walk_interrupt.kdr`; здесь проверяется механика подхода, поэтому полиция на время нейтральна, и ходьба доходит.
     scene.debug_set_relation(
         alignment::PLAYER_FACTION,
         "police",
@@ -880,7 +750,7 @@ fn a_far_robot_is_walked_up_to_before_the_roll() {
         "подход отложил именно этот взлом"
     );
 
-    // ...и ноги действительно идут. Кадры крутятся, пока держится ходьба.
+    // Ноги действительно идут: кадры крутятся, пока держится ходьба.
     let tick = Duration::from_millis(16);
     for _ in 0..4_000 {
         if scene.debug_pending_hack().is_none() {
@@ -898,14 +768,10 @@ fn a_far_robot_is_walked_up_to_before_the_roll() {
         squad::PLAYER_TEAM,
         "по прибытии сработал слот 6 -- робот перешёл к игроку"
     );
-    // ⚠️ Очки хода здесь НЕ проверяются, и это не пропуск: проверка идёт ВНЕ боя, а вне боя
-    // `sub_518DF0` не списывает ничего вовсе (`crate::logic::movepoints::spend_mp`) — ни за
-    // дорогу, ни за попытку. Цену самой попытки меряет
-    // `a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not`.
+    // Очки хода здесь НЕ проверяются: проверка идёт ВНЕ боя, а вне боя `sub_518DF0` не списывает ничего (`crate::logic::movepoints::spend_mp`) — ни за дорогу, ни за попытку. Цену попытки меряет `a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not`.
 }
 
-/// M8 block 8: gate 6 (`0x562769`, `jge`) refuses a robot brighter than the hacker, and says
-/// so on the screen rather than in the log alone.
+/// Гейт 6 (`0x562769`, `jge`) отказывает роботу умнее хакера и говорит об этом на экране, а не только в логе.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
@@ -925,11 +791,9 @@ fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
     );
     assert_ne!(scene.body(robot).team, squad::PLAYER_TEAM);
 
-    // ...and ONE point of implant bonus is enough to pass it, because the gate is `jge` and
-    // `sub_516C50` adds the worn bonus in. Both halves of one line.
+    // ОДНОГО очка бонуса импланта хватает: гейт `jge`, а `sub_516C50` прибавляет носимый бонус. Обе половины одной строки.
     scene.body_mut(hacker).wisdom_bonus = 1;
-    // The roll itself is the level seed's business; what is asserted is that the GATE no
-    // longer refuses.
+    // Бросок — дело зерна уровня; утверждается, что ГЕЙТ больше не отказывает.
     stand_next_to(&mut scene, hacker, robot);
     let _rolled = scene.debug_hack(robot);
     assert_ne!(
@@ -939,7 +803,7 @@ fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
     );
 }
 
-/// M8 block 8: a `type = tech` body (a car, a gate) is not hackable at all -- `sub_517300`.
+/// Тело `type = tech` (машина, ворота) не взламывается вовсе — `sub_517300`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vehicle_that_is_not_a_robot_is_refused_outright() {
@@ -966,20 +830,7 @@ fn a_vehicle_that_is_not_a_robot_is_refused_outright() {
     );
 }
 
-/// M11-fix, audit `docs/audit/m5-tactical.md` F2: [`GameScene::visible_targets`] traces at the
-/// bodies' LIVE stance, on both ends of the ray.
-///
-/// The test does not assume that crouching changes any particular pair's answer -- it SEARCHES
-/// the shipped levels for a pair whose answer `vision::body_visible` itself gives differs
-/// between the standing and the crouching flag, and only then checks that the scene agrees with
-/// the crouching one. That keeps the expectation coming from `logic::vision` (an independent
-/// source that this file's change does not touch) rather than from the code under test, and it
-/// makes the test impossible to satisfy vacuously: if no such pair exists anywhere in the list,
-/// the test fails rather than passing quietly.
-///
-/// The stance is written directly into the placement rather than through
-/// [`GameScene::set_stance`], on purpose: that setter has its own MP and scuba gates and
-/// what is under test here is the visibility read, not the gate.
+/// [`GameScene::visible_targets`] трассирует по ЖИВОЙ стойке тел на обоих концах луча. Тест не предполагает, что присед меняет ответ конкретной пары: он ИЩЕТ в шипнутых уровнях пару, у которой ответ `vision::body_visible` различается между стоячим и приседшим флагом, и лишь затем проверяет, что сцена согласна с приседшим. Ожидание берётся из `logic::vision` (независимый источник), а не из проверяемого кода, и тест не пройти вхолостую: если такой пары нет нигде, он падает. Стойка пишется прямо в размещение, а не через [`GameScene::set_stance`]: у того свои гейты MP и водолаза, а проверяется чтение видимости.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
@@ -988,7 +839,7 @@ fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
     let mut checked_observer_side = false;
     for level in LEVELS {
         let mut scene = real_level(level);
-        // Whose visibility does the TARGET's own crouch change, and whose the OBSERVER's?
+        // Чью видимость меняет присед ЦЕЛИ и чью — НАБЛЮДАТЕЛЯ.
         let (target_pair, observer_pair) = {
             let Some(grid) = scene.sealed_grid.as_ref() else {
                 continue;
@@ -1082,9 +933,7 @@ fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
     );
 }
 
-/// The class a body gets is decided by shipped data and reaches the AI through `sense`. Held
-/// against the bodies on the SAME level that are not assault, so a `sense` that answered `true`
-/// for everybody would fail here.
+/// Класс тела решают шипнутые данные, и он доходит до ИИ через `sense`. Сверка с телами ТОГО ЖЕ уровня, не assault, чтобы `sense`, отвечающий всем `true`, провалился.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn shipped_assault_rows_reach_the_ai_as_the_assault_class() {
@@ -1117,7 +966,7 @@ fn shipped_assault_rows_reach_the_ai_as_the_assault_class() {
         "...and non-assault ones, or the equality above is trivially satisfiable"
     );
 
-    // The level the rest of this file uses has none, which is why the check moved here.
+    // На уровне, которым пользуется остальной файл, их нет — поэтому проверка переехала сюда.
     let h_house = real_h_house();
     assert!(
         h_house
@@ -1127,27 +976,10 @@ fn shipped_assault_rows_reach_the_ai_as_the_assault_class() {
     );
 }
 
-/// P1-18: the levels whose shipped `Spawn/*.txt` carries an `r_bot` row -- measured with
-/// `grep -l r_bot`, which answers exactly these seven (`ai.txt` being the behaviour table
-/// itself, not a level). More than one because the first that LOADS is the one that matters and
-/// naming a single map would make this test hostage to that map's own loader debts.
+/// Уровни, чей шипнутый `Spawn/*.txt` несёт строку `r_bot` (`grep -l r_bot` отвечает ровно этими семью; `ai.txt` — сама таблица поведений, не уровень). Больше одного, потому что значит первый, который ЗАГРУЖАЕТСЯ, и одна карта сделала бы тест заложником её собственных долгов загрузчика.
 const REPAIR_BOT_LEVELS: &[&str] = &["factory", "service", "science", "radar", "sewer", "reactor"];
 
-/// **P1-18: the repair bot fires.** The acceptance criterion of this task, on shipped data.
-///
-/// Until this commit `bot_repair_shot` answered `false` for every body in the game, on the
-/// reading that a shot needs a target and `sub_5B71F0` has none this port could supply. The
-/// bytes say the opposite: `sub_5B71F0` builds its target descriptor from the SHOOTER's own
-/// entity id (`0x5b72f0 push esi`, `esi = [ebp+8]`), so the pull genuinely has no target and the
-/// missing piece was a TYPE ([`ShootTarget`]), not a subsystem.
-///
-/// Three things are pinned, and each one would have been green on its own before:
-///
-/// 1. the seam the node actually calls returns `true` and leaves a pull running;
-/// 2. that pull asks for the same clips a real shot does -- `Shoot`, then `ShootRecoil` per
-///    round -- which is the only thing a player can SEE of it;
-/// 3. **nobody's health moves.** A point shot that quietly went through the body pipeline would
-///    pass (1) and (2) and be a fabrication; this is the assertion that says it did not.
+/// Ремонтный бот стреляет — на шипнутых данных. Раньше `bot_repair_shot` отвечал `false` для всех тел игры по прочтению «выстрелу нужна цель, а у `sub_5B71F0` её нет, которую порт мог бы дать». Байты говорят обратное: `sub_5B71F0` строит дескриптор цели из id СТРЕЛКА (`0x5b72f0 push esi`, `esi = [ebp+8]`), у выстрела действительно нет цели, и не хватало ТИПА ([`ShootTarget`]), а не подсистемы. Закреплено три вещи (каждая могла быть зелёной отдельно): (1) шов, который зовёт узел, возвращает `true` и оставляет выстрел идущим; (2) он просит те же клипы, что настоящий выстрел — `Shoot`, затем `ShootRecoil` на патрон (это всё, что видит игрок); (3) ничьё здоровье не двигается: точечный выстрел, тихо прошедший через конвейер тел, прошёл бы (1) и (2) и был бы подделкой.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipped_repair_bot_really_fires_and_damages_nobody() {
@@ -1165,9 +997,7 @@ fn a_shipped_repair_bot_really_fires_and_damages_nobody() {
     let (mut scene, body, level) = found.expect(
         "one of the shipped r_bot levels must place a repair bot, or this test measures nothing",
     );
-    // `tech.txt`'s `repair_bot` row carries `weapons/hcyber` and `24,energy`, so `sub_4714D0`
-    // has something to answer with. A row that did not would be a DATA answer, and saying so
-    // beats a green test that proves nothing.
+    // В строке `repair_bot` `tech.txt` есть `weapons/hcyber` и `24,energy`, поэтому `sub_4714D0` есть чем ответить. Строка без них была бы ответом ДАННЫХ, и сказать это лучше зелёного теста, который ничего не доказывает.
     assert!(
         GameScene::body_weapon(scene.body(body), &scene.item_tables).is_some(),
         "{level}: the repair bot's own tech row must carry a weapon"
@@ -1213,8 +1043,7 @@ fn a_shipped_repair_bot_really_fires_and_damages_nobody() {
         "{level}: a point shot has no target entity and must take nobody's health"
     );
 
-    // ...and the body really does reach the AI as the class whose node makes that call. Without
-    // this the test would prove a seam nothing routes to.
+    // Тело действительно доходит до ИИ классом, чей узел делает этот вызов; иначе тест доказывал бы шов, в который ничего не ведёт.
     assert_eq!(
         AiWorld::sense(&scene, body).civilian,
         Some(ai_turn::CivilianBehaviour::Bot {
@@ -1224,16 +1053,7 @@ fn a_shipped_repair_bot_really_fires_and_damages_nobody() {
     );
 }
 
-/// **P1-18, the wiring half: a repair bot fires ON ITS OWN, inside a real turn.**
-///
-/// The test above drives the seam by hand. This one never mentions it: it plays whole civilian
-/// turns of the shipped `factory` through `ai_turn::AiSide` and `GameScene::tick`, exactly the
-/// two calls the running game makes, and watches for a pull whose target is a POINT.
-///
-/// Two turns, because the machine needs them: an `r_bot` in `thinkSearching` draws a cell and
-/// enters `thinkAttack` in the SAME tick (`sub_59B880` writes `*(this + 1) = 1` in the "дошел до
-/// заданной точки" branch) but ends its turn there, so the first shot can only fall on the turn
-/// after. That is the engine's own shape, not a delay this port added.
+/// Ремонтный бот стреляет САМ, внутри настоящего хода — проводка. Тест выше ведёт шов руками, этот шов не упоминает: гоняет целые мирные ходы `factory` через `ai_turn::AiSide` и `GameScene::tick` (два вызова, которые делает живая игра) и ждёт выстрел с целью-ТОЧКОЙ. Два хода, потому что так устроена машина: `r_bot` в `thinkSearching` вытягивает клетку и входит в `thinkAttack` в ТОМ ЖЕ тике (`sub_59B880` пишет `*(this + 1) = 1` в ветке «дошёл до заданной точки»), но на этом кончает ход, первый выстрел падает на следующий ход — форма движка, не задержка порта.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
@@ -1257,12 +1077,7 @@ fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
     let mut side =
         ai_turn::AiSide::new(i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"));
     let mut point_shots = 0_u32;
-    // `sub_5C3800` -- the same forced gate `a_real_civilian_turn_on_china_town_...` opens, and
-    // for the same reason. PINNED rather than poked once per frame: since `refresh_combat_mode`
-    // carries `sub_5C39D0`'s refill, a bare `scene.combat_mode = true` that `GameScene::tick`
-    // re-derives away every frame is a combat FLIP every frame, and each flip assigns every
-    // body a fresh turn's worth -- which would overwrite the `500` this test hands the bots
-    // below on the very next frame.
+    // `sub_5C3800` — тот же форсируемый гейт, что открывает `a_real_civilian_turn_on_china_town_...`, по той же причине. ЗАКРЕПЛЁН, а не дёргается раз: `refresh_combat_mode` несёт пополнение `sub_5C39D0`, и голое `scene.combat_mode = true`, которое `GameScene::tick` перевыводит каждый кадр, — боевой FLIP на каждом кадре, каждый flip выдаёт всем телам новый ход и затёр бы `500`, выданные ботам ниже.
     scene.debug_pin_combat_mode(Some(true));
     for _ in 0..2 {
         for &body in &bots {
@@ -1297,7 +1112,7 @@ fn an_assault_grenadier_hits_group_check_sees_the_cluster() {
     let mut scene = real_h_house();
     let (assault, victim, witness) = seat_assault_grenadier(&mut scene);
     assert_ne!(assault, witness);
-    // `sub_5B4310` в оригинале читает руки ПОСЛЕ `sub_5B7900` — гейт целиком, одной кнопкой.
+    // `sub_5B4310` у оригинала читает руки ПОСЛЕ `sub_5B7900`: гейт целиком, одной кнопкой.
     assert!(
         scene.ai_arm_grenade(assault, victim),
         "двое вплотную — «граната зацепит ещё одного» обязано пропустить бросок"
@@ -1312,8 +1127,7 @@ fn an_assault_grenadier_hits_group_check_sees_the_cluster() {
     );
 }
 
-/// Охота state `9` мирного (`sub_599EA0`, else) — безоружный мирный
-/// подбирает лежащий рядом ствол СЕБЕ В РУКИ, без цены MP; предмет уходит с земли.
+/// Охота state `9` мирного (`sub_599EA0`, else): безоружный мирный подбирает лежащий рядом ствол СЕБЕ В РУКИ, без цены MP; предмет уходит с земли.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unarmed_civilian_takes_a_reachable_ground_weapon_into_the_hands() {
