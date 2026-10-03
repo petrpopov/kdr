@@ -701,7 +701,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     );
 
     // Повторный прогон ТОГО ЖЕ взрыва — ничего: одноразовость (+400) на уровне фазы 1.
-    let debris_before = scene.debris.len();
+    let debris_before = scene.destruction.debris.len();
     scene.debug_drain_trace();
     scene.smash_destructibles(&explosion::Blast {
         point: blast_at,
@@ -718,7 +718,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         "повторный взрыв не ломает"
     );
     assert_eq!(
-        scene.debris.len(),
+        scene.destruction.debris.len(),
         debris_before,
         "повторный взрыв не сыплет"
     );
@@ -813,7 +813,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         }
     }
     assert!(
-        !scene.debris.is_empty(),
+        !scene.destruction.debris.is_empty(),
         "взрыв в ящике сыплет обломки (слой Density=150 на мелкой части)"
     );
     // Полёт: один подшаг времени меняет позиции; полный срок (12 с > LifeTime всех трёх слоёв) убирает ВСЕ обломки — они исчезают в полёте, не оседая.
@@ -834,7 +834,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         let _ = step;
     }
     assert!(
-        scene.debris.is_empty(),
+        scene.destruction.debris.is_empty(),
         "после 12 сек (LifeTime слоёв 10/7/12) обломков нет"
     );
     assert!(
@@ -931,7 +931,10 @@ fn a_blast_object_plays_only_the_extra_explosion_effect() {
             .all(|system| *system == "hit_medium_g_explosion"),
         "никаких спрайтов model_destruct: {systems:?}"
     );
-    assert!(scene.debris.is_empty(), "blast не даёт обломков-скинов");
+    assert!(
+        scene.destruction.debris.is_empty(),
+        "blast не даёт обломков-скинов"
+    );
     assert!(
         scene.debug_shard_pushes().is_empty(),
         "blast не даёт осколков"

@@ -39,19 +39,20 @@ impl GameScene {
         Vec<crate::level::gpu::ScatteredItemDraw>,
     ) {
         // 1. Записей, которых больше нет (подъём, `take_from_ground`), выгляд уносят с собой — как `sub_545B60` → `sub_401720`.
-        self.scattered_looks
+        self.destruction
+            .scattered_looks
             .retain(|index, _| self.world_drops.get(*index).is_some());
         // 2. Свежим записям — случайные угол и масштаб, по одному броску на предмет.
         let fresh: Vec<usize> = self
             .world_drops
             .iter()
             .map(|(index, _)| index)
-            .filter(|index| !self.scattered_looks.contains_key(index))
+            .filter(|index| !self.destruction.scattered_looks.contains_key(index))
             .collect();
         for index in fresh {
             let rotation_degrees = self.rng.next_f32() * SCATTERED_ROTATION_DEGREES;
             let scale = 1.0 + self.rng.next_f32();
-            self.scattered_looks.insert(
+            self.destruction.scattered_looks.insert(
                 index,
                 ScatteredLook {
                     rotation_degrees,
@@ -79,26 +80,31 @@ impl GameScene {
         unique.sort();
         unique.dedup();
         for key in &unique {
-            if self.scattered_kinds.contains_key(key) {
+            if self.destruction.scattered_kinds.contains_key(key) {
                 continue;
             }
             let kind = resolve_scattered_kind(&self.assets, key);
             if kind.is_none() {
                 eprintln!("kdr scattered item: skin {key:?} не загрузился -- предмет без модели");
             }
-            self.scattered_kinds.insert(key.clone(), kind);
+            self.destruction.scattered_kinds.insert(key.clone(), kind);
         }
         // 5. Сам список: позиция записи (z «пол + 0.1»), угол и масштаб из вида записи.
         let mut kinds: Vec<std::sync::Arc<crate::level::gpu::ScatteredItemKind>> = Vec::new();
         let mut items = Vec::with_capacity(primaries.len());
         for (index, primary) in &primaries {
-            let Some(kind) = self.scattered_kinds.get(primary).and_then(Option::as_ref) else {
+            let Some(kind) = self
+                .destruction
+                .scattered_kinds
+                .get(primary)
+                .and_then(Option::as_ref)
+            else {
                 continue;
             };
             if !kinds.iter().any(|seen| Arc::ptr_eq(seen, kind)) {
                 kinds.push(kind.clone());
             }
-            let Some(look) = self.scattered_looks.get(index) else {
+            let Some(look) = self.destruction.scattered_looks.get(index) else {
                 continue;
             };
             let Some(ground) = self.world_drops.get(*index) else {
@@ -118,8 +124,8 @@ impl GameScene {
             });
         }
         // 6. Обломки разрушенных объектов — тот же конвейер видов, но летящий обломок отдаёт ТЕКУЩУЮ точку и полный поворот Rz·Ry·Rx ([`Debris::angles`], тик [`Self::advance_destruction`] ≙ sub_4EF230); подъёма «пол + 0.1» у него нет — z из полёта.
-        for debris in &self.debris {
-            if !self.scattered_kinds.contains_key(&debris.skin) {
+        for debris in &self.destruction.debris {
+            if !self.destruction.scattered_kinds.contains_key(&debris.skin) {
                 let kind = resolve_scattered_kind(&self.assets, &debris.skin);
                 if kind.is_none() {
                     eprintln!(
@@ -127,9 +133,12 @@ impl GameScene {
                         debris.skin
                     );
                 }
-                self.scattered_kinds.insert(debris.skin.clone(), kind);
+                self.destruction
+                    .scattered_kinds
+                    .insert(debris.skin.clone(), kind);
             }
             let Some(kind) = self
+                .destruction
                 .scattered_kinds
                 .get(&debris.skin)
                 .and_then(Option::as_ref)
@@ -237,7 +246,7 @@ impl GameScene {
     ///    индексы дроу размещений имени в [`Self::prepared`] ([`Self::object_draws`]; индекс
     ///    размещения == индекс [`Self::level_objects`], оба из одного `document.object_placements`)
     ///    и [`Self::gpu`]`= None` — как скриптовый спавн; трассы построены на загрузке, пуля ходит
-    ///    по [`Self::object_traces`] (для разрушенного имени не строится). 3. Освободить гексы —
+    ///    по [`Destruction::object_traces`] (для разрушенного имени не строится). 3. Освободить гексы —
     ///    [`doors::Doors::force_open`], если объект в [`doors::DoorCells`] (разрушаемая мебель там
     ///    — «дверь» движка), и [`Self::grid_overlay_dirty`].
     /// 4. Звук + визуал по материалу (`crushtype` ↔ `obj+88`: Glass→1, Metal→2, Wood→3, Stone→4;
@@ -639,7 +648,7 @@ impl GameScene {
         }
         let spawned = shards.len();
         self.prepared.draws = Arc::from(draws);
-        self.shards.extend(shards);
+        self.destruction.shards.extend(shards);
         eprintln!(
             "kdr level {}: SHARDS {name}: {spawned} осколков, макс area {max_area:.4} \
              (MaxSquare {max_square})",
@@ -689,7 +698,7 @@ impl GameScene {
         ];
         let volume_root = (extents[0] * extents[1] * extents[2]).max(0.0).powf(0.25);
         let dir = normalized_dir(at, hitpoint);
-        let before = self.debris.len();
+        let before = self.destruction.debris.len();
         for layer in &layers {
             let single = |key: &str| layer.param_named(key).and_then(|v| v.first().copied());
             let triple = |key: &str| {
@@ -721,7 +730,7 @@ impl GameScene {
             };
             let count = (density * volume_root) as usize + 3;
             for piece in 0..count {
-                if self.debris.len() >= before + DEBRIS_CAP {
+                if self.destruction.debris.len() >= before + DEBRIS_CAP {
                     break;
                 }
                 let position = [
@@ -757,7 +766,7 @@ impl GameScene {
                 let draw = self.rng.next_f32() * scale_factor;
                 let scale = ((f64::from(draw) * 0.8 + f64::from(scale_factor) * 0.2)
                     * f64::from(volume_root)) as f32;
-                self.debris.push(Debris {
+                self.destruction.debris.push(Debris {
                     skin: format!("animations/skins/items/{}_{}.skin", material, piece % 5 + 1),
                     position,
                     angles,
@@ -769,11 +778,11 @@ impl GameScene {
                     lifetime,
                 });
             }
-            if self.debris.len() >= before + DEBRIS_CAP {
+            if self.destruction.debris.len() >= before + DEBRIS_CAP {
                 break;
             }
         }
-        let spawned = self.debris.len() - before;
+        let spawned = self.destruction.debris.len() - before;
         eprintln!(
             "kdr level {}: DEBRIS {name}: {} обломков ({} слоёв ModelDestructEffect, объём^¼ \
              {volume_root:.3})",
@@ -789,18 +798,18 @@ impl GameScene {
     /// * обломок ([ДИЗ] `sub_4EF230`): `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt (fmod 2π)`.
     /// Смерть обоих — `T = clock − birth > LifeTime` слоя: оригинал УДАЛЯЕТ летящий осколок/обломок (не оседает). Просроченные осколки прячутся нулевой матрицей дроу (без кадровой перезаписи — рендер пересобирает уровень этим же кадром).
     pub(in crate::level::scene) fn advance_destruction(&mut self, dt: f32) {
-        if self.shards.is_empty() && self.debris.is_empty() {
+        if self.destruction.shards.is_empty() && self.destruction.debris.is_empty() {
             return;
         }
         let now = self.clock_seconds;
-        for shard in &mut self.shards {
+        for shard in &mut self.destruction.shards {
             for axis in 0..3 {
                 shard.vel[axis] += shard.accel[axis] * dt;
                 shard.vel[axis] -= shard.vel[axis] * (shard.friction * dt);
                 shard.position[axis] += shard.vel[axis] * dt;
             }
         }
-        for piece in &mut self.debris {
+        for piece in &mut self.destruction.debris {
             for axis in 0..3 {
                 piece.vel[axis] += piece.accel[axis] * dt;
                 piece.position[axis] += piece.vel[axis] * dt + 0.5 * piece.accel[axis] * dt * dt;
@@ -809,9 +818,11 @@ impl GameScene {
             }
         }
         // Смерть по LifeTime (у трёх слоёв обломков сроки разные — 10/7/12 с). [ДИЗ 0x4EF265]: `comiss age, lifetime` + `jb` — обломок жив, пока `age < lifetime`; на равенстве ЗАКАНЧИВАЕТСЯ (`mov byte [edi+0x9C], 1`).
-        self.debris
+        self.destruction
+            .debris
             .retain(|piece| now - piece.birth < piece.lifetime);
         let expired: Vec<usize> = self
+            .destruction
             .shards
             .iter()
             .enumerate()
@@ -821,17 +832,18 @@ impl GameScene {
         if !expired.is_empty() {
             let mut draws = self.prepared.draws.to_vec();
             for index in &expired {
-                draws[self.shards[*index].draw_index].model = [0.0; 16];
+                draws[self.destruction.shards[*index].draw_index].model = [0.0; 16];
             }
             self.prepared.draws = Arc::from(draws);
             self.gpu = None;
             let survivors = expired.len();
-            self.shards
+            self.destruction
+                .shards
                 .retain(|shard| now - shard.birth <= shard.lifetime);
             eprintln!(
                 "kdr level {}: осколков истекло {survivors}, живо {}",
                 self.level_name,
-                self.shards.len()
+                self.destruction.shards.len()
             );
         }
     }
@@ -840,7 +852,8 @@ impl GameScene {
     /// Кадровый список — [`Self::render`] пушит его целиком, пересборка уровня ничего не теряет.
     pub(in crate::level::scene) fn shard_pushes(&self) -> Vec<(usize, [f32; 16])> {
         let now = self.clock_seconds;
-        self.shards
+        self.destruction
+            .shards
             .iter()
             .map(|shard| {
                 let t = (now - shard.birth).max(0.0);
@@ -856,37 +869,42 @@ impl GameScene {
 
     /// «Исход 4»: трейс меша destructible-размещения — ЛЕНИВО, по первому запросу пули, из мировых треугольников его дроу (образец пер-объектного трейса — дверной [`Self::vision_occluded`]/`door_vision`). Кэш не инвалидируется никогда: геометрия объекта статична, а разрушенные имена в запрос не попадают (гейт [`Self::destructible_mesh_hit`]).
     pub(in crate::level::scene) fn object_mesh_trace(&mut self, placement: usize) -> &WorldTrace {
-        self.object_traces.entry(placement).or_insert_with(|| {
-            let mut triangles = Vec::new();
-            for draw_index in self
-                .object_draws
-                .get(&placement)
-                .into_iter()
-                .flatten()
-                .copied()
-            {
-                let Some(draw) = self.prepared.draws.get(draw_index) else {
-                    continue;
-                };
-                if draw.indices.is_empty() {
-                    continue;
+        self.destruction
+            .object_traces
+            .entry(placement)
+            .or_insert_with(|| {
+                let mut triangles = Vec::new();
+                for draw_index in self
+                    .object_draws
+                    .get(&placement)
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                {
+                    let Some(draw) = self.prepared.draws.get(draw_index) else {
+                        continue;
+                    };
+                    if draw.indices.is_empty() {
+                        continue;
+                    }
+                    let model = glam::Mat4::from_cols_array(&draw.model);
+                    let position = |index: u32| {
+                        model
+                            .transform_point3(glam::Vec3::from(
+                                draw.vertices[index as usize].position,
+                            ))
+                            .to_array()
+                    };
+                    for corners in draw.indices.chunks_exact(3) {
+                        triangles.push([
+                            position(corners[0]),
+                            position(corners[1]),
+                            position(corners[2]),
+                        ]);
+                    }
                 }
-                let model = glam::Mat4::from_cols_array(&draw.model);
-                let position = |index: u32| {
-                    model
-                        .transform_point3(glam::Vec3::from(draw.vertices[index as usize].position))
-                        .to_array()
-                };
-                for corners in draw.indices.chunks_exact(3) {
-                    triangles.push([
-                        position(corners[0]),
-                        position(corners[1]),
-                        position(corners[2]),
-                    ]);
-                }
-            }
-            WorldTrace::build(triangles)
-        })
+                WorldTrace::build(triangles)
+            })
     }
 
     /// «Исход 4» ≙ исход трассы оригинала «4 = именованный объект»: ближайшее пересечение отрезка `from → to` с мешем ЦЕЛОГО destructible-объекта. Отсев — [`segment_touches_aabb`] по габариту размещения; среди зацепивших берётся БЛИЖАЙШИЙ (`t` вдоль отрезка, строго внутри). Возврат — `(имя, точка)` или `None`.

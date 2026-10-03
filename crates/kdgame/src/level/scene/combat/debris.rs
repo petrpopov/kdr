@@ -45,7 +45,7 @@ pub(in crate::level::scene) const WHAT_IS_SKIN_KEY: &str = "animations/skins/ite
 ///   `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·(dx·dy·dz)^¼`, `cvtpd2ps` (`0x68B1F0` = 0.8, `0x682110` = 0.2).
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::level::scene) struct Debris {
-    /// Разрешаемый логический путь скина (ключ [`Self::scattered_kinds`]).
+    /// Разрешаемый логический путь скина (ключ [`Destruction::scattered_kinds`]).
     pub(in crate::level::scene) skin: String,
     /// Где обломок НАХОДИТСЯ: при спавне — случайно внутри объёма части, дальше двигается тиком ([`Self::advance_destruction`]).
     pub(in crate::level::scene) position: [f32; 3],

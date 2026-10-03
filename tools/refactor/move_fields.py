@@ -72,8 +72,8 @@ def rewrite_text(text, mapping, var, group):
     fields = sorted(mapping, key=len, reverse=True)
     alt = "|".join(fields)
     recv = "|".join(RECEIVERS)
-    pat = re.compile(r"(?<![\w.])(%s)\.(%s)\b(?!\s*\()" % (recv, alt))
-    text = pat.sub(lambda m: "%s.%s.%s" % (m.group(1), var, mapping[m.group(2)]), text)
+    pat = re.compile(r"(?<![\w.])(%s)([ \t]*\n[ \t]*)?\.(%s)\b(?!\s*\()" % (recv, alt))
+    text = pat.sub(lambda m: "%s%s.%s.%s" % (m.group(1), m.group(2) or "", var, mapping[m.group(3)]), text)
     # цепочки `.scene.old` (например `self.scene.old`)
     pat2 = re.compile(r"(\.scene)\.(%s)\b(?!\s*\()" % alt)
     text = pat2.sub(lambda m: "%s.%s.%s" % (m.group(1), var, mapping[m.group(2)]), text)
@@ -125,14 +125,17 @@ def do_move(args):
         out_fields.extend(lines[f:l])
         fl = lines[l].strip()
         fl = re.sub(r"^%s:" % re.escape(name), "pub(in crate::level::scene) %s:" % mapping[name], fl)
-        out_fields.append("    " + fl)
+        out_fields.append("    " + fl.replace("super::", "crate::level::"))
     fixed = out_fields
     body = "\n".join(fixed)
+    news = set(mapping.values())
+    body = re.sub(r"\[`Self::(\w+)`\]", lambda m: m.group(0) if m.group(1) in news else "[`GameScene::%s`]" % m.group(1), body)
+    body = body.replace("super::", "crate::level::")
     STATE.mkdir(exist_ok=True)
     sf = STATE / (args.file + ".rs")
     sf.write_text(
-        "//! %s\n\nuse crate::level::scene::*;\n\n/// %s\npub(in crate::level::scene) struct %s {\n%s\n}\n"
-        % (args.doc, args.doc, args.group, body)
+        "use crate::level::scene::*;\n\n/// %s\npub(in crate::level::scene) struct %s {\n%s\n}\n"
+        % (args.doc, args.group, body)
     )
     # mod.rs: state
     first = sel[0][1]
@@ -201,6 +204,7 @@ def do_move(args):
     CTOR.write_text("\n".join(new_c))
     # --- обращения
     rewrite_all({a: b for a, b in mapping.items()}, args.var, args.group, skip={sf})
+    VAR[0] = args.var
     leftovers(mapping)
 
 
@@ -215,9 +219,12 @@ def rewrite_all(mapping, var, group, skip=()):
             p.write_text(n)
 
 
+VAR = [None]
+
+
 def leftovers(mapping):
     alt = "|".join(mapping)
-    pat = re.compile(r"\b(%s)\b" % alt)
+    pat = re.compile(r"(?<!\.%s)\.\s*(%s)\b(?!\s*\()" % (VAR[0], alt))
     for p in sorted(SCENE.rglob("*.rs")):
         for i, ln in enumerate(p.read_text().split("\n"), 1):
             if p.name == "constructors.rs" and False:

@@ -1378,7 +1378,7 @@ fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
         "расход вещества != 15·N; probe={probe:?}, rng={:?}",
         scene.rng
     );
-    let pieces = &scene.debris;
+    let pieces = &scene.destruction.debris;
     let layers = [
         (50.0, 6.0, 10.0), // Density, ScaleFactor, LifeTime слоя 1
         (150.0, 3.0, 7.0), // слоя 2
@@ -1435,14 +1435,21 @@ fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
     // Граница жизни: на age == lifetime слой уже НЕ жив ([ДИЗ] 0x4EF265 `jb`).
     scene.debug_advance_destruction(7.0);
     assert_eq!(
-        scene.debris.len(),
+        scene.destruction.debris.len(),
         counts[0] + counts[2],
         "на 7.0 слой 2 умер на равенстве, слои 1/10 и 3/12 живы"
     );
     scene.debug_advance_destruction(3.0); // age = 10.0 ровно
-    assert_eq!(scene.debris.len(), counts[2], "слой 1 умер на age == 10");
+    assert_eq!(
+        scene.destruction.debris.len(),
+        counts[2],
+        "слой 1 умер на age == 10"
+    );
     scene.debug_advance_destruction(2.0); // age = 12.0 ровно
-    assert!(scene.debris.is_empty(), "слой 3 умер на age == 12");
+    assert!(
+        scene.destruction.debris.is_empty(),
+        "слой 3 умер на age == 12"
+    );
 }
 
 /// Стекло — вход ПУЛИ (прилёт без цели в AABB) и вход СКРИПТА (`destruct(имя)`, DestructAct 0x630D10: radius 0 ⇒ безусловно). china_town ставит 85 стеклянных записей; обе записи ломаются одноразово, прилёт мимо всех коробок ничего не меняет.

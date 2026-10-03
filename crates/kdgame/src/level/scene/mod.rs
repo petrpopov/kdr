@@ -134,6 +134,7 @@ mod load;
 mod script_world;
 mod settings;
 mod snapshot;
+mod state;
 mod tactical;
 #[cfg(test)]
 mod tests;
@@ -151,6 +152,7 @@ pub use self::level_exit::*;
 pub use self::load::*;
 use self::settings::*;
 pub use self::snapshot::*;
+use self::state::*;
 pub use self::tactical::*;
 pub use self::ui::*;
 pub use self::world::*;
@@ -535,15 +537,8 @@ pub struct GameScene {
     /// Индексы дроу каждого размещения объектов (`индекс в document.object_placements` → дроу), для ВСЕХ размещений ([`StaticAssembly::object_draws`]).
     /// Скрыть разрушенный объект — опустошить геометрию его дроу в [`Self::prepared`] ([`Debris`], [`Self::gpu`]).
     object_draws: BTreeMap<usize, Vec<usize>>,
-    /// Обломки разрушенных объектов — скины `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН], все пятнадцать в поставке).
-    /// Рисуются как дроп с трупа ([`Self::scattered_item_frame`]); полёт — [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230` (слои `ModelDestructEffect`), двигает [`Self::advance_destruction`].
-    debris: Vec<Debris>,
-    /// ОСКОЛКИ стекла — треугольники меша разрушенного объекта ([ДИЗ] ctor `sub_4D0430` + тик `sub_4D1570`, слой `GlassDestruct` системы `wood_destruct`).
-    /// Геометрия — отдельный дроу в [`Self::prepared`] (`shard:{obj}:{i}`), матрица пушится каждый кадр ([`Self::shard_pushes`] → [`super::gpu::GpuLevel::set_draw_model_override`]); тик — [`Self::advance_destruction`].
-    shards: Vec<Shard>,
-    /// Ленивые трейсы мешей destructible-размещений: `индекс размещения → WorldTrace` мировых треугольников его дроу.
-    /// Строится по первому запросу пули ([`Self::destructible_mesh_hit`]) из [`super::gpu::draw_raw_triangles`]; геометрия статична, кэш не инвалидируется.
-    object_traces: BTreeMap<usize, WorldTrace>,
+    /// Разрушение: обломки, осколки, трассы разрушаемых объектов и виды разбросанных предметов (трогает только combat/destruction.rs).
+    destruction: Destruction,
     /// `Scripts/Logic/alignment.txt`: кто чей враг, по ПОДКОМАНДЕ ([`PopulationPlacement::subteam`]); по нему ИИ ищет цель.
     /// Пусто, если файл не загрузился: все тела нейтральны.
     alignment: alignment::Alignment,
@@ -772,13 +767,6 @@ pub struct GameScene {
     /// Отдельный реестр, а не предметы в инвентаре трупа: номер сущности — id тела везде, из [`Self::bodies`] ничего не удаляется, а добыча должна покинуть тело;
     /// оригинал хранит так же (запись и модель рождаются одним жестом, `[ДИЗ 0x53DD60]`). Модели лежащих предметов строит [`Self::scattered_item_frame`].
     world_drops: crate::logic::death::WorldDrops<carried::Carried>,
-    /// Случайные угол и масштаб каждой лежащей вещи, по одному броску на предмет
-    /// (`[ДИЗ 0x40F5CF..0x40F604]`). Ключ -- номер записи реестра; записи, которых больше нет,
-    /// выгляд вместе с моделью (`sub_545B60` -> `sub_401720`), что и делает
-    /// [`Self::scattered_item_frame`]'s `retain`.
-    scattered_looks: BTreeMap<usize, ScatteredLook>,
-    /// Разрешённые виды лежащих предметов по ключу скина; `None` — не открылся даже What_is (диагностика один раз на ключ). Кэш на сцене: вид грузится один раз на предмет, как у оригинала.
-    scattered_kinds: BTreeMap<String, Option<std::sync::Arc<super::gpu::ScatteredItemKind>>>,
     /// Дом трупа: всё, что осталось от погибшего тела после того, как его запись снята из общего списка.
     /// `[ДИЗ 0x518C5B..0x518C63]` смерть НЕ снимает узел показа (у `sub_50B960` и `sub_5C6960` здесь `sub_546430`, у смерти его нет), а `sub_51F590` сразу уничтожает сущность:
     /// труп у оригинала есть только на стороне отрисовки. Доказательства и выбор «список, а не таблица по номеру» — [`crate::logic::death::Corpse`]; состав показа — [`CorpseDisplay`].

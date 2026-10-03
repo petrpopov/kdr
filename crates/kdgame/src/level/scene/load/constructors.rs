@@ -948,9 +948,14 @@ impl GameScene {
             lifts,
             anim_parts,
             object_draws,
-            debris: Vec::new(),
-            shards: Vec::new(),
-            object_traces: BTreeMap::new(),
+            destruction: Destruction {
+                debris: Vec::new(),
+                shards: Vec::new(),
+                object_traces: BTreeMap::new(),
+                // Лежащих предметов при загрузке нет — ни видов, ни бросков.
+                scattered_looks: BTreeMap::new(),
+                scattered_kinds: BTreeMap::new(),
+            },
             level_objects: objects::LevelObjects::from_document(&document),
             alignment: alignment_graph,
             panic_table,
@@ -1094,9 +1099,6 @@ impl GameScene {
             combat_mode_override: None,
             last_shot_from_rear: None,
             world_drops: crate::logic::death::WorldDrops::new(),
-            // Лежащих предметов при загрузке нет — ни видов, ни бросков.
-            scattered_looks: BTreeMap::new(),
-            scattered_kinds: BTreeMap::new(),
             // На свежей карте трупов нет; дом живёт одну карту, как сцена.
             corpses: crate::logic::death::Corpses::new(),
             // Бит режима стартует вниз: `+40` `GameForm` обнуляет конструктор, поднимает только клавиша.
