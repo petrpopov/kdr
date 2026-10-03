@@ -1,118 +1,72 @@
-//! The GPU side of the tactical hex overlay: four blended, textured layers drawn straight onto the
-//! level's own geometry -- the route (`path_grid`), the current move's zone-of-reach edge
-//! (`front_grid`), the level's crossing points (`joint_grid`), and a landing-zone layer this port
-//! does not populate yet (`land_grid`, transport, out of scope for M5.3).
+//! GPU-часть тактической гекс-накладки: четыре смешиваемых текстурных слоя прямо на геометрии
+//! уровня — маршрут (`path_grid`), край зоны досягаемости хода (`front_grid`), точки перехода
+//! (`joint_grid`) и слой посадки (`land_grid`, портом не заполняется).
 //!
-//! # There is no `PathShowDrv` here on purpose
+//! # `PathShowDrv` ничего не рисует
 //!
-//! Recon found that `PathShowDrv` (the class the task brief started from) draws NOTHING -- it is
-//! an input/mode driver that pushes a `vector<pair<int,int>>` of grid coordinates into a global
-//! singleton (`sub_5478C0` sets one layer's cell list, `sub_547BB0` toggles a layer on/off). The
-//! actual rasterizer is a SEPARATE object (ctor `sub_585BB0`, 0x1FFC bytes) holding four 2028-byte
-//! layers, each with its own shader name and a UV scale (always `1.0`, [`UV_SCALE`]). This module
-//! is that object's GPU-side reconstruction, not `PathShowDrv`'s. **`sub_585BB0` is only the
-//! CONSTRUCTOR** -- the per-frame draw entry point is `sub_585D60` ([`DRAW_ORDER`]); an earlier
-//! draft of this module (and of `crate::logic::path`'s own doc, since fixed) conflated the two.
+//! `PathShowDrv` — драйвер ввода/режима: кладёт `vector<pair<int,int>>` координат в глобальный
+//! синглтон (`sub_5478C0` задаёт список клеток слоя, `sub_547BB0` включает/выключает слой). Растеризует
+//! ОТДЕЛЬНЫЙ объект (ctor `sub_585BB0`, 0x1FFC байт): четыре слоя по 2028 байт, у каждого своё имя
+//! шейдера и масштаб UV (всегда `1.0`, [`UV_SCALE`]). Модуль — GPU-реконструкция этого объекта.
+//! `sub_585BB0` — только КОНСТРУКТОР; покадровый вход — `sub_585D60` ([`DRAW_ORDER`]).
 //!
-//! # Geometry (`sub_585DE0`, `sub_586160`) -- disassembled, not Hex-Rays-only
+//! # Геометрия (`sub_585DE0`, `sub_586160`), дизассемблер
 //!
-//! One hex becomes six vertices at
+//! Гекс — шесть вершин:
 //!
 //! ```text
 //! c_k = centre + (R * -sin(theta_k), R * cos(theta_k), ZLIFT),  theta_k = k * pi/3,  k = 0..6
 //! ```
 //!
-//! ([`HEX_CORNER_RADIUS`], called `R` in the derivation above and in `sub_585DE0`'s own
-//! pseudocode, `= 1/sqrt(3)`, the literal at `.data 0x7079C8` -- read back BYTE FOR BYTE as
-//! `3a cd 13 3f` = `0x3F13CD3A`, i.e. `0.577_350_26` to the ULP, not `0.577_350_3` (`0x3F13CD3B`,
-//! one ULP higher -- an earlier draft of this module carried the rounded-up literal and
-//! [`corner_zero_matches_the_disassembled_bits_exactly`] exists specifically to pin the correct
-//! one). [`crate::logic::hex`] carries the SAME mathematical constant (`sub_40E9F0`'s own `R`,
-//! `crate::logic::hex::R`, private to that module) as `0.577_350_26` too -- the two modules now
-//! agree to the bit, which they did not before this correction. [`ZLIFT`] = `0.1`, the literal at
-//! `0x682D40` (`0x3DCCCCCD`) -- a hand-tuned polygon offset standing in for a real depth bias, not
-//! a scale of anything else in the file. This is a POINTY-TOP hex: at `theta=0` the corner sits at
-//! `centre + (0, R, ZLIFT)` (straight `+Y`, matching odd-r's own "row step is `+Y`" convention in
-//! `crate::logic::hex`), giving the polygon a `1.0`-wide `X` extent and a `2*R = 1.154701`-tall `Y`
-//! extent -- exactly [`crate::logic::hex::HEX_STEP_Y`] doubled, which is the right shape for hexes
-//! that tile without gaps along the grid's own row spacing.
+//! [`HEX_CORNER_RADIUS`] `R = 1/sqrt(3)` — литерал `.data 0x7079C8`, байты `3a cd 13 3f` = `0x3F13CD3A` =
+//! `0.577_350_26` с точностью до ULP, не `0.577_350_3` (`0x3F13CD3B`, на ULP больше):
+//! [`corner_zero_matches_the_disassembled_bits_exactly`] держит верный. `crate::logic::hex` (`sub_40E9F0`,
+//! `crate::logic::hex::R`) несёт ту же константу — модули совпадают до бита. [`ZLIFT`] = `0.1`, литерал
+//! `0x682D40` (`0x3DCCCCCD`) — подобранный подъём вместо depth bias. Гекс POINTY-TOP: при `theta=0` угол в
+//! `centre + (0, R, ZLIFT)` (прямо `+Y`, как «шаг ряда +Y» odd-r в `crate::logic::hex`): ширина по `X` `1.0`,
+//! высота по `Y` `2*R = 1.154701` ([`crate::logic::hex::HEX_STEP_Y`] вдвое).
 //!
-//! Twelve indices per hex (`D3DPT_TRIANGLELIST`, four triangles fanned from corner 1):
-//! `(1,5,0) (1,4,5) (1,3,4) (1,2,3)` -- see [`FAN`]. Independently of the literal indices,
-//! [`the_fans_four_triangles_exactly_cover_the_hexagon_with_no_gap_or_overlap`] checks this fan is
-//! a genuine, non-overlapping partition of the hexagon by AREA (shoelace formula) rather than only
-//! comparing index literals -- a mutation that swaps which corner a triangle names (not just
-//! reorders the whole fan) changes the covered area and is caught there even if it happens to keep
-//! twelve syntactically-plausible indices. **Winding is not pinned by recon** (the shipped
-//! `.shader` stanzas for all four materials carry no `cull` directive at all), so this port draws
-//! with face culling off rather than guessing a side; see [`super::gpu`]'s pipeline setup in this
-//! module's [`GridLayer::create`].
+//! Двенадцать индексов на гекс (`sub_585DE0`, `D3DPT_TRIANGLELIST`, четыре треугольника веером от угла 1):
+//! `(1,5,0) (1,4,5) (1,3,4) (1,2,3)` ([`FAN`]).
+//! [`the_fans_four_triangles_exactly_cover_the_hexagon_with_no_gap_or_overlap`] проверяет по ПЛОЩАДИ
+//! (шнуровка), что веер — настоящее разбиение. Порядок обхода recon не задаёт (в `.shader` всех четырёх
+//! материалов нет `cull`), поэтому отсечение граней выключено ([`GridLayer::create`]).
 //!
-//! Vertices are **deduplicated between adjacent hexes** (`sub_5860B0`'s hash table) -- but recon
-//! did not recover that hash key's own precision, and this port's own measurement found that
-//! computing `theta_k` per-hex (rather than once into a shared six-entry table and adding a
-//! centre) leaves genuinely-shared corners a few ULPs apart (e.g. hex `(0,0,0)`'s corner 5 and its
-//! east neighbour `(1,0,0)`'s corner 1, which are the SAME physical point, land `0.5000000596` vs
-//! `0.4999999404` -- measured directly, not estimated, a `1.192e-7` gap). **An exact-bits
-//! `HashMap` key does not merge THIS pair** -- but it is not a no-op either: it still merges every
-//! corner pair whose arithmetic happens to round identically (measured on `h_house`: 26334 raw
-//! corners fold to 18930, a real 28% reduction, entirely from exact matches). The remaining ULP-
-//! split pairs are what [`quantize`] exists for: rounding each component to [`QUANTIZE_UNITS_PER_WORLD_UNIT`]
-//! world units before hashing. That threshold has to sit strictly between two independently
-//! corpus-measured numbers, not just "small": the ULP noise above (`1.192e-7`) on one side, and the
-//! smallest real slope gap this port could find across all 31 shipped grids' 837,640 neighbour
-//! pairs on the other -- `2.399832e-5`, between `suburbia.grid`'s hexes `(60,41)` and `(60,42)`
-//! (an exhaustive corpus scan, not an estimate). At [`QUANTIZE_UNITS_PER_WORLD_UNIT`] = `1e6`
-//! (i.e. a `1e-6` world-unit bucket), the margin is ~8x above the ULP noise and ~24x below the
-//! real minimum gap -- tight enough that [`a_slope_at_the_corpus_measured_minimum_gap_does_not_dedup`]
-//! exists as a REGRESSION TEST at that exact measured gap, not a generously-sized synthetic one:
-//! an earlier revision of this module used `1e-5` (only ~2.4x margin below the real minimum), and
-//! a mutation that further loosened the scale by 100x (`1e-3`) passed every test that existed at
-//! the time -- collapsing `h_house` from 14967 to 11150 vertices (a 25% loss) by welding shut
-//! genuine steps, INCLUDING the exact `suburbia` gap this doc cites. Two hexes at different
-//! heights still diverge at their shared edge on a real slope, provided the gap clears this
-//! threshold: every one of a hex's six corners gets the SAME z as that one hex's own centre (the
-//! corner formula above), so "only merges on genuine floor, diverges on a step" holds as long as
-//! the step is bigger than a few world micro-units, which every real one measured in the corpus is.
+//! # Склейка вершин соседних гексов
 //!
-//! UV (`sub_586160`, both constants disassembled, not inferred): `uv = (x * s, y * s * 1.1547005 *
-//! 0.5)`, where `x, y` are the VERTEX's OWN world position (a planar projection, not the hex
-//! centre broadcast to all six corners -- otherwise the fill/contour pattern in
-//! `path_grid.tga`/etc. would not line up with the hex it is drawn on) and `s` is the layer's own
-//! UV scale ([`GridLayerSetup::uv_scale`], `1.0` on every shipped layer, see [`UV_SCALE`]). At
-//! `s=1` this is `uv.y = y / sqrt(3)`, which is why the texture tiles across the WHOLE level rather
-//! than once per hex -- a `readyeffects/special/*.tga` tile spans one column and two rows of the
-//! grid (independently confirmed by measuring the shipped TGA content itself: the tile repeats
-//! every `1.0` world unit in `u` and every `sqrt(3)` in `v`, with the hex contour landing exactly
-//! on the tile boundary). The sampler must therefore address with `Repeat`, not the `ClampToEdge`
-//! every sprite pass in this renderer otherwise uses (halos/particles are single quads, not a
-//! tiled decal). The four `.tga` files themselves are ordinary Targa, NOT headerless: 262,188
-//! bytes = an 18-byte type-2 (uncompressed true-colour) header + `256*256*4` pixel bytes + a
-//! 26-byte footer, 32 bpp, image descriptor `0x08` (bottom-left origin, matching this renderer's
-//! own bottom-up texture convention) -- corrected here after an earlier draft of the task brief
-//! called them "headerless".
+//! `sub_5860B0` склеивает вершины хеш-таблицей, точность ключа не восстановлена. Замер порта: при `theta_k` на
+//! гекс общие углы расходятся на несколько ULP (угол 5 гекса `(0,0,0)` и угол 1 соседа `(1,0,0)` — одна точка,
+//! `0.5000000596` против `0.4999999404`, зазор `1.192e-7`). Ключ из точных бит эту пару не склеит, но склеивает
+//! остальные (на `h_house` 26334 угла → 18930, −28 %). Остаток закрывает [`quantize`]: округление до
+//! [`QUANTIZE_UNITS_PER_WORLD_UNIT`] перед хешем. Порог лежит строго между двумя замерами по корпусу: шум
+//! ULP `1.192e-7` и наименьший настоящий зазор склона по 837 640 парам соседей 31 сетки — `2.399832e-5`
+//! (`suburbia.grid`, гексы `(60,41)` и `(60,42)`). При `1e6` (корзина `1e-6`) запас ~8x над шумом и ~24x под
+//! минимумом; [`a_slope_at_the_corpus_measured_minimum_gap_does_not_dedup`] — регрессия на ИЗМЕРЕННЫЙ зазор:
+//! прежние `1e-5` и ослабление до `1e-3` проходили тесты и схлопывали `h_house` с 14967 до 11150 вершин
+//! (−25 %), заварив настоящие ступени. Все шесть углов гекса получают z центра, поэтому «склейка только на
+//! ровном, разлёт на ступени» держится, пока ступень больше нескольких микроединиц.
 //!
-//! # Draw order (`sub_585D60`) and what this module does NOT draw
+//! UV (`sub_586160`, обе константы по дизассемблеру): `uv = (x * s, y * s * 1.1547005 * 0.5)`, `x, y` — СВОЯ
+//! мировая позиция вершины (планарная проекция, не центр гекса — иначе узор `path_grid.tga` не ляжет на гекс),
+//! `s` — масштаб слоя ([`GridLayerSetup::uv_scale`], `1.0`, [`UV_SCALE`]). При `s=1` `uv.y = y / sqrt(3)`:
+//! текстура тайлится по ВСЕМУ уровню (тайл `readyeffects/special/*.tga` — один столбец и два ряда сетки: повтор
+//! каждые `1.0` по `u` и `sqrt(3)` по `v`, контур гекса на границе тайла). Сэмплер — `Repeat`, не `ClampToEdge`.
+//! Четыре `.tga` — обычный Targa с заголовком: 262 188 байт = 18-байтовый заголовок типа 2 + `256*256*4` + 26-байтовый
+//! футер, 32 bpp, дескриптор `0x08` (начало слева внизу, как и bottom-up конвенция рендера).
 //!
-//! Per frame the original draws `joint -> path -> land -> front`, front only when BOTH its own
-//! on/off flag is set AND `sub_5C3800() == 0` -- i.e. **in combat** (`sub_5C3800` is
-//! `cmp byte [ecx+0x10], al; sete al`, "NOT in combat"; the fourth draw in `sub_585D60`'s
-//! disassembly sits behind `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, [ПСК
-//! 0x585D60]; the earlier note here called the flag "still unread" and drew `front`
-//! unconditionally -- п.4 аудита 28.09). [`DRAW_ORDER`] fixes the order; the combat gate is
-//! NOT this module's to apply -- it is a content question (WHICH hexes the caller hands the
-//! layer), and `crate::level::scene::GameScene::grid_overlay_layers` withholds
-//! [`GridOverlayLayers::front`] out of combat, the same way the original's own layer flag
-//! (`sub_547BB0`) hides a layer without touching the rasterizer. **There is no "hex is
-//! unreachable" marker anywhere in the data or the disassembly**: an
-//! unreachable hex simply never makes it into a layer's cell list, so this module has nothing to
-//! draw for one -- do not invent a red highlight.
+//! # Порядок отрисовки (`sub_585D60`)
 //!
-//! Colour is texture-only: none of the four materials carries `rgbGen`/`alphaGen vertex`
-//! (`Shaders.sys/effects.shader:1607-1640`), and the original's own vertex write leaves the
-//! diffuse slot (`+24` of its 44-byte vertex) untouched stack garbage -- so [`HexVertex`] carries
-//! no colour attribute at all, unlike [`super::particle_pass::ParticleVertex`], where the colour
-//! genuinely is read back by the shipped materials.
+//! Покадрово `joint -> path -> land -> front`, front только если включён его флаг И `sub_5C3800() == 0` — то есть
+//! В БОЮ (`sub_5C3800` = `cmp byte [ecx+0x10], al; sete al`, «НЕ в бою»; четвёртый draw в `sub_585D60` стоит за
+//! `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, [ПСК 0x585D60]). Порядок фиксирует [`DRAW_ORDER`];
+//! условие боя — не дело модуля (вопрос содержимого): `crate::level::scene::GameScene::grid_overlay_layers`
+//! не отдаёт [`GridOverlayLayers::front`] вне боя, как флаг слоя оригинала (`sub_547BB0`). Маркера «гекс
+//! недостижим» нет ни в данных, ни в дизассемблере: недостижимый гекс просто не попадает в список слоя —
+//! красную подсветку не выдумывать.
+//!
+//! Цвет только из текстуры: ни у одного из четырёх материалов нет `rgbGen`/`alphaGen vertex`
+//! (`Shaders.sys/effects.shader:1607-1640`), а диффуз-слот (`+24` 44-байтовой вершины) оригинал оставляет
+//! мусором стека — поэтому [`HexVertex`] цвета не несёт.
 //!
 //! [`corner_zero_matches_the_disassembled_bits_exactly`]: tests::corner_zero_matches_the_disassembled_bits_exactly
 //! [`the_fans_four_triangles_exactly_cover_the_hexagon_with_no_gap_or_overlap`]: tests::the_fans_four_triangles_exactly_cover_the_hexagon_with_no_gap_or_overlap
@@ -124,42 +78,28 @@ use bytemuck::{Pod, Zeroable};
 
 use super::assets::DecodedTexture;
 
-/// `sub_585DE0`'s own literal (`.data @ 0x7079C8`, bytes `3a cd 13 3f`) -- `1/sqrt(3)`, the hex's
-/// corner radius, called `R` throughout this module's derivations. Named `HEX_CORNER_RADIUS`
-/// rather than the bare `R` `crate::logic::hex`'s own (private) constant uses, so
-/// `kdgame::level::grid_pass::R` never has to be told apart from `logic::hex::R` at a call site --
-/// see the module doc for why the two must (and, since this correction, do) agree to the bit.
+/// Литерал `sub_585DE0` (`.data @ 0x7079C8`, байты `3a cd 13 3f`): `1/sqrt(3)`, радиус угла гекса (`R` в выкладках).
+/// Назван не `R`, чтобы не путать с приватным `logic::hex::R` (совпадают до бита, см. модуль).
 pub const HEX_CORNER_RADIUS: f32 = 0.577_350_26;
 
-/// `sub_585DE0`'s own literal (`.data @ 0x682D40`, bytes `cd cc cc 3d`) -- the hand-tuned lift
-/// above the floor that stands in for a real depth bias.
+/// Литерал `sub_585DE0` (`.data @ 0x682D40`, байты `cd cc cc 3d`): подобранный подъём над полом вместо depth bias.
 pub const ZLIFT: f32 = 0.1;
 
-/// `sub_586160`'s own literal (bytes `3a cd 93 3f`) -- `2/sqrt(3)`, halved below into the actual
-/// `uv.y` multiplier.
+/// Литерал `sub_586160` (байты `3a cd 93 3f`): `2/sqrt(3)`, ниже делится пополам в множитель `uv.y`.
 const UV_Y_CONST: f32 = 1.154_700_5;
 
-/// The UV scale every shipped layer uses (`sub_585BB0`'s per-layer struct always initializes it to
-/// `1.0`; nothing in `Shaders.sys/effects.shader`'s four grid stanzas overrides it with a `tcmod
-/// scale`). Threaded through as [`GridLayerSetup::uv_scale`] rather than hardcoded inside
-/// [`GridLayer::update`], since the original's own per-layer struct genuinely carries this as a
-/// field, not a shared constant -- a future modded/alternate layer set could plausibly want a
-/// different one.
+/// Масштаб UV всех шипнутых слоёв (`sub_585BB0` ставит `1.0`; `tcmod scale` в четырёх стенцилах `effects.shader` нет).
+/// Проходит как [`GridLayerSetup::uv_scale`]: у оригинала это поле структуры слоя.
 pub const UV_SCALE: f32 = 1.0;
 
-/// [`quantize`]'s bucket size, in "buckets per world unit" -- see the module doc for the corpus
-/// measurement this threshold is pinned between (ULP noise at `1.192e-7`, the smallest real slope
-/// gap in the shipped corpus at `2.399832e-5`).
+/// Размер корзины [`quantize`] (корзин на мировую единицу); порог между шумом ULP `1.192e-7` и минимальным зазором корпуса `2.399832e-5` (см. модуль).
 const QUANTIZE_UNITS_PER_WORLD_UNIT: f64 = 1_000_000.0;
 
-/// The fan `sub_585DE0` writes, as LOCAL corner indices into [`hex_corners`]'s own output --
-/// `(1,5,0) (1,4,5) (1,3,4) (1,2,3)`, four triangles sharing corner `1`.
+/// Веер `sub_585DE0` как ЛОКАЛЬНЫЕ индексы углов [`hex_corners`]: `(1,5,0) (1,4,5) (1,3,4) (1,2,3)`, общий угол `1`.
 const FAN: [[usize; 3]; 4] = [[1, 5, 0], [1, 4, 5], [1, 3, 4], [1, 2, 3]];
 
-/// One vertex of the hex overlay. Position is already in world space; `normal` is the constant
-/// `(0, 0, 1)` the original writes (there is no lighting on this geometry, but the slot exists in
-/// the shipped 44-byte vertex and this port keeps it for fidelity's sake, same as
-/// [`super::particle_pass::ParticleVertex`] keeps fields a shader could in principle ignore).
+/// Вершина гекс-накладки: позиция мировая; `normal` — константа `(0, 0, 1)`, которую пишет оригинал (света нет, слот
+/// в 44-байтовой вершине есть).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct HexVertex {
@@ -168,8 +108,7 @@ pub struct HexVertex {
     pub uv: [f32; 2],
 }
 
-/// The six corners of the hex centred at `centre`, in `sub_585DE0`'s own order (`c_k`, `k=0..6`,
-/// `theta_k = k * pi/3`) -- see the module doc for the full derivation.
+/// Шесть углов гекса с центром `centre` в порядке `sub_585DE0` (`c_k`, `theta_k = k * pi/3`).
 #[must_use]
 pub fn hex_corners(centre: [f32; 3]) -> [[f32; 3]; 6] {
     let mut corners = [[0.0f32; 3]; 6];
@@ -185,8 +124,7 @@ pub fn hex_corners(centre: [f32; 3]) -> [[f32; 3]; 6] {
     corners
 }
 
-/// `sub_586160`'s UV for one already-lifted corner: a planar projection of the corner's OWN world
-/// `(x, y)`, not the hex centre's -- see the module doc for why that matters.
+/// UV `sub_586160` для поднятого угла: планарная проекция СВОИХ `(x, y)` угла, не центра гекса.
 #[must_use]
 pub fn hex_uv(corner: [f32; 3], uv_scale: f32) -> [f32; 2] {
     [
@@ -195,27 +133,18 @@ pub fn hex_uv(corner: [f32; 3], uv_scale: f32) -> [f32; 2] {
     ]
 }
 
-/// Quantizes one position component to [`QUANTIZE_UNITS_PER_WORLD_UNIT`] for
-/// [`build_hex_layer`]'s dedup key -- see the module doc for why this is rounded rather than an
-/// exact `f32` bit-match.
+/// Квантует компонент позиции до [`QUANTIZE_UNITS_PER_WORLD_UNIT`] для ключа склейки [`build_hex_layer_into`] (см. модуль).
 #[must_use]
 fn quantize(value: f32) -> i64 {
     (f64::from(value) * QUANTIZE_UNITS_PER_WORLD_UNIT).round() as i64
 }
 
-/// Builds one layer's deduplicated vertex/index buffers from a list of hex centres INTO
-/// caller-supplied scratch storage, clearing it first -- the allocation-reusing half of
-/// [`build_hex_layer`], which [`GridLayer::update`] calls every frame with its OWN persistent
-/// `Vec`/`HashMap` fields so a level whose overlay content is unchanged frame-to-frame (the common
-/// case: `crate::level::scene::GameScene` only pushes a new [`GridOverlayLayers`] when something
-/// about it actually changed) allocates nothing here, matching the reuse pattern
-/// [`super::shadow_pass::ShadowPass`] already uses for its own per-frame scratch buffers.
+/// Строит дедуплицированные буферы вершин/индексов слоя по центрам гексов В переданные буферы (чистит их) —
+/// переиспользующая половина [`build_hex_layer`]. [`GridLayer::update`] зовёт её каждый кадр со своими
+/// постоянными `Vec`/`HashMap`, поэтому неизменная накладка ничего не аллоцирует.
 ///
-/// Indices are `u32`: the largest shipped grid (`cybercenter.grid`, `83*98 = 8134` hexes) would
-/// still fit comfortably inside `u16` even undeduplicated (`8134*6 = 48804 < 65536`), but `u32`
-/// removes the whole question rather than resting correctness on a corpus maximum that could
-/// change with modded data, at a cost (two more bytes per index) this decal-scale geometry does
-/// not need to economize on.
+/// Индексы `u32`: самая большая сетка (`cybercenter.grid`, `83*98 = 8134` гексов) влезла бы и в `u16`, но `u32`
+/// не привязывает корректность к максимуму корпуса (моды).
 fn build_hex_layer_into(
     centres: &[[f32; 3]],
     uv_scale: f32,
@@ -255,17 +184,12 @@ fn build_hex_layer_into(
     }
 }
 
-/// Builds one layer's deduplicated vertex/index buffers from a list of hex centres, exactly as
-/// `sub_585DE0`/`sub_5860B0` build one of the original's four 2028-byte layers. Pure CPU geometry
-/// -- no wgpu handle anywhere in the signature -- so this is the seam the module's own tests probe
-/// without a GPU device. Allocates fresh storage every call; [`GridLayer::update`] calls
-/// [`build_hex_layer_into`] instead, against its own reused buffers.
+/// Строит дедуплицированные буферы слоя по центрам гексов, как `sub_585DE0`/`sub_5860B0` строят один из четырёх
+/// 2028-байтовых слоёв оригинала. Чистая CPU-геометрия без wgpu — шов для тестов; аллоцирует заново, а
+/// [`GridLayer::update`] зовёт [`build_hex_layer_into`].
 ///
-/// Two centres whose corners fall within [`quantize`]'s tolerance of each other share that corner
-/// (the module doc's own measurement of why an exact-bits match does not catch every real
-/// duplicate); centres from a real, distinct pair of grid coordinates are always at least this
-/// port's `1.0`-unit hex pitch apart, so in practice this dedup only ever fires between
-/// geometrically ADJACENT hexes sharing an edge or corner, never between unrelated ones.
+/// Центры, чьи углы ближе допуска [`quantize`], делят угол; у различных клеток шаг гекса `1.0`, поэтому склейка
+/// срабатывает только между СОСЕДНИМИ гексами.
 #[must_use]
 pub fn build_hex_layer(centres: &[[f32; 3]], uv_scale: f32) -> (Vec<HexVertex>, Vec<u32>) {
     let mut vertices = Vec::with_capacity(centres.len() * 2);
@@ -275,45 +199,28 @@ pub fn build_hex_layer(centres: &[[f32; 3]], uv_scale: f32) -> (Vec<HexVertex>, 
     (vertices, indices)
 }
 
-/// The four layers' hex CENTRES for one frame -- world-space, already resolved from grid indices
-/// by the caller (`crate::level::scene::GameScene::grid_overlay_layers`), so this module never has
-/// to know what a `Grid`/hex index is. Field order matches the original's own slot numbers
-/// (`game.mark_path`=0, `game.mark_wave_front`=1, `game.mark_exit_zone`=2, `game.mark_lands`=3);
-/// see [`DRAW_ORDER`] for the separate DRAW order, and [`Self::slots`] for the single place that
-/// order is written down as code rather than repeated by hand at each call site.
+/// Центры гексов четырёх слоёв на кадр — мировые, уже разрешённые вызывающим
+/// (`crate::level::scene::GameScene::grid_overlay_layers`), так что модуль не знает, что такое индекс гекса.
+/// Порядок полей — номера слотов оригинала (`game.mark_path`=0, `game.mark_wave_front`=1, `game.mark_exit_zone`=2,
+/// `game.mark_lands`=3); порядок ОТРИСОВКИ — [`DRAW_ORDER`], соответствие записано в [`Self::slots`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GridOverlayLayers {
-    /// Slot 0, `path_grid`: the current route.
     pub path: Vec<[f32; 3]>,
-    /// Slot 1, `front_grid`: this move's zone-of-reach edge (`PassField::border`, not the whole
-    /// zone) -- see `crate::logic::path::PassField::border`'s own doc for the disassembled
-    /// `sub_5C1E80` -> `sub_55C270` -> `sub_55D3B0` -> `sub_55A080` call chain confirming that
-    /// `border`'s output, not `reachable`'s, is what the original's overlay manager receives for
-    /// this slot.
+    /// Слот 1, `front_grid`: край зоны досягаемости хода (`PassField::border`, не вся зона): цепочка `sub_5C1E80` ->
+    /// `sub_55C270` -> `sub_55D3B0` -> `sub_55A080` ([`crate::logic::path::PassField::border`]) отдаёт менеджеру накладки именно `border`.
     pub front: Vec<[f32; 3]>,
-    /// Slot 2, `joint_grid`: the level's crossing points.
     pub joint: Vec<[f32; 3]>,
-    /// Slot 3, `land_grid`: always empty in this port -- transport/landing zones are out of scope
-    /// for M5.3 (see the module doc).
+    /// Слот 3, `land_grid`: у порта всегда пуст (транспорт и зоны высадки вне объёма).
     pub land: Vec<[f32; 3]>,
 }
 
 impl GridOverlayLayers {
-    /// The four HEX layers in [`DRAW_ORDER`]'s own SLOT order (index `i` is slot `i`), not draw
-    /// order -- the one place `SLOT_*` <-> field correspondence is written down as code. Both
-    /// [`GridPass::update`] (this module) and [`super::gpu::GridMaterials::slots`] (the matching
-    /// material list) go through their own version of this rather than hand-writing `[self.path,
-    /// self.front, self.joint, self.land]` at each call site, which is exactly the kind of
-    /// "two places agree by convention, not by construction" gap
-    /// [`tests::grid_overlay_layers_slots_indices_match_the_named_slot_constants`] exists to close.
-    ///
-    /// Пятый слот ([`SLOT_CONTOUR`], `purewhite`) в это соответствие НЕ
-    /// входит — его содержимое ([`ContourStroke`]) живёт отдельным входом
-    /// ([`GridPass::update_contours`]) с собственной проверкой равенства, потому что меняется
-    /// независимо от четырёх слоёв гексов.
+    /// Четыре гекс-слоя в порядке СЛОТОВ (индекс `i` — слот `i`), не отрисовки — единственное место, где соответствие
+    /// `SLOT_*` <-> поле записано кодом ([`GridPass::update`] и [`super::gpu::GridMaterials::slots`]).
+    /// Пятый слот ([`SLOT_CONTOUR`], `purewhite`) сюда не входит: его содержимое ([`ContourStroke`]) — отдельный вход
+    /// ([`GridPass::update_contours`]) с собственной проверкой равенства.
     fn slots(&self) -> [&Vec<[f32; 3]>; 5] {
-        // Пятый слот — заглушка под CONTOUR_LAYER (см. `update`: он из цикла исключён,
-        // гек-центров не потребляет — геометрия конусов идёт своим входом).
+        // Пятый слот — заглушка под CONTOUR_LAYER (в `update` исключён из цикла: геометрия контуров идёт своим входом).
         let mut slots = [&self.path, &self.path, &self.path, &self.path, &self.path];
         slots[SLOT_PATH] = &self.path;
         slots[SLOT_FRONT] = &self.front;
@@ -323,78 +230,58 @@ impl GridOverlayLayers {
     }
 }
 
-/// One resolved layer material, reduced to what [`GridPass`] needs -- the sprite pass equivalent
-/// of [`super::gpu::HaloMaterial`].
+/// Материал одного слоя в объёме, нужном [`GridPass`] (аналог [`super::gpu::HaloMaterial`] для спрайтового прохода).
 pub struct GridLayerSetup<'a> {
-    /// Only used to label GPU objects.
     pub name: &'a str,
     pub texture: &'a DecodedTexture,
-    /// From the material's own `blendfunc` (`blendfunc blend` on all four shipped materials),
-    /// resolved through the same `blend_state` every other pass in this renderer uses.
+    /// Из `blendfunc` материала (`blendfunc blend` у всех четырёх шипнутых) через общий `blend_state` рендера.
     pub blend: Option<wgpu::BlendState>,
-    /// The layer's own UV scale -- [`UV_SCALE`] (`1.0`) for every shipped layer, but a genuine
-    /// per-layer field in the original's own struct (module doc), so this port threads it the same
-    /// way rather than hardcoding [`UV_SCALE`] inside [`GridLayer::update`].
+    /// Масштаб UV слоя — [`UV_SCALE`] (`1.0`) у всех шипнутых, но у оригинала поле слоя, поэтому не зашит в [`GridLayer::update`].
     pub uv_scale: f32,
 }
 
-/// The GPU-side settings [`GridPass`] is built with -- one optional setup per slot, `None` when
-/// that layer's material did not resolve (missing shader definition, missing/undecodable texture);
-/// see [`super::gpu::PreparedLevel::grid_materials`] for how a level's four materials get here.
+/// GPU-настройки [`GridPass`]: опциональная настройка на слот, `None` — материал слоя не разрешился
+/// ([`super::gpu::PreparedLevel::grid_materials`]).
 pub struct GridPassSetup<'a> {
     pub camera_layout: &'a wgpu::BindGroupLayout,
     pub color_format: wgpu::TextureFormat,
     pub depth_format: wgpu::TextureFormat,
-    /// Indexed by slot, matching [`GridOverlayLayers::slots`]'s own order for the first four:
-    /// `[path, front, joint, land]`, then [`SLOT_CONTOUR`] (`purewhite`).
+    /// По слотам: первые четыре по порядку [`GridOverlayLayers::slots`] (`[path, front, joint, land]`), затем [`SLOT_CONTOUR`] (`purewhite`).
     pub layers: [Option<GridLayerSetup<'a>>; 5],
 }
 
-/// Slot indices, named for readability at call sites instead of bare `0..4`.
 pub const SLOT_PATH: usize = 0;
 pub const SLOT_FRONT: usize = 1;
 pub const SLOT_JOINT: usize = 2;
 pub const SLOT_LAND: usize = 3;
-/// Пятый слой пасса — контуры видимости ([`ContourStroke`]): гек-центров не ест.
+/// Пятый слой — контуры видимости ([`ContourStroke`]); гек-центров не потребляет.
 const CONTOUR_LAYER: usize = 4;
-/// Пятый слот, `purewhite` — белые КОНТУРЫ зон видимости
-/// (`sub_443FA0`). Отдельный материал того же `Shaders.sys` (текстура
-/// `textures.sys/white.tga`, без `blendfunc` — непрозрачный), отдельный вход содержимого
-/// ([`ContourStroke`], не гексы), но один пасс с четырьмя слоями меток: в оригинале и
-/// метки, и конус рисуются «поверх мира» в одном тактическом поверхностном слое.
+/// Пятый слот, `purewhite` — белые КОНТУРЫ зон видимости (`sub_443FA0`): отдельный материал `Shaders.sys`
+/// (текстура `textures.sys/white.tga`, без `blendfunc`, непрозрачный), отдельный вход ([`ContourStroke`]), но один
+/// пасс с четырьмя слоями меток (в оригинале и метки, и конус рисуются «поверх мира»).
 pub const SLOT_CONTOUR: usize = 4;
 
-/// `sub_585D60`'s own per-frame draw order: `joint -> path -> land -> front`. The combat half
-/// of the original's front gate (`sub_5C3800() == 0`, i.e. IN combat) is applied by the CALLER
-/// -- `GameScene::grid_overlay_layers` hands an empty [`GridOverlayLayers::front`] out of
-/// combat (п.4 аудита 28.09, see the module doc) -- so this module stays a pure rasterizer and
-/// a caller that wants the layer hidden simply hands it an empty list. The contour slot is
-/// drawn LAST: it belongs to a different producer than the four hex
-/// layers (visibility cones, not the marker driver), and no shipped frame pins its order relative
-/// to them.
+/// Порядок отрисовки `sub_585D60`: `joint -> path -> land -> front`. Условие боя для front (`sub_5C3800() == 0`,
+/// то есть В бою) применяет ВЫЗЫВАЮЩИЙ: `GameScene::grid_overlay_layers` вне боя отдаёт пустой
+/// [`GridOverlayLayers::front`]. Контур рисуется ПОСЛЕДНИМ: у него другой производитель (конусы видимости), и
+/// порядок относительно гексов ни один шипнутый кадр не фиксирует.
 pub const DRAW_ORDER: [usize; 5] = [SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT, SLOT_CONTOUR];
 
-/// Ширина квадов контура, мировых единиц. ВЫБОР ПОРТА — примитив
-/// отрисовки `sub_496860` по корпусу не восстанавливается, а D3D-линиям ширину в
-/// мировых единицах задать нельзя; 0.1 — та же доля гекса (1.0), что и [`ZLIFT`].
+/// Ширина квадов контура, мировых единиц. ОТСТУПЛЕНИЕ: выбор порта — примитив `sub_496860` по корпусу не
+/// восстановлен, а у D3D-линий ширину в мировых единицах не задать; 0.1 — та же доля гекса (1.0), что у [`ZLIFT`].
 pub const CONTOUR_WIDTH: f32 = 0.1;
 
-/// Один замкнутый штрих контура (`sub_443FA0`'s 36-vertex loop): полилиния, которую
-/// [`build_contour_layer`] обводит тонкими квадами. Полилиния НЕЯВНО замкнута —
-/// отрезок из последней вершины в первую строится всегда (нулевые отрезки — вершины
-/// 17/18 и 35/0 оригинала — пропускаются).
+/// Замкнутый штрих контура (36-вершинный цикл `sub_443FA0`): полилиния, которую [`build_contour_layer`] обводит
+/// квадами; НЕЯВНО замкнута (отрезок последней вершины в первую строится всегда, нулевые — вершины 17/18 и 35/0
+/// оригинала — пропускаются).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContourStroke {
     pub points: Vec<[f32; 3]>,
 }
 
-/// Обводит штрихи тонкими квадами: каждый отрезок полилинии (включая замыкающий) —
-/// два треугольника, перпендикуляр в плоскости XY, высота вершин берётся из самих точек
-/// (строитель контуров уже поднял их на [`ZLIFT`]). Pure CPU — тестовый шов модуля.
-///
-/// UV — тот же планарный проекция-проекция [`hex_uv`], что у гексов: `purewhite`
-/// заливает всю текстуру одним цветом, так что UV здесь просто держит формат вершины
-/// осмысленным.
+/// Обводит штрихи тонкими квадами: каждый отрезок (включая замыкающий) — два треугольника, перпендикуляр в
+/// плоскости XY, высота из самих точек (уже на [`ZLIFT`]). Чистый CPU — шов для тестов. UV — [`hex_uv`]
+/// (`purewhite` — один цвет, UV держит формат).
 #[must_use]
 pub fn build_contour_layer(strokes: &[ContourStroke]) -> (Vec<HexVertex>, Vec<u32>) {
     let mut vertices = Vec::new();
@@ -403,8 +290,7 @@ pub fn build_contour_layer(strokes: &[ContourStroke]) -> (Vec<HexVertex>, Vec<u3
     (vertices, indices)
 }
 
-/// [`build_contour_layer`] в переиспользуемые буферы — так же, как [`build_hex_layer_into`]
-/// переиспользуется [`GridLayer::update`].
+/// [`build_contour_layer`] в переиспользуемые буферы (как [`build_hex_layer_into`]).
 fn build_contour_layer_into(
     strokes: &[ContourStroke],
     vertices: &mut Vec<HexVertex>,
@@ -444,17 +330,10 @@ fn build_contour_layer_into(
     }
 }
 
-/// One layer's whole GPU state: its own pipeline (blend state can differ per material, even though
-/// every shipped one happens to be `blendfunc blend`), texture/sampler bind group, and a
-/// vertex/index buffer pair that GROWS on [`Self::update`] rather than being fixed at creation --
-/// unlike [`super::particle_pass::ParticlePass`] (whose particle counts are known and fixed the
-/// moment a level loads), a layer's hex COUNT depends on live gameplay state (a move budget, a
-/// squad member's position) this module cannot see at `GridPass::create` time.
-///
-/// `vertex`/`index` start as `None`: no buffer is allocated at all until the first
-/// [`Self::update`] actually has something to upload, rather than the earlier design's
-/// always-allocate-a-minimum-sized-buffer (a `1`-vertex / `1`-index buffer that existed purely to
-/// have SOME `wgpu::Buffer` to hold, not because anything was ever drawn from it).
+/// Полное GPU-состояние одного слоя: свой пайплайн (blend может различаться по материалу, хотя у всех
+/// шипнутых `blendfunc blend`), bind group текстуры/сэмплера и пара буферов вершин/индексов, которая РАСТЁТ при
+/// [`Self::update`]: число гексов слоя зависит от живого состояния игры (запас хода, позиция бойца).
+/// `vertex`/`index` — `None` до первого [`Self::update`] с содержимым.
 struct GridLayer {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
@@ -465,8 +344,7 @@ struct GridLayer {
     index: Option<wgpu::Buffer>,
     index_capacity: usize,
     live_indices: u32,
-    /// Reused across every [`Self::update`] call ([`build_hex_layer_into`]'s own doc) so an
-    /// unchanged overlay allocates nothing.
+    /// Переиспользуется между [`Self::update`] ([`build_hex_layer_into`]): неизменная накладка ничего не аллоцирует.
     scratch_vertices: Vec<HexVertex>,
     scratch_indices: Vec<u32>,
     scratch_seen: HashMap<[i64; 3], u32>,
@@ -563,17 +441,13 @@ impl GridLayer {
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
-                // Recon could not pin a winding for this geometry (module doc): none of the four
-                // `.shader` stanzas carries a `cull` directive, so this port draws both sides
-                // rather than guess and risk backface-culling half of every hex.
+                // Обход recon не задаёт (ни у одного из четырёх `.shader` нет `cull`): рисуем обе стороны, не гадая.
                 cull_mode: None,
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
-                // Tested but never written, like every other blended decal in this renderer
-                // (halos/particles/shadows): the `ZLIFT` offset is the original's OWN substitute
-                // for a depth bias, not something this port adds on top.
+                // Тест глубины без записи, как у всех смешиваемых декалей; `ZLIFT` — собственная замена depth bias оригинала.
                 depth_write_enabled: false,
                 depth_compare: wgpu::CompareFunction::LessEqual,
                 stencil: wgpu::StencilState::default(),
@@ -599,8 +473,7 @@ impl GridLayer {
         }
     }
 
-    /// Rebuilds this layer's geometry from `centres` and uploads it, growing (allocating, the
-    /// first time) the vertex/index buffers first when the new content no longer fits.
+    /// Пересобирает геометрию слоя из `centres` и грузит её, при необходимости сперва вырастив буферы.
     fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, centres: &[[f32; 3]]) {
         build_hex_layer_into(
             centres,
@@ -612,8 +485,7 @@ impl GridLayer {
         self.upload_scratch(device, queue);
     }
 
-    /// То же для слота контуров — [`build_contour_layer_into`] вместо
-    /// [`build_hex_layer_into`], буферы растут по той же схеме.
+    /// То же для слота контуров ([`build_contour_layer_into`] вместо [`build_hex_layer_into`]).
     fn update_strokes(
         &mut self,
         device: &wgpu::Device,
@@ -628,8 +500,7 @@ impl GridLayer {
         self.upload_scratch(device, queue);
     }
 
-    /// Заливает уже собранные scratch-буферы в GPU-буферы, сперва вырастив их, когда новое
-    /// содержимое не влезает. Общий хвост обоих входов (`update`/`update_strokes`).
+    /// Заливает собранные scratch-буферы в GPU, сперва вырастив их; общий хвост `update`/`update_strokes`.
     fn upload_scratch(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.scratch_vertices.len() > self.vertex_capacity {
             self.vertex_capacity = self.scratch_vertices.len();
@@ -675,8 +546,7 @@ impl GridLayer {
         if self.live_indices == 0 {
             return;
         }
-        // Both buffers are guaranteed `Some` here: `live_indices > 0` only after `update` has run
-        // with a non-empty `scratch_indices`, which is exactly the branch that allocates them.
+        // Оба буфера `Some`: `live_indices > 0` только после `update` с непустым `scratch_indices`, а он их и выделяет.
         let (Some(vertex), Some(index)) = (self.vertex.as_ref(), self.index.as_ref()) else {
             debug_assert!(false, "live_indices > 0 with no allocated buffer");
             return;
@@ -693,24 +563,18 @@ impl GridLayer {
         pass.draw_indexed(0..self.live_indices, 0, 0..1);
     }
 
-    /// Hexes currently drawn (`live_indices / 12` -- `FAN.len()` triangles of 3 indices each per
-    /// hex), for [`GridPass::stats`].
+    /// Сколько гексов рисуется сейчас (`live_indices / 12`) для [`GridPass::stats`].
     fn hex_count(&self) -> usize {
         self.live_indices as usize / (FAN.len() * 3)
     }
 }
 
-/// The whole tactical hex overlay for one level: up to four hex [`GridLayer`]s plus the
-/// `purewhite` contour layer, one per slot whose material resolved.
+/// Вся тактическая гекс-накладка уровня: до четырёх гекс-слоёв [`GridLayer`] и контурный слой `purewhite`, по слоту с разрешённым материалом.
 pub struct GridPass {
     layers: [Option<GridLayer>; 5],
-    /// The last [`GridOverlayLayers`] actually uploaded, so a caller pushing the SAME content two
-    /// frames running (the common case once `crate::level::scene::GameScene` caches its own
-    /// overlay, module doc) costs one `PartialEq` comparison instead of four
-    /// hash-table-and-vertex-buffer rebuilds.
+    /// Последние загруженные [`GridOverlayLayers`]: то же содержимое два кадра подряд (обычный случай, `GameScene` кэширует накладку) стоит одно сравнение `PartialEq`, а не пересборку.
     last: Option<GridOverlayLayers>,
-    /// The same content-equality skip for the contour slot — его содержимое меняется
-    /// независимо от четырёх слоёв гексов (конусы живут/ходят/поворачивают сами по себе).
+    /// То же пропуск по равенству для контурного слота: он меняется независимо от гекс-слоёв (конусы живут сами).
     last_contour: Option<Vec<ContourStroke>>,
 }
 
@@ -747,9 +611,7 @@ impl GridPass {
                 },
             ],
         });
-        // `Repeat`, not `ClampToEdge`: the UV is a world-space planar projection that tiles the
-        // decal across the whole level (module doc) -- every other sprite pass in this renderer
-        // clamps because it draws a single, self-contained quad instead.
+        // `Repeat`, не `ClampToEdge`: UV — мировая планарная проекция, тайлящая декаль по всему уровню (остальные спрайтовые проходы рисуют один квад).
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("grid overlay sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -787,10 +649,8 @@ impl GridPass {
         }
     }
 
-    /// Rebuilds and uploads whichever layers have a live material, from this frame's
-    /// [`GridOverlayLayers`]. A slot whose material never resolved is a permanent no-op: there is
-    /// nothing to draw it with. A no-op ENTIRELY when `layers` is `PartialEq` to whatever the
-    /// previous call uploaded -- see [`Self::last`]'s own doc.
+    /// Пересобирает и грузит слои с живым материалом из [`GridOverlayLayers`] кадра. Слот без разрешённого
+    /// материала — постоянный no-op; no-op целиком, если `layers` равен загруженному прошлым вызовом ([`Self::last`]).
     pub fn update(
         &mut self,
         device: &wgpu::Device,
@@ -803,9 +663,8 @@ impl GridPass {
         let centres = layers.slots();
         for (slot, layer) in self.layers.iter_mut().enumerate() {
             if slot == CONTOUR_LAYER {
-                // Пятый слой (конусы видимости) НЕ питается гек-центрами: его геометрия
-                // приходит собственным входом `update_contours`. Кормить его центрами
-                // пути нельзя — рисует белую заливку поверх карты (живой прогон 21.09).
+                // Пятый слой (конусы видимости) гек-центрами НЕ питается: геометрия идёт входом `update_contours`
+                // (центры пути рисовали белую заливку поверх карты).
                 continue;
             }
             if let Some(layer) = layer.as_mut() {
@@ -815,7 +674,7 @@ impl GridPass {
         self.last = Some(layers.clone());
     }
 
-    /// Draws whatever the last [`Self::update`] produced, in `sub_585D60`'s own [`DRAW_ORDER`].
+    /// Рисует результат последнего [`Self::update`] в порядке `sub_585D60` ([`DRAW_ORDER`]).
     pub fn draw<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
@@ -828,9 +687,7 @@ impl GridPass {
         }
     }
 
-    /// Заливает слот контуров (`purewhite`) из штрихов этого кадра.
-    /// Контракт тот же, что у [`Self::update`]: слот без материала — постоянный no-op,
-    /// одинаковое содержимое — no-op целиком.
+    /// Заливает слот контуров (`purewhite`) штрихами кадра; контракт как у [`Self::update`].
     pub fn update_contours(
         &mut self,
         device: &wgpu::Device,
@@ -846,10 +703,7 @@ impl GridPass {
         self.last_contour = Some(strokes.to_vec());
     }
 
-    /// Hexes currently drawn per slot (`[path, front, joint, land]` -- [`GridOverlayLayers::slots`]'s
-    /// own order), `0` for a slot whose material never resolved. Diagnostic and test seam, the
-    /// same role [`super::shadow_pass::ShadowPass::len`]/[`super::particle_pass::ParticlePass::len`]
-    /// play for their own passes.
+    /// Гексов на слот (`[path, front, joint, land]`), `0` для слота без материала; шов для тестов и диагностики.
     #[must_use]
     pub fn stats(&self) -> [usize; 4] {
         let mut stats = [0usize; 4];
@@ -859,9 +713,7 @@ impl GridPass {
         stats
     }
 
-    /// Сколько ОТРЕЗКОВ контура сейчас в слоте `purewhite` — по 2
-    /// треугольника на отрезок (`build_contour_layer`), `0` когда материал не разрешился
-    /// или конусы выключены. Диагностический шов, как [`Self::stats`].
+    /// Сколько ОТРЕЗКОВ контура в слоте `purewhite` (по 2 треугольника, `build_contour_layer`); `0` без материала или при выключенных конусах.
     #[must_use]
     pub fn contour_segments(&self) -> usize {
         self.layers[SLOT_CONTOUR]
@@ -874,7 +726,6 @@ impl GridPass {
 mod tests {
     use super::*;
 
-    // hex_corners
 
     #[test]
     fn six_corners_sit_at_the_disassembled_formula() {
@@ -890,20 +741,14 @@ mod tests {
             ];
             assert_eq!(*corner, expected, "corner {k}");
         }
-        // theta=0 is straight +Y (pointy-top): corner 0 is the "north" tip.
         assert!((corners[0][0] - centre[0]).abs() < 1e-6);
         assert!(corners[0][1] > centre[1]);
-        // theta=pi (corner 3) is straight -Y: the "south" tip.
         assert!((corners[3][0] - centre[0]).abs() < 1e-6);
         assert!(corners[3][1] < centre[1]);
     }
 
-    /// Pins the disassembled `HEX_CORNER_RADIUS`/`ZLIFT` bytes EXACTLY (`0x3F13CD3A`,
-    /// `0x3DCCCCCD` -- read straight off the PE image at `0x7079C8`/`0x682D40`), by bit pattern
-    /// rather than an approximate comparison: an earlier revision of this module carried
-    /// `0.577_350_3` (`0x3F13CD3B`, one ULP high) and an `abs() < 1e-6` tolerance test did not
-    /// catch it -- a `6e-8` error is invisible at `1e-6`. This test would have failed on that
-    /// revision.
+    /// Закрепляет байты `HEX_CORNER_RADIUS`/`ZLIFT` ТОЧНО (`0x3F13CD3A`, `0x3DCCCCCD`, образ PE `0x7079C8`/`0x682D40`) по
+    /// битам: прежний литерал `0.577_350_3` (`0x3F13CD3B`, на ULP выше) проходил допуск `1e-6`.
     #[test]
     fn corner_zero_matches_the_disassembled_bits_exactly() {
         let corner0 = hex_corners([0.0, 0.0, 0.0])[0];
@@ -926,9 +771,7 @@ mod tests {
     fn every_corner_is_lifted_by_zlift_above_its_own_centre() {
         let centre = [0.0, 0.0, 5.0];
         for corner in hex_corners(centre) {
-            // Literal `0.1`, not `ZLIFT` -- see `corner_zero_matches_the_disassembled_bits_exactly`'s
-            // own doc for why a mutation-catching test must not recompute its expectation from the
-            // same constant the production code was mutated to have.
+            // Литерал `0.1`, не `ZLIFT`: тест, ловящий мутацию, не должен считать ожидание из мутируемой константы.
             assert!((corner[2] - (centre[2] + 0.1)).abs() < 1e-6);
         }
     }
@@ -952,16 +795,9 @@ mod tests {
         );
     }
 
-    /// Independent of [`FAN`]'s own literal indices: the four triangles must partition the
-    /// hexagon's AREA exactly, with no gap and no overlap -- computed via the shoelace formula
-    /// both for the whole hexagon (over `c0..c5` in order) and for each of [`FAN`]'s triangles.
-    /// A mutation that swaps which CORNER a triangle names (not just reorders the whole fan, but
-    /// changes one index within it -- e.g. accidentally naming `c4` where `c2` belongs) changes
-    /// the covered area even when it still emits twelve syntactically-plausible indices, which is
-    /// exactly the class of mistake the literal-index comparison in
-    /// `one_hex_is_six_vertices_and_the_fan_in_original_order` cannot see on its own (it only
-    /// checks that the specific literal sequence is unchanged, not that the sequence describes a
-    /// valid covering).
+    /// Четыре треугольника должны разбивать ПЛОЩАДЬ шестиугольника без зазора и перекрытия (шнуровка для гекса и
+    /// для каждого треугольника [`FAN`]). Сравнение литеральных индексов в
+    /// `one_hex_is_six_vertices_and_the_fan_in_original_order` подмену одного индекса (`c4` вместо `c2`) не видит.
     #[test]
     fn the_fans_four_triangles_exactly_cover_the_hexagon_with_no_gap_or_overlap() {
         let corners = hex_corners([1.0, -2.0, 0.5]);
@@ -990,7 +826,6 @@ mod tests {
         );
     }
 
-    // hex_uv
 
     #[test]
     fn uv_at_unit_scale_is_x_and_y_over_sqrt_three() {
@@ -1013,7 +848,6 @@ mod tests {
         assert!((doubled[1] - unit[1] * 2.0).abs() < 1e-5);
     }
 
-    // build_hex_layer / quantize
 
     #[test]
     fn an_empty_hex_list_builds_empty_buffers() {
@@ -1027,17 +861,13 @@ mod tests {
         let (vertices, indices) = build_hex_layer(&[[0.0, 0.0, 0.0]], UV_SCALE);
         assert_eq!(vertices.len(), 6);
         assert_eq!(indices.len(), 12);
-        // A hardcoded literal, deliberately NOT derived from the [`FAN`] constant under test (the
-        // same reasoning as `corner_zero_matches_the_disassembled_bits_exactly`): reading the
-        // expectation back off `FAN` itself would make a mutation to `FAN`'s own order invisible,
-        // since the "expected" value would silently mutate right along with it.
+        // Литерал, не [`FAN`]: ожидание из проверяемой константы мутирует вместе с ней.
         assert_eq!(
             indices,
             vec![1u32, 5, 0, 1, 4, 5, 1, 3, 4, 1, 2, 3],
             "sub_585DE0's own fan order: (1,5,0) (1,4,5) (1,3,4) (1,2,3)"
         );
-        // Every corner really is a genuine neighbour of hex_corners's own output -- pin the
-        // vertex positions against it directly rather than trusting the count alone.
+        // Позиции вершин сверяются с `hex_corners` напрямую, а не по счёту.
         let corners = hex_corners([0.0, 0.0, 0.0]);
         for (k, vertex) in vertices.iter().enumerate() {
             assert_eq!(vertex.position, corners[k]);
@@ -1047,13 +877,9 @@ mod tests {
 
     #[test]
     fn two_adjacent_hexes_share_exactly_two_vertices() {
-        // Two flat-same-z hexes one column step apart on an odd/even row pair really do touch
-        // along one edge on this layout (`crate::logic::hex`'s odd-r offset): centre (0,0,0) and
-        // its direction-0 neighbour (1,0,0) sit exactly `1.0` apart on X, matching the hex's own
-        // `1.0`-wide extent measured above, so they share their east/west edge. The two corners
-        // that coincide here are the ULP-split pair the module doc measures directly
-        // (`0.5000000596` vs `0.4999999404`), so this test is also this module's own evidence that
-        // `quantize` closes that gap at its CURRENT threshold, not just at some threshold.
+        // Два плоских гекса в шаге одного столбца (odd-r `crate::logic::hex`): (0,0,0) и сосед направления 0 (1,0,0) — ровно `1.0`
+        // по X, делят ребро. Совпадающие углы — та пара с разбросом ULP из модуля (`0.5000000596` против `0.4999999404`):
+        // тест — свидетельство, что `quantize` закрывает зазор при ТЕКУЩЕМ пороге.
         let (vertices, indices) = build_hex_layer(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], UV_SCALE);
         assert_eq!(
             vertices.len(),
@@ -1061,30 +887,21 @@ mod tests {
             "6 + 6 - 2 shared corners on the touching edge"
         );
         assert_eq!(indices.len(), 24, "12 indices per hex regardless of dedup");
-        // Every index must be in range of the deduplicated vertex list.
+        // Каждый индекс в пределах дедуплицированного списка.
         assert!(indices.iter().all(|&i| (i as usize) < vertices.len()));
     }
 
     #[test]
     fn two_hexes_at_different_heights_do_not_dedup_at_all() {
-        // The module doc's "relief is not conformed" case: same XY neighbour pair as above, but a
-        // different Z on the second hex, so even a corner that WOULD coincide in XY diverges. `1.0`
-        // is a synthetic, generously-sized gap; `a_slope_at_the_corpus_measured_minimum_gap_does_not_dedup`
-        // below repeats this at the actual smallest real gap the shipped corpus contains.
+        // «Рельеф не подгоняется»: та же XY-пара, но другой Z у второго гекса, разлёт даже у совпадающего по XY угла. `1.0` —
+        // синтетический зазор, настоящий минимум — в `a_slope_at_the_corpus_measured_minimum_gap_does_not_dedup`.
         let (vertices, _) = build_hex_layer(&[[0.0, 0.0, 0.0], [1.0, 0.0, 1.0]], UV_SCALE);
         assert_eq!(vertices.len(), 12, "no shared z means no shared corner");
     }
 
-    /// The `quantize` threshold has to clear BOTH corpus-measured numbers, not just be "small" --
-    /// see the module doc for the full derivation. This pins the threshold at the SMALLEST real
-    /// gap this port could find across all 31 shipped grids (`suburbia.grid`, hexes `(60,41)` and
-    /// `(60,42)`, `|dz| = 2.399832e-5`), rather than at a generously-sized synthetic gap like the
-    /// `1.0` the neighbouring test above uses.
-    ///
-    /// This is the exact regression the review round that requested it found: a mutation from
-    /// `QUANTIZE_UNITS_PER_WORLD_UNIT = 1_000_000.0` down to `1_000.0` (a `1e-3` bucket, still
-    /// "obviously small") passed every OTHER test in this module and silently welded shut every
-    /// real slope in the shipped corpus narrower than a millimetre, including this exact one.
+    /// Порог `quantize` обязан пройти ОБА замера корпуса (модуль): закреплён на НАИМЕНЬШЕМ настоящем зазоре по 31
+    /// сеткам (`suburbia.grid`, гексы `(60,41)`/`(60,42)`, `|dz| = 2.399832e-5`). Падение `QUANTIZE_UNITS_PER_WORLD_UNIT`
+    /// с `1_000_000.0` до `1_000.0` проходило остальные тесты и заваривало все настоящие склоны уже миллиметра.
     #[test]
     fn a_slope_at_the_corpus_measured_minimum_gap_does_not_dedup() {
         const MEASURED_MINIMUM_GAP: f32 = 2.399832e-5;
@@ -1119,16 +936,12 @@ mod tests {
         assert_eq!(std::mem::size_of::<HexVertex>(), 8 * 4);
     }
 
-    // slot <-> field correspondence
 
     /// ≙ sub_585d60.
     #[test]
     fn draw_order_puts_joint_first_and_front_last_matching_the_original() {
-        // Literals, deliberately NOT `[SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT]` -- the same
-        // "don't derive the expectation from the thing under test" rule as
-        // `one_hex_is_six_vertices_and_the_fan_in_original_order`'s own indices. The fifth entry
-        // is the CONTOUR slot, drawn last: its producer is the visibility-cone
-        // system, not the marker driver, and no shipped frame pins its order.
+        // Литералы, не `[SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT]` (ожидание не из проверяемого). Пятый — контур, рисуется
+        // последним: производитель — система конусов видимости.
         assert_eq!(DRAW_ORDER, [2, 0, 3, 1, 4]);
         assert_eq!(
             (SLOT_PATH, SLOT_FRONT, SLOT_JOINT, SLOT_LAND, SLOT_CONTOUR),
@@ -1150,14 +963,11 @@ mod tests {
         assert_eq!(slots[SLOT_FRONT], &layers.front);
         assert_eq!(slots[SLOT_JOINT], &layers.joint);
         assert_eq!(slots[SLOT_LAND], &layers.land);
-        // And, since all four are distinguishable single-element lists here, a transposition
-        // between any two slots would fail at least one of the equalities above.
+        // Все четыре — различимые одноэлементные списки, перестановка двух слотов нарушит хотя бы одно равенство.
     }
 
-    // Contour layer (`purewhite`)
 
-    /// Каждый отрезок полилинии (включая НЕЯВНОЕ замыкание) даёт ровно 4 вершины и
-    /// 2 треугольника; нулевые отрезки (дубли вершин в цикле 443FA0) — ни-чего.
+    /// Каждый отрезок полилинии (включая НЕЯВНОЕ замыкание) — ровно 4 вершины и 2 треугольника; нулевые (дубли вершин в цикле 443FA0) — ничего.
     #[test]
     fn a_closed_polyline_strokes_every_segment_including_the_closing_one() {
         // Квадрат: 4 вершины, 4 отрезка с замыканием.
@@ -1173,7 +983,7 @@ mod tests {
         assert_eq!(vertices.len(), 16, "4 отрезка по 4 вершины");
         assert_eq!(indices.len(), 24, "4 отрезка по 2 треугольника");
 
-        // Один отрезок, заданный дублированной точкой: короткое замыкание не квады.
+        // Один отрезок, заданный дублированной точкой: короткое замыкание квадов не даёт.
         let degenerate = ContourStroke {
             points: vec![[5.0, 5.0, 0.1], [5.0, 5.0, 0.1], [5.0, 5.0, 0.1]],
         };
@@ -1181,11 +991,8 @@ mod tests {
         assert!(vertices.is_empty() && indices.is_empty());
     }
 
-    /// Квад отрезка ОБВОДИТ отрезок: центр квада лежит на отрезке, а ширина равна
-    /// [`CONTOUR_WIDTH`]. Двухточечный штрих даёт ОТРЕЗОК и его обратную пару
-    /// (замыкание) — обе нулевой длины НЕ являются, поэтому 8 вершин; настоящий контур
-    /// `sub_443FA0` такой пары не даёт: его замыкающая вершина 35 совпадает с вершиной 0
-    /// и отсекается epsilon-порогом.
+    /// Квад ОБВОДИТ отрезок: центр на отрезке, ширина [`CONTOUR_WIDTH`]. Двухточечный штрих даёт отрезок и обратную
+    /// пару (оба ненулевые) — 8 вершин; у настоящего контура `sub_443FA0` замыкающая вершина 35 совпадает с 0 и отсекается epsilon.
     #[test]
     fn a_segment_quad_is_centered_on_the_segment_with_the_port_width() {
         let stroke = ContourStroke {
@@ -1200,7 +1007,7 @@ mod tests {
             assert!((vertex.position[1].abs() - CONTOUR_WIDTH * 0.5) <= 1e-6);
             assert!((vertex.position[2] - 0.1).abs() < 1e-6, "высота из точек");
         }
-        // И обе стороны полосы представлены (по 4 вершины на каждую).
+        // Обе стороны полосы представлены (по 4 вершины).
         let above = vertices
             .iter()
             .filter(|vertex| vertex.position[1] > 0.0)
@@ -1208,8 +1015,7 @@ mod tests {
         assert_eq!(above, 4);
     }
 
-    /// Реальный случай 443FA0: замыкающая вершина дублирует первую (нулевая длина) и
-    /// НЕ рисуется — 36-вершинный контур обводится 35 отрезками.
+    /// Настоящий случай 443FA0: замыкающая вершина дублирует первую (нулевая длина) и не рисуется — 36-вершинный контур = 35 отрезков.
     #[test]
     fn the_duplicate_closing_vertex_draws_nothing() {
         let mut points = vec![[1.0, 0.0, 0.1], [2.0, 0.0, 0.1], [1.0, 1.0, 0.1]];

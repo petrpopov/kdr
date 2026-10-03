@@ -728,8 +728,7 @@ impl Camera {
         let t = flight.elapsed_seconds / flight.duration_seconds;
         let from = flight.from;
         let to = flight.destination;
-        // Yaw takes the SHORT way round: the two poses are angles modulo tau, and a plain lerp
-        // between 0.05 and 6.2 rad would spin the camera almost all the way around the level.
+        // Рыскание идёт КОРОТКИМ путём: позы — углы по модулю tau, обычный lerp между 0.05 и 6.2 рад раскрутил бы камеру почти по кругу.
         let mut yaw_delta = to.yaw_radians - from.yaw_radians;
         if yaw_delta > core::f32::consts::PI {
             yaw_delta -= core::f32::consts::TAU;
@@ -744,28 +743,21 @@ impl Camera {
         true
     }
 
-    /// Whether a [`Self::fly_to`] is still in the air.
     #[must_use]
     pub const fn is_flying(&self) -> bool {
         self.flight.is_some()
     }
 
-    /// Where the flight in the air is headed, if there is one.
-    ///
-    /// Блок E: this is how the camera FOLLOW is observable without a GPU or a live run. A
-    /// re-issued `LookAt` ([`crate::logic::camera_take::EntityTake`]) shows up here as a
-    /// destination that has moved with the body, and `destination − point` is
-    /// [`Self::FOCUS_DISTANCE`] by construction — so a test can recover the exact world point the
-    /// camera was aimed at and compare it against where the body actually was.
+    /// Куда летит текущий перелёт, если он есть. Через это слежение камеры видно без GPU: повторный
+    /// `LookAt` ([`crate::logic::camera_take::EntityTake`]) даёт цель, ушедшую за телом, а `destination − point`
+    /// равно [`Self::FOCUS_DISTANCE`] — тест восстанавливает точку прицеливания.
     #[must_use]
     pub fn flight_destination(&self) -> Option<CameraPose> {
         self.flight.as_ref().map(|flight| flight.destination)
     }
 
-    /// МИРОВАЯ ТОЧКА, на которую камера будет смотреть по прилёте полёта, --
-    /// pivot пункта назначения (`position + forward * FOCUS_DISTANCE`). `flight_destination`
-    /// даёт только ГЛАЗ, а глаз отстоит от цели ровно на FOCUS_DISTANCE по ЛЮБОМУ направлению,
-    /// поэтому «куда летит» сравнивается с целью именно по этой точке.
+    /// МИРОВАЯ ТОЧКА, на которую камера будет смотреть по прилёте (`position + forward * FOCUS_DISTANCE`):
+    /// `flight_destination` даёт только глаз, а он отстоит от цели на FOCUS_DISTANCE в ЛЮБОМ направлении.
     #[must_use]
     pub fn flight_target(&self) -> Option<Vec3> {
         let destination = self.flight.as_ref()?.destination;
@@ -775,20 +767,14 @@ impl Camera {
         Some(destination.position + forward * Self::FOCUS_DISTANCE)
     }
 
-    /// Drops any flight, leaving the camera wherever it currently is — what every MANUAL camera
-    /// control does, because a player who grabs the camera mid-flight must not have it yanked back
-    /// on the next frame.
+    /// Сбрасывает перелёт, оставляя камеру где она есть: так делает каждое РУЧНОЕ управление.
     pub fn cancel_flight(&mut self) {
         self.flight = None;
     }
 
-    /// Pulls [`CameraPose::pitch_radians`] into `sub_4C5E40`'s orbit corridor —
-    /// `[`[`Self::MIN_ORBIT_PITCH_RADIANS`]`, `[`Self::MAX_ORBIT_PITCH_RADIANS`]`]`, i.e. between
-    /// 35° and 89.9° of DOWNWARD tilt. The original applies it to every orbital pitch step; this
-    /// port applies it where it is certain to be orbiting ([`Self::focus_on`]) and deliberately
-    /// leaves the `-freelook` debug fly-around ([`Self::look`]) unclamped, because a mode the
-    /// original does not have at all gains nothing from the original's limits and loses the ability
-    /// to inspect geometry at eye level.
+    /// Зажимает [`CameraPose::pitch_radians`] в орбитальный коридор `sub_4C5E40` (35°..89.9° вниз). Оригинал
+    /// применяет его на каждом шаге орбиты; порт — там, где точно орбита ([`Self::focus_on`]), а отладочный
+    /// `-freelook` ([`Self::look`]) не зажимает: режима нет в оригинале, а осмотр геометрии с уровня глаз нужен.
     pub fn clamp_pitch_to_orbit_corridor(&mut self) {
         self.pose.pitch_radians = self
             .pose
@@ -796,9 +782,8 @@ impl Camera {
             .clamp(Self::MIN_ORBIT_PITCH_RADIANS, Self::MAX_ORBIT_PITCH_RADIANS);
     }
 
-    /// `kdgame.exe:sub_4C5A90` — the original's PAN: slides the eye across the ground by
-    /// `right * right_units + forward * forward_units`, with BOTH basis vectors flattened onto the
-    /// ground first, and treats `zoom_units` as a [`Self::zoom`].
+    /// `sub_4C5A90` — ПАНОРАМА оригинала: скользит глазом по земле на `right * right_units + forward * forward_units`
+    /// (оба базисных вектора сплющены на землю), `zoom_units` обрабатывается как [`Self::zoom`].
     ///
     /// ```text
     /// r = normalize(right.x,   right.y,   0)      ; the Z of both is forced to zero
@@ -808,9 +793,8 @@ impl Camera {
     /// zoom(v[2])                                  ; sub_4C63D0
     /// ```
     ///
-    /// Flattening is why the original's panning never changes height however steeply it is tilted.
-    /// The pivot recomputation is this port's [`crate::level::scene::GameScene::settle_camera`],
-    /// which runs after input for the same reason the original runs it here.
+    /// Сплющивание — причина, почему панорама не меняет высоту при любом наклоне. Пересчёт pivot у порта —
+    /// [`crate::level::scene::GameScene::settle_camera`] после ввода.
     pub fn pan(&mut self, right_units: f32, forward_units: f32, zoom_units: f32) {
         if !right_units.is_finite() || !forward_units.is_finite() {
             return;

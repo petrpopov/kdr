@@ -762,14 +762,11 @@ system.sound.volume \"100\"\r
         assert_eq!(before, seen.len(), "a key is registered twice");
     }
 
-    /// ⛔ The regression this whole registry exists for. All ten hidden-movement checkboxes default
-    /// to **ON**, so an install with no `system.cfg` -- which is how the game ships -- watches the
-    /// AI move. The port used to hard-code `0` here on the reasoning "the shipped file carries no
-    /// such key", and that is why the camera never followed anything.
+    /// Все десять чекбоксов hidden-movement по умолчанию ВКЛЮЧЕНЫ, поэтому установка без `system.cfg`
+    /// видит движение ИИ; жёсткий `0` в порте и не давал камере следовать за кем-либо.
     ///
-    /// Proven by disassembler, not pseudocode: `0x490B2A`, `0x490B36`, `0x490B42`, `0x490B4E`,
-    /// `0x490B5D`, `0x490B69`, `0x490B75`, `0x490B81`, `0x490B8D`, `0x490B99` are ten `push 1`
-    /// instructions, each followed by `call 0x48fc80` with the matching key pointer.
+    /// Дизассемблер, не псевдокод: `0x490B2A`, `0x490B36`, `0x490B42`, `0x490B4E`, `0x490B5D`, `0x490B69`,
+    /// `0x490B75`, `0x490B81`, `0x490B8D`, `0x490B99` — десять `push 1`, каждый с `call 0x48fc80` и своим указателем ключа.
     #[test]
     fn every_hidden_movement_checkbox_defaults_to_on() {
         let empty = SystemConfig::parse("");
@@ -784,7 +781,7 @@ system.sound.volume \"100\"\r
         }
     }
 
-    /// A file value wins over the registered default; a key the file omits falls through to it.
+    /// Значение файла важнее умолчания; пропущенный ключ берёт умолчание.
     #[test]
     fn the_file_is_an_overlay_on_the_registry_not_a_replacement() {
         let cfg = SystemConfig::parse("game.type \"0\"\r\n");
@@ -799,8 +796,7 @@ system.sound.volume \"100\"\r
         assert_eq!(cfg.int("system.video.shadowquality"), 6);
     }
 
-    /// The float defaults, read as `mov dword ptr [esp], <bits>` operands rather than from
-    /// Hex-Rays. Pinned as values so a mistranscribed bit pattern cannot pass silently.
+    /// Float-умолчания, прочитанные как операнды `mov dword ptr [esp], <bits>`, а не по Hex-Rays; значения закреплены от ошибки транскрипции.
     #[test]
     fn the_float_defaults_are_the_literal_instruction_operands() {
         let cfg = SystemConfig::parse("");
@@ -814,8 +810,7 @@ system.sound.volume \"100\"\r
         assert_eq!(cfg.float("system.video.shadowrate"), 0.1); // 0x3dcccccd
     }
 
-    /// `VideoConfig` is the typed view of the registry, so its fields must not drift away from it.
-    /// `windowed` is exempt and documented as the port's single deliberate divergence.
+    /// `VideoConfig` — типизированный вид реестра, поля не должны расходиться с ним; `windowed` исключён (единственное сознательное отступление порта).
     #[test]
     fn the_typed_video_view_agrees_with_the_registry() {
         let d = VideoConfig::default();
@@ -842,25 +837,19 @@ system.sound.volume \"100\"\r
         );
     }
 
-    /// Blank runs between entries are just whitespace to `sub_48EFE0`'s leading-whitespace skip --
-    /// nothing special. ⛔ Unlike the C++ `Options` reconstruction, the real tokenizer has no
-    /// comment syntax at all: a `;`/`#` prefixed line is not a comment, it is an unquoted key/value
-    /// pair, and it trips the same destructive-scan quirk as any other unquoted line -- see
-    /// [`an_entirely_unquoted_file_parses_to_nothing`] below.
+    /// Пустые строки между записями — просто пробел для `sub_48EFE0`. Синтаксиса комментариев в настоящем
+    /// токенайзере нет: строка с `;`/`#` — это запись без кавычек, и она ловит тот же разрушительный скан
+    /// ([`an_entirely_unquoted_file_parses_to_nothing`]).
     #[test]
     fn blank_lines_between_entries_are_just_skipped_whitespace() {
         let c = SystemConfig::parse("\r\n\r\nsystem.video.bpp \"16\"\r\n\r\n");
         assert_eq!(c.get_int("system.video.bpp"), Some(16));
     }
 
-    // -- The three named quirks (module doc), each pinned in isolation -----------------------
 
-    /// `sub_48EFE0` @ `0x48F03D`: a key token that runs into the end of the buffer without ever
-    /// hitting a trailing whitespace byte is not recovered at all. ⚠️ This is a KEY-token quirk, not
-    /// a value one: a well-formed `key "value"` entry with no trailing `\r\n` after its closing
-    /// quote parses just fine (the value tokenizer's closing-quote scan has no such boundary) -- what
-    /// is lost is a file whose very last line is truncated to a bare key, with nothing after it to
-    /// terminate the token at all (a truncated write, or a hand-edit missing its value entirely).
+    /// `sub_48EFE0` @ `0x48F03D`: токен ключа, упёршийся в конец буфера без завершающего пробела, не восстанавливается.
+    /// Это особенность КЛЮЧА, не значения: запись `key "value"` без `\r\n` после закрывающей кавычки
+    /// разбирается; теряется файл, чья последняя строка обрезана до голого ключа.
     #[test]
     fn loses_the_last_key_when_the_file_has_no_trailing_newline() {
         let cfg = SystemConfig::parse("game.type \"0\"\r\ngame.player \"Neo\"");
@@ -877,7 +866,7 @@ system.sound.volume \"100\"\r
              the OPENING-quote scan has the len-1 boundary quirk"
         );
 
-        // Now truncate the file so its last line is the bare key with nothing after it at all.
+        // Обрезаем файл: последняя строка — голый ключ без продолжения.
         let truncated = SystemConfig::parse("game.type \"0\"\r\ngame.player");
         assert_eq!(
             truncated.int("game.type"),

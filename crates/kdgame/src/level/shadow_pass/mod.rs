@@ -437,14 +437,10 @@ pub struct ShadowPass {
     /// CPU-буфер ОДНОГО слоя (16 КиБ), общий для всех перестроений: тексели заливаются в слой массива сразу
     /// после растеризации ([`Self::update`]).
     silhouette_layer: Vec<u8>,
-    /// Diagnostics/tests only ([`Self::capture_silhouettes`]): a retained copy of every body's last
-    /// rasterized layer, `character_count * edge * edge * 4` bytes. EMPTY unless a caller asks for
-    /// it, because that is a second full copy of the GPU array in host memory (`+0.83 MiB` on
-    /// `china_town`'s 53 bodies) that a rendering frame has no use for.
+    /// Только диагностика/тесты ([`Self::capture_silhouettes`]): копия последнего слоя каждого тела,
+    /// `character_count * edge * edge * 4` байт. ПУСТА, пока не попросят: это второй полный экземпляр массива GPU в памяти хоста.
     captured_silhouettes: Vec<u8>,
-    /// FNV-1a of the bytes currently in each character's array layer, `None` for a layer never
-    /// written. What lets [`Self::upload_layer`] drop a rebuild that produced the same silhouette
-    /// as last time -- see its own doc for why a hash rather than a kept copy.
+    /// FNV-1a байт текущего слоя каждого персонажа, `None` — слой не писан. По нему [`Self::upload_layer`] отбрасывает перестроение с тем же силуэтом.
     uploaded_hashes: Vec<Option<u64>>,
     /// Счётчики загрузки в GPU: сколько однослойных `write_texture`, сколько байт, сколько перестроений
     /// дали неизменный силуэт и ничего не отправили ([`Self::silhouette_uploads`]).

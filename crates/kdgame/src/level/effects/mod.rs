@@ -848,9 +848,7 @@ impl EffectManager {
         self.ground_fires.len()
     }
 
-    /// Спрайты кадра, сгруппированные по имени материала — вход рендера
-    /// (`GpuLevel::set_event_effect_sprites`). Порядок материалов и порядок эффектов внутри
-    /// материала — порядок порождения, как у статического прохода.
+    /// Спрайты кадра по имени материала — вход рендера (`GpuLevel::set_event_effect_sprites`), в порядке порождения.
     #[must_use]
     pub fn sprites_by_material(&self, now: f32) -> Vec<(String, Vec<ParticleSprite>)> {
         let mut order: Vec<&str> = Vec::new();
@@ -892,15 +890,10 @@ impl EffectManager {
             .then_some(key)
     }
 
-    /// Шаги 2–4 фабрики: по каждому слою системы — `switch` по type id, `operator new`,
-    /// ctor(from, to, params), регистрация в живом списке под ОДНИМ ключом.
-    ///
-    /// §1: слой порождается, только если (а) type id слоя входит в набор перегрузки
-    /// [`PlayRoute::allows`] и (б) класс реализован портом. Оба молчания — как у оригинала.
-    ///
-    /// `true`, если хоть один слой породился.
-    // Параметр `route` + пара точек + ключ: сигнатура повторяет тело фабрики оригинала, дробить
-    // её на структуру -- перестройка, а не перенос.
+    /// Шаги 2–4 фабрики: по каждому слою — `switch` по type id, `operator new`, ctor(from, to, params), регистрация
+    /// в живом списке под ОДНИМ ключом. Слой порождается, если его type id входит в набор перегрузки
+    /// ([`PlayRoute::allows`]) и класс реализован портом (оба молчания — как у оригинала). `true`, если породился хоть один.
+    // Сигнатура повторяет тело фабрики оригинала; дробить её — перестройка, а не перенос.
     #[allow(clippy::too_many_arguments)]
     fn spawn_with_key(
         &mut self,
@@ -915,10 +908,8 @@ impl EffectManager {
         if !playable(name) {
             return false;
         }
-        // Системы с ПУСТОЙ колонкой Effect names берут слои из
-        // фиксированного состава перегрузки оригинала (у `hit_medikit` число 2, имён
-        // нет; состав — RotateSpotEffect2 + MarkEffect — аудит TD-E01). Нереализованный
-        // класс молчит: «нет класса — нет слоя», как у оригинала на своей перегрузке.
+        // Системы с ПУСТОЙ колонкой Effect names берут слои из фиксированного состава перегрузки (у `hit_medikit`
+        // число 2, имён нет; RotateSpotEffect2 + MarkEffect). Нереализованный класс молчит: нет класса — нет слоя.
         let synthesized: Vec<super::effect_table::EffectDef>;
         let defs: &[super::effect_table::EffectDef] = match fixed_layers(name) {
             Some(classes) if table.effects(name).is_empty() && table.has_system(name) => {
@@ -937,9 +928,8 @@ impl EffectManager {
             }
             _ => table.effects(name),
         };
-        // [ДИЗ] `sub_49CE60` case 20: направление DirectSparkles -- нормализованная разность
-        // `(to - from)`; её же получают LineEffect/ShootSmokeEffect. Вырожденная разность
-        // (одноточечный вызов) даёт нулевое направление.
+        // [ДИЗ] `sub_49CE60` case 20: направление DirectSparkles — нормализованная `(to - from)` (то же получают
+        // LineEffect/ShootSmokeEffect); вырожденная разность (одноточечный вызов) даёт нулевое направление.
         let mut direction = [0.0f32; 3];
         let mut length = 0.0f32;
         for ((axis, target), start) in direction.iter_mut().zip(to).zip(from) {
@@ -956,22 +946,18 @@ impl EffectManager {
         for def in defs {
             let id = preset_id(&def.class);
             if !route.allows(id) {
-                // «Слой с id, которого нет в наборе перегрузки, молча не порождается» (§1).
+                // Слой с id вне набора перегрузки молча не порождается.
                 continue;
             }
             if !ParticleSystem::implements_class(&def.class) {
                 continue;
             }
-            // z-сдвиги фабрики `sub_49CE60`. они принадлежат ИМЕННО «посадке на
-            // землю» -- разрушение (`sub_4A0790`) получает центр AABB части КАК ЕСТЬ, без
-            // сдвигов и без приземления. сдвиги делятся на два семейства по опорной
-            // точке ([ДИЗ] таблица switch'а `0x49E700`, случаи):
+            // z-сдвиги фабрики `sub_49CE60` принадлежат именно «посадке на землю»; разрушение (`sub_4A0790`) получает
+            // центр AABB как есть. Два семейства по опорной точке ([ДИЗ] switch `0x49E700`):
             // * кейсы 2 (+0.2) и 12 (+0.8) читают СЫРУЮ точку (`[ebp+0x10]` = аргумент тханка);
-            // * кейсы 11/27/33 (+[`GROUND_PLAY_ARG`] = 1.7: `0x49E09C`/`0x49D380`/`0x49E1C9`)
-            //   и 31 (+0.1, `0x49DC63` + константа `0x682D40`) читают ПОСАДОЧНУЮ точку
-            //   (`[ebp+0x14]`) — у порта `from` уже посажен, прибавляем сдвиг к нему.
-            // Кейсы 11/27/33 портом пока не реализуются как классы — сдвиг записан, чтобы
-            // будущая реализация не могла о нём забыть.
+            // * кейсы 11/27/33 (+[`GROUND_PLAY_ARG`] = 1.7: `0x49E09C`/`0x49D380`/`0x49E1C9`) и 31 (+0.1, `0x49DC63` +
+            //   константа `0x682D40`) читают ПОСАДОЧНУЮ (`[ebp+0x14]`) — у порта `from` уже посажен.
+            // Кейсы 11/27/33 классами пока не реализованы; сдвиг записан, чтобы реализация его не забыла.
             let shifted_origin = match (route, id) {
                 (PlayRoute::Ground, 2) => [from[0], from[1], from[2] + 0.2],
                 (PlayRoute::Ground, 12) => [from[0], from[1], from[2] + 0.8],
@@ -983,8 +969,7 @@ impl EffectManager {
                 .seed
                 .wrapping_mul(1_664_525)
                 .wrapping_add(1_013_904_223);
-            // birth-шов трассера: `now` уходит в `LineSystem` как момент рождения —
-            // у оригинала штрих стартует первым апдейтом после спавна (`sub_4DEB20`).
+            // birth-шов трассера: `now` — момент рождения в `LineSystem`; штрих оригинала стартует первым апдейтом после спавна (`sub_4DEB20`).
             let Some(system) =
                 ParticleSystem::from_def(def, shifted_origin, to, self.density, self.seed, now)
             else {

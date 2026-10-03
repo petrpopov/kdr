@@ -555,10 +555,9 @@ pub fn vehicle_clip_logical_path(reference: &str) -> String {
     format!("animations/anims/vehicles/{reference}.skel")
 }
 
-/// Logical archive path of an animation clip `.SKEL`, in the same normalized form. `reference` may
-/// itself carry a subdirectory — `species/*.txt` clip cells do this for some entries (e.g.
-/// `"dwarf/rl_st_lazy_01"`, which ships at `Animations/Anims/characters/dwarf/rl_st_lazy_01.SKEL`)
-/// — so this simply appends `reference` under the fixed prefix rather than assuming a flat name.
+/// Логический путь клипа `.SKEL` в той же нормализованной форме. `reference` может нести подкаталог
+/// (`species/*.txt`: `"dwarf/rl_st_lazy_01"` лежит в `Animations/Anims/characters/dwarf/rl_st_lazy_01.SKEL`),
+/// поэтому добавляется под фиксированный префикс как есть.
 #[must_use]
 pub fn clip_logical_path(reference: &str) -> String {
     format!("animations/anims/characters/{reference}.skel")
@@ -572,9 +571,7 @@ mod tests {
     use crate::model::skn2::{BoneBind, SkinPiece, SkinVertex, Skinning};
     use glam::Quat;
 
-    // Test fixture builders: construct `Skin` values directly (no byte round-trip -- the reader
-    // itself is `skn2.rs`'s job, already tested there) so each test can shape exactly the bind
-    // layout it wants to exercise.
+    // Построители фикстур: `Skin` собирается напрямую (без байтового круга — это дело `skn2.rs`).
 
     fn piece(name: &str, vertex_count: usize, indices: Vec<u16>) -> SkinPiece {
         SkinPiece {
@@ -590,9 +587,7 @@ mod tests {
         }
     }
 
-    /// Like [`piece`], but with an explicit, distinguishable UV per vertex — for the tests
-    /// checking [`MeshPiece::uvs`] carries them through in order rather than [`piece`]'s uniform
-    /// `[0.0, 0.0]`.
+    /// Как [`piece`], но с различимым UV на вершину — для тестов, что [`MeshPiece::uvs`] проходят по порядку.
     fn piece_with_uvs(name: &str, uvs: &[[f32; 2]]) -> SkinPiece {
         SkinPiece {
             name: name.to_owned(),
@@ -620,9 +615,8 @@ mod tests {
         }
     }
 
-    /// One raw 5-float weight entry: `(x, y, z, weight, boneIndexRaw)`. `bone_index_raw` is
-    /// deliberately settable so a test can plant a nonsensical value there and confirm it is never
-    /// read (see the module doc).
+    /// Одна сырая запись из 5 float: `(x, y, z, weight, boneIndexRaw)`; `bone_index_raw` задаётся нарочно, чтобы
+    /// тест подсунул бессмыслицу и убедился, что она не читается.
     fn entry_floats(offset: [f32; 3], weight: f32, bone_index_raw: f32) -> Vec<f32> {
         vec![offset[0], offset[1], offset[2], weight, bone_index_raw]
     }
@@ -725,7 +719,6 @@ mod tests {
             [
                 vec![],
                 vec![vec![
-                    // influence 0: bone "a"
                     1.0, 0.0, 0.0, 0.25, 0.0, // influence 1: bone "b"
                     0.0, 1.0, 0.0, 0.75, 0.0,
                 ]],
@@ -784,8 +777,7 @@ mod tests {
         let mut deformed = DeformedMesh::for_mesh(&mesh);
         mesh.deform(&pose, &binding, &mut deformed);
 
-        // bone "a": identity rotation, position (10,0,0), offset (1,0,0) -> (11,0,0), weight 0.25
-        // bone "b": identity rotation, position (0,20,0), offset (0,1,0) -> (0,21,0), weight 0.75
+        // кость "a": единичный поворот, позиция (10,0,0), смещение (1,0,0) → (11,0,0), вес 0.25; кость "b": позиция (0,20,0), смещение (0,1,0) → (0,21,0), вес 0.75.
         let expected = Vec3::new(11.0, 0.0, 0.0) * 0.25 + Vec3::new(0.0, 21.0, 0.0) * 0.75;
         let got = deformed.piece(0)[0];
         assert!(
@@ -803,7 +795,6 @@ mod tests {
             [
                 vec![],
                 vec![vec![
-                    // influence 0: bone "a", offset (1,0,0), weight 0.25
                     1.0, 0.0, 0.0, 0.25,
                     0.0, // influence 1: bone "b", offset (0,1,0), weight 0.75
                     0.0, 1.0, 0.0, 0.75, 0.0,
@@ -1224,7 +1215,7 @@ mod tests {
             skin_logical_path("hacker_base"),
             "animations/skins/characters/hacker_base.skin"
         );
-        // Even for a name that also exists as an item/weapon prop -- see the module doc.
+        // Даже для имени, которое есть и у предмета/оружия (см. модуль).
         assert_eq!(
             skin_logical_path("beyker"),
             "animations/skins/characters/beyker.skin"
