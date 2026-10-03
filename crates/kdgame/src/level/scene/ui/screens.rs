@@ -17,7 +17,7 @@ impl GameScene {
     pub(in crate::level::scene) fn sync_in_game_screens(&mut self) {
         use crate::logic::interface::Body;
 
-        // Данные, заимствующие `&self`, снимаются заранее, чтобы потом взять `&mut self.in_game_screens`.
+        // Данные, заимствующие `&self`, снимаются заранее, чтобы потом взять `&mut self.ui.in_game_screens`.
         let selected_description = self.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             Some(placement.description.clone())
@@ -54,7 +54,7 @@ impl GameScene {
         });
 
         // HeroInfoScreen.
-        if let Some(screen) = self.in_game_screens.get_mut("HeroInfoScreen") {
+        if let Some(screen) = self.ui.in_game_screens.get_mut("HeroInfoScreen") {
             // Биография (textbox).
             let bio = selected_description.clone().unwrap_or_default();
             set_widget_text(screen, "content", bio);
@@ -81,7 +81,7 @@ impl GameScene {
             .as_ref()
             .map(|window| (window.line().to_owned(), window.reveal()))
         {
-            if let Some(screen) = self.in_game_screens.get_mut("DialogScreen") {
+            if let Some(screen) = self.ui.in_game_screens.get_mut("DialogScreen") {
                 set_widget_text(screen, crate::logic::say::CONTENT_WIDGET, line);
                 if let Some(crate::logic::interface::Body::TextBox(box_)) = screen
                     .widget_mut(crate::logic::say::CONTENT_WIDGET)
@@ -93,7 +93,7 @@ impl GameScene {
         }
 
         // DescriptionScreen.
-        if let Some(screen) = self.in_game_screens.get_mut("DescriptionScreen") {
+        if let Some(screen) = self.ui.in_game_screens.get_mut("DescriptionScreen") {
             match weapon_card {
                 Some((name, description, weight, basic_cost, damage, ammo_name)) => {
                     set_widget_text(screen, "name", name);
@@ -134,7 +134,7 @@ impl GameScene {
         let in_combat = self.combat_mode.current;
         // Вес листа персонажа — по ЖИВОМУ инвентарю и живым каналам (читатель оригинала ходит по каналу веса, не по снимку): пересчёт до чтения.
         if let Some(index) = self.selected {
-            if self.screens.current_name() == Some("InventoryScreen") {
+            if self.ui.screens.current_name() == Some("InventoryScreen") {
                 self.refresh_movement_of(index);
             }
         }
@@ -153,7 +153,7 @@ impl GameScene {
         let hero_weight = hero_sheet
             .and_then(|placement| placement.movement.as_ref())
             .map(|movement| (movement.carried_weight, movement.max_weight));
-        if let Some(screen) = self.in_game_screens.get_mut("InventoryScreen") {
+        if let Some(screen) = self.ui.in_game_screens.get_mut("InventoryScreen") {
             set_widget_text(screen, "money", money.to_string());
             if let Some((current_mp, max_mp)) = hero_move {
                 set_hero_move(screen, current_mp, max_mp, in_combat);
@@ -220,7 +220,7 @@ impl GameScene {
             }
         }
 
-        // TradeScreen. Строка [`TRADE_TABS`]`[`[`Self::screen_page`]`]`, которую подсвечивает вкладка, и что она стоит — читается один раз, как все блоки выше. Выделяется НАСТОЯЩИЙ экземпляр полки торговца ([`Self::trade_selected_item`]): цена считается на том, на котором исполнится покупка.
+        // TradeScreen. Строка [`TRADE_TABS`]`[`[`UiRoot::screen_page`]`]`, которую подсвечивает вкладка, и что она стоит — читается один раз, как все блоки выше. Выделяется НАСТОЯЩИЙ экземпляр полки торговца ([`Self::trade_selected_item`]): цена считается на том, на котором исполнится покупка.
         let trade_item = self.trade_selected_item().cloned();
         let trader_info = self.trade_partner_info().cloned();
         let trade_partner_sys_name = self
@@ -263,7 +263,7 @@ impl GameScene {
         });
         // Вес отряда carried/max: пересчитывается по ЖИВОМУ инвентарю перед показом (`refresh_movement_of` — читатель оригинала ходит по каналу веса), покупка не оставляет цифру протухшей.
         if let Some(index) = self.selected {
-            if self.screens.current_name() == Some("TradeScreen") {
+            if self.ui.screens.current_name() == Some("TradeScreen") {
                 self.refresh_movement_of(index);
             }
         }
@@ -275,7 +275,7 @@ impl GameScene {
                 movement.carried_weight, movement.max_weight
             ))
         });
-        if let Some(screen) = self.in_game_screens.get_mut("TradeScreen") {
+        if let Some(screen) = self.ui.in_game_screens.get_mut("TradeScreen") {
             set_widget_text(screen, "commodity", commodity);
             set_widget_text(screen, "quantity", quantity.to_string());
             set_widget_text(screen, "cost", cost.to_string());
@@ -364,7 +364,7 @@ impl GameScene {
                 None,
             )
         });
-        if let Some(screen) = self.in_game_screens.get_mut("JournalSheet") {
+        if let Some(screen) = self.ui.in_game_screens.get_mut("JournalSheet") {
             // Заголовок ТЕМЫ — в полосу `theme_name`, ТЕЛО записи — в широкое окно `content`; счётчики при своих текстах (`theme_number` — тема/всего тем, `entry_number` — запись/записей в теме).
             set_widget_text(screen, "theme_name", journal_line.0);
             set_widget_text(screen, "theme_number", journal_line.1);
@@ -417,7 +417,7 @@ impl GameScene {
                 })
                 .flatten();
             if let Some((channel, text, cursor, image)) = news {
-                if let Some(screen) = self.in_game_screens.get_mut("NewsSheet") {
+                if let Some(screen) = self.ui.in_game_screens.get_mut("NewsSheet") {
                     set_widget_text(screen, "channel", channel);
                     set_widget_text(screen, "content", text);
                 }
@@ -426,8 +426,8 @@ impl GameScene {
                     let picture = format!("pictures/interface/JournalScreen/News/{image}.tga");
                     self.ensure_picture(&picture);
                 }
-                if self.screens.current_name() == Some("JournalScreen")
-                    && self.screen_page == JOURNAL_NEWS_PAGE
+                if self.ui.screens.current_name() == Some("JournalScreen")
+                    && self.ui.screen_page == JOURNAL_NEWS_PAGE
                 {
                     crate::logic::pol::runtime::with(&self.assets, |campaign| {
                         campaign.news_mark_shown(cursor);
@@ -438,7 +438,7 @@ impl GameScene {
 
         // Показ темы/записи ГАСИТ бит 0 «непрочитано» — [ДИЗ] `0x593250` (`sub_591CE0`, показ записи) и `0x591DA3` (`sub_593180`, показ темы): `and dword ptr [..], 0FFFFFFFEh`. Им жив индикатор `journal_update` (`sub_58D960` — «есть запись с flag & 1»).
         // Гасится ровно то, что на экране, и только пока вкладка journal открыта: у оригинала гашение в показывателях листа, а не в общем тике.
-        if self.screens.current_name() == Some("JournalScreen") && self.screen_page == 1 {
+        if self.ui.screens.current_name() == Some("JournalScreen") && self.ui.screen_page == 1 {
             if let Some((theme_id, entry_id)) = journal_line.4 {
                 crate::logic::pol::runtime::with(&self.assets, |campaign| {
                     campaign.journal_mark_shown(theme_id, entry_id);
@@ -464,7 +464,7 @@ impl GameScene {
             ("journal_update", !journal_unread),
             ("navigation_update", !self.navigation.dirty),
         ];
-        if let Some(screen) = self.in_game_screens.get_mut("JournalScreen") {
+        if let Some(screen) = self.ui.in_game_screens.get_mut("JournalScreen") {
             for (name, lit) in indicators {
                 if let Some(widget) = screen.widget_mut(name) {
                     crate::logic::screens::set_static_state(widget, if lit { 2 } else { 0 });
@@ -510,7 +510,7 @@ impl GameScene {
             .unwrap_or_default(),
             _ => String::new(),
         };
-        if let Some(screen) = self.in_game_screens.get_mut("NavigationSheet") {
+        if let Some(screen) = self.ui.in_game_screens.get_mut("NavigationSheet") {
             set_widget_text(screen, "name", navigation_name);
         }
         // Карта эпизода лениво — runtime-диалог `MapEpisode<N>` (`sub_471FB0` строит по `sprintf "MapEpisode%d"`), N = эпизод + 1.
@@ -559,7 +559,7 @@ impl GameScene {
         if let Some(banner) = &banner {
             self.ensure_picture(banner);
         }
-        if let Some(screen) = self.in_game_screens.get_mut("DatabaseSheet") {
+        if let Some(screen) = self.ui.in_game_screens.get_mut("DatabaseSheet") {
             for (index, unit) in crate::logic::handbook::UNITS.iter().enumerate() {
                 if let Some(button) = screen.widget_mut(unit.widget) {
                     button.enabled = tab_states[index] != 2;
@@ -599,7 +599,7 @@ impl GameScene {
         use crate::logic::screens::GameScreenState;
         // Уход с листа персонажа ПРИМЕНЯЕТ распределение (`58A060`/`58A030` → `58A140(None)` → `58AA00` → `589840`): и Esc, и `back`, и клавиша инвентаря у оригинала идут через `58A140(None)`, чей слот 1 коммитит и обнуляет временные — выдуманного диалога OK/Cancel нет, очки не списываются до этого момента.
         // Смена героя (`prev_hero`/`next_hero`) коммитит в своём обработчике, до [`Self::select`].
-        if self.screens.current() == GameScreenState::Inventory
+        if self.ui.screens.current() == GameScreenState::Inventory
             && state != GameScreenState::Inventory
         {
             self.leveluper_commit();
@@ -607,14 +607,14 @@ impl GameScene {
         if state != GameScreenState::None
             && !state
                 .screen_name()
-                .is_some_and(|name| self.in_game_screens.contains_key(name))
+                .is_some_and(|name| self.ui.in_game_screens.contains_key(name))
         {
             // Отказ загрузчика интерфейсного листа — диагностика, только stderr.
             self.tech_note(format!("экран {state:?} не загружен"));
             return;
         }
         // `open`, не `show`: гейты — половина работы открывателя сессии ([`crate::logic::screens::Screens::open`]), и это то, чем модальность в этом движке ЯВЛЯЕТСЯ.
-        self.screens.open(state);
+        self.ui.screens.open(state);
         // Таблицы слотов грузятся при ОТКРЫТИИ экрана, не позже. У оригинала загрузчик `InventorySlots.txt`/`TradeSlots.txt` одноразовый, флаг `dword_71120C` (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]` в глобал `dword_7111F0`), форму листа открыватель создаёт в момент открытия (`[ДИЗ 0x550850 -> 0x589A80 -> ctor 0x5892F0]`);
         // что загрузка сидит на жизни формы, а не в кадровом цикле рисования — ВЫВ (аннотация `0x589DE0` в `kdgame-kdr98.jsonl`: у слота 6 прямых вызывающих нет). Порт наполнял таблицу только в кадровом сборщике, клик раньше первого кадра находил `inventory_layout` пустым и сетка слотов молча не отвечала; загрузка при открытии — не позже оригинала в любом достижимом состоянии.
         match state {
@@ -628,7 +628,7 @@ impl GameScene {
             GameScreenState::Journal => {
                 // `sub_591A70` на КАЖДОЕ нажатие J — «открыть JournalScreen (код 3), затем `slot1(this+4, 4)` БЕЗУСЛОВНО»: код 4 активному sheet-контроллеру = показать лист новостей (NewsSheet при пустом пуле показывает пустой лист; `recon-journal-full` §1).
                 // Гейт входа флагом непрочитанности был выдумкой против байтов: после прочитанного пула J открывает НОВОСТИ, а не последнюю вкладку. Статики-вкладки код 4 не трогает (зажатие прежней вкладки переживает J).
-                self.screen_page = JOURNAL_NEWS_PAGE;
+                self.ui.screen_page = JOURNAL_NEWS_PAGE;
                 if self.database.activated {
                     self.database_refresh();
                 } else {
@@ -648,7 +648,7 @@ impl GameScene {
         // Журнал не сбрасывает страницу: листы формы живут сессию, J открывает ПОСЛЕДНЮЮ ПРОСМОТРЕННУЮ вкладку (`sub_591A70` листы не трогает; DatabaseSheet от конструктора виден при первом открытии, страница порта = 0 с загрузки); закрытие страницу тоже не трогает.
         // Прочие экраны — как было: у TradeScreen persistence не разведана.
         if !matches!(state, GameScreenState::Journal | GameScreenState::None) {
-            self.screen_page = 0;
+            self.ui.screen_page = 0;
         }
         // `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`): ОТКРЫТИЕ экрана раскладывает предметы заново четырьмя проходами по типам, и выровненное руками теряется — воспроизводится, а не «чинится»: координата живёт в объекте вида, который умирает вместе с экраном.
         // ⚠️ Тело `sub_5B2190` дизассемблером не прочитано — воспроизводится КОНТРАКТ.

@@ -109,7 +109,9 @@ impl GameScene {
                 )
                 .map(str::to_owned)
                 {
-                    self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                    self.audio
+                        .sound
+                        .play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                 }
                 match outcome {
                     // Ячейка приходит ОТ `drop_into` (`0x484E00`: клик её и посчитал), а не считается здесь второй раз — иначе два вычисления одной величины разъехались бы при первой же правке любого.
@@ -242,7 +244,9 @@ impl GameScene {
                                 .put_variant_for_id(6)
                                 .map(str::to_owned)
                             {
-                                self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                                self.audio
+                                    .sound
+                                    .play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                             }
                             self.tech_note(format!("предмет брошен на землю: {icon}"));
                         } else {
@@ -385,7 +389,9 @@ impl GameScene {
                 )
                 .map(str::to_owned)
                 {
-                    self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                    self.audio
+                        .sound
+                        .play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                 }
                 match outcome {
                     // Ячейка — из `drop_into`, в СКЛЕЕННОЙ нумерации групп (`Self::trade_layout` перенумеровала карманы, и `drop_into` отвечает в ней же); обратный перевод делает `CellMemory::rebased` при следующей сборке.
@@ -460,7 +466,9 @@ impl GameScene {
                                     .put_variant_for_id(6)
                                     .map(str::to_owned)
                                 {
-                                    self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                                    self.audio
+                                        .sound
+                                        .play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                                 }
                                 self.tech_note(format!("предмет брошен на землю: {icon}"));
                             }
@@ -478,7 +486,9 @@ impl GameScene {
                                     .put_variant_for_id(7)
                                     .map(str::to_owned)
                                 {
-                                    self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+                                    self.audio
+                                        .sound
+                                        .play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                                 }
                                 self.tech_note(format!("на прилавок: {icon}"));
                             }
@@ -528,7 +538,9 @@ impl GameScene {
             .take_variant_for_id(7)
             .map(str::to_owned)
         {
-            self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+            self.audio
+                .sound
+                .play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
         }
         self.tech_note(format!("снято с прилавка: {icon}"));
     }
@@ -564,7 +576,9 @@ impl GameScene {
             .take_variant_for_id(6)
             .map(str::to_owned)
         {
-            self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
+            self.audio
+                .sound
+                .play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
         }
         // Активна полка ЯЩИКА: предмет уходит из [`InventoryUi::storebox`], а не из реестра пола. Деньги и тут не ходят на курсоре: зачисляются в кошелёк отряда (`sub_52C360`, тот же исход `TakeOutcome::Money`, что у денег со слотов).
         if self.inventory.storebox_open && self.inventory.storebox.is_some() {

@@ -63,15 +63,15 @@ impl GameScene {
         if let Some((question, _)) = self.journal.question.as_mut() {
             question.layout(width_px, height_px);
         }
-        if let Some(hud) = self.hud.as_mut() {
+        if let Some(hud) = self.ui.hud.as_mut() {
             hud.layout(width_px, height_px);
             hud.sync(&state);
             // ≙ `sub_466610(gameScreen, 8, 1)`. Повторяется ПОСЛЕ `sync`: путь снятия выделения `sub_56BEC0` гасит переключатель 8 каждый кадр без выделенного, и свет под открытым меню погас бы.
             hud.set_toggle(crate::level::hud::MENU_BUTTON, menu_open);
         }
         // Оба ряда иконок — врагов и взламываемой техники — считаются ЗДЕСЬ, после `hud.layout`/`hud.sync`: раскладка обоих упирается в стопку мониторов (`Hud::free_panel_top`, `Hud::monitor_panel_right`), размер и число живых панелей которой известны только после этих вызовов. Кадр пуст, когда открыт любой внутриигровой экран (иконки — дети `GameScreen`, `sub_466FC0` гасит весь HUD), во время катсцены (оба менеджера создаёт `GameScreen::ctor`, их гасит вход `sub_634BD0`) и под концом игры (`LooseGameAct` гасит виджет главного экрана целиком — `off_6F20F4`/`off_6F27E4`, `[ПСК 0x6332F0]`).
-        let icons = if self.screens.current_name().is_none()
-            && !self.scene_mode.is_active()
+        let icons = if self.ui.screens.current_name().is_none()
+            && !self.ui.scene_mode.is_active()
             && self.shell.game_ended.is_none()
         {
             self.icon_frame(width_px, height_px)
@@ -84,12 +84,12 @@ impl GameScene {
                 self.ensure_picture(picture);
             }
         }
-        // Строится ДО того, как `builder` ниже займёт `self.ui_resources` (см. `Self::inventory_layout`: загрузка и построение разделены). Грузится лениво, когда экран реально поднят — тогда же `InventoryFormImp3::ctor` оригинала впервые тронул бы `dword_7111F0`.
+        // Строится ДО того, как `builder` ниже займёт `self.ui.resources` (см. `Self::inventory_layout`: загрузка и построение разделены). Грузится лениво, когда экран реально поднят — тогда же `InventoryFormImp3::ctor` оригинала впервые тронул бы `dword_7111F0`.
         // Идёт ДО `sync_in_game_screens` ниже: тот читает [`TradeUi::trader_table`]/[`Self::trade_partner_info`] для виджетов `TradeScreen`, и более поздняя загрузка оставила бы первый кадр экрана пустым.
-        if self.screens.current_name() == Some("InventoryScreen") {
+        if self.ui.screens.current_name() == Some("InventoryScreen") {
             self.ensure_inventory_slot_table();
         }
-        if self.screens.current_name() == Some("TradeScreen") {
+        if self.ui.screens.current_name() == Some("TradeScreen") {
             self.ensure_trade_slot_table();
             self.ensure_trader_table();
         }
@@ -99,10 +99,10 @@ impl GameScene {
         if let Some((x, y)) = self.input.cursor_screen {
             self.refresh_screen_button_states(x as i32, y as i32);
         }
-        self.forms.layout(width_px, height_px);
-        // Две полосы катсцены меряются по УСТРОЙСТВУ (`sub_493130`/`sub_493140` внутри `sub_4748A0`), здесь они узнают размер ([`Self::scene_mode_size`]).
-        self.scene_mode_size = (width_px, height_px);
-        self.scene_mode.layout(width_px, height_px);
+        self.ui.forms.layout(width_px, height_px);
+        // Две полосы катсцены меряются по УСТРОЙСТВУ (`sub_493130`/`sub_493140` внутри `sub_4748A0`), здесь они узнают размер ([`UiRoot::scene_mode_size`]).
+        self.ui.scene_mode_size = (width_px, height_px);
+        self.ui.scene_mode.layout(width_px, height_px);
         let inventory_layout = self.inventory_layout();
         let trade_layout = self.trade_layout();
         let trade_commodity_icon = self.trade_commodity_icon();
@@ -143,10 +143,10 @@ impl GameScene {
             .map(|layout| self.icon_variants(layout))
             .unwrap_or_default();
         let cursor_point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
-        let mut builder = ui::UiBuilder::new(&self.ui_resources);
+        let mut builder = ui::UiBuilder::new(&self.ui.resources);
         // Занавес забирает весь кадр — ни HUD, ни внутриигрового экрана. `Screens::show(8)` делает `HiddenMovementScreen` активным ребёнком `GameScreen`: оригинал рисует ровно один из них.
-        if self.forms.curtain_up(self.screens) {
-            self.forms.draw(self.screens, &mut builder, clip);
+        if self.ui.forms.curtain_up(self.ui.screens) {
+            self.ui.forms.draw(self.ui.screens, &mut builder, clip);
             // Курсор рисуется ПОСЛЕДНИМ и здесь тоже: занавес забирает кадр у мира и HUD, но не у мыши — `sub_47AB80` живёт в `MenuMgr`, а не в экране.
             draw_cursor(
                 &mut builder,
@@ -169,11 +169,12 @@ impl GameScene {
             );
         }
         // ≙ `sub_4816D0`: HUD показывается, пока нет внутриигрового экрана; открытый экран забирает кадр целиком (`sub_466FC0` гасит байт ввода каждого соседа нового экрана, HUD включая). МИР под ним рисуется: 3D-кадр останавливает только `byte_70BC94`, и его гасит лишь занавес скрытого движения ([`crate::logic::screens::Gates`]).
-        match self
-            .screens
-            .current_name()
-            .and_then(|name| self.in_game_screens.get(name).map(|screen| (name, screen)))
-        {
+        match self.ui.screens.current_name().and_then(|name| {
+            self.ui
+                .in_game_screens
+                .get(name)
+                .map(|screen| (name, screen))
+        }) {
             Some((name, screen)) => {
                 // Окно стоит по центру устройства, а всё в ЕГО координатах (портрет, сетки ячеек, вложенные листы журнала) сдвигается на тот же угол. Регионам виджетов сдвиг не нужен: `Screen::from_table` хранит их ОТНОСИТЕЛЬНО начала листа, `UiBuilder::screen_at`/`Screen::hit_test` прибавляют его сами.
                 let (origin_x, origin_y) = screen.origin();
@@ -263,9 +264,9 @@ impl GameScene {
                 // `JournalScreen` показывает один из трёх листов внутри себя. Лист журнала — ребёнок журнала, а не `GameScreen` (`sub_46ECB0` кладёт все четыре через `sub_45CDC0`), поэтому едет вместе с ним, а не центрируется сам.
                 if name == "JournalScreen" {
                     // Страница новостей — четвёртый лист без вкладки.
-                    let active_sheet = journal_active_sheet(self.screen_page);
+                    let active_sheet = journal_active_sheet(self.ui.screen_page);
                     if let Some(sheet) =
-                        active_sheet.and_then(|sheet| self.in_game_screens.get(sheet))
+                        active_sheet.and_then(|sheet| self.ui.in_game_screens.get(sheet))
                     {
                         builder.screen_at(sheet, origin_x, origin_y, clip);
                         // Баннер карточки database (`sub_472150` грузит `<каталог><sys_name>.tga` и центрирует в `image_place`). Виджет — тип `widget` без картинок, рисуется поверх листа, как портрет окна реплики; абсолютный прямоугольник = регион виджета + начало листа + начало окна (как в `screen_at`).
@@ -323,7 +324,7 @@ impl GameScene {
                             }
                         }
                         // Локальная карта вкладки navigation (`sub_472980`, ветка localmap): картинка `Levels/<уровень>.tga` центрируется в `level_map` (`widget` без картинок), точки Flags.txt — маркеры `Flags/<цвет>_n.tga` в координатах картинки [ДАН]. Ветка citymap — карта эпизода `MapEpisode<N>`: фон `map.tga` в `level_map`, ниже метки ИЗВЕСТНЫХ уровней (`sub_4728C0`), текущий подсвечен картинкой `_s` (второе состояние статики). После клика по активной кнопке режима (`usize::MAX`) карта не рисуется.
-                        if self.screen_page == 2 && self.navigation.mode == 0 {
+                        if self.ui.screen_page == 2 && self.navigation.mode == 0 {
                             let map = self.navigation.map.clone();
                             let flags = self.navigation.flags.clone();
                             if let (Some(map), Some(widget)) = (map, sheet.widget("level_map")) {
@@ -347,7 +348,7 @@ impl GameScene {
                                 }
                             }
                         }
-                        if self.screen_page == 2 && self.navigation.mode == 1 {
+                        if self.ui.screen_page == 2 && self.navigation.mode == 1 {
                             let (map_left, map_top) = sheet.origin();
                             if let Some(episode_map) = &self.navigation.episode {
                                 // Фон встаёт по СОБСТВЕННОМУ региону таблицы (`background` = 2,117,447,427 — он и есть область карты), а не по `level_map`: у runtime-диалога эпизода своей геометрии нет.
@@ -423,8 +424,8 @@ impl GameScene {
             None => {
                 // ≙ цикл входа `sub_634BD0`: пока идёт катсцена, каждый ребёнок `GameScreen`, кроме `DialogScreen`, выключен. Проход по именам ([`crate::logic::script_scene::ScriptSceneMode`]) гасит видимость строк HUD; панели, которые порт держит ВНЕ этого списка (шесть мониторов, окно сообщений, оба менеджера иконок), у оригинала дети `GameScreen` и закрыты тем же сторожем. Под концом игры HUD спрятан тем же ходом: `LooseGameAct` гасит виджет главного экрана (`off_6F27E4`) до окна режима 2; 3D-мир вокруг рамки остаётся виден.
                 if let (false, Some(hud)) = (
-                    self.scene_mode.is_active() || self.shell.game_ended.is_some(),
-                    self.hud.as_ref(),
+                    self.ui.scene_mode.is_active() || self.shell.game_ended.is_some(),
+                    self.ui.hud.as_ref(),
                 ) {
                     hud.draw(&mut builder, clip);
                 }
@@ -435,7 +436,7 @@ impl GameScene {
             }
         }
         // ≙ `sub_465E40`: `ScriptSceneScreen` добавлен в `GameScreen` на слой 5, поверх всего в списке детей. Его две полосы `Curtain` — единственное, что катсцена кладёт на кадр; мир под ними рисуется (вход вызывает `sub_522560(1)`, а не гасит его, в отличие от занавеса скрытого движения выше).
-        self.scene_mode.draw(&mut builder, clip);
+        self.ui.scene_mode.draw(&mut builder, clip);
         // Внутриигровое меню поверх HUD и любого открытого экрана: это PENDING-форма, рисуется поверх того, что оставила игровая форма, мир остаётся виден вокруг рамки 471×420 (`OptionsScreen` не переопределяет слотов рендера, в отличие от `HiddenMovementScreen`, который чистит в чёрное). Его подтверждение — ещё выше.
         if let Some(options) = self.shell.options.as_ref() {
             options.render_ui(&mut builder, clip);
@@ -541,7 +542,7 @@ impl GameScene {
         if !tab || width <= 0 || height <= 0 {
             return Vec::new();
         }
-        let Some(face) = self.ui_resources.font(banners::FONT) else {
+        let Some(face) = self.ui.resources.font(banners::FONT) else {
             return Vec::new();
         };
         let view_projection = self

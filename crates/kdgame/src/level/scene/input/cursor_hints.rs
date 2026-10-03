@@ -5,17 +5,18 @@ use crate::level::scene::*;
 impl GameScene {
     /// ≙ `0x56ED43`, `device->widget(0)` — есть ли ПОД КУРСОРОМ виджет интерфейса. Порядок как у [`Self::screen_click`] (открытый экран забирает весь кадр, иначе спрашиваем HUD), но БЕЗ действия: `screen_click` нажимает виджет, этот предикат только смотрит; разъехаться они не могут — обе половины спрашивают один `Hud::hit_test`. Нужен, потому что первый аргумент [`cursor_manager::select_manager`] у оригинала — НАВЕДЕНИЕ, а не «клик проглочен»: `sub_56ED30` спрашивает виджет каждый кадр, задолго до любой кнопки мыши (порт подавал ответ `screen_click`, потому что цепочка считалась только на клике).
     pub(in crate::level::scene) fn cursor_over_ui(&mut self, width: i32, height: i32) -> bool {
-        if self.screens.current_name().is_some() {
+        if self.ui.screens.current_name().is_some() {
             return true;
         }
         let Some((x, y)) = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32)) else {
             return false;
         };
         // Якоря применяются до попадания точки в регион — та же оговорка, что у `Self::handle_hud_click`: кадра могло ещё не быть ни одного.
-        if let Some(hud) = self.hud.as_mut() {
+        if let Some(hud) = self.ui.hud.as_mut() {
             hud.layout(width.max(1), height.max(1));
         }
         if self
+            .ui
             .hud
             .as_ref()
             .and_then(|hud| hud.hit_test(x, y))
@@ -23,7 +24,7 @@ impl GameScene {
         {
             return true;
         }
-        // Значки врагов и техники — ТОЖЕ интерфейс («клик по цифре не выделяет, а активный боец бежит в тот гекс, который под цифрой»): раскладку значков знает [`Self::icon_frame`], а не [`Self::hud`], поэтому курсор над значком считался курсором над картой, выбирался ходовой менеджер, и клик уходил приказом идти. У оригинала такого раскола нет: значки — обычные дети `GameScreen` (`GameScreen::EnemyIconMgr::EnemyIconAsWidget`, 39 слотов виджета), и `Widget::HitTest` (слот 8) находит их наравне с кнопками.
+        // Значки врагов и техники — ТОЖЕ интерфейс («клик по цифре не выделяет, а активный боец бежит в тот гекс, который под цифрой»): раскладку значков знает [`Self::icon_frame`], а не [`UiRoot::hud`], поэтому курсор над значком считался курсором над картой, выбирался ходовой менеджер, и клик уходил приказом идти. У оригинала такого раскола нет: значки — обычные дети `GameScreen` (`GameScreen::EnemyIconMgr::EnemyIconAsWidget`, 39 слотов виджета), и `Widget::HitTest` (слот 8) находит их наравне с кнопками.
         let icons = self.icon_frame(width.max(1), height.max(1));
         crate::level::enemy_icons::hit(&icons, crate::level::enemy_icons::ICON_SIZE, x, y).is_some()
     }

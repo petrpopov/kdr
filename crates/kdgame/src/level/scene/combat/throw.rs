@@ -22,6 +22,7 @@ impl GameScene {
                 continue;
             };
             let Some(def) = self
+                .audio
                 .effect_table
                 .effects(&throw.grenade.trace_effect)
                 .first()
@@ -546,10 +547,14 @@ impl GameScene {
                 .unwrap_or(0.0);
             // СТАТИЧЕСКИЙ (`self.grid`), не запечатанный: клетка посадки бывает заперта в запечатанной таблице (мебель/закрытые двери — все рёбра 100), и диск умирал в одной клетке — огонь взрывался «на столе» и не расползался. Расползание огня — статическая геометрия (z-гейты + евклид + базовые рёбра), как у `sub_55AB90`.
             let Self {
-                effects,
-                effect_table,
                 grid,
                 rng,
+                audio:
+                    AudioOut {
+                        effects,
+                        effect_table,
+                        ..
+                    },
                 ..
             } = self;
             let Some(grid) = grid.as_ref() else {

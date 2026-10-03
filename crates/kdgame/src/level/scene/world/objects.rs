@@ -364,7 +364,6 @@ impl GameScene {
         }
         let Self {
             sealed_grid: Some(sealed),
-            sound,
             overlay:
                 GridOverlay {
                     dirty: grid_overlay_dirty,
@@ -382,6 +381,7 @@ impl GameScene {
                     level: level_objects,
                     ..
                 },
+            audio: AudioOut { sound, .. },
             ..
         } = self
         else {

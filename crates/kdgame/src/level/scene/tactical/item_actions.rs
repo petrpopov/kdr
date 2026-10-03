@@ -120,8 +120,14 @@ impl GameScene {
         // Хит-тханк (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка сажается на землю под пациентом. `sub_547070` передаёт позицию пациента и как `to`, и как `from` ([ДИЗ] `0x5470EB..0x5470ED` — три push одного адреса): направление вырождено, декаль MarkEffect живёт на посадочной z + 0.1 ([`effects::MARK_GROUND_LIFT`]).
         let ground = self.ground_z_at(at);
         let clock = self.clock_seconds;
-        self.effects
-            .play_ground(&self.effect_table, "hit_medikit", at, at, ground, clock);
+        self.audio.effects.play_ground(
+            &self.audio.effect_table,
+            "hit_medikit",
+            at,
+            at,
+            ground,
+            clock,
+        );
     }
 
     /// Перезарядить оружие тела `index` — `sub_568A90` за собственным предикатом `sub_566AD0`, через [`crate::logic::carried::can_reload`] и [`crate::logic::carried::reload`]. Без этого магазин мог только убывать: порт умел тратить патроны и не умел возвращать, оружие опустошалось раз и навсегда — хуже, чем не учитывать боеприпасы вовсе. Три шага оригинала в его порядке:

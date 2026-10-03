@@ -20,10 +20,10 @@ impl GameScene {
         self.combat_mode.current
     }
 
-    /// Подменить суммарную опасность видимых врагов, которую сцена подаёт плееру музыки. Пишется из [`Self::load_debug`] флагом `-seedanger N` ([`crate::core::cli::LaunchOptions::seen_danger`]) — аналог того, как `-sandbox` пишет пин боевого режима: живой замер требует свести бойца с врагом ходьбой, а снимку/проверке проводки важен сам канал «сцена → плеер». `None` возвращает живой замер ([`Self::observe_squad_sight`]). Взводит пересчёт опасности ([`Self::music`]): пин для мира неотличим от смены картины видимости, а changer замечает её только по оповещению (`sub_510340`).
+    /// Подменить суммарную опасность видимых врагов, которую сцена подаёт плееру музыки. Пишется из [`Self::load_debug`] флагом `-seedanger N` ([`crate::core::cli::LaunchOptions::seen_danger`]) — аналог того, как `-sandbox` пишет пин боевого режима: живой замер требует свести бойца с врагом ходьбой, а снимку/проверке проводки важен сам канал «сцена → плеер». `None` возвращает живой замер ([`Self::observe_squad_sight`]). Взводит пересчёт опасности ([`AudioOut::music`]): пин для мира неотличим от смены картины видимости, а changer замечает её только по оповещению (`sub_510340`).
     pub(in crate::level::scene) fn pin_seen_danger(&mut self, danger: Option<i32>) {
         self.sighting.seen_danger.pin = danger;
-        self.music.notice_danger_change();
+        self.audio.music.notice_danger_change();
     }
 
     /// Действующий вход опасности: пин или живой замер этого кадра.
@@ -55,7 +55,7 @@ impl GameScene {
             self.restore_mp_on_combat_flip();
             self.overlay.invalidate();
             // ≙ события 0x17/0x18 смены боевого режима (`sub_5102B0` слушает 0x17 и взводит пересчёт опасности; 0x18 оригиналом не обрабатывается — намеренная симметрия, см. `crate::logic::music`): пересчитать опасность на следующем опросе плеера.
-            self.music.notice_danger_change();
+            self.audio.music.notice_danger_change();
         }
     }
 

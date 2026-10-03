@@ -415,8 +415,8 @@ impl GameScene {
         {
             let ground = self.ground_z_at(position);
             let clock = self.clock_seconds;
-            self.effects.play_ground(
-                &self.effect_table,
+            self.audio.effects.play_ground(
+                &self.audio.effect_table,
                 effects::HIT_BLOOD_SPOT,
                 position,
                 position,

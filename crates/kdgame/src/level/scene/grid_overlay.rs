@@ -124,7 +124,7 @@ impl GameScene {
         // ⛔ `path` и `front` — функции курсора и выбора ИГРОКА, а во время хода компьютера текущая форма не игровая, а `HMForm`: `HMForm::on_enter` (`sub_5502B0`) открывает экран `8` тем же открывателем, что отбирает ввод камеры (`sub_522510(0)`), и механизм этих слоёв выключается у источника.
         // Следствие видел живой прогон: когда мир стал просвечивать сквозь наблюдаемый ход врага, предпросмотр маршрута игрока всё ещё гонялся за мышью поверх него.
         // ⚠️ `joint` с ними НЕ гейтится — измерено: слой 2 включается на входе в уровень (`sub_50E610`/`sub_50EC10`) и ни одно из десяти мест вызова `sub_547BB0` его не выключает, зоны выхода горят и на ходу компьютера.
-        if self.forms.current() != crate::logic::hidden_movement_screen::Form::Game {
+        if self.ui.forms.current() != crate::logic::hidden_movement_screen::Form::Game {
             return GridOverlayLayers {
                 joint: Self::joint_hexes(grid),
                 ..GridOverlayLayers::default()

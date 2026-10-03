@@ -993,15 +993,17 @@ impl GameScene {
             level_thresholds,
             prop_kinds,
             clip_caches,
-            sound: sound::SoundBridge::default(),
-            // Плеер музыки пуст до `start_level_music` в хвосте загрузки: там читаются Themes.txt, эпизод и `system.sound.themes`.
-            music: crate::logic::music::MusicDirector::new(),
-            // Менеджер видит тот же глобальный множитель качества эффектов, что статические партикли уровня (`sub_49B820`, поле `+24`): взрыв на «низком качестве» редеет как костёр на карте.
-            effects: effects::EffectManager::new(video_config.effects_quality),
-            // Разобранные источники звука карты. Активация уровня — НИЖЕ, в самом конце загрузки, как шаг 4 `sub_402990`.
-            sound_placements: document.sound_placements.clone(),
-            sounds: LevelSounds::default(),
-            effect_table,
+            audio: AudioOut {
+                sound: sound::SoundBridge::default(),
+                // Плеер музыки пуст до `start_level_music` в хвосте загрузки: там читаются Themes.txt, эпизод и `system.sound.themes`.
+                music: crate::logic::music::MusicDirector::new(),
+                // Менеджер видит тот же глобальный множитель качества эффектов, что статические партикли уровня (`sub_49B820`, поле `+24`): взрыв на «низком качестве» редеет как костёр на карте.
+                effects: effects::EffectManager::new(video_config.effects_quality),
+                // Разобранные источники звука карты. Активация уровня — НИЖЕ, в самом конце загрузки, как шаг 4 `sub_402990`.
+                sound_placements: document.sound_placements.clone(),
+                sounds: LevelSounds::default(),
+                effect_table,
+            },
             destruction: Destruction {
                 debris: Vec::new(),
                 shards: Vec::new(),
@@ -1013,17 +1015,22 @@ impl GameScene {
             alignment: alignment_graph,
             panic_table,
             anispeed,
-            fonts,
-            hud,
-            ui_resources,
-            screens: crate::logic::screens::Screens::new(),
-            forms,
-            // Катсцены на входе нет — `dword_711688` в BSS, то есть ноль.
-            scene_mode: crate::logic::script_scene::ScriptSceneMode::new(),
-            scene_mode_size: (
-                crate::logic::interface::BASE_WIDTH,
-                crate::logic::interface::BASE_HEIGHT,
-            ),
+            ui: UiRoot {
+                fonts,
+                hud,
+                resources: ui_resources,
+                screens: crate::logic::screens::Screens::new(),
+                forms,
+                // Катсцены на входе нет — `dword_711688` в BSS, то есть ноль.
+                scene_mode: crate::logic::script_scene::ScriptSceneMode::new(),
+                scene_mode_size: (
+                    crate::logic::interface::BASE_WIDTH,
+                    crate::logic::interface::BASE_HEIGHT,
+                ),
+                in_game_screens,
+                screen_page: 0,
+                armed_screen_button: None,
+            },
             questions: Questions {
                 menu: None,
                 exit: None,
@@ -1031,8 +1038,6 @@ impl GameScene {
                 dismiss: None,
                 bring: None,
             },
-            in_game_screens,
-            screen_page: 0,
             journal: JournalUi {
                 theme: 0,
                 entry: 0,
@@ -1090,7 +1095,6 @@ impl GameScene {
                 banner: None,
                 activated: false,
             },
-            armed_screen_button: None,
             inventory: InventoryUi {
                 slot_table: None,
                 held: None,

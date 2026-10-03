@@ -18,10 +18,10 @@ impl GameScene {
 
     /// Сыграть звук именованной системы эффекта в точке мира — замена `FixedSound`/`ActiveSound`, которые строит конструктор эффекта (`sub_4D2A50` и соседи). Имя целиком из данных: СИСТЕМА — из `hit_effect` патрона или гранаты, ФАЙЛ — из колонки `Sound File` системы.
     pub(in crate::level::scene) fn play_effect_sound(&mut self, system: &str, at: [f32; 3]) {
-        let Some((group, variant)) = self.effect_table.system_sound(system) else {
+        let Some((group, variant)) = self.audio.effect_table.system_sound(system) else {
             return;
         };
-        self.sound.emit_at(group, &variant, at);
+        self.audio.sound.emit_at(group, &variant, at);
     }
 
     /// Высота земли под точкой — то, что `sub_546EA0` берёт вызовом `call 0x40E580` и чем ЗАМЕЩАЕТ `z` перед взрывом. У порта карта высот — пол гекса (`grid.hexes[hex].center[2]`, как у [`crate::logic::pick::ground_hit`]). Точка вне сетки отдаёт свой `z`: ноль утащил бы эффект под карту.
@@ -48,8 +48,9 @@ impl GameScene {
         to: [f32; 3],
     ) {
         let clock = self.clock_seconds;
-        self.effects
-            .play_two_point(&self.effect_table, system, from, to, clock);
+        self.audio
+            .effects
+            .play_two_point(&self.audio.effect_table, system, from, to, clock);
     }
 
     /// Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только из этого набора.
@@ -57,8 +58,9 @@ impl GameScene {
         let ground = self.ground_z_at(at);
         let clock = self.clock_seconds;
         // `to` = `at`: у гранатного менеджера (`0x5BE9C0`, поле +0x10) точка B другая, но её смысл не установлен; направление на поставляемом пути вырождено, шов `play_ground` готов на дочитку.
-        self.effects
-            .play_ground(&self.effect_table, system, at, at, ground, clock);
+        self.audio
+            .effects
+            .play_ground(&self.audio.effect_table, system, at, at, ground, clock);
     }
 
     /// ≙ `sub_5BA690` (`EffectPlayer` слот 3) — трассер выстрела между дулом и целью. Имя системы — колонка `trace_effect` патрона (`AmmoInfo::trace_effect`, поле `item+152`, доказано дизассемблером парсера `sub_53DE10`).
@@ -70,7 +72,8 @@ impl GameScene {
         to: [f32; 3],
     ) -> f32 {
         let clock = self.clock_seconds;
-        self.effects
-            .play_shot(&self.effect_table, system, from, to, clock)
+        self.audio
+            .effects
+            .play_shot(&self.audio.effect_table, system, from, to, clock)
     }
 }

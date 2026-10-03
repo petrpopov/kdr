@@ -387,7 +387,7 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
             continue;
         };
         let trace = ammo.trace_effect.clone();
-        let layers = scene.effect_table.effects(&trace);
+        let layers = scene.audio.effect_table.effects(&trace);
         if !crate::level::effects::playable(&trace)
             || !layers.iter().any(|layer| layer.class == "LineEffect")
         {
@@ -508,12 +508,14 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
             continue;
         };
         let (_from, to) = scene
+            .audio
             .effects
             .debug_line_ends()
             .last()
             .copied()
             .expect("трассер LineEffect обязан родиться в менеджере эффектов");
         let from = scene
+            .audio
             .effects
             .debug_line_ends()
             .last()
@@ -563,6 +565,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
         let trace = ammo.trace_effect.clone();
         if !crate::level::effects::playable(&trace)
             || !scene
+                .audio
                 .effect_table
                 .effects(&trace)
                 .iter()
@@ -622,6 +625,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
     );
     // Ожидание меряется РЕАЛЬНО нарисованным трассером: его `to` — фактический конец трассы (при задетом соседе — сосед), `from` — дуло.
     let (from, to) = scene
+        .audio
         .effects
         .debug_line_ends()
         .first()
@@ -634,6 +638,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
     let distance = distance.sqrt();
     let shot = scene.inflight.shot.as_ref().expect("пуля ещё летит");
     let velocity = scene
+        .audio
         .effect_table
         .effects(&shot.trace_effect)
         .iter()

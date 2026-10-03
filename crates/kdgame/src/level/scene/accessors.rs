@@ -39,25 +39,25 @@ impl GameScene {
     /// ≙ синглтон `FontMgr` (`dword_70E848`, `sub_4B9130`): каждый `.mlf`-шрифт, которого просил интерфейс, загружается не более одного раза. Публичный, потому что менеджер — модель порта этого синглтона, а вызывающему вне сцены (захват, тест, слой подсказок) нужен тот же ответ, что и движку виджетов: «дай шрифт, названный этой строкой».
     #[must_use]
     pub fn fonts(&self) -> &crate::model::font_mgr::FontMgr {
-        &self.fonts
+        &self.ui.fonts
     }
 
     /// HUD после построения — тесту, которому нужно узнать, какую картинку показывает виджет, без кадра GPU.
     #[must_use]
     pub fn hud(&self) -> Option<&crate::level::hud::Hud> {
-        self.hud.as_ref()
+        self.ui.hud.as_ref()
     }
 
     /// Какой внутриигровой экран лежит над HUD — ответ [`crate::logic::screens::Screens`], для той же цели.
     #[must_use]
     pub fn current_screen(&self) -> Option<&'static str> {
-        self.screens.current_name()
+        self.ui.screens.current_name()
     }
 
     /// ≙ `FormMgr` (`sub_54F5D0`) — тесту или захвату, которому нужна занавеска без ожидания хода ИИ.
     #[must_use]
     pub fn forms(&self) -> &crate::logic::hidden_movement_screen::FormMgr {
-        &self.forms
+        &self.ui.forms
     }
 
     pub(in crate::level::scene) fn gpu_failure(

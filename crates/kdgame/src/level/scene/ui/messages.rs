@@ -47,7 +47,7 @@ impl GameScene {
     pub(in crate::level::scene) fn message_arrow_tick(&mut self, dt: f32) {
         use crate::level::hud::HudHit;
 
-        let gated = self.screens.current_name().is_some()
+        let gated = self.ui.screens.current_name().is_some()
             || self.shell.options.is_some()
             || self.shell.movie.is_some()
             || self.questions.menu.is_some()
@@ -60,10 +60,10 @@ impl GameScene {
             None
         } else if let Some((x, y)) = cursor {
             let (width, height) = self.ui_canvas_i32();
-            if let Some(hud) = self.hud.as_mut() {
+            if let Some(hud) = self.ui.hud.as_mut() {
                 hud.layout(width.max(1), height.max(1));
             }
-            match self.hud.as_ref().and_then(|hud| hud.hit_test(x, y)) {
+            match self.ui.hud.as_ref().and_then(|hud| hud.hit_test(x, y)) {
                 Some(HudHit::Widget(name)) if name == "message_scroll_up" => Some(MessageArrow::Up),
                 Some(HudHit::Widget(name)) if name == "message_scroll_down" => {
                     Some(MessageArrow::Down)

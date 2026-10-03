@@ -568,7 +568,7 @@ fn find_widget_point(hud: &crate::level::hud::Hud, name: &str) -> Option<(i32, i
 /// Разложить HUD, как это делает клик (`GameScene::handle_hud_right_click`: `layout(800,600)` + `sync`): иначе скан шёл бы по неразложенному листу.
 fn lay_out_hud_for_clicks(scene: &mut GameScene) {
     let state = scene.hud_state();
-    if let Some(hud) = scene.hud.as_mut() {
+    if let Some(hud) = scene.ui.hud.as_mut() {
         hud.layout(800, 600);
         hud.sync(&state);
     }

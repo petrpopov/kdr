@@ -16,7 +16,8 @@ impl GameScene {
             return;
         };
         let priority = self.voices.schemes.priority(event);
-        self.sound
+        self.audio
+            .sound
             .play_body_cue(&scheme, &cue, priority, position, false, false);
     }
 
@@ -35,7 +36,7 @@ impl GameScene {
         else {
             return;
         };
-        self.sound.enqueue_teammate_cue(&cue);
+        self.audio.sound.enqueue_teammate_cue(&cue);
     }
 
     /// «Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.
@@ -100,7 +101,8 @@ impl GameScene {
             };
             // «Взял оружие» ходит через ОБЩУЮ ветку приоритета `sub_444510` (ключи 29–32 — не из набора «сразу» 3/4/35/37), поэтому здесь тоже арбитраж: строка плоская (`+0x45 = 1`), приоритет — колонка `Priority` (у всех четырёх — 30).
             let priority = self.voices.schemes.priority(event);
-            self.sound
+            self.audio
+                .sound
                 .play_body_cue(&scheme, &cue, priority, [0.0; 3], true, false);
         }
     }

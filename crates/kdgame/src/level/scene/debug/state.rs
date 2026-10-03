@@ -38,13 +38,13 @@ impl GameScene {
     /// Шов: `dword_711688` — сколько замков `sscene` живо сейчас; пара — [`Self::debug_scene_curtains`] с боксами [`CurtainBox`]. `0` — «катсцены нет», выше `1` — вложенная.
     #[must_use]
     pub fn debug_scene_depth(&self) -> u32 {
-        self.scene_mode.depth()
+        self.ui.scene_mode.depth()
     }
 
-    /// Шов: две чёрные полосы, `(top, bottom)` как `(l, t, r, b)`, или `None`, когда катсцены нет. Меряются против размера, на котором [`Self::interface_overlay`] рисовал в последний раз ([`Self::scene_mode_size`]).
+    /// Шов: две чёрные полосы, `(top, bottom)` как `(l, t, r, b)`, или `None`, когда катсцены нет. Меряются против размера, на котором [`Self::interface_overlay`] рисовал в последний раз ([`UiRoot::scene_mode_size`]).
     #[must_use]
     pub fn debug_scene_curtains(&self) -> Option<(CurtainBox, CurtainBox)> {
-        let screen = self.scene_mode.screen()?;
+        let screen = self.ui.scene_mode.screen()?;
         Some((
             screen.curtain(crate::logic::script_scene::CURTAIN_TOP)?,
             screen.curtain(crate::logic::script_scene::CURTAIN_BOTTOM)?,
@@ -60,7 +60,7 @@ impl GameScene {
     /// Шов: показывается ли эта строка HUD; `None`, когда у уровня нет интерфейса. Катсцена скрывает каждую строку по имени и возвращает ровно как нашла.
     #[must_use]
     pub fn debug_hud_row_visible(&self, name: &str) -> Option<bool> {
-        let hud = self.hud.as_ref()?;
+        let hud = self.ui.hud.as_ref()?;
         hud.screen.widget(name).map(|widget| widget.visible)
     }
 

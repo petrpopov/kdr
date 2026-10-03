@@ -356,7 +356,7 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
 
     // Кадр до всякой выдачи: карта грузится с чьим-то оружием в руках, и если бы фраза шла от ЗАГРУЗКИ, а не от смены активного предмета, она уже прозвучала бы.
     frame(&mut scene);
-    let before = scene.sound.voice_log().len();
+    let before = scene.audio.sound.voice_log().len();
 
     // Тело стороны игрока, чья звуковая схема несёт строку `got shotgun`.
     let body = scene
@@ -394,7 +394,7 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
     scene.body_mut(body).fast_access = false;
 
     frame(&mut scene);
-    let said: Vec<String> = scene.sound.voice_log()[before..].to_vec();
+    let said: Vec<String> = scene.audio.sound.voice_log()[before..].to_vec();
     assert_eq!(
         said.len(),
         1,
@@ -422,7 +422,7 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
         frame(&mut scene);
     }
     assert_eq!(
-        scene.sound.voice_log().len(),
+        scene.audio.sound.voice_log().len(),
         before + 1,
         "фраза про оружие говорится один раз за жизнь тела на карте"
     );
@@ -918,7 +918,7 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
 
     scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
     assert_eq!(
-        scene.screens.current().screen_name(),
+        scene.ui.screens.current().screen_name(),
         Some("InventoryScreen"),
         "инвентарь открыт"
     );
@@ -934,7 +934,7 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
 
     // Первый Esc закрывает экран, и только после этого мир слышит читы.
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert_eq!(scene.screens.current().screen_name(), None);
+    assert_eq!(scene.ui.screens.current().screen_name(), None);
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
     assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
 }
@@ -954,7 +954,7 @@ fn the_cheat_keys_are_dead_while_the_journal_is_open() {
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     assert_eq!(
-        scene.screens.current().screen_name(),
+        scene.ui.screens.current().screen_name(),
         Some("JournalScreen"),
         "журнал открыт"
     );
@@ -970,7 +970,7 @@ fn the_cheat_keys_are_dead_while_the_journal_is_open() {
 
     // Esc закрывает журнал, и только после этого мир слышит читы.
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert_eq!(scene.screens.current().screen_name(), None);
+    assert_eq!(scene.ui.screens.current().screen_name(), None);
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
     assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
 }

@@ -108,7 +108,7 @@ impl GameScene {
     /// Опущена ли занавеска на кадр прямо сейчас — обе половины условия слота 15 (`Screens::show(8)` поднят И байт `+20` экрана взведён).
     #[must_use]
     pub fn hidden_movement_curtain_up(&self) -> bool {
-        self.forms.curtain_up(self.screens)
+        self.ui.forms.curtain_up(self.ui.screens)
     }
 }
 

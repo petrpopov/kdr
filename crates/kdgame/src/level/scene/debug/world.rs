@@ -7,7 +7,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_voice_current(&self, scheme: &str) -> Option<(&str, i32)> {
-        self.sound.voice_current(scheme)
+        self.audio.sound.voice_current(scheme)
     }
 
     /// Тестовый шов: слот, на котором стоит пятёрка обхода хода ([`TurnState::player_walk`]); `None` — обход исчерпан. Шов, не поле: курсор — значение, отданный целиком, он шагал бы по чужому реестру.
@@ -506,7 +506,7 @@ impl GameScene {
     #[doc(hidden)]
     pub fn debug_trade_tab_stock(&self) -> (usize, Option<usize>) {
         let stock = self.trade_tab_stock().len();
-        let selected = (self.screen_page < TRADE_TABS.len()).then_some(self.trade.selected);
+        let selected = (self.ui.screen_page < TRADE_TABS.len()).then_some(self.trade.selected);
         (stock, selected)
     }
 
@@ -575,7 +575,8 @@ impl GameScene {
     /// Шов headless-прогона: видим ли виджет открытого экрана (hit_test невидимые виджеты не находит) — диагностика кликов.
     #[doc(hidden)]
     pub fn debug_screen_widget_visible(&self, screen: &str, widget: &str) -> Option<bool> {
-        self.in_game_screens
+        self.ui
+            .in_game_screens
             .get(screen)?
             .widget(widget)
             .map(|found| found.visible)
@@ -608,7 +609,7 @@ impl GameScene {
             self.player_side_has_the_turn(),
             self.input.cursor_screen,
             self.input.frame_size,
-            self.armed_screen_button,
+            self.ui.armed_screen_button,
         )
     }
 

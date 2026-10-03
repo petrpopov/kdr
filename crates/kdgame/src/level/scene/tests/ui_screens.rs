@@ -215,12 +215,12 @@ fn the_cursor_survives_the_hidden_movement_curtain() {
     let mut scene = real_h_house();
     scene.input.frame_size = (800, 600);
     scene.input.cursor_screen = Some((10.0, 20.0));
-    scene.forms.enter_hm(
+    scene.ui.forms.enter_hm(
         crate::logic::hidden_movement_screen::SIDE_ENEMY,
-        &mut scene.screens,
+        &mut scene.ui.screens,
     );
     assert!(
-        scene.forms.curtain_up(scene.screens),
+        scene.ui.forms.curtain_up(scene.ui.screens),
         "the curtain has to be actually up for this test to test anything"
     );
     let frame = scene.interface_overlay(800, 600);
@@ -278,7 +278,7 @@ fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
         crate::level::hud::portrait_path(&row.sys_name, crate::level::hud::PortraitState::Gray);
     assert!(grey.ends_with("_gray.tga"), "path template check: {grey}");
     assert!(
-        scene.ui_resources.picture(&grey).is_some(),
+        scene.ui.resources.picture(&grey).is_some(),
         "the `_gray` portrait must be loaded at level load, like the other two states: {grey}"
     );
 }
@@ -315,7 +315,7 @@ fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
     };
     lay_out_hud_for_clicks(&mut scene);
     let (x, y) = find_widget_point(
-        scene.hud.as_ref().expect("h_house builds a HUD"),
+        scene.ui.hud.as_ref().expect("h_house builds a HUD"),
         "weapon_icon",
     )
     .expect("weapon_icon must be visible when armed");
@@ -324,7 +324,7 @@ fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
     scene.on_event(right_mouse_event(true), &mut ctx);
 
     assert_eq!(
-        scene.screens.current(),
+        scene.ui.screens.current(),
         crate::logic::screens::GameScreenState::Description,
         "ПКМ по weapon_icon = описание предмета (sub_56E1A0 -> DescDlg)"
     );
@@ -481,7 +481,7 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
     assert!(matches!(opened, SceneCmd::Redraw));
     assert!(scene.shell.options.is_some(), "`M` opens the in-game menu");
     // Меню — не внутриигровой экран: `Options` нет в `IN_GAME_SCREENS`, табличный рендерер не должен рисовать лист поверх оверлея порта.
-    assert_eq!(scene.screens.current_name(), None);
+    assert_eq!(scene.ui.screens.current_name(), None);
 
     // Второе `M` съедено оверлеем (`SceneCmd::Continue`), меню то же (выставленные значения целы).
     let again = scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
@@ -566,7 +566,7 @@ fn key_i_is_the_only_key_that_opens_the_inventory() {
     use crate::logic::screens::GameScreenState;
     let mut scene = real_h_house();
     assert!(
-        scene.in_game_screens.contains_key("InventoryScreen"),
+        scene.ui.in_game_screens.contains_key("InventoryScreen"),
         "InventoryScreen.txt must load, or `open_screen` refuses and this measures nothing"
     );
     let _body = a_body_with_a_gappy_storage(&mut scene);
@@ -575,7 +575,7 @@ fn key_i_is_the_only_key_that_opens_the_inventory() {
     let mut ctx = silent_ctx(&sound, &text);
 
     scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
-    assert_eq!(scene.screens.current(), GameScreenState::Inventory);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Inventory);
 }
 
 /// Экран инвентаря не пуст: идёт настоящим путём (клавиша `I`, [`GameScene::interface_overlay`]) и проверяет обе половины `sub_46E0B0`: подпись `hero_name` = ОТОБРАЖАЕМОЕ имя (`sub_52B5B0`, поле `+16`) и картинку `Pictures/Interface/Portraits/<sys_name>_big.tga` (`+4` плюс два указателя `0x6F25F8` / `0x6F25FC`), плюс левую колонку `sub_46D580`.
@@ -589,7 +589,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
-    assert_eq!(scene.screens.current(), GameScreenState::Inventory);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Inventory);
 
     let expected_name = scene.body(body).display_name.clone();
     let expected_portrait = crate::level::hud::hero_portrait_path(&scene.body(body).sys_name);
@@ -620,7 +620,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
         image.height
     );
 
-    let screen = &scene.in_game_screens["InventoryScreen"];
+    let screen = &scene.ui.in_game_screens["InventoryScreen"];
     let widget_text = |name: &str| -> String {
         match &screen.widget(name).expect("виджет объявлен в таблице").body {
             crate::logic::interface::Body::Text(style) => style.text.clone(),

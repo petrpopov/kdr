@@ -81,7 +81,7 @@ impl GameScene {
                         // занавес поднимается там же (на поставочных данных тот же кадр: реакций
                         // паники нет, обход в один тик, [`TurnState::player_walk`]).
                         if started != turn::Side::Player {
-                            self.forms.enter_hm(side, &mut self.screens);
+                            self.ui.forms.enter_hm(side, &mut self.ui.screens);
                         }
                         self.turn.last_progress_logged = -1.0;
                         self.begin_side_turn(started);
@@ -92,7 +92,7 @@ impl GameScene {
                                 campaign.start_turn();
                             });
                             // ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150` вещает перед баннером `game_new_turn`): наблюдатель музыки `sub_5102B0` гасит пик опасности — hold--; hold <= 0 → peak = 0.
-                            self.music.on_player_turn_start();
+                            self.audio.music.on_player_turn_start();
                         }
                     }
                     None => eprintln!(
@@ -107,13 +107,13 @@ impl GameScene {
                     // ПОХОДОВЫЙ тик менеджера эффектов: слот 6 (`0x4D71D0`) каждому живому эффекту плюс счётчики горящей земли (`sub_52E7A0`, поле `+8`, литерал `3`); жизнь огня и развёрнутого снаряжения — в ХОДАХ, кадровый тик их не тронет.
                     // ⚠️ Какое именно событие смены хода — не установлено: разведка называет `sub_557510`, но не говорит, зовут ли его на КАЖДУЮ смену стороны (так здесь) или раз за круг (земля горит во столько раз дольше).
                     // Выбрана «каждая смена стороны»: буквальное чтение и КОРОЧЕ — преждевременно потухший огонь менее разрушителен, чем оставшийся навсегда.
-                    self.effects.turn_tick();
+                    self.audio.effects.turn_tick();
                     eprintln!(
                         "kdr level {}: turn ended for side code {side} (combat_mode={}, \
                          {} effect(s) live)",
                         self.level_name,
                         self.combat_mode.current,
-                        self.effects.len(),
+                        self.audio.effects.len(),
                     );
                     // `on_end_turn` — зеркало `on_start_turn` под тем же гейтом: скриптовый наблюдатель `sub_556210` берёт сообщение `2` и отвергает всё, кроме стороны 4 (`[ДИЗ]` `0x5563ca cmp dword ptr [eax], 4`), затем фазу `1` ведёт в `sub_5C2150` → вид 5 (`[ДИЗ]` `0x5563e1`/`0x5563ea`).
                     // Ни один поставочный `.act` не подписан; подключено всё равно (`crate::logic::pol::runtime::PolRuntime::end_turn`).
@@ -132,13 +132,13 @@ impl GameScene {
         // Вторая половина проводки занавеса: полоса и трёхсекундное переутверждение. `FormMgr::set_progress` (`sub_5511D0`) зовёт `ComputerPlayer::tick` (`sub_557040`) с `done / total` по дереву поведения —
         // это и возвращает [`crate::logic::turn_ring::SidePlayer::progress`]. `FormMgr::pump` (`sub_54F6E0`) — раз-в-кадр тик форм, у оригинала от обновления приложения, здесь от того же покадрового вызова.
         if let Some(progress) = self.turn.ring.current_progress() {
-            self.forms.set_progress(progress);
+            self.ui.forms.set_progress(progress);
         }
         // ≙ `HumanPlayer::tick` (`sub_557090`, слот 2 таблицы `0x693164`), которого `sub_557150` дёргает КАЖДЫЙ кадр у каждого места кольца. Между ходами игрока пятёрка на конце ([`TurnState::player_walk`]), тик ничего не делает — как у оригинала (выход на вершине цикла).
-        // Прямо перед [`Self::forms`]`.pump`; основание только порядковое: `[ДИЗ 0x557138..0x557142]` `sub_54F6E0` — хвост того же `sub_557090`, за выходом из цикла. Что она делает, разведка не читала ([`Self::advance_player_turn_walk`]);
+        // Прямо перед [`UiRoot::forms`]`.pump`; основание только порядковое: `[ДИЗ 0x557138..0x557142]` `sub_54F6E0` — хвост того же `sub_557090`, за выходом из цикла. Что она делает, разведка не читала ([`Self::advance_player_turn_walk`]);
         // отождествление с насосом форм пришло из вехи `M8` и на месте вызова не держится.
         self.advance_player_turn_walk();
-        self.forms.pump(self.clock_seconds, &mut self.screens);
+        self.ui.forms.pump(self.clock_seconds, &mut self.ui.screens);
         self.log_turn_progress();
     }
 
@@ -644,7 +644,7 @@ impl GameScene {
     /// ([`TurnState::player_walk`]); «занято» спрашивается ДО шага, конец — дважды. ⚠️ Хвост
     /// `sub_54F6E0` — разведка установила одно: он хвост `sub_557090` (`[ДИЗ 0x557138..0x557142]`
     /// `sub_54F6E0(sub_54F5D0(), аргумент_тика)`), чем является — не прочитано; насос форм (веха
-    /// `M8`, [ДИЗ] «занят `+4` — гоняем его, иначе `current->tick(out)`») — [`Self::forms`]`.pump`,
+    /// `M8`, [ДИЗ] «занят `+4` — гоняем его, иначе `current->tick(out)`») — [`UiRoot::forms`]`.pump`,
     /// строкой в [`Self::pump_turn_ring`].
     pub(in crate::level::scene) fn advance_player_turn_walk(&mut self) {
         loop {
@@ -679,7 +679,7 @@ impl GameScene {
     pub(in crate::level::scene) fn visit_player_turn_walk(&mut self) {
         let Some(number) = self.turn.player_walk.slot() else {
             // `sub_550490(FormMgr, 1)` — обход кончился, занавес поднят, ход у игрока.
-            self.forms.enter_game(&mut self.screens);
+            self.ui.forms.enter_game(&mut self.ui.screens);
             return;
         };
         // `sub_556CA0` целиком: `sub_5AD060` (оценка селектора + assign), при поведении — `sub_550B40` (СТРОКА В ЛЕНТУ, не экран), затем `sub_5AD010`. Оценка и строка — в [`Self::refresh_panic`]; `None` (нет морали/таблицы/тела) читается как `Normal`, как у `AiSide::panic_gate`.

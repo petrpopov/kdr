@@ -24,7 +24,7 @@ impl GpuScene for GameScene {
                 self.resume_level_theme();
             } else {
                 self.update_listener();
-                self.sound.reap();
+                self.audio.sound.reap();
                 return SceneCmd::Redraw;
             }
         }
@@ -39,7 +39,7 @@ impl GpuScene for GameScene {
         if self.shell.game_ended.is_some() {
             self.pump_campaign(dt.as_secs_f32());
             self.update_listener();
-            self.sound.reap();
+            self.audio.sound.reap();
             // Победный снос — здесь: ветка флага не доходит до хвоста тика, а `wingame` зовёт `end_game` из `pump_campaign` этой ветки.
             if let Some(command) = self.serve_pending_shell_menu() {
                 return command;
@@ -75,7 +75,7 @@ impl GpuScene for GameScene {
         // `sub_522510`/`sub_522520`/`sub_522560` не зовутся.
         if self.shell.options.is_some() {
             self.update_listener();
-            self.sound.reap();
+            self.audio.sound.reap();
             return SceneCmd::Redraw;
         }
         self.clock_seconds += dt.as_secs_f32();
@@ -86,8 +86,10 @@ impl GpuScene for GameScene {
         // часы те же, что у анимации, halo и партиклей. ≙ `sub_4210E0` (`0x4210E0`), `PoLGameLevel`
         // слот 3: случайные источники звука; место с кадра `[ПСК 0x403810]` (`sub_403F60()` → мир,
         // слот 32 → уровень, `vt[12]` с `dword_70D960`), порядок до `sub_4A2490` сохранён.
-        self.sounds.tick(self.clock_seconds, &mut self.sound);
-        self.effects.tick(self.clock_seconds);
+        self.audio
+            .sounds
+            .tick(self.clock_seconds, &mut self.audio.sound);
+        self.audio.effects.tick(self.clock_seconds);
         // Полёт осколков стекла и обломков — [ДИЗ] тики `sub_4D1570`/`sub_4EF230` (у оригинала их зовёт тот же `EffectManager::tick`; у порта геометрия в слепке уровня).
         self.advance_destruction(dt.as_secs_f32());
         // Единственный идущий ходок — на том же `dt`, что камера.
@@ -115,7 +117,7 @@ impl GpuScene for GameScene {
             self.pump_turn_ring();
             // ≙ хвост `sub_510280`: плеер музыки тикает в том же вызове, что драйвер кольца (`sub_557150`), и не тикает, пока играет катсцена (гейт `sub_510260` выше).
             // Запрос играет через `muffle`; без устройства решение видно в [`Self::debug_theme`].
-            if let Some(cue) = self.music.tick(
+            if let Some(cue) = self.audio.music.tick(
                 self.clock_seconds,
                 self.combat_mode.current,
                 self.effective_seen_danger(),
@@ -135,11 +137,11 @@ impl GpuScene for GameScene {
         self.settle_unowned_line();
         // Кадр звука: слушатель следует за камерой, парковые эмиттеры одноразовых звуков освобождаются, когда голоса доиграли.
         self.update_listener();
-        self.sound.reap();
+        self.audio.sound.reap();
         // ≙ насос `sub_44A6A0`: очередь реплик отряда — единственная, где следующая ждёт предыдущую.
-        self.sound.pump_voice_queue();
+        self.audio.sound.pump_voice_queue();
         // ≙ тикер пула болтовни `sub_44A570`: ПЕРИОДИЧЕСКИЙ (дедлайн `*(this+17)`), не последовательный. Пока живой наполнятор не снят (UNRESOLVED-3), без пула — тихий no-op (`SoundBridge::set_cycled_chatter`).
-        self.sound.pump_cycled_chatter(now);
+        self.audio.sound.pump_cycled_chatter(now);
         // ≙ `sub_583630`: ствол нужного калибра оказался в активной руке — тело говорит об этом один раз.
         self.check_weapon_voices();
         // Отложенная смена сцены на форму меню ([`ShellState::pending_menu`]): `wingame` просит `off_6F28AC` = `CreditsMenu` ([`Self::end_game`]), но из тика очереди сцену не заменить (контракт §6).
@@ -413,12 +415,13 @@ impl GpuScene for GameScene {
                 // `Esc`: сначала закрывается открытый экран (`is_tip_back` — «Закрыть (Esc)»), затем сбрасывается выбор, затем отпускается мышь, и лишь четвёртое нажатие выходит с уровня.
                 if pressed && code == KeyCode::Escape {
                     // Занавес скрытого движения закрыть нельзя: форму меняют только `FormMgr::enter_game`/`enter_panic`, ни одна недостижима с клавиши; иначе игрок смотрел бы ход, который движок скрывает.
-                    if self.forms.curtain_up(self.screens) {
+                    if self.ui.forms.curtain_up(self.ui.screens) {
                         return SceneCmd::Continue;
                     }
-                    if self.screens.current().screen_name().is_some() {
+                    if self.ui.screens.current().screen_name().is_some() {
                         // (D22/`5B0770`) Esc закрытия торговли (`587BA0`) начинается с того же гейта, что кнопка (`587B70`): `5B0770 != 0` (активный drag) — выход запрещён, каскад отмен не идёт.
-                        if self.screens.current() == crate::logic::screens::GameScreenState::Trade
+                        if self.ui.screens.current()
+                            == crate::logic::screens::GameScreenState::Trade
                             && self.inventory.held.is_some()
                         {
                             return SceneCmd::Redraw;
@@ -448,7 +451,7 @@ impl GpuScene for GameScene {
 
                 // Пока открыт экран, клавиши мира мертвы: оригинал подменяет весь менеджер ввода (`EmptyInputManager`, vtable `0x693D30`), а не проверяет каждую клавишу.
                 // Клавиши КАМЕРЫ гаснут отдельно через `sub_522510(0)` ([`crate::logic::screens::Gates::camera_input`]); мир под экраном идёт.
-                if self.screens.current().screen_name().is_some() {
+                if self.ui.screens.current().screen_name().is_some() {
                     return SceneCmd::Redraw;
                 }
 
@@ -786,7 +789,7 @@ impl GpuScene for GameScene {
                 // У оригинала окна нет: `byte_70DC88[DIK]` держит DirectInput и сбрасывает массив при потере фокуса; порт строит массив из событий и обнуляет на том же событии, что остальные защёлки.
                 self.input.held_keys = cursor_manager::HeldKeys::default();
                 // И вдавленная кнопка открытого экрана: отпускание уйдёт в чужое окно, а `sub_4BD5F0` (`0x4BD5F0`) на потерю курсора возвращает кнопку в `Normal` без действия.
-                self.armed_screen_button = None;
+                self.ui.armed_screen_button = None;
                 // ⛔ И оверлеи-диалоги со своим нажатием: `Released` уходит в окно, получившее фокус, и кнопка осталась бы вдавленной. `pump_ingame_menu` пропускает события фокуса сюда намеренно.
                 if let Some((x, y)) = self.input.cursor_screen {
                     if let Some(view) = self.shell.options.as_mut() {
@@ -925,9 +928,9 @@ impl GpuScene for GameScene {
             None => self.interface_overlay(ui_w, ui_h),
         };
         // Читается вместе с оверлеем (борроу-чекер). Под плёнкой всегда занавес: кадр уровня под ней выбрасывается, как `sub_474CC0` выбрасывает свой.
-        let curtain = self.shell.movie.is_some() || self.forms.clears_the_frame(self.screens);
+        let curtain = self.shell.movie.is_some() || self.ui.forms.clears_the_frame(self.ui.screens);
         // Спрайты живых событийных эффектов на этот кадр (снимок до заимствования GPU); симуляцию двигает `EffectManager::tick` в `Self::tick`.
-        let mut event_sprites = self.effects.sprites_by_material(self.clock_seconds);
+        let mut event_sprites = self.audio.effects.sprites_by_material(self.clock_seconds);
         event_sprites.extend(self.selection_ring_sprites());
         // Маркер летящей гранаты — тот же канал, что кольцо выше.
         event_sprites.extend(self.grenade_flight_sprites());

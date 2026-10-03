@@ -298,16 +298,20 @@ impl GameScene {
                     .try_body(target_index)
                     .is_some_and(|placement| placement.is_tech || placement.is_robot);
                 if !target_is_tech {
-                    self.effects
-                        .play_fresh_meat(&self.effect_table, victim, meat_to, clock);
+                    self.audio.effects.play_fresh_meat(
+                        &self.audio.effect_table,
+                        victim,
+                        meat_to,
+                        clock,
+                    );
                     let fountain_at = [
                         2.0 * meat_to[0] - victim[0],
                         2.0 * meat_to[1] - victim[1],
                         2.0 * meat_to[2] - victim[2],
                     ];
                     let fountain_ground = self.ground_z_at(fountain_at);
-                    self.effects.play_ground(
-                        &self.effect_table,
+                    self.audio.effects.play_ground(
+                        &self.audio.effect_table,
                         effects::HIT_LARGE_BLOOD,
                         fountain_at,
                         meat_to,

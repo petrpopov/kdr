@@ -92,9 +92,9 @@ impl GameScene {
             .unwrap_or_default();
         let record = SayRecord::compose(who, &display, &phrase);
 
-        let before = self.screens.current();
+        let before = self.ui.screens.current();
         self.open_screen(GameScreenState::Dialog);
-        if self.screens.current() != GameScreenState::Dialog {
+        if self.ui.screens.current() != GameScreenState::Dialog {
             // `DialogScreen.txt` не загрузился — `Self::open_screen` уже сказал об этом. Реплики не будет, и держать очередь ради несуществующего окна нельзя.
             return false;
         }
@@ -107,7 +107,7 @@ impl GameScene {
         }
         // Дескриптор голоса ХРАНИТСЯ: `sub_45EBF0` кладёт ответ `sub_48CAC0` в поле окна `+0x64`, чтобы хвост `sub_45D720` мог его оборвать. Раньше порт стрелял звуком «в никуда», и реплика Бартоломью доигрывала уже на следующей карте.
         if record.has_sound() {
-            self.sound.speak(SPEECH_GROUP, &record.sound);
+            self.audio.sound.speak(SPEECH_GROUP, &record.sound);
         }
         eprintln!(
             "kdr level {}: say({who},{phrase_key}) -- {}",
@@ -203,14 +203,14 @@ impl GameScene {
     /// ≙ хвост `sub_45D720` + хвост `sub_550FB0`: вернуть громкость, вернуть экран, отметить «этот говорил» (`sub_5CECF0`).
     pub(in crate::level::scene) fn finish_say_window(&mut self) {
         // ≙ `0x45DB29..0x45DB42`: `Player::vt[2]` гасит голос и дескриптор освобождается РОВНО при выходе из вложенного цикла, то есть при закрытии окна. Замер владельца по оригиналу («звук прекращается как будто с очень коротким фейдом») оказался прав против отчёта `recon-script-10` §2.2 R10: настоящего затухания в коде нет, короткий спад — снятие голоса микшером без щелчка.
-        self.sound.stop_speech();
+        self.audio.sound.stop_speech();
         crate::logic::say::set_master_volume(1.0);
         // Отметки «этот произнёс реплику» (`sub_5CECF0` → множество `QuestServer+152`) здесь НЕТ, и это не пропуск. Множество гасит болтовню `random_phrases.txt` для того, кто уже сказал сюжетную фразу ВНУТРИ одного события разговора; но у оригинала реплики попадают в ОЧЕРЕДЬ актов и играются кадрами позже, а проверка стоит внутри `sub_5D04B0`, то есть до того, как хоть одна из них показалась. Работает там третье условие — «очередь актов не пуста» (`sub_5C2060`), оно у порта реализовано ([`crate::logic::pol::runtime`]). Зеркало множества, в которое никто не успевает заглянуть, было бы мёртвым кодом.
         self.say.window = None;
         // Экран возвращается туда, где был. У оригинала это битовая маска состояний братьев; у порта братьев нет, есть один текущий экран.
         let before = self.say.screen_before;
         self.say.screen_before = crate::logic::screens::GameScreenState::None;
-        if self.screens.current() == crate::logic::screens::GameScreenState::Dialog {
+        if self.ui.screens.current() == crate::logic::screens::GameScreenState::Dialog {
             self.open_screen(before);
         }
     }

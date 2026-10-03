@@ -265,7 +265,7 @@ impl GameScene {
         // `sub_52AB50` строит take ДО того, как что-либо наводится; прицел ниже — первый период take, выданный руками: порт взводит таймер на `now + period`, а не на `next_at = 0` оригинала (`camera_take`).
         self.rig.take = Some(EntityTake::new(index, self.clock_seconds));
         // ≙ `CameraDeviceImp` слот 3 (`sub_54F3C0`) с ненулевым аргументом: занавес скрытого движения падает сразу, чтобы было на что смотреть при езде take.
-        self.forms.set_camera_take(true);
+        self.ui.forms.set_camera_take(true);
         self.center_camera_on_body(position);
     }
 
@@ -281,7 +281,7 @@ impl GameScene {
             // Активность кончилась: take `CameramanImp` умирает вместе с её владельцем.
             self.rig.take = None;
             // ≙ `sub_54F3C0` с НУЛЕВЫМ аргументом: занавес готов вернуться, но таймер намеренно НЕ перевзводится — мир остаётся виден до конца текущего трёхсекундного периода (хвостовое окно — поведение оригинала).
-            self.forms.set_camera_take(false);
+            self.ui.forms.set_camera_take(false);
             return;
         };
         let now = self.clock_seconds;
@@ -375,7 +375,7 @@ impl GameScene {
         let cursor_delta = std::mem::replace(&mut self.input.cursor_delta, (0.0, 0.0));
         // `if (byte_6F1001 != 0 && ...)` в `0x402E5F` — гейт, который открыватели экранов сессии гасят `sub_522510(0)`. Дельта выше потребляется в любом случае, как оригинал потребляет состояние мыши до теста.
         // Гейт стоит ДО развилки по режиму камеры (`0x402E5F` < `0x403222`): открытый экран забирает и мышь режима `2`, а не только свободную камеру (раньше проверка режима шла первой, и режим `2` уходил раньше гейта).
-        if !self.screens.gates().camera_input {
+        if !self.ui.screens.gates().camera_input {
             return;
         }
         // ≙ `0x403293`: `mode == 2` — своя развилка без панорамирования, орбиты и зума; только наклон и поворот вокруг кости.

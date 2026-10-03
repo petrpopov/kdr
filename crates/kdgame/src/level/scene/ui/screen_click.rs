@@ -16,7 +16,7 @@ impl GameScene {
 
         // Якоря должны быть актуальны до проверки точки: `render` делает это каждый кадр, но клик может прийти раньше первого. Тем же «клик раньше кадра» оправдан и SYNC: занятость панелей `VehicleMonitor` (и видимость строк мониторов) живёт в `sync`, клик между кадрами обязан видеть уже взломанного робота; записи под ним — compare-and-store.
         let hud_click_state = self.hud_state();
-        if let Some(hud) = self.hud.as_mut() {
+        if let Some(hud) = self.ui.hud.as_mut() {
             hud.layout(width.max(1), height.max(1));
             hud.sync(&hud_click_state);
         }
@@ -29,7 +29,7 @@ impl GameScene {
             self.click_icon(body, kind, was_double);
             return true;
         }
-        let Some(hud) = self.hud.as_ref() else {
+        let Some(hud) = self.ui.hud.as_ref() else {
             return false;
         };
         let Some(hit) = hud.hit_test(x, y) else {
@@ -55,7 +55,7 @@ impl GameScene {
             }
             HudHit::Widget(name) => {
                 // Оригинал поднимает PRESS и затем CLICK: четырнадцать пар действуют на нажатии (`case 2`), три повторяемых — на отпускании (`case 3`). Здесь доставлены оба, потому что для сцены winit-нажатие левой — весь жест.
-                let hud = self.hud.as_mut().expect("checked above");
+                let hud = self.ui.hud.as_mut().expect("checked above");
                 hud.act(&name, WidgetEvent::Press)
                     .or_else(|| hud.act(&name, WidgetEvent::Click))
             }
@@ -88,7 +88,7 @@ impl GameScene {
     /// уровню.
     pub(in crate::level::scene) fn handle_hud_right_click(&mut self, pressed: bool) -> SceneCmd {
         use crate::level::hud::{HudAction, HudHit, WidgetEvent};
-        if self.player_input_locked() || self.screens.current().screen_name().is_some() {
+        if self.player_input_locked() || self.ui.screens.current().screen_name().is_some() {
             return SceneCmd::Continue;
         }
         let Some((x, y)) = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32)) else {
@@ -97,13 +97,14 @@ impl GameScene {
         let (width, height) = self.ui_canvas_i32();
         // Тот же «клик раньше кадра» синк, что у левого клика ([`Self::handle_hud_click`]): занятость панелей актуальна до хит-теста.
         let hud_click_state = self.hud_state();
-        if let Some(hud) = self.hud.as_mut() {
+        if let Some(hud) = self.ui.hud.as_mut() {
             hud.layout(width.max(1), height.max(1));
             hud.sync(&hud_click_state);
         }
-        let action = match self.hud.as_ref().and_then(|hud| hud.hit_test(x, y)) {
+        let action = match self.ui.hud.as_ref().and_then(|hud| hud.hit_test(x, y)) {
             // Нажатие ПКМ по `weapon_icon` ≙ код 5 → `sub_56E1A0` ветка `0x70DA60` → DescDlg; на ОТПУСКАНИИ оригинал этот виджет не спрашивает.
             Some(HudHit::Widget(name)) if pressed && name == "weapon_icon" => self
+                .ui
                 .hud
                 .as_mut()
                 .and_then(|hud| hud.act("weapon_icon", WidgetEvent::AltPress)),
@@ -239,11 +240,11 @@ impl GameScene {
         height: i32,
         was_double: bool,
     ) -> bool {
-        if let Some(name) = self.screens.current_name() {
+        if let Some(name) = self.ui.screens.current_name() {
             // Клик видит актуальную раскладку листа, даже если пришёл раньше первого кадра. В живом окне раскладку каждый тик обновляет отрисовка (расхождение видел лишь headless), но у оригинала «клик по ещё не нарисованному окну» не существует: форма листа создаётся при открытии (`sub_550850` → `sub_589A80` → ctor `sub_5892F0`), координаты всегда верны.
             // [`Self::debug_screen_click`] это делал, обычный путь нет — клик с неприменёнными якорями (origin (0,0)) молча мазал по сетке слотов.
             self.layout_in_game_screens(width, height);
-            let screen = self.in_game_screens.get(name);
+            let screen = self.ui.in_game_screens.get(name);
             let mut hit = screen
                 .and_then(|screen| screen.hit_test(x, y))
                 .map(|widget| widget.name.clone());
@@ -254,8 +255,8 @@ impl GameScene {
             let sheet_name;
             if name == "JournalScreen" && hit.is_none() {
                 // Тот же выбор активного листа, что при рисовании: страница новостей раньше не испытывалась (`JOURNAL_TABS.get(3)` = None), и клики по ней уходили в пустоту.
-                let sheet = journal_active_sheet(self.screen_page)
-                    .and_then(|sheet| self.in_game_screens.get(sheet));
+                let sheet = journal_active_sheet(self.ui.screen_page)
+                    .and_then(|sheet| self.ui.in_game_screens.get(sheet));
                 if let (Some(journal), Some(sheet)) = (screen, sheet) {
                     let (journal_x, journal_y) = journal.origin();
                     if let Some(widget) = sheet.hit_test(x - journal_x, y - journal_y) {
@@ -268,7 +269,7 @@ impl GameScene {
             // Клик по МАРКЕРУ флага на локальной карте — `sub_471560` (NavigationSheet::Flag, фаза 3): у оригинала маркеры — дочерние виджеты `level_map`, лежат ПОВЕРХ; у порта таблицей не объявлены, поэтому точка испытывается, когда hit пришёл в `level_map` (или мимо всех виджетов листа).
             // Зона — квадрат маркера 24×24 (`Flags/<цвет>.tga`, [КОРПУС]) вокруг своей точки; под ним поднимается модальный `FlagDescScreen` (`sub_45DCF0`). Метки городской карты (`MapEpisode`, `sub_4728C0`) — другой класс, своего окна нет.
             if name == "JournalScreen"
-                && self.screen_page == 2
+                && self.ui.screen_page == 2
                 && self.navigation.mode == 0
                 && hit.as_deref().is_none_or(|widget| widget == "level_map")
             {
@@ -295,7 +296,7 @@ impl GameScene {
                             | "TradeScreen"
                     ) && self.screen_widget_is_static(dispatch_screen, widget))
                 {
-                    self.armed_screen_button =
+                    self.ui.armed_screen_button =
                         Some((dispatch_screen.to_owned(), widget.to_owned()));
                     self.refresh_screen_button_states(x, y);
                     return true;
@@ -338,7 +339,8 @@ impl GameScene {
         widget: &str,
     ) -> bool {
         matches!(
-            self.in_game_screens
+            self.ui
+                .in_game_screens
                 .get(screen)
                 .and_then(|sheet| sheet.widget(widget))
                 .map(|widget| &widget.body),
@@ -349,28 +351,31 @@ impl GameScene {
     /// Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие — но только если отпустили над той же кнопкой, которую вдавили (`sub_4BD5F0`, `0x4BD5F0`: ушёл курсор — `Normal`, действия нет).
     /// Статики журнала и торговли ходят тем же путём; для вложенных листов журнала диспетчер идёт ИМЕНЕМ ЛИСТА (`DatabaseSheet`/…), сохранённым при нажатии.
     pub(in crate::level::scene) fn screen_release(&mut self, x: i32, y: i32) {
-        let Some((dispatch_screen, armed)) = self.armed_screen_button.take() else {
+        let Some((dispatch_screen, armed)) = self.ui.armed_screen_button.take() else {
             return;
         };
-        let Some(name) = self.screens.current_name() else {
+        let Some(name) = self.ui.screens.current_name() else {
             self.refresh_screen_button_states(x, y);
             return;
         };
         // Точка отпускается над тем же листом, где нажимала: для вложенного листа журнала hit-test открытого окна мимо — лист испытывается со сдвигом окна ([`Self::screen_click`]).
         let over = if name == "JournalScreen" && dispatch_screen != "JournalScreen" {
             let journal_origin = self
+                .ui
                 .in_game_screens
                 .get("JournalScreen")
                 .map(crate::logic::interface::Screen::origin);
             let sheet_hit = journal_origin.and_then(|(journal_x, journal_y)| {
-                self.in_game_screens
+                self.ui
+                    .in_game_screens
                     .get(&dispatch_screen)
                     .and_then(|sheet| sheet.hit_test(x - journal_x, y - journal_y))
                     .map(|widget| widget.name.clone())
             });
             sheet_hit.as_deref() == Some(armed.as_str())
         } else {
-            self.in_game_screens
+            self.ui
+                .in_game_screens
                 .get(name)
                 .and_then(|screen| screen.hit_test(x, y))
                 .is_some_and(|widget| widget.name == armed)
@@ -388,7 +393,8 @@ impl GameScene {
         widget: &str,
     ) -> bool {
         matches!(
-            self.in_game_screens
+            self.ui
+                .in_game_screens
                 .get(screen)
                 .and_then(|sheet| sheet.widget(widget))
                 .map(|widget| &widget.body),
@@ -400,11 +406,11 @@ impl GameScene {
     pub(in crate::level::scene) fn refresh_screen_button_states(&mut self, x: i32, y: i32) {
         use crate::logic::interface::{Body, ButtonState};
 
-        let Some(name) = self.screens.current_name() else {
+        let Some(name) = self.ui.screens.current_name() else {
             return;
         };
-        let armed = self.armed_screen_button.clone();
-        let Some(screen) = self.in_game_screens.get_mut(name) else {
+        let armed = self.ui.armed_screen_button.clone();
+        let Some(screen) = self.ui.in_game_screens.get_mut(name) else {
             return;
         };
         let hovered = screen.hit_test(x, y).map(|widget| widget.name.clone());
@@ -531,17 +537,18 @@ impl GameScene {
         if screen == "JournalScreen" {
             if let Some(page) = JOURNAL_TABS.iter().position(|(tab, _)| *tab == widget) {
                 // ≙ `sub_4717E0`: повторный клик по УЖЕ активной вкладке шлёт контроллеру код 4 — возврат к листу новостей, а не повторный выбор страницы (`[ДИЗ 471991 push 4]`).
-                if self.screen_page == page {
-                    self.screen_page = JOURNAL_NEWS_PAGE;
+                if self.ui.screen_page == page {
+                    self.ui.screen_page = JOURNAL_NEWS_PAGE;
                     return;
                 }
-                self.screen_page = page;
+                self.ui.screen_page = page;
                 // Активация листа navigation гасит «появилась новая карта» (`sub_591650`: byte_70FC20 и байт листа — в 0).
                 if page == 2 {
                     self.navigation.dirty = false;
                 }
                 for (index, (tab, _)) in JOURNAL_TABS.iter().enumerate() {
                     if let Some(button) = self
+                        .ui
                         .in_game_screens
                         .get_mut(screen)
                         .and_then(|sheet| sheet.widget_mut(tab))
@@ -555,28 +562,28 @@ impl GameScene {
             // Живой прогон владельца подтвердил прочтение по виду стрелок: **up/down — ТЕМЫ** (up = следующая, down = предыдущая), **left/right — ЗАПИСИ** (left = предыдущая, right = следующая), зацикливание в пределах группы.
             // Разведдок J-3 переворачивал оси по байтовому прочтению «коды 0/1 → `sub_593180` = выводчик ЗАПИСИ» (то же, что опровергнуто своп текстов выше): байтовый разбор 593180/591CE0 требует переразбора — ОТСТУПЛЕНИЕ.
             match widget {
-                "up" => match self.screen_page {
+                "up" => match self.ui.screen_page {
                     0 => self.database_navigate(1, 0),
                     1 => self.journal_navigate(1, 0),
                     // `58EAF0`: код 0 — следующий канал (циклично).
                     crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(0),
                     _ => {}
                 },
-                "down" => match self.screen_page {
+                "down" => match self.ui.screen_page {
                     0 => self.database_navigate(-1, 0),
                     1 => self.journal_navigate(-1, 0),
                     // Код 1 — предыдущий канал.
                     crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(1),
                     _ => {}
                 },
-                "left" => match self.screen_page {
+                "left" => match self.ui.screen_page {
                     0 => self.database_navigate(0, -1),
                     1 => self.journal_navigate(0, -1),
                     // NewsSheet: у 58EAF0 код 2 — своя семантика (предыдущая запись канала).
                     crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(2),
                     _ => {}
                 },
-                "right" => match self.screen_page {
+                "right" => match self.ui.screen_page {
                     0 => self.database_navigate(0, 1),
                     1 => self.journal_navigate(0, 1),
                     // NewsSheet: код 3 — следующая запись канала.
@@ -592,6 +599,7 @@ impl GameScene {
                         _ => 2,
                     };
                     let read = self
+                        .ui
                         .in_game_screens
                         .get("JournalScreen")
                         .and_then(|screen| screen.widget(name))
@@ -602,7 +610,7 @@ impl GameScene {
                     if !read {
                         return;
                     }
-                    match journal_active_sheet(self.screen_page) {
+                    match journal_active_sheet(self.ui.screen_page) {
                         // NewsSheet: слот 2 = `58EAF0` — навигация каналами/записями.
                         Some("NewsSheet") => match index {
                             0 => self.news_navigate(0),
@@ -624,6 +632,7 @@ impl GameScene {
                 if self.navigation.mode == mode {
                     self.navigation.mode = usize::MAX;
                     if let Some(button) = self
+                        .ui
                         .in_game_screens
                         .get_mut("NavigationSheet")
                         .and_then(|sheet| sheet.widget_mut(widget))
@@ -635,6 +644,7 @@ impl GameScene {
                 self.navigation.mode = mode;
                 for (index, name) in ["localmap", "citymap"].iter().enumerate() {
                     if let Some(button) = self
+                        .ui
                         .in_game_screens
                         .get_mut("NavigationSheet")
                         .and_then(|sheet| sheet.widget_mut(name))
@@ -647,10 +657,11 @@ impl GameScene {
         }
         if screen == "TradeScreen" {
             if let Some(page) = TRADE_TABS.iter().position(|(tab, _)| *tab == widget) {
-                self.screen_page = page;
+                self.ui.screen_page = page;
                 self.trade.selected = 0;
                 for (index, (tab, _)) in TRADE_TABS.iter().enumerate() {
                     if let Some(button) = self
+                        .ui
                         .in_game_screens
                         .get_mut(screen)
                         .and_then(|sheet| sheet.widget_mut(tab))

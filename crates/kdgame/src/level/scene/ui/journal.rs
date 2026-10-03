@@ -266,9 +266,9 @@ impl GameScene {
 
     /// Маркер флага под точкой — индекс в [`Navigation::flags`], `None` мимо всех. Точка маркера живёт в системе КАРТИНКИ карты, а она центрируется в `level_map` ([`Self::interface_overlay`]) — тот же пересчёт.
     pub(in crate::level::scene) fn navigation_flag_under(&self, x: i32, y: i32) -> Option<usize> {
-        let sheet = self.in_game_screens.get("NavigationSheet")?;
+        let sheet = self.ui.in_game_screens.get("NavigationSheet")?;
         let (sheet_x, sheet_y) = sheet.origin();
-        let (journal_x, journal_y) = self.in_game_screens.get("JournalScreen")?.origin();
+        let (journal_x, journal_y) = self.ui.in_game_screens.get("JournalScreen")?.origin();
         let widget = sheet.widget("level_map")?;
         let (left, top, right, bottom) = widget.region.bounds();
         let rect = [
@@ -283,7 +283,7 @@ impl GameScene {
             .navigation
             .map
             .as_ref()
-            .and_then(|map| self.ui_resources.picture(map))
+            .and_then(|map| self.ui.resources.picture(map))
         {
             map_left += (rect[2] - rect[0] - map.width as i32) / 2;
             map_top += (rect[3] - rect[1] - map.height as i32) / 2;
@@ -326,6 +326,7 @@ impl GameScene {
         }
         // Позиция ≙ `sub_471560`: `(*(journal+84)+16) + 238` / `+20` + 124.
         let (journal_x, journal_y) = self
+            .ui
             .in_game_screens
             .get("JournalScreen")
             .map(crate::logic::interface::Screen::origin)
@@ -454,7 +455,7 @@ impl GameScene {
         widget: &str,
         sheet: Option<&str>,
     ) -> Vec<String> {
-        let context = match journal_active_sheet(self.screen_page) {
+        let context = match journal_active_sheet(self.ui.screen_page) {
             Some("NewsSheet") => "news",
             Some("DatabaseSheet") => "database",
             Some("JournalSheet") => "journal",
@@ -501,21 +502,21 @@ impl GameScene {
     pub(in crate::level::scene) fn sync_hot_line(&mut self) {
         self.ensure_hot_line();
         let mut text = String::new();
-        if self.screens.current_name() == Some("JournalScreen")
+        if self.ui.screens.current_name() == Some("JournalScreen")
             && self.navigation.flag_desc.is_none()
             && self.journal.question.is_none()
         {
             if let Some((x, y)) = self.input.cursor_screen {
                 let (x, y) = (x as i32, y as i32);
-                if let Some(journal) = self.in_game_screens.get("JournalScreen") {
+                if let Some(journal) = self.ui.in_game_screens.get("JournalScreen") {
                     let frame_hit = journal.hit_test(x, y).map(|widget| widget.name.clone());
                     // Виджет окна журнала — контекст активного листа + имя (`sub_471D80`). Мимо виджетов окна — активный лист со сдвигом окна, как в [`Self::screen_click`].
                     let (widget, sheet) = if let Some(name) = frame_hit {
                         (Some(name), None)
                     } else {
                         let (journal_x, journal_y) = journal.origin();
-                        let sheet = journal_active_sheet(self.screen_page)
-                            .and_then(|sheet| self.in_game_screens.get(sheet));
+                        let sheet = journal_active_sheet(self.ui.screen_page)
+                            .and_then(|sheet| self.ui.in_game_screens.get(sheet));
                         match sheet {
                             Some(sheet) => (
                                 sheet
@@ -535,7 +536,7 @@ impl GameScene {
         }
         if self.database.hot_line_key != text {
             self.database.hot_line_key = text.clone();
-            if let Some(screen) = self.in_game_screens.get_mut("JournalScreen") {
+            if let Some(screen) = self.ui.in_game_screens.get_mut("JournalScreen") {
                 set_widget_text(screen, "hot_line", text);
             }
         }

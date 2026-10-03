@@ -185,7 +185,7 @@ impl GameScene {
         seen_sorted.sort_unstable();
         if seen_sorted != self.sighting.squad_hostiles {
             self.sighting.squad_hostiles = seen_sorted;
-            self.music.notice_danger_change();
+            self.audio.music.notice_danger_change();
         }
         self.sighting.seen_danger.live = seen_now
             .iter()
@@ -200,7 +200,7 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn fog_hidden_characters(&self) -> Vec<usize> {
         // В первой катсцене новой игры штурмовики и техника ИСЧЕЗАЛИ (речь идёт, камера наводится) — гейт гасил «невиданных» и под занавесом. У оригинала катсцена показывает всех: пока скрипт ведёт игру, туман не действует; кинокамера к тому же помечает цель увиденной ([`Self::advance_camera_take`]).
-        if self.scene_mode.is_active() {
+        if self.ui.scene_mode.is_active() {
             return Vec::new();
         }
         self.bodies()
@@ -214,7 +214,7 @@ impl GameScene {
     /// Тот же вопрос по индексу РАЗМЕЩЕНИЯ (не рисуемого) — для пика и подписей, ходящих номерами сущностей; двойной перевод ([`Self::drawn_body`]) не нужен: тезка без рисуемого тела в кадр не попадёт.
     #[must_use]
     pub(in crate::level::scene) fn fog_hides_body(&self, index: usize) -> bool {
-        if self.scene_mode.is_active() {
+        if self.ui.scene_mode.is_active() {
             return false;
         }
         self.is_hostile_to_player(index) && !self.sighting.ever_seen.contains(&index)

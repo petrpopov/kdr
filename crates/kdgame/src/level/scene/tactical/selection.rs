@@ -170,7 +170,8 @@ impl GameScene {
             .try_body(ring_owner)
             .map_or(1.0, |placement| (2 * placement.footprint_rings + 1) as f32);
         let ring_radius = (0.4 * extent).max(0.5);
-        self.effect_table
+        self.audio
+            .effect_table
             .effects(effects::SMALL_SELECTION)
             .iter()
             .filter_map(|def| {

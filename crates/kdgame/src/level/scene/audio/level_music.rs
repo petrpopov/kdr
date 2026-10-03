@@ -6,13 +6,13 @@ impl GameScene {
     /// ≙ `sub_420A50` (`0x420A50`), `PoLGameLevel` слот 4 — активация уровня в части звука: зацикленные источники карты заводятся и начинают звучать, случайным разбрасываются сроки первого проигрывания. Часы те же, что у оригинала: `[ДИЗ 0x420C74]` `movss xmm0, [0x70d960]` — это [`Self::clock_seconds`], на входе в уровень ещё нулевые.
     /// ⛔ Стоит в самом конце загрузки не для красоты: и выбор имени зацикленному (`sub_438560`), и разброс старта (`sub_4FAB30`) тратят общий `rand()` ([`crate::logic::rng`]), из которого до этого черпала расстановка. У оригинала порядок тот же: активация — шаг 4 `sub_402990`, загрузка целиком — шаг 1.
     pub(in crate::level::scene) fn activate_level_sounds(&mut self) {
-        let placements = std::mem::take(&mut self.sound_placements);
-        self.sounds = LevelSounds::activate(&placements, self.clock_seconds);
-        self.sound_placements = placements;
+        let placements = std::mem::take(&mut self.audio.sound_placements);
+        self.audio.sounds = LevelSounds::activate(&placements, self.clock_seconds);
+        self.audio.sound_placements = placements;
     }
 
     /// ≙ `sub_50E4C0` (инициализация логики читает `Themes.txt` и `system.sound.themes`) + `sub_50E370` (событие 1 входа подписывает `EnemyMusicChanger` и НЕМЕДЛЕННО стартует тему, `sub_558AE0` → `sub_558C60`). Зовётся из [`Self::load`] рядом с [`Self::activate_level_sounds`], после расстановки и пересчёта боевого режима.
-    /// Ключ таблицы — имя карты, при промахе номер эпизода (`sub_558B90`). Заодно `game.sound.musicvol` доезжает до группы 1 muffle — слот +40 с `vol*0.01` (`[ДИЗ 0x480C74]`); оригинал подаёт то же значение на старте (`sub_402650`) и из меню.
+    /// Ключ таблицы — имя карты, при промахе номер эпизода (`sub_558B90`). Заодно `game.audio.sound.musicvol` доезжает до группы 1 muffle — слот +40 с `vol*0.01` (`[ДИЗ 0x480C74]`); оригинал подаёт то же значение на старте (`sub_402650`) и из меню.
     pub(in crate::level::scene) fn start_level_music(&mut self) {
         // Слот 7 таблицы `off_7035F8` = `system.sound.themes` (`[ДАН]` дамп таблицы); 0 гасит музыку целиком (байт `ThemesManager+8`).
         let disabled = self.system_config.get_int("system.sound.themes") == Some(0);
@@ -29,6 +29,7 @@ impl GameScene {
         let episode =
             crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0);
         if let Some(cue) = self
+            .audio
             .music
             .enter_level(table, &self.level_name, episode, disabled)
         {
@@ -55,7 +56,7 @@ impl GameScene {
 
     /// Плёнка сюжетного ролика доиграла (или пропущена) — вернуть тему уровня. Пара к [`MusicDirector::film_cut_theme`] из [`Self::play_movie`]; нет уровня/themes — темы и не было, `None`, тихий пропуск.
     pub(in crate::level::scene) fn resume_level_theme(&mut self) {
-        if let Some(cue) = self.music.resume_after_film() {
+        if let Some(cue) = self.audio.music.resume_after_film() {
             self.play_theme_cue(&cue);
         }
     }
@@ -63,12 +64,12 @@ impl GameScene {
     /// Источники звука карты в работе — диагностический и тестовый шов.
     #[must_use]
     pub fn level_sounds(&self) -> &LevelSounds {
-        &self.sounds
+        &self.audio.sounds
     }
 
     /// Разобранные записи источников звука карты, в порядке архива.
     #[must_use]
     pub fn sound_placements(&self) -> &[crate::level::document::SoundPlacement] {
-        &self.sound_placements
+        &self.audio.sound_placements
     }
 }

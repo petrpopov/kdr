@@ -252,7 +252,8 @@ impl GameScene {
             return;
         };
         let priority = self.voices.schemes.priority(line.row);
-        self.sound
+        self.audio
+            .sound
             .play_body_cue(&scheme, &cue, priority, position, line.flat, false);
     }
 

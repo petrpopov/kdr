@@ -24,7 +24,7 @@ impl GameScene {
         height: i32,
     ) -> crate::level::enemy_icons::IconFrame {
         use crate::level::enemy_icons as icons;
-        let Some(hud) = self.hud.as_ref() else {
+        let Some(hud) = self.ui.hud.as_ref() else {
             return icons::IconFrame::default();
         };
         let size = icons::ICON_SIZE;
@@ -185,27 +185,27 @@ impl GameScene {
         self.center_camera_on_body_over(position, CAMERA_SECONDS);
     }
 
-    /// Догрузить одну картинку в [`Self::ui_resources`], если её там ещё нет. Нужна всему, что рисуется НЕ по виджету: предзагрузка ходит по `ui::screen_assets` и видит только пути, названные в `Scripts/interface/*.txt`; иконки предметов и подсветки слотов названы в `InventorySlots.txt`, которого она не касается.
+    /// Догрузить одну картинку в [`UiRoot::resources`], если её там ещё нет. Нужна всему, что рисуется НЕ по виджету: предзагрузка ходит по `ui::screen_assets` и видит только пути, названные в `Scripts/interface/*.txt`; иконки предметов и подсветки слотов названы в `InventorySlots.txt`, которого она не касается.
     pub(in crate::level::scene) fn ensure_picture(&mut self, logical: &str) {
-        if logical.is_empty() || self.ui_resources.picture(logical).is_some() {
+        if logical.is_empty() || self.ui.resources.picture(logical).is_some() {
             return;
         }
         match self.assets.texture_rgba(logical) {
-            Ok(image) => self.ui_resources.insert_picture(logical, image),
+            Ok(image) => self.ui.resources.insert_picture(logical, image),
             Err(error) => {
                 // Ничего не вставляем и говорим об этом один раз: виджет тогда не рисует ничего — как незагруженный `WidgetImage` оригинала (`sub_460320` отвечает 0).
                 eprintln!("kdr interface: no picture {logical}: {error}");
                 // Прозрачная заглушка 1×1 не даёт промаху повторяться каждый кадр.
                 if let Ok(blank) = crate::level::assets::DecodedTexture::new(1, 1, vec![0; 4]) {
-                    self.ui_resources.insert_picture(logical, blank);
+                    self.ui.resources.insert_picture(logical, blank);
                 }
             }
         }
     }
 
-    /// Догрузить одну ГАРНИТУРУ в [`Self::ui_resources`], если её там ещё нет. Брат [`Self::ensure_picture`], по той же причине: загрузочная перепись (`ui::screen_assets`) ходит только по листам, которые знает `load_interface`, а листы внутриигрового меню (`OptionsScreen`, четыре страницы, `TipOfTheDay`, `QuestionBox`) строятся по требованию. Заполняются оба кэша, как у `load_face` самого `load_interface`: [`Self::fonts`] — `FontMgr` (мемо `sub_4B9130` оригинала, включая ОТРИЦАТЕЛЬНЫЕ записи) и [`Self::ui_resources`] — атлас, из которого сэмплирует построитель квадов.
+    /// Догрузить одну ГАРНИТУРУ в [`UiRoot::resources`], если её там ещё нет. Брат [`Self::ensure_picture`], по той же причине: загрузочная перепись (`ui::screen_assets`) ходит только по листам, которые знает `load_interface`, а листы внутриигрового меню (`OptionsScreen`, четыре страницы, `TipOfTheDay`, `QuestionBox`) строятся по требованию. Заполняются оба кэша, как у `load_face` самого `load_interface`: [`UiRoot::fonts`] — `FontMgr` (мемо `sub_4B9130` оригинала, включая ОТРИЦАТЕЛЬНЫЕ записи) и [`UiRoot::resources`] — атлас, из которого сэмплирует построитель квадов.
     pub(in crate::level::scene) fn ensure_font(&mut self, name: &str) {
-        if name.is_empty() || self.fonts.is_resolved(name) {
+        if name.is_empty() || self.ui.fonts.is_resolved(name) {
             return;
         }
         let path = self
@@ -225,9 +225,9 @@ impl GameScene {
             }
         };
         if let Some(font) = font.clone() {
-            self.ui_resources.insert_font(name, font);
+            self.ui.resources.insert_font(name, font);
         }
-        self.fonts.insert(name, font);
+        self.ui.fonts.insert(name, font);
     }
 
     /// Перецентрировать оба диалога оверлея на ТЕКУЩИЙ размер кадра. Парна `Hud::layout` и [`crate::logic::screens::apply_anchors`]: порт раскладывает каждый внутриигровой лист по живому размеру окна и хит-тестит в пикселях окна, поэтому центрированный диалог перецентрируется при каждой смене размера — и до любого хит-теста, потому что событие может прийти раньше первого `render` нового размера.
@@ -266,18 +266,18 @@ impl GameScene {
             return;
         };
         let logical = variant_path(base, variant);
-        if self.ui_resources.picture(&logical).is_some() {
+        if self.ui.resources.picture(&logical).is_some() {
             return;
         }
         if let Ok(image) = self.assets.texture_rgba(&logical) {
-            self.ui_resources.insert_picture(&logical, image);
+            self.ui.resources.insert_picture(&logical, image);
             return;
         }
-        let Some(source) = self.ui_resources.picture(base) else {
+        let Some(source) = self.ui.resources.picture(base) else {
             return;
         };
         let tinted = crate::level::ui::tint_icon_variant(source, fill);
-        self.ui_resources.insert_picture(&logical, tinted);
+        self.ui.resources.insert_picture(&logical, tinted);
     }
 
     /// ≙ `sub_486360` (`0x486360`) по всей раскладке: какой из четырёх растров показать у каждого предмета, и догрузка нужных. Возвращает вариант на каждый [`crate::logic::slot_view::SlotItem`] в нумерации `[группа][предмет]`, как их держит раскладка. Предмет-«интерес», с которым сравниваются остальные, берётся в порядке оригинала: сначала предмет НА КУРСОРЕ (подъём зажигает подсветку на всё время перетаскивания, таймера в ветке нет), иначе тот, над которым курсор провисел дольше [`crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS`].

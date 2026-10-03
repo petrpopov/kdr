@@ -49,7 +49,7 @@ impl GameScene {
     /// Шов: какой образец озвучки реплики УДЕРЖИВАЕТ окно — поле `DialogScreen+0x64` оригинала ([`crate::logic::sound::SoundBridge::speech_held`]); `None` — голос оборван и освобождён.
     #[must_use]
     pub fn debug_speech_held(&self) -> Option<&str> {
-        self.sound.speech_held()
+        self.audio.sound.speech_held()
     }
 
     /// Шов: заставить следующий кадр СОБРАТЬ УРОВЕНЬ ЗАНОВО — то же, что делают два настоящих писателя `Self::gpu = None`: скриптовый спавн ([`Self::spawn_by_sys_id`]) и снятие тела ([`Self::undraw_bodies`]). Пересборка — единственный момент, когда инстансы рендера строятся из слепка загрузки, там и расходились фигура и кольцо; целый скрипт со спавном ради одного присваивания дороже, а путь после строки настоящий.
@@ -135,6 +135,7 @@ impl GameScene {
         widget: &str,
     ) -> Option<crate::logic::interface::ButtonState> {
         match self
+            .ui
             .in_game_screens
             .get(screen)?
             .widget(widget)
@@ -149,6 +150,7 @@ impl GameScene {
     #[must_use]
     pub fn debug_screen_static_state(&self, screen: &str, widget: &str) -> Option<usize> {
         match self
+            .ui
             .in_game_screens
             .get(screen)?
             .widget(widget)
@@ -162,9 +164,9 @@ impl GameScene {
     /// Шов: устройство-точка центра маркера флага `index` — тот же пересчёт, что в [`Self::navigation_flag_under`] (картинка карты центрирована в `level_map`): тест кликает по НАРИСОВАННОМУ маркеру.
     #[must_use]
     pub fn debug_navigation_flag_point(&self, index: usize) -> Option<(i32, i32)> {
-        let sheet = self.in_game_screens.get("NavigationSheet")?;
+        let sheet = self.ui.in_game_screens.get("NavigationSheet")?;
         let (sheet_x, sheet_y) = sheet.origin();
-        let (journal_x, journal_y) = self.in_game_screens.get("JournalScreen")?.origin();
+        let (journal_x, journal_y) = self.ui.in_game_screens.get("JournalScreen")?.origin();
         let widget = sheet.widget("level_map")?;
         let (left, top, right, bottom) = widget.region.bounds();
         let rect = [
@@ -178,7 +180,7 @@ impl GameScene {
             .navigation
             .map
             .as_ref()
-            .and_then(|map| self.ui_resources.picture(map))
+            .and_then(|map| self.ui.resources.picture(map))
         {
             map_left += (rect[2] - rect[0] - map.width as i32) / 2;
             map_top += (rect[3] - rect[1] - map.height as i32) / 2;
@@ -216,6 +218,7 @@ impl GameScene {
     #[must_use]
     pub fn debug_screen_widget_text(&self, screen: &str, widget: &str) -> Option<String> {
         match self
+            .ui
             .in_game_screens
             .get(screen)?
             .widget(widget)
@@ -239,7 +242,7 @@ impl GameScene {
         height: i32,
     ) -> Option<[i32; 4]> {
         self.layout_in_game_screens(width, height);
-        let sheet = self.in_game_screens.get(screen)?;
+        let sheet = self.ui.in_game_screens.get(screen)?;
         let (origin_x, origin_y) = sheet.origin();
         let (left, top, right, bottom) = sheet.widget(widget)?.region.bounds();
         Some([
@@ -263,7 +266,7 @@ impl GameScene {
                 return Some(rect);
             }
         }
-        if let Some(hud) = self.hud.as_mut() {
+        if let Some(hud) = self.ui.hud.as_mut() {
             hud.layout(width, height);
             let (origin_x, origin_y) = hud.screen.origin();
             if let Some((left, top, right, bottom)) =
@@ -277,7 +280,7 @@ impl GameScene {
                 ]);
             }
         }
-        let current = self.screens.current_name()?;
+        let current = self.ui.screens.current_name()?;
         self.debug_screen_widget_rect(current, widget, width, height)
     }
 

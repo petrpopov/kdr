@@ -139,7 +139,7 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
     assert_eq!(scene.selected(), None, "Esc clears the selection");
 
     lay_out_hud_for_clicks(&mut scene);
-    let (x, y) = find_monitor_point(scene.hud.as_ref().expect("h_house builds a HUD"), 0)
+    let (x, y) = find_monitor_point(scene.ui.hud.as_ref().expect("h_house builds a HUD"), 0)
         .expect("panel 0 must be hit-testable at 800x600");
     scene.input.frame_size = (800, 600);
     scene.input.cursor_screen = Some((x as f32, y as f32));
@@ -152,7 +152,7 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
         "ПКМ по панели выделяет бойца этой панели"
     );
     assert_eq!(
-        scene.screens.current(),
+        scene.ui.screens.current(),
         crate::logic::screens::GameScreenState::Inventory,
         "и открывает его инвентарь (sub_56E0A0 case 2 -> sub_550850)"
     );
@@ -575,6 +575,7 @@ fn the_huds_menu_button_lights_while_the_menu_is_open() {
     );
     let lit = |scene: &GameScene| {
         scene
+            .ui
             .hud
             .as_ref()
             .expect("h_house loads a HUD")
@@ -678,6 +679,7 @@ fn a_shift_release_under_the_ingame_menu_does_not_stick() {
 fn screen_text(scene: &GameScene, screen: &str, widget: &str) -> String {
     use crate::logic::interface::Body;
     let body = &scene
+        .ui
         .in_game_screens
         .get(screen)
         .unwrap_or_else(|| panic!("экран {screen} не загружен"))
@@ -716,7 +718,7 @@ fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
     use crate::logic::screens::GameScreenState;
     let mut scene = real_h_house();
     assert!(
-        scene.in_game_screens.contains_key("JournalScreen"),
+        scene.ui.in_game_screens.contains_key("JournalScreen"),
         "JournalScreen.txt must load, or `open_screen` refuses and this measures nothing"
     );
     let sound = SilentPlayer;
@@ -724,17 +726,17 @@ fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
     let mut ctx = silent_ctx(&sound, &text);
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
-    assert_eq!(scene.screens.current(), GameScreenState::Journal);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
 
     // Закрытие кнопкой `power` — тот же `open_screen(None)` ([`Self::handle_screen_widget`]): `power` — «выход из журнала» у оригинала, общий список кнопок закрытия экранов.
     scene.handle_screen_widget("JournalScreen", "power");
-    assert_eq!(scene.screens.current(), GameScreenState::None);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::None);
 
     // Esc — первый шаг каскада отмен, закрытие открытого экрана.
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
-    assert_eq!(scene.screens.current(), GameScreenState::Journal);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert_eq!(scene.screens.current(), GameScreenState::None);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::None);
 }
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -757,7 +759,7 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     );
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
-    assert_eq!(scene.screens.current(), GameScreenState::Journal);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
     // Вкладка `journal`: клик по кнопке-вкладке, как у игрока (J сам открывает новости, `591A70`, поэтому вкладку выбирает клик).
     scene.handle_screen_widget("JournalScreen", "journal");
     scene.input.frame_size = (800, 600);
@@ -819,7 +821,7 @@ fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     // Выбор переживает закрытие и повторное открытие: поля сериализуются с листом у оригинала (`sub_58E3C0`), сброс `open_screen` их не трогает; J открывает ЛИСТ НОВОСТЕЙ (`591A70` код 4 безусловно), поэтому вкладку journal выбираем кликом снова.
     scene.handle_screen_widget("JournalScreen", "down");
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert_eq!(scene.screens.current(), GameScreenState::None);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::None);
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
     scene.handle_screen_widget("JournalScreen", "journal");
     let _frame = scene.interface_overlay(800, 600);
@@ -863,6 +865,7 @@ fn an_empty_journal_shows_the_originals_blank_placeholders() {
 fn the_editor_widgets_are_hidden_and_do_not_steal_clicks() {
     let scene = real_h_house();
     let sheet = scene
+        .ui
         .in_game_screens
         .get("JournalSheet")
         .expect("JournalSheet загружен");
@@ -890,6 +893,7 @@ fn the_editor_widgets_are_hidden_and_do_not_steal_clicks() {
 fn screen_static_state(scene: &GameScene, screen: &str, widget: &str) -> usize {
     use crate::logic::interface::Body;
     let body = &scene
+        .ui
         .in_game_screens
         .get(screen)
         .unwrap_or_else(|| panic!("экран {screen} не загружен"))
@@ -975,7 +979,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     let mut ctx = silent_ctx(&sound, &text);
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
-    assert_eq!(scene.screens.current(), GameScreenState::Journal);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
     // J открывает лист НОВОСТЕЙ (`591A70` код 4 безусловно); database — кликом вкладки, как у игрока.
     scene.handle_screen_widget("JournalScreen", "database");
     scene.input.frame_size = (800, 600);
@@ -993,6 +997,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     );
     assert!(
         !scene
+            .ui
             .in_game_screens
             .get("DatabaseSheet")
             .and_then(|sheet| sheet.widget("outfit"))
@@ -1002,6 +1007,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     );
     assert!(
         scene
+            .ui
             .in_game_screens
             .get("DatabaseSheet")
             .and_then(|sheet| sheet.widget("forces"))
@@ -1028,7 +1034,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     assert_eq!(screen_text(&scene, "DatabaseSheet", "section"), "");
     let banner = "pictures/interface/Banners/Forces/red_eye.tga";
     assert!(
-        scene.ui_resources.picture(banner).is_some(),
+        scene.ui.resources.picture(banner).is_some(),
         "баннер карточки подгружен: {banner}"
     );
     let forces = crate::logic::handbook::Side::Forces;
@@ -1108,7 +1114,7 @@ fn the_arrows_navigate_the_active_tab_only() {
     scene.give("database_organization", None);
 
     scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
-    assert_eq!(scene.screens.current(), GameScreenState::Journal);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
     scene.input.frame_size = (800, 600);
     // J открывает НОВОСТИ, поэтому right/right уходят в news_navigate; вкладка database не выбрана — ни одна стрелка квестовый лог не двигала.
     scene.handle_screen_widget("JournalScreen", "right");

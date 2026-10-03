@@ -853,7 +853,8 @@ impl GameScene {
         // Звук выстрела ствола — В ТОЧКЕ дула, в 3-D группе одноразовых: `sub_5BA440`, вызов слота 2 `EffectPlayer`, который `sub_5BA230` делает на ПЕРВОМ проходе. Один на пулю, как у оригинала.
         if !shot.shot_sound.is_empty() {
             let variant = sound::variant_path(&shot.shot_sound);
-            self.sound
+            self.audio
+                .sound
                 .emit_at(sound::GROUP_ONETIME, &variant, muzzle.into());
         }
         // `ShootManagerDetails::AmmoDec`, раз на `sub_5BA800`: очередь списывает ровно столько патронов, сколько разрешает пуль — по построению, а не потому что два числа сошлись.
@@ -1055,7 +1056,9 @@ impl GameScene {
         // `sub_5BA440` — вызов слота 2 `EffectPlayer`, который `sub_5BA230` делает на первом проходе. Он выше исхода и играет для точечного выстрела как для любого — это делает робота-ремонтника СЛЫШИМЫМ.
         if !shot.shot_sound.is_empty() {
             let variant = sound::variant_path(&shot.shot_sound);
-            self.sound.emit_at(sound::GROUP_ONETIME, &variant, muzzle);
+            self.audio
+                .sound
+                .emit_at(sound::GROUP_ONETIME, &variant, muzzle);
         }
         if let Some(slot) = shot.weapon_slot {
             if let Some(body) = self.try_body_mut(shooter_index) {

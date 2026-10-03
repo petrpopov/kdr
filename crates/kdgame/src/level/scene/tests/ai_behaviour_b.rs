@@ -460,7 +460,7 @@ fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
         scene.messages.lines
     );
     assert_eq!(
-        scene.screens.current(),
+        scene.ui.screens.current(),
         crate::logic::screens::GameScreenState::None,
         "экрана паники не существует — путь пишет только строку"
     );
@@ -479,7 +479,7 @@ fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
         "`normal` не пишет строк в лог"
     );
     assert_eq!(
-        scene.screens.current(),
+        scene.ui.screens.current(),
         crate::logic::screens::GameScreenState::None
     );
 }
@@ -508,7 +508,7 @@ fn a_panicking_enemy_writes_the_log_line_too() {
             .iter()
             .any(|line| line.contains(&name) && line.as_str() != name);
         assert_eq!(
-            scene.screens.current(),
+            scene.ui.screens.current(),
             crate::logic::screens::GameScreenState::None
         );
     }

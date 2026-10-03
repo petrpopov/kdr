@@ -168,7 +168,7 @@ impl GameScene {
         // Иконка НАСТОЯЩЕГО экземпляра полки, а не пересобранного из имени завода предмета.
         let item = self.trade_selected_item()?;
         let icon = crate::logic::slot_view::icon_path(item, &self.item_tables)?;
-        let screen = self.in_game_screens.get("TradeScreen")?;
+        let screen = self.ui.in_game_screens.get("TradeScreen")?;
         let widget = screen.widget("commodity")?;
         let (left, top, right, bottom) = widget.region.bounds();
         // Регион виджета хранится ОТНОСИТЕЛЬНО начала листа, а лист стоит по центру устройства ([`crate::logic::screens::center_child_screen`]): прибавляем его угол, как `Widget::RecalcAbsolute` (слот 38) оригинала.
@@ -228,7 +228,7 @@ impl GameScene {
         Some(crate::logic::slot_view::SlotLayout { groups })
     }
 
-    /// Список товаров ТЕКУЩЕЙ вкладки — набор категорий [`TRADE_TABS`]`[`[`Self::screen_page`]`]`, отфильтрованный по [`Body::stock`] партнёра [`Self::trade_partner`]. Пусто (не фолбэк-список) без торговца, без товара или при `screen_page`, которого `TradeScreen` сам не рождает (`>= 5`; достижимо лишь индексом страницы другого экрана, переживающим переключение, чему мешает сброс в [`Self::open_screen`]).
+    /// Список товаров ТЕКУЩЕЙ вкладки — набор категорий [`TRADE_TABS`]`[`[`UiRoot::screen_page`]`]`, отфильтрованный по [`Body::stock`] партнёра [`Self::trade_partner`]. Пусто (не фолбэк-список) без торговца, без товара или при `screen_page`, которого `TradeScreen` сам не рождает (`>= 5`; достижимо лишь индексом страницы другого экрана, переживающим переключение, чему мешает сброс в [`Self::open_screen`]).
     /// Это список РАЗЛИЧНЫХ товаров вкладки. Полка держит ЭКЗЕМПЛЯРЫ ([`Body::stock`]), но строка списка покупки — ТОВАР, не экземпляр: список схлопывается по `sys_name` в порядке первого вхождения — один индекс (первый экземпляр) на различный товар. Сверка с оригиналом (кэш `~/.cache/kdr-recon/kdgame`): список покупки — `std::map` с компаратором `sub_513BF0` → `sub_536350` (тип, `sys_name`, дискриминатор), листание слотов 1/3/4 (`sub_588200`/`5883C0`/`5886C0`) ходит `lower_bound`/`upper_bound` по нему — то есть по РАЗЛИЧНЫМ записям, а `quantity` — счётчик экземпляров, не строк (виджет и не прыгает при покупке). Категория экземпляра выводится [`crate::logic::trade::TradeCategory::of_carried`]. Товары без имени (`Carried::Money`, на полке не бывают) не схлопываются — у каждого свой индекс.
     #[must_use]
     pub(in crate::level::scene) fn trade_tab_stock(&self) -> Vec<usize> {
@@ -239,7 +239,7 @@ impl GameScene {
             return Vec::new();
         };
         let categories = TRADE_TABS
-            .get(self.screen_page)
+            .get(self.ui.screen_page)
             .map_or(&[][..], |(_, categories)| *categories);
         let mut seen: Vec<&str> = Vec::new();
         let mut rows: Vec<usize> = Vec::new();
@@ -284,7 +284,7 @@ impl GameScene {
     /// Четыре листа `JournalScreen` (`JournalSheet`/`DatabaseSheet`/`NavigationSheet`/`NewsSheet`) пропускаются: у оригинала они дети ЖУРНАЛА, а не `GameScreen` (`sub_46ECB0` кладёт все четыре через `sub_45CDC0`) и едут вместе с ним — их рисует [`Self::interface_overlay`] со смещением журнала. Раньше пропускались только три вкладки ([`JOURNAL_TABS`]), `NewsSheet` центрировался в устройстве и уезжал с авторского места — «текст новости справа-внизу поверх игры».
     /// Отдельный метод, а не строки внутри отрисовки: раскладка и клик обязаны договориться ([`Self::debug_screen_click`] зовёт ровно это).
     pub(in crate::level::scene) fn layout_in_game_screens(&mut self, width: i32, height: i32) {
-        for (name, screen) in &mut self.in_game_screens {
+        for (name, screen) in &mut self.ui.in_game_screens {
             if JOURNAL_SHEETS.contains(&name.as_str()) {
                 continue;
             }

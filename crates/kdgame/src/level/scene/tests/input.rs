@@ -567,7 +567,7 @@ fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
     );
 }
 
-/// Курсор над ЗНАЧКОМ — курсор над интерфейсом, а не картой. [`GameScene::cursor_over_ui`] спрашивала только [`GameScene::hud`], а раскладку значков знает [`GameScene::icon_frame`]: менеджер выбирался ходовой и клик уходил приказом идти в гекс «под цифрой». У оригинала раскола нет: значки — дети `GameScreen`, `Widget::HitTest` (слот 8) находит их наравне с кнопками. Мутация: убрать из `cursor_over_ui` опрос значков — краснеет.
+/// Курсор над ЗНАЧКОМ — курсор над интерфейсом, а не картой. [`GameScene::cursor_over_ui`] спрашивала только [`UiRoot::hud`], а раскладку значков знает [`GameScene::icon_frame`]: менеджер выбирался ходовой и клик уходил приказом идти в гекс «под цифрой». У оригинала раскола нет: значки — дети `GameScreen`, `Widget::HitTest` (слот 8) находит их наравне с кнопками. Мутация: убрать из `cursor_over_ui` опрос значков — краснеет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_on_an_icon_is_a_click_on_the_interface_not_on_the_map() {

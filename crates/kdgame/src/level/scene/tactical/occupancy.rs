@@ -233,7 +233,7 @@ impl GameScene {
         if !zone_damage {
             return;
         }
-        let Some(amount) = self.effects.fire_amount_at(hex) else {
+        let Some(amount) = self.audio.effects.fire_amount_at(hex) else {
             return;
         };
         let Some(placement) = self.try_body_mut(walker) else {

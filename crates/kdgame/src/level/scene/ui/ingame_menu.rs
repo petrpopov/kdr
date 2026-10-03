@@ -14,7 +14,7 @@ impl GameScene {
             return;
         }
         // Не над занавесом скрытого движения: там текущая форма `HMForm`, менеджер ввода игровой формы не работает и `sub_56B350` недостижим, а `interface_overlay` отдаёт занавесу весь кадр — открытое здесь меню было бы невидимой модалкой.
-        if self.forms.curtain_up(self.screens) {
+        if self.ui.forms.curtain_up(self.ui.screens) {
             return;
         }
         // Диалог СТРОИТСЯ ОДИН РАЗ и паркуется при закрытии: `sub_465160` создаёт дочерний `OptionsScreen` лениво («создать, если нужно»), а `back` — `controller->slot1()`, ставящий `active := false` и ничего больше (ни `Apply`, ни `Revert`, `dirtyNew` остаётся). Поэтому у оригинала «подвигал гамму → back → снова `M`» показывает ползунок ТАМ, ГДЕ ЕГО ПОТЯНУЛИ, и следующий `ok` применит те правки. Пересборка выбрасывала всё это вместе с выбранным советом дня и открытой вкладкой.
@@ -44,7 +44,7 @@ impl GameScene {
         // Сбросить каждую клавишу, которую сцена считает ЗАЖАТОЙ — как это уже делает каскад `Esc` ступенью раньше. У оригинала такой строки нет и не нужно: `byte_70DC88[DIK]` — массив, который DirectInput держит актуальным, читает его кто-то или нет, и к закрытию меню он уже говорит то, что говорят пальцы игрока. Порт строит этот массив из СОБЫТИЙ (`PressedKeys::set`), а `Self::pump_ingame_menu` глотает события, включая ребро `Released` клавиши, зажатой к открытию меню. Без строки зажатая стрелка + `M` + отпускание стрелки оставляли `pressed` залипшим: `drive_camera_input` идёт ВЫШЕ паузы в `Self::tick`, камера ехала всё время, пока меню открыто, и после закрытия — до повторного нажатия и отпускания клавиши. Мышь ошибке не подвержена: `Self::on_event` защёлкивает `held_mouse_buttons` ДО гейта оверлея; это клавиатурная половина той же защёлки.
         self.input.pressed.clear();
         // ≙ `sub_466610(gameScreen, 8, 1)`: пара `menu` HUD горит, пока меню поднято.
-        if let Some(hud) = self.hud.as_mut() {
+        if let Some(hud) = self.ui.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, true);
         }
         eprintln!("kdr level {}: in-game menu opened", self.level_name);
@@ -56,7 +56,7 @@ impl GameScene {
         self.shell.parked_options = self.shell.options.take();
         // Вопрос ушёл вместе с меню — «чей это был вопрос» (`resave`) тоже.
         self.questions.menu = None;
-        if let Some(hud) = self.hud.as_mut() {
+        if let Some(hud) = self.ui.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, false);
         }
     }

@@ -580,7 +580,7 @@ impl GameScene {
     /// * `file`/`index` — путь и ступень (1..3) текущей темы (≙ `ThemesManager+12/+24`); * `combat_mode` — боевой режим (`sub_5C3800`/`sub_5C38F0`); * `danger_sum` — суммарная опасность видимых отряду врагов (вход `sub_50E110`) с учётом пина `-seedanger N` ([`Self::pin_seen_danger`]).
     #[must_use]
     pub fn debug_theme(&self) -> Option<DebugTheme> {
-        let (index, file) = self.music.debug_theme()?;
+        let (index, file) = self.audio.music.debug_theme()?;
         Some(DebugTheme {
             index,
             file: file.to_owned(),
@@ -631,17 +631,17 @@ impl GameScene {
 
     /// Шов: поднять занавес для `side` через НАСТОЯЩИЙ `FormMgr::enter_hm` (`sub_550550`) — тот же вызов, что [`Self::pump_turn_ring`] делает при начале хода компьютера. `2` — враг, `8` — гражданские.
     pub fn debug_enter_hidden_movement(&mut self, side: i32) {
-        self.forms.enter_hm(side, &mut self.screens);
+        self.ui.forms.enter_hm(side, &mut self.ui.screens);
     }
 
     /// Шов: `FormMgr::set_progress` (`sub_5511D0`) с долей по выбору вызывающего, а не той, на которой стоит дерево поведения.
     pub fn debug_set_hidden_movement_progress(&mut self, fraction: f32) {
-        self.forms.set_progress(fraction);
+        self.ui.forms.set_progress(fraction);
     }
 
     /// Шов ≙ консольная команда `hm 0` (`sub_46A8C0`, `byte_70D3CA`): оставить мир видимым под полосой. Консоли для собственного вызывающего оригинала у порта нет.
     pub fn debug_set_hidden_movement_bar_only(&mut self, bar_only: bool) {
-        self.forms.set_bar_only(bar_only);
+        self.ui.forms.set_bar_only(bar_only);
     }
 
     /// Шов: ЛКМ в абсолютной точке устройства, предложенный интерфейсу как [`GpuScene::on_event`]. Возвращает, поглощён ли — сам ответ `over_ui`.

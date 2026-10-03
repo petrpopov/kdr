@@ -50,3 +50,7 @@ mod world_objects;
 pub(in crate::level::scene) use self::world_objects::WorldObjects;
 mod debug_flags;
 pub(in crate::level::scene) use self::debug_flags::DebugFlags;
+mod audio_out;
+pub(in crate::level::scene) use self::audio_out::AudioOut;
+mod ui_root;
+pub(in crate::level::scene) use self::ui_root::UiRoot;

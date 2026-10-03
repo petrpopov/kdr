@@ -108,7 +108,7 @@ impl GameScene {
         load_portraits(
             &self.assets,
             placements.iter().flatten(),
-            &mut self.ui_resources,
+            &mut self.ui.resources,
         );
         // Скриптовая расстановка кладёт тела в ТОТ ЖЕ общий список, что загрузка карты: у оригинала обе идут через фабрики `EntityBuilder`, кончающиеся регистрацией (`sub_516E90`).
         // Номера выдаёт тот же реестр, ПЕРВЫЕ СВОБОДНЫЕ (`[ДИЗ 0x516EB7..0x516ECC]`): `disappear` этой же сцены освобождает номера, они переиспользуются (меряет `logic_registry_wiring` на вступительной сцене `h_house`).
@@ -1111,7 +1111,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         };
         // Тема уровня глохнет на время плёнки (`stop_theme`) + знание плеера о перерыве, чтобы после фильма она вернулась.
         muffle::Sound::with(|sound| sound.stop_theme());
-        self.music.film_cut_theme();
+        self.audio.music.film_cut_theme();
         let audio = self.assets.film_audio(name);
         self.shell.movie = Some(FilmScene::overlay(vec![FilmClip::playing(
             Box::new(source),
@@ -1356,20 +1356,20 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// ≙ `sub_6341B0` (`0x6341B0`): сцена ждёт ухода виджета `"LoadingScreen"`. Чтение функции целиком (и почему уровень порта отвечает «открыто») — [`crate::logic::script_scene::ScriptSceneMode::gate_open`].
     fn scene_gate_open(&self) -> bool {
-        crate::logic::script_scene::ScriptSceneMode::gate_open(self.screens)
+        crate::logic::script_scene::ScriptSceneMode::gate_open(self.ui.screens)
     }
 
     /// ≙ `SceneLock::SceneLock` (`sub_634B80`): запущена ещё одна `sscene`. `game.anispeed`, которого просит режим, возвращается наружу и ставится через [`Self::set_anispeed`]: живая смена перемасштабирует ЗАМЕРЕННЫЕ скорости корневого движения, это может сцена.
     fn enter_scene_mode(&mut self) {
-        let (width, height) = self.scene_mode_size;
+        let (width, height) = self.ui.scene_mode_size;
         let anispeed = self.anispeed;
         let stage = crate::logic::script_scene::SceneStage {
-            hud: self.hud.as_mut().map(|hud| &mut hud.screen),
-            screens: &mut self.screens,
+            hud: self.ui.hud.as_mut().map(|hud| &mut hud.screen),
+            screens: &mut self.ui.screens,
             width,
             height,
         };
-        if let Some(forced) = self.scene_mode.acquire(stage, anispeed) {
+        if let Some(forced) = self.ui.scene_mode.acquire(stage, anispeed) {
             eprintln!(
                 "kdr level {}: sscene -- cutscene mode on, anispeed {anispeed} -> {forced}",
                 self.level_name
@@ -1380,14 +1380,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// ≙ `SceneLock::~SceneLock` (`sub_634BB0`).
     fn leave_scene_mode(&mut self) {
-        let (width, height) = self.scene_mode_size;
+        let (width, height) = self.ui.scene_mode_size;
         let stage = crate::logic::script_scene::SceneStage {
-            hud: self.hud.as_mut().map(|hud| &mut hud.screen),
-            screens: &mut self.screens,
+            hud: self.ui.hud.as_mut().map(|hud| &mut hud.screen),
+            screens: &mut self.ui.screens,
             width,
             height,
         };
-        if let Some(restored) = self.scene_mode.release(stage) {
+        if let Some(restored) = self.ui.scene_mode.release(stage) {
             eprintln!(
                 "kdr level {}: sscene -- cutscene mode off, anispeed back to {restored}",
                 self.level_name

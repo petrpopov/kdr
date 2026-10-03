@@ -45,7 +45,8 @@ impl GameScene {
 
     #[must_use]
     pub fn debug_picture_size(&self, logical: &str) -> Option<(u32, u32)> {
-        self.ui_resources
+        self.ui
+            .resources
             .picture(logical)
             .map(|image| (image.width, image.height))
     }
@@ -53,13 +54,13 @@ impl GameScene {
     /// Шов: реплики очереди отряда в порядке запуска ([`crate::logic::sound::SoundBridge::voice_log`]). Проверять их иначе нечем: на безголовой машине звука нет, а слухом порядок ловит только владелец.
     #[must_use]
     pub fn debug_voice_log(&self) -> &[String] {
-        self.sound.voice_log()
+        self.audio.sound.voice_log()
     }
 
     /// Шов: UI-cue (`logic_sounds.txt`) в порядке эмитирования ([`crate::logic::sound::SoundBridge::ui_log`]) — перетаскивание, отказ покупки, продажа, levelup, журнал. Тот же договор, что у [`Self::debug_voice_log`].
     #[must_use]
     pub fn debug_ui_cue_log(&self) -> &[String] {
-        self.sound.ui_log()
+        self.audio.sound.ui_log()
     }
 
     /// Шов: довести [`CombatInFlight::shot`] до конца прямо сейчас, перепрыгивая часами уровня к каждому дедлайну анимации вместо ожидания настоящих кадров. У безголового теста нет цикла кадров, а выстрел больше не кончается внутри [`Self::fire_between`]. Цикл ограничен, а не `while`: машина, которая не может кончить, роняет тест, а не вешает его. Возвращает КАЖДЫЙ запрос клипа, сделанный выстрелом, по порядку — те же пары `(index, action)`, что [`Self::take_shot_action`] отдаёт рендеру покадрово: безоконному тесту иначе не увидеть то, ради чего всё это.
@@ -229,10 +230,14 @@ impl GameScene {
         let ground = self.ground_z_at(at);
         let clock = self.clock_seconds;
         let Self {
-            effects,
-            effect_table,
             sealed_grid,
             rng,
+            audio:
+                AudioOut {
+                    effects,
+                    effect_table,
+                    ..
+                },
             ..
         } = self;
         let Some(grid) = sealed_grid.as_deref() else {
@@ -244,19 +249,19 @@ impl GameScene {
     /// Шов: клетки, горящие прямо сейчас — [`EffectManager::burning_cells`] (поле `cell+0x2C` оригинала).
     #[must_use]
     pub fn debug_burning_cells(&self) -> Vec<usize> {
-        self.effects.burning_cells()
+        self.audio.effects.burning_cells()
     }
 
     /// Шов: величина огня на клетке — [`EffectManager::fire_amount_at`] (`cell+0x2C` → RiskSiteImp+4).
     #[must_use]
     pub fn debug_fire_amount_at(&self, hex: usize) -> Option<f32> {
-        self.effects.fire_amount_at(hex)
+        self.audio.effects.fire_amount_at(hex)
     }
 
     /// Шов: сколько клиньев огня живо — [`EffectManager::ground_fire_count`] (число RiskSite'ов).
     #[must_use]
     pub fn debug_ground_fire_count(&self) -> usize {
-        self.effects.ground_fire_count()
+        self.audio.effects.ground_fire_count()
     }
 
     /// Шов: счётчик шагов тела сквозь огонь — `strategy[+88]` ([`PopulationPlacement::fire_steps`]).
@@ -269,7 +274,7 @@ impl GameScene {
     /// Шов: имена ЖИВЫХ систем событийных эффектов в порядке порождения — тем проверяется «выстрел перестал быть немым» (гейт на логике менеджера зелен и тогда, когда `apply_bullet_arrival` его не зовёт).
     #[must_use]
     pub fn debug_effect_systems(&self) -> Vec<&str> {
-        self.effects.live_systems()
+        self.audio.effects.live_systems()
     }
 
     /// Сыграть систему по имени в точке — тем же путём, которым идёт ВЗРЫВ ([`Self::play_explosion_effect`], с посадкой на землю и Ground-набором id). Нужен капчуру: у него нет ни клика, ни очереди активностей, а показать эффект глазами надо.
@@ -283,7 +288,7 @@ impl GameScene {
         &self,
         now: f32,
     ) -> Vec<(String, Vec<crate::level::particles::ParticleSprite>)> {
-        self.effects.sprites_by_material(now)
+        self.audio.effects.sprites_by_material(now)
     }
 
     /// Шов: где тело ПРЯМО СЕЙЧАС — публичный шов [`Self::entity_world_position`]. Во время ходьбы это точка на маршруте, а не клетка, с которой боец ушёл.
@@ -302,7 +307,7 @@ impl GameScene {
 
     /// Кадровый тик менеджера на заданных часах — для капчура, который двигает время сам, а не через [`GpuScene::tick`].
     pub fn debug_tick_effects(&mut self, now: f32) {
-        self.effects.tick(now);
+        self.audio.effects.tick(now);
     }
 
     /// Шов: `throw_between` без курсора, чтобы безголовый тест мог целиться в выбранную точку.

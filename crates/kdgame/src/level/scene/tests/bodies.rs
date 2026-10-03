@@ -106,11 +106,11 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
     scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
     // Весь смысл: `B` оригинала не зовёт ни `sub_550850`, ни `sub_550960`, ни `sub_550AC0`, поэтому на экране после неё ничего не должно оказаться.
     assert_ne!(
-        scene.screens.current(),
+        scene.ui.screens.current(),
         GameScreenState::Inventory,
         "`B` used to open `InventoryScreen` here -- `sub_56B780` opens nothing at all"
     );
-    assert_eq!(scene.screens.current(), GameScreenState::None);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::None);
     assert!(scene.body(body).fast_access, "false -> true");
     assert!(
         !scene.body(neighbour).fast_access,
@@ -122,7 +122,7 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
         !scene.body(body).fast_access,
         "true -> false: `sub_51FC00(!value)`"
     );
-    assert_eq!(scene.screens.current(), GameScreenState::None);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::None);
 
     // Без выбора клавиша инертна, а не паникует.
     scene.deselect();
@@ -136,7 +136,7 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
         .map(|(_, placement)| placement.fast_access)
         .collect();
     assert_eq!(before, after, "no selection, no storage to flip");
-    assert_eq!(scene.screens.current(), GameScreenState::None);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::None);
 }
 
 /// «Перебор быстрого доступа показывает патроны» ≙ третье условие шага курсора `sub_5830C0` — `sub_527F80(2, body, thing, 3, 0, 0)` → `sub_52D0E0(thing, 3)`, шестиклассовый белый список `{1, 4, 32, 256, 512, 1024}`. Маска стратегии `2047` пропустила бы патрон, поэтому порт, воспроизводящий одну маску, этот тест провалит. Три класса закреплены отдельно, потому что «всё, кроме боеприпасов» прошло бы тест, глядящий только на патроны: ПАТРОНЫ (`2`), КЛЮЧ (`128`, оригинал находит его через `sub_566F50`) и надетый ШЛЕМ (`16`).

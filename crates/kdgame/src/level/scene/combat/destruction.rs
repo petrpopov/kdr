@@ -186,7 +186,6 @@ impl GameScene {
     pub(in crate::level::scene) fn blow_doors_open(&mut self, blast: &explosion::Blast) {
         let Self {
             sealed_grid: Some(sealed),
-            sound,
             overlay:
                 GridOverlay {
                     dirty: grid_overlay_dirty,
@@ -199,6 +198,7 @@ impl GameScene {
                     level: level_objects,
                     ..
                 },
+            audio: AudioOut { sound, .. },
             ..
         } = self
         else {
@@ -394,13 +394,15 @@ impl GameScene {
         // (4а) Звук: файл из данных, не хардкод. Стекло — слой GlassDestruct системы wood_destruct, дерево/металл/камень — первый звучащий слой model_destruct, blast — switch оригинала default: звука таблицы НЕТ (sub_4A03B0).
         let sound_file = match crush {
             objects::CrushType::Glass => self
+                .audio
                 .effect_table
                 .effects("wood_destruct")
                 .iter()
                 .find(|def| def.class == "GlassDestruct" && !def.sound.is_empty())
                 .map(|def| def.sound.clone()),
             objects::CrushType::Wood | objects::CrushType::Metal | objects::CrushType::Stone => {
-                self.effect_table
+                self.audio
+                    .effect_table
                     .effects("model_destruct")
                     .iter()
                     .find(|def| !def.sound.is_empty())
@@ -410,15 +412,17 @@ impl GameScene {
         };
         if let Some(file) = sound_file {
             let variant = sound::plain_variant_path(&file);
-            self.sound.emit_at(sound::GROUP_AMB_ONETIME, &variant, at);
+            self.audio
+                .sound
+                .emit_at(sound::GROUP_AMB_ONETIME, &variant, at);
         }
         // (4б) Спрайтовые слои model_destruct — набор sub_4A0790, точка = центр AABB. ТОЛЬКО дерево/металл/камень: стекло у sub_4A03B0 играет только wood_destruct (осколки выше), blast (switch default) — ни спрайтов, ни обломков.
         if matches!(
             crush,
             objects::CrushType::Wood | objects::CrushType::Metal | objects::CrushType::Stone
         ) {
-            self.effects.play_destruct(
-                &self.effect_table,
+            self.audio.effects.play_destruct(
+                &self.audio.effect_table,
                 "model_destruct",
                 at,
                 self.clock_seconds,
@@ -492,6 +496,7 @@ impl GameScene {
         hitpoint: Option<[f32; 3]>,
     ) -> usize {
         let Some(layer) = self
+            .audio
             .effect_table
             .effects("wood_destruct")
             .iter()
@@ -693,6 +698,7 @@ impl GameScene {
             return 0;
         };
         let layers: Vec<&crate::level::effect_table::EffectDef> = self
+            .audio
             .effect_table
             .effects("model_destruct")
             .iter()

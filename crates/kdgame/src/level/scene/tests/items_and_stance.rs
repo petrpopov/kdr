@@ -456,7 +456,7 @@ fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
     scene.rig.tactical_cursor = true;
 
     let (x, y) = {
-        let hud = scene.hud.as_mut().expect("h_house reads GameScreen.txt");
+        let hud = scene.ui.hud.as_mut().expect("h_house reads GameScreen.txt");
         hud.layout(800, 600);
         let widget = hud
             .screen
