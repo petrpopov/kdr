@@ -30,7 +30,11 @@ pub use gear::{
 pub mod camera_focus;
 pub mod camera_input;
 pub mod camera_take;
-pub mod campaign;
+mod session;
+pub use session::{
+    campaign, hidden_movement, kills, levels, levels_dat, saves, spawn, spawn_runtime, turn,
+    turn_ring,
+};
 pub mod credits;
 pub mod cursor;
 pub mod cursor_manager;
@@ -42,13 +46,9 @@ pub use world::{
 };
 pub mod flags;
 pub mod handbook;
-pub mod hidden_movement;
 pub mod hidden_movement_screen;
 pub mod hotline;
 pub mod interface;
-pub mod kills;
-pub mod levels;
-pub mod levels_dat;
 pub mod logic_sounds;
 pub mod movies;
 pub mod music;
@@ -56,16 +56,11 @@ pub mod options;
 pub mod pol;
 pub mod random_phrases;
 pub mod rng;
-pub mod saves;
 pub mod say;
 pub mod screens;
 pub mod script_scene;
 pub mod sound;
-pub mod spawn;
-pub mod spawn_runtime;
 pub mod tips;
-pub mod turn;
-pub mod turn_ring;
 
 /// Совместимые пути: таблицы и словари переехали в слой `data`.
 pub use crate::data::{locale, locale2, str_res, table, tables};
