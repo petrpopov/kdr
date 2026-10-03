@@ -28,12 +28,12 @@
 //! оставляет пустым (нет текстовой машинерии).
 
 use crate::core::config::SystemConfig;
-use crate::core::menu::{Screen, WidgetKind};
 use crate::level::ui::{text_color, UiBlend, UiBuilder, UiResources};
 use crate::logic::interface::Body;
 use crate::logic::options::{self, Control, OptionsWrapper, Tab, SETTINGS};
 use crate::logic::saves::{SaveSlot, SlotRow, SAVE_SLOTS};
 use crate::shell::assets::Assets;
+use crate::shell::menu::{Screen, WidgetKind};
 use crate::shell::scenes::{
     widget_mouse_sounds, widget_release_sound, WidgetSoundPlayer, WidgetSounds,
 };

@@ -74,13 +74,13 @@
 //! `4` `[ДИЗ 0x4655E2/0x465603/0x465624]`. «Сыграть мышью, минуя `ОК`» —
 //! [`VideoMenuImpView::on_mouse_down`].
 
-use crate::core::menu::{Screen, WidgetKind};
 use crate::logic::movies::{watched, Movie, MOVIES};
 use crate::logic::str_res::StringTable;
 use crate::model::font::Font;
 use crate::model::text::{layout_paragraph, HAlign, Paragraph, VAlign};
 use crate::shell::assets::Assets;
 use crate::shell::loading_screen::{draw_paragraph, load_font};
+use crate::shell::menu::{Screen, WidgetKind};
 use crate::shell::scenes::{
     widget_mouse_sounds, widget_release_sound, WidgetSoundPlayer, WidgetSounds,
 };

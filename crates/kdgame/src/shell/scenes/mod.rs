@@ -2,13 +2,13 @@
 
 use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::config::{registry, registry_snapshot, SystemConfig};
-use crate::core::menu::{Screen, Widget, WidgetKind};
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::logic::saves;
 use crate::logic::str_res::StringTable;
 pub use crate::shell::assets::Assets;
 use crate::shell::credits_roll::CreditsRoll;
 use crate::shell::loading_screen::LoadingScene;
+use crate::shell::menu::{Screen, Widget, WidgetKind};
 use crate::shell::options_screen::{OptionsMode, OptionsOutcome, OptionsScreenView};
 use crate::shell::question_box::{Answer, QuestionBox};
 use crate::shell::video_menu::{VideoMenuImpView, VideoOutcome};

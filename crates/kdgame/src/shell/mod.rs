@@ -5,6 +5,7 @@ pub mod credits_roll;
 pub mod double_click;
 pub mod instance;
 pub mod loading_screen;
+pub mod menu;
 pub mod options_screen;
 pub mod question_box;
 pub mod scenes;

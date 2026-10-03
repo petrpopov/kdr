@@ -1,7 +1,7 @@
 //! Headless wiring gate against the real unpacked game data: the boot-critical MainMenu definition
 //! parses and every image/video used by that visible milestone path resolves without a window.
 use crate::common::game_dir;
-use kdgame::core::menu::{Screen, WidgetKind};
+use kdgame::shell::menu::{Screen, WidgetKind};
 use kdgame::shell::scenes::Assets;
 use std::path::Path;
 

@@ -1,7 +1,7 @@
 //! Golden parse of the shipped Milestone-1 interface tables. The tests are env-gated so CI
 //! without the proprietary game data skips cleanly.
 use crate::common::game_dir;
-use kdgame::core::menu::{Region, Screen, WidgetKind};
+use kdgame::shell::menu::{Region, Screen, WidgetKind};
 
 fn load(name: &str) -> Option<Screen> {
     let path = game_dir()
