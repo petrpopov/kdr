@@ -85,9 +85,6 @@ pub use self::inputs::*;
 pub use self::leaf::*;
 pub use self::patrol::*;
 
-/// Значение прерывания, с которым оригинал сверяет собственное поле прерывания.
-pub const INTERRUPT_VALUE: i32 = 7;
-
 /// Сколько раз `Base` повторяет, прежде чем сдаться и оглядеться.
 ///
 /// `FixedEnemyNode::thinkBase` (`sub_59D950`), дизассемблер:

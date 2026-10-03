@@ -89,12 +89,14 @@ impl AlarmistNode {
 
     /// `+9`.
     #[must_use]
+    #[cfg(test)]
     pub fn armed(&self) -> bool {
         self.arm
     }
 
     /// `+8`.
     #[must_use]
+    #[cfg(test)]
     pub fn waiting(&self) -> bool {
         self.waiting
     }

@@ -60,12 +60,14 @@ pub const SWEEP_SECOND_LEG: f32 = 4.188_790_3;
 ///
 /// Байты: VA `0x697C20` = `00 00 08 42` = `34.0`. `thinkBase` передаёт его `sub_596A40`, который обходит соседние узлы,
 /// меряет евклидово 3D-расстояние и зовёт слот 9 соседа («моя команда засекла врага!»). Это дальность ТРЕВОГИ, не патруля и не зрения.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const ALERT_RADIUS_FIXED: f32 = 34.0;
 
 /// Та же дальность тревоги для `PatrolEnemyNode`; байты: VA `0x697C30` = `00 00 b0 41` = `22.0`.
 ///
 /// Это не «как далеко патрулирующий ищет следующую точку»: точка патруля — равномерно случайная клетка из ограниченного
 /// очками хода поля проходимости, радиус не участвует (`thinkPatrol`, `crate::logic::ai_turn::AiSide::patrol_step`).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const ALERT_RADIUS_PATROL: f32 = 22.0;
 
 /// Слово флагов, которое `thinkBase`/`thinkAttack`/`thinkPatrol` передают `sub_5AD870` для обычной ходьбы.
@@ -73,6 +75,7 @@ pub const ALERT_RADIUS_PATROL: f32 = 22.0;
 pub const MASK_MOVE: u32 = 0x3A7;
 
 /// Ход к ЗАПОМНЕННОЙ позиции врага (ветка состояния 7 `thinkBase`): `0x200 | 0x20 | 0x4 | 0x2 | 0x1`.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub const MASK_MOVE_REMEMBERED: u32 = 0x227;
 
 /// Слово флагов, которое обработчики приказов ИГРОКА передают `sub_5AD870` для ходьбы.
@@ -192,12 +195,14 @@ pub const MASK_ROTATE_CLICK: u32 = 0x8187;
 /// `sub_5A80B0`/`sub_5A9000`/`sub_5AB170` атакуют тело) строит `0x17087`. В отличие от масок хода это собственный пульт `sub_5AE2E0`, не
 /// `sub_5AD870`: `0x1 | 0x2 | 0x80` — три декоратора `Drv`, `0x1000` переводит флаг менеджера `25` в `59`, `0x2000`/`0x4000` подключают
 /// наблюдатель цели и уведомитель выстрела, `0x10000` ставит бит `4` менеджера.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const MASK_SHOOT_AI: u32 = 0x1_7087;
 
 /// То же слово на пути ИГРОКА: `GameFormDetail::EntityShootManager` (`sub_567BC0`) передаёт `0x1F083`.
 ///
 /// Различаются двумя битами (`0x17087 ^ 0x1F083 == 0x8004`): у игрока `0x8000`, у ИИ `0x4`. Ни тот ни другой не встречается в
 /// восстановленном пульте `sub_5AE2E0`, что они украшают, неизвестно; слова записаны как есть, а не сплавлены.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const MASK_SHOOT_PLAYER: u32 = 0x1_F083;
 
 /// ГРАЖДАНИН разворачивается на направление точки маршрута, которой достиг: `sub_598A00` с `sub_5AE170(body, facing, 3)`, `0x2 | 0x1`.
@@ -303,6 +308,7 @@ pub enum Interrupt {
     /// `1`: «нет линии огня - добавляем врага в список игнорирования»; цель в список игнорирования узла, решение принимается заново. Единственный код, чей обработчик перенаправляется в том же кадре.
     NoLineOfFire = 1,
     /// `4`: «сработала реакция или увидел нового врага»; список игнорирования чистится, фаза обратно в [`TurnPhase::Started`] (ход с начала).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Reaction = 4,
     /// `5`: та же печатаемая строка и та же обработка, что у [`Self::Reaction`].
     NewEnemy = 5,
@@ -313,12 +319,14 @@ pub enum Interrupt {
 impl Interrupt {
     /// Числовой код, как его передают `sub_5AD6D0` и хранит поле узла.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn code(self) -> i32 {
         self as i32
     }
 
     /// Код как его хранит оригинал, `None` для неиспользуемого значения.
     #[must_use]
+    #[cfg(test)]
     pub const fn from_code(code: i32) -> Option<Self> {
         match code {
             0 => Some(Self::None),
@@ -332,6 +340,7 @@ impl Interrupt {
 
     /// Перезапускается ли обработчик в ТОМ ЖЕ кадре, а не отдаёт кадр: только [`Self::NoLineOfFire`], единственная ветка `thinkAttack`, возвращающая диспетчеру ненулевое.
     #[must_use]
+    #[cfg(test)]
     pub const fn re_dispatches(self) -> bool {
         matches!(self, Self::NoLineOfFire)
     }
@@ -351,6 +360,7 @@ impl Interrupt {
 /// `show_enabled` — бит `2`, `mood_nonzero` — код паники/шока/берсерка, `mask_allows` — матчер
 /// (`crate::logic::hidden_movement`); `None` активность не отменяет.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const fn camera_focus(show_enabled: bool, mood_nonzero: bool, mask_allows: bool) -> bool {
     (show_enabled || mood_nonzero) && mask_allows
 }
@@ -361,11 +371,13 @@ pub trait Activity {
     fn tick(&mut self) -> bool;
 
     /// Какому из десяти классов оригинала соответствует: для логов и тестов.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn kind(&self) -> Kind;
 }
 
 /// Классы активностей оригинала, которые моделирует порт.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub enum Kind {
     /// `MoveActivity`, vtable `0x697E8C`.
     Move,
@@ -380,6 +392,7 @@ pub enum Kind {
 impl Kind {
     /// Имя класса в движке.
     #[must_use]
+    #[cfg(test)]
     pub const fn class_name(self) -> &'static str {
         match self {
             Self::Move => "MoveActivity",
@@ -391,6 +404,7 @@ impl Kind {
 
     /// Слово флагов, которое узел передаёт `sub_5AD870` при постановке этого вида для обычного действия (константы `MASK_*`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn default_mask(self) -> u32 {
         match self {
             Self::Move => MASK_MOVE,
@@ -405,6 +419,7 @@ impl Kind {
 
 /// Поле активности узла, `+0x10`, с правилами владения `sub_5B8750`.
 #[derive(Default)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub struct ActivitySlot {
     current: Option<Box<dyn Activity>>,
 }
@@ -419,24 +434,28 @@ impl core::fmt::Debug for ActivitySlot {
 
 impl ActivitySlot {
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn new() -> Self {
         Self { current: None }
     }
 
     /// Поставить активность, заменив прежнюю: так делают тела состояний (строят новую, меняют в поле, прежнюю освобождают:
     /// `if ( v9 != v10 && v10 != nullptr ) (**v10)(v10, 1);` в `thinkBase` и родственных).
+    #[cfg(test)]
     pub fn queue(&mut self, activity: Box<dyn Activity>) {
         self.current = Some(activity);
     }
 
     /// Играет ли активность сейчас: «предыдущее действие занято» узла.
     #[must_use]
+    #[cfg(test)]
     pub fn is_busy(&self) -> bool {
         self.current.is_some()
     }
 
     /// Что в очереди, если что-то есть.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn kind(&self) -> Option<Kind> {
         self.current.as_ref().map(|a| a.kind())
     }
@@ -444,6 +463,7 @@ impl ActivitySlot {
     /// Один кадр первой ветки `sub_5B8750`: «кадр потрачен» — `true`, когда в очереди что-то было, в том числе в кадр завершения. Оригинал
     /// возвращает `1` из всей ветки и пишет `*done = 0` независимо от ответа тика, так что активность, кончающаяся в этом кадре,
     /// всё равно стоит узлу кадра; узел продолжит в следующем.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn tick(&mut self) -> bool {
         let Some(activity) = self.current.as_mut() else {
             return false;

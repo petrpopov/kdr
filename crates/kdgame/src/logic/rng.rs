@@ -382,6 +382,7 @@ pub fn crt_rand_unit() -> f32 {
 /// `srand(seed)` — ОТСТУПЛЕНИЕ (шов порта): в образе оригинала импорта `srand` нет, поток никогда
 /// не пересевается.
 /// Нужен проверкам с известной последовательностью.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn crt_srand(seed: u32) {
     CRT_STATE.with(|cell| cell.set(seed));
 }

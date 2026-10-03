@@ -79,12 +79,14 @@ pub enum AssaultState {
     ///
     /// Hex-Rays «теряет» безусловное `state = 0` (в потоке оно первое): узел всегда возвращается в
     /// `thinkFixed`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Interrupted,
 }
 
 impl AssaultState {
     /// Индекс таблицы, по которому диспетчеризует оригинал (у `AssaultEnemyNode` и `FixedEnemyNode` номера не общие).
     #[must_use]
+    #[cfg(test)]
     pub const fn index(self) -> usize {
         match self {
             Self::Fixed => 0,
@@ -101,6 +103,7 @@ impl AssaultState {
 
     /// Адрес обработчика в `kdgame.exe` по таблице `sub_67D130`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn handler_va(self) -> u32 {
         match self {
             Self::Fixed => 0x005A_6650,
@@ -117,6 +120,7 @@ impl AssaultState {
 
     /// Имя, которое движок печатает для состояния (`|A|<name>:`), или `None` для четырёх безымянных.
     #[must_use]
+    #[cfg(test)]
     pub const fn printed_name(self) -> Option<&'static str> {
         match self {
             Self::Fixed => Some("thinkFixed"),
@@ -219,11 +223,13 @@ impl AssaultNode {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn phase(&self) -> TurnPhase {
         self.phase
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn retries(&self) -> u32 {
         self.retries
     }
@@ -252,6 +258,7 @@ impl AssaultNode {
 
     /// `sub_5A4B90`, слот 8 vtable «выключить узел»: `state = 6`, затем слот 7. Та же функция, что [`LeafNode::stop`] (слот 8 обеих vtable
     /// держит `0x5A4B90`), потому у двух классов одна пара методов ([`AssaultState::Stopped`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn stop(&mut self) {
         self.state = AssaultState::Stopped;
     }

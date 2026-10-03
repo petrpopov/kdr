@@ -125,6 +125,7 @@ pub enum CivilianBehaviour {
     /// `IndifferentNode` (`sub_59AA50`): паника-подготовка/ожидание/завершение. Раз в ход тело отдаётся `PanicPlayerImp` (`sub_5AD060`), кадр держится, пока реакция играет (`sub_5AD010`), затем ход сдаётся. Поиска оружия у класса НЕТ: в боевую машину он не попадает никогда.
     Indifferent,
     /// Отдаёт ход обратно, не двигаясь. Только `fixednpc`: `sub_59A9B0` не делает ничего, кроме перезавода часов idle, и среди её callees НЕТ вызова паники; гейт ниже принадлежит одному `Indifferent`, в этом вся разница двух классов `Still`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Still,
     /// `a_bot` / `t_bot` / `r_bot`: [`super::ai_bot::BotNode`]. 22 расстановки.
     Bot { kind: BotKind },

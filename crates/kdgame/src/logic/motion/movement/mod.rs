@@ -136,6 +136,7 @@ pub const TURN_SNAP_RADIANS: f32 = 0.087_266_5;
 /// Гранулярность тика `sub_4501A0` — только документированный факт оригинала;
 /// [`MovingBody::advance`] фиксированными шагами такого размера не ходит (точное пересечение вех
 /// длины дуги — см. док модуля).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const ORIGINAL_TICK_STEP: f32 = 0.1;
 
 /// Скорость по корневому движению `sub_44E1C0`: мировых единиц за РЕАЛЬНУЮ секунду при игре `clip`
@@ -583,6 +584,7 @@ impl MovingBody {
     /// (если на последнем гексе баланс не упёрся в зажим `sub_518DF0` на нуле — тогда счёт больше
     /// оставшегося); ВНЕ боя не списано ничего, и это лишь то, во сколько обошлась бы ходьба.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn mp_spent(&self) -> i32 {
         i32::try_from(self.hexes_traveled).unwrap_or(i32::MAX) * self.mp_per_hex
     }
@@ -600,6 +602,7 @@ impl MovingBody {
     /// Снимок цены гекса маршрута (`sub_5AD870`) — фиксирован на эту ходьбу, смена позы/походки
     /// посреди пути его не переоценит.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn mp_per_hex(&self) -> i32 {
         self.mp_per_hex
     }
@@ -670,6 +673,7 @@ pub fn action_for(progress: Progress, gait: Gait) -> Action {
 /// лишь скриптовым `SetRun`, но функция берёт оба параметра настоящими. Возвращает ИМЕНА клипов;
 /// разрешение в [`Clip`] — `crate::level::scene::resolve_clip_pool`.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn walking_clip_pool(
     species: &Species,
     stance: Stance,

@@ -113,12 +113,14 @@ impl EntityTake {
 
     /// Период повтора этого таймера.
     #[must_use]
+    #[cfg(test)]
     pub const fn period(self) -> f32 {
         self.period
     }
 
     /// Когда наступит следующий срок, по часам уровня.
     #[must_use]
+    #[cfg(test)]
     pub const fn next_at(self) -> f32 {
         self.next_at
     }
@@ -150,6 +152,7 @@ impl EntityTake {
 
     /// Погашен ли таймер ([`Self::suspend`]).
     #[must_use]
+    #[cfg(test)]
     pub const fn is_suspended(self) -> bool {
         self.suspended
     }

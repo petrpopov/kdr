@@ -114,12 +114,9 @@ impl ThemeTable {
             .cloned()
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.sets.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.sets.is_empty()
     }
 }
 
@@ -293,6 +290,7 @@ impl MusicDirector {
 
     /// Диагностический снимок: что плеер решил играть сейчас (`None` — ничего).
     /// Шов [`crate::level::scene::GameScene::debug_theme`]: проверка меряет решение, а не ухо.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_theme(&self) -> Option<(usize, &str)> {
         if self.disabled || self.current_file.is_empty() {
             None
@@ -319,10 +317,6 @@ impl MusicDirector {
     pub fn resume_after_film(&mut self) -> Option<ThemeCue> {
         self.film_cut.take()?;
         self.switch_to(self.current_index)
-    }
-
-    pub fn debug_danger_state(&self) -> (i32, i32) {
-        (self.danger.peak, self.danger.hold)
     }
 }
 

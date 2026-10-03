@@ -14,6 +14,13 @@ pub use combat::{
 mod motion;
 pub use motion::{activity, facing, hold, idle, movement, movepoints, path};
 mod ai;
+#[cfg_attr(
+    not(feature = "internals"),
+    expect(
+        unused_imports,
+        reason = "ai_car портирован, но не подключён; путь нужен тестам"
+    )
+)]
 pub use ai::{
     ai_bot, ai_bus, ai_car, ai_civil, ai_inv, ai_node, ai_table, ai_turn, checkpoints, panic,
 };

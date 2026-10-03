@@ -227,18 +227,21 @@ impl CivilianNode {
 
     /// `+56`.
     #[must_use]
+    #[cfg(test)]
     pub fn hostile_factions(&self) -> u32 {
         self.hostile_factions
     }
 
     /// `+40`.
     #[must_use]
+    #[cfg(test)]
     pub fn scared_ticks(&self) -> i32 {
         self.scared_ticks
     }
 
     /// `+36`.
     #[must_use]
+    #[cfg(test)]
     pub fn wait_counter(&self) -> i32 {
         self.wait_counter
     }
@@ -250,11 +253,13 @@ impl CivilianNode {
     }
 
     /// Поставить узел в заданное состояние (для тестов и восстановления; сериализатор оригинала `sub_597F40` читает `+8` прямо из потока).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn set_state(&mut self, state: CivilianState) {
         self.state = state;
     }
 
     /// `sub_59ADE0`, слот 8: `*(this + 8) = 11`, затем слот 7.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn stop(&mut self) {
         self.state = CivilianState::Finished;
     }

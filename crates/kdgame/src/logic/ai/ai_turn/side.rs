@@ -69,6 +69,7 @@ impl Node {
     }
 
     /// `sub_5A4B90`, слот 8 vtable ОБОИХ классов: выключить узел (состояние `6`). Значение пишется снаружи машины, никогда обработчиком ([`super::ai_node::State::Stopped`]), поэтому это метод узла и вызов в [`AiSide::tick`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn stop(&mut self) {
         match self {
             Self::Fixed(node) => node.stop(),
@@ -178,12 +179,14 @@ impl AiSide {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn side(&self) -> i32 {
         self.side
     }
 
     /// Состояние, в котором припаркован ФИКСИРОВАННЫЙ лист тела, для лога или теста. `None` для тела без узла И для ведомого штурмовым узлом ([`Self::assault_state_of`]).
     #[must_use]
+    #[cfg(test)]
     pub fn state_of(&self, body: usize) -> Option<State> {
         match self.nodes.get(&body) {
             Some(Node::Fixed(node)) => Some(node.state()),
@@ -193,6 +196,7 @@ impl AiSide {
 
     /// Состояние ШТУРМОВОГО листа тела. `None` для фиксированного: так тест утверждает, что тело на штурмовой машине, а не просто в одноимённом состоянии не той.
     #[must_use]
+    #[cfg(test)]
     pub fn assault_state_of(&self, body: usize) -> Option<AssaultState> {
         match self.nodes.get(&body) {
             Some(Node::Assault(node)) => Some(node.state()),
@@ -202,6 +206,7 @@ impl AiSide {
 
     /// Весь узел, класс включая.
     #[must_use]
+    #[cfg(test)]
     pub fn node_of(&self, body: usize) -> Option<Node> {
         self.nodes.get(&body).copied()
     }
@@ -246,24 +251,28 @@ impl AiSide {
 
     /// Номера тел, за которыми эта сторона держит лист, включая уже отходивших. Не то же, что [`Self::still_holding`]: там отходившие отфильтрованы, а унаследовать чужой лист новый жилец слота может как раз через них: «уже отходил» — второй из двух исходов, названных у [`Self::forget_body`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn bodies_with_nodes(&self) -> Vec<usize> {
         self.nodes.keys().copied().collect()
     }
 
     /// Порядок детей дерева: [`Self::order`] как есть. Порядок ВСТАВКИ (первого появления), не порядок номеров; шов для красной пробы `the_child_list_order_is_insertion_order_not_body_number`.
     #[must_use]
+    #[cfg(test)]
     pub fn child_order(&self) -> &[usize] {
         &self.order
     }
 
     /// Курсор: индекс текущего ребёнка в [`Self::child_order`]; `== len` — ход доигран.
     #[must_use]
+    #[cfg(test)]
     pub fn cursor(&self) -> usize {
         self.cursor
     }
 
     /// Накопленный вес завершённых детей: `this+12`, числитель полосы прогресса вместе с долей курсорного ребёнка.
     #[must_use]
+    #[cfg(test)]
     pub fn completed_weight(&self) -> f32 {
         self.completed_weight
     }
@@ -278,6 +287,7 @@ impl AiSide {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn spent_count(&self) -> usize {
         self.spent.len()
     }

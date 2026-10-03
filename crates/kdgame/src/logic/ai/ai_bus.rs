@@ -60,6 +60,7 @@
 use crate::logic::ai_node::{Ticked, MAX_STEPS_PER_FRAME};
 
 /// Тип активности, которым автобус строит езду: `sub_5AD870(bus, &path, 0x42)`. Доказано дизассемблером: `0x598c5e push 0x42` прямо перед `call 0x5ad870` в `sub_598B80`. НЕ `0x47` ботов ([`crate::logic::ai_bot::ACTIVITY_BOT`]): два разных числа, которые строит одна функция для двух классов.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const ACTIVITY_BUS: u32 = 0x42;
 
 /// Сколько ходов автобус может ждать на конечной: `sub_510C20(5)`, то есть `0..=4`. Доказано дизассемблером: `0x599004 push 5` в ветке конечной `sub_598F90`, затем `call 0x510c20` и результат прямо в `+8`.
@@ -73,6 +74,7 @@ pub enum RouteCell {
     /// `1`: клетка, на которой автобус может стоять; единственный вид, из-за которого он ждёт ход.
     Parking,
     /// `2`: остановка: пассажиры выходят здесь.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Stop,
     /// `3`: конечная: автобус уходит с карты и возвращается позже.
     Terminus,
@@ -81,6 +83,7 @@ pub enum RouteCell {
 impl RouteCell {
     /// Сырое целое слота 3, как его сравнивают два места вызова.
     #[must_use]
+    #[cfg(test)]
     pub const fn from_code(code: i32) -> Self {
         match code {
             1 => Self::Parking,
@@ -208,6 +211,7 @@ impl BusNode {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn wait(&self) -> i32 {
         self.wait
     }

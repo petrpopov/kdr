@@ -234,6 +234,7 @@ pub trait AiWorld {
     fn patrol_walk(&mut self, body: usize, target: usize) -> bool;
 
     /// Клетка предмета, нужного узлу (`sub_5B8840(this+64)` в `thinkBase`); `None`, пока мир не кормит дерево клетками предметов ([`AiWorld::civilian_weapon_nearby`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     fn kit_site(&mut self, _body: usize) -> Option<usize> {
         None
     }
@@ -252,6 +253,7 @@ pub trait AiWorld {
     }
     /// `sub_5B59A0(body, &cell)`: «предмет рядом»: клетка ближайшего лежащего предмета классов 1|2|4 (оружие/патроны/граната) БЕЗ ограничения радиуса, тело идёт к нему, пока хватает очков хода. Питает `weapon_site_known`
     /// состояний `WeaponSearch`/`WeaponTake`; `None` — мир не отвечает, и безоружное тело доигрывает ход на месте.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     fn weapon_site(&mut self, _body: usize) -> Option<usize> {
         None
     }

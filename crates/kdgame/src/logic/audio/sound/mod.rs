@@ -88,6 +88,7 @@ pub fn character_bank(flat: bool, cycled: bool) -> &'static str {
 /// Третья группа, которую кэширует плеер объекта (`+88`, `sub_40FC70`).
 /// Ни одна ветка `sub_410060` её не выбирает, порт тоже не играет в ней; названа, потому что
 /// конструктор доказывает, что дескриптор берётся.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const GROUP_LOAMBIENT: &str = "loambient";
 
 /// `"sounds/" + lowercase(name)` плюс `".wav"`, если имя его ещё не содержит, — вариант каждого
@@ -172,6 +173,7 @@ pub fn object_motion_slot(state_before: f32) -> usize {
 /// = 4; if (finalState != 0.0) v11 = 3;` — 3 осел открытым, 4 закрытым. Оба зацикленные
 /// ([`object_slot_group`]): конечное состояние — ровный гул, не одиночный звук.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn object_settled_slot(state_after: f32) -> usize {
     if state_after != 0.0 {
         3
@@ -353,13 +355,9 @@ impl SoundSchemes {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.schemes.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.schemes.is_empty()
     }
 }
 
@@ -678,6 +676,7 @@ pub fn event_voice(code: u16) -> Option<VoiceLine> {
 ///   приоритет 100) и ветка «мимо банка» (`sub_444510`: `3`/`4`/`35`/`37` играются СРАЗУ, без
 ///   приоритета и слота текущей). Ключ `37` — ещё и цель СТОП-вызова `0x8000|37` (`32805`), которым
 ///   `sub_583630` гасит «no line of fire» при смене предмета на не-оружие.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const UNWIRED_VOICE_LINES: [(&str, &str, bool, u16, &str); 4] = [
     // (строка, подключ, плоская, ключ банка, отправитель оригинала)
     (
@@ -784,6 +783,7 @@ struct CycledChatter {
 struct CycledRng(u32);
 
 impl CycledRng {
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     const fn new(seed: u32) -> Self {
         Self(seed)
     }
@@ -803,6 +803,7 @@ impl CycledRng {
 /// Слот «что звучит сейчас» одного банка — запись оригинала `+0x20` байтами наружу.
 struct CurrentVoice {
     /// Имя образца, ушедшее в микшер, и его приоритет (`запись+0x40` банка).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     variant: String,
     priority: i32,
     /// Живой голос, если звуковую систему удалось поднять; `None` — доиграла мгновенно.
@@ -819,6 +820,7 @@ const VOICE_LOG_LIMIT: usize = 16;
 /// и хвост `sub_45D720` всё равно проходит по нему целиком.
 struct Speech {
     /// Имя образца — то, что ушло в `sub_48CAC0` (диагностика и тестовый шов).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     variant: String,
     /// `Reference+8`: живой голос, если удалось завести.
     voice: Option<muffle::Emitter>,
@@ -978,6 +980,7 @@ impl SoundBridge {
     /// Слот «что звучит сейчас» у схемы — `*(this+7)` банка.
     /// Диагностика и тестовый шов: `(образец, приоритет)`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn voice_current(&self, scheme: &str) -> Option<(&str, i32)> {
         self.currents
             .get(&scheme.to_ascii_lowercase())
@@ -1028,19 +1031,11 @@ impl SoundBridge {
         self.current = Some(Speech { variant, voice });
     }
 
-    /// Тестовый и диагностический шов: что звучит сейчас и сколько ждёт очереди.
-    #[must_use]
-    pub fn voice_queue_state(&self) -> (Option<&str>, usize) {
-        (
-            self.current.as_ref().map(|voice| voice.variant.as_str()),
-            self.queue.len(),
-        )
-    }
-
     /// Завод пула болтовни ≙ имена cue из ячейки `random sound`, период после `=`, флаг `2d:`/`3d:`
     /// и позиция тела. Дедлайн первого жребия — сейчас (`*(this+17)` стартует нулём), прошлый
     /// индекс — «не играли» (`-1`). Живой наполнитель — UNRESOLVED-3 (кто тикает пул `sub_44A570`,
     /// не найден); пока пул заводят тесты и диагностика.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn set_cycled_chatter(
         &mut self,
         names: &[&str],
@@ -1117,6 +1112,7 @@ impl SoundBridge {
 
     /// Тестовый и диагностический шов: последние реплики очереди в порядке запуска.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn voice_log(&self) -> &[String] {
         &self.voice_log
     }
@@ -1147,6 +1143,7 @@ impl SoundBridge {
     /// Последние эмитированные UI-cue в порядке запуска — диагностический шов
     /// (перетаскивание/торговля/levelup/журнал); лимит хвоста как у [`Self::voice_log`].
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn ui_log(&self) -> &[String] {
         &self.ui_log
     }
@@ -1199,6 +1196,7 @@ impl SoundBridge {
 
     /// Звучит ли реплика прямо сейчас — опрос микшера (`Reference+8` жив и голос не кончился).
     #[must_use]
+    #[cfg(test)]
     pub fn speaking(&self) -> bool {
         self.speech
             .as_ref()
@@ -1210,6 +1208,7 @@ impl SoundBridge {
     /// системы голос не играет, а дескриптор оригинал всё равно заводит и освобождает; наблюдаемая
     /// часть теста.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn speech_held(&self) -> Option<&str> {
         self.speech.as_ref().map(|speech| speech.variant.as_str())
     }
@@ -1222,6 +1221,7 @@ impl SoundBridge {
 
     /// Сколько одиночных эмиттеров ещё припарковано (тестовый и диагностический шов).
     #[must_use]
+    #[cfg(test)]
     pub fn parked(&self) -> usize {
         self.active.len()
     }

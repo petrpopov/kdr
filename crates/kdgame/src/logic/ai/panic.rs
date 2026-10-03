@@ -101,6 +101,7 @@ impl PanicPlayer {
 
     /// Какой объект поведения выбрал `sub_5AD080`, если выбрал.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn behaviour(&self) -> Option<PanicState> {
         self.behaviour
     }
@@ -281,6 +282,7 @@ impl PanicTable {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.rows.len()
     }
@@ -290,6 +292,7 @@ impl PanicTable {
         self.rows.is_empty()
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn rows(&self) -> impl ExactSizeIterator<Item = &PanicRow> {
         self.rows.iter()
     }
@@ -343,6 +346,7 @@ impl PanicSelector {
 
     /// Evaluations remaining before the current state is rolled again.
     #[must_use]
+    #[cfg(test)]
     pub fn endurance(&self) -> u32 {
         self.endurance
     }

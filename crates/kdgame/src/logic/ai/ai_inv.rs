@@ -39,6 +39,7 @@ pub enum WeaponComparator {
 
 /// Счёт предмета-оружия выбранным компаратором (`sub_537FB0`/`sub_537830`/`sub_537FF0` над `Item` и его магазином). Не-оружие даёт `None`, перебор его пропускает.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn score(comparator: WeaponComparator, item: &Carried, tables: &ItemTables) -> Option<i32> {
     score_pair(comparator, item, tables).map(|(primary, _)| primary)
 }

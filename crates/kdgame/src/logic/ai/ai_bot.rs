@@ -51,6 +51,7 @@ use crate::logic::ai_node::Ticked;
 
 /// Тип активности, которым все три бота строят ходьбу: `sub_5AD870(entity, &path, 0x47)`. Доказано дизассемблером на трёх местах по классу: `0x59c13b push 0x47` (`AdvertisingBotNode` состояние 0), `0x59c582 push 0x47` / `0x59b7b7 push 0x47`
 /// (`TradingBotNode` состояния 0 и 1), после каждого `call 0x5ad870`. Не то же, что у автобуса, `0x42` ([`crate::logic::ai_bus::ACTIVITY_BUS`]), у гражданского `0x27` и у врага [`crate::logic::activity::MASK_MOVE`] (`0x3A7`): четыре числа четырёх классов, общее стёрло бы измеренное различие.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const ACTIVITY_BOT: u32 = 0x47;
 
 /// Сколько ходов «атаки» тратит бот, прежде чем сдаться и отдохнуть. Доказано дизассемблером: `0x59aed2 cmp dword ptr [esi + 0x30], 3 / jle` в `AdvertisingBotNode::thinkAttack` и та же форма на `[esi + 0x28]` в `RepairBotNode::thinkAttack`.
@@ -82,6 +83,7 @@ pub enum BotKind {
 impl BotKind {
     /// Префикс, который движок печатает для класса, по которому читалась каждая ветка.
     #[must_use]
+    #[cfg(test)]
     pub const fn log_prefix(self) -> &'static str {
         match self {
             Self::Advertising => "|ABOT|",
@@ -221,6 +223,7 @@ impl BotNode {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn kind(&self) -> BotKind {
         self.kind
     }
@@ -236,21 +239,25 @@ impl BotNode {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn target(&self) -> Option<usize> {
         self.target
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn target_cell(&self) -> Option<usize> {
         self.target_cell
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn attack_turns(&self) -> i32 {
         self.attack_turns
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn rest_turns(&self) -> i32 {
         self.rest_turns
     }

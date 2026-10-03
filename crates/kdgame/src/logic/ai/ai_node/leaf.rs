@@ -55,6 +55,7 @@ pub enum State {
 impl State {
     /// Имя, которое оригинал печатает для состояния. У [`State::KitTake`] имени уровня диспетчера нет, но собственные строки лога его обработчика печатают `thinkMedkitTake` (вариант).
     #[must_use]
+    #[cfg(test)]
     pub const fn printed_name(self) -> Option<&'static str> {
         match self {
             Self::Base => Some("thinkBase"),
@@ -122,11 +123,13 @@ impl LeafNode {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn phase(&self) -> TurnPhase {
         self.phase
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn retries(&self) -> u32 {
         self.retries
     }
@@ -195,6 +198,7 @@ impl LeafNode {
 
     /// `sub_5A4B90`, слот 8 vtable «выключить узел»: `state = 6`, затем слот 7. Доказано данными (`vtables.tsv`: слот 8 `FixedEnemyNode 0x695BA0` и `AssaultEnemyNode 0x69688C` один `0x5A4B90`) и четырнадцатибайтовым телом, процитированным на [`State::Stopped`].
     /// Пишется СНАРУЖИ машины (ни один обработчик обоих классов не пишет `6`), поэтому метод, а не переход.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn stop(&mut self) {
         self.state = State::Stopped;
     }

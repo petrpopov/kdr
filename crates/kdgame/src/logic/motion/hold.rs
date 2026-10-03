@@ -42,6 +42,7 @@ use crate::model::skin_mesh::{item_skin_logical_path, weapon_skin_logical_path};
 use crate::model::species::WeaponClass;
 
 /// Слот [`PlacedCharacter::items`], откуда берётся держимый предмет: `weapons` колонка экипировки оригинала — `hands` крейта (`crate::logic::spawn_runtime`).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub const HANDS_SLOT: &str = "hands";
 
 /// Класс тела с пустыми руками: `sub_548020` даёт пустым рукам маску `0x01`, чей бит 0 — [`WeaponClass::Freehands`], первая колонка каждого блока стойки `species/*.txt`.
@@ -66,6 +67,7 @@ pub struct HeldItem {
 /// каждое (`mag31_normal`, `eagle6_normal`, `beyker_gun`, …) — запись `item_sets.txt`, чей скрипт читается, например, `weapon (mag31, standart_police_shell, 14)`. Этот переход делает [`resolve_hands`]; [`resolve`] обрабатывает только голое имя предмета.
 /// Ячейка слота может называть несколько наборов (`ItemCell::All`/`Choice` разрешаются в список); рука держит ОДИН, а `sub_548020` — вызов с одним предметом, поэтому берётся первый. Ни одна ячейка `hands` в данных не разрешается больше чем в один (`examples/dump_hold.rs`).
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn hands_item_name(body: &PlacedCharacter) -> Option<&str> {
     body.items
         .iter()
@@ -78,6 +80,7 @@ pub fn hands_item_name(body: &PlacedCharacter) -> Option<&str> {
 /// а `kind_of` сообщает `Ammo`, у которого нет ни `hold_model`, ни `hold_type`, и оно разрешилось бы в «ничего не держит, класс не меняет». [`resolve_hands`] таблицу всегда знает: её назвал вызов `item_sets.txt`, создавший предмет.
 /// `None` только когда ни одна таблица имени не несёт: так идут две поставляемые ошибки авторства (`henric_specialist`, `hustav44`, [`crate::logic::inventory`]) и любая ячейка спавна с неавторенным предметом.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn resolve(tables: &ItemTables, sys_name: &str) -> Option<HeldItem> {
     resolve_as(tables, sys_name, tables.kind_of(sys_name)?)
 }
@@ -137,6 +140,7 @@ pub fn resolve_holdable(tables: &ItemTables, sys_name: &str) -> Option<HeldItem>
 /// Скрипт набора инстанцируется так же, как содержимое контейнера ([`crate::logic::inventory::instantiate`], тот же интерпретатор `ThingScript`), и первый экземпляр, который можно ДЕРЖАТЬ, становится держимым предметом. Записи `ammo(...)`/`money(...)`/`key(...)` в том же наборе пропускаются:
 /// `weapon (mag31, standart_police_shell, 14)` даёт один экземпляр `Weapon` с патронами внутри, но бывают и наборы, пишущие патроны отдельным вызовом, и рука всё равно держит оружие. `None`, когда имя не набор и не предмет, или набор не держит ничего держимого.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn resolve_hands(sets: &ItemSets, tables: &ItemTables, name: &str) -> Option<HeldItem> {
     if let Some(set) = sets.get(name) {
         let instantiated = instantiate(&set.script, tables);
@@ -153,6 +157,7 @@ pub fn resolve_hands(sets: &ItemSets, tables: &ItemTables, name: &str) -> Option
 
 /// `sys_name` И таблица-владелец инстанцированного предмета, который может занять руку, или `None` для записей, которые не могут (`ammo`, `money`, `key`, `info` и надеваемая `armor`). Вид берётся из варианта [`ItemInstance`], то есть из вызова `item_sets.txt`, который его создал, а не из поиска по имени,
 /// так что имя из двух таблиц разрешается в ту, что имел в виду скрипт ([`resolve`]).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 fn holdable_item<'a>(instance: &'a ItemInstance<'a>) -> Option<(&'a str, ItemKind)> {
     match instance {
         ItemInstance::Weapon { weapon, .. } => Some((&weapon.common.sys_name, ItemKind::Weapon)),
@@ -174,12 +179,14 @@ fn holdable_item<'a>(instance: &'a ItemInstance<'a>) -> Option<(&'a str, ItemKin
 
 /// Предмет, который держит расставленное тело, уже разрешённый. `None` для пустых рук или для ячейки `hands`, называющей то, чего нет ни в `item_sets.txt`, ни в таблицах предметов.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn held_item(sets: &ItemSets, tables: &ItemTables, body: &PlacedCharacter) -> Option<HeldItem> {
     resolve_hands(sets, tables, hands_item_name(body)?)
 }
 
 /// Из какой колонки `species/*.txt` берутся анимации расставленного тела. [`EMPTY_HANDS_CLASS`], когда руки пусты, названный набор/предмет не разрешается или `hold_type` держимого `none`/пусто/неизвестно: `None` из [`WeaponClass::from_hold_type`] значит «класс не меняется», а у создаваемого тела прежнего класса нет, и оно стартует там, где `sub_548020` стартует безрукое.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn weapon_class_of(
     sets: &ItemSets,
     tables: &ItemTables,

@@ -376,6 +376,7 @@ pub fn spend_mp(current_mp: i32, cost: i32, mp_accounting_enabled: bool) -> i32 
 /// маршрут»): различает вызывающий (`overloaded` или `hexes == 0`; [`is_overloaded`],
 /// [`GameScene::cursor_route_cost`](crate::level::scene::GameScene::cursor_route_cost)).
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn route_cost(
     hexes: u32,
     mp_per_hex: i32,
@@ -510,10 +511,12 @@ pub enum StanceRefusal {
 
 impl StanceRefusal {
     /// `*a2 = 3` из `sub_527F40`.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const REASON_NOT_ENOUGH_MP: i32 = 3;
 
     /// Числовой код отказа оригинала, где он есть.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn reason_code(self) -> Option<i32> {
         match self {
             StanceRefusal::NotEnoughMovePoints => Some(Self::REASON_NOT_ENOUGH_MP),

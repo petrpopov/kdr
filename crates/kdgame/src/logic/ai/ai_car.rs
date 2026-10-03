@@ -30,18 +30,22 @@ use crate::logic::ai_node::{Ticked, MAX_STEPS_PER_FRAME};
 /// Активность, которую строит drive: `sub_5AD870(car, &path, 0x47)`.
 ///
 /// ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `0x598d47 push 0x47` перед `call 0x5ad870` в `sub_598CB0`. Та же константа, что у трёх классов ботов ([`crate::logic::ai_bot::ACTIVITY_BOT`]), и НЕ `0x42` автобуса ([`crate::logic::ai_bus::ACTIVITY_BUS`]).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const ACTIVITY_FERAL_CAR: u32 = 0x47;
 
 /// Собственная проверка бюджета `sub_598CB0`: ниже этого машина даже не смотрит на маршрут.
 ///
 /// `sub_5164F0(moveStrategy)` (снимок очков хода тела) сравнивается `>= 3`. Тот же литерал `3` хвост состояния пишет в счётчик ожидания вне карты; обе — константы одного обработчика, не общее состояние.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const FERAL_CAR_MIN_MOVE_POINTS: i32 = 3;
 
 /// Сколько ходов машина ждёт вне карты: литерал собственного хвоста `sub_598CB0` (`mov dword ptr [esi + 10h], 3`), а не розыгрыш.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const FERAL_CAR_OFF_MAP_WAIT: i32 = 3;
 
 /// Четыре состояния `FeralCarNode` в порядке таблицы переходов.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub enum FeralCarState {
     /// `0` `sub_598CB0`: проехать текущий отрезок или съехать с карты в конце маршрута.
     Drive,
@@ -55,6 +59,7 @@ pub enum FeralCarState {
 
 /// Что один тик машины попросил у мира, для отчёта вызывающему.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub enum FeralCarAct {
     /// В очередь поставлена `MoveActivity` типа [`ACTIVITY_FERAL_CAR`] поверх отрезка.
     Drive,
@@ -65,6 +70,7 @@ pub enum FeralCarAct {
 }
 
 /// Интерфейс маршрута: те же три-плюс-один слота vtable, что читает автобус, но на собственном объекте маршрута (`FeralCarRoute`, строит та же фабрика). В 1.64 поиск маршрута по имени для каждого имени даёт null (модуль [`crate::logic::ai_bus`]), поэтому швы ниже по умолчанию отвечают «маршрута нет», и машина отстаивает ход: оригинал делает то же.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub trait FeralCarWorld {
     /// `sub_546900`: клетка, на которой стоит машина.
     fn here(&self) -> Option<usize>;
@@ -90,6 +96,7 @@ pub trait FeralCarWorld {
 
 /// Поля по раскладке самого диспетчера: `+8` состояние, `+16` счётчик ожидания вне карты. Слот активности (`+20`) и объект маршрута (`+24`) здесь живут в сцене.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct FeralCarNode {
     /// `+8`.
     state: FeralCarState,
@@ -108,6 +115,7 @@ impl Default for FeralCarNode {
 impl FeralCarNode {
     /// Машина, припаркованная в [`FeralCarState::Drive`], на карте.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn new() -> Self {
         Self {
             state: FeralCarState::Drive,
@@ -117,21 +125,25 @@ impl FeralCarNode {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn state(&self) -> FeralCarState {
         self.state
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn wait(&self) -> i32 {
         self.wait
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn last_act(&self) -> Option<FeralCarAct> {
         self.last_act
     }
 
     /// `case 0`, `sub_598CB0`. Возвращает `true` (re-dispatch), если активность не поставлена.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     fn tick_drive(&mut self, world: &mut dyn FeralCarWorld) -> bool {
         if self.wait > 0 {
             self.state = FeralCarState::WaitOffMap;
@@ -175,6 +187,7 @@ impl FeralCarNode {
     }
 
     /// `case 2`, `sub_5997F0`: сесть на пункт маршрута, когда площадка свободна.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     fn tick_reenter(&mut self, world: &mut dyn FeralCarWorld) -> bool {
         world.reset_route();
         let Some(waypoint) = world.waypoint() else {
@@ -198,6 +211,7 @@ impl FeralCarNode {
     /// Один кадр: `sub_59A8E0`.
     ///
     /// `action_busy` — слот активности `+20`; `in_combat` — проверка `sub_5C3800` с полярностью, которую соблюдает каждый класс порта. Проверки паники нет (док модуля). Бюджет очков хода доходит до автомата через [`FeralCarWorld::move_points`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn tick(
         &mut self,
         world: &mut dyn FeralCarWorld,

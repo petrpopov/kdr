@@ -160,18 +160,9 @@ impl AiTable {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.rows.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-
-    /// Обход всех строк в порядке файла, включая дубликаты, недостижимые через [`get`](Self::get).
-    pub fn rows(&self) -> impl ExactSizeIterator<Item = &AiRow> {
-        self.rows.iter()
     }
 }
 

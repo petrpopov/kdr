@@ -268,15 +268,9 @@ impl PassField {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn start(&self) -> usize {
         self.start
-    }
-
-    /// Число гексов сетки, по которой посчитано поле, — проверка [`PassField::path_to`] и
-    /// [`PassField::border`] на заведомо не ту сетку.
-    #[must_use]
-    pub fn hex_count(&self) -> usize {
-        self.hex_count
     }
 
     /// Число прыжков от [`PassField::start`] до `index`, `None` — не достигнут (вне сетки или
