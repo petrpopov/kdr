@@ -54,6 +54,8 @@ use super::unit_inv::UnitInv;
 use crate::model::species::WeaponClass;
 use serde::{Deserialize, Serialize};
 
+mod species_bridge;
+
 #[cfg(test)]
 mod tests;
 
